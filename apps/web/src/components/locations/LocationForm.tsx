@@ -3,10 +3,17 @@ import {
   OwnerPracticePicker,
   usePracticeOwnerAvailability,
 } from '@/components/operational/OwnerPracticePicker'
+import {
+  LocationOperatingUnitField,
+  readLocationUnitListStatus,
+  readLocationUnitSessionStatus,
+  refuseLocationSubmitWithoutUnit,
+} from '@/components/locations/LocationOperatingUnitField'
 import { useUploadStagedDocuments } from '@/hooks/useDocuments'
 import { useLocationTagsList } from '@/hooks/useLocationTags'
 import { useCreateLocationMutation, useUpdateLocationMutation } from '@/hooks/useLocations'
 import { useOperatingUnitsList } from '@/hooks/useOperatingUnits'
+import { useSessionQuery } from '@/hooks/useSession'
 import { createNotifyFormErrors } from '@/lib/formErrors'
 import type {
   ClinicTypeKey,
@@ -252,6 +259,7 @@ export function LocationForm({
   const updateMut = useUpdateLocationMutation()
   const uploadStaged = useUploadStagedDocuments()
   const unitsQuery = useOperatingUnitsList({})
+  const sessionQuery = useSessionQuery()
   const tagsQuery = useLocationTagsList({})
   const isEdit = location != null
   const isFacilities = variant === 'facilities'
@@ -402,6 +410,10 @@ export function LocationForm({
     }
   }, [isEdit, operatingUnitsForPractice, tagsForPractice, form])
 
+  const sessionStatus = readLocationUnitSessionStatus(sessionQuery)
+  const unitsStatus = readLocationUnitListStatus(unitsQuery)
+  const scopeKind = sessionQuery.data?.principal?.nonclinicalScopeKind
+
   const onOwnerPracticeChange = useCallback(
     ({ practiceSlug }: { practiceSlug: string | null; networkWide: boolean }) => {
       form.setValue(
@@ -414,6 +426,17 @@ export function LocationForm({
   )
 
   async function onSubmit(values: LocationFormOutput) {
+    if (
+      refuseLocationSubmitWithoutUnit({
+        sessionStatus,
+        scopeKind,
+        unitsStatus,
+        slug: values.operatingUnitSlug,
+        grantedSlugs: operatingUnitsForPractice.map((unit) => unit.slug),
+      })
+    ) {
+      return
+    }
     if (!isEdit) {
       const ownerSlug = values.ownerPracticeSlug?.trim() ?? ''
       if (ownerSlug.length === 0) {
@@ -527,40 +550,6 @@ export function LocationForm({
 
   const pending = createMut.isPending || updateMut.isPending || uploadingDocs
 
-  const operatingUnitField = (
-    <Controller
-      name="operatingUnitSlug"
-      control={form.control}
-      render={({ field }) => (
-        <Field>
-          <FieldLabel>Operating unit</FieldLabel>
-          <Select
-            value={field.value && field.value.length > 0 ? field.value : UNSET}
-            onValueChange={(v) => field.onChange(v === UNSET ? '' : v)}
-            disabled={pending || practiceSlugForGrouping.length === 0}
-          >
-            <FieldSelectTrigger className="w-full">
-              <SelectValue placeholder="Unassigned" />
-            </FieldSelectTrigger>
-            <SelectContent>
-              <SelectItem value={UNSET}>Unassigned</SelectItem>
-              {operatingUnitsForPractice.map((u) => (
-                <SelectItem key={u.slug} value={u.slug}>
-                  {u.name}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-          <FieldDescription>
-            {practiceSlugForGrouping.length === 0
-              ? 'Select a practice before assigning an operating unit.'
-              : 'Non-overlapping partition within the practice. Leave unassigned until membership is decided.'}
-          </FieldDescription>
-        </Field>
-      )}
-    />
-  )
-
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-w-5xl sm:max-w-5xl">
@@ -587,602 +576,695 @@ export function LocationForm({
                 onChange={onOwnerPracticeChange}
               />
             ) : null}
-            {blockCreate ? null : !isEdit ? operatingUnitField : null}
             {blockCreate ? null : (
-            <>
-            <Controller
-              name="name"
-              control={form.control}
-              render={({ field, fieldState }) => (
-                <Field data-invalid={fieldState.invalid}>
-                  <FieldLabel>Name</FieldLabel>
-                  <FieldInput {...field} value={asInputValue(field.value)} autoComplete="organization" />
-                  <FieldError errors={fieldState.error ? [fieldState.error] : []} />
-                </Field>
-              )}
-            />
-
-            <div className="grid gap-4">
-              <Controller
-                name="addressLine1"
-                control={form.control}
-                render={({ field }) => (
-                  <Field>
-                    <FieldLabel>Address line 1</FieldLabel>
-                    <FieldInput {...field} value={asInputValue(field.value)} placeholder="123 Main St" autoComplete="address-line1" />
-                  </Field>
-                )}
-              />
-              <Controller
-                name="addressLine2"
-                control={form.control}
-                render={({ field }) => (
-                  <Field>
-                    <FieldLabel>Address line 2</FieldLabel>
-                    <FieldInput {...field} value={asInputValue(field.value)} placeholder="Suite 100" autoComplete="address-line2" />
-                  </Field>
-                )}
-              />
-              <div className="grid grid-cols-2 gap-4">
+              <>
                 <Controller
-                  name="city"
-                  control={form.control}
-                  render={({ field }) => (
-                    <Field>
-                      <FieldLabel>City</FieldLabel>
-                      <FieldInput {...field} value={asInputValue(field.value)} autoComplete="address-level2" />
-                    </Field>
-                  )}
-                />
-                <Controller
-                  name="state"
+                  name="name"
                   control={form.control}
                   render={({ field, fieldState }) => (
                     <Field data-invalid={fieldState.invalid}>
-                      <FieldLabel>State / region</FieldLabel>
-                      {isUs ? (
+                      <FieldLabel>Name</FieldLabel>
+                      <FieldInput
+                        {...field}
+                        value={asInputValue(field.value)}
+                        autoComplete="organization"
+                      />
+                      <FieldError errors={fieldState.error ? [fieldState.error] : []} />
+                    </Field>
+                  )}
+                />
+
+                <div className="grid gap-4">
+                  <Controller
+                    name="addressLine1"
+                    control={form.control}
+                    render={({ field }) => (
+                      <Field>
+                        <FieldLabel>Address line 1</FieldLabel>
+                        <FieldInput
+                          {...field}
+                          value={asInputValue(field.value)}
+                          placeholder="123 Main St"
+                          autoComplete="address-line1"
+                        />
+                      </Field>
+                    )}
+                  />
+                  <Controller
+                    name="addressLine2"
+                    control={form.control}
+                    render={({ field }) => (
+                      <Field>
+                        <FieldLabel>Address line 2</FieldLabel>
+                        <FieldInput
+                          {...field}
+                          value={asInputValue(field.value)}
+                          placeholder="Suite 100"
+                          autoComplete="address-line2"
+                        />
+                      </Field>
+                    )}
+                  />
+                  <div className="grid grid-cols-2 gap-4">
+                    <Controller
+                      name="city"
+                      control={form.control}
+                      render={({ field }) => (
+                        <Field>
+                          <FieldLabel>City</FieldLabel>
+                          <FieldInput
+                            {...field}
+                            value={asInputValue(field.value)}
+                            autoComplete="address-level2"
+                          />
+                        </Field>
+                      )}
+                    />
+                    <Controller
+                      name="state"
+                      control={form.control}
+                      render={({ field, fieldState }) => (
+                        <Field data-invalid={fieldState.invalid}>
+                          <FieldLabel>State / region</FieldLabel>
+                          {isUs ? (
+                            <Select
+                              value={field.value && field.value.length > 0 ? field.value : UNSET}
+                              onValueChange={(v) => field.onChange(v === UNSET ? '' : v)}
+                            >
+                              <FieldSelectTrigger className="w-full">
+                                <SelectValue placeholder="Select state" />
+                              </FieldSelectTrigger>
+                              <SelectContent>
+                                <SelectItem value={UNSET}>None</SelectItem>
+                                {US_STATES.map((s) => (
+                                  <SelectItem key={s.code} value={s.code}>
+                                    {s.name}
+                                  </SelectItem>
+                                ))}
+                              </SelectContent>
+                            </Select>
+                          ) : (
+                            <FieldInput
+                              {...field}
+                              value={asInputValue(field.value)}
+                              autoComplete="address-level1"
+                            />
+                          )}
+                          <FieldError errors={fieldState.error ? [fieldState.error] : []} />
+                        </Field>
+                      )}
+                    />
+                  </div>
+                  <div className="grid grid-cols-2 gap-4">
+                    <Controller
+                      name="postalCode"
+                      control={form.control}
+                      render={({ field }) => (
+                        <Field>
+                          <FieldLabel>Postal code</FieldLabel>
+                          <FieldInput
+                            {...field}
+                            value={asInputValue(field.value)}
+                            autoComplete="postal-code"
+                          />
+                        </Field>
+                      )}
+                    />
+                    <Controller
+                      name="country"
+                      control={form.control}
+                      render={({ field }) => (
+                        <Field>
+                          <FieldLabel>Country</FieldLabel>
+                          <FieldInput
+                            {...field}
+                            value={asInputValue(field.value)}
+                            placeholder="US"
+                            maxLength={2}
+                            autoComplete="country"
+                          />
+                        </Field>
+                      )}
+                    />
+                  </div>
+                  <div className="grid gap-4 sm:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
+                    <Controller
+                      name="phone"
+                      control={form.control}
+                      render={({ field, fieldState }) => (
+                        <Field data-invalid={fieldState.invalid}>
+                          <FieldLabel>Phone</FieldLabel>
+                          <FieldInput
+                            {...field}
+                            value={asInputValue(field.value)}
+                            type="tel"
+                            autoComplete="tel"
+                          />
+                          <FieldError errors={fieldState.error ? [fieldState.error] : []} />
+                        </Field>
+                      )}
+                    />
+                    <Controller
+                      name="phoneExt"
+                      control={form.control}
+                      render={({ field, fieldState }) => (
+                        <Field data-invalid={fieldState.invalid}>
+                          <FieldLabel>Ext</FieldLabel>
+                          <FieldInput
+                            {...field}
+                            value={asInputValue(field.value)}
+                            inputMode="numeric"
+                            maxLength={10}
+                            placeholder="Optional"
+                            autoComplete="tel-extension"
+                          />
+                          <FieldError errors={fieldState.error ? [fieldState.error] : []} />
+                        </Field>
+                      )}
+                    />
+                  </div>
+                  <div className="grid gap-4 sm:grid-cols-2">
+                    <Controller
+                      name="phoneType"
+                      control={form.control}
+                      render={({ field, fieldState }) => (
+                        <Field data-invalid={fieldState.invalid}>
+                          <FieldLabel>Phone type</FieldLabel>
+                          <Select
+                            value={field.value && field.value.length > 0 ? field.value : UNSET}
+                            onValueChange={(v) => field.onChange(v === UNSET ? '' : v)}
+                          >
+                            <FieldSelectTrigger className="w-full">
+                              <SelectValue placeholder="None" />
+                            </FieldSelectTrigger>
+                            <SelectContent>
+                              <SelectItem value={UNSET}>None</SelectItem>
+                              {PHONE_TYPES.map((t) => (
+                                <SelectItem key={t.key} value={t.key}>
+                                  {t.name}
+                                </SelectItem>
+                              ))}
+                            </SelectContent>
+                          </Select>
+                          <FieldError errors={fieldState.error ? [fieldState.error] : []} />
+                        </Field>
+                      )}
+                    />
+                    <Controller
+                      name="email"
+                      control={form.control}
+                      render={({ field, fieldState }) => (
+                        <Field data-invalid={fieldState.invalid}>
+                          <FieldLabel>Email</FieldLabel>
+                          <FieldInput
+                            {...field}
+                            value={asInputValue(field.value)}
+                            type="email"
+                            autoComplete="email"
+                          />
+                          <FieldError errors={fieldState.error ? [fieldState.error] : []} />
+                        </Field>
+                      )}
+                    />
+                  </div>
+                  <Controller
+                    name="fax"
+                    control={form.control}
+                    render={({ field, fieldState }) => (
+                      <Field data-invalid={fieldState.invalid}>
+                        <FieldLabel>Fax</FieldLabel>
+                        <FieldInput
+                          {...field}
+                          value={asInputValue(field.value)}
+                          type="tel"
+                          autoComplete="tel"
+                        />
+                        <FieldError errors={fieldState.error ? [fieldState.error] : []} />
+                      </Field>
+                    )}
+                  />
+                </div>
+
+                {!isFacilities ? (
+                  <Controller
+                    name="openedOn"
+                    control={form.control}
+                    render={({ field }) => (
+                      <Field>
+                        <FieldLabel htmlFor="loc-opened-on">Opened on</FieldLabel>
+                        <Input
+                          {...field}
+                          value={asInputValue(field.value)}
+                          id="loc-opened-on"
+                          type="date"
+                        />
+                        <FieldDescription>
+                          Optional. Used for provider-hours history. When unset, the first scheduled
+                          appointment month is used.
+                        </FieldDescription>
+                      </Field>
+                    )}
+                  />
+                ) : null}
+                <Controller
+                  name="type"
+                  control={form.control}
+                  render={({ field }) => (
+                    <Field>
+                      <FieldLabel>Type</FieldLabel>
+                      <RadioGroup
+                        value={field.value}
+                        onValueChange={(v) => field.onChange(v as LocationType)}
+                        className="flex gap-4 pt-1"
+                      >
+                        <div className="flex items-center gap-2">
+                          <RadioGroupItem value="physical" id="loc-type-physical" />
+                          <Label htmlFor="loc-type-physical" className="font-normal">
+                            Physical
+                          </Label>
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <RadioGroupItem value="virtual" id="loc-type-virtual" />
+                          <Label htmlFor="loc-type-virtual" className="font-normal">
+                            Virtual
+                          </Label>
+                        </div>
+                      </RadioGroup>
+                    </Field>
+                  )}
+                />
+
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <Controller
+                    name="clinicType"
+                    control={form.control}
+                    render={({ field }) => (
+                      <Field>
+                        <FieldLabel>Clinic type</FieldLabel>
                         <Select
                           value={field.value && field.value.length > 0 ? field.value : UNSET}
                           onValueChange={(v) => field.onChange(v === UNSET ? '' : v)}
                         >
                           <FieldSelectTrigger className="w-full">
-                            <SelectValue placeholder="Select state" />
+                            <SelectValue placeholder="None" />
                           </FieldSelectTrigger>
                           <SelectContent>
                             <SelectItem value={UNSET}>None</SelectItem>
-                            {US_STATES.map((s) => (
-                              <SelectItem key={s.code} value={s.code}>
-                                {s.name}
+                            {CLINIC_TYPES.map((t) => (
+                              <SelectItem key={t.key} value={t.key}>
+                                {t.name}
                               </SelectItem>
                             ))}
                           </SelectContent>
                         </Select>
-                      ) : (
-                        <FieldInput {...field} value={asInputValue(field.value)} autoComplete="address-level1" />
+                      </Field>
+                    )}
+                  />
+                  <Controller
+                    name="operationalStatus"
+                    control={form.control}
+                    render={({ field }) => (
+                      <Field>
+                        <FieldLabel>Operational status</FieldLabel>
+                        <Select
+                          value={field.value && field.value.length > 0 ? field.value : UNSET}
+                          onValueChange={(v) => field.onChange(v === UNSET ? '' : v)}
+                        >
+                          <FieldSelectTrigger className="w-full">
+                            <SelectValue placeholder="None" />
+                          </FieldSelectTrigger>
+                          <SelectContent>
+                            <SelectItem value={UNSET}>None</SelectItem>
+                            {OPERATIONAL_STATUSES.map((t) => (
+                              <SelectItem key={t.key} value={t.key}>
+                                {t.name}
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                      </Field>
+                    )}
+                  />
+                  <Controller
+                    name="operatingSchedule"
+                    control={form.control}
+                    render={({ field }) => (
+                      <Field>
+                        <FieldLabel>Operating schedule</FieldLabel>
+                        <Select
+                          value={field.value && field.value.length > 0 ? field.value : UNSET}
+                          onValueChange={(v) => field.onChange(v === UNSET ? '' : v)}
+                        >
+                          <FieldSelectTrigger className="w-full">
+                            <SelectValue placeholder="None" />
+                          </FieldSelectTrigger>
+                          <SelectContent>
+                            <SelectItem value={UNSET}>None</SelectItem>
+                            {OPERATING_SCHEDULES.map((t) => (
+                              <SelectItem key={t.key} value={t.key}>
+                                {t.name}
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                      </Field>
+                    )}
+                  />
+                  {!isFacilities ? (
+                    <Controller
+                      name="timeZone"
+                      control={form.control}
+                      render={({ field }) => (
+                        <Field>
+                          <FieldLabel>Time zone</FieldLabel>
+                          <Select
+                            value={field.value && field.value.length > 0 ? field.value : UNSET}
+                            onValueChange={(v) => field.onChange(v === UNSET ? '' : v)}
+                          >
+                            <FieldSelectTrigger className="w-full">
+                              <SelectValue placeholder="None" />
+                            </FieldSelectTrigger>
+                            <SelectContent>
+                              <SelectItem value={UNSET}>None</SelectItem>
+                              {US_TIME_ZONES.map((t) => (
+                                <SelectItem key={t.id} value={t.id}>
+                                  {t.label}
+                                </SelectItem>
+                              ))}
+                            </SelectContent>
+                          </Select>
+                        </Field>
                       )}
-                      <FieldError errors={fieldState.error ? [fieldState.error] : []} />
-                    </Field>
-                  )}
-                />
-              </div>
-              <div className="grid grid-cols-2 gap-4">
-                <Controller
-                  name="postalCode"
-                  control={form.control}
-                  render={({ field }) => (
-                    <Field>
-                      <FieldLabel>Postal code</FieldLabel>
-                      <FieldInput {...field} value={asInputValue(field.value)} autoComplete="postal-code" />
-                    </Field>
-                  )}
-                />
-                <Controller
-                  name="country"
-                  control={form.control}
-                  render={({ field }) => (
-                    <Field>
-                      <FieldLabel>Country</FieldLabel>
-                      <FieldInput
-                        {...field} value={asInputValue(field.value)}
-                        placeholder="US"
-                        maxLength={2}
-                        autoComplete="country"
-                      />
-                    </Field>
-                  )}
-                />
-              </div>
-              <div className="grid gap-4 sm:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
-                <Controller
-                  name="phone"
-                  control={form.control}
-                  render={({ field, fieldState }) => (
-                    <Field data-invalid={fieldState.invalid}>
-                      <FieldLabel>Phone</FieldLabel>
-                      <FieldInput {...field} value={asInputValue(field.value)} type="tel" autoComplete="tel" />
-                      <FieldError errors={fieldState.error ? [fieldState.error] : []} />
-                    </Field>
-                  )}
-                />
-                <Controller
-                  name="phoneExt"
-                  control={form.control}
-                  render={({ field, fieldState }) => (
-                    <Field data-invalid={fieldState.invalid}>
-                      <FieldLabel>Ext</FieldLabel>
-                      <FieldInput
-                        {...field} value={asInputValue(field.value)}
-                        inputMode="numeric"
-                        maxLength={10}
-                        placeholder="Optional"
-                        autoComplete="tel-extension"
-                      />
-                      <FieldError errors={fieldState.error ? [fieldState.error] : []} />
-                    </Field>
-                  )}
-                />
-              </div>
-              <div className="grid gap-4 sm:grid-cols-2">
-                <Controller
-                  name="phoneType"
-                  control={form.control}
-                  render={({ field, fieldState }) => (
-                    <Field data-invalid={fieldState.invalid}>
-                      <FieldLabel>Phone type</FieldLabel>
-                      <Select
-                        value={field.value && field.value.length > 0 ? field.value : UNSET}
-                        onValueChange={(v) => field.onChange(v === UNSET ? '' : v)}
-                      >
-                        <FieldSelectTrigger className="w-full">
-                          <SelectValue placeholder="None" />
-                        </FieldSelectTrigger>
-                        <SelectContent>
-                          <SelectItem value={UNSET}>None</SelectItem>
-                          {PHONE_TYPES.map((t) => (
-                            <SelectItem key={t.key} value={t.key}>
-                              {t.name}
-                            </SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
-                      <FieldError errors={fieldState.error ? [fieldState.error] : []} />
-                    </Field>
-                  )}
-                />
-                <Controller
-                  name="email"
-                  control={form.control}
-                  render={({ field, fieldState }) => (
-                    <Field data-invalid={fieldState.invalid}>
-                      <FieldLabel>Email</FieldLabel>
-                      <FieldInput {...field} value={asInputValue(field.value)} type="email" autoComplete="email" />
-                      <FieldError errors={fieldState.error ? [fieldState.error] : []} />
-                    </Field>
-                  )}
-                />
-              </div>
-              <Controller
-                name="fax"
-                control={form.control}
-                render={({ field, fieldState }) => (
-                  <Field data-invalid={fieldState.invalid}>
-                    <FieldLabel>Fax</FieldLabel>
-                    <FieldInput {...field} value={asInputValue(field.value)} type="tel" autoComplete="tel" />
-                    <FieldError errors={fieldState.error ? [fieldState.error] : []} />
-                  </Field>
-                )}
-              />
-            </div>
-
-            {!isFacilities ? (
-              <Controller
-                name="openedOn"
-                control={form.control}
-                render={({ field }) => (
-                  <Field>
-                    <FieldLabel htmlFor="loc-opened-on">Opened on</FieldLabel>
-                    <Input {...field} value={asInputValue(field.value)} id="loc-opened-on" type="date" />
-                    <FieldDescription>
-                      Optional. Used for provider-hours history. When unset, the first scheduled
-                      appointment month is used.
-                    </FieldDescription>
-                  </Field>
-                )}
-              />
-            ) : null}
-            <Controller
-              name="type"
-              control={form.control}
-              render={({ field }) => (
-                <Field>
-                  <FieldLabel>Type</FieldLabel>
-                  <RadioGroup
-                    value={field.value}
-                    onValueChange={(v) => field.onChange(v as LocationType)}
-                    className="flex gap-4 pt-1"
-                  >
-                    <div className="flex items-center gap-2">
-                      <RadioGroupItem value="physical" id="loc-type-physical" />
-                      <Label htmlFor="loc-type-physical" className="font-normal">
-                        Physical
-                      </Label>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <RadioGroupItem value="virtual" id="loc-type-virtual" />
-                      <Label htmlFor="loc-type-virtual" className="font-normal">
-                        Virtual
-                      </Label>
-                    </div>
-                  </RadioGroup>
-                </Field>
-              )}
-            />
-
-            <div className="grid gap-4 sm:grid-cols-2">
-              <Controller
-                name="clinicType"
-                control={form.control}
-                render={({ field }) => (
-                  <Field>
-                    <FieldLabel>Clinic type</FieldLabel>
-                    <Select
-                      value={field.value && field.value.length > 0 ? field.value : UNSET}
-                      onValueChange={(v) => field.onChange(v === UNSET ? '' : v)}
-                    >
-                      <FieldSelectTrigger className="w-full">
-                        <SelectValue placeholder="None" />
-                      </FieldSelectTrigger>
-                      <SelectContent>
-                        <SelectItem value={UNSET}>None</SelectItem>
-                        {CLINIC_TYPES.map((t) => (
-                          <SelectItem key={t.key} value={t.key}>
-                            {t.name}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  </Field>
-                )}
-              />
-              <Controller
-                name="operationalStatus"
-                control={form.control}
-                render={({ field }) => (
-                  <Field>
-                    <FieldLabel>Operational status</FieldLabel>
-                    <Select
-                      value={field.value && field.value.length > 0 ? field.value : UNSET}
-                      onValueChange={(v) => field.onChange(v === UNSET ? '' : v)}
-                    >
-                      <FieldSelectTrigger className="w-full">
-                        <SelectValue placeholder="None" />
-                      </FieldSelectTrigger>
-                      <SelectContent>
-                        <SelectItem value={UNSET}>None</SelectItem>
-                        {OPERATIONAL_STATUSES.map((t) => (
-                          <SelectItem key={t.key} value={t.key}>
-                            {t.name}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  </Field>
-                )}
-              />
-              <Controller
-                name="operatingSchedule"
-                control={form.control}
-                render={({ field }) => (
-                  <Field>
-                    <FieldLabel>Operating schedule</FieldLabel>
-                    <Select
-                      value={field.value && field.value.length > 0 ? field.value : UNSET}
-                      onValueChange={(v) => field.onChange(v === UNSET ? '' : v)}
-                    >
-                      <FieldSelectTrigger className="w-full">
-                        <SelectValue placeholder="None" />
-                      </FieldSelectTrigger>
-                      <SelectContent>
-                        <SelectItem value={UNSET}>None</SelectItem>
-                        {OPERATING_SCHEDULES.map((t) => (
-                          <SelectItem key={t.key} value={t.key}>
-                            {t.name}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  </Field>
-                )}
-              />
-              {!isFacilities ? (
-                <Controller
-                  name="timeZone"
-                  control={form.control}
-                  render={({ field }) => (
-                    <Field>
-                      <FieldLabel>Time zone</FieldLabel>
-                      <Select
-                        value={field.value && field.value.length > 0 ? field.value : UNSET}
-                        onValueChange={(v) => field.onChange(v === UNSET ? '' : v)}
-                      >
-                        <FieldSelectTrigger className="w-full">
-                          <SelectValue placeholder="None" />
-                        </FieldSelectTrigger>
-                        <SelectContent>
-                          <SelectItem value={UNSET}>None</SelectItem>
-                          {US_TIME_ZONES.map((t) => (
-                            <SelectItem key={t.id} value={t.id}>
-                              {t.label}
-                            </SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
-                    </Field>
-                  )}
-                />
-              ) : null}
-              <Controller
-                name="tenure"
-                control={form.control}
-                render={({ field }) => (
-                  <Field>
-                    <FieldLabel>Tenure</FieldLabel>
-                    <Select
-                      value={field.value && field.value.length > 0 ? field.value : UNSET}
-                      onValueChange={(v) => field.onChange(v === UNSET ? '' : v)}
-                    >
-                      <FieldSelectTrigger className="w-full">
-                        <SelectValue placeholder="None" />
-                      </FieldSelectTrigger>
-                      <SelectContent>
-                        <SelectItem value={UNSET}>None</SelectItem>
-                        {LOCATION_TENURES.map((t) => (
-                          <SelectItem key={t.key} value={t.key}>
-                            {t.name}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  </Field>
-                )}
-              />
-              {isEdit ? operatingUnitField : null}
-              <Field orientation="horizontal" className="items-center pt-6">
-                <Controller
-                  name="hasMortgage"
-                  control={form.control}
-                  render={({ field }) => (
-                    <Checkbox
-                      id="loc-has-mortgage"
-                      checked={field.value === true}
-                      disabled={!isOwned}
-                      onCheckedChange={(c) => field.onChange(c === true)}
                     />
-                  )}
-                />
-                <FieldLabel htmlFor="loc-has-mortgage" className="font-normal">
-                  Has mortgage
-                </FieldLabel>
-              </Field>
-            </div>
-
-            <Field>
-              <FieldLabel>Location tags</FieldLabel>
-              <FieldDescription>
-                Overlapping labels (region, market, pilot). Used for filters only — not a
-                reconciling rollup.
-              </FieldDescription>
-              {tagsForPractice.length === 0 ? (
-                <p className="text-muted-foreground mt-2 text-sm">
-                  {practiceSlugForGrouping.length === 0
-                    ? 'Select a practice to assign tags.'
-                    : 'No tags defined for this practice yet.'}
-                </p>
-              ) : (
-                <div className="mt-2 grid gap-2 sm:grid-cols-2">
-                  {tagsForPractice.map((tag) => {
-                    const checked = (tagSlugsWatch ?? []).includes(tag.slug)
-                    return (
-                      <label
-                        key={tag.slug}
-                        className="flex items-center gap-2 text-sm font-normal"
-                      >
+                  ) : null}
+                  <Controller
+                    name="tenure"
+                    control={form.control}
+                    render={({ field }) => (
+                      <Field>
+                        <FieldLabel>Tenure</FieldLabel>
+                        <Select
+                          value={field.value && field.value.length > 0 ? field.value : UNSET}
+                          onValueChange={(v) => field.onChange(v === UNSET ? '' : v)}
+                        >
+                          <FieldSelectTrigger className="w-full">
+                            <SelectValue placeholder="None" />
+                          </FieldSelectTrigger>
+                          <SelectContent>
+                            <SelectItem value={UNSET}>None</SelectItem>
+                            {LOCATION_TENURES.map((t) => (
+                              <SelectItem key={t.key} value={t.key}>
+                                {t.name}
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                      </Field>
+                    )}
+                  />
+                  <LocationOperatingUnitField
+                    control={form.control}
+                    disabled={pending || practiceSlugForGrouping.length === 0}
+                    sessionStatus={sessionStatus}
+                    scopeKind={scopeKind}
+                    unitsStatus={unitsStatus}
+                    practiceSelected={practiceSlugForGrouping.length > 0}
+                    units={operatingUnitsForPractice.map((unit) => ({
+                      slug: unit.slug,
+                      name: unit.name,
+                    }))}
+                  />
+                  <Field orientation="horizontal" className="items-center pt-6">
+                    <Controller
+                      name="hasMortgage"
+                      control={form.control}
+                      render={({ field }) => (
                         <Checkbox
-                          checked={checked}
-                          disabled={pending}
-                          onCheckedChange={(c) => {
-                            const current = form.getValues('tagSlugs') ?? []
-                            if (c === true) {
-                              if (!current.includes(tag.slug)) {
-                                form.setValue('tagSlugs', [...current, tag.slug], {
-                                  shouldDirty: true,
-                                })
-                              }
-                            } else {
-                              form.setValue(
-                                'tagSlugs',
-                                current.filter((s) => s !== tag.slug),
-                                { shouldDirty: true },
-                              )
-                            }
-                          }}
+                          id="loc-has-mortgage"
+                          checked={field.value === true}
+                          disabled={!isOwned}
+                          onCheckedChange={(c) => field.onChange(c === true)}
                         />
-                        <span>{tag.name}</span>
-                      </label>
-                    )
-                  })}
+                      )}
+                    />
+                    <FieldLabel htmlFor="loc-has-mortgage" className="font-normal">
+                      Has mortgage
+                    </FieldLabel>
+                  </Field>
                 </div>
-              )}
-            </Field>
 
-            <div className="grid gap-3 sm:grid-cols-2">
-              <Controller
-                name="occupiedSince"
-                control={form.control}
-                render={({ field }) => (
-                  <Field>
-                    <FieldLabel htmlFor="loc-occupied-since">Occupied since</FieldLabel>
-                    <Input {...field} value={asInputValue(field.value)} id="loc-occupied-since" type="date" />
-                  </Field>
-                )}
-              />
-              <Controller
-                name="acquiredDate"
-                control={form.control}
-                render={({ field }) => (
-                  <Field>
-                    <FieldLabel htmlFor="loc-acquired-date">Acquired on</FieldLabel>
-                    <Input {...field} value={asInputValue(field.value)} id="loc-acquired-date" type="date" />
-                  </Field>
-                )}
-              />
-              <Controller
-                name="squareFootage"
-                control={form.control}
-                render={({ field }) => (
-                  <Field>
-                    <FieldLabel htmlFor="loc-sqft">Square footage</FieldLabel>
-                    <Input {...field} value={asInputValue(field.value)} id="loc-sqft" type="number" min={0} step={1} />
-                  </Field>
-                )}
-              />
-              <Controller
-                name="treatmentRoomCount"
-                control={form.control}
-                render={({ field }) => (
-                  <Field>
-                    <FieldLabel htmlFor="loc-rooms">Treatment rooms</FieldLabel>
-                    <Input {...field} value={asInputValue(field.value)} id="loc-rooms" type="number" min={0} step={1} />
-                  </Field>
-                )}
-              />
-              <Controller
-                name="internalCode"
-                control={form.control}
-                render={({ field }) => (
-                  <Field>
-                    <FieldLabel htmlFor="loc-internal-code">Internal code</FieldLabel>
-                    <Input {...field} value={asInputValue(field.value)} id="loc-internal-code" />
-                  </Field>
-                )}
-              />
-              <Controller
-                name="taxId"
-                control={form.control}
-                render={({ field }) => (
-                  <Field>
-                    <FieldLabel htmlFor="loc-tax-id">Location tax ID</FieldLabel>
-                    <Input {...field} value={asInputValue(field.value)} id="loc-tax-id" />
-                  </Field>
-                )}
-              />
-              <Controller
-                name="website"
-                control={form.control}
-                render={({ field }) => (
-                  <Field>
-                    <FieldLabel htmlFor="loc-website">Website</FieldLabel>
-                    <Input {...field} value={asInputValue(field.value)} id="loc-website" type="url" placeholder="https://" />
-                  </Field>
-                )}
-              />
-            </div>
-
-            {!isFacilities ? (
-              <Field>
-                <FieldLabel>Hours of operation</FieldLabel>
-                <FieldDescription>
-                  Weekly schedule. Add up to three intervals per day for split shifts. Closed days
-                  ignore open/close times.
-                </FieldDescription>
-                <div className="mt-2 space-y-3">
-                  {DAYS_OF_WEEK.map((day) => {
-                    const dayEntries = hoursByDay.get(day.code) ?? []
-                    const isClosed = dayEntries.length === 0 || dayEntries.every((e) => e.isClosed)
-                    const openEntries = dayEntries.filter((e) => !e.isClosed)
-                    return (
-                      <div key={day.code} className="space-y-2 rounded-md border p-2">
-                        <div className="flex flex-wrap items-center gap-3">
-                          <span className="w-12 text-sm font-medium">{day.shortName}</span>
-                          <label className="flex items-center gap-1.5 text-sm">
+                <Field>
+                  <FieldLabel>Location tags</FieldLabel>
+                  <FieldDescription>
+                    Overlapping labels (region, market, pilot). Used for filters only — not a
+                    reconciling rollup.
+                  </FieldDescription>
+                  {tagsForPractice.length === 0 ? (
+                    <p className="text-muted-foreground mt-2 text-sm">
+                      {practiceSlugForGrouping.length === 0
+                        ? 'Select a practice to assign tags.'
+                        : 'No tags defined for this practice yet.'}
+                    </p>
+                  ) : (
+                    <div className="mt-2 grid gap-2 sm:grid-cols-2">
+                      {tagsForPractice.map((tag) => {
+                        const checked = (tagSlugsWatch ?? []).includes(tag.slug)
+                        return (
+                          <label
+                            key={tag.slug}
+                            className="flex items-center gap-2 text-sm font-normal"
+                          >
                             <Checkbox
-                              checked={isClosed}
-                              onCheckedChange={(c) => setDayClosed(day.code, c === true)}
+                              checked={checked}
+                              disabled={pending}
+                              onCheckedChange={(c) => {
+                                const current = form.getValues('tagSlugs') ?? []
+                                if (c === true) {
+                                  if (!current.includes(tag.slug)) {
+                                    form.setValue('tagSlugs', [...current, tag.slug], {
+                                      shouldDirty: true,
+                                    })
+                                  }
+                                } else {
+                                  form.setValue(
+                                    'tagSlugs',
+                                    current.filter((s) => s !== tag.slug),
+                                    { shouldDirty: true },
+                                  )
+                                }
+                              }}
                             />
-                            Closed
+                            <span>{tag.name}</span>
                           </label>
-                          {!isClosed && openEntries.length < 3 ? (
-                            <Button
-                              type="button"
-                              variant="ghost"
-                              size="sm"
-                              className="h-7 px-2"
-                              onClick={() => addInterval(day.code)}
-                            >
-                              Add interval
-                            </Button>
-                          ) : null}
-                        </div>
-                        {!isClosed
-                          ? openEntries.map((entry) => {
-                              const index = entry.fieldIndex
-                              const field = hourFields[index]
-                              if (field == null) return null
-                              return (
-                                <div
-                                  key={field.id}
-                                  className="grid grid-cols-[1fr_1fr_auto] items-center gap-2 pl-12"
-                                >
-                                  <Controller
-                                    name={`hours.${index}.opensAt`}
-                                    control={form.control}
-                                    render={({ field: f }) => (
-                                      <Input
-                                        {...f}
-                                        type="time"
-                                        aria-label={`${day.name} opens at`}
-                                      />
-                                    )}
-                                  />
-                                  <Controller
-                                    name={`hours.${index}.closesAt`}
-                                    control={form.control}
-                                    render={({ field: f }) => (
-                                      <Input
-                                        {...f}
-                                        type="time"
-                                        aria-label={`${day.name} closes at`}
-                                      />
-                                    )}
-                                  />
-                                  <Button
-                                    type="button"
-                                    variant="ghost"
-                                    size="sm"
-                                    className="h-8 px-2"
-                                    onClick={() => removeInterval(index, day.code)}
-                                  >
-                                    Remove
-                                  </Button>
-                                </div>
-                              )
-                            })
-                          : null}
-                      </div>
-                    )
-                  })}
+                        )
+                      })}
+                    </div>
+                  )}
+                </Field>
+
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <Controller
+                    name="occupiedSince"
+                    control={form.control}
+                    render={({ field }) => (
+                      <Field>
+                        <FieldLabel htmlFor="loc-occupied-since">Occupied since</FieldLabel>
+                        <Input
+                          {...field}
+                          value={asInputValue(field.value)}
+                          id="loc-occupied-since"
+                          type="date"
+                        />
+                      </Field>
+                    )}
+                  />
+                  <Controller
+                    name="acquiredDate"
+                    control={form.control}
+                    render={({ field }) => (
+                      <Field>
+                        <FieldLabel htmlFor="loc-acquired-date">Acquired on</FieldLabel>
+                        <Input
+                          {...field}
+                          value={asInputValue(field.value)}
+                          id="loc-acquired-date"
+                          type="date"
+                        />
+                      </Field>
+                    )}
+                  />
+                  <Controller
+                    name="squareFootage"
+                    control={form.control}
+                    render={({ field }) => (
+                      <Field>
+                        <FieldLabel htmlFor="loc-sqft">Square footage</FieldLabel>
+                        <Input
+                          {...field}
+                          value={asInputValue(field.value)}
+                          id="loc-sqft"
+                          type="number"
+                          min={0}
+                          step={1}
+                        />
+                      </Field>
+                    )}
+                  />
+                  <Controller
+                    name="treatmentRoomCount"
+                    control={form.control}
+                    render={({ field }) => (
+                      <Field>
+                        <FieldLabel htmlFor="loc-rooms">Treatment rooms</FieldLabel>
+                        <Input
+                          {...field}
+                          value={asInputValue(field.value)}
+                          id="loc-rooms"
+                          type="number"
+                          min={0}
+                          step={1}
+                        />
+                      </Field>
+                    )}
+                  />
+                  <Controller
+                    name="internalCode"
+                    control={form.control}
+                    render={({ field }) => (
+                      <Field>
+                        <FieldLabel htmlFor="loc-internal-code">Internal code</FieldLabel>
+                        <Input
+                          {...field}
+                          value={asInputValue(field.value)}
+                          id="loc-internal-code"
+                        />
+                      </Field>
+                    )}
+                  />
+                  <Controller
+                    name="taxId"
+                    control={form.control}
+                    render={({ field }) => (
+                      <Field>
+                        <FieldLabel htmlFor="loc-tax-id">Location tax ID</FieldLabel>
+                        <Input {...field} value={asInputValue(field.value)} id="loc-tax-id" />
+                      </Field>
+                    )}
+                  />
+                  <Controller
+                    name="website"
+                    control={form.control}
+                    render={({ field }) => (
+                      <Field>
+                        <FieldLabel htmlFor="loc-website">Website</FieldLabel>
+                        <Input
+                          {...field}
+                          value={asInputValue(field.value)}
+                          id="loc-website"
+                          type="url"
+                          placeholder="https://"
+                        />
+                      </Field>
+                    )}
+                  />
                 </div>
-              </Field>
-            ) : null}
-            {!isEdit ? (
-              <DocumentsStager
-                value={staged}
-                onChange={setStaged}
-                disabled={pending}
-                defaultDocumentType="other"
-              />
-            ) : null}
-            </>
+
+                {!isFacilities ? (
+                  <Field>
+                    <FieldLabel>Hours of operation</FieldLabel>
+                    <FieldDescription>
+                      Weekly schedule. Add up to three intervals per day for split shifts. Closed
+                      days ignore open/close times.
+                    </FieldDescription>
+                    <div className="mt-2 space-y-3">
+                      {DAYS_OF_WEEK.map((day) => {
+                        const dayEntries = hoursByDay.get(day.code) ?? []
+                        const isClosed =
+                          dayEntries.length === 0 || dayEntries.every((e) => e.isClosed)
+                        const openEntries = dayEntries.filter((e) => !e.isClosed)
+                        return (
+                          <div key={day.code} className="space-y-2 rounded-md border p-2">
+                            <div className="flex flex-wrap items-center gap-3">
+                              <span className="w-12 text-sm font-medium">{day.shortName}</span>
+                              <label className="flex items-center gap-1.5 text-sm">
+                                <Checkbox
+                                  checked={isClosed}
+                                  onCheckedChange={(c) => setDayClosed(day.code, c === true)}
+                                />
+                                Closed
+                              </label>
+                              {!isClosed && openEntries.length < 3 ? (
+                                <Button
+                                  type="button"
+                                  variant="ghost"
+                                  size="sm"
+                                  className="h-7 px-2"
+                                  onClick={() => addInterval(day.code)}
+                                >
+                                  Add interval
+                                </Button>
+                              ) : null}
+                            </div>
+                            {!isClosed
+                              ? openEntries.map((entry) => {
+                                  const index = entry.fieldIndex
+                                  const field = hourFields[index]
+                                  if (field == null) return null
+                                  return (
+                                    <div
+                                      key={field.id}
+                                      className="grid grid-cols-[1fr_1fr_auto] items-center gap-2 pl-12"
+                                    >
+                                      <Controller
+                                        name={`hours.${index}.opensAt`}
+                                        control={form.control}
+                                        render={({ field: f }) => (
+                                          <Input
+                                            {...f}
+                                            type="time"
+                                            aria-label={`${day.name} opens at`}
+                                          />
+                                        )}
+                                      />
+                                      <Controller
+                                        name={`hours.${index}.closesAt`}
+                                        control={form.control}
+                                        render={({ field: f }) => (
+                                          <Input
+                                            {...f}
+                                            type="time"
+                                            aria-label={`${day.name} closes at`}
+                                          />
+                                        )}
+                                      />
+                                      <Button
+                                        type="button"
+                                        variant="ghost"
+                                        size="sm"
+                                        className="h-8 px-2"
+                                        onClick={() => removeInterval(index, day.code)}
+                                      >
+                                        Remove
+                                      </Button>
+                                    </div>
+                                  )
+                                })
+                              : null}
+                          </div>
+                        )
+                      })}
+                    </div>
+                  </Field>
+                ) : null}
+                {!isEdit ? (
+                  <DocumentsStager
+                    value={staged}
+                    onChange={setStaged}
+                    disabled={pending}
+                    defaultDocumentType="other"
+                  />
+                ) : null}
+              </>
             )}
           </FieldGroup>
           {queuedVisitDates ? (
@@ -1200,17 +1282,17 @@ export function LocationForm({
               Cancel
             </Button>
             {blockCreate ? null : (
-            <Button type="submit" disabled={pending}>
-              {uploadingDocs
-                ? 'Uploading documents…'
-                : pending
-                  ? isEdit
-                    ? PENDING_ACTION.save
-                    : PENDING_ACTION.create
-                  : isEdit
-                    ? 'Save changes'
-                    : 'Create location'}
-            </Button>
+              <Button type="submit" disabled={pending}>
+                {uploadingDocs
+                  ? 'Uploading documents…'
+                  : pending
+                    ? isEdit
+                      ? PENDING_ACTION.save
+                      : PENDING_ACTION.create
+                    : isEdit
+                      ? 'Save changes'
+                      : 'Create location'}
+              </Button>
             )}
           </DialogFooter>
         </form>

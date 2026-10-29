@@ -44,7 +44,7 @@ From-breakout writes ops-scope location and unattributed leaves and the groups t
 
 ## Location-based attribution model
 
-Invariant: `sum(locations including unattributed) == practice total` for additive metrics; patient-distinct metrics attribute each patient to **one** location per (org, month, cohort/snapshot) so practice `COUNT(DISTINCT patient)` matches today’s numbers. The same invariant applies to **location-scoped API responses**: summing `getActuals` over each location id (including unattributed `0`) equals the practice total. Operating-unit and tag scopes omit unattributed, so their totals plus unattributed equal the practice total when every location is assigned to a unit.
+Invariant: `sum(locations including unattributed) == practice total` for additive metrics; patient-distinct metrics attribute each patient to **one** location per (org, month, cohort/snapshot) so practice `COUNT(DISTINCT patient)` matches today’s numbers. The same invariant applies to **location-scoped API responses**: summing `getActuals` over each location id (including unattributed `0`) equals the practice total. Operating-unit and tag scopes omit unattributed activity and locations outside that scope, so unit totals, plus locations with no unit, plus Unattributed (activity with no location only), add up to the practice total.
 
 One caveat: `hoursAvailableActual` is rounded to whole hours **per month per scope**, so with fractional stored hours `sum(round(per-location))` can differ from `round(sum)` by a couple of hours. Every other additive metric is an exact integer or a cents amount and holds exactly.
 

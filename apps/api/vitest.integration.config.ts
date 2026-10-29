@@ -18,6 +18,9 @@ const noahEsCertTests = [
 const questionnaireIntegrationTest =
   'apps/api/src/__tests__/guest/questionnaireCore.api.integration.test.ts'
 
+const ouAccessSubdivisionTest =
+  'apps/api/src/__tests__/nonclinicalScope/ouAccessSubdivision.api.integration.test.ts'
+
 const assistantTests = [
   'apps/api/src/services/assistant/__tests__/**/*.test.ts',
   'apps/api/src/routes/__tests__/assistantRoutes.test.ts',
@@ -59,8 +62,14 @@ export default defineConfig({
           ...noahEsCertTests,
           ...assistantTests,
           questionnaireIntegrationTest,
+          ouAccessSubdivisionTest,
         ]
-      : ['tests/integration/**/*.test.ts', ...noahEsCertTests, questionnaireIntegrationTest],
+      : [
+          'tests/integration/**/*.test.ts',
+          ...noahEsCertTests,
+          questionnaireIntegrationTest,
+          ouAccessSubdivisionTest,
+        ],
     testTimeout: 120_000,
     coverage: assistantCoverage
       ? {

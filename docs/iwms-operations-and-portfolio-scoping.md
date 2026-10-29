@@ -14,28 +14,28 @@ This document describes Quiver's **IWMS** (integrated workplace / facilities man
 
 IWMS is the **operations** half of acquisition → integration → operations. It is non-PHI. Feature keys:
 
-| Feature key                     | Surfaces                                                                                                                |
-| ------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| Feature key                     | Surfaces                                                                                                                                      |
+| ------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
 | `operational.facilities.manage` | Portfolio Practices + Locations (list/detail), contracts, licenses, documents, external credentials, contacts, vendors, practice self-profile |
-| `operational.equipment.manage`  | Audiology / business equipment (and equipment-hosted external credentials)                                                                              |
-| `org-admin.locations.manage`    | Practice-shell Admin → Locations (scheduling / provider hours); also authorizes `/api/locations`                        |
+| `operational.equipment.manage`  | Audiology / business equipment (and equipment-hosted external credentials)                                                                    |
+| `org-admin.locations.manage`    | Practice-shell Admin → Locations (scheduling / provider hours); also authorizes `/api/locations`                                              |
 
 `/api/locations` accepts **either** `org-admin.locations.manage` or `operational.facilities.manage` so practice admins and portfolio IWMS users share the same practice-owned Location rows.
 
 Portfolio Operational nav leads with **Practices** and **Locations**, then Agreements / Equipment / Directory subheadings. Practice Operational nav uses the same groups, with **Practice** (self dashboard) instead of **Practices**.
 
-| Entity                    | Ownership             | Notes                                                                                           |
-| ------------------------- | --------------------- | ----------------------------------------------------------------------------------------------- |
-| **Location**              | Practice org only     | Physical facility in IWMS UI; network create requires `ownerPracticeSlug`. See §1a.             |
-| **Operating unit**        | Practice (leaf) or practice-group Network (group) | Exclusive partition of locations — two altitudes, see §2a |
-| **Location tag**          | Practice org only     | Overlapping labels on locations; filter-only, never a reconciling rollup (see §2a)              |
-| **OrgOperationalProfile** | One per org           | Self profile for practices and practice-group Networks; portfolio uses `ownerPracticeSlug`      |
-| **Contact / Vendor**      | Org-owned master data | Practice-group read-elevation: members can read Network-owned rows                              |
-| **Equipment**             | Practice or network   | Optional allocation to one or more locations (`equipment_location`)                             |
-| **VendorContract**        | Practice or network   | Scope: location / practice / **network**                                                        |
-| **OpsLicense**            | Practice or network   | Same scope pattern as contracts                                                                 |
-| **Document**              | Polymorphic host      | S3-backed attachments; see [operational-documents-storage.md](operational-documents-storage.md) |
-| **ExternalCredential**    | Polymorphic host      | Portal username/password; password in KMS-encrypted column; see [external-credentials.md](external-credentials.md) |
+| Entity                    | Ownership                                         | Notes                                                                                                              |
+| ------------------------- | ------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
+| **Location**              | Practice org only                                 | Physical facility in IWMS UI; network create requires `ownerPracticeSlug`. See §1a.                                |
+| **Operating unit**        | Practice (leaf) or practice-group Network (group) | Exclusive partition of locations — two altitudes, see §2a                                                          |
+| **Location tag**          | Practice org only                                 | Overlapping labels on locations; filter-only, never a reconciling rollup (see §2a)                                 |
+| **OrgOperationalProfile** | One per org                                       | Self profile for practices and practice-group Networks; portfolio uses `ownerPracticeSlug`                         |
+| **Contact / Vendor**      | Org-owned master data                             | Practice-group read-elevation: members can read Network-owned rows                                                 |
+| **Equipment**             | Practice or network                               | Optional allocation to one or more locations (`equipment_location`)                                                |
+| **VendorContract**        | Practice or network                               | Scope: location / practice / **network**                                                                           |
+| **OpsLicense**            | Practice or network                               | Same scope pattern as contracts                                                                                    |
+| **Document**              | Polymorphic host                                  | S3-backed attachments; see [operational-documents-storage.md](operational-documents-storage.md)                    |
+| **ExternalCredential**    | Polymorphic host                                  | Portal username/password; password in KMS-encrypted column; see [external-credentials.md](external-credentials.md) |
 
 ### 1a. Location vs EHR clinic
 
@@ -91,10 +91,10 @@ Equipment has no scope enum: it is org-scoped. Network-owned equipment may alloc
 
 Portfolio and holding edges group **above** the practice. When one EHR practice org covers multiple operating brands or regions, grouping must also live **below** it. The New organization wizard steers those in-practice slices here — do not create extra Networks for region or brand. IWMS uses two primitives:
 
-| Primitive | Membership | Rollup |
-| --------- | ---------- | ------ |
-| **Operating unit** | Exclusive at each altitude — a location (or leaf unit) belongs to at most one unit | Reconciling: leaf unit = sum of its locations; practice = sum of its leaf units **plus** Unattributed; group unit = union of member leaf locations (plus optional unassigned sites). See [VCP Planner attribution](vcp-planner-data-and-attribution.md) |
-| **Location tag** | Overlapping — many-to-many (region, market, pilot, etc. are naming conventions, not schema) | **Filter-only** — never presented as parts that sum to a practice total |
+| Primitive          | Membership                                                                                  | Rollup                                                                                                                                                                                                                                                                                           |
+| ------------------ | ------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| **Operating unit** | Exclusive at each altitude — a location (or leaf unit) belongs to at most one unit          | Reconciling: leaf unit = sum of its locations; practice = unit totals + locations with no unit + Unattributed (activity with no location only); group unit = union of member leaf locations (plus optional unassigned sites). See [VCP Planner attribution](vcp-planner-data-and-attribution.md) |
+| **Location tag**   | Overlapping — many-to-many (region, market, pilot, etc. are naming conventions, not schema) | **Filter-only** — never presented as parts that sum to a practice total                                                                                                                                                                                                                          |
 
 Lists for locations, contracts, licenses, and equipment accept operating-unit and tag filters so operators can slice a practice without inventing extra orgs. Practice and operating-unit dashboards sit alongside the existing Practices / Locations Operational nav.
 
@@ -119,25 +119,25 @@ flowchart TB
   leafB --> locB1
 ```
 
-| | Leaf unit | Group unit |
-| --- | --- | --- |
-| **Who owns it** | An Audiology or ENT practice | The practice-group Network only |
-| **How locations attach** | `location.operating_unit_id` (exclusive) | Join tables: member leaf units first; unassigned locations only as an exception |
-| **What it rolls up to** | Sum of its locations; practice = leaf units + Unattributed | Union of member leaf locations (plus optional unassigned sites). A **cross-cut**, not a practice total |
-| **Who creates it** | Working as that practice, or as a Network choosing that practice as Owner | Working as the practice-group Network (owner **This practice group**, omit `ownerPracticeSlug`) |
+|                          | Leaf unit                                                                                                             | Group unit                                                                                             |
+| ------------------------ | --------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
+| **Who owns it**          | An Audiology or ENT practice                                                                                          | The practice-group Network only                                                                        |
+| **How locations attach** | `location.operating_unit_id` (exclusive)                                                                              | Join tables: member leaf units first; unassigned locations only as an exception                        |
+| **What it rolls up to**  | Sum of its locations; practice = unit totals + locations with no unit + Unattributed (activity with no location only) | Union of member leaf locations (plus optional unassigned sites). A **cross-cut**, not a practice total |
+| **Who creates it**       | Working as that practice, or as a Network choosing that practice as Owner                                             | Working as the practice-group Network (owner **This practice group**, omit `ownerPracticeSlug`)        |
 
-- **Leaf units** still partition one EHR practice and still reconcile to that practice.
-- **Group units** compose **leaf-first** from member practices’ leaf units (Riverton on Suno plus Riverton on CounselEAR). Direct location members are only for sites with no leaf unit (harvest / Unattributed). A leaf unit or a direct location belongs to at most one group unit.
+- **Leaf units** group the locations assigned to them inside one EHR practice. Practice total = those unit totals + locations with no unit + Unattributed, and Unattributed is only activity with no location.
+- **Group units** compose **leaf-first** from member practices’ leaf units (Riverton on Suno plus Riverton on CounselEAR). Direct location members are only for sites with no leaf unit. A leaf unit or a direct location belongs to at most one group unit.
 
 Location forms and paste import still assign only leaf units of the location’s practice. Clearing `is_practice_group` is blocked while any group units exist on that Network. Turning `is_practice_group` **on** later upgrades that Network’s memberships still at `none` to entire-group so users are not locked out of IWMS.
 
 **Group-unit membership cascade.** Member rows stay valid only while the leaf’s (or location’s) owning org is still in the practice-group’s ops scope (portfolio and holding, up to 5 hops). Removing a Portfolio or Holding edge, or deactivating a member practice, **prunes** memberships that would otherwise keep non-clinical access to the departed practice. Deactivating a location also deletes its direct group-unit membership so another group can claim it and reactivation does not silently rejoin the old group. Pruning is **lossy**: reactivating the practice, location, or relationship does not restore the join rows — re-add members after the graph is valid again. Deactivating the practice-group Network itself does **not** wipe its own composition (so a later reactivate still has the units).
 
-**Needs assignment.** CDR harvest can create Location rows from EHR clinics automatically. Harvest-created locations arrive with **no operating unit**. That surfaces as a **needs assignment** attention signal — operators assign explicitly; Quiver does not default a unit in either direction. **Deactivating a leaf unit** clears `location.operating_unit_id` for its members (so needs-assignment fires again), drops that leaf from any group-unit membership, unbinds VCP plan units that targeted it, and nulls the unit's `code`. **Deactivating a group unit** soft-deletes it, clears grants and plan binds, and deletes join rows — it does **not** clear `location.operating_unit_id` on member sites. Deactivating a location tag removes its assignments.
+**Operating units are optional.** CDR harvest can create Location rows from EHR clinics automatically. Harvest-created locations arrive with no operating unit. That is a normal state for a practice with one location or many. Quiver does not default a unit. **Deactivating a leaf unit** clears `location.operating_unit_id` for its members, drops that leaf from any group-unit membership, unbinds VCP plan units that targeted it, and nulls the unit's `code`. **Deactivating a group unit** soft-deletes it, clears grants and plan binds, and deletes join rows. It does **not** clear `location.operating_unit_id` on member sites. Deactivating a location tag removes its assignments.
 
 **Tags are not a VCP plan-unit binding target.** Plan units may bind to a practice, a location, or an operating unit — never a tag. Plan targets are additive across units; overlapping tags would silently double-count a shared location. Authors who want a tag-shaped plan create one location-bound unit per member under a plan group (hand-maintained membership). Full rationale: [VCP Planner attribution](vcp-planner-data-and-attribution.md).
 
-**Access subdivision (operating-unit grants).** Non-clinical surfaces (IWMS, user admin, VCP planner actuals, reporting hours, financial nav) are row-filtered by an explicit grant on each **practice or practice-group** membership (`user_org_membership.nonclinical_scope` plus `user_operating_unit_grant`). Empty grant (`none`) denies business access (fail-closed). **Entire practice** / **Entire practice group** covers current and future units, including Unattributed / needs-assignment locations. **Selected units** on a practice hat lists that practice’s leaf units; on a practice-group hat it lists that Network’s **group** units only (expanded to member locations). Unassigned locations are excluded from a units grant. Tags stay filter-only and are not an access grant. Regular Networks, Support Service users, and platform operators stay unrestricted. A unit-scoped practice-group grant is **preserved** under downward `X-Org-Context` (intersected with the target practice’s locations) — operators not impersonating stay unrestricted. Clinical surfaces (CDR, Bullseye, charts, guest workflows) stay practice-wide — fragmenting a chart is clinically worse than not scoping it. Accepted residual: a unit manager with `cdr.clinical-review.read` can reconstruct another unit’s activity record-by-record inside one covered entity. See [Identity operations](identity-and-auth-operations.md) for how to grant unit vs practice-wide access and the go-live checklist.
+**Access subdivision (operating-unit grants).** Non-clinical surfaces (IWMS, user admin, VCP planner actuals, reporting hours, financial nav) are row-filtered by an explicit grant on each **practice or practice-group** membership (`user_org_membership.nonclinical_scope` plus `user_operating_unit_grant`). Empty grant (`none`) denies business access (fail-closed). **Entire practice** / **Entire practice group** covers current and future units, including unassigned locations. **Selected units** on a practice hat lists that practice’s leaf units; on a practice-group hat it lists that Network’s **group** units only (expanded to member locations). Unassigned locations are excluded from a units grant. Tags stay filter-only and are not an access grant. Regular Networks, Support Service users, and platform operators stay unrestricted. A unit-scoped practice-group grant is **preserved** under downward `X-Org-Context` (intersected with the target practice’s locations) — operators not impersonating stay unrestricted. Clinical surfaces (CDR, Bullseye, charts, guest workflows) stay practice-wide — fragmenting a chart is clinically worse than not scoping it. Accepted residual: a unit manager with `cdr.clinical-review.read` can reconstruct another unit’s activity record-by-record inside one covered entity. See [Identity operations](identity-and-auth-operations.md) for how to grant unit vs practice-wide access and the go-live checklist.
 
 ---
 
@@ -180,7 +180,7 @@ The portfolio shell exposes facilities-manager dashboards (client-derived signal
 - **Operational → Practices** (`/operational/practices`) — portfolio KPI strip (practices, annual run-rate, equipment value, needs-attention) plus a card grid; each card summarizes locations, spend, asset value, and attention items. Drill-in at `/operational/practices/:slug` is a single-scroll dashboard (metric strip, needs-attention panel, and collapsible-header sections for Locations / Contracts / Licenses / Equipment / Documents / Practice profile — the header toggles the section; the body is the management table or form).
 - **Operational → Locations** (`/operational/locations`) — same strip + card grid for locations; drill-in at `/operational/locations/:slug` mirrors the practice dashboard with a Facilities card and location-scoped collapsible-header sections. Operating-unit detail (`/operational/operating-units/:slug`) uses the same pattern; its Locations / Members section stays always expanded. The list view includes a **Zip** column. **Download CSV** on this page (and on the practice Locations section) exports the loaded listing: address including postal code, plus the location’s phone, extension, phone type, email, fax, and website. Table search is not applied to the file.
 
-Attention signals include license/contract expiry, cancellation notice windows (`endDate − cancellationNoticeDays`), calibration/warranty readiness, coverage gaps (leased location without rent, missing insurance, no licenses), and **needs assignment** for locations with no operating unit (including harvest-created locations). Neither surface provider hours or appointment-type mapping (those remain practice-admin under **Admin → Locations & scheduling**). Location create/edit uses `OwnerPracticePicker` + `ownerPracticeSlug` and omits weekly hours, opened-on, and time zone; operating-unit and tag assignment live on the location form. Org-hosted practice documents list via `GET /api/documents?ownerPracticeSlug=`.
+Attention signals include license/contract expiry, cancellation notice windows (`endDate − cancellationNoticeDays`), calibration/warranty readiness, coverage gaps (leased location without rent, missing insurance, no licenses). Neither surface provider hours or appointment-type mapping (those remain practice-admin under **Admin → Locations & scheduling**). Location create/edit uses `OwnerPracticePicker` + `ownerPracticeSlug` and omits weekly hours, opened-on, and time zone; operating-unit and tag assignment live on the location form. Org-hosted practice documents list via `GET /api/documents?ownerPracticeSlug=`.
 
 ### Per-record practice picker
 
@@ -200,7 +200,7 @@ The Owner control is **never hidden** for a Network / Support Service / multi-pr
 
 Do **not** prefill `ownerPracticeSlug` from `principal.orgSlug` when the hat is a Network (a single-practice portfolio still has `operationalScopeOrgCount === 1` but `orgSlug` is the Network). Auto-select only a reachable **practice** slug from `/api/ops-scope/practices`.
 
-**Location create field order:** Practice (Owner) → Operating unit (leaf units of that practice; enabled after practice; Unassigned allowed) → Name, address, and the rest.
+**Location create field order:** Practice (Owner), then Name, address, and the rest, with Operating unit in the lower section. The field is optional for unrestricted users and required for unit-scoped users.
 
 Cross-org writes into a practice from a **Network** require **full** access along the portfolio / holding path (`CrossOrgAccessResolver`). Denials return `403` `/problems/cross-org-denied`.
 
@@ -258,11 +258,11 @@ Re-parenting / automatic prune of stale applies-to-practice rows when a portfoli
 
 Operational money matches the CDR convention: **signed integer USD cents** stored as MySQL `bigint`, exposed on the API as digit **strings** (optional leading `-`; TypeORM bigint mapping), never as floating-point dollars. Negatives are allowed for credits, rebates, refunds, and write-downs (same idea as CDR payment refunds).
 
-| Column | Table | API field |
-| ------ | ----- | --------- |
-| `purchase_cost_cents` | `equipment` | `purchaseCostCents` |
-| `current_value_cents` | `equipment` | `currentValueCents` |
-| `amount_cents` | `vendor_contract` | `amountCents` |
+| Column                | Table             | API field           |
+| --------------------- | ----------------- | ------------------- |
+| `purchase_cost_cents` | `equipment`       | `purchaseCostCents` |
+| `current_value_cents` | `equipment`       | `currentValueCents` |
+| `amount_cents`        | `vendor_contract` | `amountCents`       |
 
 - Zod: `moneyCentsField` / `optionalNullableMoneyCents` in [`packages/types/src/schemas/_fields.ts`](../packages/types/src/schemas/_fields.ts) (signed integer; absolute max `99_999_999_999` cents — former `decimal(12,2)` ceiling).
 - Display: `formatUsdFromCents` / `formatUsdCompactFromCents` in [`apps/web/src/lib/format.ts`](../apps/web/src/lib/format.ts) (both preserve sign for negatives).
@@ -275,16 +275,16 @@ Operational money matches the CDR convention: **signed integer USD cents** store
 
 IWMS (and related staff-entered) string fields share normalizers in [`packages/types/src/normalize/`](../packages/types/src/normalize/) and Zod helpers in [`packages/types/src/schemas/_fields.ts`](../packages/types/src/schemas/_fields.ts). Formats are enforced on write (API schemas, harvest projection, sample seed, workflow recipient contact). CDR patient/EHR phone and address stay raw — see [Guest Workflow Platform](guest-workflow-platform.md) for knowledge-factor vs `recipientPhone`.
 
-| Kind | Storage | Input accepted | Notes |
-| ---- | ------- | -------------- | ----- |
-| Phone | E.164 (`+16145551234`) | National / `+1` / punctuation; extensions `x` / `ext` / `#` | Extension stored in `phone_ext` (`varchar(10)`) on `location`, `contact`, `vendor`. Inline extensions in `phone` are promoted into `phoneExt` when that field is omitted/empty (`withPhoneExtPromotion`); an explicit `phoneExt` (including `null` clear) wins. No `fax_ext`. Display: `formatUsPhone`. |
-| US state | 2-letter code | Code or full name (case-insensitive) | Enforced only when `country` / `hqCountry` is `US`; otherwise trimmed free text. Vocabulary: [`US_STATES`](../packages/types/src/usStates.ts) (50 + DC + territories). |
-| Postal code | ZIP5 or ZIP+4 | `43215`, `43215-1234`, `432151234` | US-only enforcement (same country gate as state). |
-| Email | lowercase trimmed | RFC-practical regex (`emailField`) | Includes `Location.email`, `Contact.email`, `WorkflowAssignment.recipientEmail`. |
-| URL | Absolute `http(s)` | Scheme default `https://`; host lowercased; bare-origin trailing slash stripped | Caps: location/vendor website 512; contract/license `portalUrl` 2048. |
-| Tax ID (EIN) | 9 digits | Digits or `XX-XXXXXXX` | Display: `formatEin`. |
-| Dates | `YYYY-MM-DD` | Shared `isoDateField` | Used across IWMS schemas and VCP plan start/end. |
-| Names / addresses | Trim + collapse internal whitespace | — | Identifiers (`internalCode`, `serialNumber`, `accountNumber`, `licenseNumber`) are trim-only. |
+| Kind              | Storage                             | Input accepted                                                                  | Notes                                                                                                                                                                                                                                                                                                   |
+| ----------------- | ----------------------------------- | ------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Phone             | E.164 (`+16145551234`)              | National / `+1` / punctuation; extensions `x` / `ext` / `#`                     | Extension stored in `phone_ext` (`varchar(10)`) on `location`, `contact`, `vendor`. Inline extensions in `phone` are promoted into `phoneExt` when that field is omitted/empty (`withPhoneExtPromotion`); an explicit `phoneExt` (including `null` clear) wins. No `fax_ext`. Display: `formatUsPhone`. |
+| US state          | 2-letter code                       | Code or full name (case-insensitive)                                            | Enforced only when `country` / `hqCountry` is `US`; otherwise trimmed free text. Vocabulary: [`US_STATES`](../packages/types/src/usStates.ts) (50 + DC + territories).                                                                                                                                  |
+| Postal code       | ZIP5 or ZIP+4                       | `43215`, `43215-1234`, `432151234`                                              | US-only enforcement (same country gate as state).                                                                                                                                                                                                                                                       |
+| Email             | lowercase trimmed                   | RFC-practical regex (`emailField`)                                              | Includes `Location.email`, `Contact.email`, `WorkflowAssignment.recipientEmail`.                                                                                                                                                                                                                        |
+| URL               | Absolute `http(s)`                  | Scheme default `https://`; host lowercased; bare-origin trailing slash stripped | Caps: location/vendor website 512; contract/license `portalUrl` 2048.                                                                                                                                                                                                                                   |
+| Tax ID (EIN)      | 9 digits                            | Digits or `XX-XXXXXXX`                                                          | Display: `formatEin`.                                                                                                                                                                                                                                                                                   |
+| Dates             | `YYYY-MM-DD`                        | Shared `isoDateField`                                                           | Used across IWMS schemas and VCP plan start/end.                                                                                                                                                                                                                                                        |
+| Names / addresses | Trim + collapse internal whitespace | —                                                                               | Identifiers (`internalCode`, `serialNumber`, `accountNumber`, `licenseNumber`) are trim-only.                                                                                                                                                                                                           |
 
 Also exposed on Location (previously harvest-only): `email`, `phoneType` (keys from [`PHONE_TYPES`](../packages/types/src/phoneTypes.ts)).
 
@@ -296,12 +296,12 @@ Portfolio and practice users can paste spreadsheet rows into a review grid, then
 
 ### Endpoints
 
-| Method | Path | Gate |
-| ------ | ---- | ---- |
-| `POST` | `/api/locations/import` | `org-admin.locations.manage` **or** `operational.facilities.manage` |
-| `POST` | `/api/equipment/import` | `operational.equipment.manage` |
-| `GET` | `/api/operational/import/template/:entity` | Any of the three features above (`locations` \| `equipment` TSV) |
-| `GET` | `/api/operational/import/cowork-skill` | Same — downloads `quiver-import-prep.skill` (zip) |
+| Method | Path                                       | Gate                                                                |
+| ------ | ------------------------------------------ | ------------------------------------------------------------------- |
+| `POST` | `/api/locations/import`                    | `org-admin.locations.manage` **or** `operational.facilities.manage` |
+| `POST` | `/api/equipment/import`                    | `operational.equipment.manage`                                      |
+| `GET`  | `/api/operational/import/template/:entity` | Any of the three features above (`locations` \| `equipment` TSV)    |
+| `GET`  | `/api/operational/import/cowork-skill`     | Same — downloads `quiver-import-prep.skill` (zip)                   |
 
 Import body: `{ dryRun, ownerPracticeSlug?, rows, actions? }`. When `dryRun` is `false`, `actions` is required (`create` \| `skip` \| `update` + `targetSlug` for updates). Response is per-row (`status`, `normalized`, `changedFields`, `issues`, `duplicateCandidates`) plus `importBatchId` and summary counts.
 
@@ -337,21 +337,21 @@ Column contract, templates, and generated JSON Schema: [`docs/skills/iwms-bulk-i
 
 ## 11. Source map
 
-| Concern                        | Path                                                                                                                            |
-| ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------- |
-| Group-unit membership cascade  | [`apps/api/src/services/operational/groupMembershipCascade.ts`](../apps/api/src/services/operational/groupMembershipCascade.ts) |
-| Scope vocabulary               | [`packages/types/src/opsScopes.ts`](../packages/types/src/opsScopes.ts)                                                         |
-| Downward resolver              | [`apps/api/src/services/operational/resolveOpsScope.ts`](../apps/api/src/services/operational/resolveOpsScope.ts)               |
-| Write targeting + access       | [`apps/api/src/services/operational/opsScopeWriteTarget.ts`](../apps/api/src/services/operational/opsScopeWriteTarget.ts)       |
-| Applies-to-practices joins     | `vendor_contract_practice`, `ops_license_practice`                                                                              |
-| Session count / practice group | `operationalScopeOrgCount`, `isPracticeGroup` on [`SessionPrincipal`](../packages/types/src/api/session.ts)                     |
-| Nav gating                     | [`apps/web/src/shells/buildFeatureNavGroups.ts`](../apps/web/src/shells/buildFeatureNavGroups.ts)                               |
-| Owner picker UI                | [`apps/web/src/components/operational/OwnerPracticePicker.tsx`](../apps/web/src/components/operational/OwnerPracticePicker.tsx) |
-| Practice profile targeting     | [`orgProfileController.ts`](../apps/api/src/controllers/orgProfileController.ts) `ownerPracticeSlug`                            |
-| Money (USD cents)              | [`moneyCentsField`](../packages/types/src/schemas/_fields.ts), `equipment.*_cents`, `vendor_contract.amount_cents`              |
+| Concern                        | Path                                                                                                                             |
+| ------------------------------ | -------------------------------------------------------------------------------------------------------------------------------- |
+| Group-unit membership cascade  | [`apps/api/src/services/operational/groupMembershipCascade.ts`](../apps/api/src/services/operational/groupMembershipCascade.ts)  |
+| Scope vocabulary               | [`packages/types/src/opsScopes.ts`](../packages/types/src/opsScopes.ts)                                                          |
+| Downward resolver              | [`apps/api/src/services/operational/resolveOpsScope.ts`](../apps/api/src/services/operational/resolveOpsScope.ts)                |
+| Write targeting + access       | [`apps/api/src/services/operational/opsScopeWriteTarget.ts`](../apps/api/src/services/operational/opsScopeWriteTarget.ts)        |
+| Applies-to-practices joins     | `vendor_contract_practice`, `ops_license_practice`                                                                               |
+| Session count / practice group | `operationalScopeOrgCount`, `isPracticeGroup` on [`SessionPrincipal`](../packages/types/src/api/session.ts)                      |
+| Nav gating                     | [`apps/web/src/shells/buildFeatureNavGroups.ts`](../apps/web/src/shells/buildFeatureNavGroups.ts)                                |
+| Owner picker UI                | [`apps/web/src/components/operational/OwnerPracticePicker.tsx`](../apps/web/src/components/operational/OwnerPracticePicker.tsx)  |
+| Practice profile targeting     | [`orgProfileController.ts`](../apps/api/src/controllers/orgProfileController.ts) `ownerPracticeSlug`                             |
+| Money (USD cents)              | [`moneyCentsField`](../packages/types/src/schemas/_fields.ts), `equipment.*_cents`, `vendor_contract.amount_cents`               |
 | String normalizers             | [`packages/types/src/normalize/`](../packages/types/src/normalize/), `phoneField` / `withUsAddressNormalization` in `_fields.ts` |
-| Bulk import row Zod            | [`packages/types/src/schemas/import.ts`](../packages/types/src/schemas/import.ts)                                               |
-| Import services                | `locationImportService.ts`, `equipmentImportService.ts` under `apps/api/src/services/operational/`                              |
+| Bulk import row Zod            | [`packages/types/src/schemas/import.ts`](../packages/types/src/schemas/import.ts)                                                |
+| Import services                | `locationImportService.ts`, `equipmentImportService.ts` under `apps/api/src/services/operational/`                               |
 | Agent column docs / templates  | [`docs/skills/iwms-bulk-import/`](skills/iwms-bulk-import/)                                                                      |
 | Cowork skill download          | `GET /api/operational/import/cowork-skill` → content from `apps/api/content/iwms-import/`                                        |
 

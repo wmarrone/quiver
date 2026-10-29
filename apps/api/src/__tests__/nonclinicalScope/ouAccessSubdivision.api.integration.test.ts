@@ -1,8 +1,14 @@
 import express from 'express'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import request from 'supertest'
-import { generateSlug, NONCLINICAL_SCOPE_BY_KEY, ORG_TYPE_BY_KEY, roleKeysForUser } from '@quiver/types'
+import {
+  generateSlug,
+  NONCLINICAL_SCOPE_BY_KEY,
+  ORG_TYPE_BY_KEY,
+  roleKeysForUser,
+} from '@quiver/types'
 import { AppDataSource } from '../../db/data-source'
+import { Location } from '../../entities/Location'
 import { Org } from '../../entities/Org'
 import { OrgFeatureGrant } from '../../entities/OrgFeatureGrant'
 import { User } from '../../entities/User'
@@ -47,11 +53,7 @@ function makeTestApp(getPrincipal: () => Principal | undefined) {
   return app
 }
 
-function principalFor(
-  user: User,
-  org: Org,
-  scope: Principal['nonclinicalScope'],
-): Principal {
+function principalFor(user: User, org: Org, scope: Principal['nonclinicalScope']): Principal {
   return testPrincipal({
     userId: user.id,
     orgId: org.id,
@@ -163,35 +165,43 @@ describeOrSkip('operating-unit access subdivision (set QUIVER_INTEGRATION_DB=1)'
     const audhqLocSlug = audhqLoc.body.slug as string
     const waterlooLocId = waterlooLoc.body.id as number
 
-    const waterlooEq = await request(app).post('/api/equipment').send({
-      category: 'audiology',
-      equipmentType: 'audiometer',
-      make: 'Waterloo booth',
-      locationSlugs: [waterlooLocSlug],
-    })
-    const audhqEq = await request(app).post('/api/equipment').send({
-      category: 'audiology',
-      equipmentType: 'audiometer',
-      make: 'AudHQ booth',
-      locationSlugs: [audhqLocSlug],
-    })
+    const waterlooEq = await request(app)
+      .post('/api/equipment')
+      .send({
+        category: 'audiology',
+        equipmentType: 'audiometer',
+        make: 'Waterloo booth',
+        locationSlugs: [waterlooLocSlug],
+      })
+    const audhqEq = await request(app)
+      .post('/api/equipment')
+      .send({
+        category: 'audiology',
+        equipmentType: 'audiometer',
+        make: 'AudHQ booth',
+        locationSlugs: [audhqLocSlug],
+      })
     expect(waterlooEq.status).toBe(201)
     expect(audhqEq.status).toBe(201)
 
     const vendor = await request(app).post('/api/vendors').send({ name: 'Isolation Vendor' })
     expect(vendor.status).toBe(201)
-    const waterlooContract = await request(app).post('/api/vendor-contracts').send({
-      scope: 'practice',
-      vendorSlug: vendor.body.slug,
-      contractType: 'rent',
-      appliesToLocationSlugs: [waterlooLocSlug],
-    })
-    const audhqContract = await request(app).post('/api/vendor-contracts').send({
-      scope: 'practice',
-      vendorSlug: vendor.body.slug,
-      contractType: 'rent',
-      appliesToLocationSlugs: [audhqLocSlug],
-    })
+    const waterlooContract = await request(app)
+      .post('/api/vendor-contracts')
+      .send({
+        scope: 'practice',
+        vendorSlug: vendor.body.slug,
+        contractType: 'rent',
+        appliesToLocationSlugs: [waterlooLocSlug],
+      })
+    const audhqContract = await request(app)
+      .post('/api/vendor-contracts')
+      .send({
+        scope: 'practice',
+        vendorSlug: vendor.body.slug,
+        contractType: 'rent',
+        appliesToLocationSlugs: [audhqLocSlug],
+      })
     expect(waterlooContract.status).toBe(201)
     expect(audhqContract.status).toBe(201)
 
@@ -267,5 +277,115 @@ describeOrSkip('operating-unit access subdivision (set QUIVER_INTEGRATION_DB=1)'
 
     const deactivatePracticeWide = await request(app).delete(`/api/users/${admin.slug}`)
     expect(deactivatePracticeWide.status).toBe(403)
+  })
+
+  it('keeps unit-scoped location create and patch inside the grant (QVR-113-AC5)', async () => {
+    const org = await makeOrg('Cedar Hearing')
+    const admin = await makeUser(org, 'cedar-admin')
+    await saveMembership(admin.id, org.id, practiceScope)
+    principal = principalFor(admin, org, { kind: 'unrestricted' })
+    const app = makeTestApp(() => principal)
+
+    const north = await request(app).post('/api/operating-units').send({ name: 'North Ridge' })
+    const south = await request(app).post('/api/operating-units').send({ name: 'South Ridge' })
+    expect(north.status).toBe(201)
+    expect(south.status).toBe(201)
+    const northSlug = north.body.slug as string
+    const southSlug = south.body.slug as string
+    const northId = north.body.id as number
+
+    const harvest = await request(app)
+      .post('/api/locations')
+      .send({ name: 'Harvest Site', type: 'physical' })
+    expect(harvest.status).toBe(201)
+    const harvestSlug = harvest.body.slug as string
+
+    const locations = AppDataSource.getRepository(Location)
+    const countBeforeOutsideCreate = await locations.count({ where: { orgId: org.id } })
+
+    const mgr = await makeUser(org, 'north-mgr')
+    await saveMembership(mgr.id, org.id, unitsScope)
+    await AppDataSource.getRepository(UserOperatingUnitGrant).save(
+      AppDataSource.getRepository(UserOperatingUnitGrant).create({
+        userId: mgr.id,
+        orgId: org.id,
+        operatingUnitId: northId,
+      }),
+    )
+    principal = principalFor(mgr, org, {
+      kind: 'units',
+      operatingUnitIds: [northId],
+      operatingUnitSlugs: [northSlug],
+      locationIds: [],
+    })
+
+    const omitted = await request(app)
+      .post('/api/locations')
+      .send({ name: 'No Unit Clinic', type: 'physical' })
+    expect(omitted.status).toBe(400)
+    expect(omitted.body.detail).toBe(
+      'New locations must be assigned to one of your operating units.',
+    )
+
+    const outside = await request(app).post('/api/locations').send({
+      name: 'South Clinic',
+      type: 'physical',
+      operatingUnitSlug: southSlug,
+    })
+    expect(outside.status).toBe(404)
+    expect(outside.body.title).toBe('Location not found')
+    expect(await locations.count({ where: { orgId: org.id } })).toBe(countBeforeOutsideCreate)
+    expect(await locations.findOne({ where: { orgId: org.id, name: 'South Clinic' } })).toBeNull()
+
+    const created = await request(app).post('/api/locations').send({
+      name: 'North Clinic',
+      type: 'physical',
+      operatingUnitSlug: northSlug,
+    })
+    expect(created.status).toBe(201)
+    const createdSlug = created.body.slug as string
+    const createdId = created.body.id as number
+
+    principal = principalFor(mgr, org, {
+      kind: 'units',
+      operatingUnitIds: [northId],
+      operatingUnitSlugs: [northSlug],
+      locationIds: [createdId],
+    })
+
+    const moved = await request(app)
+      .patch(`/api/locations/${createdSlug}`)
+      .send({ operatingUnitSlug: southSlug })
+    expect(moved.status).toBe(404)
+    expect(moved.body.title).toBe('Location not found')
+
+    principal = principalFor(admin, org, { kind: 'unrestricted' })
+    const stillNorth = await request(app).get(`/api/locations/${createdSlug}`)
+    expect(stillNorth.status).toBe(200)
+    expect(stillNorth.body.operatingUnitSlug).toBe(northSlug)
+
+    principal = principalFor(mgr, org, {
+      kind: 'units',
+      operatingUnitIds: [northId],
+      operatingUnitSlugs: [northSlug],
+      locationIds: [createdId],
+    })
+    const cleared = await request(app)
+      .patch(`/api/locations/${createdSlug}`)
+      .send({ operatingUnitSlug: null })
+    expect(cleared.status).toBe(400)
+    expect(cleared.body.detail).toBe('Locations must stay assigned to one of your operating units.')
+
+    const unassignedEdit = await request(app)
+      .patch(`/api/locations/${harvestSlug}`)
+      .send({ name: 'Renamed Harvest' })
+    expect(unassignedEdit.status).toBe(404)
+    expect(unassignedEdit.body.title).toBe('Location not found')
+
+    principal = principalFor(admin, org, { kind: 'unrestricted' })
+    const harvestAfter = await request(app).get(`/api/locations/${harvestSlug}`)
+    expect(harvestAfter.status).toBe(200)
+    expect(harvestAfter.body.name).toBe('Harvest Site')
+    expect(harvestAfter.body.operatingUnitSlug).toBeNull()
   })
 })
