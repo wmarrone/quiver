@@ -59,7 +59,7 @@ async function insertRows(conn: mysql.Connection): Promise<void> {
 
 describe('batched column writes', () => {
   it('generalizes 50000 dates with one statement per page', async () => {
-    const database = process.env.DB_NAME ?? 'sanitize_batch_writes'
+    const database = 'sanitize_batch_writes'
     const admin = await mysql.createConnection({
       host: process.env.DB_HOST ?? '127.0.0.1',
       port: Number(process.env.DB_PORT ?? '3306'),

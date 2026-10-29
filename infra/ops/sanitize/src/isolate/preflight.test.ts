@@ -1,6 +1,6 @@
-import { mkdtempSync, writeFileSync } from 'node:fs'
+import { chmodSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { delimiter, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
 import { assertRunId, preflight, readMysqldumpVersion } from './preflight.js'
@@ -64,5 +64,19 @@ describe('preflight (QVR-20-AC21)', () => {
     await expect(
       readMysqldumpVersion(async () => ({ stdout: 'mysqldump  Ver 8.0.39' })),
     ).resolves.toContain('8.0.39')
+  })
+
+  it('reads the version from mysqldump on PATH', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'sanitize-mysqldump-'))
+    const bin = join(dir, 'mysqldump')
+    writeFileSync(bin, '#!/bin/sh\nprintf "mysqldump  Ver 8.0.39 for test\\n"\n')
+    chmodSync(bin, 0o755)
+    const previous = process.env.PATH
+    process.env.PATH = `${dir}${delimiter}${previous ?? ''}`
+    try {
+      await expect(readMysqldumpVersion()).resolves.toContain('8.0.39')
+    } finally {
+      process.env.PATH = previous
+    }
   })
 })

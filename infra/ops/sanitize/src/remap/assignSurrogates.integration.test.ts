@@ -40,7 +40,7 @@ describe('surrogate rollback', () => {
     // CREATE TABLE and ALTER TABLE run outside the transaction. The id
     // updates are the only work inside it, so ROLLBACK leaves every id
     // unchanged and the error still propagates for clone teardown.
-    const database = process.env.DB_NAME ?? 'sanitize_surrogate_rollback'
+    const database = 'sanitize_surrogate_rollback'
     const admin = await mysql.createConnection({
       host: process.env.DB_HOST ?? '127.0.0.1',
       port: Number(process.env.DB_PORT ?? '3306'),

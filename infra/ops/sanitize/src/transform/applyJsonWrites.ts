@@ -98,7 +98,7 @@ function parseDoc(value: unknown, label: string): unknown {
 }
 
 function scrubLeaf(entry: MapEntry, pepper: string, leaf: unknown): unknown {
-  const label = `${entry.table}.${entry.path ?? ''}`
+  const label = `${entry.table}.${String(entry.path)}`
   if (leaf === null) return null
   if (typeof leaf !== 'string') throw new Error(`wrong json type ${label}`)
   if (leaf === '') return ''
@@ -107,7 +107,7 @@ function scrubLeaf(entry: MapEntry, pepper: string, leaf: unknown): unknown {
     format: entry.fake_format,
     pepper,
     table: entry.table,
-    column: entry.path ?? '',
+    column: String(entry.path),
     value: leaf,
   })
 }
@@ -121,7 +121,9 @@ function generalizeLeaf(
   const text = leaf == null ? null : String(leaf)
   if (entry.generalize === 'dob_month_cap90') return generalizeDob(text, asOf)
   if (entry.generalize === 'zip3_min_pop') return generalizeZip(text, null, populations)
-  throw new Error(`unknown generalize ${entry.generalize ?? ''} ${entry.table}.${entry.path ?? ''}`)
+  throw new Error(
+    `unknown generalize ${String(entry.generalize)} ${entry.table}.${String(entry.path)}`,
+  )
 }
 
 function visitLeaf(entry: MapEntry, leaf: unknown, ctx: WriteCtx): unknown {
@@ -151,7 +153,6 @@ async function rewriteColumn(
       `SELECT \`id\` AS id, ${columnSql} AS doc FROM ${tableSql} WHERE \`id\` > ? AND ${columnSql} IS NOT NULL ORDER BY \`id\` LIMIT ${PAGE}`,
       [after],
     )
-    if (rows.length === 0) return
     for (const row of rows) {
       const id = idText(row.id)
       let doc: unknown
@@ -163,10 +164,10 @@ async function rewriteColumn(
         continue
       }
       for (const entry of entries) {
-        const label = `${entry.table}.${entry.path ?? ''}`
+        const label = `${entry.table}.${String(entry.path)}`
         doc = rewriteAtPath(
           doc,
-          entry.path ?? '',
+          String(entry.path),
           (leaf) => visitLeaf(entry, leaf, { ...ctx, rowId: id }),
           label,
         )
@@ -176,8 +177,9 @@ async function rewriteColumn(
         id,
       ])
     }
-    after = idText(rows[rows.length - 1]?.id)
-    if (rows.length < PAGE) return
+    const last = rows[rows.length - 1]
+    if (last === undefined || rows.length < PAGE) return
+    after = idText(last.id)
   }
 }
 
@@ -207,7 +209,7 @@ export async function applyJsonWrites(
     rowId: '',
   }
   for (const [key, group] of groups) {
-    const [table, column] = key.split('\u0000')
-    await rewriteColumn(conn, table ?? '', column ?? '', group, ctx)
+    const splitAt = key.indexOf('\u0000')
+    await rewriteColumn(conn, key.slice(0, splitAt), key.slice(splitAt + 1), group, ctx)
   }
 }

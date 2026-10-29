@@ -23,7 +23,7 @@ INSERT INTO user (id, org_id, email, cognito_sub, deactivated_at) VALUES
 `
 
 function databaseName(): string {
-  return process.env.DB_NAME ?? 'sanitize_dev_operator'
+  return 'sanitize_dev_operator'
 }
 
 function writePack(): { packPath: string; manifestPath: string } {

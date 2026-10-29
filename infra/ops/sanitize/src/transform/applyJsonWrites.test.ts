@@ -18,7 +18,15 @@ function script(pages: unknown[][]) {
     async query(sql: string, params?: unknown[]) {
       if (sql.includes('_sanitize_clone_watermark')) return [[{ run_id: 'run' }], []]
       if (sql.includes('workflow_definition')) {
-        return [[{ id: '4', schema: { scoring: [{ subscales: [{ name: 'physical' }] }] } }], []]
+        return [
+          [
+            {
+              id: '4',
+              schema: JSON.stringify({ scoring: [{ subscales: [{ name: 'physical' }] }] }),
+            },
+          ],
+          [],
+        ]
       }
       if (sql.startsWith('SELECT')) return [pages[reads++] ?? [], []]
       updates.push(params?.[0])
@@ -186,5 +194,131 @@ describe('path smoke', () => {
     await expect(failed).rejects.toThrow(
       /^smoke fail cdr_patient_measure\.data\.description count=1$/,
     )
+  })
+})
+
+describe('json path generalize', () => {
+  it('generalizes a date and a zip, and keeps null and empty scrub leaves', async () => {
+    const doc = { dob: '1990-06-15', zip: '43215', blank: '', missing: null }
+    const { conn, updates } = script([[{ id: '4', doc }]])
+    await applyJsonWrites(
+      conn,
+      [
+        entry({
+          table: 'patient',
+          path: 'data.dob',
+          action: 'keep',
+          generalize: 'dob_month_cap90',
+        }),
+        entry({ table: 'patient', path: 'data.zip', action: 'keep', generalize: 'zip3_min_pop' }),
+        entry({
+          table: 'patient',
+          path: 'data.blank',
+          action: 'scrub_fake',
+          fake_format: 'free_text',
+        }),
+        entry({
+          table: 'patient',
+          path: 'data.missing',
+          action: 'scrub_fake',
+          fake_format: 'free_text',
+        }),
+      ],
+      'appendix-test-pepper',
+      new Date('2026-10-28T00:00:00Z'),
+      'run',
+    )
+    const written = JSON.parse(String(updates[0])) as {
+      dob: string
+      zip: string
+      blank: string
+      missing: null
+    }
+    expect(written.dob).toBe('1990-06-01')
+    expect(written.zip).toMatch(/^\d{3}$/)
+    expect(written.blank).toBe('')
+    expect(written.missing).toBeNull()
+  })
+
+  it('names the path when the generalize rule is unknown and when the format is missing', async () => {
+    const unknown = script([[{ id: '4', doc: { dob: '1936-06-15' } }]])
+    await expect(
+      applyJsonWrites(
+        unknown.conn,
+        [
+          entry({
+            table: 'patient',
+            path: 'data.dob',
+            action: 'keep',
+            generalize: 'other' as 'dob_month_cap90',
+          }),
+        ],
+        'appendix-test-pepper',
+        new Date('2026-10-28T00:00:00Z'),
+        'run',
+      ),
+    ).rejects.toThrow(/unknown generalize other patient\.data\.dob/)
+    const bare = script([[{ id: '4', doc: { description: 'Jane' } }]])
+    await expect(
+      applyJsonWrites(
+        bare.conn,
+        [entry({ table: 'patient', path: 'data.description', action: 'scrub_fake' })],
+        'appendix-test-pepper',
+        new Date('2026-10-28T00:00:00Z'),
+        'run',
+      ),
+    ).rejects.toThrow(/scrub_fake missing format/)
+  })
+
+  it('parses a byte document', async () => {
+    const bytes = Buffer.from(JSON.stringify({ description: 'Jane Doe' }))
+    const { conn, updates } = script([[{ id: '4', doc: bytes }]])
+    await applyJsonWrites(
+      conn,
+      [
+        entry({
+          table: 'cdr_patient_measure',
+          path: 'data.description',
+          action: 'scrub_fake',
+          fake_format: 'free_text',
+        }),
+      ],
+      'appendix-test-pepper',
+      new Date('2026-10-28T00:00:00Z'),
+      'run',
+    )
+    const written = JSON.parse(String(updates[0])) as { description: string }
+    expect(written.description).not.toBe('Jane Doe')
+  })
+
+  it('reads another page after a full page', async () => {
+    const full = Array.from({ length: 5000 }, (_, index) => ({
+      id: String(index + 1),
+      doc: { description: '' },
+    }))
+    let reads = 0
+    const pages = [full, []]
+    const conn: SqlConn = {
+      async query(sql: string) {
+        if (sql.includes('_sanitize_clone_watermark')) return [[{ run_id: 'run' }], []]
+        if (sql.startsWith('SELECT')) return [pages[reads++] ?? [], []]
+        return [[], []]
+      },
+    }
+    await applyJsonWrites(
+      conn,
+      [
+        entry({
+          table: 'cdr_patient_measure',
+          path: 'data.description',
+          action: 'scrub_fake',
+          fake_format: 'free_text',
+        }),
+      ],
+      'appendix-test-pepper',
+      new Date('2026-10-28T00:00:00Z'),
+      'run',
+    )
+    expect(reads).toBe(2)
   })
 })

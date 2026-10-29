@@ -133,4 +133,60 @@ describe('applyColumnWrites edges', () => {
     expect(updates[0]).toContain('4')
     expect(updates[0]).not.toContain('5')
   })
+
+  it('continues after a full page', async () => {
+    const calls = new Map<string, number>()
+    const conn: SqlConn = {
+      query: async (statement) => {
+        if (statement.includes('_sanitize_clone_watermark')) {
+          return [[{ run_id: '20261028-abcd1234' }], []]
+        }
+        const seen = calls.get(statement) ?? 0
+        calls.set(statement, seen + 1)
+        if (seen % 2 === 1) return [[], []]
+        const rows = Array.from({ length: 5000 }, (_, index) => ({
+          id: String(index + 1),
+          value: null,
+          email: null,
+          org_id: '1',
+          org_type: 1,
+          extra: null,
+          domain: 'clinic.example.org',
+          deactivated_at: null,
+        }))
+        return [rows, []]
+      },
+    }
+    await applyColumnWrites(
+      conn,
+      schema,
+      [
+        row({ table: 'person', column: 'phone', action: 'scrub_fake', fake_format: 'phone' }),
+        row({
+          table: 'user',
+          column: 'email',
+          action: 'scrub_fake',
+          fake_format: 'email_org_domain',
+        }),
+        row({
+          table: 'patient',
+          column: 'date_of_birth',
+          action: 'keep',
+          generalize: 'dob_month_cap90',
+        }),
+        row({
+          table: 'patient',
+          column: 'postal_code',
+          action: 'keep',
+          generalize: 'zip3_min_pop',
+        }),
+        row({ table: 'label', column: 'name', action: 'keep', guard: 'min_count_5_or_fake' }),
+        row({ table: 'note', column: 'body', action: 'keep', guard: 'redact_error_line_200' }),
+      ],
+      'pepper-fixture-value',
+      new Date('2026-10-28T12:00:00Z'),
+      '20261028-abcd1234',
+    )
+    expect([...calls.values()].some((count) => count >= 2)).toBe(true)
+  })
 })

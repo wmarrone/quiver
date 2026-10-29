@@ -24,6 +24,12 @@ import { loadZip3Population } from './zip3Table.js'
 
 const PAGE = 5000
 
+function pageStep(page: readonly { id: string }[]): { id: string; done: boolean } | undefined {
+  const last = page[page.length - 1]
+  if (last === undefined) return undefined
+  return { id: last.id, done: page.length < PAGE }
+}
+
 interface PageRow {
   id: string
   value: unknown
@@ -104,19 +110,18 @@ async function applyRewrite(conn: SqlConn, pepper: string): Promise<void> {
 
 async function scrubColumn(
   conn: SqlConn,
-  entry: MapEntry & { column: string },
+  entry: MapEntry & { column: string; fake_format: string },
   pepper: string,
   maxLength: number | null,
 ): Promise<void> {
   let after = '0'
   for (;;) {
     const page = await readPage(conn, entry.table, entry.column, undefined, after)
-    if (page.length === 0) return
     const assigned = scrubBatch({
       pepper,
       table: entry.table,
       column: entry.column,
-      format: entry.fake_format ?? 'opaque',
+      format: entry.fake_format,
       maxLength,
       rows: page.map((row) => ({ id: row.id, value: textOrNull(row.value) })),
     })
@@ -132,8 +137,9 @@ async function scrubColumn(
       'id',
       changed,
     )
-    after = page[page.length - 1]?.id ?? after
-    if (page.length < PAGE) return
+    const step = pageStep(page)
+    if (step === undefined || step.done) return
+    after = step.id
   }
 }
 
@@ -165,7 +171,6 @@ async function scrubOrgEmail(
         WHERE u.id > ? ORDER BY u.id LIMIT ${PAGE}`,
       [after],
     )
-    if (users.length === 0) return
     const changed: { id: string; value: string | null }[] = []
     for (const row of users) {
       const current = textOrNull(row.email)
@@ -179,8 +184,9 @@ async function scrubOrgEmail(
       if (next !== current) changed.push({ id: idText(row.id), value: next })
     }
     await writeChanged(conn, 'user', 'email', changed)
-    after = idText(users[users.length - 1]?.id)
-    if (users.length < PAGE) return
+    const last = users[users.length - 1]
+    if (last === undefined || users.length < PAGE) return
+    after = idText(last.id)
   }
 }
 
@@ -194,7 +200,6 @@ async function generalizeColumn(
   for (;;) {
     const extra = entry.generalize === 'zip3_min_pop' ? 'country' : undefined
     const page = await readPage(conn, entry.table, entry.column, extra, after)
-    if (page.length === 0) return
     const changed: { id: string; value: string | null }[] = []
     for (const row of page) {
       const current = textOrNull(row.value)
@@ -205,8 +210,9 @@ async function generalizeColumn(
       if (next !== current) changed.push({ id: row.id, value: next })
     }
     await writeChanged(conn, entry.table, entry.column, changed)
-    after = page[page.length - 1]?.id ?? after
-    if (page.length < PAGE) return
+    const step = pageStep(page)
+    if (step === undefined || step.done) return
+    after = step.id
   }
 }
 
@@ -223,14 +229,14 @@ async function countValues(
   let after = '0'
   for (;;) {
     const page = await readPage(conn, table, column, undefined, after)
-    if (page.length === 0) return counts
     for (const row of page) {
       const text = textOrNull(row.value)
       if (text == null) continue
       counts.set(text, (counts.get(text) ?? 0) + 1)
     }
-    after = page[page.length - 1]?.id ?? after
-    if (page.length < PAGE) return counts
+    const step = pageStep(page)
+    if (step === undefined || step.done) return counts
+    after = step.id
   }
 }
 
@@ -244,7 +250,6 @@ async function guardMinCount(
   let after = '0'
   for (;;) {
     const page = await readPage(conn, entry.table, entry.column, undefined, after)
-    if (page.length === 0) return
     const changed: { id: string; value: string | null }[] = []
     for (const row of page) {
       const current = textOrNull(row.value)
@@ -258,8 +263,9 @@ async function guardMinCount(
       if (next !== current) changed.push({ id: row.id, value: next })
     }
     await writeChanged(conn, entry.table, entry.column, changed)
-    after = page[page.length - 1]?.id ?? after
-    if (page.length < PAGE) return
+    const step = pageStep(page)
+    if (step === undefined || step.done) return
+    after = step.id
   }
 }
 
@@ -270,7 +276,7 @@ function storedGuard(guard: string, value: unknown): unknown {
 
 async function guardColumn(
   conn: SqlConn,
-  entry: MapEntry & { column: string },
+  entry: MapEntry & { column: string; guard: string },
   pepper: string,
   maxLength: number | null,
 ): Promise<void> {
@@ -279,17 +285,17 @@ async function guardColumn(
     return
   }
   let after = '0'
-  const guard = entry.guard ?? ''
+  const guard = entry.guard
   for (;;) {
     const page = await readPage(conn, entry.table, entry.column, undefined, after)
-    if (page.length === 0) return
     const changed = page
       .map((row) => ({ id: row.id, value: storedGuard(guard, row.value), current: row.value }))
       .filter((row) => !sameText(row.current, row.value))
       .map((row) => ({ id: row.id, value: row.value }))
     await writeChanged(conn, entry.table, entry.column, changed)
-    after = page[page.length - 1]?.id ?? after
-    if (page.length < PAGE) return
+    const step = pageStep(page)
+    if (step === undefined || step.done) return
+    after = step.id
   }
 }
 
@@ -320,8 +326,15 @@ export async function applyColumnWrites(
     )
       continue
     const length = columnOn(schema, entry.table, entry.column)?.characterMaximumLength ?? null
-    if (entry.fake_format === 'email_org_domain') await scrubOrgEmail(conn, pepper, length)
-    else await scrubColumn(conn, { ...entry, column: entry.column }, pepper, length)
+    const format = entry.fake_format
+    if (format === 'email_org_domain') await scrubOrgEmail(conn, pepper, length)
+    else
+      await scrubColumn(
+        conn,
+        { ...entry, column: entry.column, fake_format: format },
+        pepper,
+        length,
+      )
   }
   const scrubMs = Date.now() - scrubStarted
   const generalizeStarted = Date.now()
@@ -334,7 +347,7 @@ export async function applyColumnWrites(
   for (const entry of entries) {
     if (entry.column === undefined || entry.guard === undefined) continue
     const length = columnOn(schema, entry.table, entry.column)?.characterMaximumLength ?? null
-    await guardColumn(conn, { ...entry, column: entry.column }, pepper, length)
+    await guardColumn(conn, { ...entry, column: entry.column, guard: entry.guard }, pepper, length)
   }
   logInfo('column writes', { scrubMs, generalizeMs, guardMs: Date.now() - guardStarted })
 }

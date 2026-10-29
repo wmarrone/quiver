@@ -53,6 +53,23 @@ describe('definerStrip (QVR-20-AC7)', () => {
     )
   })
 
+  it('holds a trailing DEFINER prefix and keeps a D that is not one', () => {
+    const held = createDefinerState()
+    const head = pushDefiner(held, 'CREATE DEFINER=`a`@`%` SELECT D')
+    expect(head.endsWith('D')).toBe(false)
+    expect(held.hold).toBe('D')
+    const tail = pushDefiner(held, 'ATE;')
+    expect(`${head}${tail}${finishDefiner(held)}`).toContain('DATE')
+    const dated = createDefinerState()
+    const out = pushDefiner(dated, 'CREATE DEFINER=`a`@`%` SELECT DATE')
+    expect(out).toContain('DATE')
+    expect(dated.hold).toBe('')
+    const long = createDefinerState()
+    const word = pushDefiner(long, `CREATE DEFINER=\`a\`@\`%\` SELECT D${'x'.repeat(81)}`)
+    expect(word).toContain('x')
+    expect(long.hold).toBe('')
+  })
+
   it('strips DEFINER from a MySQL 8.0.46 dump and round-trips a split emoji', async () => {
     const captured = [
       'DELIMITER ;;',

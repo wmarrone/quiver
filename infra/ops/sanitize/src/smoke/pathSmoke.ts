@@ -88,9 +88,9 @@ export async function assertPathActions(
   if (groups.size === 0) return
   const keys = await subscaleKeys(conn, entries)
   for (const [groupKey, group] of groups) {
-    const [table, column] = groupKey.split('\u0000')
-    const tableSql = quoteIdent(table ?? '')
-    const columnSql = quoteIdent(column ?? '')
+    const splitAt = groupKey.indexOf('\u0000')
+    const tableSql = quoteIdent(groupKey.slice(0, splitAt))
+    const columnSql = quoteIdent(groupKey.slice(splitAt + 1))
     const rows = await conn.query(
       `SELECT \`id\` AS id, ${columnSql} AS doc FROM ${tableSql} WHERE ${columnSql} IS NOT NULL`,
     )

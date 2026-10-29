@@ -253,11 +253,13 @@ jobs:
       - name: Migrate the real schema on MySQL 8.0
         run: pnpm --filter @quiver/api migration:run
       - name: Coverage gate and pack against the migrated schema
+        # A name after `--` is forwarded with the `--`, so vitest runs the whole
+        # suite. Tests in that suite drop DB_NAME, which is the migrated schema.
         env:
           SANITIZE_REAL_SCHEMA: '1'
         run: |
           mkdir -p "$SANITIZE_PACK_OUT"
-          pnpm --filter @quiver/sanitize test:integration -- realSchema
+          pnpm --filter @quiver/sanitize exec vitest run --config vitest.integration.config.ts src/schema-coverage/realSchema.integration.test.ts
       - name: Build the sanitize CLI for the round trip
         run: pnpm --filter @quiver/sanitize build
       - name: Restore the pack on MySQL 8.4 and MySQL 8.0
