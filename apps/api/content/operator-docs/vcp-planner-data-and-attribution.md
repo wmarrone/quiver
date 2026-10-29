@@ -11,7 +11,7 @@ For engineering latency, indexes, and the nightly precompute, see [VCP Planner p
 Every VCP Planner metric is measured at a **location, per calendar month**.
 
 - An **operating unit** total is the sum of its member locations (for money and units) or a no-double-count rollup of its patients (for patient counts). **Leaf** units are a non-overlapping partition of one practice’s sites. **Group** units (practice-group Network only) are a cross-cut of member practices — they merge those practices’ member locations and do **not** sum to one practice total. Diagram and leaf-vs-group comparison: [IWMS operations §2a](./iwms-operations-and-portfolio-scoping.md#2a-within-practice-grouping-operating-units--tags).
-- A **practice** total is the sum of its operating units **plus** the Unattributed bucket (for money and units), or the corresponding no-double-count patient rollup. Equivalently, practice = sum of all location slices including Unattributed.
+- A **practice** total is its operating-unit totals, plus locations with no unit, plus the Unattributed bucket (for money and units). Unattributed is only activity with no location. The patient counts use the corresponding no-double-count rollup. Equivalently, practice = sum of all location slices including Unattributed.
 - A **holding group** total is the sum of its practices.
 
 **Location tags** (overlapping labels such as region or market) may scope a planner actuals read as a filter, but they are **not** a reconciling rung on this ladder: tag totals must never be presented as parts that sum to the practice. Tags are also **not** a plan-unit binding target (see [Operating units, tags, and plan bindings](#operating-units-tags-and-plan-bindings)).
@@ -222,7 +222,7 @@ If Unattributed is large, that usually means upstream location mapping in the EH
 
 **Unit and tag rollups exclude Unattributed.** When the planner scope is an operating unit or a location tag, the Unattributed bucket is left out, so those group totals will **not** sum to the practice total whenever the bucket is non-empty. A **group unit** actuals read is the same rule across member practices: merge those practices’ member locations and leave Unattributed out — the result is a cross-cut, not a practice total. The actuals response carries scope metadata (kind, location count, unattributed exclusion) so the UI can disclose the delta rather than silently mislead.
 
-Separately, a **real** location may exist with no operating unit yet (common for harvest-created sites). Those sites still contribute to practice and location-scoped views; they simply do not appear in any operating-unit rollup until an operator assigns them. IWMS surfaces that as a **needs assignment** signal — see [IWMS operations & portfolio scoping](./iwms-operations-and-portfolio-scoping.md) §2a.
+Separately, a real location may have no operating unit (common for harvest-created sites). Those sites still contribute to practice and location-scoped views. They do not appear in an operating-unit rollup.
 
 ---
 
@@ -230,12 +230,12 @@ Separately, a **real** location may exist with no operating unit yet (common for
 
 Operating units and location tags are authored in IWMS; the planner consumes them for actuals scope and (for units only) plan structure.
 
-| Scope          | Actuals read                          | Reconciles to practice?                                                                       | Plan-unit binding   |
-| -------------- | ------------------------------------- | --------------------------------------------------------------------------------------------- | ------------------- |
-| Practice       | Yes                                   | — (the whole)                                                                                 | Yes (`targetOrgId`) |
-| Operating unit | Yes — merge of member location slices | Yes, once every location is assigned and Unattributed is empty (or after adding Unattributed) | Yes                 |
-| Location       | Yes                                   | Part of the practice sum                                                                      | Yes                 |
-| Location tag   | Yes — merge of tagged location slices | **No** — tags may overlap; never treat as a reconciling rollup                                | **No**              |
+| Scope          | Actuals read                          | Reconciles to practice?                                                                                                                                                                | Plan-unit binding   |
+| -------------- | ------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------- |
+| Practice       | Yes                                   | — (the whole)                                                                                                                                                                          | Yes (`targetOrgId`) |
+| Operating unit | Yes — merge of member location slices | Only together with locations that have no unit and Unattributed. Unit totals, plus locations with no unit, plus Unattributed (activity with no location only), add up to the practice. | Yes                 |
+| Location       | Yes                                   | Part of the practice sum                                                                                                                                                               | Yes                 |
+| Location tag   | Yes — merge of tagged location slices | **No** — tags may overlap; never treat as a reconciling rollup                                                                                                                         | **No**              |
 
 **Why tags cannot bind a plan unit.** Plan baselines and top levers are additive across units. Because tags may share locations, two units bound to intersecting tags would double-count the shared site’s targets. A unique binding guard can catch a repeated scope key, but it cannot detect two distinct tags that overlap — the error would be silent. The non-overlapping operating unit is the sub-practice planning target.
 
