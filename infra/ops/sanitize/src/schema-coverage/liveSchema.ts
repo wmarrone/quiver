@@ -180,7 +180,8 @@ export function columnOn(
 }
 
 export function isGeneratedExtra(extra: string): boolean {
-  return extra.toUpperCase().includes('GENERATED')
+  const upper = extra.toUpperCase()
+  return upper.includes('STORED GENERATED') || upper.includes('VIRTUAL GENERATED')
 }
 
 export function inUniqueIndex(schema: LiveSchema, table: string, column: string): boolean {

@@ -47,7 +47,7 @@ NOAH identifiers that re-attach a person are `scrub_fake` and `external_person_k
 
 ## Coverage fails closed
 
-Every live physical column from `apps/api/src/entities` is one `column` entry. Six generated columns are included: `org_relationship.active_flag`, `org_relationship.owner_active_target`, `cdr_visit.visit_anchor_at`, `location_ehr_link.cdr_primary_ehr_id`, `scheduled_work_item.open_slot`, and `noah_es_guid_tombstone.event_at`. The writer skips a column whose `EXTRA` contains `GENERATED`. Tables created and later dropped (`org_feature_override`, `cdr_scheduled_harvest_lock`) are not entries.
+Every live physical column from `apps/api/src/entities` is one `column` entry. Six expression-generated columns are included: `org_relationship.active_flag`, `org_relationship.owner_active_target`, `cdr_visit.visit_anchor_at`, `location_ehr_link.cdr_primary_ehr_id`, `scheduled_work_item.open_slot`, and `noah_es_guid_tombstone.event_at`. The writer skips a column whose `EXTRA` is `STORED GENERATED` or `VIRTUAL GENERATED`. A timestamp default (`DEFAULT_GENERATED`) is an ordinary column. TypeORM also creates `typeorm_metadata` when those expression columns exist; its six columns are `keep`. Tables created and later dropped (`org_feature_override`, `cdr_scheduled_harvest_lock`) are not entries.
 
 A column with no defensible role is still listed. Its `action` is `secrets_null` and its notes start with `FAIL CLOSED:`. This publication has no such row. Increment-002 must refuse to sanitize when the live schema and the map disagree in either direction: a column the map does not name, or a map entry whose column is gone.
 

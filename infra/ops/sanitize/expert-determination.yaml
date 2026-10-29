@@ -1,6 +1,6 @@
 determinations:
   - map_version: 5
-    map_sha256: "8572ef9890d322f7268af182c39519fd1267042d207a4b171ab4b3c96943f23f"
+    map_sha256: "f77d9cbebebd9e1d9e3cb9e4b608620fd7eaf6cd362fa95b566939a9903b0d87"
     date: 2026-10-28
     determiner: Mark
     role: privacy officer

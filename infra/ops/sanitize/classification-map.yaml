@@ -11998,6 +11998,42 @@ entries:
     semantic_role: operational_metadata
     identifies: none
     notes: Migration history name.
+  - table: typeorm_metadata
+    column: type
+    action: keep
+    semantic_role: operational_metadata
+    identifies: none
+    notes: TypeORM metadata kind. Created because the schema has expression-generated columns.
+  - table: typeorm_metadata
+    column: database
+    action: keep
+    semantic_role: operational_metadata
+    identifies: none
+    notes: TypeORM metadata database name.
+  - table: typeorm_metadata
+    column: schema
+    action: keep
+    semantic_role: operational_metadata
+    identifies: none
+    notes: TypeORM metadata schema name.
+  - table: typeorm_metadata
+    column: table
+    action: keep
+    semantic_role: operational_metadata
+    identifies: none
+    notes: TypeORM metadata table name.
+  - table: typeorm_metadata
+    column: name
+    action: keep
+    semantic_role: operational_metadata
+    identifies: none
+    notes: TypeORM metadata object name.
+  - table: typeorm_metadata
+    column: value
+    action: keep
+    semantic_role: operational_metadata
+    identifies: none
+    notes: Generation expression text. Not a row value.
   - table: rpt_org_cohort_recompute_lock
     action: delete_rows
     semantic_role: operational_metadata

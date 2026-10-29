@@ -26,7 +26,7 @@ CloneGroupId is not an independent barrier.
 
 Tables marked `delete_rows` restore as empty `CREATE TABLE` bodies. `express_session` and `rate_limit_hit` exist and have no rows. The other `delete_rows` tables (`assistant_oauth_grant`, `assistant_oauth_transaction`, `auth_otp_attempt`, `guest_verification_attempt`, `marketing_guest_otp_attempt`, `rpt_org_cohort_recompute_lock`, and `cohort_recompute_receipt`) are empty the same way. Helper tables whose names start with `_sanitize_` are not in the pack.
 
-`typeorm_migrations` rows are in the data dump, so a restored copy matches the schema the pack was built from.
+`typeorm_migrations` and `typeorm_metadata` rows are in the data dump. The migration ledger is what makes a restored copy match the schema the pack was built from. The metadata table stores expression-generated column definitions, not row values.
 
 ## Login on a restored copy
 
