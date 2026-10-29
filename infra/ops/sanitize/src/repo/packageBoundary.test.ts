@@ -69,12 +69,7 @@ function baseRef(): string {
   for (const name of ['origin/master', 'master']) {
     if (hasRef(name)) return name
   }
-  // ci-pr checks out the pull request at depth 1, so master is not local.
-  const base = process.env.GITHUB_BASE_REF ?? 'master'
-  const remote = `origin/${base}`
-  gitText(['fetch', '--no-tags', '--depth=1', 'origin', `+${base}:refs/remotes/${remote}`])
-  if (!hasRef(remote)) throw new Error('no master ref')
-  return remote
+  throw new Error('no master ref')
 }
 
 describe('package boundary (QVR-19-AC10, QVR-19-AC21, QVR-20-AC16)', () => {
@@ -90,6 +85,14 @@ describe('package boundary (QVR-19-AC10, QVR-19-AC21, QVR-20-AC16)', () => {
       if (path.endsWith('packageBoundary.test.ts')) continue
       expect(readFileSync(path, 'utf8')).not.toMatch(banned)
     }
+  })
+
+  it('runs the integration config one file at a time', () => {
+    const config = readFileSync(
+      join(repoRoot, 'infra/ops/sanitize/vitest.integration.config.ts'),
+      'utf8',
+    )
+    expect(config).toContain('fileParallelism: false')
   })
 
   it('keeps every source file within 500 lines and every function within 60', () => {

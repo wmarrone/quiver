@@ -42,6 +42,8 @@ jobs:
           echo "::error::changes job did not succeed with plan_only true or false"
           exit 1
       - uses: actions/checkout@v5
+      - name: Fetch master for the offline package-boundary diff
+        run: git fetch --no-tags --depth=1 origin master:refs/remotes/origin/master
       # pnpm version comes from package.json `packageManager` (pnpm@10.33.2).
       # Don't add `with: version:` — pnpm/action-setup errors if both are set.
       - uses: pnpm/action-setup@v5
@@ -222,6 +224,8 @@ jobs:
           echo "::error::changes job did not succeed with plan_only true or false"
           exit 1
       - uses: actions/checkout@v5
+      - name: Fetch master for the offline package-boundary diff
+        run: git fetch --no-tags --depth=1 origin master:refs/remotes/origin/master
       - uses: pnpm/action-setup@v5
       - uses: actions/setup-node@v5
         with:
@@ -270,11 +274,6 @@ jobs:
         run: pnpm --filter @quiver/sanitize build
       - name: Restore the pack on MySQL 8.4 and MySQL 8.0
         run: bash infra/ops/sanitize/ci/realSchemaRoundTrip.sh
-      - uses: actions/upload-artifact@v4
-        if: "always() && !cancelled()"
-        with:
-          name: sanitize-coverage
-          path: infra/ops/sanitize/coverage
 
   terraform-check-security-audit:
     name: terraform fmt & validate (security-audit)
