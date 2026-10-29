@@ -126,9 +126,9 @@ export function GroupUnitMembersPanel({ unit }: GroupUnitMembersPanelProps) {
         </div>
       </div>
       <div>
-        <p className="text-sm font-medium">Sites that do not have a unit yet</p>
+        <p className="text-sm font-medium">Sites not in a unit</p>
         <p className="text-muted-foreground mb-2 text-xs">
-          Use only for sites that have not been assigned to a practice unit.
+          Sites that are not in a practice unit.
         </p>
         <div className="flex max-h-36 flex-col gap-2 overflow-y-auto rounded-md border p-3">
           {unassignedLocations.length === 0 ? (

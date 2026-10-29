@@ -382,6 +382,17 @@ describeOrSkip('operating-unit access subdivision (set QUIVER_INTEGRATION_DB=1)'
     expect(cleared.status).toBe(400)
     expect(cleared.body.detail).toBe('Locations must stay assigned to one of your operating units.')
 
+    principal = principalFor(admin, org, { kind: 'unrestricted' })
+    const stillAssigned = await request(app).get(`/api/locations/${createdSlug}`)
+    expect(stillAssigned.status).toBe(200)
+    expect(stillAssigned.body.operatingUnitSlug).toBe(northSlug)
+
+    principal = principalFor(mgr, org, {
+      kind: 'units',
+      operatingUnitIds: [northId],
+      operatingUnitSlugs: [northSlug],
+      locationIds: [createdId],
+    })
     const unassignedEdit = await request(app)
       .patch(`/api/locations/${harvestSlug}`)
       .send({ name: 'Renamed Harvest' })
