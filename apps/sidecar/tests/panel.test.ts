@@ -91,7 +91,7 @@ describe('dock', () => {
 
   function dragDock(host: HTMLElement, sizePx: number, axis: 'x' | 'y' = 'x'): void {
     installPointerEvent()
-    const handle = host.shadowRoot?.querySelector('.dock-resize')
+    const handle = host.shadowRoot?.querySelector('.quiver-dock-resize')
     if (!(handle instanceof HTMLElement)) throw new Error('missing dock handle')
     const clientX = axis === 'x' ? window.innerWidth - sizePx : 20
     const clientY = axis === 'y' ? window.innerHeight - sizePx : 20
@@ -109,7 +109,7 @@ describe('dock', () => {
   }
 
   function chooseEdge(host: HTMLElement, edge: 'right' | 'bottom' | 'min'): void {
-    const button = host.shadowRoot?.querySelector(`[data-dock-edge="${edge}"]`)
+    const button = host.shadowRoot?.querySelector(`[data-quiver-dock-edge="${edge}"]`)
     if (!(button instanceof HTMLElement)) throw new Error(`missing ${edge} dock button`)
     button.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }))
   }
@@ -122,7 +122,7 @@ describe('dock', () => {
     expect(css).toContain('right: 0')
     expect(css).toContain('height: 100vh')
     expect(host.style.width).toBe(`${SIDECAR_DOCK_DEFAULT_PX}px`)
-    const labels = [...(host.shadowRoot?.querySelectorAll('.dock-edges button') ?? [])].map(
+    const labels = [...(host.shadowRoot?.querySelectorAll('.quiver-dock-edges button') ?? [])].map(
       (button) => button.getAttribute('aria-label'),
     )
     expect(labels).toEqual(['Dock to side', 'Dock to bottom', 'Minimize'])
@@ -165,7 +165,7 @@ describe('dock', () => {
     const host = mountSpikePanel(document, { kind: 'loading' })
     chooseEdge(host, 'bottom')
     expect(document.documentElement.getAttribute('data-quiver-sidecar-dock')).toBe('bottom')
-    expect(host.getAttribute('data-dock')).toBe('bottom')
+    expect(host.getAttribute('data-quiver-dock')).toBe('bottom')
     expect(host.style.height).toBe(`${SIDECAR_DOCK_DEFAULT_PX}px`)
     expect(host.style.width).toBe('')
 
@@ -204,11 +204,11 @@ describe('dock', () => {
     const host = mountSpikePanel(document, { kind: 'loading' })
     chooseEdge(host, 'bottom')
     chooseEdge(host, 'min')
-    expect(host.getAttribute('data-dock')).toBe('min')
+    expect(host.getAttribute('data-quiver-dock')).toBe('min')
     expect(host.style.width).toBe('44px')
     expect(host.style.height).toBe('44px')
     expect(document.documentElement.getAttribute('data-quiver-sidecar-dock')).toBe('min')
-    const launcher = host.shadowRoot?.querySelector('.launcher')
+    const launcher = host.shadowRoot?.querySelector('.quiver-launcher')
     expect(launcher).toBeInstanceOf(HTMLButtonElement)
     expect(launcher?.querySelector('svg')?.getAttribute('viewBox')).toBe('0 0 64 64')
     expect(JSON.parse(localStorage.getItem(DOCK_PREFERENCE_KEY) ?? '')).toMatchObject({
@@ -218,11 +218,11 @@ describe('dock', () => {
 
     resetSidecarDock()
     const minimized = mountSpikePanel(document, { kind: 'loading' })
-    expect(minimized.getAttribute('data-dock')).toBe('min')
+    expect(minimized.getAttribute('data-quiver-dock')).toBe('min')
     minimized.shadowRoot
-      ?.querySelector('.launcher')
+      ?.querySelector('.quiver-launcher')
       ?.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }))
-    expect(minimized.getAttribute('data-dock')).toBe('bottom')
+    expect(minimized.getAttribute('data-quiver-dock')).toBe('bottom')
     expect(minimized.style.height).toBe(`${SIDECAR_DOCK_DEFAULT_PX}px`)
     expect(document.documentElement.getAttribute('data-quiver-sidecar-dock')).toBe('bottom')
   })

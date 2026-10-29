@@ -36,23 +36,23 @@ const PANEL_CSS = `
     line-height: 1.4;
     color: #2a364e;
   }
-  :host([data-dock='right']) {
+  :host([data-quiver-dock='right']) {
     top: 0;
     right: 0;
     height: 100vh;
   }
-  :host([data-dock='bottom']) {
+  :host([data-quiver-dock='bottom']) {
     left: 0;
     bottom: 0;
     width: 100vw;
   }
-  :host([data-dock='min']) {
+  :host([data-quiver-dock='min']) {
     right: 16px;
     bottom: 16px;
     width: ${LAUNCHER_PX}px;
     height: ${LAUNCHER_PX}px;
   }
-  .rail {
+  .quiver-rail {
     position: relative;
     box-sizing: border-box;
     display: flex;
@@ -62,35 +62,35 @@ const PANEL_CSS = `
     color: #2a364e;
     overflow: hidden;
   }
-  :host([data-dock='min']) .rail {
+  :host([data-quiver-dock='min']) .quiver-rail {
     display: none;
   }
-  :host([data-dock='right']) .rail {
+  :host([data-quiver-dock='right']) .quiver-rail {
     border-left: 1px solid #2a364e;
   }
-  :host([data-dock='bottom']) .rail {
+  :host([data-quiver-dock='bottom']) .quiver-rail {
     border-top: 1px solid #2a364e;
   }
-  .dock-resize {
+  .quiver-dock-resize {
     position: absolute;
     z-index: 2;
     touch-action: none;
   }
-  :host([data-dock='right']) .dock-resize {
+  :host([data-quiver-dock='right']) .quiver-dock-resize {
     top: 0;
     left: 0;
     width: 8px;
     height: 100%;
     cursor: col-resize;
   }
-  :host([data-dock='bottom']) .dock-resize {
+  :host([data-quiver-dock='bottom']) .quiver-dock-resize {
     top: 0;
     left: 0;
     width: 100%;
     height: 8px;
     cursor: row-resize;
   }
-  .tabbar {
+  .quiver-tabbar {
     flex: none;
     display: flex;
     align-items: stretch;
@@ -98,18 +98,18 @@ const PANEL_CSS = `
     background: #2a364e;
     color: #e8ecf4;
   }
-  :host([data-dock='right']) .tabbar {
+  :host([data-quiver-dock='right']) .quiver-tabbar {
     padding-left: 8px;
   }
-  :host([data-dock='bottom']) .tabbar {
+  :host([data-quiver-dock='bottom']) .quiver-tabbar {
     margin-top: 8px;
   }
-  .tabs {
+  .quiver-tabs {
     display: flex;
     align-items: stretch;
     min-width: 0;
   }
-  .tab {
+  .quiver-tab {
     margin: 0;
     padding: 0 12px;
     border: 0;
@@ -121,18 +121,18 @@ const PANEL_CSS = `
     line-height: 28px;
     cursor: pointer;
   }
-  .tab[aria-selected='false'] {
+  .quiver-tab[aria-selected='false'] {
     background: transparent;
     color: #e8ecf4;
   }
-  .tabpanel[hidden] {
+  .quiver-tabpanel[hidden] {
     display: none;
   }
-  .arrow-body {
+  .quiver-arrow-body {
     padding: 10px 14px;
     font-size: 13px;
   }
-  .arrow-sign-in {
+  .quiver-arrow-sign-in {
     display: inline-block;
     margin-top: 8px;
     font: inherit;
@@ -144,14 +144,14 @@ const PANEL_CSS = `
     padding: 4px 8px;
     cursor: pointer;
   }
-  .dock-edges {
+  .quiver-dock-edges {
     margin-left: auto;
     display: flex;
     align-items: center;
     gap: 2px;
     padding-right: 4px;
   }
-  .dock-edges button {
+  .quiver-dock-edges button {
     width: 22px;
     height: 22px;
     padding: 3px;
@@ -161,16 +161,16 @@ const PANEL_CSS = `
     color: #e8ecf4;
     cursor: pointer;
   }
-  .dock-edges button[aria-pressed='true'] {
+  .quiver-dock-edges button[aria-pressed='true'] {
     background: #ffbd27;
     color: #2a364e;
   }
-  .dock-edges svg {
+  .quiver-dock-edges svg {
     display: block;
     width: 100%;
     height: 100%;
   }
-  .launcher {
+  .quiver-launcher {
     display: none;
     width: ${LAUNCHER_PX}px;
     height: ${LAUNCHER_PX}px;
@@ -182,10 +182,10 @@ const PANEL_CSS = `
     box-shadow: 0 4px 16px rgba(0, 0, 0, 0.28);
     cursor: pointer;
   }
-  :host([data-dock='min']) .launcher {
+  :host([data-quiver-dock='min']) .quiver-launcher {
     display: block;
   }
-  .launcher svg {
+  .quiver-launcher svg {
     display: block;
     width: 100%;
     height: 100%;
@@ -203,7 +203,7 @@ const PANEL_CSS = `
     line-height: 1.45;
     color: #2a364e;
   }
-  .tabpanel {
+  .quiver-tabpanel {
     flex: 1;
     min-height: 0;
     display: flex;
@@ -221,7 +221,9 @@ export function setArrowTabListener(listener: () => void): void {
 
 export function applyArrowView(doc: Document, view: ArrowView): void {
   arrowView = view
-  const slot = doc.getElementById(SIDECAR_HOST_ID)?.shadowRoot?.querySelector('[data-arrow-slot]')
+  const slot = doc
+    .getElementById(SIDECAR_HOST_ID)
+    ?.shadowRoot?.querySelector('[data-quiver-arrow-slot]')
   if (!(slot instanceof HTMLElement)) return
   slot.replaceChildren(renderArrowBody(doc, view))
 }
@@ -230,14 +232,14 @@ function selectTab(doc: Document, tab: 'data' | 'arrow'): void {
   arrowTab = tab
   const root = doc.getElementById(SIDECAR_HOST_ID)?.shadowRoot
   if (root == null) return
-  for (const node of root.querySelectorAll('[data-sidecar-tab]')) {
+  for (const node of root.querySelectorAll('[data-quiver-tab]')) {
     if (!(node instanceof HTMLElement)) continue
-    const selected = node.dataset.sidecarTab === tab
+    const selected = node.dataset.quiverTab === tab
     node.setAttribute('aria-selected', selected ? 'true' : 'false')
   }
-  for (const node of root.querySelectorAll('[data-sidecar-panel]')) {
+  for (const node of root.querySelectorAll('[data-quiver-panel]')) {
     if (!(node instanceof HTMLElement)) continue
-    node.hidden = node.dataset.sidecarPanel !== tab
+    node.hidden = node.dataset.quiverPanel !== tab
   }
   if (tab === 'arrow') arrowTabListener?.()
 }
@@ -299,7 +301,7 @@ function applyDockSize(doc: Document, px: number): void {
   doc.documentElement.dataset.quiverSidecarDock = mode
   const host = doc.getElementById(SIDECAR_HOST_ID)
   if (!host) return
-  host.dataset.dock = mode
+  host.dataset.quiverDock = mode
   if (dockMinimized) {
     host.style.width = `${LAUNCHER_PX}px`
     host.style.height = `${LAUNCHER_PX}px`
@@ -312,13 +314,13 @@ function applyDockSize(doc: Document, px: number): void {
   }
   const shadow = host.shadowRoot
   shadow
-    ?.querySelector('.dock-resize')
+    ?.querySelector('.quiver-dock-resize')
     ?.setAttribute('aria-orientation', dockEdge === 'right' ? 'vertical' : 'horizontal')
-  for (const node of shadow?.querySelectorAll('[data-dock-edge]') ?? []) {
+  for (const node of shadow?.querySelectorAll('[data-quiver-dock-edge]') ?? []) {
     if (!(node instanceof HTMLElement)) continue
     node.setAttribute(
       'aria-pressed',
-      !dockMinimized && node.dataset.dockEdge === dockEdge ? 'true' : 'false',
+      !dockMinimized && node.dataset.quiverDockEdge === dockEdge ? 'true' : 'false',
     )
   }
 }
@@ -413,7 +415,7 @@ function renderBody(doc: Document, state: PanelState): HTMLElement {
 
 function renderArrowBody(doc: Document, view: ArrowView): HTMLElement {
   const body = doc.createElement('div')
-  body.className = 'arrow-body'
+  body.className = 'quiver-arrow-body'
   const line = (text: string) => {
     const p = doc.createElement('p')
     p.textContent = text
@@ -436,7 +438,7 @@ function renderArrowBody(doc: Document, view: ArrowView): HTMLElement {
     line('Sign in to Arrow to look up this clinic.')
     const button = doc.createElement('button')
     button.type = 'button'
-    button.className = 'arrow-sign-in'
+    button.className = 'quiver-arrow-sign-in'
     button.textContent = 'Sign in to Arrow'
     button.addEventListener('click', (event) => {
       event.preventDefault()
@@ -482,8 +484,8 @@ function renderArrowBody(doc: Document, view: ArrowView): HTMLElement {
 function tabButton(doc: Document, tab: 'data' | 'arrow', label: string): HTMLButtonElement {
   const button = doc.createElement('button')
   button.type = 'button'
-  button.className = 'tab'
-  button.dataset.sidecarTab = tab
+  button.className = 'quiver-tab'
+  button.dataset.quiverTab = tab
   button.setAttribute('role', 'tab')
   button.setAttribute('aria-selected', arrowTab === tab ? 'true' : 'false')
   button.textContent = label
@@ -498,7 +500,7 @@ function tabButton(doc: Document, tab: 'data' | 'arrow', label: string): HTMLBut
 function minimizeButton(doc: Document): HTMLButtonElement {
   const button = doc.createElement('button')
   button.type = 'button'
-  button.dataset.dockEdge = 'min'
+  button.dataset.quiverDockEdge = 'min'
   button.setAttribute('aria-label', 'Minimize')
   button.innerHTML = MINIMIZE_ICON
   button.addEventListener('click', (event) => {
@@ -512,7 +514,7 @@ function minimizeButton(doc: Document): HTMLButtonElement {
 function launcherButton(doc: Document): HTMLButtonElement {
   const button = doc.createElement('button')
   button.type = 'button'
-  button.className = 'launcher'
+  button.className = 'quiver-launcher'
   button.setAttribute('aria-label', 'Show sidecar')
   button.innerHTML = ARROW_MARK_SVG
   button.addEventListener('click', (event) => {
@@ -530,7 +532,7 @@ function dockEdgeButton(
 ): HTMLButtonElement {
   const button = doc.createElement('button')
   button.type = 'button'
-  button.dataset.dockEdge = edge
+  button.dataset.quiverDockEdge = edge
   button.setAttribute('aria-label', label)
   button.innerHTML = icon
   button.setAttribute('aria-pressed', edge === dockEdge && !dockMinimized ? 'true' : 'false')
@@ -556,9 +558,9 @@ export function mountSpikePanel(doc: Document, state: PanelState): HTMLElement {
   const style = doc.createElement('style')
   style.textContent = PANEL_CSS
   const rail = doc.createElement('div')
-  rail.className = 'rail'
+  rail.className = 'quiver-rail'
   const handle = doc.createElement('div')
-  handle.className = 'dock-resize'
+  handle.className = 'quiver-dock-resize'
   handle.setAttribute('role', 'separator')
   handle.setAttribute('aria-orientation', dockEdge === 'right' ? 'vertical' : 'horizontal')
   handle.setAttribute('aria-label', 'Resize sidecar')
@@ -566,13 +568,13 @@ export function mountSpikePanel(doc: Document, state: PanelState): HTMLElement {
     startResize(doc, pointerEvent)
   })
   const tabbar = doc.createElement('div')
-  tabbar.className = 'tabbar'
+  tabbar.className = 'quiver-tabbar'
   const tabs = doc.createElement('div')
-  tabs.className = 'tabs'
+  tabs.className = 'quiver-tabs'
   tabs.setAttribute('role', 'tablist')
   tabs.append(tabButton(doc, 'data', 'Data'), tabButton(doc, 'arrow', 'Arrow'))
   const edges = doc.createElement('div')
-  edges.className = 'dock-edges'
+  edges.className = 'quiver-dock-edges'
   edges.append(
     dockEdgeButton(doc, 'right', 'Dock to side', SIDE_ICON),
     dockEdgeButton(doc, 'bottom', 'Dock to bottom', BOTTOM_ICON),
@@ -580,18 +582,18 @@ export function mountSpikePanel(doc: Document, state: PanelState): HTMLElement {
   )
   tabbar.append(tabs, edges)
   const dataPanel = doc.createElement('div')
-  dataPanel.className = 'tabpanel'
-  dataPanel.dataset.sidecarPanel = 'data'
+  dataPanel.className = 'quiver-tabpanel'
+  dataPanel.dataset.quiverPanel = 'data'
   dataPanel.setAttribute('role', 'tabpanel')
   dataPanel.hidden = arrowTab !== 'data'
   dataPanel.append(renderBody(doc, state))
   const arrowPanel = doc.createElement('div')
-  arrowPanel.className = 'tabpanel'
-  arrowPanel.dataset.sidecarPanel = 'arrow'
+  arrowPanel.className = 'quiver-tabpanel'
+  arrowPanel.dataset.quiverPanel = 'arrow'
   arrowPanel.setAttribute('role', 'tabpanel')
   arrowPanel.hidden = arrowTab !== 'arrow'
   const slot = doc.createElement('div')
-  slot.dataset.arrowSlot = ''
+  slot.dataset.quiverArrowSlot = ''
   slot.append(renderArrowBody(doc, arrowView))
   arrowPanel.append(slot)
   rail.append(handle, tabbar, dataPanel, arrowPanel)
