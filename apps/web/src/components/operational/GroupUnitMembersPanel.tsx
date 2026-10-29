@@ -112,9 +112,7 @@ export function GroupUnitMembersPanel({ unit }: GroupUnitMembersPanelProps) {
                 <Checkbox
                   checked={leafSlugs.includes(ou.slug)}
                   disabled={replaceMut.isPending}
-                  onCheckedChange={(v) =>
-                    setLeafSlugs((prev) => toggle(prev, ou.slug, v === true))
-                  }
+                  onCheckedChange={(v) => setLeafSlugs((prev) => toggle(prev, ou.slug, v === true))}
                 />
                 <span>
                   {ou.name}
@@ -127,9 +125,7 @@ export function GroupUnitMembersPanel({ unit }: GroupUnitMembersPanelProps) {
       </div>
       <div>
         <p className="text-sm font-medium">Sites not in a unit</p>
-        <p className="text-muted-foreground mb-2 text-xs">
-          Sites that are not in a practice unit.
-        </p>
+        <p className="text-muted-foreground mb-2 text-xs">Sites that are not in a practice unit.</p>
         <div className="flex max-h-36 flex-col gap-2 overflow-y-auto rounded-md border p-3">
           {unassignedLocations.length === 0 ? (
             <p className="text-muted-foreground text-sm">No unassigned locations.</p>
