@@ -462,6 +462,20 @@ function renderArrowBody(doc: Document, view: ArrowView): HTMLElement {
   for (const match of view.matches) {
     line(`${match.locationName} · ${match.orgName}`)
   }
+  if (view.patient.kind === 'absent') return body
+  if (view.patient.kind === 'not_found') {
+    line('No Quiver patient with this Suno id.')
+    return body
+  }
+  if (view.patient.kind === 'forbidden') {
+    line('This session cannot read patients in the linked org.')
+    return body
+  }
+  for (const patient of view.patient.patients) {
+    line(patient.displayName)
+    if (patient.dateOfBirth) line(`DOB ${patient.dateOfBirth}`)
+    line(`Suno id ${patient.ehrId}`)
+  }
   return body
 }
 

@@ -13,6 +13,20 @@ export type ArrowMatch = {
   locationName: string
 }
 
+export type ArrowPatient = {
+  slug: string
+  displayName: string
+  dateOfBirth: string | null
+  ehrId: string
+  orgName: string
+}
+
+export type ArrowPatientLookup =
+  | { kind: 'absent' }
+  | { kind: 'not_found' }
+  | { kind: 'forbidden' }
+  | { kind: 'found'; patients: ArrowPatient[] }
+
 export type ArrowView =
   | { kind: 'loading' }
   | { kind: 'unavailable' }
@@ -21,7 +35,7 @@ export type ArrowView =
   | { kind: 'missing_clinic'; viewer: ArrowViewer }
   | { kind: 'not_linked'; viewer: ArrowViewer }
   | { kind: 'no_access'; viewer: ArrowViewer }
-  | { kind: 'linked'; viewer: ArrowViewer; matches: ArrowMatch[] }
+  | { kind: 'linked'; viewer: ArrowViewer; matches: ArrowMatch[]; patient: ArrowPatientLookup }
 
 export const ARROW_REFRESH_TYPE = 'quiver-arrow-refresh'
 
@@ -61,6 +75,31 @@ export function parseArrowMatches(body: unknown): ArrowMatch[] | null {
       orgName: row.orgName,
       locationSlug: row.locationSlug,
       locationName: row.locationName,
+    })
+  }
+  return out
+}
+
+export function parseExactEhrPatients(body: unknown, ehrId: string): ArrowPatient[] | null {
+  if (body == null || typeof body !== 'object') return null
+  const items = (body as { items?: unknown }).items
+  if (!Array.isArray(items)) return null
+  const out: ArrowPatient[] = []
+  for (const item of items) {
+    if (item == null || typeof item !== 'object') return null
+    const row = item as Record<string, unknown>
+    if (row.ehrId !== ehrId) continue
+    if (typeof row.slug !== 'string') return null
+    const display =
+      typeof row.displayFullName === 'string' && row.displayFullName.trim().length > 0
+        ? row.displayFullName.trim()
+        : [row.givenName, row.familyName].filter((part) => typeof part === 'string').join(' ')
+    out.push({
+      slug: row.slug,
+      displayName: display.length > 0 ? display : row.slug,
+      dateOfBirth: typeof row.dateOfBirth === 'string' ? row.dateOfBirth : null,
+      ehrId,
+      orgName: '',
     })
   }
   return out

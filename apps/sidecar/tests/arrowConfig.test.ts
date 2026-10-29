@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { parseArrowMatches, parseArrowViewer } from '../src/arrowConfig.js'
+import { parseArrowMatches, parseArrowViewer, parseExactEhrPatients } from '../src/arrowConfig.js'
 import { applyArrowView, mountSpikePanel } from '../src/panel.js'
 
 describe('Arrow session parsing', () => {
@@ -35,6 +35,39 @@ describe('Arrow session parsing', () => {
         orgName: 'North Clinic Group',
         locationSlug: 'locslug1',
         locationName: 'North Office',
+      },
+    ])
+  })
+
+  it('keeps only patients whose Suno id matches exactly', () => {
+    expect(
+      parseExactEhrPatients(
+        {
+          items: [
+            {
+              slug: 'patslug1',
+              givenName: 'Ada',
+              familyName: 'Testpatient',
+              displayFullName: 'Ada Testpatient',
+              dateOfBirth: '1901-02-03',
+              ehrId: '9000001',
+            },
+            {
+              slug: 'patslug2',
+              displayFullName: 'Other',
+              ehrId: '90000019',
+            },
+          ],
+        },
+        '9000001',
+      ),
+    ).toEqual([
+      {
+        slug: 'patslug1',
+        displayName: 'Ada Testpatient',
+        dateOfBirth: '1901-02-03',
+        ehrId: '9000001',
+        orgName: '',
       },
     ])
   })

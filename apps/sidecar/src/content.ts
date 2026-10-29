@@ -8,7 +8,7 @@ import type { IdentitySignals } from './types.js'
 // Arrow calls go through the extension service worker.
 
 let staffFromMain: IdentitySignals = {}
-let lastArrowClinic = '\0'
+let lastArrowKey = '\0'
 
 function currentHref(): string {
   return window.location.href
@@ -45,13 +45,13 @@ function isArrowView(value: unknown): value is ArrowView {
   )
 }
 
-function requestArrow(clinicId: string): void {
+function requestArrow(clinicId: string, patientId: string): void {
   const runtime = chromeRuntime()
   if (runtime == null) {
     applyArrowView(document, { kind: 'unavailable' })
     return
   }
-  runtime.sendMessage({ type: ARROW_REFRESH_TYPE, clinicId }, (response: unknown) => {
+  runtime.sendMessage({ type: ARROW_REFRESH_TYPE, clinicId, patientId }, (response: unknown) => {
     if (isArrowView(response)) {
       applyArrowView(document, response)
       return
@@ -61,10 +61,11 @@ function requestArrow(clinicId: string): void {
   })
 }
 
-function publishArrow(clinicId: string, force: boolean): void {
-  if (!force && clinicId === lastArrowClinic) return
-  lastArrowClinic = clinicId
-  requestArrow(clinicId)
+function publishArrow(ids: { clinicId: string; patientId: string }, force: boolean): void {
+  const key = `${ids.clinicId}\n${ids.patientId}`
+  if (!force && key === lastArrowKey) return
+  lastArrowKey = key
+  requestArrow(ids.clinicId, ids.patientId)
 }
 
 function run(forceArrow: boolean): void {
@@ -79,7 +80,8 @@ window.addEventListener('message', (event) => {
 })
 
 setArrowTabListener(() => {
-  requestArrow(lastArrowClinic === '\0' ? '' : lastArrowClinic)
+  const [clinicId = '', patientId = ''] = lastArrowKey === '\0' ? [] : lastArrowKey.split('\n')
+  requestArrow(clinicId, patientId)
 })
 
 run(true)

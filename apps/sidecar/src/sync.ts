@@ -5,14 +5,21 @@ import { mountSpikePanel, SIDECAR_HOST_ID, SIDECAR_RESERVE_STYLE_ID } from './pa
 import { selectedClinicStorage } from './selectedClinic.js'
 import type { IdentitySignals } from './types.js'
 
+export type SidecarIds = {
+  clinicId: string
+  patientId: string
+}
+
+const NO_IDS: SidecarIds = { clinicId: '', patientId: '' }
+
 export function syncSidecar(
   doc: Document,
   href: string,
   staffFromMain: IdentitySignals = {},
-): string {
+): SidecarIds {
   const origin = classifyOrigin(href)
   const classified = classifyRoute(href)
-  if (!origin.ok || !classified) return ''
+  if (!origin.ok || !classified) return NO_IDS
   const identity = extractIdentity(mapIdentitySignals(doc, selectedClinicStorage(), staffFromMain))
   mountSpikePanel(doc, {
     kind: 'ready',
@@ -23,8 +30,10 @@ export function syncSidecar(
     extras: collectExtras(doc, classified.route),
     identity,
   })
-  if (identity.kind === 'not_observed') return ''
-  return identity.clinicId ?? ''
+  return {
+    clinicId: identity.kind === 'not_observed' ? '' : (identity.clinicId ?? ''),
+    patientId: classified.params.patientId ?? '',
+  }
 }
 
 function isSidecarChrome(node: Node): boolean {

@@ -78,6 +78,7 @@ export function createCdrPatientController(deps: MountCdrRoutesDeps): {
       const hasInsurancePolicy = parseBoolQuery(req.query.hasInsurancePolicy)
       const hasRemsMeasures = parseBoolQuery(req.query.hasRemsMeasures)
       const q = typeof req.query.q === 'string' ? req.query.q.trim() : ''
+      const ehrId = typeof req.query.ehrId === 'string' ? req.query.ehrId.trim() : ''
       const paging = parseOffsetListQuery(req.query, CDR_PATIENT_LIST_SORT_KEYS, {
         sort: 'familyName',
         order: 'ASC',
@@ -103,6 +104,9 @@ export function createCdrPatientController(deps: MountCdrRoutesDeps): {
           '(patient.givenName LIKE :q OR patient.familyName LIKE :q OR patient.displayFullName LIKE :q OR patient.ehrId LIKE :q)',
           { q: `%${q}%` },
         )
+      }
+      if (ehrId.length > 0) {
+        qb.andWhere('patient.ehrId = :ehrId', { ehrId })
       }
       if (hasInsurancePolicy) {
         qb.andWhere(
@@ -155,6 +159,7 @@ export function createCdrPatientController(deps: MountCdrRoutesDeps): {
               sort,
               filters: {
                 q: q.length > 0,
+                ehrId: ehrId.length > 0,
                 includeDeactivated,
                 hasInsurancePolicy,
                 hasRemsMeasures,
