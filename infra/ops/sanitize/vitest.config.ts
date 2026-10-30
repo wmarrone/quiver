@@ -8,7 +8,7 @@ export default defineConfig({
       provider: 'v8',
       reporter: ['text', 'json'],
       include: ['src/**/*.ts'],
-      exclude: ['src/**/*.test.ts', 'src/**/*.integration.test.ts'],
+      exclude: ['src/**/*.test.ts', 'src/**/*.integration.test.ts', 'src/testSetup/**'],
       thresholds: {
         perFile: true,
         lines: 90,
