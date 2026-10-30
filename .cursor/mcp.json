@@ -2,6 +2,16 @@
   "mcpServers": {
     "linear": {
       "url": "https://mcp.linear.app/mcp"
+    },
+    "repo-explorer": {
+      "command": "wsl.exe",
+      "args": [
+        "-d",
+        "Ubuntu",
+        "bash",
+        "-lc",
+        "set -a && source /home/thomasobrien/.repo-explorer/rx.env && set +a && cd /home/thomasobrien/ArrowDev/repo-explorer && exec node src/rx.ts mcp --config /home/thomasobrien/.repo-explorer/config/repos --home /home/thomasobrien/.repo-explorer"
+      ]
     }
   }
 }
