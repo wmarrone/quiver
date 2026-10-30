@@ -1,4 +1,5 @@
 import type { MapEntry } from './map/mapSchema.js'
+import type { PackSource } from './pack/packDump.js'
 import type { LiveSchema, SqlConn } from './schema-coverage/liveSchema.js'
 import { applyComposites } from './remap/composites.js'
 import { applyPolymorphic } from './remap/polymorphic.js'
@@ -20,8 +21,9 @@ export async function writePhases(
   pepper: string,
   runId: string,
   asOf: Date,
+  source: PackSource = 'prod-clone',
 ): Promise<void> {
-  await createWatermark(conn, runId, 'quiver-prod-aurora', asOf)
+  await createWatermark(conn, runId, source, asOf)
   await dropTriggers(conn, entries, runId)
   await deleteRows(conn, entries, runId)
   await assignSurrogates(conn, schema, entries, pepper, runId)

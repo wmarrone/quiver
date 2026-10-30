@@ -45,6 +45,7 @@ describe('packDump', () => {
       runId: '20261028-abcd1234',
       cloneId: 'quiver-sanitize-20261028-abcd1234',
       cloneKind: 'clone' as const,
+      source: 'prod-clone' as const,
       asOf: '2026-10-28T12:00:00.000Z',
       sanitizerCommit: 'b'.repeat(40),
       bucket: 'packs',
@@ -89,6 +90,7 @@ describe('packDump', () => {
         runId: '20261028-abcd1234',
         cloneId: 'quiver-sanitize-20261028-abcd1234',
         cloneKind: 'clone',
+        source: 'prod-clone',
         asOf: '2026-10-28T12:00:00.000Z',
         sanitizerCommit: 'b'.repeat(40),
         bucket: 'packs',
@@ -115,8 +117,10 @@ describe('packDump', () => {
         'clone_kind',
         'as_of',
         'smoke',
+        'source',
         'sha256',
       ])
+      expect(manifest.source).toBe('prod-clone')
       const gzip = sink.files.get('packs/20261028-abcd1234.sql.gz')
       expect(gzip).toBeDefined()
       expect(
@@ -140,6 +144,31 @@ describe('packDump', () => {
     }
   })
 
+  it('refuses a pack with no destination before spawning anything', async () => {
+    let spawned = 0
+    await expect(
+      packDump({
+        conn: conn(),
+        map: loaded.map,
+        mapSha256: loaded.mapSha256,
+        determinationPath,
+        smoke: 'pass',
+        runId: '20261028-abcd1234',
+        cloneId: 'local',
+        cloneKind: 'none',
+        source: 'local',
+        asOf: '2026-10-28T12:00:00.000Z',
+        sanitizerCommit: 'b'.repeat(40),
+        mysql: { host: '127.0.0.1', user: 'u', password: 'pw', database: 'scratch_db' },
+        spawnDump: () => {
+          spawned += 1
+          return Readable.from(['SELECT 1;\n'])
+        },
+      }),
+    ).rejects.toThrow(/no destination/)
+    expect(spawned).toBe(0)
+  })
+
   it('rejects a newline password before spawning', () => {
     expect(() => mysqlDefaultsFile('secret\nvalue')).toThrow(/newline/)
     expect(() => mysqlDefaultsFile('secret\rvalue')).toThrow(/newline/)
@@ -156,6 +185,7 @@ describe('packDump', () => {
       runId: '20261028-abcd1234',
       cloneId: 'quiver-sanitize-20261028-abcd1234',
       cloneKind: 'clone',
+      source: 'prod-clone',
       asOf: '2026-10-28T12:00:00.000Z',
       sanitizerCommit: 'b'.repeat(40),
       bucket: 'packs',
@@ -189,6 +219,7 @@ describe('packDump', () => {
       runId: '20261028-abcd1234',
       cloneId: 'quiver-sanitize-20261028-abcd1234',
       cloneKind: 'clone',
+      source: 'prod-clone',
       asOf: '2026-10-28T12:00:00.000Z',
       sanitizerCommit: 'b'.repeat(40),
       bucket: 'packs',

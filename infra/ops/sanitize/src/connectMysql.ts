@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import mysql from 'mysql2/promise'
 import type { SqlRow } from './schema-coverage/liveSchema.js'
-import type { PipelineConn } from './runPipeline.js'
+import type { PipelineConn } from './sanitizeConnection.js'
 
 /** Same gate as the API: TLS only when DB_SSL_CA_PATH is set. The image sets it. */
 export function mysqlTlsOptions(): { ca: string; rejectUnauthorized: true } | undefined {

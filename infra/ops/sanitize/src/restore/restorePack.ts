@@ -79,6 +79,14 @@ export interface RestoreInput {
 
 interface ManifestSha {
   sha256?: string
+  source?: unknown
+}
+
+/** `prod-clone`, `local`, or `unlabelled` for a pack written before the label existed. */
+export function manifestSource(manifest: { source?: unknown }): string {
+  return manifest.source === 'prod-clone' || manifest.source === 'local'
+    ? manifest.source
+    : 'unlabelled'
 }
 
 /** Recompute SHA-256 and refuse before import when the digest differs. */
@@ -87,6 +95,8 @@ export async function restorePack(input: RestoreInput): Promise<void> {
   const manifest = JSON.parse(raw) as ManifestSha
   const actual = await sha256File(input.packPath)
   if (!manifest.sha256 || actual !== manifest.sha256) throw new Error('pack sha256 mismatch')
+  const source = manifestSource(manifest)
+  logInfo(`PACK SOURCE: ${source.toUpperCase()}`, { source })
   if (input.verifyOnly) {
     logInfo('pack digest verified', { host: input.host })
     return

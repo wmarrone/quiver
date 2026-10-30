@@ -1,6 +1,6 @@
 import { gzipSync } from 'node:zlib'
 import { createHash } from 'node:crypto'
-import { mkdtempSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
@@ -36,6 +36,32 @@ describe('restorePack', () => {
     await expect(
       restorePack({ ...files('SELECT 1;', 'aa'.repeat(32)), host: '127.0.0.1', verifyOnly: true }),
     ).rejects.toThrow(/mismatch/)
+  })
+
+  it('prints the pack source prominently, and unlabelled for an older pack (QVR-121 BH121P-3)', async () => {
+    const lines: string[] = []
+    const out = process.stdout.write
+    process.stdout.write = ((chunk: string | Uint8Array) => {
+      lines.push(String(chunk))
+      return true
+    }) as typeof process.stdout.write
+    try {
+      for (const source of ['prod-clone', 'local', undefined, 'bogus']) {
+        const good = files('SELECT 1;')
+        const manifest = JSON.parse(readFileSync(good.manifestPath, 'utf8')) as object
+        writeFileSync(good.manifestPath, JSON.stringify({ ...manifest, source }))
+        await restorePack({ ...good, host: '127.0.0.1', verifyOnly: true })
+      }
+    } finally {
+      process.stdout.write = out
+    }
+    const banners = lines.filter((line) => line.startsWith('PACK SOURCE:'))
+    expect(banners.map((line) => line.split(' ')[2])).toEqual([
+      'PROD-CLONE',
+      'LOCAL',
+      'UNLABELLED',
+      'UNLABELLED',
+    ])
   })
 
   it('links one platform user on localhost', async () => {

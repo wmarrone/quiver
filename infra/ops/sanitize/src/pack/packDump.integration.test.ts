@@ -51,6 +51,7 @@ describe('packDump stream (QVR-20-AC1, QVR-20-AC11, QVR-20-AC19)', () => {
       runId: '20261028-abcd1234',
       cloneId: 'quiver-sanitize-20261028-abcd1234',
       cloneKind: 'snapshot',
+      source: 'prod-clone',
       asOf: '2026-10-28T12:00:00.000Z',
       sanitizerCommit: 'b'.repeat(40),
       bucket: 'packs',

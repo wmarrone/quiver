@@ -83,6 +83,7 @@ async function writePack(app: SqlConn, outDir: string): Promise<void> {
     runId: '20261028-abcd1234',
     cloneId: 'quiver-sanitize-20261028-abcd1234',
     cloneKind: 'clone',
+    source: 'prod-clone',
     asOf: '2026-10-28T00:00:00.000Z',
     sanitizerCommit: 'a'.repeat(40),
     bucket: 'local',

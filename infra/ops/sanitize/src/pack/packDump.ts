@@ -18,6 +18,7 @@ import {
 import { assertExpertGate } from './expertGate.js'
 import { definerStrip } from './definerStrip.js'
 import { mysqlDefaultsFile } from '../mysqlDefaults.js'
+import { s3PackKey, type PackSuffix } from './packNames.js'
 import { startUpload, uploadStream, type StartedUpload } from './uploadStream.js'
 
 const STDERR_CAP = 4096
@@ -26,17 +27,23 @@ export interface DumpStream extends Readable {
   exitCode?: Promise<number | null>
 }
 
+/** Where the rows came from. `local` packs hold synthetic data and never go to the bucket. */
+export type PackSource = 'prod-clone' | 'local'
+
 export interface PackManifest {
   run_id: string
   map_version: number
   map_sha256: string
   sanitizer_commit: string
   clone_id: string
-  clone_kind: 'clone' | 'snapshot'
+  clone_kind: PackCloneKind
   as_of: string
   smoke: 'pass'
+  source: PackSource
   sha256: string
 }
+
+export type PackCloneKind = 'clone' | 'snapshot' | 'none'
 
 export interface MysqlDumpTarget {
   host: string
@@ -55,15 +62,19 @@ export interface PackInput {
   smoke: string
   runId: string
   cloneId: string
-  cloneKind: 'clone' | 'snapshot'
+  cloneKind: PackCloneKind
+  source: PackSource
   asOf: string
   sanitizerCommit: string
-  bucket: string
-  kmsKeyId: string
+  /** S3 destination. Omit all three when `putBody` writes the pack somewhere else (a file). */
+  bucket?: string
+  kmsKeyId?: string
+  s3?: S3Client
   mysql: MysqlDumpTarget
-  s3: S3Client
   spawnDump?: DumpSpawn
   putBody?: (key: string, body: Readable) => Promise<void>
+  /** Object or file name for each of the two outputs. Defaults to `packs/<runId>.<suffix>`. */
+  keyFor?: (suffix: PackSuffix) => string
 }
 
 function hashTee(hash: Hash): Transform {
@@ -134,6 +145,12 @@ async function pipeDump(source: Readable, dest: PassThrough): Promise<void> {
   if (code !== 0) throw new Error(`mysqldump exited ${code ?? 'null'}`)
 }
 
+function s3Target(input: PackInput): { s3: S3Client; bucket: string; kmsKeyId: string } {
+  const { s3, bucket, kmsKeyId } = input
+  if (!s3 || !bucket || !kmsKeyId) throw new Error('pack has no destination')
+  return { s3, bucket, kmsKeyId }
+}
+
 function beginUpload(input: PackInput, body: Readable, key: string): StartedUpload {
   if (input.putBody)
     return {
@@ -142,7 +159,8 @@ function beginUpload(input: PackInput, body: Readable, key: string): StartedUplo
         body.destroy()
       },
     }
-  return startUpload(input.s3, input.bucket, key, body, input.kmsKeyId)
+  const target = s3Target(input)
+  return startUpload(target.s3, target.bucket, key, body, target.kmsKeyId)
 }
 
 function openDump(spawn: DumpSpawn, args: string[], sources: Readable[]): Readable {
@@ -189,8 +207,13 @@ function buildManifest(input: PackInput, sha256: string): PackManifest {
     clone_kind: input.cloneKind,
     as_of: input.asOf,
     smoke: 'pass',
+    source: input.source,
     sha256,
   }
+}
+
+function keyOf(input: PackInput, suffix: PackSuffix): string {
+  return input.keyFor ? input.keyFor(suffix) : s3PackKey(input.runId, suffix)
 }
 
 async function uploadManifest(
@@ -199,9 +222,13 @@ async function uploadManifest(
   put: PackInput['putBody'],
 ): Promise<void> {
   const body = Readable.from([Buffer.from(JSON.stringify(manifest))])
-  const key = `packs/${input.runId}.manifest.json`
-  if (put) await put(key, body)
-  else await uploadStream(input.s3, input.bucket, key, body, input.kmsKeyId)
+  const key = keyOf(input, 'manifest.json')
+  if (put) {
+    await put(key, body)
+    return
+  }
+  const target = s3Target(input)
+  await uploadStream(target.s3, target.bucket, key, body, target.kmsKeyId)
 }
 
 /**
@@ -215,6 +242,7 @@ export async function packDump(input: PackInput): Promise<PackManifest> {
     mapSha256: input.mapSha256,
     determinationPath: input.determinationPath,
   })
+  if (!input.putBody) s3Target(input)
   const tables = await liveTables(input.conn)
   const ignored = ignoreTables(input.map, tables)
   const deleted = deleteRowsTables(input.map)
@@ -222,7 +250,7 @@ export async function packDump(input: PackInput): Promise<PackManifest> {
   const gzip = createGzip()
   const hash = createHash('sha256')
   const body = new PassThrough()
-  const key = `packs/${input.runId}.sql.gz`
+  const key = keyOf(input, 'sql.gz')
   const sources: Readable[] = []
   const upload = beginUpload(input, body, key)
   const flowing = pipeline(gzip, hashTee(hash), body)

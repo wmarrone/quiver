@@ -66,6 +66,7 @@ describe('pack upload without an injected body', () => {
       runId: '20261028-abcd1234',
       cloneId: 'quiver-sanitize-20261028-abcd1234',
       cloneKind: 'clone',
+      source: 'prod-clone',
       asOf: '2026-10-28T12:00:00.000Z',
       sanitizerCommit: 'b'.repeat(40),
       bucket: 'packs',

@@ -181,7 +181,7 @@ function tableNames() {
   ].map((name) => ({ name }))
 }
 
-function rowsFor(sql: string, params: readonly unknown[], serverId: string): unknown[] {
+export function rowsFor(sql: string, params: readonly unknown[], serverId: string): unknown[] {
   if (
     (sql.includes('WHERE `id` >') || sql.includes('ORDER BY `id` LIMIT')) &&
     params[0] !== undefined &&
