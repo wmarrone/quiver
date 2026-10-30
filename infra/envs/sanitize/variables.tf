@@ -4,25 +4,17 @@ variable "hipaa_aws_profile" {
   default     = null
 }
 
-variable "pepper_kms_key_arn" {
-  description = "Pepper CMK key ARN from infra/security-audit output sanitize_pepper_key_arn. Empty on the first apply, before that key exists. Not an alias. Set in terraform.tfvars; do not commit it."
-  type        = string
-  default     = ""
+variable "break_glass_role_arns" {
+  description = "IAM role ARNs (or ARN patterns for an Identity Center role) that may read packs besides the operator role. Empty until Mark names the break-glass role. Roles only: never an account root and never an IAM user."
+  type        = list(string)
+  default     = []
 
   validation {
-    condition     = var.pepper_kms_key_arn == "" || can(regex("^arn:aws:kms:us-east-2:[0-9]{12}:key/", var.pepper_kms_key_arn))
-    error_message = "pepper_kms_key_arn must be a us-east-2 key ARN."
-  }
-}
-
-variable "audit_kms_key_arn" {
-  description = "Audit CMK key ARN from infra/security-audit output sanitize_audit_key_arn. Empty on the first apply, before that key exists. Not an alias. Set in terraform.tfvars; do not commit it."
-  type        = string
-  default     = ""
-
-  validation {
-    condition     = var.audit_kms_key_arn == "" || can(regex("^arn:aws:kms:us-east-2:[0-9]{12}:key/", var.audit_kms_key_arn))
-    error_message = "audit_kms_key_arn must be a us-east-2 key ARN."
+    condition = alltrue([
+      for arn in var.break_glass_role_arns :
+      can(regex("^arn:aws:iam::[0-9]{12}:role/", arn)) && !endswith(arn, ":root")
+    ])
+    error_message = "break_glass_role_arns must be IAM role ARNs. Never an account root and never an IAM user."
   }
 }
 

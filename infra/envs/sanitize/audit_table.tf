@@ -3,7 +3,6 @@
 # their identity policies. This resource policy repeats that Deny.
 
 resource "aws_dynamodb_table" "audit" {
-  count        = var.audit_kms_key_arn == "" ? 0 : 1
   name         = local.audit_table_name
   billing_mode = "PAY_PER_REQUEST"
   hash_key     = "pk"
@@ -13,9 +12,10 @@ resource "aws_dynamodb_table" "audit" {
     type = "S"
   }
 
+  # Default DynamoDB encryption. This table is removed with the audit move to
+  # CloudWatch Logs, so it no longer has a key of its own.
   server_side_encryption {
-    enabled     = true
-    kms_key_arn = var.audit_kms_key_arn
+    enabled = true
   }
 
   point_in_time_recovery {
@@ -34,8 +34,6 @@ resource "aws_dynamodb_table" "audit" {
 }
 
 data "aws_iam_policy_document" "audit_table" {
-  count = length(aws_dynamodb_table.audit)
-
   statement {
     sid    = "DenyAuditMutation"
     effect = "Deny"
@@ -53,12 +51,11 @@ data "aws_iam_policy_document" "audit_table" {
       "dynamodb:DeleteItem",
       "dynamodb:BatchWriteItem",
     ]
-    resources = [aws_dynamodb_table.audit[0].arn]
+    resources = [aws_dynamodb_table.audit.arn]
   }
 }
 
 resource "aws_dynamodb_resource_policy" "audit" {
-  count        = length(aws_dynamodb_table.audit)
-  resource_arn = aws_dynamodb_table.audit[0].arn
-  policy       = data.aws_iam_policy_document.audit_table[0].json
+  resource_arn = aws_dynamodb_table.audit.arn
+  policy       = data.aws_iam_policy_document.audit_table.json
 }

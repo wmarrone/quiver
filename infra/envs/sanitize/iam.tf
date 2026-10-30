@@ -133,53 +133,27 @@ data "aws_iam_policy_document" "job" {
     sid       = "PepperSecret"
     effect    = "Allow"
     actions   = ["secretsmanager:GetSecretValue"]
-    resources = [local.pepper_secret_arn]
+    resources = [aws_secretsmanager_secret.pepper.arn]
   }
 
-  dynamic "statement" {
-    for_each = var.pepper_kms_key_arn == "" && var.audit_kms_key_arn == "" ? [] : [1]
-    content {
-      sid       = "SanitizeKeysDescribe"
-      effect    = "Allow"
-      actions   = ["kms:DescribeKey"]
-      resources = compact([var.pepper_kms_key_arn, var.audit_kms_key_arn])
+  # The pepper is read through Secrets Manager only, and only for the pepper
+  # secret. The encryption context is the secret's ARN.
+  statement {
+    sid       = "PepperKeyViaSecrets"
+    effect    = "Allow"
+    actions   = ["kms:Decrypt"]
+    resources = [local.central_cmk_arn]
+
+    condition {
+      test     = "StringEquals"
+      variable = "kms:ViaService"
+      values   = ["secretsmanager.${local.aws_region}.amazonaws.com"]
     }
-  }
 
-  dynamic "statement" {
-    for_each = var.pepper_kms_key_arn == "" ? [] : [var.pepper_kms_key_arn]
-    content {
-      sid       = "PepperKeyViaSecrets"
-      effect    = "Allow"
-      actions   = ["kms:Decrypt"]
-      resources = [statement.value]
-
-      condition {
-        test     = "StringEquals"
-        variable = "kms:ViaService"
-        values   = ["secretsmanager.${local.aws_region}.amazonaws.com"]
-      }
-    }
-  }
-
-  dynamic "statement" {
-    for_each = var.audit_kms_key_arn == "" ? [] : [var.audit_kms_key_arn]
-    content {
-      sid    = "AuditKeyForDynamo"
-      effect = "Allow"
-      actions = [
-        "kms:Decrypt",
-        "kms:Encrypt",
-        "kms:GenerateDataKey*",
-        "kms:ReEncrypt*",
-      ]
-      resources = [statement.value]
-
-      condition {
-        test     = "StringEquals"
-        variable = "kms:ViaService"
-        values   = ["dynamodb.${local.aws_region}.amazonaws.com"]
-      }
+    condition {
+      test     = "StringEquals"
+      variable = "kms:EncryptionContext:SecretARN"
+      values   = [aws_secretsmanager_secret.pepper.arn]
     }
   }
 

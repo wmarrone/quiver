@@ -71,6 +71,13 @@ data "aws_iam_policy_document" "operator" {
       variable = "kms:ViaService"
       values   = ["s3.${local.aws_region}.amazonaws.com"]
     }
+
+    # The bucket key makes the pack bucket the encryption context.
+    condition {
+      test     = "StringEquals"
+      variable = "kms:EncryptionContext:aws:s3:arn"
+      values   = [aws_s3_bucket.distribution.arn]
+    }
   }
 
   statement {
@@ -78,36 +85,6 @@ data "aws_iam_policy_document" "operator" {
     effect    = "Allow"
     actions   = ["dynamodb:PutItem"]
     resources = [local.audit_table_arn]
-  }
-
-  dynamic "statement" {
-    for_each = var.audit_kms_key_arn == "" ? [] : [var.audit_kms_key_arn]
-    content {
-      sid    = "AuditKeyForDynamo"
-      effect = "Allow"
-      actions = [
-        "kms:Encrypt",
-        "kms:GenerateDataKey*",
-        "kms:Decrypt",
-      ]
-      resources = [statement.value]
-
-      condition {
-        test     = "StringEquals"
-        variable = "kms:ViaService"
-        values   = ["dynamodb.${local.aws_region}.amazonaws.com"]
-      }
-    }
-  }
-
-  dynamic "statement" {
-    for_each = var.audit_kms_key_arn == "" ? [] : [var.audit_kms_key_arn]
-    content {
-      sid       = "AuditKeyDescribe"
-      effect    = "Allow"
-      actions   = ["kms:DescribeKey"]
-      resources = [statement.value]
-    }
   }
 
   statement {

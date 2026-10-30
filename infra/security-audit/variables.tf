@@ -38,17 +38,3 @@ variable "app_fields_test_developer_role_arns" {
   type        = list(string)
   default     = []
 }
-
-variable "sanitize_apply_role_arns" {
-  description = "Identity Center role ARNs that apply infra/envs/sanitize. Granted kms:DescribeKey and kms:CreateGrant (kms:GrantIsForAWSResource) on the sanitize pepper and audit CMKs. Empty until named in terraform.tfvars. Never the workload account root and never an IAM user."
-  type        = list(string)
-  default     = []
-
-  validation {
-    condition = alltrue([
-      for arn in var.sanitize_apply_role_arns :
-      can(regex("^arn:aws:iam::[0-9]{12}:role/", arn)) && !endswith(arn, ":root")
-    ])
-    error_message = "sanitize_apply_role_arns must be IAM role ARNs. Never an account root and never an IAM user."
-  }
-}

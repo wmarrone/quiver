@@ -14,11 +14,9 @@ locals {
   audit_table_name    = "quiver-sanitize-audit"
   distribution_bucket = "quiver-sanitize-packs-${local.hipaa_account_id}"
 
-  # AWS appends a 6-character suffix. This pattern is that one secret.
-  pepper_secret_arn = "arn:aws:secretsmanager:${local.aws_region}:${local.hipaa_account_id}:secret:${local.pepper_secret_name}-*"
-  lock_table_arn    = "arn:aws:dynamodb:${local.aws_region}:${local.hipaa_account_id}:table/${local.lock_table_name}"
-  audit_table_arn   = "arn:aws:dynamodb:${local.aws_region}:${local.hipaa_account_id}:table/${local.audit_table_name}"
-  rds_arn           = "arn:aws:rds:${local.aws_region}:${local.hipaa_account_id}"
+  lock_table_arn  = "arn:aws:dynamodb:${local.aws_region}:${local.hipaa_account_id}:table/${local.lock_table_name}"
+  audit_table_arn = "arn:aws:dynamodb:${local.aws_region}:${local.hipaa_account_id}:table/${local.audit_table_name}"
+  rds_arn         = "arn:aws:rds:${local.aws_region}:${local.hipaa_account_id}"
 
   common_tags = {
     project     = "quiver"

@@ -1,4 +1,4 @@
-import { readFileSync, existsSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 
 const root = new URL('../../../../..', import.meta.url)
@@ -32,7 +32,6 @@ describe('sanitize terraform contents (QVR-19-AC19, QVR-20-AC3, QVR-20-AC4)', ()
   const cluster = read(sanitizeDir + 'cluster.tf')
   const distribution = read(sanitizeDir + 'distribution.tf')
   const ecr = read(sanitizeDir + 'ecr.tf')
-  const kms = read('infra/security-audit/sanitize_kms.tf')
 
   it('pins task storage, the ECR module, the execution role, and the log CMK', () => {
     expect(cluster).toContain('db.r6g.large')
@@ -72,19 +71,66 @@ describe('sanitize terraform contents (QVR-19-AC19, QVR-20-AC3, QVR-20-AC4)', ()
     }
   })
 
-  it('registers the pepper and audit keys without the workload account root', () => {
-    expect(kms).toContain('aws_kms_key" "sanitize_pepper"')
-    expect(kms).toContain('aws_kms_key" "sanitize_audit"')
-    expect(kms.match(/prevent_destroy = true/g)?.length).toBe(2)
-    expect(kms).not.toContain('419022575367:root')
-    expect(kms).not.toContain('hipaa_prod_account_id}:root')
-    const pepper = kms.split('data "aws_iam_policy_document" "sanitize_audit"')[0] ?? ''
-    const audit = kms.split('data "aws_iam_policy_document" "sanitize_audit"')[1] ?? ''
-    expect(pepper).toContain('EnableIAMUserPermissions')
-    expect(pepper).not.toContain('OperatorRole')
-    expect(audit).toContain('EnableIAMUserPermissions')
-    expect(audit).toContain('sanitize_operator_role_arn')
-    expect(audit).toContain('OperatorRoleData')
+  it('has no sanitize-only key and encrypts the pepper with the central CMK (BH121-4)', () => {
+    expect(existsSync(new URL('infra/security-audit/sanitize_kms.tf', root))).toBe(false)
+    const everything = [
+      ...readdirSync(new URL(sanitizeDir, root))
+        .filter((name) => name.endsWith('.tf'))
+        .map((name) => read(sanitizeDir + name)),
+      read('infra/security-audit/variables.tf'),
+    ].join('\n')
+    for (const gone of ['pepper_kms_key_arn', 'audit_kms_key_arn', 'sanitize_apply_role_arns']) {
+      expect(everything).not.toContain(gone)
+    }
+    const secret = read(sanitizeDir + 'pepper_secret.tf')
+    expect(secret).toMatch(/kms_key_id\s*=\s*local\.central_cmk_arn/)
+    expect(secret).not.toContain('count')
+  })
+
+  it('reads packs only as the operator or a break-glass role, and only the central key writes', () => {
+    const policy = statementBlocks(distribution)
+    const read_ = policy.get('DenyGetObjectExceptOperator') ?? ''
+    expect(read_).toContain('s3:GetObject')
+    expect(read_).toContain('StringNotLike')
+    expect(read_).toContain('aws:PrincipalArn')
+    expect(read_).toContain('aws_iam_role.operator.arn')
+    expect(read_).toContain('var.break_glass_role_arns')
+    const put = policy.get('DenyPutWithOtherKey') ?? ''
+    expect(put).toContain('s3:x-amz-server-side-encryption-aws-kms-key-id')
+    expect(put).toContain('local.central_cmk_arn')
+    expect(put).toMatch(/test\s*=\s*"Null"[\s\S]*values\s*=\s*\["false"\]/)
+    expect(distribution).toContain('aws:SecureTransport')
+  })
+
+  it('takes break-glass roles only as role ARNs', () => {
+    const variables = read(sanitizeDir + 'variables.tf')
+    const block = variables.split('variable "break_glass_role_arns"')[1] ?? ''
+    expect(block).toContain(':role/')
+    expect(block).toContain(':root')
+    expect(block).toMatch(/default\s*=\s*\[\]/)
+  })
+
+  it('lets the task role put packs but never get one (Q5b)', () => {
+    const job = read(sanitizeDir + 'iam.tf')
+    expect(job).not.toContain('s3:GetObject')
+    expect(job).not.toContain('"s3:*"')
+    expect(statementBlocks(job).get('PackUpload')).toContain('s3:PutObject')
+  })
+
+  it('scopes the pepper decrypt to Secrets Manager and the pepper secret (BH121-7)', () => {
+    const decrypt = statementBlocks(read(sanitizeDir + 'iam.tf')).get('PepperKeyViaSecrets') ?? ''
+    expect(decrypt).toContain('local.central_cmk_arn')
+    expect(decrypt).toContain('secretsmanager.${local.aws_region}.amazonaws.com')
+    expect(decrypt).toContain('kms:EncryptionContext:SecretARN')
+    expect(decrypt).toContain('aws_secretsmanager_secret.pepper.arn')
+  })
+
+  it('limits the operator pack decrypt to S3 and the pack bucket (BH121-7)', () => {
+    const decrypt =
+      statementBlocks(read(sanitizeDir + 'iam_operator.tf')).get('CentralKeyViaS3') ?? ''
+    expect(decrypt).toContain('s3.${local.aws_region}.amazonaws.com')
+    expect(decrypt).toContain('kms:EncryptionContext:aws:s3:arn')
+    expect(decrypt).toContain('aws_s3_bucket.distribution.arn')
   })
 })
 
@@ -132,16 +178,12 @@ describe('sanitize IAM contents (QVR-19-AC38)', () => {
     }
   })
 
-  it('keeps kms data-use on ViaService or a sanitize key, and PassRole on two roles', () => {
+  it('keeps every kms statement on the central key with ViaService, and PassRole on two roles', () => {
     for (const file of identityFiles) {
       for (const block of statementBlocks(read(file)).values()) {
         if (!block.includes('kms:')) continue
-        const namesSanitizeKey =
-          block.includes('pepper_kms_key_arn') || block.includes('audit_kms_key_arn')
-        const viaService = block.includes('kms:ViaService')
-        const central = block.includes('local.central_cmk_arn')
-        if (central) expect(viaService).toBe(true)
-        expect(viaService || namesSanitizeKey).toBe(true)
+        expect(block).toContain('local.central_cmk_arn')
+        expect(block).toContain('kms:ViaService')
       }
       expect(read(file)).not.toContain('aws_iam_user')
     }
@@ -157,17 +199,6 @@ describe('sanitize IAM contents (QVR-19-AC38)', () => {
     const run = statementBlocks(reaperTrust).get('RunReapTask') ?? ''
     expect(run).toContain('ecs:cluster')
     expect(run).toContain('aws_ecs_task_definition.sanitize')
-  })
-
-  it('keeps pepper and audit data-key actions on kms:ViaService', () => {
-    const pepperKey = read('infra/security-audit/sanitize_kms.tf')
-    const dataAction = /kms:(?:Decrypt|Encrypt|GenerateDataKey|ReEncrypt)/
-    for (const block of pepperKey.split(/statement \{/).slice(1)) {
-      if (!dataAction.test(block)) continue
-      expect(block).toContain('kms:ViaService')
-    }
-    expect(pepperKey).toContain('ApplyRolePepperData')
-    expect(pepperKey).toContain('secretsmanager.${var.aws_region}.amazonaws.com')
   })
 
   it('keeps sanitize state on its own key', () => {

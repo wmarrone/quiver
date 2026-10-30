@@ -72,6 +72,54 @@ data "aws_iam_policy_document" "distribution" {
       values   = ["false"]
     }
   }
+
+  # Only the operator role and the break-glass roles read a pack. The task
+  # role only puts, so it is not on this list and holds no s3:GetObject.
+  statement {
+    sid    = "DenyGetObjectExceptOperator"
+    effect = "Deny"
+
+    principals {
+      type        = "AWS"
+      identifiers = ["*"]
+    }
+
+    actions   = ["s3:GetObject"]
+    resources = ["${aws_s3_bucket.distribution.arn}/*"]
+
+    condition {
+      test     = "StringNotLike"
+      variable = "aws:PrincipalArn"
+      values   = concat([aws_iam_role.operator.arn], var.break_glass_role_arns)
+    }
+  }
+
+  # An upload that names a key must name the central CMK. An upload that names
+  # none takes the bucket default, which is the central CMK.
+  statement {
+    sid    = "DenyPutWithOtherKey"
+    effect = "Deny"
+
+    principals {
+      type        = "AWS"
+      identifiers = ["*"]
+    }
+
+    actions   = ["s3:PutObject"]
+    resources = ["${aws_s3_bucket.distribution.arn}/*"]
+
+    condition {
+      test     = "Null"
+      variable = "s3:x-amz-server-side-encryption-aws-kms-key-id"
+      values   = ["false"]
+    }
+
+    condition {
+      test     = "StringNotEquals"
+      variable = "s3:x-amz-server-side-encryption-aws-kms-key-id"
+      values   = [local.central_cmk_arn]
+    }
+  }
 }
 
 resource "aws_s3_bucket_policy" "distribution" {

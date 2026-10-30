@@ -1,8 +1,7 @@
-# Lock table. Deletable. TTL attribute expires_at. Created on the second
-# apply, after audit_kms_key_arn is set. Encrypted with the audit CMK.
+# Lock table. Deletable. TTL attribute expires_at. Default DynamoDB
+# encryption. It goes away with the run lock.
 
 resource "aws_dynamodb_table" "lock" {
-  count        = var.audit_kms_key_arn == "" ? 0 : 1
   name         = local.lock_table_name
   billing_mode = "PAY_PER_REQUEST"
   hash_key     = "lock_id"
@@ -18,8 +17,7 @@ resource "aws_dynamodb_table" "lock" {
   }
 
   server_side_encryption {
-    enabled     = true
-    kms_key_arn = var.audit_kms_key_arn
+    enabled = true
   }
 
   point_in_time_recovery {

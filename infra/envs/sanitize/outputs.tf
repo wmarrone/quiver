@@ -19,8 +19,8 @@ output "reaper_schedule_role_arn" {
 }
 
 output "pepper_secret_arn" {
-  description = "Pepper secret ARN. Null until pepper_kms_key_arn is set. No password."
-  value       = one(aws_secretsmanager_secret.pepper[*].arn)
+  description = "Pepper secret ARN. No value."
+  value       = aws_secretsmanager_secret.pepper.arn
 }
 
 output "distribution_bucket_name" {
@@ -29,13 +29,13 @@ output "distribution_bucket_name" {
 }
 
 output "lock_table_name" {
-  description = "Lock table name. Null until audit_kms_key_arn is set."
-  value       = one(aws_dynamodb_table.lock[*].name)
+  description = "Lock table name."
+  value       = aws_dynamodb_table.lock.name
 }
 
 output "audit_table_name" {
-  description = "Audit table name. Null until audit_kms_key_arn is set."
-  value       = one(aws_dynamodb_table.audit[*].name)
+  description = "Audit table name."
+  value       = aws_dynamodb_table.audit.name
 }
 
 output "ecr_repository_url" {
