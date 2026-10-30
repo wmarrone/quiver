@@ -196,6 +196,21 @@ describe('smoke edges', () => {
         sampleLimit: -1,
       }),
     ).rejects.toThrow(/AUTO_INCREMENT/)
+    // A table whose id has no AUTO_INCREMENT counter (a one-row latch) is skipped, not failed.
+    const latch: SqlConn = {
+      host: '127.0.0.1',
+      query: async (sql) => (sql.includes('AUTO_INCREMENT') ? [{ n: null }] : [{ n: 1 }]),
+    }
+    await assertSmokeRules({
+      conn: latch,
+      map: idMap,
+      asOf: '2026-03-15',
+      populations: {},
+      preimage: { bytes: {}, paths: {} },
+      sampleLimit: -1,
+    }).catch((error: unknown) => {
+      expect(String(error)).toMatch(/sample limit/)
+    })
     await expect(
       assertSmokeRules({
         conn: { host: '127.0.0.1', query: async () => [] },

@@ -232,6 +232,9 @@ jobs:
           node-version: '24'
           cache: 'pnpm'
       - run: pnpm install --frozen-lockfile
+      - name: Classification map is byte-identical to the signed one (QVR-121, temporary)
+        # QVR-121 must not alter the signed map. Remove this step in the last commit.
+        run: echo "f77d9cbebebd9e1d9e3cb9e4b608620fd7eaf6cd362fa95b566939a9903b0d87  infra/ops/sanitize/classification-map.yaml" | sha256sum --check
       - name: Install MySQL 8.0 client
         run: |
           sudo apt-get update
@@ -274,6 +277,20 @@ jobs:
         run: pnpm --filter @quiver/sanitize build
       - name: Restore the pack on MySQL 8.4 and MySQL 8.0
         run: bash infra/ops/sanitize/ci/realSchemaRoundTrip.sh
+      - name: Sanitize a synthetic migrated schema end to end
+        # QVR-121 A8. Its own database, created with the collation the migrated
+        # tables use, so the helper tables the sanitizer adds compare cleanly.
+        # The test rewrites every row it finds, so it never shares the database
+        # the round trip restores from. Name the file; a name after `--` is
+        # forwarded with the `--` and runs the whole suite.
+        env:
+          SANITIZE_REAL_SCHEMA: '1'
+          DB_NAME: quiver_sanitize_e2e
+        run: |
+          mysql --protocol=TCP -h 127.0.0.1 -P 3306 -uroot -proot \
+            -e "DROP DATABASE IF EXISTS quiver_sanitize_e2e; CREATE DATABASE quiver_sanitize_e2e CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;"
+          pnpm --filter @quiver/api migration:run
+          pnpm --filter @quiver/sanitize exec vitest run --config vitest.integration.config.ts src/sanitizeConnection.realSchema.integration.test.ts
 
   terraform-check-security-audit:
     name: terraform fmt & validate (security-audit)

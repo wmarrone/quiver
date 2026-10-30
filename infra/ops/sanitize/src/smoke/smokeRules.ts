@@ -255,6 +255,8 @@ async function assertAuto(conn: SqlConn, entries: readonly MapEntry[]): Promise<
       'SELECT AUTO_INCREMENT AS n FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ?',
       [table],
     )
+    // A table whose id is not AUTO_INCREMENT (a one-row latch) has no counter to line up.
+    if (info[0]?.n === null || info[0]?.n === undefined) continue
     const max = await rowsOf(conn, `SELECT MAX(\`id\`) AS n FROM ${quoteIdent(table)}`)
     if (Number(info[0]?.n) !== Number(max[0]?.n) + 1) fail(`${table}.AUTO_INCREMENT`)
   }
