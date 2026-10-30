@@ -8,6 +8,7 @@ import { SecretsManagerClient } from '@aws-sdk/client-secrets-manager'
 import mysql from 'mysql2/promise'
 import { readCensusDir } from './audit/census.js'
 import { connectMysql, mysqlTlsOptions } from './connectMysql.js'
+import { LOCAL_WARNING, transformLocal } from './local/transformLocal.js'
 import { presignPack } from './aws/presign.js'
 import { reapExpiredClones } from './isolate/reaper.js'
 import { readMysqldumpVersion } from './isolate/preflight.js'
@@ -153,6 +154,36 @@ export async function presign(argv: readonly string[]): Promise<void> {
   logInfo('presigned', { runId: env('SANITIZE_RUN_ID'), expiresIn: 900 })
 }
 
+const USAGE = `usage: sanitize <command>
+  start [--stop-after gate|probe|coverage]   start the cloud run (operator role)
+  run                                        the cloud run itself (inside the task)
+  reap                                       delete expired sanitize clones
+  presign --purpose <text>                   short-lived link to a pack
+  restore [--verify-only] [--dev-operator <email>]   restore a pack to a local database
+  transform --local [--pack-out <dir>]       transform a local MySQL database to a local pack
+${LOCAL_WARNING}`
+
+/** Local mode: no AWS client is built on this path. Synthetic data only. */
+export async function transform(argv: readonly string[]): Promise<void> {
+  if (argv.includes('--help')) return help()
+  if (!argv.includes('--local')) throw new Error('transform requires --local')
+  await transformLocal(argv, process.env, {
+    connect: connectMysql,
+    mysqldumpVersion: readMysqldumpVersion,
+    mapPath: envOr('SANITIZE_MAP_PATH', join(packageRoot(), 'classification-map.yaml')),
+    determinationPath: envOr(
+      'SANITIZE_DETERMINATION_PATH',
+      join(packageRoot(), 'expert-determination.yaml'),
+    ),
+    sanitizerCommit: envOr('SANITIZE_COMMIT', '0'.repeat(40)),
+    port: dbPort,
+  })
+}
+
+function help(): void {
+  process.stdout.write(`${USAGE}\n`)
+}
+
 export async function reap(): Promise<void> {
   await reapExpiredClones(new RDSClient({ region: 'us-east-2' }))
 }
@@ -205,18 +236,22 @@ export async function restore(argv: readonly string[]): Promise<void> {
   })
 }
 
+const COMMANDS = 'command must be start, run, reap, restore, presign, or transform'
+
 async function dispatch(command: string, argv: readonly string[]): Promise<void> {
   if (command === 'start') return start(argv)
   if (command === 'run') return run(argv)
   if (command === 'reap') return reap()
   if (command === 'restore') return restore(argv)
   if (command === 'presign') return presign(argv)
-  throw new Error('command must be start, run, reap, restore, or presign')
+  if (command === 'transform') return transform(argv)
+  throw new Error(COMMANDS)
 }
 
 export async function main(argv: readonly string[]): Promise<void> {
   const command = argv[0]
-  if (!command) throw new Error('command must be start, run, reap, restore, or presign')
+  if (!command) throw new Error(COMMANDS)
+  if (command === '--help' || command === '-h' || command === 'help') return help()
   await dispatch(command, argv.slice(1))
 }
 

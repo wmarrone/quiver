@@ -10,14 +10,18 @@ export function mysqlTlsOptions(): { ca: string; rejectUnauthorized: true } | un
   return { ca: readFileSync(path, 'utf8'), rejectUnauthorized: true }
 }
 
+export type ClosableConn = PipelineConn & { close(): Promise<void> }
+
 export async function connectMysql(target: {
   host: string
+  port?: number
   user: string
   password: string
   database: string
-}): Promise<PipelineConn> {
+}): Promise<ClosableConn> {
   const conn = await mysql.createConnection({
     host: target.host,
+    ...(target.port === undefined ? {} : { port: target.port }),
     user: target.user,
     password: target.password,
     database: target.database,
@@ -27,6 +31,7 @@ export async function connectMysql(target: {
   })
   return {
     host: target.host,
+    close: () => conn.end(),
     query: (sql, params) => conn.query(sql, params as never) as Promise<[unknown[], unknown]>,
     streamQuery(sql: string): AsyncIterable<SqlRow> {
       const inner = conn as unknown as {

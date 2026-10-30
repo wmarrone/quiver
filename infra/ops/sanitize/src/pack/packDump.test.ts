@@ -144,6 +144,38 @@ describe('packDump', () => {
     }
   })
 
+  it('passes the server port to mysqldump when one is set and omits it otherwise', async () => {
+    const seen: string[][] = []
+    const common = {
+      conn: conn(),
+      map: loaded.map,
+      mapSha256: loaded.mapSha256,
+      determinationPath,
+      smoke: 'pass',
+      runId: '20261028-abcd1234',
+      cloneId: 'local',
+      cloneKind: 'none' as const,
+      source: 'local' as const,
+      asOf: '2026-10-28T12:00:00.000Z',
+      sanitizerCommit: 'b'.repeat(40),
+      spawnDump: (argv: readonly string[]) => {
+        seen.push([...argv])
+        return Readable.from(['SELECT 1;\n'])
+      },
+      putBody: collect().putBody,
+    }
+    await packDump({
+      ...common,
+      mysql: { host: '127.0.0.1', port: 3307, user: 'u', password: 'pw', database: 'scratch_db' },
+    })
+    await packDump({
+      ...common,
+      mysql: { host: '127.0.0.1', user: 'u', password: 'pw', database: 'scratch_db' },
+    })
+    expect(seen[0]?.join(' ')).toContain('--host 127.0.0.1 --port 3307 --user u')
+    expect(seen[2]?.join(' ')).not.toContain('--port')
+  })
+
   it('refuses a pack with no destination before spawning anything', async () => {
     let spawned = 0
     await expect(

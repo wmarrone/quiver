@@ -5,6 +5,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { connectMysql } from './connectMysql.js'
 
 const created: unknown[] = []
+let ended = 0
 
 vi.mock('mysql2/promise', () => ({
   default: {
@@ -12,6 +13,9 @@ vi.mock('mysql2/promise', () => ({
       created.push(options)
       return {
         query: async () => [[{ id: 1 }], []],
+        end: async () => {
+          ended += 1
+        },
         connection: { query: () => ({ stream: () => (async function* rows() {})() }) },
       }
     },
@@ -31,6 +35,11 @@ describe('connectMysql', () => {
     for await (const row of conn.streamQuery('SELECT 1')) rows.push(row)
     expect(rows).toEqual([])
     expect(conn.host).toBe('127.0.0.1')
+    expect((created.at(-1) as { port?: number }).port).toBeUndefined()
+    await conn.close()
+    expect(ended).toBe(1)
+    await connectMysql({ host: '127.0.0.1', port: 3307, user: 'u', password: 'p', database: 'd' })
+    expect((created.at(-1) as { port?: number }).port).toBe(3307)
     const dir = mkdtempSync(join(tmpdir(), 'sanitize-ca-'))
     const caPath = join(dir, 'ca.pem')
     writeFileSync(caPath, '-----BEGIN CERTIFICATE-----\nTEST\n-----END CERTIFICATE-----\n')

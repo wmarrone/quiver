@@ -8,6 +8,10 @@ vi.mock('./start.js', () => ({
   })),
 }))
 vi.mock('./isolate/reaper.js', () => ({ reapExpiredClones: vi.fn(async () => []) }))
+vi.mock('./local/transformLocal.js', async (original) => ({
+  ...(await original<object>()),
+  transformLocal: vi.fn(async () => undefined),
+}))
 vi.mock('./restore/restorePack.js', () => ({ restorePack: vi.fn(async () => undefined) }))
 vi.mock('mysql2/promise', () => ({
   default: { createConnection: async () => ({ query: async () => [[{ id: 1 }]] }) },
@@ -29,6 +33,7 @@ vi.mock('./isolate/preflight.js', () => ({
 
 import { main, reportCommandFailure } from './cli.js'
 import { presignPack } from './aws/presign.js'
+import { transformLocal } from './local/transformLocal.js'
 import { restorePack } from './restore/restorePack.js'
 import { runPipeline } from './runPipeline.js'
 import { startRun } from './start.js'
@@ -96,6 +101,34 @@ describe('cli (QVR-20-AC16)', () => {
     expect(vi.mocked(startRun)).toHaveBeenCalledWith(
       expect.objectContaining({ command: ['run', '--stop-after', 'probe'] }),
     )
+  })
+
+  it('routes transform --local to local mode and refuses transform without it (QVR-121 A2, A7)', async () => {
+    await expect(main(['transform'])).rejects.toThrow(/transform requires --local/)
+    vi.mocked(transformLocal).mockClear()
+    await main(['transform', '--local', '--pack-out', 'out'])
+    expect(vi.mocked(transformLocal)).toHaveBeenCalledTimes(1)
+    expect(vi.mocked(transformLocal).mock.calls[0]?.[0]).toEqual(['--local', '--pack-out', 'out'])
+    const lines: string[] = []
+    const out = process.stdout.write
+    process.stdout.write = ((chunk: string | Uint8Array) => {
+      lines.push(String(chunk))
+      return true
+    }) as typeof process.stdout.write
+    try {
+      await main(['--help'])
+      await main(['transform', '--help'])
+    } finally {
+      process.stdout.write = out
+    }
+    expect(lines).toHaveLength(2)
+    for (const line of lines) {
+      expect(line).toContain(
+        'local mode is for synthetic data only; never load a prod copy into it',
+      )
+      expect(line).toContain('transform --local')
+    }
+    expect(vi.mocked(transformLocal)).toHaveBeenCalledTimes(1)
   })
 
   it('refuses a bad port and a dev-operator with no email (QVR-121 C2, C7)', async () => {

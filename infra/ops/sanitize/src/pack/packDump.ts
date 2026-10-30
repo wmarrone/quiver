@@ -47,6 +47,7 @@ export type PackCloneKind = 'clone' | 'snapshot' | 'none'
 
 export interface MysqlDumpTarget {
   host: string
+  port?: number
   user: string
   password: string
   database: string
@@ -132,6 +133,7 @@ function dumpArgs(
     `--defaults-extra-file=${defaultsFile}`,
     '--host',
     mysql.host,
+    ...(mysql.port === undefined ? [] : ['--port', String(mysql.port)]),
     '--user',
     mysql.user,
     ...tlsClientArgs(),
