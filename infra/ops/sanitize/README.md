@@ -94,6 +94,23 @@ Business phone, fax, and email are unchanged.
 
 This increment does not decide: which practice is the smoke seed, whether the pepper rotates, or which operators besides the named reviewer may run the job.
 
+## Decisions the code depends on
+
+These came from the first pipeline plan (QVR-19 and QVR-20). The plan itself is retired and stays in git history. The pipeline was later simplified under QVR-121; where that changed a decision, the current rule is the one written here.
+
+- **Package boundary.** `@quiver/sanitize` does not import `apps/api` or `packages/api-client`. It may use `@quiver/types` for closed enums that the map is tested against. No product route, no UI, no feature flag, and no `apps/api` migration belong to it.
+- **Map version and determination.** `map_version` is `5`. The expert determination binds to the SHA-256 of `classification-map.yaml`, not only to the version. A pack is refused unless both match.
+- **Writes.** Generated columns are never an `UPDATE` target (MySQL error 3105); the writer reads `INFORMATION_SCHEMA.COLUMNS.EXTRA`. A `location_id` of `-1` or `0` is a fixed point through remap, and `NULL` stays `NULL`. Nullable `secrets_null` columns become SQL `NULL`; `NOT NULL` ones take a typed empty. No `DROP TRIGGER`, `DELETE` or `UPDATE` runs without a watermark row on that connection.
+- **Surrogate ids** are a keyed permutation held in a helper table on the clone. Every helper table name starts with `_sanitize_`, and both coverage and the dump derive their exclusions from that prefix. `typeorm_migrations` rows stay in the data dump. A `delete_rows` table contributes its `CREATE TABLE` and no `INSERT`.
+- **Dates and ZIP.** Date of birth moves to the first of its month, and the age cap runs after that shift, using the clone as-of UTC date and completed years. The US predicate for ZIP is `NULL`, or a trimmed, case-insensitive `US`, `USA` or `UNITED STATES`; any other country nulls the postal code. The census input is the real 2020 DHC Table P1 total population by ZCTA5, rolled up by the first three digits. `'000'` is a string.
+- **`workflow_access_grant`** stays. `token_hash` becomes `SHA-256(pepper || 0x00 || "workflow_access_grant.token_hash" || 0x00 || decimal id)` as lowercase hex, and an open `revoked_at` is set to the as-of time. The table is not deleted because `audit_log.actor_grant_id` references it.
+- **Impersonation.** Every non-Platform `auth_domain.domain` becomes `<24 hex>.example.com` with `provider_type` `cognito_native` and JIT and email OTP off, so a restored copy works with the impersonation the API already has in `dev` and `test`. Staff `user.email` is faked into the same domain. `restore --dev-operator <email>` makes one local Platform-org user signable and runs only against a local host.
+- **Provenance.** No connection opens until the provenance gate returns, and no write runs until the identity probe has matched `@@aurora_server_id` to the clone's instance id. The pepper is never an argument, a log field, an audit field or a pack byte.
+- **Refusals.** The pack step throws unless smoke passed. A restore throws before import when the SHA-256 differs. The pack is streamed; no file the size of the database is written.
+- **Clone.** One `db.r6g.large` writer and no reader. The task refuses any other live sanitize run or clone. The reaper deletes a clone whose TTL tag is past even if teardown did not run.
+- **Test image.** API integration stays on `mysql:8.4`. Sanitize integration runs on `mysql:8.0` with a MySQL 8.0 client, plus a second `mysql:8.4` service used only to restore a pack, because dev and agent machines run 8.4.
+- **Deferred.** The secondary `quiver-test-aurora` refresh is a follow-up card. The 28 `env_bound_config` map entries stay in the map. The finding for that card: `'disconnected'` is not a NOAH ES operator status; the value to write is `'revoked'`, with the subscription id `NULL` and `event_subscription_state` `'not_registered'`.
+
 ## Production Protection Barriers (BH-19-13)
 
 Five layers stand between the job and production:
