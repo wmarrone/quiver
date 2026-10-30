@@ -81,4 +81,40 @@ describe('reaper (QVR-19-AC18)', () => {
       teardownClone(plain as unknown as RDSClient, 'quiver-sanitize-20261028-abcd1234'),
     ).rejects.toBe('describe denied')
   })
+
+  it('never touches a non-sanitize, prod-named or test-named cluster even if tagged and expired (BH121-8)', async () => {
+    rds.reset()
+    const past = '2020-01-01T00:00:00Z'
+    const protectedClusters = [
+      cluster('quiver-prod-aurora', past),
+      cluster('quiver-test-aurora', past),
+      cluster('quiver-sanitize-prod-copy', past),
+      cluster('quiver-sanitize-test-copy', past),
+      cluster('other-team-db', past),
+    ]
+    rds.on(DescribeDBClustersCommand).resolves({ DBClusters: protectedClusters })
+    rds.on(DeleteDBInstanceCommand).resolves({})
+    rds.on(DeleteDBClusterCommand).resolves({})
+    expect(await reapExpiredClones(new RDSClient({}), now)).toEqual([])
+    expect(rds.commandCalls(DeleteDBClusterCommand)).toHaveLength(0)
+    expect(rds.commandCalls(DeleteDBInstanceCommand)).toHaveLength(0)
+  })
+
+  it('does not delete a clone with a malformed ttl', async () => {
+    rds.reset()
+    rds.on(DescribeDBClustersCommand).resolves({
+      DBClusters: [cluster('quiver-sanitize-20261028-abcd1234', 'not-a-date')],
+    })
+    expect(await reapExpiredClones(new RDSClient({}), now)).toEqual([])
+    expect(rds.commandCalls(DeleteDBClusterCommand)).toHaveLength(0)
+  })
+
+  it('fails the run when teardown of an expired clone fails, so the schedule shows the error (BH121-8)', async () => {
+    rds.reset()
+    const expired = cluster('quiver-sanitize-20261028-abcd1234', '2026-10-28T10:00:00Z')
+    rds.on(DescribeDBClustersCommand).resolves({ DBClusters: [expired] })
+    rds.on(DeleteDBInstanceCommand).resolves({})
+    rds.on(DeleteDBClusterCommand).rejects(new Error('cluster denied'))
+    await expect(reapExpiredClones(new RDSClient({}), now)).rejects.toThrow(/cluster denied/)
+  })
 })
