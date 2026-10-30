@@ -21,7 +21,6 @@ import {
   type SqlConn as CoverageConn,
   type SqlRow,
 } from './schema-coverage/liveSchema.js'
-import { assertPracticeWalk, capturePracticeWalk } from './smoke/practiceWalk.js'
 import { migrationHead, schemaCheck } from './smoke/schemaCheck.js'
 import { assertSmokeRules, captureSmokePreimage } from './smoke/smokeRules.js'
 import type { SqlConn as AppConn } from './sqlConn.js'
@@ -83,7 +82,6 @@ async function transformAndCheck(
   loaded: LoadedClassification,
   result: SanitizeResult,
 ): Promise<void> {
-  const practice = await capturePracticeWalk(appOf(conn))
   const head = await migrationHead(appOf(conn))
   const pepper = await opts.getPepper()
   const preimage = await captureSmokePreimage(appOf(conn), loaded.map, schema, 50)
@@ -96,7 +94,6 @@ async function transformAndCheck(
     opts.asOf,
     opts.source,
   )
-  await assertPracticeWalk(appOf(conn), practice)
   await assertSmokeRules({
     conn: appOf(conn),
     map: loaded.map,

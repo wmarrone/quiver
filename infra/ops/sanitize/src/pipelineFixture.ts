@@ -121,8 +121,6 @@ entries:
     notes: Phone numbers are replaced with fakes.
 `
 
-const AUDIOGRAM = { ears: [{ tonePoints: [{ frequencyHz: 1000, levelDb: 20 }] }] }
-
 function column(
   table: string,
   columnName: string,
@@ -196,10 +194,6 @@ export function rowsFor(sql: string, params: readonly unknown[], serverId: strin
   if (sql.includes('AUTO_INCREMENT')) return [{ n: 1 }]
   if (sql.includes('typeorm_migrations')) return [{ n: 1, ts: '1700000000000' }]
   if (sql.includes('INFORMATION_SCHEMA.TABLES')) return tableNames()
-  if (sql.includes('GROUP BY p.org_id')) return [{ org_id: 7, n: 1 }]
-  if (sql.includes('JSON_CONTAINS_PATH')) return [{ id: 9, data: AUDIOGRAM, given_name: 'Ada' }]
-  if (sql.includes('COUNT(*)') && sql.includes('cdr_patient_measure')) return [{ n: 1 }]
-  if (sql.includes('cdr_patient_measure')) return [{ data: AUDIOGRAM, given_name: 'Nabcd1234' }]
   if (sql.includes('_sanitize_idmap') && sql.includes('AS old_id')) return []
   if (sql.includes('_sanitize_idmap')) return [{ new_id: 9 }]
   if (sql.includes('_sanitize_clone_watermark') && sql.startsWith('SELECT'))
@@ -372,7 +366,6 @@ export interface FixtureOpts {
 }
 
 export async function runWritableFixture(
-  practice: 'row' | 'none' = 'row',
   stopAfter?: 'gate' | 'probe' | 'coverage',
   serverId = 'quiver-sanitize-20261028-abcd1234-1',
   opts: FixtureOpts = {},
@@ -400,11 +393,6 @@ export async function runWritableFixture(
         query: async (statement, values) => {
           sql.push(statement)
           params.push([...(values ?? [])])
-          if (
-            practice === 'none' &&
-            (statement.includes('GROUP BY p.org_id') || statement.includes('JSON_CONTAINS_PATH'))
-          )
-            return [[], []]
           return [rowsFor(statement, values ?? [], serverId), []]
         },
         streamQuery: async function* streamQuery() {},

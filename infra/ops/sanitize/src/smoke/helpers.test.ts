@@ -1,16 +1,8 @@
 import type { MapFile } from '../map/mapSchema.js'
 import { describe, expect, it } from 'vitest'
-import {
-  byteSampleColumns,
-  excludedJsonParents,
-  innerKeepPaths,
-  jsonExtractPath,
-  parentColumn,
-  pathChanges,
-} from './byteSample.js'
+import { innerKeepPaths, jsonExtractPath, parentColumn } from './jsonPath.js'
 import { assertGuards } from './guardSmoke.js'
 import { matchesFakeFormat } from './fakeFormatRegex.js'
-import { capturePracticeWalk } from './practiceWalk.js'
 import { schemaCheck } from './schemaCheck.js'
 import type { SqlConn } from '../sqlConn.js'
 
@@ -64,17 +56,15 @@ const map: MapFile = {
 }
 
 describe('smoke helpers', () => {
-  it('excludes a JSON parent that contains a changing path', () => {
+  it('maps a path to its parent column, its JSON path and its kept inner paths', () => {
     expect(parentColumn('data.ears[].transducer')).toBe('data')
     expect(jsonExtractPath('data.ears[].transducer')).toBe('$.ears[*].transducer')
     expect(jsonExtractPath('member_slugs_json[]')).toBe('$[*]')
-    expect(pathChanges(map.entries[2]!)).toBe(true)
-    expect(byteSampleColumns(map).some((item) => item.column === 'data')).toBe(false)
+    expect(jsonExtractPath('data')).toBe('$')
     expect(innerKeepPaths(map, 'doc', 'data').map((item) => item.path)).toEqual(['data.kept'])
-    expect(excludedJsonParents(map).some((item) => item.column === 'data')).toBe(true)
   })
 
-  it('checks guards, the practice-walk predicate, and an empty schema', async () => {
+  it('checks guards and an empty schema', async () => {
     expect(matchesFakeFormat('phone', '+15555550100')).toBe(true)
     expect(matchesFakeFormat('nope', 'x')).toBe(false)
     const sql: string[] = []
@@ -97,8 +87,6 @@ describe('smoke helpers', () => {
       },
     }
     await assertGuards(conn, map.entries)
-    await expect(capturePracticeWalk(conn)).rejects.toThrow(/no practice-walk row/)
-    expect(sql.some((item) => item.includes('CHAR_LENGTH(TRIM(p.given_name))'))).toBe(true)
     await schemaCheck(conn, map, '1')
   })
 })

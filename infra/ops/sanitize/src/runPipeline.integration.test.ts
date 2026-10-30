@@ -29,6 +29,5 @@ describe('runPipeline integration', () => {
       .map((row) => String(row[0]))
     expect(domains.length).toBeGreaterThan(0)
     for (const domain of domains) expect(isImpersonationOnlyAuthDomain(domain)).toBe(true)
-    await expect(runWritableFixture('none')).rejects.toThrow(/no practice-walk row/)
   })
 })

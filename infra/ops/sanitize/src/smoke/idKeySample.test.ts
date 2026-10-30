@@ -70,9 +70,7 @@ describe('smoke pre-image id key (SEC-PR69-03)', () => {
       },
     }
     const image = await captureSmokePreimage(conn, map(), schema(), null)
-    expect(queried.some((sql) => sql.includes('FROM `org`') && sql.includes('`state`'))).toBe(true)
     expect(queried.some((sql) => sql.includes('JSON_EXTRACT') && sql.includes('`org`'))).toBe(true)
-    expect(image.bytes['org\u0000state\u00004']).toBe('OH')
     expect(image.paths['org\u0000profile.kept\u00004']).toBe('OH')
     expect(queried.some((sql) => NO_ID.some((table) => sql.includes(table)))).toBe(false)
   })

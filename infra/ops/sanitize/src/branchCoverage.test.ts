@@ -15,11 +15,6 @@ import { runWritableFixture } from './pipelineFixture.js'
 import { assertLocalHost } from './localHost.js'
 import { applyDevOperator } from './restore/devOperator.js'
 import { assertGuards } from './smoke/guardSmoke.js'
-import {
-  assertPracticeWalk,
-  capturePracticeWalk,
-  collectAudiogramNumbers,
-} from './smoke/practiceWalk.js'
 import { migrationHead, schemaCheck } from './smoke/schemaCheck.js'
 import { assertSmokeRules, captureSmokePreimage } from './smoke/smokeRules.js'
 import type { LiveSchema } from './schema-coverage/liveSchema.js'
@@ -145,7 +140,6 @@ describe('remaining branches', () => {
         if (sql.includes('note')) return [{ v: 'user a@b.example' }]
         if (sql.includes('_sanitize_idmap')) return []
         if (sql.includes('COUNT(*)')) return [{ n: 1 }]
-        if (sql.includes('GROUP BY p.org_id')) return [{ org_id: 1, n: 1 }]
         return [
           {
             id: 1,
@@ -167,7 +161,6 @@ describe('remaining branches', () => {
       }),
     ).rejects.toThrow(/smoke fail/)
     await expect(assertGuards(conn, map.entries)).rejects.toThrow(/smoke fail/)
-    expect(collectAudiogramNumbers([{ frequencyHz: 1 }])).toEqual([1])
     expect(() => assertLocalHost('db.internal.example')).toThrow(/non-local/)
     expect(() => assertLocalHost('/tmp/mysql.sock')).toThrow(/non-local/)
     await applyDevOperator(
@@ -180,28 +173,7 @@ describe('remaining branches', () => {
     ).rejects.toThrow(/no active/)
   })
 
-  it('covers a changed audiogram, an empty migration head, and mysql import', async () => {
-    const walked = await capturePracticeWalk({
-      host: '127.0.0.1',
-      query: async (sql) => {
-        if (sql.includes('GROUP BY')) return [{ org_id: 3, n: 2 }]
-        if (sql.includes('COUNT(*)')) return [{ n: 1 }]
-        return [{ id: 8, data: { frequencyHz: 250, levelDb: 10 }, given_name: 'Ada' }]
-      },
-    })
-    await expect(
-      assertPracticeWalk(
-        {
-          host: '127.0.0.1',
-          query: async (sql) => {
-            if (sql.includes('COUNT(*)')) return [{ n: 1 }]
-            if (sql.includes('_sanitize_idmap')) return [{ new_id: 8 }]
-            return [{ data: { frequencyHz: 500, levelDb: 10 }, given_name: 'Nabcd1234' }]
-          },
-        },
-        walked,
-      ),
-    ).rejects.toThrow(/frequencyHz/)
+  it('covers an empty migration head and mysql import', async () => {
     const head = await migrationHead({ host: 'h', query: async () => [{ ts: null }] })
     expect(head).toBe('')
     await expect(
@@ -220,12 +192,10 @@ describe('remaining branches', () => {
   })
 
   it('stops after coverage and probe and rejects a mismatched server id', async () => {
-    const coverage = await runWritableFixture('row', 'coverage')
+    const coverage = await runWritableFixture('coverage')
     expect(coverage.sql.some((sql) => sql.includes('_sanitize_clone_watermark'))).toBe(false)
-    const probe = await runWritableFixture('row', 'probe')
+    const probe = await runWritableFixture('probe')
     expect(probe.sql.some((sql) => sql.includes('aurora_server_id'))).toBe(true)
-    await expect(runWritableFixture('row', undefined, 'other-server')).rejects.toThrow(
-      /aurora_server_id/,
-    )
+    await expect(runWritableFixture(undefined, 'other-server')).rejects.toThrow(/aurora_server_id/)
   })
 })

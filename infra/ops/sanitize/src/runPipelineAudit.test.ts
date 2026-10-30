@@ -30,9 +30,9 @@ describe('run audit lines in CloudWatch Logs (QVR-121 B2b, BH121-1/2)', () => {
   })
 
   it('still writes a final line when a failure comes after the clone step', async () => {
-    await expect(
-      runWritableFixture('row', undefined, undefined, { connectThrow: 'boom' }),
-    ).rejects.toBe('boom')
+    await expect(runWritableFixture(undefined, undefined, { connectThrow: 'boom' })).rejects.toBe(
+      'boom',
+    )
     expect(events()).toEqual(['run.start', 'run.final'])
     expect(fixtureAudit[1]?.line).toMatchObject({
       outcome: 'failed',
@@ -44,7 +44,7 @@ describe('run audit lines in CloudWatch Logs (QVR-121 B2b, BH121-1/2)', () => {
 
   it('does not start the clone when the start line cannot be written', async () => {
     await expect(
-      runWritableFixture('row', undefined, undefined, { auditStartFail: true }),
+      runWritableFixture(undefined, undefined, { auditStartFail: true }),
     ).rejects.toMatchObject({ name: 'AccessDeniedException' })
     expect(fixtureClients.rds?.commandCalls(RestoreDBClusterToPointInTimeCommand)).toHaveLength(0)
     expect(events()).toEqual(['run.final'])
@@ -52,9 +52,9 @@ describe('run audit lines in CloudWatch Logs (QVR-121 B2b, BH121-1/2)', () => {
   })
 
   it('reports a teardown failure in the final line', async () => {
-    await expect(
-      runWritableFixture('row', 'gate', undefined, { teardownFail: true }),
-    ).rejects.toThrow(/clone teardown failed/)
+    await expect(runWritableFixture('gate', undefined, { teardownFail: true })).rejects.toThrow(
+      /clone teardown failed/,
+    )
     expect(fixtureAudit.at(-1)?.line).toMatchObject({
       event: 'run.final',
       outcome: 'success',
@@ -66,7 +66,7 @@ describe('run audit lines in CloudWatch Logs (QVR-121 B2b, BH121-1/2)', () => {
   it('writes an aborted final line and exits 143 when the task is stopped', async () => {
     let handler: (() => void) | undefined
     let code: number | undefined
-    await runWritableFixture('row', undefined, undefined, {
+    await runWritableFixture(undefined, undefined, {
       onTerminate: (register) => {
         handler = register
         return () => undefined
@@ -89,7 +89,7 @@ describe('run audit lines in CloudWatch Logs (QVR-121 B2b, BH121-1/2)', () => {
     }) as never)
     const removed = vi.spyOn(process, 'removeListener').mockReturnValue(process)
     const exit = vi.spyOn(process, 'exit').mockImplementation((() => undefined) as never)
-    await runWritableFixture('row', 'gate')
+    await runWritableFixture('gate')
     expect(added).toHaveLength(1)
     expect(removed).toHaveBeenCalledWith('SIGTERM', added[0])
     added[0]?.()

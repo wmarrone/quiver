@@ -9,7 +9,7 @@ function restores(): number {
 describe('the task refuses a second run before it calls the clone API (QVR-121 B4, Q1/Q2)', () => {
   it('refuses when another run task is live', async () => {
     await expect(
-      runWritableFixture('row', undefined, undefined, {
+      runWritableFixture(undefined, undefined, {
         otherTasks: ['arn:aws:ecs:us-east-2:1:task/quiver-sanitize/other'],
       }),
     ).rejects.toThrow(/another sanitize run task is live/)
@@ -19,14 +19,14 @@ describe('the task refuses a second run before it calls the clone API (QVR-121 B
   })
 
   it('does not count its own task as another run', async () => {
-    await runWritableFixture('row', 'gate')
+    await runWritableFixture('gate')
     expect(restores()).toBe(1)
   })
 
   it('refuses when its own task metadata cannot be read', async () => {
-    await expect(
-      runWritableFixture('row', undefined, undefined, { metadataFail: true }),
-    ).rejects.toThrow(/cannot read the ECS task metadata/)
+    await expect(runWritableFixture(undefined, undefined, { metadataFail: true })).rejects.toThrow(
+      /cannot read the ECS task metadata/,
+    )
     expect(restores()).toBe(0)
   })
 })

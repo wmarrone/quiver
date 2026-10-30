@@ -123,8 +123,9 @@ describe('smokeRules (QVR-19-AC6, QVR-19-AC7, QVR-19-AC27)', () => {
       preimage,
       sampleLimit: 50,
     })
-    expect(sql.some((item) => item.includes('`state`'))).toBe(true)
-    expect(sql.some((item) => item.includes('`country`'))).toBe(true)
+    // Whole-column byte sampling is gone (QVR-121 B7); only JSON inner paths are compared.
+    expect(sql.some((item) => item.includes('`state` AS value'))).toBe(false)
+    expect(sql.some((item) => item.includes('`country` AS value'))).toBe(false)
     expect(sql.some((item) => item.includes('JSON_EXTRACT') && item.includes('`data`'))).toBe(true)
     expect(sql.some((item) => item.includes('`data` AS value'))).toBe(false)
     expect(sql.some((item) => item.includes('information_schema_stats_expiry'))).toBe(true)

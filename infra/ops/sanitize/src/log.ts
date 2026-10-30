@@ -26,7 +26,7 @@ export function logInfo(message: string, fields?: Record<string, unknown>): void
   process.stdout.write(`${logLine(message, fields)}\n`)
 }
 
-const COUNT_MESSAGE = /^(?:smoke fail [A-Za-z0-9_.]+ count=\d+|no practice-walk row)$/
+const COUNT_MESSAGE = /^(?:smoke fail [A-Za-z0-9_.]+ count=\d+)$/
 const DRIVER_CODE = /^[A-Z][A-Z0-9_]+$/
 
 function driverCode(error: object): string | undefined {

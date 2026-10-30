@@ -3,7 +3,6 @@ import type { MapEntry, MapFile } from '../map/mapSchema.js'
 import type { LiveSchema } from '../schema-coverage/liveSchema.js'
 import type { SqlConn } from '../sqlConn.js'
 import { assertGuards } from './guardSmoke.js'
-import { assertPracticeWalk, capturePracticeWalk, collectAudiogramNumbers } from './practiceWalk.js'
 import { schemaCheck } from './schemaCheck.js'
 import {
   assertDobShape,
@@ -102,60 +101,6 @@ describe('smoke edges', () => {
     await expect(assertGuards(conn, map.entries)).rejects.toThrow(/note.body/)
   })
 
-  it('walks a string audiogram and refuses a changed name or count', async () => {
-    expect(collectAudiogramNumbers('{"frequencyHz":250}')).toEqual([])
-    const walked = await capturePracticeWalk({
-      host: '127.0.0.1',
-      query: async (sql) => {
-        if (sql.includes('GROUP BY')) return [{ org_id: 3, n: '2' }]
-        if (sql.includes('COUNT(*)')) return [{ n: '1' }]
-        return [{ id: 8, data: '{"frequencyHz":250,"levelDb":10}', given_name: null }]
-      },
-    })
-    expect(walked.rows[0]?.givenName).toBe('')
-    await expect(
-      capturePracticeWalk({
-        host: '127.0.0.1',
-        query: async (sql) => (sql.includes('GROUP BY') ? [{ org_id: 3, n: 1 }] : []),
-      }),
-    ).rejects.toThrow(/no practice-walk row/)
-    await expect(
-      assertPracticeWalk(
-        {
-          host: '127.0.0.1',
-          query: async (sql) => (sql.includes('COUNT(*)') ? [{ n: 2 }] : []),
-        },
-        walked,
-      ),
-    ).rejects.toThrow(/cdr_patient_measure count/)
-    await expect(
-      assertPracticeWalk(
-        {
-          host: '127.0.0.1',
-          query: async (sql) => {
-            if (sql.includes('COUNT(*)')) return [{ n: 1 }]
-            if (sql.includes('_sanitize_idmap')) return [{}]
-            return []
-          },
-        },
-        walked,
-      ),
-    ).rejects.toThrow(/cdr_patient_measure.id/)
-    await expect(
-      assertPracticeWalk(
-        {
-          host: '127.0.0.1',
-          query: async (sql) => {
-            if (sql.includes('COUNT(*)')) return [{ n: 1 }]
-            if (sql.includes('_sanitize_idmap')) return [{ new_id: 8 }]
-            return [{ data: { frequencyHz: 250, levelDb: 10 }, given_name: '' }]
-          },
-        },
-        walked,
-      ),
-    ).rejects.toThrow(/given_name/)
-  })
-
   it('reaches the zip, auto-increment, and sample-limit checks', async () => {
     const quiet: SqlConn = {
       host: '127.0.0.1',
@@ -178,7 +123,7 @@ describe('smoke edges', () => {
         map: zipMap,
         asOf: '2026-03-15',
         populations: {},
-        preimage: { bytes: {}, paths: {} },
+        preimage: { paths: {} },
         sampleLimit: 1,
       }),
     ).rejects.toThrow(/postal_code/)
@@ -192,7 +137,7 @@ describe('smoke edges', () => {
         map: idMap,
         asOf: '2026-03-15',
         populations: {},
-        preimage: { bytes: {}, paths: {} },
+        preimage: { paths: {} },
         sampleLimit: -1,
       }),
     ).rejects.toThrow(/AUTO_INCREMENT/)
@@ -206,7 +151,7 @@ describe('smoke edges', () => {
       map: idMap,
       asOf: '2026-03-15',
       populations: {},
-      preimage: { bytes: {}, paths: {} },
+      preimage: { paths: {} },
       sampleLimit: -1,
     }).catch((error: unknown) => {
       expect(String(error)).toMatch(/sample limit/)
@@ -217,7 +162,7 @@ describe('smoke edges', () => {
         map: { map_version: 5, entries: [] },
         asOf: '2026-03-15',
         populations: {},
-        preimage: { bytes: {}, paths: {} },
+        preimage: { paths: {} },
         sampleLimit: -1,
       }),
     ).rejects.toThrow(/sample limit/)

@@ -6,7 +6,7 @@ import type { FakeFormat } from '../transform/fakeFormats.js'
 import { FAKE_FORMAT_REGEX } from '../transform/fakeFormats.js'
 import { completedYears } from '../transform/generalizeDob.js'
 import { ZIP3_BELOW_FLOOR, ZIP3_POPULATION_FLOOR } from '../transform/generalizeZip.js'
-import { byteSampleColumns, innerKeepPaths, jsonExtractPath, parentColumn } from './byteSample.js'
+import { innerKeepPaths, jsonExtractPath, parentColumn } from './jsonPath.js'
 import { SmokeFailure } from './smokeFailure.js'
 import { assertGuards } from './guardSmoke.js'
 import { assertPathActions } from './pathSmoke.js'
@@ -47,7 +47,6 @@ export function assertRewrittenDomain(
 }
 
 export interface SmokeImage {
-  bytes: Record<string, string | null>
   paths: Record<string, string | null>
 }
 
@@ -75,34 +74,17 @@ function extractParents(
   map: MapFile,
   includeTable: (table: string) => boolean,
 ): { table: string; column: string }[] {
-  const sampled = new Set(
-    byteSampleColumns(map, includeTable).map((item) => `${item.table}.${item.column}`),
-  )
   const seen = new Set<string>()
   const out: { table: string; column: string }[] = []
   for (const entry of map.entries) {
     if (!entry.path || !includeTable(entry.table)) continue
     const column = parentColumn(entry.path)
     const key = `${entry.table}.${column}`
-    if (sampled.has(key) || seen.has(key)) continue
+    if (seen.has(key)) continue
     seen.add(key)
     out.push({ table: entry.table, column })
   }
   return out
-}
-
-async function readBytes(
-  conn: SqlConn,
-  map: MapFile,
-  includeTable: (table: string) => boolean,
-  sampleLimit: number | null,
-  into: SmokeImage['bytes'],
-): Promise<void> {
-  for (const item of byteSampleColumns(map, includeTable)) {
-    const sql = `SELECT \`id\` AS id, ${quoteIdent(item.column)} AS value FROM ${quoteIdent(item.table)} ORDER BY \`id\`${limitSql(sampleLimit)}`
-    for (const row of await rowsOf(conn, sql))
-      into[cellKey(item.table, item.column, row.id)] = cellText(row.value)
-  }
 }
 
 async function readPaths(
@@ -130,8 +112,7 @@ export async function captureSmokePreimage(
   sampleLimit: number | null,
 ): Promise<SmokeImage> {
   const includeTable = (table: string) => isSingleIdPrimaryKey(schema, table)
-  const image: SmokeImage = { bytes: {}, paths: {} }
-  await readBytes(conn, map, includeTable, sampleLimit, image.bytes)
+  const image: SmokeImage = { paths: {} }
   await readPaths(conn, map, includeTable, sampleLimit, image.paths)
   return image
 }
@@ -143,19 +124,6 @@ async function mappedId(conn: SqlConn, table: string, id: string): Promise<unkno
     [table, id],
   )
   return rows[0]?.new_id ?? id
-}
-
-async function assertBytes(conn: SqlConn, image: SmokeImage): Promise<void> {
-  for (const [key, before] of Object.entries(image.bytes)) {
-    const [table, column, id] = key.split('\u0000')
-    const current = await mappedId(conn, table ?? '', id)
-    const rows = await rowsOf(
-      conn,
-      `SELECT ${quoteIdent(column ?? '')} AS value FROM ${quoteIdent(table ?? '')} WHERE \`id\` = ?`,
-      [current],
-    )
-    if (cellText(rows[0]?.value) !== before) fail(`${table}.${column}`)
-  }
 }
 
 async function assertPaths(conn: SqlConn, image: SmokeImage): Promise<void> {
@@ -270,7 +238,6 @@ export async function assertSmokeRules(input: {
   preimage: SmokeImage
   sampleLimit: number | null
 }): Promise<void> {
-  await assertBytes(input.conn, input.preimage)
   await assertPaths(input.conn, input.preimage)
   await assertDobs(input.conn, input.map.entries, input.asOf)
   await assertZips(input.conn, input.map.entries, input.populations)

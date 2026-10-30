@@ -129,24 +129,23 @@ describe('runPipeline stop-after gate (QVR-19-AC46)', () => {
 
   it('covers an unavailable copy-on-write, a missing describe, and a non-error failure', async () => {
     await expect(
-      runWritableFixture('row', undefined, undefined, { mode: 'unavailable' }),
+      runWritableFixture(undefined, undefined, { mode: 'unavailable' }),
     ).rejects.toMatchObject({ name: 'CopyOnWriteUnavailableError' })
-    await runWritableFixture('row', undefined, undefined, {
+    await runWritableFixture(undefined, undefined, {
       omitAsOf: true,
       omitPopulations: true,
     })
-    await expect(runWritableFixture('none')).rejects.toThrow(/no practice-walk row/)
-    await expect(
-      runWritableFixture('row', undefined, undefined, { mode: 'missing' }),
-    ).rejects.toThrow(/described clone is missing/)
-    await expect(
-      runWritableFixture('row', undefined, undefined, { connectThrow: 'boom' }),
-    ).rejects.toBe('boom')
+    await expect(runWritableFixture(undefined, undefined, { mode: 'missing' })).rejects.toThrow(
+      /described clone is missing/,
+    )
+    await expect(runWritableFixture(undefined, undefined, { connectThrow: 'boom' })).rejects.toBe(
+      'boom',
+    )
   })
 
   it('rejects a truncated dump and still tears down and audits (QVR-20-AC9)', async () => {
     const keys: string[] = []
-    const failed = runWritableFixture('row', undefined, undefined, {
+    const failed = runWritableFixture(undefined, undefined, {
       onPackKey: (key) => keys.push(key),
       spawnDump: () => {
         const stdout = Readable.from(['INSERT INTO t VALUES (1);\n']) as DumpStream
@@ -170,7 +169,7 @@ describe('runPipeline stop-after gate (QVR-19-AC46)', () => {
     }) as typeof process.stdout.write
     try {
       await expect(
-        runWritableFixture('row', undefined, undefined, {
+        runWritableFixture(undefined, undefined, {
           connectThrow: 'boom',
           teardownFail: true,
           auditFail: true,
@@ -181,8 +180,8 @@ describe('runPipeline stop-after gate (QVR-19-AC46)', () => {
     }
     expect(fixtureClients.rds?.commandCalls(DeleteDBClusterCommand).length ?? 0).toBeGreaterThan(0)
     expect(lines.join('')).not.toContain('patient@example.com')
-    await expect(
-      runWritableFixture('row', 'gate', undefined, { teardownFail: true }),
-    ).rejects.toThrow(/clone teardown failed/)
+    await expect(runWritableFixture('gate', undefined, { teardownFail: true })).rejects.toThrow(
+      /clone teardown failed/,
+    )
   })
 })
