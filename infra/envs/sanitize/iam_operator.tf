@@ -1,4 +1,4 @@
-# Operator role. A human starts a run and presigns a fetch. Trust is the
+# Operator role. A human starts a run and fetches a pack. Trust is the
 # Identity Center permission set named in operator_trust_role_arns. No IAM
 # user and no access key.
 
@@ -16,7 +16,7 @@ data "aws_iam_policy_document" "operator_assume" {
 
 resource "aws_iam_role" "operator" {
   name               = "${local.name_prefix}-operator"
-  description        = "Assume to start a sanitize run and presign a pack fetch."
+  description        = "Assume to start a sanitize run and fetch a pack."
   assume_role_policy = data.aws_iam_policy_document.operator_assume.json
 }
 
@@ -56,7 +56,7 @@ data "aws_iam_policy_document" "operator" {
   }
 
   statement {
-    sid       = "PresignPack"
+    sid       = "FetchPack"
     effect    = "Allow"
     actions   = ["s3:GetObject"]
     resources = ["${aws_s3_bucket.distribution.arn}/packs/*"]

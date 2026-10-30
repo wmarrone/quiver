@@ -3,7 +3,7 @@ import { readdirSync, readFileSync, statSync } from 'node:fs'
 import { dirname, join, relative } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
-import { presign, reap, restore, run, start, transform } from '../cli.js'
+import { fetch, reap, restore, run, start, transform } from '../cli.js'
 
 const repoRoot = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..', '..', '..')
 const srcRoot = join(repoRoot, 'infra/ops/sanitize/src')
@@ -78,7 +78,7 @@ describe('package boundary (QVR-19-AC10, QVR-19-AC21, QVR-20-AC16)', () => {
     expect(typeof start).toBe('function')
     expect(typeof reap).toBe('function')
     expect(typeof restore).toBe('function')
-    expect(typeof presign).toBe('function')
+    expect(typeof fetch).toBe('function')
     expect(typeof transform).toBe('function')
     const banned =
       /from ['"](?:express|@quiver\/api-client)['"]|from ['"][^'"]*(?:apps\/api|packages\/api-client)/

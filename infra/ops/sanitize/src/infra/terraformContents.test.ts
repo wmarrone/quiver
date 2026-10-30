@@ -104,6 +104,16 @@ describe('sanitize terraform contents (QVR-19-AC19, QVR-20-AC3, QVR-20-AC4)', ()
     expect(statementBlocks(job).get('PackUpload')).toContain('s3:PutObject')
   })
 
+  it('lets the operator read packs and nothing else in the bucket (fetch)', () => {
+    const operator = read(sanitizeDir + 'iam_operator.tf')
+    const fetch = statementBlocks(operator).get('FetchPack') ?? ''
+    expect(fetch).toContain('s3:GetObject')
+    expect(fetch).toContain('/packs/*')
+    expect(fetch).not.toContain('s3:Put')
+    expect(operator).not.toContain('presign')
+    expect(operator).not.toContain('PresignPack')
+  })
+
   it('scopes the pepper decrypt to Secrets Manager and the pepper secret (BH121-7)', () => {
     const decrypt = statementBlocks(read(sanitizeDir + 'iam.tf')).get('PepperKeyViaSecrets') ?? ''
     expect(decrypt).toContain('local.central_cmk_arn')

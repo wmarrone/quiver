@@ -9,7 +9,7 @@ output "execution_role_arn" {
 }
 
 output "operator_role_arn" {
-  description = "Role a human assumes to start a run and presign a fetch."
+  description = "Role a human assumes to start a run and fetch a pack."
   value       = aws_iam_role.operator.arn
 }
 

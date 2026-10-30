@@ -16,8 +16,9 @@ vi.mock('./restore/restorePack.js', () => ({ restorePack: vi.fn(async () => unde
 vi.mock('mysql2/promise', () => ({
   default: { createConnection: async () => ({ query: async () => [[{ id: 1 }]] }) },
 }))
-vi.mock('./aws/presign.js', () => ({
-  presignPack: vi.fn(async () => 'https://example.invalid/pack'),
+vi.mock('./fetch/fetchPack.js', async (original) => ({
+  ...(await original<object>()),
+  fetchPack: vi.fn(async () => ({ packPath: 'p', manifestPath: 'm', sha256: 'a'.repeat(64) })),
 }))
 vi.mock('./connectMysql.js', () => ({
   connectMysql: vi.fn(async () => ({
@@ -32,7 +33,7 @@ vi.mock('./isolate/preflight.js', () => ({
 }))
 
 import { main, reportCommandFailure } from './cli.js'
-import { presignPack } from './aws/presign.js'
+import { fetchPack } from './fetch/fetchPack.js'
 import { transformLocal } from './local/transformLocal.js'
 import { restorePack } from './restore/restorePack.js'
 import { runPipeline } from './runPipeline.js'
@@ -71,14 +72,22 @@ describe('cli (QVR-20-AC16)', () => {
     for (const [key, value] of Object.entries(env)) process.env[key] = value
   })
 
-  it('exports the five commands and refuses an unknown one', async () => {
+  it('exports the commands and refuses an unknown one', async () => {
     await main(['start'])
     await main(['start', '--stop-after', 'probe'])
     await main(['run', '--stop-after', 'probe'])
     await main(['reap'])
     await main(['restore', '--verify-only'])
     await main(['restore', '--dev-operator', 'operator@example.invalid'])
-    await main(['presign', '--purpose', 'QA walk of the audiology report'])
+    await main([
+      'fetch',
+      '--run',
+      '20261028-abcd1234',
+      '--purpose',
+      'QA walk of the audiology report',
+      '--out',
+      'packs-out',
+    ])
     await expect(main(['nope'])).rejects.toThrow(/command must be/)
     await expect(main([])).rejects.toThrow(/command must be/)
     await expect(main(['run', '--stop-after', 'later'])).rejects.toThrow(/stop-after/)
@@ -87,7 +96,13 @@ describe('cli (QVR-20-AC16)', () => {
     await main(['run', '--stop-after', 'gate'])
     await main(['run', '--stop-after', 'coverage'])
     await main(['restore'])
-    await expect(main(['presign'])).rejects.toThrow(/purpose/)
+    await expect(main(['fetch', '--run', '20261028-abcd1234', '--out', 'o'])).rejects.toThrow(
+      /--purpose/,
+    )
+    await expect(main(['fetch', '--purpose', 'x', '--out', 'o'])).rejects.toThrow(/--run/)
+    await expect(
+      main(['fetch', '--run', 'r', '--purpose', 'x', '--out', '--other']),
+    ).rejects.toThrow(/--out/)
     delete process.env.SANITIZE_ECS_CLUSTER
     await expect(main(['start'])).rejects.toThrow(/missing SANITIZE_ECS_CLUSTER/)
     expect(vi.mocked(runPipeline)).toHaveBeenCalled()
@@ -98,7 +113,14 @@ describe('cli (QVR-20-AC16)', () => {
     expect(devRestore?.conn?.host).toBe('127.0.0.1')
     expect(devRestore?.mysql?.host).toBe('127.0.0.1')
     expect(devRestore?.mysql?.database).toBe('quiver_sanitize')
-    expect(vi.mocked(presignPack)).toHaveBeenCalledWith(expect.objectContaining({ pepper: '' }))
+    expect(vi.mocked(fetchPack)).toHaveBeenCalledWith(
+      expect.objectContaining({ bucket: 'packs' }),
+      {
+        runId: '20261028-abcd1234',
+        purpose: 'QA walk of the audiology report',
+        outDir: 'packs-out',
+      },
+    )
     expect(vi.mocked(startRun)).toHaveBeenCalledWith(
       expect.objectContaining({ command: ['run', '--stop-after', 'probe'] }),
     )

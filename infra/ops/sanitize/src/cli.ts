@@ -6,12 +6,13 @@ import { ECSClient } from '@aws-sdk/client-ecs'
 import { RDSClient } from '@aws-sdk/client-rds'
 import { S3Client } from '@aws-sdk/client-s3'
 import { SecretsManagerClient } from '@aws-sdk/client-secrets-manager'
+import { STSClient } from '@aws-sdk/client-sts'
 import mysql from 'mysql2/promise'
 import { createAuditSink } from './audit/auditRecord.js'
 import { readCensusDir } from './audit/census.js'
 import { connectMysql, mysqlTlsOptions } from './connectMysql.js'
 import { LOCAL_WARNING, transformLocal } from './local/transformLocal.js'
-import { presignPack } from './aws/presign.js'
+import { fetchPack, fetchS3Client } from './fetch/fetchPack.js'
 import { reapExpiredClones } from './isolate/reaper.js'
 import { readMysqldumpVersion } from './isolate/preflight.js'
 import { logInfo, logSafeError } from './log.js'
@@ -142,28 +143,38 @@ export async function run(argv: readonly string[]): Promise<void> {
   )
 }
 
-export async function presign(argv: readonly string[]): Promise<void> {
-  const purpose = argv[argv.indexOf('--purpose') + 1]
-  if (!purpose) throw new Error('presign requires --purpose')
-  const url = await presignPack({
-    s3: new S3Client({ region: 'us-east-2' }),
-    dynamo: new DynamoDBClient({ region: 'us-east-2' }),
-    auditTable: env('SANITIZE_AUDIT_TABLE'),
-    bucket: envAny('SANITIZE_DISTRIBUTION_BUCKET', 'SANITIZE_BUCKET'),
-    runId: env('SANITIZE_RUN_ID'),
-    operatorArn: env('SANITIZE_OPERATOR_ARN'),
-    purpose,
-    pepper: '',
-  })
-  process.stdout.write(`${url}\n`)
-  logInfo('presigned', { runId: env('SANITIZE_RUN_ID'), expiresIn: 900 })
+function flag(argv: readonly string[], name: string): string {
+  const index = argv.indexOf(name)
+  const value = index === -1 ? undefined : argv[index + 1]
+  if (value === undefined || value.startsWith('--') || value.length === 0) {
+    throw new Error(`fetch requires ${name} <value>`)
+  }
+  return value
+}
+
+/** Operator role only. Writes the purpose record, then downloads and verifies one pack. */
+export async function fetch(argv: readonly string[]): Promise<void> {
+  const runId = flag(argv, '--run')
+  const result = await fetchPack(
+    {
+      s3: fetchS3Client(runId),
+      sts: new STSClient({ region: 'us-east-2' }),
+      audit: createAuditSink({
+        client: new CloudWatchLogsClient({ region: 'us-east-2' }),
+        group: env('SANITIZE_AUDIT_LOG_GROUP'),
+      }),
+      bucket: envAny('SANITIZE_DISTRIBUTION_BUCKET', 'SANITIZE_BUCKET'),
+    },
+    { runId, purpose: flag(argv, '--purpose'), outDir: flag(argv, '--out') },
+  )
+  logInfo('fetched', { runId, sha256: result.sha256 })
 }
 
 const USAGE = `usage: sanitize <command>
   start [--stop-after gate|probe|coverage]   start the cloud run (operator role)
   run                                        the cloud run itself (inside the task)
   reap                                       delete expired sanitize clones
-  presign --purpose <text>                   short-lived link to a pack
+  fetch --run <id> --purpose <text> --out <dir>   download and verify one pack (operator role)
   restore [--verify-only] [--dev-operator <email>]   restore a pack to a local database
   transform --local [--pack-out <dir>]       transform a local MySQL database to a local pack
 ${LOCAL_WARNING}`
@@ -241,14 +252,14 @@ export async function restore(argv: readonly string[]): Promise<void> {
   })
 }
 
-const COMMANDS = 'command must be start, run, reap, restore, presign, or transform'
+const COMMANDS = 'command must be start, run, reap, restore, fetch, or transform'
 
 async function dispatch(command: string, argv: readonly string[]): Promise<void> {
   if (command === 'start') return start(argv)
   if (command === 'run') return run(argv)
   if (command === 'reap') return reap()
   if (command === 'restore') return restore(argv)
-  if (command === 'presign') return presign(argv)
+  if (command === 'fetch') return fetch(argv)
   if (command === 'transform') return transform(argv)
   throw new Error(COMMANDS)
 }
