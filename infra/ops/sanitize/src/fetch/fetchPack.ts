@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto'
 import {
+  chmodSync,
   createWriteStream,
   existsSync,
   mkdirSync,
@@ -72,6 +73,9 @@ function refuseEarly(input: FetchInput, to: Targets): void {
   }
 }
 
+/** A deliberate refusal, as opposed to an I/O failure. It is recorded as `refused`. */
+class FetchRefusal extends Error {}
+
 interface ManifestFacts {
   sha256: string
   bytes: Buffer
@@ -88,13 +92,13 @@ async function readManifest(deps: FetchDeps, runId: string): Promise<ManifestFac
   if (!out.Body) throw new Error('fetch manifest has no body')
   const bytes = Buffer.from(await out.Body.transformToByteArray())
   const parsed = JSON.parse(bytes.toString('utf8')) as Record<string, unknown>
-  if (parsed.run_id !== runId) throw new Error('fetch manifest is for a different run')
+  if (parsed.run_id !== runId) throw new FetchRefusal('fetch manifest is for a different run')
   if (parsed.source !== 'prod-clone') {
     const label = typeof parsed.source === 'string' ? parsed.source : 'unlabelled'
-    throw new Error(`fetch refuses a ${label} pack; only prod-clone packs are fetched`)
+    throw new FetchRefusal(`fetch refuses a ${label} pack; only prod-clone packs are fetched`)
   }
   if (typeof parsed.sha256 !== 'string' || !HEX_64.test(parsed.sha256)) {
-    throw new Error('fetch manifest has no pack hash')
+    throw new FetchRefusal('fetch manifest has no pack hash')
   }
   return { sha256: parsed.sha256, bytes }
 }
@@ -161,12 +165,8 @@ function reasonOf(error: unknown): string {
   return error instanceof Error ? error.name : 'unknown'
 }
 
-async function transfer(
-  deps: FetchDeps,
-  input: FetchInput,
-  to: Targets,
-  facts: ManifestFacts,
-): Promise<string> {
+async function transfer(deps: FetchDeps, input: FetchInput, to: Targets): Promise<string> {
+  const facts = await readManifest(deps, input.runId)
   writeFileSync(to.manifestTemp, facts.bytes, { flag: 'wx', mode: 0o600 })
   const actual = await downloadPack(deps, input.runId, to)
   if (actual !== facts.sha256) throw new Error('fetch pack hash does not match the manifest')
@@ -183,15 +183,18 @@ async function transfer(
 /**
  * Download one pack and its manifest to a directory, with the audit trail written first.
  *
- * Order: refusals, the manifest (hashes only), the purpose record, then the pack. A purpose record
- * that cannot be written stops the fetch before any pack byte is read. Files land at their final
- * path only after the pack hash matches the manifest. A failure leaves no file at the final path.
+ * Order: refusals that need no network, the caller's identity, the purpose record, then the
+ * manifest, then the pack. A purpose record that cannot be written stops the fetch before any
+ * object is read. Every refusal after the record is written as a `refused` outcome. Files land at
+ * their final path only after the pack hash matches the manifest. A failure leaves no file at the
+ * final path.
  */
 export async function fetchPack(deps: FetchDeps, input: FetchInput): Promise<FetchResult> {
   const to = targets(input)
   refuseEarly(input, to)
   mkdirSync(input.outDir, { recursive: true, mode: 0o700 })
-  const facts = await readManifest(deps, input.runId)
+  // mkdir sets the mode only on a new directory. An existing --out is tightened too.
+  chmodSync(input.outDir, 0o700)
   const operatorArn = await callerArn(deps.sts)
   const stream = `fetch/${input.runId}/${Math.floor((deps.now?.() ?? Date.now()) / 1000)}`
   await deps.audit.write(
@@ -205,13 +208,16 @@ export async function fetchPack(deps: FetchDeps, input: FetchInput): Promise<Fet
   )
   const identity = { runId: input.runId, operatorArn }
   try {
-    const sha256 = await transfer(deps, input, to, facts)
+    const sha256 = await transfer(deps, input, to)
     await recordOutcome(deps, stream, identity, 'downloaded', { reason: null, packSha256: sha256 })
     return { packPath: to.pack, manifestPath: to.manifest, sha256 }
   } catch (error) {
     removeTemps(to)
-    const reason = reasonOf(error)
-    await recordOutcome(deps, stream, identity, 'failed', { reason, packSha256: null })
+    const outcome = error instanceof FetchRefusal ? 'refused' : 'failed'
+    await recordOutcome(deps, stream, identity, outcome, {
+      reason: reasonOf(error),
+      packSha256: null,
+    })
     throw error
   }
 }

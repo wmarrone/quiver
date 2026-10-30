@@ -87,6 +87,33 @@ describe('sanitize terraform contents (QVR-19-AC19, QVR-20-AC3, QVR-20-AC4)', ()
     expect(distribution).toContain('aws:SecureTransport')
   })
 
+  it('denies a put that names any encryption type other than aws:kms, and leaves the default alone (SEC-121-1)', () => {
+    const deny = statementBlocks(distribution).get('DenyPutNotKms') ?? ''
+    expect(deny).toMatch(/effect\s*=\s*"Deny"/)
+    expect(deny).toContain('"s3:PutObject"')
+    expect(deny).toMatch(/test\s*=\s*"StringNotEqualsIfExists"/)
+    expect(deny).toMatch(/variable\s*=\s*"s3:x-amz-server-side-encryption"/)
+    expect(deny).toMatch(/values\s*=\s*\["aws:kms"\]/)
+    // IfExists is what lets an upload that names nothing take the bucket default.
+    expect(deny).not.toMatch(/test\s*=\s*"StringNotEquals"/)
+    expect(distribution).toMatch(/sse_algorithm\s*=\s*"aws:kms"/)
+  })
+
+  it('rejects a wildcard in a break-glass role ARN (SEC-121-2)', () => {
+    const variables = read(sanitizeDir + 'variables.tf')
+    const block = variables.split('variable "break_glass_role_arns"')[1] ?? ''
+    expect(block).not.toMatch(/pattern/i)
+    expect(block).toContain('expected default')
+    const wildcard = /!can\(regex\("([^"]+)", arn\)\)/.exec(block)?.[1]
+    expect(wildcard).toBe('[*?]')
+    const reject = new RegExp(wildcard as string)
+    const account = '1'.repeat(12)
+    const exact = `arn:aws:iam::${account}:role/aws-reserved/sso.amazonaws.com/AWSReservedSSO_x_1`
+    expect(reject.test(exact)).toBe(false)
+    expect(reject.test(`arn:aws:iam::${account}:role/aws-reserved/sso.amazonaws.com/*`)).toBe(true)
+    expect(reject.test(`arn:aws:iam::${account}:role/AWSReservedSSO_?_1`)).toBe(true)
+  })
+
   it('takes break-glass roles only as role ARNs', () => {
     const variables = read(sanitizeDir + 'variables.tf')
     const block = variables.split('variable "break_glass_role_arns"')[1] ?? ''

@@ -27,6 +27,13 @@ Each check names the CloudTrail event id that shows it.
 - [ ] Trail log retention is at least 365 days.
 - [ ] The audit log group retention is 365 days.
 
+## Rows the migrations insert (BF-2)
+
+The real-schema test seeds synthetic rows on a freshly migrated schema and empties the rows the migrations themselves insert (stub workflows, feature grants, leases), so it does not run the classification rules over them. The first full run is the first time the transforms see those rows in a real clone. Record the result.
+
+- [ ] The first full run finished its post-sanitize checks with no failure on the rows the migrations insert.
+- [ ] A spot check of the restored pack shows those rows carry no value from production that the classification map is meant to replace.
+
 ## Sign-off
 
 | Role            | Name | Date |

@@ -2,8 +2,9 @@
 # scheduler role (trust scheduler.amazonaws.com, RunTask, PassRole). This
 # file does not call that module, because the module creates its own task
 # definition and the sanitize task definition lives in cluster.tf.
-# The schedule overrides the container command to reap. The audit-table
-# Deny is on this role as well as the job, operator, and execution roles.
+# The schedule overrides the container command to reap. The audit log group
+# Deny (deny_audit_log_mutation) is on this role as well as the job, operator,
+# and execution roles.
 
 locals {
   reaper_schedule_group_arn = "arn:aws:scheduler:${local.aws_region}:${local.hipaa_account_id}:schedule-group/default"

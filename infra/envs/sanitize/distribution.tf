@@ -120,6 +120,28 @@ data "aws_iam_policy_document" "distribution" {
       values   = [local.central_cmk_arn]
     }
   }
+
+  # An upload that names a server-side encryption type must name aws:kms. The
+  # IfExists form leaves an upload that names none to the bucket default, which
+  # is SSE-KMS with the central CMK. This blocks an explicit AES256 (SSE-S3).
+  statement {
+    sid    = "DenyPutNotKms"
+    effect = "Deny"
+
+    principals {
+      type        = "AWS"
+      identifiers = ["*"]
+    }
+
+    actions   = ["s3:PutObject"]
+    resources = ["${aws_s3_bucket.distribution.arn}/*"]
+
+    condition {
+      test     = "StringNotEqualsIfExists"
+      variable = "s3:x-amz-server-side-encryption"
+      values   = ["aws:kms"]
+    }
+  }
 }
 
 resource "aws_s3_bucket_policy" "distribution" {

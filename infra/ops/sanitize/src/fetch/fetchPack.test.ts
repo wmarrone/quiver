@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto'
 import {
+  chmodSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -112,8 +113,8 @@ describe('fetch (QVR-121 B3, BH121-1/3/9)', () => {
     expect(statSync(h.outDir).mode & 0o777).toBe(0o700)
     expect(files(h.outDir)).toEqual([`${RUN_ID}.manifest.json`, `${RUN_ID}.sql.gz`])
     expect(h.order).toEqual([
-      'get:manifest',
       'audit:fetch.purpose',
+      'get:manifest',
       'get:pack',
       'audit:fetch.outcome',
     ])
@@ -129,13 +130,13 @@ describe('fetch (QVR-121 B3, BH121-1/3/9)', () => {
     expect(h.lines[1]?.line).toMatchObject({ outcome: 'downloaded', pack_sha256: SHA })
   })
 
-  it('reads no pack byte when the purpose record cannot be written', async () => {
+  it('reads no object when the purpose record cannot be written', async () => {
     const h = harness({ failRecord: true })
     serve({ order: h.order })
     await expect(
       fetchPack(h.deps, { runId: RUN_ID, purpose: PURPOSE, outDir: h.outDir }),
     ).rejects.toThrow('denied')
-    expect(h.order).toEqual(['get:manifest', 'audit:fetch.purpose'])
+    expect(h.order).toEqual(['audit:fetch.purpose'])
     expect(files(h.outDir)).toEqual([])
   })
 
@@ -209,18 +210,22 @@ describe('fetch (QVR-121 B3, BH121-1/3/9)', () => {
   it.each([
     ['local', { source: 'local' }, 'local pack'],
     ['unlabelled', { source: undefined }, 'unlabelled pack'],
-  ])('refuses a %s pack before any record or pack download', async (_label, over, message) => {
-    const h = harness()
-    serve({ manifestBytes: manifest(over), order: h.order })
-    await expect(
-      fetchPack(h.deps, { runId: RUN_ID, purpose: PURPOSE, outDir: h.outDir }),
-    ).rejects.toThrow(message)
-    expect(h.order).toEqual(['get:manifest'])
-    expect(h.lines).toHaveLength(0)
-    expect(files(h.outDir)).toEqual([])
-  })
+  ])(
+    'records the purpose, then refuses a %s pack without a pack download',
+    async (_label, over, message) => {
+      const h = harness()
+      serve({ manifestBytes: manifest(over), order: h.order })
+      await expect(
+        fetchPack(h.deps, { runId: RUN_ID, purpose: PURPOSE, outDir: h.outDir }),
+      ).rejects.toThrow(message)
+      expect(h.order).toEqual(['audit:fetch.purpose', 'get:manifest', 'audit:fetch.outcome'])
+      expect(h.lines[1]?.line).toMatchObject({ outcome: 'refused', pack_sha256: null })
+      expect(String(h.lines[1]?.line.reason)).toContain(message)
+      expect(files(h.outDir)).toEqual([])
+    },
+  )
 
-  it('refuses a manifest for another run or without a pack hash', async () => {
+  it('refuses a manifest for another run or without a pack hash, and records it as refused', async () => {
     for (const [over, message] of [
       [{ run_id: '20261028-00000000' }, 'different run'],
       [{ sha256: 'nope' }, 'no pack hash'],
@@ -231,8 +236,18 @@ describe('fetch (QVR-121 B3, BH121-1/3/9)', () => {
       await expect(
         fetchPack(h.deps, { runId: RUN_ID, purpose: PURPOSE, outDir: h.outDir }),
       ).rejects.toThrow(message)
-      expect(h.lines).toHaveLength(0)
+      expect(h.lines.map((entry) => entry.line.event)).toEqual(['fetch.purpose', 'fetch.outcome'])
+      expect(h.lines[1]?.line).toMatchObject({ outcome: 'refused' })
     }
+  })
+
+  it('tightens an existing output directory to 0700', async () => {
+    const h = harness()
+    mkdirSync(h.outDir, { recursive: true, mode: 0o755 })
+    chmodSync(h.outDir, 0o755)
+    serve()
+    await fetchPack(h.deps, { runId: RUN_ID, purpose: PURPOSE, outDir: h.outDir })
+    expect(statSync(h.outDir).mode & 0o777).toBe(0o700)
   })
 
   it('refuses a bad run id and a bad purpose before touching the disk or the bucket', async () => {
@@ -254,6 +269,7 @@ describe('fetch (QVR-121 B3, BH121-1/3/9)', () => {
     await expect(
       fetchPack(h.deps, { runId: RUN_ID, purpose: PURPOSE, outDir: h.outDir }),
     ).rejects.toThrow('manifest has no body')
+    expect(h.lines[1]?.line).toMatchObject({ outcome: 'failed' })
     s3.reset()
     serve()
     sts.reset()
@@ -261,7 +277,7 @@ describe('fetch (QVR-121 B3, BH121-1/3/9)', () => {
     await expect(
       fetchPack(h.deps, { runId: RUN_ID, purpose: PURPOSE, outDir: h.outDir }),
     ).rejects.toThrow('name the caller')
-    expect(h.lines).toHaveLength(0)
+    expect(h.lines).toHaveLength(2)
   })
 
   it('stamps reads with a per-run user agent', () => {

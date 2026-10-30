@@ -5,16 +5,16 @@ variable "hipaa_aws_profile" {
 }
 
 variable "break_glass_role_arns" {
-  description = "IAM role ARNs (or ARN patterns for an Identity Center role) that may read packs besides the operator role. Empty until Mark names the break-glass role. Roles only: never an account root and never an IAM user."
+  description = "Exact IAM role ARNs that may read packs besides the operator role. Empty is the expected default until Mark names the break-glass role. Roles only: never an account root, never an IAM user, and never a wildcard."
   type        = list(string)
   default     = []
 
   validation {
     condition = alltrue([
       for arn in var.break_glass_role_arns :
-      can(regex("^arn:aws:iam::[0-9]{12}:role/", arn)) && !endswith(arn, ":root")
+      can(regex("^arn:aws:iam::[0-9]{12}:role/", arn)) && !endswith(arn, ":root") && !can(regex("[*?]", arn))
     ])
-    error_message = "break_glass_role_arns must be IAM role ARNs. Never an account root and never an IAM user."
+    error_message = "break_glass_role_arns must be exact IAM role ARNs. Never an account root, never an IAM user, and never a value containing * or ?."
   }
 }
 

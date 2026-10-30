@@ -10,9 +10,9 @@ pnpm --filter @quiver/sanitize build
 
 ## Who and acceptable use
 
-Only a person holding the sanitize operator role may start a run or fetch a pack. Every fetch names a purpose, and the purpose is recorded before the download starts. A purpose is plain words: at most 200 characters, with no email address, URL, GUID, or run of six or more digits.
+Only a person holding the sanitize operator role may start a run or fetch a pack. Every fetch names a purpose, and the purpose is recorded before the download starts. A purpose is plain words: at most 200 characters, with no email address, URL, GUID, or run of six or more digits. The purpose must not name a person, because the audit log keeps it for 365 days.
 
-A pack is for its named purpose. It is not re-shared, and it is deleted when the purpose ends. The pack bucket expires objects after 14 days, but that lifecycle is not a substitute for deleting your local copy when the purpose ends. The pack still contains environment-bound configuration such as vendor URLs, so it belongs on a local or isolated machine and never on a shared test cluster.
+A pack is for its named purpose. It is not re-shared, and it is deleted when the purpose ends. The pack bucket expires objects after 14 days, but that lifecycle is not a substitute for deleting your local copy when the purpose ends. The pack still contains environment-bound configuration such as vendor URLs, so it belongs on a local or isolated machine and never on a shared test cluster. A local pack made with `transform --local` lives only on an encrypted disk, and is never committed to a repository or shared with anyone.
 
 ## Prerequisites
 
@@ -57,9 +57,9 @@ Pass the file name after the script name with no `--`. A name after `--` is forw
 
 ## Apply once
 
-Initialize with `terraform init -backend-config=backend.hcl` in `infra/envs/sanitize`. The state key is `envs/sanitize/terraform.tfstate` in the management state bucket. Set `operator_trust_role_arns`, and set `break_glass_role_arns` to the role Mark names or leave it empty. Only those roles and the operator role can read a pack. Apply the directory. It creates the roles, the image repository, the security groups, the cluster, the pack bucket, the pepper secret with no value, and the audit log group. It does not edit the production Aurora configuration, and the sanitize task security group is never added to the production Aurora security group. Never run an apply against production from an agent session.
+Initialize with `terraform init -backend-config=backend.hcl` in `infra/envs/sanitize`. The state key is `envs/sanitize/terraform.tfstate` in the management state bucket. Set `operator_trust_role_arns`, and leave `break_glass_role_arns` empty, which is the expected default, unless Mark names a role. It takes exact role ARNs only and rejects any value containing `*` or `?`. Only those roles and the operator role can read a pack. Apply the directory. It creates the roles, the image repository, the security groups, the cluster, the pack bucket, the pepper secret with no value, and the audit log group. It does not edit the production Aurora configuration, and the sanitize task security group is never added to the production Aurora security group. Never run an apply against production from an agent session.
 
-After the apply, confirm the bucket policy: a read by any role other than the operator and break-glass roles is denied, and an upload that names a key other than the central key is denied.
+After the apply, confirm the bucket policy: a read by any role other than the operator and break-glass roles is denied, an upload that names a key other than the central key is denied, and an upload that names any encryption type other than `aws:kms` is denied.
 
 ## Write the pepper out of band
 
@@ -119,7 +119,7 @@ Fetch with your operator role session and a purpose in plain words. Fetch needs 
 pnpm --filter @quiver/sanitize exec node ./dist/cli.js fetch --run <run id> --purpose "<why you need it>" --out <new directory>
 ```
 
-`fetch` reads the manifest first and refuses any pack whose source is not `prod-clone`. It writes the purpose record to the audit log before it downloads anything, and refuses to continue if that write fails. It then downloads the manifest and the pack to temporary files, checks the SHA-256 against the manifest, and moves them into the output directory only when the digest matches. It refuses to overwrite an existing file. The files are `<run id>.sql.gz` and `<run id>.manifest.json`, readable only by you. On any failure no file is left at the final path. The purpose record stays.
+`fetch` writes the purpose record to the audit log before it reads the manifest or any other object, and refuses to continue if that write fails. It then reads the manifest and refuses any pack whose source is not `prod-clone`. Every refusal after the purpose record is written adds an outcome line of `refused` with the reason, and a failed download adds `failed`. It downloads the manifest and the pack to temporary files, checks the SHA-256 against the manifest, and moves them into the output directory only when the digest matches. It refuses to overwrite an existing file. The output directory is set to owner-only access, even when it already existed. The files are `<run id>.sql.gz` and `<run id>.manifest.json`, readable only by you. On any failure no file is left at the final path. The purpose record stays.
 
 ## Restore a pack
 
@@ -164,7 +164,7 @@ Read the audit log group for the run id. Every run writes a `run.start` line bef
 
 ## Delete a pack
 
-No sanitize role can delete a pack object, and no role can shorten or delete the audit log. The pack bucket expires every object after 14 days. Delete your local copy as soon as the purpose ends: remove the `.sql.gz` and `.manifest.json` files, and drop the database you restored into. A local pack made with `transform --local` is the same: it exists only on your machine, it is never uploaded, and you delete it when you are done with it. If a pack object must disappear sooner than 14 days, that is a request to Mark, outside these roles.
+No sanitize role can delete a pack object, and no sanitize role can shorten or delete the audit log. The pack bucket expires every object after 14 days. Delete your local copy as soon as the purpose ends: remove the `.sql.gz` and `.manifest.json` files, and drop the database you restored into. A local pack made with `transform --local` is the same: it exists only on your machine, it is never uploaded, and you delete it when you are done with it. If a pack object must disappear sooner than 14 days, that is a request to Mark, outside these roles.
 
 ## Maintenance
 
