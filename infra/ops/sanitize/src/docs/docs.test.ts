@@ -18,6 +18,7 @@ const layers = [
 describe('sanitize barrier and consumer docs (QVR-19-AC26, QVR-20-AC15)', () => {
   const pkg = read('infra/ops/sanitize/README.md')
   const consumer = read('docs/dev/sanitized-data.md')
+  const runbook = read('docs/sanitized-data-operations.md')
 
   it('names the five barriers in both docs', () => {
     for (const doc of [pkg, consumer]) {
@@ -35,7 +36,7 @@ describe('sanitize barrier and consumer docs (QVR-19-AC26, QVR-20-AC15)', () => 
       'SANITIZE_SECURITY_GROUPS',
       'SANITIZE_OPERATOR_ARN',
     ]) {
-      expect(consumer).toContain(name)
+      expect(runbook).toContain(name)
     }
   })
 

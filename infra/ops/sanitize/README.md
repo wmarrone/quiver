@@ -1,8 +1,8 @@
 # Sanitize classification map
 
-This directory is the classification map and the sanitize pipeline for an Expert Determination–style identity unlink of a production database clone. The map classifies every live physical column, and every known nested JSON path under a kept document. The command is `quiver-sanitize`. Consumer instructions are in `docs/dev/sanitized-data.md`. AWS layout is `infra/envs/sanitize`. The map does not contain a pepper or replacement hostnames.
+This directory is the classification map and the sanitize pipeline for an Expert Determination–style identity unlink of a production database clone. The map classifies every live physical column, and every known nested JSON path under a kept document. The command is `quiver-sanitize`. The procedure to produce, fetch, and restore a pack is `docs/sanitized-data-operations.md`. Consumer notes are in `docs/dev/sanitized-data.md`. AWS layout is `infra/envs/sanitize`. The map does not contain a pepper or replacement hostnames.
 
-`quiver-sanitize start` needs `SANITIZE_ECS_CLUSTER` (output `cluster_arn`), `SANITIZE_TASK_DEFINITION` (output `task_definition_family`), `SANITIZE_SUBNETS` (output `private_subnet_ids`, comma-separated), `SANITIZE_SECURITY_GROUPS` (output `task_security_group_id`), and `SANITIZE_OPERATOR_ARN` (the starter's Identity Center session ARN). Do not paste subnet ids into docs.
+The variables each command needs are listed in `docs/sanitized-data-operations.md`. Do not paste subnet ids or account ids into docs.
 
 Identity unlink keeps diagnostic, audiogram, and measurement payloads. Visit and test chronology stays once people are unlinked. This is not a Safe Harbor date wipe. Nested clinical JSON keeps the document and classifies nested fields on their own path entries.
 

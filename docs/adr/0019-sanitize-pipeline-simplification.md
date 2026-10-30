@@ -1,0 +1,46 @@
+# ADR-0019 — The sanitize pipeline drops its extra keys and tables
+
+**Status:** Accepted  
+**Date:** 2026-10-29  
+**Deciders:** mark.gidman@aa
+
+## Context
+
+The first sanitize pipeline (QVR-19 and QVR-20) shipped with more machinery than a job that runs a few times a quarter needs. It had a sanitize-only pepper key and a sanitize-only audit key in the security account, a DynamoDB lock table and a DynamoDB audit table, presigned download URLs, a snapshot fallback for the clone, byte sampling in the smoke checks, a practice-walk check, and three documents that each told part of the operator procedure. Every extra piece was one more thing to apply, review, and keep in step with the others. Blackhat and Bob reviewed the plan for QVR-121 and Mark accepted the trade below on 2026-10-29.
+
+The non-negotiables did not change. The classification map, its coverage gate, and the determination hash are untouched; `classification-map.yaml` keeps its signed SHA-256, so there is no re-sign. All transforms and the keyed pepper stay. So do the census ZIP3 floor, the clone-only production mode with its provenance gate, aurora probe and IAM Deny, clone password rotation, SSE-KMS on every object, and the reaper.
+
+## Decision
+
+**One central key.** The pepper secret and the pack bucket use the central CMK. The sanitize keys are deleted. Separation of duties on that key is weaker than a dedicated key would give. We accept that, and we scope it instead: the task role may decrypt only through Secrets Manager and only for the pepper secret's encryption context; the operator may decrypt only through S3 and only for the pack bucket's encryption context; the pepper secret's resource policy denies everyone but the task role; the bucket policy denies `GetObject` to every principal except the operator role and the named break-glass roles, and denies an upload that names a different key. The central key policy is not edited.
+
+**No DynamoDB.** The lock table is gone. One live run is enforced by ECS instead: `start` refuses when a run task is already running, the task refuses when any other run task is running (it reads its own task ARN from the container metadata and refuses if it cannot), and the task refuses when any `quiver-sanitize-*` cluster exists. The error names the blocking cluster and says the reaper clears expired clones hourly. The audit table is gone too. Both checks need read-only `ecs:ListTasks`, which has no cluster resource type, so it is registered as an R8.7 exception with the `ecs:cluster` condition as the compensating control.
+
+**Audit in CloudWatch Logs.** One log group holds one JSON line per event: `run.start` before the clone call (fail closed), `run.final` in `finally` for every outcome including a SIGTERM abort, `fetch.purpose` before any download, and `fetch.outcome`. Retention is 365 days, the group has `prevent_destroy`, and it uses the CloudWatch Logs default encryption so the central key policy stays untouched. Only the task role writes `run/*` streams and only the operator writes `fetch/*` streams, so the operator cannot forge a run record. All four roles are denied the delete, retention, key, data-protection, and resource-policy actions on the group. A start line with no final line means the run failed. Pack objects carry tags, and the read and write of the pack bucket is evidenced by S3 data events on the organization trail (see the runbook prerequisite).
+
+**Four roles stay.** Task, execution, scheduler-invoke, and operator. Collapsing them would erase the boundaries above, so statements are consolidated and every explicit Deny is kept and tested.
+
+**`fetch` replaces presigned URLs.** The operator runs `fetch`, which writes the purpose record first, downloads the manifest and pack to temporary files with a per-run user agent, verifies the SHA-256, and renames into place. It refuses a manifest whose source is not `prod-clone`. No presigned URL is ever minted.
+
+**Smoke is trimmed.** Byte sampling and the practice walk are removed. Shape, leak, schema, and guard checks stay, and so does the JSON inner-path comparison.
+
+**Local mode.** `transform --local` runs the same transforms against a MySQL server on the same machine and writes a file pack labelled `local`. It builds no AWS client, accepts loopback hosts only, needs a 32-byte pepper, and refuses an unset database, an application database name, Aurora, and any server that looks like RDS. It is for synthetic data only. A `local` pack is never fetched from or uploaded to the production bucket.
+
+**Restore.** A restore to a host that is not loopback needs `DB_SSL_CA_PATH` and verifies the server identity. A leading-slash host is refused. `--dev-operator` runs only against a local host.
+
+**Snapshot fallback deferred.** When copy-on-write is unavailable the run fails with a named error and makes no snapshot call.
+
+**One operator page.** `docs/sanitized-data-operations.md` is the runbook, also served in the app. The Terraform README and the package README link to it instead of repeating it.
+
+**Prerequisite owned by Mark.** Enable S3 object-level data events for the pack bucket on the organization trail, with log-file validation on and retention of at least 365 days. No Terraform trail is created. The runbook allows no full `start` until the first-run record shows this.
+
+## Cost
+
+The central key is shared with other workloads, so a mistake in a scoping condition has a wider blast radius than it would on a dedicated key. The org trail is the only evidence of who read a pack object, and it lives outside this repository. One live run at a time means a second request waits for the first. With no snapshot fallback, a region where copy-on-write is unavailable cannot run the job at all.
+
+## Revisit when
+
+- A second operator group is added, or any audit finding concerns access through the shared key.
+- Concurrent runs are needed.
+- Copy-on-write is unavailable on two consecutive attempts.
+- The organization-trail selector cannot be enabled.
