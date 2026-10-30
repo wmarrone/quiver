@@ -37,7 +37,7 @@ function largeTempFiles(): string[] {
 }
 
 describe('packDump stream (QVR-20-AC1, QVR-20-AC11, QVR-20-AC19)', () => {
-  it('gzips a 200 MiB dump without a large temp file and records the nine manifest keys', async () => {
+  it('gzips a 200 MiB dump without a large temp file and records the ten manifest keys', async () => {
     const before = new Set(largeTempFiles())
     const heapBefore = process.memoryUsage().heapUsed
     let calls = 0
@@ -78,7 +78,7 @@ describe('packDump stream (QVR-20-AC1, QVR-20-AC11, QVR-20-AC19)', () => {
     const gzip = files.get('packs/20261028-abcd1234.sql.gz') ?? Buffer.alloc(0)
     expect(gzip.length).toBeLessThan(1024 * 1024)
     expect(createHash('sha256').update(gzip).digest('hex')).toBe(manifest.sha256)
-    expect(Object.keys(manifest)).toHaveLength(9)
+    expect(Object.keys(manifest)).toHaveLength(10)
     expect(process.memoryUsage().heapUsed - heapBefore).toBeLessThan(100 * 1024 * 1024)
     const created = largeTempFiles().filter((name) => !before.has(name))
     expect(created).toEqual([])

@@ -74,7 +74,7 @@ describe('packDump', () => {
     expect(spawned).toBe(0)
   })
 
-  it('streams the dump and writes the nine manifest keys', async () => {
+  it('streams the dump and writes the ten manifest keys', async () => {
     const sink = collect()
     const spawnedArgs: string[] = []
     const previousCa = process.env.DB_SSL_CA_PATH

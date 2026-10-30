@@ -16,6 +16,7 @@ const manifestKeys = [
   'clone_kind',
   'as_of',
   'smoke',
+  'source',
   'sha256',
 ] as const
 
@@ -55,8 +56,8 @@ describe('determination', () => {
     for (const name of names) expect(tables.has(name)).toBe(true)
   })
 
-  it('locks the nine manifest keys (QVR-20-AC11)', () => {
-    expect(manifestKeys).toHaveLength(9)
+  it('locks the ten manifest keys (QVR-20-AC11)', () => {
+    expect(manifestKeys).toHaveLength(10)
     const file = loadDetermination(determinationPath)
     expect(file.determinations[0]?.map_sha256).toMatch(/^[0-9a-f]{64}$/)
   })
