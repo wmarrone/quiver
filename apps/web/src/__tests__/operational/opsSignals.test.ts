@@ -405,7 +405,7 @@ describe('buildOpsSignals', () => {
     expect(signals.attention.some((a) => a.id === 'gap:insurance:hub-east')).toBe(false)
   })
 
-  it('flags active locations with no operating unit as needs-assignment', () => {
+  it('does not flag active locations with no operating unit (QVR-113-AC1a)', () => {
     const signals = buildOpsSignals(
       {
         locations: [
@@ -429,9 +429,20 @@ describe('buildOpsSignals', () => {
       {},
       NOW,
     )
-    expect(signals.attention.some((a) => a.id === 'gap:operating-unit:hub-main')).toBe(true)
-    expect(signals.attention.some((a) => a.id === 'gap:operating-unit:hub-east')).toBe(false)
-    expect(signals.attention.some((a) => a.id === 'gap:operating-unit:hub-old')).toBe(false)
+    expect(signals.attention.some((a) => a.id.startsWith('gap:operating-unit:'))).toBe(false)
+
+    const onlyUnassigned = buildOpsSignals(
+      {
+        locations: [loc({ slug: 'solo', name: 'Solo', operatingUnitSlug: null })],
+        contracts: [],
+        licenses: [],
+        equipment: [],
+      },
+      {},
+      NOW,
+    )
+    expect(onlyUnassigned.attention).toHaveLength(0)
+    expect(onlyUnassigned.worst).toBeNull()
   })
 
   it('scopes contracts and equipment by operating unit via associated locations', () => {
@@ -478,7 +489,12 @@ describe('buildOpsSignals', () => {
     const signals = buildOpsSignals(
       {
         locations: [
-          loc({ slug: 'hub-main', name: 'Hub Main', tagSlugs: ['ohio'], operatingUnitSlug: 'midwest' }),
+          loc({
+            slug: 'hub-main',
+            name: 'Hub Main',
+            tagSlugs: ['ohio'],
+            operatingUnitSlug: 'midwest',
+          }),
           loc({
             slug: 'hub-east',
             name: 'Hub East',
@@ -498,7 +514,11 @@ describe('buildOpsSignals', () => {
 })
 
 describe('groupAttentionItems', () => {
-  function gap(title: string, detail: string, severity: AttentionItem['severity'] = 'info'): AttentionItem {
+  function gap(
+    title: string,
+    detail: string,
+    severity: AttentionItem['severity'] = 'info',
+  ): AttentionItem {
     return {
       id: `gap:${title}:${detail}`,
       kind: 'gap',
@@ -510,21 +530,6 @@ describe('groupAttentionItems', () => {
       section: 'contracts',
     }
   }
-
-  it('collapses needs-operating-unit gaps into one counted row', () => {
-    const groups = groupAttentionItems([
-      gap('Needs operating unit', 'Site A', 'warning'),
-      gap('Needs operating unit', 'Site B', 'warning'),
-    ])
-    expect(groups).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({
-          title: '2 locations need an operating unit',
-          count: 2,
-        }),
-      ]),
-    )
-  })
 
   it('collapses same-type coverage gaps into one counted row', () => {
     const groups = groupAttentionItems([

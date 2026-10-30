@@ -26,7 +26,7 @@ export type Severity = 'critical' | 'warning' | 'info'
 
 export type AttentionKind = 'license' | 'contract' | 'notice' | 'calibration' | 'warranty' | 'gap'
 
-export type AttentionSection = 'contracts' | 'licenses' | 'equipment' | 'locations'
+export type AttentionSection = 'contracts' | 'licenses' | 'equipment'
 
 export type AttentionItem = {
   id: string
@@ -222,8 +222,6 @@ function formatGroupedTitle(item: AttentionItem, count: number): string {
       return `${count} locations need an insurance contract`
     case 'Missing lease contract':
       return `${count} locations need a lease contract`
-    case 'Needs operating unit':
-      return `${count} locations need an operating unit`
     case 'No licenses on file':
       return item.title
     case 'Calibration due':
@@ -454,22 +452,6 @@ export function buildOpsSignals(
   }
 
   const activeLocations = locations.filter((l) => l.deactivatedAt == null)
-
-  // Harvest / import can create locations with no operating unit — surface assignment gaps
-  // wherever the lens includes those sites (portfolio, practice, or unit dashboards).
-  for (const loc of activeLocations) {
-    if (loc.operatingUnitSlug != null) continue
-    attention.push({
-      id: `gap:operating-unit:${loc.slug}`,
-      kind: 'gap',
-      severity: 'warning',
-      title: 'Needs operating unit',
-      detail: loc.name,
-      dueDate: null,
-      daysUntil: null,
-      section: 'locations',
-    })
-  }
 
   // Coverage gaps — only when scoped to a practice or location (portfolio-wide gaps are noisy).
   const scoped =
