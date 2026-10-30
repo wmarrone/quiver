@@ -1,20 +1,8 @@
-import { existsSync, readdirSync, readFileSync } from 'node:fs'
+import { existsSync, readdirSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
+import { read, sanitizeDir, statementBlocks } from '../testSetup/tfText.js'
 
 const root = new URL('../../../../..', import.meta.url)
-
-function read(rel: string): string {
-  return readFileSync(new URL(rel, root), 'utf8')
-}
-
-function statementBlocks(text: string): Map<string, string> {
-  const blocks = new Map<string, string>()
-  for (const part of text.split(/\n {2}statement \{/)) {
-    const sid = part.match(/sid\s*=\s*"([^"]+)"/)
-    if (sid) blocks.set(sid[1], part)
-  }
-  return blocks
-}
 
 function tagKinds(block: string): string[] {
   const kinds: string[] = []
@@ -23,7 +11,6 @@ function tagKinds(block: string): string[] {
   return kinds
 }
 
-const sanitizeDir = 'infra/envs/sanitize/'
 const identityFiles = ['iam.tf', 'iam_operator.tf', 'reaper.tf', 'cluster.tf'].map(
   (name) => sanitizeDir + name,
 )

@@ -1,5 +1,15 @@
 import { PutItemCommand, type AttributeValue, type DynamoDBClient } from '@aws-sdk/client-dynamodb'
+import {
+  assertNoSecret,
+  HEX_40,
+  HEX_64,
+  RUN_ID,
+  type AuditSmoke,
+  type CloneKind,
+} from './auditRecord.js'
 import { purposeCheck } from './purposeCheck.js'
+
+export type { AuditSmoke, CloneKind } from './auditRecord.js'
 
 export const AUDIT_RUN_KEYS = [
   'pk',
@@ -20,9 +30,6 @@ export const AUDIT_RUN_KEYS = [
   'pack_sha256',
   'target',
 ] as const
-
-export type AuditSmoke = 'pass' | 'fail' | 'not_run'
-export type CloneKind = 'clone' | 'snapshot'
 
 export interface AuditRunFields {
   pk: string
@@ -61,10 +68,6 @@ export interface AuditRunInput {
   pepper: string
 }
 
-const RUN_ID = /^\d{8}-[0-9a-f]{8}$/
-const HEX_64 = /^[0-9a-f]{64}$/
-const HEX_40 = /^[0-9a-f]{40}$/
-
 export function assertShape(fields: AuditRunFields): void {
   if (!RUN_ID.test(fields.run_id)) throw new Error('audit run_id is not the generated format')
   if (!HEX_64.test(fields.map_sha256) || !HEX_64.test(fields.census_sha256)) {
@@ -78,15 +81,6 @@ export function assertShape(fields: AuditRunFields): void {
     throw new Error('audit json_walk_ms is invalid')
   if (Object.keys(fields).length !== AUDIT_RUN_KEYS.length)
     throw new Error('audit run item must have 17 attributes')
-}
-
-function assertNoSecret(fields: AuditRunFields, pepper: string): void {
-  for (const [key, value] of Object.entries(fields)) {
-    if (typeof value === 'number' || value === null) continue
-    if (pepper.length > 0 && value === pepper) throw new Error('audit item matches the pepper')
-    if (key !== 'operator_arn' && value.includes('@'))
-      throw new Error(`audit item ${key} contains @`)
-  }
 }
 
 export function buildAuditRun(input: AuditRunInput): AuditRunFields {
@@ -172,13 +166,7 @@ export function buildFetchItem(input: FetchInput): FetchFields {
     purpose: input.purpose,
     expires_at: epoch + 900,
   }
-  for (const [key, value] of Object.entries(fields)) {
-    if (typeof value !== 'string') continue
-    if (input.pepper.length > 0 && value === input.pepper)
-      throw new Error('audit item matches the pepper')
-    if (key !== 'operator_arn' && value.includes('@'))
-      throw new Error(`audit item ${key} contains @`)
-  }
+  assertNoSecret(fields, input.pepper)
   return fields
 }
 

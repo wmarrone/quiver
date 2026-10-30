@@ -33,6 +33,11 @@ output "lock_table_name" {
   value       = aws_dynamodb_table.lock.name
 }
 
+output "audit_log_group_name" {
+  description = "Audit log group. This is SANITIZE_AUDIT_LOG_GROUP."
+  value       = aws_cloudwatch_log_group.audit.name
+}
+
 output "audit_table_name" {
   description = "Audit table name."
   value       = aws_dynamodb_table.audit.name

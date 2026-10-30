@@ -21,6 +21,8 @@ resource "aws_iam_role" "operator" {
 }
 
 data "aws_iam_policy_document" "operator" {
+  source_policy_documents = [data.aws_iam_policy_document.deny_audit_log_mutation.json]
+
   statement {
     sid     = "RunSanitizeTask"
     effect  = "Allow"
@@ -85,6 +87,30 @@ data "aws_iam_policy_document" "operator" {
     effect    = "Allow"
     actions   = ["dynamodb:PutItem"]
     resources = [local.audit_table_arn]
+  }
+
+  # The operator writes only fetch records.
+  statement {
+    sid       = "AuditFetchWrite"
+    effect    = "Allow"
+    actions   = ["logs:CreateLogStream", "logs:PutLogEvents"]
+    resources = ["${aws_cloudwatch_log_group.audit.arn}:log-stream:fetch/*"]
+  }
+
+  # The operator reads packs. It never writes, tags or deletes one.
+  statement {
+    sid    = "DenyPackWrites"
+    effect = "Deny"
+    actions = [
+      "s3:PutObject*",
+      "s3:PutObjectTagging",
+      "s3:DeleteObject*",
+      "s3:PutBucket*",
+    ]
+    resources = [
+      aws_s3_bucket.distribution.arn,
+      "${aws_s3_bucket.distribution.arn}/*",
+    ]
   }
 
   statement {

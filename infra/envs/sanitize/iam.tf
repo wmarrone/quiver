@@ -25,6 +25,8 @@ resource "aws_iam_role" "job" {
 }
 
 data "aws_iam_policy_document" "job" {
+  source_policy_documents = [data.aws_iam_policy_document.deny_audit_log_mutation.json]
+
   # R8.7: DescribeDBClusters has no resource filter that names one cluster.
   statement {
     sid       = "RdsDescribe"
@@ -216,6 +218,14 @@ data "aws_iam_policy_document" "job" {
     effect    = "Allow"
     actions   = ["dynamodb:PutItem"]
     resources = [local.audit_table_arn]
+  }
+
+  # The task writes only run records.
+  statement {
+    sid       = "AuditRunWrite"
+    effect    = "Allow"
+    actions   = ["logs:CreateLogStream", "logs:PutLogEvents"]
+    resources = ["${aws_cloudwatch_log_group.audit.arn}:log-stream:run/*"]
   }
 
   statement {
