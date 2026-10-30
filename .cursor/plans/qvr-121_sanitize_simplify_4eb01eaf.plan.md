@@ -4,31 +4,31 @@ overview: "Implement QVR-121 on feature/deident-data-rollup (PR #69) in four ord
 todos:
   - id: preflight
     content: "Pre-flight (no code): confirm local MySQL 8.0 client (mysqldump) and a throwaway MySQL server are available, record a green baseline (typecheck, lint, unit with coverage, integration), record the map SHA-256"
-    status: pending
+    status: completed
   - id: c-restore-fixes
     content: "Part C commit 1: C1 (non-local host needs DB_SSL_CA_PATH, VERIFY_IDENTITY args on mysql import), C2, C3 (drop '/' from assertLocalHost, shared localHost.ts), C7 (dbPort helper) with unit tests"
-    status: pending
+    status: completed
   - id: c5-shared-guard
     content: "Part C commit 2: C5/F5 shared integration setup file registered in vitest.integration.config.ts refusing non-local DB_HOST and quiver/quiver_dev DB_NAME; logic in unit-tested localHost.ts; src/testSetup excluded from coverage"
-    status: pending
+    status: completed
   - id: a1-extract
     content: "A1: extract sanitizeConnection(conn, opts) with lazy pepper, source label and file/s3 pack kinds; existing runPipeline tests unchanged; manifest gains source field and restore prints it"
-    status: pending
+    status: completed
   - id: a2-local-cli
     content: "A2-A7: transform --local [--pack-out] with ordered guards (host, pepper>=32B, database not quiver/quiver_dev, no AWS client, aurora/rds probes), warning and --help, 0700/0600 pack output; update packageBoundary export assertion"
-    status: pending
+    status: completed
   - id: a8-a9-tests
-    content: "A9 refusal unit tests (incl. SDK-constructors-throw test) and A8 real-MySQL end-to-end test (spike the seeding helper first) with all assertions and pepper determinism; add CI step"
-    status: pending
+    content: A9 refusal unit tests (incl. SDK-constructors-throw test) and A8 real-MySQL end-to-end test (spike the seeding helper first) with all assertions and pepper determinism; add CI step
+    status: completed
   - id: pause-after-a
     content: "PAUSE 1: push C and A, report to Mark, wait for go-ahead before Part B"
     status: pending
   - id: adr
-    content: "ADR-0019 sanitize pipeline simplification recording every item in the ADR section below, with revisit triggers; ADR index row; replace the sanitize-CMK row in the R8.7 exception register (R0.5, R8.7)"
+    content: ADR-0019 sanitize pipeline simplification recording every item in the ADR section below, with revisit triggers; ADR index row; replace the sanitize-CMK row in the R8.7 exception register (R0.5, R8.7)
     status: pending
   - id: b1-central-key
     content: "B1: delete sanitize KMS stack and variables, pepper secret on central key, scoped IAM encryption-context conditions, bucket policy denies, terraformContents tests"
-    status: pending
+    status: completed
   - id: b2a-audit-code
     content: "B2a: auditRecord.ts (shared checks and CloneKind moved here from auditRow.ts) and the audit log group (default encryption, prevent_destroy, 365d) with writer-scoped IAM and the full Deny list on four roles, added alongside the DynamoDB path; unit tests and a Terraform test per Deny"
     status: pending
@@ -37,37 +37,37 @@ todos:
     status: pending
   - id: b3-fetch
     content: "B3 (before B2c so every commit compiles): fetch command replacing presign (purpose record before download, fail closed, both files, SHA-256 verify via temp+rename, 0600/0700, user agent, refuses any manifest whose source is not prod-clone) with tests; swap SDK deps and lockfile; update packageBoundary export assertion"
-    status: pending
+    status: completed
   - id: b2c-remove-dynamo
     content: "B2c: delete audit_table.tf, DynamoDB IAM statements and the four DenyAuditMutation statements, auditRow.ts, dynamodb env vars and SDK deps"
     status: pending
   - id: b4-b5-clone-limits
     content: "B4/B5: remove runLock and lock table; start refuses a live run task via ListTasks; the task refuses on any quiver-sanitize-* cluster AND on any other run task (ListTasks, own task ARN from container metadata excluded, refuses if metadata unreadable), task role gets read-only ecs:ListTasks; remove snapshot fallback (cloneCluster, provenanceGate, IAM) with named error and tests"
-    status: pending
+    status: completed
   - id: b6-b8-roles-reaper
     content: "B6/B8: consolidate IAM statements keeping four roles and all explicit Denies with a test; add/confirm reaper tests"
-    status: pending
+    status: completed
   - id: b7-trim-smoke
     content: "B7: delete practiceWalk; remove byte sampling (readBytes, assertBytes, byteSampleColumns, SmokeImage.bytes, the sampled filter) but keep the includeTable single-id filter at smokeRules.ts:84 and the path helpers; delete unused pathChanges, columnChanges, excludedJsonParents; keep shape, leak, schemaCheck and guard checks"
-    status: pending
+    status: completed
   - id: b9-b10-record-plan
     content: B9 first-run record template in docs/dev (includes trail selector present, log-file validation on, retention at least 365 days); B10 remove the QVR-19/20 plan file and keep needed decisions in README
-    status: pending
+    status: completed
   - id: pause-after-b
     content: "PAUSE 2: push B, report to Mark (Terraform cannot be applied; terraform validate only), wait for go-ahead before Part D"
     status: pending
   - id: d-runbook-docs
     content: "Part D: sanitized-data-operations.md (about 6 operator steps), consumer note, README links, manifest entry + pnpm updocs, docs.test.ts update, runbook.test.ts (command blocks, recording-Proxy env check, no-'--' filter form, hygiene grep)"
-    status: pending
+    status: completed
   - id: map-hash-guard
     content: Add temporary CI step (and local per-commit check) that the classification-map.yaml SHA-256 equals the d8df8177 value
-    status: pending
+    status: completed
   - id: remove-plan-files
     content: "BH121P-4: remove this plan file (.cursor/plans/qvr-121_*.plan.md) and the old QVR-19/20 plan before merge, as the last commit after the final review"
     status: pending
   - id: final-verify-handoff
     content: Final verification (typecheck, lint, unit with coverage, integration, terraform validate, hygiene greps), push the branch, and draft the Linear comment listing commits for parts A-D for Mark to approve
-    status: pending
+    status: completed
 isProject: false
 ---
 
