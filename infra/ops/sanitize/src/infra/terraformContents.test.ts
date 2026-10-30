@@ -49,7 +49,6 @@ describe('sanitize terraform contents (QVR-19-AC19, QVR-20-AC3, QVR-20-AC4)', ()
       'network.tf',
       'reaper.tf',
       'distribution.tf',
-      'audit_table.tf',
       'pepper_secret.tf',
     ]
     for (const name of names) {
@@ -159,19 +158,13 @@ describe('sanitize IAM contents (QVR-19-AC38)', () => {
     expect(iam).toContain(':cluster:quiver-test-*')
     expect(iam).toContain(':db:quiver-prod-*')
     expect(iam).toContain(':db:quiver-test-*')
-    const roleFiles = [
-      sanitizeDir + 'iam.tf',
-      sanitizeDir + 'iam_operator.tf',
-      sanitizeDir + 'reaper.tf',
-      sanitizeDir + 'cluster.tf',
-      sanitizeDir + 'audit_table.tf',
-    ]
-    for (const file of roleFiles) {
-      const text = read(file)
-      expect(text).toContain('dynamodb:UpdateItem')
-      expect(text).toContain('dynamodb:DeleteItem')
-      expect(text).toContain('dynamodb:BatchWriteItem')
-    }
+    // Audit mutation is denied by the shared log-group document (auditLogTerraform.test.ts).
+    const everything = readdirSync(new URL(sanitizeDir, root))
+      .filter((name) => name.endsWith('.tf'))
+      .map((name) => read(sanitizeDir + name))
+      .join('\n')
+    expect(everything).not.toMatch(/dynamodb/i)
+    expect(existsSync(new URL(sanitizeDir + 'audit_table.tf', root))).toBe(false)
   })
 
   it('keeps every kms statement on the central key with ViaService, and PassRole on two roles', () => {

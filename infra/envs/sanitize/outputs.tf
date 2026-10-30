@@ -33,11 +33,6 @@ output "audit_log_group_name" {
   value       = aws_cloudwatch_log_group.audit.name
 }
 
-output "audit_table_name" {
-  description = "Audit table name."
-  value       = aws_dynamodb_table.audit.name
-}
-
 output "ecr_repository_url" {
   description = "Sanitize image repository URL."
   value       = module.ecr.repository_url

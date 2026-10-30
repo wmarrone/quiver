@@ -6,7 +6,6 @@ import {
 } from '@aws-sdk/client-rds'
 import { mockClient } from 'aws-sdk-client-mock'
 import { describe, expect, it } from 'vitest'
-import { buildAuditRun } from './audit/auditRow.js'
 import { delay } from './isolate/clonePassword.js'
 import { checkProvenance } from './isolate/provenanceGate.js'
 import { isExpiredClone } from './isolate/reaper.js'
@@ -54,24 +53,6 @@ describe('remaining branches', () => {
     expect(generateRunId(new Date('2026-10-28T00:00:00Z'), Buffer.from('abcd1234', 'hex'))).toBe(
       '20261028-abcd1234',
     )
-    expect(() =>
-      buildAuditRun({
-        runId: '20261028-abcd1234',
-        operatorArn: 'arn:aws:iam::1:role/sanitize-operator',
-        cloneKind: 'clone',
-        asOf: '2026-10-28T00:00:00.000Z',
-        mapVersion: 5,
-        mapSha256: 'ab',
-        sanitizerCommit: 'b'.repeat(40),
-        censusEdition: '2020 Census',
-        censusSha256: 'c'.repeat(64),
-        smoke: 'pass',
-        jsonWalkMs: 0,
-        packKey: null,
-        packSha256: null,
-        pepper: 'p',
-      }),
-    ).toThrow(/64 hex/)
     const rds = mockClient(RDSClient)
     rds.reset()
     rds.on(DescribeDBClustersCommand).resolves({ DBClusters: [{ DBClusterMembers: [{}] }] })

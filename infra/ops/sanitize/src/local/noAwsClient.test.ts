@@ -38,11 +38,20 @@ vi.mock('@aws-sdk/client-secrets-manager', async (original) => ({
     }
   },
 }))
-vi.mock('@aws-sdk/client-dynamodb', async (original) => ({
+vi.mock('@aws-sdk/client-cloudwatch-logs', async (original) => ({
   ...(await original<object>()),
-  DynamoDBClient: class {
+  CloudWatchLogsClient: class {
     constructor() {
-      throw new Error('AWS client constructed: DynamoDB')
+      throw new Error('AWS client constructed: CloudWatch Logs')
+    }
+  },
+}))
+
+vi.mock('@aws-sdk/client-sts', async (original) => ({
+  ...(await original<object>()),
+  STSClient: class {
+    constructor() {
+      throw new Error('AWS client constructed: STS')
     }
   },
 }))

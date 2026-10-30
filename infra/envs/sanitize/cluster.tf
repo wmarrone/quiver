@@ -66,17 +66,6 @@ data "aws_iam_policy_document" "execution" {
       ]
     }
   }
-
-  statement {
-    sid    = "DenyAuditMutation"
-    effect = "Deny"
-    actions = [
-      "dynamodb:UpdateItem",
-      "dynamodb:DeleteItem",
-      "dynamodb:BatchWriteItem",
-    ]
-    resources = [local.audit_table_arn]
-  }
 }
 
 resource "aws_iam_role_policy" "execution" {
@@ -145,7 +134,6 @@ resource "aws_ecs_task_definition" "sanitize" {
 
       environment = [
         { name = "SANITIZE_PEPPER_SECRET_ID", value = local.pepper_secret_name },
-        { name = "SANITIZE_AUDIT_TABLE", value = local.audit_table_name },
         { name = "SANITIZE_AUDIT_LOG_GROUP", value = aws_cloudwatch_log_group.audit.name },
         { name = "SANITIZE_DISTRIBUTION_BUCKET", value = local.distribution_bucket },
         { name = "SANITIZE_CLONE_SECURITY_GROUP_ID", value = aws_security_group.clone.id },

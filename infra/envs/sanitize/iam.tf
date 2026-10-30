@@ -206,13 +206,6 @@ data "aws_iam_policy_document" "job" {
     }
   }
 
-  statement {
-    sid       = "AuditAppendOnly"
-    effect    = "Allow"
-    actions   = ["dynamodb:PutItem"]
-    resources = [local.audit_table_arn]
-  }
-
   # The task writes only run records.
   statement {
     sid       = "AuditRunWrite"
@@ -269,17 +262,6 @@ data "aws_iam_policy_document" "job" {
     effect    = "Deny"
     actions   = ["rds-db:connect"]
     resources = ["arn:aws:rds-db:${local.aws_region}:${local.hipaa_account_id}:dbuser:*"]
-  }
-
-  statement {
-    sid    = "DenyAuditMutation"
-    effect = "Deny"
-    actions = [
-      "dynamodb:UpdateItem",
-      "dynamodb:DeleteItem",
-      "dynamodb:BatchWriteItem",
-    ]
-    resources = [local.audit_table_arn]
   }
 
   statement {

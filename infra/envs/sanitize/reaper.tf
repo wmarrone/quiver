@@ -77,17 +77,6 @@ data "aws_iam_policy_document" "reaper" {
       values   = ["ecs-tasks.amazonaws.com"]
     }
   }
-
-  statement {
-    sid    = "DenyAuditMutation"
-    effect = "Deny"
-    actions = [
-      "dynamodb:UpdateItem",
-      "dynamodb:DeleteItem",
-      "dynamodb:BatchWriteItem",
-    ]
-    resources = [local.audit_table_arn]
-  }
 }
 
 resource "aws_iam_role_policy" "reaper" {

@@ -97,13 +97,6 @@ data "aws_iam_policy_document" "operator" {
     }
   }
 
-  statement {
-    sid       = "AuditAppendOnly"
-    effect    = "Allow"
-    actions   = ["dynamodb:PutItem"]
-    resources = [local.audit_table_arn]
-  }
-
   # The operator writes only fetch records.
   statement {
     sid       = "AuditFetchWrite"
@@ -126,17 +119,6 @@ data "aws_iam_policy_document" "operator" {
       aws_s3_bucket.distribution.arn,
       "${aws_s3_bucket.distribution.arn}/*",
     ]
-  }
-
-  statement {
-    sid    = "DenyAuditMutation"
-    effect = "Deny"
-    actions = [
-      "dynamodb:UpdateItem",
-      "dynamodb:DeleteItem",
-      "dynamodb:BatchWriteItem",
-    ]
-    resources = [local.audit_table_arn]
   }
 
   # Same cluster:* pattern as the RdsDescribe allow (R8.7). This statement is a Deny.
