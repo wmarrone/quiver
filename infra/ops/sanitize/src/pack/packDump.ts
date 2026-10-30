@@ -43,7 +43,7 @@ export interface PackManifest {
   sha256: string
 }
 
-export type PackCloneKind = 'clone' | 'snapshot' | 'none'
+export type PackCloneKind = 'clone' | 'none'
 
 export interface MysqlDumpTarget {
   host: string

@@ -3,7 +3,6 @@ import type { DBCluster } from '@aws-sdk/client-rds'
 export interface ProvenanceInput {
   cluster: DBCluster
   runId: string
-  snapshotClusterId?: string
 }
 
 export interface ProvenanceOk {
@@ -22,16 +21,9 @@ function assertIdentifier(id: string): void {
   }
 }
 
-function assertCloneGroup(
-  cluster: DBCluster,
-  id: string,
-  snapshotClusterId: string | undefined,
-): void {
+function assertCloneGroup(cluster: DBCluster): void {
   const group = cluster.CloneGroupId
-  const snapshotOk = snapshotClusterId !== undefined && id === snapshotClusterId
-  if ((group === undefined || group.length === 0) && !snapshotOk) {
-    throw new Error('CloneGroupId is empty')
-  }
+  if (group === undefined || group.length === 0) throw new Error('CloneGroupId is empty')
 }
 
 function assertTags(cluster: DBCluster, runId: string): void {
@@ -44,8 +36,8 @@ function assertTags(cluster: DBCluster, runId: string): void {
 }
 
 /**
- * DescribeDBClusters gate. CloneGroupId is not an independent barrier: a snapshot
- * this run just created may have an empty group, and a source can share a group.
+ * DescribeDBClusters gate. CloneGroupId is not an independent barrier: a source can share a
+ * group. Identifier, tags, deletion protection and the single member are checked as well.
  * IAM: rds:DescribeDBClusters on cluster:* (read-only, R8.7). No Resource "*".
  */
 export function checkProvenance(input: ProvenanceInput): ProvenanceOk {
@@ -54,7 +46,7 @@ export function checkProvenance(input: ProvenanceInput): ProvenanceOk {
   if (input.cluster.DeletionProtection !== false)
     throw new Error('DeletionProtection must be false')
   assertTags(input.cluster, input.runId)
-  assertCloneGroup(input.cluster, id, input.snapshotClusterId)
+  assertCloneGroup(input.cluster)
   const members = input.cluster.DBClusterMembers ?? []
   if (members.length !== 1) throw new Error('clone must have exactly one instance')
   const instanceId = members[0]?.DBInstanceIdentifier

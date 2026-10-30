@@ -1,7 +1,6 @@
 import { dirname, join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { CloudWatchLogsClient } from '@aws-sdk/client-cloudwatch-logs'
-import { DynamoDBClient } from '@aws-sdk/client-dynamodb'
 import { ECSClient } from '@aws-sdk/client-ecs'
 import { RDSClient } from '@aws-sdk/client-rds'
 import { S3Client } from '@aws-sdk/client-s3'
@@ -13,6 +12,7 @@ import { readCensusDir } from './audit/census.js'
 import { connectMysql, mysqlTlsOptions } from './connectMysql.js'
 import { LOCAL_WARNING, transformLocal } from './local/transformLocal.js'
 import { fetchPack, fetchS3Client } from './fetch/fetchPack.js'
+import { readTaskIdentity } from './isolate/liveRuns.js'
 import { reapExpiredClones } from './isolate/reaper.js'
 import { readMysqldumpVersion } from './isolate/preflight.js'
 import { logInfo, logSafeError } from './log.js'
@@ -110,7 +110,8 @@ export async function run(argv: readonly string[]): Promise<void> {
   await runPipeline(
     {
       rds: new RDSClient({ region: 'us-east-2' }),
-      dynamo: new DynamoDBClient({ region: 'us-east-2' }),
+      ecs: new ECSClient({ region: 'us-east-2' }),
+      taskIdentity: () => readTaskIdentity(),
       audit: createAuditSink({
         client: new CloudWatchLogsClient({ region: 'us-east-2' }),
         group: env('SANITIZE_AUDIT_LOG_GROUP'),
@@ -119,7 +120,6 @@ export async function run(argv: readonly string[]): Promise<void> {
       s3: new S3Client({ region: 'us-east-2' }),
       connect: (target) =>
         connectMysql({ host: target.host, user, password: target.password, database }),
-      lockTable: env('SANITIZE_LOCK_TABLE'),
       pepperSecretId: env('SANITIZE_PEPPER_SECRET_ID'),
       mapPath: envOr('SANITIZE_MAP_PATH', join(packageRoot(), 'classification-map.yaml')),
       determinationPath: envOr(

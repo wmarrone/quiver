@@ -28,11 +28,6 @@ output "distribution_bucket_name" {
   value       = aws_s3_bucket.distribution.id
 }
 
-output "lock_table_name" {
-  description = "Lock table name."
-  value       = aws_dynamodb_table.lock.name
-}
-
 output "audit_log_group_name" {
   description = "Audit log group. This is SANITIZE_AUDIT_LOG_GROUP."
   value       = aws_cloudwatch_log_group.audit.name

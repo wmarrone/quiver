@@ -7,7 +7,7 @@ import {
 import { purposeCheck } from './purposeCheck.js'
 
 export type AuditSmoke = 'pass' | 'fail' | 'not_run'
-export type CloneKind = 'clone' | 'snapshot'
+export type CloneKind = 'clone'
 export type RunOutcome = 'success' | 'failed' | 'aborted'
 export type TeardownResult = 'ok' | 'failed' | 'none'
 export type FetchOutcome = 'downloaded' | 'refused' | 'failed'

@@ -43,16 +43,12 @@ data "aws_iam_policy_document" "job" {
   }
 
   statement {
-    sid    = "RdsRestoreSource"
-    effect = "Allow"
-    actions = [
-      "rds:RestoreDBClusterToPointInTime",
-      "rds:RestoreDBClusterFromSnapshot",
-    ]
+    sid     = "RdsRestoreSource"
+    effect  = "Allow"
+    actions = ["rds:RestoreDBClusterToPointInTime"]
     resources = [
       "${local.rds_arn}:cluster:quiver-prod-aurora",
       "${local.rds_arn}:cluster:${local.name_prefix}-*",
-      "${local.rds_arn}:cluster-snapshot:rds:quiver-prod-aurora-*",
       "${local.rds_arn}:subgrp:quiver-prod-aurora",
       "${local.rds_arn}:cluster-pg:quiver-prod-*",
       "${local.rds_arn}:pg:quiver-prod-*",
@@ -122,13 +118,6 @@ data "aws_iam_policy_document" "job" {
       variable = "aws:ResourceTag/quiver:sanitize-clone"
       values   = ["true"]
     }
-  }
-
-  statement {
-    sid       = "RdsDescribeSnapshots"
-    effect    = "Allow"
-    actions   = ["rds:DescribeDBClusterSnapshots"]
-    resources = ["${local.rds_arn}:cluster-snapshot:rds:quiver-prod-aurora-*"]
   }
 
   statement {
@@ -202,15 +191,19 @@ data "aws_iam_policy_document" "job" {
     }
   }
 
+  # R8.7: ecs:ListTasks has no resource type that names a cluster, so the
+  # cluster is the condition. Read-only.
   statement {
-    sid    = "LockTable"
-    effect = "Allow"
-    actions = [
-      "dynamodb:PutItem",
-      "dynamodb:GetItem",
-      "dynamodb:DeleteItem",
-    ]
-    resources = [local.lock_table_arn]
+    sid       = "EcsListRunTasks"
+    effect    = "Allow"
+    actions   = ["ecs:ListTasks"]
+    resources = ["*"]
+
+    condition {
+      test     = "ArnEquals"
+      variable = "ecs:cluster"
+      values   = [aws_ecs_cluster.sanitize.arn]
+    }
   }
 
   statement {

@@ -10,12 +10,10 @@ locals {
   central_cmk_arn = "arn:aws:kms:us-east-2:828078129782:key/fb8d1c16-5cb7-4011-9552-438fc51f0d9b"
 
   pepper_secret_name   = "quiver-sanitize/pepper"
-  lock_table_name      = "quiver-sanitize-lock"
   audit_table_name     = "quiver-sanitize-audit"
   audit_log_group_name = "/quiver/sanitize/audit"
   distribution_bucket  = "quiver-sanitize-packs-${local.hipaa_account_id}"
 
-  lock_table_arn  = "arn:aws:dynamodb:${local.aws_region}:${local.hipaa_account_id}:table/${local.lock_table_name}"
   audit_table_arn = "arn:aws:dynamodb:${local.aws_region}:${local.hipaa_account_id}:table/${local.audit_table_name}"
   rds_arn         = "arn:aws:rds:${local.aws_region}:${local.hipaa_account_id}"
 

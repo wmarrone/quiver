@@ -1,6 +1,6 @@
 import type { Readable } from 'node:stream'
 import { DescribeDBClustersCommand, type RDSClient } from '@aws-sdk/client-rds'
-import type { DynamoDBClient } from '@aws-sdk/client-dynamodb'
+import type { ECSClient } from '@aws-sdk/client-ecs'
 import type { S3Client } from '@aws-sdk/client-s3'
 import type { SecretsManagerClient } from '@aws-sdk/client-secrets-manager'
 import {
@@ -21,7 +21,7 @@ import {
 import { identityProbe } from './isolate/identityProbe.js'
 import { preflight } from './isolate/preflight.js'
 import { checkProvenance } from './isolate/provenanceGate.js'
-import { acquireLock, releaseLock } from './isolate/runLock.js'
+import { assertSoleRunTask, type TaskIdentity } from './isolate/liveRuns.js'
 import { teardownClone } from './isolate/teardown.js'
 import { logInfo, logSafeError } from './log.js'
 import { SmokeFailure } from './smoke/smokeFailure.js'
@@ -34,13 +34,14 @@ export type { PipelineConn } from './sanitizeConnection.js'
 
 export interface RunEnv {
   rds: RDSClient
-  dynamo: DynamoDBClient
+  ecs: ECSClient
+  /** This task's own ARN and cluster, from the container metadata. Throws if unreadable. */
+  taskIdentity: () => Promise<TaskIdentity>
   secrets: SecretsManagerClient
   s3: S3Client
   /** One JSON line per run event. A failed start write stops the run before the clone call. */
   audit: AuditSink
   connect: (target: { host: string; password: string }) => Promise<PipelineConn>
-  lockTable: string
   pepperSecretId: string
   mapPath: string
   determinationPath: string
@@ -152,6 +153,7 @@ async function executeRun(
   state: RunState,
   asOf: Date,
 ): Promise<void> {
+  await assertSoleRunTask(env.ecs, await env.taskIdentity())
   const isolated = await isolateCluster({
     rds: env.rds,
     runId: input.runId,
@@ -159,17 +161,14 @@ async function executeRun(
     securityGroupId: env.securityGroupId,
     subnetGroupName: env.subnetGroupName,
     sleep: env.sleep,
-    onCluster: (clusterId, kind) => {
+    onCluster: (clusterId) => {
       state.cloneId = clusterId
-      state.cloneKind = kind
     },
   })
   state.cloneId = isolated.clusterId
-  state.cloneKind = isolated.kind
   const gate = checkProvenance({
     cluster: await describedCluster(env.rds, isolated.clusterId),
     runId: input.runId,
-    snapshotClusterId: isolated.kind === 'snapshot' ? isolated.clusterId : undefined,
   })
   if (input.stopAfter === 'gate') return
   const password = await rotateMasterPassword(env.rds, gate.clusterId, env.sleep)
@@ -236,11 +235,6 @@ async function finishRun(
   state.finished = true
   const teardown = await tearDown(env, state)
   try {
-    await releaseLock(env.dynamo, env.lockTable, input.runId)
-  } catch (error) {
-    logInfo('lock release failed', { error: errorName(error) })
-  }
-  try {
     await env.audit.write(
       `run/${input.runId}`,
       buildRunFinal({
@@ -295,7 +289,6 @@ export async function runPipeline(env: RunEnv, input: RunInput): Promise<void> {
     mysqldumpVersion: env.mysqldumpVersion,
   })
   const state = freshState(loaded)
-  await acquireLock(env.dynamo, env.lockTable, input.runId, asOf.getTime())
   const stopWatching = watchTerminate(env, input, state, asOf)
   let thrown: unknown
   let cleanup: Cleanup = { teardownFailed: false, auditFailed: false }

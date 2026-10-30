@@ -1,9 +1,7 @@
 import {
   CreateDBInstanceCommand,
-  DescribeDBClusterSnapshotsCommand,
   DescribeDBClustersCommand,
   DescribeDBInstancesCommand,
-  RestoreDBClusterFromSnapshotCommand,
   RestoreDBClusterToPointInTimeCommand,
   type DBCluster,
   type RDSClient,
@@ -11,7 +9,6 @@ import {
 } from '@aws-sdk/client-rds'
 import { logSafeError } from '../log.js'
 import { delay } from './clonePassword.js'
-import { teardownClone } from './teardown.js'
 
 export const SOURCE_CLUSTER_ID = 'quiver-prod-aurora'
 
@@ -24,7 +21,6 @@ export function sourceClusterFromEnv(value = process.env.SANITIZE_SOURCE_CLUSTER
 /** Prod Aurora module names: `${name_prefix}-aurora-cluster` and `-aurora-instance`. */
 export const SOURCE_CLUSTER_PARAMETER_GROUP = 'quiver-prod-aurora-cluster'
 export const SOURCE_INSTANCE_PARAMETER_GROUP = 'quiver-prod-aurora-instance'
-export const SANITIZE_CLUSTER_LIMIT = 15
 const INSTANCE_CLASS = 'db.r6g.large'
 
 export function cloneTags(runId: string, ttl: string): Tag[] {
@@ -53,26 +49,26 @@ export async function listSanitizeClusters(rds: RDSClient): Promise<DBCluster[]>
   return found
 }
 
-async function assertCapacity(rds: RDSClient): Promise<void> {
+/**
+ * One clone at a time. Any `quiver-sanitize-*` cluster blocks a new one, so a run never stacks on
+ * a clone another run left behind. The reaper deletes an expired clone within the hour.
+ */
+async function assertNoSanitizeCluster(rds: RDSClient): Promise<void> {
   const existing = await listSanitizeClusters(rds)
-  if (existing.length >= SANITIZE_CLUSTER_LIMIT) {
-    throw new Error('refusing to create a 16th sanitize cluster')
+  const blocking = existing[0]?.DBClusterIdentifier
+  if (blocking) {
+    throw new Error(
+      `refusing to start: ${blocking} still exists. The reaper deletes an expired clone within the hour.`,
+    )
   }
 }
 
-async function latestSnapshotId(rds: RDSClient, sourceId: string): Promise<string> {
-  const out = await rds.send(
-    new DescribeDBClusterSnapshotsCommand({
-      DBClusterIdentifier: sourceId,
-      SnapshotType: 'automated',
-    }),
-  )
-  const snaps = [...(out.DBClusterSnapshots ?? [])].sort((a, b) => {
-    return (b.SnapshotCreateTime?.getTime() ?? 0) - (a.SnapshotCreateTime?.getTime() ?? 0)
-  })
-  const id = snaps[0]?.DBClusterSnapshotIdentifier
-  if (!id) throw new Error('no automated snapshot for the source cluster')
-  return id
+/** Copy-on-write was refused and there is no fallback. Named so the failure is not mistaken for a code bug. */
+export class CopyOnWriteUnavailableError extends Error {
+  override name = 'CopyOnWriteUnavailableError'
+  constructor() {
+    super('copy-on-write restore is unavailable and no snapshot fallback is enabled')
+  }
 }
 
 const POINT_IN_TIME_UNAVAILABLE = new Set([
@@ -118,13 +114,12 @@ export interface IsolateInput {
   subnetGroupName: string
   sourceClusterId?: string
   sleep?: (ms: number) => Promise<void>
-  onCluster?: (clusterId: string, kind: 'clone' | 'snapshot') => void
+  onCluster?: (clusterId: string) => void
 }
 
 export interface IsolatedCluster {
   clusterId: string
   instanceId: string
-  kind: 'clone' | 'snapshot'
 }
 
 function instanceIdFor(clusterId: string): string {
@@ -143,23 +138,6 @@ async function restoreCopyOnWrite(
       DBClusterIdentifier: clusterId,
       RestoreType: 'copy-on-write',
       UseLatestRestorableTime: true,
-      DeletionProtection: false,
-      VpcSecurityGroupIds: [input.securityGroupId],
-      DBSubnetGroupName: input.subnetGroupName,
-      DBClusterParameterGroupName: SOURCE_CLUSTER_PARAMETER_GROUP,
-      Tags: tags,
-    }),
-  )
-}
-
-async function restoreSnapshot(input: IsolateInput, clusterId: string, tags: Tag[]): Promise<void> {
-  const source = input.sourceClusterId ?? sourceClusterFromEnv()
-  const snapshotId = await latestSnapshotId(input.rds, source)
-  await input.rds.send(
-    new RestoreDBClusterFromSnapshotCommand({
-      SnapshotIdentifier: snapshotId,
-      DBClusterIdentifier: clusterId,
-      Engine: 'aurora-mysql',
       DeletionProtection: false,
       VpcSecurityGroupIds: [input.securityGroupId],
       DBSubnetGroupName: input.subnetGroupName,
@@ -189,35 +167,26 @@ async function createInstance(
 }
 
 /**
- * Copy-on-write restore from quiver-prod-aurora, or the latest automated snapshot.
- * One db.r6g.large, public access off. IAM: RdsRestoreSource, RdsCreateInstance,
- * RdsDescribeSnapshots. KmsKeyId is not set; the clone keeps the source CMK
- * (kms:CreateGrant with kms:ViaService rds, no key id in code).
+ * Copy-on-write restore from quiver-prod-aurora. One db.r6g.large, public access off. IAM:
+ * RdsRestoreSource, RdsCreateInstance. KmsKeyId is not set; the clone keeps the source CMK
+ * (kms:CreateGrant with kms:ViaService rds, no key id in code). If the restore is refused for a
+ * state or capacity reason the run stops with a named error and makes no other restore call.
  */
 export async function isolateCluster(input: IsolateInput): Promise<IsolatedCluster> {
-  await assertCapacity(input.rds)
+  await assertNoSanitizeCluster(input.rds)
   const clusterId = `quiver-sanitize-${input.runId}`
   const instanceId = instanceIdFor(clusterId)
   const tags = cloneTags(input.runId, ttlIso(input.asOf))
   const sleep = input.sleep ?? delay
-  let kind: 'clone' | 'snapshot' = 'clone'
-  input.onCluster?.(clusterId, kind)
+  input.onCluster?.(clusterId)
   try {
     await restoreCopyOnWrite(input, clusterId, tags)
   } catch (err) {
     if (!pointInTimeUnavailable(err)) throw err
-    await teardownClone(input.rds, clusterId)
-    kind = 'snapshot'
-    input.onCluster?.(clusterId, kind)
-    logSafeError('clone restore failed, using snapshot', err, { clusterId })
-    try {
-      await restoreSnapshot(input, clusterId, tags)
-    } catch (snapshotErr) {
-      await teardownClone(input.rds, clusterId)
-      throw snapshotErr
-    }
+    logSafeError('copy-on-write restore failed', err, { clusterId })
+    throw new CopyOnWriteUnavailableError()
   }
   await createInstance(input, clusterId, instanceId, tags)
   await waitAvailable(input.rds, clusterId, instanceId, sleep)
-  return { clusterId, instanceId, kind }
+  return { clusterId, instanceId }
 }

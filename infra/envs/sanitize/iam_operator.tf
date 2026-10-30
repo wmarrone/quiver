@@ -39,6 +39,21 @@ data "aws_iam_policy_document" "operator" {
     }
   }
 
+  # R8.7: ecs:ListTasks has no resource type that names a cluster, so the
+  # cluster is the condition. Read-only.
+  statement {
+    sid       = "EcsListRunTasks"
+    effect    = "Allow"
+    actions   = ["ecs:ListTasks"]
+    resources = ["*"]
+
+    condition {
+      test     = "ArnEquals"
+      variable = "ecs:cluster"
+      values   = [aws_ecs_cluster.sanitize.arn]
+    }
+  }
+
   statement {
     sid     = "PassTaskRoles"
     effect  = "Allow"

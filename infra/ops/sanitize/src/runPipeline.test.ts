@@ -1,4 +1,4 @@
-import { DeleteItemCommand, DynamoDBClient, PutItemCommand } from '@aws-sdk/client-dynamodb'
+import { ECSClient, ListTasksCommand } from '@aws-sdk/client-ecs'
 import {
   CreateDBInstanceCommand,
   DeleteDBClusterCommand,
@@ -41,7 +41,7 @@ function cloneBody() {
 describe('runPipeline stop-after gate (QVR-19-AC46)', () => {
   it('does not change the master password when the run stops at the gate', async () => {
     const rds = mockClient(RDSClient)
-    const dynamo = mockClient(DynamoDBClient)
+    const ecs = mockClient(ECSClient)
     let described = 0
     rds.on(DescribeDBClustersCommand).callsFake(() => {
       described += 1
@@ -54,16 +54,19 @@ describe('runPipeline stop-after gate (QVR-19-AC46)', () => {
     rds.on(CreateDBInstanceCommand).resolves({})
     rds.on(DeleteDBInstanceCommand).resolves({})
     rds.on(DeleteDBClusterCommand).resolves({})
-    dynamo.on(PutItemCommand).resolves({})
+    ecs.on(ListTasksCommand).resolves({ taskArns: ['arn:aws:ecs:us-east-2:1:task/c/self'] })
     const hex64 = 'a'.repeat(64)
     await runPipeline(
       {
         rds: new RDSClient({}),
-        dynamo: new DynamoDBClient({}),
+        ecs: new ECSClient({}),
+        taskIdentity: async () => ({
+          cluster: 'quiver-sanitize',
+          taskArn: 'arn:aws:ecs:us-east-2:1:task/c/self',
+        }),
         secrets: new SecretsManagerClient({}),
         s3: new S3Client({}),
         connect: () => Promise.reject(new Error('connect must not run')),
-        lockTable: 'quiver-sanitize-lock',
         audit: { write: async (stream, line) => void fixtureAudit.push({ stream, line }) },
         pepperSecretId: 'sanitize-pepper',
         mapPath,
@@ -124,9 +127,11 @@ describe('runPipeline stop-after gate (QVR-19-AC46)', () => {
     ).toBe(true)
   })
 
-  it('covers snapshot provenance, a missing describe, and a non-error failure', async () => {
+  it('covers an unavailable copy-on-write, a missing describe, and a non-error failure', async () => {
+    await expect(
+      runWritableFixture('row', undefined, undefined, { mode: 'unavailable' }),
+    ).rejects.toMatchObject({ name: 'CopyOnWriteUnavailableError' })
     await runWritableFixture('row', undefined, undefined, {
-      mode: 'snapshot',
       omitAsOf: true,
       omitPopulations: true,
     })
@@ -139,7 +144,7 @@ describe('runPipeline stop-after gate (QVR-19-AC46)', () => {
     ).rejects.toBe('boom')
   })
 
-  it('rejects a truncated dump and still tears down, unlocks, and audits (QVR-20-AC9)', async () => {
+  it('rejects a truncated dump and still tears down and audits (QVR-20-AC9)', async () => {
     const keys: string[] = []
     const failed = runWritableFixture('row', undefined, undefined, {
       onPackKey: (key) => keys.push(key),
@@ -152,7 +157,6 @@ describe('runPipeline stop-after gate (QVR-19-AC46)', () => {
     await expect(failed).rejects.toThrow(/mysqldump exited 1/)
     expect(keys.some((key) => key.endsWith('.manifest.json'))).toBe(false)
     expect(fixtureClients.rds?.commandCalls(DeleteDBClusterCommand).length ?? 0).toBeGreaterThan(0)
-    expect(fixtureClients.dynamo?.commandCalls(DeleteItemCommand).length ?? 0).toBeGreaterThan(0)
     expect(fixtureAudit.map((entry) => entry.line.event)).toEqual(['run.start', 'run.final'])
     expect(fixtureAudit[1]?.line).toMatchObject({ outcome: 'failed', pack_sha256: null })
   })
@@ -176,11 +180,9 @@ describe('runPipeline stop-after gate (QVR-19-AC46)', () => {
       process.stdout.write = write
     }
     expect(fixtureClients.rds?.commandCalls(DeleteDBClusterCommand).length ?? 0).toBeGreaterThan(0)
-    expect(fixtureClients.dynamo?.commandCalls(DeleteItemCommand).length ?? 0).toBeGreaterThan(0)
     expect(lines.join('')).not.toContain('patient@example.com')
     await expect(
       runWritableFixture('row', 'gate', undefined, { teardownFail: true }),
     ).rejects.toThrow(/clone teardown failed/)
-    expect(fixtureClients.dynamo?.commandCalls(DeleteItemCommand).length ?? 0).toBeGreaterThan(0)
   })
 })

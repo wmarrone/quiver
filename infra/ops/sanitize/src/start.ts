@@ -1,5 +1,6 @@
 import { randomBytes } from 'node:crypto'
 import { RunTaskCommand, type ECSClient } from '@aws-sdk/client-ecs'
+import { assertNoLiveRun, RUN_STARTED_BY } from './isolate/liveRuns.js'
 import { assertRunId } from './isolate/preflight.js'
 import { logInfo } from './log.js'
 
@@ -24,12 +25,14 @@ export interface StartInput {
 }
 
 export async function startRun(input: StartInput): Promise<{ runId: string; taskArn: string }> {
+  await assertNoLiveRun(input.ecs, input.cluster)
   const runId = generateRunId(input.now)
   const started = await input.ecs.send(
     new RunTaskCommand({
       cluster: input.cluster,
       taskDefinition: input.taskDefinition,
       launchType: 'FARGATE',
+      startedBy: RUN_STARTED_BY,
       networkConfiguration: {
         awsvpcConfiguration: {
           subnets: [...input.subnets],

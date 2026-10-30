@@ -2,17 +2,15 @@ import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Readable } from 'node:stream'
-import { DeleteItemCommand, DynamoDBClient, PutItemCommand } from '@aws-sdk/client-dynamodb'
+import { ECSClient, ListTasksCommand } from '@aws-sdk/client-ecs'
 import {
   CreateDBInstanceCommand,
   DeleteDBClusterCommand,
   DeleteDBInstanceCommand,
-  DescribeDBClusterSnapshotsCommand,
   DescribeDBClustersCommand,
   DescribeDBInstancesCommand,
   ModifyDBClusterCommand,
   RDSClient,
-  RestoreDBClusterFromSnapshotCommand,
   RestoreDBClusterToPointInTimeCommand,
 } from '@aws-sdk/client-rds'
 import { S3Client } from '@aws-sdk/client-s3'
@@ -266,6 +264,8 @@ export interface FixtureRun {
   params: unknown[][]
 }
 
+export const FIXTURE_TASK_ARN = 'arn:aws:ecs:us-east-2:1:task/quiver-sanitize/self'
+
 export interface FixtureAuditLine {
   stream: string
   line: Record<string, unknown>
@@ -292,21 +292,21 @@ function recordingSink(opts: FixtureOpts): AuditSink {
 
 export const fixtureClients: {
   rds: ReturnType<typeof mockClient> | null
-  dynamo: ReturnType<typeof mockClient> | null
-} = { rds: null, dynamo: null }
+  ecs: ReturnType<typeof mockClient> | null
+} = { rds: null, ecs: null }
 
 function wireMocks(
   runId: string,
-  mode: 'clone' | 'snapshot' | 'missing' = 'clone',
+  mode: 'clone' | 'unavailable' | 'missing' = 'clone',
   opts: FixtureOpts = {},
 ): void {
   const rds = mockClient(RDSClient)
-  const dynamo = mockClient(DynamoDBClient)
+  const ecs = mockClient(ECSClient)
   const secrets = mockClient(SecretsManagerClient)
   fixtureClients.rds = rds
-  fixtureClients.dynamo = dynamo
+  fixtureClients.ecs = ecs
   rds.reset()
-  dynamo.reset()
+  ecs.reset()
   secrets.reset()
   let identified = 0
   rds.on(DescribeDBClustersCommand).callsFake((input) => {
@@ -331,19 +331,10 @@ function wireMocks(
     }
   })
   rds.on(DescribeDBInstancesCommand).resolves({ DBInstances: [{ DBInstanceStatus: 'available' }] })
-  if (mode === 'snapshot') {
+  if (mode === 'unavailable') {
     const unavailable = new Error('point in time unavailable')
     unavailable.name = 'InvalidDBClusterStateFault'
     rds.on(RestoreDBClusterToPointInTimeCommand).rejects(unavailable)
-    rds.on(DescribeDBClusterSnapshotsCommand).resolves({
-      DBClusterSnapshots: [
-        {
-          DBClusterSnapshotIdentifier: 'snap-1',
-          SnapshotCreateTime: new Date('2026-10-01T00:00:00Z'),
-        },
-      ],
-    })
-    rds.on(RestoreDBClusterFromSnapshotCommand).resolves({})
   } else rds.on(RestoreDBClusterToPointInTimeCommand).resolves({})
   rds.on(CreateDBInstanceCommand).resolves({})
   rds.on(DeleteDBInstanceCommand).resolves({})
@@ -354,15 +345,14 @@ function wireMocks(
     rds.on(DeleteDBClusterCommand).rejects(denied)
   }
   rds.on(ModifyDBClusterCommand).resolves({})
-  dynamo.on(PutItemCommand).resolves({})
-  dynamo.on(DeleteItemCommand).resolves({})
+  ecs.on(ListTasksCommand).resolves({ taskArns: [FIXTURE_TASK_ARN, ...(opts.otherTasks ?? [])] })
   secrets.on(GetSecretValueCommand).resolves({ SecretString: 'pepper-fixture-value' })
 }
 
 export interface FixtureOpts {
   omitAsOf?: boolean
   omitPopulations?: boolean
-  mode?: 'clone' | 'snapshot' | 'missing'
+  mode?: 'clone' | 'unavailable' | 'missing'
   connectThrow?: unknown
   spawnDump?: DumpSpawn
   onPackKey?: (key: string) => void
@@ -371,6 +361,10 @@ export interface FixtureOpts {
   auditFail?: boolean
   /** The start audit line cannot be written. */
   auditStartFail?: boolean
+  /** Other run tasks the cluster reports as live. */
+  otherTasks?: string[]
+  /** The task metadata cannot be read. */
+  metadataFail?: boolean
   onTerminate?: RunEnv['onTerminate']
   exit?: RunEnv['exit']
   /** Called when the run opens its connection to the clone. */
@@ -391,7 +385,11 @@ export async function runWritableFixture(
   const params: unknown[][] = []
   const env: RunEnv = {
     rds: new RDSClient({}),
-    dynamo: new DynamoDBClient({}),
+    ecs: new ECSClient({}),
+    taskIdentity: async () => {
+      if (opts.metadataFail) throw new Error('cannot read the ECS task metadata; refusing to run')
+      return { cluster: 'quiver-sanitize', taskArn: FIXTURE_TASK_ARN }
+    },
     secrets: new SecretsManagerClient({}),
     s3: new S3Client({}),
     connect: async () => {
@@ -412,7 +410,6 @@ export async function runWritableFixture(
         streamQuery: async function* streamQuery() {},
       }
     },
-    lockTable: 'quiver-sanitize-lock',
     audit: recordingSink(opts),
     pepperSecretId: 'sanitize-pepper',
     mapPath: paths.mapPath,

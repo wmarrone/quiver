@@ -50,7 +50,6 @@ describe('sanitize terraform contents (QVR-19-AC19, QVR-20-AC3, QVR-20-AC4)', ()
       'reaper.tf',
       'distribution.tf',
       'audit_table.tf',
-      'lock_table.tf',
       'pepper_secret.tf',
     ]
     for (const name of names) {
@@ -136,11 +135,11 @@ describe('sanitize IAM contents (QVR-19-AC38)', () => {
   const blocks = statementBlocks(iam)
 
   it('splits the three RDS writes onto one tag condition each', () => {
-    expect(blocks.get('RdsRestoreSource')).toContain('rds:RestoreDBClusterFromSnapshot')
+    expect(blocks.get('RdsRestoreSource')).toContain('rds:RestoreDBClusterToPointInTime')
+    expect(blocks.get('RdsRestoreSource')).not.toContain('FromSnapshot')
     expect(tagKinds(blocks.get('RdsRestoreSource') ?? '')).toEqual(['request'])
     expect(tagKinds(blocks.get('RdsCreateInstance') ?? '')).toEqual(['request'])
     expect(tagKinds(blocks.get('RdsCloneModifyDelete') ?? '')).toEqual(['resource'])
-    expect(tagKinds(blocks.get('RdsDescribeSnapshots') ?? '')).toEqual([])
     expect(tagKinds(blocks.get('RdsTagClone') ?? '')).toEqual(['request'])
     expect(blocks.get('RdsDescribe')).toContain('cluster:*')
     for (const [sid, block] of blocks) {
@@ -206,11 +205,47 @@ describe('sanitize IAM contents (QVR-19-AC38)', () => {
     expect(backend).not.toContain('envs/dev/')
   })
 
-  it('allows Resource * only for the registered ECR auth token action', () => {
-    const starFiles = identityFiles.filter((file) => read(file).includes('resources = ["*"]'))
-    expect(starFiles).toEqual([sanitizeDir + 'cluster.tf'])
+  it('allows Resource * only for the registered ECR token and ListTasks actions', () => {
+    const star = (file: string) =>
+      [...statementBlocks(read(file))]
+        .filter(([, block]) => block.includes('resources = ["*"]'))
+        .map(([sid]) => sid)
+    expect(star(sanitizeDir + 'cluster.tf')).toEqual(['EcrAuthToken'])
+    expect(star(sanitizeDir + 'iam.tf')).toEqual(['EcsListRunTasks'])
+    expect(star(sanitizeDir + 'iam_operator.tf')).toEqual(['EcsListRunTasks'])
+    expect(star(sanitizeDir + 'reaper.tf')).toEqual([])
     const token = statementBlocks(read(sanitizeDir + 'cluster.tf')).get('EcrAuthToken') ?? ''
     expect(token).toContain('ecr:GetAuthorizationToken')
-    expect(token).toContain('resources = ["*"]')
+  })
+
+  it.each(['iam.tf', 'iam_operator.tf'])(
+    'gives %s read-only ecs:ListTasks conditioned on the sanitize cluster (Q1)',
+    (file) => {
+      const list = statementBlocks(read(sanitizeDir + file)).get('EcsListRunTasks') ?? ''
+      expect(list).toContain('"ecs:ListTasks"')
+      expect(list.match(/actions\s*=\s*\[([^\]]*)\]/)?.[1].trim()).toBe('"ecs:ListTasks"')
+      expect(list).toContain('effect    = "Allow"')
+      expect(list).toContain('variable = "ecs:cluster"')
+      expect(list).toContain('aws_ecs_cluster.sanitize.arn')
+    },
+  )
+
+  it('has no run lock table and no snapshot restore (B4, B5)', () => {
+    expect(existsSync(new URL(sanitizeDir + 'lock_table.tf', root))).toBe(false)
+    const everything = readdirSync(new URL(sanitizeDir, root))
+      .filter((name) => name.endsWith('.tf'))
+      .map((name) => read(sanitizeDir + name))
+      .join('\n')
+    for (const gone of [
+      'LockTable',
+      'lock_table',
+      'SANITIZE_LOCK_TABLE',
+      'RestoreDBClusterFromSnapshot',
+      'DescribeDBClusterSnapshots',
+      'cluster-snapshot',
+      'RdsDescribeSnapshots',
+    ]) {
+      expect(everything, gone).not.toContain(gone)
+    }
   })
 })

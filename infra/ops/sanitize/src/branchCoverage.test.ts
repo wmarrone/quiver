@@ -112,13 +112,6 @@ describe('remaining branches', () => {
     expect(() =>
       checkProvenance({ cluster: { ...bare, CloneGroupId: '' }, runId: '20261028-abcd1234' }),
     ).toThrow(/CloneGroupId/)
-    expect(
-      checkProvenance({
-        cluster: { ...bare, CloneGroupId: '' },
-        runId: '20261028-abcd1234',
-        snapshotClusterId: bare.DBClusterIdentifier,
-      }).endpoint,
-    ).toBe('e')
     expect(() =>
       checkProvenance({ cluster: { ...bare, TagList: [] }, runId: '20261028-abcd1234' }),
     ).toThrow(/sanitize-clone/)
