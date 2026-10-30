@@ -147,6 +147,7 @@ resource "aws_ecs_task_definition" "sanitize" {
         { name = "SANITIZE_PEPPER_SECRET_ID", value = local.pepper_secret_name },
         { name = "SANITIZE_LOCK_TABLE", value = local.lock_table_name },
         { name = "SANITIZE_AUDIT_TABLE", value = local.audit_table_name },
+        { name = "SANITIZE_AUDIT_LOG_GROUP", value = aws_cloudwatch_log_group.audit.name },
         { name = "SANITIZE_DISTRIBUTION_BUCKET", value = local.distribution_bucket },
         { name = "SANITIZE_CLONE_SECURITY_GROUP_ID", value = aws_security_group.clone.id },
         { name = "SANITIZE_SOURCE_CLUSTER_ID", value = "quiver-prod-aurora" },

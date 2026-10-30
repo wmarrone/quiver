@@ -94,6 +94,15 @@ describe('audit log group (QVR-121 B2a, BH121-1/2, BH121P-1/2)', () => {
     },
   )
 
+  it('hands the task the group name and lets it tag the packs it uploads', () => {
+    expect(read(sanitizeDir + 'cluster.tf')).toMatch(
+      /SANITIZE_AUDIT_LOG_GROUP[^\n]*aws_cloudwatch_log_group\.audit\.name/,
+    )
+    const upload = statementBlocks(document('iam.tf', 'job')).get('PackUpload') ?? ''
+    expect(upload).toContain('s3:PutObjectTagging')
+    expect(upload).toContain('/packs/*')
+  })
+
   it('exports the group name for the task and the runbook', () => {
     expect(read(sanitizeDir + 'outputs.tf')).toContain('aws_cloudwatch_log_group.audit.name')
   })

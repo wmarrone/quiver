@@ -3,7 +3,15 @@ import { DescribeDBClustersCommand, type RDSClient } from '@aws-sdk/client-rds'
 import type { DynamoDBClient } from '@aws-sdk/client-dynamodb'
 import type { S3Client } from '@aws-sdk/client-s3'
 import type { SecretsManagerClient } from '@aws-sdk/client-secrets-manager'
-import { putAuditRun, type AuditSmoke, type CloneKind } from './audit/auditRow.js'
+import {
+  buildRunFinal,
+  buildRunStart,
+  type AuditSink,
+  type AuditSmoke,
+  type CloneKind,
+  type RunOutcome,
+  type TeardownResult,
+} from './audit/auditRecord.js'
 import { isolateCluster } from './isolate/cloneCluster.js'
 import {
   connectToDescribedEndpoint,
@@ -29,9 +37,10 @@ export interface RunEnv {
   dynamo: DynamoDBClient
   secrets: SecretsManagerClient
   s3: S3Client
+  /** One JSON line per run event. A failed start write stops the run before the clone call. */
+  audit: AuditSink
   connect: (target: { host: string; password: string }) => Promise<PipelineConn>
   lockTable: string
-  auditTable: string
   pepperSecretId: string
   mapPath: string
   determinationPath: string
@@ -50,6 +59,10 @@ export interface RunEnv {
   database: string
   dbUser: string
   sleep?: (ms: number) => Promise<void>
+  /** Registers a SIGTERM handler and returns its remover. Defaults to `process.once`. */
+  onTerminate?: (handler: () => void) => () => void
+  /** Called after the aborted line is written. Defaults to `process.exit`. */
+  exit?: (code: number) => void
 }
 
 export interface RunInput {
@@ -68,6 +81,7 @@ interface RunState {
   pepper: string
   mapVersion: number
   mapSha256: string
+  finished: boolean
 }
 
 async function describedCluster(rds: RDSClient, clusterId: string) {
@@ -128,6 +142,7 @@ function freshState(loaded: { map: { map_version: number }; mapSha256: string })
     pepper: 'pepper-not-loaded',
     mapVersion: loaded.map.map_version,
     mapSha256: loaded.mapSha256,
+    finished: false,
   }
 }
 
@@ -184,54 +199,91 @@ interface Cleanup {
   auditFailed: boolean
 }
 
+function runLine(env: RunEnv, input: RunInput, state: RunState, asOf: Date) {
+  return {
+    runId: input.runId,
+    operatorArn: env.operatorArn,
+    asOf: asOf.toISOString(),
+    mapVersion: state.mapVersion,
+    mapSha256: state.mapSha256,
+    sanitizerCommit: env.sanitizerCommit,
+    censusEdition: env.censusEdition,
+    censusSha256: env.censusSha256,
+    stopAfter: input.stopAfter ?? null,
+    pepper: state.pepper,
+  }
+}
+
+async function tearDown(env: RunEnv, state: RunState): Promise<TeardownResult> {
+  if (!state.cloneId) return 'none'
+  try {
+    await teardownClone(env.rds, state.cloneId)
+    return 'ok'
+  } catch (error) {
+    logInfo('clone teardown failed', { error: errorName(error) })
+    return 'failed'
+  }
+}
+
 async function finishRun(
   env: RunEnv,
   input: RunInput,
   state: RunState,
   asOf: Date,
+  outcome: RunOutcome,
 ): Promise<Cleanup> {
-  let teardownFailed = false
-  if (state.cloneId) {
-    try {
-      await teardownClone(env.rds, state.cloneId)
-    } catch (error) {
-      teardownFailed = true
-      logInfo('clone teardown failed', { error: errorName(error) })
-    }
-  }
+  if (state.finished) return { teardownFailed: false, auditFailed: false }
+  state.finished = true
+  const teardown = await tearDown(env, state)
   try {
     await releaseLock(env.dynamo, env.lockTable, input.runId)
   } catch (error) {
     logInfo('lock release failed', { error: errorName(error) })
   }
   try {
-    await putAuditRun(env.dynamo, env.auditTable, {
-      runId: input.runId,
-      operatorArn: env.operatorArn,
-      cloneKind: state.cloneKind,
-      asOf: asOf.toISOString(),
-      mapVersion: state.mapVersion,
-      mapSha256: state.mapSha256,
-      sanitizerCommit: env.sanitizerCommit,
-      censusEdition: env.censusEdition,
-      censusSha256: env.censusSha256,
-      smoke: state.smoke,
-      jsonWalkMs: state.jsonWalkMs,
-      packKey: state.packKey,
-      packSha256: state.packSha256,
-      pepper: state.pepper,
-    })
+    await env.audit.write(
+      `run/${input.runId}`,
+      buildRunFinal({
+        ...runLine(env, input, state, asOf),
+        outcome,
+        cloneKind: state.cloneKind,
+        smoke: state.smoke,
+        jsonWalkMs: state.jsonWalkMs,
+        packKey: state.packKey,
+        packSha256: state.packSha256,
+        teardown,
+      }),
+    )
   } catch (error) {
     logInfo('audit write failed', { error: errorName(error) })
-    return { teardownFailed, auditFailed: true }
+    return { teardownFailed: teardown === 'failed', auditFailed: true }
   }
-  return { teardownFailed, auditFailed: false }
+  return { teardownFailed: teardown === 'failed', auditFailed: false }
 }
 
 function rethrowCleanup(thrown: unknown, cleanup: Cleanup): void {
   if (thrown !== undefined) throw thrown
   if (cleanup.auditFailed) throw new Error('audit write failed')
   if (cleanup.teardownFailed) throw new Error('clone teardown failed')
+}
+
+/**
+ * A stopped task gets SIGTERM, then SIGKILL after the grace period. Write the aborted line and
+ * tear the clone down if the signal lets us. Delivery is best effort: a start line with no final
+ * line still means the run failed.
+ */
+function watchTerminate(env: RunEnv, input: RunInput, state: RunState, asOf: Date): () => void {
+  const register =
+    env.onTerminate ??
+    ((handler: () => void) => {
+      process.once('SIGTERM', handler)
+      return () => process.removeListener('SIGTERM', handler)
+    })
+  return register(() => {
+    void finishRun(env, input, state, asOf, 'aborted').finally(() =>
+      (env.exit ?? process.exit)(143),
+    )
+  })
 }
 
 export async function runPipeline(env: RunEnv, input: RunInput): Promise<void> {
@@ -244,15 +296,18 @@ export async function runPipeline(env: RunEnv, input: RunInput): Promise<void> {
   })
   const state = freshState(loaded)
   await acquireLock(env.dynamo, env.lockTable, input.runId, asOf.getTime())
+  const stopWatching = watchTerminate(env, input, state, asOf)
   let thrown: unknown
   let cleanup: Cleanup = { teardownFailed: false, auditFailed: false }
   try {
+    await env.audit.write(`run/${input.runId}`, buildRunStart(runLine(env, input, state, asOf)))
     await executeRun(env, input, state, asOf)
   } catch (error) {
     thrown = error
     noteFailure(state, error, input.runId)
   } finally {
-    cleanup = await finishRun(env, input, state, asOf)
+    stopWatching()
+    cleanup = await finishRun(env, input, state, asOf, thrown === undefined ? 'success' : 'failed')
   }
   rethrowCleanup(thrown, cleanup)
 }

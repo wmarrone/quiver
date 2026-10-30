@@ -17,7 +17,7 @@ import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
 import { runPipeline } from './runPipeline.js'
 import type { DumpStream } from './pack/packDump.js'
-import { fixtureClients, runWritableFixture } from './pipelineFixture.js'
+import { fixtureAudit, fixtureClients, runWritableFixture } from './pipelineFixture.js'
 
 const mapPath = fileURLToPath(new URL('../classification-map.yaml', import.meta.url))
 const determinationPath = fileURLToPath(new URL('../expert-determination.yaml', import.meta.url))
@@ -64,7 +64,7 @@ describe('runPipeline stop-after gate (QVR-19-AC46)', () => {
         s3: new S3Client({}),
         connect: () => Promise.reject(new Error('connect must not run')),
         lockTable: 'quiver-sanitize-lock',
-        auditTable: 'quiver-sanitize-audit',
+        audit: { write: async (stream, line) => void fixtureAudit.push({ stream, line }) },
         pepperSecretId: 'sanitize-pepper',
         mapPath,
         determinationPath,
@@ -85,7 +85,12 @@ describe('runPipeline stop-after gate (QVR-19-AC46)', () => {
     )
     expect(rds.commandCalls(ModifyDBClusterCommand)).toHaveLength(0)
     expect(rds.commandCalls(RestoreDBClusterToPointInTimeCommand)).toHaveLength(1)
-    expect(dynamo.commandCalls(PutItemCommand).length).toBeGreaterThan(0)
+    expect(fixtureAudit.map((entry) => entry.line.event)).toEqual(['run.start', 'run.final'])
+    expect(fixtureAudit[1]?.line).toMatchObject({
+      outcome: 'success',
+      stop_after: 'gate',
+      teardown: 'ok',
+    })
   })
 
   it('writes secrets, drops the trigger, and keeps generated columns out of SET', async () => {
@@ -148,7 +153,8 @@ describe('runPipeline stop-after gate (QVR-19-AC46)', () => {
     expect(keys.some((key) => key.endsWith('.manifest.json'))).toBe(false)
     expect(fixtureClients.rds?.commandCalls(DeleteDBClusterCommand).length ?? 0).toBeGreaterThan(0)
     expect(fixtureClients.dynamo?.commandCalls(DeleteItemCommand).length ?? 0).toBeGreaterThan(0)
-    expect(fixtureClients.dynamo?.commandCalls(PutItemCommand).length ?? 0).toBeGreaterThan(0)
+    expect(fixtureAudit.map((entry) => entry.line.event)).toEqual(['run.start', 'run.final'])
+    expect(fixtureAudit[1]?.line).toMatchObject({ outcome: 'failed', pack_sha256: null })
   })
 
   it('preserves the original error when teardown and the audit write fail', async () => {

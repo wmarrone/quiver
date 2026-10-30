@@ -18,6 +18,7 @@ import {
 import { S3Client } from '@aws-sdk/client-s3'
 import { GetSecretValueCommand, SecretsManagerClient } from '@aws-sdk/client-secrets-manager'
 import { mockClient } from 'aws-sdk-client-mock'
+import type { AuditSink } from './audit/auditRecord.js'
 import { sha256Hex } from './map/loadMap.js'
 import type { DumpSpawn } from './pack/packDump.js'
 import type { RunEnv } from './runPipeline.js'
@@ -265,6 +266,30 @@ export interface FixtureRun {
   params: unknown[][]
 }
 
+export interface FixtureAuditLine {
+  stream: string
+  line: Record<string, unknown>
+}
+
+/** Every audit line the last fixture run wrote, in order. */
+export const fixtureAudit: FixtureAuditLine[] = []
+
+function recordingSink(opts: FixtureOpts): AuditSink {
+  return {
+    write: async (stream, line) => {
+      const failing =
+        (opts.auditFail && line.event === 'run.final') ||
+        (opts.auditStartFail && line.event === 'run.start')
+      if (failing) {
+        const failed = new Error('patient@example.com')
+        failed.name = 'AccessDeniedException'
+        throw failed
+      }
+      fixtureAudit.push({ stream, line })
+    },
+  }
+}
+
 export const fixtureClients: {
   rds: ReturnType<typeof mockClient> | null
   dynamo: ReturnType<typeof mockClient> | null
@@ -329,14 +354,7 @@ function wireMocks(
     rds.on(DeleteDBClusterCommand).rejects(denied)
   }
   rds.on(ModifyDBClusterCommand).resolves({})
-  dynamo.on(PutItemCommand).callsFake((input: { TableName?: string }) => {
-    if (opts.auditFail && input.TableName === 'quiver-sanitize-audit') {
-      const failed = new Error('patient@example.com')
-      failed.name = 'ConditionalCheckFailedException'
-      return Promise.reject(failed)
-    }
-    return Promise.resolve({})
-  })
+  dynamo.on(PutItemCommand).resolves({})
   dynamo.on(DeleteItemCommand).resolves({})
   secrets.on(GetSecretValueCommand).resolves({ SecretString: 'pepper-fixture-value' })
 }
@@ -349,7 +367,14 @@ export interface FixtureOpts {
   spawnDump?: DumpSpawn
   onPackKey?: (key: string) => void
   teardownFail?: boolean
+  /** The final audit line cannot be written. */
   auditFail?: boolean
+  /** The start audit line cannot be written. */
+  auditStartFail?: boolean
+  onTerminate?: RunEnv['onTerminate']
+  exit?: RunEnv['exit']
+  /** Called when the run opens its connection to the clone. */
+  onConnect?: () => void
 }
 
 export async function runWritableFixture(
@@ -359,6 +384,7 @@ export async function runWritableFixture(
   opts: FixtureOpts = {},
 ): Promise<FixtureRun> {
   const runId = '20261028-abcd1234'
+  fixtureAudit.length = 0
   wireMocks(runId, opts.mode ?? 'clone', opts)
   const paths = writeFixtureDir()
   const sql: string[] = []
@@ -369,6 +395,7 @@ export async function runWritableFixture(
     secrets: new SecretsManagerClient({}),
     s3: new S3Client({}),
     connect: async () => {
+      opts.onConnect?.()
       if (opts.connectThrow !== undefined) throw opts.connectThrow
       return {
         host: 'clone.example.rds.amazonaws.com',
@@ -386,7 +413,7 @@ export async function runWritableFixture(
       }
     },
     lockTable: 'quiver-sanitize-lock',
-    auditTable: 'quiver-sanitize-audit',
+    audit: recordingSink(opts),
     pepperSecretId: 'sanitize-pepper',
     mapPath: paths.mapPath,
     determinationPath: paths.determinationPath,
@@ -403,6 +430,8 @@ export async function runWritableFixture(
     database: 'quiver_sanitize',
     dbUser: 'sanitize',
     sleep: async () => undefined,
+    onTerminate: opts.onTerminate,
+    exit: opts.exit,
     spawnDump: opts.spawnDump ?? (() => Readable.from(['CREATE TABLE t (id INT);\n'])),
     putBody: async (key, body) => {
       opts.onPackKey?.(key)

@@ -19,7 +19,7 @@ import { assertExpertGate } from './expertGate.js'
 import { definerStrip } from './definerStrip.js'
 import { mysqlDefaultsFile } from '../mysqlDefaults.js'
 import { s3PackKey, type PackSuffix } from './packNames.js'
-import { startUpload, uploadStream, type StartedUpload } from './uploadStream.js'
+import { startUpload, uploadStream, type ObjectTag, type StartedUpload } from './uploadStream.js'
 
 const STDERR_CAP = 4096
 
@@ -153,6 +153,21 @@ function s3Target(input: PackInput): { s3: S3Client; bucket: string; kmsKeyId: s
   return { s3, bucket, kmsKeyId }
 }
 
+/** Tags the pack and its manifest carry in the bucket: the run that made them and what it ran. */
+export function objectTags(input: PackInput): ObjectTag[] {
+  const tags: Record<string, string> = {
+    'run-id': input.runId,
+    'map-version': String(input.map.map_version),
+    'map-sha256': input.mapSha256,
+    commit: input.sanitizerCommit,
+    'clone-kind': input.cloneKind,
+    'as-of': input.asOf,
+    smoke: input.smoke,
+    source: input.source,
+  }
+  return Object.entries(tags).map(([Key, Value]) => ({ Key, Value }))
+}
+
 function beginUpload(input: PackInput, body: Readable, key: string): StartedUpload {
   if (input.putBody)
     return {
@@ -162,7 +177,7 @@ function beginUpload(input: PackInput, body: Readable, key: string): StartedUplo
       },
     }
   const target = s3Target(input)
-  return startUpload(target.s3, target.bucket, key, body, target.kmsKeyId)
+  return startUpload(target.s3, target.bucket, key, body, target.kmsKeyId, objectTags(input))
 }
 
 function openDump(spawn: DumpSpawn, args: string[], sources: Readable[]): Readable {
@@ -230,7 +245,7 @@ async function uploadManifest(
     return
   }
   const target = s3Target(input)
-  await uploadStream(target.s3, target.bucket, key, body, target.kmsKeyId)
+  await uploadStream(target.s3, target.bucket, key, body, target.kmsKeyId, objectTags(input))
 }
 
 /**

@@ -46,6 +46,7 @@ const env = {
   SANITIZE_OPERATOR_ARN: 'arn:aws:iam::1:role/sanitize-operator',
   SANITIZE_LOCK_TABLE: 'lock',
   SANITIZE_AUDIT_TABLE: 'audit',
+  SANITIZE_AUDIT_LOG_GROUP: 'audit-group',
   SANITIZE_PEPPER_SECRET_ID: 'pepper',
   SANITIZE_MAP_PATH: 'map.yaml',
   SANITIZE_DETERMINATION_PATH: 'expert.yaml',
