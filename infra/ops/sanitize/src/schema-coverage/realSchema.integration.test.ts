@@ -118,7 +118,7 @@ async function gateAndPack(): Promise<void> {
 
 function preimageEntries(entries: readonly MapEntry[]): MapEntry[] {
   // A migrated database is not a sanitized copy. The assert still reads every
-  // sampled id; shape checks run after a write pass, which this step does not do.
+  // sampled path; shape checks run after a write pass, which this step does not do.
   return entries.filter(
     (entry) =>
       entry.action === 'keep' &&
@@ -153,7 +153,8 @@ async function smokeMigrated(): Promise<void> {
       preimage,
       sampleLimit: 50,
     })
-    expect(captured.some((sql) => sql.includes('FROM `org`'))).toBe(true)
+    // Whole-column sampling is gone (QVR-121 B7). Kept JSON inner paths are still read by id.
+    expect(captured.some((sql) => sql.includes('JSON_EXTRACT'))).toBe(true)
     for (const table of NO_ID_TABLES) {
       expect(
         captured.some((sql) => sql.includes(`\`${table}\``)),

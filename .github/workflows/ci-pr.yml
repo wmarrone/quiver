@@ -232,9 +232,6 @@ jobs:
           node-version: '24'
           cache: 'pnpm'
       - run: pnpm install --frozen-lockfile
-      - name: Classification map is byte-identical to the signed one (QVR-121, temporary)
-        # QVR-121 must not alter the signed map. Remove this step in the last commit.
-        run: echo "f77d9cbebebd9e1d9e3cb9e4b608620fd7eaf6cd362fa95b566939a9903b0d87  infra/ops/sanitize/classification-map.yaml" | sha256sum --check
       - name: Install MySQL 8.0 client
         run: |
           sudo apt-get update
