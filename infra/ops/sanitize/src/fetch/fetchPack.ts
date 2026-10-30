@@ -118,7 +118,16 @@ async function downloadPack(deps: FetchDeps, runId: string, to: Targets): Promis
       yield chunk
     }
   }
-  await pipeline(out.Body as Readable, tee, sink)
+  // The file opens asynchronously. A failure must wait for the stream to close, or the open can
+  // finish after the caller removes the temp file and leave a partial pack behind.
+  const closed = new Promise<void>((resolve) => sink.once('close', () => resolve()))
+  try {
+    await pipeline(out.Body as Readable, tee, sink)
+  } catch (error) {
+    sink.destroy()
+    await closed
+    throw error
+  }
   return hash.digest('hex')
 }
 
