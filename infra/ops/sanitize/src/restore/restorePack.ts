@@ -7,12 +7,23 @@ import { spawn } from 'node:child_process'
 import { logInfo } from '../log.js'
 import type { SqlConn } from '../sqlConn.js'
 import { mysqlDefaultsFile } from '../mysqlDefaults.js'
-import { applyDevOperator, assertLocalHost } from './devOperator.js'
+import { assertLocalHost, isLocalHost } from '../localHost.js'
+import { tlsClientArgs } from '../pack/mysqldumpArgs.js'
+import { applyDevOperator } from './devOperator.js'
 
 export async function sha256File(path: string): Promise<string> {
   const hash = createHash('sha256')
   await pipeline(createReadStream(path), hash)
   return hash.digest('hex')
+}
+
+/** A restore to a named host must verify the server certificate. Loopback stays plain. */
+export function restoreTlsArgs(host: string, caPath = process.env.DB_SSL_CA_PATH): string[] {
+  if (isLocalHost(host)) return []
+  if (caPath == null || caPath.length === 0) {
+    throw new Error('restore to a non-local host needs DB_SSL_CA_PATH')
+  }
+  return tlsClientArgs(caPath, 'VERIFY_IDENTITY')
 }
 
 export async function importMysqlCli(
@@ -25,6 +36,7 @@ export async function importMysqlCli(
     database: string
   },
 ): Promise<void> {
+  const tlsArgs = restoreTlsArgs(target.host)
   const defaults = mysqlDefaultsFile(target.password)
   try {
     const child = spawn(
@@ -35,6 +47,7 @@ export async function importMysqlCli(
         target.host,
         '--port',
         String(target.port ?? 3306),
+        ...tlsArgs,
         '--user',
         target.user,
         target.database,

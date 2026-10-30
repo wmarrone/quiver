@@ -13,7 +13,8 @@ import { isExpiredClone } from './isolate/reaper.js'
 import { teardownClone } from './isolate/teardown.js'
 import { pushDefiner, createDefinerState, finishDefiner } from './pack/definerStrip.js'
 import { runWritableFixture } from './pipelineFixture.js'
-import { assertLocalHost, applyDevOperator } from './restore/devOperator.js'
+import { assertLocalHost } from './localHost.js'
+import { applyDevOperator } from './restore/devOperator.js'
 import { assertGuards } from './smoke/guardSmoke.js'
 import {
   assertPracticeWalk,
@@ -194,7 +195,7 @@ describe('remaining branches', () => {
     await expect(assertGuards(conn, map.entries)).rejects.toThrow(/smoke fail/)
     expect(collectAudiogramNumbers([{ frequencyHz: 1 }])).toEqual([1])
     expect(() => assertLocalHost('db.internal.example')).toThrow(/non-local/)
-    expect(() => assertLocalHost('/tmp/mysql.sock')).not.toThrow()
+    expect(() => assertLocalHost('/tmp/mysql.sock')).toThrow(/non-local/)
     await applyDevOperator(
       { host: '127.0.0.1', query: async () => [{ id: 1 }, { id: 2 }] },
       'a@b.example',

@@ -34,10 +34,16 @@ export function ignoreTables(map: MapFile, liveTables: readonly string[]): strin
   return [...deleteRowsTables(map), ...helperTables(liveTables)]
 }
 
-/** VERIFY_CA against the RDS global bundle. Empty when DB_SSL_CA_PATH is unset (local import). */
-export function tlsClientArgs(caPath = process.env.DB_SSL_CA_PATH): string[] {
+/**
+ * Verified TLS against the RDS global bundle. Empty when DB_SSL_CA_PATH is unset (local import).
+ * Dumps from the clone use VERIFY_CA; a restore to a named host uses VERIFY_IDENTITY.
+ */
+export function tlsClientArgs(
+  caPath = process.env.DB_SSL_CA_PATH,
+  mode: 'VERIFY_CA' | 'VERIFY_IDENTITY' = 'VERIFY_CA',
+): string[] {
   if (caPath == null || caPath.length === 0) return []
-  return ['--ssl-mode=VERIFY_CA', `--ssl-ca=${caPath}`]
+  return [`--ssl-mode=${mode}`, `--ssl-ca=${caPath}`]
 }
 
 export function pass1Args(database: string, ignored: readonly string[]): string[] {

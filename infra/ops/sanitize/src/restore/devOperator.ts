@@ -1,13 +1,6 @@
 import { logInfo } from '../log.js'
 import { asRow, type SqlConn } from '../sqlConn.js'
 
-const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1', '::1'])
-
-export function assertLocalHost(host: string): void {
-  if (LOCAL_HOSTS.has(host) || host.startsWith('/')) return
-  throw new Error('dev-operator refuses a non-local host')
-}
-
 const ACTIVE_PLATFORM = `SELECT u.id AS id FROM user u
 INNER JOIN org o ON o.id = u.org_id
 WHERE o.type = 0 AND u.deactivated_at IS NULL

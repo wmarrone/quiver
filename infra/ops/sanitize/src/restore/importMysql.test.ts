@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { PassThrough } from 'node:stream'
 import { describe, expect, it, vi } from 'vitest'
-import { importMysqlCli, restorePack } from './restorePack.js'
+import { importMysqlCli, restorePack, restoreTlsArgs } from './restorePack.js'
 
 let exitCode = 1
 
@@ -33,6 +33,49 @@ vi.mock('node:child_process', async (importOriginal) => {
       return child
     },
   }
+})
+
+describe('restore TLS (QVR-121 C1)', () => {
+  const target = { user: 'root', password: 'root', database: 'quiver_sanitize' }
+
+  it('refuses a named host without a CA bundle and spawns nothing', async () => {
+    const before = spawned.length
+    const previous = process.env.DB_SSL_CA_PATH
+    delete process.env.DB_SSL_CA_PATH
+    try {
+      await expect(
+        importMysqlCli('unused.sql.gz', { ...target, host: 'db.internal.example' }),
+      ).rejects.toThrow(/needs DB_SSL_CA_PATH/)
+    } finally {
+      if (previous !== undefined) process.env.DB_SSL_CA_PATH = previous
+    }
+    expect(spawned.length).toBe(before)
+  })
+
+  it('verifies identity against the bundle for a named host and stays plain on loopback', async () => {
+    expect(restoreTlsArgs('127.0.0.1', '/opt/ca.pem')).toEqual([])
+    expect(restoreTlsArgs('db.internal.example', '/opt/ca.pem')).toEqual([
+      '--ssl-mode=VERIFY_IDENTITY',
+      '--ssl-ca=/opt/ca.pem',
+    ])
+    expect(() => restoreTlsArgs('db.internal.example', '')).toThrow(/needs DB_SSL_CA_PATH/)
+    const dir = mkdtempSync(join(tmpdir(), 'sanitize-import-tls-'))
+    const pack = join(dir, 'pack.sql.gz')
+    writeFileSync(pack, gzipSync('SELECT 1;\n'))
+    const previous = process.env.DB_SSL_CA_PATH
+    process.env.DB_SSL_CA_PATH = '/opt/ca.pem'
+    exitCode = 0
+    try {
+      await importMysqlCli(pack, { ...target, host: 'db.internal.example' })
+    } finally {
+      exitCode = 1
+      if (previous === undefined) delete process.env.DB_SSL_CA_PATH
+      else process.env.DB_SSL_CA_PATH = previous
+    }
+    const args = spawned.at(-1) ?? []
+    expect(args).toContain('--ssl-mode=VERIFY_IDENTITY')
+    expect(args).toContain('--ssl-ca=/opt/ca.pem')
+  })
 })
 
 describe('importMysqlCli', () => {

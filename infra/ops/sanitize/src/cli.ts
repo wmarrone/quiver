@@ -12,7 +12,7 @@ import { presignPack } from './aws/presign.js'
 import { reapExpiredClones } from './isolate/reaper.js'
 import { readMysqldumpVersion } from './isolate/preflight.js'
 import { logInfo, logSafeError } from './log.js'
-import { assertLocalHost } from './restore/devOperator.js'
+import { assertLocalHost } from './localHost.js'
 import { restorePack } from './restore/restorePack.js'
 import type { SqlConn } from './sqlConn.js'
 import { runPipeline, type StopAfter } from './runPipeline.js'
@@ -55,6 +55,26 @@ function databaseName(): string {
 
 function dbUser(): string {
   return envOr('SANITIZE_DB_USER', 'quiver_admin')
+}
+
+/** An empty or malformed port is an error, never port 0. */
+export function dbPort(): number {
+  const raw = envOr('SANITIZE_DB_PORT', '3306')
+  const port = Number(raw)
+  if (!/^\d+$/.test(raw) || port < 1 || port > 65535) {
+    throw new Error('SANITIZE_DB_PORT must be a port number')
+  }
+  return port
+}
+
+function devOperatorEmail(argv: readonly string[]): string | undefined {
+  const index = argv.indexOf('--dev-operator')
+  if (index === -1) return undefined
+  const value = argv[index + 1]
+  if (value === undefined || value.startsWith('--') || !/^[^\s@]+@[^\s@]+$/.test(value)) {
+    throw new Error('--dev-operator requires an email address')
+  }
+  return value
 }
 
 function stopAfter(argv: readonly string[]): StopAfter | undefined {
@@ -141,7 +161,7 @@ async function openDevConn(host: string): Promise<SqlConn> {
   assertLocalHost(host)
   const opened = await mysql.createConnection({
     host,
-    port: Number(process.env.SANITIZE_DB_PORT ?? '3306'),
+    port: dbPort(),
     user: dbUser(),
     password: env('SANITIZE_DB_PASSWORD'),
     database: databaseName(),
@@ -167,9 +187,7 @@ export async function restore(argv: readonly string[]): Promise<void> {
       verifyOnly: true,
     })
   }
-  const devOperator = argv.includes('--dev-operator')
-    ? argv[argv.indexOf('--dev-operator') + 1]
-    : undefined
+  const devOperator = devOperatorEmail(argv)
   const conn = devOperator === undefined ? undefined : await openDevConn(host)
   return restorePack({
     packPath: env('SANITIZE_PACK_PATH'),
@@ -179,7 +197,7 @@ export async function restore(argv: readonly string[]): Promise<void> {
     conn,
     mysql: {
       host,
-      port: Number(process.env.SANITIZE_DB_PORT ?? '3306'),
+      port: dbPort(),
       user: dbUser(),
       password: env('SANITIZE_DB_PASSWORD'),
       database: databaseName(),

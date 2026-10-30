@@ -6,7 +6,8 @@ import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import type { SqlConn } from '../sqlConn.js'
 import { restorePack } from './restorePack.js'
-import { applyDevOperator, assertLocalHost } from './devOperator.js'
+import { assertLocalHost } from '../localHost.js'
+import { applyDevOperator } from './devOperator.js'
 
 function packFiles(sql: string, sha: string): { packPath: string; manifestPath: string } {
   const dir = mkdtempSync(join(tmpdir(), 'sanitize-restore-'))
@@ -101,7 +102,7 @@ describe('restorePack (QVR-20-AC5, QVR-20-AC6, QVR-20-AC12, QVR-20-AC17, QVR-19-
       }),
     ).rejects.toThrow(/non-local host/)
     expect(sql).toEqual([])
-    expect(() => assertLocalHost('/tmp/mysql.sock')).not.toThrow()
+    expect(() => assertLocalHost('/tmp/mysql.sock')).toThrow(/non-local host/)
     await expect(
       applyDevOperator({ host: '127.0.0.1', query: async () => [] }, 'a@b.example'),
     ).rejects.toThrow(/no active Platform user/)

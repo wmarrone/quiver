@@ -52,6 +52,10 @@ describe('mysqldump args (QVR-20-AC8)', () => {
       '--ssl-mode=VERIFY_CA',
       '--ssl-ca=/opt/aws-rds/global-bundle.pem',
     ])
+    expect(tlsClientArgs('/opt/ca.pem', 'VERIFY_IDENTITY')).toEqual([
+      '--ssl-mode=VERIFY_IDENTITY',
+      '--ssl-ca=/opt/ca.pem',
+    ])
     if (previous === undefined) delete process.env.DB_SSL_CA_PATH
     else process.env.DB_SSL_CA_PATH = previous
   })

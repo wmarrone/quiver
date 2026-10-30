@@ -98,6 +98,26 @@ describe('cli (QVR-20-AC16)', () => {
     )
   })
 
+  it('refuses a bad port and a dev-operator with no email (QVR-121 C2, C7)', async () => {
+    for (const bad of ['', 'abc', '0', '70000', '33 06']) {
+      process.env.SANITIZE_DB_PORT = bad
+      const attempt = main(['restore'])
+      if (bad === '') await attempt
+      else await expect(attempt).rejects.toThrow(/SANITIZE_DB_PORT/)
+    }
+    process.env.SANITIZE_DB_PORT = '3307'
+    await main(['restore'])
+    expect(vi.mocked(restorePack).mock.calls.at(-1)?.[0].mysql?.port).toBe(3307)
+    delete process.env.SANITIZE_DB_PORT
+    for (const argv of [
+      ['restore', '--dev-operator'],
+      ['restore', '--dev-operator', '--other'],
+      ['restore', '--dev-operator', 'not-an-email'],
+    ]) {
+      await expect(main(argv)).rejects.toThrow(/--dev-operator requires an email/)
+    }
+  })
+
   it('formats a command failure without writing the error message', () => {
     const email = 'patient@example.com'
     const stdout: string[] = []
