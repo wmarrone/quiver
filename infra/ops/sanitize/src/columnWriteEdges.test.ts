@@ -64,7 +64,7 @@ function page(sql: string, params: unknown[] | undefined): Record<string, unknow
   if (sql.includes('`data`'))
     return [
       { id: '9', value: { ears: [] } },
-      { id: '10', value: '{oops' },
+      { id: '10', value: '{"a":1}' },
     ]
   if (sql.includes('`empty`')) return []
   return []

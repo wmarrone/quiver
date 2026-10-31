@@ -7,6 +7,7 @@ import {
   type LiveSchema,
   type SqlConn,
 } from '../schema-coverage/liveSchema.js'
+import { jsonColumnText, parseJsonCell } from '../schema-coverage/jsonPathWalk.js'
 import { logInfo } from '../log.js'
 import { updateColumnPage } from '../sql/batchUpdate.js'
 import { assertWatermark } from '../sql/watermark.js'
@@ -47,6 +48,15 @@ export interface ApplyColumnWritesOptions {
   pageSize?: number
 }
 
+const JSON_DOCUMENT_GUARDS = new Set([
+  'errors_summary_counts',
+  'open_map_scalars_or_short_codes',
+  'vcp_monthly_override_map',
+  'option_weights_number_map',
+  'subscales_number_map',
+  'plain_path_segments',
+])
+
 async function readPage(
   conn: SqlConn,
   table: string,
@@ -55,12 +65,14 @@ async function readPage(
   afterId: string,
   pageSize = PAGE,
   companions: readonly string[] = [],
+  jsonText = false,
 ): Promise<PageRow[]> {
   const extraSql = extra === undefined ? '' : `, ${quoteIdent(extra)} AS extra`
   const scopeSql = companions.map((name) => `, ${quoteIdent(name)} AS ${quoteIdent(name)}`).join('')
+  const valueSql = jsonText ? jsonColumnText(quoteIdent(column)) : quoteIdent(column)
   const rows = await queryRows(
     conn,
-    `SELECT \`id\` AS id, ${quoteIdent(column)} AS value${extraSql}${scopeSql} FROM ${quoteIdent(table)}
+    `SELECT \`id\` AS id, ${valueSql} AS value${extraSql}${scopeSql} FROM ${quoteIdent(table)}
       WHERE \`id\` > ? ORDER BY \`id\` LIMIT ${pageSize}`,
     [afterId],
   )
@@ -357,10 +369,14 @@ async function guardColumn(
   }
   let after = '0'
   const guard = entry.guard
+  const asJson = JSON_DOCUMENT_GUARDS.has(guard)
   for (;;) {
-    const page = await readPage(conn, entry.table, entry.column, undefined, after)
+    const page = await readPage(conn, entry.table, entry.column, undefined, after, PAGE, [], asJson)
     const changed = page
-      .map((row) => ({ id: row.id, value: storedGuard(guard, row.value), current: row.value }))
+      .map((row) => {
+        const value = asJson ? parseJsonCell(row.value, entry.table, entry.column) : row.value
+        return { id: row.id, value: storedGuard(guard, value), current: value }
+      })
       .filter((row) => !sameText(row.current, row.value))
       .map((row) => ({ id: row.id, value: row.value }))
     await writeChanged(conn, entry.table, entry.column, changed)

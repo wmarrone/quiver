@@ -1,7 +1,7 @@
 import type { MapEntry } from '../map/mapSchema.js'
 import { quoteIdent } from '../ident.js'
 import { asRow, type SqlConn } from '../sqlConn.js'
-import { parentColumn } from '../schema-coverage/jsonPathWalk.js'
+import { jsonColumnText, parentColumn } from '../schema-coverage/jsonPathWalk.js'
 import { rewriteAtPath } from '../remap/jsonPathRemap.js'
 import { matchesFakeFormat } from './fakeFormatRegex.js'
 import { SmokeFailure } from './smokeFailure.js'
@@ -92,7 +92,7 @@ export async function assertPathActions(
     const tableSql = quoteIdent(groupKey.slice(0, splitAt))
     const columnSql = quoteIdent(groupKey.slice(splitAt + 1))
     const rows = await conn.query(
-      `SELECT \`id\` AS id, ${columnSql} AS doc FROM ${tableSql} WHERE ${columnSql} IS NOT NULL`,
+      `SELECT \`id\` AS id, ${jsonColumnText(columnSql)} AS doc FROM ${tableSql} WHERE ${columnSql} IS NOT NULL`,
     )
     for (const row of rows) {
       const record = asRow(row)

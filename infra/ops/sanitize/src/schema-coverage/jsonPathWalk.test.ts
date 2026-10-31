@@ -58,7 +58,7 @@ describe('json path walk', () => {
     expect(parentColumn('data.ears[].transducer')).toBe('data')
     expect(parentColumn('alone')).toBe('alone')
     expect(jsonSelectSql('cdr_patient_measure', 'data')).toBe(
-      'SELECT `data` AS doc FROM `cdr_patient_measure` WHERE `data` IS NOT NULL',
+      'SELECT CAST(`data` AS CHAR) AS doc FROM `cdr_patient_measure` WHERE `data` IS NOT NULL',
     )
     expect(jsonSelectSql('cdr_patient_measure', 'data')).not.toContain('DISTINCT')
   })
@@ -130,6 +130,18 @@ describe('json path walk', () => {
     expect(parseJsonCell('not-json', 'noah_es_event', 'reference_ids_json')).toBeNull()
   })
 
+  it('parses a JSON string once and still throws on malformed text', () => {
+    expect(parseJsonCell('"https://example.test"', 'platform_setting', 'value_json')).toBe(
+      'https://example.test',
+    )
+    expect(parseJsonCell('7', 'platform_setting', 'value_json')).toBe(7)
+    expect(parseJsonCell('true', 'platform_setting', 'value_json')).toBe(true)
+    expect(parseJsonCell('null', 'platform_setting', 'value_json')).toBeNull()
+    expect(() => parseJsonCell('https://example.test', 'platform_setting', 'value_json')).toThrow(
+      /unparseable json platform_setting\.value_json/,
+    )
+  })
+
   it('streams one cursor per keep parent and records elapsed time', async () => {
     const conn = stream([
       [
@@ -158,7 +170,7 @@ describe('json path walk', () => {
     const streamOf = (doc: unknown): StreamConn => ({
       streamQuery(sql: string) {
         const rows =
-          sql.includes('FROM `cdr_patient_measure`') && sql.includes('SELECT `data`')
+          sql.includes('FROM `cdr_patient_measure`') && sql.includes('CAST(`data` AS CHAR)')
             ? [{ doc }]
             : []
         return (async function* () {

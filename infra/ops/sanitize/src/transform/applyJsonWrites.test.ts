@@ -38,7 +38,7 @@ function script(pages: unknown[][]) {
 
 describe('json path writes', () => {
   it('quotes the schema alias because SCHEMA is reserved in MySQL', () => {
-    expect(SUBSCALE_SQL).toContain('AS `schema`')
+    expect(SUBSCALE_SQL).toContain('CAST(d.`schema` AS CHAR) AS `schema`')
   })
 
   it('scrubs path leaves and nulls a secrets path', async () => {
@@ -109,6 +109,65 @@ describe('json path writes', () => {
     )
     const written = JSON.parse(String(updates[0])) as { subscales: Record<string, number> }[]
     expect(written[0]?.subscales).toEqual({ physical: 1 })
+  })
+
+  it('writes every JSON type back as JSON and still throws on malformed text', async () => {
+    const { conn, updates } = script([
+      [
+        { id: '1', doc: '"https://example.test"' },
+        { id: '2', doc: '7' },
+        { id: '3', doc: 'true' },
+        { id: '4', doc: 'null' },
+        { id: '5', doc: '{"label":"kept","drop":"secret"}' },
+        { id: '6', doc: '[1,"two",false,null]' },
+      ],
+    ])
+    await applyJsonWrites(
+      conn,
+      [entry({ table: 'json_cell', path: 'payload.drop', action: 'secrets_null' })],
+      'appendix-test-pepper',
+      new Date('2026-10-28T00:00:00Z'),
+      'run',
+    )
+    expect(updates).toEqual([
+      '"https://example.test"',
+      '7',
+      'true',
+      'null',
+      '{"label":"kept","drop":null}',
+      '[1,"two",false,null]',
+    ])
+    const malformed = script([[{ id: '1', doc: 'https://example.test' }]])
+    await expect(
+      applyJsonWrites(
+        malformed.conn,
+        [entry({ table: 'json_cell', path: 'payload.drop', action: 'secrets_null' })],
+        'appendix-test-pepper',
+        new Date('2026-10-28T00:00:00Z'),
+        'run',
+      ),
+    ).rejects.toThrow(/unparseable json json_cell\.payload/)
+  })
+
+  it('applies a path that matches the document shape', async () => {
+    const array = script([[{ id: '1', doc: '[1,"two"]' }]])
+    await applyJsonWrites(
+      array.conn,
+      [entry({ table: 'json_cell', path: 'payload[]', action: 'secrets_null' })],
+      'appendix-test-pepper',
+      new Date('2026-10-28T00:00:00Z'),
+      'run',
+    )
+    expect(array.updates).toEqual(['[null,null]'])
+    const whole = script([[{ id: '1', doc: '"https://example.test"' }]])
+    await applyJsonWrites(
+      whole.conn,
+      [entry({ table: 'json_cell', path: 'payload', action: 'secrets_null' })],
+      'appendix-test-pepper',
+      new Date('2026-10-28T00:00:00Z'),
+      'run',
+    )
+    expect(whole.updates).toEqual(['null'])
   })
 
   it('names the table and path when a scrub leaf has the wrong type', async () => {

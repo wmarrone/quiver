@@ -25,10 +25,18 @@ export function parentColumn(path: string): string {
   return cut === -1 ? path : path.slice(0, cut)
 }
 
+/**
+ * mysql2 parses a JSON column before we see it. A stored JSON string arrives as a
+ * JavaScript string, and a second JSON.parse throws. Read the raw text and parse once.
+ */
+export function jsonColumnText(quotedColumn: string): string {
+  return `CAST(${quotedColumn} AS CHAR)`
+}
+
 export function jsonSelectSql(table: string, column: string): string {
   const tableSql = quoteIdent(table)
   const columnSql = quoteIdent(column)
-  return `SELECT ${columnSql} AS doc FROM ${tableSql} WHERE ${columnSql} IS NOT NULL`
+  return `SELECT ${jsonColumnText(columnSql)} AS doc FROM ${tableSql} WHERE ${columnSql} IS NOT NULL`
 }
 
 function stopPaths(entries: MapEntry[], table: string): Set<string> {

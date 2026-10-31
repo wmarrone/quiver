@@ -1,9 +1,13 @@
 import type { MapEntry } from '../map/mapSchema.js'
 import { idText, queryRows, quoteIdent, type SqlConn } from '../schema-coverage/liveSchema.js'
-import { parentColumn, unparseableBecomesNull } from '../schema-coverage/jsonPathWalk.js'
+import {
+  jsonColumnText,
+  parentColumn,
+  unparseableBecomesNull,
+} from '../schema-coverage/jsonPathWalk.js'
 import { logInfo } from '../log.js'
 import { assertWatermark } from '../sql/watermark.js'
-import { rewriteAtPath } from '../remap/jsonPathRemap.js'
+import { relativeSegments, rewriteAtPath } from '../remap/jsonPathRemap.js'
 import { generalizeDob } from './generalizeDob.js'
 import { generalizeZip } from './generalizeZip.js'
 import { guardLeaf } from './guardLeaf.js'
@@ -12,7 +16,7 @@ import { loadZip3Population } from './zip3Table.js'
 
 const PAGE = 5000
 
-export const SUBSCALE_SQL = `SELECT r.\`id\` AS id, d.\`schema\` AS \`schema\`
+export const SUBSCALE_SQL = `SELECT r.\`id\` AS id, ${jsonColumnText('d.`schema`')} AS \`schema\`
   FROM \`workflow_response\` r
   INNER JOIN \`workflow_assignment_item\` i ON i.\`id\` = r.\`workflow_assignment_item_id\`
   INNER JOIN \`workflow_definition\` d ON d.\`id\` = i.\`workflow_definition_id\``
@@ -126,6 +130,14 @@ function generalizeLeaf(
   )
 }
 
+/** A nested path applies only when this document can hold it. Other JSON values are written back. */
+function pathFitsDocument(doc: unknown, path: string): boolean {
+  const head = relativeSegments(path)[0]
+  if (head === undefined) return true
+  if (head.name === '' && head.array) return Array.isArray(doc)
+  return doc !== null && typeof doc === 'object' && !Array.isArray(doc)
+}
+
 function visitLeaf(entry: MapEntry, leaf: unknown, ctx: WriteCtx): unknown {
   if (entry.action === 'secrets_null') return null
   if (entry.action === 'scrub_fake') return scrubLeaf(entry, ctx.pepper, leaf)
@@ -150,7 +162,7 @@ async function rewriteColumn(
   for (;;) {
     const rows = await queryRows(
       conn,
-      `SELECT \`id\` AS id, ${columnSql} AS doc FROM ${tableSql} WHERE \`id\` > ? AND ${columnSql} IS NOT NULL ORDER BY \`id\` LIMIT ${PAGE}`,
+      `SELECT \`id\` AS id, ${jsonColumnText(columnSql)} AS doc FROM ${tableSql} WHERE \`id\` > ? AND ${columnSql} IS NOT NULL ORDER BY \`id\` LIMIT ${PAGE}`,
       [after],
     )
     for (const row of rows) {
@@ -164,10 +176,12 @@ async function rewriteColumn(
         continue
       }
       for (const entry of entries) {
-        const label = `${entry.table}.${String(entry.path)}`
+        const path = String(entry.path)
+        if (!pathFitsDocument(doc, path)) continue
+        const label = `${entry.table}.${path}`
         doc = rewriteAtPath(
           doc,
-          String(entry.path),
+          path,
           (leaf) => visitLeaf(entry, leaf, { ...ctx, rowId: id }),
           label,
         )

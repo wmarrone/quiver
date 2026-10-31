@@ -1,7 +1,7 @@
 import type { MapEntry } from '../map/mapSchema.js'
 import { logInfo } from '../log.js'
 import { idText, queryRows, quoteIdent, type SqlConn } from '../schema-coverage/liveSchema.js'
-import { parentColumn } from '../schema-coverage/jsonPathWalk.js'
+import { jsonColumnText, parentColumn } from '../schema-coverage/jsonPathWalk.js'
 import { assertWatermark } from '../sql/watermark.js'
 import { remapScopeKey, type IdLookup } from './composites.js'
 import { pepperSlugHash, type SlugHash } from './slugRemap.js'
@@ -155,7 +155,7 @@ async function rewriteTable(
   const columnSql = quoteIdent(column)
   const rows = await queryRows(
     conn,
-    `SELECT \`id\` AS id, ${columnSql} AS doc FROM ${table} WHERE ${columnSql} IS NOT NULL`,
+    `SELECT \`id\` AS id, ${jsonColumnText(columnSql)} AS doc FROM ${table} WHERE ${columnSql} IS NOT NULL`,
   )
   for (const row of rows) {
     const parsed = parseDoc(row.doc, label)
