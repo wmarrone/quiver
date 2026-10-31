@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { logInfo, logLine, logSafeError, safeErrorFields } from './log.js'
+import { logInfo, logLine, logSafeError, operationalDetail, safeErrorFields } from './log.js'
 
 describe('log redaction (QVR-19-AC45)', () => {
   it('redacts connection passwords and the listed keys, including Authorization', () => {
@@ -82,5 +82,46 @@ describe('log redaction (QVR-19-AC45)', () => {
       error: 'Error',
       detail: 'smoke fail cdr_patient.email count=3',
     })
+  })
+
+  it('prints an operational reason and hides a cell value', () => {
+    expect(operationalDetail('unmapped json path cdr_patient_measure.data.stub')).toBe(
+      'unmapped json path cdr_patient_measure.data.stub',
+    )
+    expect(operationalDetail('unmapped json path cdr_patient_measure.data.ears[].surprise')).toBe(
+      'unmapped json path cdr_patient_measure.data.ears[].surprise',
+    )
+    expect(operationalDetail('map table absent rpt_org_cohort_recompute_lock')).toBe(
+      'map table absent rpt_org_cohort_recompute_lock',
+    )
+    expect(operationalDetail('local mode requires SANITIZE_DATABASE')).toBe(
+      'local mode requires SANITIZE_DATABASE',
+    )
+    expect(
+      operationalDetail('mysqldump --version must contain 8.0. (saw mysqldump  Ver 8.4.1 for mac)'),
+    ).toBe('mysqldump --version must contain 8.0.')
+    expect(operationalDetail('unmapped json path cdr_patient_measure.data.Jordan')).toBeUndefined()
+    expect(operationalDetail('bad Jordan Hale')).toBeUndefined()
+    expect(operationalDetail('missing jane-doe')).toBeUndefined()
+
+    const spawned = Object.assign(new Error('spawn mysqldump ENOENT'), {
+      code: 'ENOENT',
+      errno: -2,
+      syscall: 'spawn',
+    })
+    expect(safeErrorFields(spawned)).toEqual({
+      error: 'Error',
+      detail: 'spawn mysqldump ENOENT',
+      code: 'ENOENT',
+      errno: -2,
+    })
+
+    const opened = Object.assign(
+      new Error("ENOENT: no such file or directory, open '/tmp/jane-doe.sql'"),
+      { code: 'ENOENT', errno: -2, syscall: 'open', path: '/tmp/jane-doe.sql' },
+    )
+    const fields = safeErrorFields(opened)
+    expect(fields).toEqual({ error: 'Error', detail: 'open ENOENT', code: 'ENOENT', errno: -2 })
+    expect(JSON.stringify(fields)).not.toContain('jane')
   })
 })
