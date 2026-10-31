@@ -95,8 +95,7 @@ export function OperatingUnitForm({
   const createMut = useCreateOperatingUnitMutation()
   const updateMut = useUpdateOperatingUnitMutation()
   const { data: session } = useSessionQuery()
-  const isPracticeGroup =
-    allowPracticeGroupOwner || session?.principal.isPracticeGroup === true
+  const isPracticeGroup = allowPracticeGroupOwner || session?.principal.isPracticeGroup === true
   const isEdit = unit != null
 
   const form = useForm<FormInput, unknown, FormOutput>({
@@ -152,7 +151,7 @@ export function OperatingUnitForm({
           <DialogDescription>
             {isPracticeGroup
               ? 'Choose This practice group to span EHR practices, or a member practice for a unit inside one EHR.'
-              : 'A non-overlapping group of this practice’s locations.'}
+              : 'An optional group of locations within this practice.'}
           </DialogDescription>
         </DialogHeader>
         <form
@@ -184,45 +183,45 @@ export function OperatingUnitForm({
             ) : null}
 
             {blockCreate ? null : (
-            <>
-            <Controller
-              name="name"
-              control={form.control}
-              render={({ field, fieldState }) => (
-                <Field data-invalid={fieldState.invalid}>
-                  <FieldLabel>Name</FieldLabel>
-                  <FieldInput
-                    {...field}
-                    value={field.value ?? ''}
-                    autoComplete="organization"
-                    placeholder="e.g. Midwest Region"
-                  />
-                  <FieldError errors={fieldState.error ? [fieldState.error] : []} />
-                </Field>
-              )}
-            />
+              <>
+                <Controller
+                  name="name"
+                  control={form.control}
+                  render={({ field, fieldState }) => (
+                    <Field data-invalid={fieldState.invalid}>
+                      <FieldLabel>Name</FieldLabel>
+                      <FieldInput
+                        {...field}
+                        value={field.value ?? ''}
+                        autoComplete="organization"
+                        placeholder="e.g. Midwest Region"
+                      />
+                      <FieldError errors={fieldState.error ? [fieldState.error] : []} />
+                    </Field>
+                  )}
+                />
 
-            <Controller
-              name="code"
-              control={form.control}
-              render={({ field, fieldState }) => (
-                <Field data-invalid={fieldState.invalid}>
-                  <FieldLabel>Code</FieldLabel>
-                  <FieldInput
-                    {...field}
-                    value={field.value ?? ''}
-                    onChange={(e) => {
-                      const v = e.target.value
-                      field.onChange(v.trim().length === 0 ? null : v)
-                    }}
-                    placeholder="Optional short code for imports"
-                    maxLength={64}
-                  />
-                  <FieldError errors={fieldState.error ? [fieldState.error] : []} />
-                </Field>
-              )}
-            />
-            </>
+                <Controller
+                  name="code"
+                  control={form.control}
+                  render={({ field, fieldState }) => (
+                    <Field data-invalid={fieldState.invalid}>
+                      <FieldLabel>Code</FieldLabel>
+                      <FieldInput
+                        {...field}
+                        value={field.value ?? ''}
+                        onChange={(e) => {
+                          const v = e.target.value
+                          field.onChange(v.trim().length === 0 ? null : v)
+                        }}
+                        placeholder="Optional short code for imports"
+                        maxLength={64}
+                      />
+                      <FieldError errors={fieldState.error ? [fieldState.error] : []} />
+                    </Field>
+                  )}
+                />
+              </>
             )}
           </FieldGroup>
 
@@ -236,15 +235,15 @@ export function OperatingUnitForm({
               Cancel
             </Button>
             {blockCreate ? null : (
-            <Button type="submit" disabled={pending}>
-              {pending
-                ? isEdit
-                  ? PENDING_ACTION.save
-                  : PENDING_ACTION.create
-                : isEdit
-                  ? 'Save changes'
-                  : 'Create operating unit'}
-            </Button>
+              <Button type="submit" disabled={pending}>
+                {pending
+                  ? isEdit
+                    ? PENDING_ACTION.save
+                    : PENDING_ACTION.create
+                  : isEdit
+                    ? 'Save changes'
+                    : 'Create operating unit'}
+              </Button>
             )}
           </DialogFooter>
         </form>

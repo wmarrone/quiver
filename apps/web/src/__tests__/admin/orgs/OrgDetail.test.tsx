@@ -42,7 +42,16 @@ const server = setupServer(
   http.get(`${testApiBase}/api/equipment`, () => HttpResponse.json([])),
   http.get(`${testApiBase}/api/ops-scope/practices`, () =>
     HttpResponse.json({
-      practices: [{ orgId: 1, orgSlug: 'acme', name: 'Acme', ehrSystem: null, ehrPracticeId: null, isSelf: true }],
+      practices: [
+        {
+          orgId: 1,
+          orgSlug: 'acme',
+          name: 'Acme',
+          ehrSystem: null,
+          ehrPracticeId: null,
+          isSelf: true,
+        },
+      ],
       selfOrgId: 1,
       selfOrgSlug: 'acme',
       selfName: 'Acme',
@@ -114,7 +123,9 @@ describe('Admin org detail section routes', () => {
       initialEntries: ['/admin/orgs/acme'],
     })
     await waitFor(() =>
-      expect(screen.getByRole('heading', { level: 1, name: 'Acme (Suno 1333)' })).toBeInTheDocument(),
+      expect(
+        screen.getByRole('heading', { level: 1, name: 'Acme (Suno 1333)' }),
+      ).toBeInTheDocument(),
     )
   })
 
@@ -160,7 +171,9 @@ describe('Admin org detail section routes', () => {
     )
     expect(document.querySelector('#org-relationships')).not.toBeNull()
     await waitFor(() =>
-      expect(screen.getAllByRole('button', { name: 'Set parent network' }).length).toBeGreaterThan(0),
+      expect(screen.getAllByRole('button', { name: 'Set parent network' }).length).toBeGreaterThan(
+        0,
+      ),
     )
   })
 
@@ -187,7 +200,10 @@ describe('Admin org detail section routes', () => {
       ).toBeInTheDocument(),
     )
     expect(screen.getByRole('button', { name: /Add operating unit/i })).toBeInTheDocument()
-    await waitFor(() => expect(screen.getByText(/No operating units yet/i)).toBeInTheDocument())
+    await waitFor(() =>
+      expect(screen.getByText('No operating units', { exact: true })).toBeInTheDocument(),
+    )
+    expect(screen.queryByText(/yet/i)).toBeNull()
   })
 
   it('operating unit cards stay on the admin org route', async () => {

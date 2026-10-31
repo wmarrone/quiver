@@ -48,10 +48,11 @@ export function DeactivateOperatingUnitDialog({
           <AlertDialogTitle>Deactivate {unit.name}?</AlertDialogTitle>
           <AlertDialogDescription>
             Deactivated units are hidden from default lists and selectors. Member locations are
-            unassigned so they show as needing an operating unit. Any VCP plan units bound to this
-            operating unit become unbound (virtual). The unit&apos;s code is freed so a new unit can
-            reuse it. Cancel if you need to rebind plan units first. This cannot be undone from the
-            UI.
+            unassigned and remain active in the practice without an operating unit. People whose
+            non-clinical access is limited to this unit lose access to these locations until
+            they&apos;re given access again. Any VCP plan units bound to this operating unit become
+            unbound (virtual). The unit&apos;s code is freed so a new unit can reuse it. Cancel if
+            you need to rebind plan units first. This cannot be undone from the UI.
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
