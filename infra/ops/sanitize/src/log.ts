@@ -143,7 +143,10 @@ function safeToken(token: string): boolean {
 export function operationalDetail(message: string): string | undefined {
   const text = stripVersionSaw(message)
   if (text.length === 0 || text.length > 240) return undefined
-  if (text.includes('@') || text.includes('/') || text.includes('\\')) return undefined
+  if (text.includes('/') || text.includes('\\')) return undefined
+  if (text.split(/\s+/).some((token) => token.includes('@') && !/^@@[a-z0-9_]+$/.test(token))) {
+    return undefined
+  }
   if (anchoredPath(text)) return text
   const tokens = text.split(/\s+/).map(tokenCore)
   if (tokens.every(safeToken)) return text

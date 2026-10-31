@@ -97,6 +97,20 @@ describe('log redaction (QVR-19-AC45)', () => {
     expect(operationalDetail('local mode requires SANITIZE_DATABASE')).toBe(
       'local mode requires SANITIZE_DATABASE',
     )
+    for (const token of [
+      'quiver-sanitize',
+      'quiver:local',
+      'sha-256',
+      '@@aurora_server_id',
+      'abcdef12',
+      'a'.repeat(40),
+      'ab'.repeat(32),
+      '20261031-abcd1234',
+      'expert-determination.yaml',
+      'yyyy-mm-dd',
+    ]) {
+      expect(operationalDetail(token)).toBe(token)
+    }
     expect(
       operationalDetail('mysqldump --version must contain 8.0. (saw mysqldump  Ver 8.4.1 for mac)'),
     ).toBe('mysqldump --version must contain 8.0.')
@@ -123,5 +137,16 @@ describe('log redaction (QVR-19-AC45)', () => {
     const fields = safeErrorFields(opened)
     expect(fields).toEqual({ error: 'Error', detail: 'open ENOENT', code: 'ENOENT', errno: -2 })
     expect(JSON.stringify(fields)).not.toContain('jane')
+
+    const refused = Object.assign(new Error('connect ECONNREFUSED 127.0.0.1:3306'), {
+      code: 'ECONNREFUSED',
+    })
+    const refusedFields = safeErrorFields(refused)
+    expect(refusedFields).toEqual({
+      error: 'Error',
+      detail: 'ECONNREFUSED',
+      code: 'ECONNREFUSED',
+    })
+    expect(JSON.stringify(refusedFields)).not.toContain('127.0.0.1')
   })
 })
