@@ -2850,6 +2850,12 @@ entries:
     notes: "Closed measure field. sunoNoahHimsaProjections and
       sunoNoahFittingProjections. D6."
   - table: cdr_patient_measure
+    path: data.source
+    action: keep
+    semantic_role: operational_metadata
+    identifies: none
+    notes: "Sample-data seeder marker (fixed string 'sample-data'). Seeded DBs only."
+  - table: cdr_patient_measure
     path: data.speechDiscrimination[].conditions
     action: keep
     semantic_role: clinical_measurement
@@ -2949,6 +2955,12 @@ entries:
     identifies: none
     notes: "Speech section field. sunoNoahHimsaProjections and
       sunoNoahFittingProjections. D6."
+  - table: cdr_patient_measure
+    path: data.stub
+    action: keep
+    semantic_role: operational_metadata
+    identifies: none
+    notes: "Sample-data seeder marker (boolean). Seeded DBs only; never written by EHR adapters."
   - table: cdr_patient_measure
     path: data.targetGains[].frequencyHz
     action: keep

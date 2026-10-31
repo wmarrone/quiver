@@ -1,4 +1,6 @@
+import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
+import { loadMap } from '../map/loadMap.js'
 import type { MapEntry } from '../map/mapSchema.js'
 import {
   jsonPathWalk,
@@ -148,6 +150,27 @@ describe('json path walk', () => {
     expect(result.jsonWalkMs).toBeGreaterThanOrEqual(0)
     const bad = stream([[{ doc: { ears: [{ surprise: true }] } }]])
     await expect(jsonPathWalk(bad, entries)).rejects.toThrow(/data.ears\[\].surprise/)
+  })
+
+  it('keeps sample-data measure markers and fails an unknown key', async () => {
+    const loaded = loadMap(fileURLToPath(new URL('../../classification-map.yaml', import.meta.url)))
+    const document = { source: 'sample-data', stub: true }
+    const streamOf = (doc: unknown): StreamConn => ({
+      streamQuery(sql: string) {
+        const rows =
+          sql.includes('FROM `cdr_patient_measure`') && sql.includes('SELECT `data`')
+            ? [{ doc }]
+            : []
+        return (async function* () {
+          for (const row of rows) yield row
+        })()
+      },
+    })
+    await jsonPathWalk(streamOf(document), loaded.map.entries)
+    expect(document).toEqual({ source: 'sample-data', stub: true })
+    await expect(
+      jsonPathWalk(streamOf({ source: 'sample-data', stub: true, foo: 1 }), loaded.map.entries),
+    ).rejects.toThrow(/unmapped json path cdr_patient_measure\.data\.foo/)
   })
 
   it('skips unparseable reference_ids_json and still walks a valid row', async () => {

@@ -1,7 +1,7 @@
 determinations:
   - map_version: 5
-    map_sha256: "f77d9cbebebd9e1d9e3cb9e4b608620fd7eaf6cd362fa95b566939a9903b0d87"
-    date: 2026-10-28
+    map_sha256: "577abb657f77143268b4d657da0b60f37bed61241074a1b6fa77cc4558ca08f5"
+    date: 2026-10-31
     determiner: Mark
     role: privacy officer
-    rationale: "Identity unlink for eng/QA at map_version 5: month-capped DOB, ZIP3 with the Census floor, deterministic fakes, secrets cleared."
+    rationale: "Identity unlink for eng/QA at map_version 5: month-capped DOB, ZIP3 with the Census floor, deterministic fakes, secrets cleared. Sample-data seeder markers data.stub and data.source stay."
