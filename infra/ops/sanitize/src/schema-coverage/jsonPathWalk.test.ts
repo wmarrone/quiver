@@ -130,6 +130,88 @@ describe('json path walk', () => {
     expect(parseJsonCell('not-json', 'noah_es_event', 'reference_ids_json')).toBeNull()
   })
 
+  it('accepts unknown numeric keys and rejects any other child', () => {
+    const mapped = new Set(['doc.bag', 'doc.bag.monthKeys[]'])
+    const numeric = new Set(['doc.bag'])
+    const document = {
+      bag: { freshKey: 4, series: [1, 0], monthKeys: ['2026-1'] },
+      side: { name: 'outside' },
+    }
+    const seen = new Set<string>()
+    expect(() =>
+      walkDocument(document, 'doc', seen, mapped, new Set(), 'fixture', numeric),
+    ).toThrow(/unmapped json path fixture\.doc\.side/)
+    const kept = new Set<string>()
+    walkDocument(
+      { bag: { freshKey: 4, series: [1, 0], monthKeys: ['2026-1'] } },
+      'doc',
+      kept,
+      mapped,
+      new Set(),
+      'fixture',
+      numeric,
+    )
+    expect(kept.has('doc.bag.freshKey')).toBe(true)
+    expect(kept.has('doc.bag.monthKeys[]')).toBe(true)
+    const rejects: Array<{ child: unknown; token: string }> = [
+      { child: 'not-a-count', token: 'not-a-count' },
+      { child: true, token: 'true' },
+      { child: null, token: 'null' },
+      { child: { nested: 1 }, token: 'nested' },
+      { child: [1, 'mixed'], token: 'mixed' },
+    ]
+    for (const item of rejects) {
+      let message = ''
+      try {
+        walkDocument(
+          { bag: { label: item.child } },
+          'doc',
+          new Set(),
+          mapped,
+          new Set(),
+          'fixture',
+          numeric,
+        )
+      } catch (error) {
+        message = error instanceof Error ? error.message : ''
+      }
+      expect(message).toMatch(/numeric object value fixture\.doc\.bag\.label/)
+      expect(message).not.toContain(item.token)
+    }
+    let root = ''
+    try {
+      walkDocument('leak-me', 'bag', new Set(), new Set(), new Set(), 'fixture', new Set(['bag']))
+    } catch (error) {
+      root = error instanceof Error ? error.message : ''
+    }
+    expect(root).toBe('numeric object expected fixture.bag')
+    expect(root).not.toContain('leak-me')
+  })
+
+  it('streams a numeric object and still fails a path outside it', async () => {
+    const rules = [
+      entry({ table: 'snap', column: 'primitives', action: 'keep' }),
+      entry({ table: 'snap', path: 'primitives', action: 'keep', shape: 'numeric_object' }),
+      entry({ table: 'snap', path: 'primitives.monthKeys[]', action: 'keep' }),
+      entry({ table: 'snap', column: 'label', action: 'keep' }),
+      entry({ table: 'snap', path: 'label.name', action: 'keep' }),
+    ]
+    const ok = stream([[{ doc: '{"freshKey":4,"series":[1,0],"monthKeys":["2026-1"]}' }]])
+    const walked = await jsonPathWalk(ok, rules.slice(0, 3))
+    expect(walked.paths).toBeGreaterThan(0)
+    const outside = stream([
+      [{ doc: '{"freshKey":4,"monthKeys":["2026-1"]}' }],
+      [{ doc: '{"name":"kept-label","extra":1}' }],
+    ])
+    await expect(jsonPathWalk(outside, rules)).rejects.toThrow(
+      /unmapped json path snap\.label\.extra/,
+    )
+    const leaked = stream([[{ doc: '"leak-me"' }]])
+    await expect(jsonPathWalk(leaked, rules.slice(0, 3))).rejects.toThrow(
+      /^numeric object expected snap\.primitives$/,
+    )
+  })
+
   it('parses a JSON string once and still throws on malformed text', () => {
     expect(parseJsonCell('"https://example.test"', 'platform_setting', 'value_json')).toBe(
       'https://example.test',

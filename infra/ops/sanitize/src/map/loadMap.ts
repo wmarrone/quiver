@@ -51,6 +51,14 @@ export function refineEntry(entry: MapEntry): void {
   if (hasRemap && entry.action !== 'structural_remap') {
     fail(entry, 'remap_format and remap_domain are only allowed when action is structural_remap')
   }
+  if (entry.shape !== undefined) {
+    if (entry.action !== 'keep' || entry.path === undefined) {
+      fail(entry, 'shape is only allowed on a keep path')
+    }
+    if (modifierCount(entry) > 0) {
+      fail(entry, 'shape cannot combine with generalize, guard, or rewrite')
+    }
+  }
   if (entry.path !== undefined && entry.action === 'structural_remap') {
     const composite =
       entry.remap_format !== undefined && compositeRemapFormats.has(entry.remap_format)

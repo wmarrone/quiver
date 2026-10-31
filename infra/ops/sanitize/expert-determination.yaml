@@ -1,7 +1,7 @@
 determinations:
   - map_version: 5
-    map_sha256: "577abb657f77143268b4d657da0b60f37bed61241074a1b6fa77cc4558ca08f5"
+    map_sha256: "3badbf0ec953c40636c5288a00ff99da438ee6b3fceadb52972aa6c0003e9eb4"
     date: 2026-10-31
     determiner: Mark
     role: privacy officer
-    rationale: "Identity unlink for eng/QA at map_version 5: month-capped DOB, ZIP3 with the Census floor, deterministic fakes, secrets cleared. Sample-data seeder markers data.stub and data.source stay."
+    rationale: "Identity unlink for eng/QA at map_version 5: month-capped DOB, ZIP3 with the Census floor, deterministic fakes, secrets cleared. Planner primitives are one closed numeric object; monthKeys stays its own entry."

@@ -170,6 +170,42 @@ describe('json path writes', () => {
     expect(whole.updates).toEqual(['null'])
   })
 
+  it('writes a numeric object back and rejects a non-numeric child', async () => {
+    const text = '{"monthKeys":["2026-1"],"n":1,"series":[2,3]}'
+    const { conn, updates } = script([[{ id: '1', doc: text }]])
+    const rules = [
+      entry({ table: 'snap', path: 'primitives', action: 'keep', shape: 'numeric_object' }),
+      entry({ table: 'snap', path: 'primitives.monthKeys[]', action: 'keep' }),
+    ]
+    await applyJsonWrites(
+      conn,
+      rules,
+      'appendix-test-pepper',
+      new Date('2026-10-28T00:00:00Z'),
+      'run',
+    )
+    expect(updates).toEqual([text])
+    const bad = script([[{ id: '1', doc: '{"n":"not-a-count"}' }]])
+    await expect(
+      applyJsonWrites(
+        bad.conn,
+        rules,
+        'appendix-test-pepper',
+        new Date('2026-10-28T00:00:00Z'),
+        'run',
+      ),
+    ).rejects.toThrow(/^numeric object value snap\.primitives\.n$/)
+    const missing = script([[{ id: '1', doc: '{"other":1}' }]])
+    await applyJsonWrites(
+      missing.conn,
+      [entry({ table: 'snap', path: 'doc.bag', action: 'keep', shape: 'numeric_object' })],
+      'appendix-test-pepper',
+      new Date('2026-10-28T00:00:00Z'),
+      'run',
+    )
+    expect(missing.updates).toEqual([])
+  })
+
   it('names the table and path when a scrub leaf has the wrong type', async () => {
     const { conn } = script([[{ id: '4', doc: { description: 99 } }]])
     const run = applyJsonWrites(

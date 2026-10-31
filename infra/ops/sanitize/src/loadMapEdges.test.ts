@@ -37,6 +37,13 @@ describe('loadMap refine', () => {
     expect(() =>
       refineEntry(row({ path: 'a.b', action: 'structural_remap', remap_format: 'scope_key' })),
     ).not.toThrow()
+    expect(() => refineEntry(row({ column: 'a', shape: 'numeric_object' }))).toThrow(
+      /shape is only allowed on a keep path/,
+    )
+    expect(() =>
+      refineEntry(row({ path: 'a.b', shape: 'numeric_object', guard: 'redact_error_line_200' })),
+    ).toThrow(/shape cannot combine/)
+    expect(() => refineEntry(row({ path: 'a.b', shape: 'numeric_object' }))).not.toThrow()
   })
 
   it('rejects a repeated column and a repeated path', () => {

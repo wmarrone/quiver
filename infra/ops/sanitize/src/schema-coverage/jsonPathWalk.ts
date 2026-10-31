@@ -1,6 +1,7 @@
 import type { MapEntry } from '../map/mapSchema.js'
 import { logInfo } from '../log.js'
 import { quoteIdent, type SqlRow } from './liveSchema.js'
+import { checkNumericObject } from './numericObject.js'
 
 const OPEN_GUARDS = new Set([
   'open_map_scalars_or_short_codes',
@@ -49,7 +50,7 @@ function stopPaths(entries: MapEntry[], table: string): Set<string> {
   return stopped
 }
 
-function mappedPaths(entries: MapEntry[], table: string): Set<string> {
+function mappedPaths(entries: readonly MapEntry[], table: string): Set<string> {
   const paths = new Set<string>()
   for (const entry of entries) {
     if (entry.table === table && entry.path !== undefined) paths.add(entry.path)
@@ -74,6 +75,49 @@ function isContainer(value: unknown): value is Record<string, unknown> | unknown
   return value !== null && typeof value === 'object'
 }
 
+const NO_NUMERIC = new Set<string>()
+
+function numericObjectPaths(entries: readonly MapEntry[], table: string): Set<string> {
+  const paths = new Set<string>()
+  for (const entry of entries) {
+    if (entry.table === table && entry.path !== undefined && entry.shape === 'numeric_object') {
+      paths.add(entry.path)
+    }
+  }
+  return paths
+}
+
+export function numericChildCovered(
+  entries: readonly MapEntry[],
+  table: string,
+  objectPath: string,
+  key: string,
+): boolean {
+  return pathIsCovered(`${objectPath}.${key}`, mappedPaths(entries, table))
+}
+
+function walkNumericObject(
+  value: unknown,
+  prefix: string,
+  seen: Set<string>,
+  mapped: Set<string>,
+  stopped: Set<string>,
+  table: string,
+  numericObjects: ReadonlySet<string>,
+): void {
+  checkNumericObject(value, table, prefix, (key) => pathIsCovered(`${prefix}.${key}`, mapped))
+  for (const [key, child] of Object.entries(value)) {
+    const path = `${prefix}.${key}`
+    if (!pathIsCovered(path, mapped)) {
+      seen.add(path)
+      continue
+    }
+    notePath(path, seen, mapped, table)
+    if (stopped.has(path) || !isContainer(child)) continue
+    walkDocument(child, path, seen, mapped, stopped, table, numericObjects)
+  }
+}
+
 export function walkDocument(
   value: unknown,
   prefix: string,
@@ -81,13 +125,20 @@ export function walkDocument(
   mapped: Set<string>,
   stopped: Set<string>,
   table: string,
+  numericObjects: ReadonlySet<string> = NO_NUMERIC,
 ): void {
+  if (numericObjects.has(prefix)) {
+    walkNumericObject(value, prefix, seen, mapped, stopped, table, numericObjects)
+    return
+  }
   if (Array.isArray(value)) {
     const arrayPath = `${prefix}[]`
     notePath(arrayPath, seen, mapped, table)
     if (stopped.has(arrayPath)) return
     for (const element of value) {
-      if (isContainer(element)) walkDocument(element, arrayPath, seen, mapped, stopped, table)
+      if (isContainer(element)) {
+        walkDocument(element, arrayPath, seen, mapped, stopped, table, numericObjects)
+      }
     }
     return
   }
@@ -96,7 +147,7 @@ export function walkDocument(
     const path = `${prefix}.${key}`
     notePath(path, seen, mapped, table)
     if (stopped.has(path) || !isContainer(child)) continue
-    walkDocument(child, path, seen, mapped, stopped, table)
+    walkDocument(child, path, seen, mapped, stopped, table, numericObjects)
   }
 }
 
@@ -142,11 +193,16 @@ async function walkParent(
 ): Promise<void> {
   const mapped = mappedPaths(entries, table)
   const stopped = stopPaths(entries, table)
+  const numericObjects = numericObjectPaths(entries, table)
   const sql = jsonSelectSql(table, column)
   for await (const row of conn.streamQuery(sql)) {
     const parsed = parseJsonCell(row.doc, table, column)
+    if (numericObjects.has(column)) {
+      walkDocument(parsed, column, seen, mapped, stopped, table, numericObjects)
+      continue
+    }
     if (!isContainer(parsed)) continue
-    walkDocument(parsed, column, seen, mapped, stopped, table)
+    walkDocument(parsed, column, seen, mapped, stopped, table, numericObjects)
   }
 }
 

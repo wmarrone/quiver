@@ -41,6 +41,8 @@ Parent `action` is only `keep` or `secrets_null`.
 
 A parent `scrub_fake` that still keeps child clinical paths is not a legal shape.
 
+A path may set `shape: numeric_object` when its action is `keep` and it has no generalize, guard, or rewrite. That one object may contain any child key. Each child must be a finite number or an array of finite numbers. A string, boolean, null, nested object, or an array that contains anything else aborts, and the error names the table, column path, and key, never the stored value. A child that already has its own path entry is left to that entry. `rpt_org_planner_metric_snapshot.primitives` is the only numeric object in this map: the counts and cent fields are that one path, and `primitives.monthKeys[]` stays beside it because those values are calendar labels (`YYYY-M`), not numbers. The rule does not cover any path outside that object.
+
 `platform_setting.value_json` stays parent `keep`. Scalar catalog keys have no nested keys. `bullseye.defaultChart` is a closed object, and its `rings` and `breakpoints` paths are entries. An unknown key under that object aborts in Increment-002.
 
 NOAH identifiers that re-attach a person are `scrub_fake` and `external_person_key`. That includes `cdr_patient.noah_patient_guid`, measure and locator session ids, the action id, event `resource_id`, event `href` (it embeds the patient, session, and action ids), and `noah_es_write_echo.patient_resource_id`. HIMSA tenant ids and API or portal URLs stay `env_bound_config`. Grant and event-notification ciphertext is `secrets_null`. `cdr_source_capture.omitted_paths_json` is parent `keep`. Every segment must be a plain key name or an array index. Increment-002 nulls a segment that looks like a GUID, an email, or a run of digits.

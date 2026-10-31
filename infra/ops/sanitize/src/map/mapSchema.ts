@@ -53,6 +53,9 @@ export const guardValues = [
 
 export const rewriteValues = ['auth_domain_impersonation'] as const
 
+/** A flat object whose children are finite numbers or arrays of finite numbers. */
+export const shapeValues = ['numeric_object'] as const
+
 export const fakeFormats = [
   'guid',
   'email',
@@ -108,6 +111,7 @@ const EntryObject = z
     fake_format: z.enum(fakeFormats).optional(),
     remap_format: z.enum(remapFormats).optional(),
     remap_domain: z.string().min(1).optional(),
+    shape: z.enum(shapeValues).optional(),
   })
   .strict()
 

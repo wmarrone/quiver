@@ -1,7 +1,9 @@
 import type { MapEntry } from '../map/mapSchema.js'
 import { idText, queryRows, quoteIdent, type SqlConn } from '../schema-coverage/liveSchema.js'
+import { checkNumericObject, valueAtColumnPath } from '../schema-coverage/numericObject.js'
 import {
   jsonColumnText,
+  numericChildCovered,
   parentColumn,
   unparseableBecomesNull,
 } from '../schema-coverage/jsonPathWalk.js'
@@ -197,6 +199,46 @@ async function rewriteColumn(
   }
 }
 
+async function enforceOneNumericObject(
+  conn: SqlConn,
+  entries: readonly MapEntry[],
+  entry: MapEntry & { path: string },
+): Promise<void> {
+  const column = parentColumn(entry.path)
+  const tableSql = quoteIdent(entry.table)
+  const columnSql = quoteIdent(column)
+  let after = '0'
+  for (;;) {
+    const rows = await queryRows(
+      conn,
+      `SELECT \`id\` AS id, ${jsonColumnText(columnSql)} AS doc FROM ${tableSql} WHERE \`id\` > ? AND ${columnSql} IS NOT NULL ORDER BY \`id\` LIMIT ${PAGE}`,
+      [after],
+    )
+    for (const row of rows) {
+      const doc = parseDoc(row.doc, `${entry.table}.${column}`)
+      const target = valueAtColumnPath(doc, column, entry.path)
+      if (target === undefined) continue
+      checkNumericObject(target, entry.table, entry.path, (key) =>
+        numericChildCovered(entries, entry.table, entry.path, key),
+      )
+      await conn.query(`UPDATE ${tableSql} SET ${columnSql} = CAST(? AS JSON) WHERE \`id\` = ?`, [
+        JSON.stringify(doc),
+        idText(row.id),
+      ])
+    }
+    const last = rows[rows.length - 1]
+    if (last === undefined || rows.length < PAGE) return
+    after = idText(last.id)
+  }
+}
+
+async function enforceNumericObjects(conn: SqlConn, entries: readonly MapEntry[]): Promise<void> {
+  for (const entry of entries) {
+    if (entry.shape !== 'numeric_object' || entry.path === undefined) continue
+    await enforceOneNumericObject(conn, entries, { ...entry, path: entry.path })
+  }
+}
+
 export async function applyJsonWrites(
   conn: SqlConn,
   entries: readonly MapEntry[],
@@ -207,10 +249,10 @@ export async function applyJsonWrites(
   await assertWatermark(conn, runId)
   logInfo('json path writes')
   const groups = groupPaths(entries)
-  if (groups.size === 0) return
-  const needsKeys = entries.some(
-    (entry) => entry.path !== undefined && entry.guard === 'subscales_number_map',
-  )
+  const needsKeys =
+    groups.size === 0
+      ? false
+      : entries.some((entry) => entry.path !== undefined && entry.guard === 'subscales_number_map')
   const subscales = needsKeys ? await loadSubscaleKeys(conn) : new Map<string, string[]>()
   const needsZip = entries.some(
     (entry) => entry.path !== undefined && entry.generalize === 'zip3_min_pop',
@@ -226,4 +268,5 @@ export async function applyJsonWrites(
     const splitAt = key.indexOf('\u0000')
     await rewriteColumn(conn, key.slice(0, splitAt), key.slice(splitAt + 1), group, ctx)
   }
+  await enforceNumericObjects(conn, entries)
 }

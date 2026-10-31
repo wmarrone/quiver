@@ -169,6 +169,7 @@ No sanitize role can delete a pack object, and no sanitize role can shorten or d
 ## Maintenance
 
 - **Schema changes.** The coverage gate refuses any run when the live schema and the classification map disagree. A migration that adds or renames a column needs a map update first. A map change needs a new `map_version` and a re-signed expert determination. Do not edit the map to get past a refusal.
+- **Closed numeric objects.** A JSON object that holds only counts and amounts can be one path with `shape: numeric_object`. Each child must be a finite number or an array of finite numbers, and anything else aborts the run. A child that is not a number, such as a list of calendar month labels, stays its own path entry. The rule covers that one object and nothing outside it.
 - **A new image.** Rebuild, push, record the new digest, set `sanitize_image_digest`, and apply.
 - **The reaper.** An hourly schedule runs the `reap` command inside the task. It deletes only clusters whose name begins `quiver-sanitize-`, which carry the sanitize tag and whose time-to-live tag has passed.
 - **Census input.** The ZIP3 floor uses the census file in the package. A new edition changes the determination and needs the same re-signing as a map change.

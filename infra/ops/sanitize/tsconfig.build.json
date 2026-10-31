@@ -8,5 +8,10 @@
     "sourceMap": true
   },
   "include": ["src"],
-  "exclude": ["src/**/*.test.ts", "src/**/*.integration.test.ts", "src/pipelineFixture.ts"]
+  "exclude": [
+    "src/**/*.test.ts",
+    "src/**/*.integration.test.ts",
+    "src/pipelineFixture.ts",
+    "src/schema-coverage/plannerPrimitiveFields.ts"
+  ]
 }
