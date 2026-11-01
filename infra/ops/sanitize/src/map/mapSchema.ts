@@ -56,6 +56,11 @@ export const rewriteValues = ['auth_domain_impersonation'] as const
 /** A flat object whose children are finite numbers or arrays of finite numbers. */
 export const shapeValues = ['numeric_object'] as const
 
+export const classValues = ['safe', 'phi', 'delete_rows'] as const
+
+/** Unknown JSON keys on a phi column. Omit means fail. */
+export const unmappedValues = ['drop', 'fail'] as const
+
 export const fakeFormats = [
   'guid',
   'email',
@@ -112,14 +117,59 @@ const EntryObject = z
     remap_format: z.enum(remapFormats).optional(),
     remap_domain: z.string().min(1).optional(),
     shape: z.enum(shapeValues).optional(),
+    class: z.enum(classValues).optional(),
+    unmapped: z.enum(unmappedValues).optional(),
   })
   .strict()
 
 export type MapEntry = z.infer<typeof EntryObject>
 
+const ScrubRef = z
+  .object({
+    table: z.string().min(1),
+    column: z.string().min(1),
+    fake_format: z.enum(fakeFormats),
+  })
+  .strict()
+
+const SecretRef = z
+  .object({
+    table: z.string().min(1),
+    column: z.string().min(1),
+  })
+  .strict()
+
+const KeyRemapRef = z
+  .object({
+    table: z.string().min(1),
+    column: z.string().min(1),
+    remap_format: z.enum(remapFormats),
+    remap_domain: z.string().min(1).optional(),
+    semantic_role: z.enum(semanticRoles),
+    identifies: z.enum(identifiesValues),
+    notes: z.string().min(1),
+  })
+  .strict()
+
+const WaiverRef = z
+  .object({
+    table: z.string().min(1),
+    column: z.string().min(1),
+    reason: z.string().min(1),
+  })
+  .strict()
+
+export type WaiverRef = z.infer<typeof WaiverRef>
+export type KeyRemapRef = z.infer<typeof KeyRemapRef>
+
 export const MapFile = z
   .object({
     map_version: z.number().int().positive(),
+    contact_scrub: z.array(ScrubRef).optional(),
+    free_text_scrub: z.array(ScrubRef).optional(),
+    safe_secrets_null: z.array(SecretRef).optional(),
+    key_remap: z.array(KeyRemapRef).optional(),
+    safe_table_waivers: z.array(WaiverRef).optional(),
     entries: z.array(EntryObject).min(1),
   })
   .strict()

@@ -16,7 +16,7 @@ function row(partial: Partial<MapEntry>): MapEntry {
 
 describe('loadMap refine', () => {
   it('names the entry that breaks a map rule', () => {
-    expect(() => refineEntry(row({}))).toThrow(/t: exactly one/)
+    expect(() => refineEntry(row({}))).toThrow(/t: a table entry needs class/)
     expect(() => refineEntry(row({ column: 'a', path: 'a.b' }))).toThrow(/t.a: exactly one/)
     expect(() =>
       refineEntry(
@@ -49,9 +49,27 @@ describe('loadMap refine', () => {
   it('rejects a repeated column and a repeated path', () => {
     const shared =
       'semantic_role: operational_metadata\n    identifies: none\n    notes: A fixture note long enough for the map schema.'
-    const duplicateColumn = `map_version: 5\nentries:\n  - table: t\n    column: a\n    action: keep\n    ${shared}\n  - table: t\n    column: a\n    action: keep\n    ${shared}\n`
+    const table = `  - table: t\n    class: phi\n    action: keep\n    ${shared}\n`
+    const duplicateColumn = `map_version: 5\nentries:\n${table}  - table: t\n    column: a\n    action: keep\n    ${shared}\n  - table: t\n    column: a\n    action: keep\n    ${shared}\n`
     expect(() => loadMapBytes(Buffer.from(duplicateColumn))).toThrow(/duplicate table and column/)
-    const duplicatePath = `map_version: 5\nentries:\n  - table: t\n    path: a.b\n    action: keep\n    ${shared}\n  - table: t\n    path: a.b\n    action: keep\n    ${shared}\n`
+    const duplicatePath = `map_version: 5\nentries:\n${table}  - table: t\n    path: a.b\n    action: keep\n    ${shared}\n  - table: t\n    path: a.b\n    action: keep\n    ${shared}\n`
     expect(() => loadMapBytes(Buffer.from(duplicatePath))).toThrow(/duplicate table and path/)
+  })
+
+  it('rejects a safe column, an unmapped column without paths, and a root list on a phi table', () => {
+    const shared =
+      'semantic_role: operational_metadata\n    identifies: none\n    notes: A fixture note long enough for the map schema.'
+    const safeColumn = `map_version: 5\nentries:\n  - table: org\n    class: safe\n    action: keep\n    ${shared}\n  - table: org\n    column: name\n    action: keep\n    ${shared}\n`
+    expect(() => loadMapBytes(Buffer.from(safeColumn))).toThrow(/safe table cannot list a column/)
+    const unmapped = `map_version: 5\nentries:\n  - table: t\n    class: phi\n    action: keep\n    ${shared}\n  - table: t\n    column: data\n    action: keep\n    unmapped: drop\n    ${shared}\n`
+    expect(() => loadMapBytes(Buffer.from(unmapped))).toThrow(/unmapped needs path children/)
+    const listed = `map_version: 5\nkey_remap:\n  - table: t\n    column: id\n    remap_format: surrogate_int\n    semantic_role: quiver_surrogate\n    identifies: none\n    notes: not safe\nentries:\n  - table: t\n    class: phi\n    action: keep\n    ${shared}\n`
+    expect(() => loadMapBytes(Buffer.from(listed))).toThrow(/not class safe/)
+    const notPhi = `map_version: 5\nentries:\n  - table: t\n    class: delete_rows\n    action: delete_rows\n    ${shared}\n  - table: t\n    column: data\n    action: keep\n    unmapped: drop\n    ${shared}\n  - table: t\n    path: data.field\n    action: keep\n    ${shared}\n`
+    expect(() => loadMapBytes(Buffer.from(notPhi))).toThrow(
+      /unmapped is only allowed on a phi column/,
+    )
+    const twice = `map_version: 5\nentries:\n  - table: t\n    class: phi\n    action: keep\n    ${shared}\n  - table: t\n    class: phi\n    action: keep\n    ${shared}\n`
+    expect(() => loadMapBytes(Buffer.from(twice))).toThrow(/duplicate class t/)
   })
 })

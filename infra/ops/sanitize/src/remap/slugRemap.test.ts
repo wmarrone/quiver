@@ -139,6 +139,7 @@ describe('slug remap', () => {
       'run',
     )
     expect(calls.some((sql) => sql.includes('_sanitize_slugmap'))).toBe(true)
+    expect(calls.some((sql) => sql.includes('COLLATE utf8mb4_bin'))).toBe(true)
     expect(calls.some((sql) => sql.includes('UPDATE `copy`'))).toBe(true)
   })
 })

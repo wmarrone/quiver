@@ -1,0 +1,68 @@
+import { describe, expect, it } from 'vitest'
+import type { MapEntry } from '../map/mapSchema.js'
+import { columnHitsPhiSignal, safeTablePhiFindings } from './safeTablePhi.js'
+import type { LiveColumn, LiveSchema } from './liveSchema.js'
+
+function col(table: string, column: string): LiveColumn {
+  return {
+    table,
+    column,
+    dataType: 'varchar',
+    columnType: 'varchar(32)',
+    characterMaximumLength: 32,
+    extra: '',
+    nullable: true,
+    columnKey: '',
+  }
+}
+
+function schema(columns: LiveColumn[]): LiveSchema {
+  return { columns, indexes: [], foreignKeys: [], triggers: [] }
+}
+
+function entry(partial: Partial<MapEntry> & Pick<MapEntry, 'table' | 'action'>): MapEntry {
+  return { semantic_role: 'operational_metadata', identifies: 'none', notes: 'fixture', ...partial }
+}
+
+describe('safe table PHI signal', () => {
+  it('flags patient_id, ignores clinic address and phone_type and a remapped user id, and a waiver silences email', () => {
+    const entries = [
+      entry({ table: 'clinic', class: 'safe', action: 'keep' }),
+      entry({ table: 'location', class: 'safe', action: 'keep' }),
+      entry({ table: 'vendor', class: 'safe', action: 'keep' }),
+      entry({ table: 'equipment', class: 'safe', action: 'keep' }),
+      entry({ table: 'grant', class: 'safe', action: 'keep' }),
+      entry({
+        table: 'equipment',
+        column: 'assigned_to_user_id',
+        action: 'structural_remap',
+        remap_format: 'surrogate_int',
+      }),
+    ]
+    const live = schema([
+      col('clinic', 'patient_id'),
+      col('location', 'city'),
+      col('vendor', 'city'),
+      col('location', 'phone_type'),
+      col('equipment', 'assigned_to_user_id'),
+      col('grant', 'recipient_email'),
+    ])
+    const open = safeTablePhiFindings(live, entries)
+    expect(open).toEqual([
+      'possible PHI column clinic.patient_id in safe table; fix the design or reclassify',
+      'possible PHI column grant.recipient_email in safe table; fix the design or reclassify',
+    ])
+    expect(open.join('\n')).not.toContain('location.city')
+    expect(open.join('\n')).not.toContain('vendor.city')
+    expect(open.join('\n')).not.toContain('phone_type')
+    expect(open.join('\n')).not.toContain('assigned_to_user_id')
+    const waived = safeTablePhiFindings(live, entries, [
+      { table: 'grant', column: 'recipient_email', reason: 'Mark ruled this column safe' },
+    ])
+    expect(waived).toEqual([
+      'possible PHI column clinic.patient_id in safe table; fix the design or reclassify',
+    ])
+    expect(columnHitsPhiSignal('location', 'city')).toBe(false)
+    expect(columnHitsPhiSignal('clinic', 'patient_id')).toBe(true)
+  })
+})

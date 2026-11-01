@@ -32,6 +32,8 @@ export function remapScopeKey(
     const operating = mappedId('operating_unit', unit[2], lookup, label)
     return `org:${org}:ou:${operating}`
   }
+  const open = /^org:(\d+):unattributed$/.exec(value)
+  if (open?.[1] !== undefined) return `org:${mappedId('org', open[1], lookup, label)}:unattributed`
   throw new Error(`scope_key mismatch ${label}`)
 }
 
@@ -42,10 +44,15 @@ export function remapTriggerKey(
 ): string | null {
   if (value === null) return null
   const visit = /^visit:(\d+)$/.exec(value)
-  if (visit?.[1] !== undefined) return `visit:${mappedId('cdr_visit', visit[1], lookup, label)}`
+  if (visit?.[1] !== undefined) {
+    const next = lookup('cdr_visit', visit[1])
+    return next === undefined ? null : `visit:${next}`
+  }
   const device = /^device:(\d+)$/.exec(value)
-  if (device?.[1] !== undefined)
-    return `device:${mappedId('cdr_patient_device', device[1], lookup, label)}`
+  if (device?.[1] !== undefined) {
+    const next = lookup('cdr_patient_device', device[1])
+    return next === undefined ? null : `device:${next}`
+  }
   throw new Error(`trigger_key mismatch ${label}`)
 }
 

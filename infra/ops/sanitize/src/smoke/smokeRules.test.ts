@@ -4,6 +4,7 @@ import {
   assertFakeValue,
   assertRewrittenDomain,
   assertStoredZip3,
+  sameStoredJson,
 } from './smokeRules.js'
 
 describe('smoke rules', () => {
@@ -13,6 +14,13 @@ describe('smoke rules', () => {
     expect(() => assertStoredZip3('000', 100)).not.toThrow()
     expect(() => assertStoredZip3('100', 100)).toThrow(/postal_code/)
     expect(() => assertStoredZip3('10001', 1_000_000)).toThrow(/postal_code/)
+  })
+
+  it('treats reordered json as the same stored value', () => {
+    expect(sameStoredJson('{"b":1,"a":2}', '{"a":2,"b":1}')).toBe(true)
+    expect(sameStoredJson('1.0', '1')).toBe(true)
+    expect(sameStoredJson('{"a":1}', '{"a":2}')).toBe(false)
+    expect(sameStoredJson('kept', 'changed')).toBe(false)
   })
 
   it('requires the fake shape and a rewritten auth domain', () => {

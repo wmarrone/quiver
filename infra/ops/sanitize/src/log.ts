@@ -26,7 +26,7 @@ export function logInfo(message: string, fields?: Record<string, unknown>): void
   process.stdout.write(`${logLine(message, fields)}\n`)
 }
 
-const COUNT_MESSAGE = /^(?:smoke fail [A-Za-z0-9_.]+ count=\d+)$/
+const COUNT_MESSAGE = /^(?:smoke fail [A-Za-z0-9_.[\]]+ count=\d+)$/
 const MYSQL_CODE = /^(?:ER|WARN)_[A-Z0-9_]+$/
 const NODE_CODE = /^E[A-Z0-9_]+$/
 const CODE_TOKEN = /^[A-Z][A-Z0-9_]+$/
@@ -49,8 +49,10 @@ const ANCHORED_PREFIXES = [
   'map table absent',
   'map column absent',
   'unmapped table',
+  'unclassified table',
   'unmapped column',
   'unmapped json path',
+  'dropped json path',
   'unparseable json',
   'generated column action',
   'scrub_fake unique index shorter than 16',
@@ -63,6 +65,12 @@ const ANCHORED_PREFIXES = [
   'id column absent',
   'non-positive id on',
   'dangling id',
+  'scope_key mismatch',
+  'trigger_key mismatch',
+  'run_id is not a decimal id',
+  'dangling foreign key',
+  'cleared foreign key',
+  'relaxed foreign key',
 ]
 
 function driverCode(error: object): string | undefined {

@@ -262,9 +262,19 @@ describe('json path walk', () => {
     })
     await jsonPathWalk(streamOf(document), loaded.map.entries)
     expect(document).toEqual({ source: 'sample-data', stub: true })
-    await expect(
-      jsonPathWalk(streamOf({ source: 'sample-data', stub: true, foo: 1 }), loaded.map.entries),
-    ).rejects.toThrow(/unmapped json path cdr_patient_measure\.data\.foo/)
+    await jsonPathWalk(streamOf({ source: 'sample-data', stub: true, foo: 1 }), loaded.map.entries)
+  })
+
+  it('still fails an unknown key in Quiver-owned JSON', async () => {
+    const scores = [
+      entry({ table: 'workflow_response', class: 'phi', action: 'keep' }),
+      entry({ table: 'workflow_response', column: 'scores', action: 'keep', unmapped: 'fail' }),
+      entry({ table: 'workflow_response', path: 'scores[].name', action: 'keep' }),
+    ]
+    const bad = stream([[{ doc: [{ name: 'band', extra: 1 }] }]])
+    await expect(jsonPathWalk(bad, scores)).rejects.toThrow(
+      /unmapped json path workflow_response\.scores\[\]\.extra/,
+    )
   })
 
   it('skips unparseable reference_ids_json and still walks a valid row', async () => {

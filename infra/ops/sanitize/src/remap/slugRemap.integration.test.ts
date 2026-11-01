@@ -73,7 +73,7 @@ describe('slug remap on MySQL', () => {
       (item) => item.path !== undefined && item.action === 'structural_remap',
     )
     expect(slugs).toHaveLength(54)
-    expect(paths).toHaveLength(12)
+    expect(paths).toHaveLength(2)
     const jsonColumns = new Set(
       paths.map((item) => `${item.table}.${parentColumn(item.path ?? '')}`),
     )

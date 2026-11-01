@@ -1,4 +1,5 @@
 import type { MapEntry } from '../map/mapSchema.js'
+import { isSafeTable } from '../schema-coverage/tableClass.js'
 import { quoteIdent } from '../ident.js'
 import { asRow, type SqlConn } from '../sqlConn.js'
 import { jsonColumnText, parentColumn } from '../schema-coverage/jsonPathWalk.js'
@@ -24,6 +25,7 @@ function parseDoc(value: unknown): unknown {
 function groupPaths(entries: readonly MapEntry[]): Map<string, MapEntry[]> {
   const groups = new Map<string, MapEntry[]>()
   for (const entry of entries) {
+    if (isSafeTable(entries, entry.table)) continue
     if (!pathNeedsWrite(entry) || entry.path === undefined) continue
     const key = `${entry.table}\u0000${parentColumn(entry.path)}`
     const list = groups.get(key) ?? []

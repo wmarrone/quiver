@@ -8,6 +8,12 @@ function fixture(generalizeLine: string): string {
 map_version: 1
 entries:
   - table: cdr_patient
+    class: phi
+    action: keep
+    semantic_role: quasi_identifier
+    identifies: patient
+    notes: table class
+  - table: cdr_patient
     column: date_of_birth
     action: keep
     semantic_role: quasi_identifier
@@ -21,6 +27,12 @@ function nameFixture(action: string, extra: string): string {
   return `
 map_version: 1
 entries:
+  - table: cdr_patient
+    class: phi
+    action: keep
+    semantic_role: direct_identifier
+    identifies: patient
+    notes: table class
   - table: cdr_patient
     column: given_name
     action: ${action}
@@ -37,7 +49,7 @@ describe('loadMap', () => {
     const loaded = loadMap(mapPath)
     expect(loaded.map.map_version).toBe(5)
     const fakes = loaded.map.entries.filter((entry) => entry.action === 'scrub_fake')
-    expect(fakes).toHaveLength(122)
+    expect(fakes).toHaveLength(120)
     for (const entry of fakes) expect(entry.fake_format).toBeTruthy()
   })
 
@@ -50,8 +62,10 @@ describe('loadMap', () => {
     expect(dob?.action).toBe('keep')
     const withField = loadMapBytes(Buffer.from(fixture('generalize: dob_month_cap90')))
     const without = loadMapBytes(Buffer.from(fixture('')))
-    expect(withField.map.entries[0]?.generalize).toBe('dob_month_cap90')
-    expect(without.map.entries[0]?.generalize).toBeUndefined()
+    const withDob = withField.map.entries.find((entry) => entry.column === 'date_of_birth')
+    const withoutDob = without.map.entries.find((entry) => entry.column === 'date_of_birth')
+    expect(withDob?.generalize).toBe('dob_month_cap90')
+    expect(withoutDob?.generalize).toBeUndefined()
   })
 
   it('changes the loaded action for given_name only after the YAML flip (QVR-19-AC4)', () => {
@@ -61,8 +75,10 @@ describe('loadMap', () => {
     expect(before?.action).toBe('scrub_fake')
     const scrubbed = loadMapBytes(Buffer.from(nameFixture('scrub_fake', 'fake_format: name_part')))
     const kept = loadMapBytes(Buffer.from(nameFixture('keep', '')))
-    expect(scrubbed.map.entries[0]?.action).toBe('scrub_fake')
-    expect(kept.map.entries[0]?.action).toBe('keep')
+    const scrubbedName = scrubbed.map.entries.find((entry) => entry.column === 'given_name')
+    const keptName = kept.map.entries.find((entry) => entry.column === 'given_name')
+    expect(scrubbedName?.action).toBe('scrub_fake')
+    expect(keptName?.action).toBe('keep')
   })
 
   it('rejects an unknown fake_format before any AWS call', () => {

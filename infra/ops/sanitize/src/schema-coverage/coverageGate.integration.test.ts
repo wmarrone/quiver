@@ -66,6 +66,7 @@ describe('coverage gate on MySQL', () => {
     await conn.query('CREATE TABLE `_sanitize_x` (`id` INT NOT NULL PRIMARY KEY)')
     await conn.query('CREATE TABLE `sanitize_x` (`id` INT NOT NULL PRIMARY KEY)')
     const mapped = [
+      entry({ table: 'org', class: 'phi', action: 'keep' }),
       entry({
         table: 'org',
         column: 'id',
@@ -75,7 +76,7 @@ describe('coverage gate on MySQL', () => {
       entry({ table: 'org', column: 'name', action: 'keep' }),
     ]
     const withStranger = await loadLiveSchema(asSql(conn))
-    expect(() => coverageGate(withStranger, mapped)).toThrow(/unmapped table sanitize_x/)
+    expect(() => coverageGate(withStranger, mapped)).toThrow(/unclassified table sanitize_x/)
     await conn.query('DROP TABLE `sanitize_x`')
     await conn.query('ALTER TABLE `org` ADD COLUMN `evil_col` INT NULL')
     const withEvil = await loadLiveSchema(asSql(conn))
@@ -92,6 +93,7 @@ describe('coverage gate on MySQL', () => {
     const live = await loadLiveSchema(asSql(conn))
     expect(() =>
       coverageGate(live, [
+        entry({ table: 'person', class: 'phi', action: 'keep' }),
         entry({
           table: 'person',
           column: 'id',

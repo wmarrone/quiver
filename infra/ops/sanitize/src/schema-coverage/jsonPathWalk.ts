@@ -2,6 +2,7 @@ import type { MapEntry } from '../map/mapSchema.js'
 import { logInfo } from '../log.js'
 import { quoteIdent, type SqlRow } from './liveSchema.js'
 import { checkNumericObject } from './numericObject.js'
+import { isSafeTable } from './tableClass.js'
 
 const OPEN_GUARDS = new Set([
   'open_map_scalars_or_short_codes',
@@ -66,9 +67,19 @@ export function pathIsCovered(path: string, mapped: Set<string>): boolean {
   return false
 }
 
-function notePath(path: string, seen: Set<string>, mapped: Set<string>, table: string): void {
+function notePath(
+  path: string,
+  seen: Set<string>,
+  mapped: Set<string>,
+  table: string,
+  drop: boolean,
+): boolean {
+  if (!pathIsCovered(path, mapped)) {
+    if (drop) return false
+    throw new Error(`unmapped json path ${table}.${path}`)
+  }
   seen.add(path)
-  if (!pathIsCovered(path, mapped)) throw new Error(`unmapped json path ${table}.${path}`)
+  return true
 }
 
 function isContainer(value: unknown): value is Record<string, unknown> | unknown[] {
@@ -104,6 +115,7 @@ function walkNumericObject(
   stopped: Set<string>,
   table: string,
   numericObjects: ReadonlySet<string>,
+  drop: boolean,
 ): void {
   checkNumericObject(value, table, prefix, (key) => pathIsCovered(`${prefix}.${key}`, mapped))
   for (const [key, child] of Object.entries(value)) {
@@ -112,9 +124,9 @@ function walkNumericObject(
       seen.add(path)
       continue
     }
-    notePath(path, seen, mapped, table)
+    if (!notePath(path, seen, mapped, table, drop)) continue
     if (stopped.has(path) || !isContainer(child)) continue
-    walkDocument(child, path, seen, mapped, stopped, table, numericObjects)
+    walkDocument(child, path, seen, mapped, stopped, table, numericObjects, drop)
   }
 }
 
@@ -126,18 +138,19 @@ export function walkDocument(
   stopped: Set<string>,
   table: string,
   numericObjects: ReadonlySet<string> = NO_NUMERIC,
+  drop = false,
 ): void {
   if (numericObjects.has(prefix)) {
-    walkNumericObject(value, prefix, seen, mapped, stopped, table, numericObjects)
+    walkNumericObject(value, prefix, seen, mapped, stopped, table, numericObjects, drop)
     return
   }
   if (Array.isArray(value)) {
     const arrayPath = `${prefix}[]`
-    notePath(arrayPath, seen, mapped, table)
+    if (!notePath(arrayPath, seen, mapped, table, drop)) return
     if (stopped.has(arrayPath)) return
     for (const element of value) {
       if (isContainer(element)) {
-        walkDocument(element, arrayPath, seen, mapped, stopped, table, numericObjects)
+        walkDocument(element, arrayPath, seen, mapped, stopped, table, numericObjects, drop)
       }
     }
     return
@@ -145,9 +158,9 @@ export function walkDocument(
   if (!isContainer(value)) return
   for (const [key, child] of Object.entries(value)) {
     const path = `${prefix}.${key}`
-    notePath(path, seen, mapped, table)
+    if (!notePath(path, seen, mapped, table, drop)) continue
     if (stopped.has(path) || !isContainer(child)) continue
-    walkDocument(child, path, seen, mapped, stopped, table, numericObjects)
+    walkDocument(child, path, seen, mapped, stopped, table, numericObjects, drop)
   }
 }
 
@@ -184,6 +197,12 @@ function keepParents(entries: MapEntry[]): Array<{ table: string; column: string
   return parents
 }
 
+function columnDrops(entries: readonly MapEntry[], table: string, column: string): boolean {
+  return entries.some(
+    (entry) => entry.table === table && entry.column === column && entry.unmapped === 'drop',
+  )
+}
+
 async function walkParent(
   conn: StreamConn,
   entries: MapEntry[],
@@ -194,15 +213,16 @@ async function walkParent(
   const mapped = mappedPaths(entries, table)
   const stopped = stopPaths(entries, table)
   const numericObjects = numericObjectPaths(entries, table)
+  const drop = columnDrops(entries, table, column)
   const sql = jsonSelectSql(table, column)
   for await (const row of conn.streamQuery(sql)) {
     const parsed = parseJsonCell(row.doc, table, column)
     if (numericObjects.has(column)) {
-      walkDocument(parsed, column, seen, mapped, stopped, table, numericObjects)
+      walkDocument(parsed, column, seen, mapped, stopped, table, numericObjects, drop)
       continue
     }
     if (!isContainer(parsed)) continue
-    walkDocument(parsed, column, seen, mapped, stopped, table, numericObjects)
+    walkDocument(parsed, column, seen, mapped, stopped, table, numericObjects, drop)
   }
 }
 
@@ -210,6 +230,7 @@ export async function jsonPathWalk(conn: StreamConn, entries: MapEntry[]): Promi
   const started = Date.now()
   const seen = new Set<string>()
   for (const parent of keepParents(entries)) {
+    if (isSafeTable(entries, parent.table)) continue
     await walkParent(conn, entries, parent.table, parent.column, seen)
   }
   const jsonWalkMs = Date.now() - started

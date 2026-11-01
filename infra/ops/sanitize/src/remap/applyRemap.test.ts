@@ -144,7 +144,7 @@ describe('apply remap', () => {
       },
     }
     await expect(applyRemap(badConn, schema, entries, 'run')).rejects.toThrow(
-      /dangling foreign key count 2/,
+      /dangling foreign key child.org_id/,
     )
     expect(bad).toContain('START TRANSACTION')
     expect(bad.indexOf('ROLLBACK')).toBeGreaterThan(bad.indexOf('START TRANSACTION'))
@@ -175,5 +175,66 @@ describe('apply remap', () => {
     await applyRemap(emptyConn, schema, entries, 'run')
     expect(empty.includes('COMMIT')).toBe(true)
     expect(empty.at(-1)).toBe('SET FOREIGN_KEY_CHECKS = 1')
+  })
+
+  it('shifts a unique column out of range before placing the new ids', async () => {
+    const sql: Array<{ text: string; params?: unknown[] }> = []
+    const conn: SqlConn = {
+      async query(text: string, params?: unknown[]) {
+        sql.push({ text, params })
+        if (text.startsWith('SELECT `run_id`')) return [[{ run_id: 'run' }], []]
+        if (text.startsWith('SELECT GREATEST')) return [[{ offset: '30' }], []]
+        if (text.startsWith('SELECT COUNT')) return [[{ c: 0 }], []]
+        return [[], []]
+      },
+    }
+    await applyRemap(
+      conn,
+      schema,
+      [
+        entry({
+          table: 'lease',
+          column: 'org_id',
+          action: 'structural_remap',
+          remap_format: 'surrogate_int',
+          remap_domain: 'org',
+        }),
+      ],
+      'run',
+    )
+    const add = sql.find((item) => item.text.includes('org_id` = `org_id` + ?'))
+    const place = sql.find((item) => item.text.includes('old_id = c.`org_id` - ?'))
+    expect(add?.params).toEqual([30])
+    expect(place?.params).toEqual(['org', 30])
+  })
+
+  it('relaxes a required column when the parent id is missing', async () => {
+    const sql: string[] = []
+    const conn: SqlConn = {
+      async query(text: string) {
+        sql.push(text)
+        if (text.startsWith('SELECT `run_id`')) return [[{ run_id: 'run' }], []]
+        if (text.startsWith('SELECT 1')) return [[{ c: 1 }], []]
+        if (text.startsWith('SELECT COUNT')) return [[{ c: 0 }], []]
+        if (text.includes('m.new_id IS NULL'))
+          return [{ affectedRows: 2 } as unknown as unknown[], []]
+        return [[], []]
+      },
+    }
+    await applyRemap(
+      conn,
+      schema,
+      [
+        entry({
+          table: 'lease',
+          column: 'org_id',
+          action: 'structural_remap',
+          remap_format: 'surrogate_int',
+          remap_domain: 'org',
+        }),
+      ],
+      'run',
+    )
+    expect(sql).toContain('ALTER TABLE `lease` MODIFY `org_id` int NULL')
   })
 })

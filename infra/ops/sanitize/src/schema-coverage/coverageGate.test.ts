@@ -47,6 +47,7 @@ describe('coverage gate', () => {
     indexes: [pk('org')],
   })
   const mapped = [
+    entry({ table: 'org', class: 'phi', action: 'keep' }),
     entry({
       table: 'org',
       column: 'id',
@@ -74,7 +75,7 @@ describe('coverage gate', () => {
         }),
         mapped,
       ),
-    ).toThrow(/unmapped column sanitize_x.evil_col|unmapped table sanitize_x/)
+    ).toThrow(/unclassified table sanitize_x/)
     expect(() =>
       coverageGate(base, [...mapped, entry({ table: 'missing', action: 'delete_rows' })]),
     ).toThrow(/map table absent missing/)
@@ -124,6 +125,7 @@ describe('coverage gate', () => {
     ]
     const live = schema({ columns, indexes, foreignKeys })
     const entries = [
+      entry({ table: 't', class: 'phi', action: 'keep' }),
       entry({
         table: 't',
         column: 'id',
@@ -189,6 +191,32 @@ describe('coverage gate', () => {
       item.column === 'made' ? { ...item, action: 'keep' as const } : item,
     )
     expect(() => coverageGate(longSchema, kept)).not.toThrow()
+  })
+
+  it('passes an unknown column on a safe table and fails a table with no class', () => {
+    const live = schema({
+      columns: [
+        col({ table: 'org', column: 'id', columnKey: 'PRI' }),
+        col({ table: 'org', column: 'added_later' }),
+      ],
+      indexes: [pk('org')],
+    })
+    const safe = [
+      entry({ table: 'org', class: 'safe', action: 'keep' }),
+      entry({
+        table: 'org',
+        column: 'id',
+        action: 'structural_remap',
+        remap_format: 'surrogate_int',
+      }),
+    ]
+    expect(() => coverageGate(live, safe)).not.toThrow()
+    expect(() =>
+      coverageGate(
+        live,
+        safe.filter((item) => item.class === undefined),
+      ),
+    ).toThrow(/unclassified table org/)
   })
 
   it('skips a scrub entry whose live column is already gone', () => {

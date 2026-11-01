@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { parse } from 'yaml'
+import { assertTableClasses, expandSafeEntries } from './expandSafe.js'
 import {
   compositeRemapFormats,
   DeterminationFile,
@@ -31,13 +32,40 @@ function modifierCount(entry: MapEntry): number {
     .length
 }
 
+function bare(entry: MapEntry): boolean {
+  return entry.column === undefined && entry.path === undefined
+}
+
+function tableEntryRules(entry: MapEntry): boolean {
+  if (!bare(entry)) {
+    if (entry.class !== undefined) fail(entry, 'class is only allowed on a table entry')
+    return false
+  }
+  if (entry.class === undefined) fail(entry, 'a table entry needs class')
+  if (entry.class === 'delete_rows' && entry.action !== 'delete_rows') {
+    fail(entry, 'delete_rows class needs action delete_rows')
+  }
+  if (entry.class !== 'delete_rows' && entry.action !== 'keep') {
+    fail(entry, 'safe and phi table entries use action keep')
+  }
+  const columnRule =
+    entry.unmapped !== undefined ||
+    entry.shape !== undefined ||
+    entry.fake_format !== undefined ||
+    entry.remap_format !== undefined ||
+    entry.remap_domain !== undefined ||
+    modifierCount(entry) > 0
+  if (columnRule) fail(entry, 'a table entry cannot carry a column rule')
+  return true
+}
+
 export function refineEntry(entry: MapEntry): void {
-  const tableLevel =
-    entry.action === 'delete_rows' && entry.column === undefined && entry.path === undefined
+  if (tableEntryRules(entry)) return
   const hasColumn = entry.column !== undefined
   const hasPath = entry.path !== undefined
-  if (!tableLevel && hasColumn === hasPath) {
-    fail(entry, 'exactly one of column or path is required')
+  if (hasColumn === hasPath) fail(entry, 'exactly one of column or path is required')
+  if (entry.unmapped !== undefined && (entry.action !== 'keep' || !hasColumn)) {
+    fail(entry, 'unmapped is only allowed on a keep column')
   }
   if (modifierCount(entry) > 1) fail(entry, 'at most one of generalize, guard, or rewrite')
   if (modifierCount(entry) === 1 && entry.action !== 'keep') {
@@ -97,8 +125,11 @@ export function loadMap(filePath: string): LoadedClassification {
 export function loadMapBytes(bytes: Buffer): LoadedClassification {
   const parsed = MapFile.parse(parse(bytes.toString('utf8')))
   for (const entry of parsed.entries) refineEntry(entry)
-  rejectDuplicates(parsed.entries)
-  return { map: parsed, mapSha256: sha256Hex(bytes), bytes }
+  assertTableClasses(parsed)
+  const entries = expandSafeEntries(parsed)
+  for (const entry of entries) refineEntry(entry)
+  rejectDuplicates(entries)
+  return { map: { ...parsed, entries }, mapSha256: sha256Hex(bytes), bytes }
 }
 
 export function loadDetermination(filePath: string): Determination {

@@ -73,19 +73,12 @@ describe('PlannerPrimitives stays a numeric object', () => {
     )
   })
 
-  it('maps primitives as one numeric object and keeps monthKeys beside it', () => {
+  it('marks the snapshot safe and does not list primitive paths', () => {
     const loaded = loadMap(fileURLToPath(new URL('../../classification-map.yaml', import.meta.url)))
-    const paths = loaded.map.entries
-      .filter(
-        (entry) =>
-          entry.table === 'rpt_org_planner_metric_snapshot' &&
-          entry.path !== undefined &&
-          (entry.path === 'primitives' || entry.path.startsWith('primitives.')),
-      )
-      .map((entry) => ({ path: entry.path, shape: entry.shape }))
-    expect(paths).toEqual([
-      { path: 'primitives', shape: 'numeric_object' },
-      { path: 'primitives.monthKeys[]', shape: undefined },
-    ])
+    const rows = loaded.map.entries.filter(
+      (entry) => entry.table === 'rpt_org_planner_metric_snapshot',
+    )
+    expect(rows.some((entry) => entry.class === 'safe' && entry.path === undefined)).toBe(true)
+    expect(rows.filter((entry) => entry.path !== undefined)).toEqual([])
   })
 })

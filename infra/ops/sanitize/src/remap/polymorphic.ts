@@ -41,31 +41,20 @@ async function loadIds(conn: SqlConn, domain: string): Promise<Map<string, strin
   return mapped
 }
 
-function requireMapped(ids: Map<string, string>, oldId: string, label: string): string {
-  const next = ids.get(oldId)
-  if (next === undefined) throw new Error(`dangling id ${label}`)
-  return next
-}
-
 async function mappedResource(
   conn: SqlConn,
   cache: Map<string, Map<string, string>>,
   unlistedMap: Map<string, string>,
   domain: string,
   oldId: string,
-  label: string,
-): Promise<string> {
-  if (domain === 'audit_unlisted') {
-    const next = unlistedMap.get(oldId)
-    if (next === undefined) throw new Error(`dangling id ${label}`)
-    return next
-  }
+): Promise<string | undefined> {
+  if (domain === 'audit_unlisted') return unlistedMap.get(oldId)
   let ids = cache.get(domain)
   if (ids === undefined) {
     ids = await loadIds(conn, domain)
     cache.set(domain, ids)
   }
-  return requireMapped(ids, oldId, label)
+  return ids.get(oldId)
 }
 
 async function remapHostColumn(
@@ -76,6 +65,7 @@ async function remapHostColumn(
   const column = entry.column
   if (column === undefined || entry.remap_domain === undefined) return
   const table = quoteIdent(entry.table)
+  let cleared = 0
   const rows = await queryRows(
     conn,
     `SELECT \`id\` AS id, \`host_type\` AS host_type, ${quoteIdent(column)} AS host_id FROM ${table}`,
@@ -88,12 +78,14 @@ async function remapHostColumn(
       ids = await loadIds(conn, domain)
       cache.set(domain, ids)
     }
-    const next = requireMapped(ids, idText(row.host_id), `${entry.table}.${column}`)
+    const next = ids.get(idText(row.host_id))
     await conn.query(`UPDATE ${table} SET ${quoteIdent(column)} = ? WHERE \`id\` = ?`, [
-      next,
+      next ?? null,
       idText(row.id),
     ])
+    if (next === undefined) cleared += 1
   }
+  if (cleared > 0) logInfo(`cleared foreign key ${entry.table}.${column}`, { count: cleared })
 }
 
 async function insertUnlisted(conn: SqlConn, pairs: Map<string, string>): Promise<void> {
@@ -103,7 +95,9 @@ async function insertUnlisted(conn: SqlConn, pairs: Map<string, string>): Promis
   const params: string[] = []
   for (const [oldId, newId] of rows) params.push('audit_unlisted', oldId, newId)
   await conn.query(
-    'INSERT INTO `_sanitize_idmap` (`table_name`, `old_id`, `new_id`) VALUES ' + marks,
+    'INSERT INTO `_sanitize_idmap` (`table_name`, `old_id`, `new_id`) VALUES ' +
+      marks +
+      ' ON DUPLICATE KEY UPDATE `new_id` = VALUES(`new_id`)',
     params,
   )
 }
@@ -117,6 +111,7 @@ async function remapResourceColumn(
   const column = entry.column
   if (column === undefined) return
   const table = quoteIdent(entry.table)
+  let cleared = 0
   const rows = await queryRows(
     conn,
     `SELECT \`id\` AS id, \`resource_type\` AS resource_type, ${quoteIdent(column)} AS resource_id
@@ -133,13 +128,14 @@ async function remapResourceColumn(
     const resourceType = textOf(row.resource_type)
     const oldId = idText(row.resource_id)
     const domain = auditDomain(resourceType)
-    const label = `${entry.table}.${column}`
-    const next = await mappedResource(conn, cache, unlistedMap, domain, oldId, label)
+    const next = await mappedResource(conn, cache, unlistedMap, domain, oldId)
+    if (next === undefined) cleared += 1
     await conn.query(`UPDATE ${table} SET ${quoteIdent(column)} = ? WHERE \`id\` = ?`, [
-      next,
+      next ?? null,
       idText(row.id),
     ])
   }
+  if (cleared > 0) logInfo(`cleared foreign key ${entry.table}.${column}`, { count: cleared })
 }
 
 export async function applyPolymorphic(

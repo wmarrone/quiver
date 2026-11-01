@@ -88,29 +88,33 @@ describe('polymorphic codebooks', () => {
         'run',
       ),
     ).rejects.toThrow(/unknown host_type 99/)
+    const listedCalls: string[] = []
     const listed: SqlConn = {
-      async query(sql: string) {
+      async query(sql: string, params?: unknown[]) {
+        listedCalls.push(sql)
         if (sql.startsWith('SELECT `run_id`')) return [[{ run_id: 'run' }], []]
         if (sql.includes('resource_type'))
           return [[{ id: 1, resource_type: 'org', resource_id: 10 }], []]
         if (sql.includes('old_id')) return [[], []]
+        if (sql.startsWith('UPDATE')) return [[{ affectedRows: 1 } as unknown as unknown[]], []]
+        void params
         return [[], []]
       },
     }
-    await expect(
-      applyPolymorphic(
-        listed,
-        [
-          entry({
-            table: 'audit_log',
-            column: 'resource_id',
-            action: 'structural_remap',
-            remap_format: 'resource_id',
-          }),
-        ],
-        'appendix-test-pepper',
-        'run',
-      ),
-    ).rejects.toThrow(/dangling id audit_log.resource_id/)
+    await applyPolymorphic(
+      listed,
+      [
+        entry({
+          table: 'audit_log',
+          column: 'resource_id',
+          action: 'structural_remap',
+          remap_format: 'resource_id',
+        }),
+      ],
+      'appendix-test-pepper',
+      'run',
+    )
+    const cleared = listedCalls.find((sql) => sql.startsWith('UPDATE `audit_log`'))
+    expect(cleared).toContain('resource_id')
   })
 })

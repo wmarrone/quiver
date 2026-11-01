@@ -34,7 +34,8 @@ export const IDMAP_SQL = `CREATE TABLE IF NOT EXISTS \`_sanitize_idmap\` (
   \`table_name\` VARCHAR(64) NOT NULL,
   \`old_id\` BIGINT NOT NULL,
   \`new_id\` BIGINT NOT NULL,
-  PRIMARY KEY (\`table_name\`, \`old_id\`)
+  PRIMARY KEY (\`table_name\`, \`old_id\`),
+  KEY \`idx_sanitize_idmap_new\` (\`table_name\`, \`new_id\`)
 )`
 
 export interface IdPair {

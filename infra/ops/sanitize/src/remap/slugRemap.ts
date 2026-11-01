@@ -245,26 +245,27 @@ async function remapCopy(
   const column = entry.column as string
   const table = quoteIdent(entry.table)
   const columnSql = quoteIdent(column)
+  const same = `m.old_slug COLLATE utf8mb4_bin = c.${columnSql} COLLATE utf8mb4_bin`
   const dangling = await queryRows(
     conn,
     `SELECT DISTINCT c.${columnSql} AS slug FROM ${table} AS c
-      LEFT JOIN \`_sanitize_slugmap\` AS m ON m.domain = ? AND m.old_slug = c.${columnSql}
+      LEFT JOIN \`_sanitize_slugmap\` AS m ON m.domain = ? AND ${same}
       WHERE c.${columnSql} IS NOT NULL AND m.old_slug IS NULL`,
     [domain],
   )
   await conn.query(
     `UPDATE ${table} AS c JOIN \`_sanitize_slugmap\` AS m
-      ON m.domain = ? AND m.old_slug = c.${columnSql}
+      ON m.domain = ? AND ${same}
       SET c.${columnSql} = m.new_slug
       WHERE c.${columnSql} IS NOT NULL`,
     [domain],
   )
   for (const row of dangling) {
     const oldSlug = textOf(row.slug)
-    await conn.query(`UPDATE ${table} SET ${columnSql} = ? WHERE ${columnSql} = ?`, [
-      hash(domain, oldSlug),
-      oldSlug,
-    ])
+    await conn.query(
+      `UPDATE ${table} SET ${columnSql} = ? WHERE ${columnSql} COLLATE utf8mb4_bin = ?`,
+      [hash(domain, oldSlug), oldSlug],
+    )
   }
 }
 

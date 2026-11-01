@@ -85,6 +85,16 @@ describe('log redaction (QVR-19-AC45)', () => {
   })
 
   it('prints an operational reason and hides a cell value', () => {
+    expect(operationalDetail('unclassified table org')).toBe('unclassified table org')
+    expect(operationalDetail('dangling foreign key audit_log.actor_org_id')).toBe(
+      'dangling foreign key audit_log.actor_org_id',
+    )
+    expect(operationalDetail('cleared foreign key audit_log.actor_user_id')).toBe(
+      'cleared foreign key audit_log.actor_user_id',
+    )
+    expect(operationalDetail('dropped json path cdr_patient_measure.data.foo')).toBe(
+      'dropped json path cdr_patient_measure.data.foo',
+    )
     expect(operationalDetail('unmapped json path cdr_patient_measure.data.stub')).toBe(
       'unmapped json path cdr_patient_measure.data.stub',
     )

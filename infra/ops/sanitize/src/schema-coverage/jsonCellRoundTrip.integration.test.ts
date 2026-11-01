@@ -16,6 +16,12 @@ const DATABASE = 'quiver_sanitize_jsoncell'
 const MAP_YAML = `map_version: 1
 entries:
   - table: json_cell
+    class: phi
+    action: keep
+    semantic_role: operational_metadata
+    identifies: none
+    notes: "Table class for the synthetic JSON column."
+  - table: json_cell
     column: payload
     action: keep
     semantic_role: operational_metadata

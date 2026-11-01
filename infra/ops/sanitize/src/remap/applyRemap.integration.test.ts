@@ -193,13 +193,79 @@ describe('surrogate remap on MySQL', () => {
     expect((rows as Array<{ id: number }>)[0]?.id).toBe(2000000000)
   })
 
-  it('rolls back when a child id is not in the org map', async () => {
+  it('remaps a column that sits in a unique key', async () => {
+    await conn.query('CREATE TABLE `org` (`id` INT NOT NULL PRIMARY KEY AUTO_INCREMENT)')
+    await conn.query(
+      'CREATE TABLE `ranked` (`id` INT NOT NULL PRIMARY KEY, `label` VARCHAR(8) NOT NULL, `org_id` INT NOT NULL, UNIQUE KEY `UQ_ranked_org` (`org_id`))',
+    )
+    await conn.query('INSERT INTO `org` (`id`) VALUES (1), (2), (3)')
+    await conn.query(
+      "INSERT INTO `ranked` (`id`, `label`, `org_id`) VALUES (1, 'a', 1), (2, 'b', 2), (3, 'c', 3)",
+    )
+    await createWatermark(asSql(conn), 'run', 'fixture', new Date('2026-03-15T00:00:00.000Z'))
+    const swapping = [
+      entry({
+        table: 'org',
+        column: 'id',
+        action: 'structural_remap',
+        remap_format: 'surrogate_int',
+      }),
+      entry({
+        table: 'ranked',
+        column: 'org_id',
+        action: 'structural_remap',
+        remap_format: 'surrogate_int',
+        remap_domain: 'org',
+      }),
+    ]
+    const schema = await loadLiveSchema(asSql(conn))
+    await assignSurrogates(asSql(conn), schema, swapping, pepper, 'run')
+    await applyRemap(asSql(conn), schema, swapping, 'run')
+    const [rows] = await conn.query(
+      'SELECT `label` AS label, `org_id` AS org_id FROM `ranked` ORDER BY `label`',
+    )
+    expect(rows).toEqual([
+      { label: 'a', org_id: 2 },
+      { label: 'b', org_id: 3 },
+      { label: 'c', org_id: 1 },
+    ])
+  })
+
+  it('clears a child id that is not in the org map', async () => {
     await seed(conn)
     await conn.query('INSERT INTO `child` (`id`, `org_id`) VALUES (2, 99)')
+    await conn.query('CREATE TABLE `note` (`id` INT NOT NULL PRIMARY KEY, `org_id` INT NOT NULL)')
+    await conn.query('INSERT INTO `note` (`id`, `org_id`) VALUES (1, 10), (2, 99)')
+    const note = entry({
+      table: 'note',
+      column: 'org_id',
+      action: 'structural_remap',
+      remap_format: 'surrogate_int',
+      remap_domain: 'org',
+    })
     const schema = await loadLiveSchema(asSql(conn))
-    await assignSurrogates(asSql(conn), schema, entries, pepper, 'run')
-    await expect(applyRemap(asSql(conn), schema, entries, 'run')).rejects.toThrow(
-      /dangling foreign key count/,
+    const mapped = [...entries, note]
+    await assignSurrogates(asSql(conn), schema, mapped, pepper, 'run')
+    const orgIds = await orgMap(conn)
+    await applyRemap(asSql(conn), schema, mapped, 'run')
+    const [childRows] = await conn.query(
+      'SELECT `id` AS id, `org_id` AS org_id FROM `child` ORDER BY `id`',
     )
+    const [noteRows] = await conn.query(
+      'SELECT `id` AS id, `org_id` AS org_id FROM `note` ORDER BY `id`',
+    )
+    const [nullability] = await conn.query(
+      `SELECT IS_NULLABLE AS nullable FROM information_schema.COLUMNS
+        WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'note' AND COLUMN_NAME = 'org_id'`,
+    )
+    expect(childRows).toEqual([
+      { id: 1, org_id: Number(orgIds['10']) },
+      { id: 2, org_id: null },
+    ])
+    expect(noteRows).toEqual([
+      { id: 1, org_id: Number(orgIds['10']) },
+      { id: 2, org_id: null },
+    ])
+    expect(nullability).toEqual([{ nullable: 'YES' }])
   })
 })

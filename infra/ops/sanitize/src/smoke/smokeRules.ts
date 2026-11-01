@@ -126,6 +126,26 @@ async function mappedId(conn: SqlConn, table: string, id: string): Promise<unkno
   return rows[0]?.new_id ?? id
 }
 
+function canonicalJson(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map((item) => canonicalJson(item)).join(',')}]`
+  if (value !== null && typeof value === 'object') {
+    const record = value as Record<string, unknown>
+    const keys = Object.keys(record).sort()
+    return `{${keys.map((key) => `${JSON.stringify(key)}:${canonicalJson(record[key])}`).join(',')}}`
+  }
+  return JSON.stringify(value) ?? 'null'
+}
+
+export function sameStoredJson(before: string | null, after: string | null): boolean {
+  if (before === after) return true
+  if (before === null || after === null) return false
+  try {
+    return canonicalJson(JSON.parse(before)) === canonicalJson(JSON.parse(after))
+  } catch {
+    return false
+  }
+}
+
 async function assertPaths(conn: SqlConn, image: SmokeImage): Promise<void> {
   for (const [key, before] of Object.entries(image.paths)) {
     const [table, path, id] = key.split('\u0000')
@@ -136,7 +156,7 @@ async function assertPaths(conn: SqlConn, image: SmokeImage): Promise<void> {
       `SELECT JSON_EXTRACT(${quoteIdent(column)}, ?) AS value FROM ${quoteIdent(table ?? '')} WHERE \`id\` = ?`,
       [jsonExtractPath(path ?? ''), current],
     )
-    if (cellText(rows[0]?.value) !== before) fail(`${table}.${path}`)
+    if (!sameStoredJson(before, cellText(rows[0]?.value))) fail(`${table}.${path}`)
   }
 }
 

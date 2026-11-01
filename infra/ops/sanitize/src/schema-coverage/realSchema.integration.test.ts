@@ -187,8 +187,12 @@ async function negativeGate(): Promise<void> {
   try {
     const schema = await loadLiveSchema(opened.coverage)
     const entries = loadMap(mapPath).map.entries
-    expect(() => coverageGate(schema, withoutDefinition(entries))).toThrow(
-      'unmapped column rpt_org_planner_metric_snapshot.definition_version',
+    expect(() => coverageGate(schema, withoutDefinition(entries))).not.toThrow()
+    const withoutGiven = entries.filter(
+      (entry) => !(entry.table === 'cdr_patient' && entry.column === 'given_name'),
+    )
+    expect(() => coverageGate(schema, withoutGiven)).toThrow(
+      'unmapped column cdr_patient.given_name',
     )
     expect(() => coverageGate(schema, withoutOrgDomain(entries))).toThrow(
       'surrogate_int missing remap_domain scheduled_work_item.org_id',

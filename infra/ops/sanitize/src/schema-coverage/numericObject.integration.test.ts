@@ -17,6 +17,12 @@ const DATABASE = 'quiver_sanitize_primitives'
 const MAP_YAML = `map_version: 1
 entries:
   - table: rpt_org_planner_metric_snapshot
+    class: phi
+    action: keep
+    semantic_role: operational_metadata
+    identifies: none
+    notes: "Table class for the synthetic snapshot."
+  - table: rpt_org_planner_metric_snapshot
     column: primitives
     action: keep
     semantic_role: operational_metadata

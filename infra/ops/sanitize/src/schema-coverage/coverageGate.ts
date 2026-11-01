@@ -8,6 +8,7 @@ import {
   liveTables,
   type LiveSchema,
 } from './liveSchema.js'
+import { tableClass } from './tableClass.js'
 
 const FAKE_MIN: Record<FakeFormat, number> = {
   guid: 36,
@@ -54,11 +55,14 @@ export function assertMapColumnsLive(schema: LiveSchema, entries: MapEntry[]): v
 }
 
 export function assertLiveTablesMapped(schema: LiveSchema, entries: MapEntry[]): void {
-  const mapped = new Set(entries.map((entry) => entry.table))
   for (const table of liveTables(schema)) {
     if (HELPER.test(table)) continue
-    if (!mapped.has(table)) fail(`unmapped table ${table}`)
+    if (tableClass(entries, table) === undefined) fail(`unclassified table ${table}`)
   }
+}
+
+function phiTable(entries: readonly MapEntry[], table: string): boolean {
+  return tableClass(entries, table) === 'phi'
 }
 
 export function assertLiveColumnsMapped(schema: LiveSchema, entries: MapEntry[]): void {
@@ -66,7 +70,7 @@ export function assertLiveColumnsMapped(schema: LiveSchema, entries: MapEntry[])
     entries.filter(hasColumn).map((entry) => `${entry.table}\u0000${entry.column}`),
   )
   for (const column of schema.columns) {
-    if (HELPER.test(column.table)) continue
+    if (HELPER.test(column.table) || tableClass(entries, column.table) === 'safe') continue
     if (!mapped.has(`${column.table}\u0000${column.column}`)) {
       fail(`unmapped column ${column.table}.${column.column}`)
     }
@@ -79,6 +83,7 @@ function formatMinimum(format: FakeFormat): number {
 
 export function assertScrubLengths(schema: LiveSchema, entries: MapEntry[]): void {
   for (const entry of entries.filter(hasColumn)) {
+    if (!phiTable(entries, entry.table)) continue
     if (entry.action !== 'scrub_fake' || entry.fake_format === undefined) continue
     const live = columnOn(schema, entry.table, entry.column)
     if (live === undefined) continue
@@ -93,6 +98,7 @@ export function assertScrubLengths(schema: LiveSchema, entries: MapEntry[]): voi
 
 export function assertSurrogateDomains(schema: LiveSchema, entries: MapEntry[]): void {
   for (const entry of entries.filter(hasColumn)) {
+    if (!phiTable(entries, entry.table)) continue
     if (entry.remap_format !== 'surrogate_int') continue
     if (entry.remap_domain !== undefined) continue
     if (foreignKeyFor(schema, entry.table, entry.column) !== undefined) continue
@@ -103,7 +109,8 @@ export function assertSurrogateDomains(schema: LiveSchema, entries: MapEntry[]):
 
 export function assertGeneratedActions(schema: LiveSchema, entries: MapEntry[]): void {
   for (const column of schema.columns) {
-    if (HELPER.test(column.table) || !isGeneratedExtra(column.extra)) continue
+    if (HELPER.test(column.table) || !phiTable(entries, column.table)) continue
+    if (!isGeneratedExtra(column.extra)) continue
     const entry = entries
       .filter(hasColumn)
       .find((item) => item.table === column.table && item.column === column.column)

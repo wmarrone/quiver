@@ -3,6 +3,7 @@ import mysql, { type Connection } from 'mysql2/promise'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { h } from '../hmac.js'
 import { loadMap } from '../map/loadMap.js'
+import type { MapEntry } from '../map/mapSchema.js'
 import type { SqlConn } from '../schema-coverage/liveSchema.js'
 import { createWatermark } from '../sql/watermark.js'
 import { jsonPathRemap } from './jsonPathRemap.js'
@@ -10,6 +11,10 @@ import { slugRemap } from './slugRemap.js'
 
 const pepper = 'appendix-test-pepper'
 const oldSlug = 'abcdefghijklmnopqrstuvwx'
+
+function entry(partial: Partial<MapEntry> & Pick<MapEntry, 'table' | 'action'>): MapEntry {
+  return { semantic_role: 'quiver_surrogate', identifies: 'none', notes: 'fixture', ...partial }
+}
 
 async function open(): Promise<Connection> {
   const database = process.env.DB_NAME ?? 'quiver_sanitize'
@@ -125,7 +130,7 @@ describe('json path remap on MySQL', () => {
     const paths = loaded.map.entries.filter(
       (item) => item.path !== undefined && item.action === 'structural_remap',
     )
-    expect(paths).toHaveLength(12)
+    expect(paths).toHaveLength(2)
     expect(paths.find((item) => item.path === 'member_slugs_json[]')?.remap_domain).toBe(
       'marketing_support_list_membership',
     )
@@ -163,16 +168,6 @@ describe('json path remap on MySQL', () => {
     )
     const memberDoc = (members as Array<{ doc: string[] }>)[0]?.doc
     expect(memberDoc).toEqual([membership])
-    const [units] = await conn.query('SELECT `slug` AS slug FROM `vcp_plan_unit`')
-    const unitSlug = (units as Array<{ slug: string }>)[0]?.slug
-    const [revision] = await conn.query('SELECT `working_snapshot` AS doc FROM `vcp_plan_revision`')
-    const snapshot = (revision as Array<{ doc: { units: Array<Record<string, unknown>> } }>)[0]?.doc
-    const unit = snapshot?.units[0]
-    expect(unit?.slug).toBe(unitSlug)
-    expect(unit?.locationId).toBe(2)
-    expect(unit?.operatingUnitId).toBe(4)
-    expect(unit?.targetOrgId).toBe(1)
-    expect(unit?.scopeKey).toBe('org:1:loc:2')
     const [payload] = await conn.query('SELECT `payload_json` AS doc FROM `scheduled_work_item`')
     const locations = (payload as Array<{ doc: { locationSlugs: string[] } }>)[0]?.doc.locationSlugs
     expect(locations?.[0]).not.toBe(oldSlug)
@@ -183,10 +178,15 @@ describe('json path remap on MySQL', () => {
   })
 
   it('names the table and path when an integer id is dangling', async () => {
-    const loaded = loadMap(fileURLToPath(new URL('../../classification-map.yaml', import.meta.url)))
-    const paths = loaded.map.entries.filter(
-      (item) => item.path === 'working_snapshot.units[].locationId',
-    )
+    const paths = [
+      entry({
+        table: 'vcp_plan_revision',
+        path: 'working_snapshot.units[].locationId',
+        action: 'structural_remap',
+        remap_format: 'surrogate_int',
+        remap_domain: 'location',
+      }),
+    ]
     await fixture(conn, 424242)
     let message = ''
     try {

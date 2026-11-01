@@ -7,6 +7,8 @@ import {
   parentColumn,
   unparseableBecomesNull,
 } from '../schema-coverage/jsonPathWalk.js'
+import { dropUnmappedColumns } from '../schema-coverage/dropUnmapped.js'
+import { isSafeTable } from '../schema-coverage/tableClass.js'
 import { logInfo } from '../log.js'
 import { assertWatermark } from '../sql/watermark.js'
 import { relativeSegments, rewriteAtPath } from '../remap/jsonPathRemap.js'
@@ -40,6 +42,7 @@ export function pathNeedsWrite(entry: MapEntry): boolean {
 function groupPaths(entries: readonly MapEntry[]): Map<string, MapEntry[]> {
   const groups = new Map<string, MapEntry[]>()
   for (const entry of entries) {
+    if (isSafeTable(entries, entry.table)) continue
     if (!pathNeedsWrite(entry) || entry.path === undefined) continue
     const key = `${entry.table}\u0000${parentColumn(entry.path)}`
     const list = groups.get(key) ?? []
@@ -234,6 +237,7 @@ async function enforceOneNumericObject(
 
 async function enforceNumericObjects(conn: SqlConn, entries: readonly MapEntry[]): Promise<void> {
   for (const entry of entries) {
+    if (isSafeTable(entries, entry.table)) continue
     if (entry.shape !== 'numeric_object' || entry.path === undefined) continue
     await enforceOneNumericObject(conn, entries, { ...entry, path: entry.path })
   }
@@ -269,4 +273,5 @@ export async function applyJsonWrites(
     await rewriteColumn(conn, key.slice(0, splitAt), key.slice(splitAt + 1), group, ctx)
   }
   await enforceNumericObjects(conn, entries)
+  await dropUnmappedColumns(conn, entries)
 }

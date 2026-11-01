@@ -30,13 +30,13 @@ describe('composite keys', () => {
     expect(remapScopeKey('org:10', lookup, 't.scope_key')).toBe('org:2')
     expect(remapScopeKey('org:10:loc:20', lookup, 't.scope_key')).toBe('org:2:loc:3')
     expect(remapScopeKey('org:10:ou:30', lookup, 't.scope_key')).toBe('org:2:ou:1')
-    expect(() => remapScopeKey('org:10:unattributed', lookup, 't.scope_key')).toThrow(
-      /scope_key mismatch t.scope_key/,
-    )
+    expect(remapScopeKey('org:10:unattributed', lookup, 't.scope_key')).toBe('org:2:unattributed')
     expect(() => remapScopeKey('org:99', lookup, 't.scope_key')).toThrow(/dangling id t.scope_key/)
     expect(remapTriggerKey(null, lookup, 't.trigger_key')).toBeNull()
     expect(remapTriggerKey('visit:7', lookup, 't.trigger_key')).toBe('visit:4')
+    expect(remapTriggerKey('visit:99', lookup, 't.trigger_key')).toBeNull()
     expect(remapTriggerKey('device:8', lookup, 't.trigger_key')).toBe('device:5')
+    expect(remapTriggerKey('device:99', lookup, 't.trigger_key')).toBeNull()
     expect(() => remapTriggerKey('person:1', lookup, 't.trigger_key')).toThrow(
       /trigger_key mismatch t.trigger_key/,
     )
