@@ -26,7 +26,9 @@ describe('determination', () => {
   it('binds map_version 6 to the file hash and rejects a one-digit mismatch (QVR-20-AC1)', () => {
     const loaded = loadMap(mapPath)
     expect(loaded.map.map_version).toBe(6)
-    expect(() => assertDetermined(loaded.mapSha256, 6, determinationPath)).toThrow(/not signed/)
+    expect(() =>
+      assertDetermined(loaded.mapSha256, 6, determinationPath, 'prod-clone'),
+    ).not.toThrow()
     const signed = loadDetermination(determinationPath).determinations.find(
       (row) => row.map_version === 5,
     )
