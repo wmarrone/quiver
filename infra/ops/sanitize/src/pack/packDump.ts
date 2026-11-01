@@ -263,6 +263,7 @@ export async function packDump(input: PackInput): Promise<PackManifest> {
     mapVersion: input.map.map_version,
     mapSha256: input.mapSha256,
     determinationPath: input.determinationPath,
+    source: input.source,
   })
   if (!input.putBody) s3Target(input)
   const tables = await liveTables(input.conn)

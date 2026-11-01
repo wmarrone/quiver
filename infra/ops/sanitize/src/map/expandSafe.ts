@@ -1,4 +1,4 @@
-import type { KeyPathRef, MapEntry, MapFile } from './mapSchema.js'
+import type { AuditResourceRule, KeyPathRef, MapEntry, MapFile } from './mapSchema.js'
 
 const EXPANDED = 'Safe-table column rule expanded from the map root.'
 
@@ -71,11 +71,64 @@ function assertRootTargets(file: MapFile): void {
   for (const row of rows) assertRootTable(file, row.table)
 }
 
+function assertClassified(file: MapFile, table: string, where: string): void {
+  const found = classEntry(file.entries, table)
+  if (found === undefined) throw new Error(`${where} names an unknown table`)
+  if (found.class === 'delete_rows') throw new Error(`${where} is delete_rows and is cleared`)
+}
+
+function ruleKey(rule: AuditResourceRule): string {
+  return `${rule.resource_type ?? ''}\u0000${rule.when_action ?? ''}\u0000${rule.when_value ?? ''}`
+}
+
+function assertKeepRule(file: MapFile, rule: AuditResourceRule): void {
+  const label = rule.resource_type ?? 'zero'
+  if (rule.lookup !== undefined || rule.else_lookup !== undefined) {
+    throw new Error(`audit resource keep ${label} cannot set lookup`)
+  }
+  if (rule.when_value === 'zero') {
+    if (rule.resource_type !== undefined || rule.when_action !== undefined) {
+      throw new Error('audit resource zero rule cannot set a type or an action')
+    }
+    return
+  }
+  if (rule.when_action !== undefined) {
+    throw new Error(`audit resource keep ${label} cannot set an action`)
+  }
+  if (rule.resource_type === undefined) throw new Error('audit resource keep needs a resource_type')
+  assertClassified(file, rule.resource_type, `audit resource rule ${rule.resource_type}`)
+}
+
+function assertLookupRule(file: MapFile, rule: AuditResourceRule): void {
+  if (rule.when_value !== undefined) {
+    throw new Error(`audit resource lookup ${rule.resource_type ?? ''} cannot set when_value`)
+  }
+  if (rule.resource_type === undefined || rule.lookup === undefined) {
+    throw new Error('audit resource lookup needs a resource_type and a lookup')
+  }
+  assertClassified(file, rule.lookup, `audit resource lookup ${rule.lookup}`)
+  if (rule.else_lookup !== undefined) {
+    assertClassified(file, rule.else_lookup, `audit resource else_lookup ${rule.else_lookup}`)
+  }
+}
+
+function assertAuditResourceRules(file: MapFile): void {
+  const seen = new Set<string>()
+  for (const rule of file.audit_resource_id ?? []) {
+    const key = ruleKey(rule)
+    if (seen.has(key)) throw new Error(`duplicate audit resource rule ${key}`)
+    seen.add(key)
+    if (rule.action === 'keep') assertKeepRule(file, rule)
+    else assertLookupRule(file, rule)
+  }
+}
+
 export function assertTableClasses(file: MapFile): void {
   assertOneClass(file.entries)
   assertSafeShape(file.entries)
   assertUnmapped(file.entries)
   assertRootTargets(file)
+  assertAuditResourceRules(file)
 }
 
 function scrubEntry(

@@ -137,7 +137,12 @@ export function loadDetermination(filePath: string): Determination {
   return DeterminationFile.parse(parse(bytes.toString('utf8')))
 }
 
-export function assertDetermined(mapSha256: string, mapVersion: number, filePath: string): void {
+export function assertDetermined(
+  mapSha256: string,
+  mapVersion: number,
+  filePath: string,
+  source: 'local' | 'prod-clone' = 'prod-clone',
+): void {
   const file = loadDetermination(filePath)
   const match = file.determinations.find(
     (row) => row.map_version === mapVersion && row.map_sha256 === mapSha256,
@@ -148,7 +153,8 @@ export function assertDetermined(mapSha256: string, mapVersion: number, filePath
       `map_sha256 ${mapSha256} for map_version ${mapVersion} has no determination entry (file has ${expected})`,
     )
   }
-  if (match.determiner.trim().toLowerCase() === 'draft' || match.determiner.trim().length === 0) {
+  const signer = match.determiner.trim().toLowerCase()
+  if (signer.length === 0 || (signer === 'draft' && source !== 'local')) {
     throw new Error(`map_version ${mapVersion} determiner is not signed`)
   }
 }

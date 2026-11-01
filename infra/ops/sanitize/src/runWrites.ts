@@ -1,4 +1,4 @@
-import type { MapEntry } from './map/mapSchema.js'
+import type { AuditResourceRule, MapEntry } from './map/mapSchema.js'
 import type { PackSource } from './pack/packDump.js'
 import type { LiveSchema, SqlConn } from './schema-coverage/liveSchema.js'
 import { applyComposites } from './remap/composites.js'
@@ -24,6 +24,7 @@ export async function writePhases(
   runId: string,
   asOf: Date,
   source: PackSource = 'prod-clone',
+  auditRules: readonly AuditResourceRule[] = [],
 ): Promise<OrphanTally[]> {
   await createWatermark(conn, runId, source, asOf)
   await dropTriggers(conn, entries, runId)
@@ -32,7 +33,15 @@ export async function writePhases(
   const remapped = await applyRemap(conn, schema, entries, runId, source)
   await slugRemap(conn, schema, entries, pepper, runId)
   await jsonPathRemap(conn, entries, pepper, runId)
-  const polymorphic = await applyPolymorphic(conn, entries, pepper, runId, source, schema)
+  const polymorphic = await applyPolymorphic(
+    conn,
+    entries,
+    pepper,
+    runId,
+    source,
+    schema,
+    auditRules,
+  )
   const composite = await applyComposites(
     conn,
     entries,

@@ -48,6 +48,59 @@ describe('loadMap', () => {
   it('loads map v6 with a format on every scrub_fake entry (QVR-19-AC28)', () => {
     const loaded = loadMap(mapPath)
     expect(loaded.map.map_version).toBe(6)
+    const rules = loaded.map.audit_resource_id ?? []
+    expect(rules.map(({ notes: _notes, ...rule }) => rule)).toEqual([
+      { resource_type: 'platform_setting', action: 'keep' },
+      { when_value: 'zero', action: 'keep' },
+      { resource_type: 'authorization', action: 'lookup', lookup: 'user' },
+      { resource_type: 'financial_dashboard_worklist', action: 'lookup', lookup: 'org' },
+      { resource_type: 'financial_dashboard_ledger', action: 'lookup', lookup: 'org' },
+      { resource_type: 'financial_dashboard_opportunity_visits', action: 'lookup', lookup: 'org' },
+      { resource_type: 'cdr_scheduled_harvest', action: 'lookup', lookup: 'org' },
+      {
+        resource_type: 'marketing_support_list_download',
+        action: 'lookup',
+        lookup: 'marketing_support_list_download_grant',
+      },
+      { resource_type: 'cdr_patient_device', action: 'lookup', lookup: 'cdr_patient' },
+      {
+        resource_type: 'scheduled_work_item',
+        action: 'lookup',
+        lookup: 'scheduled_work_item',
+        else_lookup: 'org',
+      },
+      {
+        resource_type: 'cdr_visit',
+        when_action: 'cdr_visit.list',
+        action: 'lookup',
+        lookup: 'cdr_patient',
+      },
+      {
+        resource_type: 'noah_es_connection',
+        action: 'lookup',
+        lookup: 'noah_es_connection',
+        else_lookup: 'org',
+      },
+    ])
+    const cited: Record<string, readonly string[]> = {
+      zero: ['marketingSupportListController.ts:176'],
+      authorization: ['resolveNonclinicalScope.ts:218'],
+      financial_dashboard_worklist: ['financialDashboardController.ts:158'],
+      financial_dashboard_ledger: ['financialDashboardController.ts:220'],
+      financial_dashboard_opportunity_visits: ['financialDashboardController.ts:265'],
+      cdr_scheduled_harvest: ['scheduledHarvestJob.ts:238'],
+      marketing_support_list_download: ['marketingGuestHandlers.ts:193'],
+      cdr_patient_device: ['cdrPatientController.ts:583'],
+      scheduled_work_item: ['scheduledWorkHandlers.ts:50', 'scheduledWorkQueue.ts:325'],
+      cdr_visit: ['cdrPatientController.ts:481', 'CdrHarvestService.ts:2292'],
+      noah_es_connection: ['noahEsConnectionService.ts:234', 'noahEsConnectionService.ts:220'],
+    }
+    for (const rule of rules) {
+      const key = rule.when_value === 'zero' ? 'zero' : rule.resource_type
+      for (const file of (key === undefined ? undefined : cited[key]) ?? []) {
+        expect(rule.notes, key).toContain(file)
+      }
+    }
     const fakes = loaded.map.entries.filter((entry) => entry.action === 'scrub_fake')
     expect(fakes).toHaveLength(121)
     for (const entry of fakes) expect(entry.fake_format).toBeTruthy()

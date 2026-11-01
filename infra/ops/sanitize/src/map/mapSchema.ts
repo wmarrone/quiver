@@ -188,9 +188,22 @@ const KeyPathRef = z
   })
   .strict()
 
+const AuditResourceRule = z
+  .object({
+    resource_type: z.string().min(1).optional(),
+    action: z.enum(['keep', 'lookup']),
+    notes: z.string().min(1),
+    when_action: z.string().min(1).optional(),
+    when_value: z.enum(['zero']).optional(),
+    lookup: z.string().min(1).optional(),
+    else_lookup: z.string().min(1).optional(),
+  })
+  .strict()
+
 export type WaiverRef = z.infer<typeof WaiverRef>
 export type KeyRemapRef = z.infer<typeof KeyRemapRef>
 export type KeyPathRef = z.infer<typeof KeyPathRef>
+export type AuditResourceRule = z.infer<typeof AuditResourceRule>
 
 export const MapFile = z
   .object({
@@ -201,6 +214,7 @@ export const MapFile = z
     key_remap: z.array(KeyRemapRef).optional(),
     key_path_remap: z.array(KeyPathRef).optional(),
     safe_table_waivers: z.array(WaiverRef).optional(),
+    audit_resource_id: z.array(AuditResourceRule).optional(),
     entries: z.array(EntryObject).min(1),
   })
   .strict()

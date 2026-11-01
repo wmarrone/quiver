@@ -6,7 +6,7 @@ determinations:
     role: privacy officer
     rationale: "Identity unlink for eng/QA at map_version 5: month-capped DOB, ZIP3 with the Census floor, deterministic fakes, secrets cleared. Tables are safe, phi, or delete_rows. Vendor JSON drops an unmapped key and reports the path. Quiver-written JSON stays fail-closed."
   - map_version: 6
-    map_sha256: "b4cc22880f4b938bd79e0e43d2a81c379ae8f28537aefbe39e9e6f91475e0327"
+    map_sha256: "51a8029df03b13cc990b3c320cd567be37659bd9118af88223e408f3eb2d5f79"
     date: 2026-10-31
     determiner: draft
     role: awaiting privacy officer

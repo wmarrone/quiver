@@ -59,6 +59,8 @@ describe('determination', () => {
       )
     }
     write('draft')
+    expect(() => assertDetermined(hash, 6, file, 'local')).not.toThrow()
+    expect(() => assertDetermined(hash, 6, file, 'prod-clone')).toThrow(/not signed/)
     expect(() => assertDetermined(hash, 6, file)).toThrow(/not signed/)
     write('Draft')
     expect(() => assertDetermined(hash, 6, file)).toThrow(/not signed/)

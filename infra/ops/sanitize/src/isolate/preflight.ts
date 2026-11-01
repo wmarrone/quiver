@@ -36,6 +36,7 @@ export interface PreflightInput {
   mapPath: string
   determinationPath: string
   mysqldumpVersion: () => Promise<string>
+  source?: 'local' | 'prod-clone'
 }
 
 /** mysqldump 8.0, a determination for the map bytes, and the run id. No AWS calls. */
@@ -43,7 +44,12 @@ export async function preflight(input: PreflightInput): Promise<LoadedClassifica
   const version = await input.mysqldumpVersion()
   assertMysqldumpVersion(version)
   const loaded = loadMap(input.mapPath)
-  assertDetermined(loaded.mapSha256, loaded.map.map_version, input.determinationPath)
+  assertDetermined(
+    loaded.mapSha256,
+    loaded.map.map_version,
+    input.determinationPath,
+    input.source ?? 'prod-clone',
+  )
   assertRunId(input.runId)
   return loaded
 }

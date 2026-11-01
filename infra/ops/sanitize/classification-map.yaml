@@ -1060,6 +1060,62 @@ key_path_remap:
     semantic_role: operational_metadata
     identifies: none
     notes: Questionnaire section id. Not a row id.
+  - table: workflow_definition
+    path: schema.scoring[].subscales[].termQuestionIds
+    action: keep
+    semantic_role: operational_metadata
+    identifies: none
+    notes: Question ids inside the form template, not database row ids.
+audit_resource_id:
+  - resource_type: platform_setting
+    action: keep
+    notes: Setting key, not a row id.
+  - when_value: zero
+    action: keep
+    notes: "List and denial actions log 0, for example marketingSupportListController.ts:176, cdrPatientController.ts:150, and orgContext.ts:47."
+  - resource_type: authorization
+    action: lookup
+    lookup: user
+    notes: "User id at resolveNonclinicalScope.ts:218, documentController.ts:112, externalCredentialController.ts:79, featureGuards.ts:24, withinOrg.ts:18, nonclinicalGrantService.ts:260, and operatorAccess.ts:33."
+  - resource_type: financial_dashboard_worklist
+    action: lookup
+    lookup: org
+    notes: "Effective org id at financialDashboardController.ts:158."
+  - resource_type: financial_dashboard_ledger
+    action: lookup
+    lookup: org
+    notes: "Effective org id at financialDashboardController.ts:220."
+  - resource_type: financial_dashboard_opportunity_visits
+    action: lookup
+    lookup: org
+    notes: "Effective org id at financialDashboardController.ts:265."
+  - resource_type: cdr_scheduled_harvest
+    action: lookup
+    lookup: org
+    notes: "System org id at scheduledHarvestJob.ts:238."
+  - resource_type: marketing_support_list_download
+    action: lookup
+    lookup: marketing_support_list_download_grant
+    notes: "Grant id at marketingGuestHandlers.ts:193 and marketingGuestHandlers.ts:230."
+  - resource_type: cdr_patient_device
+    action: lookup
+    lookup: cdr_patient
+    notes: "Patient id at cdrPatientController.ts:583."
+  - resource_type: scheduled_work_item
+    action: lookup
+    lookup: scheduled_work_item
+    else_lookup: org
+    notes: "Item id at scheduledWorkHandlers.ts:50. Org id on enqueue at scheduledWorkQueue.ts:325, operatorBackgroundWorkController.ts:60, and locationController.ts:897."
+  - resource_type: cdr_visit
+    when_action: cdr_visit.list
+    action: lookup
+    lookup: cdr_patient
+    notes: "Patient id at cdrPatientController.ts:481. Creates stay on the visit id at CdrHarvestService.ts:2292."
+  - resource_type: noah_es_connection
+    action: lookup
+    lookup: noah_es_connection
+    else_lookup: org
+    notes: "Connection id at noahEsConnectionService.ts:234, noahEsConnectionService.ts:644, noahEsConnectionService.ts:667, noahEsLifecycleWriter.ts:144, and noahEsEventDrain.ts:784. Org id when no connection exists at noahEsConnectionService.ts:220, and on submit before a connection at noahEsConnectionService.ts:261 and noahEsConnectionService.ts:276."
 entries:
   - table: assistant_oauth_grant
     class: delete_rows

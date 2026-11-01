@@ -72,4 +72,91 @@ describe('loadMap refine', () => {
     const twice = `map_version: 5\nentries:\n  - table: t\n    class: phi\n    action: keep\n    ${shared}\n  - table: t\n    class: phi\n    action: keep\n    ${shared}\n`
     expect(() => loadMapBytes(Buffer.from(twice))).toThrow(/duplicate class t/)
   })
+
+  it('refuses an audit resource rule that does not match its writer shape', () => {
+    const shared =
+      'semantic_role: operational_metadata\n    identifies: none\n    notes: A fixture note long enough for the map schema.'
+    const tables = `  - table: user\n    class: safe\n    action: keep\n    ${shared}\n  - table: org\n    class: delete_rows\n    action: delete_rows\n    ${shared}\n`
+    const map = (rules: string) => `map_version: 6\naudit_resource_id:\n${rules}entries:\n${tables}`
+    const keep = '    action: keep\n    notes: fixture\n'
+    const lookup = '    action: lookup\n    notes: fixture\n'
+    expect(() =>
+      loadMapBytes(Buffer.from(map(`  - resource_type: user\n${keep}    lookup: user\n`))),
+    ).toThrow(/cannot set lookup/)
+    expect(() =>
+      loadMapBytes(Buffer.from(map(`  - resource_type: user\n${keep}    else_lookup: user\n`))),
+    ).toThrow(/cannot set lookup/)
+    expect(() =>
+      loadMapBytes(Buffer.from(map(`  - when_value: zero\n${keep}    resource_type: user\n`))),
+    ).toThrow(/cannot set a type or an action/)
+    expect(() =>
+      loadMapBytes(Buffer.from(map(`  - when_value: zero\n${keep}    when_action: list\n`))),
+    ).toThrow(/cannot set a type or an action/)
+    expect(() =>
+      loadMapBytes(Buffer.from(map(`  - when_value: zero\n${keep}    lookup: user\n`))),
+    ).toThrow(/cannot set lookup/)
+    expect(() => loadMapBytes(Buffer.from(map('  - action: keep\n    notes: fixture\n')))).toThrow(
+      /needs a resource_type/,
+    )
+    expect(() =>
+      loadMapBytes(Buffer.from(map(`  - resource_type: user\n${keep}    when_action: list\n`))),
+    ).toThrow(/cannot set an action/)
+    expect(() => loadMapBytes(Buffer.from(map(`  - resource_type: missing\n${keep}`)))).toThrow(
+      /audit resource rule missing names an unknown table/,
+    )
+    expect(() => loadMapBytes(Buffer.from(map(`  - resource_type: org\n${keep}`)))).toThrow(
+      /audit resource rule org is delete_rows/,
+    )
+    expect(() =>
+      loadMapBytes(Buffer.from(map(`  - resource_type: authorization\n${lookup}`))),
+    ).toThrow(/needs a resource_type and a lookup/)
+    expect(() =>
+      loadMapBytes(Buffer.from(map('  - action: lookup\n    notes: fixture\n    lookup: user\n'))),
+    ).toThrow(/needs a resource_type and a lookup/)
+    expect(() =>
+      loadMapBytes(
+        Buffer.from(
+          map(
+            `  - resource_type: authorization\n${lookup}    lookup: user\n    when_value: zero\n`,
+          ),
+        ),
+      ),
+    ).toThrow(/cannot set when_value/)
+    expect(() =>
+      loadMapBytes(
+        Buffer.from(map(`  - resource_type: authorization\n${lookup}    lookup: missing\n`)),
+      ),
+    ).toThrow(/audit resource lookup missing names an unknown table/)
+    expect(() =>
+      loadMapBytes(
+        Buffer.from(map(`  - resource_type: authorization\n${lookup}    lookup: org\n`)),
+      ),
+    ).toThrow(/audit resource lookup org is delete_rows/)
+    expect(() =>
+      loadMapBytes(
+        Buffer.from(
+          map(
+            `  - resource_type: authorization\n${lookup}    lookup: user\n    else_lookup: missing\n`,
+          ),
+        ),
+      ),
+    ).toThrow(/audit resource else_lookup missing names an unknown table/)
+    expect(() =>
+      loadMapBytes(
+        Buffer.from(
+          map(
+            `  - resource_type: authorization\n${lookup}    lookup: user\n    else_lookup: org\n`,
+          ),
+        ),
+      ),
+    ).toThrow(/audit resource else_lookup org is delete_rows/)
+    const duplicate = `  - resource_type: authorization\n${lookup}    lookup: user\n  - resource_type: authorization\n${lookup}    lookup: user\n`
+    expect(() => loadMapBytes(Buffer.from(map(duplicate)))).toThrow(/duplicate audit resource rule/)
+    const duplicateZero = `  - when_value: zero\n${keep}  - when_value: zero\n${keep}`
+    expect(() => loadMapBytes(Buffer.from(map(duplicateZero)))).toThrow(
+      /duplicate audit resource rule/,
+    )
+    const both = `  - resource_type: authorization\n${lookup}    lookup: user\n  - resource_type: authorization\n    when_action: read\n${lookup}    lookup: user\n`
+    expect(() => loadMapBytes(Buffer.from(map(both)))).not.toThrow()
+  })
 })

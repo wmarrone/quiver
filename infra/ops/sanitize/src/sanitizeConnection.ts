@@ -96,6 +96,7 @@ async function transformAndCheck(
     opts.runId,
     opts.asOf,
     opts.source,
+    loaded.map.audit_resource_id ?? [],
   )
   await assertSmokeRules({
     conn: appOf(conn),
@@ -175,6 +176,7 @@ export async function sanitizeConnection(
     mapPath: opts.mapPath,
     determinationPath: opts.determinationPath,
     mysqldumpVersion: opts.mysqldumpVersion,
+    source: opts.source,
   })
   coverageGate(schema, loaded.map.entries, loaded.map.safe_table_waivers ?? [])
   const walk = await jsonPathWalk(conn, loaded.map.entries)
