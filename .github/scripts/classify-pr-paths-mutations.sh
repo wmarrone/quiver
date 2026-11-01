@@ -240,8 +240,8 @@ prepare M14
 replace_n "$work/M14.workflow" \
   'if: "${{ always() && (cancelled() || !(needs.changes.result == '\''success'\'' && needs.changes.outputs.plan_only == '\''true'\'')) }}"' \
   'if: "${{ (cancelled() || !(needs.changes.result == '\''success'\'' && needs.changes.outputs.plan_only == '\''true'\'')) }}"' \
-  3
-replace_n "$work/M14.workflow" 'if: "${{ always() }}"' 'if: "${{ success() }}"' 1
+  4
+replace_n "$work/M14.workflow" 'if: "${{ always() }}"' 'if: "${{ success() }}"' 2
 run_case M14
 # --- M36 skip the self-test with if false ---
 prepare M36
@@ -459,7 +459,7 @@ assert_killers_mid() {
   require_killers M11 F04 || fail=1
   require_killers M12 F36 || fail=1
   require_killers M13 F47 || fail=1
-  require_killers M14 W29-validate W29-integration W29-migration-lint W98 W43 || fail=1
+  require_killers M14 W29-validate W29-integration W29-migration-lint W29-sanitize-integration W98 W43 W140 || fail=1
   require_killers M15 W96 || fail=1
   require_killers M16 W107 || fail=1
   require_killers M17 W109 W127 || fail=1
