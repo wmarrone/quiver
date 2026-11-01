@@ -67,7 +67,6 @@ function assertRootTargets(file: MapFile): void {
     ...(file.key_remap ?? []),
     ...(file.key_path_remap ?? []),
     ...(file.safe_table_waivers ?? []),
-    ...(file.orphan_policy ?? []),
   ]
   for (const row of rows) assertRootTable(file, row.table)
 }

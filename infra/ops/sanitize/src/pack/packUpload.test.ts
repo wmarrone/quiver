@@ -4,6 +4,7 @@ import type { Readable } from 'node:stream'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it, vi } from 'vitest'
 import { loadMap } from '../map/loadMap.js'
+import { signedDetermination } from '../testSetup/signedDetermination.js'
 import { packDump, spawnMysqldump } from './packDump.js'
 import { startUpload, uploadStream } from './uploadStream.js'
 
@@ -53,7 +54,8 @@ vi.mock('node:child_process', async (importOriginal) => {
 })
 
 const mapPath = fileURLToPath(new URL('../../classification-map.yaml', import.meta.url))
-const determinationPath = fileURLToPath(new URL('../../expert-determination.yaml', import.meta.url))
+const uploaded = loadMap(mapPath)
+const determinationPath = signedDetermination(uploaded.mapSha256, uploaded.map.map_version)
 
 describe('pack upload without an injected body', () => {
   it('uploads through the S3 helper when putBody is omitted', async () => {

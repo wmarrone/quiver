@@ -220,4 +220,55 @@ describe('polymorphic codebooks', () => {
     expect(tallies).toEqual([{ table: 'document', column: 'host_id', cleared: 0, deleted: 1 }])
     expect(calls.some((sql) => sql.startsWith('DELETE FROM `document`'))).toBe(true)
   })
+
+  it('refuses to clear a required host id', async () => {
+    const calls: string[] = []
+    const conn: SqlConn = {
+      async query(sql: string) {
+        calls.push(sql)
+        if (sql.startsWith('SELECT `run_id`')) return [[{ run_id: 'run' }], []]
+        if (sql.includes('host_type')) return [[{ id: 9, host_type: 1, host_id: 99 }], []]
+        if (sql.includes('old_id')) return [[{ old_id: 10, new_id: 2 }], []]
+        if (sql.includes('row_count')) return [[{ row_count: 1 }], []]
+        return [[], []]
+      },
+    }
+    const schema: LiveSchema = {
+      columns: [
+        {
+          table: 'document',
+          column: 'host_id',
+          dataType: 'int',
+          columnType: 'int',
+          characterMaximumLength: null,
+          extra: '',
+          nullable: false,
+          columnKey: '',
+        },
+      ],
+      indexes: [],
+      foreignKeys: [],
+      triggers: [],
+    }
+    await expect(
+      applyPolymorphic(
+        conn,
+        [
+          entry({
+            table: 'document',
+            column: 'host_id',
+            action: 'structural_remap',
+            remap_format: 'host_id',
+            remap_domain: 'document_host',
+            orphan_policy: 'clear',
+          }),
+        ],
+        'appendix-test-pepper',
+        'run',
+        'prod-clone',
+        schema,
+      ),
+    ).rejects.toThrow(/clear on required column document.host_id/)
+    expect(calls.some((sql) => sql.includes('SET `host_id` = NULL'))).toBe(false)
+  })
 })

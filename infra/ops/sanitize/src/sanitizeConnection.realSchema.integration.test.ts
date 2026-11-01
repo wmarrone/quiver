@@ -7,7 +7,9 @@ import mysql, { type Connection } from 'mysql2/promise'
 import { describe, expect, it } from 'vitest'
 import { connectMysql } from './connectMysql.js'
 import { readMysqldumpVersion } from './isolate/preflight.js'
+import { loadMap } from './map/loadMap.js'
 import { sanitizeConnection, type SanitizeResult } from './sanitizeConnection.js'
+import { signedDetermination } from './testSetup/signedDetermination.js'
 import { completedYears } from './transform/generalizeDob.js'
 import { FAKE_FORMAT_REGEX, type FakeFormat } from './transform/fakeFormats.js'
 
@@ -18,7 +20,8 @@ import { FAKE_FORMAT_REGEX, type FakeFormat } from './transform/fakeFormats.js'
 
 const enabled = process.env.SANITIZE_REAL_SCHEMA === '1'
 const mapPath = fileURLToPath(new URL('../classification-map.yaml', import.meta.url))
-const determinationPath = fileURLToPath(new URL('../expert-determination.yaml', import.meta.url))
+const signedMap = loadMap(mapPath)
+const determinationPath = signedDetermination(signedMap.mapSha256, signedMap.map.map_version)
 const AS_OF = new Date('2026-10-28T12:00:00Z')
 const PEPPER_P = 'p'.repeat(32)
 const PEPPER_Q = 'q'.repeat(32)

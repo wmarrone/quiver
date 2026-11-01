@@ -41,6 +41,7 @@ describe('safe table PHI signal', () => {
     ]
     const live = schema([
       col('clinic', 'patient_id'),
+      col('clinic', 'note'),
       col('location', 'city'),
       col('vendor', 'city'),
       col('location', 'phone_type'),
@@ -49,7 +50,8 @@ describe('safe table PHI signal', () => {
     ])
     const open = safeTablePhiFindings(live, entries)
     expect(open).toEqual([
-      'possible PHI column clinic.patient_id in safe table; fix the design or reclassify',
+      'safe key column clinic.patient_id is not in key_remap',
+      'possible PHI column clinic.note in safe table; fix the design or reclassify',
       'possible PHI column grant.recipient_email in safe table; fix the design or reclassify',
     ])
     expect(open.join('\n')).not.toContain('location.city')
@@ -60,7 +62,8 @@ describe('safe table PHI signal', () => {
       { table: 'grant', column: 'recipient_email', reason: 'Mark ruled this column safe' },
     ])
     expect(waived).toEqual([
-      'possible PHI column clinic.patient_id in safe table; fix the design or reclassify',
+      'safe key column clinic.patient_id is not in key_remap',
+      'possible PHI column clinic.note in safe table; fix the design or reclassify',
     ])
     expect(columnHitsPhiSignal('location', 'city')).toBe(false)
     expect(columnHitsPhiSignal('clinic', 'patient_id')).toBe(true)

@@ -3,6 +3,8 @@ import { tmpdir } from 'node:os'
 import { delimiter, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
+import { loadMap } from '../map/loadMap.js'
+import { signedDetermination } from '../testSetup/signedDetermination.js'
 import { assertRunId, preflight, readMysqldumpVersion } from './preflight.js'
 
 const mapPath = fileURLToPath(new URL('../../classification-map.yaml', import.meta.url))
@@ -23,15 +25,24 @@ describe('preflight (QVR-20-AC21)', () => {
     expect(() => assertRunId('not-a-run')).toThrow(/run id/)
   })
 
-  it('accepts mysqldump 8.0.39 and the checked-in determination', async () => {
+  it('accepts mysqldump 8.0.39 and a signed determination', async () => {
+    const map = loadMap(mapPath)
     const loaded = await preflight({
       runId,
       mapPath,
-      determinationPath,
+      determinationPath: signedDetermination(map.mapSha256, map.map.map_version),
       mysqldumpVersion: async () => 'mysqldump  Ver 8.0.39 for Linux',
     })
     expect(loaded.map.map_version).toBe(6)
     expect(loaded.mapSha256).toMatch(/^[0-9a-f]{64}$/)
+    await expect(
+      preflight({
+        runId,
+        mapPath,
+        determinationPath,
+        mysqldumpVersion: async () => 'mysqldump  Ver 8.0.39 for Linux',
+      }),
+    ).rejects.toThrow(/not signed/)
   })
 
   it('throws when the map sha has no determination entry', async () => {

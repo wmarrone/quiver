@@ -78,7 +78,12 @@ describe('restorePack (QVR-20-AC5, QVR-20-AC6, QVR-20-AC12, QVR-20-AC17, QVR-19-
       host: '127.0.0.1',
       query: async (statement) => {
         sql.push(statement)
-        if (statement.includes('SELECT')) return [{ id: 4 }]
+        if (statement.includes('FROM user u')) return [{ id: 4, org_id: 1 }]
+        if (statement.includes('WHERE domain')) return []
+        if (statement.includes('FROM auth_domain')) return [{ id: 3 }]
+        if (statement.includes('user_org_membership') && statement.startsWith('SELECT')) {
+          return [{ user_id: 4 }]
+        }
         return []
       },
     }
@@ -90,7 +95,7 @@ describe('restorePack (QVR-20-AC5, QVR-20-AC6, QVR-20-AC12, QVR-20-AC17, QVR-19-
       importPack: async () => undefined,
     })
     expect(sql.some((item) => item.startsWith('UPDATE user SET email'))).toBe(true)
-    expect(sql.filter((item) => item.startsWith('UPDATE')).length).toBe(1)
+    expect(sql.some((item) => item.includes("provider_type = 'cognito_native'"))).toBe(true)
     sql.length = 0
     await expect(
       restorePack({

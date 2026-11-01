@@ -24,7 +24,7 @@ function emailDomain(email: string): string {
           .slice(at + 1)
           .trim()
           .toLowerCase()
-  if (domain.length === 0 || isImpersonationOnlyAuthDomain(domain)) {
+  if (domain.length === 0 || domain === 'example.com' || isImpersonationOnlyAuthDomain(domain)) {
     throw new Error('dev operator refuses example.com')
   }
   return domain

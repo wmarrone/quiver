@@ -3,7 +3,7 @@ import { jsonSelectSql, parseJsonCell, pathIsCovered, type StreamConn } from './
 import type { LiveSchema } from './liveSchema.js'
 import { isSafeTable } from './tableClass.js'
 
-const IDENTIFIER_KEY = /^(?:id|slug|scopeKey)$|(?:Id|Slug|_id|_slug)$/
+const IDENTIFIER_KEY = /^(?:id|slug|scopeKey)$|(?:Ids|Slugs|_ids|_slugs|Id|Slug|_id|_slug)$/
 
 function identifierKey(name: string): boolean {
   return IDENTIFIER_KEY.test(name)
@@ -13,6 +13,29 @@ function secretsColumn(entries: readonly MapEntry[], table: string, column: stri
   return entries.some(
     (entry) => entry.table === table && entry.column === column && entry.action === 'secrets_null',
   )
+}
+
+function jsonKind(dataType: string): 'json' | 'text' | undefined {
+  if (dataType === 'json') return 'json'
+  if (
+    dataType === 'text' ||
+    dataType === 'tinytext' ||
+    dataType === 'mediumtext' ||
+    dataType === 'longtext'
+  ) {
+    return 'text'
+  }
+  return undefined
+}
+
+function parsedText(value: unknown): unknown {
+  if (typeof value !== 'string' && !(value instanceof Uint8Array)) return value
+  const text = value instanceof Uint8Array ? Buffer.from(value).toString('utf8') : value
+  try {
+    return JSON.parse(text) as unknown
+  } catch {
+    return undefined
+  }
 }
 
 function mappedPaths(entries: readonly MapEntry[], table: string): Set<string> {
@@ -43,10 +66,13 @@ async function walkColumn(
   entries: readonly MapEntry[],
   table: string,
   column: string,
+  kind: 'json' | 'text',
 ): Promise<void> {
   const mapped = mappedPaths(entries, table)
   for await (const row of conn.streamQuery(jsonSelectSql(table, column))) {
-    walkValue(parseJsonCell(row.doc, table, column), column, mapped, table)
+    const parsed = kind === 'json' ? parseJsonCell(row.doc, table, column) : parsedText(row.doc)
+    if (parsed === undefined) continue
+    walkValue(parsed, column, mapped, table)
   }
 }
 
@@ -56,9 +82,10 @@ export async function assertSafeJsonIds(
   entries: readonly MapEntry[],
 ): Promise<void> {
   for (const column of schema.columns) {
-    if (column.dataType !== 'json') continue
+    const kind = jsonKind(column.dataType)
+    if (kind === undefined) continue
     if (!isSafeTable(entries, column.table)) continue
     if (secretsColumn(entries, column.table, column.column)) continue
-    await walkColumn(conn, entries, column.table, column.column)
+    await walkColumn(conn, entries, column.table, column.column, kind)
   }
 }

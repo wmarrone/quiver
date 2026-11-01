@@ -19,6 +19,7 @@ const user = [{ id: 1, org_id: 1 }]
 describe('dev operator', () => {
   it('refuses an impersonation domain before it reads a user', async () => {
     const db = conn(() => [])
+    await expect(applyDevOperator(db, 'person@example.com')).rejects.toThrow(/example.com/)
     await expect(applyDevOperator(db, 'person@clinic.example.com')).rejects.toThrow(/example.com/)
     await expect(applyDevOperator(db, 'person')).rejects.toThrow(/example.com/)
     await expect(applyDevOperator(db, 'person@')).rejects.toThrow(/example.com/)

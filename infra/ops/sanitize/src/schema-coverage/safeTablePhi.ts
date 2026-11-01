@@ -111,10 +111,12 @@ export function safeTablePhiFindings(
       continue
     }
     if (waived.has(key)) continue
+    if (keyShaped(column.column) || foreignKeyFor(schema, column.table, column.column)) {
+      findings.push(`safe key column ${where} is not in key_remap`)
+      continue
+    }
     if (columnHitsPhiSignal(column.table, column.column)) {
       findings.push(`possible PHI column ${where} in safe table; fix the design or reclassify`)
-    } else if (keyShaped(column.column) || foreignKeyFor(schema, column.table, column.column)) {
-      findings.push(`safe key column ${where} is not in key_remap`)
     }
   }
   return findings

@@ -13,8 +13,12 @@ vi.mock('./local/transformLocal.js', async (original) => ({
   transformLocal: vi.fn(async () => undefined),
 }))
 vi.mock('./restore/restorePack.js', () => ({ restorePack: vi.fn(async () => undefined) }))
+const { devConnEnd } = vi.hoisted(() => ({ devConnEnd: vi.fn(async () => undefined) }))
+
 vi.mock('mysql2/promise', () => ({
-  default: { createConnection: async () => ({ query: async () => [[{ id: 1 }]] }) },
+  default: {
+    createConnection: async () => ({ query: async () => [[{ id: 1 }]], end: devConnEnd }),
+  },
 }))
 vi.mock('./fetch/fetchPack.js', async (original) => ({
   ...(await original<object>()),
@@ -182,6 +186,17 @@ describe('cli (QVR-20-AC16)', () => {
     await main(['restore', '--allow-remote-host'])
     process.env.SANITIZE_DATABASE = 'quiver_sanitize'
     process.env.SANITIZE_RESTORE_HOST = '127.0.0.1'
+  })
+
+  it('closes the dev connection after restore succeeds or fails', async () => {
+    devConnEnd.mockClear()
+    await main(['restore', '--dev-operator', 'operator@example.invalid'])
+    expect(devConnEnd).toHaveBeenCalledTimes(1)
+    vi.mocked(restorePack).mockRejectedValueOnce(new Error('import failed'))
+    await expect(main(['restore', '--dev-operator', 'operator@example.invalid'])).rejects.toThrow(
+      /import failed/,
+    )
+    expect(devConnEnd).toHaveBeenCalledTimes(2)
   })
 
   it('formats a command failure without writing the error message', () => {

@@ -30,6 +30,16 @@ const schema: LiveSchema = {
       nullable: true,
       columnKey: '',
     },
+    {
+      table: 'vcp_plan',
+      column: 'notes_blob',
+      dataType: 'text',
+      columnType: 'text',
+      characterMaximumLength: null,
+      extra: '',
+      nullable: true,
+      columnKey: '',
+    },
   ],
   indexes: [],
   foreignKeys: [],
@@ -38,6 +48,7 @@ const schema: LiveSchema = {
 
 const entries: MapEntry[] = [
   entry({ table: 'vcp_plan_revision', class: 'safe', action: 'keep' }),
+  entry({ table: 'vcp_plan', class: 'safe', action: 'keep' }),
   entry({ table: 'marketing_support_list', class: 'safe', action: 'keep' }),
   entry({
     table: 'marketing_support_list',
@@ -59,9 +70,11 @@ function stream(docs: Record<string, unknown>): StreamConn {
     async *streamQuery(sql: string) {
       const column = sql.includes('webhook_headers_json')
         ? 'webhook_headers_json'
-        : 'working_snapshot'
+        : sql.includes('notes_blob')
+          ? 'notes_blob'
+          : 'working_snapshot'
       const doc = docs[column]
-      if (doc !== undefined) yield { doc: JSON.stringify(doc) }
+      if (doc !== undefined) yield { doc: typeof doc === 'string' ? doc : JSON.stringify(doc) }
     },
   }
 }
@@ -83,5 +96,16 @@ describe('safe json id keys', () => {
       webhook_headers_json: { clientId: 'secret' },
     })
     await expect(assertSafeJsonIds(conn, schema, entries)).resolves.toBeUndefined()
+  })
+
+  it('aborts a plural id key and a text column that parses as json', async () => {
+    const plural = stream({ working_snapshot: { units: [{ locationIds: [1] }] } })
+    await expect(assertSafeJsonIds(plural, schema, entries)).rejects.toThrow(
+      /working_snapshot\.units\[\]\.locationIds/,
+    )
+    const text = stream({ notes_blob: '{"groupSlugs":["north"]}' })
+    await expect(assertSafeJsonIds(text, schema, entries)).rejects.toThrow(/notes_blob\.groupSlugs/)
+    const prose = stream({ notes_blob: 'not json' })
+    await expect(assertSafeJsonIds(prose, schema, entries)).resolves.toBeUndefined()
   })
 })

@@ -14,7 +14,12 @@ vi.mock('../start.js', async (original) => ({
 }))
 vi.mock('../restore/restorePack.js', () => ({ restorePack: vi.fn(async () => undefined) }))
 vi.mock('mysql2/promise', () => ({
-  default: { createConnection: async () => ({ query: async () => [[{ id: 1 }]] }) },
+  default: {
+    createConnection: async () => ({
+      query: async () => [[{ id: 1 }]],
+      end: async () => undefined,
+    }),
+  },
 }))
 vi.mock('../fetch/fetchPack.js', async (original) => ({
   ...(await original<object>()),

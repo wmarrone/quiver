@@ -81,6 +81,39 @@ describe('loadMap', () => {
     expect(keptName?.action).toBe('keep')
   })
 
+  it('requires a reason for an orphan limit and has no root orphan list', () => {
+    const limited = `
+map_version: 1
+entries:
+  - table: audit_log
+    class: phi
+    action: keep
+    semantic_role: operational_metadata
+    identifies: none
+    notes: table class
+  - table: audit_log
+    column: resource_id
+    action: structural_remap
+    semantic_role: operational_metadata
+    identifies: none
+    notes: orphan limit
+    remap_format: resource_id
+    orphan_policy: clear
+    orphan_limit: 2
+`
+    expect(() => loadMapBytes(Buffer.from(limited))).toThrow(/orphan_limit needs a reason/)
+    const reasoned = limited.replace(
+      'orphan_limit: 2',
+      'orphan_limit: 2\n    reason: counted on the restored copy',
+    )
+    expect(loadMapBytes(Buffer.from(reasoned)).map.entries[1]?.reason).toBe(
+      'counted on the restored copy',
+    )
+    expect(() =>
+      loadMapBytes(Buffer.from(`orphan_policy:\n  - table: audit_log\n${limited}`)),
+    ).toThrow(/orphan_policy/)
+  })
+
   it('rejects an unknown fake_format before any AWS call', () => {
     const yaml = `
 map_version: 1

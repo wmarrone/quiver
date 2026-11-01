@@ -8,6 +8,7 @@ import mysql from 'mysql2/promise'
 import { describe, expect, it } from 'vitest'
 import type { MapEntry } from '../map/mapSchema.js'
 import { loadMap } from '../map/loadMap.js'
+import { signedDetermination } from '../testSetup/signedDetermination.js'
 import { packDump } from '../pack/packDump.js'
 import { IDMAP_SQL } from '../remap/assignSurrogates.js'
 import { SLUGMAP_SQL } from '../remap/slugRemap.js'
@@ -31,7 +32,8 @@ const SUBSCALE_SLUG = 'subscale-sec05'
 const SUBSCALE_RUN = '20261029-subscale05'
 const enabled = process.env.SANITIZE_REAL_SCHEMA === '1'
 const mapPath = fileURLToPath(new URL('../../classification-map.yaml', import.meta.url))
-const determinationPath = fileURLToPath(new URL('../../expert-determination.yaml', import.meta.url))
+const signedMap = loadMap(mapPath)
+const determinationPath = signedDetermination(signedMap.mapSha256, signedMap.map.map_version)
 
 function required(name: string): string {
   const value = process.env[name]

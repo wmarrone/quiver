@@ -73,7 +73,13 @@ describe('slug remap on MySQL', () => {
       (item) => item.path !== undefined && item.action === 'structural_remap',
     )
     expect(slugs).toHaveLength(54)
-    expect(paths).toHaveLength(2)
+    expect(paths).toHaveLength(12)
+    const pathNames = paths.map((item) => `${item.table}.${item.path}`)
+    expect(pathNames).toContain('marketing_support_list_download_grant.member_slugs_json[]')
+    expect(pathNames).toContain('vcp_plan_revision.working_snapshot.units[].targetOrgId')
+    expect(pathNames).toContain('vcp_plan_revision.working_snapshot.units[].scopeKey')
+    expect(pathNames).toContain('vcp_plan_frozen_month.payload.groupSlug')
+    expect(pathNames).toContain('vcp_plan_frozen_month.payload.parentGroupSlug')
     const jsonColumns = new Set(
       paths.map((item) => `${item.table}.${parentColumn(item.path ?? '')}`),
     )

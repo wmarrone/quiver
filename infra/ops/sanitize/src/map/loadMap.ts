@@ -148,4 +148,7 @@ export function assertDetermined(mapSha256: string, mapVersion: number, filePath
       `map_sha256 ${mapSha256} for map_version ${mapVersion} has no determination entry (file has ${expected})`,
     )
   }
+  if (match.determiner.trim().toLowerCase() === 'draft' || match.determiner.trim().length === 0) {
+    throw new Error(`map_version ${mapVersion} determiner is not signed`)
+  }
 }

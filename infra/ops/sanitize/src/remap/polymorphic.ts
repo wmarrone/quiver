@@ -18,6 +18,7 @@ import {
   orphanAbort,
   orphanAction,
   orphanLimit,
+  rejectClear,
   type OrphanTally,
 } from './orphanPolicy.js'
 import {
@@ -121,9 +122,17 @@ async function writeOrphans(
   entry: MapEntry,
   ids: readonly string[],
   action: 'clear' | 'delete_row' | 'none',
+  schema?: LiveSchema,
 ): Promise<OrphanTally | undefined> {
   const column = entry.column ?? ''
   if (ids.length === 0 || action === 'none') return undefined
+  if (schema !== undefined) {
+    rejectClear(
+      { entry, domain: entry.remap_domain ?? entry.table, sentinel: false },
+      schema,
+      action,
+    )
+  }
   const sql =
     action === 'clear'
       ? `UPDATE ${quoteIdent(entry.table)} SET ${quoteIdent(column)} = NULL WHERE \`id\` = ?`
@@ -143,6 +152,7 @@ async function remapHostColumn(
   entry: MapEntry,
   cache: Map<string, Map<string, string>>,
   scope: PolyScope,
+  schema?: LiveSchema,
 ): Promise<OrphanTally | undefined> {
   const column = entry.column
   if (column === undefined || entry.remap_domain === undefined) return undefined
@@ -170,7 +180,7 @@ async function remapHostColumn(
   }
   const action = orphanDecision(entry, scope, orphans.length, false)
   await writeMapped(conn, entry.table, column, writes)
-  return writeOrphans(conn, entry, orphans, action)
+  return writeOrphans(conn, entry, orphans, action, schema)
 }
 
 async function remapResourceColumn(
@@ -180,6 +190,7 @@ async function remapResourceColumn(
   cache: Map<string, Map<string, string>>,
   scope: PolyScope,
   hasForeignKey: boolean,
+  schema?: LiveSchema,
 ): Promise<OrphanTally | undefined> {
   const column = entry.column
   if (column === undefined) return undefined
@@ -210,7 +221,7 @@ async function remapResourceColumn(
   }
   const action = orphanDecision(entry, scope, orphans.length, hasForeignKey)
   await writeMapped(conn, entry.table, column, writes)
-  return writeOrphans(conn, entry, orphans, action)
+  return writeOrphans(conn, entry, orphans, action, schema)
 }
 
 async function rowCount(conn: SqlConn, table: string): Promise<number> {
@@ -237,7 +248,7 @@ export async function applyPolymorphic(
   for (const entry of entries) {
     if (entry.column === undefined || entry.remap_format !== 'host_id') continue
     const scope = { source, live, permuted, rows: await rowCount(conn, entry.table) }
-    const tally = await remapHostColumn(conn, entry, cache, scope)
+    const tally = await remapHostColumn(conn, entry, cache, scope, schema)
     if (tally !== undefined) tallies.push(tally)
   }
   for (const entry of entries) {
@@ -245,7 +256,15 @@ export async function applyPolymorphic(
     const scope = { source, live, permuted, rows: await rowCount(conn, entry.table) }
     const hasForeignKey =
       schema !== undefined && foreignKeyFor(schema, entry.table, entry.column) !== undefined
-    const tally = await remapResourceColumn(conn, entry, pepper, cache, scope, hasForeignKey)
+    const tally = await remapResourceColumn(
+      conn,
+      entry,
+      pepper,
+      cache,
+      scope,
+      hasForeignKey,
+      schema,
+    )
     if (tally !== undefined) tallies.push(tally)
   }
   return tallies

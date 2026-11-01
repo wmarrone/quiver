@@ -1,4 +1,6 @@
-import { readFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
 import { assertDetermined, loadDetermination, loadMap } from './map/loadMap.js'
@@ -24,12 +26,46 @@ describe('determination', () => {
   it('binds map_version 6 to the file hash and rejects a one-digit mismatch (QVR-20-AC1)', () => {
     const loaded = loadMap(mapPath)
     expect(loaded.map.map_version).toBe(6)
-    assertDetermined(loaded.mapSha256, 6, determinationPath)
+    expect(() => assertDetermined(loaded.mapSha256, 6, determinationPath)).toThrow(/not signed/)
+    const signed = loadDetermination(determinationPath).determinations.find(
+      (row) => row.map_version === 5,
+    )
+    expect(signed?.determiner).toBe('Mark')
+    assertDetermined(signed?.map_sha256 ?? '', 5, determinationPath)
     expect(readFileSync(determinationPath, 'utf8')).toContain('map_version: 5')
     expect(() =>
       assertDetermined(`${loaded.mapSha256.slice(0, 63)}0`, 5, determinationPath),
     ).toThrow(/map_sha256/)
     expect(() => assertDetermined(loaded.mapSha256, 4, determinationPath)).toThrow(/map_version 4/)
+  })
+
+  it('refuses an empty or draft determiner', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'sanitize-determination-'))
+    const file = join(dir, 'expert-determination.yaml')
+    const hash = 'a'.repeat(64)
+    const write = (determiner: string): void => {
+      writeFileSync(
+        file,
+        [
+          'determinations:',
+          '  - map_version: 6',
+          `    map_sha256: "${hash}"`,
+          '    date: 2026-10-31',
+          `    determiner: ${determiner}`,
+          '    role: privacy officer',
+          '    rationale: "Fixture row used to prove an unsigned determination cannot authorize a pack."',
+          '',
+        ].join('\n'),
+      )
+    }
+    write('draft')
+    expect(() => assertDetermined(hash, 6, file)).toThrow(/not signed/)
+    write('Draft')
+    expect(() => assertDetermined(hash, 6, file)).toThrow(/not signed/)
+    write('" "')
+    expect(() => assertDetermined(hash, 6, file)).toThrow(/not signed/)
+    write('Mark')
+    expect(() => assertDetermined(hash, 6, file)).not.toThrow()
   })
 
   it('requires a CODEOWNERS line for the determination file (QVR-20-AC2)', () => {

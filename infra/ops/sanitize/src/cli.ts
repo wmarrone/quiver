@@ -204,7 +204,7 @@ export async function reap(): Promise<void> {
   await reapExpiredClones(new RDSClient({ region: 'us-east-2' }))
 }
 
-async function openDevConn(host: string): Promise<SqlConn> {
+async function openDevConn(host: string): Promise<SqlConn & { close: () => Promise<void> }> {
   assertLocalHost(host)
   const opened = await mysql.createConnection({
     host,
@@ -219,6 +219,9 @@ async function openDevConn(host: string): Promise<SqlConn> {
     query: async (sql, params) => {
       const [rows] = await opened.query(sql, params as never[])
       return Array.isArray(rows) ? rows : []
+    },
+    close: async () => {
+      await opened.end()
     },
   }
 }
@@ -244,20 +247,24 @@ export async function restore(argv: readonly string[]): Promise<void> {
   assertRestoreTarget(host, argv)
   const devOperator = devOperatorEmail(argv)
   const conn = devOperator === undefined ? undefined : await openDevConn(host)
-  return restorePack({
-    packPath: env('SANITIZE_PACK_PATH'),
-    manifestPath: env('SANITIZE_MANIFEST_PATH'),
-    host,
-    devOperatorEmail: devOperator,
-    conn,
-    mysql: {
+  try {
+    await restorePack({
+      packPath: env('SANITIZE_PACK_PATH'),
+      manifestPath: env('SANITIZE_MANIFEST_PATH'),
       host,
-      port: dbPort(),
-      user: dbUser(),
-      password: env('SANITIZE_DB_PASSWORD'),
-      database: databaseName(),
-    },
-  })
+      devOperatorEmail: devOperator,
+      conn,
+      mysql: {
+        host,
+        port: dbPort(),
+        user: dbUser(),
+        password: env('SANITIZE_DB_PASSWORD'),
+        database: databaseName(),
+      },
+    })
+  } finally {
+    await conn?.close()
+  }
 }
 
 const COMMANDS = 'command must be start, run, reap, restore, fetch, or transform'

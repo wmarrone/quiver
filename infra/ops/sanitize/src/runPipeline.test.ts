@@ -15,12 +15,15 @@ import { mockClient } from 'aws-sdk-client-mock'
 import { Readable } from 'node:stream'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
+import { loadMap } from './map/loadMap.js'
 import { runPipeline } from './runPipeline.js'
+import { signedDetermination } from './testSetup/signedDetermination.js'
 import type { DumpStream } from './pack/packDump.js'
 import { fixtureAudit, fixtureClients, runWritableFixture } from './pipelineFixture.js'
 
 const mapPath = fileURLToPath(new URL('../classification-map.yaml', import.meta.url))
-const determinationPath = fileURLToPath(new URL('../expert-determination.yaml', import.meta.url))
+const loadedMap = loadMap(mapPath)
+const determinationPath = signedDetermination(loadedMap.mapSha256, loadedMap.map.map_version)
 const runId = '20261028-abcd1234'
 
 function cloneBody() {

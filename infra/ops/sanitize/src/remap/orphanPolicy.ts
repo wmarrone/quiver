@@ -94,7 +94,7 @@ async function countQuery(
   return countOf(await queryRows(conn, sql, params), field)
 }
 
-function rejectClear(column: OrphanColumn, schema: LiveSchema, action: OrphanAction): void {
+export function rejectClear(column: OrphanColumn, schema: LiveSchema, action: OrphanAction): void {
   if (action !== 'clear') return
   const live = columnOn(schema, column.entry.table, column.entry.column ?? '')
   if (live !== undefined && !live.nullable) {

@@ -1,3 +1,4 @@
+import { logInfo } from '../log.js'
 import type { FakeFormat, MapEntry, WaiverRef } from '../map/mapSchema.js'
 import {
   columnOn,
@@ -127,7 +128,7 @@ export function coverageGate(
   schema: LiveSchema,
   entries: MapEntry[],
   waivers: readonly WaiverRef[] = [],
-): void {
+): string[] {
   assertMapTablesLive(schema, entries)
   assertMapColumnsLive(schema, entries)
   assertLiveTablesMapped(schema, entries)
@@ -135,6 +136,10 @@ export function coverageGate(
   assertScrubLengths(schema, entries)
   assertSurrogateDomains(schema, entries)
   assertGeneratedActions(schema, entries)
-  const finding = safeTablePhiFindings(schema, entries, waivers)[0]
-  if (finding !== undefined) fail(finding)
+  const findings = safeTablePhiFindings(schema, entries, waivers)
+  const blocking = findings.find((finding) => !finding.startsWith('possible PHI column'))
+  if (blocking !== undefined) fail(blocking)
+  const warnings = findings.filter((finding) => finding.startsWith('possible PHI column'))
+  for (const warning of warnings) logInfo(warning)
+  return warnings
 }

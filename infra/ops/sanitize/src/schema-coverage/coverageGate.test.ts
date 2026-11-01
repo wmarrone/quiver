@@ -211,6 +211,39 @@ describe('coverage gate', () => {
       }),
     ]
     expect(() => coverageGate(live, safe)).not.toThrow()
+    const named = schema({
+      columns: [
+        col({ table: 'org', column: 'id', columnKey: 'PRI' }),
+        col({ table: 'org', column: 'note', dataType: 'text', columnType: 'text' }),
+      ],
+      indexes: [pk('org')],
+    })
+    const lines: string[] = []
+    const write = process.stdout.write.bind(process.stdout)
+    process.stdout.write = ((chunk: string | Uint8Array) => {
+      lines.push(String(chunk))
+      return true
+    }) as typeof process.stdout.write
+    try {
+      expect(coverageGate(named, safe)).toEqual([
+        'possible PHI column org.note in safe table; fix the design or reclassify',
+      ])
+    } finally {
+      process.stdout.write = write
+    }
+    expect(lines.join('')).toContain('possible PHI column org.note')
+    expect(() =>
+      coverageGate(
+        schema({
+          columns: [
+            col({ table: 'org', column: 'id', columnKey: 'PRI' }),
+            col({ table: 'org', column: 'slug', dataType: 'varchar', columnType: 'varchar(64)' }),
+          ],
+          indexes: [pk('org')],
+        }),
+        safe,
+      ),
+    ).toThrow(/safe key column org.slug/)
     expect(() =>
       coverageGate(
         live,
