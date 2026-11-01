@@ -188,15 +188,17 @@ async function negativeGate(): Promise<void> {
   const opened = await openMysql()
   try {
     const schema = await loadLiveSchema(opened.coverage)
-    const entries = loadMap(mapPath).map.entries
-    expect(() => coverageGate(schema, withoutDefinition(entries))).not.toThrow()
+    const loaded = loadMap(mapPath)
+    const entries = loaded.map.entries
+    const waivers = loaded.map.safe_table_waivers ?? []
+    expect(() => coverageGate(schema, withoutDefinition(entries), waivers)).not.toThrow()
     const withoutGiven = entries.filter(
       (entry) => !(entry.table === 'cdr_patient' && entry.column === 'given_name'),
     )
-    expect(() => coverageGate(schema, withoutGiven)).toThrow(
+    expect(() => coverageGate(schema, withoutGiven, waivers)).toThrow(
       'unmapped column cdr_patient.given_name',
     )
-    expect(() => coverageGate(schema, withoutOrgDomain(entries))).toThrow(
+    expect(() => coverageGate(schema, withoutOrgDomain(entries), waivers)).toThrow(
       'surrogate_int missing remap_domain scheduled_work_item.org_id',
     )
   } finally {
