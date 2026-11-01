@@ -52,7 +52,7 @@ function resourceConn(
   }
 }
 
-async function logged(run: () => Promise<void>): Promise<string> {
+async function logged(run: () => Promise<unknown>): Promise<string> {
   const original = process.stdout.write
   let text = ''
   process.stdout.write = ((chunk: string | Uint8Array) => {

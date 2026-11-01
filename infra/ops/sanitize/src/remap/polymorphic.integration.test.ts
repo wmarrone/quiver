@@ -67,15 +67,15 @@ describe('polymorphic remap on MySQL', () => {
       'CREATE TABLE `external_credential` (`id` INT NOT NULL PRIMARY KEY, `host_type` INT NOT NULL, `host_id` INT NULL)',
     )
     await conn.query(
-      'CREATE TABLE `audit_log` (`id` INT NOT NULL PRIMARY KEY, `resource_type` VARCHAR(64) NOT NULL, `resource_id` BIGINT NULL)',
+      'CREATE TABLE `audit_log` (`id` INT NOT NULL PRIMARY KEY, `action` VARCHAR(64) NOT NULL, `resource_type` VARCHAR(64) NOT NULL, `resource_id` BIGINT NULL)',
     )
     await conn.query('INSERT INTO `document` (`id`, `host_type`, `host_id`) VALUES (1, 1, 10)')
     await conn.query(
       'INSERT INTO `external_credential` (`id`, `host_type`, `host_id`) VALUES (1, 6, 7)',
     )
     await conn.query(
-      'INSERT INTO `audit_log` (`id`, `resource_type`, `resource_id`) VALUES (1, ?, 10), (2, ?, 42)',
-      ['org', 'made_up_type'],
+      'INSERT INTO `audit_log` (`id`, `action`, `resource_type`, `resource_id`) VALUES (1, ?, ?, 10), (2, ?, ?, 42)',
+      ['org.read', 'org', 'made_up.event', 'made_up_type'],
     )
     await conn.query(
       `CREATE TABLE \`_sanitize_idmap\` (
