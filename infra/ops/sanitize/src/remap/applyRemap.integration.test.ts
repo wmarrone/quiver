@@ -231,20 +231,25 @@ describe('surrogate remap on MySQL', () => {
     ])
   })
 
-  it('clears a child id that is not in the org map', async () => {
+  it('clears a child id that is not in the org map and deletes a required orphan', async () => {
     await seed(conn)
     await conn.query('INSERT INTO `child` (`id`, `org_id`) VALUES (2, 99)')
     await conn.query('CREATE TABLE `note` (`id` INT NOT NULL PRIMARY KEY, `org_id` INT NOT NULL)')
     await conn.query('INSERT INTO `note` (`id`, `org_id`) VALUES (1, 10), (2, 99)')
+    const child = entry({
+      ...entries[2],
+      orphan_policy: 'clear',
+    })
     const note = entry({
       table: 'note',
       column: 'org_id',
       action: 'structural_remap',
       remap_format: 'surrogate_int',
       remap_domain: 'org',
+      orphan_policy: 'delete_row',
     })
     const schema = await loadLiveSchema(asSql(conn))
-    const mapped = [...entries, note]
+    const mapped = [entries[0], entries[1], child, entries[3], note]
     await assignSurrogates(asSql(conn), schema, mapped, pepper, 'run')
     const orgIds = await orgMap(conn)
     await applyRemap(asSql(conn), schema, mapped, 'run')
@@ -262,10 +267,183 @@ describe('surrogate remap on MySQL', () => {
       { id: 1, org_id: Number(orgIds['10']) },
       { id: 2, org_id: null },
     ])
-    expect(noteRows).toEqual([
-      { id: 1, org_id: Number(orgIds['10']) },
+    expect(noteRows).toEqual([{ id: 1, org_id: Number(orgIds['10']) }])
+    expect(nullability).toEqual([{ nullable: 'NO' }])
+  })
+
+  it('clears an orphan whose old id is at most the parent count and does not relink it', async () => {
+    await conn.query('CREATE TABLE `org` (`id` INT NOT NULL PRIMARY KEY)')
+    await conn.query('CREATE TABLE `child` (`id` INT NOT NULL PRIMARY KEY, `org_id` INT NULL)')
+    await conn.query('INSERT INTO `org` (`id`) VALUES (3), (7), (12)')
+    await conn.query('INSERT INTO `child` (`id`, `org_id`) VALUES (1, 3), (2, 2), (3, 5), (4, 99)')
+    await createWatermark(asSql(conn), 'run', 'fixture', new Date('2026-03-15T00:00:00.000Z'))
+    const mapped = [
+      entry({
+        table: 'org',
+        column: 'id',
+        action: 'structural_remap',
+        remap_format: 'surrogate_int',
+      }),
+      entry({
+        table: 'child',
+        column: 'org_id',
+        action: 'structural_remap',
+        remap_format: 'surrogate_int',
+        remap_domain: 'org',
+        orphan_policy: 'clear',
+      }),
+    ]
+    const schema = await loadLiveSchema(asSql(conn))
+    await assignSurrogates(asSql(conn), schema, mapped, pepper, 'run')
+    const orgIds = await orgMap(conn)
+    await applyRemap(asSql(conn), schema, mapped, 'run')
+    const [rows] = await conn.query(
+      'SELECT `id` AS id, `org_id` AS org_id FROM `child` ORDER BY `id`',
+    )
+    const survivor = Number(orgIds['3'])
+    expect(rows).toEqual([
+      { id: 1, org_id: survivor },
       { id: 2, org_id: null },
+      { id: 3, org_id: null },
+      { id: 4, org_id: null },
     ])
-    expect(nullability).toEqual([{ nullable: 'YES' }])
+    expect(new Set(Object.values(orgIds).map(Number))).toEqual(new Set([1, 2, 3]))
+  })
+
+  it('aborts an unlisted orphan on either source and leaves the value', async () => {
+    await conn.query('CREATE TABLE `org` (`id` INT NOT NULL PRIMARY KEY)')
+    await conn.query('CREATE TABLE `child` (`id` INT NOT NULL PRIMARY KEY, `org_id` INT NULL)')
+    await conn.query('INSERT INTO `org` (`id`) VALUES (10)')
+    await conn.query('INSERT INTO `child` (`id`, `org_id`) VALUES (1, 99)')
+    await createWatermark(asSql(conn), 'run', 'fixture', new Date('2026-03-15T00:00:00.000Z'))
+    const mapped = [
+      entry({
+        table: 'org',
+        column: 'id',
+        action: 'structural_remap',
+        remap_format: 'surrogate_int',
+      }),
+      entry({
+        table: 'child',
+        column: 'org_id',
+        action: 'structural_remap',
+        remap_format: 'surrogate_int',
+        remap_domain: 'org',
+      }),
+    ]
+    const schema = await loadLiveSchema(asSql(conn))
+    await assignSurrogates(asSql(conn), schema, mapped, pepper, 'run')
+    await expect(applyRemap(asSql(conn), schema, mapped, 'run', 'prod-clone')).rejects.toThrow(
+      /orphan foreign key child.org_id count=1/,
+    )
+    const [prod] = await conn.query('SELECT `org_id` AS org_id FROM `child`')
+    expect(prod).toEqual([{ org_id: 99 }])
+    await expect(applyRemap(asSql(conn), schema, mapped, 'run', 'local')).rejects.toThrow(
+      /orphan foreign key child.org_id count=1/,
+    )
+    const [local] = await conn.query('SELECT `org_id` AS org_id FROM `child`')
+    expect(local).toEqual([{ org_id: 99 }])
+  })
+
+  it('clears a local-only orphan and aborts that same column on a prod clone', async () => {
+    await conn.query('CREATE TABLE `org` (`id` INT NOT NULL PRIMARY KEY)')
+    await conn.query(
+      'CREATE TABLE `child` (`id` INT NOT NULL PRIMARY KEY, `org_id` INT NULL, FOREIGN KEY (`org_id`) REFERENCES `org` (`id`))',
+    )
+    await conn.query('INSERT INTO `org` (`id`) VALUES (10)')
+    await conn.query('SET FOREIGN_KEY_CHECKS = 0')
+    await conn.query('INSERT INTO `child` (`id`, `org_id`) VALUES (1, 99)')
+    await conn.query('SET FOREIGN_KEY_CHECKS = 1')
+    await createWatermark(asSql(conn), 'run', 'fixture', new Date('2026-03-15T00:00:00.000Z'))
+    const mapped = [
+      entry({
+        table: 'org',
+        column: 'id',
+        action: 'structural_remap',
+        remap_format: 'surrogate_int',
+      }),
+      entry({
+        table: 'child',
+        column: 'org_id',
+        action: 'structural_remap',
+        remap_format: 'surrogate_int',
+        remap_domain: 'org',
+        orphan_policy: 'clear',
+        sources: ['local'],
+      }),
+    ]
+    const schema = await loadLiveSchema(asSql(conn))
+    await assignSurrogates(asSql(conn), schema, mapped, pepper, 'run')
+    await expect(applyRemap(asSql(conn), schema, mapped, 'run', 'prod-clone')).rejects.toThrow(
+      /orphan foreign key child.org_id count=1/,
+    )
+    await applyRemap(asSql(conn), schema, mapped, 'run', 'local')
+    const [rows] = await conn.query('SELECT `org_id` AS org_id FROM `child`')
+    expect(rows).toEqual([{ org_id: null }])
+  })
+
+  it('aborts when the parent was not permuted and leaves the child value', async () => {
+    await conn.query('CREATE TABLE `vendor` (`id` INT NOT NULL PRIMARY KEY)')
+    await conn.query('CREATE TABLE `child` (`id` INT NOT NULL PRIMARY KEY, `org_id` INT NULL)')
+    await conn.query('INSERT INTO `vendor` (`id`) VALUES (4)')
+    await conn.query('INSERT INTO `child` (`id`, `org_id`) VALUES (1, 4)')
+    await createWatermark(asSql(conn), 'run', 'fixture', new Date('2026-03-15T00:00:00.000Z'))
+    const mapped = [
+      entry({
+        table: 'child',
+        column: 'org_id',
+        action: 'structural_remap',
+        remap_format: 'surrogate_int',
+        remap_domain: 'vendor',
+        orphan_policy: 'clear',
+      }),
+    ]
+    const schema = await loadLiveSchema(asSql(conn))
+    await assignSurrogates(asSql(conn), schema, mapped, pepper, 'run')
+    await expect(applyRemap(asSql(conn), schema, mapped, 'run')).rejects.toThrow(
+      /empty id map child.org_id/,
+    )
+    const [rows] = await conn.query('SELECT `org_id` AS org_id FROM `child`')
+    expect(rows).toEqual([{ org_id: 4 }])
+  })
+
+  it('deletes an orphan that is part of a composite primary key', async () => {
+    await conn.query('CREATE TABLE `location` (`id` INT NOT NULL PRIMARY KEY)')
+    await conn.query(
+      'CREATE TABLE `equipment_location` (`equipment_id` INT NOT NULL, `location_id` INT NOT NULL, PRIMARY KEY (`equipment_id`, `location_id`))',
+    )
+    await conn.query('INSERT INTO `location` (`id`) VALUES (10)')
+    await conn.query(
+      'INSERT INTO `equipment_location` (`equipment_id`, `location_id`) VALUES (1, 10), (2, 99)',
+    )
+    await createWatermark(asSql(conn), 'run', 'fixture', new Date('2026-03-15T00:00:00.000Z'))
+    const mapped = [
+      entry({
+        table: 'location',
+        column: 'id',
+        action: 'structural_remap',
+        remap_format: 'surrogate_int',
+      }),
+      entry({
+        table: 'equipment_location',
+        column: 'location_id',
+        action: 'structural_remap',
+        remap_format: 'surrogate_int',
+        remap_domain: 'location',
+        orphan_policy: 'delete_row',
+      }),
+    ]
+    const schema = await loadLiveSchema(asSql(conn))
+    await assignSurrogates(asSql(conn), schema, mapped, pepper, 'run')
+    const [mappedIds] = await conn.query(
+      'SELECT `new_id` AS new_id FROM `_sanitize_idmap` WHERE `table_name` = ? AND `old_id` = 10',
+      ['location'],
+    )
+    await applyRemap(asSql(conn), schema, mapped, 'run')
+    const [rows] = await conn.query(
+      'SELECT `equipment_id` AS equipment_id, `location_id` AS location_id FROM `equipment_location`',
+    )
+    const next = Number((mappedIds as Array<{ new_id: number }>)[0]?.new_id)
+    expect(rows).toEqual([{ equipment_id: 1, location_id: next }])
   })
 })

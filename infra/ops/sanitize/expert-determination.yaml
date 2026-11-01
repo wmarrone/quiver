@@ -5,3 +5,9 @@ determinations:
     determiner: Mark
     role: privacy officer
     rationale: "Identity unlink for eng/QA at map_version 5: month-capped DOB, ZIP3 with the Census floor, deterministic fakes, secrets cleared. Tables are safe, phi, or delete_rows. Vendor JSON drops an unmapped key and reports the path. Quiver-written JSON stays fail-closed."
+  - map_version: 6
+    map_sha256: "b4cc22880f4b938bd79e0e43d2a81c379ae8f28537aefbe39e9e6f91475e0327"
+    date: 2026-10-31
+    determiner: draft
+    role: awaiting privacy officer
+    rationale: "Draft for Mark. Map version 6 keeps the version 5 unlink and adds a closed orphan policy: a missing parent id fails unless the column lists clear or delete_row, and a real foreign key still fails on a prod clone. Safe JSON restores the plan snapshot id and slug paths and keeps local scenario and questionnaire ids. A safe id, slug, or foreign key must be listed or the pack stops. vcp_plan notes are scrubbed and marketing webhook URLs are nulled."

@@ -74,7 +74,12 @@ describe('restorePack', () => {
         host: '::1',
         query: async (sql) => {
           steps.push(sql)
-          return sql.includes('SELECT') ? [{ id: 1 }] : []
+          if (sql.includes('FROM user u')) return [{ id: 1, org_id: 1 }]
+          if (sql.includes('WHERE domain')) return []
+          if (sql.includes('FROM auth_domain')) return [{ id: 3 }]
+          if (sql.includes('user_org_membership') && sql.startsWith('SELECT'))
+            return [{ user_id: 1 }]
+          return []
         },
       },
       devOperatorEmail: 'operator@example.invalid',
@@ -84,7 +89,8 @@ describe('restorePack', () => {
     })
     expect(steps[0]).toBe('import')
     expect(steps[1]).toContain('ORDER BY u.id')
-    expect(steps[2]).toContain('cognito_sub = NULL')
+    expect(steps.some((sql) => sql.includes('cognito_sub = NULL'))).toBe(true)
+    expect(steps.some((sql) => sql.includes('cognito_native'))).toBe(true)
     const refused: string[] = []
     await expect(
       restorePack({

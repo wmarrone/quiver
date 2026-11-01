@@ -1,6 +1,6 @@
 import type { WaiverRef } from '../map/mapSchema.js'
 import type { MapEntry } from '../map/mapSchema.js'
-import type { LiveSchema } from './liveSchema.js'
+import { foreignKeyFor, type LiveSchema } from './liveSchema.js'
 import { tableClass } from './tableClass.js'
 
 const SIGNALS = [
@@ -65,6 +65,34 @@ export function columnHitsPhiSignal(table: string, column: string): boolean {
   return false
 }
 
+function keyShaped(column: string): boolean {
+  return column === 'id' || column === 'slug' || column.endsWith('_id') || column.endsWith('_slug')
+}
+
+function idRemapped(entries: readonly MapEntry[], table: string): boolean {
+  return entries.some(
+    (entry) =>
+      entry.table === table &&
+      entry.column === 'id' &&
+      entry.action === 'structural_remap' &&
+      entry.remap_format === 'surrogate_int',
+  )
+}
+
+function forcedForeignKey(
+  schema: LiveSchema,
+  entries: readonly MapEntry[],
+  table: string,
+  column: string,
+): boolean {
+  const foreign = foreignKeyFor(schema, table, column)
+  if (foreign === undefined) return false
+  return (
+    tableClass(entries, foreign.referencedTable) === 'phi' ||
+    idRemapped(entries, foreign.referencedTable)
+  )
+}
+
 export function safeTablePhiFindings(
   schema: LiveSchema,
   entries: readonly MapEntry[],
@@ -76,11 +104,18 @@ export function safeTablePhiFindings(
   for (const column of schema.columns) {
     if (tableClass(entries, column.table) !== 'safe') continue
     const key = `${column.table}\u0000${column.column}`
-    if (skipped.has(key) || waived.has(key)) continue
-    if (!columnHitsPhiSignal(column.table, column.column)) continue
-    findings.push(
-      `possible PHI column ${column.table}.${column.column} in safe table; fix the design or reclassify`,
-    )
+    if (skipped.has(key)) continue
+    const where = `${column.table}.${column.column}`
+    if (forcedForeignKey(schema, entries, column.table, column.column)) {
+      findings.push(`safe foreign key ${where} must be in key_remap`)
+      continue
+    }
+    if (waived.has(key)) continue
+    if (columnHitsPhiSignal(column.table, column.column)) {
+      findings.push(`possible PHI column ${where} in safe table; fix the design or reclassify`)
+    } else if (keyShaped(column.column) || foreignKeyFor(schema, column.table, column.column)) {
+      findings.push(`safe key column ${where} is not in key_remap`)
+    }
   }
   return findings
 }

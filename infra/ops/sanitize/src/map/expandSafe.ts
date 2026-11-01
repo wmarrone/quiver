@@ -1,6 +1,5 @@
-import type { MapEntry, MapFile } from './mapSchema.js'
+import type { KeyPathRef, MapEntry, MapFile } from './mapSchema.js'
 
-const SAFE_PATH = 'marketing_support_list_download_grant\u0000member_slugs_json[]'
 const EXPANDED = 'Safe-table column rule expanded from the map root.'
 
 function bare(entry: MapEntry): boolean {
@@ -31,9 +30,8 @@ function assertSafeShape(entries: readonly MapEntry[]): void {
     if (entry.column !== undefined) {
       throw new Error(`${entry.table}.${entry.column}: safe table cannot list a column`)
     }
-    const key = `${entry.table}\u0000${entry.path ?? ''}`
-    if (key !== SAFE_PATH) {
-      throw new Error(`${entry.table}.${entry.path ?? ''}: safe table cannot list a path`)
+    if (entry.path !== undefined) {
+      throw new Error(`${entry.table}.${entry.path}: safe table cannot list a path`)
     }
   }
 }
@@ -67,7 +65,9 @@ function assertRootTargets(file: MapFile): void {
     ...(file.free_text_scrub ?? []),
     ...(file.safe_secrets_null ?? []),
     ...(file.key_remap ?? []),
+    ...(file.key_path_remap ?? []),
     ...(file.safe_table_waivers ?? []),
+    ...(file.orphan_policy ?? []),
   ]
   for (const row of rows) assertRootTable(file, row.table)
 }
@@ -119,5 +119,22 @@ export function expandSafeEntries(file: MapFile): MapEntry[] {
       ...(row.remap_domain === undefined ? {} : { remap_domain: row.remap_domain }),
     }),
   )
-  return [...file.entries, ...scrubs, ...text, ...secrets, ...keys]
+  const paths = (file.key_path_remap ?? []).map(pathEntry)
+  return [...file.entries, ...scrubs, ...text, ...secrets, ...keys, ...paths]
+}
+
+function pathEntry(row: KeyPathRef): MapEntry {
+  if (row.action === 'structural_remap' && row.remap_format === undefined) {
+    throw new Error(`${row.table}.${row.path}: structural_remap needs a remap_format`)
+  }
+  return {
+    table: row.table,
+    path: row.path,
+    action: row.action,
+    semantic_role: row.semantic_role,
+    identifies: row.identifies,
+    notes: row.notes,
+    ...(row.remap_format === undefined ? {} : { remap_format: row.remap_format }),
+    ...(row.remap_domain === undefined ? {} : { remap_domain: row.remap_domain }),
+  }
 }

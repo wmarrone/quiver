@@ -86,6 +86,15 @@ describe('log redaction (QVR-19-AC45)', () => {
 
   it('prints an operational reason and hides a cell value', () => {
     expect(operationalDetail('unclassified table org')).toBe('unclassified table org')
+    expect(operationalDetail('orphan foreign key audit_log.actor_org_id count=24')).toBe(
+      'orphan foreign key audit_log.actor_org_id count=24',
+    )
+    expect(operationalDetail('empty id map audit_log.actor_org_id')).toBe(
+      'empty id map audit_log.actor_org_id',
+    )
+    expect(operationalDetail('clear on required column note.org_id')).toBe(
+      'clear on required column note.org_id',
+    )
     expect(operationalDetail('dangling foreign key audit_log.actor_org_id')).toBe(
       'dangling foreign key audit_log.actor_org_id',
     )

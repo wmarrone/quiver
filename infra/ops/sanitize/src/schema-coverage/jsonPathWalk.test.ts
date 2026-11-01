@@ -296,4 +296,17 @@ describe('json path walk', () => {
       /unparseable json cdr_patient_measure.data/,
     )
   })
+
+  it('aborts when a mapped child is a scalar or an array of scalars', () => {
+    const mapped = new Set(['data.ears[].transducer'])
+    expect(() =>
+      walkDocument({ ears: 'text' }, 'data', new Set(), mapped, new Set(), 'measure'),
+    ).toThrow(/unexpected json type measure\.data\.ears/)
+    expect(() =>
+      walkDocument({ ears: ['text'] }, 'data', new Set(), mapped, new Set(), 'measure'),
+    ).toThrow(/unexpected json type measure\.data\.ears\[\]/)
+    const dropped = new Set<string>()
+    walkDocument({ ears: 'text' }, 'data', dropped, mapped, new Set(), 'measure', new Set(), true)
+    expect(dropped.has('data.ears[].transducer')).toBe(false)
+  })
 })

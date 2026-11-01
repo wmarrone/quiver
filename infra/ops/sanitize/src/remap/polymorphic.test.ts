@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { MapEntry } from '../map/mapSchema.js'
-import type { SqlConn } from '../schema-coverage/liveSchema.js'
+import type { LiveSchema, SqlConn } from '../schema-coverage/liveSchema.js'
 import { auditDomain, hostDomain } from './polymorphic.js'
 import { applyPolymorphic } from './polymorphic.js'
 
@@ -109,6 +109,7 @@ describe('polymorphic codebooks', () => {
           column: 'resource_id',
           action: 'structural_remap',
           remap_format: 'resource_id',
+          orphan_policy: 'clear',
         }),
       ],
       'appendix-test-pepper',
@@ -116,5 +117,107 @@ describe('polymorphic codebooks', () => {
     )
     const cleared = listedCalls.find((sql) => sql.startsWith('UPDATE `audit_log`'))
     expect(cleared).toContain('resource_id')
+  })
+
+  it('aborts a missing host id and an empty parent map', async () => {
+    const missing: SqlConn = {
+      async query(sql: string) {
+        if (sql.startsWith('SELECT `run_id`')) return [[{ run_id: 'run' }], []]
+        if (sql.includes('host_type')) return [[{ id: 1, host_type: 1, host_id: 99 }], []]
+        if (sql.includes('old_id')) return [[{ old_id: 1, new_id: 2 }], []]
+        if (sql.includes('row_count')) return [[{ row_count: 1 }], []]
+        return [[], []]
+      },
+    }
+    await expect(
+      applyPolymorphic(
+        missing,
+        [
+          entry({
+            table: 'document',
+            column: 'host_id',
+            action: 'structural_remap',
+            remap_format: 'host_id',
+            remap_domain: 'document_host',
+          }),
+        ],
+        'appendix-test-pepper',
+        'run',
+      ),
+    ).rejects.toThrow(/orphan foreign key document.host_id count=1/)
+    const empty: SqlConn = {
+      async query(sql: string) {
+        if (sql.startsWith('SELECT `run_id`')) return [[{ run_id: 'run' }], []]
+        if (sql.includes('host_type')) return [[{ id: 1, host_type: 1, host_id: 10 }], []]
+        if (sql.includes('row_count')) return [[{ row_count: 1 }], []]
+        return [[], []]
+      },
+    }
+    const schema: LiveSchema = {
+      columns: [
+        {
+          table: 'org',
+          column: 'id',
+          dataType: 'int',
+          columnType: 'int',
+          characterMaximumLength: null,
+          extra: '',
+          nullable: false,
+          columnKey: 'PRI',
+        },
+      ],
+      indexes: [],
+      foreignKeys: [],
+      triggers: [],
+    }
+    await expect(
+      applyPolymorphic(
+        empty,
+        [
+          entry({
+            table: 'document',
+            column: 'host_id',
+            action: 'structural_remap',
+            remap_format: 'host_id',
+            remap_domain: 'document_host',
+          }),
+        ],
+        'appendix-test-pepper',
+        'run',
+        'local',
+        schema,
+      ),
+    ).rejects.toThrow(/empty id map document.host_id/)
+  })
+
+  it('deletes an orphan host row when the policy says delete_row', async () => {
+    const calls: string[] = []
+    const conn: SqlConn = {
+      async query(sql: string) {
+        calls.push(sql)
+        if (sql.startsWith('SELECT `run_id`')) return [[{ run_id: 'run' }], []]
+        if (sql.includes('host_type')) return [[{ id: '9', host_type: 1, host_id: 99 }], []]
+        if (sql.includes('old_id')) return [[{ old_id: 10, new_id: 2 }], []]
+        if (sql.includes('row_count')) return [[{ row_count: '4' }], []]
+        return [[], []]
+      },
+    }
+    const tallies = await applyPolymorphic(
+      conn,
+      [
+        entry({
+          table: 'document',
+          column: 'host_id',
+          action: 'structural_remap',
+          remap_format: 'host_id',
+          remap_domain: 'document_host',
+          orphan_policy: 'delete_row',
+        }),
+      ],
+      'appendix-test-pepper',
+      'run',
+    )
+    expect(tallies).toEqual([{ table: 'document', column: 'host_id', cleared: 0, deleted: 1 }])
+    expect(calls.some((sql) => sql.startsWith('DELETE FROM `document`'))).toBe(true)
   })
 })

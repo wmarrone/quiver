@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import type { SqlConn } from '../schema-coverage/liveSchema.js'
+import type { LiveSchema, SqlConn } from '../schema-coverage/liveSchema.js'
 import {
   applyComposites,
   parseIdempotency,
@@ -157,5 +157,90 @@ describe('composite keys', () => {
         'run',
       ),
     ).rejects.toThrow(/scope_key mismatch/)
+  })
+
+  it('clears trigger orphans and aborts a required column or a leftover key', async () => {
+    const base = {
+      action: 'structural_remap' as const,
+      semantic_role: 'operational_metadata' as const,
+      identifies: 'none' as const,
+      notes: 'fixture',
+      table: 'marketing_support_list_membership',
+      column: 'trigger_key',
+      remap_format: 'trigger_key' as const,
+      orphan_policy: 'clear' as const,
+    }
+    const live = (nullable: boolean): LiveSchema => ({
+      columns: [
+        {
+          table: base.table,
+          column: 'trigger_key',
+          dataType: 'varchar',
+          columnType: 'varchar(64)',
+          characterMaximumLength: 64,
+          extra: '',
+          nullable,
+          columnKey: '',
+        },
+      ],
+      indexes: [],
+      foreignKeys: [],
+      triggers: [],
+    })
+    const calls: string[] = []
+    const conn: SqlConn = {
+      async query(sql: string) {
+        calls.push(sql)
+        if (sql.startsWith('SELECT `run_id`')) return [[{ run_id: 'run' }], []]
+        if (sql.includes('orphan_count') && sql.includes('1 = 1'))
+          return [[{ orphan_count: '20' }], []]
+        if (sql.includes('orphan_count')) return [[{ orphan_count: 1 }], []]
+        if (sql.includes('old_id')) return [[{ old_id: 7, new_id: 4 }], []]
+        if (sql.includes('old_slug')) return [[], []]
+        if (sql.includes('`trigger_key`')) return [[{ id: 1, value: 'visit:7' }], []]
+        return [[], []]
+      },
+    }
+    const hash = (): string => '95c405b0967757595f051ee3'
+    const tallies = await applyComposites(
+      conn,
+      [base],
+      'appendix-test-pepper',
+      'run',
+      hash,
+      'prod-clone',
+      live(true),
+    )
+    expect(tallies[0]?.cleared).toBe(2)
+    expect(calls.some((sql) => sql.startsWith('UPDATE') && sql.includes('NULL'))).toBe(true)
+    await expect(
+      applyComposites(conn, [base], 'appendix-test-pepper', 'run', hash, 'prod-clone', live(false)),
+    ).rejects.toThrow(/clear on required column/)
+    const leftover: SqlConn = {
+      async query(sql: string) {
+        if (sql.startsWith('SELECT `run_id`')) return [[{ run_id: 'run' }], []]
+        if (sql.includes('orphan_count')) return [[{ orphan_count: 0 }], []]
+        if (sql.includes('`trigger_key`')) return [[{ id: 1, value: 'visit:99' }], []]
+        return [[], []]
+      },
+    }
+    await expect(
+      applyComposites(
+        leftover,
+        [{ ...base, orphan_policy: 'fail' }],
+        'appendix-test-pepper',
+        'run',
+      ),
+    ).rejects.toThrow(/orphan foreign key/)
+    const over: SqlConn = {
+      async query(sql: string) {
+        if (sql.startsWith('SELECT `run_id`')) return [[{ run_id: 'run' }], []]
+        if (sql.includes('orphan_count')) return [[{ orphan_count: 5000 }], []]
+        return [[], []]
+      },
+    }
+    await expect(applyComposites(over, [base], 'appendix-test-pepper', 'run')).rejects.toThrow(
+      /count=10000/,
+    )
   })
 })

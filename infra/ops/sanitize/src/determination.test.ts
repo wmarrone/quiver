@@ -21,10 +21,11 @@ const manifestKeys = [
 ] as const
 
 describe('determination', () => {
-  it('binds map_version 5 to the file hash and rejects a one-digit mismatch (QVR-20-AC1)', () => {
+  it('binds map_version 6 to the file hash and rejects a one-digit mismatch (QVR-20-AC1)', () => {
     const loaded = loadMap(mapPath)
-    expect(loaded.map.map_version).toBe(5)
-    assertDetermined(loaded.mapSha256, 5, determinationPath)
+    expect(loaded.map.map_version).toBe(6)
+    assertDetermined(loaded.mapSha256, 6, determinationPath)
+    expect(readFileSync(determinationPath, 'utf8')).toContain('map_version: 5')
     expect(() =>
       assertDetermined(`${loaded.mapSha256.slice(0, 63)}0`, 5, determinationPath),
     ).toThrow(/map_sha256/)

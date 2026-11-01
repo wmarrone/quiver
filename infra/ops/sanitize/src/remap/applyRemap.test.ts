@@ -208,16 +208,101 @@ describe('apply remap', () => {
     expect(place?.params).toEqual(['org', 30])
   })
 
-  it('relaxes a required column when the parent id is missing', async () => {
+  it('treats a numeric offset as a shift and a blank offset as no shift', async () => {
+    const lease = [
+      entry({
+        table: 'lease',
+        column: 'org_id',
+        action: 'structural_remap' as const,
+        remap_format: 'surrogate_int' as const,
+        remap_domain: 'org',
+      }),
+    ]
+    for (const offset of [30, null, 'nope']) {
+      const seen: string[] = []
+      const conn: SqlConn = {
+        async query(text: string) {
+          seen.push(text)
+          if (text.startsWith('SELECT `run_id`')) return [[{ run_id: 'run' }], []]
+          if (text.startsWith('SELECT GREATEST')) return [[{ offset }], []]
+          if (text.startsWith('SELECT COUNT')) return [[{ c: 0 }], []]
+          return [[], []]
+        },
+      }
+      await applyRemap(conn, schema, lease, 'run')
+      const shifted = seen.some((text) => text.includes('org_id` = `org_id` + ?'))
+      expect(shifted).toBe(offset === 30)
+    }
+  })
+
+  it('aborts an orphan instead of altering a required column', async () => {
     const sql: string[] = []
     const conn: SqlConn = {
       async query(text: string) {
         sql.push(text)
         if (text.startsWith('SELECT `run_id`')) return [[{ run_id: 'run' }], []]
-        if (text.startsWith('SELECT 1')) return [[{ c: 1 }], []]
-        if (text.startsWith('SELECT COUNT')) return [[{ c: 0 }], []]
-        if (text.includes('m.new_id IS NULL'))
-          return [{ affectedRows: 2 } as unknown as unknown[], []]
+        if (text.includes('orphan_count')) return [[{ orphan_count: 1 }], []]
+        if (text.includes('idmap_count')) return [[{ idmap_count: 3 }], []]
+        if (text.includes('present_count')) return [[{ present_count: 1 }], []]
+        if (text.includes('row_count')) return [[{ row_count: 4 }], []]
+        return [[], []]
+      },
+    }
+    await expect(
+      applyRemap(
+        conn,
+        schema,
+        [
+          entry({
+            table: 'lease',
+            column: 'org_id',
+            action: 'structural_remap',
+            remap_format: 'surrogate_int',
+            remap_domain: 'org',
+          }),
+        ],
+        'run',
+      ),
+    ).rejects.toThrow(/orphan foreign key lease.org_id count=1/)
+    expect(sql.some((text) => text.startsWith('ALTER TABLE'))).toBe(false)
+    expect(sql).toContain('ROLLBACK')
+  })
+
+  it('aborts a real foreign key on a prod clone even when the policy says clear', async () => {
+    const conn: SqlConn = {
+      async query(text: string) {
+        if (text.startsWith('SELECT `run_id`')) return [[{ run_id: 'run' }], []]
+        if (text.includes('orphan_count')) return [[{ orphan_count: 2 }], []]
+        if (text.includes('idmap_count')) return [[{ idmap_count: 3 }], []]
+        if (text.includes('present_count')) return [[{ present_count: 2 }], []]
+        if (text.includes('row_count')) return [[{ row_count: 10 }], []]
+        return [[], []]
+      },
+    }
+    const child = entry({
+      table: 'child',
+      column: 'org_id',
+      action: 'structural_remap',
+      remap_format: 'surrogate_int',
+      remap_domain: 'org',
+      orphan_policy: 'clear',
+      sources: ['local'],
+    })
+    await expect(applyRemap(conn, schema, [child], 'run', 'prod-clone')).rejects.toThrow(
+      /orphan foreign key child.org_id count=2/,
+    )
+  })
+
+  it('clears a local-only orphan and aborts when the id map was never built', async () => {
+    const sql: string[] = []
+    const conn: SqlConn = {
+      async query(text: string) {
+        sql.push(text)
+        if (text.startsWith('SELECT `run_id`')) return [[{ run_id: 'run' }], []]
+        if (text.includes('orphan_count')) return [[{ orphan_count: 1 }], []]
+        if (text.includes('idmap_count')) return [[{ idmap_count: 3 }], []]
+        if (text.includes('present_count')) return [[{ present_count: 1 }], []]
+        if (text.includes('row_count')) return [[{ row_count: 4 }], []]
         return [[], []]
       },
     }
@@ -226,15 +311,52 @@ describe('apply remap', () => {
       schema,
       [
         entry({
-          table: 'lease',
+          table: 'org',
+          column: 'id',
+          action: 'structural_remap',
+          remap_format: 'surrogate_int',
+        }),
+        entry({
+          table: 'child',
           column: 'org_id',
           action: 'structural_remap',
           remap_format: 'surrogate_int',
           remap_domain: 'org',
+          orphan_policy: 'clear',
+          sources: ['local'],
         }),
       ],
       'run',
+      'local',
     )
-    expect(sql).toContain('ALTER TABLE `lease` MODIFY `org_id` int NULL')
+    expect(sql.some((text) => text.startsWith('UPDATE `child`') && text.includes('NULL'))).toBe(
+      true,
+    )
+    expect(sql).toContain('COMMIT')
+    const empty: SqlConn = {
+      async query(text: string) {
+        if (text.startsWith('SELECT `run_id`')) return [[{ run_id: 'run' }], []]
+        if (text.includes('idmap_count')) return [[{ idmap_count: 0 }], []]
+        if (text.includes('present_count')) return [[{ present_count: 4 }], []]
+        return [[], []]
+      },
+    }
+    await expect(
+      applyRemap(
+        empty,
+        schema,
+        [
+          entry({
+            table: 'child',
+            column: 'org_id',
+            action: 'structural_remap',
+            remap_format: 'surrogate_int',
+            remap_domain: 'org',
+            orphan_policy: 'clear',
+          }),
+        ],
+        'run',
+      ),
+    ).rejects.toThrow(/empty id map child.org_id/)
   })
 })

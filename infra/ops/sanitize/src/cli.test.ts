@@ -172,6 +172,18 @@ describe('cli (QVR-20-AC16)', () => {
     }
   })
 
+  it('refuses database quiver and a remote host unless the flag is set', async () => {
+    process.env.SANITIZE_DATABASE = 'quiver'
+    await expect(main(['restore'])).rejects.toThrow(/protected database/)
+    await main(['restore', '--verify-only'])
+    process.env.SANITIZE_DATABASE = 'quiver_dev'
+    process.env.SANITIZE_RESTORE_HOST = 'db.internal.example'
+    await expect(main(['restore'])).rejects.toThrow(/non-local host/)
+    await main(['restore', '--allow-remote-host'])
+    process.env.SANITIZE_DATABASE = 'quiver_sanitize'
+    process.env.SANITIZE_RESTORE_HOST = '127.0.0.1'
+  })
+
   it('formats a command failure without writing the error message', () => {
     const email = 'patient@example.com'
     const stdout: string[] = []

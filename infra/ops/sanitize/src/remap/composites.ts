@@ -1,6 +1,15 @@
 import type { MapEntry } from '../map/mapSchema.js'
+import type { PackSource } from '../pack/packDump.js'
 import { logInfo } from '../log.js'
-import { idText, queryRows, quoteIdent, type SqlConn } from '../schema-coverage/liveSchema.js'
+import { orphanAbort, orphanAction, orphanLimit, type OrphanTally } from './orphanPolicy.js'
+import {
+  columnOn,
+  idText,
+  queryRows,
+  quoteIdent,
+  type LiveSchema,
+  type SqlConn,
+} from '../schema-coverage/liveSchema.js'
 import { assertWatermark } from '../sql/watermark.js'
 import { pepperSlugHash, type SlugHash } from './slugRemap.js'
 
@@ -129,6 +138,53 @@ function columnValue(
   return remapRunId(text, lookup, label)
 }
 
+function triggerWhere(prefix: string, domain: string): string {
+  const start = prefix.length + 1
+  return `\`trigger_key\` LIKE '${prefix}%' AND SUBSTRING(\`trigger_key\`, ${start}) REGEXP '^[0-9]+$' AND CAST(SUBSTRING(\`trigger_key\`, ${start}) AS UNSIGNED) NOT IN (SELECT \`old_id\` FROM \`_sanitize_idmap\` WHERE \`table_name\` = '${domain}')`
+}
+
+async function triggerCount(conn: SqlConn, table: string, where: string): Promise<number> {
+  const rows = await queryRows(
+    conn,
+    `SELECT COUNT(*) AS orphan_count FROM ${quoteIdent(table)} WHERE ${where}`,
+  )
+  const value = rows[0]?.orphan_count
+  return typeof value === 'number' ? value : Number(value ?? 0)
+}
+
+async function clearTriggerOrphans(
+  conn: SqlConn,
+  entry: MapEntry,
+  source: PackSource,
+  schema: LiveSchema | undefined,
+): Promise<OrphanTally | undefined> {
+  if (entry.remap_format !== 'trigger_key' || entry.column === undefined) return undefined
+  const parts = [triggerWhere('visit:', 'cdr_visit'), triggerWhere('device:', 'cdr_patient_device')]
+  let count = 0
+  for (const where of parts) count += await triggerCount(conn, entry.table, where)
+  const rows = await triggerCount(conn, entry.table, '1 = 1')
+  const action = orphanAction(entry, source, false)
+  if (count > orphanLimit(entry, rows)) orphanAbort(entry.table, entry.column, count)
+  if (action === 'fail' && count > 0) orphanAbort(entry.table, entry.column, count)
+  if (count === 0 || action === 'fail') return undefined
+  const live = schema === undefined ? undefined : columnOn(schema, entry.table, entry.column)
+  if (action === 'clear' && live !== undefined && !live.nullable) {
+    throw new Error(`clear on required column ${entry.table}.${entry.column}`)
+  }
+  const sql =
+    action === 'clear'
+      ? `UPDATE ${quoteIdent(entry.table)} SET ${quoteIdent(entry.column)} = NULL WHERE `
+      : `DELETE FROM ${quoteIdent(entry.table)} WHERE `
+  for (const where of parts) await conn.query(sql + where)
+  logInfo(`orphan foreign key ${entry.table}.${entry.column}`, { count })
+  return {
+    table: entry.table,
+    column: entry.column,
+    cleared: action === 'clear' ? count : 0,
+    deleted: action === 'delete_row' ? count : 0,
+  }
+}
+
 async function rewriteColumn(
   conn: SqlConn,
   entry: MapEntry,
@@ -144,6 +200,9 @@ async function rewriteColumn(
   )
   for (const row of rows) {
     const next = columnValue(entry, row.value, lookup, slugOf)
+    if (entry.remap_format === 'trigger_key' && next === null) {
+      orphanAbort(entry.table, column, 1)
+    }
     await conn.query(`UPDATE ${table} SET ${columnSql} = ? WHERE \`id\` = ?`, [
       next,
       idText(row.id),
@@ -157,7 +216,9 @@ export async function applyComposites(
   pepper: string,
   runId: string,
   hash: SlugHash = pepperSlugHash(pepper),
-): Promise<void> {
+  source: PackSource = 'prod-clone',
+  schema?: LiveSchema,
+): Promise<OrphanTally[]> {
   await assertWatermark(conn, runId)
   logInfo('composite remap')
   const cache = new Map<string, Map<string, string>>()
@@ -184,5 +245,11 @@ export async function applyComposites(
   ]
   for (const domain of domains) cache.set(domain, await loadIds(conn, domain))
   slugCache.set('noah_es_connection', await loadSlugs(conn, 'noah_es_connection'))
-  for (const entry of columns) await rewriteColumn(conn, entry, lookup, slugOf)
+  const tallies: OrphanTally[] = []
+  for (const entry of columns) {
+    const tally = await clearTriggerOrphans(conn, entry, source, schema)
+    if (tally !== undefined) tallies.push(tally)
+    await rewriteColumn(conn, entry, lookup, slugOf)
+  }
+  return tallies
 }

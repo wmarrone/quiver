@@ -1,5 +1,8 @@
 import type { MapEntry } from '../map/mapSchema.js'
+import type { PackSource } from '../pack/packDump.js'
 import { logInfo } from '../log.js'
+import { permutationTables } from './assignSurrogates.js'
+import { enforceOrphans, type OrphanColumn, type OrphanTally } from './orphanPolicy.js'
 import {
   columnOn,
   foreignKeyFor,
@@ -16,7 +19,7 @@ import { assertWatermark } from '../sql/watermark.js'
 export interface RemapStatement {
   sql: string
   params: unknown[]
-  kind?: 'offset' | 'add' | 'place' | 'clear'
+  kind?: 'offset' | 'add' | 'place'
   label?: string
 }
 
@@ -46,23 +49,6 @@ function danglingSelect(
   return {
     sql: `SELECT COUNT(*) AS c FROM ${tableSql} AS c LEFT JOIN ${parentSql} AS p ON p.\`id\` = c.${columnSql} WHERE ${dangling}`,
     params: [],
-    label: `${table}.${column}`,
-  }
-}
-
-function clearMissing(
-  table: string,
-  column: string,
-  domain: string,
-  sentinel: boolean,
-): RemapStatement {
-  const tableSql = quoteIdent(table)
-  const columnSql = quoteIdent(column)
-  const keep = sentinel ? ` AND c.${columnSql} NOT IN (-1, 0)` : ''
-  return {
-    sql: `UPDATE ${tableSql} AS c LEFT JOIN \`_sanitize_idmap\` AS m ON m.table_name = ? AND m.new_id = c.${columnSql} SET c.${columnSql} = NULL WHERE c.${columnSql} IS NOT NULL${keep} AND m.new_id IS NULL`,
-    params: [domain],
-    kind: 'clear',
     label: `${table}.${column}`,
   }
 }
@@ -116,11 +102,7 @@ function statementsFor(
   const write = inUniqueIndex(schema, table, column)
     ? uniqueShift(table, column, domain)
     : [directUpdate(table, column, domain, sentinel)]
-  return [
-    ...write,
-    clearMissing(table, column, domain, sentinel),
-    danglingSelect(table, column, domain, sentinel),
-  ]
+  return [...write, danglingSelect(table, column, domain, sentinel)]
 }
 
 export function remapStatements(
@@ -150,39 +132,26 @@ async function danglingCount(conn: SqlConn, statement: RemapStatement): Promise<
   return Number(value)
 }
 
-function intRemap(entry: MapEntry): boolean {
-  return (
-    entry.column !== undefined &&
-    entry.action === 'structural_remap' &&
-    (entry.remap_format === 'surrogate_int' || entry.remap_format === 'sentinel_location')
-  )
-}
-
-function orphanProbe(table: string, column: string, sentinel: boolean): string {
-  const tableSql = quoteIdent(table)
-  const columnSql = quoteIdent(column)
-  const keep = sentinel ? ` AND c.${columnSql} NOT IN (-1, 0)` : ''
-  return `SELECT 1 AS c FROM ${tableSql} AS c LEFT JOIN \`_sanitize_idmap\` AS oldm ON oldm.table_name = ? AND oldm.old_id = c.${columnSql} LEFT JOIN \`_sanitize_idmap\` AS newm ON newm.table_name = ? AND newm.new_id = c.${columnSql} WHERE c.${columnSql} IS NOT NULL${keep} AND oldm.old_id IS NULL AND newm.new_id IS NULL LIMIT 1`
-}
-
-async function relaxRequiredOrphans(
-  conn: SqlConn,
-  schema: LiveSchema,
-  entries: readonly MapEntry[],
-): Promise<void> {
+function orphanColumns(schema: LiveSchema, entries: readonly MapEntry[]): OrphanColumn[] {
+  const columns: OrphanColumn[] = []
   for (const entry of entries) {
-    if (!intRemap(entry)) continue
-    const column = entry.column ?? ''
-    if (column === 'id' && isSingleIdPrimaryKey(schema, entry.table)) continue
-    const live = columnOn(schema, entry.table, column)
-    if (live === undefined || live.nullable || isGeneratedExtra(live.extra)) continue
-    const domain = domainFor(schema, entry)
+    if (entry.column === undefined || entry.action !== 'structural_remap') continue
     const sentinel = entry.remap_format === 'sentinel_location'
-    const rows = await queryRows(conn, orphanProbe(entry.table, column, sentinel), [domain, domain])
-    if (rows.length === 0) continue
-    const tableSql = quoteIdent(entry.table)
-    await conn.query(`ALTER TABLE ${tableSql} MODIFY ${quoteIdent(column)} ${live.columnType} NULL`)
-    logInfo(`relaxed foreign key ${entry.table}.${column}`)
+    if (entry.remap_format !== 'surrogate_int' && !sentinel) continue
+    const live = columnOn(schema, entry.table, entry.column)
+    if (live !== undefined && isGeneratedExtra(live.extra)) continue
+    if (entry.column === 'id' && isSingleIdPrimaryKey(schema, entry.table)) continue
+    columns.push({ entry, domain: domainFor(schema, entry), sentinel })
+  }
+  return columns
+}
+
+function logTallies(tallies: readonly OrphanTally[]): void {
+  for (const tally of tallies) {
+    logInfo(`orphan foreign key ${tally.table}.${tally.column}`, {
+      cleared: tally.cleared,
+      deleted: tally.deleted,
+    })
   }
 }
 
@@ -191,15 +160,24 @@ export async function applyRemap(
   schema: LiveSchema,
   entries: readonly MapEntry[],
   runId: string,
-): Promise<void> {
+  source: PackSource = 'prod-clone',
+): Promise<OrphanTally[]> {
   await assertWatermark(conn, runId)
   logInfo('apply remap')
-  await relaxRequiredOrphans(conn, schema, entries)
   await conn.query('SET FOREIGN_KEY_CHECKS = 0')
   await conn.query('START TRANSACTION')
   try {
+    const tallies = await enforceOrphans(
+      conn,
+      schema,
+      orphanColumns(schema, entries),
+      source,
+      new Set(permutationTables(schema, entries)),
+    )
     await applyStatements(conn, remapStatements(schema, entries))
     await conn.query('COMMIT')
+    logTallies(tallies)
+    return tallies
   } catch (error) {
     await conn.query('ROLLBACK')
     throw error
@@ -213,12 +191,6 @@ async function readOffset(conn: SqlConn, statement: RemapStatement): Promise<num
   const value = rows[0]?.offset
   const offset = typeof value === 'number' ? value : Number(value ?? 0)
   return Number.isFinite(offset) ? offset : 0
-}
-
-function affectedRows(result: unknown): number {
-  if (result === null || typeof result !== 'object' || !('affectedRows' in result)) return 0
-  const value = result.affectedRows
-  return typeof value === 'number' ? value : Number(value ?? 0)
 }
 
 async function applyStatements(
@@ -237,12 +209,6 @@ async function applyStatements(
     }
     if (statement.kind === 'place') {
       if (offset !== 0) await conn.query(statement.sql, [...statement.params, offset])
-      continue
-    }
-    if (statement.kind === 'clear') {
-      const [result] = await conn.query(statement.sql, statement.params)
-      const cleared = affectedRows(result)
-      if (cleared > 0) logInfo(`cleared foreign key ${statement.label ?? ''}`, { count: cleared })
       continue
     }
     if (statement.sql.startsWith('SELECT COUNT')) {

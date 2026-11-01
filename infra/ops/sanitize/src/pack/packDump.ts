@@ -5,6 +5,7 @@ import { createGzip, type Gzip } from 'node:zlib'
 import type { S3Client } from '@aws-sdk/client-s3'
 import { spawn } from 'node:child_process'
 import { logInfo } from '../log.js'
+import type { OrphanTally } from '../remap/orphanPolicy.js'
 import { asRow, type SqlConn } from '../sqlConn.js'
 import type { MapFile } from '../map/mapSchema.js'
 import { assertIdent } from '../ident.js'
@@ -41,6 +42,7 @@ export interface PackManifest {
   smoke: 'pass'
   source: PackSource
   sha256: string
+  orphans?: OrphanTally[]
 }
 
 export type PackCloneKind = 'clone' | 'none'
@@ -76,6 +78,7 @@ export interface PackInput {
   putBody?: (key: string, body: Readable) => Promise<void>
   /** Object or file name for each of the two outputs. Defaults to `packs/<runId>.<suffix>`. */
   keyFor?: (suffix: PackSuffix) => string
+  orphans?: OrphanTally[]
 }
 
 function hashTee(hash: Hash): Transform {
@@ -215,6 +218,7 @@ async function stopPack(
 }
 
 function buildManifest(input: PackInput, sha256: string): PackManifest {
+  const orphans = (input.orphans ?? []).filter((row) => row.cleared > 0 || row.deleted > 0)
   return {
     run_id: input.runId,
     map_version: input.map.map_version,
@@ -226,6 +230,7 @@ function buildManifest(input: PackInput, sha256: string): PackManifest {
     smoke: 'pass',
     source: input.source,
     sha256,
+    ...(orphans.length === 0 ? {} : { orphans }),
   }
 }
 

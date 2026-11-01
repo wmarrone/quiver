@@ -86,6 +86,40 @@ function isContainer(value: unknown): value is Record<string, unknown> | unknown
   return value !== null && typeof value === 'object'
 }
 
+export function expectedContainer(
+  path: string,
+  mapped: ReadonlySet<string>,
+): 'array' | 'object' | undefined {
+  let array = false
+  let object = false
+  for (const item of mapped) {
+    if (item.startsWith(`${path}[]`)) array = true
+    else if (item.startsWith(`${path}.`)) object = true
+  }
+  if (array) return 'array'
+  if (object) return 'object'
+  return undefined
+}
+
+function containerMatches(value: unknown, kind: 'array' | 'object'): boolean {
+  if (kind === 'array') return Array.isArray(value)
+  return value !== null && typeof value === 'object' && !Array.isArray(value)
+}
+
+function rejectContainer(
+  value: unknown,
+  path: string,
+  mapped: ReadonlySet<string>,
+  table: string,
+  drop: boolean,
+): boolean {
+  if (value === null) return false
+  const kind = expectedContainer(path, mapped)
+  if (kind === undefined || containerMatches(value, kind)) return false
+  if (drop) return true
+  throw new Error(`unexpected json type ${table}.${path}`)
+}
+
 const NO_NUMERIC = new Set<string>()
 
 function numericObjectPaths(entries: readonly MapEntry[], table: string): Set<string> {
@@ -149,6 +183,7 @@ export function walkDocument(
     if (!notePath(arrayPath, seen, mapped, table, drop)) return
     if (stopped.has(arrayPath)) return
     for (const element of value) {
+      if (rejectContainer(element, arrayPath, mapped, table, drop)) continue
       if (isContainer(element)) {
         walkDocument(element, arrayPath, seen, mapped, stopped, table, numericObjects, drop)
       }
@@ -159,7 +194,9 @@ export function walkDocument(
   for (const [key, child] of Object.entries(value)) {
     const path = `${prefix}.${key}`
     if (!notePath(path, seen, mapped, table, drop)) continue
-    if (stopped.has(path) || !isContainer(child)) continue
+    if (stopped.has(path)) continue
+    if (rejectContainer(child, path, mapped, table, drop)) continue
+    if (!isContainer(child)) continue
     walkDocument(child, path, seen, mapped, stopped, table, numericObjects, drop)
   }
 }

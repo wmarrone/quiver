@@ -16,7 +16,7 @@ import { readTaskIdentity } from './isolate/liveRuns.js'
 import { reapExpiredClones } from './isolate/reaper.js'
 import { readMysqldumpVersion } from './isolate/preflight.js'
 import { logInfo, logSafeError } from './log.js'
-import { assertLocalHost } from './localHost.js'
+import { assertLocalHost, isLocalHost } from './localHost.js'
 import { restorePack } from './restore/restorePack.js'
 import type { SqlConn } from './sqlConn.js'
 import { runPipeline, type StopAfter } from './runPipeline.js'
@@ -175,7 +175,7 @@ const USAGE = `usage: sanitize <command>
   run                                        the cloud run itself (inside the task)
   reap                                       delete expired sanitize clones
   fetch --run <id> --purpose <text> --out <dir>   download and verify one pack (operator role)
-  restore [--verify-only] [--dev-operator <email>]   restore a pack to a local database
+  restore [--verify-only] [--allow-remote-host] [--dev-operator <email>]   restore a pack. Refuses database quiver. A non-local host needs --allow-remote-host. --dev-operator stays on this machine.
   transform --local [--pack-out <dir>]       transform a local MySQL database to a local pack
 ${LOCAL_WARNING}`
 
@@ -223,6 +223,13 @@ async function openDevConn(host: string): Promise<SqlConn> {
   }
 }
 
+function assertRestoreTarget(host: string, argv: readonly string[]): void {
+  if (databaseName() === 'quiver') throw new Error('restore refuses protected database')
+  if (!isLocalHost(host) && !argv.includes('--allow-remote-host')) {
+    throw new Error('restore refuses non-local host')
+  }
+}
+
 export async function restore(argv: readonly string[]): Promise<void> {
   const verifyOnly = argv.includes('--verify-only')
   const host = env('SANITIZE_RESTORE_HOST')
@@ -234,6 +241,7 @@ export async function restore(argv: readonly string[]): Promise<void> {
       verifyOnly: true,
     })
   }
+  assertRestoreTarget(host, argv)
   const devOperator = devOperatorEmail(argv)
   const conn = devOperator === undefined ? undefined : await openDevConn(host)
   return restorePack({

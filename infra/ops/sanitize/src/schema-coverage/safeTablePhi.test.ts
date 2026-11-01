@@ -65,4 +65,38 @@ describe('safe table PHI signal', () => {
     expect(columnHitsPhiSignal('location', 'city')).toBe(false)
     expect(columnHitsPhiSignal('clinic', 'patient_id')).toBe(true)
   })
+
+  it('requires key_remap for an id, a slug, or a foreign key, and a waiver cannot cover a remapped parent', () => {
+    const entries = [
+      entry({ table: 'clinic', class: 'safe', action: 'keep' }),
+      entry({ table: 'org', class: 'safe', action: 'keep' }),
+      entry({
+        table: 'org',
+        column: 'id',
+        action: 'structural_remap',
+        remap_format: 'surrogate_int',
+      }),
+      entry({ table: 'person', class: 'phi', action: 'keep' }),
+    ]
+    const live = schema([
+      col('clinic', 'slug'),
+      col('clinic', 'sort_order'),
+      col('clinic', 'org_id'),
+      col('clinic', 'person_id'),
+    ])
+    live.foreignKeys = [
+      { table: 'clinic', column: 'org_id', referencedTable: 'org', referencedColumn: 'id' },
+      { table: 'clinic', column: 'person_id', referencedTable: 'person', referencedColumn: 'id' },
+    ]
+    const findings = safeTablePhiFindings(live, entries, [
+      { table: 'clinic', column: 'org_id', reason: 'not enough' },
+      { table: 'clinic', column: 'person_id', reason: 'not enough' },
+    ])
+    expect(findings).toEqual([
+      'safe key column clinic.slug is not in key_remap',
+      'safe foreign key clinic.org_id must be in key_remap',
+      'safe foreign key clinic.person_id must be in key_remap',
+    ])
+    expect(findings.join('\n')).not.toContain('sort_order')
+  })
 })

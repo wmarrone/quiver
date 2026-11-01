@@ -13,7 +13,9 @@ import {
   type PackSource,
 } from './pack/packDump.js'
 import { writePhases } from './runWrites.js'
+import type { OrphanTally } from './remap/orphanPolicy.js'
 import { coverageGate } from './schema-coverage/coverageGate.js'
+import { assertSafeJsonIds } from './schema-coverage/safeJsonIds.js'
 import { jsonPathWalk, type StreamConn } from './schema-coverage/jsonPathWalk.js'
 import {
   loadLiveSchema,
@@ -62,6 +64,7 @@ export interface SanitizeResult {
   smoke: 'pass' | 'fail' | 'not_run'
   packKey: string | null
   packSha256: string | null
+  orphans?: OrphanTally[]
 }
 
 export function coverageOf(conn: PipelineConn): CoverageConn {
@@ -85,7 +88,7 @@ async function transformAndCheck(
   const head = await migrationHead(appOf(conn))
   const pepper = await opts.getPepper()
   const preimage = await captureSmokePreimage(appOf(conn), loaded.map, schema, 50)
-  await writePhases(
+  result.orphans = await writePhases(
     coverageOf(conn),
     schema,
     loaded.map.entries,
@@ -149,6 +152,7 @@ async function pack(
     sanitizerCommit: opts.sanitizerCommit,
     mysql: opts.mysql,
     spawnDump: opts.spawnDump,
+    orphans: result.orphans,
     ...target,
   })
   result.packKey = name('sql.gz')
@@ -172,8 +176,9 @@ export async function sanitizeConnection(
     determinationPath: opts.determinationPath,
     mysqldumpVersion: opts.mysqldumpVersion,
   })
-  coverageGate(schema, loaded.map.entries)
+  coverageGate(schema, loaded.map.entries, loaded.map.safe_table_waivers ?? [])
   const walk = await jsonPathWalk(conn, loaded.map.entries)
+  await assertSafeJsonIds(conn, schema, loaded.map.entries)
   result.jsonWalkMs = walk.jsonWalkMs
   if (opts.stopAfter === 'coverage') return
   await transformAndCheck(conn, opts, schema, loaded, result)

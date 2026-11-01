@@ -1,7 +1,21 @@
 import type { MapEntry } from '../map/mapSchema.js'
 import { logInfo } from '../log.js'
 import { idText, queryRows, quoteIdent, type SqlConn } from './liveSchema.js'
-import { jsonColumnText, parseJsonCell, pathIsCovered } from './jsonPathWalk.js'
+import { expectedContainer, jsonColumnText, parseJsonCell, pathIsCovered } from './jsonPathWalk.js'
+
+const KEY_SEGMENT = /^[A-Za-z_][A-Za-z0-9_]{0,63}$/
+
+export function collapsedPath(path: string): string {
+  return path
+    .split('.')
+    .map((part) => {
+      if (!part.endsWith('[]')) return KEY_SEGMENT.test(part) ? part : '<key>'
+      const name = part.slice(0, -2)
+      if (name === '') return '[]'
+      return `${KEY_SEGMENT.test(name) ? name : '<key>'}[]`
+    })
+    .join('.')
+}
 
 const PAGE = 5000
 
@@ -53,9 +67,19 @@ function stripArray(
     return []
   }
   if (stopped.has(arrayPath)) return value
-  return value.map((element) =>
-    isContainer(element) ? stripUnmapped(element, arrayPath, mapped, stopped, counts) : element,
-  )
+  const kind = expectedContainer(arrayPath, mapped)
+  const kept: unknown[] = []
+  for (const element of value) {
+    const plain = element !== null && typeof element === 'object' && !Array.isArray(element)
+    if (kind === 'object' && element !== null && !plain) {
+      tally(counts, arrayPath)
+      continue
+    }
+    kept.push(
+      isContainer(element) ? stripUnmapped(element, arrayPath, mapped, stopped, counts) : element,
+    )
+  }
+  return kept
 }
 
 export function stripUnmapped(
@@ -74,7 +98,20 @@ export function stripUnmapped(
       tally(counts, path)
       continue
     }
-    if (stopped.has(path) || !isContainer(child)) {
+    if (stopped.has(path)) {
+      next[key] = child
+      continue
+    }
+    const kind = expectedContainer(path, mapped)
+    const wrong =
+      child !== null &&
+      kind !== undefined &&
+      (kind === 'array' ? !Array.isArray(child) : typeof child !== 'object' || Array.isArray(child))
+    if (wrong) {
+      tally(counts, path)
+      continue
+    }
+    if (!isContainer(child)) {
       next[key] = child
       continue
     }
@@ -94,7 +131,7 @@ function dropColumns(entries: readonly MapEntry[]): Array<{ table: string; colum
 
 function reportDropped(table: string, counts: Map<string, number>): void {
   for (const [path, count] of counts) {
-    logInfo(`dropped json path ${table}.${path}`, { count })
+    logInfo(`dropped json path ${table}.${collapsedPath(path)}`, { count })
   }
 }
 

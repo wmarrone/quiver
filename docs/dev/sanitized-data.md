@@ -2,7 +2,7 @@
 
 A sanitized pack is a MySQL dump of a short-lived clone of production. The clone is unlinked from patients and staff, then destroyed. The pack is what an engineer restores on a local or isolated dev box. It is not a second production database, and it is not a refresh of the test Aurora cluster.
 
-The classification rules live in `infra/ops/sanitize/classification-map.yaml`. This page does not copy the map. Each table is `safe`, `phi`, or `delete_rows`. Phi tables hold data about a person and keep a rule for every column. Safe tables are copied as stored, except listed contact fakes, free-text fakes, nulled secrets, and remapped keys. A new column on a safe table does not stop a pack. The procedure to produce, fetch, and restore a pack is one page: `docs/sanitized-data-operations.md`, also served in the app under Operations. This page is the short note for someone who only consumes a pack.
+The classification rules live in `infra/ops/sanitize/classification-map.yaml`. This page does not copy the map. Each table is `safe`, `phi`, or `delete_rows`. Phi tables hold data about a person and keep a rule for every column. Safe tables are copied as stored, except listed contact fakes, free-text fakes, nulled secrets, and remapped keys. A new safe column that is not an id, a slug, or a foreign key does not stop a pack. An unlisted id, slug, `_id`, `_slug`, or foreign key does stop a pack, because that column would copy a production number into the pack. `key_remap` and `key_path_remap` are closed lists. The procedure to produce, fetch, and restore a pack is one page: `docs/sanitized-data-operations.md`, also served in the app under Operations. This page is the short note for someone who only consumes a pack.
 
 ## Acceptable use
 

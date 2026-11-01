@@ -1,4 +1,4 @@
-map_version: 5
+map_version: 6
 contact_scrub:
   - table: location
     column: email
@@ -46,9 +46,14 @@ free_text_scrub:
   - table: marketing_support_list
     column: webhook_template
     fake_format: free_text
+  - table: vcp_plan
+    column: notes
+    fake_format: free_text
 safe_secrets_null:
   - table: marketing_support_list
     column: webhook_headers_json
+  - table: marketing_support_list
+    column: webhook_url
   - table: noah_es_connection
     column: event_notification_secret_ciphertext
   - table: noah_es_connection
@@ -877,6 +882,184 @@ safe_table_waivers:
   - table: vendor_contract
     column: insurance_type
     reason: Contract category, not a person's insurance identifier.
+  - table: location_ehr_link
+    column: ehr_id
+    reason: Vendor location key stored as text. Not a Quiver row id.
+  - table: location_ehr_link
+    column: cdr_primary_ehr_id
+    reason: Generated copy of the vendor location key. Not a Quiver row id.
+  - table: noah_es_connection
+    column: tenant_id
+    reason: Noah tenant key stored as text. Not a Quiver row id.
+  - table: noah_es_connection
+    column: app_connection_id
+    reason: Noah connection key stored as text. Not a Quiver row id.
+  - table: noah_es_connection
+    column: claimed_tenant_id
+    reason: Noah tenant key stored as text. Not a Quiver row id.
+  - table: noah_es_connection
+    column: event_subscription_id
+    reason: Noah subscription key stored as text. Not a Quiver row id.
+  - table: org
+    column: ehr_practice_id
+    reason: Vendor practice key stored as text. Not a Quiver row id.
+  - table: typeorm_migrations
+    column: id
+    reason: TypeORM migration history key. Not a Quiver entity id.
+key_path_remap:
+  - table: marketing_support_list_download_grant
+    path: member_slugs_json[]
+    action: structural_remap
+    remap_format: slug
+    remap_domain: marketing_support_list_membership
+    semantic_role: quiver_surrogate
+    identifies: patient
+    notes: Patient slugs stored for a download grant.
+  - table: vcp_plan_revision
+    path: working_snapshot.units[].targetOrgId
+    action: structural_remap
+    remap_format: surrogate_int
+    remap_domain: org
+    semantic_role: quiver_surrogate
+    identifies: organization
+    notes: Organization id inside a plan snapshot.
+  - table: vcp_plan_revision
+    path: working_snapshot.units[].locationId
+    action: structural_remap
+    remap_format: surrogate_int
+    remap_domain: location
+    semantic_role: quiver_surrogate
+    identifies: location
+    notes: Location id inside a plan snapshot.
+  - table: vcp_plan_revision
+    path: working_snapshot.units[].operatingUnitId
+    action: structural_remap
+    remap_format: surrogate_int
+    remap_domain: operating_unit
+    semantic_role: quiver_surrogate
+    identifies: none
+    notes: Operating unit id inside a plan snapshot.
+  - table: vcp_plan_revision
+    path: working_snapshot.units[].scopeKey
+    action: structural_remap
+    remap_format: scope_key
+    semantic_role: quiver_surrogate
+    identifies: organization
+    notes: Scope key inside a plan snapshot.
+  - table: vcp_plan_revision
+    path: working_snapshot.units[].slug
+    action: structural_remap
+    remap_format: slug
+    remap_domain: vcp_plan_unit
+    semantic_role: quiver_surrogate
+    identifies: none
+    notes: Unit slug inside a plan snapshot.
+  - table: vcp_plan_revision
+    path: working_snapshot.units[].groupSlug
+    action: structural_remap
+    remap_format: slug
+    remap_domain: vcp_plan_group
+    semantic_role: quiver_surrogate
+    identifies: none
+    notes: Group slug inside a plan snapshot.
+  - table: vcp_plan_revision
+    path: working_snapshot.groups[].slug
+    action: structural_remap
+    remap_format: slug
+    remap_domain: vcp_plan_group
+    semantic_role: quiver_surrogate
+    identifies: none
+    notes: Group slug inside a plan snapshot.
+  - table: vcp_plan_revision
+    path: working_snapshot.groups[].parentGroupSlug
+    action: structural_remap
+    remap_format: slug
+    remap_domain: vcp_plan_group
+    semantic_role: quiver_surrogate
+    identifies: none
+    notes: Parent group slug inside a plan snapshot.
+  - table: vcp_plan_frozen_month
+    path: payload.groupSlug
+    action: structural_remap
+    remap_format: slug
+    remap_domain: vcp_plan_group
+    semantic_role: quiver_surrogate
+    identifies: none
+    notes: Group slug inside a frozen month.
+  - table: vcp_plan_frozen_month
+    path: payload.parentGroupSlug
+    action: structural_remap
+    remap_format: slug
+    remap_domain: vcp_plan_group
+    semantic_role: quiver_surrogate
+    identifies: none
+    notes: Parent group slug inside a frozen month.
+  - table: vcp_plan_revision
+    path: working_snapshot.units[].model.activeScenarioId
+    action: keep
+    semantic_role: operational_metadata
+    identifies: none
+    notes: Local scenario id inside a snapshot model. Not a row id.
+  - table: vcp_plan_revision
+    path: working_snapshot.units[].model.scenarios[].id
+    action: keep
+    semantic_role: operational_metadata
+    identifies: none
+    notes: Local scenario id inside a snapshot model. Not a row id.
+  - table: vcp_plan_unit
+    path: model.activeScenarioId
+    action: keep
+    semantic_role: operational_metadata
+    identifies: none
+    notes: Local scenario id. Not a row id.
+  - table: vcp_plan_unit
+    path: model.scenarios[].id
+    action: keep
+    semantic_role: operational_metadata
+    identifies: none
+    notes: Local scenario id. Not a row id.
+  - table: vcp_plan
+    path: default_model.activeScenarioId
+    action: keep
+    semantic_role: operational_metadata
+    identifies: none
+    notes: Local scenario id. Not a row id.
+  - table: vcp_plan
+    path: default_model.scenarios[].id
+    action: keep
+    semantic_role: operational_metadata
+    identifies: none
+    notes: Local scenario id. Not a row id.
+  - table: workflow_definition
+    path: schema.questions[].id
+    action: keep
+    semantic_role: operational_metadata
+    identifies: none
+    notes: Questionnaire item id. Not a row id.
+  - table: workflow_definition
+    path: schema.questions[].sectionId
+    action: keep
+    semantic_role: operational_metadata
+    identifies: none
+    notes: Questionnaire section id. Not a row id.
+  - table: workflow_definition
+    path: schema.questions[].showIf.questionId
+    action: keep
+    semantic_role: operational_metadata
+    identifies: none
+    notes: Questionnaire item id. Not a row id.
+  - table: workflow_definition
+    path: schema.scoring[].terms[].questionId
+    action: keep
+    semantic_role: operational_metadata
+    identifies: none
+    notes: Questionnaire item id. Not a row id.
+  - table: workflow_definition
+    path: schema.sections[].id
+    action: keep
+    semantic_role: operational_metadata
+    identifies: none
+    notes: Questionnaire section id. Not a row id.
 entries:
   - table: assistant_oauth_grant
     class: delete_rows
@@ -1185,15 +1368,23 @@ entries:
     action: structural_remap
     semantic_role: quiver_surrogate
     identifies: organization
-    notes: "Quiver foreign key in the closed set. D1."
+    notes: "Quiver foreign key in the closed set. D1. Local purge can leave
+      a required org id. Delete those rows only on a local source."
     remap_format: surrogate_int
+    orphan_policy: delete_row
+    sources:
+      - local
   - table: audit_log
     column: actor_user_id
     action: structural_remap
     semantic_role: quiver_surrogate
     identifies: staff_user
-    notes: "Quiver foreign key in the closed set. D1."
+    notes: "Quiver foreign key in the closed set. D1. Local purge can leave
+      a user id. Clear those values only on a local source."
     remap_format: surrogate_int
+    orphan_policy: clear
+    sources:
+      - local
   - table: audit_log
     column: created_at
     action: keep
@@ -1211,9 +1402,13 @@ entries:
     action: structural_remap
     semantic_role: quiver_surrogate
     identifies: organization
-    notes: "Quiver foreign key in the closed set. D1."
+    notes: "Quiver foreign key in the closed set. D1. Local purge can leave
+      an org id. Clear those values only on a local source."
     remap_format: surrogate_int
     remap_domain: org
+    orphan_policy: clear
+    sources:
+      - local
   - table: audit_log
     column: id
     action: structural_remap
@@ -1246,8 +1441,10 @@ entries:
     action: structural_remap
     semantic_role: quiver_surrogate
     identifies: none
-    notes: "Quiver foreign key in the closed set. D1."
+    notes: "Quiver foreign key in the closed set. D1. A resource row can be
+      removed before the audit row. Clear the dangling id."
     remap_format: resource_id
+    orphan_policy: clear
   - table: audit_log
     column: resource_type
     action: keep
@@ -5948,14 +6145,6 @@ entries:
     semantic_role: operational_metadata
     identifies: none
     notes: Table class safe.
-  - table: marketing_support_list_download_grant
-    path: member_slugs_json[]
-    action: structural_remap
-    semantic_role: quiver_surrogate
-    identifies: patient
-    notes: "Patient slugs stored for a download grant. D1."
-    remap_format: slug
-    remap_domain: marketing_support_list_membership
   - table: marketing_support_list_membership
     class: phi
     action: keep
@@ -6047,8 +6236,10 @@ entries:
     action: structural_remap
     semantic_role: quiver_surrogate
     identifies: patient
-    notes: "String embeds a Quiver visit or device id. D1."
+    notes: "String embeds a Quiver visit or device id. D1. The column is
+      required, so a visit or device that is gone deletes the membership row."
     remap_format: trigger_key
+    orphan_policy: delete_row
   - table: marketing_support_list_membership
     column: triggering_device_id
     action: structural_remap

@@ -130,7 +130,7 @@ describe('json path remap on MySQL', () => {
     const paths = loaded.map.entries.filter(
       (item) => item.path !== undefined && item.action === 'structural_remap',
     )
-    expect(paths).toHaveLength(2)
+    expect(paths).toHaveLength(12)
     expect(paths.find((item) => item.path === 'member_slugs_json[]')?.remap_domain).toBe(
       'marketing_support_list_membership',
     )
@@ -175,6 +175,15 @@ describe('json path remap on MySQL', () => {
       'SELECT CAST(`member_slugs_json` AS CHAR) AS text FROM `marketing_support_list_download_grant`',
     )
     expect((grantText as Array<{ text: string }>)[0]?.text).not.toContain(oldSlug)
+    const [revision] = await conn.query('SELECT `working_snapshot` AS doc FROM `vcp_plan_revision`')
+    const unit = (revision as Array<{ doc: { units: Array<Record<string, unknown>> } }>)[0]?.doc
+      .units[0]
+    expect(unit?.targetOrgId).toBe(1)
+    expect(unit?.locationId).toBe(2)
+    expect(unit?.operatingUnitId).toBe(4)
+    expect(unit?.scopeKey).toBe('org:1:loc:2')
+    expect(unit?.slug).not.toBe(oldSlug)
+    expect(unit?.groupSlug).not.toBe(oldSlug)
   })
 
   it('names the table and path when an integer id is dangling', async () => {

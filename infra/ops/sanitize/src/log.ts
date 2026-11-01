@@ -27,6 +27,8 @@ export function logInfo(message: string, fields?: Record<string, unknown>): void
 }
 
 const COUNT_MESSAGE = /^(?:smoke fail [A-Za-z0-9_.[\]]+ count=\d+)$/
+const ORPHAN_MESSAGE =
+  /^(?:orphan foreign key [a-z][a-z0-9_]*\.[a-z][a-z0-9_]* count=\d+|empty id map [a-z][a-z0-9_]*\.[a-z][a-z0-9_]*|clear on required column [a-z][a-z0-9_]*\.[a-z][a-z0-9_]*|unexpected json type [a-z][a-z0-9_.[\]]+|dev operator refuses example\.com|auth domain belongs to another org|no active auth domain|restore refuses protected database|restore refuses non-local host)$/
 const MYSQL_CODE = /^(?:ER|WARN)_[A-Z0-9_]+$/
 const NODE_CODE = /^E[A-Z0-9_]+$/
 const CODE_TOKEN = /^[A-Z][A-Z0-9_]+$/
@@ -71,6 +73,10 @@ const ANCHORED_PREFIXES = [
   'dangling foreign key',
   'cleared foreign key',
   'relaxed foreign key',
+  'orphan foreign key',
+  'empty id map',
+  'clear on required column',
+  'unexpected json type',
 ]
 
 function driverCode(error: object): string | undefined {
@@ -151,6 +157,7 @@ function safeToken(token: string): boolean {
 export function operationalDetail(message: string): string | undefined {
   const text = stripVersionSaw(message)
   if (text.length === 0 || text.length > 240) return undefined
+  if (COUNT_MESSAGE.test(text) || ORPHAN_MESSAGE.test(text)) return text
   if (text.includes('/') || text.includes('\\')) return undefined
   if (text.split(/\s+/).some((token) => token.includes('@') && !/^@@[a-z0-9_]+$/.test(token))) {
     return undefined
@@ -185,7 +192,9 @@ export function safeErrorFields(error: unknown): Record<string, string | number>
     }
   }
   const message = error instanceof Error ? error.message : ''
-  if (COUNT_MESSAGE.test(message)) return { error: name, detail: message }
+  if (COUNT_MESSAGE.test(message) || ORPHAN_MESSAGE.test(message)) {
+    return { error: name, detail: message }
+  }
   const detail = operationalDetail(message)
   if (detail !== undefined) return { error: name, detail }
   return { error: name }

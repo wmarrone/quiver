@@ -99,7 +99,16 @@ describe('importMysqlCli', () => {
     expect(spawned.flat().join(' ')).not.toContain('--password=')
     expect(spawned.flat().some((arg) => arg.startsWith('--defaults-extra-file='))).toBe(true)
     exitCode = 0
-    const conn = { host: '127.0.0.1', query: async () => [{ id: 9 }] }
+    const conn = {
+      host: '127.0.0.1',
+      query: async (sql: string) => {
+        if (sql.includes('FROM user u')) return [{ id: 9, org_id: 1 }]
+        if (sql.includes('WHERE domain')) return []
+        if (sql.includes('FROM auth_domain')) return [{ id: 4 }]
+        if (sql.includes('user_org_membership') && sql.startsWith('SELECT')) return [{ user_id: 9 }]
+        return []
+      },
+    }
     await restorePack({
       packPath: pack,
       manifestPath: manifest,

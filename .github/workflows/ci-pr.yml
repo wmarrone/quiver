@@ -262,6 +262,10 @@ jobs:
           mysql --protocol=TCP -h 127.0.0.1 -P 3306 -uroot -proot \
             -e "DROP DATABASE IF EXISTS quiver_sanitize; CREATE DATABASE quiver_sanitize;"
           pnpm --filter @quiver/api migration:run
+      - name: Safe-table id guard on the migrated schema
+        env:
+          SANITIZE_REAL_SCHEMA: '1'
+        run: pnpm --filter @quiver/sanitize exec vitest run --config vitest.integration.config.ts src/schema-coverage/safeTablePhi.integration.test.ts
       - name: Coverage gate and pack against the migrated schema
         # A name after `--` is forwarded with the `--`, so vitest runs the whole
         # suite. Tests in that suite drop DB_NAME, which is the migrated schema.

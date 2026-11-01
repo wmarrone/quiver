@@ -119,6 +119,12 @@ const EntryObject = z
     shape: z.enum(shapeValues).optional(),
     class: z.enum(classValues).optional(),
     unmapped: z.enum(unmappedValues).optional(),
+    orphan_policy: z.enum(['fail', 'clear', 'delete_row']).optional(),
+    orphan_limit: z.number().int().positive().optional(),
+    sources: z
+      .array(z.enum(['prod-clone', 'local']))
+      .min(1)
+      .optional(),
   })
   .strict()
 
@@ -159,8 +165,37 @@ const WaiverRef = z
   })
   .strict()
 
+const OrphanPolicyRef = z
+  .object({
+    table: z.string().min(1),
+    column: z.string().min(1),
+    orphan_policy: z.enum(['fail', 'clear', 'delete_row']),
+    orphan_limit: z.number().int().positive().optional(),
+    sources: z
+      .array(z.enum(['prod-clone', 'local']))
+      .min(1)
+      .optional(),
+    reason: z.string().min(1),
+  })
+  .strict()
+
+const KeyPathRef = z
+  .object({
+    table: z.string().min(1),
+    path: z.string().min(1),
+    action: z.enum(['structural_remap', 'keep']),
+    remap_format: z.enum(remapFormats).optional(),
+    remap_domain: z.string().min(1).optional(),
+    semantic_role: z.enum(semanticRoles),
+    identifies: z.enum(identifiesValues),
+    notes: z.string().min(1),
+  })
+  .strict()
+
 export type WaiverRef = z.infer<typeof WaiverRef>
 export type KeyRemapRef = z.infer<typeof KeyRemapRef>
+export type KeyPathRef = z.infer<typeof KeyPathRef>
+export type OrphanPolicyRef = z.infer<typeof OrphanPolicyRef>
 
 export const MapFile = z
   .object({
@@ -169,7 +204,9 @@ export const MapFile = z
     free_text_scrub: z.array(ScrubRef).optional(),
     safe_secrets_null: z.array(SecretRef).optional(),
     key_remap: z.array(KeyRemapRef).optional(),
+    key_path_remap: z.array(KeyPathRef).optional(),
     safe_table_waivers: z.array(WaiverRef).optional(),
+    orphan_policy: z.array(OrphanPolicyRef).optional(),
     entries: z.array(EntryObject).min(1),
   })
   .strict()

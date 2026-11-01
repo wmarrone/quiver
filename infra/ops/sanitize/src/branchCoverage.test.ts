@@ -164,7 +164,13 @@ describe('remaining branches', () => {
     expect(() => assertLocalHost('db.internal.example')).toThrow(/non-local/)
     expect(() => assertLocalHost('/tmp/mysql.sock')).toThrow(/non-local/)
     await applyDevOperator(
-      { host: '127.0.0.1', query: async () => [{ id: 1 }, { id: 2 }] },
+      {
+        host: '127.0.0.1',
+        query: async () => [
+          { id: 1, org_id: 1 },
+          { id: 2, org_id: 1 },
+        ],
+      },
       'a@b.example',
       { probeOnly: true },
     )

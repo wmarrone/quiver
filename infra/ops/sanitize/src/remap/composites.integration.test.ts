@@ -222,7 +222,7 @@ describe('composite remap on MySQL', () => {
       'CREATE TABLE `vcp_plan_unit` (`id` INT NOT NULL PRIMARY KEY, `scope_key` VARCHAR(64) NULL)',
     )
     await conn.query('INSERT INTO `vcp_plan_unit` (`id`, `scope_key`) VALUES (1, ?)', [
-      'org:10:unattributed',
+      'org:10:zone:3',
     ])
     await expect(
       applyComposites(
@@ -279,5 +279,33 @@ describe('composite remap on MySQL', () => {
         'run',
       ),
     ).rejects.toThrow(/run_id is not a decimal id/)
+  })
+
+  it('deletes a membership whose visit id is gone and keeps the mapped key', async () => {
+    await conn.query(
+      'CREATE TABLE `marketing_support_list_membership` (`id` INT NOT NULL PRIMARY KEY, `trigger_key` VARCHAR(40) NOT NULL)',
+    )
+    await conn.query(
+      'INSERT INTO `marketing_support_list_membership` (`id`, `trigger_key`) VALUES (1, ?), (2, ?)',
+      ['visit:7', 'visit:99'],
+    )
+    await applyComposites(
+      asSql(conn),
+      [
+        entry({
+          table: 'marketing_support_list_membership',
+          column: 'trigger_key',
+          action: 'structural_remap',
+          remap_format: 'trigger_key',
+          orphan_policy: 'delete_row',
+        }),
+      ],
+      pepper,
+      'run',
+    )
+    const [rows] = await conn.query(
+      'SELECT `id` AS id, `trigger_key` AS trigger_key FROM `marketing_support_list_membership`',
+    )
+    expect(rows).toEqual([{ id: 1, trigger_key: 'visit:4' }])
   })
 })

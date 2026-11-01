@@ -109,7 +109,7 @@ async function gateAndPack(): Promise<void> {
     const schema = await loadLiveSchema(opened.coverage)
     const loaded = loadMap(mapPath)
     expect(schema.columns.some((column) => column.table.startsWith('_sanitize_'))).toBe(true)
-    coverageGate(schema, loaded.map.entries)
+    coverageGate(schema, loaded.map.entries, loaded.map.safe_table_waivers ?? [])
     await writePack(opened.app, required('SANITIZE_PACK_OUT'))
   } finally {
     await opened.close()

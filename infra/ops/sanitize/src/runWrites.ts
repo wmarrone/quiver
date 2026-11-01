@@ -4,6 +4,8 @@ import type { LiveSchema, SqlConn } from './schema-coverage/liveSchema.js'
 import { applyComposites } from './remap/composites.js'
 import { applyPolymorphic } from './remap/polymorphic.js'
 import { applyRemap } from './remap/applyRemap.js'
+import type { OrphanTally } from './remap/orphanPolicy.js'
+import { pepperSlugHash } from './remap/slugRemap.js'
 import { assignSurrogates } from './remap/assignSurrogates.js'
 import { jsonPathRemap } from './remap/jsonPathRemap.js'
 import { slugRemap } from './remap/slugRemap.js'
@@ -22,17 +24,26 @@ export async function writePhases(
   runId: string,
   asOf: Date,
   source: PackSource = 'prod-clone',
-): Promise<void> {
+): Promise<OrphanTally[]> {
   await createWatermark(conn, runId, source, asOf)
   await dropTriggers(conn, entries, runId)
   await deleteRows(conn, entries, runId)
   await assignSurrogates(conn, schema, entries, pepper, runId)
-  await applyRemap(conn, schema, entries, runId)
+  const remapped = await applyRemap(conn, schema, entries, runId, source)
   await slugRemap(conn, schema, entries, pepper, runId)
   await jsonPathRemap(conn, entries, pepper, runId)
-  await applyPolymorphic(conn, entries, pepper, runId)
-  await applyComposites(conn, entries, pepper, runId)
+  const polymorphic = await applyPolymorphic(conn, entries, pepper, runId, source, schema)
+  const composite = await applyComposites(
+    conn,
+    entries,
+    pepper,
+    runId,
+    pepperSlugHash(pepper),
+    source,
+    schema,
+  )
   await applyColumnWrites(conn, schema, entries, pepper, asOf, runId)
   await applyJsonWrites(conn, entries, pepper, asOf, runId)
   await applySecretsNull(conn, schema, [...entries], pepper, asOf, runId)
+  return [...remapped, ...polymorphic, ...composite]
 }

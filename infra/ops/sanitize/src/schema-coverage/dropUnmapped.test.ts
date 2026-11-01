@@ -4,7 +4,7 @@ import { loadMap } from '../map/loadMap.js'
 import type { MapEntry } from '../map/mapSchema.js'
 import type { LiveSchema, SqlConn } from './liveSchema.js'
 import { applySecretsNull } from '../sql/secretsNull.js'
-import { stripUnmapped } from './dropUnmapped.js'
+import { collapsedPath, stripUnmapped } from './dropUnmapped.js'
 import { applyJsonWrites } from '../transform/applyJsonWrites.js'
 
 function entry(partial: Partial<MapEntry> & Pick<MapEntry, 'table' | 'action'>): MapEntry {
@@ -191,5 +191,19 @@ describe('safe table secrets', () => {
     const update = calls.find((call) => call.sql.startsWith('UPDATE'))
     expect(update?.sql).toContain('event_notification_secret_ciphertext')
     expect(update?.params?.[0]).toBeNull()
+  })
+
+  it('drops a scalar or a scalar array where the map expects objects', () => {
+    const mapped = new Set(['data.ears[].transducer'])
+    const text = new Map<string, number>()
+    expect(stripUnmapped({ ears: 'text' }, 'data', mapped, new Set(), text)).toEqual({})
+    expect(text.get('data.ears')).toBe(1)
+    const list = new Map<string, number>()
+    expect(stripUnmapped({ ears: ['text'] }, 'data', mapped, new Set(), list)).toEqual({
+      ears: [],
+    })
+    expect(list.get('data.ears[]')).toBe(1)
+    expect(collapsedPath('data.patient name[].x')).toBe('data.<key>[].x')
+    expect(collapsedPath('data.ears[].transducer')).toBe('data.ears[].transducer')
   })
 })

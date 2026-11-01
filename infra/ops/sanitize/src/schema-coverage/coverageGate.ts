@@ -1,4 +1,4 @@
-import type { FakeFormat, MapEntry } from '../map/mapSchema.js'
+import type { FakeFormat, MapEntry, WaiverRef } from '../map/mapSchema.js'
 import {
   columnOn,
   foreignKeyFor,
@@ -8,6 +8,7 @@ import {
   liveTables,
   type LiveSchema,
 } from './liveSchema.js'
+import { safeTablePhiFindings } from './safeTablePhi.js'
 import { tableClass } from './tableClass.js'
 
 const FAKE_MIN: Record<FakeFormat, number> = {
@@ -98,7 +99,8 @@ export function assertScrubLengths(schema: LiveSchema, entries: MapEntry[]): voi
 
 export function assertSurrogateDomains(schema: LiveSchema, entries: MapEntry[]): void {
   for (const entry of entries.filter(hasColumn)) {
-    if (!phiTable(entries, entry.table)) continue
+    const klass = tableClass(entries, entry.table)
+    if (klass !== 'phi' && klass !== 'safe') continue
     if (entry.remap_format !== 'surrogate_int') continue
     if (entry.remap_domain !== undefined) continue
     if (foreignKeyFor(schema, entry.table, entry.column) !== undefined) continue
@@ -121,7 +123,11 @@ export function assertGeneratedActions(schema: LiveSchema, entries: MapEntry[]):
   }
 }
 
-export function coverageGate(schema: LiveSchema, entries: MapEntry[]): void {
+export function coverageGate(
+  schema: LiveSchema,
+  entries: MapEntry[],
+  waivers: readonly WaiverRef[] = [],
+): void {
   assertMapTablesLive(schema, entries)
   assertMapColumnsLive(schema, entries)
   assertLiveTablesMapped(schema, entries)
@@ -129,4 +135,6 @@ export function coverageGate(schema: LiveSchema, entries: MapEntry[]): void {
   assertScrubLengths(schema, entries)
   assertSurrogateDomains(schema, entries)
   assertGeneratedActions(schema, entries)
+  const finding = safeTablePhiFindings(schema, entries, waivers)[0]
+  if (finding !== undefined) fail(finding)
 }
