@@ -1,0 +1,176 @@
+# Sanitized data — operations
+
+This is the one procedure for producing, fetching, and restoring a sanitized copy of production. A sanitized pack is a MySQL dump of a short-lived clone of production that has been unlinked from patients and staff, then destroyed. The pack is for a local or isolated dev machine. It is not a second production database and it is not a refresh of the test cluster. The classification rules live in `infra/ops/sanitize/classification-map.yaml`. This page does not copy them. The decision record for the shape of the pipeline is `docs/adr/0019-sanitize-pipeline-simplification.md`.
+
+All commands below run from the repository root after the package is built:
+
+```sh
+pnpm --filter @quiver/sanitize build
+```
+
+## Who and acceptable use
+
+Only a person holding the sanitize operator role may start a run or fetch a pack. Every fetch names a purpose, and the purpose is recorded before the download starts. A purpose is plain words: at most 200 characters, with no email address, URL, GUID, or run of six or more digits. The purpose must not name a person, because the audit log keeps it for 365 days.
+
+A pack is for its named purpose. It is not re-shared, and it is deleted when the purpose ends. The pack bucket expires objects after 14 days, but that lifecycle is not a substitute for deleting your local copy when the purpose ends. The pack still contains environment-bound configuration such as vendor URLs, so it belongs on a local or isolated machine and never on a shared test cluster. A local pack made with `transform --local` lives only on an encrypted disk, and is never committed to a repository or shared with anyone.
+
+## Prerequisites
+
+Before the first apply, confirm each of these.
+
+- You have an Identity Center session for the hipaa workload account with a permission set that can assume the sanitize operator role. There is no IAM user and no access key.
+- **Organization trail data events (one-time, owned by Mark).** The organization trail must record S3 object-level read and write events for the pack bucket, with log-file validation on and a retention of at least 365 days. This is the only evidence of who read a pack object. No Terraform in this repository creates it.
+- The MySQL 8.0 client is on your path, and Docker is available if you will test locally first.
+- `terraform.tfvars` in `infra/envs/sanitize` is gitignored. It holds `operator_trust_role_arns` and, once Mark names them, `break_glass_role_arns`.
+
+**No full `start` until the first-run record is complete.** Copy `docs/dev/sanitize-first-run-record.md`, run the first probe (below), and fill it in. A full `start` is allowed only when the record shows that the organization trail data-event selector exists for the pack bucket, that log-file validation is on, and that retention is at least 365 days.
+
+## Test locally first
+
+Run the transforms on your own machine before you touch the cloud. Local mode uses the same transforms and checks as the cloud run, against a MySQL server on loopback, and writes a file pack. It builds no AWS client and uploads nothing.
+
+**Local mode is for synthetic data only. Never load a prod copy into it.** It refuses a host that is not loopback, a pepper shorter than 32 bytes, an unset database, the application database names `quiver` and `quiver_dev`, an Aurora server, and any server that looks like RDS. Create a throwaway database first. Never point it at `quiver_dev`.
+
+1. Start a MySQL 8.0 server in Docker and create a scratch database in it. Give the server a password through your shell, never a literal in a file.
+2. Migrate the real schema into that scratch database (`pnpm --filter @quiver/api migration:run` with `DB_NAME` set to it), and seed synthetic rows.
+3. Set the environment and run the transform:
+
+```sh
+export SANITIZE_DATABASE=scratch_local
+export SANITIZE_DB_USER=root
+read -rs SANITIZE_DB_PASSWORD && export SANITIZE_DB_PASSWORD
+export SANITIZE_LOCAL_PEPPER="$(openssl rand -hex 32)"
+pnpm --filter @quiver/sanitize exec node ./dist/cli.js transform --local --pack-out ./sanitize-local-out
+```
+
+`SANITIZE_DB_PASSWORD` must be non-empty. A local server with no password has to be given one first. `SANITIZE_DB_HOST` defaults to `127.0.0.1` and `SANITIZE_DB_PORT` defaults to `3306`. `SANITIZE_MAP_PATH`, `SANITIZE_DETERMINATION_PATH`, and `SANITIZE_COMMIT` override the packaged map, the packaged determination, and the commit recorded in the manifest. Leave them unset for a normal run.
+
+The result is two files named `local-<runId>.sql.gz` and `local-<runId>.manifest.json`, in a directory only you can open. Their manifest source is `local`. A local pack is never uploaded to the pack bucket and `fetch` refuses it.
+
+The integration suite is the second local check. It needs a throwaway MySQL 8.0 server and the migrated schema, and it refuses a non-local `DB_HOST` and the application database names:
+
+```sh
+pnpm --filter @quiver/sanitize test:integration realSchema
+```
+
+Pass the file name after the script name with no `--`. A name after `--` is forwarded with the `--` and runs the whole suite. Passing the real-schema test proves that every live column is covered by the map and that, on synthetic rows in the migrated schema, a date of birth moves to the first of its month and caps at 90, a ZIP3 below the floor is nulled, fakes match their formats, `delete_rows` tables are empty, secrets are nulled, surrogate ids change while joins still hold, non-Platform auth domains end in `.example.com`, no helper table reaches the pack, and the same pepper gives the same output while a different pepper does not. It does not prove anything about production data, about AWS permissions, or about the clone. The continuous-integration schema gate is what proves the migrated schema on every change.
+
+## Apply once
+
+Initialize with `terraform init -backend-config=backend.hcl` in `infra/envs/sanitize`. The state key is `envs/sanitize/terraform.tfstate` in the management state bucket. Set `operator_trust_role_arns`, and leave `break_glass_role_arns` empty, which is the expected default, unless Mark names a role. It takes exact role ARNs only and rejects any value containing `*` or `?`. Only those roles and the operator role can read a pack. Apply the directory. It creates the roles, the image repository, the security groups, the cluster, the pack bucket, the pepper secret with no value, and the audit log group. It does not edit the production Aurora configuration, and the sanitize task security group is never added to the production Aurora security group. Never run an apply against production from an agent session.
+
+After the apply, confirm the bucket policy: a read by any role other than the operator and break-glass roles is denied, an upload that names a key other than the central key is denied, and an upload that names any encryption type other than `aws:kms` is denied.
+
+## Write the pepper out of band
+
+The pepper is a secret and is written into the pepper secret by a person, from their own machine, once. Take the secret from the Terraform output `pepper_secret_arn` and write a value of at least 32 random bytes with `aws secretsmanager put-secret-value`, reading the value from standard input so it does not enter your shell history or a file. Do not paste the value, an ARN, or an account id into a ticket, a chat, or this page. The key is the central key, so no other stack has to be applied first. Whether the pepper ever rotates is still open in the spec documents.
+
+## Push the image and pin the digest
+
+Build from the repository root with `docker build -f infra/ops/sanitize/Dockerfile --build-arg SANITIZE_COMMIT=$(git rev-parse HEAD) .`, push it to the repository named by the Terraform output `ecr_repository_url`, and record the digest. Set `sanitize_image_digest` (`sha256:...`) in `terraform.tfvars` and apply again so the task definition pins the digest. The Dockerfile itself never pins a digest.
+
+## The first probe and the recorded check
+
+The first real run stops after the identity probe and writes nothing. Set the five start variables from the Terraform outputs. None of them is a secret.
+
+| Variable                   | Where it comes from                                              |
+| -------------------------- | ---------------------------------------------------------------- |
+| `SANITIZE_ECS_CLUSTER`     | Terraform output `cluster_arn`                                   |
+| `SANITIZE_TASK_DEFINITION` | Terraform output `task_definition_family`                        |
+| `SANITIZE_SUBNETS`         | Terraform output `private_subnet_ids`, joined with commas        |
+| `SANITIZE_SECURITY_GROUPS` | Terraform output `task_security_group_id`                        |
+| `SANITIZE_OPERATOR_ARN`    | The Identity Center session ARN of the person who starts the run |
+
+```sh
+pnpm --filter @quiver/sanitize exec node ./dist/cli.js start --stop-after probe
+```
+
+The command prints a run id. Fill in the first-run record with its four checks, in its order:
+
+1. A deliberate attempt to modify a production cluster with the task role was denied, and the organization trail shows the denial. The person who holds the role makes that call.
+2. The organization trail shows one `GetObject` on the pack bucket. This one can only be filled in after the first full run and fetch below.
+3. The organization trail shows one `PutObject` on the pack bucket, also after the first full run.
+4. The probe passed: the identity probe returned the clone's instance id, the run stopped at `probe`, and the audit log has a `run.start` line and a `run.final` line for the run id with outcome `success` and teardown `ok`.
+
+The evidence-trail items in the record (selector, log-file validation, retention) are the ones that gate a full `start`. Checks 2 and 3 are filled in afterwards.
+
+Mocks and continuous integration do not prove these. Production Aurora is not modified by the apply or by a run.
+
+## Start a run
+
+Once the record is complete, start a full run:
+
+```sh
+pnpm --filter @quiver/sanitize exec node ./dist/cli.js start
+```
+
+`start` refuses if a run task is already running. The task refuses again if any other run task is running, or if any `quiver-sanitize-*` clone cluster still exists, and it names the cluster that blocks it. The reaper deletes expired clones hourly. A clone's time to live is two hours, so a clone left behind by a failed run can block the next run for up to three hours. The run restores a one-instance clone of production, replaces its password, proves by the identity probe that it is talking to the clone, sanitizes it, checks it, writes the pack to the pack bucket with the central key, and deletes the clone.
+
+## Fetch a pack
+
+Fetch with your operator role session and a purpose in plain words. Fetch needs two more names from the Terraform outputs, and neither is a secret.
+
+| Variable                       | Where it comes from                         |
+| ------------------------------ | ------------------------------------------- |
+| `SANITIZE_AUDIT_LOG_GROUP`     | Terraform output `audit_log_group_name`     |
+| `SANITIZE_DISTRIBUTION_BUCKET` | Terraform output `distribution_bucket_name` |
+
+```sh
+pnpm --filter @quiver/sanitize exec node ./dist/cli.js fetch --run <run id> --purpose "<why you need it>" --out <new directory>
+```
+
+`fetch` writes the purpose record to the audit log before it reads the manifest or any other object, and refuses to continue if that write fails. It then reads the manifest and refuses any pack whose source is not `prod-clone`. Every refusal after the purpose record is written adds an outcome line of `refused` with the reason, and a failed download adds `failed`. It downloads the manifest and the pack to temporary files, checks the SHA-256 against the manifest, and moves them into the output directory only when the digest matches. It refuses to overwrite an existing file. The output directory is set to owner-only access, even when it already existed. The files are `<run id>.sql.gz` and `<run id>.manifest.json`, readable only by you. On any failure no file is left at the final path. The purpose record stays.
+
+## Restore a pack
+
+Set the restore variables. The database must already exist: the restore drops and recreates the pack's tables with `DROP TABLE IF EXISTS`, does not run `CREATE DATABASE`, and leaves any table that is not in the pack alone.
+
+| Variable                 | Meaning                                                                  |
+| ------------------------ | ------------------------------------------------------------------------ |
+| `SANITIZE_RESTORE_HOST`  | The MySQL host to restore into                                           |
+| `SANITIZE_PACK_PATH`     | The `.sql.gz` file                                                       |
+| `SANITIZE_MANIFEST_PATH` | The `.manifest.json` file                                                |
+| `SANITIZE_DATABASE`      | The target database, which must already exist                            |
+| `SANITIZE_DB_USER`       | The MySQL user, `quiver_admin` if unset                                  |
+| `SANITIZE_DB_PASSWORD`   | The MySQL password. It must be non-empty                                 |
+| `SANITIZE_DB_PORT`       | The MySQL port, `3306` if unset. An empty or malformed value is an error |
+| `DB_SSL_CA_PATH`         | The CA file. Required when the host is not loopback                      |
+
+Verify the digest first. It does not touch a database:
+
+```sh
+pnpm --filter @quiver/sanitize exec node ./dist/cli.js restore --verify-only
+```
+
+Then restore:
+
+```sh
+pnpm --filter @quiver/sanitize exec node ./dist/cli.js restore
+```
+
+The restore prints `PACK SOURCE:` and the label prominently. A pack written before the label existed prints `UNLABELLED`. A restore refuses the database name `quiver`. A host that is not on this machine needs `--allow-remote-host`. A host that is not loopback also needs `DB_SSL_CA_PATH` and verifies the server's identity. A host that starts with a slash is refused. `--verify-only` checks the pack digest and does not import.
+
+To sign in to a restored copy there are two paths, and no others. Impersonation of any non-Platform staff user works because every non-Platform auth domain is rewritten to an impersonation-only domain. For one local Platform operator, add `--dev-operator`:
+
+```sh
+pnpm --filter @quiver/sanitize exec node ./dist/cli.js restore --dev-operator <your email>
+```
+
+`--dev-operator` runs only against a local host. It takes the active Platform user with the lowest id, sets that user's email to the one you gave, clears the Cognito subject, and sets that user as an admin of the Platform org. It also points one active Platform auth domain at the email's domain with native Cognito and no identity-provider name, so sign-in uses the local API's Cognito pool. If that domain is already on the Platform org, that row is reused. If another org owns the domain, the restore stops. An email on `example.com`, including `example.com` itself, is refused. The Cognito user must already exist. The sanitizer does not create it. Running it again re-imports the pack and links the same user again. Without a value or without an `@` it stops before any connection.
+
+## When a run fails
+
+Read the audit log group for the run id. Every run writes a `run.start` line before it clones, and a `run.final` line when it ends, whether it succeeded, failed, or was stopped. **A start line with no final line means the run failed**, usually because the task was killed before it could write. A `run.final` line with teardown `failed` means the clone may still exist: do not start another run, wait for the hourly reaper, which deletes any sanitize clone whose time to live has passed, or ask Mark to remove it. If `start` or the task says a run is already live, wait for it to finish. If it names a clone cluster, wait for the reaper. Do not delete anything with a production or test name.
+
+## Delete a pack
+
+No sanitize role can delete a pack object, and no sanitize role can shorten or delete the audit log. The pack bucket expires every object after 14 days. Delete your local copy as soon as the purpose ends: remove the `.sql.gz` and `.manifest.json` files, and drop the database you restored into. A local pack made with `transform --local` is the same: it exists only on your machine, it is never uploaded, and you delete it when you are done with it. If a pack object must disappear sooner than 14 days, that is a request to Mark, outside these roles.
+
+## Maintenance
+
+- **Schema changes.** The coverage gate refuses a run when a live table has no class, or when a phi table's columns disagree with the map. A new column on a safe table that is not an id, a slug, or a foreign key does not need a map entry. A column whose name looks like a person field, and is not an id, slug, or foreign key, is logged during the run and fails the continuous-integration schema check. It does not stop a pack. An id, a slug, a column ending in `_id` or `_slug`, or a foreign key must be listed in `key_remap` or named in a waiver. A foreign key to a phi table, or to a table whose id is remapped, has to be in `key_remap`. A waiver is not enough for that key. Identifier-shaped keys inside safe JSON must be listed in `key_path_remap`. An audit `resource_id` of 0 or a keep rule is left unchanged, a lookup rule rewrites it through the named table and uses a second table only when the first has no row, a `delete_rows` type and a missing parent id are cleared on a local run and on a prod clone with the count in the pack manifest up to the orphan ceiling, and any other type whose id map is empty still stops the run. A map change updates the expert determination for the current `map_version`. `transform --local` accepts a draft signer when the version and the hash match. A prod-clone run and its pack do not. Do not edit the map to get past a refusal.
+- **Table class.** Every table is `safe`, `phi`, or `delete_rows`. A table is phi only when it holds data about a patient, a staff member, or another individual. Safe tables are copied as stored. They still fake listed contact and free-text columns, null listed secrets, and remap `id`, `slug`, and `*_id` so a phi table that remaps the same key still joins. Safe tables are `typeorm_migrations`, `typeorm_metadata`, `workflow_definition`, `platform_setting`, `rpt_org_planner_metric_snapshot`, `rpt_org_monthly_cohort_materialized`, `rpt_location_monthly_hours`, `vcp_plan`, `vcp_plan_unit`, `vcp_plan_revision`, `vcp_plan_frozen_month`, `vcp_plan_group`, `org`, `location`, `location_hours`, `location_tag`, `location_tag_assignment`, `location_ehr_link`, `equipment_location`, `feature_default`, `marketing_support_list_delivery`, `operating_unit_member_location`, `operating_unit_member_unit`, `ops_license_location`, `ops_license_practice`, `org_feature_grant`, `org_relationship`, `sage_export_publish`, `sage_export_publish_lease`, `vendor_contract_location`, `vendor_contract_practice`, `noah_es_authorization_request`, `equipment`, `operating_unit`, `org_operational_profile`, `rpt_provider_location_assignment`, `sage_export_allowlist_entry`, `marketing_support_list_run`, `noah_es_connection`, `vendor`, `vendor_contract`, `marketing_support_list`, and `marketing_support_list_download_grant`. A phi JSON column from Noah ES or HIMSA (`cdr_patient_measure.data`, `noah_es_event.reference_ids_json`) sets `unmapped: drop`: an unknown key is removed and the run report names the path and a count, with no stored value. JSON that Quiver writes stays fail-closed.
+- **Closed numeric objects.** A JSON object that holds only counts and amounts can be one path with `shape: numeric_object`. Each child must be a finite number or an array of finite numbers, and anything else aborts the run. A child that is not a number, such as a list of calendar month labels, stays its own path entry. The rule covers that one object and nothing outside it.
+- **A new image.** Rebuild, push, record the new digest, set `sanitize_image_digest`, and apply.
+- **The reaper.** An hourly schedule runs the `reap` command inside the task. It deletes only clusters whose name begins `quiver-sanitize-`, which carry the sanitize tag and whose time-to-live tag has passed.
+- **Census input.** The ZIP3 floor uses the census file in the package. A new edition changes the determination and needs the same re-signing as a map change.

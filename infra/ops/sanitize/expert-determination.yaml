@@ -1,0 +1,13 @@
+determinations:
+  - map_version: 5
+    map_sha256: '7b70d914b2236f55c1560d33b02a35bc115bf08b42f4b08cc4ae9c1f1b1f0c4b'
+    date: 2026-10-31
+    determiner: Mark
+    role: privacy officer
+    rationale: 'Identity unlink for eng/QA at map_version 5: month-capped DOB, ZIP3 with the Census floor, deterministic fakes, secrets cleared. Tables are safe, phi, or delete_rows. Vendor JSON drops an unmapped key and reports the path. Quiver-written JSON stays fail-closed.'
+  - map_version: 6
+    map_sha256: '51a8029df03b13cc990b3c320cd567be37659bd9118af88223e408f3eb2d5f79'
+    date: 2026-11-01
+    determiner: Mark
+    role: privacy officer
+    rationale: 'Identity unlink for eng/QA at map_version 6. Keeps the version 5 unlink (month-capped DOB, ZIP3 with the Census floor, deterministic fakes, secrets cleared; tables are safe, phi, or delete_rows; vendor JSON drops unmapped keys and reports the path). Adds a closed orphan policy: a missing parent id fails unless the column lists clear or delete_row, under a ceiling. Every safe id, slug, or foreign key must be remapped or the pack stops. Audit log resource ids are kept as 0, remapped through a named lookup, or cleared, never passed through. Safe JSON restores plan snapshot ids and slugs; template question ids are kept. vcp_plan notes are scrubbed and marketing webhook URLs are nulled.'

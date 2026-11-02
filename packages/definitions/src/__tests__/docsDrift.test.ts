@@ -31,6 +31,8 @@ function registryRegion(text: string): string {
 }
 
 describe('generated definition docs', () => {
+  // Prettier plus the Tailwind plugin is well under a second locally and
+  // crosses the 5s default when turbo runs the rest of the suite on CI.
   it('matches the registry catalog', async () => {
     const metricPath = resolve(repoRoot, 'docs/metric-definitions.md')
     const committed = readFileSync(metricPath, 'utf8')
@@ -40,7 +42,7 @@ describe('generated definition docs', () => {
     )
     expect(committed).toBe(expected)
     expect(committed).not.toMatch(/AGENTS\.md|planning\/|\.cursor\//)
-  })
+  }, 20_000)
 
   it('keeps each marker region equal to that page’s entries', async () => {
     const pages = [
@@ -66,5 +68,5 @@ describe('generated definition docs', () => {
       expect(registryRegion(text), page.relativePath).toBe(registryRegion(wrapped))
       expect(page.entries.length, page.relativePath).toBeGreaterThan(0)
     }
-  })
+  }, 20_000)
 })

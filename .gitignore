@@ -155,3 +155,6 @@ _sandbox/
 _localdata/
 .claude/skills/quiver-requirement/quiver-requirement.skill
 .claude/skills/quiver-import-prep/quiver-import-prep.skill
+
+# QVR-121 local transform default output
+infra/ops/sanitize/sanitize-local-out/
