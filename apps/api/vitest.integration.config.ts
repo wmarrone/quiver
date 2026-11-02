@@ -29,6 +29,8 @@ const assistantTests = [
   'apps/api/src/middleware/__tests__/assistantBearer.test.ts',
   'apps/api/src/mcp/__tests__/getDefinitionTool.test.ts',
   'apps/api/src/mcp/__tests__/getPracticeTool.test.ts',
+  'apps/api/src/mcp/__tests__/iwmsListCap.test.ts',
+  'apps/api/src/mcp/__tests__/iwmsReadTool.test.ts',
   'apps/api/src/mcp/__tests__/listDefinitionsTool.test.ts',
   'apps/api/src/mcp/__tests__/listPracticesTool.test.ts',
   'apps/api/src/mcp/__tests__/mcpRateCharge.test.ts',
