@@ -1,15 +1,15 @@
 ---
 name: QVR-116 rollup walk
-overview: Fix QVR-116 on this branch by making the shared practice rollup follow the existing forward portfolio/holding walker, so financial and planner callers cannot see sibling or other-tenant practices. QVR-111 KPI work stays untouched.
+overview: Fix QVR-116 on its own branch from master by making the shared practice rollup follow the existing forward portfolio/holding walker. Merge that before rebasing QVR-111. QVR-111 KPI work stays untouched.
 todos:
   - id: share-walker
     content: Export collectDownwardPractices, share ORG_NETWORK_MAX_DEPTH with the ops walkers, and point resolvePracticeOrgs at that walker (practice focus and deactivated focus unchanged).
     status: pending
   - id: unit-red-then-green
-    content: Replace the canned rollup mock with a where-aware fake. Before the walker change, AC1, AC1b, AC2, AC2b, and AC7 fail; AC1c, AC1d, and AC3 pass and must still pass after.
+    content: Replace the canned rollup mock with a fake whose Org findOne matches the walker (by id, active only). Before the walker change, AC1, AC1b, AC2, AC2b, and AC7 fail; AC1c, AC1d, and AC3 pass and must still pass after.
     status: pending
   - id: mysql-callers
-    content: Add a MySQL integration test over one seeded graph for AC2, AC4 (dashboard, worklist, planner location 404), AC5 (catalog, scope, actuals, breakout), and the AC7 empty route.
+    content: Add tests/integration/financial/practiceRollupScope.test.ts. Cover the helper, all ten financial routes, planner location/unit/tag 404s, R1 and N worklists, N's month-to-date total, the allowed worklist audit, and the AC7 empty 200 as S. The API integration tests job must run the file.
     status: pending
   - id: docs
     content: Update the planner membership doc, ADR 0006, and the month-to-date architecture sentence; rename the undirected-rollup test; run pnpm updocs.
@@ -19,9 +19,13 @@ isProject: false
 
 # QVR-116: forward-only practice rollup
 
-Card: [QVR-116](https://linear.app/arrow-audiology/issue/QVR-116). Status **Planning the Build**. Priority High. Mark’s rulings stand: only **portfolio** and **holding** edges feed a financial rollup (R2); fix forward, no prod exposure check (R5). Bob’s Round 2 and Blackhat’s fold-ins are already on the card. No research brief and no existing build plan.
+Card: [QVR-116](https://linear.app/arrow-audiology/issue/QVR-116). Status **Planning the Build**. Priority High. Mark’s rulings stand: only **portfolio** and **holding** edges feed a financial rollup (R2); fix forward, no prod exposure check (R5). Bob’s plan review (send back, delivery only) and the requirements reviews are folded in here. Blackhat’s plan review was applied from the session paste; it is not a card comment yet. No research brief.
 
-This work lands in the working tree on `feature/qvr-111-kpi-history-table`, because QVR-111 is blocked on this helper ([`.cursor/plans/qvr-111_kpi_history_56eb0da3.plan.md`](.cursor/plans/qvr-111_kpi_history_56eb0da3.plan.md) Step 0). It does not implement KPI history, and it does not add a second membership path inside QVR-111.
+## Branch
+
+QVR-116 gets its own branch and PR from master and merges first, then QVR-111 is rebased onto it.
+
+Do not implement this on `feature/qvr-111-kpi-history-table`. The branch from current `master` uses Linear’s name `mark/qvr-116-security-high-practice-rollup-walks-org-links-both-ways-so`. One implementation pull request, this card only, when Mark asks for it. There is no `(plan only)` pull request: the card is `human:plan` / `human:dev`, and this plan stays in the workspace. The change on `master` is attributable to QVR-116. QVR-111’s build does not start until that merge is the base commit. Do not add a second membership path inside QVR-111, and do not start KPI history here. The same delivery sentence is in the QVR-111 plan.
 
 ## What is wrong
 
@@ -30,6 +34,7 @@ This work lands in the working tree on `feature/qvr-111-kpi-history-table`, beca
 - [`financialCatalog.ts`](apps/api/src/services/financial/financialCatalog.ts) `loadFinancialCatalog` (month-to-date, and the PHI worklist / ledger / opportunity-visits routes)
 - [`financialDashboardScope.ts`](apps/api/src/services/financial/financialDashboardScope.ts) (`practiceSlug`, `operatingUnitSlug`, `tagSlug`; `locationId` is checked later against `rollup.orgIds`)
 - [`vcpPlannerController.ts`](apps/api/src/controllers/vcpPlannerController.ts), [`vcpPlannerActualsService.ts`](apps/api/src/services/vcp/vcpPlannerActualsService.ts), [`vcpPlannerBreakoutService.ts`](apps/api/src/services/vcp/vcpPlannerBreakoutService.ts)
+- All ten financial routes in [`financialDashboard.ts`](apps/api/src/routes/financialDashboard.ts), including `forecast`. Practice and portfolio each have month-to-date, forecast, worklist, ledger, and opportunity-visits. Forecast is not its own `resolvePracticeOrgs` call; it uses the same scope and catalog path, and the route test still hits it.
 
 ```mermaid
 flowchart LR
@@ -53,19 +58,19 @@ Reuse the walker that already does this, instead of writing a third one. [`colle
 
 Sort the result by org id ascending, slugs in that same order. That is the return contract. Map down to `{ orgIds, orgSlugs }` inside `resolvePracticeOrgs`; do not return `OpsScopeOrg` (name, type, EHR fields) from the financial helper.
 
-Keep the walker’s existing per-source queries. Do not bring back “load every active relationship,” and do not add a new bulk query in this card. The full-table load is both the leak and an unbounded read. Depth 5 with one edge query per network is the ops walker’s cost, and an empty rollup already returns before any CDR query.
+Query cost, per walk: one link query for each expanded network, plus one Org lookup for each link target (`findOne` by id, active only). A dashboard request runs the helper more than once (scope, then catalog). Do not bring back “load every active relationship,” and do not add a bulk-load rewrite in this card. The build PR records the query count for one representative network (a holding hop and two practices). An empty rollup still returns before any CDR query.
 
 Do **not** call `resolveOpsScope`. That function adds forward `support_service` coverage when the focus is a support-service org, which would put client practices back into the financial rollup and fail R6. A support-service or stakeholder org acting as itself gets an empty rollup and the existing empty dashboard and planner responses. IWMS ops scope is unchanged.
 
-Share one exported depth constant, value 5, from a leaf module (for example `apps/api/src/services/orgs/orgNetworkDepth.ts`). [`orgNetworkService.ts`](apps/api/src/services/orgNetwork/orgNetworkService.ts) re-exports `ORG_NETWORK_MAX_DEPTH` so the operator graph viewer keeps the same cap. [`resolveOpsScope.ts`](apps/api/src/services/operational/resolveOpsScope.ts) replaces its private `MAX_DEPTH` with that constant, in both `collectDownwardPractices` and `walkContainmentDown`. Export `collectDownwardPractices` for the rollup. Pull the duplicated portfolio/holding edge query into one helper in that file so membership and the containment graph cannot drift. Leave the two BFS bodies separate: containment records parent networks, membership does not. The extract is behavior-preserving for IWMS: existing ops portfolio tests stay green, and the support-service branch in `resolveOpsScope` stays. Do not change `createFromBreakout` to put support-service clients back into planner membership; the mocked “binds a Support Service client practice” test stays as it is.
+Share one exported depth constant, value 5, from a leaf module (for example `apps/api/src/services/orgs/orgNetworkDepth.ts`). Its comment says it is the five-link cap and is intentionally no wider than `CrossOrgAccessResolver`. It does not say the cap matches the resolver. Today’s comments do (`orgNetworkService.ts` “Matches CrossOrgAccessResolver bounded BFS depth”, `resolveOpsScope.ts` “Max hops matching CrossOrgAccessResolver”); replace those when the constant moves. [`orgNetworkService.ts`](apps/api/src/services/orgNetwork/orgNetworkService.ts) re-exports `ORG_NETWORK_MAX_DEPTH` so the operator graph viewer keeps the same cap. [`resolveOpsScope.ts`](apps/api/src/services/operational/resolveOpsScope.ts) replaces its private `MAX_DEPTH` with that constant, in both `collectDownwardPractices` and `walkContainmentDown`. Export `collectDownwardPractices` for the rollup. Pull the duplicated portfolio/holding edge query into one helper in that file so membership and the containment graph cannot drift. Leave the two BFS bodies separate: containment records parent networks, membership does not. The extract is behavior-preserving for IWMS: existing ops portfolio tests stay green, and the support-service branch in `resolveOpsScope` stays. Do not change `createFromBreakout` to put support-service clients back into planner membership; the mocked “binds a Support Service client practice” test stays as it is.
 
 Leave these walkers alone: `orgNetworkService.getSubgraph`, `CrossOrgAccessResolver`, `upstreamPracticeGroupOrgIds`, `resolveMasterDataScopeOrgIds`, and the private depth constant in `groupMembershipCascade.ts`.
 
-Planner actuals has no `practiceSlug` query (only `locationId`, `operatingUnitSlug`, and `tagSlug`). Do not add one. AC4’s planner denial is the existing location 404 (`VcpPlannerLocationNotInScopeError` → the same problem+json 404 as today) plus the service-level rollup set in AC5.
+Planner actuals has no `practiceSlug` query (`vcpPlannerController.ts` accepts only `locationId`, `operatingUnitSlug`, and `tagSlug`). Do not add one. The build PR body says so, as a correction to AC4’s card wording. AC4’s planner denials are the existing 404s for those three, plus the service-level rollup set in AC5.
 
 ## Tests (R10.1)
 
-The current unit test in [`vcpOrgRollupService.test.ts`](apps/api/src/services/vcp/__tests__/vcpOrgRollupService.test.ts) returns one canned relationship list and cannot tell a forward walk from a backward one. Replace it with a small in-memory repository that honors both query shapes: today’s single `find({ deactivatedAt })` plus `id: In(...)`, and the walker’s array-`where` (`sourceOrgId`, `context`, `IsNull()`, `In()`). No MySQL in this file. `it` titles state the rule, not the fixture.
+The current unit test in [`vcpOrgRollupService.test.ts`](apps/api/src/services/vcp/__tests__/vcpOrgRollupService.test.ts) returns one canned relationship list and cannot tell a forward walk from a backward one. Replace it with a small in-memory repository that honors both query shapes: today’s single `find({ deactivatedAt })` plus `id: In(...)`, and the walker’s array-`where` (`sourceOrgId`, `context`, `IsNull()`, `In()`). `findOne` looks up an org by id and returns it only when `deactivatedAt` is null, the same check as `collectDownwardPractices`. If that check is removed, AC1b and the deactivated-practice pin fail. A fake that returns a deactivated org anyway does not count. No MySQL in this file. `it` titles state the rule, not the fixture.
 
 Run that file **before** editing the service. Today’s walker already has a visited set and a depth of 5, so some cases are pins, not the proof:
 
@@ -83,13 +88,25 @@ Unit cases, network-type intermediates, `orgIds` ascending and unique, slugs in 
 - **AC3, pin.** Goal: the happy path survives. A network still gets its portfolio practices, ids ascending. A practice focus returns only itself and does not walk an outgoing edge. A missing or deactivated focus is empty. A deactivated practice target is absent. A deactivated portfolio link does not include its target.
 - **AC7, red.** Goal: R6. A support-service org whose only edges are `support_service`, and a stakeholder org whose only edge is `stakeholder`, each get `{ orgIds: [], orgSlugs: [] }`.
 
-MySQL integration (the `QUIVER_INTEGRATION_DB=1` / `describe.skip` pattern in [`opsPortfolioScoping.api.integration.test.ts`](apps/api/src/__tests__/opsScope/opsPortfolioScoping.api.integration.test.ts)). Seed **once** in `beforeAll`: H holding R1 and R2; N portfolio to P; S `support_service` to P and to Q; M portfolio to Q; one stakeholder link; a location on P and on the sibling. Real `VcpOrgRollupService`, not a mock. The caller is a non-operator user of R1. Grant `financial.dashboard.practice`, `financial.dashboard.portfolio`, and `vcp.planner` on that effective org, and set `canAccessPhi`. A 403 means the grant or PHI flag is wrong and does not count. Out-of-set responses stay 404, with today’s generic detail and no sibling name in the body.
+MySQL file: [`tests/integration/financial/practiceRollupScope.test.ts`](tests/integration/financial/practiceRollupScope.test.ts), using `describeDb` from [`tests/integration/setup.ts`](tests/integration/setup.ts). That directory is what [`vitest.integration.config.ts`](apps/api/vitest.integration.config.ts) includes. A file under `apps/api/src/__tests__/` is skipped in the unit job and omitted from the integration job, so it does not count. Follow [`tests/integration/financial/forecast.test.ts`](tests/integration/financial/forecast.test.ts) for the app harness. Seed **once**: H holding R1 and R2; R1 portfolio to practice R1P; R2 portfolio to practice R2P; N portfolio to P; S `support_service` to P and to Q; M portfolio to Q; N `stakeholder` to practice Y. A location, operating unit, tag, and undelivered device line on R1P, R2P, P, and Q. Real `VcpOrgRollupService`, not a mock. Callers are non-operator users of R1, N, and S. Grant `financial.dashboard.practice`, `financial.dashboard.portfolio`, and `vcp.planner` on each of those orgs, and set `canAccessPhi`. S without a grant is a 403 and does not prove the empty rollup. A 403 means the grant or PHI flag is wrong and does not count. Out-of-set responses stay 404, with today’s generic detail and no other org’s name in the body.
 
-- **AC2.** From N, `resolvePracticeOrgs` is P only.
-- **AC4 denial.** Sibling `practiceSlug` on the dashboard and on `/practice/worklist` is 404 (`Practice not found` / `practiceSlug is not part of this practice rollup`). R1’s own practice slug is 200. Sibling `locationId` on the dashboard and on planner actuals is 404 (`Location not found` / `locationId is not part of this practice rollup`). R1’s own location is 200. `/practice/worklist` needs the practice feature even though R1 is a network.
-- **AC4 worklist rows.** Portfolio worklist for R1 includes the in-scope patient **slug** and excludes the sibling patient slug. Assert slugs, not display names. Seed one undelivered device line under each (made-up names, location time zone `America/Chicago`, `issuedAt` inside the current local month, a device `typeCode`, `deliveredAt` null), following the line-item shape in [`entity.integration.test.ts`](apps/api/src/__tests__/entities/entity.integration.test.ts). If the in-scope slug is missing, the seed missed the window; do not treat an empty list as a pass. Ledger and opportunity-visits share `withScope`, so they need no separate seed.
-- **AC5.** Same graph, membership only, no dollar totals. `loadFinancialCatalog` org ids, dashboard scope, `getActuals` `practiceOrgSlugs`, and `getBreakout` practice nodes match the corrected set (P in, sibling and Q out). Mocked caller tests stay for their other cases and do not count.
-- **AC7 route.** Unscoped month-to-date for the support-service org is **200** with empty `locations` and no client practice slug. That is the empty path. A `practiceSlug` on an empty rollup is the existing 404 and does not prove this case.
+Each MySQL case names its effective org.
+
+- **AC2.** Effective org N. `resolvePracticeOrgs` is P only. Y is absent, so the stakeholder edge in this seed is not a silent pass.
+- **AC4, all ten routes.** Effective org R1: the sibling `practiceSlug` is 404. Effective org N: Q’s `practiceSlug` is 404. Both cover all five practice routes and all five portfolio routes (`Practice not found` / `practiceSlug is not part of this practice rollup`). The ten are month-to-date, forecast, worklist, ledger, and opportunity-visits, under both `/practice` and `/portfolio`. Scope runs before `kind` is checked, so the PHI routes 404 without a ledger or visit seed. Effective org R1, own practice slug, is 200 on month-to-date. `/practice/*` needs the practice feature even though the caller is a network.
+- **AC4, location, operating unit, and tag.** Effective org R1: the sibling’s `locationId`, `operatingUnitSlug`, and `tagSlug` are 404 on the dashboard and on planner actuals. Effective org N: Q’s `locationId` is 404 on those same two. Titles and details stay today’s: location `Location not found` / `locationId is not part of this practice rollup`; operating unit `Operating unit not found` / `operatingUnitSlug is not part of this practice rollup`; tag `Location tag not found` / `tagSlug is not part of this practice rollup`. Effective org R1: its own location, unit, and tag are not those 404s.
+- **AC4, rows and totals.** Effective org R1: the portfolio worklist includes R1P’s patient slug and excludes R2P’s. Effective org N: the portfolio worklist includes P’s patient slug and excludes Q’s. Assert slugs, not display names. Device lines use made-up names, location time zone `America/Chicago`, `issuedAt` inside the current local month, a device `typeCode`, and `deliveredAt` null. If the in-scope slug is missing, the seed missed the window; an empty list is not a pass. Effective org N: portfolio month-to-date `totals.invoicedCents` equals P’s seeded amount and does not include Q’s different amount. If P’s amount is missing, the seed is wrong.
+- **AC5.** Effective org R1: catalog, dashboard scope, `getActuals` `practiceOrgSlugs`, and `getBreakout` practice nodes exclude the sibling. Effective org N: those four include P and exclude Q. Membership only, except N’s month-to-date total above. Mocked caller tests stay for their other cases and do not count.
+- **Allowed PHI audit.** Effective org R1: an allowed portfolio worklist read still writes `financial_dashboard.worklist.read` for R1. `details` has no patient name. A denied scope request stays unaudited in this card: today’s 404 is sent from `resolveFinancialDashboardScope` before the handler, for a typo and for a foreign slug alike, and R4 keeps that response. A denial audit is a new action on every scope 404, dashboard and planner. Follow-up card, not this change. Do not open that card from the build.
+- **AC7 route.** Effective org S, the support-service org. Unscoped month-to-date is **200** with empty `locations` and no client practice slug (not P, not Q). That is the empty path. A `practiceSlug` on an empty rollup is the existing 404 and does not prove this case.
+
+## Test evidence
+
+The pull request shows AC1, AC1b, and AC2b failing in [`vcpOrgRollupService.test.ts`](apps/api/src/services/vcp/__tests__/vcpOrgRollupService.test.ts) before the walker change, then passing after. The MySQL file is [`tests/integration/financial/practiceRollupScope.test.ts`](tests/integration/financial/practiceRollupScope.test.ts). CI job **API integration tests** (`.github/workflows/ci-pr.yml`) sets `QUIVER_INTEGRATION_DB=1` and runs `pnpm test:integration`. The PR links a green run of that job that executed this file, not a skip. The same PR body records the representative-network query count and the AC4 card correction: planner actuals has no `practiceSlug`.
+
+## Rollout
+
+No feature flag and no migration. Saved plans are not rewritten. Support-service and stakeholder orgs now see empty financial dashboards and empty planner membership; IWMS ops scope is unchanged. Say that in the pull request. Rollback is a revert. Rollups are not cached, so a revert is the next request.
 
 ## Docs (R7)
 
@@ -99,4 +116,4 @@ Update the matching row in [`docs/adr/0006-vcp-planner-is-create-from-actuals.md
 
 ## Done bar for this change
 
-No new public slug, route, api-client method, or UI. Guards stay as they are; the fix is the practice set behind them. PHI routes get the denial cases above. No new audit action. Out of scope: `CrossOrgAccessResolver` policy, the walkers listed above, and any new screen.
+No new public slug, route, api-client method, or UI. Guards stay as they are; the fix is the practice set behind them. PHI routes get the 404 matrix above. The allowed worklist audit stays; a denial audit is the follow-up, not this change. Out of scope: `CrossOrgAccessResolver` policy, the walkers listed above, and any new screen.
