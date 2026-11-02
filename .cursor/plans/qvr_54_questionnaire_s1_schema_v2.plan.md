@@ -69,7 +69,7 @@ The multi-select comparison LeBron already ruled stays, and it is the comparison
 LeBron, 2026-11-01 10:49 PM CT, under the one-format ruling:
 
 1. The pull request title and this heading are "QVR-54: questionnaire dot-path format (in place) (plan only)". The plan file name stays `qvr_54_questionnaire_s1_schema_v2.plan.md` because QVR-47 links to it.
-2. `stub-consulting` is not a questionnaire document, so it is not migrated and it has no legacy code path (D8, D9).
+2. `stub-consulting` renders and submits like a questionnaire. LeBron R1 migrates it in place in D17. There is still no legacy code path (D8, D9).
 3. QVR-94 is absorbed (A37).
 4. D17 is a prod migration through `release-prod.yml`'s migration step, with the same treatment for the `test-all-types` seed. The rolling-deploy window is accepted (BH54D-3).
 
@@ -79,14 +79,15 @@ Bob and Blackhat's OK on `b45389f5`, and the nits folded at `1f2e230f`, reviewed
 
 None. Q1 (title), Q2 (`stub-consulting`), Q3 (QVR-94), and Q4 (prod migration) are decided below.
 
-## Question for Blackhat
+## Blackhat's classification answer
 
-Do the new keys need sanitize classification? The build edits `infra/ops/sanitize/classification-map.yaml:1045-1068`, which still names `schema.questions[].showIf.questionId`, `schema.scoring[].terms[].questionId`, and `schema.scoring[].subscales[].termQuestionIds`. This plan does not choose the classification action for `showIf.path`, a score-term `path`, `termPaths`, or answer-map keys. The related answers note is `classification-map.yaml:7949-7951`.
+No sanitize classification change. `workflow_response.answers` is nulled whole as PHI, and `workflow_definition` passes whole (`classification-map.yaml:7932-7951`). This build does not edit `classification-map.yaml`. An edit would change the map's hash and force Mark to re-sign the expert determination. The stale `questionId` and `termQuestionIds` entries at `:1045-1068` are cleaned up on a follow-up card (LeBron filing) after D17 runs on prod, and that card is signed by Mark.
 
 ## Left to a human
 
-1. **Mark's go for the data write.** Builder standards say a migration that writes data needs Mark's go. His merge of this plan is that go for D17 (the intake stub and the `test-all-types` schema update). The builder does not run those statements by hand.
+1. **Mark's go for the data write.** Builder standards say a migration that writes data needs Mark's go. His merge of this plan is that go for D17 (both stubs and the `test-all-types` schema update). The builder does not run those statements by hand.
 2. **Count-only prod check before release (BH54D-5).** Before the prod tag, a person counts rows in `workflow_definition`, `workflow_response`, and `workflow_assignment` and confirms there is no questionnaire response data. The check records counts only. It does not print schemas, answers, or patient fields. If a response row exists, stop and tell Mark.
+3. **Zero-count check for `test-all-types` (Bob, same release step).** Next to that count, record the migration's updated-row count for slug `test-all-types`. A count of 0 is possible when the environment was seeded after `28395518` and before `5228fb36`: `1745645100033:77` left the pre-attribution document in place, and the frozen literal is the Zod-parsed current fixture, so the guard matches nothing. Report a 0 to Mark. Do not treat it as a silent success, and do not print the schema.
 
 ## What S1 builds
 
@@ -122,7 +123,7 @@ Question-level showIf is attached at the question id, which is the first path. W
 - The answer is an array: `equals` is `answer.includes(value)`, `not_equals` is `!answer.includes(value)`.
 - Otherwise: `equals` is `answer === value`, and `not_equals` is `answer !== value`.
 
-`parseAnswerPath` rejects the reserved names `constructor`, `prototype`, and `__proto__`. Question-id parsing rejects that same set (D11). Key checks use `new Set(paths).has(key)` over the own keys from `Object.keys`. Reads use `Object.hasOwn`. `omitHiddenAnswers` copies own keys only.
+`parseAnswerPath` rejects the reserved names `constructor`, `prototype`, and `__proto__` in any segment. Question-id parsing rejects that same set (D11). Key checks use `new Set(paths).has(key)` over the own keys from `Object.keys`. Reads use `Object.hasOwn`. `omitHiddenAnswers` copies own keys only.
 
 `resolveTermValue` (`scoring.ts:56-82`) keeps its math. The lookup key is the term's `path`, read with `Object.hasOwn`. `scoreTermIsLookedUpByPath` is the guard: a term `{ path: 'q1', weight: 1 }` with answers `{ q1: 4 }` scores 4.
 
@@ -143,7 +144,7 @@ Server parse failure stays a failed validation. `validateResponseForSubmit` on `
 
 ### Render state
 
-`stub-consulting` is not a questionnaire document. `1745645100031-GuestWorkflowPlatform.ts:4` stores `{ version: 1, fields: [] }`, and `:157-162` inserts it under slug `stub-consulting` (`packages/types/src/workflows.ts:53`). `isLegacyStubSchema` (`questionnaires.ts:446-455`) matches that blob because it has `version` and `fields` and has no `schemaVersion` and no `questions`. `questionnaireSchema` (`:177-185`) requires `schemaVersion`, `sections`, and `questions`. LeBron Q2: one format means no legacy code path, and a row that is not a questionnaire document is left alone. Do not migrate `stub-consulting`. Do not keep a runtime branch that renders or accepts that blob as an empty questionnaire.
+`stub-consulting` renders and submits like a questionnaire today, because `isLegacyStubSchema` (`questionnaires.ts:446-455`) accepts `{ version: 1, fields: [] }` (`1745645100031-GuestWorkflowPlatform.ts:4`, inserted at `:157-162`, slug `packages/types/src/workflows.ts:53`). The staff Workflows screen defaults the definition to that slug (`apps/web/src/routes/workflows/index.tsx:32-33`). LeBron R1: migrate `stub-consulting` in place in D17. There is still no runtime legacy branch. A raw `{ version: 1, fields: [] }` that the migration did not rewrite fails parse and shows update-required. After D17, the consulting row is the empty questionnaire document, the runner shows the empty-shell sentence, and a guest submit with no unknown keys returns 200 (`guest.ts:476`). An unknown key still returns 422 (`guestPacketService.ts:165-172`, `guest.ts:410-419`). That 200 is what `guestWorkflow.api.integration.test.ts:245`, `:550-551`, and `:576` keep. The draft save at `:242` currently stores `{ q1: 'answer' }`, which would be an unknown key on the empty document, so that fixture moves to `{}` in the same change. The staff default stays `STUB_WORKFLOW_DEFINITION_SLUGS.consulting`.
 
 `normalizeQuestionnaireSchemaForRender` (`questionnaires.ts:434-443`) stops returning one empty shell for a parse failure. It returns a discriminated result:
 
@@ -183,7 +184,7 @@ Do not invent a weight, a prompt, or a cutoff. A change to the `sometimes` weigh
 
 Add one migration numbered after the newest on this master, `1745645100121-CdrLineItemDeliveryDates.ts`. Take the next free number on master at implementation time. It updates version 1 in place. It does not insert a second version beside version 1. There is no test-only reseed.
 
-The intake statement updates `workflow_definition.schema` only where `slug` is `stub-patient-intake`, `version` is 1, and `schema` equals the exact JSON object `{ "version": 1, "fields": [] }` (`schema = CAST('{"version":1,"fields":[]}' AS JSON)`). The new document is:
+The stub statements update `workflow_definition.schema` where `version` is 1, `slug` is `stub-patient-intake` or `stub-consulting`, and `schema` equals the exact JSON object `{ "version": 1, "fields": [] }` (`schema = CAST('{"version":1,"fields":[]}' AS JSON)`). Both slugs receive the same new document:
 
 ```json
 {
@@ -193,13 +194,13 @@ The intake statement updates `workflow_definition.schema` only where `slug` is `
 }
 ```
 
-The `test-all-types` statement updates `workflow_definition.schema` only where `slug` is `test-all-types`, `version` is 1, and `schema` equals a frozen literal of the pre-change fixture (the document `1745645100033` stored, with `showIf.questionId` and score-term `questionId`). That literal is copied into the migration before the fixture file is edited. It is not `JSON.stringify` of the post-change `TEST_ALL_TYPES_QUESTIONNAIRE` export. The replacement is that same document with addressing keys renamed to `path` and `termPaths`. Licensed text and weights in that literal stay as they are.
+The `test-all-types` statement updates `workflow_definition.schema` only where `slug` is `test-all-types`, `version` is 1, and `schema` equals the Zod-parsed document `1745645100033` stored. That migration skips an existing row (`:77`), then stores `JSON.stringify(questionnaireSchema.parse(TEST_ALL_TYPES_QUESTIONNAIRE))` (`:78-79`). The frozen literal is that parsed JSON from the pre-change fixture, including every default Zod wrote. A hand copy of the TypeScript object that drops those defaults matches nothing. It is not `JSON.stringify` of the post-change export. The replacement is that parsed document with addressing keys renamed to `path` and `termPaths`, parsed and stringified the same way. Licensed text and weights stay as they are. An environment seeded after `28395518` and before `5228fb36` can hold an older `test-all-types` document, so this guard can update 0 rows. That 0 is reported in the release check. It is not a silent success.
 
-`down()` writes the exact old JSON back for each row it changed: `{ "version": 1, "fields": [] }` for the intake slug, and the frozen pre-change fixture for `test-all-types`. It does not delete the rows. `1745645100033`'s own `down` (`:48-52`) is a different migration and is not the rollback for this one.
+`down()` restores a row only when `version` is 1 and `schema` equals the exact new-shape literal this migration wrote for that slug. The three literals are the empty questionnaire document for `stub-patient-intake`, the same empty document for `stub-consulting`, and the Zod-parsed path-shaped `test-all-types` document. A later edit that no longer equals that literal is not restored. The restored values are `{ "version": 1, "fields": [] }` for both stubs and the frozen pre-change Zod JSON for `test-all-types`. `down()` does not delete the rows. `1745645100033`'s own `down` (`:48-52`) is a different migration and is not this rollback.
 
 Each statement logs only the count of rows it updated. The log line has no schema, no answers, and no patient fields. Running `up` twice updates zero rows the second time, because the guard no longer matches.
 
-It does not change `is_phi`, title, status, or `owner_org_id`. It does not read or write `workflow_response`. It does not touch `stub-consulting`.
+It does not change `is_phi`, title, status, or `owner_org_id`. It does not read or write `workflow_response`. Consulting stays `is_phi` false, which is how `1745645100031:157-162` inserted it.
 
 Prod runs this migration only when `release-prod.yml` runs its one-off migration task (`:292-297`, `scripts/cd/run-migration-task.sh prod`). That step is the release-prod migration step. If it fails, the workflow stops and the live service is untouched (`:289-291`). Do not run it by hand against prod. Test runs the same migration file when `deploy-test.yml:248-253` runs `scripts/cd/run-migration-task.sh test`. LeBron Q4 (a) and BH54D-1. Mark's merge of this plan is the go for the data write. See Left to a human.
 
@@ -222,14 +223,14 @@ Callers below are from `origin/master` `ce19c040ef8a52cefb313d810da1c3e2ac04ebc7
 | `evaluateShowIf` | `questionnaires.ts:353-366`, public export `packages/types/src/index.ts:1589` | `visibleQuestions` (`questionnaires.ts:369`) and `questionnaires.schema.test.ts` (`:179-208`). The body reads `path`, adds `not_equals`, and uses the array comparison. The signature stays `(rule, answers)`. |
 | `validateQuestionnaireAnswers` | `questionnaires.ts:387-412` | `scoring.ts:47`, `QuestionnaireRunner.tsx:56` and `:78`, Mini-Cog and clinic-persona renderers. Becomes the X.6 check. |
 | `normalizeQuestionnaireSchemaForRender` | `questionnaires.ts:434-443` | `QuestionnaireRunner.tsx:29`, schema test `:406`. Return type becomes `schema` or `update-required`. |
-| `isLegacyStubSchema` | `questionnaires.ts:446-455` | `scoring.ts:27` and `:155`, the render function (`:435`), export `index.ts:1594`. The runtime calls are removed. `stub-consulting` is left as the non-questionnaire blob. |
+| `isLegacyStubSchema` | `questionnaires.ts:446-455` | `scoring.ts:27` and `:155`, the render function (`:435`), export `index.ts:1594`. The runtime calls are removed. Both stub rows are migrated, so guest submit no longer depends on this predicate. |
 | `resolveTermValue` | `scoring.ts:56-82` | `computeDeclarativeScore` `:106` and `:114`. Lookup key is `path` (`scoring.ts:61` today). Math stays. |
 | `publishQuestionnaire` | `questionnaireCatalogService.ts:108-123` | Route `publish` (`questionnaires.ts:94`). No new gate. Audit details stay `{ slug, version }` (`:100-105`). |
 | `QuestionnaireRunner` | `QuestionnaireRunner.tsx:13` | Admin detail (`apps/web/src/routes/admin/questionnaires/[slug]/[version].tsx:54`), Care fallback `App.tsx:301`, Apex fallback `App.tsx:302`. |
 | Five fixtures | `packages/types/src/fixtures/` | Schema tests and `scoring.test.ts`. Addressing keys move as in the table above. |
-| New migration | `apps/api/src/migrations/` | Updates `stub-patient-intake` and `test-all-types` schema JSON in place. `down()` restores both old documents. |
-| Classification map | `infra/ops/sanitize/classification-map.yaml:1045-1068` | Old `questionId` and `termQuestionIds` paths. The build edits this file. Classification of the new keys is the Blackhat question. |
+| New migration | `apps/api/src/migrations/` | Updates `stub-patient-intake`, `stub-consulting`, and `test-all-types` in place. `down()` matches each new-shape literal. |
 | Guest operator doc | `docs/guest-workflow-platform.md:56` | Still says both stub slugs use a placeholder schema. The build updates that sentence. |
+| Guest workflow test | `apps/api/src/__tests__/guest/guestWorkflow.api.integration.test.ts` | `:245`, `:550-551`, and `:576` stay 200. The `{ q1: 'answer' }` draft at `:242` moves to `{}`. |
 
 Not edited, and their callers stay as they are:
 
@@ -252,8 +253,8 @@ Not edited, and their callers stay as they are:
 | D5 | Seven types return `[id]`. Grammar still accepts two- and three-segment paths. | No new item types (S2+). A render fixture cannot legally contain `qid.sub` until a type emits it. |
 | D6 | Brand `AnswerPath` now. | [Bob (a)](qvr_53_bob_rulings.md): brand it in the slice with a second consumer. |
 | D7 | showIf, score terms, and subscales use `path` / `termPaths`. | That is the format. Fixtures move. There is no `questionId` arm left on those objects. |
-| D8 | No runtime legacy-stub branch. Parse failure, including `{ version: 1, fields: [] }`, is update-required. A valid document with no questions shows the empty-shell sentence through the `schema` arm. | LeBron Q2. `stub-consulting` is not a questionnaire document (`1745645100031-GuestWorkflowPlatform.ts:4`, `:157-162`) and is left alone. `stub-patient-intake` is migrated onto the format and takes the `schema` arm. |
-| D9 | The server does not treat the consulting blob as an empty schema. `validateResponseForSubmit` and `computeScores` drop the `isLegacyStubSchema` short-circuit (`scoring.ts:27-36`, `:155`). | One format, no legacy code path. The moved intake stub is a real schema, so the server validates it. |
+| D8 | No runtime legacy-stub branch. A raw `{ version: 1, fields: [] }` is update-required. A valid document with no questions shows the empty-shell sentence through the `schema` arm. | Both stub rows are migrated onto that empty document (LeBron R1). The staff default stays `stub-consulting` (`workflows/index.tsx:32-33`). A guest submit of that default with no unknown keys returns 200. |
+| D9 | `validateResponseForSubmit` and `computeScores` drop the `isLegacyStubSchema` short-circuit (`scoring.ts:27-36`, `:155`). A raw `{ version: 1, fields: [] }` fails validation (A31). | One format, no legacy code path. After D17 the consulting and intake rows are real schemas, so guest submit does not hit `guest.ts:410-419` for an empty answer map. Leaving consulting unmigrated would 422 and break Apex consulting intake. |
 | D10 | `omitHiddenAnswers` is the caller of registry `prune`. `validateQuestionnaireAnswers` and `pruneToVisibleAnswers` call that helper and do not contain `prune(`. | Keeps the S0 scan true ([rulings row 3](qvr_53.plan.md#rulings-table)), and gives hidden-path omission a function the test can name. |
 | D11 | Key checks use a `Set` and `Object.hasOwn`. Parsing rejects `constructor`, `prototype`, and `__proto__` in any path segment, including a question id. | Blackhat L2 and BH54D-4. Those names pass today's id regex (`shared.ts:7`). Blackhat `2761b567`: the v1 `constructor` Low is resolved here, because the one parser rejects reserved ids. A40 adds `q1.constructor`, `q1.prototype.x`, and `constructor.q1`. |
 | D12 | Multi-select rejects duplicate codes with `Duplicate option` and caps length at `options.length`. `free_text` with no `maxLength` is capped at 4000 characters. | Blackhat M2, applied to the one format. `z.array(z.enum)` accepts repeats, and `scoring.ts:64-66` sums each element. LeBron Q3: QVR-94 is absorbed. A37 is that test. |
@@ -261,7 +262,7 @@ Not edited, and their callers stay as they are:
 | D14 | A score-term path that is not addressable fails parse. | Bob 2. Today an unknown `questionId` fails parse (`questionnaires.ts:272-301`). A bad path must not score 0. |
 | D15 | Subscales use `termPaths`. Each entry is parsed with `parseAnswerPath` and must be in some question's `addressablePaths`. Scoring matches `term.path`. | `scoring.ts:114` matches `term.questionId`. After the rename a subscale would total 0 if it still read `termQuestionIds`. BH54D-4: a `termPaths` entry is checked the same way as a score-term path. |
 | D16 | `questions` may be empty. `stub-patient-intake` is stored as `schemaVersion: 1` with one section and `questions: []`. | The ruling moves that stub onto the format. `min(1)` (`questionnaires.ts:181`) would reject the placeholder. Intake items are a later slice. |
-| D17 | One new migration updates `stub-patient-intake` and `test-all-types` version 1 in place, with an exact old-shape SQL guard, a `down()` that restores those old documents, and count-only logs. Answer rows are not rewritten. `1745645100031` and `1745645100033` are not edited. Prod runs it only through the release-prod migration task. | LeBron Q4 (a), BH54D-1, Bob F1 and F4. `1745645100031:220-224` and `1745645100033:77` skip when the slug exists, so they never move an existing row. There is no test-only reseed and no second version. Mark's merge is the go for the write. |
+| D17 | One new migration updates `stub-patient-intake`, `stub-consulting`, and `test-all-types` version 1 in place, with an exact old-shape SQL guard, a `down()` that matches each new-shape literal, and count-only logs. Answer rows are not rewritten. `1745645100031` and `1745645100033` are not edited. Prod runs it only through the release-prod migration task. | LeBron Q4 (a) and R1, BH54D-1, Bob F1, F4, and N1. `1745645100031:220-224` and `1745645100033:77` skip when the slug exists. The `test-all-types` literal is the Zod-parsed JSON from `:78-79`. There is no test-only reseed and no second version. Mark's merge is the go for the write. |
 | D18 | One release. Code and D17 ship together. The rolling-deploy window is accepted. | LeBron BH54D-3. The ruling removes the web-before-API hold. Nobody uses questionnaires today. |
 
 ## Invariants
@@ -269,7 +270,7 @@ Not edited, and their callers stay as they are:
 - `schemaVersion` on a valid document is `1`. A document with another version fails parse.
 - The five fixtures parse after the key rename. THI, DHI, Mini-Cog, and the all-types engagement score still produce the numbers the current scoring tests expect. Instrument text and weights are unchanged.
 - No migration, publish, or submit rewrites an existing `workflow_response.answers` document.
-- After the stub migration, `stub-patient-intake` parses as a schema with no questions and renders the empty-shell sentence. `stub-consulting` stays `{ version: 1, fields: [] }` and renders update-required. `test-all-types` version 1 stores the path-shaped document. `down()` puts both updated documents back.
+- After the stub migration, `stub-patient-intake` and `stub-consulting` parse as schemas with no questions and render the empty-shell sentence. A guest submit of consulting with no unknown keys returns 200. `test-all-types` version 1 stores the path-shaped document when the guard matches. `down()` restores a row only when its schema still equals the new-shape literal for that slug.
 - An unknown `schemaVersion`, an unknown item type, or any other parse failure renders the update-required sentence and does not render the empty-shell sentence.
 - The renderer does not display the Zod message.
 - Publishing a newer definition version does not change `workflow_assignment_item.workflow_definition_id` or `definition_version` on an assignment whose `status` is `claimed` or `in_progress`.
@@ -284,7 +285,7 @@ Definitions are not PHI. Responses may be. S1 does not add a response read. The 
 
 | Surface | What goes wrong | Guard |
 | --- | --- | --- |
-| A stored definition still uses `questionId` on showIf or score terms | It fails the new schema and would have rendered as an empty form | Update-required renders one fixed sentence. D17 moves `stub-patient-intake` and `test-all-types` when the stored JSON is still the exact old document. Other catalog rows are operator-edited when someone publishes a replacement. |
+| A stored definition still uses `questionId` on showIf or score terms | It fails the new schema and would have rendered as an empty form | Update-required renders one fixed sentence. D17 moves both stubs and `test-all-types` when the stored JSON is still the exact old document. A `test-all-types` row seeded between `28395518` and `5228fb36` can match nothing. Other catalog rows are operator-edited when someone publishes a replacement. |
 | Old API tasks are still serving while D17 has written the new intake document | Those tasks reject the new document | Accepted (BH54D-3, D18). Nobody uses questionnaires today, so a few minutes of old tasks rejecting the new intake doc affects no one. Code and D17 ship in the same release. |
 | Old web, Care, or Apex receives a document the old parser rejects | Today's runner turns a parse failure into an empty form (`QuestionnaireRunner.tsx:104-114`) | Same release, same accepted window. There is no flag to hold publish. Answer rows are not rewritten. |
 | Parser error shown to the respondent | Zod messages can quote prompts | Update-required renders one fixed sentence. |
@@ -292,7 +293,7 @@ Definitions are not PHI. Responses may be. S1 does not add a response read. The 
 | Unknown answer keys stored on submit | Extra keys would bypass showIf and scoring | On the test-response route, `validateResponseForSubmit` (`questionnaireCatalogService.ts:229`) runs before the response save at `:278`. On guest submit, the raw draft can remain `in_progress` (`guestPacketService.ts:160-162`) and the item is not marked submitted. |
 | Hidden keys survive submit | A hidden answer would be stored and scored | `omitHiddenAnswers` omits them. |
 | Intake stub classified as update-required | `stub-patient-intake` would show a false "refresh" state | The migration writes a document that parses. `questions: []` renders the empty-shell sentence through the `schema` arm. |
-| `stub-consulting` shows update-required | The placeholder is not a questionnaire, and there is no legacy branch | Intended (LeBron Q2). The row is not migrated. A7 expects the update-required sentence. |
+| Guest consulting submit 422s after the short-circuit is removed | Apex consulting intake and the staff default break | D17 migrates `stub-consulting` to the empty questionnaire. Submit with no unknown keys returns 200 (A7, A49). The staff default stays `workflows/index.tsx:32-33`. |
 | Slug renderer skips the seam | Mini-Cog and clinic persona do not call `normalizeQuestionnaireSchemaForRender` | Out of scope. Those renderers read answers by question id, which is still the only path the seven types emit (D5). |
 | Audit or problem JSON carries the schema or an answer | Prompt text would leave the PHI boundary in a log | The unknown-key 422 entry is `Unknown answer key` plus a count (D13). Success audit details stay slug and version. |
 | `constructor` or another prototype name is an answer key | The id grammar allows `constructor` and `prototype`. A prototype property could be read as an answer | D11. Parsing rejects those question ids and `__proto__`. Checks use a `Set` and `Object.hasOwn`. |
@@ -306,7 +307,9 @@ One release. Web, Care, Apex, the API, and D17 ship together. There is no platfo
 
 The rolling-deploy window is accepted (BH54D-3). `release-prod.yml` runs the migration task (`:292-297`) before it rolls the API service. For a few minutes, old API tasks can be serving a database where `stub-patient-intake` is already the new document. Those tasks reject that document. Nobody uses questionnaires today, so that window affects no one. The same acceptance covers a frontend that still turns a parse failure into the empty shell (`QuestionnaireRunner.tsx:104-114`) until its bundle is live. Answer rows are not rewritten in either order.
 
-If the migration task fails, the workflow stops and the live service is untouched (`release-prod.yml:289-291`). `down()` on this migration restores the exact old intake blob and the exact old `test-all-types` document. It does not delete those rows.
+If the migration task fails, the workflow stops and the live service is untouched (`release-prod.yml:289-291`). `down()` restores a row only when its schema still equals the new-shape literal for that slug: the empty document for each stub, and the Zod-parsed path-shaped document for `test-all-types`. It does not delete those rows.
+
+Before the prod tag, the count-only check in Left to a human also records the `test-all-types` updated-row count. A 0 is reported to Mark. It is expected when that database was seeded after `28395518` and before `5228fb36`.
 
 Release note text for this slice includes: "old intake stub answer keys are rejected".
 
@@ -324,7 +327,7 @@ Card lines map to those ids:
 | --- | --- |
 | A definition with a dot-path showIf validates and renders | A1 |
 | An unknown schemaVersion or item type shows update required, not an empty form | A5, A6 |
-| The consulting placeholder shows update required | A7 |
+| Guest consulting submit stays 200 after the stubs move | A7, A49 |
 | QVR-94 duplicate multi-select codes are rejected | A37 |
 | A pinned in_progress intake item with answer keys returns 422 | A48 |
 | A schema that fails to parse renders update required | A8 |
@@ -339,7 +342,7 @@ Card lines map to those ids:
 | A4 | `resolveTermValue` | `scoreTermIsLookedUpByPath` in `apps/api/src/services/questionnaires/__tests__/scoring.test.ts` | Term `{ path: 'q1', weight: 1 }`. Answers `{ q1: 4 }` score 4. Reading a missing `questionId` scores 0 and fails it. |
 | A5 | `QuestionnaireRunner` | `unknownSchemaVersionRendersUpdateRequired` in `packages/core-ui/src/components/questionnaire/__tests__/QuestionnaireRunner.schema.test.tsx` | `{ schemaVersion: 99 }` and `{ schemaVersion: 2 }` each show `This form needs an update — please refresh` and do not show the empty-shell sentence. |
 | A6 | `QuestionnaireRunner` | `unknownItemTypeRendersUpdateRequired` in `packages/core-ui/src/components/questionnaire/__tests__/QuestionnaireRunner.schema.test.tsx` | A question whose `type` is `matrix` shows the update-required sentence and not the empty shell. |
-| A7 | `QuestionnaireRunner` | `consultingPlaceholderRendersUpdateRequired` in `packages/core-ui/src/components/questionnaire/__tests__/QuestionnaireRunner.schema.test.tsx` | `{ version: 1, fields: [] }` shows `This form needs an update — please refresh` and does not show the empty-shell sentence. The render result is `update-required`. Treating that blob as an empty schema fails the test. |
+| A7 | `QuestionnaireRunner` | `migratedConsultingRendersEmptyShell` in `packages/core-ui/src/components/questionnaire/__tests__/QuestionnaireRunner.schema.test.tsx` | The consulting document D17 writes parses. The render result is `schema`. The runner shows the empty-shell sentence and does not show the update-required sentence. A raw `{ version: 1, fields: [] }` is A8, not this row. |
 | A8 | `QuestionnaireRunner` | `parseFailureRendersUpdateRequired` in `packages/core-ui/src/components/questionnaire/__tests__/QuestionnaireRunner.schema.test.tsx` | `{ not: 'a schema' }` shows the update-required sentence and not the empty shell. |
 | A9 | `POST /api/questionnaires/:slug/publish` | `publishDoesNotRewriteOpenDraftDefinitionId` in `tests/integration/questionnaires/schemaShape.api.integration.test.ts` | Assignments in `claimed` (`guest.ts:109`) and `in_progress` (`guestPacketService.ts:122-123`). Each item stays on its definition id and version, and each `in_progress` answers object stays. Assignment status `draft` does not meet this row. |
 | A16 | `POST /api/questionnaires/:slug/:version/test-response` | `submitRejectsUnknownPath` in `tests/integration/questionnaires/schemaShape.api.integration.test.ts` | An extra key returns 422. Validation runs before the save at `questionnaireCatalogService.ts:278`, so no response row is created. Pruning the key instead of rejecting it fails the test. |
@@ -367,10 +370,11 @@ Card lines map to those ids:
 | A42 | `POST /api/questionnaires/:slug/:version/test-response` and `POST /guest/items/:itemId/submit` | `pinnedDefinitionIgnoresBodySchemaVersion` in `tests/integration/questionnaires/schemaShape.api.integration.test.ts` | Both routes, not `validateResponseForSubmit` directly. On each route an unknown extra key returns 422 with one `_unknown` entry. Each request also sends `schemaVersion: 2` on the body. The result matches the pinned definition. A handler that branches on the body's `schemaVersion` fails the test. |
 | A43 | `POST /api/questionnaires/:slug/:version/test-response` | `unknownKeyErrorDoesNotEcho` in `tests/integration/questionnaires/schemaShape.api.integration.test.ts` | Two unknown keys produce one error `{ questionId: '_unknown', message: 'Unknown answer key', count: 2 }`. The 422 body contains neither key and neither value. |
 | A44 | `normalizeQuestionnaireSchemaForRender` and `QuestionnaireRunner` | `stubPatientIntakeRendersEmptyShellFromSchema` in `packages/core-ui/src/components/questionnaire/__tests__/QuestionnaireRunner.schema.test.tsx` | The intake document in the migration section parses. The render result is `schema`. The runner shows the empty-shell sentence and does not show the update-required sentence. Classifying that document as `update-required` fails the test. |
-| A45 | migration `up` and `down` | `definitionMigrationUpdatesGuardedRowsOnly` in `tests/integration/questionnaires/schemaShape.api.integration.test.ts` | An intake row whose schema equals `{ "version": 1, "fields": [] }` becomes the new document. A `test-all-types` row whose schema equals the frozen old fixture becomes the path-shaped document. A `stub-consulting` row stays the placeholder. A row that is already the new shape is not updated. A `workflow_response.answers` object stays byte for byte. `down()` restores the exact old intake blob and the exact old `test-all-types` document. The test does not assert a log line that contains a schema or an answer. |
+| A45 | migration `up` and `down` | `definitionMigrationUpdatesGuardedRowsOnly` in `tests/integration/questionnaires/schemaShape.api.integration.test.ts` | Intake and consulting rows whose schema equals `{ "version": 1, "fields": [] }` become the empty questionnaire document. A `test-all-types` row whose schema equals the Zod-parsed pre-change JSON (`1745645100033:78-79`) becomes the path-shaped document. A row that is already the new shape is not updated. A `test-all-types` row that is neither literal is not updated. A `workflow_response.answers` object stays byte for byte. `down()` restores a row only when `schema` equals that slug's new-shape literal, and it writes the old literal back. The test does not assert a log line that contains a schema or an answer. |
 | A46 | `questionnaireSchema` | `emptyQuestionListParses` in `packages/types/src/__tests__/questionnaires.schema.test.ts` | `schemaVersion: 1`, one section, and `questions: []` parses. Omitting `sections` still fails. |
 | A47 | `computeScores` and `questionnaireSchema` | Plan id `fixturesParseAndScoreOnPathShape`. Not one `it` of that name. Existing `it`s: `scoring.test.ts` engagement `:58`, THI `:126` and `:133`, DHI `:139`, Mini-Cog `:149`, `:162`, and `:174`; schema accepts at `questionnaires.schema.test.ts:27`, `:42`, `:51`, and `:64`. New `it`s in `scoring.test.ts`: `thiAllSometimesScores50` (total 50, band `Moderate`) and `dhiAllSometimesScores50WithSubscales` (total 50, physical 14, emotional 18, functional 18) | A fixture left on `questionId` fails the schema `it`s. Changing the licensed `sometimes` weight from 2 (`thiQuestionnaire.ts:13`, `dhiQuestionnaire.ts:13`) fails the two new `it`s. The yes/no `it`s at `scoring.test.ts:126-147` do not exercise `sometimes`. Licensed text, option codes, and weights stay exactly as they are. |
 | A48 | `POST /guest/items/:itemId/submit` | `pinnedInProgressIntakeSubmitRejectsOldAnswerKeys` in `tests/integration/questionnaires/schemaShape.api.integration.test.ts` | An assignment in `in_progress` whose item is pinned to `stub-patient-intake` after D17. Stored answers hold a key. Submit returns 422. The response stays `in_progress`, the item is not `submitted`, and the answers column is not rewritten by the migration. This 422 is intended (BH54D-2). The release note says "old intake stub answer keys are rejected". |
+| A49 | `POST /guest/items/:itemId/submit` | The existing `it`s in `apps/api/src/__tests__/guest/guestWorkflow.api.integration.test.ts` | `:245`, `:550`, `:551`, and `:576` still expect 200 after D17. The `{ q1: 'answer' }` body at `:242` becomes `{}` in the same change. Leaving that key fails `:245` with 422. `:550-551` and `:576` submit with no extra keys and stay 200. `packetComplete` stays `true` at `:246` and `false` at `:577`. |
 
 Retired from the two-format plan, and not reintroduced: A2 and A3 (v1 golden render and score), A10 through A15 and A22 (the flag, both owners, env force-off, and draft-while-off; A11 is v1 publish while the flag is off), A20 (a v1 extra key is pruned), A27 (v1 `equals` stays `===`), A34 (the flag's publish toast). The v1 half of the old A40 (a v1 id `constructor` still parses) and the v1 half of the old A42 (a v1 form drops a dotted key) are retired with them. The score assertions that stay are A47. A test whose only job is to lock the old `questionId` shape is deleted.
 
@@ -396,11 +400,11 @@ The integration file lives under `tests/integration/questionnaires/` so `apps/ap
 
 Update `docs/questionnaire-platform.md`, then run `pnpm updocs` so `apps/api/content/operator-docs/` matches. That page is on the operator-docs manifest. Do not link this plan, `AGENTS.md`, or `.cursor/` from it.
 
-Say that there is one schema, `schemaVersion` 1, addressed by dot paths. showIf uses `path` and adds `not_equals`. Multi-select `equals` / `not_equals` is option membership. A single-select comparison stays scalar. Subscales use `termPaths`. A valid document with no questions shows the empty-shell sentence. `{ version, fields }` and any other parse failure render the update-required sentence. Assignment items stay pinned when a newer version is published. Unknown keys return one fixed error and a count. `stub-patient-intake` is stored as an empty question list on that schema. `stub-consulting` stays the non-questionnaire placeholder and shows update-required. The sentence that the questionnaire core is not feature-flagged stays true.
+Say that there is one schema, `schemaVersion` 1, addressed by dot paths. showIf uses `path` and adds `not_equals`. Multi-select `equals` / `not_equals` is option membership. A single-select comparison stays scalar. Subscales use `termPaths`. A valid document with no questions shows the empty-shell sentence. A raw `{ version, fields }` blob and any other parse failure render the update-required sentence. Assignment items stay pinned when a newer version is published. Unknown keys return one fixed error and a count. Both `stub-patient-intake` and `stub-consulting` are stored as an empty question list on that schema. A guest submit of consulting with no unknown keys returns 200. The staff Workflows default remains `stub-consulting`. The sentence that the questionnaire core is not feature-flagged stays true.
 
 Also update `docs/guest-workflow-platform.md:56`, which still says both stub slugs use a placeholder schema. That page is on the operator-docs manifest. Run `pnpm updocs` after both doc edits. Do not link this plan, `AGENTS.md`, or `.cursor/` from either page.
 
-Edit `infra/ops/sanitize/classification-map.yaml:1045-1068` so it no longer describes `showIf.questionId`, score-term `questionId`, and `termQuestionIds` as the live keys. Whether the new keys need a classification action is the question for Blackhat. Do not choose that action in this plan.
+Do not edit `infra/ops/sanitize/classification-map.yaml`. `workflow_response.answers` is nulled whole as PHI, and `workflow_definition` passes whole (`:7932-7951`). The stale `questionId` and `termQuestionIds` paths at `:1045-1068` are a follow-up card (LeBron filing), after D17 runs on prod, signed by Mark.
 
 Do not edit `docs/identity-and-auth-architecture.md` or `docs/identity-and-auth-operations.md` for this slice. There is no new env var and no new platform setting.
 
@@ -410,10 +414,10 @@ Do not edit `docs/identity-and-auth-architecture.md` or `docs/identity-and-auth-
 2. **Route + guard.** Catalog routes stay `requireOperator()` (`questionnaires.ts:417`). No new guard. The stub change is a migration, not a route.
 3. **api-client.** No new method. The UI keeps importing the questionnaire and guest clients it already has.
 4. **UI.** The runner has the empty-schema state and the update-required state. No settings checkbox is added.
-5. **Docs.** `docs/questionnaire-platform.md` and `docs/guest-workflow-platform.md`, then `pnpm updocs`. The classification map edit is in the same build. The classification decision is Blackhat's.
+5. **Docs.** `docs/questionnaire-platform.md` and `docs/guest-workflow-platform.md`, then `pnpm updocs`. `classification-map.yaml` is not edited.
 6. **PHI audit.** No new PHI read or write. Publish success audit details stay `{ slug, version }`. The migration writes definition JSON and does not read answers. Its log is a row count. Validation errors do not include answer values.
-7. **Denial test.** `unknownSchemaVersionRendersUpdateRequired` fails if parse failure falls through to the empty shell. `submitRejectsUnknownPath` fails if an extra key is stored. `definitionMigrationUpdatesGuardedRowsOnly` fails if the intake row stays on the placeholder or if an answers column changes. `pinnedInProgressIntakeSubmitRejectsOldAnswerKeys` fails if that submit returns success. `submitRejectsDuplicateMultiSelectCode` fails if a repeated code is stored (QVR-94).
+7. **Denial test.** `unknownSchemaVersionRendersUpdateRequired` fails if parse failure falls through to the empty shell. `submitRejectsUnknownPath` fails if an extra key is stored. `definitionMigrationUpdatesGuardedRowsOnly` fails if either stub stays on `{ version: 1, fields: [] }` or if an answers column changes. `pinnedInProgressIntakeSubmitRejectsOldAnswerKeys` fails if that submit returns success. The guest workflow `it`s at `:245`, `:550-551`, and `:576` fail if consulting submit is no longer 200. `submitRejectsDuplicateMultiSelectCode` fails if a repeated code is stored (QVR-94).
 
 ## Out of scope
 
-New item types (S2+). Prefill (QVR-50) and Care Report mapping, beyond calling `addressablePaths` later. Editing slug renderers. Merging `isEmpty` with `answered` (S0 follow-up). Publishing THI, DHI, or Mini-Cog. Rewriting stored answers. A second schema version. A platform setting or env flag for this format. Terraform, IAM, and task environment values. Migrating `stub-consulting` (it is not a questionnaire document). Choosing the sanitize classification for the new keys (Blackhat).
+New item types (S2+). Prefill (QVR-50) and Care Report mapping, beyond calling `addressablePaths` later. Editing slug renderers. Merging `isEmpty` with `answered` (S0 follow-up). Publishing THI, DHI, or Mini-Cog. Rewriting stored answers. A second schema version. A platform setting or env flag for this format. Terraform, IAM, and task environment values. Editing `classification-map.yaml` in this slice. That cleanup is a follow-up card (LeBron filing) after D17 runs on prod, signed by Mark.
