@@ -24,17 +24,17 @@ isProject: false
 
 No application code in this change. S1 changes the questionnaire format that already exists. It adds the answer-path seam and the update-required render state. It does not add an item type, a second schema version, a feature flag, or a migration of `workflow_response.answers`.
 
-Checked against master `7604305b`. The S0 plan is already on master via [PR 28](https://github.com/arrow-audiology/quiver/pull/28) (`39399a07`). This plan links to it. It does not restate it.
+Checked against `origin/master` `ce19c040ef8a52cefb313d810da1c3e2ac04ebc7`. Every file:line below is that SHA. The S0 plan is already on master via [PR 28](https://github.com/arrow-audiology/quiver/pull/28) (`39399a07`). S0's registry code landed in `078bba5d`. This plan links to the S0 plan. It does not restate it.
 
 S0 registry, rulings, and the decision to leave `addressablePaths` unbuilt:
 
 - [What S0 builds](qvr_53.plan.md#what-s0-builds) — seven type modules, `prune` as the identity, no `addressablePaths`.
-- [Rulings table](qvr_53.plan.md#rulings-table) row 2 — the source scan that fails if a type module exports `addressablePaths`.
+- [Rulings table](qvr_53.plan.md#rulings-table) row 2 — the source scan that fails if a type module exports `addressablePaths` (`packages/types/src/schemas/questionnaires/__tests__/s0Boundary.source.test.ts:53-64`).
 - [Bob (a)](qvr_53_bob_rulings.md) — brand the path in the slice that has a second consumer.
 
 S1 is that slice. showIf and scoring become the consumers. Prefill and Care Report mapping stay later slices. S0 ruling 1 still holds: this plan does not import, stub, or specify a prefill API. See [rulings row 1](qvr_53.plan.md#rulings-table).
 
-Implementation starts from the S0 registry modules once that code has landed. This plan does not rebuild those modules. `addressablePaths` is the method S0 left off the interface.
+S0's registry is on this master. This plan does not rebuild those modules. `addressablePaths` is the method S0 left off the interface. The scan that fails if a type module exports it is `s0Boundary.source.test.ts:53-64`.
 
 S2 (QVR-47, plan PR 48) consumes this format. It should call `addressablePaths` on the one schema. It should not grow a `schemaVersion` union.
 
@@ -73,18 +73,23 @@ Bob and Blackhat's OK on `b45389f5`, and the nits folded at `1f2e230f`, reviewed
 1. **Pull request title.** The draft is still titled "QVR-54 Questionnaire S1: schema v2 seam and answer shape (plan only)". This revision does not rename it. Say if you want that title changed.
 2. **`stub-consulting`.** It is seeded with the same `{ version: 1, fields: [] }` blob as `stub-patient-intake` (`1745645100031-GuestWorkflowPlatform.ts:4` and `:157-168`). This plan moves only `stub-patient-intake`. `stub-consulting` stays on the legacy-stub branch. Say if it should move in this slice.
 3. **QVR-94.** Duplicate multi-select codes are rejected on this format (D12). The two-format plan left that bug on v1 as QVR-94. Say if QVR-94 is absorbed here.
+4. **Stub migration on prod.** D17 writes `stub-patient-intake`'s definition JSON in every environment, including prod, not only a test reseed. Is a migration on prod the intended way to move the stub under Mark's ruling? D17 stays the default until you say otherwise.
+
+## Left to a human
+
+None. The card excerpt for this fold-in has no step that starts with "Human step:".
 
 ## What S1 builds
 
-`schemaVersion` stays `z.literal(1)` (`questionnaires.ts:222`). It does not become a union. A document whose `schemaVersion` is anything else fails parse and renders update-required. The document shape around that literal changes in place.
+`schemaVersion` stays `z.literal(1)` (`packages/types/src/schemas/questionnaires.ts:179`). It does not become a union. A document whose `schemaVersion` is anything else fails parse and renders update-required. The document shape around that literal changes in place.
 
-showIf carries `path` (an `AnswerPath`) and adds `not_equals`. Score terms carry `path`. Subscales carry `termPaths`. Answers stay a flat `Record<string, unknown>` (`questionnaires.ts:364`). Keys are canonical paths. The seven types still store a single key, the question id, so a form made of today's types has the same answer keys it has today.
+showIf carries `path` (an `AnswerPath`) and adds `not_equals`. Score terms carry `path`. Subscales carry `termPaths`. Answers stay a flat `Record<string, unknown>` (`questionnaires.ts:321`). Keys are canonical paths. The seven types still store a single key, the question id, so a form made of today's types has the same answer keys it has today.
 
-`questions` changes from `min(1)` (`questionnaires.ts:224`) to `min(0)`. A placeholder with a section and no questions is a valid document. That is how `stub-patient-intake` moves without authoring intake items. `sections` stays `min(1)`.
+`questions` changes from `min(1)` (`questionnaires.ts:181`) to `min(0)`. A placeholder with a section and no questions is a valid document. That is how `stub-patient-intake` moves without authoring intake items. `sections` stays `min(1)` (`:180`).
 
 ### Answer paths
 
-New module `packages/types/src/schemas/questionnaires/answerPath.ts` (R3.7: `questionnaires.ts` is already past the review signal at 567 lines; S0's extraction shrinks it, and the grammar still lives in its own file).
+New module `packages/types/src/schemas/questionnaires/answerPath.ts` (R3.7: `questionnaires.ts` is 458 lines on this master, under the 500-line review signal, after S0 extracted the type modules. The path grammar still lives in its own file so this slice does not grow `questionnaires.ts` back over that line).
 
 `AnswerPath` is a branded string. `parseAnswerPath` is the only constructor. The grammar is one, two, or three segments, each `^[a-z][a-z0-9_]{0,63}$` with the first character a letter, joined by `.`. That is `qid`, `qid.sub`, and `qid.row.col`. A fourth segment, an empty segment, a leading or trailing dot, an uppercase letter, or a leading digit is rejected.
 
@@ -95,13 +100,13 @@ Each of the seven S0 type modules exports `addressablePaths(def): readonly Answe
 - its owner question has a strictly lower `order` than the question that carries the rule, or
 - the owner is the same question and the referenced path occurs strictly earlier in that question's `addressablePaths` than the path the rule is attached to.
 
-Question-level showIf is attached at the question id, which is the first path. With a one-element list, a same-question reference is rejected. That matches today's `ref.order >= q.order` rejection (`questionnaires.ts:257-261`). The sibling clause is tested with a path list passed into the pure function. S1 does not add a compound item to produce those paths. At schema parse, a showIf whose path is the same question or a later question fails. `showIfRejectsSameQuestionAndLaterQuestion` is that guard.
+Question-level showIf is attached at the question id, which is the first path. With a one-element list, a same-question reference is rejected. That matches today's `ref.order >= q.order` rejection (`questionnaires.ts:214-218`). The sibling clause is tested with a path list passed into the pure function. S1 does not add a compound item to produce those paths. At schema parse, a showIf whose path is the same question or a later question fails. `showIfRejectsSameQuestionAndLaterQuestion` is that guard.
 
 ### showIf, scoring, validation
 
-`showIfRuleSchema` (`questionnaires.ts:36-57`) replaces `questionId` with `path` and adds `not_equals`. `scoreTermSchema` (`:140-146`) replaces `questionId` with `path`. Subscale membership replaces `termQuestionIds` (`:169`) with `termPaths`. Shared structural checks (duplicate ids, unknown section, cutoff overlap) stay one helper. Reference checks call that helper and then `isPriorAddressablePath`. Option-code checks keep using the S0 `optionCodes` hook when the referenced owner has one. `not_equals` uses the same option-code check as `equals`.
+`showIfRuleSchema` (`packages/types/src/schemas/questionnaires/itemTypes/shared.ts:39-60`) replaces `questionId` with `path` and adds `not_equals`. `scoreTermSchema` (`questionnaires.ts:97-103`) replaces `questionId` with `path`. Subscale membership replaces `termQuestionIds` (`questionnaires.ts:126`) with `termPaths`. Shared structural checks (duplicate ids, unknown section, cutoff overlap) stay one helper. Reference checks call that helper and then `isPriorAddressablePath`. Option-code checks keep using `optionCodesFor` (`packages/types/src/schemas/questionnaires/itemTypes/registry.ts:68`) when the referenced owner has one. `not_equals` uses the same option-code check as `equals`.
 
-`evaluateShowIf` (`questionnaires.ts:403-416`, public export `packages/types/src/index.ts:1566`) reads `Object.hasOwn(answers, rule.path)` and then the value. The signature stays `(rule, answers)`. The `rule.operator` switch stays exhaustive (R3.6) and stays outside the S0 type-switch lint. `in` keeps today's array overlap (`:409-412`).
+`evaluateShowIf` (`questionnaires.ts:353-366`, public export `packages/types/src/index.ts:1589`) reads `Object.hasOwn(answers, rule.path)` and then the value. The signature stays `(rule, answers)`. Bob `b1c26ac4`: the line-76 `evaluateShowIf` nit is resolved by that signature. The `rule.operator` switch stays exhaustive (R3.6) and stays outside the S0 type-switch lint. `in` keeps today's array overlap (`questionnaires.ts:358-362`).
 
 `equals` and `not_equals`:
 
@@ -112,34 +117,34 @@ Question-level showIf is attached at the question id, which is the first path. W
 
 `resolveTermValue` (`scoring.ts:56-82`) keeps its math. The lookup key is the term's `path`, read with `Object.hasOwn`. `scoreTermIsLookedUpByPath` is the guard: a term `{ path: 'q1', weight: 1 }` with answers `{ q1: 4 }` scores 4.
 
-Score terms get the parse check that today uses `questionId` (`questionnaires.ts:316-338`), pointed at `path`. A term `path` that is not in any question's `addressablePaths` fails parse. A select term's `optionWeights` keys are checked against that path's owner. A typo cannot wait until scoring and contribute 0. `scoreTermRejectsUnknownPath` is the guard.
+Score terms get the parse check that today uses `questionId` (`questionnaires.ts:272-301`), pointed at `path`. A term `path` that is not in any question's `addressablePaths` fails parse. A select term's `optionWeights` keys are checked against that path's owner. A typo cannot wait until scoring and contribute 0. `scoreTermRejectsUnknownPath` is the guard.
 
 `computeDeclarativeScore` matches `term.path` (`scoring.ts:114` is today's match on `term.questionId`). A subscale that still read `termQuestionIds` would total 0. `subscaleTotalsByPath` is the guard.
 
-`validateQuestionnaireAnswers` (`questionnaires.ts:500-525`) is the X.6 check for this format.
+`validateQuestionnaireAnswers` (`questionnaires.ts:387-412`) is the X.6 check for this format.
 
 - It rejects any own answer key that is not in the union of `addressablePaths`. The failure is one entry, `{ questionId: '_unknown', message: 'Unknown answer key', count }`. The message does not include the key or the value.
 - It rejects a value of the wrong type and a select code that is not in `optionCodes`. Those messages do not interpolate the submitted answer.
 - A multi-select with a repeated code fails with `Duplicate option`. The array length is at most `options.length`.
 - A `free_text` value with no `maxLength` is capped at 4000 characters.
-- Hidden paths are omitted by `omitHiddenAnswers`. That function calls each visible type's `prune` and copies only visible own keys. The seven `prune` implementations stay the identity from [S0 rulings row 3](qvr_53.plan.md#rulings-table). The S0 source scan still fails if the text `prune(` appears inside `validateQuestionnaireAnswers` or `pruneToVisibleAnswers`. Both call `omitHiddenAnswers`. `pruneToVisibleAnswers` (`:388-400`) stays the public omit function and delegates to that helper.
-- `saveItemDraft` (`guestPacketService.ts:105-127`) stays lenient. The admin test-response route runs `validateResponseForSubmit` (`scoring.ts:21-49`, `questionnaireCatalogService.ts:229`) before the response save at `:278`. Guest submit runs the same validator after it has stored the raw draft (`guestPacketService.ts:160-162`) and returns 422 without marking the item submitted (`guest.ts:431-438`). The schema is the pinned definition. A `schemaVersion` field on the submit body cannot choose a different check.
+- Hidden paths are omitted by `omitHiddenAnswers`. That function calls each visible type's `prune` and copies only visible own keys. The seven `prune` implementations stay the identity from [S0 rulings row 3](qvr_53.plan.md#rulings-table). The S0 source scan still fails if the text `prune(` appears inside `validateQuestionnaireAnswers` or `pruneToVisibleAnswers` (`s0Boundary.source.test.ts:69-72`). Both call `omitHiddenAnswers`. `pruneToVisibleAnswers` (`questionnaires.ts:338-350`) stays the public omit function and delegates to that helper.
+- `saveItemDraft` (`guestPacketService.ts:105-127`) stays lenient. The admin test-response route runs `validateResponseForSubmit` (`scoring.ts:21-49`, `questionnaireCatalogService.ts:229`) before the response save at `:278`. Guest submit runs the same validator after it has stored the raw draft (`guestPacketService.ts:160-162`) and returns 422 without marking the item submitted (`guest.ts:410-419`). The schema is the pinned definition. A `schemaVersion` field on the submit body cannot choose a different check.
 
-Server parse failure stays a failed validation. `validateResponseForSubmit` on `{ not: 'a schema' }` stays `{ ok: false }` (`scoring.test.ts:33-36`). `isLegacyStubSchema` on the server stays a successful empty schema (`scoring.ts:27-36`, `scoring.test.ts:38-41`). The update-required sentence is a render state, not a submit result.
+Server parse failure stays a failed validation. `validateResponseForSubmit` on `{ not: 'a schema' }` stays `{ ok: false }` (`scoring.test.ts:37-38`). `isLegacyStubSchema` on the server stays a successful empty schema (`scoring.ts:27-36`, `scoring.test.ts:42-43`). The update-required sentence is a render state, not a submit result.
 
 ### Render state
 
-`isLegacyStubSchema` (`questionnaires.ts:554-563`) still matches a legacy blob (`{ version, fields }`, no `schemaVersion`, no `questions`). `stub-consulting` stays on that branch until LeBron says otherwise. `stub-patient-intake` does not, once its row holds the new document.
+`isLegacyStubSchema` (`questionnaires.ts:446-455`) still matches a legacy blob (`{ version, fields }`, no `schemaVersion`, no `questions`). `stub-consulting` stays on that branch until LeBron says otherwise. `stub-patient-intake` does not, once its row holds the new document.
 
-`normalizeQuestionnaireSchemaForRender` (`questionnaires.ts:542-551`) stops returning one empty shell for both a legacy blob and a parse failure. It returns a discriminated result:
+`normalizeQuestionnaireSchemaForRender` (`questionnaires.ts:434-443`) stops returning one empty shell for both a legacy blob and a parse failure. It returns a discriminated result:
 
 - `legacy-stub` when `isLegacyStubSchema` is true. Checked first, so a stub blob is never a parse failure.
 - `schema` when `parseQuestionnaireSchema` succeeds. A valid document with `questions: []` is this arm. The runner already prints the empty-shell sentence when `questions.length === 0` (`QuestionnaireRunner.tsx:104-114`).
 - `update-required` when parse throws. That covers an unknown `schemaVersion`, an unknown item type, and any other blob that fails the schema.
 
-`QuestionnaireRunner` (`QuestionnaireRunner.tsx:29`, `:104-114`) is the only production caller. On `legacy-stub` and on a schema with no questions it keeps the current sentence: "This questionnaire has no questions yet (placeholder or empty definition)." On `update-required` it renders only "This form needs an update — please refresh", with `role="status"`. It does not render the empty-shell sentence, a question list, or the parser message. Care and Apex already fall through to this runner when `getCustomRenderer` misses (`apps/care/src/App.tsx:301`, `apps/apex/src/App.tsx:302`). Slug renderers are not wrapped. They stay on the S0 list of files this seam does not edit.
+`QuestionnaireRunner` (`QuestionnaireRunner.tsx:29`, `:104-114`) is the only production caller. On `legacy-stub` and on a schema with no questions it keeps the current sentence: "This questionnaire has no questions yet (placeholder or empty definition)." On `update-required` it renders only "This form needs an update — please refresh", with `role="status"`. It does not render the empty-shell sentence, a question list, or the parser message. Care and Apex already fall through to this runner when `getCustomRenderer` misses (`apps/care/src/App.tsx:300`, `apps/apex/src/App.tsx:301`). Slug renderers are not wrapped. They stay on the S0 list of files this seam does not edit.
 
-The public return type changes. Both in-repo callers (the runner and `questionnaires.schema.test.ts:303-314`) move in the same change. There is no compatibility wrapper that still returns the empty shell for a parse failure (R5.6, in-repo).
+The public return type changes. Both in-repo callers (the runner and `questionnaires.schema.test.ts:406-417`) move in the same change. There is no compatibility wrapper that still returns the empty shell for a parse failure (R5.6, in-repo).
 
 ### Fixtures and stub-patient-intake
 
@@ -153,11 +158,11 @@ These five modules move onto the path shape. Licensed instrument text, option co
 | `packages/types/src/fixtures/miniCogQuestionnaire.ts` | score terms at `:128-140` |
 | `packages/types/src/fixtures/clinicPersonaQuestionnaire.ts` | none. Module scoring and question ids stay. `schemaVersion` stays `1`. |
 
-In-repo literals that build a showIf or a score term move in the same change: `packages/types/src/__tests__/questionnaires.schema.test.ts` and `apps/api/src/services/questionnaires/__tests__/scoring.test.ts`. Existing score assertions (THI 100 / 0, DHI subscales, Mini-Cog bands, `engagement_score`) stay on the renamed fixtures. They are the instrument tests. They are not a second suite whose job is to prove the old `questionId` shape still parses.
+In-repo literals that build a showIf or a score term move in the same change: `packages/types/src/__tests__/questionnaires.schema.test.ts` (`evaluateShowIf` at `:179-208`) and `apps/api/src/services/questionnaires/__tests__/scoring.test.ts` (engagement at `:58`, THI at `:126` and `:133`, DHI at `:139`, Mini-Cog at `:149`, `:162`, and `:174`). Existing score assertions stay on the renamed fixtures. They are A47. They are not a second suite whose job is to prove the old `questionId` shape still parses. `apps/api/src/__tests__/guest/questionnaireCore.api.integration.test.ts:48-61` and `:429-441` are already `schemaVersion: 1` documents with no showIf and no score terms, so those literals stay.
 
 `stub-patient-intake` is a published row inserted by `1745645100031-GuestWorkflowPlatform.ts` (`seedStubDefinition` at `:214-229`, called at `:163-168`) with schema `{ version: 1, fields: [] }` and `is_phi` true. Do not edit that migration. It has already run, and its `up` returns when the slug exists (`:220-224`), so editing the constant would not move an existing row.
 
-Add one migration numbered after the newest on this checkout, `1745645100116-AssistantOauthGrant.ts`. Take the next free number on master at implementation time. The migration updates `workflow_definition.schema` only where `slug` is `stub-patient-intake`, `version` is 1, and the stored schema is still the legacy blob. The new document is:
+Add one migration numbered after the newest on this master, `1745645100121-CdrLineItemDeliveryDates.ts`. Take the next free number on master at implementation time. The migration updates `workflow_definition.schema` only where `slug` is `stub-patient-intake`, `version` is 1, and the stored schema is still the legacy blob. The new document is:
 
 ```json
 {
@@ -173,23 +178,23 @@ It does not change `is_phi`, title, status, or `owner_org_id`. It does not read 
 
 The pin is `WorkflowAssignmentItem.workflow_definition_id` (`WorkflowAssignmentItem.ts:24-25`) plus `definition_version` (`:27-28`). `publishQuestionnaire` updates the definition's `status` and saves that row. It has no assignment-item caller (repo search for `workflowDefinitionId` assignment is empty). Guest load uses the item's definition relation (`guestPacketService.ts:51-56`).
 
-S1 adds no new pin column. The MySQL test is the guard that a later edit inside publish does not start rewriting the item. A patient's open draft is an assignment in `claimed` (set at guest claim, `guest.ts:129-130`) or `in_progress` (set when a draft save moves an issued packet, `guestPacketService.ts:122-123`). Assignment status `draft` is the unissued staff packet (`workflowAssignmentService.ts:130`). The pin test uses `claimed` and `in_progress`.
+S1 adds no new pin column. The MySQL test is the guard that a later edit inside publish does not start rewriting the item. A patient's open draft is an assignment in `claimed` (set at guest claim, `guest.ts:109`) or `in_progress` (set when a draft save moves an issued packet, `guestPacketService.ts:122-123`). Assignment status `draft` is the unissued staff packet (`workflowAssignmentService.ts:130`). The pin test uses `claimed` and `in_progress`.
 
 ## Touched code
 
-Callers below are from `rg` on master `7604305b`. S0 moves several of these into type modules. S1 edits the post-S0 seams. Line numbers are the pre-S0 file, so the implementation re-cites after S0 lands.
+Callers below are from `origin/master` `ce19c040ef8a52cefb313d810da1c3e2ac04ebc7`. S0's type modules are already on that SHA. S1 edits those seams.
 
 | Symbol | File | Callers S1 cares about |
 | --- | --- | --- |
-| `questionnaireSchema` | `packages/types/src/schemas/questionnaires.ts:220` | `createQuestionnaireDraft` (`questionnaireCatalogService.ts:89`), route `createDraft` (`questionnaires.ts:63`), `parseQuestionnaireSchema` (`:528`). Stays one object schema. `schemaVersion` stays literal `1`. `questions` allows an empty list. |
-| `showIfRuleSchema` | `questionnaires.ts:36-57` | Question base (`:68`). `questionId` becomes `path`. `not_equals` is added. |
-| `evaluateShowIf` | `questionnaires.ts:403-416`, public export `packages/types/src/index.ts:1566` | `visibleQuestions` (`questionnaires.ts:425`) and `questionnaires.schema.test.ts` (`:179-208`). The body reads `path`, adds `not_equals`, and uses the array comparison. The signature stays `(rule, answers)`. |
-| `validateQuestionnaireAnswers` | `questionnaires.ts:500-525` | `scoring.ts:47`, `QuestionnaireRunner.tsx:56` and `:78`, Mini-Cog and clinic-persona renderers. Becomes the X.6 check. |
-| `normalizeQuestionnaireSchemaForRender` | `questionnaires.ts:542-551` | `QuestionnaireRunner.tsx:29`, schema test `:303`. Return type becomes the three-way result. |
-| `isLegacyStubSchema` | `questionnaires.ts:554-563` | `scoring.ts:27` and `:155`, the render function. The predicate stays. `stub-patient-intake` stops relying on it after the migration. |
-| `resolveTermValue` | `scoring.ts:56-82` | `computeDeclarativeScore` `:106` and `:115`. Lookup key is `path`. Math stays. |
-| `publishQuestionnaire` | `questionnaireCatalogService.ts:108-123` | Route `publish` (`questionnaires.ts:99`). No new gate. |
-| `QuestionnaireRunner` | `QuestionnaireRunner.tsx:13` | Admin detail (`[version].tsx:54`), Care `App.tsx:301`, Apex `App.tsx:302`. |
+| `questionnaireSchema` | `packages/types/src/schemas/questionnaires.ts:177` | `createQuestionnaireDraft` (`questionnaireCatalogService.ts:89`), route `createDraft` (`apps/api/src/routes/questionnaires.ts:52`, schema parse at `:63`), `parseQuestionnaireSchema` (`questionnaires.ts:420`). Stays one object schema. `schemaVersion` stays literal `1` (`:179`). `questions` allows an empty list. |
+| `showIfRuleSchema` | `itemTypes/shared.ts:39-60` | Question base (`shared.ts:64-71`). `questionId` becomes `path`. `not_equals` is added. |
+| `evaluateShowIf` | `questionnaires.ts:353-366`, public export `packages/types/src/index.ts:1589` | `visibleQuestions` (`questionnaires.ts:369`) and `questionnaires.schema.test.ts` (`:179-208`). The body reads `path`, adds `not_equals`, and uses the array comparison. The signature stays `(rule, answers)`. |
+| `validateQuestionnaireAnswers` | `questionnaires.ts:387-412` | `scoring.ts:47`, `QuestionnaireRunner.tsx:56` and `:78`, Mini-Cog and clinic-persona renderers. Becomes the X.6 check. |
+| `normalizeQuestionnaireSchemaForRender` | `questionnaires.ts:434-443` | `QuestionnaireRunner.tsx:29`, schema test `:406`. Return type becomes the three-way result. |
+| `isLegacyStubSchema` | `questionnaires.ts:446-455` | `scoring.ts:27` and `:155`, the render function. The predicate stays. `stub-patient-intake` stops relying on it after the migration. |
+| `resolveTermValue` | `scoring.ts:56-82` | `computeDeclarativeScore` `:106` and `:114`. Lookup key is `path` (`scoring.ts:61` today). Math stays. |
+| `publishQuestionnaire` | `questionnaireCatalogService.ts:108-123` | Route `publish` (`questionnaires.ts:94`). No new gate. Audit details stay `{ slug, version }` (`:100-105`). |
+| `QuestionnaireRunner` | `QuestionnaireRunner.tsx:13` | Admin detail (`apps/web/src/routes/admin/questionnaires/[slug]/[version].tsx:54`), Care `App.tsx:300`, Apex `App.tsx:301`. |
 | Five fixtures | `packages/types/src/fixtures/` | Schema tests and `scoring.test.ts`. Addressing keys move as in the table above. |
 | New migration | `apps/api/src/migrations/` | Updates the `stub-patient-intake` schema JSON. |
 
@@ -217,13 +222,13 @@ Not edited, and their callers stay as they are:
 | D8 | Legacy stub stays an empty shell. Parse failure becomes update-required. A valid document with no questions also shows the empty-shell sentence, through the `schema` arm. | Bob's first send-back, kept. `stub-patient-intake` takes the `schema` arm after it moves. |
 | D9 | Server stub handling and server parse failure stay as they are for a legacy blob. | `scoring.test.ts` already separates them. Update-required is the renderer. The moved intake stub is a real schema, so the server validates it. |
 | D10 | `omitHiddenAnswers` is the caller of registry `prune`. `validateQuestionnaireAnswers` and `pruneToVisibleAnswers` call that helper and do not contain `prune(`. | Keeps the S0 scan true ([rulings row 3](qvr_53.plan.md#rulings-table)), and gives hidden-path omission a function the test can name. |
-| D11 | Key checks use a `Set` and `Object.hasOwn`. Parsing rejects question ids and paths named `constructor`, `prototype`, or `__proto__`. | Blackhat L2, applied to the one parser. Those names pass today's id regex (`questionnaires.ts:16-20`). |
+| D11 | Key checks use a `Set` and `Object.hasOwn`. Parsing rejects question ids and paths named `constructor`, `prototype`, or `__proto__`. | Blackhat L2, applied to the one parser. Those names pass today's id regex (`shared.ts:7`). Blackhat `2761b567`: the v1 `constructor` Low is resolved here, because the one parser rejects reserved ids. |
 | D12 | Multi-select rejects duplicate codes with `Duplicate option` and caps length at `options.length`. `free_text` with no `maxLength` is capped at 4000 characters. | Blackhat M2, applied to the one format. `z.array(z.enum)` accepts repeats, and `scoring.ts:64-66` sums each element. QVR-94 is question 3 for LeBron. |
-| D13 | An unknown key produces one error, `{ questionId: '_unknown', message: 'Unknown answer key', count }`. No validation message interpolates an answer. | Blackhat L5. X.6 rejects the key. Today's `pruneToVisibleAnswers` drops it (`:388-400`). |
-| D14 | A score-term path that is not addressable fails parse. | Bob 2. Today an unknown `questionId` fails parse (`questionnaires.ts:316-338`). A bad path must not score 0. |
+| D13 | An unknown key produces one error, `{ questionId: '_unknown', message: 'Unknown answer key', count }`. No validation message interpolates an answer. | Blackhat L5. X.6 rejects the key. Today's `pruneToVisibleAnswers` drops it (`questionnaires.ts:338-350`). |
+| D14 | A score-term path that is not addressable fails parse. | Bob 2. Today an unknown `questionId` fails parse (`questionnaires.ts:272-301`). A bad path must not score 0. |
 | D15 | Subscales use `termPaths`. Scoring matches `term.path`. | `scoring.ts:114` matches `term.questionId`. After the rename a subscale would total 0 if it still read `termQuestionIds`. |
-| D16 | `questions` may be empty. `stub-patient-intake` is stored as `schemaVersion: 1` with one section and `questions: []`. | The ruling moves that stub onto the format. `min(1)` (`questionnaires.ts:224`) would reject the placeholder. Intake items are a later slice. |
-| D17 | The stub move is a new migration that updates that one row's schema JSON. Test data may be reseeded. Answer rows are not rewritten. `1745645100031` is not edited. | The old migration no-ops when the slug exists (`:220-224`). The ruling allows a test reseed and does not ask for an answer rewrite. |
+| D16 | `questions` may be empty. `stub-patient-intake` is stored as `schemaVersion: 1` with one section and `questions: []`. | The ruling moves that stub onto the format. `min(1)` (`questionnaires.ts:181`) would reject the placeholder. Intake items are a later slice. |
+| D17 | The stub move is a new migration that updates that one row's schema JSON in every environment, including prod. Test data may be reseeded. Answer rows are not rewritten. `1745645100031` is not edited. | The old migration no-ops when the slug exists (`:220-224`). The ruling allows a test reseed and does not ask for an answer rewrite. Question 4 asks LeBron whether prod should take this migration. Until that answer, D17 stands. |
 | D18 | One release. No web-before-API hold and no flag to delay publish. | The ruling removes that deploy order. |
 
 ## Invariants
@@ -286,6 +291,7 @@ Card lines map to those ids:
 | `stub-patient-intake` renders from the new document | A44 |
 | Publishing a new version while a draft is open leaves the draft on its original version | A9 |
 | X.6: unknown paths rejected, hidden paths omitted, types and options enforced | A16, A17, A18, A19, A35, A37, A38, A41, A43 |
+| Fixtures parse and score on the path shape | A47 |
 
 | Id | Entry | Named test | Removing the guard |
 | --- | --- | --- | --- |
@@ -295,7 +301,7 @@ Card lines map to those ids:
 | A6 | `QuestionnaireRunner` | `unknownItemTypeRendersUpdateRequired` in `packages/core-ui/src/components/questionnaire/__tests__/QuestionnaireRunner.schema.test.tsx` | A question whose `type` is `matrix` shows the update-required sentence and not the empty shell. |
 | A7 | `QuestionnaireRunner` | `legacyStubStillRendersEmptyShell` in `packages/core-ui/src/components/questionnaire/__tests__/QuestionnaireRunner.schema.test.tsx` | `{ version: 1, fields: [] }` shows the empty-shell sentence and not the update-required sentence. The render result is `legacy-stub`. |
 | A8 | `QuestionnaireRunner` | `parseFailureRendersUpdateRequired` in `packages/core-ui/src/components/questionnaire/__tests__/QuestionnaireRunner.schema.test.tsx` | `{ not: 'a schema' }` shows the update-required sentence and not the empty shell. |
-| A9 | `POST /api/questionnaires/:slug/publish` | `publishDoesNotRewriteOpenDraftDefinitionId` in `tests/integration/questionnaires/schemaShape.api.integration.test.ts` | Assignments in `claimed` (`guest.ts:129-130`) and `in_progress` (`guestPacketService.ts:122-123`). Each item stays on its definition id and version, and each `in_progress` answers object stays. Assignment status `draft` does not meet this row. |
+| A9 | `POST /api/questionnaires/:slug/publish` | `publishDoesNotRewriteOpenDraftDefinitionId` in `tests/integration/questionnaires/schemaShape.api.integration.test.ts` | Assignments in `claimed` (`guest.ts:109`) and `in_progress` (`guestPacketService.ts:122-123`). Each item stays on its definition id and version, and each `in_progress` answers object stays. Assignment status `draft` does not meet this row. |
 | A16 | `POST /api/questionnaires/:slug/:version/test-response` | `submitRejectsUnknownPath` in `tests/integration/questionnaires/schemaShape.api.integration.test.ts` | An extra key returns 422. Validation runs before the save at `questionnaireCatalogService.ts:278`, so no response row is created. Pruning the key instead of rejecting it fails the test. |
 | A17 | `POST /api/questionnaires/:slug/:version/test-response` | `submitDropsHiddenPath` in `tests/integration/questionnaires/schemaShape.api.integration.test.ts` | A hidden path is absent from the stored answers. A visible path remains. |
 | A18 | `POST /api/questionnaires/:slug/:version/test-response` | `submitRejectsWrongAnswerType` in `tests/integration/questionnaires/schemaShape.api.integration.test.ts` | A numeric question submitted as `'nope'` returns 422 and creates no response row. The body does not contain `nope`. |
@@ -312,7 +318,7 @@ Card lines map to those ids:
 | A32 | `questionnaireSchema` | `scoreTermRejectsUnknownPath` in `packages/types/src/__tests__/questionnaires.schema.test.ts` | A term whose `path` is not addressable fails parse. A term that scores 0 for that typo fails the test. |
 | A33 | `computeDeclarativeScore` | `subscaleTotalsByPath` in `apps/api/src/services/questionnaires/__tests__/scoring.test.ts` | Subscale `termPaths: ['q1']`, answers `q1: 2` and `q2: 3`, weights 1. The subscale is 2 and the total is 5. Matching `termQuestionIds` makes the subscale 0. |
 | A35 | `POST /guest/items/:itemId/submit` | `guestSubmitRejectsUnknownPathAndBadValue` in `tests/integration/questionnaires/schemaShape.api.integration.test.ts` | A claimed grant on a pinned item. The body has an extra key, numeric `'nope'`, and option `maybe`. The response is 422. The response row stays `in_progress`, the item is not `submitted`, and `scores` is null. The body does not contain the extra key, `nope`, or `maybe`. The raw draft may still hold those answers (`guestPacketService.ts:160-162`). |
-| A36 | `POST /guest/items/:itemId/submit` | `guestSubmitValidatesPinnedVersion` in `tests/integration/questionnaires/schemaShape.api.integration.test.ts` | After the claim, a newer definition adds a required question. Submit without that question still succeeds with the route's existing 200 (`guest.ts:497`), because validation uses the pinned item definition (`guestPacketService.ts:56`). A 422 means the newest version was validated instead. |
+| A36 | `POST /guest/items/:itemId/submit` | `guestSubmitValidatesPinnedVersion` in `tests/integration/questionnaires/schemaShape.api.integration.test.ts` | After the claim, a newer definition adds a required question. Submit without that question still succeeds with the route's existing 200 (`guest.ts:476`), because validation uses the pinned item definition (`guestPacketService.ts:56`). A 422 means the newest version was validated instead. |
 | A37 | `POST /api/questionnaires/:slug/:version/test-response` | `submitRejectsDuplicateMultiSelectCode` in `tests/integration/questionnaires/schemaShape.api.integration.test.ts` | `['often', 'often', 'often']` returns 422 with message `Duplicate option` and creates no response row. The body does not contain `often`. |
 | A38 | `POST /api/questionnaires/:slug/:version/test-response` | `submitRejectsOversizeFreeTextWithoutMaxLength` in `tests/integration/questionnaires/schemaShape.api.integration.test.ts` | A `free_text` question with no `maxLength` rejects 4001 characters and accepts 4000. The 422 body does not contain the submitted text. |
 | A39 | `POST /api/questionnaires/:slug/:version/test-response` | `submitRejectsPrototypeKeys` in `tests/integration/questionnaires/schemaShape.api.integration.test.ts` | The body sends own keys `constructor`, `__proto__`, and `toString`. Each returns 422, and the body echoes none of them. A prototype property is not read as an answer. `Object.keys` without `Object.hasOwn`, or a check that only rejects `constructor`, fails it. |
@@ -323,12 +329,13 @@ Card lines map to those ids:
 | A44 | `normalizeQuestionnaireSchemaForRender` and `QuestionnaireRunner` | `stubPatientIntakeRendersEmptyShellFromSchema` in `packages/core-ui/src/components/questionnaire/__tests__/QuestionnaireRunner.schema.test.tsx` | The stub document in the migration section parses. The render result is `schema`. The runner shows the empty-shell sentence and does not show the update-required sentence. Classifying that document as `legacy-stub` or `update-required` fails the test. |
 | A45 | migration `up` | `stubPatientIntakeMigrationUpdatesSchemaOnly` in `tests/integration/questionnaires/schemaShape.api.integration.test.ts` | A row with slug `stub-patient-intake`, version 1, and the legacy blob becomes the new document. A `stub-consulting` row with the legacy blob stays. A `workflow_response.answers` object on another item stays byte for byte. Running the migration again does not change the intake row. |
 | A46 | `questionnaireSchema` | `emptyQuestionListParses` in `packages/types/src/__tests__/questionnaires.schema.test.ts` | `schemaVersion: 1`, one section, and `questions: []` parses. Omitting `sections` still fails. |
+| A47 | `computeScores` and `questionnaireSchema` | `fixturesParseAndScoreOnPathShape`. These are the existing assertions, not a new score table: `scoring.test.ts` engagement at `:58`, THI at `:126` and `:133`, DHI at `:139`, Mini-Cog at `:149`, `:162`, and `:174`; schema accepts at `questionnaires.schema.test.ts:27` (all-types), `:42` (THI), `:51` (DHI), and `:64` (Mini-Cog) | A fixture left on `questionId`, or a weight changed, fails these. Licensed text, option codes, and weights stay exactly as they are. Do not invent a score. |
 
-Retired from the two-format plan, and not reintroduced: A2 and A3 (v1 golden render and score), A10 through A15 and A22 (the flag, both owners, env force-off, draft-while-off), A11 (v1 publish while the flag is off), A20 (a v1 extra key is pruned), A27 (v1 `equals` stays `===`), A34 (the flag's publish toast). The v1 half of the old A40 (a v1 id `constructor` still parses) and the v1 half of the old A42 (a v1 form drops a dotted key) are retired with them. Existing tests in `scoring.test.ts` that assert THI, DHI, Mini-Cog, and engagement numbers stay, on the renamed fixtures. A test whose only job is to lock the old `questionId` shape is deleted.
+Retired from the two-format plan, and not reintroduced: A2 and A3 (v1 golden render and score), A10 through A15 and A22 (the flag, both owners, env force-off, and draft-while-off; A11 is v1 publish while the flag is off), A20 (a v1 extra key is pruned), A27 (v1 `equals` stays `===`), A34 (the flag's publish toast). The v1 half of the old A40 (a v1 id `constructor` still parses) and the v1 half of the old A42 (a v1 form drops a dotted key) are retired with them. The score assertions that stay are A47. A test whose only job is to lock the old `questionId` shape is deleted.
 
-The integration file lives under `tests/integration/questionnaires/` so `apps/api/vitest.integration.config.ts:49-51` runs it (`tests/integration/**/*.test.ts` on both include branches). It uses `describeDb` from `tests/integration/setup.ts` and mounts `createQuestionnairesRouter` and `createGuestRouter`. It does not depend on the S0 change that adds `questionnaireCore.api.integration.test.ts` to that config. Slugs use `generateSlug()` because `workflow_definition.slug` is `varchar(24)` (`WorkflowDefinition.ts:23-24`), except A45, which uses the real stub slugs.
+The integration file lives under `tests/integration/questionnaires/` so `apps/api/vitest.integration.config.ts:61` and `:68` run it (`tests/integration/**/*.test.ts` on both include branches). It uses `describeDb` from `tests/integration/setup.ts:12` (wired at `vitest.integration.config.ts:58`) and mounts `createQuestionnairesRouter` and `createGuestRouter`. S0 has landed. `questionnaireCore.api.integration.test.ts` is already on that include list (`vitest.integration.config.ts:19`). This new file does not need a second explicit entry. Slugs use `generateSlug()` because `workflow_definition.slug` is `varchar(24)` (`WorkflowDefinition.ts:23-24`), except A45, which uses the real stub slugs.
 
-`packages/types/vitest.config.ts` coverage `include` is currently `src/marketingListName.ts` and `src/audiogram/audgDataV1.ts`, with a 90 per-file bar. Add `src/schemas/questionnaires/answerPath.ts`. Do not remove either existing entry and do not lower a threshold. Do not add `questionnaires.ts`. If S0 has already added the type-module files, leave them on the list.
+`packages/types/vitest.config.ts` coverage `include` lists `src/marketingListName.ts`, `src/audiogram/audgDataV1.ts`, and the S0 type modules at `:12-22`, with a 90 per-file bar. Add `src/schemas/questionnaires/answerPath.ts`. Do not remove an existing entry and do not lower a threshold. Do not add `questionnaires.ts`.
 
 ## Craft
 
