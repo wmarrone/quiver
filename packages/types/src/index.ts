@@ -317,6 +317,15 @@ export {
   listDefinitionsInputSchema,
   type GetDefinitionInput,
   type ListDefinitionsInput,
+  IWMS_GET_RESOURCES,
+  IWMS_LIST_RESOURCES,
+  IWMS_RESOURCE_QUERY_KEYS,
+  getIwmsRecordInputSchema,
+  listIwmsRecordsInputSchema,
+  type GetIwmsRecordInput,
+  type IwmsGetResource,
+  type IwmsListResource,
+  type ListIwmsRecordsInput,
 } from './assistantGrant.js'
 export {
   CHANNEL_AXES,

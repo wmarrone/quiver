@@ -86,7 +86,7 @@ export class AssistantBearerAuthenticator {
         return
       }
     }
-    if (options.surface === 'read' && !isAssistantBearerReadRoute(req)) {
+    if (options.surface === 'read' && !isAssistantBearerReadRoute(req, composed)) {
       wwwAuthenticate(res, this.deps.resourceMetadataUrl, options.surface)
       sendProblem(
         res,

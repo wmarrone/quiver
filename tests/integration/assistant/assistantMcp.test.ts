@@ -1581,6 +1581,8 @@ describeDb('integration: assistant MCP over createApp', () => {
         'list_practices',
         'list_definitions',
         'get_definition',
+        'list_iwms_records',
+        'get_iwms_record',
       ])
       expect(tools[0]?.inputSchema.properties?.practiceSlug).toEqual(expect.any(Object))
       expect(tools[0]?.description).toContain('networks and stakeholders')
@@ -1734,7 +1736,6 @@ describeDb('integration: assistant MCP over createApp', () => {
       expect(mixed.body[0].result.isError).toBe(false)
       expect(mixed.body[0].result.structuredContent.practice).toEqual(cookieMember.body)
       expect(mixed.body[1].result).toEqual({
-        content: [{ type: 'text', text: JSON.stringify(deniedBody) }],
         structuredContent: deniedBody,
         isError: true,
       })

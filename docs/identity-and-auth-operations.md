@@ -267,7 +267,7 @@ This is separate from the SPA login above. Turning `platform.assistant_mcp` on d
 
 When it is on, **Assistant** in the account menu opens `/settings/assistant`. Connect starts at the API. Disconnect revokes only the assistant grant. The user stays signed in to Quiver.
 
-Tax IDs and practice and location contact details are sent to the assistant host as sensitive business data (no PHI). The connector addresses, the empty redirect allowlist, and how to add one exact URI are in [Assistant MCP — operations](assistant-mcp-operations.md).
+Tax IDs and practice and location contact details are sent to the assistant host as sensitive business data (no PHI). IWMS reads add contact names, emails, and phones, and vendor-contract account numbers, in the same class. The connector addresses, the empty redirect allowlist, and how to add one exact URI are in [Assistant MCP — operations](assistant-mcp-operations.md).
 
 There is no grace window on the connector's refresh token. A refresh that is retried after a timeout revokes the grant. The user connects again.
 

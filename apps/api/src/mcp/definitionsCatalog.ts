@@ -8,13 +8,13 @@ import {
 } from '@quiver/types'
 import { z } from 'zod'
 import type { Principal } from '../types/principal'
-import { ASSISTANT_BEARER_READ_ROUTES } from './assistantBearerRoutes'
+import { GET_DEFINITIONS_ROUTE } from './assistantBearerRoutes'
 import { composedGet, isCrossOrgDenied } from './composedGet'
 import { bearerRoutePath, type McpToolContext, type McpToolOutcome } from './mcpToolContract'
 
 export const DEFINITIONS_CATALOG_UNREADABLE = 'The definitions list could not be read.'
 
-const DEFINITIONS_PATH = bearerRoutePath(ASSISTANT_BEARER_READ_ROUTES[4])
+const DEFINITIONS_PATH = bearerRoutePath(GET_DEFINITIONS_ROUTE)
 
 const definitionListItemSchema = z.object({
   id: z.string(),

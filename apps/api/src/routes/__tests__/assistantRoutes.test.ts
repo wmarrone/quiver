@@ -623,6 +623,8 @@ describe('POST /mcp audit', () => {
       'list_practices',
       'list_definitions',
       'get_definition',
+      'list_iwms_records',
+      'get_iwms_record',
     ])
     const practiceTool = listed.body.result.tools[0] as {
       description: string
@@ -788,10 +790,15 @@ describe('POST /mcp audit', () => {
         .status,
     ).toBe(404)
 
+    const thrownAudits: string[] = []
     const blowing = express()
     blowing.use(express.json())
     blowing.use((req: Request, _res: Response, next: NextFunction) => {
-      req.audit = { log: async () => undefined } as never
+      req.audit = {
+        log: async (event: { action: string }) => {
+          thrownAudits.push(event.action)
+        },
+      } as never
       next()
     })
     blowing.use(
@@ -827,6 +834,18 @@ describe('POST /mcp audit', () => {
         params: { name: 'list_practices', arguments: {} },
       })
     expect(listBlew.body.result.structuredContent.error).toBe('The practice list did not finish.')
+    const iwmsBlew = await request(blowing)
+      .post('/mcp')
+      .set('Authorization', 'Bearer good')
+      .send({
+        jsonrpc: '2.0',
+        id: 4,
+        method: 'tools/call',
+        params: { name: 'list_iwms_records', arguments: { resource: 'contact' } },
+      })
+    expect(iwmsBlew.body.result.structuredContent.error).toBe('The IWMS list did not finish.')
+    expect(iwmsBlew.body.result.content).toBeUndefined()
+    expect(thrownAudits).not.toContain('assistant.mcp')
 
     const unauthorized = express()
     unauthorized.use(express.json())

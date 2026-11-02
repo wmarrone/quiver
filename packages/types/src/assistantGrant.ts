@@ -1,5 +1,8 @@
 import { z } from 'zod'
 import { DEFINITION_KINDS, DEFINITION_SURFACES } from './api/definitions.js'
+import { DOCUMENT_HOST_TYPES, type DocumentHostTypeKey } from './documentHostTypes.js'
+import { EQUIPMENT_CATEGORIES, type EquipmentCategoryKey } from './equipmentCategories.js'
+import { LOCATION_TYPES } from './locationType.js'
 import { SLUG_MAX } from './schemas/_fields.js'
 
 /**
@@ -120,3 +123,106 @@ export const getDefinitionInputSchema = z
   .strict()
 
 export type GetDefinitionInput = z.infer<typeof getDefinitionInputSchema>
+
+/**
+ * IWMS resources an assistant can list. `org_profile` has no slug route.
+ * Query keys are the only filters each route already accepts.
+ */
+export const IWMS_LIST_RESOURCES = [
+  'location',
+  'operating_unit',
+  'location_tag',
+  'org_profile',
+  'contact',
+  'vendor',
+  'equipment',
+  'vendor_contract',
+  'ops_license',
+  'document',
+] as const
+
+export type IwmsListResource = (typeof IWMS_LIST_RESOURCES)[number]
+
+export const IWMS_GET_RESOURCES = [
+  'location',
+  'operating_unit',
+  'location_tag',
+  'contact',
+  'vendor',
+  'equipment',
+  'vendor_contract',
+  'ops_license',
+  'document',
+] as const
+
+export type IwmsGetResource = (typeof IWMS_GET_RESOURCES)[number]
+
+const equipmentCategoryKeys = EQUIPMENT_CATEGORIES.map((row) => row.key) as [
+  EquipmentCategoryKey,
+  ...EquipmentCategoryKey[],
+]
+
+const documentHostTypeKeys = DOCUMENT_HOST_TYPES.map((row) => row.key) as [
+  DocumentHostTypeKey,
+  ...DocumentHostTypeKey[],
+]
+
+export const IWMS_RESOURCE_QUERY_KEYS = {
+  location: ['type', 'includeDeactivated'],
+  operating_unit: ['includeDeactivated'],
+  location_tag: ['includeDeactivated'],
+  org_profile: [],
+  contact: ['includeDeactivated'],
+  vendor: ['includeDeactivated'],
+  equipment: ['category', 'includeDeactivated'],
+  vendor_contract: ['includeDeactivated'],
+  ops_license: ['includeDeactivated'],
+  document: ['includeDeactivated', 'scope', 'hostType', 'hostSlug', 'ownerPracticeSlug'],
+} as const satisfies Record<IwmsListResource, readonly string[]>
+
+const IWMS_FILTER_KEYS = [
+  'includeDeactivated',
+  'type',
+  'category',
+  'scope',
+  'hostType',
+  'hostSlug',
+  'ownerPracticeSlug',
+] as const
+
+export const listIwmsRecordsInputSchema = z
+  .object({
+    resource: z.enum(IWMS_LIST_RESOURCES),
+    includeDeactivated: z.boolean().optional(),
+    type: z.enum(LOCATION_TYPES).optional(),
+    category: z.enum(equipmentCategoryKeys).optional(),
+    scope: z.literal('org').optional(),
+    hostType: z.enum(documentHostTypeKeys).optional(),
+    hostSlug: practiceSlugField.optional(),
+    ownerPracticeSlug: practiceSlugField.optional(),
+  })
+  .strict()
+  .superRefine((value, ctx) => {
+    const allowed = new Set<string>(IWMS_RESOURCE_QUERY_KEYS[value.resource])
+    for (const key of IWMS_FILTER_KEYS) {
+      if (value[key] !== undefined && !allowed.has(key)) {
+        ctx.addIssue({
+          code: 'custom',
+          path: [key],
+          message: 'This filter is not accepted for the resource',
+        })
+      }
+    }
+  })
+
+export type ListIwmsRecordsInput = z.infer<typeof listIwmsRecordsInputSchema>
+
+export const getIwmsRecordInputSchema = z
+  .object({
+    resource: z.enum(IWMS_GET_RESOURCES),
+    slug: practiceSlugField,
+    includeDeactivated: z.boolean().optional(),
+  })
+  .strict()
+
+export type GetIwmsRecordInput = z.infer<typeof getIwmsRecordInputSchema>

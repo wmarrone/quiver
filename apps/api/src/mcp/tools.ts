@@ -1,12 +1,16 @@
 import {
   getDefinitionInputSchema,
+  getIwmsRecordInputSchema,
   getPracticeInputSchema,
   listDefinitionsInputSchema,
+  listIwmsRecordsInputSchema,
   listPracticesInputSchema,
 } from '@quiver/types'
 import { executeGetDefinition, GET_DEFINITION_DESCRIPTION } from './getDefinitionTool'
+import { executeGetIwmsRecord, GET_IWMS_RECORD_DESCRIPTION } from './getIwmsRecordTool'
 import { executeGetPractice, GET_PRACTICE_DESCRIPTION } from './getPracticeTool'
 import { executeListDefinitions, LIST_DEFINITIONS_DESCRIPTION } from './listDefinitionsTool'
+import { executeListIwmsRecords, LIST_IWMS_RECORDS_DESCRIPTION } from './listIwmsRecordsTool'
 import { executeListPractices, LIST_PRACTICES_DESCRIPTION } from './listPracticesTool'
 import { type McpTool } from './mcpToolContract'
 
@@ -50,11 +54,29 @@ const getDefinitionTool: McpTool = {
   execute: executeGetDefinition,
 }
 
+const listIwmsRecordsTool: McpTool = {
+  name: 'list_iwms_records',
+  description: LIST_IWMS_RECORDS_DESCRIPTION,
+  failureMessage: 'The IWMS list did not finish.',
+  inputSchema: listIwmsRecordsInputSchema,
+  execute: executeListIwmsRecords,
+}
+
+const getIwmsRecordTool: McpTool = {
+  name: 'get_iwms_record',
+  description: GET_IWMS_RECORD_DESCRIPTION,
+  failureMessage: 'The IWMS read did not finish.',
+  inputSchema: getIwmsRecordInputSchema,
+  execute: executeGetIwmsRecord,
+}
+
 export const MCP_TOOLS: readonly McpTool[] = [
   getPracticeTool,
   listPracticesTool,
   listDefinitionsTool,
   getDefinitionTool,
+  listIwmsRecordsTool,
+  getIwmsRecordTool,
 ]
 
 export function findMcpTool(name: string): McpTool | undefined {

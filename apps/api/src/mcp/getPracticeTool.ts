@@ -1,6 +1,10 @@
 import { getPracticeInputSchema } from '@quiver/types'
 import type { Principal } from '../types/principal'
-import { ASSISTANT_BEARER_READ_ROUTES } from './assistantBearerRoutes'
+import {
+  GET_LOCATIONS_ROUTE,
+  GET_OPERATING_UNITS_ROUTE,
+  GET_ORG_PROFILE_ROUTE,
+} from './assistantBearerRoutes'
 import { composedGet, isCrossOrgDenied } from './composedGet'
 import {
   bearerRoutePath,
@@ -14,9 +18,9 @@ export const GET_PRACTICE_DESCRIPTION =
 
 type Part = { status: number; body: unknown; principal: Principal | null }
 
-const ORG_PROFILE = bearerRoutePath(ASSISTANT_BEARER_READ_ROUTES[0])
-const LOCATIONS = bearerRoutePath(ASSISTANT_BEARER_READ_ROUTES[1])
-const OPERATING_UNITS = bearerRoutePath(ASSISTANT_BEARER_READ_ROUTES[2])
+const ORG_PROFILE = bearerRoutePath(GET_ORG_PROFILE_ROUTE)
+const LOCATIONS = bearerRoutePath(GET_LOCATIONS_ROUTE)
+const OPERATING_UNITS = bearerRoutePath(GET_OPERATING_UNITS_ROUTE)
 
 const UNFILTERABLE_PART = {
   status: 500,

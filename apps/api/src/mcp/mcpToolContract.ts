@@ -28,13 +28,24 @@ export const INTERNAL_TOOL_BODY = {
   status: 500,
 } as const
 
+/** Optional audit details. `recordToolAudit` copies only allowlisted keys. */
+export type McpAuditDetails = {
+  iwmsResource?: string
+}
+
+export function mcpAuditDetailFields(audit: McpAuditDetails | undefined): Record<string, string> {
+  const resource = audit?.iwmsResource
+  if (typeof resource !== 'string' || resource.length === 0) return {}
+  return { iwmsResource: resource }
+}
+
 export type McpToolOutcome =
   | { kind: 'unauthorized' }
   | { kind: 'invalid'; detail: string }
-  | { kind: 'denied'; principal: Principal | null }
+  | { kind: 'denied'; principal: Principal | null; audit?: McpAuditDetails }
   | { kind: 'internal' }
-  | { kind: 'failed'; body: unknown; principal: Principal }
-  | { kind: 'ok'; body: unknown; principal: Principal }
+  | { kind: 'failed'; body: unknown; principal: Principal; audit?: McpAuditDetails }
+  | { kind: 'ok'; body: unknown; principal: Principal; audit?: McpAuditDetails }
 
 export type McpTool = {
   name: string

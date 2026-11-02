@@ -1,5 +1,5 @@
 import { listPracticesInputSchema } from '@quiver/types'
-import { ASSISTANT_BEARER_READ_ROUTES } from './assistantBearerRoutes'
+import { GET_OPS_SCOPE_PRACTICES_ROUTE } from './assistantBearerRoutes'
 import { composedGet, isCrossOrgDenied } from './composedGet'
 import {
   bearerRoutePath,
@@ -13,7 +13,7 @@ export const LIST_PRACTICES_DESCRIPTION =
 
 export const LIST_PRACTICES_UNREADABLE = 'The practice list could not be read.'
 
-const PRACTICES = bearerRoutePath(ASSISTANT_BEARER_READ_ROUTES[3])
+const PRACTICES = bearerRoutePath(GET_OPS_SCOPE_PRACTICES_ROUTE)
 
 function projectPractices(
   body: unknown,

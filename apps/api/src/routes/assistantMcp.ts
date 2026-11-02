@@ -6,6 +6,8 @@ import { getApiPublicBaseUrl, getAssistantOauthRedirectAllowlist } from '../conf
 import type { AssistantBearerAuthenticator } from '../middleware/assistantBearer'
 import { PROBLEM_TYPES, sendProblem } from '../middleware/problemJson'
 import { chargeMcpPost } from '../mcp/mcpRateCharge'
+import { mcpAuditDetailFields, type McpAuditDetails } from '../mcp/mcpToolContract'
+import { toolResult } from '../mcp/mcpToolResult'
 import {
   CROSS_ORG_DENIED_TOOL_BODY,
   findMcpTool,
@@ -104,18 +106,6 @@ function negotiateProtocol(requested: unknown): string {
 
 function rpcError(id: string | number | null, code: number, message: string) {
   return { jsonrpc: '2.0' as const, id, error: { code, message } }
-}
-
-function toolResult(id: string | number | null, body: unknown, isError: boolean) {
-  return {
-    jsonrpc: '2.0' as const,
-    id,
-    result: {
-      content: [{ type: 'text', text: JSON.stringify(body) }],
-      structuredContent: body,
-      isError,
-    },
-  }
 }
 
 function requestId(message: { id?: string | number | null }): string | number | null {
@@ -220,6 +210,7 @@ async function recordToolAudit(
   toolName: string,
   principal: Principal,
   result?: 'error' | 'denied',
+  audit?: McpAuditDetails,
 ): Promise<void> {
   const authn = req.principal?.authn?.method === 'assistant_bearer' ? req.principal.authn : null
   await req.audit!.log(
@@ -233,6 +224,7 @@ async function recordToolAudit(
         grantSlug: authn?.grantSlug ?? '',
         mcpTool: toolName,
         effectiveOrgSlug: principal.effectiveOrgSlug,
+        ...mcpAuditDetailFields(audit),
         ...(result != null ? { result } : {}),
       },
     },
@@ -255,17 +247,17 @@ async function finishTool(
   }
   if (outcome.kind === 'denied') {
     if (auditablePrincipal(outcome.principal)) {
-      await recordToolAudit(req, toolName, outcome.principal, 'denied')
+      await recordToolAudit(req, toolName, outcome.principal, 'denied', outcome.audit)
     }
     return { kind: 'reply', body: toolResult(id, CROSS_ORG_DENIED_TOOL_BODY, true) }
   }
   if (outcome.kind === 'failed') {
     if (auditablePrincipal(outcome.principal)) {
-      await recordToolAudit(req, toolName, outcome.principal, 'error')
+      await recordToolAudit(req, toolName, outcome.principal, 'error', outcome.audit)
     }
     return { kind: 'reply', body: toolResult(id, outcome.body, true) }
   }
-  await recordToolAudit(req, toolName, outcome.principal)
+  await recordToolAudit(req, toolName, outcome.principal, undefined, outcome.audit)
   return { kind: 'reply', body: toolResult(id, outcome.body, false) }
 }
 
