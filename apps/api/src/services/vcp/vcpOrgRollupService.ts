@@ -1,8 +1,7 @@
-import { In, IsNull, type DataSource } from 'typeorm'
-import { HIERARCHICAL_CONTEXTS, isPracticeOrgTypeCode } from '@quiver/types'
+import { IsNull, type DataSource } from 'typeorm'
+import { isPracticeOrgTypeCode } from '@quiver/types'
 import { Org } from '../../entities/Org'
-import { OrgRelationship } from '../../entities/OrgRelationship'
-import { ORG_NETWORK_MAX_DEPTH } from '../orgNetwork/orgNetworkService'
+import { collectDownwardPractices } from '../operational/resolveOpsScope'
 
 export type PracticeOrgRollup = {
   orgIds: number[]
@@ -13,8 +12,7 @@ export class VcpOrgRollupService {
   constructor(private readonly dataSource: DataSource) {}
 
   async resolvePracticeOrgs(focusOrgId: number): Promise<PracticeOrgRollup> {
-    const orgRepo = this.dataSource.getRepository(Org)
-    const focusOrg = await orgRepo.findOne({
+    const focusOrg = await this.dataSource.getRepository(Org).findOne({
       where: { id: focusOrgId, deactivatedAt: IsNull() },
     })
     if (focusOrg == null) {
@@ -25,42 +23,11 @@ export class VcpOrgRollupService {
       return { orgIds: [focusOrg.id], orgSlugs: [focusOrg.slug] }
     }
 
-    const relRepo = this.dataSource.getRepository(OrgRelationship)
-    const allRels = await relRepo.find({ where: { deactivatedAt: IsNull() }, order: { id: 'ASC' } })
-    const hierarchicalRels = allRels.filter((r) => HIERARCHICAL_CONTEXTS.has(r.context))
-
-    const visitedOrgIds = new Set<number>([focusOrg.id])
-    let frontier = new Set<number>([focusOrg.id])
-
-    for (let d = 0; d < ORG_NETWORK_MAX_DEPTH && frontier.size > 0; d++) {
-      const nextFrontier = new Set<number>()
-      for (const rel of hierarchicalRels) {
-        for (const orgId of frontier) {
-          let neighbor: number | null = null
-          if (rel.sourceOrgId === orgId) {
-            neighbor = rel.targetOrgId
-          } else if (rel.targetOrgId === orgId) {
-            neighbor = rel.sourceOrgId
-          }
-          if (neighbor == null || visitedOrgIds.has(neighbor)) {
-            continue
-          }
-          visitedOrgIds.add(neighbor)
-          nextFrontier.add(neighbor)
-        }
-      }
-      frontier = nextFrontier
-    }
-
-    const orgs = await orgRepo.find({
-      where: { id: In([...visitedOrgIds]), deactivatedAt: IsNull() },
-      order: { id: 'ASC' },
-    })
-
-    const practiceOrgs = orgs.filter((o) => isPracticeOrgTypeCode(o.type))
+    const practices = await collectDownwardPractices(this.dataSource, focusOrgId, 0)
+    const sorted = [...practices].sort((a, b) => a.id - b.id)
     return {
-      orgIds: practiceOrgs.map((o) => o.id),
-      orgSlugs: practiceOrgs.map((o) => o.slug),
+      orgIds: sorted.map((practice) => practice.id),
+      orgSlugs: sorted.map((practice) => practice.slug),
     }
   }
 }

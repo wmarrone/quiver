@@ -9,9 +9,9 @@ import type {
 import { Org } from '../../entities/Org'
 import { OrgRelationship } from '../../entities/OrgRelationship'
 import { CrossOrgAccessResolver } from '../authz/CrossOrgAccessResolver'
+import { ORG_NETWORK_MAX_DEPTH } from '../orgs/orgNetworkDepth'
 
-/** Matches CrossOrgAccessResolver bounded BFS depth. */
-export const ORG_NETWORK_MAX_DEPTH = 5
+export { ORG_NETWORK_MAX_DEPTH }
 
 function orgToResponse(o: Org): OrgResponse {
   return {

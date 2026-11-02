@@ -4,16 +4,16 @@ overview: Fix QVR-116 on feature/qvr-111-kpi-history-table, in this working tree
 todos:
   - id: share-walker
     content: Export collectDownwardPractices, share ORG_NETWORK_MAX_DEPTH with the ops walkers, and point resolvePracticeOrgs at that walker (practice focus and deactivated focus unchanged).
-    status: pending
+    status: completed
   - id: unit-red-then-green
     content: Replace the canned rollup mock with a fake whose Org findOne matches the walker (by id, active only). Before the walker change, AC1, AC1b, AC2, AC2b, and AC7 fail; AC1c, AC1d, and AC3 pass and must still pass after.
-    status: pending
+    status: completed
   - id: mysql-callers
     content: Add tests/integration/financial/practiceRollupScope.test.ts. Cover the helper, all ten financial routes, planner location/unit/tag 404s, R1 and N worklists, N's month-to-date total, the allowed worklist audit, and the AC7 empty 200 as S. The API integration tests job must run the file.
-    status: pending
+    status: completed
   - id: docs
     content: Update the planner membership doc, ADR 0006, and the month-to-date architecture sentence; rename the undirected-rollup test; run pnpm updocs.
-    status: pending
+    status: completed
 isProject: false
 ---
 

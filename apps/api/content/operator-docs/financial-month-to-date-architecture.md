@@ -98,7 +98,7 @@ The sidebar omits Triage worklists when `canAccessPhi === false` (investors keep
 
 ## Rollup and scoped access
 
-Reuse `resolvePracticeOrgs` and `UNATTRIBUTED_LOCATION_ID = 0`. Unattributed is a visible bucket on an unrestricted practice read because `cdr_invoice.location_id` is often null.
+Reuse `resolvePracticeOrgs` and `UNATTRIBUTED_LOCATION_ID = 0`. The helper walks forward along active portfolio and holding edges only. Unattributed is a visible bucket on an unrestricted practice read because `cdr_invoice.location_id` is often null.
 
 Non-clinical operating-unit grants prune location slices **before** money is folded, same as VCP planner actuals. A unit-scoped caller’s practice total is the sum of granted locations only. Unattributed is omitted unless location `0` is in the requested set. This is a money surface, so it prunes; clinical charts stay practice-wide for a unit-scoped provider.
 

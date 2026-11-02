@@ -464,7 +464,7 @@ describe('VcpPlanService createFromBreakout', () => {
     ).toBe(true)
   })
 
-  it('skips undirected-rollup orphan leaves instead of 403ing', async () => {
+  it('skips breakout leaves outside operational scope instead of 403ing', async () => {
     const networkId = 10
     const practiceId = 42
     const orphanId = 99
