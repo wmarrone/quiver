@@ -1581,6 +1581,8 @@ describeDb('integration: assistant MCP over createApp', () => {
         'list_practices',
         'list_definitions',
         'get_definition',
+        'list_iwms_records',
+        'get_iwms_record',
       ])
       expect(tools[0]?.inputSchema.properties?.practiceSlug).toEqual(expect.any(Object))
       expect(tools[0]?.description).toContain('networks and stakeholders')
@@ -1595,6 +1597,7 @@ describeDb('integration: assistant MCP over createApp', () => {
         toolCall(31, 'list_definitions', { kind: 'kpi', surface: 'vcp', query: 'close' }),
       )
       expect(listed.status).toBe(200)
+      expect(listed.body.result.content).toEqual([])
       expect(listed.body.result.isError).toBe(false)
       const definitions = listed.body.result.structuredContent.definitions as { id: string }[]
       expect(definitions.some((item) => item.id === 'vcp.close-rate')).toBe(true)
@@ -1614,6 +1617,7 @@ describeDb('integration: assistant MCP over createApp', () => {
       const homeTool = await call(toolCall(2, 'get_practice', {}))
       expect(homeTool.status).toBe(200)
       expect(homeTool.body.result.isError).toBe(false)
+      expect(homeTool.body.result.content).toEqual([])
       expect(homeTool.body.result.structuredContent.practice).toEqual(
         asTool(cookieHome.status, cookieHome.body),
       )
@@ -1672,6 +1676,7 @@ describeDb('integration: assistant MCP over createApp', () => {
       for (const denied of [unknown, blocked, platformSlug]) {
         expect(denied.status).toBe(200)
         expect(denied.body.result.isError).toBe(true)
+        expect(denied.body.result.content).toEqual([])
         expect(denied.body.result.structuredContent).toEqual(deniedBody)
         expect(Object.keys(denied.body.result.structuredContent as object).sort()).toEqual([
           'status',
@@ -1734,7 +1739,7 @@ describeDb('integration: assistant MCP over createApp', () => {
       expect(mixed.body[0].result.isError).toBe(false)
       expect(mixed.body[0].result.structuredContent.practice).toEqual(cookieMember.body)
       expect(mixed.body[1].result).toEqual({
-        content: [{ type: 'text', text: JSON.stringify(deniedBody) }],
+        content: [],
         structuredContent: deniedBody,
         isError: true,
       })
@@ -1770,6 +1775,7 @@ describeDb('integration: assistant MCP over createApp', () => {
       expect(cookieList.status).toBe(200)
       const listTool = await call(toolCall(13, 'list_practices', {}))
       expect(listTool.body.result.isError).toBe(false)
+      expect(listTool.body.result.content).toEqual([])
       expect(listTool.body.result.structuredContent).toEqual(project(cookieList.body))
       expect(Object.keys(listTool.body.result.structuredContent.practices[0] ?? {}).sort()).toEqual(
         ['id', 'name', 'slug'],
