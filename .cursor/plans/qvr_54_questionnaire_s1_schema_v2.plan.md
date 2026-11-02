@@ -81,7 +81,7 @@ None. Q1 (title), Q2 (`stub-consulting`), Q3 (QVR-94), and Q4 (prod migration) a
 
 ## Blackhat's classification answer
 
-No sanitize classification change. `workflow_response.answers` is nulled whole as PHI, and `workflow_definition` passes whole (`classification-map.yaml:7932-7951`). This build does not edit `classification-map.yaml`. An edit would change the map's hash and force Mark to re-sign the expert determination. The stale `questionId` and `termQuestionIds` entries at `:1045-1068` are cleaned up on a follow-up card (LeBron filing) after D17 runs on prod, and that card is signed by Mark.
+No sanitize classification change. `workflow_response.answers` is nulled whole as PHI, and `workflow_definition` passes whole (`classification-map.yaml:7932-7951`). This build does not edit `classification-map.yaml`. An edit would change the map's hash and force Mark to re-sign the expert determination. The stale `questionId` and `termQuestionIds` entries at `:1045-1068` are cleaned up on QVR-149 (blocked by QVR-54) after D17 runs on prod, and that card is signed by Mark.
 
 ## Left to a human
 
@@ -404,7 +404,7 @@ Say that there is one schema, `schemaVersion` 1, addressed by dot paths. showIf 
 
 Also update `docs/guest-workflow-platform.md:56`, which still says both stub slugs use a placeholder schema. That page is on the operator-docs manifest. Run `pnpm updocs` after both doc edits. Do not link this plan, `AGENTS.md`, or `.cursor/` from either page.
 
-Do not edit `infra/ops/sanitize/classification-map.yaml`. `workflow_response.answers` is nulled whole as PHI, and `workflow_definition` passes whole (`:7932-7951`). The stale `questionId` and `termQuestionIds` paths at `:1045-1068` are a follow-up card (LeBron filing), after D17 runs on prod, signed by Mark.
+Do not edit `infra/ops/sanitize/classification-map.yaml`. `workflow_response.answers` is nulled whole as PHI, and `workflow_definition` passes whole (`:7932-7951`). The stale `questionId` and `termQuestionIds` paths at `:1045-1068` are QVR-149 (blocked by QVR-54), after D17 runs on prod, signed by Mark.
 
 Do not edit `docs/identity-and-auth-architecture.md` or `docs/identity-and-auth-operations.md` for this slice. There is no new env var and no new platform setting.
 
@@ -420,4 +420,4 @@ Do not edit `docs/identity-and-auth-architecture.md` or `docs/identity-and-auth-
 
 ## Out of scope
 
-New item types (S2+). Prefill (QVR-50) and Care Report mapping, beyond calling `addressablePaths` later. Editing slug renderers. Merging `isEmpty` with `answered` (S0 follow-up). Publishing THI, DHI, or Mini-Cog. Rewriting stored answers. A second schema version. A platform setting or env flag for this format. Terraform, IAM, and task environment values. Editing `classification-map.yaml` in this slice. That cleanup is a follow-up card (LeBron filing) after D17 runs on prod, signed by Mark.
+New item types (S2+). Prefill (QVR-50) and Care Report mapping, beyond calling `addressablePaths` later. Editing slug renderers. Merging `isEmpty` with `answered` (S0 follow-up). Publishing THI, DHI, or Mini-Cog. Rewriting stored answers. A second schema version. A platform setting or env flag for this format. Terraform, IAM, and task environment values. Editing `classification-map.yaml` in this slice. That cleanup is QVR-149 (blocked by QVR-54) after D17 runs on prod, signed by Mark.
