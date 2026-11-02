@@ -4,7 +4,11 @@
 # Digest pin is an operator step when this image is pushed (R8.6).
 # Do not pin a digest in this file.
 
-FROM node:24-bookworm-slim AS pruner
+# The pruner and build stages produce only JavaScript (no native addons in the prod
+# dependency closure), so they run on the builder's own architecture. That avoids Node
+# crashing under QEMU when an ARM machine builds the linux/amd64 image. Only the runtime
+# stage below is the target platform.
+FROM --platform=$BUILDPLATFORM node:24-bookworm-slim AS pruner
 RUN corepack enable && corepack prepare pnpm@11.1.1 --activate
 WORKDIR /app
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml turbo.json ./
@@ -15,7 +19,7 @@ ENV CI=true
 RUN pnpm install --frozen-lockfile --ignore-scripts
 RUN pnpm exec turbo prune @quiver/sanitize --docker
 
-FROM node:24-bookworm-slim AS build
+FROM --platform=$BUILDPLATFORM node:24-bookworm-slim AS build
 RUN corepack enable && corepack prepare pnpm@11.1.1 --activate
 WORKDIR /app
 ENV CI=true
