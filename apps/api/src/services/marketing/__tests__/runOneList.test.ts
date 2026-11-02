@@ -3,22 +3,22 @@ import request from 'supertest'
 import type { DataSource, FindManyOptions, ObjectLiteral } from 'typeorm'
 import { FindOperator } from 'typeorm'
 import { describe, expect, it, vi } from 'vitest'
-import { CdrPatient } from '../../entities/CdrPatient'
-import { MarketingSupportList } from '../../entities/MarketingSupportList'
-import { MarketingSupportListDelivery } from '../../entities/MarketingSupportListDelivery'
-import { MarketingSupportListDownloadGrant } from '../../entities/MarketingSupportListDownloadGrant'
-import { MarketingSupportListMembership } from '../../entities/MarketingSupportListMembership'
-import { MarketingSupportListRun } from '../../entities/MarketingSupportListRun'
-import type { EncryptedFieldService } from '../../services/crypto/EncryptedFieldService'
-import type * as ResolveEffectiveFeaturesModule from '../../services/featureAccess/resolveEffectiveFeatures'
-import { testPrincipal } from '../../__tests__/testPrincipal'
-import { createMarketingRouter } from '../marketing'
+import { CdrPatient } from '../../../entities/CdrPatient'
+import { MarketingSupportList } from '../../../entities/MarketingSupportList'
+import { MarketingSupportListDelivery } from '../../../entities/MarketingSupportListDelivery'
+import { MarketingSupportListDownloadGrant } from '../../../entities/MarketingSupportListDownloadGrant'
+import { MarketingSupportListMembership } from '../../../entities/MarketingSupportListMembership'
+import { MarketingSupportListRun } from '../../../entities/MarketingSupportListRun'
+import { testPrincipal } from '../../../__tests__/testPrincipal'
+import { createMarketingRouter } from '../../../routes/marketing'
+import type { EncryptedFieldService } from '../../crypto/EncryptedFieldService'
+import type * as ResolveEffectiveFeaturesModule from '../../featureAccess/resolveEffectiveFeatures'
 
 const mockResolve = vi.hoisted(() => vi.fn())
 
-vi.mock('../../services/featureAccess/resolveEffectiveFeatures', async () => {
+vi.mock('../../featureAccess/resolveEffectiveFeatures', async () => {
   const actual = await vi.importActual<typeof ResolveEffectiveFeaturesModule>(
-    '../../services/featureAccess/resolveEffectiveFeatures',
+    '../../featureAccess/resolveEffectiveFeatures',
   )
   return {
     ...actual,
