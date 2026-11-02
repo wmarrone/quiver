@@ -78,7 +78,7 @@ export type OrgCreationScenario = {
 const MEMBER_PRACTICE_SLOT: RelatedOrgSlot = {
   role: 'member_practice',
   label: 'Member practices',
-  hint: 'Each EHR instance is its own practice. Create operating units on each member after locations exist — a unit cannot span two EHRs.',
+  hint: 'Each EHR instance is its own practice. If you use operating units, each one belongs to a single member practice and cannot span two EHRs.',
   multiplicity: 'many',
   allowedTypeKeys: ['aud_practice', 'ent_practice'],
 }
@@ -130,7 +130,7 @@ export const ORG_CREATION_SCENARIOS: readonly OrgCreationScenario[] = [
       'Bind EHR system / practice id when ready.',
       'Invite clinic staff.',
       'Attach a parent later from that network or practice group’s Overview.',
-      'Slice locations with operating units (exclusive, can grant access) or location tags (overlapping filters). Do not create a child Network for region or brand.',
+      'Slices inside one practice can use operating units (exclusive, and can grant access) or location tags (overlapping filters). Neither is required. Do not create a child Network for region or brand.',
     ],
     useWhen: 'One practice that delivers care, holds PHI, and maps to a single EHR connection.',
     dontUseWhen:
@@ -151,7 +151,7 @@ export const ORG_CREATION_SCENARIOS: readonly OrgCreationScenario[] = [
       'Create each EHR instance as its own Aud/ENT practice org, or add members below.',
       'Put owners / managers on this Network (not only on one practice).',
       'Attach a parent later from that ownership network’s Overview.',
-      'Create operating units on each member practice after locations exist. A unit cannot span two EHR practices; “Riverton on Suno and CounselEAR” is two units today (or tags for filter-only). Group owners on the Network see every member’s units.',
+      'If you use operating units, each one belongs to a single member practice and cannot span two EHR practices. "Riverton on Suno and CounselEAR" is two units (or use location tags for a filter only). Group owners on the Network see every member’s units.',
     ],
     useWhen:
       'One real-world practice business runs on more than one EHR vendor or instance and should be administered as one.',
@@ -173,19 +173,20 @@ export const ORG_CREATION_SCENARIOS: readonly OrgCreationScenario[] = [
     followUps: [
       'Use Holding only when the child is another Network of practices that needs its own home org.',
       'Use Portfolio for Network → practice ownership.',
-      'Prefer operating units and location tags for region, brand, or prior-ownership slices inside one practice.',
+      'Region, brand, or prior-ownership slices inside one practice can use operating units or location tags. Operating units are optional.',
     ],
     useWhen:
       'Grouping separate practice orgs for ownership or governance, or giving someone a home org that only reaches those practices.',
     dontUseWhen:
-      'You only need region, brand, or prior-ownership slices inside one practice — create the practice (or practice group), then use operating units (exclusive hierarchy + unit-manager grants) or location tags (overlapping reporting filters). Do not add Holding children for that.',
+      'You only need region, brand, or prior-ownership slices inside one practice. Create the practice (or practice group). Operating units (exclusive, and can grant access) and location tags (overlapping filters) are both optional. Do not add Holding children for that.',
     relatedSlots: [OWNED_PRACTICE_SLOT, OWNED_GROUP_SLOT],
   },
   {
     id: 'investor',
     section: 'financial_visibility',
     title: 'Investor / PE fund',
-    summary: 'Read-only financial visibility via Stakeholder edges. No clinical access, no practice management.',
+    summary:
+      'Read-only financial visibility via Stakeholder edges. No clinical access, no practice management.',
     interaction:
       'Investor users stay in this org. Stakeholder paths are read-only and never grant PHI.',
     allowedTypeKeys: ['investor'],
@@ -195,7 +196,8 @@ export const ORG_CREATION_SCENARIOS: readonly OrgCreationScenario[] = [
       'Expect no clinical / PHI tools and no IWMS writes on Stakeholder-only paths.',
     ],
     useWhen: 'A fund needs financial rollup visibility without operating clinics.',
-    dontUseWhen: 'Expecting write admin, operational management, or clinical access through Stakeholder.',
+    dontUseWhen:
+      'Expecting write admin, operational management, or clinical access through Stakeholder.',
     relatedSlots: [STAKEHOLDER_TARGET_SLOT],
   },
   {
@@ -291,7 +293,9 @@ export function recommendedTypeCode(scenario: OrgCreationScenario): number | nul
   return ORG_TYPE_BY_KEY.get(scenario.recommendedTypeKey)?.code ?? null
 }
 
-export function scenariosInSection(sectionId: OrgCreationSectionId): readonly OrgCreationScenario[] {
+export function scenariosInSection(
+  sectionId: OrgCreationSectionId,
+): readonly OrgCreationScenario[] {
   return ORG_CREATION_SCENARIOS.filter((s) => s.section === sectionId)
 }
 

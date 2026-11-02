@@ -30,9 +30,7 @@ describe('operatingUnitHelpVariant', () => {
   })
 
   it('treats a regular Network as portfolio', () => {
-    expect(operatingUnitHelpVariant({ isPracticeGroup: false, orgType: NETWORK })).toBe(
-      'portfolio',
-    )
+    expect(operatingUnitHelpVariant({ isPracticeGroup: false, orgType: NETWORK })).toBe('portfolio')
   })
 })
 
@@ -43,7 +41,8 @@ describe('OperatingUnitsHelpDialog', () => {
     await user.click(screen.getByRole('button', { name: 'Help: Operating units' }))
     expect(await screen.findByRole('heading', { name: 'Operating units' })).toBeInTheDocument()
     expect(screen.getByText(/for example a region or brand/i)).toBeInTheDocument()
-    expect(screen.getByText(/Needs operating unit/i)).toBeInTheDocument()
+    expect(screen.queryByText(/needs operating unit/i)).toBeNull()
+    expect(screen.queryByText(/yet/i)).toBeNull()
     expect(screen.queryByTestId('ou-help-diagram')).not.toBeInTheDocument()
     expect(screen.queryByText(/This practice group/i)).not.toBeInTheDocument()
     expect(screen.queryByRole('link', { name: 'Read the full guide' })).not.toBeInTheDocument()
@@ -54,6 +53,8 @@ describe('OperatingUnitsHelpDialog', () => {
     renderHelp({ variant: 'portfolio' })
     await user.click(screen.getByRole('button', { name: 'Help: Operating units' }))
     expect(await screen.findByText(/across owned practices/i)).toBeInTheDocument()
+    expect(screen.getByText(/may or may not belong to a unit/i)).toBeInTheDocument()
+    expect(screen.queryByText(/yet/i)).toBeNull()
     expect(screen.queryByTestId('ou-help-diagram')).not.toBeInTheDocument()
     expect(screen.queryByText(/This practice group/i)).not.toBeInTheDocument()
   })
@@ -65,6 +66,10 @@ describe('OperatingUnitsHelpDialog', () => {
     expect(await screen.findByTestId('ou-help-diagram')).toBeInTheDocument()
     expect(screen.getByText('Riverton')).toBeInTheDocument()
     expect(screen.getByText(/This practice group/i)).toBeInTheDocument()
+    expect(screen.getByText(/\(preferred\)/)).toBeInTheDocument()
+    expect(screen.getByText(/may or may not belong to a unit/i)).toBeInTheDocument()
+    expect(screen.queryByText(/does not have a unit yet/i)).toBeNull()
+    expect(screen.queryByText(/yet/i)).toBeNull()
     const guide = screen.getByRole('link', { name: 'Read the full guide' })
     expect(guide).toHaveAttribute(
       'href',

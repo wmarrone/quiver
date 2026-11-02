@@ -24,3 +24,4 @@ docs
 tests
 *.md
 !README.md
+!infra/ops/sanitize/census/PROVENANCE.md
