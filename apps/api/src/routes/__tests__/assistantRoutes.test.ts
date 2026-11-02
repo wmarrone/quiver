@@ -11,7 +11,7 @@ import {
 import { MemoryAssistantUnitOfWork } from '../../__tests__/support/memoryAssistantStore'
 import { pkceS256Challenge } from '../../services/assistant/assistantCrypto'
 import { createAssistantAuthRouter } from '../assistantAuth'
-import { createAssistantMcpRouter } from '../assistantMcp'
+import { createAssistantMcpRouter, MCP_PROTOCOL_VERSIONS } from '../assistantMcp'
 import { createAssistantOauthRouter } from '../assistantOauthToken'
 
 vi.mock('../../services/audit/AuditLogWriter', () => ({
@@ -558,7 +558,8 @@ describe('POST /mcp audit', () => {
         params: { protocolVersion: '2025-03-26' },
       })
     expect(init.status).toBe(200)
-    expect(init.body.result.protocolVersion).toBe('2025-03-26')
+    expect(MCP_PROTOCOL_VERSIONS).toEqual(['2025-06-18'])
+    expect(init.body.result.protocolVersion).toBe('2025-06-18')
     const latest = await request(app)
       .post('/mcp')
       .set('Authorization', 'Bearer good')
@@ -844,7 +845,7 @@ describe('POST /mcp audit', () => {
         params: { name: 'list_iwms_records', arguments: { resource: 'contact' } },
       })
     expect(iwmsBlew.body.result.structuredContent.error).toBe('The IWMS list did not finish.')
-    expect(iwmsBlew.body.result.content).toBeUndefined()
+    expect(iwmsBlew.body.result.content).toEqual([])
     expect(thrownAudits).not.toContain('assistant.mcp')
 
     const unauthorized = express()

@@ -20,7 +20,7 @@ import type { AssistantLimiter } from '../services/assistant/assistantLimiter'
 import type { Principal } from '../types/principal'
 import { clientIpFromRequest } from '../util/request'
 
-export const MCP_PROTOCOL_VERSIONS = ['2025-03-26', '2025-06-18'] as const
+export const MCP_PROTOCOL_VERSIONS = ['2025-06-18'] as const
 export const MCP_LATEST_PROTOCOL = '2025-06-18'
 export const MCP_MAX_BATCH = 10
 

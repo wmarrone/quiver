@@ -2,14 +2,15 @@
 export const TOOL_RESULT_SIZE_ID = '0'.repeat(64)
 
 /**
- * Tool payload lives only in `structuredContent`. There is no second JSON copy
- * in `content`.
+ * Tool payload lives only in `structuredContent`. `content` is an empty array,
+ * not a JSON copy of that payload.
  */
 export function toolResult(id: string | number | null, body: unknown, isError: boolean) {
   return {
     jsonrpc: '2.0' as const,
     id,
     result: {
+      content: [] as [],
       structuredContent: body,
       isError,
     },

@@ -399,7 +399,7 @@ describeDb('integration: IWMS assistant reads', () => {
         truncated: false,
         hint: null,
       })
-      expect(tool.body.result.content).toBeUndefined()
+      expect(tool.body.result.content).toEqual([])
     }
     const gets = [
       'location',
