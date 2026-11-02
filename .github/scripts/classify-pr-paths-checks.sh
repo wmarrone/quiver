@@ -41,7 +41,7 @@ check_heavy_steps_unskippable() {
       --arg heavy_if "$heavy_if" \
       '
       def problems:
-        ["validate", "integration", "migration-lint", "terraform-check"][] as $job
+        ["validate", "integration", "migration-lint", "terraform-check", "sanitize-integration", "terraform-check-security-audit"][] as $job
         | .jobs[$job] as $spec
         | ($spec.if // "") as $jif
         | if ($jif != $fast_if and $jif != $always_if) then
