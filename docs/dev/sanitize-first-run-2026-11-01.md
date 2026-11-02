@@ -50,6 +50,10 @@ The real-schema test seeds synthetic rows on a freshly migrated schema and empti
 - [ ] The first full run finished its post-sanitize checks with no failure on the rows the migrations insert.
 - [ ] A spot check of the restored pack shows those rows carry no value from production that the classification map is meant to replace.
 
+## Exceptions
+
+- **Clone TTL extended on the first full run.** The full run was still in the remap phase after about 45 minutes, and the hourly reaper would have deleted the clone shortly after its two-hour time to live, before the dump could finish. At 6:50 PM local the operator, using the HIPAA workload admin session rather than the sanitize operator role, moved the `quiver:ttl` tag on that one clone cluster forward by two hours. No other resource was changed. The sanitize roles cannot change this tag, which is why the admin session was used. Follow-up: the surrogate and remap phases took far longer on a copy-on-write clone than the probes suggested. Make the time to live a setting, or a lease the running task renews, before the next run.
+
 ## Sign-off
 
 | Role            | Name | Date |
