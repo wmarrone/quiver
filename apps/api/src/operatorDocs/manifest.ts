@@ -170,6 +170,12 @@ export const OPERATOR_DOCS_MANIFEST: readonly OperatorDocManifestEntry[] = [
     group: 'operations',
   },
   {
+    slug: 'sanitized-data-operations',
+    title: 'Sanitized data — operations',
+    sourceFile: 'sanitized-data-operations.md',
+    group: 'operations',
+  },
+  {
     slug: 'operational-documents-storage',
     title: 'Operational documents storage',
     sourceFile: 'operational-documents-storage.md',
