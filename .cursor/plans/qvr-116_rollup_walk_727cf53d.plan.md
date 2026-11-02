@@ -1,6 +1,6 @@
 ---
 name: QVR-116 rollup walk
-overview: Fix QVR-116 on its own branch from master by making the shared practice rollup follow the existing forward portfolio/holding walker. Merge that before rebasing QVR-111. QVR-111 KPI work stays untouched.
+overview: Fix QVR-116 on feature/qvr-111-kpi-history-table, in this working tree, by making the shared practice rollup follow the existing forward portfolio/holding walker. QVR-111 KPI history code waits until this helper change is in the tree.
 todos:
   - id: share-walker
     content: Export collectDownwardPractices, share ORG_NETWORK_MAX_DEPTH with the ops walkers, and point resolvePracticeOrgs at that walker (practice focus and deactivated focus unchanged).
@@ -23,9 +23,9 @@ Card: [QVR-116](https://linear.app/arrow-audiology/issue/QVR-116). Status **Plan
 
 ## Branch
 
-QVR-116 gets its own branch and PR from master and merges first, then QVR-111 is rebased onto it.
+QVR-116 is implemented on `feature/qvr-111-kpi-history-table`, in this working tree, before any QVR-111 KPI history code.
 
-Do not implement this on `feature/qvr-111-kpi-history-table`. The branch from current `master` uses Linear’s name `mark/qvr-116-security-high-practice-rollup-walks-org-links-both-ways-so`. One implementation pull request, this card only, when Mark asks for it. There is no `(plan only)` pull request: the card is `human:plan` / `human:dev`, and this plan stays in the workspace. The change on `master` is attributable to QVR-116. QVR-111’s build does not start until that merge is the base commit. Do not add a second membership path inside QVR-111, and do not start KPI history here. The same delivery sentence is in the QVR-111 plan.
+Mark overruled the separate-branch delivery (Bob B1-116p and Blackhat). Do not create `mark/qvr-116-security-high-practice-rollup-walks-org-links-both-ways-so`. There is no `(plan only)` pull request. Do not open an implementation pull request unless Mark asks. The helper change is attributable to QVR-116 even though it shares this branch. Do not add a second membership path inside KPI history, and do not start that KPI work in this change. The same delivery sentence is in the QVR-111 plan.
 
 ## What is wrong
 
