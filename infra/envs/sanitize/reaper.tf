@@ -91,7 +91,7 @@ resource "aws_scheduler_schedule" "reaper" {
   description                  = "Delete sanitize clones whose TTL tag is past."
   schedule_expression          = "rate(15 minutes)"
   schedule_expression_timezone = "UTC"
-  state                        = "ENABLED"
+  state                        = var.reaper_schedule_state
 
   flexible_time_window {
     mode = "OFF"
