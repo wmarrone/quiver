@@ -1,7 +1,7 @@
 import cookieParser from 'cookie-parser'
 import express from 'express'
 import session from 'express-session'
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import request from 'supertest'
 import { STUB_WORKFLOW_DEFINITION_SLUGS } from '@quiver/types'
 import { AppDataSource } from '../../db/data-source'
@@ -208,9 +208,17 @@ describeOrSkip('guest workflow platform', () => {
   let agent: ReturnType<typeof request.agent>
 
   beforeEach(async () => {
+    // Grant responses include the magic-link URL only when QUIVER_ENV is dev or test.
+    // CI does not set it. The guest cookie must not be Secure, or supertest drops it.
+    vi.stubEnv('QUIVER_ENV', 'test')
+    vi.stubEnv('SESSION_COOKIE_SECURE', 'false')
     await AppDataSource.query(
       "DELETE FROM `rate_limit_hit` WHERE `limit_key` LIKE 'guest-claim:%' OR `limit_key` LIKE 'guest-verify:%'",
     )
+  })
+
+  afterEach(() => {
+    vi.unstubAllEnvs()
   })
 
   beforeAll(async () => {
