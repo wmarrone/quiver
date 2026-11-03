@@ -1,7 +1,7 @@
 import cookieParser from 'cookie-parser'
 import express from 'express'
 import session from 'express-session'
-import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import request from 'supertest'
 import { STUB_WORKFLOW_DEFINITION_SLUGS } from '@quiver/types'
 import { AppDataSource } from '../../db/data-source'
@@ -207,6 +207,12 @@ describeOrSkip('guest workflow platform', () => {
   let principal: Principal
   let agent: ReturnType<typeof request.agent>
 
+  beforeEach(async () => {
+    await AppDataSource.query(
+      "DELETE FROM `rate_limit_hit` WHERE `limit_key` LIKE 'guest-claim:%' OR `limit_key` LIKE 'guest-verify:%'",
+    )
+  })
+
   beforeAll(async () => {
     if (!AppDataSource.isInitialized) {
       await AppDataSource.initialize()
@@ -237,10 +243,7 @@ describeOrSkip('guest workflow platform', () => {
     const item = await guestAgent.get(`/guest/items/${itemId}`).expect(200)
     expect(item.body.definition.slug).toBe(STUB_WORKFLOW_DEFINITION_SLUGS.consulting)
 
-    await guestAgent
-      .put(`/guest/items/${itemId}/response`)
-      .send({ answers: { q1: 'answer' } })
-      .expect(200)
+    await guestAgent.put(`/guest/items/${itemId}/response`).send({ answers: {} }).expect(200)
 
     const submit = await guestAgent.post(`/guest/items/${itemId}/submit`).expect(200)
     expect(submit.body.packetComplete).toBe(true)

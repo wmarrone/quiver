@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { pathForQuestionId, type AnswerPath } from '../answerPath.js'
 import { formatDefaultAnswer } from './formatDefaultAnswer.js'
 import { isAnswerValueEmpty } from './isAnswerValueEmpty.js'
 import { questionBaseSchema } from './shared.js'
@@ -11,12 +12,11 @@ export const definitionSchema = questionBaseSchema.extend({
 
 export type FreeTextQuestion = z.infer<typeof definitionSchema>
 
+const FREE_TEXT_DEFAULT_MAX = 4000
+
 export function answerSchema(def: FreeTextQuestion): z.ZodTypeAny {
-  let s = z.string()
-  if (def.maxLength != null) {
-    s = s.max(def.maxLength)
-  }
-  return s
+  const limit = def.maxLength ?? FREE_TEXT_DEFAULT_MAX
+  return z.string().max(limit, 'Answer is too long')
 }
 
 export function isEmpty(_def: FreeTextQuestion, answer: unknown): boolean {
@@ -25,6 +25,10 @@ export function isEmpty(_def: FreeTextQuestion, answer: unknown): boolean {
 
 export function prune<T>(_def: FreeTextQuestion, answer: T): T {
   return answer
+}
+
+export function addressablePaths(def: FreeTextQuestion): readonly AnswerPath[] {
+  return pathForQuestionId(def.id)
 }
 
 export function formatAnswer(_def: FreeTextQuestion, answer: unknown): string {

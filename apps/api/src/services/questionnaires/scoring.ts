@@ -7,15 +7,12 @@ import type {
   ScoringProvenance,
   StoredScore,
 } from '@quiver/types'
-import {
-  parseQuestionnaireSchema,
-  validateQuestionnaireAnswers,
-  isLegacyStubSchema,
-} from '@quiver/types'
+import { parseQuestionnaireSchema, validateQuestionnaireAnswers } from '@quiver/types'
 
 export type ResponseValidationError = {
   questionId: string
   message: string
+  count?: number
 }
 
 export function validateResponseForSubmit(
@@ -24,17 +21,6 @@ export function validateResponseForSubmit(
 ):
   | { ok: true; schema: QuestionnaireSchema; answers: QuestionnaireAnswers }
   | { ok: false; errors: ResponseValidationError[] } {
-  if (isLegacyStubSchema(schemaRaw)) {
-    return {
-      ok: true,
-      schema: {
-        schemaVersion: 1,
-        sections: [{ id: 'main', title: 'Main', order: 0 }],
-        questions: [],
-      },
-      answers,
-    }
-  }
   let schema: QuestionnaireSchema
   try {
     schema = parseQuestionnaireSchema(schemaRaw)
@@ -58,7 +44,7 @@ function resolveTermValue(
   answers: QuestionnaireAnswers,
   _questionsById: Map<string, Question>,
 ): number {
-  const raw = answers[term.questionId]
+  const raw = Object.hasOwn(answers, term.path) ? answers[term.path] : undefined
   if (raw === undefined || raw === null) return 0
 
   if (Array.isArray(raw)) {
@@ -111,7 +97,7 @@ export function computeDeclarativeScore(
     for (const sub of definition.subscales) {
       let subTotal = 0
       for (const term of definition.terms) {
-        if (sub.termQuestionIds.includes(term.questionId)) {
+        if (sub.termPaths.includes(term.path)) {
           subTotal += resolveTermValue(term, answers, questionsById)
         }
       }
@@ -152,9 +138,6 @@ export function computeScores(
   schemaRaw: unknown,
   answers: QuestionnaireAnswers,
 ): { scores: StoredScore[]; provenance: ScoringProvenance[] } {
-  if (isLegacyStubSchema(schemaRaw)) {
-    return { scores: [], provenance: [] }
-  }
   const schema = parseQuestionnaireSchema(schemaRaw)
   const scores: StoredScore[] = []
   const provenance: ScoringProvenance[] = []

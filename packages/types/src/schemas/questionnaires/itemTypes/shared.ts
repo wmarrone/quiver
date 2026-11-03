@@ -1,10 +1,18 @@
 import { z } from 'zod'
+import { isReservedPathSegment, tryParseAnswerPath } from '../answerPath.js'
 
 export const questionIdField = z
   .string()
   .min(1, 'question id is required')
   .max(64, 'question id is too long')
   .regex(/^[a-z][a-z0-9_]*$/, 'question id must be snake_case starting with a letter')
+  .refine((id) => !isReservedPathSegment(id), 'question id is reserved')
+
+export const answerPathField = z.string().superRefine((value, ctx) => {
+  if (tryParseAnswerPath(value) == null) {
+    ctx.addIssue({ code: 'custom', message: 'invalid answer path' })
+  }
+})
 
 export const sectionIdField = z
   .string()
@@ -40,21 +48,28 @@ export const showIfRuleSchema = z.discriminatedUnion('operator', [
   z
     .object({
       operator: z.literal('equals'),
-      questionId: questionIdField,
+      path: answerPathField,
+      value: z.union([z.string(), z.number(), z.boolean()]),
+    })
+    .strict(),
+  z
+    .object({
+      operator: z.literal('not_equals'),
+      path: answerPathField,
       value: z.union([z.string(), z.number(), z.boolean()]),
     })
     .strict(),
   z
     .object({
       operator: z.literal('in'),
-      questionId: questionIdField,
+      path: answerPathField,
       values: z.array(z.union([z.string(), z.number(), z.boolean()])).min(1),
     })
     .strict(),
   z
     .object({
       operator: z.literal('answered'),
-      questionId: questionIdField,
+      path: answerPathField,
     })
     .strict(),
 ])

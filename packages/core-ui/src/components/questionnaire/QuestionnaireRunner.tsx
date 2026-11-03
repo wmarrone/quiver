@@ -26,14 +26,18 @@ export function QuestionnaireRunner({
   const [sectionIndex, setSectionIndex] = useState(0)
   const [localErrors, setLocalErrors] = useState<Record<string, string>>({})
 
-  const safeSchema = useMemo(() => normalizeQuestionnaireSchemaForRender(schema), [schema])
+  const renderState = useMemo(() => normalizeQuestionnaireSchemaForRender(schema), [schema])
+  const safeSchema = renderState.status === 'schema' ? renderState.schema : null
 
   const sections = useMemo(
-    () => [...safeSchema.sections].sort((a, b) => a.order - b.order),
-    [safeSchema.sections],
+    () => [...(safeSchema?.sections ?? [])].sort((a, b) => a.order - b.order),
+    [safeSchema],
   )
   const currentSection = sections[sectionIndex]
-  const visible = useMemo(() => visibleQuestions(safeSchema, answers), [safeSchema, answers])
+  const visible = useMemo(
+    () => (safeSchema == null ? [] : visibleQuestions(safeSchema, answers)),
+    [safeSchema, answers],
+  )
   const sectionQuestions = useMemo(
     () =>
       visible.filter((q) => q.sectionId === currentSection?.id).sort((a, b) => a.order - b.order),
@@ -46,13 +50,14 @@ export function QuestionnaireRunner({
   function jumpToFirstError(errorMap: Record<string, string>) {
     const firstErrorId = Object.keys(errorMap)[0]
     if (firstErrorId == null) return
-    const question = safeSchema.questions.find((q) => q.id === firstErrorId)
+    const question = safeSchema?.questions.find((q) => q.id === firstErrorId)
     if (question == null) return
     const idx = sections.findIndex((s) => s.id === question.sectionId)
     if (idx >= 0) setSectionIndex(idx)
   }
 
   function validateSection(sectionId: string): Record<string, string> {
+    if (safeSchema == null) return {}
     const result = validateQuestionnaireAnswers(safeSchema, answers)
     if (result.ok) return {}
     const map: Record<string, string> = {}
@@ -75,6 +80,7 @@ export function QuestionnaireRunner({
   }
 
   async function handleSubmit() {
+    if (safeSchema == null) return
     const result = validateQuestionnaireAnswers(safeSchema, answers)
     if (!result.ok) {
       const map: Record<string, string> = {}
@@ -97,7 +103,15 @@ export function QuestionnaireRunner({
     setSectionIndex((i) => i + 1)
   }
 
-  if (currentSection == null) {
+  if (renderState.status === 'update-required') {
+    return (
+      <p className="text-muted-foreground text-sm" role="status">
+        This form needs an update — please refresh
+      </p>
+    )
+  }
+
+  if (currentSection == null || safeSchema == null) {
     return <p className="text-muted-foreground text-sm">No sections in questionnaire.</p>
   }
 

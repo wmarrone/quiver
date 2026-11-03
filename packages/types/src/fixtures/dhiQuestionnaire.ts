@@ -202,13 +202,13 @@ export const DHI_QUESTIONNAIRE: QuestionnaireSchema = {
       description:
         'Sum of Yes (4), Sometimes (2), No (0) across 25 items. Range 0-100. MCID = 18 points.',
       terms: DHI_QUESTION_IDS.map((questionId) => ({
-        questionId,
+        path: questionId,
         optionWeights: DHI_OPTION_WEIGHTS,
       })),
       subscales: [
-        { name: 'physical', termQuestionIds: PHYSICAL_IDS },
-        { name: 'emotional', termQuestionIds: EMOTIONAL_IDS },
-        { name: 'functional', termQuestionIds: FUNCTIONAL_IDS },
+        { name: 'physical', termPaths: PHYSICAL_IDS },
+        { name: 'emotional', termPaths: EMOTIONAL_IDS },
+        { name: 'functional', termPaths: FUNCTIONAL_IDS },
       ],
     },
   ],
