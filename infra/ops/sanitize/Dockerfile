@@ -25,6 +25,8 @@ WORKDIR /app
 ENV CI=true
 COPY --from=pruner /app/out/json/ .
 RUN pnpm install --frozen-lockfile --ignore-scripts
+# Fail the image when the dependency closure contains a native addon.
+RUN if find /app -name '*.node' -o -name 'binding.gyp' | grep -q .; then echo 'native addon in the dependency closure' >&2; exit 1; fi
 COPY --from=pruner /app/out/full/ .
 RUN pnpm exec turbo run build --filter=@quiver/sanitize
 RUN pnpm --filter @quiver/sanitize deploy --prod --legacy /out
@@ -50,7 +52,7 @@ ADD --chmod=644 \
 
 WORKDIR /opt/sanitize
 COPY --from=build /out/ /opt/sanitize/
-COPY infra/ops/sanitize/classification-map.yaml infra/ops/sanitize/expert-determination.yaml /opt/sanitize/
+COPY infra/ops/sanitize/classification-map.yaml infra/ops/sanitize/expert-determination.yaml infra/ops/sanitize/determination-addendum-bad-values.md /opt/sanitize/
 COPY infra/ops/sanitize/census /opt/sanitize/census
 ENV SANITIZE_MAP_PATH=/opt/sanitize/classification-map.yaml \
     SANITIZE_DETERMINATION_PATH=/opt/sanitize/expert-determination.yaml \

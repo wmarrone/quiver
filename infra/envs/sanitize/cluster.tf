@@ -1,5 +1,5 @@
 # Dedicated cluster, task definition, execution role, and log group.
-# Not the API task role. The clone class db.r6g.large is set by the CLI
+# Not the API task role. The task reads the source writer's class and sets it
 # on CreateDBInstance. This composition does not create the clone.
 
 resource "aws_cloudwatch_log_group" "sanitize" {
@@ -157,5 +157,52 @@ resource "aws_ecs_task_definition" "sanitize" {
 
   tags = {
     Name = local.name_prefix
+  }
+}
+
+resource "aws_ecs_task_definition" "sanitize_reaper" {
+  family                   = "${local.name_prefix}-reaper"
+  cpu                      = "256"
+  memory                   = "512"
+  network_mode             = "awsvpc"
+  requires_compatibilities = ["FARGATE"]
+
+  task_role_arn      = aws_iam_role.reaper_task.arn
+  execution_role_arn = aws_iam_role.execution.arn
+
+  runtime_platform {
+    cpu_architecture        = "X86_64"
+    operating_system_family = "LINUX"
+  }
+
+  container_definitions = jsonencode([
+    {
+      name      = "sanitize"
+      image     = local.sanitize_image
+      essential = true
+      command   = ["reap"]
+
+      environment = [
+        { name = "AWS_REGION", value = local.aws_region },
+        { name = "SANITIZE_ECS_CLUSTER", value = aws_ecs_cluster.sanitize.name },
+        { name = "SANITIZE_AUDIT_LOG_GROUP", value = aws_cloudwatch_log_group.audit.name },
+        { name = "SANITIZE_RUN_FAMILY", value = local.name_prefix },
+      ]
+
+      logConfiguration = {
+        logDriver = "awslogs"
+        options = {
+          awslogs-group         = aws_cloudwatch_log_group.sanitize.name
+          awslogs-region        = local.aws_region
+          awslogs-stream-prefix = "reaper"
+          mode                  = "non-blocking"
+          max-buffer-size       = "1m"
+        }
+      }
+    },
+  ])
+
+  tags = {
+    Name = "${local.name_prefix}-reaper"
   }
 }

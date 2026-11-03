@@ -7,8 +7,9 @@ import {
   type RDSClient,
   type Tag,
 } from '@aws-sdk/client-rds'
-import { logSafeError } from '../log.js'
+import { logInfo, logSafeError } from '../log.js'
 import { delay } from './clonePassword.js'
+import { LEASE } from './leaseConfig.js'
 
 export const SOURCE_CLUSTER_ID = 'quiver-prod-aurora'
 
@@ -21,7 +22,8 @@ export function sourceClusterFromEnv(value = process.env.SANITIZE_SOURCE_CLUSTER
 /** Prod Aurora module names: `${name_prefix}-aurora-cluster` and `-aurora-instance`. */
 export const SOURCE_CLUSTER_PARAMETER_GROUP = 'quiver-prod-aurora-cluster'
 export const SOURCE_INSTANCE_PARAMETER_GROUP = 'quiver-prod-aurora-instance'
-const INSTANCE_CLASS = 'db.r6g.large'
+export const SANITIZE_CLUSTER_PARAMETER_GROUP = 'quiver-sanitize-cluster'
+export const SANITIZE_INSTANCE_PARAMETER_GROUP = 'quiver-sanitize-instance'
 
 export function cloneTags(runId: string, ttl: string): Tag[] {
   return [
@@ -31,8 +33,8 @@ export function cloneTags(runId: string, ttl: string): Tag[] {
   ]
 }
 
-export function ttlIso(asOf: Date): string {
-  return new Date(asOf.getTime() + 2 * 60 * 60 * 1000).toISOString()
+export function ttlIso(asOf: Date, leaseMs: number = LEASE.leaseMs): string {
+  return new Date(asOf.getTime() + leaseMs).toISOString()
 }
 
 export async function listSanitizeClusters(rds: RDSClient): Promise<DBCluster[]> {
@@ -51,14 +53,14 @@ export async function listSanitizeClusters(rds: RDSClient): Promise<DBCluster[]>
 
 /**
  * One clone at a time. Any `quiver-sanitize-*` cluster blocks a new one, so a run never stacks on
- * a clone another run left behind. The reaper deletes an expired clone within the hour.
+ * a clone another run left behind. The reaper deletes an expired clone within 30 minutes.
  */
 async function assertNoSanitizeCluster(rds: RDSClient): Promise<void> {
   const existing = await listSanitizeClusters(rds)
   const blocking = existing[0]?.DBClusterIdentifier
   if (blocking) {
     throw new Error(
-      `refusing to start: ${blocking} still exists. The reaper deletes an expired clone within the hour.`,
+      `refusing to start: ${blocking} still exists. The reaper deletes an expired clone within 30 minutes.`,
     )
   }
 }
@@ -115,6 +117,8 @@ export interface IsolateInput {
   sourceClusterId?: string
   sleep?: (ms: number) => Promise<void>
   onCluster?: (clusterId: string) => void
+  /** Called when the restore and instance create calls have returned, before the availability wait. */
+  onRestored?: (clusterId: string, arns: { clusterArn?: string; instanceArn?: string }) => void
 }
 
 export interface IsolatedCluster {
@@ -130,9 +134,9 @@ async function restoreCopyOnWrite(
   input: IsolateInput,
   clusterId: string,
   tags: Tag[],
-): Promise<void> {
+): Promise<string | undefined> {
   const source = input.sourceClusterId ?? sourceClusterFromEnv()
-  await input.rds.send(
+  const restored = await input.rds.send(
     new RestoreDBClusterToPointInTimeCommand({
       SourceDBClusterIdentifier: source,
       DBClusterIdentifier: clusterId,
@@ -141,10 +145,14 @@ async function restoreCopyOnWrite(
       DeletionProtection: false,
       VpcSecurityGroupIds: [input.securityGroupId],
       DBSubnetGroupName: input.subnetGroupName,
-      DBClusterParameterGroupName: SOURCE_CLUSTER_PARAMETER_GROUP,
+      DBClusterParameterGroupName: SANITIZE_CLUSTER_PARAMETER_GROUP,
+      BackupRetentionPeriod: 1,
+      CopyTagsToSnapshot: false,
+      EnableCloudwatchLogsExports: [],
       Tags: tags,
     }),
   )
+  return restored.DBCluster?.DBClusterArn
 }
 
 async function createInstance(
@@ -152,18 +160,44 @@ async function createInstance(
   clusterId: string,
   instanceId: string,
   tags: Tag[],
-): Promise<void> {
-  await input.rds.send(
+  instanceClass: string,
+): Promise<string | undefined> {
+  const created = await input.rds.send(
     new CreateDBInstanceCommand({
       DBInstanceIdentifier: instanceId,
       DBClusterIdentifier: clusterId,
-      DBInstanceClass: INSTANCE_CLASS,
+      DBInstanceClass: instanceClass,
       Engine: 'aurora-mysql',
-      DBParameterGroupName: SOURCE_INSTANCE_PARAMETER_GROUP,
+      DBParameterGroupName: SANITIZE_INSTANCE_PARAMETER_GROUP,
       PubliclyAccessible: false,
+      EnablePerformanceInsights: false,
+      MonitoringInterval: 0,
       Tags: tags,
     }),
   )
+  return created.DBInstance?.DBInstanceArn
+}
+
+/** The source writer's class. Fails closed when it cannot be read or is serverless. */
+export async function readWriterClass(rds: RDSClient, sourceId: string): Promise<string> {
+  const described = await rds.send(new DescribeDBClustersCommand({ DBClusterIdentifier: sourceId }))
+  const writers = (described.DBClusters?.[0]?.DBClusterMembers ?? []).filter(
+    (member) => member.IsClusterWriter === true && member.DBInstanceIdentifier,
+  )
+  const writer = writers.length === 1 ? writers[0] : undefined
+  if (writer?.DBInstanceIdentifier === undefined) throw new Error('source writer is unreadable')
+  const instance = await rds.send(
+    new DescribeDBInstancesCommand({ DBInstanceIdentifier: writer.DBInstanceIdentifier }),
+  )
+  const instanceClass = instance.DBInstances?.[0]?.DBInstanceClass
+  if (
+    instanceClass === undefined ||
+    instanceClass === 'db.serverless' ||
+    instanceClass.length === 0
+  ) {
+    throw new Error('source writer class is unreadable')
+  }
+  return instanceClass
 }
 
 /**
@@ -176,17 +210,22 @@ export async function isolateCluster(input: IsolateInput): Promise<IsolatedClust
   await assertNoSanitizeCluster(input.rds)
   const clusterId = `quiver-sanitize-${input.runId}`
   const instanceId = instanceIdFor(clusterId)
+  const source = input.sourceClusterId ?? sourceClusterFromEnv()
+  const instanceClass = await readWriterClass(input.rds, source)
+  logInfo('clone class', { phase: 'clone', class: instanceClass })
   const tags = cloneTags(input.runId, ttlIso(input.asOf))
   const sleep = input.sleep ?? delay
   input.onCluster?.(clusterId)
+  let clusterArn: string | undefined
   try {
-    await restoreCopyOnWrite(input, clusterId, tags)
+    clusterArn = await restoreCopyOnWrite(input, clusterId, tags)
   } catch (err) {
     if (!pointInTimeUnavailable(err)) throw err
     logSafeError('copy-on-write restore failed', err, { clusterId })
     throw new CopyOnWriteUnavailableError()
   }
-  await createInstance(input, clusterId, instanceId, tags)
+  const instanceArn = await createInstance(input, clusterId, instanceId, tags, instanceClass)
+  input.onRestored?.(clusterId, { clusterArn, instanceArn })
   await waitAvailable(input.rds, clusterId, instanceId, sleep)
   return { clusterId, instanceId }
 }

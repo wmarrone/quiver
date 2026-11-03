@@ -1,9 +1,10 @@
+import { requireClassB } from '../badValues/classB.js'
 import { hmacHex } from '../hmac.js'
 import type { MapEntry } from '../map/mapSchema.js'
 import { logInfo } from '../log.js'
+import { logPhase } from '../measure/visibility.js'
 import {
   columnOn,
-  idText,
   isSingleIdPrimaryKey,
   queryRows,
   quoteIdent,
@@ -34,8 +35,7 @@ export const IDMAP_SQL = `CREATE TABLE IF NOT EXISTS \`_sanitize_idmap\` (
   \`table_name\` VARCHAR(64) NOT NULL,
   \`old_id\` BIGINT NOT NULL,
   \`new_id\` BIGINT NOT NULL,
-  PRIMARY KEY (\`table_name\`, \`old_id\`),
-  KEY \`idx_sanitize_idmap_new\` (\`table_name\`, \`new_id\`)
+  PRIMARY KEY (\`table_name\`, \`old_id\`)
 )`
 
 export interface IdPair {
@@ -119,7 +119,14 @@ export function planIds(
 
 async function readIds(conn: SqlConn, table: string): Promise<string[]> {
   const rows = await queryRows(conn, `SELECT \`id\` AS id FROM ${quoteIdent(table)}`)
-  return rows.map((row) => idText(row.id))
+  return rows.map((row) => {
+    const id = String(row.id ?? '').trim()
+    if (!/^[1-9]\d*$/.test(id)) {
+      requireClassB('min_id')
+      throw new Error(`minimum id ${table}.id count=1`)
+    }
+    return id
+  })
 }
 
 function idColumnType(schema: LiveSchema, table: string): string {
@@ -165,14 +172,54 @@ async function setAutoIncrement(conn: SqlConn, plan: IdPlan): Promise<void> {
 }
 
 async function commitPlans(conn: SqlConn, plans: readonly IdPlan[]): Promise<void> {
-  await conn.query('START TRANSACTION')
-  try {
-    for (const plan of plans) await writePlanRows(conn, plan)
-    await conn.query('COMMIT')
-  } catch (error) {
-    await conn.query('ROLLBACK')
-    throw error
+  for (const plan of plans) {
+    const started = Date.now()
+    await conn.query('START TRANSACTION')
+    try {
+      await writePlanRows(conn, plan)
+      await conn.query('COMMIT')
+      logPhase({
+        phase: 'assign',
+        table: plan.table,
+        rows: plan.pairs.length,
+        ms: Date.now() - started,
+      })
+    } catch (error) {
+      await conn.query('ROLLBACK')
+      throw error
+    }
   }
+}
+
+async function assertUniqueIndexes(conn: SqlConn, schema: LiveSchema): Promise<void> {
+  const grouped = new Map<string, { table: string; name: string; columns: string[] }>()
+  for (const index of schema.indexes) {
+    if (index.nonUnique) continue
+    const key = `${index.table}\u0000${index.indexName}`
+    const row = grouped.get(key) ?? { table: index.table, name: index.indexName, columns: [] }
+    row.columns[index.seq] = index.column
+    grouped.set(key, row)
+  }
+  for (const index of grouped.values()) {
+    const columns = index.columns
+      .filter((column) => column.length > 0)
+      .map((column) => quoteIdent(column))
+    if (columns.length === 0) continue
+    const list = columns.join(', ')
+    const rows = await queryRows(
+      conn,
+      `SELECT ${list} FROM ${quoteIdent(index.table)} GROUP BY ${list} HAVING COUNT(*) > 1 LIMIT 1`,
+    )
+    if (rows.length > 0) throw new Error(`duplicate unique ${index.table}.${index.name}`)
+  }
+}
+
+async function assertNoDuplicateSurrogates(conn: SqlConn): Promise<void> {
+  const rows = await queryRows(
+    conn,
+    `SELECT table_name FROM \`_sanitize_idmap\` GROUP BY table_name, new_id HAVING COUNT(*) > 1 LIMIT 1`,
+  )
+  if (rows.length > 0) throw new Error('duplicate surrogate id')
 }
 
 export async function assignSurrogates(
@@ -190,10 +237,14 @@ export async function assignSurrogates(
   logInfo('assign surrogates', { tables: plans.length })
   await ensureIdMap(conn)
   await conn.query('SET FOREIGN_KEY_CHECKS = 0')
+  await conn.query('SET unique_checks = 0')
   try {
     await commitPlans(conn, plans)
+    await assertUniqueIndexes(conn, schema)
+    await assertNoDuplicateSurrogates(conn)
     for (const plan of plans) await setAutoIncrement(conn, plan)
   } finally {
+    await conn.query('SET unique_checks = 1')
     await conn.query('SET FOREIGN_KEY_CHECKS = 1')
   }
 }

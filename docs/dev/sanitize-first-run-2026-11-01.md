@@ -54,6 +54,17 @@ The real-schema test seeds synthetic rows on a freshly migrated schema and empti
 
 - **Clone TTL extended on the first full run.** The full run was still in the remap phase after about 45 minutes, and the hourly reaper would have deleted the clone shortly after its two-hour time to live, before the dump could finish. At 6:50 PM local the operator, using the HIPAA workload admin session rather than the sanitize operator role, moved the `quiver:ttl` tag on that one clone cluster forward by two hours. No other resource was changed. The sanitize roles cannot change this tag, which is why the admin session was used. Follow-up: the surrogate and remap phases took far longer on a copy-on-write clone than the probes suggested. Make the time to live a setting, or a lease the running task renews, before the next run.
 
+## Before the next full start (QVR-147)
+
+Leave these blank until an operator runs the scripts and writes the result here. No full `start` until they are filled. The historical lease extension on this record has no CloudTrail event id yet.
+
+- [ ] Policy simulator (`infra/ops/sanitize/scripts/policy-simulator.sh`) result: \_\_\_\_
+- [ ] Organization trail records RDS management events (`infra/ops/sanitize/scripts/org-trail-check.sh`) result: \_\_\_\_
+- [ ] CloudTrail event id for the historical lease extension: \_\_\_\_
+- [ ] Session name, time, and new TTL value of the historical lease extension: \_\_\_\_
+- [ ] No log group `/aws/rds/cluster/quiver-sanitize-*` and no backup selection covers the clones: \_\_\_\_
+- [ ] Sanitize infra apply that adds the reaper family has been applied. Event or apply id: \_\_\_\_
+
 ## Sign-off
 
 | Role            | Name | Date |

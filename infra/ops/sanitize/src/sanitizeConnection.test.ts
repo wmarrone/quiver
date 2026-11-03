@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import { Readable } from 'node:stream'
 import { gunzipSync } from 'node:zlib'
 import { describe, expect, it } from 'vitest'
+import { fixtureAddendumPin } from './badValues/addendum.js'
 import { rowsFor, writeFixtureDir } from './pipelineFixture.js'
 import {
   sanitizeConnection,
@@ -107,6 +108,7 @@ describe('sanitizeConnection (QVR-121 A1)', () => {
     const keys: string[] = []
     const opts = baseOpts({
       source: 'prod-clone',
+      addendumPin: fixtureAddendumPin(),
       clone: { id: `quiver-sanitize-${runId}`, kind: 'clone' },
       pack: {
         kind: 's3',

@@ -120,6 +120,17 @@ describe('sanitized-data-operations runbook (QVR-121 D)', () => {
     }
     expect(lines.filter((line) => line.startsWith('quiver-sanitize'))).toEqual([])
     expect(lines).toContain('pnpm --filter @quiver/sanitize build')
+    for (const heading of [
+      '### Build the image',
+      '### Operator trust',
+      '### Staged start',
+      '### Image tags',
+    ]) {
+      expect(runbook, heading).toContain(heading)
+    }
+    expect(runbook).toContain('linux/amd64')
+    expect(runbook).toContain('operator_trust_role_arns')
+    expect(runbook).toContain('immutable')
   })
 
   it('runs the integration suite with a file filter and no -- separator', () => {

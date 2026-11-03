@@ -26,9 +26,18 @@ describe('numeric object values', () => {
     expect(() => checkNumericObject([1], 'snap', 'primitives', () => false)).toThrow(
       'numeric object expected snap.primitives',
     )
-    expect(() =>
-      checkNumericObject({ label: 'not-a-count' }, 'snap', 'primitives', () => false),
-    ).toThrow('numeric object value snap.primitives.label')
+    const dropped = { label: 'not-a-count', n: 1 }
+    const droppedKeys: string[] = []
+    checkNumericObject(
+      dropped,
+      'snap',
+      'primitives',
+      () => false,
+      (key) => droppedKeys.push(key),
+    )
+    expect(droppedKeys).toEqual(['label'])
+    expect(dropped).toEqual({ n: 1 })
+    expect(JSON.stringify(dropped)).not.toContain('not-a-count')
   })
 
   it('reads a nested object and misses a path the document cannot hold', () => {

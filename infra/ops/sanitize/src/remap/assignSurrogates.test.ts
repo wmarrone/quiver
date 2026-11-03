@@ -198,5 +198,59 @@ describe('surrogate permutation', () => {
       ),
     ).rejects.toThrow(/boom/)
     expect(failing.sql.some((sql) => sql === 'ROLLBACK')).toBe(true)
+    expect(ok.sql.some((sql) => sql.includes('idx_sanitize_idmap_new'))).toBe(false)
+    expect(ok.sql).toContain('SET unique_checks = 0')
+    expect(ok.sql.at(-1)).toBe('SET FOREIGN_KEY_CHECKS = 1')
+    const duplicate: SqlConn = {
+      async query(text: string) {
+        if (text.includes('_sanitize_idmap') && text.includes('HAVING COUNT'))
+          return [[{ table_name: 'org' }], []]
+        if (text.includes('HAVING COUNT')) return [[], []]
+        if (text.includes('SELECT `id`')) return [[{ id: 10 }], []]
+        if (text.startsWith('SELECT `run_id`')) return [[{ run_id: 'run' }], []]
+        return [[], []]
+      },
+    }
+    await expect(
+      assignSurrogates(
+        duplicate,
+        overflowSchema,
+        [
+          entry({
+            table: 'org',
+            column: 'id',
+            action: 'structural_remap',
+            remap_format: 'surrogate_int',
+          }),
+        ],
+        pepper,
+        'run',
+      ),
+    ).rejects.toThrow(/duplicate surrogate/)
+    const indexed: SqlConn = {
+      async query(text: string) {
+        if (text.includes('HAVING COUNT') && !text.includes('_sanitize_idmap'))
+          return [[{ id: 1 }], []]
+        if (text.includes('SELECT `id`')) return [[{ id: 10 }], []]
+        if (text.startsWith('SELECT `run_id`')) return [[{ run_id: 'run' }], []]
+        return [[], []]
+      },
+    }
+    await expect(
+      assignSurrogates(
+        indexed,
+        overflowSchema,
+        [
+          entry({
+            table: 'org',
+            column: 'id',
+            action: 'structural_remap',
+            remap_format: 'surrogate_int',
+          }),
+        ],
+        pepper,
+        'run',
+      ),
+    ).rejects.toThrow(/duplicate unique org.PRIMARY/)
   })
 })

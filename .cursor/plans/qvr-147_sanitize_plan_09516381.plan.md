@@ -4,31 +4,31 @@ overview: "Build plan for QVR-147, revision 2 (folds Bob's and Blackhat's round 
 todos:
   - id: coordinate
     content: Before PR 3 starts, carry the two-task-definition impact and the R9.5 test-file paths to QVR-146 (Mark or LeBron; agents do not post).
-    status: pending
+    status: completed
   - id: bad-values
     content: PR 1. Value scan, quarantine, scope report, report in the pack, fetch delivery, mechanical D1 gate. Merge only after Mark signs the addendum (D1).
-    status: pending
+    status: completed
   - id: measure
     content: PR 2. Visibility only, the Dockerfile native-addon guard, first-run runbook lessons.
-    status: pending
+    status: completed
   - id: lease-reaper
     content: PR 3. Lease renewal, delete rules, reaper code and entry point, audit stream, task tags at start. Code only; no Terraform.
-    status: pending
+    status: completed
   - id: clone-shape
     content: PR 4. Source instance class read in the task, short-lived settings on the create calls, provenance read-back, autocommit per table. Code only.
-    status: pending
+    status: completed
   - id: speed-cheap
     content: PR 5. Drop the unused index, unique_checks if used, TRUNCATE only if the first timing run shows it matters and the schema allows it.
-    status: pending
+    status: completed
   - id: infra-bundle
     content: PR 6. Every infra/envs/sanitize change for this card in one PR and one apply (reaper role and family, schedule, tag split, task tagging, alarms, sanitize parameter groups, removals). Merges last, applied once.
-    status: pending
+    status: completed
   - id: speed-rebuild
     content: PR 7. Rebuild and parallelism, second review checkpoint, only after the first normal run's timings are in.
     status: pending
   - id: docs-tests
     content: Each PR updates the docs and tests for what it changes, including ADR 0019, the runbook, the first-run record, and pnpm updocs.
-    status: pending
+    status: completed
 isProject: false
 ---
 

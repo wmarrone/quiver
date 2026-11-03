@@ -189,5 +189,20 @@ describe('transformLocal success (QVR-121 A2)', () => {
     expect(manifest.source).toBe('local')
     expect(rec.closed()).toBe(1)
     expect(rec.sql.slice(0, 2).every((sql) => sql.startsWith('SELECT @@'))).toBe(true)
+    const stopped = recordingConn()
+    const stoppedResult = await transformLocal(
+      ['--local', '--stop-after', 'preflight'],
+      goodEnv(),
+      deps(stopped, { n: 0 }),
+    )
+    expect(stoppedResult.smoke).toBe('not_run')
+    expect(stoppedResult.packKey).toBeNull()
+    await expect(
+      transformLocal(
+        ['--local', '--stop-after', 'later'],
+        goodEnv(),
+        deps(recordingConn(), { n: 0 }),
+      ),
+    ).rejects.toThrow(/stop-after/)
   })
 })

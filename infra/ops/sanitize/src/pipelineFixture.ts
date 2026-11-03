@@ -17,8 +17,10 @@ import { S3Client } from '@aws-sdk/client-s3'
 import { GetSecretValueCommand, SecretsManagerClient } from '@aws-sdk/client-secrets-manager'
 import { mockClient } from 'aws-sdk-client-mock'
 import type { AuditSink } from './audit/auditRecord.js'
+import { fixtureAddendumPin } from './badValues/addendum.js'
 import { sha256Hex } from './map/loadMap.js'
 import type { DumpSpawn } from './pack/packDump.js'
+import { describedSanitizeClone } from './isolate/provenanceGate.js'
 import type { RunEnv } from './runPipeline.js'
 import { runPipeline } from './runPipeline.js'
 
@@ -241,6 +243,7 @@ export function rowsFor(sql: string, params: readonly unknown[], serverId: strin
   ) {
     return []
   }
+  if (sql.includes('require_secure_transport')) return [{ require_secure_transport: '1' }]
   if (sql.includes('aurora_server_id')) return [{ aurora_server_id: serverId }]
   if (sql.includes('INFORMATION_SCHEMA.COLUMNS')) return columns()
   if (sql.includes('INFORMATION_SCHEMA.STATISTICS') || sql.includes('KEY_COLUMN_USAGE')) return []
@@ -249,6 +252,7 @@ export function rowsFor(sql: string, params: readonly unknown[], serverId: strin
   if (sql.includes('AUTO_INCREMENT')) return [{ n: 1 }]
   if (sql.includes('typeorm_migrations')) return [{ n: 1, ts: '1700000000000' }]
   if (sql.includes('INFORMATION_SCHEMA.TABLES')) return tableNames()
+  if (sql.includes('HAVING COUNT')) return []
   if (sql.includes('_sanitize_idmap') && sql.includes('AS old_id')) return []
   if (sql.includes('_sanitize_idmap')) return [{ new_id: 9 }]
   if (sql.includes('_sanitize_clone_watermark') && sql.startsWith('SELECT'))
@@ -302,6 +306,7 @@ export function writeFixtureDir(): { mapPath: string; determinationPath: string 
       '    determiner: Mark',
       '    role: privacy officer',
       '    rationale: Fixture determination for the sanitize pipeline test.',
+      `    bad_value_addendum_sha256: "${fixtureAddendumPin()}"`,
       '',
     ].join('\n'),
   )
@@ -359,33 +364,54 @@ function wireMocks(
   secrets.reset()
   let identified = 0
   rds.on(DescribeDBClustersCommand).callsFake((input) => {
+    if (input.DBClusterIdentifier === 'quiver-prod-aurora') {
+      return {
+        DBClusters: [
+          {
+            KmsKeyId: 'source-key',
+            DBClusterMembers: [
+              { DBInstanceIdentifier: 'quiver-prod-aurora-1', IsClusterWriter: true },
+            ],
+          },
+        ],
+      }
+    }
     if (!input.DBClusterIdentifier) return { DBClusters: [] }
     identified += 1
     if (mode === 'missing' && identified > 1) return { DBClusters: [] }
-    return {
-      DBClusters: [
-        {
-          DBClusterIdentifier: `quiver-sanitize-${runId}`,
-          CloneGroupId: 'group-1',
-          DeletionProtection: false,
-          Status: 'available',
-          Endpoint: 'clone.example.rds.amazonaws.com',
-          TagList: [
-            { Key: 'quiver:sanitize-clone', Value: 'true' },
-            { Key: 'quiver:run-id', Value: runId },
-          ],
-          DBClusterMembers: [{ DBInstanceIdentifier: `quiver-sanitize-${runId}-1` }],
-        },
-      ],
-    }
+    return { DBClusters: [describedSanitizeClone(runId)] }
   })
-  rds.on(DescribeDBInstancesCommand).resolves({ DBInstances: [{ DBInstanceStatus: 'available' }] })
+  rds.on(DescribeDBInstancesCommand).resolves({
+    DBInstances: [
+      {
+        DBInstanceStatus: 'available',
+        DBInstanceClass: 'db.r6g.large',
+        PubliclyAccessible: false,
+        PerformanceInsightsEnabled: false,
+        MonitoringInterval: 0,
+        DBParameterGroups: [{ DBParameterGroupName: 'quiver-sanitize-instance' }],
+      },
+    ],
+  })
   if (mode === 'unavailable') {
     const unavailable = new Error('point in time unavailable')
     unavailable.name = 'InvalidDBClusterStateFault'
     rds.on(RestoreDBClusterToPointInTimeCommand).rejects(unavailable)
-  } else rds.on(RestoreDBClusterToPointInTimeCommand).resolves({})
-  rds.on(CreateDBInstanceCommand).resolves({})
+  } else
+    rds
+      .on(RestoreDBClusterToPointInTimeCommand)
+      .resolves({
+        DBCluster: {
+          DBClusterArn: 'arn:aws:rds:us-east-2:000000000000:cluster:quiver-sanitize-fixture',
+        },
+      })
+  rds
+    .on(CreateDBInstanceCommand)
+    .resolves({
+      DBInstance: {
+        DBInstanceArn: 'arn:aws:rds:us-east-2:000000000000:db:quiver-sanitize-fixture-1',
+      },
+    })
   rds.on(DeleteDBInstanceCommand).resolves({})
   rds.on(DeleteDBClusterCommand).resolves({})
   if (opts.teardownFail) {
@@ -457,6 +483,7 @@ export async function runWritableFixture(
     pepperSecretId: 'sanitize-pepper',
     mapPath: paths.mapPath,
     determinationPath: paths.determinationPath,
+    addendumPin: fixtureAddendumPin(),
     securityGroupId: 'sg-1',
     subnetGroupName: 'quiver-prod-aurora',
     bucket: 'packs',

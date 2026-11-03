@@ -33,6 +33,10 @@ export async function startRun(input: StartInput): Promise<{ runId: string; task
       taskDefinition: input.taskDefinition,
       launchType: 'FARGATE',
       startedBy: RUN_STARTED_BY,
+      tags: [
+        { key: 'quiver:sanitize-run', value: 'true' },
+        { key: 'quiver:run-id', value: runId },
+      ],
       networkConfiguration: {
         awsvpcConfiguration: {
           subnets: [...input.subnets],

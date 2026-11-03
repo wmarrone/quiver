@@ -70,6 +70,26 @@ data "aws_iam_policy_document" "operator" {
     }
   }
 
+  # Tags applied by RunTask. Only the two run keys, and only at create.
+  statement {
+    sid       = "TagStartedTask"
+    effect    = "Allow"
+    actions   = ["ecs:TagResource"]
+    resources = ["arn:aws:ecs:${local.aws_region}:${local.hipaa_account_id}:task/${local.name_prefix}/*"]
+
+    condition {
+      test     = "StringEquals"
+      variable = "ecs:CreateAction"
+      values   = ["RunTask"]
+    }
+
+    condition {
+      test     = "ForAllValues:StringEquals"
+      variable = "aws:TagKeys"
+      values   = ["quiver:sanitize-run", "quiver:run-id"]
+    }
+  }
+
   statement {
     sid       = "FetchPack"
     effect    = "Allow"
@@ -127,6 +147,19 @@ data "aws_iam_policy_document" "operator" {
     effect    = "Deny"
     actions   = ["rds:*"]
     resources = ["${local.rds_arn}:cluster:*"]
+  }
+
+  statement {
+    sid    = "DenyCloneTagChange"
+    effect = "Deny"
+    actions = [
+      "rds:AddTagsToResource",
+      "rds:RemoveTagsFromResource",
+    ]
+    resources = [
+      "${local.rds_arn}:cluster:${local.name_prefix}-*",
+      "${local.rds_arn}:db:${local.name_prefix}-*",
+    ]
   }
 }
 

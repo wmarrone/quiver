@@ -46,6 +46,7 @@ describe('audit log group (QVR-121 B2a, BH121-1/2, BH121P-1/2)', () => {
     ['iam_operator.tf', 'operator'],
     ['reaper.tf', 'reaper'],
     ['cluster.tf', 'execution'],
+    ['iam_reaper.tf', 'reaper_task'],
   ])('includes the audit Deny in the %s role document', (file, name) => {
     expect(document(file, name)).toContain(
       'source_policy_documents = [data.aws_iam_policy_document.deny_audit_log_mutation.json]',

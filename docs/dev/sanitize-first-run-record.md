@@ -34,6 +34,17 @@ The real-schema test seeds synthetic rows on a freshly migrated schema and empti
 - [ ] The first full run finished its post-sanitize checks with no failure on the rows the migrations insert.
 - [ ] A spot check of the restored pack shows those rows carry no value from production that the classification map is meant to replace.
 
+## Before the next full start (QVR-147)
+
+Leave these blank until an operator runs the scripts and writes the result here. No full `start` until they are filled.
+
+- [ ] Policy simulator (`infra/ops/sanitize/scripts/policy-simulator.sh`) result: \_\_\_\_
+- [ ] Organization trail records RDS management events (`infra/ops/sanitize/scripts/org-trail-check.sh`) result: \_\_\_\_
+- [ ] CloudTrail event id for any historical lease extension: \_\_\_\_
+- [ ] Session name, time, and new TTL value of any historical lease extension: \_\_\_\_
+- [ ] No log group `/aws/rds/cluster/quiver-sanitize-*` and no backup selection covers the clones: \_\_\_\_
+- [ ] Sanitize infra apply that adds the reaper family has been applied. Event or apply id: \_\_\_\_
+
 ## Sign-off
 
 | Role            | Name | Date |

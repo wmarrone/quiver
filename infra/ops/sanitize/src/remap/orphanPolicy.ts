@@ -1,3 +1,4 @@
+import { requireClassB } from '../badValues/classB.js'
 import type { MapEntry } from '../map/mapSchema.js'
 import type { PackSource } from '../pack/packDump.js'
 import {
@@ -51,6 +52,7 @@ export function orphanLimit(entry: MapEntry, rows: number): number {
 }
 
 export function orphanAbort(table: string, column: string, count: number): never {
+  requireClassB('orphan_ceiling')
   throw new Error(`orphan foreign key ${table}.${column} count=${count}`)
 }
 

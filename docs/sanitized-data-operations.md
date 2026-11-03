@@ -23,7 +23,7 @@ Before the first apply, confirm each of these.
 - The MySQL 8.0 client is on your path, and Docker is available if you will test locally first.
 - `terraform.tfvars` in `infra/envs/sanitize` is gitignored. It holds `operator_trust_role_arns` and, once Mark names them, `break_glass_role_arns`.
 
-**No full `start` until the first-run record is complete.** Copy `docs/dev/sanitize-first-run-record.md`, run the first probe (below), and fill it in. A full `start` is allowed only when the record shows that the organization trail data-event selector exists for the pack bucket, that log-file validation is on, and that retention is at least 365 days.
+**No full `start` until the first-run record is complete.** Copy `docs/dev/sanitize-first-run-record.md`, run the first probe (below), and fill it in. A full `start` is allowed only when the record shows that the organization trail data-event selector exists for the pack bucket, that log-file validation is on, that retention is at least 365 days, that the policy-simulator script and the organization-trail script have a recorded result, and that the sanitize infra apply which adds the reaper family has been applied. Do not start a real run in the window after a new image is pinned and before that apply.
 
 ## Test locally first
 
@@ -104,7 +104,7 @@ Once the record is complete, start a full run:
 pnpm --filter @quiver/sanitize exec node ./dist/cli.js start
 ```
 
-`start` refuses if a run task is already running. The task refuses again if any other run task is running, or if any `quiver-sanitize-*` clone cluster still exists, and it names the cluster that blocks it. The reaper deletes expired clones hourly. A clone's time to live is two hours, so a clone left behind by a failed run can block the next run for up to three hours. The run restores a one-instance clone of production, replaces its password, proves by the identity probe that it is talking to the clone, sanitizes it, checks it, writes the pack to the pack bucket with the central key, and deletes the clone.
+`start` refuses if a run task is already running. The task refuses again if any other run task is running, or if any `quiver-sanitize-*` clone cluster still exists, and it names the cluster that blocks it. The clone lease is 30 minutes, and the running task renews it every 10 minutes. The hard cap is 24 hours from the cluster create time. There is no manual or break-glass extension of the lease. A prod-clone run also refuses until the bad-value addendum is pinned. The run restores a one-instance clone of production at the source writer's instance class, replaces its password, proves by the identity probe that it is talking to the clone and that the clone requires secure transport, sanitizes it, checks it, writes the pack to the pack bucket with the central key, and deletes the clone.
 
 ## Fetch a pack
 
@@ -160,7 +160,7 @@ pnpm --filter @quiver/sanitize exec node ./dist/cli.js restore --dev-operator <y
 
 ## When a run fails
 
-Read the audit log group for the run id. Every run writes a `run.start` line before it clones, and a `run.final` line when it ends, whether it succeeded, failed, or was stopped. **A start line with no final line means the run failed**, usually because the task was killed before it could write. A `run.final` line with teardown `failed` means the clone may still exist: do not start another run, wait for the hourly reaper, which deletes any sanitize clone whose time to live has passed, or ask Mark to remove it. If `start` or the task says a run is already live, wait for it to finish. If it names a clone cluster, wait for the reaper. Do not delete anything with a production or test name.
+Read the audit log group for the run id. Every run writes a `run.start` line before it clones, and a `run.final` line when it ends, whether it succeeded, failed, or was stopped. **A start line with no final line means the run failed**, usually because the task was killed before it could write. A `run.final` line with teardown `failed` means the clone may still exist: do not start another run, wait for the reaper, which runs every 15 minutes, or ask Mark to remove it. A `run.notice` line means one column had a high share of unreadable values. It does not stop the run. The final line also carries the quarantine counts and the keyed hashes, each with its table, column, and reason. When that line would pass 200 KB, the rest travel on `run.quarantine` lines on the same stream. If `start` or the task says a run is already live, wait for it to finish. If it names a clone cluster, wait for the reaper. Do not delete anything with a production or test name.
 
 ## Delete a pack
 
@@ -172,5 +172,24 @@ No sanitize role can delete a pack object, and no sanitize role can shorten or d
 - **Table class.** Every table is `safe`, `phi`, or `delete_rows`. A table is phi only when it holds data about a patient, a staff member, or another individual. Safe tables are copied as stored. They still fake listed contact and free-text columns, null listed secrets, and remap `id`, `slug`, and `*_id` so a phi table that remaps the same key still joins. Safe tables are `typeorm_migrations`, `typeorm_metadata`, `workflow_definition`, `platform_setting`, `rpt_org_planner_metric_snapshot`, `rpt_org_monthly_cohort_materialized`, `rpt_location_monthly_hours`, `vcp_plan`, `vcp_plan_unit`, `vcp_plan_revision`, `vcp_plan_frozen_month`, `vcp_plan_group`, `org`, `location`, `location_hours`, `location_tag`, `location_tag_assignment`, `location_ehr_link`, `equipment_location`, `feature_default`, `marketing_support_list_delivery`, `operating_unit_member_location`, `operating_unit_member_unit`, `ops_license_location`, `ops_license_practice`, `org_feature_grant`, `org_relationship`, `sage_export_publish`, `sage_export_publish_lease`, `vendor_contract_location`, `vendor_contract_practice`, `noah_es_authorization_request`, `equipment`, `operating_unit`, `org_operational_profile`, `rpt_provider_location_assignment`, `sage_export_allowlist_entry`, `marketing_support_list_run`, `noah_es_connection`, `vendor`, `vendor_contract`, `marketing_support_list`, and `marketing_support_list_download_grant`. A phi JSON column from Noah ES or HIMSA (`cdr_patient_measure.data`, `noah_es_event.reference_ids_json`) sets `unmapped: drop`: an unknown key is removed and the run report names the path and a count, with no stored value. JSON that Quiver writes stays fail-closed.
 - **Closed numeric objects.** A JSON object that holds only counts and amounts can be one path with `shape: numeric_object`. Each child must be a finite number or an array of finite numbers, and anything else aborts the run. A child that is not a number, such as a list of calendar month labels, stays its own path entry. The rule covers that one object and nothing outside it.
 - **A new image.** Rebuild, push, record the new digest, set `sanitize_image_digest`, and apply.
-- **The reaper.** An hourly schedule runs the `reap` command inside the task. It deletes only clusters whose name begins `quiver-sanitize-`, which carry the sanitize tag and whose time-to-live tag has passed.
+- **The reaper.** A schedule runs the `reap` command every 15 minutes on its own task definition and task role. It deletes only clusters whose name begins `quiver-sanitize-`, which carry the sanitize tag, and which the lease rules say are finished. It writes `reap.delete`, `reap.skip`, and `task-stop` on a `reap/` stream. A pass logs `reap pass ok`. A missing heartbeat over about three intervals raises the on-call alarm.
+- **The scope report.** The pack contains `edge-case-report.json` beside `dump.sql`. The report lists table, column, reason code, action, and counts. It has no raw values and no hashes. The keyed hashes travel in the manifest and in `run.final`, each with its table, column, and reason. When that line would pass 200 KB, the rest travel on `run.quarantine` lines on the same stream. Reason codes are `dob_unreadable`, `dob_year_out_of_range`, `datetime_unreadable`, and `json_value_unreadable`.
+- **Cheap speed.** The unused surrogate index is gone. Surrogate loads set `unique_checks` off and then scan for a duplicate surrogate. `TRUNCATE` was not adopted. Rebuilding large tables and running the remap in parallel wait until the first normal run's timings are written down. Do not start that work from a guess.
+
+### Build the image
+
+Build with buildx for `linux/amd64`. Push an immutable tag, then pin that digest. Do not move a tag that a task definition already runs.
+
+### Operator trust
+
+`operator_trust_role_arns` takes the full Identity Center role ARN of the permission set, not a short name.
+
+### Staged start
+
+The first run used `--stop-after gate`, then `--stop-after probe`, then `--stop-after coverage`, then `--stop-after preflight`, before a full start. That sequence is a lesson from that run. It is not a step in a later run. A prod-clone preflight refuses while the bad-value addendum pin is empty.
+
+### Image tags
+
+Push an immutable tag. A moved tag does not change a task that is already pinned to a digest.
+
 - **Census input.** The ZIP3 floor uses the census file in the package. A new edition changes the determination and needs the same re-signing as a map change.
