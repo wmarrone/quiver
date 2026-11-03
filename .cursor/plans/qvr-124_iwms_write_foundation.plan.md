@@ -1,13 +1,6 @@
 ---
 name: QVR-124 IWMS write foundation
 overview: "QVR-124 plan, revised after plan R1. Phase 0 extracts the composed tenant reads into services. Then an opt-in write scope on the grant, a write kill switch, composed POST/PATCH, audit-before-write with details.assistant, write and call limits as settings, and create/update tools for location tags, with an idempotency key on create."
-todos:
-  - id: push-plan
-    content: "Commit only this plan file on feat/agent-operable-quiver (leave the local dev-script changes unstaged) and push."
-    status: completed
-  - id: linear-comment
-    content: "Comment on QVR-124 asking LeBron, Bob and Blackhat for a plan review. List the items marked Ruling needed."
-    status: completed
 isProject: false
 ---
 
@@ -15,7 +8,7 @@ isProject: false
 
 This file is the plan. It lives at `.cursor/plans/qvr-124_iwms_write_foundation.plan.md` on `feat/agent-operable-quiver`, the agent-operable rollup branch. Plans for this series are reviewed per card on the rollup branch. The build PRs target the rollup branch, and only Mark merges the rollup to master.
 
-Base of the first draft: `feat/agent-operable-quiver @ fa0feb5a`. Card: [QVR-124](https://linear.app/arrow-audiology/issue/QVR-124/agent-iwms-tools-25-write-scope-consent-audit-before-write-and). The card is in Reviewing Build Plan.
+Base: `feat/agent-operable-quiver @ 188ca345`, which already includes QVR-123's read tools. Card: [QVR-124](https://linear.app/arrow-audiology/issue/QVR-124/agent-iwms-tools-25-write-scope-consent-audit-before-write-and). The card is in Reviewing Build Plan.
 
 This revision folds in plan R1. LeBron's review is `dd761e93`, his fold-in rulings are `9af6a7bb`, Bob's review is `227729ba`, and Blackhat's review is `bfdc7a16`. Mark decided D0 and the limits in `f87501d8`, `54451dcd`, `9071db66`, and `f541ba44` (the last one wins on what 0 means).
 
@@ -42,9 +35,10 @@ No PHI, hostnames, ARNs, account IDs, or secrets in the plan, commits, or fixtur
 - LeBron must-fix 7 and BH124P-1, duplicate creates: D9. This plan takes LeBron's option (a).
 - BH124P-2, what counts as a write: D4.
 - BH124P-4, error bodies: D9.
-- BH124P-5, write result fields: D9. This plan keeps QVR-123's route body and trims both on a follow-up.
+- BH124P-5, write result fields: D9. This plan keeps QVR-123's route body. LeBron is asked to create the follow-up card that trims `orgId` and the EHR fields on both reads and writes. This plan does not invent that card's id.
 - BH124P-7, env override: D13.
-- BH124P-8, line cites: D11 cites `app.ts` at `fa0feb5a`. The `.cursor/mcp.json` on the branch is the shared Linear entry. It stays.
+- BH124P-8, line cites: D7 and D11 cite `app.ts` at the code base `188ca345`. The plan commits do not change that file. The `.cursor/mcp.json` on the branch is the shared Linear entry. It stays.
+- Local pre-review, before round 2: idempotency in progress, data hash, expired-row cleanup, write-limit charging, the session-only downgrade test, and the base line. All in D9, D10, D12, and the acceptance tests.
 - Bob's limiter fold-in: D12. It now applies to negative and non-numeric values. Mark overruled "0 refuses the first write."
 - Bob's package-boundary fold-in: D14.
 
@@ -103,7 +97,7 @@ No PHI, hostnames, ARNs, account IDs, or secrets in the plan, commits, or fixtur
 ### Composed write path
 
 - **D7. Composed POST and PATCH, separate allowlist, body cap (R4, R5).**
-  - `createComposedRequest` takes `method` (`GET | POST | PATCH`) and an optional JSON string body. It pushes the bytes into the request stream with `content-type` and `content-length`, so the real `express.json()` parses them. At `fa0feb5a` that parser is [`app.ts`](apps/api/src/app.ts) line 349, audit context is line 350, and principal is line 352.
+  - `createComposedRequest` takes `method` (`GET | POST | PATCH`) and an optional JSON string body. It pushes the bytes into the request stream with `content-type` and `content-length`, so the real `express.json()` parses them. At the code base `188ca345`, that parser is [`app.ts`](apps/api/src/app.ts) line 349, audit context is line 350, and principal is line 352.
   - The tool rejects input whose `data` serializes past 16 KB before any parsing or composition.
   - A WeakMap stores `{ mcpCallId }` per composed request and is written only in `createComposedRequest`.
   - New `composedWrite` beside [`composedGet.ts`](apps/api/src/mcp/composedGet.ts) shares its timeout and capture.
@@ -116,30 +110,35 @@ No PHI, hostnames, ARNs, account IDs, or secrets in the plan, commits, or fixtur
 - **D9. Tools (R10, B1-124, BH124P-1, BH124P-4, BH124P-5).**
   - `create_iwms_record { resource: 'location_tag', data: { name, ownerPracticeSlug? }, idempotencyKey? }` and `update_iwms_record { resource: 'location_tag', slug, data: { name } }`. Each input is one `.strict()` root object. `idempotencyKey` is optional, 1–64 alphanumeric characters.
   - The tools take no `practiceSlug` and never send `X-Org-Context`. Every write runs as the user's home org. The target practice is named only by `ownerPracticeSlug`, where `resolveOpsWriteTarget` runs `assertCrossOrgWriteAccess`. On update, the controller finds the tag in home-org ops scope and runs that check again when the owner differs. An input that includes `practiceSlug` is invalid: no composed call, no row.
-  - **Idempotency (option a).** A new table `assistant_write_idempotency` stores `user_id`, `idempotency_key`, `resource`, the tool result, and `created_at`, unique on `(user_id, idempotency_key)`. The window is 10 minutes. The row is inserted before compose. A repeat inside the window returns the stored result and does not compose, whether the first outcome was `ok` or `unknown`. A definite 4xx deletes the row so a corrected retry can proceed. A key older than 10 minutes is not reused. Two calls with the same key cannot both compose. Updates stay naturally idempotent and take no key. A test shows the same key creates one tag, and a second key creates a second tag.
-  - **Results (BH124P-4, BH124P-5).** Success `structuredContent` is `{ body }` with the route response, the same shape QVR-123 returns on read. This card does not trim `orgId` or the owner EHR fields. Trimming those on both the read tools and the write tools is a follow-up card. A 4xx returns `{ status, problem }` holding only the problem's `type`, `title`, and `status`, with no other problem fields. A 5xx or a timeout returns a fixed "outcome unknown" result and no route body.
+  - **Idempotency (option a).** A new table `assistant_write_idempotency` stores `user_id`, `idempotency_key`, `resource`, `data_hash`, the tool result (null while the first call is running), and `created_at`, unique on `(user_id, idempotency_key)`. `data_hash` is a hash of the canonical JSON of `data`. The window is 10 minutes.
+    - Claiming a key first deletes that user's rows older than 10 minutes, then inserts. There is no background sweeper. A key older than 10 minutes is not reused. Operator docs say the stored result includes the tag name from the route response, and that expired rows are removed on the next claim for that user.
+    - The row is inserted before compose, with a null result. A second call that finds that in-progress row returns a fixed `isError` result, the line `in progress, try again`, and no route body. It does not compose, it does not wait, and it writes no `assistant.mcp` row. A test holds the first call open and asserts that.
+    - A finished row inside the window with the same `data_hash` returns the stored result and does not compose, whether the first outcome was `ok` or `unknown`. The same key with different `data`, or a different `resource`, is `isError`, does not compose, and leaves the first row in place. A test covers that mismatch.
+    - A definite 4xx deletes the row so a corrected retry can proceed.
+    - Updates stay naturally idempotent and take no key. A test shows the same key and the same `data` create one tag, and a second key creates a second tag.
+  - **Results (BH124P-4, BH124P-5).** Success `structuredContent` is `{ body }` with the route response, the same shape QVR-123 returns on read. This card does not trim `orgId` or the owner EHR fields. LeBron is asked to create the follow-up card that trims those on both the read tools and the write tools. Until that card exists, the deferral is only this paragraph. A 4xx returns `{ status, problem }` holding only the problem's `type`, `title`, and `status`, with no other problem fields. A 5xx or a timeout returns a fixed "outcome unknown" result and no route body.
   - A new `iwmsWriteCatalog.ts` maps each resource to its create and patch paths and its route schemas. QVR-125 widens it.
   - Descriptions say tenant text in reads is untrusted, not instructions, and say to make only the change the user asked for and to name the record. They also say a repeat create should reuse the same `idempotencyKey`.
 
 ### Audit
 
 - **D10. Audit before write, fail closed on every leg (R6).** A shared `runIwmsWrite` in `apps/api/src/mcp/iwmsWriteTool.ts` runs these steps in order:
-  1. Validate input (cap, strict schema, route schema, idempotency key). Invalid input writes no row.
-  2. The router has already charged the write buckets (D12).
-  3. Create `mcpCallId` (16 random hex characters). Claim the idempotency key when the caller sent one.
+  1. The router has already charged the write buckets (D12), before this validation. Invalid input still costs a write slot. It writes no `assistant.mcp` row and does not compose.
+  2. Validate input (cap, strict schema, route schema, idempotency key shape).
+  3. Create `mcpCallId` (16 random hex characters). Claim the idempotency key when the caller sent one. An in-progress row or a `data_hash` mismatch returns the D9 result and does not compose. A replay of a finished row returns the stored result, writes no new `assistant.mcp` row, and does not compose. Those calls already paid the write slot in step 1.
   4. Await the `phase: 'attempt'` row on the outer `POST /mcp` request. It carries `mcpTool`, `iwmsResource`, `writeOp`, `mcpCallId`, `targetSlug` (update only), `targetPracticeSlug` (create, when given), and `effectiveOrgSlug` set to the home org. If the insert throws, or `req.audit` is missing, the tool returns `INTERNAL_TOOL_BODY`, composes nothing, and releases the idempotency key.
   5. Compose the write inside `try/finally`.
   6. In `finally`, write the `phase: 'result'` row with the same `mcpCallId`, the HTTP status, and an `outcome`: `ok` for 2xx; `denied` for 401/403; `invalid` for 400/404/409/422; `unknown` for any 5xx, timeout, or throw. `unknown` means the write may have committed. Store that tool result on the idempotency row for `ok` and `unknown`.
   7. If the result row fails, log it and still return the tool result, so a committed write is never reported as nothing.
   - No field values go in either row.
-  - Write tools set `audit: 'self'` on `McpTool`, so `recordToolAudit` in the router skips them. That gives exactly two `assistant.mcp` rows per call, including when `execute` throws.
+  - Write tools set `audit: 'self'` on `McpTool`, so `recordToolAudit` in the router skips them. A call that composes writes exactly two `assistant.mcp` rows, including when `execute` throws. A replay, an in-progress return, and a `data_hash` mismatch write none.
   - `McpToolContext` gains `audit` (bound to the outer `req.audit`) and `writeAllowed`.
 - **D11. Agent attribution in one place (R7).**
   - In `buildAuditLogRowFromHttpRequest`, when `principal.authn.method === 'assistant_bearer'`, the writer sets `details.assistant = { via, grantSlug, oauthClientId, mcpCallId? }` after merging the controller's details. `mcpCallId` comes from the composed WeakMap, never from a header.
   - `actor_user_id` stays the human, and `acting_as_user_id` stays null.
   - `appendAuditEvent` takes an optional `assistant` argument. Any caller reachable from a composed request passes `principal.authn` through. The build lists those callers and covers them.
   - Session rows are untouched (AC10).
-  - The D4 gate fails closed when `req.audit` is missing. Audit context is registered before principal (`app.ts` lines 350 and 352 at `fa0feb5a`). Tests cover both `missing` and `throwing` modes from [`auditContext.ts`](apps/api/src/middleware/auditContext.ts).
+  - The D4 gate fails closed when `req.audit` is missing. Audit context is registered before principal (`app.ts` lines 350 and 352 at the code base `188ca345`). Tests cover both `missing` and `throwing` modes from [`auditContext.ts`](apps/api/src/middleware/auditContext.ts).
 
 ### Limits, package boundary, and docs
 
@@ -148,11 +147,11 @@ No PHI, hostnames, ARNs, account IDs, or secrets in the plan, commits, or fixtur
   - `platform.assistant_mcp_write_per_day`: default 0, which means no daily cap. A positive value is that cap. There is no 300 ceiling on the daily cap. Negative and non-numeric values refuse writes.
   - `platform.assistant_mcp_user_per_minute` and `platform.assistant_mcp_ip_per_minute`: defaults 300, code ceilings 300, replacing today's constants 60 and 120. These are the MCP call path only. Direct Bearer reads, OAuth, and every other API limit stay as they are. `assistantLimit()` still raises the call-path max when `QUIVER_INTEGRATION_DB=1`. The test that call 301 is refused uses the production max in a unit test. A test shows that 0 allows call 301 and beyond.
   - `AssistantLimiter.allow(bucket, max, windowMs = 60_000)`. The in-memory store keys on the window. The TypeORM store gets one instance per window: 60 s and 86,400 s. A max of 0 skips the count. Any other non-integer or value below 0 denies.
-  - Write buckets: `user:mcp-write:min:<id>` and `user:mcp-write:day:<id>`. The router charges both per write call before execution, beside the call slot, including inside a 10-item batch. Over the limit, that call returns `-32000`, with no attempt row and no write.
-  - Write limits do not go through `assistantLimit()`, so integration runs them at the configured value. The integration test sets the per-minute write setting to 2 and shows the 3rd write returns `-32000` and writes nothing. A unit test at the ceiling shows a setting of 301 is clamped to 300 and the 301st write is refused.
+  - Write buckets: `user:mcp-write:min:<id>` and `user:mcp-write:day:<id>`. The router charges both per write tool call before `execute`, beside the call slot, including inside a 10-item batch. That is before input validation and before an idempotency replay is served. Invalid input, an in-progress replay, and a finished replay each take one write slot. Over the limit, that call returns `-32000`, with no attempt row and no write.
+  - Write limits do not go through `assistantLimit()`, so integration runs them at the configured value. The integration test sets the per-minute write setting to 2 and shows the 3rd create that would otherwise compose returns `-32000` and writes nothing. Those three calls are not replays and they pass validation, so the count is three composing attempts. A separate assertion shows one invalid call and one replay also consume slots. A unit test at the ceiling shows a setting of 301 is clamped to 300 and the 301st write is refused.
 - **D13. Docs (AC12, BH124P-7).**
   - Edit [`docs/assistant-mcp-architecture.md`](docs/assistant-mcp-architecture.md) and [`docs/assistant-mcp-operations.md`](docs/assistant-mcp-operations.md), then run `pnpm updocs`.
-  - They cover: write scope, consent and downgrade, the kill switch and its QVR-36 prod gate, what happens when the switch goes off and back on, the write allowlist and the never-agent list, audit order, how an admin finds agent changes (filter `details->'assistant' IS NOT NULL`, join on `mcpCallId`), and the four limits, including that 0 means no limit.
+  - They cover: write scope, consent and downgrade, the kill switch and its QVR-36 prod gate, what happens when the switch goes off and back on, the write allowlist and the never-agent list, audit order, how an admin finds agent changes (filter `details->'assistant' IS NOT NULL`, join on `mcpCallId`), the four limits, including that 0 means no limit, and idempotency retention. The retention line says a stored result includes the tag name, the window is 10 minutes, and expired rows are deleted when that user next claims a key.
   - Prod turns writes on only by changing `platform.assistant_mcp_write` in platform settings. Prod does not set `PLATFORM_ASSISTANT_MCP_WRITE` or the limit env overrides. Those skip the settings audit.
   - ADR-0018 gets the D0 amendment: tools compose the routes, and the routes call the extracted services.
 - **D14. Package boundary (LeBron `9af6a7bb`, Bob fold-in 1).** [`packageBoundary.test.ts`](infra/ops/sanitize/src/repo/packageBoundary.test.ts) lists exemptions by exact path in `allowedExisting`. This card adds only:
@@ -212,14 +211,14 @@ Each step is its own PR into `feat/agent-operable-quiver`. Each gate lands befor
 
 - **Scope and grant.** The two allowed scope sets verify. Any other set is `wrong_scope`. A read-grant token gets `isError` on both write tools and writes nothing, and the same token can still call a read tool over `POST /mcp`. A `read_write` grant can create and update a tag.
 - **Settings.** The consent tick starts unticked, and appears only when write was requested and the setting is on. Settings shows the level. Switching to read only makes the next write fail, writes `assistant.scope_change` with `before`, `after`, and `grantSlug` only, and keeps reads working. A reconnect that resets `read_write` to `read` writes the same row. A reconnect that stays `read` writes none.
-- **Downgrade route.** Direct Bearer POST returns 401. A composed POST to the same path is refused, names the `allowlist` gate, and writes no scope-change row. No tool input reaches it. A non-session caller cannot change another user's grant.
+- **Downgrade route.** Direct Bearer POST returns 401. A composed POST to the same path is refused, names the `allowlist` gate, and writes no scope-change row. No tool input reaches it. A non-session principal is refused and the grant does not change.
 - **Kill switch.** With the setting off, the write tools are absent from `tools/list`, calls are `isError`, the composed gate refuses, and reads work. With it on, `tools/list` returns 200 and every schema is a root object (AC14). Turning it off and on leaves a downgraded grant at `read`, and a `read_write` grant can write again.
 - **Write gate errors.** A failed grant lookup and a failed setting read each return 403, name `grant` or `setting`, and write nothing. A composed `PUT` and a composed `DELETE` are refused at `allowlist`.
 - **Direct Bearer.** `POST /api/location-tags`, `PATCH /api/location-tags/<slug>`, and `DELETE /api/location-tags/<slug>` return 401 before token verification. Every never-agent entry, including the downgrade route, returns 401 with a write token.
 - **Denials match the web app.** These users get the web app's denial and nothing is written: a user without `operational.facilities.manage`, a portfolio `org_user` with a read edge writing through `ownerPracticeSlug`, a unit-scoped user, a cross-org slug, and a removed Support Service edge (AC13). After QVR-36, AC13 also covers a soft-deleted edge and a deactivated-then-reactivated org. Input with `practiceSlug` is invalid with no row.
 - **Audit order.** A successful create writes, in order: the `assistant.mcp` attempt row, `LOCATION_TAG_CREATED` with `details.assistant.grantSlug`, and the `assistant.mcp` result row. All three share one `mcpCallId`. Forcing the attempt insert to fail creates no tag. Forcing the entity audit to throw records `outcome: unknown` and returns the generic result with no route body. A thrown `execute` still writes the result row. A controller detail named `assistant` is overwritten. A 4xx tool result carries only problem `type`, `title`, and `status`.
-- **Idempotency.** The same key twice creates one tag and returns the stored result. A different key creates a second tag. A 4xx does not consume the key. An `unknown` outcome does, and the retry does not compose.
-- **Limits.** With the per-minute write setting at 2, the 3rd write returns `-32000` and writes nothing, at the integration tier. A unit test shows the ceiling clamps 301 to 300 and refuses the 301st write, shows 0 allows the 301st, and shows a negative or non-numeric max refuses the first write on both limiters. The day bucket stops at a positive setting and does not stop at 0, with the window injected. A 10-item batch charges per call. Call 301 in a minute is refused per user and per IP at the production max of 300, and a call-limit setting of 0 allows call 301 and beyond (AC15).
+- **Idempotency.** The same key and the same `data` twice create one tag and the second call returns the stored result. A different key creates a second tag. The same key with different `data` is `isError`, creates nothing new, and leaves the first row. A second call while the first is still running gets `in progress, try again`, does not compose, and writes no `assistant.mcp` row. A 4xx does not consume the key. An `unknown` outcome does, and the retry does not compose. Claiming a key deletes that user's rows older than 10 minutes.
+- **Limits.** With the per-minute write setting at 2, the 3rd create that would otherwise compose returns `-32000` and writes nothing, at the integration tier. Invalid input and an idempotency replay each count as one of those slots. A unit test shows the ceiling clamps 301 to 300 and refuses the 301st write, shows 0 allows the 301st, and shows a negative or non-numeric max refuses the first write on both limiters. The day bucket stops at a positive setting and does not stop at 0, with the window injected. A 10-item batch charges per call. Call 301 in a minute is refused per user and per IP at the production max of 300, and a call-limit setting of 0 allows call 301 and beyond (AC15).
 - **Input checks.** Oversized `data`, unknown keys, a bad resource, or a malformed slug are rejected before composition, with no `assistant.mcp` row.
 - **Session writes unchanged.** SPA writes to tags behave as before and have no `details.assistant`.
 - **Infra.** `terraform validate` passes. The infra test proves the SPA client has neither `quiver/*` scope.
@@ -230,8 +229,8 @@ Each step is its own PR into `feat/agent-operable-quiver`. Each gate lands befor
 
 LeBron's review `dd761e93` folded the background corrections, D4, D9, D11, R11, and AC13 into the card. Mark's comments updated R8, R13, AC8, AC15, and Q2. This revision does not ask for those again.
 
-Still worth folding when the card is next edited: the idempotency key (D9), the 4xx and 5xx tool results (BH124P-4), the follow-up for trimming `orgId` and EHR fields (BH124P-5), the named gate on `write_not_permitted` (BH124P-6), the prod env-override rule (BH124P-7), the four exact package-boundary paths (D14), and AC13's QVR-36 follow-up cases (D6).
+Still worth folding when the card is next edited: the idempotency key (D9), including the in-progress result, the `data_hash` check, and claim-time cleanup; the 4xx and 5xx tool results (BH124P-4); the named gate on `write_not_permitted` (BH124P-6); the prod env-override rule (BH124P-7); the four exact package-boundary paths (D14); and AC13's QVR-36 follow-up cases (D6). Trimming `orgId` and the EHR fields (BH124P-5) waits on the follow-up card LeBron is asked to create.
 
 ## Out of scope
 
-Writes to any other resource (QVR-125), deactivate or delete (QVR-126), documents (QVR-127), direct Bearer writes, per-action confirmation, changing `get_practice`'s org switch, trimming read and write bodies (follow-up from BH124P-5), and turning on either assistant setting anywhere.
+Writes to any other resource (QVR-125), deactivate or delete (QVR-126), documents (QVR-127), direct Bearer writes, per-action confirmation, changing `get_practice`'s org switch, trimming read and write bodies (the follow-up card LeBron is asked to create for BH124P-5), and turning on either assistant setting anywhere.
