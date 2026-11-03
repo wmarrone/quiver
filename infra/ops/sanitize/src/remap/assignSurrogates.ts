@@ -206,9 +206,11 @@ async function assertUniqueIndexes(conn: SqlConn, schema: LiveSchema): Promise<v
       .map((column) => quoteIdent(column))
     if (columns.length === 0) continue
     const list = columns.join(', ')
+    // MySQL unique indexes treat NULL as distinct, so two all-null claims are not a collision.
+    const present = columns.map((column) => `${column} IS NOT NULL`).join(' AND ')
     const rows = await queryRows(
       conn,
-      `SELECT ${list} FROM ${quoteIdent(index.table)} GROUP BY ${list} HAVING COUNT(*) > 1 LIMIT 1`,
+      `SELECT ${list} FROM ${quoteIdent(index.table)} WHERE ${present} GROUP BY ${list} HAVING COUNT(*) > 1 LIMIT 1`,
     )
     if (rows.length > 0) throw new Error(`duplicate unique ${index.table}.${index.name}`)
   }

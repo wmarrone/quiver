@@ -253,4 +253,67 @@ describe('surrogate permutation', () => {
       ),
     ).rejects.toThrow(/duplicate unique org.PRIMARY/)
   })
+
+  it('does not treat null unique-index values as a collision', async () => {
+    const sql: string[] = []
+    const conn: SqlConn = {
+      async query(text: string) {
+        sql.push(text)
+        if (text.includes('HAVING COUNT') && !text.includes('_sanitize_idmap')) return [[], []]
+        if (text.includes('SELECT `id`')) return [[{ id: 10 }], []]
+        if (text.startsWith('SELECT `run_id`')) return [[{ run_id: 'run' }], []]
+        return [[], []]
+      },
+    }
+    const schema: LiveSchema = {
+      columns: [
+        {
+          table: 'org',
+          column: 'id',
+          dataType: 'int',
+          columnType: 'int',
+          characterMaximumLength: null,
+          extra: 'auto_increment',
+          nullable: false,
+          columnKey: 'PRI',
+        },
+      ],
+      indexes: [
+        { table: 'org', indexName: 'PRIMARY', column: 'id', nonUnique: false, seq: 1 },
+        {
+          table: 'org',
+          indexName: 'UQ_org_ehr_system_practice',
+          column: 'ehr_system',
+          nonUnique: false,
+          seq: 1,
+        },
+        {
+          table: 'org',
+          indexName: 'UQ_org_ehr_system_practice',
+          column: 'ehr_practice_id',
+          nonUnique: false,
+          seq: 2,
+        },
+      ],
+      foreignKeys: [],
+      triggers: [],
+    }
+    await assignSurrogates(
+      conn,
+      schema,
+      [
+        entry({
+          table: 'org',
+          column: 'id',
+          action: 'structural_remap',
+          remap_format: 'surrogate_int',
+        }),
+      ],
+      pepper,
+      'run',
+    )
+    const check = sql.find((text) => text.includes('ehr_system'))
+    expect(check).toContain('`ehr_system` IS NOT NULL')
+    expect(check).toContain('`ehr_practice_id` IS NOT NULL')
+  })
 })
