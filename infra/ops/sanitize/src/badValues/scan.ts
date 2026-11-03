@@ -147,6 +147,58 @@ function noteJson(
   walk(parsed(value), column)
 }
 
+async function scanColumn(
+  conn: ScanQuery,
+  column: ScanColumn,
+  ledger: QuarantineLedger,
+  pepper: string,
+): Promise<void> {
+  const nonNull = await nonNullCount(conn, column.table, column.column)
+  const rows = await conn.query(
+    `SELECT \`id\` AS id, ${quoteIdent(column.column)} AS value FROM ${quoteIdent(column.table)} /* bad-value-scan */`,
+  )
+  for (const raw of rows) {
+    const row = rowValue(raw)
+    if (row === undefined || row.value == null) continue
+    if (column.kind === 'json') {
+      noteJson(ledger, column.table, column.column, row.value, row.id, pepper, column.paths)
+      continue
+    }
+    const reason =
+      column.kind === 'dob'
+        ? classifyDob(
+            row.value instanceof Date ? (dateText(row.value) ?? 'not-a-date') : String(row.value),
+          )
+        : classifyDatetime(row.value)
+    if (reason === null) continue
+    ledger.note({
+      table: column.table,
+      column: column.column,
+      reason,
+      action: 'blanked_to_null',
+      where: 'preflight',
+      originalId: row.id,
+      pepper,
+      nonNull,
+    })
+  }
+  ledger.setNonNull(column.table, column.column, nonNull)
+  const noted = ledger
+    .columns()
+    .some(
+      (item) =>
+        item.table === column.table && item.column === column.column && item.rows_affected > 0,
+    )
+  if (noted) return
+  const reasonForKind =
+    column.kind === 'datetime'
+      ? 'datetime_unreadable'
+      : column.kind === 'json'
+        ? 'json_value_unreadable'
+        : 'dob_unreadable'
+  ledger.observe(column.table, column.column, reasonForKind, nonNull)
+}
+
 /**
  * Read-only scan of mapped date and JSON values. A bad value is counted. It does not throw.
  * Class B stops stay in their own checks.
@@ -161,51 +213,7 @@ export async function scanBadValues(input: {
   const started = Date.now()
   const ledger = input.ledger ?? new QuarantineLedger()
   for (const column of columnsToScan(input.schema, input.entries)) {
-    const nonNull = await nonNullCount(input.conn, column.table, column.column)
-    const rows = await input.conn.query(
-      `SELECT \`id\` AS id, ${quoteIdent(column.column)} AS value FROM ${quoteIdent(column.table)} /* bad-value-scan */`,
-    )
-    for (const raw of rows) {
-      const row = rowValue(raw)
-      if (row === undefined || row.value == null) continue
-      if (column.kind === 'json') {
-        noteJson(ledger, column.table, column.column, row.value, row.id, input.pepper, column.paths)
-        continue
-      }
-      const reason =
-        column.kind === 'dob'
-          ? classifyDob(
-              row.value instanceof Date ? (dateText(row.value) ?? 'not-a-date') : String(row.value),
-            )
-          : classifyDatetime(row.value)
-      if (reason === null) continue
-      ledger.note({
-        table: column.table,
-        column: column.column,
-        reason,
-        action: 'blanked_to_null',
-        where: 'preflight',
-        originalId: row.id,
-        pepper: input.pepper,
-        nonNull,
-      })
-    }
-    ledger.setNonNull(column.table, column.column, nonNull)
-    const noted = ledger
-      .columns()
-      .some(
-        (item) =>
-          item.table === column.table && item.column === column.column && item.rows_affected > 0,
-      )
-    if (!noted) {
-      const reasonForKind =
-        column.kind === 'datetime'
-          ? 'datetime_unreadable'
-          : column.kind === 'json'
-            ? 'json_value_unreadable'
-            : 'dob_unreadable'
-      ledger.observe(column.table, column.column, reasonForKind, nonNull)
-    }
+    await scanColumn(input.conn, column, ledger, input.pepper)
   }
   const columns = ledger.columns()
   return {

@@ -3,8 +3,8 @@ import { logInfo } from '../log.js'
 import { buildReapEvent, type AuditSink } from '../audit/auditRecord.js'
 import { listSanitizeClusters } from './cloneCluster.js'
 import { LEASE, resolveLease, type LeaseConfig } from './leaseConfig.js'
-import { decideReap, type ReapFacts } from './reapDecision.js'
-import { matchClone, type TaskView } from './taskMatch.js'
+import { decideReap, type ReapDecision, type ReapFacts } from './reapDecision.js'
+import { matchClone, type CloneMatch, type TaskView } from './taskMatch.js'
 import { teardownClone } from './teardown.js'
 
 function tagValue(cluster: DBCluster, key: string): string | undefined {
@@ -128,6 +128,57 @@ async function writeReap(
   }
 }
 
+async function noteRecovery(
+  options: ReapOptions,
+  cluster: DBCluster,
+  id: string,
+  pass: PassState,
+): Promise<void> {
+  if (!options.recoveryPoints) return
+  const arn = cluster.DBClusterArn ?? ''
+  const points = arn === '' ? 'failed' : await options.recoveryPoints(arn)
+  if (points !== 'failed' && points <= 0) return
+  if (points !== 'failed') logInfo('clone recovery point', { cloneId: id })
+  pass.fault = true
+}
+
+async function applyDecision(
+  rds: RDSClient,
+  cluster: DBCluster,
+  id: string,
+  created: number | 'failed' | null,
+  options: ReapOptions,
+  pass: PassState,
+  stream: string,
+  decision: ReapDecision,
+  matched: CloneMatch,
+): Promise<void> {
+  const runId = tagValue(cluster, 'quiver:run-id')
+  if (
+    decision.reason === 'hard-max' &&
+    matched.matched === 'running' &&
+    matched.taskArn &&
+    options.stopTask
+  ) {
+    try {
+      await options.stopTask(matched.taskArn)
+    } catch {
+      pass.fault = true
+    }
+    await writeReap(options, stream, pass, 'task-stop', id, 'hard-max', runId)
+  }
+  if (decision.action !== 'delete') {
+    logInfo('reap skip', { cloneId: id, reason: decision.reason })
+    await writeReap(options, stream, pass, 'reap.skip', id, decision.reason, runId)
+    return
+  }
+  await teardownClone(rds, id)
+  pass.deleted.push(id)
+  logInfo('reaper deleted clone', { cloneId: id, reason: decision.reason })
+  await writeReap(options, stream, pass, 'reap.delete', id, decision.reason, runId)
+  if (cluster.TagList === undefined || created === 'failed') pass.fault = true
+}
+
 async function considerClone(
   rds: RDSClient,
   cluster: DBCluster,
@@ -147,66 +198,13 @@ async function considerClone(
   const member = cluster.DBClusterMembers?.[0]?.DBInstanceIdentifier
   const created = member === undefined ? null : await instanceCreatedAt(rds, member)
   if (created === 'failed') pass.fault = true
-  const arn = cluster.DBClusterArn ?? ''
-  if (options.recoveryPoints) {
-    const points = arn === '' ? 'failed' : await options.recoveryPoints(arn)
-    if (points === 'failed' || points > 0) {
-      if (points !== 'failed') logInfo('clone recovery point', { cloneId: id })
-      pass.fault = true
-    }
-  }
+  await noteRecovery(options, cluster, id, pass)
   const matched = matchClone(options.tasks ?? [], tagValue(cluster, 'quiver:run-id'))
   const decision = decideReap(
     factsFor(cluster, now, options.tasks, created === 'failed' ? null : created),
     config,
   )
-  if (
-    decision.reason === 'hard-max' &&
-    matched.matched === 'running' &&
-    matched.taskArn &&
-    options.stopTask
-  ) {
-    try {
-      await options.stopTask(matched.taskArn)
-    } catch {
-      pass.fault = true
-    }
-    await writeReap(
-      options,
-      stream,
-      pass,
-      'task-stop',
-      id,
-      'hard-max',
-      tagValue(cluster, 'quiver:run-id'),
-    )
-  }
-  if (decision.action !== 'delete') {
-    logInfo('reap skip', { cloneId: id, reason: decision.reason })
-    await writeReap(
-      options,
-      stream,
-      pass,
-      'reap.skip',
-      id,
-      decision.reason,
-      tagValue(cluster, 'quiver:run-id'),
-    )
-    return
-  }
-  await teardownClone(rds, id)
-  pass.deleted.push(id)
-  logInfo('reaper deleted clone', { cloneId: id, reason: decision.reason })
-  await writeReap(
-    options,
-    stream,
-    pass,
-    'reap.delete',
-    id,
-    decision.reason,
-    tagValue(cluster, 'quiver:run-id'),
-  )
-  if (cluster.TagList === undefined || created === 'failed') pass.fault = true
+  await applyDecision(rds, cluster, id, created, options, pass, stream, decision, matched)
 }
 
 /**

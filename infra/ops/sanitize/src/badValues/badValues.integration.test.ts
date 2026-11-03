@@ -9,7 +9,7 @@ const schema: LiveSchema = { columns: [], indexes: [], foreignKeys: [], triggers
 const entry: MapEntry = {
   table: 'patient',
   column: 'date_of_birth',
-  action: 'generalize',
+  action: 'keep',
   generalize: 'dob_month_cap90',
   semantic_role: 'operational_metadata',
   identifies: 'none',

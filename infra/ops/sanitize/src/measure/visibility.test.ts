@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import * as log from '../log.js'
+import type { SqlConn } from '../schema-coverage/liveSchema.js'
 import { logCloneShape, logPhase } from './visibility.js'
 
 describe('visibility lines', () => {
@@ -15,8 +16,8 @@ describe('visibility lines', () => {
 
   it('reads row counts and digest timings and survives a missing table', async () => {
     const seen: string[] = []
-    const conn = {
-      async query(sql: string) {
+    const conn: SqlConn = {
+      async query(sql: string): Promise<[unknown, unknown]> {
         seen.push(sql)
         if (sql.includes('information_schema'))
           return [[{ table_rows: 4 }, { table_name: 'patient' }], []]

@@ -193,7 +193,9 @@ describe('json path writes', () => {
       new Date('2026-10-28T00:00:00Z'),
       'run',
     )
-    expect(bad.updates.some((value) => value.includes('not-a-count'))).toBe(false)
+    expect(
+      bad.updates.some((value) => typeof value === 'string' && value.includes('not-a-count')),
+    ).toBe(false)
     const missing = script([[{ id: '1', doc: '{"other":1}' }]])
     await applyJsonWrites(
       missing.conn,

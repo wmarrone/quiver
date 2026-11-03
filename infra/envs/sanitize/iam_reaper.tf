@@ -26,9 +26,9 @@ data "aws_iam_policy_document" "reaper_task" {
   }
 
   statement {
-    sid       = "RdsListCloneTags"
-    effect    = "Allow"
-    actions   = ["rds:ListTagsForResource"]
+    sid     = "RdsListCloneTags"
+    effect  = "Allow"
+    actions = ["rds:ListTagsForResource"]
     resources = [
       "${local.rds_arn}:cluster:${local.name_prefix}-*",
       "${local.rds_arn}:db:${local.name_prefix}-*",
@@ -111,9 +111,9 @@ data "aws_iam_policy_document" "reaper_task" {
   }
 
   statement {
-    sid       = "AuditReapWrite"
-    effect    = "Allow"
-    actions   = ["logs:CreateLogStream", "logs:PutLogEvents"]
+    sid     = "AuditReapWrite"
+    effect  = "Allow"
+    actions = ["logs:CreateLogStream", "logs:PutLogEvents"]
     resources = [
       "${aws_cloudwatch_log_group.audit.arn}:log-stream:run/*",
       "${aws_cloudwatch_log_group.audit.arn}:log-stream:reap/*",

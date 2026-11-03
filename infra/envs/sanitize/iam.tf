@@ -36,9 +36,9 @@ data "aws_iam_policy_document" "job" {
   }
 
   statement {
-    sid       = "RdsDescribeInstances"
-    effect    = "Allow"
-    actions   = ["rds:DescribeDBInstances"]
+    sid     = "RdsDescribeInstances"
+    effect  = "Allow"
+    actions = ["rds:DescribeDBInstances"]
     resources = [
       "${local.rds_arn}:db:${local.name_prefix}-*",
       "${local.rds_arn}:db:quiver-prod-aurora-*",

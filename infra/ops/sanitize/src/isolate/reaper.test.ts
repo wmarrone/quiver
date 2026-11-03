@@ -7,7 +7,7 @@ import {
   RDSClient,
   type DBCluster,
 } from '@aws-sdk/client-rds'
-import { mockClient } from 'aws-sdk-client-mock'
+import { type AwsClientStub, mockClient } from 'aws-sdk-client-mock'
 import { describe, expect, it, vi } from 'vitest'
 import * as log from '../log.js'
 import { LEASE } from './leaseConfig.js'
@@ -34,7 +34,7 @@ function cluster(
   }
 }
 
-function resetRds(rds: ReturnType<typeof mockClient<RDSClient>>): void {
+function resetRds(rds: AwsClientStub<RDSClient>): void {
   rds.reset()
   rds.on(DescribeDBInstancesCommand).resolves({ DBInstances: [] })
 }
