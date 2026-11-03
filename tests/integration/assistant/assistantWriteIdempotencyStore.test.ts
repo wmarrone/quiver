@@ -143,7 +143,8 @@ describeDb('integration: assistant write idempotency on MySQL', () => {
       status: 409,
       problem: {
         type: '/problems/idempotency-in-progress',
-        title: 'Create already in progress',
+        title:
+          'Create already in progress. Retry later with the same idempotency key and never start a new create.',
         status: 409,
       },
     })

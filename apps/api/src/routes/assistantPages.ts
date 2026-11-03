@@ -96,14 +96,17 @@ ${replaces}
   const warning = options.replacing
     ? '<p><strong>Approve replaces the assistant that is already connected.</strong></p>'
     : ''
-  const writeBox =
-    options.offerWrite === true
-      ? `<label><input type="checkbox" name="write" value="1"> Let the assistant make changes</label>
+  const offerWrite = options.offerWrite === true
+  const writeBox = offerWrite
+    ? `<label><input type="checkbox" name="write" value="1"> Let the assistant make changes</label>
 <p>One connection is shared by every assistant that uses this sign-in, including every Cursor-hosted agent on the shared callback. Reconnecting without this box resets the connection to read only.</p>`
-      : ''
+    : ''
+  const asking = offerWrite
+    ? 'is asking to read practice, location, and operating-unit data, and to make changes, as you.'
+    : 'is asking to read practice, location, and operating-unit data as you.'
   return page(
     'Allow assistant access',
-    `<p><strong>${htmlEscape(options.connectorName)}</strong> at ${htmlEscape(options.redirectHost)} is asking to read practice, location, and operating-unit data as you.</p>
+    `<p><strong>${htmlEscape(options.connectorName)}</strong> at ${htmlEscape(options.redirectHost)} ${asking}</p>
 <p>Signed in as ${htmlEscape(options.userLabel)} (${htmlEscape(options.email)}).</p>
 ${warning}
 <form method="post" action="/auth/assistant/consent">

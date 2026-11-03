@@ -1,8 +1,4 @@
 import { z } from 'zod'
-import {
-  createLocationTagRequestSchema,
-  patchLocationTagRequestSchema,
-} from './schemas/locationTags.js'
 import { DEFINITION_KINDS, DEFINITION_SURFACES } from './api/definitions.js'
 import { DOCUMENT_HOST_TYPES, type DocumentHostTypeKey } from './documentHostTypes.js'
 import { EQUIPMENT_CATEGORIES, type EquipmentCategoryKey } from './equipmentCategories.js'
@@ -232,34 +228,3 @@ export const getIwmsRecordInputSchema = z
   .strict()
 
 export type GetIwmsRecordInput = z.infer<typeof getIwmsRecordInputSchema>
-
-const idempotencyKeyField = z
-  .string()
-  .regex(/^[A-Za-z0-9]{1,64}$/, 'idempotencyKey must be 1–64 alphanumeric characters')
-  .optional()
-
-/**
- * `create_iwms_record`. One strict object. `data` is the location-tag create
- * body. Send a new idempotencyKey for every new create, and reuse it only
- * when retrying that same create.
- */
-export const createIwmsRecordInputSchema = z
-  .object({
-    resource: z.literal('location_tag'),
-    data: createLocationTagRequestSchema,
-    idempotencyKey: idempotencyKeyField,
-  })
-  .strict()
-
-export type CreateIwmsRecordInput = z.infer<typeof createIwmsRecordInputSchema>
-
-/** `update_iwms_record`. Updates take no idempotency key. */
-export const updateIwmsRecordInputSchema = z
-  .object({
-    resource: z.literal('location_tag'),
-    slug: practiceSlugField,
-    data: patchLocationTagRequestSchema,
-  })
-  .strict()
-
-export type UpdateIwmsRecordInput = z.infer<typeof updateIwmsRecordInputSchema>

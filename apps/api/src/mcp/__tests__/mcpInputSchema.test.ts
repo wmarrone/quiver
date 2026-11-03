@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest'
 import { z } from 'zod'
+import {
+  createIwmsRecordInputSchema,
+  IWMS_WRITES,
+  updateIwmsRecordInputSchema,
+  type IwmsWriteResource,
+} from '../iwmsWriteCatalog'
 import { mcpAuditDetailFields } from '../mcpToolContract'
 import { MCP_TOOLS } from '../tools'
 
@@ -39,6 +45,42 @@ describe('MCP tool input schemas', () => {
     expect(getProps.practiceSlug).toBeUndefined()
     expect(listProps.resource).toEqual(expect.any(Object))
     expect(getProps.slug).toEqual(expect.any(Object))
+  })
+
+  it('gives every catalog resource a create and update input schema', () => {
+    const resources = Object.keys(IWMS_WRITES) as IwmsWriteResource[]
+    expect(resources.length).toBeGreaterThan(0)
+    for (const resource of resources) {
+      const entry = IWMS_WRITES[resource]
+      expect(entry.createSchema).toBeDefined()
+      expect(entry.patchSchema).toBeDefined()
+      expect(
+        createIwmsRecordInputSchema.safeParse({ resource, data: { name: 'North' } }).success,
+      ).toBe(true)
+      expect(
+        updateIwmsRecordInputSchema.safeParse({
+          resource,
+          slug: 'tag1',
+          data: { name: 'South' },
+        }).success,
+      ).toBe(true)
+      expect(
+        createIwmsRecordInputSchema.safeParse({
+          resource,
+          data: { name: 'North', extra: true },
+        }).success,
+      ).toBe(false)
+      expect(
+        updateIwmsRecordInputSchema.safeParse({
+          resource,
+          slug: 'tag1',
+          data: {},
+        }).success,
+      ).toBe(false)
+    }
+    expect(
+      createIwmsRecordInputSchema.safeParse({ resource: 'other', data: { name: 'North' } }).success,
+    ).toBe(false)
   })
 
   it('copies only a non-empty iwmsResource into the audit details', () => {

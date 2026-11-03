@@ -1,13 +1,12 @@
 import {
-  createIwmsRecordInputSchema,
   getDefinitionInputSchema,
   getIwmsRecordInputSchema,
   getPracticeInputSchema,
   listDefinitionsInputSchema,
   listIwmsRecordsInputSchema,
   listPracticesInputSchema,
-  updateIwmsRecordInputSchema,
 } from '@quiver/types'
+import { createIwmsRecordInputSchema, updateIwmsRecordInputSchema } from './iwmsWriteCatalog'
 import { executeGetDefinition, GET_DEFINITION_DESCRIPTION } from './getDefinitionTool'
 import { CREATE_IWMS_RECORD_DESCRIPTION, executeCreateIwmsRecord } from './createIwmsRecordTool'
 import { executeGetIwmsRecord, GET_IWMS_RECORD_DESCRIPTION } from './getIwmsRecordTool'

@@ -10,7 +10,8 @@ export const IDEMPOTENCY_IN_PROGRESS: IwmsWriteResult = {
     status: 409,
     problem: {
       type: PROBLEM_TYPES.idempotencyInProgress,
-      title: 'Create already in progress',
+      title:
+        'Create already in progress. Retry later with the same idempotency key and never start a new create.',
       status: 409,
     },
   },

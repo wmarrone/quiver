@@ -1021,4 +1021,91 @@ describe('assistant connect, consent, and token routes', () => {
     expect(blewUp.status).toBe(500)
     revokeSpy.mockRestore()
   })
+
+  it('shows an unticked write box only when write was requested and the switch is on', async () => {
+    async function consentHtml(options: {
+      requestedWrite: boolean
+      tokenWrite: boolean
+      writeOn: boolean
+    }): Promise<string> {
+      const env = harness()
+      let nonce = ''
+      const app = express()
+      withAudit(app, { id: 7 })
+      app.use(
+        '/auth/assistant',
+        createAssistantAuthRouter({
+          dataSource: env.dataSource as never,
+          transactions: env.txs,
+          grants: env.grants,
+          idVerifier: {
+            verifyCognitoIdToken: async () => ({
+              cognitoSub: 'sub-1',
+              email: 'ada@example.com',
+              claims: { nonce },
+            }),
+          } as never,
+          accessVerifier: {
+            verify: async () => ({
+              sub: 'sub-1',
+              username: 'ada',
+              originJti: 'o1',
+              write: options.tokenWrite,
+            }),
+          } as never,
+          credentials: { clientId: CLIENT, clientSecret: 'secret' },
+          limiter: new MemoryAssistantLimiter(),
+          sessionSecret: 'session-secret-session-secret-session',
+          flagOn: async () => true,
+          writeOn: async () => options.writeOn,
+        }),
+      )
+      const inserted = await env.txs.insertConnector({
+        redirectUri: REDIRECT,
+        connectorState: 'consent-write',
+        codeChallenge: pkceS256Challenge('verifier-0123456789abcdef'),
+        requestedWrite: options.requestedWrite,
+      })
+      nonce = inserted.nonce
+      vi.mocked(exchangeAuthorizationCode).mockResolvedValue({
+        idToken: 'id',
+        accessToken: 'access',
+        refreshToken: 'cog-refresh',
+      })
+      const page = await request(app)
+        .get('/auth/assistant/callback')
+        .query({ code: 'c', state: inserted.cognitoState })
+      expect(page.status).toBe(200)
+      return page.text
+    }
+
+    const offered = await consentHtml({ requestedWrite: true, tokenWrite: true, writeOn: true })
+    expect(offered).toContain(
+      'is asking to read practice, location, and operating-unit data, and to make changes, as you.',
+    )
+    expect(offered).toContain('<input type="checkbox" name="write" value="1">')
+    expect(offered).not.toMatch(/name="write"[^>]*checked/)
+
+    const switchedOff = await consentHtml({
+      requestedWrite: true,
+      tokenWrite: true,
+      writeOn: false,
+    })
+    expect(switchedOff).not.toContain('name="write"')
+    expect(switchedOff).not.toContain('Let the assistant make changes')
+    expect(switchedOff).toContain(
+      'is asking to read practice, location, and operating-unit data as you.',
+    )
+
+    const notRequested = await consentHtml({
+      requestedWrite: false,
+      tokenWrite: true,
+      writeOn: true,
+    })
+    expect(notRequested).not.toContain('name="write"')
+    expect(notRequested).not.toContain('Let the assistant make changes')
+    expect(notRequested).toContain(
+      'is asking to read practice, location, and operating-unit data as you.',
+    )
+  })
 })

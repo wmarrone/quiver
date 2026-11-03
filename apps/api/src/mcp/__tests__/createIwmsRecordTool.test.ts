@@ -1,8 +1,11 @@
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { describe, expect, it, vi } from 'vitest'
-import { MemoryWriteIdempotency } from '../../services/assistant/assistantWriteIdempotency'
-import { executeCreateIwmsRecord } from '../createIwmsRecordTool'
-import { executeUpdateIwmsRecord } from '../updateIwmsRecordTool'
+import {
+  IDEMPOTENCY_IN_PROGRESS,
+  MemoryWriteIdempotency,
+} from '../../services/assistant/assistantWriteIdempotency'
+import { CREATE_IWMS_RECORD_DESCRIPTION, executeCreateIwmsRecord } from '../createIwmsRecordTool'
+import { executeUpdateIwmsRecord, UPDATE_IWMS_RECORD_DESCRIPTION } from '../updateIwmsRecordTool'
 import type { McpToolContext } from '../mcpToolContract'
 
 function ctx(input: unknown, extra: Partial<McpToolContext> = {}): McpToolContext {
@@ -18,7 +21,24 @@ function ctx(input: unknown, extra: Partial<McpToolContext> = {}): McpToolContex
   }
 }
 
+const RETRY_SAME_KEY = /retry later with the same idempotency key and never start a new create/i
+
 describe('IWMS write tools', () => {
+  it('tells the agent to retry a 409 with the same key and never start a new create', () => {
+    expect(CREATE_IWMS_RECORD_DESCRIPTION).toMatch(RETRY_SAME_KEY)
+    const body = IDEMPOTENCY_IN_PROGRESS.body as {
+      status: number
+      problem: { type: string; title: string; status: number }
+    }
+    expect(body).toMatchObject({
+      status: 409,
+      problem: { type: '/problems/idempotency-in-progress', status: 409 },
+    })
+    expect(body.problem.title).toMatch(RETRY_SAME_KEY)
+    expect(UPDATE_IWMS_RECORD_DESCRIPTION).not.toContain('idempotencyKey')
+    expect(UPDATE_IWMS_RECORD_DESCRIPTION).toContain('An update does not take an idempotency key.')
+  })
+
   it('rejects practiceSlug, an oversized data payload, and a read-only caller before composition', async () => {
     const handle = vi.fn()
     const denied = await executeCreateIwmsRecord(

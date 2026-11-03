@@ -1,6 +1,7 @@
 import { randomBytes } from 'node:crypto'
 import { composedWrite } from './composedWrite'
 import type { ComposedGetResult } from './composedGet'
+import { IWMS_WRITE_DATA_CAP_BYTES } from './iwmsWriteCatalog'
 import {
   INTERNAL_TOOL_BODY,
   isRecord,
@@ -25,6 +26,32 @@ export type PreparedIwmsWrite = {
 export type IwmsWriteResult = { body: unknown; isError: boolean }
 
 export type IwmsWriteOutcome = 'ok' | 'denied' | 'invalid' | 'unknown'
+
+const WRITE_REFUSED = {
+  error: 'This connection cannot make changes.',
+} as const
+
+/** Shared by create and update. Refuses a read-only caller and a data payload over 16 KB. */
+export function guardIwmsWriteInput(ctx: McpToolContext): McpToolOutcome | null {
+  if (ctx.writeAllowed !== true) {
+    return { kind: 'result', body: WRITE_REFUSED, isError: true }
+  }
+  if (dataOverCap(ctx.input)) {
+    return { kind: 'invalid', detail: 'data is larger than 16 KB' }
+  }
+  return null
+}
+
+function dataOverCap(input: unknown): boolean {
+  if (!isRecord(input) || !('data' in input)) return false
+  try {
+    const text = JSON.stringify(input.data)
+    if (typeof text !== 'string') return false
+    return Buffer.byteLength(text) > IWMS_WRITE_DATA_CAP_BYTES
+  } catch {
+    return true
+  }
+}
 
 /**
  * The idempotency key a create claimed. `refused` carries the in-progress or
