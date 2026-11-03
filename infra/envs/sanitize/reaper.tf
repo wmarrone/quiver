@@ -45,7 +45,10 @@ resource "aws_iam_role" "reaper" {
 }
 
 data "aws_iam_policy_document" "reaper" {
-  source_policy_documents = [data.aws_iam_policy_document.deny_audit_log_mutation.json]
+  source_policy_documents = [
+    data.aws_iam_policy_document.deny_audit_log_mutation.json,
+    data.aws_iam_policy_document.deny_deployed_release.json,
+  ]
 
   statement {
     sid     = "RunReapTask"

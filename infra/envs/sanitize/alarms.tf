@@ -31,6 +31,32 @@ resource "aws_cloudwatch_metric_alarm" "reap_failed" {
   treat_missing_data  = "notBreaching"
 }
 
+resource "aws_cloudwatch_log_metric_filter" "reap_untagged_clone" {
+  name           = "${local.name_prefix}-reap-untagged-clone"
+  log_group_name = aws_cloudwatch_log_group.sanitize.name
+  pattern        = "\"reap untagged clone\""
+
+  metric_transformation {
+    name      = "${local.name_prefix}-reap-untagged-clone"
+    namespace = "Quiver/Sanitize"
+    value     = "1"
+  }
+}
+
+resource "aws_cloudwatch_metric_alarm" "reap_untagged_clone" {
+  alarm_name          = "${local.name_prefix}-reap-untagged-clone"
+  comparison_operator = "GreaterThanThreshold"
+  evaluation_periods  = 1
+  metric_name         = "${local.name_prefix}-reap-untagged-clone"
+  namespace           = "Quiver/Sanitize"
+  period              = 900
+  statistic           = "Sum"
+  threshold           = 0
+  alarm_description   = "A sanitize clone was missing the clone tag or its value was not true."
+  alarm_actions       = [data.aws_sns_topic.oncall.arn]
+  treat_missing_data  = "notBreaching"
+}
+
 resource "aws_cloudwatch_log_metric_filter" "reap_heartbeat" {
   name           = "${local.name_prefix}-reap-heartbeat"
   log_group_name = aws_cloudwatch_log_group.sanitize.name

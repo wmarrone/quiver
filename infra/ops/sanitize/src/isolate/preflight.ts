@@ -1,6 +1,5 @@
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
-import { assertBadValueAddendum } from '../badValues/addendum.js'
 import { assertDetermined, loadMap, type LoadedClassification } from '../map/loadMap.js'
 
 const execFileAsync = promisify(execFile)
@@ -38,8 +37,6 @@ export interface PreflightInput {
   determinationPath: string
   mysqldumpVersion: () => Promise<string>
   source?: 'local' | 'prod-clone'
-  /** Fixture pin for tests. Production omits this and the constant stays null. */
-  addendumPin?: string | null
 }
 
 /** mysqldump 8.0, a determination for the map bytes, and the run id. No AWS calls. */
@@ -47,13 +44,6 @@ export async function preflight(input: PreflightInput): Promise<LoadedClassifica
   const version = await input.mysqldumpVersion()
   assertMysqldumpVersion(version)
   const loaded = loadMap(input.mapPath)
-  assertBadValueAddendum({
-    source: input.source ?? 'prod-clone',
-    pin: input.addendumPin,
-    determinationPath: input.determinationPath,
-    mapVersion: loaded.map.map_version,
-    mapSha256: loaded.mapSha256,
-  })
   assertDetermined(
     loaded.mapSha256,
     loaded.map.map_version,

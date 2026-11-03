@@ -1,8 +1,11 @@
+import { readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { BackupClient, ListRecoveryPointsByResourceCommand } from '@aws-sdk/client-backup'
 import { CloudWatchLogsClient } from '@aws-sdk/client-cloudwatch-logs'
-import { ECSClient, StopTaskCommand } from '@aws-sdk/client-ecs'
+import { ECRClient } from '@aws-sdk/client-ecr'
+import { ECSClient, ListTagsForResourceCommand, StopTaskCommand } from '@aws-sdk/client-ecs'
+import { SSMClient } from '@aws-sdk/client-ssm'
 import { RDSClient } from '@aws-sdk/client-rds'
 import { S3Client } from '@aws-sdk/client-s3'
 import { SecretsManagerClient } from '@aws-sdk/client-secrets-manager'
@@ -14,6 +17,9 @@ import { connectMysql, mysqlTlsOptions } from './connectMysql.js'
 import { LOCAL_WARNING, transformLocal } from './local/transformLocal.js'
 import { fetchPack, fetchS3Client } from './fetch/fetchPack.js'
 import { readTaskIdentity } from './isolate/liveRuns.js'
+import { imageCommitText } from './pin/imageSchema.js'
+import { IMAGE_COMMIT_PATH } from './pin/targets.js'
+import { parseTaskDocument, type TaskTag } from './pin/taskPin.js'
 import { reapExpiredClones } from './isolate/reaper.js'
 import { listRunTasks } from './isolate/taskMatch.js'
 import { readMysqldumpVersion } from './isolate/preflight.js'
@@ -22,6 +28,10 @@ import { assertLocalHost, isLocalHost } from './localHost.js'
 import { restorePack } from './restore/restorePack.js'
 import type { SqlConn } from './sqlConn.js'
 import { runPipeline, type StopAfter } from './runPipeline.js'
+import { assertConstant } from './pin/pinCheck.js'
+import { RUN_FAMILY } from './pin/targets.js'
+import { pinAws } from './pin/pinAws.js'
+import { readPin, realClock } from './pin/pinClients.js'
 import { startRun } from './start.js'
 
 function env(name: string): string {
@@ -39,6 +49,31 @@ function envAny(primary: string, alias: string): string {
   const value = process.env[primary] || process.env[alias]
   if (!value) throw new Error(`missing ${primary}`)
   return value
+}
+
+async function readContainerDocument() {
+  const base = process.env.ECS_CONTAINER_METADATA_URI_V4
+  if (!base) return parseTaskDocument(null)
+  try {
+    const response = await globalThis.fetch(`${base}/task`)
+    if (!response.ok) return parseTaskDocument(null)
+    return parseTaskDocument(await response.json())
+  } catch {
+    return parseTaskDocument(null)
+  }
+}
+
+async function listSanitizeTags(ecs: ECSClient, taskArn: string): Promise<TaskTag[]> {
+  const listed = await ecs.send(new ListTagsForResourceCommand({ resourceArn: taskArn }))
+  return (listed.tags ?? []).map((tag) => ({ key: tag.key ?? '', value: tag.value ?? '' }))
+}
+
+function readImageCommit(): string | null {
+  try {
+    return imageCommitText(readFileSync(IMAGE_COMMIT_PATH, 'utf8'))
+  } catch {
+    return null
+  }
 }
 
 function packageRoot(): string {
@@ -95,14 +130,23 @@ function stopAfter(argv: readonly string[]): StopAfter | undefined {
 
 export async function start(argv: readonly string[]): Promise<void> {
   const phase = stopAfter(argv)
+  const ecs = new ECSClient({ region: 'us-east-2' })
   const started = await startRun({
-    ecs: new ECSClient({ region: 'us-east-2' }),
+    ecs,
     cluster: env('SANITIZE_ECS_CLUSTER'),
-    taskDefinition: env('SANITIZE_TASK_DEFINITION'),
+    taskDefinition: envOr('SANITIZE_TASK_DEFINITION', ''),
     subnets: env('SANITIZE_SUBNETS').split(','),
     securityGroups: env('SANITIZE_SECURITY_GROUPS').split(','),
     operatorArn: env('SANITIZE_OPERATOR_ARN'),
     command: phase === undefined ? ['run'] : ['run', '--stop-after', phase],
+    resolvePin: () =>
+      readPin(
+        pinAws(ecs, new ECRClient({ region: 'us-east-2' }), new SSMClient({ region: 'us-east-2' })),
+      ),
+    audit: createAuditSink({
+      client: new CloudWatchLogsClient({ region: 'us-east-2' }),
+      group: env('SANITIZE_AUDIT_LOG_GROUP'),
+    }),
   })
   logInfo('started', { runId: started.runId, taskArn: started.taskArn })
 }
@@ -111,11 +155,22 @@ export async function run(argv: readonly string[]): Promise<void> {
   const census = censusInputs()
   const user = dbUser()
   const database = databaseName()
+  const ecs = new ECSClient({ region: 'us-east-2' })
+  const aws = pinAws(
+    ecs,
+    new ECRClient({ region: 'us-east-2' }),
+    new SSMClient({ region: 'us-east-2' }),
+  )
   await runPipeline(
     {
       rds: new RDSClient({ region: 'us-east-2' }),
-      ecs: new ECSClient({ region: 'us-east-2' }),
+      ecs,
       taskIdentity: () => readTaskIdentity(),
+      readTaskDocument: readContainerDocument,
+      listTaskTags: (taskArn) => listSanitizeTags(ecs, taskArn),
+      resolvePin: (task) =>
+        readPin(aws, realClock, task).then((read) => ({ decision: read.decision })),
+      imageCommit: readImageCommit,
       audit: createAuditSink({
         client: new CloudWatchLogsClient({ region: 'us-east-2' }),
         group: env('SANITIZE_AUDIT_LOG_GROUP'),
@@ -220,8 +275,14 @@ async function recoveryPointCount(
 }
 
 export async function reap(): Promise<void> {
+  try {
+    assertConstant(process.env.SANITIZE_RUN_FAMILY, RUN_FAMILY)
+  } catch {
+    logInfo('reap pass failed')
+    throw new Error('reap pass failed')
+  }
   const cluster = process.env.SANITIZE_ECS_CLUSTER
-  const family = process.env.SANITIZE_RUN_FAMILY ?? 'quiver-sanitize'
+  const family = RUN_FAMILY
   const group = process.env.SANITIZE_AUDIT_LOG_GROUP
   const ecs = new ECSClient({ region: 'us-east-2' })
   const backup = new BackupClient({ region: 'us-east-2' })

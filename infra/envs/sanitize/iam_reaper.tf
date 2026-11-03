@@ -1,5 +1,5 @@
 # Task role for the reaper family only. It deletes clones and stops a hard-max
-# task. It does not restore or write a pack. Audit lines go to run/* and reap/*.
+# task. It does not restore or write a pack. Audit lines go to reap/* only.
 
 resource "aws_iam_role" "reaper_task" {
   name               = "${local.name_prefix}-reaper-task"
@@ -8,7 +8,10 @@ resource "aws_iam_role" "reaper_task" {
 }
 
 data "aws_iam_policy_document" "reaper_task" {
-  source_policy_documents = [data.aws_iam_policy_document.deny_audit_log_mutation.json]
+  source_policy_documents = [
+    data.aws_iam_policy_document.deny_audit_log_mutation.json,
+    data.aws_iam_policy_document.deny_deployed_release.json,
+  ]
 
   # R8.7: DescribeDBClusters has no resource filter that names one cluster.
   statement {
@@ -115,7 +118,6 @@ data "aws_iam_policy_document" "reaper_task" {
     effect  = "Allow"
     actions = ["logs:CreateLogStream", "logs:PutLogEvents"]
     resources = [
-      "${aws_cloudwatch_log_group.audit.arn}:log-stream:run/*",
       "${aws_cloudwatch_log_group.audit.arn}:log-stream:reap/*",
     ]
   }

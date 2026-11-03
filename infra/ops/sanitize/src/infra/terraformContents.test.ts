@@ -1,5 +1,6 @@
 import { existsSync, readdirSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
+import { EXPECTED_TEST_ENV, prodGrant, testEnvLock } from '../testSetup/tfLockCatalog.js'
 import { read, sanitizeDir, statementBlocks } from '../testSetup/tfText.js'
 
 const root = new URL('../../../../..', import.meta.url)
@@ -253,8 +254,14 @@ describe('sanitize IAM contents (QVR-19-AC38)', () => {
         .filter(([, block]) => block.includes('resources = ["*"]'))
         .map(([sid]) => sid)
     expect(star(sanitizeDir + 'cluster.tf')).toEqual(['EcrAuthToken'])
-    expect(star(sanitizeDir + 'iam.tf')).toEqual(['EcsListRunTasks'])
-    expect(star(sanitizeDir + 'iam_operator.tf')).toEqual(['EcsListRunTasks'])
+    expect(star(sanitizeDir + 'iam.tf')).toEqual([
+      'EcsListRunTasks',
+      'DescribeSanitizeTaskDefinition',
+    ])
+    expect(star(sanitizeDir + 'iam_operator.tf')).toEqual([
+      'DescribeSanitizeTaskDefinition',
+      'EcsListRunTasks',
+    ])
     expect(star(sanitizeDir + 'reaper.tf')).toEqual([])
     expect(star(sanitizeDir + 'iam_reaper.tf').sort()).toEqual([
       'DescribeSanitizeTasks',
@@ -262,7 +269,7 @@ describe('sanitize IAM contents (QVR-19-AC38)', () => {
       'ListSanitizeTasks',
     ])
     const reaperTask = read(sanitizeDir + 'iam_reaper.tf')
-    expect(reaperTask).toContain(':log-stream:run/*')
+    expect(reaperTask).not.toContain(':log-stream:run/*')
     expect(reaperTask).toContain(':log-stream:reap/*')
     expect(reaperTask).not.toContain('log-stream:fetch/')
     expect(reaperTask).not.toContain('ecs:ListTagsForResource')
@@ -393,5 +400,82 @@ describe('sanitize IAM contents (QVR-19-AC38)', () => {
       expect(deny, file).toContain('rds:RemoveTagsFromResource')
       expect(deny, file).toContain('quiver-sanitize-')
     }
+  })
+})
+
+describe('deployed release parameter', () => {
+  it('creates the placeholder and ignores later applies', () => {
+    const parameter = read('infra/envs/prod/deployed_release.tf')
+    expect(parameter).toContain('name  = "quiver-prod-deployed-release"')
+    expect(parameter).toContain('type  = "String"')
+    expect(parameter).toContain('value = "unset"')
+    expect(parameter).toContain('ignore_changes = [value]')
+    expect(parameter).not.toContain('kms')
+  })
+
+  it('allows only PutParameter on the prod deploy role', () => {
+    const grant = prodGrant()
+    expect(grant.actions).toEqual(['ssm:PutParameter'])
+    expect(grant.resources).toEqual(['aws_ssm_parameter.deployed_release.arn'])
+    expect(grant.hasWildcard).toBe(false)
+    expect(grant.sids).toEqual(['PutDeployedRelease'])
+    expect(grant.rolePolicies).toEqual([
+      'clinical_measures_backfill_run',
+      'deny_sanitize_clone_tags',
+      'put_deployed_release',
+    ])
+  })
+
+  it('denies parameter writes on the sanitize roles and the test deploy role', () => {
+    for (const file of [
+      'infra/envs/sanitize/deployed_release.tf',
+      'infra/envs/test/iam_github.tf',
+    ]) {
+      const deny = statementBlocks(read(file)).get('DenyDeployedReleaseWrite') ?? ''
+      expect(deny, file).toMatch(/effect\s*=\s*"Deny"/)
+      for (const action of [
+        'ssm:PutParameter',
+        'ssm:DeleteParameter',
+        'ssm:DeleteParameters',
+        'ssm:LabelParameterVersion',
+        'ssm:AddTagsToResource',
+        'ssm:RemoveTagsFromResource',
+      ]) {
+        expect(deny, `${file} ${action}`).toContain(action)
+      }
+      expect(deny).toMatch(/parameter\/quiver-prod-deployed-release|deployed_release_parameter_arn/)
+      expect(deny).not.toContain('ssm:GetParameter')
+    }
+    const reader =
+      statementBlocks(read('infra/envs/sanitize/deployed_release.tf')).get('ReadDeployedRelease') ??
+      ''
+    expect(reader).toContain('ssm:GetParameter')
+    expect(reader).not.toContain('ssm:GetParameters')
+  })
+
+  it('fails if a future pin role appears without the deny document', () => {
+    const walk = (dir: string): string[] =>
+      readdirSync(new URL(dir, root), { withFileTypes: true }).flatMap((entry) => {
+        const path = `${dir}${entry.name}`
+        if (entry.isDirectory()) return walk(`${path}/`)
+        return entry.name.endsWith('.tf') ? [path] : []
+      })
+    for (const file of walk('infra/')) {
+      const text = read(file)
+      if (!/pin-job|sanitize-release/.test(text)) continue
+      expect(text, file).toContain('deny_deployed_release')
+    }
+  })
+
+  it('locks the test env files, resources, and the deployed-release deny', () => {
+    const lock = testEnvLock()
+    expect(lock.files).toEqual(EXPECTED_TEST_ENV.files)
+    expect(lock.resources).toEqual(EXPECTED_TEST_ENV.resources)
+    expect(lock.sids).toEqual(EXPECTED_TEST_ENV.sids)
+    expect(lock.denyActions).toEqual(EXPECTED_TEST_ENV.denyActions)
+    expect(lock.denyResources).toEqual(EXPECTED_TEST_ENV.denyResources)
+    expect(lock.imageDigestCounts).toEqual(EXPECTED_TEST_ENV.imageDigestCounts)
+    expect(lock.scheduleState).toEqual([])
+    expect(lock.sanitizeFamily).toEqual([])
   })
 })

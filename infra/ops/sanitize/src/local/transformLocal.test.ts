@@ -78,6 +78,11 @@ function deps(rec: Recording, connects: { n: number }): LocalDeps {
     port: () => 3306,
     populations: { '000': 100 },
     spawnDump: () => Readable.from(['CREATE TABLE t (id INT);\n']),
+    documents: {
+      migrations: { head: '1700000000000', names: ['Fixture1700000000000'] },
+      columns: { tables: {} },
+      commit: null,
+    },
   }
 }
 
@@ -155,6 +160,19 @@ describe('transformLocal refusals (QVR-121 A3-A6)', () => {
       expect(writes(rec.sql)).toEqual([])
       expect(rec.closed()).toBe(1)
     }
+  })
+})
+
+describe('transformLocal documents', () => {
+  it('refuses an extra applied migration when documents are the committed files', async () => {
+    const connects = { n: 0 }
+    const rec = recordingConn()
+    const local = deps(rec, connects)
+    delete local.documents
+    const outDir = join(mkdtempSync(join(tmpdir(), 'sanitize-local-')), 'out')
+    await expect(
+      transformLocal(['--local', '--pack-out', outDir], goodEnv(), local),
+    ).rejects.toThrow(/schema_mismatch/)
   })
 })
 

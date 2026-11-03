@@ -25,7 +25,10 @@ resource "aws_iam_role" "job" {
 }
 
 data "aws_iam_policy_document" "job" {
-  source_policy_documents = [data.aws_iam_policy_document.deny_audit_log_mutation.json]
+  source_policy_documents = [
+    data.aws_iam_policy_document.deny_audit_log_mutation.json,
+    data.aws_iam_policy_document.deny_deployed_release.json,
+  ]
 
   # R8.7: DescribeDBClusters has no resource filter that names one cluster.
   statement {
@@ -242,6 +245,41 @@ data "aws_iam_policy_document" "job" {
 
     condition {
       test     = "ArnEquals"
+      variable = "ecs:cluster"
+      values   = [aws_ecs_cluster.sanitize.arn]
+    }
+  }
+
+  # R8.7: DescribeTaskDefinition has no resource type that names one family.
+  statement {
+    sid       = "DescribeSanitizeTaskDefinition"
+    effect    = "Allow"
+    actions   = ["ecs:DescribeTaskDefinition"]
+    resources = ["*"]
+  }
+
+  statement {
+    sid       = "DescribeSanitizeImages"
+    effect    = "Allow"
+    actions   = ["ecr:DescribeImages"]
+    resources = [local.sanitize_repository_arn]
+  }
+
+  statement {
+    sid       = "ReadDeployedRelease"
+    effect    = "Allow"
+    actions   = ["ssm:GetParameter"]
+    resources = [local.deployed_release_parameter_arn]
+  }
+
+  statement {
+    sid       = "ListOwnTaskTags"
+    effect    = "Allow"
+    actions   = ["ecs:ListTagsForResource"]
+    resources = ["arn:aws:ecs:${local.aws_region}:${local.hipaa_account_id}:task/${local.name_prefix}/*"]
+
+    condition {
+      test     = "StringEquals"
       variable = "ecs:cluster"
       values   = [aws_ecs_cluster.sanitize.arn]
     }

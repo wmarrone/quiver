@@ -53,6 +53,7 @@ ADD --chmod=644 \
 WORKDIR /opt/sanitize
 COPY --from=build /out/ /opt/sanitize/
 COPY infra/ops/sanitize/classification-map.yaml infra/ops/sanitize/expert-determination.yaml infra/ops/sanitize/determination-addendum-bad-values.md /opt/sanitize/
+COPY infra/ops/sanitize/image-migrations.json infra/ops/sanitize/image-safe-columns.json /opt/sanitize/
 COPY infra/ops/sanitize/census /opt/sanitize/census
 ENV SANITIZE_MAP_PATH=/opt/sanitize/classification-map.yaml \
     SANITIZE_DETERMINATION_PATH=/opt/sanitize/expert-determination.yaml \
@@ -61,6 +62,7 @@ ENV SANITIZE_MAP_PATH=/opt/sanitize/classification-map.yaml \
     SANITIZE_DB_USER=quiver_admin \
     DB_SSL_CA_PATH=/opt/aws-rds/global-bundle.pem
 ARG SANITIZE_COMMIT
+RUN printf '%s\n' "${SANITIZE_COMMIT}" > /opt/sanitize/image-commit
 ENV SANITIZE_COMMIT=${SANITIZE_COMMIT}
 USER node
 ENTRYPOINT ["node", "dist/cli.js"]

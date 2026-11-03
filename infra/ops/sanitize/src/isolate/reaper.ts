@@ -64,7 +64,24 @@ function factsFor(
     matched: matched.matched,
     stoppedAt: matched.stoppedAt,
     stoppingAt: matched.stoppingAt,
+    duplicate: duplicateRun(tasks, tagValue(cluster, 'quiver:run-id'), createdAt),
   }
+}
+
+function duplicateRun(
+  tasks: TaskView[] | 'failed' | undefined,
+  runId: string | undefined,
+  cloneCreated: number | null,
+): boolean {
+  if (tasks === undefined || tasks === 'failed' || runId === undefined || runId === '') return false
+  const same = tasks.filter((task) => task.runId === runId)
+  const active = same.filter((task) => task.lastStatus !== 'STOPPED')
+  if (active.length >= 2) return true
+  const running = same.find((task) => task.lastStatus === 'RUNNING')
+  if (running === undefined) return false
+  if (cloneCreated === null) return true
+  const started = running.createdAt
+  return started != null && started > cloneCreated
 }
 
 async function instanceCreatedAt(
@@ -107,7 +124,10 @@ function acceptedId(cluster: DBCluster): string | undefined {
   ) {
     return undefined
   }
-  if (cluster.TagList !== undefined && !namedClone(cluster)) return undefined
+  if (cluster.TagList !== undefined && !namedClone(cluster)) {
+    logInfo('reap untagged clone', { cloneId: id })
+    return undefined
+  }
   return id
 }
 
@@ -154,18 +174,26 @@ async function applyDecision(
   matched: CloneMatch,
 ): Promise<void> {
   const runId = tagValue(cluster, 'quiver:run-id')
-  if (
-    decision.reason === 'hard-max' &&
-    matched.matched === 'running' &&
-    matched.taskArn &&
-    options.stopTask
-  ) {
-    try {
-      await options.stopTask(matched.taskArn)
-    } catch {
-      pass.fault = true
+  if (decision.reason === 'hard-max' && options.stopTask) {
+    const tasks = options.tasks
+    const victims =
+      tasks === undefined || tasks === 'failed'
+        ? []
+        : tasks.filter((task) => task.runId === runId && task.lastStatus !== 'STOPPED')
+    const arns =
+      victims.length > 0
+        ? victims.map((task) => task.taskArn)
+        : matched.matched === 'running' && matched.taskArn
+          ? [matched.taskArn]
+          : []
+    for (const taskArn of arns) {
+      try {
+        await options.stopTask(taskArn)
+      } catch {
+        pass.fault = true
+      }
+      await writeReap(options, stream, pass, 'task-stop', id, 'hard-max', runId)
     }
-    await writeReap(options, stream, pass, 'task-stop', id, 'hard-max', runId)
   }
   if (decision.action !== 'delete') {
     logInfo('reap skip', { cloneId: id, reason: decision.reason })
@@ -208,10 +236,9 @@ async function considerClone(
   if (created === 'failed') pass.fault = true
   await noteRecovery(options, cluster, id, pass)
   const matched = matchClone(options.tasks ?? [], tagValue(cluster, 'quiver:run-id'))
-  const decision = decideReap(
-    factsFor(cluster, now, options.tasks, created === 'failed' ? null : created),
-    config,
-  )
+  const facts = factsFor(cluster, now, options.tasks, created === 'failed' ? null : created)
+  if (facts.duplicate) pass.fault = true
+  const decision = decideReap(facts, config)
   await applyDecision(rds, cluster, id, created, options, pass, stream, decision, matched)
 }
 

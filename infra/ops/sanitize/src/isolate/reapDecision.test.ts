@@ -16,6 +16,7 @@ function facts(overrides: Partial<ReapFacts> = {}): ReapFacts {
     matched: 'none',
     stoppedAt: null,
     stoppingAt: null,
+    duplicate: false,
     ...overrides,
   }
 }
@@ -57,6 +58,28 @@ describe('reap decision', () => {
     expect(decideReap(facts({ matched: 'starting' })).reason).toBe('starting')
     expect(decideReap(facts({ createdAt: now - (LEASE.leaseMaxMs + LEASE.graceMs) })).reason).toBe(
       'task-missing',
+    )
+    expect(
+      decideReap(
+        facts({
+          duplicate: true,
+          matched: 'running',
+          createdAt: now - (LEASE.leaseMaxMs + LEASE.graceMs),
+        }),
+      ),
+    ).toEqual({ action: 'skip', reason: 'duplicate' })
+    expect(
+      decideReap(
+        facts({
+          duplicate: true,
+          matched: 'stopped',
+          stoppedAt: now - LEASE.graceMs,
+          createdAt: now - (LEASE.leaseMaxMs + LEASE.graceMs),
+        }),
+      ),
+    ).toEqual({ action: 'skip', reason: 'duplicate' })
+    expect(decideReap(facts({ duplicate: true, createdAt: now - LEASE.hardMaxMs })).reason).toBe(
+      'hard-max',
     )
     expect(
       decideReap(facts({ createdAt: now - (LEASE.leaseMaxMs + LEASE.graceMs - minute) })).reason,

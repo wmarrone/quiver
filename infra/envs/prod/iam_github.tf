@@ -105,3 +105,19 @@ resource "aws_iam_role_policy" "deny_sanitize_clone_tags" {
   role   = module.iam_deploy_prod_role.role_name
   policy = data.aws_iam_policy_document.deny_sanitize_clone_tags.json
 }
+
+# The grant that remains after AdministratorAccess is removed. One parameter, one action.
+data "aws_iam_policy_document" "put_deployed_release" {
+  statement {
+    sid       = "PutDeployedRelease"
+    effect    = "Allow"
+    actions   = ["ssm:PutParameter"]
+    resources = [aws_ssm_parameter.deployed_release.arn]
+  }
+}
+
+resource "aws_iam_role_policy" "put_deployed_release" {
+  name   = "put-deployed-release"
+  role   = module.iam_deploy_prod_role.role_name
+  policy = data.aws_iam_policy_document.put_deployed_release.json
+}
