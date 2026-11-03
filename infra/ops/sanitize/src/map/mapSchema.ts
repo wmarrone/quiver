@@ -229,6 +229,11 @@ export const Determination = z
     determiner: z.string().min(1),
     role: z.string().min(1),
     rationale: z.string().min(20),
+    /** Set only when the privacy officer pins the bad-value addendum. Absent until then. */
+    bad_value_addendum_sha256: z
+      .string()
+      .regex(/^[0-9a-f]{64}$/)
+      .optional(),
   })
   .strict()
 

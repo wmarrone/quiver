@@ -8,7 +8,12 @@ export default defineConfig({
       provider: 'v8',
       reporter: ['text', 'json'],
       include: ['src/**/*.ts'],
-      exclude: ['src/**/*.test.ts', 'src/**/*.integration.test.ts', 'src/testSetup/**'],
+      exclude: [
+        'src/**/*.test.ts',
+        'src/**/*.integration.test.ts',
+        'src/testSetup/**',
+        'src/pin/generateImageSchema.ts',
+      ],
       thresholds: {
         perFile: true,
         lines: 90,

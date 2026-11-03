@@ -3,6 +3,8 @@ import type { MapEntry } from '../map/mapSchema.js'
 import { assertScrubLengths, coverageGate } from './coverageGate.js'
 import type { LiveColumn, LiveForeignKey, LiveIndex, LiveSchema } from './liveSchema.js'
 
+const noSafeColumns = { tables: {} }
+
 function entry(partial: Partial<MapEntry> & Pick<MapEntry, 'table' | 'action'>): MapEntry {
   return {
     semantic_role: 'operational_metadata',
@@ -63,7 +65,7 @@ describe('coverage gate', () => {
       columns: [...base.columns, col({ table: '_sanitize_idmap', column: 'old_id' })],
       indexes: base.indexes,
     })
-    expect(() => coverageGate(live, mapped)).not.toThrow()
+    expect(() => coverageGate(live, mapped, [], noSafeColumns)).not.toThrow()
   })
 
   it('fails both directions', () => {
@@ -74,13 +76,25 @@ describe('coverage gate', () => {
           indexes: base.indexes,
         }),
         mapped,
+        [],
+        noSafeColumns,
       ),
     ).toThrow(/unclassified table sanitize_x/)
     expect(() =>
-      coverageGate(base, [...mapped, entry({ table: 'missing', action: 'delete_rows' })]),
+      coverageGate(
+        base,
+        [...mapped, entry({ table: 'missing', action: 'delete_rows' })],
+        [],
+        noSafeColumns,
+      ),
     ).toThrow(/map table absent missing/)
     expect(() =>
-      coverageGate(base, [...mapped, entry({ table: 'org', column: 'gone', action: 'keep' })]),
+      coverageGate(
+        base,
+        [...mapped, entry({ table: 'org', column: 'gone', action: 'keep' })],
+        [],
+        noSafeColumns,
+      ),
     ).toThrow(/map column absent org.gone/)
   })
 
@@ -164,7 +178,7 @@ describe('coverage gate', () => {
         remap_domain: 'org',
       }),
     ]
-    expect(() => coverageGate(live, entries)).toThrow(
+    expect(() => coverageGate(live, entries, [], noSafeColumns)).toThrow(
       /scrub_fake unique index shorter than 16 t.short_unique/,
     )
     const withoutUnique = entries.filter((item) => item.column !== 'short_unique')
@@ -174,23 +188,25 @@ describe('coverage gate', () => {
       indexes: [pk('t')],
       foreignKeys,
     })
-    expect(() => coverageGate(noUniqueIndex, withoutUnique)).toThrow(
+    expect(() => coverageGate(noUniqueIndex, withoutUnique, [], noSafeColumns)).toThrow(
       /scrub_fake shorter than format t.short_email/,
     )
     const longEnough = withoutUnique.filter((item) => item.column !== 'short_email')
     const columnsLong = columnsNoShort.filter((item) => item.column !== 'short_email')
     const longSchema = schema({ columns: columnsLong, indexes: [pk('t')], foreignKeys })
-    expect(() => coverageGate(longSchema, longEnough)).toThrow(
+    expect(() => coverageGate(longSchema, longEnough, [], noSafeColumns)).toThrow(
       /surrogate_int missing remap_domain t.org_id/,
     )
     const withDomain = longEnough.map((item) =>
       item.column === 'org_id' ? { ...item, remap_domain: 'org' } : item,
     )
-    expect(() => coverageGate(longSchema, withDomain)).toThrow(/generated column action t.made/)
+    expect(() => coverageGate(longSchema, withDomain, [], noSafeColumns)).toThrow(
+      /generated column action t.made/,
+    )
     const kept = withDomain.map((item) =>
       item.column === 'made' ? { ...item, action: 'keep' as const } : item,
     )
-    expect(() => coverageGate(longSchema, kept)).not.toThrow()
+    expect(() => coverageGate(longSchema, kept, [], noSafeColumns)).not.toThrow()
   })
 
   it('passes an unknown column on a safe table and fails a table with no class', () => {
@@ -210,7 +226,9 @@ describe('coverage gate', () => {
         remap_format: 'surrogate_int',
       }),
     ]
-    expect(() => coverageGate(live, safe)).not.toThrow()
+    expect(() => coverageGate(live, safe, [], { tables: { org: ['id'] } })).toThrow(
+      /safe_column_unknown/,
+    )
     const named = schema({
       columns: [
         col({ table: 'org', column: 'id', columnKey: 'PRI' }),
@@ -225,7 +243,7 @@ describe('coverage gate', () => {
       return true
     }) as typeof process.stdout.write
     try {
-      expect(coverageGate(named, safe)).toEqual([
+      expect(coverageGate(named, safe, [], { tables: { org: ['id', 'note'] } })).toEqual([
         'possible PHI column org.note in safe table; fix the design or reclassify',
       ])
     } finally {
@@ -242,12 +260,16 @@ describe('coverage gate', () => {
           indexes: [pk('org')],
         }),
         safe,
+        [],
+        noSafeColumns,
       ),
     ).toThrow(/safe key column org.slug/)
     expect(() =>
       coverageGate(
         live,
         safe.filter((item) => item.class === undefined),
+        [],
+        noSafeColumns,
       ),
     ).toThrow(/unclassified table org/)
   })

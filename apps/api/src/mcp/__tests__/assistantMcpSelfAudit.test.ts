@@ -15,7 +15,7 @@ const fake = vi.hoisted(() => ({
 
 vi.mock('../tools', async (importOriginal) => {
   const actual = await importOriginal<typeof Tools>()
-  const tool = (name: string, audit?: 'self'): McpTool => ({
+  const tool = (name: string, audit?: 'self', writes?: boolean): McpTool => ({
     name,
     description: name,
     failureMessage: `${name} did not finish.`,
@@ -25,8 +25,9 @@ vi.mock('../tools', async (importOriginal) => {
       return fake.execute(ctx)
     },
     ...(audit != null ? { audit } : {}),
+    ...(writes === true ? { writes: true } : {}),
   })
-  const extra = [tool('self_tool', 'self'), tool('plain_tool')]
+  const extra = [tool('self_tool', 'self'), tool('plain_tool'), tool('write_tool', 'self', true)]
   return {
     ...actual,
     MCP_TOOLS: [...actual.MCP_TOOLS, ...extra],
@@ -47,6 +48,7 @@ type AppOptions = {
   authn?: Record<string, unknown> | null
   principal?: boolean
   audit?: boolean
+  writePerMinute?: number
 }
 
 function app(options: AppOptions = {}) {
@@ -90,6 +92,12 @@ function app(options: AppOptions = {}) {
       } as never,
       limiter: new MemoryAssistantLimiter(),
       handle: () => undefined,
+      ...(options.writePerMinute != null
+        ? {
+            writePerMinute: async () => options.writePerMinute!,
+            writePerDay: async () => 0,
+          }
+        : {}),
     }),
   )
   return { server, rows }
@@ -183,6 +191,49 @@ describe('self-audited MCP tools', () => {
     const { server } = app({ writeAllowed: true })
     const res = await request(server).post('/mcp').send(call('self_tool'))
     expect(res.status).toBe(401)
+  })
+
+  it('lists the write tools when the grant may write, and omits them otherwise', async () => {
+    const names = async (writeAllowed?: boolean) => {
+      const { server } = app(writeAllowed == null ? {} : { writeAllowed })
+      const res = await request(server)
+        .post('/mcp')
+        .send({ jsonrpc: '2.0', id: 1, method: 'tools/list' })
+      expect(res.status).toBe(200)
+      return (res.body.result.tools as Array<{ name: string; inputSchema: { type?: string } }>).map(
+        (tool) => tool.name,
+      )
+    }
+    const closed = await names()
+    expect(closed).not.toContain('create_iwms_record')
+    expect(closed).not.toContain('update_iwms_record')
+    const open = await names(true)
+    expect(open).toEqual(expect.arrayContaining(['create_iwms_record', 'update_iwms_record']))
+    const { server } = app({ writeAllowed: true })
+    const listed = await request(server)
+      .post('/mcp')
+      .send({ jsonrpc: '2.0', id: 2, method: 'tools/list' })
+    for (const tool of listed.body.result.tools as Array<{ inputSchema: { type?: string } }>) {
+      expect(tool.inputSchema.type).toBe('object')
+    }
+  })
+
+  it('charges one write slot per batch call and returns -32000 once the cap is spent', async () => {
+    fake.execute = async () => ({ kind: 'result', body: { ok: true }, isError: false })
+    const { server, rows } = app({ writeAllowed: true, writePerMinute: 2 })
+    const batch = [1, 2, 3].map((id) => ({
+      jsonrpc: '2.0',
+      id,
+      method: 'tools/call',
+      params: { name: 'write_tool', arguments: {} },
+    }))
+    const res = await request(server).post('/mcp').send(batch)
+    expect(res.status).toBe(200)
+    expect(res.body[0].result).toMatchObject({ isError: false })
+    expect(res.body[1].result).toMatchObject({ isError: false })
+    expect(res.body[2].error.code).toBe(-32000)
+    expect(fake.seen).toHaveLength(2)
+    expect(rows).toEqual([])
   })
 
   it('gives other tools no audit writer', async () => {

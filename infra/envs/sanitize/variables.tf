@@ -47,3 +47,14 @@ variable "sanitize_image_tag" {
   type        = string
   default     = "bootstrap"
 }
+
+variable "reaper_schedule_state" {
+  description = "State of the quiver-sanitize-reaper schedule. Stays DISABLED until a CI-built image is pinned (QVR-146); then set to ENABLED."
+  type        = string
+  default     = "DISABLED"
+
+  validation {
+    condition     = contains(["ENABLED", "DISABLED"], var.reaper_schedule_state)
+    error_message = "reaper_schedule_state must be ENABLED or DISABLED."
+  }
+}

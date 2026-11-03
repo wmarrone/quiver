@@ -143,7 +143,7 @@ foreach ($req in @(
 }
 ```
 
-Write tools are not in `tools/list` yet. Until they ship, the write gate and the write audit rows are covered by the unit tests and `tests/integration/assistant/assistantWriteGate.test.ts`.
+`tools/list` includes `create_iwms_record` and `update_iwms_record` only while the grant may write and `platform.assistant_mcp_write` is on. The examples are in [Writes](#writes). Direct Bearer calls to the write routes stay 401. The gate names and the write audit rows are also covered by `tests/integration/assistant/assistantWriteGate.test.ts`.
 
 ## 7. Check the audit rows
 

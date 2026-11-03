@@ -1,5 +1,7 @@
 import { createHmac } from 'node:crypto'
 import { describe, expect, it } from 'vitest'
+import { runWithLedger } from './badValues/currentLedger.js'
+import { QuarantineLedger } from './badValues/ledger.js'
 import type { LiveSchema, SqlConn } from './schema-coverage/liveSchema.js'
 import type { MapEntry } from './map/mapSchema.js'
 import { applyColumnWrites } from './transform/applyColumnWrites.js'
@@ -282,5 +284,48 @@ describe('applyColumnWrites edges', () => {
     expect(stored.get('person:1')).not.toBe(stored.get('person:3'))
     expect(stored.get('person:2')).not.toBe(stored.get('person:3'))
     expect(new Set([stored.get('user:1'), stored.get('user:2'), stored.get('user:3')]).size).toBe(3)
+  })
+
+  it('blanks an unreadable datetime on a transformed column and counts it', async () => {
+    const written: unknown[] = []
+    const conn: SqlConn = {
+      async query(sql: string, params?: unknown[]) {
+        if (sql.includes('_sanitize_clone_watermark'))
+          return [[{ run_id: '20261028-abcd1234' }], []]
+        if (sql.includes('starts_at') && params?.[0] === '0') {
+          return [
+            [
+              { id: '4', value: 'not-a-time' },
+              { id: '5', value: '2020-01-02 03:04:05' },
+            ],
+            [],
+          ]
+        }
+        if (sql.startsWith('UPDATE') || sql.includes('UPDATE')) written.push(params)
+        return [[], []]
+      },
+    }
+    const live: LiveSchema = {
+      columns: [
+        { ...col('visit', 'starts_at', null), dataType: 'datetime', columnType: 'datetime' },
+      ],
+      indexes: [],
+      foreignKeys: [],
+      triggers: [],
+    }
+    const ledger = new QuarantineLedger()
+    await runWithLedger(ledger, 'pepper-fixture-value', () =>
+      applyColumnWrites(
+        conn,
+        live,
+        [row({ table: 'visit', column: 'starts_at', action: 'scrub_fake', fake_format: 'opaque' })],
+        'pepper-fixture-value',
+        new Date('2026-10-28T12:00:00Z'),
+        '20261028-abcd1234',
+      ),
+    )
+    expect(ledger.columns()[0]?.reason_code).toBe('datetime_unreadable')
+    expect(ledger.columns()[0]?.rows_affected).toBe(1)
+    expect(JSON.stringify(written)).toContain('null')
   })
 })

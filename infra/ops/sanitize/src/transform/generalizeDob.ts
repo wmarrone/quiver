@@ -1,22 +1,9 @@
-const ISO_DATE = /^(\d{4})-(\d{2})-(\d{2})$/
+import { classifyDob, readIsoDate, type IsoParts } from '../badValues/classify.js'
 
-interface IsoDate {
-  year: number
-  month: number
-  day: number
-}
-
-function parseIsoDate(value: string): IsoDate {
-  const match = ISO_DATE.exec(value)
-  if (!match) throw new Error('DOB must be YYYY-MM-DD')
-  const year = Number(match[1])
-  const month = Number(match[2])
-  const day = Number(match[3])
-  const utc = new Date(Date.UTC(year, month - 1, day))
-  const real =
-    utc.getUTCFullYear() === year && utc.getUTCMonth() === month - 1 && utc.getUTCDate() === day
-  if (!real) throw new Error('DOB is not a calendar date')
-  return { year, month, day }
+function parseIsoDate(value: string): IsoParts {
+  const parsed = readIsoDate(value.trim())
+  if (!parsed) throw new Error('DOB is not a calendar date')
+  return parsed
 }
 
 /** Completed years of `dob` on `asOf`. Both are UTC calendar dates. */
@@ -41,9 +28,10 @@ function capToAge90(asOf: string): string {
   return `${year}-01-01`
 }
 
-/** Shift the day to 01, then cap a completed age of 90 or more to 1 January of asOf.year - 90. */
+/** Shift the day to 01, then cap a completed age of 90 or more to 1 January of asOf.year - 90. A bad stored value becomes null. A bad as-of still throws. */
 export function generalizeDob(value: string | null, asOf: string): string | null {
   if (value == null) return null
+  if (classifyDob(value) !== null) return null
   const shifted = firstOfMonth(value)
   if (completedYears(shifted, asOf) >= 90) return capToAge90(asOf)
   return shifted

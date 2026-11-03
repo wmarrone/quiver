@@ -40,6 +40,8 @@ const assistantTests = [
   'apps/api/src/mcp/__tests__/listDefinitionsTool.test.ts',
   'apps/api/src/mcp/__tests__/listPracticesTool.test.ts',
   'apps/api/src/mcp/__tests__/mcpRateCharge.test.ts',
+  'apps/api/src/mcp/__tests__/mcpToolList.test.ts',
+  'apps/api/src/mcp/__tests__/assistantMcpMetadata.test.ts',
   'apps/api/src/services/cognito/__tests__/CognitoAccessTokenVerifier.test.ts',
 ]
 

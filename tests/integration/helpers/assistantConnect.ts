@@ -38,11 +38,17 @@ export async function setPlatformBoolean(settingKey: string, on: boolean): Promi
   const repo = AppDataSource.getRepository(PlatformSetting)
   const existing = await repo.findOne({ where: { settingKey } })
   if (existing == null) {
-    await repo.save(repo.create({ settingKey, valueJson: on }))
-    return
+    try {
+      await repo.save(repo.create({ settingKey, valueJson: on }))
+      return
+    } catch (err) {
+      if ((err as { code?: string }).code !== 'ER_DUP_ENTRY') throw err
+    }
   }
-  existing.valueJson = on
-  await repo.save(existing)
+  const row = existing ?? (await repo.findOne({ where: { settingKey } }))
+  if (row == null) throw new Error(`platform setting ${settingKey} was not stored`)
+  row.valueJson = on
+  await repo.save(row)
 }
 
 export async function setAssistantFlag(on: boolean): Promise<void> {

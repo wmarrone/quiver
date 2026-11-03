@@ -1,3 +1,5 @@
+import { dirname, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import {
   CloudWatchLogsClient,
   CreateLogStreamCommand,
@@ -5,12 +7,18 @@ import {
   ResourceAlreadyExistsException,
 } from '@aws-sdk/client-cloudwatch-logs'
 import { mockClient } from 'aws-sdk-client-mock'
+import { checkableColumns } from '../badValues/scan.js'
+import { loadMap } from '../map/loadMap.js'
 import { beforeEach, describe, expect, it } from 'vitest'
 import {
   buildFetchOutcome,
   buildFetchPurpose,
+  buildReapEvent,
   buildRunFinal,
+  buildRunNotice,
+  buildRunQuarantine,
   buildRunStart,
+  splitQuarantine,
   createAuditSink,
   type RunFinalInput,
 } from './auditRecord.js'
@@ -196,5 +204,130 @@ describe('audit sink on CloudWatch Logs (QVR-121 B2)', () => {
     await audit.write(`run/${RUN_ID}`, {})
     const stamp = logs.commandCalls(PutLogEventsCommand)[0]?.args[0].input.logEvents?.[0]?.timestamp
     expect(stamp).toBeGreaterThan(1_700_000_000_000)
+  })
+})
+
+describe('reaper and notice lines', () => {
+  it('lets the reaper emit only its three events', () => {
+    expect(
+      buildReapEvent({
+        event: 'reap.delete',
+        cloneId: 'quiver-sanitize-20261028-abcd1234',
+        reason: 'task-missing',
+      }).event,
+    ).toBe('reap.delete')
+    expect(
+      buildReapEvent({
+        event: 'reap.skip',
+        cloneId: 'quiver-sanitize-20261028-abcd1234',
+        reason: 'live',
+      }).event,
+    ).toBe('reap.skip')
+    expect(
+      buildReapEvent({
+        event: 'task-stop',
+        cloneId: 'quiver-sanitize-20261028-abcd1234',
+        reason: 'hard-max',
+      }).event,
+    ).toBe('task-stop')
+    expect(() =>
+      buildReapEvent({
+        event: 'run.start' as 'reap.delete',
+        cloneId: 'quiver-sanitize-20261028-abcd1234',
+        reason: 'no',
+      }),
+    ).toThrow(/cannot emit/)
+    expect(() =>
+      buildReapEvent({
+        event: 'run.final' as 'reap.delete',
+        cloneId: 'quiver-sanitize-20261028-abcd1234',
+        reason: 'no',
+      }),
+    ).toThrow(/cannot emit/)
+  })
+
+  it('keeps one hundred hashes for every checkable column under 200 KB', () => {
+    const loaded = loadMap(
+      join(dirname(fileURLToPath(import.meta.url)), '../../classification-map.yaml'),
+    )
+    const columns = loaded.map.entries.flatMap((entry) =>
+      entry.column === undefined
+        ? []
+        : [
+            {
+              table: entry.table,
+              column: entry.column,
+              dataType: 'datetime',
+              columnType: 'datetime',
+              characterMaximumLength: null,
+              extra: '',
+              nullable: true,
+              columnKey: '',
+            },
+          ],
+    )
+    const checkable = checkableColumns(
+      { columns, indexes: [], foreignKeys: [], triggers: [] },
+      loaded.map.entries,
+    )
+    expect(checkable.length).toBeGreaterThan(10)
+    const hashes = checkable.flatMap((column) =>
+      Array.from({ length: 100 }, () => ({
+        table: column.table,
+        column: column.column,
+        reason: 'dob_unreadable',
+        hash: 'ab'.repeat(32),
+      })),
+    )
+    const groups = splitQuarantine(hashes)
+    expect(groups.flat()).toHaveLength(hashes.length)
+    const line = buildRunFinal({
+      ...final,
+      quarantineCounts: checkable.map((column) => ({
+        column: `${column.table}.${column.column}`,
+        reason: 'dob_unreadable',
+        rows: 100,
+      })),
+      quarantineHashes: groups[0],
+    })
+    expect(Buffer.byteLength(JSON.stringify(line))).toBeLessThan(200_000)
+    const sample = (
+      line.quarantine_hashes as { table: string; column: string; reason: string; hash: string }[]
+    )[0]
+    expect(sample?.table).toBeTruthy()
+    expect(sample?.column).toBeTruthy()
+    expect(sample?.reason).toBe('dob_unreadable')
+    expect(sample?.hash).toHaveLength(64)
+    for (const group of groups.slice(1)) {
+      const extra = buildRunQuarantine(RUN_ID, group)
+      expect(Buffer.byteLength(JSON.stringify(extra))).toBeLessThan(200_000)
+      expect((extra.quarantine_hashes as { table: string; hash: string }[])[0]?.table).toBeTruthy()
+      expect((extra.quarantine_hashes as { hash: string }[])[0]?.hash).toHaveLength(64)
+    }
+    expect(() =>
+      buildRunFinal({
+        ...final,
+        quarantineHashes: [
+          {
+            table: 'patient',
+            column: 'email',
+            reason: 'dob_unreadable',
+            hash: 'person@example.com'.padEnd(64, 'a'),
+          },
+        ],
+      }),
+    ).toThrow(/@/)
+  })
+
+  it('writes a high-share notice without a value', () => {
+    const line = buildRunNotice({
+      runId: RUN_ID,
+      column: 'patient.date_of_birth',
+      share: 0.02,
+      reason: 'dob_unreadable',
+      pepper: 'pepper-fixture-value',
+    })
+    expect(line.event).toBe('run.notice')
+    expect(JSON.stringify(line)).not.toContain('pepper-fixture-value')
   })
 })

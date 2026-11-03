@@ -3,6 +3,7 @@ import { PROTECTED_DATABASES } from '../integrationGuard.js'
 import { assertIdent } from '../ident.js'
 import { assertLocalHost } from '../localHost.js'
 import { logInfo } from '../log.js'
+import type { ImageDocuments } from '../pin/imageSchema.js'
 import type { DumpSpawn } from '../pack/packDump.js'
 import {
   sanitizeConnection,
@@ -37,18 +38,29 @@ export interface LocalDeps {
   now?: () => Date
   populations?: Record<string, number>
   spawnDump?: DumpSpawn
+  /** Tests pass the fixture documents. Production local reads the package files. */
+  documents?: ImageDocuments
 }
 
 interface Settings {
   target: LocalTarget
   pepper: string
   outDir: string
+  stopAfter?: 'coverage' | 'preflight'
 }
 
 function required(env: Env, name: string): string {
   const value = env[name]
   if (value === undefined || value === '') throw new Error(`local mode requires ${name}`)
   return value
+}
+
+function localStop(argv: readonly string[]): 'coverage' | 'preflight' | undefined {
+  const index = argv.indexOf('--stop-after')
+  if (index === -1) return undefined
+  const value = argv[index + 1]
+  if (value === 'coverage' || value === 'preflight') return value
+  throw new Error('--stop-after must be gate, probe, coverage, or preflight')
 }
 
 function packOut(argv: readonly string[]): string {
@@ -85,6 +97,7 @@ export function localSettings(argv: readonly string[], env: Env, port: () => num
     },
     pepper,
     outDir: packOut(argv),
+    stopAfter: localStop(argv),
   }
 }
 
@@ -158,6 +171,8 @@ export async function transformLocal(
         pack: { kind: 'file', outDir: settings.outDir },
         populations: deps.populations,
         spawnDump: deps.spawnDump,
+        stopAfter: settings.stopAfter,
+        documents: deps.documents,
       },
       result,
     )

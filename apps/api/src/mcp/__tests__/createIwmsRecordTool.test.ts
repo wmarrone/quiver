@@ -1,3 +1,4 @@
+import type { IncomingMessage, ServerResponse } from 'node:http'
 import { describe, expect, it, vi } from 'vitest'
 import { MemoryWriteIdempotency } from '../../services/assistant/assistantWriteIdempotency'
 import { executeCreateIwmsRecord } from '../createIwmsRecordTool'
@@ -63,5 +64,59 @@ describe('IWMS write tools', () => {
       body: { status: 409, problem: { type: '/problems/idempotency-in-progress', status: 409 } },
     })
     expect(handle).not.toHaveBeenCalled()
+  })
+
+  it('returns 409 while the first create is still composing and writes no assistant.mcp row for that second call', async () => {
+    const store = new MemoryWriteIdempotency()
+    const audits: Array<Record<string, unknown>> = []
+    let open: ServerResponse | undefined
+    let started!: () => void
+    const composing = new Promise<void>((resolve) => {
+      started = resolve
+    })
+    const handle = (_req: IncomingMessage, res: ServerResponse) => {
+      open = res
+      started()
+    }
+    const input = {
+      resource: 'location_tag',
+      data: { name: 'North' },
+      idempotencyKey: 'holdopen01',
+    }
+    const first = executeCreateIwmsRecord(
+      ctx(input, {
+        handle,
+        writeIdempotency: store,
+        audit: async (details) => {
+          audits.push(details)
+        },
+      }),
+    )
+    await composing
+    const secondHandle = vi.fn()
+    const secondAudits: Array<Record<string, unknown>> = []
+    const second = await executeCreateIwmsRecord(
+      ctx(input, {
+        handle: secondHandle,
+        writeIdempotency: store,
+        audit: async (details) => {
+          secondAudits.push(details)
+        },
+      }),
+    )
+    expect(second).toMatchObject({
+      kind: 'result',
+      isError: true,
+      body: { status: 409, problem: { type: '/problems/idempotency-in-progress', status: 409 } },
+    })
+    expect(secondHandle).not.toHaveBeenCalled()
+    expect(secondAudits).toEqual([])
+    expect(audits).toEqual([
+      expect.objectContaining({ phase: 'attempt', mcpTool: 'create_iwms_record' }),
+    ])
+    open!.statusCode = 201
+    open!.end('{"slug":"tag1","name":"North"}')
+    const finished = await first
+    expect(finished).toMatchObject({ kind: 'result', isError: false })
   })
 })
