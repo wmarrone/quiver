@@ -95,7 +95,48 @@ describe('class B stops', () => {
         entries,
       ),
     ).resolves.toBeUndefined()
+    await expect(
+      scanClassB(
+        conn((statement) =>
+          statement.includes('host_type') ? [{ code: 'nope', n: 1 }] : [{ n: 0 }],
+        ),
+        schema,
+        entries,
+      ),
+    ).rejects.toThrow(/document\.host_type count=1/)
     expect(() => requireClassB('schema_mismatch' as ClassBStop)).toThrow(/no planted case/)
+  })
+
+  it('skips a host table and a foreign key that are not on the live schema', async () => {
+    const bare: LiveSchema = {
+      columns: [column('patient', 'id')],
+      indexes: [],
+      foreignKeys: [
+        { table: 'patient', column: 'id', referencedTable: 'gone', referencedColumn: 'id' },
+      ],
+      triggers: [],
+    }
+    await expect(
+      scanClassB({ query: async () => [undefined, []] }, bare, [
+        entry({ table: 'note', action: 'structural_remap', remap_domain: 'document_host' }),
+        entry({ table: 'other', action: 'structural_remap', remap_domain: 'not_a_host' }),
+        entry({ table: 'patient', column: 'id', action: 'structural_remap' }),
+      ]),
+    ).resolves.toBeUndefined()
+    await expect(
+      scanClassB(
+        conn((statement) =>
+          statement.includes('host_type')
+            ? [
+                { code: 99, n: '2' },
+                { code: 99, n: 'nope' },
+              ]
+            : [{ n: 0 }],
+        ),
+        schema,
+        entries,
+      ),
+    ).rejects.toThrow(/document\.host_type count=2/)
   })
 
   it('names each stop from the check that can throw it', () => {

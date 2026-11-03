@@ -40,9 +40,24 @@ describe('pack archive', () => {
       whole.subarray(30),
     ])
     expect(framed.toString('utf8')).toBe('SELECT 1;\n')
-    const old = Buffer.from('SELECT 1;\n')
+    const old = Buffer.from('SELECT 1;\nSELECT 2;\n')
     const plain = await collect(sqlMember(), [old.subarray(0, 3), old.subarray(3)])
-    expect(plain.toString('utf8')).toBe('SELECT 1;\n')
+    expect(plain.toString('utf8')).toBe('SELECT 1;\nSELECT 2;\n')
+    const split = whole.length - 4
+    const rest = await collect(sqlMember(), [whole.subarray(0, split), whole.subarray(split)])
+    expect(rest.toString('utf8')).toBe('SELECT 1;\n')
+  })
+
+  it('rejects a header that is not the report, never finishes, or outgrows the cap', async () => {
+    await expect(collect(sqlMember(), [Buffer.from('quiver-pack/1\n')])).rejects.toThrow(/dump.sql/)
+    const wrongName = Buffer.concat([Buffer.from('quiver-pack/1\n'), Buffer.alloc(40, 0x61)])
+    await expect(collect(sqlMember(), [wrongName])).rejects.toThrow(/edge-case-report/)
+    const huge = Buffer.concat([Buffer.from('quiver-pack/1\n'), Buffer.alloc(8_000_001)])
+    await expect(collect(sqlMember(), [huge])).rejects.toThrow(/too large/)
+    const wrongDump = Buffer.from(reportFrame('{}'))
+    const dumpAt = wrongDump.lastIndexOf('name dump.sql')
+    wrongDump.write('name nope.sql', dumpAt)
+    await expect(collect(sqlMember(), [wrongDump])).rejects.toThrow(/dump.sql/)
   })
 })
 

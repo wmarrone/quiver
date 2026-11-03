@@ -94,7 +94,9 @@ describe('cli (QVR-20-AC16)', () => {
     expect(reapOptions?.tasks).toEqual([])
     expect(reapOptions?.audit).toBeTypeOf('object')
     expect(reapOptions?.stopTask).toBeTypeOf('function')
-    expect(reapOptions?.passId).toMatch(/^\d{4}-/)
+    expect(reapOptions?.passId).toMatch(/^\d{4}-\d{2}-\d{2}T/)
+    expect(reapOptions?.passId).not.toMatch(/[:*]/)
+    expect(reapOptions?.config).toBeUndefined()
     const points = reapOptions?.recoveryPoints
     expect(points).toBeTypeOf('function')
     const arn = 'arn:aws:rds:us-east-2:000000000000:cluster:quiver-sanitize-20261028-abcd1234'

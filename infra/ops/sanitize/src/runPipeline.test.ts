@@ -193,6 +193,23 @@ describe('runPipeline stop-after gate (QVR-19-AC46)', () => {
     expect(fixtureAudit[1]?.line).toMatchObject({ outcome: 'failed', pack_sha256: null })
   })
 
+  it('puts a value only the write phase can see into run.final', async () => {
+    await runWritableFixture(undefined, undefined, { writeOnlyDatetime: true })
+    const final = fixtureAudit.find((entry) => entry.line.event === 'run.final')
+    const counts = final?.line.quarantine_counts as {
+      column: string
+      reason: string
+      rows: number
+    }[]
+    expect(counts).toContainEqual({
+      column: 'patient.starts_at',
+      reason: 'datetime_unreadable',
+      rows: 1,
+    })
+    expect(JSON.stringify(final?.line)).not.toContain('not-a-time')
+    expect(fixtureAudit.map((entry) => entry.line.event)).toContain('run.final')
+  })
+
   it('writes no pack when killed between two table writes', async () => {
     const keys: string[] = []
     await expect(

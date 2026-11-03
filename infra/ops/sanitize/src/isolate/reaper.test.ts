@@ -155,6 +155,8 @@ describe('reaper (QVR-19-AC18)', () => {
     const deleted = rds.commandCalls(DeleteDBClusterCommand)[0]?.args[0].input
     expect(deleted?.SkipFinalSnapshot).toBe(true)
     expect(deleted?.DeleteAutomatedBackups).toBe(true)
+    const instance = rds.commandCalls(DeleteDBInstanceCommand)[0]?.args[0].input
+    expect(instance?.SkipFinalSnapshot).toBe(true)
   })
 
   it('fails the run when teardown of an expired clone fails, so the schedule shows the error (BH121-8)', async () => {

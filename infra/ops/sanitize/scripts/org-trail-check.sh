@@ -9,11 +9,30 @@ finish() {
   exit "${exit_code}"
 }
 trap finish EXIT
-trails=$(aws cloudtrail describe-trails --output json --include-shadow-trails)
-name=$(printf '%s' "${trails}" | sed -n 's/.*"Name"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -n 1)
-if [ -z "${name}" ]; then exit 0; fi
+name=$(aws cloudtrail describe-trails --include-shadow-trails --output text --query "trailList[?IsOrganizationTrail==\`true\`].Name | [0]")
+if [ -z "${name}" ] || [ "${name}" = None ]; then exit 0; fi
 selectors=$(aws cloudtrail get-event-selectors --trail-name "${name}" --output json)
-if printf '%s' "${selectors}" | grep -q 'All' && printf '%s' "${trails}" | grep -q 'IsOrganizationTrail'
+if printf '%s' "${selectors}" | node --input-type=module -e '
+const raw = await new Promise((resolve, reject) => {
+  const chunks = []
+  process.stdin.on("data", (chunk) => chunks.push(chunk))
+  process.stdin.on("end", () => resolve(Buffer.concat(chunks).toString("utf8")))
+  process.stdin.on("error", reject)
+})
+const body = JSON.parse(raw)
+const basic = (body.EventSelectors ?? []).some((selector) => selector.IncludeManagementEvents === true)
+const advanced = (body.AdvancedEventSelectors ?? []).some((selector) =>
+  (selector.FieldSelectors ?? []).some(
+    (field) => field.Field === "eventCategory" && (field.Equals ?? []).includes("Management"),
+  ),
+)
+const excludesRds = (body.AdvancedEventSelectors ?? []).some((selector) =>
+  (selector.FieldSelectors ?? []).some(
+    (field) => field.Field === "eventSource" && (field.NotEquals ?? []).includes("rds.amazonaws.com"),
+  ),
+)
+process.exit(basic || advanced ? (excludesRds ? 1 : 0) : 1)
+'
 then
   result=pass
 fi

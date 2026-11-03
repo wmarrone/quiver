@@ -201,7 +201,7 @@ export async function readWriterClass(rds: RDSClient, sourceId: string): Promise
 }
 
 /**
- * Copy-on-write restore from quiver-prod-aurora. One db.r6g.large, public access off. IAM:
+ * Copy-on-write restore from quiver-prod-aurora. The instance class is the source writer's. IAM:
  * RdsRestoreSource, RdsCreateInstance. KmsKeyId is not set; the clone keeps the source CMK
  * (kms:CreateGrant with kms:ViaService rds, no key id in code). If the restore is refused for a
  * state or capacity reason the run stops with a named error and makes no other restore call.

@@ -137,6 +137,12 @@ entries:
     semantic_role: quasi_identifier
     identifies: patient
     notes: Postal codes are reduced to ZIP3.
+  - table: patient
+    column: starts_at
+    action: non_phi
+    semantic_role: clinical_chronology
+    identifies: none
+    notes: A bad stored time is blanked at write time.
   - table: person
     class: phi
     action: keep

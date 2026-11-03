@@ -60,6 +60,7 @@ function columns() {
     column('patient', 'country', 'varchar', 'YES'),
     column('patient', 'date_of_birth', 'date', 'YES', '', null),
     column('patient', 'postal_code', 'varchar', 'YES'),
+    column('patient', 'starts_at', 'datetime', 'YES', '', null),
     column('person', 'phone', 'varchar', 'NO', '', 32),
   ]
 }
@@ -289,6 +290,11 @@ export interface FixtureOpts {
   onConnect?: () => void
   /** Throw after this many UPDATE statements. */
   failAfterUpdates?: number
+  /**
+   * The bad-value scan sees a readable time. The write phase sees one it can blank.
+   * Proves the pack and run.final are built after the write, not from the scan snapshot.
+   */
+  writeOnlyDatetime?: boolean
 }
 
 export async function runWritableFixture(
@@ -323,6 +329,15 @@ export async function runWritableFixture(
           if (opts.failAfterUpdates !== undefined && /^\s*UPDATE\b/i.test(statement)) {
             updates += 1
             if (updates > opts.failAfterUpdates) throw new Error('killed')
+          }
+          if (opts.writeOnlyDatetime && statement.includes('`starts_at`')) {
+            if (statement.includes('COUNT')) return [[{ n: 1 }], []]
+            const after = values?.[0]
+            if (after !== '0' && after !== 0) return [[], []]
+            if (statement.includes('bad-value-scan')) {
+              return [[{ id: '9', value: '2020-01-01 00:00:00' }], []]
+            }
+            return [[{ id: '9', value: 'not-a-time' }], []]
           }
           return [rowsFor(statement, values ?? [], serverId), []]
         },

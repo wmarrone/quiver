@@ -274,14 +274,25 @@ describe('sanitize IAM contents (QVR-19-AC38)', () => {
     expect(describeTasks).toContain('ecs:DescribeTasks')
     expect(describeTasks).toContain('resources = ["*"]')
     expect(describeTasks).toContain('ecs:cluster')
-    for (const action of [
-      'rds:RestoreDBClusterToPointInTime',
+    const copyPaths = [
+      'rds:CreateDBClusterSnapshot',
       'rds:CopyDBClusterSnapshot',
-      's3:GetObject',
-      's3:PutObject',
-    ]) {
+      'rds:ModifyDBClusterSnapshotAttribute',
+      'rds:StartExportTask',
+      'rds:CreateGlobalCluster',
+      'rds:StartDBInstanceAutomatedBackupsReplication',
+      'rds:CreateDBInstanceReadReplica',
+    ]
+    const job = read(sanitizeDir + 'iam.tf')
+    for (const action of copyPaths) {
+      expect(reaperTask, action).not.toContain(action)
+      expect(job, action).not.toContain(action)
+    }
+    for (const action of ['rds:RestoreDBClusterToPointInTime', 's3:GetObject', 's3:PutObject']) {
       expect(reaperTask).not.toContain(action)
     }
+    expect(statementBlocks(job).get('DenyEcsTagChange') ?? '').toContain('ecs:UntagResource')
+    expect(statementBlocks(reaperTask).get('DenyEcsTagChange') ?? '').toContain('ecs:UntagResource')
     const operator = read(sanitizeDir + 'iam_operator.tf')
     expect(statementBlocks(operator).get('TagStartedTask') ?? '').toContain('ecs:CreateAction')
     const alarms = read(sanitizeDir + 'alarms.tf')
@@ -326,6 +337,38 @@ describe('sanitize IAM contents (QVR-19-AC38)', () => {
       'RdsDescribeSnapshots',
     ]) {
       expect(everything, gone).not.toContain(gone)
+    }
+  })
+
+  it('keeps resume out, and the first-run scripts check the simulator cases', () => {
+    const cli = read('infra/ops/sanitize/src/cli.ts')
+    expect(cli).not.toContain('resume')
+    const simulator = read('infra/ops/sanitize/scripts/policy-simulator.sh')
+    for (const piece of [
+      'ecs:DescribeTasks',
+      'ecs:ListTagsForResource',
+      'ecs:StopTask',
+      'ecs:CreateAction',
+      'rds:AddTagsToResource',
+      'rds:RemoveTagsFromResource',
+      'quiver:run-id',
+      'quiver:sanitize-clone',
+      'quiver:ttl',
+      'policy-simulator:',
+    ]) {
+      expect(simulator, piece).toContain(piece)
+    }
+    const trail = read('infra/ops/sanitize/scripts/org-trail-check.sh')
+    expect(trail).toContain('IsOrganizationTrail')
+    expect(trail).toContain('IncludeManagementEvents')
+    expect(trail).toContain('rds.amazonaws.com')
+    expect(trail).toContain('org-trail:')
+    for (const file of ['infra/envs/prod/iam_github.tf', 'infra/envs/test/iam_github.tf']) {
+      const text = read(file)
+      const deny = statementBlocks(text).get('DenyCloneTagChange') ?? ''
+      expect(deny, file).toContain('rds:AddTagsToResource')
+      expect(deny, file).toContain('rds:RemoveTagsFromResource')
+      expect(deny, file).toContain('quiver-sanitize-')
     }
   })
 })

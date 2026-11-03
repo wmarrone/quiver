@@ -56,9 +56,7 @@ The real-schema test seeds synthetic rows on a freshly migrated schema and empti
 
 ## Before the next full start (QVR-147)
 
-Leave these blank until an operator runs the scripts and writes the result here. No full `start` until they are filled. The historical lease extension on this record has no CloudTrail event id yet.
-
-The policy simulator and the organization-trail check print their own `pass` or `fail`. Nobody types those results into this record.
+The policy simulator and the organization-trail check print their own `pass` or `fail`. Nobody runs them in order to type a result into this record. The historical lease extension on this record has no CloudTrail event id yet.
 
 - [ ] CloudTrail event id for the historical lease extension: \_\_\_\_
 - [ ] Session name, time, and new TTL value of the historical lease extension: \_\_\_\_

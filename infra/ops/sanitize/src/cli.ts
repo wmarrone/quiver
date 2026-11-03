@@ -238,7 +238,7 @@ export async function reap(): Promise<void> {
             await ecs.send(new StopTaskCommand({ cluster, task: taskArn, reason: 'hard-max' }))
           },
     recoveryPoints: (clusterArn) => recoveryPointCount(backup, clusterArn),
-    passId: new Date().toISOString(),
+    passId: new Date().toISOString().replace(/[:.]/g, '-'),
   })
 }
 
