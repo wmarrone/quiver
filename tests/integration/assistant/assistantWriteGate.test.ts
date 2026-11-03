@@ -1,7 +1,7 @@
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import request from 'supertest'
 import type { Express } from 'express'
-import { beforeAll, expect, it, vi } from 'vitest'
+import { afterAll, beforeAll, expect, it, vi } from 'vitest'
 import { generateSlug } from '@quiver/types'
 import { AppDataSource } from '../../../apps/api/src/db/data-source'
 import { AuditLog } from '../../../apps/api/src/entities/AuditLog'
@@ -16,6 +16,12 @@ import {
   setAssistantFlag,
   type ConnectedAssistant,
 } from '../helpers/assistantConnect'
+import {
+  ASSISTANT_SETTINGS_HOOK_TIMEOUT_MS,
+  holdAssistantSettings,
+  setAssistantSetting,
+  type AssistantSettingsHold,
+} from '../helpers/assistantSettings'
 import { applyIntegrationAuthEnv } from '../helpers/integrationEnv'
 import { seedOrg } from '../seed'
 import { describeDb } from '../setup'
@@ -41,6 +47,7 @@ describeDb('integration: assistant write gate', () => {
   let practice!: ConnectedAssistant
   let practiceOrgId = 0
   let tagSlug = ''
+  let settings: AssistantSettingsHold | undefined
 
   const handle = (req: IncomingMessage, res: ServerResponse) => {
     ;(app as unknown as (a: IncomingMessage, b: ServerResponse, n: () => void) => void)(
@@ -78,11 +85,13 @@ describeDb('integration: assistant write gate', () => {
   }
 
   beforeAll(async () => {
+    settings = await holdAssistantSettings()
     applyIntegrationAuthEnv()
     process.env.ASSISTANT_OAUTH_REDIRECT_URIS = ASSISTANT_REDIRECT_ALLOW
     const sys = await seedOrg(AppDataSource, { name: 'Audit system', type: 0 })
     process.env.AUTH_SYSTEM_AUDIT_ORG_ID = String(sys.id)
     await setAssistantFlag(true)
+    await setAssistantSetting('platform.assistant_mcp_write', false)
     const started = await createIntegrationApp(AppDataSource)
     app = started.app
     const org = await seedOrg(AppDataSource, { name: 'Write gate practice', type: 2 })
@@ -97,6 +106,10 @@ describeDb('integration: assistant write gate', () => {
     const tag = await practice.agent.post('/api/location-tags').send({ name: 'Clinic' })
     expect(tag.status).toBe(201)
     tagSlug = tag.body.slug as string
+  }, ASSISTANT_SETTINGS_HOOK_TIMEOUT_MS)
+
+  afterAll(async () => {
+    await settings?.release()
   })
 
   it('returns 401 before verification for direct Bearer writes', async () => {
@@ -121,7 +134,7 @@ describeDb('integration: assistant write gate', () => {
     expect(await tagCount()).toBe(before)
   })
 
-  it('refuses a composed create with the setting gate while the write setting is not wired', async () => {
+  it('refuses a composed create with the setting gate while the write switch is off', async () => {
     const before = await tagCount()
     const callId = generateSlug().toLowerCase().padEnd(16, '0').slice(0, 16)
     const res = await compose('POST', '/api/location-tags', callId)

@@ -9,6 +9,7 @@ import { PlatformSetting } from '../../../apps/api/src/entities/PlatformSetting'
 import { pkceS256Challenge } from '../../../apps/api/src/services/assistant/assistantCrypto'
 import { buildCognitoIssuerIdToken } from '../../../apps/api/src/services/cognito/tokenVerifier'
 import { seedAuthDomain, seedUser } from '../seed'
+import { setAssistantSetting } from './assistantSettings'
 import { INTEGRATION_ASSISTANT_CLIENT_ID } from './createIntegrationApp'
 import { loginWithMockJwtCallback } from './sessionLogin'
 
@@ -34,26 +35,18 @@ function issuer(): string {
   )
 }
 
-export async function setPlatformBoolean(settingKey: string, on: boolean): Promise<void> {
-  const repo = AppDataSource.getRepository(PlatformSetting)
-  const existing = await repo.findOne({ where: { settingKey } })
-  if (existing == null) {
-    try {
-      await repo.save(repo.create({ settingKey, valueJson: on }))
-      return
-    } catch (err) {
-      if ((err as { code?: string }).code !== 'ER_DUP_ENTRY') throw err
-    }
-  }
-  const row = existing ?? (await repo.findOne({ where: { settingKey } }))
-  if (row == null) throw new Error(`platform setting ${settingKey} was not stored`)
-  row.valueJson = on
-  await repo.save(row)
-}
-
+/** Call only while holding `holdAssistantSettings`. */
 export async function setAssistantFlag(on: boolean): Promise<void> {
   delete process.env.PLATFORM_ASSISTANT_MCP
-  await setPlatformBoolean('platform.assistant_mcp', on)
+  await setAssistantSetting('platform.assistant_mcp', on)
+}
+
+async function writeSwitchOn(): Promise<boolean> {
+  if (process.env.PLATFORM_ASSISTANT_MCP_WRITE !== undefined) return false
+  const row = await AppDataSource.getRepository(PlatformSetting).findOne({
+    where: { settingKey: 'platform.assistant_mcp_write' },
+  })
+  return row?.valueJson === true
 }
 
 export async function signAssistantAccess(
@@ -92,8 +85,10 @@ function hidden(html: string, name: string): string {
 }
 
 /**
- * Seeds an admin in `orgId`, signs them in, and runs authorize, consent and
- * token for the assistant connector. Returns the connector's access token.
+ * Seeds a user in `orgId` (an admin unless `admin` is false), signs them in,
+ * and runs authorize, consent and token for the assistant connector. Returns
+ * the connector's access token. `write` ticks the write box at consent; the
+ * caller turns `platform.assistant_mcp_write` on first and owns restoring it.
  */
 export async function connectAssistant(
   app: Express,
@@ -101,22 +96,26 @@ export async function connectAssistant(
   mocks: TokenExchangeMocks,
   orgId: number,
   email: string,
-  options?: { write?: boolean },
+  options?: { write?: boolean; admin?: boolean },
 ): Promise<ConnectedAssistant> {
+  const write = options?.write === true
+  if (write && !(await writeSwitchOn())) {
+    throw new Error('connectAssistant({ write: true }) needs platform.assistant_mcp_write on')
+  }
   const domain = email.slice(email.indexOf('@') + 1)
   const sub = `sub-${generateSlug()}`
-  const user = await seedUser(AppDataSource, { orgId, email, isAdmin: true, cognitoSub: sub })
+  const user = await seedUser(AppDataSource, {
+    orgId,
+    email,
+    isAdmin: options?.admin ?? true,
+    cognitoSub: sub,
+  })
   await seedAuthDomain(AppDataSource, {
     orgId,
     domain,
     providerType: 'cognito_native',
     syncStatus: 'active',
   })
-  const write = options?.write === true
-  if (write) {
-    delete process.env.PLATFORM_ASSISTANT_MCP_WRITE
-    await setPlatformBoolean('platform.assistant_mcp_write', true)
-  }
   const scope = write ? 'openid quiver/api.read quiver/api.write' : 'openid quiver/api.read'
   const originJti = `origin-${generateSlug()}`
   const username = `user-${sub}`

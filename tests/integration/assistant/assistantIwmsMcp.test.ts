@@ -1,7 +1,7 @@
 import request from 'supertest'
 import type { Express } from 'express'
 import { SignJWT, type KeyLike } from 'jose'
-import { beforeAll, beforeEach, expect, it, vi } from 'vitest'
+import { afterAll, beforeAll, beforeEach, expect, it, vi } from 'vitest'
 import {
   DOCUMENT_HOST_TYPE_BY_KEY,
   DOCUMENT_STATUS_BY_KEY,
@@ -25,6 +25,11 @@ import {
   createIntegrationApp,
   INTEGRATION_ASSISTANT_CLIENT_ID,
 } from '../helpers/createIntegrationApp'
+import {
+  ASSISTANT_SETTINGS_HOOK_TIMEOUT_MS,
+  holdAssistantSettings,
+  type AssistantSettingsHold,
+} from '../helpers/assistantSettings'
 import { applyIntegrationAuthEnv } from '../helpers/integrationEnv'
 import { loginWithMockJwtCallback } from '../helpers/sessionLogin'
 import { seedAuthDomain, seedOrg, seedRelationship, seedUser } from '../seed'
@@ -210,6 +215,7 @@ describeDb('integration: IWMS assistant reads', () => {
   let inUnitDocSlug = ''
   let outUnitDocSlug = ''
   const slugs: Record<string, string> = {}
+  let settings: AssistantSettingsHold | undefined
 
   const call = (access: string, body: unknown) =>
     request(app).post('/mcp').set('Authorization', `Bearer ${access}`).send(body)
@@ -222,6 +228,7 @@ describeDb('integration: IWMS assistant reads', () => {
   })
 
   beforeAll(async () => {
+    settings = await holdAssistantSettings()
     applyIntegrationAuthEnv()
     process.env.ASSISTANT_OAUTH_REDIRECT_URIS = ALLOW
     const sys = await seedOrg(AppDataSource, { name: 'Audit system', type: 0 })
@@ -364,7 +371,11 @@ describeDb('integration: IWMS assistant reads', () => {
       networkOrg.id,
       `net@${generateSlug()}.iwms.test`,
     )
-  }, 180_000)
+  }, ASSISTANT_SETTINGS_HOOK_TIMEOUT_MS + 180_000)
+
+  afterAll(async () => {
+    await settings?.release()
+  })
 
   beforeEach(async () => {
     process.env.ASSISTANT_OAUTH_REDIRECT_URIS = ALLOW

@@ -1,5 +1,5 @@
 import type { NextFunction, Request, Response } from 'express'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { PLATFORM_ORG_TYPE_CODE } from '@quiver/types'
 import { AccessTokenVerificationError } from '../../services/cognito/CognitoAccessTokenVerifier'
 import { AssistantGrantService } from '../../services/assistant/AssistantGrantService'
@@ -337,5 +337,109 @@ describe('AssistantBearerAuthenticator', () => {
     )
     expect(nexted).toBe(true)
     expect(limited.statusCode).not.toBe(429)
+  })
+})
+
+describe('AssistantBearerAuthenticator per-IP limit', () => {
+  const verify = vi.fn(async () => {
+    throw new Error('should not verify')
+  })
+
+  beforeEach(() => {
+    vi.stubEnv('QUIVER_INTEGRATION_DB', '')
+    verify.mockClear()
+  })
+
+  afterEach(() => {
+    vi.unstubAllEnvs()
+  })
+
+  function authenticator(mcpIpPerMinute?: () => Promise<number | 'invalid'>) {
+    return new AssistantBearerAuthenticator({
+      dataSource: { getRepository: () => ({ findOne: async () => null }) } as never,
+      verifier: { verify } as never,
+      grants: {} as never,
+      oauthClientId: CLIENT,
+      flagOn: async () => true,
+      ...(mcpIpPerMinute != null ? { mcpIpPerMinute } : {}),
+      limiter: new MemoryAssistantLimiter(),
+      resourceMetadataUrl: 'https://api.example/.well-known/oauth-protected-resource',
+      audit: async () => undefined,
+    })
+  }
+
+  /** Status codes for `count` tokenless calls from one IP. 401 means the IP limit let it through. */
+  async function statuses(
+    auth: AssistantBearerAuthenticator,
+    count: number,
+    surface: 'read' | 'mcp' = 'mcp',
+  ): Promise<number[]> {
+    const out: number[] = []
+    for (let i = 0; i < count; i += 1) {
+      const res = mockRes()
+      const next = vi.fn()
+      await auth.authenticate(
+        mockReq({ headers: {}, ip: '198.51.100.20' }),
+        res as unknown as Response,
+        next,
+        { surface },
+      )
+      expect(next).not.toHaveBeenCalled()
+      out.push(res.statusCode)
+    }
+    return out
+  }
+
+  it('refuses call 301 from one IP at the default of 300 and runs nothing for it', async () => {
+    const codes = await statuses(authenticator(), 301)
+    expect(codes.slice(0, 300).every((code) => code === 401)).toBe(true)
+    expect(codes[300]).toBe(429)
+    expect(verify).not.toHaveBeenCalled()
+  })
+
+  it('uses the setting: 300 limits at 301, 0 never limits, 301 clamps to 300', async () => {
+    const at300 = await statuses(
+      authenticator(async () => 300),
+      301,
+    )
+    expect(at300.lastIndexOf(401)).toBe(299)
+    expect(at300[300]).toBe(429)
+
+    const unlimited = await statuses(
+      authenticator(async () => 0),
+      350,
+    )
+    expect(unlimited.every((code) => code === 401)).toBe(true)
+
+    const clamped = await statuses(
+      authenticator(async () => 301),
+      301,
+    )
+    expect(clamped.lastIndexOf(401)).toBe(299)
+    expect(clamped[300]).toBe(429)
+  })
+
+  it('refuses the first call when the setting is invalid or cannot be read', async () => {
+    for (const read of [
+      async () => -1,
+      async () => 1.5,
+      async () => 'invalid' as const,
+      async () => {
+        throw new Error('settings down')
+      },
+    ]) {
+      expect(await statuses(authenticator(read), 1)).toEqual([429])
+    }
+    expect(verify).not.toHaveBeenCalled()
+  })
+
+  it('keeps the direct Bearer read limit at 120 whatever the MCP setting says', async () => {
+    const codes = await statuses(
+      authenticator(async () => 0),
+      121,
+      'read',
+    )
+    expect(codes.lastIndexOf(401)).toBe(119)
+    expect(codes[120]).toBe(429)
   })
 })

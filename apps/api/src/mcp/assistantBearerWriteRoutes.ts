@@ -16,7 +16,8 @@ export const ASSISTANT_BEARER_WRITE_ROUTES: readonly AssistantBearerWriteRoute[]
 
 /**
  * Paths an agent may never reach, with any method, even with write scope.
- * Every entry is a prefix. None may overlap the write allowlist.
+ * Every entry is a segment prefix; a `:name` segment matches any one segment.
+ * None may overlap the write allowlist.
  */
 export const ASSISTANT_NEVER_AGENT_ROUTES = [
   '/api/users',
@@ -26,14 +27,22 @@ export const ASSISTANT_NEVER_AGENT_ROUTES = [
   '/api/external-credentials',
   '/api/operational/import',
   '/api/internal/platform-settings',
+  '/api/auth-domains/:slug/memberships',
 ] as const
 
 const SLUG = /^[A-Za-z0-9]{1,24}$/
 
-export function isNeverAgentPath(path: string): boolean {
-  return ASSISTANT_NEVER_AGENT_ROUTES.some(
-    (prefix) => path === prefix || path.startsWith(`${prefix}/`),
+function matchesPrefix(prefix: string, path: string): boolean {
+  const want = prefix.split('/')
+  const got = path.split('/')
+  if (got.length < want.length) return false
+  return want.every((segment, i) =>
+    segment.startsWith(':') ? got[i]!.length > 0 : segment === got[i],
   )
+}
+
+export function isNeverAgentPath(path: string): boolean {
+  return ASSISTANT_NEVER_AGENT_ROUTES.some((prefix) => matchesPrefix(prefix, path))
 }
 
 function matchesRoute(route: AssistantBearerWriteRoute, key: string): boolean {

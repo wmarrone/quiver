@@ -1,11 +1,39 @@
 import { describe, expect, it } from 'vitest'
 import {
+  ASSISTANT_AUTHORIZE_PER_MINUTE,
   ASSISTANT_CALL_CEILING,
+  ASSISTANT_MCP_IP_PER_MINUTE,
+  ASSISTANT_MCP_USER_PER_MINUTE,
+  ASSISTANT_READ_PER_MINUTE,
+  ASSISTANT_REVOKE_PER_MINUTE,
+  ASSISTANT_TOKEN_PER_MINUTE,
   ASSISTANT_WRITE_DAY_WINDOW_MS,
   MemoryAssistantLimiter,
   TypeOrmAssistantLimiter,
   assistantLimitMax,
 } from '../assistantLimiter'
+
+describe('assistant limits', () => {
+  it('keeps the OAuth and direct Bearer read limits where they were', () => {
+    expect({
+      authorize: ASSISTANT_AUTHORIZE_PER_MINUTE,
+      token: ASSISTANT_TOKEN_PER_MINUTE,
+      revoke: ASSISTANT_REVOKE_PER_MINUTE,
+      read: ASSISTANT_READ_PER_MINUTE,
+      mcpIp: ASSISTANT_MCP_IP_PER_MINUTE,
+      mcpUser: ASSISTANT_MCP_USER_PER_MINUTE,
+      ceiling: ASSISTANT_CALL_CEILING,
+    }).toEqual({
+      authorize: 10,
+      token: 20,
+      revoke: 20,
+      read: 120,
+      mcpIp: 300,
+      mcpUser: 300,
+      ceiling: 300,
+    })
+  })
+})
 
 describe('assistantLimitMax', () => {
   it('clamps 301 to 300, keeps 0, and refuses a negative or non-numeric max', () => {

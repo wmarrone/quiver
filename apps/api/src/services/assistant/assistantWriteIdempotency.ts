@@ -186,25 +186,28 @@ export class TypeOrmWriteIdempotency implements AssistantWriteIdempotencyStore {
       `DELETE FROM \`assistant_write_idempotency\` WHERE \`user_id\` = ? AND \`created_at\` < ?`,
       [input.userId, cutoff],
     )
-    try {
-      await manager.query(
-        `INSERT INTO \`assistant_write_idempotency\`
-         (\`user_id\`, \`idempotency_key\`, \`resource\`, \`data_hash\`, \`result_json\`, \`created_at\`)
-         VALUES (?, ?, ?, ?, NULL, ?)`,
-        [input.userId, input.key, input.resource, input.dataHash, now],
-      )
-      return { kind: 'claimed' }
-    } catch (err) {
-      if (!isDuplicate(err)) throw err
+    // A duplicate whose row is gone was released between our insert and read. Try once more.
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      try {
+        await manager.query(
+          `INSERT INTO \`assistant_write_idempotency\`
+           (\`user_id\`, \`idempotency_key\`, \`resource\`, \`data_hash\`, \`result_json\`, \`created_at\`)
+           VALUES (?, ?, ?, ?, NULL, ?)`,
+          [input.userId, input.key, input.resource, input.dataHash, now],
+        )
+        return { kind: 'claimed' }
+      } catch (err) {
+        if (!isDuplicate(err)) throw err
+      }
+      const rows = (await manager.query(
+        `SELECT \`resource\`, \`data_hash\` AS dataHash, \`result_json\` AS resultJson, \`created_at\` AS createdAt
+         FROM \`assistant_write_idempotency\`
+         WHERE \`user_id\` = ? AND \`idempotency_key\` = ?`,
+        [input.userId, input.key],
+      )) as StoredRow[]
+      const row = rows[0]
+      if (row != null) return decideIdempotencyRow(row, input.resource, input.dataHash)
     }
-    const rows = (await manager.query(
-      `SELECT \`resource\`, \`data_hash\` AS dataHash, \`result_json\` AS resultJson, \`created_at\` AS createdAt
-       FROM \`assistant_write_idempotency\`
-       WHERE \`user_id\` = ? AND \`idempotency_key\` = ?`,
-      [input.userId, input.key],
-    )) as StoredRow[]
-    const row = rows[0]
-    if (row == null) return { kind: 'claimed' }
-    return decideIdempotencyRow(row, input.resource, input.dataHash)
+    return { kind: 'refused', result: IDEMPOTENCY_IN_PROGRESS }
   }
 }

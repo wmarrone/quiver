@@ -60,4 +60,20 @@ describe('assistant write allowlist', () => {
     expect(isNeverAgentPath('/api/usersx')).toBe(false)
     expect(isNeverAgentPath('/api/me')).toBe(false)
   })
+
+  it('blocks the auth-domain membership routes for any domain slug, and no other auth-domain path', () => {
+    expect(isNeverAgentPath('/api/auth-domains/Ab12/memberships')).toBe(true)
+    expect(isNeverAgentPath('/api/auth-domains/Ab12/memberships/Org9')).toBe(true)
+    expect(isNeverAgentPath('/api/auth-domains/Ab12/memberships/')).toBe(true)
+    for (const method of ['GET', 'POST', 'PATCH', 'DELETE']) {
+      expect(
+        isAssistantBearerWriteRoute(req(method, '/api/auth-domains/Ab12/memberships/Org9'), true),
+      ).toBe(false)
+    }
+    expect(isNeverAgentPath('/api/auth-domains//memberships')).toBe(false)
+    expect(isNeverAgentPath('/api/auth-domains/Ab12')).toBe(false)
+    expect(isNeverAgentPath('/api/auth-domains/Ab12/verify')).toBe(false)
+    expect(isNeverAgentPath('/api/auth-domains/Ab12/membershipsx')).toBe(false)
+    expect(isNeverAgentPath('/api/auth-domains')).toBe(false)
+  })
 })

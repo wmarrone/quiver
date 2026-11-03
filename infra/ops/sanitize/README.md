@@ -73,7 +73,7 @@ Sex, gender, marital status, and the patient title code stay (`keep`, `operation
 
 ## Rows deleted instead of nulled
 
-`delete_rows` is table-scoped. The map has one table-level entry, with no `column` and no `path`, for `assistant_oauth_grant`, `assistant_oauth_transaction`, `auth_otp_attempt`, `express_session`, `guest_verification_attempt`, `marketing_guest_otp_attempt`, and `rate_limit_hit`. `assistant_oauth_grant` and `assistant_oauth_transaction` are deleted because they hold refresh ciphertext, PKCE verifiers, and token hashes. Every physical column of those tables repeats `delete_rows` so coverage still names the column. Increment-002 deletes the rows. It does not null the columns.
+`delete_rows` is table-scoped. The map has one table-level entry, with no `column` and no `path`, for `assistant_oauth_grant`, `assistant_oauth_transaction`, `assistant_write_idempotency`, `auth_otp_attempt`, `cohort_recompute_receipt`, `express_session`, `guest_verification_attempt`, `marketing_guest_otp_attempt`, `rate_limit_hit`, and `rpt_org_cohort_recompute_lock`. `assistant_oauth_grant` and `assistant_oauth_transaction` are deleted because they hold refresh ciphertext, PKCE verifiers, and token hashes. `assistant_write_idempotency` is deleted because its stored tool results include route bodies. Every physical column of those tables repeats `delete_rows` so coverage still names the column. Increment-002 deletes the rows. It does not null the columns.
 
 ## Guards on values that stay
 

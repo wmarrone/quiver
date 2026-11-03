@@ -2,7 +2,7 @@ import { randomBytes } from 'node:crypto'
 import request from 'supertest'
 import type { Express } from 'express'
 import { SignJWT, type KeyLike } from 'jose'
-import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { generateSlug, PLATFORM_ORG_TYPE_CODE, RELATIONSHIP_CONTEXT_BY_KEY } from '@quiver/types'
 import { AppDataSource } from '../../../apps/api/src/db/data-source'
 import { AuditLog } from '../../../apps/api/src/entities/AuditLog'
@@ -29,6 +29,11 @@ import {
   createIntegrationApp,
   INTEGRATION_ASSISTANT_CLIENT_ID,
 } from '../helpers/createIntegrationApp'
+import {
+  ASSISTANT_SETTINGS_HOOK_TIMEOUT_MS,
+  holdAssistantSettings,
+  type AssistantSettingsHold,
+} from '../helpers/assistantSettings'
 import { applyIntegrationAuthEnv } from '../helpers/integrationEnv'
 import { loginWithMockJwtCallback } from '../helpers/sessionLogin'
 import { seedAuthDomain, seedOrg, seedRelationship, seedUser } from '../seed'
@@ -139,6 +144,16 @@ async function signId(key: KeyLike, sub: string, email: string, nonce: string): 
 }
 
 describeDb('integration: assistant MCP over createApp', () => {
+  let settings: AssistantSettingsHold | undefined
+
+  beforeAll(async () => {
+    settings = await holdAssistantSettings()
+  }, ASSISTANT_SETTINGS_HOOK_TIMEOUT_MS)
+
+  afterAll(async () => {
+    await settings?.release()
+  })
+
   afterEach(async () => {
     delete process.env.ASSISTANT_OAUTH_REDIRECT_URIS
     delete process.env.PLATFORM_ASSISTANT_MCP

@@ -1,19 +1,26 @@
+import type { IncomingMessage, ServerResponse } from 'node:http'
 import request from 'supertest'
 import type { Express } from 'express'
-import { beforeAll, expect, it, vi } from 'vitest'
+import { afterAll, beforeAll, expect, it, vi } from 'vitest'
 import { generateSlug } from '@quiver/types'
 import { AppDataSource } from '../../../apps/api/src/db/data-source'
 import { AuditLog } from '../../../apps/api/src/entities/AuditLog'
 import { LocationTag } from '../../../apps/api/src/entities/LocationTag'
-import { PlatformSetting } from '../../../apps/api/src/entities/PlatformSetting'
+import { composedWrite } from '../../../apps/api/src/mcp/composedWrite'
+import { IWMS_WRITE_OUTCOME_UNKNOWN } from '../../../apps/api/src/mcp/iwmsWriteTool'
 import { createIntegrationApp } from '../helpers/createIntegrationApp'
 import {
   ASSISTANT_REDIRECT_ALLOW,
   connectAssistant,
   setAssistantFlag,
-  setPlatformBoolean,
   type ConnectedAssistant,
 } from '../helpers/assistantConnect'
+import {
+  ASSISTANT_SETTINGS_HOOK_TIMEOUT_MS,
+  holdAssistantSettings,
+  setAssistantSetting,
+  type AssistantSettingsHold,
+} from '../helpers/assistantSettings'
 import { applyIntegrationAuthEnv } from '../helpers/integrationEnv'
 import { seedOrg } from '../seed'
 import { describeDb } from '../setup'
@@ -43,29 +50,24 @@ const READ_TOOLS = [
   'get_iwms_record',
 ]
 
-async function setPlatformNumber(settingKey: string, value: number): Promise<void> {
-  const repo = AppDataSource.getRepository(PlatformSetting)
-  const existing = await repo.findOne({ where: { settingKey } })
-  if (existing == null) {
-    await repo.save(repo.create({ settingKey, valueJson: value }))
-    return
-  }
-  existing.valueJson = value
-  await repo.save(existing)
-}
+const ENTITY_AUDIT_TRIGGER = 'qvr124_it_fail_location_tag_audit'
 
 function mcp(app: Express, token: string, body: unknown) {
   return request(app).post('/mcp').set('Authorization', `Bearer ${token}`).send(body)
 }
 
-function createBody(id: number, key: string, name: string) {
+function createBody(id: number, key: string | null, name: string) {
   return {
     jsonrpc: '2.0',
     id,
     method: 'tools/call',
     params: {
       name: 'create_iwms_record',
-      arguments: { resource: 'location_tag', idempotencyKey: key, data: { name } },
+      arguments: {
+        resource: 'location_tag',
+        ...(key != null ? { idempotencyKey: key } : {}),
+        data: { name },
+      },
     },
   }
 }
@@ -75,6 +77,15 @@ describeDb('integration: assistant IWMS write tools', () => {
   let signingKey: Parameters<typeof connectAssistant>[1]
   let practice!: ConnectedAssistant
   let practiceOrgId = 0
+  let settings: AssistantSettingsHold | undefined
+
+  const handle = (req: IncomingMessage, res: ServerResponse) => {
+    ;(app as unknown as (a: IncomingMessage, b: ServerResponse, n: () => void) => void)(
+      req,
+      res,
+      () => undefined,
+    )
+  }
 
   async function tagCount(orgId = practiceOrgId) {
     return AppDataSource.getRepository(LocationTag).count({ where: { orgId } })
@@ -97,27 +108,38 @@ describeDb('integration: assistant IWMS write tools', () => {
       .getMany()
   }
 
-  beforeAll(async () => {
-    applyIntegrationAuthEnv()
-    process.env.ASSISTANT_OAUTH_REDIRECT_URIS = ASSISTANT_REDIRECT_ALLOW
-    delete process.env.PLATFORM_ASSISTANT_MCP_WRITE
-    delete process.env.PLATFORM_ASSISTANT_MCP_WRITE_PER_MINUTE
-    const sys = await seedOrg(AppDataSource, { name: 'Audit system', type: 0 })
-    process.env.AUTH_SYSTEM_AUDIT_ORG_ID = String(sys.id)
-    await setAssistantFlag(true)
-    const started = await createIntegrationApp(AppDataSource)
-    app = started.app
-    signingKey = started.idTokenSigningKey
-    const org = await seedOrg(AppDataSource, { name: 'Write practice', type: 2 })
-    practiceOrgId = org.id
-    practice = await connectAssistant(
+  async function connectWriter(orgName: string, local: string) {
+    const org = await seedOrg(AppDataSource, { name: orgName, type: 2 })
+    const connected = await connectAssistant(
       app,
       signingKey,
       { exchangeAuthorizationCode, refreshWithRefreshToken },
       org.id,
-      `ada@${generateSlug()}.write.test`,
+      `${local}@${generateSlug()}.write.test`,
       { write: true },
     )
+    return { org, connected }
+  }
+
+  beforeAll(async () => {
+    settings = await holdAssistantSettings()
+    applyIntegrationAuthEnv()
+    process.env.ASSISTANT_OAUTH_REDIRECT_URIS = ASSISTANT_REDIRECT_ALLOW
+    const sys = await seedOrg(AppDataSource, { name: 'Audit system', type: 0 })
+    process.env.AUTH_SYSTEM_AUDIT_ORG_ID = String(sys.id)
+    await setAssistantFlag(true)
+    await setAssistantSetting('platform.assistant_mcp_write', true)
+    const started = await createIntegrationApp(AppDataSource)
+    app = started.app
+    signingKey = started.idTokenSigningKey
+    const { org, connected } = await connectWriter('Write practice', 'ada')
+    practiceOrgId = org.id
+    practice = connected
+  }, ASSISTANT_SETTINGS_HOOK_TIMEOUT_MS)
+
+  afterAll(async () => {
+    await AppDataSource.query(`DROP TRIGGER IF EXISTS \`${ENTITY_AUDIT_TRIGGER}\``)
+    await settings?.release()
   })
 
   it('AC14: tools/list returns 200 and root-object schemas when write is on', async () => {
@@ -141,12 +163,13 @@ describeDb('integration: assistant IWMS write tools', () => {
   })
 
   it('creates one tag per key, replays the stored body, and shares one mcpCallId across the audit rows', async () => {
+    const before = await tagCount()
     const mark = await watermark()
     const created = await mcp(app, practice.access, createBody(2, 'samekey01', 'Lease one'))
     expect(created.body.result.isError).toBe(false)
     const body = created.body.result.structuredContent.body as { slug: string; name: string }
     expect(body.name).toBe('Lease one')
-    expect(await tagCount()).toBe(1)
+    expect(await tagCount()).toBe(before + 1)
     const relevant = (await rowsSince(mark, practice.userId)).filter(
       (row) => row.action === 'assistant.mcp' || row.action === 'LOCATION_TAG_CREATED',
     )
@@ -171,7 +194,7 @@ describeDb('integration: assistant IWMS write tools', () => {
     const replay = await mcp(app, practice.access, createBody(3, 'samekey01', 'Lease one'))
     expect(replay.body.result.isError).toBe(false)
     expect(replay.body.result.structuredContent.body.slug).toBe(body.slug)
-    expect(await tagCount()).toBe(1)
+    expect(await tagCount()).toBe(before + 1)
     expect(
       (await rowsSince(relevant[2]!.id, practice.userId)).filter(
         (row) => row.action === 'assistant.mcp',
@@ -184,81 +207,174 @@ describeDb('integration: assistant IWMS write tools', () => {
       status: 422,
       problem: { type: '/problems/idempotency-mismatch', status: 422 },
     })
-    expect(await tagCount()).toBe(1)
+    expect(await tagCount()).toBe(before + 1)
 
     const second = await mcp(app, practice.access, createBody(5, 'otherkey01', 'Lease two'))
     expect(second.body.result.isError).toBe(false)
     expect(second.body.result.structuredContent.body.slug).not.toBe(body.slug)
-    expect(await tagCount()).toBe(2)
+    expect(await tagCount()).toBe(before + 2)
   })
 
   it('stops the third composing create at a per-minute write cap of 2, and counts an invalid call and a replay', async () => {
-    await setPlatformNumber('platform.assistant_mcp_write_per_minute', 2)
-    const org = await seedOrg(AppDataSource, { name: 'Capped practice', type: 2 })
-    const capped = await connectAssistant(
-      app,
-      signingKey,
-      { exchangeAuthorizationCode, refreshWithRefreshToken },
-      org.id,
-      `bea@${generateSlug()}.cap.test`,
-      { write: true },
-    )
-    const first = await mcp(app, capped.access, createBody(1, 'capkey01', 'Cap one'))
-    const second = await mcp(app, capped.access, createBody(2, 'capkey02', 'Cap two'))
-    const third = await mcp(app, capped.access, createBody(3, 'capkey03', 'Cap three'))
-    expect(first.body.result.isError).toBe(false)
-    expect(second.body.result.isError).toBe(false)
-    expect(third.body.error.code).toBe(-32000)
-    expect(await tagCount(org.id)).toBe(2)
+    await setAssistantSetting('platform.assistant_mcp_write_per_minute', 2)
+    try {
+      const { org, connected: capped } = await connectWriter('Capped practice', 'bea')
+      const first = await mcp(app, capped.access, createBody(1, 'capkey01', 'Cap one'))
+      const second = await mcp(app, capped.access, createBody(2, 'capkey02', 'Cap two'))
+      const third = await mcp(app, capped.access, createBody(3, 'capkey03', 'Cap three'))
+      expect(first.body.result.isError).toBe(false)
+      expect(second.body.result.isError).toBe(false)
+      expect(third.body.error.code).toBe(-32000)
+      expect(await tagCount(org.id)).toBe(2)
 
-    const counted = await connectAssistant(
-      app,
-      signingKey,
-      { exchangeAuthorizationCode, refreshWithRefreshToken },
-      org.id,
-      `cy@${generateSlug()}.cap.test`,
-      { write: true },
-    )
-    const invalid = await mcp(app, counted.access, {
-      jsonrpc: '2.0',
-      id: 4,
-      method: 'tools/call',
-      params: {
-        name: 'create_iwms_record',
-        arguments: { resource: 'location_tag', data: { name: 'Nope' }, practiceSlug: 'other' },
-      },
-    })
-    expect(invalid.body.result.isError).toBe(true)
-    const made = await mcp(app, counted.access, createBody(5, 'countkey01', 'Counted'))
-    expect(made.body.result.isError).toBe(false)
-    const replay = await mcp(app, counted.access, createBody(6, 'countkey01', 'Counted'))
-    expect(replay.body.error.code).toBe(-32000)
-    expect(await tagCount(org.id)).toBe(3)
+      const counted = await connectAssistant(
+        app,
+        signingKey,
+        { exchangeAuthorizationCode, refreshWithRefreshToken },
+        org.id,
+        `cy@${generateSlug()}.cap.test`,
+        { write: true },
+      )
+      const invalid = await mcp(app, counted.access, {
+        jsonrpc: '2.0',
+        id: 4,
+        method: 'tools/call',
+        params: {
+          name: 'create_iwms_record',
+          arguments: { resource: 'location_tag', data: { name: 'Nope' }, practiceSlug: 'other' },
+        },
+      })
+      expect(invalid.body.result.isError).toBe(true)
+      const made = await mcp(app, counted.access, createBody(5, 'countkey01', 'Counted'))
+      expect(made.body.result.isError).toBe(false)
+      const replay = await mcp(app, counted.access, createBody(6, 'countkey01', 'Counted'))
+      expect(replay.body.error.code).toBe(-32000)
+      expect(await tagCount(org.id)).toBe(3)
+    } finally {
+      await setAssistantSetting('platform.assistant_mcp_write_per_minute', null)
+    }
   })
 
-  it('hides write tools while the kill switch is off, and a downgraded grant stays read when the switch comes back', async () => {
-    await setPlatformNumber('platform.assistant_mcp_write_per_minute', 0)
-    await setPlatformBoolean('platform.assistant_mcp_write', false)
-    const hidden = await mcp(app, practice.access, { jsonrpc: '2.0', id: 7, method: 'tools/list' })
-    const names = (hidden.body.result.tools as Array<{ name: string }>).map((tool) => tool.name)
-    expect(names).toEqual(READ_TOOLS)
-    const refused = await mcp(app, practice.access, createBody(8, 'offkey0001', 'While off'))
-    expect(refused.body.result.isError).toBe(true)
-    const read = await mcp(app, practice.access, {
-      jsonrpc: '2.0',
-      id: 9,
-      method: 'tools/call',
-      params: { name: 'list_iwms_records', arguments: { resource: 'location_tag' } },
-    })
-    expect(read.body.result.isError).toBe(false)
+  it('AC8: at the default per-minute limit of 300, write 301 returns -32000 and creates nothing', async () => {
+    await setAssistantSetting('platform.assistant_mcp_write_per_minute', null)
+    const { org, connected: busy } = await connectWriter('Default limit practice', 'dee')
+    let id = 0
+    for (let post = 0; post < 30; post += 1) {
+      const batch = Array.from({ length: 10 }, () => {
+        id += 1
+        return createBody(id, null, `Default ${id}`)
+      })
+      const res = await mcp(app, busy.access, batch)
+      expect(res.status).toBe(200)
+      for (const reply of res.body as Array<{ result?: { isError: boolean } }>) {
+        expect(reply.result?.isError, `write ${id}`).toBe(false)
+      }
+    }
+    expect(await tagCount(org.id)).toBe(300)
+    const mark = await watermark()
+    const over = await mcp(app, busy.access, createBody(301, null, 'Default 301'))
+    expect(over.body.error.code).toBe(-32000)
+    expect(await tagCount(org.id)).toBe(300)
+    expect(
+      (await rowsSince(mark, busy.userId)).filter((row) => row.action === 'assistant.mcp'),
+    ).toEqual([])
+  }, 300_000)
 
-    await setPlatformBoolean('platform.assistant_mcp_write', true)
+  it('AC7: a real entity-audit insert failure after save records outcome unknown and returns the fixed result', async () => {
+    const { org, connected: audited } = await connectWriter('Audit failure practice', 'eve')
+    await AppDataSource.query(`DROP TRIGGER IF EXISTS \`${ENTITY_AUDIT_TRIGGER}\``)
+    await AppDataSource.query(
+      `CREATE TRIGGER \`${ENTITY_AUDIT_TRIGGER}\` BEFORE INSERT ON \`audit_log\` FOR EACH ROW
+       BEGIN
+         IF NEW.\`action\` = 'LOCATION_TAG_CREATED' AND NEW.\`actor_user_id\` = ${Number(audited.userId)} THEN
+           SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'forced entity audit failure';
+         END IF;
+       END`,
+    )
+    try {
+      const mark = await watermark()
+      const res = await mcp(app, audited.access, createBody(1, null, 'Audit fails'))
+      expect(res.body.result.isError).toBe(true)
+      expect(res.body.result.structuredContent).toEqual(IWMS_WRITE_OUTCOME_UNKNOWN)
+      expect(await tagCount(org.id)).toBe(1)
+      const rows = await rowsSince(mark, audited.userId)
+      expect(rows.filter((row) => row.action === 'LOCATION_TAG_CREATED')).toEqual([])
+      const mcpRows = rows
+        .filter((row) => row.action === 'assistant.mcp')
+        .map((row) => row.details as { phase?: string; outcome?: string; mcpCallId?: string })
+      expect(mcpRows.map((row) => row.phase)).toEqual(['attempt', 'result'])
+      expect(mcpRows[1]).toMatchObject({ outcome: 'unknown', mcpCallId: mcpRows[0]!.mcpCallId })
+    } finally {
+      await AppDataSource.query(`DROP TRIGGER IF EXISTS \`${ENTITY_AUDIT_TRIGGER}\``)
+    }
+  })
+
+  it('kill switch off: hides write tools, refuses a replay and a composed write at the setting gate, and a downgraded grant stays read when it comes back', async () => {
+    const replayKey = 'offreplay1'
+    const made = await mcp(app, practice.access, createBody(6, replayKey, 'Before off'))
+    expect(made.body.result.isError).toBe(false)
+    const before = await tagCount()
+
+    await setAssistantSetting('platform.assistant_mcp_write', false)
+    try {
+      const hidden = await mcp(app, practice.access, {
+        jsonrpc: '2.0',
+        id: 7,
+        method: 'tools/list',
+      })
+      const names = (hidden.body.result.tools as Array<{ name: string }>).map((tool) => tool.name)
+      expect(names).toEqual(READ_TOOLS)
+
+      const mark = await watermark()
+      const replay = await mcp(app, practice.access, createBody(8, replayKey, 'Before off'))
+      expect(replay.body.result.isError).toBe(true)
+      expect(replay.body.result.structuredContent).not.toHaveProperty('body')
+      expect(JSON.stringify(replay.body.result)).not.toContain('Before off')
+      const fresh = await mcp(app, practice.access, createBody(9, 'offkey0001', 'While off'))
+      expect(fresh.body.result.isError).toBe(true)
+      expect(await tagCount()).toBe(before)
+      expect(
+        (await rowsSince(mark, practice.userId)).filter((row) => row.action === 'assistant.mcp'),
+      ).toEqual([])
+
+      const callId = generateSlug().toLowerCase().padEnd(16, '0').slice(0, 16)
+      const composed = await composedWrite({
+        handle,
+        method: 'POST',
+        path: '/api/location-tags',
+        body: JSON.stringify({ name: 'Composed while off' }),
+        mcpCallId: callId,
+        authorization: `Bearer ${practice.access}`,
+        remoteAddress: '203.0.113.10',
+      })
+      expect(composed.status).toBe(403)
+      const refusals = (await rowsSince(mark, practice.userId)).filter(
+        (row) =>
+          row.action === 'AUTHZ_FORBIDDEN' &&
+          (row.details as { assistant?: { mcpCallId?: string } }).assistant?.mcpCallId === callId,
+      )
+      expect(refusals.map((row) => row.details)).toEqual([
+        expect.objectContaining({ reason: 'write_not_permitted', gate: 'setting' }),
+      ])
+      expect(await tagCount()).toBe(before)
+
+      const read = await mcp(app, practice.access, {
+        jsonrpc: '2.0',
+        id: 10,
+        method: 'tools/call',
+        params: { name: 'list_iwms_records', arguments: { resource: 'location_tag' } },
+      })
+      expect(read.body.result.isError).toBe(false)
+    } finally {
+      await setAssistantSetting('platform.assistant_mcp_write', true)
+    }
+
     const downgraded = await practice.agent
       .post('/api/me/assistant-grant/scope')
       .send({ level: 'read' })
     expect(downgraded.status).toBe(204)
-    const after = await mcp(app, practice.access, createBody(10, 'backon0001', 'After downgrade'))
+    const after = await mcp(app, practice.access, createBody(11, 'backon0001', 'After downgrade'))
     expect(after.body.result.isError).toBe(true)
-    expect(await tagCount()).toBe(2)
+    expect(await tagCount()).toBe(before)
   })
 })
