@@ -1,6 +1,8 @@
+import { Readable, Writable } from 'node:stream'
+import { pipeline } from 'node:stream/promises'
 import { gunzipSync, gzipSync } from 'node:zlib'
 import { describe, expect, it } from 'vitest'
-import { emptyReportJson, extractPack, reportFrame } from './packArchive.js'
+import { emptyReportJson, extractPack, reportFrame, sqlMember } from './packArchive.js'
 
 describe('pack archive', () => {
   it('round-trips the report and the dump, and still reads an old pack', () => {
@@ -27,4 +29,31 @@ describe('pack archive', () => {
     const short = Buffer.concat([Buffer.from('quiver-pack/1\nname edge-case-report.json\n2\n{}')])
     expect(() => extractPack(short)).toThrow(/dump.sql/)
   })
+
+  it('passes only dump.sql when the header arrives in pieces, and an old pack whole', async () => {
+    const frame = reportFrame('{"columns":[]}')
+    const sql = Buffer.from('SELECT 1;\n')
+    const whole = Buffer.concat([frame, sql])
+    const framed = await collect(sqlMember(), [
+      whole.subarray(0, 8),
+      whole.subarray(8, 30),
+      whole.subarray(30),
+    ])
+    expect(framed.toString('utf8')).toBe('SELECT 1;\n')
+    const old = Buffer.from('SELECT 1;\n')
+    const plain = await collect(sqlMember(), [old.subarray(0, 3), old.subarray(3)])
+    expect(plain.toString('utf8')).toBe('SELECT 1;\n')
+  })
 })
+
+async function collect(member: ReturnType<typeof sqlMember>, chunks: Buffer[]): Promise<Buffer> {
+  const out: Buffer[] = []
+  const sink = new Writable({
+    write(chunk: Buffer, _encoding, done) {
+      out.push(Buffer.from(chunk))
+      done()
+    },
+  })
+  await pipeline(Readable.from(chunks), member, sink)
+  return Buffer.concat(out)
+}

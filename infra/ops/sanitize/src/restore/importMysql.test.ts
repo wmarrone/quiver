@@ -1,15 +1,17 @@
 import { EventEmitter } from 'node:events'
-import { gzipSync } from 'node:zlib'
 import { mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { PassThrough } from 'node:stream'
+import { gzipSync } from 'node:zlib'
 import { describe, expect, it, vi } from 'vitest'
+import { reportFrame } from '../pack/packArchive.js'
 import { importMysqlCli, restorePack, restoreTlsArgs } from './restorePack.js'
 
 let exitCode = 1
 
 const spawned = vi.hoisted(() => [] as string[][])
+const imported = vi.hoisted(() => [] as Buffer[])
 
 vi.mock('node:child_process', async (importOriginal) => {
   const actual = (await importOriginal()) as object
@@ -25,6 +27,7 @@ vi.mock('node:child_process', async (importOriginal) => {
       child.stdin = new PassThrough()
       child.stderr = new PassThrough()
       child.stdout = null
+      child.stdin.on('data', (chunk: Buffer) => imported.push(Buffer.from(chunk)))
       child.stdin.on('finish', () => {
         child.stderr.emit('data', Buffer.from('x'.repeat(500)))
         child.stderr.emit('data', Buffer.from('y'))
@@ -88,6 +91,7 @@ describe('importMysqlCli', () => {
     const { createHash } = await import('node:crypto')
     const sha = createHash('sha256').update(body).digest('hex')
     writeFileSync(manifest, JSON.stringify({ sha256: sha }))
+    imported.length = 0
     await expect(
       importMysqlCli(pack, {
         host: '127.0.0.1',
@@ -96,6 +100,7 @@ describe('importMysqlCli', () => {
         database: 'quiver_sanitize',
       }),
     ).rejects.toThrow(/mysql import exited 1/)
+    expect(Buffer.concat(imported).toString('utf8')).toBe('SELECT 1;\n')
     expect(spawned.flat().join(' ')).not.toContain('--password=')
     expect(spawned.flat().some((arg) => arg.startsWith('--defaults-extra-file='))).toBe(true)
     exitCode = 0
@@ -125,5 +130,15 @@ describe('importMysqlCli', () => {
         devOperatorEmail: 'operator@example.invalid',
       }),
     ).rejects.toThrow(/needs a connection/)
+    imported.length = 0
+    const framed = Buffer.concat([reportFrame('{"columns":[]}'), Buffer.from('SELECT 2;\n')])
+    writeFileSync(pack, gzipSync(framed))
+    await importMysqlCli(pack, {
+      host: '127.0.0.1',
+      user: 'root',
+      password: 'root',
+      database: 'quiver_sanitize',
+    })
+    expect(Buffer.concat(imported).toString('utf8')).toBe('SELECT 2;\n')
   })
 })

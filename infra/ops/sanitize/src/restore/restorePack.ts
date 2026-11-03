@@ -8,6 +8,7 @@ import { logInfo } from '../log.js'
 import type { SqlConn } from '../sqlConn.js'
 import { mysqlDefaultsFile } from '../mysqlDefaults.js'
 import { assertLocalHost, isLocalHost } from '../localHost.js'
+import { sqlMember } from '../pack/packArchive.js'
 import { tlsClientArgs } from '../pack/mysqldumpArgs.js'
 import { applyDevOperator } from './devOperator.js'
 
@@ -52,15 +53,26 @@ export async function importMysqlCli(
         target.user,
         target.database,
       ],
-      { stdio: ['pipe', 'ignore', 'ignore'] },
+      { stdio: ['pipe', 'ignore', 'pipe'] },
     )
+    const stderr: Buffer[] = []
+    child.stderr?.on('data', (chunk: Buffer) => {
+      if (stderr.length < 8) stderr.push(chunk)
+    })
     child.on('error', (err) => child.stdin?.destroy(err))
     const closed = new Promise<number>((resolve) => {
       child.on('close', (status) => resolve(status ?? 1))
     })
-    await pipeline(createReadStream(packPath), createGunzip(), child.stdin)
+    await pipeline(createReadStream(packPath), createGunzip(), sqlMember(), child.stdin)
     const code = await closed
-    if (code !== 0) throw new Error(`mysql import exited ${code}`)
+    if (code !== 0) {
+      const detail = Buffer.concat(stderr).toString('utf8').trim().slice(0, 400)
+      throw new Error(
+        detail.length > 0
+          ? `mysql import exited ${code}: ${detail}`
+          : `mysql import exited ${code}`,
+      )
+    }
   } finally {
     defaults.remove()
   }
