@@ -432,6 +432,7 @@ describe('deployed release parameter', () => {
       'infra/envs/test/iam_github.tf',
     ]) {
       const deny = statementBlocks(read(file)).get('DenyDeployedReleaseWrite') ?? ''
+      expect(deny, file).toMatch(/effect\s*=\s*"Deny"/)
       for (const action of [
         'ssm:PutParameter',
         'ssm:DeleteParameter',
