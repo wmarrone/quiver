@@ -340,6 +340,29 @@ describe('sanitize IAM contents (QVR-19-AC38)', () => {
     }
   })
 
+  it('leaves the reaper schedule disabled until a CI-built digest is pinned', () => {
+    const schedule =
+      read(sanitizeDir + 'reaper.tf').split('resource "aws_scheduler_schedule" "reaper"')[1] ?? ''
+    expect(schedule).toMatch(/state\s*=\s*var\.reaper_schedule_state/)
+    expect(schedule).not.toMatch(/state\s*=\s*"ENABLED"/)
+    expect(schedule).toContain('rate(15 minutes)')
+
+    const variable =
+      read(sanitizeDir + 'variables.tf').split('variable "reaper_schedule_state"')[1] ?? ''
+    expect(variable).toMatch(/default\s*=\s*"DISABLED"/)
+    expect(variable).toContain('contains(["ENABLED", "DISABLED"], var.reaper_schedule_state)')
+    expect(variable).toContain('reaper_schedule_state must be ENABLED or DISABLED.')
+
+    const heartbeat =
+      read(sanitizeDir + 'alarms.tf').split(
+        'resource "aws_cloudwatch_metric_alarm" "reap_heartbeat"',
+      )[1] ?? ''
+    const alarm = heartbeat.split('\nresource "')[0] ?? ''
+    expect(alarm).toMatch(
+      /actions_enabled\s*=\s*aws_scheduler_schedule\.reaper\.state == "ENABLED"/,
+    )
+  })
+
   it('keeps resume out, and the first-run scripts check the simulator cases', () => {
     const cli = read('infra/ops/sanitize/src/cli.ts')
     expect(cli).not.toContain('resume')

@@ -57,7 +57,7 @@ Pass the file name after the script name with no `--`. A name after `--` is forw
 
 ## Apply once
 
-Initialize with `terraform init -backend-config=backend.hcl` in `infra/envs/sanitize`. The state key is `envs/sanitize/terraform.tfstate` in the management state bucket. Set `operator_trust_role_arns`, and leave `break_glass_role_arns` empty, which is the expected default, unless Mark names a role. It takes exact role ARNs only and rejects any value containing `*` or `?`. Only those roles and the operator role can read a pack. Apply the directory. It creates the roles, the image repository, the security groups, the cluster, the pack bucket, the pepper secret with no value, and the audit log group. It does not edit the production Aurora configuration, and the sanitize task security group is never added to the production Aurora security group. Never run an apply against production from an agent session.
+Initialize with `terraform init -backend-config=backend.hcl` in `infra/envs/sanitize`. The state key is `envs/sanitize/terraform.tfstate` in the management state bucket. Set `operator_trust_role_arns`, and leave `break_glass_role_arns` empty, which is the expected default, unless Mark names a role. It takes exact role ARNs only and rejects any value containing `*` or `?`. Only those roles and the operator role can read a pack. Apply the directory. It creates the roles, the image repository, the security groups, the cluster, the pack bucket, the pepper secret with no value, the audit log group, and the reaper schedule. The schedule is created DISABLED, so this apply does not start a reaper task. It does not edit the production Aurora configuration, and the sanitize task security group is never added to the production Aurora security group. Never run an apply against production from an agent session.
 
 After the apply, confirm the bucket policy: a read by any role other than the operator and break-glass roles is denied, an upload that names a key other than the central key is denied, and an upload that names any encryption type other than `aws:kms` is denied.
 
@@ -68,6 +68,8 @@ The pepper is a secret and is written into the pepper secret by a person, from t
 ## Push the image and pin the digest
 
 Build from the repository root with `docker build -f infra/ops/sanitize/Dockerfile --build-arg SANITIZE_COMMIT=$(git rev-parse HEAD) .`, push it to the repository named by the Terraform output `ecr_repository_url`, and record the digest. Set `sanitize_image_digest` (`sha256:...`) in `terraform.tfvars` and apply again so the task definition pins the digest. The Dockerfile itself never pins a digest.
+
+The reaper schedule stays DISABLED until a CI-built digest is pinned. Turning it on means setting `reaper_schedule_state = "ENABLED"` in `terraform.tfvars` and applying `infra/envs/sanitize` again. The heartbeat alarm follows that schedule state, so the same apply is what arms it.
 
 ## The first probe and the recorded check
 
