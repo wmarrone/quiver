@@ -63,6 +63,10 @@ The policy simulator and the organization-trail check print their own `pass` or 
 - [ ] No log group `/aws/rds/cluster/quiver-sanitize-*` and no backup selection covers the clones: \_\_\_\_
 - [ ] Sanitize infra apply that adds the reaper family has been applied. Event or apply id: \_\_\_\_
 
+## Step 3b — guarded sanitize apply (QVR-151)
+
+Step 3b, QVR-151 guarded sanitize apply on d1ff1fea: 2 add / 5 change, all QVR-151 items (including the armed untagged-clone alarm, operator start/\* audit and DescribeTaskDefinition). No task definition, image or schedule change. Applied by Mark at 3:02 PM CT.
+
 ## Sign-off
 
 | Role            | Name | Date |
