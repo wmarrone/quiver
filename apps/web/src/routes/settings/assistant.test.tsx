@@ -8,11 +8,12 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const get = vi.fn()
 const disconnect = vi.fn()
+const downgradeToRead = vi.fn()
 const logout = vi.fn()
 
 vi.mock('@/providers/ApiClientProvider', () => ({
   useApiClient: () => ({
-    assistantGrant: { get, disconnect },
+    assistantGrant: { get, disconnect, downgradeToRead },
     auth: { logout },
   }),
 }))
@@ -30,6 +31,7 @@ function enabled(
     connectedVia: null,
     canConnect: true,
     mcpUrl: MCP_URL,
+    accessLevel: null,
     connectors: [
       { kind: 'grok_bot', name: 'Grok Bot (Cursor)' },
       { kind: 'claude', name: 'Claude' },
@@ -162,5 +164,24 @@ describe('Assistant settings', () => {
     expect(screen.getByText('Session shell')).toBeInTheDocument()
     expect(disconnect).toHaveBeenCalledOnce()
     expect(logout).not.toHaveBeenCalled()
+    expect(screen.queryByRole('button', { name: 'Switch to read only' })).not.toBeInTheDocument()
+  })
+
+  it('switches a read-and-write connection to read only', async () => {
+    get.mockResolvedValue(
+      enabled({
+        status: 'connected',
+        slug: 'grantslug',
+        connectedAt: '2026-10-01T00:00:00.000Z',
+        connectedVia: 'assistant',
+        accessLevel: 'read_write',
+      }),
+    )
+    downgradeToRead.mockResolvedValue(undefined)
+    const user = userEvent.setup()
+    renderPage()
+    expect(await screen.findByText(/Read and make changes/)).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Switch to read only' }))
+    expect(downgradeToRead).toHaveBeenCalledOnce()
   })
 })

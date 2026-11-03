@@ -44,7 +44,14 @@ describeDb('integration: bullseye default chart', () => {
       workQueue: rejected.workQueue,
       noahEs: rejected.noahEs,
       bullseye: { defaultChart: saved },
-      platform: { assistantMcp: false },
+      platform: {
+        assistantMcp: false,
+        assistantMcpWrite: false,
+        assistantMcpWritePerMinute: 300,
+        assistantMcpWritePerDay: 0,
+        assistantMcpUserPerMinute: 300,
+        assistantMcpIpPerMinute: 300,
+      },
     })
     const again = await client.bullseye.defaults()
     expect(again.chart).toEqual(saved)

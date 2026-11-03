@@ -155,6 +155,81 @@ describe('assistant setup status', () => {
     expect(none.connectors).toEqual([])
   })
 
+  it('downgrades a read-and-write grant and writes only before, after, and grantSlug', async () => {
+    const env = harness()
+    const installed = await env.grants.installOn(env.uow.grants, {
+      userId: 7,
+      actorOrgId: 3,
+      oauthClientId: CLIENT,
+      cognitoUsername: 'ada',
+      cognitoRefresh: 'existing',
+      cognitoOriginJti: 'o',
+      scopeLevel: 'read_write',
+    })
+    const audits: Array<{ action: string; details: Record<string, unknown> }> = []
+    const app = express()
+    app.use(express.json())
+    app.use((req: Request, _res: Response, next: NextFunction) => {
+      req.principal = { homeUserId: 7, homeOrgId: 3 } as never
+      req.audit = {
+        log: async (event: { action: string; details: Record<string, unknown> }) => {
+          audits.push(event)
+        },
+      } as never
+      next()
+    })
+    app.use(
+      '/api/me',
+      createAssistantGrantRouter({
+        dataSource: env.dataSource as never,
+        grants: env.grants,
+        platformSettings: { getAssistantMcp: async () => true } as never,
+        oauthClientId: CLIENT,
+      }),
+    )
+    const bad = await request(app)
+      .post('/api/me/assistant-grant/scope')
+      .send({ level: 'read_write' })
+    expect(bad.status).toBe(400)
+    expect((await env.grants.findForUser(7, CLIENT))?.scopeLevel).toBe('read_write')
+    const ok = await request(app).post('/api/me/assistant-grant/scope').send({ level: 'read' })
+    expect(ok.status).toBe(204)
+    expect((await env.grants.findForUser(7, CLIENT))?.scopeLevel).toBe('read')
+    expect(audits).toHaveLength(1)
+    expect(audits[0]).toMatchObject({
+      action: 'assistant.scope_change',
+      details: { before: 'read_write', after: 'read', grantSlug: installed.grant.slug },
+    })
+    expect(Object.keys(audits[0]!.details).sort()).toEqual(['after', 'before', 'grantSlug'])
+    const again = await request(app).post('/api/me/assistant-grant/scope').send({ level: 'read' })
+    expect(again.status).toBe(204)
+    expect(audits).toHaveLength(1)
+    const bearer = express()
+    bearer.use(express.json())
+    bearer.use((req: Request, _res: Response, next: NextFunction) => {
+      req.principal = {
+        homeUserId: 7,
+        homeOrgId: 3,
+        authn: { method: 'assistant_bearer' },
+      } as never
+      next()
+    })
+    bearer.use(
+      '/api/me',
+      createAssistantGrantRouter({
+        dataSource: env.dataSource as never,
+        grants: env.grants,
+        platformSettings: { getAssistantMcp: async () => true } as never,
+        oauthClientId: CLIENT,
+      }),
+    )
+    const refused = await request(bearer)
+      .post('/api/me/assistant-grant/scope')
+      .send({ level: 'read' })
+    expect(refused.status).toBe(401)
+    expect((await env.grants.findForUser(7, CLIENT))?.scopeLevel).toBe('read')
+  })
+
   it('tells a settings sign-in check apart from an assistant connection', async () => {
     const checked = harness()
     await installGrant(checked, false)

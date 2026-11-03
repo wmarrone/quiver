@@ -64,6 +64,14 @@ export class AssistantOauthTransaction {
   @Column({ type: 'datetime', precision: 3, name: 'consumed_at', nullable: true })
   consumedAt!: Date | null
 
+  /** The connector's authorize request was the read-and-write scope set. */
+  @Column({ type: 'boolean', name: 'connector_requested_write', default: false })
+  connectorRequestedWrite!: boolean
+
+  /** The Cognito access token verified at callback carried the write scope. */
+  @Column({ type: 'boolean', name: 'token_has_write', default: false })
+  tokenHasWrite!: boolean
+
   @CreateDateColumn({ type: 'datetime', precision: 3, name: 'created_at' })
   createdAt!: Date
 }

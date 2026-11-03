@@ -24,6 +24,12 @@ function clearSunoEnv(): void {
     delete process.env[k]
   }
   delete process.env.BULLSEYE_DEFAULT_CHART
+  delete process.env.PLATFORM_ASSISTANT_MCP
+  delete process.env.PLATFORM_ASSISTANT_MCP_WRITE
+  delete process.env.PLATFORM_ASSISTANT_MCP_WRITE_PER_MINUTE
+  delete process.env.PLATFORM_ASSISTANT_MCP_WRITE_PER_DAY
+  delete process.env.PLATFORM_ASSISTANT_MCP_USER_PER_MINUTE
+  delete process.env.PLATFORM_ASSISTANT_MCP_IP_PER_MINUTE
   resetJsonEnvOverrideForTests()
   resetPlatformSettingReadWarningsForTests()
 }
@@ -255,7 +261,14 @@ describe('PlatformSettingsService', () => {
         subscriptionCheckIntervalMinutes: 360,
       },
       bullseye: { defaultChart: { rings: 3, breakpoints: [5, 10, 15] } },
-      platform: { assistantMcp: false },
+      platform: {
+        assistantMcp: false,
+        assistantMcpWrite: false,
+        assistantMcpWritePerMinute: 300,
+        assistantMcpWritePerDay: 0,
+        assistantMcpUserPerMinute: 300,
+        assistantMcpIpPerMinute: 300,
+      },
     })
     expect(onDelete).toHaveBeenCalled()
     expect(onInsert).toHaveBeenCalled()
@@ -271,6 +284,11 @@ describe('PlatformSettingsService', () => {
       'noahEs.subscriptionCheckIntervalMinutes',
       'noahEs.webhookMaxPerConnectionHour',
       'platform.assistant_mcp',
+      'platform.assistant_mcp_ip_per_minute',
+      'platform.assistant_mcp_user_per_minute',
+      'platform.assistant_mcp_write',
+      'platform.assistant_mcp_write_per_day',
+      'platform.assistant_mcp_write_per_minute',
       'suno.apiBaseUrl',
       'suno.appBaseUrl',
       'suno.autoSyncIntervalMinutes',
@@ -317,7 +335,14 @@ describe('PlatformSettingsService', () => {
         subscriptionCheckIntervalMinutes: 360,
       },
       bullseye: { defaultChart: { rings: 3, breakpoints: [5, 10, 15] } },
-      platform: { assistantMcp: false },
+      platform: {
+        assistantMcp: false,
+        assistantMcpWrite: false,
+        assistantMcpWritePerMinute: 300,
+        assistantMcpWritePerDay: 0,
+        assistantMcpUserPerMinute: 300,
+        assistantMcpIpPerMinute: 300,
+      },
     })
     expect(result.changes['suno.pageDelayMs']).toEqual({ before: 1000, after: 1500 })
     expect(result.envOverriddenKeys).toEqual(['suno.pageDelayMs'])
@@ -380,7 +405,14 @@ describe('PlatformSettingsService', () => {
       subscriptionCheckIntervalMinutes: 360,
     },
     bullseye: { defaultChart: { rings: 2, breakpoints: [4, 9] } },
-    platform: { assistantMcp: false },
+    platform: {
+      assistantMcp: false,
+      assistantMcpWrite: false,
+      assistantMcpWritePerMinute: 300,
+      assistantMcpWritePerDay: 0,
+      assistantMcpUserPerMinute: 300,
+      assistantMcpIpPerMinute: 300,
+    },
   }
 
   it('uses the catalog chart when env is unset and no row is stored', async () => {
@@ -565,7 +597,14 @@ describe('PlatformSettingsService', () => {
         subscriptionCheckIntervalMinutes: 360,
       },
       bullseye: { defaultChart: chart },
-      platform: { assistantMcp: false },
+      platform: {
+        assistantMcp: false,
+        assistantMcpWrite: false,
+        assistantMcpWritePerMinute: 300,
+        assistantMcpWritePerDay: 0,
+        assistantMcpUserPerMinute: 300,
+        assistantMcpIpPerMinute: 300,
+      },
     })
     expect(changed.changes['bullseye.defaultChart']).toEqual({
       before: fallbackChart,
@@ -599,7 +638,14 @@ describe('PlatformSettingsService', () => {
         subscriptionCheckIntervalMinutes: 360,
       },
       bullseye: { defaultChart: chart },
-      platform: { assistantMcp: false },
+      platform: {
+        assistantMcp: false,
+        assistantMcpWrite: false,
+        assistantMcpWritePerMinute: 300,
+        assistantMcpWritePerDay: 0,
+        assistantMcpUserPerMinute: 300,
+        assistantMcpIpPerMinute: 300,
+      },
     })
     expect(unchanged.changes['bullseye.defaultChart']).toBeUndefined()
   })

@@ -322,10 +322,14 @@ export {
   IWMS_RESOURCE_QUERY_KEYS,
   getIwmsRecordInputSchema,
   listIwmsRecordsInputSchema,
+  createIwmsRecordInputSchema,
+  updateIwmsRecordInputSchema,
   type GetIwmsRecordInput,
   type IwmsGetResource,
   type IwmsListResource,
   type ListIwmsRecordsInput,
+  type CreateIwmsRecordInput,
+  type UpdateIwmsRecordInput,
 } from './assistantGrant.js'
 export {
   CHANNEL_AXES,

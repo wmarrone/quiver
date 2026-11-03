@@ -113,14 +113,22 @@ function ConnectorCard({ connector }: { connector: AssistantConnector }) {
   )
 }
 
+function accessLabel(level: EnabledGrant['accessLevel']): string {
+  return level === 'read_write' ? 'Read and make changes' : 'Read only'
+}
+
 function Status({
   grant,
   disconnecting,
+  downgrading,
   onDisconnect,
+  onDowngrade,
 }: {
   grant: EnabledGrant
   disconnecting: boolean
+  downgrading: boolean
   onDisconnect: () => void
+  onDowngrade: () => void
 }) {
   const since = grant.connectedAt != null ? ` since ${formatDateTime(grant.connectedAt)}` : ''
   if (grant.status === 'connected' && grant.connectedVia === 'assistant') {
@@ -128,9 +136,21 @@ function Status({
       <Callout variant="success">
         <CalloutTitle>An assistant is connected{since}.</CalloutTitle>
         <CalloutDescription>
-          Disconnect stops it from reading Quiver. It does not sign you out of Quiver.
+          Access is {accessLabel(grant.accessLevel)}. Disconnect stops it from reading Quiver. It
+          does not sign you out of Quiver.
         </CalloutDescription>
-        <div>
+        <div className="flex flex-wrap gap-2">
+          {grant.accessLevel === 'read_write' ? (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={downgrading || disconnecting}
+              onClick={onDowngrade}
+            >
+              Switch to read only
+            </Button>
+          ) : null}
           <Button
             type="button"
             variant="outline"
@@ -184,6 +204,12 @@ export default function AssistantSettingsRoute() {
       await qc.invalidateQueries({ queryKey: ASSISTANT_GRANT_QUERY_KEY })
     },
   })
+  const downgrade = useMutation({
+    mutationFn: () => client.assistantGrant.downgradeToRead(),
+    onSuccess: async () => {
+      await qc.invalidateQueries({ queryKey: ASSISTANT_GRANT_QUERY_KEY })
+    },
+  })
 
   if (grantQuery.isLoading) {
     return (
@@ -231,7 +257,9 @@ export default function AssistantSettingsRoute() {
       <Status
         grant={grant}
         disconnecting={disconnect.isPending}
+        downgrading={downgrade.isPending}
         onDisconnect={() => void disconnect.mutateAsync()}
+        onDowngrade={() => void downgrade.mutateAsync()}
       />
 
       {!grant.canConnect ? (

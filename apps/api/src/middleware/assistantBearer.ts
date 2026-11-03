@@ -12,9 +12,11 @@ import {
 } from '../services/assistant/AssistantGrantService'
 import { buildPrincipalForUser } from '../services/auth/buildPrincipalForUser'
 import {
+  ASSISTANT_CALL_CEILING,
   ASSISTANT_MCP_IP_PER_MINUTE,
   ASSISTANT_READ_PER_MINUTE,
   assistantLimit,
+  assistantLimitMax,
   type AssistantLimiter,
 } from '../services/assistant/assistantLimiter'
 import {
@@ -45,6 +47,8 @@ export type AssistantBearerDeps = {
   flagOn: () => Promise<boolean>
   /** `platform.assistant_mcp_write`. Absent or throwing means off. */
   writeOn?: () => Promise<boolean>
+  /** MCP per-IP ceiling. Absent uses the production default of 300. */
+  mcpIpPerMinute?: () => Promise<number | 'invalid'>
   limiter: AssistantLimiter
   audit: (req: Request, event: BearerAuditEvent) => Promise<void>
   /** Resource metadata URL placed on MCP 401 responses. */
@@ -99,7 +103,7 @@ export class AssistantBearerAuthenticator {
     if (!composed) {
       const ipMax =
         options.surface === 'mcp'
-          ? assistantLimit(ASSISTANT_MCP_IP_PER_MINUTE)
+          ? await this.mcpIpMax()
           : assistantLimit(ASSISTANT_READ_PER_MINUTE)
       const ipAllowed = await this.deps.limiter.allow(`ip:${options.surface}:${ip}`, ipMax)
       if (!ipAllowed) {
@@ -262,6 +266,19 @@ export class AssistantBearerAuthenticator {
     if (!(await this.writeSettingOn())) return 'setting'
     if (!tokenHasWrite(verified)) return 'token'
     return null
+  }
+
+  private async mcpIpMax(): Promise<number> {
+    let raw: number | 'invalid' = ASSISTANT_MCP_IP_PER_MINUTE
+    if (this.deps.mcpIpPerMinute != null) {
+      try {
+        raw = await this.deps.mcpIpPerMinute()
+      } catch {
+        raw = 'invalid'
+      }
+    }
+    const resolved = assistantLimitMax(raw, ASSISTANT_CALL_CEILING)
+    return resolved <= 0 ? resolved : assistantLimit(resolved)
   }
 
   private async writeSettingOn(): Promise<boolean> {

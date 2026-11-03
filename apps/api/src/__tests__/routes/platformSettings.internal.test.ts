@@ -38,7 +38,14 @@ const meta = {
     subscriptionCheckIntervalMinutes: 360,
   },
   bullseye: { defaultChart: { rings: 3, breakpoints: [5, 10, 15] } },
-  platform: { assistantMcp: false },
+  platform: {
+    assistantMcp: false,
+    assistantMcpWrite: false,
+    assistantMcpWritePerMinute: 300,
+    assistantMcpWritePerDay: 0,
+    assistantMcpUserPerMinute: 300,
+    assistantMcpIpPerMinute: 300,
+  },
   sources: {
     'suno.apiBaseUrl': 'default' as const,
     'suno.appBaseUrl': 'default' as const,
@@ -60,6 +67,11 @@ const meta = {
     'noahEs.subscriptionCheckIntervalMinutes': 'default' as const,
     'bullseye.defaultChart': 'default' as const,
     'platform.assistant_mcp': 'default' as const,
+    'platform.assistant_mcp_write': 'default' as const,
+    'platform.assistant_mcp_write_per_minute': 'default' as const,
+    'platform.assistant_mcp_write_per_day': 'default' as const,
+    'platform.assistant_mcp_user_per_minute': 'default' as const,
+    'platform.assistant_mcp_ip_per_minute': 'default' as const,
   },
   rejectedSources: {},
 }

@@ -111,6 +111,12 @@ describe('package boundary (QVR-19-AC10, QVR-19-AC21, QVR-20-AC16)', () => {
     const allowedExisting = [
       'apps/api/src/routes/assistantMcp.ts',
       'apps/api/src/routes/__tests__/assistantRoutes.test.ts',
+      'apps/api/src/routes/assistantAuth.ts',
+      'apps/api/src/routes/assistantPages.ts',
+      'apps/api/src/routes/assistantOauthToken.ts',
+      'apps/api/src/routes/assistantGrant.ts',
+      'apps/api/src/routes/__tests__/assistantConnectConsentToken.test.ts',
+      'apps/api/src/routes/__tests__/assistantSetupStatus.test.ts',
     ]
     for (const path of allowedExisting) {
       gitText(['cat-file', '-e', `${base}:${path}`])

@@ -95,6 +95,7 @@ export async function connectAssistant(
   mocks: TokenExchangeMocks,
   orgId: number,
   email: string,
+  options?: { write?: boolean },
 ): Promise<ConnectedAssistant> {
   const domain = email.slice(email.indexOf('@') + 1)
   const sub = `sub-${generateSlug()}`
@@ -105,9 +106,15 @@ export async function connectAssistant(
     providerType: 'cognito_native',
     syncStatus: 'active',
   })
+  const write = options?.write === true
+  if (write) {
+    delete process.env.PLATFORM_ASSISTANT_MCP_WRITE
+    await setPlatformBoolean('platform.assistant_mcp_write', true)
+  }
+  const scope = write ? 'openid quiver/api.read quiver/api.write' : 'openid quiver/api.read'
   const originJti = `origin-${generateSlug()}`
   const username = `user-${sub}`
-  const claims = { sub, originJti, username }
+  const claims = { sub, originJti, username, scope }
   mocks.refreshWithRefreshToken.mockImplementation(async () => ({
     idToken: 'id',
     accessToken: await signAssistantAccess(signingKey, claims),
@@ -130,7 +137,7 @@ export async function connectAssistant(
       redirect_uri: ASSISTANT_REDIRECT,
       code_challenge: pkceS256Challenge(verifier),
       code_challenge_method: 'S256',
-      scope: 'openid quiver/api.read',
+      scope,
       state: generateSlug(),
     })
   const authorizeUrl = new URL(authorize.headers.location as string)
@@ -150,6 +157,7 @@ export async function connectAssistant(
       slug: hidden(callback.text, 'slug'),
       csrf: hidden(callback.text, 'csrf'),
       decision: 'approve',
+      ...(write ? { write: '1' } : {}),
     })
   const code = new URL(approved.headers.location as string).searchParams.get('code')
   const token = await request(app).post('/assistant/oauth/token').type('form').send({

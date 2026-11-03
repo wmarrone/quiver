@@ -1,6 +1,7 @@
 ---
 name: QVR-124 IWMS write foundation
-overview: "QVR-124 plan, revised after plan R1. Phase 0 extracts the composed tenant reads into services. Then an opt-in write scope on the grant, a write kill switch, composed POST/PATCH, audit-before-write with details.assistant, write and call limits as settings, and create/update tools for location tags, with an idempotency key on create."
+overview: QVR-124 plan, revised after plan R1. Phase 0 extracts the composed tenant reads into services. Then an opt-in write scope on the grant, a write kill switch, composed POST/PATCH, audit-before-write with details.assistant, write and call limits as settings, and create/update tools for location tags, with an idempotency key on create.
+todos: []
 isProject: false
 ---
 

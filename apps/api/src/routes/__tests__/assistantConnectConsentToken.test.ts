@@ -544,6 +544,7 @@ describe('assistant connect, consent, and token routes', () => {
       canConnect: true,
       mcpUrl: `${ORIGIN}/mcp`,
       connectors: [{ kind: 'other', name: 'Example Connector' }],
+      accessLevel: null,
     })
     const gone = await request(grantApp).post('/api/me/assistant-grant/disconnect')
     expect(gone.status).toBe(204)

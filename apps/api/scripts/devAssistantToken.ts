@@ -12,9 +12,11 @@
  *   pnpm --filter @quiver/api dev:assistant-token -- --user ada@example.com
  *   pnpm --filter @quiver/api dev:assistant-token -- --user 42 --setup
  *
- * --scope defaults to "openid quiver/api.read". Any other value is refused:
- * Cognito issues that exact scope, and a locally signed token would fail the
- * pool signature check before the scope check.
+ * --scope defaults to "openid quiver/api.read". Any other value is refused.
+ * Cognito still issues the scope stored on the grant, and a locally signed
+ * token would fail the pool signature check. Verify writes with
+ * `dev:assistant-local -- --write` until the pool has `api.write` and the
+ * user reconnects with the consent box ticked.
  * --expired is refused. Cognito will not issue an already-expired access token.
  *
  *   TOKEN=$(pnpm --filter @quiver/api dev:assistant-token -- --user ada@example.com | awk '/^access_token=/{print substr($0,14)}')

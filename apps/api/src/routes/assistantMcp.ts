@@ -5,7 +5,17 @@ import { z } from 'zod'
 import { getApiPublicBaseUrl, getAssistantOauthRedirectAllowlist } from '../config/env'
 import type { AssistantBearerAuthenticator } from '../middleware/assistantBearer'
 import { PROBLEM_TYPES, sendProblem } from '../middleware/problemJson'
-import { chargeMcpPost } from '../mcp/mcpRateCharge'
+import {
+  chargeMcpPost,
+  chargeMcpWrite,
+  resolvedCallMax,
+  resolvedWriteMaxes,
+} from '../mcp/mcpRateCharge'
+import {
+  assistantAuthorizationServerMetadata,
+  assistantProtectedResourceMetadata,
+} from '../mcp/assistantMcpMetadata'
+import { mcpToolListEntry } from '../mcp/mcpToolList'
 import {
   mcpAuditDetailFields,
   type McpAuditDetails,
@@ -20,7 +30,8 @@ import {
   type McpTool,
   type McpToolOutcome,
 } from '../mcp/tools'
-import type { AssistantLimiter } from '../services/assistant/assistantLimiter'
+import { type AssistantLimiter } from '../services/assistant/assistantLimiter'
+import type { AssistantWriteIdempotencyStore } from '../services/assistant/assistantWriteIdempotency'
 import type { Principal } from '../types/principal'
 import { clientIpFromRequest } from '../util/request'
 
@@ -49,34 +60,13 @@ export type AssistantMcpDeps = {
   bearer: AssistantBearerAuthenticator
   flagOn: () => Promise<boolean>
   limiter: AssistantLimiter
-}
-
-function metadata(req: Request) {
-  const origin = getApiPublicBaseUrl()
-  const resource = `${origin}/mcp`
-  return {
-    resource,
-    authorization_servers: [origin],
-    scopes_supported: ['quiver/api.read', 'openid'],
-    bearer_methods_supported: ['header'],
-    resource_documentation: resource,
-    authorization_endpoint: `${origin}/auth/assistant/authorize`,
-    request_host: req.header('host') ?? '',
-  }
-}
-
-function authorizationServer() {
-  const origin = getApiPublicBaseUrl()
-  return {
-    issuer: origin,
-    authorization_endpoint: `${origin}/auth/assistant/authorize`,
-    token_endpoint: `${origin}/assistant/oauth/token`,
-    revocation_endpoint: `${origin}/assistant/oauth/revoke`,
-    response_types_supported: ['code'],
-    grant_types_supported: ['authorization_code', 'refresh_token'],
-    code_challenge_methods_supported: ['S256'],
-    scopes_supported: ['openid', 'quiver/api.read'],
-  }
+  /** Absent means writes stay off in metadata. */
+  writeOn?: () => Promise<boolean>
+  /** Absent uses the production call default of 300, then the integration raise. */
+  callUserPerMinute?: () => Promise<number | 'invalid'>
+  writePerMinute?: () => Promise<number | 'invalid'>
+  writePerDay?: () => Promise<number | 'invalid'>
+  writeIdempotency?: AssistantWriteIdempotencyStore
 }
 
 function originAllowed(req: Request): boolean {
@@ -127,7 +117,9 @@ type Prepared =
   | { kind: 'notification' }
   | { kind: 'message'; message: RpcRequest; tool: McpTool | null }
 
-export function createAssistantDiscoveryRouter(deps: Pick<AssistantMcpDeps, 'flagOn'>): Router {
+export function createAssistantDiscoveryRouter(
+  deps: Pick<AssistantMcpDeps, 'flagOn' | 'writeOn'>,
+): Router {
   const r = Router()
   const send = async (res: Response, body: unknown, enabled: () => Promise<boolean>) => {
     if (!(await enabled())) {
@@ -137,13 +129,19 @@ export function createAssistantDiscoveryRouter(deps: Pick<AssistantMcpDeps, 'fla
     res.json(body)
   }
   r.get('/oauth-protected-resource', (req, res) => {
-    void send(res, metadata(req), deps.flagOn)
+    void assistantProtectedResourceMetadata(req, deps.writeOn).then((body) =>
+      send(res, body, deps.flagOn),
+    )
   })
   r.get('/oauth-protected-resource/mcp', (req, res) => {
-    void send(res, metadata(req), deps.flagOn)
+    void assistantProtectedResourceMetadata(req, deps.writeOn).then((body) =>
+      send(res, body, deps.flagOn),
+    )
   })
   r.get('/oauth-authorization-server', (_req, res) => {
-    void send(res, authorizationServer(), deps.flagOn)
+    void assistantAuthorizationServerMetadata(deps.writeOn).then((body) =>
+      send(res, body, deps.flagOn),
+    )
   })
   return r
 }
@@ -324,18 +322,16 @@ async function handleMessage(
     }
   }
   if (message.method === 'tools/list') {
+    const allowed = writeAllowed(req)
+    const tools = MCP_TOOLS.filter((tool) => tool.writes !== true || allowed)
+      .map((tool) => mcpToolListEntry(tool))
+      .filter((tool) => tool != null)
     return {
       kind: 'reply',
       body: {
         jsonrpc: '2.0',
         id,
-        result: {
-          tools: MCP_TOOLS.map((tool) => ({
-            name: tool.name,
-            description: tool.description,
-            inputSchema: z.toJSONSchema(tool.inputSchema),
-          })),
-        },
+        result: { tools },
       },
     }
   }
@@ -357,6 +353,8 @@ async function handleMessage(
       remoteAddress: clientIpFromRequest(req),
       input: toolArguments(message),
       writeAllowed: writeAllowed(req),
+      homeUserId: req.principal?.homeUserId,
+      ...(deps.writeIdempotency != null ? { writeIdempotency: deps.writeIdempotency } : {}),
       ...(tool.audit === 'self' ? { audit: toolAuditLog(req) } : {}),
     })
   } catch {
@@ -403,8 +401,9 @@ export function createAssistantMcpRouter(deps: AssistantMcpDeps): Router {
       return
     }
     const body: unknown = req.body
+    const max = await resolvedCallMax(deps.callUserPerMinute)
     if (Array.isArray(body) && (body.length === 0 || body.length > MCP_MAX_BATCH)) {
-      const granted = await chargeMcpPost(deps.limiter, userId, 0)
+      const granted = await chargeMcpPost(deps.limiter, userId, 0, max)
       if (granted === 0) {
         sendProblem(res, 429, PROBLEM_TYPES.rateLimited, 'Too many requests', 'Try again shortly.')
         return
@@ -417,12 +416,13 @@ export function createAssistantMcpRouter(deps: AssistantMcpDeps): Router {
     const knownIndexes = prepared.flatMap((entry, index) =>
       entry.kind === 'message' && entry.tool != null ? [index] : [],
     )
-    const granted = await chargeMcpPost(deps.limiter, userId, knownIndexes.length)
+    const granted = await chargeMcpPost(deps.limiter, userId, knownIndexes.length, max)
     if (knownIndexes.length === 0 && granted === 0) {
       sendProblem(res, 429, PROBLEM_TYPES.rateLimited, 'Too many requests', 'Try again shortly.')
       return
     }
     const grantedKnown = new Set(knownIndexes.slice(0, granted))
+    const writeMax = await resolvedWriteMaxes(deps.writePerMinute, deps.writePerDay)
     if (!Array.isArray(body) && prepared[0]?.kind === 'notification') {
       res.status(202).end()
       return
@@ -438,6 +438,18 @@ export function createAssistantMcpRouter(deps: AssistantMcpDeps): Router {
       if (entry.tool != null && !grantedKnown.has(index)) {
         responses.push(rpcError(requestId(entry.message), -32000, RATE_LIMIT_MESSAGE))
         continue
+      }
+      if (entry.tool?.writes === true) {
+        const allowed = await chargeMcpWrite(
+          deps.limiter,
+          userId,
+          writeMax.perMinute,
+          writeMax.perDay,
+        )
+        if (!allowed) {
+          responses.push(rpcError(requestId(entry.message), -32000, RATE_LIMIT_MESSAGE))
+          continue
+        }
       }
       const result = await handleMessage(deps, req, entry.message, entry.tool)
       if (result.kind === 'unauthorized') {

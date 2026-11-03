@@ -1,5 +1,6 @@
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { z } from 'zod'
+import type { AssistantWriteIdempotencyStore } from '../services/assistant/assistantWriteIdempotency'
 import type { Principal } from '../types/principal'
 
 type Handle = (req: IncomingMessage, res: ServerResponse, next?: (err?: unknown) => void) => void
@@ -19,6 +20,9 @@ export type McpToolContext = {
   /** Absent when the outer request has no audit writer. */
   audit?: McpToolAuditLog
   writeAllowed?: boolean
+  /** The signed-in user. Write tools use it for the idempotency row. */
+  homeUserId?: number
+  writeIdempotency?: AssistantWriteIdempotencyStore
 }
 
 /** Path after the method in an allowlisted route, such as `GET /api/org-profile`. */
@@ -67,6 +71,8 @@ export type McpTool = {
   execute: (ctx: McpToolContext) => Promise<McpToolOutcome>
   /** `self`: the tool writes its own `assistant.mcp` rows and `recordToolAudit` skips it. */
   audit?: 'self'
+  /** Hidden from `tools/list` and refused unless the live grant may write. */
+  writes?: boolean
 }
 
 export const CROSS_ORG_DENIED_TOOL_BODY = {

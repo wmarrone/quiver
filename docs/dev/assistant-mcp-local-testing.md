@@ -33,6 +33,8 @@ It prints:
 local_assistant_mcp=http://localhost:3010/mcp
 grant_slug=<slug>
 grant_status=active
+grant_scope=read
+write_setting=unchanged
 user=<email>
 access_token=<token>
 ```
@@ -273,6 +275,83 @@ Expect `isError=False` and `content=0` on the reads, and 401 on every write rout
 - A 401 "Bearer token required" from Grok Bot usually means `$TOKEN` was empty because the command didn't read `token.txt` again.
 - A 401 "The access token was rejected" means the token is from an earlier run. Update `token.txt`.
 - Paths with an apostrophe, such as `C:\Users\Jane O'Neil`, break single-quoted strings. Use double quotes or `$env:USERPROFILE`.
+
+## Writes
+
+Start the local server with `--write`. That signs a `quiver/api.write` token, stores the grant as `read_write`, and turns on `platform.assistant_mcp_write` in the database. Leave `PLATFORM_ASSISTANT_MCP_WRITE` unset so the database value is what the server reads.
+
+```powershell
+pnpm --filter @quiver/api dev:assistant-local -- --user mcp.tester@dev.arwaud.com --write
+```
+
+In a second terminal, after copying the printed token into `$TOKEN` and rebuilding `$H` as in step 2, list the practices in the caller's home org. `mcp.tester@dev.arwaud.com` is a Network user, so a location tag has to name one of those practices.
+
+```powershell
+$list = '{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"list_practices","arguments":{}}}'
+Invoke-RestMethod -Method Post -Uri http://localhost:3010/mcp -Headers $H -Body $list |
+  Select-Object -ExpandProperty result |
+  ConvertTo-Json -Depth 6
+```
+
+Expect `isError` false and a `practices` array. One sample slug from that list is `smpl2skjtxl4vfk`. A create that omits `ownerPracticeSlug` returns `isError` true with status 400 and type `/problems/bad-request`. The placeholder text `<practice slug>` never reaches the route: the tool schema rejects it with `The create arguments were rejected.`
+
+```powershell
+$create = '{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"create_iwms_record","arguments":{"resource":"location_tag","idempotencyKey":"localcreate02","data":{"name":"Local tag","ownerPracticeSlug":"smpl2skjtxl4vfk"}}}}'
+$created = Invoke-RestMethod -Method Post -Uri http://localhost:3010/mcp -Headers $H -Body $create
+$created.result | ConvertTo-Json -Depth 8
+$tagSlug = $created.result.structuredContent.body.slug
+```
+
+Expect `isError` false. `structuredContent.body` is the location-tag route body: `slug`, `name` `Local tag`, and `ownerOrgSlug` `smpl2skjtxl4vfk`.
+
+Send that same body again. The stored result comes back with the same slug, and a second tag is not created.
+
+```powershell
+$replay = '{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"create_iwms_record","arguments":{"resource":"location_tag","idempotencyKey":"localcreate02","data":{"name":"Local tag","ownerPracticeSlug":"smpl2skjtxl4vfk"}}}}'
+Invoke-RestMethod -Method Post -Uri http://localhost:3010/mcp -Headers $H -Body $replay |
+  Select-Object -ExpandProperty result |
+  ConvertTo-Json -Depth 6
+```
+
+The same key with a different name does not compose. Expect `isError` true, status 422, and type `/problems/idempotency-mismatch`.
+
+```powershell
+$mismatch = '{"jsonrpc":"2.0","id":8,"method":"tools/call","params":{"name":"create_iwms_record","arguments":{"resource":"location_tag","idempotencyKey":"localcreate02","data":{"name":"Other tag","ownerPracticeSlug":"smpl2skjtxl4vfk"}}}}'
+Invoke-RestMethod -Method Post -Uri http://localhost:3010/mcp -Headers $H -Body $mismatch |
+  Select-Object -ExpandProperty result |
+  ConvertTo-Json -Depth 6
+```
+
+Rename the tag from `$tagSlug`. An update does not take an idempotency key.
+
+```powershell
+$update = @{
+  jsonrpc = '2.0'
+  id = 9
+  method = 'tools/call'
+  params = @{
+    name = 'update_iwms_record'
+    arguments = @{
+      resource = 'location_tag'
+      slug = $tagSlug
+      data = @{ name = 'Local tag renamed' }
+    }
+  }
+} | ConvertTo-Json -Depth 8 -Compress
+Invoke-RestMethod -Method Post -Uri http://localhost:3010/mcp -Headers $H -Body $update |
+  Select-Object -ExpandProperty result |
+  ConvertTo-Json -Depth 6
+```
+
+Expect `isError` false, the same slug, and `name` `Local tag renamed`.
+
+`tools/list` includes `create_iwms_record` and `update_iwms_record` only while that token's grant may write and the write setting is on. A direct `POST /api/location-tags` with the token stays 401. A start without `--write` puts this local grant back to read only, and a create then returns `isError` with `This connection cannot make changes.` The write setting stays on until `platform.assistant_mcp_write` is turned off in Platform settings.
+
+On the dev server at port 3000, a session cookie can downgrade the grant. Writes from the assistant then fail until the user connects again and ticks the consent box:
+
+```powershell
+Invoke-RestMethod -Method Post -Uri http://localhost:3000/api/me/assistant-grant/scope -Headers @{ Cookie = '<session cookie>' } -ContentType 'application/json' -Body '{"level":"read"}'
+```
 
 ## Troubleshooting
 

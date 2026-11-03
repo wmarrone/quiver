@@ -20,6 +20,8 @@ export const PROBLEM_TYPES = {
   validationFailed: '/problems/validation-failed',
   internalError: '/problems/internal-error',
   rateLimited: '/problems/rate-limited',
+  idempotencyInProgress: '/problems/idempotency-in-progress',
+  idempotencyMismatch: '/problems/idempotency-mismatch',
 } as const
 
 /**

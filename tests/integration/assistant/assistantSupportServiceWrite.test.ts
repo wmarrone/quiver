@@ -1,0 +1,118 @@
+import type { IncomingMessage, ServerResponse } from 'node:http'
+import type { Express } from 'express'
+import { beforeAll, expect, it, vi } from 'vitest'
+import { ORG_TYPE_BY_KEY, RELATIONSHIP_CONTEXT_BY_KEY, generateSlug } from '@quiver/types'
+import { AppDataSource } from '../../../apps/api/src/db/data-source'
+import { LocationTag } from '../../../apps/api/src/entities/LocationTag'
+import { OrgRelationship } from '../../../apps/api/src/entities/OrgRelationship'
+import { composedWrite } from '../../../apps/api/src/mcp/composedWrite'
+import { createIntegrationApp } from '../helpers/createIntegrationApp'
+import {
+  ASSISTANT_REDIRECT_ALLOW,
+  connectAssistant,
+  setAssistantFlag,
+  type ConnectedAssistant,
+} from '../helpers/assistantConnect'
+import { applyIntegrationAuthEnv } from '../helpers/integrationEnv'
+import { seedOrg, seedRelationship } from '../seed'
+import { describeDb } from '../setup'
+
+const { exchangeAuthorizationCode, refreshWithRefreshToken, revokeRefreshToken } = vi.hoisted(
+  () => ({
+    exchangeAuthorizationCode: vi.fn(),
+    refreshWithRefreshToken: vi.fn(),
+    revokeRefreshToken: vi.fn(),
+  }),
+)
+
+vi.mock('../../../apps/api/src/services/auth/tokenExchange', async (importOriginal) => {
+  /* eslint-disable @typescript-eslint/consistent-type-imports -- vitest importOriginal typing */
+  const actual =
+    await importOriginal<typeof import('../../../apps/api/src/services/auth/tokenExchange')>()
+  /* eslint-enable @typescript-eslint/consistent-type-imports */
+  return { ...actual, exchangeAuthorizationCode, refreshWithRefreshToken, revokeRefreshToken }
+})
+
+const supportServiceType = ORG_TYPE_BY_KEY.get('support_service')!.code
+const practiceType = ORG_TYPE_BY_KEY.get('aud_practice')!.code
+const supportServiceContext = RELATIONSHIP_CONTEXT_BY_KEY.get('support_service')!.code
+
+describeDb('integration: assistant support-service write', () => {
+  let app: Express
+  let assistant!: ConnectedAssistant
+  let practiceOrgId = 0
+  let practiceSlug = ''
+  let edgeId = 0
+
+  const handle = (req: IncomingMessage, res: ServerResponse) => {
+    ;(app as unknown as (a: IncomingMessage, b: ServerResponse, n: () => void) => void)(
+      req,
+      res,
+      () => undefined,
+    )
+  }
+
+  beforeAll(async () => {
+    applyIntegrationAuthEnv()
+    process.env.ASSISTANT_OAUTH_REDIRECT_URIS = ASSISTANT_REDIRECT_ALLOW
+    const sys = await seedOrg(AppDataSource, { name: 'Audit system', type: 0 })
+    process.env.AUTH_SYSTEM_AUDIT_ORG_ID = String(sys.id)
+    await setAssistantFlag(true)
+    const started = await createIntegrationApp(AppDataSource)
+    app = started.app
+    const service = await seedOrg(AppDataSource, {
+      name: 'Support service',
+      type: supportServiceType,
+    })
+    const practice = await seedOrg(AppDataSource, { name: 'Covered practice', type: practiceType })
+    practiceOrgId = practice.id
+    practiceSlug = practice.slug
+    const edge = await seedRelationship(AppDataSource, {
+      sourceOrgId: service.id,
+      targetOrgId: practice.id,
+      context: supportServiceContext,
+      isHipaaBa: true,
+    })
+    edgeId = edge.id
+    assistant = await connectAssistant(
+      app,
+      started.idTokenSigningKey,
+      { exchangeAuthorizationCode, refreshWithRefreshToken },
+      service.id,
+      `ada@${generateSlug()}.ss.test`,
+      { write: true },
+    )
+  })
+
+  it('AC13: removing a Support Service edge stops an assistant write to that practice; QVR-36 extends this to a soft-deleted edge and a deactivated-then-reactivated org', async () => {
+    const created = await composedWrite({
+      handle,
+      method: 'POST',
+      path: '/api/location-tags',
+      body: JSON.stringify({ name: 'Covered clinic', ownerPracticeSlug: practiceSlug }),
+      mcpCallId: 'ac13create000001',
+      authorization: `Bearer ${assistant.access}`,
+      remoteAddress: '203.0.113.20',
+    })
+    expect(created.status).toBe(201)
+    expect(
+      await AppDataSource.getRepository(LocationTag).count({ where: { orgId: practiceOrgId } }),
+    ).toBe(1)
+
+    await AppDataSource.getRepository(OrgRelationship).delete({ id: edgeId })
+
+    const denied = await composedWrite({
+      handle,
+      method: 'POST',
+      path: '/api/location-tags',
+      body: JSON.stringify({ name: 'After removal', ownerPracticeSlug: practiceSlug }),
+      mcpCallId: 'ac13denied000001',
+      authorization: `Bearer ${assistant.access}`,
+      remoteAddress: '203.0.113.20',
+    })
+    expect(denied.status).toBe(404)
+    expect(
+      await AppDataSource.getRepository(LocationTag).count({ where: { orgId: practiceOrgId } }),
+    ).toBe(1)
+  })
+})

@@ -441,6 +441,7 @@ export async function createApp(
       limiter: assistant.limiter,
       sessionSecret,
       flagOn: () => platformSettings.getAssistantMcp(),
+      writeOn: () => platformSettings.getAssistantMcpWrite(),
     }),
   )
   app.use(
@@ -456,7 +457,10 @@ export async function createApp(
   )
   app.use(
     '/.well-known',
-    createAssistantDiscoveryRouter({ flagOn: () => platformSettings.getAssistantMcp() }),
+    createAssistantDiscoveryRouter({
+      flagOn: () => platformSettings.getAssistantMcp(),
+      writeOn: () => platformSettings.getAssistantMcpWrite(),
+    }),
   )
   app.use(
     '/mcp',
@@ -472,6 +476,11 @@ export async function createApp(
       bearer: assistant.bearer,
       limiter: assistant.limiter,
       flagOn: () => platformSettings.getAssistantMcp(),
+      writeOn: () => platformSettings.getAssistantMcpWrite(),
+      callUserPerMinute: () => platformSettings.getAssistantMcpUserPerMinute(),
+      writePerMinute: () => platformSettings.getAssistantMcpWritePerMinute(),
+      writePerDay: () => platformSettings.getAssistantMcpWritePerDay(),
+      writeIdempotency: assistant.writeIdempotency,
     }),
   )
   app.use('/auth', createAuthRouter(authDeps))

@@ -15,6 +15,7 @@ h1{display:flex;align-items:center;gap:.6rem;margin:0 0 1rem;font-size:1.5rem;fo
 h1 svg{width:1.75rem;height:1.75rem;flex:none}
 p{line-height:1.5}
 form{display:flex;flex-wrap:wrap;gap:.5rem;margin-top:1.25rem}
+label{display:flex;align-items:flex-start;gap:.5rem;width:100%;margin:0 0 .25rem;line-height:1.4}
 button{font:inherit;border:1px solid #1c1917;background:#1c1917;color:#fff;border-radius:.375rem;padding:.45rem .9rem;cursor:pointer}
 button[value="deny"]{background:transparent;color:#1c1917}
 a{color:inherit}
@@ -71,6 +72,8 @@ export function consentPage(options: {
   csrfToken: string
   slug: string
   replacing: boolean
+  /** Unticked box. Shown only when write was requested and the setting is on. */
+  offerWrite?: boolean
 }): string {
   if (options.kind === 'settings') {
     const replaces = options.replacing
@@ -93,12 +96,18 @@ ${replaces}
   const warning = options.replacing
     ? '<p><strong>Approve replaces the assistant that is already connected.</strong></p>'
     : ''
+  const writeBox =
+    options.offerWrite === true
+      ? `<label><input type="checkbox" name="write" value="1"> Let the assistant make changes</label>
+<p>One connection is shared by every assistant that uses this sign-in, including every Cursor-hosted agent on the shared callback. Reconnecting without this box resets the connection to read only.</p>`
+      : ''
   return page(
     'Allow assistant access',
     `<p><strong>${htmlEscape(options.connectorName)}</strong> at ${htmlEscape(options.redirectHost)} is asking to read practice, location, and operating-unit data as you.</p>
 <p>Signed in as ${htmlEscape(options.userLabel)} (${htmlEscape(options.email)}).</p>
 ${warning}
 <form method="post" action="/auth/assistant/consent">
+${writeBox}
 <input type="hidden" name="csrf" value="${htmlEscape(options.csrfToken)}">
 <input type="hidden" name="slug" value="${htmlEscape(options.slug)}">
 <button type="submit" name="decision" value="approve">Approve</button>

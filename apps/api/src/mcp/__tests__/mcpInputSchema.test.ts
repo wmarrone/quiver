@@ -6,7 +6,7 @@ import { MCP_TOOLS } from '../tools'
 function jsonSchema(toolName: string): Record<string, unknown> {
   const tool = MCP_TOOLS.find((entry) => entry.name === toolName)
   if (tool == null) throw new Error(`missing ${toolName}`)
-  return z.toJSONSchema(tool.inputSchema) as Record<string, unknown>
+  return z.toJSONSchema(tool.inputSchema, { io: 'input' }) as Record<string, unknown>
 }
 
 describe('MCP tool input schemas', () => {
@@ -18,9 +18,11 @@ describe('MCP tool input schemas', () => {
       'get_definition',
       'list_iwms_records',
       'get_iwms_record',
+      'create_iwms_record',
+      'update_iwms_record',
     ])
     for (const tool of MCP_TOOLS) {
-      const schema = z.toJSONSchema(tool.inputSchema) as Record<string, unknown>
+      const schema = z.toJSONSchema(tool.inputSchema, { io: 'input' }) as Record<string, unknown>
       expect(schema.type, tool.name).toBe('object')
       expect(schema.oneOf, tool.name).toBeUndefined()
       expect(schema.anyOf, tool.name).toBeUndefined()

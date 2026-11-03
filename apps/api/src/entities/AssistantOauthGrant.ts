@@ -9,6 +9,7 @@ import {
 } from 'typeorm'
 
 export type AssistantOauthGrantStatus = 'active' | 'revoked'
+export type AssistantOauthGrantScopeLevel = 'read' | 'read_write'
 
 /**
  * One assistant OAuth grant per user and Cognito client. Never hard-deleted.
@@ -35,6 +36,10 @@ export class AssistantOauthGrant {
 
   @Column({ type: 'varchar', length: 16 })
   status!: AssistantOauthGrantStatus
+
+  /** Consent level. A reconnect without the write tick stores `read`. */
+  @Column({ type: 'varchar', length: 16, name: 'scope_level', default: 'read' })
+  scopeLevel!: AssistantOauthGrantScopeLevel
 
   @Column({ type: 'int', default: 1 })
   generation!: number

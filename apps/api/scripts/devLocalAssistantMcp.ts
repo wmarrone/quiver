@@ -8,6 +8,7 @@
  *
  *   pnpm --filter @quiver/api dev:assistant-local
  *   pnpm --filter @quiver/api dev:assistant-local -- --user mcp.tester@dev.arwaud.com --port 3010
+ *   pnpm --filter @quiver/api dev:assistant-local -- --user mcp.tester@dev.arwaud.com --write
  *
  *   curl -s -X POST http://localhost:3010/mcp \
  *     -H "Authorization: Bearer $TOKEN" \
@@ -40,6 +41,7 @@ import {
 } from '../src/config/env'
 import { AppDataSource } from '../src/db/data-source'
 import { AssistantOauthGrant } from '../src/entities/AssistantOauthGrant'
+import { PlatformSetting } from '../src/entities/PlatformSetting'
 import { User } from '../src/entities/User'
 import { CognitoAccessTokenVerifier } from '../src/services/cognito/CognitoAccessTokenVerifier'
 import { createCognitoProvisioningService } from '../src/services/cognito/CognitoProvisioningService'
@@ -52,7 +54,10 @@ const LOCAL_ISSUER = 'https://local.invalid/assistant'
 const DEFAULT_USER = 'mcp.tester@dev.arwaud.com'
 const DEFAULT_PORT = 3010
 
-type LocalArgs = { user: string; port: number }
+type LocalArgs = { user: string; port: number; write: boolean }
+
+const READ_SCOPE = 'openid quiver/api.read'
+const WRITE_SCOPE = 'openid quiver/api.read quiver/api.write'
 
 function assertDevOnly(nodeEnv: string | undefined): void {
   if (nodeEnv === 'development' || nodeEnv === 'test') return
@@ -65,9 +70,14 @@ function assertDevOnly(nodeEnv: string | undefined): void {
 function parseArgs(argv: string[]): LocalArgs {
   let user = DEFAULT_USER
   let port = DEFAULT_PORT
+  let write = false
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i] ?? ''
     if (arg === '--') continue
+    if (arg === '--write') {
+      write = true
+      continue
+    }
     if (arg === '--user' || arg.startsWith('--user=')) {
       user = arg === '--user' ? (argv[(i += 1)] ?? '') : arg.slice('--user='.length)
       if (user.length === 0 || user.startsWith('--'))
@@ -83,7 +93,7 @@ function parseArgs(argv: string[]): LocalArgs {
     }
     throw new Error(`Unknown argument ${arg}`)
   }
-  return { user, port }
+  return { user, port, write }
 }
 
 async function findUser(userArg: string): Promise<User> {
@@ -117,11 +127,12 @@ async function signAccess(
   sub: string,
   originJti: string,
   username: string,
+  write: boolean,
 ): Promise<string> {
   return new SignJWT({
     token_use: 'access',
     client_id: LOCAL_ASSISTANT_CLIENT_ID,
-    scope: 'openid quiver/api.read',
+    scope: write ? WRITE_SCOPE : READ_SCOPE,
     username,
     origin_jti: originJti,
   })
@@ -133,7 +144,22 @@ async function signAccess(
     .sign(key)
 }
 
-async function ensureGrant(user: User, originJti: string): Promise<AssistantOauthGrant> {
+async function ensureWriteSetting(on: boolean): Promise<void> {
+  const repo = AppDataSource.getRepository(PlatformSetting)
+  const existing = await repo.findOne({ where: { settingKey: 'platform.assistant_mcp_write' } })
+  if (existing == null) {
+    await repo.save(repo.create({ settingKey: 'platform.assistant_mcp_write', valueJson: on }))
+    return
+  }
+  existing.valueJson = on
+  await repo.save(existing)
+}
+
+async function ensureGrant(
+  user: User,
+  originJti: string,
+  write: boolean,
+): Promise<AssistantOauthGrant> {
   const repo = AppDataSource.getRepository(AssistantOauthGrant)
   const existing = await repo.findOne({
     where: { userId: user.id, oauthClientId: LOCAL_ASSISTANT_CLIENT_ID },
@@ -147,6 +173,7 @@ async function ensureGrant(user: User, originJti: string): Promise<AssistantOaut
         oauthClientId: LOCAL_ASSISTANT_CLIENT_ID,
         cognitoUsername: user.email,
         status: 'active',
+        scopeLevel: write ? 'read_write' : 'read',
         generation: 1,
         cognitoOriginJti: originJti,
         cognitoRefreshCiphertext: null,
@@ -156,6 +183,7 @@ async function ensureGrant(user: User, originJti: string): Promise<AssistantOaut
     )
   }
   existing.status = 'active'
+  existing.scopeLevel = write ? 'read_write' : 'read'
   existing.generation += 1
   existing.cognitoOriginJti = originJti
   existing.cognitoUsername = user.email
@@ -181,7 +209,8 @@ async function main(): Promise<void> {
   const { key, jwks } = await signingKey()
   const credentials = { clientId: LOCAL_ASSISTANT_CLIENT_ID, clientSecret: 'local-dev-unused' }
   const originJti = randomBytes(16).toString('hex')
-  const grant = await ensureGrant(user, originJti)
+  if (args.write) await ensureWriteSetting(true)
+  const grant = await ensureGrant(user, originJti, args.write)
   const accessVerifier = CognitoAccessTokenVerifier.forTestJwks({
     issuer: LOCAL_ISSUER,
     assistantClientId: LOCAL_ASSISTANT_CLIENT_ID,
@@ -217,11 +246,13 @@ async function main(): Promise<void> {
   if (sub == null || sub.length === 0) {
     throw new Error(`${user.email} has no cognito_sub, so the bearer lookup cannot find them.`)
   }
-  const accessToken = await signAccess(key, sub, originJti, user.email)
+  const accessToken = await signAccess(key, sub, originJti, user.email, args.write)
   const server: Server = app.listen(args.port, () => {
     console.log(`local_assistant_mcp=http://localhost:${args.port}/mcp`)
     console.log(`grant_slug=${grant.slug}`)
     console.log(`grant_status=${grant.status}`)
+    console.log(`grant_scope=${grant.scopeLevel}`)
+    console.log(`write_setting=${args.write ? 'on' : 'unchanged'}`)
     console.log(`user=${user.email}`)
     console.log(`access_token=${accessToken}`)
   })

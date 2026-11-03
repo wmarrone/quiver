@@ -1,17 +1,21 @@
 import {
+  createIwmsRecordInputSchema,
   getDefinitionInputSchema,
   getIwmsRecordInputSchema,
   getPracticeInputSchema,
   listDefinitionsInputSchema,
   listIwmsRecordsInputSchema,
   listPracticesInputSchema,
+  updateIwmsRecordInputSchema,
 } from '@quiver/types'
 import { executeGetDefinition, GET_DEFINITION_DESCRIPTION } from './getDefinitionTool'
+import { CREATE_IWMS_RECORD_DESCRIPTION, executeCreateIwmsRecord } from './createIwmsRecordTool'
 import { executeGetIwmsRecord, GET_IWMS_RECORD_DESCRIPTION } from './getIwmsRecordTool'
 import { executeGetPractice, GET_PRACTICE_DESCRIPTION } from './getPracticeTool'
 import { executeListDefinitions, LIST_DEFINITIONS_DESCRIPTION } from './listDefinitionsTool'
 import { executeListIwmsRecords, LIST_IWMS_RECORDS_DESCRIPTION } from './listIwmsRecordsTool'
 import { executeListPractices, LIST_PRACTICES_DESCRIPTION } from './listPracticesTool'
+import { executeUpdateIwmsRecord, UPDATE_IWMS_RECORD_DESCRIPTION } from './updateIwmsRecordTool'
 import { type McpTool } from './mcpToolContract'
 
 export {
@@ -70,6 +74,26 @@ const getIwmsRecordTool: McpTool = {
   execute: executeGetIwmsRecord,
 }
 
+const createIwmsRecordTool: McpTool = {
+  name: 'create_iwms_record',
+  description: CREATE_IWMS_RECORD_DESCRIPTION,
+  failureMessage: 'The create did not finish.',
+  inputSchema: createIwmsRecordInputSchema,
+  execute: executeCreateIwmsRecord,
+  audit: 'self',
+  writes: true,
+}
+
+const updateIwmsRecordTool: McpTool = {
+  name: 'update_iwms_record',
+  description: UPDATE_IWMS_RECORD_DESCRIPTION,
+  failureMessage: 'The update did not finish.',
+  inputSchema: updateIwmsRecordInputSchema,
+  execute: executeUpdateIwmsRecord,
+  audit: 'self',
+  writes: true,
+}
+
 export const MCP_TOOLS: readonly McpTool[] = [
   getPracticeTool,
   listPracticesTool,
@@ -77,6 +101,8 @@ export const MCP_TOOLS: readonly McpTool[] = [
   getDefinitionTool,
   listIwmsRecordsTool,
   getIwmsRecordTool,
+  createIwmsRecordTool,
+  updateIwmsRecordTool,
 ]
 
 export function findMcpTool(name: string): McpTool | undefined {

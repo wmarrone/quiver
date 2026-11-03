@@ -32,6 +32,11 @@ export type PlatformSettingsPayload = {
   }
   platform: {
     assistantMcp: boolean
+    assistantMcpWrite: boolean
+    assistantMcpWritePerMinute: number
+    assistantMcpWritePerDay: number
+    assistantMcpUserPerMinute: number
+    assistantMcpIpPerMinute: number
   }
 }
 

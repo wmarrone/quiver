@@ -28,6 +28,7 @@ import {
 } from './AssistantGrantService'
 import { AssistantOAuthTransactionService } from './AssistantOAuthTransactionService'
 import { TypeOrmAssistantLimiter } from './assistantLimiter'
+import { TypeOrmWriteIdempotency } from './assistantWriteIdempotency'
 import { TypeOrmAssistantUnitOfWork } from './typeormAssistantStore'
 
 /** Audit through the request's writer. Connect is recorded by the caller after commit. */
@@ -68,6 +69,7 @@ export type AssistantRuntime = {
   accessVerifier: CognitoAccessTokenVerifier
   credentials: CognitoAppClientCredentials
   limiter: TypeOrmAssistantLimiter
+  writeIdempotency: TypeOrmWriteIdempotency
 }
 
 export function createAssistantRuntime(options: {
@@ -154,9 +156,21 @@ export function createAssistantRuntime(options: {
     grants,
     oauthClientId: credentials.clientId,
     flagOn: () => options.platformSettings.getAssistantMcp(),
+    writeOn: () => options.platformSettings.getAssistantMcpWrite(),
+    mcpIpPerMinute: () => options.platformSettings.getAssistantMcpIpPerMinute(),
     limiter,
     audit: bearerAudit,
     resourceMetadataUrl: `${getApiPublicBaseUrl()}/.well-known/oauth-protected-resource`,
   })
-  return { transactions, grants, bearer, idVerifier, accessVerifier, credentials, limiter }
+  const writeIdempotency = new TypeOrmWriteIdempotency(options.dataSource)
+  return {
+    transactions,
+    grants,
+    bearer,
+    idVerifier,
+    accessVerifier,
+    credentials,
+    limiter,
+    writeIdempotency,
+  }
 }
