@@ -6,7 +6,7 @@ import { PassThrough } from 'node:stream'
 import { gzipSync } from 'node:zlib'
 import { describe, expect, it, vi } from 'vitest'
 import { reportFrame } from '../pack/packArchive.js'
-import { importMysqlCli, restorePack, restoreTlsArgs } from './restorePack.js'
+import { importMysqlCli, readPackReport, restorePack, restoreTlsArgs } from './restorePack.js'
 
 let exitCode = 1
 
@@ -140,5 +140,28 @@ describe('importMysqlCli', () => {
       database: 'quiver_sanitize',
     })
     expect(Buffer.concat(imported).toString('utf8')).toBe('SELECT 2;\n')
+    expect(await readPackReport(pack)).toBe('{"columns":[]}')
+    const written: string[] = []
+    const write = process.stdout.write
+    process.stdout.write = ((chunk: string | Uint8Array) => {
+      written.push(String(chunk))
+      return true
+    }) as typeof process.stdout.write
+    try {
+      const framedSha = (await import('node:crypto'))
+        .createHash('sha256')
+        .update(gzipSync(framed))
+        .digest('hex')
+      writeFileSync(manifest, JSON.stringify({ sha256: framedSha, source: 'local' }))
+      await restorePack({
+        packPath: pack,
+        manifestPath: manifest,
+        host: '127.0.0.1',
+        printReport: true,
+      })
+    } finally {
+      process.stdout.write = write
+    }
+    expect(written.join('')).toContain('{"columns":[]}')
   })
 })

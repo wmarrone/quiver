@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest'
+import { runWithLedger } from '../badValues/currentLedger.js'
+import { QuarantineLedger } from '../badValues/ledger.js'
 import type { MapEntry } from '../map/mapSchema.js'
 import type { SqlConn } from '../schema-coverage/liveSchema.js'
 import { matchesFakeFormat } from '../smoke/fakeFormatRegex.js'
@@ -186,16 +188,23 @@ describe('json path writes', () => {
     )
     expect(updates).toEqual([text])
     const bad = script([[{ id: '1', doc: '{"n":"not-a-count"}' }]])
-    await applyJsonWrites(
-      bad.conn,
-      rules,
-      'appendix-test-pepper',
-      new Date('2026-10-28T00:00:00Z'),
-      'run',
+    const ledger = new QuarantineLedger()
+    await runWithLedger(ledger, 'appendix-test-pepper', () =>
+      applyJsonWrites(
+        bad.conn,
+        rules,
+        'appendix-test-pepper',
+        new Date('2026-10-28T00:00:00Z'),
+        'run',
+      ),
     )
     expect(
       bad.updates.some((value) => typeof value === 'string' && value.includes('not-a-count')),
     ).toBe(false)
+    const noted = ledger.columns().find((column) => column.action === 'json_key_dropped')
+    expect(noted?.column).toBe('primitives')
+    expect(noted?.rows_affected).toBe(1)
+    expect(JSON.stringify(ledger.columns())).not.toContain('not-a-count')
     const missing = script([[{ id: '1', doc: '{"other":1}' }]])
     await applyJsonWrites(
       missing.conn,

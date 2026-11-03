@@ -46,6 +46,8 @@ function keyOf(table: string, column: string, reason: ReasonCode, where: WhereFo
 /** In-memory quarantine record. Nothing here is written to the clone. */
 export class QuarantineLedger {
   private readonly buckets = new Map<string, Bucket>()
+  /** Same original id at preflight and write counts once. */
+  private readonly seenIds = new Set<string>()
 
   note(input: {
     table: string
@@ -57,6 +59,11 @@ export class QuarantineLedger {
     pepper?: string
     nonNull?: number
   }): void {
+    if (input.originalId !== undefined) {
+      const idKey = `${input.table}\u0000${input.column}\u0000${input.reason}\u0000${input.originalId}`
+      if (this.seenIds.has(idKey)) return
+      this.seenIds.add(idKey)
+    }
     const key = keyOf(input.table, input.column, input.reason, input.where)
     const bucket = this.buckets.get(key) ?? {
       table: input.table,

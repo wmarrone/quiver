@@ -11,7 +11,7 @@ import { jsonColumnText, parseJsonCell } from '../schema-coverage/jsonPathWalk.j
 import { logInfo } from '../log.js'
 import { updateColumnPage } from '../sql/batchUpdate.js'
 import { assertWatermark } from '../sql/watermark.js'
-import { classifyDatetime, dateText } from '../badValues/classify.js'
+import { classifyDatetime, classifyDob, dateText } from '../badValues/classify.js'
 import { noteQuarantine } from '../badValues/currentLedger.js'
 import { generalizeDob } from './generalizeDob.js'
 import { generalizeZip } from './generalizeZip.js'
@@ -288,6 +288,19 @@ async function generalizeColumn(
     const changed: { id: string; value: string | null }[] = []
     for (const row of page) {
       const current = textOrNull(row.value)
+      if (entry.generalize === 'dob_month_cap90' && current !== null) {
+        const reason = classifyDob(current)
+        if (reason !== null) {
+          noteQuarantine({
+            table: entry.table,
+            column: entry.column,
+            reason,
+            action: 'blanked_to_null',
+            where: 'write',
+            originalId: row.id,
+          })
+        }
+      }
       const next =
         entry.generalize === 'dob_month_cap90'
           ? generalizeDob(current, asOf)

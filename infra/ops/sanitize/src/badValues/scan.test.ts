@@ -1,3 +1,6 @@
+import { readFileSync } from 'node:fs'
+import { dirname, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
 import type { MapEntry } from '../map/mapSchema.js'
 import type { LiveSchema } from '../schema-coverage/liveSchema.js'
@@ -179,5 +182,52 @@ describe('bad value scan', () => {
     })
     expect(result.columns[0]?.rows_affected).toBe(0)
     expect(result.highShare).toEqual([])
+  })
+
+  it('does not create a helper table or write a bad value', () => {
+    const root = dirname(fileURLToPath(import.meta.url))
+    const sources = ['scan.ts', 'classBScan.ts', join(root, '../transform/applyColumnWrites.ts')]
+      .map((name) => readFileSync(name.startsWith('/') ? name : join(root, name), 'utf8'))
+      .join('\n')
+    expect(sources).not.toContain('CREATE TABLE')
+    expect(sources).not.toContain('_sanitize_bad')
+  })
+
+  it('pages the column and notes a numeric child and a json date of birth', async () => {
+    const page = Array.from({ length: 500 }, (_, index) => ({ id: String(index + 1), value: null }))
+    page[0] = { id: '1', value: { bag: { n: 'nope' }, born: '0000-00-00' } as never }
+    let calls = 0
+    const result = await scanBadValues({
+      pepper: 'pepper-fixture-value',
+      schema: { columns: [], indexes: [], foreignKeys: [], triggers: [] },
+      entries: [
+        entry({ table: 'snap', path: 'data.bag', action: 'keep', shape: 'numeric_object' }),
+        entry({
+          table: 'snap',
+          path: 'data.born',
+          action: 'keep',
+          generalize: 'dob_month_cap90',
+        }),
+      ],
+      conn: {
+        query: async (sql) => {
+          if (sql.includes('COUNT')) return [{ n: 1 }]
+          calls += 1
+          return calls === 1 ? page : [{ id: '501', value: { bag: { n: 1 }, born: '1980-01-02' } }]
+        },
+      },
+    })
+    expect(calls).toBe(2)
+    expect(
+      result.columns.some(
+        (column) => column.column === 'data' && column.action === 'json_key_dropped',
+      ),
+    ).toBe(true)
+    expect(
+      result.columns.some(
+        (column) => column.column === 'data' && column.reason_code === 'dob_unreadable',
+      ),
+    ).toBe(true)
+    expect(JSON.stringify(result.columns)).not.toContain('0000-00-00')
   })
 })

@@ -19,7 +19,7 @@ import {
   type RunOutcome,
   type TeardownResult,
 } from './audit/auditRecord.js'
-import { isolateCluster } from './isolate/cloneCluster.js'
+import { isolateCluster, sourceClusterFromEnv } from './isolate/cloneCluster.js'
 import { startLeaseRenewal } from './isolate/leaseRenewal.js'
 import {
   connectToDescribedEndpoint,
@@ -207,7 +207,7 @@ async function executeRun(
   })
   state.cloneId = isolated.clusterId
   const described = await describedCluster(env.rds, isolated.clusterId)
-  const source = await describedCluster(env.rds, 'quiver-prod-aurora')
+  const source = await describedCluster(env.rds, sourceClusterFromEnv())
   const instanceId = described.DBClusterMembers?.[0]?.DBInstanceIdentifier ?? ''
   const instance = await env.rds.send(
     new DescribeDBInstancesCommand({ DBInstanceIdentifier: instanceId }),

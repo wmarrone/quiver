@@ -103,4 +103,30 @@ describe('reap decision', () => {
       ).reason,
     ).toBe('garbage')
   })
+
+  it('deletes at the hard cap even with a far-future lease and a running task', () => {
+    expect(
+      decideReap(
+        facts({
+          createdAt: now - LEASE.hardMaxMs,
+          matched: 'running',
+          leaseAt: now + 365 * 24 * 60 * minute,
+        }),
+      ).reason,
+    ).toBe('hard-max')
+  })
+
+  it('deletes a task-less clone at 46 minutes and keeps it at 44', () => {
+    const absent = { matched: 'none' as const, leaseAt: now + 365 * 24 * 60 * minute }
+    expect(decideReap(facts({ ...absent, createdAt: now - 46 * minute })).reason).toBe(
+      'task-missing',
+    )
+    expect(decideReap(facts({ ...absent, createdAt: now - 44 * minute })).reason).toBe('starting')
+  })
+
+  it('deletes one interval past the hard cap and after a failed teardown window', () => {
+    const past = now - LEASE.hardMaxMs - LEASE.intervalMs
+    expect(decideReap(facts({ createdAt: past, matched: 'running' })).reason).toBe('hard-max')
+    expect(decideReap(facts({ createdAt: null, status: 'available' })).reason).toBe('hard-max')
+  })
 })

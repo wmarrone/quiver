@@ -14,11 +14,16 @@ export interface ScanResult {
   highShare: EdgeCaseColumn[]
 }
 
+interface ScanPath {
+  path: string
+  kind: 'scrub' | 'dob' | 'numeric'
+}
+
 interface ScanColumn {
   table: string
   column: string
   kind: 'dob' | 'datetime' | 'json'
-  paths: readonly string[]
+  paths: readonly ScanPath[]
 }
 
 function rowValue(row: unknown): { id: string; value: unknown } | undefined {
@@ -31,7 +36,7 @@ function rowValue(row: unknown): { id: string; value: unknown } | undefined {
 function columnsToScan(schema: LiveSchema, entries: readonly MapEntry[]): ScanColumn[] {
   const found: ScanColumn[] = []
   const seen = new Set<string>()
-  const jsonPaths = new Map<string, { table: string; column: string; paths: string[] }>()
+  const jsonPaths = new Map<string, { table: string; column: string; paths: ScanPath[] }>()
   const add = (column: ScanColumn): void => {
     const key = `${column.kind}\u0000${column.table}\u0000${column.column}`
     if (seen.has(key)) return
@@ -42,11 +47,19 @@ function columnsToScan(schema: LiveSchema, entries: readonly MapEntry[]): ScanCo
     if (entry.generalize === 'dob_month_cap90' && entry.column !== undefined) {
       add({ table: entry.table, column: entry.column, kind: 'dob', paths: [] })
     }
-    if (entry.action === 'scrub_fake' && entry.path !== undefined) {
+    const jsonKind =
+      entry.action === 'scrub_fake'
+        ? 'scrub'
+        : entry.generalize === 'dob_month_cap90' && entry.path !== undefined
+          ? 'dob'
+          : entry.shape === 'numeric_object'
+            ? 'numeric'
+            : undefined
+    if (jsonKind !== undefined && entry.path !== undefined) {
       const column = entry.path.split(/[.[]/)[0] as string
       const key = `${entry.table}\u0000${column}`
       const row = jsonPaths.get(key) ?? { table: entry.table, column, paths: [] }
-      row.paths.push(entry.path)
+      row.paths.push({ path: entry.path, kind: jsonKind })
       jsonPaths.set(key, row)
     }
     if (entry.column === undefined) continue
@@ -117,7 +130,58 @@ function noteLeaf(
   })
 }
 
-/** Walk only the scrub_fake paths. A kept number in the same document is not a blank. */
+function noteDob(
+  ledger: QuarantineLedger,
+  table: string,
+  column: string,
+  leaf: unknown,
+  id: string,
+  pepper: string,
+): void {
+  if (typeof leaf !== 'string') return
+  const reason = classifyDob(leaf)
+  if (reason === null) return
+  ledger.note({
+    table,
+    column,
+    reason,
+    action: 'blanked_to_null',
+    where: 'preflight',
+    originalId: id,
+    pepper,
+  })
+}
+
+function noteNumeric(
+  ledger: QuarantineLedger,
+  table: string,
+  column: string,
+  node: unknown,
+  id: string,
+  pepper: string,
+): void {
+  if (node === null || typeof node !== 'object') return
+  const children = Array.isArray(node) ? node : Object.values(node as Record<string, unknown>)
+  for (const child of children) {
+    if (typeof child === 'number' && Number.isFinite(child)) continue
+    if (
+      Array.isArray(child) &&
+      child.every((item) => typeof item === 'number' && Number.isFinite(item))
+    )
+      continue
+    ledger.note({
+      table,
+      column,
+      reason: 'json_value_unreadable',
+      action: 'json_key_dropped',
+      where: 'preflight',
+      originalId: id,
+      pepper,
+    })
+  }
+}
+
+/** Walk scrub, date-of-birth, and numeric-object paths. A kept number elsewhere is not a blank. */
 function noteJson(
   ledger: QuarantineLedger,
   table: string,
@@ -125,12 +189,21 @@ function noteJson(
   value: unknown,
   id: string,
   pepper: string,
-  paths: readonly string[],
+  paths: readonly ScanPath[],
 ): void {
-  const scrub = new Set(paths)
+  const kinds = new Map(paths.map((item) => [item.path, item.kind]))
   const walk = (node: unknown, path: string): void => {
-    if (scrub.has(path)) {
+    const kind = kinds.get(path)
+    if (kind === 'scrub') {
       noteLeaf(ledger, table, column, node, id, pepper, 'blanked_to_null')
+      return
+    }
+    if (kind === 'dob') {
+      noteDob(ledger, table, column, node, id, pepper)
+      return
+    }
+    if (kind === 'numeric') {
+      noteNumeric(ledger, table, column, node, id, pepper)
       return
     }
     if (Array.isArray(node)) {
@@ -147,16 +220,13 @@ function noteJson(
   walk(parsed(value), column)
 }
 
-async function scanColumn(
-  conn: ScanQuery,
-  column: ScanColumn,
+function noteRows(
   ledger: QuarantineLedger,
+  column: ScanColumn,
+  rows: unknown[],
   pepper: string,
-): Promise<void> {
-  const nonNull = await nonNullCount(conn, column.table, column.column)
-  const rows = await conn.query(
-    `SELECT \`id\` AS id, ${quoteIdent(column.column)} AS value FROM ${quoteIdent(column.table)} /* bad-value-scan */`,
-  )
+  nonNull: number,
+): void {
   for (const raw of rows) {
     const row = rowValue(raw)
     if (row === undefined || row.value == null) continue
@@ -182,7 +252,33 @@ async function scanColumn(
       nonNull,
     })
   }
+}
+
+async function scanColumn(
+  conn: ScanQuery,
+  column: ScanColumn,
+  ledger: QuarantineLedger,
+  pepper: string,
+): Promise<void> {
+  const nonNull = await nonNullCount(conn, column.table, column.column)
+  const page = 500
+  let after = '0'
+  for (;;) {
+    const rows = await conn.query(
+      `SELECT \`id\` AS id, ${quoteIdent(column.column)} AS value FROM ${quoteIdent(column.table)} WHERE \`id\` > ? ORDER BY \`id\` LIMIT ${page} /* bad-value-scan */`,
+      [after],
+    )
+    noteRows(ledger, column, rows, pepper, nonNull)
+    if (rows.length < page) break
+    const last = rowValue(rows[rows.length - 1])
+    if (last === undefined) break
+    after = last.id
+  }
   ledger.setNonNull(column.table, column.column, nonNull)
+  finishColumn(ledger, column, nonNull)
+}
+
+function finishColumn(ledger: QuarantineLedger, column: ScanColumn, nonNull: number): void {
   const noted = ledger
     .columns()
     .some(

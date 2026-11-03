@@ -94,6 +94,7 @@ describe('cli (QVR-20-AC16)', () => {
     expect(reapOptions?.tasks).toEqual([])
     expect(reapOptions?.audit).toBeTypeOf('object')
     expect(reapOptions?.stopTask).toBeTypeOf('function')
+    expect(reapOptions?.passId).toMatch(/^\d{4}-/)
     const points = reapOptions?.recoveryPoints
     expect(points).toBeTypeOf('function')
     const arn = 'arn:aws:rds:us-east-2:000000000000:cluster:quiver-sanitize-20261028-abcd1234'
@@ -101,6 +102,8 @@ describe('cli (QVR-20-AC16)', () => {
     expect(await points?.(arn)).toBe(1)
     expect(await points?.(arn)).toBe(0)
     expect(await points?.(arn)).toBe('failed')
+    await main(['restore', '--print-report'])
+    expect(vi.mocked(restorePack).mock.calls.at(-1)?.[0]).toMatchObject({ printReport: true })
     await main(['restore', '--verify-only'])
     await main(['restore', '--dev-operator', 'operator@example.invalid'])
     await main([
@@ -112,6 +115,7 @@ describe('cli (QVR-20-AC16)', () => {
       '--out',
       'packs-out',
     ])
+    await expect(main(['resume'])).rejects.toThrow(/command must be/)
     await expect(main(['nope'])).rejects.toThrow(/command must be/)
     await expect(main([])).rejects.toThrow(/command must be/)
     await expect(main(['run', '--stop-after', 'later'])).rejects.toThrow(/stop-after/)

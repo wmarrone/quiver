@@ -5,8 +5,9 @@ import { fileURLToPath } from 'node:url'
 import { loadDetermination } from '../map/loadMap.js'
 
 /**
- * Pin for the bad-value addendum. Stays null until the privacy officer fills it.
- * No agent sets this, and no agent adds the matching yaml record.
+ * Pin for the bad-value addendum. Stays null until Mark's own commit fills it
+ * and the matching yaml record. No agent sets this. The pinned hash is of the
+ * signed file that commit writes in place of this text.
  */
 export const BAD_VALUE_ADDENDUM_SHA256: string | null = null
 

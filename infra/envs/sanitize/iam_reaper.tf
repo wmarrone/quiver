@@ -1,5 +1,5 @@
 # Task role for the reaper family only. It deletes clones and stops a hard-max
-# task. It does not restore, write a pack, or write run/* audit streams.
+# task. It does not restore or write a pack. Audit lines go to run/* and reap/*.
 
 resource "aws_iam_role" "reaper_task" {
   name               = "${local.name_prefix}-reaper-task"

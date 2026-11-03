@@ -45,6 +45,29 @@ describe('isolateCluster', () => {
     expect(() => sourceClusterFromEnv('quiver-test-aurora')).toThrow(/quiver-prod-aurora/)
   })
 
+  it('copies whichever source writer class it reads', async () => {
+    for (const instanceClass of ['db.r6g.large', 'db.t4g.medium']) {
+      rds.reset()
+      rds.on(DescribeDBClustersCommand).callsFake((request) => {
+        if (!request.DBClusterIdentifier) return { DBClusters: [] }
+        if (request.DBClusterIdentifier === 'quiver-prod-aurora') return sourceWriter()
+        return { DBClusters: [{ Status: 'available' }] }
+      })
+      rds
+        .on(DescribeDBInstancesCommand)
+        .callsFake((request) =>
+          request.DBInstanceIdentifier === 'quiver-prod-aurora-1'
+            ? { DBInstances: [{ DBInstanceClass: instanceClass, DBInstanceStatus: 'available' }] }
+            : { DBInstances: [{ DBInstanceStatus: 'available' }] },
+        )
+      rds.on(RestoreDBClusterToPointInTimeCommand).resolves({})
+      rds.on(CreateDBInstanceCommand).resolves({})
+      await isolateCluster(input)
+      const created = rds.commandCalls(CreateDBInstanceCommand).at(-1)?.args[0].input
+      expect(created?.DBInstanceClass).toBe(instanceClass)
+    }
+  })
+
   const rds = mockClient(RDSClient)
 
   const input = {

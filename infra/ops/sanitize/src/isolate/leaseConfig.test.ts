@@ -18,6 +18,13 @@ describe('lease config', () => {
   it('accepts the module defaults and refuses a bound that is out of range', () => {
     expect(leaseError(LEASE)).toBeNull()
     expect(loadLease()).toEqual(LEASE)
+    process.env.SANITIZE_LEASE_N = '1'
+    process.env.SANITIZE_LEASE_MAX = '1'
+    process.env.SANITIZE_GRACE = '1'
+    expect(loadLease()).toEqual(LEASE)
+    delete process.env.SANITIZE_LEASE_N
+    delete process.env.SANITIZE_LEASE_MAX
+    delete process.env.SANITIZE_GRACE
     expect(leaseError(bad({ renewMs: 30_000 }))).toMatch(/renewal/)
     expect(leaseError(bad({ renewMs: LEASE.leaseMs }))).toMatch(/renewal/)
     expect(leaseError(bad({ leaseMs: LEASE.leaseMaxMs + 1, renewMs: 60_000 }))).toMatch(/lease/)

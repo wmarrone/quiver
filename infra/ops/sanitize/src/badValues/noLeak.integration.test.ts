@@ -11,6 +11,7 @@ import { beforeEach, describe, expect, it } from 'vitest'
 import '../testSetup/localOnly.js'
 import { fetchPack, type FetchDeps } from '../fetch/fetchPack.js'
 import { extractPack, reportFrame } from '../pack/packArchive.js'
+import { edgeCaseReport } from './ledger.js'
 
 const RUN_ID = '20261028-abcd1234'
 const s3 = mockClient(S3Client)
@@ -42,16 +43,22 @@ describe('edge-case report delivery (AC 2, AC 3)', () => {
   })
 
   it('fetches the pack and keeps raw values out of the report', async () => {
-    const report = JSON.stringify({
-      columns: [
+    const report = JSON.stringify(
+      edgeCaseReport([
         {
           table: 'patient',
           column: 'date_of_birth',
           reason_code: 'dob_unreadable',
+          action: 'blanked_to_null',
           rows_affected: 1,
+          non_null_rows: 1,
+          share: 1,
+          high_share: false,
+          where_found: 'preflight',
+          description: 'date of birth was not a calendar date and was blanked',
         },
-      ],
-    })
+      ]),
+    )
     const gzipped = gzipSync(
       Buffer.concat([reportFrame(report), Buffer.from('CREATE TABLE patient (id int);\n')]),
     )

@@ -1,6 +1,6 @@
 # Bad-value determination addendum
 
-This file is the bad-value coverage text. It is not signed. `BAD_VALUE_ADDENDUM_SHA256` stays null until the privacy officer pins it in a later commit, together with a matching record in `expert-determination.yaml`. Until that pin, config preflight refuses `source = prod-clone`.
+This file is the bad-value coverage text. It is not signed. `BAD_VALUE_ADDENDUM_SHA256` stays null until Mark's own commit replaces this text with his signed text and pins the hash of that signed file, together with a matching record in `expert-determination.yaml`. Until that pin, config preflight refuses `source = prod-clone`.
 
 ## What is quarantined
 

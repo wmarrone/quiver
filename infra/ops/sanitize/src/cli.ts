@@ -238,6 +238,7 @@ export async function reap(): Promise<void> {
             await ecs.send(new StopTaskCommand({ cluster, task: taskArn, reason: 'hard-max' }))
           },
     recoveryPoints: (clusterArn) => recoveryPointCount(backup, clusterArn),
+    passId: new Date().toISOString(),
   })
 }
 
@@ -271,6 +272,15 @@ function assertRestoreTarget(host: string, argv: readonly string[]): void {
 }
 
 export async function restore(argv: readonly string[]): Promise<void> {
+  if (argv.includes('--print-report')) {
+    await restorePack({
+      packPath: env('SANITIZE_PACK_PATH'),
+      manifestPath: env('SANITIZE_MANIFEST_PATH'),
+      host: '127.0.0.1',
+      printReport: true,
+    })
+    return
+  }
   const verifyOnly = argv.includes('--verify-only')
   const host = env('SANITIZE_RESTORE_HOST')
   if (verifyOnly) {

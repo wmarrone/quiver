@@ -2,6 +2,7 @@ import { join } from 'node:path'
 import { logCloneShape } from './measure/visibility.js'
 import { runWithLedger } from './badValues/currentLedger.js'
 import { QuarantineLedger } from './badValues/ledger.js'
+import { scanClassB } from './badValues/classBScan.js'
 import { scanBadValues } from './badValues/scan.js'
 import type { EdgeCaseColumn, QuarantineHash } from './badValues/ledger.js'
 import { logInfo } from './log.js'
@@ -212,21 +213,27 @@ export async function sanitizeConnection(
       ledger,
     }),
   )
-  result.edgeCases = scanned.columns
-  result.quarantineHashes = scanned.hashes
-  result.highShare = scanned.highShare
   result.scanMs = scanned.scanMs
   logInfo('bad value scan', {
     phase: 'preflight',
     scanMs: scanned.scanMs,
     columns: scanned.columns.length,
   })
+  await scanClassB(coverageOf(conn), schema, loaded.map.entries)
+  const publish = (): void => {
+    const columns = ledger.columns()
+    result.edgeCases = columns
+    result.quarantineHashes = ledger.hashes()
+    result.highShare = columns.filter((column) => column.high_share)
+  }
+  publish()
   if (opts.stopAfter === 'preflight') {
     await logCloneShape(coverageOf(conn)).catch(() => undefined)
     return
   }
   try {
     await runWithLedger(ledger, pepper, () => transformAndCheck(conn, opts, schema, loaded, result))
+    publish()
     await pack(conn, opts, loaded, result)
   } finally {
     await logCloneShape(coverageOf(conn)).catch(() => undefined)

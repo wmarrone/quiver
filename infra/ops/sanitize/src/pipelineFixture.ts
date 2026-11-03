@@ -287,6 +287,8 @@ export interface FixtureOpts {
   exit?: RunEnv['exit']
   /** Called when the run opens its connection to the clone. */
   onConnect?: () => void
+  /** Throw after this many UPDATE statements. */
+  failAfterUpdates?: number
 }
 
 export async function runWritableFixture(
@@ -300,6 +302,7 @@ export async function runWritableFixture(
   const paths = writeFixtureDir()
   const sql: string[] = []
   const params: unknown[][] = []
+  let updates = 0
   const env: RunEnv = {
     rds: new RDSClient({}),
     ecs: new ECSClient({}),
@@ -317,6 +320,10 @@ export async function runWritableFixture(
         query: async (statement, values) => {
           sql.push(statement)
           params.push([...(values ?? [])])
+          if (opts.failAfterUpdates !== undefined && /^\s*UPDATE\b/i.test(statement)) {
+            updates += 1
+            if (updates > opts.failAfterUpdates) throw new Error('killed')
+          }
           return [rowsFor(statement, values ?? [], serverId), []]
         },
         streamQuery: async function* streamQuery() {},

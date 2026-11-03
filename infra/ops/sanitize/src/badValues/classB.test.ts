@@ -2,28 +2,99 @@ import { readdirSync, readFileSync, statSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
-import { assertClassB, CLASS_B_STOPS, requireClassB, type ClassBStop } from './classB.js'
+import type { MapEntry } from '../map/mapSchema.js'
+import type { LiveSchema, SqlConn } from '../schema-coverage/liveSchema.js'
+import { CLASS_B_STOPS, requireClassB, type ClassBStop } from './classB.js'
+import { scanClassB } from './classBScan.js'
+
+function entry(partial: Partial<MapEntry> & Pick<MapEntry, 'table' | 'action'>): MapEntry {
+  return { semantic_role: 'operational_metadata', identifies: 'none', notes: 'fixture', ...partial }
+}
+
+const column = (table: string, name: string) => ({
+  table,
+  column: name,
+  dataType: 'int',
+  columnType: 'int',
+  characterMaximumLength: null,
+  extra: '',
+  nullable: false,
+  columnKey: '',
+})
+
+function conn(rows: (sql: string) => unknown[]): SqlConn {
+  return { query: async (sql) => [rows(sql), []] }
+}
+
+const schema: LiveSchema = {
+  columns: [
+    column('document', 'id'),
+    column('document', 'host_type'),
+    column('patient', 'id'),
+    column('child', 'id'),
+    column('child', 'parent_id'),
+    column('parent', 'id'),
+  ],
+  indexes: [],
+  foreignKeys: [
+    { table: 'child', column: 'parent_id', referencedTable: 'parent', referencedColumn: 'id' },
+  ],
+  triggers: [],
+}
+
+const entries = [
+  entry({ table: 'document', action: 'structural_remap', remap_domain: 'document_host' }),
+  entry({ table: 'patient', column: 'id', action: 'structural_remap' }),
+]
 
 describe('class B stops', () => {
-  it('has a planted case for every stop and refuses an unknown kind', () => {
-    const bad: Record<string, unknown> = {
-      structure: { value: 'broken' },
-      unmapped_table: { value: 'missing-table' },
-      unmapped_column: { value: 'missing-column' },
-      map_determination_mismatch: { value: 'mismatch' },
-      watermark: { value: 'missing-watermark' },
-      identity_probe: { value: 'wrong-server' },
-      provenance: { value: 'wrong-clone' },
-      json_id_path: { value: 'unmapped-id' },
-      host_type: { value: 'other' },
-      min_id: { id: 0 },
-      orphan_ceiling: { id: 1001 },
-    }
-    for (const kind of CLASS_B_STOPS) {
-      expect(() => assertClassB(kind, bad[kind])).toThrow(/fixture\.column count=1/)
-      expect(() => assertClassB(kind, { value: 'clinic', id: 1 })).not.toThrow()
-    }
-    expect(() => assertClassB('schema_mismatch', {})).toThrow(/no planted case/)
+  it('reports host type, minimum id, and orphan counts before any write', async () => {
+    const sql: string[] = []
+    await expect(
+      scanClassB(
+        conn((statement) => {
+          sql.push(statement)
+          if (statement.includes('UPDATE') || statement.includes('INSERT')) {
+            throw new Error('write')
+          }
+          if (statement.includes('host_type')) return [{ code: 99, n: 2 }]
+          return [{ n: 0 }]
+        }),
+        schema,
+        entries,
+      ),
+    ).rejects.toThrow(/document\.host_type count=2/)
+    expect(sql.some((statement) => statement.includes('UPDATE'))).toBe(false)
+    await expect(
+      scanClassB(
+        conn((statement) => {
+          if (statement.includes('patient') && statement.includes('<=')) return [{ n: 3 }]
+          if (statement.includes('host_type')) return [{ code: 1, n: 1 }]
+          return [{ n: 0 }]
+        }),
+        schema,
+        entries,
+      ),
+    ).rejects.toThrow(/patient\.id count=3/)
+    await expect(
+      scanClassB(
+        conn((statement) => {
+          if (statement.includes('LEFT JOIN')) return [{ n: 1001 }]
+          if (statement.includes('FROM `child`')) return [{ n: 1001 }]
+          if (statement.includes('host_type')) return [{ code: 1, n: 1 }]
+          return [{ n: 0 }]
+        }),
+        schema,
+        entries,
+      ),
+    ).rejects.toThrow(/child\.parent_id count=1001/)
+    await expect(
+      scanClassB(
+        conn((statement) => (statement.includes('host_type') ? [{ code: 1, n: 4 }] : [{ n: 0 }])),
+        schema,
+        entries,
+      ),
+    ).resolves.toBeUndefined()
     expect(() => requireClassB('schema_mismatch' as ClassBStop)).toThrow(/no planted case/)
   })
 

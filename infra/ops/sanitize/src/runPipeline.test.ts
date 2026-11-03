@@ -193,6 +193,17 @@ describe('runPipeline stop-after gate (QVR-19-AC46)', () => {
     expect(fixtureAudit[1]?.line).toMatchObject({ outcome: 'failed', pack_sha256: null })
   })
 
+  it('writes no pack when killed between two table writes', async () => {
+    const keys: string[] = []
+    await expect(
+      runWritableFixture(undefined, undefined, {
+        onPackKey: (key) => keys.push(key),
+        failAfterUpdates: 1,
+      }),
+    ).rejects.toThrow(/killed/)
+    expect(keys).toEqual([])
+  })
+
   it('preserves the original error when teardown and the audit write fail', async () => {
     const lines: string[] = []
     const write = process.stdout.write.bind(process.stdout)

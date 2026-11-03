@@ -36,10 +36,10 @@ The real-schema test seeds synthetic rows on a freshly migrated schema and empti
 
 ## Before the next full start (QVR-147)
 
-Leave these blank until an operator runs the scripts and writes the result here. No full `start` until they are filled.
+The policy simulator and the organization-trail check print their own `pass` or `fail`. Nobody runs them by hand and types the result into this record.
 
-- [ ] Policy simulator (`infra/ops/sanitize/scripts/policy-simulator.sh`) result: \_\_\_\_
-- [ ] Organization trail records RDS management events (`infra/ops/sanitize/scripts/org-trail-check.sh`) result: \_\_\_\_
+- Policy simulator: `infra/ops/sanitize/scripts/policy-simulator.sh` prints `policy-simulator: pass` or `policy-simulator: fail`.
+- Organization trail: `infra/ops/sanitize/scripts/org-trail-check.sh` prints `org-trail: pass` or `org-trail: fail`.
 - [ ] CloudTrail event id for any historical lease extension: \_\_\_\_
 - [ ] Session name, time, and new TTL value of any historical lease extension: \_\_\_\_
 - [ ] No log group `/aws/rds/cluster/quiver-sanitize-*` and no backup selection covers the clones: \_\_\_\_

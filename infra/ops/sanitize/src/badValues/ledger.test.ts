@@ -80,4 +80,20 @@ describe('quarantine ledger', () => {
     expect(ledger.columns()[0]?.rows_affected).toBe(1)
     expect(ledger.hashes()).toHaveLength(1)
   })
+
+  it('counts a value seen at preflight and write once', () => {
+    const ledger = new QuarantineLedger()
+    const note = {
+      table: 'visit',
+      column: 'starts_at',
+      reason: 'datetime_unreadable' as const,
+      action: 'blanked_to_null' as const,
+      originalId: '4',
+      pepper: 'pepper-fixture-value',
+    }
+    ledger.note({ ...note, where: 'preflight' })
+    ledger.note({ ...note, where: 'write' })
+    expect(ledger.columns().reduce((sum, column) => sum + column.rows_affected, 0)).toBe(1)
+    expect(ledger.hashes()).toHaveLength(1)
+  })
 })

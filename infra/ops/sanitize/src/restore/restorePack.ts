@@ -1,14 +1,15 @@
 import { createHash } from 'node:crypto'
 import { createReadStream } from 'node:fs'
 import { readFile } from 'node:fs/promises'
+import { Readable } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
-import { createGunzip } from 'node:zlib'
+import { gunzipSync } from 'node:zlib'
 import { spawn } from 'node:child_process'
 import { logInfo } from '../log.js'
 import type { SqlConn } from '../sqlConn.js'
 import { mysqlDefaultsFile } from '../mysqlDefaults.js'
 import { assertLocalHost, isLocalHost } from '../localHost.js'
-import { sqlMember } from '../pack/packArchive.js'
+import { extractPack } from '../pack/packArchive.js'
 import { tlsClientArgs } from '../pack/mysqldumpArgs.js'
 import { applyDevOperator } from './devOperator.js'
 
@@ -25,6 +26,15 @@ export function restoreTlsArgs(host: string, caPath = process.env.DB_SSL_CA_PATH
     throw new Error('restore to a non-local host needs DB_SSL_CA_PATH')
   }
   return tlsClientArgs(caPath, 'VERIFY_IDENTITY')
+}
+
+/** edge-case-report.json from a fetched pack. The pack is gzip of the framed members. */
+export async function readPackReport(packPath: string): Promise<string> {
+  return extractPack(gunzipSync(await readFile(packPath))).report
+}
+
+async function sqlFromPack(packPath: string): Promise<Buffer> {
+  return extractPack(gunzipSync(await readFile(packPath))).sql
 }
 
 export async function importMysqlCli(
@@ -63,7 +73,7 @@ export async function importMysqlCli(
     const closed = new Promise<number>((resolve) => {
       child.on('close', (status) => resolve(status ?? 1))
     })
-    await pipeline(createReadStream(packPath), createGunzip(), sqlMember(), child.stdin)
+    await pipeline(Readable.from([await sqlFromPack(packPath)]), child.stdin)
     const code = await closed
     if (code !== 0) {
       const detail = Buffer.concat(stderr).toString('utf8').trim().slice(0, 400)
@@ -83,6 +93,8 @@ export interface RestoreInput {
   manifestPath: string
   host: string
   verifyOnly?: boolean
+  /** Write edge-case-report.json to stdout and do not import. */
+  printReport?: boolean
   devOperatorEmail?: string
   importPack?: (packPath: string) => Promise<void>
   mysql?: { host: string; port?: number; user: string; password: string; database: string }
@@ -109,6 +121,10 @@ export async function restorePack(input: RestoreInput): Promise<void> {
   if (!manifest.sha256 || actual !== manifest.sha256) throw new Error('pack sha256 mismatch')
   const source = manifestSource(manifest)
   logInfo(`PACK SOURCE: ${source.toUpperCase()}`, { source })
+  if (input.printReport) {
+    process.stdout.write(await readPackReport(input.packPath))
+    return
+  }
   if (input.verifyOnly) {
     logInfo('pack digest verified', { host: input.host })
     return

@@ -60,7 +60,7 @@ function factsFor(
     status: cluster.Status,
     leaseAt: Number.isFinite(parsed) ? parsed : null,
     leaseRead,
-    lookup: matched.lookup,
+    lookup: tags === undefined ? 'failed' : matched.lookup,
     matched: matched.matched,
     stoppedAt: matched.stoppedAt,
     stoppingAt: matched.stoppingAt,
@@ -172,7 +172,14 @@ async function applyDecision(
     await writeReap(options, stream, pass, 'reap.skip', id, decision.reason, runId)
     return
   }
-  await teardownClone(rds, id)
+  try {
+    await teardownClone(rds, id)
+  } catch {
+    pass.fault = true
+    logInfo('reap delete failed', { cloneId: id, reason: decision.reason })
+    await writeReap(options, stream, pass, 'reap.delete', id, 'delete-failed', runId)
+    return
+  }
   pass.deleted.push(id)
   logInfo('reaper deleted clone', { cloneId: id, reason: decision.reason })
   await writeReap(options, stream, pass, 'reap.delete', id, decision.reason, runId)
@@ -190,6 +197,7 @@ async function considerClone(
 ): Promise<void> {
   const id = acceptedId(cluster)
   if (id === undefined) return
+  if (cluster.TagList === undefined) pass.fault = true
   if (cluster.DeletionProtection === true) {
     logInfo('clone deletion protection', { cloneId: id })
     pass.fault = true
@@ -217,13 +225,22 @@ export async function reapExpiredClones(
   options: ReapOptions = {},
 ): Promise<string[]> {
   const resolved = resolveLease(options.config ?? LEASE)
-  const clusters = await listSanitizeClusters(rds)
+  let clusters
+  try {
+    clusters = await listSanitizeClusters(rds)
+  } catch {
+    logInfo('reap pass failed')
+    throw new Error('reap pass failed')
+  }
   const pass: PassState = { fault: resolved.fault || options.tasks === 'failed', deleted: [] }
   const stream = `reap/${options.passId ?? 'pass'}`
   for (const cluster of clusters) {
     await considerClone(rds, cluster, now, options, resolved.config, pass, stream)
   }
-  if (pass.fault) throw new Error('reap pass failed')
+  if (pass.fault) {
+    logInfo('reap pass failed')
+    throw new Error('reap pass failed')
+  }
   logInfo('reap pass ok')
   return pass.deleted
 }

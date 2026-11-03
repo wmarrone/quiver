@@ -152,6 +152,9 @@ describe('reaper (QVR-19-AC18)', () => {
       }),
     ).toEqual(['quiver-sanitize-20261028-abcd1234'])
     expect(lines[0]).toMatchObject({ event: 'reap.delete', reason: 'task-missing' })
+    const deleted = rds.commandCalls(DeleteDBClusterCommand)[0]?.args[0].input
+    expect(deleted?.SkipFinalSnapshot).toBe(true)
+    expect(deleted?.DeleteAutomatedBackups).toBe(true)
   })
 
   it('fails the run when teardown of an expired clone fails, so the schedule shows the error (BH121-8)', async () => {
@@ -165,7 +168,7 @@ describe('reaper (QVR-19-AC18)', () => {
     rds.on(DescribeDBClustersCommand).resolves({ DBClusters: [expired] })
     rds.on(DeleteDBInstanceCommand).resolves({})
     rds.on(DeleteDBClusterCommand).rejects(new Error('cluster denied'))
-    await expect(reapExpiredClones(new RDSClient({}), now)).rejects.toThrow(/cluster denied/)
+    await expect(reapExpiredClones(new RDSClient({}), now)).rejects.toThrow(/reap pass failed/)
     resetRds(rds)
     rds.on(DescribeDBClustersCommand).resolves({
       DBClusters: [
@@ -398,5 +401,82 @@ describe('reaper (QVR-19-AC18)', () => {
         },
       }),
     ).rejects.toThrow(/reap pass failed/)
+    expect(rds.commandCalls(DeleteDBClusterCommand).length).toBeGreaterThan(0)
+  })
+
+  it('keeps a running clone when the tag list was not read', async () => {
+    resetRds(rds)
+    const live = cluster('quiver-sanitize-20261028-abcd1234', '2026-10-28T10:00:00Z')
+    delete live.TagList
+    rds.on(DescribeDBClustersCommand).resolves({ DBClusters: [live] })
+    await expect(
+      reapExpiredClones(new RDSClient({}), now, {
+        tasks: [
+          {
+            runId: '20261028-abcd1234',
+            taskArn: 'arn:aws:ecs:us-east-2:000000000000:task/sanitize/abc',
+            family: 'quiver-sanitize',
+            lastStatus: 'RUNNING',
+            stoppedAt: null,
+            stoppingAt: null,
+          },
+        ],
+      }),
+    ).rejects.toThrow(/reap pass failed/)
+    expect(rds.commandCalls(DeleteDBClusterCommand)).toHaveLength(0)
+  })
+
+  it('keeps reaping after one delete fails and fails the pass', async () => {
+    resetRds(rds)
+    const first = cluster(
+      'quiver-sanitize-20261028-aaaa1111',
+      '2026-10-28T10:00:00Z',
+      true,
+      '2026-10-28T10:00:00Z',
+    )
+    const second = cluster(
+      'quiver-sanitize-20261028-bbbb2222',
+      '2026-10-28T10:00:00Z',
+      true,
+      '2026-10-28T10:00:00Z',
+    )
+    rds.on(DescribeDBClustersCommand).resolves({ DBClusters: [first, second] })
+    rds.on(DeleteDBInstanceCommand).resolves({})
+    rds.on(DeleteDBClusterCommand).rejectsOnce(new Error('cluster denied')).resolves({})
+    const lines: Record<string, unknown>[] = []
+    const logged: string[] = []
+    const spy = vi.spyOn(log, 'logInfo').mockImplementation((message) => {
+      logged.push(message)
+    })
+    try {
+      await expect(
+        reapExpiredClones(new RDSClient({}), now, {
+          audit: { write: async (_stream, line) => void lines.push(line) },
+        }),
+      ).rejects.toThrow(/reap pass failed/)
+      expect(lines.some((line) => line.reason === 'delete-failed')).toBe(true)
+      expect(
+        lines.some((line) => line.event === 'reap.delete' && line.reason === 'task-missing'),
+      ).toBe(true)
+      expect(logged).toContain('reap pass failed')
+      expect(rds.commandCalls(DeleteDBClusterCommand)).toHaveLength(2)
+    } finally {
+      spy.mockRestore()
+    }
+  })
+
+  it('logs reap pass failed when the cluster list fails', async () => {
+    resetRds(rds)
+    rds.on(DescribeDBClustersCommand).rejects(new Error('list denied'))
+    const logged: string[] = []
+    const spy = vi.spyOn(log, 'logInfo').mockImplementation((message) => {
+      logged.push(message)
+    })
+    try {
+      await expect(reapExpiredClones(new RDSClient({}), now)).rejects.toThrow(/reap pass failed/)
+      expect(logged).toContain('reap pass failed')
+    } finally {
+      spy.mockRestore()
+    }
   })
 })

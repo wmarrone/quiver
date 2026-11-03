@@ -266,7 +266,28 @@ describe('sanitize IAM contents (QVR-19-AC38)', () => {
     expect(reaperTask).toContain(':log-stream:reap/*')
     expect(reaperTask).not.toContain('log-stream:fetch/')
     expect(reaperTask).not.toContain('ecs:ListTagsForResource')
+    const stop = statementBlocks(reaperTask).get('StopHardMaxTask') ?? ''
+    expect(stop).toContain('ecs:StopTask')
+    expect(stop).toContain('aws:ResourceTag/quiver:sanitize-run')
+    expect(stop).toContain('ecs:cluster')
+    const describeTasks = statementBlocks(reaperTask).get('DescribeSanitizeTasks') ?? ''
+    expect(describeTasks).toContain('ecs:DescribeTasks')
+    expect(describeTasks).toContain('resources = ["*"]')
+    expect(describeTasks).toContain('ecs:cluster')
+    for (const action of [
+      'rds:RestoreDBClusterToPointInTime',
+      'rds:CopyDBClusterSnapshot',
+      's3:GetObject',
+      's3:PutObject',
+    ]) {
+      expect(reaperTask).not.toContain(action)
+    }
+    const operator = read(sanitizeDir + 'iam_operator.tf')
+    expect(statementBlocks(operator).get('TagStartedTask') ?? '').toContain('ecs:CreateAction')
     const alarms = read(sanitizeDir + 'alarms.tf')
+    expect(alarms).toContain('reap pass failed')
+    expect(alarms).toContain('clone deletion protection')
+    expect(alarms.match(/alarm_actions/g)?.length).toBeGreaterThan(1)
     expect(alarms).toContain('name = "oncall-prod"')
     expect(alarms).not.toMatch(/arn:aws:sns:/)
     expect(read(sanitizeDir + 'parameter_groups.tf')).toContain('"${local.name_prefix}-cluster"')

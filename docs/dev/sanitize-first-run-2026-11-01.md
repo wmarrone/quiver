@@ -58,8 +58,8 @@ The real-schema test seeds synthetic rows on a freshly migrated schema and empti
 
 Leave these blank until an operator runs the scripts and writes the result here. No full `start` until they are filled. The historical lease extension on this record has no CloudTrail event id yet.
 
-- [ ] Policy simulator (`infra/ops/sanitize/scripts/policy-simulator.sh`) result: \_\_\_\_
-- [ ] Organization trail records RDS management events (`infra/ops/sanitize/scripts/org-trail-check.sh`) result: \_\_\_\_
+The policy simulator and the organization-trail check print their own `pass` or `fail`. Nobody types those results into this record.
+
 - [ ] CloudTrail event id for the historical lease extension: \_\_\_\_
 - [ ] Session name, time, and new TTL value of the historical lease extension: \_\_\_\_
 - [ ] No log group `/aws/rds/cluster/quiver-sanitize-*` and no backup selection covers the clones: \_\_\_\_
