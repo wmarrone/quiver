@@ -120,3 +120,122 @@ describe('IWMS write tools', () => {
     expect(finished).toMatchObject({ kind: 'result', isError: false })
   })
 })
+
+function respond(status: number, body: unknown) {
+  const requests: Array<{ method?: string; url?: string; body: string }> = []
+  const handle = (req: IncomingMessage, res: ServerResponse) => {
+    let text = ''
+    req.on('data', (chunk: Buffer) => {
+      text += chunk.toString('utf8')
+    })
+    req.on('end', () => {
+      requests.push({ method: req.method, url: req.url, body: text })
+      res.statusCode = status
+      res.end(JSON.stringify(body))
+    })
+  }
+  return { handle, requests }
+}
+
+const circular: Record<string, unknown> = {}
+circular.self = circular
+
+describe.each([
+  ['create', executeCreateIwmsRecord, { resource: 'location_tag' }],
+  ['update', executeUpdateIwmsRecord, { resource: 'location_tag', slug: 'tag1' }],
+] as const)('%s_iwms_record input guards', (_name, execute, base) => {
+  it('refuses a read-only connection before reading the input', async () => {
+    const handle = vi.fn()
+    const out = await execute(ctx(undefined, { writeAllowed: undefined, handle }))
+    expect(out).toEqual({
+      kind: 'result',
+      body: { error: 'This connection cannot make changes.' },
+      isError: true,
+    })
+    expect(handle).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['no input', undefined],
+    ['a non-object input', 'location_tag'],
+    ['no data key', { ...base }],
+    ['data that serializes to nothing', { ...base, data: undefined }],
+  ])('rejects %s as invalid arguments without composing', async (_label, input) => {
+    const handle = vi.fn()
+    const out = await execute(ctx(input, { handle }))
+    expect(out.kind).toBe('invalid')
+    expect(out).not.toMatchObject({ detail: 'data is larger than 16 KB' })
+    expect(handle).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['larger than 16 KB', { name: 'n'.repeat(20_000) }],
+    ['not serializable', circular],
+  ])('treats data that is %s as over the cap', async (_label, data) => {
+    const handle = vi.fn()
+    const out = await execute(ctx({ ...base, data }, { handle }))
+    expect(out).toEqual({ kind: 'invalid', detail: 'data is larger than 16 KB' })
+    expect(handle).not.toHaveBeenCalled()
+  })
+})
+
+describe('IWMS write tools compose the route', () => {
+  it('creates without a key and targets the owner practice when one is named', async () => {
+    const plain = respond(201, { slug: 'tag1', name: 'North' })
+    const first = await executeCreateIwmsRecord(
+      ctx({ resource: 'location_tag', data: { name: 'North' } }, { handle: plain.handle }),
+    )
+    expect(first).toMatchObject({ kind: 'result', isError: false })
+    expect(plain.requests).toEqual([
+      expect.objectContaining({
+        method: 'POST',
+        url: expect.stringContaining('/api/location-tags'),
+      }),
+    ])
+
+    const owned = respond(201, { slug: 'tag2', name: 'South' })
+    const second = await executeCreateIwmsRecord(
+      ctx(
+        { resource: 'location_tag', data: { name: 'South', ownerPracticeSlug: 'practice1' } },
+        { handle: owned.handle },
+      ),
+    )
+    expect(second).toMatchObject({ kind: 'result', isError: false })
+    expect(JSON.parse(owned.requests[0]?.body ?? '{}')).toMatchObject({
+      ownerPracticeSlug: 'practice1',
+    })
+  })
+
+  it.each([
+    ['no idempotency store', { writeIdempotency: undefined }],
+    ['no home user', { writeIdempotency: new MemoryWriteIdempotency(), homeUserId: undefined }],
+  ])('returns the internal error for a keyed create with %s', async (_label, extra) => {
+    const handle = vi.fn()
+    const out = await executeCreateIwmsRecord(
+      ctx(
+        { resource: 'location_tag', data: { name: 'North' }, idempotencyKey: 'key0001' },
+        { handle, ...extra },
+      ),
+    )
+    expect(out).toMatchObject({ kind: 'result', isError: true })
+    expect(handle).not.toHaveBeenCalled()
+  })
+
+  it('updates through PATCH on the record slug', async () => {
+    const route = respond(200, { slug: 'tag1', name: 'South' })
+    const out = await executeUpdateIwmsRecord(
+      ctx(
+        { resource: 'location_tag', slug: 'tag1', data: { name: 'South' } },
+        { handle: route.handle },
+      ),
+    )
+    expect(out).toMatchObject({ kind: 'result', isError: false })
+    expect(route.requests).toEqual([
+      expect.objectContaining({
+        method: 'PATCH',
+        url: expect.stringContaining('/api/location-tags/tag1'),
+        body: '{"name":"South"}',
+      }),
+    ])
+  })
+})

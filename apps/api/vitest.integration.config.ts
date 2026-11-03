@@ -33,6 +33,7 @@ const assistantTests = [
   'apps/api/src/mcp/__tests__/assistantBearerWriteRoutes.test.ts',
   'apps/api/src/mcp/__tests__/composedWrite.test.ts',
   'apps/api/src/mcp/__tests__/iwmsWriteTool.test.ts',
+  'apps/api/src/mcp/__tests__/createIwmsRecordTool.test.ts',
   'apps/api/src/mcp/__tests__/getDefinitionTool.test.ts',
   'apps/api/src/mcp/__tests__/getPracticeTool.test.ts',
   'apps/api/src/mcp/__tests__/iwmsListCap.test.ts',

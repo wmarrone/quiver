@@ -25,17 +25,19 @@ const manifestKeys = [
 ] as const
 
 describe('determination', () => {
-  it('binds map_version 6 to the file hash and rejects a one-digit mismatch (QVR-20-AC1)', () => {
+  it('binds map_version 7 to the file hash and rejects a one-digit mismatch (QVR-20-AC1)', () => {
     const loaded = loadMap(mapPath)
-    expect(loaded.map.map_version).toBe(6)
-    expect(() =>
-      assertDetermined(loaded.mapSha256, 6, determinationPath, 'prod-clone'),
-    ).not.toThrow()
-    const signed = loadDetermination(determinationPath).determinations.find(
-      (row) => row.map_version === 5,
+    expect(loaded.map.map_version).toBe(7)
+    expect(() => assertDetermined(loaded.mapSha256, 7, determinationPath, 'local')).not.toThrow()
+    expect(() => assertDetermined(loaded.mapSha256, 7, determinationPath, 'prod-clone')).toThrow(
+      /not signed/,
     )
-    expect(signed?.determiner).toBe('Mark')
-    assertDetermined(signed?.map_sha256 ?? '', 5, determinationPath)
+    const rows = loadDetermination(determinationPath).determinations
+    for (const version of [5, 6]) {
+      const signed = rows.find((row) => row.map_version === version)
+      expect(signed?.determiner).toBe('Mark')
+      assertDetermined(signed?.map_sha256 ?? '', version, determinationPath)
+    }
     expect(readFileSync(determinationPath, 'utf8')).toContain('map_version: 5')
     expect(() =>
       assertDetermined(`${loaded.mapSha256.slice(0, 63)}0`, 5, determinationPath),
