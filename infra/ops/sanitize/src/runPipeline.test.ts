@@ -15,6 +15,7 @@ import { mockClient } from 'aws-sdk-client-mock'
 import { Readable } from 'node:stream'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
+import { fixtureAddendumPin } from './badValues/addendum.js'
 import { loadMap } from './map/loadMap.js'
 import { runPipeline } from './runPipeline.js'
 import { signedDetermination } from './testSetup/signedDetermination.js'
@@ -33,9 +34,16 @@ function cloneBody() {
     DeletionProtection: false,
     Status: 'available',
     Endpoint: 'clone.example.rds.amazonaws.com',
+    BackupRetentionPeriod: 1,
+    CopyTagsToSnapshot: false,
+    VpcSecurityGroups: [{ VpcSecurityGroupId: 'sg-1' }],
+    StorageEncrypted: true,
+    KmsKeyId: 'arn:aws:kms:us-east-2:1:key/source',
+    DBClusterParameterGroup: 'quiver-sanitize-cluster',
     TagList: [
       { Key: 'quiver:sanitize-clone', Value: 'true' },
       { Key: 'quiver:run-id', Value: runId },
+      { Key: 'quiver:ttl', Value: '2026-10-28T12:30:00Z' },
     ],
     DBClusterMembers: [{ DBInstanceIdentifier: `quiver-sanitize-${runId}-1` }],
   }
@@ -46,13 +54,34 @@ describe('runPipeline stop-after gate (QVR-19-AC46)', () => {
     const rds = mockClient(RDSClient)
     const ecs = mockClient(ECSClient)
     let described = 0
-    rds.on(DescribeDBClustersCommand).callsFake(() => {
+    rds.on(DescribeDBClustersCommand).callsFake((request) => {
+      if (request.DBClusterIdentifier === 'quiver-prod-aurora') {
+        return {
+          DBClusters: [
+            {
+              KmsKeyId: 'arn:aws:kms:us-east-2:1:key/source',
+              DBClusterMembers: [
+                { DBInstanceIdentifier: 'quiver-prod-aurora-1', IsClusterWriter: true },
+              ],
+            },
+          ],
+        }
+      }
       described += 1
       return described === 1 ? { DBClusters: [] } : { DBClusters: [cloneBody()] }
     })
-    rds
-      .on(DescribeDBInstancesCommand)
-      .resolves({ DBInstances: [{ DBInstanceStatus: 'available' }] })
+    rds.on(DescribeDBInstancesCommand).resolves({
+      DBInstances: [
+        {
+          DBInstanceStatus: 'available',
+          DBInstanceClass: 'db.r6g.large',
+          PerformanceInsightsEnabled: false,
+          MonitoringInterval: 0,
+          PubliclyAccessible: false,
+          DBParameterGroups: [{ DBParameterGroupName: 'quiver-sanitize-instance' }],
+        },
+      ],
+    })
     rds.on(RestoreDBClusterToPointInTimeCommand).resolves({})
     rds.on(CreateDBInstanceCommand).resolves({})
     rds.on(DeleteDBInstanceCommand).resolves({})
@@ -74,6 +103,7 @@ describe('runPipeline stop-after gate (QVR-19-AC46)', () => {
         pepperSecretId: 'sanitize-pepper',
         mapPath,
         determinationPath,
+        addendumPin: fixtureAddendumPin(),
         securityGroupId: 'sg-1',
         subnetGroupName: 'quiver-prod-aurora',
         bucket: 'packs',
@@ -161,6 +191,34 @@ describe('runPipeline stop-after gate (QVR-19-AC46)', () => {
     expect(fixtureClients.rds?.commandCalls(DeleteDBClusterCommand).length ?? 0).toBeGreaterThan(0)
     expect(fixtureAudit.map((entry) => entry.line.event)).toEqual(['run.start', 'run.final'])
     expect(fixtureAudit[1]?.line).toMatchObject({ outcome: 'failed', pack_sha256: null })
+  })
+
+  it('puts a value only the write phase can see into run.final', async () => {
+    await runWritableFixture(undefined, undefined, { writeOnlyDatetime: true })
+    const final = fixtureAudit.find((entry) => entry.line.event === 'run.final')
+    const counts = final?.line.quarantine_counts as {
+      column: string
+      reason: string
+      rows: number
+    }[]
+    expect(counts).toContainEqual({
+      column: 'patient.starts_at',
+      reason: 'datetime_unreadable',
+      rows: 1,
+    })
+    expect(JSON.stringify(final?.line)).not.toContain('not-a-time')
+    expect(fixtureAudit.map((entry) => entry.line.event)).toContain('run.final')
+  })
+
+  it('writes no pack when killed between two table writes', async () => {
+    const keys: string[] = []
+    await expect(
+      runWritableFixture(undefined, undefined, {
+        onPackKey: (key) => keys.push(key),
+        failAfterUpdates: 1,
+      }),
+    ).rejects.toThrow(/killed/)
+    expect(keys).toEqual([])
   })
 
   it('preserves the original error when teardown and the audit write fail', async () => {

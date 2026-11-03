@@ -73,7 +73,7 @@ describe('remaining branches', () => {
         },
         new Date(),
       ),
-    ).toBe(false)
+    ).toBe(true)
     const bare = {
       DBClusterIdentifier: 'quiver-sanitize-20261028-abcd1234',
       CloneGroupId: 'group-1',
@@ -86,31 +86,67 @@ describe('remaining branches', () => {
       ],
     }
     expect(() =>
-      checkProvenance({ cluster: { ...bare, CloneGroupId: '' }, runId: '20261028-abcd1234' }),
+      checkProvenance({
+        cluster: { ...bare, CloneGroupId: '' },
+        instance: {},
+        runId: '20261028-abcd1234',
+        securityGroupId: 'sg-1',
+        sourceKmsKeyId: 'source-key',
+      }),
     ).toThrow(/CloneGroupId/)
     expect(() =>
-      checkProvenance({ cluster: { ...bare, TagList: [] }, runId: '20261028-abcd1234' }),
+      checkProvenance({
+        cluster: { ...bare, TagList: [] },
+        instance: {},
+        runId: '20261028-abcd1234',
+        securityGroupId: 'sg-1',
+        sourceKmsKeyId: 'source-key',
+      }),
     ).toThrow(/sanitize-clone/)
     expect(() =>
       checkProvenance({
         cluster: { ...bare, DeletionProtection: true },
         runId: '20261028-abcd1234',
+        instance: {},
+        securityGroupId: 'sg-1',
+        sourceKmsKeyId: 'source-key',
       }),
     ).toThrow(/DeletionProtection/)
     expect(() =>
-      checkProvenance({ cluster: { ...bare, DBClusterMembers: [] }, runId: '20261028-abcd1234' }),
+      checkProvenance({
+        cluster: { ...bare, DBClusterMembers: [] },
+        instance: {},
+        runId: '20261028-abcd1234',
+        securityGroupId: 'sg-1',
+        sourceKmsKeyId: 'source-key',
+      }),
     ).toThrow(/exactly one/)
     expect(() =>
-      checkProvenance({ cluster: { ...bare, Endpoint: undefined }, runId: '20261028-abcd1234' }),
+      checkProvenance({
+        cluster: { ...bare, Endpoint: undefined },
+        instance: {},
+        runId: '20261028-abcd1234',
+        securityGroupId: 'sg-1',
+        sourceKmsKeyId: 'source-key',
+      }),
     ).toThrow(/endpoint/)
     expect(() =>
       checkProvenance({
         cluster: { ...bare, DBClusterIdentifier: undefined },
+        instance: {},
         runId: '20261028-abcd1234',
+        securityGroupId: 'sg-1',
+        sourceKmsKeyId: 'source-key',
       }),
     ).toThrow(/identifier/)
     expect(() =>
-      checkProvenance({ cluster: { ...bare, DBClusterMembers: [{}] }, runId: '20261028-abcd1234' }),
+      checkProvenance({
+        cluster: { ...bare, DBClusterMembers: [{}] },
+        instance: {},
+        runId: '20261028-abcd1234',
+        securityGroupId: 'sg-1',
+        sourceKmsKeyId: 'source-key',
+      }),
     ).toThrow(/instance id/)
   })
 

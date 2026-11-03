@@ -20,6 +20,8 @@ const manifestKeys = [
   'smoke',
   'source',
   'sha256',
+  'edge_cases',
+  'quarantine_hashes',
 ] as const
 
 describe('determination', () => {
@@ -98,7 +100,7 @@ describe('determination', () => {
   })
 
   it('locks the ten manifest keys (QVR-20-AC11)', () => {
-    expect(manifestKeys).toHaveLength(10)
+    expect(manifestKeys).toHaveLength(12)
     const file = loadDetermination(determinationPath)
     expect(file.determinations[0]?.map_sha256).toMatch(/^[0-9a-f]{64}$/)
   })

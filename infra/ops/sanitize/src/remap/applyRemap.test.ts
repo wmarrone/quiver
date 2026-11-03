@@ -1,4 +1,8 @@
-import { describe, expect, it } from 'vitest'
+import { readFileSync } from 'node:fs'
+import { dirname, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { describe, expect, it, vi } from 'vitest'
+import * as log from '../log.js'
 import type { MapEntry } from '../map/mapSchema.js'
 import type { LiveSchema, SqlConn } from '../schema-coverage/liveSchema.js'
 import { applyRemap, remapStatements } from './applyRemap.js'
@@ -156,10 +160,15 @@ describe('apply remap', () => {
         good.push(sql)
         if (sql.startsWith('SELECT `run_id`')) return [[{ run_id: 'run' }], []]
         if (sql.startsWith('SELECT COUNT')) return [[{ c: 0 }], []]
+        if (sql.startsWith('UPDATE')) return [{ affectedRows: 7 }, []]
         return [[], []]
       },
     }
+    const spy = vi.spyOn(log, 'logInfo').mockImplementation(() => undefined)
     await applyRemap(goodConn, schema, entries, 'run')
+    const remap = spy.mock.calls.find((call) => call[0] === 'remap')
+    expect(remap?.[1]).toMatchObject({ table: 'child', rows: 7 })
+    spy.mockRestore()
     expect(good.includes('COMMIT')).toBe(true)
     expect(good.indexOf('START TRANSACTION')).toBeLessThan(good.indexOf('COMMIT'))
     expect(good.at(-1)).toBe('SET FOREIGN_KEY_CHECKS = 1')
@@ -175,6 +184,49 @@ describe('apply remap', () => {
     await applyRemap(emptyConn, schema, entries, 'run')
     expect(empty.includes('COMMIT')).toBe(true)
     expect(empty.at(-1)).toBe('SET FOREIGN_KEY_CHECKS = 1')
+  })
+
+  it('commits the first table and writes no pack when the next table fails', async () => {
+    const entries = [
+      entry({
+        table: 'child',
+        column: 'org_id',
+        action: 'structural_remap',
+        remap_format: 'surrogate_int',
+        remap_domain: 'org',
+      }),
+      entry({
+        table: 'lease',
+        column: 'org_id',
+        action: 'structural_remap',
+        remap_format: 'surrogate_int',
+        remap_domain: 'org',
+      }),
+    ]
+    const sql: string[] = []
+    const conn: SqlConn = {
+      async query(text: string) {
+        sql.push(text)
+        if (text.startsWith('SELECT `run_id`')) return [[{ run_id: 'run' }], []]
+        if (text.startsWith('SELECT COUNT') && text.includes('`lease`')) return [[{ c: 2 }], []]
+        if (text.startsWith('SELECT COUNT')) return [[{ c: 0 }], []]
+        return [[], []]
+      },
+    }
+    await expect(applyRemap(conn, schema, entries, 'run')).rejects.toThrow(
+      /dangling foreign key lease.org_id/,
+    )
+    expect(sql.filter((statement) => statement === 'COMMIT')).toHaveLength(1)
+    expect(sql.includes('ROLLBACK')).toBe(true)
+    expect(sql.at(-1)).toBe('SET FOREIGN_KEY_CHECKS = 1')
+    const body = readFileSync(
+      join(dirname(fileURLToPath(import.meta.url)), '../sanitizeConnection.ts'),
+      'utf8',
+    )
+    const transformAt = body.indexOf('transformAndCheck')
+    const packAt = body.lastIndexOf('await pack(')
+    expect(transformAt).toBeGreaterThan(0)
+    expect(packAt).toBeGreaterThan(transformAt)
   })
 
   it('shifts a unique column out of range before placing the new ids', async () => {

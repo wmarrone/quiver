@@ -161,22 +161,12 @@ describe('json path walk', () => {
       { child: [1, 'mixed'], token: 'mixed' },
     ]
     for (const item of rejects) {
-      let message = ''
-      try {
-        walkDocument(
-          { bag: { label: item.child } },
-          'doc',
-          new Set(),
-          mapped,
-          new Set(),
-          'fixture',
-          numeric,
-        )
-      } catch (error) {
-        message = error instanceof Error ? error.message : ''
-      }
-      expect(message).toMatch(/numeric object value fixture\.doc\.bag\.label/)
-      expect(message).not.toContain(item.token)
+      const doc = { bag: { label: item.child } }
+      expect(() =>
+        walkDocument(doc, 'doc', new Set(), mapped, new Set(), 'fixture', numeric),
+      ).not.toThrow()
+      expect(doc.bag).not.toHaveProperty('label')
+      expect(JSON.stringify(doc)).not.toContain(item.token)
     }
     let root = ''
     try {

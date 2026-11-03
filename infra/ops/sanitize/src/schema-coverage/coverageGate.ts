@@ -1,3 +1,4 @@
+import { requireClassB } from '../badValues/classB.js'
 import { logInfo } from '../log.js'
 import type { FakeFormat, MapEntry, WaiverRef } from '../map/mapSchema.js'
 import {
@@ -34,6 +35,10 @@ const FAKE_MIN: Record<FakeFormat, number> = {
 const HELPER = /^_sanitize_/
 
 function fail(message: string): never {
+  if (message.startsWith('unmapped column')) requireClassB('unmapped_column')
+  else if (message.startsWith('map table absent') || message.startsWith('unclassified table')) {
+    requireClassB('unmapped_table')
+  } else requireClassB('structure')
   throw new Error(message)
 }
 

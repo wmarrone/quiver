@@ -1,7 +1,8 @@
 import { dirname, join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
+import { BackupClient, ListRecoveryPointsByResourceCommand } from '@aws-sdk/client-backup'
 import { CloudWatchLogsClient } from '@aws-sdk/client-cloudwatch-logs'
-import { ECSClient } from '@aws-sdk/client-ecs'
+import { ECSClient, StopTaskCommand } from '@aws-sdk/client-ecs'
 import { RDSClient } from '@aws-sdk/client-rds'
 import { S3Client } from '@aws-sdk/client-s3'
 import { SecretsManagerClient } from '@aws-sdk/client-secrets-manager'
@@ -14,6 +15,7 @@ import { LOCAL_WARNING, transformLocal } from './local/transformLocal.js'
 import { fetchPack, fetchS3Client } from './fetch/fetchPack.js'
 import { readTaskIdentity } from './isolate/liveRuns.js'
 import { reapExpiredClones } from './isolate/reaper.js'
+import { listRunTasks } from './isolate/taskMatch.js'
 import { readMysqldumpVersion } from './isolate/preflight.js'
 import { logInfo, logSafeError } from './log.js'
 import { assertLocalHost, isLocalHost } from './localHost.js'
@@ -85,8 +87,10 @@ function stopAfter(argv: readonly string[]): StopAfter | undefined {
   const index = argv.indexOf('--stop-after')
   const value = index === -1 ? undefined : argv[index + 1]
   if (value === undefined) return undefined
-  if (value === 'gate' || value === 'probe' || value === 'coverage') return value
-  throw new Error('--stop-after must be gate, probe, or coverage')
+  if (value === 'gate' || value === 'probe' || value === 'coverage' || value === 'preflight') {
+    return value
+  }
+  throw new Error('--stop-after must be gate, probe, coverage, or preflight')
 }
 
 export async function start(argv: readonly string[]): Promise<void> {
@@ -171,7 +175,7 @@ export async function fetch(argv: readonly string[]): Promise<void> {
 }
 
 const USAGE = `usage: sanitize <command>
-  start [--stop-after gate|probe|coverage]   start the cloud run (operator role)
+  start [--stop-after gate|probe|coverage|preflight]   start the cloud run (operator role)
   run                                        the cloud run itself (inside the task)
   reap                                       delete expired sanitize clones
   fetch --run <id> --purpose <text> --out <dir>   download and verify one pack (operator role)
@@ -200,8 +204,42 @@ function help(): void {
   process.stdout.write(`${USAGE}\n`)
 }
 
+async function recoveryPointCount(
+  backup: BackupClient,
+  clusterArn: string,
+): Promise<number | 'failed'> {
+  try {
+    const listed = await backup.send(
+      new ListRecoveryPointsByResourceCommand({ ResourceArn: clusterArn, MaxResults: 1 }),
+    )
+    const count = listed.RecoveryPoints?.length ?? 0
+    return count > 0 || listed.NextToken !== undefined ? Math.max(count, 1) : 0
+  } catch {
+    return 'failed'
+  }
+}
+
 export async function reap(): Promise<void> {
-  await reapExpiredClones(new RDSClient({ region: 'us-east-2' }))
+  const cluster = process.env.SANITIZE_ECS_CLUSTER
+  const family = process.env.SANITIZE_RUN_FAMILY ?? 'quiver-sanitize'
+  const group = process.env.SANITIZE_AUDIT_LOG_GROUP
+  const ecs = new ECSClient({ region: 'us-east-2' })
+  const backup = new BackupClient({ region: 'us-east-2' })
+  const tasks = cluster ? await listRunTasks(ecs, cluster, family) : 'failed'
+  await reapExpiredClones(new RDSClient({ region: 'us-east-2' }), new Date(), {
+    tasks: group ? tasks : 'failed',
+    audit: group
+      ? createAuditSink({ client: new CloudWatchLogsClient({ region: 'us-east-2' }), group })
+      : undefined,
+    stopTask:
+      cluster === undefined
+        ? undefined
+        : async (taskArn) => {
+            await ecs.send(new StopTaskCommand({ cluster, task: taskArn, reason: 'hard-max' }))
+          },
+    recoveryPoints: (clusterArn) => recoveryPointCount(backup, clusterArn),
+    passId: new Date().toISOString().replace(/[:.]/g, '-'),
+  })
 }
 
 async function openDevConn(host: string): Promise<SqlConn & { close: () => Promise<void> }> {
@@ -234,6 +272,15 @@ function assertRestoreTarget(host: string, argv: readonly string[]): void {
 }
 
 export async function restore(argv: readonly string[]): Promise<void> {
+  if (argv.includes('--print-report')) {
+    await restorePack({
+      packPath: env('SANITIZE_PACK_PATH'),
+      manifestPath: env('SANITIZE_MANIFEST_PATH'),
+      host: '127.0.0.1',
+      printReport: true,
+    })
+    return
+  }
   const verifyOnly = argv.includes('--verify-only')
   const host = env('SANITIZE_RESTORE_HOST')
   if (verifyOnly) {

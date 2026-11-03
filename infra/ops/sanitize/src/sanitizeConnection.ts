@@ -1,4 +1,11 @@
 import { join } from 'node:path'
+import { logCloneShape } from './measure/visibility.js'
+import { runWithLedger } from './badValues/currentLedger.js'
+import { QuarantineLedger } from './badValues/ledger.js'
+import { scanClassB } from './badValues/classBScan.js'
+import { scanBadValues } from './badValues/scan.js'
+import type { EdgeCaseColumn, QuarantineHash } from './badValues/ledger.js'
+import { logInfo } from './log.js'
 import type { Readable } from 'node:stream'
 import type { S3Client } from '@aws-sdk/client-s3'
 import type { LoadedClassification } from './map/loadMap.js'
@@ -50,7 +57,9 @@ export interface SanitizeOpts {
   /** Lazy so `stopAfter: 'coverage'` never reads the secret. */
   getPepper: () => Promise<string>
   populations?: Record<string, number>
-  stopAfter?: 'coverage'
+  stopAfter?: 'coverage' | 'preflight'
+  /** Fixture pin. Production omits it. */
+  addendumPin?: string | null
   sanitizerCommit: string
   clone: { id: string; kind: PackCloneKind }
   mysql: MysqlDumpTarget
@@ -65,6 +74,10 @@ export interface SanitizeResult {
   packKey: string | null
   packSha256: string | null
   orphans?: OrphanTally[]
+  edgeCases?: EdgeCaseColumn[]
+  quarantineHashes?: QuarantineHash[]
+  highShare?: EdgeCaseColumn[]
+  scanMs?: number
 }
 
 export function coverageOf(conn: PipelineConn): CoverageConn {
@@ -154,6 +167,8 @@ async function pack(
     mysql: opts.mysql,
     spawnDump: opts.spawnDump,
     orphans: result.orphans,
+    edgeCases: result.edgeCases,
+    quarantineHashes: result.quarantineHashes,
     ...target,
   })
   result.packKey = name('sql.gz')
@@ -177,12 +192,50 @@ export async function sanitizeConnection(
     determinationPath: opts.determinationPath,
     mysqldumpVersion: opts.mysqldumpVersion,
     source: opts.source,
+    addendumPin: opts.addendumPin,
   })
   coverageGate(schema, loaded.map.entries, loaded.map.safe_table_waivers ?? [])
   const walk = await jsonPathWalk(conn, loaded.map.entries)
   await assertSafeJsonIds(conn, schema, loaded.map.entries)
   result.jsonWalkMs = walk.jsonWalkMs
-  if (opts.stopAfter === 'coverage') return
-  await transformAndCheck(conn, opts, schema, loaded, result)
-  await pack(conn, opts, loaded, result)
+  if (opts.stopAfter === 'coverage') {
+    await logCloneShape(coverageOf(conn)).catch(() => undefined)
+    return
+  }
+  const pepper = await opts.getPepper()
+  const ledger = new QuarantineLedger()
+  const scanned = await runWithLedger(ledger, pepper, () =>
+    scanBadValues({
+      conn: { query: async (sql, params) => (await conn.query(sql, params))[0] },
+      schema,
+      entries: loaded.map.entries,
+      pepper,
+      ledger,
+    }),
+  )
+  result.scanMs = scanned.scanMs
+  logInfo('bad value scan', {
+    phase: 'preflight',
+    scanMs: scanned.scanMs,
+    columns: scanned.columns.length,
+  })
+  await scanClassB(coverageOf(conn), schema, loaded.map.entries)
+  const publish = (): void => {
+    const columns = ledger.columns()
+    result.edgeCases = columns
+    result.quarantineHashes = ledger.hashes()
+    result.highShare = columns.filter((column) => column.high_share)
+  }
+  publish()
+  if (opts.stopAfter === 'preflight') {
+    await logCloneShape(coverageOf(conn)).catch(() => undefined)
+    return
+  }
+  try {
+    await runWithLedger(ledger, pepper, () => transformAndCheck(conn, opts, schema, loaded, result))
+    publish()
+    await pack(conn, opts, loaded, result)
+  } finally {
+    await logCloneShape(coverageOf(conn)).catch(() => undefined)
+  }
 }

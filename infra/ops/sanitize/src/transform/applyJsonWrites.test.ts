@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest'
+import { runWithLedger } from '../badValues/currentLedger.js'
+import { QuarantineLedger } from '../badValues/ledger.js'
 import type { MapEntry } from '../map/mapSchema.js'
 import type { SqlConn } from '../schema-coverage/liveSchema.js'
 import { matchesFakeFormat } from '../smoke/fakeFormatRegex.js'
@@ -186,7 +188,8 @@ describe('json path writes', () => {
     )
     expect(updates).toEqual([text])
     const bad = script([[{ id: '1', doc: '{"n":"not-a-count"}' }]])
-    await expect(
+    const ledger = new QuarantineLedger()
+    await runWithLedger(ledger, 'appendix-test-pepper', () =>
       applyJsonWrites(
         bad.conn,
         rules,
@@ -194,7 +197,14 @@ describe('json path writes', () => {
         new Date('2026-10-28T00:00:00Z'),
         'run',
       ),
-    ).rejects.toThrow(/^numeric object value snap\.primitives\.n$/)
+    )
+    expect(
+      bad.updates.some((value) => typeof value === 'string' && value.includes('not-a-count')),
+    ).toBe(false)
+    const noted = ledger.columns().find((column) => column.action === 'json_key_dropped')
+    expect(noted?.column).toBe('primitives')
+    expect(noted?.rows_affected).toBe(1)
+    expect(JSON.stringify(ledger.columns())).not.toContain('not-a-count')
     const missing = script([[{ id: '1', doc: '{"other":1}' }]])
     await applyJsonWrites(
       missing.conn,
@@ -206,9 +216,9 @@ describe('json path writes', () => {
     expect(missing.updates).toEqual([])
   })
 
-  it('names the table and path when a scrub leaf has the wrong type', async () => {
-    const { conn } = script([[{ id: '4', doc: { description: 99 } }]])
-    const run = applyJsonWrites(
+  it('blanks a scrub leaf that is not text and keeps the key', async () => {
+    const { conn, updates } = script([[{ id: '4', doc: { description: 99 } }]])
+    await applyJsonWrites(
       conn,
       [
         entry({
@@ -222,7 +232,8 @@ describe('json path writes', () => {
       new Date('2026-10-28T00:00:00Z'),
       'run',
     )
-    await expect(run).rejects.toThrow(/^wrong json type cdr_patient_measure\.data\.description$/)
+    expect(updates.join('\n')).toContain('null')
+    expect(updates.join('\n')).not.toContain('99')
   })
 
   it('sets unparseable reference_ids_json to SQL NULL and still rejects other junk', async () => {

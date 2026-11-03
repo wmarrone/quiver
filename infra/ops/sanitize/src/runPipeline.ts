@@ -1,18 +1,26 @@
 import type { Readable } from 'node:stream'
-import { DescribeDBClustersCommand, type RDSClient } from '@aws-sdk/client-rds'
+import {
+  DescribeDBClustersCommand,
+  DescribeDBInstancesCommand,
+  type RDSClient,
+} from '@aws-sdk/client-rds'
 import type { ECSClient } from '@aws-sdk/client-ecs'
 import type { S3Client } from '@aws-sdk/client-s3'
 import type { SecretsManagerClient } from '@aws-sdk/client-secrets-manager'
 import {
   buildRunFinal,
+  buildRunNotice,
+  buildRunQuarantine,
   buildRunStart,
+  splitQuarantine,
   type AuditSink,
   type AuditSmoke,
   type CloneKind,
   type RunOutcome,
   type TeardownResult,
 } from './audit/auditRecord.js'
-import { isolateCluster } from './isolate/cloneCluster.js'
+import { isolateCluster, sourceClusterFromEnv } from './isolate/cloneCluster.js'
+import { startLeaseRenewal } from './isolate/leaseRenewal.js'
 import {
   connectToDescribedEndpoint,
   fetchPepper,
@@ -26,9 +34,9 @@ import { teardownClone } from './isolate/teardown.js'
 import { logInfo, logSafeError } from './log.js'
 import { SmokeFailure } from './smoke/smokeFailure.js'
 import type { DumpSpawn } from './pack/packDump.js'
-import { sanitizeConnection, type PipelineConn } from './sanitizeConnection.js'
+import { sanitizeConnection, type PipelineConn, type SanitizeResult } from './sanitizeConnection.js'
 
-export type StopAfter = 'gate' | 'probe' | 'coverage'
+export type StopAfter = 'gate' | 'probe' | 'coverage' | 'preflight'
 
 export type { PipelineConn } from './sanitizeConnection.js'
 
@@ -45,6 +53,8 @@ export interface RunEnv {
   pepperSecretId: string
   mapPath: string
   determinationPath: string
+  /** Fixture pin. The cloud entry point leaves this unset. */
+  addendumPin?: string | null
   securityGroupId: string
   subnetGroupName: string
   bucket: string
@@ -83,6 +93,9 @@ interface RunState {
   mapVersion: number
   mapSha256: string
   finished: boolean
+  stopRenewal?: () => void
+  edgeCases?: SanitizeResult['edgeCases']
+  quarantineHashes?: SanitizeResult['quarantineHashes']
 }
 
 async function describedCluster(rds: RDSClient, clusterId: string) {
@@ -110,12 +123,16 @@ async function afterConnect(
       mapPath: env.mapPath,
       determinationPath: env.determinationPath,
       mysqldumpVersion: env.mysqldumpVersion,
+      addendumPin: env.addendumPin,
       getPepper: async () => {
         state.pepper = await fetchPepper(env.secrets, env.pepperSecretId)
         return state.pepper
       },
       populations: env.populations,
-      stopAfter: input.stopAfter === 'coverage' ? 'coverage' : undefined,
+      stopAfter:
+        input.stopAfter === 'coverage' || input.stopAfter === 'preflight'
+          ? input.stopAfter
+          : undefined,
       sanitizerCommit: env.sanitizerCommit,
       clone: { id: state.cloneId!, kind: state.cloneKind },
       mysql: { host: conn.host, user: env.dbUser, password, database: env.database },
@@ -130,6 +147,19 @@ async function afterConnect(
     },
     state,
   )
+  for (const column of state.edgeCases ?? []) {
+    if (!column.high_share) continue
+    await env.audit.write(
+      `run/${input.runId}`,
+      buildRunNotice({
+        runId: input.runId,
+        column: `${column.table}.${column.column}`,
+        share: column.share,
+        reason: column.reason_code,
+        pepper: state.pepper,
+      }),
+    )
+  }
 }
 
 function freshState(loaded: { map: { map_version: number }; mapSha256: string }): RunState {
@@ -164,11 +194,30 @@ async function executeRun(
     onCluster: (clusterId) => {
       state.cloneId = clusterId
     },
+    onRestored: (clusterId, arns) => {
+      if (!arns.clusterArn || !arns.instanceArn) return
+      state.stopRenewal = startLeaseRenewal({
+        rds: env.rds,
+        clusterArn: arns.clusterArn,
+        instanceArn: arns.instanceArn,
+        runId: input.runId,
+        cloneId: clusterId,
+      })
+    },
   })
   state.cloneId = isolated.clusterId
+  const described = await describedCluster(env.rds, isolated.clusterId)
+  const source = await describedCluster(env.rds, sourceClusterFromEnv())
+  const instanceId = described.DBClusterMembers?.[0]?.DBInstanceIdentifier ?? ''
+  const instance = await env.rds.send(
+    new DescribeDBInstancesCommand({ DBInstanceIdentifier: instanceId }),
+  )
   const gate = checkProvenance({
-    cluster: await describedCluster(env.rds, isolated.clusterId),
+    cluster: described,
+    instance: instance.DBInstances?.[0] ?? {},
     runId: input.runId,
+    securityGroupId: env.securityGroupId,
+    sourceKmsKeyId: source.KmsKeyId ?? '',
   })
   if (input.stopAfter === 'gate') return
   const password = await rotateMasterPassword(env.rds, gate.clusterId, env.sleep)
@@ -231,6 +280,8 @@ async function finishRun(
   asOf: Date,
   outcome: RunOutcome,
 ): Promise<Cleanup> {
+  state.stopRenewal?.()
+  state.stopRenewal = undefined
   if (state.finished) return { teardownFailed: false, auditFailed: false }
   state.finished = true
   const teardown = await tearDown(env, state)
@@ -246,8 +297,32 @@ async function finishRun(
         packKey: state.packKey,
         packSha256: state.packSha256,
         teardown,
+        quarantineCounts: (state.edgeCases ?? []).map((column) => ({
+          column: `${column.table}.${column.column}`,
+          reason: column.reason_code,
+          rows: column.rows_affected,
+        })),
+        quarantineHashes: splitQuarantine(
+          (state.quarantineHashes ?? []).map((row) => ({
+            table: row.table,
+            column: row.column,
+            reason: row.reason_code,
+            hash: row.hash,
+          })),
+        )[0],
       }),
     )
+    const rest = splitQuarantine(
+      (state.quarantineHashes ?? []).map((row) => ({
+        table: row.table,
+        column: row.column,
+        reason: row.reason_code,
+        hash: row.hash,
+      })),
+    ).slice(1)
+    for (const group of rest) {
+      await env.audit.write(`run/${input.runId}`, buildRunQuarantine(input.runId, group))
+    }
   } catch (error) {
     logInfo('audit write failed', { error: errorName(error) })
     return { teardownFailed: teardown === 'failed', auditFailed: true }
@@ -287,6 +362,7 @@ export async function runPipeline(env: RunEnv, input: RunInput): Promise<void> {
     mapPath: env.mapPath,
     determinationPath: env.determinationPath,
     mysqldumpVersion: env.mysqldumpVersion,
+    addendumPin: env.addendumPin,
   })
   const state = freshState(loaded)
   const stopWatching = watchTerminate(env, input, state, asOf)
