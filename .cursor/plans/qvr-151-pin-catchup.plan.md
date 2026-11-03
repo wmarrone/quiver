@@ -1,0 +1,272 @@
+---
+name: QVR-151 pin catch-up
+overview: "Build plan for QVR-151. One local change. start and the task refuse unless the latest sanitize revision's digest carries the deployed release's tags, the task is the revision that was checked, and the clone's migrations and safe-table columns match the image. The reaper loses run/* and alarms on an untagged clone."
+todos:
+  - id: pin-module
+    content: Shared pin module, deployed-release format, fixture, and constants. No network in unit tests.
+    status: pending
+  - id: start-path
+    content: Wire start, the rollout wait, start.check, stdout refusals, and the exact family:revision RunTask.
+    status: pending
+  - id: task-recheck
+    content: Task re-check, run-id binding, run.check before run.start, and the D1 gate inside the audited block.
+    status: pending
+  - id: schema
+    content: R11 migration set and safe-column stop on both paths, class B, generator, and Dockerfile bake.
+    status: pending
+  - id: reaper
+    content: Duplicate run-id fault and the untagged-clone log line.
+    status: pending
+  - id: terraform
+    content: Parameter, IAM, denies, alarm, R8.7 rows, reaper stream narrowing, ADR 0019.
+    status: pending
+  - id: scripts
+    content: Fix both check scripts and cover them with a stubbed aws.
+    status: pending
+  - id: docs
+    content: Runbook, consumer note, pnpm updocs.
+    status: pending
+isProject: false
+---
+
+# QVR-151 build plan
+
+## Where the card stands
+
+[QVR-151](https://linear.app/arrow-audiology/issue/QVR-151/sanitize-start-refuse-while-the-image-pin-lags-the-deployed-release) is **Planning the Build**, assigned to Mark, labels `human:dev`, `human:plan`, and `Feature`. The spec on the card is the source of truth. It was rewritten after QVR-147 merged (`eb2a76c2`). Bob's round 2 and Blackhat's round 2 are OK with fold-ins, and those fold-ins are already in the description. No question for Mark is open. Q1, Q2, and Q3 are decided.
+
+Related: [QVR-146](https://linear.app/arrow-audiology/issue/QVR-146) owns the CI build, the pin, and the release-workflow writer. [QVR-147](https://linear.app/arrow-audiology/issue/QVR-147) has merged. This change does not edit the signed addendum. Mark's later D1 pin commit must contain the one R11 line the card quotes.
+
+This session does not move the card, open a pull request, or post to Linear. The working tree is the review.
+
+The work lives in `infra/ops/sanitize`, `infra/envs/sanitize`, `infra/envs/prod`, and `infra/envs/test`. It is not a product API feature. The done bar is the card's acceptance criteria, PHI out of logs and audit lines, the runbook and ADR 0019 updated, and `pnpm updocs` for `docs/sanitized-data-operations.md`. Package coverage stays at the existing threshold. Tests follow R10.1 and R10.5 in `docs/dev/engineering-standards.md`: each one fails if the rule is removed, and each refusal has a negative case.
+
+## Decisions this plan makes
+
+The spec left these to the plan. They are choices, recorded so a review can overrule one without rereading the card.
+
+1. **The task reads tags with `ecs:ListTagsForResource`, not `taskWithTags`.** Fargate's metadata v4 paths are the container, `/task`, `/stats`, and `/task/stats`. `taskWithTags` is documented for EC2, where it calls `ListTagsForResource`, and it is not a Fargate path. Family, revision, image, and image id come from `/task`, which needs no IAM. AWS defines `Family`, `Revision`, `Containers[].Image` ("the image for the container"), and `Containers[].ImageID` ("the SHA-256 digest of the image manifest"). The run-id tag is `ListTagsForResource` on the task ARN from that response. The resource is `task/quiver-sanitize/*` with the sanitize-cluster condition. `DescribeTasks` is the worse fit: it cannot be scoped to one task and would be another `Resource: "*"` exception. The reaper's existing `DescribeTasks` grant stays as it is.
+
+2. **Audit lines store a digest, never an image reference.** `assertNoSecret` rejects `@` on every field except `operator_arn`. An ECR reference is `repo@sha256:…`, and the spec also forbids a registry URL on the refusal line. The check compares the full reference in memory (constant repo name, `@sha256:` plus 64 lowercase hex). `run.check`, `start.check`, and stdout record `sha256:` plus 64 hex. A value that fails that shape is the word `malformed`.
+
+3. **There are two `run.check` lines.** The pin check runs before the clone, so it cannot yet know the migration set. That line is written before `run.start`, with migration fields set to the fixed word `unread`. After the clone, `runPipeline` writes a second line on both an allowed and a refused schema check, with the migration head, the name-set outcome, and the safe-column outcome. `finishRun` writes the one `run.final`. A refusal's final carries the same reason code. Audit is append-only, so the second line does not replace the first.
+
+4. **The D1 Should is in this change.** The map is loaded and the run state is built first. The addendum check then runs inside the audited block, still before the clone. `buildRunFinal` requires that map's 64-hex hash, so the check cannot stay buried in `preflight()`, where a throw would discard the map. A mysqldump or map failure stays outside the audited block and writes no line. An addendum failure writes `run.final` failed with reason `addendum_refused` and creates no clone. It does not write `run.check`, because the pin check has not run. A task where only the pin check refuses still writes `run.check` and `run.final`.
+
+5. **The baked commit is recorded and does not refuse.** The reason list has no code for a commit-file mismatch, and the spec makes that comparison a Should. The image build writes the commit to a file. `run.check` records it. `SANITIZE_COMMIT` is not read for this. A mismatch does not fail the run.
+
+6. **The writer function ships here. The workflow call stays on QVR-146.** `steadyWriteDecision` is a pure function with the AC 22 fixture. `release-prod.yml` is not edited. Until QVR-146 calls it, the parameter stays on the failing placeholder and every `start` refuses.
+
+7. **Two Shoulds stay deferred.** Readers do not call `GetParameterHistory`. R2a's grant is `ssm:GetParameter` on the one parameter and nothing else in the parameter store. The Management-account SCP is Mark's, applied by hand, same pattern as QVR-146. Neither is required for the acceptance criteria.
+
+8. **Tag-pinned images split by the spec's two codes.** The image whose last path segment is the tag `bootstrap` is `pin_missing`. Any other tag-pinned image is `pin_unresolved`. A digest that `DescribeImages` does not find is `pin_missing`.
+
+9. **A duplicate run id is its own reaper fact.** Two non-stopped tasks with one run id fault the pass and delete that clone only at the hard cap. At the cap the reaper stops every non-stopped task with that run id, then deletes. The reaper does not reuse `lookup: 'failed'`. That path also deletes a clone whose lease is past its grace, which would let a decoy destroy a clone that still has a running task.
+
+10. **The reaper's family filter uses the same constant.** `SANITIZE_RUN_FAMILY` may be empty or equal `RUN_FAMILY`. Any other value faults the pass, and the reaper does not match clones against that other family.
+
+## What stays on QVR-146
+
+- The release workflow writes the parameter: `deploying` before migrations, `steady` only when `steadyWriteDecision` returns allow. A circuit-breaker rollback writes nothing. The Q12 rollback path uses the same call.
+- The pin job reads only this parameter and imports this card's fixture and pattern.
+- The account-wide test that no task definition under `infra/` carries a secret-looking plaintext environment value. This card's `ecs:DescribeTaskDefinition` exception names that test as its compensating control.
+- The image build copies this card's safe-column document and generates the migration document in the Dockerfile. This card does not add a release workflow.
+- The QVR-146 build role and sanitize release role do not exist yet. This card leaves a deny document they must attach. The contents test fails if a role with either name appears under `infra/` without that deny.
+
+## Order of work
+
+One change, in this order. Tests land with the slice they lock. No new environment variable can skip or weaken a check (R6: the targets and the wait bounds are constants).
+
+### 1. Shared module
+
+New directory `infra/ops/sanitize/src/pin/`.
+
+| File | Responsibility |
+| --- | --- |
+| `targets.ts` | `RUN_FAMILY = 'quiver-sanitize'`, `REAPER_FAMILY = 'quiver-sanitize-reaper'`, `SANITIZE_REPOSITORY = 'quiver-sanitize'`, `DEPLOYED_RELEASE_PARAMETER = 'quiver-prod-deployed-release'`, `BOOTSTRAP_TAG = 'bootstrap'`. `assertConstant(actual, expected)` refuses with `pin_unresolved` when a configured value is present and different. Empty means "use the constant." |
+| `deployedRelease.ts` | The one pattern `^(deploying\|steady) [0-9a-f]{40} v[0-9]{4}\.[0-9]{2}\.[0-9]{2}\.[0-9]+$`. `parseDeployedRelease` returns the state, commit, and tag, or `deployed_unreadable`. |
+| `steadyWrite.ts` | `steadyWriteDecision({ releaseCommit, deployment })`. Allow only when there is exactly one deployment, it is PRIMARY, its rollout is COMPLETED, and that deployment's task definition has `QUIVER_COMMIT_SHA` equal to this run's commit. Anything else, including a rollback onto the previous revision, returns refuse. |
+| `deployedReleaseFixture.ts` | Steady, deploying, placeholder, empty, extra field, extra whitespace, uppercase hex, missing. Imported by this card's tests. QVR-146 imports the same module. |
+| `pinCheck.ts` | Pure `evaluatePin(input) -> { outcome: 'allowed', compared } \| { outcome: 'refused', reason, compared }`. No AWS SDK calls. Callers pass already-fetched values. |
+| `pinClients.ts` | The AWS reads: one `DescribeTaskDefinition` of the family constant (latest ACTIVE), one `GetParameter`, one `DescribeImages` by digest. Per-call timeout 10 seconds. One pass's deadline is 60 seconds, not counting the rollout wait. Access denied and validation errors are not retried. Other errors retry 3 times with backoff, then `lookup_failed`. An unknown digest is `pin_missing`. |
+| `rolloutWait.ts` | Bounds are constants: interval 10 seconds, cap 15 minutes. While the parsed state is `deploying`, sleep and re-read. At the cap, or when the state becomes `steady`, return. The caller then runs `evaluatePin` once more from scratch and uses only that pass. |
+| `imageSchema.ts` | Load and validate the baked migration document and the baked safe-column document. A missing or malformed document is a refusal, not a default. |
+
+`evaluatePin` allows only when all of these hold:
+
+- the described revision is `quiver-sanitize:<digits>`
+- its sanitize container image matches `<path>/quiver-sanitize@sha256:<64 hex>` and is not the bootstrap tag
+- the parameter parsed as `steady`
+- `DescribeImages` on that digest lists both `pinned-<commit>` and the deployed `v*` tag
+
+Otherwise it returns the R5 code. It never treats the task definition's own digest as the published digest. The revision is the one `DescribeTaskDefinition` of the family constant, which is the latest ACTIVE revision. Nothing lists revisions. The task-side call passes the revision and image reference from metadata; a mismatch with the described pin is `image_not_pinned` before the tag check.
+
+### 2. `start`
+
+`start` in `cli.ts` keeps reading the cluster, subnets, security groups, and operator ARN from the environment. The task-definition family, the parameter name, and the repository may only repeat the constants.
+
+`startRun` in `start.ts` becomes:
+
+1. `assertNoLiveRun`
+2. `generateRunId`
+3. Resolve the pin. A `deploying` parameter waits inside `rolloutWait`, then the whole check runs again.
+4. Write one `start.check` on `start/<run id>`, for a refusal and for an allow. A failed write refuses `audit_failed` and does not call `RunTask`.
+5. On allow, `RunTask` the exact `family:revision`, with `quiver:sanitize-run=true`, `quiver:run-id` equal to that same run id, and the existing container environment overrides. The command override for `--stop-after` stays. There is no flag that skips the check.
+
+A refusal calls `logInfo` with the reason code and the compared fields, then throws. `reportCommandFailure` still drops arbitrary error text. The `logInfo` line is what the operator sees. AC 16 drives `main` through that path.
+
+Compared fields on the line and on `start.check`: reason, pinned commit, release tag, digest, deployed commit, deployed tag, family, revision, and the wait duration. Unreadable sides are the word `unreadable`. Format failures are `malformed`.
+
+### 3. The task
+
+`runPipeline` order becomes:
+
+1. Read the mysqldump version and load the map. A failure here stays outside the audited block and writes no audit line.
+2. Build the run state from that map.
+3. Enter the audited `try`.
+4. Run the addendum check. On failure, `finishRun` writes `run.final` failed with `addendum_refused`. No `run.check`, and no clone.
+5. Refuse `pin_unresolved` when the task environment names a family, parameter, or repository other than the constants. The check still reads the family, revision, and image from metadata, and the deployed release from the constant parameter.
+6. Read `/task` and `ListTagsForResource`. Run the shared `evaluatePin`. Do not wait. `deploying` is `api_deploying` immediately.
+7. Refuse `run_id_mismatch` when the `quiver:run-id` tag is missing or differs from `SANITIZE_RUN_ID`.
+8. Write the first `run.check`, with migration fields `unread`. On refusal, `finishRun` writes the one `run.final` with that reason and does not clone.
+9. Write `run.start`, then the existing `executeRun`.
+
+`sanitizeConnection` throws on a schema or safe-column refusal. It writes no audit line and it does not tear a clone down. It takes an optional `onSchemaChecked` callback and calls it after the migration check and the coverage-gate column check have both passed, before the bad-value scan and the dump. The cloud callback writes the allowed second `run.check`. The local path passes no callback. `runPipeline` catches a later throw, including the pre-dump column check, and writes a refused `run.check`. The existing `finally` calls `finishRun`, which writes the one `run.final` and tears the clone down. The local path has no `runPipeline` catch, so the same throw ends the run with no audit line and no pack.
+
+`run.final` gains a `reason` field. Success and the existing failure paths use null. The "start with no final means failed" reader is unchanged. Nothing else writes `run.final`.
+
+`operator_arn` on `run.check` stays the override value. The line adds `operator_arn_source: 'supplied'`. The runbook says the authoritative actor is the CloudTrail `RunTask` event.
+
+The reaper command does not run this check.
+
+Metadata fixture, for the index-pin case: `Image` ends in `@sha256:` plus one 64-hex digest, `ImageID` is `sha256:` plus a different 64-hex digest, `Family` is `quiver-sanitize`, `Revision` is digits. The check allows when the reference and revision match the pin, and `run.check` records the reported image id as `sha256:` plus hex or `malformed`. This is the documented Fargate shape. The first real `run.check` after the first `start` is the live sample. This plan does not start a task.
+
+### 4. Schema match (R11)
+
+Inside `sanitizeConnection`, after the existing config load and before `coverageGate`:
+
+- Read `name` and `timestamp` from `typeorm_migrations`. A missing table, an empty table, a head that is not 13 digits, or a baked document that fails validation throws `schema_mismatch`.
+- Throw unless the set of `name` values equals the baked set and the max timestamp equals the baked head. Equal heads with an extra older-timestamp name still throw. This is the out-of-order case. `scripts/migration-lint.ts` only sorts names, so the head alone is not the check.
+
+`assertLiveColumnsMapped` keeps skipping `safe` tables. A `safe` table cannot list columns, so dropping that skip would fail every real `safe` column as `unmapped_column`. A new check, called from the coverage gate and again immediately before the dump, throws `safe_column_unknown` when a live column on a `safe` table is absent from the baked column set. A column that is in the snapshot passes without a map entry. `coverageGate.test.ts` currently expects an unknown safe column to pass; that test is updated to expect `safe_column_unknown`.
+
+Both codes go into `CLASS_B_STOPS`, with `requireClassB` at each throw. The comment on `classB.ts` stops pointing at a `PLANTED` list. The list test is not the proof. The proof is a real `sanitizeConnection` on a migrated synthetic database, same style as `preflightSmoke.integration.test.ts`, for the migration mismatch, the out-of-order name, the unknown safe column, and the local path.
+
+The generator `infra/ops/sanitize/src/pin/generateImageSchema.ts`:
+
+- Migration document: scan `apps/api/src/migrations/*.ts`. Timestamp is the 13-digit filename prefix. Name is the `name = '…'` property TypeORM stores (the class sets `name`, for example `CdrLineItemDeliveryDates1745645100121`). A file with no such property fails the generator. Head is the max timestamp. A unit test compares this scan to the directory. No database. The image paths are `/opt/sanitize/image-migrations.json`, `/opt/sanitize/image-safe-columns.json`, and `/opt/sanitize/image-commit`.
+- Safe-column document: the script migrates a scratch database from `apps/api/src/migrations`, reads `information_schema` for tables the map classes `safe`, and writes the column names. The scratch database is not the database being sanitized. The file is generated output in the tree. The pull-request job that already runs with `SANITIZE_REAL_SCHEMA=1` regenerates it and fails if the committed file differs.
+
+`@quiver/sanitize` does not depend on the API package, so `turbo prune` drops `apps/api`. The Docker pruner stage generates the migration document while the full `apps/` tree is still present, then copies that JSON forward. The build also copies the committed safe-column document and writes `image-commit` from the build arg, not from an environment variable the task can override. Loading the column document still refuses when the file is missing or malformed. Local `transform` builds its expected column set from a scratch schema on the same MySQL, under a different database name, then compares that set with the database it sanitizes.
+
+`safe_column_unknown` names the table and column in the task log only when both match the closed identifier pattern already used by `log.ts`. The audit line carries the reason code, not the column list.
+
+### 5. Reaper
+
+R12 is IAM and docs only. The reaper already writes `reap/<pass id>` and `buildReapEvent` already rejects run events.
+
+`reap()` compares `SANITIZE_RUN_FAMILY` with `RUN_FAMILY` before it lists tasks. Empty uses the constant. A different value faults the pass.
+
+R13: in `considerClone`, before `matchClone`, if two or more tasks with the same run id are not `STOPPED`, set a duplicate fact on that clone and set the pass fault. `decideReap` deletes that clone only at the hard cap and skips it otherwise, including when its lease is past the grace. At the cap, `applyDecision` stops every non-stopped task with that run id, then deletes. Today it stops only `matched.taskArn`, and `matchClone` returns the first task. Other clones in the pass keep the normal rules. The pass still logs `reap pass failed`, which is the existing alarm. Tag match stays first.
+
+R14: the log is emitted from the `acceptedId` branch that already returns when the name is `quiver-sanitize-*`, the tag list was read, and `quiver:sanitize-clone` is absent. `considerClone` returns before any later log when `acceptedId` returns undefined, so a log added after that call never runs. The line is `logInfo('reap untagged clone', { cloneId })`. It does not fault the pass. The metric filter and its own alarm match the existing reap-failed alarm, on the same task log group, pattern `"reap untagged clone"`. The line has no tag values.
+
+### 6. Terraform and IAM
+
+**Parameter.** `infra/envs/prod` creates an `aws_ssm_parameter` named `quiver-prod-deployed-release`, type `String`, no key. The value is `unset`, which fails the format check. `lifecycle { ignore_changes = [value] }` so a later prod apply does not overwrite a real write. A parity test reads this name and `DEPLOYED_RELEASE_PARAMETER`.
+
+**Who may write.** No new allow on `github-actions-deploy-prod`. That role has administrator access until QVR-137, which is the residual the runbook names. Every other role in the R0 list gets an explicit Deny on `ssm:PutParameter`, `ssm:DeleteParameter`, `ssm:DeleteParameters`, `ssm:LabelParameterVersion`, `ssm:AddTagsToResource`, and `ssm:RemoveTagsFromResource` for that one parameter ARN:
+
+- sanitize operator, job, reaper task, reaper scheduler, execution
+- `github-actions-deploy-test`
+- the deny document QVR-146's two future roles must attach
+
+**Who may read.** `ssm:GetParameter` on that parameter only, for the operator role, the job role, and a small policy document the QVR-146 pin-job role will attach. No `GetParameters`, no `GetParametersByPath`, no writes, no key actions.
+
+**Images and task definitions.** Operator and job: `ecr:DescribeImages` on the `quiver-sanitize` repository only. Operator and job: `ecs:DescribeTaskDefinition` on `*`, with a new R8.7 row. Compensating control: the QVR-146 content test. No pulls, no `BatchGetImage`, no task-definition listing.
+
+**RunTask tags.** `RunSanitizeTask` gains `aws:RequestTag/quiver:sanitize-run` = `true` and `aws:RequestTag/quiver:run-id` present (`Null` = `false`). `TagStartedTask` stays as it is.
+
+**Own-task tags.** Job role: `ecs:ListTagsForResource` on `task/quiver-sanitize/*` with the sanitize-cluster condition. The reaper does not receive the new reads. R15's simulator shows an untagged `RunTask` denied, a tagged `RunTask` allowed, `ListTagsForResource` allowed on a sanitize task and denied on `*`, and the reaper denied `run/*` and allowed `reap/*`. If the simulator shows `ecs:cluster` is not a condition key for `ListTagsForResource`, the resource stays `task/quiver-sanitize/*`. It is not widened to `*`.
+
+**Audit streams.** Operator allow adds `start/*` and keeps `fetch/*`. Reaper `AuditReapWrite` drops `run/*`. Job keeps `run/*` and is the only sanitize role that has it. `STREAM` in `auditRecord.ts` gains `start/<YYYYMMDD>-<8 hex>` with no suffix, and rejects `start/x/y`. `run.check` is a run event. `buildReapEvent` cannot emit it.
+
+**Alarm.** The untagged-clone filter and alarm in `infra/envs/sanitize/alarms.tf`.
+
+**Org trail.** `PutParameter` is a management event. `org-trail-check.sh` already requires management events and fails if RDS is excluded. This change also fails if an advanced selector excludes `ssm.amazonaws.com`. That is the confirmation that a parameter write is recorded. The script does not create a trail.
+
+**R8.7.** One new row: `ecs:DescribeTaskDefinition` on `*` for the operator and job roles. Justification: the API has no resource-level permission for that action. Compensating control: QVR-146's plaintext-environment content test, plus the code reading only the `quiver-sanitize` family. `ListTagsForResource` is resource-scoped, so it is not an exception.
+
+### 7. Scripts
+
+`policy-simulator.sh` uses `#!/usr/bin/env bash`. An empty or unknown `EvalDecision` fails both `is_allowed` and `not_allowed`. The script calls `aws iam get-role` for every role input first and fails if any is missing. It prints `pass` only when every case passed.
+
+`org-trail-check.sh` keeps a POSIX shell if the bash-only syntax is not needed. An empty trail name, an AWS error, or a selector that excludes SSM fails. The early `exit 0` on a missing trail name goes away.
+
+A test puts a stub `aws` on `PATH` and asserts `fail` for an error, an empty decision, and a missing role. That test is what CI runs. The live script still requires the existing role inputs, including the QVR-146 roles, so the recorded run is the first-run step after those roles exist.
+
+### 8. Docs
+
+`docs/sanitized-data-operations.md` and the sentence in `docs/dev/sanitized-data.md` that says a new safe column does not stop a pack:
+
+- `start` compares the deployed-release parameter with the registry tags on the pinned digest. There is no manual pre-run check and no override.
+- Each reason code, including `addendum_refused`, and what clears it: a later release that pins, or a schema that matches the image. A release stuck at `deploying` clears only when a later release writes `steady`. An unpinned addendum clears when the D1 pin commit is in the image.
+- The coverage gate still does not walk a `safe` table. The baked column set is what stops a new column (`safe_column_unknown`). A change that adds no migration and no column is still invisible to both checks.
+- `run.check` is the record of what ran. `start.check` is advisory. `operator_arn` on the run line is the value `start` supplied. CloudTrail's `RunTask` event is the actor.
+- Until QVR-137, an administrator can write the parameter and can write `run/*`. The runbook says so.
+- An untagged `quiver-sanitize-*` cluster raises the alarm. IAM cannot delete it. A person deletes it.
+- The one-time applies below. The first-run record stays a one-time record, not a step repeated at each `start`.
+
+ADR 0019's audit sentence becomes: the reaper task role writes `reap/*` only. `terraformContents.test.ts` asserts the reaper policy does not contain `:log-stream:run/*` and does contain `:log-stream:reap/*`.
+
+Run `pnpm updocs`. The runbook's byte-copy test must pass. Do not add account ids, ARNs, hostnames, or secret names.
+
+Do not edit `determination-addendum-bad-values.md`. Mark's D1 pin commit adds: "Sanitize runs also fail closed on any live column of a `safe` table that is not in the image's build-time column list (QVR-151 R11); this only adds a stop, the map stays v6 and nothing released changes."
+
+## Manual steps
+
+| # | Who | Step | If skipped |
+| --- | --- | --- | --- |
+| 1 | Mark | Apply prod from a clean master checkout so the parameter exists with the failing placeholder. | Readers refuse `deployed_unreadable`. |
+| 2 | Mark | Apply sanitize (IAM, tag conditions, reaper narrowing, alarm) and test (deny on the test deploy role) in the same session, before the QVR-146 apply. | `start` fails `lookup_failed`, or a direct `RunTask` is still untagged. |
+| 3 | Mark, with QVR-146 | The first release workflow writes `deploying`, then `steady`. The image build copies the safe-column document the real-schema job already checks. | Every `start` keeps refusing. That is the intended fail-closed behavior. |
+| 4 | Mark | D1 pin commit includes the R11 line. | Separate from this card. A missing line means R11 needs its own re-sign. |
+| 5 | Mark, exceptional | A release left at `deploying` is cleared by the next successful release. No other repair. | `start` refuses `api_deploying` after the 15-minute wait. |
+
+The SCP Should is not one of these steps. Mark applies it when he applies the QVR-146 SCP, if he wants it.
+
+## Acceptance criteria
+
+| AC | Where it is locked |
+| --- | --- |
+| 1 | `pinCheck` unit cases plus a `cli` stdout case for one refusal |
+| 2 | `startRun` test: the fake client returns one revision from `DescribeTaskDefinition`; `RunTask` receives that `family:revision` and the run id. The test does not list revisions |
+| 3 | Contents test: no skip flag, no env override of the wait bounds; `--stop-after` goes through `evaluatePin` |
+| 4 | Runbook byte-copy test |
+| 5 | Audit builder tests, stream regex test, terraform contents for `start/*`, `reap/*`, and `run/*` |
+| 6 | `runPipeline` test with injected metadata and clients; no clone on `image_not_pinned` or `api_deploying` |
+| 7 | Fixture: rollback commit without `pinned-` refuses; the next fixture's tags allow |
+| 8 | Wait fixture: becomes steady, stays deploying, pin changes during the wait; bounds are constants |
+| 9 | Terraform contents plus the simulator cases |
+| 10 | Review the diff for new account ids, ARNs, hostnames, and secret names |
+| 11 | Stale-but-self-consistent pin refuses `pin_behind_api`; contents test shows the check reads tags and the parameter |
+| 12, 20, 23, 29 | `sanitizeConnection` fixtures, including local and out-of-order names |
+| 13, 14 | `deploying` refuses in `start`; a steady N-1 parameter against an N clone refuses `schema_mismatch` |
+| 15 | Coverage-gate fixture and the check before the dump. The map-column skip for `safe` tables stays. The updated `coverageGate` test expects `safe_column_unknown` |
+| 16 | `cli.test.ts` through `reportCommandFailure` |
+| 17 | A foreign family, parameter, or repository refuses `pin_unresolved` in `start` and in the task |
+| 18 | Shared fixture module, imported by the pin tests and by `steadyWrite` |
+| 19 | Index-pin metadata fixture |
+| 21 | Contents test for the placeholder, `ignore_changes`, and each Deny |
+| 22 | `steadyWrite` fixture: rollback deployment, and a re-run whose commit differs |
+| 24 | Reaper contents test, header comment, ADR sentence |
+| 25 | Task test for a bad run-id tag. Reaper test: two non-stopped tasks with one run id fault the pass, the clone stays while under the hard cap, a lapsed lease does not delete it, and the hard cap stops both tasks |
+| 26, 28 | Stubbed simulator and org-trail script |
+| 27 | Reaper unit test and alarm contents test |
+| 30 | Pipeline test: D1 and pin both refuse writes only `run.final` with `addendum_refused`; pin alone writes `run.check` and `run.final` |
+
+## Edge cases
+
+Each row is one unit test, covered by the AC above: release in progress, circuit-breaker rollback, partial pin, older revision, API rollback that leaves migrations, same commit under a new tag, rollback to a previously pinned commit, malformed parameter, digest missing from the repository, pin moves after the check, decoy task, untagged clone, and a release that starts after `start` allowed.
+
+The residual stays in the runbook and out of the code: a person with administrator access, or a console rollback, can make the parameter disagree with what the API serves. R11 is the schema backstop. A cross-check that the API image itself carries the deployed tag is out of scope.
