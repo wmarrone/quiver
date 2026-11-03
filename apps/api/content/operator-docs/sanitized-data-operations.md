@@ -96,6 +96,16 @@ The command prints a run id. Fill in the first-run record with its four checks, 
 
 The evidence-trail items in the record (selector, log-file validation, retention) are the ones that gate a full `start`. Checks 2 and 3 are filled in afterwards.
 
+### Step 3a, before any writer release
+
+Step 3a comes after step 3 and before step 4. Step 3 is the guarded sanitize apply under Apply once. Step 4 is any release that contains the QVR-146 deployed-release writer. Do this step before that release.
+
+Cut a `v*` release from a commit that contains QVR-151 but not the QVR-146 deployed-release writer. Its normal CI apply creates the deployed-release parameter and the narrow `ssm:PutParameter` grant. There is no laptop or manual apply.
+
+After the release, record three things in the first-run record: the tag and commit, that the parameter reads `unset`, and that the release log's Terraform plan added only the deployed-release parameter and the `put_deployed_release` role policy, plus the normal API rollout.
+
+The release applies with `-auto-approve`, so this check is read from the release log after the apply. If the plan showed anything else, stop and raise it before any QVR-146 writer release.
+
 Mocks and continuous integration do not prove these. Production Aurora is not modified by the apply or by a run.
 
 ## Start a run

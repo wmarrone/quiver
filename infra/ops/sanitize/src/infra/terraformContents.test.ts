@@ -1,5 +1,6 @@
 import { existsSync, readdirSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
+import { EXPECTED_TEST_ENV, prodGrant, testEnvLock } from '../testSetup/tfLockCatalog.js'
 import { read, sanitizeDir, statementBlocks } from '../testSetup/tfText.js'
 
 const root = new URL('../../../../..', import.meta.url)
@@ -413,12 +414,16 @@ describe('deployed release parameter', () => {
   })
 
   it('allows only PutParameter on the prod deploy role', () => {
-    const policy = read('infra/envs/prod/iam_github.tf')
-    const allow = statementBlocks(policy).get('PutDeployedRelease') ?? ''
-    expect(allow).toContain('ssm:PutParameter')
-    expect(allow).not.toContain('ssm:GetParameter')
-    expect(allow).not.toContain('ssm:DeleteParameter')
-    expect(allow).toContain('aws_ssm_parameter.deployed_release.arn')
+    const grant = prodGrant()
+    expect(grant.actions).toEqual(['ssm:PutParameter'])
+    expect(grant.resources).toEqual(['aws_ssm_parameter.deployed_release.arn'])
+    expect(grant.hasWildcard).toBe(false)
+    expect(grant.sids).toEqual(['PutDeployedRelease'])
+    expect(grant.rolePolicies).toEqual([
+      'clinical_measures_backfill_run',
+      'deny_sanitize_clone_tags',
+      'put_deployed_release',
+    ])
   })
 
   it('denies parameter writes on the sanitize roles and the test deploy role', () => {
@@ -461,29 +466,15 @@ describe('deployed release parameter', () => {
     }
   })
 
-  it('locks the test deploy role to the backfill statements and the two denies', () => {
-    const text = read('infra/envs/test/iam_github.tf')
-    const sids = [...text.matchAll(/sid\s*=\s*"([^"]+)"/g)].map((match) => match[1])
-    expect(sids).toEqual([
-      'RunClinicalMeasuresBackfill',
-      'PassBackfillRoles',
-      'DenyCloneTagChange',
-      'DenyDeployedReleaseWrite',
-    ])
-    const deny = statementBlocks(text).get('DenyDeployedReleaseWrite') ?? ''
-    for (const action of [
-      'ssm:PutParameter',
-      'ssm:DeleteParameter',
-      'ssm:DeleteParameters',
-      'ssm:LabelParameterVersion',
-      'ssm:AddTagsToResource',
-      'ssm:RemoveTagsFromResource',
-    ]) {
-      expect(deny, action).toContain(action)
-    }
-    expect(deny).toContain('parameter/quiver-prod-deployed-release')
-    expect(text).not.toContain('image_digest')
-    expect(text).not.toContain('schedule_state')
-    expect(text).not.toContain('quiver-sanitize:')
+  it('locks the test env files, resources, and the deployed-release deny', () => {
+    const lock = testEnvLock()
+    expect(lock.files).toEqual(EXPECTED_TEST_ENV.files)
+    expect(lock.resources).toEqual(EXPECTED_TEST_ENV.resources)
+    expect(lock.sids).toEqual(EXPECTED_TEST_ENV.sids)
+    expect(lock.denyActions).toEqual(EXPECTED_TEST_ENV.denyActions)
+    expect(lock.denyResources).toEqual(EXPECTED_TEST_ENV.denyResources)
+    expect(lock.imageDigestCounts).toEqual(EXPECTED_TEST_ENV.imageDigestCounts)
+    expect(lock.scheduleState).toEqual([])
+    expect(lock.sanitizeFamily).toEqual([])
   })
 })

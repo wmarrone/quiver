@@ -34,6 +34,16 @@ The real-schema test seeds synthetic rows on a freshly migrated schema and empti
 - [ ] The first full run finished its post-sanitize checks with no failure on the rows the migrations insert.
 - [ ] A spot check of the restored pack shows those rows carry no value from production that the classification map is meant to replace.
 
+## Step 3a — deployed-release parameter
+
+Fill this in after step 3, the guarded sanitize apply, and before step 4, any release that contains the QVR-146 deployed-release writer. The release is a normal `v*` CI apply from a commit that contains QVR-151 and not that writer. There is no laptop or manual apply. The release applies with `-auto-approve`, so read the plan from the release log after the apply. If the plan showed anything else, stop and raise it before any QVR-146 writer release.
+
+| Field                                                                                                                        | Value |
+| ---------------------------------------------------------------------------------------------------------------------------- | ----- |
+| Tag and commit                                                                                                               |       |
+| Parameter reads `unset`                                                                                                      |       |
+| Release-log plan was only the deployed-release parameter, the `put_deployed_release` role policy, and the normal API rollout |       |
+
 ## Before the next full start (QVR-147)
 
 The policy simulator and the organization-trail check print their own `pass` or `fail`. Nobody runs them by hand and types the result into this record.

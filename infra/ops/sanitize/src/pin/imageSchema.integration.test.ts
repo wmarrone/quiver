@@ -49,8 +49,7 @@ function asPipeline(conn: Awaited<ReturnType<typeof open>>) {
 }
 
 describe('image schema on a migrated database (QVR-151 R11)', () => {
-  it('matches the committed documents from the local path', async () => {
-    if (!enabled) return
+  it.skipIf(!enabled)('matches the committed documents from the local path', async () => {
     const conn = await connectMysql(target(required('DB_NAME')))
     try {
       await sanitizeConnection(
@@ -76,129 +75,141 @@ describe('image schema on a migrated database (QVR-151 R11)', () => {
     }
   })
 
-  it('refuses an extra migration and a timestamp that moves the head', async () => {
-    if (!enabled) return
-    const conn = await open()
-    try {
-      await conn.beginTransaction()
-      await conn.query('INSERT INTO `typeorm_migrations` (`timestamp`, `name`) VALUES (?, ?)', [
-        1700000000001,
-        'OutOfOrder1700000000001',
-      ])
-      await expect(sanitizeConnection(asPipeline(conn), body(), fresh())).rejects.toThrow(
-        /schema_mismatch/,
-      )
-      await conn.rollback()
-
-      const [headRows] = await conn.query(
-        'SELECT `timestamp`, `name` FROM `typeorm_migrations` ORDER BY `timestamp` DESC LIMIT 1',
-      )
-      const head = (headRows as { timestamp: string; name: string }[])[0]
-      expect(head).toBeDefined()
-      const next = '9'.repeat(13)
-      expect(String(head!.timestamp)).not.toBe(next)
-      await conn.beginTransaction()
-      await conn.query('UPDATE `typeorm_migrations` SET `timestamp` = ? WHERE `name` = ?', [
-        next,
-        head!.name,
-      ])
-      await expect(sanitizeConnection(asPipeline(conn), body(), fresh())).rejects.toThrow(
-        /schema_mismatch/,
-      )
-      await conn.rollback()
-    } finally {
-      await conn.rollback().catch(() => undefined)
-      await conn.end()
-    }
-  })
-
-  it('refuses an unknown safe column before any write on the shared database', async () => {
-    if (!enabled) return
-    const source = required('DB_NAME')
-    const before = await schemaFingerprint(source)
-    await withSchemaCopy(async (scratch) => {
-      const conn = await connectMysql(target(scratch))
+  it.skipIf(!enabled)(
+    'refuses an extra migration and a timestamp that moves the head',
+    async () => {
+      const conn = await open()
       try {
-        await conn.query('ALTER TABLE `org` ADD COLUMN `qvr151_added` varchar(8) NULL')
-        await expect(sanitizeConnection(conn, bodyOn(scratch), fresh())).rejects.toThrow(
-          /safe_column_unknown/,
+        await conn.beginTransaction()
+        await conn.query('INSERT INTO `typeorm_migrations` (`timestamp`, `name`) VALUES (?, ?)', [
+          1700000000001,
+          'OutOfOrder1700000000001',
+        ])
+        await expect(sanitizeConnection(asPipeline(conn), body(), fresh())).rejects.toThrow(
+          /schema_mismatch/,
+        )
+        await conn.rollback()
+
+        const [headRows] = await conn.query(
+          'SELECT `timestamp`, `name` FROM `typeorm_migrations` ORDER BY `timestamp` DESC LIMIT 1',
+        )
+        const head = (headRows as { timestamp: string; name: string }[])[0]
+        expect(head).toBeDefined()
+        const next = '9'.repeat(13)
+        expect(String(head!.timestamp)).not.toBe(next)
+        await conn.beginTransaction()
+        await conn.query('UPDATE `typeorm_migrations` SET `timestamp` = ? WHERE `name` = ?', [
+          next,
+          head!.name,
+        ])
+        await expect(sanitizeConnection(asPipeline(conn), body(), fresh())).rejects.toThrow(
+          /schema_mismatch/,
+        )
+        await conn.rollback()
+      } finally {
+        await conn.rollback().catch(() => undefined)
+        await conn.end()
+      }
+    },
+  )
+
+  it.skipIf(!enabled)(
+    'refuses an unknown safe column before any write on the shared database',
+    async () => {
+      const source = required('DB_NAME')
+      const before = await schemaFingerprint(source)
+      await withSchemaCopy(async (scratch) => {
+        const conn = await connectMysql(target(scratch))
+        try {
+          await conn.query('ALTER TABLE `org` ADD COLUMN `qvr151_added` varchar(8) NULL')
+          await expect(sanitizeConnection(conn, bodyOn(scratch), fresh())).rejects.toThrow(
+            /safe_column_unknown/,
+          )
+        } finally {
+          await conn.close()
+        }
+      })
+      expect(await schemaFingerprint(source)).toEqual(before)
+    },
+  )
+
+  it.skipIf(!enabled)(
+    'refuses a column added after the schema check, without packing or writing the shared database',
+    async () => {
+      const source = required('DB_NAME')
+      const before = await schemaFingerprint(source)
+      let dumped = false
+      await withSchemaCopy(async (scratch) => {
+        const conn = await connectMysql(target(scratch))
+        const runId = `20261028-${Date.now().toString(16).slice(-8)}`
+        try {
+          await expect(
+            sanitizeConnection(
+              conn,
+              {
+                ...bodyOn(scratch, runId),
+                stopAfter: undefined,
+                spawnDump: () => {
+                  dumped = true
+                  return Readable.from(['CREATE TABLE t (id INT);\n'])
+                },
+                onSchemaChecked: async () => {
+                  await conn.query('ALTER TABLE `org` ADD COLUMN `qvr151_added` varchar(8) NULL')
+                },
+              },
+              fresh(),
+            ),
+          ).rejects.toThrow(/safe_column_unknown/)
+          expect(dumped).toBe(false)
+        } finally {
+          await conn.close()
+        }
+      })
+      expect(await schemaFingerprint(source)).toEqual(before)
+    },
+  )
+
+  it.skipIf(!enabled)(
+    'fails when an empty database has no migration table, and the generator matches the commit',
+    async () => {
+      const admin = await mysql.createConnection({
+        host: process.env.DB_HOST ?? '127.0.0.1',
+        port: Number(process.env.DB_PORT ?? '3306'),
+        user: required('DB_USER'),
+        password: process.env.DB_PASSWORD ?? '',
+        multipleStatements: true,
+      })
+      await admin.query('DROP DATABASE IF EXISTS quiver_image_schema_empty')
+      await admin.query('CREATE DATABASE quiver_image_schema_empty')
+      const empty = await mysql.createConnection({
+        host: process.env.DB_HOST ?? '127.0.0.1',
+        port: Number(process.env.DB_PORT ?? '3306'),
+        user: required('DB_USER'),
+        password: process.env.DB_PASSWORD ?? '',
+        database: 'quiver_image_schema_empty',
+      })
+      try {
+        await expect(sanitizeConnection(asPipeline(empty), body(), fresh())).rejects.toThrow(
+          /schema_mismatch/,
         )
       } finally {
-        await conn.close()
+        await empty.end()
+        await admin.query('DROP DATABASE IF EXISTS quiver_image_schema_empty')
+        await admin.end()
       }
-    })
-    expect(await schemaFingerprint(source)).toEqual(before)
-  })
 
-  it('refuses a column added after the schema check, without packing or writing the shared database', async () => {
-    if (!enabled) return
-    const source = required('DB_NAME')
-    const before = await schemaFingerprint(source)
-    let dumped = false
-    await withSchemaCopy(async (scratch) => {
-      const conn = await connectMysql(target(scratch))
-      const runId = `20261028-${Date.now().toString(16).slice(-8)}`
-      try {
-        await expect(
-          sanitizeConnection(
-            conn,
-            {
-              ...bodyOn(scratch, runId),
-              stopAfter: undefined,
-              spawnDump: () => {
-                dumped = true
-                return Readable.from(['CREATE TABLE t (id INT);\n'])
-              },
-              onSchemaChecked: async () => {
-                await conn.query('ALTER TABLE `org` ADD COLUMN `qvr151_added` varchar(8) NULL')
-              },
-            },
-            fresh(),
-          ),
-        ).rejects.toThrow(/safe_column_unknown/)
-        expect(dumped).toBe(false)
-      } finally {
-        await conn.close()
-      }
-    })
-    expect(await schemaFingerprint(source)).toEqual(before)
-  })
-
-  it('fails when an empty database has no migration table, and the generator matches the commit', async () => {
-    if (!enabled) return
-    const admin = await mysql.createConnection({
-      host: process.env.DB_HOST ?? '127.0.0.1',
-      port: Number(process.env.DB_PORT ?? '3306'),
-      user: required('DB_USER'),
-      password: process.env.DB_PASSWORD ?? '',
-      multipleStatements: true,
-    })
-    await admin.query('DROP DATABASE IF EXISTS quiver_image_schema_empty')
-    await admin.query('CREATE DATABASE quiver_image_schema_empty')
-    const empty = await mysql.createConnection({
-      host: process.env.DB_HOST ?? '127.0.0.1',
-      port: Number(process.env.DB_PORT ?? '3306'),
-      user: required('DB_USER'),
-      password: process.env.DB_PASSWORD ?? '',
-      database: 'quiver_image_schema_empty',
-    })
-    try {
-      await expect(sanitizeConnection(asPipeline(empty), body(), fresh())).rejects.toThrow(
-        /schema_mismatch/,
+      const result = spawnSync(
+        'pnpm',
+        ['exec', 'tsx', 'src/pin/generateImageSchema.ts', '--check'],
+        {
+          cwd: fileURLToPath(new URL('../..', import.meta.url)),
+          env: process.env,
+          encoding: 'utf8',
+        },
       )
-    } finally {
-      await empty.end()
-      await admin.query('DROP DATABASE IF EXISTS quiver_image_schema_empty')
-      await admin.end()
-    }
-
-    const result = spawnSync('pnpm', ['exec', 'tsx', 'src/pin/generateImageSchema.ts', '--check'], {
-      cwd: fileURLToPath(new URL('../..', import.meta.url)),
-      env: process.env,
-      encoding: 'utf8',
-    })
-    expect(result.status).toBe(0)
-  })
+      expect(result.status).toBe(0)
+    },
+  )
 })
 
 function target(database: string) {
