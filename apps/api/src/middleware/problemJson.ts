@@ -31,6 +31,32 @@ export function sendInternalProblem(res: Response, title: string): void {
   sendProblem(res, 500, PROBLEM_TYPES.internalError, title)
 }
 
+/**
+ * A problem a service returns instead of writing to `res`. `scopeDenial` is set
+ * when the web app logs `AUTHZ_FORBIDDEN` for this denial; the controller logs it.
+ */
+export type ProblemResult = {
+  kind: 'problem'
+  status: number
+  type: string
+  title: string
+  detail?: string
+  scopeDenial?: true
+}
+
+export function problemResult(
+  status: number,
+  type: string,
+  title: string,
+  detail?: string,
+): ProblemResult {
+  return { kind: 'problem', status, type, title, ...(detail != null ? { detail } : {}) }
+}
+
+export function sendProblemResult(res: Response, problem: ProblemResult): void {
+  sendProblem(res, problem.status, problem.type, problem.title, problem.detail)
+}
+
 export function sendProblem(
   res: Response,
   status: number,

@@ -4,6 +4,8 @@
   "private": true,
   "scripts": {
     "dev": "tsx watch src/index.ts",
+    "dev:assistant-token": "tsx scripts/devAssistantToken.ts",
+    "dev:assistant-local": "tsx scripts/devLocalAssistantMcp.ts",
     "build": "tsc",
     "start": "node dist/index.js",
     "typecheck": "tsc --noEmit",

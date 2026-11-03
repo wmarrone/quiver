@@ -4,12 +4,21 @@ import type { Principal } from '../types/principal'
 
 type Handle = (req: IncomingMessage, res: ServerResponse, next?: (err?: unknown) => void) => void
 
+/**
+ * Writes one `assistant.mcp` row on the outer `POST /mcp` request. The router
+ * fills the grant fields and the home org; the tool passes only its own fields.
+ */
+export type McpToolAuditLog = (details: Record<string, string | number>) => Promise<void>
+
 export type McpToolContext = {
   handle: Handle
   authorization: string
   remoteAddress: string
   input: unknown
   timeoutMs?: number
+  /** Absent when the outer request has no audit writer. */
+  audit?: McpToolAuditLog
+  writeAllowed?: boolean
 }
 
 /** Path after the method in an allowlisted route, such as `GET /api/org-profile`. */
@@ -46,6 +55,8 @@ export type McpToolOutcome =
   | { kind: 'internal' }
   | { kind: 'failed'; body: unknown; principal: Principal; audit?: McpAuditDetails }
   | { kind: 'ok'; body: unknown; principal: Principal; audit?: McpAuditDetails }
+  /** A self-audited tool's finished result. The router writes no row for it. */
+  | { kind: 'result'; body: unknown; isError: boolean }
 
 export type McpTool = {
   name: string
@@ -54,6 +65,8 @@ export type McpTool = {
   failureMessage: string
   inputSchema: z.ZodType
   execute: (ctx: McpToolContext) => Promise<McpToolOutcome>
+  /** `self`: the tool writes its own `assistant.mcp` rows and `recordToolAudit` skips it. */
+  audit?: 'self'
 }
 
 export const CROSS_ORG_DENIED_TOOL_BODY = {

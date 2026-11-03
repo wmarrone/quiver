@@ -1,0 +1,158 @@
+import { randomBytes } from 'node:crypto'
+import { composedWrite } from './composedWrite'
+import type { ComposedGetResult } from './composedGet'
+import {
+  INTERNAL_TOOL_BODY,
+  isRecord,
+  type McpToolContext,
+  type McpToolOutcome,
+} from './mcpToolContract'
+
+export type IwmsWriteOp = 'create' | 'update'
+
+/** A write whose input the tool has already capped and parsed with the route schema. */
+export type PreparedIwmsWrite = {
+  tool: string
+  resource: string
+  writeOp: IwmsWriteOp
+  method: 'POST' | 'PATCH'
+  path: string
+  body: string
+  targetSlug?: string
+  targetPracticeSlug?: string
+}
+
+export type IwmsWriteResult = { body: unknown; isError: boolean }
+
+export type IwmsWriteOutcome = 'ok' | 'denied' | 'invalid' | 'unknown'
+
+/**
+ * The idempotency key a create claimed. `refused` carries the in-progress or
+ * mismatch result. Every call that reaches compose ends in `store` or `release`.
+ */
+export type IwmsWriteIdempotency = {
+  claim: () => Promise<
+    | { kind: 'claimed' }
+    | { kind: 'replay'; result: IwmsWriteResult }
+    | { kind: 'refused'; result: IwmsWriteResult }
+  >
+  store: (result: IwmsWriteResult) => Promise<void>
+  release: () => Promise<void>
+}
+
+/** A 5xx, timeout or throw. The write may have committed, so no route body is returned. */
+export const IWMS_WRITE_OUTCOME_UNKNOWN = {
+  error: 'The change may or may not have been saved. Read the record before trying again.',
+} as const
+
+export function newMcpCallId(): string {
+  return randomBytes(8).toString('hex')
+}
+
+export function writeOutcome(status: number | null): IwmsWriteOutcome {
+  if (status == null) return 'unknown'
+  if (status >= 200 && status < 300) return 'ok'
+  if (status === 401 || status === 403) return 'denied'
+  if (status >= 400 && status < 500) return 'invalid'
+  return 'unknown'
+}
+
+function problemFields(body: unknown, status: number) {
+  if (!isRecord(body)) return { status }
+  return {
+    ...(typeof body.type === 'string' ? { type: body.type } : {}),
+    ...(typeof body.title === 'string' ? { title: body.title } : {}),
+    status: typeof body.status === 'number' ? body.status : status,
+  }
+}
+
+function toolResultFor(
+  outcome: IwmsWriteOutcome,
+  composed: ComposedGetResult | null,
+): IwmsWriteResult {
+  if (composed == null || outcome === 'unknown') {
+    return { body: IWMS_WRITE_OUTCOME_UNKNOWN, isError: true }
+  }
+  if (outcome === 'ok') return { body: { body: composed.body }, isError: false }
+  return {
+    body: { status: composed.status, problem: problemFields(composed.body, composed.status) },
+    isError: true,
+  }
+}
+
+function logLeg(event: string, mcpCallId: string): void {
+  console.error(JSON.stringify({ event, mcpCallId }))
+}
+
+/**
+ * Audit before write. The attempt row must land before compose; if it does
+ * not, nothing is composed. The result row is written for every compose,
+ * including a throw. Neither row holds field values.
+ */
+export async function runIwmsWrite(
+  ctx: McpToolContext,
+  write: PreparedIwmsWrite,
+  idempotency?: IwmsWriteIdempotency,
+): Promise<McpToolOutcome> {
+  const mcpCallId = newMcpCallId()
+  const audit = ctx.audit
+  if (idempotency != null) {
+    const claim = await idempotency.claim()
+    if (claim.kind !== 'claimed') return { kind: 'result', ...claim.result }
+  }
+  const fields = {
+    mcpTool: write.tool,
+    iwmsResource: write.resource,
+    writeOp: write.writeOp,
+    mcpCallId,
+  }
+  const attempt = {
+    ...fields,
+    phase: 'attempt',
+    ...(write.targetSlug != null ? { targetSlug: write.targetSlug } : {}),
+    ...(write.targetPracticeSlug != null ? { targetPracticeSlug: write.targetPracticeSlug } : {}),
+  }
+  if (
+    audit == null ||
+    !(await audit(attempt).then(
+      () => true,
+      () => false,
+    ))
+  ) {
+    await idempotency?.release()
+    return { kind: 'result', body: INTERNAL_TOOL_BODY, isError: true }
+  }
+  let composed: ComposedGetResult | null = null
+  try {
+    composed = await composedWrite({
+      handle: ctx.handle,
+      method: write.method,
+      path: write.path,
+      body: write.body,
+      mcpCallId,
+      authorization: ctx.authorization,
+      remoteAddress: ctx.remoteAddress,
+      ...(ctx.timeoutMs != null ? { timeoutMs: ctx.timeoutMs } : {}),
+    })
+  } catch {
+    composed = null
+  }
+  const status = composed?.status ?? null
+  const outcome = writeOutcome(status)
+  const result = toolResultFor(outcome, composed)
+  try {
+    await audit({ ...fields, phase: 'result', outcome, ...(status != null ? { status } : {}) })
+  } catch {
+    logLeg('assistant_write_result_audit_failed', mcpCallId)
+  }
+  if (idempotency != null) {
+    try {
+      if (outcome === 'ok' || outcome === 'unknown') await idempotency.store(result)
+      else await idempotency.release()
+    } catch {
+      logLeg('assistant_write_idempotency_failed', mcpCallId)
+    }
+  }
+  if (status === 401) return { kind: 'unauthorized' }
+  return { kind: 'result', ...result }
+}

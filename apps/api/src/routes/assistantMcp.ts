@@ -6,7 +6,11 @@ import { getApiPublicBaseUrl, getAssistantOauthRedirectAllowlist } from '../conf
 import type { AssistantBearerAuthenticator } from '../middleware/assistantBearer'
 import { PROBLEM_TYPES, sendProblem } from '../middleware/problemJson'
 import { chargeMcpPost } from '../mcp/mcpRateCharge'
-import { mcpAuditDetailFields, type McpAuditDetails } from '../mcp/mcpToolContract'
+import {
+  mcpAuditDetailFields,
+  type McpAuditDetails,
+  type McpToolAuditLog,
+} from '../mcp/mcpToolContract'
 import { toolResult } from '../mcp/mcpToolResult'
 import {
   CROSS_ORG_DENIED_TOOL_BODY,
@@ -232,17 +236,50 @@ async function recordToolAudit(
   )
 }
 
+/** `assistant.mcp` rows a self-audited tool writes on this outer request. Home org only. */
+function toolAuditLog(req: Request): McpToolAuditLog | undefined {
+  const writer = req.audit
+  const principal = req.principal
+  const authn = principal?.authn?.method === 'assistant_bearer' ? principal.authn : null
+  if (writer == null || principal == null || authn == null) return undefined
+  return (details) =>
+    writer.log(
+      {
+        action: 'assistant.mcp',
+        resourceType: 'assistant_oauth_grant',
+        resourceId: authn.grantId,
+        details: {
+          ...details,
+          authMethod: 'oauth_bearer_assistant',
+          oauthClientId: authn.oauthClientId,
+          grantSlug: authn.grantSlug,
+          effectiveOrgSlug: principal.homeOrgSlug,
+        },
+      },
+      principal,
+    )
+}
+
+function writeAllowed(req: Request): boolean {
+  const authn = req.principal?.authn
+  return authn?.method === 'assistant_bearer' && authn.writeAllowed === true
+}
+
 async function finishTool(
   req: Request,
   id: string | number | null,
-  toolName: string,
+  tool: McpTool,
   outcome: McpToolOutcome,
 ): Promise<RpcOutcome> {
+  const toolName = tool.name
   if (outcome.kind === 'unauthorized') return { kind: 'unauthorized' }
+  if (outcome.kind === 'result') {
+    return { kind: 'reply', body: toolResult(id, outcome.body, outcome.isError) }
+  }
   if (outcome.kind === 'invalid') {
     return { kind: 'reply', body: toolResult(id, { error: outcome.detail }, true) }
   }
-  if (outcome.kind === 'internal') {
+  if (outcome.kind === 'internal' || tool.audit === 'self') {
     return { kind: 'reply', body: toolResult(id, INTERNAL_TOOL_BODY, true) }
   }
   if (outcome.kind === 'denied') {
@@ -320,6 +357,8 @@ async function handleMessage(
       authorization,
       remoteAddress: clientIpFromRequest(req),
       input: toolArguments(message),
+      writeAllowed: writeAllowed(req),
+      ...(tool.audit === 'self' ? { audit: toolAuditLog(req) } : {}),
     })
   } catch {
     return {
@@ -327,7 +366,7 @@ async function handleMessage(
       body: toolResult(id, { error: tool.failureMessage }, true),
     }
   }
-  return finishTool(req, id, tool.name, outcome)
+  return finishTool(req, id, tool, outcome)
 }
 
 function orgHeaderPresent(req: Request): boolean {

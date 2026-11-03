@@ -3,7 +3,11 @@ import { IncomingMessage, ServerResponse } from 'node:http'
 import type { Socket } from 'node:net'
 import type { Request } from 'express'
 
-const composed = new WeakSet<object>()
+export type ComposedMethod = 'GET' | 'POST' | 'PATCH'
+
+type ComposedMarker = { mcpCallId: string | null }
+
+const composed = new WeakMap<object, ComposedMarker>()
 
 class CaptureSocket extends Duplex {
   remoteAddress: string
@@ -25,6 +29,11 @@ export function isComposedRequest(req: object): boolean {
   return composed.has(req)
 }
 
+/** The tool call id for a composed request. Never read from a header. */
+export function composedMcpCallId(req: object): string | null {
+  return composed.get(req)?.mcpCallId ?? null
+}
+
 export type ComposedCall = {
   req: IncomingMessage & Request
   res: ServerResponse
@@ -32,18 +41,22 @@ export type ComposedCall = {
 }
 
 /**
- * In-process request for one allowlisted GET. The WeakSet is private:
- * `via: mcp` is set only for requests this function builds.
+ * In-process request for one allowlisted route. The WeakMap is private:
+ * `via: mcp` and `mcpCallId` are set only for requests this function builds.
+ * A body is pushed into the request stream so the app's `express.json()` parses it.
  */
 export function createComposedRequest(options: {
   url: string
   authorization: string
   remoteAddress: string
   xOrgContext?: string
+  method?: ComposedMethod
+  body?: string
+  mcpCallId?: string
 }): ComposedCall {
   const socket = new CaptureSocket(options.remoteAddress)
   const req = new IncomingMessage(socket as unknown as Socket) as IncomingMessage & Request
-  req.method = 'GET'
+  req.method = options.method ?? 'GET'
   req.url = options.url
   req.headers = {
     authorization: options.authorization,
@@ -53,7 +66,14 @@ export function createComposedRequest(options: {
   if (options.xOrgContext != null && options.xOrgContext.length > 0) {
     req.headers['x-org-context'] = options.xOrgContext
   }
-  composed.add(req)
+  if (options.body != null) {
+    const bytes = Buffer.from(options.body, 'utf8')
+    req.headers['content-type'] = 'application/json'
+    req.headers['content-length'] = String(bytes.length)
+    req.push(bytes)
+    req.push(null)
+  }
+  composed.set(req, { mcpCallId: options.mcpCallId ?? null })
   const res = new ServerResponse(req)
   const chunks: Buffer[] = []
   const done = new Promise<{ status: number; body: unknown }>((resolve) => {

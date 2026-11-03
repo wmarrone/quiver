@@ -5,6 +5,7 @@ import { getAuthSystemAuditOrgId } from '../config/env'
 import { User } from '../entities/User'
 import { isComposedRequest } from '../mcp/composeRequest'
 import { isAssistantBearerReadRoute } from '../mcp/assistantBearerRoutes'
+import { isAssistantBearerWriteRoute } from '../mcp/assistantBearerWriteRoutes'
 import {
   accessTokenBinding,
   type AssistantGrantService,
@@ -19,6 +20,7 @@ import {
 import {
   AccessTokenVerificationError,
   type CognitoAccessTokenVerifier,
+  type VerifiedAssistantAccessToken,
 } from '../services/cognito/CognitoAccessTokenVerifier'
 import type { Principal } from '../types/principal'
 import { clientIpFromRequest } from '../util/request'
@@ -27,7 +29,7 @@ import { PROBLEM_TYPES, sendProblem } from './problemJson'
 export type BearerSurface = 'read' | 'mcp'
 
 export type BearerAuditEvent = {
-  action: 'LOGIN_FAILURE' | 'assistant.api'
+  action: 'LOGIN_FAILURE' | 'assistant.api' | 'AUTHZ_FORBIDDEN'
   actorUserId: number | null
   actorOrgId: number
   resourceId: number
@@ -41,6 +43,8 @@ export type AssistantBearerDeps = {
   grants: AssistantGrantService
   oauthClientId: string
   flagOn: () => Promise<boolean>
+  /** `platform.assistant_mcp_write`. Absent or throwing means off. */
+  writeOn?: () => Promise<boolean>
   limiter: AssistantLimiter
   audit: (req: Request, event: BearerAuditEvent) => Promise<void>
   /** Resource metadata URL placed on MCP 401 responses. */
@@ -53,6 +57,23 @@ function bearerToken(req: Request): string | null {
   const match = /^Bearer\s+(\S+)/i.exec(header)
   const token = match?.[1]
   return token != null && token.length > 0 ? token : null
+}
+
+export type WriteGate = 'allowlist' | 'setting' | 'token' | 'grant' | 'audit'
+
+export const ASSISTANT_WRITE_SCOPE = 'quiver/api.write'
+
+function tokenHasWrite(verified: VerifiedAssistantAccessToken): boolean {
+  return verified.scope.split(' ').includes(ASSISTANT_WRITE_SCOPE)
+}
+
+/** The live grant's consent level. A row without `scopeLevel` is read only. */
+function grantAllowsWrite(grant: object): boolean {
+  return 'scopeLevel' in grant && grant.scopeLevel === 'read_write'
+}
+
+function auditWorks(req: Request): boolean {
+  return req.audit != null && typeof req.audit.log === 'function'
 }
 
 function wwwAuthenticate(res: Response, url: string, surface: BearerSurface): void {
@@ -86,7 +107,8 @@ export class AssistantBearerAuthenticator {
         return
       }
     }
-    if (options.surface === 'read' && !isAssistantBearerReadRoute(req, composed)) {
+    const write = composed && req.method !== 'GET'
+    if (options.surface === 'read' && !write && !isAssistantBearerReadRoute(req, composed)) {
       wwwAuthenticate(res, this.deps.resourceMetadataUrl, options.surface)
       sendProblem(
         res,
@@ -165,7 +187,15 @@ export class AssistantBearerAuthenticator {
       await deny('user_deactivated', user.id, user.orgId, 0)
       return
     }
-    const grant = await this.deps.grants.findForUser(user.id, this.deps.oauthClientId)
+    let grant: Awaited<ReturnType<AssistantGrantService['findForUser']>>
+    try {
+      grant = await this.deps.grants.findForUser(user.id, this.deps.oauthClientId)
+    } catch (e) {
+      if (!write) throw e
+      const gate = (await this.writeMissBeforeGrant(req, verified)) ?? 'grant'
+      await this.refuseWrite(req, res, gate, user.id, user.orgId, 0, null)
+      return
+    }
     if (grant == null || grant.status !== 'active') {
       await deny('grant_revoked', user.id, user.orgId, grant?.id ?? 0)
       return
@@ -190,8 +220,21 @@ export class AssistantBearerAuthenticator {
       grantSlug: grant.slug,
       oauthClientId: this.deps.oauthClientId,
       via: composed ? 'mcp' : 'direct',
+      ...(options.surface === 'mcp'
+        ? { writeAllowed: await this.writeAllowedForMcp(verified, grant) }
+        : {}),
     }
     principal.actingAsUserId = null
+    if (write) {
+      const gate =
+        (await this.writeMissBeforeGrant(req, verified)) ??
+        (grantAllowsWrite(grant) ? null : 'grant') ??
+        (auditWorks(req) ? null : 'audit')
+      if (gate != null) {
+        await this.refuseWrite(req, res, gate, user.id, user.orgId, grant.id, principal)
+        return
+      }
+    }
     req.principal = principal
     if (options.surface === 'read' && !composed) {
       await this.deps.audit(req, {
@@ -208,6 +251,58 @@ export class AssistantBearerAuthenticator {
       })
     }
     next()
+  }
+
+  /** The first write gate that misses before the grant is consulted. */
+  private async writeMissBeforeGrant(
+    req: Request,
+    verified: VerifiedAssistantAccessToken,
+  ): Promise<WriteGate | null> {
+    if (!isAssistantBearerWriteRoute(req, true)) return 'allowlist'
+    if (!(await this.writeSettingOn())) return 'setting'
+    if (!tokenHasWrite(verified)) return 'token'
+    return null
+  }
+
+  private async writeSettingOn(): Promise<boolean> {
+    if (this.deps.writeOn == null) return false
+    try {
+      return (await this.deps.writeOn()) === true
+    } catch {
+      return false
+    }
+  }
+
+  private async writeAllowedForMcp(
+    verified: VerifiedAssistantAccessToken,
+    grant: object,
+  ): Promise<boolean> {
+    return tokenHasWrite(verified) && grantAllowsWrite(grant) && (await this.writeSettingOn())
+  }
+
+  /** 403 for a composed write. The row names one gate and carries no values. */
+  private async refuseWrite(
+    req: Request,
+    res: Response,
+    gate: WriteGate,
+    actorUserId: number,
+    actorOrgId: number,
+    grantId: number,
+    principal: Principal | null,
+  ): Promise<void> {
+    try {
+      await this.deps.audit(req, {
+        action: 'AUTHZ_FORBIDDEN',
+        actorUserId,
+        actorOrgId,
+        resourceId: grantId,
+        principal,
+        details: { via: 'assistant_bearer', reason: 'write_not_permitted', gate },
+      })
+    } catch {
+      console.error(JSON.stringify({ event: 'assistant_write_refusal_audit_failed', gate }))
+    }
+    sendProblem(res, 403, PROBLEM_TYPES.forbidden, 'Write not permitted')
   }
 
   private async auditDenial(

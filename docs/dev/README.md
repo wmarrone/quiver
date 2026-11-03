@@ -61,6 +61,12 @@ clinic may be routine for the next, so a low fill rate is never a reason to drop
 vendor ask. And a field absent from our own projection is a Quiver gap, not a vendor gap; the two
 must stay visibly separate or the ask loses credibility.
 
+## Local tooling
+
+| Document                                                         | What it covers                                                             |
+| ---------------------------------------------------------------- | -------------------------------------------------------------------------- |
+| [assistant-mcp-local-testing.md](assistant-mcp-local-testing.md) | Running a local assistant MCP server and calling its tools from PowerShell |
+
 ## Conventions
 
 **These are live open-findings documents.** A finding verified as remediated is **deleted**, not struck through. The historical record lives in git:

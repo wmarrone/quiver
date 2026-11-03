@@ -78,7 +78,10 @@ import { TypeOrmNoahEsStore } from './services/noahEs/noahEsStore'
 import { runNoahEsEventPass } from './services/noahEs/noahEsEventDrain'
 import { isAcceptingNewIngest } from './services/cdr/ingestRunRegistry'
 import { getApiIngestLeaseHolder } from './services/cdr/orgIngestLease'
-import { loadCognitoAppClientCredentials } from './services/auth/loadCognitoAppClient'
+import {
+  loadCognitoAppClientCredentials,
+  type CognitoAppClientCredentials,
+} from './services/auth/loadCognitoAppClient'
 import {
   assistantClientIdFrom,
   loadCognitoAssistantAppClientCredentials,
@@ -128,6 +131,8 @@ export type CreateAppOptions = {
     accessVerifier?: CognitoAccessTokenVerifier
     /** Assistant ID tokens use the assistant client as audience, not the SPA client. */
     assistantIdVerifier?: CognitoIdTokenVerifier
+    /** When set, this process uses these assistant credentials instead of the loaded Cognito client. */
+    assistantCredentials?: CognitoAppClientCredentials
   }
   /** Optional override for tests; otherwise constructed from AWS default credential chain. */
   documentStorage?: ReturnType<typeof createDocumentStorageService>
@@ -157,7 +162,12 @@ export async function createApp(
   const envName = getEnvName()
   const { sessionSecret, stateSigningSecret } = await resolveSessionMaterial(secrets, envName)
   const cognitoAppClient = await loadCognitoAppClientCredentials(secrets, envName)
-  const assistantCredentials = await loadCognitoAssistantAppClientCredentials(secrets, envName)
+  const loadedAssistantCredentials = await loadCognitoAssistantAppClientCredentials(
+    secrets,
+    envName,
+  )
+  const assistantCredentials =
+    opts.cognitoTestOverrides?.assistantCredentials ?? loadedAssistantCredentials
   const assistantClientId = assistantClientIdFrom(assistantCredentials)
   const idTokenVerifier =
     opts.cognitoTestOverrides?.idTokenVerifier ??

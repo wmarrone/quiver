@@ -1,11 +1,7 @@
 import type { Request, RequestHandler, Response } from 'express'
 import type { DataSource } from 'typeorm'
 import { In } from 'typeorm'
-import {
-  createLocationTagRequestSchema,
-  patchLocationTagRequestSchema,
-  type LocationTagResponse,
-} from '@quiver/types'
+import { createLocationTagRequestSchema, patchLocationTagRequestSchema } from '@quiver/types'
 import { LocationTag } from '../entities/LocationTag'
 import { LocationTagAssignment } from '../entities/LocationTagAssignment'
 import { PROBLEM_TYPES, sendProblem } from '../middleware/problemJson'
@@ -14,37 +10,18 @@ import {
   resolveOpsWriteTarget,
 } from '../services/operational/opsScopeWriteTarget'
 import { resolveOpsScopeOrgIds } from '../services/operational/resolveOpsScope'
+import { assertUnrestrictedNonclinical } from '../services/authz/resolveNonclinicalScope'
 import {
-  assertNonclinicalAccess,
-  assertUnrestrictedNonclinical,
-} from '../services/authz/resolveNonclinicalScope'
+  getLocationTag,
+  listLocationTags,
+  locationTagToResponse,
+} from '../services/iwmsReads/locationTags'
 import type { Principal } from '../types/principal'
 import { isMysqlDuplicateKeyError } from '../util/mysqlErrors'
 import { parseBoolQuery } from '../util/requestQuery'
 import { requireSlugParam } from '../util/resourceSlug'
 import { parseBody } from '../util/zodBody'
-
-function locationTagToResponse(
-  row: LocationTag,
-  ownerOrgSlug: string,
-  ownerName: string,
-  ownerEhrSystem: number | null,
-  ownerEhrPracticeId: string | null,
-): LocationTagResponse {
-  return {
-    id: row.id,
-    slug: row.slug,
-    orgId: row.orgId,
-    ownerOrgSlug,
-    ownerName,
-    ownerEhrSystem,
-    ownerEhrPracticeId,
-    name: row.name,
-    deactivatedAt: row.deactivatedAt != null ? row.deactivatedAt.toISOString() : null,
-    createdAt: row.createdAt.toISOString(),
-    updatedAt: row.updatedAt.toISOString(),
-  }
-}
+import { sendIwmsRead } from './sendIwmsRead'
 
 export function createLocationTagController(dataSource: DataSource): {
   list: RequestHandler
@@ -59,36 +36,10 @@ export function createLocationTagController(dataSource: DataSource): {
       if (p == null) {
         return
       }
-      if (!(await assertNonclinicalAccess(p.nonclinicalScope, res, { req, principal: p }))) {
-        return
-      }
-      const includeDeactivated = parseBoolQuery(req.query.includeDeactivated)
-      const scopeOrgIds = await resolveOpsScopeOrgIds(dataSource, p.effectiveOrgId)
-      const qb = dataSource
-        .getRepository(LocationTag)
-        .createQueryBuilder('t')
-        .where('t.orgId IN (:...orgIds)', { orgIds: scopeOrgIds })
-        .orderBy('t.name', 'ASC')
-      if (!includeDeactivated) {
-        qb.andWhere('t.deactivatedAt IS NULL')
-      }
-      const rows = await qb.getMany()
-      const ownerLabels = await loadOrgOwnerLabels(
-        dataSource,
-        rows.map((r) => r.orgId),
-      )
-      res.json(
-        rows.map((row) => {
-          const owner = ownerLabels.get(row.orgId)
-          return locationTagToResponse(
-            row,
-            owner?.slug ?? '',
-            owner?.name ?? '',
-            owner?.ehrSystem ?? null,
-            owner?.ehrPracticeId ?? null,
-          )
-        }),
-      )
+      const result = await listLocationTags(dataSource, p, {
+        includeDeactivated: parseBoolQuery(req.query.includeDeactivated),
+      })
+      await sendIwmsRead(req, res, p, result)
     },
 
     get: async (req: Request, res: Response) => {
@@ -96,35 +47,11 @@ export function createLocationTagController(dataSource: DataSource): {
       if (p == null) {
         return
       }
-      if (!(await assertNonclinicalAccess(p.nonclinicalScope, res, { req, principal: p }))) {
-        return
-      }
-      const slugParsed = requireSlugParam(req, res, 'Location tag', 'format-or-missing')
-      if (slugParsed == null) return
-      const includeDeactivated = parseBoolQuery(req.query.includeDeactivated)
-      const scopeOrgIds = await resolveOpsScopeOrgIds(dataSource, p.effectiveOrgId)
-      const row = await dataSource.getRepository(LocationTag).findOne({
-        where: { slug: slugParsed, orgId: In(scopeOrgIds) },
+      const result = await getLocationTag(dataSource, p, {
+        slug: req.params['slug'],
+        includeDeactivated: parseBoolQuery(req.query.includeDeactivated),
       })
-      if (row == null) {
-        sendProblem(res, 404, PROBLEM_TYPES.notFound, 'Not found', 'Location tag not found')
-        return
-      }
-      if (!includeDeactivated && row.deactivatedAt != null) {
-        sendProblem(res, 404, PROBLEM_TYPES.notFound, 'Not found', 'Location tag not found')
-        return
-      }
-      const ownerLabels = await loadOrgOwnerLabels(dataSource, [row.orgId])
-      const owner = ownerLabels.get(row.orgId)
-      res.json(
-        locationTagToResponse(
-          row,
-          owner?.slug ?? '',
-          owner?.name ?? '',
-          owner?.ehrSystem ?? null,
-          owner?.ehrPracticeId ?? null,
-        ),
-      )
+      await sendIwmsRead(req, res, p, result)
     },
 
     create: async (req: Request, res: Response) => {
@@ -132,9 +59,7 @@ export function createLocationTagController(dataSource: DataSource): {
       if (p == null) {
         return
       }
-      if (
-        !(await assertUnrestrictedNonclinical(p.nonclinicalScope, res, { req, principal: p }))
-      ) {
+      if (!(await assertUnrestrictedNonclinical(p.nonclinicalScope, res, { req, principal: p }))) {
         return
       }
       const parsed = parseBody(req.body, createLocationTagRequestSchema)
@@ -199,15 +124,17 @@ export function createLocationTagController(dataSource: DataSource): {
           p,
         )
       }
-      res.status(201).json(
-        locationTagToResponse(
-          saved,
-          target.ownerOrgSlug,
-          target.ownerName,
-          target.ownerEhrSystem,
-          target.ownerEhrPracticeId,
-        ),
-      )
+      res
+        .status(201)
+        .json(
+          locationTagToResponse(
+            saved,
+            target.ownerOrgSlug,
+            target.ownerName,
+            target.ownerEhrSystem,
+            target.ownerEhrPracticeId,
+          ),
+        )
     },
 
     update: async (req: Request, res: Response) => {
@@ -215,9 +142,7 @@ export function createLocationTagController(dataSource: DataSource): {
       if (p == null) {
         return
       }
-      if (
-        !(await assertUnrestrictedNonclinical(p.nonclinicalScope, res, { req, principal: p }))
-      ) {
+      if (!(await assertUnrestrictedNonclinical(p.nonclinicalScope, res, { req, principal: p }))) {
         return
       }
       const slugParsed = requireSlugParam(req, res, 'Location tag', 'format-only')
@@ -299,9 +224,7 @@ export function createLocationTagController(dataSource: DataSource): {
       if (p == null) {
         return
       }
-      if (
-        !(await assertUnrestrictedNonclinical(p.nonclinicalScope, res, { req, principal: p }))
-      ) {
+      if (!(await assertUnrestrictedNonclinical(p.nonclinicalScope, res, { req, principal: p }))) {
         return
       }
       const slugParsed = requireSlugParam(req, res, 'Location tag', 'format-or-missing')

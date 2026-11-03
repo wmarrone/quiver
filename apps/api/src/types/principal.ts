@@ -61,4 +61,6 @@ export type PrincipalAuthn =
       grantSlug: string
       oauthClientId: string
       via: 'direct' | 'mcp'
+      /** Set on `POST /mcp` only. Anything but `true` means no writes. */
+      writeAllowed?: boolean
     }

@@ -1,0 +1,183 @@
+import type { IncomingMessage, ServerResponse } from 'node:http'
+import request from 'supertest'
+import type { Express } from 'express'
+import { beforeAll, expect, it, vi } from 'vitest'
+import { generateSlug } from '@quiver/types'
+import { AppDataSource } from '../../../apps/api/src/db/data-source'
+import { AuditLog } from '../../../apps/api/src/entities/AuditLog'
+import { LocationTag } from '../../../apps/api/src/entities/LocationTag'
+import { dispatchComposed } from '../../../apps/api/src/mcp/composedGet'
+import { composedWrite } from '../../../apps/api/src/mcp/composedWrite'
+import { createComposedRequest } from '../../../apps/api/src/mcp/composeRequest'
+import { createIntegrationApp } from '../helpers/createIntegrationApp'
+import {
+  ASSISTANT_REDIRECT_ALLOW,
+  connectAssistant,
+  setAssistantFlag,
+  type ConnectedAssistant,
+} from '../helpers/assistantConnect'
+import { applyIntegrationAuthEnv } from '../helpers/integrationEnv'
+import { seedOrg } from '../seed'
+import { describeDb } from '../setup'
+
+const { exchangeAuthorizationCode, refreshWithRefreshToken, revokeRefreshToken } = vi.hoisted(
+  () => ({
+    exchangeAuthorizationCode: vi.fn(),
+    refreshWithRefreshToken: vi.fn(),
+    revokeRefreshToken: vi.fn(),
+  }),
+)
+
+vi.mock('../../../apps/api/src/services/auth/tokenExchange', async (importOriginal) => {
+  /* eslint-disable @typescript-eslint/consistent-type-imports -- vitest importOriginal typing */
+  const actual =
+    await importOriginal<typeof import('../../../apps/api/src/services/auth/tokenExchange')>()
+  /* eslint-enable @typescript-eslint/consistent-type-imports */
+  return { ...actual, exchangeAuthorizationCode, refreshWithRefreshToken, revokeRefreshToken }
+})
+
+describeDb('integration: assistant write gate', () => {
+  let app: Express
+  let practice!: ConnectedAssistant
+  let practiceOrgId = 0
+  let tagSlug = ''
+
+  const handle = (req: IncomingMessage, res: ServerResponse) => {
+    ;(app as unknown as (a: IncomingMessage, b: ServerResponse, n: () => void) => void)(
+      req,
+      res,
+      () => undefined,
+    )
+  }
+
+  const compose = (method: 'POST' | 'PATCH', path: string, mcpCallId: string) =>
+    composedWrite({
+      handle,
+      method,
+      path,
+      body: JSON.stringify({ name: 'Lease renewal 2027' }),
+      mcpCallId,
+      authorization: `Bearer ${practice.access}`,
+      remoteAddress: '203.0.113.10',
+    })
+
+  async function refusal(mcpCallId: string) {
+    const rows = await AppDataSource.getRepository(AuditLog)
+      .createQueryBuilder('a')
+      .where('a.actorUserId = :id', { id: practice.userId })
+      .andWhere('a.action = :action', { action: 'AUTHZ_FORBIDDEN' })
+      .getMany()
+    return rows.filter((row) => {
+      const assistant = (row.details as { assistant?: { mcpCallId?: string } }).assistant
+      return assistant?.mcpCallId === mcpCallId
+    })
+  }
+
+  async function tagCount() {
+    return AppDataSource.getRepository(LocationTag).count({ where: { orgId: practiceOrgId } })
+  }
+
+  beforeAll(async () => {
+    applyIntegrationAuthEnv()
+    process.env.ASSISTANT_OAUTH_REDIRECT_URIS = ASSISTANT_REDIRECT_ALLOW
+    const sys = await seedOrg(AppDataSource, { name: 'Audit system', type: 0 })
+    process.env.AUTH_SYSTEM_AUDIT_ORG_ID = String(sys.id)
+    await setAssistantFlag(true)
+    const started = await createIntegrationApp(AppDataSource)
+    app = started.app
+    const org = await seedOrg(AppDataSource, { name: 'Write gate practice', type: 2 })
+    practiceOrgId = org.id
+    practice = await connectAssistant(
+      app,
+      started.idTokenSigningKey,
+      { exchangeAuthorizationCode, refreshWithRefreshToken },
+      org.id,
+      `ada@${generateSlug()}.gate.test`,
+    )
+    const tag = await practice.agent.post('/api/location-tags').send({ name: 'Clinic' })
+    expect(tag.status).toBe(201)
+    tagSlug = tag.body.slug as string
+  })
+
+  it('returns 401 before verification for direct Bearer writes', async () => {
+    const before = await tagCount()
+    const bearer = `Bearer ${practice.access}`
+    const post = await request(app)
+      .post('/api/location-tags')
+      .set('Authorization', bearer)
+      .send({ name: 'X' })
+    const patch = await request(app)
+      .patch(`/api/location-tags/${tagSlug}`)
+      .set('Authorization', bearer)
+      .send({ name: 'X' })
+    const del = await request(app)
+      .delete(`/api/location-tags/${tagSlug}`)
+      .set('Authorization', bearer)
+    const scope = await request(app)
+      .post('/api/me/assistant-grant/scope')
+      .set('Authorization', bearer)
+      .send({ level: 'read' })
+    for (const res of [post, patch, del, scope]) expect(res.status).toBe(401)
+    expect(await tagCount()).toBe(before)
+  })
+
+  it('refuses a composed create with the setting gate while the write setting is not wired', async () => {
+    const before = await tagCount()
+    const callId = generateSlug().toLowerCase().padEnd(16, '0').slice(0, 16)
+    const res = await compose('POST', '/api/location-tags', callId)
+    expect(res.status).toBe(403)
+    expect(res.body).toMatchObject({ type: '/problems/forbidden', status: 403 })
+    expect(await tagCount()).toBe(before)
+    const rows = await refusal(callId)
+    expect(rows).toHaveLength(1)
+    expect(rows[0]!.details).toMatchObject({
+      via: 'assistant_bearer',
+      reason: 'write_not_permitted',
+      gate: 'setting',
+      assistant: { via: 'mcp', mcpCallId: callId },
+    })
+    expect(rows[0]!.actorUserId).toBe(practice.userId)
+  })
+
+  it('refuses composed PUT, DELETE and the downgrade route at the allowlist gate', async () => {
+    const before = await tagCount()
+    for (const [method, path] of [
+      ['PUT', `/api/location-tags/${tagSlug}`],
+      ['DELETE', `/api/location-tags/${tagSlug}`],
+      ['POST', '/api/me/assistant-grant/scope'],
+    ] as const) {
+      const callId = generateSlug().toLowerCase().padEnd(16, '0').slice(0, 16)
+      const call = createComposedRequest({
+        url: path,
+        method: 'POST',
+        body: '{"level":"read"}',
+        mcpCallId: callId,
+        authorization: `Bearer ${practice.access}`,
+        remoteAddress: '203.0.113.10',
+      })
+      call.req.method = method
+      const res = await dispatchComposed(handle, call, undefined)
+      expect(res.status, `${method} ${path}`).toBe(403)
+      const rows = await refusal(callId)
+      expect(rows.map((row) => (row.details as { gate: string }).gate)).toEqual(['allowlist'])
+    }
+    expect(await tagCount()).toBe(before)
+    const scopeChanges = await AppDataSource.getRepository(AuditLog).count({
+      where: { actorUserId: practice.userId, action: 'assistant.scope_change' },
+    })
+    expect(scopeChanges).toBe(0)
+    const tag = await AppDataSource.getRepository(LocationTag).findOneByOrFail({ slug: tagSlug })
+    expect(tag.deactivatedAt).toBeNull()
+  })
+
+  it('keeps composed reads working for a read-only grant', async () => {
+    const call = createComposedRequest({
+      url: '/api/location-tags',
+      authorization: `Bearer ${practice.access}`,
+      remoteAddress: '203.0.113.10',
+    })
+    const res = await dispatchComposed(handle, call, undefined)
+    expect(res.status).toBe(200)
+    expect(res.body).toEqual(expect.arrayContaining([expect.objectContaining({ slug: tagSlug })]))
+  })
+})

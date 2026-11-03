@@ -1,19 +1,9 @@
 import type { Request, RequestHandler, Response } from 'express'
-import { In, type DataSource } from 'typeorm'
-import type {
-  CreateDocumentResponse,
-  DocumentHostTypeKey,
-  DocumentResponse,
-  DocumentStatusKey,
-  DocumentTypeKey,
-  FeatureKey,
-} from '@quiver/types'
+import type { DataSource } from 'typeorm'
+import type { CreateDocumentResponse, DocumentHostTypeKey, DocumentTypeKey } from '@quiver/types'
 import {
-  DOCUMENT_HOST_TYPE_BY_CODE,
   DOCUMENT_HOST_TYPE_BY_KEY,
-  DOCUMENT_STATUS_BY_CODE,
   DOCUMENT_STATUS_BY_KEY,
-  DOCUMENT_TYPE_BY_CODE,
   DOCUMENT_TYPE_BY_KEY,
   confirmDocumentRequestSchema,
   createDocumentRequestSchema,
@@ -23,15 +13,8 @@ import {
 } from '@quiver/types'
 import { contentDisposition } from '../http/contentDisposition.js'
 import { Document } from '../entities/Document'
-import { Equipment } from '../entities/Equipment'
-import { Location } from '../entities/Location'
-import { OpsLicense } from '../entities/OpsLicense'
 import { Org } from '../entities/Org'
-import { User } from '../entities/User'
-import { VendorContract } from '../entities/VendorContract'
-import { PROBLEM_TYPES, sendProblem } from '../middleware/problemJson'
-import { FeatureAccessResolver } from '../services/featureAccess/FeatureAccessResolver'
-import { resolveOpsScope, resolveOpsScopeOrgIds } from '../services/operational/resolveOpsScope'
+import { PROBLEM_TYPES, sendProblem, sendProblemResult } from '../middleware/problemJson'
 import {
   assertNonclinicalAccess,
   assertUnrestrictedNonclinical,
@@ -43,6 +26,19 @@ import {
   type DocumentStorageService,
 } from '../services/documents/DocumentStorageService'
 import {
+  documentToResponse,
+  findDocumentInOpsScope,
+  getDocument,
+  hostFeatureProblem,
+  hostTypeKey,
+  isHostFeatureProblem,
+  listDocuments,
+  resolveHost,
+  resolveHostById,
+  statusKey,
+} from '../services/iwmsReads/documents'
+import type { IwmsReadResult } from '../services/iwmsReads/readResult'
+import {
   documentCreateBodyLegacyKeys,
   documentPatchBodyLegacyKeys,
   parseBody,
@@ -51,44 +47,21 @@ import { isMysqlDuplicateKeyError } from '../util/mysqlErrors'
 import { requireSlugParam } from '../util/resourceSlug'
 import { parseBoolQuery } from '../util/requestQuery'
 import type { Principal } from '../types/principal'
+import { sendIwmsRead } from './sendIwmsRead'
 
-export type ResolvedHost = {
-  hostType: DocumentHostTypeKey
-  hostId: number
-  hostSlug: string
-  hostLabel: string
-  orgId: number
-}
-
-function hostFeatureKey(hostType: DocumentHostTypeKey): FeatureKey {
-  return hostType === 'equipment' ? 'operational.equipment.manage' : 'operational.facilities.manage'
-}
-
-const FACILITIES_DOCUMENT_HOST_KEYS: readonly DocumentHostTypeKey[] = [
-  'org',
-  'location',
-  'vendor_contract',
-  'ops_license',
-]
-
-/** Empty array means none. */
-async function allowedDocumentHostTypeCodes(
-  dataSource: DataSource,
-  p: Principal,
-): Promise<number[]> {
-  const resolver = new FeatureAccessResolver(dataSource, p)
-  const codes: number[] = []
-  if (await resolver.isFeatureEnabled('operational.facilities.manage')) {
-    for (const key of FACILITIES_DOCUMENT_HOST_KEYS) {
-      const def = DOCUMENT_HOST_TYPE_BY_KEY.get(key)
-      if (def != null) codes.push(def.code)
-    }
+async function logHostFeatureDenial(req: Request, p: Principal, reason: string): Promise<void> {
+  const audit = req.audit
+  if (audit) {
+    await audit.log(
+      {
+        action: 'AUTHZ_FORBIDDEN',
+        resourceType: 'authorization',
+        resourceId: p.userId,
+        details: { reason },
+      },
+      p,
+    )
   }
-  if (await resolver.isFeatureEnabled('operational.equipment.manage')) {
-    const def = DOCUMENT_HOST_TYPE_BY_KEY.get('equipment')
-    if (def != null) codes.push(def.code)
-  }
-  return codes
 }
 
 async function assertHostFeature(
@@ -98,320 +71,26 @@ async function assertHostFeature(
   req: Request,
   res: Response,
 ): Promise<boolean> {
-  const featureKey = hostFeatureKey(hostType)
-  const resolver = new FeatureAccessResolver(dataSource, p)
-  if (await resolver.isFeatureEnabled(featureKey)) {
+  const denied = await hostFeatureProblem(dataSource, p, hostType)
+  if (denied == null) {
     return true
   }
-  const audit = req.audit
-  if (audit) {
-    await audit.log(
-      {
-        action: 'AUTHZ_FORBIDDEN',
-        resourceType: 'authorization',
-        resourceId: p.userId,
-        details: { reason: `feature_gate:host:${hostType}:${featureKey}` },
-      },
-      p,
-    )
-  }
-  sendProblem(
-    res,
-    403,
-    PROBLEM_TYPES.forbidden,
-    'Access denied',
-    'You do not have access to documents for this record type.',
-  )
+  await logHostFeatureDenial(req, p, denied.featureGateReason)
+  sendProblemResult(res, denied)
   return false
 }
 
-async function resolveHost(
-  dataSource: DataSource,
-  hostType: DocumentHostTypeKey,
-  hostSlug: string,
-  effectiveOrgId: number,
-): Promise<ResolvedHost | null> {
-  const scopeOrgIds = await resolveOpsScopeOrgIds(dataSource, effectiveOrgId)
-  switch (hostType) {
-    case 'org': {
-      // Self org, or a practice in IWMS ops scope (portfolio drill-in).
-      const org = await dataSource.getRepository(Org).findOne({
-        where: { slug: hostSlug, id: In(scopeOrgIds) },
-      })
-      if (org == null || org.deactivatedAt != null) return null
-      return {
-        hostType,
-        hostId: org.id,
-        hostSlug: org.slug,
-        hostLabel: org.name,
-        orgId: org.id,
-      }
-    }
-    case 'location': {
-      const loc = await dataSource.getRepository(Location).findOne({
-        where: { slug: hostSlug, orgId: In(scopeOrgIds) },
-      })
-      if (loc == null || loc.deactivatedAt != null) return null
-      return {
-        hostType,
-        hostId: loc.id,
-        hostSlug: loc.slug,
-        hostLabel: loc.name,
-        orgId: loc.orgId,
-      }
-    }
-    case 'equipment': {
-      const e = await dataSource.getRepository(Equipment).findOne({
-        where: { slug: hostSlug, orgId: In(scopeOrgIds) },
-      })
-      if (e == null || e.deactivatedAt != null) return null
-      const parts = [e.make, e.model].filter((p): p is string => p != null && p.length > 0)
-      const hostLabel = parts.length > 0 ? parts.join(' ') : e.slug
-      return {
-        hostType,
-        hostId: e.id,
-        hostSlug: e.slug,
-        hostLabel,
-        orgId: e.orgId,
-      }
-    }
-    case 'vendor_contract': {
-      const vc = await dataSource.getRepository(VendorContract).findOne({
-        where: { slug: hostSlug, orgId: In(scopeOrgIds) },
-      })
-      if (vc == null || vc.deactivatedAt != null) return null
-      const hostLabel =
-        vc.description != null && vc.description.trim().length > 0
-          ? vc.description.trim().slice(0, 120)
-          : vc.slug
-      return {
-        hostType,
-        hostId: vc.id,
-        hostSlug: vc.slug,
-        hostLabel,
-        orgId: vc.orgId,
-      }
-    }
-    case 'ops_license': {
-      const lic = await dataSource.getRepository(OpsLicense).findOne({
-        where: { slug: hostSlug, orgId: In(scopeOrgIds) },
-      })
-      if (lic == null || lic.deactivatedAt != null) return null
-      const hostLabel =
-        lic.issuingAuthority != null && lic.issuingAuthority.trim().length > 0
-          ? `${lic.issuingAuthority} — ${lic.licenseNumber}`
-          : lic.licenseNumber
-      return {
-        hostType,
-        hostId: lic.id,
-        hostSlug: lic.slug,
-        hostLabel,
-        orgId: lic.orgId,
-      }
-    }
-    default:
-      return null
-  }
-}
-
-async function findDocumentInOpsScope(
-  dataSource: DataSource,
-  slug: string,
-  effectiveOrgId: number,
-): Promise<Document | null> {
-  const scopeOrgIds = await resolveOpsScopeOrgIds(dataSource, effectiveOrgId)
-  return dataSource.getRepository(Document).findOne({
-    where: { slug, orgId: In(scopeOrgIds) },
-  })
-}
-
-async function resolveOwnerPracticeOrgIdForDocuments(
-  dataSource: DataSource,
-  principal: Principal,
-  ownerPracticeSlug: string,
+/** `sendIwmsRead` plus the host feature-gate `AUTHZ_FORBIDDEN` row. */
+async function sendDocumentRead<T>(
+  req: Request,
   res: Response,
-): Promise<number | null> {
-  const scope = await resolveOpsScope(dataSource, principal.effectiveOrgId)
-  if (scope == null) {
-    sendProblem(res, 404, PROBLEM_TYPES.notFound, 'Organization not found')
-    return null
+  p: Principal,
+  result: IwmsReadResult<T>,
+): Promise<void> {
+  if (isHostFeatureProblem(result)) {
+    await logHostFeatureDenial(req, p, result.featureGateReason)
   }
-  if (scope.self.slug === ownerPracticeSlug) {
-    return scope.self.id
-  }
-  const practice = scope.practices.find((p) => p.slug === ownerPracticeSlug)
-  if (practice == null) {
-    sendProblem(res, 404, PROBLEM_TYPES.notFound, `Practice not found: ${ownerPracticeSlug}`)
-    return null
-  }
-  return practice.id
-}
-
-async function resolveHostById(
-  dataSource: DataSource,
-  hostType: DocumentHostTypeKey,
-  hostId: number,
-  orgId: number,
-): Promise<ResolvedHost | null> {
-  switch (hostType) {
-    case 'org': {
-      const org = await dataSource.getRepository(Org).findOne({ where: { id: hostId } })
-      if (org == null || org.id !== orgId) return null
-      return {
-        hostType,
-        hostId: org.id,
-        hostSlug: org.slug,
-        hostLabel: org.name,
-        orgId: org.id,
-      }
-    }
-    case 'location': {
-      const loc = await dataSource.getRepository(Location).findOne({ where: { id: hostId, orgId } })
-      if (loc == null) return null
-      return {
-        hostType,
-        hostId: loc.id,
-        hostSlug: loc.slug,
-        hostLabel: loc.name,
-        orgId: loc.orgId,
-      }
-    }
-    case 'equipment': {
-      const e = await dataSource.getRepository(Equipment).findOne({ where: { id: hostId, orgId } })
-      if (e == null) return null
-      const parts = [e.make, e.model].filter((p): p is string => p != null && p.length > 0)
-      return {
-        hostType,
-        hostId: e.id,
-        hostSlug: e.slug,
-        hostLabel: parts.length > 0 ? parts.join(' ') : e.slug,
-        orgId: e.orgId,
-      }
-    }
-    case 'vendor_contract': {
-      const vc = await dataSource
-        .getRepository(VendorContract)
-        .findOne({ where: { id: hostId, orgId } })
-      if (vc == null) return null
-      return {
-        hostType,
-        hostId: vc.id,
-        hostSlug: vc.slug,
-        hostLabel:
-          vc.description != null && vc.description.trim().length > 0
-            ? vc.description.trim().slice(0, 120)
-            : vc.slug,
-        orgId: vc.orgId,
-      }
-    }
-    case 'ops_license': {
-      const lic = await dataSource
-        .getRepository(OpsLicense)
-        .findOne({ where: { id: hostId, orgId } })
-      if (lic == null) return null
-      return {
-        hostType,
-        hostId: lic.id,
-        hostSlug: lic.slug,
-        hostLabel:
-          lic.issuingAuthority != null && lic.issuingAuthority.trim().length > 0
-            ? `${lic.issuingAuthority} — ${lic.licenseNumber}`
-            : lic.licenseNumber,
-        orgId: lic.orgId,
-      }
-    }
-    default:
-      return null
-  }
-}
-
-function documentTypeKey(code: number): DocumentTypeKey {
-  const def = DOCUMENT_TYPE_BY_CODE.get(code)
-  if (def == null) throw new Error(`Unknown document type code ${code}`)
-  return def.key as DocumentTypeKey
-}
-
-function hostTypeKey(code: number): DocumentHostTypeKey {
-  const def = DOCUMENT_HOST_TYPE_BY_CODE.get(code)
-  if (def == null) throw new Error(`Unknown document host type code ${code}`)
-  return def.key as DocumentHostTypeKey
-}
-
-function statusKey(code: number): DocumentStatusKey {
-  const def = DOCUMENT_STATUS_BY_CODE.get(code)
-  if (def == null) throw new Error(`Unknown document status code ${code}`)
-  return def.key as DocumentStatusKey
-}
-
-function documentToResponse(
-  d: Document,
-  host: ResolvedHost,
-  uploadedByUserSlug: string | null,
-): DocumentResponse {
-  return {
-    id: d.id,
-    slug: d.slug,
-    orgId: d.orgId,
-    hostType: host.hostType,
-    hostSlug: host.hostSlug,
-    hostLabel: host.hostLabel,
-    documentType: documentTypeKey(d.documentType),
-    title: d.title,
-    fileName: d.fileName,
-    contentType: d.contentType,
-    byteSize: d.byteSize != null ? Number(d.byteSize) : null,
-    status: statusKey(d.status),
-    notes: d.notes,
-    uploadedByUserSlug,
-    deactivatedAt: d.deactivatedAt != null ? d.deactivatedAt.toISOString() : null,
-    createdAt: d.createdAt.toISOString(),
-    updatedAt: d.updatedAt.toISOString(),
-  }
-}
-
-async function loadUploaderSlugs(
-  dataSource: DataSource,
-  userIds: number[],
-): Promise<Map<number, string>> {
-  const map = new Map<number, string>()
-  if (userIds.length === 0) return map
-  const users = await dataSource.getRepository(User).find({
-    where: { id: In([...new Set(userIds)]) },
-    select: ['id', 'slug'],
-  })
-  for (const u of users) {
-    map.set(u.id, u.slug)
-  }
-  return map
-}
-
-async function loadHostsForDocuments(
-  dataSource: DataSource,
-  docs: Document[],
-): Promise<Map<string, ResolvedHost>> {
-  const map = new Map<string, ResolvedHost>()
-  const byType = new Map<DocumentHostTypeKey, Set<number>>()
-  for (const d of docs) {
-    const ht = hostTypeKey(d.hostType)
-    let set = byType.get(ht)
-    if (set == null) {
-      set = new Set()
-      byType.set(ht, set)
-    }
-    set.add(d.hostId)
-  }
-  for (const [ht, ids] of byType) {
-    for (const id of ids) {
-      // orgId on document is authoritative for lookup scope
-      const sample = docs.find((d) => hostTypeKey(d.hostType) === ht && d.hostId === id)
-      if (sample == null) continue
-      const host = await resolveHostById(dataSource, ht, id, sample.orgId)
-      if (host != null) {
-        map.set(`${ht}:${id}`, host)
-      }
-    }
-  }
-  return map
+  await sendIwmsRead(req, res, p, result)
 }
 
 function parseDispositionQuery(
@@ -492,162 +171,23 @@ export function createDocumentController(
     list: async (req: Request, res: Response) => {
       const p = req.principal
       if (p == null) return
-      if (!(await assertNonclinicalAccess(p.nonclinicalScope, res, { req, principal: p }))) {
-        return
-      }
-
-      const includeDeactivated = parseBoolQuery(req.query.includeDeactivated)
-      const scope = req.query.scope != null ? String(req.query.scope) : null
-      const hostTypeQ = req.query.hostType != null ? String(req.query.hostType) : null
-      const hostSlugQ = req.query.hostSlug != null ? String(req.query.hostSlug) : null
       const ownerPracticeSlugRaw =
         req.query.ownerPracticeSlug != null ? String(req.query.ownerPracticeSlug).trim() : ''
-      const ownerPracticeSlug = ownerPracticeSlugRaw.length > 0 ? ownerPracticeSlugRaw : null
-
-      let listOrgId = p.effectiveOrgId
-      if (ownerPracticeSlug != null) {
-        const practiceOrgId = await resolveOwnerPracticeOrgIdForDocuments(
-          dataSource,
-          p,
-          ownerPracticeSlug,
-          res,
-        )
-        if (practiceOrgId == null) return
-        listOrgId = practiceOrgId
-      }
-
-      const qb = dataSource
-        .getRepository(Document)
-        .createQueryBuilder('d')
-        .where('d.orgId = :orgId', { orgId: listOrgId })
-        .orderBy('d.updatedAt', 'DESC')
-      if (!includeDeactivated) {
-        qb.andWhere('d.deactivatedAt IS NULL')
-      }
-
-      if (
-        scope === 'org' ||
-        (hostTypeQ == null && hostSlugQ == null) ||
-        ownerPracticeSlug != null
-      ) {
-        // Org-wide registry (self or portfolio practice via ownerPracticeSlug)
-        if (scope === 'org' || ownerPracticeSlug != null) {
-          if (
-            !(await assertUnrestrictedNonclinical(p.nonclinicalScope, res, { req, principal: p }))
-          ) {
-            return
-          }
-        }
-        if (!(await assertHostFeature(dataSource, p, 'org', req, res))) return
-        if (ownerPracticeSlug != null) {
-          const orgHost = DOCUMENT_HOST_TYPE_BY_KEY.get('org')
-          if (orgHost != null) {
-            qb.andWhere('d.hostType = :ht', { ht: orgHost.code })
-            qb.andWhere('d.hostId = :hid', { hid: listOrgId })
-          }
-        } else {
-          const allowed = await allowedDocumentHostTypeCodes(dataSource, p)
-          if (allowed.length === 0) {
-            res.json([])
-            return
-          }
-          qb.andWhere('d.hostType IN (:...allowedHostTypes)', { allowedHostTypes: allowed })
-        }
-      } else {
-        const hostDef = DOCUMENT_HOST_TYPE_BY_KEY.get(hostTypeQ ?? '')
-        if (hostDef == null || hostSlugQ == null || hostSlugQ.length === 0) {
-          sendProblem(
-            res,
-            400,
-            PROBLEM_TYPES.badRequest,
-            'hostType and hostSlug are required (or scope=org)',
-          )
-          return
-        }
-        const hostType = hostDef.key as DocumentHostTypeKey
-        if (!(await assertHostFeature(dataSource, p, hostType, req, res))) return
-        const host = await resolveHost(dataSource, hostType, hostSlugQ, p.effectiveOrgId)
-        if (host == null) {
-          sendProblem(res, 404, PROBLEM_TYPES.notFound, 'Host not found')
-          return
-        }
-        if (
-          !(await hostVisibleInNonclinicalScope(
-            dataSource,
-            p.nonclinicalScope,
-            hostType,
-            host.hostId,
-          ))
-        ) {
-          sendOutOfUnitScopeNotFound(res, 'Host not found')
-          return
-        }
-        qb.andWhere('d.hostType = :ht', { ht: hostDef.code })
-        qb.andWhere('d.hostId = :hid', { hid: host.hostId })
-      }
-
-      const rows = await qb.getMany()
-      const hostMap = await loadHostsForDocuments(dataSource, rows)
-      const uploaderIds = rows
-        .map((r) => r.uploadedByUserId)
-        .filter((id): id is number => id != null)
-      const uploaderMap = await loadUploaderSlugs(dataSource, uploaderIds)
-
-      const out: DocumentResponse[] = []
-      for (const d of rows) {
-        const ht = hostTypeKey(d.hostType)
-        if (!(await hostVisibleInNonclinicalScope(dataSource, p.nonclinicalScope, ht, d.hostId))) {
-          continue
-        }
-        const host = hostMap.get(`${ht}:${d.hostId}`)
-        if (host == null) continue
-        out.push(
-          documentToResponse(
-            d,
-            host,
-            d.uploadedByUserId != null ? (uploaderMap.get(d.uploadedByUserId) ?? null) : null,
-          ),
-        )
-      }
-      res.json(out)
+      const result = await listDocuments(dataSource, p, {
+        includeDeactivated: parseBoolQuery(req.query.includeDeactivated),
+        scope: req.query.scope != null ? String(req.query.scope) : null,
+        hostType: req.query.hostType != null ? String(req.query.hostType) : null,
+        hostSlug: req.query.hostSlug != null ? String(req.query.hostSlug) : null,
+        ownerPracticeSlug: ownerPracticeSlugRaw.length > 0 ? ownerPracticeSlugRaw : null,
+      })
+      await sendDocumentRead(req, res, p, result)
     },
 
     get: async (req: Request, res: Response) => {
       const p = req.principal
       if (p == null) return
-      if (!(await assertNonclinicalAccess(p.nonclinicalScope, res, { req, principal: p }))) {
-        return
-      }
-      const slug = requireSlugParam(req, res, 'Document', 'format-or-missing')
-      if (slug == null) return
-
-      const d = await findDocumentInOpsScope(dataSource, slug, p.effectiveOrgId)
-      if (d == null || d.deactivatedAt != null) {
-        sendProblem(res, 404, PROBLEM_TYPES.notFound, 'Document not found')
-        return
-      }
-      const ht = hostTypeKey(d.hostType)
-      if (!(await assertHostFeature(dataSource, p, ht, req, res))) return
-      if (!(await hostVisibleInNonclinicalScope(dataSource, p.nonclinicalScope, ht, d.hostId))) {
-        sendOutOfUnitScopeNotFound(res, 'Document not found')
-        return
-      }
-      const host = await resolveHostById(dataSource, ht, d.hostId, d.orgId)
-      if (host == null) {
-        sendProblem(res, 404, PROBLEM_TYPES.notFound, 'Document host not found')
-        return
-      }
-      const uploaderMap = await loadUploaderSlugs(
-        dataSource,
-        d.uploadedByUserId != null ? [d.uploadedByUserId] : [],
-      )
-      res.json(
-        documentToResponse(
-          d,
-          host,
-          d.uploadedByUserId != null ? (uploaderMap.get(d.uploadedByUserId) ?? null) : null,
-        ),
-      )
+      const result = await getDocument(dataSource, p, { slug: req.params['slug'] })
+      await sendDocumentRead(req, res, p, result)
     },
 
     create: async (req: Request, res: Response) => {

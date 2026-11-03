@@ -5,8 +5,6 @@ import {
   createOperatingUnitRequestSchema,
   patchOperatingUnitRequestSchema,
   putOperatingUnitMembersRequestSchema,
-  type OperatingUnitKind,
-  type OperatingUnitResponse,
 } from '@quiver/types'
 import { Location } from '../entities/Location'
 import { OperatingUnit } from '../entities/OperatingUnit'
@@ -15,16 +13,16 @@ import { VcpPlanUnit } from '../entities/VcpPlanUnit'
 import { PROBLEM_TYPES, sendProblem } from '../middleware/problemJson'
 import { deleteGrantsForOperatingUnit } from '../services/authz/nonclinicalGrantService'
 import {
+  getOperatingUnit,
+  listOperatingUnits,
+  operatingUnitsToResponses,
+} from '../services/iwmsReads/operatingUnits'
+import {
   loadOrgOwnerLabels,
   resolveOpsWriteTarget,
 } from '../services/operational/opsScopeWriteTarget'
 import { resolveOpsScopeOrgIds } from '../services/operational/resolveOpsScope'
-import {
-  assertNonclinicalAccess,
-  assertUnrestrictedNonclinical,
-  operatingUnitInNonclinicalScope,
-  sendOutOfUnitScopeNotFound,
-} from '../services/authz/resolveNonclinicalScope'
+import { assertUnrestrictedNonclinical } from '../services/authz/resolveNonclinicalScope'
 import type { Principal } from '../types/principal'
 import { isMysqlDuplicateKeyError } from '../util/mysqlErrors'
 import { applyPatchFields } from '../util/patch'
@@ -36,104 +34,16 @@ import {
   deleteGroupMembershipsForGroupUnit,
   deleteGroupMembershipsForLeafUnit,
   isGroupOperatingUnit,
-  loadGroupUnitMembersFor,
   ownerCanHaveOperatingUnit,
   replaceGroupUnitMembers,
 } from '../services/operational/expandOperatingUnit'
+import { sendIwmsRead } from './sendIwmsRead'
 
 class GroupMembershipValidationError extends Error {
   constructor(message: string) {
     super(message)
     this.name = 'GroupMembershipValidationError'
   }
-}
-
-function baseOperatingUnitResponse(
-  row: OperatingUnit,
-  ownerOrgSlug: string,
-  ownerName: string,
-  ownerEhrSystem: number | null,
-  ownerEhrPracticeId: string | null,
-  kind: OperatingUnitKind,
-): OperatingUnitResponse {
-  return {
-    id: row.id,
-    slug: row.slug,
-    orgId: row.orgId,
-    ownerOrgSlug,
-    ownerName,
-    ownerEhrSystem,
-    ownerEhrPracticeId,
-    name: row.name,
-    code: row.code,
-    kind,
-    memberLeafUnits: [],
-    memberLocations: [],
-    deactivatedAt: row.deactivatedAt != null ? row.deactivatedAt.toISOString() : null,
-    createdAt: row.createdAt.toISOString(),
-    updatedAt: row.updatedAt.toISOString(),
-  }
-}
-
-async function operatingUnitsToResponses(
-  dataSource: DataSource,
-  rows: OperatingUnit[],
-): Promise<OperatingUnitResponse[]> {
-  const ownerLabels = await loadOrgOwnerLabels(
-    dataSource,
-    rows.map((r) => r.orgId),
-  )
-  const ownerOrgs =
-    rows.length === 0
-      ? []
-      : await dataSource.getRepository(Org).find({
-          where: { id: In([...new Set(rows.map((r) => r.orgId))]) },
-          select: ['id', 'isPracticeGroup'],
-        })
-  const groupByOrg = new Map(ownerOrgs.map((o) => [o.id, o.isPracticeGroup === true]))
-  const groupUnitIds = rows.filter((r) => groupByOrg.get(r.orgId) === true).map((r) => r.id)
-  const membersByUnit = await loadGroupUnitMembersFor(dataSource, groupUnitIds)
-  const memberOrgIds = [...membersByUnit.values()].flatMap((m) => [
-    ...m.leafUnits.map((u) => u.orgId),
-    ...m.locations.map((l) => l.orgId),
-  ])
-  const memberLabels = await loadOrgOwnerLabels(dataSource, memberOrgIds)
-  const out: OperatingUnitResponse[] = []
-  for (const row of rows) {
-    const owner = ownerLabels.get(row.orgId)
-    const kind: OperatingUnitKind = groupByOrg.get(row.orgId) === true ? 'group' : 'leaf'
-    const base = baseOperatingUnitResponse(
-      row,
-      owner?.slug ?? '',
-      owner?.name ?? '',
-      owner?.ehrSystem ?? null,
-      owner?.ehrPracticeId ?? null,
-      kind,
-    )
-    if (kind === 'group') {
-      const members = membersByUnit.get(row.id) ?? { leafUnits: [], locations: [] }
-      base.memberLeafUnits = members.leafUnits.map((u) => {
-        const o = memberLabels.get(u.orgId)
-        return {
-          slug: u.slug,
-          name: u.name,
-          ownerOrgSlug: o?.slug ?? '',
-          ownerName: o?.name ?? '',
-        }
-      })
-      base.memberLocations = members.locations.map((l) => {
-        const o = memberLabels.get(l.orgId)
-        return {
-          slug: l.slug,
-          name: l.name,
-          ownerOrgSlug: o?.slug ?? '',
-          ownerName: o?.name ?? '',
-        }
-      })
-    }
-    out.push(base)
-  }
-  return out
 }
 
 function sendOperatingUnitDuplicateConflict(res: Response, err: unknown): boolean {
@@ -186,29 +96,10 @@ export function createOperatingUnitController(dataSource: DataSource): {
       if (p == null) {
         return
       }
-      if (!(await assertNonclinicalAccess(p.nonclinicalScope, res, { req, principal: p }))) {
-        return
-      }
-      const includeDeactivated = parseBoolQuery(req.query.includeDeactivated)
-      const scopeOrgIds = await resolveOpsScopeOrgIds(dataSource, p.effectiveOrgId)
-      const qb = dataSource
-        .getRepository(OperatingUnit)
-        .createQueryBuilder('ou')
-        .where('ou.orgId IN (:...orgIds)', { orgIds: scopeOrgIds })
-        .orderBy('ou.name', 'ASC')
-      if (p.nonclinicalScope.kind === 'units') {
-        const unitIds = p.nonclinicalScope.operatingUnitIds
-        if (unitIds.length === 0) {
-          res.json([])
-          return
-        }
-        qb.andWhere('ou.id IN (:...unitIds)', { unitIds })
-      }
-      if (!includeDeactivated) {
-        qb.andWhere('ou.deactivatedAt IS NULL')
-      }
-      const rows = await qb.getMany()
-      res.json(await operatingUnitsToResponses(dataSource, rows))
+      const result = await listOperatingUnits(dataSource, p, {
+        includeDeactivated: parseBoolQuery(req.query.includeDeactivated),
+      })
+      await sendIwmsRead(req, res, p, result)
     },
 
     get: async (req: Request, res: Response) => {
@@ -216,30 +107,11 @@ export function createOperatingUnitController(dataSource: DataSource): {
       if (p == null) {
         return
       }
-      if (!(await assertNonclinicalAccess(p.nonclinicalScope, res, { req, principal: p }))) {
-        return
-      }
-      const slugParsed = requireSlugParam(req, res, 'Operating unit', 'format-or-missing')
-      if (slugParsed == null) return
-      const includeDeactivated = parseBoolQuery(req.query.includeDeactivated)
-      const scopeOrgIds = await resolveOpsScopeOrgIds(dataSource, p.effectiveOrgId)
-      const row = await dataSource.getRepository(OperatingUnit).findOne({
-        where: { slug: slugParsed, orgId: In(scopeOrgIds) },
+      const result = await getOperatingUnit(dataSource, p, {
+        slug: req.params['slug'],
+        includeDeactivated: parseBoolQuery(req.query.includeDeactivated),
       })
-      if (row == null) {
-        sendProblem(res, 404, PROBLEM_TYPES.notFound, 'Not found', 'Operating unit not found')
-        return
-      }
-      if (!includeDeactivated && row.deactivatedAt != null) {
-        sendProblem(res, 404, PROBLEM_TYPES.notFound, 'Not found', 'Operating unit not found')
-        return
-      }
-      if (!operatingUnitInNonclinicalScope(p.nonclinicalScope, row.id)) {
-        sendOutOfUnitScopeNotFound(res, 'Operating unit not found')
-        return
-      }
-      const [mapped] = await operatingUnitsToResponses(dataSource, [row])
-      res.json(mapped)
+      await sendIwmsRead(req, res, p, result)
     },
 
     create: async (req: Request, res: Response) => {
@@ -247,9 +119,7 @@ export function createOperatingUnitController(dataSource: DataSource): {
       if (p == null) {
         return
       }
-      if (
-        !(await assertUnrestrictedNonclinical(p.nonclinicalScope, res, { req, principal: p }))
-      ) {
+      if (!(await assertUnrestrictedNonclinical(p.nonclinicalScope, res, { req, principal: p }))) {
         return
       }
       const parsed = parseBody(req.body, createOperatingUnitRequestSchema)
@@ -320,9 +190,7 @@ export function createOperatingUnitController(dataSource: DataSource): {
       if (p == null) {
         return
       }
-      if (
-        !(await assertUnrestrictedNonclinical(p.nonclinicalScope, res, { req, principal: p }))
-      ) {
+      if (!(await assertUnrestrictedNonclinical(p.nonclinicalScope, res, { req, principal: p }))) {
         return
       }
       const slugParsed = requireSlugParam(req, res, 'Operating unit', 'format-only')
@@ -389,9 +257,7 @@ export function createOperatingUnitController(dataSource: DataSource): {
       if (p == null) {
         return
       }
-      if (
-        !(await assertUnrestrictedNonclinical(p.nonclinicalScope, res, { req, principal: p }))
-      ) {
+      if (!(await assertUnrestrictedNonclinical(p.nonclinicalScope, res, { req, principal: p }))) {
         return
       }
       const slugParsed = requireSlugParam(req, res, 'Operating unit', 'format-or-missing')
@@ -511,9 +377,7 @@ export function createOperatingUnitController(dataSource: DataSource): {
       if (p == null) {
         return
       }
-      if (
-        !(await assertUnrestrictedNonclinical(p.nonclinicalScope, res, { req, principal: p }))
-      ) {
+      if (!(await assertUnrestrictedNonclinical(p.nonclinicalScope, res, { req, principal: p }))) {
         return
       }
       const slugParsed = requireSlugParam(req, res, 'Operating unit', 'format-or-missing')

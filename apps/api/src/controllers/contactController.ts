@@ -1,6 +1,5 @@
 import type { Request, RequestHandler, Response } from 'express'
-import { In, type DataSource } from 'typeorm'
-import type { ContactResponse } from '@quiver/types'
+import type { DataSource } from 'typeorm'
 import {
   createContactRequestSchema,
   formatContactName,
@@ -8,38 +7,15 @@ import {
 } from '@quiver/types'
 import { Contact } from '../entities/Contact'
 import { PROBLEM_TYPES, sendProblem } from '../middleware/problemJson'
-import { resolveMasterDataScopeOrgIds } from '../services/masterData/resolveMasterDataScope'
-import {
-  assertNonclinicalAccess,
-  assertUnrestrictedNonclinical,
-} from '../services/authz/resolveNonclinicalScope'
+import { assertUnrestrictedNonclinical } from '../services/authz/resolveNonclinicalScope'
+import { contactToResponse, getContact, listContacts } from '../services/iwmsReads/contacts'
 import { contactCreateBodyLegacyKeys, contactPatchBodyLegacyKeys, parseBody } from '../util/zodBody'
 import { isMysqlDuplicateKeyError } from '../util/mysqlErrors'
 import { requireSlugParam } from '../util/resourceSlug'
 import { parseBoolQuery } from '../util/requestQuery'
 import { applyPatchFields } from '../util/patch'
 import type { Principal } from '../types/principal'
-
-function contactToResponse(c: Contact): ContactResponse {
-  return {
-    id: c.id,
-    slug: c.slug,
-    orgId: c.orgId,
-    prefix: c.prefix,
-    firstName: c.firstName,
-    lastName: c.lastName,
-    suffix: c.suffix,
-    displayName: formatContactName(c),
-    email: c.email,
-    phone: c.phone,
-    phoneExt: c.phoneExt,
-    title: c.title,
-    notes: c.notes,
-    deactivatedAt: c.deactivatedAt != null ? c.deactivatedAt.toISOString() : null,
-    createdAt: c.createdAt.toISOString(),
-    updatedAt: c.updatedAt.toISOString(),
-  }
-}
+import { sendIwmsRead } from './sendIwmsRead'
 
 export function createContactController(dataSource: DataSource): {
   list: RequestHandler
@@ -54,22 +30,10 @@ export function createContactController(dataSource: DataSource): {
       if (p == null) {
         return
       }
-      if (!(await assertNonclinicalAccess(p.nonclinicalScope, res, { req, principal: p }))) {
-        return
-      }
-      const includeDeactivated = parseBoolQuery(req.query.includeDeactivated)
-      const scopeOrgIds = await resolveMasterDataScopeOrgIds(dataSource, p.effectiveOrgId)
-      const qb = dataSource
-        .getRepository(Contact)
-        .createQueryBuilder('c')
-        .where('c.orgId IN (:...scopeOrgIds)', { scopeOrgIds })
-        .orderBy('c.lastName', 'ASC')
-        .addOrderBy('c.firstName', 'ASC')
-      if (!includeDeactivated) {
-        qb.andWhere('c.deactivatedAt IS NULL')
-      }
-      const rows = await qb.getMany()
-      res.json(rows.map(contactToResponse))
+      const result = await listContacts(dataSource, p, {
+        includeDeactivated: parseBoolQuery(req.query.includeDeactivated),
+      })
+      await sendIwmsRead(req, res, p, result)
     },
 
     get: async (req: Request, res: Response) => {
@@ -77,27 +41,11 @@ export function createContactController(dataSource: DataSource): {
       if (p == null) {
         return
       }
-      if (!(await assertNonclinicalAccess(p.nonclinicalScope, res, { req, principal: p }))) {
-        return
-      }
-      const slugParsed = requireSlugParam(req, res, 'Contact', 'format-or-missing')
-      if (slugParsed == null) {
-        return
-      }
-      const includeDeactivated = parseBoolQuery(req.query.includeDeactivated)
-      const scopeOrgIds = await resolveMasterDataScopeOrgIds(dataSource, p.effectiveOrgId)
-      const c = await dataSource.getRepository(Contact).findOne({
-        where: { slug: slugParsed, orgId: In(scopeOrgIds) },
+      const result = await getContact(dataSource, p, {
+        slug: req.params['slug'],
+        includeDeactivated: parseBoolQuery(req.query.includeDeactivated),
       })
-      if (c == null) {
-        sendProblem(res, 404, PROBLEM_TYPES.notFound, 'Contact not found')
-        return
-      }
-      if (!includeDeactivated && c.deactivatedAt != null) {
-        sendProblem(res, 404, PROBLEM_TYPES.notFound, 'Contact not found')
-        return
-      }
-      res.json(contactToResponse(c))
+      await sendIwmsRead(req, res, p, result)
     },
 
     create: async (req: Request, res: Response) => {
@@ -105,9 +53,7 @@ export function createContactController(dataSource: DataSource): {
       if (p == null) {
         return
       }
-      if (
-        !(await assertUnrestrictedNonclinical(p.nonclinicalScope, res, { req, principal: p }))
-      ) {
+      if (!(await assertUnrestrictedNonclinical(p.nonclinicalScope, res, { req, principal: p }))) {
         return
       }
       const parsed = parseBody(req.body, createContactRequestSchema, {
@@ -174,9 +120,7 @@ export function createContactController(dataSource: DataSource): {
       if (p == null) {
         return
       }
-      if (
-        !(await assertUnrestrictedNonclinical(p.nonclinicalScope, res, { req, principal: p }))
-      ) {
+      if (!(await assertUnrestrictedNonclinical(p.nonclinicalScope, res, { req, principal: p }))) {
         return
       }
       const slugParsed = requireSlugParam(req, res, 'Contact', 'format-only')
@@ -249,9 +193,7 @@ export function createContactController(dataSource: DataSource): {
       if (p == null) {
         return
       }
-      if (
-        !(await assertUnrestrictedNonclinical(p.nonclinicalScope, res, { req, principal: p }))
-      ) {
+      if (!(await assertUnrestrictedNonclinical(p.nonclinicalScope, res, { req, principal: p }))) {
         return
       }
       const slugParsed = requireSlugParam(req, res, 'Contact', 'format-only')
