@@ -1,6 +1,6 @@
 /**
- * Stops that still fail the run. A new kind belongs in this list and in PLANTED.
- * QVR-151 adds schema_mismatch and safe_column_unknown beside these.
+ * Stops that still fail the run. A new kind belongs in this list.
+ * schema_mismatch and safe_column_unknown are the image-document stops.
  */
 export const CLASS_B_STOPS = [
   'structure',
@@ -14,6 +14,8 @@ export const CLASS_B_STOPS = [
   'host_type',
   'min_id',
   'orphan_ceiling',
+  'schema_mismatch',
+  'safe_column_unknown',
 ] as const
 
 export type ClassBStop = (typeof CLASS_B_STOPS)[number]

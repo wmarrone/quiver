@@ -3,6 +3,7 @@ import { PROTECTED_DATABASES } from '../integrationGuard.js'
 import { assertIdent } from '../ident.js'
 import { assertLocalHost } from '../localHost.js'
 import { logInfo } from '../log.js'
+import type { ImageDocuments } from '../pin/imageSchema.js'
 import type { DumpSpawn } from '../pack/packDump.js'
 import {
   sanitizeConnection,
@@ -37,6 +38,8 @@ export interface LocalDeps {
   now?: () => Date
   populations?: Record<string, number>
   spawnDump?: DumpSpawn
+  /** Tests pass the fixture documents. Production local reads the package files. */
+  documents?: ImageDocuments
 }
 
 interface Settings {
@@ -169,6 +172,7 @@ export async function transformLocal(
         populations: deps.populations,
         spawnDump: deps.spawnDump,
         stopAfter: settings.stopAfter,
+        documents: deps.documents,
       },
       result,
     )

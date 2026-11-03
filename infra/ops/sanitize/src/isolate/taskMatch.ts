@@ -12,6 +12,8 @@ export interface TaskView {
   lastStatus: string
   stoppedAt: number | null
   stoppingAt: number | null
+  /** When the task was created. Absent or null when the describe did not include a time. */
+  createdAt?: number | null
 }
 
 export interface CloneMatch {
@@ -66,6 +68,7 @@ function viewOf(task: Task): TaskView {
     lastStatus: task.lastStatus ?? '',
     stoppedAt: task.stoppedAt?.getTime() ?? null,
     stoppingAt: task.stoppingAt?.getTime() ?? null,
+    createdAt: task.createdAt?.getTime() ?? null,
   }
 }
 

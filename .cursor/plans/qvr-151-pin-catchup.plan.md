@@ -4,28 +4,28 @@ overview: Build plan for QVR-151. One local change. start and the task refuse un
 todos:
   - id: pin-module
     content: Shared pin module, deployed-release format, fixture, and constants. The bootstrap tag and the 64-zero sentinel both refuse pin_missing before any image lookup, on start and on the task. No network in unit tests.
-    status: pending
+    status: completed
   - id: start-path
     content: Wire start, the rollout wait, start.check, stdout refusals, and the exact family:revision RunTask.
-    status: pending
+    status: completed
   - id: task-recheck
     content: Task re-check, run-id binding, refuse unless quiver:sanitize-run is exactly true, run.check before run.start, and the D1 gate inside the audited block.
-    status: pending
+    status: completed
   - id: schema
     content: R11 from the applied typeorm_migrations set, both documents committed, drift check immediately after the migrate step, local package-root lookup, cloud fixed paths only, Dockerfile copies them, class B.
-    status: pending
+    status: completed
   - id: reaper
     content: Duplicate run-id fault, including a task created after the clone and a null clone create time, and the untagged-or-wrong-value clone log line.
-    status: pending
+    status: completed
   - id: terraform
     content: Parameter and narrow PutParameter created by the row 3a release-prod apply, contents test fails unless the only infra/envs/test diff is the deploy-test Deny, IAM, denies, alarm, R8.7 rows, reaper stream narrowing, ADR 0019.
-    status: pending
+    status: completed
   - id: scripts
     content: Fix both check scripts so each prints pass only when every case passed, and cover fail and pass with a stubbed aws.
-    status: pending
+    status: completed
   - id: docs
     content: Runbook, consumer note, pnpm updocs.
-    status: pending
+    status: completed
 isProject: false
 ---
 

@@ -15,7 +15,10 @@ resource "aws_iam_role" "execution" {
 }
 
 data "aws_iam_policy_document" "execution" {
-  source_policy_documents = [data.aws_iam_policy_document.deny_audit_log_mutation.json]
+  source_policy_documents = [
+    data.aws_iam_policy_document.deny_audit_log_mutation.json,
+    data.aws_iam_policy_document.deny_deployed_release.json,
+  ]
 
   # ecr:GetAuthorizationToken does not support resource-level permissions.
   # Same statement as infra/modules/ecs_service/iam.tf. Already in the R8.7

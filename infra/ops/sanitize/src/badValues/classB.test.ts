@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
 import type { MapEntry } from '../map/mapSchema.js'
 import type { LiveSchema, SqlConn } from '../schema-coverage/liveSchema.js'
-import { CLASS_B_STOPS, requireClassB, type ClassBStop } from './classB.js'
+import { CLASS_B_STOPS } from './classB.js'
 import { scanClassB } from './classBScan.js'
 
 function entry(partial: Partial<MapEntry> & Pick<MapEntry, 'table' | 'action'>): MapEntry {
@@ -104,7 +104,6 @@ describe('class B stops', () => {
         entries,
       ),
     ).rejects.toThrow(/document\.host_type count=1/)
-    expect(() => requireClassB('schema_mismatch' as ClassBStop)).toThrow(/no planted case/)
   })
 
   it('skips a host table and a foreign key that are not on the live schema', async () => {

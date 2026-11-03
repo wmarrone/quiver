@@ -20,6 +20,7 @@ import { loadMap } from './map/loadMap.js'
 import { runPipeline } from './runPipeline.js'
 import { signedDetermination } from './testSetup/signedDetermination.js'
 import type { DumpStream } from './pack/packDump.js'
+import { passingPinParts } from './pin/passingPin.js'
 import { fixtureAudit, fixtureClients, runWritableFixture } from './pipelineFixture.js'
 
 const mapPath = fileURLToPath(new URL('../classification-map.yaml', import.meta.url))
@@ -96,6 +97,7 @@ describe('runPipeline stop-after gate (QVR-19-AC46)', () => {
           cluster: 'quiver-sanitize',
           taskArn: 'arn:aws:ecs:us-east-2:1:task/c/self',
         }),
+        ...passingPinParts(runId, 'arn:aws:ecs:us-east-2:1:task/c/self'),
         secrets: new SecretsManagerClient({}),
         s3: new S3Client({}),
         connect: () => Promise.reject(new Error('connect must not run')),
@@ -121,8 +123,13 @@ describe('runPipeline stop-after gate (QVR-19-AC46)', () => {
     )
     expect(rds.commandCalls(ModifyDBClusterCommand)).toHaveLength(0)
     expect(rds.commandCalls(RestoreDBClusterToPointInTimeCommand)).toHaveLength(1)
-    expect(fixtureAudit.map((entry) => entry.line.event)).toEqual(['run.start', 'run.final'])
-    expect(fixtureAudit[1]?.line).toMatchObject({
+    expect(fixtureAudit.map((entry) => entry.line.event)).toEqual([
+      'run.check',
+      'run.start',
+      'run.final',
+    ])
+    expect(fixtureAudit.map((entry) => entry.line.task_id)).toEqual(['self', 'self', 'self'])
+    expect(fixtureAudit[2]?.line).toMatchObject({
       outcome: 'success',
       stop_after: 'gate',
       teardown: 'ok',
@@ -189,8 +196,13 @@ describe('runPipeline stop-after gate (QVR-19-AC46)', () => {
     await expect(failed).rejects.toThrow(/mysqldump exited 1/)
     expect(keys.some((key) => key.endsWith('.manifest.json'))).toBe(false)
     expect(fixtureClients.rds?.commandCalls(DeleteDBClusterCommand).length ?? 0).toBeGreaterThan(0)
-    expect(fixtureAudit.map((entry) => entry.line.event)).toEqual(['run.start', 'run.final'])
-    expect(fixtureAudit[1]?.line).toMatchObject({ outcome: 'failed', pack_sha256: null })
+    expect(fixtureAudit.map((entry) => entry.line.event)).toEqual([
+      'run.check',
+      'run.start',
+      'run.check',
+      'run.final',
+    ])
+    expect(fixtureAudit.at(-1)?.line).toMatchObject({ outcome: 'failed', pack_sha256: null })
   })
 
   it('puts a value only the write phase can see into run.final', async () => {

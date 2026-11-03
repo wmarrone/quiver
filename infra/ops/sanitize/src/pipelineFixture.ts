@@ -22,6 +22,8 @@ import { sha256Hex } from './map/loadMap.js'
 import type { DumpSpawn } from './pack/packDump.js'
 import { describedSanitizeClone } from './isolate/provenanceGate.js'
 import { MAP_YAML } from './pipelineFixtureMap.js'
+import type { PinDecision } from './pin/pinCheck.js'
+import { passingPinParts } from './pin/passingPin.js'
 import type { RunEnv } from './runPipeline.js'
 import { runPipeline } from './runPipeline.js'
 
@@ -83,7 +85,14 @@ function tableNames() {
   ].map((name) => ({ name }))
 }
 
-export function rowsFor(sql: string, params: readonly unknown[], serverId: string): unknown[] {
+export function rowsFor(
+  sql: string,
+  params: readonly unknown[],
+  serverId: string,
+  afterGate = false,
+  safeOrg = false,
+  extraMigration = false,
+): unknown[] {
   if (
     (sql.includes('WHERE `id` >') || sql.includes('ORDER BY `id` LIMIT')) &&
     params[0] !== undefined &&
@@ -93,13 +102,27 @@ export function rowsFor(sql: string, params: readonly unknown[], serverId: strin
   }
   if (sql.includes('require_secure_transport')) return [{ require_secure_transport: '1' }]
   if (sql.includes('aurora_server_id')) return [{ aurora_server_id: serverId }]
-  if (sql.includes('INFORMATION_SCHEMA.COLUMNS')) return columns()
+  if (sql.includes('INFORMATION_SCHEMA.COLUMNS')) {
+    const live = columns()
+    if (safeOrg) live.push(column('org', 'note', 'varchar', 'YES'))
+    if (afterGate) live.push(column('org', 'added_later', 'int', 'YES', '', null))
+    return live
+  }
   if (sql.includes('INFORMATION_SCHEMA.STATISTICS') || sql.includes('KEY_COLUMN_USAGE')) return []
   if (sql.includes('TRIGGER'))
     return [{ trigger_name: 'before_delete_session', table_name: 'session_row' }]
   if (sql.includes('AUTO_INCREMENT')) return [{ n: 1 }]
+  if (sql.includes('SELECT `name`, `timestamp` FROM `typeorm_migrations`')) {
+    const rows = [{ name: 'Fixture1700000000000', timestamp: '1700000000000' }]
+    if (extraMigration) rows.push({ name: 'Extra1700000000001', timestamp: '1700000000001' })
+    return rows
+  }
   if (sql.includes('typeorm_migrations')) return [{ n: 1, ts: '1700000000000' }]
-  if (sql.includes('INFORMATION_SCHEMA.TABLES')) return tableNames()
+  if (sql.includes('INFORMATION_SCHEMA.TABLES')) {
+    const names = tableNames()
+    if (safeOrg) names.push({ name: 'org' })
+    return names
+  }
   if (sql.includes('HAVING COUNT')) return []
   if (sql.includes('_sanitize_idmap') && sql.includes('AS old_id')) return []
   if (sql.includes('_sanitize_idmap')) return [{ new_id: 9 }]
@@ -138,10 +161,10 @@ export function rowsFor(sql: string, params: readonly unknown[], serverId: strin
   return []
 }
 
-export function writeFixtureDir(): { mapPath: string; determinationPath: string } {
+export function writeFixtureDir(mapSuffix = ''): { mapPath: string; determinationPath: string } {
   const dir = mkdtempSync(join(tmpdir(), 'sanitize-fixture-'))
   const mapPath = join(dir, 'map.yaml')
-  writeFileSync(mapPath, MAP_YAML)
+  writeFileSync(mapPath, `${MAP_YAML}${mapSuffix}`)
   const sha = sha256Hex(readFileSync(mapPath))
   const determinationPath = join(dir, 'expert-determination.yaml')
   writeFileSync(
@@ -284,6 +307,20 @@ export interface FixtureOpts {
   otherTasks?: string[]
   /** The task metadata cannot be read. */
   metadataFail?: boolean
+  /** Overrides the addendum pin. A wrong pin refuses before the clone. */
+  addendumPin?: string | null
+  /** The pin check refuses pin_missing. */
+  refusePin?: boolean
+  /** Replaces the pin decision. Used for image_not_pinned and api_deploying. */
+  pinDecision?: PinDecision
+  /** An applied migration the baked document does not list. */
+  extraMigration?: boolean
+  /** Replaces the run-id tag. A value that fails the pattern must be stored as malformed. */
+  runIdTag?: string
+  /** Appended to the fixture map. Used when a test needs a safe table. */
+  mapSuffix?: string
+  /** Columns added to the live schema only after onSchemaChecked. */
+  columnAfterGate?: boolean
   onTerminate?: RunEnv['onTerminate']
   exit?: RunEnv['exit']
   /** Called when the run opens its connection to the clone. */
@@ -305,10 +342,11 @@ export async function runWritableFixture(
   const runId = '20261028-abcd1234'
   fixtureAudit.length = 0
   wireMocks(runId, opts.mode ?? 'clone', opts)
-  const paths = writeFixtureDir()
+  const paths = writeFixtureDir(opts.mapSuffix)
   const sql: string[] = []
   const params: unknown[][] = []
   let updates = 0
+  let gateOpen = false
   const env: RunEnv = {
     rds: new RDSClient({}),
     ecs: new ECSClient({}),
@@ -316,6 +354,47 @@ export async function runWritableFixture(
       if (opts.metadataFail) throw new Error('cannot read the ECS task metadata; refusing to run')
       return { cluster: 'quiver-sanitize', taskArn: FIXTURE_TASK_ARN }
     },
+    ...passingPinParts(runId, FIXTURE_TASK_ARN),
+    imageDocuments: {
+      migrations: { head: '1700000000000', names: ['Fixture1700000000000'] },
+      columns: { tables: opts.columnAfterGate ? { org: ['note'] } : {} },
+      commit: null,
+    },
+    afterSchemaCheck: () => {
+      gateOpen = true
+    },
+    ...(opts.runIdTag
+      ? {
+          listTaskTags: async () => [
+            { key: 'quiver:sanitize-run', value: 'true' },
+            { key: 'quiver:run-id', value: opts.runIdTag! },
+          ],
+        }
+      : {}),
+    ...(opts.pinDecision ? { resolvePin: async () => ({ decision: opts.pinDecision! }) } : {}),
+    ...(opts.refusePin
+      ? {
+          resolvePin: async () => ({
+            decision: {
+              outcome: 'refused' as const,
+              reason: 'pin_missing' as const,
+              compared: {
+                reason: 'pin_missing',
+                pinned_commit: 'unreadable',
+                release_tag: 'unreadable',
+                digest: 'unreadable',
+                deployed_commit: 'unreadable',
+                deployed_tag: 'unreadable',
+                family: 'unreadable',
+                revision: 'unreadable',
+                wait_ms: '0',
+              },
+              familyRevision: null,
+              digest: null,
+            },
+          }),
+        }
+      : {}),
     secrets: new SecretsManagerClient({}),
     s3: new S3Client({}),
     connect: async () => {
@@ -339,7 +418,17 @@ export async function runWritableFixture(
             }
             return [[{ id: '9', value: 'not-a-time' }], []]
           }
-          return [rowsFor(statement, values ?? [], serverId), []]
+          return [
+            rowsFor(
+              statement,
+              values ?? [],
+              serverId,
+              gateOpen,
+              opts.columnAfterGate === true,
+              opts.extraMigration === true,
+            ),
+            [],
+          ]
         },
         streamQuery: async function* streamQuery() {},
       }
@@ -348,7 +437,7 @@ export async function runWritableFixture(
     pepperSecretId: 'sanitize-pepper',
     mapPath: paths.mapPath,
     determinationPath: paths.determinationPath,
-    addendumPin: fixtureAddendumPin(),
+    addendumPin: opts.addendumPin === undefined ? fixtureAddendumPin() : opts.addendumPin,
     securityGroupId: 'sg-1',
     subnetGroupName: 'quiver-prod-aurora',
     bucket: 'packs',

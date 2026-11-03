@@ -8,6 +8,7 @@ import type { ECSClient } from '@aws-sdk/client-ecs'
 import type { S3Client } from '@aws-sdk/client-s3'
 import type { SecretsManagerClient } from '@aws-sdk/client-secrets-manager'
 import {
+  buildRunCheck,
   buildRunFinal,
   buildRunNotice,
   buildRunQuarantine,
@@ -15,6 +16,7 @@ import {
   splitQuarantine,
   type AuditSink,
   type AuditSmoke,
+  type CheckCompared,
   type CloneKind,
   type RunOutcome,
   type TeardownResult,
@@ -27,7 +29,12 @@ import {
   rotateMasterPassword,
 } from './isolate/clonePassword.js'
 import { identityProbe } from './isolate/identityProbe.js'
-import { preflight } from './isolate/preflight.js'
+import { assertBadValueAddendum } from './badValues/addendum.js'
+import { assertDetermined, loadMap } from './map/loadMap.js'
+import { assertMysqldumpVersion, assertRunId } from './isolate/preflight.js'
+import { SchemaStop, type ImageDocuments } from './pin/imageSchema.js'
+import type { PinDecision, TaskPinView } from './pin/pinCheck.js'
+import { checkTaskPin, type TaskDocument, type TaskTag } from './pin/taskPin.js'
 import { checkProvenance } from './isolate/provenanceGate.js'
 import { assertSoleRunTask, type TaskIdentity } from './isolate/liveRuns.js'
 import { teardownClone } from './isolate/teardown.js'
@@ -45,6 +52,18 @@ export interface RunEnv {
   ecs: ECSClient
   /** This task's own ARN and cluster, from the container metadata. Throws if unreadable. */
   taskIdentity: () => Promise<TaskIdentity>
+  /** The `/task` document. A shape other than the documented one fails closed. */
+  readTaskDocument: () => Promise<TaskDocument>
+  /** Tags on this task. A throw is `lookup_failed` before the clone. */
+  listTaskTags: (taskArn: string) => Promise<readonly TaskTag[]>
+  /** The shared pin, including this task's revision and image. Does not wait. */
+  resolvePin: (task: TaskPinView) => Promise<{ decision: PinDecision }>
+  /** Baked image commit. A missing file is recorded and does not refuse. */
+  imageCommit: () => string | null
+  /** Baked migration and safe-column documents. The task loads the image copies when this is omitted. */
+  imageDocuments?: ImageDocuments
+  /** Called after the allowed schema check, before the scan and the dump. */
+  afterSchemaCheck?: () => Promise<void> | void
   secrets: SecretsManagerClient
   s3: S3Client
   /** One JSON line per run event. A failed start write stops the run before the clone call. */
@@ -96,6 +115,14 @@ interface RunState {
   stopRenewal?: () => void
   edgeCases?: SanitizeResult['edgeCases']
   quarantineHashes?: SanitizeResult['quarantineHashes']
+  taskId: string | null
+  digest: string | null
+  reason: string | null
+  imageId: string | null
+  compared: CheckCompared | null
+  imageCommit: string | null
+  /** True after the pin `run.check` is written, so an addendum refusal writes none. */
+  pinChecked: boolean
 }
 
 async function describedCluster(rds: RDSClient, clusterId: string) {
@@ -144,6 +171,20 @@ async function afterConnect(
         putBody: env.putBody,
       },
       spawnDump: env.spawnDump,
+      documents: env.imageDocuments,
+      onSchemaChecked: async () => {
+        await writeRunCheck(
+          env,
+          input,
+          state,
+          'allowed',
+          env.imageDocuments?.migrations.head ?? 'unread',
+          'match',
+          'match',
+          'match',
+        )
+        await env.afterSchemaCheck?.()
+      },
     },
     state,
   )
@@ -174,6 +215,13 @@ function freshState(loaded: { map: { map_version: number }; mapSha256: string })
     mapVersion: loaded.map.map_version,
     mapSha256: loaded.mapSha256,
     finished: false,
+    taskId: null,
+    digest: null,
+    reason: null,
+    imageId: null,
+    compared: null,
+    imageCommit: null,
+    pinChecked: false,
   }
 }
 
@@ -259,6 +307,8 @@ function runLine(env: RunEnv, input: RunInput, state: RunState, asOf: Date) {
     censusSha256: env.censusSha256,
     stopAfter: input.stopAfter ?? null,
     pepper: state.pepper,
+    taskId: state.taskId,
+    digest: state.compared?.digest ?? state.digest,
   }
 }
 
@@ -297,6 +347,7 @@ async function finishRun(
         packKey: state.packKey,
         packSha256: state.packSha256,
         teardown,
+        reason: state.reason,
         quarantineCounts: (state.edgeCases ?? []).map((column) => ({
           column: `${column.table}.${column.column}`,
           reason: column.reason_code,
@@ -355,25 +406,107 @@ function watchTerminate(env: RunEnv, input: RunInput, state: RunState, asOf: Dat
   })
 }
 
+async function writeRunCheck(
+  env: RunEnv,
+  input: RunInput,
+  state: RunState,
+  outcome: 'allowed' | 'refused',
+  migrationHead: string,
+  migrationNames: string,
+  safeColumns: string,
+  runIdTag: string,
+  reason?: string | null,
+): Promise<void> {
+  if (state.compared === null || state.taskId === null) return
+  await env.audit.write(
+    `run/${input.runId}`,
+    buildRunCheck({
+      runId: input.runId,
+      taskId: state.taskId,
+      operatorArn: env.operatorArn,
+      outcome,
+      compared: state.compared,
+      imageId: state.imageId,
+      imageCommit: state.imageCommit,
+      migrationHead,
+      migrationNames,
+      safeColumns,
+      runIdTag,
+      reason,
+    }),
+  )
+}
+
 export async function runPipeline(env: RunEnv, input: RunInput): Promise<void> {
   const asOf = input.asOf ?? new Date()
-  const loaded = await preflight({
-    runId: input.runId,
-    mapPath: env.mapPath,
-    determinationPath: env.determinationPath,
-    mysqldumpVersion: env.mysqldumpVersion,
-    addendumPin: env.addendumPin,
-  })
+  const version = await env.mysqldumpVersion()
+  assertMysqldumpVersion(version)
+  const loaded = loadMap(env.mapPath)
+  assertDetermined(loaded.mapSha256, loaded.map.map_version, env.determinationPath, 'prod-clone')
+  assertRunId(input.runId)
   const state = freshState(loaded)
   const stopWatching = watchTerminate(env, input, state, asOf)
   let thrown: unknown
   let cleanup: Cleanup = { teardownFailed: false, auditFailed: false }
   try {
+    try {
+      assertBadValueAddendum({
+        source: 'prod-clone',
+        pin: env.addendumPin,
+        determinationPath: env.determinationPath,
+        mapVersion: loaded.map.map_version,
+        mapSha256: loaded.mapSha256,
+      })
+    } catch (error) {
+      state.reason = 'addendum_refused'
+      throw error
+    }
+    const pin = await checkTaskPin({
+      env: process.env,
+      runId: input.runId,
+      readTaskDocument: env.readTaskDocument,
+      listTaskTags: env.listTaskTags,
+      resolvePin: env.resolvePin,
+    })
+    state.taskId = pin.taskId
+    state.digest = pin.decision.digest
+    state.imageId = pin.imageId
+    state.compared = pin.decision.compared
+    state.imageCommit = env.imageCommit()
+    state.reason = pin.decision.reason
+    await writeRunCheck(
+      env,
+      input,
+      state,
+      pin.decision.outcome === 'allowed' ? 'allowed' : 'refused',
+      'unread',
+      'unread',
+      'unread',
+      pin.runIdTag,
+    )
+    state.pinChecked = true
+    if (pin.decision.outcome !== 'allowed') {
+      throw new Error(pin.decision.reason ?? 'pin_unresolved')
+    }
     await env.audit.write(`run/${input.runId}`, buildRunStart(runLine(env, input, state, asOf)))
     await executeRun(env, input, state, asOf)
   } catch (error) {
     thrown = error
     noteFailure(state, error, input.runId)
+    if (state.pinChecked && state.reason === null && error instanceof SchemaStop) {
+      state.reason = error.message
+      await writeRunCheck(
+        env,
+        input,
+        state,
+        'refused',
+        error.migrationHead,
+        error.migrationNames,
+        error.safeColumns,
+        'match',
+        error.message,
+      )
+    }
   } finally {
     stopWatching()
     cleanup = await finishRun(env, input, state, asOf, thrown === undefined ? 'success' : 'failed')

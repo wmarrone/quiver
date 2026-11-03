@@ -239,23 +239,25 @@ describe('reaper (QVR-19-AC18)', () => {
     })
     rds.on(DeleteDBInstanceCommand).resolves({})
     rds.on(DeleteDBClusterCommand).resolves({})
-    const deleted = await reapExpiredClones(new RDSClient({}), now, {
-      tasks: [
-        {
-          runId: '20261028-abcd1234',
-          taskArn: 'arn:aws:ecs:us-east-2:000000000000:task/sanitize/abc',
-          family: 'quiver-sanitize',
-          lastStatus: 'RUNNING',
-          stoppedAt: null,
-          stoppingAt: null,
-        },
-      ],
-      stopTask: async (arn) => void stopped.push(arn),
-      audit: { write: async (_stream, line) => void lines.push(line) },
-    })
+    await expect(
+      reapExpiredClones(new RDSClient({}), now, {
+        tasks: [
+          {
+            runId: '20261028-abcd1234',
+            taskArn: 'arn:aws:ecs:us-east-2:000000000000:task/sanitize/abc',
+            family: 'quiver-sanitize',
+            lastStatus: 'RUNNING',
+            stoppedAt: null,
+            stoppingAt: null,
+          },
+        ],
+        stopTask: async (arn) => void stopped.push(arn),
+        audit: { write: async (_stream, line) => void lines.push(line) },
+      }),
+    ).rejects.toThrow(/reap pass failed/)
     expect(stopped).toEqual(['arn:aws:ecs:us-east-2:000000000000:task/sanitize/abc'])
     expect(lines[0]).toMatchObject({ event: 'task-stop' })
-    expect(deleted).toEqual(['quiver-sanitize-20261028-abcd1234'])
+    expect(rds.commandCalls(DeleteDBClusterCommand)).toHaveLength(1)
   })
 
   it('does not log a healthy pass when the task lookup failed', async () => {

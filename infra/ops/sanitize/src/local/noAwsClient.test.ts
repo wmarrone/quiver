@@ -99,6 +99,11 @@ describe('local mode builds no AWS client (QVR-121 A4)', () => {
         port: () => 3306,
         populations: { '000': 100 },
         spawnDump: () => Readable.from(['CREATE TABLE t (id INT);\n']),
+        documents: {
+          migrations: { head: '1700000000000', names: ['Fixture1700000000000'] },
+          columns: { tables: {} },
+          commit: null,
+        },
       },
     )
     expect(result.smoke).toBe('pass')

@@ -70,6 +70,11 @@ vi.mock('../local/transformLocal.js', async (original) => {
         mapPath: paths.mapPath,
         determinationPath: paths.determinationPath,
         populations: { '000': 100 },
+        documents: {
+          migrations: { head: '1700000000000', names: ['Fixture1700000000000'] },
+          columns: { tables: {} },
+          commit: null,
+        },
         spawnDump: () => Readable.from(['CREATE TABLE t (id INT);\n']),
       } as never)
     },
