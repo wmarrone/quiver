@@ -238,12 +238,11 @@ async function recordToolAudit(
 
 /** `assistant.mcp` rows a self-audited tool writes on this outer request. Home org only. */
 function toolAuditLog(req: Request): McpToolAuditLog | undefined {
-  const writer = req.audit
-  const principal = req.principal
-  const authn = principal?.authn?.method === 'assistant_bearer' ? principal.authn : null
-  if (writer == null || principal == null || authn == null) return undefined
+  const principal = req.principal!
+  const authn = principal.authn
+  if (authn?.method !== 'assistant_bearer') return undefined
   return (details) =>
-    writer.log(
+    req.audit!.log(
       {
         action: 'assistant.mcp',
         resourceType: 'assistant_oauth_grant',
