@@ -22,6 +22,7 @@ import { sha256Hex } from './map/loadMap.js'
 import type { DumpSpawn } from './pack/packDump.js'
 import { describedSanitizeClone } from './isolate/provenanceGate.js'
 import { MAP_YAML } from './pipelineFixtureMap.js'
+import { loadLocalDocuments, sanitizePackageRoot, type ImageDocuments } from './pin/imageSchema.js'
 import type { PinDecision } from './pin/pinCheck.js'
 import { passingPinParts } from './pin/passingPin.js'
 import type { RunEnv } from './runPipeline.js'
@@ -85,6 +86,12 @@ function tableNames() {
   ].map((name) => ({ name }))
 }
 
+export const FIXTURE_IMAGE_DOCUMENTS: ImageDocuments = {
+  migrations: { head: '1700000000000', names: ['Fixture1700000000000'] },
+  columns: { tables: {} },
+  commit: null,
+}
+
 export function rowsFor(
   sql: string,
   params: readonly unknown[],
@@ -92,6 +99,7 @@ export function rowsFor(
   afterGate = false,
   safeOrg = false,
   extraMigration = false,
+  committedMigrations = false,
 ): unknown[] {
   if (
     (sql.includes('WHERE `id` >') || sql.includes('ORDER BY `id` LIMIT')) &&
@@ -112,17 +120,28 @@ export function rowsFor(
   if (sql.includes('TRIGGER'))
     return [{ trigger_name: 'before_delete_session', table_name: 'session_row' }]
   if (sql.includes('AUTO_INCREMENT')) return [{ n: 1 }]
-  if (sql.includes('SELECT `name`, `timestamp` FROM `typeorm_migrations`')) {
-    const rows = [{ name: 'Fixture1700000000000', timestamp: '1700000000000' }]
-    if (extraMigration) rows.push({ name: 'Extra1700000000001', timestamp: '1700000000001' })
-    return rows
-  }
+  if (sql.includes('SELECT `name`, `timestamp` FROM `typeorm_migrations`'))
+    return migrationRows(extraMigration, committedMigrations)
   if (sql.includes('typeorm_migrations')) return [{ n: 1, ts: '1700000000000' }]
   if (sql.includes('INFORMATION_SCHEMA.TABLES')) {
     const names = tableNames()
     if (safeOrg) names.push({ name: 'org' })
     return names
   }
+  return fixtureTail(sql)
+}
+
+function migrationRows(extraMigration: boolean, committedMigrations: boolean): unknown[] {
+  if (committedMigrations) {
+    const baked = loadLocalDocuments(sanitizePackageRoot())
+    return baked.migrations.names.map((name) => ({ name, timestamp: baked.migrations.head }))
+  }
+  const rows = [{ name: 'Fixture1700000000000', timestamp: '1700000000000' }]
+  if (extraMigration) rows.push({ name: 'Extra1700000000001', timestamp: '1700000000001' })
+  return rows
+}
+
+function fixtureTail(sql: string): unknown[] {
   if (sql.includes('HAVING COUNT')) return []
   if (sql.includes('_sanitize_idmap') && sql.includes('AS old_id')) return []
   if (sql.includes('_sanitize_idmap')) return [{ new_id: 9 }]
@@ -311,6 +330,7 @@ export interface FixtureOpts {
   addendumPin?: string | null
   /** The pin check refuses pin_missing. */
   refusePin?: boolean
+  resolvePinThrow?: boolean
   /** Replaces the pin decision. Used for image_not_pinned and api_deploying. */
   pinDecision?: PinDecision
   /** An applied migration the baked document does not list. */
@@ -323,6 +343,7 @@ export interface FixtureOpts {
   columnAfterGate?: boolean
   onTerminate?: RunEnv['onTerminate']
   exit?: RunEnv['exit']
+  omitDocuments?: boolean
   /** Called when the run opens its connection to the clone. */
   onConnect?: () => void
   /** Throw after this many UPDATE statements. */
@@ -355,11 +376,14 @@ export async function runWritableFixture(
       return { cluster: 'quiver-sanitize', taskArn: FIXTURE_TASK_ARN }
     },
     ...passingPinParts(runId, FIXTURE_TASK_ARN),
-    imageDocuments: {
-      migrations: { head: '1700000000000', names: ['Fixture1700000000000'] },
-      columns: { tables: opts.columnAfterGate ? { org: ['note'] } : {} },
-      commit: null,
-    },
+    ...(opts.omitDocuments
+      ? {}
+      : {
+          imageDocuments: {
+            ...FIXTURE_IMAGE_DOCUMENTS,
+            columns: { tables: opts.columnAfterGate ? { org: ['note'] } : {} },
+          },
+        }),
     afterSchemaCheck: () => {
       gateOpen = true
     },
@@ -369,6 +393,13 @@ export async function runWritableFixture(
             { key: 'quiver:sanitize-run', value: 'true' },
             { key: 'quiver:run-id', value: opts.runIdTag! },
           ],
+        }
+      : {}),
+    ...(opts.resolvePinThrow
+      ? {
+          resolvePin: async () => {
+            throw new Error('pin read failed')
+          },
         }
       : {}),
     ...(opts.pinDecision ? { resolvePin: async () => ({ decision: opts.pinDecision! }) } : {}),
@@ -426,6 +457,7 @@ export async function runWritableFixture(
               gateOpen,
               opts.columnAfterGate === true,
               opts.extraMigration === true,
+              opts.omitDocuments === true,
             ),
             [],
           ]

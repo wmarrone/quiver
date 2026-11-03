@@ -156,9 +156,9 @@ data "aws_iam_policy_document" "operator" {
 
   # The operator writes fetch records and the start check.
   statement {
-    sid       = "AuditFetchWrite"
-    effect    = "Allow"
-    actions   = ["logs:CreateLogStream", "logs:PutLogEvents"]
+    sid     = "AuditFetchWrite"
+    effect  = "Allow"
+    actions = ["logs:CreateLogStream", "logs:PutLogEvents"]
     resources = [
       "${aws_cloudwatch_log_group.audit.arn}:log-stream:fetch/*",
       "${aws_cloudwatch_log_group.audit.arn}:log-stream:start/*",

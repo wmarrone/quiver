@@ -57,6 +57,39 @@ async function writeCheck(input: StartInput, runId: string, decision: PinDecisio
   }
 }
 
+async function refuseUnresolved(input: StartInput, runId: string): Promise<never> {
+  const decision: PinDecision = {
+    outcome: 'refused',
+    reason: 'pin_unresolved',
+    compared: comparedOf({ reason: 'pin_unresolved' }),
+    familyRevision: null,
+    digest: null,
+  }
+  await writeCheck(input, runId, decision)
+  refused(decision)
+  throw new Error('pin_unresolved')
+}
+
+async function decidePin(input: StartInput): Promise<PinDecision> {
+  const clock = input.clock ?? realClock
+  try {
+    let decision = (await input.resolvePin()).decision
+    if (decision.reason === 'api_deploying') {
+      decision = await waitForSteady(() => input.resolvePin().then((read) => read.decision), clock)
+    }
+    return decision
+  } catch (error) {
+    return {
+      outcome: 'refused',
+      reason: 'lookup_failed',
+      compared:
+        error instanceof PinLookupError ? error.compared : comparedOf({ reason: 'lookup_failed' }),
+      familyRevision: null,
+      digest: null,
+    }
+  }
+}
+
 export async function startRun(input: StartInput): Promise<{ runId: string; taskArn: string }> {
   await assertNoLiveRun(input.ecs, input.cluster)
   const runId = generateRunId(input.now)
@@ -64,34 +97,9 @@ export async function startRun(input: StartInput): Promise<{ runId: string; task
     assertConstant(input.taskDefinition, RUN_FAMILY)
     assertTaskEnvironment(process.env)
   } catch {
-    const decision: PinDecision = {
-      outcome: 'refused',
-      reason: 'pin_unresolved',
-      compared: comparedOf({ reason: 'pin_unresolved' }),
-      familyRevision: null,
-      digest: null,
-    }
-    await writeCheck(input, runId, decision)
-    refused(decision)
-    throw new Error('pin_unresolved')
+    await refuseUnresolved(input, runId)
   }
-  const clock = input.clock ?? realClock
-  let decision: PinDecision
-  try {
-    decision = (await input.resolvePin()).decision
-    if (decision.reason === 'api_deploying') {
-      decision = await waitForSteady(() => input.resolvePin().then((read) => read.decision), clock)
-    }
-  } catch (error) {
-    if (!(error instanceof PinLookupError)) throw error
-    decision = {
-      outcome: 'refused',
-      reason: 'lookup_failed',
-      compared: error.compared,
-      familyRevision: null,
-      digest: null,
-    }
-  }
+  const decision = await decidePin(input)
   await writeCheck(input, runId, decision)
   if (decision.outcome !== 'allowed' || decision.familyRevision === null) {
     refused(decision)

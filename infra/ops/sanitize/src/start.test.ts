@@ -8,6 +8,7 @@ import {
   fixtureSteadyText,
 } from './pin/deployedReleaseFixture.js'
 import { evaluatePin } from './pin/pinCheck.js'
+import { PinLookupError } from './pin/pinClients.js'
 import { generateRunId, startRun, type StartInput } from './start.js'
 
 function passingPin(): Pick<StartInput, 'resolvePin' | 'audit'> {
@@ -108,6 +109,39 @@ describe('start (QVR-19-AC37)', () => {
       }),
     ).rejects.toThrow(/already live/)
     expect(sent).toEqual(['ListTasksCommand'])
+  })
+
+  it('writes start.check as lookup_failed when the pin read throws and does not call RunTask', async () => {
+    for (const error of [new Error('pin read failed'), new PinLookupError()]) {
+      const sent: string[] = []
+      const lines: unknown[] = []
+      await expect(
+        startRun({
+          ecs: {
+            send: async (command: object) => {
+              sent.push(command.constructor.name)
+              return { taskArns: [] }
+            },
+          } as unknown as ECSClient,
+          cluster: 'quiver-sanitize',
+          taskDefinition: 'quiver-sanitize',
+          subnets: ['subnet-a'],
+          securityGroups: ['sg-a'],
+          operatorArn: 'arn:aws:iam::1:role/sanitize-operator',
+          now: new Date('2026-10-28T12:00:00Z'),
+          resolvePin: async () => {
+            throw error
+          },
+          audit: {
+            write: async (_stream, line) => {
+              lines.push(line)
+            },
+          },
+        }),
+      ).rejects.toThrow(/lookup_failed/)
+      expect(sent).toEqual(['ListTasksCommand'])
+      expect(lines[0]).toMatchObject({ event: 'start.check', reason: 'lookup_failed' })
+    }
   })
 
   it('writes start.check and does not call RunTask when the pin refuses', async () => {

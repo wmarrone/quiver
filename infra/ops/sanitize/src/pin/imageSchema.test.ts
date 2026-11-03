@@ -8,7 +8,6 @@ import {
   loadCloudDocuments,
   localDocumentPaths,
 } from './imageSchema.js'
-import { IMAGE_COMMIT_PATH, IMAGE_MIGRATIONS_PATH, IMAGE_SAFE_COLUMNS_PATH } from './targets.js'
 
 const ENTRY = [
   { table: 'org', class: 'safe' as const, action: 'keep' as const },
@@ -29,14 +28,24 @@ describe('image documents', () => {
     expect(local.migrations.startsWith('/opt/sanitize')).toBe(false)
 
     const opened: string[] = []
-    loadCloudDocuments((path) => {
+    const read = (path: string, commit: string): string => {
       opened.push(path)
-      if (path.endsWith('image-commit')) return 'abc\n'
+      if (path.endsWith('image-commit')) return commit
       if (path.endsWith('image-migrations.json'))
         return JSON.stringify({ head: '1700000000000', names: ['A1700000000000'] })
       return JSON.stringify({ tables: { org: ['id'] } })
-    })
-    expect(opened).toEqual([IMAGE_MIGRATIONS_PATH, IMAGE_SAFE_COLUMNS_PATH, IMAGE_COMMIT_PATH])
+    }
+    const unreadable = loadCloudDocuments((path) => read(path, 'abc\n'))
+    expect(opened).toEqual([
+      '/opt/sanitize/image-migrations.json',
+      '/opt/sanitize/image-safe-columns.json',
+      '/opt/sanitize/image-commit',
+    ])
+    expect(unreadable.commit).toBeNull()
+    const upper = loadCloudDocuments((path) => read(path, `${'a'.repeat(40).toUpperCase()}\n`))
+    expect(upper.commit).toBeNull()
+    const hex = loadCloudDocuments((path) => read(path, `${'a'.repeat(40)}\n`))
+    expect(hex.commit).toBe('a'.repeat(40))
     expect(() => assertCloudPaths(['/tmp/image-migrations.json'])).toThrow(/pin_unresolved/)
   })
 
@@ -58,6 +67,20 @@ describe('image documents', () => {
     expect(() =>
       assertSchemaMatch([{ name: 'A1700000000001', timestamp: '1700000000001' }], baked),
     ).not.toThrow()
+    expect(() => assertSchemaMatch([{ name: '', timestamp: '1700000000001' }], baked)).toThrow(
+      /schema_mismatch/,
+    )
+  })
+
+  it('refuses a safe-column document whose column list is not strings', () => {
+    expect(() =>
+      loadCloudDocuments((path) => {
+        if (path.endsWith('image-commit')) return `${'a'.repeat(40)}\n`
+        if (path.endsWith('image-migrations.json'))
+          return JSON.stringify({ head: '1700000000000', names: ['A1700000000000'] })
+        return JSON.stringify({ tables: { org: [1] } })
+      }),
+    ).toThrow(/schema_mismatch/)
   })
 
   it('refuses a live safe column that is not in the baked set and passes one that is', () => {

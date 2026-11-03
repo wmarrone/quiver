@@ -17,6 +17,7 @@ import { connectMysql, mysqlTlsOptions } from './connectMysql.js'
 import { LOCAL_WARNING, transformLocal } from './local/transformLocal.js'
 import { fetchPack, fetchS3Client } from './fetch/fetchPack.js'
 import { readTaskIdentity } from './isolate/liveRuns.js'
+import { imageCommitText } from './pin/imageSchema.js'
 import { IMAGE_COMMIT_PATH } from './pin/targets.js'
 import { parseTaskDocument, type TaskTag } from './pin/taskPin.js'
 import { reapExpiredClones } from './isolate/reaper.js'
@@ -69,8 +70,7 @@ async function listSanitizeTags(ecs: ECSClient, taskArn: string): Promise<TaskTa
 
 function readImageCommit(): string | null {
   try {
-    const text = readFileSync(IMAGE_COMMIT_PATH, 'utf8').trim()
-    return text.length > 0 ? text : null
+    return imageCommitText(readFileSync(IMAGE_COMMIT_PATH, 'utf8'))
   } catch {
     return null
   }

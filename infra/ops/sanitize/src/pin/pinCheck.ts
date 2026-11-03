@@ -106,9 +106,10 @@ export function evaluatePin(input: EvaluatePinInput): PinDecision {
   const parsed = parseDeployedRelease(input.parameterText)
   const deployedCommit = parsed?.commit ?? null
   const deployedTag = parsed?.tag ?? null
+  const tags = input.imageTags ?? []
   const pinnedCommit =
-    input.imageTags?.find((tag) => tag.startsWith('pinned-'))?.slice('pinned-'.length) ?? null
-  const releaseTag = input.imageTags?.find((tag) => tag.startsWith('v')) ?? null
+    parsed !== null && tags.includes(`pinned-${parsed.commit}`) ? parsed.commit : null
+  const releaseTag = parsed !== null && tags.includes(parsed.tag) ? parsed.tag : null
   const fields = {
     pinnedCommit,
     releaseTag,
@@ -135,7 +136,6 @@ export function evaluatePin(input: EvaluatePinInput): PinDecision {
     return refuse('pin_missing', fields, family, digest)
   }
   const wantPinned = `pinned-${parsed.commit}`
-  const tags = input.imageTags ?? []
   if (!tags.includes(wantPinned) || !tags.includes(parsed.tag)) {
     return refuse('pin_behind_api', fields, family, digest)
   }

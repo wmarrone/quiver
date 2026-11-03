@@ -125,8 +125,6 @@ export async function readPin(
     )
   } catch (error) {
     if (error instanceof PinLookupError) throw error
-    if (isImageMissing(error)) throw new PinLookupError()
-    if (isTerminalAwsError(error)) throw new PinLookupError()
     throw new PinLookupError()
   }
 
@@ -149,8 +147,6 @@ export async function readPin(
       if (isImageMissing(error)) {
         imageTags = null
         imageLookup = 'missing'
-      } else if (error instanceof PinLookupError || isTerminalAwsError(error)) {
-        throw new PinLookupError()
       } else {
         throw new PinLookupError()
       }

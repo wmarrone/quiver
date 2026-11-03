@@ -41,6 +41,15 @@ describe('pin and addendum refusals (QVR-151 AC 30)', () => {
     expect(fixtureClients.rds?.commandCalls(RestoreDBClusterToPointInTimeCommand)).toHaveLength(0)
   })
 
+  it('records lookup_failed when the pin read throws and does not clone', async () => {
+    await expect(
+      runWritableFixture(undefined, undefined, { resolvePinThrow: true }),
+    ).rejects.toThrow(/lookup_failed/)
+    expect(events()).toEqual(['run.check', 'run.final'])
+    expect(fixtureAudit[0]?.line).toMatchObject({ event: 'run.check', reason: 'lookup_failed' })
+    expect(fixtureClients.rds?.commandCalls(RestoreDBClusterToPointInTimeCommand)).toHaveLength(0)
+  })
+
   it('refuses image_not_pinned and api_deploying without a clone', async () => {
     const image = `registry.example/quiver-sanitize@${FIXTURE_DIGEST}`
     const pinned = evaluatePin({

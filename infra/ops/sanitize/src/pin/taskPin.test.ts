@@ -111,6 +111,20 @@ describe('task pin', () => {
     expect(called).toBe(false)
   })
 
+  it('returns lookup_failed when the pin read throws', async () => {
+    const parts = passingPinParts(RUN_ID, TASK)
+    const check = await checkTaskPin({
+      env: {},
+      runId: RUN_ID,
+      ...parts,
+      resolvePin: async () => {
+        throw new Error('pin read failed')
+      },
+    })
+    expect(check.decision.reason).toBe('lookup_failed')
+    expect(check.imageId).toBe(`sha256:${'d'.repeat(64)}`)
+  })
+
   it('refuses a document path override before the pin', async () => {
     const parts = passingPinParts(RUN_ID, TASK)
     const check = await checkTaskPin({

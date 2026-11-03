@@ -7,7 +7,7 @@ import {
 } from './deployedReleaseFixture.js'
 import { parseDeployedRelease } from './deployedRelease.js'
 import { evaluatePin, type TaskPinView } from './pinCheck.js'
-import { assertKnownReason, PIN_REASONS } from './reasons.js'
+import { assertKnownReason, comparedOf, formatWord, PIN_REASONS } from './reasons.js'
 import { steadyWriteDecision } from './steadyWrite.js'
 import { BOOTSTRAP_TAG, RUN_FAMILY, SENTINEL_DIGEST } from './targets.js'
 
@@ -44,6 +44,7 @@ describe('evaluatePin', () => {
     expect(decision.familyRevision).toBe('quiver-sanitize:12')
     expect(decision.digest).toBe(DIGEST)
     expect(decision.compared.deployed_commit).toBe(FIXTURE_COMMIT)
+    expect(decision.compared.pinned_commit).toBe(FIXTURE_COMMIT)
     expect(decision.compared.release_tag).toBe(FIXTURE_TAG)
   })
 
@@ -76,6 +77,16 @@ describe('evaluatePin', () => {
     expect(decision.digest).toBe(SENTINEL_DIGEST)
   })
 
+  it('refuses an image with neither a digest nor a tag as pin_unresolved', () => {
+    const decision = evaluatePin(
+      allowInput({
+        describedImage: 'registry.example/quiver-sanitize',
+        imageLookup: 'skipped',
+      }),
+    )
+    expect(decision.reason).toBe('pin_unresolved')
+  })
+
   it('refuses another tag as pin_unresolved', () => {
     const decision = evaluatePin(
       allowInput({
@@ -93,10 +104,17 @@ describe('evaluatePin', () => {
   })
 
   it('refuses when either required tag is absent', () => {
-    expect(evaluatePin(allowInput({ imageTags: [`pinned-${FIXTURE_COMMIT}`] })).reason).toBe(
-      'pin_behind_api',
-    )
+    const onlyPinned = evaluatePin(allowInput({ imageTags: [`pinned-${FIXTURE_COMMIT}`] }))
+    expect(onlyPinned.reason).toBe('pin_behind_api')
+    expect(onlyPinned.compared.pinned_commit).toBe(FIXTURE_COMMIT)
+    expect(onlyPinned.compared.release_tag).toBe('unreadable')
     expect(evaluatePin(allowInput({ imageTags: [FIXTURE_TAG] })).reason).toBe('pin_behind_api')
+    const decoy = evaluatePin(
+      allowInput({ imageTags: [`pinned-${'c'.repeat(40)}`, 'v1999.01.01.1'] }),
+    )
+    expect(decoy.reason).toBe('pin_behind_api')
+    expect(decoy.compared.pinned_commit).toBe('unreadable')
+    expect(decoy.compared.release_tag).toBe('unreadable')
   })
 
   it('refuses deploying immediately', () => {
@@ -148,6 +166,11 @@ describe('evaluatePin', () => {
 describe('reason codes', () => {
   it('rejects an unknown code', () => {
     expect(() => assertKnownReason('skip')).toThrow(/unknown pin reason/)
+    expect(assertKnownReason('pin_missing')).toBe('pin_missing')
+    expect(comparedOf({ reason: 'pin_missing', family: 'other-family' }).family).toBe('malformed')
+    expect(comparedOf({ reason: null, digest: 'sha256:zz' }).digest).toBe('malformed')
+    expect(formatWord('unreadable', 'side')).toBe('unreadable')
+    expect(formatWord('quiver-sanitize:12', 'revision')).toBe('quiver-sanitize:12')
     expect(PIN_REASONS).toContain('addendum_refused')
     expect(PIN_REASONS).toContain('sanitize_run_tag')
   })

@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
 import type { MapEntry } from '../map/mapSchema.js'
 import type { LiveSchema, SqlConn } from '../schema-coverage/liveSchema.js'
-import { CLASS_B_STOPS } from './classB.js'
+import { CLASS_B_STOPS, requireClassB, type ClassBStop } from './classB.js'
 import { scanClassB } from './classBScan.js'
 
 function entry(partial: Partial<MapEntry> & Pick<MapEntry, 'table' | 'action'>): MapEntry {
@@ -152,5 +152,9 @@ describe('class B stops', () => {
     walk(root)
     const text = files.map((path) => readFileSync(path, 'utf8')).join('\n')
     for (const kind of CLASS_B_STOPS) expect(text, kind).toContain(`requireClassB('${kind}')`)
+  })
+
+  it('refuses a kind that is not planted', () => {
+    expect(() => requireClassB('skip' as ClassBStop)).toThrow(/no planted case/)
   })
 })

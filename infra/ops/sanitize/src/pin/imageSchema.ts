@@ -14,6 +14,13 @@ import {
 
 const IDENTIFIER = /^[a-z][a-z0-9_]*$/
 const HEAD = /^\d{13}$/
+const COMMIT = /^[0-9a-f]{40}$/
+
+/** A baked image commit is 40 hex characters. Anything else is absent. */
+export function imageCommitText(text: string): string | null {
+  const trimmed = text.trim()
+  return COMMIT.test(trimmed) ? trimmed : null
+}
 
 export interface MigrationDocument {
   head: string
@@ -134,7 +141,7 @@ export function loadCloudDocuments(
   return {
     migrations: parseMigrations(read(paths.migrations)),
     columns: parseColumns(read(paths.columns)),
-    commit: read(paths.commit).trim(),
+    commit: imageCommitText(read(paths.commit)),
   }
 }
 

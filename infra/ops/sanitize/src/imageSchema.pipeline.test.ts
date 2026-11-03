@@ -1,8 +1,20 @@
 import { Readable } from 'node:stream'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { fixtureAudit, rowsFor, runWritableFixture, writeFixtureDir } from './pipelineFixture.js'
+import { loadLocalDocuments, sanitizePackageRoot } from './pin/imageSchema.js'
 import { sanitizeConnection } from './sanitizeConnection.js'
+
+vi.mock('./pin/imageSchema.js', async (importOriginal) => {
+  const actual = (await importOriginal()) as Record<string, unknown> & {
+    loadLocalDocuments: (root: string) => unknown
+    sanitizePackageRoot: () => string
+  }
+  return {
+    ...actual,
+    loadCloudDocuments: () => actual.loadLocalDocuments(actual.sanitizePackageRoot()),
+  }
+})
 
 const ORG = `
   - table: org
@@ -96,6 +108,14 @@ describe('schema documents (QVR-151 R11)', () => {
       safe_columns: 'unread',
       reason: 'schema_mismatch',
     })
+  })
+
+  it('records the head the connection loaded when the caller passes no documents', async () => {
+    const loaded = loadLocalDocuments(sanitizePackageRoot())
+    await runWritableFixture('coverage', undefined, { omitDocuments: true })
+    const checks = fixtureAudit.filter((entry) => entry.line.event === 'run.check')
+    expect(checks[1]?.line.migration_head).toBe(loaded.migrations.head)
+    expect(checks[1]?.line.migration_names).toBe('match')
   })
 
   it('the generator reads typeorm_migrations and the committed set omits the unregistered migration', () => {

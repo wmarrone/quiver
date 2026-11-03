@@ -11,12 +11,11 @@ export function parseDeployedRelease(text: string | null | undefined): ParsedRel
   if (text === null || text === undefined) return null
   const match = RELEASE.exec(text)
   if (!match) return null
-  const state = match[1]
-  const commit = match[2]
-  const tag = match[3]
-  if (state !== 'deploying' && state !== 'steady') return null
-  if (commit === undefined || tag === undefined) return null
-  return { state, commit, tag }
+  return {
+    state: match[1] as 'deploying' | 'steady',
+    commit: match[2] as string,
+    tag: match[3] as string,
+  }
 }
 
 export function deployedReleaseText(

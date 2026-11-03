@@ -124,26 +124,46 @@ export async function checkTaskPin(input: {
       runIdTag: 'unread',
     }
   }
-  const resolved = await input.resolvePin({
-    family: document.family,
-    revision: document.revision,
-    image: document.image,
-    imageId: document.imageId,
-  })
+  let resolved: { decision: PinDecision }
+  try {
+    resolved = await input.resolvePin({
+      family: document.family,
+      revision: document.revision,
+      image: document.image,
+      imageId: document.imageId,
+    })
+  } catch {
+    return {
+      decision: refused('lookup_failed'),
+      taskId,
+      imageId: document.imageId,
+      runIdTag: 'unread',
+    }
+  }
   if (resolved.decision.outcome !== 'allowed') {
     return { decision: resolved.decision, taskId, imageId: document.imageId, runIdTag: 'unread' }
   }
+  return tagged(resolved.decision, tags, input.runId, taskId, document.imageId)
+}
+
+function tagged(
+  decision: PinDecision,
+  tags: readonly TaskTag[],
+  runId: string,
+  taskId: string,
+  imageId: string | null,
+): TaskPinCheck {
   const runTag = tags.find((tag) => tag.key === SANITIZE_RUN_ID_TAG)?.value
-  if (runTag === undefined || runTag !== input.runId || !RUN_ID_PATTERN.test(runTag)) {
+  if (runTag === undefined || runTag !== runId || !RUN_ID_PATTERN.test(runTag)) {
     return {
       decision: {
-        ...resolved.decision,
+        ...decision,
         outcome: 'refused',
         reason: 'run_id_mismatch',
-        compared: { ...resolved.decision.compared, reason: 'run_id_mismatch' },
+        compared: { ...decision.compared, reason: 'run_id_mismatch' },
       },
       taskId,
-      imageId: document.imageId,
+      imageId,
       runIdTag: 'malformed',
     }
   }
@@ -151,15 +171,15 @@ export async function checkTaskPin(input: {
   if (sanitize !== 'true') {
     return {
       decision: {
-        ...resolved.decision,
+        ...decision,
         outcome: 'refused',
         reason: 'sanitize_run_tag',
-        compared: { ...resolved.decision.compared, reason: 'sanitize_run_tag' },
+        compared: { ...decision.compared, reason: 'sanitize_run_tag' },
       },
       taskId,
-      imageId: document.imageId,
+      imageId,
       runIdTag: 'match',
     }
   }
-  return { decision: resolved.decision, taskId, imageId: document.imageId, runIdTag: 'match' }
+  return { decision, taskId, imageId, runIdTag: 'match' }
 }

@@ -78,7 +78,7 @@ export interface SanitizeOpts {
   /** Baked documents. Production loads them from the package root or the image paths. */
   documents?: ImageDocuments
   /** Called after the migration check and the coverage-gate column check both pass. */
-  onSchemaChecked?: () => Promise<void> | void
+  onSchemaChecked?: (documents: ImageDocuments) => Promise<void> | void
 }
 
 /** Filled in as the steps run, so a failure part-way still reports what it reached. */
@@ -256,7 +256,7 @@ export async function sanitizeConnection(
   } catch (error) {
     throw matchedColumnStop(documents, error)
   }
-  await opts.onSchemaChecked?.()
+  await opts.onSchemaChecked?.(documents)
   const walk = await jsonPathWalk(conn, loaded.map.entries)
   await assertSafeJsonIds(conn, schema, loaded.map.entries)
   result.jsonWalkMs = walk.jsonWalkMs
@@ -264,6 +264,17 @@ export async function sanitizeConnection(
     await logCloneShape(coverageOf(conn)).catch(() => undefined)
     return
   }
+  await scanAndWrite(conn, opts, schema, loaded, documents, result)
+}
+
+async function scanAndWrite(
+  conn: PipelineConn,
+  opts: SanitizeOpts,
+  schema: LiveSchema,
+  loaded: LoadedClassification,
+  documents: ImageDocuments,
+  result: SanitizeResult,
+): Promise<void> {
   const pepper = await opts.getPepper()
   const ledger = new QuarantineLedger()
   const scanned = await runWithLedger(ledger, pepper, () =>

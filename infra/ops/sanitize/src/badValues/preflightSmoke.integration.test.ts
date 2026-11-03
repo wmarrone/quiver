@@ -20,6 +20,7 @@ const rows = [
   'table: patient\n    column: id\n    action: structural_remap\n    remap_format: surrogate_int',
   'table: parent\n    class: safe\n    action: keep',
   'table: child\n    class: safe\n    action: keep',
+  'table: typeorm_migrations\n    class: safe\n    action: keep',
   'table: snap\n    class: phi\n    action: keep',
   'table: snap\n    column: id\n    action: keep',
   'table: snap\n    column: data\n    action: keep',
@@ -69,6 +70,12 @@ describe('class B preflight on a seeded database', () => {
       'CREATE TABLE `child` (`id` INT NOT NULL PRIMARY KEY, `parent_id` INT NULL, CONSTRAINT `fk_parent` FOREIGN KEY (`parent_id`) REFERENCES `parent` (`id`)) ENGINE=InnoDB',
     )
     await conn.query('CREATE TABLE `snap` (`id` INT NOT NULL PRIMARY KEY, `data` JSON NULL)')
+    await conn.query(
+      'CREATE TABLE `typeorm_migrations` (`timestamp` BIGINT NOT NULL, `name` VARCHAR(255) NOT NULL)',
+    )
+    await conn.query(
+      "INSERT INTO `typeorm_migrations` (`timestamp`, `name`) VALUES (1700000000000, 'Fixture1700000000000')",
+    )
     const dir = mkdtempSync(join(tmpdir(), 'sanitize-class-b-'))
     mapPath = join(dir, 'map.yaml')
     determinationPath = join(dir, 'expert-determination.yaml')
@@ -129,6 +136,17 @@ describe('class B preflight on a seeded database', () => {
           },
           pack: { kind: 'file', outDir: tmpdir() },
           stopAfter: 'preflight',
+          documents: {
+            migrations: { head: '1700000000000', names: ['Fixture1700000000000'] },
+            columns: {
+              tables: {
+                parent: ['id'],
+                child: ['id', 'parent_id'],
+                typeorm_migrations: ['timestamp', 'name'],
+              },
+            },
+            commit: null,
+          },
         },
         result,
       )

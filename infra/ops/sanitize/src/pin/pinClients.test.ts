@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { PinLookupError, readPin, type PinAws } from './pinClients.js'
 import {
@@ -78,6 +78,16 @@ describe('readPin', () => {
     })
     await expect(readPin(failing, clock)).rejects.toBeInstanceOf(PinLookupError)
     expect(calls).toBe(3)
+
+    const notFound = aws({
+      describeImages: async () => {
+        const error = new Error('missing')
+        error.name = 'ImageNotFoundException'
+        throw error
+      },
+    })
+    const absent = await readPin(notFound, clock)
+    expect(absent.decision.reason).toBe('pin_missing')
   })
 
   it('does not retry access denied', async () => {
@@ -92,6 +102,19 @@ describe('readPin', () => {
     })
     await expect(readPin(denied, clock)).rejects.toBeInstanceOf(PinLookupError)
     expect(calls).toBe(1)
+  })
+
+  it('records lookup_failed when a call never returns', async () => {
+    vi.useFakeTimers()
+    try {
+      const hung = aws({ describeTaskDefinition: () => new Promise(() => undefined) })
+      const pending = readPin(hung, clock)
+      const assertion = expect(pending).rejects.toBeInstanceOf(PinLookupError)
+      await vi.advanceTimersByTimeAsync(30_000)
+      await assertion
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })
 

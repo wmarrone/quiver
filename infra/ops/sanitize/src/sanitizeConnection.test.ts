@@ -6,7 +6,7 @@ import { Readable } from 'node:stream'
 import { gunzipSync } from 'node:zlib'
 import { describe, expect, it } from 'vitest'
 import { fixtureAddendumPin } from './badValues/addendum.js'
-import { rowsFor, writeFixtureDir } from './pipelineFixture.js'
+import { FIXTURE_IMAGE_DOCUMENTS, rowsFor, writeFixtureDir } from './pipelineFixture.js'
 import {
   sanitizeConnection,
   type PipelineConn,
@@ -52,6 +52,7 @@ function baseOpts(overrides: Partial<SanitizeOpts> = {}): SanitizeOpts {
     mysql: { host: '127.0.0.1', user: 'u', password: 'pw', database: 'scratch_db' },
     pack: { kind: 'file', outDir: join(mkdtempSync(join(tmpdir(), 'sanitize-sc-')), 'out') },
     spawnDump: () => Readable.from(['CREATE TABLE t (id INT);\n']),
+    documents: FIXTURE_IMAGE_DOCUMENTS,
     ...overrides,
   }
 }
@@ -142,5 +143,56 @@ describe('sanitizeConnection (QVR-121 A1)', () => {
     const before = readFileSync(packPath)
     await expect(sanitizeConnection(fakeConn(), opts, freshResult())).rejects.toThrow()
     expect(readFileSync(packPath).equals(before)).toBe(true)
+  })
+
+  it('rethrows a migration read that is not a missing table', async () => {
+    const conn = fakeConn()
+    const query = conn.query
+    conn.query = async (statement, values) => {
+      if (statement.includes('SELECT `name`, `timestamp` FROM `typeorm_migrations`')) {
+        throw new Error('denied')
+      }
+      return query(statement, values)
+    }
+    await expect(
+      sanitizeConnection(conn, baseOpts({ stopAfter: 'coverage' }), freshResult()),
+    ).rejects.toThrow(/denied/)
+  })
+
+  it('records a safe column the baked document does not list', async () => {
+    const paths = writeFixtureDir(`
+  - table: org
+    class: safe
+    action: keep
+    semantic_role: operational_metadata
+    identifies: none
+    notes: Safe table whose live column is not in the document.
+`)
+    const conn = fakeConn()
+    const query = conn.query
+    conn.query = async (statement, values) => {
+      if (
+        statement.includes('INFORMATION_SCHEMA.COLUMNS') ||
+        statement.includes('INFORMATION_SCHEMA.TABLES')
+      ) {
+        return [rowsFor(statement, values ?? [], 'server-1', false, true), []]
+      }
+      return query(statement, values)
+    }
+    await expect(
+      sanitizeConnection(
+        conn,
+        baseOpts({
+          stopAfter: 'coverage',
+          mapPath: paths.mapPath,
+          determinationPath: paths.determinationPath,
+          documents: {
+            ...FIXTURE_IMAGE_DOCUMENTS,
+            columns: { tables: { org: ['id'] } },
+          },
+        }),
+        freshResult(),
+      ),
+    ).rejects.toThrow(/safe_column_unknown/)
   })
 })

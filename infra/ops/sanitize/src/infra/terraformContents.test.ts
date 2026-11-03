@@ -1,6 +1,4 @@
-import { execFileSync } from 'node:child_process'
 import { existsSync, readdirSync } from 'node:fs'
-import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
 import { read, sanitizeDir, statementBlocks } from '../testSetup/tfText.js'
 
@@ -463,37 +461,29 @@ describe('deployed release parameter', () => {
     }
   })
 
-  it('changes the test env only by the deployed-release deny', () => {
-    const repo = fileURLToPath(root)
-    let base = 'HEAD'
-    try {
-      base = execFileSync('git', ['merge-base', 'HEAD', 'origin/master'], {
-        cwd: repo,
-        encoding: 'utf8',
-      }).trim()
-    } catch {
-      base = execFileSync('git', ['merge-base', 'HEAD', 'master'], {
-        cwd: repo,
-        encoding: 'utf8',
-      }).trim()
+  it('locks the test deploy role to the backfill statements and the two denies', () => {
+    const text = read('infra/envs/test/iam_github.tf')
+    const sids = [...text.matchAll(/sid\s*=\s*"([^"]+)"/g)].map((match) => match[1])
+    expect(sids).toEqual([
+      'RunClinicalMeasuresBackfill',
+      'PassBackfillRoles',
+      'DenyCloneTagChange',
+      'DenyDeployedReleaseWrite',
+    ])
+    const deny = statementBlocks(text).get('DenyDeployedReleaseWrite') ?? ''
+    for (const action of [
+      'ssm:PutParameter',
+      'ssm:DeleteParameter',
+      'ssm:DeleteParameters',
+      'ssm:LabelParameterVersion',
+      'ssm:AddTagsToResource',
+      'ssm:RemoveTagsFromResource',
+    ]) {
+      expect(deny, action).toContain(action)
     }
-    const diff = execFileSync('git', ['diff', base, '--', 'infra/envs/test'], {
-      cwd: repo,
-      encoding: 'utf8',
-    })
-    const files = [...diff.matchAll(/^diff --git a\/(\S+) /gm)].map((match) => match[1])
-    expect(files).toEqual(['infra/envs/test/iam_github.tf'])
-    const baseText = execFileSync('git', ['show', `${base}:infra/envs/test/iam_github.tf`], {
-      cwd: repo,
-      encoding: 'utf8',
-    })
-    const current = read('infra/envs/test/iam_github.tf')
-    expect(current.startsWith(baseText)).toBe(true)
-    const added = current.slice(baseText.length)
-    expect(added).toContain('DenyDeployedReleaseWrite')
-    expect(added).toContain('ssm:PutParameter')
-    expect(added).not.toMatch(/task_definition|image_digest|schedule_state/)
-    const addedSids = [...added.matchAll(/sid\s*=\s*"([^"]+)"/g)].map((match) => match[1])
-    expect(addedSids).toEqual(['DenyDeployedReleaseWrite'])
+    expect(deny).toContain('parameter/quiver-prod-deployed-release')
+    expect(text).not.toContain('image_digest')
+    expect(text).not.toContain('schedule_state')
+    expect(text).not.toContain('quiver-sanitize:')
   })
 })
