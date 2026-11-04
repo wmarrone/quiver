@@ -13,7 +13,8 @@ export const definitionSchema = questionBaseSchema.extend({
 
 export type FreeTextQuestion = z.infer<typeof definitionSchema>
 
-const FREE_TEXT_DEFAULT_MAX = 4000
+/** Cap for free text, and for specify text, when the question sets no maxLength. */
+export const FREE_TEXT_DEFAULT_MAX = 4000
 
 export function answerSchema(def: FreeTextQuestion): z.ZodTypeAny {
   const limit = def.maxLength ?? FREE_TEXT_DEFAULT_MAX

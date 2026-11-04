@@ -1,8 +1,10 @@
 import type { ZodTypeAny } from 'zod'
-import { z } from 'zod'
-import { ANSWER_TOO_LONG_CODE, ANSWER_TOO_LONG_MESSAGE } from './answerIssue.js'
 import { answerAt, type QuestionnaireAnswers } from './answers.js'
 import { isAnswerValueEmpty } from './itemTypes/isAnswerValueEmpty.js'
+import {
+  answerSchema as freeTextAnswerSchema,
+  type FreeTextQuestion,
+} from './itemTypes/freeText.js'
 import { answerSchemaFor } from './itemTypes/registry.js'
 import type { CompositeSubField } from './itemTypes/composite.js'
 import type { Question } from '../questionnaires.js'
@@ -13,15 +15,7 @@ export type FieldCheck = {
   schema: ZodTypeAny
 }
 
-const otherTextSchema = z.string().superRefine((value, ctx) => {
-  if (value.length > 4000) {
-    ctx.addIssue({
-      code: 'custom',
-      message: ANSWER_TOO_LONG_MESSAGE,
-      params: { code: ANSWER_TOO_LONG_CODE },
-    })
-  }
-})
+const otherTextSchema = freeTextAnswerSchema({ maxLength: undefined } as FreeTextQuestion)
 
 function subFieldQuestion(sub: CompositeSubField, sectionId: string, order: number): Question {
   return { ...sub, sectionId, order }

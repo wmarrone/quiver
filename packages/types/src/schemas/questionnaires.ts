@@ -31,6 +31,7 @@ export {
 } from './questionnaires/answerPath.js'
 export type { AnswerPath } from './questionnaires/answerPath.js'
 export { formatDefaultAnswer } from './questionnaires/itemTypes/formatDefaultAnswer.js'
+export { FREE_TEXT_DEFAULT_MAX } from './questionnaires/itemTypes/freeText.js'
 export { evaluateShowIf } from './questionnaires/showIf.js'
 export { selectOptionSchema, showIfRuleSchema } from './questionnaires/itemTypes/shared.js'
 export type { SelectOption, ShowIfRule } from './questionnaires/itemTypes/shared.js'
@@ -394,7 +395,7 @@ export function omitHiddenAnswers(schema: QuestionnaireSchema, answers: AnswerMa
   return omitStoredAnswers(schema, answers)
 }
 
-/** Keep only answers for currently visible questions. */
+/** @deprecated Alias of omitHiddenAnswers. Visibility has one walk. */
 export function pruneToVisibleAnswers(schema: QuestionnaireSchema, answers: AnswerMap): AnswerMap {
   return omitHiddenAnswers(schema, answers)
 }

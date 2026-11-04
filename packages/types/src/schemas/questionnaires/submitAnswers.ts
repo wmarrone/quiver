@@ -38,7 +38,7 @@ export function omitHiddenAnswers(
   return omitted
 }
 
-/** Keep only answers for currently visible questions. */
+/** @deprecated Alias of omitHiddenAnswers. Visibility has one walk. */
 export function pruneToVisibleAnswers(
   schema: QuestionnaireSchema,
   answers: QuestionnaireAnswers,

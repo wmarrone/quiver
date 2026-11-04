@@ -19,7 +19,12 @@ vi.mock('../../../apps/api/src/services/auth/tokenExchange', async (importOrigin
   return { ...actual, exchangeAuthorizationCode }
 })
 
-import { PLATFORM_ORG_TYPE_CODE, generateSlug, roleKeysForUser } from '@quiver/types'
+import {
+  FREE_TEXT_DEFAULT_MAX,
+  PLATFORM_ORG_TYPE_CODE,
+  generateSlug,
+  roleKeysForUser,
+} from '@quiver/types'
 import { AppDataSource } from '../../../apps/api/src/db/data-source'
 import { AuditLog } from '../../../apps/api/src/entities/AuditLog'
 import { Org } from '../../../apps/api/src/entities/Org'
@@ -410,9 +415,10 @@ describeDb('questionnaire composite fields', () => {
   it('testResponseRejectsOversizeDetailAndOtherText', async () => {
     const { slug, version } = await publish(doc([ear, { ...hear(), order: 1 }]))
     const before = await AppDataSource.getRepository(WorkflowResponse).count()
+    const over = FREE_TEXT_DEFAULT_MAX + 1
     const detail = await post(slug, version, {
       'ear_surgery.had': true,
-      'ear_surgery.details': 'd'.repeat(4001),
+      'ear_surgery.details': 'd'.repeat(over),
       hear: 'clinic',
     }).expect(422)
     expect(JSON.stringify(detail.body)).toContain('Answer is too long')
@@ -420,17 +426,20 @@ describeDb('questionnaire composite fields', () => {
     const other = await post(slug, version, {
       'ear_surgery.had': false,
       hear: 'other',
-      'hear.other': 'o'.repeat(4001),
+      'hear.other': 'o'.repeat(over),
     }).expect(422)
-    expect(JSON.stringify(other.body)).toContain('Answer is too long')
+    expect(other.body.errors).toEqual(
+      expect.arrayContaining([{ questionId: 'hear.other', message: 'Answer is too long' }]),
+    )
     expect(JSON.stringify(other.body)).not.toContain('o'.repeat(20))
     expect(await AppDataSource.getRepository(WorkflowResponse).count()).toBe(before)
     const ok = await post(slug, version, {
-      'ear_surgery.had': true,
-      'ear_surgery.details': 'd'.repeat(4000),
-      hear: 'clinic',
+      'ear_surgery.had': false,
+      hear: 'other',
+      'hear.other': 'o'.repeat(FREE_TEXT_DEFAULT_MAX),
     }).expect(201)
-    expect(ok.body.responseId).toBeGreaterThan(0)
+    const storedOk = await stored(ok.body.responseId as number)
+    expect(storedOk['hear.other']).toHaveLength(FREE_TEXT_DEFAULT_MAX)
   })
 
   it('guestSubmitRejectsOversizeDetail', async () => {

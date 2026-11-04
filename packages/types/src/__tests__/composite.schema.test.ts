@@ -14,6 +14,7 @@ import {
   type CompositeQuestion,
 } from '../schemas/questionnaires/itemTypes/composite.js'
 import * as singleSelectType from '../schemas/questionnaires/itemTypes/singleSelect.js'
+import { FREE_TEXT_DEFAULT_MAX } from '../schemas/questionnaires/itemTypes/freeText.js'
 import { acceptVisibleAnswers } from '../schemas/questionnaires/acceptVisibleAnswers.js'
 import {
   addressablePathsFor,
@@ -713,12 +714,29 @@ describe('composite schema', () => {
     })
     expect(selected.ok).toBe(true)
     if (selected.ok) expect(selected.answers['hear.other']).toBe('radio')
+    const atCap = validateQuestionnaireAnswers(flagged, {
+      hear: ['other'],
+      'hear.other': 'x'.repeat(FREE_TEXT_DEFAULT_MAX),
+      same: 'y'.repeat(FREE_TEXT_DEFAULT_MAX),
+    })
+    expect(atCap.ok).toBe(true)
     const tooLong = validateQuestionnaireAnswers(flagged, {
       hear: ['other'],
-      'hear.other': 'x'.repeat(4001),
+      'hear.other': 'x'.repeat(FREE_TEXT_DEFAULT_MAX + 1),
+      same: 'y'.repeat(FREE_TEXT_DEFAULT_MAX),
     })
     expect(tooLong.ok).toBe(false)
-    if (!tooLong.ok) expect(tooLong.errors[0]?.message).toBe('Answer is too long')
+    if (!tooLong.ok) {
+      expect(tooLong.errors).toEqual([{ questionId: 'hear.other', message: 'Answer is too long' }])
+    }
+    const freeTextOver = validateQuestionnaireAnswers(flagged, {
+      hear: ['clinic'],
+      same: 'y'.repeat(FREE_TEXT_DEFAULT_MAX + 1),
+    })
+    expect(freeTextOver.ok).toBe(false)
+    if (!freeTextOver.ok) {
+      expect(freeTextOver.errors).toEqual([{ questionId: 'same', message: 'Answer is too long' }])
+    }
   })
 
   it('subFieldIdIsOneSegment', () => {
