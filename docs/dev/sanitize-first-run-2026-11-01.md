@@ -85,6 +85,22 @@ CloudTrail event names for Mark's SSO Terraform session, workload region, 10:57 
 
 `TagResource` was not called. Mark's SSO Terraform session called `ec2:DescribeRouteTables`. The release role does not need that action.
 
+### State-bucket grant
+
+Applied by Mark at 8:05 AM CT on 2026-11-04 from clean master `45f29675`.
+
+Plan and apply: 0 added, 1 changed, 0 destroyed. The only change was the state bucket policy. It added the sanitize release role and removed the deleted `github-actions-pr-plan` principal. `github-actions-deploy-test` and `github-actions-deploy-prod` stayed. The management deploy-role trust was unchanged. The build role was not added.
+
+### Production environment variables
+
+Set by Mark at 8:08 AM CT on 2026-11-04. The phase 2 release job has no `terraform.tfvars`, so it reads these `production` environment variables. GitHub stored the names in uppercase. The values are not written here.
+
+- `operator_trust_role_arns`: a JSON list of one role ARN, taken from the local sanitize tfvars.
+- `break_glass_role_arns`: an empty JSON list.
+- `ecr_applier_arn_pattern`: the pattern string from the local sanitize tfvars.
+
+A later change to any of these is an IAM change.
+
 ## Sign-off
 
 | Role            | Name | Date |
