@@ -47,35 +47,78 @@ if [ "$mode" = deny-applier ] && [ "$1" = iam ] && [ "$2" = simulate-custom-poli
   printf '%s\\n' '{"EvalDecision":"explicitDeny"}'
   exit 0
 fi
-printf '%s\\n' "$*" | node --input-type=module -e '
-const raw = await new Promise((resolve) => {
-  const chunks = []
-  process.stdin.on("data", (chunk) => chunks.push(chunk))
-  process.stdin.on("end", () => resolve(Buffer.concat(chunks).toString("utf8")))
-})
-const line = String(raw)
-const action = (line.match(/--action-names (\\S+)/) ?? [])[1] ?? ""
-const resource = (line.match(/--resource-arns (\\S+)/) ?? [])[1] ?? ""
-const principal = (line.match(/--policy-source-arn (\\S+)/) ?? [])[1] ?? ""
-const caller = (line.match(/--caller-arn (\\S+)/) ?? [])[1] ?? ""
-const reaper = principal.endsWith("/reaper")
-const job = principal.endsWith("/job")
-let decision = "implicitDeny"
-if (line.includes("simulate-custom-policy")) {
-  if (caller.includes("AWSReservedSSO") && line.includes("aws:PrincipalArn")) decision = "allowed"
-  if (caller.endsWith("/release")) decision = "explicitDeny"
-}
-if (action === "ecs:DescribeTasks" && line.includes("ecs:cluster")) decision = "allowed"
-if (action === "ecs:StopTask" && line.includes("aws:ResourceTag/quiver:sanitize-run")) decision = "allowed"
-if (action === "ecs:TagResource" && line.includes("ecs:CreateAction")) decision = "allowed"
-if (action === "ecs:RunTask" && line.includes("aws:RequestTag/quiver:sanitize-run") && line.includes("aws:RequestTag/quiver:run-id") && line.includes("aws:TagKeys")) decision = "allowed"
-if (action === "ecs:ListTagsForResource" && resource.includes("task/quiver-sanitize/") && line.includes("ecs:cluster")) decision = "allowed"
-if (action === "logs:PutLogEvents" && resource.includes("log-stream:reap/")) decision = "allowed"
-if (action === "ssm:GetParameter" && !reaper && !resource.includes("parameter/other")) decision = "allowed"
-if (action === "ecr:DescribeImages" && !reaper && !resource.includes("repository/other")) decision = "allowed"
-if (action === "rds:AddTagsToResource" && job && line.includes("ContextKeyValues=quiver:ttl,")) decision = "allowed"
-process.stdout.write(JSON.stringify({ EvalDecision: decision }) + "\\n")
-'
+action=
+resource=
+principal=
+caller=
+prev=
+for arg in "$@"; do
+  case "$prev" in
+    --action-names) action=$arg ;;
+    --resource-arns) resource=$arg ;;
+    --policy-source-arn) principal=$arg ;;
+    --caller-arn) caller=$arg ;;
+  esac
+  prev=$arg
+done
+line="$*"
+decision=implicitDeny
+case "$line" in
+  *simulate-custom-policy*)
+    case "$caller" in
+      *AWSReservedSSO*)
+        case "$line" in *aws:PrincipalArn*) decision=allowed ;; esac
+        ;;
+    esac
+    case "$caller" in */release) decision=explicitDeny ;; esac
+    ;;
+esac
+case "$action" in
+  ecs:DescribeTasks)
+    case "$line" in *ecs:cluster*) decision=allowed ;; esac
+    ;;
+  ecs:StopTask)
+    case "$line" in *aws:ResourceTag/quiver:sanitize-run*) decision=allowed ;; esac
+    ;;
+  ecs:TagResource)
+    case "$line" in *ecs:CreateAction*) decision=allowed ;; esac
+    ;;
+  ecs:RunTask)
+    case "$line" in
+      *aws:RequestTag/quiver:sanitize-run*aws:RequestTag/quiver:run-id*aws:TagKeys*) decision=allowed ;;
+    esac
+    ;;
+  ecs:ListTagsForResource)
+    case "$resource" in
+      *task/quiver-sanitize/*)
+        case "$line" in *ecs:cluster*) decision=allowed ;; esac
+        ;;
+    esac
+    ;;
+  logs:PutLogEvents)
+    case "$resource" in *log-stream:reap/*) decision=allowed ;; esac
+    ;;
+  ssm:GetParameter)
+    case "$principal" in */reaper) ;; *)
+      case "$resource" in *parameter/other*) ;; *) decision=allowed ;; esac
+      ;;
+    esac
+    ;;
+  ecr:DescribeImages)
+    case "$principal" in */reaper) ;; *)
+      case "$resource" in *repository/other*) ;; *) decision=allowed ;; esac
+      ;;
+    esac
+    ;;
+  rds:AddTagsToResource)
+    case "$principal" in
+      */job)
+        case "$line" in *ContextKeyValues=quiver:ttl,*) decision=allowed ;; esac
+        ;;
+    esac
+    ;;
+esac
+printf '%s\\n' "{\\"EvalDecision\\":\\"$decision\\"}"
 exit 0
 `
 
