@@ -21,6 +21,7 @@ import {
   sendOutOfUnitScopeNotFound,
 } from '../services/authz/resolveNonclinicalScope'
 import { hostVisibleInNonclinicalScope } from '../services/authz/nonclinicalHostScope'
+import { assertEffectiveOrgWriteAccess } from '../services/operational/opsScopeWriteTarget'
 import {
   buildStorageKey,
   type DocumentStorageService,
@@ -196,6 +197,7 @@ export function createDocumentController(
       if (!(await assertNonclinicalAccess(p.nonclinicalScope, res, { req, principal: p }))) {
         return
       }
+      if (!(await assertEffectiveOrgWriteAccess(dataSource, p, res))) return
       const parsed = parseBody(req.body, createDocumentRequestSchema, {
         baseLegacyKeys: documentCreateBodyLegacyKeys,
       })
@@ -315,6 +317,7 @@ export function createDocumentController(
       const slug = requireSlugParam(req, res, 'Document', 'format-or-missing')
       if (slug == null) return
 
+      if (!(await assertEffectiveOrgWriteAccess(dataSource, p, res))) return
       const parsed = parseBody(req.body ?? {}, confirmDocumentRequestSchema, {})
       if (!parsed.ok) {
         sendProblem(res, 400, PROBLEM_TYPES.badRequest, 'Invalid request', parsed.message)
@@ -471,6 +474,7 @@ export function createDocumentController(
       const slug = requireSlugParam(req, res, 'Document', 'format-or-missing')
       if (slug == null) return
 
+      if (!(await assertEffectiveOrgWriteAccess(dataSource, p, res))) return
       const parsed = parseBody(req.body, patchDocumentRequestSchema, {
         baseLegacyKeys: documentPatchBodyLegacyKeys,
       })
@@ -533,6 +537,7 @@ export function createDocumentController(
       }
       const slug = requireSlugParam(req, res, 'Document', 'format-or-missing')
       if (slug == null) return
+      if (!(await assertEffectiveOrgWriteAccess(dataSource, p, res))) return
 
       const d = await findDocumentInOpsScope(dataSource, slug, p.effectiveOrgId)
       if (d == null || d.deactivatedAt != null) {

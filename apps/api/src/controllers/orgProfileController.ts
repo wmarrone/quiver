@@ -5,7 +5,10 @@ import { Contact } from '../entities/Contact'
 import { OrgOperationalProfile } from '../entities/OrgOperationalProfile'
 import { PROBLEM_TYPES, sendProblem, sendProblemResult } from '../middleware/problemJson'
 import { resolveMasterDataScopeOrgIds } from '../services/masterData/resolveMasterDataScope'
-import { resolveOpsWriteTarget } from '../services/operational/opsScopeWriteTarget'
+import {
+  assertEffectiveOrgWriteAccess,
+  resolveOpsWriteTarget,
+} from '../services/operational/opsScopeWriteTarget'
 import { assertUnrestrictedNonclinical } from '../services/authz/resolveNonclinicalScope'
 import {
   getOrgProfile,
@@ -97,6 +100,9 @@ async function resolveProfileTargetOrgIdForWrite(
   ownerPracticeSlug: string | null | undefined,
   res: Response,
 ): Promise<number | null> {
+  if (!(await assertEffectiveOrgWriteAccess(dataSource, principal, res))) {
+    return null
+  }
   if (ownerPracticeSlug != null && ownerPracticeSlug !== '') {
     const target = await resolveOpsWriteTarget(dataSource, principal, {
       ownerPracticeSlug,

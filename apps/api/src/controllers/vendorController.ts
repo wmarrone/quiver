@@ -6,6 +6,7 @@ import { Vendor } from '../entities/Vendor'
 import { PROBLEM_TYPES, sendProblem } from '../middleware/problemJson'
 import { resolveMasterDataScopeOrgIds } from '../services/masterData/resolveMasterDataScope'
 import { assertUnrestrictedNonclinical } from '../services/authz/resolveNonclinicalScope'
+import { assertEffectiveOrgWriteAccess } from '../services/operational/opsScopeWriteTarget'
 import {
   getVendor,
   listVendors,
@@ -81,6 +82,9 @@ export function createVendorController(dataSource: DataSource): {
         return
       }
       if (!(await assertUnrestrictedNonclinical(p.nonclinicalScope, res, { req, principal: p }))) {
+        return
+      }
+      if (!(await assertEffectiveOrgWriteAccess(dataSource, p, res))) {
         return
       }
       const parsed = parseBody(req.body, createVendorRequestSchema, {
@@ -164,6 +168,9 @@ export function createVendorController(dataSource: DataSource): {
         return
       }
       if (!(await assertUnrestrictedNonclinical(p.nonclinicalScope, res, { req, principal: p }))) {
+        return
+      }
+      if (!(await assertEffectiveOrgWriteAccess(dataSource, p, res))) {
         return
       }
       const slugParsed = requireSlugParam(req, res, 'Vendor', 'format-only')
@@ -265,6 +272,9 @@ export function createVendorController(dataSource: DataSource): {
         return
       }
       if (!(await assertUnrestrictedNonclinical(p.nonclinicalScope, res, { req, principal: p }))) {
+        return
+      }
+      if (!(await assertEffectiveOrgWriteAccess(dataSource, p, res))) {
         return
       }
       const slugParsed = requireSlugParam(req, res, 'Vendor', 'format-only')

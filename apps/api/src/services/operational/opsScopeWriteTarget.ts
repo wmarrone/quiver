@@ -47,6 +47,9 @@ export async function resolveOpsWriteTarget(
     res: Response
   },
 ): Promise<OpsWriteTarget | null> {
+  if (!(await assertEffectiveOrgWriteAccess(dataSource, principal, opts.res))) {
+    return null
+  }
   const scope = await resolveOpsScope(dataSource, principal.effectiveOrgId)
   if (scope == null) {
     sendProblem(opts.res, 404, PROBLEM_TYPES.notFound, 'Organization not found')
@@ -124,6 +127,28 @@ function resolveNetworkWideOwner(scope: OpsScopeResolution): OpsScopeOrg | null 
   return null
 }
 
+/**
+ * IWMS / non-PHI writes in an org that `X-Org-Context` switched to. `orgContext` lets any grant
+ * switch orgs so reads work; writing there needs the same edge as an owner-practice write.
+ * Contacts and vendors write to `effectiveOrgId` directly, so their controllers call this too.
+ */
+export async function assertEffectiveOrgWriteAccess(
+  dataSource: DataSource,
+  principal: Principal,
+  res: Response,
+): Promise<boolean> {
+  if (principal.effectiveOrgId === principal.orgId) {
+    return true
+  }
+  return assertWriteEdge(
+    dataSource,
+    principal,
+    { orgId: principal.orgId, orgType: principal.orgType },
+    principal.effectiveOrgId,
+    res,
+  )
+}
+
 /** IWMS / non-PHI only. Do not reuse on CDR, Bullseye, chart, or guest routes. */
 async function assertCrossOrgWriteAccess(
   dataSource: DataSource,
@@ -131,13 +156,29 @@ async function assertCrossOrgWriteAccess(
   targetOrgId: number,
   res: Response,
 ): Promise<boolean> {
+  return assertWriteEdge(
+    dataSource,
+    principal,
+    { orgId: principal.effectiveOrgId, orgType: principal.effectiveOrgType },
+    targetOrgId,
+    res,
+  )
+}
+
+async function assertWriteEdge(
+  dataSource: DataSource,
+  principal: Principal,
+  source: { orgId: number; orgType: number },
+  targetOrgId: number,
+  res: Response,
+): Promise<boolean> {
   const resolver = new CrossOrgAccessResolver(dataSource)
-  const grants = await resolver.resolveAccess(principal.effectiveOrgId, targetOrgId, {
+  const grants = await resolver.resolveAccess(source.orgId, targetOrgId, {
     isAdmin: principal.isAdmin,
     isPlatformAdmin: isOperator(principal),
   })
   const grant = grants[0]
-  const supportServiceCaller = principal.effectiveOrgType === SUPPORT_SERVICE_ORG_TYPE
+  const supportServiceCaller = source.orgType === SUPPORT_SERVICE_ORG_TYPE
   if (grant == null || (!supportServiceCaller && grant.accessLevel !== 'full')) {
     sendProblem(
       res,
@@ -266,8 +307,7 @@ export async function lookupLocationIdsByReference(
   ownerOrgId: number,
   refs: string[],
 ): Promise<
-  | { ok: true; ids: number[]; slugs: string[] }
-  | { ok: false; message: string; status: 400 | 404 }
+  { ok: true; ids: number[]; slugs: string[] } | { ok: false; message: string; status: 400 | 404 }
 > {
   if (refs.length === 0) return { ok: true, ids: [], slugs: [] }
 
@@ -340,7 +380,13 @@ export async function resolveLocationIdsByReference(
   const result = await lookupLocationIdsByReference(dataSource, ownerOrgId, refs)
   if (!result.ok) {
     if (result.status === 400) {
-      sendProblem(res, 400, PROBLEM_TYPES.badRequest, 'Ambiguous location reference', result.message)
+      sendProblem(
+        res,
+        400,
+        PROBLEM_TYPES.badRequest,
+        'Ambiguous location reference',
+        result.message,
+      )
     } else {
       sendProblem(res, 404, PROBLEM_TYPES.notFound, result.message)
     }

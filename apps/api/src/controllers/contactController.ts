@@ -9,6 +9,7 @@ import { Contact } from '../entities/Contact'
 import { PROBLEM_TYPES, sendProblem } from '../middleware/problemJson'
 import { assertUnrestrictedNonclinical } from '../services/authz/resolveNonclinicalScope'
 import { contactToResponse, getContact, listContacts } from '../services/iwmsReads/contacts'
+import { assertEffectiveOrgWriteAccess } from '../services/operational/opsScopeWriteTarget'
 import { contactCreateBodyLegacyKeys, contactPatchBodyLegacyKeys, parseBody } from '../util/zodBody'
 import { isMysqlDuplicateKeyError } from '../util/mysqlErrors'
 import { requireSlugParam } from '../util/resourceSlug'
@@ -54,6 +55,9 @@ export function createContactController(dataSource: DataSource): {
         return
       }
       if (!(await assertUnrestrictedNonclinical(p.nonclinicalScope, res, { req, principal: p }))) {
+        return
+      }
+      if (!(await assertEffectiveOrgWriteAccess(dataSource, p, res))) {
         return
       }
       const parsed = parseBody(req.body, createContactRequestSchema, {
@@ -121,6 +125,9 @@ export function createContactController(dataSource: DataSource): {
         return
       }
       if (!(await assertUnrestrictedNonclinical(p.nonclinicalScope, res, { req, principal: p }))) {
+        return
+      }
+      if (!(await assertEffectiveOrgWriteAccess(dataSource, p, res))) {
         return
       }
       const slugParsed = requireSlugParam(req, res, 'Contact', 'format-only')
@@ -194,6 +201,9 @@ export function createContactController(dataSource: DataSource): {
         return
       }
       if (!(await assertUnrestrictedNonclinical(p.nonclinicalScope, res, { req, principal: p }))) {
+        return
+      }
+      if (!(await assertEffectiveOrgWriteAccess(dataSource, p, res))) {
         return
       }
       const slugParsed = requireSlugParam(req, res, 'Contact', 'format-only')
