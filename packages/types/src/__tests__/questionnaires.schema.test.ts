@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import {
   questionnaireSchema,
+  acceptVisibleAnswers,
   validateQuestionnaireAnswers,
-  visibleQuestions,
   evaluateShowIf,
   parseQuestionnaireSchema,
   pruneToVisibleAnswers,
@@ -209,23 +209,28 @@ describe('evaluateShowIf', () => {
   })
 })
 
+function visibleIds(
+  schema: Parameters<typeof acceptVisibleAnswers>[0],
+  answers: Parameters<typeof acceptVisibleAnswers>[1],
+): string[] {
+  return acceptVisibleAnswers(schema, answers).questions.map((question) => question.id)
+}
+
 describe('visibleQuestions', () => {
   it('hides conditional questions when rule fails', () => {
-    const visible = visibleQuestions(TEST_ALL_TYPES_QUESTIONNAIRE, {
+    const ids = visibleIds(TEST_ALL_TYPES_QUESTIONNAIRE, {
       preferred_contact: 'email',
       interests: ['balance'],
     })
-    const ids = visible.map((q) => q.id)
     expect(ids).not.toContain('phone_number')
     expect(ids).not.toContain('followup_detail')
   })
 
   it('shows conditional questions when rule passes', () => {
-    const visible = visibleQuestions(TEST_ALL_TYPES_QUESTIONNAIRE, {
+    const ids = visibleIds(TEST_ALL_TYPES_QUESTIONNAIRE, {
       preferred_contact: 'phone',
       interests: ['hearing'],
     })
-    const ids = visible.map((q) => q.id)
     expect(ids).toContain('phone_number')
     expect(ids).toContain('followup_detail')
   })
@@ -269,16 +274,17 @@ describe('visibleQuestions', () => {
         },
       ],
     })
-    expect(
-      visibleQuestions(schema, { gate: 'no', detail: 'show-me', follow: 'leak' }).map((q) => q.id),
-    ).toEqual(['gate'])
-    expect(
-      visibleQuestions(schema, { gate: 'yes', detail: 'keep', follow: 'ok' }).map((q) => q.id),
-    ).toEqual(['gate', 'detail', 'follow'])
-    expect(
-      visibleQuestions(schema, { gate: 'yes', detail: 'skip', follow: 'nope' }).map((q) => q.id),
-    ).toEqual(['gate', 'detail'])
-    expect(visibleQuestions(schema, { gate: 'yes' }).map((q) => q.id)).toEqual(['gate', 'detail'])
+    expect(visibleIds(schema, { gate: 'no', detail: 'show-me', follow: 'leak' })).toEqual(['gate'])
+    expect(visibleIds(schema, { gate: 'yes', detail: 'keep', follow: 'ok' })).toEqual([
+      'gate',
+      'detail',
+      'follow',
+    ])
+    expect(visibleIds(schema, { gate: 'yes', detail: 'skip', follow: 'nope' })).toEqual([
+      'gate',
+      'detail',
+    ])
+    expect(visibleIds(schema, { gate: 'yes' })).toEqual(['gate', 'detail'])
   })
 })
 

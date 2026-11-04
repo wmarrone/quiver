@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import type { Question, QuestionnaireSchema } from '@quiver/types'
+import { staffAnswerRows } from './answerRows'
 import { formatStaffAnswer } from './formatAnswer'
 import { useQuestionnaireDetail, useQuestionnaireResponse } from '@/hooks/useQuestionnaires'
 import { Badge } from '@quiver/core-ui/components/ui/badge'
@@ -79,17 +80,19 @@ export default function AdminQuestionnaireResponseDetailRoute() {
               </TableHeader>
               <TableBody>
                 {orderedQuestions.length > 0
-                  ? orderedQuestions.map((q) => (
-                      <TableRow key={q.id}>
-                        <TableCell>
-                          <span className="font-medium">{q.prompt}</span>
-                          <span className="text-muted-foreground ml-2 font-mono text-xs">
-                            {q.id}
-                          </span>
-                        </TableCell>
-                        <TableCell>{formatStaffAnswer(q, response.answers[q.id])}</TableCell>
-                      </TableRow>
-                    ))
+                  ? orderedQuestions.flatMap((q) =>
+                      staffAnswerRows(q, response.answers).map((row) => (
+                        <TableRow key={row.key}>
+                          <TableCell>
+                            <span className="font-medium">{row.prompt}</span>
+                            <span className="text-muted-foreground ml-2 font-mono text-xs">
+                              {row.key}
+                            </span>
+                          </TableCell>
+                          <TableCell>{row.text}</TableCell>
+                        </TableRow>
+                      )),
+                    )
                   : Object.entries(response.answers).map(([qid, value]) => (
                       <TableRow key={qid}>
                         <TableCell className="font-mono text-xs">{qid}</TableCell>

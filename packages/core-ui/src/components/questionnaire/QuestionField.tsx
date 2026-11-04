@@ -6,18 +6,46 @@ import {
   FieldError,
   FieldLabel,
 } from '@quiver/core-ui/components/ui/field'
+import { labelAssociation } from './labelAssociation.js'
 import { questionControls } from './questionControlMap.js'
 
-export function QuestionField({ question, value, onChange, error, readOnly }: QuestionFieldProps) {
-  const id = `q-${question.id}`
+export function QuestionField({
+  question,
+  value,
+  onChange,
+  error,
+  readOnly,
+  answers,
+  onAnswer,
+  accepted,
+  errors,
+  prefix,
+}: QuestionFieldProps) {
+  const association = labelAssociation(question)
+  const controlId = `q-${question.id}`
+  const labelId = `${controlId}-label`
   const Control = questionControls[question.type]
+
+  function emit(next: unknown) {
+    if (onAnswer != null) onAnswer(question.id, next)
+    else onChange(next)
+  }
 
   return (
     <Field data-invalid={error != null ? true : undefined}>
-      <FieldLabel htmlFor={id}>
-        {question.prompt}
-        {question.required ? ' *' : ''}
-      </FieldLabel>
+      {association === 'children' ? (
+        <div className="text-sm font-medium">{question.prompt}</div>
+      ) : association === 'group' ? (
+        <div>
+          <span id={labelId}>{question.prompt}</span>
+          {question.required ? <span aria-hidden="true"> *</span> : null}
+        </div>
+      ) : (
+        <FieldLabel htmlFor={controlId}>
+          {question.prompt}
+          {question.required ? ' *' : ''}
+        </FieldLabel>
+      )}
       {question.helpText != null && question.helpText.length > 0 && (
         <FieldDescription>{question.helpText}</FieldDescription>
       )}
@@ -25,9 +53,15 @@ export function QuestionField({ question, value, onChange, error, readOnly }: Qu
         <Control
           question={question}
           value={value}
-          onChange={onChange}
-          id={id}
+          onChange={emit}
+          id={controlId}
+          labelId={association === 'group' ? labelId : undefined}
           readOnly={readOnly}
+          answers={answers}
+          onAnswer={onAnswer}
+          accepted={accepted}
+          errors={errors}
+          prefix={prefix}
         />
         {error != null && <FieldError>{error}</FieldError>}
       </FieldContent>

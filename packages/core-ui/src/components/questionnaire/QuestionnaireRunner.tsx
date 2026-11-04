@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
 import {
+  acceptVisibleAnswers,
   normalizeQuestionnaireSchemaForRender,
-  visibleQuestions,
   validateQuestionnaireAnswers,
 } from '@quiver/types'
 import { Button } from '@quiver/core-ui/components/ui/button'
@@ -34,10 +34,11 @@ export function QuestionnaireRunner({
     [safeSchema],
   )
   const currentSection = sections[sectionIndex]
-  const visible = useMemo(
-    () => (safeSchema == null ? [] : visibleQuestions(safeSchema, answers)),
+  const accepted = useMemo(
+    () => (safeSchema == null ? null : acceptVisibleAnswers(safeSchema, answers)),
     [safeSchema, answers],
   )
+  const visible = useMemo(() => accepted?.questions ?? [], [accepted])
   const sectionQuestions = useMemo(
     () =>
       visible.filter((q) => q.sectionId === currentSection?.id).sort((a, b) => a.order - b.order),
@@ -47,10 +48,15 @@ export function QuestionnaireRunner({
   const errors = externalErrors ?? localErrors
   const isLastSection = sectionIndex >= sections.length - 1
 
+  function ownerQuestionId(path: string): string {
+    const dot = path.indexOf('.')
+    return dot < 0 ? path : path.slice(0, dot)
+  }
+
   function jumpToFirstError(errorMap: Record<string, string>) {
     const firstErrorId = Object.keys(errorMap)[0]
     if (firstErrorId == null) return
-    const question = safeSchema?.questions.find((q) => q.id === firstErrorId)
+    const question = safeSchema?.questions.find((q) => q.id === ownerQuestionId(firstErrorId))
     if (question == null) return
     const idx = sections.findIndex((s) => s.id === question.sectionId)
     if (idx >= 0) setSectionIndex(idx)
@@ -63,18 +69,21 @@ export function QuestionnaireRunner({
     const map: Record<string, string> = {}
     const sectionIds = new Set(visible.filter((q) => q.sectionId === sectionId).map((q) => q.id))
     for (const e of result.errors) {
-      if (sectionIds.has(e.questionId)) map[e.questionId] = e.message
+      if (sectionIds.has(ownerQuestionId(e.questionId))) map[e.questionId] = e.message
     }
     return map
   }
 
-  function updateAnswer(questionId: string, value: unknown) {
-    onChange({ ...answers, [questionId]: value })
-    if (localErrors[questionId] != null) {
+  function updateAnswer(path: string, value: unknown) {
+    const next = { ...answers }
+    if (value === undefined) delete next[path]
+    else next[path] = value
+    onChange(next)
+    if (localErrors[path] != null) {
       setLocalErrors((prev) => {
-        const next = { ...prev }
-        delete next[questionId]
-        return next
+        const cleared = { ...prev }
+        delete cleared[path]
+        return cleared
       })
     }
   }
@@ -155,7 +164,11 @@ export function QuestionnaireRunner({
               key={q.id}
               question={q}
               value={answers[q.id]}
+              answers={answers}
+              accepted={accepted?.answers}
               onChange={(v) => updateAnswer(q.id, v)}
+              onAnswer={updateAnswer}
+              errors={errors}
               error={errors[q.id]}
               readOnly={readOnly}
             />

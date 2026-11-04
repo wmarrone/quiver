@@ -1,0 +1,93 @@
+import { render, screen } from '@testing-library/react'
+import { MemoryRouter } from 'react-router-dom'
+import { questionnaireSchema } from '@quiver/types'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+
+const schema = questionnaireSchema.parse({
+  schemaVersion: 1,
+  sections: [{ id: 'main', title: 'Main', order: 0 }],
+  questions: [
+    {
+      id: 'ear_surgery',
+      type: 'composite',
+      prompt: 'Surgery history',
+      required: true,
+      sectionId: 'main',
+      order: 0,
+      subFields: [
+        {
+          id: 'had',
+          type: 'boolean',
+          prompt: 'Had surgery',
+          required: true,
+          trueLabel: 'Yes',
+          falseLabel: 'No',
+        },
+        {
+          id: 'details',
+          type: 'free_text',
+          prompt: 'Surgery details',
+          required: false,
+          multiline: false,
+          showIf: { operator: 'equals', path: 'ear_surgery.had', value: true },
+        },
+      ],
+    },
+  ],
+})
+
+const response = {
+  definitionTitle: 'Intake',
+  definitionVersion: 1,
+  status: 'submitted',
+  isTest: true,
+  submittedAt: '2026-01-01T00:00:00.000Z',
+  updatedAt: '2026-01-01T00:00:00.000Z',
+  answers: { 'ear_surgery.had': false, 'ear_surgery.details': '=1+1<script>' },
+  scores: [],
+  scoringProvenance: [],
+}
+
+vi.mock('@/hooks/useQuestionnaires', () => ({
+  useQuestionnaireResponse: () => ({ data: response, isLoading: false, error: null }),
+  useQuestionnaireDetail: () => ({ data: { title: 'Intake', schema } }),
+}))
+
+vi.mock('react-router-dom', async () => {
+  /* eslint-disable @typescript-eslint/consistent-type-imports -- vitest importActual typing */
+  const actual = await vi.importActual<typeof import('react-router-dom')>('react-router-dom')
+  /* eslint-enable @typescript-eslint/consistent-type-imports */
+  return {
+    ...actual,
+    useParams: () => ({ slug: 'intake', responseId: '4' }),
+  }
+})
+
+import AdminQuestionnaireResponseDetailRoute from '../[slug]/responses/[responseId]'
+
+describe('AdminQuestionnaireResponseDetailRoute', () => {
+  beforeEach(() => {
+    response.answers = { 'ear_surgery.had': false }
+  })
+
+  it('responseDetailListsSubFieldPrompts', () => {
+    const { unmount } = render(
+      <MemoryRouter>
+        <AdminQuestionnaireResponseDetailRoute />
+      </MemoryRouter>,
+    )
+    expect(screen.getByText('Had surgery')).toBeInTheDocument()
+    expect(screen.getByText('No')).toBeInTheDocument()
+    expect(screen.queryByText('Surgery details')).not.toBeInTheDocument()
+    unmount()
+    response.answers = { 'ear_surgery.had': true, 'ear_surgery.details': '=1+1<script>' }
+    render(
+      <MemoryRouter>
+        <AdminQuestionnaireResponseDetailRoute />
+      </MemoryRouter>,
+    )
+    expect(screen.getByText('=1+1<script>')).toBeInTheDocument()
+    expect(document.querySelector('script')).toBeNull()
+    expect(screen.getByText('=1+1<script>').textContent).toBe('=1+1<script>')
+  })
+})

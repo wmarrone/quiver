@@ -449,6 +449,89 @@ describe('path scoring', () => {
   })
 })
 
+describe('composite scoring', () => {
+  it('allowOtherTextIsNotScored', () => {
+    const schema = questionnaireSchema.parse({
+      schemaVersion: 1,
+      sections: [{ id: 'main', title: 'Main', order: 0 }],
+      questions: [
+        {
+          id: 'hear',
+          type: 'single_select',
+          prompt: 'How did you hear about us',
+          required: true,
+          sectionId: 'main',
+          order: 0,
+          options: [
+            { code: 'friend', label: 'Friend' },
+            { code: 'other', label: 'Other', allowOther: true },
+          ],
+        },
+      ],
+      scoring: [
+        {
+          kind: 'declarative',
+          name: 'source',
+          terms: [{ path: 'hear', optionWeights: { friend: 1, other: 2 } }],
+        },
+      ],
+    })
+    const { scores } = computeScores(schema, { hear: 'other', 'hear.other': 'radio' })
+    expect(scores[0]?.value).toBe(2)
+  })
+
+  it('compositeNumericSubFieldScoresByPath', () => {
+    const schema = questionnaireSchema.parse({
+      schemaVersion: 1,
+      sections: [{ id: 'main', title: 'Main', order: 0 }],
+      questions: [
+        {
+          id: 'onset',
+          type: 'composite',
+          prompt: 'Onset',
+          required: true,
+          sectionId: 'main',
+          order: 0,
+          subFields: [
+            {
+              id: 'mode',
+              type: 'single_select',
+              prompt: 'Mode',
+              required: true,
+              options: [
+                { code: 'years', label: 'Years' },
+                { code: 'event', label: 'Event' },
+              ],
+            },
+            {
+              id: 'years',
+              type: 'numeric',
+              prompt: 'Years',
+              required: true,
+              showIf: { operator: 'equals', path: 'onset.mode', value: 'years' },
+            },
+            {
+              id: 'event',
+              type: 'free_text',
+              prompt: 'Event',
+              required: false,
+              multiline: false,
+              showIf: { operator: 'equals', path: 'onset.mode', value: 'event' },
+            },
+          ],
+        },
+      ],
+      scoring: [
+        { kind: 'declarative', name: 'years', terms: [{ path: 'onset.years', weight: 1 }] },
+      ],
+    })
+    expect(
+      computeScores(schema, { 'onset.mode': 'years', 'onset.years': 4 }).scores[0]?.value,
+    ).toBe(4)
+    expect(computeScores(schema, { onset: 4 }).scores[0]?.value).toBe(0)
+  })
+})
+
 describe('drillDownScoreSnapshotHasNoPatientIdentifiers', () => {
   it('scores only name, value, band, and subscales from synthetic answers', () => {
     const answers = thiAnswers('yes')
