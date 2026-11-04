@@ -9,6 +9,9 @@ data "aws_iam_policy_document" "deny_audit_log_read" {
     actions = [
       "logs:GetLogEvents",
       "logs:FilterLogEvents",
+      "logs:StartQuery",
+      "logs:GetQueryResults",
+      "logs:StartLiveTail",
     ]
     resources = [
       aws_cloudwatch_log_group.audit.arn,

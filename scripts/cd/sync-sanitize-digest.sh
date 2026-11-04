@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# Write sanitize_image_digest and sanitize_families_recorded into gitignored terraform.tfvars.
+# Write sanitize_image_digest into gitignored terraform.tfvars.
 #
 # Run this before every laptop apply of infra/envs/sanitize. A plan without
-# these values fails. The guard refuses a stale digest, and it refuses a real
+# the digest fails. The guard refuses a stale digest, and it refuses a real
 # digest moving back to the sentinel.
 #
 # Usage:
@@ -86,19 +86,17 @@ RUN_IMAGE="$(image_of quiver-sanitize)"
 REAP_IMAGE="$(image_of quiver-sanitize-reaper)"
 
 if [ "${RUN_IMAGE}" = "MISSING" ] && [ "${REAP_IMAGE}" = "MISSING" ]; then
-  FAMILIES=false
-  DIGEST=null
+  echo "${PREFIX} both sanitize families are missing; this stack expects them (QVR-147). Do not apply." >&2
+  DIGEST=abort
 elif [ "${RUN_IMAGE}" = "MISSING" ] || [ "${REAP_IMAGE}" = "MISSING" ]; then
   echo "${PREFIX} one task definition family exists and the other does not." >&2
   exit 1
 elif [ "${RUN_IMAGE}" != "${REAP_IMAGE}" ]; then
   # A partial pin. Do not pick a digest. The plan may finish toward either
   # live image when allow_sanitize_digest_change is set.
-  FAMILIES=true
   DIGEST=keep
   echo "${PREFIX} the two families differ. Set allow_sanitize_digest_change and keep sanitize_image_digest equal to one of the two live images." >&2
 else
-  FAMILIES=true
   case "${RUN_IMAGE}" in
     *"@sha256:"*)
       DIGEST="sha256:${RUN_IMAGE##*@sha256:}"
@@ -109,13 +107,12 @@ else
   esac
 fi
 
-python3 - "${TFVARS}" "${FAMILIES}" "${DIGEST}" <<'PY'
+python3 - "${TFVARS}" "${DIGEST}" <<'PY'
 import re, sys
 from pathlib import Path
 
 path = Path(sys.argv[1])
-families = sys.argv[2]
-digest = sys.argv[3]
+digest = sys.argv[2]
 text = path.read_text(encoding="utf-8")
 if text and not text.endswith("\n"):
     text += "\n"
@@ -126,19 +123,22 @@ def upsert(body: str, key: str, line: str) -> str:
         return pattern.sub(line, body, count=1)
     return body + line + "\n"
 
-text = upsert(text, "sanitize_families_recorded", f"sanitize_families_recorded = {families}")
 # The plan reads the live image itself. This is the planned pin, not a second copy.
 # "keep" is a split pin: do not overwrite a digest the operator set to one side.
-if digest == "keep":
+# "abort" means both families are missing: strip the obsolete key and do not guess a digest.
+if digest in ("keep", "abort"):
     pass
 elif digest == "null":
     text = upsert(text, "sanitize_image_digest", "sanitize_image_digest = null")
 else:
     text = upsert(text, "sanitize_image_digest", f'sanitize_image_digest = "{digest}"')
+text = re.sub(r'(?m)^[ \t]*sanitize_families_recorded\s*=.*\n?', '', text)
 text = re.sub(r'(?m)^[ \t]*live_sanitize_image_digest\s*=.*\n?', '', text)
 path.write_text(text, encoding="utf-8")
 PY
 
 echo "${PREFIX} wrote ${TFVARS}"
-echo "${PREFIX}     sanitize_families_recorded = ${FAMILIES}"
 echo "${PREFIX} terraform.tfvars is gitignored; do not commit it."
+if [ "${DIGEST}" = abort ]; then
+  exit 1
+fi

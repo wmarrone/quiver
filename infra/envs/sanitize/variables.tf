@@ -42,11 +42,6 @@ variable "sanitize_image_digest" {
   }
 }
 
-variable "sanitize_families_recorded" {
-  description = "Set by pnpm tf:sync-sanitize-digest. False means neither task definition family exists yet. There is no default: a plan without the sync command fails."
-  type        = bool
-}
-
 variable "allow_sanitize_digest_change" {
   description = "CI sets this for a real-to-real pin and for the first pin off the sentinel. A laptop apply of any other change leaves it false. It cannot move a real digest back to the sentinel."
   type        = bool
@@ -58,13 +53,14 @@ variable "ecr_applier_arn_pattern" {
   type        = string
 
   validation {
+    # Same pattern as local.ecr_applier_pattern_regex. A variable validation cannot read a local.
     condition = (
-      can(regex("^arn:aws:iam::[0-9]{12}:role/aws-reserved/sso\\.amazonaws\\.com/.+", var.ecr_applier_arn_pattern)) &&
-      strcontains(var.ecr_applier_arn_pattern, "*") &&
+      can(regex("^arn:aws:iam::[0-9]{12}:role/aws-reserved/sso\\.amazonaws\\.com/([a-z0-9-]+/|\\*/)?AWSReservedSSO_[A-Za-z0-9+=,.@-]+_\\*$", var.ecr_applier_arn_pattern)) &&
+      length(regexall("\\*", var.ecr_applier_arn_pattern)) <= 2 &&
       !strcontains(var.ecr_applier_arn_pattern, "?") &&
       !strcontains(var.ecr_applier_arn_pattern, ":root")
     )
-    error_message = "ecr_applier_arn_pattern must be an Identity Center role ARN in aws-reserved/sso.amazonaws.com, with a * wildcard. No ?, no account root, and not an exact role ARN."
+    error_message = "ecr_applier_arn_pattern must be one Identity Center permission set, AWSReservedSSO_<name>_*, with an optional region segment. No ?, no account root, and not every role on the path."
   }
 }
 

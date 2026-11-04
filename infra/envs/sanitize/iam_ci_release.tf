@@ -33,22 +33,30 @@ data "aws_iam_policy_document" "sanitize_release" {
     resources = ["*"]
   }
 
-  # Register is authorized against the family ARN with no revision. The same
-  # pattern also matches family:revision. quiver-sanitize* is both families.
+  # Register is authorized against the family ARN with no revision, and against
+  # family:revision. These four ARNs are the two families only.
   statement {
-    sid       = "RegisterSanitizeTaskDefinitions"
-    effect    = "Allow"
-    actions   = ["ecs:RegisterTaskDefinition"]
-    resources = ["arn:aws:ecs:${local.aws_region}:${local.hipaa_account_id}:task-definition/${local.name_prefix}*"]
+    sid     = "RegisterSanitizeTaskDefinitions"
+    effect  = "Allow"
+    actions = ["ecs:RegisterTaskDefinition"]
+    resources = [
+      "arn:aws:ecs:${local.aws_region}:${local.hipaa_account_id}:task-definition/${aws_ecs_task_definition.sanitize.family}",
+      "arn:aws:ecs:${local.aws_region}:${local.hipaa_account_id}:task-definition/${aws_ecs_task_definition.sanitize.family}:*",
+      "arn:aws:ecs:${local.aws_region}:${local.hipaa_account_id}:task-definition/${aws_ecs_task_definition.sanitize_reaper.family}",
+      "arn:aws:ecs:${local.aws_region}:${local.hipaa_account_id}:task-definition/${aws_ecs_task_definition.sanitize_reaper.family}:*",
+    ]
   }
 
   # TagResource on register uses the revision ARN. The provider reads task
   # definition tags with DescribeTaskDefinition Include=TAGS, not ListTagsForResource.
   statement {
-    sid       = "TagRegisteredTaskDefinition"
-    effect    = "Allow"
-    actions   = ["ecs:TagResource"]
-    resources = ["arn:aws:ecs:${local.aws_region}:${local.hipaa_account_id}:task-definition/${local.name_prefix}*:*"]
+    sid     = "TagRegisteredTaskDefinition"
+    effect  = "Allow"
+    actions = ["ecs:TagResource"]
+    resources = [
+      "arn:aws:ecs:${local.aws_region}:${local.hipaa_account_id}:task-definition/${aws_ecs_task_definition.sanitize.family}:*",
+      "arn:aws:ecs:${local.aws_region}:${local.hipaa_account_id}:task-definition/${aws_ecs_task_definition.sanitize_reaper.family}:*",
+    ]
 
     condition {
       test     = "StringEquals"

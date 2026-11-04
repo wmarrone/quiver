@@ -4,9 +4,12 @@ import { EXPECTED_TEST_ENV, prodGrant, testEnvLock } from '../testSetup/tfLockCa
 import {
   bracketValues,
   documentBlock,
+  environmentEntries,
+  plaintextEnvironmentNames,
   read,
   registeredStarActions,
   sanitizeDir,
+  sids,
   statementBlocks,
   tfFiles,
 } from '../testSetup/tfText.js'
@@ -119,17 +122,8 @@ function lifecycleSelects(tag: string, patterns: string[], mode: 'and' | 'or'): 
   return mode === 'and' ? hits.every(Boolean) : hits.some(Boolean)
 }
 
-function plaintextEnvironmentNames(text: string): string[] {
-  const names: string[] = []
-  for (const block of text.matchAll(/environment\s*=\s*\[([\s\S]*?)\]/g)) {
-    for (const pair of block[1]?.matchAll(
-      /\{\s*name\s*=\s*"([^"]+)"\s*,\s*value\s*=\s*"([^"]+)"\s*\}/g,
-    ) ?? []) {
-      const value = pair[2] ?? ''
-      if (/password|secret|token|api[_-]?key/i.test(value)) names.push(pair[1] ?? '')
-    }
-  }
-  return names
+function iamArnLike(pattern: string, arn: string): boolean {
+  return new RegExp(`^${pattern.replaceAll('.', '\\.').replaceAll('*', '.*')}$`).test(arn)
 }
 
 describe('sanitize CI roles (QVR-146)', () => {
@@ -173,11 +167,27 @@ describe('sanitize CI roles (QVR-146)', () => {
     expect(release).not.toContain('ecs:Describe*')
 
     const register = releaseBlocks.get('RegisterSanitizeTaskDefinitions') ?? ''
+    const familyArn = (family: string, revision: boolean) =>
+      `arn:aws:ecs:\${local.aws_region}:\${local.hipaa_account_id}:task-definition/\${aws_ecs_task_definition.${family}.family}${revision ? ':*' : ''}`
     expect(bracketValues(register, 'actions')).toEqual(['ecs:RegisterTaskDefinition'])
-    expect(register).not.toContain('"*"')
-    expect(register).toContain('task-definition/${local.name_prefix}*"')
+    expect(bracketValues(register, 'resources')).toEqual([
+      familyArn('sanitize', false),
+      familyArn('sanitize', true),
+      familyArn('sanitize_reaper', false),
+      familyArn('sanitize_reaper', true),
+    ])
     const tag = releaseBlocks.get('TagRegisteredTaskDefinition') ?? ''
-    expect(tag).toContain('task-definition/${local.name_prefix}*:*"')
+    expect(bracketValues(tag, 'resources')).toEqual([
+      familyArn('sanitize', true),
+      familyArn('sanitize_reaper', true),
+    ])
+    for (const resource of [
+      ...bracketValues(register, 'resources'),
+      ...bracketValues(tag, 'resources'),
+    ]) {
+      expect(resource.endsWith('${local.name_prefix}*')).toBe(false)
+      expect(resource.endsWith('${local.name_prefix}*:*')).toBe(false)
+    }
 
     const deregister = releaseBlocks.get('DeregisterSanitizeTaskDefinition') ?? ''
     expect(bracketValues(deregister, 'actions')).toEqual(['ecs:DeregisterTaskDefinition'])
@@ -227,7 +237,19 @@ describe('sanitize CI roles (QVR-146)', () => {
 
   it('denies repository admin, pepper reads, pack reads, and audit-log reads', () => {
     const policy = read(sanitizeDir + 'ecr_policy.tf')
-    const admin = statementBlocks(policy).get('DenyRepoAdminExceptApplier') ?? ''
+    const repo = documentBlock(policy, 'sanitize_repo')
+    const testRepo = documentBlock(policy, 'sanitize_test_repo')
+    expect(sids(repo).filter((sid) => sids(testRepo).includes(sid))).toEqual([])
+    expect(statementBlocks(repo).get('ReleasePush') ?? '').toContain(
+      'module.sanitize_release.role_arn',
+    )
+    expect(statementBlocks(testRepo).get('BuildPush') ?? '').toContain(
+      'module.sanitize_build.role_arn',
+    )
+    const admin = statementBlocks(repo).get('DenyRepoAdminExceptApplier') ?? ''
+    expect(statementBlocks(testRepo).get('DenyTestRepoAdminExceptApplier') ?? '').toContain(
+      'var.ecr_applier_arn_pattern',
+    )
     expect(admin).toContain('local.ecr_admin_actions')
     for (const action of [
       'ecr:SetRepositoryPolicy',
@@ -281,8 +303,16 @@ describe('sanitize CI roles (QVR-146)', () => {
     const deny = statementBlocks(read(sanitizeDir + 'iam_ci_deny.tf'))
     expect(deny.get('DenyPepperRead') ?? '').toContain('secretsmanager:GetSecretValue')
     expect(deny.get('DenyPackObjectRead') ?? '').toContain('s3:GetObject')
-    expect(deny.get('DenyAuditLogRead') ?? '').toContain('logs:GetLogEvents')
-    expect(deny.get('DenyAuditLogRead') ?? '').toContain('logs:FilterLogEvents')
+    const auditRead = deny.get('DenyAuditLogRead') ?? ''
+    for (const action of [
+      'logs:GetLogEvents',
+      'logs:FilterLogEvents',
+      'logs:StartQuery',
+      'logs:GetQueryResults',
+      'logs:StartLiveTail',
+    ]) {
+      expect(auditRead, action).toContain(action)
+    }
     expect(deny.get('DenyIamDbAuth') ?? '').toContain('rds-db:connect')
     for (const block of statementBlocks(release).values()) {
       if (/effect\s*=\s*"Allow"/.test(block)) {
@@ -345,9 +375,59 @@ describe('sanitize CI roles (QVR-146)', () => {
     expect(stateKey).not.toContain('kms:ViaService')
   })
 
+  it('always reads both live families', () => {
+    const image = read(sanitizeDir + 'image.tf')
+    const blocks = image.split('data "aws_ecs_container_definition"').slice(1)
+    expect(blocks).toHaveLength(2)
+    for (const block of blocks) {
+      expect(block.split('}')[0] ?? '').not.toMatch(/\bcount\b/)
+    }
+    expect(image).toContain('families_recorded = true')
+    const walk = (dir: string): string[] =>
+      readdirSync(new URL(dir, root), { withFileTypes: true }).flatMap((entry) => {
+        if (entry.name === '.terraform') return []
+        const path = `${dir}${entry.name}`
+        return entry.isDirectory() ? walk(`${path}/`) : [path]
+      })
+    for (const path of walk(sanitizeDir)) {
+      expect(read(path), path).not.toContain('sanitize_families_recorded')
+    }
+  })
+
+  it('accepts one permission-set applier pattern and rejects a path wildcard', () => {
+    const image = read(sanitizeDir + 'image.tf')
+    const quoted = image.match(/ecr_applier_pattern_regex\s*=\s*"([^"]+)"/)?.[1] ?? ''
+    const pattern = new RegExp(quoted.replace(/\\\\/g, '\\'))
+    const account = '0'.repeat(12)
+    const base = `arn:aws:iam::${account}:role/aws-reserved/sso.amazonaws.com`
+    expect(pattern.test(`${base}/*`)).toBe(false)
+    expect(pattern.test(`${base}/AWSReservedSSO_*`)).toBe(false)
+    expect(pattern.test(`${base}/us-east-2/AWSReservedSSO_Quiver_abc`)).toBe(false)
+    expect(pattern.test(`${base}/us-east-2/AWSReservedSSO_Quiver_*`)).toBe(true)
+    expect(read(sanitizeDir + 'variables.tf')).toContain(quoted)
+    expect(read(sanitizeDir + 'ecr_policy.tf')).toContain(
+      'can(regex(local.ecr_applier_pattern_regex, var.ecr_applier_arn_pattern))',
+    )
+  })
+
+  it('evaluates the applier matcher against one permission set', () => {
+    const image = read(sanitizeDir + 'image.tf')
+    expect(image).toContain('replace(var.ecr_applier_arn_pattern, ".", ')
+    expect(image).toContain(' "*", ".*")')
+    const account = '0'.repeat(12)
+    const pattern = `arn:aws:iam::${account}:role/aws-reserved/sso.amazonaws.com/*/AWSReservedSSO_Quiver_*`
+    const caller = `arn:aws:iam::${account}:role/aws-reserved/sso.amazonaws.com/us-east-2/AWSReservedSSO_Quiver_abc`
+    expect(iamArnLike(pattern, caller)).toBe(true)
+    expect(iamArnLike(pattern, caller.replace('Quiver', 'Admin'))).toBe(false)
+    expect(
+      iamArnLike(pattern, `arn:aws:iam::${account}:role/github-actions-sanitize-release`),
+    ).toBe(false)
+    expect(iamArnLike(pattern, caller.replace('sso.amazonaws', 'ssoXamazonaws'))).toBe(false)
+  })
+
   it('keeps the applier value on this account and off the stack roles', () => {
     const variables = read(sanitizeDir + 'variables.tf')
-    expect(variables).toContain('aws-reserved/sso.amazonaws.com')
+    expect(variables).toContain('aws-reserved/sso\\\\.amazonaws\\\\.com')
     expect(variables).toContain('strcontains(var.ecr_applier_arn_pattern, "?")')
     const image = read(sanitizeDir + 'image.tf')
     expect(image).toContain('ecr_applier_matches_stack_role')
@@ -361,6 +441,25 @@ describe('sanitize CI roles (QVR-146)', () => {
         'environment = [{ name = "PLANTED", value = "super-secret-token" }]',
       ),
     ).toEqual(['PLANTED'])
+    expect(plaintextEnvironmentNames('environment = {\n  DB_PASSWORD = "hunter2"\n}')).toEqual([
+      'DB_PASSWORD',
+    ])
+    expect(
+      plaintextEnvironmentNames(
+        'environment = [{ name = "DB_PASSWORD", value = local.db_password }]',
+      ),
+    ).toEqual(['DB_PASSWORD'])
+    expect(
+      plaintextEnvironmentNames(
+        'environment = [{ name = "SANITIZE_PEPPER_SECRET_ID", value = local.pepper_secret_name }]',
+      ),
+    ).toEqual([])
+    const prodApi = read('infra/envs/prod/ecs_service.tf')
+    const prodEntries = environmentEntries(prodApi)
+    expect(prodEntries.map((entry) => entry.name)).toContain('NODE_ENV')
+    expect(prodEntries.find((entry) => entry.name === 'QUIVER_ENV')?.value).toBe('local.env')
+    expect(prodEntries.map((entry) => entry.name)).not.toContain('DB_PASSWORD')
+    expect(plaintextEnvironmentNames(prodApi)).toEqual([])
     for (const file of tfFiles('infra/')) {
       expect(plaintextEnvironmentNames(read(`infra/${file}`)), file).toEqual([])
     }

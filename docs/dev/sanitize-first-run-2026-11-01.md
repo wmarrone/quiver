@@ -75,6 +75,11 @@ Tag `v2026.11.03.1`, commit `d1ff1fea`, release-prod run 41701215987. The plan w
 
 Not done.
 
+- Who applied:
+- When:
+- Checkout:
+- Plan showed no change to the reaper task role, no image change, the schedule DISABLED, the heartbeat actions off, the two repositories, the two repository policies, the two CI roles, and the two RunTask policies losing only their revision entry:
+
 ## Sign-off
 
 | Role            | Name | Date |

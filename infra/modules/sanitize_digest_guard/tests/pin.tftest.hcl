@@ -88,6 +88,22 @@ run "real_to_real_with_flag_passes" {
   }
 }
 
+run "recorded_real_to_sentinel_without_flag_fails" {
+  command = plan
+
+  variables {
+    planned_digest    = "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    sentinel_digest   = "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    live_digest       = "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+    families_recorded = true
+    allow_change      = false
+  }
+
+  expect_failures = [
+    terraform_data.require_sanitize_digest,
+  ]
+}
+
 run "real_to_sentinel_fails_even_with_flag" {
   command = plan
 

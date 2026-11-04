@@ -113,7 +113,7 @@ data "aws_iam_policy_document" "sanitize_test_repo" {
   }
 
   statement {
-    sid     = "DenyRepoAdminExceptApplier"
+    sid     = "DenyTestRepoAdminExceptApplier"
     effect  = "Deny"
     actions = local.ecr_admin_actions
 
@@ -139,7 +139,7 @@ resource "aws_ecr_repository_policy" "sanitize" {
       condition = (
         local.caller_may_write_repo_policy &&
         !local.ecr_applier_matches_stack_role &&
-        startswith(var.ecr_applier_arn_pattern, "arn:aws:iam::${local.hipaa_account_id}:role/aws-reserved/sso.amazonaws.com/")
+        can(regex(local.ecr_applier_pattern_regex, var.ecr_applier_arn_pattern))
       )
       error_message = "The sanitize repository policy can be written only by the applier principal or the sanitize release role. The applier value must be this account's Identity Center path and must not match the release, build, job, or operator role."
     }
@@ -155,7 +155,7 @@ resource "aws_ecr_repository_policy" "sanitize_test" {
       condition = (
         local.caller_may_write_repo_policy &&
         !local.ecr_applier_matches_stack_role &&
-        startswith(var.ecr_applier_arn_pattern, "arn:aws:iam::${local.hipaa_account_id}:role/aws-reserved/sso.amazonaws.com/")
+        can(regex(local.ecr_applier_pattern_regex, var.ecr_applier_arn_pattern))
       )
       error_message = "The sanitize test repository policy can be written only by the applier principal or the sanitize release role. The applier value must be this account's Identity Center path and must not match the release, build, job, or operator role."
     }
