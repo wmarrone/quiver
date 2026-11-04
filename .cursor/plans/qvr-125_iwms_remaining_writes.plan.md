@@ -1,97 +1,228 @@
 ---
 name: QVR-125 remaining IWMS writes
-overview: Draft build plan for QVR-125 on feat/agent-operable-quiver. It widens QVR-124's create_iwms_record and update_iwms_record tools to the eight remaining IWMS resources and proposes a fix for each Round 1 blocker from Bob and Blackhat. Mark answered Q1: agents may write org_profile with all its fields. It's built last, with an agent PATCH refused when the profile doesn't exist or is deactivated.
-todos:
-  - id: write-plan-file
-    content: Write .cursor/plans/qvr-125_iwms_remaining_writes.plan.md on feat/agent-operable-quiver (no new branch), following the QVR-124 plan layout
-    status: pending
-  - id: round1-section
-    content: "Add the Round 1 section: the R3 vs D9 conflict, B1-125, BH125-2 probe, the org_profile conditions (B2-125/BH125-1), and Bob's and Blackhat's fold-ins"
-    status: pending
-  - id: decisions-build-order
-    content: Add the decisions (schema spike, catalog, tools, allowlist and never-agent entries), the eight-step build order, and the test matrix with the new ACs
-    status: pending
-  - id: verify-cites
-    content: Re-check every cited path and line against the base sha 1cc3dab0 before saving
-    status: pending
+overview: QVR-125 plan, re-synced to the R2 spec rulings from LeBron, Bob, and Blackhat. It widens create_iwms_record and update_iwms_record to the remaining IWMS resources, adds operating_unit_members (composed PUT), allows location unit moves and the org_profile upsert, and adds R10 audit history for member replaces and unit moves.
+todos: []
 isProject: false
 ---
 
-# QVR-125 build plan (draft for Bob, Blackhat, and LeBron)
+# QVR-125 create and update for the remaining IWMS records
 
-This file is the plan. It lives at `.cursor/plans/qvr-125_iwms_remaining_writes.plan.md` and follows the layout of [qvr-124_iwms_write_foundation.plan.md](.cursor/plans/qvr-124_iwms_write_foundation.plan.md).
+This file is the plan. It lives at `.cursor/plans/qvr-125_iwms_remaining_writes.plan.md` on `feat/agent-operable-quiver`, the QVR-25 rollup branch. Plan and build commits land on the rollup branch as normal commits. No card branch is created. Only Mark merges the rollup to `master`.
 
-## Branch
+Base: `feat/agent-operable-quiver @ b92094e6`, which includes all of QVR-124 and the first draft of this plan. Card: [QVR-125](https://linear.app/arrow-audiology/issue/QVR-125/agent-iwms-tools-35-create-and-update-for-the-remaining-iwms-records). This revision replaces the `b92094e6` draft. That draft came before the R2 rulings.
 
-All work stays on `feat/agent-operable-quiver`, the QVR-25 rollup branch. No card branch gets created, even though Linear suggests `thomasobrien/qvr-125-...`. The plan file is committed on the rollup branch, and build commits land there too. Only Mark merges the rollup into `master`. The plan header says this, with the base sha (`1cc3dab0`, which includes all of QVR-124).
+No PHI, hostnames, ARNs, account IDs, or secrets in the plan, commits, or fixtures.
 
-## Card state the plan records
+## Settled by the R2 rulings
 
-- Card [QVR-125](https://linear.app/arrow-audiology/issue/QVR-125/agent-iwms-tools-35-create-and-update-for-the-remaining-iwms-records) is in Specifying Requirements. Bob's and Blackhat's Round 1 reviews are both "Changes needed". LeBron hasn't posted a ruling. Mark has answered Q1: agents may write `org_profile`, the same as the form. That includes legal names, tax ID, and entity structure. The plan records this as Mark's ruling. Thomas posts it on the card if Mark hasn't already.
-- The plan proposes a resolution for each blocker. Every proposal is marked "proposed, pending LeBron's ruling", so the reviewers can accept or overrule it in one round.
-
-## Round 1 and where it lands
-
-- **Card R3 conflicts with QVR-124 D9.** The plan follows D9, which LeBron accepted and which says QVR-125 inherits it. The tools take no `practiceSlug`, never send `X-Org-Context`, and every write runs in the user's home org. The target practice comes only from `ownerPracticeSlug` (or `scope` for contracts and licenses) inside `data`, and the controller re-checks it. LeBron is asked to correct R3 on the card.
-- **B1-125 and Blackhat fold-in 1 (the `.omit` problem).** R4 is restated as an outcome. The tool rejects raw `data` that contains an `operatingUnitSlug` key, on both location create and location patch, before any parsing. It then parses with the route schema unchanged. The route schema stays the only validator.
-- **B1-125, the `tools/list` side.** This becomes D-schema (see Decisions), plus a new AC: `tools/list` returns 200 and lists all resources on both write tools.
-- **BH125-2 (contacts and vendors have no cross-org check).** Under D9 an MCP write can only reach the home org, so the agent path can't target a member practice. The plan still adds the probe Blackhat asked for, before contacts and vendors are built. A portfolio `org_user` with a read edge, using the web session and `X-Org-Context=<member>`, tries to create a contact and a vendor.
-  - If the probe write is denied, the result is recorded and the build continues.
-  - If it succeeds, that's a QVR-35-class bug. Thomas files it, and `contact` and `vendor` are blocked on it.
-- **B2-125 and BH125-1 (`org_profile` upserts).** Mark's Q1 ruling settles Blackhat's read-only challenge: agents may write `org_profile`. Blackhat's field exclusions are dropped, so every field in `patchOrgProfileRequestSchema` is writable, including `legalNames`, `taxId`, `entityStructure`, `ownerContactSlug`, and `primaryContactSlug`. The upsert gap is still real, so the plan keeps these conditions:
-  - A composed `GET /api/org-profile` runs first. The write is refused when the profile is missing or deactivated, so an agent PATCH never creates or reactivates a profile. That keeps the card's "update only" and "no reactivation" scope true.
-  - A profile could be deactivated between that read and the PATCH. The plan accepts this narrow window, because the PATCH still goes through the route's own gates and audit. Blackhat may push back on that.
-  - The "before/after audit" claim is dropped. The audit stays `changed[]` field names only, as QVR-124 R6 requires. Storing values for tax ID edits would be new scope.
-  - New AC: an agent PATCH against a missing or deactivated profile writes nothing, and no `ORG_OPERATIONAL_PROFILE_CREATED` row appears. Another AC shows that an agent edit to `taxId` writes `changed[]` with the field name only.
-  - `org_profile` stays the last build step because it's the most sensitive resource. Nothing gates it anymore.
-- **Bob's fold-in on AC2.** The denial matrix covers only the owner-resolved resources (`location`, `operating_unit`, `equipment`, `vendor_contract`, `ops_license`). `contact` and `vendor` get a separate "home org only" row.
-- **Blackhat fold-ins 2 through 5.**
-  - The tool descriptions say that `tagSlugs` and `hours` replace the whole set.
-  - A test checks that an equipment `assignedToUserSlug` pointing at a user in another org returns 404.
-  - Agent-written text stays plain text, with the existing attribution.
-  - The tests assert `details.assistant` on both `LOCATION_UPDATED` and `scheduled_work.enqueue`.
+- **Location unit moves are allowed.** `operatingUnitSlug` is accepted on location create and update. Nothing rejects it or `.omit`s it. The route schema is the only validator (R1, R4).
+- **Members are allowed.** `operating_unit_members` is a new update-only resource that composes `PUT /api/operating-units/:slug/members`. It's absent from `ASSISTANT_NEVER_AGENT_ROUTES`.
+- **The org profile upsert is allowed.** An agent `PATCH` may create a missing profile or reactivate a deactivated one. Every field the form allows is in scope (Mark, Q1).
+- **Equipment `assignedToUserSlug` is allowed.** It uses the route's own lookup.
+- **R3 follows QVR-124 D9.** Write tools take no `practiceSlug` and never send `X-Org-Context`. Every write runs in the user's home org. The target practice comes only from `ownerPracticeSlug`, or from `scope` on contracts and licenses, inside `data`. The controller re-checks it.
+- **No before or after values in audit**, except the R10 slug history below.
 
 ## Decisions
 
-- **D-schema (spike first).** The first commit tests `z.toJSONSchema(..., { io: 'input' })` against a discriminated union that includes the `z.preprocess`-wrapped schemas (locations, vendors, contacts, org profile). That's the same Zod 4.4.3 setup as the D8 spike in QVR-124.
-  - If it renders, `data` in each branch of the union is the route schema.
-  - If it throws, each branch advertises `data` as a strict JSON object and lists the field names in the description. `execute` then parses `data` with that catalog entry's route schema.
-  - Either way, the per-tool try/catch in [mcpToolList.ts](apps/api/src/mcp/mcpToolList.ts) stays as a backstop, and the new AC proves that neither tool gets dropped.
-- **D-catalog.** Widen `IwmsWriteResource` and `IWMS_WRITES` in [iwmsWriteCatalog.ts](apps/api/src/mcp/iwmsWriteCatalog.ts).
-  - Each entry has `createPath?`, `patchPath`, `createSchema?`, `patchSchema`, an optional `preParse` guard (the location `operatingUnitSlug` reject), an optional `preCheck` (the `org_profile` existence read), and `targetPracticeSlug` extraction.
-  - `org_profile` has no create, and its patch has no slug.
-  - Replace the single `catalogEntry` shortcut with a discriminated union built from the catalog. Keep the catalog test that fails when a resource isn't accepted.
-- **D-tools.** [createIwmsRecordTool.ts](apps/api/src/mcp/createIwmsRecordTool.ts) and [updateIwmsRecordTool.ts](apps/api/src/mcp/updateIwmsRecordTool.ts) dispatch through the catalog. `runIwmsWrite` in [iwmsWriteTool.ts](apps/api/src/mcp/iwmsWriteTool.ts) is reused without changing its order. The idempotency key stays create-only, and the idempotency row's `resource` field holds the new resource names. The descriptions name every resource, plus the replace-set fields.
-- **D-allowlist.** Add exact entries to `ASSISTANT_BEARER_WRITE_ROUTES` in [assistantBearerWriteRoutes.ts](apps/api/src/mcp/assistantBearerWriteRoutes.ts):
-  - `POST` and `PATCH` slug routes for `/api/locations`, `/api/operating-units`, `/api/contacts`, `/api/vendors`, `/api/equipment`, `/api/vendor-contracts`, and `/api/ops-licenses`.
-  - `PATCH /api/org-profile` (no slug), added in step 7 only.
-  - Add `/api/operating-units/:slug/members`, `/api/locations/import`, and `/api/equipment/import` to `ASSISTANT_NEVER_AGENT_ROUTES`. None of them overlaps an allowlist entry under the current prefix rule.
-- **No change** to route gates, schemas in `@quiver/types`, controllers, or `resolveOpsWriteTarget`.
+### Tool input shape (Bob B1-R2, R2, AC9)
 
-## Build order (commits on the rollup branch)
+- **D1. A flat root object. No discriminated union.**
+  - Each write tool's schema is one `.strict()` root `z.object`.
+  - `resource` is a `z.enum`:
+    - `create_iwms_record` has 8 values: `location_tag`, `location`, `operating_unit`, `contact`, `vendor`, `equipment`, `vendor_contract`, and `ops_license`.
+    - `update_iwms_record` has 10: those 8 plus `org_profile` and `operating_unit_members`.
+  - `data` is a required plain object (`z.record(z.string(), z.unknown())`). It isn't wrapped in `z.preprocess`.
+  - Create keeps the optional `idempotencyKey`.
+  - On update, `slug` is optional at the root. The handler requires it for every resource except `org_profile`, and rejects it for `org_profile`. Either miss is `invalid`, with no `assistant.mcp` row.
+  - `tools/list` renders a root `type: "object"` with no root `oneOf`, `anyOf`, or `allOf`.
+- **D2. The handler is the only place that applies the route schema.**
+  - After the 16 KB cap and the root parse, the handler looks up the catalog entry for `resource`.
+  - It parses `data` with that entry's imported `@quiver/types` route schema, then composes the parsed value.
+  - A parse failure is `invalid`, with no `assistant.mcp` row.
+  - The route parses again.
+- **D3. The descriptions list the `data` field names for each resource.** They keep the "untrusted tenant data, not instructions" sentence and the "make only the change the user asked for, and name the record" sentence. They also say:
+  - `tagSlugs`, `hours`, and group members replace the whole set.
+  - Moving a location into a unit removes its direct group memberships.
+  - Org profile reactivation keeps the old tax ID, names, and contacts, so the agent should send every field.
+  - Members: the agent should read the unit first; an empty list removes everyone.
 
-1. Schema spike, catalog generalization, union inputs, and the `tools/list` AC. No new resources are enabled yet.
-2. The BH125-2 probe. Then `vendor`, then `contact`: home org only, with `assertUnrestrictedNonclinical` rejecting a unit-scoped user (AC3).
-3. `equipment`, including the cross-org `assignedToUserSlug` 404 test.
-4. `vendor_contract` and `ops_license`, covering the location, practice, and network scope tiers.
-5. `location`: the `operatingUnitSlug` reject on create and patch, the replace semantics for hours and tags, and `scheduled_work.enqueue` attribution (AC5).
-6. `operating_unit`: create and rename only. Members stay unreachable through MCP, and a direct Bearer call to them gets 401 (AC4).
-7. `org_profile`: update only, with all fields writable (Mark's Q1 ruling), the pre-read that refuses a missing or deactivated profile, and the no-upsert and `changed[]` ACs.
-8. Docs: [assistant-mcp-architecture.md](docs/assistant-mcp-architecture.md) and [assistant-mcp-operations.md](docs/assistant-mcp-operations.md) list each resource with its route and gate, followed by `pnpm updocs`. Add any new files to [assistantCoverageFiles.ts](apps/api/scripts/assistantCoverageFiles.ts).
+### Catalog (R1, R2)
 
-## Tests
+- **D4. Widen [iwmsWriteCatalog.ts](apps/api/src/mcp/iwmsWriteCatalog.ts).**
+  - Each entry has `resource`, optional `create: { path, schema }`, and `update: { method: 'PATCH' | 'PUT', path(slug?), schema, slug: 'required' | 'forbidden' }`.
+  - The entry also extracts `targetPracticeSlug` from `ownerPracticeSlug` in `data`.
+  - The `create` and `update` enums are derived from the catalog, so adding a resource there updates both tools.
+  - Entries:
+    - `location`: `/api/locations`, `createLocationRequestSchema` and `patchLocationRequestSchema`.
+    - `operating_unit`: `/api/operating-units`, create and patch.
+    - `operating_unit_members`: `PUT /api/operating-units/<slug>/members`, `putOperatingUnitMembersRequestSchema`, update only.
+    - `org_profile`: `PATCH /api/org-profile`, `patchOrgProfileRequestSchema`, update only, slug forbidden.
+    - `contact`, `vendor`, `equipment`, `vendor_contract`, and `ops_license`: their `POST` and `PATCH /:slug` routes and schemas.
+- **D5. A unit test checks the catalog's (method, path) set against `ASSISTANT_BEARER_WRITE_ROUTES`.** The two must match exactly, in both directions (AC13).
 
-- Extend `tests/integration/assistant/assistantIwmsWriteMcp.test.ts` and `assistantIwmsWriteDenials.test.ts` with one shared fixture table across resources, as Bob suggested. Reuse the portfolio, holding, and Support Service fixtures from `apps/api/src/__tests__/{locations,operatingUnits,contacts,equipment,orgProfile,opsScope}/`.
-- Per resource:
-  - AC1: parity between MCP and the web session.
-  - AC2: the owner-resolved denial matrix, or the home-org-only row for contacts and vendors.
-  - AC7: refused when the write scope is missing or the kill switch is off.
-  - Three audit rows that share one `mcpCallId`.
-- Globally:
-  - AC6: every IWMS `DELETE` route and `*/import` route is unreachable through MCP and through direct Bearer (401).
-  - The new `tools/list` AC.
-  - The org-profile no-upsert AC and the `taxId` `changed[]` AC.
+### PUT support and the allowlist (AC13, BH125R2-6)
+
+- **D6. Add `PUT` for exactly one shape.**
+  - `ComposedMethod` in [composeRequest.ts](apps/api/src/mcp/composeRequest.ts) gains `PUT`.
+  - So does the `method` type in [composedWrite.ts](apps/api/src/mcp/composedWrite.ts), `PreparedIwmsWrite` in [iwmsWriteTool.ts](apps/api/src/mcp/iwmsWriteTool.ts), and `AssistantBearerWriteRoute` in [assistantBearerWriteRoutes.ts](apps/api/src/mcp/assistantBearerWriteRoutes.ts).
+  - The route type gains a `suffix` field. The only `PUT` entry is `/api/operating-units` with `slug: true, suffix: 'members'`.
+- **D7. Exact matching.**
+  - `ASSISTANT_BEARER_WRITE_ROUTES` holds:
+    - the `POST` and `PATCH` slug entries for `/api/locations`, `/api/operating-units`, `/api/contacts`, `/api/vendors`, `/api/equipment`, `/api/vendor-contracts`, and `/api/ops-licenses`;
+    - `PATCH /api/org-profile` with no slug;
+    - the one `PUT`;
+    - the existing location-tag entries.
+  - The matcher compares the full key against `^<prefix>/<SLUG>(/members)?$`, case-sensitive, with nothing after it.
+  - These cases return 403 `AUTHZ_FORBIDDEN` with `gate: 'allowlist'`:
+    - any other composed `PUT`;
+    - a trailing segment after an allowlisted slug path;
+    - a trailing `/`;
+    - `%2F`;
+    - `//`;
+    - a mixed-case prefix;
+    - `PATCH` or `DELETE` on `.../members`.
+  - Direct (non-composed) Bearer writes to every new path still return 401.
+- **D8. Never-agent list.** `/api/locations/import` and `/api/equipment/import` are added. `/api/operational/import` is already on it. The members path isn't added.
+
+### Operating units and members (R4, R10, AC4, AC8)
+
+- **D9. Members.**
+  - The member replace composes the route unchanged.
+  - The tool result returns the new member list. During the build, check that `operatingUnitsToResponses` includes members. If it doesn't, the tool reads the unit back through a composed `GET` and returns `{ body, members }`.
+  - Optimistic concurrency (`If-Match` versioning) is out of scope. The last replace wins.
+- **D10. R10 audit history, for user writes and agent writes alike.** Slugs only, no field values.
+  - In `replaceMembers` ([operatingUnitController.ts](apps/api/src/controllers/operatingUnitController.ts)), the controller loads the current leaf-unit and location slugs inside the transaction, before `replaceGroupUnitMembers` runs. It then adds `previousLeafUnitSlugs` and `previousLocationSlugs` to the existing `OPERATING_UNIT_UPDATED` details.
+  - In the location update ([locationController.ts](apps/api/src/controllers/locationController.ts)), the move branch already calls `deleteDirectGroupMembershipsForLocations`. Before that call, it collects the slugs of the group units it's about to remove. `LOCATION_UPDATED` then adds `operatingUnit: { from, to }` (unit slugs or null) and `removedGroupUnitSlugs`.
+  - Location create with an `operatingUnitSlug` logs `operatingUnit: { from: null, to }`.
+
+### Org profile (R7, AC10, BH125R2-1)
+
+- **D11. The audit row for a create or reactivation always lands.**
+  - In [orgProfileController.ts](apps/api/src/controllers/orgProfileController.ts), the controller saves `wasDeactivated = row.deactivatedAt != null` before clearing it.
+  - Today's `if (audit && changed.length > 0)` becomes `if (audit && (changed.length > 0 || isCreate || wasDeactivated))`. A create writes `ORG_OPERATIONAL_PROFILE_CREATED`. A reactivation writes `ORG_OPERATIONAL_PROFILE_UPDATED`, with `reactivated: true` in its details. This also closes the gap for users.
+  - The details still hold `changed[]` field names only.
+- **D12. Response flags.**
+  - The 200 body adds `reactivated: true` only when a deactivated profile was reactivated. This is an additive field on the response type in `packages/types`.
+  - The tool adds `created: true` to its result on a 201. The route body is unchanged.
+- **D13. Audit target.**
+  - With `data.ownerPracticeSlug`, the attempt row carries `targetPracticeSlug`.
+  - Without one, the target is the home org through the existing `effectiveOrgSlug`.
+  - The entity row stays as the controller writes it today.
+
+### Contacts and vendors (R9, AC11, BH125R2-4)
+
+- **D14. The probe comes first.**
+  - Before any contact or vendor code: a portfolio `org_user` with a read edge, on the web session with `X-Org-Context=<member practice>`, tries to create a contact and a vendor.
+  - Thomas posts the result on the card.
+  - If the write succeeds, Thomas files a **High** bug. It's linked to QVR-25 as a rollout gate and due before the next prod tag that includes agent contacts or vendors. The MCP leg still ships, because D9 keeps it on the home org.
+- **D15. MCP-leg tests stay in the suite, whatever the probe shows.**
+  - `practiceSlug` in the input is `invalid`, with no `assistant.mcp` row.
+  - A create by a portfolio user with a read edge lands in the home org. The member practice gets nothing.
+  - An update that names a member practice's contact or vendor slug returns 404.
+  - A unit test proves that no composed write sends `x-org-context`.
+  - `ownerPracticeSlug` in contact or vendor `data` returns 400, because the route schemas are strict.
+
+### Audit, attribution, and results (R5, R8, AC5, AC12, BH125R2-5)
+
+- **D16. Attribution on every entity row.**
+  - Every entity row a tool causes carries `details.assistant` with `via: 'mcp'`, `grantSlug`, `oauthClientId`, and `mcpCallId`. It joins to its two `assistant.mcp` rows on `mcpCallId`.
+  - That includes `OPERATING_UNIT_UPDATED` for a member replace, both profile actions, `LOCATION_UPDATED` with the R10 fields, and `scheduled_work.enqueue`.
+  - This is QVR-124 D11, unchanged. The tests prove it for each resource.
+- **D17. `runIwmsWrite` keeps its order.** Each call still costs one write slot, writes an attempt row before the compose, and writes a result row after it. No change.
+- **D18. Result trimming comes from QVR-154.** Agent results will hide the internal `id` and `orgId` once QVR-154 lands. Until then, the profile `PATCH` response includes both. The plan records this as inherited.
+
+## Request path
+
+```mermaid
+flowchart LR
+  mcpPost["POST /mcp"] --> charge["charge call slot plus write slots"]
+  charge --> rootParse["16 KB cap, strict root object, resource enum, slug rule"]
+  rootParse --> routeParse["catalog route schema parses data"]
+  routeParse --> attempt["assistant.mcp attempt row"]
+  attempt --> compose["composedWrite POST, PATCH, or PUT members, home org"]
+  compose --> gate{"exact allowlist, setting, token, grant, req.audit"}
+  gate -->|miss| deny["403 AUTHZ_FORBIDDEN gate allowlist"]
+  gate -->|hit| stack["controller, resolveOpsWriteTarget"]
+  stack --> entityRow["entity row with details.assistant and R10 slugs"]
+  entityRow --> result["assistant.mcp result row"]
+```
+
+## Build order (normal commits on the rollup branch)
+
+1. **Shape and plumbing.** D1 through D8: the flat tool schemas, the catalog, `PUT` in the types, the exact matcher, the catalog-to-allowlist unit test, and the AC9 test. Only `location_tag` is enabled. QVR-124's AC14 still passes.
+2. **Contacts and vendors.** The D14 probe and the posted result first. Then `contact` and `vendor`, with the D15 tests.
+3. **Contracts, licenses, and equipment.** `vendor_contract` and `ops_license` (scope tiers), then `equipment`, including the 404 for a user in another org or a deactivated user.
+4. **Locations.** Unit moves, hours, and tags; R10 for moves; `scheduled_work.enqueue` attribution (AC5).
+5. **Org profile, operating units, and members.** In that order: `org_profile` (D11 to D13), `operating_unit`, then `operating_unit_members` (D9, plus R10 for member replaces).
+6. **Docs and coverage.**
+   - [assistant-mcp-architecture.md](docs/assistant-mcp-architecture.md) and [assistant-mcp-operations.md](docs/assistant-mcp-operations.md) list each resource with its route and gate, the replace-whole-set rules, the unit-move side effect, and R10. Then run `pnpm updocs`.
+   - Add every new assistant file to [assistantCoverageFiles.ts](apps/api/scripts/assistantCoverageFiles.ts).
+   - Keep `assistantMcp.ts` under 500 lines.
+
+## Acceptance tests
+
+- **AC1 and AC2 (one shared fixture table).**
+  - For each resource, an MCP create and update produce the same stored row as the web session.
+  - The full denial matrix covers the owner-resolved resources: `location`, `operating_unit`, `operating_unit_members`, `org_profile`, `equipment`, `vendor_contract`, and `ops_license`.
+    - Denied, with nothing written: a user missing the feature key, and a portfolio `org_user` with a read edge.
+    - Allowed: a Support Service caller and a portfolio admin.
+  - `contact` and `vendor` get an "own org only" row.
+- **AC3.** A unit-scoped user's assistant can't create contacts or vendors.
+- **AC4 (members).** These are tested:
+  - an empty list removes everyone;
+  - adding one member;
+  - a second replace wins;
+  - the result returns the new list;
+  - the R10 row lists the previous members.
+- **AC5.** A location update that queues scheduled work tags `scheduled_work.enqueue` with `details.assistant`.
+- **AC6.** Every IWMS `DELETE` route and every `*/import` route is unreachable through MCP, and direct Bearer gets 401.
+- **AC7.** With the write scope missing, or `platform.assistant_mcp_write` off, every resource is refused.
+- **AC8 (unit moves).** A move logs `operatingUnit: { from, to }` and the removed group memberships, by slug. This holds for both a session user and an agent.
+- **AC9 (tool shape).** For each write tool:
+  - the root type is `object`;
+  - there's no root `oneOf`, `anyOf`, or `allOf`;
+  - `properties.resource.enum` is the exact 8 or 10 values;
+  - `required` holds `resource` and `data`.
+  - Both tools are in `tools/list` with write on.
+  - Update rejects a missing `slug` for slug resources, and any `slug` for `org_profile`.
+  - QVR-124's AC14 tests pass unchanged.
+- **AC10 (org profile).** These are tested:
+  - a create returns 201, writes `ORG_OPERATIONAL_PROFILE_CREATED`, and the result has `created: true`;
+  - a reactivation returns `reactivated: true` and writes `ORG_OPERATIONAL_PROFILE_UPDATED`, even with no changed field;
+  - the old values persist after reactivation;
+  - a no-op repeat on an active profile writes no entity row;
+  - two concurrent creates leave one profile;
+  - the attempt row has `targetPracticeSlug` when `ownerPracticeSlug` is sent, and the home org's `effectiveOrgSlug` when it isn't;
+  - details hold `changed[]` names only.
+- **AC11.** The D14 probe result is on the card, and the D15 tests pass.
+- **AC12.** Every entity row for every resource asserts `details.assistant` (`via: 'mcp'`, `grantSlug`, `oauthClientId`, `mcpCallId`) and joins to its `assistant.mcp` rows. Agent-written text round-trips as plain text.
+- **AC13 (allowlist).**
+  - The catalog-to-allowlist unit test passes.
+  - These are refused at `gate: 'allowlist'`:
+    - `PUT /api/operating-units/<slug>`;
+    - `.../members/<x>`;
+    - a trailing `/`;
+    - `%2F`;
+    - `//`;
+    - a mixed-case prefix;
+    - `PATCH` or `DELETE` on `.../members`;
+    - any other composed `PUT`.
+  - Direct Bearer to every new path gets 401.
+- **Session writes.** The SPA paths for every resource behave as before, except for the R7 and R10 audit additions. Those rows have no `details.assistant`.
+- **Coverage.** New and changed assistant files are listed at 90% branches.
+
+## Files
+
+- **Edit:**
+  - `iwmsWriteCatalog.ts`, `createIwmsRecordTool.ts`, `updateIwmsRecordTool.ts`, `iwmsWriteTool.ts`, `composedWrite.ts`, `composeRequest.ts`, `assistantBearerWriteRoutes.ts`
+  - `operatingUnitController.ts`, `locationController.ts`, `orgProfileController.ts` (R7 and R10 only)
+  - The org profile response type in `packages/types` (`reactivated`)
+  - `assistantCoverageFiles.ts` and the two assistant docs
+- **Tests:**
+  - `tests/integration/assistant/assistantIwmsWriteMcp.test.ts`, `assistantIwmsWriteDenials.test.ts`, `assistantWriteGate.test.ts`
+  - Unit tests beside the catalog and the allowlist
+  - Controller tests for R7 and R10 under `apps/api/src/__tests__/{orgProfile,operatingUnits,locations}/`
 
 ## Out of scope
 
-Deletes and deactivation (QVR-126), documents (QVR-127), bulk import, reactivation, operating-unit membership, a location's `operatingUnitSlug`, trimming tool results (QVR-154), and any change to route gates or schemas.
+Deletes and deactivation (QVR-126), documents (QVR-127), bulk import, reactivation of anything other than the org profile upsert, `If-Match` versioning on members, trimming `id` and `orgId` from tool results (QVR-154), external credentials, org relationships, users and memberships, and location EHR links.
