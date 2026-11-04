@@ -69,7 +69,8 @@ variable "state_key_prefix" {
   default     = null
 
   validation {
-    condition     = var.state_key_prefix == null || endswith(var.state_key_prefix, "/")
+    # Terraform 1.10 evaluates both sides of ||. endswith rejects null.
+    condition     = var.state_key_prefix == null || try(endswith(var.state_key_prefix, "/"), false)
     error_message = "state_key_prefix must end with a slash so the s3:prefix scoping doesn't accidentally match other env keys."
   }
 }
