@@ -38,6 +38,12 @@ No PHI, hostnames, ARNs, account IDs, or secrets in the plan, commits, or fixtur
 - **F11 (`mcpInputSchema.test.ts` moves):** D2.
 - **F12 (idempotency hash over route-parsed data):** D2.
 
+Plan R2 carried items (LeBron closure `82f5dac3`):
+
+- **C1 (audit target on the right row):** D13 and AC10.
+- **C2 (direct fixture for the since-deactivated unit):** AC14.
+- **C3 (D9 reference):** D14.
+
 ## Decisions
 
 ### Tool input shape (Bob B1-R2, R2, AC9)
@@ -129,10 +135,9 @@ No PHI, hostnames, ARNs, account IDs, or secrets in the plan, commits, or fixtur
 - **D12. Response flags.**
   - The 200 body adds `reactivated: true` only when a deactivated profile was reactivated. Otherwise the key is absent. This is an additive field on the response type in `packages/types`.
   - The tool adds `created: true` to its result on a 201. The route body is unchanged.
-- **D13. Audit target.**
-  - The attempt row carries `targetPracticeSlug` set to `data.ownerPracticeSlug` when one is sent, and null when it isn't.
-  - With no owner practice, the home org is the target through the existing `effectiveOrgSlug`.
-  - The entity row stays as the controller writes it today.
+- **D13. Audit target (C1).** The QVR-124 attempt-row shape doesn't change. [iwmsWriteTool.ts](apps/api/src/mcp/iwmsWriteTool.ts) lines 136–141 add `targetPracticeSlug` only when there's a value. The entity row also stays as the controller writes it: `details.targetPracticeSlug: v.ownerPracticeSlug ?? null`, at lines 337–341 of [orgProfileController.ts](apps/api/src/controllers/orgProfileController.ts).
+  - **Named practice** (`data.ownerPracticeSlug` sent): the attempt row's `targetPracticeSlug` is that slug, and so is the entity row's `details.targetPracticeSlug`.
+  - **Home org** (no `ownerPracticeSlug`): the attempt row has no `targetPracticeSlug` key, and its `effectiveOrgSlug` is the home org. The entity row's `details.targetPracticeSlug` is `null`.
 
 ### Contacts and vendors (R9, AC11, BH125R2-4)
 
@@ -144,7 +149,7 @@ No PHI, hostnames, ARNs, account IDs, or secrets in the plan, commits, or fixtur
     - Thomas files a QVR-35-class bug as **High**, linked to QVR-125 and to QVR-25 as a rollout gate.
     - It's due before the next prod tag that includes agent contacts or vendors, unless Mark records a dated risk acceptance.
     - The probe stays in the suite as `it.fails`, naming the bug id.
-    - The MCP leg still ships, because D9 keeps it on the home org.
+    - The MCP leg still ships, because QVR-124 D9 (R3) keeps it on the home org.
 - **D15. MCP-leg tests that stay in the suite, whatever the probe shows.**
   - (a) A root `practiceSlug` on `create_iwms_record` or `update_iwms_record` is `invalid`. Nothing is composed and no `assistant.mcp` row is written.
   - (b) An MCP contact or vendor create by a portfolio user with a read edge lands in the home org. The member practice gets no new row.
@@ -239,7 +244,9 @@ flowchart LR
   - **Repeat.** An identical repeat writes no row, and its result has no `reactivated` key.
   - **Concurrent creates.** Two concurrent creates produce one 201 and one 409, and a single `ORG_OPERATIONAL_PROFILE_CREATED` row.
   - **Create.** A create returns 201 and the tool result has `created: true`.
-  - **Audit target.** `details.targetPracticeSlug` on the attempt row is the named practice when `ownerPracticeSlug` is sent, and null for the home org.
+  - **Audit target (C1).** Each case asserts both rows:
+    - Named practice: the attempt row's `targetPracticeSlug` and the entity row's `details.targetPracticeSlug` both equal the slug.
+    - Home org: the attempt row has no `targetPracticeSlug` key and its `effectiveOrgSlug` is the home org. The entity row's `details.targetPracticeSlug` is `null`.
   - **Reactivation, web-session leg.** The same reactivation through the web session gives the same flag and the same row.
 - **AC11 (contacts and vendors, cross-org).** The D14 probe is committed and its result is on the card. The D15 tests (a) through (e) pass.
 - **AC12 (equipment assignment).**
@@ -261,7 +268,7 @@ flowchart LR
   - Direct Bearer to every new path gets 401.
 - **AC14 (R10 on the import path) (F10).**
   - An import that moves a location out of a direct group membership logs both `operatingUnit: { from, to }` and `removedGroupUnitSlugs`.
-  - A move from a since-deactivated unit still logs that unit's slug in `from`.
+  - A move from a since-deactivated unit still logs that unit's slug in `from` (C2). Deactivating a leaf unit through the route clears `operatingUnitId` on its locations, at lines 413–421 of [operatingUnitController.ts](apps/api/src/controllers/operatingUnitController.ts). So the test builds the fixture directly: it sets `deactivatedAt` on the unit row while the location still points at it, then runs the import move.
   - An import create logs `from: null`.
   - Import stays never-agent.
 - **Session writes.** The SPA paths for every resource behave as before, except for the R7 and R10 audit additions. Those rows have no `details.assistant`.
