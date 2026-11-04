@@ -106,13 +106,34 @@ resource "aws_iam_role_policy" "deny_sanitize_clone_tags" {
   policy = data.aws_iam_policy_document.deny_sanitize_clone_tags.json
 }
 
-# The grant that remains after AdministratorAccess is removed. One parameter, one action.
+# The grant that remains after AdministratorAccess is removed. One parameter,
+# read and write. DescribeServices is the prod API service only.
+# DescribeTaskDefinition is unscoped and registered (R8.7): the steady check
+# reads the task definition this job applied. The statement is that one action.
 data "aws_iam_policy_document" "put_deployed_release" {
   statement {
-    sid       = "PutDeployedRelease"
-    effect    = "Allow"
-    actions   = ["ssm:PutParameter"]
+    sid    = "PutDeployedRelease"
+    effect = "Allow"
+    actions = [
+      "ssm:GetParameter",
+      "ssm:PutParameter",
+    ]
     resources = [aws_ssm_parameter.deployed_release.arn]
+  }
+
+  statement {
+    sid       = "DescribeProdApiService"
+    effect    = "Allow"
+    actions   = ["ecs:DescribeServices"]
+    resources = [module.ecs_service.service_arn]
+  }
+
+  # R8.7. DescribeTaskDefinition has no resource type that names one family.
+  statement {
+    sid       = "DescribeTaskDefinition"
+    effect    = "Allow"
+    actions   = ["ecs:DescribeTaskDefinition"]
+    resources = ["*"]
   }
 }
 

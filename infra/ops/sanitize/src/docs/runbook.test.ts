@@ -135,6 +135,8 @@ describe('sanitized-data-operations runbook (QVR-121 D)', () => {
     }
     expect(runbook).toContain('linux/amd64')
     expect(runbook).toContain('operator_trust_role_arns')
+    expect(runbook).not.toContain('reaper_schedule_state')
+    expect(runbook).toContain('tf:sync-sanitize-digest')
     expect(runbook).toContain('immutable')
   })
 

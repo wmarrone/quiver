@@ -49,13 +49,33 @@ export function bracketValues(block: string, field: string): string[] {
     .filter((value): value is string => Boolean(value))
 }
 
-/** The `data "aws_iam_policy_document" "<name>"` block, through the next resource. */
+/** One `data "aws_iam_policy_document"` block, through the next data source or resource. */
 export function documentBlock(text: string, name: string): string {
   const marker = `data "aws_iam_policy_document" "${name}"`
   const start = text.indexOf(marker)
+  if (start < 0) return ''
   const rest = text.slice(start)
-  const next = rest.indexOf('\nresource "', marker.length)
-  return next === -1 ? rest : rest.slice(0, next)
+  const next = rest.slice(marker.length).search(/\n(?:data|resource) "/)
+  return next === -1 ? rest : rest.slice(0, marker.length + next)
+}
+
+/** Actions the engineering-standards register allows on `Resource: "*"`. */
+export function registeredStarActions(): Set<string> {
+  const actions = new Set<string>()
+  for (const line of read('docs/dev/engineering-standards.md').split('\n')) {
+    const cell = line.split('|')[1] ?? ''
+    if (!cell.includes('Resource: "*"')) continue
+    const prefixed = [...cell.matchAll(/`([a-z0-9-]+:[A-Za-z0-9]+)`/g)].map(
+      (match) => match[1] ?? '',
+    )
+    const service = prefixed[0]?.split(':')[0]
+    for (const action of prefixed) actions.add(action)
+    if (!service) continue
+    for (const bare of cell.matchAll(/`([A-Z][A-Za-z0-9]+)`/g)) {
+      actions.add(`${service}:${bare[1]}`)
+    }
+  }
+  return actions
 }
 
 export function sids(block: string): string[] {
@@ -63,6 +83,100 @@ export function sids(block: string): string[] {
 }
 
 /** `aws_iam_role_policy` names in `dir` whose role is the prod deploy role. */
+/** Names whose `environment` entry may hold a secret id or secret ARN, not the secret. */
+export const SECRET_ID_ENVIRONMENT_NAMES = new Set([
+  'SANITIZE_PEPPER_SECRET_ID',
+  'SFTPGO_CONFIG_SECRET_ARN',
+])
+
+const SECRET_NAME = /PASSWORD|SECRET|TOKEN|PRIVATE|CREDENTIAL|API_KEY/
+const SECRET_LITERAL = /password|secret|token|api[_-]?key/i
+
+export type EnvironmentEntry = { name: string; value: string }
+
+function balanced(text: string, start: number, open: string, close: string): string {
+  let depth = 0
+  let quoted = false
+  for (let index = start; index < text.length; index += 1) {
+    const char = text[index]
+    if (char === '"' && text[index - 1] !== '\\') quoted = !quoted
+    if (quoted) continue
+    if (char === open) depth += 1
+    else if (char === close) {
+      depth -= 1
+      if (depth === 0) return text.slice(start, index + 1)
+    }
+  }
+  return ''
+}
+
+function bodiesNamed(text: string, name: string): string[] {
+  const bodies: string[] = []
+  const pattern = new RegExp(`^\\s*${name}\\s*=\\s*([{\\[])`)
+  let offset = 0
+  for (const line of text.split('\n')) {
+    const match = line.match(pattern)
+    const opener = match?.[1]
+    if (opener) {
+      const body = balanced(text, offset + line.indexOf(opener), opener, opener === '{' ? '}' : ']')
+      if (body) bodies.push(body)
+    }
+    offset += line.length + 1
+  }
+  return bodies
+}
+
+function listEntries(body: string): EnvironmentEntry[] {
+  const entries: EnvironmentEntry[] = []
+  const inner = body.slice(1, -1)
+  let index = 0
+  while (index < inner.length) {
+    const open = inner.indexOf('{', index)
+    if (open < 0) break
+    const object = balanced(inner, open, '{', '}')
+    if (!object) break
+    const name = object.match(/name\s*=\s*"([^"]+)"/)?.[1]
+    const value = object.match(/value\s*=\s*("(?:\\.|[^"])*"|[^\n,}]+)/)?.[1]?.trim() ?? ''
+    if (name) entries.push({ name, value })
+    index = open + object.length
+  }
+  return entries
+}
+
+function mapEntries(body: string): EnvironmentEntry[] {
+  const entries: EnvironmentEntry[] = []
+  for (const line of body.slice(1, -1).split('\n')) {
+    const match = line.match(/^\s*([A-Z][A-Z0-9_]*)\s*=\s*(.*?)\s*$/)
+    if (match?.[1]) entries.push({ name: match[1], value: match[2] ?? '' })
+  }
+  return entries
+}
+
+/** Environment entries from list blocks, map blocks, and a same-file local the block references. */
+export function environmentEntries(text: string): EnvironmentEntry[] {
+  const names = new Set<string>()
+  for (const line of text.split('\n')) {
+    const ref = line.match(/^\s*environment\s*=\s*local\.([A-Za-z0-9_]+)\s*$/)
+    if (ref?.[1]) names.add(ref[1])
+  }
+  const bodies = [
+    ...bodiesNamed(text, 'environment'),
+    ...[...names].flatMap((name) => bodiesNamed(text, name)),
+  ]
+  return bodies.flatMap((body) => (body.startsWith('{') ? mapEntries(body) : listEntries(body)))
+}
+
+/** Secret-looking environment names. Secret-id names are the listed exception. */
+export function plaintextEnvironmentNames(text: string): string[] {
+  const found: string[] = []
+  for (const entry of environmentEntries(text)) {
+    const named = SECRET_NAME.test(entry.name) && !SECRET_ID_ENVIRONMENT_NAMES.has(entry.name)
+    const literal = entry.value.startsWith('"') && SECRET_LITERAL.test(entry.value)
+    if (named || literal) found.push(entry.name)
+  }
+  return found
+}
+
 export function deployRolePolicies(dir: string): string[] {
   const prefix = dir.endsWith('/') ? dir : `${dir}/`
   const names: string[] = []

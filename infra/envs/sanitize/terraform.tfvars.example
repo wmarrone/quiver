@@ -1,2 +1,0 @@
-# Stays DISABLED until a CI-built image digest is pinned.
-reaper_schedule_state = "DISABLED"

@@ -63,6 +63,23 @@ The policy simulator and the organization-trail check print their own `pass` or 
 - [ ] No log group `/aws/rds/cluster/quiver-sanitize-*` and no backup selection covers the clones: \_\_\_\_
 - [ ] Sanitize infra apply that adds the reaper family has been applied. Event or apply id: \_\_\_\_
 
+## Step 3
+
+Step 3, QVR-151 guarded sanitize apply on d1ff1fea: 2 add / 5 change, all QVR-151 items (including the armed untagged-clone alarm, operator start/\* audit and DescribeTaskDefinition). No task definition, image or schedule change. Applied by Mark at 3:02 PM CT.
+
+## Step 3a — deployed-release parameter
+
+Tag `v2026.11.03.1`, commit `d1ff1fea`, release-prod run 41701215987. The plan was accepted: 10 to add, 17 to change, 7 to destroy. The release finished successfully.
+
+## Step 3b — QVR-146 apply #1
+
+Not done.
+
+- Who applied:
+- When:
+- Checkout:
+- Plan showed no change to the reaper task role, no image change, the schedule DISABLED, the heartbeat actions off, the two repositories, the two repository policies, the two CI roles, and the two RunTask policies losing only their revision entry:
+
 ## Sign-off
 
 | Role            | Name | Date |

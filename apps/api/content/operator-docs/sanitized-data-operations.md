@@ -61,6 +61,19 @@ Initialize with `terraform init -backend-config=backend.hcl` in `infra/envs/sani
 
 After the apply, confirm the bucket policy: a read by any role other than the operator and break-glass roles is denied, an upload that names a key other than the central key is denied, and an upload that names any encryption type other than `aws:kms` is denied.
 
+### Apply #1 (step 3b)
+
+From a clean checkout of merged master:
+
+1. Run `pnpm tf:sync-sanitize-digest`.
+2. Set `ecr_applier_arn_pattern` in local tfvars to your permission-set pattern, with the generated suffix wildcarded.
+3. `terraform plan` must show no change to the reaper task role, no image change, the schedule DISABLED, the heartbeat actions off, the two repositories, the two repository policies, the two CI roles, and the two RunTask policies losing only their revision entry.
+4. Record who applied it and when in `docs/dev/sanitize-first-run-2026-11-01.md` under "Step 3b".
+
+### ECR repository policy lockout
+
+Sign in with the named permission set and apply. If that permission set is gone, re-create it with the same name and apply. If neither is possible, open an AWS Support case. There is no account-root procedure that replaces an ECR repository policy, and the Deny applies to the account root as well. CI cannot repair it. Repository tags cannot be changed while `ecr:TagResource` is in the push Deny (`ecr_policy.tf`).
+
 ## Write the pepper out of band
 
 The pepper is a secret and is written into the pepper secret by a person, from their own machine, once. Take the secret from the Terraform output `pepper_secret_arn` and write a value of at least 32 random bytes with `aws secretsmanager put-secret-value`, reading the value from standard input so it does not enter your shell history or a file. Do not paste the value, an ARN, or an account id into a ticket, a chat, or this page. The key is the central key, so no other stack has to be applied first. Whether the pepper ever rotates is still open in the spec documents.
@@ -69,7 +82,7 @@ The pepper is a secret and is written into the pepper secret by a person, from t
 
 Build from the repository root with `docker build -f infra/ops/sanitize/Dockerfile --build-arg SANITIZE_COMMIT=$(git rev-parse HEAD) .`, push it to the repository named by the Terraform output `ecr_repository_url`, and record the digest. Set `sanitize_image_digest` (`sha256:...`) in `terraform.tfvars` and apply again so the task definition pins the digest. The Dockerfile itself never pins a digest.
 
-The reaper schedule stays DISABLED until a CI-built digest is pinned. Turning it on means setting `reaper_schedule_state = "ENABLED"` in `terraform.tfvars` and applying `infra/envs/sanitize` again. The heartbeat alarm follows that schedule state, so the same apply is what arms it.
+The reaper schedule is DISABLED while the sentinel is pinned and is ENABLED by the first CI pin. There is no variable to set.
 
 ## The first probe and the recorded check
 
