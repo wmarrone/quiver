@@ -133,7 +133,6 @@ export default function OperationalOperatingUnitDetailRoute({
 
   function focusSection(section: AttentionSection) {
     const map: Record<AttentionSection, RefObject<OpsSectionHandle | null>> = {
-      locations: locationsSectionRef,
       contracts: contractsSectionRef,
       licenses: licensesSectionRef,
       equipment: equipmentSectionRef,

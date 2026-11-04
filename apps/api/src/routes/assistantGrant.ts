@@ -1,7 +1,11 @@
 import { Router } from 'express'
+import { PLATFORM_ORG_TYPE_CODE } from '@quiver/types'
 import type { DataSource } from 'typeorm'
+import { getApiPublicBaseUrl, getAssistantOauthRedirectAllowlist } from '../config/env'
+import { User } from '../entities/User'
 import { PROBLEM_TYPES, sendProblem } from '../middleware/problemJson'
 import type { AssistantGrantService } from '../services/assistant/AssistantGrantService'
+import { assistantConnectorsFrom } from '../services/assistant/assistantConnectors'
 import { auditWriterFromRequest } from '../services/assistant/assistantRuntime'
 import type { PlatformSettingsService } from '../services/platformSettings/PlatformSettingsService'
 
@@ -23,13 +27,21 @@ export function createAssistantGrantRouter(deps: {
       sendProblem(res, 401, PROBLEM_TYPES.authRequired, 'Authentication required')
       return
     }
-    const grant = await deps.grants.findForUser(userId, deps.oauthClientId)
-    const status = grant == null ? 'none' : grant.status === 'active' ? 'connected' : 'revoked'
+    const [grant, home] = await Promise.all([
+      deps.grants.findForUser(userId, deps.oauthClientId),
+      deps.dataSource.getRepository(User).findOne({ where: { id: userId }, relations: ['org'] }),
+    ])
+    const active = grant?.status === 'active'
+    const status = grant == null ? 'none' : active ? 'connected' : 'revoked'
     res.json({
       enabled: true,
       status,
       slug: grant?.slug ?? null,
       connectedAt: grant?.connectedAt.toISOString() ?? null,
+      connectedVia: !active ? null : grant.connectorRefreshHash != null ? 'assistant' : 'settings',
+      canConnect: home != null && home.org?.type !== PLATFORM_ORG_TYPE_CODE,
+      mcpUrl: `${getApiPublicBaseUrl()}/mcp`,
+      connectors: assistantConnectorsFrom(getAssistantOauthRedirectAllowlist()),
     })
   })
   r.post('/assistant-grant/disconnect', async (req, res) => {

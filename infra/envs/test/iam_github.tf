@@ -74,3 +74,48 @@ resource "aws_iam_role_policy" "clinical_measures_backfill_run" {
   role   = module.iam_deploy_test_role.role_name
   policy = data.aws_iam_policy_document.clinical_measures_backfill_run.json
 }
+
+# AdministratorAccess would otherwise let a test deploy retag a sanitize clone.
+data "aws_iam_policy_document" "deny_sanitize_clone_tags" {
+  statement {
+    sid    = "DenyCloneTagChange"
+    effect = "Deny"
+    actions = [
+      "rds:AddTagsToResource",
+      "rds:RemoveTagsFromResource",
+    ]
+    resources = [
+      "arn:aws:rds:${local.aws_region}:${local.hipaa_account_id}:cluster:quiver-sanitize-*",
+      "arn:aws:rds:${local.aws_region}:${local.hipaa_account_id}:db:quiver-sanitize-*",
+    ]
+  }
+}
+
+resource "aws_iam_role_policy" "deny_sanitize_clone_tags" {
+  name   = "deny-sanitize-clone-tags"
+  role   = module.iam_deploy_test_role.role_name
+  policy = data.aws_iam_policy_document.deny_sanitize_clone_tags.json
+}
+
+# The test deploy role cannot write the prod deployed-release parameter.
+data "aws_iam_policy_document" "deny_deployed_release" {
+  statement {
+    sid    = "DenyDeployedReleaseWrite"
+    effect = "Deny"
+    actions = [
+      "ssm:PutParameter",
+      "ssm:DeleteParameter",
+      "ssm:DeleteParameters",
+      "ssm:LabelParameterVersion",
+      "ssm:AddTagsToResource",
+      "ssm:RemoveTagsFromResource",
+    ]
+    resources = ["arn:aws:ssm:${local.aws_region}:${local.hipaa_account_id}:parameter/quiver-prod-deployed-release"]
+  }
+}
+
+resource "aws_iam_role_policy" "deny_deployed_release" {
+  name   = "deny-deployed-release"
+  role   = module.iam_deploy_test_role.role_name
+  policy = data.aws_iam_policy_document.deny_deployed_release.json
+}

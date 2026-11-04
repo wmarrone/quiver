@@ -132,7 +132,7 @@ export const TEST_ALL_TYPES_QUESTIONNAIRE: QuestionnaireSchema = {
       order: 7,
       maxLength: 20,
       multiline: false,
-      showIf: { operator: 'equals', questionId: 'preferred_contact', value: 'phone' },
+      showIf: { operator: 'equals', path: 'preferred_contact', value: 'phone' },
     },
     {
       id: 'followup_detail',
@@ -143,7 +143,7 @@ export const TEST_ALL_TYPES_QUESTIONNAIRE: QuestionnaireSchema = {
       order: 8,
       maxLength: 300,
       multiline: false,
-      showIf: { operator: 'in', questionId: 'interests', values: ['hearing'] },
+      showIf: { operator: 'in', path: 'interests', values: ['hearing'] },
     },
   ],
   scoring: [
@@ -152,10 +152,10 @@ export const TEST_ALL_TYPES_QUESTIONNAIRE: QuestionnaireSchema = {
       name: 'engagement_score',
       description: 'Weighted engagement score from satisfaction and experience.',
       terms: [
-        { questionId: 'satisfaction', weight: 2 },
-        { questionId: 'years_experience', weight: 0.5 },
+        { path: 'satisfaction', weight: 2 },
+        { path: 'years_experience', weight: 0.5 },
         {
-          questionId: 'newsletter',
+          path: 'newsletter',
           optionWeights: { true: 5, false: 0 },
         },
       ],

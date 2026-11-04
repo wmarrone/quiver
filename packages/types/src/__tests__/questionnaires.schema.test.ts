@@ -131,7 +131,7 @@ describe('questionnaireSchema', () => {
         {
           kind: 'declarative' as const,
           name: 'bad_score',
-          terms: [{ questionId: 'satisfaction', weight: 1 }],
+          terms: [{ path: 'satisfaction', weight: 1 }],
           cutoffs: [
             { max: 10, label: 'Low' },
             { min: 10, max: 20, label: 'Medium' },
@@ -149,7 +149,7 @@ describe('questionnaireSchema', () => {
         {
           kind: 'declarative' as const,
           name: 'bad_score',
-          terms: [{ questionId: 'preferred_contact', weight: 1 }],
+          terms: [{ path: 'preferred_contact', weight: 1 }],
         },
       ],
     }
@@ -165,7 +165,7 @@ describe('questionnaireSchema', () => {
               ...q,
               showIf: {
                 operator: 'equals' as const,
-                questionId: 'preferred_contact',
+                path: 'preferred_contact',
                 value: 'fax',
               },
             }
@@ -180,13 +180,13 @@ describe('evaluateShowIf', () => {
   it('equals operator matches', () => {
     expect(
       evaluateShowIf(
-        { operator: 'equals', questionId: 'preferred_contact', value: 'phone' },
+        { operator: 'equals', path: 'preferred_contact', value: 'phone' },
         { preferred_contact: 'phone' },
       ),
     ).toBe(true)
     expect(
       evaluateShowIf(
-        { operator: 'equals', questionId: 'preferred_contact', value: 'phone' },
+        { operator: 'equals', path: 'preferred_contact', value: 'phone' },
         { preferred_contact: 'email' },
       ),
     ).toBe(false)
@@ -195,17 +195,17 @@ describe('evaluateShowIf', () => {
   it('in operator matches array membership on multi-select answer', () => {
     expect(
       evaluateShowIf(
-        { operator: 'in', questionId: 'interests', values: ['hearing'] },
+        { operator: 'in', path: 'interests', values: ['hearing'] },
         { interests: ['hearing', 'balance'] },
       ),
     ).toBe(true)
   })
 
   it('answered operator checks presence', () => {
-    expect(
-      evaluateShowIf({ operator: 'answered', questionId: 'comments' }, { comments: 'hi' }),
-    ).toBe(true)
-    expect(evaluateShowIf({ operator: 'answered', questionId: 'comments' }, {})).toBe(false)
+    expect(evaluateShowIf({ operator: 'answered', path: 'comments' }, { comments: 'hi' })).toBe(
+      true,
+    )
+    expect(evaluateShowIf({ operator: 'answered', path: 'comments' }, {})).toBe(false)
   })
 })
 
@@ -228,6 +228,57 @@ describe('visibleQuestions', () => {
     const ids = visible.map((q) => q.id)
     expect(ids).toContain('phone_number')
     expect(ids).toContain('followup_detail')
+  })
+
+  it('visibleQuestionsIsTransitive', () => {
+    const schema = questionnaireSchema.parse({
+      schemaVersion: 1,
+      sections: [{ id: 'main', title: 'Main', order: 0 }],
+      questions: [
+        {
+          id: 'gate',
+          type: 'single_select',
+          prompt: 'Gate',
+          required: true,
+          sectionId: 'main',
+          order: 0,
+          options: [
+            { code: 'yes', label: 'Yes' },
+            { code: 'no', label: 'No' },
+          ],
+        },
+        {
+          id: 'detail',
+          type: 'free_text',
+          prompt: 'Detail',
+          required: false,
+          sectionId: 'main',
+          order: 1,
+          multiline: false,
+          showIf: { operator: 'equals', path: 'gate', value: 'yes' },
+        },
+        {
+          id: 'follow',
+          type: 'free_text',
+          prompt: 'Follow',
+          required: false,
+          sectionId: 'main',
+          order: 2,
+          multiline: false,
+          showIf: { operator: 'not_equals', path: 'detail', value: 'skip' },
+        },
+      ],
+    })
+    expect(
+      visibleQuestions(schema, { gate: 'no', detail: 'show-me', follow: 'leak' }).map((q) => q.id),
+    ).toEqual(['gate'])
+    expect(
+      visibleQuestions(schema, { gate: 'yes', detail: 'keep', follow: 'ok' }).map((q) => q.id),
+    ).toEqual(['gate', 'detail', 'follow'])
+    expect(
+      visibleQuestions(schema, { gate: 'yes', detail: 'skip', follow: 'nope' }).map((q) => q.id),
+    ).toEqual(['gate', 'detail'])
+    expect(visibleQuestions(schema, { gate: 'yes' }).map((q) => q.id)).toEqual(['gate', 'detail'])
   })
 })
 
@@ -300,16 +351,300 @@ describe('pruneToVisibleAnswers', () => {
   })
 })
 
+describe('required presence versus show-if answered', () => {
+  const validAnswers = {
+    preferred_contact: 'email',
+    interests: ['hearing'],
+    years_experience: 5,
+    satisfaction: 4,
+    start_date: '2024-06-01',
+    newsletter: true,
+  }
+
+  it('requiredBooleanFalseIsPresent', () => {
+    const r = validateQuestionnaireAnswers(TEST_ALL_TYPES_QUESTIONNAIRE, {
+      ...validAnswers,
+      newsletter: false,
+    })
+    expect(r.ok).toBe(true)
+  })
+
+  it('requiredNumericZeroIsPresent', () => {
+    const r = validateQuestionnaireAnswers(TEST_ALL_TYPES_QUESTIONNAIRE, {
+      ...validAnswers,
+      years_experience: 0,
+    })
+    expect(r.ok).toBe(true)
+  })
+
+  it('whitespaceAndEmptyArrayCountAsAnswered', () => {
+    expect(evaluateShowIf({ operator: 'answered', path: 'comments' }, { comments: '   ' })).toBe(
+      true,
+    )
+    expect(evaluateShowIf({ operator: 'answered', path: 'interests' }, { interests: [] })).toBe(
+      true,
+    )
+
+    const whitespace = validateQuestionnaireAnswers(TEST_ALL_TYPES_QUESTIONNAIRE, {
+      ...validAnswers,
+      preferred_contact: '   ',
+    })
+    expect(whitespace.ok).toBe(false)
+    if (!whitespace.ok) {
+      expect(whitespace.errors.some((e) => e.questionId === 'preferred_contact')).toBe(true)
+    }
+
+    const emptyArray = validateQuestionnaireAnswers(TEST_ALL_TYPES_QUESTIONNAIRE, {
+      ...validAnswers,
+      interests: [],
+    })
+    expect(emptyArray.ok).toBe(false)
+    if (!emptyArray.ok) {
+      expect(emptyArray.errors.some((e) => e.questionId === 'interests')).toBe(true)
+    }
+  })
+})
+
+describe('select scoring and show-if option codes', () => {
+  it('selectTermWithoutOptionWeightsFailsParse', () => {
+    const bad = {
+      ...TEST_ALL_TYPES_QUESTIONNAIRE,
+      scoring: [
+        {
+          kind: 'declarative' as const,
+          name: 'bad_score',
+          terms: [{ path: 'interests', weight: 1 }],
+        },
+      ],
+    }
+    expect(questionnaireSchema.safeParse(bad).success).toBe(false)
+  })
+
+  it('selectTermRejectsUnknownWeightKey', () => {
+    const bad = {
+      ...TEST_ALL_TYPES_QUESTIONNAIRE,
+      scoring: [
+        {
+          kind: 'declarative' as const,
+          name: 'bad_score',
+          terms: [{ path: 'preferred_contact', optionWeights: { email: 1, fax: 9 } }],
+        },
+      ],
+    }
+    expect(questionnaireSchema.safeParse(bad).success).toBe(false)
+  })
+
+  it('showIfEqualsRejectsUnknownOptionCode', () => {
+    const bad = {
+      ...TEST_ALL_TYPES_QUESTIONNAIRE,
+      questions: TEST_ALL_TYPES_QUESTIONNAIRE.questions.map((q) =>
+        q.id === 'phone_number'
+          ? {
+              ...q,
+              showIf: {
+                operator: 'equals' as const,
+                path: 'preferred_contact',
+                value: 'fax',
+              },
+            }
+          : q,
+      ),
+    }
+    expect(questionnaireSchema.safeParse(bad).success).toBe(false)
+  })
+})
+
 describe('normalizeQuestionnaireSchemaForRender', () => {
-  it('coerces legacy stub schema to empty render shell', () => {
+  it('parseFailureRendersUpdateRequired', () => {
     const normalized = normalizeQuestionnaireSchemaForRender({ version: 1, fields: [] })
-    expect(normalized.schemaVersion).toBe(1)
-    expect(normalized.sections).toHaveLength(1)
-    expect(normalized.questions).toHaveLength(0)
+    expect(normalized.status).toBe('update-required')
   })
 
   it('passes through valid questionnaire schema', () => {
     const normalized = normalizeQuestionnaireSchemaForRender(TEST_ALL_TYPES_QUESTIONNAIRE)
-    expect(normalized.questions).toHaveLength(9)
+    expect(normalized.status).toBe('schema')
+    if (normalized.status === 'schema') {
+      expect(normalized.schema.questions).toHaveLength(9)
+    }
+  })
+})
+
+function twoQuestionSchema(showIf: {
+  operator: 'equals' | 'not_equals'
+  path: string
+  value: string
+}) {
+  return {
+    schemaVersion: 1 as const,
+    sections: [{ id: 'main', title: 'Main', order: 0 }],
+    questions: [
+      {
+        id: 'preferred_contact',
+        type: 'single_select' as const,
+        prompt: 'How should we reach you?',
+        required: true,
+        sectionId: 'main',
+        order: 0,
+        options: [
+          { code: 'phone', label: 'Phone' },
+          { code: 'email', label: 'Email' },
+        ],
+      },
+      {
+        id: 'detail',
+        type: 'free_text' as const,
+        prompt: 'Details',
+        required: false,
+        sectionId: 'main',
+        order: 1,
+        maxLength: 20,
+        multiline: false,
+        showIf,
+      },
+    ],
+  }
+}
+
+describe('showIf paths', () => {
+  it('showIfRejectsSameQuestionAndLaterQuestion', () => {
+    const same = questionnaireSchema.safeParse(
+      twoQuestionSchema({ operator: 'equals', path: 'detail', value: 'x' }),
+    )
+    expect(same.success).toBe(false)
+    const later = {
+      schemaVersion: 1 as const,
+      sections: [{ id: 'main', title: 'Main', order: 0 }],
+      questions: [
+        {
+          id: 'first',
+          type: 'boolean' as const,
+          prompt: 'First',
+          required: true,
+          sectionId: 'main',
+          order: 0,
+          trueLabel: 'Yes',
+          falseLabel: 'No',
+          showIf: { operator: 'equals' as const, path: 'second', value: 'yes' },
+        },
+        {
+          id: 'second',
+          type: 'boolean' as const,
+          prompt: 'Second',
+          required: true,
+          sectionId: 'main',
+          order: 1,
+          trueLabel: 'Yes',
+          falseLabel: 'No',
+        },
+      ],
+    }
+    expect(questionnaireSchema.safeParse(later).success).toBe(false)
+    expect(
+      questionnaireSchema.safeParse(
+        twoQuestionSchema({ operator: 'equals', path: 'preferred_contact', value: 'phone' }),
+      ).success,
+    ).toBe(true)
+  })
+
+  it('equalsSingleSelectKeepsScalarComparison', () => {
+    expect(
+      evaluateShowIf(
+        { operator: 'equals', path: 'preferred_contact', value: 'phone' },
+        { preferred_contact: 'phone' },
+      ),
+    ).toBe(true)
+    expect(
+      evaluateShowIf(
+        { operator: 'equals', path: 'preferred_contact', value: 'phone' },
+        { preferred_contact: 'email' },
+      ),
+    ).toBe(false)
+    expect(
+      evaluateShowIf(
+        { operator: 'equals', path: 'preferred_contact', value: 'phone' },
+        { preferred_contact: 'phon' },
+      ),
+    ).toBe(false)
+  })
+
+  it('equalsMultiSelectMeansOptionIsSelected', () => {
+    expect(
+      evaluateShowIf(
+        { operator: 'equals', path: 'interests', value: 'hearing' },
+        { interests: ['hearing', 'balance'] },
+      ),
+    ).toBe(true)
+    expect(
+      evaluateShowIf(
+        { operator: 'equals', path: 'interests', value: 'hearing' },
+        { interests: ['balance'] },
+      ),
+    ).toBe(false)
+  })
+
+  it('notEqualsSingleSelectKeepsScalarComparison', () => {
+    expect(
+      evaluateShowIf(
+        { operator: 'not_equals', path: 'preferred_contact', value: 'phone' },
+        { preferred_contact: 'email' },
+      ),
+    ).toBe(true)
+    expect(
+      evaluateShowIf(
+        { operator: 'not_equals', path: 'preferred_contact', value: 'phone' },
+        { preferred_contact: 'phone' },
+      ),
+    ).toBe(false)
+    expect(
+      evaluateShowIf(
+        { operator: 'not_equals', path: 'preferred_contact', value: 'phon' },
+        { preferred_contact: 'phone' },
+      ),
+    ).toBe(true)
+  })
+
+  it('notEqualsMultiSelectMeansOptionIsNotSelected', () => {
+    expect(
+      evaluateShowIf(
+        { operator: 'not_equals', path: 'interests', value: 'hearing' },
+        { interests: ['balance'] },
+      ),
+    ).toBe(true)
+    expect(
+      evaluateShowIf(
+        { operator: 'not_equals', path: 'interests', value: 'hearing' },
+        { interests: ['hearing', 'balance'] },
+      ),
+    ).toBe(false)
+  })
+
+  it('scoreTermRejectsUnknownPath', () => {
+    const bad = {
+      ...TEST_ALL_TYPES_QUESTIONNAIRE,
+      scoring: [
+        {
+          kind: 'declarative' as const,
+          name: 'typo_score',
+          terms: [{ path: 'satisfacton', weight: 1 }],
+        },
+      ],
+    }
+    expect(questionnaireSchema.safeParse(bad).success).toBe(false)
+  })
+
+  it('emptyQuestionListParses', () => {
+    expect(
+      questionnaireSchema.safeParse({
+        schemaVersion: 1,
+        sections: [{ id: 'main', title: 'Main', order: 0 }],
+        questions: [],
+      }).success,
+    ).toBe(true)
+    expect(
+      questionnaireSchema.safeParse({
+        schemaVersion: 1,
+        questions: [],
+      }).success,
+    ).toBe(false)
   })
 })

@@ -1,4 +1,5 @@
 import AssistantSettingsRoute from '@/routes/settings/assistant'
+import type { AssistantGrantResponse } from '@quiver/types'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
@@ -15,6 +16,27 @@ vi.mock('@/providers/ApiClientProvider', () => ({
     auth: { logout },
   }),
 }))
+
+const MCP_URL = 'https://api.example.com/mcp'
+
+function enabled(
+  overrides: Partial<Extract<AssistantGrantResponse, { enabled: true }>> = {},
+): AssistantGrantResponse {
+  return {
+    enabled: true,
+    status: 'none',
+    slug: null,
+    connectedAt: null,
+    connectedVia: null,
+    canConnect: true,
+    mcpUrl: MCP_URL,
+    connectors: [
+      { kind: 'grok_bot', name: 'Grok Bot (Cursor)' },
+      { kind: 'claude', name: 'Claude' },
+    ],
+    ...overrides,
+  }
+}
 
 function renderPage() {
   const client = new QueryClient({
@@ -51,41 +73,92 @@ describe('Assistant settings', () => {
     expect(await screen.findByText('Could not load the assistant connection.')).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: 'Retry' }))
     expect(await screen.findByText('Assistant connections are turned off.')).toBeInTheDocument()
-    expect(screen.queryByRole('link', { name: 'Connect' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: 'Check sign-in' })).not.toBeInTheDocument()
+    expect(screen.queryByLabelText('Quiver server URL')).not.toBeInTheDocument()
   })
 
-  it('offers Connect when the flag is on and the grant is absent', async () => {
-    get.mockResolvedValue({ enabled: true, status: 'none', slug: null, connectedAt: null })
+  it('gives setup steps for each approved assistant and the server URL to paste', async () => {
+    get.mockResolvedValue(enabled())
     renderPage()
-    const link = await screen.findByRole('link', { name: 'Connect' })
-    expect(link.getAttribute('href')).toContain('/auth/assistant/connect')
-    expect(
-      screen.getByText(
-        'Tax IDs and practice and location contact details are sent to the assistant host as sensitive business data (no PHI).',
-      ),
-    ).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: 'Assistant Connector' })).toBeInTheDocument()
+    expect(screen.getByLabelText('Quiver server URL')).toHaveValue(MCP_URL)
+    expect(screen.getByRole('heading', { name: 'Claude' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'Grok Bot' })).toBeInTheDocument()
+    expect(screen.getByText(/Settings → Connectors/)).toBeInTheDocument()
+    expect(screen.getByText('Grok Bot (Cursor)')).toBeInTheDocument()
+    expect(screen.getByText('No assistant is connected.')).toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: 'Connect' })).not.toBeInTheDocument()
+    const check = screen.getByRole('link', { name: 'Check sign-in' })
+    expect(check.getAttribute('href')).toContain('/auth/assistant/connect')
+    expect(screen.getByText(/It does not connect one/)).toBeInTheDocument()
   })
 
-  it('disconnects without leaving the session shell', async () => {
+  it('shows only the assistants this environment approves', async () => {
+    get.mockResolvedValue(enabled({ connectors: [{ kind: 'claude', name: 'Claude' }] }))
+    renderPage()
+    expect(await screen.findByRole('heading', { name: 'Claude' })).toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: 'Grok Bot' })).not.toBeInTheDocument()
+  })
+
+  it('says so when no assistant is approved, and gives no steps', async () => {
+    get.mockResolvedValue(enabled({ connectors: [] }))
+    renderPage()
+    expect(await screen.findByText('No assistants are approved here yet.')).toBeInTheDocument()
+    expect(screen.queryByLabelText('Quiver server URL')).not.toBeInTheDocument()
+  })
+
+  it('tells a platform operator they cannot connect, with no steps or sign-in check', async () => {
+    get.mockResolvedValue(enabled({ canConnect: false }))
+    renderPage()
+    expect(
+      await screen.findByText('Platform operator accounts cannot connect an assistant.'),
+    ).toBeInTheDocument()
+    expect(screen.queryByLabelText('Quiver server URL')).not.toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: 'Check sign-in' })).not.toBeInTheDocument()
+  })
+
+  it('does not call a passed sign-in check a connection', async () => {
     get
-      .mockResolvedValueOnce({
-        enabled: true,
-        status: 'connected',
-        slug: 'grantslug',
-        connectedAt: '2026-10-01T00:00:00.000Z',
-      })
-      .mockResolvedValue({
-        enabled: true,
-        status: 'revoked',
-        slug: 'grantslug',
-        connectedAt: null,
-      })
+      .mockResolvedValueOnce(
+        enabled({
+          status: 'connected',
+          slug: 'grantslug',
+          connectedAt: '2026-10-01T00:00:00.000Z',
+          connectedVia: 'settings',
+        }),
+      )
+      .mockResolvedValue(enabled({ status: 'revoked', slug: 'grantslug' }))
     disconnect.mockResolvedValue(undefined)
     const user = userEvent.setup()
     renderPage()
-    expect(await screen.findByRole('button', { name: 'Disconnect' })).toBeInTheDocument()
+    expect(await screen.findByText(/Your sign-in check passed/)).toBeInTheDocument()
+    expect(screen.getByText(/No assistant is connected\./)).toBeInTheDocument()
+    expect(screen.queryByText(/An assistant is connected/)).not.toBeInTheDocument()
+    expect(screen.getByLabelText('Quiver server URL')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Clear sign-in check' }))
+    expect(disconnect).toHaveBeenCalledOnce()
+  })
+
+  it('disconnects a real assistant without leaving the session shell, and hides the check', async () => {
+    get
+      .mockResolvedValueOnce(
+        enabled({
+          status: 'connected',
+          slug: 'grantslug',
+          connectedAt: '2026-10-01T00:00:00.000Z',
+          connectedVia: 'assistant',
+        }),
+      )
+      .mockResolvedValue(enabled({ status: 'revoked', slug: 'grantslug' }))
+    disconnect.mockResolvedValue(undefined)
+    const user = userEvent.setup()
+    renderPage()
+    expect(await screen.findByText(/An assistant is connected/)).toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: 'Check sign-in' })).not.toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: 'Disconnect' }))
-    expect(await screen.findByText('Disconnected')).toBeInTheDocument()
+    expect(
+      await screen.findByText('No assistant is connected. The last connection was disconnected.'),
+    ).toBeInTheDocument()
     expect(screen.getByText('Session shell')).toBeInTheDocument()
     expect(disconnect).toHaveBeenCalledOnce()
     expect(logout).not.toHaveBeenCalled()

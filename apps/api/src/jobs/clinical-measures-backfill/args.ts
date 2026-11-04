@@ -22,8 +22,9 @@ function readFlag(argv: readonly string[], name: string): string | undefined {
   return undefined
 }
 
+/** Unset or empty is a dry run. Only `false` and `0` start a writing run. */
 function envFlag(value: string | undefined): boolean {
-  if (value == null || value.length === 0) return false
+  if (value == null || value.length === 0) return true
   const lower = value.toLowerCase()
   return lower !== 'false' && lower !== '0'
 }

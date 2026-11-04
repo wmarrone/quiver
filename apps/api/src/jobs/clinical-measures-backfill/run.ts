@@ -5,6 +5,7 @@
  *
  * Environment overrides, never secret values:
  *   CLINICAL_MEASURES_BACKFILL_DRY_RUN=true
+ *     Unset or empty is a dry run. Set false or 0 for a writing run.
  *   CLINICAL_MEASURES_BACKFILL_OPERATOR=<user.slug>
  *   QUIVER_COMMIT_SHA=<commit>
  *   CLINICAL_MEASURES_BACKFILL_MARK_GO_URL=<url>  (writing run in prod)

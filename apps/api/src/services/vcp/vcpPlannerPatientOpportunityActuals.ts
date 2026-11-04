@@ -1,6 +1,6 @@
 import type { DataSource } from 'typeorm'
 import type { VcpPatientCohortMonthlySnapshot } from '@quiver/types'
-import { ensureOrgCohortMonths } from './vcpPlannerPatientCohortFacts'
+import { checkOrgCohortWatermarks } from './vcpPlannerPatientCohortFacts'
 import {
   queryOpportunityCountsFromMembership,
   queryScheduledOpportunityCountsForWindow,
@@ -48,7 +48,7 @@ export async function queryVcpPlannerPatientOpportunityActuals(
     }
   }
 
-  await ensureOrgCohortMonths(dataSource, params.orgIds, params.window)
+  await checkOrgCohortWatermarks(dataSource, params.orgIds, params.window)
 
   const [scheduledActuals, opportunityActuals] = await Promise.all([
     queryScheduledOpportunityCountsForWindow(

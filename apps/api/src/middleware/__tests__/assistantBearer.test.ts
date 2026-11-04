@@ -208,6 +208,18 @@ describe('AssistantBearerAuthenticator', () => {
     expect(audits).toEqual([])
   })
 
+  it('allowlists GET /api/definitions and rejects a slash, a different case, and HEAD', async () => {
+    const allowed = await run(mockReq({ path: '/definitions' }))
+    expect(allowed.nexted).toBe(true)
+    const slash = await run(mockReq({ path: '/definitions/' }))
+    expect(slash.res.statusCode).toBe(401)
+    expect(slash.nexted).toBe(false)
+    const oddCase = await run(mockReq({ path: '/Definitions' }))
+    expect(oddCase.res.statusCode).toBe(401)
+    const head = await run(mockReq({ method: 'HEAD', path: '/definitions' }))
+    expect(head.res.statusCode).toBe(401)
+  })
+
   it('fails closed for a platform home org on every call', async () => {
     home = {
       orgId: 1,

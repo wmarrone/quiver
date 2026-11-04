@@ -170,6 +170,12 @@ export const OPERATOR_DOCS_MANIFEST: readonly OperatorDocManifestEntry[] = [
     group: 'operations',
   },
   {
+    slug: 'sanitized-data-operations',
+    title: 'Sanitized data — operations',
+    sourceFile: 'sanitized-data-operations.md',
+    group: 'operations',
+  },
+  {
     slug: 'operational-documents-storage',
     title: 'Operational documents storage',
     sourceFile: 'operational-documents-storage.md',
@@ -216,6 +222,12 @@ export const OPERATOR_DOCS_MANIFEST: readonly OperatorDocManifestEntry[] = [
     title: 'Marketing support lists — operations',
     sourceFile: 'marketing-support-lists-operations.md',
     group: 'operations',
+  },
+  {
+    slug: 'metric-definitions',
+    title: 'Metric definitions',
+    sourceFile: 'metric-definitions.md',
+    group: 'reference',
   },
   {
     slug: 'secrets-and-encryption',

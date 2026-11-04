@@ -192,6 +192,7 @@ export async function queryDeclineLocationMonthSeries(
     endDateExclusive: isoDateUtc(priorEndExclusive),
     periodStart: '',
     periodEnd: '',
+    salesThroughDateExclusive: params.window.salesThroughDateExclusive,
   }
   const priorActiveRows = await queryActiveDatabaseLocationMonthSeries(dataSource, {
     orgIds: params.orgIds,

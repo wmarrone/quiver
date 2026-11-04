@@ -90,17 +90,7 @@ export default function OperationalLocationDetailRoute() {
   const equipmentSectionRef = useRef<OpsSectionHandle>(null)
 
   function focusSection(section: AttentionSection) {
-    if (section === 'locations') {
-      document.getElementById('section-facilities')?.scrollIntoView({
-        behavior: 'smooth',
-        block: 'start',
-      })
-      return
-    }
-    const map: Record<
-      Exclude<AttentionSection, 'locations'>,
-      RefObject<OpsSectionHandle | null>
-    > = {
+    const map: Record<AttentionSection, RefObject<OpsSectionHandle | null>> = {
       contracts: contractsSectionRef,
       licenses: licensesSectionRef,
       equipment: equipmentSectionRef,

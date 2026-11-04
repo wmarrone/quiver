@@ -23,11 +23,11 @@ import { Link } from 'react-router-dom'
 function RivertonAltitudeDiagram() {
   return (
     <div
-      className="border-border bg-muted/40 space-y-2 rounded-md border p-3 text-foreground"
+      className="border-border bg-muted/40 text-foreground space-y-2 rounded-md border p-3"
       data-testid="ou-help-diagram"
     >
-      <p className="text-xs font-medium tracking-wide uppercase">Practice group Network</p>
-      <div className="border-border space-y-2 rounded-md border bg-background p-3">
+      <p className="text-xs font-medium uppercase tracking-wide">Practice group Network</p>
+      <div className="border-border bg-background space-y-2 rounded-md border p-3">
         <p className="text-sm font-medium">
           Across your EHRs <span className="text-muted-foreground font-normal">(group unit)</span>
         </p>
@@ -38,7 +38,9 @@ function RivertonAltitudeDiagram() {
               Inside one EHR <span className="text-muted-foreground font-normal">(leaf unit)</span>
             </p>
             <p className="text-sm">Riverton on Suno practice</p>
-            <p className="text-muted-foreground mt-1 text-xs">Clinic sites: Location A, Location B</p>
+            <p className="text-muted-foreground mt-1 text-xs">
+              Clinic sites: Location A, Location B
+            </p>
           </div>
           <div className="border-border rounded-md border p-2">
             <p className="text-xs font-medium">
@@ -93,7 +95,7 @@ export function OperatingUnitsHelpDialog({
         <DialogContent className="flex max-h-[min(90vh,640px)] min-h-0 min-w-0 max-w-[calc(100%-2rem)] flex-col gap-0 overflow-hidden p-0 sm:max-w-xl">
           <DialogHeader className="min-w-0 shrink-0 space-y-2 px-6 pt-6">
             <DialogTitle>Operating units</DialogTitle>
-            <DialogDescription className="text-pretty wrap-break-word">
+            <DialogDescription className="wrap-break-word text-pretty">
               {variant === 'practiceGroup'
                 ? 'How a group unit spans EHR practices.'
                 : variant === 'portfolio'
@@ -106,9 +108,10 @@ export function OperatingUnitsHelpDialog({
               <>
                 <RivertonAltitudeDiagram />
                 <p>
-                  Create a unit with owner <strong className="text-foreground">This practice group</strong>{' '}
-                  to span EHR practices. Assign the matching unit on each EHR practice (preferred),
-                  or a site that does not have a unit yet.
+                  Create a unit with owner{' '}
+                  <strong className="text-foreground">This practice group</strong> to span EHR
+                  practices. Assign the matching unit on each EHR practice (preferred), or a site. A
+                  site may or may not belong to a unit.
                 </p>
                 <p>A location or matching practice unit belongs to at most one group unit.</p>
               </>
@@ -121,20 +124,20 @@ export function OperatingUnitsHelpDialog({
                 </p>
                 <p>
                   Use units for region or brand <em>inside</em> a practice. Do not create extra
-                  Networks for those slices.
+                  Networks for those slices. A site may or may not belong to a unit.
                 </p>
               </>
             ) : (
               <>
                 <p>
-                  An operating unit groups locations <strong className="text-foreground">inside this
-                  clinic</strong> — for example a region or brand.
+                  An operating unit is an optional group of locations inside this clinic, for
+                  example a region or brand. A practice does not need one, whether it has one
+                  location or many.
                 </p>
-                <p>A location belongs to at most one unit. That keeps totals from double-counting.</p>
                 <p>
-                  Sites with no unit show as <strong className="text-foreground">Needs operating
-                  unit</strong>. Assign them when you know where they belong.
+                  A location belongs to at most one unit. That keeps totals from double-counting.
                 </p>
+                <p>Locations can stay unassigned. That is a complete state.</p>
               </>
             )}
           </div>

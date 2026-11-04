@@ -4,11 +4,14 @@
 
 * @mark-arrowaud
 
+/infra/ops/sanitize/expert-determination.yaml @mark-arrowaud
+
 /.github/ @mark-arrowaud
 /.cursor/ @mark-arrowaud
 /apps/ @mark-arrowaud
 /infra/ @mark-arrowaud
 /packages/ @mark-arrowaud
+/packages/definitions/ @mark-arrowaud
 /scripts/ @mark-arrowaud
 /.claude/ @mark-arrowaud
 /.vscode/ @mark-arrowaud

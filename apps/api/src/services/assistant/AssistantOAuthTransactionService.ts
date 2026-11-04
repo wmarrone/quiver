@@ -154,7 +154,10 @@ export class AssistantOAuthTransactionService {
       txSubject(loaded.slug),
       loaded.cognitoRefreshCiphertext,
     )
-    await this.grants.revokePreviousCognito(input.userId, input.oauthClientId)
+    const previousRevoke = await this.grants.revokePreviousCognito(
+      input.userId,
+      input.oauthClientId,
+    )
     const installed = await this.uow.run(async (scope) => {
       const written = await this.grants.installOn(scope.grants, {
         userId: input.userId,
@@ -191,6 +194,7 @@ export class AssistantOAuthTransactionService {
       },
       installed.written.grant,
       installed.written.replaced,
+      previousRevoke,
     )
     return {
       kind: loaded.kind,

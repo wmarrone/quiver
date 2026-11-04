@@ -26,6 +26,11 @@ export const PROBLEM_TYPES = {
  * RFC 7807 Problem Details (JSON). `type` is a stable path-style URI
  * (see docs/identity-and-auth-architecture.md §11).
  */
+/** One owner for an audit or internal failure that must be problem+json, not HTML. */
+export function sendInternalProblem(res: Response, title: string): void {
+  sendProblem(res, 500, PROBLEM_TYPES.internalError, title)
+}
+
 export function sendProblem(
   res: Response,
   status: number,

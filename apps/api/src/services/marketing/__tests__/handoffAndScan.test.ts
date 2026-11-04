@@ -713,6 +713,17 @@ describe('marketing guest csv invite', () => {
         res.status(204).end()
       })
     })
+    app.post('/test/legacy-marketing-session', (req, res) => {
+      const guest = req.session as unknown as Record<string, unknown>
+      guest.guestPurpose = 'marketing_support_list'
+      guest.marketingGrantId = 9
+      guest.marketingGrantSlug = 'grantslugaaaaaaaaaaaaaa'
+      guest.ownerOrgId = 7
+      guest.verifiedAt = new Date().toISOString()
+      req.session.save(() => {
+        res.status(204).end()
+      })
+    })
     app.use('/guest', createGuestRouter(dataSource))
     return app
   }
@@ -738,20 +749,33 @@ describe('marketing guest csv invite', () => {
       .post('/guest/marketing/start')
       .send({ grantSlug: 'grantslugaaaaaaaaaaaaaa' })
       .expect(200)
-    const otp = await browserB.post('/guest/marketing/verify/email/start').expect(200)
+    const otp = await browserB
+      .post('/guest/marketing/verify/email/start')
+      .send({ grantSlug: 'grantslugaaaaaaaaaaaaaa' })
+      .expect(200)
     expect(otp.body.devCode).toBeUndefined()
     expect(sent).toHaveLength(1)
     await browserB
       .post('/guest/marketing/verify')
-      .send({ attemptId: otp.body.attemptId, code: sent[0] })
+      .send({
+        grantSlug: 'grantslugaaaaaaaaaaaaaa',
+        attemptId: otp.body.attemptId,
+        code: sent[0],
+      })
       .expect(200)
-    const downloaded = await browserB.get('/guest/marketing/csv').expect(200)
+    const downloaded = await browserB
+      .get('/guest/marketing/csv')
+      .query({ grantSlug: 'grantslugaaaaaaaaaaaaaa' })
+      .expect(200)
     expect(downloaded.headers['content-type']).toContain('text/csv')
     expect(downloaded.headers['content-disposition']).toMatch(
       /^attachment; filename="north-clinic-recall_\d{4}-\d{2}-\d{2}\.csv"$/,
     )
     expect(downloaded.text).toContain('Ada')
-    await browserA.get('/guest/marketing/csv').expect(401)
+    await browserA
+      .get('/guest/marketing/csv')
+      .query({ grantSlug: 'grantslugaaaaaaaaaaaaaa' })
+      .expect(401)
     expect(workflowEmailService.sendMarketingCsvInvite).not.toHaveBeenCalled()
     expect(workflowEmailService.sendVerificationOtp).not.toHaveBeenCalled()
     for (const row of guestAudits) {
@@ -832,7 +856,9 @@ describe('marketing guest csv invite', () => {
         .post('/guest/marketing/start')
         .send({ grantSlug: 'grantslugaaaaaaaaaaaaaa' })
         .expect(200)
-      const otp = await browser.post('/guest/marketing/verify/email/start')
+      const otp = await browser
+        .post('/guest/marketing/verify/email/start')
+        .send({ grantSlug: 'grantslugaaaaaaaaaaaaaa' })
       expect(otp.status).toBe(503)
       expect(otp.body.devCode).toBeUndefined()
       expect(JSON.stringify(otp.body)).not.toContain('devCode')
@@ -845,7 +871,341 @@ describe('marketing guest csv invite', () => {
     const { dataSource } = harness()
     const browser = request.agent(guestApp(dataSource))
     await browser.post('/test/visit-session').expect(204)
-    await browser.get('/guest/marketing/csv').expect(401)
+    await browser
+      .get('/guest/marketing/csv')
+      .query({ grantSlug: 'grantslugaaaaaaaaaaaaaa' })
+      .expect(401)
+  })
+
+  const SLUG_A = 'grantslugaaaaaaaaaaaaaa'
+  const SLUG_B = 'grantslugbbbbbbbbbbbbbbb'
+  const LIST_B = 'listslugbbbbbbbbbbbbbbbb'
+  const MEMBER_B = 'memberslugdddddddddddddd'
+
+  function twoListHarness() {
+    return fakeDb({
+      orgs: [
+        { id: 7, deactivatedAt: null },
+        { id: 8, deactivatedAt: null },
+      ],
+      lists: [
+        listRow({ name: 'List A' }),
+        listRow({ id: 2, slug: LIST_B, orgId: 8, name: 'List B' }),
+      ],
+      memberships: [
+        memberRow(),
+        {
+          id: 4,
+          slug: MEMBER_B,
+          orgId: 8,
+          listId: 2,
+          patientId: 2,
+          triggeringVisitId: null,
+          triggeringDeviceId: null,
+          triggerKey: 'device:2',
+          activatedAt: null,
+          activationChannel: null,
+          deactivatedAt: null,
+        },
+      ],
+      patients: [
+        patientRow(),
+        {
+          id: 2,
+          slug: 'patientslugbbbbbbbbbbbbb',
+          orgId: 8,
+          givenName: 'Grace',
+          familyName: 'Quill',
+          preferredName: null,
+          displayFullName: 'Grace Quill',
+          dateOfBirth: '1985-04-02',
+          email: null,
+          phone: null,
+          city: null,
+          state: null,
+          postalCode: null,
+          doNotEmail: false,
+          doNotMessage: false,
+          deactivatedAt: null,
+        },
+      ],
+      grants: [
+        grant({ recipientEmail: 'a@example.com' }),
+        grant({
+          id: 10,
+          slug: SLUG_B,
+          orgId: 8,
+          listId: 2,
+          recipientEmail: 'b@example.com',
+          memberSlugsJson: [MEMBER_B],
+        }),
+      ],
+      featureGrants: [
+        { orgId: 7, featureKey: 'marketing.support_lists', enabled: true },
+        { orgId: 8, featureKey: 'marketing.support_lists', enabled: true },
+      ],
+    })
+  }
+
+  function assertGuestRequired(res: { status: number; body: unknown }) {
+    expect(res.status).toBe(401)
+    expect(res.body).toMatchObject({
+      type: '/problems/auth-required',
+      title: 'Guest session required',
+    })
+    expect(JSON.stringify(res.body)).not.toContain('List A')
+  }
+
+  it('downloads each verified grant from one browser session', async () => {
+    guestAudits.length = 0
+    const sent: string[] = []
+    vi.spyOn(workflowEmailService, 'sendMarketingListOtp').mockImplementation(async (params) => {
+      sent.push(params.code)
+    })
+    const { dataSource } = twoListHarness()
+    const browser = request.agent(guestApp(dataSource))
+    await browser.post('/guest/marketing/start').send({ grantSlug: SLUG_A }).expect(200)
+    const otpA = await browser
+      .post('/guest/marketing/verify/email/start')
+      .send({ grantSlug: SLUG_A })
+      .expect(200)
+    await browser
+      .post('/guest/marketing/verify')
+      .send({ grantSlug: SLUG_A, attemptId: otpA.body.attemptId, code: sent[0] })
+      .expect(200)
+    await browser.post('/guest/marketing/start').send({ grantSlug: SLUG_B }).expect(200)
+    const otpB = await browser
+      .post('/guest/marketing/verify/email/start')
+      .send({ grantSlug: SLUG_B })
+      .expect(200)
+    await browser
+      .post('/guest/marketing/verify')
+      .send({ grantSlug: SLUG_B, attemptId: otpB.body.attemptId, code: sent[1] })
+      .expect(200)
+
+    const csvA = await browser.get('/guest/marketing/csv').query({ grantSlug: SLUG_A }).expect(200)
+    const csvB = await browser.get('/guest/marketing/csv').query({ grantSlug: SLUG_B }).expect(200)
+    expect(csvA.headers['content-type']).toContain('text/csv')
+    expect(csvB.headers['content-type']).toContain('text/csv')
+    expect(csvA.headers['content-disposition']).toMatch(
+      /^attachment; filename="list-a_\d{4}-\d{2}-\d{2}\.csv"$/,
+    )
+    expect(csvB.headers['content-disposition']).toMatch(
+      /^attachment; filename="list-b_\d{4}-\d{2}-\d{2}\.csv"$/,
+    )
+    expect(csvA.text).toContain('Ada')
+    expect(csvA.text).not.toContain('Grace')
+    expect(csvB.text).toContain('Grace')
+    expect(csvB.text).not.toContain('Ada')
+
+    const downloads = guestAudits.filter((row) => row.action === 'marketing_support_list.download')
+    expect(downloads.map((row) => row.effectiveOrgId)).toEqual([7, 8])
+    expect(downloads.map((row) => (row.details as { grantSlug?: string }).grantSlug)).toEqual([
+      SLUG_A,
+      SLUG_B,
+    ])
+    for (const row of downloads) {
+      expect(row.actorGrantId).toBeNull()
+      expect(row.requestPath).toBe('/guest/marketing/csv')
+    }
+    const auditJson = JSON.stringify(guestAudits)
+    for (const secret of ['Ada', 'Grace', 'List A', 'List B', 'a@example.com', 'b@example.com']) {
+      expect(auditJson).not.toContain(secret)
+    }
+  })
+
+  it('emails and downloads the named grant after another grant is started', async () => {
+    const sent: Array<{ to: string; code: string; listName: string }> = []
+    vi.spyOn(workflowEmailService, 'sendMarketingListOtp').mockImplementation(async (params) => {
+      sent.push(params)
+    })
+    const { dataSource } = twoListHarness()
+    const browser = request.agent(guestApp(dataSource))
+    await browser.post('/guest/marketing/start').send({ grantSlug: SLUG_A }).expect(200)
+    await browser.post('/guest/marketing/start').send({ grantSlug: SLUG_B }).expect(200)
+    await browser
+      .post('/guest/marketing/verify/email/start')
+      .send({ grantSlug: SLUG_A })
+      .expect(200)
+    expect(sent[0]).toMatchObject({ to: 'a@example.com', listName: 'List A' })
+    const otpB = await browser
+      .post('/guest/marketing/verify/email/start')
+      .send({ grantSlug: SLUG_B })
+      .expect(200)
+    await browser
+      .post('/guest/marketing/verify')
+      .send({ grantSlug: SLUG_B, attemptId: otpB.body.attemptId, code: sent[1]?.code })
+      .expect(200)
+    await browser.get('/guest/marketing/csv').query({ grantSlug: SLUG_A }).expect(401)
+    const csvB = await browser.get('/guest/marketing/csv').query({ grantSlug: SLUG_B }).expect(200)
+    expect(csvB.text).toContain('Grace')
+  })
+
+  it('returns 401 before mail when the marketing slug is missing or unstarted', async () => {
+    const mail = vi.spyOn(workflowEmailService, 'sendMarketingListOtp').mockResolvedValue()
+    const { dataSource } = twoListHarness()
+    const browser = request.agent(guestApp(dataSource))
+    await browser.post('/guest/marketing/start').send({ grantSlug: SLUG_A }).expect(200)
+    const cases: Array<{ grantSlug?: unknown }> = [
+      {},
+      { grantSlug: '' },
+      { grantSlug: '   ' },
+      { grantSlug: 9 },
+      { grantSlug: [SLUG_A] },
+      { grantSlug: 'not-a-slug' },
+      { grantSlug: '__proto__' },
+      { grantSlug: 'unknownslugaaaaaaaaaaaa' },
+      { grantSlug: SLUG_B },
+    ]
+    for (const body of cases) {
+      assertGuestRequired(await browser.post('/guest/marketing/verify/email/start').send(body))
+      assertGuestRequired(await browser.post('/guest/marketing/verify').send(body))
+    }
+    const queries: Array<Record<string, unknown> | undefined> = [
+      undefined,
+      { grantSlug: '' },
+      { grantSlug: '   ' },
+      { grantSlug: 9 },
+      { grantSlug: [SLUG_A, SLUG_B] },
+      { grantSlug: 'not-a-slug' },
+      { grantSlug: '__proto__' },
+      { grantSlug: 'unknownslugaaaaaaaaaaaa' },
+      { grantSlug: SLUG_B },
+    ]
+    for (const query of queries) {
+      const req = browser.get('/guest/marketing/csv')
+      assertGuestRequired(await (query == null ? req : req.query(query)))
+    }
+    expect(mail).not.toHaveBeenCalled()
+  })
+
+  it('does not let a code for one grant verify or burn the other grant', async () => {
+    const sent: string[] = []
+    vi.spyOn(workflowEmailService, 'sendMarketingListOtp').mockImplementation(async (params) => {
+      sent.push(params.code)
+    })
+    const { dataSource } = twoListHarness()
+    const browser = request.agent(guestApp(dataSource))
+    await browser.post('/guest/marketing/start').send({ grantSlug: SLUG_A }).expect(200)
+    await browser.post('/guest/marketing/start').send({ grantSlug: SLUG_B }).expect(200)
+    const otpA = await browser
+      .post('/guest/marketing/verify/email/start')
+      .send({ grantSlug: SLUG_A })
+      .expect(200)
+    const cross = await browser.post('/guest/marketing/verify').send({
+      grantSlug: SLUG_B,
+      attemptId: otpA.body.attemptId,
+      code: sent[0],
+    })
+    expect(cross.status).not.toBe(200)
+    await browser.get('/guest/marketing/csv').query({ grantSlug: SLUG_B }).expect(401)
+    await browser
+      .post('/guest/marketing/verify')
+      .send({ grantSlug: SLUG_A, attemptId: otpA.body.attemptId, code: sent[0] })
+      .expect(200)
+    const csvA = await browser.get('/guest/marketing/csv').query({ grantSlug: SLUG_A }).expect(200)
+    expect(csvA.text).toContain('Ada')
+  })
+
+  it('does not honor a cookie that only has the old single marketing slot', async () => {
+    const { dataSource } = twoListHarness()
+    const browser = request.agent(guestApp(dataSource))
+    await browser.post('/test/legacy-marketing-session').expect(204)
+    await browser.get('/guest/marketing/csv').query({ grantSlug: SLUG_A }).expect(401)
+  })
+
+  it('returns the test-env code when the marketing mailer fails and 401 when the grant id drifted', async () => {
+    const previous = process.env.QUIVER_ENV
+    process.env.QUIVER_ENV = 'test'
+    vi.spyOn(workflowEmailService, 'sendMarketingListOtp').mockRejectedValue(new Error('ses down'))
+    try {
+      const { dataSource, tables } = twoListHarness()
+      const browser = request.agent(guestApp(dataSource))
+      await browser.post('/guest/marketing/start').send({ grantSlug: SLUG_A }).expect(200)
+      const otp = await browser
+        .post('/guest/marketing/verify/email/start')
+        .send({ grantSlug: SLUG_A })
+        .expect(200)
+      expect(otp.body.devCode).toMatch(/^\d{6}$/)
+      const row = tables
+        .get(MarketingSupportListDownloadGrant)
+        ?.find((item) => item.slug === SLUG_A)
+      if (row != null) row.id = 11
+      const drifted = await browser
+        .post('/guest/marketing/verify/email/start')
+        .send({ grantSlug: SLUG_A })
+      expect(drifted.status).toBe(401)
+      expect(drifted.body.title).toBe('Guest session required')
+    } finally {
+      process.env.QUIVER_ENV = previous
+    }
+  })
+
+  it('keeps a non-string start on the invalid-link response', async () => {
+    const { dataSource } = harness({ list: listRow({ name: 'List A' }) })
+    const app = guestApp(dataSource)
+    const numeric = await request(app).post('/guest/marketing/start').send({ grantSlug: 9 })
+    const arrayBody = await request(app).post('/guest/marketing/start').send([SLUG_A])
+    expect(numeric.status).toBe(400)
+    expect(arrayBody.body).toEqual(numeric.body)
+    expect(JSON.stringify(numeric.body)).not.toContain('List A')
+  })
+
+  it('refuses verify and download when the named grant can no longer be retrieved', async () => {
+    guestAudits.length = 0
+    const sent: string[] = []
+    vi.spyOn(workflowEmailService, 'sendMarketingListOtp').mockImplementation(async (params) => {
+      sent.push(params.code)
+    })
+    const { dataSource, tables } = twoListHarness()
+    const browser = request.agent(guestApp(dataSource))
+    await browser.post('/guest/marketing/start').send({ grantSlug: SLUG_A }).expect(200)
+    const otpA = await browser
+      .post('/guest/marketing/verify/email/start')
+      .send({ grantSlug: SLUG_A })
+      .expect(200)
+    const grantRow = tables
+      .get(MarketingSupportListDownloadGrant)
+      ?.find((item) => item.slug === SLUG_A)
+    if (grantRow != null) grantRow.recipientEmail = null
+    await browser
+      .post('/guest/marketing/verify')
+      .send({ grantSlug: SLUG_A, attemptId: otpA.body.attemptId, code: sent[0] })
+      .expect(200)
+    const verified = guestAudits.find((row) => row.action === 'marketing_support_list.otp_verified')
+    expect((verified?.details as { maskedEmail?: unknown }).maskedEmail).toBeNull()
+
+    const lists = tables.get(MarketingSupportList)
+    const listA = lists?.find((item) => item.id === 1)
+    if (listA != null) listA.status = 'paused'
+    const pausedCsv = await browser.get('/guest/marketing/csv').query({ grantSlug: SLUG_A })
+    expect(pausedCsv.status).toBe(400)
+    if (listA != null) listA.status = 'active'
+    if (grantRow != null) grantRow.slug = 'grantslugcccccccccccccccc'
+    await browser.get('/guest/marketing/csv').query({ grantSlug: SLUG_A }).expect(401)
+
+    await browser.post('/guest/marketing/start').send({ grantSlug: SLUG_B }).expect(200)
+    const listB = lists?.find((item) => item.id === 2)
+    if (listB != null) listB.status = 'paused'
+    const pausedMail = await browser
+      .post('/guest/marketing/verify/email/start')
+      .send({ grantSlug: SLUG_B })
+    expect(pausedMail.status).toBe(400)
+    const pausedVerify = await browser
+      .post('/guest/marketing/verify')
+      .send({ grantSlug: SLUG_B, attemptId: 'attempt', code: '000000' })
+    expect(pausedVerify.status).toBe(400)
+  })
+
+  it('does not turn an unexpected marketing failure into the invalid-link response', async () => {
+    const { dataSource, tables } = harness()
+    const app = guestApp(dataSource)
+    tables.delete(MarketingSupportList)
+    const res = await request(app)
+      .post('/guest/marketing/start')
+      .send({ grantSlug: 'grantslugaaaaaaaaaaaaaa' })
+    expect(res.status).toBe(500)
+    expect(JSON.stringify(res.body)).not.toContain('Link unavailable')
   })
 })
 

@@ -1,10 +1,11 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { countableInvoiceSql } from '@quiver/definitions'
 import { FINANCIAL_LEDGER_KINDS } from '@quiver/types'
 import { describe, expect, it, vi } from 'vitest'
 import type { DataSource } from 'typeorm'
 import { buildFinancialLocationMeta, type FinancialCatalog } from '../financialCatalog'
-import { financialDeliveredUnverifiedCaseSql } from '../deliveredClassification'
+import { deliveredUnverifiedBranchSql } from '@quiver/definitions'
 import { locationInstantWindowOr } from '../financialLocationPredicates'
 import { listFinancialLedger, listInvoicedLedger } from '../financialLedgers'
 import { FinancialMonthToDateService } from '../financialMonthToDateService'
@@ -32,7 +33,7 @@ function chicagoCatalog(): FinancialCatalog {
   }
 }
 
-describe('financial civil date windows (requirement)', () => {
+describe('financial calendar-date windows (requirement)', () => {
   const catalog = chicagoCatalog()
   const loc = catalog.locations[0]!
   const sep1 = new Date('2026-09-01T00:00:00.000Z')
@@ -41,7 +42,7 @@ describe('financial civil date windows (requirement)', () => {
   const sep24 = new Date('2026-09-24T00:00:00.000Z')
   const visitStillAugust = new Date('2026-09-01T04:30:00.000Z')
 
-  it('Chicago mid-September puts Sep 1 and Sep 16 civil stamps in MTD, later days in upcoming', () => {
+  it('Chicago mid-September puts Sep 1 and Sep 16 date stamps in MTD, later days in upcoming', () => {
     expect(isInWindow(sep1, loc.civilThroughAsOf)).toBe(true)
     expect(isInWindow(sep16, loc.civilThroughAsOf)).toBe(true)
     expect(isInWindow(sep17, loc.civilThroughAsOf)).toBe(false)
@@ -51,12 +52,12 @@ describe('financial civil date windows (requirement)', () => {
     expect(isInWindow(sep16, loc.civilUpcoming)).toBe(false)
   })
 
-  it('the same Sep 1 civil stamp is still August on the visit instant window', () => {
+  it('the same Sep 1 date stamp is still August on the visit instant window', () => {
     expect(isInWindow(sep1, loc.window)).toBe(false)
     expect(isInWindow(visitStillAugust, loc.window)).toBe(false)
   })
 
-  it('related this-month payments on a Sep 1 invoice use the civil through-as-of window', () => {
+  it('related this-month payments on a Sep 1 invoice use the calendar-date through-as-of window', () => {
     const pred = locationInstantWindowOr(
       'COALESCE(payment.location_id, invoice.location_id, 0)',
       'payment.paidAt',
@@ -69,33 +70,42 @@ describe('financial civil date windows (requirement)', () => {
     expect(isInWindow(sep1, loc.civilThroughAsOf)).toBe(true)
   })
 
-  it('unverified CASE ANDs the civil window so an included row has a non-null metric instant', () => {
+  it('unverified delivery uses the calendar-date window so an included row has a passed service day', () => {
     const window = locationInstantWindowOr(
-      'invoice.locationId',
-      'invoice.issuedAt',
+      'invoice.location_id',
+      'invoice.issued_at',
       catalog,
       'delUnv',
       'civilThroughAsOf',
     )
-    const unverifiedCase = financialDeliveredUnverifiedCaseSql(window)
-    expect(unverifiedCase).toContain(window.sql)
+    expect(deliveredUnverifiedBranchSql()).toContain('invoice.visit_id IS NULL')
+    expect(window.sql).toContain('invoice.issued_at')
     expect(isInWindow(sep1, loc.civilThroughAsOf)).toBe(true)
   })
 
-  it('KPI, ledger, children, and worklist callers pass the civil selector instead of defaulting to loc.window', () => {
+  it('KPI, ledger, children, and worklist callers pass the calendar-date selector instead of defaulting to loc.window', () => {
     const mtd = readFileSync(join(__dirname, '../financialMonthToDateService.ts'), 'utf8')
     expect(mtd).toMatch(/locationInstantWindowOr\([\s\S]*?'inv'[\s\S]*?'civilThroughAsOf'/)
     expect(mtd).toMatch(/locationInstantWindowOr\([\s\S]*?'col'[\s\S]*?'civilThroughAsOf'/)
     expect(mtd).toContain('queryCollectedFamilyCents')
-    expect(mtd).toContain('billingInboundCentsSql')
-    expect(mtd).toContain('billingRefundOutflowCentsSql')
-    expect(mtd).toContain('FAMILY_SCAN_EXCLUDED_STATUSES')
-    expect(mtd).toContain('scanExcludedStatuses')
-    expect(mtd).toContain('invoice.status = :draftStatus')
+    const collected = readFileSync(
+      join(__dirname, '../../metrics/collectedByLocationInstant.ts'),
+      'utf8',
+    )
+    expect(collected).toContain('billingInboundCentsSql')
+    expect(collected).toContain('billingRefundOutflowCentsSql')
+    expect(collected).toContain('collectedFamilyScanInvoiceWhere')
+    const scope = readFileSync(join(__dirname, '../../metrics/invoiceScope.ts'), 'utf8')
+    expect(scope).toContain("status = 'draft'")
+    expect(scope).toContain("status !== 'draft'")
     expect(mtd).toMatch(/locationInstantWindowOr\([\s\S]*?'adj'[\s\S]*?'civilThroughAsOf'/)
-    expect(mtd).toMatch(/locationInstantWindowOr\([\s\S]*?'delDev'[\s\S]*?'civilThroughAsOf'/)
-    expect(mtd).toMatch(/locationInstantWindowOr\([\s\S]*?'delUnv'[\s\S]*?'civilThroughAsOf'/)
-    expect(mtd).toContain("locationInstantWindowOr(locSql, 'visit.scheduledAt', catalog, 'oppFcst')")
+    const delivered = readFileSync(join(__dirname, '../../metrics/deliveredQuery.ts'), 'utf8')
+    expect(delivered).toMatch(/locationInstantWindowOr\([\s\S]*?'civilThroughAsOf'/)
+    expect(delivered).toContain('line.delivered_at')
+    expect(delivered).toContain('invoice.issued_at')
+    expect(mtd).toContain(
+      "locationInstantWindowOr(locSql, 'visit.scheduledAt', catalog, 'oppFcst')",
+    )
     expect(mtd).toMatch(/locationInstantWindowOr\([\s\S]*?'ledUpFcst'[\s\S]*?'civilUpcoming'/)
     expect(mtd).toContain('upcomingInvoiced: []')
 
@@ -107,14 +117,13 @@ describe('financial civil date windows (requirement)', () => {
     expect(ledgers).toContain("'ledRef'")
     expect(ledgers).toContain("'ledDraftCh'")
     expect(ledgers).toContain("'ledRefCh'")
-    expect(ledgers).toContain("const _exhaustive: never = page.kind")
+    expect(ledgers).toContain('const _exhaustive: never = page.kind')
     expect(ledgers).toMatch(/prefix: 'ledInv'[\s\S]*childKind: 'invoiced'/)
     expect(ledgers).toMatch(/prefix: 'ledUp'[\s\S]*childKind: 'upcoming-invoiced'/)
     expect(ledgers).toContain("'ledInvCh'")
     expect(ledgers).toContain("'ledUpCh'")
-    expect(ledgers).toContain("'ledDelChDev'")
-    expect(ledgers).toContain("'ledDelChSvc'")
-    expect(ledgers).toContain("'ledDelChUnv'")
+    expect(ledgers).toContain("deliveredLedgerSql(catalog, 'ledDelCh')")
+    expect(ledgers).toContain("deliveredLedgerSql(catalog, 'ledDel')")
     expect(ledgers).toContain("'ledRelPay'")
     expect(ledgers).toContain("'ledRelAdj'")
     expect(ledgers).toMatch(/kind === 'upcoming-invoiced' \? 'civilUpcoming' : 'civilThroughAsOf'/)
@@ -127,22 +136,21 @@ describe('financial civil date windows (requirement)', () => {
     expect(worklists).toMatch(/'serial'[\s\S]*'civilThroughAsOf'/)
 
     const opp = readFileSync(join(__dirname, '../financialOpportunityVisits.ts'), 'utf8')
-    expect(opp).toContain("locationInstantWindowOr(locSql, 'visit.scheduledAt', catalog, 'oppList')")
+    expect(opp).toContain(
+      "locationInstantWindowOr(locSql, 'visit.scheduledAt', catalog, 'oppList')",
+    )
 
     for (const kind of FINANCIAL_LEDGER_KINDS) {
       expect(ledgers).toContain(`case '${kind}':`)
     }
   })
 
-  it('invoiced KPI query ANDs civil through-as-of so Sep 1 is in and Sep 24 is out', async () => {
+  it('invoiced KPI query ANDs calendar-date through-as-of so Sep 1 is in and Sep 24 is out', async () => {
     const captured = captureAndWhere()
     const service = new FinancialMonthToDateService(captured.ds)
     await (
       service as unknown as {
-        queryLocationDayCents: (
-          catalog: FinancialCatalog,
-          kind: 'invoiced',
-        ) => Promise<unknown>
+        queryLocationDayCents: (catalog: FinancialCatalog, kind: 'invoiced') => Promise<unknown>
       }
     ).queryLocationDayCents(catalog, 'invoiced')
     const bounds = civilBounds(captured.params, 'inv')
@@ -154,14 +162,20 @@ describe('financial civil date windows (requirement)', () => {
     expect(bounds.end.toISOString()).toBe('2026-09-17T00:00:00.000Z')
   })
 
-  it('invoiced ledger query ANDs the same civil window; upcoming is the reverse and not collected', async () => {
+  it('invoiced ledger query ANDs the same calendar-date window; upcoming is the reverse and not collected', async () => {
     const invoiced = captureAndWhere()
-    await listInvoicedLedger(invoiced.ds, catalog, 'https://app.suno.tech', {
-      kind: 'invoiced',
-      page: 1,
-      pageSize: 25,
-      order: 'DESC',
-    }, 'practice')
+    await listInvoicedLedger(
+      invoiced.ds,
+      catalog,
+      'https://app.suno.tech',
+      {
+        kind: 'invoiced',
+        page: 1,
+        pageSize: 25,
+        order: 'DESC',
+      },
+      'practice',
+    )
     const invoicedBounds = civilBounds(invoiced.params, 'ledInv')
     expect(invoiced.sqls.some((sql) => sql.includes('invoice.issuedAt >= :ledInvStart0'))).toBe(
       true,
@@ -185,7 +199,7 @@ describe('financial civil date windows (requirement)', () => {
     expect(isInWindow(sep1, upcomingBounds.window)).toBe(false)
   })
 
-  it('collected family KPI query ANDs the civil paid_at window and selects draft/refund CASE sums', async () => {
+  it('collected family KPI query ANDs the calendar-date paid_at window and selects draft/refund CASE sums', async () => {
     const captured = captureAndWhere()
     const service = new FinancialMonthToDateService(captured.ds)
     await (
@@ -198,7 +212,7 @@ describe('financial civil date windows (requirement)', () => {
     expect(
       captured.sqls.some(
         (sql) =>
-          sql.includes('invoice.status = :draftStatus') &&
+          sql.includes("invoice.status = 'draft'") &&
           sql.includes("IN ('payment', 'credit_payment')") &&
           !sql.includes("= 'refund'"),
       ),
@@ -206,11 +220,12 @@ describe('financial civil date windows (requirement)', () => {
     expect(
       captured.sqls.some(
         (sql) =>
-          sql.includes('NOT IN (:...excludedStatuses)') &&
+          sql.includes(countableInvoiceSql('invoice')) &&
           sql.includes("WHEN payment.transaction_type = 'refund' THEN ABS("),
       ),
     ).toBe(true)
-    expect(captured.params.scanExcludedStatuses).toEqual(['canceled'])
+    expect(captured.sqls.join('\n')).toContain("NOT IN ('canceled')")
+    expect(captured.params.draftStatus).toBeUndefined()
     expect(isInWindow(sep1, bounds.window)).toBe(true)
     expect(isInWindow(sep16, bounds.window)).toBe(true)
     expect(isInWindow(sep24, bounds.window)).toBe(false)
@@ -218,7 +233,7 @@ describe('financial civil date windows (requirement)', () => {
     expect(bounds.end.toISOString()).toBe('2026-09-17T00:00:00.000Z')
   })
 
-  it('draft-payments and refunds ledgers AND the civil paid_at window', async () => {
+  it('draft-payments and refunds ledgers AND the calendar-date paid_at window', async () => {
     const draft = captureAndWhere()
     await listFinancialLedger(
       draft.ds,
@@ -308,7 +323,7 @@ function civilBounds(
   const start = params[`${prefix}Start0`]
   const end = params[`${prefix}End0`]
   if (!(start instanceof Date) || !(end instanceof Date)) {
-    throw new Error(`missing ${prefix} civil window params`)
+    throw new Error(`missing ${prefix} calendar-date window params`)
   }
   return {
     start,

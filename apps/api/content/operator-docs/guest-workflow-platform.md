@@ -43,7 +43,7 @@
 
 - **Staff (`apps/web` `/workflows`):** create assignments with definition + verification policy pickers; issue / re-issue / remind / kiosk; revoke active grants; add/remove draft items.
 - **Care / Apex:** claim magic link → optional email OTP / knowledge verify (`GuestVerifyForm`) → complete gated PHI items; **End session** calls `POST /guest/logout`.
-- **Marketing CSV:** a separate purpose on the same guest cookie. The Apex shell page `/m` starts a session for one support-list invite, sends an email code only when the recipient asks, and downloads a server-built CSV. That session cannot open a visit packet or a Care chart. Visit routes reject the purpose even if visit fields are also on the cookie. `audit_log.actor_grant_id` stays empty because that column points at a workflow grant. Verify and download record the list org, the marketing grant slug, the action, and the time, with a masked email and a row count only. Staff invite and revoke are staff audits.
+- **Marketing CSV:** a separate purpose on the same guest cookie. The Apex shell page `/m` starts a session for a support-list invite, sends an email code only when the recipient asks, and downloads a server-built CSV. One guest session holds up to 16 grants, one per invite slug. The code email, the verification, and the CSV name that slug. Opening the link again clears verification for that slug until the code succeeds. A cookie from before this shape has to open the link again. That session cannot open a visit packet or a Care chart. Visit routes reject the purpose even if visit fields are also on the cookie. `audit_log.actor_grant_id` stays empty because that column points at a workflow grant. Verify and download record the list org, the marketing grant slug, the action, and the time, with a masked email and a row count only. Staff invite and revoke are staff audits.
 
 ## Audit
 
@@ -53,7 +53,7 @@
 
 ## Stub workflow definitions
 
-Legacy stub slugs (`stub-consulting`, `stub-patient-intake`) still use a minimal placeholder schema until replaced by real content.
+`stub-consulting` and `stub-patient-intake` are stored as a questionnaire with one section and no questions. A guest consulting submit succeeds only when it has no unknown answer keys. The staff Workflows default remains `stub-consulting`.
 
 **Questionnaire core (FEAT-26)** defines the real schema language, validation, scoring, and renderer. See [questionnaire-platform.md](./questionnaire-platform.md).
 

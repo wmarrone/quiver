@@ -1,0 +1,53 @@
+import { readdirSync, readFileSync, statSync } from 'node:fs'
+import { join, relative } from 'node:path'
+import { describe, expect, it } from 'vitest'
+
+const financialDir = join(__dirname, '../../financial')
+const vcpDir = join(__dirname, '../../vcp')
+
+/**
+ * Files already reviewed. A new file under financial or vcp that names a
+ * billing table or an excluded invoice status has to be added here on purpose.
+ */
+const ALLOW = new Set([
+  'vcp/vcpHearingTestEvents.ts',
+  'vcp/vcpPlannerTestAppointmentOutcomeActuals.ts',
+])
+
+const FORBIDDEN = [
+  /\bcdr_invoice\b/,
+  /\bcdr_payment\b/,
+  /\bcdr_adjustment\b/,
+  /status\s*=\s*'draft'/,
+  /status\s*=\s*'canceled'/,
+  /NOT IN \('(?:draft|canceled)'\)/,
+  /'draft',\s*'canceled'/,
+  /'canceled',\s*'draft'/,
+]
+
+function filesUnder(dir: string): string[] {
+  const out: string[] = []
+  for (const name of readdirSync(dir)) {
+    if (name === '__tests__' || name === 'node_modules') continue
+    const path = join(dir, name)
+    if (statSync(path).isDirectory()) out.push(...filesUnder(path))
+    else if (name.endsWith('.ts') && !name.endsWith('.test.ts')) out.push(path)
+  }
+  return out
+}
+
+describe('services/metrics boundary', () => {
+  it('financial and vcp files do not bypass the shared invoice scope', () => {
+    const root = join(__dirname, '../../')
+    const hits: string[] = []
+    for (const file of [...filesUnder(financialDir), ...filesUnder(vcpDir)]) {
+      const rel = relative(root, file)
+      if (ALLOW.has(rel)) continue
+      const text = readFileSync(file, 'utf8')
+      for (const pattern of FORBIDDEN) {
+        if (pattern.test(text)) hits.push(`${rel} ${pattern.source}`)
+      }
+    }
+    expect(hits).toEqual([])
+  })
+})

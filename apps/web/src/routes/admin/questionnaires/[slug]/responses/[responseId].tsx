@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import type { Question, QuestionnaireSchema } from '@quiver/types'
+import { formatStaffAnswer } from './formatAnswer'
 import { useQuestionnaireDetail, useQuestionnaireResponse } from '@/hooks/useQuestionnaires'
 import { Badge } from '@quiver/core-ui/components/ui/badge'
 import { Button } from '@quiver/core-ui/components/ui/button'
@@ -17,27 +18,6 @@ import {
 function questionsById(schema: QuestionnaireSchema | undefined): Map<string, Question> {
   if (schema == null) return new Map()
   return new Map(schema.questions.map((q) => [q.id, q]))
-}
-
-function formatAnswer(question: Question | undefined, value: unknown): string {
-  if (value === undefined || value === null || value === '') return '—'
-
-  if (question != null && (question.type === 'single_select' || question.type === 'multi_select')) {
-    const labelByCode = new Map(question.options.map((o) => [o.code, o.label]))
-    if (Array.isArray(value)) {
-      if (value.length === 0) return '—'
-      return value.map((code) => labelByCode.get(String(code)) ?? String(code)).join(', ')
-    }
-    return labelByCode.get(String(value)) ?? String(value)
-  }
-
-  if (question != null && question.type === 'boolean' && typeof value === 'boolean') {
-    return value ? question.trueLabel : question.falseLabel
-  }
-
-  if (Array.isArray(value)) return value.map((v) => String(v)).join(', ')
-  if (typeof value === 'object') return JSON.stringify(value)
-  return String(value)
 }
 
 export default function AdminQuestionnaireResponseDetailRoute() {
@@ -107,13 +87,13 @@ export default function AdminQuestionnaireResponseDetailRoute() {
                             {q.id}
                           </span>
                         </TableCell>
-                        <TableCell>{formatAnswer(q, response.answers[q.id])}</TableCell>
+                        <TableCell>{formatStaffAnswer(q, response.answers[q.id])}</TableCell>
                       </TableRow>
                     ))
                   : Object.entries(response.answers).map(([qid, value]) => (
                       <TableRow key={qid}>
                         <TableCell className="font-mono text-xs">{qid}</TableCell>
-                        <TableCell>{formatAnswer(byId.get(qid), value)}</TableCell>
+                        <TableCell>{formatStaffAnswer(byId.get(qid), value)}</TableCell>
                       </TableRow>
                     ))}
               </TableBody>

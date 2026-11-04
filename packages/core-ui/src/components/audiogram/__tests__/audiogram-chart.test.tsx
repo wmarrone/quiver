@@ -1,0 +1,183 @@
+import { fireEvent, render } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { parseAudgData, toChartSeries, type AudiogramChartSeries } from '../audg-data.js'
+import { AudiogramChart } from '../audiogram-chart.js'
+import { audiogramHoverTooltipStyle } from '../audiogram-chart-utils.js'
+
+function plottedSeries(): AudiogramChartSeries[] {
+  const data = parseAudgData({
+    noahStandardVersion: '500',
+    ears: [
+      {
+        earSide: 'left',
+        stimulusOutput: 'AC',
+        transducer: 'headphone',
+        tonePoints: [
+          { frequencyHz: 500, levelDb: 20, status: 'Normal', masked: false },
+          { frequencyHz: 1000, levelDb: 91, status: 'CouldNotTest', masked: false },
+          { frequencyHz: 2000, levelDb: 40, status: 'NoResponse', masked: true },
+        ],
+      },
+      {
+        earSide: 'right',
+        stimulusOutput: 'BC',
+        tonePoints: [{ frequencyHz: 1000, levelDb: 30, status: 'Normal', masked: false }],
+      },
+    ],
+  })
+  return toChartSeries(data!)
+}
+
+describe('AudiogramChart', () => {
+  const rect = {
+    width: 480,
+    height: 520,
+    top: 0,
+    left: 0,
+    bottom: 520,
+    right: 480,
+    x: 0,
+    y: 0,
+    toJSON() {
+      return {}
+    },
+  }
+
+  const originalRect = HTMLElement.prototype.getBoundingClientRect
+
+  beforeEach(() => {
+    if (typeof globalThis.PointerEvent === 'undefined') {
+      globalThis.PointerEvent = class PointerEvent extends MouseEvent {} as typeof PointerEvent
+    }
+    HTMLElement.prototype.getBoundingClientRect = () => rect
+    Object.defineProperty(HTMLElement.prototype, 'clientWidth', { configurable: true, value: 100 })
+    Object.defineProperty(HTMLElement.prototype, 'clientHeight', { configurable: true, value: 520 })
+    globalThis.ResizeObserver = class {
+      private readonly callback: ResizeObserverCallback
+      constructor(callback: ResizeObserverCallback) {
+        this.callback = callback
+      }
+      observe(target: Element) {
+        this.callback(
+          [{ target, contentRect: rect } as ResizeObserverEntry],
+          this as unknown as ResizeObserver,
+        )
+      }
+      unobserve() {}
+      disconnect() {}
+    } as unknown as typeof ResizeObserver
+  })
+
+  afterEach(() => {
+    HTMLElement.prototype.getBoundingClientRect = originalRect
+  })
+
+  it('says there is nothing to display when the series list is empty', () => {
+    const { container } = render(<AudiogramChart series={[]} />)
+    expect(container.textContent).toContain('No threshold points to display.')
+  })
+
+  it('draws the CNT status marker, breaks the threshold line, and names the marker in the table', () => {
+    const { container } = render(
+      <AudiogramChart
+        series={plottedSeries()}
+        className="clinic-chart"
+        showSeverityBands
+        speechDots={[{ frequencyHz: 1000, levelDbHl: 50, audible: true }]}
+        speechThresholdCurve={[{ frequencyHz: 1000, levelDbHl: 40 }]}
+      />,
+    )
+    expect(container.querySelector('[data-audiogram-chart-root]')).not.toBeNull()
+    expect(container.querySelector('.clinic-chart')).not.toBeNull()
+    const markers = container.querySelector('.audiogram-status-markers')
+    expect(markers).not.toBeNull()
+    expect(markers?.querySelector('text')?.textContent).toBe('CNT')
+    expect(container.textContent).toContain('CNT')
+    expect(container.textContent).toContain('20 dB HL')
+    expect(container.textContent).toContain('No response')
+    const root = container.querySelector('[data-audiogram-chart-root]') as HTMLElement
+    fireEvent.pointerMove(root, { clientX: 0, clientY: 0 })
+    fireEvent.pointerLeave(root)
+  })
+
+  it('clears a hover when interaction is turned off and labels a chart with no series names', () => {
+    const unlabeled: AudiogramChartSeries[] = [
+      {
+        key: 'bare',
+        label: '',
+        earSide: 'unknown',
+        color: '#222222',
+        points: [
+          {
+            frequencyHz: 1000,
+            levelDb: null,
+            status: 'Unrecognized',
+            masked: false,
+            symbolKind: 'status_marker',
+            noResponse: false,
+            statusLabel: 'Unrecognized',
+          },
+        ],
+      },
+    ]
+    const { container, rerender } = render(<AudiogramChart series={unlabeled} interactionEnabled />)
+    expect(container.querySelector('[aria-label="Audiogram chart"]')).not.toBeNull()
+    const root = container.querySelector('[data-audiogram-chart-root]') as HTMLElement
+    fireEvent.pointerMove(root, { clientX: 240, clientY: 260 })
+    rerender(<AudiogramChart series={unlabeled} interactionEnabled={false} />)
+    const disabled = container.querySelector('[data-audiogram-chart-root]') as HTMLElement
+    fireEvent.pointerMove(disabled, { clientX: 0, clientY: 0 })
+    expect(container.querySelector('[role="tooltip"]')).toBeNull()
+  })
+
+  it('places the tooltip inside the chart and keeps it off the top edge', () => {
+    expect(audiogramHoverTooltipStyle(null, 400)).toBeNull()
+    expect(audiogramHoverTooltipStyle({ containerX: 10, containerY: 0 }, 400)).toEqual({
+      left: 22,
+      top: 4,
+    })
+    expect(audiogramHoverTooltipStyle({ containerX: 300, containerY: 40 }, 400)).toEqual({
+      left: 200,
+      top: 32,
+    })
+  })
+
+  it('renders a non-string stroke, a missing frequency, and a marker the scale cannot place', () => {
+    const odd: AudiogramChartSeries[] = [
+      {
+        key: 'odd',
+        label: 'Odd',
+        earSide: 'left',
+        color: 12 as unknown as string,
+        points: [
+          {
+            frequencyHz: undefined as unknown as number,
+            levelDb: 25,
+            status: 'Normal',
+            masked: false,
+            symbolKind: 'ac_left_cross',
+            noResponse: false,
+          },
+          {
+            frequencyHz: 1000,
+            levelDb: null,
+            status: 'Unrecognized',
+            masked: false,
+            symbolKind: 'status_marker',
+            noResponse: false,
+          },
+          {
+            frequencyHz: 0,
+            levelDb: null,
+            status: 'Unrecognized',
+            masked: false,
+            symbolKind: 'status_marker',
+            noResponse: false,
+          },
+        ],
+      },
+    ]
+    const { container } = render(<AudiogramChart series={odd} />)
+    expect(container.querySelector('[data-audiogram-chart-root]')).not.toBeNull()
+  })
+})

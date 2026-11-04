@@ -2,6 +2,23 @@ import { getCognitoAssistantAppClientId, getEnvName } from '../../config/env'
 import { SecretsLoader } from '../secrets/SecretsLoader'
 import type { CognitoAppClientCredentials } from './loadCognitoAppClient'
 
+/** Client id from loaded assistant credentials, or null when none is configured. */
+export function assistantClientIdFrom(creds: CognitoAppClientCredentials | null): string | null {
+  if (creds == null || creds.clientId.length === 0) return null
+  return creds.clientId
+}
+
+/**
+ * Assistant Cognito app client id. The secret wins. `COGNITO_ASSISTANT_APP_CLIENT_ID`
+ * is the fallback when the secret is missing or has no id.
+ */
+export async function resolveAssistantClientId(
+  secrets: SecretsLoader,
+  apiEnv: string = getEnvName(),
+): Promise<string | null> {
+  return assistantClientIdFrom(await loadCognitoAssistantAppClientCredentials(secrets, apiEnv))
+}
+
 /**
  * JSON in `quiver/{env}/cognito-assistant-app-client`: `{ clientId, clientSecret }`
  * or `{ client_id, client_secret }`. Local `COGNITO_ASSISTANT_APP_CLIENT_SECRET` is the fallback.

@@ -1,0 +1,38 @@
+{
+  "name": "@quiver/definitions",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint .",
+    "test": "vitest run",
+    "hashes:write": "tsx scripts/write-definition-hashes.ts",
+    "docs:generate": "tsx scripts/generate-docs.ts"
+  },
+  "dependencies": {
+    "@quiver/types": "workspace:*"
+  },
+  "devDependencies": {
+    "@quiver/eslint-config": "workspace:*",
+    "@quiver/tsconfig": "workspace:*",
+    "@types/node": "^24.12.2",
+    "prettier": "^3.4.0",
+    "tsx": "^4.19.4",
+    "typescript": "~6.0.2",
+    "vitest": "^3.0.0"
+  }
+}

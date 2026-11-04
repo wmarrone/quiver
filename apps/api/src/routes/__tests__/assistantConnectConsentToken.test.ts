@@ -17,7 +17,9 @@ vi.mock('../../services/audit/AuditLogWriter', () => ({
   appendAuditEvent: vi.fn(async () => undefined),
 }))
 
-vi.mock('../../services/auth/tokenExchange', () => ({
+vi.mock('../../services/auth/tokenExchange', async (importOriginal) => ({
+  // eslint-disable-next-line @typescript-eslint/consistent-type-imports -- vitest importOriginal typing
+  ...(await importOriginal<typeof import('../../services/auth/tokenExchange')>()),
   exchangeAuthorizationCode: vi.fn(),
   refreshWithRefreshToken: vi.fn(),
   revokeRefreshToken: vi.fn(async () => undefined),
@@ -267,6 +269,78 @@ describe('assistant connect, consent, and token routes', () => {
     expect(approved.headers.location).toContain('/settings/assistant')
   })
 
+  it('accepts a same-origin connect form and still rejects a cross-site post', async () => {
+    const env = harness()
+    const app = express()
+    withAudit(app, { id: 7 })
+    app.use(
+      '/auth/assistant',
+      createAssistantAuthRouter({
+        dataSource: env.dataSource as never,
+        transactions: env.txs,
+        grants: env.grants,
+        idVerifier: {} as never,
+        accessVerifier: {} as never,
+        credentials: { clientId: CLIENT, clientSecret: 'secret' },
+        limiter: new MemoryAssistantLimiter(),
+        sessionSecret: 'session-secret-session-secret-session',
+        flagOn: async () => true,
+      }),
+    )
+    const page = await request(app).get('/auth/assistant/connect')
+    const csrf = page.text.match(/name="csrf" value="([^"]+)"/)?.[1]
+    expect(page.text).toContain('<style>')
+    expect(page.text).toContain('Assistant Connector')
+    expect(page.text).toContain('Arrow Audiology')
+    expect(page.text).toContain('viewBox="0 0 24 24"')
+    expect(csrf).toEqual(expect.any(String))
+
+    const started = await request(app)
+      .post('/auth/assistant/connect')
+      .set('Sec-Fetch-Site', 'same-origin')
+      .type('form')
+      .send({ csrf })
+    expect(started.status).toBe(302)
+    expect(started.headers.location).toContain('/oauth2/authorize')
+
+    const badToken = await request(app)
+      .post('/auth/assistant/connect')
+      .set('Sec-Fetch-Site', 'same-origin')
+      .type('form')
+      .send({ csrf: 'nope' })
+    expect(badToken.status).toBe(400)
+    expect(badToken.body).toMatchObject({ title: 'Request rejected' })
+
+    for (const site of ['same-site', 'cross-site']) {
+      const rejected = await request(app)
+        .post('/auth/assistant/connect')
+        .set('Sec-Fetch-Site', site)
+        .set('Origin', ORIGIN)
+        .type('form')
+        .send({ csrf })
+      expect(rejected.status).toBe(400)
+      expect(rejected.body).toMatchObject({ title: 'Cross-site request rejected' })
+    }
+
+    const inserted = await env.txs.insertSettings('same-origin-csrf')
+    const bound = await env.txs.bindCallback({
+      state: inserted.cognitoState,
+      cognitoRefresh: 'same-origin-cog',
+      cognitoUsername: 'ada',
+      cognitoOriginJti: null,
+      userId: 7,
+      nonce: inserted.nonce,
+    })
+    if (bound == null) throw new Error('bind')
+    const consent = await request(app)
+      .post('/auth/assistant/consent')
+      .set('Sec-Fetch-Site', 'same-origin')
+      .type('form')
+      .send({ slug: bound.row.slug, csrf: bound.csrfToken, decision: 'deny' })
+    expect(consent.status).toBe(302)
+    expect(consent.headers.location).toContain('/settings/assistant')
+  })
+
   it('leaves the existing grant active when Cognito will not revoke it, and limits authorize', async () => {
     const env = harness(true)
     await env.grants.installOn(env.uow.grants, {
@@ -326,7 +400,8 @@ describe('assistant connect, consent, and token routes', () => {
       .type('form')
       .send({ slug: bound.row.slug, csrf: bound.csrfToken, decision: 'approve' })
     expect(failed.status).toBe(502)
-    expect(failed.text).toContain('previous connection could not be revoked')
+    expect(failed.text).toContain('could not end your previous assistant connection')
+    expect(failed.text).toContain('Wait a few minutes, then start again.')
     expect((await env.grants.findForUser(7, CLIENT))?.status).toBe('active')
   })
 
@@ -465,6 +540,10 @@ describe('assistant connect, consent, and token routes', () => {
       status: 'none',
       slug: null,
       connectedAt: null,
+      connectedVia: null,
+      canConnect: true,
+      mcpUrl: `${ORIGIN}/mcp`,
+      connectors: [{ kind: 'other', name: 'Example Connector' }],
     })
     const gone = await request(grantApp).post('/api/me/assistant-grant/disconnect')
     expect(gone.status).toBe(204)
@@ -898,7 +977,8 @@ describe('assistant connect, consent, and token routes', () => {
       .get('/auth/assistant/callback')
       .query({ code: 'c', state: pending.cognitoState })
     expect(settingsPage.status).toBe(200)
-    expect(settingsPage.text).toContain('Quiver settings')
+    expect(settingsPage.text).toContain('Sign-in works')
+    expect(settingsPage.text).not.toContain('Allow assistant access')
     const badDeny = await request(app)
       .post('/auth/assistant/consent')
       .set('Origin', ORIGIN)

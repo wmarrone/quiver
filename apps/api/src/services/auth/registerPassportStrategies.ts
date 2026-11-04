@@ -49,6 +49,10 @@ export async function registerPassportStrategies(opts: RegisterPassportOptions):
         void process.stderr.write(
           `auth: auth_domain ${d.slug} IdP ${d.cognitoIdpName} exists in the pool but is not enabled on the app client (SupportedIdentityProviders)\n`,
         )
+      } else if (d.issue === 'cognito_idp_unattached_assistant') {
+        void process.stderr.write(
+          `auth: auth_domain ${d.slug} IdP ${d.cognitoIdpName} exists in the pool but is not enabled on the assistant app client (SupportedIdentityProviders)\n`,
+        )
       }
     }
   } catch {

@@ -1,3 +1,4 @@
+import type { MarketingGuestGrantMap } from '../services/guest/guestSession'
 import 'express-session'
 
 declare module 'express-session' {
@@ -18,7 +19,7 @@ declare module 'express-session' {
     kiosk?: boolean
     /** Marketing CSV guest grant. Visit routes reject this purpose. */
     guestPurpose?: 'workflow' | 'marketing_support_list'
-    marketingGrantId?: number
-    marketingGrantSlug?: string
+    /** Up to 16 marketing grants, keyed by grant slug. No single-slot fallback. */
+    marketingGrants?: MarketingGuestGrantMap
   }
 }
