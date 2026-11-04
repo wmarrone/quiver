@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { pathForQuestionId, type AnswerPath } from '../answerPath.js'
 import { formatDefaultAnswer } from './formatDefaultAnswer.js'
 import { isAnswerValueEmpty } from './isAnswerValueEmpty.js'
 import { questionBaseSchema } from './shared.js'
@@ -28,6 +29,10 @@ export function isEmpty(_def: ScaleQuestion, answer: unknown): boolean {
 
 export function prune<T>(_def: ScaleQuestion, answer: T): T {
   return answer
+}
+
+export function addressablePaths(def: ScaleQuestion): readonly AnswerPath[] {
+  return pathForQuestionId(def.id)
 }
 
 export function formatAnswer(_def: ScaleQuestion, answer: unknown): string {

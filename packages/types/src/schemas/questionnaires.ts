@@ -1,10 +1,13 @@
 import { z } from 'zod'
+import { answerMessageForCode } from './questionnaires/answerIssue.js'
+import { isPriorAddressablePath, tryParseAnswerPath } from './questionnaires/answerPath.js'
 import {
-  questionIdField,
+  answerPathField,
   sectionIdField,
   type ShowIfRule,
 } from './questionnaires/itemTypes/shared.js'
 import {
+  addressablePathsFor,
   answerSchemaFor,
   booleanQuestionSchema,
   dateQuestionSchema,
@@ -15,10 +18,17 @@ import {
   multiSelectQuestionSchema,
   numericQuestionSchema,
   optionCodesFor,
+  pruneRegisteredAnswer,
   scaleQuestionSchema,
   singleSelectQuestionSchema,
 } from './questionnaires/itemTypes/registry.js'
 
+export {
+  isPriorAddressablePath,
+  parseAnswerPath,
+  tryParseAnswerPath,
+} from './questionnaires/answerPath.js'
+export type { AnswerPath } from './questionnaires/answerPath.js'
 export { formatDefaultAnswer } from './questionnaires/itemTypes/formatDefaultAnswer.js'
 export { selectOptionSchema, showIfRuleSchema } from './questionnaires/itemTypes/shared.js'
 export type { SelectOption, ShowIfRule } from './questionnaires/itemTypes/shared.js'
@@ -95,7 +105,7 @@ export type QuestionnaireSection = z.infer<typeof sectionSchema>
 
 /** Weighted term in a declarative score. */
 export const scoreTermSchema = z.object({
-  questionId: questionIdField,
+  path: answerPathField,
   /** When omitted, raw answer value is used (numeric/scale). For select, option code weight. */
   weight: z.number().optional(),
   /** Map option code -> weight for select/scale questions. */
@@ -123,7 +133,7 @@ export const declarativeScoringSchema = z
       .array(
         z.object({
           name: z.string().min(1).max(64),
-          termQuestionIds: z.array(questionIdField).min(1),
+          termPaths: z.array(answerPathField).min(1),
         }),
       )
       .optional(),
@@ -178,7 +188,7 @@ export const questionnaireSchema = z
   .object({
     schemaVersion: z.literal(1),
     sections: z.array(sectionSchema).min(1),
-    questions: z.array(questionSchema).min(1),
+    questions: z.array(questionSchema).min(0),
     scoring: z.array(scoringDefinitionSchema).optional(),
     metadata: questionnaireMetadataSchema.optional(),
     attribution: questionnaireAttributionSchema.optional(),
@@ -204,37 +214,47 @@ export const questionnaireSchema = z
         })
       }
       if (q.showIf != null) {
-        const ref = data.questions.find((x) => x.id === q.showIf!.questionId)
-        if (ref == null) {
-          ctx.addIssue({
-            code: 'custom',
-            message: `question ${q.id} showIf references unknown question ${q.showIf.questionId}`,
-            path: ['questions'],
+        const referencedPath = tryParseAnswerPath(q.showIf.path)
+        if (referencedPath == null) continue
+        const ref = ownerOfPath(data.questions, referencedPath)
+        const attached = addressablePathsFor(q)[0]
+        const prior =
+          ref != null &&
+          attached != null &&
+          isPriorAddressablePath({
+            sameQuestion: ref.id === q.id,
+            referencedOwnerOrder: ref.order,
+            ruleOwnerOrder: q.order,
+            ownerPaths: addressablePathsFor(ref),
+            referencedPath,
+            attachedPath: attached,
           })
-        } else if (ref.order >= q.order) {
+        if (ref == null || !prior) {
           ctx.addIssue({
             code: 'custom',
-            message: `question ${q.id} showIf must reference a prior question`,
+            message: `question ${q.id} showIf must reference a prior path`,
             path: ['questions'],
           })
         } else {
           const refCodes = optionCodesFor(ref)
           if (refCodes != null) {
-            if (q.showIf.operator === 'equals' && typeof q.showIf.value === 'string') {
-              if (!refCodes.has(q.showIf.value)) {
-                ctx.addIssue({
-                  code: 'custom',
-                  message: `question ${q.id} showIf value "${q.showIf.value}" is not a valid option for ${ref.id}`,
-                  path: ['questions'],
-                })
-              }
+            if (
+              (q.showIf.operator === 'equals' || q.showIf.operator === 'not_equals') &&
+              typeof q.showIf.value === 'string' &&
+              !refCodes.has(q.showIf.value)
+            ) {
+              ctx.addIssue({
+                code: 'custom',
+                message: `question ${q.id} showIf value is not a valid option for ${ref.id}`,
+                path: ['questions'],
+              })
             }
             if (q.showIf.operator === 'in') {
               for (const v of q.showIf.values) {
                 if (typeof v === 'string' && !refCodes.has(v)) {
                   ctx.addIssue({
                     code: 'custom',
-                    message: `question ${q.id} showIf value "${v}" is not a valid option for ${ref.id}`,
+                    message: `question ${q.id} showIf value is not a valid option for ${ref.id}`,
                     path: ['questions'],
                   })
                 }
@@ -244,7 +264,10 @@ export const questionnaireSchema = z
         }
       }
     }
-    const questionsById = new Map(data.questions.map((q) => [q.id, q]))
+    const addressable = new Set<string>()
+    for (const q of data.questions) {
+      for (const path of addressablePathsFor(q)) addressable.add(path)
+    }
     const scoreNames = new Set<string>()
     for (const s of data.scoring ?? []) {
       if (scoreNames.has(s.name)) {
@@ -270,11 +293,11 @@ export const questionnaireSchema = z
           }
         }
         for (const term of s.terms) {
-          const q = questionsById.get(term.questionId)
-          if (q == null) {
+          const q = ownerOfPath(data.questions, term.path)
+          if (q == null || !addressable.has(term.path)) {
             ctx.addIssue({
               code: 'custom',
-              message: `scoring term references unknown question ${term.questionId}`,
+              message: `scoring term references unknown path`,
               path: ['scoring'],
             })
             continue
@@ -284,7 +307,7 @@ export const questionnaireSchema = z
             if (term.optionWeights == null) {
               ctx.addIssue({
                 code: 'custom',
-                message: `scoring term for select question ${term.questionId} requires optionWeights`,
+                message: `scoring term for select question ${q.id} requires optionWeights`,
                 path: ['scoring'],
               })
             } else {
@@ -292,7 +315,7 @@ export const questionnaireSchema = z
                 if (!codes.has(key)) {
                   ctx.addIssue({
                     code: 'custom',
-                    message: `scoring optionWeights key "${key}" is not a valid option for ${term.questionId}`,
+                    message: `scoring optionWeights key "${key}" is not a valid option for ${q.id}`,
                     path: ['scoring'],
                   })
                 }
@@ -300,9 +323,24 @@ export const questionnaireSchema = z
             }
           }
         }
+        for (const sub of s.subscales ?? []) {
+          for (const termPath of sub.termPaths) {
+            if (!addressable.has(termPath)) {
+              ctx.addIssue({
+                code: 'custom',
+                message: `scoring subscale references unknown path`,
+                path: ['scoring'],
+              })
+            }
+          }
+        }
       }
     }
   })
+
+function ownerOfPath(questions: readonly Question[], path: string): Question | undefined {
+  return questions.find((q) => addressablePathsFor(q).some((candidate) => candidate === path))
+}
 
 export type QuestionnaireSchema = z.infer<typeof questionnaireSchema>
 
@@ -334,27 +372,66 @@ function cutoffsOverlap(a: ScoreCutoff, b: ScoreCutoff): boolean {
   return ra.min <= rb.max && rb.min <= ra.max
 }
 
+function ownAnswerKeys(answers: QuestionnaireAnswers): string[] {
+  return Object.keys(answers).filter((key) => Object.hasOwn(answers, key))
+}
+
+function selectedAnswerMessage(issues: readonly unknown[]): string {
+  for (const issue of issues) {
+    if (issue == null || typeof issue !== 'object' || !('params' in issue)) continue
+    const params = issue.params
+    if (params == null || typeof params !== 'object' || !('code' in params)) continue
+    const code = params.code
+    if (typeof code !== 'string') continue
+    const message = answerMessageForCode(code)
+    if (message != null) return message
+  }
+  return 'Invalid answer'
+}
+
+function answerAt(answers: QuestionnaireAnswers, path: string): unknown {
+  return Object.hasOwn(answers, path) ? answers[path] : undefined
+}
+
+function optionSelected(answer: unknown, value: string | number | boolean): boolean {
+  if (Array.isArray(answer)) return answer.includes(value)
+  return answer === value
+}
+
+/** Drop hidden paths. Calls each visible type's prune and copies only visible own keys. */
+export function omitHiddenAnswers(
+  schema: QuestionnaireSchema,
+  answers: QuestionnaireAnswers,
+): QuestionnaireAnswers {
+  const visibleIds = new Set(visibleQuestions(schema, answers).map((q) => q.id))
+  const omitted: QuestionnaireAnswers = {}
+  for (const q of schema.questions) {
+    if (!visibleIds.has(q.id)) continue
+    for (const path of addressablePathsFor(q)) {
+      if (!Object.hasOwn(answers, path)) continue
+      omitted[path] = pruneRegisteredAnswer(q, answers[path])
+    }
+  }
+  return omitted
+}
+
 /** Keep only answers for currently visible questions. */
 export function pruneToVisibleAnswers(
   schema: QuestionnaireSchema,
   answers: QuestionnaireAnswers,
 ): QuestionnaireAnswers {
-  const visibleIds = new Set(visibleQuestions(schema, answers).map((q) => q.id))
-  const pruned: QuestionnaireAnswers = {}
-  for (const id of visibleIds) {
-    if (answers[id] !== undefined) {
-      pruned[id] = answers[id]
-    }
-  }
-  return pruned
+  return omitHiddenAnswers(schema, answers)
 }
 
 /** Evaluate whether a showIf rule passes given current answers. */
 export function evaluateShowIf(rule: ShowIfRule, answers: QuestionnaireAnswers): boolean {
-  const answer = answers[rule.questionId]
+  const answer = answerAt(answers, rule.path)
   switch (rule.operator) {
     case 'equals':
-      return answer === rule.value
+      return optionSelected(answer, rule.value)
+    case 'not_equals':
+      if (!Object.hasOwn(answers, rule.path)) return false
+      return !optionSelected(answer, rule.value)
     case 'in':
       if (Array.isArray(answer)) {
         return answer.some((a) => rule.values.some((v) => v === a))
@@ -370,29 +447,52 @@ export function visibleQuestions(
   schema: QuestionnaireSchema,
   answers: QuestionnaireAnswers,
 ): Question[] {
-  return schema.questions.filter((q) => {
-    if (q.showIf == null) return true
-    return evaluateShowIf(q.showIf, answers)
-  })
+  const ordered = schema.questions
+    .map((question, index) => ({ question, index }))
+    .sort((a, b) => a.question.order - b.question.order || a.index - b.index)
+  const accepted: QuestionnaireAnswers = {}
+  const visible: Question[] = []
+  for (const { question } of ordered) {
+    if (question.showIf != null && !evaluateShowIf(question.showIf, accepted)) continue
+    visible.push(question)
+    for (const path of addressablePathsFor(question)) {
+      if (Object.hasOwn(answers, path)) accepted[path] = answers[path]
+    }
+  }
+  return visible
+}
+
+export type AnswerValidationError = {
+  questionId: string
+  message: string
+  count?: number
 }
 
 export type AnswerValidationResult =
   | { ok: true; answers: QuestionnaireAnswers }
-  | { ok: false; errors: Array<{ questionId: string; message: string }> }
+  | { ok: false; errors: AnswerValidationError[] }
 
 /**
  * Validate answers against a questionnaire schema for submit.
- * Only validates visible questions; required hidden questions are skipped.
+ * Unknown keys are rejected. Hidden paths are omitted. Required hidden questions are skipped.
  */
 export function validateQuestionnaireAnswers(
   schema: QuestionnaireSchema,
   answers: QuestionnaireAnswers,
 ): AnswerValidationResult {
-  const visible = visibleQuestions(schema, answers)
-  const errors: Array<{ questionId: string; message: string }> = []
+  const errors: AnswerValidationError[] = []
+  const allowed = new Set<string>()
+  for (const q of schema.questions) {
+    for (const path of addressablePathsFor(q)) allowed.add(path)
+  }
+  const unknownCount = ownAnswerKeys(answers).filter((key) => !allowed.has(key)).length
+  if (unknownCount > 0) {
+    errors.push({ questionId: '_unknown', message: 'Unknown answer key', count: unknownCount })
+  }
 
+  const visible = visibleQuestions(schema, answers)
   for (const q of visible) {
-    const raw = answers[q.id]
+    const raw = answerAt(answers, q.id)
     if (q.required && isEmptyAnswer(q, raw)) {
       errors.push({ questionId: q.id, message: 'This question is required' })
       continue
@@ -402,13 +502,12 @@ export function validateQuestionnaireAnswers(
     const fieldSchema = answerSchemaFor(q)
     const parsed = fieldSchema.safeParse(raw)
     if (!parsed.success) {
-      const msg = parsed.error.issues.map((i) => i.message).join('; ') || 'Invalid answer'
-      errors.push({ questionId: q.id, message: msg })
+      errors.push({ questionId: q.id, message: selectedAnswerMessage(parsed.error.issues) })
     }
   }
 
   if (errors.length > 0) return { ok: false, errors }
-  return { ok: true, answers: pruneToVisibleAnswers(schema, answers) }
+  return { ok: true, answers: omitHiddenAnswers(schema, answers) }
 }
 
 /** Staff display string for a question that is present on the schema. */
@@ -421,37 +520,21 @@ export function parseQuestionnaireSchema(raw: unknown): QuestionnaireSchema {
   return questionnaireSchema.parse(raw)
 }
 
-const EMPTY_RENDER_SCHEMA: QuestionnaireSchema = {
-  schemaVersion: 1,
-  sections: [{ id: 'main', title: 'Main', order: 0 }],
-  questions: [],
-}
+export type QuestionnaireRenderState =
+  | { status: 'schema'; schema: QuestionnaireSchema }
+  | { status: 'update-required' }
 
 /**
- * Coerce stored workflow_definition.schema for the generic renderer.
- * Legacy INFRA-40 stubs ({ version, fields }) and invalid blobs become an empty shell.
+ * Parse a stored definition for the generic renderer.
+ * A valid document, including one with no questions, is `schema`.
+ * Any parse failure is `update-required`.
  */
-export function normalizeQuestionnaireSchemaForRender(raw: unknown): QuestionnaireSchema {
-  if (isLegacyStubSchema(raw)) {
-    return EMPTY_RENDER_SCHEMA
-  }
+export function normalizeQuestionnaireSchemaForRender(raw: unknown): QuestionnaireRenderState {
   try {
-    return parseQuestionnaireSchema(raw)
+    return { status: 'schema', schema: parseQuestionnaireSchema(raw) }
   } catch {
-    return EMPTY_RENDER_SCHEMA
+    return { status: 'update-required' }
   }
-}
-
-/** Legacy INFRA-40 placeholder before FEAT-26 schema shipped. */
-export function isLegacyStubSchema(raw: unknown): boolean {
-  if (raw == null || typeof raw !== 'object') return false
-  const o = raw as Record<string, unknown>
-  return (
-    typeof o.version === 'number' &&
-    Array.isArray(o.fields) &&
-    o.schemaVersion === undefined &&
-    o.questions === undefined
-  )
 }
 
 /** Slug for the all-types test questionnaire (FEAT-26 first slice). */

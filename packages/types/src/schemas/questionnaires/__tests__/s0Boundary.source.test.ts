@@ -50,18 +50,24 @@ describe('s0DoesNotReferencePrefillBindings', () => {
   })
 })
 
-describe('itemTypeModulesDoNotExportAddressablePaths', () => {
-  it('does not export addressablePaths from an item-type module', () => {
-    if (!existsSync(ITEM_TYPES)) {
-      expect(existsSync(ITEM_TYPES)).toBe(false)
-      return
-    }
-    const hits = readdirSync(ITEM_TYPES)
-      .filter((name) => name.endsWith('.ts'))
-      .filter((name) =>
-        /\baddressablePaths\b/.test(readFileSync(path.join(ITEM_TYPES, name), 'utf8')),
-      )
-    expect(hits).toEqual([])
+describe('itemTypeModulesExportAddressablePaths', () => {
+  it('exports addressablePaths from each of the seven type modules', () => {
+    const typeModules = [
+      'boolean.ts',
+      'date.ts',
+      'freeText.ts',
+      'multiSelect.ts',
+      'numeric.ts',
+      'scale.ts',
+      'singleSelect.ts',
+    ]
+    const missing = typeModules.filter(
+      (name) =>
+        !/export function addressablePaths\b/.test(
+          readFileSync(path.join(ITEM_TYPES, name), 'utf8'),
+        ),
+    )
+    expect(missing).toEqual([])
   })
 })
 
