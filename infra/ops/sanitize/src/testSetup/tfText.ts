@@ -58,6 +58,25 @@ export function documentBlock(text: string, name: string): string {
   return next === -1 ? rest : rest.slice(0, next)
 }
 
+/** Actions the engineering-standards register allows on `Resource: "*"`. */
+export function registeredStarActions(): Set<string> {
+  const actions = new Set<string>()
+  for (const line of read('docs/dev/engineering-standards.md').split('\n')) {
+    const cell = line.split('|')[1] ?? ''
+    if (!cell.includes('Resource: "*"')) continue
+    const prefixed = [...cell.matchAll(/`([a-z0-9-]+:[A-Za-z0-9]+)`/g)].map(
+      (match) => match[1] ?? '',
+    )
+    const service = prefixed[0]?.split(':')[0]
+    for (const action of prefixed) actions.add(action)
+    if (!service) continue
+    for (const bare of cell.matchAll(/`([A-Z][A-Za-z0-9]+)`/g)) {
+      actions.add(`${service}:${bare[1]}`)
+    }
+  }
+  return actions
+}
+
 export function sids(block: string): string[] {
   return [...block.matchAll(/sid\s*=\s*"([^"]+)"/g)].map((match) => match[1] ?? '')
 }

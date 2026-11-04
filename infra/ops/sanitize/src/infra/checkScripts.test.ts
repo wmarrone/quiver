@@ -24,14 +24,9 @@ const envBase = {
     'arn:aws:iam::000000000000:role/aws-reserved/sso.amazonaws.com/us-east-2/AWSReservedSSO_Quiver_abc',
 }
 
-function stubAws(mode: string): string {
-  const dir = mkdtempSync(join(tmpdir(), 'aws-stub-'))
-  const log = join(dir, 'args.log')
-  writeFileSync(
-    join(dir, 'aws'),
-    `#!/bin/sh
-printf '%s\\n' "$*" >> '${log}'
-mode='${mode}'
+const awsStubTemplate = `#!/bin/sh
+printf '%s\\n' "$*" >> '__LOG__'
+mode='__MODE__'
 if [ "$1" = iam ] && [ "$2" = get-role ]; then
   if [ "$mode" = missing-role ]; then exit 1; fi
   exit 0
@@ -82,9 +77,13 @@ if (action === "rds:AddTagsToResource" && job && line.includes("ContextKeyValues
 process.stdout.write(JSON.stringify({ EvalDecision: decision }) + "\\n")
 '
 exit 0
-`,
-    { mode: 0o755 },
-  )
+`
+
+function stubAws(mode: string): string {
+  const dir = mkdtempSync(join(tmpdir(), 'aws-stub-'))
+  const log = join(dir, 'args.log')
+  const script = awsStubTemplate.replaceAll('__LOG__', log).replaceAll('__MODE__', mode)
+  writeFileSync(join(dir, 'aws'), script, { mode: 0o755 })
   return dir
 }
 
