@@ -19,4 +19,4 @@
 | AC 33     | decideRelease rollback fixtures                                                      |
 | AC 39     | sanitize-image runs the round-trip gate; extractPack keeps its empty-report fallback |
 
-Q13 has no acceptance criterion and no test. A pin during a live run is accepted and documented.
+Q13 has no acceptance criterion and no test. A release that pins while a run is live hands that clone to the new reaper's baked-in limits and may stop the run.

@@ -382,9 +382,25 @@ describe('image identity and promotion', () => {
   })
 })
 
+function acceptanceRows(markdown: string): Map<string, string> {
+  const rows = new Map<string, string>()
+  for (const line of markdown.split('\n')) {
+    if (!line.startsWith('|')) continue
+    const cells = line
+      .split('|')
+      .slice(1, -1)
+      .map((cell) => cell.trim())
+    if (cells.length < 2 || cells[0] === 'Criterion' || cells[0].startsWith('-')) continue
+    rows.set(cells[0], cells[1])
+  }
+  return rows
+}
+
 describe('acceptance map', () => {
   it('names the fixture for each criterion this change claims', () => {
-    const table = readFileSync(new URL('./acceptance-map.md', import.meta.url), 'utf8')
+    const rows = acceptanceRows(
+      readFileSync(new URL('./acceptance-map.md', import.meta.url), 'utf8'),
+    )
     for (const row of [
       'AC 5',
       'AC 8',
@@ -399,10 +415,10 @@ describe('acceptance map', () => {
       'AC 33',
       'AC 39',
     ]) {
-      expect(table).toContain(row)
+      expect(rows.has(row), row).toBe(true)
     }
     for (const live of ['AC 3', 'AC 6', 'AC 21', 'AC 32']) {
-      expect(table).toContain(`${live} | live run`)
+      expect(rows.get(live), live).toBe('live run')
     }
   })
 })

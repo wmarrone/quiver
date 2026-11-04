@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs'
+import { readdirSync, readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import { SENTINEL_DIGEST } from '../src/pin/targets.js'
 import {
@@ -6,13 +6,21 @@ import {
   evaluatePlan,
   formatGuardFailure,
   guardSurfaces,
+  laggingDigest,
   liveRunDigest,
+  PIN_PLAN_DATA_READS,
   type GuardResult,
+  type PriorPin,
 } from './sanitizePlanGuard.js'
 
 const REAL = `sha256:${'b'.repeat(64)}`
 const THIRD = `sha256:${'c'.repeat(64)}`
 const REPO = 'registry.example/quiver-sanitize'
+const PINNED = `pinned-${'a'.repeat(40)}`
+
+function priorPin(digest: string, tags: readonly string[] = [PINNED]): PriorPin {
+  return { digest, tags }
+}
 
 function load(name: string): Record<string, unknown> {
   return JSON.parse(readFileSync(new URL(`./fixtures/${name}`, import.meta.url), 'utf8')) as Record<
@@ -89,9 +97,11 @@ describe('evaluatePlan', () => {
     ;(done.change as { actions: string[] }).actions = ['no-op']
     setImage(done, 'before', `${REPO}@${REAL}`)
     setImage(done, 'after', `${REPO}@${REAL}`)
-    expect(evaluatePlan(resume, REAL)).toEqual({ ok: true, apply: true })
+    const prior = priorPin(THIRD)
+    expect(evaluatePlan(resume, REAL)).toMatchObject({ reason: 'prior_unpinned' })
+    expect(evaluatePlan(resume, REAL, prior)).toEqual({ ok: true, apply: true })
     body(find(resume, 'aws_scheduler_schedule.reaper'), 'after').state = 'DISABLED'
-    expect(evaluatePlan(resume, REAL)).toMatchObject({ reason: 'schedule_off' })
+    expect(evaluatePlan(resume, REAL, prior)).toMatchObject({ reason: 'schedule_off' })
 
     const oneFamily = load('real-to-real.json')
     const reaper = find(oneFamily, 'aws_ecs_task_definition.sanitize_reaper')
@@ -222,6 +232,115 @@ describe('evaluatePlan', () => {
     expect(evaluatePlan({ format_version: '1.2', resource_changes: [{}] }, REAL)).toMatchObject({
       reason: 'unparseable',
     })
+  })
+
+  it('accepts each O1 register order and rejects a real split that misses the prior pin', () => {
+    const prior = priorPin(THIRD)
+    const noopFamily = (plan: Record<string, unknown>, address: string): void => {
+      const change = find(plan, address)
+      const after = body(change, 'after')
+      ;(change.change as { actions: string[]; before: unknown }).actions = ['no-op']
+      ;(change.change as { before: unknown }).before = structuredClone(after)
+    }
+    const onVerified = (plan: Record<string, unknown>, address: string): void => {
+      noopFamily(plan, address)
+      setImage(find(plan, address), 'before', `${REPO}@${REAL}`)
+      setImage(find(plan, address), 'after', `${REPO}@${REAL}`)
+    }
+
+    const runOnD = load('real-to-real.json')
+    onVerified(runOnD, 'aws_ecs_task_definition.sanitize')
+    expect(laggingDigest(runOnD, REAL)).toBe(THIRD)
+    expect(evaluatePlan(runOnD, REAL, prior)).toEqual({ ok: true, apply: true })
+
+    const reaperOnD = load('real-to-real.json')
+    onVerified(reaperOnD, 'aws_ecs_task_definition.sanitize_reaper')
+    expect(laggingDigest(reaperOnD, REAL)).toBe(THIRD)
+    expect(body(find(reaperOnD, 'aws_scheduler_schedule.reaper'), 'before').target).toEqual([
+      {
+        ecs_parameters: [
+          { task_definition_arn: 'task/quiver-sanitize-reaper:2', launch_type: 'FARGATE' },
+        ],
+      },
+    ])
+    expect(evaluatePlan(reaperOnD, REAL, prior)).toEqual({ ok: true, apply: true })
+
+    const scheduleLeft = load('real-to-real.json')
+    onVerified(scheduleLeft, 'aws_ecs_task_definition.sanitize')
+    onVerified(scheduleLeft, 'aws_ecs_task_definition.sanitize_reaper')
+    expect(laggingDigest(scheduleLeft, REAL)).toBeNull()
+    expect(evaluatePlan(scheduleLeft, REAL, prior)).toEqual({ ok: true, apply: true })
+
+    expect(evaluatePlan(runOnD, REAL, priorPin(THIRD, ['v2026.11.04.1']))).toMatchObject({
+      reason: 'prior_unpinned',
+    })
+    expect(evaluatePlan(runOnD, REAL, priorPin(THIRD, []))).toMatchObject({
+      reason: 'prior_lookup',
+    })
+    expect(
+      evaluatePlan(runOnD, REAL, priorPin(THIRD, [PINNED, `pinned-${'e'.repeat(40)}`])),
+    ).toMatchObject({ reason: 'prior_tags' })
+    expect(evaluatePlan(runOnD, REAL, { digest: null, tags: [PINNED] })).toMatchObject({
+      reason: 'prior_unpinned',
+    })
+
+    const towardPrior = load('real-to-real.json')
+    onVerified(towardPrior, 'aws_ecs_task_definition.sanitize')
+    setImage(
+      find(towardPrior, 'aws_ecs_task_definition.sanitize_reaper'),
+      'after',
+      `${REPO}@${THIRD}`,
+    )
+    expect(evaluatePlan(towardPrior, REAL, prior)).toMatchObject({ reason: 'third_digest' })
+
+    const third = load('real-to-real.json')
+    onVerified(third, 'aws_ecs_task_definition.sanitize')
+    setImage(
+      find(third, 'aws_ecs_task_definition.sanitize_reaper'),
+      'before',
+      `${REPO}@sha256:${'d'.repeat(64)}`,
+    )
+    expect(evaluatePlan(third, REAL, prior)).toMatchObject({ reason: 'split_real' })
+
+    const outside = load('real-to-real.json')
+    onVerified(outside, 'aws_ecs_task_definition.sanitize')
+    const containers = JSON.parse(
+      String(
+        body(find(outside, 'aws_ecs_task_definition.sanitize_reaper'), 'after')
+          .container_definitions,
+      ),
+    ) as { command: string[] }[]
+    containers[0].command = ['reap']
+    body(find(outside, 'aws_ecs_task_definition.sanitize_reaper'), 'after').container_definitions =
+      JSON.stringify(containers)
+    expect(evaluatePlan(outside, REAL, prior)).toMatchObject({ reason: 'container_changed' })
+
+    const scheduleOn = load('real-to-real.json')
+    onVerified(scheduleOn, 'aws_ecs_task_definition.sanitize')
+    body(find(scheduleOn, 'aws_scheduler_schedule.reaper'), 'before').state = 'DISABLED'
+    expect(evaluatePlan(scheduleOn, REAL, prior)).toMatchObject({ reason: 'state_flip' })
+
+    const alarmOn = load('real-to-real.json')
+    onVerified(alarmOn, 'aws_ecs_task_definition.sanitize')
+    const alarm = find(alarmOn, 'aws_cloudwatch_metric_alarm.reap_heartbeat')
+    ;(alarm.change as { actions: string[] }).actions = ['update']
+    body(alarm, 'before').actions_enabled = false
+    expect(evaluatePlan(alarmOn, REAL, prior)).toMatchObject({ reason: 'alarm_flip' })
+
+    const alarmOff = load('real-to-real.json')
+    onVerified(alarmOff, 'aws_ecs_task_definition.sanitize')
+    const heartbeat = find(alarmOff, 'aws_cloudwatch_metric_alarm.reap_heartbeat')
+    ;(heartbeat.change as { actions: string[] }).actions = ['update']
+    body(heartbeat, 'after').actions_enabled = false
+    expect(evaluatePlan(alarmOff, REAL, prior)).toMatchObject({ reason: 'alarm_off' })
+
+    const bothLag = load('real-to-real.json')
+    setImage(
+      find(bothLag, 'aws_ecs_task_definition.sanitize_reaper'),
+      'before',
+      `${REPO}@sha256:${'d'.repeat(64)}`,
+    )
+    expect(laggingDigest(bothLag, REAL)).toBeNull()
   })
 
   it('accepts each partial first-pin order and rejects the reverse and a split', () => {
@@ -426,6 +545,28 @@ describe('evaluatePlan', () => {
       change: { actions: ['read'], before: null, after: {} },
     })
     expect(evaluatePlan(deferredFlag, REAL)).toMatchObject({ reason: 'deferred_read' })
+
+    const extraRead = load('first-pin.json')
+    resources(extraRead).push({
+      address: 'data.aws_kms_key.other',
+      mode: 'data',
+      change: { actions: ['read'], before: null, after: { id: 'key' } },
+    })
+    expect(evaluatePlan(extraRead, REAL)).toMatchObject({
+      reason: 'data_read',
+      address: 'data.aws_kms_key.other',
+    })
+    expect(PIN_PLAN_DATA_READS.has('data.aws_vpc.prod')).toBe(true)
+    const stack = new URL('../../../envs/sanitize/', import.meta.url)
+    const declared = new Set<string>()
+    for (const name of readdirSync(stack)) {
+      if (!name.endsWith('.tf')) continue
+      const text = readFileSync(new URL(name, stack), 'utf8')
+      for (const match of text.matchAll(/^data "([^"]+)" "([^"]+)"/gm)) {
+        declared.add(`data.${match[1]}.${match[2]}`)
+      }
+    }
+    expect([...declared].sort()).toEqual([...PIN_PLAN_DATA_READS].sort())
 
     const blank = load('first-pin.json')
     resources(blank).push({

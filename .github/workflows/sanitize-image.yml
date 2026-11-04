@@ -11,6 +11,8 @@ on:
     branches: [master]
   workflow_dispatch:
 
+permissions: {}
+
 concurrency:
   group: sanitize-image
   cancel-in-progress: false

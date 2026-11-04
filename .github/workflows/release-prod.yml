@@ -55,6 +55,8 @@ on:
   push:
     tags: ['v*']
 
+permissions: {}
+
 # Serialize prod deploys. Never cancel an in-flight prod release — half-applied
 # state is worse than waiting.
 concurrency:
@@ -555,6 +557,7 @@ jobs:
       - name: Read the live pinned tag
         env:
           SANITIZE_PLAN_FILE: ${{ runner.temp }}/sanitize-plan.json
+          SANITIZE_DIGEST: ${{ needs.verify.outputs.digest }}
         run: |
           set -euo pipefail
           digest="$(pnpm --filter @quiver/sanitize exec tsx ci/sanitizePlanGuardCli.ts --live-digest | tail -n 1)"
@@ -569,13 +572,30 @@ jobs:
           if [ -z "$tags" ] || [ "$tags" = "null" ] || [ "$tags" = "None" ]; then
             tags='[]'
           fi
-          echo "SANITIZE_LIVE_TAGS=${tags}" >> "$GITHUB_ENV"
+          # One line. A pretty-printed value would split GITHUB_ENV and drop the rest of this step.
+          echo "SANITIZE_LIVE_TAGS=$(printf '%s' "$tags" | tr -d '\n\r')" >> "$GITHUB_ENV"
+          lagging="$(pnpm --filter @quiver/sanitize exec tsx ci/sanitizePlanGuardCli.ts --lagging-digest | tail -n 1)"
+          prior_tags='[]'
+          if [[ "$lagging" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+            prior_tags="$(aws ecr describe-images \
+              --repository-name quiver-sanitize \
+              --image-ids "imageDigest=${lagging}" \
+              --query 'imageDetails[0].imageTags' \
+              --output json || echo '[]')"
+            echo "SANITIZE_PRIOR_DIGEST=${lagging}" >> "$GITHUB_ENV"
+          fi
+          if [ -z "$prior_tags" ] || [ "$prior_tags" = "null" ] || [ "$prior_tags" = "None" ]; then
+            prior_tags='[]'
+          fi
+          echo "SANITIZE_PRIOR_TAGS=$(printf '%s' "$prior_tags" | tr -d '\n\r')" >> "$GITHUB_ENV"
       - name: Guard the plan
         env:
           SANITIZE_PLAN_FILE: ${{ runner.temp }}/sanitize-plan.json
           SANITIZE_DIGEST: ${{ needs.verify.outputs.digest }}
           SANITIZE_COMMIT: ${{ github.sha }}
           SANITIZE_LIVE_TAGS: ${{ env.SANITIZE_LIVE_TAGS }}
+          SANITIZE_PRIOR_DIGEST: ${{ env.SANITIZE_PRIOR_DIGEST }}
+          SANITIZE_PRIOR_TAGS: ${{ env.SANITIZE_PRIOR_TAGS }}
         run: |
           set -euo pipefail
           decision="$(pnpm --filter @quiver/sanitize exec tsx ci/sanitizePlanGuardCli.ts | tail -n 1)"

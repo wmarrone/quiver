@@ -82,15 +82,19 @@ The pepper is a secret and is written into the pepper secret by a person, from t
 
 Continuous integration builds the image on every push to master and on a manual `workflow_dispatch` of `sanitize-image`. The candidate is pushed untagged. The `sha-` tag is added only after the local transform check. A failed candidate stays untagged. The next `v*` tag, a hotfix included, promotes that digest and pins it. Every `v*` tag is annotated (`git tag -a`). Verify rejects a lightweight tag.
 
-The reaper schedule is DISABLED while the sentinel is pinned and is ENABLED by the first CI pin. There is no variable to set. A pin during a live run is accepted. The run that is already going keeps the image it started with.
+After the two sanitize CI trust policies are applied, dispatch `sanitize-image` on master once before the first `v*` tag, even when the merge push already built the image. Cut that tag only after the dispatched run is green.
+
+The reaper schedule is DISABLED while the sentinel is pinned and is ENABLED by the first CI pin. There is no variable to set. A release that pins while a run is live hands the live clone to the new reaper's baked-in lease and hard-maximum limits, which may stop the run. Operators who need an uninterrupted run avoid cutting a release during it.
 
 The two list values `OPERATOR_TRUST_ROLE_ARNS` and `BREAK_GLASS_ROLE_ARNS` are JSON arrays. `ECR_APPLIER_ARN_PATTERN` is one string. The pin job reads them as `TF_VAR_operator_trust_role_arns`, `TF_VAR_break_glass_role_arns`, and `TF_VAR_ecr_applier_arn_pattern`.
 
-Step 3 is the guarded sanitize apply under Apply once. Step 3a is the release before the deployed-release writer. Step 3b is Apply #1. Step 3c is Mark's signed bad-value addendum. Step 4 is the release that contains the deployed-release writer. Steps 5 through 7 stay manual. Step 5 is the pepper. Step 6 is the first probe. Step 7 is the recorded check, and the first full run is what fills its second and third checks. Steps 5 and 6 are one-time.
+Step 3 is the guarded sanitize apply under Apply once. Step 3a is the release before the deployed-release writer. Step 3b is Apply #1. Step 3c is Mark's D1 pin commit, the signed bad-value addendum. Step 4 is any release that contains the QVR-146 writer, and the first one is the first pin. Step 5 is both one-time check scripts printing pass. Step 6 confirms exactly one ACTIVE revision of each family, waits out the deregister window, and confirms one reap pass. Step 7 is the first start. Steps 5 through 7 stay manual. Steps 5 and 6 are one-time.
 
-## The first probe and the recorded check
+## Step 6 and the first start
 
-The first real run stops after the identity probe and writes nothing. Set the five start variables from the Terraform outputs. None of them is a secret.
+Step 6 confirms exactly one ACTIVE revision of `quiver-sanitize` and of `quiver-sanitize-reaper`, waits out the window of up to 10 minutes in which a just-deregistered revision can still start, and confirms one reap pass logged `reap pass ok`.
+
+Step 7 is the first start. The first real run stops after the identity probe and writes nothing. Set the five start variables from the Terraform outputs. None of them is a secret.
 
 | Variable                   | Where it comes from                                              |
 | -------------------------- | ---------------------------------------------------------------- |

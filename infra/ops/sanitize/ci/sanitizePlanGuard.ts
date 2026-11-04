@@ -4,6 +4,7 @@
 
 import { digestFromImage } from '../src/pin/pinCheck.js'
 import { SENTINEL_DIGEST } from '../src/pin/targets.js'
+import { PINNED_TAG } from './sanitizeReleaseGate.js'
 
 const DIGEST = /^sha256:[0-9a-f]{64}$/
 const RUN = 'aws_ecs_task_definition.sanitize'
@@ -25,6 +26,47 @@ export interface GuardFailure {
 }
 
 export type GuardResult = { ok: true; apply: boolean } | GuardFailure
+
+/**
+ * The previous pin. The pin job describes this digest in the prod registry
+ * and passes the tag list through. The guard does not infer the digest from
+ * a split, and it does not trust a boolean in place of the tags.
+ */
+export interface PriorPin {
+  digest: string | null
+  tags: readonly string[]
+}
+
+/** Remote data reads in a sanitize plan. Any other data read is rejected. */
+export const PIN_PLAN_DATA_READS = new Set([
+  'data.aws_caller_identity.current',
+  'data.aws_ecs_container_definition.live_reaper',
+  'data.aws_ecs_container_definition.live_sanitize',
+  'data.aws_iam_openid_connect_provider.github',
+  'data.aws_iam_policy_document.ci_boundary_deny',
+  'data.aws_iam_policy_document.deny_audit_log_mutation',
+  'data.aws_iam_policy_document.deny_audit_log_read',
+  'data.aws_iam_policy_document.deny_deployed_release',
+  'data.aws_iam_policy_document.distribution',
+  'data.aws_iam_policy_document.ecs_tasks_assume',
+  'data.aws_iam_policy_document.execution',
+  'data.aws_iam_policy_document.job',
+  'data.aws_iam_policy_document.operator',
+  'data.aws_iam_policy_document.operator_assume',
+  'data.aws_iam_policy_document.pepper_secret',
+  'data.aws_iam_policy_document.read_deployed_release',
+  'data.aws_iam_policy_document.reaper',
+  'data.aws_iam_policy_document.reaper_assume',
+  'data.aws_iam_policy_document.reaper_task',
+  'data.aws_iam_policy_document.sanitize_build',
+  'data.aws_iam_policy_document.sanitize_release',
+  'data.aws_iam_policy_document.sanitize_repo',
+  'data.aws_iam_policy_document.sanitize_test_repo',
+  'data.aws_iam_session_context.current',
+  'data.aws_sns_topic.oncall',
+  'data.aws_subnets.private',
+  'data.aws_vpc.prod',
+])
 
 export interface PinSurfaces {
   runRevision: string | null
@@ -303,6 +345,27 @@ function revisionOf(body: Record<string, unknown> | null): string | null {
   return null
 }
 
+/** Live family digest that is real and is not the verified digest, when there is exactly one. */
+export function laggingDigest(plan: unknown, expectedDigest: string): string | null {
+  const root = record(plan)
+  const changes = Array.isArray(root?.resource_changes) ? root.resource_changes : []
+  const found = new Set<string>()
+  for (const address of [RUN, REAPER]) {
+    for (const item of changes) {
+      const resource = record(item)
+      if (resource?.address !== address) continue
+      const change = record(resource.change)
+      const actions = Array.isArray(change?.actions) ? change.actions : []
+      const before = record(change?.before)
+      const after = record(change?.after)
+      const body = actions.length === 1 && actions[0] === 'no-op' ? (before ?? after) : before
+      const value = digestOf(imageValue(body))
+      if (real(value) && value !== expectedDigest) found.add(value)
+    }
+  }
+  return found.size === 1 ? [...found][0] : null
+}
+
 /** Digest of the live run task, when it is a real image the pin can look up. */
 export function liveRunDigest(plan: unknown): string | null {
   const root = record(plan)
@@ -356,8 +419,49 @@ export function guardSurfaces(
   }
 }
 
+/**
+ * A real/real split finishes only toward the verified digest. The other live
+ * digest must be the prior pin, and that pin must carry a `pinned-` tag.
+ * Schedule state and the heartbeat alarm stay on.
+ */
+function finishRealSplit(
+  other: string,
+  schedule: Change,
+  alarm: Change,
+  prior: PriorPin | null,
+  managed: number,
+): GuardResult {
+  if (!prior || !real(prior.digest)) return fail('prior_unpinned', '', 'pinned')
+  if (prior.digest !== other) return fail('split_real')
+  if (prior.tags.length === 0) return fail('prior_lookup', '', 'pinned')
+  const pinned = prior.tags.filter((tag) => PINNED_TAG.test(tag))
+  if (pinned.length === 0) return fail('prior_unpinned', '', 'pinned')
+  if (pinned.length !== 1) return fail('prior_tags', '', 'pinned')
+  const beforeState = schedule.before?.state
+  const afterState = schedule.after?.state
+  if (beforeState !== 'ENABLED' || afterState !== 'ENABLED') {
+    if (beforeState === 'ENABLED' && afterState === 'DISABLED') {
+      return fail('schedule_off', SCHEDULE, 'state')
+    }
+    return fail('state_flip', SCHEDULE, 'state')
+  }
+  const beforeAlarm = alarm.before?.actions_enabled
+  const afterAlarm = alarm.after?.actions_enabled
+  if (beforeAlarm !== true || afterAlarm !== true) {
+    if (beforeAlarm === true && afterAlarm === false) {
+      return fail('alarm_off', ALARM, 'actions_enabled')
+    }
+    return fail('alarm_flip', ALARM, 'actions_enabled')
+  }
+  return { ok: true, apply: managed > 0 }
+}
+
 /** Accept only the four pin addresses. A no-op plan skips apply. */
-export function evaluatePlan(plan: unknown, expectedDigest: string): GuardResult {
+export function evaluatePlan(
+  plan: unknown,
+  expectedDigest: string,
+  prior: PriorPin | null = null,
+): GuardResult {
   const root = record(plan)
   if (!root || !Array.isArray(root.resource_changes)) return fail('unparseable')
   const version = typeof root.format_version === 'string' ? root.format_version : ''
@@ -382,6 +486,7 @@ export function evaluatePlan(plan: unknown, expectedDigest: string): GuardResult
     if (change.actions.length === 1 && change.actions[0] === 'no-op') continue
     if (change.mode === 'data' && change.actions.length === 1 && change.actions[0] === 'read') {
       if (change.deferred) return fail('deferred_read', change.address)
+      if (!PIN_PLAN_DATA_READS.has(change.address)) return fail('data_read', change.address)
       continue
     }
     if (change.actions.includes('forget')) return fail('forget', change.address)
@@ -417,13 +522,17 @@ export function evaluatePlan(plan: unknown, expectedDigest: string): GuardResult
 
   const lives = [live(run), live(reaper)]
   const liveReal = lives.filter((digest): digest is string => real(digest))
-  const onVerified = lives.filter((digest) => digest === expectedDigest).length
-  if (liveReal.length === 2 && liveReal[0] !== liveReal[1] && onVerified !== 1) {
+  const realSplit = liveReal.length === 2 && liveReal[0] !== liveReal[1]
+  if (realSplit && lives.filter((digest) => digest === expectedDigest).length !== 1) {
     return fail('split_real')
   }
   const plannedDigests = [planned(run, expectedDigest), planned(reaper, expectedDigest)]
   if (plannedDigests.some((digest) => digest !== expectedDigest)) {
     return fail('third_digest', '', 'planned')
+  }
+  if (realSplit) {
+    const other = liveReal.find((digest) => digest !== expectedDigest) as string
+    return finishRealSplit(other, schedule, alarm, prior, managed)
   }
   const sentinelOrMissing = (digest: string | null | 'unreadable'): boolean =>
     digest === null || digest === SENTINEL_DIGEST
