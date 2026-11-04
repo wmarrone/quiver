@@ -405,9 +405,13 @@ describe('sanitize CI roles (QVR-146)', () => {
     expect(pattern.test(`${base}/us-east-2/AWSReservedSSO_Quiver_abc`)).toBe(false)
     expect(pattern.test(`${base}/us-east-2/AWSReservedSSO_Quiver_*`)).toBe(true)
     expect(read(sanitizeDir + 'variables.tf')).toContain(quoted)
-    expect(read(sanitizeDir + 'ecr_policy.tf')).toContain(
+    const policy = read(sanitizeDir + 'ecr_policy.tf')
+    expect(policy).toContain(
       'can(regex(local.ecr_applier_pattern_regex, var.ecr_applier_arn_pattern))',
     )
+    const accountCheck =
+      'startswith(var.ecr_applier_arn_pattern, "arn:aws:iam::${local.hipaa_account_id}:")'
+    expect(policy.split(accountCheck)).toHaveLength(3)
   })
 
   it('evaluates the applier matcher against one permission set', () => {

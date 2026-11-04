@@ -72,7 +72,7 @@ From a clean checkout of merged master:
 
 ### ECR repository policy lockout
 
-If the applier pattern no longer matches your SSO role, a principal that still matches the old pattern, or AWS support following the account-root procedure in the current AWS documentation, must replace the repository policy. CI cannot repair it. Repository tags cannot be changed while `ecr:TagResource` is in the push Deny (`ecr_policy.tf`).
+Sign in with the named permission set and apply. If that permission set is gone, re-create it with the same name and apply. If neither is possible, open an AWS Support case. There is no account-root procedure that replaces an ECR repository policy, and the Deny applies to the account root as well. CI cannot repair it. Repository tags cannot be changed while `ecr:TagResource` is in the push Deny (`ecr_policy.tf`).
 
 ## Write the pepper out of band
 
