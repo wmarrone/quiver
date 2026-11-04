@@ -36,7 +36,7 @@ The questionnaire platform provides **one schema standard** for defining questio
 
 **Access control:** Platform operators only (`requireOperator()` on catalog routes). Questionnaire core is **not feature-flagged** — it is core platform infrastructure (like auth). Future product features that consume questionnaires may carry their own feature flags.
 
-**Proof questionnaire:** `test-all-types` — exercises all seven launch question types, conditional logic, and declarative scoring.
+**Proof questionnaire:** `test-all-types` — exercises the launch question types, conditional logic, and declarative scoring.
 
 ---
 
@@ -61,17 +61,20 @@ Definitions and responses reuse INFRA-40 **workflow** tables — FEAT-26 replace
 
 Launch types (FR-2):
 
-| Type            | Answer shape         | Key constraints                          |
-| --------------- | -------------------- | ---------------------------------------- |
-| `single_select` | string (option code) | `options[]` with stable `code`           |
-| `multi_select`  | string[]             | min/max selections                       |
-| `free_text`     | string               | optional `maxLength`, `multiline`        |
-| `numeric`       | number               | min, max, step, `integerOnly`            |
-| `scale`         | integer              | min, max, step, optional endpoint labels |
-| `date`          | `YYYY-MM-DD`         | optional minDate, maxDate                |
-| `boolean`       | boolean              | customizable true/false labels           |
+| Type            | Answer shape         | Key constraints                                                    |
+| --------------- | -------------------- | ------------------------------------------------------------------ |
+| `single_select` | string (option code) | `options[]` with stable `code`                                     |
+| `multi_select`  | string[]             | min/max selections                                                 |
+| `free_text`     | string               | optional `maxLength`, `multiline`                                  |
+| `numeric`       | number               | min, max, step, `integerOnly`                                      |
+| `scale`         | integer              | min, max, step, optional endpoint labels                           |
+| `date`          | `YYYY-MM-DD`         | optional minDate, maxDate                                          |
+| `boolean`       | boolean              | customizable true/false labels                                     |
+| `composite`     | flat `qid.sub` keys  | two to twenty sub-fields; a sub-field cannot itself be a composite |
 
-Validation runs on **submit** (guest and test paths). Draft saves are lenient. Required questions that are **hidden** by conditional logic are not validated. **Hidden answers are omitted** from stored responses and excluded from scoring. An answer key that is not an addressable path is rejected with one error, `Unknown answer key`, plus a count. The message does not include the key or the value. A multi-select rejects a repeated option code. Free text with no `maxLength` is limited to 4,000 characters.
+A composite groups typed sub-fields under one prompt. Each sub-field id is one segment of at most 64 characters, and the stored answer key is `qid.sub`. There is no value at `qid`. A single-select or multi-select option may set `allowOther`. At most one option on a select does. The select answer stays the author's option code, and the specify text is stored at `qid.other`. Inside a composite, a select sub-field cannot set `allowOther`. The same "please specify" behavior is a free-text sibling shown when that select sub-field equals the author's other code.
+
+Validation runs on **submit** (guest and test paths). Draft saves are lenient. Required questions that are **hidden** by conditional logic are not validated. **Hidden answers are omitted** on submit because one walk judges each rule against the answers already accepted as visible. An answer key that is not an addressable path is rejected with one error, `Unknown answer key`, plus a count. The message does not include the key or the value. A multi-select rejects a repeated option code. Free text with no `maxLength`, including specify text, is limited to 4,000 characters. The JSON body cap is 100kb. A guest validation failure leaves the submitted raw body on the in-progress row. The first questionnaire CSV export runs each answer cell through `questionnaireCsvCell` after NFKC normalization. The on-screen answer is the text the person typed.
 
 Each launch type is one module in the item-type registry: its definition, answer check, required-empty check, and staff display text. The generic runner looks up a control from that same type. The staff response view uses the registry display text when the question is on the loaded schema, and a generic formatter when the answer key is not.
 
@@ -81,7 +84,9 @@ Schema source: [`packages/types/src/schemas/questionnaires.ts`](../packages/type
 
 ## 4. Conditional display
 
-There is one schema, `schemaVersion` 1. Answers are addressed by dot paths (`qid`, `qid.sub`, `qid.row.col`). The seven launch types each address only their question id.
+There is one schema, `schemaVersion` 1. Answers are addressed by dot paths (`qid`, `qid.sub`, `qid.row.col`). The launch types each address their question id. A composite addresses each sub-field as `qid.sub`. A top-level select with `allowOther` also addresses `qid.other`.
+
+A sub-field `showIf` uses the same rule and stores an absolute path. That path is rebased onto the row prefix when the composite validator runs for a later grid. A question-level rule on a composite cannot target that composite's own sub-fields.
 
 `showIf` rules name a `path` and may only reference an earlier path:
 

@@ -1,5 +1,11 @@
 import { z } from 'zod'
-import { isReservedPathSegment, tryParseAnswerPath } from '../answerPath.js'
+import {
+  isReservedPathSegment,
+  parseAnswerPath,
+  pathForQuestionId,
+  tryParseAnswerPath,
+  type AnswerPath,
+} from '../answerPath.js'
 
 export const questionIdField = z
   .string()
@@ -23,6 +29,7 @@ export const sectionIdField = z
 export const selectOptionSchema = z.object({
   code: z.string().min(1).max(32),
   label: z.string().min(1).max(500),
+  allowOther: z.boolean().optional(),
 })
 
 export type SelectOption = z.infer<typeof selectOptionSchema>
@@ -41,6 +48,24 @@ export function formatSelectAnswer(
 
 export function selectOptionCodes(def: { options: readonly SelectOption[] }): ReadonlySet<string> {
   return new Set(def.options.map((o) => o.code))
+}
+
+export function allowOtherIssues(options: readonly SelectOption[]): string[] {
+  const flagged = options.filter((option) => option.allowOther === true).length
+  return flagged > 1 ? ['at most one option may set allowOther'] : []
+}
+
+export function allowOtherCode(options: readonly SelectOption[]): string | undefined {
+  return options.find((option) => option.allowOther === true)?.code
+}
+
+export function selectAddressablePaths(
+  id: string,
+  options: readonly SelectOption[],
+): readonly AnswerPath[] {
+  const base = pathForQuestionId(id)
+  if (base.length === 0 || allowOtherCode(options) == null) return base
+  return [base[0]!, parseAnswerPath(`${id}.other`)]
 }
 
 /** Simple conditional display: show question when a prior answer matches. */

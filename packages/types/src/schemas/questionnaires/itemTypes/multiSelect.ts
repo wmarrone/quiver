@@ -1,10 +1,12 @@
 import { z } from 'zod'
 import { DUPLICATE_OPTION_CODE, DUPLICATE_OPTION_MESSAGE } from '../answerIssue.js'
-import { pathForQuestionId, type AnswerPath } from '../answerPath.js'
+import type { AnswerPath } from '../answerPath.js'
 import { isAnswerValueEmpty } from './isAnswerValueEmpty.js'
 import {
+  allowOtherIssues,
   formatSelectAnswer,
   questionBaseSchema,
+  selectAddressablePaths,
   selectOptionCodes,
   selectOptionSchema,
 } from './shared.js'
@@ -50,7 +52,11 @@ export function prune<T>(_def: MultiSelectQuestion, answer: T): T {
 }
 
 export function addressablePaths(def: MultiSelectQuestion): readonly AnswerPath[] {
-  return pathForQuestionId(def.id)
+  return selectAddressablePaths(def.id, def.options)
+}
+
+export function definitionIssues(def: MultiSelectQuestion): string[] {
+  return allowOtherIssues(def.options)
 }
 
 export function formatAnswer(def: MultiSelectQuestion, answer: unknown): string {
