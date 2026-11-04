@@ -51,24 +51,34 @@ variable "inline_policies" {
   default     = {}
 }
 
+variable "enable_state_access" {
+  description = "Attach the state-bucket policy. Default true, so existing deploy roles keep it. A role that must not read state sets this false and omits the state arguments."
+  type        = bool
+  default     = true
+}
+
 variable "state_bucket_arn" {
-  description = "ARN of the Terraform state S3 bucket (e.g. arn:aws:s3:::quiver-tfstate-mgmt-us-east-2)."
+  description = "ARN of the Terraform state S3 bucket (e.g. arn:aws:s3:::quiver-tfstate-mgmt-us-east-2). Required when enable_state_access is true."
   type        = string
+  default     = null
 }
 
 variable "state_key_prefix" {
-  description = "S3 key prefix this role can access in the state bucket, e.g. envs/test/. Trailing slash is required."
+  description = "S3 key prefix this role can access in the state bucket, e.g. envs/test/. Trailing slash is required. Required when enable_state_access is true."
   type        = string
+  default     = null
 
   validation {
-    condition     = endswith(var.state_key_prefix, "/")
+    # Terraform 1.10 evaluates both sides of ||. endswith rejects null.
+    condition     = var.state_key_prefix == null || try(endswith(var.state_key_prefix, "/"), false)
     error_message = "state_key_prefix must end with a slash so the s3:prefix scoping doesn't accidentally match other env keys."
   }
 }
 
 variable "state_kms_key_arn" {
-  description = "KMS CMK that encrypts state objects. Pass the central CMK."
+  description = "KMS CMK that encrypts state objects. Pass the central CMK. Required when enable_state_access is true."
   type        = string
+  default     = null
 }
 
 variable "state_read_only" {
