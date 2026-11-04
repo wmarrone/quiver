@@ -1,6 +1,6 @@
 import { render, screen } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
-import { questionnaireSchema } from '@quiver/types'
+import { questionnaireSchema, type QuestionnaireAnswers } from '@quiver/types'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const schema = questionnaireSchema.parse({
@@ -43,7 +43,10 @@ const response = {
   isTest: true,
   submittedAt: '2026-01-01T00:00:00.000Z',
   updatedAt: '2026-01-01T00:00:00.000Z',
-  answers: { 'ear_surgery.had': false, 'ear_surgery.details': '=1+1<script>' },
+  answers: {
+    'ear_surgery.had': false,
+    'ear_surgery.details': '=1+1<script>',
+  } as QuestionnaireAnswers,
   scores: [],
   scoringProvenance: [],
 }
