@@ -26,7 +26,9 @@ export function CompositeFields({
   const root = prefix ?? question.id
   const prior: QuestionnaireAnswers = { ...accepted }
   for (const sub of question.subFields) delete prior[`${root}.${sub.id}`]
-  const visible = new Set(validateCompositeFields(question, answers, root, prior).visiblePaths)
+  const visible = new Set<string>(
+    validateCompositeFields(question, answers, root, prior).visiblePaths,
+  )
   return (
     <div className="flex w-full flex-col gap-4">
       {question.subFields.map((sub, index) => {
