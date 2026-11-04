@@ -1,32 +1,84 @@
 import {
+  createContactRequestSchema,
+  createEquipmentRequestSchema,
+  createLocationRequestSchema,
   createLocationTagRequestSchema,
+  createOperatingUnitRequestSchema,
+  createOpsLicenseRequestSchema,
+  createVendorContractRequestSchema,
+  createVendorRequestSchema,
+  patchContactRequestSchema,
+  patchEquipmentRequestSchema,
+  patchLocationRequestSchema,
   patchLocationTagRequestSchema,
+  patchOperatingUnitRequestSchema,
+  patchOpsLicenseRequestSchema,
+  patchOrgProfileRequestSchema,
+  patchVendorContractRequestSchema,
+  patchVendorRequestSchema,
+  putOperatingUnitMembersRequestSchema,
   SLUG_MAX,
 } from '@quiver/types'
 import { z } from 'zod'
 
-export type IwmsWriteResource = 'location_tag'
+/**
+ * Create resources, in the order `tools/list` advertises.
+ * Update adds `org_profile` and `operating_unit_members` after these.
+ */
+export const CREATE_IWMS_RESOURCES = [
+  'location_tag',
+  'location',
+  'operating_unit',
+  'contact',
+  'vendor',
+  'equipment',
+  'vendor_contract',
+  'ops_license',
+] as const
+
+export const UPDATE_IWMS_RESOURCES = [
+  ...CREATE_IWMS_RESOURCES,
+  'org_profile',
+  'operating_unit_members',
+] as const
+
+export type IwmsCreateResource = (typeof CREATE_IWMS_RESOURCES)[number]
+export type IwmsUpdateResource = (typeof UPDATE_IWMS_RESOURCES)[number]
+
+export type IwmsWriteSlug = 'required' | 'forbidden'
+
+export type IwmsCatalogRoute = {
+  method: 'POST' | 'PATCH' | 'PUT'
+  path: string
+  slug: boolean
+  suffix?: 'members'
+}
+
+type WriteBinding = {
+  method: 'POST' | 'PATCH' | 'PUT'
+  /** Allowlist path, without the slug or suffix. */
+  basePath: string
+  path: (slug?: string) => string
+  schema: z.ZodType
+  slug: IwmsWriteSlug
+  suffix?: 'members'
+}
 
 export type IwmsWriteEntry = {
-  resource: IwmsWriteResource
-  createPath: string
-  patchPath: (slug: string) => string
-  createSchema: typeof createLocationTagRequestSchema
-  patchSchema: typeof patchLocationTagRequestSchema
+  resource: IwmsUpdateResource
+  create?: { path: string; schema: z.ZodType }
+  update: WriteBinding
 }
 
-/** Create and patch paths for assistant writes. QVR-125 widens this map. */
-export const IWMS_WRITES: Record<IwmsWriteResource, IwmsWriteEntry> = {
-  location_tag: {
-    resource: 'location_tag',
-    createPath: '/api/location-tags',
-    patchPath: (slug) => `/api/location-tags/${slug}`,
-    createSchema: createLocationTagRequestSchema,
-    patchSchema: patchLocationTagRequestSchema,
-  },
+type CreateWriteEntry = IwmsWriteEntry & {
+  create: { path: string; schema: z.ZodType }
 }
 
-export const IWMS_WRITE_DATA_CAP_BYTES = 16 * 1024
+type IwmsWriteMap = {
+  [R in IwmsCreateResource]: CreateWriteEntry
+} & {
+  [R in Exclude<IwmsUpdateResource, IwmsCreateResource>]: IwmsWriteEntry
+}
 
 const idempotencyKeyField = z
   .string()
@@ -41,28 +93,132 @@ const practiceSlugField = z
   .regex(/^[a-z0-9]+$/i, 'slug must be 1–24 alphanumeric characters')
   .toLowerCase()
 
-/**
- * One catalog entry is the only resource-to-schema map. The create and update
- * input schemas are that entry's route schemas. A second resource has to be
- * accepted here or the catalog test fails.
- */
-const catalogEntry = Object.values(IWMS_WRITES)[0]!
+function atSlug(base: string, suffix?: 'members'): (slug?: string) => string {
+  return (slug) => `${base}/${slug ?? ''}${suffix != null ? `/${suffix}` : ''}`
+}
 
+function patchAt(base: string, schema: z.ZodType): WriteBinding {
+  return { method: 'PATCH', basePath: base, path: atSlug(base), schema, slug: 'required' }
+}
+
+function postAt(path: string, schema: z.ZodType): { path: string; schema: z.ZodType } {
+  return { path, schema }
+}
+
+export const IWMS_WRITES: IwmsWriteMap = {
+  location_tag: {
+    resource: 'location_tag',
+    create: postAt('/api/location-tags', createLocationTagRequestSchema),
+    update: patchAt('/api/location-tags', patchLocationTagRequestSchema),
+  },
+  location: {
+    resource: 'location',
+    create: postAt('/api/locations', createLocationRequestSchema),
+    update: patchAt('/api/locations', patchLocationRequestSchema),
+  },
+  operating_unit: {
+    resource: 'operating_unit',
+    create: postAt('/api/operating-units', createOperatingUnitRequestSchema),
+    update: patchAt('/api/operating-units', patchOperatingUnitRequestSchema),
+  },
+  contact: {
+    resource: 'contact',
+    create: postAt('/api/contacts', createContactRequestSchema),
+    update: patchAt('/api/contacts', patchContactRequestSchema),
+  },
+  vendor: {
+    resource: 'vendor',
+    create: postAt('/api/vendors', createVendorRequestSchema),
+    update: patchAt('/api/vendors', patchVendorRequestSchema),
+  },
+  equipment: {
+    resource: 'equipment',
+    create: postAt('/api/equipment', createEquipmentRequestSchema),
+    update: patchAt('/api/equipment', patchEquipmentRequestSchema),
+  },
+  vendor_contract: {
+    resource: 'vendor_contract',
+    create: postAt('/api/vendor-contracts', createVendorContractRequestSchema),
+    update: patchAt('/api/vendor-contracts', patchVendorContractRequestSchema),
+  },
+  ops_license: {
+    resource: 'ops_license',
+    create: postAt('/api/ops-licenses', createOpsLicenseRequestSchema),
+    update: patchAt('/api/ops-licenses', patchOpsLicenseRequestSchema),
+  },
+  org_profile: {
+    resource: 'org_profile',
+    update: {
+      method: 'PATCH',
+      basePath: '/api/org-profile',
+      path: () => '/api/org-profile',
+      schema: patchOrgProfileRequestSchema,
+      slug: 'forbidden',
+    },
+  },
+  operating_unit_members: {
+    resource: 'operating_unit_members',
+    update: {
+      method: 'PUT',
+      basePath: '/api/operating-units',
+      path: atSlug('/api/operating-units', 'members'),
+      schema: putOperatingUnitMembersRequestSchema,
+      slug: 'required',
+      suffix: 'members',
+    },
+  },
+}
+
+/** One route per catalog create and update, in resource order. The allowlist must equal this. */
+export function catalogWriteRoutes(): IwmsCatalogRoute[] {
+  const routes: IwmsCatalogRoute[] = []
+  for (const resource of UPDATE_IWMS_RESOURCES) {
+    const entry = IWMS_WRITES[resource]
+    if (entry.create != null) {
+      routes.push({ method: 'POST', path: entry.create.path, slug: false })
+    }
+    routes.push({
+      method: entry.update.method,
+      path: entry.update.basePath,
+      slug: entry.update.slug === 'required',
+      ...(entry.update.suffix != null ? { suffix: entry.update.suffix } : {}),
+    })
+  }
+  return routes
+}
+
+export const IWMS_WRITE_DATA_CAP_BYTES = 16 * 1024
+
+/** Flat root. The route schema runs in the handler, keyed by `resource`. */
 export const createIwmsRecordInputSchema = z
   .object({
-    resource: z.literal(catalogEntry.resource),
-    data: catalogEntry.createSchema,
+    resource: z.enum(CREATE_IWMS_RESOURCES),
+    data: z.record(z.string(), z.unknown()),
     idempotencyKey: idempotencyKeyField,
   })
   .strict()
 
 export const updateIwmsRecordInputSchema = z
   .object({
-    resource: z.literal(catalogEntry.resource),
-    slug: practiceSlugField,
-    data: catalogEntry.patchSchema,
+    resource: z.enum(UPDATE_IWMS_RESOURCES),
+    slug: practiceSlugField.optional(),
+    data: z.record(z.string(), z.unknown()),
   })
   .strict()
 
 export type CreateIwmsRecordInput = z.infer<typeof createIwmsRecordInputSchema>
 export type UpdateIwmsRecordInput = z.infer<typeof updateIwmsRecordInputSchema>
+
+export function parseRouteData(schema: z.ZodType, data: unknown): Record<string, unknown> | null {
+  const parsed = schema.safeParse(data)
+  if (!parsed.success) return null
+  const value = parsed.data
+  if (value == null || typeof value !== 'object' || Array.isArray(value)) return null
+  return value as Record<string, unknown>
+}
+
+/** Owner practice named inside route-parsed `data`. Absent when the field is null or missing. */
+export function targetPracticeSlug(data: Record<string, unknown>): string | undefined {
+  const slug = data.ownerPracticeSlug
+  return typeof slug === 'string' ? slug : undefined
+}

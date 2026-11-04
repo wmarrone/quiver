@@ -130,7 +130,25 @@ describeDb('integration: assistant write gate', () => {
       .post('/api/me/assistant-grant/scope')
       .set('Authorization', bearer)
       .send({ level: 'read' })
-    for (const res of [post, patch, del, scope]) expect(res.status).toBe(401)
+    const members = await request(app)
+      .put(`/api/operating-units/${tagSlug}/members`)
+      .set('Authorization', bearer)
+      .send({ leafUnitSlugs: [], locationSlugs: [] })
+    const profile = await request(app)
+      .patch('/api/org-profile')
+      .set('Authorization', bearer)
+      .send({ notes: 'x' })
+    const contact = await request(app)
+      .post('/api/contacts')
+      .set('Authorization', bearer)
+      .send({ firstName: 'Ada', lastName: 'Lovelace' })
+    const locationImport = await request(app)
+      .post('/api/locations/import')
+      .set('Authorization', bearer)
+      .send({})
+    for (const res of [post, patch, del, scope, members, profile, contact, locationImport]) {
+      expect(res.status).toBe(401)
+    }
     expect(await tagCount()).toBe(before)
   })
 
@@ -152,12 +170,38 @@ describeDb('integration: assistant write gate', () => {
     expect(rows[0]!.actorUserId).toBe(practice.userId)
   })
 
-  it('refuses composed PUT, DELETE and the downgrade route at the allowlist gate', async () => {
+  it('allows composed PUT only for operating-unit members, and refuses the other shapes at the allowlist', async () => {
     const before = await tagCount()
+    const membersId = generateSlug().toLowerCase().padEnd(16, '0').slice(0, 16)
+    const membersCall = createComposedRequest({
+      url: `/api/operating-units/${tagSlug}/members`,
+      method: 'PUT',
+      body: '{"leafUnitSlugs":[],"locationSlugs":[]}',
+      mcpCallId: membersId,
+      authorization: `Bearer ${practice.access}`,
+      remoteAddress: '203.0.113.10',
+    })
+    const members = await dispatchComposed(handle, membersCall, undefined)
+    expect(members.status).toBe(403)
+    const membersRows = await refusal(membersId)
+    expect(membersRows.map((row) => (row.details as { gate: string }).gate)).toEqual(['setting'])
+
     for (const [method, path] of [
       ['PUT', `/api/location-tags/${tagSlug}`],
       ['DELETE', `/api/location-tags/${tagSlug}`],
       ['POST', '/api/me/assistant-grant/scope'],
+      ['PUT', `/api/operating-units/${tagSlug}`],
+      ['PUT', `/api/operating-units/${tagSlug}/members/extra`],
+      ['PUT', `/api/operating-units/${tagSlug}/members/`],
+      ['PUT', `/api/operating-units/%2Fmembers`],
+      ['PUT', '/api/operating-units//members'],
+      ['PUT', `/api/Operating-units/${tagSlug}/members`],
+      ['PATCH', `/api/operating-units/${tagSlug}/members`],
+      ['DELETE', `/api/operating-units/${tagSlug}/members`],
+      ['PUT', '/api/org-profile'],
+      ['PATCH', `/api/locations/${tagSlug}/members`],
+      ['POST', `/api/contacts/${tagSlug}/members`],
+      ['PUT', '/api/contacts'],
     ] as const) {
       const callId = generateSlug().toLowerCase().padEnd(16, '0').slice(0, 16)
       const call = createComposedRequest({

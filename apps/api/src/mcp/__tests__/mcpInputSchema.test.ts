@@ -1,11 +1,12 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { z } from 'zod'
 import {
+  CREATE_IWMS_RESOURCES,
   createIwmsRecordInputSchema,
-  IWMS_WRITES,
+  UPDATE_IWMS_RESOURCES,
   updateIwmsRecordInputSchema,
-  type IwmsWriteResource,
 } from '../iwmsWriteCatalog'
+import { mcpToolListEntry } from '../mcpToolList'
 import { mcpAuditDetailFields } from '../mcpToolContract'
 import { MCP_TOOLS } from '../tools'
 
@@ -47,40 +48,87 @@ describe('MCP tool input schemas', () => {
     expect(getProps.slug).toEqual(expect.any(Object))
   })
 
-  it('gives every catalog resource a create and update input schema', () => {
-    const resources = Object.keys(IWMS_WRITES) as IwmsWriteResource[]
-    expect(resources.length).toBeGreaterThan(0)
-    for (const resource of resources) {
-      const entry = IWMS_WRITES[resource]
-      expect(entry.createSchema).toBeDefined()
-      expect(entry.patchSchema).toBeDefined()
+  it('parses a flat root and leaves route-schema checks to the handler', () => {
+    for (const resource of CREATE_IWMS_RESOURCES) {
       expect(
         createIwmsRecordInputSchema.safeParse({ resource, data: { name: 'North' } }).success,
-      ).toBe(true)
-      expect(
-        updateIwmsRecordInputSchema.safeParse({
-          resource,
-          slug: 'tag1',
-          data: { name: 'South' },
-        }).success,
+        resource,
       ).toBe(true)
       expect(
         createIwmsRecordInputSchema.safeParse({
           resource,
           data: { name: 'North', extra: true },
         }).success,
-      ).toBe(false)
-      expect(
-        updateIwmsRecordInputSchema.safeParse({
-          resource,
-          slug: 'tag1',
-          data: {},
-        }).success,
-      ).toBe(false)
+        resource,
+      ).toBe(true)
+      expect(updateIwmsRecordInputSchema.safeParse({ resource, data: {} }).success, resource).toBe(
+        true,
+      )
     }
+    for (const resource of UPDATE_IWMS_RESOURCES) {
+      expect(
+        updateIwmsRecordInputSchema.safeParse({ resource, slug: 'tag1', data: { name: 'South' } })
+          .success,
+        resource,
+      ).toBe(true)
+    }
+    expect(
+      updateIwmsRecordInputSchema.safeParse({ resource: 'org_profile', data: { notes: 'n' } })
+        .success,
+    ).toBe(true)
+    expect(
+      createIwmsRecordInputSchema.safeParse({ resource: 'org_profile', data: { notes: 'n' } })
+        .success,
+    ).toBe(false)
     expect(
       createIwmsRecordInputSchema.safeParse({ resource: 'other', data: { name: 'North' } }).success,
     ).toBe(false)
+    expect(createIwmsRecordInputSchema.safeParse({ resource: 'location_tag' }).success).toBe(false)
+    expect(
+      createIwmsRecordInputSchema.safeParse({
+        resource: 'location_tag',
+        data: { name: 'North' },
+        practiceSlug: 'other',
+      }).success,
+    ).toBe(false)
+    expect(
+      updateIwmsRecordInputSchema.safeParse({
+        resource: 'location_tag',
+        slug: 'tag1',
+        data: { name: 'South' },
+        extra: true,
+      }).success,
+    ).toBe(false)
+  })
+
+  it('lists eight create resources and ten update resources, with slug optional', () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    const create = jsonSchema('create_iwms_record')
+    const update = jsonSchema('update_iwms_record')
+    const createProps = create.properties as Record<string, { enum?: string[] }>
+    const updateProps = update.properties as Record<string, { enum?: string[] }>
+    expect(create.type).toBe('object')
+    expect(update.type).toBe('object')
+    expect(create.oneOf).toBeUndefined()
+    expect(create.anyOf).toBeUndefined()
+    expect(create.allOf).toBeUndefined()
+    expect(update.oneOf).toBeUndefined()
+    expect(update.anyOf).toBeUndefined()
+    expect(update.allOf).toBeUndefined()
+    expect(createProps.resource?.enum).toEqual([...CREATE_IWMS_RESOURCES])
+    expect(updateProps.resource?.enum).toEqual([...UPDATE_IWMS_RESOURCES])
+    expect(createProps.practiceSlug).toBeUndefined()
+    expect(updateProps.practiceSlug).toBeUndefined()
+    expect(create.required).toEqual(['resource', 'data'])
+    expect(update.required).toEqual(['resource', 'data'])
+    expect(update.required).not.toContain('slug')
+    for (const name of ['create_iwms_record', 'update_iwms_record']) {
+      const tool = MCP_TOOLS.find((entry) => entry.name === name)
+      expect(tool, name).toBeDefined()
+      expect(mcpToolListEntry(tool!), name).not.toBeNull()
+    }
+    expect(error).not.toHaveBeenCalled()
+    error.mockRestore()
   })
 
   it('copies only a non-empty iwmsResource into the audit details', () => {

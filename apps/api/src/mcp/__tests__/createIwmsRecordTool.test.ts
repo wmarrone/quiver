@@ -5,6 +5,13 @@ import {
   MemoryWriteIdempotency,
 } from '../../services/assistant/assistantWriteIdempotency'
 import { CREATE_IWMS_RECORD_DESCRIPTION, executeCreateIwmsRecord } from '../createIwmsRecordTool'
+import {
+  IDEMPOTENCY_KEY_RULE,
+  MEMBERS_REPLACE_WARNING,
+  NETWORK_OWNER_PRACTICE,
+  ORG_PROFILE_REACTIVATION_WARNING,
+  REPLACE_WHOLE_SET,
+} from '../iwmsWriteCopy'
 import { executeUpdateIwmsRecord, UPDATE_IWMS_RECORD_DESCRIPTION } from '../updateIwmsRecordTool'
 import type { McpToolContext } from '../mcpToolContract'
 
@@ -37,6 +44,16 @@ describe('IWMS write tools', () => {
     expect(body.problem.title).toMatch(RETRY_SAME_KEY)
     expect(UPDATE_IWMS_RECORD_DESCRIPTION).not.toContain('idempotencyKey')
     expect(UPDATE_IWMS_RECORD_DESCRIPTION).toContain('An update does not take an idempotency key.')
+    expect(CREATE_IWMS_RECORD_DESCRIPTION).toContain(REPLACE_WHOLE_SET)
+    expect(UPDATE_IWMS_RECORD_DESCRIPTION).toContain(REPLACE_WHOLE_SET)
+    expect(UPDATE_IWMS_RECORD_DESCRIPTION).toContain(MEMBERS_REPLACE_WARNING)
+    expect(CREATE_IWMS_RECORD_DESCRIPTION).toContain(IDEMPOTENCY_KEY_RULE)
+    expect(CREATE_IWMS_RECORD_DESCRIPTION).toContain(NETWORK_OWNER_PRACTICE)
+    expect(UPDATE_IWMS_RECORD_DESCRIPTION).toContain(NETWORK_OWNER_PRACTICE)
+    expect(UPDATE_IWMS_RECORD_DESCRIPTION).toContain(ORG_PROFILE_REACTIVATION_WARNING)
+    expect(ORG_PROFILE_REACTIVATION_WARNING).toContain(
+      'A practice profile that reads as empty may be a deactivated profile',
+    )
   })
 
   it('rejects practiceSlug, an oversized data payload, and a read-only caller before composition', async () => {
@@ -257,5 +274,141 @@ describe('IWMS write tools compose the route', () => {
         body: '{"name":"South"}',
       }),
     ])
+  })
+
+  it('names idempotencyKey when the key contains punctuation', async () => {
+    const handle = vi.fn()
+    const out = await executeCreateIwmsRecord(
+      ctx(
+        {
+          resource: 'location_tag',
+          data: { name: 'North' },
+          idempotencyKey: '11111111-2222-3333-4444-555555555555',
+        },
+        { handle },
+      ),
+    )
+    expect(out).toEqual({ kind: 'invalid', detail: IDEMPOTENCY_KEY_RULE })
+    expect(handle).not.toHaveBeenCalled()
+  })
+
+  it('rejects route-schema failures before composition and writes no assistant.mcp row', async () => {
+    const handle = vi.fn()
+    const audit = vi.fn()
+    const extra = await executeCreateIwmsRecord(
+      ctx({ resource: 'location_tag', data: { name: 'North', extra: true } }, { handle, audit }),
+    )
+    const empty = await executeUpdateIwmsRecord(
+      ctx({ resource: 'location_tag', slug: 'tag1', data: {} }, { handle, audit }),
+    )
+    expect(extra.kind).toBe('invalid')
+    expect(empty.kind).toBe('invalid')
+    expect(handle).not.toHaveBeenCalled()
+    expect(audit).not.toHaveBeenCalled()
+  })
+
+  it('replays a vendor create whose raw data differs only by trim and defaults', async () => {
+    const store = new MemoryWriteIdempotency()
+    const first = respond(201, { slug: 'vendor1', name: 'North' })
+    const created = await executeCreateIwmsRecord(
+      ctx(
+        { resource: 'vendor', data: { name: '  North  ' }, idempotencyKey: 'vendor01' },
+        { handle: first.handle, writeIdempotency: store },
+      ),
+    )
+    expect(created).toMatchObject({ kind: 'result', isError: false })
+    const sent = JSON.parse(first.requests[0]?.body ?? '{}') as { name: string; country: string }
+    expect(sent.name).toBe('North')
+    expect(sent.country).toBe('US')
+
+    const replayHandle = vi.fn()
+    const replay = await executeCreateIwmsRecord(
+      ctx(
+        { resource: 'vendor', data: { name: 'North', country: 'us' }, idempotencyKey: 'vendor01' },
+        { handle: replayHandle, writeIdempotency: store },
+      ),
+    )
+    expect(replayHandle).not.toHaveBeenCalled()
+    expect(replay).toEqual(created)
+
+    const mismatchHandle = vi.fn()
+    const mismatch = await executeCreateIwmsRecord(
+      ctx(
+        { resource: 'vendor', data: { name: 'South' }, idempotencyKey: 'vendor01' },
+        { handle: mismatchHandle, writeIdempotency: store },
+      ),
+    )
+    expect(mismatchHandle).not.toHaveBeenCalled()
+    expect(mismatch).toMatchObject({
+      kind: 'result',
+      isError: true,
+      body: { status: 422, problem: { type: '/problems/idempotency-mismatch', status: 422 } },
+    })
+  })
+})
+
+const SLUG_UPDATES = [
+  ['location_tag', { name: 'South' }],
+  ['location', { name: 'South' }],
+  ['operating_unit', { name: 'South' }],
+  ['contact', { firstName: 'Ada' }],
+  ['vendor', { name: 'South' }],
+  ['equipment', { notes: 'spare' }],
+  ['vendor_contract', { notes: 'renewed' }],
+  ['ops_license', { notes: 'renewed' }],
+  ['operating_unit_members', { leafUnitSlugs: [], locationSlugs: [] }],
+] as const
+
+describe('update slug rule', () => {
+  it.each(SLUG_UPDATES)(
+    'rejects a missing slug for %s before composition',
+    async (resource, data) => {
+      const handle = vi.fn()
+      const audit = vi.fn()
+      const out = await executeUpdateIwmsRecord(ctx({ resource, data }, { handle, audit }))
+      expect(out.kind).toBe('invalid')
+      expect(handle).not.toHaveBeenCalled()
+      expect(audit).not.toHaveBeenCalled()
+    },
+  )
+
+  it('rejects any slug for org_profile and composes the profile and members routes without one', async () => {
+    const handle = vi.fn()
+    const audit = vi.fn()
+    const rejected = await executeUpdateIwmsRecord(
+      ctx({ resource: 'org_profile', slug: 'abc', data: { notes: 'kept' } }, { handle, audit }),
+    )
+    expect(rejected.kind).toBe('invalid')
+    expect(handle).not.toHaveBeenCalled()
+    expect(audit).not.toHaveBeenCalled()
+
+    const profile = respond(200, { notes: 'kept' })
+    const updated = await executeUpdateIwmsRecord(
+      ctx({ resource: 'org_profile', data: { notes: 'kept' } }, { handle: profile.handle }),
+    )
+    expect(updated).toMatchObject({ kind: 'result', isError: false })
+    expect(profile.requests[0]).toMatchObject({
+      method: 'PATCH',
+      url: expect.stringContaining('/api/org-profile'),
+    })
+    expect(profile.requests[0]?.url).not.toContain('/api/org-profile/')
+
+    const members = respond(200, { memberLeafUnits: [], memberLocations: [] })
+    const replaced = await executeUpdateIwmsRecord(
+      ctx(
+        {
+          resource: 'operating_unit_members',
+          slug: 'unit1',
+          data: { leafUnitSlugs: ['leaf1'], locationSlugs: [] },
+        },
+        { handle: members.handle },
+      ),
+    )
+    expect(replaced).toMatchObject({ kind: 'result', isError: false })
+    expect(members.requests[0]).toMatchObject({
+      method: 'PUT',
+      url: expect.stringContaining('/api/operating-units/unit1/members'),
+      body: '{"leafUnitSlugs":["leaf1"],"locationSlugs":[]}',
+    })
   })
 })

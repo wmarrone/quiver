@@ -16,7 +16,7 @@ export type PreparedIwmsWrite = {
   tool: string
   resource: string
   writeOp: IwmsWriteOp
-  method: 'POST' | 'PATCH'
+  method: 'POST' | 'PATCH' | 'PUT'
   path: string
   body: string
   targetSlug?: string

@@ -2,13 +2,13 @@ import { dispatchComposed, type ComposedGetResult, type Handle } from './compose
 import { createComposedRequest } from './composeRequest'
 
 /**
- * One composed POST or PATCH inside the API process. Never sends
+ * One composed POST, PATCH, or PUT inside the API process. Never sends
  * `X-Org-Context`: writes run as the user's home org. The body is JSON the
  * caller has already validated and capped.
  */
 export async function composedWrite(options: {
   handle: Handle
-  method: 'POST' | 'PATCH'
+  method: 'POST' | 'PATCH' | 'PUT'
   path: string
   body: string
   mcpCallId: string

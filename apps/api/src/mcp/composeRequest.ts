@@ -3,7 +3,7 @@ import { IncomingMessage, ServerResponse } from 'node:http'
 import type { Socket } from 'node:net'
 import type { Request } from 'express'
 
-export type ComposedMethod = 'GET' | 'POST' | 'PATCH'
+export type ComposedMethod = 'GET' | 'POST' | 'PATCH' | 'PUT'
 
 type ComposedMarker = { mcpCallId: string | null }
 

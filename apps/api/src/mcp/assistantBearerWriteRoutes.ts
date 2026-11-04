@@ -2,16 +2,39 @@ import type { Request } from 'express'
 import { assistantBearerRouteKey } from './assistantBearerRoutes'
 
 export type AssistantBearerWriteRoute = {
-  method: 'POST' | 'PATCH'
+  method: 'POST' | 'PATCH' | 'PUT'
   path: string
-  /** True when the route is `<path>/<slug>` with the QVR-123 slug rule. */
+  /**
+   * True when the route is `<path>/<slug>` with the QVR-123 slug rule.
+   * With `suffix`, the route is `<path>/<slug>/<suffix>` and the suffix is required.
+   */
   slug: boolean
+  suffix?: 'members'
 }
 
-/** Deny-by-default. Exact method and `baseUrl + path`. Composed requests only. */
+/**
+ * Deny-by-default. Exact method and `baseUrl + path`. Composed requests only.
+ * Order matches `catalogWriteRoutes`. The catalog test requires the two sets to be equal.
+ */
 export const ASSISTANT_BEARER_WRITE_ROUTES: readonly AssistantBearerWriteRoute[] = [
   { method: 'POST', path: '/api/location-tags', slug: false },
   { method: 'PATCH', path: '/api/location-tags', slug: true },
+  { method: 'POST', path: '/api/locations', slug: false },
+  { method: 'PATCH', path: '/api/locations', slug: true },
+  { method: 'POST', path: '/api/operating-units', slug: false },
+  { method: 'PATCH', path: '/api/operating-units', slug: true },
+  { method: 'POST', path: '/api/contacts', slug: false },
+  { method: 'PATCH', path: '/api/contacts', slug: true },
+  { method: 'POST', path: '/api/vendors', slug: false },
+  { method: 'PATCH', path: '/api/vendors', slug: true },
+  { method: 'POST', path: '/api/equipment', slug: false },
+  { method: 'PATCH', path: '/api/equipment', slug: true },
+  { method: 'POST', path: '/api/vendor-contracts', slug: false },
+  { method: 'PATCH', path: '/api/vendor-contracts', slug: true },
+  { method: 'POST', path: '/api/ops-licenses', slug: false },
+  { method: 'PATCH', path: '/api/ops-licenses', slug: true },
+  { method: 'PATCH', path: '/api/org-profile', slug: false },
+  { method: 'PUT', path: '/api/operating-units', slug: true, suffix: 'members' },
 ]
 
 /**
@@ -26,6 +49,8 @@ export const ASSISTANT_NEVER_AGENT_ROUTES = [
   '/api/me/assistant-grant',
   '/api/external-credentials',
   '/api/operational/import',
+  '/api/locations/import',
+  '/api/equipment/import',
   '/api/internal/platform-settings',
   '/api/auth-domains/:slug/memberships',
 ] as const
@@ -47,12 +72,20 @@ export function isNeverAgentPath(path: string): boolean {
 
 function matchesRoute(route: AssistantBearerWriteRoute, key: string): boolean {
   const head = `${route.method} ${route.path}`
+  if (route.suffix != null) {
+    const prefix = `${head}/`
+    if (!key.startsWith(prefix)) return false
+    const rest = key.slice(prefix.length)
+    const slash = rest.indexOf('/')
+    if (slash < 0) return false
+    return SLUG.test(rest.slice(0, slash)) && rest.slice(slash + 1) === route.suffix
+  }
   if (!route.slug) return key === head
   if (!key.startsWith(`${head}/`)) return false
   return SLUG.test(key.slice(head.length + 1))
 }
 
-/** False whenever `composed` is false. `PUT` and `DELETE` match nothing. */
+/** False whenever `composed` is false. `DELETE` matches nothing. The only `PUT` is the members suffix. */
 export function isAssistantBearerWriteRoute(
   req: Pick<Request, 'method' | 'baseUrl' | 'path'>,
   composed: boolean,
