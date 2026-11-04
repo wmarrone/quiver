@@ -73,12 +73,17 @@ Tag `v2026.11.03.1`, commit `d1ff1fea`, release-prod run 41701215987. The plan w
 
 ## Step 3b — QVR-146 apply #1
 
-Not done.
+Applied by Mark at 11:05 PM CT on 2026-11-03 from clean master `9c4f321a204b` (merge of pull request 93).
 
-- Who applied:
-- When:
-- Checkout:
-- Plan showed no change to the reaper task role, no image change, the schedule DISABLED, the heartbeat actions off, the two repositories, the two repository policies, the two CI roles, and the two RunTask policies losing only their revision entry:
+Plan and apply: 12 added, 2 changed, 0 destroyed. No change to the reaper task role and no image change. The schedule and the heartbeat alarm were not in the plan. The two updates dropped only the revision entry from the operator and reaper RunTask policies. The adds were the test repository and its lifecycle policy, both repository policies, both CI roles and their policies, and the digest guard. A follow-up plan reported no changes.
+
+Steps 1 and 2 of the first-run order were confirmed before this apply.
+
+The release role's `sanitize-release` inline policy is 8,790 non-whitespace characters, 1,450 under the 10,240 limit.
+
+CloudTrail event names for Mark's SSO Terraform session, workload region, 10:57 PM through 11:11 PM CT: `CreateRepository`, `PutLifecyclePolicy`, `SetRepositoryPolicy`, `DescribeAlarms`, `DescribeClusters`, `DescribeDBClusterParameterGroups`, `DescribeDBClusterParameters`, `DescribeDBParameterGroups`, `DescribeDBParameters`, `DescribeLogGroups`, `DescribeMetricFilters`, `DescribeRepositories`, `DescribeRouteTables`, `DescribeSecret`, `DescribeSecurityGroupRules`, `DescribeSecurityGroups`, `DescribeSubnets`, `DescribeTaskDefinition`, `DescribeVpcAttribute`, `DescribeVpcs`, `GetAccelerateConfiguration`, `GetBucketAcl`, `GetBucketCors`, `GetBucketEncryption`, `GetBucketLifecycle`, `GetBucketLogging`, `GetBucketObjectLockConfiguration`, `GetBucketPolicy`, `GetBucketPublicAccessBlock`, `GetBucketReplication`, `GetBucketRequestPayment`, `GetBucketTagging`, `GetBucketVersioning`, `GetBucketWebsite`, `GetCallerIdentity`, `GetLifecyclePolicy`, `GetRepositoryPolicy`, `GetResourcePolicy`, `GetSchedule`, `ListTagsForResource`, `ListTopics`. This lookup is the workload region only, so IAM control-plane names are not in it.
+
+`TagResource` was not called. Mark's SSO Terraform session called `ec2:DescribeRouteTables`. The release role does not need that action.
 
 ## Sign-off
 
