@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { DUPLICATE_OPTION_CODE, DUPLICATE_OPTION_MESSAGE } from '../answerIssue.js'
 import { pathForQuestionId, type AnswerPath } from '../answerPath.js'
 import { isAnswerValueEmpty } from './isAnswerValueEmpty.js'
 import {
@@ -28,7 +29,11 @@ export function answerSchema(def: MultiSelectQuestion): z.ZodTypeAny {
   }
   return s.superRefine((value, ctx) => {
     if (new Set(value).size !== value.length) {
-      ctx.addIssue({ code: 'custom', message: 'Duplicate option' })
+      ctx.addIssue({
+        code: 'custom',
+        message: DUPLICATE_OPTION_MESSAGE,
+        params: { code: DUPLICATE_OPTION_CODE },
+      })
     }
     if (value.length > def.options.length) {
       ctx.addIssue({ code: 'custom', message: 'Invalid answer' })

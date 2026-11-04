@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { ANSWER_TOO_LONG_CODE, ANSWER_TOO_LONG_MESSAGE } from '../answerIssue.js'
 import { pathForQuestionId, type AnswerPath } from '../answerPath.js'
 import { formatDefaultAnswer } from './formatDefaultAnswer.js'
 import { isAnswerValueEmpty } from './isAnswerValueEmpty.js'
@@ -16,7 +17,15 @@ const FREE_TEXT_DEFAULT_MAX = 4000
 
 export function answerSchema(def: FreeTextQuestion): z.ZodTypeAny {
   const limit = def.maxLength ?? FREE_TEXT_DEFAULT_MAX
-  return z.string().max(limit, 'Answer is too long')
+  return z.string().superRefine((value, ctx) => {
+    if (value.length > limit) {
+      ctx.addIssue({
+        code: 'custom',
+        message: ANSWER_TOO_LONG_MESSAGE,
+        params: { code: ANSWER_TOO_LONG_CODE },
+      })
+    }
+  })
 }
 
 export function isEmpty(_def: FreeTextQuestion, answer: unknown): boolean {

@@ -550,6 +550,13 @@ describeDb('questionnaire dot-path format', () => {
     expect(afterProgress.workflowDefinitionId).toBe(beforeProgress.workflowDefinitionId)
     expect(afterProgress.definitionVersion).toBe(beforeProgress.definitionVersion)
     expect(afterAnswers.answers).toEqual(answers)
+    const publishedRows = await AppDataSource.getRepository(WorkflowDefinition).find({
+      where: { slug: published.slug, status: 'published' },
+    })
+    const newer = publishedRows.find((row) => row.version !== beforeClaimed.definitionVersion)
+    expect(newer).toBeDefined()
+    expect(newer?.id).not.toBe(beforeClaimed.workflowDefinitionId)
+    expect(newer?.status).toBe('published')
   })
 
   it('pinnedInProgressIntakeSubmitRejectsOldAnswerKeys', async () => {

@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { answerMessageForCode } from './questionnaires/answerIssue.js'
 import { isPriorAddressablePath, tryParseAnswerPath } from './questionnaires/answerPath.js'
 import {
   answerPathField,
@@ -375,6 +376,19 @@ function ownAnswerKeys(answers: QuestionnaireAnswers): string[] {
   return Object.keys(answers).filter((key) => Object.hasOwn(answers, key))
 }
 
+function selectedAnswerMessage(issues: readonly unknown[]): string {
+  for (const issue of issues) {
+    if (issue == null || typeof issue !== 'object' || !('params' in issue)) continue
+    const params = issue.params
+    if (params == null || typeof params !== 'object' || !('code' in params)) continue
+    const code = params.code
+    if (typeof code !== 'string') continue
+    const message = answerMessageForCode(code)
+    if (message != null) return message
+  }
+  return 'Invalid answer'
+}
+
 function answerAt(answers: QuestionnaireAnswers, path: string): unknown {
   return Object.hasOwn(answers, path) ? answers[path] : undefined
 }
@@ -478,13 +492,7 @@ export function validateQuestionnaireAnswers(
     const fieldSchema = answerSchemaFor(q)
     const parsed = fieldSchema.safeParse(raw)
     if (!parsed.success) {
-      const messages = parsed.error.issues.map((issue) => issue.message)
-      const message = messages.includes('Duplicate option')
-        ? 'Duplicate option'
-        : messages.includes('Answer is too long')
-          ? 'Answer is too long'
-          : 'Invalid answer'
-      errors.push({ questionId: q.id, message })
+      errors.push({ questionId: q.id, message: selectedAnswerMessage(parsed.error.issues) })
     }
   }
 
