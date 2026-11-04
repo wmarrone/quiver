@@ -395,11 +395,6 @@ export function omitHiddenAnswers(schema: QuestionnaireSchema, answers: AnswerMa
   return omitStoredAnswers(schema, answers)
 }
 
-/** @deprecated Alias of omitHiddenAnswers. Visibility has one walk. */
-export function pruneToVisibleAnswers(schema: QuestionnaireSchema, answers: AnswerMap): AnswerMap {
-  return omitHiddenAnswers(schema, answers)
-}
-
 /**
  * Validate answers against a questionnaire schema for submit.
  * Unknown keys are rejected. Hidden paths are omitted. Required hidden questions are skipped.

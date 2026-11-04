@@ -1589,7 +1589,6 @@ export {
   validateCompositeFields,
   rebaseShowIfPath,
   questionnaireCsvCell,
-  pruneToVisibleAnswers,
   FREE_TEXT_DEFAULT_MAX,
   evaluateShowIf,
   formatAnswer,

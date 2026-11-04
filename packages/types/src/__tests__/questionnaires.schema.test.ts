@@ -5,7 +5,7 @@ import {
   validateQuestionnaireAnswers,
   evaluateShowIf,
   parseQuestionnaireSchema,
-  pruneToVisibleAnswers,
+  omitHiddenAnswers,
   normalizeQuestionnaireSchemaForRender,
 } from '../schemas/questionnaires.js'
 import {
@@ -343,9 +343,9 @@ describe('validateQuestionnaireAnswers', () => {
   })
 })
 
-describe('pruneToVisibleAnswers', () => {
+describe('omitHiddenAnswers', () => {
   it('drops answers for questions hidden by showIf', () => {
-    const pruned = pruneToVisibleAnswers(TEST_ALL_TYPES_QUESTIONNAIRE, {
+    const pruned = omitHiddenAnswers(TEST_ALL_TYPES_QUESTIONNAIRE, {
       preferred_contact: 'email',
       interests: ['balance'],
       phone_number: '555-0100',
