@@ -173,15 +173,15 @@ $q = "SELECT id, action, JSON_UNQUOTE(JSON_EXTRACT(details,'$.reason')) reason F
 
 ## Feature gates
 
-Each IWMS route requires at least one feature for the caller's role in the caller's org:
+Each IWMS route requires at least one feature for the caller's role in the caller's org. Reads on locations, operating units, and location tags also accept `vcp.planner`. Writes do not. Location writes also accept `org-admin.locations.manage`. Operating-unit writes, including `PUT .../members`, and location-tag writes require `operational.facilities.manage`.
 
-| Route                                                            | Any of                                                                         |
-| ---------------------------------------------------------------- | ------------------------------------------------------------------------------ |
-| `/api/locations`                                                 | `org-admin.locations.manage`, `operational.facilities.manage`, `vcp.planner`   |
-| `/api/operating-units`, `/api/location-tags`                     | `operational.facilities.manage`, `operational.equipment.manage`, `vcp.planner` |
-| `/api/contacts`, `/api/vendors`, `/api/documents`                | `operational.facilities.manage`, `operational.equipment.manage`                |
-| `/api/org-profile`, `/api/vendor-contracts`, `/api/ops-licenses` | `operational.facilities.manage`                                                |
-| `/api/equipment`                                                 | `operational.equipment.manage`                                                 |
+| Route                                                            | Read                                                                           | Write                                                             |
+| ---------------------------------------------------------------- | ------------------------------------------------------------------------------ | ----------------------------------------------------------------- |
+| `/api/locations`                                                 | `org-admin.locations.manage`, `operational.facilities.manage`, `vcp.planner`   | `org-admin.locations.manage` or `operational.facilities.manage`   |
+| `/api/operating-units`, `/api/location-tags`                     | `operational.facilities.manage`, `operational.equipment.manage`, `vcp.planner` | `operational.facilities.manage`                                   |
+| `/api/contacts`, `/api/vendors`, `/api/documents`                | `operational.facilities.manage`, `operational.equipment.manage`                | `operational.facilities.manage` or `operational.equipment.manage` |
+| `/api/org-profile`, `/api/vendor-contracts`, `/api/ops-licenses` | `operational.facilities.manage`                                                | `operational.facilities.manage`                                   |
+| `/api/equipment`                                                 | `operational.equipment.manage`                                                 | `operational.equipment.manage`                                    |
 
 The web app refuses the same user the same way, so a 403 here is not an assistant bug. To see what the user's org has:
 

@@ -167,6 +167,9 @@ export async function runIwmsWrite(
   const status = composed?.status ?? null
   const outcome = writeOutcome(status)
   const result = toolResultFor(outcome, composed)
+  if (outcome === 'ok' && status === 201 && write.resource === 'org_profile') {
+    result.body = { ...(result.body as { body: unknown }), created: true }
+  }
   try {
     await audit({ ...fields, phase: 'result', outcome, ...(status != null ? { status } : {}) })
   } catch {

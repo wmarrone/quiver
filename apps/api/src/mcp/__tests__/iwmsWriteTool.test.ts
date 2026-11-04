@@ -115,6 +115,23 @@ describe('runIwmsWrite', () => {
     expect(keys.release).not.toHaveBeenCalled()
   })
 
+  it('adds created to an org profile 201 and leaves the route body unchanged', async () => {
+    const { ctx } = harness(respond(201, { notes: 'opened', orgId: 4 }))
+    const outcome = await runIwmsWrite(ctx, {
+      ...update,
+      resource: 'org_profile',
+      method: 'PATCH',
+      path: '/api/org-profile',
+      body: '{"notes":"opened"}',
+      targetSlug: undefined,
+    })
+    expect(outcome).toEqual({
+      kind: 'result',
+      body: { body: { notes: 'opened', orgId: 4 }, created: true },
+      isError: false,
+    })
+  })
+
   it('names the target slug on an update and runs without an idempotency key', async () => {
     const { ctx, events } = harness(respond(200, { slug: 'tag1' }))
     await runIwmsWrite(ctx, update)

@@ -8,6 +8,8 @@ import {
 } from '@quiver/types'
 import { Location } from '../entities/Location'
 import { OperatingUnit } from '../entities/OperatingUnit'
+import { OperatingUnitMemberLocation } from '../entities/OperatingUnitMemberLocation'
+import { OperatingUnitMemberUnit } from '../entities/OperatingUnitMemberUnit'
 import { Org } from '../entities/Org'
 import { VcpPlanUnit } from '../entities/VcpPlanUnit'
 import { PROBLEM_TYPES, sendProblem } from '../middleware/problemJson'
@@ -328,8 +330,34 @@ export function createOperatingUnitController(dataSource: DataSource): {
         )
         return
       }
+      let previousLeafUnitSlugs: string[] = []
+      let previousLocationSlugs: string[] = []
       try {
-        await dataSource.transaction(async (manager) => {
+        const previous = await dataSource.transaction(async (manager) => {
+          const leafLinks = await manager.getRepository(OperatingUnitMemberUnit).find({
+            where: { groupUnitId: row.id },
+            select: ['groupUnitId', 'leafUnitId'],
+          })
+          const locationLinks = await manager.getRepository(OperatingUnitMemberLocation).find({
+            where: { groupUnitId: row.id },
+            select: ['groupUnitId', 'locationId'],
+          })
+          const leafIds = leafLinks.map((link) => link.leafUnitId)
+          const locationIds = locationLinks.map((link) => link.locationId)
+          const [leafRows, locationRows] = await Promise.all([
+            leafIds.length === 0
+              ? Promise.resolve([])
+              : manager.getRepository(OperatingUnit).find({
+                  where: { id: In(leafIds) },
+                  select: ['id', 'slug'],
+                }),
+            locationIds.length === 0
+              ? Promise.resolve([])
+              : manager.getRepository(Location).find({
+                  where: { id: In(locationIds) },
+                  select: ['id', 'slug'],
+                }),
+          ])
           const exclusive = await assertExclusiveGroupMembership(manager, row, {
             leafUnitIds: leafUnits.map((u) => u.id),
             locationIds: locations.map((l) => l.id),
@@ -341,7 +369,13 @@ export function createOperatingUnitController(dataSource: DataSource): {
             leafUnitIds: leafUnits.map((u) => u.id),
             locationIds: locations.map((l) => l.id),
           })
+          return {
+            previousLeafUnitSlugs: leafRows.map((unit) => unit.slug).sort(),
+            previousLocationSlugs: locationRows.map((location) => location.slug).sort(),
+          }
         })
+        previousLeafUnitSlugs = previous.previousLeafUnitSlugs
+        previousLocationSlugs = previous.previousLocationSlugs
       } catch (e) {
         if (e instanceof GroupMembershipValidationError) {
           sendProblem(res, 400, PROBLEM_TYPES.badRequest, 'Invalid members', e.message)
@@ -363,6 +397,8 @@ export function createOperatingUnitController(dataSource: DataSource): {
               changed: ['members'],
               leafUnitSlugs: leafSlugs,
               locationSlugs: locSlugs,
+              previousLeafUnitSlugs,
+              previousLocationSlugs,
             },
           },
           p,

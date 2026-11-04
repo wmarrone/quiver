@@ -146,7 +146,43 @@ describeDb('integration: assistant write gate', () => {
       .post('/api/locations/import')
       .set('Authorization', bearer)
       .send({})
-    for (const res of [post, patch, del, scope, members, profile, contact, locationImport]) {
+    const equipmentImport = await request(app)
+      .post('/api/equipment/import')
+      .set('Authorization', bearer)
+      .send({})
+    const directWrites = await Promise.all(
+      (
+        [
+          ['post', '/api/locations'],
+          ['patch', `/api/locations/${tagSlug}`],
+          ['post', '/api/operating-units'],
+          ['patch', `/api/operating-units/${tagSlug}`],
+          ['patch', `/api/contacts/${tagSlug}`],
+          ['post', '/api/vendors'],
+          ['patch', `/api/vendors/${tagSlug}`],
+          ['post', '/api/equipment'],
+          ['patch', `/api/equipment/${tagSlug}`],
+          ['post', '/api/vendor-contracts'],
+          ['patch', `/api/vendor-contracts/${tagSlug}`],
+          ['post', '/api/ops-licenses'],
+          ['patch', `/api/ops-licenses/${tagSlug}`],
+        ] as const
+      ).map(([method, path]) =>
+        request(app)[method](path).set('Authorization', bearer).send({ name: 'X' }),
+      ),
+    )
+    for (const res of [
+      post,
+      patch,
+      del,
+      scope,
+      members,
+      profile,
+      contact,
+      locationImport,
+      equipmentImport,
+      ...directWrites,
+    ]) {
       expect(res.status).toBe(401)
     }
     expect(await tagCount()).toBe(before)

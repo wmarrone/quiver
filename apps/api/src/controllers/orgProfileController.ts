@@ -172,6 +172,7 @@ export function createOrgProfileController(dataSource: DataSource): {
       const repo = dataSource.getRepository(OrgOperationalProfile)
       let row = await repo.findOne({ where: { orgId: targetOrgId } })
       const isCreate = row == null
+      const wasDeactivated = row != null && row.deactivatedAt != null
       if (row == null) {
         row = repo.create({
           orgId: targetOrgId,
@@ -192,7 +193,7 @@ export function createOrgProfileController(dataSource: DataSource): {
           primaryContactId: null,
           deactivatedAt: null,
         })
-      } else if (row.deactivatedAt != null) {
+      } else if (wasDeactivated) {
         row.deactivatedAt = null
       }
       // Narrowed for TypeScript after the create branch.
@@ -332,7 +333,7 @@ export function createOrgProfileController(dataSource: DataSource): {
       const audit = (
         req as Request & { audit?: { log: (e: object, pr?: Principal) => Promise<void> } }
       ).audit
-      if (audit && changed.length > 0) {
+      if (audit && (changed.length > 0 || isCreate || wasDeactivated)) {
         await audit.log(
           {
             action: isCreate
@@ -344,6 +345,7 @@ export function createOrgProfileController(dataSource: DataSource): {
               changed,
               slug: profile.slug,
               targetPracticeSlug: v.ownerPracticeSlug ?? null,
+              ...(wasDeactivated ? { reactivated: true } : {}),
             },
           },
           p,
@@ -367,7 +369,8 @@ export function createOrgProfileController(dataSource: DataSource): {
             ? (slugById.get(profile.primaryContactId) ?? null)
             : null
 
-      res.status(isCreate ? 201 : 200).json(profileToResponse(profile, ownerSlug, primarySlug))
+      const body = profileToResponse(profile, ownerSlug, primarySlug)
+      res.status(isCreate ? 201 : 200).json(wasDeactivated ? { ...body, reactivated: true } : body)
     },
 
     remove: async (req: Request, res: Response) => {

@@ -58,26 +58,34 @@ describe('IWMS write tools', () => {
 
   it('rejects practiceSlug, an oversized data payload, and a read-only caller before composition', async () => {
     const handle = vi.fn()
+    const audit = vi.fn()
     const denied = await executeCreateIwmsRecord(
-      ctx({ resource: 'location_tag', data: { name: 'North' } }, { writeAllowed: false, handle }),
+      ctx(
+        { resource: 'location_tag', data: { name: 'North' } },
+        { writeAllowed: false, handle, audit },
+      ),
     )
     expect(denied).toMatchObject({ kind: 'result', isError: true })
     const extra = await executeCreateIwmsRecord(
-      ctx({ resource: 'location_tag', data: { name: 'North' }, practiceSlug: 'other' }, { handle }),
+      ctx(
+        { resource: 'location_tag', data: { name: 'North' }, practiceSlug: 'other' },
+        { handle, audit },
+      ),
     )
     expect(extra.kind).toBe('invalid')
     const huge = await executeCreateIwmsRecord(
-      ctx({ resource: 'location_tag', data: { name: 'n'.repeat(20_000) } }, { handle }),
+      ctx({ resource: 'location_tag', data: { name: 'n'.repeat(20_000) } }, { handle, audit }),
     )
     expect(huge).toMatchObject({ kind: 'invalid' })
     const update = await executeUpdateIwmsRecord(
       ctx(
         { resource: 'location_tag', slug: 'tag1', data: { name: 'South' }, practiceSlug: 'x' },
-        { handle },
+        { handle, audit },
       ),
     )
     expect(update.kind).toBe('invalid')
     expect(handle).not.toHaveBeenCalled()
+    expect(audit).not.toHaveBeenCalled()
   })
 
   it('returns the in-progress problem and does not compose', async () => {
@@ -292,20 +300,74 @@ describe('IWMS write tools compose the route', () => {
     expect(handle).not.toHaveBeenCalled()
   })
 
-  it('rejects route-schema failures before composition and writes no assistant.mcp row', async () => {
-    const handle = vi.fn()
-    const audit = vi.fn()
-    const extra = await executeCreateIwmsRecord(
-      ctx({ resource: 'location_tag', data: { name: 'North', extra: true } }, { handle, audit }),
-    )
-    const empty = await executeUpdateIwmsRecord(
-      ctx({ resource: 'location_tag', slug: 'tag1', data: {} }, { handle, audit }),
-    )
-    expect(extra.kind).toBe('invalid')
-    expect(empty.kind).toBe('invalid')
-    expect(handle).not.toHaveBeenCalled()
-    expect(audit).not.toHaveBeenCalled()
-  })
+  it.each([
+    [
+      'create',
+      executeCreateIwmsRecord,
+      { resource: 'location_tag', data: { name: 'North', extra: true } },
+    ],
+    ['create', executeCreateIwmsRecord, { resource: 'location_tag', data: {} }],
+    [
+      'update',
+      executeUpdateIwmsRecord,
+      { resource: 'location_tag', slug: 'tag1', data: { name: 'South', extra: true } },
+    ],
+    ['update', executeUpdateIwmsRecord, { resource: 'location_tag', slug: 'tag1', data: {} }],
+  ] as const)(
+    '%s rejects a route-schema failure before composition and writes no assistant.mcp row',
+    async (_name, execute, input) => {
+      const handle = vi.fn()
+      const audit = vi.fn()
+      const out = await execute(ctx(input, { handle, audit }))
+      expect(out.kind).toBe('invalid')
+      expect(handle).not.toHaveBeenCalled()
+      expect(audit).not.toHaveBeenCalled()
+    },
+  )
+
+  it.each([
+    [
+      'contact create',
+      executeCreateIwmsRecord,
+      {
+        resource: 'contact',
+        data: { firstName: 'Ada', lastName: 'Lovelace', ownerPracticeSlug: 'practice1' },
+      },
+    ],
+    [
+      'contact update',
+      executeUpdateIwmsRecord,
+      {
+        resource: 'contact',
+        slug: 'contact1',
+        data: { firstName: 'Ada', ownerPracticeSlug: 'practice1' },
+      },
+    ],
+    [
+      'vendor create',
+      executeCreateIwmsRecord,
+      { resource: 'vendor', data: { name: 'North', ownerPracticeSlug: 'practice1' } },
+    ],
+    [
+      'vendor update',
+      executeUpdateIwmsRecord,
+      {
+        resource: 'vendor',
+        slug: 'vendor1',
+        data: { name: 'North', ownerPracticeSlug: 'practice1' },
+      },
+    ],
+  ] as const)(
+    'rejects ownerPracticeSlug on a %s before composition and writes no assistant.mcp row',
+    async (_label, execute, input) => {
+      const handle = vi.fn()
+      const audit = vi.fn()
+      const out = await execute(ctx(input, { handle, audit }))
+      expect(out.kind).toBe('invalid')
+      expect(handle).not.toHaveBeenCalled()
+      expect(audit).not.toHaveBeenCalled()
+    },
+  )
 
   it('replays a vendor create whose raw data differs only by trim and defaults', async () => {
     const store = new MemoryWriteIdempotency()
@@ -410,5 +472,75 @@ describe('update slug rule', () => {
       url: expect.stringContaining('/api/operating-units/unit1/members'),
       body: '{"leafUnitSlugs":["leaf1"],"locationSlugs":[]}',
     })
+  })
+})
+
+const CATALOG_WRITES = [
+  ['location_tag', { name: 'North' }, { name: 'South' }],
+  ['location', { name: 'North', type: 'physical' }, { name: 'South' }],
+  ['operating_unit', { name: 'North' }, { name: 'South' }],
+  ['contact', { firstName: 'Ada', lastName: 'Lovelace' }, { firstName: 'Ada' }],
+  ['vendor', { name: 'North' }, { name: 'South' }],
+  ['equipment', { category: 'audiology', equipmentType: 'audiometer' }, { notes: 'spare' }],
+  [
+    'vendor_contract',
+    { scope: 'network', vendorSlug: 'vend01', contractType: 'hvac' },
+    { notes: 'renewed' },
+  ],
+  [
+    'ops_license',
+    { scope: 'practice', licenseType: 'occupancy', licenseNumber: 'OCC-001' },
+    { notes: 'renewed' },
+  ],
+] as const
+
+describe('composed writes stay on the home org', () => {
+  it.each(CATALOG_WRITES)('creates %s without X-Org-Context', async (resource, data) => {
+    const seen: Array<string | string[] | undefined> = []
+    const handle = (req: IncomingMessage, res: ServerResponse) => {
+      seen.push(req.headers['x-org-context'])
+      res.statusCode = 201
+      res.end('{}')
+    }
+    const out = await executeCreateIwmsRecord(ctx({ resource, data }, { handle }))
+    expect(out).toMatchObject({ kind: 'result', isError: false })
+    expect(seen).toEqual([undefined])
+  })
+
+  it.each(CATALOG_WRITES)('updates %s without X-Org-Context', async (resource, _create, data) => {
+    const seen: Array<string | string[] | undefined> = []
+    const handle = (req: IncomingMessage, res: ServerResponse) => {
+      seen.push(req.headers['x-org-context'])
+      res.statusCode = 200
+      res.end('{}')
+    }
+    const out = await executeUpdateIwmsRecord(ctx({ resource, slug: 'rec1', data }, { handle }))
+    expect(out).toMatchObject({ kind: 'result', isError: false })
+    expect(seen).toEqual([undefined])
+  })
+
+  it('updates org_profile and operating_unit_members without X-Org-Context', async () => {
+    const seen: Array<string | string[] | undefined> = []
+    const handle = (req: IncomingMessage, res: ServerResponse) => {
+      seen.push(req.headers['x-org-context'])
+      res.statusCode = 200
+      res.end('{}')
+    }
+    const profile = await executeUpdateIwmsRecord(
+      ctx({ resource: 'org_profile', data: { notes: 'kept' } }, { handle }),
+    )
+    const members = await executeUpdateIwmsRecord(
+      ctx(
+        {
+          resource: 'operating_unit_members',
+          slug: 'unit1',
+          data: { leafUnitSlugs: [], locationSlugs: [] },
+        },
+        { handle },
+      ),
+    )
+    expect(profile).toMatchObject({ kind: 'result', isError: false })
+    expect(members).toMatchObject({ kind: 'result', isError: false })
+    expect(seen).toEqual([undefined, undefined])
   })
 })

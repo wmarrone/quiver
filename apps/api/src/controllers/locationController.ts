@@ -35,6 +35,10 @@ import {
   resolveOpsWriteTarget,
 } from '../services/operational/opsScopeWriteTarget'
 import { deleteDirectGroupMembershipsForLocations } from '../services/operational/expandOperatingUnit'
+import {
+  locationUnitMoveFields,
+  type LocationUnitMoveFields,
+} from '../services/operational/locationUnitMoveAudit'
 import { resolveOpsScopeOrgIds } from '../services/operational/resolveOpsScope'
 import {
   assertNonclinicalAccess,
@@ -354,6 +358,14 @@ export function createLocationController(dataSource: DataSource): {
       const audit = (
         req as Request & { audit?: { log: (e: object, pr?: Principal) => Promise<void> } }
       ).audit
+      const move =
+        saved.operatingUnitId != null
+          ? await locationUnitMoveFields(dataSource.manager, {
+              locationIds: [saved.id],
+              previousUnitId: null,
+              nextUnitId: saved.operatingUnitId,
+            })
+          : undefined
       if (audit) {
         await audit.log(
           {
@@ -368,6 +380,12 @@ export function createLocationController(dataSource: DataSource): {
               targetPracticeSlug: v.ownerPracticeSlug ?? null,
               operatingUnitSlug: v.operatingUnitSlug ?? null,
               tagSlugs: v.tagSlugs ?? [],
+              ...(move != null
+                ? {
+                    operatingUnit: move.operatingUnit,
+                    removedGroupUnitSlugs: move.removedGroupUnitSlugs,
+                  }
+                : {}),
             },
           },
           p,
@@ -497,6 +515,7 @@ export function createLocationController(dataSource: DataSource): {
       let saved: Location
       let changed: string[] = []
       let queuedWork: LocationResponse['backgroundWork'] = null
+      let move: LocationUnitMoveFields | undefined
       try {
         const result = await dataSource.transaction(async (em) => {
           const repo = em.getRepository(Location)
@@ -561,7 +580,13 @@ export function createLocationController(dataSource: DataSource): {
             l.acquiredDate = v.acquiredDate ?? null
             ch.push('acquiredDate')
           }
+          let unitMove: LocationUnitMoveFields | undefined
           if (nextOperatingUnitId !== undefined && nextOperatingUnitId !== l.operatingUnitId) {
+            unitMove = await locationUnitMoveFields(em, {
+              locationIds: [l.id],
+              previousUnitId: l.operatingUnitId,
+              nextUnitId: nextOperatingUnitId,
+            })
             l.operatingUnitId = nextOperatingUnitId
             ch.push('operatingUnitSlug')
             if (nextOperatingUnitId != null) {
@@ -598,7 +623,7 @@ export function createLocationController(dataSource: DataSource): {
             actingAsUserId: p.actingAsUserId,
             recordJobAudit: false,
           })
-          return { row, ch, backgroundWork }
+          return { row, ch, backgroundWork, unitMove }
         })
         if (result == null) {
           sendProblem(res, 404, PROBLEM_TYPES.notFound, 'Location not found')
@@ -607,6 +632,7 @@ export function createLocationController(dataSource: DataSource): {
         saved = result.row
         changed = result.ch
         queuedWork = result.backgroundWork
+        move = result.unitMove
       } catch (e) {
         if (isMysqlDuplicateKeyError(e)) {
           sendProblem(
@@ -629,7 +655,15 @@ export function createLocationController(dataSource: DataSource): {
             action: 'LOCATION_UPDATED',
             resourceType: 'location',
             resourceId: saved.id,
-            details: { changed },
+            details: {
+              changed,
+              ...(move != null
+                ? {
+                    operatingUnit: move.operatingUnit,
+                    removedGroupUnitSlugs: move.removedGroupUnitSlugs,
+                  }
+                : {}),
+            },
           },
           p,
         )

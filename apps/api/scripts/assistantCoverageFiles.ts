@@ -31,6 +31,7 @@ export const ASSISTANT_COVERAGE_FILES = [
   'apps/api/src/mcp/iwmsWriteTool.ts',
   'apps/api/src/mcp/iwmsWriteCatalog.ts',
   'apps/api/src/mcp/iwmsWriteCopy.ts',
+  'apps/api/src/services/operational/locationUnitMoveAudit.ts',
   'apps/api/src/mcp/createIwmsRecordTool.ts',
   'apps/api/src/mcp/updateIwmsRecordTool.ts',
   'apps/api/src/mcp/mcpToolList.ts',
