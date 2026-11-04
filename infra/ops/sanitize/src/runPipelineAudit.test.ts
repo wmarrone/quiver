@@ -13,28 +13,29 @@ afterEach(() => vi.restoreAllMocks())
 describe('run audit lines in CloudWatch Logs (QVR-121 B2b, BH121-1/2)', () => {
   it('writes the start line before the clone call and the final line after a full run', async () => {
     await runWritableFixture()
-    expect(events()).toEqual(['run.start', 'run.final'])
+    expect(events()).toEqual(['run.check', 'run.start', 'run.check', 'run.final'])
     expect(fixtureAudit.every((entry) => entry.stream === `run/${runId}`)).toBe(true)
-    expect(fixtureAudit[0]?.line).toMatchObject({
+    expect(fixtureAudit[1]?.line).toMatchObject({
+      event: 'run.start',
       run_id: runId,
       stop_after: null,
       sanitizer_commit: 'b'.repeat(40),
     })
-    expect(fixtureAudit[1]?.line).toMatchObject({
+    expect(fixtureAudit.at(-1)?.line).toMatchObject({
       outcome: 'success',
       smoke: 'pass',
       teardown: 'ok',
       pack_key: `packs/${runId}.sql.gz`,
     })
-    expect(fixtureAudit[1]?.line.pack_sha256).toMatch(/^[0-9a-f]{64}$/)
+    expect(fixtureAudit.at(-1)?.line.pack_sha256).toMatch(/^[0-9a-f]{64}$/)
   })
 
   it('still writes a final line when a failure comes after the clone step', async () => {
     await expect(runWritableFixture(undefined, undefined, { connectThrow: 'boom' })).rejects.toBe(
       'boom',
     )
-    expect(events()).toEqual(['run.start', 'run.final'])
-    expect(fixtureAudit[1]?.line).toMatchObject({
+    expect(events()).toEqual(['run.check', 'run.start', 'run.final'])
+    expect(fixtureAudit[2]?.line).toMatchObject({
       outcome: 'failed',
       teardown: 'ok',
       pack_sha256: null,
@@ -47,8 +48,8 @@ describe('run audit lines in CloudWatch Logs (QVR-121 B2b, BH121-1/2)', () => {
       runWritableFixture(undefined, undefined, { auditStartFail: true }),
     ).rejects.toMatchObject({ name: 'AccessDeniedException' })
     expect(fixtureClients.rds?.commandCalls(RestoreDBClusterToPointInTimeCommand)).toHaveLength(0)
-    expect(events()).toEqual(['run.final'])
-    expect(fixtureAudit[0]?.line).toMatchObject({ outcome: 'failed', teardown: 'none' })
+    expect(events()).toEqual(['run.check', 'run.final'])
+    expect(fixtureAudit.at(-1)?.line).toMatchObject({ outcome: 'failed', teardown: 'none' })
   })
 
   it('reports a teardown failure in the final line', async () => {
@@ -77,8 +78,10 @@ describe('run audit lines in CloudWatch Logs (QVR-121 B2b, BH121-1/2)', () => {
       onConnect: () => handler?.(),
     })
     await vi.waitFor(() => expect(code).toBe(143))
-    expect(events()).toEqual(['run.start', 'run.final'])
-    expect(fixtureAudit[1]?.line).toMatchObject({ outcome: 'aborted' })
+    expect(events().filter((event) => event === 'run.final')).toEqual(['run.final'])
+    expect(fixtureAudit.find((entry) => entry.line.event === 'run.final')?.line).toMatchObject({
+      outcome: 'aborted',
+    })
   })
 
   it('listens for SIGTERM on the process by default and stops listening when the run ends', async () => {

@@ -104,7 +104,6 @@ describe('class B stops', () => {
         entries,
       ),
     ).rejects.toThrow(/document\.host_type count=1/)
-    expect(() => requireClassB('schema_mismatch' as ClassBStop)).toThrow(/no planted case/)
   })
 
   it('skips a host table and a foreign key that are not on the live schema', async () => {
@@ -153,5 +152,9 @@ describe('class B stops', () => {
     walk(root)
     const text = files.map((path) => readFileSync(path, 'utf8')).join('\n')
     for (const kind of CLASS_B_STOPS) expect(text, kind).toContain(`requireClassB('${kind}')`)
+  })
+
+  it('refuses a kind that is not planted', () => {
+    expect(() => requireClassB('skip' as ClassBStop)).toThrow(/no planted case/)
   })
 })

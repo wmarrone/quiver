@@ -18,6 +18,8 @@ export interface ReapFacts {
   matched: 'none' | 'running' | 'stopped' | 'stopping' | 'starting'
   stoppedAt: number | null
   stoppingAt: number | null
+  /** Two tasks, a task newer than the clone, or a running match with no clone create time. */
+  duplicate: boolean
 }
 
 function effectiveLease(facts: ReapFacts, config: LeaseConfig): number | null {
@@ -49,6 +51,8 @@ export function decideReap(facts: ReapFacts, config: LeaseConfig = LEASE): ReapD
   }
   if (facts.now >= facts.createdAt + config.hardMaxMs)
     return { action: 'delete', reason: 'hard-max' }
+  // A duplicate stays until the hard cap. A lapsed lease does not delete it.
+  if (facts.duplicate) return { action: 'skip', reason: 'duplicate' }
   if (facts.lookup === 'failed') {
     if (facts.leaseRead === 'failed') return { action: 'skip', reason: 'starting' }
     const lease = effectiveLease(facts, config)
@@ -57,7 +61,7 @@ export function decideReap(facts: ReapFacts, config: LeaseConfig = LEASE): ReapD
     }
     return { action: 'skip', reason: 'starting' }
   }
-  if (facts.matched === 'running') return { action: 'skip', reason: 'live' }
+  if (facts.matched === 'running' && !facts.duplicate) return { action: 'skip', reason: 'live' }
   if (facts.matched === 'stopped' && facts.stoppedAt !== null) {
     if (facts.now >= facts.stoppedAt + config.graceMs)
       return { action: 'delete', reason: 'task-stopped' }

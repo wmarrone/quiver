@@ -4,6 +4,7 @@ import {
   PutLogEventsCommand,
   ResourceAlreadyExistsException,
 } from '@aws-sdk/client-cloudwatch-logs'
+import { formatWord } from '../pin/reasons.js'
 import { purposeCheck } from './purposeCheck.js'
 
 export type AuditSmoke = 'pass' | 'fail' | 'not_run'
@@ -61,6 +62,10 @@ export interface RunStartInput {
   censusSha256: string
   stopAfter: string | null
   pepper: string
+  /** Task id from `/task`. Null on lines written before the task is known. */
+  taskId?: string | null
+  /** Image digest, `sha256:` plus 64 hex, or a closed word. */
+  digest?: string | null
 }
 
 export interface RunFinalInput extends RunStartInput {
@@ -73,6 +78,8 @@ export interface RunFinalInput extends RunStartInput {
   teardown: TeardownResult
   quarantineCounts?: { column: string; reason: string; rows: number }[]
   quarantineHashes?: readonly QuarantineAuditHash[]
+  /** Closed reason code, or null when the run was not refused by the pin. */
+  reason?: string | null
 }
 
 /** One keyed hash. The table, column, and reason stay with the hash. */
@@ -129,12 +136,110 @@ function runBase(input: RunStartInput, event: string): Record<string, unknown> {
     census_sha256: input.censusSha256,
     stop_after: input.stopAfter,
     target: 'portable_pack',
+    task_id: input.taskId ?? null,
+    digest: input.digest ?? null,
   }
 }
 
 export function buildRunStart(input: RunStartInput): Record<string, unknown> {
   const line = runBase(input, 'run.start')
   assertNoSecret(line, input.pepper)
+  return line
+}
+
+export interface CheckCompared {
+  reason: string
+  pinned_commit: string
+  release_tag: string
+  digest: string
+  deployed_commit: string
+  deployed_tag: string
+  family: string
+  revision: string
+  wait_ms: string
+}
+
+const MIGRATION_HEAD = /^(?:unread|malformed|unreadable|\d{13})$/
+const MIGRATION_WORD = /^(?:unread|match|mismatch|malformed|unreadable)$/
+const IMAGE_ID = /^sha256:[0-9a-f]{64}$/
+
+function closedWord(value: string, pattern: RegExp): string {
+  return pattern.test(value) ? value : 'malformed'
+}
+
+/** `start.check` on `start/<run id>`. Compared fields are already format-checked. */
+export function buildStartCheck(input: {
+  runId: string
+  outcome: 'allowed' | 'refused'
+  compared: CheckCompared
+}): Record<string, unknown> {
+  assertRunId(input.runId)
+  const line = {
+    event: 'start.check',
+    run_id: input.runId,
+    outcome: input.outcome,
+    reason: input.outcome === 'allowed' ? null : input.compared.reason,
+    pinned_commit: input.compared.pinned_commit,
+    release_tag: input.compared.release_tag,
+    digest: input.compared.digest,
+    deployed_commit: input.compared.deployed_commit,
+    deployed_tag: input.compared.deployed_tag,
+    family: input.compared.family,
+    revision: input.compared.revision,
+    wait_ms: input.compared.wait_ms,
+  }
+  assertNoSecret(line, '')
+  return line
+}
+
+/**
+ * `run.check` on `run/<run id>`. The operator ARN is the value start supplied.
+ * The image id is the metadata value, stored as a digest or `malformed`.
+ */
+export function buildRunCheck(input: {
+  runId: string
+  taskId: string
+  operatorArn: string
+  outcome: 'allowed' | 'refused'
+  compared: CheckCompared
+  imageId: string | null
+  imageCommit: string | null
+  migrationHead: string
+  migrationNames: string
+  safeColumns: string
+  runIdTag: string
+  /** Schema refusals replace the pin reason. An allowed check keeps it null. */
+  reason?: string | null
+}): Record<string, unknown> {
+  assertRunId(input.runId)
+  const refusedReason = input.reason ?? input.compared.reason
+  const line = {
+    event: 'run.check',
+    run_id: input.runId,
+    task_id: closedWord(input.taskId, /^[A-Za-z0-9][A-Za-z0-9_-]{0,80}$/),
+    operator_arn: input.operatorArn,
+    operator_arn_source: 'supplied',
+    outcome: input.outcome,
+    reason: input.outcome === 'allowed' ? null : formatWord(refusedReason, 'reason'),
+    pinned_commit: input.compared.pinned_commit,
+    release_tag: input.compared.release_tag,
+    digest: input.compared.digest,
+    deployed_commit: input.compared.deployed_commit,
+    deployed_tag: input.compared.deployed_tag,
+    family: input.compared.family,
+    revision: input.compared.revision,
+    wait_ms: input.compared.wait_ms,
+    image_id: input.imageId !== null && IMAGE_ID.test(input.imageId) ? input.imageId : 'malformed',
+    image_commit:
+      input.imageCommit !== null && HEX_40.test(input.imageCommit)
+        ? input.imageCommit
+        : 'unreadable',
+    migration_head: closedWord(input.migrationHead, MIGRATION_HEAD),
+    migration_names: closedWord(input.migrationNames, MIGRATION_WORD),
+    safe_columns: closedWord(input.safeColumns, MIGRATION_WORD),
+    run_id_tag: closedWord(input.runIdTag, /^(?:unread|match|malformed)$/),
+  }
+  assertNoSecret(line, '')
   return line
 }
 
@@ -155,6 +260,7 @@ export function buildRunFinal(input: RunFinalInput): Record<string, unknown> {
     pack_key: input.packKey,
     pack_sha256: input.packSha256,
     teardown: input.teardown,
+    reason: input.reason ?? null,
     quarantine_counts: input.quarantineCounts ?? [],
     quarantine_hashes: hashes,
   }
@@ -273,7 +379,8 @@ export interface AuditSinkOptions {
   now?: () => number
 }
 
-const STREAM = /^(?:run|fetch)\/\d{8}-[0-9a-f]{8}(?:\/\d+)?$|^reap\/[A-Za-z0-9_-]{1,40}$/
+const STREAM =
+  /^(?:run|fetch)\/\d{8}-[0-9a-f]{8}(?:\/\d+)?$|^start\/\d{8}-[0-9a-f]{8}$|^reap\/[A-Za-z0-9_-]{1,40}$/
 
 /**
  * Audit sink backed by CloudWatch Logs. The group is write-only for the roles
@@ -285,7 +392,7 @@ export function createAuditSink(options: AuditSinkOptions): AuditSink {
   return {
     write: async (stream, line) => {
       if (!STREAM.test(stream)) {
-        throw new Error('audit stream name is not run/<id>, fetch/<id>, or reap/<pass>')
+        throw new Error('audit stream name is not run/<id>, fetch/<id>, start/<id>, or reap/<pass>')
       }
       if (!created.has(stream)) {
         try {

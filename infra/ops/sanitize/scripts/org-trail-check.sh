@@ -1,5 +1,5 @@
 #!/bin/sh
-# Read-only check that the organization trail records RDS management events. Prints pass or fail.
+# Read-only check that the organization trail records management events. Prints pass or fail.
 set -eu
 result=fail
 finish() {
@@ -9,9 +9,15 @@ finish() {
   exit "${exit_code}"
 }
 trap finish EXIT
-name=$(aws cloudtrail describe-trails --include-shadow-trails --output text --query "trailList[?IsOrganizationTrail==\`true\`].Name | [0]")
-if [ -z "${name}" ] || [ "${name}" = None ]; then exit 0; fi
-selectors=$(aws cloudtrail get-event-selectors --trail-name "${name}" --output json)
+if ! name=$(aws cloudtrail describe-trails --include-shadow-trails --output text --query "trailList[?IsOrganizationTrail==\`true\`].Name | [0]"); then
+  exit 1
+fi
+if [ -z "${name}" ] || [ "${name}" = None ]; then
+  exit 1
+fi
+if ! selectors=$(aws cloudtrail get-event-selectors --trail-name "${name}" --output json); then
+  exit 1
+fi
 if printf '%s' "${selectors}" | node --input-type=module -e '
 const raw = await new Promise((resolve, reject) => {
   const chunks = []
@@ -26,12 +32,12 @@ const advanced = (body.AdvancedEventSelectors ?? []).some((selector) =>
     (field) => field.Field === "eventCategory" && (field.Equals ?? []).includes("Management"),
   ),
 )
-const excludesRds = (body.AdvancedEventSelectors ?? []).some((selector) =>
+const excludes = (source) => (body.AdvancedEventSelectors ?? []).some((selector) =>
   (selector.FieldSelectors ?? []).some(
-    (field) => field.Field === "eventSource" && (field.NotEquals ?? []).includes("rds.amazonaws.com"),
+    (field) => field.Field === "eventSource" && (field.NotEquals ?? []).includes(source),
   ),
 )
-process.exit(basic || advanced ? (excludesRds ? 1 : 0) : 1)
+process.exit(basic || advanced ? (excludes("rds.amazonaws.com") || excludes("ssm.amazonaws.com") ? 1 : 0) : 1)
 '
 then
   result=pass

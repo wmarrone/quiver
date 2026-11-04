@@ -49,7 +49,10 @@ describe('audit log group (QVR-121 B2a, BH121-1/2, BH121P-1/2)', () => {
     ['iam_reaper.tf', 'reaper_task'],
   ])('includes the audit Deny in the %s role document', (file, name) => {
     expect(document(file, name)).toContain(
-      'source_policy_documents = [data.aws_iam_policy_document.deny_audit_log_mutation.json]',
+      'data.aws_iam_policy_document.deny_audit_log_mutation.json',
+    )
+    expect(document(file, name)).toContain(
+      'data.aws_iam_policy_document.deny_deployed_release.json',
     )
   })
 
@@ -62,12 +65,20 @@ describe('audit log group (QVR-121 B2a, BH121-1/2, BH121P-1/2)', () => {
     expect(job).not.toContain('log-stream:*')
   })
 
-  it('lets the operator write only fetch streams', () => {
+  it('lets the operator write fetch and start streams', () => {
     const operator = document('iam_operator.tf', 'operator')
     const write = statementBlocks(operator).get('AuditFetchWrite') ?? ''
     expect(write).toContain('logs:PutLogEvents')
     expect(write).toContain(':log-stream:fetch/*')
+    expect(write).toContain(':log-stream:start/*')
     expect(operator).not.toContain('log-stream:run/')
+  })
+
+  it('lets the reaper task role write only reap streams', () => {
+    const reaper = document('iam_reaper.tf', 'reaper_task')
+    const write = statementBlocks(reaper).get('AuditReapWrite') ?? ''
+    expect(write).toContain(':log-stream:reap/*')
+    expect(write).not.toContain(':log-stream:run/*')
   })
 
   it('gives the execution and scheduler roles no write access to the audit group', () => {

@@ -83,10 +83,14 @@ describe('bad values on a seeded database (AC 1, AC 2, AC 3)', () => {
     await conn.query(
       'CREATE TABLE `visit` (`id` INT NOT NULL PRIMARY KEY, `starts_at` DATETIME NULL)',
     )
-    await conn.query('CREATE TABLE `typeorm_migrations` (`timestamp` BIGINT NOT NULL)')
+    await conn.query(
+      'CREATE TABLE `typeorm_migrations` (`timestamp` BIGINT NOT NULL, `name` VARCHAR(255) NOT NULL)',
+    )
     await conn.query('CREATE TABLE `express_session` (`sid` VARCHAR(64) NOT NULL PRIMARY KEY)')
     await conn.query('CREATE TABLE `rate_limit_hit` (`bucket` VARCHAR(64) NOT NULL PRIMARY KEY)')
-    await conn.query('INSERT INTO `typeorm_migrations` (`timestamp`) VALUES (1700000000000)')
+    await conn.query(
+      "INSERT INTO `typeorm_migrations` (`timestamp`, `name`) VALUES (1700000000000, 'Fixture1700000000000')",
+    )
     const bad = '{"note":8675309,"bag":{"n":1},"born":"0000-00-00"}'
     const planted: [number, string][] = [
       [1, '0000-00-00'],
@@ -152,6 +156,11 @@ describe('bad values on a seeded database (AC 1, AC 2, AC 3)', () => {
         port: () => Number(process.env.DB_PORT ?? '3306'),
         now: () => asOf,
         populations: {},
+        documents: {
+          migrations: { head: '1700000000000', names: ['Fixture1700000000000'] },
+          columns: { tables: { typeorm_migrations: ['timestamp', 'name'] } },
+          commit: null,
+        },
       })
       packKey = result.packKey
     } finally {

@@ -15,7 +15,10 @@ resource "aws_iam_role" "execution" {
 }
 
 data "aws_iam_policy_document" "execution" {
-  source_policy_documents = [data.aws_iam_policy_document.deny_audit_log_mutation.json]
+  source_policy_documents = [
+    data.aws_iam_policy_document.deny_audit_log_mutation.json,
+    data.aws_iam_policy_document.deny_deployed_release.json,
+  ]
 
   # ecr:GetAuthorizationToken does not support resource-level permissions.
   # Same statement as infra/modules/ecs_service/iam.tf. Already in the R8.7
@@ -98,14 +101,6 @@ resource "aws_ecs_cluster_capacity_providers" "sanitize" {
   }
 }
 
-locals {
-  sanitize_image = (
-    var.sanitize_image_digest != null
-    ? "${module.ecr.repository_url}@${var.sanitize_image_digest}"
-    : "${module.ecr.repository_url}:${var.sanitize_image_tag}"
-  )
-}
-
 resource "aws_ecs_task_definition" "sanitize" {
   family                   = local.name_prefix
   cpu                      = "2048"
@@ -115,6 +110,12 @@ resource "aws_ecs_task_definition" "sanitize" {
 
   task_role_arn      = aws_iam_role.job.arn
   execution_role_arn = aws_iam_role.execution.arn
+
+  depends_on = [module.sanitize_digest_guard]
+
+  lifecycle {
+    create_before_destroy = true
+  }
 
   runtime_platform {
     cpu_architecture        = "X86_64"
@@ -169,6 +170,12 @@ resource "aws_ecs_task_definition" "sanitize_reaper" {
 
   task_role_arn      = aws_iam_role.reaper_task.arn
   execution_role_arn = aws_iam_role.execution.arn
+
+  depends_on = [module.sanitize_digest_guard]
+
+  lifecycle {
+    create_before_destroy = true
+  }
 
   runtime_platform {
     cpu_architecture        = "X86_64"

@@ -53,7 +53,7 @@ describe('preflight (QVR-20-AC21)', () => {
         determinationPath,
         mysqldumpVersion: async () => 'mysqldump  Ver 8.0.39 for Linux',
       }),
-    ).rejects.toThrow(/not pinned/)
+    ).resolves.toMatchObject({ mapSha256: map.mapSha256 })
   })
 
   it('throws when the map sha has no determination entry', async () => {

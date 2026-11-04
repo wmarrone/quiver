@@ -21,14 +21,16 @@ resource "aws_iam_role" "operator" {
 }
 
 data "aws_iam_policy_document" "operator" {
-  source_policy_documents = [data.aws_iam_policy_document.deny_audit_log_mutation.json]
+  source_policy_documents = [
+    data.aws_iam_policy_document.deny_audit_log_mutation.json,
+    data.aws_iam_policy_document.deny_deployed_release.json,
+  ]
 
   statement {
     sid     = "RunSanitizeTask"
     effect  = "Allow"
     actions = ["ecs:RunTask"]
     resources = [
-      aws_ecs_task_definition.sanitize.arn,
       "arn:aws:ecs:${local.aws_region}:${local.hipaa_account_id}:task-definition/${aws_ecs_task_definition.sanitize.family}:*",
     ]
 
@@ -37,6 +39,40 @@ data "aws_iam_policy_document" "operator" {
       variable = "ecs:cluster"
       values   = [aws_ecs_cluster.sanitize.arn]
     }
+
+    condition {
+      test     = "StringEquals"
+      variable = "aws:RequestTag/quiver:sanitize-run"
+      values   = ["true"]
+    }
+
+    condition {
+      test     = "Null"
+      variable = "aws:RequestTag/quiver:run-id"
+      values   = ["false"]
+    }
+  }
+
+  # R8.7: DescribeTaskDefinition has no resource type that names one family.
+  statement {
+    sid       = "DescribeSanitizeTaskDefinition"
+    effect    = "Allow"
+    actions   = ["ecs:DescribeTaskDefinition"]
+    resources = ["*"]
+  }
+
+  statement {
+    sid       = "DescribeSanitizeImages"
+    effect    = "Allow"
+    actions   = ["ecr:DescribeImages"]
+    resources = [local.sanitize_repository_arn]
+  }
+
+  statement {
+    sid       = "ReadDeployedRelease"
+    effect    = "Allow"
+    actions   = ["ssm:GetParameter"]
+    resources = [local.deployed_release_parameter_arn]
   }
 
   # R8.7: ecs:ListTasks has no resource type that names a cluster, so the
@@ -117,12 +153,15 @@ data "aws_iam_policy_document" "operator" {
     }
   }
 
-  # The operator writes only fetch records.
+  # The operator writes fetch records and the start check.
   statement {
-    sid       = "AuditFetchWrite"
-    effect    = "Allow"
-    actions   = ["logs:CreateLogStream", "logs:PutLogEvents"]
-    resources = ["${aws_cloudwatch_log_group.audit.arn}:log-stream:fetch/*"]
+    sid     = "AuditFetchWrite"
+    effect  = "Allow"
+    actions = ["logs:CreateLogStream", "logs:PutLogEvents"]
+    resources = [
+      "${aws_cloudwatch_log_group.audit.arn}:log-stream:fetch/*",
+      "${aws_cloudwatch_log_group.audit.arn}:log-stream:start/*",
+    ]
   }
 
   # The operator reads packs. It never writes, tags or deletes one.

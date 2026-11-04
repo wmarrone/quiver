@@ -12,6 +12,7 @@ import {
 } from './liveSchema.js'
 import { safeTablePhiFindings } from './safeTablePhi.js'
 import { tableClass } from './tableClass.js'
+import { assertSafeColumns, SchemaStop, type SafeColumnDocument } from '../pin/imageSchema.js'
 
 const FAKE_MIN: Record<FakeFormat, number> = {
   guid: 36,
@@ -133,6 +134,7 @@ export function coverageGate(
   schema: LiveSchema,
   entries: MapEntry[],
   waivers: readonly WaiverRef[] = [],
+  safeColumns: SafeColumnDocument,
 ): string[] {
   assertMapTablesLive(schema, entries)
   assertMapColumnsLive(schema, entries)
@@ -146,5 +148,17 @@ export function coverageGate(
   if (blocking !== undefined) fail(blocking)
   const warnings = findings.filter((finding) => finding.startsWith('possible PHI column'))
   for (const warning of warnings) logInfo(warning)
+  if (safeColumns === undefined) {
+    throw new SchemaStop('safe_column_unknown', {
+      migrationHead: 'unreadable',
+      migrationNames: 'unread',
+      safeColumns: 'unread',
+    })
+  }
+  assertSafeColumns(
+    schema.columns.map((column) => ({ table: column.table, column: column.column })),
+    safeColumns,
+    entries,
+  )
   return warnings
 }

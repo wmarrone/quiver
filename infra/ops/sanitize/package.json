@@ -11,15 +11,18 @@
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
     "test": "vitest run --coverage",
-    "test:integration": "vitest run --config vitest.integration.config.ts"
+    "test:integration": "vitest run --config vitest.integration.config.ts",
+    "generate:image-schema": "tsx src/pin/generateImageSchema.ts"
   },
   "dependencies": {
     "@aws-sdk/client-backup": "^3.750.0",
     "@aws-sdk/client-cloudwatch-logs": "^3.1156.0",
+    "@aws-sdk/client-ecr": "^3.1157.0",
     "@aws-sdk/client-ecs": "^3.750.0",
     "@aws-sdk/client-rds": "^3.750.0",
     "@aws-sdk/client-s3": "^3.750.0",
     "@aws-sdk/client-secrets-manager": "^3.750.0",
+    "@aws-sdk/client-ssm": "^3.1157.0",
     "@aws-sdk/client-sts": "^3.1156.0",
     "@aws-sdk/lib-storage": "^3.750.0",
     "@quiver/types": "workspace:*",
