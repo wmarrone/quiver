@@ -204,6 +204,24 @@ run "split_pin_back_to_sentinel_fails" {
   ]
 }
 
+run "real_to_null_fails" {
+  command = plan
+
+  variables {
+    planned_digest    = "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    sentinel_digest   = "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    live_digest       = "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+    other_live_digest = null
+    compare_families  = true
+    families_recorded = true
+    allow_change      = true
+  }
+
+  expect_failures = [
+    terraform_data.require_sanitize_digest,
+  ]
+}
+
 run "sentinel_to_real_with_flag_passes" {
   command = plan
 

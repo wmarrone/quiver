@@ -4,19 +4,19 @@ overview: "Phase 1 of QVR-146 is already on master and applied. This plan is the
 todos:
   - id: master-build
     content: Add sanitize-image.yml. Push the candidate untagged. Tag sha- only after the local transform check. Assume the build role only for push, pull, and imagetools.
-    status: pending
+    status: completed
   - id: release-pin
     content: Split release-prod.yml. Allowlist plan guard. Verify binds one sha- run. Promote inspects before create. Same ci/ module for the parameter check and the writer.
-    status: pending
+    status: completed
   - id: trust-workflow
     content: Optional job_workflow_ref on the two sanitize CI roles only. Mark SSO-applies that trust change before the first pin.
-    status: pending
+    status: completed
   - id: fixtures
     content: Real scrubbed plan JSON, unreadable priors, partial-first-pin orders, dispatch binding, zero imagetools on refusal, and the AC table.
-    status: pending
+    status: completed
   - id: docs
     content: Runbook step 5, lockout underscore, evidence chain, instance class and map v6, and pnpm updocs.
-    status: pending
+    status: completed
 isProject: false
 ---
 
@@ -51,7 +51,7 @@ flowchart TD
 
 ## Mark's decisions
 
-- **`job_workflow_ref` is in this change.** Both sanitize CI role trusts require the workflow file, not only the repo, branch, or environment. The module today matches `aud` and `sub` only ([`infra/modules/iam_github_role/main.tf`](infra/modules/iam_github_role/main.tf) lines 11–23). Add an optional `job_workflow_ref`. Null omits the condition, so the test and prod deploy roles render the same trust they have now. A plan of those two stacks that shows a trust change means stop. The condition is `StringLike`, the same as `sub`, because the release value contains `v*`. `StringEquals` would never match that wildcard. The claim has no `repo:` prefix. The build role sets `…/.github/workflows/sanitize-image.yml@refs/heads/master`. The release role sets `…/.github/workflows/release-prod.yml@refs/tags/v*`. A content test asserts each condition and asserts a null value does not emit the claim.
+- **`job_workflow_ref` is in this change.** Both sanitize CI role trusts require the workflow file, not only the repo, branch, or environment. The module today matches `aud` and `sub` only ([`infra/modules/iam_github_role/main.tf`](infra/modules/iam_github_role/main.tf) lines 11–23). Add an optional `job_workflow_ref`. Null omits the condition, so the test and prod deploy roles render the same trust they have now. A plan of those two stacks that shows a trust change means stop. The condition is `StringLike`, the same as `sub`, because the release value contains `v*`. `StringEquals` would never match that wildcard. The claim has no `repo:` prefix. The build role sets `.github/workflows/sanitize-image.yml@refs/heads/master`. The release role sets `.github/workflows/release-prod.yml@refs/tags/v*`. The content test asserts those two full values on those two roles, not merely that a `job_workflow_ref` condition exists. A different filename or ref fails the test. A null value does not emit the claim. That is what keeps a wrong file from passing CI and failing closed only after Mark's apply.
 - **That trust edit is Mark's SSO apply, not the pin job.** The pin guard rejects every IAM address. After this merges, and before the first `v*` tag, Mark applies the sanitize stack from a clean checkout. The plan is the two trust policies only. The digest stays the sentinel and the schedule stays `DISABLED`. If that plan shows anything else, stop.
 - **Action SHA pins stay on QVR-106.** This change keeps the existing `uses:` tags. That is an accepted residual.
 - **An administrator can write the deployed-release parameter, and there is no alarm.** Accepted risk. No alarm work.
@@ -187,7 +187,7 @@ Do not edit a repository policy or a role grant. The trust condition above is th
 - Release-gate fixtures: no image, digest mismatch, revision label not the tag commit, label-only match, two candidates, ECR error, a different workflow, a different `head_sha`, a job that failed in this attempt, two tags where the higher run id then attempt wins, and a `workflow_dispatch` on `master` accepted. Rollback fixtures: marker with no image ships the API and does not promote; marker plus a found image fails; forward commit fails; a non-0-or-1 ancestry exit fails; `unset` fails; a normal release with no image fails.
 - Plan-guard fixtures from section 3, including the scrubbed real plan, a no-op and a non-deferred data read ignored, a deferred read rejected, the three unreadable priors, the four partial-first-pin orders, a third digest, a schedule attribute other than `state` or `task_definition_arn`, an alarm attribute other than `actions_enabled`, and a finish that turns the schedule or alarm off. A refusal fixture makes zero `imagetools create` calls. The pin path makes zero `PutParameter` calls. A re-run with both tags present makes zero creates.
 - Writer: Get-before-Put with zero puts when missing. The test fails if `steadyWriteDecision` or the parse/format functions are copied. The pin check and the writer call the same module.
-- Workflow content tests: build `needs` integration, `deploy-test.yml` has no sanitize job, the integration file lists match, environments, provenance, no path filter, no second digest lookup, calver and on-master before assume-role, verify before web sync and migrations, API job does not `needs` the pin job, backend init, the three `TF_VAR_*` names, both role-ARN variable names and no ARN literal, no `secrets.` pepper, install before assume-role, outputs only through `env:`, verify's permission set, image-workflow permissions as in section 1, no `actions: write`, no sanitize `docker build` in release-prod, `job_workflow_ref` `StringLike` on the two sanitize roles only, and prod tags created from the test-repo digest.
+- Workflow content tests: build `needs` integration, `deploy-test.yml` has no sanitize job, the integration file lists match, environments, provenance, no path filter, no second digest lookup, calver and on-master before assume-role, verify before web sync and migrations, API job does not `needs` the pin job, backend init, the three `TF_VAR_*` names, both role-ARN variable names and no ARN literal, no `secrets.` pepper, install before assume-role, outputs only through `env:`, verify's permission set, image-workflow permissions as in section 1, no `actions: write`, no sanitize `docker build` in release-prod, `job_workflow_ref` `StringLike` with the exact build value `.github/workflows/sanitize-image.yml@refs/heads/master` and the exact release value `.github/workflows/release-prod.yml@refs/tags/v*`, a wrong filename failing that test, and prod tags created from the test-repo digest.
 - `rg` over the diff finds no new account IDs, ARNs, KMS key IDs, or production domains. The existing management-role ARN in `release-prod.yml` stays.
 - Runbook byte-copy stays green. The laptop `docker build` paragraph is gone.
 - Assert `DenyPushExceptRelease` and `DenyPushExceptBuild`. Add the real-to-null fixture in [`pin.tftest.hcl`](infra/modules/sanitize_digest_guard/tests/pin.tftest.hcl). Tighten the task-definition ARN walk, the deployed-release parser tests, and the `pinned-` plus 40 hex contract.

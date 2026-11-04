@@ -343,6 +343,7 @@ module "sanitize_release" {
   sub_claims = [
     "repo:${var.github_org}/${var.github_repo}:environment:production:ref:refs/tags/v*",
   ]
+  job_workflow_ref = "${var.github_org}/${var.github_repo}/.github/workflows/release-prod.yml@refs/tags/v*"
 
   state_bucket_arn  = local.state_bucket_arn
   state_key_prefix  = "envs/sanitize/"
