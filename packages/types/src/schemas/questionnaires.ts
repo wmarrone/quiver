@@ -430,6 +430,7 @@ export function evaluateShowIf(rule: ShowIfRule, answers: QuestionnaireAnswers):
     case 'equals':
       return optionSelected(answer, rule.value)
     case 'not_equals':
+      if (!Object.hasOwn(answers, rule.path)) return false
       return !optionSelected(answer, rule.value)
     case 'in':
       if (Array.isArray(answer)) {
@@ -446,10 +447,19 @@ export function visibleQuestions(
   schema: QuestionnaireSchema,
   answers: QuestionnaireAnswers,
 ): Question[] {
-  return schema.questions.filter((q) => {
-    if (q.showIf == null) return true
-    return evaluateShowIf(q.showIf, answers)
-  })
+  const ordered = schema.questions
+    .map((question, index) => ({ question, index }))
+    .sort((a, b) => a.question.order - b.question.order || a.index - b.index)
+  const accepted: QuestionnaireAnswers = {}
+  const visible: Question[] = []
+  for (const { question } of ordered) {
+    if (question.showIf != null && !evaluateShowIf(question.showIf, accepted)) continue
+    visible.push(question)
+    for (const path of addressablePathsFor(question)) {
+      if (Object.hasOwn(answers, path)) accepted[path] = answers[path]
+    }
+  }
+  return visible
 }
 
 export type AnswerValidationError = {

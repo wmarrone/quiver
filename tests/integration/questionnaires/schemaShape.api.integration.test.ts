@@ -376,6 +376,74 @@ describeDb('questionnaire dot-path format', () => {
     expect(item.status).not.toBe('submitted')
   })
 
+  it('submitDropsDependentOfHiddenPath', async () => {
+    const chain = {
+      schemaVersion: 1,
+      sections: [{ id: 'main', title: 'Main', order: 0 }],
+      questions: [
+        {
+          id: 'gate',
+          type: 'single_select',
+          prompt: 'Gate',
+          required: true,
+          sectionId: 'main',
+          order: 0,
+          options: [
+            { code: 'yes', label: 'Yes' },
+            { code: 'no', label: 'No' },
+          ],
+        },
+        {
+          id: 'detail',
+          type: 'free_text',
+          prompt: 'Detail',
+          required: false,
+          sectionId: 'main',
+          order: 1,
+          multiline: false,
+          showIf: { operator: 'equals', path: 'gate', value: 'yes' },
+        },
+        {
+          id: 'follow',
+          type: 'free_text',
+          prompt: 'Follow',
+          required: false,
+          sectionId: 'main',
+          order: 2,
+          multiline: false,
+          showIf: { operator: 'not_equals', path: 'detail', value: 'skip' },
+        },
+      ],
+    }
+    const published = await publishShape(agent, chain)
+    const answers = { gate: 'no', detail: 'show-me', follow: 'leak' }
+    const staff = await agent
+      .post(`/api/questionnaires/${published.slug}/${published.version}/test-response`)
+      .send({ answers })
+      .expect(201)
+    const staffRow = await AppDataSource.getRepository(WorkflowResponse).findOneByOrFail({
+      id: staff.body.responseId as number,
+    })
+    expect(staffRow.answers).toEqual({ gate: 'no' })
+
+    const createRes = await agent
+      .post('/api/questionnaires/test-assignment')
+      .send({ definitionSlug: published.slug })
+      .expect(201)
+    const guest = request.agent(makeTestApp(() => undefined))
+    await guest
+      .post('/guest/claim')
+      .set('X-Forwarded-For', nextClaimForwardedFor())
+      .send({ token: createRes.body.grantToken })
+      .expect(200)
+    const guestItemId = (await guest.get('/guest/packet').expect(200)).body.items[0].id as number
+    await guest.post(`/guest/items/${guestItemId}/submit`).send({ answers }).expect(200)
+    const guestRow = await AppDataSource.getRepository(WorkflowResponse).findOneByOrFail({
+      workflowAssignmentItemId: guestItemId,
+    })
+    expect(guestRow.answers).toEqual({ gate: 'no' })
+  })
+
   it('guestSubmitValidatesPinnedVersion', async () => {
     const pinned = await publishShape(agent, {
       schemaVersion: 1,
@@ -437,6 +505,12 @@ describeDb('questionnaire dot-path format', () => {
       })
       .expect(201)
     await agent.post(`/api/questionnaires/${pinned.slug}/publish`).send({}).expect(200)
+    const rejected = await guest
+      .post(`/guest/items/${itemId}/submit`)
+      .send({ answers: { flag: true, added: 'extra' } })
+      .expect(422)
+    expect(JSON.stringify(rejected.body)).not.toContain('added')
+    expect(JSON.stringify(rejected.body)).not.toContain('extra')
     await guest
       .post(`/guest/items/${itemId}/submit`)
       .send({ answers: { flag: true } })

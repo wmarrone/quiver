@@ -229,6 +229,57 @@ describe('visibleQuestions', () => {
     expect(ids).toContain('phone_number')
     expect(ids).toContain('followup_detail')
   })
+
+  it('visibleQuestionsIsTransitive', () => {
+    const schema = questionnaireSchema.parse({
+      schemaVersion: 1,
+      sections: [{ id: 'main', title: 'Main', order: 0 }],
+      questions: [
+        {
+          id: 'gate',
+          type: 'single_select',
+          prompt: 'Gate',
+          required: true,
+          sectionId: 'main',
+          order: 0,
+          options: [
+            { code: 'yes', label: 'Yes' },
+            { code: 'no', label: 'No' },
+          ],
+        },
+        {
+          id: 'detail',
+          type: 'free_text',
+          prompt: 'Detail',
+          required: false,
+          sectionId: 'main',
+          order: 1,
+          multiline: false,
+          showIf: { operator: 'equals', path: 'gate', value: 'yes' },
+        },
+        {
+          id: 'follow',
+          type: 'free_text',
+          prompt: 'Follow',
+          required: false,
+          sectionId: 'main',
+          order: 2,
+          multiline: false,
+          showIf: { operator: 'not_equals', path: 'detail', value: 'skip' },
+        },
+      ],
+    })
+    expect(
+      visibleQuestions(schema, { gate: 'no', detail: 'show-me', follow: 'leak' }).map((q) => q.id),
+    ).toEqual(['gate'])
+    expect(
+      visibleQuestions(schema, { gate: 'yes', detail: 'keep', follow: 'ok' }).map((q) => q.id),
+    ).toEqual(['gate', 'detail', 'follow'])
+    expect(
+      visibleQuestions(schema, { gate: 'yes', detail: 'skip', follow: 'nope' }).map((q) => q.id),
+    ).toEqual(['gate', 'detail'])
+    expect(visibleQuestions(schema, { gate: 'yes' }).map((q) => q.id)).toEqual(['gate', 'detail'])
+  })
 })
 
 describe('validateQuestionnaireAnswers', () => {
