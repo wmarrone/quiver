@@ -1,8 +1,7 @@
 # syntax=docker/dockerfile:1.7
-# Build from the repo root:
-#   docker build -f infra/ops/sanitize/Dockerfile --build-arg SANITIZE_COMMIT=$(git rev-parse HEAD) .
-# Digest pin is an operator step when this image is pushed (R8.6).
-# Do not pin a digest in this file.
+# Continuous integration builds this image from the repository root on master.
+# The workflow pushes the candidate untagged, then adds the sha- tag only
+# after the local transform check. Do not pin a digest in this file.
 
 # The pruner and build stages produce only JavaScript (no native addons in the prod
 # dependency closure), so they run on the builder's own architecture. That avoids Node

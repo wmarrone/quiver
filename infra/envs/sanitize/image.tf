@@ -17,24 +17,22 @@ locals {
     null,
   )
   # Same pattern as the ecr_applier_arn_pattern validation. One permission set, optional region.
-  ecr_applier_pattern_regex = "^arn:aws:iam::[0-9]{12}:role/aws-reserved/sso\\.amazonaws\\.com/([a-z0-9-]+/|\\*/)?AWSReservedSSO_[A-Za-z0-9+=,.@-]+_\\*$"
+  ecr_applier_pattern_regex      = "^arn:aws:iam::[0-9]{12}:role/aws-reserved/sso\\.amazonaws\\.com/([a-z0-9-]+/|\\*/)?AWSReservedSSO_[A-Za-z0-9+=,.@-]+_\\*$"
+  ecr_applier_matches_stack_role = module.ecr_applier_match.matches_stack_role
+  caller_may_write_repo_policy   = module.ecr_applier_match.caller_may_write_repo_policy
+}
 
-  # IAM ArnLike uses * as a glob. The precondition needs a regex. ? is rejected
-  # by validation, so it is not a glob here. Escape the literal characters,
-  # then turn the glob into .* .
-  ecr_applier_regex = "^${replace(replace(var.ecr_applier_arn_pattern, ".", "\\."), "*", ".*")}$"
-  ecr_applier_matches_stack_role = anytrue([
-    for role_arn in [
-      module.sanitize_release.role_arn,
-      module.sanitize_build.role_arn,
-      aws_iam_role.job.arn,
-      aws_iam_role.operator.arn,
-    ] : length(regexall(local.ecr_applier_regex, role_arn)) > 0
-  ])
-  caller_may_write_repo_policy = (
-    length(regexall(local.ecr_applier_regex, data.aws_iam_session_context.current.issuer_arn)) > 0 ||
-    data.aws_iam_session_context.current.issuer_arn == module.sanitize_release.role_arn
-  )
+module "ecr_applier_match" {
+  source           = "../../modules/ecr_applier_match"
+  caller_arn       = data.aws_iam_session_context.current.issuer_arn
+  release_role_arn = module.sanitize_release.role_arn
+  pattern          = var.ecr_applier_arn_pattern
+  role_arns = [
+    module.sanitize_release.role_arn,
+    module.sanitize_build.role_arn,
+    aws_iam_role.job.arn,
+    aws_iam_role.operator.arn,
+  ]
 }
 
 data "aws_ecs_container_definition" "live_sanitize" {

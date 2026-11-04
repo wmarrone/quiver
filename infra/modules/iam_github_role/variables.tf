@@ -39,6 +39,12 @@ variable "sub_claims" {
   }
 }
 
+variable "job_workflow_ref" {
+  description = "Optional job_workflow_ref claim. No repo: prefix. Null omits the condition, so a deploy role that does not set it keeps its current trust. StringLike, because a release ref may contain a wildcard."
+  type        = string
+  default     = null
+}
+
 variable "managed_policy_arns" {
   description = "AWS-managed (or customer-managed) policy ARNs to attach. A read-only role uses ['arn:aws:iam::aws:policy/ReadOnlyAccess']. Deploy roles use ['arn:aws:iam::aws:policy/AdministratorAccess'] until we tighten."
   type        = list(string)

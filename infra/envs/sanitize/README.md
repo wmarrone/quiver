@@ -14,4 +14,4 @@ Initialize with `terraform init -backend-config=backend.hcl`. The state key is `
 
 The container receives non-secret names only: `SANITIZE_PEPPER_SECRET_ID`, `SANITIZE_AUDIT_LOG_GROUP`, `SANITIZE_DISTRIBUTION_BUCKET`, `SANITIZE_CLONE_SECURITY_GROUP_ID`, `SANITIZE_SOURCE_CLUSTER_ID`, `SANITIZE_DB_SUBNET_GROUP`, and `SANITIZE_CENTRAL_CMK_ARN`. `SANITIZE_SOURCE_CLUSTER_ID` is `quiver-prod-aurora`. The job refuses any other value.
 
-The clone is one `db.r6g.large` writer. The CLI sets that class. This Terraform does not create the clone.
+The clone uses the source writer's instance class (`readWriterClass` in `cloneCluster.ts`). `map_version` is 6. This Terraform does not create the clone.

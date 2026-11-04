@@ -101,6 +101,12 @@ Set by Mark at 8:08 AM CT on 2026-11-04. The phase 2 release job has no `terrafo
 
 A later change to any of these is an IAM change.
 
+### Release v2026.11.04.1
+
+Tag `v2026.11.04.1`, commit `90fd8004`, release-prod run 41872014297. Finished green at 10:59 AM CT on 2026-11-04.
+
+Plan and apply: 7 added, 15 changed, 7 destroyed. The seven replacements were task definitions in the API rollout. `put_deployed_release` was updated in place: `ssm:GetParameter` joined `ssm:PutParameter`, and the policy gained `ecs:DescribeServices` on the prod API service and `ecs:DescribeTaskDefinition`. `state_access` moved to `state_access[0]` with no destroy. The other IAM updates follow the new task-definition revisions. The deployed-release parameter still reads `unset`.
+
 ## Sign-off
 
 | Role            | Name | Date |

@@ -185,8 +185,10 @@ describe('sanitize CI roles (QVR-146)', () => {
       ...bracketValues(register, 'resources'),
       ...bracketValues(tag, 'resources'),
     ]) {
+      expect(resource, resource).toContain('aws_ecs_task_definition.')
       expect(resource.endsWith('${local.name_prefix}*')).toBe(false)
       expect(resource.endsWith('${local.name_prefix}*:*')).toBe(false)
+      expect(resource).not.toMatch(/:\d+$/)
     }
 
     const deregister = releaseBlocks.get('DeregisterSanitizeTaskDefinition') ?? ''
@@ -243,7 +245,13 @@ describe('sanitize CI roles (QVR-146)', () => {
     expect(statementBlocks(repo).get('ReleasePush') ?? '').toContain(
       'module.sanitize_release.role_arn',
     )
+    expect(statementBlocks(repo).get('DenyPushExceptRelease') ?? '').toContain(
+      'module.sanitize_release.role_arn',
+    )
     expect(statementBlocks(testRepo).get('BuildPush') ?? '').toContain(
+      'module.sanitize_build.role_arn',
+    )
+    expect(statementBlocks(testRepo).get('DenyPushExceptBuild') ?? '').toContain(
       'module.sanitize_build.role_arn',
     )
     const admin = statementBlocks(repo).get('DenyRepoAdminExceptApplier') ?? ''
@@ -404,6 +412,7 @@ describe('sanitize CI roles (QVR-146)', () => {
     expect(pattern.test(`${base}/AWSReservedSSO_*`)).toBe(false)
     expect(pattern.test(`${base}/us-east-2/AWSReservedSSO_Quiver_abc`)).toBe(false)
     expect(pattern.test(`${base}/us-east-2/AWSReservedSSO_Quiver_*`)).toBe(true)
+    expect(pattern.test(`${base}/us-east-2/AWSReservedSSO_Quiver_Name_*`)).toBe(false)
     expect(read(sanitizeDir + 'variables.tf')).toContain(quoted)
     const policy = read(sanitizeDir + 'ecr_policy.tf')
     expect(policy).toContain(
@@ -416,8 +425,13 @@ describe('sanitize CI roles (QVR-146)', () => {
 
   it('evaluates the applier matcher against one permission set', () => {
     const image = read(sanitizeDir + 'image.tf')
-    expect(image).toContain('replace(var.ecr_applier_arn_pattern, ".", ')
-    expect(image).toContain(' "*", ".*")')
+    const matcher = read('infra/modules/ecr_applier_match/main.tf')
+    expect(image).not.toContain('replace(var.ecr_applier_arn_pattern')
+    expect(image).toContain('module "ecr_applier_match"')
+    expect(image).toContain('module.ecr_applier_match.caller_may_write_repo_policy')
+    expect(image).toContain('module.ecr_applier_match.matches_stack_role')
+    expect(matcher).toContain('replace(replace(var.pattern, ".", ')
+    expect(matcher).toContain(' "*", ".*")')
     const account = '0'.repeat(12)
     const pattern = `arn:aws:iam::${account}:role/aws-reserved/sso.amazonaws.com/*/AWSReservedSSO_Quiver_*`
     const caller = `arn:aws:iam::${account}:role/aws-reserved/sso.amazonaws.com/us-east-2/AWSReservedSSO_Quiver_abc`
@@ -464,6 +478,20 @@ describe('sanitize CI roles (QVR-146)', () => {
     expect(prodEntries.find((entry) => entry.name === 'QUIVER_ENV')?.value).toBe('local.env')
     expect(prodEntries.map((entry) => entry.name)).not.toContain('DB_PASSWORD')
     expect(plaintextEnvironmentNames(prodApi)).toEqual([])
+    expect(() => plaintextEnvironmentNames('environment = {\n  DB_PASSWORD = "hunter2"')).toThrow(
+      /unparsed terraform block/,
+    )
+    expect(() =>
+      plaintextEnvironmentNames('environment = [\n  { name = "DB_PASSWORD", value = "x"\n]'),
+    ).toThrow(/unparsed terraform block/)
+    expect(
+      plaintextEnvironmentNames(`environment = [
+  {
+    name = "PLANTED"
+    value = "super-secret-token"
+  }
+]`),
+    ).toEqual(['PLANTED'])
     for (const file of tfFiles('infra/')) {
       expect(plaintextEnvironmentNames(read(`infra/${file}`)), file).toEqual([])
     }
