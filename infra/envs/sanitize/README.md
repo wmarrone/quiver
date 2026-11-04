@@ -4,7 +4,9 @@ Workload account, region `us-east-2` only. This composition creates the sanitize
 
 Prod Aurora account id, region, and the central CMK ARN are copied from `infra/envs/prod/main.tf`. The pepper secret, and the pack bucket use the central CMK. The audit log group uses the CloudWatch Logs default encryption (BH121P-2). There is no separate sanitize key.
 
-`terraform.tfvars` is gitignored. It holds the Identity Center operator role ARN and, once Mark names it, the break-glass role ARNs for `break_glass_role_arns`. Do not commit it. There is no IAM user.
+`terraform.tfvars` is gitignored. It holds the Identity Center operator role ARN, `ecr_applier_arn_pattern`, and, once Mark names them, the break-glass role ARNs for `break_glass_role_arns`. Do not commit it. There is no IAM user.
+
+Run `pnpm tf:sync-sanitize-digest` before every laptop apply. It records whether the task definition families exist and writes `sanitize_image_digest`. The plan reads the live image from ECS when the families exist, so a second copy of the digest in tfvars is not the guard. `sanitize_families_recorded = false` does not allow a real digest. A real digest cannot be applied back to the sentinel.
 
 The apply order, the pepper step, the image digest, the first probe, and the first-run record are in `docs/sanitized-data-operations.md`. That page is the one procedure. Do not repeat the steps here.
 

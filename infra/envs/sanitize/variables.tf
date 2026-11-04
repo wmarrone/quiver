@@ -32,29 +32,50 @@ variable "operator_trust_role_arns" {
 }
 
 variable "sanitize_image_digest" {
-  description = "ECR image digest (sha256:...) pinned on the task definition (R8.6). Null until the operator records the digest after the first push."
+  description = "ECR image digest pinned on both task definitions. Null renders the sentinel digest and leaves the reaper schedule DISABLED. A real digest enables the schedule."
   type        = string
   default     = null
 
   validation {
-    condition     = var.sanitize_image_digest == null || startswith(var.sanitize_image_digest, "sha256:")
-    error_message = "sanitize_image_digest must be a sha256 digest."
+    condition     = var.sanitize_image_digest == null || can(regex("^sha256:[0-9a-f]{64}$", var.sanitize_image_digest))
+    error_message = "sanitize_image_digest must be null or a sha256 digest of 64 hex characters."
   }
 }
 
-variable "sanitize_image_tag" {
-  description = "Image tag used only while sanitize_image_digest is null, so the task definition can be created before the first push. Production runs set the digest."
-  type        = string
-  default     = "bootstrap"
+variable "sanitize_families_recorded" {
+  description = "Set by pnpm tf:sync-sanitize-digest. False means neither task definition family exists yet. There is no default: a plan without the sync command fails."
+  type        = bool
 }
 
-variable "reaper_schedule_state" {
-  description = "State of the quiver-sanitize-reaper schedule. Stays DISABLED until a CI-built image is pinned (QVR-146); then set to ENABLED."
+variable "allow_sanitize_digest_change" {
+  description = "CI sets this for a real-to-real pin and for the first pin off the sentinel. A laptop apply of any other change leaves it false. It cannot move a real digest back to the sentinel."
+  type        = bool
+  default     = false
+}
+
+variable "ecr_applier_arn_pattern" {
+  description = "ArnLike value for the Identity Center permission set that may change the sanitize repository policies. The generated SSO suffix is a wildcard. Not an exact role ARN."
   type        = string
-  default     = "DISABLED"
 
   validation {
-    condition     = contains(["ENABLED", "DISABLED"], var.reaper_schedule_state)
-    error_message = "reaper_schedule_state must be ENABLED or DISABLED."
+    condition = (
+      can(regex("^arn:aws:iam::[0-9]{12}:role/aws-reserved/sso\\.amazonaws\\.com/.+", var.ecr_applier_arn_pattern)) &&
+      strcontains(var.ecr_applier_arn_pattern, "*") &&
+      !strcontains(var.ecr_applier_arn_pattern, "?") &&
+      !strcontains(var.ecr_applier_arn_pattern, ":root")
+    )
+    error_message = "ecr_applier_arn_pattern must be an Identity Center role ARN in aws-reserved/sso.amazonaws.com, with a * wildcard. No ?, no account root, and not an exact role ARN."
   }
+}
+
+variable "github_org" {
+  description = "GitHub organization that owns the repo. Used in the OIDC trust sub claims."
+  type        = string
+  default     = "arrow-audiology"
+}
+
+variable "github_repo" {
+  description = "GitHub repository name. Used in the OIDC trust sub claims."
+  type        = string
+  default     = "quiver"
 }

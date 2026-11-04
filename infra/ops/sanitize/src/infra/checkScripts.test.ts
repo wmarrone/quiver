@@ -18,6 +18,10 @@ const envBase = {
     'arn:aws:ssm:us-east-2:000000000000:parameter/quiver-prod-deployed-release',
   SANITIZE_REPOSITORY_ARN: 'arn:aws:ecr:us-east-2:000000000000:repository/quiver-sanitize',
   SANITIZE_AUDIT_LOG_GROUP_ARN: 'arn:aws:logs:us-east-2:000000000000:log-group:audit',
+  SANITIZE_APPLIER_ARN_PATTERN:
+    'arn:aws:iam::000000000000:role/aws-reserved/sso.amazonaws.com/*/AWSReservedSSO_Quiver_*',
+  SANITIZE_APPLIER_CALLER_ARN:
+    'arn:aws:iam::000000000000:role/aws-reserved/sso.amazonaws.com/us-east-2/AWSReservedSSO_Quiver_abc',
 }
 
 function stubAws(mode: string): string {
@@ -40,6 +44,14 @@ if [ "$mode" = allow-all ]; then
   printf '%s\\n' '{"EvalDecision":"allowed"}'
   exit 0
 fi
+if [ "$1" = ecr ] && [ "$2" = get-repository-policy ]; then
+  printf '%s\\n' '{"Version":"2012-10-17","Statement":[{"Effect":"Deny","Action":"ecr:SetRepositoryPolicy"}]}'
+  exit 0
+fi
+if [ "$mode" = deny-applier ] && [ "$1" = iam ] && [ "$2" = simulate-custom-policy ]; then
+  printf '%s\\n' '{"EvalDecision":"explicitDeny"}'
+  exit 0
+fi
 printf '%s\\n' "$*" | node --input-type=module -e '
 const raw = await new Promise((resolve) => {
   const chunks = []
@@ -50,9 +62,14 @@ const line = String(raw)
 const action = (line.match(/--action-names (\\S+)/) ?? [])[1] ?? ""
 const resource = (line.match(/--resource-arns (\\S+)/) ?? [])[1] ?? ""
 const principal = (line.match(/--policy-source-arn (\\S+)/) ?? [])[1] ?? ""
+const caller = (line.match(/--caller-arn (\\S+)/) ?? [])[1] ?? ""
 const reaper = principal.endsWith("/reaper")
 const job = principal.endsWith("/job")
 let decision = "implicitDeny"
+if (line.includes("simulate-custom-policy")) {
+  if (caller.includes("AWSReservedSSO") && line.includes("aws:PrincipalArn")) decision = "allowed"
+  if (caller.endsWith("/release")) decision = "explicitDeny"
+}
 if (action === "ecs:DescribeTasks" && line.includes("ecs:cluster")) decision = "allowed"
 if (action === "ecs:StopTask" && line.includes("aws:ResourceTag/quiver:sanitize-run")) decision = "allowed"
 if (action === "ecs:TagResource" && line.includes("ecs:CreateAction")) decision = "allowed"
@@ -112,6 +129,20 @@ describe('policy simulator', () => {
       expect(line).toContain('aws:RequestedRegion')
       expect(line).toContain('us-east-2')
     }
+    const custom = lines.filter((line) => line.includes('simulate-custom-policy'))
+    expect(custom).toHaveLength(2)
+    for (const line of custom) {
+      expect(line).toContain('ContextKeyName=aws:PrincipalArn')
+    }
+    expect(custom.some((line) => line.includes('AWSReservedSSO_Quiver_abc'))).toBe(true)
+    expect(custom.some((line) => line.includes('/release'))).toBe(true)
+    expect(log).toContain('ecr get-repository-policy')
+  })
+
+  it('prints fail when the applier is denied', () => {
+    const result = runSimulator('deny-applier')
+    expect(result.status).not.toBe(0)
+    expect(result.stdout).toContain('policy-simulator: fail')
   })
 
   it('prints fail when a decision is empty or every call is allowed', () => {

@@ -85,4 +85,53 @@ for role in "${ci}" "${release}" "${operator}" "${reaper}"; do
   not_allowed "$(tagged "${role}" rds:AddTagsToResource quiver:ttl)"
   not_allowed "$(sim "${role}" rds:RemoveTagsFromResource "${clone}")"
 done
+# AC 30. The identity policy allows SetRepositoryPolicy, so the result is the
+# repository policy. After apply #1 that policy is the one on the repository.
+# Before that, the script builds the same Deny from ecr_policy.tf.
+# aws:PrincipalArn is passed explicitly. The simulator does not infer it.
+applier_pattern="${SANITIZE_APPLIER_ARN_PATTERN:?set SANITIZE_APPLIER_ARN_PATTERN}"
+applier_caller="${SANITIZE_APPLIER_CALLER_ARN:?set SANITIZE_APPLIER_CALLER_ARN}"
+repo_root="$(cd "$(dirname "$0")/../../../.." && pwd)"
+policy_dir="$(mktemp -d)"
+printf '%s\n' '{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Action":"ecr:SetRepositoryPolicy","Resource":"*"}]}' > "${policy_dir}/identity.json"
+repo_name="${repository##*/}"
+deployed="$(aws ecr get-repository-policy --repository-name "${repo_name}" --query policyText --output text 2>/dev/null || true)"
+if printf '%s' "${deployed}" | grep -q 'SetRepositoryPolicy'; then
+  printf '%s\n' "${deployed}" > "${policy_dir}/resource.json"
+else
+  python3 - "${repo_root}/infra/envs/sanitize/ecr_policy.tf" "${applier_pattern}" "${policy_dir}" <<'PY'
+import json, re, sys
+from pathlib import Path
+text = Path(sys.argv[1]).read_text(encoding="utf-8")
+pattern, directory = sys.argv[2], Path(sys.argv[3])
+match = re.search(r"ecr_admin_actions = \[(.*?)\]", text, re.S)
+actions = re.findall(r'"(ecr:[A-Za-z]+)"', match.group(1) if match else "")
+if "ecr:SetRepositoryPolicy" not in actions:
+    raise SystemExit("ecr_admin_actions is missing SetRepositoryPolicy")
+resource = {
+    "Version": "2012-10-17",
+    "Statement": [{
+        "Sid": "DenyRepoAdminExceptApplier",
+        "Effect": "Deny",
+        "Principal": "*",
+        "Action": actions,
+        "Resource": "*",
+        "Condition": {"ArnNotLike": {"aws:PrincipalArn": pattern}},
+    }],
+}
+(directory / "resource.json").write_text(json.dumps(resource), encoding="utf-8")
+PY
+fi
+sim_custom() {
+  aws iam simulate-custom-policy --output json \
+    --policy-input-list "file://${policy_dir}/identity.json" \
+    --resource-policy "file://${policy_dir}/resource.json" \
+    --action-names ecr:SetRepositoryPolicy \
+    --resource-arns "${repository}" \
+    --caller-arn "$1" \
+    --context-entries "ContextKeyName=aws:PrincipalArn,ContextKeyValues=$1,ContextKeyType=string"
+}
+is_allowed "$(sim_custom "${applier_caller}")"
+not_allowed "$(sim_custom "${release}")"
+rm -rf "${policy_dir}"
 if [ "${ok}" = 1 ]; then result=pass; fi

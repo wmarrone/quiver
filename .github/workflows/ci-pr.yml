@@ -178,6 +178,10 @@ jobs:
         if: "${{ needs.changes.outputs.plan_only != 'true' }}"
       - run: terraform validate
         if: "${{ needs.changes.outputs.plan_only != 'true' }}"
+      - name: Digest guard plan fixtures
+        if: "${{ needs.changes.outputs.plan_only != 'true' && matrix.env == 'sanitize' }}"
+        working-directory: infra/modules/sanitize_digest_guard
+        run: terraform test
 
   sanitize-integration:
     name: sanitize integration tests

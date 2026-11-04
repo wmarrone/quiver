@@ -36,13 +36,13 @@ The real-schema test seeds synthetic rows on a freshly migrated schema and empti
 
 ## Step 3a — deployed-release parameter
 
-Fill this in after step 3, the guarded sanitize apply, and before step 4, any release that contains the QVR-146 deployed-release writer. The release is a normal `v*` CI apply from a commit that contains QVR-151 and not that writer. There is no laptop or manual apply. The release applies with `-auto-approve`, so read the plan from the release log after the apply. If the plan showed anything else, stop and raise it before any QVR-146 writer release.
+Fill this in after step 3, the guarded sanitize apply, and before step 4, any release that contains the QVR-146 deployed-release writer. The release is a normal `v*` CI apply from a commit that contains QVR-151 and not that writer. There is no laptop or manual apply. The release applies with `-auto-approve`, so read the plan from the release log after the apply. Stop if the plan showed an IAM change other than `put_deployed_release` and IAM that only follows a task-definition ARN, or any new IAM resource other than the prod clone-tag Deny.
 
-| Field                                                                                                                        | Value |
-| ---------------------------------------------------------------------------------------------------------------------------- | ----- |
-| Tag and commit                                                                                                               |       |
-| Parameter reads `unset`                                                                                                      |       |
-| Release-log plan was only the deployed-release parameter, the `put_deployed_release` role policy, and the normal API rollout |       |
+| Field                                                                                                                                  | Value |
+| -------------------------------------------------------------------------------------------------------------------------------------- | ----- |
+| Tag and commit                                                                                                                         |       |
+| Parameter reads `unset`                                                                                                                |       |
+| Release-log plan was `put_deployed_release`, IAM that only follows a task-definition ARN, the prod clone-tag Deny, and the API rollout |       |
 
 ## Before the next full start (QVR-147)
 
