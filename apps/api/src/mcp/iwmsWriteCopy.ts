@@ -5,6 +5,12 @@ export const REPLACE_WHOLE_SET =
 export const ORG_PROFILE_REACTIVATION_WARNING =
   'A practice profile that reads as empty may be a deactivated profile. Updating it reactivates it and keeps every stored field you do not send, including tax ID, legal names and contacts. Check the result and send every field you mean to set.'
 
+export const ORG_PROFILE_READ_FIRST =
+  'Read the profile with list_iwms_records before you change it. get_iwms_record does not read an org_profile, and the slug on the profile is not an update argument. A network that is not a practice group sends ownerPracticeSlug on that list. A field you omit stays as it is, so do not send a field you have not read.'
+
+export const NETWORK_OWNER_ON_UPDATE =
+  'On update, data.ownerPracticeSlug is accepted for equipment, vendor_contract, ops_license, and org_profile. A network that is not a practice group must send it for org_profile, and it must name a member practice. A location tag, location, or operating unit update does not take ownerPracticeSlug. Sending it is rejected, and leaving it out updates the record the slug already names. Contacts, vendors, and operating unit members do not take ownerPracticeSlug.'
+
 export const MEMBERS_REPLACE_WARNING =
   'This replaces the whole member list. Read the unit first and send every leaf unit and location that should stay. An empty list removes all members.'
 
@@ -60,8 +66,9 @@ export const UPDATE_IWMS_RECORD_DESCRIPTION = [
   UNTRUSTED,
   'An update does not take an idempotency key.',
   `Data fields by resource: ${UPDATE_DATA_FIELDS}`,
-  NETWORK_OWNER_PRACTICE,
+  NETWORK_OWNER_ON_UPDATE,
   REPLACE_WHOLE_SET,
   MEMBERS_REPLACE_WARNING,
   ORG_PROFILE_REACTIVATION_WARNING,
+  ORG_PROFILE_READ_FIRST,
 ].join(' ')

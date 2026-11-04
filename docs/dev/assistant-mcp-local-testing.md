@@ -104,7 +104,7 @@ The tool payload is in `structuredContent`. `content` is always an empty array. 
 What to expect:
 
 - `isError=False` with the same row count the web app shows that user. Zero rows is a success, not an error.
-- `org_profile` returns an object, not an array. For a user whose home org is a Network that is not a practice group, it is a 400 `isError` ("ownerPracticeSlug is required..."). The IWMS tool does not take `ownerPracticeSlug` for `org_profile`, so test it with a practice user, or use `get_practice` with `practiceSlug`.
+- `org_profile` returns an object, not an array. Read it with `list_iwms_records`, not `get_iwms_record`. For a user whose home org is a Network that is not a practice group, omit `ownerPracticeSlug` and it is a 400 `isError` ("ownerPracticeSlug is required..."). Send `ownerPracticeSlug` set to a member practice slug.
 - `document` with neither `hostType` nor `hostSlug` lists the org-wide registry. Passing only one of the two is a 400. To read one host's documents:
 
   ```powershell
@@ -293,7 +293,7 @@ Invoke-RestMethod -Method Post -Uri http://localhost:3010/mcp -Headers $H -Body 
   ConvertTo-Json -Depth 6
 ```
 
-Expect `isError` false and a `practices` array. One sample slug from that list is `smpl2skjtxl4vfk`. A create that omits `ownerPracticeSlug` returns `isError` true with status 400 and type `/problems/bad-request`. The placeholder text `<practice slug>` never reaches the route: the tool schema rejects it with `The create arguments were rejected.`
+Expect `isError` false and a `practices` array. One sample slug from that list is `smpl2skjtxl4vfk`. A create that omits `ownerPracticeSlug` returns `isError` true with status 400, type `/problems/bad-request`, and a detail that tells the agent to set `ownerPracticeSlug`. The placeholder text `<practice slug>` never reaches the route: the tool names `ownerPracticeSlug` in the rejection.
 
 ```powershell
 $create = '{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"create_iwms_record","arguments":{"resource":"location_tag","idempotencyKey":"localcreate02","data":{"name":"Local tag","ownerPracticeSlug":"smpl2skjtxl4vfk"}}}}'

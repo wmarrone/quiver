@@ -205,6 +205,27 @@ describe('runIwmsWrite', () => {
     expect(audits(events)[1]).toMatchObject({ outcome: 'invalid', status: 400 })
     expect(keys.release).toHaveBeenCalledOnce()
     expect(keys.store).not.toHaveBeenCalled()
+    const owner = harness(
+      respond(400, {
+        type: '/problems/bad-request',
+        title: 'Invalid request',
+        status: 400,
+        detail:
+          'ownerPracticeSlug is required when operating as a Network that is not a practice group',
+      }),
+    )
+    expect(await runIwmsWrite(owner.ctx, create)).toMatchObject({
+      body: {
+        status: 400,
+        problem: {
+          type: '/problems/bad-request',
+          title: 'Invalid request',
+          status: 400,
+          detail:
+            'ownerPracticeSlug is required when operating as a Network that is not a practice group',
+        },
+      },
+    })
   })
 
   it('maps a 403 to denied and a 401 to unauthorized after the result row', async () => {

@@ -110,7 +110,11 @@ describe('IWMS read tools', () => {
         handle: respond(200, [], seen),
       }),
     )
-    expect(profile.kind).toBe('invalid')
+    expect(profile).toEqual({
+      kind: 'invalid',
+      detail:
+        'Read an org_profile with list_iwms_records, not get_iwms_record. The profile returns a slug, and that slug is not a get argument. A network that is not a practice group sends ownerPracticeSlug on the list.',
+    })
     expect(badType.kind).toBe('invalid')
     expect(seen).toHaveLength(0)
   })
@@ -194,6 +198,9 @@ describe('IWMS read tools', () => {
     expect(seen[0]?.url).toBe('/api/locations/abc?includeDeactivated=true')
     expect(iwmsGetPath('org_profile', 'abc', true)).toBe('/api/org-profile/abc')
     expect(iwmsListPath({ resource: 'org_profile' })).toBe('/api/org-profile')
+    expect(iwmsListPath({ resource: 'org_profile', ownerPracticeSlug: 'practice1' })).toBe(
+      '/api/org-profile?ownerPracticeSlug=practice1',
+    )
   })
 
   it('returns unauthorized on 401 and internal when the org slug is empty', async () => {

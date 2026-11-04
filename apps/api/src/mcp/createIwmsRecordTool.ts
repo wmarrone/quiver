@@ -5,9 +5,10 @@ import {
 } from '../services/assistant/assistantWriteIdempotency'
 import { CREATE_IWMS_RECORD_DESCRIPTION, IDEMPOTENCY_KEY_RULE } from './iwmsWriteCopy'
 import {
+  argumentRejectionDetail,
   createIwmsRecordInputSchema,
   IWMS_WRITES,
-  parseRouteData,
+  readRouteData,
   targetPracticeSlug,
 } from './iwmsWriteCatalog'
 import { guardIwmsWriteInput, runIwmsWrite } from './iwmsWriteTool'
@@ -19,7 +20,7 @@ const REJECTED = 'The create arguments were rejected.'
 
 function createRejectionDetail(error: ZodError): string {
   if (error.issues.some((issue) => issue.path[0] === 'idempotencyKey')) return IDEMPOTENCY_KEY_RULE
-  return REJECTED
+  return argumentRejectionDetail(error, REJECTED)
 }
 
 export async function executeCreateIwmsRecord(ctx: McpToolContext): Promise<McpToolOutcome> {
@@ -28,8 +29,9 @@ export async function executeCreateIwmsRecord(ctx: McpToolContext): Promise<McpT
   const parsed = createIwmsRecordInputSchema.safeParse(ctx.input ?? {})
   if (!parsed.success) return { kind: 'invalid', detail: createRejectionDetail(parsed.error) }
   const entry = IWMS_WRITES[parsed.data.resource]
-  const data = parseRouteData(entry.create.schema, parsed.data.data)
-  if (data == null) return { kind: 'invalid', detail: REJECTED }
+  const route = readRouteData(entry.create.schema, parsed.data.data, REJECTED)
+  if (!route.ok) return { kind: 'invalid', detail: route.detail }
+  const data = route.data
   const key = parsed.data.idempotencyKey
   if (key != null && (ctx.writeIdempotency == null || ctx.homeUserId == null)) {
     return { kind: 'result', body: INTERNAL_TOOL_BODY, isError: true }

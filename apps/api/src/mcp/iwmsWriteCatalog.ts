@@ -19,7 +19,7 @@ import {
   putOperatingUnitMembersRequestSchema,
   SLUG_MAX,
 } from '@quiver/types'
-import { z } from 'zod'
+import { z, type ZodError } from 'zod'
 
 /**
  * Create resources, in the order `tools/list` advertises.
@@ -209,12 +209,44 @@ export const updateIwmsRecordInputSchema = z
 export type CreateIwmsRecordInput = z.infer<typeof createIwmsRecordInputSchema>
 export type UpdateIwmsRecordInput = z.infer<typeof updateIwmsRecordInputSchema>
 
+function issueText(issue: ZodError['issues'][number]): string {
+  if (issue.code === 'unrecognized_keys') {
+    const names = issue.keys.join(', ')
+    return issue.keys.length === 1
+      ? `${names} is not a field on this resource.`
+      : `${names} are not fields on this resource.`
+  }
+  const path = issue.path.map((part) => String(part)).join('.')
+  return path.length > 0 ? `${path}: ${issue.message}` : issue.message
+}
+
+/** Names the first rejected fields. A bare "arguments were rejected" does not tell an agent what to change. */
+export function argumentRejectionDetail(error: ZodError, fallback: string): string {
+  const detail = error.issues
+    .slice(0, 3)
+    .map(issueText)
+    .filter((part) => part.length > 0)
+    .join(' ')
+  return detail.length > 0 ? detail : fallback
+}
+
 export function parseRouteData(schema: z.ZodType, data: unknown): Record<string, unknown> | null {
+  const parsed = readRouteData(schema, data, 'The arguments were rejected.')
+  return parsed.ok ? parsed.data : null
+}
+
+export function readRouteData(
+  schema: z.ZodType,
+  data: unknown,
+  fallback: string,
+): { ok: true; data: Record<string, unknown> } | { ok: false; detail: string } {
   const parsed = schema.safeParse(data)
-  if (!parsed.success) return null
+  if (!parsed.success) return { ok: false, detail: argumentRejectionDetail(parsed.error, fallback) }
   const value = parsed.data
-  if (value == null || typeof value !== 'object' || Array.isArray(value)) return null
-  return value as Record<string, unknown>
+  if (value == null || typeof value !== 'object' || Array.isArray(value)) {
+    return { ok: false, detail: 'data must be an object.' }
+  }
+  return { ok: true, data: value as Record<string, unknown> }
 }
 
 /** Owner practice named inside route-parsed `data`. Absent when the field is null or missing. */

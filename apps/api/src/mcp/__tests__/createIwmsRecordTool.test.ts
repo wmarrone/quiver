@@ -8,6 +8,7 @@ import { CREATE_IWMS_RECORD_DESCRIPTION, executeCreateIwmsRecord } from '../crea
 import {
   IDEMPOTENCY_KEY_RULE,
   MEMBERS_REPLACE_WARNING,
+  NETWORK_OWNER_ON_UPDATE,
   NETWORK_OWNER_PRACTICE,
   ORG_PROFILE_REACTIVATION_WARNING,
   REPLACE_WHOLE_SET,
@@ -49,7 +50,11 @@ describe('IWMS write tools', () => {
     expect(UPDATE_IWMS_RECORD_DESCRIPTION).toContain(MEMBERS_REPLACE_WARNING)
     expect(CREATE_IWMS_RECORD_DESCRIPTION).toContain(IDEMPOTENCY_KEY_RULE)
     expect(CREATE_IWMS_RECORD_DESCRIPTION).toContain(NETWORK_OWNER_PRACTICE)
-    expect(UPDATE_IWMS_RECORD_DESCRIPTION).toContain(NETWORK_OWNER_PRACTICE)
+    expect(UPDATE_IWMS_RECORD_DESCRIPTION).toContain(NETWORK_OWNER_ON_UPDATE)
+    expect(UPDATE_IWMS_RECORD_DESCRIPTION).not.toContain(
+      'This applies to location_tag, location, operating_unit, org_profile',
+    )
+    expect(UPDATE_IWMS_RECORD_DESCRIPTION).toContain('list_iwms_records')
     expect(UPDATE_IWMS_RECORD_DESCRIPTION).toContain(ORG_PROFILE_REACTIVATION_WARNING)
     expect(ORG_PROFILE_REACTIVATION_WARNING).toContain(
       'A practice profile that reads as empty may be a deactivated profile',
@@ -282,6 +287,30 @@ describe('IWMS write tools compose the route', () => {
         body: '{"name":"South"}',
       }),
     ])
+  })
+
+  it('names an unknown data field and a missing slug', async () => {
+    const handle = vi.fn()
+    const created = await executeCreateIwmsRecord(
+      ctx({ resource: 'location_tag', data: { name: 'North', color: 'red' } }, { handle }),
+    )
+    expect(created).toEqual({
+      kind: 'invalid',
+      detail: 'color is not a field on this resource.',
+    })
+    const missingSlug = await executeUpdateIwmsRecord(
+      ctx({ resource: 'location_tag', data: { name: 'South' } }, { handle }),
+    )
+    expect(missingSlug).toEqual({ kind: 'invalid', detail: 'location_tag requires a slug.' })
+    const profileSlug = await executeUpdateIwmsRecord(
+      ctx({ resource: 'org_profile', slug: 'abc', data: { notes: 'kept' } }, { handle }),
+    )
+    expect(profileSlug).toEqual({
+      kind: 'invalid',
+      detail:
+        'Do not send slug for an org_profile update. The profile slug is not an update argument. Read the profile with list_iwms_records.',
+    })
+    expect(handle).not.toHaveBeenCalled()
   })
 
   it('names idempotencyKey when the key contains punctuation', async () => {

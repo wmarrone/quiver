@@ -173,7 +173,7 @@ export const IWMS_RESOURCE_QUERY_KEYS = {
   location: ['type', 'includeDeactivated'],
   operating_unit: ['includeDeactivated'],
   location_tag: ['includeDeactivated'],
-  org_profile: [],
+  org_profile: ['ownerPracticeSlug'],
   contact: ['includeDeactivated'],
   vendor: ['includeDeactivated'],
   equipment: ['category', 'includeDeactivated'],

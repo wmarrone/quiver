@@ -86,10 +86,16 @@ export function writeOutcome(status: number | null): IwmsWriteOutcome {
 
 function problemFields(body: unknown, status: number) {
   if (!isRecord(body)) return { status }
+  // Other 4xx details stay off the tool result. This one is a fixed instruction, not record data.
+  const ownerPractice =
+    typeof body.detail === 'string' && body.detail.includes('ownerPracticeSlug')
+      ? body.detail
+      : undefined
   return {
     ...(typeof body.type === 'string' ? { type: body.type } : {}),
     ...(typeof body.title === 'string' ? { title: body.title } : {}),
     status: typeof body.status === 'number' ? body.status : status,
+    ...(ownerPractice != null ? { detail: ownerPractice } : {}),
   }
 }
 
