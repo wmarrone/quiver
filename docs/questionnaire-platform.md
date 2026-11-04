@@ -71,7 +71,7 @@ Launch types (FR-2):
 | `date`          | `YYYY-MM-DD`         | optional minDate, maxDate                |
 | `boolean`       | boolean              | customizable true/false labels           |
 
-Validation runs on **submit** (guest and test paths). Draft saves are lenient. Required questions that are **hidden** by conditional logic are not validated. **Hidden answers are pruned** from stored responses and excluded from scoring.
+Validation runs on **submit** (guest and test paths). Draft saves are lenient. Required questions that are **hidden** by conditional logic are not validated. **Hidden answers are omitted** from stored responses and excluded from scoring. An answer key that is not an addressable path is rejected with one error, `Unknown answer key`, plus a count. The message does not include the key or the value. A multi-select rejects a repeated option code. Free text with no `maxLength` is limited to 4,000 characters.
 
 Each launch type is one module in the item-type registry: its definition, answer check, required-empty check, and staff display text. The generic runner looks up a control from that same type. The staff response view uses the registry display text when the question is on the loaded schema, and a generic formatter when the answer key is not.
 
@@ -81,13 +81,16 @@ Schema source: [`packages/types/src/schemas/questionnaires.ts`](../packages/type
 
 ## 4. Conditional display
 
-v1 supports **simple `showIf` rules** on each question:
+There is one schema, `schemaVersion` 1. Answers are addressed by dot paths (`qid`, `qid.sub`, `qid.row.col`). The seven launch types each address only their question id.
 
-- `equals` — prior answer equals a value
-- `in` — prior answer (or any value in a multi-select array) matches one of listed values
-- `answered` — prior question has a non-empty answer
+`showIf` rules name a `path` and may only reference an earlier path:
 
-Full branching trees are deferred (open question in FEAT-26 §9).
+- `equals` — a single-select answer is that value (`===`). On a multi-select, the option code is in the array.
+- `not_equals` — a single-select answer is not that value. On a multi-select, the option code is absent.
+- `in` — the prior answer matches one of the listed values (array overlap for a multi-select)
+- `answered` — the prior path has a non-empty answer
+
+Score terms use `path`. Subscales use `termPaths`. A valid document with no questions shows "This questionnaire has no questions yet (placeholder or empty definition)." A raw `{ version, fields }` blob, an unknown `schemaVersion`, or any other parse failure shows "This form needs an update — please refresh" and does not show the empty-shell sentence. Publishing a newer definition version leaves an open assignment item pinned to the version it was opened on.
 
 ---
 
@@ -242,7 +245,7 @@ flowchart LR
 
 INFRA-40 owns **assignment, grants, guest sessions, verification, and audit**. FEAT-26 owns **what the form is** (schema), **how answers are validated/scored**, and **how any surface renders it**.
 
-Stub definitions (`stub-consulting`, `stub-patient-intake`) retain placeholder empty schemas until replaced by real clinical/consulting content in a later slice.
+`stub-consulting` and `stub-patient-intake` are stored as that schema with one section and no questions. A guest consulting submit succeeds only when the body has no unknown answer keys. Any unknown key is rejected. The staff Workflows default remains `stub-consulting`. The release note for this change says that old intake stub answer keys are rejected and that consulting submits carrying stray answer keys are now rejected.
 
 ---
 

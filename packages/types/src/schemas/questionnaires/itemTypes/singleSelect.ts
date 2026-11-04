@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { pathForQuestionId, type AnswerPath } from '../answerPath.js'
 import { isAnswerValueEmpty } from './isAnswerValueEmpty.js'
 import {
   formatSelectAnswer,
@@ -25,6 +26,10 @@ export function isEmpty(_def: SingleSelectQuestion, answer: unknown): boolean {
 
 export function prune<T>(_def: SingleSelectQuestion, answer: T): T {
   return answer
+}
+
+export function addressablePaths(def: SingleSelectQuestion): readonly AnswerPath[] {
+  return pathForQuestionId(def.id)
 }
 
 export function formatAnswer(def: SingleSelectQuestion, answer: unknown): string {

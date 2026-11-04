@@ -1,4 +1,5 @@
 import type { ZodTypeAny } from 'zod'
+import type { AnswerPath } from '../answerPath.js'
 import * as booleanType from './boolean.js'
 import * as dateType from './date.js'
 import * as freeTextType from './freeText.js'
@@ -21,6 +22,7 @@ type ItemModule = {
   isEmpty: (def: { type: string }, answer: unknown) => boolean
   prune: (def: { type: string }, answer: unknown) => unknown
   formatAnswer: (def: { type: string }, answer: unknown) => string
+  addressablePaths: (def: { type: string }) => readonly AnswerPath[]
   optionCodes?: (def: { type: string }) => ReadonlySet<string>
 }
 
@@ -30,6 +32,7 @@ type RawModule = {
   isEmpty: (def: never, answer: unknown) => boolean
   prune: (def: never, answer: unknown) => unknown
   formatAnswer: (def: never, answer: unknown) => string
+  addressablePaths: (def: never) => readonly AnswerPath[]
   optionCodes?: (def: never) => ReadonlySet<string>
 }
 
@@ -41,6 +44,7 @@ function bind(mod: RawModule): ItemModule {
     isEmpty: (def, answer) => mod.isEmpty(def as never, answer),
     prune: (def, answer) => mod.prune(def as never, answer),
     formatAnswer: (def, answer) => mod.formatAnswer(def as never, answer),
+    addressablePaths: (def) => mod.addressablePaths(def as never),
     optionCodes: optionCodes == null ? undefined : (def) => optionCodes(def as never),
   }
 }
@@ -67,6 +71,14 @@ export function isEmptyAnswer(def: RegisteredQuestion, answer: unknown): boolean
 
 export function optionCodesFor(def: RegisteredQuestion): ReadonlySet<string> | undefined {
   return itemTypeRegistry[def.type].optionCodes?.(def)
+}
+
+export function addressablePathsFor(def: RegisteredQuestion): readonly AnswerPath[] {
+  return itemTypeRegistry[def.type].addressablePaths(def)
+}
+
+export function pruneRegisteredAnswer(def: RegisteredQuestion, answer: unknown): unknown {
+  return itemTypeRegistry[def.type].prune(def, answer)
 }
 
 export function formatRegisteredAnswer(def: RegisteredQuestion, answer: unknown): string {
