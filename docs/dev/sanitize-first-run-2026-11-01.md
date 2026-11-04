@@ -81,7 +81,9 @@ Steps 1 and 2 of the first-run order were confirmed before this apply.
 
 The release role's `sanitize-release` inline policy is 8,790 non-whitespace characters, 1,450 under the 10,240 limit.
 
-CloudTrail event names for the Terraform session are the list above. `TagResource` was not called. `ec2:DescribeRouteTables` was called and is not granted to the release role.
+CloudTrail event names for Mark's SSO Terraform session, workload region, 10:57 PM through 11:11 PM CT: `CreateRepository`, `PutLifecyclePolicy`, `SetRepositoryPolicy`, `DescribeAlarms`, `DescribeClusters`, `DescribeDBClusterParameterGroups`, `DescribeDBClusterParameters`, `DescribeDBParameterGroups`, `DescribeDBParameters`, `DescribeLogGroups`, `DescribeMetricFilters`, `DescribeRepositories`, `DescribeRouteTables`, `DescribeSecret`, `DescribeSecurityGroupRules`, `DescribeSecurityGroups`, `DescribeSubnets`, `DescribeTaskDefinition`, `DescribeVpcAttribute`, `DescribeVpcs`, `GetAccelerateConfiguration`, `GetBucketAcl`, `GetBucketCors`, `GetBucketEncryption`, `GetBucketLifecycle`, `GetBucketLogging`, `GetBucketObjectLockConfiguration`, `GetBucketPolicy`, `GetBucketPublicAccessBlock`, `GetBucketReplication`, `GetBucketRequestPayment`, `GetBucketTagging`, `GetBucketVersioning`, `GetBucketWebsite`, `GetCallerIdentity`, `GetLifecyclePolicy`, `GetRepositoryPolicy`, `GetResourcePolicy`, `GetSchedule`, `ListTagsForResource`, `ListTopics`. This lookup is the workload region only, so IAM control-plane names are not in it.
+
+`TagResource` was not called. Mark's SSO Terraform session called `ec2:DescribeRouteTables`. The release role does not need that action.
 
 ## Sign-off
 
