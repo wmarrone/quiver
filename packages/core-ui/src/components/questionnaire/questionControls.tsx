@@ -1,5 +1,5 @@
 import { useEffect } from 'react'
-import type { Question } from '@quiver/types'
+import type { Question, QuestionnaireAnswers } from '@quiver/types'
 import { Checkbox } from '@quiver/core-ui/components/ui/checkbox'
 import { Input } from '@quiver/core-ui/components/ui/input'
 import { Label } from '@quiver/core-ui/components/ui/label'
@@ -13,6 +13,47 @@ export type QuestionControlProps = {
   onChange: (value: unknown) => void
   id: string
   readOnly?: boolean
+  labelId?: string
+  answers?: QuestionnaireAnswers
+  onAnswer?: (path: string, value: unknown) => void
+  accepted?: QuestionnaireAnswers
+  errors?: Record<string, string>
+  prefix?: string
+}
+
+function SpecifyBox({
+  questionPrompt,
+  optionLabel,
+  path,
+  id,
+  value,
+  readOnly,
+  onAnswer,
+}: {
+  questionPrompt: string
+  optionLabel: string
+  path: string
+  id: string
+  value: unknown
+  readOnly?: boolean
+  onAnswer?: (path: string, value: unknown) => void
+}) {
+  return (
+    <div className="flex flex-col gap-2">
+      <Label htmlFor={id}>
+        <span className="sr-only">
+          {questionPrompt}, {optionLabel},{' '}
+        </span>
+        Please specify
+      </Label>
+      <Input
+        id={id}
+        value={typeof value === 'string' ? value : ''}
+        disabled={readOnly}
+        onChange={(event) => onAnswer?.(path, event.target.value)}
+      />
+    </div>
+  )
 }
 
 export function SingleSelectControl({
@@ -21,21 +62,40 @@ export function SingleSelectControl({
   onChange,
   id,
   readOnly,
+  labelId,
+  answers,
+  onAnswer,
 }: QuestionControlProps) {
   const q = question as Extract<Question, { type: 'single_select' }>
+  const flagged = q.options.find((option) => option.allowOther === true)
+  const otherPath = `${q.id}.other`
   return (
-    <RadioGroup
-      value={typeof value === 'string' ? value : ''}
-      onValueChange={(v) => onChange(v)}
-      disabled={readOnly}
-    >
-      {q.options.map((opt) => (
-        <div key={opt.code} className="flex items-center gap-2">
-          <RadioGroupItem value={opt.code} id={`${id}-${opt.code}`} />
-          <Label htmlFor={`${id}-${opt.code}`}>{opt.label}</Label>
-        </div>
-      ))}
-    </RadioGroup>
+    <div className="flex flex-col gap-3">
+      <RadioGroup
+        value={typeof value === 'string' ? value : ''}
+        onValueChange={(next) => onChange(next)}
+        disabled={readOnly}
+        aria-labelledby={labelId}
+      >
+        {q.options.map((opt) => (
+          <div key={opt.code} className="flex items-center gap-2">
+            <RadioGroupItem value={opt.code} id={`${id}-${opt.code}`} />
+            <Label htmlFor={`${id}-${opt.code}`}>{opt.label}</Label>
+          </div>
+        ))}
+      </RadioGroup>
+      {flagged != null && value === flagged.code && (
+        <SpecifyBox
+          questionPrompt={q.prompt}
+          optionLabel={flagged.label}
+          path={otherPath}
+          id={`q-${otherPath}`}
+          value={answers?.[otherPath]}
+          readOnly={readOnly}
+          onAnswer={onAnswer}
+        />
+      )}
+    </div>
   )
 }
 
@@ -45,8 +105,13 @@ export function MultiSelectControl({
   onChange,
   id,
   readOnly,
+  answers,
+  onAnswer,
 }: QuestionControlProps) {
   const q = question as Extract<Question, { type: 'multi_select' }>
+  const flagged = q.options.find((option) => option.allowOther === true)
+  const selectedCodes = Array.isArray(value) ? value : []
+  const otherPath = `${q.id}.other`
   return (
     <div className="flex flex-col gap-2">
       {q.options.map((opt) => {
@@ -72,6 +137,17 @@ export function MultiSelectControl({
           </div>
         )
       })}
+      {flagged != null && selectedCodes.includes(flagged.code) && (
+        <SpecifyBox
+          questionPrompt={q.prompt}
+          optionLabel={flagged.label}
+          path={otherPath}
+          id={`q-${otherPath}`}
+          value={answers?.[otherPath]}
+          readOnly={readOnly}
+          onAnswer={onAnswer}
+        />
+      )}
     </div>
   )
 }
@@ -161,7 +237,14 @@ export function DateControl({ question, value, onChange, id, readOnly }: Questio
   )
 }
 
-export function BooleanControl({ question, value, onChange, id, readOnly }: QuestionControlProps) {
+export function BooleanControl({
+  question,
+  value,
+  onChange,
+  id,
+  readOnly,
+  labelId,
+}: QuestionControlProps) {
   const q = question as Extract<Question, { type: 'boolean' }>
   if (q.required) {
     const selected = value === true ? 'true' : value === false ? 'false' : ''
@@ -170,6 +253,7 @@ export function BooleanControl({ question, value, onChange, id, readOnly }: Ques
         value={selected}
         onValueChange={(v) => onChange(v === 'true')}
         disabled={readOnly}
+        aria-labelledby={labelId}
       >
         <div className="flex items-center gap-2">
           <RadioGroupItem value="true" id={`${id}-true`} />

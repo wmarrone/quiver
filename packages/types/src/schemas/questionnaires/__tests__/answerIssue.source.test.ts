@@ -14,7 +14,7 @@ import * as multiSelectType from '../itemTypes/multiSelect.js'
 import { questionnaireSchema, validateQuestionnaireAnswers } from '../../questionnaires.js'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
-const SELECTOR = path.resolve(HERE, '../../questionnaires.ts')
+const SELECTOR = path.resolve(HERE, '../submitAnswers.ts')
 const MULTI = path.resolve(HERE, '../itemTypes/multiSelect.ts')
 const FREE = path.resolve(HERE, '../itemTypes/freeText.ts')
 
