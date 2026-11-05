@@ -250,6 +250,7 @@ jobs:
               -e SANITIZE_DB_USER=root \
               -e SANITIZE_DB_PASSWORD=root \
               -e SANITIZE_LOCAL_PEPPER="${pepper}" \
+              -e DB_SSL_CA_PATH= \
               "$@"
           }
           run_image \

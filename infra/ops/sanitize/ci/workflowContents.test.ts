@@ -168,6 +168,7 @@ describe('sanitize image workflow', () => {
     expect(job(image, 'sanitize-build')).toContain('-e DB_NAME=sanitize_ci_scratch')
     expect(job(image, 'sanitize-build')).toContain('-e DB_NAME=sanitize_ci_short')
     expect(job(image, 'sanitize-build')).toContain('-e SANITIZE_DATABASE=sanitize_ci_scratch')
+    expect(job(image, 'sanitize-build')).toContain('-e DB_SSL_CA_PATH=')
     expect(job(image, 'sanitize-build')).toContain('attestation inspect failed')
     expect(job(image, 'sanitize-build')).not.toContain('|| true')
     const pinCli = read('infra/ops/sanitize/ci/sanitizeDeployedReleaseCli.ts')
