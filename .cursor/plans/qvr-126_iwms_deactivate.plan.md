@@ -9,7 +9,7 @@ isProject: false
 
 This file is the plan. It lives at `.cursor/plans/qvr-126_iwms_deactivate.plan.md` on `feat/agent-operable-quiver`, the QVR-25 rollup branch. Plan and build commits land on the rollup as normal commits. No card branch is created. Only Mark merges the rollup to `master`.
 
-Base: `feat/agent-operable-quiver @ 5586be38`. Card: [QVR-126](https://linear.app/arrow-audiology/issue/QVR-126/agent-iwms-tools-45-deactivate-soft-delete-iwms-records). Blocked-by QVR-125 is already on this rollup. Do not wait for a master merge. QVR-36 is not a build blocker. It stays the prod-enable gate on QVR-124 R11 / AC13.
+Base: `feat/agent-operable-quiver @ bf812fa7` (PR #87, draft). Card: [QVR-126](https://linear.app/arrow-audiology/issue/QVR-126/agent-iwms-tools-45-deactivate-soft-delete-iwms-records). Blocked-by QVR-125 is already on this rollup. Do not wait for a master merge. QVR-36 is not a build blocker. It stays the prod-enable gate on QVR-124 R11 / AC13. This revision folds in plan R1 (LeBron combined `03fef021`; Bob `1e8e9670`; Blackhat `048b062e`).
 
 No PHI, hostnames, ARNs, account IDs, or secrets in the plan, commits, or fixtures.
 
@@ -32,6 +32,19 @@ Mark's R2 combined (`3db7e9a0`) closed the round OK with fold-ins. LeBron folded
 - A refused, expired, reused, or mismatched token, including `updatedAt` drift: `isError`, no mutation, no `assistant.mcp` attempt, no R8 write-bucket charge. It does count toward the 60/hour attempt limit.
 - No agent undo or reactivate. No bulk deactivate. No web-app approval UI.
 - Soft-delete only by composing the existing `DELETE /:slug` routes. The handlers set `deactivatedAt` and write `LOCATION_TAG_DEACTIVATED`, `CONTACT_DEACTIVATED`, `VENDOR_DEACTIVATED`, `EQUIPMENT_DEACTIVATED`, `VENDOR_CONTRACT_DEACTIVATED`, or `OPS_LICENSE_DEACTIVATED`.
+
+## Plan R1 and where it lands
+
+LeBron combined R1 (`03fef021`), OK with fold-ins. No blockers. Round 2 re-checks only these items. Do not move the card to Build Plan Approved until Round 2 clears.
+
+- **Choice 1 — preview stays a read: accepted.** Matches R3/R7. Fold in **BH126P1-1** (D1/D2): a read-only grant gets "This connection cannot make changes." *before* any claim, so no token is burned; issue and claim also refuse a missing or non-positive grant id (with a test). A token minted on a read-only grant becomes spendable if that same grant is upgraded within 5 minutes — accepted (same user, explicit consent).
+- **Choice 2 — dependent after claim: amended (PM call; Mark may overrule).** Token stays spent, no R8 write-bucket charge, but the call **counts one slot toward the 60/hr attempt limit**, same as a refused or drifted token (Mark R2 #5 / **BH126P1-2**). Rule: any `deactivate_iwms_record` call that reaches the token claim counts toward 60/hr; R8 is charged only when the DELETE is composed. Lands in D3, D5, and AC6. Overrules the earlier "neither bucket" write-up.
+- **F1 (BH126P1-2 / choice 2):** D3 and D5 — dependent-after-claim charges one hour slot, no R8; AC6 names that.
+- **F2 (BH126P1-1):** D1/D2 — read-only refuse before claim; invalid grant id refused on issue and claim; test.
+- **F3 (AC5):** keep `updatedAt` drift explicit on hour-yes / R8-no; must not be implemented like a no-charge path.
+- **F4 (tool copy):** D8 — after any confirmation refusal, tell the assistant to run `preview_iwms_deactivation` again and re-confirm with the user (never retry the same token). After a dependents block, say the user can still deactivate it in the web app (R5).
+- **F5 (operator docs):** D8 / AC10 — also state the dependents block (the agent is narrower than Delete) and the human-only list (locations, operating units, practice profile).
+- **F6 (AC6 tests):** separate "dependent between preview and claim" from "dependent after claim" (both refuse; the hour charge applies only after claim).
 
 ## Decisions
 
@@ -58,7 +71,7 @@ A GET that is not 200 returns `isError` with `{ status, problem }` from the rout
 
 `deactivate_iwms_record` has `writes: true`, `audit: 'self'`, and `deferWriteCharge: true` (D5). `tools/list` includes it only when `authn.writeAllowed` is true, same filter as create and update.
 
-Plan review: preview stays a read, so a read-only grant can mint a token it cannot spend. Deactivate still requires `writeAllowed`. Left as-is for reviewers to confirm, or to require write on preview.
+**BH126P1-1 (plan R1).** Preview stays a read (choice 1 accepted). Deactivate still requires `writeAllowed`. Before any token claim, if `writeAllowed` is not true, return the existing "This connection cannot make changes." outcome — no claim, no hour charge, no R8, no attempt row. A unit/integration test covers a read-only grant calling `deactivate_iwms_record` with a valid-looking token and asserts no claim. A token minted on a read-only grant that is later upgraded on the same grant within 5 minutes is spendable (accepted).
 
 ### D2. Token store (D-token)
 
@@ -82,6 +95,8 @@ Columns:
 Index `(user_id, created_at)`. On issue, delete that user's rows with `expires_at` in the past. Leave unexpired rows, including claimed ones, so a second use inside 5 minutes is reuse and not a missing token.
 
 `AssistantDeactivateTokenStore` in `apps/api/src/services/assistant/assistantDeactivateToken.ts`, with `MemoryDeactivateToken` and `TypeOrmDeactivateToken`, wired beside `writeIdempotency` in [assistantRuntime.ts](apps/api/src/services/assistant/assistantRuntime.ts) and passed on `McpToolContext`. Add `grantId` to `McpToolContext`, taken from `principal.authn` when `method` is `assistant_bearer`.
+
+`issue` and `claim` both refuse when `grantId` is missing, not an integer, or not positive (`invalid_grant`). That refusal is the same tool `isError` body as other token refusals, with no row written on issue and no claim. A unit test covers it (**BH126P1-1**).
 
 `issue` inserts one row after a successful eligible preview. `claim` runs in one transaction:
 
@@ -112,9 +127,9 @@ Contact, blocked when any count is greater than 0:
 - `activeVendorCount`: `vendor.default_contact_id` AND `vendor.deactivated_at IS NULL`
 - `activeVendorContractCount`: `vendor_contract.contact_id` AND `vendor_contract.deactivated_at IS NULL`
 
-Preview runs this after a 200 GET and omits `confirmToken` when blocked. Deactivate runs it again on a fresh read after a successful claim and before any limiter charge. If a count is now greater than 0: `isError` `{ error: 'Active records still reference this one.' }`, token stays claimed, no hour charge, no R8 charge, no attempt row, no `DELETE`. The check is not inside the controller transaction. A row inserted after this read and before the composed `DELETE` can still be deactivated by the existing handler. That is the same gap as any check-then-compose. Do not fork the `remove` handlers.
+Preview runs this after a 200 GET and omits `confirmToken` when blocked. Deactivate runs it again on a fresh read after a successful claim and before the R8 write-bucket charge. If a count is now greater than 0 (**BH126P1-2 / plan R1 choice 2**): `isError` `{ error: 'Active records still reference this one.' }`, token stays claimed, **charge one hour attempt slot**, no R8 charge, no attempt row, no `DELETE`. If that hour `allow` returns false, the outcome is `rate_limited`. Rule: any `deactivate_iwms_record` call that reaches the token claim counts toward 60/hr; R8 is charged only when the `DELETE` is composed. The check is not inside the controller transaction. A row inserted after this read and before the composed `DELETE` can still be deactivated by the existing handler. That is the same gap as any check-then-compose. Do not fork the `remove` handlers.
 
-Plan review: a dependent that appears after the claim spends the token and charges neither the hour bucket nor an R8 write bucket. The card does not say which buckets this case uses. LeBron's fold-in 5 covers refused, expired, and reused tokens only. This follows "charge the hour slot just before the DELETE". It is not an omission.
+A dependent that appears **between preview and claim** (claim still succeeds on the token bindings, then the post-claim re-check blocks) is the after-claim path above. A dependent already present at preview never issues a token, so deactivate never reaches claim for that case.
 
 ### D4. Allowlist (D-allowlist)
 
@@ -157,11 +172,12 @@ Wire `getAssistantMcpDeactivatePerHour` like `getAssistantMcpWritePerDay`: catal
 
 Charge points. The route's existing `chargeMcpWrite` runs before the tool for `writes: true`. A bad token must not pay that R8 charge, so `deferWriteCharge: true` skips it. The tool charges:
 
-1. Token refusal (D2): charge the hour bucket only. If that `allow` returns false, the outcome is `rate_limited`. Otherwise `isError`. No R8. No attempt row.
-2. Dependent block (D3): charge nothing.
-3. Claim succeeded and dependents are clear: charge the hour bucket, then `chargeMcpWrite` (minute, then day). If either returns false, `rate_limited`. Then call `runIwmsWrite`, which writes the attempt row and composes the `DELETE`. A 404 from that `DELETE` has already used the hour slot and one R8 write slot.
+1. Token refusal (D2), including missing, expired, reused, mismatched, drift (`updatedAt` changed), and `invalid_grant`: charge the hour bucket only. If that `allow` returns false, the outcome is `rate_limited`. Otherwise `isError`. No R8. No attempt row. **AC5 keeps `updatedAt` drift on this hour-yes / R8-no path** (plan R1 F3); do not implement drift like a no-charge path.
+2. Dependent block after a successful claim (D3 / **BH126P1-2**): charge the hour bucket only (same as point 1). No R8. No attempt row. No `DELETE`.
+3. Read-only / `writeAllowed !== true` before claim (**BH126P1-1**): no claim, no hour charge, no R8. Existing "This connection cannot make changes."
+4. Claim succeeded and dependents are clear: charge the hour bucket, then `chargeMcpWrite` (minute, then day). If either returns false, `rate_limited`. Then call `runIwmsWrite`, which writes the attempt row and composes the `DELETE`. A 404 from that `DELETE` has already used the hour slot and one R8 write slot.
 
-Over the limit, the new outcome `kind: 'rate_limited'` becomes JSON-RPC `-32000` with the existing message `Rate limit exceeded`. No `assistant.mcp` row. A preview never charges either bucket. Invalid root input, and `writeAllowed !== true`, return before any charge. The first is `invalid`. The second is the existing "This connection cannot make changes."
+Over the limit, the new outcome `kind: 'rate_limited'` becomes JSON-RPC `-32000` with the existing message `Rate limit exceeded`. No `assistant.mcp` row. A preview never charges either bucket. Invalid root input returns before any charge (`invalid`).
 
 `runIwmsWrite` stays the audit-before-write path. Extend it for `writeOp: 'deactivate'` and `method: 'DELETE'`. Do not duplicate it. A 204 becomes `{ body: null }`, `isError: false`, the same envelope as other writes.
 
@@ -187,7 +203,9 @@ Constants in `apps/api/src/mcp/iwmsDeactivateCopy.ts`, copied from the card, not
 
 `PREVIEW_IWMS_DEACTIVATION_DESCRIPTION` also tells the assistant to show the user the summary, including what is permanently removed, and to get the user's go-ahead before `deactivate_iwms_record`. `DEACTIVATE_IWMS_RECORD_DESCRIPTION` says the call needs the preview's `confirmToken`, that the token lasts 5 minutes and works once, and that a batch can deactivate one record.
 
-Operator docs [assistant-mcp-architecture.md](docs/assistant-mcp-architecture.md) and [assistant-mcp-operations.md](docs/assistant-mcp-operations.md): ten tools, the six `DELETE` routes, composed-only, deactivated rather than deleted, tag assignments gone for good, no undo through the agent, the hour setting, and no `practiceSlug`. Then `pnpm updocs`. The tool count in the operations doc is eight today.
+**Plan R1 F4 — tool copy.** Both descriptions (or the deactivate error guidance composed into the deactivate description) also say: after any confirmation refusal (missing, expired, reused, mismatched, drift, or invalid grant), run `preview_iwms_deactivation` again and re-confirm with the user — never retry the same token. After a dependents block, say the user can still deactivate that record in the web app (R5; the agent is narrower than Delete).
+
+Operator docs [assistant-mcp-architecture.md](docs/assistant-mcp-architecture.md) and [assistant-mcp-operations.md](docs/assistant-mcp-operations.md): ten tools, the six `DELETE` routes, composed-only, deactivated rather than deleted, tag assignments gone for good, no undo through the agent, the hour setting, and no `practiceSlug`. **Plan R1 F5:** also state the dependents block (the agent cannot retire a vendor or contact that active records still reference; narrower than the web Delete button) and the human-only list (locations, operating units, practice profile — never via the agent). Then `pnpm updocs`. The tool count in the operations doc is eight today.
 
 ### D9. Coverage (D-coverage)
 
@@ -207,7 +225,7 @@ flowchart LR
   one -->|deactivate| claim["atomic claim"]
   claim -->|refused| hourOnly["hour slot, no R8, no attempt"]
   claim -->|claimed| recheck["dependent re-check"]
-  recheck -->|blocked| blocked["isError, token spent, no charge"]
+  recheck -->|blocked| blocked["isError, token spent, hour slot, no R8"]
   recheck -->|clear| slots["hour slot then R8 buckets"]
   slots --> attempt["assistant.mcp attempt"]
   attempt --> del["composed DELETE"]
@@ -237,13 +255,16 @@ File: `tests/integration/assistant/assistantIwmsDeactivate.test.ts`, unless a ca
 - **AC2.** `AC2 reports the location tag assignment count and clears those rows`. Preview `assignedLocationCount` matches `location_tag_assignment`. After deactivate those rows are gone and the `LOCATION_TAG_DEACTIVATED` details include that `clearedAssignmentCount`.
 - **AC3.** `AC3 refuses a bad confirm token without an attempt row` covers no token, a made-up token, an expired token, a token used once, a token for a different slug, resource, user, or grant, and a token after `updatedAt` changes. Each is `isError`, no `assistant.mcp` attempt, and the row is unchanged. `AC3 lets exactly one of two concurrent calls deactivate` uses one token.
 - **AC4.** `AC4 deactivates at most one record in one POST`. Two `deactivate_iwms_record` calls in one batch. One record at most changes. The extra call is `isError` and does not claim a token.
-- **AC5.** `AC5 returns -32000 on the 61st deactivation in an hour` uses the real window at the integration tier and changes nothing on the 61st. Unit tests in `mcpRateCharge` / `assistantLimiter` / `PlatformSettingsService`: the window is injected, 0 allows another deactivation, a stored value above 60 clamps to 60, and a negative or non-numeric value refuses the first. `AC5 uses no hour slot for a 404 preview`. `AC5 counts a refused token toward the hour limit and not the write buckets` covers expired, reused, and mismatched, including `updatedAt` drift.
-- **AC6.** `AC6 returns counts and no token when dependents are active` for a vendor with an active contract and a contact referenced by each D3 type. Nothing changes. `AC6 refuses deactivate when a dependent appears after preview`. `AC6 deactivates a vendor and a contact that have no active dependents`.
+- **AC5.** `AC5 returns -32000 on the 61st deactivation in an hour` uses the real window at the integration tier and changes nothing on the 61st. Unit tests in `mcpRateCharge` / `assistantLimiter` / `PlatformSettingsService`: the window is injected, 0 allows another deactivation, a stored value above 60 clamps to 60, and a negative or non-numeric value refuses the first. `AC5 uses no hour slot for a 404 preview`. `AC5 counts a refused token toward the hour limit and not the write buckets` covers expired, reused, mismatched, and **`updatedAt` drift explicitly on the hour-yes / R8-no path** (plan R1 F3; same charge as other token refusals, never the dependent no-R8-success path).
+- **AC6.** `AC6 returns counts and no token when dependents are active` for a vendor with an active contract and a contact referenced by each D3 type. Nothing changes; no hour slot; no token issued.
+  - `AC6 refuses when a dependent appears between preview and claim` (plan R1 F6): preview issued a token; before deactivate, an active dependent is added; claim may still succeed on bindings, then the post-claim re-check blocks → `isError`, token claimed, **one hour slot**, no R8, no attempt row, row unchanged (**BH126P1-2**).
+  - `AC6 refuses when a dependent appears after claim` is the same post-claim path (named separately so builders do not collapse it with "dependent already present at preview").
+  - `AC6 deactivates a vendor and a contact that have no active dependents`.
 - **AC7.** `AC7 matches the web app denial and rejects practiceSlug`. Missing write feature, a portfolio `org_user` on a member practice's record, and a unit-scoped user on contacts and vendors get the web app's denial. A member practice's contact or vendor slug is 404. Root `practiceSlug` is `invalid`, with no composed call and no `assistant.mcp` row.
 - **AC8.** `AC8 keeps human-only deletes off MCP and direct Bearer`. `DELETE /api/locations/:slug`, `DELETE /api/operating-units/:slug`, `DELETE /api/org-profile`, `DELETE /api/documents/:slug`, and every `/api/org-relationships` and `/api/external-credentials` route. Unreachable via MCP. Direct Bearer is 401 with no assistant row.
 - **AC11.** `AC11 keeps the six deletes composed-only`. Direct Bearer on contact, vendor, vendor contract, equipment, ops license, and location tag is 401 with no assistant row. Every other IWMS `DELETE` stays unreachable via MCP and direct Bearer. The method union includes `DELETE` and `isAssistantBearerWriteRoute` is false when `composed` is false.
 - **AC9.** `AC9 writes attempt then entity then result for each resource`. Order is attempt, then the `*_DEACTIVATED` row with `details.assistant`, then result. `AC9 writes no assistant row for preview`.
-- **AC10.** `AC10 documents deactivation and lists the new files for the branch gate`. Docs say deactivated rather than deleted, tag assignments are gone for good, and there is no undo through the agent. New assistant files are on `assistantCoverageFiles.ts`. The 90% per-file branch gate passes. Unit test `descriptions contain the card warning sentences` in `iwmsDeactivateCopy.test.ts`.
+- **AC10.** `AC10 documents deactivation and lists the new files for the branch gate`. Docs say deactivated rather than deleted, tag assignments are gone for good, there is no undo through the agent, the dependents block (narrower than Delete), and the human-only list (locations, operating units, practice profile). New assistant files are on `assistantCoverageFiles.ts`. The 90% per-file branch gate passes. Unit test `descriptions contain the card warning sentences` in `iwmsDeactivateCopy.test.ts`.
 
 ## Files
 
