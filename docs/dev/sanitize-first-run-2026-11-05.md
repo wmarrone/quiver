@@ -18,7 +18,7 @@ Each check names the CloudTrail event id that shows it.
 1. **Denied production write.** An attempt to modify a production cluster with the sanitize task role was refused. Event id: \_\_\_\_
 2. **One `GetObject`.** The operator downloaded one pack object through `fetch`. Event id: \_\_\_\_
 3. **One `PutObject`.** The task wrote one pack object with the central key. Event id: \_\_\_\_
-4. **Probe.** Run id: 20261105-cd264870. The audit log has no `run.start` line. `run.final` outcome is `failed` and teardown is `none`.
+4. **Probe.** Run id: 20261105-cd264870. The audit log has no `run.start` line. `run.final` outcome is `failed` and teardown is `none`. A later probe, 20261105-4f72a4e0, wrote `run.start` and then `run.final` with outcome `failed` and teardown `ok`. No clone was left.
 
 ## Evidence trail (BH121-3)
 
