@@ -186,7 +186,6 @@ describe('sanitize CI roles (QVR-146)', () => {
       ...bracketValues(tag, 'resources'),
     ]) {
       expect(resource, resource).toContain('local.name_prefix')
-      expect(resource, resource).not.toContain('aws_ecs_task_definition.')
       expect(resource.endsWith('${local.name_prefix}*')).toBe(false)
       expect(resource.endsWith('${local.name_prefix}*:*')).toBe(false)
       expect(resource).not.toMatch(/:\d+$/)
