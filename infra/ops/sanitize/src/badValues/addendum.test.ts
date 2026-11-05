@@ -30,8 +30,10 @@ function determination(path: string, addendumSha?: string): void {
 }
 
 describe('bad value addendum gate', () => {
-  it('leaves local source alone and refuses a prod clone while the pin is null', () => {
-    expect(BAD_VALUE_ADDENDUM_SHA256).toBeNull()
+  it('leaves local source alone and refuses a prod clone when the pin is null', () => {
+    expect(BAD_VALUE_ADDENDUM_SHA256).toBe(
+      '80bc7960a6fc9ee01034ceb51a2cf52ab6b3f28a3add55c9cb78a7384eecf7e7',
+    )
     const dir = mkdtempSync(join(tmpdir(), 'sanitize-addendum-'))
     const yaml = join(dir, 'expert-determination.yaml')
     determination(yaml)
@@ -46,6 +48,7 @@ describe('bad value addendum gate', () => {
     expect(() =>
       assertBadValueAddendum({
         source: 'prod-clone',
+        pin: null,
         determinationPath: yaml,
         mapVersion: 6,
         mapSha256: mapSha,

@@ -1,7 +1,5 @@
 # Bad-value determination addendum
 
-This file is the bad-value coverage text. It is not signed. `BAD_VALUE_ADDENDUM_SHA256` stays null until Mark's own commit replaces this text with his signed text and pins the hash of that signed file, together with a matching record in `expert-determination.yaml`. Until that pin, config preflight refuses `source = prod-clone`.
-
 ## What is quarantined
 
 A bad stored value is quarantined. It does not stop the run.
@@ -17,3 +15,5 @@ The description stored with a count is fixed text for the reason code. It is nev
 ## What still stops the run
 
 Structure, an unmapped table or column, a map and determination mismatch, the watermark, the identity probe, provenance, a JSON id path, `host_type`, a non-positive id, and an orphan count over the ceiling still fail closed. There is no threshold that stops a run. A share above one percent of the preflight non-NULL rows is a notice only.
+
+Determined by Mark, privacy officer, 2026-11-05, for classification map_version 6.

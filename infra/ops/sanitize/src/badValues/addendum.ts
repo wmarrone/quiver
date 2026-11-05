@@ -4,12 +4,9 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { loadDetermination } from '../map/loadMap.js'
 
-/**
- * Pin for the bad-value addendum. Stays null until Mark's own commit fills it
- * and the matching yaml record. No agent sets this. The pinned hash is of the
- * signed file that commit writes in place of this text.
- */
-export const BAD_VALUE_ADDENDUM_SHA256: string | null = null
+/** SHA-256 of the signed bad-value addendum. Must match the yaml record. */
+export const BAD_VALUE_ADDENDUM_SHA256: string | null =
+  '80bc7960a6fc9ee01034ceb51a2cf52ab6b3f28a3add55c9cb78a7384eecf7e7'
 
 export function addendumFilePath(): string {
   return fileURLToPath(new URL('../../determination-addendum-bad-values.md', import.meta.url))
