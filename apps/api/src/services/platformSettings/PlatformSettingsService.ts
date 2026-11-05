@@ -148,6 +148,8 @@ function readEnvOverride(key: PlatformSettingKey): ScalarValue | BullseyeDefault
       return readNonNegativeLimitEnv('PLATFORM_ASSISTANT_MCP_WRITE_PER_MINUTE')
     case 'platform.assistant_mcp_write_per_day':
       return readNonNegativeLimitEnv('PLATFORM_ASSISTANT_MCP_WRITE_PER_DAY')
+    case 'platform.assistant_mcp_deactivate_per_hour':
+      return readNonNegativeLimitEnv('PLATFORM_ASSISTANT_MCP_DEACTIVATE_PER_HOUR')
     case 'platform.assistant_mcp_user_per_minute':
       return readNonNegativeLimitEnv('PLATFORM_ASSISTANT_MCP_USER_PER_MINUTE')
     case 'platform.assistant_mcp_ip_per_minute':
@@ -195,6 +197,7 @@ function payloadToFlat(
     'platform.assistant_mcp_write': payload.platform.assistantMcpWrite,
     'platform.assistant_mcp_write_per_minute': payload.platform.assistantMcpWritePerMinute,
     'platform.assistant_mcp_write_per_day': payload.platform.assistantMcpWritePerDay,
+    'platform.assistant_mcp_deactivate_per_hour': payload.platform.assistantMcpDeactivatePerHour,
     'platform.assistant_mcp_user_per_minute': payload.platform.assistantMcpUserPerMinute,
     'platform.assistant_mcp_ip_per_minute': payload.platform.assistantMcpIpPerMinute,
   }
@@ -244,6 +247,7 @@ function flatToPayload(
       assistantMcpWrite: values['platform.assistant_mcp_write'] === true,
       assistantMcpWritePerMinute: Number(values['platform.assistant_mcp_write_per_minute']),
       assistantMcpWritePerDay: Number(values['platform.assistant_mcp_write_per_day']),
+      assistantMcpDeactivatePerHour: Number(values['platform.assistant_mcp_deactivate_per_hour']),
       assistantMcpUserPerMinute: Number(values['platform.assistant_mcp_user_per_minute']),
       assistantMcpIpPerMinute: Number(values['platform.assistant_mcp_ip_per_minute']),
     },
@@ -314,6 +318,13 @@ export class PlatformSettingsService {
     return this.readLimitSetting(
       'platform.assistant_mcp_write_per_day',
       'PLATFORM_ASSISTANT_MCP_WRITE_PER_DAY',
+    )
+  }
+
+  async getAssistantMcpDeactivatePerHour(): Promise<number | 'invalid'> {
+    return this.readLimitSetting(
+      'platform.assistant_mcp_deactivate_per_hour',
+      'PLATFORM_ASSISTANT_MCP_DEACTIVATE_PER_HOUR',
     )
   }
 

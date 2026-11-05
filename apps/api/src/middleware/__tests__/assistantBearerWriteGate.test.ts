@@ -152,6 +152,7 @@ describe('assistant write gate', () => {
     for (const req of [
       composed('POST', '/location-tags'),
       composed('PATCH', '/location-tags/abc123'),
+      composed('DELETE', '/location-tags/abc123'),
       composed('PUT', '/operating-units/abc123/members'),
       composed('PATCH', '/org-profile'),
     ]) {
@@ -181,7 +182,6 @@ describe('assistant write gate', () => {
 
   it('refuses at the allowlist gate for PUT, DELETE, an unlisted route and a never-agent route', async () => {
     await expectRefused(composed('PUT', '/location-tags/abc123'), 'allowlist')
-    await expectRefused(composed('DELETE', '/location-tags/abc123'), 'allowlist')
     await expectRefused(composed('POST', '/documents'), 'allowlist')
     await expectRefused(composed('PUT', '/operating-units/abc123'), 'allowlist')
     await expectRefused(composed('PUT', '/operating-units/abc123/members/extra'), 'allowlist')

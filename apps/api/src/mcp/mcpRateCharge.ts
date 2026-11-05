@@ -1,5 +1,7 @@
 import {
   ASSISTANT_CALL_CEILING,
+  ASSISTANT_DEACTIVATE_HOUR_CEILING,
+  ASSISTANT_DEACTIVATE_HOUR_WINDOW_MS,
   ASSISTANT_MCP_USER_PER_MINUTE,
   ASSISTANT_WRITE_DAY_WINDOW_MS,
   assistantLimit,
@@ -80,4 +82,32 @@ export async function chargeMcpWrite(
   const minute = await limiter.allow(`user:mcp-write:min:${userId}`, perMinute)
   if (!minute) return false
   return limiter.allow(`user:mcp-write:day:${userId}`, perDay, ASSISTANT_WRITE_DAY_WINDOW_MS)
+}
+
+/** Hour ceiling for deactivation attempts. It does not go through `assistantLimit`. */
+export async function resolvedDeactivateHourMax(
+  read: (() => Promise<number | 'invalid'>) | undefined,
+): Promise<number> {
+  let raw: number | 'invalid' = ASSISTANT_DEACTIVATE_HOUR_CEILING
+  if (read != null) {
+    try {
+      raw = await read()
+    } catch {
+      raw = 'invalid'
+    }
+  }
+  return assistantLimitMax(raw, ASSISTANT_DEACTIVATE_HOUR_CEILING)
+}
+
+/** One deactivation attempt. A max of 0 does not count. A refusal fails closed. */
+export async function chargeDeactivateHour(
+  limiter: AssistantLimiter,
+  userId: number,
+  max: number,
+): Promise<boolean> {
+  return limiter.allow(
+    `user:mcp-deactivate:hour:${userId}`,
+    max,
+    ASSISTANT_DEACTIVATE_HOUR_WINDOW_MS,
+  )
 }

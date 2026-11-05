@@ -1,6 +1,7 @@
 import { Router } from 'express'
 import type { Request, Response } from 'express'
 import type { IncomingMessage, ServerResponse } from 'node:http'
+import type { DataSource } from 'typeorm'
 import { z } from 'zod'
 import { getApiPublicBaseUrl, getAssistantOauthRedirectAllowlist } from '../config/env'
 import type { AssistantBearerAuthenticator } from '../middleware/assistantBearer'
@@ -9,6 +10,7 @@ import {
   chargeMcpPost,
   chargeMcpWrite,
   resolvedCallMax,
+  resolvedDeactivateHourMax,
   resolvedWriteMaxes,
 } from '../mcp/mcpRateCharge'
 import {
@@ -16,12 +18,16 @@ import {
   assistantProtectedResourceMetadata,
 } from '../mcp/assistantMcpMetadata'
 import { mcpToolListEntry } from '../mcp/mcpToolList'
-import {
-  mcpAuditDetailFields,
-  type McpAuditDetails,
-  type McpToolAuditLog,
-} from '../mcp/mcpToolContract'
+import { mcpAuditDetailFields, type McpAuditDetails } from '../mcp/mcpToolContract'
 import { toolResult } from '../mcp/mcpToolResult'
+import {
+  EXTRA_DEACTIVATE_BODY,
+  assistantGrantId,
+  deactivatePostDecision,
+  toolAuditLog,
+  writeAllowed,
+  type DeactivatePostState,
+} from '../mcp/mcpDeactivatePost'
 import {
   CROSS_ORG_DENIED_TOOL_BODY,
   findMcpTool,
@@ -69,6 +75,8 @@ export type AssistantMcpDeps = {
   writePerDay?: () => Promise<number | 'invalid'>
   writeIdempotency?: AssistantWriteIdempotencyStore
   deactivateTokens?: AssistantDeactivateTokenStore
+  deactivatePerHour?: () => Promise<number | 'invalid'>
+  dataSource?: DataSource
 }
 
 function originAllowed(req: Request): boolean {
@@ -236,39 +244,6 @@ async function recordToolAudit(
   )
 }
 
-/** `assistant.mcp` rows a self-audited tool writes on this outer request. Home org only. */
-function toolAuditLog(req: Request): McpToolAuditLog | undefined {
-  const principal = req.principal!
-  const authn = principal.authn
-  if (authn?.method !== 'assistant_bearer') return undefined
-  return (details) =>
-    req.audit!.log(
-      {
-        action: 'assistant.mcp',
-        resourceType: 'assistant_oauth_grant',
-        resourceId: authn.grantId,
-        details: {
-          ...details,
-          authMethod: 'oauth_bearer_assistant',
-          oauthClientId: authn.oauthClientId,
-          grantSlug: authn.grantSlug,
-          effectiveOrgSlug: principal.homeOrgSlug,
-        },
-      },
-      principal,
-    )
-}
-
-function writeAllowed(req: Request): boolean {
-  const authn = req.principal?.authn
-  return authn?.method === 'assistant_bearer' && authn.writeAllowed === true
-}
-
-function assistantGrantId(req: Request): number | undefined {
-  const authn = req.principal?.authn
-  return authn?.method === 'assistant_bearer' ? authn.grantId : undefined
-}
-
 async function finishTool(
   req: Request,
   id: string | number | null,
@@ -277,6 +252,9 @@ async function finishTool(
 ): Promise<RpcOutcome> {
   const toolName = tool.name
   if (outcome.kind === 'unauthorized') return { kind: 'unauthorized' }
+  if (outcome.kind === 'rate_limited') {
+    return { kind: 'reply', body: rpcError(id, -32000, RATE_LIMIT_MESSAGE) }
+  }
   if (outcome.kind === 'result') {
     return { kind: 'reply', body: toolResult(id, outcome.body, outcome.isError) }
   }
@@ -307,6 +285,7 @@ async function handleMessage(
   req: Request,
   message: RpcRequest,
   tool: McpTool | null,
+  caps: { hour: number; perMinute: number; perDay: number },
 ): Promise<RpcOutcome> {
   const id = requestId(message)
   if (message.method === 'initialize') {
@@ -362,8 +341,13 @@ async function handleMessage(
       writeAllowed: writeAllowed(req),
       homeUserId: req.principal?.homeUserId,
       grantId: assistantGrantId(req),
+      limiter: deps.limiter,
+      deactivateHourMax: caps.hour,
+      writePerMinute: caps.perMinute,
+      writePerDay: caps.perDay,
       ...(deps.writeIdempotency != null ? { writeIdempotency: deps.writeIdempotency } : {}),
       ...(deps.deactivateTokens != null ? { deactivateTokens: deps.deactivateTokens } : {}),
+      ...(deps.dataSource != null ? { dataSource: deps.dataSource } : {}),
       ...(tool.audit === 'self' ? { audit: toolAuditLog(req) } : {}),
     })
   } catch {
@@ -432,6 +416,8 @@ export function createAssistantMcpRouter(deps: AssistantMcpDeps): Router {
     }
     const grantedKnown = new Set(knownIndexes.slice(0, granted))
     const writeMax = await resolvedWriteMaxes(deps.writePerMinute, deps.writePerDay)
+    const hourMax = await resolvedDeactivateHourMax(deps.deactivatePerHour)
+    const deactivateState: DeactivatePostState = { used: false }
     if (!Array.isArray(body) && prepared[0]?.kind === 'notification') {
       res.status(202).end()
       return
@@ -448,7 +434,12 @@ export function createAssistantMcpRouter(deps: AssistantMcpDeps): Router {
         responses.push(rpcError(requestId(entry.message), -32000, RATE_LIMIT_MESSAGE))
         continue
       }
-      if (entry.tool?.writes === true) {
+      const decision = deactivatePostDecision(deactivateState, entry.tool)
+      if (decision === 'extra') {
+        responses.push(toolResult(requestId(entry.message), EXTRA_DEACTIVATE_BODY, true))
+        continue
+      }
+      if (decision === 'charge') {
         const allowed = await chargeMcpWrite(
           deps.limiter,
           userId,
@@ -460,7 +451,11 @@ export function createAssistantMcpRouter(deps: AssistantMcpDeps): Router {
           continue
         }
       }
-      const result = await handleMessage(deps, req, entry.message, entry.tool)
+      const result = await handleMessage(deps, req, entry.message, entry.tool, {
+        hour: hourMax,
+        perMinute: writeMax.perMinute,
+        perDay: writeMax.perDay,
+      })
       if (result.kind === 'unauthorized') {
         wwwAuthenticate(res)
         sendProblem(res, 401, PROBLEM_TYPES.authRequired, 'Authentication required')

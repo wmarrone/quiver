@@ -1,7 +1,9 @@
 import type { IncomingMessage, ServerResponse } from 'node:http'
+import type { DataSource } from 'typeorm'
 import type { z } from 'zod'
-import type { AssistantWriteIdempotencyStore } from '../services/assistant/assistantWriteIdempotency'
+import type { AssistantLimiter } from '../services/assistant/assistantLimiter'
 import type { AssistantDeactivateTokenStore } from '../services/assistant/assistantDeactivateToken'
+import type { AssistantWriteIdempotencyStore } from '../services/assistant/assistantWriteIdempotency'
 import type { Principal } from '../types/principal'
 
 type Handle = (req: IncomingMessage, res: ServerResponse, next?: (err?: unknown) => void) => void
@@ -27,6 +29,12 @@ export type McpToolContext = {
   grantId?: number
   writeIdempotency?: AssistantWriteIdempotencyStore
   deactivateTokens?: AssistantDeactivateTokenStore
+  dataSource?: DataSource
+  limiter?: AssistantLimiter
+  /** Already resolved. 0 means no hourly cap. Negative refuses the attempt. */
+  deactivateHourMax?: number
+  writePerMinute?: number
+  writePerDay?: number
 }
 
 /** Path after the method in an allowlisted route, such as `GET /api/org-profile`. */
@@ -65,6 +73,8 @@ export type McpToolOutcome =
   | { kind: 'ok'; body: unknown; principal: Principal; audit?: McpAuditDetails }
   /** A self-audited tool's finished result. The router writes no row for it. */
   | { kind: 'result'; body: unknown; isError: boolean }
+  /** Over a limit. The router returns JSON-RPC -32000 and writes no row. */
+  | { kind: 'rate_limited' }
 
 export type McpTool = {
   name: string
@@ -77,6 +87,8 @@ export type McpTool = {
   audit?: 'self'
   /** Hidden from `tools/list` and refused unless the live grant may write. */
   writes?: boolean
+  /** The tool charges write buckets itself, after its own checks. */
+  deferWriteCharge?: boolean
 }
 
 export const CROSS_ORG_DENIED_TOOL_BODY = {

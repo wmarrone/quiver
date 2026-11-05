@@ -224,7 +224,6 @@ describeDb('integration: assistant write gate', () => {
 
     for (const [method, path] of [
       ['PUT', `/api/location-tags/${tagSlug}`],
-      ['DELETE', `/api/location-tags/${tagSlug}`],
       ['POST', '/api/me/assistant-grant/scope'],
       ['PUT', `/api/operating-units/${tagSlug}`],
       ['PUT', `/api/operating-units/${tagSlug}/members/extra`],

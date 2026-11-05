@@ -28,6 +28,7 @@ function clearSunoEnv(): void {
   delete process.env.PLATFORM_ASSISTANT_MCP_WRITE
   delete process.env.PLATFORM_ASSISTANT_MCP_WRITE_PER_MINUTE
   delete process.env.PLATFORM_ASSISTANT_MCP_WRITE_PER_DAY
+  delete process.env.PLATFORM_ASSISTANT_MCP_DEACTIVATE_PER_HOUR
   delete process.env.PLATFORM_ASSISTANT_MCP_USER_PER_MINUTE
   delete process.env.PLATFORM_ASSISTANT_MCP_IP_PER_MINUTE
   resetJsonEnvOverrideForTests()
@@ -266,6 +267,7 @@ describe('PlatformSettingsService', () => {
         assistantMcpWrite: false,
         assistantMcpWritePerMinute: 300,
         assistantMcpWritePerDay: 0,
+        assistantMcpDeactivatePerHour: 60,
         assistantMcpUserPerMinute: 300,
         assistantMcpIpPerMinute: 300,
       },
@@ -284,6 +286,7 @@ describe('PlatformSettingsService', () => {
       'noahEs.subscriptionCheckIntervalMinutes',
       'noahEs.webhookMaxPerConnectionHour',
       'platform.assistant_mcp',
+      'platform.assistant_mcp_deactivate_per_hour',
       'platform.assistant_mcp_ip_per_minute',
       'platform.assistant_mcp_user_per_minute',
       'platform.assistant_mcp_write',
@@ -340,6 +343,7 @@ describe('PlatformSettingsService', () => {
         assistantMcpWrite: false,
         assistantMcpWritePerMinute: 300,
         assistantMcpWritePerDay: 0,
+        assistantMcpDeactivatePerHour: 60,
         assistantMcpUserPerMinute: 300,
         assistantMcpIpPerMinute: 300,
       },
@@ -410,6 +414,7 @@ describe('PlatformSettingsService', () => {
       assistantMcpWrite: false,
       assistantMcpWritePerMinute: 300,
       assistantMcpWritePerDay: 0,
+      assistantMcpDeactivatePerHour: 60,
       assistantMcpUserPerMinute: 300,
       assistantMcpIpPerMinute: 300,
     },
@@ -602,6 +607,7 @@ describe('PlatformSettingsService', () => {
         assistantMcpWrite: false,
         assistantMcpWritePerMinute: 300,
         assistantMcpWritePerDay: 0,
+        assistantMcpDeactivatePerHour: 60,
         assistantMcpUserPerMinute: 300,
         assistantMcpIpPerMinute: 300,
       },
@@ -643,6 +649,7 @@ describe('PlatformSettingsService', () => {
         assistantMcpWrite: false,
         assistantMcpWritePerMinute: 300,
         assistantMcpWritePerDay: 0,
+        assistantMcpDeactivatePerHour: 60,
         assistantMcpUserPerMinute: 300,
         assistantMcpIpPerMinute: 300,
       },
@@ -659,5 +666,27 @@ describe('PlatformSettingsService', () => {
       before: { invalid: true, reason: 'schema' },
       after: fallbackChart,
     })
+  })
+
+  it('reads deactivations per hour from env, then the stored row, then 60', async () => {
+    const stored = {
+      getRepository: () => ({
+        findOne: async () => ({ valueJson: 61 }),
+      }),
+    } as unknown as DataSource
+    const svc = new PlatformSettingsService(stored)
+    process.env.PLATFORM_ASSISTANT_MCP_DEACTIVATE_PER_HOUR = '12'
+    await expect(svc.getAssistantMcpDeactivatePerHour()).resolves.toBe(12)
+    delete process.env.PLATFORM_ASSISTANT_MCP_DEACTIVATE_PER_HOUR
+    await expect(svc.getAssistantMcpDeactivatePerHour()).resolves.toBe(61)
+    const catalog = new PlatformSettingsService({
+      getRepository: () => ({ findOne: async () => null }),
+    } as unknown as DataSource)
+    await expect(catalog.getAssistantMcpDeactivatePerHour()).resolves.toBe(60)
+    process.env.PLATFORM_ASSISTANT_MCP_DEACTIVATE_PER_HOUR = 'nope'
+    await expect(catalog.getAssistantMcpDeactivatePerHour()).resolves.toBe('invalid')
+    process.env.PLATFORM_ASSISTANT_MCP_DEACTIVATE_PER_HOUR = '-3'
+    await expect(catalog.getAssistantMcpDeactivatePerHour()).resolves.toBe(-3)
+    delete process.env.PLATFORM_ASSISTANT_MCP_DEACTIVATE_PER_HOUR
   })
 })

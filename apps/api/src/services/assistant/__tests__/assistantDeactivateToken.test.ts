@@ -71,6 +71,9 @@ describe('updatedAtIsoFromDb', () => {
     expect(updatedAtIsoFromDb(new Date(UPDATED))).toBe(UPDATED)
     expect(updatedAtIsoFromDb('2026-11-05 12:00:00.000')).toBe(UPDATED)
     expect(updatedAtIsoFromDb(null)).toBeNull()
+    expect(updatedAtIsoFromDb('')).toBeNull()
+    expect(updatedAtIsoFromDb(1)).toBeNull()
+    expect(updatedAtIsoFromDb('not-a-date')).toBeNull()
   })
 })
 

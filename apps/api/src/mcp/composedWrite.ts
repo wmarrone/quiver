@@ -2,15 +2,15 @@ import { dispatchComposed, type ComposedGetResult, type Handle } from './compose
 import { createComposedRequest } from './composeRequest'
 
 /**
- * One composed POST, PATCH, or PUT inside the API process. Never sends
- * `X-Org-Context`: writes run as the user's home org. The body is JSON the
- * caller has already validated and capped.
+ * One composed POST, PATCH, PUT, or DELETE inside the API process. Never sends
+ * `X-Org-Context`: writes run as the user's home org. DELETE sends no body.
+ * Any other body is JSON the caller has already validated and capped.
  */
 export async function composedWrite(options: {
   handle: Handle
-  method: 'POST' | 'PATCH' | 'PUT'
+  method: 'POST' | 'PATCH' | 'PUT' | 'DELETE'
   path: string
-  body: string
+  body?: string
   mcpCallId: string
   authorization: string
   remoteAddress: string
@@ -19,7 +19,7 @@ export async function composedWrite(options: {
   const composed = createComposedRequest({
     url: options.path,
     method: options.method,
-    body: options.body,
+    ...(options.body != null ? { body: options.body } : {}),
     mcpCallId: options.mcpCallId,
     authorization: options.authorization,
     remoteAddress: options.remoteAddress,

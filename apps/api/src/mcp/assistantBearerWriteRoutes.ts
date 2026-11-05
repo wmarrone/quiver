@@ -2,7 +2,7 @@ import type { Request } from 'express'
 import { assistantBearerRouteKey } from './assistantBearerRoutes'
 
 export type AssistantBearerWriteRoute = {
-  method: 'POST' | 'PATCH' | 'PUT'
+  method: 'POST' | 'PATCH' | 'PUT' | 'DELETE'
   path: string
   /**
    * True when the route is `<path>/<slug>` with the QVR-123 slug rule.
@@ -35,6 +35,12 @@ export const ASSISTANT_BEARER_WRITE_ROUTES: readonly AssistantBearerWriteRoute[]
   { method: 'PATCH', path: '/api/ops-licenses', slug: true },
   { method: 'PATCH', path: '/api/org-profile', slug: false },
   { method: 'PUT', path: '/api/operating-units', slug: true, suffix: 'members' },
+  { method: 'DELETE', path: '/api/location-tags', slug: true },
+  { method: 'DELETE', path: '/api/contacts', slug: true },
+  { method: 'DELETE', path: '/api/vendors', slug: true },
+  { method: 'DELETE', path: '/api/equipment', slug: true },
+  { method: 'DELETE', path: '/api/vendor-contracts', slug: true },
+  { method: 'DELETE', path: '/api/ops-licenses', slug: true },
 ]
 
 /**
@@ -85,7 +91,7 @@ function matchesRoute(route: AssistantBearerWriteRoute, key: string): boolean {
   return SLUG.test(key.slice(head.length + 1))
 }
 
-/** False whenever `composed` is false. `DELETE` matches nothing. The only `PUT` is the members suffix. */
+/** False whenever `composed` is false, before the method match. The only `PUT` is the members suffix. */
 export function isAssistantBearerWriteRoute(
   req: Pick<Request, 'method' | 'baseUrl' | 'path'>,
   composed: boolean,

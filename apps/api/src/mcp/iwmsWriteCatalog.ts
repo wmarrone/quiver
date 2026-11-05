@@ -48,7 +48,7 @@ export type IwmsUpdateResource = (typeof UPDATE_IWMS_RESOURCES)[number]
 export type IwmsWriteSlug = 'required' | 'forbidden'
 
 export type IwmsCatalogRoute = {
-  method: 'POST' | 'PATCH' | 'PUT'
+  method: 'POST' | 'PATCH' | 'PUT' | 'DELETE'
   path: string
   slug: boolean
   suffix?: 'members'
@@ -64,10 +64,17 @@ type WriteBinding = {
   suffix?: 'members'
 }
 
+type DeactivateBinding = {
+  method: 'DELETE'
+  basePath: string
+  path: (slug: string) => string
+}
+
 export type IwmsWriteEntry = {
   resource: IwmsUpdateResource
   create?: { path: string; schema: z.ZodType }
   update: WriteBinding
+  deactivate?: DeactivateBinding
 }
 
 type CreateWriteEntry = IwmsWriteEntry & {
@@ -105,11 +112,16 @@ function postAt(path: string, schema: z.ZodType): { path: string; schema: z.ZodT
   return { path, schema }
 }
 
+function deleteAt(base: string): DeactivateBinding {
+  return { method: 'DELETE', basePath: base, path: (slug) => `${base}/${slug}` }
+}
+
 export const IWMS_WRITES: IwmsWriteMap = {
   location_tag: {
     resource: 'location_tag',
     create: postAt('/api/location-tags', createLocationTagRequestSchema),
     update: patchAt('/api/location-tags', patchLocationTagRequestSchema),
+    deactivate: deleteAt('/api/location-tags'),
   },
   location: {
     resource: 'location',
@@ -125,26 +137,31 @@ export const IWMS_WRITES: IwmsWriteMap = {
     resource: 'contact',
     create: postAt('/api/contacts', createContactRequestSchema),
     update: patchAt('/api/contacts', patchContactRequestSchema),
+    deactivate: deleteAt('/api/contacts'),
   },
   vendor: {
     resource: 'vendor',
     create: postAt('/api/vendors', createVendorRequestSchema),
     update: patchAt('/api/vendors', patchVendorRequestSchema),
+    deactivate: deleteAt('/api/vendors'),
   },
   equipment: {
     resource: 'equipment',
     create: postAt('/api/equipment', createEquipmentRequestSchema),
     update: patchAt('/api/equipment', patchEquipmentRequestSchema),
+    deactivate: deleteAt('/api/equipment'),
   },
   vendor_contract: {
     resource: 'vendor_contract',
     create: postAt('/api/vendor-contracts', createVendorContractRequestSchema),
     update: patchAt('/api/vendor-contracts', patchVendorContractRequestSchema),
+    deactivate: deleteAt('/api/vendor-contracts'),
   },
   ops_license: {
     resource: 'ops_license',
     create: postAt('/api/ops-licenses', createOpsLicenseRequestSchema),
     update: patchAt('/api/ops-licenses', patchOpsLicenseRequestSchema),
+    deactivate: deleteAt('/api/ops-licenses'),
   },
   org_profile: {
     resource: 'org_profile',
@@ -169,7 +186,10 @@ export const IWMS_WRITES: IwmsWriteMap = {
   },
 }
 
-/** One route per catalog create and update, in resource order. The allowlist must equal this. */
+/**
+ * One route per catalog create and update, then the six deactivations.
+ * The allowlist must equal this.
+ */
 export function catalogWriteRoutes(): IwmsCatalogRoute[] {
   const routes: IwmsCatalogRoute[] = []
   for (const resource of UPDATE_IWMS_RESOURCES) {
@@ -184,8 +204,43 @@ export function catalogWriteRoutes(): IwmsCatalogRoute[] {
       ...(entry.update.suffix != null ? { suffix: entry.update.suffix } : {}),
     })
   }
+  for (const resource of DEACTIVATE_IWMS_RESOURCES) {
+    const entry = IWMS_WRITES[resource].deactivate
+    if (entry == null) continue
+    routes.push({ method: 'DELETE', path: entry.basePath, slug: true })
+  }
   return routes
 }
+
+export const DEACTIVATE_IWMS_RESOURCES = [
+  'location_tag',
+  'contact',
+  'vendor',
+  'equipment',
+  'vendor_contract',
+  'ops_license',
+] as const
+
+export type DeactivateIwmsResource = (typeof DEACTIVATE_IWMS_RESOURCES)[number]
+
+const confirmTokenField = z
+  .string()
+  .regex(/^[a-f0-9]{64}$/, 'confirmToken must be 64 lowercase hex characters')
+
+export const previewIwmsDeactivationInputSchema = z
+  .object({
+    resource: z.enum(DEACTIVATE_IWMS_RESOURCES),
+    slug: practiceSlugField,
+  })
+  .strict()
+
+export const deactivateIwmsRecordInputSchema = z
+  .object({
+    resource: z.enum(DEACTIVATE_IWMS_RESOURCES),
+    slug: practiceSlugField,
+    confirmToken: confirmTokenField,
+  })
+  .strict()
 
 export const IWMS_WRITE_DATA_CAP_BYTES = 16 * 1024
 

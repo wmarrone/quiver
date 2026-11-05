@@ -1,15 +1,18 @@
 import { describe, expect, it } from 'vitest'
 import {
   ASSISTANT_CALL_CEILING,
+  ASSISTANT_DEACTIVATE_HOUR_WINDOW_MS,
   ASSISTANT_WRITE_DAY_WINDOW_MS,
   MemoryAssistantLimiter,
   assistantLimit,
   assistantLimitMax,
 } from '../../services/assistant/assistantLimiter'
 import {
+  chargeDeactivateHour,
   chargeMcpPost,
   chargeMcpWrite,
   resolvedCallMax,
+  resolvedDeactivateHourMax,
   resolvedWriteMaxes,
 } from '../mcpRateCharge'
 
@@ -98,5 +101,33 @@ describe('chargeMcpWrite', () => {
     await expect(chargeMcpWrite(day, 9, 0, 1)).resolves.toBe(true)
     await expect(chargeMcpWrite(day, 9, 0, 1)).resolves.toBe(false)
     expect(ASSISTANT_WRITE_DAY_WINDOW_MS).toBe(86_400_000)
+  })
+})
+
+describe('deactivation hour limit', () => {
+  it('clamps above 60, allows 0, and refuses a bad value including the first hit', async () => {
+    await expect(resolvedDeactivateHourMax(undefined)).resolves.toBe(60)
+    await expect(resolvedDeactivateHourMax(async () => 61)).resolves.toBe(60)
+    await expect(resolvedDeactivateHourMax(async () => 0)).resolves.toBe(0)
+    await expect(resolvedDeactivateHourMax(async () => -4)).resolves.toBe(-1)
+    await expect(resolvedDeactivateHourMax(async () => 'invalid')).resolves.toBe(-1)
+    await expect(
+      resolvedDeactivateHourMax(async () => {
+        throw new Error('settings')
+      }),
+    ).resolves.toBe(-1)
+    const open = new MemoryAssistantLimiter()
+    await expect(chargeDeactivateHour(open, 4, 0)).resolves.toBe(true)
+    const closed = new MemoryAssistantLimiter()
+    await expect(chargeDeactivateHour(closed, 4, -1)).resolves.toBe(false)
+    expect(ASSISTANT_DEACTIVATE_HOUR_WINDOW_MS).toBe(3_600_000)
+    let now = 1_000
+    const clock = new MemoryAssistantLimiter(() => now)
+    for (let i = 0; i < 60; i += 1) {
+      await expect(chargeDeactivateHour(clock, 4, 60)).resolves.toBe(true)
+    }
+    await expect(chargeDeactivateHour(clock, 4, 60)).resolves.toBe(false)
+    now += ASSISTANT_DEACTIVATE_HOUR_WINDOW_MS
+    await expect(chargeDeactivateHour(clock, 4, 60)).resolves.toBe(true)
   })
 })

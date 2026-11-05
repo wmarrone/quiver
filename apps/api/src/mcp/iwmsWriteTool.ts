@@ -9,16 +9,16 @@ import {
   type McpToolOutcome,
 } from './mcpToolContract'
 
-export type IwmsWriteOp = 'create' | 'update'
+export type IwmsWriteOp = 'create' | 'update' | 'deactivate'
 
 /** A write whose input the tool has already capped and parsed with the route schema. */
 export type PreparedIwmsWrite = {
   tool: string
   resource: string
   writeOp: IwmsWriteOp
-  method: 'POST' | 'PATCH' | 'PUT'
+  method: 'POST' | 'PATCH' | 'PUT' | 'DELETE'
   path: string
-  body: string
+  body?: string
   targetSlug?: string
   targetPracticeSlug?: string
 }
@@ -27,7 +27,7 @@ export type IwmsWriteResult = { body: unknown; isError: boolean }
 
 export type IwmsWriteOutcome = 'ok' | 'denied' | 'invalid' | 'unknown'
 
-const WRITE_REFUSED = {
+export const WRITE_REFUSED = {
   error: 'This connection cannot make changes.',
 } as const
 
@@ -170,7 +170,7 @@ export async function runIwmsWrite(
       handle: ctx.handle,
       method: write.method,
       path: write.path,
-      body: write.body,
+      ...(write.body != null ? { body: write.body } : {}),
       mcpCallId,
       authorization: ctx.authorization,
       remoteAddress: ctx.remoteAddress,

@@ -6,7 +6,12 @@ import {
   listIwmsRecordsInputSchema,
   listPracticesInputSchema,
 } from '@quiver/types'
-import { createIwmsRecordInputSchema, updateIwmsRecordInputSchema } from './iwmsWriteCatalog'
+import {
+  createIwmsRecordInputSchema,
+  updateIwmsRecordInputSchema,
+  previewIwmsDeactivationInputSchema,
+  deactivateIwmsRecordInputSchema,
+} from './iwmsWriteCatalog'
 import { executeGetDefinition, GET_DEFINITION_DESCRIPTION } from './getDefinitionTool'
 import { CREATE_IWMS_RECORD_DESCRIPTION, executeCreateIwmsRecord } from './createIwmsRecordTool'
 import { executeGetIwmsRecord, GET_IWMS_RECORD_DESCRIPTION } from './getIwmsRecordTool'
@@ -15,6 +20,14 @@ import { executeListDefinitions, LIST_DEFINITIONS_DESCRIPTION } from './listDefi
 import { executeListIwmsRecords, LIST_IWMS_RECORDS_DESCRIPTION } from './listIwmsRecordsTool'
 import { executeListPractices, LIST_PRACTICES_DESCRIPTION } from './listPracticesTool'
 import { executeUpdateIwmsRecord, UPDATE_IWMS_RECORD_DESCRIPTION } from './updateIwmsRecordTool'
+import {
+  DEACTIVATE_IWMS_RECORD_DESCRIPTION,
+  executeDeactivateIwmsRecord,
+} from './deactivateIwmsRecordTool'
+import {
+  executePreviewIwmsDeactivation,
+  PREVIEW_IWMS_DEACTIVATION_DESCRIPTION,
+} from './previewIwmsDeactivationTool'
 import { type McpTool } from './mcpToolContract'
 
 export {
@@ -93,6 +106,26 @@ const updateIwmsRecordTool: McpTool = {
   writes: true,
 }
 
+const previewIwmsDeactivationTool: McpTool = {
+  name: 'preview_iwms_deactivation',
+  description: PREVIEW_IWMS_DEACTIVATION_DESCRIPTION,
+  failureMessage: 'The preview did not finish.',
+  inputSchema: previewIwmsDeactivationInputSchema,
+  execute: executePreviewIwmsDeactivation,
+  audit: 'self',
+}
+
+const deactivateIwmsRecordTool: McpTool = {
+  name: 'deactivate_iwms_record',
+  description: DEACTIVATE_IWMS_RECORD_DESCRIPTION,
+  failureMessage: 'The deactivation did not finish.',
+  inputSchema: deactivateIwmsRecordInputSchema,
+  execute: executeDeactivateIwmsRecord,
+  audit: 'self',
+  writes: true,
+  deferWriteCharge: true,
+}
+
 export const MCP_TOOLS: readonly McpTool[] = [
   getPracticeTool,
   listPracticesTool,
@@ -102,6 +135,8 @@ export const MCP_TOOLS: readonly McpTool[] = [
   getIwmsRecordTool,
   createIwmsRecordTool,
   updateIwmsRecordTool,
+  previewIwmsDeactivationTool,
+  deactivateIwmsRecordTool,
 ]
 
 export function findMcpTool(name: string): McpTool | undefined {

@@ -12,6 +12,8 @@ export const ASSISTANT_CALL_CEILING = 300
 export const ASSISTANT_MCP_IP_PER_MINUTE = ASSISTANT_CALL_CEILING
 export const ASSISTANT_MCP_USER_PER_MINUTE = ASSISTANT_CALL_CEILING
 export const ASSISTANT_WRITE_DAY_WINDOW_MS = 86_400_000
+export const ASSISTANT_DEACTIVATE_HOUR_WINDOW_MS = 3_600_000
+export const ASSISTANT_DEACTIVATE_HOUR_CEILING = 60
 
 export function assistantLimit(productionMax: number): number {
   return authInitiateRateLimitMax(productionMax)

@@ -6,6 +6,7 @@ const ASSISTANT_SETTING_KEYS = [
   'platform.assistant_mcp_write',
   'platform.assistant_mcp_write_per_minute',
   'platform.assistant_mcp_write_per_day',
+  'platform.assistant_mcp_deactivate_per_hour',
   'platform.assistant_mcp_user_per_minute',
   'platform.assistant_mcp_ip_per_minute',
 ] as const
@@ -17,6 +18,7 @@ const ASSISTANT_SETTING_ENV = [
   'PLATFORM_ASSISTANT_MCP_WRITE',
   'PLATFORM_ASSISTANT_MCP_WRITE_PER_MINUTE',
   'PLATFORM_ASSISTANT_MCP_WRITE_PER_DAY',
+  'PLATFORM_ASSISTANT_MCP_DEACTIVATE_PER_HOUR',
   'PLATFORM_ASSISTANT_MCP_USER_PER_MINUTE',
   'PLATFORM_ASSISTANT_MCP_IP_PER_MINUTE',
 ] as const

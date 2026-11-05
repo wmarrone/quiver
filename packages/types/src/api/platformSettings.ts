@@ -35,6 +35,7 @@ export type PlatformSettingsPayload = {
     assistantMcpWrite: boolean
     assistantMcpWritePerMinute: number
     assistantMcpWritePerDay: number
+    assistantMcpDeactivatePerHour: number
     assistantMcpUserPerMinute: number
     assistantMcpIpPerMinute: number
   }

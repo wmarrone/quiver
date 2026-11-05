@@ -300,6 +300,17 @@ export const PLATFORM_SETTING_DEFINITIONS = [
     envVar: 'PLATFORM_ASSISTANT_MCP_WRITE_PER_DAY',
   },
   {
+    key: 'platform.assistant_mcp_deactivate_per_hour',
+    group: 'platform',
+    field: 'assistantMcpDeactivatePerHour',
+    label: 'Assistant deactivations per hour',
+    helpText:
+      'How many assistant deactivations one user can attempt in an hour. A value above 60 is treated as 60. 0 means no hourly cap. A negative or non-numeric value refuses deactivations.',
+    valueKind: 'number',
+    defaultValue: 60,
+    envVar: 'PLATFORM_ASSISTANT_MCP_DEACTIVATE_PER_HOUR',
+  },
+  {
     key: 'platform.assistant_mcp_user_per_minute',
     group: 'platform',
     field: 'assistantMcpUserPerMinute',
@@ -347,6 +358,7 @@ export const PLATFORM_SETTING_KEYS = [
   'platform.assistant_mcp_write',
   'platform.assistant_mcp_write_per_minute',
   'platform.assistant_mcp_write_per_day',
+  'platform.assistant_mcp_deactivate_per_hour',
   'platform.assistant_mcp_user_per_minute',
   'platform.assistant_mcp_ip_per_minute',
 ] as const
