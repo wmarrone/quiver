@@ -4,13 +4,25 @@
 
 import { digestFromImage } from '../src/pin/pinCheck.js'
 import { SENTINEL_DIGEST } from '../src/pin/targets.js'
+import {
+  ALARM,
+  REAPER,
+  RUN,
+  SCHEDULE,
+  digestOf,
+  imageValue,
+  real,
+  record,
+} from './sanitizePlanRead.js'
 import { PINNED_TAG } from './sanitizeReleaseGate.js'
 
-const DIGEST = /^sha256:[0-9a-f]{64}$/
-const RUN = 'aws_ecs_task_definition.sanitize'
-const REAPER = 'aws_ecs_task_definition.sanitize_reaper'
-const SCHEDULE = 'aws_scheduler_schedule.reaper'
-const ALARM = 'aws_cloudwatch_metric_alarm.reap_heartbeat'
+export type { PinSurfaces } from './sanitizePlanRead.js'
+export {
+  formatGuardFailure,
+  guardSurfaces,
+  laggingDigest,
+  liveRunDigest,
+} from './sanitizePlanRead.js'
 
 /** Task-definition attributes a scrubbed pin plan may change besides the image. */
 export const COMPUTED_TASK_ATTRIBUTES = ['arn', 'id', 'revision', 'arn_without_revision'] as const
@@ -68,18 +80,6 @@ export const PIN_PLAN_DATA_READS = new Set([
   'data.aws_vpc.prod',
 ])
 
-export interface PinSurfaces {
-  runRevision: string | null
-  runDigest: string | null
-  reaperRevision: string | null
-  reaperDigest: string | null
-  scheduleTarget: string | null
-  scheduleState: string | null
-  heartbeatActionsEnabled: boolean | null
-  pinnedCommit: string | null
-  releaseCommit: string
-}
-
 interface Change {
   address: string
   mode: string
@@ -94,11 +94,6 @@ interface Change {
 
 function fail(reason: string, address = '', path = ''): GuardFailure {
   return { ok: false, reason, address, path }
-}
-
-function record(value: unknown): Record<string, unknown> | null {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) return null
-  return value as Record<string, unknown>
 }
 
 function containsTrue(value: unknown): boolean {
@@ -150,21 +145,6 @@ function diffPaths(before: unknown, after: unknown, prefix: string): string[] {
   return paths
 }
 
-function imageValue(body: Record<string, unknown> | null): string | null {
-  if (!body) return null
-  const raw = body.container_definitions
-  if (typeof raw !== 'string') return null
-  try {
-    const parsed = JSON.parse(raw) as unknown
-    if (!Array.isArray(parsed)) return null
-    const first = record(parsed[0])
-    const image = first?.image
-    return typeof image === 'string' ? image : null
-  } catch {
-    return null
-  }
-}
-
 function stable(value: unknown): string {
   if (Array.isArray(value)) return `[${value.map((item) => stable(item)).join(',')}]`
   const object = record(value)
@@ -173,6 +153,21 @@ function stable(value: unknown): string {
     .sort()
     .map((key) => `${JSON.stringify(key)}:${stable(object[key])}`)
     .join(',')}}`
+}
+
+/** Null, "", and [] are unset. The API stores those container fields when config omits them. */
+function stripUnset(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map((item) => stripUnset(item))
+  const object = record(value)
+  if (!object) return value
+  const out: Record<string, unknown> = {}
+  for (const key of Object.keys(object)) {
+    const child = stripUnset(object[key])
+    const empty = Array.isArray(child) && child.length === 0
+    if (child === undefined || child === null || child === '' || empty) continue
+    out[key] = child
+  }
+  return out
 }
 
 function containersEqual(before: string, after: string): boolean {
@@ -187,7 +182,7 @@ function containersEqual(before: string, after: string): boolean {
     const restRight = { ...b }
     delete restLeft.image
     delete restRight.image
-    return stable(restLeft) === stable(restRight)
+    return stable(stripUnset(restLeft)) === stable(stripUnset(restRight))
   })
 }
 
@@ -207,11 +202,6 @@ function stripUnknown(value: unknown, unknown: unknown): unknown {
   return out
 }
 
-function digestOf(image: string | null): string | null | 'unreadable' {
-  if (image === null) return null
-  return digestFromImage(image) ?? 'unreadable'
-}
-
 function repoOf(image: string): string {
   const at = image.lastIndexOf('@')
   return at === -1 ? image : image.slice(0, at)
@@ -227,6 +217,23 @@ interface Family {
   changed: boolean
   beforeDigest: string | null | 'unreadable'
   afterDigest: string | null | 'unreadable'
+}
+
+/** Null, a missing key, and "" are the same unset top-level task attribute. */
+function unsetAttribute(value: unknown): boolean {
+  return value === undefined || value === null || value === ''
+}
+
+function taskAttributeDrift(
+  before: Record<string, unknown>,
+  after: Record<string, unknown>,
+): string[] {
+  const drifted: string[] = []
+  for (const key of new Set([...Object.keys(before), ...Object.keys(after)])) {
+    if (unsetAttribute(before[key]) && unsetAttribute(after[key])) continue
+    drifted.push(...diffPaths(before[key], after[key], key))
+  }
+  return drifted.sort()
 }
 
 function familyOf(change: Change | undefined, address: string): Family | GuardFailure {
@@ -259,8 +266,8 @@ function familyOf(change: Change | undefined, address: string): Family | GuardFa
       delete beforeBody[key]
       delete afterBody[key]
     }
-    const drifted = diffPaths(beforeBody, afterBody, '')
-    if (drifted.length > 0) return fail('attribute_changed', address, drifted[0] as string)
+    const drifted = taskAttributeDrift(beforeBody, afterBody)
+    if (drifted.length > 0) return fail('attribute_changed', address, drifted.join(','))
     const beforeRaw = change.before.container_definitions
     const afterRaw = change.after.container_definitions
     if (
@@ -299,124 +306,12 @@ function attributeMove(change: Change, allowed: (path: string) => boolean): Guar
   return null
 }
 
-function real(digest: string | null | 'unreadable'): digest is string {
-  return typeof digest === 'string' && digest !== SENTINEL_DIGEST && DIGEST.test(digest)
-}
-
 function live(family: Family): string | null | 'unreadable' {
   return family.changed ? family.beforeDigest : family.afterDigest
 }
 
 function planned(family: Family, expected: string): string | null | 'unreadable' {
   return family.changed ? family.afterDigest : live(family) === expected ? expected : live(family)
-}
-
-export function formatGuardFailure(state: PinSurfaces): string {
-  const cell = (value: string | boolean | null): string =>
-    value === null ? 'absent' : String(value)
-  return [
-    `run_revision ${cell(state.runRevision)}`,
-    `run_digest ${cell(state.runDigest)}`,
-    `reaper_revision ${cell(state.reaperRevision)}`,
-    `reaper_digest ${cell(state.reaperDigest)}`,
-    `schedule_target ${cell(state.scheduleTarget)}`,
-    `schedule_state ${cell(state.scheduleState)}`,
-    `heartbeat_actions_enabled ${cell(state.heartbeatActionsEnabled)}`,
-    `pinned_commit ${cell(state.pinnedCommit)}`,
-    `release_commit ${state.releaseCommit}`,
-  ].join('\n')
-}
-
-function scheduleTaskArn(body: Record<string, unknown> | null): string | null {
-  if (!body) return null
-  const target = body.target
-  const block = Array.isArray(target) ? record(target[0]) : record(target)
-  if (!block) return null
-  const ecs = block.ecs_parameters
-  const params = Array.isArray(ecs) ? record(ecs[0]) : record(ecs)
-  const arn = params?.task_definition_arn
-  return typeof arn === 'string' ? arn : null
-}
-
-function revisionOf(body: Record<string, unknown> | null): string | null {
-  if (!body) return null
-  if (typeof body.revision === 'number' || typeof body.revision === 'string')
-    return String(body.revision)
-  return null
-}
-
-/** Live family digest that is real and is not the verified digest, when there is exactly one. */
-export function laggingDigest(plan: unknown, expectedDigest: string): string | null {
-  const root = record(plan)
-  const changes = Array.isArray(root?.resource_changes) ? root.resource_changes : []
-  const found = new Set<string>()
-  for (const address of [RUN, REAPER]) {
-    for (const item of changes) {
-      const resource = record(item)
-      if (resource?.address !== address) continue
-      const change = record(resource.change)
-      const actions = Array.isArray(change?.actions) ? change.actions : []
-      const before = record(change?.before)
-      const after = record(change?.after)
-      const body = actions.length === 1 && actions[0] === 'no-op' ? (before ?? after) : before
-      const value = digestOf(imageValue(body))
-      if (real(value) && value !== expectedDigest) found.add(value)
-    }
-  }
-  return found.size === 1 ? [...found][0] : null
-}
-
-/** Digest of the live run task, when it is a real image the pin can look up. */
-export function liveRunDigest(plan: unknown): string | null {
-  const root = record(plan)
-  const changes = Array.isArray(root?.resource_changes) ? root.resource_changes : []
-  for (const item of changes) {
-    const resource = record(item)
-    if (resource?.address !== RUN) continue
-    const before = record(record(resource.change)?.before)
-    const value = digestOf(imageValue(before))
-    if (value === null || value === 'unreadable' || value === SENTINEL_DIGEST) return null
-    return value
-  }
-  return null
-}
-
-/** Live values from `before`. The pinned commit comes from the live image's `pinned-` tag, not the plan. */
-export function guardSurfaces(
-  plan: unknown,
-  releaseCommit: string,
-  pinnedCommit: string | null,
-): PinSurfaces {
-  const root = record(plan)
-  const changes = Array.isArray(root?.resource_changes) ? root.resource_changes : []
-  const bodyOf = (address: string): Record<string, unknown> | null => {
-    for (const item of changes) {
-      const resource = record(item)
-      if (resource?.address !== address) continue
-      return record(record(resource.change)?.before)
-    }
-    return null
-  }
-  const run = bodyOf(RUN)
-  const reaper = bodyOf(REAPER)
-  const schedule = bodyOf(SCHEDULE)
-  const alarm = bodyOf(ALARM)
-  const digest = (body: Record<string, unknown> | null): string | null => {
-    const value = digestOf(imageValue(body))
-    return value === 'unreadable' ? null : value
-  }
-  const enabled = alarm?.actions_enabled
-  return {
-    runRevision: revisionOf(run),
-    runDigest: digest(run),
-    reaperRevision: revisionOf(reaper),
-    reaperDigest: digest(reaper),
-    scheduleTarget: scheduleTaskArn(schedule),
-    scheduleState: typeof schedule?.state === 'string' ? schedule.state : null,
-    heartbeatActionsEnabled: typeof enabled === 'boolean' ? enabled : null,
-    pinnedCommit,
-    releaseCommit,
-  }
 }
 
 /**
@@ -469,9 +364,7 @@ export function evaluatePlan(
   if (!Number.isInteger(major) || major !== 1) return fail('unknown_format')
   if (root.errored === true) return fail('errored')
   if (root.resource_changes.length === 0) return fail('empty_plan')
-  if (!DIGEST.test(expectedDigest) || expectedDigest === SENTINEL_DIGEST) {
-    return fail('digest_mismatch', '', 'expected')
-  }
+  if (!real(expectedDigest)) return fail('digest_mismatch', '', 'expected')
 
   const changes: Change[] = []
   for (const item of root.resource_changes) {
