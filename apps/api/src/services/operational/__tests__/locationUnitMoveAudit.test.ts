@@ -62,4 +62,28 @@ describe('locationUnitMoveFields', () => {
       removedGroupUnitSlugs: [],
     })
   })
+
+  it('keeps a missing previous unit as null and drops no groups when the location has none', async () => {
+    const fields = await locationUnitMoveFields(manager([{ id: 2, slug: 'newunit' }], []), {
+      locationIds: [4, 4],
+      previousUnitId: 99,
+      nextUnitId: 2,
+    })
+    expect(fields).toEqual({
+      operatingUnit: { from: null, to: 'newunit' },
+      removedGroupUnitSlugs: [],
+    })
+  })
+
+  it('drops no memberships when the move names no location', async () => {
+    const fields = await locationUnitMoveFields(manager([{ id: 2, slug: 'newunit' }], []), {
+      locationIds: [],
+      previousUnitId: null,
+      nextUnitId: 2,
+    })
+    expect(fields).toEqual({
+      operatingUnit: { from: null, to: 'newunit' },
+      removedGroupUnitSlugs: [],
+    })
+  })
 })
