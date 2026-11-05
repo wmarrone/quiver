@@ -6,8 +6,8 @@ describe('sanitize image', () => {
   it('builds the JavaScript stages on the builder platform and rejects a native addon', () => {
     const text = readFileSync(fileURLToPath(new URL('../../Dockerfile', import.meta.url)), 'utf8')
     expect(text).toContain('FROM --platform=$BUILDPLATFORM')
-    expect(text).toContain("name '*.node'")
-    expect(text).toContain("name 'binding.gyp'")
+    expect(text.indexOf('deploy --prod')).toBeLessThan(text.indexOf("name '*.node'"))
+    expect(text).toContain("find /out \\( -name '*.node' -o -name 'binding.gyp' \\)")
     expect(text).toContain('determination-addendum-bad-values.md')
   })
 })
