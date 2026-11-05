@@ -257,6 +257,10 @@ jobs:
             -e DB_NAME=sanitize_ci_scratch \
             -e SANITIZE_DATABASE=sanitize_ci_scratch \
             "$image" transform --local --pack-out /pack
+          # The pack is 0600 and owned by the image user. The runner cannot chmod it.
+          docker run --rm --user 0:0 --entrypoint chmod \
+            -v "${pack}:/pack" \
+            "$image" -R a+rX /pack
           shopt -s nullglob
           packs=("${pack}"/local-*.sql.gz)
           manifests=("${pack}"/local-*.manifest.json)
@@ -281,6 +285,7 @@ jobs:
           fi
           if ! printf '%s\n' "$short" | grep -F schema_mismatch >/dev/null; then
             echo "short database did not report schema_mismatch" >&2
+            printf '%s\n' "$short" >&2
             exit 1
           fi
       - name: Tag the checked image

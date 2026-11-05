@@ -136,6 +136,7 @@ function safeToken(token: string): boolean {
   if (WORDS.has(token.toLowerCase())) return true
   if (PASCAL.has(token)) return true
   if (/^[A-Z][A-Z0-9]*_[A-Z0-9_]+$/.test(token)) return true
+  if (token === 'schema_mismatch' || token === 'safe_column_unknown') return true
   if (/^--[a-z0-9-]+$/.test(token)) return true
   if (/^(?:non|dev|copy)(?:-[a-z0-9]+)+$/.test(token)) return true
   if (/^quiver-[a-z0-9-]+$/.test(token)) return true
