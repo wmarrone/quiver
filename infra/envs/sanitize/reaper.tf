@@ -55,7 +55,7 @@ data "aws_iam_policy_document" "reaper" {
     effect  = "Allow"
     actions = ["ecs:RunTask"]
     resources = [
-      "arn:aws:ecs:${local.aws_region}:${local.hipaa_account_id}:task-definition/${aws_ecs_task_definition.sanitize_reaper.family}:*",
+      "arn:aws:ecs:${local.aws_region}:${local.hipaa_account_id}:task-definition/${local.name_prefix}-reaper:*",
     ]
 
     condition {

@@ -40,10 +40,10 @@ data "aws_iam_policy_document" "sanitize_release" {
     effect  = "Allow"
     actions = ["ecs:RegisterTaskDefinition"]
     resources = [
-      "arn:aws:ecs:${local.aws_region}:${local.hipaa_account_id}:task-definition/${aws_ecs_task_definition.sanitize.family}",
-      "arn:aws:ecs:${local.aws_region}:${local.hipaa_account_id}:task-definition/${aws_ecs_task_definition.sanitize.family}:*",
-      "arn:aws:ecs:${local.aws_region}:${local.hipaa_account_id}:task-definition/${aws_ecs_task_definition.sanitize_reaper.family}",
-      "arn:aws:ecs:${local.aws_region}:${local.hipaa_account_id}:task-definition/${aws_ecs_task_definition.sanitize_reaper.family}:*",
+      "arn:aws:ecs:${local.aws_region}:${local.hipaa_account_id}:task-definition/${local.name_prefix}",
+      "arn:aws:ecs:${local.aws_region}:${local.hipaa_account_id}:task-definition/${local.name_prefix}:*",
+      "arn:aws:ecs:${local.aws_region}:${local.hipaa_account_id}:task-definition/${local.name_prefix}-reaper",
+      "arn:aws:ecs:${local.aws_region}:${local.hipaa_account_id}:task-definition/${local.name_prefix}-reaper:*",
     ]
   }
 
@@ -54,8 +54,8 @@ data "aws_iam_policy_document" "sanitize_release" {
     effect  = "Allow"
     actions = ["ecs:TagResource"]
     resources = [
-      "arn:aws:ecs:${local.aws_region}:${local.hipaa_account_id}:task-definition/${aws_ecs_task_definition.sanitize.family}:*",
-      "arn:aws:ecs:${local.aws_region}:${local.hipaa_account_id}:task-definition/${aws_ecs_task_definition.sanitize_reaper.family}:*",
+      "arn:aws:ecs:${local.aws_region}:${local.hipaa_account_id}:task-definition/${local.name_prefix}:*",
+      "arn:aws:ecs:${local.aws_region}:${local.hipaa_account_id}:task-definition/${local.name_prefix}-reaper:*",
     ]
 
     condition {
@@ -69,7 +69,7 @@ data "aws_iam_policy_document" "sanitize_release" {
     sid       = "PutHeartbeatAlarm"
     effect    = "Allow"
     actions   = ["cloudwatch:PutMetricAlarm"]
-    resources = [aws_cloudwatch_metric_alarm.reap_heartbeat.arn]
+    resources = ["arn:aws:cloudwatch:${local.aws_region}:${local.hipaa_account_id}:alarm:${local.name_prefix}-reap-heartbeat"]
   }
 
   # R8.7. DescribeAlarms has no alarm resource.
@@ -237,7 +237,7 @@ data "aws_iam_policy_document" "sanitize_release" {
       "scheduler:GetSchedule",
       "scheduler:UpdateSchedule",
     ]
-    resources = [aws_scheduler_schedule.reaper.arn]
+    resources = ["arn:aws:scheduler:${local.aws_region}:${local.hipaa_account_id}:schedule/default/${local.name_prefix}-reaper"]
   }
 
   statement {

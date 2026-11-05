@@ -168,24 +168,27 @@ describe('sanitize CI roles (QVR-146)', () => {
 
     const register = releaseBlocks.get('RegisterSanitizeTaskDefinitions') ?? ''
     const familyArn = (family: string, revision: boolean) =>
-      `arn:aws:ecs:\${local.aws_region}:\${local.hipaa_account_id}:task-definition/\${aws_ecs_task_definition.${family}.family}${revision ? ':*' : ''}`
+      `arn:aws:ecs:\${local.aws_region}:\${local.hipaa_account_id}:task-definition/${family}${revision ? ':*' : ''}`
+    const runFamily = '${local.name_prefix}'
+    const reaperFamily = '${local.name_prefix}-reaper'
     expect(bracketValues(register, 'actions')).toEqual(['ecs:RegisterTaskDefinition'])
     expect(bracketValues(register, 'resources')).toEqual([
-      familyArn('sanitize', false),
-      familyArn('sanitize', true),
-      familyArn('sanitize_reaper', false),
-      familyArn('sanitize_reaper', true),
+      familyArn(runFamily, false),
+      familyArn(runFamily, true),
+      familyArn(reaperFamily, false),
+      familyArn(reaperFamily, true),
     ])
     const tag = releaseBlocks.get('TagRegisteredTaskDefinition') ?? ''
     expect(bracketValues(tag, 'resources')).toEqual([
-      familyArn('sanitize', true),
-      familyArn('sanitize_reaper', true),
+      familyArn(runFamily, true),
+      familyArn(reaperFamily, true),
     ])
     for (const resource of [
       ...bracketValues(register, 'resources'),
       ...bracketValues(tag, 'resources'),
     ]) {
-      expect(resource, resource).toContain('aws_ecs_task_definition.')
+      expect(resource, resource).toContain('local.name_prefix')
+      expect(resource, resource).not.toContain('aws_ecs_task_definition.')
       expect(resource.endsWith('${local.name_prefix}*')).toBe(false)
       expect(resource.endsWith('${local.name_prefix}*:*')).toBe(false)
       expect(resource).not.toMatch(/:\d+$/)
@@ -220,7 +223,7 @@ describe('sanitize CI roles (QVR-146)', () => {
     const alarm = releaseBlocks.get('PutHeartbeatAlarm') ?? ''
     expect(bracketValues(alarm, 'actions')).toEqual(['cloudwatch:PutMetricAlarm'])
     expect(bracketValues(alarm, 'resources')).toEqual([
-      'aws_cloudwatch_metric_alarm.reap_heartbeat.arn',
+      'arn:aws:cloudwatch:${local.aws_region}:${local.hipaa_account_id}:alarm:${local.name_prefix}-reap-heartbeat',
     ])
 
     for (const file of [release, build]) {
