@@ -31,7 +31,7 @@ data "aws_iam_policy_document" "operator" {
     effect  = "Allow"
     actions = ["ecs:RunTask"]
     resources = [
-      "arn:aws:ecs:${local.aws_region}:${local.hipaa_account_id}:task-definition/${aws_ecs_task_definition.sanitize.family}:*",
+      "arn:aws:ecs:${local.aws_region}:${local.hipaa_account_id}:task-definition/${local.name_prefix}:*",
     ]
 
     condition {

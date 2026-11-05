@@ -244,8 +244,8 @@ describe('sanitize IAM contents (QVR-19-AC38)', () => {
     expect(reaperTrust).not.toContain('iam.amazonaws.com')
     const run = statementBlocks(reaperTrust).get('RunReapTask') ?? ''
     expect(run).toContain('ecs:cluster')
-    expect(run).toContain('aws_ecs_task_definition.sanitize_reaper')
-    expect(run).not.toContain('aws_ecs_task_definition.sanitize.arn')
+    expect(run).toContain('${local.name_prefix}-reaper')
+    expect(run).not.toContain('aws_ecs_task_definition.')
   })
 
   it('keeps sanitize state on its own key', () => {
