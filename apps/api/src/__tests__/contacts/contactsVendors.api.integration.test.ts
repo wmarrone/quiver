@@ -19,6 +19,7 @@ import { createOrgContextMiddleware } from '../../middleware/orgContext'
 import { createContactsRouter } from '../../routes/contacts'
 import { createVendorsRouter } from '../../routes/vendors'
 import { CrossOrgAccessResolver } from '../../services/authz/CrossOrgAccessResolver'
+import { replaceOrgFeatureGrants } from '../../services/featureAccess/materializeOrgFeatureGrants'
 import type { Principal } from '../../types/principal'
 import { testPrincipal } from '../testPrincipal'
 
@@ -60,15 +61,6 @@ function adminPrincipal(userId: number, org: Org): Principal {
   })
 }
 
-async function enableFacilitiesFeature(orgId: number): Promise<void> {
-  const ovr = new OrgFeatureGrant()
-  ovr.orgId = orgId
-  ovr.roleKey = 'practice_manager'
-  ovr.featureKey = 'operational.facilities.manage'
-  ovr.enabled = true
-  await AppDataSource.getRepository(OrgFeatureGrant).save(ovr)
-}
-
 async function makeOrg(
   name: string,
   type: number,
@@ -83,7 +75,7 @@ async function makeOrg(
   o.deactivatedAt = null
   const saved = await AppDataSource.getRepository(Org).save(o)
   if (opts?.enableFacilities !== false) {
-    await enableFacilitiesFeature(saved.id)
+    await replaceOrgFeatureGrants(AppDataSource.manager, saved.id, saved.type, null)
   }
   return saved
 }
