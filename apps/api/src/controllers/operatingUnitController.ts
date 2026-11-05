@@ -334,6 +334,7 @@ export function createOperatingUnitController(dataSource: DataSource): {
       let previousLocationSlugs: string[] = []
       try {
         const previous = await dataSource.transaction(async (manager) => {
+          // Accepted: previous members are read without FOR UPDATE, so two concurrent replaces can log the same previous set. Stored members are last-writer-wins.
           const leafLinks = await manager.getRepository(OperatingUnitMemberUnit).find({
             where: { groupUnitId: row.id },
             select: ['groupUnitId', 'leafUnitId'],

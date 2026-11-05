@@ -2,16 +2,19 @@
 
 The build contract is [qvr-125_iwms_remaining_writes.plan.md](qvr-125_iwms_remaining_writes.plan.md). This file tracks the bug the D14 probe found, the fix that is going into QVR-125, and the follow-ups it leaves.
 
-Base: `feat/agent-operable-quiver @ 1696e477`. The fix is uncommitted at the time of writing. No new branch; it lands on the rollup branch as a normal commit.
+Base: `feat/agent-operable-quiver @ 1696e477`. The fix is committed on `feat/agent-operable-quiver`. No new branch; it landed on the rollup branch as a normal commit.
 
 No PHI, hostnames, ARNs, account IDs, or secrets in this file, commits, or fixtures.
 
 ## Status
 
-- **Probe (step 0):** run. The write succeeded, so the probe was marked `it.fails` and the build stopped, as D14 requires.
-- **Ruling:** Mark agreed to fix the bug inside QVR-125 instead of filing a separate High bug. Thomas raises it with the reviewers at the merge review stage.
-- **Fix:** written and tested. Not yet committed.
-- **Step 1 core:** not started. It is not blocked by anything in this file.
+- **Probe (step 0):** done. It is a normal `it` in `contactsVendors.api.integration.test.ts`. Before the fix the write succeeded. After `assertEffectiveOrgWriteAccess`, the six header writes (contact and vendor POST, PATCH, and DELETE) return 403 `/problems/cross-org-denied`.
+- **Ruling:** Mark (2026-11-04, 3:28 PM CT) kept the fix in QVR-125: "it's fine to bundle the fix here as long as the fix fixes the issue and if a card was created, that card moves along with the code or is move to some kind of appropriate closed state".
+- **Fix:** committed on `feat/agent-operable-quiver`.
+- **Step 1 core:** done.
+- **D14 and AC11:** rewritten in `qvr-125_iwms_remaining_writes.plan.md`. No `it.fails`, no bug id.
+- **Audit doc:** `docs/dev/access-control-audit.md` §2.3 names `assertEffectiveOrgWriteAccess`, `assertWriteEdge`, and the callers.
+- **Probe result:** posted on the QVR-125 card with the round-2 request.
 
 ## What the probe found
 
@@ -59,7 +62,7 @@ $env:DB_USER="root"; $env:DB_PASSWORD="root"; $env:DB_NAME="quiver_test"
 pnpm exec vitest run src/__tests__/opsScope/opsXOrgContextWrite.api.integration.test.ts src/__tests__/contacts/contactsVendors.api.integration.test.ts
 ```
 
-Expected: 7 of 8 pass. The one failure is "practice-group member can list/get/assign…", which fails without the fix too (see below).
+Expected: all 8 pass. The practice-group member test was failing because `makeOrg` inserted a `practice_manager` grant on a network. That helper now uses `replaceOrgFeatureGrants`.
 
 To see the bug come back, stash the five fix files and run the same command, then `git stash pop`:
 
@@ -84,10 +87,10 @@ The `users`, `cdr/ehrUsers`, `guestWorkflow`, and `entities` failures look unrel
 
 ## Open items
 
-- [ ] Commit the fix and both tests on `feat/agent-operable-quiver` (normal commit).
-- [ ] Post the probe result and the fix on [QVR-125](https://linear.app/arrow-audiology/issue/QVR-125/agent-iwms-tools-35-create-and-update-for-the-remaining-iwms-records), with the new head.
-- [ ] Update D14 and AC11 in the plan: the probe now asserts denial, the fix is in this ticket per Mark, and it covers every IWMS write through `X-Org-Context`.
-- [ ] Update `docs/dev/access-control-audit.md` §2.3, the "Cross-org IWMS write" row (line 197). It describes only the owner-practice check; add the effective-org check and its callers.
-- [ ] Before O2: switch the suites above to `replaceOrgFeatureGrants` in `makeOrg`, starting with `contactsVendors`, as its own small commit. O2 and O4 extend these suites with network and Support Service callers.
-- [ ] Flag for QVR-127: with no header, a network can still act on member documents, because `findDocumentInOpsScope` (`apps/api/src/services/iwmsReads/documents.ts:201`) searches the whole ops scope.
-- [ ] Mention at the merge review stage: the fix is part of QVR-125, per Mark.
+- [x] Commit the fix and both tests on `feat/agent-operable-quiver` (normal commit).
+- [x] Post the probe result and the fix on [QVR-125](https://linear.app/arrow-audiology/issue/QVR-125/agent-iwms-tools-35-create-and-update-for-the-remaining-iwms-records), with the new head.
+- [x] Update D14 and AC11 in the plan: the probe now asserts denial, the fix is in this ticket per Mark, and it covers every IWMS write through `X-Org-Context`.
+- [x] Update `docs/dev/access-control-audit.md` §2.3, the "Cross-org IWMS write" row. It names the effective-org check and its callers.
+- [x] `contactsVendors` `makeOrg` uses `replaceOrgFeatureGrants`. Other hand-made `practice_manager` fixtures stay listed on the QVR-125 card. O2 and O4 extend these suites with network and Support Service callers.
+- [x] Flagged on QVR-127: with no header, a network can still act on member documents, because `findDocumentInOpsScope` (`apps/api/src/services/iwmsReads/documents.ts:201`) searches the whole ops scope.
+- [x] The fix stays in QVR-125, per Mark (2026-11-04, 3:28 PM CT).

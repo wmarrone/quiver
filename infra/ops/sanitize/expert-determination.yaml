@@ -12,10 +12,3 @@ determinations:
     role: privacy officer
     rationale: 'Identity unlink for eng/QA at map_version 6. Keeps the version 5 unlink (month-capped DOB, ZIP3 with the Census floor, deterministic fakes, secrets cleared; tables are safe, phi, or delete_rows; vendor JSON drops unmapped keys and reports the path). Adds a closed orphan policy: a missing parent id fails unless the column lists clear or delete_row, under a ceiling. Every safe id, slug, or foreign key must be remapped or the pack stops. Audit log resource ids are kept as 0, remapped through a named lookup, or cleared, never passed through. Safe JSON restores plan snapshot ids and slugs; template question ids are kept. vcp_plan notes are scrubbed and marketing webhook URLs are nulled.'
     bad_value_addendum_sha256: '80bc7960a6fc9ee01034ceb51a2cf52ab6b3f28a3add55c9cb78a7384eecf7e7'
-  # UNSIGNED PLACEHOLDER. Mark signs this row; an agent must not set determiner or role.
-  - map_version: 7
-    map_sha256: '6ee0da3c02705e4560bfb9177ff82e12c2651024d3fc4de0ccc97607e2682022'
-    date: 2026-11-03
-    determiner: draft
-    role: awaiting privacy officer
-    rationale: 'Draft for Mark. Map version 7 keeps the version 6 unlink unchanged and adds assistant_write_idempotency as a delete_rows table. A create idempotency row stores the tool result, which includes the route body, so every row is deleted and each column repeats delete_rows.'

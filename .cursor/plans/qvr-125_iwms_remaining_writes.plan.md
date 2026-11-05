@@ -141,15 +141,7 @@ Plan R2 carried items (LeBron closure `82f5dac3`):
 
 ### Contacts and vendors (R9, AC11, BH125R2-4)
 
-- **D14. The probe is a committed test, and it comes first (F7).**
-  - A new `describe` block goes in [contactsVendors.api.integration.test.ts](apps/api/src/__tests__/contacts/contactsVendors.api.integration.test.ts). In it, a portfolio `org_user` with a read edge, on the web session with `X-Org-Context=<member practice>`, creates and updates a contact and a vendor.
-  - It asserts that each write is either denied or lands only in the home org. In both cases, no member-practice row is created or changed.
-  - Thomas posts the result on QVR-125 before any contact or vendor tool code is written.
-  - **If the write succeeds:**
-    - Thomas files a QVR-35-class bug as **High**, linked to QVR-125 and to QVR-25 as a rollout gate.
-    - It's due before the next prod tag that includes agent contacts or vendors, unless Mark records a dated risk acceptance.
-    - The probe stays in the suite as `it.fails`, naming the bug id.
-    - The MCP leg still ships, because QVR-124 D9 (R3) keeps it on the home org.
+- **D14. The probe ran first and found the gap.** Per Mark (2026-11-04, 3:27 PM CT) it is fixed in QVR-125 with `assertEffectiveOrgWriteAccess`. The probe is a normal `it()` asserting 403 on contact and vendor POST, PATCH and DELETE. `opsXOrgContextWrite` covers the other IWMS writes. No `it.fails`, no bug id. Mark, 3:28 PM CT: "it's fine to bundle the fix here as long as the fix fixes the issue and if a card was created, that card moves along with the code or is move to some kind of appropriate closed state".
 - **D15. MCP-leg tests that stay in the suite, whatever the probe shows.**
   - (a) A root `practiceSlug` on `create_iwms_record` or `update_iwms_record` is `invalid`. Nothing is composed and no `assistant.mcp` row is written.
   - (b) An MCP contact or vendor create by a portfolio user with a read edge lands in the home org. The member practice gets no new row.
@@ -248,7 +240,7 @@ flowchart LR
     - Named practice: the attempt row's `targetPracticeSlug` and the entity row's `details.targetPracticeSlug` both equal the slug.
     - Home org: the attempt row has no `targetPracticeSlug` key and its `effectiveOrgSlug` is the home org. The entity row's `details.targetPracticeSlug` is `null`.
   - **Reactivation, web-session leg.** The same reactivation through the web session gives the same flag and the same row.
-- **AC11 (contacts and vendors, cross-org).** The D14 probe is committed and its result is on the card. The D15 tests (a) through (e) pass.
+- **AC11 (contacts and vendors, cross-org).** The probe ran first and found the gap. Per Mark (2026-11-04, 3:27 PM CT) it is fixed in QVR-125 with `assertEffectiveOrgWriteAccess`. The probe is a normal `it()` asserting 403 on contact and vendor POST, PATCH and DELETE. `opsXOrgContextWrite` covers the other IWMS writes. No `it.fails`, no bug id. The D15 tests (a) through (e) pass.
 - **AC12 (equipment assignment).**
   - An `assignedToUserSlug` for a user in another org returns 404, and nothing is written.
   - So does an `assignedToUserSlug` for a deactivated user.

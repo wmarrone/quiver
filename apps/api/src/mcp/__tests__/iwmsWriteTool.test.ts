@@ -226,6 +226,22 @@ describe('runIwmsWrite', () => {
         },
       },
     })
+    const carried = harness(
+      respond(400, {
+        type: '/problems/bad-request',
+        title: 'Invalid request',
+        status: 400,
+        detail: 'ownerPracticeSlug must refer to a practice organization: member-practice',
+      }),
+    )
+    expect(await runIwmsWrite(carried.ctx, create)).toEqual({
+      kind: 'result',
+      body: {
+        status: 400,
+        problem: { type: '/problems/bad-request', title: 'Invalid request', status: 400 },
+      },
+      isError: true,
+    })
   })
 
   it('maps a 403 to denied and a 401 to unauthorized after the result row', async () => {

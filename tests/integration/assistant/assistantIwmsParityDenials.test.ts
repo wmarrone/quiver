@@ -1079,7 +1079,7 @@ describeDb('integration: IWMS write parity, denials, profile, and unit audit', (
     const fresh = await seedOrg(AppDataSource, { name: 'Race practice', type: practiceType })
     const racer = await connect(fresh.id, 'race')
     const results = await Promise.all(
-      [0, 1, 2, 3].map((n) =>
+      [0, 1].map((n) =>
         mcp(racer, 'update_iwms_record', {
           resource: 'org_profile',
           data: { notes: `race ${n}` },
@@ -1088,11 +1088,9 @@ describeDb('integration: IWMS write parity, denials, profile, and unit audit', (
     )
     const createdRows = results.filter((result) => result.structuredContent?.created === true)
     const conflicts = results.filter((result) => result.structuredContent?.status === 409)
-    expect(createdRows).toHaveLength(1)
-    expect(
-      conflicts.length,
-      JSON.stringify(results.map((result) => result.structuredContent)),
-    ).toBeGreaterThan(0)
+    const seen = JSON.stringify(results.map((result) => result.structuredContent))
+    expect(createdRows, seen).toHaveLength(1)
+    expect(conflicts, seen).toHaveLength(1)
     expect(
       await AppDataSource.getRepository(OrgOperationalProfile).count({
         where: { orgId: fresh.id },

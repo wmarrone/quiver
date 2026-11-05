@@ -272,7 +272,7 @@ export const PLATFORM_SETTING_DEFINITIONS = [
     field: 'assistantMcpWrite',
     label: 'Assistant writes',
     helpText:
-      'When on, a user can let an assistant create and update location tags. Off by default. This is the only switch that turns agent writes off. Production stays off until QVR-36 is Released. A write limit of 0 does not turn writes off.',
+      'When on, a user can let an assistant create and update location tags, locations, operating units, contacts, vendors, equipment, vendor contracts, and ops licenses, and update a practice profile and operating-unit members. Off by default. Turning this off turns agent writes off, unless the agent-write environment value overrides it. Production stays off until QVR-36 is Released. A write limit of 0 does not turn writes off.',
     valueKind: 'boolean',
     defaultValue: false,
     envVar: 'PLATFORM_ASSISTANT_MCP_WRITE',

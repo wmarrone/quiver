@@ -84,11 +84,20 @@ export function writeOutcome(status: number | null): IwmsWriteOutcome {
   return 'unknown'
 }
 
+/** Fixed route instructions the agent may see. Any other detail, including one that adds a slug or other value, stays off the result. */
+const OWNER_PRACTICE_DETAILS = new Set<string>([
+  'Location tags must be owned by a practice (set ownerPracticeSlug when operating as a Network)',
+  'Locations must be owned by a practice (set ownerPracticeSlug when operating as a Network)',
+  'Operating units must be owned by a practice, or by a practice-group Network (omit ownerPracticeSlug)',
+  'location and practice scope require a practice owner (set ownerPracticeSlug when operating as a Network)',
+  'ownerPracticeSlug must refer to a practice organization',
+  'ownerPracticeSlug is required when operating as a Network that is not a practice group',
+])
+
 function problemFields(body: unknown, status: number) {
   if (!isRecord(body)) return { status }
-  // Other 4xx details stay off the tool result. This one is a fixed instruction, not record data.
   const ownerPractice =
-    typeof body.detail === 'string' && body.detail.includes('ownerPracticeSlug')
+    typeof body.detail === 'string' && OWNER_PRACTICE_DETAILS.has(body.detail)
       ? body.detail
       : undefined
   return {
