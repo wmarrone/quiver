@@ -22,10 +22,10 @@ Each check names the CloudTrail event id that shows it.
 
 ## Evidence trail (BH121-3)
 
-- [ ] The organization trail has a data-event selector for the pack bucket (S3 object-level events, read and write).
-- [ ] Log-file validation is on for that trail.
+- [x] The organization trail has a data-event selector for the pack bucket (S3 object-level events, read and write).
+- [x] Log-file validation is on for that trail.
 - [ ] Trail log retention is at least 365 days.
-- [ ] The audit log group retention is 365 days.
+- [x] The audit log group retention is 365 days.
 
 ## Rows the migrations insert (BF-2)
 
