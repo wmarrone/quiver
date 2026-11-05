@@ -48,6 +48,20 @@ const READ_TOOLS = [
   'get_definition',
   'list_iwms_records',
   'get_iwms_record',
+  'preview_iwms_deactivation',
+]
+
+const WRITE_ON_TOOLS = [
+  'get_practice',
+  'list_practices',
+  'list_definitions',
+  'get_definition',
+  'list_iwms_records',
+  'get_iwms_record',
+  'create_iwms_record',
+  'update_iwms_record',
+  'preview_iwms_deactivation',
+  'deactivate_iwms_record',
 ]
 
 const ENTITY_AUDIT_TRIGGER = 'qvr124_it_fail_location_tag_audit'
@@ -149,11 +163,7 @@ describeDb('integration: assistant IWMS write tools', () => {
       name: string
       inputSchema: { type?: string; oneOf?: unknown; anyOf?: unknown; allOf?: unknown }
     }>
-    expect(tools.map((tool) => tool.name)).toEqual([
-      ...READ_TOOLS,
-      'create_iwms_record',
-      'update_iwms_record',
-    ])
+    expect(tools.map((tool) => tool.name)).toEqual(WRITE_ON_TOOLS)
     for (const tool of tools) {
       expect(tool.inputSchema.type).toBe('object')
       expect(tool.inputSchema.oneOf).toBeUndefined()

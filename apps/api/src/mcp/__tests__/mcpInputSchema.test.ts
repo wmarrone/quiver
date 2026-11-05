@@ -27,6 +27,8 @@ describe('MCP tool input schemas', () => {
       'get_iwms_record',
       'create_iwms_record',
       'update_iwms_record',
+      'preview_iwms_deactivation',
+      'deactivate_iwms_record',
     ])
     for (const tool of MCP_TOOLS) {
       const schema = z.toJSONSchema(tool.inputSchema, { io: 'input' }) as Record<string, unknown>

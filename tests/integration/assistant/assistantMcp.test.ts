@@ -1598,6 +1598,7 @@ describeDb('integration: assistant MCP over createApp', () => {
         'get_definition',
         'list_iwms_records',
         'get_iwms_record',
+        'preview_iwms_deactivation',
       ])
       expect(tools[0]?.inputSchema.properties?.practiceSlug).toEqual(expect.any(Object))
       expect(tools[0]?.description).toContain('networks and stakeholders')
