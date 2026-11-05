@@ -3,10 +3,10 @@
 # The workflow pushes the candidate untagged, then adds the sha- tag only
 # after the local transform check. Do not pin a digest in this file.
 
-# The pruner and build stages produce only JavaScript (no native addons in the prod
-# dependency closure), so they run on the builder's own architecture. That avoids Node
-# crashing under QEMU when an ARM machine builds the linux/amd64 image. Only the runtime
-# stage below is the target platform.
+# The pruner and build stages run on the builder's own architecture. That avoids Node
+# crashing under QEMU when an ARM machine builds the linux/amd64 image. Dev dependencies
+# used to compile may ship a native addon. The prod closure is checked after deploy.
+# Only the runtime stage below is the target platform.
 FROM --platform=$BUILDPLATFORM node:24-bookworm-slim AS pruner
 RUN corepack enable && corepack prepare pnpm@11.1.1 --activate
 WORKDIR /app
@@ -24,13 +24,14 @@ WORKDIR /app
 ENV CI=true
 COPY --from=pruner /app/out/json/ .
 RUN pnpm install --frozen-lockfile --ignore-scripts
-# Fail the image when the dependency closure contains a native addon.
-RUN if find /app -name '*.node' -o -name 'binding.gyp' | grep -q .; then echo 'native addon in the dependency closure' >&2; exit 1; fi
 COPY --from=pruner /app/out/full/ .
 RUN pnpm exec turbo run build --filter=@quiver/sanitize
 RUN pnpm --filter @quiver/sanitize deploy --prod --legacy /out
 RUN if [ ! -f /out/dist/cli.js ]; then cp -a /app/infra/ops/sanitize/dist /out/dist; fi
 RUN test -f /out/dist/cli.js
+# Fail the image when the prod dependency closure contains a native addon.
+RUN found="$(find /out \( -name '*.node' -o -name 'binding.gyp' \))"; \
+    if [ -n "$found" ]; then printf '%s\n' "$found" >&2; echo 'native addon in the dependency closure' >&2; exit 1; fi
 
 FROM node:24-bookworm-slim AS runtime
 USER root
