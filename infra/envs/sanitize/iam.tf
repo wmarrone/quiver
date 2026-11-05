@@ -272,17 +272,13 @@ data "aws_iam_policy_document" "job" {
     resources = [local.deployed_release_parameter_arn]
   }
 
+  # ListTagsForResource does not send ecs:cluster, so a condition on that
+  # key never matches. The task ARN pattern is the scope. Do not widen it.
   statement {
     sid       = "ListOwnTaskTags"
     effect    = "Allow"
     actions   = ["ecs:ListTagsForResource"]
     resources = ["arn:aws:ecs:${local.aws_region}:${local.hipaa_account_id}:task/${local.name_prefix}/*"]
-
-    condition {
-      test     = "StringEquals"
-      variable = "ecs:cluster"
-      values   = [aws_ecs_cluster.sanitize.arn]
-    }
   }
 
   # The task writes only run records.

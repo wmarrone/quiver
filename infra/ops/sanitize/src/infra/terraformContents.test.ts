@@ -420,6 +420,14 @@ describe('sanitize IAM contents (QVR-19-AC38)', () => {
     expect(read(sanitizeDir + 'image.tf')).toContain('@${local.sanitize_pinned_digest}')
   })
 
+  it('scopes ListOwnTaskTags by the task ARN, not by ecs:cluster', () => {
+    const block = statementBlocks(read(sanitizeDir + 'iam.tf')).get('ListOwnTaskTags') ?? ''
+    expect(block).toContain('ecs:ListTagsForResource')
+    expect(block).toContain('task/${local.name_prefix}/*')
+    expect(block).not.toContain('ecs:cluster')
+    expect(block).not.toContain('"*"')
+  })
+
   it('keeps resume out, and the first-run scripts check the simulator cases', () => {
     const cli = read('infra/ops/sanitize/src/cli.ts')
     expect(cli).not.toContain('resume')
