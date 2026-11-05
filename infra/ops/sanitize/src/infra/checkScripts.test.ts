@@ -90,9 +90,7 @@ case "$action" in
     ;;
   ecs:ListTagsForResource)
     case "$resource" in
-      *task/quiver-sanitize/*)
-        case "$line" in *ecs:cluster*) decision=allowed ;; esac
-        ;;
+      *task/quiver-sanitize/*) decision=allowed ;;
     esac
     ;;
   logs:PutLogEvents)
@@ -113,7 +111,9 @@ case "$action" in
   rds:AddTagsToResource)
     case "$principal" in
       */job)
-        case "$line" in *ContextKeyValues=quiver:ttl,*) decision=allowed ;; esac
+        case "$line" in
+          *ContextKeyValues=quiver:ttl,*|*ContextKeyValues=quiver:sanitize-clone,quiver:run-id,quiver:ttl,*) decision=allowed ;;
+        esac
         ;;
     esac
     ;;
@@ -168,11 +168,20 @@ describe('policy simulator', () => {
     )
     expect(runs[1].split('ContextKeyName=aws:TagKeys').length - 1).toBe(1)
     expect(runs[1]).toContain('ecs:cluster')
+    const listTags = log
+      .split('\n')
+      .filter(
+        (line) =>
+          line.includes('ecs:ListTagsForResource') && line.includes('task/quiver-sanitize/'),
+      )
+    expect(listTags).toHaveLength(1)
+    expect(listTags[0]).not.toContain('ecs:cluster')
     for (const line of log
       .split('\n')
       .filter((line) => line.includes('simulate-principal-policy'))) {
       expect(line).toContain('aws:RequestedRegion')
       expect(line).toContain('us-east-2')
+      expect(line.split('--context-entries').length - 1).toBe(1)
     }
     const custom = lines.filter((line) => line.includes('simulate-custom-policy'))
     expect(custom).toHaveLength(2)

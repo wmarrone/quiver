@@ -18,6 +18,13 @@ ci="${SANITIZE_CI_ROLE_ARN:?set SANITIZE_CI_ROLE_ARN}"
 release="${SANITIZE_RELEASE_ROLE_ARN:?set SANITIZE_RELEASE_ROLE_ARN}"
 cluster="${SANITIZE_ECS_CLUSTER_ARN:?set SANITIZE_ECS_CLUSTER_ARN}"
 clone="${SANITIZE_CLONE_CLUSTER_ARN:?set SANITIZE_CLONE_CLUSTER_ARN}"
+ecs_region="${cluster#arn:aws:ecs:}"
+ecs_region="${ecs_region%%:*}"
+ecs_account="${cluster#arn:aws:ecs:${ecs_region}:}"
+ecs_account="${ecs_account%%:*}"
+# Concrete task and family ARNs. A wildcard region or account does not match the policy resource.
+sanitize_task="arn:aws:ecs:${ecs_region}:${ecs_account}:task/quiver-sanitize/simulator"
+sanitize_family="arn:aws:ecs:${ecs_region}:${ecs_account}:task-definition/quiver-sanitize:1"
 parameter="${SANITIZE_DEPLOYED_RELEASE_PARAMETER_ARN:?set SANITIZE_DEPLOYED_RELEASE_PARAMETER_ARN}"
 repository="${SANITIZE_REPOSITORY_ARN:?set SANITIZE_REPOSITORY_ARN}"
 audit="${SANITIZE_AUDIT_LOG_GROUP_ARN:?set SANITIZE_AUDIT_LOG_GROUP_ARN}"
@@ -29,12 +36,15 @@ sim() {
   action="$2"
   resource="$3"
   shift 3
+  # One --context-entries list. A second flag replaces aws:RequestedRegion, and
+  # the organization policy then denies the call.
   aws iam simulate-principal-policy --output json \
     --policy-source-arn "${principal}" \
     --action-names "${action}" \
     --resource-arns "${resource}" \
-    --context-entries "ContextKeyName=aws:RequestedRegion,ContextKeyValues=us-east-2,ContextKeyType=string" \
-    "$@"
+    --context-entries \
+      "ContextKeyName=aws:RequestedRegion,ContextKeyValues=us-east-2,ContextKeyType=string" \
+      "$@"
 }
 decision() {
   printf '%s' "$1" | sed -n 's/.*"EvalDecision"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -n 1
@@ -49,26 +59,27 @@ not_allowed() {
   esac
 }
 tagged() {
-  sim "$1" "$2" "${clone}" --context-entries \
+  sim "$1" "$2" "${clone}" \
     "ContextKeyName=aws:ResourceTag/quiver:sanitize-clone,ContextKeyValues=true,ContextKeyType=string" \
     "ContextKeyName=aws:TagKeys,ContextKeyValues=$3,ContextKeyType=string"
 }
 # DescribeTasks is allowed on the sanitize cluster. The reaper calls it with include TAGS.
 # ListTagsForResource is not granted to the reaper.
-is_allowed "$(sim "${reaper}" ecs:DescribeTasks '*' --context-entries "ContextKeyName=ecs:cluster,ContextKeyValues=${cluster},ContextKeyType=string")"
+is_allowed "$(sim "${reaper}" ecs:DescribeTasks '*' "ContextKeyName=ecs:cluster,ContextKeyValues=${cluster},ContextKeyType=string")"
 not_allowed "$(sim "${reaper}" ecs:ListTagsForResource '*')"
 not_allowed "$(sim "${reaper}" ssm:GetParameter "${parameter}")"
 not_allowed "$(sim "${reaper}" ecr:DescribeImages "${repository}")"
 not_allowed "$(sim "${reaper}" ecs:DescribeTaskDefinition '*')"
 not_allowed "$(sim "${reaper}" logs:PutLogEvents "${audit}:log-stream:run/*")"
 is_allowed "$(sim "${reaper}" logs:PutLogEvents "${audit}:log-stream:reap/*")"
-is_allowed "$(sim "${reaper}" ecs:StopTask 'arn:aws:ecs:*:*:task/*/*' --context-entries "ContextKeyName=ecs:cluster,ContextKeyValues=${cluster},ContextKeyType=string" "ContextKeyName=aws:ResourceTag/quiver:sanitize-run,ContextKeyValues=true,ContextKeyType=string")"
-not_allowed "$(sim "${reaper}" ecs:StopTask 'arn:aws:ecs:*:*:task/*/*')"
-is_allowed "$(sim "${operator}" ecs:TagResource 'arn:aws:ecs:*:*:task/*/*' --context-entries "ContextKeyName=ecs:CreateAction,ContextKeyValues=RunTask,ContextKeyType=string")"
+is_allowed "$(sim "${reaper}" ecs:StopTask "${sanitize_task}" "ContextKeyName=ecs:cluster,ContextKeyValues=${cluster},ContextKeyType=string" "ContextKeyName=aws:ResourceTag/quiver:sanitize-run,ContextKeyValues=true,ContextKeyType=string")"
+not_allowed "$(sim "${reaper}" ecs:StopTask "${sanitize_task}")"
+is_allowed "$(sim "${operator}" ecs:TagResource "${sanitize_task}" "ContextKeyName=ecs:CreateAction,ContextKeyValues=RunTask,ContextKeyType=string" "ContextKeyName=aws:TagKeys,ContextKeyValues=quiver:sanitize-run,quiver:run-id,ContextKeyType=stringList")"
 # Untagged RunTask is denied. A tagged RunTask names the cluster, both request tags, and the tag keys.
-not_allowed "$(sim "${operator}" ecs:RunTask 'arn:aws:ecs:*:*:task-definition/quiver-sanitize:*' --context-entries "ContextKeyName=ecs:cluster,ContextKeyValues=${cluster},ContextKeyType=string")"
-is_allowed "$(sim "${operator}" ecs:RunTask 'arn:aws:ecs:*:*:task-definition/quiver-sanitize:*' --context-entries "ContextKeyName=ecs:cluster,ContextKeyValues=${cluster},ContextKeyType=string" "ContextKeyName=aws:RequestTag/quiver:sanitize-run,ContextKeyValues=true,ContextKeyType=string" "ContextKeyName=aws:RequestTag/quiver:run-id,ContextKeyValues=20261028-abcd1234,ContextKeyType=string" "ContextKeyName=aws:TagKeys,ContextKeyValues=quiver:sanitize-run,quiver:run-id,ContextKeyType=stringList")"
-is_allowed "$(sim "${job}" ecs:ListTagsForResource 'arn:aws:ecs:*:*:task/quiver-sanitize/*' --context-entries "ContextKeyName=ecs:cluster,ContextKeyValues=${cluster},ContextKeyType=string")"
+not_allowed "$(sim "${operator}" ecs:RunTask "${sanitize_family}" "ContextKeyName=ecs:cluster,ContextKeyValues=${cluster},ContextKeyType=string")"
+is_allowed "$(sim "${operator}" ecs:RunTask "${sanitize_family}" "ContextKeyName=ecs:cluster,ContextKeyValues=${cluster},ContextKeyType=string" "ContextKeyName=aws:RequestTag/quiver:sanitize-run,ContextKeyValues=true,ContextKeyType=string" "ContextKeyName=aws:RequestTag/quiver:run-id,ContextKeyValues=20261028-abcd1234,ContextKeyType=string" "ContextKeyName=aws:TagKeys,ContextKeyValues=quiver:sanitize-run,quiver:run-id,ContextKeyType=stringList")"
+# ListTagsForResource does not send ecs:cluster. The task ARN is the scope.
+is_allowed "$(sim "${job}" ecs:ListTagsForResource "${sanitize_task}")"
 not_allowed "$(sim "${job}" ecs:ListTagsForResource '*')"
 for role in "${operator}" "${job}"; do
   is_allowed "$(sim "${role}" ssm:GetParameter "${parameter}")"
@@ -76,10 +87,12 @@ for role in "${operator}" "${job}"; do
   is_allowed "$(sim "${role}" ecr:DescribeImages "${repository}")"
   not_allowed "$(sim "${role}" ecr:DescribeImages 'arn:aws:ecr:*:*:repository/other')"
 done
-# An existing clone accepts only quiver:ttl from the run role.
+# Renewal of a tagged clone may send only quiver:ttl.
 is_allowed "$(tagged "${job}" rds:AddTagsToResource quiver:ttl)"
-not_allowed "$(tagged "${job}" rds:AddTagsToResource quiver:run-id)"
-not_allowed "$(tagged "${job}" rds:AddTagsToResource quiver:sanitize-clone)"
+# Restore's nested AddTags sends the three clone keys and neither request nor resource tag.
+is_allowed "$(sim "${job}" rds:AddTagsToResource "${clone}" "ContextKeyName=aws:TagKeys,ContextKeyValues=quiver:sanitize-clone,quiver:run-id,quiver:ttl,ContextKeyType=stringList")"
+# A key outside those three is denied.
+not_allowed "$(tagged "${job}" rds:AddTagsToResource quiver:other)"
 not_allowed "$(sim "${job}" rds:RemoveTagsFromResource "${clone}")"
 for role in "${ci}" "${release}" "${operator}" "${reaper}"; do
   not_allowed "$(tagged "${role}" rds:AddTagsToResource quiver:ttl)"
@@ -134,6 +147,18 @@ resource = {
 (directory / "resource.json").write_text(json.dumps(resource), encoding="utf-8")
 PY
 fi
+# An attached repository policy omits Resource. The simulator skips a statement
+# without one, so this temp copy names the repository. AWS is not changed.
+python3 - "${policy_dir}/resource.json" "${repository}" <<'PY'
+import json, sys
+path, repository = sys.argv[1], sys.argv[2]
+document = json.loads(open(path, encoding="utf-8").read())
+for statement in document.get("Statement") or []:
+    if not statement.get("Resource"):
+        statement["Resource"] = repository
+with open(path, "w", encoding="utf-8") as handle:
+    json.dump(document, handle)
+PY
 sim_custom() {
   aws iam simulate-custom-policy --output json \
     --policy-input-list "file://${policy_dir}/identity.json" \
