@@ -28,6 +28,7 @@ import {
 } from './AssistantGrantService'
 import { AssistantOAuthTransactionService } from './AssistantOAuthTransactionService'
 import { TypeOrmAssistantLimiter } from './assistantLimiter'
+import { TypeOrmDeactivateToken } from './assistantDeactivateToken'
 import { TypeOrmWriteIdempotency } from './assistantWriteIdempotency'
 import { TypeOrmAssistantUnitOfWork } from './typeormAssistantStore'
 
@@ -70,6 +71,7 @@ export type AssistantRuntime = {
   credentials: CognitoAppClientCredentials
   limiter: TypeOrmAssistantLimiter
   writeIdempotency: TypeOrmWriteIdempotency
+  deactivateTokens: TypeOrmDeactivateToken
 }
 
 export function createAssistantRuntime(options: {
@@ -163,6 +165,7 @@ export function createAssistantRuntime(options: {
     resourceMetadataUrl: `${getApiPublicBaseUrl()}/.well-known/oauth-protected-resource`,
   })
   const writeIdempotency = new TypeOrmWriteIdempotency(options.dataSource)
+  const deactivateTokens = new TypeOrmDeactivateToken(options.dataSource)
   return {
     transactions,
     grants,
@@ -172,5 +175,6 @@ export function createAssistantRuntime(options: {
     credentials,
     limiter,
     writeIdempotency,
+    deactivateTokens,
   }
 }

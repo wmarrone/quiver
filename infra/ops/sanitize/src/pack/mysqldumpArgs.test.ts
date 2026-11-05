@@ -60,9 +60,10 @@ describe('mysqldump args (QVR-20-AC8)', () => {
     else process.env.DB_SSL_CA_PATH = previous
   })
 
-  it('the real map ignore list is the ten delete_rows tables then the helper tables (QVR-20-AC22)', () => {
+  it('the real map ignore list is the delete_rows tables then the helper tables (QVR-20-AC22)', () => {
     const loaded = loadMap(fileURLToPath(new URL('../../classification-map.yaml', import.meta.url)))
-    const ten = [
+    const deleteRows = [
+      'assistant_deactivate_token',
       'assistant_oauth_grant',
       'assistant_oauth_transaction',
       'assistant_write_idempotency',
@@ -74,15 +75,15 @@ describe('mysqldump args (QVR-20-AC8)', () => {
       'rate_limit_hit',
       'rpt_org_cohort_recompute_lock',
     ]
-    expect(deleteRowsTables(loaded.map)).toEqual(ten)
+    expect(deleteRowsTables(loaded.map)).toEqual(deleteRows)
     const ignored = ignoreTables(loaded.map, [
       'typeorm_migrations',
       '_sanitize_slugmap',
       '_sanitize_idmap',
       '_sanitize_clone_watermark',
     ])
-    expect(ignored.slice(0, 10)).toEqual(ten)
-    expect(ignored.slice(10)).toEqual([
+    expect(ignored.slice(0, deleteRows.length)).toEqual(deleteRows)
+    expect(ignored.slice(deleteRows.length)).toEqual([
       '_sanitize_clone_watermark',
       '_sanitize_idmap',
       '_sanitize_slugmap',

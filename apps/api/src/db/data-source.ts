@@ -56,6 +56,7 @@ import {
   ExternalCredentialRotation,
   AssistantOauthGrant,
   AssistantOauthTransaction,
+  AssistantDeactivateToken,
   AssistantWriteIdempotency,
   Equipment,
   EquipmentLocation,
@@ -207,6 +208,7 @@ import { ScheduledWorkActingAs1745645100120 } from '../migrations/1745645100120-
 import { CdrLineItemDeliveryDates1745645100121 } from '../migrations/1745645100121-CdrLineItemDeliveryDates'
 import { QuestionnaireDotPathFormat1745645100122 } from '../migrations/1745645100122-QuestionnaireDotPathFormat'
 import { AssistantGrantScopeLevel1745645100123 } from '../migrations/1745645100123-AssistantGrantScopeLevel'
+import { AssistantDeactivateToken1745645100125 } from '../migrations/1745645100125-AssistantDeactivateToken'
 import { AssistantWriteIdempotency1745645100124 } from '../migrations/1745645100124-AssistantWriteIdempotency'
 import { CdrVisitOrgScheduledActive1745645100025 } from '../migrations/1745645100025-CdrVisitOrgScheduledActive'
 import { RptProviderHours1745645100026 } from '../migrations/1745645100026-RptProviderHours'
@@ -306,6 +308,7 @@ export const AppDataSource = new DataSource({
     VendorContractPractice,
     AssistantOauthGrant,
     AssistantOauthTransaction,
+    AssistantDeactivateToken,
     AssistantWriteIdempotency,
     AuditLog,
     ExpressSession,
@@ -501,6 +504,7 @@ export const AppDataSource = new DataSource({
     QuestionnaireDotPathFormat1745645100122,
     AssistantGrantScopeLevel1745645100123,
     AssistantWriteIdempotency1745645100124,
+    AssistantDeactivateToken1745645100125,
   ],
   subscribers: [],
   migrationsTableName: 'typeorm_migrations',

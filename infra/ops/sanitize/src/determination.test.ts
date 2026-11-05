@@ -81,8 +81,9 @@ describe('determination', () => {
     expect(text).toMatch(/expert-determination\.yaml\s+@mark-arrowaud/)
   })
 
-  it('names the ten delete_rows tables on the real map (QVR-20-AC22)', () => {
+  it('names the delete_rows tables on the real map (QVR-20-AC22)', () => {
     const names = [
+      'assistant_deactivate_token',
       'assistant_oauth_grant',
       'assistant_oauth_transaction',
       'assistant_write_idempotency',

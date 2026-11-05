@@ -31,6 +31,7 @@ import {
   type McpToolOutcome,
 } from '../mcp/tools'
 import { type AssistantLimiter } from '../services/assistant/assistantLimiter'
+import type { AssistantDeactivateTokenStore } from '../services/assistant/assistantDeactivateToken'
 import type { AssistantWriteIdempotencyStore } from '../services/assistant/assistantWriteIdempotency'
 import type { Principal } from '../types/principal'
 import { clientIpFromRequest } from '../util/request'
@@ -67,6 +68,7 @@ export type AssistantMcpDeps = {
   writePerMinute?: () => Promise<number | 'invalid'>
   writePerDay?: () => Promise<number | 'invalid'>
   writeIdempotency?: AssistantWriteIdempotencyStore
+  deactivateTokens?: AssistantDeactivateTokenStore
 }
 
 function originAllowed(req: Request): boolean {
@@ -262,6 +264,11 @@ function writeAllowed(req: Request): boolean {
   return authn?.method === 'assistant_bearer' && authn.writeAllowed === true
 }
 
+function assistantGrantId(req: Request): number | undefined {
+  const authn = req.principal?.authn
+  return authn?.method === 'assistant_bearer' ? authn.grantId : undefined
+}
+
 async function finishTool(
   req: Request,
   id: string | number | null,
@@ -354,7 +361,9 @@ async function handleMessage(
       input: toolArguments(message),
       writeAllowed: writeAllowed(req),
       homeUserId: req.principal?.homeUserId,
+      grantId: assistantGrantId(req),
       ...(deps.writeIdempotency != null ? { writeIdempotency: deps.writeIdempotency } : {}),
+      ...(deps.deactivateTokens != null ? { deactivateTokens: deps.deactivateTokens } : {}),
       ...(tool.audit === 'self' ? { audit: toolAuditLog(req) } : {}),
     })
   } catch {

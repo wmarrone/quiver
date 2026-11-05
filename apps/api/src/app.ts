@@ -481,6 +481,7 @@ export async function createApp(
       writePerMinute: () => platformSettings.getAssistantMcpWritePerMinute(),
       writePerDay: () => platformSettings.getAssistantMcpWritePerDay(),
       writeIdempotency: assistant.writeIdempotency,
+      deactivateTokens: assistant.deactivateTokens,
     }),
   )
   app.use('/auth', createAuthRouter(authDeps))

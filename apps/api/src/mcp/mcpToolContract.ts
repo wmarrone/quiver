@@ -1,6 +1,7 @@
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { z } from 'zod'
 import type { AssistantWriteIdempotencyStore } from '../services/assistant/assistantWriteIdempotency'
+import type { AssistantDeactivateTokenStore } from '../services/assistant/assistantDeactivateToken'
 import type { Principal } from '../types/principal'
 
 type Handle = (req: IncomingMessage, res: ServerResponse, next?: (err?: unknown) => void) => void
@@ -22,7 +23,10 @@ export type McpToolContext = {
   writeAllowed?: boolean
   /** The signed-in user. Write tools use it for the idempotency row. */
   homeUserId?: number
+  /** Assistant grant. Deactivate binds the confirmation token to it. */
+  grantId?: number
   writeIdempotency?: AssistantWriteIdempotencyStore
+  deactivateTokens?: AssistantDeactivateTokenStore
 }
 
 /** Path after the method in an allowlisted route, such as `GET /api/org-profile`. */
