@@ -7,7 +7,7 @@ Copy this file to a dated record, fill it in, and have the privacy officer revie
 | Field                                      | Value                                                                   |
 | ------------------------------------------ | ----------------------------------------------------------------------- |
 | Date (UTC)                                 | 2026-11-05                                                              |
-| Operator (role session name)               |                                                                         |
+| Operator (role session name)               | aa-mark-admin                                                           |
 | Image digest pinned in the task definition | sha256:7d3d10ef4291d5a64b3272187156b7dbfd072ed93b37f34b9a76bb92e88448bd |
 | Run id of the `--stop-after probe` run     | 20261105-63a94914                                                       |
 
