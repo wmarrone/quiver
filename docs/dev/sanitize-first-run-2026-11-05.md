@@ -9,7 +9,7 @@ Copy this file to a dated record, fill it in, and have the privacy officer revie
 | Date (UTC)                                 | 2026-11-05                                                              |
 | Operator (role session name)               |                                                                         |
 | Image digest pinned in the task definition | sha256:7d3d10ef4291d5a64b3272187156b7dbfd072ed93b37f34b9a76bb92e88448bd |
-| Run id of the `--stop-after probe` run     | 20261105-cd264870                                                       |
+| Run id of the `--stop-after probe` run     | 20261105-63a94914                                                       |
 
 ## The four checks
 
@@ -18,7 +18,7 @@ Each check names the CloudTrail event id that shows it.
 1. **Denied production write.** An attempt to modify a production cluster with the sanitize task role was refused. Event id: \_\_\_\_
 2. **One `GetObject`.** The operator downloaded one pack object through `fetch`. Event id: \_\_\_\_
 3. **One `PutObject`.** The task wrote one pack object with the central key. Event id: \_\_\_\_
-4. **Probe.** Run id: 20261105-cd264870. The audit log has no `run.start` line. `run.final` outcome is `failed` and teardown is `none`. A later probe, 20261105-4f72a4e0, wrote `run.start` and then `run.final` with outcome `failed` and teardown `ok`. No clone was left.
+4. **Probe passed.** Run id: 20261105-63a94914. This is the first successful `--stop-after probe`. The audit log has a `run.start` line and a `run.final` line with outcome `success`, teardown `ok`, `stop_after` `probe`, and smoke `not_run`. The clone was not left available. Earlier probes stay on this record: 20261105-cd264870 was refused (no `run.start`; `run.final` outcome `failed`, teardown `none`); 20261105-4f72a4e0 wrote `run.start` and then `run.final` with outcome `failed` and teardown `ok`, and left no clone; 20261105-9193c658 failed after the tag statement dropped only its `RequestTag` condition (`run.final` outcome `failed`, teardown `ok`, no clone left).
 
 ## Evidence trail (BH121-3)
 
