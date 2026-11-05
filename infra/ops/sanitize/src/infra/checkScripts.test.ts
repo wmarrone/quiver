@@ -163,7 +163,10 @@ describe('policy simulator', () => {
     expect(runs[0]).not.toContain('aws:RequestTag/quiver:sanitize-run')
     expect(runs[1]).toContain('aws:RequestTag/quiver:sanitize-run')
     expect(runs[1]).toContain('aws:RequestTag/quiver:run-id')
-    expect(runs[1]).toContain('aws:TagKeys')
+    expect(runs[1]).toContain(
+      'ContextKeyName=aws:TagKeys,ContextKeyValues=quiver:sanitize-run,quiver:run-id,ContextKeyType=stringList',
+    )
+    expect(runs[1].split('ContextKeyName=aws:TagKeys').length - 1).toBe(1)
     expect(runs[1]).toContain('ecs:cluster')
     for (const line of log
       .split('\n')

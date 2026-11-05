@@ -67,7 +67,7 @@ not_allowed "$(sim "${reaper}" ecs:StopTask 'arn:aws:ecs:*:*:task/*/*')"
 is_allowed "$(sim "${operator}" ecs:TagResource 'arn:aws:ecs:*:*:task/*/*' --context-entries "ContextKeyName=ecs:CreateAction,ContextKeyValues=RunTask,ContextKeyType=string")"
 # Untagged RunTask is denied. A tagged RunTask names the cluster, both request tags, and the tag keys.
 not_allowed "$(sim "${operator}" ecs:RunTask 'arn:aws:ecs:*:*:task-definition/quiver-sanitize:*' --context-entries "ContextKeyName=ecs:cluster,ContextKeyValues=${cluster},ContextKeyType=string")"
-is_allowed "$(sim "${operator}" ecs:RunTask 'arn:aws:ecs:*:*:task-definition/quiver-sanitize:*' --context-entries "ContextKeyName=ecs:cluster,ContextKeyValues=${cluster},ContextKeyType=string" "ContextKeyName=aws:RequestTag/quiver:sanitize-run,ContextKeyValues=true,ContextKeyType=string" "ContextKeyName=aws:RequestTag/quiver:run-id,ContextKeyValues=20261028-abcd1234,ContextKeyType=string" "ContextKeyName=aws:TagKeys,ContextKeyValues=quiver:sanitize-run,ContextKeyType=string" "ContextKeyName=aws:TagKeys,ContextKeyValues=quiver:run-id,ContextKeyType=string")"
+is_allowed "$(sim "${operator}" ecs:RunTask 'arn:aws:ecs:*:*:task-definition/quiver-sanitize:*' --context-entries "ContextKeyName=ecs:cluster,ContextKeyValues=${cluster},ContextKeyType=string" "ContextKeyName=aws:RequestTag/quiver:sanitize-run,ContextKeyValues=true,ContextKeyType=string" "ContextKeyName=aws:RequestTag/quiver:run-id,ContextKeyValues=20261028-abcd1234,ContextKeyType=string" "ContextKeyName=aws:TagKeys,ContextKeyValues=quiver:sanitize-run,quiver:run-id,ContextKeyType=stringList")"
 is_allowed "$(sim "${job}" ecs:ListTagsForResource 'arn:aws:ecs:*:*:task/quiver-sanitize/*' --context-entries "ContextKeyName=ecs:cluster,ContextKeyValues=${cluster},ContextKeyType=string")"
 not_allowed "$(sim "${job}" ecs:ListTagsForResource '*')"
 for role in "${operator}" "${job}"; do
@@ -93,7 +93,19 @@ applier_pattern="${SANITIZE_APPLIER_ARN_PATTERN:?set SANITIZE_APPLIER_ARN_PATTER
 applier_caller="${SANITIZE_APPLIER_CALLER_ARN:?set SANITIZE_APPLIER_CALLER_ARN}"
 repo_root="$(cd "$(dirname "$0")/../../../.." && pwd)"
 policy_dir="$(mktemp -d)"
-printf '%s\n' '{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Action":"ecr:SetRepositoryPolicy","Resource":"*"}]}' > "${policy_dir}/identity.json"
+python3 - "${policy_dir}/identity.json" <<'PY'
+import json, sys
+doc = {
+    "Version": "2012-10-17",
+    "Statement": [{
+        "Effect": "Allow",
+        "Action": "ecr:SetRepositoryPolicy",
+        "Resource": "*",
+    }],
+}
+with open(sys.argv[1], "w", encoding="utf-8") as handle:
+    handle.write(json.dumps([json.dumps(doc)]))
+PY
 repo_name="${repository##*/}"
 deployed="$(aws ecr get-repository-policy --repository-name "${repo_name}" --query policyText --output text 2>/dev/null || true)"
 if printf '%s' "${deployed}" | grep -q 'SetRepositoryPolicy'; then
