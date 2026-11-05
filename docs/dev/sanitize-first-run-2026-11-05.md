@@ -15,7 +15,7 @@ Copy this file to a dated record, fill it in, and have the privacy officer revie
 
 Each check names the CloudTrail event id that shows it.
 
-1. **Denied production write.** An attempt to modify a production cluster with the sanitize task role was refused. Event id: \_\_\_\_
+1. **Denied production write.** An attempt to modify a production cluster with the sanitize task role was refused. Event id: 0070a247-aa5f-4dfb-b614-698efd349c34
 2. **One `GetObject`.** The operator downloaded one pack object through `fetch`. Event id: \_\_\_\_
 3. **One `PutObject`.** The task wrote one pack object with the central key. Event id: \_\_\_\_
 4. **Probe passed.** Run id: 20261105-63a94914. This is the first successful `--stop-after probe`. The audit log has a `run.start` line and a `run.final` line with outcome `success`, teardown `ok`, `stop_after` `probe`, and smoke `not_run`. The clone was not left available. Earlier probes stay on this record: 20261105-cd264870 was refused (no `run.start`; `run.final` outcome `failed`, teardown `none`); 20261105-4f72a4e0 wrote `run.start` and then `run.final` with outcome `failed` and teardown `ok`, and left no clone; 20261105-9193c658 failed after the tag statement dropped only its `RequestTag` condition (`run.final` outcome `failed`, teardown `ok`, no clone left).
@@ -24,7 +24,7 @@ Each check names the CloudTrail event id that shows it.
 
 - [x] The organization trail has a data-event selector for the pack bucket (S3 object-level events, read and write).
 - [x] Log-file validation is on for that trail.
-- [ ] Trail log retention is at least 365 days.
+- [x] Trail log retention is at least 365 days. No expiration rule.
 - [x] The audit log group retention is 365 days.
 
 ## Rows the migrations insert (BF-2)
