@@ -90,7 +90,7 @@ export const THI_QUESTIONNAIRE: QuestionnaireSchema = {
       name: 'thi_total',
       description: 'Sum of Yes (4), Sometimes (2), No (0) across 25 items. Range 0-100.',
       terms: THI_QUESTION_IDS.map((questionId) => ({
-        questionId,
+        path: questionId,
         optionWeights: THI_OPTION_WEIGHTS,
       })),
       cutoffs: [

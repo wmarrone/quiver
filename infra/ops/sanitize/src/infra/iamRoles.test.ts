@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { read, sanitizeDir, statementBlocks } from '../testSetup/tfText.js'
 
-// QVR-121 B6. Four roles, and every explicit Deny survives the consolidation.
+// QVR-121 B6. Five runtime roles, and every explicit Deny survives the consolidation.
+// The CI roles live in iam_ci_release.tf and iam_ci_build.tf. They are not part of this five.
 const files = ['iam.tf', 'iam_operator.tf', 'iam_reaper.tf', 'reaper.tf', 'cluster.tf'] as const
 
 const DENIES: Record<string, string[]> = {

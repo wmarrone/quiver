@@ -63,6 +63,50 @@ The policy simulator and the organization-trail check print their own `pass` or 
 - [ ] No log group `/aws/rds/cluster/quiver-sanitize-*` and no backup selection covers the clones: \_\_\_\_
 - [ ] Sanitize infra apply that adds the reaper family has been applied. Event or apply id: \_\_\_\_
 
+## Step 3
+
+Step 3, QVR-151 guarded sanitize apply on d1ff1fea: 2 add / 5 change, all QVR-151 items (including the armed untagged-clone alarm, operator start/\* audit and DescribeTaskDefinition). No task definition, image or schedule change. Applied by Mark at 3:02 PM CT.
+
+## Step 3a — deployed-release parameter
+
+Tag `v2026.11.03.1`, commit `d1ff1fea`, release-prod run 41701215987. The plan was accepted: 10 to add, 17 to change, 7 to destroy. The release finished successfully.
+
+## Step 3b — QVR-146 apply #1
+
+Applied by Mark at 11:05 PM CT on 2026-11-03 from clean master `9c4f321a204b` (merge of pull request 93).
+
+Plan and apply: 12 added, 2 changed, 0 destroyed. No change to the reaper task role and no image change. The schedule and the heartbeat alarm were not in the plan. The two updates dropped only the revision entry from the operator and reaper RunTask policies. The adds were the test repository and its lifecycle policy, both repository policies, both CI roles and their policies, and the digest guard. A follow-up plan reported no changes.
+
+Steps 1 and 2 of the first-run order were confirmed before this apply.
+
+The release role's `sanitize-release` inline policy is 8,790 non-whitespace characters, 1,450 under the 10,240 limit.
+
+CloudTrail event names for Mark's SSO Terraform session, workload region, 10:57 PM through 11:11 PM CT: `CreateRepository`, `PutLifecyclePolicy`, `SetRepositoryPolicy`, `DescribeAlarms`, `DescribeClusters`, `DescribeDBClusterParameterGroups`, `DescribeDBClusterParameters`, `DescribeDBParameterGroups`, `DescribeDBParameters`, `DescribeLogGroups`, `DescribeMetricFilters`, `DescribeRepositories`, `DescribeRouteTables`, `DescribeSecret`, `DescribeSecurityGroupRules`, `DescribeSecurityGroups`, `DescribeSubnets`, `DescribeTaskDefinition`, `DescribeVpcAttribute`, `DescribeVpcs`, `GetAccelerateConfiguration`, `GetBucketAcl`, `GetBucketCors`, `GetBucketEncryption`, `GetBucketLifecycle`, `GetBucketLogging`, `GetBucketObjectLockConfiguration`, `GetBucketPolicy`, `GetBucketPublicAccessBlock`, `GetBucketReplication`, `GetBucketRequestPayment`, `GetBucketTagging`, `GetBucketVersioning`, `GetBucketWebsite`, `GetCallerIdentity`, `GetLifecyclePolicy`, `GetRepositoryPolicy`, `GetResourcePolicy`, `GetSchedule`, `ListTagsForResource`, `ListTopics`. This lookup is the workload region only, so IAM control-plane names are not in it.
+
+`TagResource` was not called. Mark's SSO Terraform session called `ec2:DescribeRouteTables`. The release role does not need that action.
+
+### State-bucket grant
+
+Applied by Mark at 8:05 AM CT on 2026-11-04 from clean master `45f29675`.
+
+Plan and apply: 0 added, 1 changed, 0 destroyed. The only change was the state bucket policy. It added the sanitize release role and removed the deleted `github-actions-pr-plan` principal. `github-actions-deploy-test` and `github-actions-deploy-prod` stayed. The management deploy-role trust was unchanged. The build role was not added.
+
+### Production environment variables
+
+Set by Mark at 8:08 AM CT on 2026-11-04. The phase 2 release job has no `terraform.tfvars`, so it reads these `production` environment variables. GitHub stored the names in uppercase. The values are not written here.
+
+- `operator_trust_role_arns`: a JSON list of one role ARN, taken from the local sanitize tfvars.
+- `break_glass_role_arns`: an empty JSON list.
+- `ecr_applier_arn_pattern`: the pattern string from the local sanitize tfvars.
+
+A later change to any of these is an IAM change.
+
+### Release v2026.11.04.1
+
+Tag `v2026.11.04.1`, commit `90fd8004`, release-prod run 41872014297. Finished green at 10:59 AM CT on 2026-11-04.
+
+Plan and apply: 7 added, 15 changed, 7 destroyed. The seven replacements were task definitions in the API rollout. `put_deployed_release` was updated in place: `ssm:GetParameter` joined `ssm:PutParameter`, and the policy gained `ecs:DescribeServices` on the prod API service and `ecs:DescribeTaskDefinition`. `state_access` moved to `state_access[0]` with no destroy. The other IAM updates follow the new task-definition revisions. The deployed-release parameter still reads `unset`.
+
 ## Sign-off
 
 | Role            | Name | Date |

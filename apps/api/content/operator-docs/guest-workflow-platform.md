@@ -53,7 +53,7 @@
 
 ## Stub workflow definitions
 
-Legacy stub slugs (`stub-consulting`, `stub-patient-intake`) still use a minimal placeholder schema until replaced by real content.
+`stub-consulting` and `stub-patient-intake` are stored as a questionnaire with one section and no questions. A guest consulting submit succeeds only when it has no unknown answer keys. The staff Workflows default remains `stub-consulting`.
 
 **Questionnaire core (FEAT-26)** defines the real schema language, validation, scoring, and renderer. See [questionnaire-platform.md](./questionnaire-platform.md).
 

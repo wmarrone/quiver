@@ -8,7 +8,7 @@ Identity unlink keeps diagnostic, audiogram, and measurement payloads. Visit and
 
 ## How to read an entry
 
-`classification-map.yaml` has `map_version` (integer; first publication was `1`, the NOAH re-inventory is `2`, Mark’s 2026-10-13 relaxation is `3`, the assistant OAuth tables are `4`, and the sanitize pipeline is `5`) and `entries`. A column or path entry names a `table` and exactly one of `column` or `path`, plus `action`, `semantic_role`, `identifies`, and `notes`. A `delete_rows` entry names the `table` and has neither `column` nor `path`.
+`classification-map.yaml` has `map_version` (integer; first publication was `1`, the NOAH re-inventory is `2`, Mark’s 2026-10-13 relaxation is `3`, the assistant OAuth tables are `4`, the sanitize pipeline is `5`, and the current map is `6`) and `entries`. A column or path entry names a `table` and exactly one of `column` or `path`, plus `action`, `semantic_role`, `identifies`, and `notes`. A `delete_rows` entry names the `table` and has neither `column` nor `path`.
 
 `column` is the TypeORM physical name: the decorator `name` when set, otherwise the TypeScript property name. There is no snake-case naming strategy. `path` is a dot path whose first segment is that physical column. Array elements use `[]`. Notes explain the role. They do not contain SQL, sample names, sample dates of birth, sample record numbers, ciphertext, or secrets.
 
@@ -109,7 +109,7 @@ These came from the first pipeline plan (QVR-19 and QVR-20). The plan itself is 
 - **Impersonation.** Every non-Platform `auth_domain.domain` becomes `<24 hex>.example.com` with `provider_type` `cognito_native` and JIT and email OTP off, so a restored copy works with the impersonation the API already has in `dev` and `test`. Staff `user.email` is faked into the same domain. `restore --dev-operator <email>` makes one local Platform-org user signable, points that org's auth domain at the email domain for the local Cognito pool, and runs only against a local host.
 - **Provenance.** No connection opens until the provenance gate returns, and no write runs until the identity probe has matched `@@aurora_server_id` to the clone's instance id. The pepper is never an argument, a log field, an audit field or a pack byte.
 - **Refusals.** The pack step throws unless smoke passed. A restore throws before import when the SHA-256 differs. The pack is streamed; no file the size of the database is written.
-- **Clone.** One `db.r6g.large` writer and no reader. The task refuses any other live sanitize run or clone. The reaper deletes a clone whose TTL tag is past even if teardown did not run.
+- **Clone.** One writer, at the source writer's instance class (`readWriterClass` in `cloneCluster.ts`), and no reader. The task refuses any other live sanitize run or clone. The reaper deletes a clone whose TTL tag is past even if teardown did not run.
 - **Test image.** API integration stays on `mysql:8.4`. Sanitize integration runs on `mysql:8.0` with a MySQL 8.0 client, plus a second `mysql:8.4` service used only to restore a pack, because dev and agent machines run 8.4.
 - **Deferred.** The secondary `quiver-test-aurora` refresh is a follow-up card. The 28 `env_bound_config` map entries stay in the map. The finding for that card: `'disconnected'` is not a NOAH ES operator status; the value to write is `'revoked'`, with the subscription id `NULL` and `event_subscription_state` `'not_registered'`.
 

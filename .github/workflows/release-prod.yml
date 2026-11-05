@@ -39,16 +39,23 @@ name: release-prod
 #  10. Wait for ECS service stability (services-stable acks healthy targets).
 #  11. Smoke pnpm test:smoke against https://api.arrowaud.io.
 #
-# The only env-level var the workflow needs is AWS_DEPLOY_PROD_ROLE_ARN —
+# The only env-level var the API job needs is AWS_DEPLOY_PROD_ROLE_ARN —
 # everything else (test+prod ECR urls, bucket, distribution id, ECS cluster/
 # service names, task/execution role ARNs, subnets, task SG) comes from
 # `terraform output` (prod composition) or `aws ecr describe-repositories`
 # (test composition, which this role can't read state for). Same anti-drift
 # pattern as deploy-test.yml — see that file's header for the rationale.
+#
+# A sanitize verify job runs first. It assumes AWS_SANITIZE_RELEASE_ROLE_ARN
+# and binds the image to one sanitize-image run. The API job does not wait
+# for the pin. The pin job runs after the API job, reads the deployed-release
+# parameter, and applies a saved plan. It does not assume the management role.
 
 on:
   push:
     tags: ['v*']
+
+permissions: {}
 
 # Serialize prod deploys. Never cancel an in-flight prod release — half-applied
 # state is worse than waiting.
@@ -56,13 +63,70 @@ concurrency:
   group: release-prod
   cancel-in-progress: false
 
-permissions:
-  id-token: write
-  contents: read
-
 jobs:
+  verify:
+    name: verify sanitize image
+    runs-on: ubuntu-latest
+    environment: production
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      id-token: write
+      actions: read
+    outputs:
+      digest: ${{ steps.decide.outputs.digest }}
+      rollback: ${{ steps.decide.outputs.rollback }}
+      source: ${{ steps.decide.outputs.source }}
+    env:
+      AWS_REGION: us-east-2
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - name: Fetch the annotated tag
+        run: git fetch --force origin "refs/tags/${GITHUB_REF_NAME}:refs/tags/${GITHUB_REF_NAME}"
+      - name: Validate calver tag shape
+        run: |
+          set -euo pipefail
+          TAG="${GITHUB_REF_NAME}"
+          if [[ ! "$TAG" =~ ^v[0-9]{4}\.[0-9]{2}\.[0-9]{2}\.[0-9]+$ ]]; then
+            echo "::error::tag '$TAG' does not match calver vYYYY.MM.DD.N"
+            exit 1
+          fi
+      - name: Tag commit must be on master
+        run: |
+          set -euo pipefail
+          git fetch --no-tags origin master
+          git merge-base --is-ancestor "$GITHUB_SHA" origin/master \
+            || { echo "::error::tag ${GITHUB_REF_NAME} is not on master"; exit 1; }
+      - uses: pnpm/action-setup@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '24'
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: ${{ vars.AWS_SANITIZE_RELEASE_ROLE_ARN }}
+          aws-region: us-east-2
+      - uses: aws-actions/amazon-ecr-login@v2
+      - uses: docker/setup-buildx-action@v4
+      - name: Bind the sanitize image to one build
+        id: decide
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SANITIZE_COMMIT: ${{ github.sha }}
+          SANITIZE_TAG: ${{ github.ref_name }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          AWS_REGION: us-east-2
+        run: pnpm --filter @quiver/sanitize exec tsx ci/sanitizeReleaseGateCli.ts
+
   release:
     name: release to prod
+    needs: verify
+    permissions:
+      contents: read
+      id-token: write
     runs-on: ubuntu-latest
     # No required reviewers and no wait timer on this environment. The gate
     # is the release-tags ruleset, the on-master check below, and the prod
@@ -285,7 +349,17 @@ jobs:
             --paths '/*' \
             >/dev/null
 
-      # 8. Migrations on a one-off Fargate task.
+      # 8. Record deploying before the schema moves. A failed write stops the job
+      #    with the previous schema still in place.
+      - name: Record the deploying release
+        env:
+          SANITIZE_RELEASE_ACTION: deploying
+          SANITIZE_COMMIT: ${{ github.sha }}
+          SANITIZE_TAG: ${{ github.ref_name }}
+          AWS_REGION: us-east-2
+        run: pnpm --filter @quiver/sanitize exec tsx ci/sanitizeDeployedReleaseCli.ts
+
+      # 9. Migrations on a one-off Fargate task.
       #    if exit code != 0, the workflow halts here and the live service is
       #    untouched. Same script and template as deploy-test — the only
       #    difference is the env name passed positionally.
@@ -300,6 +374,10 @@ jobs:
       #    gitignored and must exist on the runner (deploy-test.yml builds it too).
       - name: Build Cognito OTP lambda bundle
         run: pnpm build:cognito-otp-lambda
+
+      - name: Note an API-only rollback
+        if: needs.verify.outputs.rollback == 'true'
+        run: echo "sanitize pin behind API (API-only rollback)"
 
       # 10. Apply Terraform with the new API digest + calver version.
       #     Re-registers the API task definition revision; ECS rolling
@@ -337,6 +415,19 @@ jobs:
             -var "api_commit_sha=${GITHUB_SHA}" \
             -var "management_assume_role_arn=${MANAGEMENT_ASSUME_ROLE_ARN}"
 
+      - name: Record the applied API revision
+        run: |
+          set -euo pipefail
+          revision="$(aws ecs describe-task-definition \
+            --task-definition "${API_TASK_FAMILY}" \
+            --query 'taskDefinition.taskDefinitionArn' \
+            --output text)"
+          if [ -z "$revision" ] || [ "$revision" = "None" ]; then
+            echo "applied revision missing" >&2
+            exit 1
+          fi
+          echo "SANITIZE_APPLIED_REVISION=${revision}" >> "$GITHUB_ENV"
+
       # 11. Guest delivery apps (Care/Apex). Outputs are read inside the script
       #     from the apply above so first deploy creates hosting infra first.
       - name: Deploy guest delivery app bundles
@@ -356,6 +447,17 @@ jobs:
         env:
           SMOKE_BASE_URL: ${{ env.API_URL }}
         run: pnpm test:smoke
+
+      - name: Record the steady release
+        env:
+          SANITIZE_RELEASE_ACTION: steady
+          SANITIZE_COMMIT: ${{ github.sha }}
+          SANITIZE_TAG: ${{ github.ref_name }}
+          SANITIZE_ECS_CLUSTER: ${{ env.ECS_CLUSTER }}
+          SANITIZE_ECS_SERVICE: ${{ env.ECS_SERVICE }}
+          SANITIZE_APPLIED_REVISION: ${{ env.SANITIZE_APPLIED_REVISION }}
+          AWS_REGION: us-east-2
+        run: pnpm --filter @quiver/sanitize exec tsx ci/sanitizeDeployedReleaseCli.ts
 
       - name: Release summary
         if: always()
@@ -377,3 +479,153 @@ jobs:
             echo "After this job is green, on a laptop that applies prod Terraform:"
             echo "\`pnpm tf:sync-prod-digests\`"
           } >> "$GITHUB_STEP_SUMMARY"
+
+  pin:
+    name: pin sanitize image
+    needs: [verify, release]
+    if: success() && needs.verify.outputs.rollback != 'true'
+    runs-on: ubuntu-latest
+    environment: production
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      AWS_REGION: us-east-2
+      TF_INPUT: 'false'
+      TF_IN_AUTOMATION: 'true'
+    steps:
+      - uses: actions/checkout@v5
+      - uses: pnpm/action-setup@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '24'
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - uses: hashicorp/setup-terraform@v4
+        with:
+          terraform_version: '1.10.0'
+      - uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: ${{ vars.AWS_SANITIZE_RELEASE_ROLE_ARN }}
+          aws-region: us-east-2
+      - name: Read the deployed release
+        env:
+          SANITIZE_RELEASE_ACTION: check
+          SANITIZE_COMMIT: ${{ github.sha }}
+          SANITIZE_TAG: ${{ github.ref_name }}
+          AWS_REGION: us-east-2
+        run: pnpm --filter @quiver/sanitize exec tsx ci/sanitizeDeployedReleaseCli.ts
+      - uses: aws-actions/amazon-ecr-login@v2
+      - uses: docker/setup-buildx-action@v4
+      - name: Promote the verified digest
+        env:
+          SANITIZE_RELEASE_ACTION: promote
+          SANITIZE_COMMIT: ${{ github.sha }}
+          SANITIZE_TAG: ${{ github.ref_name }}
+          SANITIZE_DIGEST: ${{ needs.verify.outputs.digest }}
+          SANITIZE_IMAGE_SOURCE: ${{ needs.verify.outputs.source }}
+          AWS_REGION: us-east-2
+        run: pnpm --filter @quiver/sanitize exec tsx ci/sanitizeDeployedReleaseCli.ts
+      - name: Record the image scan status
+        env:
+          SANITIZE_TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          status="$(aws ecr describe-images \
+            --repository-name quiver-sanitize \
+            --image-ids "imageTag=${SANITIZE_TAG}" \
+            --query 'imageDetails[0].imageScanStatus.status' \
+            --output text || true)"
+          echo "SCAN_STATUS=${status:-unknown}" >> "$GITHUB_ENV"
+          echo "sanitize image scan status: ${status:-unknown}" >> "$GITHUB_STEP_SUMMARY"
+      - name: Plan the sanitize pin
+        working-directory: infra/envs/sanitize
+        env:
+          SANITIZE_DIGEST: ${{ needs.verify.outputs.digest }}
+          TF_VAR_operator_trust_role_arns: ${{ vars.OPERATOR_TRUST_ROLE_ARNS }}
+          TF_VAR_break_glass_role_arns: ${{ vars.BREAK_GLASS_ROLE_ARNS }}
+          TF_VAR_ecr_applier_arn_pattern: ${{ vars.ECR_APPLIER_ARN_PATTERN }}
+        run: |
+          set -euo pipefail
+          terraform init -backend-config=backend.hcl -input=false -no-color
+          terraform plan -input=false -no-color -out=plan.bin \
+            -var "sanitize_image_digest=${SANITIZE_DIGEST}" \
+            -var "allow_sanitize_digest_change=true" \
+            > "${RUNNER_TEMP}/sanitize-plan.txt"
+          terraform show -json plan.bin > "${RUNNER_TEMP}/sanitize-plan.json"
+      - name: Read the live pinned tag
+        env:
+          SANITIZE_PLAN_FILE: ${{ runner.temp }}/sanitize-plan.json
+          SANITIZE_DIGEST: ${{ needs.verify.outputs.digest }}
+        run: |
+          set -euo pipefail
+          digest="$(pnpm --filter @quiver/sanitize exec tsx ci/sanitizePlanGuardCli.ts --live-digest | tail -n 1)"
+          tags='[]'
+          if [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+            tags="$(aws ecr describe-images \
+              --repository-name quiver-sanitize \
+              --image-ids "imageDigest=${digest}" \
+              --query 'imageDetails[0].imageTags' \
+              --output json || echo '[]')"
+          fi
+          if [ -z "$tags" ] || [ "$tags" = "null" ] || [ "$tags" = "None" ]; then
+            tags='[]'
+          fi
+          # One line. A pretty-printed value would split GITHUB_ENV and drop the rest of this step.
+          echo "SANITIZE_LIVE_TAGS=$(printf '%s' "$tags" | tr -d '\n\r')" >> "$GITHUB_ENV"
+          lagging="$(pnpm --filter @quiver/sanitize exec tsx ci/sanitizePlanGuardCli.ts --lagging-digest | tail -n 1)"
+          prior_tags='[]'
+          if [[ "$lagging" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+            prior_tags="$(aws ecr describe-images \
+              --repository-name quiver-sanitize \
+              --image-ids "imageDigest=${lagging}" \
+              --query 'imageDetails[0].imageTags' \
+              --output json || echo '[]')"
+            echo "SANITIZE_PRIOR_DIGEST=${lagging}" >> "$GITHUB_ENV"
+          fi
+          if [ -z "$prior_tags" ] || [ "$prior_tags" = "null" ] || [ "$prior_tags" = "None" ]; then
+            prior_tags='[]'
+          fi
+          echo "SANITIZE_PRIOR_TAGS=$(printf '%s' "$prior_tags" | tr -d '\n\r')" >> "$GITHUB_ENV"
+      - name: Guard the plan
+        env:
+          SANITIZE_PLAN_FILE: ${{ runner.temp }}/sanitize-plan.json
+          SANITIZE_DIGEST: ${{ needs.verify.outputs.digest }}
+          SANITIZE_COMMIT: ${{ github.sha }}
+          SANITIZE_LIVE_TAGS: ${{ env.SANITIZE_LIVE_TAGS }}
+          SANITIZE_PRIOR_DIGEST: ${{ env.SANITIZE_PRIOR_DIGEST }}
+          SANITIZE_PRIOR_TAGS: ${{ env.SANITIZE_PRIOR_TAGS }}
+        run: |
+          set -euo pipefail
+          decision="$(pnpm --filter @quiver/sanitize exec tsx ci/sanitizePlanGuardCli.ts | tail -n 1)"
+          printf '%s\n' "$decision" | grep -Eq '^(apply|skip)$'
+          echo "SANITIZE_PLAN_DECISION=${decision}" >> "$GITHUB_ENV"
+      - name: Apply the saved plan
+        if: env.SANITIZE_PLAN_DECISION == 'apply'
+        working-directory: infra/envs/sanitize
+        run: terraform apply -no-color plan.bin > "${RUNNER_TEMP}/sanitize-apply.txt"
+      - name: Pin summary
+        if: always()
+        working-directory: infra/envs/sanitize
+        env:
+          SANITIZE_TAG: ${{ github.ref_name }}
+          SANITIZE_DIGEST: ${{ needs.verify.outputs.digest }}
+        run: |
+          set -euo pipefail
+          {
+            echo "## sanitize pin"
+            echo "| field | value |"
+            echo "|---|---|"
+            echo "| promoted tag | \`${SANITIZE_TAG}\` |"
+            echo "| prod digest | \`${SANITIZE_DIGEST}\` |"
+            echo "| scan | ${SCAN_STATUS:-unknown} |"
+          } >> "$GITHUB_STEP_SUMMARY"
+          family="$(terraform output -raw task_definition_family 2>/dev/null || true)"
+          if [ -n "$family" ]; then
+            revision="$(aws ecs describe-task-definition \
+              --task-definition "$family" \
+              --query 'taskDefinition.revision' \
+              --output text 2>/dev/null || true)"
+            echo "| pinned revision | ${revision:-unknown} |" >> "$GITHUB_STEP_SUMMARY"
+          fi

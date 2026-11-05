@@ -18,16 +18,15 @@ const envBase = {
     'arn:aws:ssm:us-east-2:000000000000:parameter/quiver-prod-deployed-release',
   SANITIZE_REPOSITORY_ARN: 'arn:aws:ecr:us-east-2:000000000000:repository/quiver-sanitize',
   SANITIZE_AUDIT_LOG_GROUP_ARN: 'arn:aws:logs:us-east-2:000000000000:log-group:audit',
+  SANITIZE_APPLIER_ARN_PATTERN:
+    'arn:aws:iam::000000000000:role/aws-reserved/sso.amazonaws.com/*/AWSReservedSSO_Quiver_*',
+  SANITIZE_APPLIER_CALLER_ARN:
+    'arn:aws:iam::000000000000:role/aws-reserved/sso.amazonaws.com/us-east-2/AWSReservedSSO_Quiver_abc',
 }
 
-function stubAws(mode: string): string {
-  const dir = mkdtempSync(join(tmpdir(), 'aws-stub-'))
-  const log = join(dir, 'args.log')
-  writeFileSync(
-    join(dir, 'aws'),
-    `#!/bin/sh
-printf '%s\\n' "$*" >> '${log}'
-mode='${mode}'
+const awsStubTemplate = `#!/bin/sh
+printf '%s\\n' "$*" >> '__LOG__'
+mode='__MODE__'
 if [ "$1" = iam ] && [ "$2" = get-role ]; then
   if [ "$mode" = missing-role ]; then exit 1; fi
   exit 0
@@ -40,34 +39,94 @@ if [ "$mode" = allow-all ]; then
   printf '%s\\n' '{"EvalDecision":"allowed"}'
   exit 0
 fi
-printf '%s\\n' "$*" | node --input-type=module -e '
-const raw = await new Promise((resolve) => {
-  const chunks = []
-  process.stdin.on("data", (chunk) => chunks.push(chunk))
-  process.stdin.on("end", () => resolve(Buffer.concat(chunks).toString("utf8")))
-})
-const line = String(raw)
-const action = (line.match(/--action-names (\\S+)/) ?? [])[1] ?? ""
-const resource = (line.match(/--resource-arns (\\S+)/) ?? [])[1] ?? ""
-const principal = (line.match(/--policy-source-arn (\\S+)/) ?? [])[1] ?? ""
-const reaper = principal.endsWith("/reaper")
-const job = principal.endsWith("/job")
-let decision = "implicitDeny"
-if (action === "ecs:DescribeTasks" && line.includes("ecs:cluster")) decision = "allowed"
-if (action === "ecs:StopTask" && line.includes("aws:ResourceTag/quiver:sanitize-run")) decision = "allowed"
-if (action === "ecs:TagResource" && line.includes("ecs:CreateAction")) decision = "allowed"
-if (action === "ecs:RunTask" && line.includes("aws:RequestTag/quiver:sanitize-run") && line.includes("aws:RequestTag/quiver:run-id") && line.includes("aws:TagKeys")) decision = "allowed"
-if (action === "ecs:ListTagsForResource" && resource.includes("task/quiver-sanitize/") && line.includes("ecs:cluster")) decision = "allowed"
-if (action === "logs:PutLogEvents" && resource.includes("log-stream:reap/")) decision = "allowed"
-if (action === "ssm:GetParameter" && !reaper && !resource.includes("parameter/other")) decision = "allowed"
-if (action === "ecr:DescribeImages" && !reaper && !resource.includes("repository/other")) decision = "allowed"
-if (action === "rds:AddTagsToResource" && job && line.includes("ContextKeyValues=quiver:ttl,")) decision = "allowed"
-process.stdout.write(JSON.stringify({ EvalDecision: decision }) + "\\n")
-'
+if [ "$1" = ecr ] && [ "$2" = get-repository-policy ]; then
+  printf '%s\\n' '{"Version":"2012-10-17","Statement":[{"Effect":"Deny","Action":"ecr:SetRepositoryPolicy"}]}'
+  exit 0
+fi
+if [ "$mode" = deny-applier ] && [ "$1" = iam ] && [ "$2" = simulate-custom-policy ]; then
+  printf '%s\\n' '{"EvalDecision":"explicitDeny"}'
+  exit 0
+fi
+action=
+resource=
+principal=
+caller=
+prev=
+for arg in "$@"; do
+  case "$prev" in
+    --action-names) action=$arg ;;
+    --resource-arns) resource=$arg ;;
+    --policy-source-arn) principal=$arg ;;
+    --caller-arn) caller=$arg ;;
+  esac
+  prev=$arg
+done
+line="$*"
+decision=implicitDeny
+case "$line" in
+  *simulate-custom-policy*)
+    case "$caller" in
+      *AWSReservedSSO*)
+        case "$line" in *aws:PrincipalArn*) decision=allowed ;; esac
+        ;;
+    esac
+    case "$caller" in */release) decision=explicitDeny ;; esac
+    ;;
+esac
+case "$action" in
+  ecs:DescribeTasks)
+    case "$line" in *ecs:cluster*) decision=allowed ;; esac
+    ;;
+  ecs:StopTask)
+    case "$line" in *aws:ResourceTag/quiver:sanitize-run*) decision=allowed ;; esac
+    ;;
+  ecs:TagResource)
+    case "$line" in *ecs:CreateAction*) decision=allowed ;; esac
+    ;;
+  ecs:RunTask)
+    case "$line" in
+      *aws:RequestTag/quiver:sanitize-run*aws:RequestTag/quiver:run-id*aws:TagKeys*) decision=allowed ;;
+    esac
+    ;;
+  ecs:ListTagsForResource)
+    case "$resource" in
+      *task/quiver-sanitize/*)
+        case "$line" in *ecs:cluster*) decision=allowed ;; esac
+        ;;
+    esac
+    ;;
+  logs:PutLogEvents)
+    case "$resource" in *log-stream:reap/*) decision=allowed ;; esac
+    ;;
+  ssm:GetParameter)
+    case "$principal" in */reaper) ;; *)
+      case "$resource" in *parameter/other*) ;; *) decision=allowed ;; esac
+      ;;
+    esac
+    ;;
+  ecr:DescribeImages)
+    case "$principal" in */reaper) ;; *)
+      case "$resource" in *repository/other*) ;; *) decision=allowed ;; esac
+      ;;
+    esac
+    ;;
+  rds:AddTagsToResource)
+    case "$principal" in
+      */job)
+        case "$line" in *ContextKeyValues=quiver:ttl,*) decision=allowed ;; esac
+        ;;
+    esac
+    ;;
+esac
+printf '%s\\n' "{\\"EvalDecision\\":\\"$decision\\"}"
 exit 0
-`,
-    { mode: 0o755 },
-  )
+`
+
+function stubAws(mode: string): string {
+  const dir = mkdtempSync(join(tmpdir(), 'aws-stub-'))
+  const log = join(dir, 'args.log')
+  const script = awsStubTemplate.replaceAll('__LOG__', log).replaceAll('__MODE__', mode)
+  writeFileSync(join(dir, 'aws'), script, { mode: 0o755 })
   return dir
 }
 
@@ -112,6 +171,20 @@ describe('policy simulator', () => {
       expect(line).toContain('aws:RequestedRegion')
       expect(line).toContain('us-east-2')
     }
+    const custom = lines.filter((line) => line.includes('simulate-custom-policy'))
+    expect(custom).toHaveLength(2)
+    for (const line of custom) {
+      expect(line).toContain('ContextKeyName=aws:PrincipalArn')
+    }
+    expect(custom.some((line) => line.includes('AWSReservedSSO_Quiver_abc'))).toBe(true)
+    expect(custom.some((line) => line.includes('/release'))).toBe(true)
+    expect(log).toContain('ecr get-repository-policy')
+  })
+
+  it('prints fail when the applier is denied', () => {
+    const result = runSimulator('deny-applier')
+    expect(result.status).not.toBe(0)
+    expect(result.stdout).toContain('policy-simulator: fail')
   })
 
   it('prints fail when a decision is empty or every call is allowed', () => {

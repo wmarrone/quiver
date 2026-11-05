@@ -1,8 +1,12 @@
 import { z } from 'zod'
+import { DUPLICATE_OPTION_CODE, DUPLICATE_OPTION_MESSAGE } from '../answerIssue.js'
+import type { AnswerPath } from '../answerPath.js'
 import { isAnswerValueEmpty } from './isAnswerValueEmpty.js'
 import {
+  allowOtherIssues,
   formatSelectAnswer,
   questionBaseSchema,
+  selectAddressablePaths,
   selectOptionCodes,
   selectOptionSchema,
 } from './shared.js'
@@ -25,7 +29,18 @@ export function answerSchema(def: MultiSelectQuestion): z.ZodTypeAny {
   if (def.maxSelections != null) {
     s = s.max(def.maxSelections)
   }
-  return s
+  return s.superRefine((value, ctx) => {
+    if (new Set(value).size !== value.length) {
+      ctx.addIssue({
+        code: 'custom',
+        message: DUPLICATE_OPTION_MESSAGE,
+        params: { code: DUPLICATE_OPTION_CODE },
+      })
+    }
+    if (value.length > def.options.length) {
+      ctx.addIssue({ code: 'custom', message: 'Invalid answer' })
+    }
+  })
 }
 
 export function isEmpty(_def: MultiSelectQuestion, answer: unknown): boolean {
@@ -34,6 +49,14 @@ export function isEmpty(_def: MultiSelectQuestion, answer: unknown): boolean {
 
 export function prune<T>(_def: MultiSelectQuestion, answer: T): T {
   return answer
+}
+
+export function addressablePaths(def: MultiSelectQuestion): readonly AnswerPath[] {
+  return selectAddressablePaths(def.id, def.options)
+}
+
+export function definitionIssues(def: MultiSelectQuestion): string[] {
+  return allowOtherIssues(def.options)
 }
 
 export function formatAnswer(def: MultiSelectQuestion, answer: unknown): string {

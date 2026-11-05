@@ -1,0 +1,167 @@
+{
+  "format_version": "1.2",
+  "terraform_version": "1.10.0",
+  "output_changes": {
+    "ecr_repository_url": {
+      "actions": ["no-op"]
+    }
+  },
+  "resource_changes": [
+    {
+      "address": "aws_ecs_task_definition.sanitize",
+      "mode": "managed",
+      "type": "aws_ecs_task_definition",
+      "name": "sanitize",
+      "change": {
+        "actions": ["create", "delete"],
+        "before": {
+          "arn": "task/quiver-sanitize:1",
+          "arn_without_revision": "task/quiver-sanitize",
+          "id": "quiver-sanitize",
+          "revision": 1,
+          "family": "quiver-sanitize",
+          "cpu": "2048",
+          "container_definitions": "[{\"name\":\"sanitize\",\"image\":\"registry.example/quiver-sanitize@sha256:0000000000000000000000000000000000000000000000000000000000000000\",\"essential\":true,\"command\":[\"run\"]}]"
+        },
+        "after": {
+          "arn": "task/quiver-sanitize:2",
+          "arn_without_revision": "task/quiver-sanitize",
+          "id": "quiver-sanitize",
+          "revision": 2,
+          "family": "quiver-sanitize",
+          "cpu": "2048",
+          "container_definitions": "[{\"name\":\"sanitize\",\"image\":\"registry.example/quiver-sanitize@sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"essential\":true,\"command\":[\"run\"]}]"
+        }
+      }
+    },
+    {
+      "address": "aws_ecs_task_definition.sanitize_reaper",
+      "mode": "managed",
+      "type": "aws_ecs_task_definition",
+      "name": "sanitize_reaper",
+      "change": {
+        "actions": ["create", "delete"],
+        "before": {
+          "arn": "task/quiver-sanitize-reaper:1",
+          "arn_without_revision": "task/quiver-sanitize-reaper",
+          "id": "quiver-sanitize-reaper",
+          "revision": 1,
+          "family": "quiver-sanitize-reaper",
+          "cpu": "256",
+          "container_definitions": "[{\"name\":\"sanitize\",\"image\":\"registry.example/quiver-sanitize@sha256:0000000000000000000000000000000000000000000000000000000000000000\",\"essential\":true,\"command\":[\"run\"]}]"
+        },
+        "after": {
+          "arn": "task/quiver-sanitize-reaper:2",
+          "arn_without_revision": "task/quiver-sanitize-reaper",
+          "id": "quiver-sanitize-reaper",
+          "revision": 2,
+          "family": "quiver-sanitize-reaper",
+          "cpu": "256",
+          "container_definitions": "[{\"name\":\"sanitize\",\"image\":\"registry.example/quiver-sanitize@sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"essential\":true,\"command\":[\"run\"]}]"
+        }
+      }
+    },
+    {
+      "address": "aws_scheduler_schedule.reaper",
+      "mode": "managed",
+      "type": "aws_scheduler_schedule",
+      "name": "reaper",
+      "change": {
+        "actions": ["update"],
+        "before": {
+          "state": "DISABLED",
+          "target": {
+            "ecs_parameters": {
+              "task_definition_arn": "task/quiver-sanitize-reaper:1",
+              "launch_type": "FARGATE"
+            }
+          }
+        },
+        "after": {
+          "state": "ENABLED",
+          "target": {
+            "ecs_parameters": {
+              "task_definition_arn": "task/quiver-sanitize-reaper:2",
+              "launch_type": "FARGATE"
+            }
+          }
+        }
+      }
+    },
+    {
+      "address": "aws_cloudwatch_metric_alarm.reap_heartbeat",
+      "mode": "managed",
+      "type": "aws_cloudwatch_metric_alarm",
+      "name": "reap_heartbeat",
+      "change": {
+        "actions": ["update"],
+        "before": {
+          "actions_enabled": false,
+          "alarm_name": "reap-heartbeat"
+        },
+        "after": {
+          "actions_enabled": true,
+          "alarm_name": "reap-heartbeat"
+        }
+      }
+    },
+    {
+      "address": "aws_ecs_cluster.sanitize",
+      "mode": "managed",
+      "type": "aws_ecs_cluster",
+      "name": "sanitize",
+      "change": {
+        "actions": ["no-op"],
+        "before": {
+          "name": "sanitize"
+        },
+        "after": {
+          "name": "sanitize"
+        }
+      }
+    },
+    {
+      "address": "data.aws_vpc.prod",
+      "mode": "data",
+      "type": "aws_vpc",
+      "name": "prod",
+      "change": {
+        "actions": ["read"],
+        "before": null,
+        "after": {
+          "id": "vpc"
+        }
+      }
+    },
+    {
+      "address": "module.sanitize_digest_guard.terraform_data.require_sanitize_digest",
+      "mode": "managed",
+      "type": "terraform_data",
+      "name": "require_sanitize_digest",
+      "change": {
+        "actions": ["no-op"],
+        "before": {
+          "input": "sanitize-image-must-match-the-live-pin"
+        },
+        "after": {
+          "input": "sanitize-image-must-match-the-live-pin"
+        }
+      }
+    },
+    {
+      "address": "aws_iam_role_policy.reaper",
+      "mode": "managed",
+      "type": "aws_iam_role_policy",
+      "name": "reaper",
+      "change": {
+        "actions": ["update"],
+        "before": {
+          "policy": "a"
+        },
+        "after": {
+          "policy": "b"
+        }
+      }
+    }
+  ]
+}

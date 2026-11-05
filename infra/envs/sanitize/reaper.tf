@@ -55,8 +55,7 @@ data "aws_iam_policy_document" "reaper" {
     effect  = "Allow"
     actions = ["ecs:RunTask"]
     resources = [
-      aws_ecs_task_definition.sanitize_reaper.arn,
-      "arn:aws:ecs:${local.aws_region}:${local.hipaa_account_id}:task-definition/${aws_ecs_task_definition.sanitize_reaper.family}:*",
+      "arn:aws:ecs:${local.aws_region}:${local.hipaa_account_id}:task-definition/${local.name_prefix}-reaper:*",
     ]
 
     condition {
@@ -94,7 +93,7 @@ resource "aws_scheduler_schedule" "reaper" {
   description                  = "Delete sanitize clones whose TTL tag is past."
   schedule_expression          = "rate(15 minutes)"
   schedule_expression_timezone = "UTC"
-  state                        = var.reaper_schedule_state
+  state                        = local.reaper_schedule_state
 
   flexible_time_window {
     mode = "OFF"

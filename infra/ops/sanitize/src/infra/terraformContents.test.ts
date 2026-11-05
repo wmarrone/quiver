@@ -1,7 +1,13 @@
 import { existsSync, readdirSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
-import { EXPECTED_TEST_ENV, prodGrant, testEnvLock } from '../testSetup/tfLockCatalog.js'
-import { read, sanitizeDir, statementBlocks } from '../testSetup/tfText.js'
+import { SENTINEL_DIGEST, SANITIZE_REPOSITORY } from '../pin/targets.js'
+import {
+  bracketValues,
+  read,
+  registeredStarActions,
+  sanitizeDir,
+  statementBlocks,
+} from '../testSetup/tfText.js'
 
 const root = new URL('../../../../..', import.meta.url)
 
@@ -103,7 +109,8 @@ describe('sanitize terraform contents (QVR-19-AC19, QVR-20-AC3, QVR-20-AC4)', ()
 
   it('rejects a wildcard in a break-glass role ARN (SEC-121-2)', () => {
     const variables = read(sanitizeDir + 'variables.tf')
-    const block = variables.split('variable "break_glass_role_arns"')[1] ?? ''
+    const block =
+      variables.split('variable "break_glass_role_arns"')[1]?.split('\nvariable ')[0] ?? ''
     expect(block).not.toMatch(/pattern/i)
     expect(block).toContain('expected default')
     const wildcard = /!can\(regex\("([^"]+)", arn\)\)/.exec(block)?.[1]
@@ -118,7 +125,8 @@ describe('sanitize terraform contents (QVR-19-AC19, QVR-20-AC3, QVR-20-AC4)', ()
 
   it('takes break-glass roles only as role ARNs', () => {
     const variables = read(sanitizeDir + 'variables.tf')
-    const block = variables.split('variable "break_glass_role_arns"')[1] ?? ''
+    const block =
+      variables.split('variable "break_glass_role_arns"')[1]?.split('\nvariable ')[0] ?? ''
     expect(block).toContain(':role/')
     expect(block).toContain(':root')
     expect(block).toMatch(/default\s*=\s*\[\]/)
@@ -236,8 +244,8 @@ describe('sanitize IAM contents (QVR-19-AC38)', () => {
     expect(reaperTrust).not.toContain('iam.amazonaws.com')
     const run = statementBlocks(reaperTrust).get('RunReapTask') ?? ''
     expect(run).toContain('ecs:cluster')
-    expect(run).toContain('aws_ecs_task_definition.sanitize_reaper')
-    expect(run).not.toContain('aws_ecs_task_definition.sanitize.arn')
+    expect(run).toContain('${local.name_prefix}-reaper')
+    expect(run).not.toContain('aws_ecs_task_definition.')
   })
 
   it('keeps sanitize state on its own key', () => {
@@ -268,6 +276,35 @@ describe('sanitize IAM contents (QVR-19-AC38)', () => {
       'ListCloneRecoveryPoints',
       'ListSanitizeTasks',
     ])
+    expect(star(sanitizeDir + 'iam_ci_release.tf')).toEqual([
+      'DescribeSanitizeTaskDefinition',
+      'DeregisterSanitizeTaskDefinition',
+      'DescribeAlarms',
+      'DescribeSanitizeNetwork',
+      'ListOpenIDConnectProviders',
+      'DescribeLogGroups',
+      'ListTopics',
+    ])
+    const registered = registeredStarActions()
+    expect(registered.has('ecs:RegisterTaskDefinition')).toBe(false)
+    for (const file of [
+      sanitizeDir + 'cluster.tf',
+      sanitizeDir + 'iam.tf',
+      sanitizeDir + 'iam_operator.tf',
+      sanitizeDir + 'iam_reaper.tf',
+      sanitizeDir + 'iam_ci_release.tf',
+      sanitizeDir + 'iam_ci_build.tf',
+      'infra/envs/prod/iam_github.tf',
+    ]) {
+      for (const [, block] of statementBlocks(read(file))) {
+        if (!block.includes('resources = ["*"]')) continue
+        for (const action of bracketValues(block, 'actions')) {
+          expect(registered.has(action), `${file} ${action}`).toBe(true)
+        }
+      }
+    }
+    expect(star(sanitizeDir + 'iam_ci_build.tf')).toEqual([])
+    expect(star('infra/envs/prod/iam_github.tf')).toEqual(['DescribeTaskDefinition'])
     const reaperTask = read(sanitizeDir + 'iam_reaper.tf')
     expect(reaperTask).not.toContain(':log-stream:run/*')
     expect(reaperTask).toContain(':log-stream:reap/*')
@@ -347,18 +384,29 @@ describe('sanitize IAM contents (QVR-19-AC38)', () => {
     }
   })
 
-  it('leaves the reaper schedule disabled until a CI-built digest is pinned', () => {
+  it('enables the reaper only for a real digest', () => {
+    const image = read(sanitizeDir + 'image.tf')
+    const sentinel = `sha256:${'0'.repeat(64)}`
+    expect(SENTINEL_DIGEST).toBe(sentinel)
+    expect(image).toContain('format("sha256:%s", join("", [for _ in range(64) : "0"]))')
+    expect(image).not.toMatch(/0{64}/)
+    expect(image).toContain('module.sanitize_digest_guard.schedule_state')
+    expect(image).not.toContain('sanitize_digest_is_real')
+    expect(image).toContain('aws_ecs_container_definition')
+    expect(image).toContain('other_live_digest')
+    expect(image).not.toContain('var.live_sanitize_image_digest')
+    expect(SANITIZE_REPOSITORY).toBe('quiver-sanitize')
+
+    expect(read(sanitizeDir + 'variables.tf')).not.toContain('reaper_schedule_state')
+    expect(read(sanitizeDir + 'variables.tf')).not.toContain('sanitize_image_tag')
+    expect(existsSync(new URL(sanitizeDir + 'terraform.tfvars.example', root))).toBe(false)
+
     const schedule =
       read(sanitizeDir + 'reaper.tf').split('resource "aws_scheduler_schedule" "reaper"')[1] ?? ''
-    expect(schedule).toMatch(/state\s*=\s*var\.reaper_schedule_state/)
+    expect(schedule).toMatch(/state\s*=\s*local\.reaper_schedule_state/)
     expect(schedule).not.toMatch(/state\s*=\s*"ENABLED"/)
     expect(schedule).toContain('rate(15 minutes)')
-
-    const variable =
-      read(sanitizeDir + 'variables.tf').split('variable "reaper_schedule_state"')[1] ?? ''
-    expect(variable).toMatch(/default\s*=\s*"DISABLED"/)
-    expect(variable).toContain('contains(["ENABLED", "DISABLED"], var.reaper_schedule_state)')
-    expect(variable).toContain('reaper_schedule_state must be ENABLED or DISABLED.')
+    expect(read(sanitizeDir + 'reaper.tf')).not.toContain('var.reaper_schedule_state')
 
     const heartbeat =
       read(sanitizeDir + 'alarms.tf').split(
@@ -368,6 +416,8 @@ describe('sanitize IAM contents (QVR-19-AC38)', () => {
     expect(alarm).toMatch(
       /actions_enabled\s*=\s*aws_scheduler_schedule\.reaper\.state == "ENABLED"/,
     )
+    expect(read(sanitizeDir + 'cluster.tf')).not.toContain(':bootstrap')
+    expect(read(sanitizeDir + 'image.tf')).toContain('@${local.sanitize_pinned_digest}')
   })
 
   it('keeps resume out, and the first-run scripts check the simulator cases', () => {
@@ -400,82 +450,5 @@ describe('sanitize IAM contents (QVR-19-AC38)', () => {
       expect(deny, file).toContain('rds:RemoveTagsFromResource')
       expect(deny, file).toContain('quiver-sanitize-')
     }
-  })
-})
-
-describe('deployed release parameter', () => {
-  it('creates the placeholder and ignores later applies', () => {
-    const parameter = read('infra/envs/prod/deployed_release.tf')
-    expect(parameter).toContain('name  = "quiver-prod-deployed-release"')
-    expect(parameter).toContain('type  = "String"')
-    expect(parameter).toContain('value = "unset"')
-    expect(parameter).toContain('ignore_changes = [value]')
-    expect(parameter).not.toContain('kms')
-  })
-
-  it('allows only PutParameter on the prod deploy role', () => {
-    const grant = prodGrant()
-    expect(grant.actions).toEqual(['ssm:PutParameter'])
-    expect(grant.resources).toEqual(['aws_ssm_parameter.deployed_release.arn'])
-    expect(grant.hasWildcard).toBe(false)
-    expect(grant.sids).toEqual(['PutDeployedRelease'])
-    expect(grant.rolePolicies).toEqual([
-      'clinical_measures_backfill_run',
-      'deny_sanitize_clone_tags',
-      'put_deployed_release',
-    ])
-  })
-
-  it('denies parameter writes on the sanitize roles and the test deploy role', () => {
-    for (const file of [
-      'infra/envs/sanitize/deployed_release.tf',
-      'infra/envs/test/iam_github.tf',
-    ]) {
-      const deny = statementBlocks(read(file)).get('DenyDeployedReleaseWrite') ?? ''
-      expect(deny, file).toMatch(/effect\s*=\s*"Deny"/)
-      for (const action of [
-        'ssm:PutParameter',
-        'ssm:DeleteParameter',
-        'ssm:DeleteParameters',
-        'ssm:LabelParameterVersion',
-        'ssm:AddTagsToResource',
-        'ssm:RemoveTagsFromResource',
-      ]) {
-        expect(deny, `${file} ${action}`).toContain(action)
-      }
-      expect(deny).toMatch(/parameter\/quiver-prod-deployed-release|deployed_release_parameter_arn/)
-      expect(deny).not.toContain('ssm:GetParameter')
-    }
-    const reader =
-      statementBlocks(read('infra/envs/sanitize/deployed_release.tf')).get('ReadDeployedRelease') ??
-      ''
-    expect(reader).toContain('ssm:GetParameter')
-    expect(reader).not.toContain('ssm:GetParameters')
-  })
-
-  it('fails if a future pin role appears without the deny document', () => {
-    const walk = (dir: string): string[] =>
-      readdirSync(new URL(dir, root), { withFileTypes: true }).flatMap((entry) => {
-        const path = `${dir}${entry.name}`
-        if (entry.isDirectory()) return walk(`${path}/`)
-        return entry.name.endsWith('.tf') ? [path] : []
-      })
-    for (const file of walk('infra/')) {
-      const text = read(file)
-      if (!/pin-job|sanitize-release/.test(text)) continue
-      expect(text, file).toContain('deny_deployed_release')
-    }
-  })
-
-  it('locks the test env files, resources, and the deployed-release deny', () => {
-    const lock = testEnvLock()
-    expect(lock.files).toEqual(EXPECTED_TEST_ENV.files)
-    expect(lock.resources).toEqual(EXPECTED_TEST_ENV.resources)
-    expect(lock.sids).toEqual(EXPECTED_TEST_ENV.sids)
-    expect(lock.denyActions).toEqual(EXPECTED_TEST_ENV.denyActions)
-    expect(lock.denyResources).toEqual(EXPECTED_TEST_ENV.denyResources)
-    expect(lock.imageDigestCounts).toEqual(EXPECTED_TEST_ENV.imageDigestCounts)
-    expect(lock.scheduleState).toEqual([])
-    expect(lock.sanitizeFamily).toEqual([])
   })
 })

@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { isoDateField } from '../../_fields.js'
+import { pathForQuestionId, type AnswerPath } from '../answerPath.js'
 import { formatDefaultAnswer } from './formatDefaultAnswer.js'
 import { isAnswerValueEmpty } from './isAnswerValueEmpty.js'
 import { questionBaseSchema } from './shared.js'
@@ -29,6 +30,10 @@ export function isEmpty(_def: DateQuestion, answer: unknown): boolean {
 
 export function prune<T>(_def: DateQuestion, answer: T): T {
   return answer
+}
+
+export function addressablePaths(def: DateQuestion): readonly AnswerPath[] {
+  return pathForQuestionId(def.id)
 }
 
 export function formatAnswer(_def: DateQuestion, answer: unknown): string {

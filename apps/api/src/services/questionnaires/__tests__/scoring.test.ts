@@ -35,13 +35,10 @@ describe('validateResponseForSubmit', () => {
   })
 
   it('rejects invalid schema blob', () => {
-    const r = validateResponseForSubmit({ not: 'a schema' }, validAnswers)
-    expect(r.ok).toBe(false)
-  })
-
-  it('accepts legacy stub schema without validation', () => {
-    const r = validateResponseForSubmit({ version: 1, fields: [] }, { q1: 'x' })
-    expect(r.ok).toBe(true)
+    const invalid = validateResponseForSubmit({ not: 'a schema' }, validAnswers)
+    expect(invalid.ok).toBe(false)
+    const legacy = validateResponseForSubmit({ version: 1, fields: [] }, { q1: 'x' })
+    expect(legacy.ok).toBe(false)
   })
 })
 
@@ -90,7 +87,7 @@ describe('computeDeclarativeScore', () => {
           name: 'interest_score',
           terms: [
             {
-              questionId: 'interests',
+              path: 'interests',
               optionWeights: { hearing: 3, balance: -1, tinnitus: 2, accessories: 0 },
             },
           ],
@@ -144,6 +141,21 @@ describe('launch drill-down questionnaires (THI, DHI, Mini-Cog)', () => {
     expect(total?.subscales?.physical).toBe(28)
     expect(total?.subscales?.emotional).toBe(36)
     expect(total?.subscales?.functional).toBe(36)
+  })
+
+  it('thiAllSometimesScores50', () => {
+    const { scores } = computeScores(THI_QUESTIONNAIRE, thiAnswers('sometimes'))
+    expect(scores[0]?.value).toBe(50)
+    expect(scores[0]?.band).toBe('Moderate')
+  })
+
+  it('dhiAllSometimesScores50WithSubscales', () => {
+    const { scores } = computeScores(DHI_QUESTIONNAIRE, dhiAnswers('sometimes'))
+    const total = scores[0]
+    expect(total?.value).toBe(50)
+    expect(total?.subscales?.physical).toBe(14)
+    expect(total?.subscales?.emotional).toBe(18)
+    expect(total?.subscales?.functional).toBe(18)
   })
 
   it('Mini-Cog positive screen when total <= 2', () => {
@@ -329,6 +341,194 @@ describe('Mini-Cog parses, validates, and scores', () => {
     expect(scores).toEqual([
       { name: 'mini_cog_total', value: 0, band: 'Positive screen', subscales: undefined },
     ])
+  })
+})
+
+describe('path scoring', () => {
+  it('scoreTermIsLookedUpByPath', () => {
+    const schema = questionnaireSchema.parse({
+      schemaVersion: 1,
+      sections: [{ id: 'main', title: 'Main', order: 0 }],
+      questions: [
+        {
+          id: 'q1',
+          type: 'numeric',
+          prompt: 'Count',
+          required: true,
+          sectionId: 'main',
+          order: 0,
+        },
+      ],
+      scoring: [{ kind: 'declarative', name: 'n', terms: [{ path: 'q1', weight: 1 }] }],
+    })
+    const def = schema.scoring?.[0]
+    if (def == null || def.kind !== 'declarative') throw new Error('expected declarative')
+    const { score } = computeDeclarativeScore(def, schema, { q1: 4 })
+    expect(score.value).toBe(4)
+  })
+
+  it('subscaleTotalsByPath', () => {
+    const schema = questionnaireSchema.parse({
+      schemaVersion: 1,
+      sections: [{ id: 'main', title: 'Main', order: 0 }],
+      questions: [
+        {
+          id: 'q1',
+          type: 'numeric',
+          prompt: 'One',
+          required: true,
+          sectionId: 'main',
+          order: 0,
+        },
+        {
+          id: 'q2',
+          type: 'numeric',
+          prompt: 'Two',
+          required: true,
+          sectionId: 'main',
+          order: 1,
+        },
+      ],
+      scoring: [
+        {
+          kind: 'declarative',
+          name: 'total',
+          terms: [
+            { path: 'q1', weight: 1 },
+            { path: 'q2', weight: 1 },
+          ],
+          subscales: [{ name: 'part', termPaths: ['q1'] }],
+        },
+      ],
+    })
+    const def = schema.scoring?.[0]
+    if (def == null || def.kind !== 'declarative') throw new Error('expected declarative')
+    const { score } = computeDeclarativeScore(def, schema, { q1: 2, q2: 3 })
+    expect(score.subscales?.part).toBe(2)
+    expect(score.value).toBe(5)
+    expect(
+      questionnaireSchema.safeParse({
+        schemaVersion: 1,
+        sections: [{ id: 'main', title: 'Main', order: 0 }],
+        questions: [
+          {
+            id: 'q1',
+            type: 'numeric',
+            prompt: 'One',
+            required: true,
+            sectionId: 'main',
+            order: 0,
+          },
+        ],
+        scoring: [
+          {
+            kind: 'declarative',
+            name: 'total',
+            terms: [{ path: 'q1', weight: 1 }],
+            subscales: [{ name: 'part', termPaths: ['missing'] }],
+          },
+        ],
+      }).success,
+    ).toBe(false)
+    expect(
+      questionnaireSchema.safeParse({
+        schemaVersion: 1,
+        sections: [{ id: 'main', title: 'Main', order: 0 }],
+        questions: [
+          {
+            id: 'q1.constructor',
+            type: 'numeric',
+            prompt: 'Bad',
+            required: true,
+            sectionId: 'main',
+            order: 0,
+          },
+        ],
+      }).success,
+    ).toBe(false)
+  })
+})
+
+describe('composite scoring', () => {
+  it('allowOtherTextIsNotScored', () => {
+    const schema = questionnaireSchema.parse({
+      schemaVersion: 1,
+      sections: [{ id: 'main', title: 'Main', order: 0 }],
+      questions: [
+        {
+          id: 'hear',
+          type: 'single_select',
+          prompt: 'How did you hear about us',
+          required: true,
+          sectionId: 'main',
+          order: 0,
+          options: [
+            { code: 'friend', label: 'Friend' },
+            { code: 'other', label: 'Other', allowOther: true },
+          ],
+        },
+      ],
+      scoring: [
+        {
+          kind: 'declarative',
+          name: 'source',
+          terms: [{ path: 'hear', optionWeights: { friend: 1, other: 2 } }],
+        },
+      ],
+    })
+    const { scores } = computeScores(schema, { hear: 'other', 'hear.other': 'radio' })
+    expect(scores[0]?.value).toBe(2)
+  })
+
+  it('compositeNumericSubFieldScoresByPath', () => {
+    const schema = questionnaireSchema.parse({
+      schemaVersion: 1,
+      sections: [{ id: 'main', title: 'Main', order: 0 }],
+      questions: [
+        {
+          id: 'onset',
+          type: 'composite',
+          prompt: 'Onset',
+          required: true,
+          sectionId: 'main',
+          order: 0,
+          subFields: [
+            {
+              id: 'mode',
+              type: 'single_select',
+              prompt: 'Mode',
+              required: true,
+              options: [
+                { code: 'years', label: 'Years' },
+                { code: 'event', label: 'Event' },
+              ],
+            },
+            {
+              id: 'years',
+              type: 'numeric',
+              prompt: 'Years',
+              required: true,
+              showIf: { operator: 'equals', path: 'onset.mode', value: 'years' },
+            },
+            {
+              id: 'event',
+              type: 'free_text',
+              prompt: 'Event',
+              required: false,
+              multiline: false,
+              showIf: { operator: 'equals', path: 'onset.mode', value: 'event' },
+            },
+          ],
+        },
+      ],
+      scoring: [
+        { kind: 'declarative', name: 'years', terms: [{ path: 'onset.years', weight: 1 }] },
+      ],
+    })
+    expect(
+      computeScores(schema, { 'onset.mode': 'years', 'onset.years': 4 }).scores[0]?.value,
+    ).toBe(4)
+    expect(computeScores(schema, { onset: 4 }).scores[0]?.value).toBe(0)
   })
 })
 

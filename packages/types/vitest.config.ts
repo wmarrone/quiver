@@ -9,6 +9,7 @@ export default defineConfig({
       include: [
         'src/marketingListName.ts',
         'src/audiogram/audgDataV1.ts',
+        'src/schemas/questionnaires/answerPath.ts',
         'src/schemas/questionnaires/itemTypes/shared.ts',
         'src/schemas/questionnaires/itemTypes/formatDefaultAnswer.ts',
         'src/schemas/questionnaires/itemTypes/isAnswerValueEmpty.ts',
@@ -20,6 +21,11 @@ export default defineConfig({
         'src/schemas/questionnaires/itemTypes/scale.ts',
         'src/schemas/questionnaires/itemTypes/date.ts',
         'src/schemas/questionnaires/itemTypes/boolean.ts',
+        'src/schemas/questionnaires/itemTypes/composite.ts',
+        'src/schemas/questionnaires/visibleAnswers.ts',
+        'src/schemas/questionnaires/acceptVisibleAnswers.ts',
+        'src/schemas/questionnaires/fieldChecks.ts',
+        'src/schemas/questionnaires/plainText.ts',
       ],
       thresholds: {
         perFile: true,
