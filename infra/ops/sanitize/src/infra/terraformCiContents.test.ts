@@ -169,19 +169,17 @@ describe('sanitize CI roles (QVR-146)', () => {
     const register = releaseBlocks.get('RegisterSanitizeTaskDefinitions') ?? ''
     const familyArn = (family: string, revision: boolean) =>
       `arn:aws:ecs:\${local.aws_region}:\${local.hipaa_account_id}:task-definition/${family}${revision ? ':*' : ''}`
-    const runFamily = '${local.name_prefix}'
-    const reaperFamily = '${local.name_prefix}-reaper'
     expect(bracketValues(register, 'actions')).toEqual(['ecs:RegisterTaskDefinition'])
     expect(bracketValues(register, 'resources')).toEqual([
-      familyArn(runFamily, false),
-      familyArn(runFamily, true),
-      familyArn(reaperFamily, false),
-      familyArn(reaperFamily, true),
+      familyArn('${local.name_prefix}', false),
+      familyArn('${local.name_prefix}', true),
+      familyArn('${local.name_prefix}-reaper', false),
+      familyArn('${local.name_prefix}-reaper', true),
     ])
     const tag = releaseBlocks.get('TagRegisteredTaskDefinition') ?? ''
     expect(bracketValues(tag, 'resources')).toEqual([
-      familyArn(runFamily, true),
-      familyArn(reaperFamily, true),
+      familyArn('${local.name_prefix}', true),
+      familyArn('${local.name_prefix}-reaper', true),
     ])
     for (const resource of [
       ...bracketValues(register, 'resources'),
