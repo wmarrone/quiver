@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { z, type ZodError } from 'zod'
+import { z } from 'zod'
 import {
   argumentRejectionDetail,
   IWMS_WRITES,
@@ -38,8 +38,8 @@ describe('IWMS write catalog helpers', () => {
         'color, size are not fields on this resource.',
       )
     }
-    expect(
-      argumentRejectionDetail({ issues: [] } as ZodError, 'The arguments were rejected.'),
-    ).toBe('The arguments were rejected.')
+    expect(argumentRejectionDetail(new z.ZodError([]), 'The arguments were rejected.')).toBe(
+      'The arguments were rejected.',
+    )
   })
 })
