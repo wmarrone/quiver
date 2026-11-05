@@ -87,7 +87,10 @@ data "aws_iam_policy_document" "job" {
     }
   }
 
-  # Tag on create only. The Null condition is true when the resource has no sanitize-clone tag yet.
+  # Dest clones only. The nested AddTagsToResource check inside
+  # RestoreDBClusterToPointInTime does not send RequestTag or ResourceTag
+  # (the denied events also omitted requestParameters and resources), so
+  # neither condition can match. TagKeys stays limited to the three clone keys.
   statement {
     sid    = "RdsTagCloneCreate"
     effect = "Allow"
@@ -98,18 +101,6 @@ data "aws_iam_policy_document" "job" {
       "${local.rds_arn}:cluster:${local.name_prefix}-*",
       "${local.rds_arn}:db:${local.name_prefix}-*",
     ]
-
-    condition {
-      test     = "StringEquals"
-      variable = "aws:RequestTag/quiver:sanitize-clone"
-      values   = ["true"]
-    }
-
-    condition {
-      test     = "Null"
-      variable = "aws:ResourceTag/quiver:sanitize-clone"
-      values   = ["true"]
-    }
 
     condition {
       test     = "ForAllValues:StringEquals"
