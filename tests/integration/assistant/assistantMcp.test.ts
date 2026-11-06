@@ -39,6 +39,32 @@ import { loginWithMockJwtCallback } from '../helpers/sessionLogin'
 import { seedAuthDomain, seedOrg, seedRelationship, seedUser } from '../seed'
 import { describeDb } from '../setup'
 
+/** MCP results omit internal numeric id and orgId. Other cookie fields stay. */
+function withoutInternalIds(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(withoutInternalIds)
+  if (value == null || typeof value !== 'object') return value
+  const out: Record<string, unknown> = {}
+  for (const [key, child] of Object.entries(value as Record<string, unknown>)) {
+    if (key === 'id' || key === 'orgId') continue
+    out[key] = withoutInternalIds(child)
+  }
+  return out
+}
+
+function asMcpPart(status: number, payload: unknown): unknown {
+  if (status === 200) return withoutInternalIds(payload)
+  const body =
+    payload != null && typeof payload === 'object' ? (payload as Record<string, unknown>) : null
+  return {
+    status,
+    problem: {
+      ...(typeof body?.type === 'string' ? { type: body.type } : {}),
+      ...(typeof body?.title === 'string' ? { title: body.title } : {}),
+      status: typeof body?.status === 'number' ? body.status : status,
+    },
+  }
+}
+
 const { exchangeAuthorizationCode, refreshWithRefreshToken, revokeRefreshToken } = vi.hoisted(
   () => ({
     exchangeAuthorizationCode: vi.fn(),
@@ -374,8 +400,7 @@ describeDb('integration: assistant MCP over createApp', () => {
       locations: unknown
       operatingUnits: unknown
     }
-    const asTool = (status: number, payload: unknown) =>
-      status === 200 ? payload : { status, problem: payload }
+    const asTool = asMcpPart
     expect(body.practice).toEqual(asTool(cookieProfile.status, cookieProfile.body))
     expect(body.locations).toEqual(asTool(cookieLocations.status, cookieLocations.body))
     expect(body.operatingUnits).toEqual(asTool(cookieUnits.status, cookieUnits.body))
@@ -1446,8 +1471,7 @@ describeDb('integration: assistant MCP over createApp', () => {
     let agent!: ReturnType<typeof request.agent>
     let impersonatedId = 0
     const deniedBody = { type: '/problems/cross-org-denied', status: 403 }
-    const asTool = (status: number, payload: unknown) =>
-      status === 200 ? payload : { status, problem: payload }
+    const asTool = asMcpPart
     const call = (body: unknown) =>
       request(app).post('/mcp').set('Authorization', `Bearer ${access}`).send(body)
     const toolCall = (id: number, name: string, args: unknown) => ({
@@ -1456,11 +1480,10 @@ describeDb('integration: assistant MCP over createApp', () => {
       method: 'tools/call',
       params: { name, arguments: args },
     })
-    const project = (body: { practices: { orgId: number; orgSlug: string; name: string }[] }) => ({
+    const project = (body: { practices: { orgSlug: string; name: string }[] }) => ({
       practices: body.practices.map((row) => ({
         slug: row.orgSlug,
         name: row.name,
-        id: row.orgId,
       })),
     })
 
@@ -1645,7 +1668,9 @@ describeDb('integration: assistant MCP over createApp', () => {
       expect(cookieMember.status).toBe(200)
       const memberTool = await call(toolCall(3, 'get_practice', { practiceSlug: member.slug }))
       expect(memberTool.body.result.isError).toBe(false)
-      expect(memberTool.body.result.structuredContent.practice).toEqual(cookieMember.body)
+      expect(memberTool.body.result.structuredContent.practice).toEqual(
+        withoutInternalIds(cookieMember.body),
+      )
       expect(memberTool.body.result.structuredContent.practice).not.toEqual(cookieHome.body)
     })
 
@@ -1654,7 +1679,9 @@ describeDb('integration: assistant MCP over createApp', () => {
       const upper = await call(
         toolCall(4, 'get_practice', { practiceSlug: member.slug.toUpperCase() }),
       )
-      expect(upper.body.result.structuredContent.practice).toEqual(cookieMember.body)
+      expect(upper.body.result.structuredContent.practice).toEqual(
+        withoutInternalIds(cookieMember.body),
+      )
       const audits = AppDataSource.getRepository(AuditLog)
       const upperAudit = await audits.findOne({
         where: { action: 'assistant.mcp', actorUserId: userId },
@@ -1682,7 +1709,9 @@ describeDb('integration: assistant MCP over createApp', () => {
       const cookieStake = await agent.get('/api/org-profile').set('X-Org-Context', stakeholder.slug)
       expect(cookieStake.status).toBe(200)
       const stakeTool = await call(toolCall(6, 'get_practice', { practiceSlug: stakeholder.slug }))
-      expect(stakeTool.body.result.structuredContent.practice).toEqual(cookieStake.body)
+      expect(stakeTool.body.result.structuredContent.practice).toEqual(
+        withoutInternalIds(cookieStake.body),
+      )
     })
 
     it('returns the same denial body for an unknown, unreachable, or platform slug', async () => {
@@ -1753,7 +1782,9 @@ describeDb('integration: assistant MCP over createApp', () => {
       ])
       expect(mixed.status).toBe(200)
       expect(mixed.body[0].result.isError).toBe(false)
-      expect(mixed.body[0].result.structuredContent.practice).toEqual(cookieMember.body)
+      expect(mixed.body[0].result.structuredContent.practice).toEqual(
+        withoutInternalIds(cookieMember.body),
+      )
       expect(mixed.body[1].result).toEqual({
         content: [],
         structuredContent: deniedBody,
@@ -1786,7 +1817,7 @@ describeDb('integration: assistant MCP over createApp', () => {
       )
     })
 
-    it('projects list_practices to slug, name, and id', async () => {
+    it('projects list_practices to slug and name', async () => {
       const cookieList = await agent.get('/api/ops-scope/practices')
       expect(cookieList.status).toBe(200)
       const listTool = await call(toolCall(13, 'list_practices', {}))
@@ -1794,7 +1825,7 @@ describeDb('integration: assistant MCP over createApp', () => {
       expect(listTool.body.result.content).toEqual([])
       expect(listTool.body.result.structuredContent).toEqual(project(cookieList.body))
       expect(Object.keys(listTool.body.result.structuredContent.practices[0] ?? {}).sort()).toEqual(
-        ['id', 'name', 'slug'],
+        ['name', 'slug'],
       )
     })
 

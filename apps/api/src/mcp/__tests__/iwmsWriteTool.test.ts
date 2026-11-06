@@ -115,8 +115,8 @@ describe('runIwmsWrite', () => {
     expect(keys.release).not.toHaveBeenCalled()
   })
 
-  it('adds created to an org profile 201 and leaves the route body unchanged', async () => {
-    const { ctx } = harness(respond(201, { notes: 'opened', orgId: 4 }))
+  it('adds created to an org profile 201 and strips orgId from the tool result', async () => {
+    const { ctx } = harness(respond(201, { notes: 'opened', orgId: 4, taxId: '12-3456789' }))
     const outcome = await runIwmsWrite(ctx, {
       ...update,
       resource: 'org_profile',
@@ -127,7 +127,7 @@ describe('runIwmsWrite', () => {
     })
     expect(outcome).toEqual({
       kind: 'result',
-      body: { body: { notes: 'opened', orgId: 4 }, created: true },
+      body: { body: { notes: 'opened', taxId: '12-3456789' }, created: true },
       isError: false,
     })
   })

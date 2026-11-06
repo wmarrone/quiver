@@ -2,8 +2,10 @@ import type { IwmsListResource, ListIwmsRecordsInput } from '@quiver/types'
 import type { Principal } from '../types/principal'
 import { composedGet } from './composedGet'
 import { capIwmsList, capIwmsSingle } from './iwmsListCap'
+import { redactIwmsBody } from './iwmsRedaction'
 import { IWMS_RECORDS } from './iwmsRecordCatalog'
 import type { McpToolContext, McpToolOutcome } from './mcpToolContract'
+import { projectToolProblem } from './mcpToolProblem'
 
 export const IWMS_INPUT_REJECTED = 'The IWMS arguments were rejected.'
 
@@ -45,8 +47,8 @@ function usablePrincipal(principal: Principal | null): principal is Principal {
 }
 
 /**
- * One composed GET. Never sends `X-Org-Context`. The route body is nested
- * unchanged except for the list cap.
+ * One composed GET. Never sends `X-Org-Context`. The route body is redacted
+ * after compose and before the list cap measures it.
  */
 export async function readIwmsResource(
   ctx: McpToolContext,
@@ -68,14 +70,15 @@ export async function readIwmsResource(
     return {
       kind: 'failed',
       principal: result.principal,
-      body: { status: result.status, problem: result.body },
+      body: projectToolProblem(result.status, result.body),
       audit,
     }
   }
+  const redacted = redactIwmsBody(result.body, resource)
   return {
     kind: 'ok',
     principal: result.principal,
-    body: shape === 'list' ? capIwmsList(result.body) : capIwmsSingle(result.body),
+    body: shape === 'list' ? capIwmsList(redacted) : capIwmsSingle(redacted),
     audit,
   }
 }

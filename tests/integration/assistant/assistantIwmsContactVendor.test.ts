@@ -164,8 +164,8 @@ describeDb('integration: assistant contact and vendor writes (D15)', () => {
     expect(createdContact.body.result.structuredContent.body).toMatchObject({
       firstName: 'Home',
       lastName: 'Only',
-      orgId: network.id,
     })
+    expect(createdContact.body.result.structuredContent.body).not.toHaveProperty('orgId')
     const createdVendor = await mcp(reader, 'create_iwms_record', {
       resource: 'vendor',
       idempotencyKey: 'vendor01',
@@ -174,8 +174,8 @@ describeDb('integration: assistant contact and vendor writes (D15)', () => {
     expect(createdVendor.body.result.isError).toBe(false)
     expect(createdVendor.body.result.structuredContent.body).toMatchObject({
       name: 'Home HVAC',
-      orgId: network.id,
     })
+    expect(createdVendor.body.result.structuredContent.body).not.toHaveProperty('orgId')
     expect(await contacts.count({ where: { orgId: network.id } })).toBe(1)
     expect(await vendors.count({ where: { orgId: network.id } })).toBe(1)
     expect(await memberRows()).toEqual(before)

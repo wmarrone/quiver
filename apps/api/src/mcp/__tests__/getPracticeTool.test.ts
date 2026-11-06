@@ -161,13 +161,14 @@ describe('executeGetPractice', () => {
     })
     expect(outcome.kind).toBe('failed')
     if (outcome.kind !== 'failed') return
-    expect(outcome.body).toMatchObject({ practice: { id: 4, name: 'Home' } })
+    expect(outcome.body).toMatchObject({ practice: { name: 'Home' } })
+    expect(JSON.stringify(outcome.body)).not.toContain('"id"')
     expect((outcome.body as { locations: unknown }).locations).toEqual([
       { ownerOrgSlug: 'member', name: 'HQ' },
     ])
     expect((outcome.body as { operatingUnits: unknown }).operatingUnits).toEqual({
       status: 403,
-      problem: { type: '/problems/forbidden' },
+      problem: { type: '/problems/forbidden', status: 403 },
     })
   })
 
@@ -216,7 +217,7 @@ describe('executeGetPractice', () => {
       kind: 'failed',
       principal: { effectiveOrgId: 4, effectiveOrgSlug: 'home' },
       body: {
-        practice: { status: 400, problem: { type: '/problems/bad-request' } },
+        practice: { status: 400, problem: { type: '/problems/bad-request', status: 400 } },
       },
     })
     const unauthorized = await executeGetPractice({
@@ -355,8 +356,8 @@ describe('executeGetPractice', () => {
     expect(locationsFailed.kind).toBe('failed')
     if (locationsFailed.kind !== 'failed') return
     expect(locationsFailed.body).toEqual({
-      practice: { id: 4 },
-      locations: { status: 500, problem: { type: '/problems/upstream' } },
+      practice: {},
+      locations: { status: 500, problem: { type: '/problems/upstream', status: 500 } },
       operatingUnits: [],
     })
   })

@@ -40,7 +40,7 @@ describe('executeListPractices', () => {
     expect(calls).toBe(0)
   })
 
-  it('projects slug, name, and id and does not send X-Org-Context', async () => {
+  it('projects slug and name and does not send X-Org-Context', async () => {
     let header: unknown
     const outcome = await executeListPractices({
       ...base,
@@ -72,8 +72,8 @@ describe('executeListPractices', () => {
     expect(outcome.kind).toBe('ok')
     if (outcome.kind !== 'ok') return
     const practices = (outcome.body as { practices: Record<string, unknown>[] }).practices
-    expect(practices).toEqual([{ slug: 'home', name: 'Home', id: 4 }])
-    expect(Object.keys(practices[0] ?? {})).toEqual(['slug', 'name', 'id'])
+    expect(practices).toEqual([{ slug: 'home', name: 'Home' }])
+    expect(Object.keys(practices[0] ?? {})).toEqual(['slug', 'name'])
   })
 
   it('returns unauthorized, denial, and an unreadable list without projecting', async () => {
@@ -112,7 +112,7 @@ describe('executeListPractices', () => {
     expect(down).toEqual({
       kind: 'failed',
       principal: { effectiveOrgId: 4, effectiveOrgSlug: 'home' },
-      body: { status: 404, problem: { type: '/problems/not-found' } },
+      body: { status: 404, problem: { type: '/problems/not-found', status: 404 } },
     })
     const forbidden = await executeListPractices({
       ...base,
@@ -125,7 +125,7 @@ describe('executeListPractices', () => {
     expect(forbidden).toEqual({
       kind: 'failed',
       principal: { effectiveOrgId: 4, effectiveOrgSlug: 'home' },
-      body: { status: 403, problem: { type: '/problems/forbidden' } },
+      body: { status: 403, problem: { type: '/problems/forbidden', status: 403 } },
     })
   })
 

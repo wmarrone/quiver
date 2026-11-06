@@ -2,6 +2,7 @@ import { randomBytes } from 'node:crypto'
 import { composedWrite } from './composedWrite'
 import type { ComposedGetResult } from './composedGet'
 import { IWMS_WRITE_DATA_CAP_BYTES } from './iwmsWriteCatalog'
+import { isIwmsUpdateResource, redactIwmsBody, WRITE_RESPONSE_RESOURCE } from './iwmsRedaction'
 import {
   INTERNAL_TOOL_BODY,
   isRecord,
@@ -126,6 +127,26 @@ function logLeg(event: string, mcpCallId: string): void {
   console.error(JSON.stringify({ event, mcpCallId }))
 }
 
+function isOutcomeUnknown(result: IwmsWriteResult): boolean {
+  return (
+    result.isError &&
+    isRecord(result.body) &&
+    result.body.error === IWMS_WRITE_OUTCOME_UNKNOWN.error &&
+    Object.keys(result.body).length === 1
+  )
+}
+
+/** Replay redacts the inner route record only. Refusals never reach this function. */
+export function redactReplayResult(resource: string, result: IwmsWriteResult): IwmsWriteResult {
+  if (isOutcomeUnknown(result)) return { body: IWMS_WRITE_OUTCOME_UNKNOWN, isError: true }
+  if (result.isError || !isIwmsUpdateResource(resource) || !isRecord(result.body)) return result
+  if (!('body' in result.body)) return result
+  const redacted = redactIwmsBody(result.body.body, WRITE_RESPONSE_RESOURCE[resource])
+  const envelope: { body: unknown; created?: unknown } = { body: redacted }
+  if ('created' in result.body) envelope.created = result.body.created
+  return { body: envelope, isError: false }
+}
+
 /**
  * Audit before write. The attempt row must land before compose; if it does
  * not, nothing is composed. The result row is written for every compose,
@@ -140,7 +161,10 @@ export async function runIwmsWrite(
   const audit = ctx.audit
   if (idempotency != null) {
     const claim = await idempotency.claim()
-    if (claim.kind !== 'claimed') return { kind: 'result', ...claim.result }
+    if (claim.kind === 'replay') {
+      return { kind: 'result', ...redactReplayResult(write.resource, claim.result) }
+    }
+    if (claim.kind === 'refused') return { kind: 'result', ...claim.result }
   }
   const fields = {
     mcpTool: write.tool,
@@ -181,7 +205,14 @@ export async function runIwmsWrite(
   }
   const status = composed?.status ?? null
   const outcome = writeOutcome(status)
-  const result = toolResultFor(outcome, composed)
+  const revealed =
+    composed != null && outcome === 'ok' && isIwmsUpdateResource(write.resource)
+      ? {
+          ...composed,
+          body: redactIwmsBody(composed.body, WRITE_RESPONSE_RESOURCE[write.resource]),
+        }
+      : composed
+  const result = toolResultFor(outcome, revealed)
   if (outcome === 'ok' && status === 201 && write.resource === 'org_profile') {
     result.body = { ...(result.body as { body: unknown }), created: true }
   }

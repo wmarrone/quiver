@@ -148,9 +148,10 @@ describeDb('integration: IWMS write parity, denials, profile, and unit audit', (
     expect(created.isError).toBe(false)
     expect(created.structuredContent?.created).toBe(true)
     expect(created.structuredContent?.body).toMatchObject({
-      orgId: other.id,
       notes: 'from the session',
     })
+    expect(created.structuredContent?.body).not.toHaveProperty('orgId')
+    expect(created.structuredContent?.body).not.toHaveProperty('id')
     const attempt = await latest('assistant.mcp', writer.userId)
     expect(attempt?.details).toMatchObject({ phase: 'result', outcome: 'ok' })
     const createdAttempt = await AppDataSource.getRepository(AuditLog).findOne({
@@ -438,8 +439,8 @@ describeDb('integration: IWMS write parity, denials, profile, and unit audit', (
     expect(mcpContact.structuredContent?.body).toMatchObject({
       firstName: 'Ada',
       lastName: 'Parity',
-      orgId: practice.id,
     })
+    expect(mcpContact.structuredContent?.body).not.toHaveProperty('orgId')
 
     const sessionVendor = await admin.agent.post('/api/vendors').send({ name: 'Parity vendor' })
     const mcpVendor = await mcp(admin, 'create_iwms_record', {
@@ -489,9 +490,9 @@ describeDb('integration: IWMS write parity, denials, profile, and unit audit', (
     })
     expect(sessionContract.status).toBe(201)
     expect(mcpContract.structuredContent?.body).toMatchObject({
-      orgId: practice.id,
       scope: 'practice',
     })
+    expect(mcpContract.structuredContent?.body).not.toHaveProperty('orgId')
     expect(
       await AppDataSource.getRepository(VendorContract).count({ where: { orgId: practice.id } }),
     ).toBe(2)
@@ -504,9 +505,9 @@ describeDb('integration: IWMS write parity, denials, profile, and unit audit', (
     })
     expect(sessionLicense.status).toBe(201)
     expect(mcpLicense.structuredContent?.body).toMatchObject({
-      orgId: practice.id,
       scope: 'practice',
     })
+    expect(mcpLicense.structuredContent?.body).not.toHaveProperty('orgId')
     expect(
       await AppDataSource.getRepository(OpsLicense).count({ where: { orgId: practice.id } }),
     ).toBe(2)
@@ -716,7 +717,8 @@ describeDb('integration: IWMS write parity, denials, profile, and unit audit', (
       data: { name: 'Full edge', type: 'physical', ownerPracticeSlug: member.slug },
     })
     expect(allowed.isError).toBe(false)
-    expect(allowed.structuredContent?.body).toMatchObject({ orgId: member.id, name: 'Full edge' })
+    expect(allowed.structuredContent?.body).toMatchObject({ name: 'Full edge' })
+    expect(allowed.structuredContent?.body).not.toHaveProperty('orgId')
 
     const support = await seedOrg(AppDataSource, { name: 'Support desk', type: supportType })
     await seedRelationship(AppDataSource, {

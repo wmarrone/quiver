@@ -268,7 +268,8 @@ describe('POST /mcp audit', () => {
     })
     expect(audits[0]?.details).not.toHaveProperty('result')
     expect(audits[0]?.orgId).toBe(9)
-    expect(res.body.result.structuredContent.practice).toMatchObject({ id: 1 })
+    expect(res.body.result.structuredContent.practice).toMatchObject({ name: 'Home' })
+    expect(res.body.result.structuredContent.practice).not.toHaveProperty('id')
   })
 
   it('returns an internal error and writes no assistant.mcp row when the composed principal is missing', async () => {
@@ -388,7 +389,7 @@ describe('POST /mcp audit', () => {
     expect(res.body.result.isError).toBe(true)
     expect(res.body.result.structuredContent).toEqual({
       status: 403,
-      problem: { type: '/problems/forbidden' },
+      problem: { type: '/problems/forbidden', status: 403 },
     })
     expect(audits).toEqual([
       {

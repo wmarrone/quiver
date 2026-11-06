@@ -27,6 +27,7 @@ export const ASSISTANT_COVERAGE_FILES = [
   'apps/api/src/mcp/getPracticeTool.ts',
   'apps/api/src/mcp/iwmsListCap.ts',
   'apps/api/src/mcp/iwmsReadTool.ts',
+  'apps/api/src/mcp/iwmsRedaction.ts',
   'apps/api/src/mcp/iwmsRecordCatalog.ts',
   'apps/api/src/mcp/iwmsWriteTool.ts',
   'apps/api/src/mcp/iwmsWriteCatalog.ts',
@@ -49,6 +50,7 @@ export const ASSISTANT_COVERAGE_FILES = [
   'apps/api/src/mcp/listPracticesTool.ts',
   'apps/api/src/mcp/mcpRateCharge.ts',
   'apps/api/src/mcp/mcpToolContract.ts',
+  'apps/api/src/mcp/mcpToolProblem.ts',
   'apps/api/src/mcp/mcpToolResult.ts',
   'apps/api/src/mcp/tools.ts',
 ] as const

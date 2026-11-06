@@ -146,9 +146,9 @@ describeDb('integration: assistant contract, license, and equipment writes', () 
     })
     expect(practiceContract.isError).toBe(false)
     expect(practiceContract.structuredContent?.body).toMatchObject({
-      orgId: practice.id,
       scope: 'practice',
     })
+    expect(practiceContract.structuredContent?.body).not.toHaveProperty('orgId')
 
     const locationContract = await mcp(practiceAdmin, 'create_iwms_record', {
       resource: 'vendor_contract',
@@ -161,9 +161,9 @@ describeDb('integration: assistant contract, license, and equipment writes', () 
     })
     expect(locationContract.isError).toBe(false)
     expect(locationContract.structuredContent?.body).toMatchObject({
-      orgId: practice.id,
       scope: 'location',
     })
+    expect(locationContract.structuredContent?.body).not.toHaveProperty('orgId')
 
     const practiceLicense = await mcp(practiceAdmin, 'create_iwms_record', {
       resource: 'ops_license',
@@ -171,9 +171,9 @@ describeDb('integration: assistant contract, license, and equipment writes', () 
     })
     expect(practiceLicense.isError).toBe(false)
     expect(practiceLicense.structuredContent?.body).toMatchObject({
-      orgId: practice.id,
       scope: 'practice',
     })
+    expect(practiceLicense.structuredContent?.body).not.toHaveProperty('orgId')
 
     const locationLicense = await mcp(practiceAdmin, 'create_iwms_record', {
       resource: 'ops_license',
@@ -186,9 +186,9 @@ describeDb('integration: assistant contract, license, and equipment writes', () 
     })
     expect(locationLicense.isError).toBe(false)
     expect(locationLicense.structuredContent?.body).toMatchObject({
-      orgId: practice.id,
       scope: 'location',
     })
+    expect(locationLicense.structuredContent?.body).not.toHaveProperty('orgId')
 
     const licenses = AppDataSource.getRepository(OpsLicense)
     const contracts = AppDataSource.getRepository(VendorContract)
@@ -226,9 +226,9 @@ describeDb('integration: assistant contract, license, and equipment writes', () 
     })
     expect(homeLicense.isError).toBe(false)
     expect(homeLicense.structuredContent?.body).toMatchObject({
-      orgId: network.id,
       scope: 'network',
     })
+    expect(homeLicense.structuredContent?.body).not.toHaveProperty('orgId')
 
     const denied = await mcp(reader, 'create_iwms_record', {
       resource: 'vendor_contract',
@@ -268,9 +268,9 @@ describeDb('integration: assistant contract, license, and equipment writes', () 
     })
     expect(memberLicense.isError).toBe(false)
     expect(memberLicense.structuredContent?.body).toMatchObject({
-      orgId: member.id,
       scope: 'location',
     })
+    expect(memberLicense.structuredContent?.body).not.toHaveProperty('orgId')
 
     const networkContract = await mcp(admin, 'create_iwms_record', {
       resource: 'vendor_contract',
@@ -278,9 +278,9 @@ describeDb('integration: assistant contract, license, and equipment writes', () 
     })
     expect(networkContract.isError).toBe(false)
     expect(networkContract.structuredContent?.body).toMatchObject({
-      orgId: network.id,
       scope: 'network',
     })
+    expect(networkContract.structuredContent?.body).not.toHaveProperty('orgId')
   })
 
   it('rejects an other-org or deactivated assignee and accepts an active owner-org user', async () => {
@@ -346,9 +346,9 @@ describeDb('integration: assistant contract, license, and equipment writes', () 
     })
     expect(owned.isError).toBe(false)
     expect(owned.structuredContent?.body).toMatchObject({
-      orgId: practice.id,
       assignedToUserSlug: active.slug,
     })
+    expect(owned.structuredContent?.body).not.toHaveProperty('orgId')
     expect(await count()).toBe(1)
   })
 })

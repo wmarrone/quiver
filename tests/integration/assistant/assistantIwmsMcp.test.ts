@@ -35,6 +35,31 @@ import { loginWithMockJwtCallback } from '../helpers/sessionLogin'
 import { seedAuthDomain, seedOrg, seedRelationship, seedUser } from '../seed'
 import { describeDb } from '../setup'
 
+/** MCP results omit internal numeric id and orgId. Other cookie fields stay. */
+function withoutInternalIds(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(withoutInternalIds)
+  if (value == null || typeof value !== 'object') return value
+  const out: Record<string, unknown> = {}
+  for (const [key, child] of Object.entries(value as Record<string, unknown>)) {
+    if (key === 'id' || key === 'orgId') continue
+    out[key] = withoutInternalIds(child)
+  }
+  return out
+}
+
+function projectedProblem(status: number, payload: unknown) {
+  const body =
+    payload != null && typeof payload === 'object' ? (payload as Record<string, unknown>) : null
+  return {
+    status,
+    problem: {
+      ...(typeof body?.type === 'string' ? { type: body.type } : {}),
+      ...(typeof body?.title === 'string' ? { title: body.title } : {}),
+      status: typeof body?.status === 'number' ? body.status : status,
+    },
+  }
+}
+
 const { exchangeAuthorizationCode, refreshWithRefreshToken, revokeRefreshToken } = vi.hoisted(
   () => ({
     exchangeAuthorizationCode: vi.fn(),
@@ -406,7 +431,7 @@ describeDb('integration: IWMS assistant reads', () => {
       expect(tool.status).toBe(200)
       expect(tool.body.result.isError).toBe(false)
       expect(tool.body.result.structuredContent).toEqual({
-        body: cookie.body,
+        body: withoutInternalIds(cookie.body),
         truncated: false,
         hint: null,
       })
@@ -451,7 +476,7 @@ describeDb('integration: IWMS assistant reads', () => {
       )
       expect(tool.body.result.isError, resource).toBe(false)
       expect(tool.body.result.structuredContent).toEqual({
-        body: cookie.body,
+        body: withoutInternalIds(cookie.body),
         truncated: false,
         hint: null,
       })
@@ -469,8 +494,12 @@ describeDb('integration: IWMS assistant reads', () => {
     )
     const cookieContacts = await network.agent.get('/api/contacts')
     const cookieVendors = await network.agent.get('/api/vendors')
-    expect(contacts.body.result.structuredContent.body).toEqual(cookieContacts.body)
-    expect(vendors.body.result.structuredContent.body).toEqual(cookieVendors.body)
+    expect(contacts.body.result.structuredContent.body).toEqual(
+      withoutInternalIds(cookieContacts.body),
+    )
+    expect(vendors.body.result.structuredContent.body).toEqual(
+      withoutInternalIds(cookieVendors.body),
+    )
     expect(JSON.stringify(contacts.body)).not.toContain(memberContactSlug)
     expect(JSON.stringify(vendors.body)).not.toContain(memberVendorSlug)
     const audits = AppDataSource.getRepository(AuditLog)
@@ -494,7 +523,9 @@ describeDb('integration: IWMS assistant reads', () => {
       unitUser.access,
       toolCall(50, 'list_iwms_records', { resource: 'location' }),
     )
-    expect(toolLocations.body.result.structuredContent.body).toEqual(cookieLocations.body)
+    expect(toolLocations.body.result.structuredContent.body).toEqual(
+      withoutInternalIds(cookieLocations.body),
+    )
     expect(JSON.stringify(cookieLocations.body)).toContain(slugs.location)
     expect(JSON.stringify(cookieLocations.body)).not.toContain('South office')
     const cookieDocs = await unitUser.agent.get('/api/documents')
@@ -502,7 +533,7 @@ describeDb('integration: IWMS assistant reads', () => {
       unitUser.access,
       toolCall(51, 'list_iwms_records', { resource: 'document' }),
     )
-    expect(toolDocs.body.result.structuredContent.body).toEqual(cookieDocs.body)
+    expect(toolDocs.body.result.structuredContent.body).toEqual(withoutInternalIds(cookieDocs.body))
     expect(JSON.stringify(cookieDocs.body)).toContain(inUnitDocSlug)
     expect(JSON.stringify(cookieDocs.body)).not.toContain(outUnitDocSlug)
   })
@@ -539,7 +570,7 @@ describeDb('integration: IWMS assistant reads', () => {
         toolCall(60, 'list_iwms_records', { resource: 'equipment' }),
       )
       expect(tool.body.result.isError).toBe(true)
-      expect(tool.body.result.structuredContent).toEqual({ status: 403, problem: cookie.body })
+      expect(tool.body.result.structuredContent).toEqual(projectedProblem(403, cookie.body))
       expect(
         await audits.count({ where: { action: 'assistant.mcp', actorUserId: practice.userId } }),
       ).toBe(before + 1)
