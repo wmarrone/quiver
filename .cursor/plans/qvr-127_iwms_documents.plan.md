@@ -7,27 +7,36 @@ isProject: false
 
 # QVR-127 document metadata update and deactivate
 
-This file is the plan. It lives at `.cursor/plans/qvr-127_iwms_documents.plan.md` on `feat/agent-operable-quiver`. Leave it uncommitted. Do not open a card branch. Only Mark merges the rollup to `master`.
+This file is the plan. It lives at `.cursor/plans/qvr-127_iwms_documents.plan.md` on `feat/agent-operable-quiver`, staging [PR 87](https://github.com/arrow-audiology/quiver/pull/87). The updated plan tip will be pushed for R2 after human review. No separate plan PR merge, and no requirement that the plan land on `master` by itself. Only Mark merges the rollup to `master`.
 
-Inspected base: `feat/agent-operable-quiver` at `a45a18deecff86cd009cdfab11701d1cddf708b8` (`a45a18de`, "QVR-126: expect preview on every tools list"), in sync with `origin/feat/agent-operable-quiver`. Staging rollup: [PR 87](https://github.com/arrow-audiology/quiver/pull/87).
+Reviewed base: `bbc87f4ce859975cd42d7de3c6bb3f9a79a3827d` (`bbc87f4c`, "QVR-127: plan ready for review"). This R1 edit is uncommitted on that tip. Do not cite a new commit SHA for it.
 
-Card: [QVR-127](https://linear.app/arrow-audiology/issue/QVR-127/agent-iwms-tools-55-document-metadata-update-and-deactivate). The card is the spec. Requirements ruling: LeBron combined OK WITH FOLD-INS, comment `cd5de872` (2026-11-06), folding Bob `884f44b8`, Blackhat `da169c7a`, and Thomas's F8a note `a7adbbd2`.
+Card: [QVR-127](https://linear.app/arrow-audiology/issue/QVR-127/agent-iwms-tools-55-document-metadata-update-and-deactivate). The card is the spec. Requirements ruling: LeBron combined OK WITH FOLD-INS, comment `cd5de872` (2026-11-06), folding Bob `884f44b8`, Blackhat `da169c7a`, and Thomas's F8a note `a7adbbd2`. Plan R1: LeBron combined `a0623569`, incorporating Bob `68620b2f` and Blackhat `dc68e9bd`.
 
 No PHI, hostnames, ARNs, account IDs, or secrets in the plan, commits, or fixtures.
 
+## Plan R1 fold-ins
+
+Reviewed base `bbc87f4c`. Round 2 re-checks only these items.
+
+- **BH127P1-1.** The gate is the checklist under D-gate. After document/host load, QVR-35 must call shared `assertCrossOrgWriteAccess` (or `resolveOpsWriteTarget`) with the document/host org id. This is dependency verification. It does not absorb QVR-35 into QVR-127.
+- **BH127P1-2 / Bob #1.** AC2 path (a) and path (b) land with or after the QVR-35 fix, in the same change set as document allowlist enablement. Denials are green in that set. No known-red tests on the rollup, and no permanently skipped test as proof.
+- **BH127P1-3.** `ASSISTANT_NEVER_AGENT_ROUTES` gains `/api/documents/:slug/content` and `/api/documents/:slug/confirm`. Deny-by-default already blocks them. The list is defense in depth. AC3 still proves composed and direct refusal, including confirm with a write-scope token.
+- **Bob #2.** The header no longer says this plan must stay uncommitted. `bbc87f4c` is the reviewed plan commit. The next tip is pushed for R2 after human review. No plan PR merge. Only Mark merges the rollup to `master`.
+
 ## Dependency evidence
 
-**QVR-126 is on this rollup.** Reuse it. Do not wait for its master merge and do not create another token system. Present on this SHA: [assistantDeactivateToken.ts](apps/api/src/services/assistant/assistantDeactivateToken.ts), migration `1745645100125-AssistantDeactivateToken`, [previewIwmsDeactivationTool.ts](apps/api/src/mcp/previewIwmsDeactivationTool.ts), [deactivateIwmsRecordTool.ts](apps/api/src/mcp/deactivateIwmsRecordTool.ts), and [mcpDeactivatePost.ts](apps/api/src/mcp/mcpDeactivatePost.ts).
+**QVR-126 is on this rollup.** Reuse it. Do not wait for its master merge and do not create another token system. Present at `bbc87f4c`: [assistantDeactivateToken.ts](apps/api/src/services/assistant/assistantDeactivateToken.ts), migration `1745645100125-AssistantDeactivateToken`, [previewIwmsDeactivationTool.ts](apps/api/src/mcp/previewIwmsDeactivationTool.ts), [deactivateIwmsRecordTool.ts](apps/api/src/mcp/deactivateIwmsRecordTool.ts), and [mcpDeactivatePost.ts](apps/api/src/mcp/mcpDeactivatePost.ts).
 
-**QVR-35 is not present. It is a hard build gate.** Linear still shows QVR-35 as Committed. The code is the evidence:
+**QVR-35 is not present at `bbc87f4c`. It is a hard build gate.** Linear still shows QVR-35 as Committed. The code is the evidence:
 
-- [documentController.ts](apps/api/src/controllers/documentController.ts) `create`, `confirm`, `update`, and `remove` call `assertEffectiveOrgWriteAccess` only (lines 200, 320, 477, 540 on this SHA).
+- [documentController.ts](apps/api/src/controllers/documentController.ts) `create`, `confirm`, `update`, and `remove` call `assertEffectiveOrgWriteAccess` only (lines 200, 320, 477, 540 at `bbc87f4c`).
 - That helper, [opsScopeWriteTarget.ts](apps/api/src/services/operational/opsScopeWriteTarget.ts) `assertEffectiveOrgWriteAccess`, returns immediately when `effectiveOrgId === orgId`. It closes the QVR-125 `X-Org-Context` switch. It does not close a write whose host org differs from the effective org.
 - `assertCrossOrgWriteAccess` in the same file is still unexported and is not called from the document controller. `resolveOpsWriteTarget` is not imported there.
 - [findDocumentInOpsScope](apps/api/src/services/iwmsReads/documents.ts) loads `Document` by slug with `orgId IN resolveOpsScopeOrgIds(effectiveOrgId)`. With no `X-Org-Context`, a network session's effective org is the home org, so a member-practice document is still found and then updated or soft-deleted.
 - [opsXOrgContextWrite.api.integration.test.ts](apps/api/src/__tests__/opsScope/opsXOrgContextWrite.api.integration.test.ts) does not mention documents.
 
-Do not add `document` to the write catalog, the allowlist, or the deactivate enum while that host-org gap remains. QVR-127 does not absorb QVR-35. The card's dependency is all four handlers (`create`, `confirm`, `update`, `remove`), not only the two routes this card composes. Keep `assertEffectiveOrgWriteAccess` when the host-org check lands. They close different paths.
+Do not add `document` to the write catalog, the allowlist, or the deactivate enum while that host-org gap remains. QVR-127 does not absorb QVR-35. The card's dependency is all four handlers (`create`, `confirm`, `update`, `remove`), not only the two routes this card composes. Keep `assertEffectiveOrgWriteAccess` when the host-org check lands. They close different paths. The pass/fail list is D-gate.
 
 **LeBron's planning calls (Mark may override).** Q1: no agent uploads. Q2: agents may deactivate documents with the existing two-step token, because deactivation is a soft delete and the stored file is kept. Download stays blocked.
 
@@ -41,6 +50,19 @@ flowchart TD
 ```
 
 ## Design decisions
+
+### D-gate. QVR-35 verification (BH127P1-1)
+
+This is a dependency check before any document allowlist entry. It is not permission to implement QVR-35 inside QVR-127. Stop if any item fails.
+
+After the document or its host is loaded, the QVR-35 fix must:
+
+- Call the shared `assertCrossOrgWriteAccess`, or `resolveOpsWriteTarget`, with the document/host org id. Both live in [opsScopeWriteTarget.ts](apps/api/src/services/operational/opsScopeWriteTarget.ts). Do not add a document-only copy of the rule.
+- Require `full` for a portfolio or holding caller. Support Service follows its existing grant rule (any grant, the non-PHI rule already in `assertWriteEdge`). Denial is 403 `/problems/cross-org-denied`.
+- Leave `assertEffectiveOrgWriteAccess` in place. That helper covers the distinct path where `X-Org-Context` has already switched the effective org. The host-org check does not replace it.
+- Cover `create`, `confirm`, `update`, and `remove` in [documentController.ts](apps/api/src/controllers/documentController.ts).
+
+Own-org writes stay unchanged. If this fix is absent, stop before enabling the document allowlist.
 
 ### D1. Extend the existing tools
 
@@ -64,7 +86,7 @@ Append `document` to `UPDATE_IWMS_RESOURCES` after `operating_unit_members`, and
 
 `readRouteData` rejects `hostType`, `hostSlug`, `fileName`, `contentType`, `byteSize`, and any other key before compose. The route parses the same schema again. The 16 KB `data` cap in `guardIwmsWriteInput` still applies.
 
-QVR-123 does not strip control characters from IWMS notes. Its rule for comparable strings is the route schema's length and trim, plus the tool copy that stored title and notes are untrusted tenant data, not instructions. Reuse both. Do not add a new sanitizer. See the mismatch list if a reviewer expected a character filter.
+Ruled in plan R1 (`a0623569`): title and notes use that schema length and trim, plus the existing untrusted-tenant copy. No new character stripper. QVR-123 does not strip control characters from IWMS notes. Stale card wording that says "the same sanitization as QVR-123" without this meaning is LeBron's card fold, not an open plan decision.
 
 ### D3. Preview and deactivate reuse QVR-126
 
@@ -81,7 +103,7 @@ Token rules stay in the existing store:
 - Atomic claim. Drift, expiry, reuse, and mismatch spend the token, charge the hour bucket, and do not compose `DELETE` or charge the R8 write buckets.
 - One `deactivate_iwms_record` per `POST /mcp` via `deactivatePostDecision`.
 - `deferWriteCharge: true` stays on the tool. Hour slot when the call reaches claim. R8 only when `DELETE` is composed.
-- No `confirm: true`. The input remains `{ resource, slug, confirmToken }`.
+- Ruled in plan R1 (`a0623569`): the input is `{ resource, slug, confirmToken }`. There is no `confirm: true`.
 
 A portfolio user who can read a member document may receive a preview token. That is a read. The composed `DELETE` must then 403 once QVR-35 is present. Do not teach preview to apply a write rule the controller owns.
 
@@ -89,13 +111,15 @@ A portfolio user who can read a member document may receive a preview token. Tha
 
 ### D4. No practiceSlug and no X-Org-Context on the tools
 
-Write and deactivate schemas are `.strict()` and have no `practiceSlug`. [composedWrite.ts](apps/api/src/mcp/composedWrite.ts) never sends `X-Org-Context`. A root `practiceSlug` is `invalid`, claims nothing, and writes no `assistant.mcp` row. Do not add either field to satisfy AC2. The controller test for the header path is in the mismatch section.
+Ruled in plan R1 (`a0623569`). Write and deactivate schemas are `.strict()` and have no `practiceSlug`. [composedWrite.ts](apps/api/src/mcp/composedWrite.ts) never sends `X-Org-Context`. A root `practiceSlug` is `invalid`, claims nothing, and writes no `assistant.mcp` row. Do not add either field.
+
+AC2(a) is the MCP no-header / F8a matrix. AC2(b) is a controller test that sets `X-Org-Context`. Stale card wording that asks for `practiceSlug` on the tools is LeBron's card fold.
 
 ### D5. Audit
 
 Reuse `runIwmsWrite`. Order on success: `assistant.mcp` attempt (fail closed: no compose if the attempt insert fails), then the controller's `DOCUMENT_UPDATED` or `DOCUMENT_DELETED`, then `assistant.mcp` result. Attempt and result are written by [toolAuditLog](apps/api/src/mcp/mcpDeactivatePost.ts) on the outer `POST /mcp`. The entity row is written on the composed request.
 
-Existing attribution, [assistantAuditAttribution](apps/api/src/services/audit/AuditLogWriter.ts): `details.assistant` is `{ via, grantSlug, oauthClientId, mcpCallId }` when the principal method is `assistant_bearer`. Composed requests set `via` to `mcp` in [assistantBearer.ts](apps/api/src/middleware/assistantBearer.ts). Do not invent `via: 'assistant'`. The operations doc already states this contract.
+Ruled in plan R1 (`a0623569`): keep the existing composed attribution. [assistantAuditAttribution](apps/api/src/services/audit/AuditLogWriter.ts) sets `details.assistant` to `{ via, grantSlug, oauthClientId, mcpCallId }` when the principal method is `assistant_bearer`. Composed requests set `via` to `mcp` in [assistantBearer.ts](apps/api/src/middleware/assistantBearer.ts). Do not add `via: 'assistant'`. Stale card wording that asks for `via: 'assistant'` is LeBron's card fold.
 
 ### D6. Closed routes
 
@@ -107,7 +131,14 @@ These stay off the write allowlist:
 - `POST /api/documents/:slug/confirm`
 - `GET /api/documents/:slug/content`
 
-`matchesRoute` with `slug: true` requires the remainder to be one 1–24 character slug, so `.../confirm` does not match the document `PATCH` or `DELETE`. Content has a third segment, so [isComposedIwmsSlugKey](apps/api/src/mcp/assistantBearerRoutes.ts) does not match it. [ASSISTANT_NEVER_AGENT_ROUTES](apps/api/src/mcp/assistantBearerWriteRoutes.ts) stays as it is, including `/api/external-credentials`. Staff documents are not built.
+`matchesRoute` with `slug: true` requires the remainder to be one 1–24 character slug, so `.../confirm` does not match the document `PATCH` or `DELETE`. Content has a third segment, so [isComposedIwmsSlugKey](apps/api/src/mcp/assistantBearerRoutes.ts) does not match it. Deny-by-default already rejects both. Staff documents are not built. `/api/external-credentials` stays on the never-agent list.
+
+**BH127P1-3.** Also add these prefixes to [ASSISTANT_NEVER_AGENT_ROUTES](apps/api/src/mcp/assistantBearerWriteRoutes.ts), using the existing `:name` segment match:
+
+- `/api/documents/:slug/content`
+- `/api/documents/:slug/confirm`
+
+They must not overlap `PATCH` or `DELETE /api/documents/:slug`. The prefix matcher requires the extra segment, so the allowlisted slug routes stay reachable when composed. AC3 still tests composed and direct Bearer refusal, and the confirm case uses a write-scope token on both paths.
 
 ## Migration
 
@@ -118,71 +149,75 @@ No migration. `assistant_deactivate_token.resource` is `varchar(32)`. `document`
 Modify:
 
 - [iwmsWriteCatalog.ts](apps/api/src/mcp/iwmsWriteCatalog.ts) — resource enums, catalog entry, route emission.
-- [assistantBearerWriteRoutes.ts](apps/api/src/mcp/assistantBearerWriteRoutes.ts) — the two allowlist rows.
+- [assistantBearerWriteRoutes.ts](apps/api/src/mcp/assistantBearerWriteRoutes.ts) — the two allowlist rows, plus never-agent prefixes `/api/documents/:slug/content` and `/api/documents/:slug/confirm`.
 - [iwmsWriteCopy.ts](apps/api/src/mcp/iwmsWriteCopy.ts) — `document: documentType, title, notes` and the untrusted-tenant sentence.
 - [iwmsDeactivateCopy.ts](apps/api/src/mcp/iwmsDeactivateCopy.ts) — document is in preview and deactivate; no dependents; `DOCUMENT_DELETED` keeps the file; confirmation still says to preview again.
 - [assistantDeactivateToken.ts](apps/api/src/services/assistant/assistantDeactivateToken.ts) — `RECORD_TABLE` entry.
 - [docs/assistant-mcp-architecture.md](docs/assistant-mcp-architecture.md) and [docs/assistant-mcp-operations.md](docs/assistant-mcp-operations.md) — metadata update, two-step deactivate, file retention, no upload or download, and the QVR-35 dependency. Exclusion reasons point at the card (byte brokering, malware scanning, bulk export), not only [docs/operational-documents-storage.md](docs/operational-documents-storage.md).
-- Existing unit tests listed below. [mcpInputSchema.test.ts](apps/api/src/mcp/__tests__/mcpInputSchema.test.ts) asserts the exact enums.
+- Existing unit tests listed below. [mcpInputSchema.test.ts](apps/api/src/mcp/__tests__/mcpInputSchema.test.ts) asserts the exact enums. [assistantBearerWriteRoutes.test.ts](apps/api/src/mcp/__tests__/assistantBearerWriteRoutes.test.ts) covers the new never-agent prefixes and the allowlist.
 
 Create:
 
-- [tests/integration/assistant/assistantIwmsDocuments.test.ts](tests/integration/assistant/assistantIwmsDocuments.test.ts) — MCP parity, exclusions, retention, audit. `tests/integration/**/*.test.ts` is already in the integration include.
-- A controller integration test for the QVR-35 matrix on document `PATCH` and `DELETE`, in the documents or ops-scope integration suite. This is the practice-switching coverage. It is not an MCP schema change. It stays red until QVR-35 lands, and it is the gate's proof.
+- [tests/integration/assistant/assistantIwmsDocuments.test.ts](tests/integration/assistant/assistantIwmsDocuments.test.ts) — MCP parity, exclusions, retention, audit, and AC2 path (a). `tests/integration/**/*.test.ts` is already in the integration include. Path (a) lands in the same change set as the document allowlist, with or after the QVR-35 fix, and the denials are green there.
+- A controller integration test for AC2 path (b) on document `PATCH` and `DELETE`, in the documents or ops-scope integration suite. It sets `X-Org-Context`. It is not an MCP schema change. It lands in that same change set, with green denials. It is not committed earlier as a known-red test, and it is not left skipped as proof.
 
 Do not create a new assistant source file. [assistantCoverageFiles.ts](apps/api/scripts/assistantCoverageFiles.ts) already lists the files this card edits. If a new assistant source file appears anyway, add it there and add any new `apps/api/src/mcp/__tests__` file to the `assistantTests` array in [vitest.integration.config.ts](apps/api/vitest.integration.config.ts). Service tests under `services/assistant/__tests__/` are already globbed.
 
-Leave [docs/operational-documents-storage.md](docs/operational-documents-storage.md) as the storage description. Do not move the agent exclusion rationale into it. Do not edit sanitize determination rows or hashes.
+Leave [docs/operational-documents-storage.md](docs/operational-documents-storage.md) as the storage description. Do not move the agent exclusion rationale into it. Do not edit sanitize determination rows or hashes. `document` is already in the sanitize classification map (BH127P1-4); leaving the hashes alone stays correct.
 
 ## Implementation sequence
 
-1. **Gate.** Re-read `create`, `confirm`, `update`, and `remove`. Proceed only when each one, on a host org different from `effectiveOrgId`, uses the shared write edge (`full` for portfolio and holding, any grant for Support Service, 403 `/problems/cross-org-denied`) and `assertEffectiveOrgWriteAccess` is still called for a switched effective org. Own-org writes stay unchanged. If the check is absent, stop. Do not add allowlist entries.
-2. **Catalog and allowlist.** D1. Run the catalog-equality test and the schema enum test.
-3. **Token map.** D3 migration note. One unit test that a `document` claim reads `document.updated_at`.
+1. **Gate (BH127P1-1).** Run the D-gate checklist against `create`, `confirm`, `update`, and `remove`. If the shared host-org check is absent, stop. Do not enable the document allowlist. Do not implement QVR-35 in this card.
+2. **Catalog and allowlist.** After the checklist passes, apply D1. The same change set includes the AC2 tests in step 5. Run the catalog-equality test and the schema enum test.
+3. **Token map.** Add `document` to `RECORD_TABLE`. No migration. One unit test that a `document` claim reads `document.updated_at`.
 4. **Copy.** D2 and the deactivate sentences. No new tool registration.
-5. **Tests.** Named plan below. Write the controller matrix so it fails while the gate is open, and do not land the MCP allowlist in the same commit as a green agent write against a member document.
+5. **Tests (BH127P1-2 / Bob #1).** AC2 path (a), the MCP no-header / F8a `PATCH` and `DELETE` denials, and AC2 path (b), the controller `X-Org-Context` matrix, land with or after the QVR-35 fix and in the same change set as document allowlist enablement. Those denials must be green when that set lands. Do not commit them while the gate is open. Do not use a permanent skip as proof. AC1, AC3, AC4, AC5, and the token and limiter regressions land with the tool work.
 6. **Docs and coverage.** Edit the two assistant docs, run `pnpm updocs` (they are on the operator-docs manifest), and keep the per-file 90% branch floor. No sanitize-hash edits.
 
 ## Named tests and AC traceability
 
 - **AC1 parity.** `assistantIwmsDocuments.test.ts` `updates title, type, and notes to the same row as a web session` and `deactivates to the same row as a web session`. Compare stored `document_type`, `title`, `notes`, and `deactivated_at`. Tool path is `update_iwms_record` / preview plus `deactivate_iwms_record`. Web path is session `PATCH` and `DELETE` on `/api/documents/:slug`.
-- **AC2 path (a), no header.** `assistantIwmsDocuments.test.ts` `denies a portfolio org_user read edge on composed PATCH and DELETE with no X-Org-Context`. Expect 403 `/problems/cross-org-denied`. The document is loaded by slug across ops scope. This is F8a. It cannot pass until the gate is closed. Also `allows a portfolio admin`, `allows Support Service`, and `leaves an own-org write unchanged`, all with no header and no `practiceSlug`.
-- **AC2 path (b), effective org.** Controller integration, not the MCP schema: `denies a read edge when X-Org-Context is the member practice`, plus admin, Support Service, and own-org, for both `PATCH` and `DELETE`. This is the test proposed for review in place of adding `practiceSlug` to the tools. `opsXOrgContextWrite` does not cover documents today.
-- **AC3 exclusions.** Extend [assistantBearerWriteRoutes.test.ts](apps/api/src/mcp/__tests__/assistantBearerWriteRoutes.test.ts) and add `assistantIwmsDocuments.test.ts` `write-scope token cannot confirm, upload, or download`. `POST /api/documents`, `POST /api/documents/:slug/confirm`, and `GET /api/documents/:slug/content` are rejected composed and as direct Bearer. The confirm case is explicit for a write-scope token on both paths. Direct Bearer on the new `PATCH` and `DELETE` stays 401. Never-agent routes stay denied.
+- **AC2 path (a), no header. Ruled in plan R1 (`a0623569`).** `assistantIwmsDocuments.test.ts` `denies a portfolio org_user read edge on composed PATCH and DELETE with no X-Org-Context`. Expect 403 `/problems/cross-org-denied`. The document is loaded by slug across ops scope. This is F8a. Also `allows a portfolio admin`, `allows Support Service`, and `leaves an own-org write unchanged`, all with no header and no `practiceSlug`. These tests land with the document allowlist, with or after the QVR-35 fix, and the denials are green in that change set.
+- **AC2 path (b), effective org. Ruled in plan R1 (`a0623569`).** Controller integration, not the MCP schema: `denies a read edge when X-Org-Context is the member practice`, plus admin, Support Service, and own-org, for both `PATCH` and `DELETE`. Do not add `practiceSlug` or `X-Org-Context` to the MCP tool schemas. Same landing rule as path (a): with or after QVR-35, same change set as the allowlist, green denials, no permanent skip. `opsXOrgContextWrite` does not cover documents at `bbc87f4c`.
+- **AC3 exclusions.** Extend [assistantBearerWriteRoutes.test.ts](apps/api/src/mcp/__tests__/assistantBearerWriteRoutes.test.ts) and add `assistantIwmsDocuments.test.ts` `write-scope token cannot confirm, upload, or download`. `POST /api/documents`, `POST /api/documents/:slug/confirm`, and `GET /api/documents/:slug/content` are rejected composed and as direct Bearer. The confirm case is explicit for a write-scope token on both paths. The never-agent prefixes from D6 are asserted as well. Direct Bearer on the new `PATCH` and `DELETE` stays 401. Existing never-agent routes stay denied.
 - **AC4 retention.** `assistantIwmsDocuments.test.ts` `soft-delete keeps the row and the storage key and hides the default list`. After deactivate: `deactivated_at` set, row still present, `storage_key` unchanged, default list omits it, `includeDeactivated=true` still returns it. Assert `remove` never calls a storage delete. The service has no delete method.
 - **AC5 audit.** `assistantIwmsDocuments.test.ts` `writes attempt, entity, then result with assistant attribution`. Fail-closed: a thrown attempt audit composes nothing. Success order: `assistant.mcp` phase `attempt`, then `DOCUMENT_UPDATED` or `DOCUMENT_DELETED`, then `assistant.mcp` phase `result`, one `mcpCallId`. Entity `details.assistant` has `via: 'mcp'`, `grantSlug`, `oauthClientId`, and `mcpCallId`. Docs mention the same contract.
 - **Reused limiter and token branches.** Extend [iwmsDeactivateTool.test.ts](apps/api/src/mcp/__tests__/iwmsDeactivateTool.test.ts) and [assistantDeactivateToken.test.ts](apps/api/src/services/assistant/__tests__/assistantDeactivateToken.test.ts): document preview issues a token with no dependents; `practiceSlug` is invalid; read-only refuses before claim; drift and reuse charge the hour and not R8; a second deactivate in one POST is refused before claim; document is not a create resource; extra patch keys are rejected.
 
 ## Docs and coverage
 
-Update the architecture and operations docs for document metadata update and two-step deactivate. State file retention, no agent upload or download, the confirmation flow, and that agent document writes stay off until the host-org check exists. Point the exclusion reasons at QVR-127. The operations doc currently says document `DELETE` is not on the allowlist; that sentence changes only for document `PATCH` and `DELETE`. Location, operating unit, and practice profile stay human-only.
+Update the architecture and operations docs for document metadata update and two-step deactivate. State file retention, no agent upload or download, the confirmation flow, and that agent document writes stay off until the host-org check exists. Point the exclusion reasons at QVR-127. The operations doc currently says document `DELETE` is not on the allowlist; that sentence changes only for document `PATCH` and `DELETE`. Location, operating unit, and practice profile stay human-only. Name the never-agent content and confirm prefixes.
 
 Run `pnpm updocs`. No new coverage-list row unless a new assistant file is added. Do not add sanitize determination rows or change hashes to hide the accepted rollup failure.
 
 ## Security boundaries
 
-- Compose the existing routes. No second authorization model.
+- Compose the existing routes. No second authorization model, and no document-specific write check beside `assertCrossOrgWriteAccess` / `resolveOpsWriteTarget` and the existing `assertEffectiveOrgWriteAccess`.
 - No upload, confirm, content download, staff documents, or external credentials.
+- `/api/documents/:slug/content` and `/api/documents/:slug/confirm` are on `ASSISTANT_NEVER_AGENT_ROUTES` (defense in depth). Composed and direct Bearer tests still cover them, including confirm with a write-scope token.
 - No host reassignment and no file replacement.
 - No `practiceSlug` and no `X-Org-Context` on these tools.
-- Direct Bearer writes stay refused. Never-agent prefixes stay refused.
+- Direct Bearer writes stay refused. Existing never-agent prefixes stay refused.
 - Soft delete keeps the file.
 - Write scope, kill switch, audit-before-write, single-use token, and the hour and R8 rules stay the QVR-124 / QVR-126 behavior.
+- Preview may issue a token to a portfolio read-edge user. The composed `DELETE` must still 403 through the fixed controller.
 - Agent document writes are not enabled while the host-org gap remains.
 
 ## Out of scope
 
-- Implementing QVR-35 (create, confirm, update, remove, permissions docs).
+- Implementing QVR-35 (create, confirm, update, remove, permissions docs). The gate only verifies that fix.
 - A new token table, migration, or tool.
 - Agent undo, reactivate, bulk deactivate, or a web approval UI.
 - Changing `MCP_MAX_BATCH`.
 - Sanitize pipeline rows or hashes.
 - Staff documents (QVR-30) and external credentials.
 
-## Unresolved decisions and mismatches
+## Ruled in plan R1
 
-- **QVR-35 versus this card.** The rollup has the QVR-125 effective-org check on document writes and does not have the host-org check QVR-35 describes. This plan does not decide that QVR-127 implements that fix. Build of the allowlist waits. Who lands the controller change on this rollup is for LeBron and Mark.
-- **AC2 `practiceSlug` versus the write-tool contract.** The card, via Bob's fold-in, asks for a `practiceSlug` effective-org path. `update_iwms_record`, preview, and deactivate reject `practiceSlug`, and composed writes do not send `X-Org-Context` (QVR-124 D9, QVR-125 R3, QVR-126). Agents cannot open that path. Proposed coverage for review: path (a) through the MCP tools with no header; path (b) as a controller test that sets `X-Org-Context`. Do not change the tool contract to match the card's wording.
-- **R4 `via: 'assistant'` versus the audit contract.** The card asks for `via: 'assistant'` and `grantSlug` on `DOCUMENT_UPDATED` and `DOCUMENT_DELETED`. The code and [docs/assistant-mcp-operations.md](docs/assistant-mcp-operations.md) store `details.assistant.via` as `mcp` for a composed call, plus `grantSlug`, `oauthClientId`, and `mcpCallId`. Tests and docs follow the existing contract. Do not add a new `via` value.
-- **Q1 and Q2.** LeBron's leans are the planning calls above. Mark may still override. A Mark override that forbids document deactivate, or that allows upload, changes this plan.
-- **Untrusted-text fold-in.** There is no QVR-123 character sanitizer for title or notes. The plan uses `patchDocumentRequestSchema` and the existing untrusted-tenant copy. A request for a new strip is a new decision.
+LeBron combined `a0623569`. These are closed for this plan. Where the card still says otherwise, that is LeBron's card fold, not an open plan debate. Mark may overrule the card-versus-plan call. Q1 and Q2 stay the planning leans above; a Mark override that forbids document deactivate, or that allows upload, changes this plan.
+
+- **AC2(a).** MCP no-header / F8a matrix for `PATCH` and `DELETE`.
+- **AC2(b).** Controller `X-Org-Context` matrix. No `practiceSlug` and no `X-Org-Context` on MCP tool schemas.
+- **Deactivate input.** `{ resource, slug, confirmToken }`. Not `confirm: true`.
+- **Audit.** Composed entity rows keep `details.assistant.via` as `mcp`, plus `grantSlug`, `oauthClientId`, and `mcpCallId`. Not `via: 'assistant'`.
+- **Title and notes.** Existing schema length and trim, plus untrusted-tenant copy. No new character stripper.
