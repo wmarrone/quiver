@@ -103,7 +103,7 @@ describe('MCP tool input schemas', () => {
     ).toBe(false)
   })
 
-  it('lists eight create resources and ten update resources, with slug optional', () => {
+  it('lists eight create resources and eleven update resources, with slug optional', () => {
     const error = vi.spyOn(console, 'error').mockImplementation(() => undefined)
     const create = jsonSchema('create_iwms_record')
     const update = jsonSchema('update_iwms_record')
@@ -119,6 +119,10 @@ describe('MCP tool input schemas', () => {
     expect(update.allOf).toBeUndefined()
     expect(createProps.resource?.enum).toEqual([...CREATE_IWMS_RESOURCES])
     expect(updateProps.resource?.enum).toEqual([...UPDATE_IWMS_RESOURCES])
+    expect(CREATE_IWMS_RESOURCES).toHaveLength(8)
+    expect(UPDATE_IWMS_RESOURCES).toHaveLength(11)
+    expect(UPDATE_IWMS_RESOURCES).toContain('document')
+    expect(CREATE_IWMS_RESOURCES).not.toContain('document')
     expect(createProps.practiceSlug).toBeUndefined()
     expect(updateProps.practiceSlug).toBeUndefined()
     expect(create.required).toEqual(['resource', 'data'])

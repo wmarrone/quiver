@@ -49,7 +49,11 @@ describe('assistant write allowlist', () => {
       ['DELETE', '/api/locations/Ab12'],
       ['DELETE', '/api/operating-units/Ab12'],
       ['DELETE', '/api/org-profile'],
-      ['DELETE', '/api/documents/Ab12'],
+      ['POST', '/api/documents'],
+      ['POST', '/api/documents/Ab12/confirm'],
+      ['GET', '/api/documents/Ab12/content'],
+      ['PATCH', '/api/documents/Ab12/confirm'],
+      ['DELETE', '/api/documents/Ab12/content'],
       ['GET', '/api/location-tags'],
       ['POST', '/api/location-tags/'],
       ['POST', '/api/Location-tags'],
@@ -109,5 +113,31 @@ describe('assistant write allowlist', () => {
     expect(isNeverAgentPath('/api/auth-domains/Ab12/verify')).toBe(false)
     expect(isNeverAgentPath('/api/auth-domains/Ab12/membershipsx')).toBe(false)
     expect(isNeverAgentPath('/api/auth-domains')).toBe(false)
+  })
+
+  it('keeps document content and confirm off every agent path', () => {
+    expect(isNeverAgentPath('/api/documents/Ab12/content')).toBe(true)
+    expect(isNeverAgentPath('/api/documents/Ab12/confirm')).toBe(true)
+    expect(isNeverAgentPath('/api/documents/Ab12')).toBe(false)
+    expect(isNeverAgentPath('/api/documents')).toBe(false)
+    for (const method of ['GET', 'POST', 'PATCH', 'PUT', 'DELETE']) {
+      expect(isAssistantBearerWriteRoute(req(method, '/api/documents/Ab12/content'), true)).toBe(
+        false,
+      )
+      expect(isAssistantBearerWriteRoute(req(method, '/api/documents/Ab12/confirm'), true)).toBe(
+        false,
+      )
+      expect(isAssistantBearerWriteRoute(req(method, '/api/documents/Ab12/content'), false)).toBe(
+        false,
+      )
+      expect(isAssistantBearerWriteRoute(req(method, '/api/documents/Ab12/confirm'), false)).toBe(
+        false,
+      )
+    }
+    expect(isAssistantBearerWriteRoute(req('PATCH', '/api/documents/Ab12'), true)).toBe(true)
+    expect(isAssistantBearerWriteRoute(req('DELETE', '/api/documents/Ab12'), true)).toBe(true)
+    expect(isAssistantBearerWriteRoute(req('PATCH', '/api/documents/Ab12'), false)).toBe(false)
+    expect(isAssistantBearerWriteRoute(req('DELETE', '/api/documents/Ab12'), false)).toBe(false)
+    expect(isAssistantBearerWriteRoute(req('POST', '/api/documents'), true)).toBe(false)
   })
 })

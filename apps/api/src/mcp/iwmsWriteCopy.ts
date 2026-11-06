@@ -46,6 +46,7 @@ export const UPDATE_DATA_FIELDS = [
   'ops_license: scope, ownerPracticeSlug, locationSlug, licenseType, issuingAuthority, licenseNumber, issuedDate, expirationDate, renewalDate, status, contactSlug, portalUrl, notes, appliesToLocationSlugs, appliesToPracticeSlugs.',
   'org_profile: legalNames, dbaNames, taxId, entityStructure, yearFounded, hqAddressLine1, hqAddressLine2, hqCity, hqState, hqPostalCode, hqCountry, acquisitionDate, notes, ownerContactSlug, primaryContactSlug, ownerPracticeSlug.',
   'operating_unit_members: leafUnitSlugs, locationSlugs.',
+  'document: documentType, title, notes.',
 ].join(' ')
 
 export const CREATE_IWMS_RECORD_DESCRIPTION = [

@@ -197,6 +197,40 @@ describe('TypeOrmDeactivateToken', () => {
     expect(calls).toContain('UPDATE')
   })
 
+  it('reads document.updated_at for a document token', async () => {
+    const sqls: string[] = []
+    const manager = {
+      async query(sql: string) {
+        sqls.push(sql)
+        if (sql.includes('assistant_deactivate_token') && sql.includes('SELECT')) {
+          return [
+            {
+              userId: 7,
+              grantId: 3,
+              resource: 'document',
+              slug: 'ab12',
+              recordUpdatedAt: UPDATED,
+              expiresAt: new Date('2026-11-05T12:05:00.000Z'),
+              claimedAt: null,
+            },
+          ]
+        }
+        if (sql.includes('SELECT')) return [{ updatedAt: new Date(UPDATED) }]
+        return undefined
+      },
+    }
+    const dataSource = {
+      transaction: async (run: (m: typeof manager) => Promise<unknown>) => run(manager),
+    } as unknown as DataSource
+    const store = new TypeOrmDeactivateToken(dataSource, () => new Date(UPDATED))
+    const issued = await store.issue({ ...issueInput, resource: 'document' })
+    if (issued.kind !== 'issued') throw new Error('expected a token')
+    await expect(store.claim(claimInput(issued.token, { resource: 'document' }))).resolves.toEqual({
+      kind: 'claimed',
+    })
+    expect(sqls.some((sql) => sql.includes('FROM `document`'))).toBe(true)
+  })
+
   it('does not update the row when the token is missing', async () => {
     const calls: string[] = []
     const manager = {

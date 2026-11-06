@@ -30,6 +30,9 @@ const contactsVendorsTest =
 const opsXOrgContextWriteTest =
   'apps/api/src/__tests__/opsScope/opsXOrgContextWrite.api.integration.test.ts'
 
+const documentCrossOrgWriteTest =
+  'apps/api/src/__tests__/opsScope/documentCrossOrgWrite.api.integration.test.ts'
+
 const assistantTests = [
   'apps/api/src/services/assistant/__tests__/**/*.test.ts',
   'apps/api/src/routes/__tests__/assistantRoutes.test.ts',
@@ -92,6 +95,7 @@ export default defineConfig({
           ouAccessSubdivisionTest,
           contactsVendorsTest,
           opsXOrgContextWriteTest,
+          documentCrossOrgWriteTest,
         ]
       : [
           'tests/integration/**/*.test.ts',
@@ -101,6 +105,7 @@ export default defineConfig({
           ouAccessSubdivisionTest,
           contactsVendorsTest,
           opsXOrgContextWriteTest,
+          documentCrossOrgWriteTest,
         ],
     testTimeout: 120_000,
     coverage: assistantCoverage

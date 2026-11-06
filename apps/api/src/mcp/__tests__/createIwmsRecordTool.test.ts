@@ -548,6 +548,53 @@ describe('composed writes stay on the home org', () => {
     expect(seen).toEqual([undefined])
   })
 
+  it('updates document metadata without X-Org-Context and rejects host or file fields', async () => {
+    const seen: Array<{ url?: string; org?: unknown; body?: string }> = []
+    const handle = (req: IncomingMessage, res: ServerResponse) => {
+      const chunks: Buffer[] = []
+      req.on('data', (chunk: Buffer) => chunks.push(chunk))
+      req.on('end', () => {
+        seen.push({
+          url: req.url,
+          org: req.headers['x-org-context'],
+          body: Buffer.concat(chunks).toString('utf8'),
+        })
+        res.statusCode = 200
+        res.end('{}')
+      })
+    }
+    const rejected = await executeUpdateIwmsRecord(
+      ctx(
+        {
+          resource: 'document',
+          slug: 'doc1',
+          data: { title: 'Lease', hostType: 'location', fileName: 'a.pdf' },
+        },
+        { handle },
+      ),
+    )
+    expect(rejected).toMatchObject({ kind: 'invalid' })
+    expect(seen).toEqual([])
+    const out = await executeUpdateIwmsRecord(
+      ctx(
+        {
+          resource: 'document',
+          slug: 'doc1',
+          data: { documentType: 'contract', title: 'Lease', notes: 'superseded' },
+        },
+        { handle },
+      ),
+    )
+    expect(out).toMatchObject({ kind: 'result', isError: false })
+    expect(seen).toEqual([
+      {
+        url: '/api/documents/doc1',
+        org: undefined,
+        body: '{"documentType":"contract","title":"Lease","notes":"superseded"}',
+      },
+    ])
+  })
+
   it('updates org_profile and operating_unit_members without X-Org-Context', async () => {
     const seen: Array<string | string[] | undefined> = []
     const handle = (req: IncomingMessage, res: ServerResponse) => {

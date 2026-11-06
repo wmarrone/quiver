@@ -13,6 +13,7 @@ import {
   patchLocationTagRequestSchema,
   patchOperatingUnitRequestSchema,
   patchOpsLicenseRequestSchema,
+  patchDocumentRequestSchema,
   patchOrgProfileRequestSchema,
   patchVendorContractRequestSchema,
   patchVendorRequestSchema,
@@ -40,6 +41,7 @@ export const UPDATE_IWMS_RESOURCES = [
   ...CREATE_IWMS_RESOURCES,
   'org_profile',
   'operating_unit_members',
+  'document',
 ] as const
 
 export type IwmsCreateResource = (typeof CREATE_IWMS_RESOURCES)[number]
@@ -184,15 +186,22 @@ export const IWMS_WRITES: IwmsWriteMap = {
       suffix: 'members',
     },
   },
+  document: {
+    resource: 'document',
+    update: patchAt('/api/documents', patchDocumentRequestSchema),
+    deactivate: deleteAt('/api/documents'),
+  },
 }
 
 /**
- * One route per catalog create and update, then the six deactivations.
+ * One route per catalog create and update, then the deactivations.
+ * Document metadata PATCH and DELETE are last, after the ops-license DELETE.
  * The allowlist must equal this.
  */
 export function catalogWriteRoutes(): IwmsCatalogRoute[] {
   const routes: IwmsCatalogRoute[] = []
   for (const resource of UPDATE_IWMS_RESOURCES) {
+    if (resource === 'document') continue
     const entry = IWMS_WRITES[resource]
     if (entry.create != null) {
       routes.push({ method: 'POST', path: entry.create.path, slug: false })
@@ -205,9 +214,20 @@ export function catalogWriteRoutes(): IwmsCatalogRoute[] {
     })
   }
   for (const resource of DEACTIVATE_IWMS_RESOURCES) {
+    if (resource === 'document') continue
     const entry = IWMS_WRITES[resource].deactivate
     if (entry == null) continue
     routes.push({ method: 'DELETE', path: entry.basePath, slug: true })
+  }
+  const document = IWMS_WRITES.document
+  routes.push({
+    method: document.update.method,
+    path: document.update.basePath,
+    slug: document.update.slug === 'required',
+  })
+  const documentDelete = document.deactivate
+  if (documentDelete != null) {
+    routes.push({ method: 'DELETE', path: documentDelete.basePath, slug: true })
   }
   return routes
 }
@@ -219,6 +239,7 @@ export const DEACTIVATE_IWMS_RESOURCES = [
   'equipment',
   'vendor_contract',
   'ops_license',
+  'document',
 ] as const
 
 export type DeactivateIwmsResource = (typeof DEACTIVATE_IWMS_RESOURCES)[number]

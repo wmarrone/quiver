@@ -150,7 +150,7 @@ export async function assertEffectiveOrgWriteAccess(
 }
 
 /** IWMS / non-PHI only. Do not reuse on CDR, Bullseye, chart, or guest routes. */
-async function assertCrossOrgWriteAccess(
+export async function assertCrossOrgWriteAccess(
   dataSource: DataSource,
   principal: Principal,
   targetOrgId: number,

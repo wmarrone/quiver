@@ -21,7 +21,10 @@ import {
   sendOutOfUnitScopeNotFound,
 } from '../services/authz/resolveNonclinicalScope'
 import { hostVisibleInNonclinicalScope } from '../services/authz/nonclinicalHostScope'
-import { assertEffectiveOrgWriteAccess } from '../services/operational/opsScopeWriteTarget'
+import {
+  assertCrossOrgWriteAccess,
+  assertEffectiveOrgWriteAccess,
+} from '../services/operational/opsScopeWriteTarget'
 import {
   buildStorageKey,
   type DocumentStorageService,
@@ -231,6 +234,12 @@ export function createDocumentController(
         sendOutOfUnitScopeNotFound(res, 'Host not found')
         return
       }
+      if (
+        host.orgId !== p.effectiveOrgId &&
+        !(await assertCrossOrgWriteAccess(dataSource, p, host.orgId, res))
+      ) {
+        return
+      }
 
       const org = await dataSource.getRepository(Org).findOne({ where: { id: host.orgId } })
       if (org == null) {
@@ -333,6 +342,12 @@ export function createDocumentController(
       if (!(await assertHostFeature(dataSource, p, ht, req, res))) return
       if (!(await hostVisibleInNonclinicalScope(dataSource, p.nonclinicalScope, ht, d.hostId))) {
         sendOutOfUnitScopeNotFound(res, 'Document not found')
+        return
+      }
+      if (
+        d.orgId !== p.effectiveOrgId &&
+        !(await assertCrossOrgWriteAccess(dataSource, p, d.orgId, res))
+      ) {
         return
       }
 
@@ -495,6 +510,12 @@ export function createDocumentController(
         sendOutOfUnitScopeNotFound(res, 'Document not found')
         return
       }
+      if (
+        d.orgId !== p.effectiveOrgId &&
+        !(await assertCrossOrgWriteAccess(dataSource, p, d.orgId, res))
+      ) {
+        return
+      }
 
       if (v.title !== undefined) d.title = v.title
       if (v.notes !== undefined) d.notes = v.notes
@@ -548,6 +569,12 @@ export function createDocumentController(
       if (!(await assertHostFeature(dataSource, p, ht, req, res))) return
       if (!(await hostVisibleInNonclinicalScope(dataSource, p.nonclinicalScope, ht, d.hostId))) {
         sendOutOfUnitScopeNotFound(res, 'Document not found')
+        return
+      }
+      if (
+        d.orgId !== p.effectiveOrgId &&
+        !(await assertCrossOrgWriteAccess(dataSource, p, d.orgId, res))
+      ) {
         return
       }
 

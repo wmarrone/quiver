@@ -3,6 +3,8 @@ export const DEACTIVATED_NOT_DELETED = 'The record is deactivated, not deleted.'
 export const TAG_ASSIGNMENTS_GONE = "a tag's location assignments are removed for good"
 export const TAG_ASSIGNMENTS_NOT_RESTORED = "They don't come back if the tag is restored."
 export const NO_AGENT_UNDO = "There's no undo through the agent; a person restores records."
+export const DOCUMENT_FILE_KEPT =
+  'Deactivating a document keeps the stored file. The audit action is DOCUMENT_DELETED.'
 
 export const CONFIRMATION_NO_LONGER_MATCHES = 'The confirmation no longer matches this record.'
 export const CONFIRMATION_REPREVIEW =
@@ -25,6 +27,7 @@ const SHARED = [
   TAG_ASSIGNMENTS_NOT_RESTORED,
   DEPENDENTS_WEB_DELETE,
   NO_AGENT_UNDO,
+  DOCUMENT_FILE_KEPT,
 ].join(' ')
 
 export const PREVIEW_IWMS_DEACTIVATION_DESCRIPTION = [

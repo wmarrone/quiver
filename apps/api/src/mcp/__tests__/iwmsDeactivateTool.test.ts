@@ -223,9 +223,81 @@ describe('preview_iwms_deactivation', () => {
     )
     expect((unread as { body: { confirmToken?: string } }).body.confirmToken).toBeUndefined()
   })
+
+  it('issues a document token with no dependents', async () => {
+    const tokens = new MemoryDeactivateToken()
+    const seen: { method?: string; url?: string } = {}
+    const issued = await executePreviewIwmsDeactivation(
+      ctx(
+        { resource: 'document', slug: 'ab12' },
+        {
+          deactivateTokens: tokens,
+          handle: jsonHandle(
+            200,
+            {
+              id: 5,
+              slug: 'ab12',
+              title: 'Lease',
+              notes: 'kept',
+              deactivatedAt: null,
+              updatedAt: UPDATED,
+            },
+            seen,
+          ),
+        },
+      ),
+    )
+    expect(seen).toEqual({ method: 'GET', url: '/api/documents/ab12' })
+    expect(issued).toMatchObject({
+      kind: 'result',
+      isError: false,
+      body: { record: { title: 'Lease', notes: 'kept' } },
+    })
+    const body = issued as {
+      body: { confirmToken?: string; dependents?: unknown; assignedLocationCount?: unknown }
+    }
+    expect(body.body.confirmToken).toMatch(/^[a-f0-9]{64}$/)
+    expect(body.body.dependents).toBeUndefined()
+    expect(body.body.assignedLocationCount).toBeUndefined()
+  })
 })
 
 describe('deactivate_iwms_record', () => {
+  it('composes DELETE for a document and does not send a body or X-Org-Context', async () => {
+    const tokens = new MemoryDeactivateToken(() => new Date(UPDATED), {
+      updatedAtIso: async () => UPDATED,
+    })
+    const issued = await tokens.issue({
+      userId: 7,
+      grantId: 3,
+      resource: 'document',
+      slug: 'ab12',
+      recordUpdatedAt: UPDATED,
+    })
+    if (issued.kind !== 'issued') throw new Error('expected a token')
+    const seen: { method?: string; url?: string; length?: unknown; org?: unknown } = {}
+    const handle = (req: IncomingMessage, res: ServerResponse) => {
+      seen.method = req.method
+      seen.url = req.url
+      seen.length = req.headers['content-length']
+      seen.org = req.headers['x-org-context']
+      res.statusCode = 204
+      res.end()
+    }
+    const out = await executeDeactivateIwmsRecord(
+      ctx(
+        { resource: 'document', slug: 'ab12', confirmToken: issued.token },
+        { deactivateTokens: tokens, handle },
+      ),
+    )
+    expect(out).toMatchObject({ kind: 'result', isError: false })
+    expect(seen.method).toBe('DELETE')
+    expect(seen.url).toBe('/api/documents/ab12')
+    expect(seen.org).toBeUndefined()
+    expect(seen.length == null || seen.length === '0').toBe(true)
+    expect(IWMS_WRITES.document.deactivate?.path('ab12')).toBe('/api/documents/ab12')
+  })
+
   it('refuses a read-only caller before claim and a bad token after one hour slot', async () => {
     const tokens = new MemoryDeactivateToken(() => new Date(UPDATED), {
       updatedAtIso: async () => UPDATED,

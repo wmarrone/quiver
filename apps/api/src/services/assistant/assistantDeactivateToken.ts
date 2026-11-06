@@ -10,6 +10,7 @@ const RECORD_TABLE: Readonly<Record<string, string>> = {
   equipment: 'equipment',
   vendor_contract: 'vendor_contract',
   ops_license: 'ops_license',
+  document: 'document',
 }
 
 export type DeactivateClaimKind =

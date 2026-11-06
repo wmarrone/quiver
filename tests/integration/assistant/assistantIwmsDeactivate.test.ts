@@ -776,7 +776,6 @@ describeDb('integration: assistant IWMS deactivate', () => {
       `/api/locations/${slug}`,
       `/api/operating-units/${slug}`,
       '/api/org-profile',
-      `/api/documents/${slug}`,
       '/api/org-relationships',
       `/api/org-relationships/${slug}`,
       '/api/external-credentials',

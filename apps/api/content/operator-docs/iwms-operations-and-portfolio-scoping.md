@@ -202,7 +202,7 @@ Do **not** prefill `ownerPracticeSlug` from `principal.orgSlug` when the hat is 
 
 **Location create field order:** Practice (Owner), then Name, address, and the rest, with Operating unit in the lower section. The field is optional for unrestricted users and required for unit-scoped users.
 
-Cross-org writes into a practice from a **Network** require **full** access along the portfolio / holding path (`CrossOrgAccessResolver`). Denials return `403` `/problems/cross-org-denied`.
+Cross-org writes into a practice from a **Network** require **full** access along the portfolio / holding path (`CrossOrgAccessResolver`). Denials return `403` `/problems/cross-org-denied`. Document create, confirm, update, and delete use that same host-org rule after the row is loaded, including a request that sends no `X-Org-Context`. A portfolio read edge is refused. A portfolio admin, a Support Service grant, and a same-org write are allowed.
 
 ### Support Service partners
 
