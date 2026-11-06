@@ -1,18 +1,18 @@
 ---
 name: QVR-154 MCP redaction
-overview: "Build plan for QVR-154 on feat/agent-operable-quiver: one MCP-only redaction step that strips internal numeric id and orgId from IWMS and practice tool results, with a build-breaking field classification, unchanged HTTP bodies, and locked error shapes. Three conflicts are flagged and not resolved by invention."
+overview: "Build plan for QVR-154 on feat/agent-operable-quiver. One MCP-only redaction step strips internal numeric id and orgId. Plan R1 fold-ins are in: replay redacts only the inner route record, get_practice keeps multipart failures, and C1–C3 are closed rulings."
 todos:
   - id: classification
     content: "Add iwmsRedaction.ts: exhaustive classification, derived removal tree, redactIwmsBody, write-resource map"
     status: pending
   - id: reads-practice
-    content: Redact list/get before the cap; redact get_practice parts; drop list_practices id; project read/practice problems
+    content: Redact list/get before the cap; redact get_practice parts including success siblings on a partial failure; drop list_practices id; project read/practice problems
     status: pending
   - id: writes-replay
-    content: Redact write success before store and return; re-redact replay; leave data_hash, outcome-unknown, and D9 detail alone
+    content: Redact composed.body before the success envelope; on replay redact only the inner route record and rebuild the envelope; leave refused, outcome-unknown, data_hash, and D9 detail alone
     status: pending
   - id: tests-docs
-    content: Map AC1–AC15, update intentional QVR-123/124 assertions, add coverage files, operator-docs line, pnpm updocs
+    content: Map AC1–AC15 including members and document writes, the sibling failure, and the audit regression; next commit subject is QVR-154; coverage files and operator-docs line
     status: pending
 isProject: false
 ---
@@ -21,9 +21,22 @@ isProject: false
 
 This file is the plan. It lives at [`.cursor/plans/qvr-154_mcp_redaction.plan.md`](.cursor/plans/qvr-154_mcp_redaction.plan.md) on `feat/agent-operable-quiver`, the QVR-25 rollup. Plan and build commits land on the rollup. No card branch. Only Mark merges the rollup to `master`.
 
-Base inspected: `feat/agent-operable-quiver @ e84071a9` (QVR-127 R2 re-sync). Card: [QVR-154](https://linear.app/arrow-audiology/issue/QVR-154/iwms-and-practice-agent-tools-hide-internal-ids-and-orgid-fix-error). Authoritative text is the live card plus LeBron’s final ruling `fd6e96d3` (2026-11-06): fold-ins are complete, no open blockers, Mark’s 11:21 / 11:23 / 11:24 AM CT rulings stand. The card’s code notes were taken at `7fbfcb82`. Where that note and `e84071a9` differ, this plan follows the code and says so.
+Base inspected: `feat/agent-operable-quiver @ e84071a9` (QVR-127 R2 re-sync). Plan R1 reviewed the same file at `cfe7615b`. Card: [QVR-154](https://linear.app/arrow-audiology/issue/QVR-154/iwms-and-practice-agent-tools-hide-internal-ids-and-orgid-fix-error). Authoritative text is the live card plus LeBron’s requirements ruling `fd6e96d3` (2026-11-06): Mark’s 11:21 / 11:23 / 11:24 AM CT rulings stand. The card’s code notes were taken at `7fbfcb82`. Bob re-checked the choke points at `cfe7615b` and they still match the lines below. Where the card and this head differ, this plan follows the code and says so.
 
 No PHI, hostnames, ARNs, account IDs, or secrets in the plan, commits, or fixtures.
+
+## Plan R1 fold-ins
+
+Sources: LeBron `a8cb46b1`, Bob `71cd3880`, Blackhat `87f2bb1c`. Mark may overrule C1–C3 later. They are closed for this build.
+
+- BH154P1-1 / Bob #2 (must). Replay redacts only the inner route record. D3 and AC11.
+- BH154P1-2. A failed `get_practice` with a successful sibling. AC12.
+- BH154P1-3. `operating_unit_members` update and `document` update success. AC3, AC10, and AC11.
+- BH154P1-4. Audit detail regression beside the AC14 console spy.
+- C1, C2, and C3. Ruled in the Rulings section. Not open debates.
+- Bob #1. The pushed tip subject says QVR-157. That is a typo. This file has no QVR-157 wording. The next commit subject uses QVR-154. Do not amend or rewrite that pushed commit.
+- Bob #3. AC12 below already matches C2. The build follows this plan.
+- Informational, not scope. BH154P1-5: preview follow-up stays a later card (C3). BH154P1-6: unclassified keys are still copied at runtime; fail-closed stays R3a and AC15. BH154P1-7: the D5 operator-docs line stays as written.
 
 ## What is already true on this head
 
@@ -93,11 +106,11 @@ The removal map is `Record<IwmsListResource, Node>`. A missing resource fails ty
 `redactIwmsBody(body, resource)`:
 
 - An array maps each element and keeps order.
-- A non-array record is one record. That covers the org-profile list and every write result.
+- A non-array record is one route record. That covers the org-profile list and `composed.body` before it is wrapped. It does not cover an `IwmsWriteResult` wrapper (`{ body, isError }` or `{ body: { body, created } }`). Call sites pass the inner record only.
 - Walk `Object.keys` of the input so surviving keys keep their order.
 - A strip key is omitted. A nested key rebuilds a new object or a new array through that node. `null` stays `null`.
 - A keep scalar is copied. A keep array is copied with `slice` so the input array is not shared.
-- A key with no classification entry is copied onto a new object. This is a removal list. It is not an allowlist and it does not match key names.
+- A key with no classification entry is copied onto a new object. This is a removal list. It is not an allowlist and it does not match key names. BH154P1-6 records that copy as informational. Do not turn it into a drop-unknown-keys change. Fail-closed stays the typecheck in D1 and AC15.
 - `undefined`, `null`, numbers, and strings are returned as themselves.
 - The function does not call `console`. It does not mutate its argument.
 
@@ -109,12 +122,14 @@ Reads, in [`readIwmsResource`](apps/api/src/mcp/iwmsReadTool.ts), after a 200 an
 
 `get_practice` success: redact the three parts before the `kind: 'ok'` return. This tool has no list cap. Do not add one.
 
-Writes, in [`runIwmsWrite`](apps/api/src/mcp/iwmsWriteTool.ts):
+Writes, in [`runIwmsWrite`](apps/api/src/mcp/iwmsWriteTool.ts). Today one early return sends every non-claimed claim through unchanged (lines 141–143 at `cfe7615b`). Replace that single return with separate handling. BH154P1-1 / Bob #2.
 
-- On `outcome === 'ok'`, redact `composed.body` before `toolResultFor` builds `{ body }`. The object stored and the object returned are that same redacted result.
+- Fresh success (`outcome === 'ok'`): redact `composed.body` before `toolResultFor` builds `{ body }`. The object stored and the object returned are that same redacted result. Do not redact the wrapper.
 - The org-profile `created: true` flag is added on the wrapper after redaction. It is not a field of `OrgOperationalProfileResponse`.
-- Replay (`claim.kind === 'replay'`): run the same redaction on the stored success body and return the new object. Do not write the row again. Do not compose. Do not audit.
-- A stored outcome-unknown result is returned as the existing `IWMS_WRITE_OUTCOME_UNKNOWN` constant. Redaction must not rebuild that sentence.
+- `claim.kind === 'replay'`: map `write.resource` through the write→list map below. Redact only the inner route record at `result.body.body` when that record is present. Rebuild `{ body: redactedRecord }` and keep `created` on the wrapper when the stored envelope had it. Return the new envelope. Do not call `redactIwmsBody` on the wrapper. Do not write the row again. Do not compose. Do not audit.
+- `claim.kind === 'refused'`: return the refusal unchanged. That is `IDEMPOTENCY_IN_PROGRESS` or `IDEMPOTENCY_MISMATCH`.
+- A replay whose stored body is the outcome-unknown constant returns `IWMS_WRITE_OUTCOME_UNKNOWN` unchanged. Do not run record redaction on it and do not rebuild that sentence.
+- Validation strings are not on the claim path. They stay the existing `kind: 'invalid'` strings.
 - `data_hash` stays where it is. Do not hash the result.
 
 Write resource → response classification, as `Record<IwmsUpdateResource, IwmsListResource>` in the same module so a new write resource fails typecheck:
@@ -122,7 +137,7 @@ Write resource → response classification, as `Record<IwmsUpdateResource, IwmsL
 - `operating_unit_members` → `operating_unit` (the PUT returns `OperatingUnitResponse`).
 - Every other [`IwmsUpdateResource`](apps/api/src/mcp/iwmsWriteCatalog.ts) maps to the same `IwmsListResource` name, including `document`.
 
-Deactivate uses `runIwmsWrite`, so its success body is redacted by this choke point. That is the card’s “applied by `runIwmsWrite` on success bodies,” not a new tool. Preview is Conflict C3 and is not wired in.
+Deactivate uses `runIwmsWrite`, so its success body is redacted by this choke point. That is the card’s “applied by `runIwmsWrite` on success bodies,” not a new tool. Preview stays unwired. C3 is ruled below.
 
 `list_practices` does not use the IWMS tree. [`projectPractices`](apps/api/src/mcp/listPracticesTool.ts) stops copying `orgId` onto `id`. It still requires `orgId` to be a number before it accepts the row, so a malformed ops-scope payload still returns `LIST_PRACTICES_UNREADABLE`. The projected row is `{ slug, name }` only. `ehrSystem` and `ehrPracticeId` on `OpsScopePractice` are already not copied. Leave them that way.
 
@@ -146,7 +161,7 @@ Use it in:
 
 Do not use it for definition tools, preview, denied, unauthorized, or internal. Those stay as they are.
 
-Leave [`problemFields`](apps/api/src/mcp/iwmsWriteTool.ts) and `OWNER_PRACTICE_DETAILS` unchanged. See Conflict C2.
+Leave [`problemFields`](apps/api/src/mcp/iwmsWriteTool.ts) and `OWNER_PRACTICE_DETAILS` unchanged. C2 is ruled: read and practice errors omit `detail`; writes keep the fixed owner-practice sentences.
 
 Validation stays `kind: 'invalid'` with the strings already in the tools (`IWMS_INPUT_REJECTED`, `ORG_PROFILE_USE_LIST`, `IDEMPOTENCY_KEY_RULE`, `LIST_PRACTICES_UNREADABLE`, the practiceSlug length string, write `argumentRejectionDetail` / route messages). The router already turns that into `{ error: detail }` ([`assistantMcp.ts`](apps/api/src/routes/assistantMcp.ts) lines 261–262). Do not reshape validation into a problem object.
 
@@ -173,57 +188,53 @@ Say the agent handle is `slug`, and the tool result does not include the interna
 
 HTTP route bodies, controllers, [`packages/types`](packages/types) DTOs, web app, definition tools, audit row shapes, `details.assistant`, idempotency hashing, the outcome-unknown constant, preview’s dependent-count read of `record.id`, and the write owner-practice `detail` allowlist.
 
-## Conflicts
+## Rulings
 
-### C1. get_practice failure envelope versus R9 and AC12
+LeBron `a8cb46b1` accepted C1–C3. Mark may overrule later. The build follows these rulings and does not leave them open.
 
-R9 and AC12 say the get_practice failure result is only `{ status, problem: { type, title, status } }`.
+### C1. Ruled: keep multipart get_practice envelopes
 
-The code, the QVR-123 tests, and the operator architecture doc lock a different envelope:
+Keep the QVR-123 envelopes. Do not collapse a failure to one root `{ status, problem }`.
 
-- Default-org profile 400 returns `{ practice: { status, problem } }` only ([`getPracticeTool.test.ts`](apps/api/src/mcp/__tests__/getPracticeTool.test.ts) lines 215–220).
-- A later part failure keeps the other parts, including a successful profile ([same file](apps/api/src/mcp/__tests__/getPracticeTool.test.ts) lines 357–361, `toEqual` on `practice: { id: 4 }`).
-- A non-array locations body becomes the unfilterable 500 part beside the other parts.
-- [`docs/assistant-mcp-architecture.md`](docs/assistant-mcp-architecture.md) documents those envelopes.
+- Default-org profile 400 stays `{ practice: { status, problem } }` only ([`getPracticeTool.test.ts`](apps/api/src/mcp/__tests__/getPracticeTool.test.ts) lines 215–220).
+- A later part failure keeps the other parts ([same file](apps/api/src/mcp/__tests__/getPracticeTool.test.ts) lines 357–361).
+- A non-array locations body stays the unfilterable 500 part beside the other parts.
+- [`docs/assistant-mcp-architecture.md`](docs/assistant-mcp-architecture.md) keeps describing those envelopes.
 
-The card does not say which part wins when more than one fails. Collapsing the envelope is not an intentional field removal, so it would break QVR-123 tests the build was told to keep.
+Project each problem object. Redact every successful sibling so `id` and `orgId` are gone. AC12 checks those per-part problems. BH154P1-2 adds the sibling assertion.
 
-This plan does not collapse the envelope. It projects each existing problem object and redacts any success sibling so `id` and `orgId` are gone on that failed result too. AC12 for get_practice asserts those problem objects, not a single root problem. If LeBron wants the envelope collapsed, that ruling comes before this part is implemented. Do not pick a winner among parts in the build.
+### C2. Ruled: keep QVR-124 D9 fixed write details
 
-### C2. Write `detail` versus “no detail”
+`problemFields` still copies six fixed owner-practice `detail` strings. The card’s “D9 already allows only type, title, and status” parenthetical does not match this head. [`iwmsWriteTool.test.ts`](apps/api/src/mcp/__tests__/iwmsWriteTool.test.ts) expects the fixed sentence to pass and a sentence that appends a slug to be dropped.
 
-R9 says no `detail` on any IWMS or practice failure. The card’s out-of-scope line says not to change write 4xx/5xx beyond QVR-124 D9, and it says D9 already allows only `type`, `title`, and `status`.
+Leave `problemFields` as it is. Read and practice problems use `projectToolProblem` and never gain that allowlist. Write AC12 keeps the approved fixed detail and drops an injected extra `detail` and a fake `orgId` extension. Bob #3: this AC12 is what the build follows.
 
-That parenthetical does not match `e84071a9`. `problemFields` still copies six fixed owner-practice `detail` strings, and [`iwmsWriteTool.test.ts`](apps/api/src/mcp/__tests__/iwmsWriteTool.test.ts) expects the fixed sentence to pass and a sentence that appends a slug to be dropped.
+### C3. Ruled: preview stays out of this card
 
-The build instructions say D9 needs regression tests, not a redesign. This plan leaves `problemFields` as it is. Write AC12 injects an extra `detail` and a fake `orgId` extension and shows both are absent, and it keeps the existing fixed-detail case. Read and practice problems use `projectToolProblem` and never gain that allowlist.
+`preview_iwms_deactivation` is not on the tool list. It still returns the capped route record, so `id` and `orgId` still reach the agent, and its non-200 path still passes the full problem through. It reads `record.id` before the return to count dependents. Do not redact it and do not change its error shape.
 
-### C3. Preview still returns internal ids
-
-`preview_iwms_deactivation` is not in the card’s tool list. It returns the capped route record, so `id` and `orgId` still reach the agent, and its non-200 path still passes the full problem through. It also needs `record.id` before the return, to count dependents. Deactivate success is redacted only because it goes through `runIwmsWrite`.
-
-This plan does not redact preview and does not change its error shape. That gap stays open for a later card.
+Track that on a later card. BH154P1-5 is that note, not work on this card. Deactivate success stays covered because deactivate calls `runIwmsWrite`.
 
 ### Doc sentences beyond the one required line
 
-D5 corrects two sentences the card did not name. Leaving them would make the operator docs contradict R10. That is a docs correction, not a behavior change.
+D5 corrects two sentences the card did not name. Leaving them would make the operator docs contradict R10. BH154P1-7 accepts that residual. It is a docs correction, not a behavior change.
 
 ## Acceptance mapping
 
 - AC1. List, and get where `slugSegment` is not null, for every `IWMS_RECORDS` entry including `document`. Org profile is the list tool and a single object. `get_practice` walks `practice`, `locations`, and `operatingUnits`. Assert no `id` or `orgId` key at any depth. Route fixtures contain both.
 - AC2. Same fixtures. Content values match, including `slug`, `ownerOrgSlug`, `ownerEhrSystem`, `ownerEhrPracticeId`, `ehrLinks[].ehrId`, `taxId`, unmasked `accountNumber`, `serialNumber`, `internalCode`, and the eight `backgroundWork` fields on a location that has them. Array order matches.
-- AC3. `create_iwms_record` and `update_iwms_record` for `location_tag` omit `id` and `orgId` and keep `ownerEhrSystem` and `ownerEhrPracticeId`. A replay with the same key and data does too.
+- AC3. `create_iwms_record` and `update_iwms_record` for `location_tag` omit `id` and `orgId` and keep `ownerEhrSystem` and `ownerEhrPracticeId`. A replay with the same key and data does too. BH154P1-3 adds two update successes beyond `location_tag`: `operating_unit_members`, which must use the map to `operating_unit`, and `document`. Both omit `id` and `orgId` and keep content fields (`memberLeafUnits` / `memberLocations` on the unit; `title`, `documentType`, `notes`, and `hostSlug` on the document).
 - AC4. Integration, session cookie, not MCP: `GET /api/location-tags`, `GET /api/locations`, `GET /api/operating-units` still have `id` and `orgId`. `POST` and `PATCH /api/location-tags` still return every response field. No web test edits.
 - AC5. `Record<IwmsListResource, Node>` plus a test that every `IWMS_LIST_RESOURCES` entry has a node.
 - AC6. A list whose serialized tool result is over `IWMS_LIST_CHAR_CAP` only while `id` and `orgId` are present comes back `truncated: false` with every redacted row. A second list that is still over the cap after redaction is truncated from the redacted array.
 - AC7. New sources on [`assistantCoverageFiles.ts`](apps/api/scripts/assistantCoverageFiles.ts). New unit test file on `assistantTests` in [`vitest.integration.config.ts`](apps/api/vitest.integration.config.ts), or the 90% job never runs it. Existing read-tool tests stay, with the field removals below.
 - AC8. Read 4xx and 5xx fixtures include `detail` and an extension `{ orgId: <distinct> }`. The tool result’s problem has only `type`, `title`, and `status`.
 - AC9. Field-name snapshots for read and write success bodies, per resource, including `hours`, `ehrLinks`, and `backgroundWork`.
-- AC10. Deep walk of the serialized result for list, get, `get_practice`, `list_practices`, create, update, and replay. Fixture `orgId` and internal numeric ids appear under no key. Content sentinels, including `ownerEhrPracticeId` and `ehrLinks[].ehrId`, use different values and are not treated as leaks.
-- AC11. Seed a stored result that still has `id` and `orgId`. Replay returns neither the keys nor the values, and returns the content fields. `data_hash` is unchanged. A fresh create stores the redacted object (assert the `store` argument in the unit test, and `result_json` in the integration test). Do not update the seeded legacy row. R6.3 only re-redacts the return.
-- AC12. Table over list, get, create, update, get_practice, and list_practices. Paths: 4xx, 5xx, timeout, idempotency 409, idempotency 422, validation. Inject `detail` and a fake `orgId` extension where a route problem exists. Read and practice problems are projected. Write 4xx keeps D9, including the fixed owner-practice detail, and drops any other detail and the extension. Write 5xx and timeout stay `IWMS_WRITE_OUTCOME_UNKNOWN`. Read and practice timeouts stay the tool `failureMessage`. 409 and 422 equal the two constants. Validation equals the existing fixed string and does not contain the rejected input.
+- AC10. Deep walk of the serialized result for list, get, `get_practice`, `list_practices`, create, update, and replay. Include the `operating_unit_members` and `document` update successes from AC3. Fixture `orgId` and internal numeric ids appear under no key. Content sentinels, including `ownerEhrPracticeId` and `ehrLinks[].ehrId`, use different values and are not treated as leaks.
+- AC11. Seed a stored success envelope whose inner record still has `id` and `orgId`. Replay maps the write resource, redacts only that inner record, and rebuilds the envelope. The returned inner record has neither those keys nor their values, and it still has the content fields. Wrapper keys `body` and `created` stay. A refused claim and an outcome-unknown replay equal the existing constants, with no redaction pass. `data_hash` is unchanged. A fresh create stores the redacted inner record (assert the `store` argument in the unit test, and `result_json` in the integration test). Do not update the seeded legacy row. The same inner-record proof covers one `operating_unit_members` replay and one `document` replay (BH154P1-3).
+- AC12. Table over list, get, create, update, get_practice, and list_practices. Paths: 4xx, 5xx, timeout, idempotency 409, idempotency 422, validation. Inject `detail` and a fake `orgId` extension where a route problem exists. Read and practice problems are projected per part (C1). BH154P1-2: one `get_practice` case fails one part and lets a sibling succeed. The sibling has no `id` or `orgId` at any depth. Each error part has only the projected problem fields. The envelope stays multipart. Write 4xx keeps D9, including the fixed owner-practice detail, and drops any other detail and the extension (C2). Write 5xx and timeout stay `IWMS_WRITE_OUTCOME_UNKNOWN`. Read and practice timeouts stay the tool `failureMessage`. 409 and 422 equal the two constants. Validation equals the existing fixed string and does not contain the rejected input.
 - AC13. Deep-compare the composed body before and after redaction. Also mutate the redacted output and compare the input again.
-- AC14. Spy on `console.log` and `console.error` around redaction and a read/write success. A sentinel `orgId` from the pre-redaction body is absent from every log line.
+- AC14. Spy on `console.log` and `console.error` around redaction and a read/write success. A sentinel `orgId` from the pre-redaction body is absent from every log line. BH154P1-4, same tests: the `assistant.mcp` detail object and the entity audit detail object contain no route body and no `taxId`, `accountNumber`, `orgId`, or internal numeric `id` keys. Do not change audit row shapes. This locks the current rows.
 - AC15. In [`iwmsRedaction.test.ts`](apps/api/src/mcp/__tests__/iwmsRedaction.test.ts), `@ts-expect-error` cases: an extra scalar on a Response type with no classification entry; an extra object or object-list field marked `'keep'`; an extra object field whose nested classification omits one of its keys. A runtime assertion that every strip key is `id` or `orgId`. The write-resource map covers every `IwmsUpdateResource`.
 
 Intentional updates to existing tests, and nothing else in those files:
@@ -231,7 +242,7 @@ Intentional updates to existing tests, and nothing else in those files:
 - [`iwmsWriteTool.test.ts`](apps/api/src/mcp/__tests__/iwmsWriteTool.test.ts): the org-profile 201 expectation drops `orgId`. Replay of a clean body still works. The fixed owner-practice `detail` expectation stays.
 - [`getPracticeTool.test.ts`](apps/api/src/mcp/__tests__/getPracticeTool.test.ts): success bodies drop `id` and `orgId`. The failed-locations `toEqual` drops `id` from the sibling profile. Problem objects gain `status` when the fixture omitted it. Envelope keys stay.
 - [`listPracticesTool.test.ts`](apps/api/src/mcp/__tests__/listPracticesTool.test.ts): projected row is `{ slug, name }`.
-- [`assistantIwmsDeactivate.test.ts`](tests/integration/assistant/assistantIwmsDeactivate.test.ts) `created()` only reads `slug`. Leave the `as { id: number }` cast unless a real assertion fails. Preview tests that expect `record.id` stay, because preview is C3.
+- [`assistantIwmsDeactivate.test.ts`](tests/integration/assistant/assistantIwmsDeactivate.test.ts) `created()` only reads `slug`. Leave the `as { id: number }` cast unless a real assertion fails. Preview tests that expect `record.id` stay. C3 leaves preview out of this card.
 
 ## File touch list
 
@@ -262,9 +273,9 @@ Do not edit controllers, `packages/types`, web, definition tools, preview, `prob
 1. Classification, derived removal tree, `redactIwmsBody`, and the write-resource map. Typecheck fails closed before any tool is wired.
 2. AC13, AC15, AC5, and the strip-key walk.
 3. Reads, then the cap order test (AC6), then AC1, AC2, AC8, AC9, AC10, AC14 for list and get.
-4. `get_practice` redaction and problem projection, inside the current envelopes (C1). `list_practices` drops `id`.
-5. Write success redaction, replay re-redaction, AC3 and AC11. Do not touch `data_hash` or outcome-unknown.
-6. AC12 table, including the D9 regression (C2).
+4. `get_practice` redaction and problem projection, inside the ruled multipart envelopes (C1), including the BH154P1-2 sibling case. `list_practices` drops `id`.
+5. Write success redaction of `composed.body` before the wrapper. Replay redacts only the inner record (BH154P1-1), including `operating_unit_members` and `document` (BH154P1-3). AC3 and AC11. Do not touch `data_hash`, refused results, or outcome-unknown.
+6. AC12 table, including the D9 regression (C2) and the partial `get_practice` sibling. AC14 audit regression (BH154P1-4).
 7. AC4 HTTP integration.
 8. Docs sentence, the two false sentences, `pnpm updocs`.
 9. Coverage list and `assistantTests`. Run the commands below.
