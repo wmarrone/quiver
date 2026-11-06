@@ -239,7 +239,9 @@ describeDb('integration: assistant IWMS documents', () => {
     const location = await seedLocation(member.id)
     const deniedDoc = await seedDocument(member.id, location.id)
     const adminDoc = await seedDocument(member.id, location.id)
+    const adminDoomed = await seedDocument(member.id, location.id)
     const partnerDoc = await seedDocument(member.id, location.id)
+    const partnerDoomed = await seedDocument(member.id, location.id)
     const reader = await connect(network.id, 'reader', false)
 
     const looked = await mcp(reader, 'preview_iwms_deactivation', {
@@ -285,6 +287,19 @@ describeDb('integration: assistant IWMS documents', () => {
     })
     expect(adminUpdate.result?.isError).toBe(false)
     expect((await reload(adminDoc.id)).title).toBe('Admin lease')
+    const adminPreview = await mcp(admin, 'preview_iwms_deactivation', {
+      resource: 'document',
+      slug: adminDoomed.slug,
+    })
+    const adminGone = await mcp(admin, 'deactivate_iwms_record', {
+      resource: 'document',
+      slug: adminDoomed.slug,
+      confirmToken: adminPreview.result?.structuredContent?.confirmToken,
+    })
+    expect(adminGone.result?.isError).toBe(false)
+    const adminRow = await reload(adminDoomed.id)
+    expect(adminRow.deactivatedAt).not.toBeNull()
+    expect(adminRow.storageKey).toBe(adminDoomed.storageKey)
 
     const ss = await connect(partner.id, 'partner', false)
     const ssUpdate = await mcp(ss, 'update_iwms_record', {
@@ -294,6 +309,19 @@ describeDb('integration: assistant IWMS documents', () => {
     })
     expect(ssUpdate.result?.isError).toBe(false)
     expect((await reload(partnerDoc.id)).title).toBe('Partner lease')
+    const ssPreview = await mcp(ss, 'preview_iwms_deactivation', {
+      resource: 'document',
+      slug: partnerDoomed.slug,
+    })
+    const ssGone = await mcp(ss, 'deactivate_iwms_record', {
+      resource: 'document',
+      slug: partnerDoomed.slug,
+      confirmToken: ssPreview.result?.structuredContent?.confirmToken,
+    })
+    expect(ssGone.result?.isError).toBe(false)
+    const partnerRow = await reload(partnerDoomed.id)
+    expect(partnerRow.deactivatedAt).not.toBeNull()
+    expect(partnerRow.storageKey).toBe(partnerDoomed.storageKey)
 
     const own = await connect(member.id, 'own')
     const ownDoc = await seedDocument(member.id, location.id)
@@ -322,6 +350,7 @@ describeDb('integration: assistant IWMS documents', () => {
     })
     const location = await seedLocation(member.id)
     const stored = await seedDocument(member.id, location.id)
+    const doomed = await seedDocument(member.id, location.id)
     const reader = await connect(network.id, 'switch-reader', false)
     const denied = await reader.agent
       .patch(`/api/documents/${stored.slug}`)
@@ -337,14 +366,44 @@ describeDb('integration: assistant IWMS documents', () => {
       .set('X-Org-Context', member.slug)
       .send({ title: 'Switched admin' })
     expect(allowed.status).toBe(200)
+    const adminDelete = await admin.agent
+      .delete(`/api/documents/${doomed.slug}`)
+      .set('X-Org-Context', member.slug)
+    expect(adminDelete.status).toBe(204)
+    const adminRow = await reload(doomed.id)
+    expect(adminRow.deactivatedAt).not.toBeNull()
+    expect(adminRow.storageKey).toBe(doomed.storageKey)
 
     const ssDoc = await seedDocument(member.id, location.id)
+    const ssDoomed = await seedDocument(member.id, location.id)
     const ss = await connect(partner.id, 'switch-ss', false)
     const partnerWrite = await ss.agent
       .patch(`/api/documents/${ssDoc.slug}`)
       .set('X-Org-Context', member.slug)
       .send({ title: 'Switched partner' })
     expect(partnerWrite.status).toBe(200)
+    const partnerDelete = await ss.agent
+      .delete(`/api/documents/${ssDoomed.slug}`)
+      .set('X-Org-Context', member.slug)
+    expect(partnerDelete.status).toBe(204)
+    const partnerRow = await reload(ssDoomed.id)
+    expect(partnerRow.deactivatedAt).not.toBeNull()
+    expect(partnerRow.storageKey).toBe(ssDoomed.storageKey)
+
+    const ownDoc = await seedDocument(member.id, location.id)
+    const own = await connect(member.id, 'switch-own')
+    const ownPatch = await own.agent
+      .patch(`/api/documents/${ownDoc.slug}`)
+      .set('X-Org-Context', member.slug)
+      .send({ title: 'Own headed' })
+    expect(ownPatch.status).toBe(200)
+    const ownDelete = await own.agent
+      .delete(`/api/documents/${ownDoc.slug}`)
+      .set('X-Org-Context', member.slug)
+    expect(ownDelete.status).toBe(204)
+    const ownRow = await reload(ownDoc.id)
+    expect(ownRow.deactivatedAt).not.toBeNull()
+    expect(ownRow.storageKey).toBe(ownDoc.storageKey)
   })
 
   it('AC3 keeps upload, confirm, and download off composed and direct Bearer calls', async () => {
@@ -500,7 +559,19 @@ describeDb('integration: assistant IWMS documents', () => {
       'assistant.mcp',
     ])
     expect(deleteRows[0]?.details).toMatchObject({ phase: 'attempt', writeOp: 'deactivate' })
-    expect(deleteRows[1]?.details).toMatchObject({ assistant: { via: 'mcp' } })
+    expect(deleteRows[1]?.details).toMatchObject({
+      assistant: {
+        via: 'mcp',
+        grantSlug: expect.any(String),
+        oauthClientId: expect.any(String),
+        mcpCallId: expect.any(String),
+      },
+    })
     expect(deleteRows[2]?.details).toMatchObject({ phase: 'result', writeOp: 'deactivate' })
+    const deleteCall = (deleteRows[0]?.details as { mcpCallId: string }).mcpCallId
+    expect(
+      (deleteRows[1]?.details as { assistant: { mcpCallId: string } }).assistant.mcpCallId,
+    ).toBe(deleteCall)
+    expect((deleteRows[2]?.details as { mcpCallId: string }).mcpCallId).toBe(deleteCall)
   })
 })

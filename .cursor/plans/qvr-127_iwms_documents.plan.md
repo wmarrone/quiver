@@ -9,7 +9,7 @@ isProject: false
 
 This file is the plan. It lives at `.cursor/plans/qvr-127_iwms_documents.plan.md` on `feat/agent-operable-quiver`, staging [PR 87](https://github.com/arrow-audiology/quiver/pull/87). The updated plan tip will be pushed for R2 after human review. No separate plan PR merge, and no requirement that the plan land on `master` by itself. Only Mark merges the rollup to `master`.
 
-Reviewed base: `bbc87f4ce859975cd42d7de3c6bb3f9a79a3827d` (`bbc87f4c`, "QVR-127: plan ready for review"). This R1 edit is uncommitted on that tip. Do not cite a new commit SHA for it.
+Reviewed base: `bbc87f4ce859975cd42d7de3c6bb3f9a79a3827d` (`bbc87f4c`, "QVR-127: plan ready for review").
 
 Card: [QVR-127](https://linear.app/arrow-audiology/issue/QVR-127/agent-iwms-tools-55-document-metadata-update-and-deactivate). The card is the spec. Requirements ruling: LeBron combined OK WITH FOLD-INS, comment `cd5de872` (2026-11-06), folding Bob `884f44b8`, Blackhat `da169c7a`, and Thomas's F8a note `a7adbbd2`. Plan R1: LeBron combined `a0623569`, incorporating Bob `68620b2f` and Blackhat `dc68e9bd`.
 
