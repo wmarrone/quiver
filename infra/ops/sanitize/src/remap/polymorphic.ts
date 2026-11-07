@@ -1,3 +1,4 @@
+import { requireClassB } from '../badValues/classB.js'
 import type { AuditResourceRule, MapEntry } from '../map/mapSchema.js'
 import type { PackSource } from '../pack/packDump.js'
 import { logInfo } from '../log.js'
@@ -34,7 +35,10 @@ export function hostDomain(remapDomain: string, code: number): string {
   const book =
     remapDomain === 'document_host' ? DOCUMENT_HOST_CODEBOOK : EXTERNAL_CREDENTIAL_HOST_CODEBOOK
   const domain = book[code]
-  if (domain === undefined) throw new Error(`unknown host_type ${code} on ${remapDomain}`)
+  if (domain === undefined) {
+    requireClassB('host_type')
+    throw new Error(`unknown host_type ${code} on ${remapDomain}`)
+  }
   return domain
 }
 

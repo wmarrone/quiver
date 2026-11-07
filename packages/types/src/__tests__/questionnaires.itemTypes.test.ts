@@ -267,3 +267,31 @@ describe('formatAnswer goldens', () => {
     expect(formatAnswer(def, objectValue)).toBe('{"a":1}')
   })
 })
+
+describe('multiSelect answerSchema', () => {
+  const def = multiSelectType.definitionSchema.parse({
+    ...base,
+    type: 'multi_select',
+    options: [
+      { code: 'often', label: 'Often' },
+      { code: 'rare', label: 'Rare' },
+    ],
+  })
+
+  it('rejects a repeated code and an array longer than the option list', () => {
+    const schema = multiSelectType.answerSchema(def)
+    const duplicate = schema.safeParse(['often', 'often'])
+    expect(duplicate.success).toBe(false)
+    if (!duplicate.success) {
+      expect(duplicate.error.issues.some((issue) => issue.message === 'Duplicate option')).toBe(
+        true,
+      )
+    }
+    const tooLong = schema.safeParse(['often', 'rare', 'often'])
+    expect(tooLong.success).toBe(false)
+    if (!tooLong.success) {
+      expect(tooLong.error.issues.some((issue) => issue.message === 'Invalid answer')).toBe(true)
+    }
+    expect(schema.safeParse(['often', 'rare']).success).toBe(true)
+  })
+})

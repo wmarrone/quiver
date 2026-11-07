@@ -13,6 +13,23 @@ import {
   sourceClusterFromEnv,
 } from './cloneCluster.js'
 
+function sourceWriter() {
+  return {
+    DBClusters: [
+      {
+        DBClusterMembers: [{ DBInstanceIdentifier: 'quiver-prod-aurora-1', IsClusterWriter: true }],
+      },
+    ],
+  }
+}
+
+function writerInstance(id: string | undefined) {
+  if (id === 'quiver-prod-aurora-1') {
+    return { DBInstances: [{ DBInstanceClass: 'db.r6g.large', DBInstanceStatus: 'available' }] }
+  }
+  return { DBInstances: [{ DBInstanceStatus: 'available' }] }
+}
+
 describe('isolateCluster', () => {
   it('accepts only the prod cluster name from the environment', () => {
     const previous = process.env.SANITIZE_SOURCE_CLUSTER_ID
@@ -26,6 +43,29 @@ describe('isolateCluster', () => {
     expect(sourceClusterFromEnv('')).toBe('quiver-prod-aurora')
     expect(sourceClusterFromEnv('quiver-prod-aurora')).toBe('quiver-prod-aurora')
     expect(() => sourceClusterFromEnv('quiver-test-aurora')).toThrow(/quiver-prod-aurora/)
+  })
+
+  it('copies whichever source writer class it reads', async () => {
+    for (const instanceClass of ['db.r6g.large', 'db.t4g.medium']) {
+      rds.reset()
+      rds.on(DescribeDBClustersCommand).callsFake((request) => {
+        if (!request.DBClusterIdentifier) return { DBClusters: [] }
+        if (request.DBClusterIdentifier === 'quiver-prod-aurora') return sourceWriter()
+        return { DBClusters: [{ Status: 'available' }] }
+      })
+      rds
+        .on(DescribeDBInstancesCommand)
+        .callsFake((request) =>
+          request.DBInstanceIdentifier === 'quiver-prod-aurora-1'
+            ? { DBInstances: [{ DBInstanceClass: instanceClass, DBInstanceStatus: 'available' }] }
+            : { DBInstances: [{ DBInstanceStatus: 'available' }] },
+        )
+      rds.on(RestoreDBClusterToPointInTimeCommand).resolves({})
+      rds.on(CreateDBInstanceCommand).resolves({})
+      await isolateCluster(input)
+      const created = rds.commandCalls(CreateDBInstanceCommand).at(-1)?.args[0].input
+      expect(created?.DBInstanceClass).toBe(instanceClass)
+    }
   })
 
   const rds = mockClient(RDSClient)
@@ -45,23 +85,23 @@ describe('isolateCluster', () => {
       DBClusters: [{ DBClusterIdentifier: 'quiver-sanitize-20261027-0000aaaa' }],
     })
     await expect(isolateCluster(input)).rejects.toThrow(
-      /quiver-sanitize-20261027-0000aaaa still exists.*within the hour/,
+      /quiver-sanitize-20261027-0000aaaa still exists.*30 minutes/,
     )
     expect(rds.commandCalls(RestoreDBClusterToPointInTimeCommand)).toHaveLength(0)
   })
 
   it('does not count clusters that are not sanitize clones', async () => {
     rds.reset()
-    rds
-      .on(DescribeDBClustersCommand)
-      .callsFake((request) =>
-        request.DBClusterIdentifier
-          ? { DBClusters: [{ Status: 'available' }] }
-          : { DBClusters: [{ DBClusterIdentifier: 'quiver-prod-aurora' }, {}] },
-      )
+    rds.on(DescribeDBClustersCommand).callsFake((request) => {
+      if (!request.DBClusterIdentifier) {
+        return { DBClusters: [{ DBClusterIdentifier: 'quiver-prod-aurora' }, {}] }
+      }
+      if (request.DBClusterIdentifier === 'quiver-prod-aurora') return sourceWriter()
+      return { DBClusters: [{ Status: 'available' }] }
+    })
     rds
       .on(DescribeDBInstancesCommand)
-      .resolves({ DBInstances: [{ DBInstanceStatus: 'available' }] })
+      .callsFake((request) => writerInstance(request.DBInstanceIdentifier))
     rds.on(RestoreDBClusterToPointInTimeCommand).resolves({})
     rds.on(CreateDBInstanceCommand).resolves({})
     const isolated = await isolateCluster(input)
@@ -69,17 +109,28 @@ describe('isolateCluster', () => {
     const created = rds.commandCalls(CreateDBInstanceCommand)[0]?.args[0].input
     expect(created?.PubliclyAccessible).toBe(false)
     expect(created?.DBInstanceClass).toBe('db.r6g.large')
-    expect(created?.DBParameterGroupName).toBe('quiver-prod-aurora-instance')
-    expect(
-      rds.commandCalls(RestoreDBClusterToPointInTimeCommand)[0]?.args[0].input
-        .DBClusterParameterGroupName,
-    ).toBe('quiver-prod-aurora-cluster')
+    expect(created?.DBParameterGroupName).toBe('quiver-sanitize-instance')
+    expect(created?.EnablePerformanceInsights).toBe(false)
+    expect(created?.MonitoringInterval).toBe(0)
+    const restored = rds.commandCalls(RestoreDBClusterToPointInTimeCommand)[0]?.args[0].input
+    expect(restored?.DBClusterParameterGroupName).toBe('quiver-sanitize-cluster')
+    expect(restored?.BackupRetentionPeriod).toBe(1)
+    expect(restored?.CopyTagsToSnapshot).toBe(false)
   })
 
   it('stops with a named error when copy-on-write is unavailable and makes no snapshot call (B5)', async () => {
     for (const name of ['InvalidDBClusterStateFault', 'InsufficientDBClusterCapacityFault']) {
       rds.reset()
-      rds.on(DescribeDBClustersCommand).resolves({ DBClusters: [] })
+      rds
+        .on(DescribeDBClustersCommand)
+        .callsFake((request) =>
+          request.DBClusterIdentifier === 'quiver-prod-aurora'
+            ? sourceWriter()
+            : { DBClusters: [] },
+        )
+      rds
+        .on(DescribeDBInstancesCommand)
+        .callsFake((request) => writerInstance(request.DBInstanceIdentifier))
       const unavailable = new Error('unavailable')
       unavailable.name = name
       rds.on(RestoreDBClusterToPointInTimeCommand).rejects(unavailable)
@@ -100,6 +151,7 @@ describe('isolateCluster', () => {
     rds.reset()
     let listed = 0
     rds.on(DescribeDBClustersCommand).callsFake((request) => {
+      if (request.DBClusterIdentifier === 'quiver-prod-aurora') return sourceWriter()
       if (!request.DBClusterIdentifier) {
         listed += 1
         return listed === 1
@@ -108,7 +160,13 @@ describe('isolateCluster', () => {
       }
       return { DBClusters: [{ Status: 'creating' }] }
     })
-    rds.on(DescribeDBInstancesCommand).resolves({ DBInstances: [{ DBInstanceStatus: 'creating' }] })
+    rds
+      .on(DescribeDBInstancesCommand)
+      .callsFake((request) =>
+        request.DBInstanceIdentifier === 'quiver-prod-aurora-1'
+          ? writerInstance(request.DBInstanceIdentifier)
+          : { DBInstances: [{ DBInstanceStatus: 'creating' }] },
+      )
     rds.on(RestoreDBClusterToPointInTimeCommand).resolves({})
     rds.on(CreateDBInstanceCommand).resolves({})
     await expect(isolateCluster(input)).rejects.toThrow(/did not become available/)
@@ -118,6 +176,7 @@ describe('isolateCluster', () => {
     rds.reset()
     let statusChecks = 0
     rds.on(DescribeDBClustersCommand).callsFake((input) => {
+      if (input.DBClusterIdentifier === 'quiver-prod-aurora') return sourceWriter()
       if (!input.DBClusterIdentifier) return { DBClusters: [] }
       statusChecks += 1
       if (statusChecks < 61) return { DBClusters: [{ Status: 'creating' }] }
@@ -129,7 +188,11 @@ describe('isolateCluster', () => {
     })
     rds
       .on(DescribeDBInstancesCommand)
-      .resolves({ DBInstances: [{ DBInstanceStatus: 'available' }] })
+      .callsFake((request) =>
+        request.DBInstanceIdentifier === 'quiver-prod-aurora-1'
+          ? writerInstance(request.DBInstanceIdentifier)
+          : { DBInstances: [{ DBInstanceStatus: 'available' }] },
+      )
     rds.on(RestoreDBClusterToPointInTimeCommand).resolves({})
     rds.on(CreateDBInstanceCommand).resolves({})
     let sleeps = 0
@@ -146,16 +209,58 @@ describe('isolateCluster', () => {
 
   it('passes access denied and throttling through unchanged', async () => {
     rds.reset()
-    rds.on(DescribeDBClustersCommand).resolves({ DBClusters: [] })
+    rds
+      .on(DescribeDBClustersCommand)
+      .callsFake((request) =>
+        request.DBClusterIdentifier === 'quiver-prod-aurora' ? sourceWriter() : { DBClusters: [] },
+      )
+    rds
+      .on(DescribeDBInstancesCommand)
+      .callsFake((request) => writerInstance(request.DBInstanceIdentifier))
     const denied = new Error('denied')
     denied.name = 'AccessDeniedException'
     rds.on(RestoreDBClusterToPointInTimeCommand).rejects(denied)
     await expect(isolateCluster(input)).rejects.toMatchObject({ name: 'AccessDeniedException' })
     rds.reset()
-    rds.on(DescribeDBClustersCommand).resolves({ DBClusters: [] })
+    rds
+      .on(DescribeDBClustersCommand)
+      .callsFake((request) =>
+        request.DBClusterIdentifier === 'quiver-prod-aurora' ? sourceWriter() : { DBClusters: [] },
+      )
+    rds
+      .on(DescribeDBInstancesCommand)
+      .callsFake((request) => writerInstance(request.DBInstanceIdentifier))
     const throttled = new Error('slow')
     throttled.name = 'ThrottlingException'
     rds.on(RestoreDBClusterToPointInTimeCommand).rejects(throttled)
     await expect(isolateCluster(input)).rejects.toMatchObject({ name: 'ThrottlingException' })
+  })
+
+  it('fails closed when the source writer class cannot be read', async () => {
+    rds.reset()
+    rds.on(DescribeDBClustersCommand).resolves({ DBClusters: [] })
+    await expect(isolateCluster(input)).rejects.toThrow(/source writer is unreadable/)
+    rds.reset()
+    rds.on(DescribeDBClustersCommand).resolves({
+      DBClusters: [
+        {
+          DBClusterMembers: [
+            { DBInstanceIdentifier: 'quiver-prod-aurora-1', IsClusterWriter: true },
+            { DBInstanceIdentifier: 'quiver-prod-aurora-2', IsClusterWriter: true },
+          ],
+        },
+      ],
+    })
+    await expect(isolateCluster(input)).rejects.toThrow(/source writer is unreadable/)
+    rds.reset()
+    rds.on(DescribeDBClustersCommand).resolves(sourceWriter())
+    rds
+      .on(DescribeDBInstancesCommand)
+      .resolves({ DBInstances: [{ DBInstanceClass: 'db.serverless' }] })
+    await expect(isolateCluster(input)).rejects.toThrow(/source writer class is unreadable/)
+    rds.reset()
+    rds.on(DescribeDBClustersCommand).resolves(sourceWriter())
+    rds.on(DescribeDBInstancesCommand).resolves({ DBInstances: [{}] })
+    await expect(isolateCluster(input)).rejects.toThrow(/source writer class is unreadable/)
   })
 })

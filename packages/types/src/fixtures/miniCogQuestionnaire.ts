@@ -125,19 +125,19 @@ export const MINI_COG_QUESTIONNAIRE: QuestionnaireSchema = {
         'Word recall (0-3) plus clock draw (0 or 2). Range 0-5. Positive screen when total ≤ 2.',
       terms: [
         {
-          questionId: 'recall_word_1',
+          path: 'recall_word_1',
           optionWeights: { true: 1, false: 0 },
         },
         {
-          questionId: 'recall_word_2',
+          path: 'recall_word_2',
           optionWeights: { true: 1, false: 0 },
         },
         {
-          questionId: 'recall_word_3',
+          path: 'recall_word_3',
           optionWeights: { true: 1, false: 0 },
         },
         {
-          questionId: 'clock_draw',
+          path: 'clock_draw',
           optionWeights: { normal: 2, abnormal: 0 },
         },
       ],

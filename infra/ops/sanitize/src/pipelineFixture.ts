@@ -17,164 +17,16 @@ import { S3Client } from '@aws-sdk/client-s3'
 import { GetSecretValueCommand, SecretsManagerClient } from '@aws-sdk/client-secrets-manager'
 import { mockClient } from 'aws-sdk-client-mock'
 import type { AuditSink } from './audit/auditRecord.js'
+import { fixtureAddendumPin } from './badValues/addendum.js'
 import { sha256Hex } from './map/loadMap.js'
 import type { DumpSpawn } from './pack/packDump.js'
+import { describedSanitizeClone } from './isolate/provenanceGate.js'
+import { MAP_YAML } from './pipelineFixtureMap.js'
+import { loadLocalDocuments, sanitizePackageRoot, type ImageDocuments } from './pin/imageSchema.js'
+import type { PinDecision } from './pin/pinCheck.js'
+import { passingPinParts } from './pin/passingPin.js'
 import type { RunEnv } from './runPipeline.js'
 import { runPipeline } from './runPipeline.js'
-
-const MAP_YAML = `map_version: 5
-entries:
-  - table: session_row
-    class: delete_rows
-    action: delete_rows
-    semantic_role: session_or_token
-    identifies: none
-    notes: Session rows are deleted and the empty table remains.
-  - table: session_row
-    column: id
-    action: delete_rows
-    semantic_role: operational_metadata
-    identifies: none
-    notes: Covered by the table-level delete.
-  - table: audit_log
-    class: phi
-    action: keep
-    semantic_role: operational_metadata
-    identifies: none
-    notes: Table class phi.
-  - table: audit_log
-    column: details
-    action: secrets_null
-    semantic_role: secret
-    identifies: none
-    notes: JSON secret becomes an empty object.
-  - table: org_ehr_connection
-    class: phi
-    action: keep
-    semantic_role: operational_metadata
-    identifies: none
-    notes: Table class phi.
-  - table: org_ehr_connection
-    column: bearer_token_preview
-    action: secrets_null
-    semantic_role: secret
-    identifies: none
-    notes: Text secret becomes an empty string.
-  - table: workflow_access_grant
-    class: phi
-    action: keep
-    semantic_role: operational_metadata
-    identifies: none
-    notes: Table class phi.
-  - table: workflow_access_grant
-    column: token_hash
-    action: secrets_null
-    semantic_role: secret
-    identifies: none
-    notes: Token hash becomes a 64 hex digest.
-  - table: org_relationship
-    class: phi
-    action: keep
-    semantic_role: operational_metadata
-    identifies: none
-    notes: Table class phi.
-  - table: org_relationship
-    column: owner_active_target
-    action: keep
-    semantic_role: quiver_surrogate
-    identifies: organization
-    notes: Generated owner column is not assigned.
-  - table: org_relationship
-    column: mystery_gen
-    action: keep
-    semantic_role: operational_metadata
-    identifies: none
-    notes: A generated column the sanitizer does not name.
-  - table: rpt
-    class: phi
-    action: keep
-    semantic_role: operational_metadata
-    identifies: none
-    notes: Table class phi.
-  - table: rpt
-    column: location_id
-    action: structural_remap
-    remap_format: sentinel_location
-    semantic_role: quiver_surrogate
-    identifies: location
-    notes: Sentinels at negative one and zero stay.
-  - table: widget
-    class: phi
-    action: keep
-    semantic_role: operational_metadata
-    identifies: none
-    notes: Table class phi.
-  - table: widget
-    column: id
-    action: structural_remap
-    remap_format: sentinel_location
-    semantic_role: quiver_surrogate
-    identifies: none
-    notes: Auto increment is checked after the stats expiry reset.
-  - table: auth_domain
-    class: phi
-    action: keep
-    semantic_role: operational_metadata
-    identifies: none
-    notes: Table class phi.
-  - table: auth_domain
-    column: domain
-    action: keep
-    rewrite: auth_domain_impersonation
-    semantic_role: env_bound_config
-    identifies: organization
-    notes: Customer auth domains are rewritten.
-  - table: patient
-    class: phi
-    action: keep
-    semantic_role: operational_metadata
-    identifies: none
-    notes: Table class phi.
-  - table: patient
-    column: state
-    action: keep
-    semantic_role: quasi_identifier
-    identifies: patient
-    notes: State bytes are compared.
-  - table: patient
-    column: country
-    action: keep
-    semantic_role: quasi_identifier
-    identifies: patient
-    notes: Country bytes are compared.
-  - table: patient
-    column: date_of_birth
-    action: keep
-    generalize: dob_month_cap90
-    semantic_role: quasi_identifier
-    identifies: patient
-    notes: Day of birth is the first of the month.
-  - table: patient
-    column: postal_code
-    action: keep
-    generalize: zip3_min_pop
-    semantic_role: quasi_identifier
-    identifies: patient
-    notes: Postal codes are reduced to ZIP3.
-  - table: person
-    class: phi
-    action: keep
-    semantic_role: operational_metadata
-    identifies: none
-    notes: Table class phi.
-  - table: person
-    column: phone
-    action: scrub_fake
-    fake_format: phone
-    semantic_role: direct_identifier
-    identifies: patient
-    notes: Phone numbers are replaced with fakes.
-`
 
 function column(
   table: string,
@@ -211,6 +63,7 @@ function columns() {
     column('patient', 'country', 'varchar', 'YES'),
     column('patient', 'date_of_birth', 'date', 'YES', '', null),
     column('patient', 'postal_code', 'varchar', 'YES'),
+    column('patient', 'starts_at', 'datetime', 'YES', '', null),
     column('person', 'phone', 'varchar', 'NO', '', 32),
   ]
 }
@@ -233,7 +86,21 @@ function tableNames() {
   ].map((name) => ({ name }))
 }
 
-export function rowsFor(sql: string, params: readonly unknown[], serverId: string): unknown[] {
+export const FIXTURE_IMAGE_DOCUMENTS: ImageDocuments = {
+  migrations: { head: '1700000000000', names: ['Fixture1700000000000'] },
+  columns: { tables: {} },
+  commit: null,
+}
+
+export function rowsFor(
+  sql: string,
+  params: readonly unknown[],
+  serverId: string,
+  afterGate = false,
+  safeOrg = false,
+  extraMigration = false,
+  committedMigrations = false,
+): unknown[] {
   if (
     (sql.includes('WHERE `id` >') || sql.includes('ORDER BY `id` LIMIT')) &&
     params[0] !== undefined &&
@@ -241,14 +108,41 @@ export function rowsFor(sql: string, params: readonly unknown[], serverId: strin
   ) {
     return []
   }
+  if (sql.includes('require_secure_transport')) return [{ require_secure_transport: '1' }]
   if (sql.includes('aurora_server_id')) return [{ aurora_server_id: serverId }]
-  if (sql.includes('INFORMATION_SCHEMA.COLUMNS')) return columns()
+  if (sql.includes('INFORMATION_SCHEMA.COLUMNS')) {
+    const live = columns()
+    if (safeOrg) live.push(column('org', 'note', 'varchar', 'YES'))
+    if (afterGate) live.push(column('org', 'added_later', 'int', 'YES', '', null))
+    return live
+  }
   if (sql.includes('INFORMATION_SCHEMA.STATISTICS') || sql.includes('KEY_COLUMN_USAGE')) return []
   if (sql.includes('TRIGGER'))
     return [{ trigger_name: 'before_delete_session', table_name: 'session_row' }]
   if (sql.includes('AUTO_INCREMENT')) return [{ n: 1 }]
+  if (sql.includes('SELECT `name`, `timestamp` FROM `typeorm_migrations`'))
+    return migrationRows(extraMigration, committedMigrations)
   if (sql.includes('typeorm_migrations')) return [{ n: 1, ts: '1700000000000' }]
-  if (sql.includes('INFORMATION_SCHEMA.TABLES')) return tableNames()
+  if (sql.includes('INFORMATION_SCHEMA.TABLES')) {
+    const names = tableNames()
+    if (safeOrg) names.push({ name: 'org' })
+    return names
+  }
+  return fixtureTail(sql)
+}
+
+function migrationRows(extraMigration: boolean, committedMigrations: boolean): unknown[] {
+  if (committedMigrations) {
+    const baked = loadLocalDocuments(sanitizePackageRoot())
+    return baked.migrations.names.map((name) => ({ name, timestamp: baked.migrations.head }))
+  }
+  const rows = [{ name: 'Fixture1700000000000', timestamp: '1700000000000' }]
+  if (extraMigration) rows.push({ name: 'Extra1700000000001', timestamp: '1700000000001' })
+  return rows
+}
+
+function fixtureTail(sql: string): unknown[] {
+  if (sql.includes('HAVING COUNT')) return []
   if (sql.includes('_sanitize_idmap') && sql.includes('AS old_id')) return []
   if (sql.includes('_sanitize_idmap')) return [{ new_id: 9 }]
   if (sql.includes('_sanitize_clone_watermark') && sql.startsWith('SELECT'))
@@ -286,10 +180,10 @@ export function rowsFor(sql: string, params: readonly unknown[], serverId: strin
   return []
 }
 
-export function writeFixtureDir(): { mapPath: string; determinationPath: string } {
+export function writeFixtureDir(mapSuffix = ''): { mapPath: string; determinationPath: string } {
   const dir = mkdtempSync(join(tmpdir(), 'sanitize-fixture-'))
   const mapPath = join(dir, 'map.yaml')
-  writeFileSync(mapPath, MAP_YAML)
+  writeFileSync(mapPath, `${MAP_YAML}${mapSuffix}`)
   const sha = sha256Hex(readFileSync(mapPath))
   const determinationPath = join(dir, 'expert-determination.yaml')
   writeFileSync(
@@ -302,6 +196,7 @@ export function writeFixtureDir(): { mapPath: string; determinationPath: string 
       '    determiner: Mark',
       '    role: privacy officer',
       '    rationale: Fixture determination for the sanitize pipeline test.',
+      `    bad_value_addendum_sha256: "${fixtureAddendumPin()}"`,
       '',
     ].join('\n'),
   )
@@ -359,33 +254,50 @@ function wireMocks(
   secrets.reset()
   let identified = 0
   rds.on(DescribeDBClustersCommand).callsFake((input) => {
+    if (input.DBClusterIdentifier === 'quiver-prod-aurora') {
+      return {
+        DBClusters: [
+          {
+            KmsKeyId: 'source-key',
+            DBClusterMembers: [
+              { DBInstanceIdentifier: 'quiver-prod-aurora-1', IsClusterWriter: true },
+            ],
+          },
+        ],
+      }
+    }
     if (!input.DBClusterIdentifier) return { DBClusters: [] }
     identified += 1
     if (mode === 'missing' && identified > 1) return { DBClusters: [] }
-    return {
-      DBClusters: [
-        {
-          DBClusterIdentifier: `quiver-sanitize-${runId}`,
-          CloneGroupId: 'group-1',
-          DeletionProtection: false,
-          Status: 'available',
-          Endpoint: 'clone.example.rds.amazonaws.com',
-          TagList: [
-            { Key: 'quiver:sanitize-clone', Value: 'true' },
-            { Key: 'quiver:run-id', Value: runId },
-          ],
-          DBClusterMembers: [{ DBInstanceIdentifier: `quiver-sanitize-${runId}-1` }],
-        },
-      ],
-    }
+    return { DBClusters: [describedSanitizeClone(runId)] }
   })
-  rds.on(DescribeDBInstancesCommand).resolves({ DBInstances: [{ DBInstanceStatus: 'available' }] })
+  rds.on(DescribeDBInstancesCommand).resolves({
+    DBInstances: [
+      {
+        DBInstanceStatus: 'available',
+        DBInstanceClass: 'db.r6g.large',
+        PubliclyAccessible: false,
+        PerformanceInsightsEnabled: false,
+        MonitoringInterval: 0,
+        DBParameterGroups: [{ DBParameterGroupName: 'quiver-sanitize-instance' }],
+      },
+    ],
+  })
   if (mode === 'unavailable') {
     const unavailable = new Error('point in time unavailable')
     unavailable.name = 'InvalidDBClusterStateFault'
     rds.on(RestoreDBClusterToPointInTimeCommand).rejects(unavailable)
-  } else rds.on(RestoreDBClusterToPointInTimeCommand).resolves({})
-  rds.on(CreateDBInstanceCommand).resolves({})
+  } else
+    rds.on(RestoreDBClusterToPointInTimeCommand).resolves({
+      DBCluster: {
+        DBClusterArn: 'arn:aws:rds:us-east-2:000000000000:cluster:quiver-sanitize-fixture',
+      },
+    })
+  rds.on(CreateDBInstanceCommand).resolves({
+    DBInstance: {
+      DBInstanceArn: 'arn:aws:rds:us-east-2:000000000000:db:quiver-sanitize-fixture-1',
+    },
+  })
   rds.on(DeleteDBInstanceCommand).resolves({})
   rds.on(DeleteDBClusterCommand).resolves({})
   if (opts.teardownFail) {
@@ -414,10 +326,33 @@ export interface FixtureOpts {
   otherTasks?: string[]
   /** The task metadata cannot be read. */
   metadataFail?: boolean
+  /** Overrides the addendum pin. A wrong pin refuses before the clone. */
+  addendumPin?: string | null
+  /** The pin check refuses pin_missing. */
+  refusePin?: boolean
+  resolvePinThrow?: boolean
+  /** Replaces the pin decision. Used for image_not_pinned and api_deploying. */
+  pinDecision?: PinDecision
+  /** An applied migration the baked document does not list. */
+  extraMigration?: boolean
+  /** Replaces the run-id tag. A value that fails the pattern must be stored as malformed. */
+  runIdTag?: string
+  /** Appended to the fixture map. Used when a test needs a safe table. */
+  mapSuffix?: string
+  /** Columns added to the live schema only after onSchemaChecked. */
+  columnAfterGate?: boolean
   onTerminate?: RunEnv['onTerminate']
   exit?: RunEnv['exit']
+  omitDocuments?: boolean
   /** Called when the run opens its connection to the clone. */
   onConnect?: () => void
+  /** Throw after this many UPDATE statements. */
+  failAfterUpdates?: number
+  /**
+   * The bad-value scan sees a readable time. The write phase sees one it can blank.
+   * Proves the pack and run.final are built after the write, not from the scan snapshot.
+   */
+  writeOnlyDatetime?: boolean
 }
 
 export async function runWritableFixture(
@@ -428,9 +363,11 @@ export async function runWritableFixture(
   const runId = '20261028-abcd1234'
   fixtureAudit.length = 0
   wireMocks(runId, opts.mode ?? 'clone', opts)
-  const paths = writeFixtureDir()
+  const paths = writeFixtureDir(opts.mapSuffix)
   const sql: string[] = []
   const params: unknown[][] = []
+  let updates = 0
+  let gateOpen = false
   const env: RunEnv = {
     rds: new RDSClient({}),
     ecs: new ECSClient({}),
@@ -438,6 +375,57 @@ export async function runWritableFixture(
       if (opts.metadataFail) throw new Error('cannot read the ECS task metadata; refusing to run')
       return { cluster: 'quiver-sanitize', taskArn: FIXTURE_TASK_ARN }
     },
+    ...passingPinParts(runId, FIXTURE_TASK_ARN),
+    ...(opts.omitDocuments
+      ? {}
+      : {
+          imageDocuments: {
+            ...FIXTURE_IMAGE_DOCUMENTS,
+            columns: { tables: opts.columnAfterGate ? { org: ['note'] } : {} },
+          },
+        }),
+    afterSchemaCheck: () => {
+      gateOpen = true
+    },
+    ...(opts.runIdTag
+      ? {
+          listTaskTags: async () => [
+            { key: 'quiver:sanitize-run', value: 'true' },
+            { key: 'quiver:run-id', value: opts.runIdTag! },
+          ],
+        }
+      : {}),
+    ...(opts.resolvePinThrow
+      ? {
+          resolvePin: async () => {
+            throw new Error('pin read failed')
+          },
+        }
+      : {}),
+    ...(opts.pinDecision ? { resolvePin: async () => ({ decision: opts.pinDecision! }) } : {}),
+    ...(opts.refusePin
+      ? {
+          resolvePin: async () => ({
+            decision: {
+              outcome: 'refused' as const,
+              reason: 'pin_missing' as const,
+              compared: {
+                reason: 'pin_missing',
+                pinned_commit: 'unreadable',
+                release_tag: 'unreadable',
+                digest: 'unreadable',
+                deployed_commit: 'unreadable',
+                deployed_tag: 'unreadable',
+                family: 'unreadable',
+                revision: 'unreadable',
+                wait_ms: '0',
+              },
+              familyRevision: null,
+              digest: null,
+            },
+          }),
+        }
+      : {}),
     secrets: new SecretsManagerClient({}),
     s3: new S3Client({}),
     connect: async () => {
@@ -448,7 +436,31 @@ export async function runWritableFixture(
         query: async (statement, values) => {
           sql.push(statement)
           params.push([...(values ?? [])])
-          return [rowsFor(statement, values ?? [], serverId), []]
+          if (opts.failAfterUpdates !== undefined && /^\s*UPDATE\b/i.test(statement)) {
+            updates += 1
+            if (updates > opts.failAfterUpdates) throw new Error('killed')
+          }
+          if (opts.writeOnlyDatetime && statement.includes('`starts_at`')) {
+            if (statement.includes('COUNT')) return [[{ n: 1 }], []]
+            const after = values?.[0]
+            if (after !== '0' && after !== 0) return [[], []]
+            if (statement.includes('bad-value-scan')) {
+              return [[{ id: '9', value: '2020-01-01 00:00:00' }], []]
+            }
+            return [[{ id: '9', value: 'not-a-time' }], []]
+          }
+          return [
+            rowsFor(
+              statement,
+              values ?? [],
+              serverId,
+              gateOpen,
+              opts.columnAfterGate === true,
+              opts.extraMigration === true,
+              opts.omitDocuments === true,
+            ),
+            [],
+          ]
         },
         streamQuery: async function* streamQuery() {},
       }
@@ -457,6 +469,7 @@ export async function runWritableFixture(
     pepperSecretId: 'sanitize-pepper',
     mapPath: paths.mapPath,
     determinationPath: paths.determinationPath,
+    addendumPin: opts.addendumPin === undefined ? fixtureAddendumPin() : opts.addendumPin,
     securityGroupId: 'sg-1',
     subnetGroupName: 'quiver-prod-aurora',
     bucket: 'packs',

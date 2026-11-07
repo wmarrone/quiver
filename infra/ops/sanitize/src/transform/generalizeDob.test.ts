@@ -23,8 +23,10 @@ describe('generalizeDob (QVR-19-AC15, QVR-19-AC16)', () => {
   })
 
   it('rejects a value that is not a calendar date', () => {
-    expect(() => generalizeDob('March 20, 1936', '2026-03-15')).toThrow(/YYYY-MM-DD/)
-    expect(() => generalizeDob('2021-02-29', '2026-03-15')).toThrow(/calendar date/)
+    expect(generalizeDob('March 20, 1936', '2026-03-15')).toBeNull()
+    expect(generalizeDob('2021-02-29', '2026-03-15')).toBeNull()
+    expect(generalizeDob('0050-06-15', '2026-03-15')).toBeNull()
+    expect(generalizeDob('0000-00-00', '2026-03-15')).toBeNull()
     expect(() => generalizeDob('1936-03-20', '2026-02-31')).toThrow(/calendar date/)
   })
 })

@@ -1,3 +1,13 @@
+output "sanitize_release_role_arn" {
+  description = "Role that applies the image pin. Bootstrap adds this ARN."
+  value       = module.sanitize_release.role_arn
+}
+
+output "sanitize_build_role_arn" {
+  description = "Role that pushes the test repository."
+  value       = module.sanitize_build.role_arn
+}
+
 output "job_role_arn" {
   description = "Sanitize ECS task role ARN."
   value       = aws_iam_role.job.arn

@@ -1,4 +1,4 @@
-# Hourly reaper. Shape copied from infra/modules/ecs_scheduled_precompute
+# Reaper every 15 minutes. Shape copied from infra/modules/ecs_scheduled_precompute
 # scheduler role (trust scheduler.amazonaws.com, RunTask, PassRole). This
 # file does not call that module, because the module creates its own task
 # definition and the sanitize task definition lives in cluster.tf.
@@ -36,7 +36,7 @@ data "aws_iam_policy_document" "reaper_assume" {
 
 resource "aws_iam_role" "reaper" {
   name               = "${local.name_prefix}-reaper-scheduler"
-  description        = "EventBridge Scheduler starts the hourly sanitize reap task."
+  description        = "EventBridge Scheduler starts the sanitize reap task every 15 minutes."
   assume_role_policy = data.aws_iam_policy_document.reaper_assume.json
 
   tags = {
@@ -45,15 +45,17 @@ resource "aws_iam_role" "reaper" {
 }
 
 data "aws_iam_policy_document" "reaper" {
-  source_policy_documents = [data.aws_iam_policy_document.deny_audit_log_mutation.json]
+  source_policy_documents = [
+    data.aws_iam_policy_document.deny_audit_log_mutation.json,
+    data.aws_iam_policy_document.deny_deployed_release.json,
+  ]
 
   statement {
     sid     = "RunReapTask"
     effect  = "Allow"
     actions = ["ecs:RunTask"]
     resources = [
-      aws_ecs_task_definition.sanitize.arn,
-      "arn:aws:ecs:${local.aws_region}:${local.hipaa_account_id}:task-definition/${aws_ecs_task_definition.sanitize.family}:*",
+      "arn:aws:ecs:${local.aws_region}:${local.hipaa_account_id}:task-definition/${local.name_prefix}-reaper:*",
     ]
 
     condition {
@@ -68,7 +70,7 @@ data "aws_iam_policy_document" "reaper" {
     effect  = "Allow"
     actions = ["iam:PassRole"]
     resources = [
-      aws_iam_role.job.arn,
+      aws_iam_role.reaper_task.arn,
       aws_iam_role.execution.arn,
     ]
 
@@ -89,9 +91,9 @@ resource "aws_iam_role_policy" "reaper" {
 resource "aws_scheduler_schedule" "reaper" {
   name                         = "${local.name_prefix}-reaper"
   description                  = "Delete sanitize clones whose TTL tag is past."
-  schedule_expression          = "rate(1 hour)"
+  schedule_expression          = "rate(15 minutes)"
   schedule_expression_timezone = "UTC"
-  state                        = "ENABLED"
+  state                        = local.reaper_schedule_state
 
   flexible_time_window {
     mode = "OFF"
@@ -110,7 +112,7 @@ resource "aws_scheduler_schedule" "reaper" {
     })
 
     ecs_parameters {
-      task_definition_arn = aws_ecs_task_definition.sanitize.arn
+      task_definition_arn = aws_ecs_task_definition.sanitize_reaper.arn
       launch_type         = "FARGATE"
 
       network_configuration {

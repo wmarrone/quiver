@@ -14,8 +14,12 @@ describe('the task refuses a second run before it calls the clone API (QVR-121 B
       }),
     ).rejects.toThrow(/another sanitize run task is live/)
     expect(restores()).toBe(0)
-    expect(fixtureAudit.map((entry) => entry.line.event)).toEqual(['run.start', 'run.final'])
-    expect(fixtureAudit[1]?.line).toMatchObject({ outcome: 'failed', teardown: 'none' })
+    expect(fixtureAudit.map((entry) => entry.line.event)).toEqual([
+      'run.check',
+      'run.start',
+      'run.final',
+    ])
+    expect(fixtureAudit.at(-1)?.line).toMatchObject({ outcome: 'failed', teardown: 'none' })
   })
 
   it('does not count its own task as another run', async () => {

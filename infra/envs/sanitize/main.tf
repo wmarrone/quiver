@@ -12,6 +12,8 @@ locals {
   pepper_secret_name   = "quiver-sanitize/pepper"
   audit_log_group_name = "/quiver/sanitize/audit"
   distribution_bucket  = "quiver-sanitize-packs-${local.hipaa_account_id}"
+  state_bucket_name    = "quiver-tfstate-mgmt-us-east-2"
+  state_bucket_arn     = "arn:aws:s3:::${local.state_bucket_name}"
 
   rds_arn = "arn:aws:rds:${local.aws_region}:${local.hipaa_account_id}"
 

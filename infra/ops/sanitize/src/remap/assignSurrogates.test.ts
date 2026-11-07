@@ -198,5 +198,122 @@ describe('surrogate permutation', () => {
       ),
     ).rejects.toThrow(/boom/)
     expect(failing.sql.some((sql) => sql === 'ROLLBACK')).toBe(true)
+    expect(ok.sql.some((sql) => sql.includes('idx_sanitize_idmap_new'))).toBe(false)
+    expect(ok.sql).toContain('SET unique_checks = 0')
+    expect(ok.sql.at(-1)).toBe('SET FOREIGN_KEY_CHECKS = 1')
+    const duplicate: SqlConn = {
+      async query(text: string) {
+        if (text.includes('_sanitize_idmap') && text.includes('HAVING COUNT'))
+          return [[{ table_name: 'org' }], []]
+        if (text.includes('HAVING COUNT')) return [[], []]
+        if (text.includes('SELECT `id`')) return [[{ id: 10 }], []]
+        if (text.startsWith('SELECT `run_id`')) return [[{ run_id: 'run' }], []]
+        return [[], []]
+      },
+    }
+    await expect(
+      assignSurrogates(
+        duplicate,
+        overflowSchema,
+        [
+          entry({
+            table: 'org',
+            column: 'id',
+            action: 'structural_remap',
+            remap_format: 'surrogate_int',
+          }),
+        ],
+        pepper,
+        'run',
+      ),
+    ).rejects.toThrow(/duplicate surrogate/)
+    const indexed: SqlConn = {
+      async query(text: string) {
+        if (text.includes('HAVING COUNT') && !text.includes('_sanitize_idmap'))
+          return [[{ id: 1 }], []]
+        if (text.includes('SELECT `id`')) return [[{ id: 10 }], []]
+        if (text.startsWith('SELECT `run_id`')) return [[{ run_id: 'run' }], []]
+        return [[], []]
+      },
+    }
+    await expect(
+      assignSurrogates(
+        indexed,
+        overflowSchema,
+        [
+          entry({
+            table: 'org',
+            column: 'id',
+            action: 'structural_remap',
+            remap_format: 'surrogate_int',
+          }),
+        ],
+        pepper,
+        'run',
+      ),
+    ).rejects.toThrow(/duplicate unique org.PRIMARY/)
+  })
+
+  it('does not treat null unique-index values as a collision', async () => {
+    const sql: string[] = []
+    const conn: SqlConn = {
+      async query(text: string) {
+        sql.push(text)
+        if (text.includes('HAVING COUNT') && !text.includes('_sanitize_idmap')) return [[], []]
+        if (text.includes('SELECT `id`')) return [[{ id: 10 }], []]
+        if (text.startsWith('SELECT `run_id`')) return [[{ run_id: 'run' }], []]
+        return [[], []]
+      },
+    }
+    const schema: LiveSchema = {
+      columns: [
+        {
+          table: 'org',
+          column: 'id',
+          dataType: 'int',
+          columnType: 'int',
+          characterMaximumLength: null,
+          extra: 'auto_increment',
+          nullable: false,
+          columnKey: 'PRI',
+        },
+      ],
+      indexes: [
+        { table: 'org', indexName: 'PRIMARY', column: 'id', nonUnique: false, seq: 1 },
+        {
+          table: 'org',
+          indexName: 'UQ_org_ehr_system_practice',
+          column: 'ehr_system',
+          nonUnique: false,
+          seq: 1,
+        },
+        {
+          table: 'org',
+          indexName: 'UQ_org_ehr_system_practice',
+          column: 'ehr_practice_id',
+          nonUnique: false,
+          seq: 2,
+        },
+      ],
+      foreignKeys: [],
+      triggers: [],
+    }
+    await assignSurrogates(
+      conn,
+      schema,
+      [
+        entry({
+          table: 'org',
+          column: 'id',
+          action: 'structural_remap',
+          remap_format: 'surrogate_int',
+        }),
+      ],
+      pepper,
+      'run',
+    )
+    const check = sql.find((text) => text.includes('ehr_system'))
+    expect(check).toContain('`ehr_system` IS NOT NULL')
+    expect(check).toContain('`ehr_practice_id` IS NOT NULL')
   })
 })

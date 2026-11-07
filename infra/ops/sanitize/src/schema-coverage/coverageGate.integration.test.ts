@@ -4,6 +4,8 @@ import type { MapEntry } from '../map/mapSchema.js'
 import { coverageGate } from './coverageGate.js'
 import { loadLiveSchema, type SqlConn } from './liveSchema.js'
 
+const noSafeColumns = { tables: {} }
+
 const database = 'sanitize_coverage_gate'
 
 async function open(): Promise<Connection> {
@@ -76,14 +78,18 @@ describe('coverage gate on MySQL', () => {
       entry({ table: 'org', column: 'name', action: 'keep' }),
     ]
     const withStranger = await loadLiveSchema(asSql(conn))
-    expect(() => coverageGate(withStranger, mapped)).toThrow(/unclassified table sanitize_x/)
+    expect(() => coverageGate(withStranger, mapped, [], noSafeColumns)).toThrow(
+      /unclassified table sanitize_x/,
+    )
     await conn.query('DROP TABLE `sanitize_x`')
     await conn.query('ALTER TABLE `org` ADD COLUMN `evil_col` INT NULL')
     const withEvil = await loadLiveSchema(asSql(conn))
-    expect(() => coverageGate(withEvil, mapped)).toThrow(/unmapped column org.evil_col/)
+    expect(() => coverageGate(withEvil, mapped, [], noSafeColumns)).toThrow(
+      /unmapped column org.evil_col/,
+    )
     await conn.query('ALTER TABLE `org` DROP COLUMN `evil_col`')
     const helpersOnly = await loadLiveSchema(asSql(conn))
-    expect(() => coverageGate(helpersOnly, mapped)).not.toThrow()
+    expect(() => coverageGate(helpersOnly, mapped, [], noSafeColumns)).not.toThrow()
   })
 
   it('fails a scrub_fake unique index shorter than 16', async () => {
@@ -92,16 +98,21 @@ describe('coverage gate on MySQL', () => {
     )
     const live = await loadLiveSchema(asSql(conn))
     expect(() =>
-      coverageGate(live, [
-        entry({ table: 'person', class: 'phi', action: 'keep' }),
-        entry({
-          table: 'person',
-          column: 'id',
-          action: 'structural_remap',
-          remap_format: 'surrogate_int',
-        }),
-        entry({ table: 'person', column: 'email', action: 'scrub_fake', fake_format: 'opaque' }),
-      ]),
+      coverageGate(
+        live,
+        [
+          entry({ table: 'person', class: 'phi', action: 'keep' }),
+          entry({
+            table: 'person',
+            column: 'id',
+            action: 'structural_remap',
+            remap_format: 'surrogate_int',
+          }),
+          entry({ table: 'person', column: 'email', action: 'scrub_fake', fake_format: 'opaque' }),
+        ],
+        [],
+        noSafeColumns,
+      ),
     ).toThrow(/scrub_fake unique index shorter than 16 person.email/)
   })
 })
