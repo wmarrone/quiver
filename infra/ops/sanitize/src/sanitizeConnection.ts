@@ -1,4 +1,11 @@
 import { join } from 'node:path'
+import { logCloneShape } from './measure/visibility.js'
+import { runWithLedger } from './badValues/currentLedger.js'
+import { QuarantineLedger } from './badValues/ledger.js'
+import { scanClassB } from './badValues/classBScan.js'
+import { scanBadValues } from './badValues/scan.js'
+import type { EdgeCaseColumn, QuarantineHash } from './badValues/ledger.js'
+import { logInfo } from './log.js'
 import type { Readable } from 'node:stream'
 import type { S3Client } from '@aws-sdk/client-s3'
 import type { LoadedClassification } from './map/loadMap.js'
@@ -15,6 +22,16 @@ import {
 import { writePhases } from './runWrites.js'
 import type { OrphanTally } from './remap/orphanPolicy.js'
 import { coverageGate } from './schema-coverage/coverageGate.js'
+import {
+  assertSafeColumns,
+  assertSchemaMatch,
+  loadCloudDocuments,
+  loadLocalDocuments,
+  sanitizePackageRoot,
+  SchemaStop,
+  type ImageDocuments,
+  type MigrationRow,
+} from './pin/imageSchema.js'
 import { assertSafeJsonIds } from './schema-coverage/safeJsonIds.js'
 import { jsonPathWalk, type StreamConn } from './schema-coverage/jsonPathWalk.js'
 import {
@@ -50,12 +67,18 @@ export interface SanitizeOpts {
   /** Lazy so `stopAfter: 'coverage'` never reads the secret. */
   getPepper: () => Promise<string>
   populations?: Record<string, number>
-  stopAfter?: 'coverage'
+  stopAfter?: 'coverage' | 'preflight'
+  /** Fixture pin. Production omits it. */
+  addendumPin?: string | null
   sanitizerCommit: string
   clone: { id: string; kind: PackCloneKind }
   mysql: MysqlDumpTarget
   pack: PackSink
   spawnDump?: DumpSpawn
+  /** Baked documents. Production loads them from the package root or the image paths. */
+  documents?: ImageDocuments
+  /** Called after the migration check and the coverage-gate column check both pass. */
+  onSchemaChecked?: (documents: ImageDocuments) => Promise<void> | void
 }
 
 /** Filled in as the steps run, so a failure part-way still reports what it reached. */
@@ -65,6 +88,52 @@ export interface SanitizeResult {
   packKey: string | null
   packSha256: string | null
   orphans?: OrphanTally[]
+  edgeCases?: EdgeCaseColumn[]
+  quarantineHashes?: QuarantineHash[]
+  highShare?: EdgeCaseColumn[]
+  scanMs?: number
+}
+
+function matchedColumnStop(documents: ImageDocuments, error: unknown): unknown {
+  if (error instanceof SchemaStop && error.message === 'safe_column_unknown') {
+    throw new SchemaStop('safe_column_unknown', {
+      migrationHead: documents.migrations.head,
+      migrationNames: 'match',
+      safeColumns: 'mismatch',
+    })
+  }
+  return error
+}
+
+function documentsFor(source: PackSource): ImageDocuments {
+  if (source === 'local') return loadLocalDocuments(sanitizePackageRoot())
+  return loadCloudDocuments()
+}
+
+async function assertAppliedMigrations(
+  conn: PipelineConn,
+  documents: ImageDocuments,
+): Promise<void> {
+  let rows: unknown
+  try {
+    const [selected] = await conn.query('SELECT `name`, `timestamp` FROM `typeorm_migrations`')
+    rows = selected
+  } catch (error) {
+    const failed = error as { code?: string; errno?: number }
+    if (failed.code === 'ER_NO_SUCH_TABLE' || failed.errno === 1146) {
+      throw new SchemaStop('schema_mismatch', {
+        migrationHead: 'unreadable',
+        migrationNames: 'mismatch',
+        safeColumns: 'unread',
+      })
+    }
+    throw error
+  }
+  const live: MigrationRow[] = (rows as { name?: unknown; timestamp?: unknown }[]).map((row) => ({
+    name: row.name === undefined || row.name === null ? '' : String(row.name),
+    timestamp: row.timestamp === undefined || row.timestamp === null ? '' : String(row.timestamp),
+  }))
+  assertSchemaMatch(live, documents.migrations)
 }
 
 export function coverageOf(conn: PipelineConn): CoverageConn {
@@ -154,6 +223,8 @@ async function pack(
     mysql: opts.mysql,
     spawnDump: opts.spawnDump,
     orphans: result.orphans,
+    edgeCases: result.edgeCases,
+    quarantineHashes: result.quarantineHashes,
     ...target,
   })
   result.packKey = name('sql.gz')
@@ -178,11 +249,76 @@ export async function sanitizeConnection(
     mysqldumpVersion: opts.mysqldumpVersion,
     source: opts.source,
   })
-  coverageGate(schema, loaded.map.entries, loaded.map.safe_table_waivers ?? [])
+  const documents = opts.documents ?? documentsFor(opts.source)
+  await assertAppliedMigrations(conn, documents)
+  try {
+    coverageGate(schema, loaded.map.entries, loaded.map.safe_table_waivers ?? [], documents.columns)
+  } catch (error) {
+    throw matchedColumnStop(documents, error)
+  }
+  await opts.onSchemaChecked?.(documents)
   const walk = await jsonPathWalk(conn, loaded.map.entries)
   await assertSafeJsonIds(conn, schema, loaded.map.entries)
   result.jsonWalkMs = walk.jsonWalkMs
-  if (opts.stopAfter === 'coverage') return
-  await transformAndCheck(conn, opts, schema, loaded, result)
-  await pack(conn, opts, loaded, result)
+  if (opts.stopAfter === 'coverage') {
+    await logCloneShape(coverageOf(conn)).catch(() => undefined)
+    return
+  }
+  await scanAndWrite(conn, opts, schema, loaded, documents, result)
+}
+
+async function scanAndWrite(
+  conn: PipelineConn,
+  opts: SanitizeOpts,
+  schema: LiveSchema,
+  loaded: LoadedClassification,
+  documents: ImageDocuments,
+  result: SanitizeResult,
+): Promise<void> {
+  const pepper = await opts.getPepper()
+  const ledger = new QuarantineLedger()
+  const scanned = await runWithLedger(ledger, pepper, () =>
+    scanBadValues({
+      conn: { query: async (sql, params) => (await conn.query(sql, params))[0] },
+      schema,
+      entries: loaded.map.entries,
+      pepper,
+      ledger,
+    }),
+  )
+  result.scanMs = scanned.scanMs
+  logInfo('bad value scan', {
+    phase: 'preflight',
+    scanMs: scanned.scanMs,
+    columns: scanned.columns.length,
+  })
+  await scanClassB(coverageOf(conn), schema, loaded.map.entries)
+  const publish = (): void => {
+    const columns = ledger.columns()
+    result.edgeCases = columns
+    result.quarantineHashes = ledger.hashes()
+    result.highShare = columns.filter((column) => column.high_share)
+  }
+  publish()
+  if (opts.stopAfter === 'preflight') {
+    await logCloneShape(coverageOf(conn)).catch(() => undefined)
+    return
+  }
+  try {
+    await runWithLedger(ledger, pepper, () => transformAndCheck(conn, opts, schema, loaded, result))
+    publish()
+    const beforeDump = await loadLiveSchema(coverageOf(conn))
+    try {
+      assertSafeColumns(
+        beforeDump.columns.map((column) => ({ table: column.table, column: column.column })),
+        documents.columns,
+        loaded.map.entries,
+      )
+    } catch (error) {
+      throw matchedColumnStop(documents, error)
+    }
+    await pack(conn, opts, loaded, result)
+  } finally {
+    await logCloneShape(coverageOf(conn)).catch(() => undefined)
+  }
 }

@@ -11,6 +11,8 @@ import { jsonColumnText, parseJsonCell } from '../schema-coverage/jsonPathWalk.j
 import { logInfo } from '../log.js'
 import { updateColumnPage } from '../sql/batchUpdate.js'
 import { assertWatermark } from '../sql/watermark.js'
+import { classifyDatetime, classifyDob, dateText } from '../badValues/classify.js'
+import { noteQuarantine } from '../badValues/currentLedger.js'
 import { generalizeDob } from './generalizeDob.js'
 import { generalizeZip } from './generalizeZip.js'
 import { replaceRareValue } from './guardFrequency.js'
@@ -109,7 +111,7 @@ async function writeChanged(
 
 function textOrNull(value: unknown): string | null {
   if (value == null) return null
-  if (value instanceof Date) return value.toISOString().slice(0, 10)
+  if (value instanceof Date) return dateText(value)
   return String(value)
 }
 
@@ -286,6 +288,19 @@ async function generalizeColumn(
     const changed: { id: string; value: string | null }[] = []
     for (const row of page) {
       const current = textOrNull(row.value)
+      if (entry.generalize === 'dob_month_cap90' && current !== null) {
+        const reason = classifyDob(current)
+        if (reason !== null) {
+          noteQuarantine({
+            table: entry.table,
+            column: entry.column,
+            reason,
+            action: 'blanked_to_null',
+            where: 'write',
+            originalId: row.id,
+          })
+        }
+      }
       const next =
         entry.generalize === 'dob_month_cap90'
           ? generalizeDob(current, asOf)
@@ -386,6 +401,42 @@ async function guardColumn(
   }
 }
 
+async function blankUnreadableDatetimes(
+  conn: SqlConn,
+  schema: LiveSchema,
+  entries: readonly MapEntry[],
+): Promise<void> {
+  for (const entry of entries) {
+    if (entry.column === undefined || entry.action === 'keep' || entry.action === 'delete_rows')
+      continue
+    const live = schema.columns.find(
+      (column) => column.table === entry.table && column.column === entry.column,
+    )
+    if (live?.dataType !== 'datetime' && live?.dataType !== 'timestamp') continue
+    let after = '0'
+    for (;;) {
+      const page = await readPage(conn, entry.table, entry.column, undefined, after)
+      const changed: { id: string; value: null }[] = []
+      for (const row of page) {
+        if (classifyDatetime(row.value) === null) continue
+        noteQuarantine({
+          table: entry.table,
+          column: entry.column,
+          reason: 'datetime_unreadable',
+          action: 'blanked_to_null',
+          where: 'write',
+          originalId: row.id,
+        })
+        changed.push({ id: row.id, value: null })
+      }
+      await writeChanged(conn, entry.table, entry.column, changed)
+      const step = pageStep(page)
+      if (step === undefined || step.done) break
+      after = step.id
+    }
+  }
+}
+
 export async function applyColumnWrites(
   conn: SqlConn,
   schema: LiveSchema,
@@ -396,6 +447,7 @@ export async function applyColumnWrites(
   options?: ApplyColumnWritesOptions,
 ): Promise<void> {
   await assertWatermark(conn, runId)
+  await blankUnreadableDatetimes(conn, schema, entries)
   const asOfDate = asOf.toISOString().slice(0, 10)
   const populations = loadZip3Population().table
   const pageSize = options?.pageSize ?? PAGE

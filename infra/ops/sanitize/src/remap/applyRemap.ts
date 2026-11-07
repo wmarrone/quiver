@@ -1,6 +1,7 @@
 import type { MapEntry } from '../map/mapSchema.js'
 import type { PackSource } from '../pack/packDump.js'
 import { logInfo } from '../log.js'
+import { logPhase } from '../measure/visibility.js'
 import { permutationTables } from './assignSurrogates.js'
 import { enforceOrphans, type OrphanColumn, type OrphanTally } from './orphanPolicy.js'
 import {
@@ -65,6 +66,7 @@ function directUpdate(
   return {
     sql: `UPDATE ${tableSql} AS c JOIN \`_sanitize_idmap\` AS m ON m.table_name = ? AND m.old_id = c.${columnSql} SET c.${columnSql} = m.new_id${where}`,
     params: [domain],
+    label: `${table}.${column}`,
   }
 }
 
@@ -77,17 +79,20 @@ function offsetSql(table: string, column: string): string {
 function uniqueShift(table: string, column: string, domain: string): RemapStatement[] {
   const tableSql = quoteIdent(table)
   const columnSql = quoteIdent(column)
+  const label = `${table}.${column}`
   return [
-    { sql: offsetSql(table, column), params: [domain], kind: 'offset' },
+    { sql: offsetSql(table, column), params: [domain], kind: 'offset', label },
     {
       sql: `UPDATE ${tableSql} SET ${columnSql} = ${columnSql} + ? WHERE ${columnSql} > 0`,
       params: [],
       kind: 'add',
+      label,
     },
     {
       sql: `UPDATE ${tableSql} AS c JOIN \`_sanitize_idmap\` AS m ON m.table_name = ? AND m.old_id = c.${columnSql} - ? SET c.${columnSql} = m.new_id`,
       params: [domain],
       kind: 'place',
+      label,
     },
   ]
 }
@@ -193,29 +198,54 @@ async function readOffset(conn: SqlConn, statement: RemapStatement): Promise<num
   return Number.isFinite(offset) ? offset : 0
 }
 
+function writtenRows(result: unknown): number {
+  const header = Array.isArray(result) ? result[0] : result
+  if (header === null || typeof header !== 'object' || Array.isArray(header)) return 0
+  const value = (header as { affectedRows?: unknown }).affectedRows
+  const count = typeof value === 'bigint' ? Number(value) : Number(value ?? 0)
+  return Number.isFinite(count) ? count : 0
+}
+
 async function applyStatements(
   conn: SqlConn,
   statements: readonly RemapStatement[],
 ): Promise<void> {
   let offset = 0
+  let logged = ''
+  let rows = 0
+  let started = Date.now()
   for (const statement of statements) {
-    if (statement.kind === 'offset') {
-      offset = await readOffset(conn, statement)
-      continue
+    const table = statement.label?.split('.')[0]
+    if (table !== undefined && table !== logged) {
+      if (logged !== '') {
+        await conn.query('COMMIT')
+        logPhase({ phase: 'remap', table: logged, rows, ms: Date.now() - started })
+        await conn.query('START TRANSACTION')
+      }
+      logged = table
+      rows = 0
+      started = Date.now()
     }
-    if (statement.kind === 'add') {
-      if (offset !== 0) await conn.query(statement.sql, [offset])
-      continue
-    }
-    if (statement.kind === 'place') {
-      if (offset !== 0) await conn.query(statement.sql, [...statement.params, offset])
-      continue
-    }
-    if (statement.sql.startsWith('SELECT COUNT')) {
+    const began = Date.now()
+    if (statement.kind === 'offset') offset = await readOffset(conn, statement)
+    else if (statement.kind === 'add') {
+      if (offset !== 0) rows += writtenRows(await conn.query(statement.sql, [offset]))
+    } else if (statement.kind === 'place') {
+      if (offset !== 0)
+        rows += writtenRows(await conn.query(statement.sql, [...statement.params, offset]))
+    } else if (statement.sql.startsWith('SELECT COUNT')) {
       const count = await danglingCount(conn, statement)
       if (count !== 0) throw new Error(`dangling foreign key ${statement.label ?? ''}`)
-      continue
-    }
-    await conn.query(statement.sql, statement.params)
+    } else rows += writtenRows(await conn.query(statement.sql, statement.params))
+    logPhase({
+      phase: 'statement',
+      table,
+      column: statement.label?.split('.')[1],
+      ms: Date.now() - began,
+    })
+  }
+  if (logged !== '') {
+    await conn.query('COMMIT')
+    logPhase({ phase: 'remap', table: logged, rows, ms: Date.now() - started })
   }
 }

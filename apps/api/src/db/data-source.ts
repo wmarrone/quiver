@@ -204,6 +204,7 @@ import { CohortDefinitionVersion1745645100118 } from '../migrations/174564510011
 import { CohortRecomputeReceipt1745645100119 } from '../migrations/1745645100119-CohortRecomputeReceipt'
 import { ScheduledWorkActingAs1745645100120 } from '../migrations/1745645100120-ScheduledWorkActingAs'
 import { CdrLineItemDeliveryDates1745645100121 } from '../migrations/1745645100121-CdrLineItemDeliveryDates'
+import { QuestionnaireDotPathFormat1745645100122 } from '../migrations/1745645100122-QuestionnaireDotPathFormat'
 import { CdrVisitOrgScheduledActive1745645100025 } from '../migrations/1745645100025-CdrVisitOrgScheduledActive'
 import { RptProviderHours1745645100026 } from '../migrations/1745645100026-RptProviderHours'
 import { LocationOpenedOn1745645100027 } from '../migrations/1745645100027-LocationOpenedOn'
@@ -493,6 +494,7 @@ export const AppDataSource = new DataSource({
     CohortRecomputeReceipt1745645100119,
     ScheduledWorkActingAs1745645100120,
     CdrLineItemDeliveryDates1745645100121,
+    QuestionnaireDotPathFormat1745645100122,
   ],
   subscribers: [],
   migrationsTableName: 'typeorm_migrations',

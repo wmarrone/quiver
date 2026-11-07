@@ -1,3 +1,5 @@
+import { BackupClient, ListRecoveryPointsByResourceCommand } from '@aws-sdk/client-backup'
+import { mockClient } from 'aws-sdk-client-mock'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 vi.mock('./runPipeline.js', () => ({ runPipeline: vi.fn(async () => undefined) }))
@@ -8,6 +10,7 @@ vi.mock('./start.js', () => ({
   })),
 }))
 vi.mock('./isolate/reaper.js', () => ({ reapExpiredClones: vi.fn(async () => []) }))
+vi.mock('./isolate/taskMatch.js', () => ({ listRunTasks: vi.fn(async () => []) }))
 vi.mock('./local/transformLocal.js', async (original) => ({
   ...(await original<object>()),
   transformLocal: vi.fn(async () => undefined),
@@ -37,6 +40,7 @@ vi.mock('./isolate/preflight.js', () => ({
 }))
 
 import { main, reportCommandFailure } from './cli.js'
+import { reapExpiredClones } from './isolate/reaper.js'
 import { fetchPack } from './fetch/fetchPack.js'
 import { transformLocal } from './local/transformLocal.js'
 import { restorePack } from './restore/restorePack.js'
@@ -78,7 +82,30 @@ describe('cli (QVR-20-AC16)', () => {
     await main(['start'])
     await main(['start', '--stop-after', 'probe'])
     await main(['run', '--stop-after', 'probe'])
+    const backup = mockClient(BackupClient)
+    backup
+      .on(ListRecoveryPointsByResourceCommand)
+      .resolvesOnce({ RecoveryPoints: [{ RecoveryPointArn: 'rp' }] })
+      .resolvesOnce({ RecoveryPoints: [], NextToken: 'more' })
+      .resolvesOnce({ RecoveryPoints: [] })
+      .rejectsOnce(new Error('denied'))
     await main(['reap'])
+    const reapOptions = vi.mocked(reapExpiredClones).mock.calls.at(-1)?.[2]
+    expect(reapOptions?.tasks).toEqual([])
+    expect(reapOptions?.audit).toBeTypeOf('object')
+    expect(reapOptions?.stopTask).toBeTypeOf('function')
+    expect(reapOptions?.passId).toMatch(/^\d{4}-\d{2}-\d{2}T/)
+    expect(reapOptions?.passId).not.toMatch(/[:*]/)
+    expect(reapOptions?.config).toBeUndefined()
+    const points = reapOptions?.recoveryPoints
+    expect(points).toBeTypeOf('function')
+    const arn = 'arn:aws:rds:us-east-2:000000000000:cluster:quiver-sanitize-20261028-abcd1234'
+    expect(await points?.(arn)).toBe(1)
+    expect(await points?.(arn)).toBe(1)
+    expect(await points?.(arn)).toBe(0)
+    expect(await points?.(arn)).toBe('failed')
+    await main(['restore', '--print-report'])
+    expect(vi.mocked(restorePack).mock.calls.at(-1)?.[0]).toMatchObject({ printReport: true })
     await main(['restore', '--verify-only'])
     await main(['restore', '--dev-operator', 'operator@example.invalid'])
     await main([
@@ -90,6 +117,7 @@ describe('cli (QVR-20-AC16)', () => {
       '--out',
       'packs-out',
     ])
+    await expect(main(['resume'])).rejects.toThrow(/command must be/)
     await expect(main(['nope'])).rejects.toThrow(/command must be/)
     await expect(main([])).rejects.toThrow(/command must be/)
     await expect(main(['run', '--stop-after', 'later'])).rejects.toThrow(/stop-after/)
@@ -97,6 +125,7 @@ describe('cli (QVR-20-AC16)', () => {
     await main(['run', '--stop-after'])
     await main(['run', '--stop-after', 'gate'])
     await main(['run', '--stop-after', 'coverage'])
+    await main(['run', '--stop-after', 'preflight'])
     await main(['restore'])
     await expect(main(['fetch', '--run', '20261028-abcd1234', '--out', 'o'])).rejects.toThrow(
       /--purpose/,

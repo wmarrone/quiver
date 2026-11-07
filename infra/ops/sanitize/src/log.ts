@@ -26,7 +26,8 @@ export function logInfo(message: string, fields?: Record<string, unknown>): void
   process.stdout.write(`${logLine(message, fields)}\n`)
 }
 
-const COUNT_MESSAGE = /^(?:smoke fail [A-Za-z0-9_.[\]]+ count=\d+)$/
+const COUNT_MESSAGE =
+  /^(?:smoke fail [A-Za-z0-9_.[\]]+ count=\d+|[a-z][a-z0-9_]*\.[a-z][a-z0-9_]* count=\d+)$/
 const ORPHAN_MESSAGE =
   /^(?:orphan foreign key [a-z][a-z0-9_]*\.[a-z][a-z0-9_]* count=\d+|empty id map [a-z][a-z0-9_]*\.[a-z][a-z0-9_]*|clear on required column [a-z][a-z0-9_]*\.[a-z][a-z0-9_]*|unexpected json type [a-z][a-z0-9_.[\]]+|dev operator refuses example\.com|auth domain belongs to another org|no active auth domain|restore refuses protected database|restore refuses non-local host)$/
 const MYSQL_CODE = /^(?:ER|WARN)_[A-Z0-9_]+$/
@@ -40,7 +41,7 @@ const SCHEMA_PATH = /^[a-z][a-z0-9_]*(?:\.[a-z][A-Za-z0-9_]*|\[\])*$/
  * cell value out of the log (R7.2).
  */
 const WORDS = new Set(
-  `a active address after all already an and another answer any application applied arn as at aurora available be because become been before body bytes calendar caller cannot census change characters clone code collision column command connection contain coverage database date deletes described destination determination did digits directory do dob does domain dump edition email empty enabled end endpoint entry equal equals error exactly exceeds exhausted exists exited expired failed fallback false fetch file first for format from gate generated guid has have hash host hour identifier identity if import index instance integer into invalid is it its json key like limit line live local longer looks manifest map match metadata mismatch missing mode more must mysql mysqldump name needs negative newline no not null object of on one only operator or overwrite pack pass password path pepper plain platform polls population port positive probe prod purpose rds reap reaper refuses refusing required requires restore retries returned row run sample schema second secret server shorter smoke snapshot so socket source sql start still stop table tag task teardown test than that the there this three to transform type unavailable unique unknown unmapped unparseable unsafe url user value version wait was watermark were when with within without write writes`.split(
+  `a active addendum address after all already an and another answer any application applied arn as at aurora available bad be because become been before body bytes calendar caller cannot census change characters class clone code collision column command connection contain coverage database date deletes described destination determination did differs digits directory do dob does domain dump edition email empty enabled end endpoint entry equal equals error exactly exceeds exhausted exists exited expired failed fallback false fetch file first for format from gate generated guid has have hash host hour identifier identity if import index instance integer into invalid is it its json key like limit line live local longer looks manifest map match metadata minute minutes mismatch missing mode monitoring more must mysql mysqldump name needs negative newline no not null object of on one only operator or overwrite pack parameter pass password path pepper pinned plain platform polls population port positive probe prod purpose rds reap reaper record refuses refusing renewal required requires restore retries retention returned row run sample schema second secret server share shorter smoke snapshot so socket source sql start still stop table tag task teardown test than that the there this three to transform type unavailable unique unknown unmapped unparseable unsafe url user value version wait was watermark were when with within without write writes`.split(
     /\s+/,
   ),
 )
@@ -135,6 +136,7 @@ function safeToken(token: string): boolean {
   if (WORDS.has(token.toLowerCase())) return true
   if (PASCAL.has(token)) return true
   if (/^[A-Z][A-Z0-9]*_[A-Z0-9_]+$/.test(token)) return true
+  if (token === 'schema_mismatch' || token === 'safe_column_unknown') return true
   if (/^--[a-z0-9-]+$/.test(token)) return true
   if (/^(?:non|dev|copy)(?:-[a-z0-9]+)+$/.test(token)) return true
   if (/^quiver-[a-z0-9-]+$/.test(token)) return true

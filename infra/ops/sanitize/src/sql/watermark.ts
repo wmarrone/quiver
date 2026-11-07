@@ -1,3 +1,4 @@
+import { requireClassB } from '../badValues/classB.js'
 import { logInfo } from '../log.js'
 import { queryRows, type SqlConn } from '../schema-coverage/liveSchema.js'
 
@@ -28,5 +29,8 @@ export async function assertWatermark(conn: SqlConn, runId: string): Promise<voi
     'SELECT `run_id` FROM `_sanitize_clone_watermark` WHERE `run_id` = ? LIMIT 1',
     [runId],
   )
-  if (rows.length === 0) throw new Error(`watermark missing for run ${runId}`)
+  if (rows.length === 0) {
+    requireClassB('watermark')
+    throw new Error(`watermark missing for run ${runId}`)
+  }
 }

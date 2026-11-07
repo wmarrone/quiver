@@ -33,4 +33,9 @@ export type QuestionFieldProps = {
   onChange: (value: unknown) => void
   error?: string
   readOnly?: boolean
+  answers?: QuestionnaireAnswers
+  onAnswer?: (path: string, value: unknown) => void
+  accepted?: QuestionnaireAnswers
+  errors?: Record<string, string>
+  prefix?: string
 }

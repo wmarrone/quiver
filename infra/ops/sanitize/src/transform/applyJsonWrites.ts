@@ -1,3 +1,4 @@
+import { noteQuarantine } from '../badValues/currentLedger.js'
 import type { MapEntry } from '../map/mapSchema.js'
 import { idText, queryRows, quoteIdent, type SqlConn } from '../schema-coverage/liveSchema.js'
 import { checkNumericObject, valueAtColumnPath } from '../schema-coverage/numericObject.js'
@@ -106,10 +107,20 @@ function parseDoc(value: unknown, label: string): unknown {
   }
 }
 
-function scrubLeaf(entry: MapEntry, pepper: string, leaf: unknown): unknown {
+function scrubLeaf(entry: MapEntry, pepper: string, leaf: unknown, rowId: string): unknown {
   const label = `${entry.table}.${String(entry.path)}`
   if (leaf === null) return null
-  if (typeof leaf !== 'string') throw new Error(`wrong json type ${label}`)
+  if (typeof leaf !== 'string') {
+    noteQuarantine({
+      table: entry.table,
+      column: parentColumn(entry.path ?? ''),
+      reason: 'json_value_unreadable',
+      action: 'blanked_to_null',
+      where: 'write',
+      originalId: rowId,
+    })
+    return null
+  }
   if (leaf === '') return ''
   if (entry.fake_format === undefined) throw new Error(`scrub_fake missing format ${label}`)
   return renderFake({
@@ -145,7 +156,7 @@ function pathFitsDocument(doc: unknown, path: string): boolean {
 
 function visitLeaf(entry: MapEntry, leaf: unknown, ctx: WriteCtx): unknown {
   if (entry.action === 'secrets_null') return null
-  if (entry.action === 'scrub_fake') return scrubLeaf(entry, ctx.pepper, leaf)
+  if (entry.action === 'scrub_fake') return scrubLeaf(entry, ctx.pepper, leaf, ctx.rowId)
   if (entry.generalize !== undefined) return generalizeLeaf(entry, leaf, ctx.asOf, ctx.populations)
   if (entry.guard === undefined)
     throw new Error(`path write has no action ${entry.table}.${entry.path ?? ''}`)
@@ -221,8 +232,20 @@ async function enforceOneNumericObject(
       const doc = parseDoc(row.doc, `${entry.table}.${column}`)
       const target = valueAtColumnPath(doc, column, entry.path)
       if (target === undefined) continue
-      checkNumericObject(target, entry.table, entry.path, (key) =>
-        numericChildCovered(entries, entry.table, entry.path, key),
+      checkNumericObject(
+        target,
+        entry.table,
+        entry.path,
+        (key) => numericChildCovered(entries, entry.table, entry.path, key),
+        () =>
+          noteQuarantine({
+            table: entry.table,
+            column,
+            reason: 'json_value_unreadable',
+            action: 'json_key_dropped',
+            where: 'write',
+            originalId: idText(row.id),
+          }),
       )
       await conn.query(`UPDATE ${tableSql} SET ${columnSql} = CAST(? AS JSON) WHERE \`id\` = ?`, [
         JSON.stringify(doc),

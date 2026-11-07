@@ -47,7 +47,11 @@ export async function teardownClone(rds: RDSClient, clusterId: string): Promise<
   }
   try {
     await rds.send(
-      new DeleteDBClusterCommand({ DBClusterIdentifier: clusterId, SkipFinalSnapshot: true }),
+      new DeleteDBClusterCommand({
+        DBClusterIdentifier: clusterId,
+        SkipFinalSnapshot: true,
+        DeleteAutomatedBackups: true,
+      }),
     )
   } catch (err) {
     if (!isMissing(err)) throw err

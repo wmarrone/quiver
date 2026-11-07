@@ -10,19 +10,23 @@ export function finiteNumberOrArray(value: unknown): boolean {
  * Every other child must be a finite number or an array of finite numbers. The message names
  * the path and never the stored value.
  */
+/** A non-numeric child is dropped. The object itself still has to be an object. */
 export function checkNumericObject(
   value: unknown,
   table: string,
   objectPath: string,
   childCovered: (key: string) => boolean,
+  onDrop?: (key: string) => void,
 ): asserts value is Record<string, unknown> {
   if (value === null || typeof value !== 'object' || Array.isArray(value)) {
     throw new Error(`numeric object expected ${table}.${objectPath}`)
   }
-  for (const [key, child] of Object.entries(value)) {
+  const record = value as Record<string, unknown>
+  for (const [key, child] of Object.entries(record)) {
     if (childCovered(key)) continue
     if (finiteNumberOrArray(child)) continue
-    throw new Error(`numeric object value ${table}.${objectPath}.${key}`)
+    delete record[key]
+    onDrop?.(key)
   }
 }
 
