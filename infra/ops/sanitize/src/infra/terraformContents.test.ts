@@ -176,12 +176,14 @@ describe('sanitize IAM contents (QVR-19-AC38)', () => {
     expect(tagKinds(blocks.get('RdsRestoreSource') ?? '')).toEqual(['request'])
     expect(tagKinds(blocks.get('RdsCreateInstance') ?? '')).toEqual(['request'])
     expect(tagKinds(blocks.get('RdsCloneModifyDelete') ?? '')).toEqual(['resource'])
-    expect(tagKinds(blocks.get('RdsTagCloneCreate') ?? '')).toEqual(['request', 'resource'])
+    expect(tagKinds(blocks.get('RdsTagCloneCreate') ?? '')).toEqual([])
+    expect(blocks.get('RdsTagCloneCreate')).not.toContain('aws:RequestTag/')
+    expect(blocks.get('RdsTagCloneCreate')).not.toContain('aws:ResourceTag/')
     const renew = blocks.get('RdsRenewTtl') ?? ''
     expect(renew).toContain('aws:ResourceTag/quiver:sanitize-clone')
     expect(renew).toContain('quiver:ttl')
     expect(renew).not.toContain('quiver:run-id')
-    expect(blocks.get('RdsTagCloneCreate')).toContain('Null')
+    expect(blocks.get('RdsTagCloneCreate')).not.toContain('Null')
     const addTags = [...blocks]
       .filter(([, block]) => block.includes('rds:AddTagsToResource'))
       .map(([sid]) => sid)
@@ -418,6 +420,14 @@ describe('sanitize IAM contents (QVR-19-AC38)', () => {
     )
     expect(read(sanitizeDir + 'cluster.tf')).not.toContain(':bootstrap')
     expect(read(sanitizeDir + 'image.tf')).toContain('@${local.sanitize_pinned_digest}')
+  })
+
+  it('scopes ListOwnTaskTags by the task ARN, not by ecs:cluster', () => {
+    const block = statementBlocks(read(sanitizeDir + 'iam.tf')).get('ListOwnTaskTags') ?? ''
+    expect(block).toContain('ecs:ListTagsForResource')
+    expect(block).toContain('task/${local.name_prefix}/*')
+    expect(block).not.toContain('ecs:cluster')
+    expect(block).not.toContain('"*"')
   })
 
   it('keeps resume out, and the first-run scripts check the simulator cases', () => {
