@@ -85,6 +85,7 @@ export function createFinancialDashboardController(
         rollupService,
         homeOrgId: p.orgId,
         isAdmin: p.isAdmin,
+        effectiveOrgId: p.effectiveOrgId,
         focusOrgId: scoped.focusOrgId,
         locationIds,
       })
@@ -330,7 +331,9 @@ function sendPhiRestricted(res: Response): void {
  * portfolio rows and drops stakeholder-reached practices, including
  * unattributed location 0, because a null location is not tied to one practice.
  * A practiceSlug already names one owned practice, so that list keeps the
- * scope's location filter and its unattributed lines.
+ * scope's location filter and its unattributed lines. A switch into a
+ * stakeholder-reached org is 403 with no denial audit even when the home
+ * tree also contains a portfolio practice.
  */
 async function gatePortfolioPatientDetail(args: {
   req: Request
@@ -339,6 +342,7 @@ async function gatePortfolioPatientDetail(args: {
   rollupService: VcpOrgRollupService
   homeOrgId: number
   isAdmin: boolean
+  effectiveOrgId: number
   focusOrgId?: number
   locationIds?: number[]
 }): Promise<{ locationIds?: number[] } | null> {
@@ -350,6 +354,10 @@ async function gatePortfolioPatientDetail(args: {
     return node != null && node.canAccessPhi === false
   }
   if (args.focusOrgId != null && restricted(args.focusOrgId)) {
+    sendPhiRestricted(args.res)
+    return null
+  }
+  if (restricted(args.effectiveOrgId)) {
     sendPhiRestricted(args.res)
     return null
   }

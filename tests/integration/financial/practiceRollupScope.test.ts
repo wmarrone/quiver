@@ -440,6 +440,12 @@ describeDb('integration: forward practice rollup scope', () => {
     expect(patientSlugs(unscoped.body)).toContain(world.p.patientSlug)
     expect(patientSlugs(unscoped.body)).not.toContain(world.pUnattributedPatientSlug)
     expect(JSON.stringify(unscoped.body)).not.toContain(world.y.slug)
+    const switched = await nAgent
+      .get('/api/financial/portfolio/worklist')
+      .set('X-Org-Context', world.y.slug)
+      .query({ kind: 'undelivered-devices' })
+    expect(switched.status, JSON.stringify(switched.body)).toBe(403)
+    expect(switched.body.type).toContain('phi-restricted-context')
     expect((await phiAudits(world.nUser.email)).denied).toBe(before.denied)
   })
 

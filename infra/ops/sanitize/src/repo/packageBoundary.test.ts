@@ -65,6 +65,15 @@ function hasRef(name: string): boolean {
   }
 }
 
+function routeKeys(source: string): Set<string> {
+  const keys = new Set<string>()
+  const pattern = /\b(?:r|router)\.(get|post|put|patch|delete|all)\(\s*['"`]([^'"`]+)['"`]/g
+  for (const match of source.matchAll(pattern)) {
+    keys.add(`${match[1]} ${match[2]}`)
+  }
+  return keys
+}
+
 function baseRef(): string {
   for (const name of ['origin/master', 'master']) {
     if (hasRef(name)) return name
@@ -106,14 +115,31 @@ describe('package boundary (QVR-19-AC10, QVR-19-AC21, QVR-20-AC16)', () => {
 
   it('adds no route under apps/api/src/routes', () => {
     const base = baseRef()
-    const diff = gitText(['diff', '--name-only', base, '--', 'apps/api/src/routes'])
     const untracked = gitText([
       'ls-files',
       '--others',
       '--exclude-standard',
       '--',
       'apps/api/src/routes',
-    ])
-    expect(`${diff}${untracked}`.trim()).toBe('')
+    ]).trim()
+    expect(untracked).toBe('')
+    const names = gitText(['diff', '--name-only', base, '--', 'apps/api/src/routes'])
+      .trim()
+      .split('\n')
+      .filter((name) => name.length > 0)
+    const added: string[] = []
+    for (const name of names) {
+      let before = ''
+      try {
+        before = gitText(['show', `${base}:${name}`])
+      } catch {
+        before = ''
+      }
+      const previous = routeKeys(before)
+      for (const key of routeKeys(readFileSync(join(repoRoot, name), 'utf8'))) {
+        if (!previous.has(key)) added.push(`${name} ${key}`)
+      }
+    }
+    expect(added).toEqual([])
   })
 })

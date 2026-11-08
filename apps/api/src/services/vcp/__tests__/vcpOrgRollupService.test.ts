@@ -9,7 +9,11 @@ import {
   resolveOpsContainmentGraph,
   resolveOpsScope,
 } from '../../operational/resolveOpsScope'
-import { FinancialTreePlacementError, VcpOrgRollupService } from '../vcpOrgRollupService'
+import {
+  FinancialTreePlacementError,
+  mergeFinancialEntry,
+  VcpOrgRollupService,
+} from '../vcpOrgRollupService'
 
 const NETWORK = ORG_TYPE_BY_KEY.get('network')!.code
 const AUD_PRACTICE = ORG_TYPE_BY_KEY.get('aud_practice')!.code
@@ -140,6 +144,20 @@ function rollup(
 }
 
 describe('VcpOrgRollupService', () => {
+  it('keeps stakeholder PHI off when a general grant would allow it', () => {
+    expect(
+      mergeFinancialEntry(
+        { canAccessPhi: true, accessLevel: 'full' },
+        {
+          orgId: 2,
+          canAccessPhi: false,
+          accessLevel: 'read',
+          practiceGroupParentId: null,
+        },
+      ),
+    ).toEqual({ canAccessPhi: false, accessLevel: 'full' })
+  })
+
   it('does not walk up from a region into a sibling practice', async () => {
     const { service } = rollup(
       [
