@@ -30,7 +30,7 @@ function guardTable(): string {
   return blob
 }
 
-const GUARD_TABLE_SHA256 = 'fe9b5fc1909c1e939decdea912704aa23a2a2348adb80baf5d94aa9b7244cd2c'
+const GUARD_TABLE_SHA256 = '5dc9ad631ee9dbea6162a8dc27e75f5bb69f4c6b8a30bc837779eb25caf160a3'
 
 describe('definition route guards (QVR-83 AC8)', () => {
   it('keeps the merged guard set for vcp, archimedes, financial, rpt, marketing, and cdr', () => {
@@ -38,6 +38,13 @@ describe('definition route guards (QVR-83 AC8)', () => {
     expect(createHash('sha256').update(table).digest('hex')).toBe(GUARD_TABLE_SHA256)
     expect(table).toContain("financialDashboard.ts|r.get('/practice/forecast'")
     expect(table).not.toContain('phi, c.getForecast')
+    expect(table).toContain(
+      "financialDashboard.ts|r.get('/practice/worklist', bindView('practice'), practice, phi, c.getWorklist)",
+    )
+    expect(table).toContain(
+      "financialDashboard.ts|r.get('/portfolio/worklist', bindView('portfolio'), portfolio, c.getWorklist)",
+    )
+    expect(table).not.toContain('portfolio, phi,')
     expect(table).toContain("rpt.ts|r.post('/patient-cohorts/recompute', cohortRecompute.start)")
     expect(table).toContain(
       "cdr.ts|r.patch('/appointment-types/:slug', orgAdmin, appointmentTypes.patchMapping)",
