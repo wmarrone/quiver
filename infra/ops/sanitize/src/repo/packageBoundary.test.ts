@@ -126,7 +126,10 @@ describe('package boundary (QVR-19-AC10, QVR-19-AC21, QVR-20-AC16)', () => {
     const names = gitText(['diff', '--name-only', base, '--', 'apps/api/src/routes'])
       .trim()
       .split('\n')
-      .filter((name) => name.length > 0)
+      .filter(
+        (name) =>
+          name.endsWith('.ts') && !name.endsWith('.test.ts') && !name.includes('/__tests__/'),
+      )
     const added: string[] = []
     for (const name of names) {
       let before = ''
