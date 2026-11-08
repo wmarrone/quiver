@@ -6,6 +6,7 @@ import { recordAuditEvent } from '../services/audit/recordAuditEvent'
 import type { AuditLogWriter } from '../services/audit/AuditLogWriter'
 import { CrossOrgAccessResolver } from '../services/authz/CrossOrgAccessResolver'
 import { isOperator } from '../services/authz/operatorAccess'
+import { mergeFinancialEntry, VcpOrgRollupService } from '../services/vcp/vcpOrgRollupService'
 import {
   UNRESTRICTED_NONCLINICAL_SCOPE,
   intersectNonclinicalScopeWithOrg,
@@ -66,7 +67,12 @@ export function createOrgContextMiddleware(dataSource: DataSource): RequestHandl
       isAdmin: p.isAdmin,
       isPlatformAdmin: isOperator(p),
     })
-    if (grants.length === 0) {
+    const tree = await new VcpOrgRollupService(dataSource).authorizedFinancialTree(p.orgId, {
+      isAdmin: p.isAdmin,
+    })
+    const financial = tree.nodesByOrgId.get(target.id) ?? null
+    const entry = mergeFinancialEntry(grants[0] ?? null, financial)
+    if (entry == null) {
       await recordAuditEvent(
         { dataSource, request: reqExt, principal: p },
         {
@@ -89,7 +95,8 @@ export function createOrgContextMiddleware(dataSource: DataSource): RequestHandl
     p.effectiveOrgSlug = target.slug
     p.effectiveOrgType = target.type
     p.isCrossOrg = true
-    p.canAccessPhi = grants[0]?.canAccessPhi ?? false
+    p.canAccessPhi = entry.canAccessPhi
+    p.stakeholderEntry = financial != null && financial.canAccessPhi === false
     if (isOperator(p)) {
       p.nonclinicalScope = UNRESTRICTED_NONCLINICAL_SCOPE
     } else if (p.nonclinicalScope.kind === 'units') {

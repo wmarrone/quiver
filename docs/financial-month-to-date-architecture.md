@@ -98,7 +98,7 @@ The sidebar omits Triage worklists when `canAccessPhi === false` (investors keep
 
 ## Rollup and scoped access
 
-Reuse `resolvePracticeOrgs` and `UNATTRIBUTED_LOCATION_ID = 0`. The helper walks forward along active portfolio and holding edges only. Unattributed is a visible bucket on an unrestricted practice read because `cdr_invoice.location_id` is often null.
+Reuse `resolvePracticeOrgs` and `UNATTRIBUTED_LOCATION_ID = 0`. The helper is the authorized financial tree for every eligible role: an investor, a portfolio parent, a holding parent, and a network. It walks forward portfolio and holding edges with no numeric hop cap, adds stakeholder targets that caller sources, then walks those targets' portfolio and holding descendants, and stops at a support-service organization. A deactivated org bridges nothing. Financial org-entry uses this tree. IWMS `resolveAccess` keeps its five-edge cap and is not a financial grant. Every aggregate category in the tree stays available. Patient demographic and clinical details stay out of stakeholder-reached practices. An investor home stays read-only. Group placement uses the practice group on the authorized path and has no numeric cap. Unattributed is a visible bucket on an unrestricted practice read because `cdr_invoice.location_id` is often null.
 
 Non-clinical operating-unit grants prune location slices **before** money is folded, same as VCP planner actuals. A unit-scoped caller’s practice total is the sum of granted locations only. Unattributed is omitted unless location `0` is in the requested set. This is a money surface, so it prunes; clinical charts stay practice-wide for a unit-scoped provider.
 

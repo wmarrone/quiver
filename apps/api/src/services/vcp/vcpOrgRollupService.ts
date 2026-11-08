@@ -1,34 +1,246 @@
 import { IsNull, type DataSource } from 'typeorm'
-import { isPracticeOrgTypeCode } from '@quiver/types'
+import { isPracticeOrgTypeCode, ORG_TYPE_BY_KEY, RELATIONSHIP_CONTEXT_BY_KEY } from '@quiver/types'
 import { Org } from '../../entities/Org'
+import { OrgRelationship } from '../../entities/OrgRelationship'
+import type { CrossOrgAccessLevel } from '../authz/CrossOrgAccessResolver'
+import { accessAlongEdge, leastPermissive, morePermissive } from '../authz/crossOrgPolicy'
 import { collectDownwardPractices } from '../operational/resolveOpsScope'
+
+const STAKEHOLDER_CONTEXT = RELATIONSHIP_CONTEXT_BY_KEY.get('stakeholder')!.code
+const NETWORK_ORG_TYPE = ORG_TYPE_BY_KEY.get('network')!.code
+const SUPPORT_SERVICE_ORG_TYPE = ORG_TYPE_BY_KEY.get('support_service')!.code
 
 export type PracticeOrgRollup = {
   orgIds: number[]
   orgSlugs: string[]
 }
 
+export type FinancialTreeNode = {
+  orgId: number
+  canAccessPhi: boolean
+  accessLevel: CrossOrgAccessLevel
+  /** Nearest practice-group ancestor. Null hangs the practice on the organization root. */
+  practiceGroupParentId: number | null
+}
+
+export type AuthorizedFinancialTree = {
+  orgIds: number[]
+  orgSlugs: string[]
+  /** Practices plus every network the walk expanded, including the focus when it is a member. */
+  switchTargetIds: number[]
+  parentByPracticeId: ReadonlyMap<number, number | null>
+  nodesByOrgId: ReadonlyMap<number, FinancialTreeNode>
+}
+
+export class FinancialTreePlacementError extends Error {
+  constructor() {
+    super('A practice has two practice-group parents')
+    this.name = 'FinancialTreePlacementError'
+  }
+}
+
+/**
+ * When the general resolver and the financial tree disagree, the tree decides
+ * `canAccessPhi`. A grant that already exists keeps its access level.
+ * Returns null when neither path admits the target.
+ */
+export function mergeFinancialEntry(
+  grant: { canAccessPhi: boolean; accessLevel: CrossOrgAccessLevel } | null,
+  financial: FinancialTreeNode | null,
+): { canAccessPhi: boolean; accessLevel: CrossOrgAccessLevel } | null {
+  if (grant == null && financial == null) return null
+  if (financial != null) {
+    return {
+      canAccessPhi: financial.canAccessPhi,
+      accessLevel: grant?.accessLevel ?? financial.accessLevel,
+    }
+  }
+  return { canAccessPhi: grant!.canAccessPhi, accessLevel: grant!.accessLevel }
+}
+
 export class VcpOrgRollupService {
   constructor(private readonly dataSource: DataSource) {}
 
   async resolvePracticeOrgs(focusOrgId: number): Promise<PracticeOrgRollup> {
-    const focusOrg = await this.dataSource.getRepository(Org).findOne({
+    const tree = await this.authorizedFinancialTree(focusOrgId)
+    return { orgIds: tree.orgIds, orgSlugs: tree.orgSlugs }
+  }
+
+  /**
+   * Uncapped financial tree for the focus org. Forward portfolio and holding,
+   * plus stakeholder targets this focus sources, then those targets' portfolio
+   * and holding descendants. Stops at a support-service organization.
+   */
+  async authorizedFinancialTree(
+    focusOrgId: number,
+    opts?: { isAdmin?: boolean },
+  ): Promise<AuthorizedFinancialTree> {
+    const empty = emptyTree()
+    const focus = await this.dataSource.getRepository(Org).findOne({
       where: { id: focusOrgId, deactivatedAt: IsNull() },
     })
-    if (focusOrg == null) {
-      return { orgIds: [], orgSlugs: [] }
+    if (focus == null) return empty
+
+    if (isPracticeOrgTypeCode(focus.type)) {
+      return treeFromPractice(focus)
+    }
+    if (focus.type === SUPPORT_SERVICE_ORG_TYPE) return empty
+
+    const isAdmin = opts?.isAdmin === true
+    const parents = new Map<number, number | null>()
+    const networkGroup = new Map<number, number | null>()
+    const clean = new Set<number>()
+    const stakeholderOnly = new Set<number>()
+    const levelByOrg = new Map<number, CrossOrgAccessLevel>()
+    const practices = new Map<number, { id: number; slug: string }>()
+    const switchIds = new Set<number>([focus.id])
+    clean.add(focus.id)
+
+    const notePath = (orgId: number, viaStakeholder: boolean): void => {
+      if (viaStakeholder) {
+        if (!clean.has(orgId)) stakeholderOnly.add(orgId)
+        return
+      }
+      clean.add(orgId)
+      stakeholderOnly.delete(orgId)
     }
 
-    if (isPracticeOrgTypeCode(focusOrg.type)) {
-      return { orgIds: [focusOrg.id], orgSlugs: [focusOrg.slug] }
+    const noteLevel = (orgId: number, level: CrossOrgAccessLevel): void => {
+      const prev = levelByOrg.get(orgId)
+      levelByOrg.set(orgId, prev == null ? level : morePermissive(prev, level))
     }
 
-    const practices = await collectDownwardPractices(this.dataSource, focusOrgId, 0)
-    const sorted = [...practices].sort((a, b) => a.id - b.id)
+    const noteParent = (practiceId: number, parent: number | null): void => {
+      const prev = parents.get(practiceId)
+      if (prev === undefined || prev === parent) {
+        parents.set(practiceId, parent)
+        return
+      }
+      throw new FinancialTreePlacementError()
+    }
+
+    const noteEdge = (org: Org, edge: OrgRelationship, groupParentId: number | null): void => {
+      if (!isPracticeOrgTypeCode(org.type)) {
+        const prevGroup = networkGroup.get(org.id)
+        if (prevGroup !== undefined && prevGroup !== groupParentId) {
+          throw new FinancialTreePlacementError()
+        }
+        networkGroup.set(org.id, groupParentId)
+      }
+      const viaStakeholder = stakeholderOnly.has(edge.sourceOrgId)
+      notePath(org.id, viaStakeholder)
+      const hop = accessAlongEdge(
+        edge.sourceOrgId,
+        org.id,
+        edge.sourceOrgId,
+        edge.targetOrgId,
+        edge.context,
+        edge.isHipaaBa === true,
+        isAdmin,
+      )
+      if (hop != null) {
+        const parentLevel = levelByOrg.get(edge.sourceOrgId)
+        noteLevel(org.id, parentLevel == null ? hop : leastPermissive(parentLevel, hop))
+      }
+      switchIds.add(org.id)
+      if (isPracticeOrgTypeCode(org.type)) {
+        practices.set(org.id, { id: org.id, slug: org.slug })
+        noteParent(org.id, groupParentId)
+      }
+    }
+
+    const walk = async (root: Org, viaStakeholder: boolean): Promise<void> => {
+      notePath(root.id, viaStakeholder)
+      switchIds.add(root.id)
+      await collectDownwardPractices(this.dataSource, root.id, 0, {
+        maxDepth: null,
+        initialGroupParentId: root.isPracticeGroup === true ? root.id : null,
+        onPractice: (org, info) => noteEdge(org, info.edge, info.groupParentId),
+        onNetwork: (org, info) => noteEdge(org, info.edge, info.groupParentId),
+      })
+    }
+
+    await walk(focus, false)
+
+    const stakeholderEdges = await this.dataSource.getRepository(OrgRelationship).find({
+      where: {
+        sourceOrgId: focus.id,
+        context: STAKEHOLDER_CONTEXT,
+        deactivatedAt: IsNull(),
+      },
+    })
+    for (const edge of stakeholderEdges) {
+      if (edge.isHipaaBa === true) continue
+      const target = await this.dataSource.getRepository(Org).findOne({
+        where: { id: edge.targetOrgId, deactivatedAt: IsNull() },
+      })
+      if (target == null) continue
+      if (isPracticeOrgTypeCode(target.type)) {
+        notePath(target.id, true)
+        noteLevel(target.id, 'read')
+        noteParent(target.id, null)
+        practices.set(target.id, { id: target.id, slug: target.slug })
+        switchIds.add(target.id)
+        continue
+      }
+      if (target.type !== NETWORK_ORG_TYPE) continue
+      noteLevel(target.id, 'read')
+      await walk(target, true)
+    }
+
+    const sorted = [...practices.values()].sort((a, b) => a.id - b.id)
+    const nodes = new Map<number, FinancialTreeNode>()
+    for (const orgId of switchIds) {
+      nodes.set(orgId, {
+        orgId,
+        canAccessPhi: !stakeholderOnly.has(orgId),
+        accessLevel: levelByOrg.get(orgId) ?? (isAdmin ? 'full' : 'read'),
+        practiceGroupParentId: parents.get(orgId) ?? null,
+      })
+    }
     return {
       orgIds: sorted.map((practice) => practice.id),
       orgSlugs: sorted.map((practice) => practice.slug),
+      switchTargetIds: [...switchIds].sort((a, b) => a - b),
+      parentByPracticeId: parents,
+      nodesByOrgId: nodes,
     }
+  }
+}
+
+function emptyTree(): AuthorizedFinancialTree {
+  return {
+    orgIds: [],
+    orgSlugs: [],
+    switchTargetIds: [],
+    parentByPracticeId: new Map(),
+    nodesByOrgId: new Map(),
+  }
+}
+
+/**
+ * A practice focus is that practice viewing itself, so PHI stays on.
+ * A caller who switched in must read the tree from their home org: this
+ * short-circuit does not remember the stakeholder path that reached here.
+ */
+function treeFromPractice(focus: Org): AuthorizedFinancialTree {
+  const nodes = new Map<number, FinancialTreeNode>([
+    [
+      focus.id,
+      {
+        orgId: focus.id,
+        canAccessPhi: true,
+        accessLevel: 'full',
+        practiceGroupParentId: null,
+      },
+    ],
+  ])
+  return {
+    orgIds: [focus.id],
+    orgSlugs: [focus.slug],
+    switchTargetIds: [focus.id],
+    parentByPracticeId: new Map([[focus.id, null]]),
+    nodesByOrgId: nodes,
   }
 }
 

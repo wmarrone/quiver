@@ -98,15 +98,12 @@ describeDb.skipIf(!clock.roomy)('integration: financial opportunity visit list',
     expect(await auditCount(world.admin.user.id)).toBe(1)
 
     const investor = await login(world.investorAdmin)
-    const portfolio = await investor
+    const before = await auditCount(world.investorAdmin.user.id)
+    await investor
       .get('/api/financial/portfolio/opportunity-visits')
       .query({ limit: '100' })
-      .expect(200)
-    const portfolioSlugs = (portfolio.body.items as Array<{ slug: string }>).map((r) => r.slug)
-    expect(portfolioSlugs.sort()).toEqual(practiceASlugs())
-    for (const slug of world.counted.practiceB) {
-      expect(portfolioSlugs).not.toContain(slug)
-    }
+      .expect(403)
+    expect(await auditCount(world.investorAdmin.user.id)).toBe(before)
   })
 
   it('limits a unit-scoped user to visits at granted locations (AC5)', async () => {

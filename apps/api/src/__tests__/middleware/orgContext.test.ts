@@ -31,7 +31,7 @@ function chainDs(
               typeof where.id === 'object' &&
               'value' in where.id &&
               Array.isArray((where.id as { value: unknown }).value)
-                ? ((where.id as { value: number[] }).value)
+                ? (where.id as { value: number[] }).value
                 : []
             return units.filter(
               (u) =>
@@ -50,7 +50,7 @@ function chainDs(
               typeof where.id === 'object' &&
               'value' in where.id &&
               Array.isArray((where.id as { value: unknown }).value)
-                ? ((where.id as { value: number[] }).value)
+                ? (where.id as { value: number[] }).value
                 : []
             return locations.filter(
               (l) =>
@@ -77,12 +77,14 @@ function chainDs(
       }
       if (e === OrgRelationship) {
         return {
-          find: async (args: { where: Array<Record<string, unknown>> }) => {
-            const w = args.where
-            if (!Array.isArray(w)) {
-              return [] as OrgRelationship[]
-            }
+          find: async (args: {
+            where: Array<Record<string, unknown>> | Record<string, unknown>
+          }) => {
+            const w = Array.isArray(args.where) ? args.where : [args.where]
             const matchesCond = (rel: OrgRelationship, cond: Record<string, unknown>): boolean => {
+              if (typeof cond['context'] === 'number' && rel.context !== cond['context']) {
+                return false
+              }
               const s = cond['sourceOrgId'] as number | undefined
               const t = cond['targetOrgId'] as number | undefined
               if (s !== undefined && t !== undefined) {

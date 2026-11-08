@@ -4,7 +4,12 @@ import { ORG_TYPE_BY_KEY, RELATIONSHIP_CONTEXT_BY_KEY } from '@quiver/types'
 import { Org } from '../../../entities/Org'
 import { OrgRelationship } from '../../../entities/OrgRelationship'
 import { ORG_NETWORK_MAX_DEPTH } from '../../orgNetwork/orgNetworkService'
-import { VcpOrgRollupService } from '../vcpOrgRollupService'
+import {
+  collectDownwardPractices,
+  resolveOpsContainmentGraph,
+  resolveOpsScope,
+} from '../../operational/resolveOpsScope'
+import { FinancialTreePlacementError, VcpOrgRollupService } from '../vcpOrgRollupService'
 
 const NETWORK = ORG_TYPE_BY_KEY.get('network')!.code
 const AUD_PRACTICE = ORG_TYPE_BY_KEY.get('aud_practice')!.code
@@ -26,6 +31,7 @@ type OrgRow = {
   deactivatedAt: Date | null
   ehrSystem: number | null
   ehrPracticeId: string | null
+  isPracticeGroup: boolean
 }
 
 type RelRow = {
@@ -38,7 +44,13 @@ type RelRow = {
 
 type Where = Record<string, unknown>
 
-function org(id: number, type: number, slug: string, deactivatedAt: Date | null = null): OrgRow {
+function org(
+  id: number,
+  type: number,
+  slug: string,
+  deactivatedAt: Date | null = null,
+  isPracticeGroup = false,
+): OrgRow {
   return {
     id,
     type,
@@ -47,6 +59,7 @@ function org(id: number, type: number, slug: string, deactivatedAt: Date | null 
     deactivatedAt,
     ehrSystem: null,
     ehrPracticeId: null,
+    isPracticeGroup,
   }
 }
 
@@ -86,7 +99,10 @@ function filterRows<T extends Record<string, unknown>>(rows: T[], where: Where |
 
 type Calls = { orgFind: number; orgFindOne: number; relFind: number }
 
-function rollup(orgs: OrgRow[], rels: RelRow[]): { service: VcpOrgRollupService; calls: Calls } {
+function rollup(
+  orgs: OrgRow[],
+  rels: RelRow[],
+): { service: VcpOrgRollupService; calls: Calls; dataSource: never } {
   const calls: Calls = { orgFind: 0, orgFindOne: 0, relFind: 0 }
   const orgRepo = {
     findOne: async (opts: { where: Where }) => {
@@ -116,7 +132,11 @@ function rollup(orgs: OrgRow[], rels: RelRow[]): { service: VcpOrgRollupService;
       throw new Error(`Unexpected entity ${entity.name}`)
     },
   }
-  return { service: new VcpOrgRollupService(dataSource as never), calls }
+  return {
+    service: new VcpOrgRollupService(dataSource as never),
+    calls,
+    dataSource: dataSource as never,
+  }
 }
 
 describe('VcpOrgRollupService', () => {
@@ -196,7 +216,7 @@ describe('VcpOrgRollupService', () => {
     })
   })
 
-  it('includes a practice at the depth cap and excludes one link further', async () => {
+  it('keeps the ops depth cap and includes the practice past it in the financial tree', async () => {
     const orgs: OrgRow[] = [org(1, NETWORK, 'root')]
     const rels: RelRow[] = []
     let previous = 1
@@ -208,14 +228,83 @@ describe('VcpOrgRollupService', () => {
     }
     orgs.push(org(100, AUD_PRACTICE, 'in-range'))
     rels.push(rel(rels.length + 1, previous, 100, PORTFOLIO))
-    orgs.push(org(200, NETWORK, 'past-cap'))
-    orgs.push(org(201, AUD_PRACTICE, 'out-of-range'))
+    orgs.push(org(200, NETWORK, 'practice-group', null, true))
+    orgs.push(org(201, AUD_PRACTICE, 'past-cap'))
     rels.push(rel(rels.length + 1, previous, 200, HOLDING))
     rels.push(rel(rels.length + 1, 200, 201, PORTFOLIO))
+    orgs.push(org(300, SUPPORT_SERVICE, 'support-stop'))
+    orgs.push(org(301, AUD_PRACTICE, 'behind-support'))
+    rels.push(rel(rels.length + 1, previous, 300, HOLDING))
+    rels.push(rel(rels.length + 1, 300, 301, PORTFOLIO))
 
-    const { service } = rollup(orgs, rels)
-    const result = await service.resolvePracticeOrgs(1)
-    expect(result).toEqual({ orgIds: [100], orgSlugs: ['in-range'] })
+    const { service, dataSource } = rollup(orgs, rels)
+    const ops = await collectDownwardPractices(dataSource, 1, 0)
+    expect(ops.map((practice) => practice.id)).toEqual([100])
+
+    const tree = await service.authorizedFinancialTree(1)
+    expect(tree.orgIds).toEqual([100, 201])
+    expect(tree.orgSlugs).toEqual(['in-range', 'past-cap'])
+    expect(tree.parentByPracticeId.get(201)).toBe(200)
+    expect(tree.orgIds).not.toContain(301)
+    expect(tree.switchTargetIds).not.toContain(300)
+  })
+
+  it('fails when two paths name different practice-group parents', async () => {
+    const { service } = rollup(
+      [
+        org(1, NETWORK, 'root'),
+        org(2, NETWORK, 'group-a', null, true),
+        org(3, NETWORK, 'group-b', null, true),
+        org(10, AUD_PRACTICE, 'shared'),
+      ],
+      [
+        rel(1, 1, 2, HOLDING),
+        rel(2, 1, 3, HOLDING),
+        rel(3, 2, 10, PORTFOLIO),
+        rel(4, 3, 10, PORTFOLIO),
+      ],
+    )
+    await expect(service.authorizedFinancialTree(1)).rejects.toBeInstanceOf(
+      FinancialTreePlacementError,
+    )
+    await expect(service.resolvePracticeOrgs(1)).rejects.toBeInstanceOf(FinancialTreePlacementError)
+  })
+
+  it('fails when a shared network would place one practice under two groups', async () => {
+    const { service } = rollup(
+      [
+        org(1, NETWORK, 'root'),
+        org(2, NETWORK, 'group-a', null, true),
+        org(3, NETWORK, 'group-b', null, true),
+        org(4, NETWORK, 'shared'),
+        org(10, AUD_PRACTICE, 'practice'),
+      ],
+      [
+        rel(1, 1, 2, HOLDING),
+        rel(2, 1, 3, HOLDING),
+        rel(3, 2, 4, HOLDING),
+        rel(4, 3, 4, HOLDING),
+        rel(5, 4, 10, PORTFOLIO),
+      ],
+    )
+    await expect(service.authorizedFinancialTree(1)).rejects.toBeInstanceOf(
+      FinancialTreePlacementError,
+    )
+    await expect(service.resolvePracticeOrgs(1)).rejects.toBeInstanceOf(FinancialTreePlacementError)
+  })
+
+  it('fails when one path names a practice group and another names none', async () => {
+    const { service } = rollup(
+      [
+        org(1, NETWORK, 'root'),
+        org(2, NETWORK, 'group', null, true),
+        org(10, AUD_PRACTICE, 'practice'),
+      ],
+      [rel(1, 1, 10, PORTFOLIO), rel(2, 1, 2, HOLDING), rel(3, 2, 10, PORTFOLIO)],
+    )
+    await expect(service.authorizedFinancialTree(1)).rejects.toBeInstanceOf(
+      FinancialTreePlacementError,
+    )
   })
 
   it('does not join a practice through a support-service edge', async () => {
@@ -239,19 +328,38 @@ describe('VcpOrgRollupService', () => {
     expect(result).toEqual({ orgIds: [10], orgSlugs: ['own-practice'] })
   })
 
-  it('ignores support-service and stakeholder edges that leave the focus org', async () => {
-    const { service } = rollup(
+  it('includes a stakeholder target the focus sources and excludes support and a further stakeholder', async () => {
+    const { service, dataSource } = rollup(
       [
         org(1, NETWORK, 'network'),
         org(10, AUD_PRACTICE, 'own-practice'),
         org(11, AUD_PRACTICE, 'support-client'),
         org(12, AUD_PRACTICE, 'stakeholder-practice'),
+        org(13, AUD_PRACTICE, 'further-company'),
       ],
-      [rel(1, 1, 10, PORTFOLIO), rel(2, 1, 11, SUPPORT), rel(3, 1, 12, STAKEHOLDER)],
+      [
+        rel(1, 1, 10, PORTFOLIO),
+        rel(2, 1, 11, SUPPORT),
+        rel(3, 1, 12, STAKEHOLDER),
+        rel(4, 12, 13, STAKEHOLDER),
+      ],
     )
 
     const result = await service.resolvePracticeOrgs(1)
-    expect(result).toEqual({ orgIds: [10], orgSlugs: ['own-practice'] })
+    expect(result).toEqual({
+      orgIds: [10, 12],
+      orgSlugs: ['own-practice', 'stakeholder-practice'],
+    })
+    const tree = await service.authorizedFinancialTree(1)
+    expect(tree.nodesByOrgId.get(12)?.canAccessPhi).toBe(false)
+    expect(tree.nodesByOrgId.get(10)?.canAccessPhi).toBe(true)
+
+    const ops = await resolveOpsScope(dataSource, 1)
+    expect(ops?.practices.map((practice) => practice.id)).toEqual([10])
+    const containment = await resolveOpsContainmentGraph(dataSource, 1)
+    expect(containment.practices.map((practice) => practice.id)).toEqual([10])
+    const downward = await collectDownwardPractices(dataSource, 1, 0)
+    expect(downward.map((practice) => practice.id)).toEqual([10])
   })
 
   it('returns portfolio practices in org-id order', async () => {
@@ -304,25 +412,98 @@ describe('VcpOrgRollupService', () => {
     await expect(service.resolvePracticeOrgs(1)).resolves.toEqual({ orgIds: [], orgSlugs: [] })
   })
 
-  it('returns an empty rollup for a support-service org and a stakeholder org', async () => {
+  it('gives a support-service org an empty rollup and a stakeholder source its own targets', async () => {
     const support = rollup(
       [
         org(1, SUPPORT_SERVICE, 'support'),
         org(10, AUD_PRACTICE, 'client-p'),
         org(11, AUD_PRACTICE, 'client-q'),
+        org(12, AUD_PRACTICE, 'stakeholder-target'),
       ],
-      [rel(1, 1, 10, SUPPORT), rel(2, 1, 11, SUPPORT)],
+      [rel(1, 1, 10, SUPPORT), rel(2, 1, 11, SUPPORT), rel(3, 1, 12, STAKEHOLDER)],
     )
     await expect(support.service.resolvePracticeOrgs(1)).resolves.toEqual({
       orgIds: [],
       orgSlugs: [],
     })
 
-    const stakeholder = rollup(
-      [org(2, INVESTOR, 'investor'), org(12, AUD_PRACTICE, 'held')],
-      [rel(1, 2, 12, STAKEHOLDER)],
+    const heldPractice = rollup(
+      [
+        org(2, INVESTOR, 'investor'),
+        org(3, NETWORK, 'parent-network'),
+        org(12, AUD_PRACTICE, 'held'),
+      ],
+      [rel(1, 3, 12, PORTFOLIO), rel(2, 2, 12, STAKEHOLDER)],
     )
-    await expect(stakeholder.service.resolvePracticeOrgs(2)).resolves.toEqual({
+    await expect(heldPractice.service.resolvePracticeOrgs(2)).resolves.toEqual({
+      orgIds: [12],
+      orgSlugs: ['held'],
+    })
+    await expect(heldPractice.service.authorizedFinancialTree(2)).resolves.toMatchObject({
+      switchTargetIds: [2, 12],
+    })
+
+    const deepGroupId = 10
+    const deepPracticeId = 21
+    const pastSupportId = 22
+    const secondRootId = 30
+    const deep = rollup(
+      [
+        org(4, NETWORK, 'source'),
+        org(5, NETWORK, 'invested-network'),
+        org(6, NETWORK, 'deep-6'),
+        org(7, NETWORK, 'deep-7'),
+        org(8, NETWORK, 'deep-8'),
+        org(9, NETWORK, 'deep-9'),
+        org(deepGroupId, NETWORK, 'deep-group', null, true),
+        org(deepPracticeId, AUD_PRACTICE, 'deep-practice'),
+        org(40, SUPPORT_SERVICE, 'deep-support'),
+        org(pastSupportId, AUD_PRACTICE, 'past-support'),
+        org(secondRootId, AUD_PRACTICE, 'second-root'),
+        org(31, AUD_PRACTICE, 'not-sourced'),
+      ],
+      [
+        rel(1, 4, 5, STAKEHOLDER),
+        rel(2, 5, 6, HOLDING),
+        rel(3, 6, 7, HOLDING),
+        rel(4, 7, 8, HOLDING),
+        rel(5, 8, 9, HOLDING),
+        rel(6, 9, deepGroupId, HOLDING),
+        rel(7, deepGroupId, deepPracticeId, PORTFOLIO),
+        rel(8, deepGroupId, 40, HOLDING),
+        rel(9, 40, pastSupportId, PORTFOLIO),
+        rel(10, 4, secondRootId, STAKEHOLDER),
+        rel(11, 5, 31, STAKEHOLDER),
+      ],
+    )
+    const tree = await deep.service.authorizedFinancialTree(4)
+    expect(tree.orgIds).toEqual([deepPracticeId, secondRootId])
+    expect(tree.parentByPracticeId.get(deepPracticeId)).toBe(deepGroupId)
+    expect(tree.orgIds).not.toContain(pastSupportId)
+    expect(tree.orgIds).not.toContain(31)
+    expect(new Set(tree.orgIds).size).toBe(tree.orgIds.length)
+
+    const retiredLink = rollup(
+      [org(6, INVESTOR, 'retired-link'), org(60, AUD_PRACTICE, 'unlinked')],
+      [rel(1, 6, 60, STAKEHOLDER, RETIRED)],
+    )
+    await expect(retiredLink.service.resolvePracticeOrgs(6)).resolves.toEqual({
+      orgIds: [],
+      orgSlugs: [],
+    })
+    const retiredPractice = rollup(
+      [org(7, INVESTOR, 'retired-practice-source'), org(70, AUD_PRACTICE, 'retired', RETIRED)],
+      [rel(1, 7, 70, STAKEHOLDER)],
+    )
+    await expect(retiredPractice.service.resolvePracticeOrgs(7)).resolves.toEqual({
+      orgIds: [],
+      orgSlugs: [],
+    })
+    const retiredSource = rollup(
+      [org(8, INVESTOR, 'retired-source', RETIRED), org(80, AUD_PRACTICE, 'still-there')],
+      [rel(1, 8, 80, STAKEHOLDER)],
+    )
+    await expect(retiredSource.service.resolvePracticeOrgs(8)).resolves.toEqual({
       orgIds: [],
       orgSlugs: [],
     })
@@ -343,6 +524,6 @@ describe('VcpOrgRollupService', () => {
       orgIds: [10, 11],
       orgSlugs: ['left', 'right'],
     })
-    expect(calls).toEqual({ orgFind: 0, orgFindOne: 4, relFind: 2 })
+    expect(calls).toEqual({ orgFind: 0, orgFindOne: 4, relFind: 3 })
   })
 })

@@ -31,6 +31,7 @@ const getWorklist = vi.fn()
 const getLedger = vi.fn()
 const getOpportunityVisits = vi.fn()
 const resolvePracticeOrgs = vi.fn()
+const authorizedFinancialTree = vi.fn()
 
 function grant(keys: string[]) {
   const decisions: Record<string, { granted: boolean; visible: boolean }> = {}
@@ -67,7 +68,7 @@ function mount(principal: Principal | undefined, dataSource: DataSource = {} as 
         getLedger,
         getOpportunityVisits,
       } as unknown as FinancialMonthToDateService,
-      rollupService: { resolvePracticeOrgs } as never,
+      rollupService: { resolvePracticeOrgs, authorizedFinancialTree } as never,
     },
   )
   const practice = requireFeature(ds, 'financial.dashboard.practice')
@@ -126,7 +127,6 @@ function mount(principal: Principal | undefined, dataSource: DataSource = {} as 
       next()
     },
     portfolio,
-    phi,
     c.getWorklist,
   )
   app.get(
@@ -146,7 +146,6 @@ function mount(principal: Principal | undefined, dataSource: DataSource = {} as 
       next()
     },
     portfolio,
-    phi,
     c.getLedger,
   )
   app.get(
@@ -166,7 +165,6 @@ function mount(principal: Principal | undefined, dataSource: DataSource = {} as 
       next()
     },
     portfolio,
-    phi,
     c.getOpportunityVisits,
   )
   return app
@@ -190,6 +188,15 @@ describe('financial dashboard routes', () => {
       .mockReset()
       .mockResolvedValue({ items: [], page: 1, pageSize: 25, total: 0 })
     resolvePracticeOrgs.mockReset().mockResolvedValue({ orgIds: [1], orgSlugs: ['a'] })
+    authorizedFinancialTree.mockReset().mockResolvedValue({
+      orgIds: [1],
+      orgSlugs: ['a'],
+      switchTargetIds: [1],
+      parentByPracticeId: new Map(),
+      nodesByOrgId: new Map([
+        [1, { orgId: 1, canAccessPhi: true, accessLevel: 'full', practiceGroupParentId: null }],
+      ]),
+    })
     auditLog = []
   })
 
@@ -694,5 +701,48 @@ describe('financial dashboard routes', () => {
     const details = (auditLog[0] as { details: Record<string, unknown> }).details
     expect(JSON.stringify(details)).not.toMatch(/patient/i)
     expect(JSON.stringify(details)).not.toMatch(/amount/i)
+  })
+
+  it('audits PHI_ACCESS_DENIED on a portfolio patient route when the path is not stakeholder', async () => {
+    grant(['financial.dashboard.portfolio'])
+    const app = mount(
+      testPrincipal({ userId: 1, orgId: 1, effectiveOrgId: 1, canAccessPhi: false }),
+    )
+    const res = await request(app).get('/api/financial/portfolio/worklist?kind=undelivered-devices')
+    expect(res.status).toBe(403)
+    expect((res.body as { type?: string }).type).toBe(PROBLEM_TYPES.phiRestrictedContext)
+    expect(getWorklist).not.toHaveBeenCalled()
+    expect(auditLog).toEqual([expect.objectContaining({ action: 'PHI_ACCESS_DENIED' })])
+  })
+
+  it('does not audit a stakeholder-reached portfolio patient route', async () => {
+    grant(['financial.dashboard.portfolio'])
+    authorizedFinancialTree.mockResolvedValue({
+      orgIds: [20],
+      orgSlugs: ['held'],
+      switchTargetIds: [1, 20],
+      parentByPracticeId: new Map(),
+      nodesByOrgId: new Map([
+        [20, { orgId: 20, canAccessPhi: false, accessLevel: 'read', practiceGroupParentId: null }],
+      ]),
+    })
+    resolvePracticeOrgs.mockResolvedValue({ orgIds: [20], orgSlugs: ['held'] })
+    const ds = {
+      getRepository: (entity: unknown) => {
+        if (entity === Org) return { findOne: async () => ({ id: 20, slug: 'held' }) }
+        return { findOne: async () => null, find: async () => [] }
+      },
+    } as unknown as DataSource
+    const app = mount(
+      testPrincipal({ userId: 1, orgId: 1, effectiveOrgId: 1, canAccessPhi: false }),
+      ds,
+    )
+    const res = await request(app).get(
+      '/api/financial/portfolio/worklist?kind=undelivered-devices&practiceSlug=held',
+    )
+    expect(res.status).toBe(403)
+    expect((res.body as { type?: string }).type).toBe(PROBLEM_TYPES.phiRestrictedContext)
+    expect(getWorklist).not.toHaveBeenCalled()
+    expect(auditLog).toEqual([])
   })
 })

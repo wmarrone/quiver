@@ -185,7 +185,7 @@ async function collectSupportServiceCoverage(
   return [...coverageById.values()]
 }
 
-async function findActivePortfolioHoldingEdges(
+export async function findActivePortfolioHoldingEdges(
   db: Db,
   sourceOrgId: number,
 ): Promise<OrgRelationship[]> {
@@ -197,20 +197,40 @@ async function findActivePortfolioHoldingEdges(
   })
 }
 
+export type CollectDownwardHooks = {
+  /**
+   * Numeric cap. `null` walks until the network-type continuation stops.
+   * Omitted means {@link ORG_NETWORK_MAX_DEPTH}. IWMS callers omit it.
+   */
+  maxDepth?: number | null
+  /** Nearest practice-group ancestor of the start org, or null. */
+  initialGroupParentId?: number | null
+  onPractice?: (org: Org, info: { groupParentId: number | null; edge: OrgRelationship }) => void
+  onNetwork?: (org: Org, info: { groupParentId: number | null; edge: OrgRelationship }) => void
+}
+
 export async function collectDownwardPractices(
   db: Db,
   startOrgId: number,
   startDepth: number,
+  hooks?: CollectDownwardHooks,
 ): Promise<OpsScopeOrg[]> {
   const orgRepo = db.getRepository(Org)
-
+  const maxDepth =
+    hooks == null || hooks.maxDepth === undefined ? ORG_NETWORK_MAX_DEPTH : hooks.maxDepth
   const visited = new Set<number>([startOrgId])
-  const queue: Array<{ orgId: number; depth: number }> = [{ orgId: startOrgId, depth: startDepth }]
+  const queue: Array<{ orgId: number; depth: number; groupParentId: number | null }> = [
+    {
+      orgId: startOrgId,
+      depth: startDepth,
+      groupParentId: hooks?.initialGroupParentId ?? null,
+    },
+  ]
   const practicesById = new Map<number, OpsScopeOrg>()
 
   while (queue.length > 0) {
-    const { orgId, depth } = queue.shift()!
-    if (depth >= ORG_NETWORK_MAX_DEPTH) {
+    const { orgId, depth, groupParentId } = queue.shift()!
+    if (maxDepth != null && depth >= maxDepth) {
       continue
     }
 
@@ -219,6 +239,15 @@ export async function collectDownwardPractices(
     for (const edge of edges) {
       const nextId = edge.targetOrgId
       if (visited.has(nextId)) {
+        const again = await orgRepo.findOne({
+          where: { id: nextId, deactivatedAt: IsNull() },
+        })
+        if (again != null && isPracticeOrgTypeCode(again.type)) {
+          hooks?.onPractice?.(again, { groupParentId, edge })
+        } else if (again != null && again.type === NETWORK_ORG_TYPE) {
+          const nextGroup = again.isPracticeGroup === true ? again.id : groupParentId
+          hooks?.onNetwork?.(again, { groupParentId: nextGroup, edge })
+        }
         continue
       }
       visited.add(nextId)
@@ -232,13 +261,16 @@ export async function collectDownwardPractices(
 
       if (isPracticeOrgTypeCode(next.type)) {
         practicesById.set(next.id, toOpsScopeOrg(next))
-        // Practices are leaves for IWMS portfolio purposes; do not traverse further.
+        hooks?.onPractice?.(next, { groupParentId, edge })
+        // Practices are leaves. Do not traverse further.
         continue
       }
 
-      // Holding into another network: continue BFS.
+      // Continue only through a network. A support-service org is not expanded.
       if (next.type === NETWORK_ORG_TYPE) {
-        queue.push({ orgId: next.id, depth: depth + 1 })
+        const nextGroup = next.isPracticeGroup === true ? next.id : groupParentId
+        hooks?.onNetwork?.(next, { groupParentId: nextGroup, edge })
+        queue.push({ orgId: next.id, depth: depth + 1, groupParentId: nextGroup })
       }
     }
   }

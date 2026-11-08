@@ -9,6 +9,7 @@ import {
 } from '@quiver/types'
 import { VCP_AUDIT_ACTIONS, VCP_AUDIT_RESOURCE_TYPES } from '../audit/vcpAuditActions'
 import { PROBLEM_TYPES, sendProblem } from '../middleware/problemJson'
+import { assertOperationalWriteAllowed } from '../services/authz/investorOriginWrite'
 import { assertUnrestrictedNonclinical } from '../services/authz/resolveNonclinicalScope'
 import {
   createVcpPlanService,
@@ -281,6 +282,7 @@ export function createVcpPlanController(dataSource: DataSource): {
     create: async (req: Request, res: Response) => {
       const p = req.principal
       if (p == null) return
+      if (!assertOperationalWriteAllowed(p, res)) return
       if (!(await assertUnrestrictedNonclinical(p.nonclinicalScope, res, { req, principal: p }))) {
         return
       }
@@ -314,6 +316,7 @@ export function createVcpPlanController(dataSource: DataSource): {
     patch: async (req: Request, res: Response) => {
       const p = req.principal
       if (p == null) return
+      if (!assertOperationalWriteAllowed(p, res)) return
       if (!(await assertUnrestrictedNonclinical(p.nonclinicalScope, res, { req, principal: p }))) {
         return
       }
@@ -523,6 +526,7 @@ export function createVcpPlanController(dataSource: DataSource): {
     fromBreakout: async (req: Request, res: Response) => {
       const p = req.principal
       if (p == null) return
+      if (!assertOperationalWriteAllowed(p, res)) return
       if (!(await assertUnrestrictedNonclinical(p.nonclinicalScope, res, { req, principal: p }))) {
         return
       }
@@ -541,6 +545,7 @@ export function createVcpPlanController(dataSource: DataSource): {
     refreshFromActuals: async (req: Request, res: Response) => {
       const p = req.principal
       if (p == null) return
+      if (!assertOperationalWriteAllowed(p, res)) return
       if (!(await assertUnrestrictedNonclinical(p.nonclinicalScope, res, { req, principal: p }))) {
         return
       }

@@ -433,7 +433,7 @@ describe('VcpPlanService createFromBreakout', () => {
     ).toBe(true)
   })
 
-  it('binds a Support Service client practice without a full CrossOrg grant', async () => {
+  it('saves a support-service client that operational scope still contains', async () => {
     const ssId = 8
     const practiceId = 42
     vi.mocked(resolveOpsScopeOrgIds).mockResolvedValue([ssId, practiceId])
