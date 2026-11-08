@@ -95,8 +95,9 @@ function residualExistingSeenRate(
 export function hydrateArchimedesFromPlannerActuals(
   actuals: VcpPlannerActualsResponse,
   defaults: ArchimedesInputs,
+  monthsOverride?: number,
 ): ArchimedesHydrationResult {
-  const months = monthsForHorizon(actuals.horizon)
+  const months = monthsOverride ?? monthsForHorizon(actuals.horizon)
   const out: ArchimedesInputs = { ...defaults }
   const pulledKeys: ArchimedesPulledKey[] = []
 

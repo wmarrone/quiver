@@ -1,5 +1,7 @@
 import { Router, type RequestHandler } from 'express'
 import type { DataSource } from 'typeorm'
+import { DEFINITIONS_FEATURE_KEYS } from '@quiver/types'
+import { createKpiHistoryController } from '../controllers/kpiHistoryController'
 import { createVcpPlanController } from '../controllers/vcpPlanController'
 import { createVcpPlannerController } from '../controllers/vcpPlannerController'
 import { requireAnyFeature, requireFeature } from '../services/authz/featureGuards'
@@ -49,6 +51,11 @@ export function createVcpRouter(dataSource: DataSource): ReturnType<typeof Route
   r.delete('/plans/:slug/revisions/draft', plansGuard, operationalWrite, plans.discardDraftRevision)
   r.post('/plans/:slug/revisions/publish', plansGuard, operationalWrite, plans.publishRevision)
   r.get('/plans/:slug/revisions/:n', plansGuard, plans.getRevision)
+
+  const historyGuard = requireAnyFeature(dataSource, DEFINITIONS_FEATURE_KEYS)
+  const history = createKpiHistoryController(dataSource)
+  r.get('/kpi-history/scopes', historyGuard, history.getScopes)
+  r.get('/kpi-history', historyGuard, history.getHistory)
 
   return r
 }

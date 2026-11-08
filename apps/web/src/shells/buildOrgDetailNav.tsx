@@ -221,6 +221,18 @@ export function buildOrgDetailNav(opts: BuildOrgDetailNavOptions): NavGroup[] {
         icon: <ClipboardList className="size-4" />,
       })
     }
+    if (
+      canAccessFeature(ac, 'vcp.planner') ||
+      canAccessFeature(ac, 'vcp.calculator') ||
+      canAccessFeature(ac, 'financial.dashboard.practice') ||
+      canAccessFeature(ac, 'financial.dashboard.portfolio')
+    ) {
+      analyticsItems.push({
+        title: 'KPI history',
+        url: `${base}/kpi-history`,
+        icon: <ClipboardList className="size-4" />,
+      })
+    }
     if (analyticsItems.length > 0) {
       groups.push({ label: 'Analytics', surface: 'org-context', items: analyticsItems })
     }

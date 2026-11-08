@@ -4,34 +4,34 @@ overview: "Build the monthly KPI history table for QVR-111: store one row per lo
 todos:
   - id: prereq-qvr116
     content: "Step 0: financialTreeForViewer is already in the tree. Run vcpOrgRollupService.test.ts and practiceRollupScope.test.ts, then a green API integration job including forecast.test.ts and opportunityVisits.test.ts. Do not edit those two files from KPI history. Then confirm the retention audit, the viewer-slice return shape, and the assemble/Archimedes month divisors cited below"
-    status: pending
+    status: completed
   - id: definitions-groups
     content: Add packages/definitions kpiHistoryGroups (domain, class, YoY direction, poolingRule with a machine kind) with a 57-KPI coverage test
-    status: pending
+    status: completed
   - id: storage
     content: Migration, entity, and sanitize map for rpt_org_location_monthly_kpi_snapshot (upsert-only, sentinel location ids, flat primitives, activeDatabasePracticeDistinct on -1 rows only)
-    status: pending
+    status: completed
   - id: evaluator
     content: One pure pool module (field-wise sum, like mergePrimitives) and one pure evaluateMonthlyKpis module that every scope uses on read, with a months argument to the Archimedes hydrator instead of a new horizon, and a residual re-solve at pooled scopes
-    status: pending
+    status: completed
   - id: scope-service
     content: Framework-free kpiHistoryScopeService (no Express types, typed errors) that calls financialTreeForViewer(homeOrgId, effectiveOrgId) once, keeps orgIds and parentByPracticeId, and serves the scope-options read for the UI and QVR-115
-    status: pending
+    status: completed
   - id: writer
     content: "Guarded monthly writer called once from runGuardedCohortRecompute into a dedicated module: one backfill rule (active locations only), window widened only where first resolved (precomputeOrgCohorts, resolveRecomputeMonths at enqueue; never in the queued handler) so the audited range equals the written range, a row for every month from target through to, gather set = active plus stored-row locations, org-wide cohort/hours widen, newest-first chunked first backfill, practice slice -1 recomputed from stored location rows in the same fence (plus the write-time distinct active-database count), audit of cohort/hours writers for age-based deletes, metrics-layer SQL, no deletes; window also widens to the oldest stale-version row (R10-3)"
-    status: pending
+    status: completed
   - id: reader-api
     content: GET /api/vcp/kpi-history and the scope-options read, with Zod scope (incl. unattributed and grantedLocations handles), the dashboard's access path, endMonth/includeCurrentMonth rules, pooling from stored -1 rows, per-cell nullReason, service-computed YoY, per-KPI notes, earliestMonth, includedPracticeCount, flat breakdown list, bounded live-queue overlay with a strict cents parser, and api-client methods
-    status: pending
+    status: completed
   - id: ui
     content: KPI history page, scope selector fed by the server options read, null-reason notes on blank cells, Financial and org Analytics nav, loading/empty/error, nav tests in lockstep, and the AC-H2 component test
-    status: pending
+    status: completed
   - id: alignment-notice
     content: kpiAlignmentNotice runtime helper in @quiver/definitions (reaches moved out of the test), UI marker with the full NOT_YET_REFLECTED sentence, AC-D1 tests
-    status: pending
+    status: completed
   - id: docs-tests
     content: Architecture and operations docs, pnpm updocs, and AC1–AC11, AC-H1–H3 and AC-D1–D3 tests (including the sibling-region and shared-support-org exclusion fixture)
-    status: pending
+    status: completed
 isProject: false
 ---
 

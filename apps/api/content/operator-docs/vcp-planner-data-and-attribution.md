@@ -16,7 +16,7 @@ Every VCP Planner metric is measured at a **location, per calendar month**.
 
 **Location tags** (overlapping labels such as region or market) may scope a planner actuals read as a filter, but they are **not** a reconciling rung on this ladder: tag totals must never be presented as parts that sum to the practice. Tags are also **not** a plan-unit binding target (see [Operating units, tags, and plan bindings](#operating-units-tags-and-plan-bindings)).
 
-The planner can show practice-, operating-unit-, location-, or tag-scoped actuals; underneath, the base unit of measurement remains location + month so those views compose without changing the math.
+The planner can show practice-, operating-unit-, location-, or tag-scoped actuals; underneath, the base unit of measurement remains location + month so those views compose without changing the math. Stored monthly history of those KPIs is [KPI history](./kpi-history-architecture.md). It uses the same viewer tree and does not replace this page.
 
 ---
 

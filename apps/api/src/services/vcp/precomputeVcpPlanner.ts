@@ -2,6 +2,7 @@ import { type DataSource } from 'typeorm'
 import { generateSlug, isPracticeOrgTypeCode } from '@quiver/types'
 import { getCommitSha, getEnvName } from '../../config/env'
 import { Org } from '../../entities/Org'
+import { resolveKpiHistoryWindow } from '../kpiHistory/kpiHistoryWindow'
 import { nightlyCohortSystemActor, systemAuditIdentity } from '../rpt/cohortRecomputeAudit'
 import { resolveCohortDefinitionVersions } from '../rpt/resolveCohortDefinitionVersions'
 import {
@@ -301,12 +302,17 @@ export async function precomputeAllOrgs(
         })
       }
       throwIfLost()
-      const hoursCells = await precomputeOrgHours(hours, org.id, months, dryRun, throwIfLost)
+      const widened = dryRun
+        ? { from, widened: false }
+        : await resolveKpiHistoryWindow(dataSource, org.id, from, to)
+      const orgFrom = widened.from
+      const orgMonths = orgFrom === from ? months : enumerateCalendarMonths(orgFrom, to)
+      const hoursCells = await precomputeOrgHours(hours, org.id, orgMonths, dryRun, throwIfLost)
       throwIfLost()
       const cohort = await precomputeOrgCohorts(
         dataSource,
         org.id,
-        from,
+        orgFrom,
         to,
         dryRun,
         throwIfLost,

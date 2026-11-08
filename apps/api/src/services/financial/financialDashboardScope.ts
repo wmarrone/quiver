@@ -20,6 +20,35 @@ export type FinancialResolvedScope =
   | { ok: true; locationIds?: number[]; focusOrgId?: number }
   | { ok: false }
 
+export async function findOperatingUnitInRollup(
+  dataSource: DataSource,
+  input: {
+    slug: string
+    practiceOrgIds: readonly number[]
+    effectiveOrgId: number
+    /** Dashboard keeps this. KPI history passes false so a group-owned unit is not a scope. */
+    groupOwnedFallback?: boolean
+  },
+): Promise<OperatingUnit | null> {
+  const onPractices = await dataSource.getRepository(OperatingUnit).findOne({
+    where: {
+      slug: input.slug,
+      orgId: In([...input.practiceOrgIds]),
+      deactivatedAt: IsNull(),
+    },
+  })
+  if (onPractices != null) return onPractices
+  if (input.groupOwnedFallback === false) return null
+  const effectiveOrg = await dataSource.getRepository(Org).findOne({
+    where: { id: input.effectiveOrgId, deactivatedAt: IsNull() },
+    select: ['id', 'isPracticeGroup'],
+  })
+  if (effectiveOrg?.isPracticeGroup !== true) return null
+  return dataSource.getRepository(OperatingUnit).findOne({
+    where: { slug: input.slug, orgId: effectiveOrg.id, deactivatedAt: IsNull() },
+  })
+}
+
 /**
  * Same mutually exclusive location / operating-unit / tag / practice params as
  * VCP planner actuals, including the business-surface prune of nonclinical unit grants.
@@ -153,28 +182,11 @@ export async function resolveFinancialDashboardScope(args: {
     }
 
     if (operatingUnitSlug != null) {
-      let unit = await dataSource.getRepository(OperatingUnit).findOne({
-        where: {
-          slug: operatingUnitSlug,
-          orgId: In(rollup.orgIds),
-          deactivatedAt: IsNull(),
-        },
+      const unit = await findOperatingUnitInRollup(dataSource, {
+        slug: operatingUnitSlug,
+        practiceOrgIds: rollup.orgIds,
+        effectiveOrgId,
       })
-      if (unit == null) {
-        const effectiveOrg = await dataSource.getRepository(Org).findOne({
-          where: { id: effectiveOrgId, deactivatedAt: IsNull() },
-          select: ['id', 'isPracticeGroup'],
-        })
-        if (effectiveOrg?.isPracticeGroup === true) {
-          unit = await dataSource.getRepository(OperatingUnit).findOne({
-            where: {
-              slug: operatingUnitSlug,
-              orgId: effectiveOrg.id,
-              deactivatedAt: IsNull(),
-            },
-          })
-        }
-      }
       if (unit == null) {
         sendProblem(
           res,
@@ -300,4 +312,44 @@ export async function resolveFinancialDashboardScope(args: {
   }
 
   return { ok: true, locationIds, focusOrgId }
+}
+
+/**
+ * Practice-group and organization membership for a tree the caller already loaded.
+ * The dashboard routes do not pass these kinds. KPI history does, with the one
+ * viewer tree, so this is not a second walk.
+ */
+export function resolveSharedRollupScope(input: {
+  kind: 'practiceGroup' | 'organization'
+  slug?: string
+  effectiveOrg: { id: number; slug: string; name: string } | null
+  practiceIds: readonly number[]
+  parentByPracticeId: ReadonlyMap<number, number | null>
+  group?: { id: number; slug: string; name: string }
+}):
+  | { ok: true; practiceIds: number[]; slug: string; label: string }
+  | { ok: false; code: 'not_found' | 'bad_request' } {
+  if (input.kind === 'organization') {
+    if (input.effectiveOrg == null) return { ok: false, code: 'not_found' }
+    if (input.slug != null && input.slug !== input.effectiveOrg.slug) {
+      return { ok: false, code: 'not_found' }
+    }
+    return {
+      ok: true,
+      practiceIds: [...input.practiceIds],
+      slug: input.effectiveOrg.slug,
+      label: input.effectiveOrg.name,
+    }
+  }
+  if (input.slug == null) return { ok: false, code: 'bad_request' }
+  if (input.group == null || input.group.slug !== input.slug)
+    return { ok: false, code: 'not_found' }
+  return {
+    ok: true,
+    practiceIds: input.practiceIds.filter(
+      (id) => input.parentByPracticeId.get(id) === input.group?.id,
+    ),
+    slug: input.group.slug,
+    label: input.group.name,
+  }
 }

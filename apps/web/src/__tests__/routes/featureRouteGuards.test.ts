@@ -14,6 +14,14 @@ function featuresFromOpenTag(openTag: string): string[] | null {
   if (any?.[1] != null) {
     return [...any[1].matchAll(/['"]([^'"]+)['"]/g)].map((m) => m[1])
   }
+  if (openTag.includes('features={DEFINITIONS_FEATURE_KEYS}')) {
+    return [
+      'vcp.calculator',
+      'vcp.planner',
+      'financial.dashboard.practice',
+      'financial.dashboard.portfolio',
+    ]
+  }
   return null
 }
 
@@ -147,6 +155,24 @@ const ROUTE_FEATURE_GUARDS: Array<{ path: string; features: FeatureKey[] }> = [
   },
   { path: '/marketing/lists', features: ['marketing.support_lists'] },
   { path: '/marketing/lists/:slug', features: ['marketing.support_lists'] },
+  {
+    path: '/kpi-history',
+    features: [
+      'vcp.calculator',
+      'vcp.planner',
+      'financial.dashboard.practice',
+      'financial.dashboard.portfolio',
+    ],
+  },
+  {
+    path: 'kpi-history',
+    features: [
+      'vcp.calculator',
+      'vcp.planner',
+      'financial.dashboard.practice',
+      'financial.dashboard.portfolio',
+    ],
+  },
 ]
 
 describe('App.tsx feature route guards', () => {

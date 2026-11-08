@@ -84,6 +84,7 @@ import VcpCalculatorRoute from '@/routes/vcp/index'
 import VcpPlannerRoute from '@/routes/vcp/planner'
 import VcpPlansRoute from '@/routes/vcp/plans'
 import DefinitionsRoute from '@/routes/definitions'
+import KpiHistoryRoute from '@/routes/kpi-history'
 import VcpPlanDetailRoute from '@/routes/vcp/plan-detail'
 import BullseyeRoute from '@/routes/bullseye/index'
 import BullseyeSimulatorRoute from '@/routes/bullseye/simulator'
@@ -143,6 +144,7 @@ export default function App() {
                 </Route>
                 <Route element={<RequireAnyFeatureLayout features={DEFINITIONS_FEATURE_KEYS} />}>
                   <Route path="/definitions" element={<DefinitionsRoute />} />
+                  <Route path="/kpi-history" element={<KpiHistoryRoute />} />
                 </Route>
                 <Route
                   element={<RequireAnyFeatureLayout features={['vcp.calculator', 'vcp.planner']} />}
@@ -444,6 +446,11 @@ export default function App() {
                       <Route element={<RequireFeatureLayout feature="bullseye.viewer" />}>
                         <Route path="bullseye" element={<BullseyeRoute />} />
                       </Route>
+                    </Route>
+                    <Route
+                      element={<RequireAnyFeatureLayout features={DEFINITIONS_FEATURE_KEYS} />}
+                    >
+                      <Route path="kpi-history" element={<KpiHistoryRoute />} />
                     </Route>
                     <Route element={<RequireFeatureLayout feature="vcp.planner" />}>
                       <Route path="vcp/planner" element={<VcpPlannerRoute />} />

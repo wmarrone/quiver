@@ -2,7 +2,7 @@
 
 Audience: operators and developers implementing the practice and portfolio financial dashboards. This page is the live contract for metric definitions, date bases, delivered classification, and guards.
 
-Related: [Financial month-to-date — operations](./financial-month-to-date-operations.md) (plain-language meanings and worklists). Location rollup and scoped access are the same axis as [VCP Planner — data sources and attribution](./vcp-planner-data-and-attribution.md); the two pages do not dollar-tie-out.
+Related: [Financial month-to-date — operations](./financial-month-to-date-operations.md) (plain-language meanings and worklists). Location rollup and scoped access are the same axis as [VCP Planner — data sources and attribution](./vcp-planner-data-and-attribution.md); the two pages do not dollar-tie-out. Monthly history of the same KPIs is [KPI history](./kpi-history-architecture.md).
 
 ---
 

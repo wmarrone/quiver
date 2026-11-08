@@ -269,7 +269,8 @@ function sliceFinancialTree(
   const orgIds = tree.orgIds.filter((id) => keep.has(id))
   const parents = new Map<number, number | null>()
   for (const [practiceId, parentId] of tree.parentByPracticeId) {
-    if (keep.has(practiceId)) parents.set(practiceId, parentId)
+    if (!keep.has(practiceId)) continue
+    parents.set(practiceId, parentId != null && keep.has(parentId) ? parentId : null)
   }
   const nodes = new Map<number, FinancialTreeNode>()
   const children = new Map<number, readonly number[]>()

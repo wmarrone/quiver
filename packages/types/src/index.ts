@@ -319,6 +319,26 @@ export {
   type ListDefinitionsInput,
 } from './assistantGrant.js'
 export {
+  kpiCell,
+  kpiHistoryQuery,
+  kpiHistoryResponse,
+  kpiHistoryScope,
+  kpiHistoryScopeKind,
+  kpiHistoryScopeOption,
+  kpiHistoryScopesResponse,
+  kpiNote,
+  kpiNullReason,
+  kpiYoy,
+  type KpiCell,
+  type KpiHistoryQuery,
+  type KpiHistoryResponse,
+  type KpiNote,
+  type KpiHistoryScope,
+  type KpiHistoryScopeOption,
+  type KpiHistoryScopesResponse,
+  type KpiNullReason,
+} from './api/kpiHistory.js'
+export {
   CHANNEL_AXES,
   DEFINITIONS_FEATURE_KEYS,
   DEFINITION_KINDS,

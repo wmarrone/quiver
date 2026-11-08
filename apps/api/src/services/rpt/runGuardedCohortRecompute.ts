@@ -24,6 +24,7 @@ import {
   type CohortRunDetails,
 } from './cohortRecomputeAudit'
 import { patientCohortComputationVersion } from './patientCohortComputationVersion'
+import { writeMonthlyKpiHistory } from '../kpiHistory/writeMonthlyKpiHistory'
 import { writeOrgPlannerMetricSnapshot } from '../vcp/vcpPlannerMetricSnapshot'
 import {
   CohortMonthsStoppedError,
@@ -292,6 +293,18 @@ export async function runGuardedCohortRecompute(
         throwIfStopped,
         { holder },
       )
+      const historyFrom = parseCalendarMonth(input.from)
+      const historyTo = parseCalendarMonth(input.to)
+      if (historyFrom != null && historyTo != null) {
+        snapshotRows += await writeMonthlyKpiHistory(
+          input.dataSource,
+          input.orgId,
+          historyFrom,
+          historyTo,
+          holder,
+          throwIfStopped,
+        )
+      }
     } catch (err) {
       if (err instanceof LostOrgIngestLeaseError) {
         await writeCompletionRetry(

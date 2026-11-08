@@ -200,6 +200,18 @@ export const OPERATOR_DOCS_MANIFEST: readonly OperatorDocManifestEntry[] = [
     group: 'operations',
   },
   {
+    slug: 'kpi-history-architecture',
+    title: 'KPI history',
+    sourceFile: 'kpi-history-architecture.md',
+    group: 'operations',
+  },
+  {
+    slug: 'kpi-history-operations',
+    title: 'KPI history — operations',
+    sourceFile: 'kpi-history-operations.md',
+    group: 'operations',
+  },
+  {
     slug: 'financial-month-to-date-architecture',
     title: 'Financial month-to-date — architecture',
     sourceFile: 'financial-month-to-date-architecture.md',

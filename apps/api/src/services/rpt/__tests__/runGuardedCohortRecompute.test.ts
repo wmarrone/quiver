@@ -21,6 +21,7 @@ const mocks = vi.hoisted(() => ({
   skip: vi.fn(),
   recompute: vi.fn(),
   snapshot: vi.fn(),
+  history: vi.fn(),
 }))
 
 vi.mock('../cohortRecomputeLock', async () => {
@@ -41,6 +42,10 @@ vi.mock('../cohortRecomputeAudit', () => ({
 
 vi.mock('../../vcp/vcpPlannerMetricSnapshot', () => ({
   writeOrgPlannerMetricSnapshot: mocks.snapshot,
+}))
+
+vi.mock('../../kpiHistory/writeMonthlyKpiHistory', () => ({
+  writeMonthlyKpiHistory: mocks.history,
 }))
 
 vi.mock('../rptPatientCohortsService', async () => {
@@ -90,6 +95,7 @@ describe('runGuardedCohortRecompute', () => {
     mocks.skip.mockResolvedValue(undefined)
     mocks.recompute.mockResolvedValue(counts)
     mocks.snapshot.mockResolvedValue(2)
+    mocks.history.mockResolvedValue(0)
     setCohortRecomputeClockForTests(() => new Date('2026-06-01T12:00:00.000Z'))
     setCohortRenewSchedulerForTests(() => () => {})
   })

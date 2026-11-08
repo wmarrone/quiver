@@ -26,3 +26,15 @@ describe('planner snapshot writer', () => {
     ])
   })
 })
+
+describe('monthly KPI history writer', () => {
+  it('is called only from the guarded cohort recompute', () => {
+    const hits = files(src).filter((file) => {
+      if (file.endsWith('writeMonthlyKpiHistory.ts')) return false
+      return readFileSync(file, 'utf8').includes('writeMonthlyKpiHistory(')
+    })
+    expect(hits.map((file) => relative(src, file))).toEqual([
+      join('services', 'rpt', 'runGuardedCohortRecompute.ts'),
+    ])
+  })
+})

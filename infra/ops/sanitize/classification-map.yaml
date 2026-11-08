@@ -530,6 +530,25 @@ key_remap:
     semantic_role: quiver_surrogate
     identifies: staff_user
     notes: Safe-table key remap.
+  - table: rpt_org_location_monthly_kpi_snapshot
+    column: id
+    remap_format: surrogate_int
+    semantic_role: quiver_surrogate
+    identifies: none
+    notes: Safe-table key remap.
+  - table: rpt_org_location_monthly_kpi_snapshot
+    column: location_id
+    remap_format: sentinel_location
+    semantic_role: quiver_surrogate
+    identifies: location
+    notes: Practice slice is -1, unattributed is 0, a location is positive. Same sentinel as the planner snapshot.
+  - table: rpt_org_location_monthly_kpi_snapshot
+    column: org_id
+    remap_format: surrogate_int
+    remap_domain: org
+    semantic_role: quiver_surrogate
+    identifies: organization
+    notes: Safe-table key remap.
   - table: rpt_org_monthly_cohort_materialized
     column: id
     remap_format: surrogate_int
@@ -6996,6 +7015,25 @@ entries:
     semantic_role: operational_metadata
     identifies: none
     notes: Table class safe.
+  - table: rpt_org_location_monthly_kpi_snapshot
+    class: safe
+    action: keep
+    semantic_role: operational_metadata
+    identifies: none
+    notes: Table class safe. Counts and cents only. No patient ids.
+  - table: rpt_org_location_monthly_kpi_snapshot
+    column: primitives
+    action: keep
+    semantic_role: operational_metadata
+    identifies: none
+    notes: Flat month counts and cents.
+  - table: rpt_org_location_monthly_kpi_snapshot
+    path: primitives
+    action: keep
+    semantic_role: operational_metadata
+    identifies: none
+    notes: Closed numeric object. activeDatabasePracticeDistinct is a count.
+    shape: numeric_object
   - table: rpt_org_monthly_cohort_materialized
     class: safe
     action: keep

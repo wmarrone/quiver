@@ -2,6 +2,7 @@ import { readdirSync, readFileSync, statSync } from 'node:fs'
 import { join, relative, resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { DEFINITIONS, type DefinitionId } from '../catalog'
+import { reaches } from '../kpiAlignmentNotice'
 import { DELIVERED_DAY, ISSUED_AT, NOT_YET_REFLECTED, RETURNED_AT } from '../clocks'
 import { FINANCIAL_PAGE_IDS, VCP_PAGE_IDS } from '../surfaces'
 import { DEFINITION_ENTRY_KEYS, DEFINITION_OWNER } from '../schema'
@@ -237,19 +238,6 @@ describe('definition graph', () => {
     }
     for (const item of DEFINITIONS) walk(item.id)
   })
-
-  function reaches(id: string, target: string): boolean {
-    const seen = new Set<string>()
-    const stack = [id]
-    while (stack.length > 0) {
-      const current = stack.pop()
-      if (current == null || seen.has(current)) continue
-      seen.add(current)
-      if (current === target && current !== id) return true
-      stack.push(...(byId.get(current)?.inputs ?? []))
-    }
-    return false
-  }
 
   const DELIVERED_DATAPOINTS = ['datapoint.delivered-revenue', 'datapoint.haid-delivered'] as const
   const PLANNER_MONEY_AND_UNITS = [

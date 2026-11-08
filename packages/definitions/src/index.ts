@@ -49,3 +49,11 @@ export {
   type DeliveryAliases,
 } from './deliverySql.js'
 export { PRICE_CONCESSION_ADJUSTMENT_TYPES, priceConcessionTypeSql } from './priceConcession.js'
+export {
+  KPI_HISTORY_GROUPS,
+  kpiHistoryGroup,
+  type KpiHistoryGroup,
+  type KpiPoolingKind,
+} from './kpiHistoryGroups.js'
+export { kpiAlignmentNotice, kpiAlignmentNoticeIds, reaches } from './kpiAlignmentNotice.js'
+export { NOT_YET_REFLECTED } from './clocks.js'

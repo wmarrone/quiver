@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest'
 
 const financialDir = join(__dirname, '../../financial')
 const vcpDir = join(__dirname, '../../vcp')
+const kpiHistoryDir = join(__dirname, '../../kpiHistory')
 
 /**
  * Files already reviewed. A new file under financial or vcp that names a
@@ -37,10 +38,14 @@ function filesUnder(dir: string): string[] {
 }
 
 describe('services/metrics boundary', () => {
-  it('financial and vcp files do not bypass the shared invoice scope', () => {
+  it('financial, vcp, and kpi history files do not bypass the shared invoice scope', () => {
     const root = join(__dirname, '../../')
     const hits: string[] = []
-    for (const file of [...filesUnder(financialDir), ...filesUnder(vcpDir)]) {
+    for (const file of [
+      ...filesUnder(financialDir),
+      ...filesUnder(vcpDir),
+      ...filesUnder(kpiHistoryDir),
+    ]) {
       const rel = relative(root, file)
       if (ALLOW.has(rel)) continue
       const text = readFileSync(file, 'utf8')
