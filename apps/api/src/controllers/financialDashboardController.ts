@@ -52,6 +52,7 @@ export function createFinancialDashboardController(
     run: (args: {
       view: FinancialDashboardView
       catalogOrgId: number
+      homeOrgId: number
       locationIds?: number[]
       practiceSlug?: string
     }) => Promise<void>,
@@ -73,6 +74,7 @@ export function createFinancialDashboardController(
       dataSource,
       rollupService,
       effectiveOrgId: p.effectiveOrgId,
+      homeOrgId: p.orgId,
       nonclinicalScope: p.nonclinicalScope,
     })
     if (!scoped.ok) return
@@ -100,6 +102,7 @@ export function createFinancialDashboardController(
       await run({
         view,
         catalogOrgId: scoped.focusOrgId ?? p.effectiveOrgId,
+        homeOrgId: p.orgId,
         locationIds,
         practiceSlug,
       })
@@ -120,14 +123,14 @@ export function createFinancialDashboardController(
 
   return {
     getMonthToDate: async (req, res) => {
-      await withScope(req, res, async ({ view, catalogOrgId, locationIds }) => {
-        const result = await service.getMonthToDate(catalogOrgId, view, { locationIds })
+      await withScope(req, res, async ({ view, catalogOrgId, homeOrgId, locationIds }) => {
+        const result = await service.getMonthToDate(catalogOrgId, view, { locationIds, homeOrgId })
         res.json(result)
       })
     },
     getForecast: async (req, res) => {
-      await withScope(req, res, async ({ view, catalogOrgId, locationIds }) => {
-        const result = await service.getForecast(catalogOrgId, view, { locationIds })
+      await withScope(req, res, async ({ view, catalogOrgId, homeOrgId, locationIds }) => {
+        const result = await service.getForecast(catalogOrgId, view, { locationIds, homeOrgId })
         res.json(result)
       })
     },
@@ -135,7 +138,7 @@ export function createFinancialDashboardController(
       await withScope(
         req,
         res,
-        async ({ view, catalogOrgId, locationIds, practiceSlug }) => {
+        async ({ view, catalogOrgId, homeOrgId, locationIds, practiceSlug }) => {
           const p = req.principal
           if (p == null) return
           const rawKind = typeof req.query.kind === 'string' ? req.query.kind : ''
@@ -172,7 +175,7 @@ export function createFinancialDashboardController(
               pageSize: paging.value.pageSize,
               order: paging.value.order,
             },
-            { locationIds },
+            { locationIds, homeOrgId },
           )
           if (req.audit != null) {
             await req.audit.log(
@@ -200,7 +203,7 @@ export function createFinancialDashboardController(
       await withScope(
         req,
         res,
-        async ({ view, catalogOrgId, locationIds, practiceSlug }) => {
+        async ({ view, catalogOrgId, homeOrgId, locationIds, practiceSlug }) => {
           const p = req.principal
           if (p == null) return
           const rawKind = typeof req.query.kind === 'string' ? req.query.kind : ''
@@ -239,7 +242,7 @@ export function createFinancialDashboardController(
               order: paging.value.order,
               all: paging.value.all,
             },
-            { locationIds },
+            { locationIds, homeOrgId },
           )
           if (req.audit != null) {
             await req.audit.log(
@@ -267,7 +270,7 @@ export function createFinancialDashboardController(
       await withScope(
         req,
         res,
-        async ({ view, catalogOrgId, locationIds, practiceSlug }) => {
+        async ({ view, catalogOrgId, homeOrgId, locationIds, practiceSlug }) => {
           const p = req.principal
           if (p == null) return
           const paging = parseOffsetListQuery(
@@ -289,7 +292,7 @@ export function createFinancialDashboardController(
               pageSize: paging.value.pageSize,
               order: paging.value.order,
             },
-            { locationIds },
+            { locationIds, homeOrgId },
           )
           if (req.audit != null) {
             await req.audit.log(
@@ -346,9 +349,14 @@ async function gatePortfolioPatientDetail(args: {
   focusOrgId?: number
   locationIds?: number[]
 }): Promise<{ locationIds?: number[] } | null> {
-  const tree = await args.rollupService.authorizedFinancialTree(args.homeOrgId, {
-    isAdmin: args.isAdmin,
-  })
+  const tree =
+    args.effectiveOrgId === args.homeOrgId
+      ? await args.rollupService.authorizedFinancialTree(args.homeOrgId, {
+          isAdmin: args.isAdmin,
+        })
+      : await args.rollupService.financialTreeForViewer(args.homeOrgId, args.effectiveOrgId, {
+          isAdmin: args.isAdmin,
+        })
   const restricted = (orgId: number): boolean => {
     const node = tree.nodesByOrgId.get(orgId)
     return node != null && node.canAccessPhi === false

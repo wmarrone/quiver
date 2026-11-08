@@ -97,7 +97,7 @@ export function createVcpPlannerController(dataSource: DataSource): {
           locationIds = [locationId]
           scopeKind = 'location'
         } else if (operatingUnitSlug != null || tagSlug != null) {
-          const rollup = await rollupService.resolvePracticeOrgs(p.effectiveOrgId)
+          const rollup = await rollupService.resolvePracticeOrgs(p.effectiveOrgId, p.orgId)
           if (rollup.orgIds.length === 0) {
             sendProblem(
               res,
@@ -252,7 +252,7 @@ export function createVcpPlannerController(dataSource: DataSource): {
         const result = await actualsService.getActuals(
           p.effectiveOrgId,
           rawHorizon as (typeof VCP_ACTUALS_HORIZONS)[number],
-          { locationIds, scopeKind, scopeSlug },
+          { locationIds, scopeKind, scopeSlug, homeOrgId: p.orgId },
         )
         res.json(result)
       } catch (err) {

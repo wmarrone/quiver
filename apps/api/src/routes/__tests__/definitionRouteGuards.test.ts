@@ -30,12 +30,15 @@ function guardTable(): string {
   return blob
 }
 
-const GUARD_TABLE_SHA256 = '5dc9ad631ee9dbea6162a8dc27e75f5bb69f4c6b8a30bc837779eb25caf160a3'
+const GUARD_TABLE_SHA256 = '8e3079dca8c3e430c66d27be18ba91b0063b739b82880c1dd4dada7b58e6d1ad'
 
 describe('definition route guards (QVR-83 AC8)', () => {
   it('keeps the merged guard set for vcp, archimedes, financial, rpt, marketing, and cdr', () => {
     const table = guardTable()
     expect(createHash('sha256').update(table).digest('hex')).toBe(GUARD_TABLE_SHA256)
+    expect(table).toContain(
+      "vcp.ts|r.post('/plans/:slug/status', plansGuard, operationalWrite, plans.setStatus)",
+    )
     expect(table).toContain("financialDashboard.ts|r.get('/practice/forecast'")
     expect(table).not.toContain('phi, c.getForecast')
     expect(table).toContain(

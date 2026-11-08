@@ -124,7 +124,8 @@ type World = {
   stakeholderNear: Site
   stakeholderDeepGroup: Org
   stakeholderDeep: Site
-  notSourced: Org
+  stakeholderNetwork: Org
+  notSourced: Site
   deactivatedBridge: Org
   networkBehind: Site
   holdingBehind: Site
@@ -446,6 +447,15 @@ describeDb('integration: forward practice rollup scope', () => {
       .query({ kind: 'undelivered-devices' })
     expect(switched.status, JSON.stringify(switched.body)).toBe(403)
     expect(switched.body.type).toContain('phi-restricted-context')
+    for (const path of [
+      `/api/financial/portfolio/worklist?kind=undelivered-devices&locationId=${world.p.location.id}`,
+      `/api/financial/portfolio/ledger?kind=invoiced&locationId=${world.p.location.id}`,
+      `/api/financial/portfolio/opportunity-visits?locationId=${world.p.location.id}`,
+    ]) {
+      const outside = await nAgent.get(path).set('X-Org-Context', world.y.slug)
+      expect(outside.status, path).toBe(404)
+      expect(outside.body.detail).toMatch(/locationId/)
+    }
     expect((await phiAudits(world.nUser.email)).denied).toBe(before.denied)
   })
 
@@ -732,6 +742,26 @@ describeDb('integration: forward practice rollup scope', () => {
     )
   })
 
+  it('a switch does not adopt another company stakeholder target', async () => {
+    const atCompany = await stakeholderAgent
+      .get('/api/financial/portfolio/month-to-date')
+      .set('X-Org-Context', world.stakeholderNetwork.slug)
+    expect(atCompany.status, JSON.stringify(atCompany.body)).toBe(200)
+    expect(atCompany.body.totals.invoicedCents).toBe('0')
+    expect(JSON.stringify(atCompany.body)).not.toContain('Unsourced Patient')
+    const scoped = await stakeholderAgent
+      .get('/api/financial/portfolio/month-to-date')
+      .set('X-Org-Context', world.stakeholderNetwork.slug)
+      .query({ practiceSlug: world.notSourced.org.slug })
+    expect(scoped.status, JSON.stringify(scoped.body)).toBe(404)
+    const direct = await stakeholderAgent
+      .get('/api/financial/portfolio/month-to-date')
+      .set('X-Org-Context', world.notSourced.org.slug)
+    expect(direct.status, JSON.stringify(direct.body)).toBe(200)
+    expect(direct.body.totals.invoicedCents).toBe('0')
+    expect(JSON.stringify(direct.body)).not.toContain('Unsourced Patient')
+  })
+
   it('an investor write is 403 and a network admin write on its own deep network is not', async () => {
     const investorLocation = await investorAgent
       .post('/api/locations')
@@ -773,6 +803,43 @@ describeDb('integration: forward practice rollup scope', () => {
       .send({})
     expect(stakeholderPlan.status, JSON.stringify(stakeholderPlan.body)).toBe(403)
     expect(stakeholderPlan.body.type).toContain('cross-org-denied')
+    const families = [
+      ['post', '/api/contacts'],
+      ['post', '/api/vendors'],
+      ['post', '/api/documents'],
+      ['post', '/api/users'],
+      ['delete', '/api/users/missing'],
+      ['post', '/api/vcp/plans/missing/status'],
+      ['delete', '/api/vcp/plans/missing'],
+      ['post', '/api/vcp/plans/missing/groups'],
+      ['patch', '/api/vcp/plans/missing/groups/missing'],
+      ['delete', '/api/vcp/plans/missing/groups/missing'],
+      ['post', '/api/vcp/plans/missing/units'],
+      ['patch', '/api/vcp/plans/missing/units/missing'],
+      ['delete', '/api/vcp/plans/missing/units/missing'],
+      ['post', '/api/vcp/plans/missing/revisions'],
+      ['delete', '/api/vcp/plans/missing/revisions/draft'],
+      ['post', '/api/vcp/plans/missing/revisions/publish'],
+      ['post', '/api/rpt/provider-assignments'],
+      ['patch', '/api/cdr/appointment-types/missing'],
+      ['post', '/api/workflows/assignments'],
+      ['post', '/api/external-credentials'],
+      ['post', '/api/marketing/support-lists'],
+      ['patch', '/api/org-profile'],
+    ] as const
+    for (const [method, path] of families) {
+      const denied = await investorAgent[method](path).send({})
+      expect(denied.status, path).toBe(403)
+      expect(denied.body.type, path).toContain('cross-org-denied')
+      const subtree = await stakeholderAgent[method](path)
+        .set('X-Org-Context', world.stakeholderNear.org.slug)
+        .send({})
+      expect(subtree.status, path).toBe(403)
+      expect(subtree.body.type, path).toContain('cross-org-denied')
+    }
+    const simulation = await investorAgent.post('/api/archimedes/simulate').send({})
+    expect(simulation.status).not.toBe(403)
+    expect(simulation.body.type ?? '').not.toContain('cross-org-denied')
   })
 })
 
@@ -1056,10 +1123,10 @@ async function seedWorld(): Promise<World> {
     stakeholderDeep.group.id,
     `Stakeholder ${label}`,
   )
-  const notSourced = await seedOrg(AppDataSource, { name: `Not sourced ${label}`, type: PRACTICE })
+  const notSourced = await seedSite(`Not sourced ${label}`, 8_100, 'Unsourced Patient')
   await seedRelationship(AppDataSource, {
     sourceOrgId: stakeholderNetwork.id,
-    targetOrgId: notSourced.id,
+    targetOrgId: notSourced.org.id,
     context: STAKEHOLDER,
   })
   const dead = await seedOrg(AppDataSource, { name: `Deactivated hop ${label}`, type: NETWORK })
@@ -1146,7 +1213,7 @@ async function seedWorld(): Promise<World> {
       stakeholderNetwork.id,
       ...stakeholderDeep.orgIds,
       ...stakeholderExcluded.orgIds,
-      notSourced.id,
+      notSourced.org.id,
       dead.id,
       deactivatedBridge.id,
     ],
@@ -1186,6 +1253,7 @@ async function seedWorld(): Promise<World> {
     stakeholderNear,
     stakeholderDeepGroup: stakeholderDeep.group,
     stakeholderDeep: stakeholderDeep.practice,
+    stakeholderNetwork,
     notSourced,
     deactivatedBridge,
     networkBehind: networkDeep.behindSupport,

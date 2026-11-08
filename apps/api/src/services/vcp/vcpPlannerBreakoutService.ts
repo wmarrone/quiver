@@ -139,10 +139,11 @@ export class VcpPlannerBreakoutService {
     horizon: VcpActualsHorizon,
     grantedLocationIds: number[] | null,
     asOf: Date = new Date(),
+    homeOrgId = focusOrgId,
   ): Promise<ArchimedesPlannerBreakoutResponse> {
     const window = trailingMonthWindow(horizon, asOf)
     const monthKeys = monthKeysForWindow(window)
-    const rollup = await this.rollupService.resolvePracticeOrgs(focusOrgId)
+    const rollup = await this.rollupService.resolvePracticeOrgs(focusOrgId, homeOrgId)
     const containment = await resolveOpsContainmentGraph(this.dataSource, focusOrgId)
 
     if (rollup.orgIds.length === 0) {
@@ -161,21 +162,16 @@ export class VcpPlannerBreakoutService {
       select: ['id', 'slug', 'name', 'type', 'isPracticeGroup'],
     })
 
-    const grantedSet =
-      grantedLocationIds != null ? new Set(grantedLocationIds) : null
+    const grantedSet = grantedLocationIds != null ? new Set(grantedLocationIds) : null
 
     const allLocations = await this.dataSource.getRepository(Location).find({
       where: { orgId: In(rollup.orgIds), deactivatedAt: IsNull() },
       select: ['id', 'slug', 'name', 'orgId', 'operatingUnitId'],
     })
     const scopedLocations =
-      grantedSet == null
-        ? allLocations
-        : allLocations.filter((loc) => grantedSet.has(loc.id))
+      grantedSet == null ? allLocations : allLocations.filter((loc) => grantedSet.has(loc.id))
 
-    const practiceOrgIds = practiceOrgs
-      .filter((o) => o.isPracticeGroup !== true)
-      .map((o) => o.id)
+    const practiceOrgIds = practiceOrgs.filter((o) => o.isPracticeGroup !== true).map((o) => o.id)
 
     const operatingUnits =
       practiceOrgIds.length === 0

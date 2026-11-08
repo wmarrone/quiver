@@ -150,11 +150,10 @@ export function createArchimedesController(dataSource: DataSource): {
 
       const { horizon } = parsed.data
       const granted = inScopeLocationIds(p.nonclinicalScope)
-      const actuals = await actualsService.getActuals(
-        p.effectiveOrgId,
-        horizon,
-        granted != null ? { locationIds: granted, scopeKind: 'operating_unit' } : undefined,
-      )
+      const actuals = await actualsService.getActuals(p.effectiveOrgId, horizon, {
+        ...(granted != null ? { locationIds: granted, scopeKind: 'operating_unit' as const } : {}),
+        homeOrgId: p.orgId,
+      })
       const {
         inputs: hydratedBase,
         pulledKeys,
@@ -192,6 +191,8 @@ export function createArchimedesController(dataSource: DataSource): {
         p.effectiveOrgId,
         horizon,
         granted,
+        new Date(),
+        p.orgId,
       )
       res.json(result)
     },

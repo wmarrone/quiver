@@ -544,4 +544,31 @@ describe('VcpOrgRollupService', () => {
     })
     expect(calls).toEqual({ orgFind: 0, orgFindOne: 4, relFind: 3 })
   })
+
+  it('a switch does not adopt stakeholder targets of the org being viewed', async () => {
+    const { service } = rollup(
+      [
+        org(1, INVESTOR, 'investor'),
+        org(2, NETWORK, 'company'),
+        org(3, AUD_PRACTICE, 'owned'),
+        org(4, AUD_PRACTICE, 'theirs'),
+      ],
+      [rel(1, 1, 2, STAKEHOLDER), rel(2, 2, 3, PORTFOLIO), rel(3, 2, 4, STAKEHOLDER)],
+    )
+    const home = await service.authorizedFinancialTree(1)
+    expect(home.orgIds).toEqual([3])
+    expect(home.orgIds).not.toContain(4)
+    await expect(service.resolvePracticeOrgs(2, 1)).resolves.toEqual({
+      orgIds: [3],
+      orgSlugs: ['owned'],
+    })
+    await expect(service.resolvePracticeOrgs(4, 1)).resolves.toEqual({
+      orgIds: [],
+      orgSlugs: [],
+    })
+    await expect(service.resolvePracticeOrgs(2)).resolves.toEqual({
+      orgIds: [3, 4],
+      orgSlugs: ['owned', 'theirs'],
+    })
+  })
 })

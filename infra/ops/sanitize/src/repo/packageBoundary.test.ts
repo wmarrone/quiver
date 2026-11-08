@@ -65,13 +65,27 @@ function hasRef(name: string): boolean {
   }
 }
 
-function routeKeys(source: string): Set<string> {
+/**
+ * Route registrations whose path is the first argument of `r` or `router`.
+ * A path on the next line counts. Another receiver, or a path after a
+ * middleware argument, is outside this scanner.
+ */
+export function routeKeys(source: string): Set<string> {
   const keys = new Set<string>()
   const pattern = /\b(?:r|router)\.(get|post|put|patch|delete|all)\(\s*['"`]([^'"`]+)['"`]/g
   for (const match of source.matchAll(pattern)) {
     keys.add(`${match[1]} ${match[2]}`)
   }
   return keys
+}
+
+export function addedRouteKeys(before: string, after: string): string[] {
+  const previous = routeKeys(before)
+  const added: string[] = []
+  for (const key of routeKeys(after)) {
+    if (!previous.has(key)) added.push(key)
+  }
+  return added
 }
 
 function baseRef(): string {
@@ -113,6 +127,14 @@ describe('package boundary (QVR-19-AC10, QVR-19-AC21, QVR-20-AC16)', () => {
     }
   })
 
+  it('treats a guard edit as the same route and a new path as an added route', () => {
+    const before = "r.get('/portfolio/worklist', portfolio, phi, c.getWorklist)\n"
+    const edited = "r.get('/portfolio/worklist', portfolio, c.getWorklist)\n"
+    expect(addedRouteKeys(before, edited)).toEqual([])
+    const multiline = `${edited}r.post(\n  '/portfolio/worklist/export',\n  portfolio,\n  c.export,\n)\n`
+    expect(addedRouteKeys(before, multiline)).toEqual(['post /portfolio/worklist/export'])
+  })
+
   it('adds no route under apps/api/src/routes', () => {
     const base = baseRef()
     const untracked = gitText([
@@ -138,9 +160,8 @@ describe('package boundary (QVR-19-AC10, QVR-19-AC21, QVR-20-AC16)', () => {
       } catch {
         before = ''
       }
-      const previous = routeKeys(before)
-      for (const key of routeKeys(readFileSync(join(repoRoot, name), 'utf8'))) {
-        if (!previous.has(key)) added.push(`${name} ${key}`)
+      for (const key of addedRouteKeys(before, readFileSync(join(repoRoot, name), 'utf8'))) {
+        added.push(`${name} ${key}`)
       }
     }
     expect(added).toEqual([])

@@ -30,6 +30,8 @@ export type AuthorizedFinancialTree = {
   switchTargetIds: number[]
   parentByPracticeId: ReadonlyMap<number, number | null>
   nodesByOrgId: ReadonlyMap<number, FinancialTreeNode>
+  /** First-reach children inside this home walk. A switch slices with these links. */
+  childIds: ReadonlyMap<number, readonly number[]>
 }
 
 export class FinancialTreePlacementError extends Error {
@@ -61,9 +63,28 @@ export function mergeFinancialEntry(
 export class VcpOrgRollupService {
   constructor(private readonly dataSource: DataSource) {}
 
-  async resolvePracticeOrgs(focusOrgId: number): Promise<PracticeOrgRollup> {
-    const tree = await this.authorizedFinancialTree(focusOrgId)
+  async resolvePracticeOrgs(
+    focusOrgId: number,
+    homeOrgId = focusOrgId,
+  ): Promise<PracticeOrgRollup> {
+    const tree = await this.financialTreeForViewer(homeOrgId, focusOrgId)
     return { orgIds: tree.orgIds, orgSlugs: tree.orgSlugs }
+  }
+
+  /**
+   * Financial membership for a caller whose home org is `homeOrgId` and whose
+   * effective org is `viewOrgId`. The set is the home tree, narrowed to the
+   * view org and its descendants in that same walk. Stakeholder targets of
+   * the view org are not added, and a view org outside the home tree is empty.
+   */
+  async financialTreeForViewer(
+    homeOrgId: number,
+    viewOrgId: number,
+    opts?: { isAdmin?: boolean },
+  ): Promise<AuthorizedFinancialTree> {
+    const home = await this.authorizedFinancialTree(homeOrgId, opts)
+    if (viewOrgId === homeOrgId) return home
+    return sliceFinancialTree(home, viewOrgId)
   }
 
   /**
@@ -94,7 +115,17 @@ export class VcpOrgRollupService {
     const levelByOrg = new Map<number, CrossOrgAccessLevel>()
     const practices = new Map<number, { id: number; slug: string }>()
     const switchIds = new Set<number>([focus.id])
+    const childIds = new Map<number, number[]>()
     clean.add(focus.id)
+
+    const linkChild = (parentId: number, childId: number): void => {
+      const list = childIds.get(parentId)
+      if (list == null) {
+        childIds.set(parentId, [childId])
+        return
+      }
+      if (!list.includes(childId)) list.push(childId)
+    }
 
     const notePath = (orgId: number, viaStakeholder: boolean): void => {
       if (viaStakeholder) {
@@ -143,6 +174,7 @@ export class VcpOrgRollupService {
         noteLevel(org.id, parentLevel == null ? hop : leastPermissive(parentLevel, hop))
       }
       switchIds.add(org.id)
+      linkChild(edge.sourceOrgId, org.id)
       if (isPracticeOrgTypeCode(org.type)) {
         practices.set(org.id, { id: org.id, slug: org.slug })
         noteParent(org.id, groupParentId)
@@ -175,6 +207,7 @@ export class VcpOrgRollupService {
         where: { id: edge.targetOrgId, deactivatedAt: IsNull() },
       })
       if (target == null) continue
+      linkChild(focus.id, target.id)
       if (isPracticeOrgTypeCode(target.type)) {
         notePath(target.id, true)
         noteLevel(target.id, 'read')
@@ -204,6 +237,7 @@ export class VcpOrgRollupService {
       switchTargetIds: [...switchIds].sort((a, b) => a - b),
       parentByPracticeId: parents,
       nodesByOrgId: nodes,
+      childIds,
     }
   }
 }
@@ -215,6 +249,45 @@ function emptyTree(): AuthorizedFinancialTree {
     switchTargetIds: [],
     parentByPracticeId: new Map(),
     nodesByOrgId: new Map(),
+    childIds: new Map(),
+  }
+}
+
+function sliceFinancialTree(
+  tree: AuthorizedFinancialTree,
+  viewOrgId: number,
+): AuthorizedFinancialTree {
+  if (!tree.nodesByOrgId.has(viewOrgId)) return emptyTree()
+  const keep = new Set<number>()
+  const pending = [viewOrgId]
+  while (pending.length > 0) {
+    const id = pending.pop()
+    if (id == null || keep.has(id)) continue
+    keep.add(id)
+    for (const child of tree.childIds.get(id) ?? []) pending.push(child)
+  }
+  const orgIds = tree.orgIds.filter((id) => keep.has(id))
+  const parents = new Map<number, number | null>()
+  for (const [practiceId, parentId] of tree.parentByPracticeId) {
+    if (keep.has(practiceId)) parents.set(practiceId, parentId)
+  }
+  const nodes = new Map<number, FinancialTreeNode>()
+  const children = new Map<number, readonly number[]>()
+  for (const id of keep) {
+    const node = tree.nodesByOrgId.get(id)
+    if (node != null) nodes.set(id, node)
+    children.set(
+      id,
+      (tree.childIds.get(id) ?? []).filter((child) => keep.has(child)),
+    )
+  }
+  return {
+    orgIds,
+    orgSlugs: orgIds.map((id) => tree.orgSlugs[tree.orgIds.indexOf(id)] ?? ''),
+    switchTargetIds: tree.switchTargetIds.filter((id) => keep.has(id)),
+    parentByPracticeId: parents,
+    nodesByOrgId: nodes,
+    childIds: children,
   }
 }
 
@@ -241,6 +314,7 @@ function treeFromPractice(focus: Org): AuthorizedFinancialTree {
     switchTargetIds: [focus.id],
     parentByPracticeId: new Map([[focus.id, null]]),
     nodesByOrgId: nodes,
+    childIds: new Map(),
   }
 }
 

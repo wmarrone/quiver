@@ -67,6 +67,8 @@ const BILLING_FILE_KINDS = ['sale', 'line_item'] as const
 
 export type FinancialDashboardScope = {
   locationIds?: number[]
+  /** Caller's home org. Defaults to the catalog focus, which is correct only at home. */
+  homeOrgId?: number
 }
 
 export type { FinancialLedgerPage, FinancialOpportunityVisitPage, FinancialWorklistPage }
@@ -93,6 +95,7 @@ export class FinancialMonthToDateService {
       focusOrgId,
       asOf,
       opts.locationIds,
+      opts.homeOrgId,
     )
     const fallback = currentMonthWindow(asOf, FINANCIAL_FALLBACK_TIME_ZONE)
     if (catalog.orgIds.length === 0 || catalog.locations.length === 0) {
@@ -195,6 +198,7 @@ export class FinancialMonthToDateService {
       focusOrgId,
       asOf,
       opts.locationIds,
+      opts.homeOrgId,
     )
     if (catalog.orgIds.length === 0 || catalog.locations.length === 0) {
       return {
@@ -227,6 +231,7 @@ export class FinancialMonthToDateService {
       focusOrgId,
       asOf,
       opts.locationIds,
+      opts.homeOrgId,
     )
     if (catalog.orgIds.length === 0 || catalog.locations.length === 0) {
       return emptyWorklistResponse(view, page)
@@ -248,6 +253,7 @@ export class FinancialMonthToDateService {
       focusOrgId,
       asOf,
       opts.locationIds,
+      opts.homeOrgId,
     )
     if (catalog.orgIds.length === 0 || catalog.locations.length === 0) {
       return emptyLedgerResponse(view, page)
@@ -269,6 +275,7 @@ export class FinancialMonthToDateService {
       focusOrgId,
       asOf,
       opts.locationIds,
+      opts.homeOrgId,
     )
     if (catalog.orgIds.length === 0 || catalog.locations.length === 0) {
       return emptyOpportunityVisitResponse(view, page)

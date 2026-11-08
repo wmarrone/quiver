@@ -108,6 +108,8 @@ export type GetActualsOptions = {
    */
   scopeKind?: VcpPlannerActualsScopeKind
   scopeSlug?: string
+  /** Caller's home org. Defaults to the focus, which is correct only at home. */
+  homeOrgId?: number
 }
 
 function buildActualsScope(opts: {
@@ -193,7 +195,10 @@ export class VcpPlannerActualsService {
     const locationIds = opts.locationIds
 
     const window = trailingMonthWindow(horizon, asOf)
-    const rollup = await this.rollupService.resolvePracticeOrgs(focusOrgId)
+    const rollup = await this.rollupService.resolvePracticeOrgs(
+      focusOrgId,
+      opts.homeOrgId ?? focusOrgId,
+    )
     const computedAt = asOf.toISOString()
 
     if (rollup.orgIds.length === 0) {

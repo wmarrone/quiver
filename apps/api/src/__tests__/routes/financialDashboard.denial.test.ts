@@ -9,7 +9,6 @@ import { requireFeature } from '../../services/authz/featureGuards'
 import { requirePhiAccess } from '../../services/authz/withinOrg'
 import { Location } from '../../entities/Location'
 import { Org } from '../../entities/Org'
-import { FinancialDashboardLocationNotInScopeError } from '../../services/financial/financialCatalog'
 import type { FinancialMonthToDateService } from '../../services/financial/financialMonthToDateService'
 import type { PlatformSettingsService } from '../../services/platformSettings/PlatformSettingsService'
 import type { Principal } from '../../types/principal'
@@ -245,7 +244,10 @@ describe('financial dashboard routes', () => {
     )
     const res = await request(app).get('/api/financial/practice/month-to-date?orgId=99')
     expect(res.status).toBe(200)
-    expect(getMonthToDate).toHaveBeenCalledWith(10, 'practice', { locationIds: undefined })
+    expect(getMonthToDate).toHaveBeenCalledWith(10, 'practice', {
+      locationIds: undefined,
+      homeOrgId: 10,
+    })
     expect(getMonthToDate).not.toHaveBeenCalledWith(99, expect.anything(), expect.anything())
   })
 
@@ -281,16 +283,24 @@ describe('financial dashboard routes', () => {
     )
     const res = await request(app).get('/api/financial/practice/month-to-date')
     expect(res.status).toBe(200)
-    expect(getMonthToDate).toHaveBeenCalledWith(10, 'practice', { locationIds: [11, 12] })
+    expect(getMonthToDate).toHaveBeenCalledWith(10, 'practice', {
+      locationIds: [11, 12],
+      homeOrgId: 10,
+    })
   })
 
   it('returns 404 when the requested location is not in the practice rollup', async () => {
     grant(['financial.dashboard.practice'])
-    getMonthToDate.mockRejectedValue(new FinancialDashboardLocationNotInScopeError(99))
-    const app = mount(testPrincipal({ userId: 1, orgId: 10, effectiveOrgId: 10 }))
+    const app = mount(testPrincipal({ userId: 1, orgId: 10, effectiveOrgId: 10 }), {
+      getRepository: () => ({
+        findOne: async () => null,
+        find: async () => [],
+      }),
+    } as unknown as DataSource)
     const res = await request(app).get('/api/financial/practice/month-to-date?locationId=99')
     expect(res.status).toBe(404)
     expect((res.body as { type?: string }).type).toBe(PROBLEM_TYPES.notFound)
+    expect(getMonthToDate).not.toHaveBeenCalled()
   })
 
   it('403s worklist when canAccessPhi is false and does not return patient rows', async () => {
@@ -397,7 +407,7 @@ describe('financial dashboard routes', () => {
       'practice',
       'https://app.suno.tech',
       expect.objectContaining({ kind: 'delivered', page: 1, pageSize: 25 }),
-      { locationIds: [11, 12] },
+      { locationIds: [11, 12], homeOrgId: 10 },
     )
   })
 
@@ -413,7 +423,7 @@ describe('financial dashboard routes', () => {
       'practice',
       'https://app.suno.tech',
       expect.objectContaining({ kind: 'invoiced', page: 1, pageSize: 0, all: true }),
-      { locationIds: undefined },
+      { locationIds: undefined, homeOrgId: 10 },
     )
     expect(auditLog[0]).toEqual(
       expect.objectContaining({
@@ -622,7 +632,10 @@ describe('financial dashboard routes', () => {
     )
     const res = await request(app).get('/api/financial/portfolio/month-to-date?practiceSlug=arrow')
     expect(res.status).toBe(200)
-    expect(getMonthToDate).toHaveBeenCalledWith(20, 'portfolio', { locationIds: undefined })
+    expect(getMonthToDate).toHaveBeenCalledWith(20, 'portfolio', {
+      locationIds: undefined,
+      homeOrgId: 1,
+    })
   })
 
   it('404s portfolio month-to-date when practiceSlug is outside the hat rollup', async () => {
@@ -687,7 +700,7 @@ describe('financial dashboard routes', () => {
       'portfolio',
       'https://app.suno.tech',
       expect.objectContaining({ kind: 'invoiced' }),
-      { locationIds: undefined },
+      { locationIds: undefined, homeOrgId: 1 },
     )
     expect(auditLog[0]).toEqual(
       expect.objectContaining({

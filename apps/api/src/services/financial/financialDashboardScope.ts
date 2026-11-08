@@ -31,8 +31,10 @@ export async function resolveFinancialDashboardScope(args: {
   rollupService: VcpOrgRollupService
   effectiveOrgId: number
   nonclinicalScope: NonclinicalScope
+  homeOrgId?: number
 }): Promise<FinancialResolvedScope> {
   const { req, res, dataSource, rollupService, effectiveOrgId, nonclinicalScope } = args
+  const homeOrgId = args.homeOrgId ?? effectiveOrgId
 
   let locationId: number | undefined
   if (typeof req.query.locationId === 'string' && req.query.locationId.length > 0) {
@@ -85,7 +87,7 @@ export async function resolveFinancialDashboardScope(args: {
   let scopeSlug: string | undefined
 
   if (practiceSlug != null) {
-    const rollup = await rollupService.resolvePracticeOrgs(effectiveOrgId)
+    const rollup = await rollupService.resolvePracticeOrgs(effectiveOrgId, homeOrgId)
     if (rollup.orgIds.length === 0) {
       sendProblem(
         res,
@@ -114,10 +116,29 @@ export async function resolveFinancialDashboardScope(args: {
     scopeKind = 'practice'
     scopeSlug = practiceSlug
   } else if (locationId != null) {
+    const rollup = await rollupService.resolvePracticeOrgs(effectiveOrgId, homeOrgId)
+    const inRollup =
+      locationId === 0
+        ? rollup.orgIds.length > 0
+        : rollup.orgIds.length > 0 &&
+          (await dataSource.getRepository(Location).findOne({
+            where: { id: locationId, orgId: In(rollup.orgIds), deactivatedAt: IsNull() },
+            select: ['id'],
+          })) != null
+    if (!inRollup) {
+      sendProblem(
+        res,
+        404,
+        PROBLEM_TYPES.notFound,
+        'Location not found',
+        'locationId is not part of this practice rollup',
+      )
+      return { ok: false }
+    }
     locationIds = [locationId]
     scopeKind = 'location'
   } else if (operatingUnitSlug != null || tagSlug != null) {
-    const rollup = await rollupService.resolvePracticeOrgs(effectiveOrgId)
+    const rollup = await rollupService.resolvePracticeOrgs(effectiveOrgId, homeOrgId)
     if (rollup.orgIds.length === 0) {
       sendProblem(
         res,
