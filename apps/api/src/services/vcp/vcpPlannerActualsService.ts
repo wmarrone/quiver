@@ -110,6 +110,11 @@ export type GetActualsOptions = {
   scopeSlug?: string
   /** Caller's home org. Defaults to the focus, which is correct only at home. */
   homeOrgId?: number
+  /**
+   * Non-impersonating platform operator already admitted to the focus org.
+   * Investor and customer sessions omit this.
+   */
+  operatorGrant?: boolean
 }
 
 function buildActualsScope(opts: {
@@ -198,6 +203,7 @@ export class VcpPlannerActualsService {
     const rollup = await this.rollupService.resolvePracticeOrgs(
       focusOrgId,
       opts.homeOrgId ?? focusOrgId,
+      { operatorGrant: opts.operatorGrant === true },
     )
     const computedAt = asOf.toISOString()
 

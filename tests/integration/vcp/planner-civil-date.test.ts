@@ -92,6 +92,11 @@ describeDb('VCP planner calendar-date axis', () => {
     await AppDataSource.query(`DELETE FROM rpt_org_planner_metric_snapshot WHERE org_id IN (?)`, [
       ids,
     ])
+    await AppDataSource.query(
+      `DELETE FROM rpt_org_location_monthly_kpi_snapshot WHERE org_id IN (?)`,
+      [ids],
+    )
+    await AppDataSource.query(`DELETE FROM rpt_location_monthly_hours WHERE org_id IN (?)`, [ids])
     await AppDataSource.query(`DELETE FROM audit_log WHERE actor_org_id IN (?)`, [ids])
     await AppDataSource.query(`DELETE FROM location_ehr_link WHERE org_id IN (?)`, [ids])
     await AppDataSource.query(`DELETE FROM location WHERE org_id IN (?)`, [ids])

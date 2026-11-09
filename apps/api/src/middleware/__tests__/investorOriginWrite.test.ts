@@ -61,6 +61,11 @@ describe('investor origin write middleware', () => {
     })
     expect(run('GET', '/api/contacts', investor)).toMatchObject({ status: 0, nexted: true })
     expect(run('POST', '/api/contacts', network)).toMatchObject({ status: 0, nexted: true })
+    expect(run('POST', '/api/me/assistant-grant/disconnect', investor)).toMatchObject({
+      status: 0,
+      nexted: true,
+    })
+    expect(run('POST', '/api/me/profile', investor)).toMatchObject({ status: 403, nexted: false })
   })
 
   it('blocks a switched stakeholder subtree and keeps the network home writable', () => {
@@ -71,6 +76,8 @@ describe('investor origin write middleware', () => {
       stakeholderEntry: true,
     })
     expect(run('PATCH', '/api/vendors/demo', switched).nexted).toBe(false)
+    expect(run('POST', '/api/me/assistant-grant/disconnect', switched).nexted).toBe(true)
+    expect(run('DELETE', '/api/me/assistant-grant', switched).nexted).toBe(false)
     expect(run('POST', '/api/documents', network).nexted).toBe(true)
   })
 })

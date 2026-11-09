@@ -8,6 +8,7 @@ import { LocationTagAssignment } from '../entities/LocationTagAssignment'
 import { OperatingUnit } from '../entities/OperatingUnit'
 import { Org } from '../entities/Org'
 import { PROBLEM_TYPES, sendProblem } from '../middleware/problemJson'
+import { isOperator } from '../services/authz/operatorAccess'
 import {
   assertNonclinicalAccess,
   inScopeLocationIds,
@@ -97,7 +98,10 @@ export function createVcpPlannerController(dataSource: DataSource): {
           locationIds = [locationId]
           scopeKind = 'location'
         } else if (operatingUnitSlug != null || tagSlug != null) {
-          const rollup = await rollupService.resolvePracticeOrgs(p.effectiveOrgId, p.orgId)
+          const rollup = await rollupService.resolvePracticeOrgs(p.effectiveOrgId, p.orgId, {
+            isAdmin: p.isAdmin,
+            operatorGrant: isOperator(p),
+          })
           if (rollup.orgIds.length === 0) {
             sendProblem(
               res,
@@ -252,7 +256,13 @@ export function createVcpPlannerController(dataSource: DataSource): {
         const result = await actualsService.getActuals(
           p.effectiveOrgId,
           rawHorizon as (typeof VCP_ACTUALS_HORIZONS)[number],
-          { locationIds, scopeKind, scopeSlug, homeOrgId: p.orgId },
+          {
+            locationIds,
+            scopeKind,
+            scopeSlug,
+            homeOrgId: p.orgId,
+            operatorGrant: isOperator(p),
+          },
         )
         res.json(result)
       } catch (err) {

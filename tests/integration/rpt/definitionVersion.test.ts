@@ -100,6 +100,8 @@ describeDb('definition version on cohort rows', () => {
     const ids = orgsToDelete
     for (const table of [
       'rpt_org_planner_metric_snapshot',
+      'rpt_org_location_monthly_kpi_snapshot',
+      'rpt_location_monthly_hours',
       'rpt_org_monthly_cohort_member',
       'rpt_org_monthly_cohort_materialized',
       'rpt_org_cohort_recompute_lock',

@@ -16,11 +16,14 @@ export function useKpiHistory(input: {
     queryKey: ['kpi-history-scopes', orgKey],
     queryFn: () => client.vcp.getKpiHistoryScopes(xOrgContext ?? undefined),
   })
+  const optionKey = (kind: string, slug: string | null | undefined) => `${kind}:${slug ?? ''}`
+  const options = scopes.data?.scopes ?? []
   const fallback =
     scopes.data?.defaultScope == null
       ? ''
-      : `${scopes.data.defaultScope.kind}:${scopes.data.defaultScope.slug ?? ''}`
-  const selected = input.selected !== '' ? input.selected : fallback
+      : optionKey(scopes.data.defaultScope.kind, scopes.data.defaultScope.slug)
+  const pickedKnown = options.some((scope) => optionKey(scope.kind, scope.slug) === input.selected)
+  const selected = input.selected !== '' && pickedKnown ? input.selected : fallback
   const [kind, slug] = selected.split(':')
   const history = useQuery({
     queryKey: [
@@ -32,7 +35,10 @@ export function useKpiHistory(input: {
       input.includeBreakdown,
       input.kpiId ?? null,
     ],
-    enabled: selected !== '' && scopes.data != null,
+    enabled:
+      scopes.isSuccess &&
+      selected !== '' &&
+      options.some((scope) => optionKey(scope.kind, scope.slug) === selected),
     queryFn: () =>
       client.vcp.getKpiHistory(
         {

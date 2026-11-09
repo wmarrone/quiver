@@ -751,6 +751,10 @@ async function seedSite(name: string, cents: number, patientName: string): Promi
 export async function cleanupWorld(orgIds: number[]): Promise<void> {
   if (!AppDataSource.isInitialized || orgIds.length === 0) return
   await AppDataSource.query(
+    `DELETE FROM rpt_org_location_monthly_kpi_snapshot WHERE org_id IN (?)`,
+    [orgIds],
+  )
+  await AppDataSource.query(
     `DELETE h FROM rpt_location_monthly_hours h
      INNER JOIN location l ON l.id = h.location_id
      WHERE l.org_id IN (?)`,
@@ -769,15 +773,45 @@ export async function cleanupWorld(orgIds: number[]): Promise<void> {
     [orgIds],
   )
   for (const table of [
+    'cdr_ehr_user',
     'cdr_line_item',
     'cdr_invoice',
     'cdr_patient',
     'cdr_source_capture',
     'cdr_ingestion_run',
+    'contact',
+    'document',
+    'org_operational_profile',
     'location',
     'operating_unit',
     'location_tag',
+    'rpt_org_monthly_cohort_member',
+    'rpt_org_monthly_cohort_materialized',
+    'rpt_org_cohort_recompute_lock',
+    'rpt_org_planner_metric_snapshot',
   ]) {
-    await AppDataSource.query(`DELETE FROM ${table} WHERE org_id IN (?)`, [orgIds])
+    await AppDataSource.query(`DELETE FROM \`${table}\` WHERE org_id IN (?)`, [orgIds])
   }
+  await AppDataSource.query(
+    `DELETE FROM org_relationship WHERE source_org_id IN (?) OR target_org_id IN (?)`,
+    [orgIds, orgIds],
+  )
+  await AppDataSource.query(
+    `DELETE FROM audit_log WHERE actor_org_id IN (?) OR effective_org_id IN (?) OR actor_user_id IN (SELECT id FROM user WHERE org_id IN (?))`,
+    [orgIds, orgIds, orgIds],
+  )
+  await AppDataSource.query(
+    `DELETE g FROM user_operating_unit_grant g
+     INNER JOIN user u ON u.id = g.user_id
+     WHERE u.org_id IN (?) OR g.org_id IN (?)`,
+    [orgIds, orgIds],
+  )
+  await AppDataSource.query(
+    `DELETE FROM user_org_membership WHERE org_id IN (?) OR user_id IN (SELECT id FROM user WHERE org_id IN (?))`,
+    [orgIds, orgIds],
+  )
+  await AppDataSource.query(`DELETE FROM org_feature_grant WHERE org_id IN (?)`, [orgIds])
+  await AppDataSource.query(`DELETE FROM user WHERE org_id IN (?)`, [orgIds])
+  await AppDataSource.query(`DELETE FROM auth_domain WHERE org_id IN (?)`, [orgIds])
+  await AppDataSource.query(`DELETE FROM org WHERE id IN (?)`, [orgIds])
 }

@@ -1,6 +1,7 @@
 import { QueryError } from '@/components/common/QueryError'
 import { DEFINITIONS, KPI_HISTORY_GROUPS, kpiHistoryGroup } from '@quiver/definitions'
 import { useState } from 'react'
+import { useAdminOrgContext } from '@/hooks/useOrgContext'
 import { KpiHistoryTable } from './KpiHistoryTable'
 import { monthsCoveringEarliest } from './horizon'
 import { useKpiHistory } from './useKpiHistory'
@@ -24,10 +25,23 @@ function matchesKpi(
 }
 
 export default function KpiHistoryRoute() {
+  const { xOrgContext } = useAdminOrgContext()
+  const orgKey = xOrgContext ?? ''
+  const [boundOrg, setBoundOrg] = useState(orgKey)
   const [picked, setPicked] = useState('')
   const [horizon, setHorizon] = useState('13')
   const [customMonths, setCustomMonths] = useState('18')
   const [cachedEarliest, setCachedEarliest] = useState<string | null>(null)
+  const orgChanged = boundOrg !== orgKey
+  if (orgChanged) {
+    setBoundOrg(orgKey)
+    setPicked('')
+    setCachedEarliest(null)
+    setHorizon('13')
+  }
+  const horizonNow = orgChanged ? '13' : horizon
+  const earliestNow = orgChanged ? null : cachedEarliest
+  const pickedNow = orgChanged ? '' : picked
   const [includeCurrent, setIncludeCurrent] = useState(false)
   const [view, setView] = useState<'table' | 'byKpi' | 'grouping'>('table')
   const [kpiId, setKpiId] = useState('vcp.hours-available')
@@ -35,20 +49,22 @@ export default function KpiHistoryRoute() {
   const [domain, setDomain] = useState('all')
   const [search, setSearch] = useState('')
   const months =
-    horizon === 'all'
-      ? monthsCoveringEarliest(cachedEarliest)
-      : horizon === 'custom'
+    horizonNow === 'all'
+      ? monthsCoveringEarliest(earliestNow)
+      : horizonNow === 'custom'
         ? Number(customMonths) || 13
-        : Number(horizon)
+        : Number(horizonNow)
   const { scopes, history, selected } = useKpiHistory({
-    selected: picked,
+    selected: pickedNow,
     months,
     includeCurrent,
     includeBreakdown: view === 'byKpi',
     kpiId,
   })
   const earliest = history.data?.scope.earliestMonth
-  if (history.data != null && earliest !== cachedEarliest) setCachedEarliest(earliest ?? null)
+  if (!orgChanged && history.data != null && earliest !== cachedEarliest) {
+    setCachedEarliest(earliest ?? null)
+  }
 
   if (scopes.isPending) return <p>Loading KPI history…</p>
   if (scopes.isError) {
@@ -63,15 +79,6 @@ export default function KpiHistoryRoute() {
   if (scopeBody == null || scopeBody.scopes.length === 0) {
     return <p>No KPI history for this organization.</p>
   }
-  if (history.isError) {
-    return (
-      <QueryError
-        message="KPI history could not be loaded."
-        onRetry={() => void history.refetch()}
-      />
-    )
-  }
-
   const body = history.data
   const rows = Object.entries(body?.scope.values ?? {})
     .map(([id, cells]) => ({
@@ -212,6 +219,12 @@ export default function KpiHistoryRoute() {
         </label>
       </div>
       {history.isPending ? <p>Loading KPI history…</p> : null}
+      {history.isError ? (
+        <QueryError
+          message="KPI history could not be loaded."
+          onRetry={() => void history.refetch()}
+        />
+      ) : null}
       <KpiHistoryTable
         scopes={scopeBody.scopes}
         months={body?.months ?? []}

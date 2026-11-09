@@ -4,6 +4,7 @@ import { z } from 'zod'
 import { ARCHIMEDES_LEVER_DEFINITIONS, type ArchimedesLeverKey } from '@quiver/types'
 
 import { PROBLEM_TYPES, sendProblem } from '../middleware/problemJson'
+import { isOperator } from '../services/authz/operatorAccess'
 import {
   assertNonclinicalAccess,
   inScopeLocationIds,
@@ -193,6 +194,7 @@ export function createArchimedesController(dataSource: DataSource): {
         granted,
         new Date(),
         p.orgId,
+        { operatorGrant: isOperator(p) },
       )
       res.json(result)
     },

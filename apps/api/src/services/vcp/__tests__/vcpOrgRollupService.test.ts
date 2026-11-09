@@ -10,12 +10,15 @@ import {
   resolveOpsScope,
 } from '../../operational/resolveOpsScope'
 import {
+  applyFinancialReach,
   FinancialTreePlacementError,
+  loadAuthorizedFinancialTree,
   mergeFinancialEntry,
   VcpOrgRollupService,
 } from '../vcpOrgRollupService'
 
 const NETWORK = ORG_TYPE_BY_KEY.get('network')!.code
+const PLATFORM = ORG_TYPE_BY_KEY.get('platform')!.code
 const AUD_PRACTICE = ORG_TYPE_BY_KEY.get('aud_practice')!.code
 const SUPPORT_SERVICE = ORG_TYPE_BY_KEY.get('support_service')!.code
 const INVESTOR = ORG_TYPE_BY_KEY.get('investor')!.code
@@ -570,5 +573,128 @@ describe('VcpOrgRollupService', () => {
       orgIds: [3, 4],
       orgSlugs: ['owned', 'theirs'],
     })
+  })
+
+  it('sticks a stakeholder reach to the node and its descendants in either edge order', () => {
+    const childIds = new Map<number, readonly number[]>([
+      [2, [12, 3]],
+      [3, [13]],
+    ])
+    const portfolioFirst = { restricted: new Set<number>(), childIds }
+    applyFinancialReach(portfolioFirst, 11, false)
+    applyFinancialReach(portfolioFirst, 11, true)
+    applyFinancialReach(portfolioFirst, 2, false)
+    applyFinancialReach(portfolioFirst, 2, true)
+    const stakeholderFirst = { restricted: new Set<number>(), childIds }
+    applyFinancialReach(stakeholderFirst, 11, true)
+    applyFinancialReach(stakeholderFirst, 11, false)
+    applyFinancialReach(stakeholderFirst, 2, true)
+    applyFinancialReach(stakeholderFirst, 2, false)
+    expect([...portfolioFirst.restricted].sort((a, b) => a - b)).toEqual([2, 3, 11, 12, 13])
+    expect([...stakeholderFirst.restricted].sort((a, b) => a - b)).toEqual([2, 3, 11, 12, 13])
+  })
+
+  it('keeps a portfolio-only practice open when the same network also sources a stakeholder path', async () => {
+    const { service } = rollup(
+      [
+        org(1, NETWORK, 'network'),
+        org(2, NETWORK, 'shared-group', null, true),
+        org(3, NETWORK, 'deeper'),
+        org(10, AUD_PRACTICE, 'portfolio-only'),
+        org(11, AUD_PRACTICE, 'direct-both'),
+        org(12, AUD_PRACTICE, 'group-child'),
+        org(13, AUD_PRACTICE, 'deeper-child'),
+      ],
+      [
+        rel(1, 1, 10, PORTFOLIO),
+        rel(2, 1, 11, PORTFOLIO),
+        rel(3, 1, 11, STAKEHOLDER),
+        rel(4, 1, 2, PORTFOLIO),
+        rel(5, 1, 2, STAKEHOLDER),
+        rel(6, 2, 12, PORTFOLIO),
+        rel(7, 2, 3, HOLDING),
+        rel(8, 3, 13, PORTFOLIO),
+      ],
+    )
+    const home = await service.authorizedFinancialTree(1)
+    expect(home.nodesByOrgId.get(1)?.canAccessPhi).toBe(true)
+    expect(home.nodesByOrgId.get(10)?.canAccessPhi).toBe(true)
+    expect(home.nodesByOrgId.get(11)?.canAccessPhi).toBe(false)
+    expect(home.nodesByOrgId.get(2)?.canAccessPhi).toBe(false)
+    expect(home.nodesByOrgId.get(12)?.canAccessPhi).toBe(false)
+    expect(home.nodesByOrgId.get(3)?.canAccessPhi).toBe(false)
+    expect(home.nodesByOrgId.get(13)?.canAccessPhi).toBe(false)
+    const atGroup = await service.financialTreeForViewer(1, 2)
+    expect(atGroup.orgIds).toEqual([12, 13])
+    expect(atGroup.nodesByOrgId.get(12)?.canAccessPhi).toBe(false)
+    expect(atGroup.nodesByOrgId.get(13)?.canAccessPhi).toBe(false)
+    const atPortfolio = await service.financialTreeForViewer(1, 10)
+    expect(atPortfolio.nodesByOrgId.get(10)?.canAccessPhi).toBe(true)
+    const atChild = await service.financialTreeForViewer(1, 12)
+    expect(atChild.orgIds).toEqual([12])
+    expect(atChild.parentByPracticeId.get(12)).toBeNull()
+    expect(atChild.nodesByOrgId.get(12)?.canAccessPhi).toBe(false)
+  })
+
+  it('repropagates when the stakeholder edge is recorded before the children are linked', async () => {
+    const { dataSource } = rollup(
+      [
+        org(1, NETWORK, 'network'),
+        org(2, NETWORK, 'shared-group', null, true),
+        org(3, NETWORK, 'deeper'),
+        org(10, AUD_PRACTICE, 'portfolio-only'),
+        org(11, AUD_PRACTICE, 'direct-both'),
+        org(12, AUD_PRACTICE, 'group-child'),
+        org(13, AUD_PRACTICE, 'deeper-child'),
+      ],
+      [
+        rel(1, 1, 10, PORTFOLIO),
+        rel(2, 1, 11, PORTFOLIO),
+        rel(3, 1, 11, STAKEHOLDER),
+        rel(4, 1, 2, PORTFOLIO),
+        rel(5, 1, 2, STAKEHOLDER),
+        rel(6, 2, 12, PORTFOLIO),
+        rel(7, 2, 3, HOLDING),
+        rel(8, 3, 13, PORTFOLIO),
+      ],
+    )
+    const home = await loadAuthorizedFinancialTree(dataSource, 1, {
+      stakeholderBeforePortfolio: true,
+    })
+    expect(home.nodesByOrgId.get(1)?.canAccessPhi).toBe(true)
+    expect(home.nodesByOrgId.get(10)?.canAccessPhi).toBe(true)
+    expect(home.nodesByOrgId.get(11)?.canAccessPhi).toBe(false)
+    expect(home.nodesByOrgId.get(2)?.canAccessPhi).toBe(false)
+    expect(home.nodesByOrgId.get(12)?.canAccessPhi).toBe(false)
+    expect(home.nodesByOrgId.get(3)?.canAccessPhi).toBe(false)
+    expect(home.nodesByOrgId.get(13)?.canAccessPhi).toBe(false)
+  })
+
+  it('picks up a child that is linked after the parent was restricted', () => {
+    const childIds = new Map<number, number[]>()
+    const reach = { restricted: new Set<number>(), childIds }
+    applyFinancialReach(reach, 2, true)
+    expect(reach.restricted.has(12)).toBe(false)
+    childIds.set(2, [12])
+    applyFinancialReach(reach, 2, true)
+    expect([...reach.restricted].sort((a, b) => a - b)).toEqual([2, 12])
+  })
+
+  it('reads an explicit operator target and leaves an investor foreign tree empty', async () => {
+    const { service } = rollup(
+      [
+        org(1, PLATFORM, 'platform'),
+        org(2, NETWORK, 'target'),
+        org(9, INVESTOR, 'investor'),
+        org(10, AUD_PRACTICE, 'owned'),
+      ],
+      [rel(1, 2, 10, PORTFOLIO)],
+    )
+    await expect(service.resolvePracticeOrgs(2, 1)).resolves.toEqual({ orgIds: [], orgSlugs: [] })
+    await expect(service.resolvePracticeOrgs(2, 1, { operatorGrant: true })).resolves.toEqual({
+      orgIds: [10],
+      orgSlugs: ['owned'],
+    })
+    await expect(service.resolvePracticeOrgs(2, 9)).resolves.toEqual({ orgIds: [], orgSlugs: [] })
   })
 })

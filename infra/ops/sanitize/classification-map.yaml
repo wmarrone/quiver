@@ -926,6 +926,13 @@ safe_table_waivers:
     column: id
     reason: TypeORM migration history key. Not a Quiver entity id.
 key_path_remap:
+  - table: rpt_org_location_monthly_kpi_snapshot
+    path: primitives
+    action: keep
+    shape: numeric_object
+    semantic_role: operational_metadata
+    identifies: none
+    notes: Counts and cents. A non-numeric child is dropped and quarantined.
   - table: marketing_support_list_download_grant
     path: member_slugs_json[]
     action: structural_remap
@@ -7021,19 +7028,6 @@ entries:
     semantic_role: operational_metadata
     identifies: none
     notes: Table class safe. Counts and cents only. No patient ids.
-  - table: rpt_org_location_monthly_kpi_snapshot
-    column: primitives
-    action: keep
-    semantic_role: operational_metadata
-    identifies: none
-    notes: Flat month counts and cents.
-  - table: rpt_org_location_monthly_kpi_snapshot
-    path: primitives
-    action: keep
-    semantic_role: operational_metadata
-    identifies: none
-    notes: Closed numeric object. activeDatabasePracticeDistinct is a count.
-    shape: numeric_object
   - table: rpt_org_monthly_cohort_materialized
     class: safe
     action: keep

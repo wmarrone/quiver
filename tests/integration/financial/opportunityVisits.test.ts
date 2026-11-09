@@ -118,17 +118,19 @@ describeDb.skipIf(!clock.roomy)('integration: financial opportunity visit list',
 
   it('refuses a caller without PHI access, and does not audit a read (AC5)', async () => {
     const partner = await login(world.partnerAdmin)
-    await partner
-      .get('/api/financial/practice/opportunity-visits')
+    const partnerDenied = await partner
+      .get('/api/financial/portfolio/opportunity-visits')
       .set('X-Org-Context', world.practiceA.slug)
-      .expect(403)
+    expect(partnerDenied.status, JSON.stringify(partnerDenied.body)).toBe(403)
+    expect(partnerDenied.body.type).toContain('phi-restricted-context')
     expect(await auditCount(world.partnerAdmin.user.id)).toBe(0)
 
     const investor = await login(world.investorAdmin)
-    await investor
+    const investorDenied = await investor
       .get('/api/financial/portfolio/opportunity-visits')
       .set('X-Org-Context', world.practiceA.slug)
-      .expect(403)
+    expect(investorDenied.status, JSON.stringify(investorDenied.body)).toBe(403)
+    expect(investorDenied.body.type).toContain('phi-restricted-context')
   })
 
   it('refuses a membership with nonclinical scope none (AC5)', async () => {

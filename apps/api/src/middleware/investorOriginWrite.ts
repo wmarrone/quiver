@@ -16,6 +16,7 @@ const NON_PERSISTING = [
   /^\/api\/vcp\/plans\/[^/]+\/project$/,
   /^\/api\/me\/active-org$/,
   /^\/api\/me\/impersonate$/,
+  /^\/api\/me\/assistant-grant\/disconnect$/,
   /^\/api\/marketing\/support-lists\/preview$/,
   /^\/api\/marketing\/support-lists\/webhook-preview$/,
   /^\/api\/marketing\/support-lists\/[^/]+\/preview$/,

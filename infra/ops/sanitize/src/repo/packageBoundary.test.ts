@@ -79,6 +79,14 @@ export function routeKeys(source: string): Set<string> {
   return keys
 }
 
+const SANITIZER_COUPLING =
+  /infra\/ops\/sanitize|from ['"]@quiver\/sanitize(?:\/[^'"]*)?['"]|from ['"][^'"]*sanitize\/src/
+
+/** A route file that imports the sanitizer package. An application route does not. */
+export function couplesSanitizer(source: string): boolean {
+  return SANITIZER_COUPLING.test(source)
+}
+
 export function addedRouteKeys(before: string, after: string): string[] {
   const previous = routeKeys(before)
   const added: string[] = []
@@ -135,7 +143,24 @@ describe('package boundary (QVR-19-AC10, QVR-19-AC21, QVR-20-AC16)', () => {
     expect(addedRouteKeys(before, multiline)).toEqual(['post /portfolio/worklist/export'])
   })
 
-  it('adds no route under apps/api/src/routes', () => {
+  it('allows an application route and rejects a sanitizer-coupled route', () => {
+    const application = "r.get('/kpi-history', historyGuard, history.getHistory)\n"
+    expect(couplesSanitizer(application)).toBe(false)
+    expect(addedRouteKeys('', application)).toEqual(['get /kpi-history'])
+    const coupled =
+      "import { run } from '../../../infra/ops/sanitize/src/cli.js'\n" +
+      "r.get('/internal/sanitize', run)\n"
+    expect(couplesSanitizer(coupled)).toBe(true)
+    expect(addedRouteKeys('', coupled)).toEqual(['get /internal/sanitize'])
+    const existing =
+      "import { loadMap } from '@quiver/sanitize/map'\nr.get('/kpi-history', historyGuard, history.getHistory)\n"
+    expect(addedRouteKeys(application, existing)).toEqual([])
+    expect(couplesSanitizer(existing)).toBe(true)
+    expect(routeFileImportsSanitizer(application, existing)).toBe(true)
+    expect(routeFileImportsSanitizer(application, application)).toBe(false)
+  })
+
+  it('compares new routes to master and rejects sanitizer coupling', () => {
     const base = baseRef()
     const untracked = gitText([
       'ls-files',
@@ -143,27 +168,62 @@ describe('package boundary (QVR-19-AC10, QVR-19-AC21, QVR-20-AC16)', () => {
       '--exclude-standard',
       '--',
       'apps/api/src/routes',
-    ]).trim()
-    expect(untracked).toBe('')
-    const names = gitText(['diff', '--name-only', base, '--', 'apps/api/src/routes'])
+      'infra/ops/sanitize/src',
+    ])
       .trim()
       .split('\n')
       .filter(
         (name) =>
           name.endsWith('.ts') && !name.endsWith('.test.ts') && !name.includes('/__tests__/'),
       )
-    const added: string[] = []
-    for (const name of names) {
-      let before = ''
-      try {
-        before = gitText(['show', `${base}:${name}`])
-      } catch {
-        before = ''
-      }
-      for (const key of addedRouteKeys(before, readFileSync(join(repoRoot, name), 'utf8'))) {
-        added.push(`${name} ${key}`)
-      }
-    }
-    expect(added).toEqual([])
+    expect(untracked).toEqual([])
+    expect(coupledRouteFiles(base, 'apps/api/src/routes')).toEqual([])
+    expect(routeRegistrationsAdded(base, 'infra/ops/sanitize/src')).toEqual([])
   })
 })
+
+function changedSources(base: string, root: string): string[] {
+  return gitText(['diff', '--name-only', base, '--', root])
+    .trim()
+    .split('\n')
+    .filter(
+      (name) => name.endsWith('.ts') && !name.endsWith('.test.ts') && !name.includes('/__tests__/'),
+    )
+}
+
+function fileAt(base: string, name: string): string {
+  try {
+    return gitText(['show', `${base}:${name}`])
+  } catch {
+    return ''
+  }
+}
+
+/** A changed route file that imports the sanitizer, including one that adds no route. */
+export function routeFileImportsSanitizer(before: string, after: string): boolean {
+  if (!couplesSanitizer(after)) return false
+  return (
+    couplesSanitizer(before) ||
+    routeKeys(after).size > 0 ||
+    addedRouteKeys(before, after).length > 0
+  )
+}
+
+function coupledRouteFiles(base: string, root: string): string[] {
+  const coupled: string[] = []
+  for (const name of changedSources(base, root)) {
+    const before = fileAt(base, name)
+    const after = readFileSync(join(repoRoot, name), 'utf8')
+    if (routeFileImportsSanitizer(before, after)) coupled.push(name)
+  }
+  return coupled
+}
+
+function routeRegistrationsAdded(base: string, root: string): string[] {
+  const added: string[] = []
+  for (const name of changedSources(base, root)) {
+    const after = readFileSync(join(repoRoot, name), 'utf8')
+    for (const key of addedRouteKeys(fileAt(base, name), after)) added.push(`${name} ${key}`)
+  }
+  return added
+}

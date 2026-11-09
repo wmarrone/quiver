@@ -299,6 +299,12 @@ export async function deleteDeliveryFixtures(): Promise<void> {
   await AppDataSource.query(`DELETE FROM rpt_org_monthly_cohort_materialized WHERE org_id IN (?)`, [
     ids,
   ])
+  await AppDataSource.query(
+    `DELETE FROM rpt_org_location_monthly_kpi_snapshot WHERE org_id IN (?)`,
+    [ids],
+  )
+  await AppDataSource.query(`DELETE FROM rpt_location_monthly_hours WHERE org_id IN (?)`, [ids])
+  await AppDataSource.query(`DELETE FROM rpt_org_cohort_recompute_lock WHERE org_id IN (?)`, [ids])
   await AppDataSource.query(`DELETE FROM cdr_visit WHERE org_id IN (?)`, [ids])
   await AppDataSource.query(`DELETE FROM cdr_patient WHERE org_id IN (?)`, [ids])
   await AppDataSource.query(`DELETE FROM cdr_source_capture WHERE org_id IN (?)`, [ids])

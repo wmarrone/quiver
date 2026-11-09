@@ -3,9 +3,21 @@ import type { Express } from 'express'
 import type { KeyLike } from 'jose'
 import type { Request, Response } from 'express'
 import { afterAll, beforeAll, expect, it, vi } from 'vitest'
-import { FINANCIAL_LEDGER_KINDS, FINANCIAL_WORKLIST_KINDS } from '@quiver/types'
+import {
+  FINANCIAL_LEDGER_KINDS,
+  FINANCIAL_WORKLIST_KINDS,
+  generateSlug,
+  type FeatureKey,
+} from '@quiver/types'
+import type { CreateAppOptions } from '../../../apps/api/src/app'
 import { AppDataSource } from '../../../apps/api/src/db/data-source'
 import { AuditLog } from '../../../apps/api/src/entities/AuditLog'
+import { CdrEhrUser } from '../../../apps/api/src/entities/CdrEhrUser'
+import { CdrIngestionRun } from '../../../apps/api/src/entities/CdrIngestionRun'
+import { CdrInvoice } from '../../../apps/api/src/entities/CdrInvoice'
+import { CdrSourceCapture } from '../../../apps/api/src/entities/CdrSourceCapture'
+import { OrgFeatureGrant } from '../../../apps/api/src/entities/OrgFeatureGrant'
+import { UserOrgMembership } from '../../../apps/api/src/entities/UserOrgMembership'
 import { UNRESTRICTED_NONCLINICAL_SCOPE } from '../../../apps/api/src/services/authz/resolveNonclinicalScope'
 import { loadFinancialCatalog } from '../../../apps/api/src/services/financial/financialCatalog'
 import { resolveFinancialDashboardScope } from '../../../apps/api/src/services/financial/financialDashboardScope'
@@ -27,6 +39,7 @@ import {
   type World,
 } from '../helpers/rollupWorld'
 import { loginWithMockJwtCallback } from '../helpers/sessionLogin'
+import { seedAuthDomain, seedUser } from '../seed'
 import { describeDb } from '../setup'
 
 const { exchangeAuthorizationCode } = vi.hoisted(() => ({
@@ -40,6 +53,14 @@ vi.mock('../../../apps/api/src/services/auth/tokenExchange', async (importOrigin
   /* eslint-enable @typescript-eslint/consistent-type-imports */
   return { ...actual, exchangeAuthorizationCode }
 })
+
+const documentStorage = {
+  getExpiresInSeconds: () => 60,
+  presignPut: async () => 'https://documents.test/put',
+  presignGet: async () => 'https://documents.test/get',
+  headObject: async () => ({ exists: false, contentLength: null, contentType: null }),
+  getObjectBytes: async () => null,
+} as NonNullable<CreateAppOptions['documentStorage']>
 
 const PORTFOLIO_PATHS = [
   '/api/financial/portfolio/month-to-date',
@@ -61,20 +82,35 @@ describeDb('integration: forward practice rollup scope', () => {
   let holdingAgent: ReturnType<typeof request.agent>
   let stakeholderAgent: ReturnType<typeof request.agent>
 
+  let previousAuditOrg: string | undefined
+
   beforeAll(async () => {
-    world = await seedWorld()
-    ;({ app, idTokenSigningKey } = await createIntegrationApp(AppDataSource))
-    r1Agent = await login(world.r1User)
-    nAgent = await login(world.nUser)
-    sAgent = await login(world.sUser)
-    investorAgent = await login(world.investorUser)
-    networkAgent = await login(world.networkUser)
-    holdingAgent = await login(world.holdingUser)
-    stakeholderAgent = await login(world.stakeholderUser)
+    previousAuditOrg = process.env.AUTH_SYSTEM_AUDIT_ORG_ID
+    try {
+      world = await seedWorld()
+      ;({ app, idTokenSigningKey } = await createIntegrationApp(AppDataSource, {
+        documentStorage,
+      }))
+      r1Agent = await login(world.r1User)
+      nAgent = await login(world.nUser)
+      sAgent = await login(world.sUser)
+      investorAgent = await login(world.investorUser)
+      networkAgent = await login(world.networkUser)
+      holdingAgent = await login(world.holdingUser)
+      stakeholderAgent = await login(world.stakeholderUser)
+    } catch (err) {
+      if (world != null) await cleanupWorld(world.orgIds)
+      throw err
+    }
   })
 
   afterAll(async () => {
-    if (world != null) await cleanupWorld(world.orgIds)
+    try {
+      if (world != null) await cleanupWorld(world.orgIds)
+    } finally {
+      if (previousAuditOrg == null) delete process.env.AUTH_SYSTEM_AUDIT_ORG_ID
+      else process.env.AUTH_SYSTEM_AUDIT_ORG_ID = previousAuditOrg
+    }
   })
 
   async function login(who: Caller): Promise<ReturnType<typeof request.agent>> {
@@ -747,7 +783,248 @@ describeDb('integration: forward practice rollup scope', () => {
     expect(simulation.status).not.toBe(403)
     expect(simulation.body.type ?? '').not.toContain('cross-org-denied')
   })
+
+  it('denies valid investor and stakeholder writes and keeps a legitimate network write', async () => {
+    await grantFeature(world.investor.id, 'org-admin.users.manage')
+    await grantFeature(world.stakeholderHome.id, 'org-admin.users.manage')
+    await grantFeature(world.networkHome.id, 'org-admin.users.manage')
+    await grantFeature(world.r1p.org.id, 'financial.dashboard.practice')
+    const disposable = await seedUser(AppDataSource, {
+      orgId: world.networkHome.id,
+      email: `valid-write-${generateSlug()}@${generateSlug()}.test`,
+      isAdmin: false,
+    })
+    const run = new CdrIngestionRun()
+    run.orgId = world.networkNear.org.id
+    run.importMechanism = 2
+    run.sourceRef = 'valid-write'
+    run.startedAt = new Date()
+    run.status = 'succeeded'
+    const savedRun = await AppDataSource.getRepository(CdrIngestionRun).save(run)
+    const capture = new CdrSourceCapture()
+    capture.orgId = world.networkNear.org.id
+    capture.firstRunId = savedRun.id
+    capture.lastRunId = savedRun.id
+    capture.ehrSystem = 1
+    capture.ehrRecordKind = 'staff'
+    capture.ehrRecordId = generateSlug()
+    capture.payloadHash = generateSlug().padEnd(64, '0').slice(0, 64)
+    capture.hashVersion = 1
+    capture.rawPayload = {}
+    capture.firstSeenAt = new Date()
+    capture.lastSeenAt = new Date()
+    const savedCapture = await AppDataSource.getRepository(CdrSourceCapture).save(capture)
+    const captureId = savedCapture.id
+    const inviteDomain = `${generateSlug()}.invite.test`
+    await seedAuthDomain(AppDataSource, {
+      orgId: world.networkNear.org.id,
+      domain: inviteDomain,
+      providerType: 'cognito_native',
+      syncStatus: 'active',
+    })
+    const ehr = new CdrEhrUser()
+    ehr.orgId = world.networkNear.org.id
+    ehr.sourceCaptureId = String(captureId)
+    ehr.email = `ehr@${inviteDomain}`
+    ehr.givenName = 'Valid'
+    ehr.familyName = 'Write'
+    ehr.isProvider = false
+    const savedEhr = await AppDataSource.getRepository(CdrEhrUser).save(ehr)
+    const second = new UserOrgMembership()
+    second.userId = disposable.id
+    second.orgId = world.networkDeep.org.id
+    second.isAdmin = false
+    second.isProvider = false
+    second.nonclinicalScope = 1
+    second.deactivatedAt = null
+    await AppDataSource.getRepository(UserOrgMembership).save(second)
+
+    const contactBody = { firstName: 'Valid', lastName: 'Write' }
+    const documentBody = {
+      hostType: 'org',
+      hostSlug: world.networkHome.slug,
+      documentType: 'contract',
+      title: 'Valid contract',
+      fileName: 'valid.pdf',
+      contentType: 'application/pdf',
+      byteSize: 128,
+    }
+    const locationBody = {
+      name: 'Valid clinic',
+      type: 'physical',
+      ownerPracticeSlug: world.networkDeep.org.slug,
+    }
+    const profileBody = { legalNames: ['Valid Write LLC'] }
+    const before = await snapshotRows(world.networkHome.id, world.networkDeep.org.id)
+    const investorContact = await investorAgent
+      .post('/api/contacts')
+      .set('X-Org-Context', world.networkHome.slug)
+      .send(contactBody)
+    expect(investorContact.status, JSON.stringify(investorContact.body)).toBe(403)
+    expect(investorContact.body.type).toContain('cross-org-denied')
+    const investorDocument = await investorAgent
+      .post('/api/documents')
+      .set('X-Org-Context', world.networkHome.slug)
+      .send(documentBody)
+    expect(investorDocument.status, JSON.stringify(investorDocument.body)).toBe(403)
+    expect(investorDocument.body.type).toContain('cross-org-denied')
+    const investorLocation = await investorAgent
+      .post('/api/locations')
+      .set('X-Org-Context', world.networkDeep.org.slug)
+      .send(locationBody)
+    expect(investorLocation.status, JSON.stringify(investorLocation.body)).toBe(403)
+    const investorProfile = await investorAgent
+      .patch('/api/org-profile')
+      .set('X-Org-Context', world.networkHome.slug)
+      .send(profileBody)
+    expect(investorProfile.status, JSON.stringify(investorProfile.body)).toBe(403)
+    expect(investorProfile.body.type).toContain('cross-org-denied')
+    const investorUserDelete = await investorAgent
+      .delete(`/api/users/${disposable.slug}`)
+      .set('X-Org-Context', world.networkHome.slug)
+    expect(investorUserDelete.status, JSON.stringify(investorUserDelete.body)).toBe(403)
+    const investorInvite = await investorAgent
+      .post('/api/users/invite-from-ehr')
+      .set('X-Org-Context', world.networkNear.org.slug)
+      .send({ ehrUserSlug: savedEhr.slug })
+    expect(investorInvite.status, JSON.stringify(investorInvite.body)).toBe(403)
+    const investorMembership = await investorAgent
+      .delete(`/api/users/${disposable.slug}/memberships/${world.networkDeep.org.slug}`)
+      .set('X-Org-Context', world.networkDeep.org.slug)
+    expect(investorMembership.status, JSON.stringify(investorMembership.body)).toBe(403)
+    const stakeholderContact = await stakeholderAgent
+      .post('/api/contacts')
+      .set('X-Org-Context', world.stakeholderNear.org.slug)
+      .send(contactBody)
+    expect(stakeholderContact.status, JSON.stringify(stakeholderContact.body)).toBe(403)
+    expect(stakeholderContact.body.type).toContain('cross-org-denied')
+    const stakeholderDocument = await stakeholderAgent
+      .post('/api/documents')
+      .set('X-Org-Context', world.stakeholderNear.org.slug)
+      .send({ ...documentBody, hostSlug: world.stakeholderNear.org.slug })
+    expect(stakeholderDocument.status, JSON.stringify(stakeholderDocument.body)).toBe(403)
+    expect(stakeholderDocument.body.type).toContain('cross-org-denied')
+    expect(await snapshotRows(world.networkHome.id, world.networkDeep.org.id)).toEqual(before)
+    const stillActive = await AppDataSource.getRepository(User).findOneByOrFail({
+      id: disposable.id,
+    })
+    expect(stillActive.deactivatedAt).toBeNull()
+    const membership = await AppDataSource.getRepository(UserOrgMembership).findOneByOrFail({
+      userId: disposable.id,
+      orgId: world.networkDeep.org.id,
+    })
+    expect(membership.deactivatedAt).toBeNull()
+
+    const networkContact = await networkAgent.post('/api/contacts').send(contactBody)
+    expect(networkContact.status, JSON.stringify(networkContact.body)).toBe(201)
+    const networkProfile = await networkAgent.patch('/api/org-profile').send(profileBody)
+    expect(networkProfile.status, JSON.stringify(networkProfile.body)).toBe(201)
+    expect(networkProfile.body.legalNames).toEqual(['Valid Write LLC'])
+    const networkLocation = await networkAgent
+      .post('/api/locations')
+      .set('X-Org-Context', world.networkDeep.org.slug)
+      .send(locationBody)
+    expect(networkLocation.status, JSON.stringify(networkLocation.body)).toBe(201)
+    const networkInvite = await networkAgent
+      .post('/api/users/invite-from-ehr')
+      .set('X-Org-Context', world.networkNear.org.slug)
+      .send({ ehrUserSlug: savedEhr.slug })
+    expect(networkInvite.status, JSON.stringify(networkInvite.body)).toBe(201)
+    const networkMembership = await networkAgent.delete(
+      `/api/users/${disposable.slug}/memberships/${world.networkDeep.org.slug}`,
+    )
+    expect(networkMembership.status, JSON.stringify(networkMembership.body)).toBe(204)
+    const removed = await AppDataSource.getRepository(UserOrgMembership).findOneByOrFail({
+      userId: disposable.id,
+      orgId: world.networkDeep.org.id,
+    })
+    expect(removed.deactivatedAt).not.toBeNull()
+    const networkUserDelete = await networkAgent.delete(`/api/users/${disposable.slug}`)
+    expect(networkUserDelete.status, JSON.stringify(networkUserDelete.body)).toBe(204)
+    const gone = await AppDataSource.getRepository(User).findOneByOrFail({ id: disposable.id })
+    expect(gone.deactivatedAt).not.toBeNull()
+    const networkDocument = await networkAgent.post('/api/documents').send(documentBody)
+    expect(networkDocument.status, JSON.stringify(networkDocument.body)).toBe(201)
+    const documentSlug = networkDocument.body.document.slug as string
+    expect(documentSlug).toEqual(expect.any(String))
+    expect(documentSlug.length).toBeGreaterThan(0)
+    const patched = await networkAgent
+      .patch(`/api/documents/${documentSlug}`)
+      .send({ title: 'Valid contract revised' })
+    expect(patched.status, JSON.stringify(patched.body)).toBe(200)
+    const removedDocument = await networkAgent.delete(`/api/documents/${documentSlug}`)
+    expect(removedDocument.status, JSON.stringify(removedDocument.body)).toBe(204)
+    const documentLeft = (await AppDataSource.query(
+      `SELECT COUNT(*) AS n FROM document WHERE org_id = ? AND slug = ? AND deactivated_at IS NULL`,
+      [world.networkHome.id, documentSlug],
+    )) as Array<{ n: number | string }>
+    expect(Number(documentLeft[0]?.n ?? 0)).toBe(0)
+
+    const practiceRoute = await networkAgent.get('/api/financial/practice/month-to-date')
+    expect(practiceRoute.status, JSON.stringify(practiceRoute.body)).toBe(403)
+    expect(practiceRoute.body.detail).toContain('do not have access to this capability')
+    const practiceCaller = await seedCallerOn(world.r1p.org.id)
+    const practiceAgent = await login(practiceCaller)
+    const invoicesBefore = await AppDataSource.getRepository(CdrInvoice).count({
+      where: { orgId: world.r2p.org.id },
+    })
+    const cross = await practiceAgent
+      .get('/api/financial/practice/month-to-date')
+      .query({ locationId: world.r2p.location.id })
+    expect(cross.status, JSON.stringify(cross.body)).toBe(404)
+    expect(
+      await AppDataSource.getRepository(CdrInvoice).count({ where: { orgId: world.r2p.org.id } }),
+    ).toBe(invoicesBefore)
+  })
 })
+
+async function grantFeature(orgId: number, featureKey: FeatureKey): Promise<void> {
+  const repo = AppDataSource.getRepository(OrgFeatureGrant)
+  const existing = await repo.findOne({ where: { orgId, roleKey: 'org_admin', featureKey } })
+  if (existing != null) {
+    existing.enabled = true
+    await repo.save(existing)
+    return
+  }
+  const row = new OrgFeatureGrant()
+  row.orgId = orgId
+  row.roleKey = 'org_admin'
+  row.featureKey = featureKey
+  row.enabled = true
+  await repo.save(row)
+}
+
+async function seedCallerOn(orgId: number): Promise<Caller> {
+  const domain = `${generateSlug()}.practice-home.test`
+  await seedAuthDomain(AppDataSource, {
+    orgId,
+    domain,
+    providerType: 'cognito_native',
+    syncStatus: 'active',
+  })
+  const email = `practice@${domain}`
+  await seedUser(AppDataSource, { orgId, email, isAdmin: true })
+  return { email }
+}
+
+async function snapshotRows(homeId: number, practiceId: number): Promise<number[]> {
+  const ids = [homeId, practiceId]
+  const tables = ['contact', 'document', 'location', 'user', 'org_operational_profile']
+  const counts: number[] = []
+  for (const table of tables) {
+    const rows = (await AppDataSource.query(
+      `SELECT COUNT(*) AS n FROM \`${table}\` WHERE org_id IN (?)`,
+      [ids],
+    )) as Array<{ n: number | string }>
+    counts.push(Number(rows[0]?.n ?? 0))
+  }
+  const memberships = (await AppDataSource.query(
+    `SELECT COUNT(*) AS n FROM user_org_membership WHERE org_id IN (?) AND deactivated_at IS NULL`,
+    [ids],
+  )) as Array<{ n: number | string }>
+  counts.push(Number(memberships[0]?.n ?? 0))
+  return counts
+}
 
 function patientSlugs(body: { items?: Array<{ patientSlug?: string }> }): string[] {
   return (body.items ?? [])

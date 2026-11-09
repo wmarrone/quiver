@@ -1,40 +1,52 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { render, screen } from '@testing-library/react'
+import type { KpiHistoryScopesResponse } from '@quiver/types'
+import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import KpiHistoryRoute from '@/routes/kpi-history'
 
-const scopes = {
-  scopes: [{ kind: 'practice' as const, slug: 'north', label: 'North', inactive: false }],
-  defaultScope: { kind: 'practice' as const, slug: 'north' },
-}
+const pageState = vi.hoisted((): { org: string; scopes: KpiHistoryScopesResponse } => ({
+  org: 'north',
+  scopes: {
+    scopes: [{ kind: 'practice', slug: 'north', label: 'North', inactive: false }],
+    defaultScope: { kind: 'practice', slug: 'north' },
+  },
+}))
 
 const history = vi.fn()
 
 vi.mock('@/providers/ApiClientProvider', () => ({
   useApiClient: () => ({
     vcp: {
-      getKpiHistoryScopes: () => Promise.resolve(scopes),
+      getKpiHistoryScopes: () => Promise.resolve(pageState.scopes),
       getKpiHistory: (...args: unknown[]) => history(...args),
     },
   }),
 }))
 
 vi.mock('@/hooks/useOrgContext', () => ({
-  useAdminOrgContext: () => ({ xOrgContext: 'north' }),
+  useAdminOrgContext: () => ({ xOrgContext: pageState.org }),
 }))
 
 function renderPage() {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-  return render(
-    <QueryClientProvider client={client}>
-      <KpiHistoryRoute />
-    </QueryClientProvider>,
-  )
+  return {
+    client,
+    ...render(
+      <QueryClientProvider client={client}>
+        <KpiHistoryRoute />
+      </QueryClientProvider>,
+    ),
+  }
 }
 
 describe('KPI history page', () => {
   beforeEach(() => {
+    pageState.org = 'north'
+    pageState.scopes = {
+      scopes: [{ kind: 'practice', slug: 'north', label: 'North', inactive: false }],
+      defaultScope: { kind: 'practice', slug: 'north' },
+    }
     history.mockReset()
     history.mockImplementation((query: { includeBreakdown?: boolean; months?: number }) => {
       if (query.includeBreakdown) {
@@ -144,7 +156,94 @@ describe('KPI history page', () => {
     history.mockRejectedValueOnce(new Error('nope'))
     renderPage()
     expect(await screen.findByRole('alert')).toBeInTheDocument()
+    expect(screen.getByRole('combobox', { name: 'KPI history scope' })).toBeInTheDocument()
     await userEvent.click(screen.getByRole('button', { name: 'Retry' }))
     expect(history.mock.calls.length).toBeGreaterThan(1)
+  })
+
+  it('drops a scope from the previous org and keeps the selector when that scope is gone', async () => {
+    pageState.scopes = {
+      scopes: [
+        { kind: 'practice', slug: 'north', label: 'North', inactive: false },
+        { kind: 'practice', slug: 'south', label: 'South', inactive: false },
+      ],
+      defaultScope: { kind: 'practice', slug: 'north' },
+    }
+    const { rerender, client } = renderPage()
+    expect(await screen.findByRole('option', { name: 'South' })).toBeInTheDocument()
+    await userEvent.selectOptions(
+      screen.getByRole('combobox', { name: 'KPI history scope' }),
+      'practice:south',
+    )
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'History horizon' }), 'all')
+    await waitFor(() => {
+      expect(
+        history.mock.calls.some(
+          (call) => (call[0] as { scopeSlug?: string }).scopeSlug === 'south',
+        ),
+      ).toBe(true)
+      expect(
+        history.mock.calls.some((call) => (call[0] as { months?: number }).months === 10),
+      ).toBe(true)
+    })
+
+    pageState.org = 'other'
+    pageState.scopes = {
+      scopes: [{ kind: 'practice', slug: 'east', label: 'East', inactive: false }],
+      defaultScope: { kind: 'practice', slug: 'east' },
+    }
+    rerender(
+      <QueryClientProvider client={client}>
+        <KpiHistoryRoute />
+      </QueryClientProvider>,
+    )
+    expect(await screen.findByRole('option', { name: 'East' })).toBeInTheDocument()
+    expect(screen.queryByRole('option', { name: 'South' })).not.toBeInTheDocument()
+    await waitFor(() => {
+      const slugs = history.mock.calls.map((call) => (call[0] as { scopeSlug?: string }).scopeSlug)
+      expect(slugs.at(-1)).toBe('east')
+    })
+    expect(
+      history.mock.calls
+        .filter((call) => call[1] === 'other')
+        .every((call) => (call[0] as { scopeSlug?: string }).scopeSlug !== 'south'),
+    ).toBe(true)
+    expect(
+      history.mock.calls
+        .filter((call) => call[1] === 'other')
+        .every((call) => (call[0] as { months?: number }).months === 13),
+    ).toBe(true)
+  })
+
+  it('drops a selected scope in the same org and does not send that slug', async () => {
+    pageState.scopes = {
+      scopes: [
+        { kind: 'practice', slug: 'north', label: 'North', inactive: false },
+        { kind: 'practice', slug: 'south', label: 'South', inactive: false },
+      ],
+      defaultScope: { kind: 'practice', slug: 'north' },
+    }
+    const { client } = renderPage()
+    await userEvent.selectOptions(
+      await screen.findByRole('combobox', { name: 'KPI history scope' }),
+      'practice:south',
+    )
+    await waitFor(() => {
+      expect(history.mock.calls.at(-1)?.[0]).toMatchObject({ scopeSlug: 'south' })
+    })
+    pageState.scopes = {
+      scopes: [{ kind: 'practice', slug: 'north', label: 'North', inactive: false }],
+      defaultScope: { kind: 'practice', slug: 'north' },
+    }
+    await client.invalidateQueries({ queryKey: ['kpi-history-scopes', 'north'] })
+    expect(await screen.findByRole('option', { name: 'North' })).toBeInTheDocument()
+    expect(screen.queryByRole('option', { name: 'South' })).not.toBeInTheDocument()
+    await waitFor(() => {
+      expect(history.mock.calls.at(-1)?.[0]).toMatchObject({
+        scopeKind: 'practice',
+        scopeSlug: 'north',
+      })
+    })
+    expect(screen.getByRole('combobox', { name: 'KPI history scope' })).toBeInTheDocument()
   })
 })

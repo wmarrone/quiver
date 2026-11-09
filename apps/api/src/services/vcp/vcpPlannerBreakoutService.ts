@@ -140,10 +140,13 @@ export class VcpPlannerBreakoutService {
     grantedLocationIds: number[] | null,
     asOf: Date = new Date(),
     homeOrgId = focusOrgId,
+    opts?: { operatorGrant?: boolean },
   ): Promise<ArchimedesPlannerBreakoutResponse> {
     const window = trailingMonthWindow(horizon, asOf)
     const monthKeys = monthKeysForWindow(window)
-    const rollup = await this.rollupService.resolvePracticeOrgs(focusOrgId, homeOrgId)
+    const rollup = await this.rollupService.resolvePracticeOrgs(focusOrgId, homeOrgId, {
+      operatorGrant: opts?.operatorGrant === true,
+    })
     const containment = await resolveOpsContainmentGraph(this.dataSource, focusOrgId)
 
     if (rollup.orgIds.length === 0) {
