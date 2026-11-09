@@ -1,11 +1,13 @@
-import { describe, expect, it } from 'vitest'
+import type { DataSource } from 'typeorm'
+import { describe, expect, it, vi } from 'vitest'
 import { KPI_HISTORY_GROUPS } from '@quiver/definitions'
 import { kpiHistoryResponse } from '@quiver/types'
 import { parseCents, parseCentsStrict, StrictCentsError } from '../../financial/financialCents'
 import { EVALUATOR_KPI_KIND } from '../evaluateMonthlyKpiKinds'
 import { emptyMonthlyKpiPrimitives, poolMonthlyKpiPrimitives } from '../poolMonthlyKpiPrimitives'
 import { practiceSliceFromStored } from '../writeMonthlyKpiHistory'
-import { practiceGroupParentIds } from '../kpiHistoryScopeService'
+import { loadKpiHistoryMembership, practiceGroupParentIds } from '../kpiHistoryScopeService'
+import type { VcpOrgRollupService } from '../../vcp/vcpOrgRollupService'
 import { evaluateMonthlyKpis } from '../evaluateMonthlyKpis'
 import { overlayLiveQueue } from '../overlayLiveQueue'
 
@@ -130,5 +132,33 @@ describe('overlayLiveQueue', () => {
       },
     ])
     expect(cells['financial.upcoming-invoiced']).toEqual({ value: null, nullReason: 'no_data' })
+  })
+})
+
+describe('loadKpiHistoryMembership', () => {
+  it('forwards operatorGrant to the viewer tree', async () => {
+    const financialTreeForViewer = vi.fn().mockResolvedValue({
+      orgIds: [],
+      orgSlugs: [],
+      switchTargetIds: [],
+      parentByPracticeId: new Map(),
+      nodesByOrgId: new Map(),
+      childIds: new Map(),
+    })
+    const rollup = { financialTreeForViewer } as unknown as VcpOrgRollupService
+    const input = {
+      homeOrgId: 1,
+      effectiveOrgId: 4,
+      effectiveOrgType: 2,
+      hasPortfolio: false,
+      nonclinicalScope: { kind: 'unrestricted' as const },
+      rollup,
+    }
+    await loadKpiHistoryMembership({} as DataSource, { ...input, operatorGrant: true })
+    await loadKpiHistoryMembership({} as DataSource, { ...input, operatorGrant: false })
+    await loadKpiHistoryMembership({} as DataSource, input)
+    expect(financialTreeForViewer).toHaveBeenNthCalledWith(1, 1, 4, { operatorGrant: true })
+    expect(financialTreeForViewer).toHaveBeenNthCalledWith(2, 1, 4, { operatorGrant: false })
+    expect(financialTreeForViewer).toHaveBeenNthCalledWith(3, 1, 4, { operatorGrant: false })
   })
 })

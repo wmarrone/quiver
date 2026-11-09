@@ -27,6 +27,7 @@ import { CrossOrgAccessResolver } from '../../../apps/api/src/services/authz/Cro
 import { resolveOpsScope } from '../../../apps/api/src/services/operational/resolveOpsScope'
 import { VcpOrgRollupService } from '../../../apps/api/src/services/vcp/vcpOrgRollupService'
 import { User } from '../../../apps/api/src/entities/User'
+import { VcpPlan } from '../../../apps/api/src/entities/VcpPlan'
 import { createIntegrationApp } from '../helpers/createIntegrationApp'
 import {
   cleanupWorld,
@@ -803,24 +804,45 @@ describeDb('integration: forward practice rollup scope', () => {
     })
     expect(plan.status, JSON.stringify(plan.body)).toBe(201)
     const planSlug = plan.body.slug as string
+    const plans = AppDataSource.getRepository(VcpPlan)
+    const investorOwnedPlan = await plans.save(
+      plans.create({
+        orgId: world.deepGroup.id,
+        name: 'Investor network plan',
+        status: 'draft',
+        kind: 'calculator',
+        startDate: '2026-01-01',
+        projectionMonths: 12,
+      }),
+    )
+    const subtreePlan = await plans.save(
+      plans.create({
+        orgId: world.stakeholderNetwork.id,
+        name: 'Stakeholder subtree plan',
+        status: 'draft',
+        kind: 'calculator',
+        startDate: '2026-01-01',
+        projectionMonths: 12,
+      }),
+    )
     const plannerFamilies = [
-      ['post', `/api/vcp/plans/${planSlug}/status`, { status: 'in_review' }, 200],
-      ['post', `/api/vcp/plans/${planSlug}/groups`, { name: 'Region' }, 201],
-      ['post', `/api/vcp/plans/${planSlug}/units`, { label: 'Clinic' }, 201],
+      ['post', 'status', { status: 'in_review' }, 200],
+      ['post', 'groups', { name: 'Region' }, 201],
+      ['post', 'units', { label: 'Clinic' }, 201],
     ] as const
-    for (const [method, path, body, ok] of plannerFamilies) {
-      const unchanged = await plannerRowCounts(world.networkHome.id)
-      const denied = await investorAgent[method](path).send(body)
-      expect(denied.status, path).toBe(403)
-      expect(denied.body.type, path).toContain('cross-org-denied')
-      const subtree = await stakeholderAgent[method](path)
-        .set('X-Org-Context', world.stakeholderNear.org.slug)
-        .send(body)
-      expect(subtree.status, path).toBe(403)
-      expect(subtree.body.type, path).toContain('cross-org-denied')
-      expect(await plannerRowCounts(world.networkHome.id)).toEqual(unchanged)
-      const allowed = await networkAgent[method](path).send(body)
-      expect(allowed.status, `${path} ${JSON.stringify(allowed.body)}`).toBe(ok)
+    for (const [method, suffix, body, ok] of plannerFamilies) {
+      const networkPath = `/api/vcp/plans/${planSlug}/${suffix}`
+      await expectPlannerWriteDenied(
+        investorAgent,
+        stakeholderAgent,
+        world,
+        method,
+        `/api/vcp/plans/${investorOwnedPlan.slug}/${suffix}`,
+        `/api/vcp/plans/${subtreePlan.slug}/${suffix}`,
+        body,
+      )
+      const allowed = await networkAgent[method](networkPath).send(body)
+      expect(allowed.status, `${networkPath} ${JSON.stringify(allowed.body)}`).toBe(ok)
     }
     const approved = await networkAgent
       .post(`/api/vcp/plans/${planSlug}/status`)
@@ -830,36 +852,32 @@ describeDb('integration: forward practice rollup scope', () => {
       .post(`/api/vcp/plans/${planSlug}/status`)
       .send({ status: 'active' })
     expect(active.status, JSON.stringify(active.body)).toBe(200)
-    const revisionPath = `/api/vcp/plans/${planSlug}/revisions`
-    const beforeRevision = await plannerRowCounts(world.networkHome.id)
-    const deniedRevision = await investorAgent.post(revisionPath).send({})
-    expect(deniedRevision.status).toBe(403)
-    expect(deniedRevision.body.type).toContain('cross-org-denied')
-    const stakeholderRevision = await stakeholderAgent
-      .post(revisionPath)
-      .set('X-Org-Context', world.stakeholderNear.org.slug)
-      .send({})
-    expect(stakeholderRevision.status).toBe(403)
-    expect(stakeholderRevision.body.type).toContain('cross-org-denied')
-    expect(await plannerRowCounts(world.networkHome.id)).toEqual(beforeRevision)
-    const revision = await networkAgent.post(revisionPath).send({})
+    await expectPlannerWriteDenied(
+      investorAgent,
+      stakeholderAgent,
+      world,
+      'post',
+      `/api/vcp/plans/${investorOwnedPlan.slug}/revisions`,
+      `/api/vcp/plans/${subtreePlan.slug}/revisions`,
+      {},
+    )
+    const revision = await networkAgent.post(`/api/vcp/plans/${planSlug}/revisions`).send({})
     expect(revision.status, JSON.stringify(revision.body)).toBe(201)
     expect(revision.body.draftRevisionNumber).toEqual(expect.any(Number))
-    const deletePath = `/api/vcp/plans/${planSlug}`
-    const beforeDelete = await plannerRowCounts(world.networkHome.id)
-    const deniedDelete = await investorAgent.delete(deletePath).send({})
-    expect(deniedDelete.status).toBe(403)
-    expect(deniedDelete.body.type).toContain('cross-org-denied')
-    const stakeholderDelete = await stakeholderAgent
-      .delete(deletePath)
-      .set('X-Org-Context', world.stakeholderNear.org.slug)
-      .send({})
-    expect(stakeholderDelete.status).toBe(403)
-    expect(stakeholderDelete.body.type).toContain('cross-org-denied')
-    expect(await plannerRowCounts(world.networkHome.id)).toEqual(beforeDelete)
-    const removedPlan = await networkAgent.delete(deletePath)
+    await expectPlannerWriteDenied(
+      investorAgent,
+      stakeholderAgent,
+      world,
+      'delete',
+      `/api/vcp/plans/${investorOwnedPlan.slug}`,
+      `/api/vcp/plans/${subtreePlan.slug}`,
+      {},
+    )
+    const removedPlan = await networkAgent.delete(`/api/vcp/plans/${planSlug}`)
     expect(removedPlan.status, JSON.stringify(removedPlan.body)).toBe(204)
     expect((await plannerRowCounts(world.networkHome.id))[0]).toBe(0)
+    expect((await plannerRowCounts(world.deepGroup.id))[0]).toBe(1)
+    expect((await plannerRowCounts(world.stakeholderNetwork.id))[0]).toBe(1)
     const simulation = await investorAgent.post('/api/archimedes/simulate').send({})
     expect(simulation.status).not.toBe(403)
     expect(simulation.body.type ?? '').not.toContain('cross-org-denied')
@@ -1111,6 +1129,35 @@ async function seedCallerOn(orgId: number): Promise<Caller> {
   const email = `practice@${domain}`
   await seedUser(AppDataSource, { orgId, email, isAdmin: true })
   return { email }
+}
+
+async function expectPlannerWriteDenied(
+  investorAgent: ReturnType<typeof request.agent>,
+  stakeholderAgent: ReturnType<typeof request.agent>,
+  world: World,
+  method: 'post' | 'delete',
+  networkPath: string,
+  subtreePath: string,
+  body: Record<string, unknown>,
+): Promise<void> {
+  const networkBefore = await plannerRowCounts(world.networkHome.id)
+  const investorBefore = await plannerRowCounts(world.deepGroup.id)
+  const subtreeBefore = await plannerRowCounts(world.stakeholderNetwork.id)
+  const denied = await investorAgent[method](networkPath)
+    .set('X-Org-Context', world.deepGroup.slug)
+    .send(body)
+  expect(denied.status, networkPath).toBe(403)
+  expect(denied.body.type, networkPath).toContain('cross-org-denied')
+  expect(denied.body.detail, networkPath).toContain('Full access to the target practice')
+  const subtree = await stakeholderAgent[method](subtreePath)
+    .set('X-Org-Context', world.stakeholderNetwork.slug)
+    .send(body)
+  expect(subtree.status, subtreePath).toBe(403)
+  expect(subtree.body.type, subtreePath).toContain('cross-org-denied')
+  expect(subtree.body.detail, subtreePath).toContain('Full access to the target practice')
+  expect(await plannerRowCounts(world.networkHome.id)).toEqual(networkBefore)
+  expect(await plannerRowCounts(world.deepGroup.id)).toEqual(investorBefore)
+  expect(await plannerRowCounts(world.stakeholderNetwork.id)).toEqual(subtreeBefore)
 }
 
 async function plannerRowCounts(orgId: number): Promise<number[]> {
