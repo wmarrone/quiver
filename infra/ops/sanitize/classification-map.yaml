@@ -1,4 +1,4 @@
-map_version: 6
+map_version: 7
 contact_scrub:
   - table: location
     column: email
