@@ -1,4 +1,6 @@
 import type { IncomingMessage, ServerResponse } from 'node:http'
+import express, { type NextFunction, type Request, type Response } from 'express'
+import request from 'supertest'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   IWMS_GET_RESOURCES,
@@ -37,6 +39,8 @@ import {
 import { projectToolProblem } from '../mcpToolProblem'
 import { serializedToolResultLength } from '../mcpToolResult'
 import type { McpToolContext } from '../mcpToolContract'
+import { MemoryAssistantLimiter } from '../../services/assistant/assistantLimiter'
+import { createAssistantMcpRouter } from '../../routes/assistantMcp'
 
 const ORG_ID = 91001
 const ROW_ID = 81001
@@ -223,6 +227,153 @@ const fixtures: Record<IwmsListResource, unknown> = {
   },
 }
 
+const FIELD_SHAPES: Record<IwmsListResource, unknown> = {
+  location: {
+    slug: 'string',
+    ownerOrgSlug: 'string',
+    ownerName: 'string',
+    ownerEhrSystem: 'number',
+    ownerEhrPracticeId: 'string',
+    name: 'string',
+    type: 'string',
+    taxId: 'string',
+    internalCode: 'string',
+    hours: [{ dayOfWeek: 'number', opensAt: 'string', closesAt: 'string', isClosed: 'boolean' }],
+    tagSlugs: ['string'],
+    ehrLinks: [
+      {
+        slug: 'string',
+        locationSlug: 'string',
+        ehrId: 'string',
+        ehrName: 'object',
+        isCdrPrimary: 'boolean',
+        deactivatedAt: 'object',
+      },
+    ],
+    backgroundWork: {
+      slug: 'string',
+      kind: 'string',
+      status: 'string',
+      outcome: 'object',
+      attempt: 'number',
+      availableAt: 'string',
+      claimedAt: 'object',
+      finishedAt: 'object',
+    },
+  },
+  operating_unit: {
+    slug: 'string',
+    ownerOrgSlug: 'string',
+    ownerName: 'string',
+    ownerEhrSystem: 'number',
+    ownerEhrPracticeId: 'string',
+    name: 'string',
+    memberLeafUnits: [
+      { slug: 'string', name: 'string', ownerOrgSlug: 'string', ownerName: 'string' },
+    ],
+    memberLocations: [
+      { slug: 'string', name: 'string', ownerOrgSlug: 'string', ownerName: 'string' },
+    ],
+  },
+  location_tag: {
+    slug: 'string',
+    ownerOrgSlug: 'string',
+    ownerName: 'string',
+    ownerEhrSystem: 'number',
+    ownerEhrPracticeId: 'string',
+    name: 'string',
+  },
+  org_profile: {
+    slug: 'string',
+    taxId: 'string',
+    legalNames: ['string'],
+    notes: 'string',
+  },
+  contact: {
+    slug: 'string',
+    firstName: 'string',
+    lastName: 'string',
+    email: 'string',
+  },
+  vendor: { slug: 'string', name: 'string' },
+  equipment: { slug: 'string', serialNumber: 'string', locationSlugs: ['string'] },
+  vendor_contract: { slug: 'string', accountNumber: 'string', vendorSlug: 'string' },
+  ops_license: { slug: 'string', licenseNumber: 'string', appliesToLocationSlugs: ['string'] },
+  document: {
+    slug: 'string',
+    title: 'string',
+    documentType: 'string',
+    notes: 'string',
+    hostSlug: 'string',
+  },
+}
+
+const AUDIT_BANNED_KEYS = new Set(['id', 'orgId', 'taxId', 'accountNumber', 'body'])
+const AUDIT_SENTINELS = [
+  'tax-keep',
+  'account-keep',
+  'serial-keep',
+  'ext-sentinel',
+  String(ORG_ID),
+  String(ROW_ID),
+]
+
+function assertDetailsClean(value: unknown): void {
+  if (Array.isArray(value)) {
+    for (const item of value) assertDetailsClean(item)
+    return
+  }
+  if (value == null || typeof value !== 'object') return
+  for (const [key, child] of Object.entries(value as Record<string, unknown>)) {
+    expect(AUDIT_BANNED_KEYS.has(key)).toBe(false)
+    if (typeof child === 'string') {
+      for (const sentinel of AUDIT_SENTINELS) expect(child).not.toContain(sentinel)
+    }
+    assertDetailsClean(child)
+  }
+}
+
+function mcpApp(
+  handle: (req: IncomingMessage, res: ServerResponse) => void,
+  audits: Array<{ action: string; details: Record<string, unknown> }>,
+) {
+  const app = express()
+  app.use(express.json())
+  app.use((req: Request, _res: Response, next: NextFunction) => {
+    req.audit = {
+      log: async (event: { action: string; details?: Record<string, unknown> }) => {
+        audits.push({ action: event.action, details: event.details ?? {} })
+      },
+    } as never
+    next()
+  })
+  app.use(
+    '/mcp',
+    createAssistantMcpRouter({
+      flagOn: async () => true,
+      bearer: {
+        authenticate: async (req: Request, _res: Response, next: NextFunction) => {
+          req.principal = {
+            homeUserId: 7,
+            actingAsUserId: null,
+            authn: {
+              method: 'assistant_bearer',
+              via: 'direct',
+              grantId: 11,
+              grantSlug: 'grantslug',
+              oauthClientId: 'assistant-client',
+            },
+          } as never
+          next()
+        },
+      } as never,
+      limiter: new MemoryAssistantLimiter(),
+      handle,
+    }),
+  )
+  return app
+}
+
 function withoutIds(value: unknown): unknown {
   if (Array.isArray(value)) return value.map((item) => withoutIds(item))
   if (value == null || typeof value !== 'object') return value
@@ -243,11 +394,11 @@ describe('IWMS redaction', () => {
     for (const resource of IWMS_LIST_RESOURCES) {
       const node = REMOVAL_BY_RESOURCE[resource]
       expect(node).toBeDefined()
+      const keys = walkStrip(node)
+      expect(keys.length).toBeGreaterThan(0)
       expect(node.strip.has('id')).toBe(true)
       expect(node.strip.has('orgId')).toBe(true)
-    }
-    for (const key of walkStrip(REMOVAL_BY_RESOURCE.location)) {
-      expect(key === 'id' || key === 'orgId').toBe(true)
+      for (const key of keys) expect(key === 'id' || key === 'orgId').toBe(true)
     }
     expect(WRITE_RESPONSE_RESOURCE.operating_unit_members).toBe('operating_unit')
     expect(WRITE_RESPONSE_RESOURCE.document).toBe('document')
@@ -296,39 +447,17 @@ describe('IWMS redaction', () => {
       expect(redacted).toEqual(withoutIds(fixtures[resource]))
       expect(leakedKey(redacted, banned)).toBeNull()
     }
-    expect(keyTree(redactIwmsBody(location, 'location'))).toEqual({
-      slug: 'string',
-      ownerOrgSlug: 'string',
-      ownerName: 'string',
-      ownerEhrSystem: 'number',
-      ownerEhrPracticeId: 'string',
-      name: 'string',
-      type: 'string',
-      taxId: 'string',
-      internalCode: 'string',
-      hours: [{ dayOfWeek: 'number', opensAt: 'string', closesAt: 'string', isClosed: 'boolean' }],
-      tagSlugs: ['string'],
-      ehrLinks: [
-        {
-          slug: 'string',
-          locationSlug: 'string',
-          ehrId: 'string',
-          ehrName: 'object',
-          isCdrPrimary: 'boolean',
-          deactivatedAt: 'object',
-        },
-      ],
-      backgroundWork: {
-        slug: 'string',
-        kind: 'string',
-        status: 'string',
-        outcome: 'object',
-        attempt: 'number',
-        availableAt: 'string',
-        claimedAt: 'object',
-        finishedAt: 'object',
-      },
-    })
+    for (const resource of IWMS_LIST_RESOURCES) {
+      expect(keyTree(redactIwmsBody(fixtures[resource], resource))).toEqual(FIELD_SHAPES[resource])
+    }
+    expect(
+      keyTree(
+        redactIwmsBody(fixtures.operating_unit, WRITE_RESPONSE_RESOURCE.operating_unit_members),
+      ),
+    ).toEqual(FIELD_SHAPES.operating_unit)
+    expect(keyTree(redactIwmsBody(fixtures.document, WRITE_RESPONSE_RESOURCE.document))).toEqual(
+      FIELD_SHAPES.document,
+    )
   })
 
   it('logs nothing about the body', () => {
@@ -351,14 +480,10 @@ describe('IWMS read tool results', () => {
     const error = vi.spyOn(console, 'error').mockImplementation(() => undefined)
     const log = vi.spyOn(console, 'log').mockImplementation(() => undefined)
     const banned = new Set([ORG_ID, ROW_ID])
-    const audits: Record<string, string | number>[] = []
     for (const resource of IWMS_LIST_RESOURCES) {
       const listed = await executeListIwmsRecords(
         ctx({
           input: { resource },
-          audit: async (details) => {
-            audits.push(details)
-          },
           handle: respond(
             200,
             resource === 'org_profile' ? fixtures[resource] : [fixtures[resource]],
@@ -387,16 +512,49 @@ describe('IWMS read tool results', () => {
       expect((got.body as { body: unknown }).body).toEqual(withoutIds(fixtures[resource]))
       expect(leakedKey(got.body, banned)).toBeNull()
     }
-    for (const row of audits) {
-      expect(row).not.toHaveProperty('id')
-      expect(row).not.toHaveProperty('orgId')
-      expect(row).not.toHaveProperty('taxId')
-      expect(row).not.toHaveProperty('accountNumber')
-      expect(JSON.stringify(row)).not.toContain('tax-keep')
-    }
     const logged = [...error.mock.calls, ...log.mock.calls].flat().join(' ')
     expect(logged).not.toContain(String(ORG_ID))
     expect(logged).not.toContain('tax-keep')
+  })
+
+  it('writes an assistant.mcp row for a successful read without the route body', async () => {
+    const audits: Array<{ action: string; details: Record<string, unknown> }> = []
+    const app = mcpApp((req, res) => {
+      stamp(req)
+      res.statusCode = 200
+      res.end(
+        JSON.stringify([
+          {
+            ...location,
+            accountNumber: 'account-keep',
+            serialNumber: 'serial-keep',
+          },
+        ]),
+      )
+    }, audits)
+    const res = await request(app)
+      .post('/mcp')
+      .send({
+        jsonrpc: '2.0',
+        id: 1,
+        method: 'tools/call',
+        params: { name: 'list_iwms_records', arguments: { resource: 'location' } },
+      })
+    expect(res.status).toBe(200)
+    expect(res.body.result.isError).toBeFalsy()
+    const returned = res.body.result.structuredContent.body[0]
+    expect(returned.taxId).toBe('tax-keep')
+    expect(returned.accountNumber).toBe('account-keep')
+    expect(returned).not.toHaveProperty('id')
+    expect(returned).not.toHaveProperty('orgId')
+    expect(audits.map((row) => row.action)).toEqual(['assistant.mcp'])
+    expect(audits[0]?.details).toMatchObject({
+      mcpTool: 'list_iwms_records',
+      iwmsResource: 'location',
+      grantSlug: 'grantslug',
+    })
+    assertDetailsClean(audits[0]?.details)
+    expect(JSON.stringify(audits[0]?.details)).not.toContain('tax-keep')
   })
 
   it('measures the cap after redaction', async () => {
@@ -484,6 +642,69 @@ describe('IWMS read tool results', () => {
     )
     expect(rejected).toEqual({ kind: 'invalid', detail: 'The IWMS arguments were rejected.' })
     expect(JSON.stringify(rejected)).not.toContain('secret-slug')
+
+    for (const status of [403, 500]) {
+      const problem = {
+        type: '/problems/example',
+        title: 'No',
+        status,
+        detail: 'Practice not found: secret-slug',
+        extensions: { orgId: ORG_ID, marker: 'ext-sentinel' },
+      }
+      const got = await executeGetIwmsRecord(
+        ctx({
+          input: { resource: 'location', slug: 'site1' },
+          handle: respond(status, problem),
+        }),
+      )
+      expect(got).toEqual({
+        kind: 'failed',
+        principal: { effectiveOrgId: 4, effectiveOrgSlug: 'home' },
+        body: { status, problem: { type: '/problems/example', title: 'No', status } },
+        audit: { iwmsResource: 'location' },
+      })
+      expect(JSON.stringify(got)).not.toContain('secret-slug')
+      expect(JSON.stringify(got)).not.toContain('ext-sentinel')
+      expect(JSON.stringify(got)).not.toContain(String(ORG_ID))
+
+      const listed = await executeListPractices(
+        ctx({
+          handle: respond(status, problem),
+        }),
+      )
+      expect(listed).toEqual({
+        kind: 'failed',
+        principal: { effectiveOrgId: 4, effectiveOrgSlug: 'home' },
+        body: { status, problem: { type: '/problems/example', title: 'No', status } },
+      })
+      expect(JSON.stringify(listed)).not.toContain('secret-slug')
+      expect(JSON.stringify(listed)).not.toContain('ext-sentinel')
+      expect(JSON.stringify(listed)).not.toContain(String(ORG_ID))
+    }
+  })
+
+  it('returns the fixed list_practices failure on timeout and does not echo input', async () => {
+    const audits: Array<{ action: string; details: Record<string, unknown> }> = []
+    const app = mcpApp(() => undefined, audits)
+    const res = await request(app)
+      .post('/mcp')
+      .send({
+        jsonrpc: '2.0',
+        id: 1,
+        method: 'tools/call',
+        params: {
+          name: 'list_practices',
+          arguments: {},
+          echo: 'secret-slug',
+        },
+      })
+    expect(res.status).toBe(200)
+    expect(res.body.result.isError).toBe(true)
+    expect(res.body.result.structuredContent).toEqual({
+      error: 'The practice list did not finish.',
+    })
+    expect(JSON.stringify(res.body.result)).not.toContain('secret-slug')
+    expect(audits).toEqual([])
   })
 })
 
