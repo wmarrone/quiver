@@ -1,14 +1,21 @@
-import { DEFINITIONS, kpiAlignmentNotice, kpiHistoryGroup } from '@quiver/definitions'
+import {
+  DataTable,
+  DataTableColumnHeader,
+  type ColumnDef,
+} from '@quiver/core-ui/components/data-table'
 import type {
   KpiCell,
   KpiHistoryResponse,
   KpiHistoryScopeOption,
   KpiNullReason,
 } from '@quiver/types'
-import { activeDatabaseNote, asOfLabel, formatKpiValue, formatYoy, yoyTone } from './formatKpi'
+import { activeDatabaseNote, formatKpiValue, formatYoy, yoyTone } from './formatKpi'
 import {
   ByKpiBreakdown,
   GroupingReference,
+  KpiName,
+  ShownValue,
+  monthTitle,
   type ByKpiRow,
   type KpiHistoryRow,
 } from './KpiHistoryViews'
@@ -22,6 +29,8 @@ const KPI_BLANK_COPY: Record<KpiNullReason, string> = {
     'Blank: this number is a live queue and is only shown for the current month.',
   no_data: 'Blank: there is no activity to report for this month.',
 }
+
+const PAGE_SIZES = [25, 50, 100]
 
 export type { ByKpiRow, KpiHistoryRow }
 
@@ -60,6 +69,64 @@ function yoyText(change: KpiYoy | undefined): { text: string; note: string | nul
     return { text: '—', note: KPI_BLANK_COPY[reason] }
   }
   return { text: formatYoy(change.kind, change.value), note: null }
+}
+
+function historyColumns(input: {
+  months: readonly string[]
+  showYoy: boolean
+  yoy?: Record<string, KpiYoy>
+  openMonth?: string | null
+  asOf?: string | null
+  databaseNote: string | null
+}): ColumnDef<KpiHistoryRow, unknown>[] {
+  const monthColumns: ColumnDef<KpiHistoryRow, unknown>[] = input.months.map((month, index) => ({
+    id: month,
+    accessorFn: (row) => row.cells[index]?.value ?? null,
+    header: ({ column }) => monthTitle(column, month, input.openMonth, input.asOf),
+    cell: ({ row }) => {
+      const shown = cellText(row.original.id, row.original.cells[index])
+      return <ShownValue text={shown.text} note={shown.note} />
+    },
+    meta: { label: month },
+  }))
+  const yoyColumn: ColumnDef<KpiHistoryRow, unknown>[] = input.showYoy
+    ? [
+        {
+          id: 'yoy',
+          accessorFn: (row) => input.yoy?.[row.id]?.value ?? null,
+          header: ({ column }) => <DataTableColumnHeader column={column} title="Year over year" />,
+          cell: ({ row }) => {
+            const change = input.yoy?.[row.original.id]
+            const shown = yoyText(change)
+            return (
+              <ShownValue
+                text={shown.text}
+                note={shown.note}
+                className={yoyTone(row.original.id, change?.value)}
+              />
+            )
+          },
+          meta: { label: 'Year over year' },
+        },
+      ]
+    : []
+  return [
+    {
+      id: 'kpi',
+      accessorFn: (row) => row.label,
+      header: ({ column }) => <DataTableColumnHeader column={column} title="KPI" />,
+      cell: ({ row }) => (
+        <KpiName
+          id={row.original.id}
+          label={row.original.label}
+          databaseNote={row.original.id === 'vcp.active-database' ? input.databaseNote : null}
+        />
+      ),
+      meta: { label: 'KPI', sticky: 'left' },
+    },
+    ...monthColumns,
+    ...yoyColumn,
+  ]
 }
 
 /** Month columns for one scope. Operating units are whatever the scope list already contains. */
@@ -122,85 +189,24 @@ export function KpiHistoryTable({
       ) : rows.length === 0 ? (
         <p>No KPI history for this scope.</p>
       ) : (
-        <table aria-label="KPI history">
-          <thead>
-            <tr>
-              <th>KPI</th>
-              {months.map((month) => (
-                <th key={month}>
-                  {month}
-                  {month === openMonth && currentMonthComputedAt != null ? (
-                    <span className="block text-xs">as of {asOfLabel(currentMonthComputedAt)}</span>
-                  ) : null}
-                </th>
-              ))}
-              {showYoy ? <th>Year over year</th> : null}
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map((row) => (
-              <HistoryRow
-                key={row.id}
-                row={row}
-                months={months}
-                showYoy={showYoy}
-                yoy={yoy?.[row.id]}
-                databaseNote={row.id === 'vcp.active-database' ? databaseNote : null}
-              />
-            ))}
-          </tbody>
-        </table>
+        <DataTable
+          data={[...rows]}
+          columns={historyColumns({
+            months,
+            showYoy,
+            yoy,
+            openMonth,
+            asOf: currentMonthComputedAt,
+            databaseNote,
+          })}
+          getRowId={(row) => row.id}
+          accessibleName="KPI history"
+          pageSize={100}
+          pageSizeOptions={PAGE_SIZES}
+          showSearch={false}
+          emptyState={<p>No KPI history for this scope.</p>}
+        />
       )}
     </div>
-  )
-}
-
-function HistoryRow({
-  row,
-  months,
-  showYoy,
-  yoy,
-  databaseNote,
-}: {
-  row: KpiHistoryRow
-  months: readonly string[]
-  showYoy: boolean
-  yoy: KpiYoy | undefined
-  databaseNote: string | null
-}) {
-  const definition = DEFINITIONS.find((entry) => entry.id === row.id)
-  const notice = kpiAlignmentNotice(row.id)
-  const lower = kpiHistoryGroup(row.id)?.lowerIsBetter === true
-  const shownYoy = yoyText(yoy)
-  return (
-    <tr>
-      <th scope="row" title={definition?.plainLanguage}>
-        {row.label}
-        {definition?.reviewStatus === 'provisional-pending-sme' ? (
-          <span className="ml-2 text-xs">Provisional</span>
-        ) : null}
-        {row.id === 'vcp.new-patient-channel-series' ? (
-          <span className="sr-only"> Private plus TPA. See the private and TPA rows.</span>
-        ) : null}
-        {notice == null ? null : <span className="ml-2 text-xs">{notice}</span>}
-        {databaseNote == null ? null : <span className="sr-only">{databaseNote}</span>}
-        {lower ? <span className="sr-only">Lower is better</span> : null}
-      </th>
-      {row.cells.map((item, index) => {
-        const shown = cellText(row.id, item)
-        return (
-          <td key={months[index] ?? index}>
-            {shown.text}
-            {shown.note == null ? null : <span className="sr-only">{shown.note}</span>}
-          </td>
-        )
-      })}
-      {showYoy ? (
-        <td className={yoyTone(row.id, yoy?.value)}>
-          {shownYoy.text}
-          {shownYoy.note == null ? null : <span className="sr-only">{shownYoy.note}</span>}
-        </td>
-      ) : null}
-    </tr>
   )
 }

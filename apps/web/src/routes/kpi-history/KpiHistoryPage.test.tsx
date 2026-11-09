@@ -91,9 +91,9 @@ describe('KPI history page', () => {
     expect(await screen.findByRole('option', { name: 'North' })).toBeInTheDocument()
     expect(screen.queryByRole('option', { name: 'Downtown' })).not.toBeInTheDocument()
     await userEvent.selectOptions(screen.getByRole('combobox', { name: 'History view' }), 'byKpi')
-    expect(await screen.findByLabelText('KPI history by KPI')).toBeInTheDocument()
-    expect(screen.getByRole('rowheader', { name: 'Main' })).toBeInTheDocument()
-    expect(screen.queryByRole('rowheader', { name: 'Downtown' })).not.toBeInTheDocument()
+    expect(await screen.findByRole('table', { name: 'KPI history by KPI' })).toBeInTheDocument()
+    expect(screen.getByRole('cell', { name: 'Main' })).toBeInTheDocument()
+    expect(screen.queryByRole('cell', { name: 'Downtown' })).not.toBeInTheDocument()
     const breakdownCall = history.mock.calls
       .map((call) => call[0] as { includeBreakdown?: boolean; kpiId?: string })
       .find((query) => query.includeBreakdown === true)
@@ -128,27 +128,21 @@ describe('KPI history page', () => {
       }),
     )
     renderPage()
-    expect(
-      await screen.findByRole('rowheader', { name: /Provider hours available/ }),
-    ).toBeInTheDocument()
-    expect(screen.getByRole('rowheader', { name: /Revenue/ })).toBeInTheDocument()
+    expect(await screen.findByText('Provider hours available')).toBeInTheDocument()
+    expect(screen.getByText('Revenue')).toBeInTheDocument()
     await userEvent.selectOptions(
       screen.getByRole('combobox', { name: 'Indicator class' }),
       'lagging',
     )
-    expect(
-      screen.queryByRole('rowheader', { name: /Provider hours available/ }),
-    ).not.toBeInTheDocument()
-    expect(screen.getByRole('rowheader', { name: /Revenue/ })).toBeInTheDocument()
+    expect(screen.queryByText('Provider hours available')).not.toBeInTheDocument()
+    expect(screen.getByText('Revenue')).toBeInTheDocument()
     await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Indicator class' }), 'all')
     await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Domain' }), 'revenue')
-    expect(
-      screen.queryByRole('rowheader', { name: /Provider hours available/ }),
-    ).not.toBeInTheDocument()
-    expect(screen.getByRole('rowheader', { name: /Revenue/ })).toBeInTheDocument()
+    expect(screen.queryByText('Provider hours available')).not.toBeInTheDocument()
+    expect(screen.getByText('Revenue')).toBeInTheDocument()
     await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Domain' }), 'all')
     await userEvent.type(screen.getByRole('textbox', { name: 'KPI search' }), 'zzz')
-    expect(screen.queryByRole('rowheader', { name: /Revenue/ })).not.toBeInTheDocument()
+    expect(screen.queryByText('Revenue')).not.toBeInTheDocument()
     expect(screen.getByText('No KPI history for this scope.')).toBeInTheDocument()
   })
 

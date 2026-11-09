@@ -60,7 +60,7 @@ describe('KPI history scope options', () => {
     expect(screen.getByText(/different calculation versions/)).toBeInTheDocument()
     expect(screen.getByText('Not yet reflected in reported numbers.')).toBeInTheDocument()
     expect(screen.getByText('Provisional')).toBeInTheDocument()
-    expect(screen.getByRole('rowheader', { name: /Revenue/ })).toHaveAttribute(
+    expect(screen.getByText('Revenue')).toHaveAttribute(
       'title',
       expect.stringContaining('Sum of delivered revenue'),
     )
@@ -102,9 +102,9 @@ describe('KPI history scope options', () => {
         ]}
       />,
     )
-    expect(screen.getByLabelText('KPI history by KPI')).toBeInTheDocument()
-    expect(screen.getByRole('rowheader', { name: 'North' })).toBeInTheDocument()
-    expect(screen.queryByRole('rowheader', { name: 'Downtown' })).not.toBeInTheDocument()
+    expect(screen.getByRole('table', { name: 'KPI history by KPI' })).toBeInTheDocument()
+    expect(screen.getByRole('cell', { name: 'North' })).toBeInTheDocument()
+    expect(screen.queryByRole('cell', { name: 'Downtown' })).not.toBeInTheDocument()
     expect(screen.getByText('10.0%')).toHaveClass('text-green-700')
     expect(screen.getAllByText(/there is no activity to report/).length).toBeGreaterThan(0)
     expect(screen.getByText('Not yet reflected in reported numbers.')).toBeInTheDocument()
@@ -147,9 +147,9 @@ describe('KPI history scope options', () => {
         view="grouping"
       />,
     )
-    expect(screen.getByRole('columnheader', { name: 'Class' })).toBeInTheDocument()
-    expect(screen.getByRole('columnheader', { name: 'Direction' })).toBeInTheDocument()
-    expect(screen.getByRole('columnheader', { name: 'Pooling' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Sort Class ascending' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Sort Direction ascending' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Sort Pooling ascending' })).toBeInTheDocument()
     expect(screen.getAllByText('Leading').length).toBeGreaterThan(0)
     expect(screen.getAllByText('Lower is better').length).toBeGreaterThan(0)
     expect(screen.getAllByText('Provisional').length).toBeGreaterThan(0)
