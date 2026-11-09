@@ -260,10 +260,28 @@ describeDb('integration: sticky stakeholder reach', () => {
     expect(foreign.status, JSON.stringify(foreign.body)).toBe(200)
     expect(foreign.body.practiceOrgSlugs).toEqual([])
     expect(JSON.stringify(foreign.body)).not.toContain(openSlug)
+    const operatorScopes = await operatorAgent
+      .get('/api/vcp/kpi-history/scopes')
+      .set('X-Org-Context', openSlug)
+    expect(operatorScopes.status, JSON.stringify(operatorScopes.body)).toBe(200)
+    expect(operatorScopes.body.scopes.length).toBeGreaterThan(0)
+    expect(operatorScopes.body.defaultScope).toEqual({ kind: 'practice', slug: openSlug })
+    const foreignScopes = await investorAgent
+      .get('/api/vcp/kpi-history/scopes')
+      .set('X-Org-Context', targetSlug)
+    expect(foreignScopes.status, JSON.stringify(foreignScopes.body)).toBe(200)
+    expect(foreignScopes.body.scopes).toEqual([])
+    expect(foreignScopes.body.defaultScope).toBeNull()
     const impersonating = await operatorAgent
       .post('/api/me/impersonate')
       .send({ userId: investorUserId })
     expect(impersonating.status, JSON.stringify(impersonating.body)).toBe(204)
+    const impersonatedScopes = await operatorAgent
+      .get('/api/vcp/kpi-history/scopes')
+      .set('X-Org-Context', targetSlug)
+    expect(impersonatedScopes.status, JSON.stringify(impersonatedScopes.body)).toBe(200)
+    expect(impersonatedScopes.body.scopes).toEqual([])
+    expect(impersonatedScopes.body.defaultScope).toBeNull()
     const asInvestor = await operatorAgent
       .get('/api/vcp/planner/actuals')
       .set('X-Org-Context', targetSlug)

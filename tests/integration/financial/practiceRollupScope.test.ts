@@ -411,8 +411,24 @@ describeDb('integration: forward practice rollup scope', () => {
   })
 
   it('effective org I: aggregates include the authorized tree and patient routes stay 403', async () => {
-    const practiceRoute = await investorAgent.get('/api/financial/practice/month-to-date')
-    expect(practiceRoute.status).toBe(403)
+    for (const path of [
+      '/api/financial/practice/month-to-date',
+      '/api/financial/practice/forecast',
+      '/api/financial/practice/worklist',
+      '/api/financial/practice/ledger',
+      '/api/financial/practice/opportunity-visits',
+    ]) {
+      const invoicesBefore = await AppDataSource.getRepository(CdrInvoice).count({
+        where: { orgId: world.held.org.id },
+      })
+      const practiceRoute = await investorAgent.get(path)
+      expect(practiceRoute.status, path).toBe(403)
+      expect(
+        await AppDataSource.getRepository(CdrInvoice).count({
+          where: { orgId: world.held.org.id },
+        }),
+      ).toBe(invoicesBefore)
+    }
 
     const month = await investorAgent.get('/api/financial/portfolio/month-to-date')
     expect(month.status, JSON.stringify(month.body)).toBe(200)
@@ -779,6 +795,71 @@ describeDb('integration: forward practice rollup scope', () => {
       expect(subtree.status, path).toBe(403)
       expect(subtree.body.type, path).toContain('cross-org-denied')
     }
+    const plan = await networkAgent.post('/api/vcp/plans').send({
+      name: 'Writable network plan',
+      kind: 'calculator',
+      startDate: '2026-01-01',
+      projectionMonths: 12,
+    })
+    expect(plan.status, JSON.stringify(plan.body)).toBe(201)
+    const planSlug = plan.body.slug as string
+    const plannerFamilies = [
+      ['post', `/api/vcp/plans/${planSlug}/status`, { status: 'in_review' }, 200],
+      ['post', `/api/vcp/plans/${planSlug}/groups`, { name: 'Region' }, 201],
+      ['post', `/api/vcp/plans/${planSlug}/units`, { label: 'Clinic' }, 201],
+    ] as const
+    for (const [method, path, body, ok] of plannerFamilies) {
+      const unchanged = await plannerRowCounts(world.networkHome.id)
+      const denied = await investorAgent[method](path).send(body)
+      expect(denied.status, path).toBe(403)
+      expect(denied.body.type, path).toContain('cross-org-denied')
+      const subtree = await stakeholderAgent[method](path)
+        .set('X-Org-Context', world.stakeholderNear.org.slug)
+        .send(body)
+      expect(subtree.status, path).toBe(403)
+      expect(subtree.body.type, path).toContain('cross-org-denied')
+      expect(await plannerRowCounts(world.networkHome.id)).toEqual(unchanged)
+      const allowed = await networkAgent[method](path).send(body)
+      expect(allowed.status, `${path} ${JSON.stringify(allowed.body)}`).toBe(ok)
+    }
+    const approved = await networkAgent
+      .post(`/api/vcp/plans/${planSlug}/status`)
+      .send({ status: 'approved' })
+    expect(approved.status, JSON.stringify(approved.body)).toBe(200)
+    const active = await networkAgent
+      .post(`/api/vcp/plans/${planSlug}/status`)
+      .send({ status: 'active' })
+    expect(active.status, JSON.stringify(active.body)).toBe(200)
+    const revisionPath = `/api/vcp/plans/${planSlug}/revisions`
+    const beforeRevision = await plannerRowCounts(world.networkHome.id)
+    const deniedRevision = await investorAgent.post(revisionPath).send({})
+    expect(deniedRevision.status).toBe(403)
+    expect(deniedRevision.body.type).toContain('cross-org-denied')
+    const stakeholderRevision = await stakeholderAgent
+      .post(revisionPath)
+      .set('X-Org-Context', world.stakeholderNear.org.slug)
+      .send({})
+    expect(stakeholderRevision.status).toBe(403)
+    expect(stakeholderRevision.body.type).toContain('cross-org-denied')
+    expect(await plannerRowCounts(world.networkHome.id)).toEqual(beforeRevision)
+    const revision = await networkAgent.post(revisionPath).send({})
+    expect(revision.status, JSON.stringify(revision.body)).toBe(201)
+    expect(revision.body.draftRevisionNumber).toEqual(expect.any(Number))
+    const deletePath = `/api/vcp/plans/${planSlug}`
+    const beforeDelete = await plannerRowCounts(world.networkHome.id)
+    const deniedDelete = await investorAgent.delete(deletePath).send({})
+    expect(deniedDelete.status).toBe(403)
+    expect(deniedDelete.body.type).toContain('cross-org-denied')
+    const stakeholderDelete = await stakeholderAgent
+      .delete(deletePath)
+      .set('X-Org-Context', world.stakeholderNear.org.slug)
+      .send({})
+    expect(stakeholderDelete.status).toBe(403)
+    expect(stakeholderDelete.body.type).toContain('cross-org-denied')
+    expect(await plannerRowCounts(world.networkHome.id)).toEqual(beforeDelete)
+    const removedPlan = await networkAgent.delete(deletePath)
+    expect(removedPlan.status, JSON.stringify(removedPlan.body)).toBe(204)
+    expect((await plannerRowCounts(world.networkHome.id))[0]).toBe(0)
     const simulation = await investorAgent.post('/api/archimedes/simulate').send({})
     expect(simulation.status).not.toBe(403)
     expect(simulation.body.type ?? '').not.toContain('cross-org-denied')
@@ -855,7 +936,12 @@ describeDb('integration: forward practice rollup scope', () => {
       ownerPracticeSlug: world.networkDeep.org.slug,
     }
     const profileBody = { legalNames: ['Valid Write LLC'] }
-    const before = await snapshotRows(world.networkHome.id, world.networkDeep.org.id)
+    const before = await snapshotRows([
+      world.networkHome.id,
+      world.networkDeep.org.id,
+      world.networkNear.org.id,
+      world.stakeholderNear.org.id,
+    ])
     const investorContact = await investorAgent
       .post('/api/contacts')
       .set('X-Org-Context', world.networkHome.slug)
@@ -904,7 +990,14 @@ describeDb('integration: forward practice rollup scope', () => {
       .send({ ...documentBody, hostSlug: world.stakeholderNear.org.slug })
     expect(stakeholderDocument.status, JSON.stringify(stakeholderDocument.body)).toBe(403)
     expect(stakeholderDocument.body.type).toContain('cross-org-denied')
-    expect(await snapshotRows(world.networkHome.id, world.networkDeep.org.id)).toEqual(before)
+    expect(
+      await snapshotRows([
+        world.networkHome.id,
+        world.networkDeep.org.id,
+        world.networkNear.org.id,
+        world.stakeholderNear.org.id,
+      ]),
+    ).toEqual(before)
     const stillActive = await AppDataSource.getRepository(User).findOneByOrFail({
       id: disposable.id,
     })
@@ -960,21 +1053,34 @@ describeDb('integration: forward practice rollup scope', () => {
     )) as Array<{ n: number | string }>
     expect(Number(documentLeft[0]?.n ?? 0)).toBe(0)
 
-    const practiceRoute = await networkAgent.get('/api/financial/practice/month-to-date')
-    expect(practiceRoute.status, JSON.stringify(practiceRoute.body)).toBe(403)
-    expect(practiceRoute.body.detail).toContain('do not have access to this capability')
     const practiceCaller = await seedCallerOn(world.r1p.org.id)
     const practiceAgent = await login(practiceCaller)
-    const invoicesBefore = await AppDataSource.getRepository(CdrInvoice).count({
-      where: { orgId: world.r2p.org.id },
-    })
-    const cross = await practiceAgent
-      .get('/api/financial/practice/month-to-date')
-      .query({ locationId: world.r2p.location.id })
-    expect(cross.status, JSON.stringify(cross.body)).toBe(404)
-    expect(
-      await AppDataSource.getRepository(CdrInvoice).count({ where: { orgId: world.r2p.org.id } }),
-    ).toBe(invoicesBefore)
+    const practicePaths = [
+      ['/api/financial/practice/month-to-date', { locationId: world.r2p.location.id }],
+      ['/api/financial/practice/forecast', { locationId: world.r2p.location.id }],
+      [
+        '/api/financial/practice/worklist',
+        { kind: 'undelivered-devices', locationId: world.r2p.location.id },
+      ],
+      ['/api/financial/practice/ledger', { kind: 'invoiced', locationId: world.r2p.location.id }],
+      ['/api/financial/practice/opportunity-visits', { locationId: world.r2p.location.id }],
+    ] as const
+    for (const [path, query] of practicePaths) {
+      const invoicesBefore = await AppDataSource.getRepository(CdrInvoice).count({
+        where: { orgId: world.r2p.org.id },
+      })
+      const practiceRoute = await networkAgent.get(path).query(query)
+      expect(practiceRoute.status, JSON.stringify(practiceRoute.body)).toBe(403)
+      expect(practiceRoute.body.detail).toContain('do not have access to this capability')
+      expect(
+        await AppDataSource.getRepository(CdrInvoice).count({ where: { orgId: world.r2p.org.id } }),
+      ).toBe(invoicesBefore)
+      const cross = await practiceAgent.get(path).query(query)
+      expect(cross.status, `${path} ${JSON.stringify(cross.body)}`).toBe(404)
+      expect(
+        await AppDataSource.getRepository(CdrInvoice).count({ where: { orgId: world.r2p.org.id } }),
+      ).toBe(invoicesBefore)
+    }
   })
 })
 
@@ -1007,8 +1113,24 @@ async function seedCallerOn(orgId: number): Promise<Caller> {
   return { email }
 }
 
-async function snapshotRows(homeId: number, practiceId: number): Promise<number[]> {
-  const ids = [homeId, practiceId]
+async function plannerRowCounts(orgId: number): Promise<number[]> {
+  const tables = ['vcp_plan', 'vcp_plan_group', 'vcp_plan_unit', 'vcp_plan_revision'] as const
+  const counts: number[] = []
+  for (const table of tables) {
+    const rows = (await AppDataSource.query(
+      table === 'vcp_plan'
+        ? `SELECT COUNT(*) AS n FROM vcp_plan WHERE org_id = ? AND deactivated_at IS NULL`
+        : `SELECT COUNT(*) AS n FROM \`${table}\` child
+           INNER JOIN vcp_plan plan ON plan.id = child.plan_id
+           WHERE plan.org_id = ? AND child.deactivated_at IS NULL AND plan.deactivated_at IS NULL`,
+      [orgId],
+    )) as Array<{ n: number | string }>
+    counts.push(Number(rows[0]?.n ?? 0))
+  }
+  return counts
+}
+
+async function snapshotRows(ids: number[]): Promise<number[]> {
   const tables = ['contact', 'document', 'location', 'user', 'org_operational_profile']
   const counts: number[] = []
   for (const table of tables) {

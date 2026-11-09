@@ -85,11 +85,15 @@ export async function loadKpiHistoryMembership(
     effectiveOrgType: number
     hasPortfolio: boolean
     nonclinicalScope: NonclinicalScope
+    /** Non-impersonating platform operator admitted to a view outside the home tree. */
+    operatorGrant?: boolean
     rollup?: VcpOrgRollupService
   },
 ): Promise<KpiHistoryMembership> {
   const rollup = input.rollup ?? new VcpOrgRollupService(dataSource)
-  const tree = await rollup.financialTreeForViewer(input.homeOrgId, input.effectiveOrgId)
+  const tree = await rollup.financialTreeForViewer(input.homeOrgId, input.effectiveOrgId, {
+    operatorGrant: input.operatorGrant === true,
+  })
   const practiceRows =
     tree.orgIds.length === 0
       ? []

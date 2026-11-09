@@ -326,6 +326,8 @@ function sliceFinancialTree(
   const parents = new Map<number, number | null>()
   for (const [practiceId, parentId] of tree.parentByPracticeId) {
     if (!keep.has(practiceId)) continue
+    // A parent outside this slice is cleared on purpose. Callers see the practice
+    // at the top of the view they kept, not a parent that view does not include.
     parents.set(practiceId, parentId != null && keep.has(parentId) ? parentId : null)
   }
   const nodes = new Map<number, FinancialTreeNode>()

@@ -96,6 +96,16 @@ export function addedRouteKeys(before: string, after: string): string[] {
   return added
 }
 
+/** Application routes this branch may add. Anything else fails the master comparison. */
+const APPROVED_APPLICATION_ROUTES = new Set([
+  'apps/api/src/routes/vcp.ts get /kpi-history',
+  'apps/api/src/routes/vcp.ts get /kpi-history/scopes',
+])
+
+export function unapprovedApplicationRoutes(added: readonly string[]): string[] {
+  return added.filter((key) => !APPROVED_APPLICATION_ROUTES.has(key))
+}
+
 function baseRef(): string {
   for (const name of ['origin/master', 'master']) {
     if (hasRef(name)) return name
@@ -160,6 +170,13 @@ describe('package boundary (QVR-19-AC10, QVR-19-AC21, QVR-20-AC16)', () => {
     expect(routeFileImportsSanitizer(application, application)).toBe(false)
   })
 
+  it('rejects a route that is not on the approved inventory', () => {
+    expect(unapprovedApplicationRoutes(['apps/api/src/routes/vcp.ts get /kpi-history'])).toEqual([])
+    expect(
+      unapprovedApplicationRoutes(['apps/api/src/routes/extra.ts post /internal/export']),
+    ).toEqual(['apps/api/src/routes/extra.ts post /internal/export'])
+  })
+
   it('compares new routes to master and rejects sanitizer coupling', () => {
     const base = baseRef()
     const untracked = gitText([
@@ -179,6 +196,9 @@ describe('package boundary (QVR-19-AC10, QVR-19-AC21, QVR-20-AC16)', () => {
     expect(untracked).toEqual([])
     expect(coupledRouteFiles(base, 'apps/api/src/routes')).toEqual([])
     expect(routeRegistrationsAdded(base, 'infra/ops/sanitize/src')).toEqual([])
+    const added = routeRegistrationsAdded(base, 'apps/api/src/routes').sort()
+    expect(added).toEqual([...APPROVED_APPLICATION_ROUTES].sort())
+    expect(unapprovedApplicationRoutes(added)).toEqual([])
   })
 })
 

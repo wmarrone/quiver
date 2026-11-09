@@ -792,6 +792,20 @@ export async function cleanupWorld(orgIds: number[]): Promise<void> {
   ]) {
     await AppDataSource.query(`DELETE FROM \`${table}\` WHERE org_id IN (?)`, [orgIds])
   }
+  for (const table of [
+    'vcp_plan_frozen_month',
+    'vcp_plan_revision',
+    'vcp_plan_unit',
+    'vcp_plan_group',
+  ]) {
+    await AppDataSource.query(
+      `DELETE child FROM \`${table}\` child
+       INNER JOIN vcp_plan plan ON plan.id = child.plan_id
+       WHERE plan.org_id IN (?)`,
+      [orgIds],
+    )
+  }
+  await AppDataSource.query(`DELETE FROM vcp_plan WHERE org_id IN (?)`, [orgIds])
   await AppDataSource.query(
     `DELETE FROM org_relationship WHERE source_org_id IN (?) OR target_org_id IN (?)`,
     [orgIds, orgIds],

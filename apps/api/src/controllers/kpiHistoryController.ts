@@ -3,6 +3,7 @@ import { kpiHistoryQuery } from '@quiver/types'
 import { isPracticeOrgTypeCode } from '@quiver/types'
 import type { DataSource } from 'typeorm'
 import { PROBLEM_TYPES, sendProblem } from '../middleware/problemJson'
+import { isOperator } from '../services/authz/operatorAccess'
 import {
   assertNonclinicalAccess,
   sendOutOfUnitScopeNotFound,
@@ -66,6 +67,7 @@ export function createKpiHistoryController(dataSource: DataSource): {
         effectiveOrgType: principal.effectiveOrgType,
         hasPortfolio: isGrantedInAccess(access, 'financial.dashboard.portfolio'),
         nonclinicalScope: principal.nonclinicalScope,
+        operatorGrant: isOperator(principal),
       })
       res.json({ scopes: membership.options, defaultScope: membership.defaultScope })
     },
@@ -117,6 +119,7 @@ export function createKpiHistoryController(dataSource: DataSource): {
         effectiveOrgType: principal.effectiveOrgType,
         hasPortfolio,
         nonclinicalScope: principal.nonclinicalScope,
+        operatorGrant: isOperator(principal),
       })
       const resolved = await resolveKpiHistoryScope(dataSource, membership, {
         kind: query.scopeKind as KpiScopeKind | undefined,

@@ -3,6 +3,7 @@ import { join } from 'node:path'
 import express from 'express'
 import request from 'supertest'
 import type { DataSource } from 'typeorm'
+import { ORG_TYPE_BY_KEY, PLATFORM_ORG_TYPE_CODE } from '@quiver/types'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { createVcpRouter } from '../../routes/vcp'
 import { testPrincipal } from '../testPrincipal'
@@ -117,5 +118,35 @@ describe('KPI history not-found bodies', () => {
       expect.anything(),
       expect.objectContaining({ kind: undefined, slug: undefined }),
     )
+  })
+
+  it('passes an operator grant only when the operator is not impersonating', async () => {
+    const practice = ORG_TYPE_BY_KEY.get('aud_practice')!.code
+    const operator = {
+      userId: 1,
+      orgId: 9,
+      orgType: PLATFORM_ORG_TYPE_CODE,
+      orgSlug: 'platform',
+      isAdmin: true,
+      homeIsAdmin: true,
+      homeOrgType: PLATFORM_ORG_TYPE_CODE,
+      effectiveOrgId: 4,
+      effectiveOrgType: practice,
+      effectiveOrgSlug: 'practice',
+    }
+    await request(appFor(operator)).get('/api/vcp/kpi-history/scopes')
+    await request(appFor(operator)).get('/api/vcp/kpi-history')
+    expect(mockLoad).toHaveBeenCalledTimes(2)
+    for (const call of mockLoad.mock.calls) {
+      expect(call[1]).toEqual(expect.objectContaining({ operatorGrant: true, effectiveOrgId: 4 }))
+    }
+    mockLoad.mockClear()
+    const impersonating = { ...operator, actingAsUserId: 2, userId: 2, homeUserId: 1 }
+    await request(appFor(impersonating)).get('/api/vcp/kpi-history/scopes')
+    await request(appFor(impersonating)).get('/api/vcp/kpi-history')
+    expect(mockLoad).toHaveBeenCalledTimes(2)
+    for (const call of mockLoad.mock.calls) {
+      expect(call[1]).toEqual(expect.objectContaining({ operatorGrant: false }))
+    }
   })
 })
