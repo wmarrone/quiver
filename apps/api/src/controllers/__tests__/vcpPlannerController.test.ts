@@ -144,6 +144,7 @@ describe('vcpPlannerController scope params', () => {
       scopeKind: 'operating_unit',
       scopeSlug: 'midwest',
       homeOrgId: 10,
+      operatorGrant: false,
     })
   })
 
@@ -162,6 +163,7 @@ describe('vcpPlannerController scope params', () => {
       scopeKind: 'tag',
       scopeSlug: 'ohio',
       homeOrgId: 10,
+      operatorGrant: false,
     })
   })
 
@@ -319,6 +321,7 @@ describe('vcpPlannerController scope params', () => {
       scopeKind: 'operating_unit',
       scopeSlug: undefined,
       homeOrgId: 10,
+      operatorGrant: false,
     })
   })
 
@@ -375,6 +378,7 @@ describe('vcpPlannerController scope params', () => {
       scopeKind: 'operating_unit',
       scopeSlug: 'waterloo',
       homeOrgId: 50,
+      operatorGrant: false,
     })
   })
 })
