@@ -86,7 +86,8 @@ describe('evaluateMonthlyKpis', () => {
     row.usedMinutes = 600
     row.hours = 40
     const cells = evaluateMonthlyKpis([row], { year: 2026, month: 1, openMonth: false })
-    expect(Object.keys(cells)).toHaveLength(57)
+    expect(Object.keys(cells)).toHaveLength(56)
+    expect(cells).not.toHaveProperty('vcp.revenue-dollars')
     expect(cells['financial.upcoming-opportunity-visits']).toEqual({
       value: null,
       nullReason: 'live_queue_closed_month',

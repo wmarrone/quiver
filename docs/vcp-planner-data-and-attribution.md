@@ -274,14 +274,14 @@ The standalone `/vcp/planner` destination is retired; redirects send users to th
 
 ### Tree levels
 
-| Level              | Meaning                                                                                                                                                                               |
-| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Total**          | Synthetic root. Named **Total**; omitted when exactly one top-level child would wrap it.                                                                                              |
-| **Network**        | Portfolio / holding network org from directed containment (`resolveOpsScope`).                                                                                                        |
-| **Practice**       | Practice org in the rollup membership set.                                                                                                                                            |
-| **Operating unit** | **Leaf** operating unit only — group operating units are excluded (they would double-count member practices).                                                                         |
-| **Location**       | One site slice.                                                                                                                                                                       |
-| **Unattributed**   | Per-practice bucket for activity with no location (`location_id = 0`), shown only when that slice has activity in the window (any non-zero additive metric — not used minutes alone). |
+| Level              | Meaning                                                                                                                                                                                                                                                |
+| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| **Total**          | Synthetic root. Named **Total**; omitted when exactly one top-level child would wrap it.                                                                                                                                                               |
+| **Network**        | Portfolio / holding network org from directed containment (`resolveOpsScope`).                                                                                                                                                                         |
+| **Practice**       | Practice org in the rollup membership set.                                                                                                                                                                                                             |
+| **Operating unit** | **Leaf** operating unit only — group operating units are excluded (they would double-count member practices).                                                                                                                                          |
+| **Location**       | One site slice. Location, leaf operating unit, practice, and network placement is the same org-scope tree KPI history uses. Membership still differs: the breakout follows operational containment, and KPI history follows the financial viewer tree. |
+| **Unattributed**   | Per-practice bucket for activity with no location (`location_id = 0`), shown only when that slice has activity in the window (any non-zero additive metric — not used minutes alone).                                                                  |
 
 **Not tree levels:** group operating units, location tags, or any overlapping cross-cut. Tags may still filter a flat read; they are not reconciling parents in the breakout.
 

@@ -54,7 +54,7 @@ export function createVcpRouter(dataSource: DataSource): ReturnType<typeof Route
 
   const historyGuard = requireAnyFeature(dataSource, DEFINITIONS_FEATURE_KEYS)
   const history = createKpiHistoryController(dataSource)
-  r.get('/kpi-history/scopes', historyGuard, history.getScopes)
+  r.get('/kpi-history/tree', historyGuard, history.getTree)
   r.get('/kpi-history', historyGuard, history.getHistory)
 
   return r

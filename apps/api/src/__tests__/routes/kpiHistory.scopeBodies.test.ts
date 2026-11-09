@@ -23,7 +23,10 @@ vi.mock('../../services/featureAccess/resolveEffectiveFeatures', () => ({
 
 vi.mock('../../services/kpiHistory/kpiHistoryScopeService', () => ({
   loadKpiHistoryMembership: (...args: unknown[]) => mockLoad(...args),
-  resolveKpiHistoryScope: (...args: unknown[]) => mockResolveScope(...args),
+}))
+
+vi.mock('../../services/kpiHistory/kpiHistoryTree', () => ({
+  resolveKpiHistorySelection: (...args: unknown[]) => mockResolveScope(...args),
 }))
 
 vi.mock('../../services/kpiHistory/kpiHistoryReadService', () => ({
@@ -51,8 +54,7 @@ describe('KPI history not-found bodies', () => {
     mockResolveScope.mockReset()
     mockRead.mockReset()
     mockLoad.mockResolvedValue({
-      options: [],
-      defaultScope: null,
+      catalog: { nodes: [], defaultSelection: [], byId: new Map() },
       viewIsPractice: true,
       tree: { orgIds: [1], parentByPracticeId: new Map() },
     })
@@ -63,13 +65,13 @@ describe('KPI history not-found bodies', () => {
     const missingPortfolio = await request(appFor({ userId: 1, orgId: 1, orgType: 1 })).get(
       '/api/vcp/kpi-history',
     )
-    mockResolveScope.mockResolvedValue({ ok: false, code: 'not_found' })
+    mockResolveScope.mockReturnValue({ ok: false, code: 'not_found' })
     const unknown = await request(appFor({ userId: 1, orgId: 1 })).get(
-      '/api/vcp/kpi-history?scopeKind=practice&scopeSlug=missing',
+      '/api/vcp/kpi-history?nodes=practice:missing',
     )
-    mockResolveScope.mockResolvedValue({ ok: false, code: 'out_of_unit' })
+    mockResolveScope.mockReturnValue({ ok: false, code: 'not_found' })
     const ungranted = await request(appFor({ userId: 1, orgId: 1 })).get(
-      '/api/vcp/kpi-history?scopeKind=location&scopeSlug=other-clinic',
+      '/api/vcp/kpi-history?nodes=loc:other-clinic',
     )
     expect(missingPortfolio.status).toBe(404)
     expect(unknown.status).toBe(404)
@@ -79,13 +81,18 @@ describe('KPI history not-found bodies', () => {
   })
 
   it('returns history when the caller cannot see PHI, and a GET does not write', async () => {
-    mockResolveScope.mockResolvedValue({
+    mockResolveScope.mockReturnValue({
       ok: true,
-      kind: 'organization',
-      slug: 'hold',
-      label: 'Hold',
-      practiceIds: [1],
-      locationIds: null,
+      scope: {
+        ok: true,
+        kind: 'organization',
+        nodeId: 'root',
+        slug: 'hold',
+        label: 'Hold',
+        practiceIds: [1],
+        locationIds: null,
+      },
+      parts: [],
     })
     const res = await request(appFor({ userId: 1, orgId: 1, canAccessPhi: false })).get(
       '/api/vcp/kpi-history',
@@ -100,7 +107,7 @@ describe('KPI history not-found bodies', () => {
   })
 
   it('passes the query through the shared schema, including an omitted scope', async () => {
-    mockResolveScope.mockResolvedValue({ ok: false, code: 'not_found' })
+    mockResolveScope.mockReturnValue({ ok: false, code: 'not_found' })
     await request(
       appFor({
         userId: 1,
@@ -113,11 +120,7 @@ describe('KPI history not-found bodies', () => {
         },
       }),
     ).get('/api/vcp/kpi-history')
-    expect(mockResolveScope).toHaveBeenCalledWith(
-      expect.anything(),
-      expect.anything(),
-      expect.objectContaining({ kind: undefined, slug: undefined }),
-    )
+    expect(mockResolveScope).toHaveBeenCalledWith(expect.anything(), undefined)
   })
 
   it('passes an operator grant only when the operator is not impersonating', async () => {
@@ -134,7 +137,7 @@ describe('KPI history not-found bodies', () => {
       effectiveOrgType: practice,
       effectiveOrgSlug: 'practice',
     }
-    await request(appFor(operator)).get('/api/vcp/kpi-history/scopes')
+    await request(appFor(operator)).get('/api/vcp/kpi-history/tree')
     await request(appFor(operator)).get('/api/vcp/kpi-history')
     expect(mockLoad).toHaveBeenCalledTimes(2)
     for (const call of mockLoad.mock.calls) {
@@ -142,7 +145,7 @@ describe('KPI history not-found bodies', () => {
     }
     mockLoad.mockClear()
     const impersonating = { ...operator, actingAsUserId: 2, userId: 2, homeUserId: 1 }
-    await request(appFor(impersonating)).get('/api/vcp/kpi-history/scopes')
+    await request(appFor(impersonating)).get('/api/vcp/kpi-history/tree')
     await request(appFor(impersonating)).get('/api/vcp/kpi-history')
     expect(mockLoad).toHaveBeenCalledTimes(2)
     for (const call of mockLoad.mock.calls) {

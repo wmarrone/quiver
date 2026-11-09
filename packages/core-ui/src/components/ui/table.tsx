@@ -38,9 +38,12 @@ function stickyClass(sticky: TableSticky | undefined, variant: 'head' | 'cell'):
     // Above sticky body cells when both horizontal + header stickiness apply.
     return cn(edge, 'bg-background z-40')
   }
+  // A frozen cell sits over the columns that scroll beneath it, so every state must be opaque.
+  // `bg-muted/50` is translucent and let those columns show through on row hover. Mix the same
+  // half-strength muted tint onto the card colour instead.
   return cn(
     edge,
-    'bg-card z-30 group-hover/row:bg-muted/50 group-data-[state=selected]/row:bg-muted',
+    'bg-card z-30 group-hover/row:bg-[color-mix(in_oklab,var(--muted)_50%,var(--card))] group-data-[state=selected]/row:bg-muted',
   )
 }
 
@@ -110,7 +113,7 @@ function Table({
         className={cn(
           'rounded-lg',
           /* Thin, always-styled bars so wide tables are discoverable (macOS overlay scrollbars stay subtle). */
-          '[scrollbar-width:thin] [&::-webkit-scrollbar]:h-2 [&::-webkit-scrollbar]:w-2 [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:bg-border',
+          '[&::-webkit-scrollbar-thumb]:bg-border [scrollbar-width:thin] [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar]:h-2 [&::-webkit-scrollbar]:w-2',
           fillHeight && 'min-h-0 flex-1',
           scrollY ? 'overflow-auto' : 'overflow-x-auto',
         )}

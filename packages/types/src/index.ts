@@ -324,8 +324,9 @@ export {
   kpiHistoryResponse,
   kpiHistoryScope,
   kpiHistoryScopeKind,
-  kpiHistoryScopeOption,
-  kpiHistoryScopesResponse,
+  kpiHistoryTreeKind,
+  kpiHistoryTreeNode,
+  kpiHistoryTreeResponse,
   kpiNote,
   kpiNullReason,
   kpiYoy,
@@ -334,8 +335,9 @@ export {
   type KpiHistoryResponse,
   type KpiNote,
   type KpiHistoryScope,
-  type KpiHistoryScopeOption,
-  type KpiHistoryScopesResponse,
+  type KpiHistoryTreeKind,
+  type KpiHistoryTreeNode,
+  type KpiHistoryTreeResponse,
   type KpiNullReason,
 } from './api/kpiHistory.js'
 export {

@@ -42,7 +42,7 @@ describe('GET /api/vcp/kpi-history', () => {
   })
 
   it('returns 403 when none of the definition features are granted', async () => {
-    const res = await request(appWithFeatures([])).get('/api/vcp/kpi-history/scopes')
+    const res = await request(appWithFeatures([])).get('/api/vcp/kpi-history/tree')
     expect(res.status).toBe(403)
   })
 
@@ -51,16 +51,24 @@ describe('GET /api/vcp/kpi-history', () => {
       '/api/vcp/kpi-history',
     )
     const named = await request(appWithFeatures(['vcp.calculator'], 1)).get(
-      '/api/vcp/kpi-history?scopeKind=organization&scopeSlug=missing',
+      '/api/vcp/kpi-history?nodes=network:missing',
     )
     expect(history.status).toBe(404)
     expect(named.status).toBe(404)
     expect(named.body).toEqual(history.body)
     const scopes = await request(appWithFeatures(['vcp.calculator'], 1)).get(
-      '/api/vcp/kpi-history/scopes',
+      '/api/vcp/kpi-history/tree',
     )
     expect(scopes.status).toBe(200)
-    expect(scopes.body).toEqual({ scopes: [], defaultScope: null })
+    expect(scopes.body).toEqual({ nodes: [], defaultSelection: [] })
+  })
+
+  it('rejects a node id that is not in the tree grammar', async () => {
+    const res = await request(appWithFeatures(['vcp.calculator'])).get(
+      '/api/vcp/kpi-history?nodes=not-a-node',
+    )
+    expect(res.status).toBe(400)
+    expect(res.body.title).toBe('Invalid scope')
   })
 
   it('rejects the current month together with an explicit end month', async () => {

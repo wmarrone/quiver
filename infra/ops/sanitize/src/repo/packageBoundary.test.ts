@@ -99,7 +99,7 @@ export function addedRouteKeys(before: string, after: string): string[] {
 /** Application routes this branch may add. Anything else fails the master comparison. */
 const APPROVED_APPLICATION_ROUTES = new Set([
   'apps/api/src/routes/vcp.ts get /kpi-history',
-  'apps/api/src/routes/vcp.ts get /kpi-history/scopes',
+  'apps/api/src/routes/vcp.ts get /kpi-history/tree',
 ])
 
 export function unapprovedApplicationRoutes(added: readonly string[]): string[] {

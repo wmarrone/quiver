@@ -1,6 +1,6 @@
 # KPI history
 
-Audience: operators and developers reading the monthly KPI table. The page is `/kpi-history`. The reads are `GET /api/vcp/kpi-history` and `GET /api/vcp/kpi-history/scopes`.
+Audience: operators and developers reading the monthly KPI table. The page is `/kpi-history`. The reads are `GET /api/vcp/kpi-history` and `GET /api/vcp/kpi-history/tree`.
 
 The same four feature keys that open Metric definitions open this page: `vcp.calculator`, `vcp.planner`, `financial.dashboard.practice`, and `financial.dashboard.portfolio`. The response is practice totals. It is not a patient list, and the route does not require PHI access. A caller who cannot see patient details still receives the totals.
 
@@ -8,7 +8,7 @@ The same four feature keys that open Metric definitions open this page: `vcp.cal
 
 One row per organization, location, and calendar month in `rpt_org_location_monthly_kpi_snapshot`. The location id `-1` is the practice total. `0` is unattributed. A positive id is a location. Rows are updated in place. Closing a location does not delete its months.
 
-Each row stores counts and cents for that month, plus the calculation version and the definition version. It does not store patient, visit, or invoice ids. On the practice total, `activeDatabasePracticeDistinct` is that practice's distinct active-patient count. A practice group or an organization adds those practice counts. An operating unit and a granted-location scope add the location counts instead.
+Each row stores counts and cents for that month, plus the calculation version and the definition version. It does not store patient, visit, or invoice ids. On the practice total, `activeDatabasePracticeDistinct` is that practice's distinct active-patient count. A network or an organization adds those practice counts. An operating unit, a location selection, and a granted-location scope add the location counts instead. A selection that mixes a practice total with any location row uses the location counts.
 
 Cohort membership is replaced only for the organization and month being written. Hours rows are updated in place. Neither path deletes a month outside the requested window.
 
@@ -16,9 +16,11 @@ The nightly cohort job writes the rows after it refreshes cohorts and hours. A v
 
 ## Who is in a total
 
-Membership is one call to the financial viewer tree: the caller's home organization, narrowed to the organization they are viewing. A practice with no open location and no stored month is left out of the total, the breakdown, and the scope list. A practice that still has stored months stays in after its last location closes. Deactivating the practice organization removes it from the read. The rows stay in the table.
+Membership is one call to the financial viewer tree: the caller's home organization, narrowed to the organization they are viewing. A practice with no open location and no stored month is left out of the total, the breakdown, and the scope tree. A practice that still has stored months stays in after its last location closes. Deactivating the practice organization removes it from the read. The rows stay in the table.
 
-A practice group in the scope list is a parent from that same tree that is still inside the view. A parent that sits above the view is not offered. That practice hangs on the organization total instead. A deeper practice group stays its own scope. It is not folded into the practice group you are viewing. When that viewed organization is itself a practice group, the organization total and that group's scope differ if a deeper group is some practice's nearest parent.
+The scope control is that tree. Node ids are slugs: `root` for the organization on screen, `network:<slug>`, `practice:<slug>`, `ou:<slug>`, `loc:<slug>`, `unattributed:<practice slug>`, and `granted` for a unit-scoped caller. The tree read returns structure only. It carries no metrics. A caller may select more than one node, up to 40. An ancestor covers its descendants, so a practice and one of its locations count once. The page lists each KPI that matches the indicator class and domain. Each KPI is a heading with its own table. The first row is the pooled total. One selected node also lists every node under it down to the locations, parents before children, and the page indents each row by its depth. Every row with rows under it has an expand and collapse control, and one choice applies to every KPI card. The server returns the full breakdown either way. Collapsing only hides rows in the page. A practice starts collapsed, so its operating units, locations, and unattributed row stay hidden until opened. The pooled total and every level above the practices start open. A lone selected practice is the total row, so its locations show. More than one selected node lists each selected item under that total, each followed by everything under it. The breakdown is one read per listed node, so a large network costs one read per practice, operating unit, and location beneath it.
+
+A network pools every descendant practice, including practices under a nested network, so a parent total matches the practices under it. A parent that sits above the view is not shown. That practice hangs on the organization. The organization on screen is the root. It is the same total as that network. Leaf operating units are shown only when they still have an open location. A closed location stays in the tree when it has stored months, marked inactive. Unattributed is shown for a practice that has stored rows with no location, and it is not offered to a unit-scoped caller. A unit-scoped caller sees only Your locations and the granted locations. Any other node is not found.
 
 Switching into an organization uses the caller's home tree, narrowed to the organization on screen. It does not adopt that organization's stakeholder targets. A support-service organization has an empty page. A stakeholder source still sees the practices that source reaches. An investor can read history. The routes do not write.
 
@@ -29,6 +31,8 @@ Choosing any scope while viewing an organization that is not a practice requires
 The reader adds the stored counts, then evaluates every KPI once. Rates are recomputed from the pooled counts. Existing-patient seen rate is solved again on the pooled inputs. It is not an average of the location rates. The three queue KPIs (upcoming opportunity visits, upcoming invoiced, and billing queue) are empty on a completed month. The open month overlays them from the live forecast, and that overlay is limited to the locations in the scope. Stored months are as fresh as the last nightly recompute. The three live-queue figures are as of the request.
 
 A blank cell says why: the practices in the total are on different versions, the queue KPI is on a completed month, or there is no stored activity. Year over year compares the latest completed month with the same month a year earlier. Percent KPIs use percentage points. Other KPIs use the relative change.
+
+Every catalog KPI is read except Revenue (dollars). That KPI is Revenue divided by 100 and rounded to whole dollars, so the page shows Revenue only. The omission is named in `KPI_HISTORY_OMITTED` in the definitions package, with its reason, and a coverage test fails if any other KPI is missing from the page. The Revenue (dollars) definition is unchanged and still feeds the planner, where revenue per provider hour is computed from it.
 
 A KPI whose definition, or an input it is derived from, is still pending shows “Not yet reflected in reported numbers.” The list comes from the definition graph.
 

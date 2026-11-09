@@ -1,108 +1,92 @@
-import { render, screen } from '@testing-library/react'
-import userEvent from '@testing-library/user-event'
+import { render, screen, within } from '@testing-library/react'
 import { DEFINITIONS, KPI_HISTORY_GROUPS } from '@quiver/definitions'
-import { describe, expect, it, vi } from 'vitest'
-import { KpiHistoryTable } from '@/routes/kpi-history/KpiHistoryTable'
+import { describe, expect, it } from 'vitest'
+import { KpiHistoryTable, type KpiHistorySection } from '@/routes/kpi-history/KpiHistoryTable'
 
-const practice = { kind: 'practice' as const, slug: 'north', label: 'North', inactive: false }
+function section(
+  kpiId: string,
+  cells: KpiHistorySection['rows'][number]['cells'],
+  yoy?: KpiHistorySection['rows'][number]['yoy'],
+): KpiHistorySection {
+  return {
+    kpiId,
+    rows: [{ id: `practice:${kpiId}`, label: 'North', cells, yoy }],
+  }
+}
 
-describe('KPI history scope options', () => {
-  it('lists an operating unit only when the scope list includes one', async () => {
-    const onScope = vi.fn()
-    const { rerender } = render(
-      <KpiHistoryTable
-        scopes={[practice]}
-        months={['2026-01']}
-        rows={[]}
-        selectedScope="practice:north"
-        onScope={onScope}
-      />,
-    )
-    expect(screen.queryByRole('option', { name: 'Downtown' })).not.toBeInTheDocument()
-
-    rerender(
-      <KpiHistoryTable
-        scopes={[
-          practice,
-          { kind: 'operatingUnit', slug: 'downtown', label: 'Downtown', inactive: false },
-        ]}
-        months={['2026-01']}
-        rows={[]}
-        selectedScope="practice:north"
-        onScope={onScope}
-      />,
-    )
-    expect(screen.getByRole('option', { name: 'Downtown' })).toBeInTheDocument()
-    await userEvent.selectOptions(
-      screen.getByRole('combobox', { name: 'KPI history scope' }),
-      'operatingUnit:downtown',
-    )
-    expect(onScope).toHaveBeenCalledWith('operatingUnit:downtown')
+describe('KPI history table', () => {
+  it('shows an empty state when no KPI matches', () => {
+    render(<KpiHistoryTable months={['2026-01']} sections={[]} />)
+    expect(screen.getByText('No KPI history for this scope.')).toBeInTheDocument()
   })
 
   it('explains a mixed-version blank and marks a pending KPI', () => {
     render(
       <KpiHistoryTable
-        scopes={[practice]}
         months={['2026-01']}
-        rows={[
-          {
-            id: 'vcp.revenue-cents',
-            label: 'Revenue',
-            cells: [{ value: null, nullReason: 'mixed_versions_pending_recompute' }],
-          },
+        sections={[
+          section('vcp.revenue-cents', [
+            { value: null, nullReason: 'mixed_versions_pending_recompute' },
+          ]),
         ]}
-        selectedScope="practice:north"
-        onScope={vi.fn()}
       />,
     )
+    expect(screen.getByRole('heading', { name: /^Revenue/ })).toBeInTheDocument()
     expect(screen.getByText('—')).toBeInTheDocument()
     expect(screen.getByText(/different calculation versions/)).toBeInTheDocument()
     expect(screen.getByText('Not yet reflected in reported numbers.')).toBeInTheDocument()
     expect(screen.getByText('Provisional')).toBeInTheDocument()
-    expect(screen.getByText('Revenue')).toHaveAttribute(
+    expect(screen.getByRole('heading', { name: /^Revenue/ })).toHaveAttribute(
       'title',
       expect.stringContaining('Sum of delivered revenue'),
+    )
+    expect(
+      screen.getByRole('heading', { name: /^Revenue/ }).closest('[data-slot="card"]'),
+    ).not.toBeNull()
+    expect(screen.getByRole('heading', { name: /^Revenue/ })).toHaveClass('text-xl')
+  })
+
+  it('badges each card header with its domain and as a leading or lagging indicator', () => {
+    const leadingGroup = KPI_HISTORY_GROUPS.find((group) => group.kpiClass === 'leading')!
+    const laggingGroup = KPI_HISTORY_GROUPS.find((group) => group.kpiClass === 'lagging')!
+    const leading = leadingGroup.id
+    const lagging = laggingGroup.id
+    render(
+      <KpiHistoryTable
+        months={['2026-01']}
+        sections={[section(leading, [{ value: 1 }]), section(lagging, [{ value: 2 }])]}
+      />,
+    )
+    const cards = [...document.querySelectorAll('[data-slot="card"]')]
+    expect(cards).toHaveLength(2)
+    const badges = (card: Element | undefined) =>
+      [...(card?.querySelectorAll('[data-slot="card-header"] [data-slot="badge"]') ?? [])].map(
+        (badge) => badge.textContent,
+      )
+    expect(badges(cards[0])).toEqual([leadingGroup.domain, 'Leading'])
+    expect(badges(cards[1])).toEqual([laggingGroup.domain, 'Lagging'])
+    expect(within(cards[0] as HTMLElement).getByTestId('kpi-domain-badge')).toHaveClass(
+      'capitalize',
     )
   })
 
   it('shows the server year-over-year value and the three blank sentences', () => {
     render(
       <KpiHistoryTable
-        scopes={[practice]}
         months={Array.from(
           { length: 13 },
           (_, index) => `2025-${String(index + 1).padStart(2, '0')}`,
         )}
-        rows={[
-          {
-            id: 'vcp.hours-available',
-            label: 'Hours',
-            cells: Array.from({ length: 13 }, () => ({
-              value: null,
-              nullReason: 'no_data' as const,
-            })),
-          },
-        ]}
-        selectedScope="practice:north"
-        onScope={vi.fn()}
-        yoy={{ 'vcp.hours-available': { kind: 'relativeChange', value: 0.1 } }}
-        view="byKpi"
-        kpiId="vcp.revenue-cents"
-        byKpiRows={[
-          {
-            id: 'practice:north',
-            label: 'North',
-            cells: Array.from({ length: 13 }, () => ({
-              value: null,
-              nullReason: 'no_data' as const,
-            })),
-            yoy: { kind: 'relativeChange', value: 0.1 },
-          },
+        sections={[
+          section(
+            'vcp.revenue-cents',
+            Array.from({ length: 13 }, () => ({ value: null, nullReason: 'no_data' as const })),
+            { kind: 'relativeChange', value: 0.1 },
+          ),
         ]}
       />,
     )
-    expect(screen.getByRole('table', { name: 'KPI history by KPI' })).toBeInTheDocument()
+    expect(screen.getByRole('table', { name: 'KPI history: Revenue' })).toBeInTheDocument()
     expect(screen.getByRole('cell', { name: 'North' })).toBeInTheDocument()
     expect(screen.queryByRole('cell', { name: 'Downtown' })).not.toBeInTheDocument()
     expect(screen.getByText('10.0%')).toHaveClass('text-green-700')
@@ -113,47 +97,23 @@ describe('KPI history scope options', () => {
   it('colors a lower-is-better drop as an improvement and stamps the open month', () => {
     render(
       <KpiHistoryTable
-        scopes={[practice]}
         months={[
           ...Array.from({ length: 12 }, (_, index) => `2025-${String(index + 1).padStart(2, '0')}`),
           '2026-11',
         ]}
-        rows={[
-          {
-            id: 'vcp.decline-rate',
-            label: 'Decline',
-            cells: Array.from({ length: 13 }, () => ({ value: 1 })),
-          },
+        sections={[
+          section(
+            'vcp.decline-rate',
+            Array.from({ length: 13 }, () => ({ value: 1 })),
+            { kind: 'relativeChange', value: -0.1 },
+          ),
         ]}
-        selectedScope="practice:north"
-        onScope={vi.fn()}
-        yoy={{ 'vcp.decline-rate': { kind: 'relativeChange', value: -0.1 } }}
         openMonth="2026-11"
         currentMonthComputedAt="2026-11-08T15:04:00.000Z"
       />,
     )
     expect(screen.getByText('-10.0%')).toHaveClass('text-green-700')
     expect(screen.getByText(/as of 2026-11-08 15:04/)).toBeInTheDocument()
-  })
-
-  it('shows class, direction, and pooling on the grouping reference', () => {
-    render(
-      <KpiHistoryTable
-        scopes={[practice]}
-        months={['2026-01']}
-        rows={[{ id: 'vcp.revenue-cents', label: 'Revenue', cells: [{ value: 1 }] }]}
-        selectedScope="practice:north"
-        onScope={vi.fn()}
-        view="grouping"
-      />,
-    )
-    expect(screen.getByRole('button', { name: 'Sort Class ascending' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Sort Direction ascending' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Sort Pooling ascending' })).toBeInTheDocument()
-    expect(screen.getAllByText('Leading').length).toBeGreaterThan(0)
-    expect(screen.getAllByText('Lower is better').length).toBeGreaterThan(0)
-    expect(screen.getAllByText('Provisional').length).toBeGreaterThan(0)
-    expect(screen.getAllByText('Not yet reflected in reported numbers.').length).toBeGreaterThan(0)
   })
 
   it('formats every catalog unit and both active-database notes', () => {
@@ -172,21 +132,18 @@ describe('KPI history scope options', () => {
       count: { value: 1200, text: '1,200' },
       none: { value: 1.5, text: '1.5' },
     }
-    const rows = [...seen.entries()].map(([unit, id]) => {
+    const sections = [...seen.entries()].map(([unit, id]) => {
       const chosen = sample[unit]
       expect(chosen, unit).toBeDefined()
-      return { id, label: unit, cells: [{ value: chosen.value }] }
+      return section(id, [{ value: chosen.value }])
     })
-    if (!rows.some((row) => row.id === 'vcp.active-database')) {
-      rows.push({ id: 'vcp.active-database', label: 'Active database', cells: [{ value: 2 }] })
+    if (!sections.some((row) => row.kpiId === 'vcp.active-database')) {
+      sections.push(section('vcp.active-database', [{ value: 2 }]))
     }
     const { rerender } = render(
       <KpiHistoryTable
-        scopes={[practice]}
         months={['2026-10']}
-        rows={rows}
-        selectedScope="practice:north"
-        onScope={vi.fn()}
+        sections={sections}
         notes={{ 'vcp.active-database': 'sum_of_locations' }}
       />,
     )
@@ -198,11 +155,8 @@ describe('KPI history scope options', () => {
     ).toBeInTheDocument()
     rerender(
       <KpiHistoryTable
-        scopes={[practice]}
         months={['2026-10']}
-        rows={rows}
-        selectedScope="practice:north"
-        onScope={vi.fn()}
+        sections={sections}
         notes={{ 'vcp.active-database': 'sum_of_practices' }}
       />,
     )

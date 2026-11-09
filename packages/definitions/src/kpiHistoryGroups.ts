@@ -43,10 +43,21 @@ function group(
   return { id, domain, kpiClass, lowerIsBetter, poolingRule: { kind, notes } }
 }
 
-/** Every catalog KPI, in catalog order. A missing or extra id fails the coverage test. */
+/**
+ * Catalog KPIs the history page deliberately leaves out, with the reason. The coverage test
+ * requires every other catalog KPI to be grouped, so an id cannot go missing quietly.
+ */
+export const KPI_HISTORY_OMITTED: Readonly<Record<string, string>> = {
+  'vcp.revenue-dollars':
+    'Revenue rounded to whole dollars. The history table shows it as Revenue, so a second card repeats it.',
+}
+
+/**
+ * Every catalog KPI except those in KPI_HISTORY_OMITTED, in catalog order. A missing or extra
+ * id fails the coverage test.
+ */
 export const KPI_HISTORY_GROUPS: readonly KpiHistoryGroup[] = [
   group('vcp.revenue-cents', 'revenue', 'lagging', false, 'sum', SUM),
-  group('vcp.revenue-dollars', 'revenue', 'lagging', false, 'sum', SUM),
   group('vcp.ha-units', 'revenue', 'lagging', false, 'sum', SUM),
   group('vcp.tpa-units', 'revenue', 'lagging', false, 'sum', SUM),
   group('vcp.tpa-unit-percent', 'conversion', 'leading', false, 'ratio', RATIO),

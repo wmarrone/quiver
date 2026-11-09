@@ -1,5 +1,5 @@
 import type { RequestHandler } from 'express'
-import { kpiHistoryQuery } from '@quiver/types'
+import { kpiHistoryQuery, kpiHistoryTreeResponse } from '@quiver/types'
 import { isPracticeOrgTypeCode } from '@quiver/types'
 import type { DataSource } from 'typeorm'
 import { PROBLEM_TYPES, sendProblem } from '../middleware/problemJson'
@@ -13,12 +13,10 @@ import {
   resolveEffectiveFeatures,
 } from '../services/featureAccess/resolveEffectiveFeatures'
 import { readKpiHistory } from '../services/kpiHistory/kpiHistoryReadService'
+import { resolveKpiHistorySelection } from '../services/kpiHistory/kpiHistoryTree'
+import { loadKpiHistoryMembership } from '../services/kpiHistory/kpiHistoryScopeService'
+import { parseOrgScopeNodeList } from '../services/orgScope/buildOrgScopeTree'
 import { referenceWallMonth } from '../services/vcp/vcpTrailingWindow'
-import {
-  loadKpiHistoryMembership,
-  resolveKpiHistoryScope,
-  type KpiScopeKind,
-} from '../services/kpiHistory/kpiHistoryScopeService'
 import { KPI_HISTORY_GROUPS } from '@quiver/definitions'
 
 function lastCompletedMonth(asOf = new Date()): { year: number; month: number } {
@@ -47,10 +45,10 @@ function portfolioMissing(
 
 export function createKpiHistoryController(dataSource: DataSource): {
   getHistory: RequestHandler
-  getScopes: RequestHandler
+  getTree: RequestHandler
 } {
   return {
-    getScopes: async (req, res) => {
+    getTree: async (req, res) => {
       const principal = req.principal
       if (principal == null) return
       if (!(await assertNonclinicalAccess(principal.nonclinicalScope, res, { req, principal }))) {
@@ -58,7 +56,7 @@ export function createKpiHistoryController(dataSource: DataSource): {
       }
       const access = await resolveEffectiveFeatures(dataSource, principal)
       if (portfolioMissing(principal.effectiveOrgType, access)) {
-        res.json({ scopes: [], defaultScope: null })
+        res.json({ nodes: [], defaultSelection: [] })
         return
       }
       const membership = await loadKpiHistoryMembership(dataSource, {
@@ -69,7 +67,12 @@ export function createKpiHistoryController(dataSource: DataSource): {
         nonclinicalScope: principal.nonclinicalScope,
         operatorGrant: isOperator(principal),
       })
-      res.json({ scopes: membership.options, defaultScope: membership.defaultScope })
+      res.json(
+        kpiHistoryTreeResponse.parse({
+          nodes: membership.catalog.nodes,
+          defaultSelection: membership.catalog.defaultSelection,
+        }),
+      )
     },
     getHistory: async (req, res) => {
       const principal = req.principal
@@ -113,6 +116,11 @@ export function createKpiHistoryController(dataSource: DataSource): {
         sendOutOfUnitScopeNotFound(res)
         return
       }
+      const nodeIds = query.nodes == null ? undefined : parseOrgScopeNodeList(query.nodes)
+      if (nodeIds === null) {
+        sendProblem(res, 400, PROBLEM_TYPES.badRequest, 'Invalid scope')
+        return
+      }
       const membership = await loadKpiHistoryMembership(dataSource, {
         homeOrgId: principal.orgId,
         effectiveOrgId: principal.effectiveOrgId,
@@ -121,13 +129,7 @@ export function createKpiHistoryController(dataSource: DataSource): {
         nonclinicalScope: principal.nonclinicalScope,
         operatorGrant: isOperator(principal),
       })
-      const resolved = await resolveKpiHistoryScope(dataSource, membership, {
-        kind: query.scopeKind as KpiScopeKind | undefined,
-        slug: query.scopeSlug,
-        hasPortfolio,
-        nonclinicalScope: principal.nonclinicalScope,
-        effectiveOrgId: principal.effectiveOrgId,
-      })
+      const resolved = resolveKpiHistorySelection(membership.catalog, nodeIds)
       if (!resolved.ok) {
         if (resolved.code === 'bad_request') {
           sendProblem(res, 400, PROBLEM_TYPES.badRequest, 'Invalid scope')
@@ -136,11 +138,12 @@ export function createKpiHistoryController(dataSource: DataSource): {
         sendOutOfUnitScopeNotFound(res)
         return
       }
-      const body = await readKpiHistory(dataSource, resolved, {
+      const body = await readKpiHistory(dataSource, resolved.scope, {
         count,
         end,
         includeCurrent,
         includeBreakdown: query.includeBreakdown === 'true',
+        breakdownScopes: query.includeBreakdown === 'true' ? resolved.parts : undefined,
         kpiId,
         homeOrgId: principal.orgId,
       })

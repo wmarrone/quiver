@@ -17,8 +17,8 @@ export const kpiHistoryQuery = z.strictObject({
     .regex(/^\d{4}-(0[1-9]|1[0-2])$/)
     .optional(),
   includeCurrentMonth: z.enum(['true', 'false']).optional(),
-  scopeKind: kpiHistoryScopeKind.optional(),
-  scopeSlug: z.string().min(1).optional(),
+  /** Comma-separated tree node ids. Omitted means the tree's default selection. */
+  nodes: z.string().min(1).max(4000).optional(),
   includeBreakdown: z.enum(['true', 'false']).optional(),
   kpiId: z.string().min(1).optional(),
 })
@@ -47,19 +47,20 @@ export const kpiNote = z.enum(['sum_of_locations', 'sum_of_practices'])
 
 export const kpiHistoryScope = z.strictObject({
   kind: kpiHistoryScopeKind,
+  /** Tree node id. A pooled selection joins the chosen ids with commas. */
+  nodeId: z.string().min(1),
   slug: z.string().nullable(),
   label: z.string(),
   earliestMonth: z.string().nullable(),
   values: z.record(z.string(), z.array(kpiCell)),
   yoy: z.record(z.string(), kpiYoy),
   notes: z.record(z.string(), kpiNote).optional(),
+  includedPracticeCount: z.number().int().optional(),
 })
 
 export const kpiHistoryResponse = z.strictObject({
   months: z.array(z.string()),
-  scope: kpiHistoryScope.extend({
-    includedPracticeCount: z.number().int().optional(),
-  }),
+  scope: kpiHistoryScope,
   breakdown: z.array(kpiHistoryScope).optional(),
   currentMonthComputedAt: z.string().nullable().optional(),
 })
@@ -70,22 +71,30 @@ export type KpiCell = z.infer<typeof kpiCell>
 export type KpiNote = z.infer<typeof kpiNote>
 export type KpiNullReason = z.infer<typeof kpiNullReason>
 
-export const kpiHistoryScopeOption = z.strictObject({
-  kind: kpiHistoryScopeKind,
+export const kpiHistoryTreeKind = z.enum([
+  'root',
+  'network',
+  'practice',
+  'operating_unit',
+  'location',
+  'unattributed',
+  'granted_locations',
+])
+
+export const kpiHistoryTreeNode = z.strictObject({
+  id: z.string().min(1),
+  kind: kpiHistoryTreeKind,
+  name: z.string(),
   slug: z.string().nullable(),
-  label: z.string(),
+  parentId: z.string().nullable(),
   inactive: z.boolean(),
 })
 
-export const kpiHistoryScopesResponse = z.strictObject({
-  scopes: z.array(kpiHistoryScopeOption),
-  defaultScope: z
-    .strictObject({
-      kind: kpiHistoryScopeKind,
-      slug: z.string().nullable(),
-    })
-    .nullable(),
+export const kpiHistoryTreeResponse = z.strictObject({
+  nodes: z.array(kpiHistoryTreeNode),
+  defaultSelection: z.array(z.string()),
 })
 
-export type KpiHistoryScopesResponse = z.infer<typeof kpiHistoryScopesResponse>
-export type KpiHistoryScopeOption = z.infer<typeof kpiHistoryScopeOption>
+export type KpiHistoryTreeResponse = z.infer<typeof kpiHistoryTreeResponse>
+export type KpiHistoryTreeNode = z.infer<typeof kpiHistoryTreeNode>
+export type KpiHistoryTreeKind = z.infer<typeof kpiHistoryTreeKind>

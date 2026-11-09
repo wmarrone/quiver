@@ -49,7 +49,6 @@ function fromActuals(actuals: VcpPlannerActualsResponse): Record<string, number 
   const hydrated = hydrateArchimedesFromPlannerActuals(actuals, DEFAULT_INPUTS, HISTORY_MONTHS)
   return {
     'vcp.revenue-cents': actuals.revenueCents,
-    'vcp.revenue-dollars': actuals.revenueActual,
     'vcp.ha-units': actuals.totalUnitCountActual,
     'vcp.tpa-units': actuals.tpaUnitCountActual,
     'vcp.tpa-unit-percent': actuals.tpaUnitPercentActual,

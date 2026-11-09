@@ -1,6 +1,5 @@
 import { In, IsNull, type DataSource } from 'typeorm'
 import { Location } from '../../entities/Location'
-import { OperatingUnit } from '../../entities/OperatingUnit'
 import { Org } from '../../entities/Org'
 import type { NonclinicalScope } from '../authz/resolveNonclinicalScope'
 import { inScopeLocationIds } from '../authz/resolveNonclinicalScope'
@@ -10,6 +9,12 @@ import {
 } from '../financial/financialDashboardScope'
 import { expandOperatingUnitToLocationIds } from '../operational/expandOperatingUnit'
 import { VcpOrgRollupService, type AuthorizedFinancialTree } from '../vcp/vcpOrgRollupService'
+import { descendantPracticeIds } from './descendantPractices'
+import {
+  assembleKpiHistoryCatalog,
+  emptyKpiHistoryCatalog,
+  type KpiHistoryCatalog,
+} from './kpiHistoryTree'
 
 export type KpiScopeKind =
   | 'location'
@@ -20,13 +25,6 @@ export type KpiScopeKind =
   | 'unattributed'
   | 'grantedLocations'
 
-export type KpiScopeOption = {
-  kind: KpiScopeKind
-  slug: string | null
-  label: string
-  inactive: boolean
-}
-
 export type KpiScopeFailure = {
   ok: false
   code: 'not_found' | 'bad_request' | 'out_of_unit'
@@ -35,32 +33,25 @@ export type KpiScopeFailure = {
 export type KpiScopeHit = {
   ok: true
   kind: KpiScopeKind
+  /** Tree node id, or a comma-joined list when several nodes are pooled. */
+  nodeId?: string
   slug: string | null
   label: string
   practiceIds: number[]
-  /** Null means the practice slice (location -1) for each practice. */
+  /** Null means the practice slice (location -1) for each practice. Ignored when `slices` is set. */
   locationIds: number[] | null
+  /** Explicit org/location pairs. A mixed selection must not cross these. */
+  slices?: Array<{ orgId: number; locationId: number }>
   includedPracticeCount?: number
 }
 
 export type KpiHistoryMembership = {
   tree: AuthorizedFinancialTree
-  options: KpiScopeOption[]
-  defaultScope: { kind: KpiScopeKind; slug: string | null } | null
+  catalog: KpiHistoryCatalog
   practiceBySlug: Map<string, { id: number; name: string; inactive: boolean }>
   groupBySlug: Map<string, { id: number; name: string }>
   viewIsPractice: boolean
 }
-
-const KIND_ORDER: KpiScopeKind[] = [
-  'organization',
-  'practiceGroup',
-  'practice',
-  'operatingUnit',
-  'location',
-  'unattributed',
-  'grantedLocations',
-]
 
 /** Practice-group ids named by a practice in `orgIds`. A parent above the view is already null. */
 export function practiceGroupParentIds(tree: {
@@ -117,95 +108,27 @@ export async function loadKpiHistoryMembership(
   )
   const groupBySlug = new Map(groupRows.map((row) => [row.slug, { id: row.id, name: row.name }]))
   const viewIsPractice = practiceRows.some((row) => row.id === input.effectiveOrgId)
-  const options = await scopeOptions(dataSource, {
-    tree,
-    practiceRows,
-    groupRows,
-    hasPortfolio: input.hasPortfolio,
-    viewIsPractice,
-    nonclinicalScope: input.nonclinicalScope,
-    effectiveOrgId: input.effectiveOrgId,
-  })
+  const listed =
+    tree.orgIds.length === 0 ? new Set<number>() : await practicesToList(dataSource, tree.orgIds)
+  const catalog =
+    tree.orgIds.length === 0
+      ? emptyKpiHistoryCatalog()
+      : await assembleKpiHistoryCatalog(dataSource, {
+          tree,
+          effectiveOrgId: input.effectiveOrgId,
+          viewIsPractice,
+          hasPortfolio: input.hasPortfolio,
+          nonclinicalScope: input.nonclinicalScope,
+          practiceRows,
+          listed,
+        })
   return {
     tree,
-    options: options.sort((a, b) => KIND_ORDER.indexOf(a.kind) - KIND_ORDER.indexOf(b.kind)),
-    defaultScope: defaultScope(options, input, viewIsPractice),
+    catalog,
     practiceBySlug,
     groupBySlug,
     viewIsPractice,
   }
-}
-
-function defaultScope(
-  options: KpiScopeOption[],
-  input: { hasPortfolio: boolean; nonclinicalScope: NonclinicalScope },
-  viewIsPractice: boolean,
-): { kind: KpiScopeKind; slug: string | null } | null {
-  if (input.nonclinicalScope.kind !== 'unrestricted') {
-    const granted = options.find((row) => row.kind === 'grantedLocations')
-    return granted == null ? null : { kind: 'grantedLocations', slug: null }
-  }
-  if (viewIsPractice) {
-    const practice = options.find((row) => row.kind === 'practice')
-    return practice == null ? null : { kind: 'practice', slug: practice.slug }
-  }
-  if (!input.hasPortfolio) return null
-  const organization = options.find((row) => row.kind === 'organization')
-  return organization == null ? null : { kind: 'organization', slug: organization.slug }
-}
-
-async function scopeOptions(
-  dataSource: DataSource,
-  input: {
-    tree: AuthorizedFinancialTree
-    practiceRows: Array<{ id: number; slug: string; name: string; deactivatedAt: Date | null }>
-    groupRows: Array<{ id: number; slug: string; name: string }>
-    hasPortfolio: boolean
-    viewIsPractice: boolean
-    nonclinicalScope: NonclinicalScope
-    effectiveOrgId: number
-  },
-): Promise<KpiScopeOption[]> {
-  if (input.tree.orgIds.length === 0) return []
-  const options: KpiScopeOption[] = []
-  const view = await dataSource.getRepository(Org).findOne({
-    where: { id: input.effectiveOrgId, deactivatedAt: IsNull() },
-    select: ['id', 'slug', 'name'],
-  })
-  const listed = await practicesToList(dataSource, input.tree.orgIds)
-  if (input.hasPortfolio && view != null && listed.size > 0) {
-    options.push({ kind: 'organization', slug: view.slug, label: view.name, inactive: false })
-    for (const group of input.groupRows) {
-      const members = input.tree.orgIds.filter(
-        (id) => input.tree.parentByPracticeId.get(id) === group.id && listed.has(id),
-      )
-      if (members.length === 0) continue
-      options.push({ kind: 'practiceGroup', slug: group.slug, label: group.name, inactive: false })
-    }
-  }
-  const granted = inScopeLocationIds(input.nonclinicalScope)
-  for (const practice of input.practiceRows) {
-    if (!listed.has(practice.id)) continue
-    if (!input.viewIsPractice && !input.hasPortfolio) continue
-    if (input.nonclinicalScope.kind !== 'unrestricted' && practice.id !== input.effectiveOrgId) {
-      continue
-    }
-    options.push({
-      kind: 'practice',
-      slug: practice.slug,
-      label: practice.name,
-      inactive: practice.deactivatedAt != null,
-    })
-  }
-  if (input.viewIsPractice || input.hasPortfolio) {
-    options.push(
-      ...(await locationOptions(dataSource, input.tree.orgIds, granted, input.viewIsPractice)),
-    )
-  }
-  if (granted != null && input.viewIsPractice) {
-    options.push({ kind: 'grantedLocations', slug: null, label: 'Your locations', inactive: false })
-  }
-  return options
 }
 
 async function includedPracticeIds(
@@ -237,66 +160,6 @@ async function practicesToList(
     if (Number.isInteger(id)) ids.add(id)
   }
   return ids
-}
-
-async function storedLocationIds(
-  dataSource: DataSource,
-  orgIds: readonly number[],
-): Promise<Set<number>> {
-  if (orgIds.length === 0) return new Set()
-  const rows = await dataSource.query<Array<{ locationId: unknown }>>(
-    `SELECT DISTINCT location_id AS locationId
-       FROM rpt_org_location_monthly_kpi_snapshot
-      WHERE org_id IN (?) AND location_id > 0`,
-    [[...orgIds]],
-  )
-  const ids = new Set<number>()
-  for (const row of rows) {
-    const id = Number(row.locationId)
-    if (Number.isInteger(id)) ids.add(id)
-  }
-  return ids
-}
-
-async function locationOptions(
-  dataSource: DataSource,
-  orgIds: readonly number[],
-  granted: number[] | null,
-  viewIsPractice: boolean,
-): Promise<KpiScopeOption[]> {
-  const locations = await dataSource.getRepository(Location).find({
-    where: { orgId: In([...orgIds]) },
-    select: ['id', 'slug', 'name', 'orgId', 'deactivatedAt'],
-  })
-  const visible = locations.filter((row) => granted == null || granted.includes(row.id))
-  const storedIds = await storedLocationIds(dataSource, orgIds)
-  const units = await dataSource.getRepository(OperatingUnit).find({
-    where: { orgId: In([...orgIds]), deactivatedAt: IsNull() },
-    select: ['id', 'slug', 'name', 'orgId'],
-  })
-  const options: KpiScopeOption[] = []
-  for (const unit of units) {
-    const memberIds = await expandOperatingUnitToLocationIds(dataSource, unit.id)
-    const activeMembers = visible.filter(
-      (row) => row.deactivatedAt == null && memberIds.includes(row.id),
-    )
-    if (activeMembers.length === 0) continue
-    options.push({ kind: 'operatingUnit', slug: unit.slug, label: unit.name, inactive: false })
-  }
-  for (const location of visible) {
-    if (location.slug == null) continue
-    if (location.deactivatedAt != null && !storedIds.has(location.id)) continue
-    options.push({
-      kind: 'location',
-      slug: location.slug,
-      label: location.name,
-      inactive: location.deactivatedAt != null,
-    })
-  }
-  if (granted == null && viewIsPractice) {
-    options.push({ kind: 'unattributed', slug: null, label: 'Unattributed', inactive: false })
-  }
-  return options
 }
 
 export async function resolveKpiHistoryScope(
@@ -386,7 +249,10 @@ async function groupScope(
     group: group == null || slug == null ? undefined : { id: group.id, slug, name: group.name },
   })
   if (!resolved.ok) return resolved
-  const practiceIds = await includedPracticeIds(dataSource, resolved.practiceIds)
+  const groupId = slug == null ? undefined : membership.groupBySlug.get(slug)?.id
+  const descendant =
+    groupId == null ? resolved.practiceIds : descendantPracticeIds(membership.tree, groupId)
+  const practiceIds = await includedPracticeIds(dataSource, descendant)
   if (practiceIds.length === 0) return { ok: false, code: 'not_found' }
   return {
     ok: true,

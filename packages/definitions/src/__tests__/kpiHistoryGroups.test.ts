@@ -1,23 +1,34 @@
 import { describe, expect, it } from 'vitest'
 import { DEFINITIONS } from '../catalog'
-import { KPI_HISTORY_GROUPS, kpiHistoryGroup } from '../kpiHistoryGroups'
+import { KPI_HISTORY_GROUPS, KPI_HISTORY_OMITTED, kpiHistoryGroup } from '../kpiHistoryGroups'
 import { kpiAlignmentNotice } from '../kpiAlignmentNotice'
 
 describe('kpi history groups', () => {
   const kpiIds = DEFINITIONS.filter((entry) => entry.kind === 'kpi').map((entry) => entry.id)
 
-  it('covers every catalog KPI once', () => {
+  it('covers every catalog KPI once, except the ones it names as omitted', () => {
     const grouped = KPI_HISTORY_GROUPS.map((row) => row.id)
-    expect(grouped).toHaveLength(57)
-    expect(new Set(grouped).size).toBe(57)
-    expect([...grouped].sort()).toEqual([...kpiIds].sort())
+    const omitted = Object.keys(KPI_HISTORY_OMITTED)
+    for (const id of omitted) {
+      expect(kpiIds, `${id} must be a real catalog KPI`).toContain(id)
+      expect(grouped).not.toContain(id)
+    }
+    expect(grouped).toHaveLength(56)
+    expect(new Set(grouped).size).toBe(56)
+    expect([...grouped].sort()).toEqual(kpiIds.filter((id) => !omitted.includes(id)).sort())
+  })
+
+  it('leaves Revenue (dollars) off the history page because Revenue already covers it', () => {
+    expect(kpiHistoryGroup('vcp.revenue-dollars')).toBeUndefined()
+    expect(kpiHistoryGroup('vcp.revenue-cents')).toBeDefined()
+    expect(KPI_HISTORY_OMITTED['vcp.revenue-dollars']).toMatch(/Revenue/)
   })
 
   it('splits leading and lagging at the catalog counts', () => {
     const leading = KPI_HISTORY_GROUPS.filter((row) => row.kpiClass === 'leading')
     const lagging = KPI_HISTORY_GROUPS.filter((row) => row.kpiClass === 'lagging')
     expect(leading).toHaveLength(37)
-    expect(lagging).toHaveLength(20)
+    expect(lagging).toHaveLength(19)
   })
 
   it('uses eight domains and a machine pooling kind', () => {

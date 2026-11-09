@@ -1,24 +1,8 @@
-import {
-  DataTable,
-  DataTableColumnHeader,
-  type ColumnDef,
-} from '@quiver/core-ui/components/data-table'
-import type {
-  KpiCell,
-  KpiHistoryResponse,
-  KpiHistoryScopeOption,
-  KpiNullReason,
-} from '@quiver/types'
-import { activeDatabaseNote, formatKpiValue, formatYoy, yoyTone } from './formatKpi'
-import {
-  ByKpiBreakdown,
-  GroupingReference,
-  KpiName,
-  ShownValue,
-  monthTitle,
-  type ByKpiRow,
-  type KpiHistoryRow,
-} from './KpiHistoryViews'
+import { EmptyState } from '@/components/common/EmptyState'
+import type { KpiCell, KpiHistoryResponse, KpiNullReason } from '@quiver/types'
+import { activeDatabaseNote, formatKpiValue, formatYoy } from './formatKpi'
+import { useState } from 'react'
+import { ByKpiBreakdown, type ByKpiRow, type RowExpansion } from './KpiHistoryViews'
 
 type KpiYoy = KpiHistoryResponse['scope']['yoy'][string]
 
@@ -30,29 +14,19 @@ const KPI_BLANK_COPY: Record<KpiNullReason, string> = {
   no_data: 'Blank: there is no activity to report for this month.',
 }
 
-const PAGE_SIZES = [25, 50, 100]
-
-export type { ByKpiRow, KpiHistoryRow }
-
-export type KpiHistoryTableProps = {
-  scopes: readonly KpiHistoryScopeOption[]
-  months: readonly string[]
-  rows: readonly KpiHistoryRow[]
-  onScope: (slug: string) => void
-  selectedScope: string
-  yoy?: Record<string, KpiYoy>
-  notes?: Record<string, 'sum_of_locations' | 'sum_of_practices'>
-  includedPracticeCount?: number
-  view?: 'table' | 'byKpi' | 'grouping'
-  openMonth?: string | null
-  currentMonthComputedAt?: string | null
-  kpiId?: string
-  byKpiRows?: readonly ByKpiRow[]
-  visibleKpiIds?: ReadonlySet<string>
+export type KpiHistorySection = {
+  kpiId: string
+  rows: readonly ByKpiRow[]
 }
 
-function scopeValue(option: KpiHistoryScopeOption): string {
-  return `${option.kind}:${option.slug ?? ''}`
+export type KpiHistoryTableProps = {
+  months: readonly string[]
+  sections: readonly KpiHistorySection[]
+  notes?: Record<string, 'sum_of_locations' | 'sum_of_practices'>
+  includedPracticeCount?: number
+  openMonth?: string | null
+  currentMonthComputedAt?: string | null
+  emptyTitle?: string
 }
 
 function cellText(id: string, cell: KpiCell | undefined): { text: string; note: string | null } {
@@ -71,113 +45,38 @@ function yoyText(change: KpiYoy | undefined): { text: string; note: string | nul
   return { text: formatYoy(change.kind, change.value), note: null }
 }
 
-function historyColumns(input: {
-  months: readonly string[]
-  showYoy: boolean
-  yoy?: Record<string, KpiYoy>
-  openMonth?: string | null
-  asOf?: string | null
-  databaseNote: string | null
-}): ColumnDef<KpiHistoryRow, unknown>[] {
-  const monthColumns: ColumnDef<KpiHistoryRow, unknown>[] = input.months.map((month, index) => ({
-    id: month,
-    accessorFn: (row) => row.cells[index]?.value ?? null,
-    header: ({ column }) => monthTitle(column, month, input.openMonth, input.asOf),
-    cell: ({ row }) => {
-      const shown = cellText(row.original.id, row.original.cells[index])
-      return <ShownValue text={shown.text} note={shown.note} />
-    },
-    meta: { label: month },
-  }))
-  const yoyColumn: ColumnDef<KpiHistoryRow, unknown>[] = input.showYoy
-    ? [
-        {
-          id: 'yoy',
-          accessorFn: (row) => input.yoy?.[row.id]?.value ?? null,
-          header: ({ column }) => <DataTableColumnHeader column={column} title="Year over year" />,
-          cell: ({ row }) => {
-            const change = input.yoy?.[row.original.id]
-            const shown = yoyText(change)
-            return (
-              <ShownValue
-                text={shown.text}
-                note={shown.note}
-                className={yoyTone(row.original.id, change?.value)}
-              />
-            )
-          },
-          meta: { label: 'Year over year' },
-        },
-      ]
-    : []
-  return [
-    {
-      id: 'kpi',
-      accessorFn: (row) => row.label,
-      header: ({ column }) => <DataTableColumnHeader column={column} title="KPI" />,
-      cell: ({ row }) => (
-        <KpiName
-          id={row.original.id}
-          label={row.original.label}
-          databaseNote={row.original.id === 'vcp.active-database' ? input.databaseNote : null}
-        />
-      ),
-      meta: { label: 'KPI', sticky: 'left' },
-    },
-    ...monthColumns,
-    ...yoyColumn,
-  ]
-}
-
-/** Month columns for one scope. Operating units are whatever the scope list already contains. */
+/** One heading and scope table for each KPI that matches the page filters. */
 export function KpiHistoryTable({
-  scopes,
   months,
-  rows,
-  onScope,
-  selectedScope,
-  yoy,
+  sections,
   notes,
   includedPracticeCount,
-  view = 'table',
   openMonth,
   currentMonthComputedAt,
-  kpiId,
-  byKpiRows,
-  visibleKpiIds,
+  emptyTitle = 'No KPI history for this scope.',
 }: KpiHistoryTableProps) {
   const showYoy = months.length >= 13
   const databaseNote = activeDatabaseNote(notes?.['vcp.active-database'])
+  const [overrides, setOverrides] = useState<Record<string, boolean>>({})
+  const expansion: RowExpansion = {
+    overrides,
+    onToggle: (id, expanded) => setOverrides((current) => ({ ...current, [id]: expanded })),
+  }
   return (
-    <div className="flex flex-col gap-4">
-      <label className="flex flex-col gap-1 text-sm">
-        Scope
-        <select
-          aria-label="KPI history scope"
-          value={selectedScope}
-          onChange={(event) => onScope(event.target.value)}
-        >
-          {scopes.map((option) => (
-            <option key={scopeValue(option)} value={scopeValue(option)}>
-              {option.label}
-              {option.inactive ? ' (inactive)' : ''}
-            </option>
-          ))}
-        </select>
-      </label>
+    <div className="flex flex-col gap-6">
       {includedPracticeCount == null ? null : (
         <p>Total of {includedPracticeCount} practices you can access</p>
       )}
-      {view === 'grouping' ? (
-        <GroupingReference ids={visibleKpiIds} />
-      ) : view === 'byKpi' ? (
-        (byKpiRows ?? []).length === 0 ? (
-          <p>No KPI history for this scope.</p>
-        ) : (
+      {sections.length === 0 ? (
+        <EmptyState title={emptyTitle} />
+      ) : (
+        sections.map((section) => (
           <ByKpiBreakdown
-            kpiId={kpiId ?? ''}
+            key={section.kpiId}
+            kpiId={section.kpiId}
             months={months}
-            rows={byKpiRows ?? []}
+            rows={section.rows}
+            expansion={expansion}
             showYoy={showYoy}
             openMonth={openMonth}
             asOf={currentMonthComputedAt}
@@ -185,27 +84,7 @@ export function KpiHistoryTable({
             cellText={cellText}
             yoyText={yoyText}
           />
-        )
-      ) : rows.length === 0 ? (
-        <p>No KPI history for this scope.</p>
-      ) : (
-        <DataTable
-          data={[...rows]}
-          columns={historyColumns({
-            months,
-            showYoy,
-            yoy,
-            openMonth,
-            asOf: currentMonthComputedAt,
-            databaseNote,
-          })}
-          getRowId={(row) => row.id}
-          accessibleName="KPI history"
-          pageSize={100}
-          pageSizeOptions={PAGE_SIZES}
-          showSearch={false}
-          emptyState={<p>No KPI history for this scope.</p>}
-        />
+        ))
       )}
     </div>
   )

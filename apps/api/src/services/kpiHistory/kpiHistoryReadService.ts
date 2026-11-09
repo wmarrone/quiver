@@ -5,7 +5,7 @@ import {
   type KpiHistoryResponse,
   type KpiNote,
 } from '@quiver/types'
-import { In, IsNull, type DataSource } from 'typeorm'
+import { Brackets, In, IsNull, type DataSource } from 'typeorm'
 import { listKpiHistoryBreakdown } from './kpiHistoryBreakdown'
 import { Location } from '../../entities/Location'
 import {
@@ -121,11 +121,65 @@ function yoyFor(
   return yoy
 }
 
-function notesFor(kind: KpiScopeHit['kind']): Record<string, KpiNote> | undefined {
-  if (kind === 'operatingUnit' || kind === 'grantedLocations') {
+type KpiSlice = { orgId: number; locationId: number }
+
+export function explicitSlices(scope: KpiScopeHit): KpiSlice[] {
+  if (scope.slices != null) return scope.slices
+  const locationIds = scope.locationIds ?? [KPI_HISTORY_PRACTICE_SLICE_LOCATION_ID]
+  const slices: KpiSlice[] = []
+  for (const orgId of scope.practiceIds) {
+    for (const locationId of locationIds) slices.push({ orgId, locationId })
+  }
+  return slices
+}
+
+export function groupSlices(slices: readonly KpiSlice[]): Map<number, number[]> {
+  const groups = new Map<number, number[]>()
+  for (const slice of slices) {
+    const list = groups.get(slice.orgId) ?? []
+    if (!list.includes(slice.locationId)) list.push(slice.locationId)
+    groups.set(slice.orgId, list)
+  }
+  return groups
+}
+
+function sameLocationSet(groups: Map<number, number[]>): boolean {
+  let signature: string | null = null
+  for (const ids of groups.values()) {
+    const next = [...ids].sort((left, right) => left - right).join(',')
+    if (signature == null) signature = next
+    else if (signature !== next) return false
+  }
+  return true
+}
+
+function notesFor(scope: KpiScopeHit): Record<string, KpiNote> | undefined {
+  if (scope.slices != null) return notesFromSlices(scope.slices, scope.kind)
+  if (scope.kind === 'operatingUnit' || scope.kind === 'grantedLocations') {
     return { 'vcp.active-database': 'sum_of_locations' }
   }
-  if (kind === 'practiceGroup' || kind === 'organization') {
+  if (scope.kind === 'practiceGroup' || scope.kind === 'organization') {
+    return { 'vcp.active-database': 'sum_of_practices' }
+  }
+  return undefined
+}
+
+function notesFromSlices(
+  slices: readonly KpiSlice[],
+  kind: KpiScopeHit['kind'],
+): Record<string, KpiNote> | undefined {
+  const locationRows = slices.filter((slice) => slice.locationId > 0)
+  const practiceTotals = new Set(
+    slices.filter((slice) => slice.locationId < 0).map((slice) => slice.orgId),
+  )
+  if (
+    kind === 'operatingUnit' ||
+    kind === 'grantedLocations' ||
+    (locationRows.length > 0 && (locationRows.length > 1 || practiceTotals.size > 0))
+  ) {
+    return { 'vcp.active-database': 'sum_of_locations' }
+  }
+  if (kind === 'organization' || kind === 'practiceGroup' || practiceTotals.size > 1) {
     return { 'vcp.active-database': 'sum_of_practices' }
   }
   return undefined
@@ -136,16 +190,39 @@ async function rowsFor(
   scope: KpiScopeHit,
   months: readonly HistoryMonth[],
 ): Promise<RptOrgLocationMonthlyKpiSnapshot[]> {
-  if (scope.practiceIds.length === 0 || months.length === 0) return []
-  const locationIds = scope.locationIds ?? [KPI_HISTORY_PRACTICE_SLICE_LOCATION_ID]
-  return dataSource.getRepository(RptOrgLocationMonthlyKpiSnapshot).find({
-    where: {
-      orgId: In(scope.practiceIds),
-      locationId: In(locationIds),
-      year: In(months.map((month) => month.year)),
-      month: In([...new Set(months.map((month) => month.month))]),
-    },
-  })
+  const slices = explicitSlices(scope)
+  if (slices.length === 0 || months.length === 0) return []
+  const groups = groupSlices(slices)
+  const years = months.map((month) => month.year)
+  const monthNums = [...new Set(months.map((month) => month.month))]
+  const repo = dataSource.getRepository(RptOrgLocationMonthlyKpiSnapshot)
+  if (sameLocationSet(groups)) {
+    const locationIds = [...groups.values()][0] ?? []
+    return repo.find({
+      where: {
+        orgId: In([...groups.keys()]),
+        locationId: In(locationIds),
+        year: In(years),
+        month: In(monthNums),
+      },
+    })
+  }
+  const qb = repo.createQueryBuilder('snap')
+  qb.where('snap.year IN (:...years)', { years })
+  qb.andWhere('snap.month IN (:...months)', { months: monthNums })
+  qb.andWhere(
+    new Brackets((sub) => {
+      let index = 0
+      for (const [orgId, locationIds] of groups) {
+        const clause = `snap.orgId = :org${index} AND snap.locationId IN (:...locs${index})`
+        const params = { [`org${index}`]: orgId, [`locs${index}`]: locationIds }
+        if (index === 0) sub.where(clause, params)
+        else sub.orWhere(clause, params)
+        index += 1
+      }
+    }),
+  )
+  return qb.getMany()
 }
 
 function matching(
@@ -165,6 +242,8 @@ export async function readKpiHistory(
     kpiId?: string
     homeOrgId: number
     includeBreakdown?: boolean
+    /** Direct children, or one row per selected node when more than one is pooled. */
+    breakdownScopes?: readonly KpiScopeHit[]
     asOf?: Date
   },
 ): Promise<KpiHistoryResponse> {
@@ -205,19 +284,23 @@ export async function readKpiHistory(
   const open = displayed.find((month) => month.open)
   const current =
     open == null ? [] : stored.filter((row) => row.year === open.year && row.month === open.month)
-  const breakdown = input.includeBreakdown
-    ? await breakdownScopes(dataSource, scope, input)
-    : undefined
+  const breakdown =
+    input.breakdownScopes != null
+      ? await readBreakdown(dataSource, input.breakdownScopes, input)
+      : input.includeBreakdown
+        ? await breakdownScopes(dataSource, scope, input)
+        : undefined
   const response = {
     months: displayed.map((month) => month.key),
     scope: {
       kind: scope.kind,
+      nodeId: scope.nodeId ?? `${scope.kind}:${scope.slug ?? ''}`,
       slug: scope.slug,
       label: scope.label,
       earliestMonth: earliest,
       values,
       yoy: yoyPicked,
-      ...(notesFor(scope.kind) == null ? {} : { notes: notesFor(scope.kind) }),
+      ...(notesFor(scope) == null ? {} : { notes: notesFor(scope) }),
       ...(scope.includedPracticeCount == null
         ? {}
         : { includedPracticeCount: scope.includedPracticeCount }),
@@ -239,16 +322,21 @@ async function earliestStoredMonth(
   dataSource: DataSource,
   scope: KpiScopeHit,
 ): Promise<string | null> {
-  if (scope.practiceIds.length === 0) return null
-  const locationIds = scope.locationIds ?? [KPI_HISTORY_PRACTICE_SLICE_LOCATION_ID]
+  const groups = [...groupSlices(explicitSlices(scope)).entries()]
+  if (groups.length === 0) return null
+  const clauses: string[] = []
+  const params: unknown[] = []
+  for (const [orgId, locationIds] of groups) {
+    clauses.push('(org_id = ? AND location_id IN (?))')
+    params.push(orgId, locationIds)
+  }
   const rows = await dataSource.query<Array<{ year: unknown; month: unknown }>>(
     `SELECT year, month
        FROM rpt_org_location_monthly_kpi_snapshot
-      WHERE org_id IN (?)
-        AND location_id IN (?)
+      WHERE ${clauses.join(' OR ')}
       ORDER BY year ASC, month ASC
       LIMIT 1`,
-    [scope.practiceIds, locationIds],
+    params,
   )
   const year = Number(rows[0]?.year)
   const month = Number(rows[0]?.month)
@@ -256,11 +344,61 @@ async function earliestStoredMonth(
   return monthKey(year, month)
 }
 
+async function readBreakdown(
+  dataSource: DataSource,
+  parts: readonly KpiScopeHit[],
+  input: {
+    count: number
+    end?: { year: number; month: number }
+    includeCurrent: boolean
+    kpiId?: string
+    homeOrgId: number
+    asOf?: Date
+  },
+): Promise<KpiHistoryResponse['breakdown']> {
+  const scopes = []
+  for (const child of parts) {
+    const body = await readKpiHistory(dataSource, child, {
+      count: input.count,
+      end: input.end,
+      includeCurrent: input.includeCurrent,
+      kpiId: input.kpiId,
+      homeOrgId: input.homeOrgId,
+      asOf: input.asOf,
+      includeBreakdown: false,
+    })
+    scopes.push(body.scope)
+  }
+  return scopes
+}
+
+async function overlayFromSlices(
+  dataSource: DataSource,
+  slices: readonly { orgId: number; locationId: number }[],
+  practiceId: number,
+): Promise<number[]> {
+  const mine = slices.filter((slice) => slice.orgId === practiceId)
+  const positives = mine.filter((slice) => slice.locationId > 0).map((slice) => slice.locationId)
+  const practiceTotal = mine.some((slice) => slice.locationId < 0)
+  const wantsZero = practiceTotal || mine.some((slice) => slice.locationId === 0)
+  if (!practiceTotal) {
+    return wantsZero ? [...positives, 0] : positives
+  }
+  const rows = await dataSource.getRepository(Location).find({
+    where: { orgId: practiceId, deactivatedAt: IsNull() },
+    select: ['id'],
+  })
+  const ids = rows.map((row) => row.id)
+  if (wantsZero) ids.push(0)
+  return ids
+}
+
 async function overlayLocationIds(
   dataSource: DataSource,
   scope: KpiScopeHit,
   practiceId: number,
 ): Promise<number[]> {
+  if (scope.slices != null) return overlayFromSlices(dataSource, scope.slices, practiceId)
   const includeZero =
     scope.kind === 'practice' ||
     scope.kind === 'practiceGroup' ||

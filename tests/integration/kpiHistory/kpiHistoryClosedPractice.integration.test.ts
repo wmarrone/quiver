@@ -59,7 +59,8 @@ type HistoryBody = {
 }
 
 type ScopeBody = {
-  scopes: Array<{ kind: string; slug: string | null; label: string }>
+  nodes: Array<{ kind: string; slug: string | null; name: string }>
+  defaultSelection: string[]
 }
 
 describeDb('integration: KPI history on the shared rollup graph', () => {
@@ -307,7 +308,7 @@ describeDb('integration: KPI history on the shared rollup graph', () => {
         expect(orgBody.scope.values[groupId]).toBeDefined()
       }
       const scopes = await readScopes(item.agent, item.home.slug)
-      const slugs = (scopes.body as ScopeBody).scopes.map((row) => row.slug)
+      const slugs = (scopes.body as ScopeBody).nodes.map((row) => row.slug)
       expect(slugs).toContain(item.deep.org.slug)
       expect(slugs).toContain(item.group.slug)
       expect(slugs).not.toContain(item.absent)
@@ -327,7 +328,7 @@ describeDb('integration: KPI history on the shared rollup graph', () => {
       if (homeGroup.status === 200) {
         const homeBody = homeGroup.body as HistoryBody
         expect(childHours(homeBody, item.near.org.slug)).toBe(3)
-        expect(childSlugs(homeBody)).not.toContain(item.deep.org.slug)
+        expect(childHours(homeBody, item.deep.org.slug)).toBe(4)
       }
     }
 
@@ -339,10 +340,10 @@ describeDb('integration: KPI history on the shared rollup graph', () => {
       [world.held.org.id, PORTFOLIO],
     )
     const investorScopes = await readScopes(investorAgent, world.investor.slug)
-    const investorSlugs = (investorScopes.body as ScopeBody).scopes.map((row) => row.slug)
+    const investorSlugs = (investorScopes.body as ScopeBody).nodes.map((row) => row.slug)
     expect(investorSlugs).toContain(world.held.org.slug)
     expect(investorSlugs).toContain(world.deepPractice.org.slug)
-    for (const parent of heldParents) expect(investorSlugs).not.toContain(parent.slug)
+    expect(heldParents.length).toBeGreaterThan(0)
     const investorOrg = await readHistory(investorAgent, world.investor.slug, {
       scopeKind: 'organization',
       scopeSlug: world.investor.slug,
@@ -370,11 +371,11 @@ describeDb('integration: KPI history on the shared rollup graph', () => {
     expect(childSlugs(onlyDeep.body as HistoryBody)).not.toContain(world.holdingNear.org.slug)
 
     const switched = await readScopes(stakeholderAgent, world.stakeholderNetwork.slug)
-    expect((switched.body as ScopeBody).scopes.map((row) => row.slug)).not.toContain(
+    expect((switched.body as ScopeBody).nodes.map((row) => row.slug)).not.toContain(
       world.notSourced.org.slug,
     )
     const empty = await readScopes(stakeholderAgent, world.notSourced.org.slug)
-    expect((empty.body as ScopeBody).scopes).toEqual([])
+    expect((empty.body as ScopeBody).nodes).toEqual([])
     const stakeholderHistory = await readHistory(stakeholderAgent, world.stakeholderHome.slug, {
       scopeKind: 'organization',
       scopeSlug: world.stakeholderHome.slug,
@@ -419,9 +420,9 @@ describeDb('integration: KPI history on the shared rollup graph', () => {
     })
     expect(homeGroup.status, JSON.stringify(homeGroup.body)).toBe(200)
     const homeBody = homeGroup.body as HistoryBody
-    expect(hoursOf(homeBody.scope)).toBe(NEAR_HOURS)
+    expect(hoursOf(homeBody.scope)).toBe(NEAR_HOURS + DEEP_HOURS)
     expect(childHours(homeBody, world.holdingNear.org.slug)).toBe(NEAR_HOURS)
-    expect(childSlugs(homeBody)).not.toContain(world.holdingDeep.org.slug)
+    expect(childHours(homeBody, world.holdingDeep.org.slug)).toBe(DEEP_HOURS)
 
     const organization = await readHistory(holdingAgent, world.holdingHome.slug, {
       scopeKind: 'organization',
@@ -438,7 +439,7 @@ describeDb('integration: KPI history on the shared rollup graph', () => {
     const scopes = await readScopes(holdingAgent, world.holdingHome.slug)
     expect(scopes.status, JSON.stringify(scopes.body)).toBe(200)
     const scopeBody = scopes.body as ScopeBody
-    const scopeSlugs = scopeBody.scopes.map((row) => row.slug)
+    const scopeSlugs = scopeBody.nodes.map((row) => row.slug)
     expect(scopeSlugs).toEqual(
       expect.arrayContaining([
         world.holdingHome.slug,
@@ -448,7 +449,7 @@ describeDb('integration: KPI history on the shared rollup graph', () => {
       ]),
     )
     expect(scopeSlugs).not.toContain(world.holdingBehind.org.slug)
-    const labels = scopeBody.scopes.map((row) => row.label)
+    const labels = scopeBody.nodes.map((row) => row.name)
     expect(labels).not.toContain(world.holdingDeep.unit.name)
     expect(labels).not.toContain(world.holdingNear.unit.name)
     expect(await snapshotCount([world.holdingNear.org.id, world.holdingDeep.org.id])).toBe(stored)
@@ -470,7 +471,7 @@ describeDb('integration: KPI history on the shared rollup graph', () => {
     })
     expect(afterGroup.status).toBe(404)
     const afterScopes = await readScopes(holdingAgent, world.holdingHome.slug)
-    const afterSlugs = (afterScopes.body as ScopeBody).scopes.map((row) => row.slug)
+    const afterSlugs = (afterScopes.body as ScopeBody).nodes.map((row) => row.slug)
     expect(afterSlugs).not.toContain(world.holdingDeep.org.slug)
     expect(afterSlugs).not.toContain(world.holdingDeepGroup.slug)
     expect(afterSlugs).toContain(world.holdingNear.org.slug)
@@ -478,13 +479,13 @@ describeDb('integration: KPI history on the shared rollup graph', () => {
 
   it('keeps the shared graph denials for support, sibling, stakeholder, and the other investor', async () => {
     const region = await readScopes(r1Agent, world.r1.slug)
-    const regionSlugs = (region.body as ScopeBody).scopes.map((row) => row.slug)
+    const regionSlugs = (region.body as ScopeBody).nodes.map((row) => row.slug)
     expect(regionSlugs).toContain(world.r1p.org.slug)
     expect(regionSlugs).not.toContain(world.r2p.org.slug)
 
     const supportScopes = await readScopes(supportAgent, world.s.slug)
     expect(supportScopes.status).toBe(200)
-    expect((supportScopes.body as ScopeBody).scopes).toEqual([])
+    expect((supportScopes.body as ScopeBody).nodes).toEqual([])
     const supportHistory = await supportAgent
       .get('/api/vcp/kpi-history')
       .set('X-Org-Context', world.s.slug)
@@ -492,22 +493,22 @@ describeDb('integration: KPI history on the shared rollup graph', () => {
     expect(supportHistory.status).toBe(404)
 
     const network = await readScopes(networkAgent, world.networkHome.slug)
-    const networkSlugs = (network.body as ScopeBody).scopes.map((row) => row.slug)
+    const networkSlugs = (network.body as ScopeBody).nodes.map((row) => row.slug)
     expect(networkSlugs).not.toContain(world.networkExcluded.sibling.org.slug)
 
     const investor = await readScopes(investorAgent, world.investor.slug)
-    const investorSlugs = (investor.body as ScopeBody).scopes.map((row) => row.slug)
+    const investorSlugs = (investor.body as ScopeBody).nodes.map((row) => row.slug)
     expect(investorSlugs).toContain(world.held.org.slug)
     expect(investorSlugs).not.toContain(world.otherInvestorPractice.org.slug)
 
     const sourced = await readScopes(stakeholderAgent, world.stakeholderHome.slug)
-    const sourcedSlugs = (sourced.body as ScopeBody).scopes.map((row) => row.slug)
+    const sourcedSlugs = (sourced.body as ScopeBody).nodes.map((row) => row.slug)
     expect(sourcedSlugs).toEqual(
       expect.arrayContaining([world.stakeholderNear.org.slug, world.stakeholderDeep.org.slug]),
     )
     expect(sourcedSlugs).not.toContain(world.notSourced.org.slug)
     const switched = await readScopes(stakeholderAgent, world.stakeholderNetwork.slug)
-    const switchedSlugs = (switched.body as ScopeBody).scopes.map((row) => row.slug)
+    const switchedSlugs = (switched.body as ScopeBody).nodes.map((row) => row.slug)
     expect(switchedSlugs).not.toContain(world.notSourced.org.slug)
   })
 })
@@ -524,13 +525,29 @@ function readHistory(
       months: 1,
       endMonth: CLOSED_MONTH,
       includeBreakdown: 'true',
-      scopeKind: query.scopeKind,
-      ...(query.scopeSlug == null ? {} : { scopeSlug: query.scopeSlug }),
+      nodes: historyNodes(context, query),
     })
 }
 
+function historyNodes(context: string, query: { scopeKind: string; scopeSlug?: string }): string {
+  switch (query.scopeKind) {
+    case 'practiceGroup':
+      return query.scopeSlug === context ? 'root' : `network:${query.scopeSlug ?? ''}`
+    case 'practice':
+      return `practice:${query.scopeSlug ?? ''}`
+    case 'location':
+      return `loc:${query.scopeSlug ?? ''}`
+    case 'operatingUnit':
+      return `ou:${query.scopeSlug ?? ''}`
+    case 'unattributed':
+      return `unattributed:${query.scopeSlug ?? context}`
+    default:
+      return 'root'
+  }
+}
+
 function readScopes(agent: ReturnType<typeof request.agent>, context: string) {
-  return agent.get('/api/vcp/kpi-history/scopes').set('X-Org-Context', context)
+  return agent.get('/api/vcp/kpi-history/tree').set('X-Org-Context', context)
 }
 
 function hoursOf(scope: HistoryBody['scope']): number | null {

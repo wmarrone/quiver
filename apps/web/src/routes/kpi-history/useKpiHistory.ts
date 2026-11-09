@@ -1,56 +1,39 @@
 import { useQuery } from '@tanstack/react-query'
-import { useAdminOrgContext } from '@/hooks/useOrgContext'
 import { useApiClient } from '@/providers/ApiClientProvider'
+import { useAdminOrgContext } from '@/hooks/useOrgContext'
 
 export function useKpiHistory(input: {
-  selected: string
+  nodes: readonly string[] | null
   months: number
   includeCurrent: boolean
-  includeBreakdown: boolean
-  kpiId?: string
 }) {
   const client = useApiClient()
   const { xOrgContext } = useAdminOrgContext()
-  const orgKey = xOrgContext ?? null
-  const scopes = useQuery({
-    queryKey: ['kpi-history-scopes', orgKey],
-    queryFn: () => client.vcp.getKpiHistoryScopes(xOrgContext ?? undefined),
+  const orgKey = xOrgContext ?? 'home'
+  const tree = useQuery({
+    queryKey: ['kpi-history-tree', orgKey],
+    queryFn: () => client.vcp.getKpiHistoryTree(xOrgContext),
   })
-  const optionKey = (kind: string, slug: string | null | undefined) => `${kind}:${slug ?? ''}`
-  const options = scopes.data?.scopes ?? []
-  const fallback =
-    scopes.data?.defaultScope == null
-      ? ''
-      : optionKey(scopes.data.defaultScope.kind, scopes.data.defaultScope.slug)
-  const pickedKnown = options.some((scope) => optionKey(scope.kind, scope.slug) === input.selected)
-  const selected = input.selected !== '' && pickedKnown ? input.selected : fallback
-  const [kind, slug] = selected.split(':')
+  const allowed = new Set((tree.data?.nodes ?? []).map((node) => node.id))
+  const base = input.nodes ?? tree.data?.defaultSelection ?? []
+  const present = tree.data == null ? base : base.filter((id) => allowed.has(id))
+  const fellBack =
+    tree.data != null && input.nodes != null && present.length === 0 && input.nodes.length > 0
+  const chosen = fellBack ? (tree.data?.defaultSelection ?? []) : present
+  const nodes = [...chosen].sort().join(',')
   const history = useQuery({
-    queryKey: [
-      'kpi-history',
-      orgKey,
-      selected,
-      input.months,
-      input.includeCurrent,
-      input.includeBreakdown,
-      input.kpiId ?? null,
-    ],
-    enabled:
-      scopes.isSuccess &&
-      selected !== '' &&
-      options.some((scope) => optionKey(scope.kind, scope.slug) === selected),
+    queryKey: ['kpi-history', orgKey, nodes, input.months, input.includeCurrent],
+    enabled: tree.isSuccess && nodes.length > 0,
     queryFn: () =>
       client.vcp.getKpiHistory(
         {
-          scopeKind: kind,
-          scopeSlug: slug === '' ? undefined : slug,
+          nodes,
           months: input.months,
           includeCurrentMonth: input.includeCurrent,
-          includeBreakdown: input.includeBreakdown,
-          kpiId: input.includeBreakdown ? input.kpiId : undefined,
+          includeBreakdown: true,
         },
-        xOrgContext ?? undefined,
+        xOrgContext,
       ),
   })
-  return { scopes, history, selected }
+  return { tree, history, selected: chosen }
 }

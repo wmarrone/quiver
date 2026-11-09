@@ -6,7 +6,6 @@ export type EvaluatorKpiKind = 'sum' | 'ratio' | 'residual' | 'liveQueue' | 'pra
  */
 export const EVALUATOR_KPI_KIND: Record<string, EvaluatorKpiKind> = {
   'vcp.revenue-cents': 'sum',
-  'vcp.revenue-dollars': 'sum',
   'vcp.ha-units': 'sum',
   'vcp.tpa-units': 'sum',
   'vcp.tpa-unit-percent': 'ratio',

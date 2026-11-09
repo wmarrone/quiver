@@ -51,6 +51,7 @@ export {
 export { PRICE_CONCESSION_ADJUSTMENT_TYPES, priceConcessionTypeSql } from './priceConcession.js'
 export {
   KPI_HISTORY_GROUPS,
+  KPI_HISTORY_OMITTED,
   kpiHistoryGroup,
   type KpiHistoryGroup,
   type KpiPoolingKind,

@@ -5,6 +5,7 @@ import { OperatingUnit } from '../../../entities/OperatingUnit'
 import { Org } from '../../../entities/Org'
 import { UNRESTRICTED_NONCLINICAL_SCOPE } from '../../authz/resolveNonclinicalScope'
 import { listKpiHistoryBreakdown } from '../kpiHistoryBreakdown'
+import { emptyKpiHistoryCatalog } from '../kpiHistoryTree'
 import { resolveKpiHistoryScope, type KpiHistoryMembership } from '../kpiHistoryScopeService'
 
 function membership(): KpiHistoryMembership {
@@ -18,8 +19,7 @@ function membership(): KpiHistoryMembership {
       ]),
       nodesByOrgId: new Map([[10, {}]]),
     } as unknown as KpiHistoryMembership['tree'],
-    options: [],
-    defaultScope: null,
+    catalog: emptyKpiHistoryCatalog(),
     practiceBySlug: new Map([
       ['one', { id: 1, name: 'One', inactive: false }],
       ['empty', { id: 3, name: 'Empty', inactive: false }],
