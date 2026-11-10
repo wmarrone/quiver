@@ -25,6 +25,7 @@ export const noahEsCertCoverageInclude = [
   'src/services/noahEs/noahEsTargets.ts',
   'src/services/noahEs/NoahEsWebhookService.ts',
   'src/services/noahEs/noahEsForbiddenBreaker.ts',
+  'src/services/noahEs/noahEsEventPatientLookup.ts',
 ]
 
 export default defineConfig({

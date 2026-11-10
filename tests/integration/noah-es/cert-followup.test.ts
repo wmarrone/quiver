@@ -1532,12 +1532,14 @@ describeDb('NOAH ES certification follow-up', () => {
         transmissionAt: WHEN,
       })
       const resolved = await resolveNoahEsActionPatient(AppDataSource, org.id, item.aGuid)
-      expect(resolved?.id).toBe(b.id)
+      expect(resolved.status).toBe('patient')
+      if (resolved.status !== 'patient') return
+      expect(resolved.patient.id).toBe(b.id)
       await writeNoahEsAction({
         dataSource: AppDataSource,
         org,
         run: await makeRun(org.id),
-        patient: resolved!,
+        patient: resolved.patient,
         actionId: item.action,
         body: { actionId: item.action, dataTypeCode: 1, description: 'Audiogram' },
         counts: emptyNoahEsHarvestCounts(),

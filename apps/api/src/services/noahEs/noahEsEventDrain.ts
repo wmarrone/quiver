@@ -1,7 +1,6 @@
 import { CDR_IMPORT_MECHANISM_BY_KEY, requireNoahEsEhrSystem } from '@quiver/types'
 import { In, type DataSource } from 'typeorm'
 import { CdrIngestionRun } from '../../entities/CdrIngestionRun'
-import type { CdrPatient } from '../../entities/CdrPatient'
 import { NoahEsConnection } from '../../entities/NoahEsConnection'
 import { NoahEsEvent } from '../../entities/NoahEsEvent'
 import { Org } from '../../entities/Org'
@@ -47,7 +46,11 @@ import {
   noteNoahEsEventFetch,
   type NoahEsBreakerTally,
 } from './noahEsForbiddenBreaker'
-import { loadNoahEsEventPatients, resolveNoahEsActionPatient } from './noahEsEventPatientLookup'
+import {
+  loadNoahEsEventPatients,
+  resolveNoahEsActionPatient,
+  type NoahEsActionPatientResult,
+} from './noahEsEventPatientLookup'
 import { emptyNoahEsHarvestCounts } from './noahEsHarvestLoop'
 import { readNoahEsChartDemographics } from './noahEsPatientDemographics'
 import { readNoahEsPatientGuid } from './noahEsPatientRead'
@@ -546,7 +549,11 @@ async function applyFetch(
     return outcome
   }
   const session = noahEsActionSessionFromHref(row.event.href ?? '')
-  let patient = await findPatient(deps.dataSource, input.org.id, session?.patientId ?? null)
+  const resolved = await findPatient(deps.dataSource, input.org.id, session?.patientId ?? null)
+  if (resolved.status === 'patient_retired') {
+    return finishPatientRetired(deps.dataSource, row.event, input.owner, now)
+  }
+  let patient = resolved.status === 'patient' ? resolved.patient : null
   if (patient == null) {
     const chartUrl = noahEsPatientChartUrlFromActionHref(
       row.event.href ?? '',
@@ -632,7 +639,11 @@ async function applyFetch(
       return 'failed'
     }
     const guid = readNoahEsPatientGuid(chart.body)
-    patient = await findPatient(deps.dataSource, input.org.id, guid)
+    const again = await findPatient(deps.dataSource, input.org.id, guid)
+    if (again.status === 'patient_retired') {
+      return finishPatientRetired(deps.dataSource, row.event, input.owner, now)
+    }
+    patient = again.status === 'patient' ? again.patient : null
     if (projected === 'guid_reuse' && patient == null) {
       await finishOwned(
         deps.dataSource,
@@ -745,8 +756,18 @@ async function findPatient(
   dataSource: DataSource,
   orgId: number,
   guid: string | null,
-): Promise<CdrPatient | null> {
+): Promise<NoahEsActionPatientResult> {
   return resolveNoahEsActionPatient(dataSource, orgId, guid)
+}
+
+async function finishPatientRetired(
+  dataSource: DataSource,
+  event: NoahEsEvent,
+  owner: Owner,
+  now: Date,
+): Promise<'failed'> {
+  await finishOwned(dataSource, event, owner, 'failed', 'patient_retired', 'patient_retired', now)
+  return 'failed'
 }
 
 async function retryOwned(
