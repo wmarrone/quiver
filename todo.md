@@ -90,6 +90,8 @@ Diagnosis and IWMS + clinical fix: [plan](.cursor/plans/portfolio_work_surface_d
 - [ ] Group-unit membership pruning is lossy — reactivating a practice or portfolio edge does not restore pruned composition
 - [ ] `RetireFranchiseAndBuyingGroup.down()` is a no-op (vocabulary retirement is irreversible; confirm with compliance)
 - [ ] Have `holdingCycleWouldExist` accept an `EntityManager`-style source, then move scenario create onto it so that writer does not keep its own holding query
+- [ ] Freeze or inline `edgeDeactivationCounts` in the backfill migration so that migration does not import live application code
+- [ ] Return early when deactivating an org that is already deactivated, so a second deactivate does not stamp edges again
 
 ## Financial dashboards
 

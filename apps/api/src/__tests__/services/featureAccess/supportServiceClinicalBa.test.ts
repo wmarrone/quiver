@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { ORG_TYPE_BY_KEY } from '@quiver/types'
-import type { DataSource } from 'typeorm'
+import { FindOperator, type DataSource } from 'typeorm'
 import { Org } from '../../../entities/Org'
 import { OrgRelationship } from '../../../entities/OrgRelationship'
 import {
@@ -8,6 +8,10 @@ import {
   loadActiveOutgoingSupportServiceEdges,
   supportServiceClinicalRequiresAllOutgoingBa,
 } from '../../../services/featureAccess/supportServiceClinicalBa'
+
+function isNullOperator(value: unknown): boolean {
+  return value instanceof FindOperator && value.type === 'isNull'
+}
 
 const supportType = ORG_TYPE_BY_KEY.get('support_service')!.code
 const networkType = ORG_TYPE_BY_KEY.get('network')!.code
@@ -104,7 +108,7 @@ describe('loadActiveOutgoingSupportServiceEdges', () => {
       targetOrgId: number
       deactivatedAt: Date | null
     }>
-    activeTargetIds: number[]
+    orgs: Array<{ id: number; deactivatedAt: Date | null }>
   }): DataSource {
     return {
       getRepository: (entity: object) => {
@@ -118,7 +122,18 @@ describe('loadActiveOutgoingSupportServiceEdges', () => {
         }
         if (entity === Org) {
           return {
-            find: async () => args.activeTargetIds.map((id) => ({ id })),
+            find: async (opts: { where?: Array<{ id: number; deactivatedAt?: unknown }> }) => {
+              const clauses = opts.where ?? []
+              return args.orgs
+                .filter((org) =>
+                  clauses.some(
+                    (clause) =>
+                      clause.id === org.id &&
+                      !(isNullOperator(clause.deactivatedAt) && org.deactivatedAt != null),
+                  ),
+                )
+                .map((org) => ({ id: org.id }))
+            },
           }
         }
         throw new Error('unexpected repository')
@@ -129,7 +144,7 @@ describe('loadActiveOutgoingSupportServiceEdges', () => {
   it('omits a deactivated edge', async () => {
     const ds = loaderDs({
       edges: [{ id: 1, isHipaaBa: true, targetOrgId: 9, deactivatedAt: new Date() }],
-      activeTargetIds: [9],
+      orgs: [{ id: 9, deactivatedAt: null }],
     })
     await expect(loadActiveOutgoingSupportServiceEdges(ds, 3)).resolves.toEqual([])
   })
@@ -140,7 +155,10 @@ describe('loadActiveOutgoingSupportServiceEdges', () => {
         { id: 1, isHipaaBa: true, targetOrgId: 9, deactivatedAt: null },
         { id: 2, isHipaaBa: false, targetOrgId: 8, deactivatedAt: null },
       ],
-      activeTargetIds: [8],
+      orgs: [
+        { id: 9, deactivatedAt: new Date() },
+        { id: 8, deactivatedAt: null },
+      ],
     })
     await expect(loadActiveOutgoingSupportServiceEdges(ds, 3)).resolves.toEqual([
       { id: 2, isHipaaBa: false },

@@ -550,6 +550,16 @@ export async function createOrgFromScenario(
     )
     const relatedOrgs: Org[] = []
     const related = body.related ?? []
+    const namedSlugs = [
+      ...related.flatMap((item) => ('orgSlug' in item ? [item.orgSlug] : [])),
+      ...(body.parentOrgSlug != null ? [body.parentOrgSlug] : []),
+    ]
+    const existingOrgIds: number[] = []
+    for (const slug of namedSlugs) {
+      const found = await em.getRepository(Org).findOne({ where: { slug }, select: ['id'] })
+      if (found != null) existingOrgIds.push(found.id)
+    }
+    await lockOrgRows(em, existingOrgIds)
 
     for (const item of related) {
       if (!allowedRoles.has(item.role)) {

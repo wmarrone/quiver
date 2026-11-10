@@ -1,6 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { FindOperator } from 'typeorm'
 import { HIERARCHICAL_CONTEXTS } from '@quiver/types'
 import { VcpOrgRollupService } from '../vcpOrgRollupService'
+
+function isNullOperator(value: unknown): boolean {
+  return value instanceof FindOperator && value.type === 'isNull'
+}
 
 const AUD_PRACTICE = 2
 const ENT_PRACTICE = 3
@@ -76,7 +81,12 @@ describe('VcpOrgRollupService', () => {
       makeRel(3, 1, 11, portfolioContext),
     ])
     orgRepo.find.mockImplementation(
-      async (opts: { where?: { id?: { value?: number[]; _value?: number[] } } }) => {
+      async (opts: {
+        where?: { id?: { value?: number[]; _value?: number[] }; deactivatedAt?: unknown }
+      }) => {
+        if (!isNullOperator(opts.where?.deactivatedAt)) {
+          throw new Error('org rollup query must filter deactivatedAt with IsNull()')
+        }
         const idOp = opts.where?.id
         const ids = idOp?.value ?? idOp?._value ?? []
         return orgs.filter((o) => ids.includes(o.id) && o.deactivatedAt == null)

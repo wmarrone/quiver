@@ -33,6 +33,15 @@ const opsXOrgContextWriteTest =
 const documentCrossOrgWriteTest =
   'apps/api/src/__tests__/opsScope/documentCrossOrgWrite.api.integration.test.ts'
 
+const orgRelationshipsIntegrationTest =
+  'apps/api/src/__tests__/orgRelationships/orgRelationships.api.integration.test.ts'
+
+const softDeleteEdgesOfDeactivatedOrgsTest =
+  'apps/api/src/__tests__/migrations/softDeleteEdgesOfDeactivatedOrgs.integration.test.ts'
+
+const orgNetworkIntegrationTest =
+  'apps/api/src/__tests__/orgNetwork/orgNetwork.api.integration.test.ts'
+
 const assistantTests = [
   'apps/api/src/services/assistant/__tests__/**/*.test.ts',
   'apps/api/src/routes/__tests__/assistantRoutes.test.ts',
@@ -97,6 +106,9 @@ export default defineConfig({
           contactsVendorsTest,
           opsXOrgContextWriteTest,
           documentCrossOrgWriteTest,
+          orgRelationshipsIntegrationTest,
+          softDeleteEdgesOfDeactivatedOrgsTest,
+          orgNetworkIntegrationTest,
         ]
       : [
           'tests/integration/**/*.test.ts',
@@ -107,6 +119,9 @@ export default defineConfig({
           contactsVendorsTest,
           opsXOrgContextWriteTest,
           documentCrossOrgWriteTest,
+          orgRelationshipsIntegrationTest,
+          softDeleteEdgesOfDeactivatedOrgsTest,
+          orgNetworkIntegrationTest,
         ],
     testTimeout: 120_000,
     coverage: assistantCoverage

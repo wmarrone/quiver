@@ -1,8 +1,12 @@
 import { describe, expect, it } from 'vitest'
-import type { DataSource } from 'typeorm'
+import { FindOperator, type DataSource } from 'typeorm'
 import { Org } from '../../../entities/Org'
 import { OrgRelationship } from '../../../entities/OrgRelationship'
 import { holdingCycleWouldExist } from '../holdingCycle'
+
+function isNullOperator(value: unknown): boolean {
+  return value instanceof FindOperator && value.type === 'isNull'
+}
 
 type Edge = {
   sourceOrgId: number
@@ -23,17 +27,18 @@ function makeDataSource(edges: Edge[], deactivatedOrgIds: number[]): DataSource 
       }
       if (entity === Org) {
         return {
-          find: async (opts: { where: Array<{ id: number }> }) => {
-            const ids = opts.where.map((w) => w.id)
-            return ids
-              .filter((id) => !deactivatedOrgIds.includes(id))
-              .map((id) => {
+          find: async (opts: { where: Array<{ id: number; deactivatedAt?: unknown }> }) =>
+            opts.where
+              .filter(
+                (clause) =>
+                  !(isNullOperator(clause.deactivatedAt) && deactivatedOrgIds.includes(clause.id)),
+              )
+              .map((clause) => {
                 const org = new Org()
-                org.id = id
-                org.deactivatedAt = null
+                org.id = clause.id
+                org.deactivatedAt = deactivatedOrgIds.includes(clause.id) ? new Date() : null
                 return org
-              })
-          },
+              }),
         }
       }
       throw new Error('unexpected repository')

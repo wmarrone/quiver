@@ -28,7 +28,7 @@ export async function deactivateIncidentEdges(
   orgId: number,
 ): Promise<IncidentEdgeDeactivation> {
   const deactivatedAt = new Date()
-  await manager
+  const updated = await manager
     .createQueryBuilder()
     .update(OrgRelationship)
     .set({ deactivatedAt })
@@ -42,6 +42,11 @@ export async function deactivateIncidentEdges(
     .where('r.deactivatedAt = :deactivatedAt', { deactivatedAt })
     .andWhere('(r.sourceOrgId = :orgId OR r.targetOrgId = :orgId)', { orgId })
     .getMany()
+
+  const affected = updated.affected ?? 0
+  if (stamped.length !== affected) {
+    throw new Error(`org deactivation re-read ${stamped.length} edges after updating ${affected}`)
+  }
 
   const edgesDeactivated = emptyEdgeDeactivationCounts()
   for (const row of stamped) {

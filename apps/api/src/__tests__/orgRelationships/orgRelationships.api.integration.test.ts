@@ -947,6 +947,16 @@ describeOrSkip(
       expect(nonBa.status).toBe(400)
       expect(nonBa.body.detail).toBe(SUPPORT_SERVICE_CLINICAL_REQUIRES_BA_MESSAGE)
 
+      const turnOff = await request(app)
+        .put(`/api/orgs/${ss.slug}/feature-access/overrides`)
+        .send({ featureOverrides: [] })
+      expect(turnOff.status).toBe(204)
+      const featureAudit = await AppDataSource.getRepository(AuditLog).findOne({
+        where: { action: 'FEATURE_OVERRIDE_UPDATED', resourceId: ss.id },
+        order: { id: 'DESC' },
+      })
+      expect(featureAudit).not.toBeNull()
+
       const ba = await request(app).post('/api/org-relationships').send({
         sourceOrgId: ss.id,
         targetOrgId: other.id,
@@ -954,11 +964,6 @@ describeOrSkip(
         isHipaaBa: true,
       })
       expect(ba.status).toBe(201)
-
-      const turnOff = await request(app)
-        .put(`/api/orgs/${ss.slug}/feature-access/overrides`)
-        .send({ featureOverrides: [] })
-      expect(turnOff.status).toBe(204)
     })
   },
 )
