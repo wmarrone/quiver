@@ -33,7 +33,11 @@ Two arms join the one question union: `scale_grid` and `row_grid`. Existing docu
 
 ### Scale definitions
 
-`scaleDefinitions` is an optional array on the questionnaire document. Each entry has an id (one path segment, the same grammar as a question id), integer `min`, `max`, and `step`, and a `pointLabels` map. Every integer the scale can produce, from `min` through `max` by `step`, has its own label. A missing point fails parse. Labels are at most 200 characters. Definition ids are unique.
+`scaleDefinitions` is an optional array on the questionnaire document, at most 20 entries. Each entry has an id (one path segment, the same grammar as a question id), integer `min`, `max`, and `step`, and a `pointLabels` record. Definition ids are unique. Labels are at most 200 characters.
+
+The point count is `floor((max - min) / step) + 1`, and it is checked before any walk of the range. More than 11 points fails parse. A range that would otherwise loop a million times never reaches the label check. A plain `scale` uses this same cap when it sets `pointLabels`.
+
+`pointLabels` keys are the decimal strings of those in-range integers (`"1"`, not `1`). Coverage reads each required key with `Object.hasOwn`. A missing point fails. Any other own key fails, including a key outside the range and `__proto__`. A prototype value is not a label. The record is not walked with `labels[key]` or `for...in`.
 
 A plain `scale` may set `pointLabels` with that same coverage rule. `minLabel` and `maxLabel` stay. When `pointLabels` is absent, the control stays the current slider. When `pointLabels` is present, the control is a radiogroup with one option per point, so every label is on screen. Existing scales that do not set `pointLabels` do not change.
 
@@ -49,7 +53,19 @@ Scoring uses the existing numeric term on `qid.row`. A cutoff band is the ">5" c
 
 A `row_grid` has fixed `rows` (1 to 40) and shared `columns` (1 to 8). A column is one of the seven scalar item types. It is not a `composite`, and it cannot set `allowOther`. A column has an id (one segment), a prompt, `required`, the type's own constraints, and an optional `showIf`. Array order is the order.
 
-Authors write a sibling `showIf` path as `qid.col`. The row walk calls `validateCompositeFields` with a synthetic composite whose id is the grid id and whose sub-fields are the columns, and with prefix `qid.row`. The existing rebase turns `qid.col` into `qid.row.col`. A path that does not start with the grid id is not rewritten, and its value is read from the accepted map. A column rule may target an earlier column in the same row. It may not target another row, a later column, or a later question.
+Authors write a sibling `showIf` path as `qid.col` (the grid id, then a column id). That string is not a stored answer key. Stored keys are `qid.row.col` only.
+
+Column rules do not use the question-level prior-path check. On master that check (`questionnaires.ts` showIf refine, `ownerOfPath`) accepts a path only when some question's `addressablePaths` contains it. A row grid's stored paths are `qid.row.col`, so `qid.col` has no owner and every column rule would fail. Feeding a stored `qid.row.col` target through the row prefix rebase would also grow it into a fourth segment. Neither path is used.
+
+Parse checks a column rule against the grid's own column list, in array order:
+
+- The path is exactly two segments. The first is this grid's id. The second is a column id in this grid.
+- The target column's index is lower than the column that owns the rule. An earlier column passes. The same column, a later column, and an id that is not in the column list fail.
+- A three-segment path fails. That covers another row and any `qid.row.col` target. The rule is rejected before rebase, so it never becomes four segments.
+- A path that points at another question, or at a `scale_grid` row, fails. Column rules stay inside this grid's columns.
+- When the target column is a `single_select` or `multi_select`, an `equals` or `not_equals` string value, and every `in` string value, must be one of that column's option codes. A bad code fails. A boolean or numeric target has no option list, and the value is not checked against codes.
+
+At answer time the row walk still calls `validateCompositeFields` with a synthetic composite whose id is the grid id and whose sub-fields are the columns, and with prefix `qid.row`. Rebase runs only after parse has accepted the rule. It turns the authored `qid.col` into the stored `qid.row.col` for that row. A path that does not start with the grid id is not rewritten, and its value is read from the accepted map.
 
 Stored keys are only `qid.row.col`. There is no value at `qid` or at `qid.row`. "Other" plus Yes requires details because the details column is `required` and its `showIf` is the yes column's selected value. A hidden column is not required and is not stored. Sending the hidden text is not a 422. A missing visible required column is a 422 with `questionId` `qid.row.col` and message `This question is required`.
 
@@ -89,7 +105,7 @@ Answers and prompts are written in the test. The integration file is `tests/inte
 
 | Id | Entry | What fails the guard |
 | --- | --- | --- |
-| G1 | `questionnaireSchema` | A 1..7 scale definition with seven point labels parses. A missing point fails. A `scale_grid` row named to that definition parses. `schemaVersion` is 1. |
+| G1 | `questionnaireSchema` | A 1..7 scale definition with seven point labels parses. A missing point fails. A `scale_grid` row named to that definition parses. `schemaVersion` is 1. More than 11 points fails before the coverage walk (min 0, max 11, step 1). More than 20 `scaleDefinitions` fails. An own key that is not an in-range point fails. A `__proto__` key fails, and a label that exists only on the prototype does not count. |
 | G2 | plain `scale` | `pointLabels` covering every point parses. A gap fails. A scale with no `pointLabels` still parses and still renders the slider. |
 | G3 | `addressablePaths` | The scale grid returns `symptoms.hearing` then `symptoms.tinnitus`, and not `symptoms`. The row grid returns `conditions.tinnitus.had` then `conditions.tinnitus.details`. |
 | G4 | `computeScores` | Term `{ path: 'symptoms.hearing', weight: 1 }` and answer 6 scores 6. A cutoff whose min is 6 labels that band. Reading `symptoms` scores 0. |
@@ -99,7 +115,7 @@ Answers and prompts are written in the test. The integration file is `tests/inte
 | G8 | both submit routes | Skip is enabled and true. A required row is absent. Status is success. Stored answers are `{ qid.skip: true }` only. |
 | G9 | runner | The current scale row shows all seven point labels. The root class list includes `flex-col` and `w-full` and does not include `flex-row`. |
 | G10 | runner | `getByRole('radiogroup', { name })` finds the row. The option's accessible name contains the row prompt and the point label. A row-grid textbox name contains the row prompt and the column prompt. |
-| G11 | `questionnaireSchema` | A question-level `showIf` on the grid whose path is one of its own rows fails. A row id `skip` fails when skip is enabled. A column `showIf` that uses `questionId` fails. |
+| G11 | `questionnaireSchema` | Columns in order `had`, `details`, `meds`. `details` shown when `qid.had` equals `yes` parses, and `yes` is an option code on `had`. These fail: `details` targeting later `meds`, `had` targeting itself, a column id that is not on the grid, a path `qid.tinnitus.had` or any other `qid.row.col`, and `equals` a code that is not on the target column. A question-level `showIf` whose path is one of the grid's own stored rows fails. A row id `skip` fails when skip is enabled. A column `showIf` that uses `questionId` fails. |
 
 ## Docs
 
