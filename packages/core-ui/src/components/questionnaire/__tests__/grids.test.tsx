@@ -25,7 +25,7 @@ function schemaFor(questions: unknown[]) {
 }
 
 describe('rating grids', () => {
-  it('shows every point label for the current scale row in a column', () => {
+  it('shows every point label for the current scale row on phone and iPad', () => {
     const schema = schemaFor([
       {
         id: 'symptoms',
@@ -180,5 +180,111 @@ describe('rating grids', () => {
     expect(await screen.findByRole('checkbox', { name: 'None of these apply' })).toBeChecked()
     expect(screen.queryByRole('radiogroup', { name: 'Hearing' })).not.toBeInTheDocument()
     expect(screen.getByTestId('answers')).toHaveTextContent('{"symptoms.skip":true}')
+  })
+
+  it('hides a scale row and a condition row whose showIf fails', () => {
+    const schema = questionnaireSchema.parse({
+      schemaVersion: 1,
+      sections: [section],
+      scaleDefinitions: [likert],
+      questions: [
+        {
+          id: 'gate',
+          type: 'boolean',
+          prompt: 'Show the first rows',
+          required: true,
+          sectionId: 'main',
+          order: 0,
+        },
+        {
+          id: 'symptoms',
+          type: 'scale_grid',
+          prompt: 'Symptoms',
+          required: true,
+          sectionId: 'main',
+          order: 1,
+          rows: [
+            {
+              id: 'hearing',
+              prompt: 'Hearing',
+              scaleDefinitionId: 'likert',
+              showIf: { operator: 'equals', path: 'gate', value: true },
+            },
+            { id: 'tinnitus', prompt: 'Tinnitus', scaleDefinitionId: 'likert' },
+          ],
+        },
+        {
+          id: 'conditions',
+          type: 'row_grid',
+          prompt: 'Conditions',
+          required: true,
+          sectionId: 'main',
+          order: 2,
+          rows: [
+            { id: 'tinnitus', prompt: 'Tinnitus' },
+            {
+              id: 'dizziness',
+              prompt: 'Dizziness',
+              showIf: { operator: 'equals', path: 'gate', value: true },
+            },
+          ],
+          columns: [
+            {
+              id: 'note',
+              type: 'free_text',
+              prompt: 'Note',
+              required: false,
+              multiline: false,
+            },
+          ],
+        },
+      ],
+    })
+    render(
+      <QuestionnaireRunner
+        schema={schema}
+        answers={{ gate: false }}
+        onChange={vi.fn()}
+        onSubmit={() => undefined}
+      />,
+    )
+    expect(screen.queryByRole('radiogroup', { name: 'Hearing' })).not.toBeInTheDocument()
+    expect(screen.getByRole('radiogroup', { name: 'Tinnitus' })).toBeInTheDocument()
+    expect(screen.queryByRole('textbox', { name: /Dizziness/ })).not.toBeInTheDocument()
+    expect(screen.getByRole('textbox', { name: /Tinnitus/ })).toBeInTheDocument()
+  })
+
+  it('shows a scale-row error and jumps to a later row that failed', async () => {
+    const schema = schemaFor([
+      {
+        id: 'symptoms',
+        type: 'scale_grid',
+        prompt: 'Symptoms',
+        required: true,
+        sectionId: 'main',
+        order: 0,
+        rows: [
+          { id: 'hearing', prompt: 'Hearing', scaleDefinitionId: 'likert' },
+          { id: 'tinnitus', prompt: 'Tinnitus', scaleDefinitionId: 'likert' },
+        ],
+      },
+    ])
+    function Harness() {
+      const [answers, setAnswers] = useState<QuestionnaireAnswers>({ 'symptoms.hearing': 3 })
+      return (
+        <QuestionnaireRunner
+          schema={schema}
+          answers={answers}
+          onChange={setAnswers}
+          onSubmit={() => undefined}
+        />
+      )
+    }
+    render(<Harness />)
+    expect(screen.getByRole('radiogroup', { name: 'Hearing' })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Submit' }))
+    expect(await screen.findByRole('radiogroup', { name: 'Tinnitus' })).toBeInTheDocument()
+    expect(screen.getByText('This question is required')).toBeInTheDocument()
+    expect(screen.queryByRole('radiogroup', { name: 'Hearing' })).not.toBeInTheDocument()
   })
 })

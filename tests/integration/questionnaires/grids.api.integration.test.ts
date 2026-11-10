@@ -92,6 +92,14 @@ const conditions = {
       multiline: false,
       showIf: { operator: 'equals', path: 'conditions.had', value: 'yes' },
     },
+    {
+      id: 'meds',
+      type: 'free_text',
+      prompt: 'Medications',
+      required: false,
+      multiline: false,
+      showIf: { operator: 'equals', path: 'conditions.had', value: 'yes' },
+    },
   ],
 }
 
@@ -287,10 +295,12 @@ describeDb('questionnaire rating grids', () => {
     const res = await post(slug, version, {
       'conditions.other.had': 'no',
       'conditions.other.details': 'secret text',
+      'conditions.other.meds': 'aspirin',
     }).expect(201)
     const answers = await stored(res.body.responseId as number)
     expect(answers['conditions.other.had']).toBe('no')
     expect(answers['conditions.other.details']).toBeUndefined()
+    expect(answers['conditions.other.meds']).toBeUndefined()
     expect(JSON.stringify(res.body)).not.toContain('secret text')
   })
 
@@ -300,11 +310,16 @@ describeDb('questionnaire rating grids', () => {
     const res = await guest
       .post(`/guest/items/${itemId}/submit`)
       .send({
-        answers: { 'conditions.other.had': 'no', 'conditions.other.details': 'secret text' },
+        answers: {
+          'conditions.other.had': 'no',
+          'conditions.other.details': 'secret text',
+          'conditions.other.meds': 'aspirin',
+        },
       })
       .expect(200)
     const row = await guestRow(itemId)
     expect(row.answers['conditions.other.details']).toBeUndefined()
+    expect(row.answers['conditions.other.meds']).toBeUndefined()
     expect(row.status).toBe('submitted')
     expect(JSON.stringify(res.body)).not.toContain('secret text')
   })

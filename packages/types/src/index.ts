@@ -1588,6 +1588,8 @@ export {
   visibleAnswersInOrder,
   validateCompositeFields,
   rebaseShowIfPath,
+  rowGridComposite,
+  addressablePathsFor,
   scaleDefinitionSchema,
   scalePointValues,
   ownPointLabel,

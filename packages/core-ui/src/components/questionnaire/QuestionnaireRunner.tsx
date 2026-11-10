@@ -1,9 +1,8 @@
-import { useMemo, useRef, useState } from 'react'
+import { useMemo, useState } from 'react'
 import {
   acceptVisibleAnswers,
   normalizeQuestionnaireSchemaForRender,
   validateQuestionnaireAnswers,
-  type QuestionnaireAnswers,
 } from '@quiver/types'
 import { Button } from '@quiver/core-ui/components/ui/button'
 import { FieldGroup, FieldLegend, FieldSet } from '@quiver/core-ui/components/ui/field'
@@ -26,10 +25,6 @@ export function QuestionnaireRunner({
 }: QuestionnaireRunnerProps) {
   const [sectionIndex, setSectionIndex] = useState(0)
   const [localErrors, setLocalErrors] = useState<Record<string, string>>({})
-  const pendingAnswers = useRef<QuestionnaireAnswers | null>(null)
-  if (pendingAnswers.current != null && pendingAnswers.current !== answers) {
-    pendingAnswers.current = null
-  }
 
   const renderState = useMemo(() => normalizeQuestionnaireSchemaForRender(schema), [schema])
   const safeSchema = renderState.status === 'schema' ? renderState.schema : null
@@ -79,20 +74,31 @@ export function QuestionnaireRunner({
     return map
   }
 
-  function updateAnswer(path: string, value: unknown) {
-    const base = pendingAnswers.current ?? answers
-    const next = { ...base }
-    if (value === undefined) delete next[path]
-    else next[path] = value
-    pendingAnswers.current = next
+  function writeAnswers(next: Record<string, unknown>, touched: readonly string[]) {
     onChange(next)
-    if (localErrors[path] != null) {
+    if (touched.some((path) => localErrors[path] != null)) {
       setLocalErrors((prev) => {
         const cleared = { ...prev }
-        delete cleared[path]
+        for (const path of touched) delete cleared[path]
         return cleared
       })
     }
+  }
+
+  function updateAnswer(path: string, value: unknown) {
+    const next = { ...answers }
+    if (value === undefined) delete next[path]
+    else next[path] = value
+    writeAnswers(next, [path])
+  }
+
+  function applyAnswers(patch: Record<string, unknown>) {
+    const next = { ...answers }
+    for (const [path, value] of Object.entries(patch)) {
+      if (value === undefined) delete next[path]
+      else next[path] = value
+    }
+    writeAnswers(next, Object.keys(patch))
   }
 
   async function handleSubmit() {
@@ -175,6 +181,7 @@ export function QuestionnaireRunner({
               accepted={accepted?.answers}
               onChange={(v) => updateAnswer(q.id, v)}
               onAnswer={updateAnswer}
+              onApplyAnswers={applyAnswers}
               errors={errors}
               error={errors[q.id]}
               readOnly={readOnly}

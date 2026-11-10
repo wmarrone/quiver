@@ -125,6 +125,9 @@ describe('rating grid schema', () => {
         scaleDefinitions: [{ ...likert, pointLabels: missing }],
       }).success,
     ).toBe(false)
+  })
+
+  it('parses exactly 11 points and rejects 12 points before the walk', () => {
     expect(
       tryParse([scaleGrid()], {
         scaleDefinitions: [
@@ -139,6 +142,9 @@ describe('rating grid schema', () => {
         ],
       }).success,
     ).toBe(false)
+  })
+
+  it('rejects a step of 0, a negative step, and max below min', () => {
     expect(
       tryParse([scaleGrid()], {
         scaleDefinitions: [{ ...likert, step: 0 }],
@@ -154,6 +160,9 @@ describe('rating grid schema', () => {
         scaleDefinitions: [{ ...likert, min: 7, max: 1 }],
       }).success,
     ).toBe(false)
+  })
+
+  it('rejects more than 20 scale definitions', () => {
     const many = Array.from({ length: 21 }, (_, index) => ({
       id: `d${index}`,
       min: 1,
@@ -162,11 +171,17 @@ describe('rating grid schema', () => {
       pointLabels: pointLabels(1, 2),
     }))
     expect(tryParse([scaleGrid()], { scaleDefinitions: many }).success).toBe(false)
+  })
+
+  it('rejects an own key that is not a scale point', () => {
     expect(
       tryParse([scaleGrid()], {
         scaleDefinitions: [{ ...likert, pointLabels: { ...pointLabels(1, 7), '99': 'no' } }],
       }).success,
     ).toBe(false)
+  })
+
+  it('rejects an own __proto__ key built with JSON.parse', () => {
     const proto = JSON.parse(
       '{"__proto__":"nope","1":"a","2":"b","3":"c","4":"d","5":"e","6":"f","7":"g"}',
     ) as Record<string, string>
@@ -176,6 +191,9 @@ describe('rating grid schema', () => {
         scaleDefinitions: [{ ...likert, pointLabels: proto }],
       }).success,
     ).toBe(false)
+  })
+
+  it('does not count a label that exists only on the prototype', () => {
     const inherited = Object.create({ '1': 'Stolen' }) as Record<string, string>
     Object.assign(inherited, pointLabels(1, 7))
     delete inherited['1']
@@ -185,6 +203,9 @@ describe('rating grid schema', () => {
         scaleDefinitions: [{ ...likert, pointLabels: inherited }],
       }).success,
     ).toBe(false)
+  })
+
+  it('rejects bad scale bounds before any point walk', () => {
     expect(scalePointCount(0, 10, 0)).toBeNull()
     expect(scalePointValues(7, 1, 1)).toBeNull()
     expect(scaleBoundsIssue(1.5, 3, 1)).toBe('scale max must be greater than min')
@@ -210,6 +231,9 @@ describe('rating grid schema', () => {
         'scale row names an unknown scale definition',
       ]),
     )
+  })
+
+  it('rejects a duplicate scale row id', () => {
     expect(
       tryParse(
         [
@@ -368,6 +392,40 @@ describe('rating grid schema', () => {
         },
       ]).success,
     ).toBe(false)
+    const extraSegment = tryParse([
+      {
+        ...grid,
+        columns: [
+          had,
+          { ...details, showIf: { operator: 'equals', path: 'conditions.had.x', value: 'yes' } },
+          meds,
+        ],
+      },
+    ])
+    expect(extraSegment.success).toBe(false)
+    if (!extraSegment.success) {
+      expect(
+        extraSegment.error.issues.some((issue) => String(issue.message).includes('earlier column')),
+      ).toBe(true)
+    }
+    const otherQuestion = tryParse([
+      {
+        ...grid,
+        columns: [
+          had,
+          { ...details, showIf: { operator: 'equals', path: 'other_q.had', value: 'yes' } },
+          meds,
+        ],
+      },
+    ])
+    expect(otherQuestion.success).toBe(false)
+    if (!otherQuestion.success) {
+      expect(
+        otherQuestion.error.issues.some((issue) =>
+          String(issue.message).includes('earlier column'),
+        ),
+      ).toBe(true)
+    }
     expect(
       tryParse([
         {
@@ -665,5 +723,129 @@ describe('rating grid schema', () => {
     })
     expect(outOfRange.ok).toBe(false)
     if (!outOfRange.ok) expect(JSON.stringify(outOfRange.errors)).not.toContain('99')
+  })
+
+  it('omits details and medication when had is no, and stores both when had is yes', () => {
+    const medsWhenYes = {
+      ...meds,
+      required: false,
+      showIf: { operator: 'equals', path: 'conditions.had', value: 'yes' },
+    }
+    const schema = parse([
+      rowGrid([had, details, medsWhenYes], [{ id: 'tinnitus', prompt: 'Tinnitus' }]),
+    ])
+    const hidden = validateQuestionnaireAnswers(schema, {
+      'conditions.tinnitus.had': 'no',
+      'conditions.tinnitus.details': 'secret',
+      'conditions.tinnitus.meds': 'aspirin',
+    })
+    expect(hidden.ok).toBe(true)
+    if (hidden.ok) {
+      expect(hidden.answers['conditions.tinnitus.details']).toBeUndefined()
+      expect(hidden.answers['conditions.tinnitus.meds']).toBeUndefined()
+    }
+    const shown = validateQuestionnaireAnswers(schema, {
+      'conditions.tinnitus.had': 'yes',
+      'conditions.tinnitus.details': 'left',
+      'conditions.tinnitus.meds': 'aspirin',
+    })
+    expect(shown.ok).toBe(true)
+    if (shown.ok) {
+      expect(shown.answers['conditions.tinnitus.details']).toBe('left')
+      expect(shown.answers['conditions.tinnitus.meds']).toBe('aspirin')
+    }
+  })
+
+  it('requires every visible scale row when the grid is required, and skip waives that', () => {
+    const schema = parse(
+      [
+        {
+          ...scaleGrid([
+            { id: 'hearing', prompt: 'Hearing', required: false, scaleDefinitionId: 'likert' },
+          ]),
+          required: true,
+          skip: { enabled: true, prompt: 'Skip symptoms' },
+        },
+      ],
+      { scaleDefinitions: [likert] },
+    )
+    const missing = validateQuestionnaireAnswers(schema, {})
+    expect(missing.ok).toBe(false)
+    if (!missing.ok) {
+      expect(missing.errors).toContainEqual({
+        questionId: 'symptoms.hearing',
+        message: 'This question is required',
+      })
+    }
+    const skipped = validateQuestionnaireAnswers(schema, { 'symptoms.skip': true })
+    expect(skipped.ok).toBe(true)
+  })
+
+  it('parses and stores a one-column row grid', () => {
+    const schema = parse([
+      rowGrid(
+        [{ id: 'note', type: 'free_text', prompt: 'Note', required: true, multiline: false }],
+        [{ id: 'tinnitus', prompt: 'Tinnitus' }],
+      ),
+    ])
+    const stored = validateQuestionnaireAnswers(schema, { 'conditions.tinnitus.note': 'ringing' })
+    expect(stored.ok).toBe(true)
+    if (stored.ok) expect(stored.answers['conditions.tinnitus.note']).toBe('ringing')
+  })
+
+  it('keeps a not_equals row hidden when the earlier answer is absent', () => {
+    const schema = parse(
+      [
+        {
+          id: 'gate',
+          type: 'boolean',
+          prompt: 'Show',
+          required: true,
+          sectionId: 'main',
+          order: 0,
+        },
+        {
+          ...scaleGrid([
+            {
+              id: 'a',
+              prompt: 'A',
+              scaleDefinitionId: 'likert',
+              showIf: { operator: 'equals', path: 'gate', value: true },
+            },
+            {
+              id: 'b',
+              prompt: 'B',
+              scaleDefinitionId: 'likert',
+              showIf: { operator: 'not_equals', path: 'symptoms.a', value: 1 },
+            },
+          ]),
+          order: 1,
+        },
+      ],
+      { scaleDefinitions: [likert] },
+    )
+    const hidden = validateQuestionnaireAnswers(schema, { gate: false, 'symptoms.b': 7 })
+    expect(hidden.ok).toBe(true)
+    if (hidden.ok) expect(hidden.answers['symptoms.b']).toBeUndefined()
+
+    const column = parse([
+      {
+        ...rowGrid(
+          [
+            { ...had, required: false },
+            {
+              ...details,
+              required: false,
+              showIf: { operator: 'not_equals', path: 'conditions.had', value: 'no' },
+            },
+          ],
+          [{ id: 'tinnitus', prompt: 'Tinnitus' }],
+        ),
+        required: false,
+      },
+    ])
+    const absent = validateQuestionnaireAnswers(column, { 'conditions.tinnitus.details': 'left' })
+    expect(absent.ok).toBe(true)
+    if (absent.ok) expect(absent.answers['conditions.tinnitus.details']).toBeUndefined()
   })
 })

@@ -14,12 +14,36 @@ export type FieldCheck = {
   path: string
   required: boolean
   schema: ZodTypeAny
+  /** When set, the row is answered if any of these paths has a value. */
+  answeredPaths?: readonly string[]
 }
 
 const otherTextSchema = freeTextAnswerSchema({ maxLength: undefined } as FreeTextQuestion)
 
 function subFieldQuestion(sub: CompositeSubField, sectionId: string, order: number): Question {
   return { ...sub, sectionId, order }
+}
+
+function rowPresenceChecks(
+  question: Extract<Question, { type: 'row_grid' }>,
+  visible: ReadonlySet<string>,
+): FieldCheck[] {
+  if (!question.required) return []
+  const checks: FieldCheck[] = []
+  for (const row of question.rows) {
+    const paths = question.columns
+      .map((column) => `${question.id}.${row.id}.${column.id}`)
+      .filter((path) => visible.has(path))
+    if (paths.length === 0) continue
+    const covered = question.columns.some(
+      (column) => column.required && visible.has(`${question.id}.${row.id}.${column.id}`),
+    )
+    if (covered) continue
+    const path = paths[0]
+    if (path == null) continue
+    checks.push({ path, required: true, schema: z.unknown(), answeredPaths: paths })
+  }
+  return checks
 }
 
 function skipCheck(
@@ -45,7 +69,7 @@ export function fieldChecks(
       const definition = scaleDefinitions.find((item) => item.id === row.scaleDefinitionId)
       checks.push({
         path,
-        required: row.required,
+        required: question.required || row.required,
         schema: definition == null ? z.never() : scaleValueSchema(definition),
       })
     }
@@ -64,6 +88,7 @@ export function fieldChecks(
         })
       })
     }
+    checks.push(...rowPresenceChecks(question, visible))
     return checks
   }
   if (question.type === 'composite') {
@@ -99,6 +124,13 @@ export function issueForField(
   answers: QuestionnaireAnswers,
   messageFor: (issues: readonly unknown[]) => string,
 ): { questionId: string; message: string } | undefined {
+  if (check.answeredPaths != null) {
+    const answered = check.answeredPaths.some(
+      (path) => !isAnswerValueEmpty(answerAt(answers, path)),
+    )
+    if (answered) return undefined
+    return { questionId: check.path, message: 'This question is required' }
+  }
   const value = answerAt(answers, check.path)
   if (isAnswerValueEmpty(value)) {
     if (!check.required) return undefined

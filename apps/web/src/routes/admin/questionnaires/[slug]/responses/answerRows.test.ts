@@ -76,13 +76,27 @@ describe('staffAnswerRows grids', () => {
     expect(rows.map((row) => row.key)).not.toContain('symptoms.tinnitus')
   })
 
+  it('lists the skip prompt and value', () => {
+    const question = schema.questions[0]
+    if (question == null || question.type !== 'scale_grid') throw new Error('missing scale grid')
+    const withSkip = {
+      ...question,
+      skip: { enabled: true, prompt: 'None of these apply' },
+    }
+    const rows = staffAnswerRows(withSkip, { 'symptoms.skip': true }, schema.scaleDefinitions)
+    expect(rows.map((row) => [row.prompt, row.text])).toEqual([
+      ['Symptoms', '—'],
+      ['None of these apply', 'true'],
+    ])
+  })
+
   it('lists a stored row-grid column and omits a hidden one', () => {
     const question = schema.questions[1]
     if (question == null) throw new Error('missing row grid')
     const rows = staffAnswerRows(question, { 'conditions.tinnitus.had': 'no' })
     expect(rows.map((row) => [row.prompt, row.text])).toEqual([
       ['Conditions', '—'],
-      ['Had it', 'No'],
+      ['Tinnitus, Had it', 'No'],
     ])
   })
 })

@@ -39,4 +39,5 @@ export type QuestionFieldProps = {
   errors?: Record<string, string>
   prefix?: string
   scaleDefinitions?: QuestionnaireSchema['scaleDefinitions']
+  onApplyAnswers?: (patch: Record<string, unknown>) => void
 }

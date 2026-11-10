@@ -23,7 +23,7 @@ This file and the implementation share one pull request. There is no plan-only p
 
 The card text still names `questionnaire.schema-v2`. That flag is gone. Mark's one-format ruling stands: `schemaVersion` stays literal `1`. S1 (QVR-54) put answers on dot paths. S2 (QVR-47, pull request 97) added `composite`, `validateCompositeFields`, and `rebaseShowIfPath`. This slice does not add a second parser, a feature key, a migration, or an api-client method.
 
-Implementation does not start until pull request 97 is on this branch's base. `validateCompositeFields` is the row engine, and it is not on master yet. Re-cite every S2 line against that merge before writing code. The decisions below do not depend on those line numbers.
+S2 is on this branch's base. `validateCompositeFields` is the row engine. The S2 citations were re-checked against that base. The decisions below do not depend on those line numbers.
 
 Bob's spec note that score terms are still `questionId` is already obsolete. S1 terms use `path`. S3 does not invent a term format. The roll-up of several rows (max versus mean) stays on S8. Red-flag evaluation stays deferred.
 
@@ -105,7 +105,7 @@ Answers and prompts are written in the test. The integration file is `tests/inte
 
 | Id | Entry | What fails the guard |
 | --- | --- | --- |
-| G1 | `questionnaireSchema` | A 1..7 scale definition with seven point labels parses. A missing point fails. A `scale_grid` row named to that definition parses. `schemaVersion` is 1. Exactly 11 points parses. More than 11 points fails before the coverage walk (min 0, max 11, step 1). Step 0, step -1, and `max` below `min` each fail and do not walk. More than 20 `scaleDefinitions` fails. An own key that is not an in-range point fails. A `__proto__` own key, built with `JSON.parse`, fails before `z.record`. A label that exists only on the prototype does not count. |
+| G1 | `questionnaireSchema` | A 1..7 scale definition with seven point labels parses. A missing point fails. A `scale_grid` row named to that definition parses. `schemaVersion` is 1. Exactly 11 points parses. More than 11 points fails before the coverage walk (min 0, max 11, step 1 is 12 points). Step 0, step -1, and `max` below `min` each fail and do not walk. More than 20 `scaleDefinitions` fails. An own key that is not an in-range point fails. A `__proto__` own key, built with `JSON.parse`, fails before `z.record`. A label that exists only on the prototype does not count. |
 | G2 | plain `scale` | `pointLabels` covering every point parses. A gap fails. A scale with no `pointLabels` still parses and still renders the slider. |
 | G3 | `addressablePaths` | The scale grid returns `symptoms.hearing` then `symptoms.tinnitus`, and not `symptoms`. The row grid returns `conditions.tinnitus.had` then `conditions.tinnitus.details`. |
 | G4 | `computeScores` | Term `{ path: 'symptoms.hearing', weight: 1 }` and answer 6 scores 6. A cutoff whose min is 6 labels that band. Reading `symptoms` scores 0. |

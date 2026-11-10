@@ -429,6 +429,8 @@ export function validateQuestionnaireAnswers(
 export { acceptVisibleAnswers } from './questionnaires/acceptVisibleAnswers.js'
 export { visibleAnswersInOrder } from './questionnaires/visibleAnswers.js'
 export { validateCompositeFields, rebaseShowIfPath } from './questionnaires/itemTypes/composite.js'
+export { rowGridComposite } from './questionnaires/itemTypes/rowGrid.js'
+export { addressablePathsFor } from './questionnaires/itemTypes/registry.js'
 export { questionnaireCsvCell } from './questionnaires/plainText.js'
 
 /** Staff display string for a question that is present on the schema. */

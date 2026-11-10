@@ -21,6 +21,7 @@ export function QuestionField({
   errors,
   prefix,
   scaleDefinitions,
+  onApplyAnswers,
 }: QuestionFieldProps) {
   const association = labelAssociation(question)
   const controlId = `q-${question.id}`
@@ -64,6 +65,7 @@ export function QuestionField({
           errors={errors}
           prefix={prefix}
           scaleDefinitions={scaleDefinitions}
+          onApplyAnswers={onApplyAnswers}
         />
         {error != null && <FieldError>{error}</FieldError>}
       </FieldContent>

@@ -31,6 +31,7 @@ export type QuestionControlProps = {
     step: number
     pointLabels: unknown
   }[]
+  onApplyAnswers?: (patch: Record<string, unknown>) => void
 }
 
 function SpecifyBox({

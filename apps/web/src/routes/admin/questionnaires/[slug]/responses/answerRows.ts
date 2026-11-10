@@ -66,7 +66,7 @@ export function staffAnswerRows(
         if (!Object.hasOwn(answers, path)) return
         rows.push({
           key: path,
-          prompt: column.prompt,
+          prompt: `${row.prompt}, ${column.prompt}`,
           text: formatAnswer(
             { ...column, sectionId: question.sectionId, order: index },
             answers[path],
