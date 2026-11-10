@@ -178,6 +178,48 @@ resource "aws_cloudwatch_metric_alarm" "noah_es_event_ingest_unhealthy" {
   ok_actions    = [aws_sns_topic.oncall.arn]
 }
 
+# Signed notices only. The webhook task writes the API log group, not the work queue.
+resource "aws_cloudwatch_log_metric_filter" "noah_es_webhook_dropped" {
+  name           = "${var.name_prefix}-noah-es-webhook-dropped"
+  log_group_name = aws_cloudwatch_log_group.api.name
+  pattern        = "\"[noah-es] webhook dropped\""
+
+  metric_transformation {
+    name      = "NoahEsWebhookDrop"
+    namespace = "Quiver/${var.env}"
+    value     = "1"
+  }
+}
+
+resource "aws_cloudwatch_log_metric_filter" "noah_es_webhook_skipped" {
+  name           = "${var.name_prefix}-noah-es-webhook-skipped"
+  log_group_name = aws_cloudwatch_log_group.api.name
+  pattern        = "\"[noah-es] webhook skipped\""
+
+  metric_transformation {
+    name      = "NoahEsWebhookDrop"
+    namespace = "Quiver/${var.env}"
+    value     = "1"
+  }
+}
+
+resource "aws_cloudwatch_metric_alarm" "noah_es_webhook_drop" {
+  alarm_name          = "${var.name_prefix}-noah-es-webhook-drop"
+  alarm_description   = "A signed NOAH ES notice was dropped or skipped. The log is a count and a reason code."
+  namespace           = "Quiver/${var.env}"
+  metric_name         = "NoahEsWebhookDrop"
+  statistic           = "Sum"
+  period              = 300
+  evaluation_periods  = 1
+  datapoints_to_alarm = 1
+  threshold           = 1
+  comparison_operator = "GreaterThanOrEqualToThreshold"
+  treat_missing_data  = "notBreaching"
+
+  alarm_actions = [aws_sns_topic.oncall.arn]
+  ok_actions    = [aws_sns_topic.oncall.arn]
+}
+
 resource "aws_cloudwatch_log_group" "migrations" {
   name              = "/aws/ecs/${var.name_prefix}/migrations"
   retention_in_days = var.log_retention_days
