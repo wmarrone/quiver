@@ -756,6 +756,41 @@ describe('rating grid schema', () => {
     }
   })
 
+  it('requires one answered cell on a required row grid whose columns are optional', () => {
+    const schema = parse([
+      {
+        ...rowGrid(
+          [
+            { id: 'note', type: 'free_text', prompt: 'Note', required: false, multiline: false },
+            {
+              id: 'meds',
+              type: 'free_text',
+              prompt: 'Medications',
+              required: false,
+              multiline: false,
+            },
+          ],
+          [{ id: 'tinnitus', prompt: 'Tinnitus' }],
+        ),
+        required: true,
+        skip: { enabled: true, prompt: 'Skip conditions' },
+      },
+    ])
+    const empty = validateQuestionnaireAnswers(schema, {})
+    expect(empty.ok).toBe(false)
+    if (!empty.ok) {
+      expect(empty.errors).toContainEqual({
+        questionId: 'conditions.tinnitus.note',
+        message: 'This question is required',
+      })
+    }
+    const answered = validateQuestionnaireAnswers(schema, { 'conditions.tinnitus.meds': 'aspirin' })
+    expect(answered.ok).toBe(true)
+    const skipped = validateQuestionnaireAnswers(schema, { 'conditions.skip': true })
+    expect(skipped.ok).toBe(true)
+    if (skipped.ok) expect(skipped.answers).toEqual({ 'conditions.skip': true })
+  })
+
   it('requires every visible scale row when the grid is required, and skip waives that', () => {
     const schema = parse(
       [
