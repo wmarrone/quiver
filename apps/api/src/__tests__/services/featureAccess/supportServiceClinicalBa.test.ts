@@ -1,7 +1,11 @@
 import { describe, expect, it } from 'vitest'
 import { ORG_TYPE_BY_KEY } from '@quiver/types'
+import type { DataSource } from 'typeorm'
+import { Org } from '../../../entities/Org'
+import { OrgRelationship } from '../../../entities/OrgRelationship'
 import {
   isClinicalFeatureEnabledRow,
+  loadActiveOutgoingSupportServiceEdges,
   supportServiceClinicalRequiresAllOutgoingBa,
 } from '../../../services/featureAccess/supportServiceClinicalBa'
 
@@ -14,9 +18,9 @@ describe('isClinicalFeatureEnabledRow', () => {
       isClinicalFeatureEnabledRow({ featureKey: 'cdr.clinical-review.read', enabled: true }),
     ).toBe(true)
     expect(isClinicalFeatureEnabledRow({ featureKey: 'bullseye.viewer', enabled: true })).toBe(true)
-    expect(isClinicalFeatureEnabledRow({ featureKey: 'guest-workflow-access', enabled: true })).toBe(
-      true,
-    )
+    expect(
+      isClinicalFeatureEnabledRow({ featureKey: 'guest-workflow-access', enabled: true }),
+    ).toBe(true)
   })
 
   it('is false for disabled clinical, operational, or unknown keys', () => {
@@ -89,5 +93,57 @@ describe('supportServiceClinicalRequiresAllOutgoingBa', () => {
         activeOutgoingSupportServiceEdges: [{ isHipaaBa: true }, { isHipaaBa: true }],
       }),
     ).toBe(true)
+  })
+})
+
+describe('loadActiveOutgoingSupportServiceEdges', () => {
+  function loaderDs(args: {
+    edges: Array<{
+      id: number
+      isHipaaBa: boolean
+      targetOrgId: number
+      deactivatedAt: Date | null
+    }>
+    activeTargetIds: number[]
+  }): DataSource {
+    return {
+      getRepository: (entity: object) => {
+        if (entity === OrgRelationship) {
+          return {
+            find: async () =>
+              args.edges
+                .filter((e) => e.deactivatedAt == null)
+                .map((e) => ({ id: e.id, isHipaaBa: e.isHipaaBa, targetOrgId: e.targetOrgId })),
+          }
+        }
+        if (entity === Org) {
+          return {
+            find: async () => args.activeTargetIds.map((id) => ({ id })),
+          }
+        }
+        throw new Error('unexpected repository')
+      },
+    } as unknown as DataSource
+  }
+
+  it('omits a deactivated edge', async () => {
+    const ds = loaderDs({
+      edges: [{ id: 1, isHipaaBa: true, targetOrgId: 9, deactivatedAt: new Date() }],
+      activeTargetIds: [9],
+    })
+    await expect(loadActiveOutgoingSupportServiceEdges(ds, 3)).resolves.toEqual([])
+  })
+
+  it('omits an active edge whose target org is deactivated', async () => {
+    const ds = loaderDs({
+      edges: [
+        { id: 1, isHipaaBa: true, targetOrgId: 9, deactivatedAt: null },
+        { id: 2, isHipaaBa: false, targetOrgId: 8, deactivatedAt: null },
+      ],
+      activeTargetIds: [8],
+    })
+    await expect(loadActiveOutgoingSupportServiceEdges(ds, 3)).resolves.toEqual([
+      { id: 2, isHipaaBa: false },
+    ])
   })
 })

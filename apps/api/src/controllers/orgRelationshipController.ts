@@ -131,7 +131,7 @@ export function createOrgRelationshipController(dataSource: DataSource): {
         orgRepo.findOne({ where: { id: parsed.value.sourceOrgId } }),
         orgRepo.findOne({ where: { id: parsed.value.targetOrgId } }),
       ])
-      if (src == null || tgt == null) {
+      if (src == null || tgt == null || src.deactivatedAt != null || tgt.deactivatedAt != null) {
         sendProblem(
           res,
           400,
@@ -543,12 +543,8 @@ export function createOrgRelationshipController(dataSource: DataSource): {
         if (row == null) {
           return { removedUnits: 0, removedLocations: 0 }
         }
-        if (row.context === PORTFOLIO_CONTEXT_CODE) {
-          row.deactivatedAt = new Date()
-          await txRepo.save(row)
-        } else {
-          await txRepo.remove(row)
-        }
+        row.deactivatedAt = new Date()
+        await txRepo.save(row)
         return pruneGroupMembershipsReachedThrough(manager, sourceOrgId, { includeSelf: true })
       })
       const audit = (

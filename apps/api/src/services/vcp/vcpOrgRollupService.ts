@@ -25,6 +25,9 @@ export class VcpOrgRollupService {
       return { orgIds: [focusOrg.id], orgSlugs: [focusOrg.slug] }
     }
 
+    // QVR-116 (PR 70) is still open and is not on this branch. Its rewrite walks
+    // collectDownwardPractices, which already skips a deactivated target. This
+    // BFS is the traversal that ships until that pull request lands.
     const relRepo = this.dataSource.getRepository(OrgRelationship)
     const allRels = await relRepo.find({ where: { deactivatedAt: IsNull() }, order: { id: 'ASC' } })
     const hierarchicalRels = allRels.filter((r) => HIERARCHICAL_CONTEXTS.has(r.context))
@@ -33,7 +36,7 @@ export class VcpOrgRollupService {
     let frontier = new Set<number>([focusOrg.id])
 
     for (let d = 0; d < ORG_NETWORK_MAX_DEPTH && frontier.size > 0; d++) {
-      const nextFrontier = new Set<number>()
+      const candidates = new Set<number>()
       for (const rel of hierarchicalRels) {
         for (const orgId of frontier) {
           let neighbor: number | null = null
@@ -45,8 +48,21 @@ export class VcpOrgRollupService {
           if (neighbor == null || visitedOrgIds.has(neighbor)) {
             continue
           }
-          visitedOrgIds.add(neighbor)
-          nextFrontier.add(neighbor)
+          candidates.add(neighbor)
+        }
+      }
+      const nextFrontier = new Set<number>()
+      if (candidates.size > 0) {
+        const activeNeighbors = await orgRepo.find({
+          where: { id: In([...candidates]), deactivatedAt: IsNull() },
+          select: ['id', 'deactivatedAt'],
+        })
+        for (const org of activeNeighbors) {
+          if (org.deactivatedAt != null || visitedOrgIds.has(org.id)) {
+            continue
+          }
+          visitedOrgIds.add(org.id)
+          nextFrontier.add(org.id)
         }
       }
       frontier = nextFrontier

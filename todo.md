@@ -82,10 +82,10 @@ Diagnosis and IWMS + clinical fix: [plan](.cursor/plans/portfolio_work_surface_d
 - [x] Customer `X-Org-Context` — **Clinical Review + Bullseye only** (first customer use of the header). Not a global act-as. Not IWMS. Operator `/admin/orgs/:slug` unchanged. See [portfolio work surface](.cursor/plans/portfolio_work_surface_d564f9c3.plan.md). **Do not reopen this as “put the header on every request.”** Shipped constraints (re-derive from the plan, not this checkbox): last-practice `sessionStorage` is user+hat and is cleared on logout, hat-switch, **and 401**; leftover `?practice=` / storage slugs are dropped if not reachable; the gate calls `resetAllQueries` on selected-practice change (picker and reconcile-away-from-a-prior-slug); portfolio PHI hooks stay `enabled: false` until a reachable practice is selected **and** that practice is in the query key. Do not expand CDR to `resolveOpsScope` `IN`.
 - [ ] Background Cognito sync queue / scheduled reconciler
 - [ ] Retry UX for failed Cognito IdP writes
-- [ ] Per-relationship soft delete for org relationships
+- [x] Per-relationship soft delete for org relationships
 - [ ] Backfill `AttributeMapping` on IdPs created before migration `1745644800005`
 - [ ] Per-practice exclusion under network-level support-service relationships (data model TBD)
-- [ ] Org deactivation does not cascade to relationship edges (pre-existing)
+- [x] Org deactivation soft-deletes incident relationship edges, and reactivation does not restore them
 - [ ] Unique index covering single-parent portfolio checks (read-then-write race)
 - [ ] Group-unit membership pruning is lossy — reactivating a practice or portfolio edge does not restore pruned composition
 - [ ] `RetireFranchiseAndBuyingGroup.down()` is a no-op (vocabulary retirement is irreversible; confirm with compliance)

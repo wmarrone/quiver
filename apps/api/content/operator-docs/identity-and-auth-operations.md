@@ -526,11 +526,11 @@ If anything fails, consult §13.
 
 `DELETE /api/orgs/:slug` sets `deactivated_at`. The org is **soft-deleted**: data is preserved, the row is hidden from default queries, and any user under that org will be locked out on their next request (the principal middleware re-checks the org's active state every request). Audit: `ORG_DEACTIVATED`.
 
-Deactivation also **prunes group-unit memberships** on practice-group Networks that could reach this org (portfolio and holding, up to 5 hops). It does **not** wipe the deactivated org’s own group-unit composition, and it does **not** deactivate relationship edges (pre-existing gap). Pruning is **lossy**: `PATCH` `{ "deactivatedAt": null }` does not restore the join rows.
+Deactivation also **prunes group-unit memberships** on practice-group Networks that could reach this org (portfolio and holding, up to 5 hops), then **soft-deletes every active relationship edge** where the org is source or target, including retired context codes. It does **not** wipe the deactivated org’s own group-unit composition. `ORG_DEACTIVATED` details include `edgesDeactivated` counts by context and no edge payload. The last-BA 400 still applies only to `DELETE /api/org-relationships/:slug`. Pruning is **lossy**: `PATCH` `{ "deactivatedAt": null }` does not restore the join rows.
+
+To re-activate, `PATCH /api/orgs/:slug` with `{ "deactivatedAt": null }`. Reactivating an org does not restore its relationship edges. An operator creates the edge again. Until then the org has no IWMS scope and no cross-org access through those edges. That is the product rule.
 
 Turning `is_practice_group` **on** via `PATCH /api/orgs/:slug` upgrades that org’s active memberships still at `nonclinical_scope = none` to entire-group so IWMS and other non-clinical surfaces do not 403. Audit `ORG_UPDATED` details include `practiceGroupEnabled` and `membershipsUpgraded`. Clearing the flag is still blocked while group units exist.
-
-To re-activate, `PATCH /api/orgs/:slug` with `{ "deactivatedAt": null }`.
 
 ### 9.2 Deactivating a user
 
@@ -560,9 +560,9 @@ A Riverton manager can be Organization admin without seeing Lakeside. Regular Ne
 
 ### 9.4 Deleting a relationship
 
-`DELETE /api/org-relationships/:slug` behavior **depends on the relationship context**. **Portfolio** edges (network → practice ownership) are **soft-deleted**: `deactivated_at` is set and the row is preserved — this is what lets ownership be reassigned while keeping at most one _active_ owner per practice, with full history. **All other contexts** (holding, support service, stakeholder) are **hard-deleted** — no recovery API, once gone, gone. In both cases the audit row of action `RELATIONSHIP_DELETED` carries a snapshot of the relationship in `details`, so an operator with database access can reconstruct a hard-deleted row from the audit record. Audit any deletion explicitly before performing it.
+`DELETE /api/org-relationships/:slug` **soft-deletes every context** (portfolio, holding, support service, and stakeholder): `deactivated_at` is set and the row is preserved. That is what lets a portfolio practice be assigned to a new owner while keeping at most one _active_ owner, and it lets any other edge be created again. The audit row of action `RELATIONSHIP_DELETED` still carries a snapshot of the relationship in `details`. Audit any deletion explicitly before performing it.
 
-After the edge is gone, Quiver **prunes group-unit memberships** on practice-group Networks that could reach the source org (including the source itself). Counts land on the same `RELATIONSHIP_DELETED` audit `details`. Removing the last HIPAA-BA Support Service client edge is rejected while that Support Service still has clinical access enabled.
+After the edge is gone, Quiver **prunes group-unit memberships** on practice-group Networks that could reach the source org (including the source itself). Counts land on the same `RELATIONSHIP_DELETED` audit `details`. Removing the last HIPAA-BA Support Service client edge is rejected while that Support Service still has clinical access enabled. Creating an edge whose source or target org is deactivated returns 400, the same response as a missing org.
 
 ### 9.5 Reconciling Cognito drift
 
@@ -821,7 +821,7 @@ Five hops. All relationship types in use are hierarchical for traversal purposes
 
 ### 13.10 "How do I see who deleted a relationship?"
 
-The audit row of action `RELATIONSHIP_DELETED` has the actor in `actor_user_id` / `actor_org_id` and a snapshot of the deleted relationship in `details`. For **hard-deleted** contexts that audit row is the only persistent record; **portfolio** edges are soft-deleted, so the original row also remains (with `deactivated_at` set) and is visible via `includeDeactivated`.
+The audit row of action `RELATIONSHIP_DELETED` has the actor in `actor_user_id` / `actor_org_id` and a snapshot of the deleted relationship in `details`. The original row also remains, with `deactivated_at` set, and is visible via `includeDeactivated`.
 
 ### 13.11 "I tried to add a Holding relationship and got a 'cycle' error."
 

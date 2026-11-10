@@ -6,6 +6,7 @@ import {
   type FeatureKey,
 } from '@quiver/types'
 import { IsNull, type DataSource } from 'typeorm'
+import { Org } from '../../entities/Org'
 import { OrgFeatureGrant } from '../../entities/OrgFeatureGrant'
 import { OrgRelationship } from '../../entities/OrgRelationship'
 
@@ -62,9 +63,20 @@ export async function loadActiveOutgoingSupportServiceEdges(
       context: SUPPORT_SERVICE_CONTEXT_CODE,
       deactivatedAt: IsNull(),
     },
-    select: ['id', 'isHipaaBa'],
+    select: ['id', 'isHipaaBa', 'targetOrgId'],
   })
-  return rows.map((r) => ({ id: r.id, isHipaaBa: r.isHipaaBa }))
+  if (rows.length === 0) {
+    return []
+  }
+  const targetIds = [...new Set(rows.map((r) => r.targetOrgId))]
+  const targets = await ds.getRepository(Org).find({
+    where: targetIds.map((id) => ({ id, deactivatedAt: IsNull() })),
+    select: ['id'],
+  })
+  const activeTargetIds = new Set(targets.map((t) => t.id))
+  return rows
+    .filter((r) => activeTargetIds.has(r.targetOrgId))
+    .map((r) => ({ id: r.id, isHipaaBa: r.isHipaaBa }))
 }
 
 /** Effective clinical grant for invariant checks: any enabled clinical grant row. */
@@ -97,8 +109,7 @@ export async function checkSupportServiceClinicalBa(
   if (!clinicalEnabled) {
     return { ok: true }
   }
-  let edges =
-    opts?.overrideEdges ?? (await loadActiveOutgoingSupportServiceEdges(ds, orgId))
+  let edges = opts?.overrideEdges ?? (await loadActiveOutgoingSupportServiceEdges(ds, orgId))
   if (opts?.removingEdgeId != null) {
     edges = edges.filter((e) => e.id !== opts.removingEdgeId)
   }

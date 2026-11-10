@@ -178,7 +178,14 @@ describe('CrossOrgAccessResolver', () => {
       orgs: { 2: { slug: 'c', deactivated: false } },
       rels: [
         { id: 1, source: 1, target: 2, context: portfolio, isHipaaBa: true, deactivated: false },
-        { id: 2, source: 1, target: 2, context: supportService, isHipaaBa: false, deactivated: false },
+        {
+          id: 2,
+          source: 1,
+          target: 2,
+          context: supportService,
+          isHipaaBa: false,
+          deactivated: false,
+        },
       ],
     })
     const r = new CrossOrgAccessResolver(ds)
@@ -278,7 +285,14 @@ describe('CrossOrgAccessResolver', () => {
         3: { slug: 'deep', deactivated: false },
       },
       rels: [
-        { id: 1, source: 1, target: 2, context: supportService, isHipaaBa: false, deactivated: false },
+        {
+          id: 1,
+          source: 1,
+          target: 2,
+          context: supportService,
+          isHipaaBa: false,
+          deactivated: false,
+        },
         { id: 2, source: 2, target: 3, context: portfolio, isHipaaBa: false, deactivated: false },
       ],
     })
@@ -286,5 +300,31 @@ describe('CrossOrgAccessResolver', () => {
     const out = await r.resolveAccess(1, 3, { isAdmin: true, isPlatformAdmin: false })
     expect(out[0]?.accessLevel).toBe('full')
     expect(out[0]?.canAccessPhi).toBe(true)
+  })
+
+  it('grants nothing for a deactivated edge', async () => {
+    const ds = makeDataSource({
+      orgs: { 2: { slug: 'child', deactivated: false } },
+      rels: [
+        { id: 1, source: 1, target: 2, context: portfolio, isHipaaBa: false, deactivated: true },
+      ],
+    })
+    const r = new CrossOrgAccessResolver(ds)
+    expect(await r.resolveAccess(1, 2, { isAdmin: true, isPlatformAdmin: false })).toEqual([])
+  })
+
+  it('grants nothing when the only path walks through a deactivated org', async () => {
+    const ds = makeDataSource({
+      orgs: {
+        2: { slug: 'mid', deactivated: true },
+        3: { slug: 'grand', deactivated: false },
+      },
+      rels: [
+        { id: 1, source: 1, target: 2, context: portfolio, isHipaaBa: false, deactivated: false },
+        { id: 2, source: 2, target: 3, context: portfolio, isHipaaBa: false, deactivated: false },
+      ],
+    })
+    const r = new CrossOrgAccessResolver(ds)
+    expect(await r.resolveAccess(1, 3, { isAdmin: true, isPlatformAdmin: false })).toEqual([])
   })
 })

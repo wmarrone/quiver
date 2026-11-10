@@ -209,6 +209,7 @@ import { CdrLineItemDeliveryDates1745645100121 } from '../migrations/17456451001
 import { QuestionnaireDotPathFormat1745645100122 } from '../migrations/1745645100122-QuestionnaireDotPathFormat'
 import { AssistantGrantScopeLevel1745645100123 } from '../migrations/1745645100123-AssistantGrantScopeLevel'
 import { AssistantDeactivateToken1745645100125 } from '../migrations/1745645100125-AssistantDeactivateToken'
+import { SoftDeleteEdgesOfDeactivatedOrgs1745645100126 } from '../migrations/1745645100126-SoftDeleteEdgesOfDeactivatedOrgs'
 import { AssistantWriteIdempotency1745645100124 } from '../migrations/1745645100124-AssistantWriteIdempotency'
 import { CdrVisitOrgScheduledActive1745645100025 } from '../migrations/1745645100025-CdrVisitOrgScheduledActive'
 import { RptProviderHours1745645100026 } from '../migrations/1745645100026-RptProviderHours'
@@ -505,6 +506,7 @@ export const AppDataSource = new DataSource({
     AssistantGrantScopeLevel1745645100123,
     AssistantWriteIdempotency1745645100124,
     AssistantDeactivateToken1745645100125,
+    SoftDeleteEdgesOfDeactivatedOrgs1745645100126,
   ],
   subscribers: [],
   migrationsTableName: 'typeorm_migrations',

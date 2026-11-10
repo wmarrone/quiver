@@ -145,7 +145,7 @@ Locations are operational sites (clinics, virtual hubs) owned by an org. Users a
 
 ### 2.4 `org_relationship` — the org graph
 
-Directed edges between orgs. The pair `(source_org_id, target_org_id, context)` is unique.
+Directed edges between orgs. At most one **active** row exists for each `(source_org_id, target_org_id, context)`. Deactivated rows may repeat that triple.
 
 | Column                            | Notes                                                          |
 | --------------------------------- | -------------------------------------------------------------- |
@@ -155,7 +155,7 @@ Directed edges between orgs. The pair `(source_org_id, target_org_id, context)` 
 | `metadata`                        | json nullable                                                  |
 | `deactivated_at`                  | datetime nullable                                              |
 
-**Hard delete vs soft delete.** `DELETE /api/org-relationships/:slug` is **context-dependent**: **`portfolio`** edges (context `0`) are **soft-deleted** (`deactivated_at` is set, so ownership can be reassigned while preserving history and the single-active-owner constraint); **all other contexts** are **hard-deleted** (`repo.remove`). In both cases the audit row captures a snapshot of the edge in `details` for reconstruction. See [apps/api/src/controllers/orgRelationshipController.ts](../apps/api/src/controllers/orgRelationshipController.ts) (`remove`).
+**Soft delete.** `DELETE /api/org-relationships/:slug` sets `deactivated_at` for every context (portfolio, holding, support service, and stakeholder). The row stays, so the same pair can be created again while history is kept. The `RELATIONSHIP_DELETED` audit row still stores a snapshot of the edge in `details`. See [apps/api/src/controllers/orgRelationshipController.ts](../apps/api/src/controllers/orgRelationshipController.ts) (`remove`).
 
 **Source:** [apps/api/src/entities/OrgRelationship.ts](../apps/api/src/entities/OrgRelationship.ts).
 
@@ -226,10 +226,12 @@ Backing store for `express-session`. Keyed by `sid`, value is the serialized ses
 
 ### 2.8 Soft-delete vs hard-delete summary
 
+No active `org_relationship` may have a deactivated source or target, and no reader may grant access by walking through a deactivated org. `DELETE /api/orgs/:slug` soft-deletes every active edge that touches the org, in the same transaction as the org and the group-membership prune. `ORG_DEACTIVATED` details include `edgesDeactivated` counts by context and no edge payload. Reactivating an org does not restore its relationship edges; an operator creates the edge again, and until then the org has no IWMS scope and no cross-org access through those edges. That is the product rule.
+
 | Entity                                  | Delete model                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
 | --------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `Org`, `User`, `Location`, `AuthDomain` | Soft (`deactivated_at`) — recoverable, hidden from default queries                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
-| `OrgRelationship`                       | **Mixed** — `portfolio` edges soft-delete (`deactivated_at`); other contexts hard-delete (`repo.remove`). Audit row holds a snapshot either way                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| `OrgRelationship`                       | Soft (`deactivated_at`) for every context. The `RELATIONSHIP_DELETED` audit row still holds a snapshot. Org deactivation soft-deletes every incident edge. Reactivation does not restore those edges.                                                                                                                                                                                                                                                                                                                                                                                                                     |
 | `UserLocation`                          | Hard (cascades when user/location is hard-deleted; otherwise replaced wholesale on user PATCH)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | `AuditLog`                              | Append-only — no delete API                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 | `ExpressSession`                        | Pruned by `express-session` TTL                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
@@ -777,8 +779,8 @@ Action strings are short upper-snake-case identifiers. The set currently emitted
 
 - Auth: `LOGIN_SUCCESS`, `LOGIN_FAILURE`, `LOGIN_REJECTED_DEACTIVATED`, `COGNITO_SUB_LINKED`, `LOGOUT`.
 - Authorization: `AUTHZ_FORBIDDEN`, `ACCESS_DENIED`, `CROSS_ORG_DENIED`.
-- Org: `ORG_CREATED`, `ORG_UPDATED`, `ORG_DEACTIVATED`.
-- Relationship: `RELATIONSHIP_CREATED`, `RELATIONSHIP_UPDATED`, `RELATIONSHIP_DELETED`.
+- Org: `ORG_CREATED`, `ORG_UPDATED`, `ORG_DEACTIVATED`. `ORG_DEACTIVATED` details add `edgesDeactivated` (counts by context, including a numeric key for any context outside the four live ones).
+- Relationship: `RELATIONSHIP_CREATED`, `RELATIONSHIP_UPDATED`, `RELATIONSHIP_DELETED`. Migration `1745645100126` writes `ORG_RELATIONSHIP_EDGE_BACKFILL` with `edgesByContext` and `orgsTouched` only, using the platform org as `actor_org_id` and a null user. A run that updates nothing writes no row.
 - User: `USER_CREATED`, `USER_UPDATED`, `USER_DEACTIVATED`. JIT-provisioned users emit `USER_CREATED` with `details.provisionedVia = 'jit'`, `authDomainSlug`, `providerType`, and `targetOrgSlug`.
 - Membership: `MEMBERSHIP_ADDED`, `MEMBERSHIP_UPDATED`, `MEMBERSHIP_REMOVED` (admin grants or revokes `user_org_membership` rows).
 - Session: `ACTIVE_ORG_CHANGED` when the user selects a different home org (`POST /api/me/active-org`).
@@ -854,20 +856,20 @@ Assistant browser, token, discovery, and MCP routes are outside `/api`. They are
 
 These routes require a **platform operator** (see §6.1). They are **not** gated by customer feature keys.
 
-| Method               | Path                                           | Purpose                                                                         |
-| -------------------- | ---------------------------------------------- | ------------------------------------------------------------------------------- |
-| GET / POST           | `/api/orgs`                                    | List / create orgs                                                              |
-| GET / PATCH / DELETE | `/api/orgs/:slug`                              | Read / update / soft-delete                                                     |
-| GET                  | `/api/orgs/:slug/relationships`                | Edges incident to this org                                                      |
-| GET / POST           | `/api/orgs/:orgSlug/auth-domains`              | List / create auth domains for an org                                           |
-| GET / PATCH / DELETE | `/api/auth-domains/:slug`                      | Read / update / soft-delete                                                     |
-| GET / POST           | `/api/auth-domains/:slug/memberships`          | List / add co-tenant org memberships                                            |
-| GET                  | `/api/auth-domains/:slug/users`                | Users whose email domain matches this auth domain (cross-org roster)            |
-| PUT                  | `/api/users/:slug/home-org`                    | Move a user's home org (operator only; target must be an affiliated co-tenant)  |
-| PATCH / DELETE       | `/api/auth-domains/:slug/memberships/:orgSlug` | Update JIT flags / remove co-tenant                                             |
-| POST                 | `/api/auth-domains/:slug/verify`               | DNS-verify and provision                                                        |
-| GET / POST           | `/api/org-relationships`                       | List / create relationships                                                     |
-| GET / PATCH / DELETE | `/api/org-relationships/:slug`                 | Read / update / delete (**portfolio soft-deletes; other contexts hard-delete**) |
+| Method               | Path                                           | Purpose                                                                        |
+| -------------------- | ---------------------------------------------- | ------------------------------------------------------------------------------ |
+| GET / POST           | `/api/orgs`                                    | List / create orgs                                                             |
+| GET / PATCH / DELETE | `/api/orgs/:slug`                              | Read / update / soft-delete                                                    |
+| GET                  | `/api/orgs/:slug/relationships`                | Edges incident to this org                                                     |
+| GET / POST           | `/api/orgs/:orgSlug/auth-domains`              | List / create auth domains for an org                                          |
+| GET / PATCH / DELETE | `/api/auth-domains/:slug`                      | Read / update / soft-delete                                                    |
+| GET / POST           | `/api/auth-domains/:slug/memberships`          | List / add co-tenant org memberships                                           |
+| GET                  | `/api/auth-domains/:slug/users`                | Users whose email domain matches this auth domain (cross-org roster)           |
+| PUT                  | `/api/users/:slug/home-org`                    | Move a user's home org (operator only; target must be an affiliated co-tenant) |
+| PATCH / DELETE       | `/api/auth-domains/:slug/memberships/:orgSlug` | Update JIT flags / remove co-tenant                                            |
+| POST                 | `/api/auth-domains/:slug/verify`               | DNS-verify and provision                                                       |
+| GET / POST           | `/api/org-relationships`                       | List / create relationships                                                    |
+| GET / PATCH / DELETE | `/api/org-relationships/:slug`                 | Read / update / soft-delete (every context sets `deactivated_at`)              |
 
 `GET /api/auth-domains` exists as a placeholder that returns `[]`; per-org listing via `GET /api/orgs/:orgSlug/auth-domains` is the supported surface today.
 
@@ -1007,7 +1009,7 @@ These are factual gaps in the current implementation, not aspirational items.
 - **Cognito sync is synchronous and best-effort.** There is no background queue or scheduled reconciler. The reconcile endpoint and the boot-time stderr warning are the drift signals; remediation is manual.
 - **No retry on Cognito write failures.** A failed `CreateIdentityProvider` reverts the row to `verified` and audits `COGNITO_SYNC_FAILED`. The admin must call `POST /api/auth-domains/:slug/verify` again to retry.
 - **Boot repair of app-client identity providers is a read-then-write.** Two API tasks starting together, or a boot during verify, can overwrite one update. Drift shows the loss, and the next boot or Reconcile repairs it.
-- **Per-relationship soft delete is only partial.** `DELETE /api/org-relationships/:slug` soft-deletes **`portfolio`** edges (sets `deactivated_at`) but **hard-deletes all other contexts**; for hard-deleted contexts the audit row holds the only post-delete record.
+- **Org deactivation soft-deletes incident relationship edges.** Reactivation does not restore them. The last-BA 400 still applies only when an operator deletes the relationship itself.
 - **Email-domain enforcement applies only at user creation.** A subsequent change to an org's auth domains does not retroactively invalidate existing users.
 - **Audit-log retention is not enforced by the application.** Retention is governed at the AWS layer (CloudTrail S3 lifecycle rules); the application does not delete or archive `audit_log` rows.
 - **Refresh-token reuse is detected only via Cognito's response.** If `refreshWithRefreshToken` fails, the session keeps its (now-stale) refresh token until the next attempt. Logout still clears it.

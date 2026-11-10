@@ -73,8 +73,13 @@ export class OrgNetworkService {
     const relRepo = this.dataSource.getRepository(OrgRelationship)
     const relWhere = query.includeDeactivated ? {} : { deactivatedAt: IsNull() }
     const relRows = await relRepo.find({ where: relWhere, order: { id: 'ASC' } })
+    const orgIds = new Set(orgs.map((o) => o.id))
     const relationships = relRows
-      .filter((r) => relationshipMatchesFilters(r, query.contextCodes, query.hipaaBaOnly))
+      .filter(
+        (r) =>
+          relationshipMatchesFilters(r, query.contextCodes, query.hipaaBaOnly) &&
+          (query.includeDeactivated || (orgIds.has(r.sourceOrgId) && orgIds.has(r.targetOrgId))),
+      )
       .map(relToResponse)
 
     const orgResponses = orgs.map(orgToResponse)
@@ -111,6 +116,16 @@ export class OrgNetworkService {
     const filteredRels = allRels.filter((r) =>
       relationshipMatchesFilters(r, query.contextCodes, query.hipaaBaOnly),
     )
+    const activeOrgIds = query.includeDeactivated
+      ? null
+      : new Set(
+          (
+            await orgRepo.find({
+              where: { deactivatedAt: IsNull() },
+              select: ['id'],
+            })
+          ).map((o) => o.id),
+        )
 
     const visitedOrgIds = new Set<number>([focusOrg.id])
     const includedRelIds = new Set<number>()
@@ -127,6 +142,9 @@ export class OrgNetworkService {
             neighbor = rel.sourceOrgId
           }
           if (neighbor == null) {
+            continue
+          }
+          if (activeOrgIds != null && !activeOrgIds.has(neighbor)) {
             continue
           }
           includedRelIds.add(rel.id)
@@ -148,12 +166,13 @@ export class OrgNetworkService {
       orgResponses = orgResponses.filter((o) => o.deactivatedAt == null)
     }
 
+    const returnedOrgIds = new Set(orgResponses.map((o) => o.id))
     const relationships = filteredRels
       .filter(
         (r) =>
           includedRelIds.has(r.id) &&
-          visitedOrgIds.has(r.sourceOrgId) &&
-          visitedOrgIds.has(r.targetOrgId),
+          returnedOrgIds.has(r.sourceOrgId) &&
+          returnedOrgIds.has(r.targetOrgId),
       )
       .map(relToResponse)
 

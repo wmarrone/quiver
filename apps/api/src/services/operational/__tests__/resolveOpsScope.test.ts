@@ -145,6 +145,23 @@ describe('resolveOpsScope', () => {
     expect(r!.scopeOrgIds).toEqual([1])
   })
 
+  it('does not walk through a deactivated intermediate org', async () => {
+    const ds = makeDataSource(
+      [
+        { sourceOrgId: 1, targetOrgId: 2, context: holding, deactivatedAt: null },
+        { sourceOrgId: 2, targetOrgId: 20, context: portfolio, deactivatedAt: null },
+      ],
+      [
+        { id: 1, slug: 'national', name: 'National', type: network, deactivatedAt: null },
+        { id: 2, slug: 'regional', name: 'Regional', type: network, deactivatedAt: new Date() },
+        { id: 20, slug: 'clinic', name: 'Clinic', type: aud, deactivatedAt: null },
+      ],
+    )
+    const r = await resolveOpsScope(ds, 1)
+    expect(r!.practices).toEqual([])
+    expect(r!.scopeOrgIds).toEqual([1])
+  })
+
   it('ignores stakeholder edges and deactivated portfolio edges', async () => {
     const ds = makeDataSource(
       [

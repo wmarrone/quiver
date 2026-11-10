@@ -60,6 +60,34 @@ describe('VcpOrgRollupService', () => {
     expect(result.orgSlugs).toEqual(['practice-a', 'practice-b'])
   })
 
+  it('does not roll up a practice reached only through a deactivated hub', async () => {
+    const portfolioContext = [...HIERARCHICAL_CONTEXTS].find((c) => c === 0)!
+    const hub = { ...makeOrg(2, NETWORK, 'hub'), deactivatedAt: new Date() }
+    const orgs = [
+      makeOrg(1, NETWORK, 'network-a'),
+      hub,
+      makeOrg(10, AUD_PRACTICE, 'practice-a'),
+      makeOrg(11, AUD_PRACTICE, 'practice-direct'),
+    ]
+    orgRepo.findOne.mockResolvedValue(orgs[0])
+    relRepo.find.mockResolvedValue([
+      makeRel(1, 1, 2, portfolioContext),
+      makeRel(2, 2, 10, portfolioContext),
+      makeRel(3, 1, 11, portfolioContext),
+    ])
+    orgRepo.find.mockImplementation(
+      async (opts: { where?: { id?: { value?: number[]; _value?: number[] } } }) => {
+        const idOp = opts.where?.id
+        const ids = idOp?.value ?? idOp?._value ?? []
+        return orgs.filter((o) => ids.includes(o.id) && o.deactivatedAt == null)
+      },
+    )
+
+    const result = await service.resolvePracticeOrgs(1)
+    expect(result.orgIds).toEqual([11])
+    expect(result.orgSlugs).toEqual(['practice-direct'])
+  })
+
   it('returns empty rollup when focus org is missing or deactivated', async () => {
     orgRepo.findOne.mockResolvedValue(null)
     const result = await service.resolvePracticeOrgs(99)

@@ -135,6 +135,11 @@ export class CrossOrgAccessResolver {
           continue
         }
 
+        const nextOrg = await orgRepo.findOne({ where: { id: next, deactivatedAt: IsNull() } })
+        if (nextOrg == null) {
+          continue
+        }
+
         const front = bestAccByOrg.get(next) ?? { sh: 0, noSh: 0 }
         // A non-stakeholder path at rank ≥ cumRank dominates any incoming path at cumRank.
         if (front.noSh >= cumRank) {
