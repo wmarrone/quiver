@@ -51,6 +51,7 @@ import {
   resolveNoahEsActionPatient,
   type NoahEsActionPatientResult,
 } from './noahEsEventPatientLookup'
+import { noahEsActionWriteAudit } from './noahEsPatientAudit'
 import { emptyNoahEsHarvestCounts } from './noahEsHarvestLoop'
 import { readNoahEsChartDemographics } from './noahEsPatientDemographics'
 import { readNoahEsPatientGuid } from './noahEsPatientRead'
@@ -683,6 +684,14 @@ async function applyFetch(
   if (written === 'failed') {
     return retryOwned(deps.dataSource, row.event, input.owner, 'project_failed', null, now)
   }
+  await appendAuditEvent(
+    deps.dataSource,
+    noahEsActionWriteAudit({
+      orgId: input.org.id,
+      patientId: patient.id,
+      eventId: row.event.id,
+    }),
+  )
   await finishOwned(deps.dataSource, row.event, input.owner, 'succeeded', written, null, now)
   return written
 }

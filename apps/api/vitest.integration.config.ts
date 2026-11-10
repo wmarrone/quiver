@@ -20,6 +20,7 @@ const noahEsCertTests = [
   'apps/api/src/services/noahEs/__tests__/noahEsQvr9Observability.cert.test.ts',
   'apps/api/src/services/noahEs/__tests__/noahEsQvr9Breaker.cert.test.ts',
   'apps/api/src/services/noahEs/__tests__/noahEsQvr9PatientLink.cert.test.ts',
+  'apps/api/src/services/noahEs/__tests__/noahEsQvr9PatientAudit.cert.test.ts',
 ]
 
 const questionnaireIntegrationTest =
