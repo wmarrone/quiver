@@ -23,6 +23,7 @@ export const noahEsCertCoverageInclude = [
   'src/entities/NoahEsActionTombstone.ts',
   'src/services/noahEs/allowlist.ts',
   'src/services/noahEs/noahEsTargets.ts',
+  'src/services/noahEs/NoahEsWebhookService.ts',
 ]
 
 export default defineConfig({

@@ -15,6 +15,8 @@ const noahEsCertTests = [
   'apps/api/src/controllers/__tests__/cdrNoahDeletedController.test.ts',
   'apps/api/src/__tests__/noahEs/noahEs.targets.test.ts',
   'apps/api/src/services/noahEs/__tests__/noahEsQvr9Hosts.cert.test.ts',
+  'apps/api/src/services/noahEs/__tests__/noahEsWebhook.behavior.test.ts',
+  'apps/api/src/services/noahEs/__tests__/noahEsQvr9DropReason.cert.test.ts',
 ]
 
 const questionnaireIntegrationTest =
