@@ -119,7 +119,8 @@ function bodiesNamed(text: string, name: string): string[] {
     const opener = match?.[1]
     if (opener) {
       const body = balanced(text, offset + line.indexOf(opener), opener, opener === '{' ? '}' : ']')
-      if (body) bodies.push(body)
+      if (!body) throw new Error(`unparsed terraform block: ${name}`)
+      bodies.push(body)
     }
     offset += line.length + 1
   }
@@ -134,7 +135,7 @@ function listEntries(body: string): EnvironmentEntry[] {
     const open = inner.indexOf('{', index)
     if (open < 0) break
     const object = balanced(inner, open, '{', '}')
-    if (!object) break
+    if (!object) throw new Error('unparsed terraform block: environment')
     const name = object.match(/name\s*=\s*"([^"]+)"/)?.[1]
     const value = object.match(/value\s*=\s*("(?:\\.|[^"])*"|[^\n,}]+)/)?.[1]?.trim() ?? ''
     if (name) entries.push({ name, value })

@@ -72,9 +72,9 @@ describe('itemTypeModulesExportAddressablePaths', () => {
 })
 
 describe('prune stays off validation', () => {
-  it('does not call prune inside validateQuestionnaireAnswers or pruneToVisibleAnswers', () => {
+  it('does not call prune inside validateQuestionnaireAnswers or omitHiddenAnswers', () => {
     const source = readFileSync(QUESTIONNAIRES, 'utf8')
     expect(functionBody(source, 'validateQuestionnaireAnswers')).not.toContain('prune(')
-    expect(functionBody(source, 'pruneToVisibleAnswers')).not.toContain('prune(')
+    expect(functionBody(source, 'omitHiddenAnswers')).not.toContain('prune(')
   })
 })

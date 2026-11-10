@@ -186,6 +186,8 @@ jobs:
           fi
           terraform -chdir=../../modules/sanitize_digest_guard init -backend=false
           terraform -chdir=../../modules/sanitize_digest_guard test
+          terraform -chdir=../../modules/ecr_applier_match init -backend=false
+          terraform -chdir=../../modules/ecr_applier_match test
         env:
           TF_ENV: ${{ matrix.env }}
 

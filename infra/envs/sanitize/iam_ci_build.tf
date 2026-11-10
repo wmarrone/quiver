@@ -39,6 +39,7 @@ module "sanitize_build" {
   sub_claims = [
     "repo:${var.github_org}/${var.github_repo}:environment:test:ref:refs/heads/master",
   ]
+  job_workflow_ref = "${var.github_org}/${var.github_repo}/.github/workflows/sanitize-image.yml@refs/heads/master"
 
   ecr_repo_arns = [module.ecr_test.repository_arn]
 

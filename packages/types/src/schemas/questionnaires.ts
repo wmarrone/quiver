@@ -1,25 +1,26 @@
 import { z } from 'zod'
-import { answerMessageForCode } from './questionnaires/answerIssue.js'
-import { isPriorAddressablePath, tryParseAnswerPath } from './questionnaires/answerPath.js'
 import {
-  answerPathField,
-  sectionIdField,
-  type ShowIfRule,
-} from './questionnaires/itemTypes/shared.js'
+  omitHiddenAnswers as omitStoredAnswers,
+  validateQuestionnaireAnswers as validateSubmittedAnswers,
+} from './questionnaires/submitAnswers.js'
+import type { QuestionnaireAnswers as AnswerMap } from './questionnaires/answers.js'
+import { isPriorAddressablePath, tryParseAnswerPath } from './questionnaires/answerPath.js'
+import { answerPathField, sectionIdField } from './questionnaires/itemTypes/shared.js'
 import {
   addressablePathsFor,
-  answerSchemaFor,
   booleanQuestionSchema,
+  compositeQuestionSchema,
   dateQuestionSchema,
+  definitionIssuesFor,
   formatRegisteredAnswer,
   freeTextQuestionSchema,
-  isEmptyAnswer,
   type itemTypeRegistry,
   multiSelectQuestionSchema,
   numericQuestionSchema,
-  optionCodesFor,
-  pruneRegisteredAnswer,
+  optionCodesAtPath,
+  priorPathsFor,
   scaleQuestionSchema,
+  showIfAttachments,
   singleSelectQuestionSchema,
 } from './questionnaires/itemTypes/registry.js'
 
@@ -30,6 +31,8 @@ export {
 } from './questionnaires/answerPath.js'
 export type { AnswerPath } from './questionnaires/answerPath.js'
 export { formatDefaultAnswer } from './questionnaires/itemTypes/formatDefaultAnswer.js'
+export { FREE_TEXT_DEFAULT_MAX } from './questionnaires/itemTypes/freeText.js'
+export { evaluateShowIf } from './questionnaires/showIf.js'
 export { selectOptionSchema, showIfRuleSchema } from './questionnaires/itemTypes/shared.js'
 export type { SelectOption, ShowIfRule } from './questionnaires/itemTypes/shared.js'
 export {
@@ -40,6 +43,7 @@ export {
   scaleQuestionSchema,
   dateQuestionSchema,
   booleanQuestionSchema,
+  compositeQuestionSchema,
 }
 
 /** Launch question types (FEAT-26). */
@@ -51,6 +55,7 @@ export const QUESTION_TYPES = [
   'scale',
   'date',
   'boolean',
+  'composite',
 ] as const
 export type QuestionType = (typeof QUESTION_TYPES)[number]
 
@@ -71,6 +76,7 @@ const definitionSchemas = [
   scaleQuestionSchema,
   dateQuestionSchema,
   booleanQuestionSchema,
+  compositeQuestionSchema,
 ] as const
 
 type DefinitionTypeAt<I extends keyof typeof definitionSchemas & number> = z.infer<
@@ -84,6 +90,7 @@ type _DefinitionOrder = [
   DefinitionTypeAt<4>,
   DefinitionTypeAt<5>,
   DefinitionTypeAt<6>,
+  DefinitionTypeAt<7>,
 ] extends typeof QUESTION_TYPES
   ? true
   : never
@@ -213,21 +220,22 @@ export const questionnaireSchema = z
           path: ['questions'],
         })
       }
-      if (q.showIf != null) {
-        const referencedPath = tryParseAnswerPath(q.showIf.path)
+      for (const message of definitionIssuesFor(q)) {
+        ctx.addIssue({ code: 'custom', message, path: ['questions'] })
+      }
+      for (const attachment of showIfAttachments(q)) {
+        const referencedPath = tryParseAnswerPath(attachment.rule.path)
         if (referencedPath == null) continue
         const ref = ownerOfPath(data.questions, referencedPath)
-        const attached = addressablePathsFor(q)[0]
         const prior =
           ref != null &&
-          attached != null &&
           isPriorAddressablePath({
             sameQuestion: ref.id === q.id,
             referencedOwnerOrder: ref.order,
             ruleOwnerOrder: q.order,
-            ownerPaths: addressablePathsFor(ref),
+            ownerPaths: priorPathsFor(ref),
             referencedPath,
-            attachedPath: attached,
+            attachedPath: attachment.attachedPath,
           })
         if (ref == null || !prior) {
           ctx.addIssue({
@@ -235,30 +243,30 @@ export const questionnaireSchema = z
             message: `question ${q.id} showIf must reference a prior path`,
             path: ['questions'],
           })
-        } else {
-          const refCodes = optionCodesFor(ref)
-          if (refCodes != null) {
-            if (
-              (q.showIf.operator === 'equals' || q.showIf.operator === 'not_equals') &&
-              typeof q.showIf.value === 'string' &&
-              !refCodes.has(q.showIf.value)
-            ) {
+          continue
+        }
+        const refCodes = optionCodesAtPath(ref, referencedPath)
+        if (refCodes == null) continue
+        const rule = attachment.rule
+        if (
+          (rule.operator === 'equals' || rule.operator === 'not_equals') &&
+          typeof rule.value === 'string' &&
+          !refCodes.has(rule.value)
+        ) {
+          ctx.addIssue({
+            code: 'custom',
+            message: `question ${q.id} showIf value is not a valid option for ${ref.id}`,
+            path: ['questions'],
+          })
+        }
+        if (rule.operator === 'in') {
+          for (const value of rule.values) {
+            if (typeof value === 'string' && !refCodes.has(value)) {
               ctx.addIssue({
                 code: 'custom',
                 message: `question ${q.id} showIf value is not a valid option for ${ref.id}`,
                 path: ['questions'],
               })
-            }
-            if (q.showIf.operator === 'in') {
-              for (const v of q.showIf.values) {
-                if (typeof v === 'string' && !refCodes.has(v)) {
-                  ctx.addIssue({
-                    code: 'custom',
-                    message: `question ${q.id} showIf value is not a valid option for ${ref.id}`,
-                    path: ['questions'],
-                  })
-                }
-              }
             }
           }
         }
@@ -302,7 +310,7 @@ export const questionnaireSchema = z
             })
             continue
           }
-          const codes = optionCodesFor(q)
+          const codes = optionCodesAtPath(q, term.path)
           if (codes != null) {
             if (term.optionWeights == null) {
               ctx.addIssue({
@@ -356,7 +364,7 @@ export type ScoringProvenance =
   | { kind: 'declarative'; algorithmName: string; configHash: string }
   | { kind: 'module'; moduleName: string; moduleVersion: string }
 
-export type QuestionnaireAnswers = Record<string, unknown>
+export type { QuestionnaireAnswers } from './questionnaires/answers.js'
 
 function cutoffBounds(c: ScoreCutoff): { min: number; max: number } {
   return {
@@ -372,96 +380,6 @@ function cutoffsOverlap(a: ScoreCutoff, b: ScoreCutoff): boolean {
   return ra.min <= rb.max && rb.min <= ra.max
 }
 
-function ownAnswerKeys(answers: QuestionnaireAnswers): string[] {
-  return Object.keys(answers).filter((key) => Object.hasOwn(answers, key))
-}
-
-function selectedAnswerMessage(issues: readonly unknown[]): string {
-  for (const issue of issues) {
-    if (issue == null || typeof issue !== 'object' || !('params' in issue)) continue
-    const params = issue.params
-    if (params == null || typeof params !== 'object' || !('code' in params)) continue
-    const code = params.code
-    if (typeof code !== 'string') continue
-    const message = answerMessageForCode(code)
-    if (message != null) return message
-  }
-  return 'Invalid answer'
-}
-
-function answerAt(answers: QuestionnaireAnswers, path: string): unknown {
-  return Object.hasOwn(answers, path) ? answers[path] : undefined
-}
-
-function optionSelected(answer: unknown, value: string | number | boolean): boolean {
-  if (Array.isArray(answer)) return answer.includes(value)
-  return answer === value
-}
-
-/** Drop hidden paths. Calls each visible type's prune and copies only visible own keys. */
-export function omitHiddenAnswers(
-  schema: QuestionnaireSchema,
-  answers: QuestionnaireAnswers,
-): QuestionnaireAnswers {
-  const visibleIds = new Set(visibleQuestions(schema, answers).map((q) => q.id))
-  const omitted: QuestionnaireAnswers = {}
-  for (const q of schema.questions) {
-    if (!visibleIds.has(q.id)) continue
-    for (const path of addressablePathsFor(q)) {
-      if (!Object.hasOwn(answers, path)) continue
-      omitted[path] = pruneRegisteredAnswer(q, answers[path])
-    }
-  }
-  return omitted
-}
-
-/** Keep only answers for currently visible questions. */
-export function pruneToVisibleAnswers(
-  schema: QuestionnaireSchema,
-  answers: QuestionnaireAnswers,
-): QuestionnaireAnswers {
-  return omitHiddenAnswers(schema, answers)
-}
-
-/** Evaluate whether a showIf rule passes given current answers. */
-export function evaluateShowIf(rule: ShowIfRule, answers: QuestionnaireAnswers): boolean {
-  const answer = answerAt(answers, rule.path)
-  switch (rule.operator) {
-    case 'equals':
-      return optionSelected(answer, rule.value)
-    case 'not_equals':
-      if (!Object.hasOwn(answers, rule.path)) return false
-      return !optionSelected(answer, rule.value)
-    case 'in':
-      if (Array.isArray(answer)) {
-        return answer.some((a) => rule.values.some((v) => v === a))
-      }
-      return rule.values.some((v) => v === answer)
-    case 'answered':
-      return answer !== undefined && answer !== null && answer !== ''
-  }
-}
-
-/** Questions visible given current answers (conditional display applied). */
-export function visibleQuestions(
-  schema: QuestionnaireSchema,
-  answers: QuestionnaireAnswers,
-): Question[] {
-  const ordered = schema.questions
-    .map((question, index) => ({ question, index }))
-    .sort((a, b) => a.question.order - b.question.order || a.index - b.index)
-  const accepted: QuestionnaireAnswers = {}
-  const visible: Question[] = []
-  for (const { question } of ordered) {
-    if (question.showIf != null && !evaluateShowIf(question.showIf, accepted)) continue
-    visible.push(question)
-    for (const path of addressablePathsFor(question)) {
-      if (Object.hasOwn(answers, path)) accepted[path] = answers[path]
-    }
-  }
-  return visible
-}
-
 export type AnswerValidationError = {
   questionId: string
   message: string
@@ -469,8 +387,13 @@ export type AnswerValidationError = {
 }
 
 export type AnswerValidationResult =
-  | { ok: true; answers: QuestionnaireAnswers }
+  | { ok: true; answers: AnswerMap }
   | { ok: false; errors: AnswerValidationError[] }
+
+/** Drop hidden paths. A visible scalar value passes through that type's prune. */
+export function omitHiddenAnswers(schema: QuestionnaireSchema, answers: AnswerMap): AnswerMap {
+  return omitStoredAnswers(schema, answers)
+}
 
 /**
  * Validate answers against a questionnaire schema for submit.
@@ -478,37 +401,14 @@ export type AnswerValidationResult =
  */
 export function validateQuestionnaireAnswers(
   schema: QuestionnaireSchema,
-  answers: QuestionnaireAnswers,
+  answers: AnswerMap,
 ): AnswerValidationResult {
-  const errors: AnswerValidationError[] = []
-  const allowed = new Set<string>()
-  for (const q of schema.questions) {
-    for (const path of addressablePathsFor(q)) allowed.add(path)
-  }
-  const unknownCount = ownAnswerKeys(answers).filter((key) => !allowed.has(key)).length
-  if (unknownCount > 0) {
-    errors.push({ questionId: '_unknown', message: 'Unknown answer key', count: unknownCount })
-  }
-
-  const visible = visibleQuestions(schema, answers)
-  for (const q of visible) {
-    const raw = answerAt(answers, q.id)
-    if (q.required && isEmptyAnswer(q, raw)) {
-      errors.push({ questionId: q.id, message: 'This question is required' })
-      continue
-    }
-    if (!q.required && isEmptyAnswer(q, raw)) continue
-
-    const fieldSchema = answerSchemaFor(q)
-    const parsed = fieldSchema.safeParse(raw)
-    if (!parsed.success) {
-      errors.push({ questionId: q.id, message: selectedAnswerMessage(parsed.error.issues) })
-    }
-  }
-
-  if (errors.length > 0) return { ok: false, errors }
-  return { ok: true, answers: omitHiddenAnswers(schema, answers) }
+  return validateSubmittedAnswers(schema, answers)
 }
+export { acceptVisibleAnswers } from './questionnaires/acceptVisibleAnswers.js'
+export { visibleAnswersInOrder } from './questionnaires/visibleAnswers.js'
+export { validateCompositeFields, rebaseShowIfPath } from './questionnaires/itemTypes/composite.js'
+export { questionnaireCsvCell } from './questionnaires/plainText.js'
 
 /** Staff display string for a question that is present on the schema. */
 export function formatAnswer(def: Question, answer: unknown): string {

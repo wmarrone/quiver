@@ -127,6 +127,13 @@ describe('evaluatePin', () => {
     expect(evaluatePin(allowInput({ parameterText: 'unset' })).reason).toBe('deployed_unreadable')
     expect(evaluatePin(allowInput({ parameterText: null })).reason).toBe('deployed_unreadable')
     expect(parseDeployedRelease('steady abc v1')).toBeNull()
+    expect(parseDeployedRelease('unset')).toBeNull()
+    expect(parseDeployedRelease('steady not-a-commit')).toBeNull()
+    expect(parseDeployedRelease(fixtureSteadyText())).toMatchObject({
+      state: 'steady',
+      commit: FIXTURE_COMMIT,
+      tag: FIXTURE_TAG,
+    })
   })
 
   it('refuses a task image that is not the described pin before the tag check', () => {

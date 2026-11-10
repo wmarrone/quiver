@@ -21,6 +21,16 @@ data "aws_iam_policy_document" "trust" {
       variable = "token.actions.githubusercontent.com:sub"
       values   = var.sub_claims
     }
+
+    dynamic "condition" {
+      for_each = var.job_workflow_ref == null ? [] : [var.job_workflow_ref]
+
+      content {
+        test     = "StringLike"
+        variable = "token.actions.githubusercontent.com:job_workflow_ref"
+        values   = [condition.value]
+      }
+    }
   }
 }
 

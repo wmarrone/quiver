@@ -7,6 +7,6 @@
     "noEmit": true,
     "types": ["node"]
   },
-  "include": ["src", "census/buildZip3Table.ts"],
+  "include": ["src", "ci", "census/buildZip3Table.ts"],
   "exclude": ["node_modules", "dist"]
 }

@@ -11,6 +11,7 @@
   "exclude": [
     "src/**/*.test.ts",
     "src/**/*.integration.test.ts",
+    "src/testSetup/**",
     "src/pipelineFixture.ts",
     "src/schema-coverage/plannerPrimitiveFields.ts"
   ]

@@ -1,5 +1,6 @@
 import type { ComponentType } from 'react'
 import type { QuestionType } from '@quiver/types'
+import { CompositeControl } from './CompositeFields.js'
 import {
   BooleanControl,
   DateControl,
@@ -19,4 +20,7 @@ export const questionControls: Record<QuestionType, ComponentType<QuestionContro
   scale: ScaleControl,
   date: DateControl,
   boolean: BooleanControl,
+  composite: CompositeControl,
 }
+
+export type { QuestionControlProps }

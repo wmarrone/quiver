@@ -1,9 +1,11 @@
 import { z } from 'zod'
-import { pathForQuestionId, type AnswerPath } from '../answerPath.js'
+import type { AnswerPath } from '../answerPath.js'
 import { isAnswerValueEmpty } from './isAnswerValueEmpty.js'
 import {
+  allowOtherIssues,
   formatSelectAnswer,
   questionBaseSchema,
+  selectAddressablePaths,
   selectOptionCodes,
   selectOptionSchema,
 } from './shared.js'
@@ -29,7 +31,11 @@ export function prune<T>(_def: SingleSelectQuestion, answer: T): T {
 }
 
 export function addressablePaths(def: SingleSelectQuestion): readonly AnswerPath[] {
-  return pathForQuestionId(def.id)
+  return selectAddressablePaths(def.id, def.options)
+}
+
+export function definitionIssues(def: SingleSelectQuestion): string[] {
+  return allowOtherIssues(def.options)
 }
 
 export function formatAnswer(def: SingleSelectQuestion, answer: unknown): string {

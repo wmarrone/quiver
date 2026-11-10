@@ -127,6 +127,8 @@ describe('log redaction (QVR-19-AC45)', () => {
       '20261031-abcd1234',
       'expert-determination.yaml',
       'yyyy-mm-dd',
+      'schema_mismatch',
+      'safe_column_unknown',
     ]) {
       expect(operationalDetail(token)).toBe(token)
     }
