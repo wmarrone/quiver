@@ -21,6 +21,8 @@ export const noahEsCertCoverageInclude = [
   'src/controllers/cdrNoahDeletedController.ts',
   'src/entities/NoahEsGuidTombstone.ts',
   'src/entities/NoahEsActionTombstone.ts',
+  'src/services/noahEs/allowlist.ts',
+  'src/services/noahEs/noahEsTargets.ts',
 ]
 
 export default defineConfig({

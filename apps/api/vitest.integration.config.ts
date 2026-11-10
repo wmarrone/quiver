@@ -13,6 +13,8 @@ const assistantCoverage = process.env.ASSISTANT_COVERAGE === '1'
 const noahEsCertTests = [
   'apps/api/src/services/noahEs/__tests__/noahEsCertFollowup.unit.test.ts',
   'apps/api/src/controllers/__tests__/cdrNoahDeletedController.test.ts',
+  'apps/api/src/__tests__/noahEs/noahEs.targets.test.ts',
+  'apps/api/src/services/noahEs/__tests__/noahEsQvr9Hosts.cert.test.ts',
 ]
 
 const questionnaireIntegrationTest =
