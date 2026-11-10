@@ -8,6 +8,7 @@ import { OrgRelationship } from '../../entities/OrgRelationship'
 import { User } from '../../entities/User'
 import { createAuditContextMiddleware } from '../../middleware/auditContext'
 import { createOrgsRouter } from '../../routes/orgs'
+import { OrgNetworkService } from '../../services/orgNetwork/orgNetworkService'
 import type { Principal } from '../../types/principal'
 import { testPrincipal } from '../testPrincipal'
 import { ORG_TYPE_BY_KEY, RELATIONSHIP_CONTEXT_BY_KEY, roleKeysForUser } from '@quiver/types'
@@ -184,5 +185,37 @@ describeOrSkip('org network API', () => {
     const shownIds = new Set(shown.body.orgs.map((o: { id: number }) => o.id))
     expect(shownIds.has(hub.id)).toBe(true)
     expect(shownIds.has(leaf.id)).toBe(true)
+  })
+
+  it('drops a soft-deleted edge on the same org-network service instance', async () => {
+    const root = await makeOrg(`Cache root ${generateSlug()}`, NETWORK_TYPE)
+    const leaf = await makeOrg(`Cache leaf ${generateSlug()}`, NETWORK_TYPE)
+    const edge = await makeRel(root.id, leaf.id, HOLDING)
+    const service = new OrgNetworkService(AppDataSource)
+    const query = {
+      depth: 1,
+      contextCodes: [HOLDING],
+      contextKeys: ['holding'],
+      perspectiveSlug: root.slug,
+      includeDeactivated: false,
+      hipaaBaOnly: false,
+    }
+    const before = await service.getSubgraph(root.slug, query)
+    expect(before?.relationships.some((r) => r.id === edge.id)).toBe(true)
+    expect(before?.accessByOrgSlug?.[leaf.slug]?.accessLevel).toBe('full')
+
+    edge.deactivatedAt = new Date()
+    await AppDataSource.getRepository(OrgRelationship).save(edge)
+
+    const after = await service.getSubgraph(root.slug, query)
+    expect(after?.relationships.some((r) => r.id === edge.id)).toBe(false)
+    expect(after?.accessByOrgSlug?.[leaf.slug]).toBeUndefined()
+
+    const withHistory = await service.getSubgraph(root.slug, {
+      ...query,
+      includeDeactivated: true,
+    })
+    expect(withHistory?.orgs.some((o) => o.id === leaf.id)).toBe(true)
+    expect(withHistory?.accessByOrgSlug?.[leaf.slug]).toBeUndefined()
   })
 })

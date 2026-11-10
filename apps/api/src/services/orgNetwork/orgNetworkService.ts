@@ -59,11 +59,7 @@ function relationshipMatchesFilters(
 }
 
 export class OrgNetworkService {
-  private readonly accessResolver: CrossOrgAccessResolver
-
-  constructor(private readonly dataSource: DataSource) {
-    this.accessResolver = new CrossOrgAccessResolver(dataSource)
-  }
+  constructor(private readonly dataSource: DataSource) {}
 
   async getWholeNetwork(query: OrgNetworkQuery): Promise<OrgNetworkResponse> {
     const orgRepo = this.dataSource.getRepository(Org)
@@ -207,12 +203,13 @@ export class OrgNetworkService {
       return undefined
     }
 
+    const accessResolver = new CrossOrgAccessResolver(this.dataSource)
     const overlay: Record<string, OrgNetworkAccessEntry> = {}
     for (const target of orgs) {
       if (target.id === perspectiveOrg.id) {
         continue
       }
-      const grants = await this.accessResolver.resolveAccess(perspectiveOrg.id, target.id, {
+      const grants = await accessResolver.resolveAccess(perspectiveOrg.id, target.id, {
         isAdmin: true,
         isPlatformAdmin: false,
       })

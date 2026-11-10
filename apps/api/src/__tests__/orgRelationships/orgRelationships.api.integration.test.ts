@@ -396,6 +396,13 @@ describeOrSkip(
       retired.isHipaaBa = false
       retired.deactivatedAt = null
       await AppDataSource.getRepository(OrgRelationship).save(retired)
+      const outgoing = new OrgRelationship()
+      outgoing.sourceOrgId = practice.id
+      outgoing.targetOrgId = network.id
+      outgoing.context = holdingContext
+      outgoing.isHipaaBa = false
+      outgoing.deactivatedAt = null
+      await AppDataSource.getRepository(OrgRelationship).save(outgoing)
 
       await request(app).delete(`/api/orgs/${practice.slug}`).expect(204)
       const stored = await AppDataSource.getRepository(OrgRelationship).findOneByOrFail({
@@ -406,14 +413,28 @@ describeOrSkip(
       })
       expect(stored.deactivatedAt).not.toBeNull()
       expect(retiredStored.deactivatedAt).not.toBeNull()
+      const outgoingStored = await AppDataSource.getRepository(OrgRelationship).findOneByOrFail({
+        id: outgoing.id,
+      })
+      expect(outgoingStored.deactivatedAt).not.toBeNull()
       const audit = await AppDataSource.getRepository(AuditLog).findOne({
         where: { action: 'ORG_DEACTIVATED', resourceId: practice.id },
         order: { id: 'DESC' },
       })
-      const details = audit?.details as { edgesDeactivated?: Record<string, number> }
-      expect(details.edgesDeactivated?.portfolio).toBe(1)
-      expect(details.edgesDeactivated?.['1']).toBe(1)
+      const details = audit?.details as {
+        edgesDeactivated?: Record<string, number>
+        clinicalSupportServicesWithoutBa?: number
+      }
+      expect(details.edgesDeactivated).toEqual({
+        '0': 1,
+        '1': 1,
+        '2': 0,
+        '6': 0,
+        '7': 1,
+      })
+      expect(details.clinicalSupportServicesWithoutBa).toBe(0)
       expect(JSON.stringify(details)).not.toContain(retired.slug)
+      expect(JSON.stringify(details)).not.toContain(outgoing.slug)
 
       const revived = await request(app)
         .patch(`/api/orgs/${practice.slug}`)
@@ -864,6 +885,80 @@ describeOrSkip(
         where: { slug: created.body.slug as string },
       })
       expect(persisted).not.toBeNull()
+    })
+
+    it('deactivating the only client of a clinical support service leaves the BA edge off', async () => {
+      const p = platformPrincipal(platformUserId, platformOrgId, platformOrgSlug)
+      const app = makeTestApp(() => p)
+      const ss = await makeOrg(`RCM ${generateSlug()}`, supportType)
+      const clinic = await makeOrg(`Clinic ${generateSlug()}`, audType)
+      const other = await makeOrg(`Other ${generateSlug()}`, audType)
+      await enableClinicalOverride(ss.id)
+      const created = await request(app).post('/api/org-relationships').send({
+        sourceOrgId: ss.id,
+        targetOrgId: clinic.id,
+        context: supportServiceContext,
+        isHipaaBa: true,
+      })
+      expect(created.status).toBe(201)
+
+      await request(app).delete(`/api/orgs/${clinic.slug}`).expect(204)
+      const edge = await AppDataSource.getRepository(OrgRelationship).findOneByOrFail({
+        id: created.body.id as number,
+      })
+      expect(edge.deactivatedAt).not.toBeNull()
+      expect(edge.isHipaaBa).toBe(true)
+      const audit = await AppDataSource.getRepository(AuditLog).findOne({
+        where: { action: 'ORG_DEACTIVATED', resourceId: clinic.id },
+        order: { id: 'DESC' },
+      })
+      const details = audit?.details as { clinicalSupportServicesWithoutBa?: number }
+      expect(details.clinicalSupportServicesWithoutBa).toBe(1)
+      expect(JSON.stringify(details)).not.toContain(ss.slug)
+      const scope = await resolveOpsScope(AppDataSource, ss.id)
+      expect(scope?.scopeOrgIds ?? []).not.toContain(clinic.id)
+      const grants = await new CrossOrgAccessResolver(AppDataSource).resolveAccess(
+        ss.id,
+        clinic.id,
+        { isAdmin: true, isPlatformAdmin: false },
+      )
+      expect(grants).toEqual([])
+
+      const keepClinical = await request(app)
+        .put(`/api/orgs/${ss.slug}/feature-access/overrides`)
+        .send({
+          featureOverrides: [
+            {
+              roleKey: 'org_admin',
+              featureKey: 'cdr.clinical-review.read',
+              enabled: true,
+            },
+          ],
+        })
+      expect(keepClinical.status).toBe(400)
+      expect(keepClinical.body.detail).toBe(SUPPORT_SERVICE_CLINICAL_REQUIRES_BA_MESSAGE)
+
+      const nonBa = await request(app).post('/api/org-relationships').send({
+        sourceOrgId: ss.id,
+        targetOrgId: other.id,
+        context: supportServiceContext,
+        isHipaaBa: false,
+      })
+      expect(nonBa.status).toBe(400)
+      expect(nonBa.body.detail).toBe(SUPPORT_SERVICE_CLINICAL_REQUIRES_BA_MESSAGE)
+
+      const ba = await request(app).post('/api/org-relationships').send({
+        sourceOrgId: ss.id,
+        targetOrgId: other.id,
+        context: supportServiceContext,
+        isHipaaBa: true,
+      })
+      expect(ba.status).toBe(201)
+
+      const turnOff = await request(app)
+        .put(`/api/orgs/${ss.slug}/feature-access/overrides`)
+        .send({ featureOverrides: [] })
+      expect(turnOff.status).toBe(204)
     })
   },
 )

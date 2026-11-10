@@ -27,7 +27,9 @@ export class VcpOrgRollupService {
 
     // QVR-116 (PR 70) is still open and is not on this branch. Its rewrite walks
     // collectDownwardPractices, which already skips a deactivated target. This
-    // BFS is the traversal that ships until that pull request lands.
+    // BFS is the traversal that ships until that pull request lands. Whichever
+    // of PR 70 and this change merges second keeps PR 70's file and its callers
+    // unchanged and drops this BFS. No hybrid.
     const relRepo = this.dataSource.getRepository(OrgRelationship)
     const allRels = await relRepo.find({ where: { deactivatedAt: IsNull() }, order: { id: 'ASC' } })
     const hierarchicalRels = allRels.filter((r) => HIERARCHICAL_CONTEXTS.has(r.context))

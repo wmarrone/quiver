@@ -265,7 +265,8 @@ export function OrgOverviewPanel({
           <AlertDialogHeader>
             <AlertDialogTitle>Deactivate this organization?</AlertDialogTitle>
             <AlertDialogDescription>
-              Members may lose access until the organization is reactivated.
+              Members lose access and all of this organization's relationships end. Reactivating it
+              won't bring them back; an operator re-adds each one.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>

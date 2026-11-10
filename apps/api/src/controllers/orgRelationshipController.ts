@@ -21,6 +21,7 @@ import type { Principal } from '../types/principal'
 import { recordAuditEvent } from '../services/audit/recordAuditEvent'
 import { parseBoolQuery } from '../util/requestQuery'
 import { holdingCycleWouldExist } from '../services/orgRelationships/holdingCycle'
+import { lockOrgRows } from '../services/orgRelationships/lockOrgRows'
 import {
   SUPPORT_SERVICE_CLINICAL_REQUIRES_BA_MESSAGE,
   SUPPORT_SERVICE_CONTEXT_CODE,
@@ -39,6 +40,13 @@ const ENT_PRACTICE_TYPE_CODE = ORG_TYPE_BY_KEY.get('ent_practice')!.code
 
 function isPracticeOrgType(typeCode: number): boolean {
   return typeCode === AUD_PRACTICE_TYPE_CODE || typeCode === ENT_PRACTICE_TYPE_CODE
+}
+
+class OrgEndpointUnavailableError extends Error {
+  constructor() {
+    super('sourceOrgId and targetOrgId must refer to existing organizations.')
+    this.name = 'OrgEndpointUnavailableError'
+  }
 }
 
 /** Which unique index MySQL reported on duplicate key (1062), when present in the message. */
@@ -301,8 +309,34 @@ export function createOrgRelationshipController(dataSource: DataSource): {
         metadata: parsed.value.metadata ?? null,
       })
       try {
-        await relRepo.save(rel)
+        await dataSource.transaction(async (manager) => {
+          const locked = await lockOrgRows(manager, [
+            parsed.value.sourceOrgId,
+            parsed.value.targetOrgId,
+          ])
+          const lockedSrc = locked.find((o) => o.id === parsed.value.sourceOrgId)
+          const lockedTgt = locked.find((o) => o.id === parsed.value.targetOrgId)
+          if (
+            lockedSrc == null ||
+            lockedTgt == null ||
+            lockedSrc.deactivatedAt != null ||
+            lockedTgt.deactivatedAt != null
+          ) {
+            throw new OrgEndpointUnavailableError()
+          }
+          await manager.getRepository(OrgRelationship).save(rel)
+        })
       } catch (e) {
+        if (e instanceof OrgEndpointUnavailableError) {
+          sendProblem(
+            res,
+            400,
+            PROBLEM_TYPES.badRequest,
+            'Invalid reference',
+            'sourceOrgId and targetOrgId must refer to existing organizations.',
+          )
+          return
+        }
         if (isMysqlDuplicateKeyError(e)) {
           const idx = mysqlDuplicateOrgRelIndex(e)
           if (idx === 'owner_active_target') {

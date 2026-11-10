@@ -1,48 +1,78 @@
-import { In, IsNull, type EntityManager } from 'typeorm'
-import { RELATIONSHIP_CONTEXT_BY_CODE } from '@quiver/types'
+import type { EntityManager } from 'typeorm'
 import { Org } from '../../entities/Org'
 import { OrgRelationship } from '../../entities/OrgRelationship'
+import {
+  SUPPORT_SERVICE_CONTEXT_CODE,
+  SUPPORT_SERVICE_ORG_TYPE_CODE,
+  loadActiveOutgoingSupportServiceEdges,
+  orgHasEnabledClinicalFeatures,
+} from '../featureAccess/supportServiceClinicalBa'
 import { pruneGroupMembershipsReachedThrough } from '../operational/groupMembershipCascade'
+import {
+  addEdgeDeactivationCount,
+  emptyEdgeDeactivationCounts,
+  type EdgeDeactivationCounts,
+} from './edgeDeactivationCounts'
 
-const NAMED_CONTEXT_KEYS = ['portfolio', 'holding', 'support_service', 'stakeholder'] as const
-
-export type EdgeDeactivationCounts = Record<string, number>
-
-function emptyEdgeCounts(): EdgeDeactivationCounts {
-  return {
-    portfolio: 0,
-    holding: 0,
-    support_service: 0,
-    stakeholder: 0,
-  }
+export type IncidentEdgeDeactivation = {
+  edgesDeactivated: EdgeDeactivationCounts
+  clinicalSupportServicesWithoutBa: number
 }
 
-/** Soft-delete every active edge that touches `orgId`. Counts only; no edge payload. */
+/**
+ * Soft-delete every active edge that touches `orgId`.
+ * One predicate update, not an id list read earlier. Counts only; no edge payload.
+ */
 export async function deactivateIncidentEdges(
   manager: EntityManager,
   orgId: number,
-): Promise<EdgeDeactivationCounts> {
-  const rows = await manager.getRepository(OrgRelationship).find({
-    where: [
-      { sourceOrgId: orgId, deactivatedAt: IsNull() },
-      { targetOrgId: orgId, deactivatedAt: IsNull() },
-    ],
-    select: ['id', 'context'],
-  })
-  const counts = emptyEdgeCounts()
-  for (const row of rows) {
-    const key = RELATIONSHIP_CONTEXT_BY_CODE.get(row.context)?.key ?? String(row.context)
-    counts[key] = (counts[key] ?? 0) + 1
+): Promise<IncidentEdgeDeactivation> {
+  const deactivatedAt = new Date()
+  await manager
+    .createQueryBuilder()
+    .update(OrgRelationship)
+    .set({ deactivatedAt })
+    .where('deactivated_at IS NULL')
+    .andWhere('(source_org_id = :orgId OR target_org_id = :orgId)', { orgId })
+    .execute()
+
+  const stamped = await manager
+    .getRepository(OrgRelationship)
+    .createQueryBuilder('r')
+    .where('r.deactivatedAt = :deactivatedAt', { deactivatedAt })
+    .andWhere('(r.sourceOrgId = :orgId OR r.targetOrgId = :orgId)', { orgId })
+    .getMany()
+
+  const edgesDeactivated = emptyEdgeDeactivationCounts()
+  for (const row of stamped) {
+    addEdgeDeactivationCount(edgesDeactivated, row.context)
   }
-  if (rows.length > 0) {
-    await manager
-      .getRepository(OrgRelationship)
-      .update({ id: In(rows.map((row) => row.id)) }, { deactivatedAt: new Date() })
+
+  const supportSourceIds = new Set(
+    stamped
+      .filter((row) => row.context === SUPPORT_SERVICE_CONTEXT_CODE)
+      .map((row) => row.sourceOrgId),
+  )
+  let clinicalSupportServicesWithoutBa = 0
+  for (const sourceId of supportSourceIds) {
+    const source = await manager.getRepository(Org).findOne({ where: { id: sourceId } })
+    if (
+      source == null ||
+      source.deactivatedAt != null ||
+      source.type !== SUPPORT_SERVICE_ORG_TYPE_CODE
+    ) {
+      continue
+    }
+    if (!(await orgHasEnabledClinicalFeatures(manager, source.id, source.type))) {
+      continue
+    }
+    const remaining = await loadActiveOutgoingSupportServiceEdges(manager, source.id)
+    if (!remaining.some((edge) => edge.isHipaaBa)) {
+      clinicalSupportServicesWithoutBa += 1
+    }
   }
-  for (const key of NAMED_CONTEXT_KEYS) {
-    counts[key] = counts[key] ?? 0
-  }
-  return counts
+
+  return { edgesDeactivated, clinicalSupportServicesWithoutBa }
 }
 
 /**
@@ -56,10 +86,11 @@ export async function runOrgDeactivation(
   removedUnits: number
   removedLocations: number
   edgesDeactivated: EdgeDeactivationCounts
+  clinicalSupportServicesWithoutBa: number
 }> {
   org.deactivatedAt = new Date()
   await manager.getRepository(Org).save(org)
   const pruned = await pruneGroupMembershipsReachedThrough(manager, org.id, { includeSelf: false })
-  const edgesDeactivated = await deactivateIncidentEdges(manager, org.id)
-  return { ...pruned, edgesDeactivated }
+  const edges = await deactivateIncidentEdges(manager, org.id)
+  return { ...pruned, ...edges }
 }

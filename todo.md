@@ -89,6 +89,7 @@ Diagnosis and IWMS + clinical fix: [plan](.cursor/plans/portfolio_work_surface_d
 - [ ] Unique index covering single-parent portfolio checks (read-then-write race)
 - [ ] Group-unit membership pruning is lossy — reactivating a practice or portfolio edge does not restore pruned composition
 - [ ] `RetireFranchiseAndBuyingGroup.down()` is a no-op (vocabulary retirement is irreversible; confirm with compliance)
+- [ ] Have `holdingCycleWouldExist` accept an `EntityManager`-style source, then move scenario create onto it so that writer does not keep its own holding query
 
 ## Financial dashboards
 

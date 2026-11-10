@@ -1,11 +1,16 @@
 import type { MigrationInterface, QueryRunner } from 'typeorm'
+import {
+  ORG_RELATIONSHIP_EDGE_BACKFILL_ACTOR,
+  emptyEdgeDeactivationCounts,
+} from '../services/orgRelationships/edgeDeactivationCounts'
 
 /**
  * Soft-delete every active org_relationship whose source or target org is
  * already deactivated. Context-free, so retired and unknown codes are included.
  * Counts go to one audit_log row, action ORG_RELATIONSHIP_EDGE_BACKFILL.
- * No edge payloads. down() is a no-op: a revert cannot tell these rows from
- * an operator soft-delete.
+ * edgesDeactivated uses context-code keys. orgsTouched counts deactivated orgs
+ * only. No edge payloads. down() is a no-op: a revert cannot tell these rows
+ * from an operator soft-delete.
  */
 export class SoftDeleteEdgesOfDeactivatedOrgs1745645100126 implements MigrationInterface {
   name = 'SoftDeleteEdgesOfDeactivatedOrgs1745645100126'
@@ -37,11 +42,11 @@ export class SoftDeleteEdgesOfDeactivatedOrgs1745645100126 implements MigrationI
          )`,
     )) as [{ orgsTouched: number | string }]
 
-    const edgesByContext: Record<string, number> = {}
+    const edgesDeactivated = emptyEdgeDeactivationCounts()
     let edgeTotal = 0
     for (const row of countRows) {
       const count = Number(row.cnt)
-      edgesByContext[String(row.context)] = count
+      edgesDeactivated[String(row.context)] = count
       edgeTotal += count
     }
 
@@ -87,8 +92,9 @@ export class SoftDeleteEdgesOfDeactivatedOrgs1745645100126 implements MigrationI
       [
         platform.id,
         JSON.stringify({
-          edgesByContext,
+          edgesDeactivated,
           orgsTouched: Number(orgRow.orgsTouched),
+          systemActor: ORG_RELATIONSHIP_EDGE_BACKFILL_ACTOR,
         }),
       ],
     )

@@ -5,6 +5,10 @@ import { AuditLog } from '../../entities/AuditLog'
 import { Org } from '../../entities/Org'
 import { OrgRelationship } from '../../entities/OrgRelationship'
 import { SoftDeleteEdgesOfDeactivatedOrgs1745645100126 } from '../../migrations/1745645100126-SoftDeleteEdgesOfDeactivatedOrgs'
+import {
+  ORG_RELATIONSHIP_EDGE_BACKFILL_ACTOR,
+  emptyEdgeDeactivationCounts,
+} from '../../services/orgRelationships/edgeDeactivationCounts'
 import { CrossOrgAccessResolver } from '../../services/authz/CrossOrgAccessResolver'
 import { resolveOpsScope } from '../../services/operational/resolveOpsScope'
 
@@ -82,10 +86,29 @@ describeOrSkip(
            AND (s.deactivated_at IS NOT NULL OR t.deactivated_at IS NOT NULL)
          GROUP BY r.context`,
       )) as Array<{ context: number; cnt: number | string }>
-      const expected: Record<string, number> = {}
+      const expected = emptyEdgeDeactivationCounts()
       for (const row of before) {
         expected[String(row.context)] = Number(row.cnt)
       }
+      const touched = (await AppDataSource.query(
+        `SELECT DISTINCT o.id AS id
+         FROM org o
+         WHERE o.deactivated_at IS NOT NULL
+           AND (
+             EXISTS (
+               SELECT 1 FROM org_relationship r
+               WHERE r.deactivated_at IS NULL AND r.source_org_id = o.id
+             )
+             OR EXISTS (
+               SELECT 1 FROM org_relationship r
+               WHERE r.deactivated_at IS NULL AND r.target_org_id = o.id
+             )
+           )`,
+      )) as Array<{ id: number }>
+      const touchedIds = touched.map((row) => Number(row.id))
+      expect(touchedIds).toContain(dead.id)
+      expect(touchedIds).not.toContain(network.id)
+      expect(touchedIds).not.toContain(practice.id)
       expect(expected['0']).toBeGreaterThanOrEqual(1)
       expect(expected['1']).toBeGreaterThanOrEqual(1)
 
@@ -135,11 +158,13 @@ describeOrSkip(
       })
       expect(audits).toHaveLength(1)
       const details = audits[0].details as {
-        edgesByContext: Record<string, number>
+        edgesDeactivated: Record<string, number>
         orgsTouched: number
+        systemActor: string
       }
-      expect(details.edgesByContext).toEqual(expected)
-      expect(details.orgsTouched).toBeGreaterThanOrEqual(1)
+      expect(details.edgesDeactivated).toEqual(expected)
+      expect(details.orgsTouched).toBe(touchedIds.length)
+      expect(details.systemActor).toBe(ORG_RELATIONSHIP_EDGE_BACKFILL_ACTOR)
       expect(JSON.stringify(details)).not.toContain(incoming.slug)
       const auditCount = await AppDataSource.getRepository(AuditLog).count({
         where: { action: 'ORG_RELATIONSHIP_EDGE_BACKFILL' },
