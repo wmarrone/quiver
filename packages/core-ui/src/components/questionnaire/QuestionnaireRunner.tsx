@@ -27,7 +27,9 @@ export function QuestionnaireRunner({
   const [sectionIndex, setSectionIndex] = useState(0)
   const [localErrors, setLocalErrors] = useState<Record<string, string>>({})
   const pendingAnswers = useRef<QuestionnaireAnswers | null>(null)
-  const flushScheduled = useRef(false)
+  if (pendingAnswers.current != null && pendingAnswers.current !== answers) {
+    pendingAnswers.current = null
+  }
 
   const renderState = useMemo(() => normalizeQuestionnaireSchemaForRender(schema), [schema])
   const safeSchema = renderState.status === 'schema' ? renderState.schema : null
@@ -83,15 +85,7 @@ export function QuestionnaireRunner({
     if (value === undefined) delete next[path]
     else next[path] = value
     pendingAnswers.current = next
-    if (!flushScheduled.current) {
-      flushScheduled.current = true
-      queueMicrotask(() => {
-        flushScheduled.current = false
-        const pending = pendingAnswers.current
-        pendingAnswers.current = null
-        if (pending != null) onChange(pending)
-      })
-    }
+    onChange(next)
     if (localErrors[path] != null) {
       setLocalErrors((prev) => {
         const cleared = { ...prev }
