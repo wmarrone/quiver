@@ -250,6 +250,48 @@ resource "aws_cloudwatch_log_group" "work_queue" {
   kms_key_id        = var.log_kms_key_arn
 }
 
+# The event pass logs this from the webhook kick and from catch-up.
+resource "aws_cloudwatch_log_metric_filter" "noah_es_forbidden_breaker_api" {
+  name           = "${var.name_prefix}-noah-es-forbidden-breaker-api"
+  log_group_name = aws_cloudwatch_log_group.api.name
+  pattern        = "\"[noah-es] event fetch forbidden breaker\""
+
+  metric_transformation {
+    name      = "NoahEsForbiddenBreaker"
+    namespace = "Quiver/${var.env}"
+    value     = "1"
+  }
+}
+
+resource "aws_cloudwatch_log_metric_filter" "noah_es_forbidden_breaker_work_queue" {
+  name           = "${var.name_prefix}-noah-es-forbidden-breaker-work-queue"
+  log_group_name = aws_cloudwatch_log_group.work_queue.name
+  pattern        = "\"[noah-es] event fetch forbidden breaker\""
+
+  metric_transformation {
+    name      = "NoahEsForbiddenBreaker"
+    namespace = "Quiver/${var.env}"
+    value     = "1"
+  }
+}
+
+resource "aws_cloudwatch_metric_alarm" "noah_es_forbidden_breaker" {
+  alarm_name          = "${var.name_prefix}-noah-es-forbidden-breaker"
+  alarm_description   = "NOAH ES event fetches returned too many 403s. The log is counts only."
+  namespace           = "Quiver/${var.env}"
+  metric_name         = "NoahEsForbiddenBreaker"
+  statistic           = "Sum"
+  period              = 300
+  evaluation_periods  = 1
+  datapoints_to_alarm = 1
+  threshold           = 1
+  comparison_operator = "GreaterThanOrEqualToThreshold"
+  treat_missing_data  = "notBreaching"
+
+  alarm_actions = [aws_sns_topic.oncall.arn]
+  ok_actions    = [aws_sns_topic.oncall.arn]
+}
+
 # Catch-up emits the unhealthy line from this process. Same metric as the API filter.
 resource "aws_cloudwatch_log_metric_filter" "noah_es_api_deprecated_work_queue" {
   name           = "${var.name_prefix}-noah-es-api-deprecated-work-queue"

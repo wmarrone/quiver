@@ -40,6 +40,13 @@ import {
   noahEsAllowlistedEventHref,
   noahEsPatientChartUrlFromActionHref,
 } from './noahEsEventHref'
+import {
+  emptyNoahEsBreakerTally,
+  noahEsBreakerAvailableAt,
+  noahEsForbiddenBreakerTripped,
+  noteNoahEsEventFetch,
+  type NoahEsBreakerTally,
+} from './noahEsForbiddenBreaker'
 import { loadNoahEsEventPatients, resolveNoahEsActionPatient } from './noahEsEventPatientLookup'
 import { emptyNoahEsHarvestCounts } from './noahEsHarvestLoop'
 import { readNoahEsChartDemographics } from './noahEsPatientDemographics'
@@ -134,6 +141,7 @@ export async function runNoahEsEventPass(deps: {
   const owner: Owner = { holder: deps.holder, runId: run.id }
   const counts: Record<string, number> = {}
   let outcome: 'succeeded' | 'partial' | 'interrupted' | 'failed' = 'succeeded'
+  let breaker = false
   const renewTimer = setInterval(() => {
     void renewOwned(deps, org.id, owner, now()).catch((err: unknown) => {
       console.error('NOAH ES event lease renew failed', err instanceof Error ? err.name : 'error')
@@ -165,6 +173,11 @@ export async function runNoahEsEventPass(deps: {
       if (claimed.length === 0) break
       await renewOwned(deps, org.id, owner, now())
       const stop = await handleBatch(deps, { org, connection, run, owner, events: claimed, counts })
+      if (stop === 'forbidden_breaker') {
+        breaker = true
+        outcome = 'interrupted'
+        break
+      }
       if (stop === 'token_rejected') {
         await returnOwnedToPending(deps.dataSource, connection.id, owner, false)
         outcome = 'partial'
@@ -180,7 +193,7 @@ export async function runNoahEsEventPass(deps: {
     run.finishedAt = now()
     run.errorsSummary = counts
     await deps.dataSource.getRepository(CdrIngestionRun).save(run)
-    return { outcome: run.status, counts }
+    return { outcome: breaker ? 'forbidden_breaker' : run.status, counts }
   } catch (err) {
     if (err instanceof LostOrgIngestLeaseError) {
       await returnOwnedToPending(deps.dataSource, connection.id, owner, false)
@@ -240,7 +253,7 @@ async function handleBatch(
     events: NoahEsEvent[]
     counts: Record<string, number>
   },
-): Promise<'continue' | 'token_rejected' | 'interrupted'> {
+): Promise<'continue' | 'token_rejected' | 'interrupted' | 'forbidden_breaker'> {
   const now = deps.now?.() ?? new Date()
   const ready: Array<{ event: NoahEsEvent; fetchUrl: string; kind: 'patient' | 'action' }> = []
   for (const event of input.events) {
@@ -426,6 +439,7 @@ async function handleBatch(
     list.push(row)
     groups.set(row.fetchUrl, list)
   }
+  let tally = emptyNoahEsBreakerTally()
   for (const [fetchUrl, group] of groups) {
     if (!isAcceptingNewIngest()) return 'interrupted'
     await renewOwned(deps, input.org.id, input.owner, now)
@@ -435,7 +449,17 @@ async function handleBatch(
     for (const row of group) {
       const code = await applyFetch(deps, input, row, fetched)
       if (code === 'token_rejected') return 'token_rejected'
-      bump(input.counts, code)
+      bump(input.counts, code === 'forbidden' ? 'failed' : code)
+      tally = noteNoahEsEventFetch(tally, code === 'forbidden' ? 'forbidden' : 'other')
+      if (noahEsForbiddenBreakerTripped(tally)) {
+        return stopForForbiddenBreaker(
+          deps.dataSource,
+          input.connection.id,
+          input.owner,
+          deps.now?.() ?? new Date(),
+          tally,
+        )
+      }
     }
   }
   return 'continue'
@@ -468,7 +492,7 @@ async function applyFetch(
       'forbidden',
       now,
     )
-    return 'failed'
+    return 'forbidden'
   }
   if (fetched.kind === 'retryable') {
     return retryOwned(
@@ -570,7 +594,7 @@ async function applyFetch(
         'forbidden',
         now,
       )
-      return 'failed'
+      return 'forbidden'
     }
     if (chart.kind !== 'ok') {
       await finishOwned(
@@ -835,6 +859,29 @@ async function claimBatch(
     )
     return manager.getRepository(NoahEsEvent).find({ where: { id: In(idList) } })
   })
+}
+
+async function stopForForbiddenBreaker(
+  dataSource: DataSource,
+  connectionId: number,
+  owner: Owner,
+  now: Date,
+  tally: NoahEsBreakerTally,
+): Promise<'forbidden_breaker'> {
+  await dataSource.query(
+    `UPDATE noah_es_event
+      SET status = 'pending',
+          available_at = ?,
+          heartbeat_at = NULL,
+          claimed_by = NULL,
+          run_id = NULL
+      WHERE connection_id = ? AND status = 'running' AND claimed_by = ? AND run_id = ?`,
+    [noahEsBreakerAvailableAt(now), connectionId, owner.holder, owner.runId],
+  )
+  console.error(
+    `[noah-es] event fetch forbidden breaker counted=${tally.counted} forbidden=${tally.forbidden}`,
+  )
+  return 'forbidden_breaker'
 }
 
 async function returnOwnedToPending(

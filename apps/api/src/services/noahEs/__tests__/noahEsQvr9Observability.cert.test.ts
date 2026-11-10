@@ -56,3 +56,20 @@ describe('NOAH ES webhook drop alarm', () => {
     expect(source).not.toContain('noah_es_webhook_skipped_work_queue')
   })
 })
+
+describe('NOAH ES forbidden breaker alarm', () => {
+  it('filters the API and work-queue logs and alarms within five minutes', () => {
+    const api = block('aws_cloudwatch_log_metric_filter', 'noah_es_forbidden_breaker_api')
+    const workQueue = block(
+      'aws_cloudwatch_log_metric_filter',
+      'noah_es_forbidden_breaker_work_queue',
+    )
+    expect(api).toContain('log_group_name = aws_cloudwatch_log_group.api.name')
+    expect(workQueue).toContain('log_group_name = aws_cloudwatch_log_group.work_queue.name')
+    for (const filter of [api, workQueue]) {
+      expect(filter).toContain('[noah-es] event fetch forbidden breaker')
+      expect(filter).toMatch(/name\s+=\s+"NoahEsForbiddenBreaker"/)
+    }
+    expectOncallAlarm('noah_es_forbidden_breaker', 'NoahEsForbiddenBreaker')
+  })
+})
