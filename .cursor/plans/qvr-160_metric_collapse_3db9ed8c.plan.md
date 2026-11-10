@@ -9,22 +9,22 @@ todos:
     content: "Hydration: adjusted repurchasedCountActual + repurchaseRateMonthlyPercent (F1), pooled decline + annualize (F2), residualRequiredKeys + 'unavailable' (F3), drop unit-mix fallback (D3), private-only ATP (A1); same fields on the live actuals path via shared vcpPlannerDerivedRates; unrounded decline m for the lever; ARCHIMEDES_PULLED_KEYS runtime list; server-owned pulledKeys stripped in unitModelSchema for every client writer and restored on update"
     status: pending
   - id: history
-    content: "KPI history: drop DEFAULT_INPUTS hydration and map the four lever ids to real data (F4); rebuild deliveredUnverified on deliveredLineQuery + netCentsExpr (F5); three new rate rows"
+    content: "KPI history: drop DEFAULT_INPUTS hydration and map the four lever ids to real data, no_data when the scope has no patient source (F4); compute unverified cents inside queryEventMonths on the delivery and return passes and delete deliveredUnverifiedByLocation.ts (F5); existing-seen-rate kind 'ratio'; three new rate rows"
     status: pending
   - id: financial-sql
-    content: "A2: netLineCentsSql at every Invoiced/Upcoming/Billing queue/ledger/CSV/worklist/opportunity-visit site plus grep test; D6: merge close-rate + channel queries and the two repurchase counts"
+    content: "A2: netLineCentsSql at every Invoiced/Upcoming/Billing queue/ledger/CSV/worklist/opportunity-visit site plus grep test; reword the three Collected-vs-Invoiced unpaid-balance copies; D6: merge close-rate + channel queries (org filter in the union, location filter after first-test pick) and the two repurchase counts"
     status: pending
   - id: web
     content: "Web: catalog ATP labels and 'Unavailable from actuals' on the plan dashboard, A3 short label, A2 copy, trend description and help maps"
     status: pending
   - id: rehydrate
-    content: "Re-hydrate: hydration_version migration + entity, PLAN_HYDRATION_VERSION rule, vcpPlanRehydrate (T12 + org scope, per-org breakout + rollup cache, five-class unit rule (only out_of_rollup fails the plan; unbound/target_deactivated/no_actuals skipped and counted), base, pulledKeys, drop old-unit overrides, draft snapshot, re-freeze keeping publishedAt, audit), per-plan failure isolation, nightly precompute hook, ADR-0012 amendment"
+    content: "Re-hydrate: hydration_version migration + entity + sanitize image-schema regen, PLAN_HYDRATION_VERSION rule, one-line ONE_TIME_REHYDRATE_VERSIONS [1, 2] guard, vcpPlanRehydrate (T12 + org scope, per-org breakout + rollup cache, skip orgs whose precompute did not complete, five-class unit rule (only out_of_rollup fails the plan; unbound/target_deactivated/no_actuals skipped and counted), base, pulledKeys, drop old-unit overrides, draft snapshot, re-freeze keeping publishedAt, audit after commit), per-plan failure isolation, nightly precompute hook, ADR-0012 amendment"
     status: pending
   - id: tests
-    content: "Tests: F1 (incl. reversal, both paths), F2, F3 per required-key branch, F4, F5, A1 (incl. pulledKeys preserve), A2, A4/A5, D6 identity, D7 shared-sentence, removed-ids walk + agent fail-closed, re-hydrate (draft + active, publishedAt, idempotent, version bump, failure isolation, refresh still refused)"
+    content: "Tests: F1 (incl. reversal, both paths), F2, F3 per required-key branch, F4 (absent data, not a measured 0), F5 (incl. returned lines), A1 (incl. pulledKeys preserve and clear on rebind), A2 (incl. Billing queue copy pin), A4/A5, D6 identity (incl. location-scoped), D7 shared-sentence, removed-ids walk + agent fail-closed, re-hydrate (draft + active, publishedAt, idempotent, version bump to 2, skipped org, audit after commit, failure isolation, refresh still refused)"
     status: pending
   - id: docs-refold
-    content: Docs + pnpm updocs; re-fold the QVR-117 plan file (six net KPIs, no own version bumps, PLAN_HYDRATION_VERSION 1->2, migrations after 160's, A3 text owned here); draft QVR-111/115 count update for Mark; regenerate baseline last
+    content: Docs + pnpm updocs (syncs the operator-docs copies); re-fold the QVR-117 plan file per the QVR-117 delta note (six net KPIs, no own version bumps, PLAN_HYDRATION_VERSION 1->2, migrations after 160's, A3 text owned here); draft the QVR-117 delta comment and the QVR-111/115 count update for Mark; regenerate baseline last
     status: pending
 isProject: false
 ---
@@ -35,22 +35,43 @@ isProject: false
 
 - **Status:** Planning the Build. Labels are `human:plan` and `human:dev`, assigned to Mark. Related to QVR-111, QVR-115 and QVR-117.
 - **Source of truth:** the card description as of 2026-11-10 12:06 PM CT ("Final requirements"). No research brief exists; the card is the spec.
-- **Branch:** PR 70, `feature/qvr-111-kpi-history-table`, tip `43770fae`. QVR-117 is still plan-only (Reviewing Build Plan), so none of its code is on the branch.
-- **Rulings made in this planning session (Mark, 2026-11-10):**
-  - **A4/A5:** add all three rates (opportunistic close rate, testing no-show rate, testing cancel rate) and keep every existing count.
-  - **Existing plans:** full re-hydrate. That covers the unit model and any open draft. It rewrites the published revision's frozen months from the new model and drops scenario overrides of `repurchaseRate`, `declineRate`/`declineIsAnnual` and `existingSeenRate`.
-  - **Re-hydrate horizon and scope (plan R2):** T12 and the plan org's full scope for every plan. This is recorded in the ADR-0012 amendment and on the audit row, and accepted because no plan holds real data.
-  - **Existing seen rate in history (plan R2):** the lever's unit, annualized (×12 for one month), with no clamp in history. The catalog text says it is annualized.
+- **Branch:** PR 70, `feature/qvr-111-kpi-history-table`. This revision answers the combined plan review R1 (Linear comment b1db6757) at head `7caf0e61`. The application code is unchanged since `43770fae`, the requirements R1 head. QVR-117 is still plan-only (Reviewing Build Plan), so none of its code is on the branch.
+- **Mark's rulings, recorded on the card (2026-11-10):**
+  - **(a) Re-hydrate horizon and scope:** T12 and the plan org's full scope, for the one-time re-hydrate only (comment 4309f9ab, ruled 1:55 PM CT). This is recorded in the ADR-0012 amendment and on the audit row, and accepted because no plan holds real data. The version guard in section 6 keeps it from applying to any later bump.
+  - **(b) Existing seen rate in history:** the lever's unit, annualized (×12 for one month), with no clamp in history. The Planner keeps its 0–24 clamp (comment 4309f9ab, ruled 2:37 PM CT). The catalog text says it is annualized.
+  - **(c) A4/A5:** add all three rates (opportunistic close rate, testing no-show rate, testing cancel rate) and keep every existing count (comment b792ce4e, ruled 3:28 PM CT).
+  - **(d) Existing plans:** full re-hydrate. That covers the unit model and any open draft. It rewrites the published revision's frozen months from the new model and drops scenario overrides of `repurchaseRate`, `declineRate`/`declineIsAnnual` and `existingSeenRate` (comment b792ce4e).
+  - **(e) A2 reach:** pre-tax everywhere except Collected and the source-record views (comment b792ce4e).
+  - **B1 / BH160P-1:** "Keep the one-line version 1–2 guard, drop the test" (comment ed1dc1a2, ruled 3:55 PM CT). There are no real plans being tracked.
+- **Standing rule (Mark):** KPI history never shows a Planner demo default. A value is measured, or it is `no_data`.
 - **Agent limits:** no card moves. Nothing in this plan was run against live data.
+
+## Combined review R1 response index (comment b1db6757)
+
+- **B1 / BH160P-1 (one-time exception):** section 6, "One-time guard". It is one constant and one check, with no version-3 test (comment ed1dc1a2).
+- **BH160P-2 (F5 returns):** section 3, F5, plus returned-line tests.
+- **B2 / BH160P-3 (rulings):** closed on the card. The rulings above cite their comments.
+- **BH160P-4 / Bob F1 (`'residual'` kind):** section 3, "Existing seen rate pools as a ratio".
+- **BH160P-5 / F4 test (a):** section 3, F4 "No source data", plus the F4 tests.
+- **BH160P-6 (Collected vs Invoiced copy):** section 4, "Unpaid-balance copy", plus a `catalog.test.ts` pin.
+- **BH160P-7 (D6 location filter):** section 4, D6, plus the location-scoped identity test.
+- **BH160P-8 / Bob F3 (sanitize image schema):** section 6, "Migration". The migration number is unchanged.
+- **BH160P-9 / Bob F6 (removed-id sites):** section 1, "Every site that names a removed id".
+- **BH160P-10 (audit and skipped orgs):** section 6, "Audit after the commit" and "Skip orgs whose precompute did not complete".
+- **BH160P-11 (rebind):** section 2, "Clear on rebind".
+- **Bob F7 (QVR-117 delta):** "QVR-117 delta note" under Sequencing.
+- **Bob F8 (precondition owner):** Sequencing, "Precondition".
 
 ## Plan R2: review response index (Bob, Send back)
 
+The R2–R4 indexes answer Bob's in-session reviews from before the plan was posted. Those reviews are not card comments.
+
 - **B1 (F1 numerator):** section 2, F1, uses `adjusted.repurchasedCount`.
 - **B2 (live actuals path):** section 2, "Live actuals path".
-- **B3 (re-hydrate):** section 6. Horizon and scope are ruled above. It also covers the `publishedAt` preservation, the `PLAN_HYDRATION_VERSION` rule, per-plan failure isolation, and the org types reached.
+- **B3 (re-hydrate):** section 6. Horizon and scope are ruled above (ruling a). It also covers the `publishedAt` preservation, the `PLAN_HYDRATION_VERSION` rule, per-plan failure isolation, and the org types reached.
 - **S4 (`pulledKeys` and the strict schema):** section 2, "Plan units carry provenance", and section 5, A1.
 - **S5 (F3 input list):** section 2, F3.
-- **S6 (existing seen rate unit and clamp):** ruled above; section 3, F4.
+- **S6 (existing seen rate unit and clamp):** ruled above (ruling b); section 3, F4.
 - **S7 (agent surfaces fail closed):** the Tests section, under Removed ids.
 - **Nits:** the migration entity and timestamp are in section 6. The QVR-111 cut line is under Sequencing.
 
@@ -83,7 +104,11 @@ flowchart LR
   - `DEFINITION_VERSION` 2→3 ([packages/definitions/src/version.ts](packages/definitions/src/version.ts));
   - `PLANNER_SNAPSHOT_COMPUTATION_VERSION` 3→4 (`vcpPlannerMetricSnapshot.ts:32`);
   - `KPI_HISTORY_COMPUTATION_VERSION` 1→2 ([apps/api/src/services/kpiHistory/kpiHistoryVersions.ts](apps/api/src/services/kpiHistory/kpiHistoryVersions.ts)).
-- Every later commit, from 160 or 117, regenerates `baselines/definition-hashes.json` at version 3 instead of bumping. This is safe because the hash check compares only against the in-tree baseline (`definitionHashCheck.ts:1-7`). **Precondition:** no shared environment deploys PR 70 between commits. If one does, bump again.
+- Every later commit, from 160 or 117, regenerates `baselines/definition-hashes.json` at version 3 instead of bumping. This is safe because the hash check compares only against the in-tree baseline (`definitionHashCheck.ts:1-7`).
+- **Precondition: no shared environment deploys PR 70 between commits.**
+  - **Owner:** Mark, who controls deploys.
+  - **Check:** the test deploy accepts only `master` (its OIDC trust is pinned to `refs/heads/master`, `deploy-test.yml:11`), and production deploys only from release tags. So the branch can't reach a shared environment by the normal paths. At Review & Merge, Mark confirms that PR 70 was never deployed by hand from the branch, and that the branch's last computation commit is the baseline regeneration.
+  - If either is false, the builder bumps `DEFINITION_VERSION` and both computation versions once more before merge.
 - **Re-fold the 117 plan file** ([.cursor/plans/qvr-117_adjustment_mapping_ed0a43aa.plan.md](.cursor/plans/qvr-117_adjustment_mapping_ed0a43aa.plan.md)) once:
   - line 123: six net KPIs (`vcp.revenue-dollars` is gone), with the identity still checked in cents at line 445;
   - line 124: drop the `financial.net-delivered` rewrite, because 160 owns it under A3;
@@ -91,6 +116,11 @@ flowchart LR
   - line 126: the pin holds nine entries after D1, and 117 still empties it;
   - add a step that bumps `PLAN_HYDRATION_VERSION` 1→2. 117 changes the net ATP and fee actuals that hydration reads (section 6 rule);
   - number 117's migrations after 160's `hydration_version` migration.
+- **QVR-117 delta note.** QVR-117's plan already cleared its R2 review, so these changes go back to its reviewers as a check of the delta only. The builder drafts this as a QVR-117 comment for Mark's OK and does not post it:
+  - **Removed from 117:** its own version bumps (160 makes them); the `financial.net-delivered` rewrite (160 owns A3); `vcp.revenue-dollars` as a net KPI (D1 deletes it), so 117 has six net KPIs, not seven.
+  - **Changed in 117:** the `pendingLanguage` pin starts at nine entries, not ten. The Delivered net path is `queryEventMonths`, which now also returns the unverified subtotal (F5). Invoiced and the other A2 surfaces already read through `netLineCentsSql`.
+  - **Added to 117:** one `PLAN_HYDRATION_VERSION` bump 1→2, because 117 changes the net ATP and fee actuals that hydration reads. That causes a second one-time re-hydrate and re-freeze, which the ADR-0012 amendment and the version guard (versions 1 and 2) already cover. 117's migrations are numbered after 160's.
+  - **Unchanged in 117:** the adjustment mapping, its rules, and the cents identity check (117 plan line 445).
 - **If QVR-111 has to merge before the rest:** the cut is F4 and F5 only. That includes what they read: the F1 field `repurchasedCountActual` on both actuals paths, `repurchaseRateMonthlyPercent`, the unclamped count-path helper, the `KPI_HISTORY_COMPUTATION_VERSION` move, and the `DEFINITION_VERSION` move, because the F1 field changes `vcp.repurchase-rate-monthly`'s fields and inputs. Everything else (F1–F3 hydration, D, A, the re-hydrate) follows on PR 70 under the same shared versions.
 
 ## 1. Catalog and definitions (`packages/definitions`)
@@ -111,6 +141,16 @@ flowchart LR
 - **D6 `rule.new-patient-membership`** (`rulesCatalog.ts:195-210`):
   - Delete the entry and drop it from the inputs of `datapoint.new-patient` (`datapointsCatalog.ts:41`) and `vcp.new-patients` (`kpisCatalog.ts:496-497`; rewrite its "same count" sentence).
   - Also update `surfaces.ts:14`, the provisional pin at `catalog.test.ts:139`, and `RULE_CARRIERS` at `catalog.test.ts:421`.
+
+**Every site that names a removed id.** This list comes from a grep of the branch for the four ids, outside the generated docs. The builder handles each site in step 1, so the walk test confirms the list instead of finding it.
+- **Catalog source:** delete the D1 entry at `kpisCatalog.ts:86` and the D2 entry at `:532`. Remove the D6 input at `kpisCatalog.ts:497` and at `datapointsCatalog.ts:41`. In `rulesCatalog.ts`, delete the D5 entry at `:55` and the D6 entry at `:196`, and drop D5 from `rule.countable-invoice`'s inputs at `:77`.
+- **Surfaces:** `surfaces.ts:6,89` (D5), `:14` (D6), `:37` (D1) and `:66` (D2).
+- **Hash check:** move the D5 anchor at `definitionFingerprint.ts:120` and the `FLAGGED_SCOPE_TESTS` row at `definitionHashCheck.ts:12` to `rule.countable-invoice`. `definitionHashCheck.test.ts:76,93` uses the D5 id as its flagged fixture, so it switches to `rule.countable-invoice`. `baselines/definition-hashes.json` drops the four ids when it is regenerated last.
+- **History groups and evaluator:** `kpiHistoryGroups.ts:51` (D1 in `KPI_HISTORY_OMITTED`) and `:89` (D2); `evaluateMonthlyKpiKinds.ts:37`; `evaluateMonthlyKpis.ts:80`.
+- **Tests:** `kpiHistoryGroups.test.ts:22-24` (it keeps the empty `KPI_HISTORY_OMITTED` assertion); `kpiHistory.test.ts:90`; `catalog.test.ts:139,158,181,204,245,331,399,421`.
+- **Web:** `archimedesTrends.ts:124` and `KpiHistoryViews.tsx:110`, per D2.
+- **Re-owned fields:** the completeness field-ownership check (every response field has exactly one owning entry) must pass after `revenueActual` moves to `vcp.revenue-cents` and `newPatientChannelMonthlySeries` moves to `vcp.new-patients`. `definitionHelp.test.tsx` must pass with the re-owned help text.
+- **Docs:** `docs/metric-definitions.md` is generated. `docs/vcp-planner-data-and-attribution.md` and `docs/financial-month-to-date-architecture.md` are edited by hand (section 7). `pnpm updocs` then syncs their copies under `apps/api/content/operator-docs/`, so those copies are never edited by hand.
 
 **Kept entries, changed:**
 - **F1 `vcp.repurchase-rate-monthly`:**
@@ -194,6 +234,7 @@ These changes are in [apps/api/src/services/archimedes/hydrateFromPlannerActuals
   - **Restore on update.** `patchUnit` (`vcpPlanService.ts:970-982`) and the draft-revision unit writes copy the stored `unit.model.pulledKeys` onto the incoming model.
     - New units and plan default models get none, so they read as unknown.
     - Only create-from-breakout, refresh and the re-hydrate set it.
+  - **Clear on rebind.** When `patchUnit` changes a unit's binding (`targetOrgId`, `locationId`, `operatingUnitId` or `unattributed`, `vcpPlanService.ts:995-1000`) to a value that differs from the stored one, it drops `pulledKeys` instead of restoring it. The old keys describe the old binding, so the unit reads as unknown until the next refresh or re-hydrate. The same rule applies to draft-revision unit writes that change the binding.
   - A missing `pulledKeys` (older plans, calculator plans, hand-created units) means **unknown**, not "not pulled".
 
 ## 3. KPI history (F4, F5, A2, A4/A5)
@@ -204,10 +245,21 @@ These changes are in [apps/api/src/services/archimedes/hydrateFromPlannerActuals
     - `vcp.avail-new` → `newPatientPrivateCountActual`;
     - `vcp.tpa-new` → `newPatientTpaCountActual`;
     - `vcp.repurchase-rate-monthly` → `repurchaseRateMonthlyPercent(actuals)`;
-    - `vcp.existing-seen-rate` → `existingSeenRateCountPath(actuals, 1)`, annualized and unclamped (Mark, plan R2), so a stored value is never capped.
+    - `vcp.existing-seen-rate` → `existingSeenRateCountPath(actuals, 1)`, annualized and unclamped (ruling b), so a stored value is never capped.
   - A null becomes `no_data` through the existing `blank` path. None of the four goes into `KPI_HISTORY_OMITTED`.
-- **F5** (`apps/api/src/services/metrics/deliveredUnverifiedByLocation.ts`): rebuild it on `deliveredLineQuery` with the active-line and countable-invoice gates (`deliveredQuery.ts:37-45`), `netCentsExpr` (`:165-167`), and the unverified branch, grouped by location.
-- **A2:** `invoicedCents` in history follows the shared helper (section 4). The `KPI_HISTORY_COMPUTATION_VERSION` bump covers it and F5.
+  - **No source data means `no_data`, not 0.** The writer stores a zero-filled row for every location even when it has no source data (`writeMonthlyKpiHistory.ts:186-198`). So the four ids can't read a stored 0 as a measurement on their own:
+    - `vcp.repurchase-rate-monthly` and `vcp.existing-seen-rate` are already null when the pooled active database is 0.
+    - `vcp.avail-new` and `vcp.tpa-new` are null when the pooled scope has no patient source: the active database is 0 **and** the booked private and TPA counts are both 0. One named function, `hasPatientSource(actuals)`, decides this for both ids.
+    - A month with active patients and no new patients is a measured 0.
+  - No path in `fromActuals` reads `DEFAULT_INPUTS` or any Planner default, so KPI history never shows a demo value.
+- **Existing seen rate pools as a ratio.** After F4 it is the count path, so `kpiHistoryGroups.ts:101` becomes `'ratio'` with the `RATIO` note, and `evaluateMonthlyKpiKinds.ts:49` becomes `'ratio'`. Nothing else uses the residual kind, so remove `'residual'` from `KpiPoolingKind` (`kpiHistoryGroups.ts:18`) and `EvaluatorKpiKind` (`evaluateMonthlyKpiKinds.ts:1`), and remove the `RESIDUAL` constant (`kpiHistoryGroups.ts:31`). Hydration's calibration method `'residual'` (`hydrateFromPlannerActuals.ts:223`) is a different type and stays.
+- **F5: one query for Delivered and its unverified part.** The live unverified subtotal sums delivery rows and return rows (`deliveredCard.ts:38-44`, combined at `:71-79`). History's Delivered already includes returns (`deliveredEvents.ts:124-134`), and the definition says unverified is included in Delivered (`kpisCatalog.ts:794`). History matches by computing both in the same query:
+  - `queryEventMonths` (`deliveredEvents.ts:73-104`) adds `COALESCE(SUM(CASE WHEN ${deliveredUnverifiedBranchSql()} THEN ${cents} ELSE 0 END), 0) AS unverifiedCents`, as `deliveredCard.ts:44` does. `cents` is `netCentsExpr()` on the delivery pass and `returnDollarExpr()` on the return pass, so the delivery-date, return-date, location and gate rules are the ones Delivered uses.
+  - `DeliveredMonthRow` (`deliveredEvents.ts:26-34`) gains `unverifiedCents`, and `addRows` sums it.
+  - The history writer adds `row.unverifiedCents` to `deliveredUnverifiedCents` in the `for (const row of delivered)` loop that already adds `row.netCents` to `deliveredCents` (`writeMonthlyKpiHistory.ts`).
+  - Delete `apps/api/src/services/metrics/deliveredUnverifiedByLocation.ts`. `kpiHistoryFinancial.ts` drops its import (`:5`), its call (`:90-95`), its loop (`:109-111`), and the `deliveredUnverifiedCents` field from `KpiMonthMoney`.
+  - The planner callers of `queryDeliveredByLocationMonth` ignore the new field, so their output doesn't change.
+- **A2:** `invoicedCents` in history follows the shared helper (section 4). The `KPI_HISTORY_COMPUTATION_VERSION` bump covers it, F4 and F5.
 - **A4/A5:**
   - The assembler adds `opportunisticCloseRateActual = percent2(adjusted.opportunisticOppClosedCount, p.opportunisticOppCount)` next to `vcpPlannerAssemble.ts:168`.
   - It also adds `testApptNoShowRateActual` and `testApptCancelRateActual`, each `percent2(..., testApptScheduledCount)`.
@@ -221,10 +273,13 @@ These changes are in [apps/api/src/services/archimedes/hydrateFromPlannerActuals
   - `deliveredEvents.ts:178` switches from its inlined copy to the helper.
   - Collected is unchanged. The clinical-review invoice views and the fee-mapping admin (`cdrFeeMappingService.ts:52-53,118-119`) stay gross, because they display source records.
   - Add a grep test that fails if `total_amount_cents` appears as a money sum under `services/financial` or `services/metrics` outside the helper. Allowlist the invoice-header writer and the `>= 0` eligibility filter.
+- **Unpaid-balance copy.** After A2, Invoiced is before tax and Collected includes tax, so a fully paid taxed sale shows Collected above Invoiced. Three places tell users that an outstanding balance shows up as "collected versus invoiced": the Billing queue definition (`kpisCatalog.ts:917`), `FinancialKpiHelp.tsx:114` and the comment at `financialBillingQueue.ts:24`. Each says instead that a completed sale with an unpaid balance is not in the billing queue. It still counts in Invoiced (before tax) and is unpaid in Collected (which includes tax), so the gap between Invoiced and Collected is not the unpaid balance. `catalog.test.ts` pins the new Billing queue `plainLanguage`.
 - **D6 merge** (no number changes):
   - Fold close rate and the booked channel into one statement per path. `sqlWindowNewPatientsCtes` (`vcpPlannerNewPatientChannelActuals.ts:114-153`) returns the denominator, closed, the TPA/private counts and the crossover counts, grouped by location, year and month. JS sums the window totals.
-  - That replaces `queryCloseRateCounts`/`ByLocation` (`vcpPlannerCloseRateActuals.ts:119-181`) and the two channel queries (`:188-237`, `:303-408`). Both union branches keep the `visit.org_id IN (?)` bind and the optional `location_id IN (?)` (the nonclinical scope).
-  - Compute the two repurchase counts in one scan of `rpt_org_monthly_cohort_member`: the distinct count without the `test_date` filter, and `COUNT(*)` with it.
+  - That replaces `queryCloseRateCounts`/`ByLocation` (`vcpPlannerCloseRateActuals.ts:119-181`) and the two channel queries (`:188-237`, `:303-408`).
+  - **Where each filter runs.** The union of hearing-test events keeps only the org filter, `visit.org_id IN (?)` (`vcpHearingTestEvents.ts:39`). The optional location filter runs after each patient's first test is picked, on the attributed location, as it does today (`vcpPlannerCloseRateActuals.ts:69,89-95`; `vcpPlannerNewPatientChannelActuals.ts:115,149-152`). It never moves into the union. Otherwise a patient whose first test was at a location the user wasn't granted would count as new at a later, granted location.
+  - Compute the two repurchase counts in one scan of `rpt_org_monthly_cohort_member`: the distinct count without the `test_date` filter, and `COUNT(*)` with it. The scan keeps the org, cohort-type, month and location filters from `vcpPlannerRepurchaseRateActuals.ts:75-83`.
+  - `vcpLocationAttributionReconciliation.test.ts` stays green.
   - The cohort new-patient count stays its own materialized source (plan decision 3).
 
 ## 5. Web
@@ -249,15 +304,24 @@ These changes are in [apps/api/src/services/archimedes/hydrateFromPlannerActuals
 - **Migration:** `apps/api/src/migrations/1745645100124-VcpPlanHydrationVersion.ts` adds `vcp_plan.hydration_version smallint unsigned NOT NULL DEFAULT 0`. It is numbered after the branch's latest, `1745645100123`; 117's re-fold numbers its migrations after it.
   - The `VcpPlan` entity (`apps/api/src/entities/VcpPlan.ts`) gains `hydrationVersion`.
   - The column is internal, so the plan response types don't change.
+  - **Sanitize image schema.** `vcp_plan` is a safe table, so the new column breaks the image-schema check until it is regenerated. Run `pnpm --filter @quiver/sanitize generate:image-schema` and commit the two files it writes, `infra/ops/sanitize/image-safe-columns.json` and `image-migrations.json` (`generateImageSchema.ts:76-77`, `docs/dev/sanitized-data.md:5`). The column is not an id, slug or foreign key, so `classification-map.yaml`, its version, and the signed `expert-determination.yaml` do not change.
   - Code constant `PLAN_HYDRATION_VERSION = 1`. Create-from-breakout and refresh stamp it.
 - **Version rule.** Any change to hydration's output bumps `PLAN_HYDRATION_VERSION`, and the job selects `hydration_version < PLAN_HYDRATION_VERSION`. A test environment that re-hydrates at an intermediate commit is therefore re-hydrated again when 117 bumps it to 2 (see Sequencing). Plans are never stranded at 1.
+- **One-time guard (ruling B1, comment ed1dc1a2).** The ADR-0012 exception covers versions 1 and 2 only, and the code says so in one line: `const ONE_TIME_REHYDRATE_VERSIONS = [1, 2]`. The job's entry point returns early, with one log line `[precompute] rehydrate skipped version=<n> reason=outside_one_time_exception`, when `PLAN_HYDRATION_VERSION` is not in that list.
+  - So the re-freeze of active and closed plans runs only at versions 1 and 2.
+  - T12 and full-org scope (ruling a) run only at versions 1 and 2. Plans store no creator grant, so a later bump can't re-hydrate even drafts safely without its own scope decision.
+  - A later version that needs plans re-hydrated adds its own ADR amendment and its own ruling. Until then, users refresh drafts through the HTTP refresh, which uses their own grant.
+  - No version-3 test (comment ed1dc1a2).
 - **Service:** new [apps/api/src/services/vcp/vcpPlanRehydrate.ts](apps/api/src/services/vcp/vcpPlanRehydrate.ts), outside the 2,100-line `vcpPlanService.ts`. It reuses `refreshUnitModelBase` and `breakoutNodeIdForUnit` (exported).
   - **Scope:** every planner-kind plan that is not deactivated and has `hydration_version < PLAN_HYDRATION_VERSION`, in any status and on any org type. `getBreakout` resolves the plan org's rollup. Calculator plans are skipped.
-  - **Horizon and scope (Mark, plan R2):** `getBreakout(plan.orgId, 'T12', null, ...)`, which is T12 with the plan org's full, unrestricted scope.
+  - **Horizon and scope (ruling a, comment 4309f9ab):** `getBreakout(plan.orgId, 'T12', null, ...)`, which is T12 with the plan org's full, unrestricted scope. It applies under the one-time guard only.
     - Plans don't store the creator's horizon or granted locations (`vcpPlanService.ts:1585-1590`, `:1738-1741`). A T3 plan gets T12 inputs, and a `practice:` or `ou:` unit can pool locations its creator wasn't granted.
     - This is accepted because no plan holds real data, and it is stated in the ADR amendment.
     - The audit row records `horizon: 'T12'` and `scope: 'org'`.
   - **One breakout per org per run.** Results are cached in a `Map<orgId, breakout>` for the run, so several plans on one org share a single read.
+  - **Skip orgs whose precompute did not complete.** Precompute can skip an org because its lock is held or its lease was lost (`precomputeVcpPlanner.ts:269,332`). Reading that org's breakout would fall back to live CDR outside the heavy-work lease.
+    - `PrecomputeOrgResult` (`precomputeVcpPlanner.ts:66-73`) gains `completed: boolean`. It is false on both skip paths and on a dry run.
+    - The job receives the set of completed org ids. A plan is skipped when its org, or any practice org in its cached rollup, did not complete. A skipped plan writes nothing, is not stamped, is counted in `skipped`, and is retried the next night. This is not a failure.
   - **Classify every active unit before writing.** `getBreakout(focus, 'T12', null)` uses the plan org as home with no operator grant (`vcpPlannerBreakoutService.ts:122-134`). A rollup smaller than at creation returns `nodes: []` or leaves out nodes. Examples are a revoked relationship, or a plan built under operator access.
     - The job also resolves `rollupService.resolvePracticeOrgs(plan.orgId, plan.orgId)` once per org (cached with the breakout). It uses that to tell a shrunken rollup apart from units that legitimately have no node.
     - Each unit falls into exactly one class:
@@ -284,32 +348,37 @@ These changes are in [apps/api/src/services/archimedes/hydrateFromPlannerActuals
   - For `active` and `closed` plans, it projects and rewrites the published revision's frozen months through `writeFrozenSeries` (`vcpPlanService.ts:1765`) with no `fromMonth`, after deactivating that revision's existing rows.
     - `writeFrozenSeries` gains `opts.preservePublishedAt`. The re-freeze passes it so `rev.publishedAt` (`:1798`) keeps the original publication date. The re-freeze time goes on the audit row.
   - It stamps `hydration_version` in the same transaction as the unit, draft and frozen writes.
-  - It emits `appendAuditEvent` with a system actor and new action `VCP_PLAN_REHYDRATED` (`apps/api/src/audit/vcpAuditActions.ts`). `details` is `{ planSlug, fromStatus, unitsUpdated, unitsSkipped, frozenMonthsRewritten, hydrationVersion, horizon, scope }`.
+  - **Audit after the commit.** `appendAuditEvent` takes the DataSource, not the transaction (`AuditLogWriter.ts:172-188`), and the VCP controllers already write audit rows after the service returns (`vcpPlanController.ts:360,612`). The job does the same:
+    - after the plan's transaction commits, it writes one `VCP_PLAN_REHYDRATED` row (new action in `apps/api/src/audit/vcpAuditActions.ts`) with `actorUserId: null` and `actorOrgId` = the plan org;
+    - `details` is `{ planSlug, fromStatus, unitsUpdated, unitsSkipped, frozenMonthsRewritten, hydrationVersion, horizon, scope, refrozenAt }`;
+    - a rolled-back plan writes no audit row;
+    - a failed audit write can't undo the committed plan. It logs one line `[precompute] rehydrate audit-failed plan=<slug> error=<class>` and is counted in `auditFailed`, so it isn't lost quietly.
   - It never passes through `assertWorkingWritable`. The HTTP refusal at `vcpPlanService.ts:1305-1308` stays.
 - **Failure isolation.** Each plan runs in its own try/catch and transaction. A failure:
   - rolls back that plan only and leaves it unstamped, so the next night retries it;
   - logs one line `[precompute] rehydrate failed plan=<slug> error=<class>`, with no message body or data.
 
-  The job returns counts (`rehydrated`, `failed`, `skipped`) that `printResult` prints. It never throws to `main()`, so it can't trip the `process.exit(1)` paths in `run.ts:169-171`.
+  The job returns counts (`rehydrated`, `failed`, `skipped`, `auditFailed`) that `printResult` prints. It never throws to `main()`, so it can't trip the `process.exit(1)` paths in `run.ts:169-171`.
 - **Hook:** the scheduled run in `apps/api/src/jobs/precompute/run.ts`, after `precomputeAllOrgs` (`:62`), so snapshots are fresh and there's no live CDR fallback. It is not in the manual run or the work-queue handler. It is idempotent through `hydration_version`.
 - **ADR:** add `## Amendment (QVR-160, 2026-11-10)` to [docs/adr/0012-vcp-monthly-drivers-and-freeze.md](docs/adr/0012-vcp-monthly-drivers-and-freeze.md). It records:
-  - a system-actor re-hydrate and re-freeze at each `PLAN_HYDRATION_VERSION`, covering 160's 1 and 117's 2, both shipping in this release;
+  - a system-actor re-hydrate and re-freeze at `PLAN_HYDRATION_VERSION` 1 (160) and 2 (117), both shipping in this release, and only those, enforced in code by `ONE_TIME_REHYDRATE_VERSIONS`;
   - T12 and the org's full scope, with the original `publishedAt` kept;
   - the justification: no activated plan holds real data.
 
-  The freeze rule and the refresh refusal stand afterward. A later bump needs its own amendment.
+  The freeze rule and the refresh refusal stand afterward. A later bump needs its own amendment and a change to the guard.
 
 ## 7. Docs and cards
 
-- Generated: `pnpm --filter @quiver/definitions` doc render, then `pnpm updocs`.
+- Generated: the `pnpm --filter @quiver/definitions` doc render.
 - Prose:
   - `docs/vcp-planner-data-and-attribution.md` (`:35`, `:453-461`, `:973-981`);
   - `docs/financial-month-to-date-architecture.md` (`:37,76,131,139-157,271,407,427,437`);
   - `docs/financial-month-to-date-operations.md` (`:9,21,25`);
   - `docs/kpi-history-architecture.md:35` and `docs/kpi-history-operations.md:15` (counts, new rows, F4 sourcing).
-- Linear (draft for Mark's OK, not posted by the builder): the QVR-111 and QVR-115 counts (58 rows, 38/20).
+- After the prose edits and the generated render, run `pnpm updocs`. It syncs the operator-docs copies under `apps/api/content/operator-docs/`, which are never edited by hand.
+- Linear (drafts for Mark's OK, not posted by the builder): the QVR-111 and QVR-115 counts (58 rows, 38/20), and the QVR-117 delta note from Sequencing.
 
-## Tests (each fails on `43770fae`)
+## Tests (each fails on `7caf0e61`, whose application code matches `43770fae`)
 
 - **F1:**
   - A worked example with active DB 1,000 × 3 months and 12 repurchases gives `repurchaseRate` 0.4.
@@ -332,14 +401,21 @@ These changes are in [apps/api/src/services/archimedes/hydrateFromPlannerActuals
   - A missing count path gives `'unavailable'`, and never `'count'` with value 1.
   - `existingSeenRateCountPath` returns 30 for seen = 250 and active DB = 100 at months = 1, while hydration clamps the same input to 24.
 - **F4:** unit tests on `evaluateMonthlyKpis`, plus an extension of `kpiHistory.test.ts`:
-  - (a) An all-zero source month: none of the four ids equals a `DEFAULT_INPUTS` value or 1. Each is a measured 0 or `no_data`.
+  - (a) **Absent data.** Seed an org with locations but no source data: no patients, appointments, visits or invoices. Run the writer, so the zero-filled rows exist, then read the month. Each of the four ids is `no_data`. None is 0, 1, or any `DEFAULT_INPUTS` value. Today's code returns the demo defaults, so this fails on `7caf0e61`.
   - (b) A seeded month: each of the four ids matches a written-down expected value.
-- **F5:** an integration test with rows placed mid-month. Each is excluded: a draft invoice, a canceled invoice, a deactivated invoice, a deactivated line, and tax. The month total equals `deliveredCard`'s unverified subtotal.
+  - (c) A measured 0: active patients and no new patients that month. `vcp.avail-new` and `vcp.tpa-new` are 0, not `no_data`.
+- **Existing seen rate kind:** the lockstep test in `kpiHistory.test.ts:60-67` already keeps the two maps equal. Add an explicit assertion that `vcp.existing-seen-rate` is `'ratio'` in `KPI_HISTORY_GROUPS`, with the `RATIO` note. Today both maps say `'residual'`, so this fails on `7caf0e61`.
+- **F5:** an integration test with rows placed mid-month. Each is excluded: a draft invoice, a canceled invoice, a deactivated invoice, a deactivated line, and tax. The month total equals `deliveredCard`'s unverified subtotal. Two return cases are added:
+  - an unverified line delivered and returned in the same month nets out in both history and the live card;
+  - an unverified line delivered in one month and returned in a later month shows its return in the later month, and history equals the live card in both months.
 - **A2:**
   - A taxed line (11,000 total, 1,000 tax) shows Invoiced, Upcoming, Billing queue and the ledger and CSV at 10,000. Collected still includes tax.
   - `revenueParity.test.ts:178` uses the helper.
   - The `catalog.test.ts:328` title is reworded.
+  - `catalog.test.ts` pins the reworded Billing queue `plainLanguage`, so the "collected versus invoiced" wording can't come back.
 - **D6:** an integration identity test reusing `planner-civil-date.test.ts` helpers (extract `seedAppointmentType` and widen it to `'private'`). The fixtures are TPA-mapped, private-mapped, unmapped, and audiogram-only. Per location and month: close denominator = cohort = booked TPA + private, and `repurchaseOppCount` = `repurchaseRateOppCount`.
+  - **Location-scoped case.** A patient's first test is at location A and a later test is at location B. With the scope limited to B, the patient is not new at B in the merged query, in close rate, or in the booked channel, and the identity still holds. With the scope limited to A, the patient is new at A. D6 is a merge with no number change, so this case is a regression guard: today's code passes it, and the merged query fails it if the location filter moves into the union.
+  - The merged repurchase scan, run with a location scope, returns the same two counts as the two queries it replaces.
 - **D7:** the shared-sentence test.
 - **Removed ids:**
   - A walk of `apps/`, `packages/` and `docs/` finds each removed id and old label only in `removedDefinitionIds.ts` and the generated docs.
@@ -353,7 +429,8 @@ These changes are in [apps/api/src/services/archimedes/hydrateFromPlannerActuals
     - `patchUnit` with a model that omits `pulledKeys` keeps the stored value, and a client-sent value is ignored;
     - a strict-schema request carrying `pulledKeys` returns 200, not 400;
     - plan create (`defaultModel` and `initialUnit.model`), plan patch `defaultModel`, and unit create, each sent with a forged `pulledKeys: ['atp']`, store no `pulledKeys`;
-    - an unknown key in `pulledKeys` returns 400.
+    - an unknown key in `pulledKeys` returns 400;
+    - `patchUnit` that changes `locationId` (and, separately, `targetOrgId`) clears the stored `pulledKeys`, while a patch with the same binding keeps them.
   - The label pins in `definitions.smoke.test.tsx` and `calculator.smoke.test.tsx:481` are updated.
 - **A4/A5:** assembler and evaluator cases for the three rates, including a zero denominator giving `no_data`. Update the completeness probe (`completeness.test.ts:85`).
 - **Re-hydrate:** use the `vcpPlanService` fixtures with a mocked `getBreakout`, one draft plan, and one active plan with a draft open. After the job:
@@ -361,7 +438,7 @@ These changes are in [apps/api/src/services/archimedes/hydrateFromPlannerActuals
   - the draft `working_snapshot` is updated;
   - the old-unit overrides are gone;
   - the frozen months are rewritten;
-  - `hydration_version` is 1 and the audit row exists;
+  - `hydration_version` is 1, and the audit row exists with `actorUserId: null` and `actorOrgId` = the plan org;
   - the published revision's `publishedAt` is unchanged;
   - a second run is a no-op;
   - raising `PLAN_HYDRATION_VERSION` to 2 in the test re-hydrates both again;
@@ -371,6 +448,9 @@ These changes are in [apps/api/src/services/archimedes/hydrateFromPlannerActuals
   - a unit bound to a deactivated location is skipped (`targetDeactivated: 1`), and the plan is stamped;
   - a unit bound to an active, in-rollup location whose node was pruned is skipped (`noActuals: 1`), and the plan is stamped;
   - two plans on one org call `getBreakout` once.
+  - a plan whose org is missing from the completed-org set is skipped, unchanged and unstamped, and `getBreakout` is not called for it;
+  - a plan whose transaction rolls back writes no audit row;
+  - an audit write that throws after the commit leaves the plan stamped, logs the `audit-failed` line, and counts `auditFailed: 1`;
   - HTTP refresh on the active plan is still refused.
 
 ## Build order
@@ -380,7 +460,7 @@ These changes are in [apps/api/src/services/archimedes/hydrateFromPlannerActuals
 3. KPI history (F4, F5, new rows). Run the kpiHistory unit tests and `tests/integration/kpiHistory`.
 4. A2 helper sites and the D6 consolidation. Run `tests/integration/financial` and `tests/integration/vcp`.
 5. Web. Run the `apps/web` tests.
-6. Re-hydrate migration, service, hook, and ADR amendment.
+6. Re-hydrate migration, sanitize image-schema regeneration, service, hook, and ADR amendment.
 7. Docs, `pnpm updocs`, the 117 plan re-fold, and the baseline regenerated last.
 
 Run `pnpm typecheck` and `pnpm lint` after each step.
@@ -392,12 +472,14 @@ Run `pnpm typecheck` and `pnpm lint` after each step.
 3. **D6:** the cohort count is not merged with close rate. Merging would change numbers in three edge cases: stale cohort rows on the live path, a cross-time-zone first test, and a null `visit_anchor_date`. The rule is still retired per the card, and the identity test covers the four required fixture types.
 4. **KPI history null state:** the four lever ids and the new rates use the existing `no_data` reason. No new `kpiNullReason` is added.
 5. **Re-hydrate trigger:** the nightly scheduled precompute, gated by `hydration_version < PLAN_HYDRATION_VERSION`, with per-plan failure isolation and no new Terraform or manual task (R0).
-6. **Existing seen rate in history** (Mark, plan R2): annualized visits per active patient (the count path with months = 1), unclamped in history. The Planner lever keeps its 0–24 clamp.
-7. **Re-hydrate horizon and scope** (Mark, plan R2): T12 and the org's full scope. Accepted because no plan holds real data, and recorded in the ADR amendment and on each audit row.
+6. **Existing seen rate in history** (ruling b, comment 4309f9ab): annualized visits per active patient (the count path with months = 1), unclamped in history, and pooled as a ratio. The Planner lever keeps its 0–24 clamp.
+7. **Re-hydrate horizon and scope** (ruling a, comment 4309f9ab): T12 and the org's full scope, at versions 1 and 2 only. Accepted because no plan holds real data, and recorded in the ADR amendment and on each audit row.
 8. **`pulledKeys` is server-owned.** `unitModelSchema` accepts the field, validates it against `ARCHIMEDES_PULLED_KEYS`, and strips it for every client writer. Updates restore the stored value. A missing value means unknown.
 9. **Re-hydrate completeness.** Only `out_of_rollup` units block the stamp. That is the case where the rollup has shrunk since the plan was built, and stamping would hide stale bases.
    - Unbound, deactivated-target and no-actuals units are skipped and counted on the audit row, matching what the HTTP refresh does.
    - A blocked plan retries nightly, with one log line per plan per run, until an operator acts.
+10. **"No source data" in history** (LeBron's pick in comment b1db6757): `vcp.avail-new` and `vcp.tpa-new` are `no_data` when the pooled scope has no active database and no booked new patients. A month with active patients and no new patients is a measured 0. The two rate ids are already null on a zero active database. None of the four ever shows a Planner default.
+11. **One-time exception in code** (ruling B1, comment ed1dc1a2): `ONE_TIME_REHYDRATE_VERSIONS = [1, 2]` gates the whole job, including the re-freeze of active and closed plans and the full-org scope. There is no version-3 test.
 
 ## Done-bar mapping
 
@@ -406,5 +488,5 @@ Run `pnpm typecheck` and `pnpm lint` after each step.
 3. **api-client:** the new `VcpPlannerActualsResponse` fields and `VcpPlanUnitModel.pulledKeys` flow through `@quiver/types`. They are API-only apart from history and definitions.
 4. **UI:** the ATP labels and "Unavailable from actuals", the A3 short label, the A2 copy, the trend description, and the new history rows.
 5. **Docs:** the generated docs with removed ids, the prose docs listed above, the ADR-0012 amendment, and `pnpm updocs`.
-6. **Audit:** `VCP_PLAN_REHYDRATED` with a system actor. No PHI is read or written by any change here.
-7. **Tests:** the Tests section, including the denial-style negative cases: no default in history, an unpulled ATP, `'unavailable'` calibration, and refresh still refused.
+6. **Audit:** `VCP_PLAN_REHYDRATED`, written after each plan's commit with `actorUserId: null` and the plan org. `details` holds the slug and counts only. No PHI is read or written by any change here.
+7. **Tests:** the Tests section, including the denial-style negative cases: no default in history on absent data, an unpulled ATP, cleared provenance on rebind, `'unavailable'` calibration, a location-scoped first test outside the grant, a skipped org, and refresh still refused.
