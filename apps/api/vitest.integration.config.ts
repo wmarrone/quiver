@@ -46,7 +46,9 @@ const assistantTests = [
   'apps/api/src/services/cognito/__tests__/CognitoAccessTokenVerifier.test.ts',
 ]
 
-const noahEsCertCoveragePaths = noahEsCertCoverageInclude.map((file) => path.join('apps/api', file))
+const noahEsCertCoveragePaths = noahEsCertCoverageInclude.map((file) =>
+  ['apps/api', file].join('/'),
+)
 
 /** Per-file 90% branches for certification files only. Assistant files stay on the coverage script. */
 const noahEsCertThresholds = Object.fromEntries(
