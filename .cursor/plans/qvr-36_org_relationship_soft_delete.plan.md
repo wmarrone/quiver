@@ -24,7 +24,7 @@ isProject: false
 
 This file is the build plan for the QVR-36 card. It is the only copy.
 
-Card: QVR-36. Parent QVR-34. The card's requirements are the source for this change. Every line reference below was rechecked on `feat/agent-operable-quiver` at `95098283a08b53c59c8e082a0fffc1b62c0e0966`, including the uncommitted QVR-36 diff on that commit.
+Card: QVR-36. Parent QVR-34. The card's requirements are the source for this change. Every line reference below was rechecked on `feat/agent-operable-quiver` at `f2b47672f8e58aebb396460d37a1a22f0725c5a7`. The T1 last-BA start at line 868 and the holding-cycle follow-up at `todo.md` line 92 hold at that commit.
 
 Invariant: no active `org_relationship` may have a deactivated source or target, and no reader may grant access by walking through a deactivated org. Active-edge BA and stakeholder PHI rules stay as they are. `ORG_DEACTIVATED` and the backfill audit record edge counts only.
 
@@ -146,7 +146,7 @@ Add `runOrgDeactivation(manager, org)` in `apps/api/src/services/orgRelationship
 
 1. Set `org.deactivatedAt` and save on the transaction manager.
 2. `pruneGroupMembershipsReachedThrough(manager, org.id, { includeSelf: false })`.
-3. Soft-delete active edges with `source_org_id = org.id OR target_org_id = org.id`, every context code. Count by context first, then update. Same predicate as the backfill migration. There is no BA refuse step.
+3. Soft-delete active edges with `source_org_id = org.id OR target_org_id = org.id`, every context code. Update, then count. Same predicate as the backfill migration. There is no BA refuse step.
 
 `deactivate` calls it inside the existing `dataSource.transaction` and does not catch errors inside the callback. Audit stays after commit, as it does today. `details` become `{ slug, removedUnits, removedLocations, edgesDeactivated, clinicalSupportServicesWithoutBa }`. `edgesDeactivated` keys are context codes as decimal strings. Codes `0`, `2`, `6`, and `7` are always present, zeros included. Any other code is present only when its count is greater than zero. The edge update is one predicate `UPDATE`, not an id list. No edge id, slug, metadata, or `isHipaaBa`.
 
