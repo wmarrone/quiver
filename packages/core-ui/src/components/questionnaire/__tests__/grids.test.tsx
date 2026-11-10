@@ -1,7 +1,9 @@
+import { useState } from 'react'
 import { fireEvent, render, screen } from '@testing-library/react'
-import { questionnaireSchema, type Question } from '@quiver/types'
+import { questionnaireSchema, type Question, type QuestionnaireAnswers } from '@quiver/types'
 import { describe, expect, it, vi } from 'vitest'
 import { QuestionField } from '../QuestionField.js'
+import { QuestionnaireRunner } from '../QuestionnaireRunner.js'
 
 const section = { id: 'main', title: 'Main', order: 0 }
 
@@ -140,5 +142,43 @@ describe('rating grids', () => {
     render(<QuestionField question={labeled} value={undefined} onChange={vi.fn()} />)
     expect(screen.queryByRole('slider')).not.toBeInTheDocument()
     expect(screen.getAllByRole('radio')).toHaveLength(7)
+  })
+
+  it('hides the rows and drops their answers when skip is checked', async () => {
+    const schema = schemaFor([
+      {
+        id: 'symptoms',
+        type: 'scale_grid',
+        prompt: 'Symptoms',
+        required: true,
+        sectionId: 'main',
+        order: 0,
+        skip: { enabled: true, prompt: 'None of these apply' },
+        rows: [
+          { id: 'hearing', prompt: 'Hearing', scaleDefinitionId: 'likert' },
+          { id: 'tinnitus', prompt: 'Tinnitus', scaleDefinitionId: 'likert' },
+        ],
+      },
+    ])
+    function Harness() {
+      const [answers, setAnswers] = useState<QuestionnaireAnswers>({ 'symptoms.hearing': 3 })
+      return (
+        <>
+          <QuestionnaireRunner
+            schema={schema}
+            answers={answers}
+            onChange={setAnswers}
+            onSubmit={() => undefined}
+          />
+          <pre data-testid="answers">{JSON.stringify(answers)}</pre>
+        </>
+      )
+    }
+    render(<Harness />)
+    expect(screen.getByRole('radiogroup', { name: 'Hearing' })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('checkbox', { name: 'None of these apply' }))
+    expect(await screen.findByRole('checkbox', { name: 'None of these apply' })).toBeChecked()
+    expect(screen.queryByRole('radiogroup', { name: 'Hearing' })).not.toBeInTheDocument()
+    expect(screen.getByTestId('answers')).toHaveTextContent('{"symptoms.skip":true}')
   })
 })

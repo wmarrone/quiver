@@ -1,8 +1,9 @@
-import { useMemo, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import {
   acceptVisibleAnswers,
   normalizeQuestionnaireSchemaForRender,
   validateQuestionnaireAnswers,
+  type QuestionnaireAnswers,
 } from '@quiver/types'
 import { Button } from '@quiver/core-ui/components/ui/button'
 import { FieldGroup, FieldLegend, FieldSet } from '@quiver/core-ui/components/ui/field'
@@ -25,6 +26,8 @@ export function QuestionnaireRunner({
 }: QuestionnaireRunnerProps) {
   const [sectionIndex, setSectionIndex] = useState(0)
   const [localErrors, setLocalErrors] = useState<Record<string, string>>({})
+  const pendingAnswers = useRef<QuestionnaireAnswers | null>(null)
+  const flushScheduled = useRef(false)
 
   const renderState = useMemo(() => normalizeQuestionnaireSchemaForRender(schema), [schema])
   const safeSchema = renderState.status === 'schema' ? renderState.schema : null
@@ -75,10 +78,20 @@ export function QuestionnaireRunner({
   }
 
   function updateAnswer(path: string, value: unknown) {
-    const next = { ...answers }
+    const base = pendingAnswers.current ?? answers
+    const next = { ...base }
     if (value === undefined) delete next[path]
     else next[path] = value
-    onChange(next)
+    pendingAnswers.current = next
+    if (!flushScheduled.current) {
+      flushScheduled.current = true
+      queueMicrotask(() => {
+        flushScheduled.current = false
+        const pending = pendingAnswers.current
+        pendingAnswers.current = null
+        if (pending != null) onChange(pending)
+      })
+    }
     if (localErrors[path] != null) {
       setLocalErrors((prev) => {
         const cleared = { ...prev }
