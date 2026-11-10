@@ -6,7 +6,9 @@ import * as dateType from './date.js'
 import * as freeTextType from './freeText.js'
 import * as multiSelectType from './multiSelect.js'
 import * as numericType from './numeric.js'
+import * as rowGridType from './rowGrid.js'
 import * as scaleType from './scale.js'
+import * as scaleGridType from './scaleGrid.js'
 import * as singleSelectType from './singleSelect.js'
 import type { ShowIfRule } from './shared.js'
 
@@ -18,6 +20,8 @@ export const scaleQuestionSchema = scaleType.definitionSchema
 export const dateQuestionSchema = dateType.definitionSchema
 export const booleanQuestionSchema = booleanType.definitionSchema
 export const compositeQuestionSchema = compositeType.definitionSchema
+export const scaleGridQuestionSchema = scaleGridType.definitionSchema
+export const rowGridQuestionSchema = rowGridType.definitionSchema
 
 export type ShowIfAttachment = { rule: ShowIfRule; attachedPath: AnswerPath }
 
@@ -78,6 +82,8 @@ export const itemTypeRegistry = {
   date: bind(dateType),
   boolean: bind(booleanType),
   composite: bind(compositeType),
+  scale_grid: bind(scaleGridType),
+  row_grid: bind(rowGridType),
 } as const
 
 type RegisteredQuestion = { type: keyof typeof itemTypeRegistry }

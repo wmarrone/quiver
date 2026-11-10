@@ -171,6 +171,7 @@ export function QuestionnaireRunner({
               errors={errors}
               error={errors[q.id]}
               readOnly={readOnly}
+              scaleDefinitions={safeSchema.scaleDefinitions}
             />
           ))}
         </FieldGroup>

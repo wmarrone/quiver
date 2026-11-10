@@ -1,0 +1,144 @@
+import { fireEvent, render, screen } from '@testing-library/react'
+import { questionnaireSchema, type Question } from '@quiver/types'
+import { describe, expect, it, vi } from 'vitest'
+import { QuestionField } from '../QuestionField.js'
+
+const section = { id: 'main', title: 'Main', order: 0 }
+
+function labels(min: number, max: number): Record<string, string> {
+  const out: Record<string, string> = {}
+  for (let value = min; value <= max; value += 1) out[String(value)] = `Point ${value}`
+  return out
+}
+
+const likert = { id: 'likert', min: 1, max: 7, step: 1, pointLabels: labels(1, 7) }
+
+function schemaFor(questions: unknown[]) {
+  return questionnaireSchema.parse({
+    schemaVersion: 1,
+    sections: [section],
+    questions,
+    scaleDefinitions: [likert],
+  })
+}
+
+describe('rating grids', () => {
+  it('shows every point label for the current scale row in a column', () => {
+    const schema = schemaFor([
+      {
+        id: 'symptoms',
+        type: 'scale_grid',
+        prompt: 'Symptoms',
+        required: true,
+        sectionId: 'main',
+        order: 0,
+        rows: [
+          { id: 'hearing', prompt: 'Hearing', scaleDefinitionId: 'likert' },
+          { id: 'tinnitus', prompt: 'Tinnitus', scaleDefinitionId: 'likert' },
+        ],
+      },
+    ])
+    const question = schema.questions[0]
+    if (question == null) throw new Error('missing question')
+    render(
+      <QuestionField
+        question={question}
+        value={undefined}
+        onChange={vi.fn()}
+        onAnswer={vi.fn()}
+        scaleDefinitions={schema.scaleDefinitions}
+      />,
+    )
+    for (let point = 1; point <= 7; point += 1) {
+      expect(screen.getByText(`Point ${point}`)).toBeInTheDocument()
+    }
+    expect(screen.queryByText('Tinnitus')).not.toBeInTheDocument()
+    const root = document.querySelector('[data-grid]')
+    expect(root?.className).toContain('flex-col')
+    expect(root?.className).toContain('w-full')
+    expect(root?.className).not.toContain('flex-row')
+    expect(screen.getByRole('radiogroup', { name: 'Hearing' })).toBeInTheDocument()
+    expect(screen.getByRole('radio', { name: /Hearing Point 1/ })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Next row' }))
+    expect(screen.getByRole('radiogroup', { name: 'Tinnitus' })).toBeInTheDocument()
+    expect(screen.queryByRole('radiogroup', { name: 'Hearing' })).not.toBeInTheDocument()
+  })
+
+  it('names a row-grid textbox with the row prompt and the column prompt', () => {
+    const schema = schemaFor([
+      {
+        id: 'conditions',
+        type: 'row_grid',
+        prompt: 'Conditions',
+        required: true,
+        sectionId: 'main',
+        order: 0,
+        rows: [{ id: 'tinnitus', prompt: 'Tinnitus' }],
+        columns: [
+          {
+            id: 'details',
+            type: 'free_text',
+            prompt: 'Details',
+            required: true,
+            multiline: false,
+          },
+        ],
+      },
+    ])
+    const question = schema.questions[0] as Question
+    render(
+      <QuestionField
+        question={question}
+        value={undefined}
+        onChange={vi.fn()}
+        onAnswer={vi.fn()}
+        answers={{}}
+      />,
+    )
+    expect(screen.getByRole('textbox', { name: /Tinnitus/ })).toHaveAccessibleName(/Details/)
+  })
+
+  it('renders a slider when a scale has no point labels and radios when it does', () => {
+    const slider = questionnaireSchema.parse({
+      schemaVersion: 1,
+      sections: [section],
+      questions: [
+        {
+          id: 'mood',
+          type: 'scale',
+          prompt: 'Mood',
+          required: true,
+          sectionId: 'main',
+          order: 0,
+          min: 1,
+          max: 5,
+          step: 1,
+        },
+      ],
+    }).questions[0] as Question
+    const { unmount } = render(<QuestionField question={slider} value={3} onChange={vi.fn()} />)
+    expect(screen.getByRole('slider')).toBeInTheDocument()
+    unmount()
+    const labeled = questionnaireSchema.parse({
+      schemaVersion: 1,
+      sections: [section],
+      questions: [
+        {
+          id: 'mood',
+          type: 'scale',
+          prompt: 'Mood',
+          required: true,
+          sectionId: 'main',
+          order: 0,
+          min: 1,
+          max: 7,
+          step: 1,
+          pointLabels: labels(1, 7),
+        },
+      ],
+    }).questions[0] as Question
+    render(<QuestionField question={labeled} value={undefined} onChange={vi.fn()} />)
+    expect(screen.queryByRole('slider')).not.toBeInTheDocument()
+    expect(screen.getAllByRole('radio')).toHaveLength(7)
+  })
+})

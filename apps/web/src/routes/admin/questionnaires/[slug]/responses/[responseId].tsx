@@ -81,7 +81,11 @@ export default function AdminQuestionnaireResponseDetailRoute() {
               <TableBody>
                 {orderedQuestions.length > 0
                   ? orderedQuestions.flatMap((q) =>
-                      staffAnswerRows(q, response.answers).map((row) => (
+                      staffAnswerRows(
+                        q,
+                        response.answers,
+                        questionnaire?.schema?.scaleDefinitions,
+                      ).map((row) => (
                         <TableRow key={row.key}>
                           <TableCell>
                             <span className="font-medium">{row.prompt}</span>

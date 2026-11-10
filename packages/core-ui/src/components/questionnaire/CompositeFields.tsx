@@ -12,6 +12,7 @@ export type CompositeFieldsProps = {
   readOnly?: boolean
   errors?: Record<string, string>
   prefix?: string
+  namePrefix?: string
 }
 
 export function CompositeFields({
@@ -22,6 +23,7 @@ export function CompositeFields({
   readOnly,
   errors,
   prefix,
+  namePrefix,
 }: CompositeFieldsProps) {
   const root = prefix ?? question.id
   const prior: QuestionnaireAnswers = { ...accepted }
@@ -47,11 +49,15 @@ export function CompositeFields({
           <div key={path} className="flex flex-col gap-2">
             {group ? (
               <div>
-                <span id={labelId}>{sub.prompt}</span>
+                <span id={labelId}>
+                  {namePrefix != null ? <span className="sr-only">{namePrefix} </span> : null}
+                  {sub.prompt}
+                </span>
                 {sub.required ? <span aria-hidden="true"> *</span> : null}
               </div>
             ) : (
               <Label htmlFor={controlId}>
+                {namePrefix != null ? <span className="sr-only">{namePrefix} </span> : null}
                 {sub.prompt}
                 {sub.required ? ' *' : ''}
               </Label>
