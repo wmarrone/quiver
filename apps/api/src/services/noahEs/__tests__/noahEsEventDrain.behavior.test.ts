@@ -21,7 +21,7 @@ import {
 import { normalizeEvent } from '../NoahEsWebhookService'
 import * as patientLookup from '../noahEsEventPatientLookup'
 import { emptyNoahEsHarvestCounts } from '../noahEsHarvestLoop'
-import { writeNoahEsAction } from '../noahEsActionWrite'
+import * as actionWrite from '../noahEsActionWrite'
 import * as actionProject from '../../../cdr/adapters/noahEs/noahEsActionProject'
 
 vi.mock('../../cdr/orgIngestLease', async () => {
@@ -434,7 +434,7 @@ describe('NOAH ES event drain', () => {
         return result
       },
     }
-    const written = await writeNoahEsAction({
+    const written = await actionWrite.writeNoahEsAction({
       dataSource: dataSource as unknown as DataSource,
       org: Object.assign(new Org(), { id: 4 }),
       run: Object.assign(new CdrIngestionRun(), { id: 'run-1' }),
@@ -464,7 +464,7 @@ describe('NOAH ES event drain', () => {
         return fn(manager)
       },
     }
-    const written = await writeNoahEsAction({
+    const written = await actionWrite.writeNoahEsAction({
       dataSource: dataSource as unknown as DataSource,
       org: Object.assign(new Org(), { id: 4 }),
       run: Object.assign(new CdrIngestionRun(), { id: 'run-1' }),
@@ -581,6 +581,37 @@ describe('NOAH ES event drain', () => {
     expect(pass.updates).not.toContainEqual(
       expect.objectContaining({ lastError: 'patient_missing' }),
     )
+  })
+
+  it('finishes the action when the patient audit throws', async () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    const write = vi.spyOn(actionWrite, 'writeNoahEsAction').mockResolvedValue('capture_only')
+    vi.mocked(appendAuditEvent).mockImplementation(async (_dataSource, event) => {
+      if (event.action === 'noah_es.action.write') throw new Error('audit down')
+    })
+    try {
+      const pass = harness([event()])
+      await pass.run()
+      expect(write).toHaveBeenCalled()
+      expect(appendAuditEvent).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({
+          action: 'noah_es.action.write',
+          resourceType: 'cdr_patient',
+        }),
+      )
+      expect(pass.updates).toContainEqual(
+        expect.objectContaining({ status: 'succeeded', outcome: 'capture_only', lastError: null }),
+      )
+      expect(
+        error.mock.calls.some((call) => String(call[0]).includes('NOAH ES event audit failed')),
+      ).toBe(true)
+    } finally {
+      write.mockRestore()
+      vi.mocked(appendAuditEvent).mockReset()
+      vi.mocked(appendAuditEvent).mockResolvedValue(undefined)
+      error.mockRestore()
+    }
   })
 
   it('audits the chart GET separately from the action GET', async () => {

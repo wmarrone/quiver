@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { DataSource } from 'typeorm'
 import { CdrIngestionRun } from '../../../entities/CdrIngestionRun'
@@ -7,6 +8,7 @@ import { Org } from '../../../entities/Org'
 import { isAcceptingNewIngest } from '../../cdr/ingestRunRegistry'
 import { acquireOrgIngestLease } from '../../cdr/orgIngestLease'
 import {
+  backOffNoahEsForbiddenBreaker,
   emptyNoahEsBreakerTally,
   noahEsBreakerAvailableAt,
   noahEsForbiddenBreakerTripped,
@@ -232,6 +234,41 @@ describe('noahEsForbiddenBreaker', () => {
     const available = noahEsBreakerAvailableAt(now)
     expect(available.getTime() - now.getTime()).toBe(60_000)
     expect(now.getTime() + 59_999).toBeLessThan(available.getTime())
+  })
+
+  it('backs running rows off from the helper without bumping attempt', async () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    const sql: Array<{ text: string; params: unknown[] }> = []
+    const now = new Date('2026-06-01T00:00:00.000Z')
+    await backOffNoahEsForbiddenBreaker(
+      {
+        query: async (text: string, params?: unknown[]) => {
+          sql.push({ text, params: params ?? [] })
+          return []
+        },
+      } as unknown as DataSource,
+      {
+        connectionId: 7,
+        claimedBy: 'holder',
+        runId: 'run-1',
+        now,
+        tally: { counted: 5, forbidden: 5, consecutive: 5 },
+      },
+    )
+    expect(sql).toHaveLength(1)
+    expect(sql[0]?.text).toContain("status = 'pending'")
+    expect(sql[0]?.text).toContain('available_at = ?')
+    expect(sql[0]?.text).not.toContain('attempt')
+    expect(sql[0]?.params[0]).toEqual(new Date(now.getTime() + 60_000))
+    expect(sql[0]?.params.slice(1)).toEqual([7, 'holder', 'run-1'])
+    const line = error.mock.calls.map((call) => String(call[0])).join('\n')
+    expect(line).toContain('counted=5')
+    expect(line).toContain('forbidden=5')
+    expect(line).not.toContain('run-1')
+    const drain = readFileSync(new URL('../noahEsEventDrain.ts', import.meta.url), 'utf8')
+    expect(drain).toContain('backOffNoahEsForbiddenBreaker')
+    expect(drain).not.toContain('[noah-es] event fetch forbidden breaker')
+    error.mockRestore()
   })
 })
 

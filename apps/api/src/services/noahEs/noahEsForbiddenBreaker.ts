@@ -1,3 +1,4 @@
+import type { DataSource } from 'typeorm'
 import { NOAH_ES_RETRY_AFTER_CAP_MS } from './noahEsEventConstants'
 
 export type NoahEsFetchClass = 'forbidden' | 'other'
@@ -36,4 +37,33 @@ export function noahEsForbiddenBreakerTripped(tally: NoahEsBreakerTally): boolea
 
 export function noahEsBreakerAvailableAt(now: Date): Date {
   return new Date(now.getTime() + NOAH_ES_RETRY_AFTER_CAP_MS)
+}
+
+/**
+ * Rows still `running` go back to pending one minute out. The 403 rows are
+ * already finished. This does not bump `attempt`.
+ */
+export async function backOffNoahEsForbiddenBreaker(
+  dataSource: DataSource,
+  input: {
+    connectionId: number
+    claimedBy: string
+    runId: string
+    now: Date
+    tally: NoahEsBreakerTally
+  },
+): Promise<void> {
+  await dataSource.query(
+    `UPDATE noah_es_event
+      SET status = 'pending',
+          available_at = ?,
+          heartbeat_at = NULL,
+          claimed_by = NULL,
+          run_id = NULL
+      WHERE connection_id = ? AND status = 'running' AND claimed_by = ? AND run_id = ?`,
+    [noahEsBreakerAvailableAt(input.now), input.connectionId, input.claimedBy, input.runId],
+  )
+  console.error(
+    `[noah-es] event fetch forbidden breaker counted=${input.tally.counted} forbidden=${input.tally.forbidden}`,
+  )
 }
