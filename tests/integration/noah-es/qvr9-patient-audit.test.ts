@@ -1,4 +1,4 @@
-import { expect, vi } from 'vitest'
+import { expect, it, vi } from 'vitest'
 import { generateSlug, requireNoahEsEhrSystem } from '@quiver/types'
 import { AppDataSource } from '@api-src/db/data-source'
 import { AuditLog } from '@api-src/entities/AuditLog'
