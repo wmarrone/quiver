@@ -94,4 +94,6 @@ export { MarketingSupportListMembership } from './MarketingSupportListMembership
 export { MarketingSupportListRun } from './MarketingSupportListRun'
 export { MarketingSupportListDelivery } from './MarketingSupportListDelivery'
 export { MarketingSupportListDownloadGrant } from './MarketingSupportListDownloadGrant'
+export { MarketingSupportListGuestDownload } from './MarketingSupportListGuestDownload'
+export { MarketingSupportListGuestDownloadRun } from './MarketingSupportListGuestDownloadRun'
 export { MarketingGuestOtpAttempt } from './MarketingGuestOtpAttempt'

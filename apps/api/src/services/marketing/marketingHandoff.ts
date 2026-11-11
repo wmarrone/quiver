@@ -1,10 +1,9 @@
 import { IsNull, MoreThan } from 'typeorm'
-import type { DataSource, EntityManager } from 'typeorm'
+import type { DataSource } from 'typeorm'
 import {
   emailField,
   generateSlug,
   isMarketingSupportListColumnKey,
-  listFilename,
   type MarketingSupportListColumnKey,
   type MarketingSupportListDeliveryListResponse,
   type MarketingSupportListDownloadIssueResponse,
@@ -20,7 +19,12 @@ import { MarketingSupportListDownloadGrant } from '../../entities/MarketingSuppo
 import { MarketingSupportListMembership } from '../../entities/MarketingSupportListMembership'
 import type { EncryptedFieldService } from '../crypto/EncryptedFieldService'
 import { isFeatureEnabledForOrg } from '../featureAccess/isFeatureEnabledForOrg'
-import { buildCsv, hydrateTemplate, UnknownTemplateTokenError } from './columnValues.js'
+import { hydrateTemplate, UnknownTemplateTokenError } from './columnValues.js'
+import {
+  downloadMarketingGuestCsv,
+  type GuestCsvFile,
+  type GuestDownloadRequest,
+} from './marketingGuestDownload.js'
 import type { CandidateGraph, MatchTrigger } from './candidateGraph.js'
 import { loadCandidateGraphsForPatientIds } from './loadCandidateGraphs.js'
 import {
@@ -35,6 +39,13 @@ import {
 const HEADER_PURPOSE = 'marketing_support_list.webhook_header' as const
 /** Product lock: marketing CSV guest grant, measured from issue. */
 export const MARKETING_GUEST_GRANT_TTL_MS = 14 * 24 * 60 * 60 * 1000
+
+export class MarketingGuestSessionError extends Error {
+  constructor() {
+    super('Guest session required')
+    this.name = 'MarketingGuestSessionError'
+  }
+}
 
 export class MarketingHandoffError extends Error {
   readonly code: string
@@ -121,7 +132,7 @@ async function requireList(
   return list
 }
 
-function triggerFor(membership: MarketingSupportListMembership): MatchTrigger {
+export function triggerFor(membership: MarketingSupportListMembership): MatchTrigger {
   if (membership.triggeringVisitId != null) {
     return {
       arm: 'visit',
@@ -141,7 +152,6 @@ export function createMarketingHandoff(
   encryptedFields: EncryptedFieldService,
   mailer: MarketingInviteMailer = defaultInviteMailer(),
 ) {
-  const lists = dataSource.getRepository(MarketingSupportList)
   const memberships = dataSource.getRepository(MarketingSupportListMembership)
   const deliveries = dataSource.getRepository(MarketingSupportListDelivery)
   const grants = dataSource.getRepository(MarketingSupportListDownloadGrant)
@@ -558,91 +568,9 @@ export function createMarketingHandoff(
     async downloadGrantCsv(
       grantId: number,
       now = new Date(),
-    ): Promise<{
-      csv: string
-      filename: string
-      orgId: number
-      grantId: number
-      grantSlug: string
-      maskedEmail: string | null
-      rowCount: number
-    }> {
-      const grant = await grants.findOne({ where: { id: grantId } })
-      if (grant == null) throw new MarketingHandoffError('not_found')
-      await assertMarketingGrantRetrievable(dataSource, grant)
-      const list = await lists.findOne({
-        where: { id: grant.listId, orgId: grant.orgId, deactivatedAt: IsNull() },
-      })
-      if (list == null || list.status === 'paused') throw new MarketingHandoffError('paused')
-
-      return dataSource.transaction(async (manager: EntityManager) => {
-        const locked = await manager.findOne(MarketingSupportListDownloadGrant, {
-          where: { id: grant.id },
-          lock: { mode: 'pessimistic_write' },
-        })
-        if (locked == null) throw new MarketingHandoffError('not_found')
-        await assertMarketingGrantRetrievable(dataSource, locked)
-        const paused = await manager.findOne(MarketingSupportList, {
-          where: { id: locked.listId, orgId: locked.orgId, deactivatedAt: IsNull() },
-        })
-        if (paused == null || paused.status === 'paused') throw new MarketingHandoffError('paused')
-        const rows = await manager.find(MarketingSupportListMembership, {
-          where: { orgId: locked.orgId, listId: locked.listId, deactivatedAt: IsNull() },
-        })
-        const wanted = new Set(locked.memberSlugsJson)
-        const members = rows.filter((row) => wanted.has(row.slug) && row.orgId === locked.orgId)
-        const graphs = await loadCandidateGraphsForPatientIds(
-          dataSource,
-          locked.orgId,
-          locked.listId,
-          members.map((row) => row.patientId),
-        )
-        const byPatient = new Map(graphs.map((g) => [g.patient.id, g]))
-        const columnKeys = locked.columnKeysJson.filter(
-          (key): key is MarketingSupportListColumnKey => isMarketingSupportListColumnKey(key),
-        )
-        const csvRows: Array<{ graph: CandidateGraph; trigger: MatchTrigger }> = []
-        const included = new Set<number>()
-        for (const member of members) {
-          const graph = byPatient.get(member.patientId)
-          if (graph == null) continue
-          csvRows.push({ graph, trigger: triggerFor(member) })
-          included.add(member.id)
-        }
-        for (const member of members) {
-          if (!included.has(member.id)) continue
-          if (member.activatedAt == null) {
-            member.activatedAt = now
-            member.activationChannel = 'otp'
-            await manager.save(member)
-          }
-        }
-        if (locked.downloadedAt == null) {
-          locked.downloadedAt = now
-          await manager.save(locked)
-        }
-        await manager.save(
-          manager.create(MarketingSupportListDelivery, {
-            slug: generateSlug(),
-            orgId: locked.orgId,
-            listId: locked.listId,
-            kind: 'otp',
-            status: 'completed',
-            rowCount: csvRows.length,
-            errorCode: null,
-          }),
-        )
-        return {
-          csv: buildCsv(columnKeys, csvRows),
-          filename: listFilename(paused.name, now),
-          orgId: locked.orgId,
-          grantId: locked.id,
-          grantSlug: locked.slug,
-          maskedEmail:
-            locked.recipientEmail != null ? maskMarketingEmail(locked.recipientEmail) : null,
-          rowCount: csvRows.length,
-        }
-      })
+      request?: GuestDownloadRequest,
+    ): Promise<GuestCsvFile> {
+      return downloadMarketingGuestCsv(dataSource, grantId, now, request)
     },
   }
 }

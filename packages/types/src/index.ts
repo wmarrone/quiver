@@ -1796,6 +1796,7 @@ export {
   marketingGuestCsvQuerySchema,
   marketingGuestEmailStartRequestSchema,
   marketingGuestGrantSlugSchema,
+  marketingGuestRunsResponseSchema,
   marketingGuestStartResponseSchema,
   marketingGuestVerifyRequestSchema,
   marketingListNameField,
