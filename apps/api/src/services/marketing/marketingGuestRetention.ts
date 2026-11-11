@@ -72,8 +72,8 @@ async function dueGrantIds(dataSource: DataSource, now: Date): Promise<number[]>
       { cutoff },
     )
     .andWhere(
-      `EXISTS (SELECT 1 FROM marketing_support_list_guest_download d WHERE d.grant_id = g.id)
-       OR EXISTS (SELECT 1 FROM marketing_guest_otp_attempt a WHERE a.grant_id = g.id)`,
+      `(EXISTS (SELECT 1 FROM marketing_support_list_guest_download d WHERE d.grant_id = g.id)
+        OR EXISTS (SELECT 1 FROM marketing_guest_otp_attempt a WHERE a.grant_id = g.id))`,
     )
     .orderBy('g.id', 'ASC')
     .limit(PURGE_BATCH)

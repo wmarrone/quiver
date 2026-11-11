@@ -273,6 +273,7 @@ describe('marketing guest retention', () => {
       expect(read.sql).toContain('expires_at')
       expect(read.sql).toContain('marketing_support_list_guest_download')
       expect(read.sql).toContain('marketing_guest_otp_attempt')
+      expect(read.sql).toContain('(EXISTS')
       expect(read.sql).not.toContain('member_slugs_json')
       expect(read.sql).not.toContain('recipient_email')
     }
