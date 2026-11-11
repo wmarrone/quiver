@@ -131,6 +131,13 @@ export async function rebuildConcessionHistory(input: {
           { mappingRevision: revision.currentRevision },
         )
         const complete = [...range.required].every((key) => monthsWritten.has(key))
+        if (!complete) {
+          await failedCompletion(input, detailsBase, 'incomplete', {
+            monthsVisited: monthsWritten.size,
+            snapshotRows,
+          })
+          return { rewrote: false, reason: 'incomplete' as const }
+        }
         const wrote = await writeCohortCompletionIfAbsent(
           input.dataSource,
           input.orgId,
@@ -144,7 +151,7 @@ export async function rebuildConcessionHistory(input: {
             snapshotRows,
           },
         )
-        if (!wrote || !complete) return { rewrote: false, reason: 'incomplete' as const }
+        if (!wrote) return { rewrote: false, reason: 'incomplete' as const }
         await markRecomputed(input.dataSource, input.orgId, revision.currentRevision)
         return { rewrote: true }
       } catch (err) {
@@ -184,14 +191,17 @@ async function failedCompletion(
     systemActor?: string
   },
   reason: string,
+  counts?: { monthsVisited?: number; snapshotRows?: number },
 ): Promise<void> {
+  const snapshotRows = counts?.snapshotRows
   await writeCohortCompletionIfAbsent(input.dataSource, input.orgId, input.identity, {
     ...detailsBase,
     outcome: 'failed',
     reason,
-    monthsVisited: 0,
+    monthsVisited: counts?.monthsVisited ?? 0,
     rowsDeleted: 0,
-    rowsInserted: 0,
+    rowsInserted: snapshotRows ?? 0,
+    ...(snapshotRows == null ? {} : { snapshotRows }),
   })
 }
 

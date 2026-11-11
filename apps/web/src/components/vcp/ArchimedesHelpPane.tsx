@@ -14,7 +14,8 @@ import {
   ARCHIMEDES_LEVER_GROUPS,
   ARCHIMEDES_USED_HOURS_DEFINITION,
 } from '@quiver/types'
-import type { VcpPlannerActualsResponse } from '@quiver/types'
+import type { AdjustmentBuckets, VcpPlannerActualsResponse } from '@quiver/types'
+import { formatUsdFromCents } from '@/lib/format'
 import { CircleHelp } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { LEVER_COACHING } from '@/lib/vcp/leverCoaching'
@@ -54,6 +55,11 @@ function preventDismiss(event: { preventDefault: () => void }) {
   event.preventDefault()
 }
 
+function bucketSentence(label: string, buckets: AdjustmentBuckets): string {
+  const money = (cents: number) => formatUsdFromCents(cents)
+  return `${label} ${money(buckets.price_concession)} concession, ${money(buckets.write_off)} write-off, ${money(buckets.negotiated_rate)} negotiated rate, ${money(buckets.other)} other.`
+}
+
 export function ArchimedesHelpPane({
   open,
   onOpenChange,
@@ -82,12 +88,10 @@ export function ArchimedesHelpPane({
         <div className="text-muted-foreground min-h-0 flex-1 overflow-y-auto px-6 py-4 text-sm">
           {actuals?.breakdowns != null ? (
             <p>
-              Window adjustment buckets, in cents. ATP {actuals.breakdowns.atp.price_concession}{' '}
-              concession, {actuals.breakdowns.atp.write_off} write-off,{' '}
-              {actuals.breakdowns.atp.negotiated_rate} negotiated, {actuals.breakdowns.atp.other}{' '}
-              other. Private ATP {actuals.breakdowns.privateAtp.price_concession} concession.
-              Fitting fee {actuals.breakdowns.tpaFit.other} other. Add-on{' '}
-              {actuals.breakdowns.tpaAddl.other} other.
+              Window adjustment buckets. {bucketSentence('ATP', actuals.breakdowns.atp)}{' '}
+              {bucketSentence('Private ATP', actuals.breakdowns.privateAtp)}{' '}
+              {bucketSentence('Fitting fee', actuals.breakdowns.tpaFit)}{' '}
+              {bucketSentence('Add-on', actuals.breakdowns.tpaAddl)}
             </p>
           ) : null}
           <div className="flex flex-col gap-6">

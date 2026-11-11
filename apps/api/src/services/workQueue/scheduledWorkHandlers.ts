@@ -176,21 +176,13 @@ async function runVcpPrecompute(
     counts.snapshotCells = row?.snapshotCells ?? 0
     counts.visitAnchorDatesUpdated = result.visitAnchorDatesUpdated
   }
-  const revision = await readRevision(dataSource, item.orgId)
-  if (isDirty(revision)) {
-    await rebuildConcessionHistory({
-      dataSource,
-      orgId: item.orgId,
-      receiptSlug: item.slug,
-      throwIfLostLease,
-      identity: {
-        actorUserId: requestedBy,
-        actorOrgId: getAuthSystemAuditOrgId(),
-        effectiveOrgId: item.orgId,
-        actingAsUserId: access.actingAsUserId,
-      },
-    })
-  }
+  const rebuilt = await rebuildMappedHistory(dataSource, item, throwIfLostLease, {
+    actorUserId: requestedBy,
+    actorOrgId: getAuthSystemAuditOrgId(),
+    effectiveOrgId: item.orgId,
+    actingAsUserId: access.actingAsUserId,
+  })
+  if (rebuilt === 'handler_failed') return { outcome: 'handler_failed', counts: {} }
   return { outcome: 'completed', counts }
 }
 
@@ -212,21 +204,43 @@ async function runConcessionMappingReconcile(
     where: { id: item.orgId, deactivatedAt: IsNull() },
   })
   if (org == null) return { outcome: 'skipped_ineligible', counts: {} }
+  const rebuilt = await rebuildMappedHistory(
+    dataSource,
+    item,
+    throwIfLostLease,
+    systemAuditIdentity(item.orgId, `concession-mapping-reconciler:${getEnvName()}`, null, null),
+  )
+  return { outcome: rebuilt, counts: {} }
+}
+
+/**
+ * A finished rewrite logs as completed. An incomplete rewrite or a lost fence
+ * logs as failed so the marker stays dirty and the queue retries. A lock held
+ * by another runner is not a failure of this pass.
+ */
+async function rebuildMappedHistory(
+  dataSource: DataSource,
+  item: ClaimedWorkItem,
+  throwIfLostLease: (() => void) | undefined,
+  identity: {
+    actorUserId: number | null
+    actorOrgId: number
+    effectiveOrgId: number
+    actingAsUserId: number | null
+    systemActor?: string
+  },
+): Promise<'completed' | 'handler_failed'> {
   const revision = await readRevision(dataSource, item.orgId)
-  if (!isDirty(revision)) return { outcome: 'completed', counts: {} }
-  await rebuildConcessionHistory({
+  if (!isDirty(revision)) return 'completed'
+  const rebuilt = await rebuildConcessionHistory({
     dataSource,
     orgId: item.orgId,
     receiptSlug: item.slug,
     throwIfLostLease,
-    identity: systemAuditIdentity(
-      item.orgId,
-      `concession-mapping-reconciler:${getEnvName()}`,
-      null,
-      null,
-    ),
+    identity,
   })
-  return { outcome: 'completed', counts: {} }
+  if (!rebuilt.rewrote && rebuilt.reason !== 'lock_held') return 'handler_failed'
+  return 'completed'
 }
 
 async function runVisitDateRecompute(

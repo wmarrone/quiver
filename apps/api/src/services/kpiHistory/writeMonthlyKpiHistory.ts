@@ -7,7 +7,11 @@ import {
   type MonthlyKpiPrimitives,
 } from '../../entities/RptOrgLocationMonthlyKpiSnapshot'
 import { assertCohortFence } from '../rpt/cohortRecomputeLock'
-import { enumerateCalendarMonths, type CalendarMonth } from '../rpt/rptProviderHoursService'
+import {
+  calendarMonthKey,
+  enumerateCalendarMonths,
+  type CalendarMonth,
+} from '../rpt/rptProviderHoursService'
 import { queryDeliveredByLocationMonth } from '../metrics/deliveredEvents'
 import { queryActiveDatabaseCountsByLocation } from '../metrics/activeDatabaseByLocation'
 import { queryActiveDatabasePracticeDistinct } from '../vcp/vcpPlannerActiveDatabaseActuals'
@@ -160,7 +164,7 @@ export async function writeMonthlyKpiHistory(
         versions,
         options?.mappingRevision,
       )
-      if (monthRows > 0) options?.monthsWritten?.add(monthKey(point.year, point.month))
+      if (monthRows > 0) options?.monthsWritten?.add(calendarMonthKey(point.year, point.month))
       written += monthRows
     }
   }
@@ -315,8 +319,4 @@ function rowOf(
     computedAt,
     ...(mappingRevision === undefined ? {} : { concessionMappingRevision: mappingRevision }),
   }
-}
-
-function monthKey(year: number, month: number): string {
-  return `${year}-${String(month).padStart(2, '0')}`
 }

@@ -2,7 +2,7 @@ import type { TrendLineChartPoint } from '@quiver/core-ui/components/charts'
 import { definitionById } from '@quiver/definitions'
 import { toProviderHoursTrendChartData } from '@/lib/archimedes/providerHoursTrendData'
 import type { ArchimedesLeverKey, VcpPlannerActualsResponse } from '@quiver/types'
-import { formatMonthYear, formatPercent } from '@/lib/format'
+import { formatMonthYear, formatPercent, formatUsdFromCents } from '@/lib/format'
 
 export type ArchimedesTrendMetricKey =
   | Extract<
@@ -214,7 +214,7 @@ export const ARCHIMEDES_TREND_DEFINITIONS: Record<
         .map((point) => {
           const buckets = point.adjustmentBuckets
           if (buckets == null) return null
-          return `${point.periodStart} concession ${buckets.price_concession}, write-off ${buckets.write_off}, negotiated ${buckets.negotiated_rate}, other ${buckets.other}`
+          return `${point.periodStart} concession ${formatUsdFromCents(buckets.price_concession)}, write-off ${formatUsdFromCents(buckets.write_off)}, negotiated ${formatUsdFromCents(buckets.negotiated_rate)}, other ${formatUsdFromCents(buckets.other)}`
         })
         .filter((line): line is string => line != null)
         .join('; ')
