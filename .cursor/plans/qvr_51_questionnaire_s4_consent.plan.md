@@ -1,6 +1,6 @@
 ---
 name: QVR-51 consent item
-overview: "S4 adds versioned consent documents, an agree/decline consent item, append-only decisions and withdrawals, and a text copy the respondent can download in session. Checkbox-only is enforced by consent type. Signature capture stays on QVR-52. Plan only."
+overview: "S4 adds versioned consent documents, an agree/decline consent item, append-only decisions and withdrawals, and a text copy the respondent can download in session. Checkbox-only is enforced by consent type. Signature capture stays on QVR-52. This file and the implementation share one pull request."
 todos:
   - id: documents
     content: Consent document, version, and approval tables, with the hash, the authoring routes, and consent.author
@@ -19,7 +19,7 @@ isProject: false
 
 # QVR-51 Questionnaire S4: consent documents and consent item
 
-Plan only. No application code in this change.
+This file and the implementation share one pull request. There is no separate plan-only pull request. The first commit is the plan. Application code lands on this same branch.
 
 Branch `galen/qvr-51-questionnaire-consent-item-type-versioned` starts at `origin/master` `66f08c13`. The file:line notes were read on `af1e9b60` before that cut. S0 through S3 are on this master: the item-type registry, `acceptVisibleAnswers`, and `staffAnswerRows`. The build re-cites every file:line on this branch before changing them.
 
