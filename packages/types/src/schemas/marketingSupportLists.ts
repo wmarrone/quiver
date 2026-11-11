@@ -181,9 +181,69 @@ export const marketingGuestVerifyRequestSchema = z.object({
   code: z.string(),
 })
 
+/**
+ * Repeated `runSlug` values collapse to the first occurrence, then the list
+ * must be at most 100. Absent is an empty selection.
+ */
+const marketingGuestRunSlugQuery = z
+  .union([slugField, z.array(slugField)])
+  .optional()
+  .transform((value): string[] => {
+    const list = value == null ? [] : Array.isArray(value) ? value : [value]
+    const seen = new Set<string>()
+    const unique: string[] = []
+    for (const slug of list) {
+      if (seen.has(slug)) continue
+      seen.add(slug)
+      unique.push(slug)
+    }
+    return unique
+  })
+  .refine((slugs) => slugs.length <= 100)
+
+/** Only the string `1`, once. Absent means false. Any other value fails. */
+const marketingGuestEarlierItemsQuery = z
+  .literal('1')
+  .optional()
+  .transform((value) => value === '1')
+
 export const marketingGuestCsvQuerySchema = z.object({
   grantSlug: marketingGuestGrantSlugSchema,
+  runSlug: marketingGuestRunSlugQuery,
+  earlierItems: marketingGuestEarlierItemsQuery,
 })
+
+const marketingGuestRunRowSchema = z
+  .object({
+    runSlug: slugField,
+    evaluationAt: z.string().datetime(),
+    snapshotLiveCount: z.number().int().nonnegative(),
+    downloadedByYou: z.boolean(),
+  })
+  .strict()
+
+const marketingGuestEarlierItemsSchema = z
+  .object({
+    snapshotLiveCount: z.number().int().nonnegative(),
+    downloadedByYou: z.boolean(),
+  })
+  .strict()
+
+export const marketingGuestRunsResponseSchema = z
+  .object({
+    runs: z.array(marketingGuestRunRowSchema),
+    earlierItems: marketingGuestEarlierItemsSchema.nullable(),
+    lastDownloadedAt: z.string().datetime().nullable(),
+  })
+  .strict()
+
+/** The picker's chosen runs. Absent on a full-list download. */
+export const marketingGuestDownloadSelectionSchema = z
+  .object({
+    runSlugs: z.array(slugField),
+    earlierItems: z.boolean(),
+  })
+  .strict()
 
 export const marketingGuestStartResponseSchema = z.object({
   grantSlug: slugField,

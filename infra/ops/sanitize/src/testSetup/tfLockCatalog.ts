@@ -24,6 +24,7 @@ export const EXPECTED_TEST_ENV = {
     'ecs_service.tf',
     'iam_github.tf',
     'main.tf',
+    'marketing_grant_purge.tf',
     'network.tf',
     'observability.tf',
     'outputs.tf',
@@ -77,6 +78,7 @@ export const EXPECTED_TEST_ENV = {
   imageDigestCounts: {
     'cdr_harvest.tf': 6,
     'ecs_service.tf': 2,
+    'marketing_grant_purge.tf': 2,
     'variables.tf': 10,
     'vcp_precompute.tf': 2,
     'work_queue.tf': 2,

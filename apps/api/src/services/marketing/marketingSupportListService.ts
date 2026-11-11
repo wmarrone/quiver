@@ -503,6 +503,7 @@ export function createMarketingSupportListService(
                 triggerKey: trigger.triggerKey,
                 hitAt: clock,
                 lastRunId: savedRun.id,
+                firstAddedRunId: savedRun.id,
               }),
             )
             newHitCount += 1

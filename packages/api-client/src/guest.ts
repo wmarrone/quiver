@@ -1,7 +1,10 @@
 import {
   listFilename,
+  marketingGuestRunsResponseSchema,
   marketingGuestStartResponseSchema,
   type GuestClaimRequest,
+  type MarketingGuestDownloadSelection,
+  type MarketingGuestRunsResponse,
   type GuestClaimResponse,
   type GuestItemDetailResponse,
   type GuestPacketResponse,
@@ -36,7 +39,11 @@ export type MarketingGuestApi = {
     attemptId: string
     code: string
   }): Promise<{ verified: boolean }>
-  downloadCsv(grantSlug: string): Promise<{ filename: string; csv: string }>
+  listRuns(grantSlug: string): Promise<MarketingGuestRunsResponse>
+  downloadCsv(
+    grantSlug: string,
+    selection?: MarketingGuestDownloadSelection,
+  ): Promise<{ filename: string; csv: string }>
 }
 
 export type GuestApi = {
@@ -148,9 +155,19 @@ export function createMarketingGuestApi(config: GuestApiClientConfig): Marketing
     startEmailOtp: (grantSlug) =>
       requestJson('POST', '/guest/marketing/verify/email/start', { grantSlug }),
     verify: (body) => requestJson('POST', '/guest/marketing/verify', body),
-    async downloadCsv(grantSlug) {
+    async listRuns(grantSlug) {
       const query = encodeURIComponent(grantSlug)
-      const res = await fetchImpl(`${baseUrl}/guest/marketing/csv?grantSlug=${query}`, {
+      const data = await requestJson<unknown>('GET', `/guest/marketing/runs?grantSlug=${query}`)
+      return parseWithSchema(marketingGuestRunsResponseSchema, data, 'guest.marketing.runs')
+    },
+    async downloadCsv(grantSlug, selection) {
+      const params = new URLSearchParams()
+      params.set('grantSlug', grantSlug)
+      if (selection != null) {
+        for (const slug of selection.runSlugs) params.append('runSlug', slug)
+        if (selection.earlierItems) params.append('earlierItems', '1')
+      }
+      const res = await fetchImpl(`${baseUrl}/guest/marketing/csv?${params.toString()}`, {
         method: 'GET',
         credentials: 'include',
       })

@@ -73,6 +73,7 @@ module "ecs_service" {
     module.observability.suno_split_log_group_arn,
     module.observability.sage_publish_log_group_arn,
     module.observability.work_queue_log_group_arn,
+    module.observability.marketing_grant_purge_log_group_arn,
   ]
   kms_key_arn = local.central_cmk_arn
 
