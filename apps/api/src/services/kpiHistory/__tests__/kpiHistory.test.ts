@@ -108,6 +108,21 @@ describe('evaluateMonthlyKpis', () => {
     measured.activeDatabase = 10
     const cells = evaluateMonthlyKpis([measured], { year: 2026, month: 1, openMonth: false })
     expect(cells['vcp.avail-new']).toEqual({ value: 0 })
+    expect(cells['vcp.tpa-new']).toEqual({ value: 0 })
+  })
+
+  it('maps a seeded month onto the four lever ids', () => {
+    const row = emptyMonthlyKpiPrimitives()
+    row.activeDatabase = 100
+    row.existingPatients = 250
+    row.channelNewPrivateCount = 8
+    row.channelNewTpaCount = 3
+    row.repurchasedCount = 12
+    const cells = evaluateMonthlyKpis([row], { year: 2026, month: 9, openMonth: false })
+    expect(cells['vcp.avail-new']).toEqual({ value: 8 })
+    expect(cells['vcp.tpa-new']).toEqual({ value: 3 })
+    expect(cells['vcp.repurchase-rate-monthly']).toEqual({ value: 12 })
+    expect(cells['vcp.existing-seen-rate']).toEqual({ value: 30 })
   })
 })
 

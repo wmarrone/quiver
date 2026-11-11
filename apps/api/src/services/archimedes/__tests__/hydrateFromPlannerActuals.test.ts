@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest'
-import type { ArchimedesPulledKey, VcpPlannerActualsResponse } from '@quiver/types'
+import type { VcpPlannerActualsResponse } from '@quiver/types'
 import { emptyVcpPlannerFacts } from '@quiver/types'
 import { DEFAULT_INPUTS } from '../defaults'
 import {
+  existingSeenRateCountPath,
   hydrateArchimedesFromPlannerActuals,
   repurchaseRateMonthlyPercent,
   residualRequiredKeys,
@@ -429,7 +430,7 @@ describe('hydrateArchimedesFromPlannerActuals', () => {
     expect(res.base.utilNow).toBeCloseTo(measuredUtil, 0.02)
   })
 
-  it('prefers booked-channel share over HAID unit mix', () => {
+  it('sets new-patient levers from the booked channel counts', () => {
     const { inputs } = hydrateArchimedesFromPlannerActuals(
       fakeActuals({
         facts: {
@@ -491,11 +492,13 @@ describe('hydrateArchimedesFromPlannerActuals', () => {
   })
 
   it('leaves existing-seen rate unset when a residual input was not pulled', () => {
-    const pulled = new Set<ArchimedesPulledKey>(['usedHours', 'activeDatabase'])
-    const keys = residualRequiredKeys(
-      { ...DEFAULT_INPUTS, availNew: 0, repurchaseRate: 0, availableHours: 0, tpaEnabled: false },
-      pulled,
-    )
+    const keys = residualRequiredKeys({
+      ...DEFAULT_INPUTS,
+      availNew: 0,
+      repurchaseRate: 0,
+      availableHours: 0,
+      tpaEnabled: false,
+    })
     expect(keys).toContain('timeOnExisting')
     const { inputs, calibration } = hydrateArchimedesFromPlannerActuals(
       fakeActuals({ usedProviderHoursActual: 100, activeDatabaseCountActual: 50 }),
@@ -507,7 +510,7 @@ describe('hydrateArchimedesFromPlannerActuals', () => {
 
   it('requires tpaTimeHelped itself when the TPA blend is in the residual', () => {
     const inputs = { ...DEFAULT_INPUTS, tpaEnabled: true, tpaNew: 4 }
-    const keys = residualRequiredKeys(inputs, new Set())
+    const keys = residualRequiredKeys(inputs)
     expect(keys).toContain('tpaTimeHelped')
 
     const { calibration } = hydrateArchimedesFromPlannerActuals(
@@ -532,5 +535,106 @@ describe('hydrateArchimedesFromPlannerActuals', () => {
       DEFAULT_INPUTS,
     )
     expect(calibration.method).not.toBe('residual')
+  })
+
+  it('uses each residualRequiredKeys branch', () => {
+    const month = { periodStart: '2026-01-01', periodEnd: '2026-01-31', count: 100 }
+    const measured = {
+      usedProviderHoursActual: 120,
+      activeDatabaseCountActual: 100,
+      minutesSpentExistingActual: 45,
+      newPatientPrivateCountActual: 0,
+      newPatientTpaCountActual: 0,
+      tpaUnitCountActual: 0,
+      repurchasedCountActual: 0,
+      activeDatabaseMonthlySeries: [month],
+      hoursAvailableActual: 0,
+    }
+    expect(
+      hydrateArchimedesFromPlannerActuals(fakeActuals(measured), DEFAULT_INPUTS).calibration.method,
+    ).toBe('residual')
+
+    const counted = hydrateArchimedesFromPlannerActuals(
+      fakeActuals({
+        ...measured,
+        minutesSpentExistingActual: null,
+        existingPatientsSeenActual: 20,
+      }),
+      DEFAULT_INPUTS,
+    )
+    expect(counted.calibration.method).toBe('count')
+
+    expect(
+      hydrateArchimedesFromPlannerActuals(
+        fakeActuals({ ...measured, newPatientPrivateCountActual: null }),
+        DEFAULT_INPUTS,
+      ).calibration.method,
+    ).not.toBe('residual')
+
+    expect(
+      hydrateArchimedesFromPlannerActuals(
+        fakeActuals({ ...measured, newPatientTpaCountActual: null, tpaUnitCountActual: 1 }),
+        DEFAULT_INPUTS,
+      ).calibration.method,
+    ).not.toBe('residual')
+
+    expect(
+      hydrateArchimedesFromPlannerActuals(
+        fakeActuals({ ...measured, closeRateActual: null }),
+        DEFAULT_INPUTS,
+      ).calibration.method,
+    ).toBe('residual')
+
+    expect(
+      hydrateArchimedesFromPlannerActuals(
+        fakeActuals({ ...measured, newPatientPrivateCountActual: 120, closeRateActual: null }),
+        DEFAULT_INPUTS,
+      ).calibration.method,
+    ).not.toBe('residual')
+
+    expect(
+      hydrateArchimedesFromPlannerActuals(
+        fakeActuals({
+          ...measured,
+          newPatientTpaCountActual: 12,
+          minutesSpentTpaHelpedActual: 90,
+          tpaCloseRateActual: null,
+        }),
+        DEFAULT_INPUTS,
+      ).calibration.method,
+    ).not.toBe('residual')
+
+    expect(
+      hydrateArchimedesFromPlannerActuals(
+        fakeActuals({
+          ...measured,
+          repurchasedCountActual: null,
+          activeDatabaseMonthlySeries: null,
+        }),
+        DEFAULT_INPUTS,
+      ).calibration.method,
+    ).not.toBe('residual')
+
+    expect(
+      hydrateArchimedesFromPlannerActuals(
+        fakeActuals({ ...measured, hoursAvailableActual: null }),
+        DEFAULT_INPUTS,
+      ).calibration.method,
+    ).not.toBe('residual')
+  })
+
+  it('clamps the count path at 24 and never reports a missing count as 1', () => {
+    const actuals = fakeActuals({
+      existingPatientsSeenActual: 250,
+      activeDatabaseCountActual: 100,
+    })
+    expect(existingSeenRateCountPath(actuals, 1)).toBe(30)
+    const hydrated = hydrateArchimedesFromPlannerActuals(actuals, DEFAULT_INPUTS, 1)
+    expect(hydrated.calibration).toEqual({ method: 'count', existingSeenRate: 24 })
+    expect(hydrated.inputs.existingSeenRate).toBe(24)
+
+    const missing = hydrateArchimedesFromPlannerActuals(fakeActuals(), DEFAULT_INPUTS)
+    expect(missing.calibration).toEqual({ method: 'unavailable', existingSeenRate: null })
+    expect(missing.inputs).not.toHaveProperty('existingSeenRate')
   })
 })

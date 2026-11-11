@@ -8,6 +8,7 @@ import { VcpPlanRevision } from '../../../entities/VcpPlanRevision'
 import { VcpPlanUnit } from '../../../entities/VcpPlanUnit'
 import { centsToDollars } from '../vcpPlanMoney'
 import { canonicalPlanStartDate, createVcpPlanService } from '../vcpPlanService'
+import { PLAN_HYDRATION_VERSION } from '../vcpPlanHydrationVersion'
 import type { ArchimedesInputs, VcpPlanUnitModel } from '@quiver/types'
 import { currentPlanMonth, startDateFromPlanMonth } from '@quiver/types'
 
@@ -399,6 +400,17 @@ describe('canonicalPlanStartDate', () => {
 })
 
 describe('VcpPlanService create/list', () => {
+  it('stamps a new plan at the current hydration version', async () => {
+    const { ds, plans } = makeMemoryDataSource()
+    const service = createVcpPlanService(ds)
+    await service.create(42, {
+      name: 'Current',
+      kind: 'planner',
+      startDate: '2027-03-01',
+    })
+    expect(plans[0]?.hydrationVersion).toBe(PLAN_HYDRATION_VERSION)
+  })
+
   it('creates a draft plan, seeds defaultModel from initialUnit, and lists it', async () => {
     const { ds } = makeMemoryDataSource()
     const service = createVcpPlanService(ds)

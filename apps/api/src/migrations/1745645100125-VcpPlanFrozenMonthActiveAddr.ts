@@ -36,6 +36,9 @@ export class VcpPlanFrozenMonthActiveAddr1745645100125 implements MigrationInter
   }
 
   public async down(queryRunner: QueryRunner): Promise<void> {
+    // Do not roll this back once any plan has been re-frozen. The old unique
+    // key includes deactivated rows, so a live month and its deactivated copy
+    // collide and the restore fails.
     await queryRunner.query(`
       ALTER TABLE \`vcp_plan_frozen_month\`
         DROP FOREIGN KEY \`FK_vcp_plan_frozen_month_plan\`,

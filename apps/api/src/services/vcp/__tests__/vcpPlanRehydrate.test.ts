@@ -1,5 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { DEFAULT_INPUTS } from '../../archimedes/defaults'
+import type * as VcpPlanHydrationVersionModule from '../vcpPlanHydrationVersion'
+import type * as VcpPlanServiceModule from '../vcpPlanService'
 
 const hydrationVersion = vi.hoisted(() => ({ value: 1 }))
 
@@ -31,20 +33,24 @@ vi.mock('../vcpOrgRollupService', () => ({
   createVcpOrgRollupService: () => ({ resolvePracticeOrgs }),
 }))
 
-vi.mock('../vcpPlanService', () => ({
-  createVcpPlanService: () => ({
-    getDetail,
-    lockPlanRow,
-    project,
-    refreezeKeepingPublishedAt,
-  }),
-  breakoutNodeIdForUnit: (unit: { locationSlug?: string | null }) =>
-    unit.locationSlug != null ? `loc:${unit.locationSlug}` : null,
-  refreshUnitModelBase: (model: object, hydratedBase: unknown) => ({
-    ...model,
-    base: hydratedBase,
-  }),
-}))
+vi.mock('../vcpPlanService', async () => {
+  const actual = await vi.importActual<typeof VcpPlanServiceModule>('../vcpPlanService')
+  return {
+    createVcpPlanService: () => ({
+      getDetail,
+      lockPlanRow,
+      project,
+      refreezeKeepingPublishedAt,
+    }),
+    breakoutNodeIdForUnit: (unit: { locationSlug?: string | null }) =>
+      unit.locationSlug != null ? `loc:${unit.locationSlug}` : null,
+    refreshUnitModelBase: (model: object, hydratedBase: unknown) => ({
+      ...model,
+      base: hydratedBase,
+    }),
+    dropHydrationOverrides: actual.dropHydrationOverrides,
+  }
+})
 
 vi.mock('../../audit/AuditLogWriter', () => ({
   appendAuditEvent: vi.fn(async () => undefined),
@@ -54,7 +60,7 @@ import { appendAuditEvent } from '../../audit/AuditLogWriter'
 import { rehydratePlannerPlans } from '../vcpPlanRehydrate'
 
 const audit = vi.mocked(appendAuditEvent)
-import { ONE_TIME_REHYDRATE_VERSIONS, PLAN_HYDRATION_VERSION } from '../vcpPlanHydrationVersion'
+import { PLAN_HYDRATION_VERSION } from '../vcpPlanHydrationVersion'
 
 function plan(status: 'draft' | 'active' = 'draft') {
   return {
@@ -122,9 +128,12 @@ describe('rehydratePlannerPlans', () => {
     audit.mockClear()
   })
 
-  it('allows the one-time re-freeze only at hydration versions 1 and 2', () => {
-    expect(ONE_TIME_REHYDRATE_VERSIONS).toEqual([1, 2])
-    expect(ONE_TIME_REHYDRATE_VERSIONS).toContain(PLAN_HYDRATION_VERSION)
+  it('allows the one-time re-freeze only at hydration versions 1 and 2', async () => {
+    const actual = await vi.importActual<typeof VcpPlanHydrationVersionModule>(
+      '../vcpPlanHydrationVersion',
+    )
+    expect(actual.ONE_TIME_REHYDRATE_VERSIONS).toEqual([1, 2])
+    expect([...actual.ONE_TIME_REHYDRATE_VERSIONS]).toContain(actual.PLAN_HYDRATION_VERSION)
   })
 
   it('skips a practice that did not finish precompute, including one never attempted', async () => {

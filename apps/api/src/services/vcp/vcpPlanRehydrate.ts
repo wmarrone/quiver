@@ -10,15 +10,13 @@ import { VcpPlanRevision, type VcpPlanWorkingSnapshot } from '../../entities/Vcp
 import { VcpPlanUnit } from '../../entities/VcpPlanUnit'
 import { createVcpPlannerBreakoutService } from './vcpPlannerBreakoutService'
 import { createVcpOrgRollupService } from './vcpOrgRollupService'
-import { breakoutNodeIdForUnit, createVcpPlanService, refreshUnitModelBase } from './vcpPlanService'
+import {
+  breakoutNodeIdForUnit,
+  createVcpPlanService,
+  dropHydrationOverrides,
+  refreshUnitModelBase,
+} from './vcpPlanService'
 import { ONE_TIME_REHYDRATE_VERSIONS, PLAN_HYDRATION_VERSION } from './vcpPlanHydrationVersion'
-
-const DROPPED_OVERRIDE_KEYS = [
-  'repurchaseRate',
-  'declineRate',
-  'declineIsAnnual',
-  'existingSeenRate',
-] as const
 
 export type VcpPlanRehydrateCounts = {
   rehydrated: number
@@ -315,32 +313,8 @@ function applyHydratedModel(
   hydratedBase: VcpPlanUnitModel['base'],
   pulledKeys: VcpPlanUnitModel['pulledKeys'],
 ): VcpPlanUnitModel {
-  const next = refreshUnitModelBase(dropOverrides(model), hydratedBase)
+  const next = refreshUnitModelBase(dropHydrationOverrides(model), hydratedBase)
   return { ...next, pulledKeys }
-}
-
-function dropOverrides(model: VcpPlanUnitModel): VcpPlanUnitModel {
-  const scenarios = model.scenarios?.map((scenario) => {
-    const vals = { ...scenario.vals }
-    for (const key of DROPPED_OVERRIDE_KEYS) {
-      delete (vals as Record<string, unknown>)[key]
-    }
-    const monthly =
-      scenario.monthly == null
-        ? scenario.monthly
-        : Object.fromEntries(
-            Object.entries(scenario.monthly).map(([month, override]) => {
-              if (override.drivers == null) return [month, override]
-              const drivers = { ...override.drivers }
-              for (const key of DROPPED_OVERRIDE_KEYS) {
-                delete (drivers as Record<string, unknown>)[key]
-              }
-              return [month, { ...override, drivers }]
-            }),
-          )
-    return { ...scenario, vals, monthly }
-  })
-  return { ...model, scenarios }
 }
 
 function applySnapshot(

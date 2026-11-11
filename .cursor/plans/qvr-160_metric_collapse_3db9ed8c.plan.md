@@ -247,7 +247,7 @@ These changes are in [apps/api/src/services/archimedes/hydrateFromPlannerActuals
     - `vcp.repurchase-rate-monthly` → `repurchaseRateMonthlyPercent(actuals)`;
     - `vcp.existing-seen-rate` → `existingSeenRateCountPath(actuals, 1)`, annualized and unclamped (ruling b), so a stored value is never capped.
   - A null becomes `no_data` through the existing `blank` path. None of the four goes into `KPI_HISTORY_OMITTED`.
-  - **No source data means `no_data`, not 0.** The writer stores a zero-filled row for every location even when it has no source data (`writeMonthlyKpiHistory.ts:186-198`). So the four ids can't read a stored 0 as a measurement on their own:
+  - **No source data means `no_data`, not 0.** The writer skips a location that has no earliest activity, so an absent location has no row to read as 0. A practice slice still evaluates, and the four ids can't read a stored 0 as a measurement on their own:
     - `vcp.repurchase-rate-monthly` and `vcp.existing-seen-rate` are already null when the pooled active database is 0.
     - `vcp.avail-new` and `vcp.tpa-new` are null when the pooled scope has no patient source: the active database is 0 **and** the booked private and TPA counts are both 0. One named function, `hasPatientSource(actuals)`, decides this for both ids.
     - A month with active patients and no new patients is a measured 0.
@@ -306,7 +306,7 @@ These changes are in [apps/api/src/services/archimedes/hydrateFromPlannerActuals
   - The `VcpPlan` entity (`apps/api/src/entities/VcpPlan.ts`) gains `hydrationVersion`.
   - The column is internal, so the plan response types don't change.
   - **Sanitize image schema.** `vcp_plan` is a safe table, so the new column breaks the image-schema check until it is regenerated. Run `pnpm --filter @quiver/sanitize generate:image-schema` and commit the two files it writes, `infra/ops/sanitize/image-safe-columns.json` and `image-migrations.json` (`generateImageSchema.ts:76-77`, `docs/dev/sanitized-data.md:5`). The column is not an id, slug or foreign key, so `classification-map.yaml`, its version, and the signed `expert-determination.yaml` do not change.
-  - Code constant `PLAN_HYDRATION_VERSION = 1`. Create-from-breakout and refresh stamp it.
+  - Code constant `PLAN_HYDRATION_VERSION = 1`. Plain create, create-from-breakout, and refresh stamp it. Refresh also drops the four scenario overrides before it stamps.
 - **Version rule.** Any change to hydration's output bumps `PLAN_HYDRATION_VERSION`, and the job selects `hydration_version < PLAN_HYDRATION_VERSION`. A test environment that re-hydrates at an intermediate commit is therefore re-hydrated again when 117 bumps it to 2 (see Sequencing). Plans are never stranded at 1.
 - **One-time guard (ruling B1, comment ed1dc1a2).** The ADR-0012 exception covers versions 1 and 2 only, and the code says so in one line: `const ONE_TIME_REHYDRATE_VERSIONS = [1, 2]`. The job's entry point returns early, with one log line `[precompute] rehydrate skipped version=<n> reason=outside_one_time_exception`, when `PLAN_HYDRATION_VERSION` is not in that list.
   - So the re-freeze of active and closed plans runs only at versions 1 and 2.
@@ -379,7 +379,7 @@ These changes are in [apps/api/src/services/archimedes/hydrateFromPlannerActuals
 - After the prose edits and the generated render, run `pnpm updocs`. It syncs the operator-docs copies under `apps/api/content/operator-docs/`, which are never edited by hand.
 - Linear (drafts for Mark's OK, not posted by the builder): the QVR-111 and QVR-115 counts (58 rows, 38/20), and the QVR-117 delta note from Sequencing.
 
-## Tests (each fails on `7caf0e61`, whose application code matches `43770fae`)
+## Tests
 
 - **F1:**
   - A worked example with active DB 1,000 × 3 months and 12 repurchases gives `repurchaseRate` 0.4.
@@ -402,10 +402,10 @@ These changes are in [apps/api/src/services/archimedes/hydrateFromPlannerActuals
   - A missing count path gives `'unavailable'`, and never `'count'` with value 1.
   - `existingSeenRateCountPath` returns 30 for seen = 250 and active DB = 100 at months = 1, while hydration clamps the same input to 24.
 - **F4:** unit tests on `evaluateMonthlyKpis`, plus an extension of `kpiHistory.test.ts`:
-  - (a) **Absent data.** Seed an org with locations but no source data: no patients, appointments, visits or invoices. Run the writer, so the zero-filled rows exist, then read the month. Each of the four ids is `no_data`. None is 0, 1, or any `DEFAULT_INPUTS` value. Today's code returns the demo defaults, so this fails on `7caf0e61`.
+  - (a) **Absent data.** Seed an org with locations but no source data: no patients, appointments, visits or invoices. Run the writer. A location with no earliest activity is skipped, and the practice slice for that month reads each of the four ids as `no_data`. None is 0, 1, or any `DEFAULT_INPUTS` value.
   - (b) A seeded month: each of the four ids matches a written-down expected value.
   - (c) A measured 0: active patients and no new patients that month. `vcp.avail-new` and `vcp.tpa-new` are 0, not `no_data`.
-- **Existing seen rate kind:** the lockstep test in `kpiHistory.test.ts:60-67` already keeps the two maps equal. Add an explicit assertion that `vcp.existing-seen-rate` is `'ratio'` in `KPI_HISTORY_GROUPS`, with the `RATIO` note. Today both maps say `'residual'`, so this fails on `7caf0e61`.
+- **Existing seen rate kind:** the lockstep test in `kpiHistory.test.ts:60-67` already keeps the two maps equal. `vcp.existing-seen-rate` is `'ratio'` in `KPI_HISTORY_GROUPS`, with the `RATIO` note.
 - **F5:** an integration test with rows placed mid-month. Each is excluded: a draft invoice, a canceled invoice, a deactivated invoice, a deactivated line, and tax. The month total equals `deliveredCard`'s unverified subtotal. Two return cases are added. `RETURN_DOLLAR_MODE` is `pending-export`, so return dollars are 0 and a return does not subtract unverified cents. History still equals the live card in the delivery month and the return month:
   - an unverified line delivered and returned in the same month keeps its delivery amount in both history and the live card;
   - an unverified line delivered in one month and returned in a later month stays in the delivery month, and the return month does not gain a negative unverified amount. History equals the live card in both months.

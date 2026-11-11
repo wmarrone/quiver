@@ -697,6 +697,7 @@ export class VcpPlanService {
         projectionMonths,
         defaultModel,
         notes: body.notes ?? null,
+        hydrationVersion: PLAN_HYDRATION_VERSION,
       })
       await em.save(row)
 
@@ -2206,11 +2207,44 @@ function unitModelFromHydratedBase(
   }
 }
 
+const HYDRATION_OVERRIDE_KEYS = [
+  'repurchaseRate',
+  'declineRate',
+  'declineIsAnnual',
+  'existingSeenRate',
+] as const
+
+/** Drop scenario overrides the one-time re-hydrate replaces with measured bases. */
+export function dropHydrationOverrides(model: VcpPlanUnitModel): VcpPlanUnitModel {
+  const scenarios = model.scenarios?.map((scenario) => {
+    const vals = { ...scenario.vals }
+    for (const key of HYDRATION_OVERRIDE_KEYS) {
+      delete (vals as Record<string, unknown>)[key]
+    }
+    const monthly =
+      scenario.monthly == null
+        ? scenario.monthly
+        : Object.fromEntries(
+            Object.entries(scenario.monthly).map(([month, override]) => {
+              if (override.drivers == null) return [month, override]
+              const drivers = { ...override.drivers }
+              for (const key of HYDRATION_OVERRIDE_KEYS) {
+                delete (drivers as Record<string, unknown>)[key]
+              }
+              return [month, { ...override, drivers }]
+            }),
+          )
+    return { ...scenario, vals, monthly }
+  })
+  return { ...model, scenarios }
+}
+
 export function refreshUnitModelBase(
   model: VcpPlanUnitModel,
   hydratedBase: ArchimedesInputs,
 ): VcpPlanUnitModel {
-  const scenarios = model.scenarios?.map((s) => {
+  const cleared = dropHydrationOverrides(model)
+  const scenarios = cleared.scenarios?.map((s) => {
     if (s.id !== VCP_PLAN_MAX_UTILIZATION_SCENARIO_ID) return s
     return {
       ...s,
@@ -2221,7 +2255,7 @@ export function refreshUnitModelBase(
     }
   })
   return {
-    ...model,
+    ...cleared,
     base: hydratedBase,
     scenarios,
   }

@@ -1,5 +1,6 @@
 import { Readable } from 'node:stream'
 import { afterAll, expect, it } from 'vitest'
+import { DEFINITION_VERSION } from '@quiver/definitions'
 import { generateSlug } from '@quiver/types'
 import { getCommitSha, getEnvName } from '../../../apps/api/src/config/env'
 import { AppDataSource } from '../../../apps/api/src/db/data-source'
@@ -15,6 +16,8 @@ import { CdrVisit } from '../../../apps/api/src/entities/CdrVisit'
 import { Location } from '../../../apps/api/src/entities/Location'
 import { LocationEhrLink } from '../../../apps/api/src/entities/LocationEhrLink'
 import { Org } from '../../../apps/api/src/entities/Org'
+import { RptOrgMonthlyCohortMaterialized } from '../../../apps/api/src/entities/RptOrgMonthlyCohortMaterialized'
+import { RptOrgMonthlyCohortMember } from '../../../apps/api/src/entities/RptOrgMonthlyCohortMember'
 import {
   PRACTICE_SLICE_LOCATION_ID,
   RptOrgPlannerMetricSnapshot,
@@ -817,6 +820,83 @@ describeDb('VCP planner calendar-date axis', () => {
     })
     expect(snapshot).toEqual({ ok: false, missReason: 'versionMismatch' })
   })
+
+  it('counts the four new-patient fixtures and keeps a repurchase patient out of that count', async () => {
+    const fx = await seedPractice('civil-membership')
+    const clinic = await seedLocation(fx, 'Membership', 'America/Chicago')
+    const tpa = await seedAppointmentType(fx, 'testing', 'tpa')
+    const privatePay = await seedAppointmentType(fx, 'testing', 'private')
+    const unmapped = await seedAppointmentType(fx, 'testing', null)
+    const at = (day: string) => new Date(`${day}T15:00:00.000Z`)
+
+    const seedFirstTest = async (
+      name: string,
+      day: string,
+      appointmentTypeId: number | null,
+      withAudiogram: boolean,
+    ): Promise<void> => {
+      const patient = await seedPatient(fx, name)
+      const visit = await seedHearingVisit(fx, {
+        patientId: patient.id,
+        locationId: clinic.id,
+        appointmentTypeId,
+        providerId: null,
+        scheduledAt: at(day),
+        timeZone: 'America/Chicago',
+      })
+      if (withAudiogram) await seedAudg(fx, patient.id, visit.id)
+    }
+
+    await seedFirstTest('TpaMapped', '2026-09-02', tpa.id, false)
+    await seedFirstTest('PrivateMapped', '2026-09-03', privatePay.id, false)
+    await seedFirstTest('Unmapped', '2026-09-04', unmapped.id, false)
+    await seedFirstTest('AudiogramOnly', '2026-09-05', null, true)
+
+    const repurchase = await seedPatient(fx, 'Repurchase')
+    const earlier = await seedHearingVisit(fx, {
+      patientId: repurchase.id,
+      locationId: clinic.id,
+      appointmentTypeId: null,
+      providerId: null,
+      scheduledAt: at('2020-03-01'),
+      timeZone: 'America/Chicago',
+    })
+    await seedAudg(fx, repurchase.id, earlier.id)
+    const member = new RptOrgMonthlyCohortMember()
+    member.orgId = fx.org.id
+    member.locationId = clinic.id
+    member.year = 2026
+    member.month = 9
+    member.cohortType = 'repurchase'
+    member.patientId = repurchase.id
+    member.testDate = '2026-09-10'
+    member.computedAt = new Date('2026-09-10T15:00:00.000Z')
+    member.definitionVersion = DEFINITION_VERSION
+    await AppDataSource.getRepository(RptOrgMonthlyCohortMember).save(member)
+    for (const month of [9, 10, 11]) {
+      const watermark = new RptOrgMonthlyCohortMaterialized()
+      watermark.orgId = fx.org.id
+      watermark.year = 2026
+      watermark.month = month
+      watermark.computedAt = new Date('2026-12-04T15:00:00.000Z')
+      watermark.definitionVersion = DEFINITION_VERSION
+      await AppDataSource.getRepository(RptOrgMonthlyCohortMaterialized).save(watermark)
+    }
+    await seedHaid(fx, repurchase.id, clinic.id, at('2026-09-12'))
+
+    const channel = await queryVcpPlannerNewPatientChannelActuals(AppDataSource, {
+      orgIds: [fx.org.id],
+      window: WINDOW,
+    })
+    expect(channel.newPatientTpaCountActual).toBe(1)
+    expect(channel.newPatientPrivateCountActual).toBe(3)
+
+    const repurchaseCounts = await queryRepurchaseRateCounts(AppDataSource, {
+      orgIds: [fx.org.id],
+      window: WINDOW,
+    })
+    expect(repurchaseCounts).toEqual({ repurchaseOppCount: 1, repurchasedCount: 1 })
+  })
 })
 
 async function fillCohortMonths(fx: Fixture): Promise<void> {
@@ -898,7 +978,7 @@ async function seedLocation(fx: Fixture, name: string, timeZone: string): Promis
 async function seedAppointmentType(
   fx: Fixture,
   quiverKey: 'testing' | null,
-  payerChannel: 'tpa' | null,
+  payerChannel: 'tpa' | 'private' | null,
 ): Promise<CdrAppointmentType> {
   const apt = new CdrAppointmentType()
   apt.orgId = fx.org.id

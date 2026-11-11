@@ -72,10 +72,7 @@ export function pooledDeclineRatio(
  * The simulator uses that number whenever it is non-null, so an unpulled value
  * is not a fallback to `timeNewHelped`. The residual requires the key itself.
  */
-export function residualRequiredKeys(
-  inputs: ArchimedesInputs,
-  _pulled: ReadonlySet<ArchimedesPulledKey>,
-): ArchimedesPulledKey[] {
+export function residualRequiredKeys(inputs: ArchimedesInputs): ArchimedesPulledKey[] {
   const keys: ArchimedesPulledKey[] = ['usedHours', 'activeDatabase', 'timeOnExisting']
   if (inputs.availNew > 0) {
     keys.push('availNew', 'closeRate', 'timeNewHelped', 'timeNewNotHelped')
@@ -100,7 +97,7 @@ function residualExistingSeenRate(
   measuredUsedHoursPerMonth: number,
   pulled: ReadonlySet<ArchimedesPulledKey>,
 ): { rate: number; measuredUsedMinutes: number; modeledNonExistingMinutes: number } | null {
-  if (!residualRequiredKeys(inputs, pulled).every((key) => pulled.has(key))) return null
+  if (!residualRequiredKeys(inputs).every((key) => pulled.has(key))) return null
   if (
     !(measuredUsedHoursPerMonth > 0) ||
     !(inputs.activeDatabase > 0) ||
