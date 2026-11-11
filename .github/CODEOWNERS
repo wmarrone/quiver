@@ -1,32 +1,21 @@
-# Last matching pattern wins. The default is first so a later rule can override it.
-# A directory pattern covers everything under it.
+# Last matching pattern wins.
 # Owner on every line: @mark-arrowaud.
-
-* @mark-arrowaud
-
-/infra/ops/sanitize/expert-determination.yaml @mark-arrowaud
 
 /.github/ @mark-arrowaud
 /.cursor/ @mark-arrowaud
-/apps/ @mark-arrowaud
 /infra/ @mark-arrowaud
-/packages/ @mark-arrowaud
-/packages/definitions/ @mark-arrowaud
-/scripts/ @mark-arrowaud
-/.claude/ @mark-arrowaud
-/.vscode/ @mark-arrowaud
 /docs/ @mark-arrowaud
-
-/AGENTS.md @mark-arrowaud
+apps/api/scripts/checkAssistantCoverage.ts @mark-arrowaud
+apps/api/scripts/assistantCoverageFiles.ts @mark-arrowaud
+packages/eslint-config/ @mark-arrowaud
+/eslint.config.mjs @mark-arrowaud
+/turbo.json @mark-arrowaud
+/pnpm-workspace.yaml @mark-arrowaud
+/packages/definitions/ @mark-arrowaud
+/.gitleaks.toml @mark-arrowaud
+apps/api/src/migrations/ @mark-arrowaud
+apps/api/src/middleware/ @mark-arrowaud
 /package.json @mark-arrowaud
 /pnpm-lock.yaml @mark-arrowaud
-/pnpm-workspace.yaml @mark-arrowaud
-/turbo.json @mark-arrowaud
-
-# Root files the deploy job runs
-/eslint.config.mjs @mark-arrowaud
-/tests/ @mark-arrowaud
-/.nvmrc @mark-arrowaud
-/.node-version @mark-arrowaud
-/.dockerignore @mark-arrowaud
-/.prettierrc.json @mark-arrowaud
+**/vitest.config.ts @mark-arrowaud
+**/vitest.integration.config.ts @mark-arrowaud
