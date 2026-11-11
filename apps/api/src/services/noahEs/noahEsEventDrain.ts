@@ -44,6 +44,7 @@ import {
   emptyNoahEsBreakerTally,
   noahEsForbiddenBreakerTripped,
   noteNoahEsEventFetch,
+  type NoahEsBreakerTally,
 } from './noahEsForbiddenBreaker'
 import {
   loadNoahEsEventPatients,
@@ -143,6 +144,7 @@ export async function runNoahEsEventPass(deps: {
   })
   const owner: Owner = { holder: deps.holder, runId: run.id }
   const counts: Record<string, number> = {}
+  const tally: { current: NoahEsBreakerTally } = { current: emptyNoahEsBreakerTally() }
   let outcome: 'succeeded' | 'partial' | 'interrupted' | 'failed' = 'succeeded'
   let breaker = false
   const renewTimer = setInterval(() => {
@@ -175,7 +177,15 @@ export async function runNoahEsEventPass(deps: {
       )
       if (claimed.length === 0) break
       await renewOwned(deps, org.id, owner, now())
-      const stop = await handleBatch(deps, { org, connection, run, owner, events: claimed, counts })
+      const stop = await handleBatch(deps, {
+        org,
+        connection,
+        run,
+        owner,
+        events: claimed,
+        counts,
+        tally,
+      })
       if (stop === 'forbidden_breaker') {
         breaker = true
         outcome = 'interrupted'
@@ -255,6 +265,7 @@ async function handleBatch(
     owner: Owner
     events: NoahEsEvent[]
     counts: Record<string, number>
+    tally: { current: NoahEsBreakerTally }
   },
 ): Promise<'continue' | 'token_rejected' | 'interrupted' | 'forbidden_breaker'> {
   const now = deps.now?.() ?? new Date()
@@ -442,7 +453,6 @@ async function handleBatch(
     list.push(row)
     groups.set(row.fetchUrl, list)
   }
-  let tally = emptyNoahEsBreakerTally()
   for (const [fetchUrl, group] of groups) {
     if (!isAcceptingNewIngest()) return 'interrupted'
     await renewOwned(deps, input.org.id, input.owner, now)
@@ -453,14 +463,17 @@ async function handleBatch(
       const code = await applyFetch(deps, input, row, fetched)
       if (code === 'token_rejected') return 'token_rejected'
       bump(input.counts, code === 'forbidden' ? 'failed' : code)
-      tally = noteNoahEsEventFetch(tally, code === 'forbidden' ? 'forbidden' : 'other')
-      if (noahEsForbiddenBreakerTripped(tally)) {
+      input.tally.current = noteNoahEsEventFetch(
+        input.tally.current,
+        code === 'forbidden' ? 'forbidden' : 'other',
+      )
+      if (noahEsForbiddenBreakerTripped(input.tally.current)) {
         await backOffNoahEsForbiddenBreaker(deps.dataSource, {
           connectionId: input.connection.id,
           claimedBy: input.owner.holder,
           runId: input.owner.runId,
           now: deps.now?.() ?? new Date(),
-          tally,
+          tally: input.tally.current,
         })
         return 'forbidden_breaker'
       }

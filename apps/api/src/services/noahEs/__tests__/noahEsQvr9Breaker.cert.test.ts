@@ -53,6 +53,15 @@ function actionHref(actionId: string): string {
   return `${base}/tenant-a/api/Patients/p1/s1/action/${actionId}`
 }
 
+function compareEventIds(left: string, right: string): number {
+  const leftNumber = Number(left)
+  const rightNumber = Number(right)
+  if (Number.isSafeInteger(leftNumber) && Number.isSafeInteger(rightNumber)) {
+    return leftNumber - rightNumber
+  }
+  return left < right ? -1 : left > right ? 1 : 0
+}
+
 function storedEvent(id: string, actionId: string, availableAt: Date): StoredEvent {
   return Object.assign(new NoahEsEvent(), {
     id,
@@ -69,8 +78,9 @@ function storedEvent(id: string, actionId: string, availableAt: Date): StoredEve
   })
 }
 
-function passHarness(events: StoredEvent[], clock: { at: Date }) {
+function passHarness(events: StoredEvent[], clock: { at: Date }, claimBatch = settings.claimBatch) {
   let claimedIds: string[] = []
+  const passSettings = { ...settings, claimBatch }
   const backoff: Date[] = []
   const sql: string[] = []
   vi.mocked(isAcceptingNewIngest).mockReturnValue(true)
@@ -91,10 +101,18 @@ function passHarness(events: StoredEvent[], clock: { at: Date }) {
     findOne: async () => Object.assign(new Org(), { id: 4, slug: 'practice' }),
   })
   repos.set(NoahEsEvent, {
-    update: async () => {
-      for (const id of claimedIds) {
+    update: async (
+      criteria: { id?: { value?: readonly string[] }; status?: string },
+      patch: Partial<StoredEvent>,
+    ) => {
+      const ids = criteria.id?.value?.map(String) ?? []
+      for (const id of ids) {
         const row = events.find((item) => item.id === id)
-        if (row != null && row.status === 'pending') row.status = 'running'
+        if (row == null || row.status !== 'pending') continue
+        if (criteria.status != null && row.status !== criteria.status) continue
+        row.status = patch.status ?? 'running'
+        row.claimedBy = patch.claimedBy ?? null
+        row.runId = patch.runId ?? null
       }
     },
     find: async () => events.filter((row) => claimedIds.includes(row.id)),
@@ -117,15 +135,22 @@ function passHarness(events: StoredEvent[], clock: { at: Date }) {
       }
       if (text.includes('SELECT id FROM noah_es_event') && text.includes('FOR UPDATE')) {
         const dueAt = params[1] as Date
-        const due = events.filter(
-          (row) => row.status === 'pending' && row.availableAt.getTime() <= dueAt.getTime(),
-        )
-        claimedIds = due.map((row) => row.id)
-        return due.map((row) => ({ id: row.id }))
+        const limit = Number(/LIMIT\s+(\d+)/i.exec(text)?.[1] ?? '0')
+        const due = events
+          .filter((row) => row.status === 'pending' && row.availableAt.getTime() <= dueAt.getTime())
+          .sort((left, right) => compareEventIds(left.id, right.id))
+        const claimed = due.slice(0, limit)
+        claimedIds = claimed.map((row) => row.id)
+        return claimed.map((row) => ({ id: row.id }))
       }
       if (text.includes('finished_at = ?')) {
         const row = events.find((item) => item.id === String(params[5]))
-        if (row != null) {
+        if (
+          row != null &&
+          row.status === 'running' &&
+          row.claimedBy === params[6] &&
+          row.runId === params[7]
+        ) {
           row.status = String(params[0]) as NoahEsEventStatus
           row.outcome = params[1] == null ? null : String(params[1])
           row.lastError = params[2] == null ? null : String(params[2])
@@ -149,9 +174,11 @@ function passHarness(events: StoredEvent[], clock: { at: Date }) {
         const availableAt = params[0] as Date
         backoff.push(availableAt)
         for (const row of events) {
-          if (row.status === 'running') {
+          if (row.status === 'running' && row.claimedBy === params[2] && row.runId === params[3]) {
             row.status = 'pending'
             row.availableAt = availableAt
+            row.claimedBy = null
+            row.runId = null
           }
         }
         return []
@@ -175,7 +202,7 @@ function passHarness(events: StoredEvent[], clock: { at: Date }) {
         dataSource: dataSource as unknown as DataSource,
         holder: 'work-queue-test',
         connectionSlug: 'conn-slug',
-        settings,
+        settings: passSettings,
         api: { fetchEventResource } as NoahEsEventReadClient,
         harvest: { persistPatient: vi.fn(), runCollapse: vi.fn() } as never,
         connections: { readGrantForHarvest: vi.fn() } as never,
@@ -360,5 +387,26 @@ describe('runNoahEsEventPass forbidden breaker', () => {
     await pass.run()
     expect(pass.fetchEventResource).toHaveBeenCalled()
     error.mockRestore()
+  })
+
+  it('trips on the fifth fetch when eight forbidden rows straddle a claim batch of four', async () => {
+    const events = [1, 2, 3, 4, 5, 6, 7, 8].map((n) => storedEvent(String(n), `forbid-${n}`, start))
+    const pass = passHarness(events, { at: start }, 4)
+    const result = await pass.run()
+    expect(result.outcome).toBe('forbidden_breaker')
+    expect(pass.fetchEventResource).toHaveBeenCalledTimes(5)
+    expect(
+      events.slice(0, 5).every((row) => row.status === 'failed' && row.outcome === 'forbidden'),
+    ).toBe(true)
+    expect(
+      events
+        .slice(5)
+        .every(
+          (row) =>
+            row.status === 'pending' &&
+            row.attempt === 0 &&
+            row.availableAt.getTime() === start.getTime() + 60_000,
+        ),
+    ).toBe(true)
   })
 })
