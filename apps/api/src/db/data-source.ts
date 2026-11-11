@@ -23,6 +23,8 @@ import {
   CdrInvoice,
   CdrLineItem,
   CdrFeeMapping,
+  CdrAdjustmentTypeMapping,
+  CdrConcessionMappingRevision,
   CdrPayment,
   CdrAdjustment,
   CdrPatient,
@@ -141,6 +143,7 @@ import { RptOrgMonthlyCohortMember } from '../entities/RptOrgMonthlyCohortMember
 import { RptOrgCohortRecomputeLock } from '../entities/RptOrgCohortRecomputeLock'
 import { RptProviderLocationAssignment } from '../entities/RptProviderLocationAssignment'
 import { RptOrgPlannerMetricSnapshot } from '../entities/RptOrgPlannerMetricSnapshot'
+import { RptOrgLocationMonthlyKpiSnapshot } from '../entities/RptOrgLocationMonthlyKpiSnapshot'
 import { VcpPlan1745645100057 } from '../migrations/1745645100057-VcpPlan'
 import { LocationsManagePortfolioDefaults1745645100058 } from '../migrations/1745645100058-LocationsManagePortfolioDefaults'
 import { RevertLocationsManagePortfolioDefaults1745645100059 } from '../migrations/1745645100059-RevertLocationsManagePortfolioDefaults'
@@ -207,10 +210,14 @@ import { CohortRecomputeReceipt1745645100119 } from '../migrations/1745645100119
 import { ScheduledWorkActingAs1745645100120 } from '../migrations/1745645100120-ScheduledWorkActingAs'
 import { CdrLineItemDeliveryDates1745645100121 } from '../migrations/1745645100121-CdrLineItemDeliveryDates'
 import { QuestionnaireDotPathFormat1745645100122 } from '../migrations/1745645100122-QuestionnaireDotPathFormat'
-import { AssistantGrantScopeLevel1745645100123 } from '../migrations/1745645100123-AssistantGrantScopeLevel'
-import { AssistantDeactivateToken1745645100125 } from '../migrations/1745645100125-AssistantDeactivateToken'
-import { SoftDeleteEdgesOfDeactivatedOrgs1745645100126 } from '../migrations/1745645100126-SoftDeleteEdgesOfDeactivatedOrgs'
-import { AssistantWriteIdempotency1745645100124 } from '../migrations/1745645100124-AssistantWriteIdempotency'
+import { RptOrgLocationMonthlyKpiSnapshot1745645100123 } from '../migrations/1745645100123-RptOrgLocationMonthlyKpiSnapshot'
+import { VcpPlanHydrationVersion1745645100124 } from '../migrations/1745645100124-VcpPlanHydrationVersion'
+import { VcpPlanFrozenMonthActiveAddr1745645100125 } from '../migrations/1745645100125-VcpPlanFrozenMonthActiveAddr'
+import { CdrAdjustmentTypeMapping1745645100126 } from '../migrations/1745645100126-CdrAdjustmentTypeMapping'
+import { AssistantGrantScopeLevel1745645100127 } from '../migrations/1745645100127-AssistantGrantScopeLevel'
+import { AssistantWriteIdempotency1745645100128 } from '../migrations/1745645100128-AssistantWriteIdempotency'
+import { AssistantDeactivateToken1745645100129 } from '../migrations/1745645100129-AssistantDeactivateToken'
+import { SoftDeleteEdgesOfDeactivatedOrgs1745645100130 } from '../migrations/1745645100130-SoftDeleteEdgesOfDeactivatedOrgs'
 import { CdrVisitOrgScheduledActive1745645100025 } from '../migrations/1745645100025-CdrVisitOrgScheduledActive'
 import { RptProviderHours1745645100026 } from '../migrations/1745645100026-RptProviderHours'
 import { LocationOpenedOn1745645100027 } from '../migrations/1745645100027-LocationOpenedOn'
@@ -330,6 +337,8 @@ export const AppDataSource = new DataSource({
     CdrPatientPolicy,
     CdrVisit,
     CdrFeeMapping,
+    CdrAdjustmentTypeMapping,
+    CdrConcessionMappingRevision,
     OrgEhrConnection,
     NoahEsConnection,
     NoahEsAuthorizationRequest,
@@ -353,6 +362,7 @@ export const AppDataSource = new DataSource({
     RptOrgCohortRecomputeLock,
     RptProviderLocationAssignment,
     RptOrgPlannerMetricSnapshot,
+    RptOrgLocationMonthlyKpiSnapshot,
     VcpPlan,
     VcpPlanFrozenMonth,
     VcpPlanGroup,
@@ -503,10 +513,14 @@ export const AppDataSource = new DataSource({
     ScheduledWorkActingAs1745645100120,
     CdrLineItemDeliveryDates1745645100121,
     QuestionnaireDotPathFormat1745645100122,
-    AssistantGrantScopeLevel1745645100123,
-    AssistantWriteIdempotency1745645100124,
-    AssistantDeactivateToken1745645100125,
-    SoftDeleteEdgesOfDeactivatedOrgs1745645100126,
+    RptOrgLocationMonthlyKpiSnapshot1745645100123,
+    VcpPlanHydrationVersion1745645100124,
+    VcpPlanFrozenMonthActiveAddr1745645100125,
+    CdrAdjustmentTypeMapping1745645100126,
+    AssistantGrantScopeLevel1745645100127,
+    AssistantWriteIdempotency1745645100128,
+    AssistantDeactivateToken1745645100129,
+    SoftDeleteEdgesOfDeactivatedOrgs1745645100130,
   ],
   subscribers: [],
   migrationsTableName: 'typeorm_migrations',

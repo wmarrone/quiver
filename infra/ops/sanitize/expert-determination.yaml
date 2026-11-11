@@ -12,3 +12,24 @@ determinations:
     role: privacy officer
     rationale: 'Identity unlink for eng/QA at map_version 6. Keeps the version 5 unlink (month-capped DOB, ZIP3 with the Census floor, deterministic fakes, secrets cleared; tables are safe, phi, or delete_rows; vendor JSON drops unmapped keys and reports the path). Adds a closed orphan policy: a missing parent id fails unless the column lists clear or delete_row, under a ceiling. Every safe id, slug, or foreign key must be remapped or the pack stops. Audit log resource ids are kept as 0, remapped through a named lookup, or cleared, never passed through. Safe JSON restores plan snapshot ids and slugs; template question ids are kept. vcp_plan notes are scrubbed and marketing webhook URLs are nulled.'
     bad_value_addendum_sha256: '80bc7960a6fc9ee01034ceb51a2cf52ab6b3f28a3add55c9cb78a7384eecf7e7'
+  - map_version: 7
+    map_sha256: 'e6a9c6d5dd4e4c3e6f3db4bbaed0b80e087c3527b133615f527afc94a004edd1'
+    date: 2026-11-08
+    determiner: Mark
+    role: privacy officer
+    rationale: 'Identity unlink for eng/QA at map_version 7. Keeps the version 6 unlink, the closed orphan policy, the safe-key remap, the audit resource-id rules, and the safe JSON restores. Adds rpt_org_location_monthly_kpi_snapshot.primitives as one kept numeric object on key_path_remap. The path is operational metadata about no person. Each child must be a finite number or an array of finite numbers. A non-numeric child is dropped and quarantined. The version 6 bad-value addendum still applies.'
+    bad_value_addendum_sha256: '80bc7960a6fc9ee01034ceb51a2cf52ab6b3f28a3add55c9cb78a7384eecf7e7'
+  - map_version: 8
+    map_sha256: '4361686bf9e6c564585aae8c4dfe73d2445dc882f45bee5ebc358a43f6ffb5eb'
+    date: 2026-11-10
+    determiner: Mark
+    role: privacy officer
+    rationale: 'Identity unlink for eng/QA at map_version 8. Keeps the version 7 unlink. Adds cdr_adjustment_type_mapping as phi, with the type code kept and the slug remapped, and no description column. Adds cdr_concession_mapping_revision as a safe table whose org id is remapped. The new concession_mapping_revision counters on the two snapshot tables are operational metadata about no person.'
+    bad_value_addendum_sha256: '80bc7960a6fc9ee01034ceb51a2cf52ab6b3f28a3add55c9cb78a7384eecf7e7'
+  - map_version: 9
+    map_sha256: '1620cc68ed988b6b574457cdccd987a40e44dc03fdbbb26ac3b27aaee8af357e'
+    date: 2026-11-11
+    determiner: draft
+    role: privacy officer
+    rationale: 'Draft row for the merge of map version 8 with the assistant write tables. Local runs may use this hash. A prod-clone pack stays refused until Mark replaces draft with his signature. Adds assistant_deactivate_token and assistant_write_idempotency as delete_rows, and the assistant OAuth scope columns.'
+    bad_value_addendum_sha256: '80bc7960a6fc9ee01034ceb51a2cf52ab6b3f28a3add55c9cb78a7384eecf7e7'

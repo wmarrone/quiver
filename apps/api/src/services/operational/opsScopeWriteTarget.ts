@@ -6,6 +6,7 @@ import { Location } from '../../entities/Location'
 import { Org } from '../../entities/Org'
 import { PROBLEM_TYPES, sendProblem } from '../../middleware/problemJson'
 import { CrossOrgAccessResolver } from '../authz/CrossOrgAccessResolver'
+import { assertStakeholderSubtreeReadOnly } from '../authz/investorOriginWrite'
 import { isOperator } from '../authz/operatorAccess'
 import type { Principal } from '../../types/principal'
 import { resolveOpsScope, type OpsScopeOrg, type OpsScopeResolution } from './resolveOpsScope'
@@ -47,6 +48,7 @@ export async function resolveOpsWriteTarget(
     res: Response
   },
 ): Promise<OpsWriteTarget | null> {
+  if (!assertStakeholderSubtreeReadOnly(principal, opts.res)) return null
   if (!(await assertEffectiveOrgWriteAccess(dataSource, principal, opts.res))) {
     return null
   }

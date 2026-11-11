@@ -1,15 +1,21 @@
-import type { VcpActualsHorizon, VcpPlannerActualsResponse } from '@quiver/types'
-import { sumHours } from '../rpt/rptProviderHoursService'
 import {
-  averageDeclineRatePercent,
-  computeDeclineRatePercent,
-} from './vcpPlannerActiveDatabaseDeclineActuals'
+  emptyAdjustmentBuckets,
+  plannerBucketScalarKey,
+  revenueBucketSeriesKey,
+  ADJUSTMENT_BUCKET_KEYS,
+  type AdjustmentBuckets,
+  type VcpActualsHorizon,
+  type VcpPlannerActualsResponse,
+} from '@quiver/types'
+import { sumHours } from '../rpt/rptProviderHoursService'
+import { computeDeclineRatePercent } from './vcpPlannerActiveDatabaseDeclineActuals'
 import { computeAverageTransactionPriceActual } from './vcpPlannerAverageTransactionPriceActuals'
 import { applyCloseReversals } from './vcpPlannerCloseReversalApply'
 import type { PlannerPrimitives } from './vcpPlannerPrimitiveTypes'
 import { revenueActualFromCents } from './vcpPlannerRevenueActuals'
 import { computeRevenuePerHourActual } from './vcpPlannerRevenuePerHourActuals'
 import { computeTpaEconomicsActual } from './vcpPlannerTpaEconomicsActuals'
+import { derivePlannerWindowRates } from './vcpPlannerDerivedRates'
 import { computeTpaUnitPercentActual } from './vcpPlannerUnitActuals'
 import {
   computeUsedProviderHoursActual,
@@ -53,7 +59,17 @@ export function assemblePlannerActuals(
   const revenueMonthlySeries = utcMonths.map((_, i) => {
     const { periodStart, periodEnd } = period(i)
     const cents = p.revenueCentsSeries[i] ?? 0
-    return { periodStart, periodEnd, revenueCents: cents, revenue: revenueActualFromCents(cents) }
+    const adjustmentBuckets = emptyAdjustmentBuckets()
+    for (const bucket of ADJUSTMENT_BUCKET_KEYS) {
+      adjustmentBuckets[bucket] = p[revenueBucketSeriesKey(bucket)][i] ?? 0
+    }
+    return {
+      periodStart,
+      periodEnd,
+      revenueCents: cents,
+      revenue: revenueActualFromCents(cents),
+      adjustmentBuckets,
+    }
   })
 
   const activeDatabaseMonthlySeries = utcMonths.map((_, i) => {
@@ -120,6 +136,15 @@ export function assemblePlannerActuals(
     }
   })
 
+  const derived = derivePlannerWindowRates({
+    opportunisticClosed: adjusted.opportunisticOppClosedCount,
+    opportunisticOpps: p.opportunisticOppCount,
+    testNoShow: p.testApptNoShowCount,
+    testCanceled: p.testApptCanceledCount,
+    testScheduled: p.testApptScheduledCount,
+    declineSeries: activeDatabaseDeclineMonthlySeries,
+  })
+
   return {
     horizon: meta.horizon,
     computedAt: meta.computedAt,
@@ -130,6 +155,12 @@ export function assemblePlannerActuals(
     revenueCents: p.revenueCents,
     revenueActual,
     revenueMonthlySeries,
+    breakdowns: {
+      atp: bucketsFor(p, 'atp'),
+      privateAtp: bucketsFor(p, 'atpPrivate'),
+      tpaFit: bucketsFor(p, 'tpaFit'),
+      tpaAddl: bucketsFor(p, 'tpaAddl'),
+    },
     totalUnitCountActual,
     tpaUnitCountActual,
     tpaUnitPercentActual: computeTpaUnitPercentActual(totalUnitCountActual, tpaUnitCountActual),
@@ -145,7 +176,7 @@ export function assemblePlannerActuals(
     tpaAddlRevenueActual: tpaEconomics.tpaAddlRevenueActual,
     activeDatabaseCountActual: activeDatabaseMonthlySeries.at(-1)?.count ?? 0,
     activeDatabaseMonthlySeries,
-    activeDatabaseDeclineRateActual: averageDeclineRatePercent(activeDatabaseDeclineMonthlySeries),
+    activeDatabaseDeclineRateActual: derived.activeDatabaseDeclineRateActual,
     activeDatabaseDeclineMonthlySeries,
     hoursAvailableActual,
     hoursAvailableMonthlySeries,
@@ -163,8 +194,11 @@ export function assemblePlannerActuals(
     testApptKeptCountActual: p.testApptKeptCount,
     testApptNoShowCountActual: p.testApptNoShowCount,
     testApptCanceledCountActual: p.testApptCanceledCount,
+    testApptNoShowRateActual: derived.testApptNoShowRateActual,
+    testApptCancelRateActual: derived.testApptCancelRateActual,
     opportunisticOppCountActual: p.opportunisticOppCount,
     opportunisticOppClosedCountActual: adjusted.opportunisticOppClosedCount,
+    opportunisticCloseRateActual: derived.opportunisticCloseRateActual,
     opportunisticOppSharePercentActual: percent2(p.opportunisticOppCount, p.opportunityCount),
     closeRateActual: percent2(adjusted.closeClosedCount, p.closeNewPatientCount),
     newPatientTpaCountActual: p.channelNewTpaCount,
@@ -174,6 +208,7 @@ export function assemblePlannerActuals(
     tpaCloseRateActual: percent2(adjusted.channelBookedTpaClosedCount, p.channelNewTpaCount),
     newPatientChannelMonthlySeries,
     repurchaseRateActual: percent2(adjusted.repurchasedCount, p.repurchaseRateOppCount),
+    repurchasedCountActual: adjusted.repurchasedCount,
     patientTestedNotSoldCountActual: adjusted.tnsCount,
     facts: {
       newPatientCount: p.newPatientCount,
@@ -190,4 +225,15 @@ export function assemblePlannerActuals(
     ),
     minutesSpentTpaHelpedActual: computeVisitTimeAverage(p.tpaHelpedMinutes, p.tpaHelpedPatients),
   }
+}
+
+function bucketsFor(
+  primitives: PlannerPrimitives,
+  figure: 'atp' | 'atpPrivate' | 'tpaFit' | 'tpaAddl',
+): AdjustmentBuckets {
+  const buckets = emptyAdjustmentBuckets()
+  for (const bucket of ADJUSTMENT_BUCKET_KEYS) {
+    buckets[bucket] = primitives[plannerBucketScalarKey(figure, bucket)] ?? 0
+  }
+  return buckets
 }

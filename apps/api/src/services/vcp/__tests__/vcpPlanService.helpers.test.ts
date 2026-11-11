@@ -8,6 +8,7 @@ import {
   accumulateGroupSubtotals,
   ancestorGroupSlugs,
   effectiveUnitInputs,
+  modelAfterClientEdit,
   resolvePlanTornadoPct,
   rollupPlanTopLevers,
 } from '../vcpPlanService'
@@ -134,6 +135,20 @@ describe('resolvePlanTornadoPct', () => {
 
   it('uses the shared value when all units agree', () => {
     expect(resolvePlanTornadoPct([20, 20])).toBe(20)
+  })
+})
+
+describe('modelAfterClientEdit', () => {
+  it('restores stored pulledKeys when the resolved binding did not change', () => {
+    const stored = model({ pulledKeys: ['atp'] })
+    const next = modelAfterClientEdit(stored, model({ base: { ...baseInputs, atp: 1 } }), false)
+    expect(next.pulledKeys).toEqual(['atp'])
+    expect(next.base.atp).toBe(1)
+  })
+
+  it('clears pulledKeys on a rebind even when the patch sends no model', () => {
+    const next = modelAfterClientEdit(model({ pulledKeys: ['atp', 'closeRate'] }), undefined, true)
+    expect(next).not.toHaveProperty('pulledKeys')
   })
 })
 

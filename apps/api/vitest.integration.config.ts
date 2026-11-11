@@ -124,6 +124,9 @@ export default defineConfig({
           orgNetworkIntegrationTest,
         ],
     testTimeout: 120_000,
+    // Same budget as a test, so a slow rollup beforeAll can finish.
+    // A hook that hangs still fails when this budget runs out. The budget is not evidence the hook was healthy.
+    hookTimeout: 120_000,
     coverage: assistantCoverage
       ? {
           enabled: true,

@@ -29,6 +29,12 @@ export type Principal = {
    * PHI-bearing routes should return 403 (see `requirePhiAccess`).
    */
   canAccessPhi: boolean
+  /**
+   * True when this request switched into an org the financial tree reached
+   * only through a stakeholder edge. Writes in that org stay read-only.
+   * Absent on a home-org request and on a portfolio or holding switch.
+   */
+  stakeholderEntry?: boolean
 
   /** Signed-in Passport user (never swapped by impersonation). */
   homeUserId: number

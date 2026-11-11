@@ -1,3 +1,4 @@
+import { emptyAdjustmentBuckets } from '@quiver/types'
 import { describe, expect, it } from 'vitest'
 import {
   allocateNoLineConcession,
@@ -69,7 +70,7 @@ describe('foldPassingFeeTotals', () => {
       },
     ]
     const allocations = feeAllocations(
-      [{ invoiceId: 'inv', lineId: null, postedOn: '2026-05-12', cents: -4_000 }],
+      [{ invoiceId: 'inv', lineId: null, postedOn: '2026-05-12', cents: -4_000, bucket: 'other' }],
       lines.map((line) => ({
         id: line.lineId,
         invoiceId: line.invoiceId,
@@ -77,7 +78,13 @@ describe('foldPassingFeeTotals', () => {
       })),
     )
     const folded = foldPassingFeeTotals(lines, allocations, mayWindow)
-    expect(folded.get(1)).toEqual({ fitCents: 9_000, fitCount: 1, addlCents: 0 })
+    expect(folded.get(1)).toEqual({
+      fitCents: 9_000,
+      fitCount: 1,
+      addlCents: 0,
+      fitBuckets: { ...emptyAdjustmentBuckets(), other: -1_000 },
+      addlBuckets: emptyAdjustmentBuckets(),
+    })
   })
 
   it('adds a concession posted after the delivery month without counting that delivery again', () => {
@@ -92,11 +99,17 @@ describe('foldPassingFeeTotals', () => {
       },
     ]
     const allocations = feeAllocations(
-      [{ invoiceId: 'inv', lineId: 'fee', postedOn: '2026-05-20', cents: -1_500 }],
+      [{ invoiceId: 'inv', lineId: 'fee', postedOn: '2026-05-20', cents: -1_500, bucket: 'other' }],
       [{ id: 'fee', invoiceId: 'inv', preTaxCents: 10_000 }],
     )
     const folded = foldPassingFeeTotals(lines, allocations, mayWindow)
-    expect(folded.get(1)).toEqual({ fitCents: -1_500, fitCount: 0, addlCents: 0 })
+    expect(folded.get(1)).toEqual({
+      fitCents: -1_500,
+      fitCount: 0,
+      addlCents: 0,
+      fitBuckets: { ...emptyAdjustmentBuckets(), other: -1_500 },
+      addlBuckets: emptyAdjustmentBuckets(),
+    })
   })
 
   it('adds an in-window concession on a fee delivered after the window without counting it', () => {
@@ -111,10 +124,16 @@ describe('foldPassingFeeTotals', () => {
       },
     ]
     const allocations = feeAllocations(
-      [{ invoiceId: 'inv', lineId: null, postedOn: '2026-05-12', cents: -1_500 }],
+      [{ invoiceId: 'inv', lineId: null, postedOn: '2026-05-12', cents: -1_500, bucket: 'other' }],
       [{ id: 'fee', invoiceId: 'inv', preTaxCents: 10_000 }],
     )
     const folded = foldPassingFeeTotals(lines, allocations, mayWindow)
-    expect(folded.get(1)).toEqual({ fitCents: -1_500, fitCount: 0, addlCents: 0 })
+    expect(folded.get(1)).toEqual({
+      fitCents: -1_500,
+      fitCount: 0,
+      addlCents: 0,
+      fitBuckets: { ...emptyAdjustmentBuckets(), other: -1_500 },
+      addlBuckets: emptyAdjustmentBuckets(),
+    })
   })
 })

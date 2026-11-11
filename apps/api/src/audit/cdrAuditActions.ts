@@ -61,6 +61,12 @@ export const CDR_AUDIT_ACTIONS = {
   feeMapping: {
     update: 'cdr_fee_mapping.update',
   },
+  adjustmentTypeMapping: {
+    create: 'cdr_adjustment_type_mapping.create',
+    update: 'cdr_adjustment_type_mapping.update',
+    delete: 'cdr_adjustment_type_mapping.delete',
+    sampleRead: 'cdr_adjustment_type_mapping.sample_read',
+  },
   /** Phase 2 CDR audit actions — see docs/clinical-data-repository-architecture.md */
   visit: {
     create: 'cdr_visit.create',

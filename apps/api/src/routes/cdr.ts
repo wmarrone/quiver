@@ -3,6 +3,7 @@ import type { DataSource } from 'typeorm'
 import { createCdrPatientController } from '../controllers/cdrPatientController'
 import { createCdrAppointmentTypeController } from '../controllers/cdrAppointmentTypeController'
 import { createCdrFeeMappingController } from '../controllers/cdrFeeMappingController'
+import { createCdrAdjustmentTypeMappingController } from '../controllers/cdrAdjustmentTypeMappingController'
 import { createCdrEhrUserController } from '../controllers/cdrEhrUserController'
 import { createCdrEhrListController } from '../controllers/cdrEhrListController'
 import { createCdrInboundDropController } from '../controllers/cdrInboundDropController'
@@ -39,6 +40,7 @@ export function createCdrRouter(d: MountCdrRoutesDeps): ReturnType<typeof Router
   const c = createCdrPatientController(d)
   const appointmentTypes = createCdrAppointmentTypeController(d.dataSource)
   const feeMappings = createCdrFeeMappingController(d.dataSource)
+  const adjustmentTypeMappings = createCdrAdjustmentTypeMappingController(d.dataSource)
   const ehrUsers = createCdrEhrUserController(d.dataSource)
   const ehrLists = createCdrEhrListController(d.dataSource)
   const inboundDrops = createCdrInboundDropController(
@@ -73,6 +75,9 @@ export function createCdrRouter(d: MountCdrRoutesDeps): ReturnType<typeof Router
   r.patch('/appointment-types/:slug', orgAdmin, appointmentTypes.patchMapping)
   r.get('/fee-mappings', orgAdmin, feeMappings.listMappings)
   r.put('/fee-mappings', orgAdmin, feeMappings.putMapping)
+  r.get('/adjustment-type-mappings', orgAdmin, adjustmentTypeMappings.listMappings)
+  r.put('/adjustment-type-mappings', orgAdmin, adjustmentTypeMappings.putMapping)
+  r.delete('/adjustment-type-mappings/:slug', orgAdmin, adjustmentTypeMappings.deleteMapping)
   r.get('/ehr-users', orgAdmin, ehrUsers.list)
   r.patch('/ehr-users/:slug', orgAdmin, ehrUsers.patch)
   r.get('/ehr-lists', operator, ehrLists.list)

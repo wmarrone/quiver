@@ -1,4 +1,4 @@
-map_version: 7
+map_version: 9
 contact_scrub:
   - table: location
     column: email
@@ -530,6 +530,31 @@ key_remap:
     semantic_role: quiver_surrogate
     identifies: staff_user
     notes: Safe-table key remap.
+  - table: cdr_concession_mapping_revision
+    column: org_id
+    remap_format: surrogate_int
+    semantic_role: quiver_surrogate
+    identifies: organization
+    notes: Safe-table key remap. The org id is the primary key.
+  - table: rpt_org_location_monthly_kpi_snapshot
+    column: id
+    remap_format: surrogate_int
+    semantic_role: quiver_surrogate
+    identifies: none
+    notes: Safe-table key remap.
+  - table: rpt_org_location_monthly_kpi_snapshot
+    column: location_id
+    remap_format: sentinel_location
+    semantic_role: quiver_surrogate
+    identifies: location
+    notes: Practice slice is -1, unattributed is 0, a location is positive. Same sentinel as the planner snapshot.
+  - table: rpt_org_location_monthly_kpi_snapshot
+    column: org_id
+    remap_format: surrogate_int
+    remap_domain: org
+    semantic_role: quiver_surrogate
+    identifies: organization
+    notes: Safe-table key remap.
   - table: rpt_org_monthly_cohort_materialized
     column: id
     remap_format: surrogate_int
@@ -907,6 +932,13 @@ safe_table_waivers:
     column: id
     reason: TypeORM migration history key. Not a Quiver entity id.
 key_path_remap:
+  - table: rpt_org_location_monthly_kpi_snapshot
+    path: primitives
+    action: keep
+    shape: numeric_object
+    semantic_role: operational_metadata
+    identifies: none
+    notes: Counts and cents. A non-numeric child is dropped and quarantined.
   - table: marketing_support_list_download_grant
     path: member_slugs_json[]
     action: structural_remap
@@ -2339,6 +2371,63 @@ entries:
     identifies: none
     notes: "Opaque slug in the Quiver closed set. D1."
     remap_format: slug
+  - table: cdr_adjustment_type_mapping
+    class: phi
+    action: keep
+    semantic_role: operational_metadata
+    identifies: none
+    notes: Table class phi. Adjustment type text is a code, not a description.
+  - table: cdr_adjustment_type_mapping
+    column: id
+    action: structural_remap
+    semantic_role: quiver_surrogate
+    identifies: none
+    notes: "Quiver primary key in the closed set. D1."
+    remap_format: surrogate_int
+  - table: cdr_adjustment_type_mapping
+    column: org_id
+    action: structural_remap
+    semantic_role: quiver_surrogate
+    identifies: organization
+    notes: "Quiver foreign key in the closed set. D1."
+    remap_format: surrogate_int
+  - table: cdr_adjustment_type_mapping
+    column: slug
+    action: structural_remap
+    semantic_role: quiver_surrogate
+    identifies: none
+    notes: "Opaque slug in the Quiver closed set. D1."
+    remap_format: slug
+  - table: cdr_adjustment_type_mapping
+    column: adjustment_type
+    action: keep
+    semantic_role: operational_metadata
+    identifies: none
+    notes: "Adjustment type code. Not a description."
+  - table: cdr_adjustment_type_mapping
+    column: role
+    action: keep
+    semantic_role: operational_metadata
+    identifies: none
+    notes: "Stored role. Other is not stored."
+  - table: cdr_adjustment_type_mapping
+    column: created_at
+    action: keep
+    semantic_role: operational_metadata
+    identifies: none
+    notes: "Row bookkeeping stamp. D5b."
+  - table: cdr_adjustment_type_mapping
+    column: updated_at
+    action: keep
+    semantic_role: operational_metadata
+    identifies: none
+    notes: "Row bookkeeping stamp. D5b."
+  - table: cdr_concession_mapping_revision
+    class: safe
+    action: keep
+    semantic_role: operational_metadata
+    identifies: none
+    notes: Table class safe. Revision counters only.
   - table: cdr_fee_mapping
     column: updated_at
     action: keep
@@ -7145,6 +7234,12 @@ entries:
     semantic_role: operational_metadata
     identifies: none
     notes: Table class safe.
+  - table: rpt_org_location_monthly_kpi_snapshot
+    class: safe
+    action: keep
+    semantic_role: operational_metadata
+    identifies: none
+    notes: Table class safe. Counts and cents only. No patient ids.
   - table: rpt_org_monthly_cohort_materialized
     class: safe
     action: keep

@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest'
 
 const financialDir = join(__dirname, '../../financial')
 const vcpDir = join(__dirname, '../../vcp')
+const kpiHistoryDir = join(__dirname, '../../kpiHistory')
 
 /**
  * Files already reviewed. A new file under financial or vcp that names a
@@ -37,16 +38,37 @@ function filesUnder(dir: string): string[] {
 }
 
 describe('services/metrics boundary', () => {
-  it('financial and vcp files do not bypass the shared invoice scope', () => {
+  it('financial, vcp, and kpi history files do not bypass the shared invoice scope', () => {
     const root = join(__dirname, '../../')
     const hits: string[] = []
-    for (const file of [...filesUnder(financialDir), ...filesUnder(vcpDir)]) {
+    for (const file of [
+      ...filesUnder(financialDir),
+      ...filesUnder(vcpDir),
+      ...filesUnder(kpiHistoryDir),
+    ]) {
       const rel = relative(root, file)
       if (ALLOW.has(rel)) continue
       const text = readFileSync(file, 'utf8')
       for (const pattern of FORBIDDEN) {
         if (pattern.test(text)) hits.push(`${rel} ${pattern.source}`)
       }
+    }
+    expect(hits).toEqual([])
+  })
+
+  it('names adjustment_type only in the netting helper, plus the Other-count allowlist', () => {
+    const root = join(__dirname, '../../')
+    const allow = new Set(['metrics/priceConcessions.ts'])
+    const hits: string[] = []
+    for (const file of [
+      ...filesUnder(join(__dirname, '..')),
+      ...filesUnder(vcpDir),
+      ...filesUnder(kpiHistoryDir),
+    ]) {
+      const rel = relative(root, file)
+      if (allow.has(rel)) continue
+      const text = readFileSync(file, 'utf8')
+      if (/\badjustment_type\b/.test(text)) hits.push(rel)
     }
     expect(hits).toEqual([])
   })

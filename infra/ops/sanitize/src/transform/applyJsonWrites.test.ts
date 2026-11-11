@@ -214,6 +214,22 @@ describe('json path writes', () => {
       'run',
     )
     expect(missing.updates).toEqual([])
+    const safe = script([[{ id: '1', doc: '{"revenueCents":"nope"}' }]])
+    const safeLedger = new QuarantineLedger()
+    await runWithLedger(safeLedger, 'appendix-test-pepper', () =>
+      applyJsonWrites(
+        safe.conn,
+        [
+          entry({ table: 'snap', action: 'keep', class: 'safe' }),
+          entry({ table: 'snap', path: 'primitives', action: 'keep', shape: 'numeric_object' }),
+        ],
+        'appendix-test-pepper',
+        new Date('2026-10-28T00:00:00Z'),
+        'run',
+      ),
+    )
+    expect(safe.updates.some((value) => String(value).includes('nope'))).toBe(false)
+    expect(safeLedger.columns().some((column) => column.action === 'json_key_dropped')).toBe(true)
   })
 
   it('blanks a scrub leaf that is not text and keeps the key', async () => {

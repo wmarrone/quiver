@@ -807,7 +807,7 @@ bounce paths; `RequireFeatureLayout` reads `granted`.
 | `/bullseye/simulator`                                                     | `RequirePhiAccess` → `bullseye.simulator`                                                          |
 | `/users`, `/users/:userSlug`                                              | `org-admin.users.manage`                                                                           |
 | `/locations`, `/reporting-hours`                                          | `org-admin.locations.manage`                                                                       |
-| `/appointment-types`, `/fee-mappings`                                     | any of users manage, locations manage                                                              |
+| `/appointment-types`, `/fee-mappings`, `/adjustment-type-mappings`        | any of users manage, locations manage                                                              |
 | `/operational/facilities/*`, practices, locations, documents, org-profile | `operational.facilities.manage`                                                                    |
 | `/operational/facilities/contacts`, vendors, external-credentials         | any of facilities, equipment                                                                       |
 | `/operational/equipment/*`                                                | `operational.equipment.manage`                                                                     |

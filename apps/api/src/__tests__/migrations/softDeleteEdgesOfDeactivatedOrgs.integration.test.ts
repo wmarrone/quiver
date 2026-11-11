@@ -4,7 +4,7 @@ import { AppDataSource } from '../../db/data-source'
 import { AuditLog } from '../../entities/AuditLog'
 import { Org } from '../../entities/Org'
 import { OrgRelationship } from '../../entities/OrgRelationship'
-import { SoftDeleteEdgesOfDeactivatedOrgs1745645100126 } from '../../migrations/1745645100126-SoftDeleteEdgesOfDeactivatedOrgs'
+import { SoftDeleteEdgesOfDeactivatedOrgs1745645100130 } from '../../migrations/1745645100130-SoftDeleteEdgesOfDeactivatedOrgs'
 import {
   ORG_RELATIONSHIP_EDGE_BACKFILL_ACTOR,
   emptyEdgeDeactivationCounts,
@@ -119,7 +119,7 @@ describeOrSkip(
       const qr = AppDataSource.createQueryRunner()
       await qr.connect()
       try {
-        await new SoftDeleteEdgesOfDeactivatedOrgs1745645100126().up(qr)
+        await new SoftDeleteEdgesOfDeactivatedOrgs1745645100130().up(qr)
       } finally {
         await qr.release()
       }
@@ -175,7 +175,7 @@ describeOrSkip(
       const again = AppDataSource.createQueryRunner()
       await again.connect()
       try {
-        await new SoftDeleteEdgesOfDeactivatedOrgs1745645100126().up(again)
+        await new SoftDeleteEdgesOfDeactivatedOrgs1745645100130().up(again)
       } finally {
         await again.release()
       }

@@ -265,4 +265,21 @@ describe('resolveOpsWriteTarget', () => {
     expect(target).toBeNull()
     expect(res.statusCode).toBe(403)
   })
+
+  it('refuses a write after a switch into a stakeholder-reached org', async () => {
+    const principal = testPrincipal({
+      userId: 4,
+      orgId: 1,
+      effectiveOrgId: 10,
+      isCrossOrg: true,
+      stakeholderEntry: true,
+      isAdmin: true,
+      orgType: networkType,
+    })
+    const res = mockRes()
+    const target = await resolveOpsWriteTarget({} as never, principal, { res })
+    expect(target).toBeNull()
+    expect(res.statusCode).toBe(403)
+    expect(resolveOpsScope).not.toHaveBeenCalled()
+  })
 })

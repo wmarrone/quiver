@@ -12,6 +12,7 @@ export {
   type ReviewStatus,
 } from './schema.js'
 export { DEFINITION_VERSION } from './version.js'
+export { REMOVED_DEFINITION_IDS, type RemovedDefinitionId } from './removedDefinitionIds.js'
 export { definitionSurfaces } from './surfaces.js'
 export {
   DEVICE_PRODUCT_TYPE_KEYS,
@@ -48,4 +49,18 @@ export {
   unitEligibleHaidLineSql,
   type DeliveryAliases,
 } from './deliverySql.js'
-export { PRICE_CONCESSION_ADJUSTMENT_TYPES, priceConcessionTypeSql } from './priceConcession.js'
+export {
+  adjustmentBucketSql,
+  adjustmentRoleJoinSql,
+  nettedAdjustmentSql,
+} from './priceConcession.js'
+export {
+  KPI_HISTORY_GROUPS,
+  KPI_HISTORY_OMITTED,
+  kpiHistoryGroup,
+  type KpiHistoryGroup,
+  type KpiPoolingKind,
+} from './kpiHistoryGroups.js'
+export { kpiAlignmentNotice, kpiAlignmentNoticeIds, reaches } from './kpiAlignmentNotice.js'
+export { NOT_YET_REFLECTED } from './clocks.js'
+export { RETURN_MONTH, SHARED_SENTENCES } from './sharedSentences.js'

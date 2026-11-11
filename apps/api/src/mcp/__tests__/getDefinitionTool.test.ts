@@ -1,4 +1,10 @@
 import type { IncomingMessage, ServerResponse } from 'node:http'
+import {
+  DEFINITIONS,
+  DEFINITION_VERSION,
+  REMOVED_DEFINITION_IDS,
+  definitionSurfaces,
+} from '@quiver/definitions'
 import { describe, expect, it } from 'vitest'
 import type { Principal } from '../../types/principal'
 import { DEFINITIONS_CATALOG_UNREADABLE } from '../definitionsCatalog'
@@ -117,6 +123,39 @@ describe('executeGetDefinition', () => {
       ...closeRate,
       resolvedInputs: [{ id: 'datapoint.new-patient', kind: 'datapoint', label: 'New patient' }],
     })
+  })
+
+  it('fails closed for every removed definition id', async () => {
+    for (const removed of REMOVED_DEFINITION_IDS) {
+      const outcome = await executeGetDefinition({
+        ...base,
+        input: { id: removed.id },
+        handle: (req, res) => {
+          stamp(req)
+          respond({
+            definitionVersion: DEFINITION_VERSION,
+            items: DEFINITIONS.map((entry) => ({
+              id: entry.id,
+              kind: entry.kind,
+              version: entry.version,
+              label: entry.label,
+              unit: entry.unit,
+              axis: entry.axis,
+              plainLanguage: entry.plainLanguage,
+              inputs: [...entry.inputs],
+              fields: [...entry.fields],
+              bucketDate: entry.bucketDate,
+              completionClock: entry.completionClock,
+              grain: entry.grain,
+              effectiveDate: entry.effectiveDate,
+              reviewStatus: entry.reviewStatus,
+              surfaces: definitionSurfaces(entry.id),
+            })),
+          })(req, res)
+        },
+      })
+      expect(outcome).toEqual({ kind: 'invalid', detail: 'No definition has that id.' })
+    }
   })
 
   it('rejects an unknown id', async () => {

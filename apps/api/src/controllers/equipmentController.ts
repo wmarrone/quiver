@@ -16,6 +16,7 @@ import { Equipment } from '../entities/Equipment'
 import { EquipmentLocation } from '../entities/EquipmentLocation'
 import { User } from '../entities/User'
 import { PROBLEM_TYPES, sendProblem } from '../middleware/problemJson'
+import { assertOperationalWriteAllowed } from '../services/authz/investorOriginWrite'
 import { runEquipmentImport } from '../services/operational/equipmentImportService'
 import {
   loadOrgOwnerLabels,
@@ -154,6 +155,7 @@ export function createEquipmentController(dataSource: DataSource): {
       if (p == null) {
         return
       }
+      if (!assertOperationalWriteAllowed(p, res)) return
       if (!(await assertNonclinicalAccess(p.nonclinicalScope, res, { req, principal: p }))) {
         return
       }
@@ -304,6 +306,7 @@ export function createEquipmentController(dataSource: DataSource): {
       if (p == null) {
         return
       }
+      if (!assertOperationalWriteAllowed(p, res)) return
       if (!(await assertNonclinicalAccess(p.nonclinicalScope, res, { req, principal: p }))) {
         return
       }
