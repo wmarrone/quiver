@@ -1,8 +1,8 @@
 {
-  "definitionVersion": 2,
-  "fingerprint": "be49b4bb08c6a644cae3eccb3ab7e4a52d87c418a7373b630b73cdd13de450e3",
+  "definitionVersion": 3,
+  "fingerprint": "4118848474789d016c332fe4cf92ffa0cef0c83e09b19d1b2da4f78110880e47",
   "flagged": {
-    "rule.excluded-invoice-statuses": {
+    "rule.countable-invoice": {
       "entryHash": "61aa404255a6a18fae394b244ecc20e7b72320be9d77a22f08377f1d69baa389",
       "scopeTest": "packages/definitions/src/__tests__/rules.test.ts",
       "scopeTestHash": "d0eba0f8df60b67fb2d7041e9adbfe3073d320857758d245051a86a8f244c13f"
@@ -10,7 +10,7 @@
     "rule.device-product-types": {
       "entryHash": "3df3975a0911e6d7533a02f83c0db1dc1c464fdaa39e5a16ae792e0fbc0df047",
       "scopeTest": "apps/api/src/services/metrics/__tests__/deliveredQuery.test.ts",
-      "scopeTestHash": "d2533cb0d01d369a0d310cf0f7cc6f5fc5ad5f33a2d0540fc6c49b0edbda5a99"
+      "scopeTestHash": "f4b3b183272e171901d4bf84440a2408bc497aec85e6dd447b480c6377d25615"
     },
     "rule.serial-product-types": {
       "entryHash": "08767b1ae56896176f95518de835d0c207e3d81a5911bf3f661c0aeadbbdb3f0",
@@ -25,17 +25,17 @@
     "rule.stuck-visit-statuses": {
       "entryHash": "20511d8392c7cc01c6d2575581297f44c36daa9d334ef7d3babe32a7f6ce67ad",
       "scopeTest": "packages/definitions/src/__tests__/catalog.test.ts",
-      "scopeTestHash": "29fc9afbe52e9a79ee0a22ae269120552cb478ed8ebfc72709065d8bfe3d206a"
+      "scopeTestHash": "8a3966478c073c52563364279a8b777260aa408188846c84a17b07dc197f528b"
     },
     "rule.upcoming-opportunity-visit": {
       "entryHash": "7861f64d7f343d716b7e35ec4a5135c9d68adfce857f55687e02df581bbdf293",
       "scopeTest": "tests/integration/financial/forecast.test.ts",
-      "scopeTestHash": "74b3e1ea0a9552a2fd0611553fa19ea9e2bed65512e697ec978697476158d430"
+      "scopeTestHash": "cb99391a39ed44a2926302560e2c4bc0c4c9d2f82c6c1a5a365a180abe14131e"
     },
     "rule.unattributed-location": {
       "entryHash": "7955f4550626ffe55f82d94828db29f7fa4267b17cf375d97abff72da8c38efa",
       "scopeTest": "apps/api/src/services/financial/__tests__/financialScopedAccess.test.ts",
-      "scopeTestHash": "a342923c5a84f4a403d561e297f23cdc02a6594bcd3f7bc45952f064b90cc5e6"
+      "scopeTestHash": "0a1c95bca7c6250dbb1620b4a88c448d5d24fb66fa0b7918d61c9d15cd311d51"
     },
     "rule.nonclinical-unit-grants": {
       "entryHash": "7955f4550626ffe55f82d94828db29f7fa4267b17cf375d97abff72da8c38efa",

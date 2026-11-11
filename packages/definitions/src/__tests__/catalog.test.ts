@@ -136,7 +136,6 @@ describe('definition schema', () => {
         'financial.delivered',
         'financial.delivered-unverified',
         'rule.first-test-tie-break',
-        'rule.new-patient-membership',
         'rule.price-concession-types',
         'rule.repurchase-opportunity',
         'rule.tested-not-sold',
@@ -148,6 +147,7 @@ describe('definition schema', () => {
         'vcp.ha-units',
         'vcp.new-patients',
         'vcp.opportunistic-closed',
+        'vcp.opportunistic-close-rate',
         'vcp.opportunistic-share',
         'vcp.patient-opportunity',
         'vcp.private-atp',
@@ -155,7 +155,6 @@ describe('definition schema', () => {
         'vcp.repurchase-rate',
         'vcp.repurchase-rate-monthly',
         'vcp.revenue-cents',
-        'vcp.revenue-dollars',
         'vcp.revenue-per-hour',
         'vcp.tested-not-sold-count',
         'vcp.tpa-add-on',
@@ -178,7 +177,6 @@ describe('definition schema', () => {
         'vcp.atp',
         'vcp.private-atp',
         'vcp.revenue-cents',
-        'vcp.revenue-dollars',
         'vcp.revenue-per-hour',
         'vcp.tpa-add-on',
         'vcp.tpa-fit-fee',
@@ -198,13 +196,18 @@ describe('definition schema', () => {
     ])
     expect(VCP_PAGE_IDS).not.toContain('datapoint.payment')
     expect(VCP_PAGE_IDS).not.toContain('datapoint.adjustment')
-    for (const id of [
-      'rule.countable-invoice',
-      'rule.active-line',
-      'rule.excluded-invoice-statuses',
-    ]) {
+    for (const id of ['rule.countable-invoice', 'rule.active-line']) {
       expect(FINANCIAL_PAGE_IDS).toContain(id)
     }
+  })
+
+  it('pins the billing queue copy after tax was taken out of invoiced', () => {
+    const entry = DEFINITIONS.find((item) => item.id === 'financial.billing-queue')
+    expect(entry?.plainLanguage).toContain(
+      'A completed sale with an unpaid balance is not in this queue.',
+    )
+    expect(entry?.plainLanguage).toContain('before tax')
+    expect(entry?.plainLanguage).toContain('includes tax')
   })
 })
 
@@ -242,7 +245,6 @@ describe('definition graph', () => {
   const DELIVERED_DATAPOINTS = ['datapoint.delivered-revenue', 'datapoint.haid-delivered'] as const
   const PLANNER_MONEY_AND_UNITS = [
     'vcp.revenue-cents',
-    'vcp.revenue-dollars',
     'vcp.revenue-per-hour',
     'vcp.atp',
     'vcp.private-atp',
@@ -328,7 +330,6 @@ describe('definition graph', () => {
   it('nets planner revenue and fees for price concessions, and leaves Invoiced and Delivered gross', () => {
     for (const id of [
       'vcp.revenue-cents',
-      'vcp.revenue-dollars',
       'vcp.revenue-per-hour',
       'vcp.atp',
       'vcp.private-atp',
@@ -396,11 +397,10 @@ type Carrier = {
 }
 
 const RULE_CARRIERS: Record<string, readonly Carrier[]> = {
-  'rule.excluded-invoice-statuses': [
-    { from: '@quiver/definitions', name: 'EXCLUDED_INVOICE_STATUSES' },
+  'rule.countable-invoice': [
     { from: '@quiver/definitions', name: 'countableInvoiceSql' },
+    { from: '@quiver/definitions', name: 'EXCLUDED_INVOICE_STATUSES' },
   ],
-  'rule.countable-invoice': [{ from: '@quiver/definitions', name: 'countableInvoiceSql' }],
   'rule.active-line': [{ from: '@quiver/definitions', name: 'activeLineSql' }],
   'rule.hearing-aid-line': [
     { from: '@quiver/definitions', name: 'haidLineSql' },
@@ -418,7 +418,6 @@ const RULE_CARRIERS: Record<string, readonly Carrier[]> = {
   ],
   'rule.first-test-tie-break': [{ name: 'firstQualifyingTestRankSql', allowDefinition: true }],
   'rule.tested-not-sold': [{ from: '@quiver/definitions', name: 'haidSaleWithinWindowJoinSql' }],
-  'rule.new-patient-membership': [{ name: 'firstQualifyingTestRankSql', allowDefinition: true }],
   'rule.repurchase-opportunity': [
     { from: '@quiver/definitions', name: 'haidSaleWithinWindowJoinSql' },
     { name: 'patientIdsInRepurchaseCohortForEvents', allowDefinition: true },

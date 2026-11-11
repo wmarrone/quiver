@@ -4,28 +4,28 @@ overview: Fix the five wrong definitions (F1–F5), collapse the duplicate catal
 todos:
   - id: catalog
     content: "Catalog: remove 4 ids (D1, D2, D5, D6) with REMOVED_DEFINITION_IDS + docsText render; re-own fields; F1/F2/F3/D3/A1/A2/A3/A6 text and inputs; 3 new rate KPIs; D7 shared sentences; versions to 117 targets; pins and baseline"
-    status: pending
+    status: completed
   - id: hydration
     content: "Hydration: adjusted repurchasedCountActual + repurchaseRateMonthlyPercent (F1), pooled decline + annualize (F2), residualRequiredKeys + 'unavailable' (F3), drop unit-mix fallback (D3), private-only ATP (A1); same fields on the live actuals path via shared vcpPlannerDerivedRates; unrounded decline m for the lever; ARCHIMEDES_PULLED_KEYS runtime list; server-owned pulledKeys stripped in unitModelSchema for every client writer and restored on update"
-    status: pending
+    status: completed
   - id: history
     content: "KPI history: drop DEFAULT_INPUTS hydration and map the four lever ids to real data, no_data when the scope has no patient source (F4); compute unverified cents inside queryEventMonths on the delivery and return passes and delete deliveredUnverifiedByLocation.ts (F5); existing-seen-rate kind 'ratio'; three new rate rows"
-    status: pending
+    status: completed
   - id: financial-sql
-    content: "A2: netLineCentsSql at every Invoiced/Upcoming/Billing queue/ledger/CSV/worklist/opportunity-visit site plus grep test; reword the three Collected-vs-Invoiced unpaid-balance copies; D6: merge close-rate + channel queries (org filter in the union, location filter after first-test pick) and the two repurchase counts"
-    status: pending
+    content: "A2: netLineCentsSql at every Invoiced/Upcoming/Billing queue/ledger/CSV/worklist/opportunity-visit site plus grep test; reword the three Collected-vs-Invoiced unpaid-balance copies; D6: close rate is the channel statement (org filter in the union, location filter after the first-test pick). The dated repurchase count stays on the rate query; the distinct monthly count stays on the cohort scan."
+    status: completed
   - id: web
     content: "Web: catalog ATP labels and 'Unavailable from actuals' on the plan dashboard, A3 short label, A2 copy, trend description and help maps"
-    status: pending
+    status: completed
   - id: rehydrate
     content: "Re-hydrate: hydration_version migration + entity + sanitize image-schema regen, PLAN_HYDRATION_VERSION rule, one-line ONE_TIME_REHYDRATE_VERSIONS [1, 2] guard, vcpPlanRehydrate (T12 + org scope, per-org breakout + rollup cache, skip orgs whose precompute did not complete, five-class unit rule (only out_of_rollup fails the plan; unbound/target_deactivated/no_actuals skipped and counted), base, pulledKeys, drop old-unit overrides, draft snapshot, re-freeze keeping publishedAt, audit after commit), per-plan failure isolation, nightly precompute hook, ADR-0012 amendment"
-    status: pending
+    status: completed
   - id: tests
     content: "Tests: F1 (incl. reversal, both paths), F2, F3 per required-key branch, F4 (absent data, not a measured 0), F5 (incl. returned lines), A1 (incl. pulledKeys preserve and clear on rebind), A2 (incl. Billing queue copy pin), A4/A5, D6 identity (incl. location-scoped), D7 shared-sentence, removed-ids walk + agent fail-closed, re-hydrate (draft + active, publishedAt, idempotent, version bump to 2, skipped org, audit after commit, failure isolation, refresh still refused)"
-    status: pending
+    status: completed
   - id: docs-refold
     content: Docs + pnpm updocs (syncs the operator-docs copies); re-fold the QVR-117 plan file per the QVR-117 delta note (six net KPIs, no own version bumps, PLAN_HYDRATION_VERSION 1->2, migrations after 160's, A3 text owned here); draft the QVR-117 delta comment and the QVR-111/115 count update for Mark; regenerate baseline last
-    status: pending
+    status: completed
 isProject: false
 ---
 
@@ -213,7 +213,7 @@ These changes are in [apps/api/src/services/archimedes/hydrateFromPlannerActuals
   - Required when `tpaEnabled` and `tpaNew > 0`:
     - `tpaNew` itself (`:60,64`; `tpaEnabled` can be true from `tpaUnitCountActual` while `tpaNew` is still the demo default);
     - `tpaCloseRate`;
-    - `tpaTimeHelped`, unless it is unset and falls back to `timeNewHelped` (`:55`), in which case `timeNewHelped` is required;
+    - `tpaTimeHelped`. `ArchimedesInputs.tpaTimeHelped` is always a number; the demo default is 120 and is never null. `simulate.ts` uses `tpaTimeHelped != null ? tpaTimeHelped : timeNewHelped`, so an unpulled value is the demo 120, not a fallback to `timeNewHelped`. The residual uses that same expression and requires `tpaTimeHelped` itself. Solving with `timeNewHelped` would not reproduce month-1 hours.
     - `timeNewNotHelped`.
   - Required when `repurchaseRate > 0`: `repurchaseRate`, plus `timeNewHelped`, and `tpaTimeHelped` when TPA is enabled (`:65-66`).
   - Required when `availableHours > 0`: `availableHours`, because of the capacity bail-out at `:68-72`.
@@ -274,23 +274,24 @@ These changes are in [apps/api/src/services/archimedes/hydrateFromPlannerActuals
   - Collected is unchanged. The clinical-review invoice views and the fee-mapping admin (`cdrFeeMappingService.ts:52-53,118-119`) stay gross, because they display source records.
   - Add a grep test that fails if `total_amount_cents` appears as a money sum under `services/financial` or `services/metrics` outside the helper. Allowlist the invoice-header writer and the `>= 0` eligibility filter.
 - **Unpaid-balance copy.** After A2, Invoiced is before tax and Collected includes tax, so a fully paid taxed sale shows Collected above Invoiced. Three places tell users that an outstanding balance shows up as "collected versus invoiced": the Billing queue definition (`kpisCatalog.ts:917`), `FinancialKpiHelp.tsx:114` and the comment at `financialBillingQueue.ts:24`. Each says instead that a completed sale with an unpaid balance is not in the billing queue. It still counts in Invoiced (before tax) and is unpaid in Collected (which includes tax), so the gap between Invoiced and Collected is not the unpaid balance. `catalog.test.ts` pins the new Billing queue `plainLanguage`.
-- **D6 merge** (no number changes):
-  - Fold close rate and the booked channel into one statement per path. `sqlWindowNewPatientsCtes` (`vcpPlannerNewPatientChannelActuals.ts:114-153`) returns the denominator, closed, the TPA/private counts and the crossover counts, grouped by location, year and month. JS sums the window totals.
-  - That replaces `queryCloseRateCounts`/`ByLocation` (`vcpPlannerCloseRateActuals.ts:119-181`) and the two channel queries (`:188-237`, `:303-408`).
-  - **Where each filter runs.** The union of hearing-test events keeps only the org filter, `visit.org_id IN (?)` (`vcpHearingTestEvents.ts:39`). The optional location filter runs after each patient's first test is picked, on the attributed location, as it does today (`vcpPlannerCloseRateActuals.ts:69,89-95`; `vcpPlannerNewPatientChannelActuals.ts:115,149-152`). It never moves into the union. Otherwise a patient whose first test was at a location the user wasn't granted would count as new at a later, granted location.
-  - Compute the two repurchase counts in one scan of `rpt_org_monthly_cohort_member`: the distinct count without the `test_date` filter, and `COUNT(*)` with it. The scan keeps the org, cohort-type, month and location filters from `vcpPlannerRepurchaseRateActuals.ts:75-83`.
-  - `vcpLocationAttributionReconciliation.test.ts` stays green.
+- **D6** (no number changes when a fixture has no close reversal):
+  - Close rate uses the channel statement. `queryVcpPlannerNewPatientChannelActuals` is the practice total, and `queryChannelPrimitivesByLocation` is the location total. `closeRateFromChannel` (`vcpPlannerDerivedRates.ts`) is closed new patients ÷ (TPA + private). The live path and the snapshot both read those counts. `queryCloseRateCounts`, `queryCloseRateCountsByLocation` and `queryVcpPlannerCloseRateActuals` are gone.
+  - `vcpPlannerCloseRateActuals.ts` keeps `newPatientSaleJoin` only. The channel statement imports it, and `rule.new-patient-sale-window` still names that file.
+  - **Where each filter runs.** The union of hearing-test events keeps only the org filter, `visit.org_id IN (?)` (`vcpHearingTestEvents.ts:39`). The optional location filter runs after each patient's first test is picked, on the attributed location, inside the channel statement. It never moves into the union. Otherwise a patient whose first test was at a location the user wasn't granted would count as new at a later, granted location.
+  - Repurchase stays two scans. The rate query counts dated rows (`SUM(CASE WHEN test_date IS NOT NULL)`) and the repurchased count. The distinct monthly count, with no `test_date` filter, stays on the cohort scan in `vcpPlannerPrimitives.ts`. That scan is the monthly series the rate divides by. A second distinct count on the rate scan had no reader, so it is not added.
+  - `vcpLocationAttributionReconciliation.test.ts` sums the location channel rows and compares them to the practice channel query. `planner-civil-date.test.ts` and `close-population.test.ts` call the channel query too.
   - The cohort new-patient count stays its own materialized source (plan decision 3).
 
 ## 5. Web
 
 - **A1:**
-  - Replace the literals `'ATP $'` (`ArchimedesScenarioGrid.tsx:70`), `'ATP'`/`'PP'` (`ArchimedesScenarioCompareTable.tsx:101-102`) and `label="ATP"` (`VcpPlanProjectionDashboard.tsx:1272`) with the catalog labels.
-  - `planDriverMetrics.ts` reports `atpProvenance` as `'pulled' | 'unavailable' | 'unknown'`:
-    - `pulled` when any unit's `pulledKeys` has `atp`;
+  - The scenario grid column stays `Private $` and the compare-table column stays `Private` under the `ATP` group. Both cells are too narrow for the catalog sentence. The grid tooltip and the compare-table `title` are `vcp.private-atp`'s label. The plan dashboard stat uses that label and wraps.
+  - `planDriverMetrics.ts` reports `atpProvenance` as `'pulled' | 'unavailable' | 'mixed' | 'unknown'`:
+    - `pulled` when every unit's `pulledKeys` has `atp`;
     - `unavailable` when every unit has `pulledKeys` and none has `atp`;
+    - `mixed` when some units pulled `atp` and some did not. The stat shows the blended number with the hint "Some units have no measured price";
     - `unknown` when any unit lacks `pulledKeys`.
-  - Only `unavailable` makes the ATP `StatPair` show "Unavailable from actuals", with a hint naming the entered value. `unknown` renders as today.
+  - Only `unavailable` makes the ATP `StatPair` show "Unavailable from actuals", with a hint naming the entered value. The same rule applies to the existing-patient seen rate: `unavailable` when every unit has `pulledKeys` and no solved rate, and the dashboard says "Existing-patient seen rate: Unavailable from actuals". An omitted rate is the simulator's default of 1, not a measured value.
 - **A3:** short label "Delivered, after adjustments" at `FinancialRollupTable.tsx:23,217` and `FinancialKpiHelp.tsx:74`.
 - **A2:** the `MonthToDateDashboard.tsx:165-169` copy says Invoiced and Delivered are before tax and Collected includes tax.
 - **D2/D3:**
@@ -301,7 +302,7 @@ These changes are in [apps/api/src/services/archimedes/hydrateFromPlannerActuals
 
 ## 6. One-time re-hydrate of every planner plan (ADR-0012 amendment)
 
-- **Migration:** `apps/api/src/migrations/1745645100124-VcpPlanHydrationVersion.ts` adds `vcp_plan.hydration_version smallint unsigned NOT NULL DEFAULT 0`. It is numbered after the branch's latest, `1745645100123`; 117's re-fold numbers its migrations after it.
+- **Migration:** `apps/api/src/migrations/1745645100124-VcpPlanHydrationVersion.ts` adds `vcp_plan.hydration_version smallint unsigned NOT NULL DEFAULT 0`. `1745645100125-VcpPlanFrozenMonthActiveAddr.ts` replaces the frozen-month unique key with a stored `active_addr` that is null once `deactivated_at` is set, so a re-freeze can keep the old rows. 117's re-fold numbers its migrations after `0125`.
   - The `VcpPlan` entity (`apps/api/src/entities/VcpPlan.ts`) gains `hydrationVersion`.
   - The column is internal, so the plan response types don't change.
   - **Sanitize image schema.** `vcp_plan` is a safe table, so the new column breaks the image-schema check until it is regenerated. Run `pnpm --filter @quiver/sanitize generate:image-schema` and commit the two files it writes, `infra/ops/sanitize/image-safe-columns.json` and `image-migrations.json` (`generateImageSchema.ts:76-77`, `docs/dev/sanitized-data.md:5`). The column is not an id, slug or foreign key, so `classification-map.yaml`, its version, and the signed `expert-determination.yaml` do not change.
@@ -395,7 +396,7 @@ These changes are in [apps/api/src/services/archimedes/hydrateFromPlannerActuals
   - `availNew = 0` with `closeRate` unpulled still runs the residual;
   - `availNew > 0` with `closeRate` unpulled doesn't;
   - TPA enabled with `tpaCloseRate` unpulled doesn't;
-  - TPA enabled with `tpaTimeHelped` unset requires `timeNewHelped`;
+  - TPA enabled with `tpaNew > 0` requires `tpaTimeHelped` itself. An unpulled value is the demo 120, which the simulator would use, so the residual is refused rather than solved with `timeNewHelped`;
   - `repurchaseRate > 0` unpulled doesn't;
   - `availableHours` unpulled doesn't.
   - A missing count path gives `'unavailable'`, and never `'count'` with value 1.
@@ -405,17 +406,17 @@ These changes are in [apps/api/src/services/archimedes/hydrateFromPlannerActuals
   - (b) A seeded month: each of the four ids matches a written-down expected value.
   - (c) A measured 0: active patients and no new patients that month. `vcp.avail-new` and `vcp.tpa-new` are 0, not `no_data`.
 - **Existing seen rate kind:** the lockstep test in `kpiHistory.test.ts:60-67` already keeps the two maps equal. Add an explicit assertion that `vcp.existing-seen-rate` is `'ratio'` in `KPI_HISTORY_GROUPS`, with the `RATIO` note. Today both maps say `'residual'`, so this fails on `7caf0e61`.
-- **F5:** an integration test with rows placed mid-month. Each is excluded: a draft invoice, a canceled invoice, a deactivated invoice, a deactivated line, and tax. The month total equals `deliveredCard`'s unverified subtotal. Two return cases are added:
-  - an unverified line delivered and returned in the same month nets out in both history and the live card;
-  - an unverified line delivered in one month and returned in a later month shows its return in the later month, and history equals the live card in both months.
+- **F5:** an integration test with rows placed mid-month. Each is excluded: a draft invoice, a canceled invoice, a deactivated invoice, a deactivated line, and tax. The month total equals `deliveredCard`'s unverified subtotal. Two return cases are added. `RETURN_DOLLAR_MODE` is `pending-export`, so return dollars are 0 and a return does not subtract unverified cents. History still equals the live card in the delivery month and the return month:
+  - an unverified line delivered and returned in the same month keeps its delivery amount in both history and the live card;
+  - an unverified line delivered in one month and returned in a later month stays in the delivery month, and the return month does not gain a negative unverified amount. History equals the live card in both months.
 - **A2:**
   - A taxed line (11,000 total, 1,000 tax) shows Invoiced, Upcoming, Billing queue and the ledger and CSV at 10,000. Collected still includes tax.
   - `revenueParity.test.ts:178` uses the helper.
   - The `catalog.test.ts:328` title is reworded.
   - `catalog.test.ts` pins the reworded Billing queue `plainLanguage`, so the "collected versus invoiced" wording can't come back.
-- **D6:** an integration identity test reusing `planner-civil-date.test.ts` helpers (extract `seedAppointmentType` and widen it to `'private'`). The fixtures are TPA-mapped, private-mapped, unmapped, and audiogram-only. Per location and month: close denominator = cohort = booked TPA + private, and `repurchaseOppCount` = `repurchaseRateOppCount`.
-  - **Location-scoped case.** A patient's first test is at location A and a later test is at location B. With the scope limited to B, the patient is not new at B in the merged query, in close rate, or in the booked channel, and the identity still holds. With the scope limited to A, the patient is new at A. D6 is a merge with no number change, so this case is a regression guard: today's code passes it, and the merged query fails it if the location filter moves into the union.
-  - The merged repurchase scan, run with a location scope, returns the same two counts as the two queries it replaces.
+- **D6:** `planner-civil-date.test.ts` and `close-population.test.ts` call `queryVcpPlannerNewPatientChannelActuals` and `queryChannelPrimitivesByLocation`. Per location, the channel denominator is TPA + private, and it matches the cohort new-patient count on the fixtures those files already seed. `vcpLocationAttributionReconciliation.test.ts` checks that the location rows sum to the practice channel query.
+  - **Location-scoped case.** A patient's first test is at location A and a later test is at location B. `planner-civil-date.test.ts` scopes the channel query to B and expects the patient not to be new there, then scopes it to A and expects the patient to be new there. The same-instant tie stays too: the winning location counts the patient and the losing location does not. Either case fails if the location filter moves into the hearing-test union.
+  - **Close follows the first test.** The same file seeds a patient whose first test is at location A and whose HAID sale is an invoice at location B. `queryChannelPrimitivesByLocation` and `queryClosersByLocationMonthly` count that close at A and not at B. Scoping the channel query to B returns no new patient and no close; scoping it to A returns both. Grouping by `invoice.location_id` would put the close on B.
 - **D7:** the shared-sentence test.
 - **Removed ids:**
   - A walk of `apps/`, `packages/` and `docs/` finds each removed id and old label only in `removedDefinitionIds.ts` and the generated docs.

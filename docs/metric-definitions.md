@@ -4,21 +4,16 @@ This page is generated from the definition registry. It is the catalog of KPIs, 
 
 Every bucket date is a calendar date, not a time of day. The service, delivery, payment, adjustment, and return dates are the dates Suno records, read as UTC calendar dates. The visit date is the Suno appointment day when the nightly file set the appointment time, otherwise the clinic-local day of the appointment time from the live connection. A location with no time zone uses Central.
 
+# Removed ids
+
+These ids are gone. A request for one fails closed. There is no alias.
+
+- `vcp.revenue-dollars` (Revenue (dollars)), removed in version 3, replaced by `vcp.revenue-cents`.
+- `vcp.new-patient-channel-series` (New patients by booked channel), removed in version 3, replaced by `vcp.new-patients`.
+- `rule.excluded-invoice-statuses` (Excluded invoice statuses), removed in version 3, replaced by `rule.countable-invoice`.
+- `rule.new-patient-membership` (New-patient membership), removed in version 3, removed.
+
 # Rules
-
-## Excluded invoice statuses (`rule.excluded-invoice-statuses`)
-
-- Id: `rule.excluded-invoice-statuses`
-- Kind: rule
-- Unit: none
-- Axis: none
-- Grain: invoice
-- Bucket date: service date (issued_at)
-- Completion clock: America/Chicago completed month
-- Review: as-built
-- Inputs: none
-
-Draft and canceled invoices are omitted. A null status stays in.
 
 ## Countable invoice (`rule.countable-invoice`)
 
@@ -30,9 +25,9 @@ Draft and canceled invoices are omitted. A null status stays in.
 - Bucket date: service date (issued_at)
 - Completion clock: America/Chicago completed month
 - Review: as-built
-- Inputs: rule.excluded-invoice-statuses
+- Inputs: none
 
-An invoice counts when it is not deactivated and its status is null or neither draft nor canceled.
+An invoice counts when it is not deactivated and its status is null or neither draft nor canceled. Draft and canceled invoices are omitted. A null status stays in.
 
 ## Active invoice line (`rule.active-line`)
 
@@ -131,20 +126,6 @@ When two qualifying tests for one new patient share a timestamp, the visit with 
 - Inputs: rule.new-patient-sale-window, datapoint.haid-sale, datapoint.close-reversal
 
 A patient with a qualifying first hearing test and no hearing-aid sale in the same 90-day window as close rate is tested-not-sold. A sale on the test day through day 89 is a close and is not tested-not-sold. A sale on day 90 is not a close, and the patient stays tested-not-sold. No patient is both. A close reversal adds the patient to tested-not-sold in the month of the return.
-
-## New-patient membership (`rule.new-patient-membership`)
-
-- Id: `rule.new-patient-membership`
-- Kind: rule
-- Unit: none
-- Axis: none
-- Grain: patient
-- Bucket date: visit date (visit_anchor_date)
-- Completion clock: America/Chicago completed month
-- Review: provisional-pending-sme
-- Inputs: rule.testing-appointment, rule.first-test-tie-break
-
-For one window, the monthly cohort new-patient count and the close-rate new-patient count are the same count.
 
 ## Repurchase opportunity (`rule.repurchase-opportunity`)
 
@@ -312,7 +293,7 @@ A qualifying hearing test is the earliest testing appointment, or an audiogram v
 - Bucket date: visit date (visit_anchor_date)
 - Completion clock: America/Chicago completed month
 - Review: provisional-pending-sme
-- Inputs: datapoint.qualifying-hearing-test, rule.new-patient-membership
+- Inputs: datapoint.qualifying-hearing-test
 
 A new patient is a person whose first qualifying hearing test at the practice falls in the window.
 
@@ -398,7 +379,7 @@ A close reversal posts when a patient returns every hearing-aid line that made t
 - Review: as-built
 - Inputs: rule.countable-invoice, rule.active-line
 
-Invoiced revenue is the sum of active line amounts on countable invoices, on the invoice service date. The amount is the billed line total, gross, including tax. Deactivated lines are omitted. Planner revenue uses delivered revenue instead.
+Invoiced revenue is the sum of active line amounts on countable invoices, on the invoice service date. The amount is the billed line total before tax. Deactivated lines are omitted. Planner revenue uses delivered revenue instead.
 
 ## Delivered revenue (`datapoint.delivered-revenue`)
 
@@ -570,20 +551,6 @@ A hearing-aid device’s date is the delivery date of its linked hearing-aid lin
 
 Sum of delivered revenue before tax, net of price concessions posted in the month, on completed Central months. The same delivery rule as the Delivered card, not Invoiced. Draft, canceled, and deactivated invoices are excluded. Not yet reflected in reported numbers.
 
-## Revenue (dollars) (`vcp.revenue-dollars`)
-
-- Id: `vcp.revenue-dollars`
-- Kind: kpi
-- Unit: dollars
-- Axis: billed
-- Grain: line
-- Bucket date: delivery date (delivered_at) for a device, the visit date (visit_anchor_date) for a service on a completed visit, or the service date (issued_at) for a line with no visit
-- Completion clock: America/Chicago completed month
-- Review: provisional-pending-sme
-- Inputs: datapoint.delivered-revenue, datapoint.price-concession
-
-Whole USD for the selected window, from delivered revenue before tax, net of price concessions posted in the month. Not yet reflected in reported numbers.
-
 ## Hearing-aid units (`vcp.ha-units`)
 
 - Id: `vcp.ha-units`
@@ -612,7 +579,7 @@ Sum of hearing-aid line quantities on the day each aid was delivered, less retur
 
 Delivered hearing-aid units on invoices or payments that carry a managed-care plan.
 
-## TPA unit mix (`vcp.tpa-unit-percent`)
+## TPA share of units (`vcp.tpa-unit-percent`)
 
 - Id: `vcp.tpa-unit-percent`
 - Kind: kpi
@@ -626,7 +593,7 @@ Delivered hearing-aid units on invoices or payments that carry a managed-care pl
 
 TPA hearing-aid units as a percent of hearing-aid units, both counted on delivery. Null when the total is zero.
 
-## Average transaction price (`vcp.atp`)
+## Average transaction price (all payers) (`vcp.atp`)
 
 - Id: `vcp.atp`
 - Kind: kpi
@@ -640,7 +607,7 @@ TPA hearing-aid units as a percent of hearing-aid units, both counted on deliver
 
 Pooled average of invoices with an active hearing-aid line whose net pre-tax price is above zero: the sum of each invoice's net pre-tax price times its delivered share, divided by the sum of delivered shares. Delivered share is the hearing-aid quantity delivered that month divided by the invoice's total hearing-aid quantity, counted line by line. A line with quantity 2 has one delivery date, so it counts in full or not at all. Net price is the active-line total before tax, less that invoice's price concessions. A returned aid takes back its delivered share and its dollars in the month of the return. A closed month's average can change when a later concession posts. A TPA fitting's $0 hearing-aid invoice does not qualify. A later concession can take an invoice out. Null when there are none. Not yet reflected in reported numbers.
 
-## Avg transaction price (`vcp.private-atp`)
+## Average transaction price (private pay) (`vcp.private-atp`)
 
 - Id: `vcp.private-atp`
 - Kind: kpi
@@ -652,7 +619,7 @@ Pooled average of invoices with an active hearing-aid line whose net pre-tax pri
 - Review: provisional-pending-sme
 - Inputs: datapoint.delivered-revenue, datapoint.haid-delivered, datapoint.price-concession, datapoint.billed-channel
 
-The same average as average transaction price, for private-pay hearing-aid invoices only. A private-pay invoice has no managed-care plan on the invoice or a payment. In the Planner, this is hydrated from those invoices when available. Not yet reflected in reported numbers.
+The same average as average transaction price, for private-pay hearing-aid invoices only. A private-pay invoice has no managed-care plan on the invoice or a payment. Not yet reflected in reported numbers.
 
 ## TPA fitting fee (`vcp.tpa-fit-fee`)
 
@@ -708,7 +675,7 @@ Distinct patients seen in the last 18 months.
 - Review: as-built
 - Inputs: datapoint.active-database-patient
 
-Patients who left the 18-month active set compared with the prior month, divided by that prior month's active database.
+The monthly KPI is the pooled share of patients who left the 18-month active set: the sum of those who left, divided by the sum of the prior month's active database. The Planner lever is that monthly ratio annualized over twelve months.
 
 ## Provider hours available (`vcp.hours-available`)
 
@@ -878,6 +845,34 @@ Mapped testing appointments with status no_show. Appointment grain.
 
 Mapped testing appointments with status canceled. Appointment grain.
 
+## Testing no-show rate (`vcp.test-appt-no-show-rate`)
+
+- Id: `vcp.test-appt-no-show-rate`
+- Kind: kpi
+- Unit: percent
+- Axis: none
+- Grain: appointment
+- Bucket date: visit date (visit_anchor_date)
+- Completion clock: America/Chicago completed month
+- Review: as-built
+- Inputs: vcp.test-appt-no-show, vcp.test-appt-scheduled
+
+No-show testing appointments divided by scheduled testing appointments. A lower rate is better. Null when none were scheduled.
+
+## Testing cancel rate (`vcp.test-appt-cancel-rate`)
+
+- Id: `vcp.test-appt-cancel-rate`
+- Kind: kpi
+- Unit: percent
+- Axis: none
+- Grain: appointment
+- Bucket date: visit date (visit_anchor_date)
+- Completion clock: America/Chicago completed month
+- Review: as-built
+- Inputs: vcp.test-appt-canceled, vcp.test-appt-scheduled
+
+Canceled testing appointments divided by scheduled testing appointments. A lower rate is better. Null when none were scheduled.
+
 ## Opportunistic opportunities (`vcp.opportunistic-opps`)
 
 - Id: `vcp.opportunistic-opps`
@@ -906,7 +901,21 @@ Completed patient opportunities whose anchoring hearing test was not on a mapped
 
 Opportunistic opportunities with a hearing-aid sale within 90 days of the test, minus close reversals of those opportunities posted in the window. Returns count in the month they post, so one month does not tie to its own new patients, and a short window can go below zero.
 
-## Opportunistic share (`vcp.opportunistic-share`)
+## Opportunistic close rate (`vcp.opportunistic-close-rate`)
+
+- Id: `vcp.opportunistic-close-rate`
+- Kind: kpi
+- Unit: percent
+- Axis: none
+- Grain: patient
+- Bucket date: visit date (visit_anchor_date)
+- Completion clock: America/Chicago completed month
+- Review: provisional-pending-sme
+- Inputs: vcp.opportunistic-closed, vcp.opportunistic-opps
+
+Opportunistic closes after reversals, divided by opportunistic opportunities. Null when there are no opportunities. Returns count in the month they post, so one month does not tie to its own new patients, and a short window can go below zero.
+
+## Opportunistic share of completed opportunities (`vcp.opportunistic-share`)
 
 - Id: `vcp.opportunistic-share`
 - Kind: kpi
@@ -944,9 +953,9 @@ Share of new opportunities that close to a sale: new patients with a hearing-aid
 - Bucket date: visit date (visit_anchor_date)
 - Completion clock: America/Chicago completed month
 - Review: provisional-pending-sme
-- Inputs: datapoint.new-patient, rule.new-patient-membership
+- Inputs: datapoint.new-patient
 
-Count of patients whose first-ever hearing test at the practice falls in each month of the selected window. For one window, this count and the close-rate new-patient count are the same count.
+Count of patients whose first-ever hearing test at the practice falls in each month of the selected window. Close rate uses this same count as its denominator. The monthly series is the booked TPA and private split of that count. Unmapped and audiogram-only tests count as private.
 
 ## New TPA patients (`vcp.new-patient-tpa`)
 
@@ -975,20 +984,6 @@ New patients whose first hearing-test appointment type is mapped to TPA. Unmappe
 - Inputs: datapoint.new-patient, datapoint.booked-channel
 
 New patients whose first hearing-test appointment type is private-pay or unmapped.
-
-## New patients by booked channel (`vcp.new-patient-channel-series`)
-
-- Id: `vcp.new-patient-channel-series`
-- Kind: kpi
-- Unit: count
-- Axis: booked
-- Grain: patient
-- Bucket date: visit date (visit_anchor_date)
-- Completion clock: America/Chicago completed month
-- Review: as-built
-- Inputs: vcp.new-patient-tpa, vcp.new-patient-private
-
-Monthly new patients by booked payer channel: patients whose first-ever hearing test at the practice falls in that month, split by appointment-type mapping (unmapped counts as private).
 
 ## Booked TPA, sold private (`vcp.booked-tpa-sold-private`)
 
@@ -1070,9 +1065,9 @@ Repurchase rate for the window: repurchase opportunities with a hearing-aid sale
 - Bucket date: visit date (visit_anchor_date)
 - Completion clock: America/Chicago completed month
 - Review: provisional-pending-sme
-- Inputs: vcp.repurchase-rate
+- Inputs: datapoint.repurchase-opportunity, datapoint.haid-sale, datapoint.close-reversal, vcp.active-database
 
-Share of your existing active database that repurchases each month. In the Planner, this is the measured repurchase rate for the window (share of repurchase opportunities that bought within 90 days, minus close reversals posted in the window) divided by the number of months in the window. Returns count in the month they post, so one month does not tie to its own new patients, and a short window can go below zero.
+Repurchases divided by the sum of the monthly active-database counts. The Planner lever is that value. This is not the repurchase close rate. Returns count in the month they post, so one month does not tie to its own new patients, and a short window can go below zero.
 
 ## Tested not sold (`vcp.tested-not-sold-count`)
 
@@ -1098,9 +1093,9 @@ A patient with a qualifying first hearing test and no hearing-aid sale in the sa
 - Bucket date: visit date (visit_anchor_date)
 - Completion clock: America/Chicago completed month
 - Review: provisional-pending-sme
-- Inputs: datapoint.new-patient, datapoint.booked-channel
+- Inputs: vcp.new-patient-private
 
-New private-pay patient opportunities each month. In the Planner, new patients are split by booked channel (the payer channel on the appointment type). When booked-channel counts are missing, the split falls back to the billed hearing-aid unit mix, counted in the month the aids were delivered. That fallback mixes booked and billed channels, and it splits this month's tests by this month's deliveries.
+The KPI is the month's booked private-pay new-patient count. The Planner lever is that count divided by the number of months. Unmapped and audiogram-only tests count as private.
 
 ## New TPA opportunities (`vcp.tpa-new`)
 
@@ -1112,9 +1107,9 @@ New private-pay patient opportunities each month. In the Planner, new patients a
 - Bucket date: visit date (visit_anchor_date)
 - Completion clock: America/Chicago completed month
 - Review: provisional-pending-sme
-- Inputs: datapoint.new-patient, datapoint.booked-channel
+- Inputs: vcp.new-patient-tpa
 
-New TPA (insurance-funded) patient opportunities each month. Your TPA share of new patients is calculated from this and your private-pay opportunities. In the Planner, the TPA count uses the booked channel. When booked-channel counts are missing, Archimedes writes this count from the delivered hearing-aid unit mix. TPA patients still take provider time but earn a fitting fee instead of the full transaction price.
+The KPI is the month's booked TPA new-patient count. The Planner lever is that count divided by the number of months. TPA patients still take provider time but earn a fitting fee instead of the full transaction price.
 
 ## Time / existing patient (`vcp.minutes-existing`)
 
@@ -1156,7 +1151,7 @@ Distinct existing patients actually seen in the window. Much smaller than the 18
 - Review: as-built
 - Inputs: vcp.existing-patients-seen, vcp.used-provider-hours, vcp.active-database
 
-Share of the active database actually seen for maintenance visits in a year. The Planner prefers a residual solve from measured used hours (after modelled new + repurchase load) so Current Actuals reconcile utilization; falls back to existing patients seen ÷ active database when residual inputs are missing.
+Existing patients seen, annualized as times twelve divided by the number of months, divided by the active database. The Planner may instead solve a residual from measured hours, and it clamps the lever to 0–24. History uses only this count path and does not clamp it.
 
 ## Time / helped new patient (`vcp.minutes-new-helped`)
 
@@ -1212,7 +1207,7 @@ Total provider minutes per TPA fitting. In the Planner, this is hydrated from vi
 - Review: as-built
 - Inputs: datapoint.revenue
 
-Dollars billed this month, using the invoice service date.
+Dollars billed this month, before tax, using the invoice service date. Collected includes tax, so the gap between Invoiced and Collected is not the unpaid balance.
 
 ## Delivered (`financial.delivered`)
 
@@ -1298,7 +1293,7 @@ Cash already taken on sales that are still draft. Those dollars are not inside C
 
 Cash returned this month on live sales. Adding it back does not increase Collected; it is already netted out.
 
-## Net delivered (`financial.net-delivered`)
+## Delivered after this month's adjustments (`financial.net-delivered`)
 
 - Id: `financial.net-delivered`
 - Kind: kpi
@@ -1310,7 +1305,7 @@ Cash returned this month on live sales. Adding it back does not increase Collect
 - Review: as-built
 - Inputs: financial.delivered, financial.adjustments
 
-This month's delivered plus this month's adjustments, added as stored. A write-off is already negative, so it reduces the total. The sum includes every adjustment posted this month, not only write-offs on these deliveries. Planner net revenue takes price concessions into account only.
+This month's deliveries after every adjustment posted this month, including write-offs on older sales. The sum is the full ledger, so it is not matched to planner net revenue.
 
 ## Upcoming opportunity visits (`financial.upcoming-opportunity-visits`)
 
@@ -1338,7 +1333,7 @@ Upcoming Testing and Test-and-Fit visits this month, plus any visit Suno marked 
 - Review: as-built
 - Inputs: datapoint.revenue
 
-Billed sales whose service date is still this month, after today. The same line sum as Invoiced, on a later window.
+Billed sales whose service date is still this month, after today, before tax. The same line sum as Invoiced, on a later window.
 
 ## Billing queue (`financial.billing-queue`)
 
@@ -1352,4 +1347,4 @@ Billed sales whose service date is still this month, after today. The same line 
 - Review: as-built
 - Inputs: rule.billing-queue-statuses, datapoint.revenue
 
-Invoices whose status is ready to bill or in billing. A completed sale with an outstanding balance is collected versus invoiced, not this queue.
+Invoices whose status is ready to bill or in billing. A completed sale with an unpaid balance is not in this queue. That sale still counts in Invoiced, before tax, and stays unpaid in Collected, which includes tax, so the gap between Invoiced and Collected is not the unpaid balance.

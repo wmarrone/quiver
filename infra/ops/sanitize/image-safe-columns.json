@@ -363,6 +363,7 @@
       "deactivated_at",
       "default_model",
       "end_date",
+      "hydration_version",
       "id",
       "kind",
       "name",
@@ -376,6 +377,7 @@
       "updated_at"
     ],
     "vcp_plan_frozen_month": [
+      "active_addr",
       "created_at",
       "deactivated_at",
       "id",

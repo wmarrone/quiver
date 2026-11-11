@@ -121,7 +121,7 @@ export const ARCHIMEDES_TREND_DEFINITIONS: Record<
     hasSeries: (a) =>
       a.newPatientChannelMonthlySeries != null && a.newPatientChannelMonthlySeries.length > 0,
     description: (a, copy) =>
-      `${withScope(definitionById('vcp.new-patient-channel-series').plainLanguage, periodLabel(a), audienceClause(a, copy))} Solid line is private; dashed line is TPA.${leverSuffix(copy, ' Lever value is the window total converted to a monthly rate.')}${planDetailsSuffix(copy)}`,
+      `${withScope(definitionById('vcp.new-patients').plainLanguage, periodLabel(a), audienceClause(a, copy))} Solid line is private; dashed line is TPA.${leverSuffix(copy, ' Lever value is the window total converted to a monthly rate.')}${planDetailsSuffix(copy)}`,
     toChartData: (a) =>
       (a.newPatientChannelMonthlySeries ?? []).map((point) => ({
         xLabel: formatSnapshotMonthLabel(point.periodEnd),

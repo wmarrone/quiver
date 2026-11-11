@@ -4,7 +4,6 @@ import { calendarMonthFromUtcMonthIndex } from '../rpt/rptProviderHoursService'
 import { queryDeclineLocationMonthSeries } from './vcpPlannerActiveDatabaseDeclineActuals'
 import { queryActiveDatabaseLocationMonthSeries } from './vcpPlannerActiveDatabaseActuals'
 import { queryAverageTransactionPriceByLocation } from './vcpPlannerAverageTransactionPriceActuals'
-import { queryCloseRateCountsByLocation } from './vcpPlannerCloseRateActuals'
 import { queryCloseReversalsByLocation } from '../metrics/closeReversal'
 import { queryChannelPrimitivesByLocation } from './vcpPlannerNewPatientChannelActuals'
 import { checkOrgCohortWatermarks } from './vcpPlannerPatientCohortFacts'
@@ -108,7 +107,6 @@ export async function gatherPlannerPrimitives(
     activeRows,
     declineRows,
     cohortRows,
-    closeRows,
     channelRows,
     oppMonthRows,
     scheduledRows,
@@ -140,7 +138,6 @@ export async function gatherPlannerPrimitives(
       `,
       [orgIds, ...calendarMonths.flatMap((m) => [m.year, m.month])],
     ),
-    queryCloseRateCountsByLocation(dataSource, { orgIds, window }),
     queryChannelPrimitivesByLocation(dataSource, { orgIds, window }),
     queryOpportunityCountsByLocationMonth(dataSource, orgIds, window),
     queryScheduledOpportunityCountsByLocation(dataSource, orgIds, window),
@@ -236,14 +233,10 @@ export async function gatherPlannerPrimitives(
     }
   }
 
-  for (const row of closeRows) {
-    const cell = loc(row.locationId)
-    cell.closeNewPatientCount += row.newPatientCount
-    cell.closeClosedCount += row.closedCount
-  }
-
   for (const row of channelRows) {
     const cell = loc(row.locationId)
+    cell.closeNewPatientCount += row.newPatientTpaCount + row.newPatientPrivateCount
+    cell.closeClosedCount += row.closedCount
     cell.channelNewTpaCount += row.newPatientTpaCount
     cell.channelNewPrivateCount += row.newPatientPrivateCount
     cell.channelBookedTpaSoldPrivateCount += row.bookedTpaSoldPrivateCount

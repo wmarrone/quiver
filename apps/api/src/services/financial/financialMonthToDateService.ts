@@ -1,5 +1,5 @@
 import { In, type DataSource } from 'typeorm'
-import { activeLineSql, countableInvoiceSql } from '@quiver/definitions'
+import { activeLineSql, countableInvoiceSql, netLineCentsSql } from '@quiver/definitions'
 import {
   FINANCIAL_BILLING_QUEUE_STATUSES,
   type FinancialDashboardView,
@@ -430,7 +430,7 @@ export class FinancialMonthToDateService {
       )
       .select(locSql, 'locationId')
       .addSelect('COUNT(DISTINCT visit.id)', 'visitCount')
-      .addSelect('COALESCE(SUM(CAST(line.totalAmountCents AS SIGNED)), 0)', 'cents')
+      .addSelect(`COALESCE(SUM(CAST(${netLineCentsSql()} AS SIGNED)), 0)`, 'cents')
       .where('visit.orgId IN (:...orgIds)', { orgIds: catalog.orgIds })
       .andWhere('visit.deactivatedAt IS NULL')
       .andWhere('visit.scheduledAt IS NOT NULL')
@@ -483,7 +483,7 @@ export class FinancialMonthToDateService {
       .innerJoin(CdrInvoice, 'invoice', 'invoice.id = line.invoiceId')
       .select(locSql, 'locationId')
       .addSelect('COUNT(DISTINCT invoice.id)', 'invoiceCount')
-      .addSelect('COALESCE(SUM(CAST(line.totalAmountCents AS SIGNED)), 0)', 'cents')
+      .addSelect(`COALESCE(SUM(CAST(${netLineCentsSql()} AS SIGNED)), 0)`, 'cents')
       .where('invoice.orgId IN (:...orgIds)', { orgIds: catalog.orgIds })
       .andWhere(activeLineSql('line'))
       .andWhere(countableInvoiceSql('invoice'))
@@ -523,7 +523,7 @@ export class FinancialMonthToDateService {
       .select(locSql, 'locationId')
       .addSelect('invoice.id', 'invoiceId')
       .addSelect('invoice.status', 'status')
-      .addSelect('COALESCE(SUM(CAST(line.totalAmountCents AS SIGNED)), 0)', 'cents')
+      .addSelect(`COALESCE(SUM(CAST(${netLineCentsSql()} AS SIGNED)), 0)`, 'cents')
       .where('invoice.orgId IN (:...orgIds)', { orgIds: catalog.orgIds })
       .andWhere('invoice.deactivatedAt IS NULL')
       .andWhere('invoice.status IN (:...queueStatuses)', { queueStatuses: BILLING_QUEUE_STATUSES })

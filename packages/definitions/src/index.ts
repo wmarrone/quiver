@@ -12,6 +12,7 @@ export {
   type ReviewStatus,
 } from './schema.js'
 export { DEFINITION_VERSION } from './version.js'
+export { REMOVED_DEFINITION_IDS, type RemovedDefinitionId } from './removedDefinitionIds.js'
 export { definitionSurfaces } from './surfaces.js'
 export {
   DEVICE_PRODUCT_TYPE_KEYS,
@@ -58,3 +59,4 @@ export {
 } from './kpiHistoryGroups.js'
 export { kpiAlignmentNotice, kpiAlignmentNoticeIds, reaches } from './kpiAlignmentNotice.js'
 export { NOT_YET_REFLECTED } from './clocks.js'
+export { RETURN_MONTH, SHARED_SENTENCES } from './sharedSentences.js'

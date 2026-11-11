@@ -70,6 +70,8 @@ export type PrecomputeOrgResult = {
   hoursCells: number
   cohortMonths: number
   snapshotCells: number
+  /** False when the org was skipped, the lease was lost, or this was a dry run. */
+  completed: boolean
 }
 
 export type PrecomputeVcpPlannerResult = {
@@ -273,6 +275,7 @@ export async function precomputeAllOrgs(
           hoursCells: 0,
           cohortMonths: 0,
           snapshotCells: 0,
+          completed: false,
         })
         continue
       }
@@ -326,6 +329,7 @@ export async function precomputeAllOrgs(
         hoursCells,
         cohortMonths: cohort.months,
         snapshotCells: dryRun ? 0 : cohort.snapshotRows,
+        completed: !dryRun,
       })
     } catch (err) {
       if (lease != null && err instanceof LostOrgIngestLeaseError) {
@@ -336,6 +340,7 @@ export async function precomputeAllOrgs(
           hoursCells: 0,
           cohortMonths: 0,
           snapshotCells: 0,
+          completed: false,
         })
         continue
       }

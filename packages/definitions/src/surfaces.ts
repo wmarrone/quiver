@@ -3,7 +3,6 @@ import type { DefinitionId } from './catalog.js'
 
 /** VCP attribution page. Membership is explicit so a new id does not land here by prefix. */
 export const VCP_PAGE_IDS = [
-  'rule.excluded-invoice-statuses',
   'rule.countable-invoice',
   'rule.active-line',
   'rule.hearing-aid-line',
@@ -11,7 +10,6 @@ export const VCP_PAGE_IDS = [
   'rule.testing-appointment',
   'rule.first-test-tie-break',
   'rule.tested-not-sold',
-  'rule.new-patient-membership',
   'rule.repurchase-opportunity',
   'rule.kept-visit-statuses',
   'rule.unattributed-location',
@@ -34,7 +32,6 @@ export const VCP_PAGE_IDS = [
   'datapoint.provider-hours-available',
   'datapoint.provider-hours-used',
   'vcp.revenue-cents',
-  'vcp.revenue-dollars',
   'vcp.ha-units',
   'vcp.tpa-units',
   'vcp.tpa-unit-percent',
@@ -56,14 +53,16 @@ export const VCP_PAGE_IDS = [
   'vcp.test-appt-kept',
   'vcp.test-appt-no-show',
   'vcp.test-appt-canceled',
+  'vcp.test-appt-no-show-rate',
+  'vcp.test-appt-cancel-rate',
   'vcp.opportunistic-opps',
   'vcp.opportunistic-closed',
+  'vcp.opportunistic-close-rate',
   'vcp.opportunistic-share',
   'vcp.close-rate',
   'vcp.new-patients',
   'vcp.new-patient-tpa',
   'vcp.new-patient-private',
-  'vcp.new-patient-channel-series',
   'vcp.booked-tpa-sold-private',
   'vcp.booked-private-sold-tpa',
   'vcp.tpa-fit-rate',
@@ -86,7 +85,6 @@ export const VCP_PAGE_IDS = [
  * The shared invoice rules are listed here as well as on the VCP page.
  */
 export const FINANCIAL_PAGE_IDS = [
-  'rule.excluded-invoice-statuses',
   'rule.countable-invoice',
   'rule.active-line',
   'rule.upcoming-opportunity-visit',

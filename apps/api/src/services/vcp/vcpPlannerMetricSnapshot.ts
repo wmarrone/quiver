@@ -29,7 +29,7 @@ const SNAPSHOT_MAX_AGE_MS = 36 * 60 * 60 * 1000
  * slices counted HAID and FEE as zero. Run migration 1745645100102 before
  * precompute on this version, or the zero slice is stored at version 2.
  */
-export const PLANNER_SNAPSHOT_COMPUTATION_VERSION = 3
+export const PLANNER_SNAPSHOT_COMPUTATION_VERSION = 4
 
 function snapshotVersionsMatch(row: {
   computationVersion: number

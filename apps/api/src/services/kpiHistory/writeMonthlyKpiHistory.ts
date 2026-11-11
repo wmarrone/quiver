@@ -205,6 +205,7 @@ async function writeMonth(
     const cell = byLocation.get(row.locationId)
     if (cell == null) continue
     cell.deliveredCents += row.netCents
+    cell.deliveredUnverifiedCents += row.unverifiedCents
   }
   const distinct = await queryActiveDatabasePracticeDistinct(dataSource, {
     orgId,

@@ -28,7 +28,7 @@ describe('definition help', () => {
       definitionById('vcp.existing-seen-rate').plainLanguage,
     )
     expect(buildArchimedesPlanningMetricHelp('existingSeenRateCalibration')).toContain(
-      'residual solve',
+      'does not clamp',
     )
   })
 

@@ -1,5 +1,5 @@
 import type { DataSource } from 'typeorm'
-import { activeLineSql, countableInvoiceSql } from '@quiver/definitions'
+import { activeLineSql, countableInvoiceSql, netLineCentsSql } from '@quiver/definitions'
 import {
   type FinancialDashboardView,
   type FinancialOpportunityVisitResponse,
@@ -156,7 +156,7 @@ export async function listOpportunityVisits(
     .addSelect('MAX(apt.name)', 'appointmentTypeName')
     .addSelect('MAX(visit.ehr_appointment_type_id)', 'ehrAppointmentTypeId')
     .addSelect(locSql, 'locationId')
-    .addSelect('COALESCE(SUM(CAST(line.totalAmountCents AS SIGNED)), 0)', 'cents')
+    .addSelect(`COALESCE(SUM(CAST(${netLineCentsSql()} AS SIGNED)), 0)`, 'cents')
     .where('visit.orgId IN (:...orgIds)', { orgIds: catalog.orgIds })
     .andWhere('visit.deactivatedAt IS NULL')
     .andWhere('visit.scheduledAt IS NOT NULL')

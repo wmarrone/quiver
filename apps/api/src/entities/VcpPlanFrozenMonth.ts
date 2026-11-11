@@ -6,7 +6,6 @@ import {
   JoinColumn,
   ManyToOne,
   PrimaryGeneratedColumn,
-  Unique,
 } from 'typeorm'
 import type { VcpCommittedOutputs, VcpMonthlyDriverKey } from '@quiver/types'
 import { VcpPlan } from './VcpPlan'
@@ -40,7 +39,7 @@ export type VcpPlanFrozenMonthPayload = {
 }
 
 @Entity('vcp_plan_frozen_month')
-@Unique('UQ_vcp_plan_frozen_month_addr', ['planId', 'revisionNumber', 'unitId', 'year', 'month'])
+@Index('UQ_vcp_plan_frozen_month_active', ['activeAddr'], { unique: true })
 @Index('IX_vcp_plan_frozen_month_plan_rev', ['planId', 'revisionNumber'])
 export class VcpPlanFrozenMonth {
   @PrimaryGeneratedColumn()
@@ -81,6 +80,23 @@ export class VcpPlanFrozenMonth {
 
   @Column({ type: 'datetime', precision: 3, nullable: true, name: 'deactivated_at' })
   deactivatedAt!: Date | null
+
+  /**
+   * One live row per plan, revision, unit, and month. A deactivated row stores
+   * NULL, so the previous published numbers stay readable after a re-freeze.
+   */
+  @Column({
+    type: 'varchar',
+    length: 96,
+    nullable: true,
+    name: 'active_addr',
+    insert: false,
+    update: false,
+    generatedType: 'STORED',
+    asExpression:
+      "CASE WHEN `deactivated_at` IS NULL THEN CONCAT_WS(':', `plan_id`, `revision_number`, `unit_id`, `year`, `month`) ELSE NULL END",
+  })
+  activeAddr!: string | null
 
   @CreateDateColumn({ type: 'datetime', precision: 3, name: 'created_at' })
   createdAt!: Date

@@ -71,10 +71,10 @@ const KPI_HELP: Record<FinancialKpiMetric, { title: string; summary: string; bod
           shown as its own subtotal under the cards, including returns of those same lines.
         </p>
         <p>
-          <strong className="text-foreground">Net delivered</strong> on the location table is this
-          month&apos;s delivered plus this month&apos;s adjustments — not write-offs on these
-          deliveries. A September write-off can sit on an August delivery; the two buckets are
-          independent.
+          <strong className="text-foreground">Delivered, after adjustments</strong> on the location
+          table is this month&apos;s delivered plus this month&apos;s adjustments — not write-offs
+          on these deliveries. A September write-off can sit on an August delivery; the two buckets
+          are independent.
         </p>
       </>
     ),
@@ -111,8 +111,9 @@ const KPI_HELP: Record<FinancialKpiMetric, { title: string; summary: string; bod
           shown separately under the cards. They are not folded into this cash number.
         </p>
         <p>
-          A finished sale with an outstanding insurance balance belongs in invoiced vs collected,
-          not in the billing queue.
+          A completed sale with an unpaid balance is not in the billing queue. It still counts in
+          Invoiced (before tax) and is unpaid in Collected (which includes tax), so the gap between
+          those two is not the unpaid balance.
         </p>
       </>
     ),

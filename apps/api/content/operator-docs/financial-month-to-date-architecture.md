@@ -154,21 +154,11 @@ One location and one closed month, with no price concessions, ties this Delivere
 
 Every bucket date is a calendar date, not a time of day. The service, delivery, payment, adjustment, and return dates are the dates Suno records, read as UTC calendar dates. The visit date is the Suno appointment day when the nightly file set the appointment time, otherwise the clinic-local day of the appointment time from the live connection. A location with no time zone uses Central.
 
-### Excluded invoice statuses (`rule.excluded-invoice-statuses`)
-
-<!-- definition: rule.excluded-invoice-statuses -->
-
-Draft and canceled invoices are omitted. A null status stays in.
-
-Bucket date: service date (issued_at). Completion clock: America/Chicago completed month. Grain: invoice.
-
-<!-- /definition: rule.excluded-invoice-statuses -->
-
 ### Countable invoice (`rule.countable-invoice`)
 
 <!-- definition: rule.countable-invoice -->
 
-An invoice counts when it is not deactivated and its status is null or neither draft nor canceled.
+An invoice counts when it is not deactivated and its status is null or neither draft nor canceled. Draft and canceled invoices are omitted. A null status stays in.
 
 Bucket date: service date (issued_at). Completion clock: America/Chicago completed month. Grain: invoice.
 
@@ -268,7 +258,7 @@ Bucket date: none. Completion clock: none. Grain: none.
 
 <!-- definition: datapoint.revenue -->
 
-Invoiced revenue is the sum of active line amounts on countable invoices, on the invoice service date. The amount is the billed line total, gross, including tax. Deactivated lines are omitted. Planner revenue uses delivered revenue instead.
+Invoiced revenue is the sum of active line amounts on countable invoices, on the invoice service date. The amount is the billed line total before tax. Deactivated lines are omitted. Planner revenue uses delivered revenue instead.
 
 Bucket date: service date (issued_at). Completion clock: America/Chicago completed month. Grain: line.
 
@@ -338,7 +328,7 @@ Bucket date: service date (issued_at). Completion clock: America/Chicago complet
 
 <!-- definition: financial.invoiced -->
 
-Dollars billed this month, using the invoice service date.
+Dollars billed this month, before tax, using the invoice service date. Collected includes tax, so the gap between Invoiced and Collected is not the unpaid balance.
 
 Bucket date: service date (issued_at). Completion clock: location time zone through as-of. Grain: line.
 
@@ -404,11 +394,11 @@ Bucket date: payment date (paid_at). Completion clock: location time zone throug
 
 <!-- /definition: financial.refunds -->
 
-### Net delivered (`financial.net-delivered`)
+### Delivered after this month's adjustments (`financial.net-delivered`)
 
 <!-- definition: financial.net-delivered -->
 
-This month's delivered plus this month's adjustments, added as stored. A write-off is already negative, so it reduces the total. The sum includes every adjustment posted this month, not only write-offs on these deliveries. Planner net revenue takes price concessions into account only.
+This month's deliveries after every adjustment posted this month, including write-offs on older sales. The sum is the full ledger, so it is not matched to planner net revenue.
 
 Bucket date: the Delivered date for delivered lines, and the adjustment date (adjusted_at) for adjustments. Completion clock: location time zone through as-of. Grain: line.
 
@@ -428,7 +418,7 @@ Bucket date: scheduled_at in the location month. Completion clock: location time
 
 <!-- definition: financial.upcoming-invoiced -->
 
-Billed sales whose service date is still this month, after today. The same line sum as Invoiced, on a later window.
+Billed sales whose service date is still this month, after today, before tax. The same line sum as Invoiced, on a later window.
 
 Bucket date: service date (issued_at). Completion clock: location time zone through as-of. Grain: line.
 
@@ -438,7 +428,7 @@ Bucket date: service date (issued_at). Completion clock: location time zone thro
 
 <!-- definition: financial.billing-queue -->
 
-Invoices whose status is ready to bill or in billing. A completed sale with an outstanding balance is collected versus invoiced, not this queue.
+Invoices whose status is ready to bill or in billing. A completed sale with an unpaid balance is not in this queue. That sale still counts in Invoiced, before tax, and stays unpaid in Collected, which includes tax, so the gap between Invoiced and Collected is not the unpaid balance.
 
 Bucket date: none. Completion clock: location time zone through as-of. Grain: invoice.
 

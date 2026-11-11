@@ -1,4 +1,4 @@
-export type EvaluatorKpiKind = 'sum' | 'ratio' | 'residual' | 'liveQueue' | 'practiceDistinct'
+export type EvaluatorKpiKind = 'sum' | 'ratio' | 'liveQueue' | 'practiceDistinct'
 
 /**
  * What the evaluator executes. Kept separate from `KPI_HISTORY_GROUPS` so a
@@ -27,14 +27,16 @@ export const EVALUATOR_KPI_KIND: Record<string, EvaluatorKpiKind> = {
   'vcp.test-appt-kept': 'sum',
   'vcp.test-appt-no-show': 'sum',
   'vcp.test-appt-canceled': 'sum',
+  'vcp.test-appt-no-show-rate': 'ratio',
+  'vcp.test-appt-cancel-rate': 'ratio',
   'vcp.opportunistic-opps': 'sum',
   'vcp.opportunistic-closed': 'sum',
+  'vcp.opportunistic-close-rate': 'ratio',
   'vcp.opportunistic-share': 'ratio',
   'vcp.close-rate': 'ratio',
   'vcp.new-patients': 'sum',
   'vcp.new-patient-tpa': 'sum',
   'vcp.new-patient-private': 'sum',
-  'vcp.new-patient-channel-series': 'sum',
   'vcp.booked-tpa-sold-private': 'sum',
   'vcp.booked-private-sold-tpa': 'sum',
   'vcp.tpa-fit-rate': 'ratio',
@@ -46,7 +48,7 @@ export const EVALUATOR_KPI_KIND: Record<string, EvaluatorKpiKind> = {
   'vcp.tpa-new': 'sum',
   'vcp.minutes-existing': 'ratio',
   'vcp.existing-patients-seen': 'sum',
-  'vcp.existing-seen-rate': 'residual',
+  'vcp.existing-seen-rate': 'ratio',
   'vcp.minutes-new-helped': 'ratio',
   'vcp.minutes-new-not-helped': 'ratio',
   'vcp.minutes-tpa-helped': 'ratio',

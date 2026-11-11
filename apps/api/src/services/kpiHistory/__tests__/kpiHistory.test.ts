@@ -86,13 +86,28 @@ describe('evaluateMonthlyKpis', () => {
     row.usedMinutes = 600
     row.hours = 40
     const cells = evaluateMonthlyKpis([row], { year: 2026, month: 1, openMonth: false })
-    expect(Object.keys(cells)).toHaveLength(56)
-    expect(cells).not.toHaveProperty('vcp.revenue-dollars')
+    expect(Object.keys(cells)).toHaveLength(58)
+    expect(cells['vcp.opportunistic-close-rate']).toBeDefined()
     expect(cells['financial.upcoming-opportunity-visits']).toEqual({
       value: null,
       nullReason: 'live_queue_closed_month',
     })
     expect(cells['vcp.existing-seen-rate']?.value).not.toBe(0.5)
+  })
+
+  it('does not show a demo default when the month has no patient source', () => {
+    const empty = evaluateMonthlyKpis([emptyMonthlyKpiPrimitives()], {
+      year: 2026,
+      month: 1,
+      openMonth: false,
+    })
+    expect(empty['vcp.avail-new']).toEqual({ value: null, nullReason: 'no_data' })
+    expect(empty['vcp.tpa-new']).toEqual({ value: null, nullReason: 'no_data' })
+
+    const measured = emptyMonthlyKpiPrimitives()
+    measured.activeDatabase = 10
+    const cells = evaluateMonthlyKpis([measured], { year: 2026, month: 1, openMonth: false })
+    expect(cells['vcp.avail-new']).toEqual({ value: 0 })
   })
 })
 

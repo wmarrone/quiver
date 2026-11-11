@@ -107,9 +107,6 @@ export function KpiHeading({
         <span className="ml-2 text-xs font-normal">Provisional</span>
       ) : null}
       {notice == null ? null : <span className="ml-2 text-xs font-normal">{notice}</span>}
-      {kpiId === 'vcp.new-patient-channel-series' ? (
-        <span className="sr-only"> Private plus TPA. See the private and TPA rows.</span>
-      ) : null}
       {lower ? <span className="sr-only">Lower is better</span> : null}
     </h2>
   )

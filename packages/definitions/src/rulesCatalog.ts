@@ -7,6 +7,17 @@ import {
   pendingLanguage,
 } from './clocks.js'
 import { entry } from './schema.js'
+import {
+  COUNTS_ON_DELIVERY,
+  NO_PATIENT_IS_BOTH,
+  REPURCHASE_NOT_A_PRIOR_PURCHASE,
+  REPURCHASE_RETURN_KEEPS_COHORT,
+  REPURCHASE_RETURNED_ONLY_PURCHASE,
+  REVERSAL_ADDS_TESTED_NOT_SOLD,
+  SALE_ON_DAY_90,
+  SALE_THROUGH_DAY_89,
+  TESTED_NOT_SOLD_IS,
+} from './sharedSentences.js'
 
 const mtd = 'apps/api/src/services/financial/financialMonthToDateService.ts'
 const ledgers = 'apps/api/src/services/financial/financialLedgers.ts'
@@ -14,6 +25,7 @@ const worklists = 'apps/api/src/services/financial/financialWorklists.ts'
 const opportunityVisits = 'apps/api/src/services/financial/financialOpportunityVisits.ts'
 const billingQueue = 'apps/api/src/services/financial/financialBillingQueue.ts'
 const hearing = 'apps/api/src/services/vcp/vcpHearingTestEvents.ts'
+const channel = 'apps/api/src/services/vcp/vcpPlannerNewPatientChannelActuals.ts'
 const close = 'apps/api/src/services/vcp/vcpPlannerCloseRateActuals.ts'
 const opportunistic = 'apps/api/src/services/vcp/vcpPlannerOpportunisticTestingActuals.ts'
 const repurchase = 'apps/api/src/services/vcp/vcpPlannerRepurchaseRateActuals.ts'
@@ -52,29 +64,14 @@ const saleWindowDependents = [close, opportunistic, repurchase, tns, visitTime]
 
 export const RULES = [
   entry({
-    id: 'rule.excluded-invoice-statuses',
-    kind: 'rule',
-    label: 'Excluded invoice statuses',
-    unit: 'none',
-    axis: 'none',
-    plainLanguage: 'Draft and canceled invoices are omitted. A null status stays in.',
-    inputs: [],
-    fields: [],
-    dependents: [mtd],
-    bucketDate: ISSUED_AT,
-    completionClock: CENTRAL_MONTH,
-    grain: 'invoice',
-    reviewStatus: 'as-built',
-  }),
-  entry({
     id: 'rule.countable-invoice',
     kind: 'rule',
     label: 'Countable invoice',
     unit: 'none',
     axis: 'none',
     plainLanguage:
-      'An invoice counts when it is not deactivated and its status is null or neither draft nor canceled.',
-    inputs: ['rule.excluded-invoice-statuses'],
+      'An invoice counts when it is not deactivated and its status is null or neither draft nor canceled. Draft and canceled invoices are omitted. A null status stays in.',
+    inputs: [],
     fields: [],
     dependents: countableDependents,
     bucketDate: ISSUED_AT,
@@ -134,8 +131,7 @@ export const RULES = [
     label: 'New-patient sale window',
     unit: 'days',
     axis: 'none',
-    plainLanguage:
-      'A hearing-aid sale counts toward a test when the invoice service date falls on the test day through day 89. That date is the day the patient decided to buy. Revenue, units, and average transaction price count on delivery instead.',
+    plainLanguage: `A hearing-aid sale counts toward a test when the invoice service date falls on the test day through day 89. That date is the day the patient decided to buy. ${COUNTS_ON_DELIVERY}`,
     inputs: ['rule.hearing-aid-line', 'rule.countable-invoice'],
     fields: [],
     dependents: saleWindowDependents,
@@ -170,7 +166,7 @@ export const RULES = [
       'When two qualifying tests for one new patient share a timestamp, the visit with the lower visit id wins. A null appointment type does not win on that tie. The channel split, the cohort, and close rate use that same visit.',
     inputs: ['rule.testing-appointment'],
     fields: [],
-    dependents: [hearing, close],
+    dependents: [hearing, channel],
     bucketDate: VISIT_DATE,
     completionClock: CENTRAL_MONTH,
     grain: 'visit',
@@ -182,27 +178,10 @@ export const RULES = [
     label: 'Tested not sold',
     unit: 'none',
     axis: 'none',
-    plainLanguage:
-      'A patient with a qualifying first hearing test and no hearing-aid sale in the same 90-day window as close rate is tested-not-sold. A sale on the test day through day 89 is a close and is not tested-not-sold. A sale on day 90 is not a close, and the patient stays tested-not-sold. No patient is both. A close reversal adds the patient to tested-not-sold in the month of the return.',
+    plainLanguage: `${TESTED_NOT_SOLD_IS} ${SALE_THROUGH_DAY_89} ${SALE_ON_DAY_90} ${NO_PATIENT_IS_BOTH} ${REVERSAL_ADDS_TESTED_NOT_SOLD}`,
     inputs: ['rule.new-patient-sale-window', 'datapoint.haid-sale', 'datapoint.close-reversal'],
     fields: [],
     dependents: [tns],
-    bucketDate: VISIT_DATE,
-    completionClock: CENTRAL_MONTH,
-    grain: 'patient',
-    reviewStatus: 'provisional-pending-sme',
-  }),
-  entry({
-    id: 'rule.new-patient-membership',
-    kind: 'rule',
-    label: 'New-patient membership',
-    unit: 'none',
-    axis: 'none',
-    plainLanguage:
-      'For one window, the monthly cohort new-patient count and the close-rate new-patient count are the same count.',
-    inputs: ['rule.testing-appointment', 'rule.first-test-tie-break'],
-    fields: [],
-    dependents: [close, hearing],
     bucketDate: VISIT_DATE,
     completionClock: CENTRAL_MONTH,
     grain: 'patient',
@@ -214,8 +193,7 @@ export const RULES = [
     label: 'Repurchase opportunity',
     unit: 'none',
     axis: 'none',
-    plainLanguage:
-      'A repurchase opportunity is a patient with a prior hearing test at the practice and a most recent prior hearing-aid purchase at least four years before the month’s test. A hearing-aid line returned before the test day is not a prior purchase. A return after the test day does not change that month’s cohort. A patient whose only prior purchase was returned has a prior test, so they are not a new patient, and they are not a repurchase opportunity either.',
+    plainLanguage: `A repurchase opportunity is a patient with a prior hearing test at the practice and a most recent prior hearing-aid purchase at least four years before the month\u2019s test. ${REPURCHASE_NOT_A_PRIOR_PURCHASE} ${REPURCHASE_RETURN_KEEPS_COHORT} ${REPURCHASE_RETURNED_ONLY_PURCHASE}`,
     inputs: ['rule.hearing-aid-line', 'rule.countable-invoice'],
     fields: [],
     dependents: [repurchase, hearing],

@@ -12,6 +12,9 @@ export type ArchimedesPlanningMetricKey =
   | 'opportunisticTests'
   | 'opportunisticClosed'
   | 'opportunisticShare'
+  | 'opportunisticCloseRate'
+  | 'testApptNoShowRate'
+  | 'testApptCancelRate'
   | 'existingSeenRateCalibration'
 
 const APPOINTMENT_GRAIN_SHOW_RATE_NOTE =
@@ -28,6 +31,9 @@ const PLANNING_ENTRY_IDS: Record<ArchimedesPlanningMetricKey, DefinitionId> = {
   opportunisticTests: 'vcp.opportunistic-opps',
   opportunisticClosed: 'vcp.opportunistic-closed',
   opportunisticShare: 'vcp.opportunistic-share',
+  opportunisticCloseRate: 'vcp.opportunistic-close-rate',
+  testApptNoShowRate: 'vcp.test-appt-no-show-rate',
+  testApptCancelRate: 'vcp.test-appt-cancel-rate',
   existingSeenRateCalibration: 'vcp.existing-seen-rate',
 }
 

@@ -3,8 +3,10 @@ import type { DataSource } from 'typeorm'
 import { z } from 'zod'
 import {
   ARCHIMEDES_LEVER_DEFINITIONS,
+  ARCHIMEDES_PULLED_KEYS,
   isVcpPlanStatus,
   type ArchimedesLeverKey,
+  type ArchimedesPulledKey,
   type VcpPlanStatus,
 } from '@quiver/types'
 import { VCP_AUDIT_ACTIONS, VCP_AUDIT_RESOURCE_TYPES } from '../audit/vcpAuditActions'
@@ -104,6 +106,11 @@ const difficultyValueSchema = z.union([
   z.literal(5),
 ])
 
+const pulledKeys = ARCHIMEDES_PULLED_KEYS as unknown as [
+  ArchimedesPulledKey,
+  ...ArchimedesPulledKey[],
+]
+
 const unitModelSchema = z
   .object({
     base: inputsSchema,
@@ -112,8 +119,10 @@ const unitModelSchema = z
     difficulty: z.partialRecord(z.enum(leverKeys), difficultyValueSchema).optional(),
     tornadoPct: z.union([z.literal(5), z.literal(10), z.literal(20)]).optional(),
     throughputSource: z.enum(['hours', 'demand']).optional(),
+    pulledKeys: z.array(z.enum(pulledKeys)).optional(),
   })
   .strict()
+  .transform(({ pulledKeys: _clientOwned, ...model }) => model)
 
 const projectionMonthsSchema = z.union([z.literal(12), z.literal(24), z.literal(36), z.literal(60)])
 

@@ -1,6 +1,7 @@
 import { render, screen, within } from '@testing-library/react'
 import { DEFINITIONS, KPI_HISTORY_GROUPS } from '@quiver/definitions'
 import { describe, expect, it } from 'vitest'
+import { formatKpiValue } from '@/routes/kpi-history/formatKpi'
 import { KpiHistoryTable, type KpiHistorySection } from '@/routes/kpi-history/KpiHistoryTable'
 
 function section(
@@ -122,21 +123,24 @@ describe('KPI history table', () => {
       const unit = DEFINITIONS.find((entry) => entry.id === group.id)?.unit ?? 'none'
       if (!seen.has(unit)) seen.set(unit, group.id)
     }
-    const sample: Record<string, { value: number; text: string }> = {
-      cents: { value: 2501, text: '$25.01' },
-      dollars: { value: 26, text: '$26.00' },
-      percent: { value: 50, text: '50.0%' },
-      hours: { value: 2, text: '2.0 h' },
-      minutes: { value: 90, text: '90 min' },
-      days: { value: 1.5, text: '1.5 d' },
-      count: { value: 1200, text: '1,200' },
-      none: { value: 1.5, text: '1.5' },
+    const sample: Record<string, number> = {
+      cents: 2501,
+      dollars: 26,
+      percent: 50,
+      hours: 2,
+      minutes: 90,
+      days: 1.5,
+      count: 1200,
+      none: 1.5,
     }
     const sections = [...seen.entries()].map(([unit, id]) => {
-      const chosen = sample[unit]
-      expect(chosen, unit).toBeDefined()
-      return section(id, [{ value: chosen.value }])
+      const value = sample[unit]
+      expect(value, unit).toBeDefined()
+      return section(id, [{ value: value ?? 0 }])
     })
+    const rendered = new Map(
+      [...seen.entries()].map(([unit, id]) => [unit, formatKpiValue(id, sample[unit] ?? 0)]),
+    )
     if (!sections.some((row) => row.kpiId === 'vcp.active-database')) {
       sections.push(section('vcp.active-database', [{ value: 2 }]))
     }
@@ -147,8 +151,9 @@ describe('KPI history table', () => {
         notes={{ 'vcp.active-database': 'sum_of_locations' }}
       />,
     )
-    for (const [unit] of seen) {
-      expect(screen.getByText(sample[unit].text)).toBeInTheDocument()
+    expect(formatKpiValue('vcp.existing-seen-rate', 1.5)).toBe('1.50x')
+    for (const [unit, text] of rendered) {
+      expect(screen.getByText(text), unit).toBeInTheDocument()
     }
     expect(
       screen.getByText('Sum of locations; a patient seen at two locations counts at each.'),

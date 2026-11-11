@@ -1,6 +1,8 @@
 import type { VcpPlannerActualsResponse } from '@quiver/types'
-import { DEFAULT_INPUTS } from '../archimedes/defaults'
-import { hydrateArchimedesFromPlannerActuals } from '../archimedes/hydrateFromPlannerActuals'
+import {
+  existingSeenRateCountPath,
+  repurchaseRateMonthlyPercent,
+} from '../archimedes/hydrateFromPlannerActuals'
 import { assemblePlannerActuals } from '../vcp/vcpPlannerAssemble'
 import type { TrailingMonthWindow } from '../vcp/vcpTrailingWindow'
 import type { MonthlyKpiPrimitives } from '../../entities/RptOrgLocationMonthlyKpiSnapshot'
@@ -16,8 +18,6 @@ export type KpiHistoryCell = {
   value: number | null
   nullReason?: KpiNullReason
 }
-
-const HISTORY_MONTHS = 1
 
 function blank(reason: KpiNullReason): KpiHistoryCell {
   return { value: null, nullReason: reason }
@@ -45,8 +45,15 @@ function oneMonthWindow(year: number, month: number): TrailingMonthWindow {
   }
 }
 
+function hasPatientSource(actuals: VcpPlannerActualsResponse): boolean {
+  const active = actuals.activeDatabaseCountActual ?? 0
+  const privateCount = actuals.newPatientPrivateCountActual ?? 0
+  const tpaCount = actuals.newPatientTpaCountActual ?? 0
+  return active > 0 || privateCount > 0 || tpaCount > 0
+}
+
 function fromActuals(actuals: VcpPlannerActualsResponse): Record<string, number | null> {
-  const hydrated = hydrateArchimedesFromPlannerActuals(actuals, DEFAULT_INPUTS, HISTORY_MONTHS)
+  const bookedNew = hasPatientSource(actuals)
   return {
     'vcp.revenue-cents': actuals.revenueCents,
     'vcp.ha-units': actuals.totalUnitCountActual,
@@ -70,28 +77,28 @@ function fromActuals(actuals: VcpPlannerActualsResponse): Record<string, number 
     'vcp.test-appt-kept': actuals.testApptKeptCountActual,
     'vcp.test-appt-no-show': actuals.testApptNoShowCountActual,
     'vcp.test-appt-canceled': actuals.testApptCanceledCountActual,
+    'vcp.test-appt-no-show-rate': actuals.testApptNoShowRateActual,
+    'vcp.test-appt-cancel-rate': actuals.testApptCancelRateActual,
     'vcp.opportunistic-opps': actuals.opportunisticOppCountActual,
     'vcp.opportunistic-closed': actuals.opportunisticOppClosedCountActual,
+    'vcp.opportunistic-close-rate': actuals.opportunisticCloseRateActual,
     'vcp.opportunistic-share': actuals.opportunisticOppSharePercentActual,
     'vcp.close-rate': actuals.closeRateActual,
     'vcp.new-patients': actuals.facts.newPatientCount,
     'vcp.new-patient-tpa': actuals.newPatientTpaCountActual,
     'vcp.new-patient-private': actuals.newPatientPrivateCountActual,
-    'vcp.new-patient-channel-series':
-      (actuals.newPatientChannelMonthlySeries?.[0]?.privateCount ?? 0) +
-      (actuals.newPatientChannelMonthlySeries?.[0]?.tpaCount ?? 0),
     'vcp.booked-tpa-sold-private': actuals.bookedTpaSoldPrivateCountActual,
     'vcp.booked-private-sold-tpa': actuals.bookedPrivateSoldTpaCountActual,
     'vcp.tpa-fit-rate': actuals.tpaCloseRateActual,
     'vcp.repurchase-opportunity': actuals.facts.repurchaseOppCount,
     'vcp.repurchase-rate': actuals.repurchaseRateActual,
-    'vcp.repurchase-rate-monthly': hydrated.inputs.repurchaseRate ?? null,
+    'vcp.repurchase-rate-monthly': repurchaseRateMonthlyPercent(actuals),
     'vcp.tested-not-sold-count': actuals.patientTestedNotSoldCountActual,
-    'vcp.avail-new': hydrated.inputs.availNew ?? null,
-    'vcp.tpa-new': hydrated.inputs.tpaNew ?? null,
+    'vcp.avail-new': bookedNew ? actuals.newPatientPrivateCountActual : null,
+    'vcp.tpa-new': bookedNew ? actuals.newPatientTpaCountActual : null,
     'vcp.minutes-existing': actuals.minutesSpentExistingActual,
     'vcp.existing-patients-seen': actuals.existingPatientsSeenActual,
-    'vcp.existing-seen-rate': hydrated.inputs.existingSeenRate ?? null,
+    'vcp.existing-seen-rate': existingSeenRateCountPath(actuals, 1),
     'vcp.minutes-new-helped': actuals.minutesSpentNewHelpedActual,
     'vcp.minutes-new-not-helped': actuals.minutesSpentNewNotHelpedActual,
     'vcp.minutes-tpa-helped': actuals.minutesSpentTpaHelpedActual,

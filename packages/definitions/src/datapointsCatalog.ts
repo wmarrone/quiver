@@ -12,6 +12,24 @@ import {
   pendingLanguage,
 } from './clocks.js'
 import { entry } from './schema.js'
+import {
+  APPOINTMENT_GRAIN,
+  COUNTS_APPOINTMENTS,
+  COUNTS_ON_DELIVERY,
+  INCLUDES_CANCELED_AND_BOOKED,
+  KEPT_TESTING_REACHED,
+  NOT_FOLDED_INTO_COLLECTED,
+  PROVIDER_HOURS_AVAILABLE,
+  PROVIDER_HOURS_USED,
+  REPURCHASE_NOT_A_PRIOR_PURCHASE,
+  REPURCHASE_REQUIRES_PRIOR_PURCHASE,
+  REPURCHASE_RETURN_KEEPS_COHORT,
+  REPURCHASE_RETURNED_ONLY_PURCHASE,
+  REPURCHASE_WINDOW_COUNT,
+  RETURN_MONTH,
+  SCHEDULED_TESTING_IN_WINDOW,
+  UNDELIVERED_AID_NOT_A_UNIT,
+} from './sharedSentences.js'
 
 export const DATAPOINTS = [
   entry({
@@ -38,7 +56,7 @@ export const DATAPOINTS = [
     axis: 'booked',
     plainLanguage:
       'A new patient is a person whose first qualifying hearing test at the practice falls in the window.',
-    inputs: ['datapoint.qualifying-hearing-test', 'rule.new-patient-membership'],
+    inputs: ['datapoint.qualifying-hearing-test'],
     fields: [],
     dependents: [],
     bucketDate: VISIT_DATE,
@@ -52,8 +70,7 @@ export const DATAPOINTS = [
     label: 'Repurchase opportunity',
     unit: 'count',
     axis: 'none',
-    plainLanguage:
-      'Count of patients in the repurchase cohort across months in the selected window. Repurchase requires a prior hearing test at the practice and a most recent prior hearing-aid purchase at least four years before the month’s test. A hearing-aid line returned before the test day is not a prior purchase. A return after the test day does not change that month’s cohort. A patient whose only prior purchase was returned has a prior test, so they are not a new patient, and they are not a repurchase opportunity either.',
+    plainLanguage: `${REPURCHASE_WINDOW_COUNT} ${REPURCHASE_REQUIRES_PRIOR_PURCHASE} ${REPURCHASE_NOT_A_PRIOR_PURCHASE} ${REPURCHASE_RETURN_KEEPS_COHORT} ${REPURCHASE_RETURNED_ONLY_PURCHASE}`,
     inputs: ['rule.repurchase-opportunity'],
     fields: [],
     dependents: [],
@@ -68,8 +85,7 @@ export const DATAPOINTS = [
     label: 'Scheduled testing appointment',
     unit: 'count',
     axis: 'none',
-    plainLanguage:
-      'Mapped testing appointments in the window (appointment grain). Includes canceled and still-booked visits. Counts appointments, not distinct patients.',
+    plainLanguage: `${SCHEDULED_TESTING_IN_WINDOW} ${INCLUDES_CANCELED_AND_BOOKED} ${COUNTS_APPOINTMENTS}`,
     inputs: ['rule.testing-appointment'],
     fields: [],
     dependents: [],
@@ -84,8 +100,7 @@ export const DATAPOINTS = [
     label: 'Kept testing appointment',
     unit: 'count',
     axis: 'none',
-    plainLanguage:
-      'Mapped testing appointments that reached arrived, ready, or completed status. Appointment grain.',
+    plainLanguage: `${KEPT_TESTING_REACHED} ${APPOINTMENT_GRAIN}`,
     inputs: ['rule.testing-appointment', 'rule.kept-visit-statuses'],
     fields: [],
     dependents: [],
@@ -100,8 +115,7 @@ export const DATAPOINTS = [
     label: 'Hearing-aid sale',
     unit: 'count',
     axis: 'billed',
-    plainLanguage:
-      'A hearing-aid sale is an active hearing-aid line on a countable invoice inside the new-patient sale window. The sale counts on the service date, the day the patient decided to buy, even when the aids are delivered later. Revenue, units, and average transaction price count on delivery instead. A sale stays a sale in its test month. A later return posts a close reversal in the month of the return.',
+    plainLanguage: `A hearing-aid sale is an active hearing-aid line on a countable invoice inside the new-patient sale window. The sale counts on the service date, the day the patient decided to buy, even when the aids are delivered later. ${COUNTS_ON_DELIVERY} A sale stays a sale in its test month. A later return posts a close reversal in the month of the return.`,
     inputs: [
       'rule.hearing-aid-line',
       'rule.countable-invoice',
@@ -121,8 +135,7 @@ export const DATAPOINTS = [
     label: 'Close reversal',
     unit: 'count',
     axis: 'none',
-    plainLanguage:
-      'A close reversal posts when a patient returns every hearing-aid line that made them a close. It counts one patient, in the calendar month of the return date that completes it, at the same location as the close. A partial return does not reverse the close while at least one hearing-aid line from the window is not returned. An exchange does not reverse the close when the replacement’s service date is inside the sale window. An exchange after day 89 does. For a new-patient close, the reversal subtracts one close and adds one tested-not-sold in that month. Over a window that holds both months, closes plus tested-not-sold still equal new patients. A repurchase reversal subtracts from the repurchase count in that month and does not add to tested-not-sold. Returns count in the month they post, so one month does not tie to its own new patients, and a short window can go below zero.',
+    plainLanguage: `A close reversal posts when a patient returns every hearing-aid line that made them a close. It counts one patient, in the calendar month of the return date that completes it, at the same location as the close. A partial return does not reverse the close while at least one hearing-aid line from the window is not returned. An exchange does not reverse the close when the replacement\u2019s service date is inside the sale window. An exchange after day 89 does. For a new-patient close, the reversal subtracts one close and adds one tested-not-sold in that month. Over a window that holds both months, closes plus tested-not-sold still equal new patients. A repurchase reversal subtracts from the repurchase count in that month and does not add to tested-not-sold. ${RETURN_MONTH}`,
     inputs: ['datapoint.haid-sale', 'rule.new-patient-sale-window'],
     fields: [],
     dependents: [],
@@ -138,7 +151,7 @@ export const DATAPOINTS = [
     unit: 'cents',
     axis: 'billed',
     plainLanguage:
-      'Invoiced revenue is the sum of active line amounts on countable invoices, on the invoice service date. The amount is the billed line total, gross, including tax. Deactivated lines are omitted. Planner revenue uses delivered revenue instead.',
+      'Invoiced revenue is the sum of active line amounts on countable invoices, on the invoice service date. The amount is the billed line total before tax. Deactivated lines are omitted. Planner revenue uses delivered revenue instead.',
     inputs: ['rule.countable-invoice', 'rule.active-line'],
     fields: [],
     dependents: [],
@@ -170,8 +183,7 @@ export const DATAPOINTS = [
     label: 'Delivered hearing aid',
     unit: 'count',
     axis: 'billed',
-    plainLanguage:
-      'A delivered hearing aid is an active hearing-aid line on a countable invoice. Its quantity counts on its delivery date. An undelivered aid is not a unit yet. A returned aid subtracts its quantity on the return date. An exchange counts as a return plus a new delivery.',
+    plainLanguage: `A delivered hearing aid is an active hearing-aid line on a countable invoice. Its quantity counts on its delivery date. ${UNDELIVERED_AID_NOT_A_UNIT} A returned aid subtracts its quantity on the return date. An exchange counts as a return plus a new delivery.`,
     inputs: ['rule.hearing-aid-line', 'rule.countable-invoice', 'rule.active-line'],
     fields: [],
     dependents: [],
@@ -202,8 +214,7 @@ export const DATAPOINTS = [
     label: 'Adjustment',
     unit: 'cents',
     axis: 'none',
-    plainLanguage:
-      'Adjustments are write-offs and similar amounts posted in the month. They are not folded into collected.',
+    plainLanguage: `Adjustments are write-offs and similar amounts posted in the month. ${NOT_FOLDED_INTO_COLLECTED}`,
     inputs: [],
     fields: [],
     dependents: [],
@@ -283,7 +294,7 @@ export const DATAPOINTS = [
     label: 'Provider hours available',
     unit: 'hours',
     axis: 'none',
-    plainLanguage: 'Provider hours available for patient care each month.',
+    plainLanguage: PROVIDER_HOURS_AVAILABLE,
     inputs: [],
     fields: [],
     dependents: [],
@@ -298,7 +309,7 @@ export const DATAPOINTS = [
     label: 'Provider hours used',
     unit: 'hours',
     axis: 'none',
-    plainLanguage: 'Provider hours currently used for patient care each month.',
+    plainLanguage: PROVIDER_HOURS_USED,
     inputs: [],
     fields: [],
     dependents: [],

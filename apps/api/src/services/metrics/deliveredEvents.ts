@@ -2,7 +2,9 @@ import type { DataSource } from 'typeorm'
 import {
   activeLineSql,
   countableInvoiceSql,
+  deliveredUnverifiedBranchSql,
   haidLineSql,
+  netLineCentsSql,
   priceConcessionTypeSql,
   unitEligibleHaidLineSql,
 } from '@quiver/definitions'
@@ -31,6 +33,7 @@ export type DeliveredMonthRow = {
   tpaNetCents: number
   units: number
   tpaUnits: number
+  unverifiedCents: number
 }
 
 export type PlannerWindowParams = {
@@ -49,6 +52,7 @@ type MonthRaw = {
   tpaNetCents: string | number | null
   units: string | number | null
   tpaUnits: string | number | null
+  unverifiedCents: string | number | null
 }
 
 function monthKey(row: DeliveredMonthRow): string {
@@ -67,6 +71,7 @@ function addRows(target: Map<string, DeliveredMonthRow>, rows: DeliveredMonthRow
     existing.tpaNetCents += row.tpaNetCents
     existing.units += row.units
     existing.tpaUnits += row.tpaUnits
+    existing.unverifiedCents += row.unverifiedCents
   }
 }
 
@@ -93,6 +98,10 @@ async function queryEventMonths(
     .addSelect(`COALESCE(SUM(CASE WHEN ${managed} THEN ${cents} ELSE 0 END), 0)`, 'tpaNetCents')
     .addSelect(`COALESCE(SUM(${units}), 0)`, 'units')
     .addSelect(`COALESCE(SUM(CASE WHEN ${managed} THEN ${units} ELSE 0 END), 0)`, 'tpaUnits')
+    .addSelect(
+      `COALESCE(SUM(CASE WHEN ${deliveredUnverifiedBranchSql()} THEN ${cents} ELSE 0 END), 0)`,
+      'unverifiedCents',
+    )
     .andWhere('invoice.org_id IN (:...orgIds)', { orgIds: [...params.orgIds] })
     .andWhere(where, { winStart: params.window.startInclusive, winEnd: params.window.endExclusive })
     .groupBy(`YEAR(${dateExpr})`)
@@ -115,6 +124,7 @@ async function queryEventMonths(
         tpaNetCents: Number(row.tpaNetCents) || 0,
         units: Number(row.units) || 0,
         tpaUnits: Number(row.tpaUnits) || 0,
+        unverifiedCents: Number(row.unverifiedCents) || 0,
       },
     ]
   })
@@ -175,7 +185,7 @@ export async function queryAtpSharesByLocation(
           AND ${unit}
       ) AS haidQty,
       (
-        SELECT COALESCE(SUM(line2.total_amount_cents - COALESCE(line2.line_tax_cents, 0)), 0)
+        SELECT COALESCE(SUM(${netLineCentsSql({ line: 'line2' })}), 0)
         FROM cdr_line_item line2
         WHERE line2.invoice_id = invoice.id
           AND line2.org_id = invoice.org_id

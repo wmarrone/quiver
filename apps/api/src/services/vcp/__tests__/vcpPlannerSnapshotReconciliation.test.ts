@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 vi.mock('../../metrics/priceConcessionTypes', () => ({
   priceConcessionAdjustmentTypes: () => ['courtesy'],
 }))
+import { DEFINITION_VERSION } from '@quiver/definitions'
 import type { VcpActualsHorizon, VcpPlannerActualsResponse } from '@quiver/types'
 import { UNATTRIBUTED_LOCATION_ID } from '../vcpAttributedLocation'
 import { VcpPlannerActualsService } from '../vcpPlannerActualsService'
@@ -910,6 +911,16 @@ describe('VCP planner snapshot ↔ live reconciliation', () => {
       const snapshot = await snapshotActuals(horizon)
       expect(snapshot).not.toBeNull()
       expect(snapshot).toEqual(live)
+      for (const key of [
+        'repurchasedCountActual',
+        'opportunisticCloseRateActual',
+        'testApptNoShowRateActual',
+        'testApptCancelRateActual',
+      ] as const) {
+        expect(live).toHaveProperty(key)
+        expect(snapshot).toHaveProperty(key)
+        expect(snapshot![key]).toEqual(live[key])
+      }
       // Pair (+2) and the March return (−1). Fit fee includes the no-line split and the line concession.
       expect(live.totalUnitCountActual).toBe(1)
       expect(live.tpaFitFeeActual).toBe(1542)
@@ -1114,7 +1125,7 @@ describe('VCP planner snapshot ↔ live reconciliation', () => {
       horizon: 'T3',
       primitives: practiceRow!.primitives,
       computationVersion: PLANNER_SNAPSHOT_COMPUTATION_VERSION,
-      definitionVersion: 2,
+      definitionVersion: DEFINITION_VERSION,
       computedAt: asOf,
       createdAt: asOf,
       updatedAt: asOf,

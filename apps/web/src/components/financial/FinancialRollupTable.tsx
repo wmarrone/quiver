@@ -214,7 +214,7 @@ export function FinancialRollupTable({
                 <Tooltip>
                   <TooltipTrigger asChild>
                     <span className="cursor-help border-b border-dotted border-current">
-                      Net delivered
+                      Delivered, after adjustments
                     </span>
                   </TooltipTrigger>
                   <TooltipContent className="max-w-xs">{NET_DELIVERED_HELP}</TooltipContent>

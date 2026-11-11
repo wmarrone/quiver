@@ -120,15 +120,15 @@ flowchart LR
   - **`adjustmentBucketSql(adj, map)`** is a `CASE` that returns the role, or `other` for an unmapped, null or blank type.
 - **Catalog text (R6).**
   - Rewrite:
-    - the seven net KPIs (`vcp.revenue-cents`, `vcp.revenue-dollars`, `vcp.revenue-per-hour`, `vcp.atp`, `vcp.private-atp`, `vcp.tpa-fit-fee`, `vcp.tpa-add-on`);
-    - `datapoint.price-concession`, `rule.price-concession-types` and `financial.net-delivered` (BH117R4-3);
+    - the six net KPIs (`vcp.revenue-cents`, `vcp.revenue-per-hour`, `vcp.atp`, `vcp.private-atp`, `vcp.tpa-fit-fee`, `vcp.tpa-add-on`);
+    - `datapoint.price-concession` and `rule.price-concession-types`;
     - `datapoint.adjustment` and `financial.adjustments` (F8 text only).
-  - Drop `pendingLanguage` from all ten pinned entries.
+  - Drop `pendingLanguage` from all nine pinned entries. QVR-160 already rewrote `financial.net-delivered`.
 - **Netted-adjustment datapoint (P117-B4).** Add a new datapoint, for example `datapoint.netted-adjustment`, for the R5 population: "live sale-attached adjustments on a countable invoice with an active line, invoice location."
-  - The seven net KPIs take it as an input, together with `datapoint.price-concession`.
+  - The six net KPIs take it as an input, together with `datapoint.price-concession`.
   - "They must not list `datapoint.adjustment` as an input; that entry stays the Financial ledger only (invoice-less rows, adjustment location, `LOCATION_AS_OF`)."
   - This corrects Bob's R3 F8.
-- Bump `DEFINITION_VERSION` from 2 to 3 and run `write-definition-hashes.ts`.
+- Versions are already at the QVR-160 target (`DEFINITION_VERSION` 3). Regenerate the hash baseline only.
 - Add `rule.price-concession-types` to `FLAGGED_SCOPE_TESTS`, with `priceConcessions.test.ts` as its scope test.
 - **Tests at `fc8cc31c`** (AC-3, AC-6):
   - In `catalog.test.ts`:
@@ -180,11 +180,11 @@ flowchart LR
 - They also go through `SCALAR_KEYS` and `emptyMonthlyKpiPrimitives`, both in `poolMonthlyKpiPrimitives.ts`.
 - They also go through `monthlyPrimitivesFromPlanner` and `plannerPrimitivesFromMonthly`.
 
-**Versions.** Bump `PLANNER_SNAPSHOT_COMPUTATION_VERSION` from 3 to 4 and `KPI_HISTORY_COMPUTATION_VERSION` from 1 to 2. The `DEFINITION_VERSION` bump covers the text change, not the new primitive shape (F10).
+**Versions.** `PLANNER_SNAPSHOT_COMPUTATION_VERSION` is already 4 and `KPI_HISTORY_COMPUTATION_VERSION` is already 2 from QVR-160. Regenerate the baseline only. The text change does not need another `DEFINITION_VERSION` bump (F10). Bump `PLAN_HYDRATION_VERSION` from 1 to 2, because this card changes the net ATP and fee actuals that hydration reads. That second one-time re-hydrate is already allowed by `ONE_TIME_REHYDRATE_VERSIONS`.
 
 ## 3. Mapping storage and API (R1, R2, R4, AC-1, AC-2, AC-8)
 
-**Migration.** Take the next number after the PR 70 head (`1745645100124`; see the merge-time note in section 7). It creates two tables, both in `utf8mb4_unicode_ci`, with the `org` foreign key `ON DELETE RESTRICT`:
+**Migration.** Number this card's migrations after QVR-160's `1745645100125-VcpPlanFrozenMonthActiveAddr`. It creates two tables, both in `utf8mb4_unicode_ci`, with the `org` foreign key `ON DELETE RESTRICT`:
 - `cdr_adjustment_type_mapping`, with `UNIQUE (org_id, adjustment_type)` and a unique `slug`;
 - `cdr_concession_mapping_revision`, with `org_id` as the primary key, `current_revision`, `recomputed_revision`, `recomputing_revision` and `updated_at`.
 
@@ -442,7 +442,7 @@ For `vcp.precompute` only, `insertScheduledWork` instead runs these steps on one
 - an unmapped type and a typeless row, both in Other.
 
 The remaining cases:
-- **Revenue identity.** The four revenue buckets sum to gross minus net for `vcp.revenue-cents`. `vcp.revenue-dollars` reuses those buckets, and the identity is **checked in cents before rounding** to whole dollars (F18). Revenue per hour reuses the revenue-cents buckets.
+- **Revenue identity.** The four revenue buckets sum to gross minus net for `vcp.revenue-cents`. The identity is **checked in cents** (F18). Revenue per hour reuses the revenue-cents buckets.
 - **F17.** Average and fee buckets equal the adjustment cents that figure's numerator nets on the remaining pool. They are not asserted equal to gross minus net. One case posts an adjustment outside the fee window, and one uses a no-line fee adjustment with its allocated share.
 - **AC-10 drop.** An adjustment on an invoice or fee line dropped by AC-10 is absent from that figure's breakdown, and still present in the revenue breakdown.
 - **F15.** A line-linked adjustment on a deactivated line still reduces revenue and ATP when the invoice has another active line, and does not reduce TPA fees.

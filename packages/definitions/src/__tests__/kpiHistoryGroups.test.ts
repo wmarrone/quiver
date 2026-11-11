@@ -13,38 +13,36 @@ describe('kpi history groups', () => {
       expect(kpiIds, `${id} must be a real catalog KPI`).toContain(id)
       expect(grouped).not.toContain(id)
     }
-    expect(grouped).toHaveLength(56)
-    expect(new Set(grouped).size).toBe(56)
+    expect(grouped).toHaveLength(58)
+    expect(new Set(grouped).size).toBe(58)
     expect([...grouped].sort()).toEqual(kpiIds.filter((id) => !omitted.includes(id)).sort())
   })
 
-  it('leaves Revenue (dollars) off the history page because Revenue already covers it', () => {
-    expect(kpiHistoryGroup('vcp.revenue-dollars')).toBeUndefined()
+  it('keeps the omission list, currently empty', () => {
+    expect(KPI_HISTORY_OMITTED).toEqual({})
     expect(kpiHistoryGroup('vcp.revenue-cents')).toBeDefined()
-    expect(KPI_HISTORY_OMITTED['vcp.revenue-dollars']).toMatch(/Revenue/)
   })
 
   it('splits leading and lagging at the catalog counts', () => {
     const leading = KPI_HISTORY_GROUPS.filter((row) => row.kpiClass === 'leading')
     const lagging = KPI_HISTORY_GROUPS.filter((row) => row.kpiClass === 'lagging')
-    expect(leading).toHaveLength(37)
-    expect(lagging).toHaveLength(19)
+    expect(leading).toHaveLength(38)
+    expect(lagging).toHaveLength(20)
   })
 
   it('uses eight domains and a machine pooling kind', () => {
     const domains = new Set(KPI_HISTORY_GROUPS.map((row) => row.domain))
     expect(domains.size).toBe(8)
     for (const row of KPI_HISTORY_GROUPS) {
-      expect(['sum', 'ratio', 'residual', 'liveQueue', 'practiceDistinct']).toContain(
-        row.poolingRule.kind,
-      )
+      expect(['sum', 'ratio', 'liveQueue', 'practiceDistinct']).toContain(row.poolingRule.kind)
       expect(row.poolingRule.notes.length).toBeGreaterThan(0)
     }
   })
 
   it('pins the pooling kinds the evaluator branches on', () => {
     expect(kpiHistoryGroup('vcp.active-database')?.poolingRule.kind).toBe('practiceDistinct')
-    expect(kpiHistoryGroup('vcp.existing-seen-rate')?.poolingRule.kind).toBe('residual')
+    expect(kpiHistoryGroup('vcp.existing-seen-rate')?.poolingRule.kind).toBe('ratio')
+    expect(kpiHistoryGroup('vcp.existing-seen-rate')?.poolingRule.notes).toMatch(/pooled counts/)
     expect(kpiHistoryGroup('financial.billing-queue')?.poolingRule.kind).toBe('liveQueue')
     expect(kpiHistoryGroup('vcp.decline-rate')?.lowerIsBetter).toBe(true)
     expect(kpiHistoryGroup('vcp.minutes-existing')?.lowerIsBetter).toBe(true)

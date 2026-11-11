@@ -2,13 +2,11 @@ import type { DataSource } from 'typeorm'
 import { parseCentsStrict } from '../financial/financialCents'
 import { queryAdjustmentLocationInstants } from '../metrics/adjustmentsByLocationInstant'
 import { queryCollectedFamilyInstants } from '../metrics/collectedByLocationInstant'
-import { queryDeliveredUnverifiedByLocation } from '../metrics/deliveredUnverifiedByLocation'
 import type { LocationInstantWindow } from '../metrics/invoicedByLocationDay'
 import { queryInvoicedLocationInstants } from '../metrics/invoicedByLocationDay'
 
 export type KpiMonthMoney = {
   invoicedCents: number
-  deliveredUnverifiedCents: number
   collectedCents: number
   adjustmentCents: number
   draftPaymentCents: number
@@ -18,7 +16,6 @@ export type KpiMonthMoney = {
 function emptyMoney(): KpiMonthMoney {
   return {
     invoicedCents: 0,
-    deliveredUnverifiedCents: 0,
     collectedCents: 0,
     adjustmentCents: 0,
     draftPaymentCents: 0,
@@ -60,8 +57,8 @@ function monthWindow(
 }
 
 /**
- * Month totals for the six financial primitives besides delivered cents.
- * Delivered stays on `queryDeliveredByLocationMonth`.
+ * Month totals for the financial primitives besides delivered cents.
+ * Delivered and its unverified part stay on `queryDeliveredByLocationMonth`.
  */
 export async function queryKpiHistoryMonthMoney(
   dataSource: DataSource,
@@ -71,7 +68,7 @@ export async function queryKpiHistoryMonthMoney(
   if (input.locationIds.length === 0) return into
   const orgIds = [input.orgId]
   const locationIds = [...input.locationIds]
-  const [invoiced, collected, adjustments, unverified] = await Promise.all([
+  const [invoiced, collected, adjustments] = await Promise.all([
     queryInvoicedLocationInstants(dataSource, {
       orgIds,
       locationIds,
@@ -87,12 +84,6 @@ export async function queryKpiHistoryMonthMoney(
       locationIds,
       window: monthWindow('adj.adjusted_at', 'adj', input.start, input.end),
     }),
-    queryDeliveredUnverifiedByLocation(dataSource, {
-      orgId: input.orgId,
-      start: input.start,
-      end: input.end,
-      locationIds,
-    }),
   ])
   for (const row of invoiced) {
     add(into, locationIdOf(row.locationId), 'invoicedCents', strictCents(row.cents))
@@ -105,9 +96,6 @@ export async function queryKpiHistoryMonthMoney(
   }
   for (const row of adjustments) {
     add(into, locationIdOf(row.locationId), 'adjustmentCents', strictCents(row.cents))
-  }
-  for (const row of unverified) {
-    add(into, locationIdOf(row.locationId), 'deliveredUnverifiedCents', strictCents(row.cents))
   }
   return into
 }

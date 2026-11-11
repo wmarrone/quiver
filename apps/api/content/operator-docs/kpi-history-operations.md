@@ -12,7 +12,7 @@ An operating unit appears only when that practice has an open location in the un
 
 ## What is not listed
 
-Revenue (dollars) has no card here. It is Revenue rounded to whole dollars, so the Revenue card already shows the same figure with cents. Its definition is still in Metric definitions.
+Revenue is one card, in cents. There is no separate whole-dollar revenue card.
 
 ## Blank cells
 

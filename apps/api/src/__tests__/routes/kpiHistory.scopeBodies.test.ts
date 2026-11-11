@@ -3,6 +3,7 @@ import { join } from 'node:path'
 import express from 'express'
 import request from 'supertest'
 import type { DataSource } from 'typeorm'
+import { REMOVED_DEFINITION_IDS } from '@quiver/definitions'
 import { ORG_TYPE_BY_KEY, PLATFORM_ORG_TYPE_CODE } from '@quiver/types'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { createVcpRouter } from '../../routes/vcp'
@@ -59,6 +60,18 @@ describe('KPI history not-found bodies', () => {
       tree: { orgIds: [1], parentByPracticeId: new Map() },
     })
     mockRead.mockResolvedValue({ months: [], scope: { values: {}, yoy: {} } })
+  })
+
+  it('returns 400 for a removed kpiId and does not read history', async () => {
+    for (const removed of REMOVED_DEFINITION_IDS) {
+      mockRead.mockClear()
+      const res = await request(appFor({ userId: 1, orgId: 1 })).get(
+        `/api/vcp/kpi-history?kpiId=${encodeURIComponent(removed.id)}`,
+      )
+      expect(res.status).toBe(400)
+      expect(res.body.title).toBe('Unknown kpiId')
+      expect(mockRead).not.toHaveBeenCalled()
+    }
   })
 
   it('uses one not-found body for a missing portfolio, an unknown slug, and zero reach', async () => {

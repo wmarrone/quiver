@@ -117,7 +117,7 @@ export function ruleComputation(): unknown {
  */
 export function flaggedRelatedComputation(id: string): unknown {
   switch (id) {
-    case 'rule.excluded-invoice-statuses':
+    case 'rule.countable-invoice':
       return {
         statuses: [...EXCLUDED_INVOICE_STATUSES],
         sql: countableInvoiceSql('invoice'),

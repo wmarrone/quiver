@@ -72,9 +72,9 @@ The planner splits private pay and TPA two ways, and each figure says which one 
 - **Booked channel** is the payer channel on the patient's first testing appointment type. An unmapped type, or a test recorded only from an audiogram, counts as private. New-patient demand, new buyers, and the TPA fit rate use the booked channel.
 - **Billed channel** is managed care on the sale: a sale is TPA when the invoice or one of its payments carries a managed-care plan. A payment that posts later with a managed-care plan moves the sale to TPA, so a closed month's channel split can change. Revenue, ATP, and HA units use the billed channel.
 - The two can disagree for the same patient. The actuals panel shows those patients as "Booked private → sold TPA" and "Booked TPA → sold private".
-- When a planner window has no booked-channel counts, the new-patient demand split falls back to the billed hearing-aid unit mix, counted in the month the aids were delivered. That fallback mixes booked and billed channels, and it splits this month's tests by this month's deliveries. Not yet reflected in reported numbers.
+- New-patient demand uses the booked-channel counts only. A window with no booked-channel count does not fall back to the billed hearing-aid unit mix. Zero is a measured count. A missing count stays unset.
 
-**Repurchase rate** appears twice. The actuals figure is a window percent: the share of the window's repurchase opportunities that bought a hearing aid within 90 days, minus close reversals posted in the window. The planner lever is a monthly rate, that window percent divided by the number of months in the window.
+**Repurchase rate** appears twice. The actuals figure is a window percent: the share of the window's repurchase opportunities that bought a hearing aid within 90 days, minus close reversals posted in the window. The planner lever is 100 times those reversal-adjusted closes, divided by the sum of the monthly active-database counts. It is null when that sum is zero.
 
 A hearing-aid line returned before the test day is not a prior purchase. A return after the test day does not change that month's cohort. A patient whose only prior purchase was returned has a prior test, so they are not a new patient, and they are not a repurchase opportunity either. Not yet reflected in reported numbers.
 
@@ -370,21 +370,11 @@ The other scheduled jobs are listed in [Background processes](./background-proce
 
 Every bucket date is a calendar date, not a time of day. The service, delivery, payment, adjustment, and return dates are the dates Suno records, read as UTC calendar dates. The visit date is the Suno appointment day when the nightly file set the appointment time, otherwise the clinic-local day of the appointment time from the live connection. A location with no time zone uses Central.
 
-### Excluded invoice statuses (`rule.excluded-invoice-statuses`)
-
-<!-- definition: rule.excluded-invoice-statuses -->
-
-Draft and canceled invoices are omitted. A null status stays in.
-
-Bucket date: service date (issued_at). Completion clock: America/Chicago completed month. Grain: invoice.
-
-<!-- /definition: rule.excluded-invoice-statuses -->
-
 ### Countable invoice (`rule.countable-invoice`)
 
 <!-- definition: rule.countable-invoice -->
 
-An invoice counts when it is not deactivated and its status is null or neither draft nor canceled.
+An invoice counts when it is not deactivated and its status is null or neither draft nor canceled. Draft and canceled invoices are omitted. A null status stays in.
 
 Bucket date: service date (issued_at). Completion clock: America/Chicago completed month. Grain: invoice.
 
@@ -449,16 +439,6 @@ A patient with a qualifying first hearing test and no hearing-aid sale in the sa
 Bucket date: visit date (visit_anchor_date). Completion clock: America/Chicago completed month. Grain: patient.
 
 <!-- /definition: rule.tested-not-sold -->
-
-### New-patient membership (`rule.new-patient-membership`)
-
-<!-- definition: rule.new-patient-membership -->
-
-For one window, the monthly cohort new-patient count and the close-rate new-patient count are the same count.
-
-Bucket date: visit date (visit_anchor_date). Completion clock: America/Chicago completed month. Grain: patient.
-
-<!-- /definition: rule.new-patient-membership -->
 
 ### Repurchase opportunity (`rule.repurchase-opportunity`)
 
@@ -584,7 +564,7 @@ Bucket date: return date (returned_at). Completion clock: America/Chicago comple
 
 <!-- definition: datapoint.revenue -->
 
-Invoiced revenue is the sum of active line amounts on countable invoices, on the invoice service date. The amount is the billed line total, gross, including tax. Deactivated lines are omitted. Planner revenue uses delivered revenue instead.
+Invoiced revenue is the sum of active line amounts on countable invoices, on the invoice service date. The amount is the billed line total before tax. Deactivated lines are omitted. Planner revenue uses delivered revenue instead.
 
 Bucket date: service date (issued_at). Completion clock: America/Chicago completed month. Grain: line.
 
@@ -680,16 +660,6 @@ Bucket date: delivery date (delivered_at) for a device, the visit date (visit_an
 
 <!-- /definition: vcp.revenue-cents -->
 
-### Revenue (dollars) (`vcp.revenue-dollars`)
-
-<!-- definition: vcp.revenue-dollars -->
-
-Whole USD for the selected window, from delivered revenue before tax, net of price concessions posted in the month. Not yet reflected in reported numbers.
-
-Bucket date: delivery date (delivered_at) for a device, the visit date (visit_anchor_date) for a service on a completed visit, or the service date (issued_at) for a line with no visit. Completion clock: America/Chicago completed month. Grain: line.
-
-<!-- /definition: vcp.revenue-dollars -->
-
 ### Hearing-aid units (`vcp.ha-units`)
 
 <!-- definition: vcp.ha-units -->
@@ -710,7 +680,7 @@ Bucket date: delivery date (delivered_at) of the hearing-aid line. Completion cl
 
 <!-- /definition: vcp.tpa-units -->
 
-### TPA unit mix (`vcp.tpa-unit-percent`)
+### TPA share of units (`vcp.tpa-unit-percent`)
 
 <!-- definition: vcp.tpa-unit-percent -->
 
@@ -720,7 +690,7 @@ Bucket date: delivery date (delivered_at) of the hearing-aid line. Completion cl
 
 <!-- /definition: vcp.tpa-unit-percent -->
 
-### Average transaction price (`vcp.atp`)
+### Average transaction price (all payers) (`vcp.atp`)
 
 <!-- definition: vcp.atp -->
 
@@ -730,11 +700,11 @@ Bucket date: delivery date (delivered_at) of the hearing-aid line. Completion cl
 
 <!-- /definition: vcp.atp -->
 
-### Avg transaction price (`vcp.private-atp`)
+### Average transaction price (private pay) (`vcp.private-atp`)
 
 <!-- definition: vcp.private-atp -->
 
-The same average as average transaction price, for private-pay hearing-aid invoices only. A private-pay invoice has no managed-care plan on the invoice or a payment. In the Planner, this is hydrated from those invoices when available. Not yet reflected in reported numbers.
+The same average as average transaction price, for private-pay hearing-aid invoices only. A private-pay invoice has no managed-care plan on the invoice or a payment. Not yet reflected in reported numbers.
 
 Bucket date: delivery date (delivered_at) of the hearing-aid line. Completion clock: America/Chicago completed month. Grain: line.
 
@@ -774,7 +744,7 @@ Bucket date: visit date (visit_anchor_date). Completion clock: America/Chicago c
 
 <!-- definition: vcp.decline-rate -->
 
-Patients who left the 18-month active set compared with the prior month, divided by that prior month's active database.
+The monthly KPI is the pooled share of patients who left the 18-month active set: the sum of those who left, divided by the sum of the prior month's active database. The Planner lever is that monthly ratio annualized over twelve months.
 
 Bucket date: visit date (visit_anchor_date). Completion clock: America/Chicago completed month. Grain: patient.
 
@@ -900,6 +870,26 @@ Bucket date: visit date (visit_anchor_date). Completion clock: America/Chicago c
 
 <!-- /definition: vcp.test-appt-canceled -->
 
+### Testing no-show rate (`vcp.test-appt-no-show-rate`)
+
+<!-- definition: vcp.test-appt-no-show-rate -->
+
+No-show testing appointments divided by scheduled testing appointments. A lower rate is better. Null when none were scheduled.
+
+Bucket date: visit date (visit_anchor_date). Completion clock: America/Chicago completed month. Grain: appointment.
+
+<!-- /definition: vcp.test-appt-no-show-rate -->
+
+### Testing cancel rate (`vcp.test-appt-cancel-rate`)
+
+<!-- definition: vcp.test-appt-cancel-rate -->
+
+Canceled testing appointments divided by scheduled testing appointments. A lower rate is better. Null when none were scheduled.
+
+Bucket date: visit date (visit_anchor_date). Completion clock: America/Chicago completed month. Grain: appointment.
+
+<!-- /definition: vcp.test-appt-cancel-rate -->
+
 ### Opportunistic opportunities (`vcp.opportunistic-opps`)
 
 <!-- definition: vcp.opportunistic-opps -->
@@ -920,7 +910,17 @@ Bucket date: visit date (visit_anchor_date). Completion clock: America/Chicago c
 
 <!-- /definition: vcp.opportunistic-closed -->
 
-### Opportunistic share (`vcp.opportunistic-share`)
+### Opportunistic close rate (`vcp.opportunistic-close-rate`)
+
+<!-- definition: vcp.opportunistic-close-rate -->
+
+Opportunistic closes after reversals, divided by opportunistic opportunities. Null when there are no opportunities. Returns count in the month they post, so one month does not tie to its own new patients, and a short window can go below zero.
+
+Bucket date: visit date (visit_anchor_date). Completion clock: America/Chicago completed month. Grain: patient.
+
+<!-- /definition: vcp.opportunistic-close-rate -->
+
+### Opportunistic share of completed opportunities (`vcp.opportunistic-share`)
 
 <!-- definition: vcp.opportunistic-share -->
 
@@ -944,7 +944,7 @@ Bucket date: visit date (visit_anchor_date). Completion clock: America/Chicago c
 
 <!-- definition: vcp.new-patients -->
 
-Count of patients whose first-ever hearing test at the practice falls in each month of the selected window. For one window, this count and the close-rate new-patient count are the same count.
+Count of patients whose first-ever hearing test at the practice falls in each month of the selected window. Close rate uses this same count as its denominator. The monthly series is the booked TPA and private split of that count. Unmapped and audiogram-only tests count as private.
 
 Bucket date: visit date (visit_anchor_date). Completion clock: America/Chicago completed month. Grain: patient.
 
@@ -969,16 +969,6 @@ New patients whose first hearing-test appointment type is private-pay or unmappe
 Bucket date: visit date (visit_anchor_date). Completion clock: America/Chicago completed month. Grain: patient.
 
 <!-- /definition: vcp.new-patient-private -->
-
-### New patients by booked channel (`vcp.new-patient-channel-series`)
-
-<!-- definition: vcp.new-patient-channel-series -->
-
-Monthly new patients by booked payer channel: patients whose first-ever hearing test at the practice falls in that month, split by appointment-type mapping (unmapped counts as private).
-
-Bucket date: visit date (visit_anchor_date). Completion clock: America/Chicago completed month. Grain: patient.
-
-<!-- /definition: vcp.new-patient-channel-series -->
 
 ### Booked TPA, sold private (`vcp.booked-tpa-sold-private`)
 
@@ -1034,7 +1024,7 @@ Bucket date: visit date (visit_anchor_date). Completion clock: America/Chicago c
 
 <!-- definition: vcp.repurchase-rate-monthly -->
 
-Share of your existing active database that repurchases each month. In the Planner, this is the measured repurchase rate for the window (share of repurchase opportunities that bought within 90 days, minus close reversals posted in the window) divided by the number of months in the window. Returns count in the month they post, so one month does not tie to its own new patients, and a short window can go below zero.
+Repurchases divided by the sum of the monthly active-database counts. The Planner lever is that value. This is not the repurchase close rate. Returns count in the month they post, so one month does not tie to its own new patients, and a short window can go below zero.
 
 Bucket date: visit date (visit_anchor_date). Completion clock: America/Chicago completed month. Grain: patient.
 
@@ -1054,7 +1044,7 @@ Bucket date: visit date (visit_anchor_date). Completion clock: America/Chicago c
 
 <!-- definition: vcp.avail-new -->
 
-New private-pay patient opportunities each month. In the Planner, new patients are split by booked channel (the payer channel on the appointment type). When booked-channel counts are missing, the split falls back to the billed hearing-aid unit mix, counted in the month the aids were delivered. That fallback mixes booked and billed channels, and it splits this month's tests by this month's deliveries.
+The KPI is the month's booked private-pay new-patient count. The Planner lever is that count divided by the number of months. Unmapped and audiogram-only tests count as private.
 
 Bucket date: visit date (visit_anchor_date). Completion clock: America/Chicago completed month. Grain: patient.
 
@@ -1064,7 +1054,7 @@ Bucket date: visit date (visit_anchor_date). Completion clock: America/Chicago c
 
 <!-- definition: vcp.tpa-new -->
 
-New TPA (insurance-funded) patient opportunities each month. Your TPA share of new patients is calculated from this and your private-pay opportunities. In the Planner, the TPA count uses the booked channel. When booked-channel counts are missing, Archimedes writes this count from the delivered hearing-aid unit mix. TPA patients still take provider time but earn a fitting fee instead of the full transaction price.
+The KPI is the month's booked TPA new-patient count. The Planner lever is that count divided by the number of months. TPA patients still take provider time but earn a fitting fee instead of the full transaction price.
 
 Bucket date: visit date (visit_anchor_date). Completion clock: America/Chicago completed month. Grain: patient.
 
@@ -1094,7 +1084,7 @@ Bucket date: visit date (visit_anchor_date). Completion clock: America/Chicago c
 
 <!-- definition: vcp.existing-seen-rate -->
 
-Share of the active database actually seen for maintenance visits in a year. The Planner prefers a residual solve from measured used hours (after modelled new + repurchase load) so Current Actuals reconcile utilization; falls back to existing patients seen ÷ active database when residual inputs are missing.
+Existing patients seen, annualized as times twelve divided by the number of months, divided by the active database. The Planner may instead solve a residual from measured hours, and it clamps the lever to 0–24. History uses only this count path and does not clamp it.
 
 Bucket date: visit date (visit_anchor_date). Completion clock: America/Chicago completed month. Grain: patient.
 

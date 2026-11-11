@@ -1,5 +1,5 @@
 {
-  "head": "1745645100123",
+  "head": "1745645100125",
   "names": [
     "AddOrgScopedSecretCiphertext1745645100073",
     "AssistantOauthGrant1745645100116",
@@ -134,6 +134,8 @@
     "VcpCivilDateAxis1745645100098",
     "VcpPlan1745645100057",
     "VcpPlanFreeze1745645100101",
+    "VcpPlanFrozenMonthActiveAddr1745645100125",
+    "VcpPlanHydrationVersion1745645100124",
     "VcpPlannerFeature1745645100021",
     "VcpPlannerInvoiceAndVisitIndexes1745645100053",
     "VendorContractAndOpsLicense1745645100047"

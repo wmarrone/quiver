@@ -32,15 +32,15 @@ The reader adds the stored counts, then evaluates every KPI once. Rates are reco
 
 A blank cell says why: the practices in the total are on different versions, the queue KPI is on a completed month, or there is no stored activity. Year over year compares the latest completed month with the same month a year earlier. Percent KPIs use percentage points. Other KPIs use the relative change.
 
-Every catalog KPI is read except Revenue (dollars). That KPI is Revenue divided by 100 and rounded to whole dollars, so the page shows Revenue only. The omission is named in `KPI_HISTORY_OMITTED` in the definitions package, with its reason, and a coverage test fails if any other KPI is missing from the page. The Revenue (dollars) definition is unchanged and still feeds the planner, where revenue per provider hour is computed from it.
+Every catalog KPI is on the page. `KPI_HISTORY_OMITTED` is empty. A coverage test fails if a catalog KPI is missing from the page. Revenue in cents is the revenue row. Revenue per provider hour is computed from those cents.
 
 A KPI whose definition, or an input it is derived from, is still pending shows “Not yet reflected in reported numbers.” The list comes from the definition graph.
 
-Invoiced, collected, adjustments, draft payments, refunds, unverified delivered, and delivered cents are filled from the month queries in the nightly writer.
+Invoiced, collected, adjustments, draft payments, refunds, and delivered cents are filled from the month queries in the nightly writer. Unverified delivered cents are the unverified part of the same delivered query, on both the delivery pass and the return pass.
 
 ## Cost notes
 
-The earliest-activity read and the unverified-delivered read live in the metrics service. Each invoice join filters `org_id` on the line and on the invoice.
+The earliest-activity read lives in the metrics service. Each invoice join filters `org_id` on the line and on the invoice. Unverified delivered cents are summed inside the delivered-event query, not by a second read.
 
 The activity tables already have an organization-and-date index: `IX_cdr_visit_org_anchor_date_active` on `cdr_visit` (`org_id`, `visit_anchor_date`, `deactivated_at`), `IX_cdr_invoice_org_issued` on `cdr_invoice` (`org_id`, `issued_at`), `IX_cdr_line_item_org_delivered`, `IX_cdr_line_item_org_returned`, and `IX_cdr_line_item_org_exchanged` on `cdr_line_item`, `IX_cdr_payment_org_paid_at` on `cdr_payment`, `IX_cdr_adjustment_org_adjusted_at` on `cdr_adjustment`, and `IX_rpt_location_monthly_hours_org_year_month` on `rpt_location_monthly_hours`. No migration index was added.
 

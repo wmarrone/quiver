@@ -290,6 +290,7 @@ export async function deleteDeliveryFixtures(): Promise<void> {
   const ids = [...orgIds]
   orgIds.length = 0
   if (ids.length === 0) return
+  await AppDataSource.query(`DELETE FROM cdr_payment WHERE org_id IN (?)`, [ids])
   await AppDataSource.query(`DELETE FROM cdr_adjustment WHERE org_id IN (?)`, [ids])
   await AppDataSource.query(`DELETE FROM cdr_fee_mapping WHERE org_id IN (?)`, [ids])
   await AppDataSource.query(`DELETE FROM cdr_line_item WHERE org_id IN (?)`, [ids])
