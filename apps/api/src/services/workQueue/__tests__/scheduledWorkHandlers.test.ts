@@ -4,6 +4,7 @@ import { appendAuditEvent } from '../../audit/AuditLogWriter'
 import { backfillVisitAnchorDates } from '../../vcp/backfillVisitAnchorDates'
 import { runNoahEsCatchUpForOrg } from '../../noahEs/noahEsEventCatchUp'
 import { precomputeAllOrgs, type PrecomputeVcpPlannerResult } from '../../vcp/precomputeVcpPlanner'
+import { rebuildConcessionHistory } from '../../vcp/concessionMappingRebuild'
 import { enqueueVcpPrecompute } from '../scheduledWorkQueue'
 import { recheckVcpPrecomputeRequester } from '../vcpPrecomputeAccess'
 import { runScheduledWorkHandler, workOutcomeFailed } from '../scheduledWorkHandlers'
@@ -31,7 +32,15 @@ vi.mock('../../vcp/precomputeVcpPlanner', () => ({
 vi.mock('../scheduledWorkQueue', () => ({
   enqueueVcpPrecompute: vi.fn().mockResolvedValue({ slug: 'follow', status: 'pending' }),
   isVcpPrecomputeOrigin: (value: unknown) =>
-    value === 'timezone-save' || value === 'operator' || value === 'operator-follow-on',
+    value === 'timezone-save' ||
+    value === 'operator' ||
+    value === 'operator-follow-on' ||
+    value === 'concession-mapping' ||
+    value === 'concession-mapping-reconcile',
+}))
+
+vi.mock('../../vcp/concessionMappingRebuild', () => ({
+  rebuildConcessionHistory: vi.fn().mockResolvedValue({ rewrote: true }),
 }))
 
 vi.mock('../vcpPrecomputeAccess', () => ({
@@ -48,6 +57,7 @@ const backfill = vi.mocked(backfillVisitAnchorDates)
 const precompute = vi.mocked(precomputeAllOrgs)
 const enqueue = vi.mocked(enqueueVcpPrecompute)
 const recheck = vi.mocked(recheckVcpPrecomputeRequester)
+const rebuild = vi.mocked(rebuildConcessionHistory)
 
 function item(overrides: Partial<ClaimedWorkItem> = {}): ClaimedWorkItem {
   return {
@@ -71,6 +81,8 @@ describe('runScheduledWorkHandler', () => {
     enqueue.mockClear()
     recheck.mockReset()
     recheck.mockResolvedValue({ ok: true, actingAsUserId: null })
+    rebuild.mockReset()
+    rebuild.mockResolvedValue({ rewrote: true })
   })
 
   it('enqueues planner precompute after a visit-date run', async () => {
@@ -305,5 +317,192 @@ describe('runScheduledWorkHandler', () => {
     )
     expect(caught).toEqual({ outcome: 'completed', counts: { events: 2 } })
     expect(runNoahEsCatchUpForOrg).toHaveBeenCalledOnce()
+  })
+
+  it('keeps a successful precompute when the follow-on mapping rebuild misses', async () => {
+    precompute.mockResolvedValue({
+      from: { year: 2026, month: 1 },
+      to: { year: 2026, month: 9 },
+      orgIds: [4],
+      dryRun: false,
+      visitAnchorDatesUpdated: 0,
+      results: [
+        {
+          orgId: 4,
+          slug: 'org',
+          hoursCells: 3,
+          cohortMonths: 2,
+          snapshotCells: 1,
+          completed: true,
+        },
+      ],
+    } satisfies PrecomputeVcpPlannerResult)
+    rebuild.mockResolvedValue({ rewrote: false, reason: 'incomplete' })
+    const ds = {
+      query: vi.fn().mockResolvedValue([
+        {
+          currentRevision: 4,
+          recomputedRevision: 1,
+          updatedAt: new Date(),
+        },
+      ]),
+    } as unknown as DataSource
+    const result = await runScheduledWorkHandler(
+      ds,
+      item({ kind: 'vcp.precompute', payload: {}, origin: 'timezone-save' }),
+    )
+    expect(result).toEqual({
+      outcome: 'completed',
+      counts: {
+        hoursCells: 3,
+        cohortMonths: 2,
+        snapshotCells: 1,
+        visitAnchorDatesUpdated: 0,
+      },
+    })
+    expect(rebuild).toHaveBeenCalledWith(
+      expect.objectContaining({
+        identity: expect.objectContaining({
+          actorUserId: 8,
+          actorOrgId: 1,
+          effectiveOrgId: 4,
+          actingAsUserId: null,
+        }),
+      }),
+    )
+  })
+
+  it('logs an incomplete mapping rebuild as failed and leaves the queue to retry', async () => {
+    rebuild.mockResolvedValue({ rewrote: false, reason: 'incomplete' })
+    const ds = {
+      query: vi.fn().mockResolvedValue([
+        {
+          currentRevision: 3,
+          recomputedRevision: 1,
+          updatedAt: new Date(),
+        },
+      ]),
+      getRepository: () => ({
+        findOne: vi.fn().mockResolvedValue({ id: 4, deactivatedAt: null }),
+      }),
+    } as unknown as DataSource
+    const result = await runScheduledWorkHandler(
+      ds,
+      item({
+        kind: 'vcp.precompute',
+        payload: {},
+        origin: 'concession-mapping-reconcile',
+        requestedByUserId: null,
+      }),
+    )
+    expect(result.outcome).toBe('handler_failed')
+    expect(workOutcomeFailed(result.outcome)).toBe(true)
+    expect(rebuild).toHaveBeenCalledOnce()
+  })
+
+  it('refuses a reconcile with a requester, a payload, or a missing org, and skips a clean marker', async () => {
+    const dirty = {
+      query: vi.fn().mockResolvedValue([
+        {
+          currentRevision: 2,
+          recomputedRevision: 2,
+          updatedAt: new Date(),
+        },
+      ]),
+      getRepository: () => ({
+        findOne: vi.fn().mockResolvedValue(null),
+      }),
+    } as unknown as DataSource
+    const inactive = await runScheduledWorkHandler(
+      dirty,
+      item({
+        kind: 'vcp.precompute',
+        payload: {},
+        origin: 'concession-mapping-reconcile',
+        requestedByUserId: null,
+      }),
+    )
+    expect(inactive.outcome).toBe('skipped_ineligible')
+    expect(rebuild).not.toHaveBeenCalled()
+
+    const refused = await runScheduledWorkHandler(
+      dirty,
+      item({
+        kind: 'vcp.precompute',
+        payload: { extra: true },
+        origin: 'concession-mapping-reconcile',
+        requestedByUserId: null,
+      }),
+    )
+    expect(refused.outcome).toBe('handler_failed')
+
+    const withRequester = await runScheduledWorkHandler(
+      dirty,
+      item({
+        kind: 'vcp.precompute',
+        payload: {},
+        origin: 'concession-mapping-reconcile',
+        requestedByUserId: 9,
+      }),
+    )
+    expect(withRequester.outcome).toBe('handler_failed')
+
+    const noRequester = await runScheduledWorkHandler(
+      dirty,
+      item({
+        kind: 'vcp.precompute',
+        payload: {},
+        origin: 'concession-mapping',
+        requestedByUserId: null,
+      }),
+    )
+    expect(noRequester.outcome).toBe('handler_failed')
+    expect(precompute).not.toHaveBeenCalled()
+
+    const clean = {
+      query: dirty.query,
+      getRepository: () => ({
+        findOne: vi.fn().mockResolvedValue({ id: 4, deactivatedAt: null }),
+      }),
+    } as unknown as DataSource
+    const done = await runScheduledWorkHandler(
+      clean,
+      item({
+        kind: 'vcp.precompute',
+        payload: {},
+        origin: 'concession-mapping-reconcile',
+        requestedByUserId: null,
+      }),
+    )
+    expect(done.outcome).toBe('completed')
+    expect(rebuild).not.toHaveBeenCalled()
+    expect(precompute).not.toHaveBeenCalled()
+  })
+
+  it('does not treat a lock held by another runner as a failed rebuild', async () => {
+    rebuild.mockResolvedValue({ rewrote: false, reason: 'lock_held' })
+    const ds = {
+      query: vi.fn().mockResolvedValue([
+        {
+          currentRevision: 2,
+          recomputedRevision: 1,
+          updatedAt: new Date(),
+        },
+      ]),
+      getRepository: () => ({
+        findOne: vi.fn().mockResolvedValue({ id: 4, deactivatedAt: null }),
+      }),
+    } as unknown as DataSource
+    const result = await runScheduledWorkHandler(
+      ds,
+      item({
+        kind: 'vcp.precompute',
+        payload: {},
+        origin: 'concession-mapping-reconcile',
+        requestedByUserId: null,
+      }),
+    )
+    expect(result.outcome).toBe('completed')
+    expect(workOutcomeFailed(result.outcome)).toBe(false)
   })
 })

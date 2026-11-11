@@ -139,6 +139,11 @@ export function buildOrgDetailNav(opts: BuildOrgDetailNavOptions): NavGroup[] {
         icon: <CircleDollarSign className="size-4" />,
       },
       {
+        title: 'Adjustment types',
+        url: `${base}/adjustment-type-mappings`,
+        icon: <CircleDollarSign className="size-4" />,
+      },
+      {
         title: 'Reporting hours',
         url: `${base}/reporting-hours`,
         icon: <Clock className="size-4" />,
@@ -218,6 +223,18 @@ export function buildOrgDetailNav(opts: BuildOrgDetailNavOptions): NavGroup[] {
       analyticsItems.push({
         title: 'VCP Plans',
         url: `${base}/vcp/plans`,
+        icon: <ClipboardList className="size-4" />,
+      })
+    }
+    if (
+      canAccessFeature(ac, 'vcp.planner') ||
+      canAccessFeature(ac, 'vcp.calculator') ||
+      canAccessFeature(ac, 'financial.dashboard.practice') ||
+      canAccessFeature(ac, 'financial.dashboard.portfolio')
+    ) {
+      analyticsItems.push({
+        title: 'KPI history',
+        url: `${base}/kpi-history`,
         icon: <ClipboardList className="size-4" />,
       })
     }

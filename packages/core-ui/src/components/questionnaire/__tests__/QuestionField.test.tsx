@@ -19,7 +19,9 @@ describe('questionControlMapMatchesRegisteredTypes', () => {
       'free_text',
       'multi_select',
       'numeric',
+      'row_grid',
       'scale',
+      'scale_grid',
       'single_select',
     ])
   })

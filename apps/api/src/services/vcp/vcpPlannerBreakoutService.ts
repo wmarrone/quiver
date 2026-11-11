@@ -11,6 +11,11 @@ import { DEFAULT_INPUTS } from '../archimedes/defaults'
 import { hydrateArchimedesFromPlannerActuals } from '../archimedes/hydrateFromPlannerActuals'
 import { isGroupOperatingUnit } from '../operational/expandOperatingUnit'
 import { resolveOpsContainmentGraph } from '../operational/resolveOpsScope'
+import {
+  buildOrgScopeTree,
+  practiceNodeId,
+  unattributedNodeId,
+} from '../orgScope/buildOrgScopeTree'
 import { UNATTRIBUTED_LOCATION_ID } from './vcpAttributedLocation'
 import {
   getLocationPrimitiveSlicesFromSnapshot,
@@ -42,26 +47,6 @@ type MutableTreeNode = {
   slug: string | null
   sliceRefs: SliceRef[]
   childIds: string[]
-}
-
-function networkNodeId(slug: string): string {
-  return `network:${slug}`
-}
-
-function practiceNodeId(slug: string): string {
-  return `practice:${slug}`
-}
-
-function operatingUnitNodeId(slug: string): string {
-  return `ou:${slug}`
-}
-
-function locationNodeId(slug: string): string {
-  return `loc:${slug}`
-}
-
-function unattributedNodeId(practiceSlug: string): string {
-  return `unattributed:${practiceSlug}`
 }
 
 function mergeSliceRefs(
@@ -139,10 +124,14 @@ export class VcpPlannerBreakoutService {
     horizon: VcpActualsHorizon,
     grantedLocationIds: number[] | null,
     asOf: Date = new Date(),
+    homeOrgId = focusOrgId,
+    opts?: { operatorGrant?: boolean },
   ): Promise<ArchimedesPlannerBreakoutResponse> {
     const window = trailingMonthWindow(horizon, asOf)
     const monthKeys = monthKeysForWindow(window)
-    const rollup = await this.rollupService.resolvePracticeOrgs(focusOrgId)
+    const rollup = await this.rollupService.resolvePracticeOrgs(focusOrgId, homeOrgId, {
+      operatorGrant: opts?.operatorGrant === true,
+    })
     const containment = await resolveOpsContainmentGraph(this.dataSource, focusOrgId)
 
     if (rollup.orgIds.length === 0) {
@@ -161,21 +150,16 @@ export class VcpPlannerBreakoutService {
       select: ['id', 'slug', 'name', 'type', 'isPracticeGroup'],
     })
 
-    const grantedSet =
-      grantedLocationIds != null ? new Set(grantedLocationIds) : null
+    const grantedSet = grantedLocationIds != null ? new Set(grantedLocationIds) : null
 
     const allLocations = await this.dataSource.getRepository(Location).find({
       where: { orgId: In(rollup.orgIds), deactivatedAt: IsNull() },
       select: ['id', 'slug', 'name', 'orgId', 'operatingUnitId'],
     })
     const scopedLocations =
-      grantedSet == null
-        ? allLocations
-        : allLocations.filter((loc) => grantedSet.has(loc.id))
+      grantedSet == null ? allLocations : allLocations.filter((loc) => grantedSet.has(loc.id))
 
-    const practiceOrgIds = practiceOrgs
-      .filter((o) => o.isPracticeGroup !== true)
-      .map((o) => o.id)
+    const practiceOrgIds = practiceOrgs.filter((o) => o.isPracticeGroup !== true).map((o) => o.id)
 
     const operatingUnits =
       practiceOrgIds.length === 0
@@ -191,163 +175,70 @@ export class VcpPlannerBreakoutService {
       }
     }
 
-    const leafUnitIds = new Set(leafUnits.map((u) => u.id))
-
-    const nodes = new Map<string, MutableTreeNode>()
-    const ensureNode = (node: MutableTreeNode): MutableTreeNode => {
-      const existing = nodes.get(node.id)
-      if (existing != null) return existing
-      nodes.set(node.id, node)
-      return node
-    }
-
-    const root: MutableTreeNode = {
-      id: PLANNER_BREAKOUT_ROOT_ID,
-      kind: 'root',
-      name: PLANNER_BREAKOUT_ROOT_NAME,
-      parentId: null,
-      slug: null,
-      sliceRefs: [],
-      childIds: [],
-    }
-    ensureNode(root)
-
     const containmentPracticeById = new Map(containment.practices.map((p) => [p.id, p]))
     const containmentNetworkById = new Map(containment.networks.map((n) => [n.id, n]))
-
-    const networkNodeIds = new Set<string>()
-    for (const network of containment.networks) {
-      const id = networkNodeId(network.slug)
-      networkNodeIds.add(id)
-      const parentId =
-        network.parentOrgId != null && containmentNetworkById.has(network.parentOrgId)
-          ? networkNodeId(containmentNetworkById.get(network.parentOrgId)!.slug)
-          : PLANNER_BREAKOUT_ROOT_ID
-      const node: MutableTreeNode = {
-        id,
-        kind: 'network',
-        name: network.name,
-        parentId,
+    const structure = buildOrgScopeTree({
+      root: {
+        id: PLANNER_BREAKOUT_ROOT_ID,
+        kind: 'root',
+        name: PLANNER_BREAKOUT_ROOT_NAME,
+        slug: null,
+        orgId: null,
+      },
+      networks: containment.networks.map((network) => ({
+        orgId: network.id,
         slug: network.slug,
-        sliceRefs: [],
+        name: network.name,
+        parentOrgId:
+          network.parentOrgId != null && containmentNetworkById.has(network.parentOrgId)
+            ? network.parentOrgId
+            : null,
+      })),
+      practices: practiceOrgs.map((org) => {
+        const contained = containmentPracticeById.get(org.id)
+        const parentOrgId =
+          contained?.parentOrgId != null && containmentNetworkById.has(contained.parentOrgId)
+            ? contained.parentOrgId
+            : null
+        return { orgId: org.id, slug: org.slug, name: org.name, parentOrgId }
+      }),
+      operatingUnits: leafUnits.flatMap((unit) =>
+        unit.slug == null
+          ? []
+          : [{ id: unit.id, slug: unit.slug, name: unit.name, orgId: unit.orgId }],
+      ),
+      locations: scopedLocations.flatMap((loc) =>
+        loc.slug == null
+          ? []
+          : [
+              {
+                id: loc.id,
+                slug: loc.slug,
+                name: loc.name,
+                orgId: loc.orgId,
+                operatingUnitId: loc.operatingUnitId,
+              },
+            ],
+      ),
+    })
+    const nodes = new Map<string, MutableTreeNode>()
+    for (const node of structure) {
+      nodes.set(node.id, {
+        id: node.id,
+        kind: node.kind === 'granted_locations' ? 'root' : node.kind,
+        name: node.name,
+        parentId: node.parentId,
+        slug: node.slug,
+        sliceRefs:
+          node.kind === 'location' && node.orgId != null && node.locationId != null
+            ? [{ orgId: node.orgId, locationId: node.locationId }]
+            : [],
         childIds: [],
-      }
-      ensureNode(node)
-      const parent = nodes.get(parentId)
-      if (parent != null && !parent.childIds.includes(id)) {
-        parent.childIds.push(id)
-      }
+      })
     }
-
-    const practiceParentId = (practiceOrgId: number): string => {
-      const contained = containmentPracticeById.get(practiceOrgId)
-      if (contained?.parentOrgId != null) {
-        const parentNetwork = containmentNetworkById.get(contained.parentOrgId)
-        if (parentNetwork != null) {
-          return networkNodeId(parentNetwork.slug)
-        }
-      }
-      return PLANNER_BREAKOUT_ROOT_ID
-    }
-
-    for (const org of practiceOrgs) {
-      const id = practiceNodeId(org.slug)
-      const parentId = practiceParentId(org.id)
-      const node: MutableTreeNode = {
-        id,
-        kind: 'practice',
-        name: org.name,
-        parentId,
-        slug: org.slug,
-        sliceRefs: [],
-        childIds: [],
-      }
-      ensureNode(node)
-      const parent = nodes.get(parentId)
-      if (parent != null && !parent.childIds.includes(id)) {
-        parent.childIds.push(id)
-      }
-
-      const practiceLocations = scopedLocations.filter((loc) => loc.orgId === org.id)
-      const locationsByOu = new Map<number, Location[]>()
-      const unassigned: Location[] = []
-      for (const loc of practiceLocations) {
-        if (loc.operatingUnitId != null) {
-          const list = locationsByOu.get(loc.operatingUnitId) ?? []
-          list.push(loc)
-          locationsByOu.set(loc.operatingUnitId, list)
-        } else {
-          unassigned.push(loc)
-        }
-      }
-
-      for (const unit of leafUnits.filter((u) => u.orgId === org.id)) {
-        const unitLocs = locationsByOu.get(unit.id) ?? []
-        if (unitLocs.length === 0) continue
-        locationsByOu.delete(unit.id)
-        const ouId = operatingUnitNodeId(unit.slug)
-        const ouNode: MutableTreeNode = {
-          id: ouId,
-          kind: 'operating_unit',
-          name: unit.name,
-          parentId: id,
-          slug: unit.slug,
-          sliceRefs: [],
-          childIds: [],
-        }
-        ensureNode(ouNode)
-        node.childIds.push(ouId)
-
-        for (const loc of unitLocs) {
-          const locId = locationNodeId(loc.slug)
-          const locNode: MutableTreeNode = {
-            id: locId,
-            kind: 'location',
-            name: loc.name,
-            parentId: ouId,
-            slug: loc.slug,
-            sliceRefs: [{ orgId: org.id, locationId: loc.id }],
-            childIds: [],
-          }
-          ensureNode(locNode)
-          ouNode.childIds.push(locId)
-        }
-      }
-
-      for (const [, orphanLocs] of locationsByOu) {
-        for (const loc of orphanLocs) {
-          if (loc.operatingUnitId != null && leafUnitIds.has(loc.operatingUnitId)) {
-            continue
-          }
-          const locId = locationNodeId(loc.slug)
-          const locNode: MutableTreeNode = {
-            id: locId,
-            kind: 'location',
-            name: loc.name,
-            parentId: id,
-            slug: loc.slug,
-            sliceRefs: [{ orgId: org.id, locationId: loc.id }],
-            childIds: [],
-          }
-          ensureNode(locNode)
-          node.childIds.push(locId)
-        }
-      }
-
-      for (const loc of unassigned) {
-        const locId = locationNodeId(loc.slug)
-        const locNode: MutableTreeNode = {
-          id: locId,
-          kind: 'location',
-          name: loc.name,
-          parentId: id,
-          slug: loc.slug,
-          sliceRefs: [{ orgId: org.id, locationId: loc.id }],
-          childIds: [],
-        }
-        ensureNode(locNode)
-        node.childIds.push(locId)
-      }
+    for (const node of structure) {
+      if (node.parentId == null) continue
+      nodes.get(node.parentId)?.childIds.push(node.id)
     }
 
     const neededKeys: LocationSliceKey[] = []
@@ -422,7 +313,7 @@ export class VcpPlannerBreakoutService {
         sliceRefs: [{ orgId: org.id, locationId: UNATTRIBUTED_LOCATION_ID }],
         childIds: [],
       }
-      ensureNode(unNode)
+      nodes.set(unNode.id, unNode)
       practiceNode.childIds.push(unId)
     }
 

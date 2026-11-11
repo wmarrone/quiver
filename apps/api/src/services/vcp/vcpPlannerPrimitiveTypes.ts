@@ -1,3 +1,10 @@
+import {
+  PLANNER_ADJUSTMENT_BUCKET_SCALAR_KEYS,
+  REVENUE_ADJUSTMENT_BUCKET_SERIES_KEYS,
+  type PlannerAdjustmentBucketScalarKey,
+  type RevenueAdjustmentBucketSeriesKey,
+} from '@quiver/types'
+
 /**
  * Additive per-metric primitives for one (orgIds, window[, location]) slice.
  *
@@ -82,6 +89,59 @@ export type PlannerPrimitives = {
   closeReversalBookedPrivateBilledTpaCount: number
   /** In-scope price-concession adjustments with no line link. Not in the API response. */
   adjustmentNullLinkCount: number
+
+  atpPriceConcessionCents: number
+  atpWriteOffCents: number
+  atpNegotiatedRateCents: number
+  atpOtherCents: number
+  atpPrivatePriceConcessionCents: number
+  atpPrivateWriteOffCents: number
+  atpPrivateNegotiatedRateCents: number
+  atpPrivateOtherCents: number
+  tpaFitPriceConcessionCents: number
+  tpaFitWriteOffCents: number
+  tpaFitNegotiatedRateCents: number
+  tpaFitOtherCents: number
+  tpaAddlPriceConcessionCents: number
+  tpaAddlWriteOffCents: number
+  tpaAddlNegotiatedRateCents: number
+  tpaAddlOtherCents: number
+
+  revenuePriceConcessionCentsSeries: number[]
+  revenueWriteOffCentsSeries: number[]
+  revenueNegotiatedRateCentsSeries: number[]
+  revenueOtherCentsSeries: number[]
+}
+
+function zeroBucketScalars(): Record<PlannerAdjustmentBucketScalarKey, number> {
+  return Object.fromEntries(PLANNER_ADJUSTMENT_BUCKET_SCALAR_KEYS.map((key) => [key, 0])) as Record<
+    PlannerAdjustmentBucketScalarKey,
+    number
+  >
+}
+
+function zeroBucketSeries(length: number): Record<RevenueAdjustmentBucketSeriesKey, number[]> {
+  return Object.fromEntries(
+    REVENUE_ADJUSTMENT_BUCKET_SERIES_KEYS.map((key) => [key, zeros(length)]),
+  ) as Record<RevenueAdjustmentBucketSeriesKey, number[]>
+}
+
+function sumBucketScalars(
+  left: PlannerPrimitives,
+  right: PlannerPrimitives,
+): Record<PlannerAdjustmentBucketScalarKey, number> {
+  return Object.fromEntries(
+    PLANNER_ADJUSTMENT_BUCKET_SCALAR_KEYS.map((key) => [key, left[key] + right[key]]),
+  ) as Record<PlannerAdjustmentBucketScalarKey, number>
+}
+
+function sumBucketSeries(
+  left: PlannerPrimitives,
+  right: PlannerPrimitives,
+): Record<RevenueAdjustmentBucketSeriesKey, number[]> {
+  return Object.fromEntries(
+    REVENUE_ADJUSTMENT_BUCKET_SERIES_KEYS.map((key) => [key, addSeries(left[key], right[key])]),
+  ) as Record<RevenueAdjustmentBucketSeriesKey, number[]>
 }
 
 function zeros(n: number): number[] {
@@ -151,6 +211,8 @@ export function emptyPrimitives(monthKeys: string[]): PlannerPrimitives {
     closeReversalBookedTpaBilledPrivateCount: 0,
     closeReversalBookedPrivateBilledTpaCount: 0,
     adjustmentNullLinkCount: 0,
+    ...zeroBucketScalars(),
+    ...zeroBucketSeries(n),
   }
 }
 
@@ -189,6 +251,9 @@ export function primitivesHaveActivity(p: PlannerPrimitives): boolean {
   if (p.closeReversalBookedTpaBilledPrivateCount !== 0) return true
   if (p.closeReversalBookedPrivateBilledTpaCount !== 0) return true
   if (p.adjustmentNullLinkCount !== 0) return true
+  for (const key of PLANNER_ADJUSTMENT_BUCKET_SCALAR_KEYS) {
+    if (p[key] !== 0) return true
+  }
 
   const seriesKeys = [
     'revenueCentsSeries',
@@ -203,6 +268,7 @@ export function primitivesHaveActivity(p: PlannerPrimitives): boolean {
     'channelTpaSeries',
     'oppScheduledSeries',
     'opportunitySeries',
+    ...REVENUE_ADJUSTMENT_BUCKET_SERIES_KEYS,
   ] as const satisfies readonly (keyof PlannerPrimitives)[]
 
   for (const key of seriesKeys) {
@@ -288,5 +354,7 @@ export function mergePrimitives(a: PlannerPrimitives, b: PlannerPrimitives): Pla
     closeReversalBookedPrivateBilledTpaCount:
       a.closeReversalBookedPrivateBilledTpaCount + b.closeReversalBookedPrivateBilledTpaCount,
     adjustmentNullLinkCount: a.adjustmentNullLinkCount + b.adjustmentNullLinkCount,
+    ...sumBucketScalars(a, b),
+    ...sumBucketSeries(a, b),
   }
 }

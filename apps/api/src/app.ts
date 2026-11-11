@@ -92,6 +92,7 @@ import { registerPassportStrategies } from './services/auth/registerPassportStra
 import { AuthDomainSyncService } from './services/authDomainSync/AuthDomainSyncService'
 import { AppDataSource } from './db/data-source'
 import { createAuditContextMiddleware } from './middleware/auditContext'
+import { createInvestorOriginWriteMiddleware } from './middleware/investorOriginWrite'
 import { createOrgContextMiddleware } from './middleware/orgContext'
 import { createImpersonationMiddleware } from './middleware/impersonation'
 import { createPrincipalMiddleware } from './middleware/principal'
@@ -361,7 +362,7 @@ export async function createApp(
     cognito: prov,
     platformSettings,
   }
-  app.use('/api', ...apiPrincipalStack)
+  app.use('/api', ...apiPrincipalStack, createInvestorOriginWriteMiddleware())
   app.use(
     '/api/me',
     createAssistantGrantRouter({

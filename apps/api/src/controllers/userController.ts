@@ -29,6 +29,7 @@ import {
   syncMembershipFlagsForOrg,
 } from '../services/users/UserOrgMembershipService'
 import { PROBLEM_TYPES, sendProblem } from '../middleware/problemJson'
+import { assertOperationalWriteAllowed } from '../services/authz/investorOriginWrite'
 import { parseBody, userCreateBodyLegacyKeys, userPatchBodyLegacyKeys } from '../util/zodBody'
 import {
   assertEmailMatchesOrgAuthDomain,
@@ -384,6 +385,7 @@ export function createUserController(dataSource: DataSource): {
       if (p == null) {
         return
       }
+      if (!assertOperationalWriteAllowed(p, res)) return
       if (!(await assertNonclinicalAccess(p.nonclinicalScope, res, { req, principal: p }))) {
         return
       }
@@ -505,6 +507,7 @@ export function createUserController(dataSource: DataSource): {
       if (p == null) {
         return
       }
+      if (!assertOperationalWriteAllowed(p, res)) return
       if (!(await assertNonclinicalAccess(p.nonclinicalScope, res, { req, principal: p }))) {
         return
       }

@@ -1,8 +1,4 @@
-import { afterAll, expect, it, vi } from 'vitest'
-
-vi.mock('../../../apps/api/src/services/metrics/priceConcessionTypes', () => ({
-  priceConcessionAdjustmentTypes: () => ['courtesy'],
-}))
+import { afterAll, expect, it } from 'vitest'
 
 import { AppDataSource } from '../../../apps/api/src/db/data-source'
 import { queryAtpSharesByLocation } from '../../../apps/api/src/services/metrics/deliveredEvents'
@@ -78,7 +74,7 @@ describeDb('price concessions on the delivery rule', () => {
       cents: -500,
       adjustmentType: 'write_off',
     })
-    expect(await septemberRevenue(fx)).toBe(8_000)
+    expect(await septemberRevenue(fx)).toBe(7_500)
   })
 
   it('applies a no-line courtesy concession and ignores one posted after as-of', async () => {

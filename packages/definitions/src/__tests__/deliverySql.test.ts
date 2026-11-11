@@ -1,12 +1,13 @@
 import { describe, expect, it } from 'vitest'
 import {
-  PRICE_CONCESSION_ADJUSTMENT_TYPES,
   RETURN_DOLLAR_MODE,
+  adjustmentBucketSql,
+  adjustmentRoleJoinSql,
+  nettedAdjustmentSql,
   deliveredDateSql,
   deliveredDeviceBranchSql,
   deliveredInWindowSql,
   netLineCentsSql,
-  priceConcessionTypeSql,
   returnDollarsCentsSql,
   returnedDateSql,
   returnedInWindowSql,
@@ -34,7 +35,9 @@ describe('delivery SQL fragments', () => {
       netLineCentsSql(),
       unitEligibleHaidLineSql(),
       returnDollarsCentsSql(),
-      priceConcessionTypeSql(),
+      nettedAdjustmentSql(),
+      adjustmentRoleJoinSql(),
+      adjustmentBucketSql(),
     ]
     for (const sql of fragments) assertNoBinds(sql)
     expect(deliveredDeviceBranchSql()).toContain('line.delivered_at')
@@ -58,10 +61,18 @@ describe('delivery SQL fragments', () => {
     expect(returnDollarsCentsSql('returned-at')).toContain('line_tax_cents')
   })
 
-  it('matches no concession type while the list is empty', () => {
-    expect(PRICE_CONCESSION_ADJUSTMENT_TYPES).toEqual([])
-    expect(priceConcessionTypeSql()).toBe('1=0')
-    expect(priceConcessionTypeSql('adj', ['courtesy'])).toBe("adj.adjustment_type IN ('courtesy')")
+  it('nets every live sale-attached adjustment and classifies the rest as other', () => {
+    const net = nettedAdjustmentSql('adj', 'invoice')
+    expect(net).toContain('adj.deactivated_at IS NULL')
+    expect(net).toContain('invoice.org_id = adj.org_id')
+    expect(net).toContain('line.invoice_id = invoice.id')
+    expect(net).toContain('line.org_id = invoice.org_id')
+    expect(net).not.toContain('adjustment_type IN')
+    const join = adjustmentRoleJoinSql('adj', 'map')
+    expect(join).toContain('map.org_id = adj.org_id')
+    expect(join).toContain('map.adjustment_type = adj.adjustment_type')
+    expect(adjustmentBucketSql('adj', 'map')).toContain("ELSE 'other'")
+    expect(() => nettedAdjustmentSql('adj;drop', 'invoice')).toThrow(/SQL alias/)
   })
 
   it('uses the return date, then the exchange date', () => {

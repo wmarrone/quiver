@@ -22,6 +22,7 @@ describe('queryVcpPlannerNewPatientChannelActuals', () => {
       bookedTpaSoldPrivateCountActual: null,
       bookedPrivateSoldTpaCountActual: null,
       bookedTpaClosedCountActual: null,
+      closedCountActual: null,
       tpaCloseRateActual: null,
       newPatientChannelMonthlySeries: null,
     })

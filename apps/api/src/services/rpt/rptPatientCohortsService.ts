@@ -5,6 +5,7 @@ import type {
   RptPatientCohortStatusResponse,
 } from '@quiver/types'
 import type { RptOrgMonthlyCohortType } from '../../entities/RptOrgMonthlyCohortMember'
+import { resolveKpiHistoryWindow } from '../kpiHistory/kpiHistoryWindow'
 import { queryEarliestHearingTestAt } from '../vcp/vcpHearingTestEvents'
 import { LostOrgIngestLeaseError } from '../cdr/orgIngestLease'
 import { CohortFenceLostError } from './cohortRecomputeLock'
@@ -103,8 +104,12 @@ export class RptPatientCohortsService {
       throw new Error('Failed to resolve cohort rebuild range')
     }
 
-    const from = params.from ?? defaultFrom
+    let from = params.from ?? defaultFrom
     const to = params.to ?? defaultTo
+    if (params.from == null) {
+      const widened = await resolveKpiHistoryWindow(this.dataSource, orgId, from, to)
+      from = widened.from
+    }
     return { from, to }
   }
 

@@ -188,5 +188,6 @@ function pathEntry(row: KeyPathRef): MapEntry {
     notes: row.notes,
     ...(row.remap_format === undefined ? {} : { remap_format: row.remap_format }),
     ...(row.remap_domain === undefined ? {} : { remap_domain: row.remap_domain }),
+    ...(row.shape === undefined ? {} : { shape: row.shape }),
   }
 }

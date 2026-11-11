@@ -62,10 +62,13 @@ describe('buildOrgDetailNav', () => {
     const analytics = groups.find((g) => g.label === 'Analytics')
     expect(clinical?.items.map((i) => i.title)).toContain('Bullseye Viewer')
     expect(clinical?.items.map((i) => i.title)).not.toContain('Bullseye')
-    expect(analytics?.items.map((i) => i.title)).toEqual(['VCP Plans'])
+    expect(analytics?.items.map((i) => i.title)).toEqual(['VCP Plans', 'KPI history'])
     expect(analytics?.items.map((i) => i.title)).not.toContain('Bullseye Viewer')
     expect(analytics?.items.find((i) => i.title === 'VCP Plans')?.url).toBe(
       '/admin/orgs/acme/vcp/plans',
+    )
+    expect(analytics?.items.find((i) => i.title === 'KPI history')?.url).toBe(
+      '/admin/orgs/acme/kpi-history',
     )
     expect(orgDetailNavHasVcpPlans(groups)).toBe(true)
   })

@@ -1,3 +1,4 @@
+import { definitionById } from '@quiver/definitions'
 import { ArchimedesTrendButton } from '@/components/vcp/ArchimedesTrendButton'
 import { ArchimedesTrendDialog } from '@/components/vcp/ArchimedesTrendDialog'
 import { fmt$, fmt$k, pct } from '@/lib/vcp/chartFormat'
@@ -1110,7 +1111,7 @@ function StatPair({
   return (
     <div className="min-w-0">
       <div className="flex items-center justify-between gap-1">
-        <div className="text-muted-foreground text-[10px] font-medium uppercase tracking-wide">
+        <div className="text-muted-foreground min-w-0 break-words text-[10px] font-medium uppercase tracking-wide">
           {label}
         </div>
         {action}
@@ -1159,6 +1160,10 @@ function DriversRow({
   const atpDelta = rateDeltaHint(drivers.planRates.atp, drivers.baselineRates.atp, {
     money: true,
   })
+  const atpUnavailable = drivers.atpProvenance === 'unavailable'
+  const atpMixed = drivers.atpProvenance === 'mixed'
+  const seenUnavailable = drivers.existingSeenProvenance === 'unavailable'
+  const atpEntered = drivers.planRates.atp != null ? fmt$(drivers.planRates.atp) : '—'
   const repurchaseDelta = rateDeltaHint(
     drivers.planRates.repurchaseRate,
     drivers.baselineRates.repurchaseRate,
@@ -1269,9 +1274,21 @@ function DriversRow({
             tpaValue={drivers.anyTpaEnabled ? fmtRatePct(drivers.planRates.tpaCloseRate) : null}
           />
           <StatPair
-            label="ATP"
-            value={drivers.planRates.atp != null ? fmt$(drivers.planRates.atp) : '—'}
-            hint={atpDelta}
+            label={definitionById('vcp.private-atp').label}
+            value={
+              atpUnavailable
+                ? 'Unavailable from actuals'
+                : drivers.planRates.atp != null
+                  ? fmt$(drivers.planRates.atp)
+                  : '—'
+            }
+            hint={
+              atpUnavailable
+                ? `Entered ${atpEntered}`
+                : atpMixed
+                  ? 'Some units have no measured price'
+                  : atpDelta
+            }
             tpaLabel="TPA fit"
             tpaValue={drivers.anyTpaEnabled ? fmt$(drivers.planRates.tpaFitFee ?? 0) : null}
           />
@@ -1290,6 +1307,11 @@ function DriversRow({
             hint={declineDelta}
             action={declineTrend}
           />
+          {seenUnavailable ? (
+            <p className="text-muted-foreground col-span-2 text-[11px] leading-snug">
+              Existing-patient seen rate: Unavailable from actuals
+            </p>
+          ) : null}
         </div>
       </DriverPanel>
     </div>

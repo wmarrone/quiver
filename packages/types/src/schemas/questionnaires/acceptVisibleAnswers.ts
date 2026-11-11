@@ -1,9 +1,11 @@
-import { tryParseAnswerPath, type AnswerPath } from './answerPath.js'
+import { parseAnswerPath, type AnswerPath } from './answerPath.js'
 import type { QuestionnaireAnswers } from './answers.js'
 import { evaluateShowIf } from './showIf.js'
 import { allowOtherCode } from './itemTypes/shared.js'
 import { addressablePathsFor } from './itemTypes/registry.js'
 import { validateCompositeFields, type CompositeQuestion } from './itemTypes/composite.js'
+import { rowGridComposite, type RowGridQuestion } from './itemTypes/rowGrid.js'
+import type { ScaleGridQuestion } from './itemTypes/scaleGrid.js'
 import { visibleAnswersInOrder, type VisibleAnswerWalk } from './visibleAnswers.js'
 import type { Question, QuestionnaireSchema } from '../questionnaires.js'
 
@@ -22,6 +24,28 @@ function isComposite(question: Question): question is CompositeQuestion {
   return question.type === 'composite'
 }
 
+function isScaleGrid(question: Question): question is ScaleGridQuestion {
+  return question.type === 'scale_grid'
+}
+
+function isRowGrid(question: Question): question is RowGridQuestion {
+  return question.type === 'row_grid'
+}
+
+function takeSkip(
+  question: { id: string; skip?: { enabled: boolean } },
+  raw: QuestionnaireAnswers,
+  accepted: QuestionnaireAnswers,
+): VisibleAnswerWalk {
+  if (question.skip?.enabled !== true) return { answers: accepted, visiblePaths: [] }
+  return copyPath(parseAnswerPath(`${question.id}.skip`), raw, accepted)
+}
+
+function skipIsTrue(question: { id: string }, accepted: QuestionnaireAnswers): boolean {
+  const path = `${question.id}.skip`
+  return Object.hasOwn(accepted, path) && accepted[path] === true
+}
+
 function otherSelected(question: Question, accepted: QuestionnaireAnswers): boolean {
   if (question.type !== 'single_select' && question.type !== 'multi_select') return false
   const code = allowOtherCode(question.options)
@@ -32,11 +56,10 @@ function otherSelected(question: Question, accepted: QuestionnaireAnswers): bool
 }
 
 function copyPath(
-  path: AnswerPath | undefined,
+  path: AnswerPath,
   raw: QuestionnaireAnswers,
   accepted: QuestionnaireAnswers,
 ): VisibleAnswerWalk {
-  if (path == null) return { answers: accepted, visiblePaths: [] }
   return visibleAnswersInOrder([{ path }], raw, accepted)
 }
 
@@ -57,11 +80,48 @@ export function acceptVisibleAnswers(
       visiblePaths.push(...result.visiblePaths)
       continue
     }
+    if (isScaleGrid(question)) {
+      const skip = takeSkip(question, raw, accepted)
+      accepted = skip.answers
+      visiblePaths.push(...skip.visiblePaths)
+      if (!skipIsTrue(question, accepted)) {
+        for (const row of question.rows) {
+          const step = visibleAnswersInOrder(
+            [{ path: parseAnswerPath(`${question.id}.${row.id}`), showIf: row.showIf }],
+            raw,
+            accepted,
+          )
+          accepted = step.answers
+          visiblePaths.push(...step.visiblePaths)
+        }
+      }
+      continue
+    }
+    if (isRowGrid(question)) {
+      const skip = takeSkip(question, raw, accepted)
+      accepted = skip.answers
+      visiblePaths.push(...skip.visiblePaths)
+      if (!skipIsTrue(question, accepted)) {
+        const synthetic = rowGridComposite(question)
+        for (const row of question.rows) {
+          if (row.showIf != null && !evaluateShowIf(row.showIf, accepted)) continue
+          const result = validateCompositeFields(
+            synthetic,
+            raw,
+            `${question.id}.${row.id}`,
+            accepted,
+          )
+          accepted = result.answers
+          visiblePaths.push(...result.visiblePaths)
+        }
+      }
+      continue
+    }
     const main = copyPath(addressablePathsFor(question)[0], raw, accepted)
     accepted = main.answers
     visiblePaths.push(...main.visiblePaths)
     if (!otherSelected(question, accepted)) continue
-    const other = copyPath(tryParseAnswerPath(`${question.id}.other`) ?? undefined, raw, accepted)
+    const other = copyPath(parseAnswerPath(`${question.id}.other`), raw, accepted)
     accepted = other.answers
     visiblePaths.push(...other.visiblePaths)
   }
