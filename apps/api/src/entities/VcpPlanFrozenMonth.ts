@@ -94,7 +94,7 @@ export class VcpPlanFrozenMonth {
     update: false,
     generatedType: 'STORED',
     asExpression:
-      "CASE WHEN `deactivated_at` IS NULL THEN CONCAT_WS(':', `plan_id`, `revision_number`, `unit_id`, `year`, `month`) ELSE NULL END",
+      "CASE WHEN `deactivated_at` IS NULL THEN CONCAT_WS(':', `revision_number`, `unit_id`, `year`, `month`) ELSE NULL END",
   })
   activeAddr!: string | null
 

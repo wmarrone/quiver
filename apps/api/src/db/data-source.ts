@@ -207,6 +207,8 @@ import { ScheduledWorkActingAs1745645100120 } from '../migrations/1745645100120-
 import { CdrLineItemDeliveryDates1745645100121 } from '../migrations/1745645100121-CdrLineItemDeliveryDates'
 import { QuestionnaireDotPathFormat1745645100122 } from '../migrations/1745645100122-QuestionnaireDotPathFormat'
 import { RptOrgLocationMonthlyKpiSnapshot1745645100123 } from '../migrations/1745645100123-RptOrgLocationMonthlyKpiSnapshot'
+import { VcpPlanHydrationVersion1745645100124 } from '../migrations/1745645100124-VcpPlanHydrationVersion'
+import { VcpPlanFrozenMonthActiveAddr1745645100125 } from '../migrations/1745645100125-VcpPlanFrozenMonthActiveAddr'
 import { CdrVisitOrgScheduledActive1745645100025 } from '../migrations/1745645100025-CdrVisitOrgScheduledActive'
 import { RptProviderHours1745645100026 } from '../migrations/1745645100026-RptProviderHours'
 import { LocationOpenedOn1745645100027 } from '../migrations/1745645100027-LocationOpenedOn'
@@ -499,6 +501,8 @@ export const AppDataSource = new DataSource({
     CdrLineItemDeliveryDates1745645100121,
     QuestionnaireDotPathFormat1745645100122,
     RptOrgLocationMonthlyKpiSnapshot1745645100123,
+    VcpPlanHydrationVersion1745645100124,
+    VcpPlanFrozenMonthActiveAddr1745645100125,
   ],
   subscribers: [],
   migrationsTableName: 'typeorm_migrations',
