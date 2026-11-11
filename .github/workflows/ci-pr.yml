@@ -195,7 +195,8 @@ jobs:
     name: sanitize integration tests
     needs: changes
     if: "${{ always() && (cancelled() || !(needs.changes.result == 'success' && needs.changes.outputs.plan_only == 'true')) }}"
-    runs-on: ubuntu-latest
+    # ubuntu-latest is 26.04 (resolute). MySQL apt publishes no mysql-8.0 component for it.
+    runs-on: ubuntu-24.04
     timeout-minutes: 40
     services:
       mysql80:
@@ -250,7 +251,7 @@ jobs:
           sudo apt-get install -y --no-install-recommends ca-certificates curl gnupg
           # The 2023 file's self-signature expired 2025-10-22. Same key, renewed through 2027-10-23.
           curl -fsSL https://repo.mysql.com/RPM-GPG-KEY-mysql-2025 | sudo gpg --dearmor -o /usr/share/keyrings/mysql.gpg
-          echo "deb [signed-by=/usr/share/keyrings/mysql.gpg] http://repo.mysql.com/apt/ubuntu $(. /etc/os-release && echo "$VERSION_CODENAME") mysql-8.0" | sudo tee /etc/apt/sources.list.d/mysql-8.0.list
+          echo "deb [signed-by=/usr/share/keyrings/mysql.gpg] http://repo.mysql.com/apt/ubuntu noble mysql-8.0" | sudo tee /etc/apt/sources.list.d/mysql-8.0.list
           sudo apt-get update
           if apt-cache show mysql-client-8.0 >/dev/null 2>&1; then
             sudo DEBIAN_FRONTEND=noninteractive apt-get install -y mysql-client-8.0
