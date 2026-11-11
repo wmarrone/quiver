@@ -8,9 +8,9 @@ import type {
 } from '@quiver/types'
 import { Org } from '../../entities/Org'
 import { OrgRelationship } from '../../entities/OrgRelationship'
-import { CrossOrgAccessResolver } from '../authz/CrossOrgAccessResolver'
+import { resolveMergedOrgAdmission } from '../authz/mergedOrgAdmission'
 import { ORG_NETWORK_MAX_DEPTH } from '../orgs/orgNetworkDepth'
-import { mergeFinancialEntry, VcpOrgRollupService } from '../vcp/vcpOrgRollupService'
+import { VcpOrgRollupService } from '../vcp/vcpOrgRollupService'
 
 export { ORG_NETWORK_MAX_DEPTH }
 
@@ -204,7 +204,6 @@ export class OrgNetworkService {
       return undefined
     }
 
-    const accessResolver = new CrossOrgAccessResolver(this.dataSource)
     const overlay: Record<string, OrgNetworkAccessEntry> = {}
     const financialTree = await new VcpOrgRollupService(this.dataSource).authorizedFinancialTree(
       perspectiveOrg.id,
@@ -214,14 +213,14 @@ export class OrgNetworkService {
       if (target.id === perspectiveOrg.id) {
         continue
       }
-      const grants = await accessResolver.resolveAccess(perspectiveOrg.id, target.id, {
+      const resolved = await resolveMergedOrgAdmission(this.dataSource, {
+        sourceOrgId: perspectiveOrg.id,
+        targetOrgId: target.id,
         isAdmin: true,
         isPlatformAdmin: false,
+        tree: financialTree,
       })
-      const entry = mergeFinancialEntry(
-        grants[0] ?? null,
-        financialTree.nodesByOrgId.get(target.id) ?? null,
-      )
+      const entry = resolved.admission
       if (entry == null) {
         continue
       }

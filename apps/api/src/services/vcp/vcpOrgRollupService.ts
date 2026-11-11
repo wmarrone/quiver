@@ -309,7 +309,7 @@ function emptyTree(): AuthorizedFinancialTree {
   }
 }
 
-function sliceFinancialTree(
+export function sliceFinancialTree(
   tree: AuthorizedFinancialTree,
   viewOrgId: number,
 ): AuthorizedFinancialTree {

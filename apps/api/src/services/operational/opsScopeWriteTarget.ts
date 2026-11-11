@@ -5,11 +5,19 @@ import { isPracticeOrgTypeCode, ORG_TYPE_BY_KEY } from '@quiver/types'
 import { Location } from '../../entities/Location'
 import { Org } from '../../entities/Org'
 import { PROBLEM_TYPES, sendProblem } from '../../middleware/problemJson'
-import { CrossOrgAccessResolver } from '../authz/CrossOrgAccessResolver'
 import { assertStakeholderSubtreeReadOnly } from '../authz/investorOriginWrite'
+import {
+  operationalAdmissionDeniesWrite,
+  resolveMergedOrgAdmission,
+  type MergedOrgAdmission,
+} from '../authz/mergedOrgAdmission'
 import { isOperator } from '../authz/operatorAccess'
 import type { Principal } from '../../types/principal'
-import { mergeFinancialEntry, VcpOrgRollupService } from '../vcp/vcpOrgRollupService'
+import {
+  sliceFinancialTree,
+  VcpOrgRollupService,
+  type AuthorizedFinancialTree,
+} from '../vcp/vcpOrgRollupService'
 import { resolveOpsScope, type OpsScopeOrg, type OpsScopeResolution } from './resolveOpsScope'
 
 const SUPPORT_SERVICE_ORG_TYPE = ORG_TYPE_BY_KEY.get('support_service')!.code
@@ -131,12 +139,12 @@ function resolveNetworkWideOwner(scope: OpsScopeResolution): OpsScopeOrg | null 
 }
 
 /**
- * IWMS / non-PHI writes in an org that `X-Org-Context` switched to.
- * Org context admits the switch from the depth-capped grant or, past that cap,
- * from the financial tree. The write uses that same merged admission.
- * Portfolio and holding need `full` on a path that can access PHI.
- * A support-service caller needs any depth-capped grant.
- * Contacts and vendors write to `effectiveOrgId` directly, so their controllers call this too.
+ * IWMS writes in an org that `X-Org-Context` switched to.
+ * The admission is the depth-capped grant merged with the uncapped home
+ * financial tree. Portfolio and holding need `full`. A stakeholder-reached
+ * org, including one reached only by a grant, stays read-only.
+ * A support-service caller needs any depth-capped grant that is not stakeholder-reached.
+ * Contacts, vendors, documents, and org profile call this on its own.
  */
 export async function assertEffectiveOrgWriteAccess(
   dataSource: DataSource,
@@ -146,35 +154,8 @@ export async function assertEffectiveOrgWriteAccess(
   if (principal.effectiveOrgId === principal.orgId || isOperator(principal)) {
     return true
   }
-  const resolver = new CrossOrgAccessResolver(dataSource)
-  const grants = await resolver.resolveAccess(principal.orgId, principal.effectiveOrgId, {
-    isAdmin: principal.isAdmin,
-    isPlatformAdmin: false,
-  })
-  const tree = await new VcpOrgRollupService(dataSource).authorizedFinancialTree(principal.orgId, {
-    isAdmin: principal.isAdmin,
-  })
-  const entry = mergeFinancialEntry(
-    grants[0] ?? null,
-    tree.nodesByOrgId.get(principal.effectiveOrgId) ?? null,
-  )
-  const supportServiceCaller = principal.orgType === SUPPORT_SERVICE_ORG_TYPE
-  if (
-    entry == null ||
-    (!supportServiceCaller && (entry.accessLevel !== 'full' || entry.canAccessPhi !== true))
-  ) {
-    sendProblem(
-      res,
-      403,
-      PROBLEM_TYPES.crossOrgDenied,
-      'Cross-organization access denied',
-      supportServiceCaller
-        ? 'Access to the target practice is required to create or update operational records there'
-        : 'Full access to the target practice is required to create or update operational records there',
-    )
-    return false
-  }
-  return true
+  const admission = await effectiveOrgAdmission(dataSource, principal)
+  return allowOperationalWrite(principal.orgType, admission, res)
 }
 
 /** IWMS / non-PHI only. Do not reuse on CDR, Bullseye, chart, or guest routes. */
@@ -200,26 +181,79 @@ async function assertWriteEdge(
   targetOrgId: number,
   res: Response,
 ): Promise<boolean> {
-  const resolver = new CrossOrgAccessResolver(dataSource)
-  const grants = await resolver.resolveAccess(source.orgId, targetOrgId, {
+  if (isOperator(principal)) {
+    return true
+  }
+  const homeTree = await ensureHomeFinancialTree(dataSource, principal)
+  const slice = sliceFinancialTree(homeTree, source.orgId)
+  const resolved = await resolveMergedOrgAdmission(dataSource, {
+    sourceOrgId: source.orgId,
+    targetOrgId,
     isAdmin: principal.isAdmin,
     isPlatformAdmin: isOperator(principal),
+    financialNode: slice.nodesByOrgId.get(targetOrgId) ?? null,
   })
-  const grant = grants[0]
-  const supportServiceCaller = source.orgType === SUPPORT_SERVICE_ORG_TYPE
-  if (grant == null || (!supportServiceCaller && grant.accessLevel !== 'full')) {
-    sendProblem(
-      res,
-      403,
-      PROBLEM_TYPES.crossOrgDenied,
-      'Cross-organization access denied',
-      supportServiceCaller
-        ? 'Access to the target practice is required to create or update operational records there'
-        : 'Full access to the target practice is required to create or update operational records there',
-    )
-    return false
+  return allowOperationalWrite(source.orgType, resolved.admission, res)
+}
+
+async function effectiveOrgAdmission(
+  dataSource: DataSource,
+  principal: Principal,
+): Promise<MergedOrgAdmission | null> {
+  const stored = principal.effectiveOrgAdmission
+  if (stored != null && stored.targetOrgId === principal.effectiveOrgId) {
+    return stored.admission
   }
-  return true
+  const resolved = await resolveMergedOrgAdmission(dataSource, {
+    sourceOrgId: principal.orgId,
+    targetOrgId: principal.effectiveOrgId,
+    isAdmin: principal.isAdmin,
+    isPlatformAdmin: isOperator(principal),
+    tree: principal.homeFinancialTree,
+  })
+  if (resolved.tree != null) {
+    principal.homeFinancialTree = resolved.tree
+  }
+  principal.effectiveOrgAdmission = {
+    targetOrgId: principal.effectiveOrgId,
+    admission: resolved.admission,
+  }
+  return resolved.admission
+}
+
+async function ensureHomeFinancialTree(
+  dataSource: DataSource,
+  principal: Principal,
+): Promise<AuthorizedFinancialTree> {
+  if (principal.homeFinancialTree != null) {
+    return principal.homeFinancialTree
+  }
+  const tree = await new VcpOrgRollupService(dataSource).authorizedFinancialTree(principal.orgId, {
+    isAdmin: principal.isAdmin,
+  })
+  principal.homeFinancialTree = tree
+  return tree
+}
+
+function allowOperationalWrite(
+  callerOrgType: number,
+  admission: MergedOrgAdmission | null,
+  res: Response,
+): boolean {
+  const supportServiceCaller = callerOrgType === SUPPORT_SERVICE_ORG_TYPE
+  if (!operationalAdmissionDeniesWrite(admission, supportServiceCaller)) {
+    return true
+  }
+  sendProblem(
+    res,
+    403,
+    PROBLEM_TYPES.crossOrgDenied,
+    'Cross-organization access denied',
+    supportServiceCaller && admission?.stakeholderReadOnly !== true
+      ? 'Access to the target practice is required to create or update operational records there'
+      : 'Full access to the target practice is required to create or update operational records there',
+  )
+  return false
 }
 
 /** Load owner slug/name map for a set of org ids (list enrichment). */

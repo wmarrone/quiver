@@ -4,9 +4,8 @@ import type { DataSource } from 'typeorm'
 import { Org } from '../entities/Org'
 import { recordAuditEvent } from '../services/audit/recordAuditEvent'
 import type { AuditLogWriter } from '../services/audit/AuditLogWriter'
-import { CrossOrgAccessResolver } from '../services/authz/CrossOrgAccessResolver'
+import { resolveMergedOrgAdmission } from '../services/authz/mergedOrgAdmission'
 import { isOperator } from '../services/authz/operatorAccess'
-import { mergeFinancialEntry, VcpOrgRollupService } from '../services/vcp/vcpOrgRollupService'
 import {
   UNRESTRICTED_NONCLINICAL_SCOPE,
   intersectNonclinicalScopeWithOrg,
@@ -62,16 +61,17 @@ export function createOrgContextMiddleware(dataSource: DataSource): RequestHandl
       next()
       return
     }
-    const resolver = new CrossOrgAccessResolver(dataSource)
-    const grants = await resolver.resolveAccess(p.orgId, target.id, {
+    const resolved = await resolveMergedOrgAdmission(dataSource, {
+      sourceOrgId: p.orgId,
+      targetOrgId: target.id,
       isAdmin: p.isAdmin,
       isPlatformAdmin: isOperator(p),
     })
-    const tree = await new VcpOrgRollupService(dataSource).authorizedFinancialTree(p.orgId, {
-      isAdmin: p.isAdmin,
-    })
-    const financial = tree.nodesByOrgId.get(target.id) ?? null
-    const entry = mergeFinancialEntry(grants[0] ?? null, financial)
+    if (resolved.tree != null) {
+      p.homeFinancialTree = resolved.tree
+    }
+    p.effectiveOrgAdmission = { targetOrgId: target.id, admission: resolved.admission }
+    const entry = resolved.admission
     if (entry == null) {
       await recordAuditEvent(
         { dataSource, request: reqExt, principal: p },
@@ -96,7 +96,7 @@ export function createOrgContextMiddleware(dataSource: DataSource): RequestHandl
     p.effectiveOrgType = target.type
     p.isCrossOrg = true
     p.canAccessPhi = entry.canAccessPhi
-    p.stakeholderEntry = financial != null && financial.canAccessPhi === false
+    p.stakeholderEntry = entry.stakeholderReadOnly
     if (isOperator(p)) {
       p.nonclinicalScope = UNRESTRICTED_NONCLINICAL_SCOPE
     } else if (p.nonclinicalScope.kind === 'units') {

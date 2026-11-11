@@ -1,5 +1,7 @@
 import type { RoleKey } from '@quiver/types'
+import type { MergedOrgAdmission } from '../services/authz/mergedOrgAdmission'
 import type { NonclinicalScope } from '../services/authz/resolveNonclinicalScope'
+import type { AuthorizedFinancialTree } from '../services/vcp/vcpOrgRollupService'
 
 /**
  * Request principal. Populated after session auth + impersonation layer.
@@ -57,6 +59,16 @@ export type Principal = {
    * Server-only: not copied into `GET /auth/session`.
    */
   authn?: PrincipalAuthn
+  /**
+   * Home financial tree for this request. Org context fills it on a switch.
+   * An owner-practice write fills it on a miss. Server-only.
+   */
+  homeFinancialTree?: AuthorizedFinancialTree
+  /**
+   * Merged admission of the switched effective org. Absent until that
+   * admission has been resolved. Server-only.
+   */
+  effectiveOrgAdmission?: { targetOrgId: number; admission: MergedOrgAdmission | null }
 }
 
 export type PrincipalAuthn =

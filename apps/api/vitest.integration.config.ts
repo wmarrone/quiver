@@ -30,6 +30,9 @@ const contactsVendorsTest =
 const opsXOrgContextWriteTest =
   'apps/api/src/__tests__/opsScope/opsXOrgContextWrite.api.integration.test.ts'
 
+const operationalAdmissionTest =
+  'apps/api/src/__tests__/opsScope/operationalAdmission.integration.test.ts'
+
 const documentCrossOrgWriteTest =
   'apps/api/src/__tests__/opsScope/documentCrossOrgWrite.api.integration.test.ts'
 
@@ -105,6 +108,7 @@ export default defineConfig({
           ouAccessSubdivisionTest,
           contactsVendorsTest,
           opsXOrgContextWriteTest,
+          operationalAdmissionTest,
           documentCrossOrgWriteTest,
           orgRelationshipsIntegrationTest,
           softDeleteEdgesOfDeactivatedOrgsTest,
@@ -118,6 +122,7 @@ export default defineConfig({
           ouAccessSubdivisionTest,
           contactsVendorsTest,
           opsXOrgContextWriteTest,
+          operationalAdmissionTest,
           documentCrossOrgWriteTest,
           orgRelationshipsIntegrationTest,
           softDeleteEdgesOfDeactivatedOrgsTest,

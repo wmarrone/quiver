@@ -4,8 +4,7 @@ import { PLATFORM_ORG_TYPE_CODE } from '@quiver/types'
 import type { SessionImpersonation, SessionPrincipal, SessionResponse } from '@quiver/types'
 import { Org } from '../../entities/Org'
 import { User } from '../../entities/User'
-import { CrossOrgAccessResolver } from '../authz/CrossOrgAccessResolver'
-import { mergeFinancialEntry, VcpOrgRollupService } from '../vcp/vcpOrgRollupService'
+import { resolveMergedOrgAdmission } from '../authz/mergedOrgAdmission'
 import {
   computeNeedsOrgSelection,
   resolveHomeOrgForUser,
@@ -100,22 +99,15 @@ export async function buildSessionResponseForRequest(
     if (targetCtx == null) {
       canAccessPhi = false
     } else {
-      const resolver = new CrossOrgAccessResolver(dataSource)
       const isPlat = actorIsPlatformAdmin && impersonation == null
-      const grants = await resolver.resolveAccess(effectiveHome.orgId, targetCtx.id, {
+      const resolved = await resolveMergedOrgAdmission(dataSource, {
+        sourceOrgId: effectiveHome.orgId,
+        targetOrgId: targetCtx.id,
         isAdmin: effectiveHome.isAdmin,
         isPlatformAdmin: isPlat,
       })
-      const tree = await new VcpOrgRollupService(dataSource).authorizedFinancialTree(
-        effectiveHome.orgId,
-        { isAdmin: effectiveHome.isAdmin },
-      )
-      const entry = mergeFinancialEntry(
-        grants[0] ?? null,
-        tree.nodesByOrgId.get(targetCtx.id) ?? null,
-      )
-      canAccessPhi = entry?.canAccessPhi ?? false
-      isCrossOrgSession = entry != null
+      canAccessPhi = resolved.admission?.canAccessPhi ?? false
+      isCrossOrgSession = resolved.admission != null
       if (isCrossOrgSession) {
         crossOrgTargetId = targetCtx.id
       }
