@@ -44,14 +44,11 @@ describe('determination', () => {
       '4361686bf9e6c564585aae8c4dfe73d2445dc882f45bee5ebc358a43f6ffb5eb',
     )
     assertDetermined(signedEight?.map_sha256 ?? '', 8, determinationPath, 'prod-clone')
-    const unsignedNine = determinations.find((row) => row.map_version === 9)
-    expect(unsignedNine?.determiner).toBe('draft')
-    expect(unsignedNine?.role).toBe('awaiting privacy officer')
-    expect(unsignedNine?.map_sha256).toBe(loaded.mapSha256)
-    expect(() => assertDetermined(loaded.mapSha256, 9, determinationPath, 'prod-clone')).toThrow(
-      /not signed/,
-    )
-    expect(() => assertDetermined(loaded.mapSha256, 9, determinationPath, 'local')).not.toThrow()
+    const signedNine = determinations.find((row) => row.map_version === 9)
+    expect(signedNine?.determiner).toBe('Mark')
+    expect(signedNine?.role).toBe('privacy officer')
+    expect(signedNine?.map_sha256).toBe(loaded.mapSha256)
+    assertDetermined(loaded.mapSha256, 9, determinationPath, 'prod-clone')
     expect(readFileSync(determinationPath, 'utf8')).toContain('map_version: 5')
     expect(() =>
       assertDetermined(`${loaded.mapSha256.slice(0, 63)}0`, 5, determinationPath),
