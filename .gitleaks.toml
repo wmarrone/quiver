@@ -8,5 +8,5 @@ useDefault = true
 [[rules]]
 id = "dummy-gitleaks-token"
 description = "Obviously fake test token"
-regex = '''dummy-gitleaks-token-\x6eot-a-key'''
+regex = '''(?m)^dummy-gitleaks-token-\x6eot-a-key$'''
 keywords = ["dummy-gitleaks-token-"]

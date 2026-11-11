@@ -72,7 +72,7 @@ Add job id `gitleaks`, `name: gitleaks`, after `changes`.
 - A repo test reads `.gitleaks.toml` and fails if `himsa13/` is allowlisted or excluded. It lives in `ingest-guard.test.sh`, which runs on every pull request.
 - The shape test asserts this job’s `permissions` is exactly `{contents: read}` and that its checkout sets `persist-credentials: false`.
 
-Hermetic red case (BH108P-3): a temporary git repo has a merge commit whose combined diff introduces the obviously fake token `dummy-gitleaks-token-not-a-key`, and neither parent has that token. The scan with the merge-diff flag fails. The token is not shaped like a cloud key.
+Hermetic red case (BH108P-3): a temporary git repo has a merge commit whose combined diff introduces the dummy test token assembled in `.github/scripts/gitleaks-merge-commit.test.sh`, and neither parent has that token. The scan with the merge-diff flag fails. The token is not shaped like a cloud key.
 
 ## Ingest-guard job
 
