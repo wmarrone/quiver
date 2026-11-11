@@ -6,6 +6,7 @@ import { PROBLEM_TYPES, sendProblem } from '../middleware/problemJson'
 import { withMinDuration } from '../middleware/withMinDuration'
 import {
   createGuestClaimRateLimitByIp,
+  createGuestMarketingReadRateLimitByIp,
   createGuestVerifyRateLimitByIp,
 } from '../middleware/guestRateLimit'
 import { createGuestPrincipalMiddleware, requireGuestPrincipal } from '../middleware/guestPrincipal'
@@ -59,6 +60,7 @@ export function createGuestRouter(dataSource: DataSource): ReturnType<typeof Rou
   const requireGuest = createGuestPrincipalMiddleware(dataSource)
   const guestClaimRateLimitByIp = createGuestClaimRateLimitByIp(dataSource)
   const guestVerifyRateLimitByIp = createGuestVerifyRateLimitByIp(dataSource)
+  const guestMarketingReadRateLimitByIp = createGuestMarketingReadRateLimitByIp(dataSource)
 
   // withMinDuration adds a minimum response floor (not constant-time): valid and
   // invalid claim paths both wait at least ~250ms before responding.
@@ -484,7 +486,8 @@ export function createGuestRouter(dataSource: DataSource): ReturnType<typeof Rou
   r.post('/marketing/start', withMinDuration(), guestClaimRateLimitByIp, marketingGuest.start)
   r.post('/marketing/verify/email/start', guestVerifyRateLimitByIp, marketingGuest.startEmail)
   r.post('/marketing/verify', guestVerifyRateLimitByIp, marketingGuest.verify)
-  r.get('/marketing/csv', marketingGuest.downloadCsv)
+  r.get('/marketing/runs', guestMarketingReadRateLimitByIp, marketingGuest.readRuns)
+  r.get('/marketing/csv', guestMarketingReadRateLimitByIp, marketingGuest.downloadCsv)
 
   r.post('/logout', requireGuest, (async (req, res) => {
     const principal = requireGuestPrincipal(req)
