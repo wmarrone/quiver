@@ -80,6 +80,7 @@ function storedEvent(id: string, actionId: string, availableAt: Date): StoredEve
 
 function passHarness(events: StoredEvent[], clock: { at: Date }, claimBatch = settings.claimBatch) {
   let claimedIds: string[] = []
+  let runRecord: CdrIngestionRun | null = null
   const passSettings = { ...settings, claimBatch }
   const backoff: Date[] = []
   const sql: string[] = []
@@ -119,7 +120,10 @@ function passHarness(events: StoredEvent[], clock: { at: Date }, claimBatch = se
   })
   repos.set(CdrIngestionRun, {
     create: (row: object) => Object.assign(new CdrIngestionRun(), { id: 'run-1', ...row }),
-    save: async (row: CdrIngestionRun) => row,
+    save: async (row: CdrIngestionRun) => {
+      runRecord = row
+      return row
+    },
     update: async () => undefined,
   })
   const dataSource = {
@@ -197,6 +201,9 @@ function passHarness(events: StoredEvent[], clock: { at: Date }, claimBatch = se
     backoff,
     sql,
     fetchEventResource,
+    get runRecord() {
+      return runRecord
+    },
     run: () =>
       runNoahEsEventPass({
         dataSource: dataSource as unknown as DataSource,
@@ -387,6 +394,14 @@ describe('runNoahEsEventPass forbidden breaker', () => {
     await pass.run()
     expect(pass.fetchEventResource).toHaveBeenCalled()
     error.mockRestore()
+  })
+
+  it('records forbidden_breaker on the ingestion run', async () => {
+    const events = [1, 2, 3, 4, 5].map((n) => storedEvent(String(n), 'shared', start))
+    const pass = passHarness(events, { at: start })
+    const result = await pass.run()
+    expect(result.outcome).toBe('forbidden_breaker')
+    expect(pass.runRecord?.status).toBe('forbidden_breaker')
   })
 
   it('trips on the fifth fetch when eight forbidden rows straddle a claim batch of four', async () => {

@@ -145,7 +145,8 @@ export async function runNoahEsEventPass(deps: {
   const owner: Owner = { holder: deps.holder, runId: run.id }
   const counts: Record<string, number> = {}
   const tally: { current: NoahEsBreakerTally } = { current: emptyNoahEsBreakerTally() }
-  let outcome: 'succeeded' | 'partial' | 'interrupted' | 'failed' = 'succeeded'
+  let outcome: 'succeeded' | 'partial' | 'interrupted' | 'failed' | 'forbidden_breaker' =
+    'succeeded'
   let breaker = false
   const renewTimer = setInterval(() => {
     void renewOwned(deps, org.id, owner, now()).catch((err: unknown) => {
@@ -188,7 +189,7 @@ export async function runNoahEsEventPass(deps: {
       })
       if (stop === 'forbidden_breaker') {
         breaker = true
-        outcome = 'interrupted'
+        outcome = 'forbidden_breaker'
         break
       }
       if (stop === 'token_rejected') {
