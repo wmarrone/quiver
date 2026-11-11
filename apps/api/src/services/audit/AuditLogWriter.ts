@@ -1,8 +1,11 @@
 import { randomBytes } from 'node:crypto'
-import type { DataSource, QueryDeepPartialEntity } from 'typeorm'
+import type { DataSource, EntityManager, QueryDeepPartialEntity } from 'typeorm'
 import type { Request } from 'express'
-import { getAppendOnlyAuditLogRepository } from '../../repositories/auditLogRepository'
-import type { AuditLog } from '../../entities/AuditLog'
+import {
+  appendOnlyAuditLogGuards,
+  getAppendOnlyAuditLogRepository,
+} from '../../repositories/auditLogRepository'
+import { AuditLog } from '../../entities/AuditLog'
 import type { Principal } from '../../types/principal'
 import { clientIpFromRequest } from '../../util/request'
 
@@ -145,6 +148,15 @@ export async function insertAppendOnlyAuditLogRow(
   row: QueryDeepPartialEntity<AuditLog>,
 ): Promise<void> {
   const repo = getAppendOnlyAuditLogRepository(dataSource)
+  await repo.insert(row)
+}
+
+/** Same append-only insert, on the caller's transaction. */
+export async function insertAuditLogRowTx(
+  em: EntityManager,
+  row: QueryDeepPartialEntity<AuditLog>,
+): Promise<void> {
+  const repo = em.getRepository(AuditLog).extend(appendOnlyAuditLogGuards)
   await repo.insert(row)
 }
 

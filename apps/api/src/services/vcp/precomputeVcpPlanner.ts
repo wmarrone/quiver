@@ -2,6 +2,7 @@ import { type DataSource } from 'typeorm'
 import { generateSlug, isPracticeOrgTypeCode } from '@quiver/types'
 import { getCommitSha, getEnvName } from '../../config/env'
 import { Org } from '../../entities/Org'
+import { resolveKpiHistoryWindow } from '../kpiHistory/kpiHistoryWindow'
 import { nightlyCohortSystemActor, systemAuditIdentity } from '../rpt/cohortRecomputeAudit'
 import { resolveCohortDefinitionVersions } from '../rpt/resolveCohortDefinitionVersions'
 import {
@@ -69,6 +70,8 @@ export type PrecomputeOrgResult = {
   hoursCells: number
   cohortMonths: number
   snapshotCells: number
+  /** False when the org was skipped, the lease was lost, or this was a dry run. */
+  completed: boolean
 }
 
 export type PrecomputeVcpPlannerResult = {
@@ -272,6 +275,7 @@ export async function precomputeAllOrgs(
           hoursCells: 0,
           cohortMonths: 0,
           snapshotCells: 0,
+          completed: false,
         })
         continue
       }
@@ -301,12 +305,17 @@ export async function precomputeAllOrgs(
         })
       }
       throwIfLost()
-      const hoursCells = await precomputeOrgHours(hours, org.id, months, dryRun, throwIfLost)
+      const widened = dryRun
+        ? { from, widened: false }
+        : await resolveKpiHistoryWindow(dataSource, org.id, from, to)
+      const orgFrom = widened.from
+      const orgMonths = orgFrom === from ? months : enumerateCalendarMonths(orgFrom, to)
+      const hoursCells = await precomputeOrgHours(hours, org.id, orgMonths, dryRun, throwIfLost)
       throwIfLost()
       const cohort = await precomputeOrgCohorts(
         dataSource,
         org.id,
-        from,
+        orgFrom,
         to,
         dryRun,
         throwIfLost,
@@ -320,6 +329,7 @@ export async function precomputeAllOrgs(
         hoursCells,
         cohortMonths: cohort.months,
         snapshotCells: dryRun ? 0 : cohort.snapshotRows,
+        completed: !dryRun,
       })
     } catch (err) {
       if (lease != null && err instanceof LostOrgIngestLeaseError) {
@@ -330,6 +340,7 @@ export async function precomputeAllOrgs(
           hoursCells: 0,
           cohortMonths: 0,
           snapshotCells: 0,
+          completed: false,
         })
         continue
       }

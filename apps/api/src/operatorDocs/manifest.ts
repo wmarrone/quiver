@@ -194,9 +194,27 @@ export const OPERATOR_DOCS_MANIFEST: readonly OperatorDocManifestEntry[] = [
     group: 'operations',
   },
   {
+    slug: 'adjustment-type-mapping-operations',
+    title: 'Adjustment type mapping',
+    sourceFile: 'adjustment-type-mapping-operations.md',
+    group: 'operations',
+  },
+  {
     slug: 'background-processes',
     title: 'Background processes',
     sourceFile: 'background-processes.md',
+    group: 'operations',
+  },
+  {
+    slug: 'kpi-history-architecture',
+    title: 'KPI history',
+    sourceFile: 'kpi-history-architecture.md',
+    group: 'operations',
+  },
+  {
+    slug: 'kpi-history-operations',
+    title: 'KPI history — operations',
+    sourceFile: 'kpi-history-operations.md',
     group: 'operations',
   },
   {

@@ -1,3 +1,4 @@
+import type { AdjustmentBuckets } from '../adjustmentTypeRoles.js'
 import type { VcpActualsHorizon } from '../vcp/metrics.js'
 import type { VcpPatientCohortMonthlySnapshot, VcpPlannerFacts } from '../vcp/facts.js'
 import type { RptLocationMonthlyHoursSnapshot } from './rptProviderHours.js'
@@ -59,6 +60,8 @@ export type VcpRevenueMonthlySnapshot = {
   revenueCents: number
   /** Whole USD per VCP metric convention. */
   revenue: number
+  /** Amount deducted that month, by bucket. Sums to gross minus net for the month. */
+  adjustmentBuckets: AdjustmentBuckets
 }
 
 export type VcpActiveDatabaseDeclineMonthlySnapshot = {
@@ -112,6 +115,13 @@ export type VcpPlannerActualsResponse = {
   revenueActual: number | null
   /** Monthly revenue for the selected horizon; null when no practice orgs. */
   revenueMonthlySeries: readonly VcpRevenueMonthlySnapshot[] | null
+  /** Window totals for the net figures. Revenue buckets are per month on the series. */
+  breakdowns: {
+    atp: AdjustmentBuckets
+    privateAtp: AdjustmentBuckets
+    tpaFit: AdjustmentBuckets
+    tpaAddl: AdjustmentBuckets
+  }
   /** Sum of HAID line-item quantities (whole units); null when no practice orgs in rollup. */
   totalUnitCountActual: number | null
   /** HAID units on managed-care invoices/payments (whole units); null when no practice orgs. */
@@ -172,6 +182,10 @@ export type VcpPlannerActualsResponse = {
   testApptNoShowCountActual: number | null
   /** Mapped testing appointments with status canceled. */
   testApptCanceledCountActual: number | null
+  /** No-show testing appointments divided by scheduled (0–100). Null when none were scheduled. */
+  testApptNoShowRateActual: number | null
+  /** Canceled testing appointments divided by scheduled (0–100). Null when none were scheduled. */
+  testApptCancelRateActual: number | null
   /**
    * Completed patient opportunities whose anchoring hearing-test event was not a
    * mapped testing/test_and_fit appointment type (opportunistic AUDG tests).
@@ -179,6 +193,11 @@ export type VcpPlannerActualsResponse = {
   opportunisticOppCountActual: number | null
   /** Opportunistic opportunities with HAID sale within 90 days of the test. */
   opportunisticOppClosedCountActual: number | null
+  /**
+   * Opportunistic closes after reversals divided by opportunistic opportunities (0–100).
+   * Null when there are no opportunities.
+   */
+  opportunisticCloseRateActual: number | null
   /**
    * Opportunistic opportunities as a percent of completed patient opportunities
    * (0–100); null when opportunity count is 0.
@@ -212,6 +231,11 @@ export type VcpPlannerActualsResponse = {
   newPatientChannelMonthlySeries: readonly VcpNewPatientChannelMonthlySnapshot[] | null
   /** Repurchase rate (0–100): repurchase cohort opps with HAID sale within 90 days of test ÷ repurchase opps in window; null when no repurchase opps. */
   repurchaseRateActual: number | null
+  /**
+   * Repurchase closes after reversals. Numerator of the database repurchase rate.
+   * Null when no practice orgs.
+   */
+  repurchasedCountActual: number | null
   /** Completed patient opportunities with no HAID sale within 90 days of the test (the close-rate window); null when no practice orgs. */
   patientTestedNotSoldCountActual: number | null
   /** Underlying cohort facts for planner metrics; null series when no practice orgs. */

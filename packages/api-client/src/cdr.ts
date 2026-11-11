@@ -49,6 +49,8 @@ import {
   type PatchCdrAppointmentTypeMappingRequest,
   type PatchCdrEhrUserRequest,
   type PutCdrFeeMappingRequest,
+  type CdrAdjustmentTypeMappingListResponse,
+  type PutCdrAdjustmentTypeMappingRequest,
 } from '@quiver/types'
 import type { ApiRequester } from './client.js'
 import { parseWithSchema } from './parseResponse.js'
@@ -206,6 +208,18 @@ export type CdrApi = {
   ): Promise<CdrAppointmentTypeMappingRow>
   listFeeMappings(xOrgContext?: string): Promise<CdrFeeMappingListResponse>
   putFeeMapping(body: PutCdrFeeMappingRequest, xOrgContext?: string): Promise<CdrFeeMappingRow>
+  listAdjustmentTypeMappings(
+    xOrgContext?: string,
+    options?: { includeExamples?: boolean },
+  ): Promise<CdrAdjustmentTypeMappingListResponse>
+  putAdjustmentTypeMapping(
+    body: PutCdrAdjustmentTypeMappingRequest,
+    xOrgContext?: string,
+  ): Promise<CdrAdjustmentTypeMappingListResponse>
+  deleteAdjustmentTypeMapping(
+    slug: string,
+    xOrgContext?: string,
+  ): Promise<CdrAdjustmentTypeMappingListResponse>
   listEhrUsers(query?: CdrEhrUsersListQuery, xOrgContext?: string): Promise<CdrEhrUserResponse[]>
   listEhrLists(xOrgContext?: string): Promise<CdrEhrListsResponse>
   listInboundDrops(): Promise<CdrInboundDropsResponse>
@@ -456,6 +470,28 @@ export function createCdrApi(client: ApiRequester): CdrApi {
         ...ctx(xOrgContext),
         body,
       })
+    },
+    listAdjustmentTypeMappings(xOrgContext, options) {
+      const examples = options?.includeExamples === false ? '?examples=0' : ''
+      return client.request<CdrAdjustmentTypeMappingListResponse>(
+        'GET',
+        `/api/cdr/adjustment-type-mappings${examples}`,
+        ctx(xOrgContext),
+      )
+    },
+    putAdjustmentTypeMapping(body, xOrgContext) {
+      return client.request<CdrAdjustmentTypeMappingListResponse>(
+        'PUT',
+        '/api/cdr/adjustment-type-mappings',
+        { ...ctx(xOrgContext), body },
+      )
+    },
+    deleteAdjustmentTypeMapping(slug, xOrgContext) {
+      return client.request<CdrAdjustmentTypeMappingListResponse>(
+        'DELETE',
+        `/api/cdr/adjustment-type-mappings/${encodeURIComponent(slug)}`,
+        ctx(xOrgContext),
+      )
     },
     listEhrUsers(query, xOrgContext) {
       return client.request<CdrEhrUserResponse[]>('GET', '/api/cdr/ehr-users', {

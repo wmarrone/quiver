@@ -116,6 +116,42 @@ export async function queryActiveDatabaseLocationMonthSeries(
   }))
 }
 
+/**
+ * Distinct patients for one practice and one snapshot month.
+ * `month` is 0-based, matching `activeDatabaseLookbackRange`.
+ * Deactivated locations and unattributed visits are included.
+ */
+export async function queryActiveDatabasePracticeDistinct(
+  dataSource: DataSource,
+  params: { orgId: number; year: number; month: number },
+): Promise<number> {
+  const { sql: snapshotsSql, binds: snapshotBinds } = buildSnapshotsUnionSql([
+    { year: params.year, month: params.month },
+  ])
+  const rows = await dataSource.query<Array<{ count: string | number }>>(
+    `
+    WITH snapshots AS (
+      ${snapshotsSql}
+    ),
+    ranked AS (
+      SELECT visit.patient_id AS patient_id
+      FROM snapshots s
+      INNER JOIN cdr_visit visit
+        ON visit.org_id = ?
+        AND visit.deactivated_at IS NULL
+        AND visit.status IN (${STATUS_SQL})
+        AND visit.visit_anchor_date IS NOT NULL
+        AND visit.visit_anchor_date >= s.lookback_start
+        AND visit.visit_anchor_date < s.lookback_end_exclusive
+    )
+    SELECT COUNT(DISTINCT patient_id) AS count
+    FROM ranked
+    `,
+    [...snapshotBinds, params.orgId],
+  )
+  return parseInt(String(rows[0]?.count ?? 0), 10) || 0
+}
+
 export async function queryActiveDatabaseMonthlySeries(
   dataSource: DataSource,
   params: VcpPlannerActiveDatabaseParams,

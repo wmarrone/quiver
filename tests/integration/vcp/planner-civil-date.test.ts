@@ -33,13 +33,24 @@ import {
   queryScheduledHearingTestEventsForMonth,
 } from '../../../apps/api/src/services/vcp/vcpHearingTestEvents'
 import { queryVcpPlannerTestAppointmentOutcomeActuals } from '../../../apps/api/src/services/vcp/vcpPlannerTestAppointmentOutcomeActuals'
-import { queryVcpPlannerNewPatientChannelActuals } from '../../../apps/api/src/services/vcp/vcpPlannerNewPatientChannelActuals'
-import { queryActiveDatabaseLocationMonthSeries } from '../../../apps/api/src/services/vcp/vcpPlannerActiveDatabaseActuals'
 import {
-  queryCloseRateCounts,
-  queryCloseRateCountsByLocation,
-} from '../../../apps/api/src/services/vcp/vcpPlannerCloseRateActuals'
+  queryChannelPrimitivesByLocation,
+  queryClosersByLocationMonthly,
+  queryVcpPlannerNewPatientChannelActuals,
+} from '../../../apps/api/src/services/vcp/vcpPlannerNewPatientChannelActuals'
+import { queryActiveDatabaseLocationMonthSeries } from '../../../apps/api/src/services/vcp/vcpPlannerActiveDatabaseActuals'
 import { queryVcpPlannerOpportunisticTestingActuals } from '../../../apps/api/src/services/vcp/vcpPlannerOpportunisticTestingActuals'
+
+async function closeCounts(
+  params: Parameters<typeof queryVcpPlannerNewPatientChannelActuals>[1],
+): Promise<{ newPatientCount: number; closedCount: number }> {
+  const channel = await queryVcpPlannerNewPatientChannelActuals(AppDataSource, params)
+  return {
+    newPatientCount:
+      (channel.newPatientTpaCountActual ?? 0) + (channel.newPatientPrivateCountActual ?? 0),
+    closedCount: channel.closedCountActual ?? 0,
+  }
+}
 import { queryVcpPlannerPatientCohortFacts } from '../../../apps/api/src/services/vcp/vcpPlannerPatientCohortFacts'
 import { systemAuditIdentity } from '../../../apps/api/src/services/rpt/cohortRecomputeAudit'
 import { patientCohortComputationVersion } from '../../../apps/api/src/services/rpt/patientCohortComputationVersion'
@@ -92,6 +103,11 @@ describeDb('VCP planner calendar-date axis', () => {
     await AppDataSource.query(`DELETE FROM rpt_org_planner_metric_snapshot WHERE org_id IN (?)`, [
       ids,
     ])
+    await AppDataSource.query(
+      `DELETE FROM rpt_org_location_monthly_kpi_snapshot WHERE org_id IN (?)`,
+      [ids],
+    )
+    await AppDataSource.query(`DELETE FROM rpt_location_monthly_hours WHERE org_id IN (?)`, [ids])
     await AppDataSource.query(`DELETE FROM audit_log WHERE actor_org_id IN (?)`, [ids])
     await AppDataSource.query(`DELETE FROM location_ehr_link WHERE org_id IN (?)`, [ids])
     await AppDataSource.query(`DELETE FROM location WHERE org_id IN (?)`, [ids])
@@ -174,7 +190,7 @@ describeDb('VCP planner calendar-date axis', () => {
 
     const params = { orgIds: [fx.org.id], window: WINDOW }
     await fillCohortMonths(fx)
-    const close = await queryCloseRateCounts(AppDataSource, params)
+    const close = await closeCounts(params)
     expect(close).toEqual({ newPatientCount: 4, closedCount: 3 })
 
     const channel = await queryVcpPlannerNewPatientChannelActuals(AppDataSource, params)
@@ -276,7 +292,7 @@ describeDb('VCP planner calendar-date axis', () => {
     const closedCount = cases.filter((c) => c.closed).length
     const params = { orgIds: [fx.org.id], window: WINDOW }
     await fillCohortMonths(fx)
-    expect(await queryCloseRateCounts(AppDataSource, params)).toEqual({
+    expect(await closeCounts(params)).toEqual({
       newPatientCount: cases.length,
       closedCount,
     })
@@ -285,9 +301,12 @@ describeDb('VCP planner calendar-date axis', () => {
     })
 
     const closeByLocation = new Map(
-      (await queryCloseRateCountsByLocation(AppDataSource, params)).map((row) => [
+      (await queryChannelPrimitivesByLocation(AppDataSource, params)).map((row) => [
         row.locationId,
-        row,
+        {
+          closedCount: row.closedCount,
+          newPatientCount: row.newPatientTpaCount + row.newPatientPrivateCount,
+        },
       ]),
     )
     const tnsByLocation = new Map(
@@ -455,7 +474,7 @@ describeDb('VCP planner calendar-date axis', () => {
 
     const params = { orgIds: [fx.org.id], window: WINDOW }
     await fillCohortMonths(fx)
-    const close = await queryCloseRateCounts(AppDataSource, params)
+    const close = await closeCounts(params)
     expect(close).toEqual({ newPatientCount: 7, closedCount: 1 })
 
     const cohort = await queryVcpPlannerPatientCohortFacts(AppDataSource, params)
@@ -570,9 +589,9 @@ describeDb('VCP planner calendar-date axis', () => {
     expect(privateAtWinner.newPatientTpaCountActual).toBe(0)
 
     const closeByLocation = new Map(
-      (await queryCloseRateCountsByLocation(AppDataSource, params)).map((row) => [
+      (await queryChannelPrimitivesByLocation(AppDataSource, params)).map((row) => [
         row.locationId,
-        row.newPatientCount,
+        row.newPatientTpaCount + row.newPatientPrivateCount,
       ]),
     )
     const september = await queryHearingTestEventsForMonth(AppDataSource, {
@@ -587,6 +606,93 @@ describeDb('VCP planner calendar-date axis', () => {
         tie.winner,
       )
     }
+  })
+
+  it('does not count a patient as new at a later location', async () => {
+    const fx = await seedPractice('civil-later-location')
+    const testing = await seedAppointmentType(fx, 'testing', null)
+    const first = await seedLocation(fx, 'First clinic', 'America/Chicago')
+    const later = await seedLocation(fx, 'Later clinic', 'America/Chicago')
+    const patient = await seedPatient(fx, 'Moved')
+    await seedHearingVisit(fx, {
+      patientId: patient.id,
+      locationId: first.id,
+      appointmentTypeId: testing.id,
+      providerId: null,
+      scheduledAt: new Date('2026-09-01T15:00:00.000Z'),
+      timeZone: 'America/Chicago',
+    })
+    await seedHearingVisit(fx, {
+      patientId: patient.id,
+      locationId: later.id,
+      appointmentTypeId: testing.id,
+      providerId: null,
+      scheduledAt: new Date('2026-09-15T15:00:00.000Z'),
+      timeZone: 'America/Chicago',
+    })
+
+    const params = { orgIds: [fx.org.id], window: WINDOW }
+    const atLater = await queryVcpPlannerNewPatientChannelActuals(AppDataSource, {
+      ...params,
+      locationIds: [later.id],
+    })
+    expect(atLater.newPatientPrivateCountActual).toBe(0)
+    expect(atLater.newPatientTpaCountActual).toBe(0)
+    const atFirst = await queryVcpPlannerNewPatientChannelActuals(AppDataSource, {
+      ...params,
+      locationIds: [first.id],
+    })
+    expect(atFirst.newPatientPrivateCountActual).toBe(1)
+    expect(atFirst.newPatientTpaCountActual).toBe(0)
+  })
+
+  it('counts a close at the first-test location when the sale is at another location', async () => {
+    const fx = await seedPractice('civil-close-elsewhere')
+    const first = await seedLocation(fx, 'First clinic', 'America/Chicago')
+    const saleClinic = await seedLocation(fx, 'Sale clinic', 'America/Chicago')
+    const testing = await seedAppointmentType(fx, 'testing', null)
+    const patient = await seedPatient(fx, 'Cross')
+    await seedHearingVisit(fx, {
+      patientId: patient.id,
+      locationId: first.id,
+      appointmentTypeId: testing.id,
+      providerId: null,
+      scheduledAt: new Date('2026-09-01T15:00:00.000Z'),
+      timeZone: 'America/Chicago',
+    })
+    await seedHaid(fx, patient.id, saleClinic.id, new Date('2026-09-10T00:00:00.000Z'))
+
+    const params = { orgIds: [fx.org.id], window: WINDOW }
+    const byLocation = await queryChannelPrimitivesByLocation(AppDataSource, params)
+    expect(byLocation.find((row) => row.locationId === first.id)).toMatchObject({
+      newPatientPrivateCount: 1,
+      closedCount: 1,
+    })
+    expect(byLocation.find((row) => row.locationId === saleClinic.id)?.closedCount ?? 0).toBe(0)
+
+    const closers = await queryClosersByLocationMonthly(AppDataSource, params)
+    expect(closers).toEqual([
+      {
+        locationId: first.id,
+        year: 2026,
+        month: 9,
+        privateClosedCount: 1,
+        tpaClosedCount: 0,
+      },
+    ])
+
+    const atSale = await queryVcpPlannerNewPatientChannelActuals(AppDataSource, {
+      ...params,
+      locationIds: [saleClinic.id],
+    })
+    expect(atSale.closedCountActual).toBe(0)
+    expect(atSale.newPatientPrivateCountActual).toBe(0)
+    const atFirst = await queryVcpPlannerNewPatientChannelActuals(AppDataSource, {
+      ...params,
+      locationIds: [first.id],
+    })
+    expect(atFirst.closedCountActual).toBe(1)
+    expect(atFirst.newPatientPrivateCountActual).toBe(1)
   })
 
   it('buckets HTTP visits on the clinic day, including a two-zone midnight straddle', async () => {
@@ -711,6 +817,75 @@ describeDb('VCP planner calendar-date axis', () => {
     })
     expect(snapshot).toEqual({ ok: false, missReason: 'versionMismatch' })
   })
+
+  it('counts the four new-patient fixtures and keeps a repurchase patient out of that count', async () => {
+    const fx = await seedPractice('civil-membership')
+    const clinic = await seedLocation(fx, 'Membership', 'America/Chicago')
+    const tpa = await seedAppointmentType(fx, 'testing', 'tpa')
+    const privatePay = await seedAppointmentType(fx, 'testing', 'private')
+    const unmapped = await seedAppointmentType(fx, 'testing', null)
+    const at = (day: string) => new Date(`${day}T15:00:00.000Z`)
+
+    const seedFirstTest = async (
+      name: string,
+      day: string,
+      appointmentTypeId: number | null,
+      withAudiogram: boolean,
+    ): Promise<void> => {
+      const patient = await seedPatient(fx, name)
+      const visit = await seedHearingVisit(fx, {
+        patientId: patient.id,
+        locationId: clinic.id,
+        appointmentTypeId,
+        providerId: null,
+        scheduledAt: at(day),
+        timeZone: 'America/Chicago',
+      })
+      if (withAudiogram) await seedAudg(fx, patient.id, visit.id)
+    }
+
+    await seedFirstTest('TpaMapped', '2026-09-02', tpa.id, false)
+    await seedFirstTest('PrivateMapped', '2026-09-03', privatePay.id, false)
+    await seedFirstTest('Unmapped', '2026-09-04', unmapped.id, false)
+    await seedFirstTest('AudiogramOnly', '2026-09-05', null, true)
+
+    const repurchase = await seedPatient(fx, 'Repurchase')
+    const earlier = await seedHearingVisit(fx, {
+      patientId: repurchase.id,
+      locationId: clinic.id,
+      appointmentTypeId: null,
+      providerId: null,
+      scheduledAt: at('2020-03-01'),
+      timeZone: 'America/Chicago',
+    })
+    await seedAudg(fx, repurchase.id, earlier.id)
+    await seedHaid(fx, repurchase.id, clinic.id, at('2020-03-15'))
+    const again = await seedHearingVisit(fx, {
+      patientId: repurchase.id,
+      locationId: clinic.id,
+      appointmentTypeId: null,
+      providerId: null,
+      scheduledAt: at('2026-09-10'),
+      timeZone: 'America/Chicago',
+    })
+    await seedAudg(fx, repurchase.id, again.id)
+    await seedHaid(fx, repurchase.id, clinic.id, at('2026-09-12'))
+
+    const params = { orgIds: [fx.org.id], window: WINDOW }
+    await fillCohortMonths(fx)
+    const channel = await queryVcpPlannerNewPatientChannelActuals(AppDataSource, params)
+    expect(channel.newPatientTpaCountActual).toBe(1)
+    expect(channel.newPatientPrivateCountActual).toBe(3)
+
+    const cohort = await queryVcpPlannerPatientCohortFacts(AppDataSource, params)
+    const bookedNew =
+      (channel.newPatientTpaCountActual ?? 0) + (channel.newPatientPrivateCountActual ?? 0)
+    expect(cohort.newPatientCount).toBe(bookedNew)
+
+    const repurchaseCounts = await queryRepurchaseRateCounts(AppDataSource, params)
+    expect(repurchaseCounts).toEqual({ repurchaseOppCount: 1, repurchasedCount: 1 })
+    expect(cohort.repurchaseOppCount).toBe(repurchaseCounts.repurchaseOppCount)
+  })
 })
 
 async function fillCohortMonths(fx: Fixture): Promise<void> {
@@ -792,7 +967,7 @@ async function seedLocation(fx: Fixture, name: string, timeZone: string): Promis
 async function seedAppointmentType(
   fx: Fixture,
   quiverKey: 'testing' | null,
-  payerChannel: 'tpa' | null,
+  payerChannel: 'tpa' | 'private' | null,
 ): Promise<CdrAppointmentType> {
   const apt = new CdrAppointmentType()
   apt.orgId = fx.org.id

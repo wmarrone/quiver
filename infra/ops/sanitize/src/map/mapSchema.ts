@@ -182,11 +182,17 @@ const KeyPathRef = z
     action: z.enum(['structural_remap', 'keep']),
     remap_format: z.enum(remapFormats).optional(),
     remap_domain: z.string().min(1).optional(),
+    shape: z.enum(shapeValues).optional(),
     semantic_role: z.enum(semanticRoles),
     identifies: z.enum(identifiesValues),
     notes: z.string().min(1),
   })
   .strict()
+  .superRefine((row, ctx) => {
+    if (row.shape !== undefined && row.action !== 'keep') {
+      ctx.addIssue({ code: 'custom', message: 'shape is only allowed on a keep path' })
+    }
+  })
 
 const AuditResourceRule = z
   .object({

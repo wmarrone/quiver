@@ -1,5 +1,10 @@
 import type { DataSource } from 'typeorm'
-import type { VcpRevenueMonthlySnapshot } from '@quiver/types'
+import {
+  emptyAdjustmentBuckets,
+  addAdjustmentBuckets,
+  type VcpRevenueMonthlySnapshot,
+  type AdjustmentBuckets,
+} from '@quiver/types'
 import {
   queryRevenueByLocationMonthly,
   type VcpPlannerRevenueParams,
@@ -28,7 +33,13 @@ export async function queryRevenueMonthlySeries(
   if (params.orgIds.length === 0 || months.length === 0) {
     return months.map(({ year, month }) => {
       const { periodStart, periodEnd } = utcMonthPeriodDates(year, month)
-      return { periodStart, periodEnd, revenueCents: 0, revenue: 0 }
+      return {
+        periodStart,
+        periodEnd,
+        revenueCents: 0,
+        revenue: 0,
+        adjustmentBuckets: emptyAdjustmentBuckets(),
+      }
     })
   }
 
@@ -36,20 +47,25 @@ export async function queryRevenueMonthlySeries(
   const idSet = params.locationIds != null ? new Set(params.locationIds) : null
   const scopedRows = locationRows.filter((row) => idSet == null || idSet.has(row.locationId))
 
-  const byMonth = new Map<string, number>()
+  const byMonth = new Map<string, { cents: number; buckets: AdjustmentBuckets }>()
   for (const row of scopedRows) {
     const key = `${row.year}-${row.month}`
-    byMonth.set(key, (byMonth.get(key) ?? 0) + row.revenueCents)
+    const existing = byMonth.get(key) ?? { cents: 0, buckets: emptyAdjustmentBuckets() }
+    existing.cents += row.revenueCents
+    existing.buckets = addAdjustmentBuckets(existing.buckets, row.buckets)
+    byMonth.set(key, existing)
   }
 
   return months.map(({ year, month }) => {
     const { periodStart, periodEnd } = utcMonthPeriodDates(year, month)
-    const revenueCents = byMonth.get(`${year}-${month + 1}`) ?? 0
+    const cell = byMonth.get(`${year}-${month + 1}`)
+    const revenueCents = cell?.cents ?? 0
     return {
       periodStart,
       periodEnd,
       revenueCents,
       revenue: revenueActualFromCents(revenueCents),
+      adjustmentBuckets: cell?.buckets ?? emptyAdjustmentBuckets(),
     }
   })
 }

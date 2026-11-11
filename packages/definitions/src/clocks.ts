@@ -1,3 +1,5 @@
+import { NOT_YET_REFLECTED } from './sharedSentences.js'
+
 export const VISIT_DATE = 'visit date (visit_anchor_date)'
 export const CENTRAL_MONTH = 'America/Chicago completed month'
 export const ISSUED_AT = 'service date (issued_at)'
@@ -18,7 +20,7 @@ export const DATE_READING =
   'Every bucket date is a calendar date, not a time of day. The service, delivery, payment, adjustment, and return dates are the dates Suno records, read as UTC calendar dates. The visit date is the Suno appointment day when the nightly file set the appointment time, otherwise the clinic-local day of the appointment time from the live connection. A location with no time zone uses Central.'
 
 /** Appended while a definition's reported numbers still follow the old rule. */
-export const NOT_YET_REFLECTED = 'Not yet reflected in reported numbers.'
+export { NOT_YET_REFLECTED }
 
 export function pendingLanguage(text: string): string {
   return `${text} ${NOT_YET_REFLECTED}`

@@ -1,5 +1,5 @@
 {
-  "head": "1745645100122",
+  "head": "1745645100126",
   "names": [
     "AddOrgScopedSecretCiphertext1745645100073",
     "AssistantOauthGrant1745645100116",
@@ -8,6 +8,7 @@
     "BootstrapArrowAudiology1745644800001",
     "BullseyeSimulatorFeature1745645100013",
     "BullseyeViewerFeature1745645100012",
+    "CdrAdjustmentTypeMapping1745645100126",
     "CdrAppointmentTypePayerChannel1745645100038",
     "CdrBillingFeedAndRemap1745645100090",
     "CdrBillingRemapCursor1745645100091",
@@ -116,6 +117,7 @@
     "RetireFranchiseAndBuyingGroup1745645100068",
     "RevertLocationsManagePortfolioDefaults1745645100059",
     "RptOrgCohortRecomputeLock1745645100117",
+    "RptOrgLocationMonthlyKpiSnapshot1745645100123",
     "RptOrgMonthlyCohortMemberLocation1745645100054",
     "RptOrgMonthlyPatientCohorts1745645100029",
     "RptOrgPlannerMetricSnapshot1745645100056",
@@ -133,6 +135,8 @@
     "VcpCivilDateAxis1745645100098",
     "VcpPlan1745645100057",
     "VcpPlanFreeze1745645100101",
+    "VcpPlanFrozenMonthActiveAddr1745645100125",
+    "VcpPlanHydrationVersion1745645100124",
     "VcpPlannerFeature1745645100021",
     "VcpPlannerInvoiceAndVisitIndexes1745645100053",
     "VendorContractAndOpsLicense1745645100047"

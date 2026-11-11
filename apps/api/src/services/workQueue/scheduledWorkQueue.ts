@@ -1,7 +1,7 @@
 import { DEFINITION_VERSION } from '@quiver/definitions'
 import { generateSlug, SCHEDULED_WORK_KINDS } from '@quiver/types'
 import type { OperatorBackgroundWorkItem, ScheduledWorkResultCounts } from '@quiver/types'
-import { In, type DataSource } from 'typeorm'
+import { In, type DataSource, type EntityManager } from 'typeorm'
 import { getAuthSystemAuditOrgId, getCommitSha, getEnvName } from '../../config/env'
 import { appendAuditEvent } from '../audit/AuditLogWriter'
 import type {
@@ -99,7 +99,13 @@ function toResponse(row: WorkRow): ScheduledWorkItemResponse {
   }
 }
 
-export const VCP_PRECOMPUTE_ORIGINS = ['timezone-save', 'operator', 'operator-follow-on'] as const
+export const VCP_PRECOMPUTE_ORIGINS = [
+  'timezone-save',
+  'operator',
+  'operator-follow-on',
+  'concession-mapping',
+  'concession-mapping-reconcile',
+] as const
 
 export type VcpPrecomputeOrigin = (typeof VCP_PRECOMPUTE_ORIGINS)[number]
 
@@ -120,6 +126,36 @@ const ROW_SELECT = `
  */
 type WorkDb = {
   query: (sql: string, parameters?: unknown[]) => Promise<unknown>
+}
+
+function opensOwnTransaction(db: WorkDb): db is DataSource {
+  return typeof (db as DataSource).transaction === 'function' && !('queryRunner' in db)
+}
+
+export type PrecomputeTuple = {
+  origin: string | null
+  requestedByUserId: number | null
+  actingAsUserId: number | null
+}
+
+const MAPPING_ORIGINS = new Set(['concession-mapping', 'concession-mapping-reconcile'])
+const DISPLACING_ORIGINS = new Set(['operator', 'timezone-save', 'operator-follow-on'])
+
+/**
+ * Take the incoming origin, requester and acting-as together, or keep all three.
+ * The pending values are the row before this enqueue's update.
+ */
+export function takeIncomingPrecomputeTuple(
+  pending: PrecomputeTuple,
+  incoming: PrecomputeTuple,
+): boolean {
+  if (pending.requestedByUserId == null) return true
+  return (
+    pending.origin != null &&
+    MAPPING_ORIGINS.has(pending.origin) &&
+    incoming.origin != null &&
+    DISPLACING_ORIGINS.has(incoming.origin)
+  )
 }
 
 export async function enqueueScheduledWork(
@@ -147,7 +183,7 @@ export async function enqueueVcpPrecompute(
   if (!isVcpPrecomputeOrigin(input.origin)) {
     throw new Error('refused vcp.precompute origin')
   }
-  return insertScheduledWork(dataSource, {
+  const work: EnqueueScheduledWorkInput = {
     orgId: input.orgId,
     kind: 'vcp.precompute',
     payload: {},
@@ -156,7 +192,81 @@ export async function enqueueVcpPrecompute(
     precomputeOrigin: input.origin,
     recordJobAudit: input.recordJobAudit,
     now: input.now,
-  })
+  }
+  if (opensOwnTransaction(dataSource)) {
+    return dataSource.transaction((em: EntityManager) => insertScheduledWork(em, work))
+  }
+  return insertScheduledWork(dataSource, work)
+}
+
+async function insertPrecomputeTuple(
+  dataSource: WorkDb,
+  input: EnqueueScheduledWorkInput,
+  now: Date,
+  attempt: number,
+  payload: string,
+  slug: string,
+): Promise<ScheduledWorkItemResponse> {
+  await dataSource.query(
+    `
+    INSERT INTO scheduled_work_item (
+      slug, org_id, kind, payload_json, status, available_at, attempt,
+      requested_by_user_id, origin, acting_as_user_id
+    ) VALUES (?, ?, ?, CAST(? AS JSON), 'pending', ?, ?, ?, ?, ?)
+    ON DUPLICATE KEY UPDATE
+      payload_json = VALUES(payload_json),
+      attempt = GREATEST(attempt, VALUES(attempt)),
+      available_at = VALUES(available_at)
+    `,
+    [
+      slug,
+      input.orgId,
+      input.kind,
+      payload,
+      now,
+      attempt,
+      input.requestedByUserId ?? null,
+      input.precomputeOrigin ?? null,
+      input.actingAsUserId ?? null,
+    ],
+  )
+  const rows = (await dataSource.query(
+    `SELECT ${ROW_SELECT} FROM scheduled_work_item
+      WHERE org_id = ? AND kind = ? AND status = 'pending'
+      LIMIT 1
+      FOR UPDATE`,
+    [input.orgId, input.kind],
+  )) as WorkRow[]
+  const row = rows[0]
+  if (row == null) {
+    throw new Error('vcp.precompute pending row missing after insert')
+  }
+  if (row.slug !== slug) {
+    const incoming: PrecomputeTuple = {
+      origin: input.precomputeOrigin ?? null,
+      requestedByUserId: input.requestedByUserId ?? null,
+      actingAsUserId: input.actingAsUserId ?? null,
+    }
+    const pending: PrecomputeTuple = {
+      origin: row.origin,
+      requestedByUserId: row.requestedByUserId,
+      actingAsUserId: row.actingAsUserId,
+    }
+    if (takeIncomingPrecomputeTuple(pending, incoming)) {
+      await dataSource.query(
+        `
+        UPDATE scheduled_work_item
+           SET origin = ?, requested_by_user_id = ?, acting_as_user_id = ?
+         WHERE id = ?
+        `,
+        [incoming.origin, incoming.requestedByUserId, incoming.actingAsUserId, row.id],
+      )
+      row.origin = incoming.origin
+      row.requestedByUserId = incoming.requestedByUserId
+      row.actingAsUserId = incoming.actingAsUserId
+    }
+  }
+  return toResponse(row)
 }
 
 async function insertScheduledWork(
@@ -212,6 +322,13 @@ async function insertScheduledWork(
   }
 
   const slug = generateSlug()
+  if (input.kind === 'vcp.precompute') {
+    const response = await insertPrecomputeTuple(dataSource, input, now, attempt, payload, slug)
+    if (input.recordJobAudit !== false) {
+      await auditEnqueue(dataSource as DataSource, input, response.slug)
+    }
+    return response
+  }
   await dataSource.query(
     `
     INSERT INTO scheduled_work_item (
@@ -633,7 +750,7 @@ async function recordInterruptedPrecompute(dataSource: DataSource, row: WorkRow)
   const month = new Date().toISOString().slice(0, 7)
   const identity = systemAuditIdentity(
     row.orgId,
-    undefined,
+    row.requestedByUserId == null ? `vcp-precompute-interrupt:${getEnvName()}` : undefined,
     row.requestedByUserId,
     row.actingAsUserId,
   )

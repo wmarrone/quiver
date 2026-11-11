@@ -171,7 +171,7 @@ describeDb.skipIf(!clock.roomy)('integration: financial forecast opportunity vis
     const partner = await login(world.partnerAdmin)
     await expectNoPhi(partner, world.practiceA.slug)
     const practice = await partner
-      .get('/api/financial/practice/forecast')
+      .get('/api/financial/portfolio/forecast')
       .set('X-Org-Context', world.practiceA.slug)
       .expect(200)
     expectAggregateShape(practice.body)

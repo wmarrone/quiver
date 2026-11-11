@@ -22,6 +22,7 @@ import {
   FEATURE_NAV_FLAT_LINKS,
   APPOINTMENT_TYPE_MAPPING_NAV_LINK,
   FEE_MAPPING_NAV_LINK,
+  ADJUSTMENT_TYPE_MAPPING_NAV_LINK,
   OPERATIONAL_LOCATIONS_NAV_LINK,
   OPERATIONAL_LOCATION_TAGS_NAV_LINK,
   OPERATIONAL_OPERATING_UNITS_NAV_LINK,
@@ -33,6 +34,7 @@ import {
   VENDORS_NAV_LINK,
   VCP_PLANS_NAV_LINK,
   DEFINITIONS_NAV_LINK,
+  KPI_HISTORY_NAV_LINK,
   PLATFORM_USERS_NAV_LINK,
   PLATFORM_SETTINGS_NAV_LINK,
   SUNO_INBOUND_NAV_LINK,
@@ -161,6 +163,7 @@ function buildSectionLinks(
   ) {
     links.push(APPOINTMENT_TYPE_MAPPING_NAV_LINK)
     links.push(FEE_MAPPING_NAV_LINK)
+    links.push(ADJUSTMENT_TYPE_MAPPING_NAV_LINK)
   }
   if (
     sectionKey === 'facilities' &&
@@ -308,7 +311,7 @@ export function buildFeatureNavGroups(opts: BuildFeatureNavGroupsOptions): NavGr
       DEFINITIONS_FEATURE_KEYS.some((key) => isFeatureNavVisible(opts.features, key)) &&
       !categoryItems.some((item) => item.url === DEFINITIONS_NAV_LINK.url)
     ) {
-      categoryItems.push(linkToNavItem(DEFINITIONS_NAV_LINK))
+      categoryItems.push(linkToNavItem(KPI_HISTORY_NAV_LINK), linkToNavItem(DEFINITIONS_NAV_LINK))
     }
 
     if (categoryItems.length > 0) {

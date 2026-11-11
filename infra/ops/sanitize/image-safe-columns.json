@@ -1,5 +1,11 @@
 {
   "tables": {
+    "cdr_concession_mapping_revision": [
+      "current_revision",
+      "org_id",
+      "recomputed_revision",
+      "updated_at"
+    ],
     "equipment": [
       "assigned_to_user_id",
       "calibration_date",
@@ -287,6 +293,20 @@
       "updated_by_user_id",
       "year"
     ],
+    "rpt_org_location_monthly_kpi_snapshot": [
+      "computation_version",
+      "computed_at",
+      "concession_mapping_revision",
+      "created_at",
+      "definition_version",
+      "id",
+      "location_id",
+      "month",
+      "org_id",
+      "primitives",
+      "updated_at",
+      "year"
+    ],
     "rpt_org_monthly_cohort_materialized": [
       "computed_at",
       "created_at",
@@ -300,6 +320,7 @@
     "rpt_org_planner_metric_snapshot": [
       "computation_version",
       "computed_at",
+      "concession_mapping_revision",
       "created_at",
       "definition_version",
       "horizon",
@@ -350,6 +371,7 @@
       "deactivated_at",
       "default_model",
       "end_date",
+      "hydration_version",
       "id",
       "kind",
       "name",
@@ -363,6 +385,7 @@
       "updated_at"
     ],
     "vcp_plan_frozen_month": [
+      "active_addr",
       "created_at",
       "deactivated_at",
       "id",

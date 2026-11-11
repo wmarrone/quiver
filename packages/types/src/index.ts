@@ -319,6 +319,28 @@ export {
   type ListDefinitionsInput,
 } from './assistantGrant.js'
 export {
+  kpiCell,
+  kpiHistoryQuery,
+  kpiHistoryResponse,
+  kpiHistoryScope,
+  kpiHistoryScopeKind,
+  kpiHistoryTreeKind,
+  kpiHistoryTreeNode,
+  kpiHistoryTreeResponse,
+  kpiNote,
+  kpiNullReason,
+  kpiYoy,
+  type KpiCell,
+  type KpiHistoryQuery,
+  type KpiHistoryResponse,
+  type KpiNote,
+  type KpiHistoryScope,
+  type KpiHistoryTreeKind,
+  type KpiHistoryTreeNode,
+  type KpiHistoryTreeResponse,
+  type KpiNullReason,
+} from './api/kpiHistory.js'
+export {
   CHANNEL_AXES,
   DEFINITIONS_FEATURE_KEYS,
   DEFINITION_KINDS,
@@ -974,6 +996,7 @@ export type {
 export { recomputeRptPatientCohortsRequestSchema } from './api/rptPatientCohorts.js'
 export { patchCdrAppointmentTypeMappingRequestSchema } from './schemas/cdrAppointmentTypes.js'
 export { putCdrFeeMappingRequestSchema } from './schemas/cdrFeeMappings.js'
+export { putCdrAdjustmentTypeMappingRequestSchema } from './schemas/cdrAdjustmentTypeMappings.js'
 export { patchCdrEhrUserRequestSchema } from './schemas/cdrEhrUsers.js'
 export {
   sessionImpersonationSchema,
@@ -1005,6 +1028,11 @@ export type {
   CdrFeeMappingRow,
   PutCdrFeeMappingRequest,
 } from './api/cdrFeeMappings.js'
+export type {
+  CdrAdjustmentTypeMappingListResponse,
+  CdrAdjustmentTypeMappingRow,
+  PutCdrAdjustmentTypeMappingRequest,
+} from './api/cdrAdjustmentTypeMappings.js'
 export type { CdrEhrUserResponse, PatchCdrEhrUserRequest } from './api/cdrEhrUsers.js'
 export type {
   CdrEhrListManagedCarePlanRow,
@@ -1432,6 +1460,7 @@ export {
 } from './vcp/index.js'
 export {
   ARCHIMEDES_LEVER_DEFINITIONS,
+  ARCHIMEDES_PULLED_KEYS,
   ARCHIMEDES_LEVER_DEFINITION_BY_KEY,
   ARCHIMEDES_LEVER_GROUPS,
   ARCHIMEDES_LEVER_ROWS,
@@ -1493,6 +1522,27 @@ export {
   type TpaFeeRoleDefinition,
   type TpaFeeRoleKey,
 } from './tpaFeeRoles.js'
+export {
+  ADJUSTMENT_BUCKET_KEYS,
+  ADJUSTMENT_TYPE_ROLES,
+  ADJUSTMENT_TYPE_ROLE_BY_KEY,
+  HISTORY_ADJUSTMENT_BUCKET_SCALAR_KEYS,
+  PLANNER_ADJUSTMENT_BUCKET_SCALAR_KEYS,
+  REVENUE_ADJUSTMENT_BUCKET_SERIES_KEYS,
+  addAdjustmentBuckets,
+  emptyAdjustmentBuckets,
+  historyRevenueBucketKey,
+  isAdjustmentTypeRole,
+  plannerBucketScalarKey,
+  revenueBucketSeriesKey,
+  type AdjustmentBucketKey,
+  type AdjustmentBuckets,
+  type AdjustmentTypeRole,
+  type AdjustmentTypeRoleDefinition,
+  type HistoryAdjustmentBucketScalarKey,
+  type PlannerAdjustmentBucketScalarKey,
+  type RevenueAdjustmentBucketSeriesKey,
+} from './adjustmentTypeRoles.js'
 export {
   EMAIL_RE,
   MONEY_CENTS_MAX,

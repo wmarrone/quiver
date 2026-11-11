@@ -2,6 +2,7 @@ import { readdirSync, readFileSync, statSync } from 'node:fs'
 import { join, relative, resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { DEFINITIONS, type DefinitionId } from '../catalog'
+import { reaches } from '../kpiAlignmentNotice'
 import { DELIVERED_DAY, ISSUED_AT, NOT_YET_REFLECTED, RETURNED_AT } from '../clocks'
 import { FINANCIAL_PAGE_IDS, VCP_PAGE_IDS } from '../surfaces'
 import { DEFINITION_ENTRY_KEYS, DEFINITION_OWNER } from '../schema'
@@ -129,13 +130,13 @@ describe('definition schema', () => {
         'datapoint.haid-delivered',
         'datapoint.haid-sale',
         'datapoint.hearing-aid-device-date',
+        'datapoint.netted-adjustment',
         'datapoint.new-patient',
         'datapoint.price-concession',
         'datapoint.repurchase-opportunity',
         'financial.delivered',
         'financial.delivered-unverified',
         'rule.first-test-tie-break',
-        'rule.new-patient-membership',
         'rule.price-concession-types',
         'rule.repurchase-opportunity',
         'rule.tested-not-sold',
@@ -147,6 +148,7 @@ describe('definition schema', () => {
         'vcp.ha-units',
         'vcp.new-patients',
         'vcp.opportunistic-closed',
+        'vcp.opportunistic-close-rate',
         'vcp.opportunistic-share',
         'vcp.patient-opportunity',
         'vcp.private-atp',
@@ -154,7 +156,6 @@ describe('definition schema', () => {
         'vcp.repurchase-rate',
         'vcp.repurchase-rate-monthly',
         'vcp.revenue-cents',
-        'vcp.revenue-dollars',
         'vcp.revenue-per-hour',
         'vcp.tested-not-sold-count',
         'vcp.tpa-add-on',
@@ -167,25 +168,9 @@ describe('definition schema', () => {
     )
   })
 
-  it('pins the entries whose reported numbers still follow the old rule', () => {
+  it('pins no static pending sentence', () => {
     const pending = DEFINITIONS.filter((item) => item.plainLanguage.includes(NOT_YET_REFLECTED))
-    expect(pending.map((item) => item.id).sort()).toEqual(
-      [
-        'datapoint.delivered-revenue',
-        'datapoint.price-concession',
-        'rule.price-concession-types',
-        'vcp.atp',
-        'vcp.private-atp',
-        'vcp.revenue-cents',
-        'vcp.revenue-dollars',
-        'vcp.revenue-per-hour',
-        'vcp.tpa-add-on',
-        'vcp.tpa-fit-fee',
-      ].sort(),
-    )
-    for (const item of pending) {
-      expect(item.reviewStatus, item.id).toBe('provisional-pending-sme')
-    }
+    expect(pending.map((item) => item.id)).toEqual([])
   })
 
   it('places every id on a generated page', () => {
@@ -197,13 +182,18 @@ describe('definition schema', () => {
     ])
     expect(VCP_PAGE_IDS).not.toContain('datapoint.payment')
     expect(VCP_PAGE_IDS).not.toContain('datapoint.adjustment')
-    for (const id of [
-      'rule.countable-invoice',
-      'rule.active-line',
-      'rule.excluded-invoice-statuses',
-    ]) {
+    for (const id of ['rule.countable-invoice', 'rule.active-line']) {
       expect(FINANCIAL_PAGE_IDS).toContain(id)
     }
+  })
+
+  it('pins the billing queue copy after tax was taken out of invoiced', () => {
+    const entry = DEFINITIONS.find((item) => item.id === 'financial.billing-queue')
+    expect(entry?.plainLanguage).toContain(
+      'A completed sale with an unpaid balance is not in this queue.',
+    )
+    expect(entry?.plainLanguage).toContain('before tax')
+    expect(entry?.plainLanguage).toContain('includes tax')
   })
 })
 
@@ -238,23 +228,9 @@ describe('definition graph', () => {
     for (const item of DEFINITIONS) walk(item.id)
   })
 
-  function reaches(id: string, target: string): boolean {
-    const seen = new Set<string>()
-    const stack = [id]
-    while (stack.length > 0) {
-      const current = stack.pop()
-      if (current == null || seen.has(current)) continue
-      seen.add(current)
-      if (current === target && current !== id) return true
-      stack.push(...(byId.get(current)?.inputs ?? []))
-    }
-    return false
-  }
-
   const DELIVERED_DATAPOINTS = ['datapoint.delivered-revenue', 'datapoint.haid-delivered'] as const
   const PLANNER_MONEY_AND_UNITS = [
     'vcp.revenue-cents',
-    'vcp.revenue-dollars',
     'vcp.revenue-per-hour',
     'vcp.atp',
     'vcp.private-atp',
@@ -306,14 +282,11 @@ describe('definition graph', () => {
     }
   })
 
-  it('keeps a pending sentence on every price-concession consumer while the type list is empty', () => {
-    const missed = DEFINITIONS.filter(
-      (item) =>
-        (reaches(item.id, 'datapoint.price-concession') ||
-          reaches(item.id, 'rule.price-concession-types')) &&
-        !item.plainLanguage.includes(NOT_YET_REFLECTED),
+  it('keeps the static pending sentence off every entry', () => {
+    const pending = DEFINITIONS.filter((item) =>
+      item.plainLanguage.includes(NOT_YET_REFLECTED),
     ).map((item) => item.id)
-    expect(missed).toEqual([])
+    expect(pending).toEqual([])
   })
 
   it('counts a close reversal in the return month and leaves the sale on the service date', () => {
@@ -340,16 +313,18 @@ describe('definition graph', () => {
   it('nets planner revenue and fees for price concessions, and leaves Invoiced and Delivered gross', () => {
     for (const id of [
       'vcp.revenue-cents',
-      'vcp.revenue-dollars',
       'vcp.revenue-per-hour',
       'vcp.atp',
       'vcp.private-atp',
       'vcp.tpa-fit-fee',
       'vcp.tpa-add-on',
     ]) {
+      expect(reaches(id, 'datapoint.netted-adjustment'), id).toBe(true)
       expect(reaches(id, 'datapoint.price-concession'), id).toBe(true)
+      expect(reaches(id, 'datapoint.adjustment'), id).toBe(false)
     }
     for (const id of ['financial.invoiced', 'financial.delivered'] as const) {
+      expect(reaches(id, 'datapoint.netted-adjustment'), id).toBe(false)
       expect(reaches(id, 'datapoint.price-concession'), id).toBe(false)
     }
   })
@@ -408,11 +383,10 @@ type Carrier = {
 }
 
 const RULE_CARRIERS: Record<string, readonly Carrier[]> = {
-  'rule.excluded-invoice-statuses': [
-    { from: '@quiver/definitions', name: 'EXCLUDED_INVOICE_STATUSES' },
+  'rule.countable-invoice': [
     { from: '@quiver/definitions', name: 'countableInvoiceSql' },
+    { from: '@quiver/definitions', name: 'EXCLUDED_INVOICE_STATUSES' },
   ],
-  'rule.countable-invoice': [{ from: '@quiver/definitions', name: 'countableInvoiceSql' }],
   'rule.active-line': [{ from: '@quiver/definitions', name: 'activeLineSql' }],
   'rule.hearing-aid-line': [
     { from: '@quiver/definitions', name: 'haidLineSql' },
@@ -430,7 +404,6 @@ const RULE_CARRIERS: Record<string, readonly Carrier[]> = {
   ],
   'rule.first-test-tie-break': [{ name: 'firstQualifyingTestRankSql', allowDefinition: true }],
   'rule.tested-not-sold': [{ from: '@quiver/definitions', name: 'haidSaleWithinWindowJoinSql' }],
-  'rule.new-patient-membership': [{ name: 'firstQualifyingTestRankSql', allowDefinition: true }],
   'rule.repurchase-opportunity': [
     { from: '@quiver/definitions', name: 'haidSaleWithinWindowJoinSql' },
     { name: 'patientIdsInRepurchaseCohortForEvents', allowDefinition: true },
@@ -451,9 +424,10 @@ const RULE_CARRIERS: Record<string, readonly Carrier[]> = {
     { from: '@quiver/definitions', name: 'deliveredInWindowSql' },
   ],
   'rule.price-concession-types': [
-    { from: '@quiver/definitions', name: 'priceConcessionTypeSql' },
-    { from: '@quiver/definitions', name: 'PRICE_CONCESSION_ADJUSTMENT_TYPES' },
+    { from: '@quiver/definitions', name: 'adjustmentBucketSql' },
+    { from: '@quiver/definitions', name: 'adjustmentRoleJoinSql' },
   ],
+  'datapoint.netted-adjustment': [{ from: '@quiver/definitions', name: 'nettedAdjustmentSql' }],
   'rule.serial-product-types': [{ from: '@quiver/definitions', name: 'SERIAL_TYPE_CODES' }],
   'rule.unattributed-location': [{ name: 'UNATTRIBUTED_LOCATION_ID' }],
   'rule.nonclinical-unit-grants': [{ from: '@quiver/definitions', name: 'definitionById' }],

@@ -59,7 +59,7 @@ describe('archimedes trend copy', () => {
   it('keeps the measured decline sentence', () => {
     const text = ARCHIMEDES_TREND_DEFINITIONS.declineRate.description(actuals())
     expect(text).toContain(
-      "For 2025-07-01 through 2026-06-30 (T12), rolled up across 2 practice orgs: Patients who left the 18-month active set compared with the prior month, divided by that prior month's active database.",
+      "For 2025-07-01 through 2026-06-30 (T12), rolled up across 2 practice orgs: The monthly KPI is the pooled share of patients who left the 18-month active set: the sum of those who left, divided by the sum of the prior month's active database. The Planner lever is that monthly ratio annualized over twelve months. Dashed line shows the monthly decline rate.",
     )
     expect(text).not.toContain('Choose whether')
   })

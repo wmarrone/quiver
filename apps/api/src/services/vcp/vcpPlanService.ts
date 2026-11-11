@@ -21,6 +21,7 @@ import {
   VCP_PLAN_MAX_UTILIZATION_SCENARIO_COLOR,
   VCP_PLAN_MAX_UTILIZATION_SCENARIO_ID,
   type ArchimedesInputs,
+  type ArchimedesPulledKey,
   type ArchimedesLeverKey,
   type ArchimedesPlannerBreakoutNode,
   type ArchimedesSimResult,
@@ -50,6 +51,7 @@ import { Location } from '../../entities/Location'
 import { OperatingUnit } from '../../entities/OperatingUnit'
 import { Org } from '../../entities/Org'
 import { VcpPlan } from '../../entities/VcpPlan'
+import { PLAN_HYDRATION_VERSION } from './vcpPlanHydrationVersion'
 import { VcpPlanGroup } from '../../entities/VcpPlanGroup'
 import { VcpPlanUnit } from '../../entities/VcpPlanUnit'
 import type { Principal } from '../../types/principal'
@@ -114,6 +116,28 @@ export class VcpPlanConflictError extends Error {
 
 function iso(d: Date): string {
   return d.toISOString()
+}
+
+/**
+ * Client models never carry pulledKeys. Restore the stored list, unless the
+ * resolved binding changed, in which case the old keys describe the old target.
+ */
+export function modelAfterClientEdit(
+  stored: VcpPlanUnitModel,
+  incoming: VcpPlanUnitModel | undefined,
+  bindingChanged: boolean,
+): VcpPlanUnitModel {
+  const next = incoming ?? stored
+  if (bindingChanged) {
+    const { pulledKeys: _dropped, ...rest } = next
+    return rest
+  }
+  if (incoming == null) return stored
+  if (stored.pulledKeys == null) {
+    const { pulledKeys: _client, ...rest } = incoming
+    return rest
+  }
+  return { ...incoming, pulledKeys: [...stored.pulledKeys] }
 }
 
 function emptyModel(): VcpPlanUnitModel {
@@ -523,8 +547,10 @@ export class VcpPlanService {
     ownerOrgId: number,
     planSlug: string,
     persistStart: boolean,
+    em?: EntityManager,
   ): Promise<VcpPlanDetailResponse> {
-    const plan = await this.requirePlan(ownerOrgId, planSlug)
+    const db = em ?? this.dataSource
+    const plan = await this.requirePlan(ownerOrgId, planSlug, em)
     if (persistStart) await this.ensureCanonicalStartDate(plan)
     const startDate = canonicalPlanStartDate(plan.startDate)
     const endDate =
@@ -532,11 +558,11 @@ export class VcpPlanService {
         ? plan.endDate
         : derivePlanEndDate(startDate, plan.projectionMonths)
     const [groups, units] = await Promise.all([
-      this.dataSource.getRepository(VcpPlanGroup).find({
+      db.getRepository(VcpPlanGroup).find({
         where: { planId: plan.id, deactivatedAt: IsNull() },
         order: { sortOrder: 'ASC', id: 'ASC' },
       }),
-      this.dataSource.getRepository(VcpPlanUnit).find({
+      db.getRepository(VcpPlanUnit).find({
         where: { planId: plan.id, deactivatedAt: IsNull() },
         order: { sortOrder: 'ASC', id: 'ASC' },
       }),
@@ -554,21 +580,21 @@ export class VcpPlanService {
     ]
     const orgs =
       orgIds.length > 0
-        ? await this.dataSource.getRepository(Org).find({
+        ? await db.getRepository(Org).find({
             where: { id: In(orgIds) },
             select: ['id', 'slug', 'name'],
           })
         : []
     const locations =
       locationIds.length > 0
-        ? await this.dataSource.getRepository(Location).find({
+        ? await db.getRepository(Location).find({
             where: { id: In(locationIds) },
             select: ['id', 'slug', 'name'],
           })
         : []
     const operatingUnits =
       operatingUnitIds.length > 0
-        ? await this.dataSource.getRepository(OperatingUnit).find({
+        ? await db.getRepository(OperatingUnit).find({
             where: { id: In(operatingUnitIds) },
             select: ['id', 'slug', 'name'],
           })
@@ -586,7 +612,7 @@ export class VcpPlanService {
       endDate,
       projectionMonths: plan.projectionMonths,
       publishedRevisionNumber: plan.publishedRevisionNumber ?? null,
-      draftRevisionNumber: await this.draftRevisionNumber(plan.id),
+      draftRevisionNumber: await this.draftRevisionNumber(plan.id, em),
       defaultModel: plan.defaultModel,
       notes: plan.notes,
       groups: groups.map((g): VcpPlanGroupResponse => {
@@ -671,6 +697,7 @@ export class VcpPlanService {
         projectionMonths,
         defaultModel,
         notes: body.notes ?? null,
+        hydrationVersion: PLAN_HYDRATION_VERSION,
       })
       await em.save(row)
 
@@ -967,20 +994,55 @@ export class VcpPlanService {
       unit.label = label
     }
     if (body.sortOrder != null) unit.sortOrder = body.sortOrder
+
+    const touchesBinding =
+      body.targetOrgId !== undefined ||
+      body.locationId !== undefined ||
+      body.operatingUnitId !== undefined ||
+      body.unattributed !== undefined
+    const resolved = touchesBinding
+      ? await this.resolveBinding(principal, {
+          targetOrgId: body.targetOrgId !== undefined ? body.targetOrgId : unit.targetOrgId,
+          locationId:
+            body.unattributed === true
+              ? null
+              : body.locationId !== undefined
+                ? body.locationId
+                : unit.locationId,
+          operatingUnitId:
+            body.unattributed === true
+              ? null
+              : body.operatingUnitId !== undefined
+                ? body.operatingUnitId
+                : unit.operatingUnitId,
+          unattributed:
+            body.unattributed !== undefined
+              ? body.unattributed
+              : isVcpPlanUnitUnattributed(unit.scopeKey),
+        })
+      : null
+    const bindingChanged =
+      resolved != null &&
+      (resolved.targetOrgId !== unit.targetOrgId ||
+        resolved.locationId !== unit.locationId ||
+        resolved.operatingUnitId !== unit.operatingUnitId ||
+        resolved.scopeKey !== unit.scopeKey)
+
     if (body.model != null) {
       assertCompletedMonthsFrozen(plan.status, unit.model, body.model)
       assertMonthlyAllowed(body.model, {
-        locationId: body.locationId !== undefined ? body.locationId : unit.locationId,
+        locationId: resolved != null ? resolved.locationId : unit.locationId,
         unattributed:
-          body.unattributed !== undefined
-            ? body.unattributed
+          resolved != null
+            ? isVcpPlanUnitUnattributed(resolved.scopeKey)
             : isVcpPlanUnitUnattributed(unit.scopeKey),
-        operatingUnitId:
-          body.operatingUnitId !== undefined ? body.operatingUnitId : unit.operatingUnitId,
-        targetOrgId: body.targetOrgId !== undefined ? body.targetOrgId : unit.targetOrgId,
+        operatingUnitId: resolved != null ? resolved.operatingUnitId : unit.operatingUnitId,
+        targetOrgId: resolved != null ? resolved.targetOrgId : unit.targetOrgId,
       })
       if (plan.status === 'active') assertEndMonthNotRetroactive(body.model)
-      unit.model = body.model
+    }
+    if (body.model != null || bindingChanged) {
+      unit.model = modelAfterClientEdit(unit.model, body.model, bindingChanged)
     }
 
     if (body.groupSlug !== undefined) {
@@ -992,45 +1054,17 @@ export class VcpPlanService {
       }
     }
 
-    if (
-      body.targetOrgId !== undefined ||
-      body.locationId !== undefined ||
-      body.operatingUnitId !== undefined ||
-      body.unattributed !== undefined
-    ) {
-      const nextOrg = body.targetOrgId !== undefined ? body.targetOrgId : unit.targetOrgId
-      const nextLoc =
-        body.unattributed === true
-          ? null
-          : body.locationId !== undefined
-            ? body.locationId
-            : unit.locationId
-      const nextOu =
-        body.unattributed === true
-          ? null
-          : body.operatingUnitId !== undefined
-            ? body.operatingUnitId
-            : unit.operatingUnitId
-      const nextUnattributed =
-        body.unattributed !== undefined
-          ? body.unattributed
-          : isVcpPlanUnitUnattributed(unit.scopeKey)
-      const binding = await this.resolveBinding(principal, {
-        targetOrgId: nextOrg,
-        locationId: nextLoc,
-        operatingUnitId: nextOu,
-        unattributed: nextUnattributed,
-      })
+    if (resolved != null) {
       try {
         await this.dataSource.transaction(async (em) => {
           await this.lockPlanRow(em, plan.id)
-          if (binding.scopeKey !== unit.scopeKey) {
-            await this.assertScopeKeyAvailable(plan.id, binding.scopeKey, unit.id, em)
+          if (resolved.scopeKey !== unit.scopeKey) {
+            await this.assertScopeKeyAvailable(plan.id, resolved.scopeKey, unit.id, em)
           }
-          unit.targetOrgId = binding.targetOrgId
-          unit.locationId = binding.locationId
-          unit.operatingUnitId = binding.operatingUnitId
-          unit.scopeKey = binding.scopeKey
+          unit.targetOrgId = resolved.targetOrgId
+          unit.locationId = resolved.locationId
+          unit.operatingUnitId = resolved.operatingUnitId
+          unit.scopeKey = resolved.scopeKey
           await em.save(unit)
         })
       } catch (err) {
@@ -1066,9 +1100,9 @@ export class VcpPlanService {
     ownerOrgId: number,
     planSlug: string,
     monthsOverride?: 12 | 24 | 36 | 60,
-    opts?: { stitch?: 'auto' | 'force' | 'off' },
+    opts?: { stitch?: 'auto' | 'force' | 'off'; em?: EntityManager },
   ): Promise<VcpPlanProjectResponse> {
-    const detail = await this.loadDetail(ownerOrgId, planSlug, false)
+    const detail = await this.loadDetail(ownerOrgId, planSlug, false, opts?.em)
     const months = clampViewMonths(detail.projectionMonths, monthsOverride)
     const start = planMonthFromStartDate(detail.startDate ?? '')
     if (start == null) {
@@ -1245,8 +1279,12 @@ export class VcpPlanService {
     await this.dataSource.getRepository(VcpPlan).save(plan)
   }
 
-  private async requirePlan(ownerOrgId: number, planSlug: string): Promise<VcpPlan> {
-    const plan = await this.dataSource.getRepository(VcpPlan).findOne({
+  private async requirePlan(
+    ownerOrgId: number,
+    planSlug: string,
+    em?: EntityManager,
+  ): Promise<VcpPlan> {
+    const plan = await (em ?? this.dataSource).getRepository(VcpPlan).findOne({
       where: { slug: planSlug, orgId: ownerOrgId, deactivatedAt: IsNull() },
     })
     if (plan == null) throw new VcpPlanNotFoundError()
@@ -1399,7 +1437,7 @@ export class VcpPlanService {
     }
   }
 
-  private async lockPlanRow(em: EntityManager, planId: number): Promise<void> {
+  async lockPlanRow(em: EntityManager, planId: number): Promise<void> {
     await em
       .getRepository(VcpPlan)
       .createQueryBuilder('p')
@@ -1650,6 +1688,7 @@ export class VcpPlanService {
         projectionMonths,
         defaultModel: null,
         notes: null,
+        hydrationVersion: PLAN_HYDRATION_VERSION,
       })
       await em.save(row)
       await this.lockPlanRow(em, row.id)
@@ -1710,7 +1749,7 @@ export class VcpPlanService {
           locationId: binding.locationId,
           operatingUnitId: binding.operatingUnitId,
           scopeKey: binding.scopeKey,
-          model: unitModelFromHydratedBase(node.hydratedBase),
+          model: unitModelFromHydratedBase(node.hydratedBase, node.pulledKeys),
           sortOrder: nextUnitSort(groupId),
         })
         await em.save(unit)
@@ -1745,6 +1784,8 @@ export class VcpPlanService {
     const detail = await this.getDetail(principal.effectiveOrgId, plan.slug)
     await this.dataSource.transaction(async (em) => {
       await this.lockPlanRow(em, plan.id)
+      const stored = await em.getRepository(VcpPlan).findOne({ where: { id: plan.id } })
+      const dropOverrides = stored != null && stored.hydrationVersion < PLAN_HYDRATION_VERSION
       for (const u of detail.units) {
         const nodeId = breakoutNodeIdForUnit(u)
         if (nodeId == null) continue
@@ -1754,8 +1795,17 @@ export class VcpPlanService {
           where: { planId: plan.id, slug: u.slug, deactivatedAt: IsNull() },
         })
         if (unit == null) continue
-        unit.model = refreshUnitModelBase(unit.model, hydrated)
+        const node = breakoutData.nodes.find((candidate) => candidate.id === nodeId)
+        const model = dropOverrides ? dropHydrationOverrides(unit.model) : unit.model
+        unit.model = {
+          ...refreshUnitModelBase(model, hydrated),
+          pulledKeys: node?.pulledKeys ?? unit.model.pulledKeys,
+        }
         await em.save(unit)
+      }
+      if (stored != null) {
+        stored.hydrationVersion = PLAN_HYDRATION_VERSION
+        await em.save(stored)
       }
     })
 
@@ -1767,8 +1817,9 @@ export class VcpPlanService {
     plan: VcpPlan,
     revisionNumber: number,
     projected: VcpPlanProjectResponse,
-    opts?: { fromMonth?: VcpPlanMonth; copyCompletedFrom?: number },
-  ): Promise<void> {
+    opts?: { fromMonth?: VcpPlanMonth; copyCompletedFrom?: number; preservePublishedAt?: boolean },
+  ): Promise<number> {
+    let written = 0
     const units = await em.getRepository(VcpPlanUnit).find({
       where: { planId: plan.id },
     })
@@ -1795,7 +1846,9 @@ export class VcpPlanService {
       await em.save(rev)
     } else {
       rev.status = 'published'
-      rev.publishedAt = new Date()
+      if (opts?.preservePublishedAt !== true) {
+        rev.publishedAt = new Date()
+      }
       await em.save(rev)
     }
 
@@ -1846,6 +1899,7 @@ export class VcpPlanService {
               projectionMonths: prior.projectionMonths,
             })
             await em.save(copy)
+            written += 1
             continue
           }
           // New unit on this draft: persist assembled actuals rather than drop history.
@@ -1930,8 +1984,10 @@ export class VcpPlanService {
           projectionMonths: plan.projectionMonths,
         })
         await em.save(frozen)
+        written += 1
       }
     }
+    return written
   }
 
   async startDraftRevision(ownerOrgId: number, planSlug: string): Promise<VcpPlanDetailResponse> {
@@ -2111,9 +2167,32 @@ export class VcpPlanService {
       planTopLevers: [],
     })
   }
+
+  /** Rewrite one published revision's frozen months without moving publishedAt. */
+  async refreezeKeepingPublishedAt(
+    em: EntityManager,
+    plan: VcpPlan,
+    revisionNumber: number,
+    projected: VcpPlanProjectResponse,
+  ): Promise<number> {
+    const existing = await em.getRepository(VcpPlanFrozenMonth).find({
+      where: { planId: plan.id, revisionNumber, deactivatedAt: IsNull() },
+    })
+    if (existing.length > 0) {
+      const now = new Date()
+      for (const row of existing) row.deactivatedAt = now
+      await em.save(existing)
+    }
+    return this.writeFrozenSeries(em, plan, revisionNumber, projected, {
+      preservePublishedAt: true,
+    })
+  }
 }
 
-function unitModelFromHydratedBase(hydratedBase: ArchimedesInputs): VcpPlanUnitModel {
+function unitModelFromHydratedBase(
+  hydratedBase: ArchimedesInputs,
+  pulledKeys: readonly ArchimedesPulledKey[],
+): VcpPlanUnitModel {
   return {
     base: hydratedBase,
     throughputSource: 'demand',
@@ -2126,10 +2205,43 @@ function unitModelFromHydratedBase(hydratedBase: ArchimedesInputs): VcpPlanUnitM
         vals: { usedHours: Math.max(0, hydratedBase.availableHours) },
       },
     ],
+    pulledKeys,
   }
 }
 
-function refreshUnitModelBase(
+const HYDRATION_OVERRIDE_KEYS = [
+  'repurchaseRate',
+  'declineRate',
+  'declineIsAnnual',
+  'existingSeenRate',
+] as const
+
+/** Drop scenario overrides replaced when a plan is still below the current hydration version. */
+export function dropHydrationOverrides(model: VcpPlanUnitModel): VcpPlanUnitModel {
+  const scenarios = model.scenarios?.map((scenario) => {
+    const vals = { ...scenario.vals }
+    for (const key of HYDRATION_OVERRIDE_KEYS) {
+      delete (vals as Record<string, unknown>)[key]
+    }
+    const monthly =
+      scenario.monthly == null
+        ? scenario.monthly
+        : Object.fromEntries(
+            Object.entries(scenario.monthly).map(([month, override]) => {
+              if (override.drivers == null) return [month, override]
+              const drivers = { ...override.drivers }
+              for (const key of HYDRATION_OVERRIDE_KEYS) {
+                delete (drivers as Record<string, unknown>)[key]
+              }
+              return [month, { ...override, drivers }]
+            }),
+          )
+    return { ...scenario, vals, monthly }
+  })
+  return { ...model, scenarios }
+}
+
+export function refreshUnitModelBase(
   model: VcpPlanUnitModel,
   hydratedBase: ArchimedesInputs,
 ): VcpPlanUnitModel {
@@ -2150,7 +2262,7 @@ function refreshUnitModelBase(
   }
 }
 
-function breakoutNodeIdForUnit(unit: VcpPlanUnitResponse): string | null {
+export function breakoutNodeIdForUnit(unit: VcpPlanUnitResponse): string | null {
   if (unit.unattributed && unit.targetOrgSlug != null) {
     return `unattributed:${unit.targetOrgSlug}`
   }
