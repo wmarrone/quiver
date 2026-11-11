@@ -32,6 +32,7 @@ import {
   type PrecomputeVcpPlannerResult,
 } from '../../services/vcp/precomputeVcpPlanner'
 import { rehydratePlannerPlans } from '../../services/vcp/vcpPlanRehydrate'
+import { reconcileAll } from '../../services/vcp/concessionMappingRevision'
 import { readEcsTaskId } from './ecsTaskId'
 import { decidePrecomputeInvocation, type PrecomputeInvocation } from './precomputeInvocation'
 
@@ -76,6 +77,7 @@ async function main(): Promise<void> {
     `[precompute] rehydrate rehydrated=${rehydrate.rehydrated} failed=${rehydrate.failed}` +
       ` skipped=${rehydrate.skipped} auditFailed=${rehydrate.auditFailed}`,
   )
+  await reconcileAll(AppDataSource)
   console.log('[precompute] Done.')
   await AppDataSource.destroy()
 }

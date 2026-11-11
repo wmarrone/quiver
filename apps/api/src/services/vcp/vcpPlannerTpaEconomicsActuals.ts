@@ -1,5 +1,10 @@
 import type { DataSource } from 'typeorm'
-import { PRODUCT_TYPE_BY_KEY } from '@quiver/types'
+import {
+  addAdjustmentBuckets,
+  emptyAdjustmentBuckets,
+  PRODUCT_TYPE_BY_KEY,
+  type AdjustmentBuckets,
+} from '@quiver/types'
 import { activeLineSql, countableInvoiceSql } from '@quiver/definitions'
 import { CdrLineItem } from '../../entities/CdrLineItem'
 import { CdrInvoice } from '../../entities/CdrInvoice'
@@ -35,6 +40,8 @@ export type VcpPlannerTpaEconomicsActuals = {
    * whole USD (total add-on cents ÷ fitting-fee line count).
    */
   tpaAddlRevenueActual: number | null
+  fitBuckets: AdjustmentBuckets
+  addlBuckets: AdjustmentBuckets
 }
 
 export type TpaEconomicsLocationRow = {
@@ -42,13 +49,15 @@ export type TpaEconomicsLocationRow = {
   fitCents: number
   fitCount: number
   addlCents: number
+  fitBuckets: AdjustmentBuckets
+  addlBuckets: AdjustmentBuckets
 }
 
 export function computeTpaEconomicsActual(
   fitCents: number,
   fitCount: number,
   addlCents: number,
-): VcpPlannerTpaEconomicsActuals {
+): Pick<VcpPlannerTpaEconomicsActuals, 'tpaFitFeeActual' | 'tpaAddlRevenueActual'> {
   if (fitCount <= 0) {
     return { tpaFitFeeActual: null, tpaAddlRevenueActual: null }
   }
@@ -157,7 +166,14 @@ export async function queryTpaEconomicsByLocation(
     endDateExclusive: params.window.endDateExclusive,
     salesThroughDateExclusive: params.window.salesThroughDateExclusive,
   })
-  return [...folded.entries()].map(([locationId, cell]) => ({ locationId, ...cell }))
+  return [...folded.entries()].map(([locationId, cell]) => ({
+    locationId,
+    fitCents: cell.fitCents,
+    fitCount: cell.fitCount,
+    addlCents: cell.addlCents,
+    fitBuckets: cell.fitBuckets,
+    addlBuckets: cell.addlBuckets,
+  }))
 }
 
 function isoDay(value: string | Date | null): string {
@@ -176,5 +192,15 @@ export async function queryVcpPlannerTpaEconomicsActuals(
   const fitCents = scoped.reduce((sum, row) => sum + row.fitCents, 0)
   const fitCount = scoped.reduce((sum, row) => sum + row.fitCount, 0)
   const addlCents = scoped.reduce((sum, row) => sum + row.addlCents, 0)
-  return computeTpaEconomicsActual(fitCents, fitCount, addlCents)
+  return {
+    ...computeTpaEconomicsActual(fitCents, fitCount, addlCents),
+    fitBuckets: scoped.reduce(
+      (sum, row) => addAdjustmentBuckets(sum, row.fitBuckets),
+      emptyAdjustmentBuckets(),
+    ),
+    addlBuckets: scoped.reduce(
+      (sum, row) => addAdjustmentBuckets(sum, row.addlBuckets),
+      emptyAdjustmentBuckets(),
+    ),
+  }
 }

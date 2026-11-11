@@ -49,7 +49,16 @@ describe('kpi history groups', () => {
   })
 
   it('derives the alignment sentence from the catalog graph', () => {
-    expect(kpiAlignmentNotice('vcp.revenue-cents')).toBe('Not yet reflected in reported numbers.')
+    expect(kpiAlignmentNotice('vcp.revenue-cents')).toBeNull()
     expect(kpiAlignmentNotice('vcp.hours-available')).toBeNull()
+    expect(
+      kpiAlignmentNotice('vcp.revenue-cents', [
+        {
+          id: 'vcp.revenue-cents',
+          plainLanguage: 'Not yet reflected in reported numbers.',
+          inputs: [],
+        },
+      ]),
+    ).toBe('Not yet reflected in reported numbers.')
   })
 })

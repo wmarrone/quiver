@@ -98,6 +98,9 @@ export function addedRouteKeys(before: string, after: string): string[] {
 
 /** Application routes this branch may add. Anything else fails the master comparison. */
 const APPROVED_APPLICATION_ROUTES = new Set([
+  'apps/api/src/routes/cdr.ts delete /adjustment-type-mappings/:slug',
+  'apps/api/src/routes/cdr.ts get /adjustment-type-mappings',
+  'apps/api/src/routes/cdr.ts put /adjustment-type-mappings',
   'apps/api/src/routes/vcp.ts get /kpi-history',
   'apps/api/src/routes/vcp.ts get /kpi-history/tree',
 ])

@@ -1,5 +1,5 @@
 /** Output version of planner hydration. Bump when the hydrated base changes. */
-export const PLAN_HYDRATION_VERSION = 1
+export const PLAN_HYDRATION_VERSION = 2
 
 /**
  * ADR-0012 lets the nightly job re-hydrate and re-freeze only these versions.

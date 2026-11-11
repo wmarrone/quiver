@@ -12,6 +12,8 @@ const KPI_BLANK_COPY: Record<KpiNullReason, string> = {
   live_queue_closed_month:
     'Blank: this number is a live queue and is only shown for the current month.',
   no_data: 'Blank: there is no activity to report for this month.',
+  concession_mapping_recompute_pending:
+    'Blank: this breakdown is recalculating after an adjustment-type change.',
 }
 
 export type KpiHistorySection = {

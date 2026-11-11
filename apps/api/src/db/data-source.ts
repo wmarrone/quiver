@@ -23,6 +23,8 @@ import {
   CdrInvoice,
   CdrLineItem,
   CdrFeeMapping,
+  CdrAdjustmentTypeMapping,
+  CdrConcessionMappingRevision,
   CdrPayment,
   CdrAdjustment,
   CdrPatient,
@@ -209,6 +211,7 @@ import { QuestionnaireDotPathFormat1745645100122 } from '../migrations/174564510
 import { RptOrgLocationMonthlyKpiSnapshot1745645100123 } from '../migrations/1745645100123-RptOrgLocationMonthlyKpiSnapshot'
 import { VcpPlanHydrationVersion1745645100124 } from '../migrations/1745645100124-VcpPlanHydrationVersion'
 import { VcpPlanFrozenMonthActiveAddr1745645100125 } from '../migrations/1745645100125-VcpPlanFrozenMonthActiveAddr'
+import { CdrAdjustmentTypeMapping1745645100126 } from '../migrations/1745645100126-CdrAdjustmentTypeMapping'
 import { CdrVisitOrgScheduledActive1745645100025 } from '../migrations/1745645100025-CdrVisitOrgScheduledActive'
 import { RptProviderHours1745645100026 } from '../migrations/1745645100026-RptProviderHours'
 import { LocationOpenedOn1745645100027 } from '../migrations/1745645100027-LocationOpenedOn'
@@ -326,6 +329,8 @@ export const AppDataSource = new DataSource({
     CdrPatientPolicy,
     CdrVisit,
     CdrFeeMapping,
+    CdrAdjustmentTypeMapping,
+    CdrConcessionMappingRevision,
     OrgEhrConnection,
     NoahEsConnection,
     NoahEsAuthorizationRequest,
@@ -503,6 +508,7 @@ export const AppDataSource = new DataSource({
     RptOrgLocationMonthlyKpiSnapshot1745645100123,
     VcpPlanHydrationVersion1745645100124,
     VcpPlanFrozenMonthActiveAddr1745645100125,
+    CdrAdjustmentTypeMapping1745645100126,
   ],
   subscribers: [],
   migrationsTableName: 'typeorm_migrations',

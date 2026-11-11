@@ -10,7 +10,6 @@ import {
   PAID_AT,
   SERVICE_DELIVERED_DAY,
   VISIT_DATE,
-  pendingLanguage,
 } from './clocks.js'
 import { entry } from './schema.js'
 import {
@@ -23,7 +22,14 @@ import {
   LEVER_IS_COUNT_OVER_MONTHS,
   LOWER_RATE_IS_BETTER,
   NO_PATIENT_IS_BOTH,
+  ADJUSTMENT_BUCKETS_NAMED,
+  ADJUSTMENT_CALENDAR,
+  AVERAGE_FEE_BUCKET_IDENTITY,
+  FULL_LEDGER_NOT_THE_BUCKETS,
+  NET_OF_LIVE_SALE_ADJUSTMENTS,
   NOT_FOLDED_INTO_COLLECTED,
+  REVENUE_CENTS_BUCKET_IDENTITY,
+  REVENUE_PER_HOUR_REUSES_CENTS,
   NULL_WHEN_NONE_SCHEDULED,
   PROVIDER_HOURS_AVAILABLE,
   PROVIDER_HOURS_USED,
@@ -96,11 +102,10 @@ export const KPIS = [
     label: 'Revenue',
     unit: 'cents',
     axis: 'billed',
-    plainLanguage: pendingLanguage(
-      'Sum of delivered revenue before tax, net of price concessions posted in the month, on completed Central months. The same delivery rule as the Delivered card, not Invoiced. Draft, canceled, and deactivated invoices are excluded.',
-    ),
+    plainLanguage: `Sum of delivered revenue before tax on completed Central months. The same delivery rule as the Delivered card, not Invoiced. Draft, canceled, and deactivated invoices are excluded. ${NET_OF_LIVE_SALE_ADJUSTMENTS} ${ADJUSTMENT_BUCKETS_NAMED} ${ADJUSTMENT_CALENDAR} ${REVENUE_CENTS_BUCKET_IDENTITY}`,
     inputs: [
       'datapoint.delivered-revenue',
+      'datapoint.netted-adjustment',
       'datapoint.price-concession',
       'datapoint.billed-channel',
     ],
@@ -156,12 +161,11 @@ export const KPIS = [
     label: 'Average transaction price (all payers)',
     unit: 'dollars',
     axis: 'billed',
-    plainLanguage: pendingLanguage(
-      "Pooled average of invoices with an active hearing-aid line whose net pre-tax price is above zero: the sum of each invoice's net pre-tax price times its delivered share, divided by the sum of delivered shares. Delivered share is the hearing-aid quantity delivered that month divided by the invoice's total hearing-aid quantity, counted line by line. A line with quantity 2 has one delivery date, so it counts in full or not at all. Net price is the active-line total before tax, less that invoice's price concessions. A returned aid takes back its delivered share and its dollars in the month of the return. A closed month's average can change when a later concession posts. A TPA fitting's $0 hearing-aid invoice does not qualify. A later concession can take an invoice out. Null when there are none.",
-    ),
+    plainLanguage: `Pooled average of invoices with an active hearing-aid line whose net pre-tax price is above zero: the sum of each invoice's net pre-tax price times its delivered share, divided by the sum of delivered shares. Delivered share is the hearing-aid quantity delivered that month divided by the invoice's total hearing-aid quantity, counted line by line. A line with quantity 2 has one delivery date, so it counts in full or not at all. Net price is the active-line total before tax, less that invoice's live sale-attached adjustments. A returned aid takes back its delivered share and its dollars in the month of the return. A closed month's average can change when a later adjustment posts. A TPA fitting's $0 hearing-aid invoice does not qualify. A later adjustment can take an invoice out. Null when there are none. ${NET_OF_LIVE_SALE_ADJUSTMENTS} ${ADJUSTMENT_BUCKETS_NAMED} ${ADJUSTMENT_CALENDAR} ${AVERAGE_FEE_BUCKET_IDENTITY}`,
     inputs: [
       'datapoint.delivered-revenue',
       'datapoint.haid-delivered',
+      'datapoint.netted-adjustment',
       'datapoint.price-concession',
     ],
     fields: [response('averageTransactionPriceActual')],
@@ -175,12 +179,11 @@ export const KPIS = [
     label: 'Average transaction price (private pay)',
     unit: 'dollars',
     axis: 'billed',
-    plainLanguage: pendingLanguage(
-      'The same average as average transaction price, for private-pay hearing-aid invoices only. A private-pay invoice has no managed-care plan on the invoice or a payment.',
-    ),
+    plainLanguage: `The same average as average transaction price, for private-pay hearing-aid invoices only. A private-pay invoice has no managed-care plan on the invoice or a payment. ${NET_OF_LIVE_SALE_ADJUSTMENTS} ${ADJUSTMENT_BUCKETS_NAMED} ${ADJUSTMENT_CALENDAR} ${AVERAGE_FEE_BUCKET_IDENTITY}`,
     inputs: [
       'datapoint.delivered-revenue',
       'datapoint.haid-delivered',
+      'datapoint.netted-adjustment',
       'datapoint.price-concession',
       'datapoint.billed-channel',
     ],
@@ -195,12 +198,11 @@ export const KPIS = [
     label: 'TPA fitting fee',
     unit: 'dollars',
     axis: 'billed',
-    plainLanguage: pendingLanguage(
-      `Fee the provider collects per TPA fitting, before tax and net of price concessions on those fee lines. The bulk of the transaction happens directly between the patient and the payer. Mapped fitting-fee lines count on the completed visit's date, or on the service date when the fee has no visit. ${INCOMPLETE_VISIT_FEE_EXCLUDED} In the Planner, this is hydrated from FEE lines mapped as TPA fitting fee when available.`,
-    ),
+    plainLanguage: `Fee the provider collects per TPA fitting, before tax and net of live sale-attached adjustments on those fee lines. The bulk of the transaction happens directly between the patient and the payer. Mapped fitting-fee lines count on the completed visit's date, or on the service date when the fee has no visit. ${INCOMPLETE_VISIT_FEE_EXCLUDED} In the Planner, this is hydrated from FEE lines mapped as TPA fitting fee when available. ${NET_OF_LIVE_SALE_ADJUSTMENTS} ${ADJUSTMENT_BUCKETS_NAMED} ${ADJUSTMENT_CALENDAR} ${AVERAGE_FEE_BUCKET_IDENTITY}`,
     inputs: [
       'datapoint.billed-channel',
       'datapoint.delivered-revenue',
+      'datapoint.netted-adjustment',
       'datapoint.price-concession',
     ],
     fields: [response('tpaFitFeeActual'), lever('tpaFitFee')],
@@ -214,12 +216,11 @@ export const KPIS = [
     label: 'TPA add-on services',
     unit: 'dollars',
     axis: 'billed',
-    plainLanguage: pendingLanguage(
-      `Additional billable services per TPA patient after the fitting, before tax and net of price concessions on those fee lines, if your arrangement allows it. Mapped add-on lines count on the completed visit's date, or on the service date when the fee has no visit. ${INCOMPLETE_VISIT_FEE_EXCLUDED} In the Planner, this is hydrated from FEE lines mapped as TPA add-on when available.`,
-    ),
+    plainLanguage: `Additional billable services per TPA patient after the fitting, before tax and net of live sale-attached adjustments on those fee lines, if your arrangement allows it. Mapped add-on lines count on the completed visit's date, or on the service date when the fee has no visit. ${INCOMPLETE_VISIT_FEE_EXCLUDED} In the Planner, this is hydrated from FEE lines mapped as TPA add-on when available. ${NET_OF_LIVE_SALE_ADJUSTMENTS} ${ADJUSTMENT_BUCKETS_NAMED} ${ADJUSTMENT_CALENDAR} ${AVERAGE_FEE_BUCKET_IDENTITY}`,
     inputs: [
       'datapoint.billed-channel',
       'datapoint.delivered-revenue',
+      'datapoint.netted-adjustment',
       'datapoint.price-concession',
     ],
     fields: [response('tpaAddlRevenueActual'), lever('tpaAddlRevenue')],
@@ -318,10 +319,13 @@ export const KPIS = [
     label: 'Revenue / provider hour',
     unit: 'dollars',
     axis: 'billed',
-    plainLanguage: pendingLanguage(
-      'Whole USD of net delivered revenue per available hour. Null when hours are zero or no practice orgs.',
-    ),
-    inputs: ['datapoint.delivered-revenue', 'datapoint.price-concession', 'vcp.hours-available'],
+    plainLanguage: `Whole USD of net delivered revenue per available hour. Null when hours are zero or no practice orgs. ${NET_OF_LIVE_SALE_ADJUSTMENTS} ${ADJUSTMENT_BUCKETS_NAMED} ${ADJUSTMENT_CALENDAR} ${REVENUE_CENTS_BUCKET_IDENTITY} ${REVENUE_PER_HOUR_REUSES_CENTS}`,
+    inputs: [
+      'datapoint.delivered-revenue',
+      'datapoint.netted-adjustment',
+      'datapoint.price-concession',
+      'vcp.hours-available',
+    ],
     fields: [response('revenuePerHourActual')],
     dependents: [],
     ...deliveredLine,
@@ -856,7 +860,7 @@ export const KPIS = [
     label: 'Adjustments',
     unit: 'cents',
     axis: 'none',
-    plainLanguage: `Adjustments (write-offs and similar) posted this month. ${NOT_FOLDED_INTO_COLLECTED}`,
+    plainLanguage: `Adjustments posted this month, for a price concession, a write-off, a negotiated rate, or Other. ${FULL_LEDGER_NOT_THE_BUCKETS} ${NOT_FOLDED_INTO_COLLECTED}`,
     inputs: ['datapoint.adjustment'],
     fields: [totals('adjustmentCents')],
     dependents: [],

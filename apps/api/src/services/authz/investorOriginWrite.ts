@@ -17,14 +17,17 @@ const WRITE_DENIED = {
     'Full access to the target practice is required to create or update operational records there',
 } as const
 
-export function assertInvestorOriginReadOnly(principal: Principal, res: Response): boolean {
-  if (
+/** True when this principal may create or update operational records. */
+export function investorOriginWriteAllowed(principal: Principal): boolean {
+  return (
     principal.homeOrgType !== INVESTOR_ORG_TYPE ||
     isOperator(principal) ||
     principal.actingAsUserId != null
-  ) {
-    return true
-  }
+  )
+}
+
+export function assertInvestorOriginReadOnly(principal: Principal, res: Response): boolean {
+  if (investorOriginWriteAllowed(principal)) return true
   sendProblem(res, 403, PROBLEM_TYPES.crossOrgDenied, WRITE_DENIED.title, WRITE_DENIED.detail)
   return false
 }
@@ -34,16 +37,25 @@ export function assertInvestorOriginReadOnly(principal: Principal, res: Response
  * subtree. Portfolio and holding switches do not set `stakeholderEntry`.
  * Returns false when the response has already been sent.
  */
+/** True when a stakeholder-subtree session may still write. */
+export function stakeholderSubtreeWriteAllowed(principal: Principal): boolean {
+  return (
+    principal.stakeholderEntry !== true || isOperator(principal) || principal.actingAsUserId != null
+  )
+}
+
 export function assertStakeholderSubtreeReadOnly(principal: Principal, res: Response): boolean {
-  if (
-    principal.stakeholderEntry !== true ||
-    isOperator(principal) ||
-    principal.actingAsUserId != null
-  ) {
-    return true
-  }
+  if (stakeholderSubtreeWriteAllowed(principal)) return true
   sendProblem(res, 403, PROBLEM_TYPES.crossOrgDenied, WRITE_DENIED.title, WRITE_DENIED.detail)
   return false
+}
+
+/**
+ * Same predicate as the write asserts, without sending a response.
+ * A false result only removes access. It does not grant PHI.
+ */
+export function operationalWriteAllowed(principal: Principal): boolean {
+  return investorOriginWriteAllowed(principal) && stakeholderSubtreeWriteAllowed(principal)
 }
 
 /** Investor-home read-only, then the stakeholder subtree. */

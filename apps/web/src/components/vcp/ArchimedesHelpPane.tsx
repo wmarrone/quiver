@@ -14,6 +14,7 @@ import {
   ARCHIMEDES_LEVER_GROUPS,
   ARCHIMEDES_USED_HOURS_DEFINITION,
 } from '@quiver/types'
+import type { VcpPlannerActualsResponse } from '@quiver/types'
 import { CircleHelp } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { LEVER_COACHING } from '@/lib/vcp/leverCoaching'
@@ -56,9 +57,11 @@ function preventDismiss(event: { preventDefault: () => void }) {
 export function ArchimedesHelpPane({
   open,
   onOpenChange,
+  actuals = null,
 }: {
   open: boolean
   onOpenChange: (open: boolean) => void
+  actuals?: VcpPlannerActualsResponse | null
 }) {
   return (
     <Sheet modal={false} open={open} onOpenChange={onOpenChange}>
@@ -77,6 +80,16 @@ export function ArchimedesHelpPane({
           </SheetDescription>
         </SheetHeader>
         <div className="text-muted-foreground min-h-0 flex-1 overflow-y-auto px-6 py-4 text-sm">
+          {actuals?.breakdowns != null ? (
+            <p>
+              Window adjustment buckets, in cents. ATP {actuals.breakdowns.atp.price_concession}{' '}
+              concession, {actuals.breakdowns.atp.write_off} write-off,{' '}
+              {actuals.breakdowns.atp.negotiated_rate} negotiated, {actuals.breakdowns.atp.other}{' '}
+              other. Private ATP {actuals.breakdowns.privateAtp.price_concession} concession.
+              Fitting fee {actuals.breakdowns.tpaFit.other} other. Add-on{' '}
+              {actuals.breakdowns.tpaAddl.other} other.
+            </p>
+          ) : null}
           <div className="flex flex-col gap-6">
             <section className="flex flex-col gap-2.5">
               <h3 className="text-foreground text-sm font-semibold tracking-tight">

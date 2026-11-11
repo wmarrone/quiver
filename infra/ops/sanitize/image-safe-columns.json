@@ -1,5 +1,12 @@
 {
   "tables": {
+    "cdr_concession_mapping_revision": [
+      "current_revision",
+      "org_id",
+      "recomputed_revision",
+      "recomputing_revision",
+      "updated_at"
+    ],
     "equipment": [
       "assigned_to_user_id",
       "calibration_date",
@@ -290,6 +297,7 @@
     "rpt_org_location_monthly_kpi_snapshot": [
       "computation_version",
       "computed_at",
+      "concession_mapping_revision",
       "created_at",
       "definition_version",
       "id",
@@ -313,6 +321,7 @@
     "rpt_org_planner_metric_snapshot": [
       "computation_version",
       "computed_at",
+      "concession_mapping_revision",
       "created_at",
       "definition_version",
       "horizon",

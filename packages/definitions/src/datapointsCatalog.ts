@@ -9,15 +9,20 @@ import {
   PAID_AT,
   RETURNED_AT,
   VISIT_DATE,
-  pendingLanguage,
 } from './clocks.js'
 import { entry } from './schema.js'
+
+const deliveredEvents = 'apps/api/src/services/metrics/deliveredEvents.ts'
+const priceConcessions = 'apps/api/src/services/metrics/priceConcessions.ts'
 import {
   APPOINTMENT_GRAIN,
   COUNTS_APPOINTMENTS,
   COUNTS_ON_DELIVERY,
   INCLUDES_CANCELED_AND_BOOKED,
   KEPT_TESTING_REACHED,
+  FULL_LEDGER_NOT_THE_BUCKETS,
+  UNMAPPED_IS_OTHER,
+  WRITE_OFF_IS_NOT_A_CONCESSION,
   NOT_FOLDED_INTO_COLLECTED,
   PROVIDER_HOURS_AVAILABLE,
   PROVIDER_HOURS_USED,
@@ -166,9 +171,8 @@ export const DATAPOINTS = [
     label: 'Delivered revenue',
     unit: 'cents',
     axis: 'none',
-    plainLanguage: pendingLanguage(
+    plainLanguage:
       'Delivered revenue is the sum of active line amounts on countable invoices, on the day the patient received what was sold, before tax. A device line counts on its delivery date. A device with no delivery date does not count. A service or fee line on a completed visit counts on the visit date. A service or fee line on a visit that is not completed does not count. A service or fee line with no visit counts on the service date once that day has passed. Each line counts on its own day, so a delivery split across months is split across those months. Return dollars are not in this amount until an export check decides whether a return is stamped on the original line or posted as its own negative line. An exchange is a return of the original item plus a new delivery of the replacement. The amount is the line total less line tax.',
-    ),
     inputs: ['rule.countable-invoice', 'rule.active-line', 'rule.device-product-types'],
     fields: [],
     dependents: [],
@@ -214,7 +218,7 @@ export const DATAPOINTS = [
     label: 'Adjustment',
     unit: 'cents',
     axis: 'none',
-    plainLanguage: `Adjustments are write-offs and similar amounts posted in the month. ${NOT_FOLDED_INTO_COLLECTED}`,
+    plainLanguage: `Adjustments are amounts posted in the month for a price concession, a write-off, a negotiated rate, or Other. ${FULL_LEDGER_NOT_THE_BUCKETS} ${NOT_FOLDED_INTO_COLLECTED}`,
     inputs: [],
     fields: [],
     dependents: [],
@@ -229,12 +233,26 @@ export const DATAPOINTS = [
     label: 'Price concession',
     unit: 'cents',
     axis: 'none',
-    plainLanguage: pendingLanguage(
-      "A price concession is an adjustment mapped as a price concession on a countable invoice. In revenue it counts in the month it posts. Average transaction price ties it to its sale. Both timings are pending SME review. The concession belongs to the line named on the adjustment. When the adjustment names no line, it is split across the invoice's active lines in proportion to their pre-tax amounts.",
-    ),
+    plainLanguage: `Price concessions are the adjustment types each practice has mapped as a price concession. ${WRITE_OFF_IS_NOT_A_CONCESSION} ${UNMAPPED_IS_OTHER} In revenue a price concession counts in the month it posts. Average transaction price ties it to its sale. The concession belongs to the line named on the adjustment. When the adjustment names no line, it is split across the invoice's active lines in proportion to their pre-tax amounts.`,
     inputs: ['rule.price-concession-types', 'rule.countable-invoice'],
     fields: [],
     dependents: [],
+    bucketDate: ADJUSTED_AT,
+    completionClock: CENTRAL_MONTH,
+    grain: 'adjustment',
+    reviewStatus: 'provisional-pending-sme',
+  }),
+  entry({
+    id: 'datapoint.netted-adjustment',
+    kind: 'datapoint',
+    label: 'Netted adjustment',
+    unit: 'cents',
+    axis: 'none',
+    plainLanguage:
+      'A netted adjustment is a live adjustment on a countable invoice that still has an active line, counted at the invoice location. Deactivated adjustments, adjustments with no invoice, and adjustments on an invoice with no active line are not in this amount. Draft and canceled invoices are excluded.',
+    inputs: ['rule.countable-invoice', 'rule.active-line'],
+    fields: [],
+    dependents: [priceConcessions, deliveredEvents],
     bucketDate: ADJUSTED_AT,
     completionClock: CENTRAL_MONTH,
     grain: 'adjustment',

@@ -1,8 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-vi.mock('../../metrics/priceConcessionTypes', () => ({
-  priceConcessionAdjustmentTypes: () => ['courtesy'],
-}))
 import { DEFINITION_VERSION } from '@quiver/definitions'
 import type { VcpActualsHorizon, VcpPlannerActualsResponse } from '@quiver/types'
 import { UNATTRIBUTED_LOCATION_ID } from '../vcpAttributedLocation'
@@ -516,7 +513,8 @@ describe('VCP planner snapshot ↔ live reconciliation', () => {
       )
     }
     if (sql.includes('adj.line_item_id AS lineId')) {
-      expect(sql).toContain("'courtesy'")
+      expect(sql).toContain('cdr_adjustment_type_mapping')
+      expect(sql).not.toContain('adjustment_type IN')
       return Promise.resolve([
         { invoiceId: 'fee-a', lineId: null, postedOn: '2026-04-20', cents: -4000 },
         { invoiceId: 'fee-b', lineId: 'fit-c', postedOn: '2026-04-18', cents: -10000 },
@@ -532,7 +530,8 @@ describe('VCP planner snapshot ↔ live reconciliation', () => {
       ])
     }
     if (sql.includes('AS privateCents')) {
-      expect(sql).toContain("'courtesy'")
+      expect(sql).toContain('cdr_adjustment_type_mapping')
+      expect(sql).not.toContain('adjustment_type IN')
       return Promise.resolve([
         {
           year: 2026,

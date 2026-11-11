@@ -54,6 +54,12 @@ export const FEE_MAPPING_NAV_LINK: NavLinkDefinition = {
   icon: <CircleDollarSign className="size-4" />,
 }
 
+export const ADJUSTMENT_TYPE_MAPPING_NAV_LINK: NavLinkDefinition = {
+  title: 'Adjustment types',
+  url: '/adjustment-type-mappings',
+  icon: <CircleDollarSign className="size-4" />,
+}
+
 /** Portfolio IWMS practices list (primary anchor). */
 export const OPERATIONAL_PRACTICES_NAV_LINK: NavLinkDefinition = {
   title: 'Practices',

@@ -139,6 +139,11 @@ export function buildOrgDetailNav(opts: BuildOrgDetailNavOptions): NavGroup[] {
         icon: <CircleDollarSign className="size-4" />,
       },
       {
+        title: 'Adjustment types',
+        url: `${base}/adjustment-type-mappings`,
+        icon: <CircleDollarSign className="size-4" />,
+      },
+      {
         title: 'Reporting hours',
         url: `${base}/reporting-hours`,
         icon: <Clock className="size-4" />,

@@ -19,6 +19,7 @@ const ACTUALS_ENVELOPE = new Set([
   'practiceOrgCount',
   'practiceOrgSlugs',
   'facts',
+  'breakdowns',
 ])
 
 const FORECAST_ENVELOPE = new Set(['view', 'asOf'])
@@ -46,6 +47,12 @@ describe('definition completeness', () => {
     revenueCents: 0,
     revenueActual: null,
     revenueMonthlySeries: null,
+    breakdowns: {
+      atp: { price_concession: 0, write_off: 0, negotiated_rate: 0, other: 0 },
+      privateAtp: { price_concession: 0, write_off: 0, negotiated_rate: 0, other: 0 },
+      tpaFit: { price_concession: 0, write_off: 0, negotiated_rate: 0, other: 0 },
+      tpaAddl: { price_concession: 0, write_off: 0, negotiated_rate: 0, other: 0 },
+    },
     totalUnitCountActual: null,
     tpaUnitCountActual: null,
     tpaUnitPercentActual: null,

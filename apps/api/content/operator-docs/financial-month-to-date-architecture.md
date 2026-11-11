@@ -218,7 +218,7 @@ Bucket date: none. Completion clock: none. Grain: line.
 
 <!-- definition: rule.price-concession-types -->
 
-An adjustment is a price concession when its type is mapped as one, such as a contractual allowance or a courtesy reduction. A write-off of an unpaid balance is not a price concession. The mapped type list is open until the adjustment types are inventoried. Not yet reflected in reported numbers.
+An adjustment is a price concession when its type is one the practice has mapped as a price concession. A write-off or a negotiated rate is not a price concession. Unmapped and typeless adjustments are Other, not concessions.
 
 Bucket date: none. Completion clock: none. Grain: adjustment.
 
@@ -268,7 +268,7 @@ Bucket date: service date (issued_at). Completion clock: America/Chicago complet
 
 <!-- definition: datapoint.delivered-revenue -->
 
-Delivered revenue is the sum of active line amounts on countable invoices, on the day the patient received what was sold, before tax. A device line counts on its delivery date. A device with no delivery date does not count. A service or fee line on a completed visit counts on the visit date. A service or fee line on a visit that is not completed does not count. A service or fee line with no visit counts on the service date once that day has passed. Each line counts on its own day, so a delivery split across months is split across those months. Return dollars are not in this amount until an export check decides whether a return is stamped on the original line or posted as its own negative line. An exchange is a return of the original item plus a new delivery of the replacement. The amount is the line total less line tax. Not yet reflected in reported numbers.
+Delivered revenue is the sum of active line amounts on countable invoices, on the day the patient received what was sold, before tax. A device line counts on its delivery date. A device with no delivery date does not count. A service or fee line on a completed visit counts on the visit date. A service or fee line on a visit that is not completed does not count. A service or fee line with no visit counts on the service date once that day has passed. Each line counts on its own day, so a delivery split across months is split across those months. Return dollars are not in this amount until an export check decides whether a return is stamped on the original line or posted as its own negative line. An exchange is a return of the original item plus a new delivery of the replacement. The amount is the line total less line tax.
 
 Bucket date: delivery date (delivered_at) for a device, the visit date (visit_anchor_date) for a service on a completed visit, or the service date (issued_at) for a line with no visit. Completion clock: America/Chicago completed month. Grain: line.
 
@@ -298,7 +298,7 @@ Bucket date: payment date (paid_at). Completion clock: location time zone throug
 
 <!-- definition: datapoint.adjustment -->
 
-Adjustments are write-offs and similar amounts posted in the month. They are not folded into collected.
+Adjustments are amounts posted in the month for a price concession, a write-off, a negotiated rate, or Other. The financial adjustments figure is the month’s full ledger, including adjustments with no invoice, and it is not the same total as the four buckets on the net figures. They are not folded into collected.
 
 Bucket date: adjustment date (adjusted_at). Completion clock: location time zone through as-of. Grain: adjustment.
 
@@ -308,7 +308,7 @@ Bucket date: adjustment date (adjusted_at). Completion clock: location time zone
 
 <!-- definition: datapoint.price-concession -->
 
-A price concession is an adjustment mapped as a price concession on a countable invoice. In revenue it counts in the month it posts. Average transaction price ties it to its sale. Both timings are pending SME review. The concession belongs to the line named on the adjustment. When the adjustment names no line, it is split across the invoice's active lines in proportion to their pre-tax amounts. Not yet reflected in reported numbers.
+Price concessions are the adjustment types each practice has mapped as a price concession. A write-off or a negotiated rate is not a price concession. Unmapped and typeless adjustments are Other, not concessions. In revenue a price concession counts in the month it posts. Average transaction price ties it to its sale. The concession belongs to the line named on the adjustment. When the adjustment names no line, it is split across the invoice's active lines in proportion to their pre-tax amounts.
 
 Bucket date: adjustment date (adjusted_at). Completion clock: America/Chicago completed month. Grain: adjustment.
 
@@ -368,7 +368,7 @@ Bucket date: payment date (paid_at). Completion clock: location time zone throug
 
 <!-- definition: financial.adjustments -->
 
-Adjustments (write-offs and similar) posted this month. They are not folded into collected.
+Adjustments posted this month, for a price concession, a write-off, a negotiated rate, or Other. The financial adjustments figure is the month’s full ledger, including adjustments with no invoice, and it is not the same total as the four buckets on the net figures. They are not folded into collected.
 
 Bucket date: adjustment date (adjusted_at). Completion clock: location time zone through as-of. Grain: adjustment.
 

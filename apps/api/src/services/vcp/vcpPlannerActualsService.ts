@@ -1,5 +1,6 @@
 import { In, type DataSource } from 'typeorm'
 import {
+  emptyAdjustmentBuckets,
   emptyVcpPlannerFacts,
   type VcpActualsHorizon,
   type VcpPlannerActualsResponse,
@@ -34,6 +35,13 @@ import { trailingMonthWindow } from './vcpTrailingWindow'
 import { closeRateFromChannel, derivePlannerWindowRates } from './vcpPlannerDerivedRates'
 import { VcpOrgRollupService } from './vcpOrgRollupService'
 
+const emptyBreakdowns = {
+  atp: emptyAdjustmentBuckets(),
+  privateAtp: emptyAdjustmentBuckets(),
+  tpaFit: emptyAdjustmentBuckets(),
+  tpaAddl: emptyAdjustmentBuckets(),
+}
+
 function emptyActualsResponse(
   horizon: VcpActualsHorizon,
   computedAt: string,
@@ -49,6 +57,7 @@ function emptyActualsResponse(
     revenueCents: 0,
     revenueActual: null,
     revenueMonthlySeries: null,
+    breakdowns: emptyBreakdowns,
     totalUnitCountActual: null,
     tpaUnitCountActual: null,
     tpaUnitPercentActual: null,
@@ -328,6 +337,12 @@ export class VcpPlannerActualsService {
       practiceOrgSlugs: rollup.orgSlugs,
       revenueCents,
       revenueActual,
+      breakdowns: {
+        atp: atpActuals.atpBuckets,
+        privateAtp: atpActuals.privateAtpBuckets,
+        tpaFit: tpaEconomicsActuals.fitBuckets,
+        tpaAddl: tpaEconomicsActuals.addlBuckets,
+      },
       revenueMonthlySeries: revenueActuals.revenueMonthlySeries,
       totalUnitCountActual: unitActuals.totalUnitCountActual,
       tpaUnitCountActual: unitActuals.tpaUnitCountActual,

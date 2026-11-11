@@ -1,3 +1,4 @@
+import type { AdjustmentBuckets } from '../adjustmentTypeRoles.js'
 import type { VcpActualsHorizon } from '../vcp/metrics.js'
 import type { VcpPatientCohortMonthlySnapshot, VcpPlannerFacts } from '../vcp/facts.js'
 import type { RptLocationMonthlyHoursSnapshot } from './rptProviderHours.js'
@@ -59,6 +60,8 @@ export type VcpRevenueMonthlySnapshot = {
   revenueCents: number
   /** Whole USD per VCP metric convention. */
   revenue: number
+  /** Amount deducted that month, by bucket. Sums to gross minus net for the month. */
+  adjustmentBuckets: AdjustmentBuckets
 }
 
 export type VcpActiveDatabaseDeclineMonthlySnapshot = {
@@ -112,6 +115,13 @@ export type VcpPlannerActualsResponse = {
   revenueActual: number | null
   /** Monthly revenue for the selected horizon; null when no practice orgs. */
   revenueMonthlySeries: readonly VcpRevenueMonthlySnapshot[] | null
+  /** Window totals for the net figures. Revenue buckets are per month on the series. */
+  breakdowns: {
+    atp: AdjustmentBuckets
+    privateAtp: AdjustmentBuckets
+    tpaFit: AdjustmentBuckets
+    tpaAddl: AdjustmentBuckets
+  }
   /** Sum of HAID line-item quantities (whole units); null when no practice orgs in rollup. */
   totalUnitCountActual: number | null
   /** HAID units on managed-care invoices/payments (whole units); null when no practice orgs. */

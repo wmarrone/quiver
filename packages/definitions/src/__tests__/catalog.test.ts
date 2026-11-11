@@ -130,6 +130,7 @@ describe('definition schema', () => {
         'datapoint.haid-delivered',
         'datapoint.haid-sale',
         'datapoint.hearing-aid-device-date',
+        'datapoint.netted-adjustment',
         'datapoint.new-patient',
         'datapoint.price-concession',
         'datapoint.repurchase-opportunity',
@@ -167,24 +168,9 @@ describe('definition schema', () => {
     )
   })
 
-  it('pins the entries whose reported numbers still follow the old rule', () => {
+  it('pins no static pending sentence', () => {
     const pending = DEFINITIONS.filter((item) => item.plainLanguage.includes(NOT_YET_REFLECTED))
-    expect(pending.map((item) => item.id).sort()).toEqual(
-      [
-        'datapoint.delivered-revenue',
-        'datapoint.price-concession',
-        'rule.price-concession-types',
-        'vcp.atp',
-        'vcp.private-atp',
-        'vcp.revenue-cents',
-        'vcp.revenue-per-hour',
-        'vcp.tpa-add-on',
-        'vcp.tpa-fit-fee',
-      ].sort(),
-    )
-    for (const item of pending) {
-      expect(item.reviewStatus, item.id).toBe('provisional-pending-sme')
-    }
+    expect(pending.map((item) => item.id)).toEqual([])
   })
 
   it('places every id on a generated page', () => {
@@ -296,14 +282,11 @@ describe('definition graph', () => {
     }
   })
 
-  it('keeps a pending sentence on every price-concession consumer while the type list is empty', () => {
-    const missed = DEFINITIONS.filter(
-      (item) =>
-        (reaches(item.id, 'datapoint.price-concession') ||
-          reaches(item.id, 'rule.price-concession-types')) &&
-        !item.plainLanguage.includes(NOT_YET_REFLECTED),
+  it('keeps the static pending sentence off every entry', () => {
+    const pending = DEFINITIONS.filter((item) =>
+      item.plainLanguage.includes(NOT_YET_REFLECTED),
     ).map((item) => item.id)
-    expect(missed).toEqual([])
+    expect(pending).toEqual([])
   })
 
   it('counts a close reversal in the return month and leaves the sale on the service date', () => {
@@ -336,9 +319,12 @@ describe('definition graph', () => {
       'vcp.tpa-fit-fee',
       'vcp.tpa-add-on',
     ]) {
+      expect(reaches(id, 'datapoint.netted-adjustment'), id).toBe(true)
       expect(reaches(id, 'datapoint.price-concession'), id).toBe(true)
+      expect(reaches(id, 'datapoint.adjustment'), id).toBe(false)
     }
     for (const id of ['financial.invoiced', 'financial.delivered'] as const) {
+      expect(reaches(id, 'datapoint.netted-adjustment'), id).toBe(false)
       expect(reaches(id, 'datapoint.price-concession'), id).toBe(false)
     }
   })
@@ -438,9 +424,10 @@ const RULE_CARRIERS: Record<string, readonly Carrier[]> = {
     { from: '@quiver/definitions', name: 'deliveredInWindowSql' },
   ],
   'rule.price-concession-types': [
-    { from: '@quiver/definitions', name: 'priceConcessionTypeSql' },
-    { from: '@quiver/definitions', name: 'PRICE_CONCESSION_ADJUSTMENT_TYPES' },
+    { from: '@quiver/definitions', name: 'adjustmentBucketSql' },
+    { from: '@quiver/definitions', name: 'adjustmentRoleJoinSql' },
   ],
+  'datapoint.netted-adjustment': [{ from: '@quiver/definitions', name: 'nettedAdjustmentSql' }],
   'rule.serial-product-types': [{ from: '@quiver/definitions', name: 'SERIAL_TYPE_CODES' }],
   'rule.unattributed-location': [{ name: 'UNATTRIBUTED_LOCATION_ID' }],
   'rule.nonclinical-unit-grants': [{ from: '@quiver/definitions', name: 'definitionById' }],

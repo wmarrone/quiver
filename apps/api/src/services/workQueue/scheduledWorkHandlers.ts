@@ -1,9 +1,10 @@
 import type { DataSource } from 'typeorm'
 import type { EncryptedFieldService } from '../crypto/EncryptedFieldService'
 import type { SecretsLoader } from '../secrets/SecretsLoader'
-import { In } from 'typeorm'
+import { In, IsNull } from 'typeorm'
 import type { VisitDateRecomputePayload } from '@quiver/types'
 import { Location } from '../../entities/Location'
+import { Org } from '../../entities/Org'
 import { DEFINITION_VERSION } from '@quiver/definitions'
 import { getAuthSystemAuditOrgId, getCommitSha, getEnvName } from '../../config/env'
 import { appendAuditEvent } from '../audit/AuditLogWriter'
@@ -23,6 +24,8 @@ import {
 import { COHORT_RECOMPUTE_WORK_KIND, cohortRecomputePayloadSchema } from './scheduledWorkPayload'
 import { enqueueVcpPrecompute, isVcpPrecomputeOrigin } from './scheduledWorkQueue'
 import { recheckVcpPrecomputeRequester } from './vcpPrecomputeAccess'
+import { isDirty, readRevision } from '../vcp/concessionMappingRevision'
+import { rebuildConcessionHistory } from '../vcp/concessionMappingRebuild'
 import {
   isScheduledWorkKind,
   parseVisitDatePayload,
@@ -134,6 +137,9 @@ async function runVcpPrecompute(
     await recordRefusedPrecompute(dataSource, item, 'origin_refused')
     return { outcome: 'handler_failed', counts: {} }
   }
+  if (item.origin === 'concession-mapping-reconcile') {
+    return runConcessionMappingReconcile(dataSource, item, throwIfLostLease)
+  }
   const requestedBy = item.requestedByUserId
   if (requestedBy == null) {
     await recordRefusedPrecompute(dataSource, item, 'no_requester')
@@ -149,29 +155,78 @@ async function runVcpPrecompute(
     await recordRefusedPrecompute(dataSource, item, access.reason)
     return { outcome: 'handler_failed', counts: {} }
   }
-  const result = await precomputeAllOrgs(dataSource, {
-    orgIds: [item.orgId],
-    recomputeVisitDates: false,
-    throwIfLostLease,
-    cohortRequest: {
-      actorUserId: requestedBy,
-      actingAsUserId: access.actingAsUserId,
-      runSlug: item.slug,
-    },
+  const counts: Record<string, number> = {}
+  if (item.origin !== 'concession-mapping') {
+    const result = await precomputeAllOrgs(dataSource, {
+      orgIds: [item.orgId],
+      recomputeVisitDates: false,
+      throwIfLostLease,
+      cohortRequest: {
+        actorUserId: requestedBy,
+        actingAsUserId: access.actingAsUserId,
+        runSlug: item.slug,
+      },
+    })
+    if (result.orgIds.length === 0) {
+      return { outcome: 'skipped_ineligible', counts: {} }
+    }
+    const row = result.results[0]
+    counts.hoursCells = row?.hoursCells ?? 0
+    counts.cohortMonths = row?.cohortMonths ?? 0
+    counts.snapshotCells = row?.snapshotCells ?? 0
+    counts.visitAnchorDatesUpdated = result.visitAnchorDatesUpdated
+  }
+  const revision = await readRevision(dataSource, item.orgId)
+  if (isDirty(revision)) {
+    await rebuildConcessionHistory({
+      dataSource,
+      orgId: item.orgId,
+      receiptSlug: item.slug,
+      throwIfLostLease,
+      identity: {
+        actorUserId: requestedBy,
+        actorOrgId: getAuthSystemAuditOrgId(),
+        effectiveOrgId: item.orgId,
+        actingAsUserId: access.actingAsUserId,
+      },
+    })
+  }
+  return { outcome: 'completed', counts }
+}
+
+async function runConcessionMappingReconcile(
+  dataSource: DataSource,
+  item: ClaimedWorkItem,
+  throwIfLostLease?: () => void,
+): Promise<WorkHandlerResult> {
+  if (item.requestedByUserId != null || item.actingAsUserId != null) {
+    await recordRefusedPrecompute(dataSource, item, 'reconcile_has_requester')
+    return { outcome: 'handler_failed', counts: {} }
+  }
+  const payload = item.payload
+  if (payload != null && typeof payload === 'object' && Object.keys(payload).length > 0) {
+    await recordRefusedPrecompute(dataSource, item, 'payload_keys')
+    return { outcome: 'handler_failed', counts: {} }
+  }
+  const org = await dataSource.getRepository(Org).findOne({
+    where: { id: item.orgId, deactivatedAt: IsNull() },
   })
-  if (result.orgIds.length === 0) {
-    return { outcome: 'skipped_ineligible', counts: {} }
-  }
-  const row = result.results[0]
-  return {
-    outcome: 'completed',
-    counts: {
-      hoursCells: row?.hoursCells ?? 0,
-      cohortMonths: row?.cohortMonths ?? 0,
-      snapshotCells: row?.snapshotCells ?? 0,
-      visitAnchorDatesUpdated: result.visitAnchorDatesUpdated,
-    },
-  }
+  if (org == null) return { outcome: 'skipped_ineligible', counts: {} }
+  const revision = await readRevision(dataSource, item.orgId)
+  if (!isDirty(revision)) return { outcome: 'completed', counts: {} }
+  await rebuildConcessionHistory({
+    dataSource,
+    orgId: item.orgId,
+    receiptSlug: item.slug,
+    throwIfLostLease,
+    identity: systemAuditIdentity(
+      item.orgId,
+      `concession-mapping-reconciler:${getEnvName()}`,
+      null,
+      null,
+    ),
+  })
+  return { outcome: 'completed', counts: {} }
 }
 
 async function runVisitDateRecompute(

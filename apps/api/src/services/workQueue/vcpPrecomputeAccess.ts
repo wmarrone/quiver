@@ -3,6 +3,10 @@ import { Org } from '../../entities/Org'
 import { User } from '../../entities/User'
 import { buildPrincipalForUser } from '../auth/buildPrincipalForUser'
 import { isOperator, isPlatformHomeAdmin } from '../authz/operatorAccess'
+import {
+  isGrantedInAccess,
+  resolveEffectiveFeatures,
+} from '../featureAccess/resolveEffectiveFeatures'
 import type { VcpPrecomputeOrigin } from './scheduledWorkQueue'
 
 export type PrecomputeAccess =
@@ -64,6 +68,22 @@ export async function recheckVcpPrecomputeRequester(
     if (access === 'not_member') return { ok: false, reason: 'acting_as_not_member' }
     if (access === 'not_unrestricted') return { ok: false, reason: 'not_unrestricted' }
     return { ok: true, actingAsUserId: input.actingAsUserId }
+  }
+
+  if (input.origin === 'concession-mapping') {
+    const principal = await buildPrincipalForUser(dataSource, user, { activeOrgId: input.orgId })
+    if (principal == null || principal.effectiveOrgId !== input.orgId) {
+      return { ok: false, reason: 'requester_not_member' }
+    }
+    const access = await resolveEffectiveFeatures(dataSource, principal)
+    const granted =
+      isGrantedInAccess(access, 'org-admin.users.manage') ||
+      isGrantedInAccess(access, 'org-admin.locations.manage')
+    if (!granted) return { ok: false, reason: 'not_granted' }
+    if (principal.nonclinicalScope.kind !== 'unrestricted') {
+      return { ok: false, reason: 'not_unrestricted' }
+    }
+    return { ok: true, actingAsUserId: null }
   }
 
   if (home != null && isOperator(home)) return { ok: true, actingAsUserId: null }

@@ -1,5 +1,5 @@
 {
-  "head": "1745645100125",
+  "head": "1745645100126",
   "names": [
     "AddOrgScopedSecretCiphertext1745645100073",
     "AssistantOauthGrant1745645100116",
@@ -8,6 +8,7 @@
     "BootstrapArrowAudiology1745644800001",
     "BullseyeSimulatorFeature1745645100013",
     "BullseyeViewerFeature1745645100012",
+    "CdrAdjustmentTypeMapping1745645100126",
     "CdrAppointmentTypePayerChannel1745645100038",
     "CdrBillingFeedAndRemap1745645100090",
     "CdrBillingRemapCursor1745645100091",

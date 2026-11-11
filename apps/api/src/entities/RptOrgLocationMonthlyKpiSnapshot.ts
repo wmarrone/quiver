@@ -1,3 +1,4 @@
+import type { HistoryAdjustmentBucketScalarKey } from '@quiver/types'
 import {
   Column,
   CreateDateColumn,
@@ -75,7 +76,7 @@ export type MonthlyKpiPrimitives = {
   refundCents: number
   /** Present on the practice slice only. A count, never a patient id. */
   activeDatabasePracticeDistinct?: number
-}
+} & Record<HistoryAdjustmentBucketScalarKey, number>
 
 /**
  * One stored month of KPI inputs for an org and a location slice.
@@ -111,6 +112,10 @@ export class RptOrgLocationMonthlyKpiSnapshot {
 
   @Column({ name: 'definition_version', type: 'int' })
   definitionVersion!: number
+
+  /** Mapping revision this row was written at. NULL reads as 0. */
+  @Column({ name: 'concession_mapping_revision', type: 'int', nullable: true })
+  concessionMappingRevision!: number | null
 
   @Column({ name: 'computed_at', type: 'datetime', precision: 3 })
   computedAt!: Date

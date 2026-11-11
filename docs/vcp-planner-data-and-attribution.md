@@ -100,7 +100,7 @@ Not yet reflected in reported numbers.
 
 - A price concession counts in revenue in the month it posts, and stays with its sale in average transaction price.
 - Because of that timing, revenue and average transaction price tie only over longer windows. A closed month's average transaction price can change when a later concession posts. Net revenue can be negative in a month with little delivered and a large concession.
-- Which Suno adjustment types are price concessions, and which are collection write-offs, is still an open list.
+- A practice maps each adjustment type as a price concession, a write-off, or a negotiated rate. Unmapped and typeless adjustments stay in Other and still reduce the net figures.
 - An adjustment that names no line is split across the invoice's active lines by pre-tax amount.
 - The line total is treated as already after the line discount, and as including line tax. Both need confirmation before the formula changes.
 - An exchange after day 89 posts a close reversal. Whether that replacement should still count as the same close is open.
@@ -464,7 +464,7 @@ Bucket date: visit date (visit_anchor_date). Completion clock: America/Chicago c
 
 <!-- definition: rule.price-concession-types -->
 
-An adjustment is a price concession when its type is mapped as one, such as a contractual allowance or a courtesy reduction. A write-off of an unpaid balance is not a price concession. The mapped type list is open until the adjustment types are inventoried. Not yet reflected in reported numbers.
+An adjustment is a price concession when its type is one the practice has mapped as a price concession. A write-off or a negotiated rate is not a price concession. Unmapped and typeless adjustments are Other, not concessions.
 
 Bucket date: none. Completion clock: none. Grain: adjustment.
 
@@ -574,7 +574,7 @@ Bucket date: service date (issued_at). Completion clock: America/Chicago complet
 
 <!-- definition: datapoint.delivered-revenue -->
 
-Delivered revenue is the sum of active line amounts on countable invoices, on the day the patient received what was sold, before tax. A device line counts on its delivery date. A device with no delivery date does not count. A service or fee line on a completed visit counts on the visit date. A service or fee line on a visit that is not completed does not count. A service or fee line with no visit counts on the service date once that day has passed. Each line counts on its own day, so a delivery split across months is split across those months. Return dollars are not in this amount until an export check decides whether a return is stamped on the original line or posted as its own negative line. An exchange is a return of the original item plus a new delivery of the replacement. The amount is the line total less line tax. Not yet reflected in reported numbers.
+Delivered revenue is the sum of active line amounts on countable invoices, on the day the patient received what was sold, before tax. A device line counts on its delivery date. A device with no delivery date does not count. A service or fee line on a completed visit counts on the visit date. A service or fee line on a visit that is not completed does not count. A service or fee line with no visit counts on the service date once that day has passed. Each line counts on its own day, so a delivery split across months is split across those months. Return dollars are not in this amount until an export check decides whether a return is stamped on the original line or posted as its own negative line. An exchange is a return of the original item plus a new delivery of the replacement. The amount is the line total less line tax.
 
 Bucket date: delivery date (delivered_at) for a device, the visit date (visit_anchor_date) for a service on a completed visit, or the service date (issued_at) for a line with no visit. Completion clock: America/Chicago completed month. Grain: line.
 
@@ -594,11 +594,21 @@ Bucket date: delivery date (delivered_at) of the hearing-aid line. Completion cl
 
 <!-- definition: datapoint.price-concession -->
 
-A price concession is an adjustment mapped as a price concession on a countable invoice. In revenue it counts in the month it posts. Average transaction price ties it to its sale. Both timings are pending SME review. The concession belongs to the line named on the adjustment. When the adjustment names no line, it is split across the invoice's active lines in proportion to their pre-tax amounts. Not yet reflected in reported numbers.
+Price concessions are the adjustment types each practice has mapped as a price concession. A write-off or a negotiated rate is not a price concession. Unmapped and typeless adjustments are Other, not concessions. In revenue a price concession counts in the month it posts. Average transaction price ties it to its sale. The concession belongs to the line named on the adjustment. When the adjustment names no line, it is split across the invoice's active lines in proportion to their pre-tax amounts.
 
 Bucket date: adjustment date (adjusted_at). Completion clock: America/Chicago completed month. Grain: adjustment.
 
 <!-- /definition: datapoint.price-concession -->
+
+### Netted adjustment (`datapoint.netted-adjustment`)
+
+<!-- definition: datapoint.netted-adjustment -->
+
+A netted adjustment is a live adjustment on a countable invoice that still has an active line, counted at the invoice location. Deactivated adjustments, adjustments with no invoice, and adjustments on an invoice with no active line are not in this amount. Draft and canceled invoices are excluded.
+
+Bucket date: adjustment date (adjusted_at). Completion clock: America/Chicago completed month. Grain: adjustment.
+
+<!-- /definition: datapoint.netted-adjustment -->
 
 ### Booked channel (`datapoint.booked-channel`)
 
@@ -654,7 +664,7 @@ Bucket date: visit date (visit_anchor_date). Completion clock: America/Chicago c
 
 <!-- definition: vcp.revenue-cents -->
 
-Sum of delivered revenue before tax, net of price concessions posted in the month, on completed Central months. The same delivery rule as the Delivered card, not Invoiced. Draft, canceled, and deactivated invoices are excluded. Not yet reflected in reported numbers.
+Sum of delivered revenue before tax on completed Central months. The same delivery rule as the Delivered card, not Invoiced. Draft, canceled, and deactivated invoices are excluded. The figure is net of every live sale-attached adjustment, meaning a live adjustment on a countable invoice that still has an active line, counted at the invoice location. The deducted amount is broken down as price concession, write-off, negotiated rate, and Other. Delivered revenue uses the delivery date, adjustments post on the adjustment date, and average transaction price already folds those adjustments into the sale. For revenue in cents, the four buckets sum to gross revenue minus net revenue, and that identity is checked in cents.
 
 Bucket date: delivery date (delivered_at) for a device, the visit date (visit_anchor_date) for a service on a completed visit, or the service date (issued_at) for a line with no visit. Completion clock: America/Chicago completed month. Grain: line.
 
@@ -694,7 +704,7 @@ Bucket date: delivery date (delivered_at) of the hearing-aid line. Completion cl
 
 <!-- definition: vcp.atp -->
 
-Pooled average of invoices with an active hearing-aid line whose net pre-tax price is above zero: the sum of each invoice's net pre-tax price times its delivered share, divided by the sum of delivered shares. Delivered share is the hearing-aid quantity delivered that month divided by the invoice's total hearing-aid quantity, counted line by line. A line with quantity 2 has one delivery date, so it counts in full or not at all. Net price is the active-line total before tax, less that invoice's price concessions. A returned aid takes back its delivered share and its dollars in the month of the return. A closed month's average can change when a later concession posts. A TPA fitting's $0 hearing-aid invoice does not qualify. A later concession can take an invoice out. Null when there are none. Not yet reflected in reported numbers.
+Pooled average of invoices with an active hearing-aid line whose net pre-tax price is above zero: the sum of each invoice's net pre-tax price times its delivered share, divided by the sum of delivered shares. Delivered share is the hearing-aid quantity delivered that month divided by the invoice's total hearing-aid quantity, counted line by line. A line with quantity 2 has one delivery date, so it counts in full or not at all. Net price is the active-line total before tax, less that invoice's live sale-attached adjustments. A returned aid takes back its delivered share and its dollars in the month of the return. A closed month's average can change when a later adjustment posts. A TPA fitting's $0 hearing-aid invoice does not qualify. A later adjustment can take an invoice out. Null when there are none. The figure is net of every live sale-attached adjustment, meaning a live adjustment on a countable invoice that still has an active line, counted at the invoice location. The deducted amount is broken down as price concession, write-off, negotiated rate, and Other. Delivered revenue uses the delivery date, adjustments post on the adjustment date, and average transaction price already folds those adjustments into the sale. For an average or a fee, the four buckets are the adjustment cents that figure already nets on the invoices or fee lines that remain after a full write-off, using the same rows and the same posting-time rule.
 
 Bucket date: delivery date (delivered_at) of the hearing-aid line. Completion clock: America/Chicago completed month. Grain: line.
 
@@ -704,7 +714,7 @@ Bucket date: delivery date (delivered_at) of the hearing-aid line. Completion cl
 
 <!-- definition: vcp.private-atp -->
 
-The same average as average transaction price, for private-pay hearing-aid invoices only. A private-pay invoice has no managed-care plan on the invoice or a payment. Not yet reflected in reported numbers.
+The same average as average transaction price, for private-pay hearing-aid invoices only. A private-pay invoice has no managed-care plan on the invoice or a payment. The figure is net of every live sale-attached adjustment, meaning a live adjustment on a countable invoice that still has an active line, counted at the invoice location. The deducted amount is broken down as price concession, write-off, negotiated rate, and Other. Delivered revenue uses the delivery date, adjustments post on the adjustment date, and average transaction price already folds those adjustments into the sale. For an average or a fee, the four buckets are the adjustment cents that figure already nets on the invoices or fee lines that remain after a full write-off, using the same rows and the same posting-time rule.
 
 Bucket date: delivery date (delivered_at) of the hearing-aid line. Completion clock: America/Chicago completed month. Grain: line.
 
@@ -714,7 +724,7 @@ Bucket date: delivery date (delivered_at) of the hearing-aid line. Completion cl
 
 <!-- definition: vcp.tpa-fit-fee -->
 
-Fee the provider collects per TPA fitting, before tax and net of price concessions on those fee lines. The bulk of the transaction happens directly between the patient and the payer. Mapped fitting-fee lines count on the completed visit's date, or on the service date when the fee has no visit. A fee on a visit that is not completed does not count. In the Planner, this is hydrated from FEE lines mapped as TPA fitting fee when available. Not yet reflected in reported numbers.
+Fee the provider collects per TPA fitting, before tax and net of live sale-attached adjustments on those fee lines. The bulk of the transaction happens directly between the patient and the payer. Mapped fitting-fee lines count on the completed visit's date, or on the service date when the fee has no visit. A fee on a visit that is not completed does not count. In the Planner, this is hydrated from FEE lines mapped as TPA fitting fee when available. The figure is net of every live sale-attached adjustment, meaning a live adjustment on a countable invoice that still has an active line, counted at the invoice location. The deducted amount is broken down as price concession, write-off, negotiated rate, and Other. Delivered revenue uses the delivery date, adjustments post on the adjustment date, and average transaction price already folds those adjustments into the sale. For an average or a fee, the four buckets are the adjustment cents that figure already nets on the invoices or fee lines that remain after a full write-off, using the same rows and the same posting-time rule.
 
 Bucket date: the visit date (visit_anchor_date) for a completed visit, or the service date (issued_at) for a line with no visit. Completion clock: America/Chicago completed month. Grain: line.
 
@@ -724,7 +734,7 @@ Bucket date: the visit date (visit_anchor_date) for a completed visit, or the se
 
 <!-- definition: vcp.tpa-add-on -->
 
-Additional billable services per TPA patient after the fitting, before tax and net of price concessions on those fee lines, if your arrangement allows it. Mapped add-on lines count on the completed visit's date, or on the service date when the fee has no visit. A fee on a visit that is not completed does not count. In the Planner, this is hydrated from FEE lines mapped as TPA add-on when available. Not yet reflected in reported numbers.
+Additional billable services per TPA patient after the fitting, before tax and net of live sale-attached adjustments on those fee lines, if your arrangement allows it. Mapped add-on lines count on the completed visit's date, or on the service date when the fee has no visit. A fee on a visit that is not completed does not count. In the Planner, this is hydrated from FEE lines mapped as TPA add-on when available. The figure is net of every live sale-attached adjustment, meaning a live adjustment on a countable invoice that still has an active line, counted at the invoice location. The deducted amount is broken down as price concession, write-off, negotiated rate, and Other. Delivered revenue uses the delivery date, adjustments post on the adjustment date, and average transaction price already folds those adjustments into the sale. For an average or a fee, the four buckets are the adjustment cents that figure already nets on the invoices or fee lines that remain after a full write-off, using the same rows and the same posting-time rule.
 
 Bucket date: the visit date (visit_anchor_date) for a completed visit, or the service date (issued_at) for a line with no visit. Completion clock: America/Chicago completed month. Grain: line.
 
@@ -784,7 +794,7 @@ Bucket date: visit date (visit_anchor_date). Completion clock: America/Chicago c
 
 <!-- definition: vcp.revenue-per-hour -->
 
-Whole USD of net delivered revenue per available hour. Null when hours are zero or no practice orgs. Not yet reflected in reported numbers.
+Whole USD of net delivered revenue per available hour. Null when hours are zero or no practice orgs. The figure is net of every live sale-attached adjustment, meaning a live adjustment on a countable invoice that still has an active line, counted at the invoice location. The deducted amount is broken down as price concession, write-off, negotiated rate, and Other. Delivered revenue uses the delivery date, adjustments post on the adjustment date, and average transaction price already folds those adjustments into the sale. For revenue in cents, the four buckets sum to gross revenue minus net revenue, and that identity is checked in cents. Revenue per hour reuses the revenue-cents breakdown for the same scope.
 
 Bucket date: delivery date (delivered_at) for a device, the visit date (visit_anchor_date) for a service on a completed visit, or the service date (issued_at) for a line with no visit. Completion clock: America/Chicago completed month. Grain: line.
 

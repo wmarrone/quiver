@@ -26,6 +26,7 @@ export const VCP_PAGE_IDS = [
   'datapoint.delivered-revenue',
   'datapoint.haid-delivered',
   'datapoint.price-concession',
+  'datapoint.netted-adjustment',
   'datapoint.booked-channel',
   'datapoint.billed-channel',
   'datapoint.active-database-patient',

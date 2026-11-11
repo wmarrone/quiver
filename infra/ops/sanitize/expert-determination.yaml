@@ -19,3 +19,10 @@ determinations:
     role: privacy officer
     rationale: 'Identity unlink for eng/QA at map_version 7. Keeps the version 6 unlink, the closed orphan policy, the safe-key remap, the audit resource-id rules, and the safe JSON restores. Adds rpt_org_location_monthly_kpi_snapshot.primitives as one kept numeric object on key_path_remap. The path is operational metadata about no person. Each child must be a finite number or an array of finite numbers. A non-numeric child is dropped and quarantined. The version 6 bad-value addendum still applies.'
     bad_value_addendum_sha256: '80bc7960a6fc9ee01034ceb51a2cf52ab6b3f28a3add55c9cb78a7384eecf7e7'
+  - map_version: 8
+    map_sha256: '4361686bf9e6c564585aae8c4dfe73d2445dc882f45bee5ebc358a43f6ffb5eb'
+    date: 2026-11-10
+    determiner: Mark
+    role: privacy officer
+    rationale: 'Identity unlink for eng/QA at map_version 8. Keeps the version 7 unlink. Adds cdr_adjustment_type_mapping as phi, with the type code kept and the slug remapped, and no description column. Adds cdr_concession_mapping_revision as a safe table whose org id is remapped. The new concession_mapping_revision counters on the two snapshot tables are operational metadata about no person.'
+    bad_value_addendum_sha256: '80bc7960a6fc9ee01034ceb51a2cf52ab6b3f28a3add55c9cb78a7384eecf7e7'

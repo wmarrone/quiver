@@ -49,7 +49,11 @@ export {
   unitEligibleHaidLineSql,
   type DeliveryAliases,
 } from './deliverySql.js'
-export { PRICE_CONCESSION_ADJUSTMENT_TYPES, priceConcessionTypeSql } from './priceConcession.js'
+export {
+  adjustmentBucketSql,
+  adjustmentRoleJoinSql,
+  nettedAdjustmentSql,
+} from './priceConcession.js'
 export {
   KPI_HISTORY_GROUPS,
   KPI_HISTORY_OMITTED,

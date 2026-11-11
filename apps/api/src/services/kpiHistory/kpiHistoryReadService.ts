@@ -1,11 +1,17 @@
 import { DEFINITION_VERSION, DEFINITIONS, KPI_HISTORY_GROUPS } from '@quiver/definitions'
 import {
+  ADJUSTMENT_BUCKET_KEYS,
+  emptyAdjustmentBuckets,
+  historyRevenueBucketKey,
   kpiHistoryResponse,
+  plannerBucketScalarKey,
+  type AdjustmentBuckets,
   type KpiCell,
   type KpiHistoryResponse,
   type KpiNote,
 } from '@quiver/types'
 import { Brackets, In, IsNull, type DataSource } from 'typeorm'
+import { queryOtherTypeCount } from '../metrics/priceConcessions'
 import { listKpiHistoryBreakdown } from './kpiHistoryBreakdown'
 import { Location } from '../../entities/Location'
 import {
@@ -232,6 +238,87 @@ function matching(
   return rows.filter((row) => row.year === month.year && row.month === month.month)
 }
 
+const PENDING_BREAKDOWN = {
+  value: null,
+  nullReason: 'concession_mapping_recompute_pending' as const,
+}
+
+type BreakdownFigure = 'revenue' | 'atp' | 'atpPrivate' | 'tpaFit' | 'tpaAddl'
+
+function bucketsFromPrimitives(
+  primitives: MonthlyKpiPrimitives,
+  figure: BreakdownFigure,
+): AdjustmentBuckets {
+  const buckets = emptyAdjustmentBuckets()
+  for (const bucket of ADJUSTMENT_BUCKET_KEYS) {
+    const key =
+      figure === 'revenue'
+        ? historyRevenueBucketKey(bucket)
+        : plannerBucketScalarKey(figure, bucket)
+    buckets[bucket] = primitives[key] ?? 0
+  }
+  return buckets
+}
+
+function breakdownCell(
+  rows: readonly RptOrgLocationMonthlyKpiSnapshot[],
+  revisions: ReadonlyMap<number, number>,
+  figure: BreakdownFigure,
+): AdjustmentBuckets | typeof PENDING_BREAKDOWN {
+  if (rows.length === 0) return emptyAdjustmentBuckets()
+  const stale = rows.some(
+    (row) => (row.concessionMappingRevision ?? 0) !== (revisions.get(row.orgId) ?? 0),
+  )
+  if (stale) return PENDING_BREAKDOWN
+  const summed = emptyAdjustmentBuckets()
+  for (const row of rows) {
+    const part = bucketsFromPrimitives(row.primitives, figure)
+    for (const bucket of ADJUSTMENT_BUCKET_KEYS) summed[bucket] += part[bucket]
+  }
+  return summed
+}
+
+async function mappingRevisions(
+  dataSource: DataSource,
+  orgIds: readonly number[],
+): Promise<Map<number, number>> {
+  const out = new Map<number, number>()
+  if (orgIds.length === 0) return out
+  const rows = (await dataSource.query(
+    `
+    SELECT org_id AS orgId, current_revision AS currentRevision
+      FROM cdr_concession_mapping_revision
+     WHERE org_id IN (${orgIds.map(() => '?').join(', ')})
+    `,
+    [...orgIds],
+  )) as Array<{ orgId?: number | string; currentRevision?: number | string }>
+  for (const row of rows) {
+    if (row.currentRevision == null || row.orgId == null) continue
+    out.set(Number(row.orgId), Number(row.currentRevision))
+  }
+  return out
+}
+
+async function adjustmentSections(
+  dataSource: DataSource,
+  scope: KpiScopeHit,
+  stored: readonly RptOrgLocationMonthlyKpiSnapshot[],
+  displayed: readonly HistoryMonth[],
+): Promise<KpiHistoryResponse['adjustments']> {
+  const revisions = await mappingRevisions(dataSource, scope.practiceIds)
+  const section = (figure: BreakdownFigure) =>
+    displayed.map((month) => breakdownCell(matching(stored, month), revisions, figure))
+  return {
+    otherTypeCount: await queryOtherTypeCount(dataSource, scope.practiceIds),
+    priceConcession: section('revenue'),
+    revenue: section('revenue'),
+    atp: section('atp'),
+    privateAtp: section('atpPrivate'),
+    tpaFit: section('tpaFit'),
+    tpaAddl: section('tpaAddl'),
+  } as KpiHistoryResponse['adjustments']
+}
+
 export async function readKpiHistory(
   dataSource: DataSource,
   scope: KpiScopeHit,
@@ -306,6 +393,7 @@ export async function readKpiHistory(
         : { includedPracticeCount: scope.includedPracticeCount }),
     },
     ...(breakdown == null ? {} : { breakdown }),
+    adjustments: await adjustmentSections(dataSource, scope, stored, displayed),
     ...(input.includeCurrent
       ? {
           currentMonthComputedAt: current.reduce<string | null>((found, row) => {

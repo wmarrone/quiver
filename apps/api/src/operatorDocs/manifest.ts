@@ -194,6 +194,12 @@ export const OPERATOR_DOCS_MANIFEST: readonly OperatorDocManifestEntry[] = [
     group: 'operations',
   },
   {
+    slug: 'adjustment-type-mapping-operations',
+    title: 'Adjustment type mapping',
+    sourceFile: 'adjustment-type-mapping-operations.md',
+    group: 'operations',
+  },
+  {
     slug: 'background-processes',
     title: 'Background processes',
     sourceFile: 'background-processes.md',

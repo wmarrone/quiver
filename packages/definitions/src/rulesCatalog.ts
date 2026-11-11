@@ -1,11 +1,4 @@
-import {
-  CENTRAL_MONTH,
-  ISSUED_AT,
-  LOCATION_AS_OF,
-  NONE,
-  VISIT_DATE,
-  pendingLanguage,
-} from './clocks.js'
+import { CENTRAL_MONTH, ISSUED_AT, LOCATION_AS_OF, NONE, VISIT_DATE } from './clocks.js'
 import { entry } from './schema.js'
 import {
   COUNTS_ON_DELIVERY,
@@ -17,6 +10,8 @@ import {
   SALE_ON_DAY_90,
   SALE_THROUGH_DAY_89,
   TESTED_NOT_SOLD_IS,
+  UNMAPPED_IS_OTHER,
+  WRITE_OFF_IS_NOT_A_CONCESSION,
 } from './sharedSentences.js'
 
 const mtd = 'apps/api/src/services/financial/financialMonthToDateService.ts'
@@ -287,9 +282,7 @@ export const RULES = [
     label: 'Price concession types',
     unit: 'none',
     axis: 'none',
-    plainLanguage: pendingLanguage(
-      'An adjustment is a price concession when its type is mapped as one, such as a contractual allowance or a courtesy reduction. A write-off of an unpaid balance is not a price concession. The mapped type list is open until the adjustment types are inventoried.',
-    ),
+    plainLanguage: `An adjustment is a price concession when its type is one the practice has mapped as a price concession. ${WRITE_OFF_IS_NOT_A_CONCESSION} ${UNMAPPED_IS_OTHER}`,
     inputs: [],
     fields: [],
     dependents: [priceConcessions, deliveredEvents],

@@ -29,6 +29,7 @@ export const kpiNullReason = z.enum([
   'mixed_versions_pending_recompute',
   'live_queue_closed_month',
   'no_data',
+  'concession_mapping_recompute_pending',
 ])
 
 export const kpiCell = z.union([
@@ -58,10 +59,37 @@ export const kpiHistoryScope = z.strictObject({
   includedPracticeCount: z.number().int().optional(),
 })
 
+const adjustmentBucketAmounts = z.strictObject({
+  price_concession: z.number(),
+  write_off: z.number(),
+  negotiated_rate: z.number(),
+  other: z.number(),
+})
+
+export const adjustmentBreakdownCell = z.union([
+  adjustmentBucketAmounts,
+  z.strictObject({
+    value: z.null(),
+    nullReason: z.literal('concession_mapping_recompute_pending'),
+  }),
+])
+
+export const kpiHistoryAdjustments = z.strictObject({
+  otherTypeCount: z.number().int(),
+  /** Price-concession datapoint, pending with the buckets. */
+  priceConcession: z.array(adjustmentBreakdownCell),
+  revenue: z.array(adjustmentBreakdownCell),
+  atp: z.array(adjustmentBreakdownCell),
+  privateAtp: z.array(adjustmentBreakdownCell),
+  tpaFit: z.array(adjustmentBreakdownCell),
+  tpaAddl: z.array(adjustmentBreakdownCell),
+})
+
 export const kpiHistoryResponse = z.strictObject({
   months: z.array(z.string()),
   scope: kpiHistoryScope,
   breakdown: z.array(kpiHistoryScope).optional(),
+  adjustments: kpiHistoryAdjustments.optional(),
   currentMonthComputedAt: z.string().nullable().optional(),
 })
 

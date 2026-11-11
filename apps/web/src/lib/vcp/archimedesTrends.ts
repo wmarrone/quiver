@@ -209,8 +209,18 @@ export const ARCHIMEDES_TREND_DEFINITIONS: Record<
     valueLabel: 'Revenue',
     ariaLabel: 'View revenue trend',
     hasSeries: (a) => a.revenueMonthlySeries != null && a.revenueMonthlySeries.length > 0,
-    description: (a, copy) =>
-      `${withScope(definitionById('vcp.revenue-cents').plainLanguage, periodLabel(a), audienceClause(a, copy))} Window total is the sum of these monthly values.${planDetailsSuffix(copy)}`,
+    description: (a, copy) => {
+      const months = (a.revenueMonthlySeries ?? [])
+        .map((point) => {
+          const buckets = point.adjustmentBuckets
+          if (buckets == null) return null
+          return `${point.periodStart} concession ${buckets.price_concession}, write-off ${buckets.write_off}, negotiated ${buckets.negotiated_rate}, other ${buckets.other}`
+        })
+        .filter((line): line is string => line != null)
+        .join('; ')
+      const suffix = months.length > 0 ? ` Monthly adjustment buckets: ${months}.` : ''
+      return `${withScope(definitionById('vcp.revenue-cents').plainLanguage, periodLabel(a), audienceClause(a, copy))} Window total is the sum of these monthly values.${suffix}${planDetailsSuffix(copy)}`
+    },
     toChartData: (a) =>
       (a.revenueMonthlySeries ?? []).map((point) => ({
         xLabel: formatSnapshotMonthLabel(point.periodEnd),

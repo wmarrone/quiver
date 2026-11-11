@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { VcpPlannerActualsResponse } from '@quiver/types'
-import { emptyVcpPlannerFacts } from '@quiver/types'
+import { emptyAdjustmentBuckets, emptyVcpPlannerFacts } from '@quiver/types'
 import { DEFAULT_INPUTS } from '../defaults'
 import {
   existingSeenRateCountPath,
@@ -23,6 +23,12 @@ function fakeActuals(
     revenueCents: 0,
     revenueActual: null,
     revenueMonthlySeries: null,
+    breakdowns: {
+      atp: emptyAdjustmentBuckets(),
+      privateAtp: emptyAdjustmentBuckets(),
+      tpaFit: emptyAdjustmentBuckets(),
+      tpaAddl: emptyAdjustmentBuckets(),
+    },
     totalUnitCountActual: null,
     tpaUnitCountActual: null,
     tpaUnitPercentActual: null,

@@ -236,6 +236,7 @@ Accounting, billing, reconciliation. Practice or Portfolio shell depending on or
 | API line-item sync                        | Shipped                       | Attach/update line items on existing invoices via Suno harvest                                              |
 | Invoice / line-item / payment review      | Shipped                       | Org-wide browse with filters; CPT, tax, cost, paid amounts                                                  |
 | Fee mappings                              | Shipped                       | CPT / procedure fee mapping configuration                                                                   |
+| Adjustment type mapping                   | Shipped                       | Practice labels for price concession, write-off, and negotiated rate. Other stays unmapped.                 |
 | Reporting hours configuration             | Shipped                       | Per-clinic reporting hours feeding VCP capacity, not month-to-date dollars                                  |
 | Practice & portfolio financial dashboards | Shipped                       | Month-to-date invoiced, delivered, and collected (money only)                                               |
 | Triage worklists                          | Shipped                       | Operational → Triage worklists when PHI is allowed (`financial.dashboard.*`)                                |

@@ -22,6 +22,7 @@ import AdminOrgCohortCacheRoute from '@/routes/admin/orgs/[slug]/cohort-cache'
 import AdminOrgReportingHoursRoute from '@/routes/admin/orgs/[slug]/reporting-hours'
 import AdminOrgAppointmentTypesRoute from '@/routes/admin/orgs/[slug]/appointment-types'
 import AdminOrgFeeMappingsRoute from '@/routes/admin/orgs/[slug]/fee-mappings'
+import AdminOrgAdjustmentTypeMappingsRoute from '@/routes/admin/orgs/[slug]/adjustment-type-mappings'
 import AdminOrgLocationsRoute from '@/routes/admin/orgs/[slug]/locations'
 import AdminOrgOperatingUnitsRoute from '@/routes/admin/orgs/[slug]/operating-units'
 import AdminOrgOperatingUnitDetailRoute from '@/routes/admin/orgs/[slug]/operating-units/[unitSlug]'
@@ -73,6 +74,7 @@ import AssistantSettingsRoute from '@/routes/settings/assistant'
 import OrgLocationsRoute from '@/routes/locations/index'
 import AppointmentTypesRoute from '@/routes/appointment-types/index'
 import FeeMappingsRoute from '@/routes/fee-mappings/index'
+import AdjustmentTypeMappingsRoute from '@/routes/adjustment-type-mappings/index'
 import ReportingHoursRoute from '@/routes/reporting-hours/index'
 import OrgUsersRoute from '@/routes/users/index'
 import OrgUserDetailRoute from '@/routes/users/[userSlug]'
@@ -221,6 +223,10 @@ export default function App() {
                 >
                   <Route path="/appointment-types" element={<AppointmentTypesRoute />} />
                   <Route path="/fee-mappings" element={<FeeMappingsRoute />} />
+                  <Route
+                    path="/adjustment-type-mappings"
+                    element={<AdjustmentTypeMappingsRoute />}
+                  />
                 </Route>
                 <Route element={<RequireFeatureLayout feature="operational.facilities.manage" />}>
                   <Route
@@ -405,6 +411,10 @@ export default function App() {
                     >
                       <Route path="appointment-types" element={<AdminOrgAppointmentTypesRoute />} />
                       <Route path="fee-mappings" element={<AdminOrgFeeMappingsRoute />} />
+                      <Route
+                        path="adjustment-type-mappings"
+                        element={<AdminOrgAdjustmentTypeMappingsRoute />}
+                      />
                     </Route>
                     <Route element={<RequirePhiAccess />}>
                       <Route element={<RequireFeatureLayout feature="cdr.clinical-review.read" />}>

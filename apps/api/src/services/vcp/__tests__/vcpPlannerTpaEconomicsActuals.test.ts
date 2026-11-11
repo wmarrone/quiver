@@ -6,6 +6,13 @@ import {
 } from '../vcpPlannerTpaEconomicsActuals'
 import { trailingMonthWindow } from '../vcpTrailingWindow'
 
+const emptyBuckets = {
+  price_concession: 0,
+  write_off: 0,
+  negotiated_rate: 0,
+  other: 0,
+}
+
 describe('computeTpaEconomicsActual', () => {
   it('averages fitting-fee and add-on cents to whole USD per fitting line', () => {
     expect(computeTpaEconomicsActual(130000, 2, 30000)).toEqual({
@@ -87,7 +94,12 @@ describe('queryVcpPlannerTpaEconomicsActuals', () => {
       window,
     })
 
-    expect(result).toEqual({ tpaFitFeeActual: 650, tpaAddlRevenueActual: 150 })
+    expect(result).toEqual({
+      tpaFitFeeActual: 650,
+      tpaAddlRevenueActual: 150,
+      fitBuckets: emptyBuckets,
+      addlBuckets: emptyBuckets,
+    })
     expect(lineQb.leftJoin).toHaveBeenCalled()
     expect(lineQb.innerJoin).toHaveBeenCalledWith(
       'cdr_fee_mapping',
@@ -118,7 +130,12 @@ describe('queryVcpPlannerTpaEconomicsActuals', () => {
       window,
     })
 
-    expect(result).toEqual({ tpaFitFeeActual: null, tpaAddlRevenueActual: null })
+    expect(result).toEqual({
+      tpaFitFeeActual: null,
+      tpaAddlRevenueActual: null,
+      fitBuckets: emptyBuckets,
+      addlBuckets: emptyBuckets,
+    })
   })
 
   it('pools TPA economics across locations', async () => {
@@ -163,7 +180,12 @@ describe('queryVcpPlannerTpaEconomicsActuals', () => {
       window,
     })
 
-    expect(result).toEqual({ tpaFitFeeActual: 650, tpaAddlRevenueActual: 150 })
+    expect(result).toEqual({
+      tpaFitFeeActual: 650,
+      tpaAddlRevenueActual: 150,
+      fitBuckets: emptyBuckets,
+      addlBuckets: emptyBuckets,
+    })
   })
 
   it('loads a fee delivered before the window when a no-line concession posts in the window', async () => {
@@ -192,7 +214,21 @@ describe('queryVcpPlannerTpaEconomicsActuals', () => {
       return []
     })
     const rows = await queryTpaEconomicsByLocation(dataSource as never, { orgIds: [10], window })
-    expect(rows).toEqual([{ locationId: 1, fitCents: -1500, fitCount: 0, addlCents: 0 }])
+    expect(rows).toEqual([
+      {
+        locationId: 1,
+        fitCents: -1500,
+        fitCount: 0,
+        addlCents: 0,
+        fitBuckets: {
+          price_concession: 0,
+          write_off: 0,
+          negotiated_rate: 0,
+          other: -1500,
+        },
+        addlBuckets: { price_concession: 0, write_off: 0, negotiated_rate: 0, other: 0 },
+      },
+    ])
   })
 
   it('counts cents but not a fitting when a no-line concession posts before a later delivery', async () => {
@@ -221,6 +257,20 @@ describe('queryVcpPlannerTpaEconomicsActuals', () => {
       return []
     })
     const rows = await queryTpaEconomicsByLocation(dataSource as never, { orgIds: [10], window })
-    expect(rows).toEqual([{ locationId: 1, fitCents: -1500, fitCount: 0, addlCents: 0 }])
+    expect(rows).toEqual([
+      {
+        locationId: 1,
+        fitCents: -1500,
+        fitCount: 0,
+        addlCents: 0,
+        fitBuckets: {
+          price_concession: 0,
+          write_off: 0,
+          negotiated_rate: 0,
+          other: -1500,
+        },
+        addlBuckets: { price_concession: 0, write_off: 0, negotiated_rate: 0, other: 0 },
+      },
+    ])
   })
 })

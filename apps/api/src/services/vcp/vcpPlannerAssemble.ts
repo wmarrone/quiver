@@ -1,4 +1,12 @@
-import type { VcpActualsHorizon, VcpPlannerActualsResponse } from '@quiver/types'
+import {
+  emptyAdjustmentBuckets,
+  plannerBucketScalarKey,
+  revenueBucketSeriesKey,
+  ADJUSTMENT_BUCKET_KEYS,
+  type AdjustmentBuckets,
+  type VcpActualsHorizon,
+  type VcpPlannerActualsResponse,
+} from '@quiver/types'
 import { sumHours } from '../rpt/rptProviderHoursService'
 import { computeDeclineRatePercent } from './vcpPlannerActiveDatabaseDeclineActuals'
 import { computeAverageTransactionPriceActual } from './vcpPlannerAverageTransactionPriceActuals'
@@ -51,7 +59,17 @@ export function assemblePlannerActuals(
   const revenueMonthlySeries = utcMonths.map((_, i) => {
     const { periodStart, periodEnd } = period(i)
     const cents = p.revenueCentsSeries[i] ?? 0
-    return { periodStart, periodEnd, revenueCents: cents, revenue: revenueActualFromCents(cents) }
+    const adjustmentBuckets = emptyAdjustmentBuckets()
+    for (const bucket of ADJUSTMENT_BUCKET_KEYS) {
+      adjustmentBuckets[bucket] = p[revenueBucketSeriesKey(bucket)][i] ?? 0
+    }
+    return {
+      periodStart,
+      periodEnd,
+      revenueCents: cents,
+      revenue: revenueActualFromCents(cents),
+      adjustmentBuckets,
+    }
   })
 
   const activeDatabaseMonthlySeries = utcMonths.map((_, i) => {
@@ -137,6 +155,12 @@ export function assemblePlannerActuals(
     revenueCents: p.revenueCents,
     revenueActual,
     revenueMonthlySeries,
+    breakdowns: {
+      atp: bucketsFor(p, 'atp'),
+      privateAtp: bucketsFor(p, 'atpPrivate'),
+      tpaFit: bucketsFor(p, 'tpaFit'),
+      tpaAddl: bucketsFor(p, 'tpaAddl'),
+    },
     totalUnitCountActual,
     tpaUnitCountActual,
     tpaUnitPercentActual: computeTpaUnitPercentActual(totalUnitCountActual, tpaUnitCountActual),
@@ -201,4 +225,15 @@ export function assemblePlannerActuals(
     ),
     minutesSpentTpaHelpedActual: computeVisitTimeAverage(p.tpaHelpedMinutes, p.tpaHelpedPatients),
   }
+}
+
+function bucketsFor(
+  primitives: PlannerPrimitives,
+  figure: 'atp' | 'atpPrivate' | 'tpaFit' | 'tpaAddl',
+): AdjustmentBuckets {
+  const buckets = emptyAdjustmentBuckets()
+  for (const bucket of ADJUSTMENT_BUCKET_KEYS) {
+    buckets[bucket] = primitives[plannerBucketScalarKey(figure, bucket)] ?? 0
+  }
+  return buckets
 }

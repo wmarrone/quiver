@@ -21,20 +21,26 @@ describe('planner snapshot writer', () => {
       if (file.endsWith('vcpPlannerMetricSnapshot.ts')) return false
       return readFileSync(file, 'utf8').includes('writeOrgPlannerMetricSnapshot(')
     })
-    expect(hits.map((file) => relative(src, file))).toEqual([
-      join('services', 'rpt', 'runGuardedCohortRecompute.ts'),
-    ])
+    expect(hits.map((file) => relative(src, file)).sort()).toEqual(
+      [
+        join('services', 'rpt', 'runGuardedCohortRecompute.ts'),
+        join('services', 'vcp', 'concessionMappingRebuild.ts'),
+      ].sort(),
+    )
   })
 })
 
 describe('monthly KPI history writer', () => {
-  it('is called only from the guarded cohort recompute', () => {
+  it('is called from the guarded cohort recompute and the concession rebuild', () => {
     const hits = files(src).filter((file) => {
       if (file.endsWith('writeMonthlyKpiHistory.ts')) return false
       return readFileSync(file, 'utf8').includes('writeMonthlyKpiHistory(')
     })
-    expect(hits.map((file) => relative(src, file))).toEqual([
-      join('services', 'rpt', 'runGuardedCohortRecompute.ts'),
-    ])
+    expect(hits.map((file) => relative(src, file)).sort()).toEqual(
+      [
+        join('services', 'rpt', 'runGuardedCohortRecompute.ts'),
+        join('services', 'vcp', 'concessionMappingRebuild.ts'),
+      ].sort(),
+    )
   })
 })

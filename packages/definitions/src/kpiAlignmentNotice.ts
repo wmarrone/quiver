@@ -6,7 +6,11 @@ import { KPI_HISTORY_GROUPS } from './kpiHistoryGroups.js'
  * True when `startId` reaches `targetId` by following catalog inputs.
  * A missing id does not reach anything.
  */
-export function reaches(startId: string, targetId: string): boolean {
+export function reaches(
+  startId: string,
+  targetId: string,
+  definitions: readonly { id: string; inputs: readonly string[] }[] = DEFINITIONS,
+): boolean {
   const seen = new Set<string>()
   const stack = [startId]
   while (stack.length > 0) {
@@ -14,7 +18,7 @@ export function reaches(startId: string, targetId: string): boolean {
     if (id == null || seen.has(id)) continue
     seen.add(id)
     if (id === targetId) return true
-    const entry = DEFINITIONS.find((row) => row.id === id)
+    const entry = definitions.find((row) => row.id === id)
     if (entry == null) continue
     for (const input of entry.inputs) stack.push(input)
   }
@@ -25,11 +29,18 @@ export function reaches(startId: string, targetId: string): boolean {
  * One sentence when this KPI, or something it is derived from, is still pending.
  * The list is the catalog graph, not a hard-coded set of KPI ids.
  */
-export function kpiAlignmentNotice(kpiId: string): string | null {
-  const pending = DEFINITIONS.some(
+export function kpiAlignmentNotice(
+  kpiId: string,
+  definitions: readonly {
+    id: string
+    plainLanguage: string
+    inputs: readonly string[]
+  }[] = DEFINITIONS,
+): string | null {
+  const pending = definitions.some(
     (entry) =>
       entry.plainLanguage.includes(NOT_YET_REFLECTED) &&
-      (entry.id === kpiId || reaches(kpiId, entry.id)),
+      (entry.id === kpiId || reaches(kpiId, entry.id, definitions)),
   )
   if (!pending) return null
   return 'Not yet reflected in reported numbers.'

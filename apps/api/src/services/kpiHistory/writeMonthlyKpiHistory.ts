@@ -135,6 +135,7 @@ export async function writeMonthlyKpiHistory(
     computation: KPI_HISTORY_COMPUTATION_VERSION,
     definition: DEFINITION_VERSION,
   },
+  options?: { mappingRevision?: number | null; monthsWritten?: Set<string> },
 ): Promise<number> {
   const active = await dataSource.getRepository(Location).find({
     where: { orgId, deactivatedAt: IsNull() },
@@ -149,7 +150,18 @@ export async function writeMonthlyKpiHistory(
   for (const chunk of chunksNewestFirst(enumerateCalendarMonths(from, to))) {
     throwIfStopped?.()
     for (const point of chunk) {
-      written += await writeMonth(dataSource, orgId, point, activeIds, targets, holder, versions)
+      const monthRows = await writeMonth(
+        dataSource,
+        orgId,
+        point,
+        activeIds,
+        targets,
+        holder,
+        versions,
+        options?.mappingRevision,
+      )
+      if (monthRows > 0) options?.monthsWritten?.add(monthKey(point.year, point.month))
+      written += monthRows
     }
   }
   return written
@@ -163,6 +175,7 @@ async function writeMonth(
   targets: ReadonlyMap<number, CalendarMonth>,
   holder: string,
   versions: { computation: number; definition: number },
+  mappingRevision?: number | null,
 ): Promise<number> {
   const stored = await storedLocationIds(dataSource, orgId, point.year, point.month)
   const ids = idsForMonth(point, activeIds, targets, stored)
@@ -230,6 +243,7 @@ async function writeMonth(
       byLocation,
       distinct,
       versions,
+      mappingRevision,
     )
   })
   return written
@@ -247,17 +261,16 @@ export async function upsertKpiHistoryMonth(
     computation: KPI_HISTORY_COMPUTATION_VERSION,
     definition: DEFINITION_VERSION,
   },
+  mappingRevision?: number | null,
 ): Promise<number> {
   await assertCohortFence((sql, params) => manager.query(sql, params), orgId, holder)
   const repo = manager.getRepository(RptOrgLocationMonthlyKpiSnapshot)
   const computedAt = new Date()
   for (const [locationId, primitives] of byLocation) {
-    await repo.upsert(rowOf(orgId, locationId, point, primitives, computedAt, versions), [
-      'orgId',
-      'locationId',
-      'year',
-      'month',
-    ])
+    await repo.upsert(
+      rowOf(orgId, locationId, point, primitives, computedAt, versions, mappingRevision),
+      ['orgId', 'locationId', 'year', 'month'],
+    )
   }
   const stored = await repo.find({ where: { orgId, year: point.year, month: point.month } })
   const locations = stored.filter((row) => row.locationId >= 0)
@@ -268,7 +281,15 @@ export async function upsertKpiHistoryMonth(
     distinct,
   )
   await repo.upsert(
-    rowOf(orgId, KPI_HISTORY_PRACTICE_SLICE_LOCATION_ID, point, practice, computedAt, versions),
+    rowOf(
+      orgId,
+      KPI_HISTORY_PRACTICE_SLICE_LOCATION_ID,
+      point,
+      practice,
+      computedAt,
+      versions,
+      mappingRevision,
+    ),
     ['orgId', 'locationId', 'year', 'month'],
   )
   return byLocation.size + 1
@@ -281,6 +302,7 @@ function rowOf(
   primitives: MonthlyKpiPrimitives,
   computedAt: Date,
   versions: { computation: number; definition: number },
+  mappingRevision?: number | null,
 ) {
   return {
     orgId,
@@ -291,5 +313,10 @@ function rowOf(
     computationVersion: versions.computation,
     definitionVersion: versions.definition,
     computedAt,
+    ...(mappingRevision === undefined ? {} : { concessionMappingRevision: mappingRevision }),
   }
+}
+
+function monthKey(year: number, month: number): string {
+  return `${year}-${String(month).padStart(2, '0')}`
 }

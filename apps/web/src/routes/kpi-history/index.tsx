@@ -6,6 +6,7 @@ import { KPI_HISTORY_GROUPS, kpiHistoryGroup } from '@quiver/definitions'
 import { LineChart } from 'lucide-react'
 import { useState } from 'react'
 import { KpiHistoryFilters } from './KpiHistoryFilters'
+import { AdjustmentBreakdown } from './AdjustmentBreakdown'
 import { KpiHistoryTable } from './KpiHistoryTable'
 import { ScopeTreePicker } from './ScopeTreePicker'
 import { monthsCoveringEarliest } from './horizon'
@@ -185,6 +186,9 @@ export default function KpiHistoryRoute() {
           }
         />
       )}
+      {body?.adjustments != null && !history.isPending && !history.isError ? (
+        <AdjustmentBreakdown months={body.months} adjustments={body.adjustments} />
+      ) : null}
     </section>
   )
 }

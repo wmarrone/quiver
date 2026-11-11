@@ -1,3 +1,10 @@
+import {
+  ADJUSTMENT_BUCKET_KEYS,
+  HISTORY_ADJUSTMENT_BUCKET_SCALAR_KEYS,
+  PLANNER_ADJUSTMENT_BUCKET_SCALAR_KEYS,
+  historyRevenueBucketKey,
+  revenueBucketSeriesKey,
+} from '@quiver/types'
 import type { MonthlyKpiPrimitives } from '../../entities/RptOrgLocationMonthlyKpiSnapshot'
 import type { PlannerPrimitives } from '../vcp/vcpPlannerPrimitiveTypes'
 
@@ -64,6 +71,7 @@ const SCALAR_KEYS = [
   'adjustmentCents',
   'draftPaymentCents',
   'refundCents',
+  ...HISTORY_ADJUSTMENT_BUCKET_SCALAR_KEYS,
 ] as const satisfies readonly (keyof MonthlyKpiPrimitives)[]
 
 export function emptyMonthlyKpiPrimitives(): MonthlyKpiPrimitives {
@@ -148,7 +156,19 @@ export function monthlyPrimitivesFromPlanner(
     closeReversalBookedPrivateBilledTpaCount: source.closeReversalBookedPrivateBilledTpaCount,
     adjustmentNullLinkCount: source.adjustmentNullLinkCount,
     ...financial,
+    ...historyBucketsFromPlanner(source),
   }
+}
+
+function historyBucketsFromPlanner(
+  source: PlannerPrimitives,
+): Record<(typeof HISTORY_ADJUSTMENT_BUCKET_SCALAR_KEYS)[number], number> {
+  const out = {} as Record<(typeof HISTORY_ADJUSTMENT_BUCKET_SCALAR_KEYS)[number], number>
+  for (const key of PLANNER_ADJUSTMENT_BUCKET_SCALAR_KEYS) out[key] = source[key]
+  for (const bucket of ADJUSTMENT_BUCKET_KEYS) {
+    out[historyRevenueBucketKey(bucket)] = source[revenueBucketSeriesKey(bucket)]?.[0] ?? 0
+  }
+  return out
 }
 
 export type PooledMonthlyKpis = {
@@ -242,5 +262,41 @@ export function plannerPrimitivesFromMonthly(
     closeReversalBookedTpaBilledPrivateCount: row.closeReversalBookedTpaBilledPrivateCount,
     closeReversalBookedPrivateBilledTpaCount: row.closeReversalBookedPrivateBilledTpaCount,
     adjustmentNullLinkCount: row.adjustmentNullLinkCount,
+    ...plannerBucketsFromMonthly(row),
+  }
+}
+
+function plannerBucketsFromMonthly(
+  row: MonthlyKpiPrimitives,
+): Pick<
+  PlannerPrimitives,
+  | (typeof PLANNER_ADJUSTMENT_BUCKET_SCALAR_KEYS)[number]
+  | 'revenuePriceConcessionCentsSeries'
+  | 'revenueWriteOffCentsSeries'
+  | 'revenueNegotiatedRateCentsSeries'
+  | 'revenueOtherCentsSeries'
+> {
+  const one = (value: number) => [value]
+  return {
+    revenuePriceConcessionCentsSeries: one(row.revenuePriceConcessionCents),
+    revenueWriteOffCentsSeries: one(row.revenueWriteOffCents),
+    revenueNegotiatedRateCentsSeries: one(row.revenueNegotiatedRateCents),
+    revenueOtherCentsSeries: one(row.revenueOtherCents),
+    atpPriceConcessionCents: row.atpPriceConcessionCents,
+    atpWriteOffCents: row.atpWriteOffCents,
+    atpNegotiatedRateCents: row.atpNegotiatedRateCents,
+    atpOtherCents: row.atpOtherCents,
+    atpPrivatePriceConcessionCents: row.atpPrivatePriceConcessionCents,
+    atpPrivateWriteOffCents: row.atpPrivateWriteOffCents,
+    atpPrivateNegotiatedRateCents: row.atpPrivateNegotiatedRateCents,
+    atpPrivateOtherCents: row.atpPrivateOtherCents,
+    tpaFitPriceConcessionCents: row.tpaFitPriceConcessionCents,
+    tpaFitWriteOffCents: row.tpaFitWriteOffCents,
+    tpaFitNegotiatedRateCents: row.tpaFitNegotiatedRateCents,
+    tpaFitOtherCents: row.tpaFitOtherCents,
+    tpaAddlPriceConcessionCents: row.tpaAddlPriceConcessionCents,
+    tpaAddlWriteOffCents: row.tpaAddlWriteOffCents,
+    tpaAddlNegotiatedRateCents: row.tpaAddlNegotiatedRateCents,
+    tpaAddlOtherCents: row.tpaAddlOtherCents,
   }
 }

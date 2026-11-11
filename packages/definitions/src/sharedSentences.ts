@@ -57,6 +57,32 @@ export const UNDELIVERED_AID_NOT_A_UNIT = 'An undelivered aid is not a unit yet.
 
 export const NOT_FOLDED_INTO_COLLECTED = 'They are not folded into collected.'
 
+export const NET_OF_LIVE_SALE_ADJUSTMENTS =
+  'The figure is net of every live sale-attached adjustment, meaning a live adjustment on a countable invoice that still has an active line, counted at the invoice location.'
+
+export const ADJUSTMENT_BUCKETS_NAMED =
+  'The deducted amount is broken down as price concession, write-off, negotiated rate, and Other.'
+
+export const ADJUSTMENT_CALENDAR =
+  'Delivered revenue uses the delivery date, adjustments post on the adjustment date, and average transaction price already folds those adjustments into the sale.'
+
+export const REVENUE_CENTS_BUCKET_IDENTITY =
+  'For revenue in cents, the four buckets sum to gross revenue minus net revenue, and that identity is checked in cents.'
+
+export const AVERAGE_FEE_BUCKET_IDENTITY =
+  'For an average or a fee, the four buckets are the adjustment cents that figure already nets on the invoices or fee lines that remain after a full write-off, using the same rows and the same posting-time rule.'
+
+export const REVENUE_PER_HOUR_REUSES_CENTS =
+  'Revenue per hour reuses the revenue-cents breakdown for the same scope.'
+
+export const WRITE_OFF_IS_NOT_A_CONCESSION =
+  'A write-off or a negotiated rate is not a price concession.'
+
+export const UNMAPPED_IS_OTHER = 'Unmapped and typeless adjustments are Other, not concessions.'
+
+export const FULL_LEDGER_NOT_THE_BUCKETS =
+  'The financial adjustments figure is the month\u2019s full ledger, including adjustments with no invoice, and it is not the same total as the four buckets on the net figures.'
+
 export const PROVIDER_HOURS_AVAILABLE = 'Provider hours available for patient care each month.'
 
 export const PROVIDER_HOURS_USED = 'Provider hours currently used for patient care each month.'
@@ -96,6 +122,15 @@ export const SHARED_SENTENCES: readonly string[] = [
   APPOINTMENT_GRAIN,
   UNDELIVERED_AID_NOT_A_UNIT,
   NOT_FOLDED_INTO_COLLECTED,
+  NET_OF_LIVE_SALE_ADJUSTMENTS,
+  ADJUSTMENT_BUCKETS_NAMED,
+  ADJUSTMENT_CALENDAR,
+  REVENUE_CENTS_BUCKET_IDENTITY,
+  AVERAGE_FEE_BUCKET_IDENTITY,
+  REVENUE_PER_HOUR_REUSES_CENTS,
+  WRITE_OFF_IS_NOT_A_CONCESSION,
+  UNMAPPED_IS_OTHER,
+  FULL_LEDGER_NOT_THE_BUCKETS,
   PROVIDER_HOURS_AVAILABLE,
   PROVIDER_HOURS_USED,
   INCOMPLETE_VISIT_FEE_EXCLUDED,

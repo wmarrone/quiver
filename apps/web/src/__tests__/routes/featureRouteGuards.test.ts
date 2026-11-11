@@ -140,6 +140,14 @@ const ROUTE_FEATURE_GUARDS: Array<{ path: string; features: FeatureKey[] }> = [
     path: 'fee-mappings',
     features: ['org-admin.users.manage', 'org-admin.locations.manage'],
   },
+  {
+    path: '/adjustment-type-mappings',
+    features: ['org-admin.users.manage', 'org-admin.locations.manage'],
+  },
+  {
+    path: 'adjustment-type-mappings',
+    features: ['org-admin.users.manage', 'org-admin.locations.manage'],
+  },
   { path: 'reporting-hours', features: ['org-admin.locations.manage'] },
   { path: 'bullseye', features: ['bullseye.viewer'] },
   { path: '/vcp', features: ['vcp.calculator'] },

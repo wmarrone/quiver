@@ -23,7 +23,11 @@ import {
   returnedInWindowSql,
   unitEligibleHaidLineSql,
 } from './deliverySql.js'
-import { PRICE_CONCESSION_ADJUSTMENT_TYPES, priceConcessionTypeSql } from './priceConcession.js'
+import {
+  adjustmentBucketSql,
+  adjustmentRoleJoinSql,
+  nettedAdjustmentSql,
+} from './priceConcession.js'
 import {
   activeLineSql,
   countableInvoiceSql,
@@ -93,7 +97,9 @@ export function sqlComputation(): unknown {
     netLineCents: netLineCentsSql(),
     unitEligibleHaid: unitEligibleHaidLineSql('line'),
     returnDollars: returnDollarsCentsSql(),
-    priceConcessionType: priceConcessionTypeSql('adj'),
+    nettedAdjustment: nettedAdjustmentSql('adj', 'invoice'),
+    adjustmentRoleJoin: adjustmentRoleJoinSql('adj', 'map'),
+    adjustmentBucket: adjustmentBucketSql('adj', 'map'),
   }
 }
 
@@ -106,7 +112,6 @@ export function ruleComputation(): unknown {
     SERIAL_PRODUCT_TYPE_KEYS: [...SERIAL_PRODUCT_TYPE_KEYS],
     DEVICE_TYPE_CODES: [...DEVICE_TYPE_CODES],
     SERIAL_TYPE_CODES: [...SERIAL_TYPE_CODES],
-    PRICE_CONCESSION_ADJUSTMENT_TYPES: [...PRICE_CONCESSION_ADJUSTMENT_TYPES],
     RETURN_DOLLAR_MODE,
   }
 }
@@ -140,6 +145,12 @@ export function flaggedRelatedComputation(id: string): unknown {
       return {
         keys: [...SERIAL_PRODUCT_TYPE_KEYS],
         codes: [...SERIAL_TYPE_CODES],
+      }
+    case 'rule.price-concession-types':
+      return {
+        nettedAdjustment: nettedAdjustmentSql('adj', 'invoice'),
+        adjustmentRoleJoin: adjustmentRoleJoinSql('adj', 'map'),
+        adjustmentBucket: adjustmentBucketSql('adj', 'map'),
       }
     case 'rule.upcoming-opportunity-visit':
     case 'datapoint.qualifying-hearing-test':

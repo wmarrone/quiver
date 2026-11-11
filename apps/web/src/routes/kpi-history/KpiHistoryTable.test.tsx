@@ -35,7 +35,7 @@ describe('KPI history table', () => {
     expect(screen.getByRole('heading', { name: /^Revenue/ })).toBeInTheDocument()
     expect(screen.getByText('—')).toBeInTheDocument()
     expect(screen.getByText(/different calculation versions/)).toBeInTheDocument()
-    expect(screen.getByText('Not yet reflected in reported numbers.')).toBeInTheDocument()
+    expect(screen.queryByText('Not yet reflected in reported numbers.')).not.toBeInTheDocument()
     expect(screen.getByText('Provisional')).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: /^Revenue/ })).toHaveAttribute(
       'title',
@@ -92,7 +92,7 @@ describe('KPI history table', () => {
     expect(screen.queryByRole('cell', { name: 'Downtown' })).not.toBeInTheDocument()
     expect(screen.getByText('10.0%')).toHaveClass('text-green-700')
     expect(screen.getAllByText(/there is no activity to report/).length).toBeGreaterThan(0)
-    expect(screen.getByText('Not yet reflected in reported numbers.')).toBeInTheDocument()
+    expect(screen.queryByText('Not yet reflected in reported numbers.')).not.toBeInTheDocument()
   })
 
   it('colors a lower-is-better drop as an improvement and stamps the open month', () => {

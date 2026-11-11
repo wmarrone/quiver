@@ -1,15 +1,18 @@
 import type { DataSource } from 'typeorm'
+import { emptyAdjustmentBuckets, type AdjustmentBuckets } from '@quiver/types'
 import {
   activeLineSql,
+  adjustmentBucketSql,
+  adjustmentRoleJoinSql,
   countableInvoiceSql,
   deliveredUnverifiedBranchSql,
   haidLineSql,
   netLineCentsSql,
-  priceConcessionTypeSql,
+  nettedAdjustmentSql,
   unitEligibleHaidLineSql,
 } from '@quiver/definitions'
 import { managedCareInvoiceCondition } from './billedChannel'
-import { priceConcessionAdjustmentTypes } from './priceConcessionTypes'
+import { adjustmentBucketSelect, adjustmentBucketsFrom } from './priceConcessions'
 import {
   deliveryDateExpr,
   lineItemQuery,
@@ -151,6 +154,9 @@ export type AtpLocationShare = {
   shareSum: number
   privateWeightedCents: number
   privateShareSum: number
+  /** Signed adjustment cents on invoices that stay in the ATP pool. Not share-weighted. */
+  buckets: AdjustmentBuckets
+  privateBuckets: AdjustmentBuckets
 }
 
 type AtpRaw = {
@@ -159,6 +165,10 @@ type AtpRaw = {
   netCents: string | number | null
   dq: string | number | null
   managedCare: string | number | null
+  priceConcessionCents: string | number | null
+  writeOffCents: string | number | null
+  negotiatedRateCents: string | number | null
+  otherCents: string | number | null
 }
 
 /**
@@ -171,9 +181,9 @@ export async function queryAtpSharesByLocation(
   params: PlannerWindowParams,
 ): Promise<AtpLocationShare[]> {
   if (params.orgIds.length === 0) return []
-  const concessionSql = priceConcessionTypeSql('adj', priceConcessionAdjustmentTypes())
   const unit = unitEligibleHaidLineSql('line2')
   const active = activeLineSql('line2')
+  const bucketSql = adjustmentBucketSql('adj', 'map')
   const atpSql = `
     SELECT
       COALESCE(invoice.location_id, 0) AS locationId,
@@ -190,15 +200,11 @@ export async function queryAtpSharesByLocation(
         WHERE line2.invoice_id = invoice.id
           AND line2.org_id = invoice.org_id
           AND ${active}
-      ) + (
-        SELECT COALESCE(SUM(adj.amount_cents), 0)
-        FROM cdr_adjustment adj
-        WHERE adj.invoice_id = invoice.id
-          AND adj.org_id = invoice.org_id
-          AND ${concessionSql}
-          AND adj.adjusted_at IS NOT NULL
-          AND DATE(adj.adjusted_at) < ?
-      ) AS netCents,
+      ) + COALESCE(netadj.netAdjCents, 0) AS netCents,
+      COALESCE(netadj.priceConcessionCents, 0) AS priceConcessionCents,
+      COALESCE(netadj.writeOffCents, 0) AS writeOffCents,
+      COALESCE(netadj.negotiatedRateCents, 0) AS negotiatedRateCents,
+      COALESCE(netadj.otherCents, 0) AS otherCents,
       (
         SELECT COALESCE(SUM(
           (CASE
@@ -228,6 +234,20 @@ export async function queryAtpSharesByLocation(
       ) AS dq,
       CASE WHEN ${managedCareInvoiceCondition('invoice')} THEN 1 ELSE 0 END AS managedCare
     FROM cdr_invoice invoice
+    LEFT JOIN (
+      SELECT adj.invoice_id AS invoiceId,
+        COALESCE(SUM(adj.amount_cents), 0) AS netAdjCents,
+        ${adjustmentBucketSelect(bucketSql, 'adj.amount_cents')}
+      FROM cdr_adjustment adj
+      INNER JOIN cdr_invoice inv2
+        ON inv2.id = adj.invoice_id AND inv2.org_id = adj.org_id
+      ${adjustmentRoleJoinSql('adj', 'map')}
+      WHERE ${nettedAdjustmentSql('adj', 'inv2')}
+        AND adj.adjusted_at IS NOT NULL
+        AND DATE(adj.adjusted_at) < ?
+        AND inv2.org_id IN (?)
+      GROUP BY adj.invoice_id
+    ) netadj ON netadj.invoiceId = invoice.id
     WHERE invoice.org_id IN (?)
       AND ${countableInvoiceSql('invoice')}
       AND EXISTS (
@@ -244,13 +264,14 @@ export async function queryAtpSharesByLocation(
       )
     `
   const rows = await dataSource.query<AtpRaw[]>(atpSql, [
+    params.window.startInclusive,
+    params.window.endExclusive,
+    params.window.startInclusive,
+    params.window.endExclusive,
+    params.window.startInclusive,
+    params.window.endExclusive,
     params.window.salesThroughDateExclusive,
-    params.window.startInclusive,
-    params.window.endExclusive,
-    params.window.startInclusive,
-    params.window.endExclusive,
-    params.window.startInclusive,
-    params.window.endExclusive,
+    [...params.orgIds],
     [...params.orgIds],
     params.window.startInclusive,
     params.window.endExclusive,
@@ -269,18 +290,27 @@ export async function queryAtpSharesByLocation(
     const dq = Number(row.dq) || 0
     if (haidQty <= 0 || net <= 0 || dq === 0) continue
     const share = dq / haidQty
+    const buckets = adjustmentBucketsFrom(row)
     const cell = byLocation.get(locationId) ?? {
       locationId,
       weightedCents: 0,
       shareSum: 0,
       privateWeightedCents: 0,
       privateShareSum: 0,
+      buckets: emptyAdjustmentBuckets(),
+      privateBuckets: emptyAdjustmentBuckets(),
     }
     cell.weightedCents += net * share
     cell.shareSum += share
+    for (const key of Object.keys(buckets) as (keyof AdjustmentBuckets)[]) {
+      cell.buckets[key] += buckets[key]
+    }
     if (Number(row.managedCare) !== 1) {
       cell.privateWeightedCents += net * share
       cell.privateShareSum += share
+      for (const key of Object.keys(buckets) as (keyof AdjustmentBuckets)[]) {
+        cell.privateBuckets[key] += buckets[key]
+      }
     }
     byLocation.set(locationId, cell)
   }

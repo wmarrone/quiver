@@ -257,7 +257,8 @@ export async function seedAdjustment(
     lineItemId?: string | null
     adjustedAt: Date
     cents: number
-    adjustmentType: string
+    adjustmentType: string | null
+    deactivated?: boolean
   },
 ): Promise<void> {
   const row = new CdrAdjustment()
@@ -269,7 +270,7 @@ export async function seedAdjustment(
   row.adjustedAt = input.adjustedAt
   row.amountCents = String(input.cents)
   row.adjustmentType = input.adjustmentType
-  row.deactivatedAt = null
+  row.deactivatedAt = input.deactivated === true ? input.adjustedAt : null
   await AppDataSource.getRepository(CdrAdjustment).save(row)
 }
 
@@ -292,6 +293,10 @@ export async function deleteDeliveryFixtures(): Promise<void> {
   if (ids.length === 0) return
   await AppDataSource.query(`DELETE FROM cdr_payment WHERE org_id IN (?)`, [ids])
   await AppDataSource.query(`DELETE FROM cdr_adjustment WHERE org_id IN (?)`, [ids])
+  await AppDataSource.query(`DELETE FROM cdr_adjustment_type_mapping WHERE org_id IN (?)`, [ids])
+  await AppDataSource.query(`DELETE FROM cdr_concession_mapping_revision WHERE org_id IN (?)`, [
+    ids,
+  ])
   await AppDataSource.query(`DELETE FROM cdr_fee_mapping WHERE org_id IN (?)`, [ids])
   await AppDataSource.query(`DELETE FROM cdr_line_item WHERE org_id IN (?)`, [ids])
   await AppDataSource.query(`DELETE FROM cdr_invoice WHERE org_id IN (?)`, [ids])

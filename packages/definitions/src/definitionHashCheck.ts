@@ -20,6 +20,7 @@ export const FLAGGED_SCOPE_TESTS = {
     'apps/api/src/services/financial/__tests__/financialScopedAccess.test.ts',
   'rule.nonclinical-unit-grants':
     'apps/api/src/services/authz/__tests__/resolveNonclinicalScope.test.ts',
+  'rule.price-concession-types': 'apps/api/src/services/metrics/__tests__/priceConcessions.test.ts',
   'datapoint.qualifying-hearing-test':
     'apps/api/src/services/vcp/__tests__/vcpPlannerTestAppointmentOutcomeActuals.test.ts',
   'rule.kept-visit-statuses':

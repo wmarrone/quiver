@@ -373,6 +373,7 @@ describe('buildShellNav', () => {
       'Locations & scheduling',
       'Appointment types',
       'TPA fee mappings',
+      'Adjustment types',
     ])
 
     const portfolio = buildShellNav({
