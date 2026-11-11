@@ -27,6 +27,7 @@ import { EquipmentLocation } from '../entities/EquipmentLocation'
 import { Location } from '../entities/Location'
 import { User } from '../entities/User'
 import { PROBLEM_TYPES, sendProblem } from '../middleware/problemJson'
+import { assertOperationalWriteAllowed } from '../services/authz/investorOriginWrite'
 import { runEquipmentImport } from '../services/operational/equipmentImportService'
 import {
   loadOrgOwnerLabels,
@@ -243,7 +244,9 @@ export function createEquipmentController(dataSource: DataSource): {
         dataSource,
         visible.map((r) => r.orgId),
       )
-      const userIds = visible.map((r) => r.assignedToUserId).filter((id): id is number => id != null)
+      const userIds = visible
+        .map((r) => r.assignedToUserId)
+        .filter((id): id is number => id != null)
       const userMap = await loadAssignedUserSlugs(dataSource, userIds)
       res.json(
         visible.map((e) => {
@@ -312,9 +315,7 @@ export function createEquipmentController(dataSource: DataSource): {
       if (p == null) {
         return
       }
-      if (
-        !(await assertUnrestrictedNonclinical(p.nonclinicalScope, res, { req, principal: p }))
-      ) {
+      if (!(await assertUnrestrictedNonclinical(p.nonclinicalScope, res, { req, principal: p }))) {
         return
       }
       const parsed = parseBody(req.body, equipmentImportRequestSchema)
@@ -335,6 +336,7 @@ export function createEquipmentController(dataSource: DataSource): {
       if (p == null) {
         return
       }
+      if (!assertOperationalWriteAllowed(p, res)) return
       if (!(await assertNonclinicalAccess(p.nonclinicalScope, res, { req, principal: p }))) {
         return
       }
@@ -485,6 +487,7 @@ export function createEquipmentController(dataSource: DataSource): {
       if (p == null) {
         return
       }
+      if (!assertOperationalWriteAllowed(p, res)) return
       if (!(await assertNonclinicalAccess(p.nonclinicalScope, res, { req, principal: p }))) {
         return
       }

@@ -5,6 +5,7 @@ import type { SessionImpersonation, SessionPrincipal, SessionResponse } from '@q
 import { Org } from '../../entities/Org'
 import { User } from '../../entities/User'
 import { CrossOrgAccessResolver } from '../authz/CrossOrgAccessResolver'
+import { mergeFinancialEntry, VcpOrgRollupService } from '../vcp/vcpOrgRollupService'
 import {
   computeNeedsOrgSelection,
   resolveHomeOrgForUser,
@@ -105,8 +106,16 @@ export async function buildSessionResponseForRequest(
         isAdmin: effectiveHome.isAdmin,
         isPlatformAdmin: isPlat,
       })
-      canAccessPhi = grants.length > 0 ? grants[0]!.canAccessPhi : false
-      isCrossOrgSession = grants.length > 0
+      const tree = await new VcpOrgRollupService(dataSource).authorizedFinancialTree(
+        effectiveHome.orgId,
+        { isAdmin: effectiveHome.isAdmin },
+      )
+      const entry = mergeFinancialEntry(
+        grants[0] ?? null,
+        tree.nodesByOrgId.get(targetCtx.id) ?? null,
+      )
+      canAccessPhi = entry?.canAccessPhi ?? false
+      isCrossOrgSession = entry != null
       if (isCrossOrgSession) {
         crossOrgTargetId = targetCtx.id
       }
@@ -163,7 +172,8 @@ export async function buildSessionResponseForRequest(
     needsOrgSelection,
     operationalScopeOrgCount,
     isPracticeGroup,
-    phiElevated: impersonation != null || (actorIsPlatformAdmin && impersonation == null && isCrossOrgSession),
+    phiElevated:
+      impersonation != null || (actorIsPlatformAdmin && impersonation == null && isCrossOrgSession),
     ...sessionFieldsFromNonclinicalScope(nonclinical),
   }
 

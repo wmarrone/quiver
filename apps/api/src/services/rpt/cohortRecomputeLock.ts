@@ -134,7 +134,7 @@ export function lockHeldBy(row: CohortLockRow | null, holder: string, now: Date)
 
 /**
  * Row lock inside the month transaction. Abort unless this holder is still unexpired.
- * Callers that omit the fence do not run this statement.
+ * Every snapshot and history write passes the holder it acquired.
  */
 export async function assertCohortFence(
   query: (sql: string, params?: unknown[]) => Promise<unknown>,

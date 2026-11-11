@@ -91,7 +91,7 @@ describe('financial catalog scoped access', () => {
   it('loads only the focus org rollup, not a client-chosen org', async () => {
     const rollup = rollupOf([10])
     const catalog = await loadFinancialCatalog(mockDs(), rollup as never, 10, asOf)
-    expect(rollup.resolvePracticeOrgs).toHaveBeenCalledWith(10)
+    expect(rollup.resolvePracticeOrgs).toHaveBeenCalledWith(10, 10)
     expect(catalog.orgIds).toEqual([10])
     expect(catalog.locationIds).not.toContain(99)
   })

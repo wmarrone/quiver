@@ -14,6 +14,13 @@ import {
   ARCHIMEDES_LEVER_GROUPS,
   ARCHIMEDES_USED_HOURS_DEFINITION,
 } from '@quiver/types'
+import {
+  ADJUSTMENT_BUCKET_KEYS,
+  emptyAdjustmentBuckets,
+  type AdjustmentBuckets,
+  type VcpPlannerActualsResponse,
+} from '@quiver/types'
+import { formatUsdFromCents } from '@/lib/format'
 import { CircleHelp } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { LEVER_COACHING } from '@/lib/vcp/leverCoaching'
@@ -53,13 +60,35 @@ function preventDismiss(event: { preventDefault: () => void }) {
   event.preventDefault()
 }
 
+function bucketSentence(label: string, buckets: AdjustmentBuckets): string {
+  const money = (cents: number) => formatUsdFromCents(cents)
+  return `${label} ${money(buckets.price_concession)} concession, ${money(buckets.write_off)} write-off, ${money(buckets.negotiated_rate)} negotiated rate, ${money(buckets.other)} other.`
+}
+
+function revenueWindowBuckets(actuals: VcpPlannerActualsResponse): AdjustmentBuckets | null {
+  const series = actuals.revenueMonthlySeries
+  if (series == null) return null
+  const totals = emptyAdjustmentBuckets()
+  let saw = false
+  for (const point of series) {
+    const buckets = point.adjustmentBuckets
+    if (buckets == null) continue
+    saw = true
+    for (const key of ADJUSTMENT_BUCKET_KEYS) totals[key] += buckets[key]
+  }
+  return saw ? totals : null
+}
+
 export function ArchimedesHelpPane({
   open,
   onOpenChange,
+  actuals = null,
 }: {
   open: boolean
   onOpenChange: (open: boolean) => void
+  actuals?: VcpPlannerActualsResponse | null
 }) {
+  const revenueBuckets = actuals == null ? null : revenueWindowBuckets(actuals)
   return (
     <Sheet modal={false} open={open} onOpenChange={onOpenChange}>
       <SheetContent
@@ -77,6 +106,15 @@ export function ArchimedesHelpPane({
           </SheetDescription>
         </SheetHeader>
         <div className="text-muted-foreground min-h-0 flex-1 overflow-y-auto px-6 py-4 text-sm">
+          {revenueBuckets != null || actuals?.breakdowns != null ? (
+            <p>
+              Window adjustment buckets.
+              {revenueBuckets != null ? ` ${bucketSentence('Revenue', revenueBuckets)}` : ''}
+              {actuals?.breakdowns != null
+                ? ` ${bucketSentence('ATP', actuals.breakdowns.atp)} ${bucketSentence('Private ATP', actuals.breakdowns.privateAtp)} ${bucketSentence('Fitting fee', actuals.breakdowns.tpaFit)} ${bucketSentence('Add-on', actuals.breakdowns.tpaAddl)}`
+                : ''}
+            </p>
+          ) : null}
           <div className="flex flex-col gap-6">
             <section className="flex flex-col gap-2.5">
               <h3 className="text-foreground text-sm font-semibold tracking-tight">

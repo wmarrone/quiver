@@ -13,6 +13,7 @@ import { RELATIONSHIP_CONTEXT_BY_KEY } from '@quiver/types'
 
 const portfolio = RELATIONSHIP_CONTEXT_BY_KEY.get('portfolio')!.code
 const stakeholder = RELATIONSHIP_CONTEXT_BY_KEY.get('stakeholder')!.code
+const supportService = RELATIONSHIP_CONTEXT_BY_KEY.get('support_service')!.code
 const platformType = ORG_TYPE_BY_KEY.get('platform')!.code
 
 function chainDs(
@@ -31,7 +32,7 @@ function chainDs(
               typeof where.id === 'object' &&
               'value' in where.id &&
               Array.isArray((where.id as { value: unknown }).value)
-                ? ((where.id as { value: number[] }).value)
+                ? (where.id as { value: number[] }).value
                 : []
             return units.filter(
               (u) =>
@@ -50,7 +51,7 @@ function chainDs(
               typeof where.id === 'object' &&
               'value' in where.id &&
               Array.isArray((where.id as { value: unknown }).value)
-                ? ((where.id as { value: number[] }).value)
+                ? (where.id as { value: number[] }).value
                 : []
             return locations.filter(
               (l) =>
@@ -77,12 +78,14 @@ function chainDs(
       }
       if (e === OrgRelationship) {
         return {
-          find: async (args: { where: Array<Record<string, unknown>> }) => {
-            const w = args.where
-            if (!Array.isArray(w)) {
-              return [] as OrgRelationship[]
-            }
+          find: async (args: {
+            where: Array<Record<string, unknown>> | Record<string, unknown>
+          }) => {
+            const w = Array.isArray(args.where) ? args.where : [args.where]
             const matchesCond = (rel: OrgRelationship, cond: Record<string, unknown>): boolean => {
+              if (typeof cond['context'] === 'number' && rel.context !== cond['context']) {
+                return false
+              }
               const s = cond['sourceOrgId'] as number | undefined
               const t = cond['targetOrgId'] as number | undefined
               if (s !== undefined && t !== undefined) {
@@ -429,6 +432,62 @@ describe('createOrgContextMiddleware', () => {
     expect(p.effectiveOrgId).toBe(3)
     expect(p.isCrossOrg).toBe(true)
     expect(p.canAccessPhi).toBe(false)
+  })
+
+  it('a within-five-edge grant does not restore PHI on a stakeholder-reached practice', async () => {
+    const net = new Org()
+    net.id = 1
+    net.slug = 'net'
+    net.type = ORG_TYPE_BY_KEY.get('network')!.code
+    net.deactivatedAt = null
+    const prac = new Org()
+    prac.id = 2
+    prac.slug = 'clinic'
+    prac.type = ORG_TYPE_BY_KEY.get('aud_practice')!.code
+    prac.deactivatedAt = null
+    const support = new OrgRelationship()
+    support.id = 1
+    support.sourceOrgId = 1
+    support.targetOrgId = 2
+    support.context = supportService
+    support.isHipaaBa = false
+    support.deactivatedAt = null
+    const stake = new OrgRelationship()
+    stake.id = 2
+    stake.sourceOrgId = 1
+    stake.targetOrgId = 2
+    stake.context = stakeholder
+    stake.isHipaaBa = false
+    stake.deactivatedAt = null
+    const ds = chainDs([net, prac], [support, stake]) as unknown as DataSource
+    const p = makePrincipal({
+      userId: 9,
+      orgId: 1,
+      orgSlug: 'net',
+      isAdmin: true,
+      orgType: net.type,
+    })
+    p.effectiveOrgId = 1
+    p.effectiveOrgSlug = 'net'
+    p.effectiveOrgType = net.type
+    const m = createOrgContextMiddleware(ds)
+    const req = {
+      principal: p,
+      headers: { 'x-org-context': 'clinic' },
+      audit: null,
+    } as unknown as Request
+    let nexted = false
+    await m(
+      req,
+      { status: () => req, type: () => req, json: () => req } as unknown as Response,
+      () => {
+        nexted = true
+      },
+    )
+    expect(nexted).toBe(true)
+    expect(p.effectiveOrgId).toBe(2)
+    expect(p.canAccessPhi).toBe(false)
+    expect(p.stakeholderEntry).toBe(true)
   })
 
   it('disallowed: 403 when no graph path', async () => {

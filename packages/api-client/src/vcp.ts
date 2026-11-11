@@ -13,6 +13,8 @@ import type {
   VcpPlanProjectResponse,
   VcpPlanRevisionListResponse,
   VcpPlanStatus,
+  KpiHistoryResponse,
+  KpiHistoryTreeResponse,
   VcpPlannerActualsQuery,
   VcpPlannerActualsResponse,
 } from '@quiver/types'
@@ -27,6 +29,18 @@ export type VcpApi = {
     query: VcpPlannerActualsQuery,
     xOrgContext?: string,
   ): Promise<VcpPlannerActualsResponse>
+  getKpiHistory(
+    query: {
+      nodes?: string
+      months?: number
+      endMonth?: string
+      includeCurrentMonth?: boolean
+      includeBreakdown?: boolean
+      kpiId?: string
+    },
+    xOrgContext?: string,
+  ): Promise<KpiHistoryResponse>
+  getKpiHistoryTree(xOrgContext?: string): Promise<KpiHistoryTreeResponse>
   listPlans(query?: { status?: VcpPlanStatus }, xOrgContext?: string): Promise<VcpPlanListResponse>
   createPlan(body: CreateVcpPlanRequest, xOrgContext?: string): Promise<VcpPlanDetailResponse>
   createPlanFromBreakout(
@@ -100,6 +114,26 @@ export type VcpApi = {
 
 export function createVcpApi(client: ApiRequester): VcpApi {
   return {
+    getKpiHistory(query, xOrgContext) {
+      return client.request<KpiHistoryResponse>('GET', '/api/vcp/kpi-history', {
+        ...ctx(xOrgContext),
+        query: {
+          nodes: query.nodes,
+          months: query.months,
+          endMonth: query.endMonth,
+          includeCurrentMonth: query.includeCurrentMonth === true ? 'true' : undefined,
+          includeBreakdown: query.includeBreakdown === true ? 'true' : undefined,
+          kpiId: query.kpiId,
+        },
+      })
+    },
+    getKpiHistoryTree(xOrgContext) {
+      return client.request<KpiHistoryTreeResponse>(
+        'GET',
+        '/api/vcp/kpi-history/tree',
+        ctx(xOrgContext),
+      )
+    },
     getPlannerActuals(query, xOrgContext) {
       return client.request<VcpPlannerActualsResponse>('GET', '/api/vcp/planner/actuals', {
         ...ctx(xOrgContext),

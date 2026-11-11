@@ -1,4 +1,5 @@
 import type { DataSource } from 'typeorm'
+import { addAdjustmentBuckets, emptyAdjustmentBuckets, type AdjustmentBuckets } from '@quiver/types'
 import {
   queryAtpSharesByLocation,
   type AtpLocationShare,
@@ -10,6 +11,8 @@ export type VcpPlannerAverageTransactionPriceActuals = {
   averageTransactionPriceActual: number | null
   /** ATP for non-managed-care HAID share only. */
   privateAverageTransactionPriceActual: number | null
+  atpBuckets: AdjustmentBuckets
+  privateAtpBuckets: AdjustmentBuckets
 }
 
 export type AtpLocationRow = AtpLocationShare
@@ -50,6 +53,14 @@ export async function queryVcpPlannerAverageTransactionPriceActuals(
     privateAverageTransactionPriceActual: computeAverageTransactionPriceActual(
       privateWeightedCents,
       privateShareSum,
+    ),
+    atpBuckets: scoped.reduce(
+      (sum, row) => addAdjustmentBuckets(sum, row.buckets),
+      emptyAdjustmentBuckets(),
+    ),
+    privateAtpBuckets: scoped.reduce(
+      (sum, row) => addAdjustmentBuckets(sum, row.privateBuckets),
+      emptyAdjustmentBuckets(),
     ),
   }
 }

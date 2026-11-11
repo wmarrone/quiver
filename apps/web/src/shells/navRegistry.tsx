@@ -15,6 +15,7 @@ import {
   FlaskConical,
   Fingerprint,
   GitBranch,
+  History,
   Inbox,
   KeyRound,
   Landmark,
@@ -50,6 +51,12 @@ export const APPOINTMENT_TYPE_MAPPING_NAV_LINK: NavLinkDefinition = {
 export const FEE_MAPPING_NAV_LINK: NavLinkDefinition = {
   title: 'TPA fee mappings',
   url: '/fee-mappings',
+  icon: <CircleDollarSign className="size-4" />,
+}
+
+export const ADJUSTMENT_TYPE_MAPPING_NAV_LINK: NavLinkDefinition = {
+  title: 'Adjustment types',
+  url: '/adjustment-type-mappings',
   icon: <CircleDollarSign className="size-4" />,
 }
 
@@ -139,6 +146,12 @@ export const VCP_PLANS_NAV_LINK: NavLinkDefinition = {
   title: 'VCP Plans',
   url: '/vcp/plans',
   icon: <ClipboardList className="size-4" />,
+}
+
+export const KPI_HISTORY_NAV_LINK: NavLinkDefinition = {
+  title: 'KPI history',
+  url: '/kpi-history',
+  icon: <History className="size-4" />,
 }
 
 export const DEFINITIONS_NAV_LINK: NavLinkDefinition = {
