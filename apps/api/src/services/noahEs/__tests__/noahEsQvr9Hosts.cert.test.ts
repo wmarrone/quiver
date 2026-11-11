@@ -1,14 +1,10 @@
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
-import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
 import { allowlistedHttpsUrl, allowlistedPortalUrl } from '../allowlist'
 import { resolveNoahEsTarget } from '../noahEsTargets'
 
-const source = readFileSync(
-  path.join(path.dirname(fileURLToPath(import.meta.url)), '../noahEsTargets.ts'),
-  'utf8',
-)
+const source = readFileSync(path.join(__dirname, '../noahEsTargets.ts'), 'utf8')
 
 describe('NOAH ES host allowlist', () => {
   it('rejects a lookalike host on both targets for the api, token, and portal lists', () => {

@@ -1,9 +1,10 @@
 import { readFileSync } from 'node:fs'
+import path from 'node:path'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { DataSource } from 'typeorm'
 import { CdrIngestionRun } from '../../../entities/CdrIngestionRun'
 import { NoahEsConnection } from '../../../entities/NoahEsConnection'
-import { NoahEsEvent } from '../../../entities/NoahEsEvent'
+import { NoahEsEvent, type NoahEsEventStatus } from '../../../entities/NoahEsEvent'
 import { Org } from '../../../entities/Org'
 import { isAcceptingNewIngest } from '../../cdr/ingestRunRegistry'
 import { acquireOrgIngestLease } from '../../cdr/orgIngestLease'
@@ -125,7 +126,7 @@ function passHarness(events: StoredEvent[], clock: { at: Date }) {
       if (text.includes('finished_at = ?')) {
         const row = events.find((item) => item.id === String(params[5]))
         if (row != null) {
-          row.status = String(params[0])
+          row.status = String(params[0]) as NoahEsEventStatus
           row.outcome = params[1] == null ? null : String(params[1])
           row.lastError = params[2] == null ? null : String(params[2])
         }
@@ -265,7 +266,7 @@ describe('noahEsForbiddenBreaker', () => {
     expect(line).toContain('counted=5')
     expect(line).toContain('forbidden=5')
     expect(line).not.toContain('run-1')
-    const drain = readFileSync(new URL('../noahEsEventDrain.ts', import.meta.url), 'utf8')
+    const drain = readFileSync(path.join(__dirname, '../noahEsEventDrain.ts'), 'utf8')
     expect(drain).toContain('backOffNoahEsForbiddenBreaker')
     expect(drain).not.toContain('[noah-es] event fetch forbidden breaker')
     error.mockRestore()

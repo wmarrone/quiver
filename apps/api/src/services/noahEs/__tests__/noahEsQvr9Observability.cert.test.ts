@@ -1,13 +1,9 @@
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
-import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
 
 const source = readFileSync(
-  path.resolve(
-    path.dirname(fileURLToPath(import.meta.url)),
-    '../../../../../../infra/modules/observability/main.tf',
-  ),
+  path.resolve(__dirname, '../../../../../../infra/modules/observability/main.tf'),
   'utf8',
 )
 
