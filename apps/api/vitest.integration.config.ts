@@ -18,6 +18,9 @@ const noahEsCertTests = [
 const questionnaireIntegrationTest =
   'apps/api/src/__tests__/guest/questionnaireCore.api.integration.test.ts'
 
+const guestWorkflowIntegrationTest =
+  'apps/api/src/__tests__/guest/guestWorkflow.api.integration.test.ts'
+
 const ouAccessSubdivisionTest =
   'apps/api/src/__tests__/nonclinicalScope/ouAccessSubdivision.api.integration.test.ts'
 
@@ -62,15 +65,20 @@ export default defineConfig({
           ...noahEsCertTests,
           ...assistantTests,
           questionnaireIntegrationTest,
+          guestWorkflowIntegrationTest,
           ouAccessSubdivisionTest,
         ]
       : [
           'tests/integration/**/*.test.ts',
           ...noahEsCertTests,
           questionnaireIntegrationTest,
+          guestWorkflowIntegrationTest,
           ouAccessSubdivisionTest,
         ],
     testTimeout: 120_000,
+    // Same budget as a test, so a slow rollup beforeAll can finish.
+    // A hook that hangs still fails when this budget runs out. The budget is not evidence the hook was healthy.
+    hookTimeout: 120_000,
     coverage: assistantCoverage
       ? {
           enabled: true,

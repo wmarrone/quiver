@@ -1,6 +1,13 @@
 import { existsSync, readdirSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
-import { read, sanitizeDir, statementBlocks } from '../testSetup/tfText.js'
+import { SENTINEL_DIGEST, SANITIZE_REPOSITORY } from '../pin/targets.js'
+import {
+  bracketValues,
+  read,
+  registeredStarActions,
+  sanitizeDir,
+  statementBlocks,
+} from '../testSetup/tfText.js'
 
 const root = new URL('../../../../..', import.meta.url)
 
@@ -21,7 +28,8 @@ describe('sanitize terraform contents (QVR-19-AC19, QVR-20-AC3, QVR-20-AC4)', ()
   const ecr = read(sanitizeDir + 'ecr.tf')
 
   it('pins task storage, the ECR module, the execution role, and the log CMK', () => {
-    expect(cluster).toContain('db.r6g.large')
+    expect(cluster).toContain('source writer')
+    expect(cluster).not.toContain('db.r6g.large')
     expect(cluster).toMatch(/size_in_gib\s*=\s*50/)
     expect(cluster).toMatch(/execution_role_arn\s*=/)
     expect(cluster).toMatch(/kms_key_id\s*=\s*local\.central_cmk_arn/)
@@ -101,7 +109,8 @@ describe('sanitize terraform contents (QVR-19-AC19, QVR-20-AC3, QVR-20-AC4)', ()
 
   it('rejects a wildcard in a break-glass role ARN (SEC-121-2)', () => {
     const variables = read(sanitizeDir + 'variables.tf')
-    const block = variables.split('variable "break_glass_role_arns"')[1] ?? ''
+    const block =
+      variables.split('variable "break_glass_role_arns"')[1]?.split('\nvariable ')[0] ?? ''
     expect(block).not.toMatch(/pattern/i)
     expect(block).toContain('expected default')
     const wildcard = /!can\(regex\("([^"]+)", arn\)\)/.exec(block)?.[1]
@@ -116,7 +125,8 @@ describe('sanitize terraform contents (QVR-19-AC19, QVR-20-AC3, QVR-20-AC4)', ()
 
   it('takes break-glass roles only as role ARNs', () => {
     const variables = read(sanitizeDir + 'variables.tf')
-    const block = variables.split('variable "break_glass_role_arns"')[1] ?? ''
+    const block =
+      variables.split('variable "break_glass_role_arns"')[1]?.split('\nvariable ')[0] ?? ''
     expect(block).toContain(':role/')
     expect(block).toContain(':root')
     expect(block).toMatch(/default\s*=\s*\[\]/)
@@ -166,7 +176,25 @@ describe('sanitize IAM contents (QVR-19-AC38)', () => {
     expect(tagKinds(blocks.get('RdsRestoreSource') ?? '')).toEqual(['request'])
     expect(tagKinds(blocks.get('RdsCreateInstance') ?? '')).toEqual(['request'])
     expect(tagKinds(blocks.get('RdsCloneModifyDelete') ?? '')).toEqual(['resource'])
-    expect(tagKinds(blocks.get('RdsTagClone') ?? '')).toEqual(['request'])
+    expect(tagKinds(blocks.get('RdsTagCloneCreate') ?? '')).toEqual([])
+    expect(blocks.get('RdsTagCloneCreate')).not.toContain('aws:RequestTag/')
+    expect(blocks.get('RdsTagCloneCreate')).not.toContain('aws:ResourceTag/')
+    const renew = blocks.get('RdsRenewTtl') ?? ''
+    expect(renew).toContain('aws:ResourceTag/quiver:sanitize-clone')
+    expect(renew).toContain('quiver:ttl')
+    expect(renew).not.toContain('quiver:run-id')
+    expect(blocks.get('RdsTagCloneCreate')).not.toContain('Null')
+    const addTags = [...blocks]
+      .filter(([, block]) => block.includes('rds:AddTagsToResource'))
+      .map(([sid]) => sid)
+    expect(addTags.sort()).toEqual(['RdsRenewTtl', 'RdsTagCloneCreate'])
+    expect(blocks.get('RdsTagCloneCreate')).toContain('quiver:run-id')
+    expect(blocks.get('RdsTagCloneCreate')).toContain('quiver:ttl')
+    for (const [sid, block] of blocks) {
+      if (!/effect\s*=\s*"Allow"/.test(block)) continue
+      expect(block, sid).not.toContain('pg:quiver-prod-')
+      expect(block, sid).not.toContain('cluster-pg:quiver-prod-')
+    }
     expect(blocks.get('RdsDescribe')).toContain('cluster:*')
     for (const [sid, block] of blocks) {
       if (!block.includes('rds:AddTagsToResource')) continue
@@ -203,18 +231,23 @@ describe('sanitize IAM contents (QVR-19-AC38)', () => {
       }
       expect(read(file)).not.toContain('aws_iam_user')
     }
-    for (const file of ['iam_operator.tf', 'reaper.tf']) {
-      const pass = statementBlocks(read(sanitizeDir + file)).get('PassTaskRoles') ?? ''
-      expect(pass).toContain('aws_iam_role.job.arn')
-      expect(pass).toContain('aws_iam_role.execution.arn')
-      expect(pass).not.toContain('role/*')
-    }
+    const operatorPass =
+      statementBlocks(read(sanitizeDir + 'iam_operator.tf')).get('PassTaskRoles') ?? ''
+    expect(operatorPass).toContain('aws_iam_role.job.arn')
+    expect(operatorPass).toContain('aws_iam_role.execution.arn')
+    expect(operatorPass).not.toContain('role/*')
+    const reaperPass = statementBlocks(read(sanitizeDir + 'reaper.tf')).get('PassTaskRoles') ?? ''
+    expect(reaperPass).toContain('aws_iam_role.reaper_task.arn')
+    expect(reaperPass).toContain('aws_iam_role.execution.arn')
+    expect(reaperPass).not.toContain('aws_iam_role.job.arn')
+    expect(reaperPass).not.toContain('role/*')
     const reaperTrust = read(sanitizeDir + 'reaper.tf')
     expect(reaperTrust).toContain('scheduler.amazonaws.com')
     expect(reaperTrust).not.toContain('iam.amazonaws.com')
     const run = statementBlocks(reaperTrust).get('RunReapTask') ?? ''
     expect(run).toContain('ecs:cluster')
-    expect(run).toContain('aws_ecs_task_definition.sanitize')
+    expect(run).toContain('${local.name_prefix}-reaper')
+    expect(run).not.toContain('aws_ecs_task_definition.')
   })
 
   it('keeps sanitize state on its own key', () => {
@@ -231,9 +264,93 @@ describe('sanitize IAM contents (QVR-19-AC38)', () => {
         .filter(([, block]) => block.includes('resources = ["*"]'))
         .map(([sid]) => sid)
     expect(star(sanitizeDir + 'cluster.tf')).toEqual(['EcrAuthToken'])
-    expect(star(sanitizeDir + 'iam.tf')).toEqual(['EcsListRunTasks'])
-    expect(star(sanitizeDir + 'iam_operator.tf')).toEqual(['EcsListRunTasks'])
+    expect(star(sanitizeDir + 'iam.tf')).toEqual([
+      'EcsListRunTasks',
+      'DescribeSanitizeTaskDefinition',
+    ])
+    expect(star(sanitizeDir + 'iam_operator.tf')).toEqual([
+      'DescribeSanitizeTaskDefinition',
+      'EcsListRunTasks',
+    ])
     expect(star(sanitizeDir + 'reaper.tf')).toEqual([])
+    expect(star(sanitizeDir + 'iam_reaper.tf').sort()).toEqual([
+      'DescribeSanitizeTasks',
+      'ListCloneRecoveryPoints',
+      'ListSanitizeTasks',
+    ])
+    expect(star(sanitizeDir + 'iam_ci_release.tf')).toEqual([
+      'DescribeSanitizeTaskDefinition',
+      'DeregisterSanitizeTaskDefinition',
+      'DescribeAlarms',
+      'DescribeSanitizeNetwork',
+      'ListOpenIDConnectProviders',
+      'DescribeLogGroups',
+      'ListTopics',
+    ])
+    const registered = registeredStarActions()
+    expect(registered.has('ecs:RegisterTaskDefinition')).toBe(false)
+    for (const file of [
+      sanitizeDir + 'cluster.tf',
+      sanitizeDir + 'iam.tf',
+      sanitizeDir + 'iam_operator.tf',
+      sanitizeDir + 'iam_reaper.tf',
+      sanitizeDir + 'iam_ci_release.tf',
+      sanitizeDir + 'iam_ci_build.tf',
+      'infra/envs/prod/iam_github.tf',
+    ]) {
+      for (const [, block] of statementBlocks(read(file))) {
+        if (!block.includes('resources = ["*"]')) continue
+        for (const action of bracketValues(block, 'actions')) {
+          expect(registered.has(action), `${file} ${action}`).toBe(true)
+        }
+      }
+    }
+    expect(star(sanitizeDir + 'iam_ci_build.tf')).toEqual([])
+    expect(star('infra/envs/prod/iam_github.tf')).toEqual(['DescribeTaskDefinition'])
+    const reaperTask = read(sanitizeDir + 'iam_reaper.tf')
+    expect(reaperTask).not.toContain(':log-stream:run/*')
+    expect(reaperTask).toContain(':log-stream:reap/*')
+    expect(reaperTask).not.toContain('log-stream:fetch/')
+    expect(reaperTask).not.toContain('ecs:ListTagsForResource')
+    const stop = statementBlocks(reaperTask).get('StopHardMaxTask') ?? ''
+    expect(stop).toContain('ecs:StopTask')
+    expect(stop).toContain('aws:ResourceTag/quiver:sanitize-run')
+    expect(stop).toContain('ecs:cluster')
+    const describeTasks = statementBlocks(reaperTask).get('DescribeSanitizeTasks') ?? ''
+    expect(describeTasks).toContain('ecs:DescribeTasks')
+    expect(describeTasks).toContain('resources = ["*"]')
+    expect(describeTasks).toContain('ecs:cluster')
+    const copyPaths = [
+      'rds:CreateDBClusterSnapshot',
+      'rds:CopyDBClusterSnapshot',
+      'rds:ModifyDBClusterSnapshotAttribute',
+      'rds:StartExportTask',
+      'rds:CreateGlobalCluster',
+      'rds:StartDBInstanceAutomatedBackupsReplication',
+      'rds:CreateDBInstanceReadReplica',
+    ]
+    const job = read(sanitizeDir + 'iam.tf')
+    for (const action of copyPaths) {
+      expect(reaperTask, action).not.toContain(action)
+      expect(job, action).not.toContain(action)
+    }
+    for (const action of ['rds:RestoreDBClusterToPointInTime', 's3:GetObject', 's3:PutObject']) {
+      expect(reaperTask).not.toContain(action)
+    }
+    expect(statementBlocks(job).get('DenyEcsTagChange') ?? '').toContain('ecs:UntagResource')
+    expect(statementBlocks(reaperTask).get('DenyEcsTagChange') ?? '').toContain('ecs:UntagResource')
+    const operator = read(sanitizeDir + 'iam_operator.tf')
+    expect(statementBlocks(operator).get('TagStartedTask') ?? '').toContain('ecs:CreateAction')
+    const alarms = read(sanitizeDir + 'alarms.tf')
+    expect(alarms).toContain('reap pass failed')
+    expect(alarms).toContain('clone deletion protection')
+    expect(alarms.match(/alarm_actions/g)?.length).toBeGreaterThan(1)
+    expect(alarms).toContain('name = "oncall-prod"')
+    expect(alarms).not.toMatch(/arn:aws:sns:/)
+    expect(read(sanitizeDir + 'parameter_groups.tf')).toContain('"${local.name_prefix}-cluster"')
+    expect(read(sanitizeDir + 'main.tf')).toContain('name_prefix = "quiver-sanitize"')
+    expect(read(sanitizeDir + 'cluster.tf')).toContain('local.sanitize_image')
+    expect(read(sanitizeDir + 'cluster.tf')).toContain('command   = ["reap"]')
     const token = statementBlocks(read(sanitizeDir + 'cluster.tf')).get('EcrAuthToken') ?? ''
     expect(token).toContain('ecr:GetAuthorizationToken')
   })
@@ -266,6 +383,82 @@ describe('sanitize IAM contents (QVR-19-AC38)', () => {
       'RdsDescribeSnapshots',
     ]) {
       expect(everything, gone).not.toContain(gone)
+    }
+  })
+
+  it('enables the reaper only for a real digest', () => {
+    const image = read(sanitizeDir + 'image.tf')
+    const sentinel = `sha256:${'0'.repeat(64)}`
+    expect(SENTINEL_DIGEST).toBe(sentinel)
+    expect(image).toContain('format("sha256:%s", join("", [for _ in range(64) : "0"]))')
+    expect(image).not.toMatch(/0{64}/)
+    expect(image).toContain('module.sanitize_digest_guard.schedule_state')
+    expect(image).not.toContain('sanitize_digest_is_real')
+    expect(image).toContain('aws_ecs_container_definition')
+    expect(image).toContain('other_live_digest')
+    expect(image).not.toContain('var.live_sanitize_image_digest')
+    expect(SANITIZE_REPOSITORY).toBe('quiver-sanitize')
+
+    expect(read(sanitizeDir + 'variables.tf')).not.toContain('reaper_schedule_state')
+    expect(read(sanitizeDir + 'variables.tf')).not.toContain('sanitize_image_tag')
+    expect(existsSync(new URL(sanitizeDir + 'terraform.tfvars.example', root))).toBe(false)
+
+    const schedule =
+      read(sanitizeDir + 'reaper.tf').split('resource "aws_scheduler_schedule" "reaper"')[1] ?? ''
+    expect(schedule).toMatch(/state\s*=\s*local\.reaper_schedule_state/)
+    expect(schedule).not.toMatch(/state\s*=\s*"ENABLED"/)
+    expect(schedule).toContain('rate(15 minutes)')
+    expect(read(sanitizeDir + 'reaper.tf')).not.toContain('var.reaper_schedule_state')
+
+    const heartbeat =
+      read(sanitizeDir + 'alarms.tf').split(
+        'resource "aws_cloudwatch_metric_alarm" "reap_heartbeat"',
+      )[1] ?? ''
+    const alarm = heartbeat.split('\nresource "')[0] ?? ''
+    expect(alarm).toMatch(
+      /actions_enabled\s*=\s*aws_scheduler_schedule\.reaper\.state == "ENABLED"/,
+    )
+    expect(read(sanitizeDir + 'cluster.tf')).not.toContain(':bootstrap')
+    expect(read(sanitizeDir + 'image.tf')).toContain('@${local.sanitize_pinned_digest}')
+  })
+
+  it('scopes ListOwnTaskTags by the task ARN, not by ecs:cluster', () => {
+    const block = statementBlocks(read(sanitizeDir + 'iam.tf')).get('ListOwnTaskTags') ?? ''
+    expect(block).toContain('ecs:ListTagsForResource')
+    expect(block).toContain('task/${local.name_prefix}/*')
+    expect(block).not.toContain('ecs:cluster')
+    expect(block).not.toContain('"*"')
+  })
+
+  it('keeps resume out, and the first-run scripts check the simulator cases', () => {
+    const cli = read('infra/ops/sanitize/src/cli.ts')
+    expect(cli).not.toContain('resume')
+    const simulator = read('infra/ops/sanitize/scripts/policy-simulator.sh')
+    for (const piece of [
+      'ecs:DescribeTasks',
+      'ecs:ListTagsForResource',
+      'ecs:StopTask',
+      'ecs:CreateAction',
+      'rds:AddTagsToResource',
+      'rds:RemoveTagsFromResource',
+      'quiver:run-id',
+      'quiver:sanitize-clone',
+      'quiver:ttl',
+      'policy-simulator:',
+    ]) {
+      expect(simulator, piece).toContain(piece)
+    }
+    const trail = read('infra/ops/sanitize/scripts/org-trail-check.sh')
+    expect(trail).toContain('IsOrganizationTrail')
+    expect(trail).toContain('IncludeManagementEvents')
+    expect(trail).toContain('rds.amazonaws.com')
+    expect(trail).toContain('org-trail:')
+    for (const file of ['infra/envs/prod/iam_github.tf', 'infra/envs/test/iam_github.tf']) {
+      const text = read(file)
+      const deny = statementBlocks(text).get('DenyCloneTagChange') ?? ''
+      expect(deny, file).toContain('rds:AddTagsToResource')
+      expect(deny, file).toContain('rds:RemoveTagsFromResource')
+      expect(deny, file).toContain('quiver-sanitize-')
     }
   })
 })

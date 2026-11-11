@@ -33,6 +33,7 @@ import { LocationTag } from '../entities/LocationTag'
 import { LocationTagAssignment } from '../entities/LocationTagAssignment'
 import { OperatingUnit } from '../entities/OperatingUnit'
 import { PROBLEM_TYPES, sendProblem } from '../middleware/problemJson'
+import { assertOperationalWriteAllowed } from '../services/authz/investorOriginWrite'
 import {
   loadOrgOwnerLabels,
   resolveOpsWriteTarget,
@@ -492,6 +493,7 @@ export function createLocationController(dataSource: DataSource): {
       if (p == null) {
         return
       }
+      if (!assertOperationalWriteAllowed(p, res)) return
       if (!(await assertNonclinicalAccess(p.nonclinicalScope, res, { req, principal: p }))) {
         return
       }
@@ -676,6 +678,7 @@ export function createLocationController(dataSource: DataSource): {
       if (p == null) {
         return
       }
+      if (!assertOperationalWriteAllowed(p, res)) return
       if (!(await assertNonclinicalAccess(p.nonclinicalScope, res, { req, principal: p }))) {
         return
       }

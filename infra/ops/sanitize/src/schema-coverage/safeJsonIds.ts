@@ -1,3 +1,4 @@
+import { requireClassB } from '../badValues/classB.js'
 import type { MapEntry } from '../map/mapSchema.js'
 import { jsonSelectSql, parseJsonCell, pathIsCovered, type StreamConn } from './jsonPathWalk.js'
 import type { LiveSchema } from './liveSchema.js'
@@ -55,6 +56,7 @@ function walkValue(value: unknown, path: string, mapped: Set<string>, table: str
   for (const [key, child] of Object.entries(value)) {
     const next = `${path}.${key}`
     if (identifierKey(key) && !pathIsCovered(next, mapped)) {
+      requireClassB('json_id_path')
       throw new Error(`unmapped json path ${table}.${next}`)
     }
     walkValue(child, next, mapped, table)

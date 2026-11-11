@@ -25,7 +25,10 @@ resource "aws_iam_role" "job" {
 }
 
 data "aws_iam_policy_document" "job" {
-  source_policy_documents = [data.aws_iam_policy_document.deny_audit_log_mutation.json]
+  source_policy_documents = [
+    data.aws_iam_policy_document.deny_audit_log_mutation.json,
+    data.aws_iam_policy_document.deny_deployed_release.json,
+  ]
 
   # R8.7: DescribeDBClusters has no resource filter that names one cluster.
   statement {
@@ -36,10 +39,13 @@ data "aws_iam_policy_document" "job" {
   }
 
   statement {
-    sid       = "RdsDescribeInstances"
-    effect    = "Allow"
-    actions   = ["rds:DescribeDBInstances"]
-    resources = ["${local.rds_arn}:db:${local.name_prefix}-*"]
+    sid     = "RdsDescribeInstances"
+    effect  = "Allow"
+    actions = ["rds:DescribeDBInstances"]
+    resources = [
+      "${local.rds_arn}:db:${local.name_prefix}-*",
+      "${local.rds_arn}:db:quiver-prod-aurora-*",
+    ]
   }
 
   statement {
@@ -50,8 +56,8 @@ data "aws_iam_policy_document" "job" {
       "${local.rds_arn}:cluster:quiver-prod-aurora",
       "${local.rds_arn}:cluster:${local.name_prefix}-*",
       "${local.rds_arn}:subgrp:quiver-prod-aurora",
-      "${local.rds_arn}:cluster-pg:quiver-prod-*",
-      "${local.rds_arn}:pg:quiver-prod-*",
+      "${local.rds_arn}:cluster-pg:${local.name_prefix}-*",
+      "${local.rds_arn}:pg:${local.name_prefix}-*",
     ]
 
     condition {
@@ -71,7 +77,7 @@ data "aws_iam_policy_document" "job" {
       "${local.rds_arn}:cluster:${local.name_prefix}-*",
       "${local.rds_arn}:db:${local.name_prefix}-*",
       "${local.rds_arn}:subgrp:quiver-prod-aurora",
-      "${local.rds_arn}:pg:quiver-prod-*",
+      "${local.rds_arn}:pg:${local.name_prefix}-*",
     ]
 
     condition {
@@ -81,8 +87,31 @@ data "aws_iam_policy_document" "job" {
     }
   }
 
+  # Dest clones only. The nested AddTagsToResource check inside
+  # RestoreDBClusterToPointInTime does not send RequestTag or ResourceTag
+  # (the denied events also omitted requestParameters and resources), so
+  # neither condition can match. TagKeys stays limited to the three clone keys.
   statement {
-    sid    = "RdsTagClone"
+    sid    = "RdsTagCloneCreate"
+    effect = "Allow"
+    actions = [
+      "rds:AddTagsToResource",
+    ]
+    resources = [
+      "${local.rds_arn}:cluster:${local.name_prefix}-*",
+      "${local.rds_arn}:db:${local.name_prefix}-*",
+    ]
+
+    condition {
+      test     = "ForAllValues:StringEquals"
+      variable = "aws:TagKeys"
+      values   = ["quiver:sanitize-clone", "quiver:run-id", "quiver:ttl"]
+    }
+  }
+
+  # Renewal may change only quiver:ttl, and only on a clone that already carries the tag.
+  statement {
+    sid    = "RdsRenewTtl"
     effect = "Allow"
     actions = [
       "rds:AddTagsToResource",
@@ -94,8 +123,14 @@ data "aws_iam_policy_document" "job" {
 
     condition {
       test     = "StringEquals"
-      variable = "aws:RequestTag/quiver:sanitize-clone"
+      variable = "aws:ResourceTag/quiver:sanitize-clone"
       values   = ["true"]
+    }
+
+    condition {
+      test     = "ForAllValues:StringEquals"
+      variable = "aws:TagKeys"
+      values   = ["quiver:ttl"]
     }
   }
 
@@ -206,6 +241,37 @@ data "aws_iam_policy_document" "job" {
     }
   }
 
+  # R8.7: DescribeTaskDefinition has no resource type that names one family.
+  statement {
+    sid       = "DescribeSanitizeTaskDefinition"
+    effect    = "Allow"
+    actions   = ["ecs:DescribeTaskDefinition"]
+    resources = ["*"]
+  }
+
+  statement {
+    sid       = "DescribeSanitizeImages"
+    effect    = "Allow"
+    actions   = ["ecr:DescribeImages"]
+    resources = [local.sanitize_repository_arn]
+  }
+
+  statement {
+    sid       = "ReadDeployedRelease"
+    effect    = "Allow"
+    actions   = ["ssm:GetParameter"]
+    resources = [local.deployed_release_parameter_arn]
+  }
+
+  # ListTagsForResource does not send ecs:cluster, so a condition on that
+  # key never matches. The task ARN pattern is the scope. Do not widen it.
+  statement {
+    sid       = "ListOwnTaskTags"
+    effect    = "Allow"
+    actions   = ["ecs:ListTagsForResource"]
+    resources = ["arn:aws:ecs:${local.aws_region}:${local.hipaa_account_id}:task/${local.name_prefix}/*"]
+  }
+
   # The task writes only run records.
   statement {
     sid       = "AuditRunWrite"
@@ -250,6 +316,8 @@ data "aws_iam_policy_document" "job" {
     resources = [
       "${local.rds_arn}:cluster:quiver-prod-*",
       "${local.rds_arn}:db:quiver-prod-*",
+      "${local.rds_arn}:cluster-pg:quiver-prod-*",
+      "${local.rds_arn}:pg:quiver-prod-*",
       "${local.rds_arn}:cluster:quiver-test-*",
       "${local.rds_arn}:db:quiver-test-*",
     ]
@@ -277,7 +345,17 @@ data "aws_iam_policy_document" "job" {
       "arn:aws:ecs:${local.aws_region}:${local.hipaa_account_id}:task-definition/${local.name_prefix}:*",
       "arn:aws:iam::${local.hipaa_account_id}:role/${local.name_prefix}-task",
       "arn:aws:iam::${local.hipaa_account_id}:role/${local.name_prefix}-execution",
+      "arn:aws:ecs:${local.aws_region}:${local.hipaa_account_id}:task-definition/${local.name_prefix}-reaper",
+      "arn:aws:ecs:${local.aws_region}:${local.hipaa_account_id}:task-definition/${local.name_prefix}-reaper:*",
+      "arn:aws:iam::${local.hipaa_account_id}:role/${local.name_prefix}-reaper-task",
     ]
+  }
+
+  statement {
+    sid       = "DenyEcsTagChange"
+    effect    = "Deny"
+    actions   = ["ecs:TagResource", "ecs:UntagResource"]
+    resources = ["arn:aws:ecs:${local.aws_region}:${local.hipaa_account_id}:task/${local.name_prefix}/*"]
   }
 }
 

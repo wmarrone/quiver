@@ -18,6 +18,7 @@ import { WATERMARK_SQL, createWatermark } from '../sql/watermark.js'
 import { applyJsonWrites } from '../transform/applyJsonWrites.js'
 import { loadZip3Population } from '../transform/zip3Table.js'
 import { coverageGate } from './coverageGate.js'
+import { loadLocalDocuments, sanitizePackageRoot } from '../pin/imageSchema.js'
 import { loadLiveSchema, type SqlConn as CoverageConn } from './liveSchema.js'
 
 const NO_ID_TABLES = [
@@ -111,7 +112,8 @@ async function gateAndPack(): Promise<void> {
     const schema = await loadLiveSchema(opened.coverage)
     const loaded = loadMap(mapPath)
     expect(schema.columns.some((column) => column.table.startsWith('_sanitize_'))).toBe(true)
-    coverageGate(schema, loaded.map.entries, loaded.map.safe_table_waivers ?? [])
+    const columns = loadLocalDocuments(sanitizePackageRoot()).columns
+    coverageGate(schema, loaded.map.entries, loaded.map.safe_table_waivers ?? [], columns)
     await writePack(opened.app, required('SANITIZE_PACK_OUT'))
   } finally {
     await opened.close()
@@ -191,14 +193,15 @@ async function negativeGate(): Promise<void> {
     const loaded = loadMap(mapPath)
     const entries = loaded.map.entries
     const waivers = loaded.map.safe_table_waivers ?? []
-    expect(() => coverageGate(schema, withoutDefinition(entries), waivers)).not.toThrow()
+    const columns = loadLocalDocuments(sanitizePackageRoot()).columns
+    expect(() => coverageGate(schema, withoutDefinition(entries), waivers, columns)).not.toThrow()
     const withoutGiven = entries.filter(
       (entry) => !(entry.table === 'cdr_patient' && entry.column === 'given_name'),
     )
-    expect(() => coverageGate(schema, withoutGiven, waivers)).toThrow(
+    expect(() => coverageGate(schema, withoutGiven, waivers, columns)).toThrow(
       'unmapped column cdr_patient.given_name',
     )
-    expect(() => coverageGate(schema, withoutOrgDomain(entries), waivers)).toThrow(
+    expect(() => coverageGate(schema, withoutOrgDomain(entries), waivers, columns)).toThrow(
       'surrogate_int missing remap_domain scheduled_work_item.org_id',
     )
   } finally {

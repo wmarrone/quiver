@@ -127,6 +127,8 @@ describe('log redaction (QVR-19-AC45)', () => {
       '20261031-abcd1234',
       'expert-determination.yaml',
       'yyyy-mm-dd',
+      'schema_mismatch',
+      'safe_column_unknown',
     ]) {
       expect(operationalDetail(token)).toBe(token)
     }
@@ -134,6 +136,11 @@ describe('log redaction (QVR-19-AC45)', () => {
       operationalDetail('mysqldump --version must contain 8.0. (saw mysqldump  Ver 8.4.1 for mac)'),
     ).toBe('mysqldump --version must contain 8.0.')
     expect(operationalDetail('unmapped json path cdr_patient_measure.data.Jordan')).toBeUndefined()
+    expect(operationalDetail('patient.date_of_birth count=3')).toBe('patient.date_of_birth count=3')
+    expect(operationalDetail('Jane Doe count=3')).toBeUndefined()
+    expect(operationalDetail('bad value addendum is not pinned')).toBe(
+      'bad value addendum is not pinned',
+    )
     expect(operationalDetail('bad Jordan Hale')).toBeUndefined()
     expect(operationalDetail('missing jane-doe')).toBeUndefined()
 

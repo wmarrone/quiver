@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto'
+import { requireClassB } from '../badValues/classB.js'
 import { readFileSync } from 'node:fs'
 import { parse } from 'yaml'
 import { assertTableClasses, expandSafeEntries } from './expandSafe.js'
@@ -148,6 +149,7 @@ export function assertDetermined(
     (row) => row.map_version === mapVersion && row.map_sha256 === mapSha256,
   )
   if (!match) {
+    requireClassB('map_determination_mismatch')
     const expected = file.determinations.map((row) => row.map_sha256).join(', ')
     throw new Error(
       `map_sha256 ${mapSha256} for map_version ${mapVersion} has no determination entry (file has ${expected})`,

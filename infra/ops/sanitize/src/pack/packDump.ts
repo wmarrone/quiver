@@ -19,7 +19,10 @@ import {
 import { assertExpertGate } from './expertGate.js'
 import { definerStrip } from './definerStrip.js'
 import { mysqlDefaultsFile } from '../mysqlDefaults.js'
+import { reportFrame } from './packArchive.js'
 import { s3PackKey, type PackSuffix } from './packNames.js'
+import type { EdgeCaseColumn, QuarantineHash } from '../badValues/ledger.js'
+import { edgeCaseReport } from '../badValues/ledger.js'
 import { startUpload, uploadStream, type ObjectTag, type StartedUpload } from './uploadStream.js'
 
 const STDERR_CAP = 4096
@@ -43,6 +46,8 @@ export interface PackManifest {
   source: PackSource
   sha256: string
   orphans?: OrphanTally[]
+  edge_cases: ReturnType<typeof edgeCaseReport>['columns']
+  quarantine_hashes: QuarantineHash[]
 }
 
 export type PackCloneKind = 'clone' | 'none'
@@ -78,6 +83,8 @@ export interface PackInput {
   putBody?: (key: string, body: Readable) => Promise<void>
   /** Object or file name for each of the two outputs. Defaults to `packs/<runId>.<suffix>`. */
   keyFor?: (suffix: PackSuffix) => string
+  edgeCases?: EdgeCaseColumn[]
+  quarantineHashes?: QuarantineHash[]
   orphans?: OrphanTally[]
 }
 
@@ -197,6 +204,8 @@ async function writeDumps(
   deleted: readonly string[],
   sources: Readable[],
 ): Promise<void> {
+  const report = edgeCaseReport(input.edgeCases ?? [])
+  gzip.write(reportFrame(JSON.stringify(report)))
   const spawn = input.spawnDump ?? spawnMysqldump
   const pass1 = dumpArgs(input.mysql, pass1Args(input.mysql.database, ignored), defaultsPath)
   const pass2 = dumpArgs(input.mysql, pass2Args(input.mysql.database, deleted), defaultsPath)
@@ -230,6 +239,8 @@ function buildManifest(input: PackInput, sha256: string): PackManifest {
     smoke: 'pass',
     source: input.source,
     sha256,
+    edge_cases: edgeCaseReport(input.edgeCases ?? []).columns,
+    quarantine_hashes: input.quarantineHashes ?? [],
     ...(orphans.length === 0 ? {} : { orphans }),
   }
 }

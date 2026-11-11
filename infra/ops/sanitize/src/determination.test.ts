@@ -20,20 +20,27 @@ const manifestKeys = [
   'smoke',
   'source',
   'sha256',
+  'edge_cases',
+  'quarantine_hashes',
 ] as const
 
 describe('determination', () => {
-  it('binds map_version 6 to the file hash and rejects a one-digit mismatch (QVR-20-AC1)', () => {
+  it('binds map_version 8 to the file hash and rejects a one-digit mismatch (QVR-20-AC1)', () => {
     const loaded = loadMap(mapPath)
-    expect(loaded.map.map_version).toBe(6)
-    expect(() =>
-      assertDetermined(loaded.mapSha256, 6, determinationPath, 'prod-clone'),
-    ).not.toThrow()
-    const signed = loadDetermination(determinationPath).determinations.find(
-      (row) => row.map_version === 5,
+    expect(loaded.map.map_version).toBe(8)
+    const determinations = loadDetermination(determinationPath).determinations
+    const signedFive = determinations.find((row) => row.map_version === 5)
+    expect(signedFive?.determiner).toBe('Mark')
+    assertDetermined(signedFive?.map_sha256 ?? '', 5, determinationPath)
+    const signedSix = determinations.find((row) => row.map_version === 6)
+    expect(signedSix?.determiner).toBe('Mark')
+    expect(signedSix?.map_sha256).toBe(
+      '51a8029df03b13cc990b3c320cd567be37659bd9118af88223e408f3eb2d5f79',
     )
-    expect(signed?.determiner).toBe('Mark')
-    assertDetermined(signed?.map_sha256 ?? '', 5, determinationPath)
+    assertDetermined(signedSix?.map_sha256 ?? '', 6, determinationPath)
+    expect(() =>
+      assertDetermined(loaded.mapSha256, 8, determinationPath, 'prod-clone'),
+    ).not.toThrow()
     expect(readFileSync(determinationPath, 'utf8')).toContain('map_version: 5')
     expect(() =>
       assertDetermined(`${loaded.mapSha256.slice(0, 63)}0`, 5, determinationPath),
@@ -98,7 +105,7 @@ describe('determination', () => {
   })
 
   it('locks the ten manifest keys (QVR-20-AC11)', () => {
-    expect(manifestKeys).toHaveLength(10)
+    expect(manifestKeys).toHaveLength(12)
     const file = loadDetermination(determinationPath)
     expect(file.determinations[0]?.map_sha256).toMatch(/^[0-9a-f]{64}$/)
   })

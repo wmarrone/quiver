@@ -70,6 +70,11 @@ vi.mock('../local/transformLocal.js', async (original) => {
         mapPath: paths.mapPath,
         determinationPath: paths.determinationPath,
         populations: { '000': 100 },
+        documents: {
+          migrations: { head: '1700000000000', names: ['Fixture1700000000000'] },
+          columns: { tables: {} },
+          commit: null,
+        },
         spawnDump: () => Readable.from(['CREATE TABLE t (id INT);\n']),
       } as never)
     },
@@ -120,6 +125,19 @@ describe('sanitized-data-operations runbook (QVR-121 D)', () => {
     }
     expect(lines.filter((line) => line.startsWith('quiver-sanitize'))).toEqual([])
     expect(lines).toContain('pnpm --filter @quiver/sanitize build')
+    for (const heading of [
+      '### Image build',
+      '### Operator trust',
+      '### Staged start',
+      '### Image tags',
+    ]) {
+      expect(runbook, heading).toContain(heading)
+    }
+    expect(runbook).toContain('linux/amd64')
+    expect(runbook).toContain('operator_trust_role_arns')
+    expect(runbook).not.toContain('reaper_schedule_state')
+    expect(runbook).toContain('tf:sync-sanitize-digest')
+    expect(runbook).toContain('immutable')
   })
 
   it('runs the integration suite with a file filter and no -- separator', () => {

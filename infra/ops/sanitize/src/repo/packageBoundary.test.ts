@@ -65,6 +65,47 @@ function hasRef(name: string): boolean {
   }
 }
 
+/**
+ * Route registrations whose path is the first argument of `r` or `router`.
+ * A path on the next line counts. Another receiver, or a path after a
+ * middleware argument, is outside this scanner.
+ */
+export function routeKeys(source: string): Set<string> {
+  const keys = new Set<string>()
+  const pattern = /\b(?:r|router)\.(get|post|put|patch|delete|all)\(\s*['"`]([^'"`]+)['"`]/g
+  for (const match of source.matchAll(pattern)) {
+    keys.add(`${match[1]} ${match[2]}`)
+  }
+  return keys
+}
+
+const SANITIZER_COUPLING =
+  /infra\/ops\/sanitize|from ['"]@quiver\/sanitize(?:\/[^'"]*)?['"]|from ['"][^'"]*sanitize\/src/
+
+/** A route file that imports the sanitizer package. An application route does not. */
+export function couplesSanitizer(source: string): boolean {
+  return SANITIZER_COUPLING.test(source)
+}
+
+export function addedRouteKeys(before: string, after: string): string[] {
+  const previous = routeKeys(before)
+  const added: string[] = []
+  for (const key of routeKeys(after)) {
+    if (!previous.has(key)) added.push(key)
+  }
+  return added
+}
+
+/**
+ * Application routes this branch may add. Anything else fails the master comparison.
+ * Drop a route from this set once it is on master.
+ */
+const APPROVED_APPLICATION_ROUTES = new Set<string>()
+
+export function unapprovedApplicationRoutes(added: readonly string[]): string[] {
+  return added.filter((key) => !APPROVED_APPLICATION_ROUTES.has(key))
+}
+
 function baseRef(): string {
   for (const name of ['origin/master', 'master']) {
     if (hasRef(name)) return name
@@ -104,16 +145,105 @@ describe('package boundary (QVR-19-AC10, QVR-19-AC21, QVR-20-AC16)', () => {
     }
   })
 
-  it('adds no route under apps/api/src/routes', () => {
+  it('treats a guard edit as the same route and a new path as an added route', () => {
+    const before = "r.get('/portfolio/worklist', portfolio, phi, c.getWorklist)\n"
+    const edited = "r.get('/portfolio/worklist', portfolio, c.getWorklist)\n"
+    expect(addedRouteKeys(before, edited)).toEqual([])
+    const multiline = `${edited}r.post(\n  '/portfolio/worklist/export',\n  portfolio,\n  c.export,\n)\n`
+    expect(addedRouteKeys(before, multiline)).toEqual(['post /portfolio/worklist/export'])
+  })
+
+  it('allows an application route and rejects a sanitizer-coupled route', () => {
+    const application = "r.get('/kpi-history', historyGuard, history.getHistory)\n"
+    expect(couplesSanitizer(application)).toBe(false)
+    expect(addedRouteKeys('', application)).toEqual(['get /kpi-history'])
+    const coupled =
+      "import { run } from '../../../infra/ops/sanitize/src/cli.js'\n" +
+      "r.get('/internal/sanitize', run)\n"
+    expect(couplesSanitizer(coupled)).toBe(true)
+    expect(addedRouteKeys('', coupled)).toEqual(['get /internal/sanitize'])
+    const existing =
+      "import { loadMap } from '@quiver/sanitize/map'\nr.get('/kpi-history', historyGuard, history.getHistory)\n"
+    expect(addedRouteKeys(application, existing)).toEqual([])
+    expect(couplesSanitizer(existing)).toBe(true)
+    expect(routeFileImportsSanitizer(application, existing)).toBe(true)
+    expect(routeFileImportsSanitizer(application, application)).toBe(false)
+  })
+
+  it('rejects a route that is not on the approved inventory', () => {
+    expect(unapprovedApplicationRoutes([])).toEqual([])
+    expect(
+      unapprovedApplicationRoutes(['apps/api/src/routes/extra.ts post /internal/export']),
+    ).toEqual(['apps/api/src/routes/extra.ts post /internal/export'])
+  })
+
+  it('compares new routes to master and rejects sanitizer coupling', () => {
     const base = baseRef()
-    const diff = gitText(['diff', '--name-only', base, '--', 'apps/api/src/routes'])
     const untracked = gitText([
       'ls-files',
       '--others',
       '--exclude-standard',
       '--',
       'apps/api/src/routes',
+      'infra/ops/sanitize/src',
     ])
-    expect(`${diff}${untracked}`.trim()).toBe('')
+      .trim()
+      .split('\n')
+      .filter(
+        (name) =>
+          name.endsWith('.ts') && !name.endsWith('.test.ts') && !name.includes('/__tests__/'),
+      )
+    expect(untracked).toEqual([])
+    expect(coupledRouteFiles(base, 'apps/api/src/routes')).toEqual([])
+    expect(routeRegistrationsAdded(base, 'infra/ops/sanitize/src')).toEqual([])
+    const added = routeRegistrationsAdded(base, 'apps/api/src/routes').sort()
+    expect(added).toEqual([...APPROVED_APPLICATION_ROUTES].sort())
+    expect(unapprovedApplicationRoutes(added)).toEqual([])
   })
 })
+
+function changedSources(base: string, root: string): string[] {
+  return gitText(['diff', '--name-only', base, '--', root])
+    .trim()
+    .split('\n')
+    .filter(
+      (name) => name.endsWith('.ts') && !name.endsWith('.test.ts') && !name.includes('/__tests__/'),
+    )
+}
+
+function fileAt(base: string, name: string): string {
+  try {
+    return gitText(['show', `${base}:${name}`])
+  } catch {
+    return ''
+  }
+}
+
+/** A changed route file that imports the sanitizer, including one that adds no route. */
+export function routeFileImportsSanitizer(before: string, after: string): boolean {
+  if (!couplesSanitizer(after)) return false
+  return (
+    couplesSanitizer(before) ||
+    routeKeys(after).size > 0 ||
+    addedRouteKeys(before, after).length > 0
+  )
+}
+
+function coupledRouteFiles(base: string, root: string): string[] {
+  const coupled: string[] = []
+  for (const name of changedSources(base, root)) {
+    const before = fileAt(base, name)
+    const after = readFileSync(join(repoRoot, name), 'utf8')
+    if (routeFileImportsSanitizer(before, after)) coupled.push(name)
+  }
+  return coupled
+}
+
+function routeRegistrationsAdded(base: string, root: string): string[] {
+  const added: string[] = []
+  for (const name of changedSources(base, root)) {
+    const after = readFileSync(join(repoRoot, name), 'utf8')
+    for (const key of addedRouteKeys(fileAt(base, name), after)) added.push(`${name} ${key}`)
+  }
+  return added
+}
