@@ -25,7 +25,7 @@ describe('preflight (QVR-20-AC21)', () => {
     expect(() => assertRunId('not-a-run')).toThrow(/run id/)
   })
 
-  it('accepts mysqldump 8.0.39 and a signed determination', async () => {
+  it('accepts mysqldump 8.0.39 and refuses an unsigned prod-clone determination', async () => {
     const map = loadMap(mapPath)
     const loaded = await preflight({
       runId,
@@ -53,7 +53,7 @@ describe('preflight (QVR-20-AC21)', () => {
         determinationPath,
         mysqldumpVersion: async () => 'mysqldump  Ver 8.0.39 for Linux',
       }),
-    ).resolves.toMatchObject({ mapSha256: map.mapSha256 })
+    ).rejects.toThrow(/not signed/)
   })
 
   it('throws when the map sha has no determination entry', async () => {
