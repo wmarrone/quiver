@@ -152,7 +152,7 @@ describeDb('integration: concession mapping rebuild and reconcile', () => {
     expect(fresh.adjustments?.revenue?.[0]).not.toMatchObject({
       nullReason: 'concession_mapping_recompute_pending',
     })
-    expect(fresh.scope.values['vcp.revenue-cents']?.[0]?.value).toEqual(expect.any(Number))
+    expect(fresh.scope.values['vcp.revenue-cents']?.[0]?.value).toBe(0)
   })
 
   it('logs an incomplete rebuild as failed and leaves the marker dirty', async () => {

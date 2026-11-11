@@ -55,4 +55,21 @@ describe('services/metrics boundary', () => {
     }
     expect(hits).toEqual([])
   })
+
+  it('names adjustment_type only in the netting helper, plus the Other-count allowlist', () => {
+    const root = join(__dirname, '../../')
+    const allow = new Set(['metrics/priceConcessions.ts'])
+    const hits: string[] = []
+    for (const file of [
+      ...filesUnder(join(__dirname, '..')),
+      ...filesUnder(vcpDir),
+      ...filesUnder(kpiHistoryDir),
+    ]) {
+      const rel = relative(root, file)
+      if (allow.has(rel)) continue
+      const text = readFileSync(file, 'utf8')
+      if (/\badjustment_type\b/.test(text)) hits.push(rel)
+    }
+    expect(hits).toEqual([])
+  })
 })

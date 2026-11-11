@@ -92,7 +92,7 @@ export class CdrAdjustmentTypeMappingService {
     em: EntityManager,
     orgId: number,
     body: { adjustmentType: string; role: AdjustmentTypeRole },
-  ): Promise<MappingWriteResult | 'outside'> {
+  ): Promise<MappingWriteResult | 'outside' | 'unchanged'> {
     const matched = (await em.query(
       `SELECT ${TYPE_EXPR} AS adjustmentType ${POPULATION_FROM} AND adj.adjustment_type = ? LIMIT 1`,
       [orgId, body.adjustmentType],
@@ -107,6 +107,7 @@ export class CdrAdjustmentTypeMappingService {
       .andWhere('mapping.adjustment_type = :adjustmentType', { adjustmentType: grouped })
       .getOne()
     if (existing != null) {
+      if (existing.role === body.role) return 'unchanged'
       const oldRole = isStoredRole(existing.role) ? existing.role : null
       existing.adjustmentType = grouped
       existing.role = body.role

@@ -18,6 +18,7 @@ import {
   type DeliveryFixture,
 } from './deliveryFixture'
 
+const AUG_15 = new Date('2026-08-15T15:00:00.000Z')
 const SEP_15 = new Date('2026-09-15T15:00:00.000Z')
 const SEP_20 = new Date('2026-09-20T15:00:00.000Z')
 
@@ -231,6 +232,12 @@ describeDb('QVR-117 adjustment type netting', () => {
       window: septemberWindow(),
     })
     expect(shares.reduce((sum, row) => sum + row.shareSum, 0)).toBe(0)
+    expect(shares.reduce((sum, row) => sum + row.buckets.write_off, 0)).toBe(0)
+    const revenue = await queryRevenueByLocationMonthly(AppDataSource, {
+      orgIds: [fx.org.id],
+      window: septemberWindow(),
+    })
+    expect(revenue.rows.reduce((sum, row) => sum + row.buckets.write_off, 0)).toBe(8_500)
     const fees = await queryTpaEconomicsByLocation(AppDataSource, {
       orgIds: [fx.org.id],
       window: septemberWindow(),
@@ -257,5 +264,140 @@ describeDb('QVR-117 adjustment type netting', () => {
     const net = revenue.rows.reduce((sum, row) => sum + row.revenueCents, 0)
     expect(net).toBe(1_200)
     expect(revenue.rows.reduce((sum, row) => sum + row.buckets.other, 0)).toBe(-200)
+  })
+
+  it('AC-3: ATP and fee buckets equal the signed cents those figures net', async () => {
+    const fx = await seedDeliveryPractice('bucket-identity')
+    await mapType(fx, 'SAMPLE_ADJ_TYPE_A', 'price_concession')
+    await seedFeeRole(fx, 'TPA fit', 'tpa_fitting_fee')
+    const sale = await seedInvoice(fx, {
+      issuedAt: SEP_15,
+      lines: [
+        { typeCode: 'HAID', cents: 10_000, quantity: 1, deliveredAt: SEP_15 },
+        { typeCode: 'FEE', cents: 500, description: 'TPA fit', deliveredAt: SEP_15 },
+      ],
+    })
+    await seedAdjustment(fx, {
+      invoiceId: sale.invoiceId,
+      lineItemId: sale.lineIds[0],
+      adjustedAt: SEP_20,
+      cents: -100,
+      adjustmentType: 'SAMPLE_ADJ_TYPE_A',
+    })
+    await seedAdjustment(fx, {
+      invoiceId: sale.invoiceId,
+      lineItemId: sale.lineIds[1],
+      adjustedAt: SEP_20,
+      cents: -40,
+      adjustmentType: 'SAMPLE_ADJ_TYPE_UNMAPPED',
+    })
+    const shares = await queryAtpSharesByLocation(AppDataSource, {
+      orgIds: [fx.org.id],
+      window: septemberWindow(),
+    })
+    const atpConcession = shares.reduce((sum, row) => sum + row.buckets.price_concession, 0)
+    const atpOther = shares.reduce((sum, row) => sum + row.buckets.other, 0)
+    expect(atpConcession).toBe(-100)
+    expect(atpOther).toBe(-40)
+    expect(shares.reduce((sum, row) => sum + row.weightedCents, 0)).toBe(
+      10_500 + atpConcession + atpOther,
+    )
+    const fees = await queryTpaEconomicsByLocation(AppDataSource, {
+      orgIds: [fx.org.id],
+      window: septemberWindow(),
+    })
+    expect(fees.reduce((sum, row) => sum + row.fitBuckets.other, 0)).toBe(-40)
+    expect(fees.reduce((sum, row) => sum + row.fitCents, 0)).toBe(460)
+  })
+
+  it('AC-3: an adjustment posted outside the window stays out of that month', async () => {
+    const fx = await seedDeliveryPractice('outside-window')
+    const sale = await seedInvoice(fx, {
+      issuedAt: SEP_15,
+      lines: [{ typeCode: 'HAID', cents: 4_000, quantity: 1, deliveredAt: SEP_15 }],
+    })
+    await seedAdjustment(fx, {
+      invoiceId: sale.invoiceId,
+      adjustedAt: AUG_15,
+      cents: -125,
+      adjustmentType: 'SAMPLE_ADJ_TYPE_A',
+    })
+    const revenue = await queryRevenueByLocationMonthly(AppDataSource, {
+      orgIds: [fx.org.id],
+      window: septemberWindow(),
+    })
+    const september = revenue.rows.filter((row) => row.month === 9)
+    expect(september.reduce((sum, row) => sum + row.revenueCents, 0)).toBe(4_000)
+    expect(september.reduce((sum, row) => sum + row.buckets.other, 0)).toBe(0)
+  })
+
+  it('AC-3: a no-line fee adjustment is bucketed, and a deactivated line still nets revenue', async () => {
+    const fx = await seedDeliveryPractice('deactivated-line')
+    await seedFeeRole(fx, 'TPA fit', 'tpa_fitting_fee')
+    const sale = await seedInvoice(fx, {
+      issuedAt: SEP_15,
+      lines: [
+        { typeCode: 'HAID', cents: 2_000, quantity: 1, deliveredAt: SEP_15, deactivated: true },
+        { typeCode: 'HAID', cents: 8_000, quantity: 1, deliveredAt: SEP_15 },
+        { typeCode: 'FEE', cents: 500, description: 'TPA fit', deliveredAt: SEP_15 },
+      ],
+    })
+    await seedAdjustment(fx, {
+      invoiceId: sale.invoiceId,
+      lineItemId: sale.lineIds[0],
+      adjustedAt: SEP_20,
+      cents: -100,
+      adjustmentType: 'SAMPLE_ADJ_TYPE_A',
+    })
+    await seedAdjustment(fx, {
+      invoiceId: sale.invoiceId,
+      lineItemId: null,
+      adjustedAt: SEP_20,
+      cents: -30,
+      adjustmentType: 'SAMPLE_ADJ_TYPE_UNMAPPED',
+    })
+    const revenue = await queryRevenueByLocationMonthly(AppDataSource, {
+      orgIds: [fx.org.id],
+      window: septemberWindow(),
+    })
+    expect(revenue.rows.reduce((sum, row) => sum + row.buckets.other, 0)).toBe(130)
+    const shares = await queryAtpSharesByLocation(AppDataSource, {
+      orgIds: [fx.org.id],
+      window: septemberWindow(),
+    })
+    expect(shares.reduce((sum, row) => sum + row.buckets.other, 0)).toBe(-130)
+    const fees = await queryTpaEconomicsByLocation(AppDataSource, {
+      orgIds: [fx.org.id],
+      window: septemberWindow(),
+    })
+    expect(fees.reduce((sum, row) => sum + row.fitCount, 0)).toBe(1)
+    expect(fees.reduce((sum, row) => sum + row.fitBuckets.other, 0)).not.toBe(0)
+  })
+
+  it('AC-4: mapping a type moves its amount out of Other', async () => {
+    const fx = await seedDeliveryPractice('map-moves')
+    const sale = await seedInvoice(fx, {
+      issuedAt: SEP_15,
+      lines: [{ typeCode: 'HAID', cents: 3_000, quantity: 1, deliveredAt: SEP_15 }],
+    })
+    await seedAdjustment(fx, {
+      invoiceId: sale.invoiceId,
+      adjustedAt: SEP_20,
+      cents: -80,
+      adjustmentType: 'SAMPLE_ADJ_TYPE_A',
+    })
+    const before = await queryRevenueByLocationMonthly(AppDataSource, {
+      orgIds: [fx.org.id],
+      window: septemberWindow(),
+    })
+    expect(before.rows.reduce((sum, row) => sum + row.buckets.other, 0)).toBe(80)
+    expect(before.rows.reduce((sum, row) => sum + row.buckets.price_concession, 0)).toBe(0)
+    await mapType(fx, 'SAMPLE_ADJ_TYPE_A', 'price_concession')
+    const after = await queryRevenueByLocationMonthly(AppDataSource, {
+      orgIds: [fx.org.id],
+      window: septemberWindow(),
+    })
+    expect(after.rows.reduce((sum, row) => sum + row.buckets.other, 0)).toBe(0)
+    expect(after.rows.reduce((sum, row) => sum + row.buckets.price_concession, 0)).toBe(80)
   })
 })

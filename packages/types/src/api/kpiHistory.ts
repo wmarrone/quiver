@@ -70,7 +70,7 @@ export const adjustmentBreakdownCell = z.union([
   adjustmentBucketAmounts,
   z.strictObject({
     value: z.null(),
-    nullReason: z.literal('concession_mapping_recompute_pending'),
+    nullReason: z.enum(['concession_mapping_recompute_pending', 'no_data']),
   }),
 ])
 

@@ -243,6 +243,11 @@ const PENDING_BREAKDOWN = {
   nullReason: 'concession_mapping_recompute_pending' as const,
 }
 
+const EMPTY_BREAKDOWN = {
+  value: null,
+  nullReason: 'no_data' as const,
+}
+
 type BreakdownFigure = 'revenue' | 'atp' | 'atpPrivate' | 'tpaFit' | 'tpaAddl'
 
 function bucketsFromPrimitives(
@@ -264,8 +269,8 @@ function breakdownCell(
   rows: readonly RptOrgLocationMonthlyKpiSnapshot[],
   revisions: ReadonlyMap<number, number>,
   figure: BreakdownFigure,
-): AdjustmentBuckets | typeof PENDING_BREAKDOWN {
-  if (rows.length === 0) return emptyAdjustmentBuckets()
+): AdjustmentBuckets | typeof PENDING_BREAKDOWN | typeof EMPTY_BREAKDOWN {
+  if (rows.length === 0) return EMPTY_BREAKDOWN
   const stale = rows.some(
     (row) => (row.concessionMappingRevision ?? 0) !== (revisions.get(row.orgId) ?? 0),
   )

@@ -117,12 +117,27 @@ describe('definition help', () => {
           open
           onOpenChange={() => undefined}
           actuals={
-            { breakdowns: { atp, privateAtp, tpaFit, tpaAddl } } as VcpPlannerActualsResponse
+            {
+              breakdowns: { atp, privateAtp, tpaFit, tpaAddl },
+              revenueMonthlySeries: [
+                {
+                  adjustmentBuckets: {
+                    price_concession: 100,
+                    write_off: 200,
+                    negotiated_rate: 300,
+                    other: 400,
+                  },
+                },
+              ],
+            } as VcpPlannerActualsResponse
           }
         />
       </MemoryRouter>,
     )
     const text = screen.getByText(/Window adjustment buckets/).textContent ?? ''
+    expect(text).toContain(
+      'Revenue $1.00 concession, $2.00 write-off, $3.00 negotiated rate, $4.00 other.',
+    )
     expect(text).toContain(
       'ATP $1.50 concession, $2.50 write-off, $3.50 negotiated rate, $4.50 other.',
     )

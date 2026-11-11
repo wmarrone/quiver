@@ -21,5 +21,14 @@ describe('QVR-117 call-site pins', () => {
       expect(route).not.toContain('adjustment-type-mappings')
     }
     expect(isNonPersistingMutation('/api/cdr/adjustment-type-mappings')).toBe(false)
+    expect(isNonPersistingMutation('/api/cdr/adjustment-type-mappings/abc123slug')).toBe(false)
+    const controller = readFileSync(
+      join(__dirname, '../../../controllers/cdrAdjustmentTypeMappingController.ts'),
+      'utf8',
+    )
+    expect(controller).toContain('assertOperationalWriteAllowed')
+    expect(controller).toContain('requestedByUserId: p.homeUserId')
+    expect(controller).toContain('actingAsUserId: p.actingAsUserId')
+    expect(controller).not.toContain('requestedByUserId: p.userId')
   })
 })

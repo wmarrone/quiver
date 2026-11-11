@@ -208,7 +208,10 @@ export type CdrApi = {
   ): Promise<CdrAppointmentTypeMappingRow>
   listFeeMappings(xOrgContext?: string): Promise<CdrFeeMappingListResponse>
   putFeeMapping(body: PutCdrFeeMappingRequest, xOrgContext?: string): Promise<CdrFeeMappingRow>
-  listAdjustmentTypeMappings(xOrgContext?: string): Promise<CdrAdjustmentTypeMappingListResponse>
+  listAdjustmentTypeMappings(
+    xOrgContext?: string,
+    options?: { includeExamples?: boolean },
+  ): Promise<CdrAdjustmentTypeMappingListResponse>
   putAdjustmentTypeMapping(
     body: PutCdrAdjustmentTypeMappingRequest,
     xOrgContext?: string,
@@ -468,10 +471,11 @@ export function createCdrApi(client: ApiRequester): CdrApi {
         body,
       })
     },
-    listAdjustmentTypeMappings(xOrgContext) {
+    listAdjustmentTypeMappings(xOrgContext, options) {
+      const examples = options?.includeExamples === false ? '?examples=0' : ''
       return client.request<CdrAdjustmentTypeMappingListResponse>(
         'GET',
-        '/api/cdr/adjustment-type-mappings',
+        `/api/cdr/adjustment-type-mappings${examples}`,
         ctx(xOrgContext),
       )
     },

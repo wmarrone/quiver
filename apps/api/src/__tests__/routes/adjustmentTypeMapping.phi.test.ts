@@ -138,6 +138,16 @@ describe('GET /api/cdr/adjustment-type-mappings examples', () => {
     }
   })
 
+  it('skips the description query when the poll asks for no examples', async () => {
+    exampleRows = [{ adjustmentType: 'Staff discount', description: 'Front desk courtesy' }]
+    const { app, log } = appFor(phiCaller)
+    const res = await request(app).get('/api/cdr/adjustment-type-mappings?examples=0')
+    expect(res.status).toBe(200)
+    expect(res.body.rows[0].example).toBeNull()
+    expect(queries.some((sql) => sql.includes('adj.description'))).toBe(false)
+    expect(log).not.toHaveBeenCalled()
+  })
+
   it('writes no sample-read when the population has no example text', async () => {
     exampleRows = []
     const { app, log } = appFor(phiCaller)

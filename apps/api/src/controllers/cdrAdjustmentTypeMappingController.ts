@@ -6,7 +6,10 @@ import { PROBLEM_TYPES, sendInternalProblem, sendProblem } from '../middleware/p
 import { parseBody } from '../util/zodBody'
 import { requireSlugParam } from '../util/resourceSlug'
 import { assertUnrestrictedNonclinical } from '../services/authz/resolveNonclinicalScope'
-import { operationalWriteAllowed } from '../services/authz/investorOriginWrite'
+import {
+  assertOperationalWriteAllowed,
+  operationalWriteAllowed,
+} from '../services/authz/investorOriginWrite'
 import { AuditUnavailableError, requireAuditLog } from '../services/audit/requireAuditLog'
 import {
   buildAuditLogRowFromHttpRequest,
@@ -40,7 +43,7 @@ export function createCdrAdjustmentTypeMappingController(dataSource: DataSource)
       if (!(await assertUnrestrictedNonclinical(p.nonclinicalScope, res, { req, principal: p }))) {
         return
       }
-      const includeExamples = examplesAllowed(req)
+      const includeExamples = examplesAllowed(req) && req.query.examples !== '0'
       try {
         const response = await service.listForOrg(p.effectiveOrgId, { includeExamples })
         if (includeExamples) {
@@ -88,6 +91,7 @@ export function createCdrAdjustmentTypeMappingController(dataSource: DataSource)
       if (!(await assertUnrestrictedNonclinical(p.nonclinicalScope, res, { req, principal: p }))) {
         return
       }
+      if (!assertOperationalWriteAllowed(p, res)) return
       const parsed = parseBody(req.body, putCdrAdjustmentTypeMappingRequestSchema)
       if (!parsed.ok) {
         sendProblem(res, 400, PROBLEM_TYPES.badRequest, 'Invalid request')
@@ -105,6 +109,7 @@ export function createCdrAdjustmentTypeMappingController(dataSource: DataSource)
       if (!(await assertUnrestrictedNonclinical(p.nonclinicalScope, res, { req, principal: p }))) {
         return
       }
+      if (!assertOperationalWriteAllowed(p, res)) return
       const slug = requireSlugParam(req, res, 'Adjustment type mapping')
       if (slug == null) return
       const existing = await service.findForOrg(p.effectiveOrgId, slug)
@@ -114,6 +119,21 @@ export function createCdrAdjustmentTypeMappingController(dataSource: DataSource)
       }
       await writeMapping(req, res, dataSource, service, { slug })
     },
+  }
+}
+
+async function sendMappingList(
+  res: Response,
+  service: ReturnType<typeof createCdrAdjustmentTypeMappingService>,
+  orgId: number,
+): Promise<void> {
+  try {
+    const list = await service.listForOrg(orgId, { includeExamples: false })
+    res.setHeader('Cache-Control', 'private, no-store')
+    res.json(list)
+  } catch {
+    console.error('[adjustment-type-mapping] post_commit_failed')
+    if (!res.headersSent) res.status(200).json({ saved: true })
   }
 }
 
@@ -137,6 +157,9 @@ async function writeMapping(
       }
       if (written === 'outside') {
         return { outside: true as const }
+      }
+      if (written === 'unchanged') {
+        return { unchanged: true as const }
       }
       const action = written.created
         ? CDR_AUDIT_ACTIONS.adjustmentTypeMapping.create
@@ -178,28 +201,34 @@ async function writeMapping(
       sendProblem(res, 400, PROBLEM_TYPES.badRequest, 'Invalid adjustment type')
       return
     }
+    if ('unchanged' in queued && queued.unchanged) {
+      await sendMappingList(res, service, p.effectiveOrgId)
+      return
+    }
     if (!('enqueued' in queued)) return
-    await req.audit?.log(
-      {
-        action: 'scheduled_work.enqueue',
-        resourceType: 'scheduled_work_item',
-        resourceId: p.effectiveOrgId,
-        details: {
-          kind: 'vcp.precompute',
-          slug: queued.enqueued.slug,
-          attempt: queued.enqueued.attempt,
+    try {
+      await req.audit?.log(
+        {
+          action: 'scheduled_work.enqueue',
+          resourceType: 'scheduled_work_item',
+          resourceId: p.effectiveOrgId,
+          details: {
+            kind: 'vcp.precompute',
+            slug: queued.enqueued.slug,
+            attempt: queued.enqueued.attempt,
+          },
         },
-      },
-      p,
-    )
-    await reconcileOrg(dataSource, p.effectiveOrgId, {
-      origin: 'concession-mapping',
-      requestedByUserId: p.homeUserId,
-      actingAsUserId: p.actingAsUserId,
-    })
-    const list = await service.listForOrg(p.effectiveOrgId, { includeExamples: false })
-    res.setHeader('Cache-Control', 'private, no-store')
-    res.json(list)
+        p,
+      )
+      await reconcileOrg(dataSource, p.effectiveOrgId, {
+        origin: 'concession-mapping',
+        requestedByUserId: p.homeUserId,
+        actingAsUserId: p.actingAsUserId,
+      })
+    } catch {
+      console.error('[adjustment-type-mapping] post_commit_failed')
+    }
+    await sendMappingList(res, service, p.effectiveOrgId)
   } catch (err) {
     console.error(
       `[adjustment-type-mapping] ${err instanceof AuditUnavailableError ? 'audit_unavailable' : 'write_failed'}`,

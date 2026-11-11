@@ -1,14 +1,20 @@
 import { useOrgContext } from '@/hooks/useOrgContext'
 import { useApiClient } from '@/providers/ApiClientProvider'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import type { AdjustmentTypeRole } from '@quiver/types'
+import type { AdjustmentTypeRole, CdrAdjustmentTypeMappingListResponse } from '@quiver/types'
 
 export function useCdrAdjustmentTypeMappingsQuery() {
   const client = useApiClient()
+  const qc = useQueryClient()
   const { xOrgContext } = useOrgContext()
+  const queryKey = ['cdr', 'adjustment-type-mappings', xOrgContext ?? null] as const
   return useQuery({
-    queryKey: ['cdr', 'adjustment-type-mappings', xOrgContext ?? null],
-    queryFn: () => client.cdr.listAdjustmentTypeMappings(xOrgContext),
+    queryKey,
+    queryFn: () => {
+      const cached = qc.getQueryData<CdrAdjustmentTypeMappingListResponse>(queryKey)
+      const polling = cached != null && cached.currentRevision !== cached.recomputedRevision
+      return client.cdr.listAdjustmentTypeMappings(xOrgContext, { includeExamples: !polling })
+    },
     refetchInterval: (query) => {
       const data = query.state.data
       if (data == null || data.currentRevision === data.recomputedRevision) return false
