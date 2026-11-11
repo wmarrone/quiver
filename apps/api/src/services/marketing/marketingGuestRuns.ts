@@ -1,4 +1,5 @@
 import { In, IsNull, type DataSource } from 'typeorm'
+import type { MarketingGuestRunsResponse } from '@quiver/types'
 import { MarketingSupportListDownloadGrant } from '../../entities/MarketingSupportListDownloadGrant'
 import { MarketingSupportListGuestDownload } from '../../entities/MarketingSupportListGuestDownload'
 import { MarketingSupportListGuestDownloadRun } from '../../entities/MarketingSupportListGuestDownloadRun'
@@ -10,17 +11,6 @@ import {
   MarketingHandoffError,
 } from './marketingHandoff.js'
 import { orderGuestRunsByNewest } from './marketingGuestRunOrder.js'
-
-export type MarketingGuestRunsBody = {
-  runs: Array<{
-    runSlug: string
-    evaluationAt: string
-    snapshotLiveCount: number
-    downloadedByYou: boolean
-  }>
-  earlierItems: { snapshotLiveCount: number; downloadedByYou: boolean } | null
-  lastDownloadedAt: string | null
-}
 
 type RecipientHistory = {
   lastDownloadedAt: Date | null
@@ -36,7 +26,7 @@ export async function readMarketingGuestRuns(
   dataSource: DataSource,
   grantId: number,
   sessionGrantSlug: string,
-): Promise<MarketingGuestRunsBody> {
+): Promise<MarketingGuestRunsResponse> {
   const grant = await dataSource.getRepository(MarketingSupportListDownloadGrant).findOne({
     where: { id: grantId },
   })
@@ -132,7 +122,7 @@ function toRunsBody(
   runs: MarketingSupportListRun[],
   grouped: { counts: Map<number, number>; earlier: number },
   history: RecipientHistory,
-): MarketingGuestRunsBody {
+): MarketingGuestRunsResponse {
   return {
     runs: runs.map((run) => ({
       runSlug: run.slug,

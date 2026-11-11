@@ -3,6 +3,8 @@ import {
   marketingGuestRunsResponseSchema,
   marketingGuestStartResponseSchema,
   type GuestClaimRequest,
+  type MarketingGuestDownloadSelection,
+  type MarketingGuestRunsResponse,
   type GuestClaimResponse,
   type GuestItemDetailResponse,
   type GuestPacketResponse,
@@ -37,19 +39,10 @@ export type MarketingGuestApi = {
     attemptId: string
     code: string
   }): Promise<{ verified: boolean }>
-  listRuns(grantSlug: string): Promise<{
-    runs: Array<{
-      runSlug: string
-      evaluationAt: string
-      snapshotLiveCount: number
-      downloadedByYou: boolean
-    }>
-    earlierItems: { snapshotLiveCount: number; downloadedByYou: boolean } | null
-    lastDownloadedAt: string | null
-  }>
+  listRuns(grantSlug: string): Promise<MarketingGuestRunsResponse>
   downloadCsv(
     grantSlug: string,
-    selection?: { runSlugs: string[]; earlierItems: boolean },
+    selection?: MarketingGuestDownloadSelection,
   ): Promise<{ filename: string; csv: string }>
 }
 

@@ -9,6 +9,7 @@ import {
   generateSlug,
   isMarketingSupportListColumnKey,
   listFilename,
+  type MarketingGuestDownloadSelection,
   type MarketingSupportListColumnKey,
 } from '@quiver/types'
 import { AuditLog } from '../../entities/AuditLog'
@@ -32,10 +33,8 @@ import { orderGuestRunsByNewest } from './marketingGuestRunOrder.js'
 
 export type GuestDownloadMode = 'full' | 'runs'
 
-export type GuestDownloadSelection = {
+export type GuestDownloadSelection = MarketingGuestDownloadSelection & {
   mode: GuestDownloadMode
-  runSlugs: string[]
-  earlierItems: boolean
 }
 
 export type GuestDownloadAuditFacts = {
@@ -50,9 +49,9 @@ export type GuestDownloadAuditFacts = {
 }
 
 export type GuestDownloadRequest = {
-  sessionGrantSlug?: string
+  sessionGrantSlug: string
   selection?: GuestDownloadSelection
-  buildAuditRow?: (facts: GuestDownloadAuditFacts) => QueryDeepPartialEntity<AuditLog>
+  buildAuditRow: (facts: GuestDownloadAuditFacts) => QueryDeepPartialEntity<AuditLog>
 }
 
 export type GuestCsvFile = {
@@ -83,7 +82,7 @@ export async function downloadMarketingGuestCsv(
   dataSource: DataSource,
   grantId: number,
   now: Date,
-  request: GuestDownloadRequest = {},
+  request: GuestDownloadRequest,
 ): Promise<GuestCsvFile> {
   const grant = await dataSource.getRepository(MarketingSupportListDownloadGrant).findOne({
     where: { id: grantId },
@@ -151,8 +150,7 @@ async function lockRetrievableGrant(
   return { grant, listName: list.name }
 }
 
-function assertSessionGrantSlug(lockedSlug: string, sessionSlug: string | undefined): void {
-  if (sessionSlug == null) return
+function assertSessionGrantSlug(lockedSlug: string, sessionSlug: string): void {
   if (lockedSlug !== sessionSlug) throw new MarketingGuestSessionError()
 }
 
@@ -378,7 +376,6 @@ async function insertDownloadAudit(
   recorded: RecordedDownload,
   rowCount: number,
 ): Promise<void> {
-  if (buildAuditRow == null) return
   const row = buildAuditRow({
     orgId: grant.orgId,
     grantId: grant.id,

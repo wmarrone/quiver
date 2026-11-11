@@ -32,6 +32,7 @@ import { testPrincipal } from '../../../__tests__/testPrincipal'
 import { buildAuditLogRowFromHttpRequest } from '../../../services/audit/AuditLogWriter'
 import type * as AuditLogWriterModule from '../../../services/audit/AuditLogWriter'
 import type * as ResolveEffectiveFeaturesModule from '../../../services/featureAccess/resolveEffectiveFeatures'
+import type { GuestDownloadRequest } from '../marketingGuestDownload.js'
 import { createMarketingHandoff } from '../marketingHandoff.js'
 import { startMarketingEmailOtp, verifyMarketingEmailOtp } from '../marketingGuestOtp.js'
 import { createMarketingSupportListService } from '../marketingSupportListService.js'
@@ -218,6 +219,12 @@ function fakeDb(seed: {
         }
       },
       save: async (row: Row) => {
+        if (
+          row.id == null &&
+          (entity === MarketingSupportListRun || entity === MarketingSupportListMembership)
+        ) {
+          row.id = nextRowId++
+        }
         if (entity === MarketingSupportListRun) seed.runsSaved?.push(row)
         const existing = rows.find((item) => item.id != null && item.id === row.id)
         if (existing != null) Object.assign(existing, row)
@@ -487,6 +494,28 @@ describe('marketing guest csv invite', () => {
     },
   }
 
+  function guestDownloadRequest(
+    sessionGrantSlug = 'grantslugaaaaaaaaaaaaaa',
+  ): GuestDownloadRequest {
+    return {
+      sessionGrantSlug,
+      buildAuditRow: (facts) => ({
+        action: 'marketing_support_list.download',
+        actorUserId: null,
+        actorOrgId: facts.orgId,
+        effectiveOrgId: facts.orgId,
+        actorGrantId: null,
+        resourceType: 'marketing_support_list_download',
+        resourceId: facts.grantId,
+        details: {
+          grantSlug: facts.grantSlug,
+          rowCount: facts.rowCount,
+        },
+        ipAddress: '203.0.113.10',
+      }),
+    }
+  }
+
   function grant(overrides: Row = {}): Row {
     return {
       id: 9,
@@ -633,10 +662,19 @@ describe('marketing guest csv invite', () => {
       harness({ list: listRow({ status: 'paused' }) }).dataSource,
       encrypted,
     )
-    await expect(expired.downloadGrantCsv(9)).rejects.toMatchObject({ code: 'expired' })
-    await expect(revoked.downloadGrantCsv(9)).rejects.toMatchObject({ code: 'revoked' })
-    await expect(flagged.downloadGrantCsv(9)).rejects.toMatchObject({ code: 'flag_off' })
-    await expect(paused.downloadGrantCsv(9)).rejects.toMatchObject({ code: 'paused' })
+    const request = guestDownloadRequest()
+    await expect(expired.downloadGrantCsv(9, new Date(), request)).rejects.toMatchObject({
+      code: 'expired',
+    })
+    await expect(revoked.downloadGrantCsv(9, new Date(), request)).rejects.toMatchObject({
+      code: 'revoked',
+    })
+    await expect(flagged.downloadGrantCsv(9, new Date(), request)).rejects.toMatchObject({
+      code: 'flag_off',
+    })
+    await expect(paused.downloadGrantCsv(9, new Date(), request)).rejects.toMatchObject({
+      code: 'paused',
+    })
   })
 
   it('omits a missing slug and a null graph, and leaves a webhook activation alone', async () => {
@@ -670,7 +708,7 @@ describe('marketing guest csv invite', () => {
     })
     const handoff = createMarketingHandoff(dataSource, encrypted)
     const now = new Date('2026-10-15T04:30:00.000Z')
-    const first = await handoff.downloadGrantCsv(9, now)
+    const first = await handoff.downloadGrantCsv(9, now, guestDownloadRequest())
     expect(first.csv).toContain('Ada')
     expect(first.csv).toContain('Grace')
     expect(first.filename).toBe(listFilename('List', now))
@@ -682,7 +720,7 @@ describe('marketing guest csv invite', () => {
     expect(kept.activationChannel).toBe('otp')
     expect(missingPatient.activatedAt).toBeNull()
     expect(webhook.activationChannel).toBe('webhook')
-    const second = await handoff.downloadGrantCsv(9)
+    const second = await handoff.downloadGrantCsv(9, new Date(), guestDownloadRequest())
     expect(second.rowCount).toBe(2)
     expect(kept.activationChannel).toBe('otp')
   })
@@ -695,7 +733,7 @@ describe('marketing guest csv invite', () => {
     })
     list.columnSelectionJson = ['patient.email', 'patient.phone', 'patient.family_name']
     const handoff = createMarketingHandoff(dataSource, encrypted)
-    const file = await handoff.downloadGrantCsv(9)
+    const file = await handoff.downloadGrantCsv(9, new Date(), guestDownloadRequest())
     expect(file.csv.split('\r\n')[0]).toBe('patient.given_name')
     expect(file.csv).not.toContain('patient.email')
     expect(file.csv).toContain('Ada')
@@ -1320,20 +1358,30 @@ describe('marketing guest csv invite', () => {
   }
 
   it('QVR-155-AC1 returns the runs allowlist newest first', async () => {
+    const outside = namedMember({
+      id: 35,
+      slug: 'memberslugeeeeeeeeeeee',
+      patientId: 5,
+      firstAddedRunId: 14,
+    })
     const members = [
       namedMember({ id: 31, slug: 'memberslugaaaaaaaaaaaa', patientId: 1, firstAddedRunId: 11 }),
       namedMember({ id: 32, slug: 'memberslugbbbbbbbbbbbb', patientId: 2, firstAddedRunId: 12 }),
       namedMember({ id: 33, slug: 'memberslugcccccccccccc', patientId: 3, firstAddedRunId: 13 }),
       namedMember({ id: 34, slug: 'memberslugdddddddddddd', patientId: 4, firstAddedRunId: null }),
+      outside,
     ]
     const { dataSource } = fakeDb({
       lists: [listRow()],
       memberships: members,
-      grants: [grant({ memberSlugsJson: members.map((row) => row.slug) })],
+      grants: [
+        grant({ memberSlugsJson: members.filter((row) => row !== outside).map((row) => row.slug) }),
+      ],
       runs: [
         runRow(11, R1, '2026-11-01T00:00:00.000Z'),
         runRow(12, R2, '2026-11-02T00:00:00.000Z'),
         runRow(13, R3, '2026-11-03T00:00:00.000Z'),
+        runRow(14, R4, '2026-11-04T00:00:00.000Z'),
       ],
       featureGrants: [{ orgId: 7, featureKey: 'marketing.support_lists', enabled: true }],
     })
@@ -1343,6 +1391,7 @@ describe('marketing guest csv invite', () => {
     expect(guestAudits).toHaveLength(before)
     expect(Object.keys(res.body).sort()).toEqual(['earlierItems', 'lastDownloadedAt', 'runs'])
     expect(res.body.runs.map((row: { runSlug: string }) => row.runSlug)).toEqual([R3, R2, R1])
+    expect(res.body.runs.map((row: { runSlug: string }) => row.runSlug)).not.toContain(R4)
     for (const row of res.body.runs) {
       expect(Object.keys(row).sort()).toEqual([
         'downloadedByYou',
@@ -1359,6 +1408,38 @@ describe('marketing guest csv invite', () => {
     expect(JSON.stringify(res.body)).not.toContain('newHitCount')
     expect(JSON.stringify(res.body)).not.toContain('downloaded by anyone')
     expect(JSON.stringify(res.body)).not.toContain('@')
+  })
+
+  it('QVR-155 rechecks the locked grant and writes nothing when it was revoked after the first check', async () => {
+    const row = grant()
+    const { dataSource, tables } = fakeDb({
+      lists: [listRow()],
+      memberships: [namedMember({ id: 31, slug: MEMBER_SLUG, patientId: 1, firstAddedRunId: 11 })],
+      patients: [namedPatient(1, 'Ada')],
+      grants: [row],
+      runs: [runRow(11, R1, '2026-11-01T00:00:00.000Z')],
+      featureGrants: [{ orgId: 7, featureKey: 'marketing.support_lists', enabled: true }],
+    })
+    const browser = await verifiedAgent(dataSource)
+    const downloadsBefore = guestAudits.filter(
+      (item) => item.action === 'marketing_support_list.download',
+    ).length
+    const source = dataSource as unknown as {
+      transaction: (fn: (manager: unknown) => Promise<unknown>) => Promise<unknown>
+    }
+    const inner = source.transaction.bind(source)
+    source.transaction = async (fn: (manager: unknown) => Promise<unknown>) => {
+      row.revokedAt = new Date()
+      return inner(fn)
+    }
+    const res = await browser.get('/guest/marketing/csv').query({ grantSlug: GRANT })
+    expectInvalidLink(res)
+    expect(tables.get(MarketingSupportListGuestDownload)).toHaveLength(0)
+    expect(tables.get(MarketingSupportListGuestDownloadRun)).toHaveLength(0)
+    expect(tables.get(MarketingSupportListDelivery)).toHaveLength(0)
+    expect(
+      guestAudits.filter((item) => item.action === 'marketing_support_list.download'),
+    ).toHaveLength(downloadsBefore)
   })
 
   it('QVR-155-AC2 keeps a no-selection CSV identical for null and set first-added runs', async () => {
@@ -1965,5 +2046,48 @@ describe('scan ceiling', () => {
     await expect(service.run(7, LIST_SLUG, 1)).rejects.toBeInstanceOf(MarketingScanCeilingError)
     expect(runsSaved).toHaveLength(0)
     expect(tables.get(MarketingSupportListMembership)).toHaveLength(0)
+  })
+})
+
+describe('QVR-155-AC10 run() first-added stamp', () => {
+  it('sets firstAddedRunId on the insert and leaves it when a later run matches the same item', async () => {
+    const { dataSource, tables } = fakeDb({
+      lists: [
+        listRow({
+          criteriaJson: {
+            version: 1,
+            all: [{ type: 'appointment_status', status: 'completed' }],
+          },
+        }),
+      ],
+      patients: [patientRow()],
+    })
+    tables.get(CdrVisit)!.push({
+      id: 10,
+      slug: 'visitslugaaaaaaaaaaaaaa',
+      orgId: 7,
+      patientId: 1,
+      status: 'completed',
+      scheduledAt: new Date('2026-08-04T15:00:00.000Z'),
+      endedAt: new Date('2026-08-04T16:00:00.000Z'),
+      visitAnchorAt: new Date('2026-08-04T15:00:00.000Z'),
+      deactivatedAt: null,
+    })
+    const service = createMarketingSupportListService(dataSource, encrypted)
+    const first = await service.run(7, LIST_SLUG, 1)
+    const members = tables.get(MarketingSupportListMembership) ?? []
+    const runs = tables.get(MarketingSupportListRun) ?? []
+    const firstRun = runs.find((row) => row.slug === first.run.slug)
+    expect(members).toHaveLength(1)
+    expect(typeof firstRun?.id).toBe('number')
+    expect(members[0]?.firstAddedRunId).toBe(firstRun?.id)
+
+    const second = await service.run(7, LIST_SLUG, 1)
+    const secondRun = runs.find((row) => row.slug === second.run.slug)
+    expect(runs.filter((row) => row.listId === 1)).toHaveLength(2)
+    expect(members).toHaveLength(1)
+    expect(secondRun?.id).not.toBe(firstRun?.id)
+    expect(members[0]?.firstAddedRunId).toBe(firstRun?.id)
+    expect(members[0]?.lastRunId).toBe(secondRun?.id)
   })
 })

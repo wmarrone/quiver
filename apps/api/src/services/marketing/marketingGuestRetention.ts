@@ -43,9 +43,7 @@ export async function purgeMarketingGuestRetention(
   for (;;) {
     const due = await dueGrantIds(dataSource, now)
     if (due.length === 0) break
-    const deleted = await dataSource.transaction((manager) =>
-      deleteGrantChildren(manager, due.slice(0, PURGE_BATCH)),
-    )
+    const deleted = await dataSource.transaction((manager) => deleteGrantChildren(manager, due))
     addCounts(totals, deleted)
     if (deleted.perRunRows + deleted.downloadRows + deleted.codeAttempts === 0) break
   }
@@ -58,48 +56,66 @@ function addCounts(totals: MarketingGuestPurgeCounts, batch: MarketingGuestPurge
   totals.codeAttempts += batch.codeAttempts
 }
 
+/**
+ * One batch of due grant ids. The anchor comparison, the child exists check,
+ * and the batch size are in this query. The select list is `g.id`, so
+ * member_slugs_json and recipient_email are not read.
+ */
 async function dueGrantIds(dataSource: DataSource, now: Date): Promise<number[]> {
-  const grants = await dataSource.getRepository(MarketingSupportListDownloadGrant).find()
-  const downloads = await dataSource.getRepository(MarketingSupportListGuestDownload).find()
-  const attempts = await dataSource.getRepository(MarketingGuestOtpAttempt).find()
-  const withChildren = new Set<number>()
-  for (const row of downloads) withChildren.add(row.grantId)
-  for (const row of attempts) withChildren.add(row.grantId)
-  const due: number[] = []
-  for (const grant of grants) {
-    if (!withChildren.has(grant.id)) continue
-    if (!isPastMarketingGuestRetention(marketingGuestRetentionAnchor(grant), now)) continue
-    due.push(grant.id)
-  }
-  return due
+  const cutoff = new Date(now.getTime() - RETENTION_MS)
+  const rows = await dataSource
+    .getRepository(MarketingSupportListDownloadGrant)
+    .createQueryBuilder('g')
+    .select('g.id', 'id')
+    .where(
+      'IF(g.revoked_at IS NOT NULL AND g.revoked_at < g.expires_at, g.revoked_at, g.expires_at) < :cutoff',
+      { cutoff },
+    )
+    .andWhere(
+      `EXISTS (SELECT 1 FROM marketing_support_list_guest_download d WHERE d.grant_id = g.id)
+       OR EXISTS (SELECT 1 FROM marketing_guest_otp_attempt a WHERE a.grant_id = g.id)`,
+    )
+    .orderBy('g.id', 'ASC')
+    .limit(PURGE_BATCH)
+    .getRawMany<{ id: number | string }>()
+  return rows.map((row) => Number(row.id))
 }
 
 async function deleteGrantChildren(
   manager: EntityManager,
   grantIds: number[],
 ): Promise<MarketingGuestPurgeCounts> {
-  const downloads = await manager.getRepository(MarketingSupportListGuestDownload).find({
-    where: { grantId: In(grantIds) },
+  const downloadIds = await idsWhere(manager, MarketingSupportListGuestDownload, {
+    grantId: In(grantIds),
   })
-  const perRunRows = await deletePerRunRows(
-    manager,
-    downloads.map((row) => row.id),
-  )
-  const downloadRows = await deleteDownloadRows(manager, grantIds, downloads.length)
+  const perRunRows = await deletePerRunRows(manager, downloadIds)
+  const downloadRows = await deleteDownloadRows(manager, grantIds, downloadIds.length)
   const codeAttempts = await deleteCodeAttempts(manager, grantIds)
   return { perRunRows, downloadRows, codeAttempts }
 }
 
+async function idsWhere(
+  manager: EntityManager,
+  entity: typeof MarketingSupportListGuestDownload | typeof MarketingSupportListGuestDownloadRun,
+  where: { grantId?: ReturnType<typeof In>; downloadId?: ReturnType<typeof In> },
+): Promise<number[]> {
+  const rows = await manager.getRepository(entity).find({
+    select: { id: true },
+    where,
+  })
+  return rows.map((row) => row.id)
+}
+
 async function deletePerRunRows(manager: EntityManager, downloadIds: number[]): Promise<number> {
   if (downloadIds.length === 0) return 0
-  const rows = await manager.getRepository(MarketingSupportListGuestDownloadRun).find({
-    where: { downloadId: In(downloadIds) },
+  const ids = await idsWhere(manager, MarketingSupportListGuestDownloadRun, {
+    downloadId: In(downloadIds),
   })
-  if (rows.length === 0) return 0
+  if (ids.length === 0) return 0
   await manager.getRepository(MarketingSupportListGuestDownloadRun).delete({
     downloadId: In(downloadIds),
   })
-  return rows.length
+  return ids.length
 }
 
 async function deleteDownloadRows(
@@ -114,6 +130,7 @@ async function deleteDownloadRows(
 
 async function deleteCodeAttempts(manager: EntityManager, grantIds: number[]): Promise<number> {
   const rows = await manager.getRepository(MarketingGuestOtpAttempt).find({
+    select: { id: true },
     where: { grantId: In(grantIds) },
   })
   if (rows.length === 0) return 0

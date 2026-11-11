@@ -568,7 +568,7 @@ export function createMarketingHandoff(
     async downloadGrantCsv(
       grantId: number,
       now = new Date(),
-      request?: GuestDownloadRequest,
+      request: GuestDownloadRequest,
     ): Promise<GuestCsvFile> {
       return downloadMarketingGuestCsv(dataSource, grantId, now, request)
     },

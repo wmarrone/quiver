@@ -1,11 +1,12 @@
+import type { MarketingGuestDownloadSelection, MarketingGuestRunsResponse } from '@quiver/types'
 import { Alert, AlertDescription } from '@quiver/core-ui/components/ui/alert'
 import { Button } from '@quiver/core-ui/components/ui/button'
 import { Spinner } from '@quiver/core-ui/components/ui/spinner'
-import { MarketingRunPicker, type MarketingRunsBody } from './MarketingRunPicker'
+import { MarketingRunPicker } from './MarketingRunPicker'
 
 export type RunsView =
   | { status: 'loading' }
-  | { status: 'ready'; body: MarketingRunsBody }
+  | { status: 'ready'; body: MarketingGuestRunsResponse }
   | { status: 'fallback' }
   | { status: 'unavailable' }
 
@@ -92,7 +93,7 @@ export function VerifiedStep({
   runsView: RunsView
   downloading: boolean
   message: string | null
-  onDownload: (selection: { runSlugs: string[]; earlierItems: boolean } | null) => void
+  onDownload: (selection: MarketingGuestDownloadSelection | null) => void
 }) {
   return (
     <div className="space-y-3">

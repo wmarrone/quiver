@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import type { MarketingGuestDownloadSelection, MarketingGuestRunsResponse } from '@quiver/types'
 import { Button } from '@quiver/core-ui/components/ui/button'
 import { Checkbox } from '@quiver/core-ui/components/ui/checkbox'
 import {
@@ -8,20 +9,7 @@ import {
   TooltipTrigger,
 } from '@quiver/core-ui/components/ui/tooltip'
 
-export type MarketingRunChoice = {
-  runSlug: string
-  evaluationAt: string
-  snapshotLiveCount: number
-  downloadedByYou: boolean
-}
-
-export type MarketingRunsBody = {
-  runs: MarketingRunChoice[]
-  earlierItems: { snapshotLiveCount: number; downloadedByYou: boolean } | null
-  lastDownloadedAt: string | null
-}
-
-type DownloadSelection = { runSlugs: string[]; earlierItems: boolean }
+type MarketingGuestRunRow = MarketingGuestRunsResponse['runs'][number]
 
 const RUN_CAP = 100
 
@@ -30,9 +18,9 @@ export function MarketingRunPicker({
   downloading,
   onDownload,
 }: {
-  body: MarketingRunsBody
+  body: MarketingGuestRunsResponse
   downloading: boolean
-  onDownload: (selection: DownloadSelection | null) => void
+  onDownload: (selection: MarketingGuestDownloadSelection | null) => void
 }) {
   const [fullList, setFullList] = useState(true)
   const [checked, setChecked] = useState<Set<string>>(() => new Set())
@@ -167,7 +155,7 @@ function SinceLastDownload({ disabled, onClick }: { disabled: boolean; onClick: 
 }
 
 function activeCount(
-  body: MarketingRunsBody,
+  body: MarketingGuestRunsResponse,
   fullList: boolean,
   checked: Set<string>,
   earlierChecked: boolean,
@@ -184,7 +172,7 @@ function activeCount(
   return sum
 }
 
-function runLabel(run: MarketingRunChoice, runs: MarketingRunChoice[]): string {
+function runLabel(run: MarketingGuestRunRow, runs: MarketingGuestRunRow[]): string {
   const when = new Date(run.evaluationAt)
   const day = when.toLocaleDateString()
   const sharesDay = runs.some(

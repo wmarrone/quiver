@@ -91,7 +91,31 @@ describeDb('QVR-155 guest run picker on MySQL', () => {
       new Date(NOW.getTime() + DAY),
       'download.qvr155@example.com',
     )
-    await downloadMarketingGuestCsv(AppDataSource, grant.id, NOW)
+    await downloadMarketingGuestCsv(AppDataSource, grant.id, NOW, {
+      sessionGrantSlug: grant.slug,
+      buildAuditRow: (facts) => ({
+        actorUserId: null,
+        actorOrgId: facts.orgId,
+        effectiveOrgId: facts.orgId,
+        actingAsUserId: null,
+        actorGrantId: null,
+        action: 'marketing_support_list.download',
+        resourceType: 'marketing_support_list_download',
+        resourceId: facts.grantId,
+        details: {
+          grantSlug: facts.grantSlug,
+          maskedEmail: facts.maskedEmail,
+          mode: facts.mode,
+          runSlugs: facts.runSlugs,
+          includesEarlierItems: facts.includesEarlierItems,
+          rowCount: facts.rowCount,
+        },
+        userAgent: null,
+        requestPath: '/guest/marketing/csv',
+        requestMethod: 'GET',
+        ipAddress: '203.0.113.10',
+      }),
+    })
     expect((await members.findOneByOrFail({ id: matched.id })).firstAddedRunId).toBe(only.id)
 
     await expect(

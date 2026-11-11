@@ -237,6 +237,14 @@ export const marketingGuestRunsResponseSchema = z
   })
   .strict()
 
+/** The picker's chosen runs. Absent on a full-list download. */
+export const marketingGuestDownloadSelectionSchema = z
+  .object({
+    runSlugs: z.array(slugField),
+    earlierItems: z.boolean(),
+  })
+  .strict()
+
 export const marketingGuestStartResponseSchema = z.object({
   grantSlug: slugField,
   listName: z.string().optional(),

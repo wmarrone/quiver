@@ -1,6 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
 import { GuestApiError, createMarketingGuestApi } from '@quiver/api-client'
-import { APEX_DOCUMENT_TITLE, marketingListDownloadPresentation } from '@quiver/types'
+import {
+  APEX_DOCUMENT_TITLE,
+  marketingListDownloadPresentation,
+  type MarketingGuestDownloadSelection,
+} from '@quiver/types'
 import { Alert, AlertDescription } from '@quiver/core-ui/components/ui/alert'
 import {
   LoadingState,
@@ -149,7 +153,7 @@ export function MarketingDownloadPage() {
       })
   }
 
-  function handleDownload(selection: { runSlugs: string[]; earlierItems: boolean } | null) {
+  function handleDownload(selection: MarketingGuestDownloadSelection | null) {
     const captured = epoch.current
     const slug = grantSlug
     setDownloading(true)
