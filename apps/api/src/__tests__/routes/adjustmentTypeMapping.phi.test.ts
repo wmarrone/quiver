@@ -126,7 +126,13 @@ describe('GET /api/cdr/adjustment-type-mappings examples', () => {
     })
     const bearer = appFor({
       ...phiCaller,
-      authn: { method: 'assistant_bearer' },
+      authn: {
+        method: 'assistant_bearer',
+        grantId: 1,
+        grantSlug: 'grant',
+        oauthClientId: 'client',
+        via: 'direct',
+      },
     })
     for (const { app, log } of [stakeholder, investor, bearer]) {
       queries.length = 0

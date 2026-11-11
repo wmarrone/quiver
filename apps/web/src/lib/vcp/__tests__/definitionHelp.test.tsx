@@ -129,7 +129,7 @@ describe('definition help', () => {
                   },
                 },
               ],
-            } as VcpPlannerActualsResponse
+            } as unknown as VcpPlannerActualsResponse
           }
         />
       </MemoryRouter>,
