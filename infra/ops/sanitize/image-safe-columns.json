@@ -150,6 +150,17 @@
       "slug",
       "verified_at"
     ],
+    "marketing_support_list_guest_download": [
+      "downloaded_at",
+      "grant_id",
+      "id",
+      "includes_earlier_items",
+      "list_id",
+      "mode",
+      "org_id",
+      "row_count"
+    ],
+    "marketing_support_list_guest_download_run": ["download_id", "id", "run_id"],
     "marketing_support_list_run": [
       "actor_user_id",
       "created_at",

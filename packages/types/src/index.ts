@@ -1803,8 +1803,10 @@ export {
 export {
   createMarketingSupportListRequestSchema,
   marketingGuestCsvQuerySchema,
+  marketingGuestDownloadSelectionSchema,
   marketingGuestEmailStartRequestSchema,
   marketingGuestGrantSlugSchema,
+  marketingGuestRunsResponseSchema,
   marketingGuestStartResponseSchema,
   marketingGuestVerifyRequestSchema,
   marketingListNameField,
@@ -1864,6 +1866,8 @@ export type {
   MarketingSupportListDownloadStatus,
   MarketingSupportListDownloadListResponse,
   MarketingSupportListDeliveryListResponse,
+  MarketingGuestRunsResponse,
+  MarketingGuestDownloadSelection,
 } from './api/marketingSupportLists.js'
 export {
   audgAdditionalMaskingPointV1Schema,

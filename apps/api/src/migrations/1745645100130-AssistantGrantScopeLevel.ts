@@ -1,7 +1,7 @@
 import type { MigrationInterface, QueryRunner } from 'typeorm'
 
-export class AssistantGrantScopeLevel1745645100127 implements MigrationInterface {
-  name = 'AssistantGrantScopeLevel1745645100127'
+export class AssistantGrantScopeLevel1745645100130 implements MigrationInterface {
+  name = 'AssistantGrantScopeLevel1745645100130'
 
   public async up(queryRunner: QueryRunner): Promise<void> {
     await queryRunner.query(`

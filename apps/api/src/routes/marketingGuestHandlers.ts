@@ -1,10 +1,12 @@
 import type { Request, RequestHandler, Response } from 'express'
-import type { DataSource } from 'typeorm'
+import type { DataSource, QueryDeepPartialEntity } from 'typeorm'
 import {
   marketingGuestCsvQuerySchema,
   marketingGuestEmailStartRequestSchema,
+  marketingGuestGrantSlugSchema,
   marketingGuestVerifyRequestSchema,
 } from '@quiver/types'
+import type { AuditLog } from '../entities/AuditLog'
 import { marketingCsvDisposition } from '../http/contentDisposition'
 import { regenerateSession } from '../http/regenerateSession'
 import { PROBLEM_TYPES, sendProblem } from '../middleware/problemJson'
@@ -18,8 +20,14 @@ import {
   snapshotMarketingGuestGrants,
   writeMarketingGuestSession,
 } from '../services/guest/guestSession'
+import type {
+  GuestDownloadAuditFacts,
+  GuestDownloadSelection,
+} from '../services/marketing/marketingGuestDownload'
+import { readMarketingGuestRuns } from '../services/marketing/marketingGuestRuns'
 import {
   createMarketingHandoff,
+  MarketingGuestSessionError,
   MarketingHandoffError,
   maskMarketingEmail,
 } from '../services/marketing/marketingHandoff'
@@ -69,11 +77,62 @@ async function saveGuestSession(req: Request): Promise<void> {
 }
 
 function rejectUnlessMarketingHandoff(err: unknown, res: Response): void {
+  if (err instanceof MarketingGuestSessionError) {
+    sendGuestRequired(res)
+    return
+  }
   if (err instanceof MarketingHandoffError) {
     sendGuestLinkInvalid(res)
     return
   }
   throw err
+}
+
+function verifiedMarketingSession(req: Request, res: Response) {
+  const grantParsed = marketingGuestGrantSlugSchema.safeParse(req.query.grantSlug)
+  const session = requireMarketingSession(req, res, grantParsed.success ? grantParsed.data : null)
+  if (session == null) return null
+  if (session.verifiedAt == null) {
+    sendGuestRequired(res)
+    return null
+  }
+  return session
+}
+
+function selectionFromQuery(query: Request['query']): GuestDownloadSelection | null {
+  const parsed = marketingGuestCsvQuerySchema.safeParse({
+    grantSlug: query.grantSlug,
+    runSlug: query.runSlug,
+    earlierItems: query.earlierItems,
+  })
+  if (!parsed.success) return null
+  const mode = parsed.data.runSlug.length === 0 && !parsed.data.earlierItems ? 'full' : 'runs'
+  return { mode, runSlugs: parsed.data.runSlug, earlierItems: parsed.data.earlierItems }
+}
+
+function downloadAuditRow(
+  req: Request,
+  facts: GuestDownloadAuditFacts,
+): QueryDeepPartialEntity<AuditLog> {
+  const row = buildAuditLogRowFromHttpRequest(req, {
+    action: 'marketing_support_list.download',
+    actorUserId: null,
+    actorOrgId: facts.orgId,
+    actorGrantId: null,
+    resourceType: 'marketing_support_list_download',
+    resourceId: facts.grantId,
+    details: {
+      grantSlug: facts.grantSlug,
+      maskedEmail: facts.maskedEmail,
+      mode: facts.mode,
+      runSlugs: facts.runSlugs,
+      includesEarlierItems: facts.includesEarlierItems,
+      rowCount: facts.rowCount,
+    },
+  })
+  row.actorGrantId = null
+  row.effectiveOrgId = facts.orgId
+  return row
 }
 
 async function auditMarketingGuest(
@@ -203,53 +262,58 @@ function marketingVerify(dataSource: DataSource): RequestHandler {
   }) as RequestHandler
 }
 
-function marketingDownloadCsv(
-  dataSource: DataSource,
-  marketingHandoff: ReturnType<typeof createMarketingHandoff>,
-): RequestHandler {
+function marketingReadRuns(dataSource: DataSource): RequestHandler {
   return (async (req, res) => {
-    const parsed = marketingGuestCsvQuerySchema.safeParse({ grantSlug: req.query.grantSlug })
-    const session = requireMarketingSession(req, res, parsed.success ? parsed.data.grantSlug : null)
+    const session = verifiedMarketingSession(req, res)
     if (session == null) return
-    if (session.verifiedAt == null) {
-      sendGuestRequired(res)
-      return
-    }
     try {
-      const now = new Date()
-      const file = await marketingHandoff.downloadGrantCsv(session.grantId, now)
-      if (file.grantSlug !== session.grantSlug) {
-        sendGuestRequired(res)
-        return
-      }
-      await auditMarketingGuest(
-        dataSource,
-        req,
-        file.orgId,
-        'marketing_support_list.download',
-        file.grantId,
-        {
-          grantSlug: file.grantSlug,
-          maskedEmail: file.maskedEmail,
-          rowCount: file.rowCount,
-        },
-      )
-      res.status(200)
-      res.setHeader('Content-Type', 'text/csv; charset=utf-8')
-      res.setHeader('Content-Disposition', marketingCsvDisposition(file.filename, now))
-      res.setHeader('Cache-Control', 'no-store')
-      res.setHeader('X-Content-Type-Options', 'nosniff')
-      res.send(file.csv)
+      const body = await readMarketingGuestRuns(dataSource, session.grantId, session.grantSlug)
+      res.status(200).json(body)
     } catch (err) {
       rejectUnlessMarketingHandoff(err, res)
     }
   }) as RequestHandler
 }
 
+function marketingDownloadCsv(
+  marketingHandoff: ReturnType<typeof createMarketingHandoff>,
+): RequestHandler {
+  return (async (req, res) => {
+    const session = verifiedMarketingSession(req, res)
+    if (session == null) return
+    const selection = selectionFromQuery(req.query)
+    if (selection == null) {
+      sendGuestLinkInvalid(res)
+      return
+    }
+    try {
+      const now = new Date()
+      const file = await marketingHandoff.downloadGrantCsv(session.grantId, now, {
+        sessionGrantSlug: session.grantSlug,
+        selection,
+        buildAuditRow: (facts) => downloadAuditRow(req, facts),
+      })
+      sendGuestCsv(res, file, now)
+    } catch (err) {
+      rejectUnlessMarketingHandoff(err, res)
+    }
+  }) as RequestHandler
+}
+
+function sendGuestCsv(res: Response, file: { filename: string; csv: string }, now: Date): void {
+  res.status(200)
+  res.setHeader('Content-Type', 'text/csv; charset=utf-8')
+  res.setHeader('Content-Disposition', marketingCsvDisposition(file.filename, now))
+  res.setHeader('Cache-Control', 'no-store')
+  res.setHeader('X-Content-Type-Options', 'nosniff')
+  res.send(file.csv)
+}
+
 export function createMarketingGuestHandlers(dataSource: DataSource): {
   start: RequestHandler
   startEmail: RequestHandler
   verify: RequestHandler
+  readRuns: RequestHandler
   downloadCsv: RequestHandler
 } {
   const marketingHandoff = createMarketingHandoff(
@@ -260,6 +324,7 @@ export function createMarketingGuestHandlers(dataSource: DataSource): {
     start: marketingStart(dataSource),
     startEmail: marketingStartEmail(dataSource),
     verify: marketingVerify(dataSource),
-    downloadCsv: marketingDownloadCsv(dataSource, marketingHandoff),
+    readRuns: marketingReadRuns(dataSource),
+    downloadCsv: marketingDownloadCsv(marketingHandoff),
   }
 }

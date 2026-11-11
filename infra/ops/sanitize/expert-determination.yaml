@@ -27,9 +27,16 @@ determinations:
     rationale: 'Identity unlink for eng/QA at map_version 8. Keeps the version 7 unlink. Adds cdr_adjustment_type_mapping as phi, with the type code kept and the slug remapped, and no description column. Adds cdr_concession_mapping_revision as a safe table whose org id is remapped. The new concession_mapping_revision counters on the two snapshot tables are operational metadata about no person.'
     bad_value_addendum_sha256: '80bc7960a6fc9ee01034ceb51a2cf52ab6b3f28a3add55c9cb78a7384eecf7e7'
   - map_version: 9
-    map_sha256: '1620cc68ed988b6b574457cdccd987a40e44dc03fdbbb26ac3b27aaee8af357e'
+    map_sha256: 'd5d2bc39ced5403cf961a45fd4cec80c7446684440cfcce42c20650a82a02ae7'
+    date: 2026-11-11
+    determiner: Mark
+    role: privacy officer
+    rationale: 'Identity unlink for eng/QA at map_version 9. Keeps the version 8 unlink. Adds marketing_support_list_guest_download and marketing_support_list_guest_download_run as safe tables. They store download time, mode, row count, and run ids, with no email and no patient fields. Their ids and foreign keys are remapped. Adds marketing_support_list_membership.first_added_run_id as a remapped foreign key.'
+    bad_value_addendum_sha256: '80bc7960a6fc9ee01034ceb51a2cf52ab6b3f28a3add55c9cb78a7384eecf7e7'
+  - map_version: 10
+    map_sha256: '0aab066725d6d03068e2c0708909d90564ee0218224ba8b7277b13c1d3e84379'
     date: 2026-11-11
     determiner: draft
     role: privacy officer
-    rationale: 'Draft row for the merge of map version 8 with the assistant write tables. Local runs may use this hash. A prod-clone pack stays refused until Mark replaces draft with his signature. Adds assistant_deactivate_token and assistant_write_idempotency as delete_rows, and the assistant OAuth scope columns.'
+    rationale: 'Draft row for the merge of signed map version 9 with the assistant write tables. Local runs may use this hash. A prod-clone pack stays refused until Mark replaces draft with his signature. Keeps the version 9 marketing guest-download tables and first_added_run_id remap. Adds assistant_deactivate_token and assistant_write_idempotency as delete_rows, and the assistant OAuth scope columns.'
     bad_value_addendum_sha256: '80bc7960a6fc9ee01034ceb51a2cf52ab6b3f28a3add55c9cb78a7384eecf7e7'

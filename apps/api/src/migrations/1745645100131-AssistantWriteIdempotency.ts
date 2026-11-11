@@ -1,7 +1,7 @@
 import type { MigrationInterface, QueryRunner } from 'typeorm'
 
-export class AssistantWriteIdempotency1745645100128 implements MigrationInterface {
-  name = 'AssistantWriteIdempotency1745645100128'
+export class AssistantWriteIdempotency1745645100131 implements MigrationInterface {
+  name = 'AssistantWriteIdempotency1745645100131'
 
   public async up(queryRunner: QueryRunner): Promise<void> {
     await queryRunner.query(`

@@ -32,6 +32,19 @@ describe('marketing support list route guards', () => {
     expect(guest).toContain("r.post('/marketing/verify/email/start', guestVerifyRateLimitByIp")
     expect(guest).toContain("r.post('/marketing/verify', guestVerifyRateLimitByIp")
     expect(guest).toContain("r.get('/marketing/csv'")
+    expect(guest).toContain(
+      'const guestMarketingReadRateLimitByIp = createGuestMarketingReadRateLimitByIp(dataSource)',
+    )
+    expect(guest).toContain(
+      "r.get('/marketing/runs', guestMarketingReadRateLimitByIp, marketingGuest.readRuns)",
+    )
+    expect(guest).toContain(
+      "r.get('/marketing/csv', guestMarketingReadRateLimitByIp, marketingGuest.downloadCsv)",
+    )
+    expect(guest.match(/createGuestMarketingReadRateLimitByIp\(/g)).toHaveLength(1)
+    expect(guest).toContain("r.post('/marketing/verify', guestVerifyRateLimitByIp")
+    expect(guest).not.toContain("r.get('/marketing/runs', guestVerifyRateLimitByIp")
+    expect(guest).not.toContain("r.get('/marketing/csv', guestVerifyRateLimitByIp")
     expect(guest).not.toContain('marketingGuestFromSession')
     expect(guest).not.toContain('X-Org-Context')
     expect(handlers).toContain('marketingGuestFromSession')

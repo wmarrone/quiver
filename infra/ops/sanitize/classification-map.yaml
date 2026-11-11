@@ -1,4 +1,4 @@
-map_version: 9
+map_version: 10
 contact_scrub:
   - table: location
     column: email
@@ -250,6 +250,48 @@ key_remap:
   - table: marketing_support_list_download_grant
     column: slug
     remap_format: slug
+    semantic_role: quiver_surrogate
+    identifies: none
+    notes: Safe-table key remap.
+  - table: marketing_support_list_guest_download
+    column: grant_id
+    remap_format: surrogate_int
+    semantic_role: quiver_surrogate
+    identifies: none
+    notes: Safe-table key remap.
+  - table: marketing_support_list_guest_download
+    column: id
+    remap_format: surrogate_int
+    semantic_role: quiver_surrogate
+    identifies: none
+    notes: Safe-table key remap.
+  - table: marketing_support_list_guest_download
+    column: list_id
+    remap_format: surrogate_int
+    semantic_role: quiver_surrogate
+    identifies: none
+    notes: Safe-table key remap.
+  - table: marketing_support_list_guest_download
+    column: org_id
+    remap_format: surrogate_int
+    semantic_role: quiver_surrogate
+    identifies: organization
+    notes: Safe-table key remap.
+  - table: marketing_support_list_guest_download_run
+    column: download_id
+    remap_format: surrogate_int
+    semantic_role: quiver_surrogate
+    identifies: none
+    notes: Safe-table key remap.
+  - table: marketing_support_list_guest_download_run
+    column: id
+    remap_format: surrogate_int
+    semantic_role: quiver_surrogate
+    identifies: none
+    notes: Safe-table key remap.
+  - table: marketing_support_list_guest_download_run
+    column: run_id
+    remap_format: surrogate_int
     semantic_role: quiver_surrogate
     identifies: none
     notes: Safe-table key remap.
@@ -6439,6 +6481,18 @@ entries:
     semantic_role: operational_metadata
     identifies: none
     notes: Table class safe.
+  - table: marketing_support_list_guest_download
+    class: safe
+    action: keep
+    semantic_role: operational_metadata
+    identifies: none
+    notes: Table class safe. Guest download history has no email and no patient fields.
+  - table: marketing_support_list_guest_download_run
+    class: safe
+    action: keep
+    semantic_role: operational_metadata
+    identifies: none
+    notes: Table class safe. One included run on a guest download.
   - table: marketing_support_list_membership
     class: phi
     action: keep
@@ -6477,6 +6531,13 @@ entries:
     semantic_role: operational_metadata
     identifies: none
     notes: "Code, count, amount, flag, or non-identity stamp. D17."
+  - table: marketing_support_list_membership
+    column: first_added_run_id
+    action: structural_remap
+    semantic_role: quiver_surrogate
+    identifies: none
+    notes: "Quiver foreign key in the closed set. D1."
+    remap_format: surrogate_int
   - table: marketing_support_list_membership
     column: hit_at
     action: keep

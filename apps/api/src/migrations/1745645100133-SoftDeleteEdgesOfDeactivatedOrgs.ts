@@ -12,8 +12,8 @@ import {
  * only. No edge payloads. down() is a no-op: a revert cannot tell these rows
  * from an operator soft-delete.
  */
-export class SoftDeleteEdgesOfDeactivatedOrgs1745645100130 implements MigrationInterface {
-  name = 'SoftDeleteEdgesOfDeactivatedOrgs1745645100130'
+export class SoftDeleteEdgesOfDeactivatedOrgs1745645100133 implements MigrationInterface {
+  name = 'SoftDeleteEdgesOfDeactivatedOrgs1745645100133'
 
   public async up(queryRunner: QueryRunner): Promise<void> {
     const matchFrom = `

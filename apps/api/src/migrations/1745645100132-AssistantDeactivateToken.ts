@@ -1,7 +1,7 @@
 import type { MigrationInterface, QueryRunner } from 'typeorm'
 
-export class AssistantDeactivateToken1745645100129 implements MigrationInterface {
-  name = 'AssistantDeactivateToken1745645100129'
+export class AssistantDeactivateToken1745645100132 implements MigrationInterface {
+  name = 'AssistantDeactivateToken1745645100132'
 
   public async up(queryRunner: QueryRunner): Promise<void> {
     await queryRunner.query(`

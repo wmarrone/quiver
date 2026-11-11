@@ -100,7 +100,7 @@ export function addedRouteKeys(before: string, after: string): string[] {
  * Application routes this branch may add. Anything else fails the master comparison.
  * Drop a route from this set once it is on master.
  */
-const APPROVED_APPLICATION_ROUTES = new Set([
+const APPROVED_APPLICATION_ROUTES = new Set<string>([
   'apps/api/src/routes/assistantGrant.ts post /assistant-grant/scope',
 ])
 

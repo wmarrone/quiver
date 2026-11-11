@@ -95,6 +95,8 @@ import {
   MarketingSupportList,
   MarketingSupportListDelivery,
   MarketingSupportListDownloadGrant,
+  MarketingSupportListGuestDownload,
+  MarketingSupportListGuestDownloadRun,
   MarketingGuestOtpAttempt,
   MarketingSupportListMembership,
   MarketingSupportListRun,
@@ -214,10 +216,13 @@ import { RptOrgLocationMonthlyKpiSnapshot1745645100123 } from '../migrations/174
 import { VcpPlanHydrationVersion1745645100124 } from '../migrations/1745645100124-VcpPlanHydrationVersion'
 import { VcpPlanFrozenMonthActiveAddr1745645100125 } from '../migrations/1745645100125-VcpPlanFrozenMonthActiveAddr'
 import { CdrAdjustmentTypeMapping1745645100126 } from '../migrations/1745645100126-CdrAdjustmentTypeMapping'
-import { AssistantGrantScopeLevel1745645100127 } from '../migrations/1745645100127-AssistantGrantScopeLevel'
-import { AssistantWriteIdempotency1745645100128 } from '../migrations/1745645100128-AssistantWriteIdempotency'
-import { AssistantDeactivateToken1745645100129 } from '../migrations/1745645100129-AssistantDeactivateToken'
-import { SoftDeleteEdgesOfDeactivatedOrgs1745645100130 } from '../migrations/1745645100130-SoftDeleteEdgesOfDeactivatedOrgs'
+import { MarketingMembershipFirstAddedRun1745645100127 } from '../migrations/1745645100127-MarketingMembershipFirstAddedRun'
+import { MarketingMembershipFirstAddedRunBackfill1745645100128 } from '../migrations/1745645100128-MarketingMembershipFirstAddedRunBackfill'
+import { MarketingGuestDownloadHistory1745645100129 } from '../migrations/1745645100129-MarketingGuestDownloadHistory'
+import { AssistantGrantScopeLevel1745645100130 } from '../migrations/1745645100130-AssistantGrantScopeLevel'
+import { AssistantWriteIdempotency1745645100131 } from '../migrations/1745645100131-AssistantWriteIdempotency'
+import { AssistantDeactivateToken1745645100132 } from '../migrations/1745645100132-AssistantDeactivateToken'
+import { SoftDeleteEdgesOfDeactivatedOrgs1745645100133 } from '../migrations/1745645100133-SoftDeleteEdgesOfDeactivatedOrgs'
 import { CdrVisitOrgScheduledActive1745645100025 } from '../migrations/1745645100025-CdrVisitOrgScheduledActive'
 import { RptProviderHours1745645100026 } from '../migrations/1745645100026-RptProviderHours'
 import { LocationOpenedOn1745645100027 } from '../migrations/1745645100027-LocationOpenedOn'
@@ -373,6 +378,8 @@ export const AppDataSource = new DataSource({
     MarketingSupportList,
     MarketingSupportListDelivery,
     MarketingSupportListDownloadGrant,
+    MarketingSupportListGuestDownload,
+    MarketingSupportListGuestDownloadRun,
     MarketingGuestOtpAttempt,
     MarketingSupportListMembership,
     MarketingSupportListRun,
@@ -517,10 +524,13 @@ export const AppDataSource = new DataSource({
     VcpPlanHydrationVersion1745645100124,
     VcpPlanFrozenMonthActiveAddr1745645100125,
     CdrAdjustmentTypeMapping1745645100126,
-    AssistantGrantScopeLevel1745645100127,
-    AssistantWriteIdempotency1745645100128,
-    AssistantDeactivateToken1745645100129,
-    SoftDeleteEdgesOfDeactivatedOrgs1745645100130,
+    MarketingMembershipFirstAddedRun1745645100127,
+    MarketingMembershipFirstAddedRunBackfill1745645100128,
+    MarketingGuestDownloadHistory1745645100129,
+    AssistantGrantScopeLevel1745645100130,
+    AssistantWriteIdempotency1745645100131,
+    AssistantDeactivateToken1745645100132,
+    SoftDeleteEdgesOfDeactivatedOrgs1745645100133,
   ],
   subscribers: [],
   migrationsTableName: 'typeorm_migrations',
