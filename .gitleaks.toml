@@ -1,0 +1,12 @@
+title = "quiver"
+
+# Default rules from gitleaks 8.30.1. useDefault is the key that release's
+# config docs use to turn those rules on. No allowlist and no path exclusion.
+[extend]
+useDefault = true
+
+[[rules]]
+id = "dummy-gitleaks-token"
+description = "Obviously fake test token"
+regex = '''dummy-gitleaks-token-\x6eot-a-key'''
+keywords = ["dummy-gitleaks-token-"]
