@@ -76,8 +76,6 @@ export const adjustmentBreakdownCell = z.union([
 
 export const kpiHistoryAdjustments = z.strictObject({
   otherTypeCount: z.number().int(),
-  /** Price-concession datapoint, pending with the buckets. */
-  priceConcession: z.array(adjustmentBreakdownCell),
   revenue: z.array(adjustmentBreakdownCell),
   atp: z.array(adjustmentBreakdownCell),
   privateAtp: z.array(adjustmentBreakdownCell),

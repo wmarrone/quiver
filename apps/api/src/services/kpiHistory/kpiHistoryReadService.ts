@@ -12,6 +12,7 @@ import {
 } from '@quiver/types'
 import { Brackets, In, IsNull, type DataSource } from 'typeorm'
 import { queryOtherTypeCount } from '../metrics/priceConcessions'
+import { currentMappingRevisions } from '../vcp/concessionMappingRevision'
 import { listKpiHistoryBreakdown } from './kpiHistoryBreakdown'
 import { Location } from '../../entities/Location'
 import {
@@ -283,39 +284,17 @@ function breakdownCell(
   return summed
 }
 
-async function mappingRevisions(
-  dataSource: DataSource,
-  orgIds: readonly number[],
-): Promise<Map<number, number>> {
-  const out = new Map<number, number>()
-  if (orgIds.length === 0) return out
-  const rows = (await dataSource.query(
-    `
-    SELECT org_id AS orgId, current_revision AS currentRevision
-      FROM cdr_concession_mapping_revision
-     WHERE org_id IN (${orgIds.map(() => '?').join(', ')})
-    `,
-    [...orgIds],
-  )) as Array<{ orgId?: number | string; currentRevision?: number | string }>
-  for (const row of rows) {
-    if (row.currentRevision == null || row.orgId == null) continue
-    out.set(Number(row.orgId), Number(row.currentRevision))
-  }
-  return out
-}
-
 async function adjustmentSections(
   dataSource: DataSource,
   scope: KpiScopeHit,
   stored: readonly RptOrgLocationMonthlyKpiSnapshot[],
   displayed: readonly HistoryMonth[],
 ): Promise<KpiHistoryResponse['adjustments']> {
-  const revisions = await mappingRevisions(dataSource, scope.practiceIds)
+  const revisions = await currentMappingRevisions(dataSource, scope.practiceIds)
   const section = (figure: BreakdownFigure) =>
     displayed.map((month) => breakdownCell(matching(stored, month), revisions, figure))
   return {
     otherTypeCount: await queryOtherTypeCount(dataSource, scope.practiceIds),
-    priceConcession: section('revenue'),
     revenue: section('revenue'),
     atp: section('atp'),
     privateAtp: section('atpPrivate'),

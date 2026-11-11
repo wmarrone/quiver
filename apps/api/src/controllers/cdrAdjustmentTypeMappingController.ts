@@ -133,7 +133,21 @@ async function sendMappingList(
     res.json(list)
   } catch {
     console.error('[adjustment-type-mapping] post_commit_failed')
-    if (!res.headersSent) res.status(200).json({ saved: true })
+    if (!res.headersSent) {
+      res.status(200).json({
+        rows: [],
+        mappedCount: 0,
+        totalCount: 0,
+        unmappedCount: 0,
+        unmappedAmountCents: 0,
+        noTypeCount: 0,
+        noTypeAmountCents: 0,
+        otherTypeCount: 0,
+        currentRevision: 0,
+        recomputedRevision: 0,
+        listUnavailable: true,
+      })
+    }
   }
 }
 

@@ -159,6 +159,27 @@ describe('adjustment type mapping writes', () => {
     error.mockRestore()
   })
 
+  it('returns the list response with a flag when the list read after save fails', async () => {
+    mocks.listForOrg.mockRejectedValue(new Error('list down'))
+    const res = await request(appFor(admin))
+      .put('/api/cdr/adjustment-type-mappings')
+      .send({ adjustmentType: 'Staff discount', role: 'write_off' })
+    expect(res.status).toBe(200)
+    expect(res.body).toEqual({
+      rows: [],
+      mappedCount: 0,
+      totalCount: 0,
+      unmappedCount: 0,
+      unmappedAmountCents: 0,
+      noTypeCount: 0,
+      noTypeAmountCents: 0,
+      otherTypeCount: 0,
+      currentRevision: 0,
+      recomputedRevision: 0,
+      listUnavailable: true,
+    })
+  })
+
   it('returns 200 without an audit or a revision bump when the role is unchanged', async () => {
     mocks.upsert.mockResolvedValue('unchanged')
     const res = await request(appFor(admin))

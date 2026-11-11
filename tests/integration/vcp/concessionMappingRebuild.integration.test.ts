@@ -10,12 +10,20 @@ import { ScheduledWorkItem } from '../../../apps/api/src/entities/ScheduledWorkI
 import { emptyMonthlyKpiPrimitives } from '../../../apps/api/src/services/kpiHistory/poolMonthlyKpiPrimitives'
 import { readKpiHistory } from '../../../apps/api/src/services/kpiHistory/kpiHistoryReadService'
 import type { KpiScopeHit } from '../../../apps/api/src/services/kpiHistory/kpiHistoryScopeService'
+import { LostOrgIngestLeaseError } from '../../../apps/api/src/services/cdr/orgIngestLease'
+import { systemAuditIdentity } from '../../../apps/api/src/services/rpt/cohortRecomputeAudit'
+import {
+  acquireCohortRecomputeLock,
+  releaseCohortRecomputeLock,
+} from '../../../apps/api/src/services/rpt/cohortRecomputeLock'
 import { COHORT_RECOMPUTE_ACTIONS } from '../../../apps/api/src/services/rpt/cohortRecomputeRun'
 import {
   runScheduledWorkHandler,
   workOutcomeFailed,
 } from '../../../apps/api/src/services/workQueue/scheduledWorkHandlers'
+import { rebuildConcessionHistory } from '../../../apps/api/src/services/vcp/concessionMappingRebuild'
 import {
+  bumpRevision,
   isDirty,
   readRevision,
   reconcileOrg,
@@ -214,11 +222,101 @@ describeDb('integration: concession mapping rebuild and reconcile', () => {
     expect(revision.currentRevision).toBe(2)
     expect(revision.recomputedRevision).toBe(1)
     expect(isDirty(revision)).toBe(true)
+    expect(await recomputingOf(fx.org.id)).toBeNull()
     const completions = await completionRows(fx.org.id)
     expect(completions.some((row) => row.outcome === 'succeeded')).toBe(false)
     expect(completions.some((row) => row.outcome === 'failed' && row.reason === 'incomplete')).toBe(
       true,
     )
+  })
+
+  it('a lost lease mid-run leaves the marker dirty and clears the in-progress revision', async () => {
+    const fx = await seedDeliveryPractice('Concession lost lease')
+    const closed = closedMonth()
+    await seedMonth(fx.org.id, fx.location.id, closed, 1)
+    await setRevision(fx.org.id, 2, 1)
+    const result = await rebuildConcessionHistory({
+      dataSource: AppDataSource,
+      orgId: fx.org.id,
+      receiptSlug: `lost-${fx.org.id}`,
+      throwIfLostLease: () => {
+        throw new LostOrgIngestLeaseError()
+      },
+      identity: systemAuditIdentity(fx.org.id, 'concession-mapping-test', null, null),
+    })
+    expect(result).toEqual({ rewrote: false, reason: 'fence_lost' })
+    const revision = await readRevision(AppDataSource, fx.org.id)
+    expect(revision.currentRevision).toBe(2)
+    expect(revision.recomputedRevision).toBe(1)
+    expect(await recomputingOf(fx.org.id)).toBeNull()
+  })
+
+  it('two edits during one run finish at the final revision', async () => {
+    const fx = await seedDeliveryPractice('Concession two edits')
+    const closed = closedMonth()
+    await seedMonth(fx.org.id, fx.location.id, closed, 1)
+    await setRevision(fx.org.id, 2, 1)
+    await reconcileOrg(AppDataSource, fx.org.id, {
+      origin: 'concession-mapping-reconcile',
+      requestedByUserId: null,
+      actingAsUserId: null,
+    })
+    const work = await latestWork(fx.org.id)
+    const running = runScheduledWorkHandler(AppDataSource, workItem(work, fx.org.id))
+    await waitUntilRecomputing(fx.org.id)
+    await bumpRevision(AppDataSource.manager, fx.org.id)
+    await bumpRevision(AppDataSource.manager, fx.org.id)
+    const first = await running
+    expect(first.outcome).toBe('completed')
+    const mid = await readRevision(AppDataSource, fx.org.id)
+    expect(mid.currentRevision).toBe(4)
+    expect(mid.recomputedRevision).toBe(2)
+
+    await reconcileOrg(AppDataSource, fx.org.id, {
+      origin: 'concession-mapping-reconcile',
+      requestedByUserId: null,
+      actingAsUserId: null,
+    })
+    const second = await runScheduledWorkHandler(
+      AppDataSource,
+      workItem(await latestWork(fx.org.id), fx.org.id),
+    )
+    expect(second.outcome).toBe('completed')
+    const done = await readRevision(AppDataSource, fx.org.id)
+    expect(done.currentRevision).toBe(4)
+    expect(done.recomputedRevision).toBe(4)
+    expect(await recomputingOf(fx.org.id)).toBeNull()
+  })
+
+  it('an edit while the cohort lock is held stays dirty until a later pass', async () => {
+    const fx = await seedDeliveryPractice('Concession lock held')
+    const closed = closedMonth()
+    await seedMonth(fx.org.id, fx.location.id, closed, 1)
+    await setRevision(fx.org.id, 1, 1)
+    expect(await acquireCohortRecomputeLock(AppDataSource, fx.org.id, 'other-runner')).toBe(true)
+    await bumpRevision(AppDataSource.manager, fx.org.id)
+    await reconcileOrg(AppDataSource, fx.org.id, {
+      origin: 'concession-mapping-reconcile',
+      requestedByUserId: null,
+      actingAsUserId: null,
+    })
+    const blocked = await runScheduledWorkHandler(
+      AppDataSource,
+      workItem(await latestWork(fx.org.id), fx.org.id),
+    )
+    expect(blocked.outcome).toBe('completed')
+    const held = await readRevision(AppDataSource, fx.org.id)
+    expect(held.currentRevision).toBe(2)
+    expect(held.recomputedRevision).toBe(1)
+    await releaseCohortRecomputeLock(AppDataSource, fx.org.id, 'other-runner')
+    const finished = await runScheduledWorkHandler(
+      AppDataSource,
+      workItem(await latestWork(fx.org.id), fx.org.id),
+    )
+    expect(finished.outcome).toBe('completed')
+    const after = await readRevision(AppDataSource, fx.org.id)
+    expect(after.currentRevision).toBe(2)
+    expect(after.recomputedRevision).toBe(2)
   })
 })
 
@@ -251,6 +349,31 @@ async function seedMonth(
   row.concessionMappingRevision = revision
   row.computedAt = new Date('2026-01-15T00:00:00.000Z')
   await AppDataSource.getRepository(RptOrgLocationMonthlyKpiSnapshot).save(row)
+}
+
+async function latestWork(orgId: number): Promise<ScheduledWorkItem> {
+  const queued = await AppDataSource.getRepository(ScheduledWorkItem).find({
+    where: { orgId, kind: 'vcp.precompute' },
+    order: { id: 'DESC' },
+    take: 1,
+  })
+  const work = queued[0]
+  if (work == null) throw new Error('expected a queued precompute')
+  return work
+}
+
+function workItem(work: ScheduledWorkItem, orgId: number) {
+  return {
+    id: work.id,
+    slug: work.slug,
+    orgId,
+    kind: 'vcp.precompute' as const,
+    payload: work.payloadJson ?? {},
+    attempt: work.attempt,
+    requestedByUserId: null,
+    origin: 'concession-mapping-reconcile' as const,
+    actingAsUserId: null,
+  }
 }
 
 async function setRevision(orgId: number, current: number, recomputed: number): Promise<void> {
@@ -299,11 +422,22 @@ async function monthCount(orgId: number, month: { year: number; month: number })
 async function waitUntilRecomputing(orgId: number): Promise<void> {
   const deadline = Date.now() + 20_000
   while (Date.now() < deadline) {
-    const revision = await readRevision(AppDataSource, orgId)
-    if (revision.recomputingRevision != null) return
+    const rows = (await AppDataSource.query(
+      `SELECT recomputing_revision AS recomputing FROM cdr_concession_mapping_revision WHERE org_id = ?`,
+      [orgId],
+    )) as Array<{ recomputing: number | null }>
+    if (rows[0]?.recomputing != null) return
     await new Promise((resolve) => setTimeout(resolve, 15))
   }
   throw new Error('rebuild did not mark the revision it started')
+}
+
+async function recomputingOf(orgId: number): Promise<number | null> {
+  const rows = (await AppDataSource.query(
+    `SELECT recomputing_revision AS recomputing FROM cdr_concession_mapping_revision WHERE org_id = ?`,
+    [orgId],
+  )) as Array<{ recomputing: number | null }>
+  return rows[0]?.recomputing ?? null
 }
 
 async function completionRows(

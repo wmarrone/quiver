@@ -511,6 +511,50 @@ describeDb('integration: KPI history on the shared rollup graph', () => {
     const switchedSlugs = (switched.body as ScopeBody).nodes.map((row) => row.slug)
     expect(switchedSlugs).not.toContain(world.notSourced.org.slug)
   })
+
+  it('refuses an investor delete and a stakeholder-subtree write without changing mapping rows', async () => {
+    async function snapshot(orgId: number) {
+      const mapping = (await AppDataSource.query(
+        `SELECT COUNT(*) AS n FROM cdr_adjustment_type_mapping WHERE org_id = ?`,
+        [orgId],
+      )) as Array<{ n: number | string }>
+      const audit = (await AppDataSource.query(
+        `SELECT COUNT(*) AS n FROM audit_log
+          WHERE effective_org_id = ? AND action LIKE 'cdr_adjustment_type_mapping.%'`,
+        [orgId],
+      )) as Array<{ n: number | string }>
+      const revision = (await AppDataSource.query(
+        `SELECT current_revision AS currentRevision, recomputed_revision AS recomputedRevision
+           FROM cdr_concession_mapping_revision WHERE org_id = ?`,
+        [orgId],
+      )) as Array<{ currentRevision: number | string; recomputedRevision: number | string }>
+      return {
+        mapping: Number(mapping[0]?.n ?? 0),
+        audit: Number(audit[0]?.n ?? 0),
+        revision,
+      }
+    }
+
+    const investorId = world.investor.id
+    const deepId = world.stakeholderDeep.org.id
+    const investorBefore = await snapshot(investorId)
+    const deepBefore = await snapshot(deepId)
+    const investorDelete = await investorAgent
+      .delete(`/api/cdr/adjustment-type-mappings/${generateSlug()}`)
+      .set('X-Org-Context', world.investor.slug)
+    expect(investorDelete.status).toBe(403)
+    const stakeholderPut = await stakeholderAgent
+      .put('/api/cdr/adjustment-type-mappings')
+      .set('X-Org-Context', world.stakeholderDeep.org.slug)
+      .send({ adjustmentType: 'STAKEHOLDER_TYPE', role: 'write_off' })
+    expect(stakeholderPut.status).toBe(403)
+    const stakeholderDelete = await stakeholderAgent
+      .delete(`/api/cdr/adjustment-type-mappings/${generateSlug()}`)
+      .set('X-Org-Context', world.stakeholderDeep.org.slug)
+    expect(stakeholderDelete.status).toBe(403)
+    expect(await snapshot(investorId)).toEqual(investorBefore)
+    expect(await snapshot(deepId)).toEqual(deepBefore)
+  })
 })
 
 function readHistory(

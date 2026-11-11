@@ -176,13 +176,17 @@ async function runVcpPrecompute(
     counts.snapshotCells = row?.snapshotCells ?? 0
     counts.visitAnchorDatesUpdated = result.visitAnchorDatesUpdated
   }
-  const rebuilt = await rebuildMappedHistory(dataSource, item, throwIfLostLease, {
-    actorUserId: requestedBy,
-    actorOrgId: getAuthSystemAuditOrgId(),
-    effectiveOrgId: item.orgId,
-    actingAsUserId: access.actingAsUserId,
-  })
-  if (rebuilt === 'handler_failed') return { outcome: 'handler_failed', counts: {} }
+  const rebuilt = await rebuildMappedHistory(
+    dataSource,
+    item,
+    throwIfLostLease,
+    systemAuditIdentity(item.orgId, undefined, requestedBy, access.actingAsUserId),
+  )
+  // The dirty marker retries a missed rebuild. A miss must not fail the precompute
+  // that already succeeded, or the queue retries that whole job.
+  if (rebuilt === 'handler_failed' && item.origin === 'concession-mapping') {
+    return { outcome: 'handler_failed', counts: {} }
+  }
   return { outcome: 'completed', counts }
 }
 

@@ -10,10 +10,16 @@ export function useCdrAdjustmentTypeMappingsQuery() {
   const queryKey = ['cdr', 'adjustment-type-mappings', xOrgContext ?? null] as const
   return useQuery({
     queryKey,
-    queryFn: () => {
+    queryFn: async () => {
       const cached = qc.getQueryData<CdrAdjustmentTypeMappingListResponse>(queryKey)
-      const polling = cached != null && cached.currentRevision !== cached.recomputedRevision
-      return client.cdr.listAdjustmentTypeMappings(xOrgContext, { includeExamples: !polling })
+      const recalculating = cached != null && cached.currentRevision !== cached.recomputedRevision
+      const listed = await client.cdr.listAdjustmentTypeMappings(xOrgContext, {
+        includeExamples: !recalculating,
+      })
+      if (recalculating && listed.currentRevision === listed.recomputedRevision) {
+        return client.cdr.listAdjustmentTypeMappings(xOrgContext, { includeExamples: true })
+      }
+      return listed
     },
     refetchInterval: (query) => {
       const data = query.state.data

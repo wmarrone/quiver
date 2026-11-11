@@ -24,6 +24,8 @@ export type CdrAdjustmentTypeMappingListResponse = {
   otherTypeCount: number
   currentRevision: number
   recomputedRevision: number
+  /** Set when the mapping was saved and the follow-up list read failed. */
+  listUnavailable?: boolean
 }
 
 export type PutCdrAdjustmentTypeMappingRequest = {

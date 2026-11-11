@@ -319,6 +319,59 @@ describe('runScheduledWorkHandler', () => {
     expect(runNoahEsCatchUpForOrg).toHaveBeenCalledOnce()
   })
 
+  it('keeps a successful precompute when the follow-on mapping rebuild misses', async () => {
+    precompute.mockResolvedValue({
+      from: { year: 2026, month: 1 },
+      to: { year: 2026, month: 9 },
+      orgIds: [4],
+      dryRun: false,
+      visitAnchorDatesUpdated: 0,
+      results: [
+        {
+          orgId: 4,
+          slug: 'org',
+          hoursCells: 3,
+          cohortMonths: 2,
+          snapshotCells: 1,
+          completed: true,
+        },
+      ],
+    } satisfies PrecomputeVcpPlannerResult)
+    rebuild.mockResolvedValue({ rewrote: false, reason: 'incomplete' })
+    const ds = {
+      query: vi.fn().mockResolvedValue([
+        {
+          currentRevision: 4,
+          recomputedRevision: 1,
+          updatedAt: new Date(),
+        },
+      ]),
+    } as unknown as DataSource
+    const result = await runScheduledWorkHandler(
+      ds,
+      item({ kind: 'vcp.precompute', payload: {}, origin: 'timezone-save' }),
+    )
+    expect(result).toEqual({
+      outcome: 'completed',
+      counts: {
+        hoursCells: 3,
+        cohortMonths: 2,
+        snapshotCells: 1,
+        visitAnchorDatesUpdated: 0,
+      },
+    })
+    expect(rebuild).toHaveBeenCalledWith(
+      expect.objectContaining({
+        identity: expect.objectContaining({
+          actorUserId: 8,
+          actorOrgId: 1,
+          effectiveOrgId: 4,
+          actingAsUserId: null,
+        }),
+      }),
+    )
+  })
+
   it('logs an incomplete mapping rebuild as failed and leaves the queue to retry', async () => {
     rebuild.mockResolvedValue({ rewrote: false, reason: 'incomplete' })
     const ds = {

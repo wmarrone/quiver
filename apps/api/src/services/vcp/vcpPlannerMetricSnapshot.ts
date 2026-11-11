@@ -13,6 +13,7 @@ import {
   PRACTICE_SLICE_LOCATION_ID,
   RptOrgPlannerMetricSnapshot,
 } from '../../entities/RptOrgPlannerMetricSnapshot'
+import { currentMappingRevisions } from './concessionMappingRevision'
 import {
   assemblePlannerActuals,
   gatherPlannerPrimitives,
@@ -123,19 +124,16 @@ export type SnapshotActualsResult = SnapshotActualsHit | SnapshotActualsMiss
 export async function writeOrgPlannerMetricSnapshot(
   dataSource: DataSource,
   orgId: number,
-  computedAt = new Date(),
-  throwIfLostLease?: () => void,
-  fence?: { holder: string },
+  computedAt: Date | undefined,
+  throwIfLostLease: (() => void) | undefined,
+  fence: { holder: string },
   options?: { mappingRevision?: number | null },
 ): Promise<number> {
+  const asOf = computedAt ?? new Date()
   const repo = dataSource.getRepository(RptOrgPlannerMetricSnapshot)
   const persist = async (
     work: (store: Repository<RptOrgPlannerMetricSnapshot>) => Promise<unknown>,
   ): Promise<void> => {
-    if (fence == null) {
-      await work(repo)
-      return
-    }
     await dataSource.transaction(async (manager) => {
       await assertCohortFence((sql, params) => manager.query(sql, params), orgId, fence.holder)
       await work(manager.getRepository(RptOrgPlannerMetricSnapshot))
@@ -145,7 +143,7 @@ export async function writeOrgPlannerMetricSnapshot(
 
   for (const horizon of VCP_ACTUALS_HORIZONS) {
     throwIfLostLease?.()
-    const window = trailingMonthWindow(horizon, computedAt)
+    const window = trailingMonthWindow(horizon, asOf)
     const { practice, byLocation } = await gatherPlannerPrimitives(dataSource, {
       orgIds: [orgId],
       window,
@@ -163,7 +161,7 @@ export async function writeOrgPlannerMetricSnapshot(
       throwIfLostLease?.()
       if (existing != null) {
         existing.primitives = slice.primitives
-        existing.computedAt = computedAt
+        existing.computedAt = asOf
         existing.computationVersion = PLANNER_SNAPSHOT_COMPUTATION_VERSION
         existing.definitionVersion = DEFINITION_VERSION
         if (options?.mappingRevision !== undefined) {
@@ -178,7 +176,7 @@ export async function writeOrgPlannerMetricSnapshot(
               locationId: slice.locationId,
               horizon,
               primitives: slice.primitives,
-              computedAt,
+              computedAt: asOf,
               computationVersion: PLANNER_SNAPSHOT_COMPUTATION_VERSION,
               definitionVersion: DEFINITION_VERSION,
               ...(options?.mappingRevision === undefined
@@ -523,26 +521,4 @@ export async function getLocationPrimitiveSlicesFromSnapshot(
   }
 
   return { ok: true, slices }
-}
-
-async function currentMappingRevisions(
-  dataSource: DataSource,
-  orgIds: readonly number[],
-): Promise<Map<number, number>> {
-  const out = new Map<number, number>()
-  if (orgIds.length === 0) return out
-  const rows = (await dataSource.query(
-    `
-    SELECT org_id AS orgId, current_revision AS currentRevision
-      FROM cdr_concession_mapping_revision
-     WHERE org_id IN (${orgIds.map(() => '?').join(', ')})
-    `,
-    [...orgIds],
-  )) as Array<{ orgId: number | string; currentRevision: number | string }>
-  for (const row of rows) {
-    const orgId = Number(row.orgId)
-    const revision = Number(row.currentRevision)
-    if (Number.isInteger(orgId) && Number.isFinite(revision)) out.set(orgId, revision)
-  }
-  return out
 }

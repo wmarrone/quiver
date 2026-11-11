@@ -15,7 +15,12 @@ import { calendarMonthKey, type CalendarMonth } from '../rpt/rptProviderHoursSer
 import { KPI_HISTORY_COMPUTATION_VERSION } from '../kpiHistory/kpiHistoryVersions'
 import { writeMonthlyKpiHistory } from '../kpiHistory/writeMonthlyKpiHistory'
 import { lastCompletedMonthEnd } from './vcpTrailingWindow'
-import { markRecomputed, markRecomputing, readRevision } from './concessionMappingRevision'
+import {
+  clearRecomputing,
+  markRecomputed,
+  markRecomputing,
+  readRevision,
+} from './concessionMappingRevision'
 import { writeOrgPlannerMetricSnapshot } from './vcpPlannerMetricSnapshot'
 
 export type ConcessionRebuildResult = {
@@ -193,6 +198,7 @@ async function failedCompletion(
   reason: string,
   counts?: { monthsVisited?: number; snapshotRows?: number },
 ): Promise<void> {
+  await clearRecomputing(input.dataSource, input.orgId)
   const snapshotRows = counts?.snapshotRows
   await writeCohortCompletionIfAbsent(input.dataSource, input.orgId, input.identity, {
     ...detailsBase,

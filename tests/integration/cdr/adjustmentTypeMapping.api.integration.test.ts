@@ -1,6 +1,13 @@
 import { expect, it } from 'vitest'
-import { generateSlug } from '@quiver/types'
+import { generateSlug, NONCLINICAL_SCOPE_BY_KEY } from '@quiver/types'
 import { AppDataSource } from '../../../apps/api/src/db/data-source'
+import { User } from '../../../apps/api/src/entities/User'
+import {
+  acquireCohortRecomputeLock,
+  releaseCohortRecomputeLock,
+} from '../../../apps/api/src/services/rpt/cohortRecomputeLock'
+import { runScheduledWorkHandler } from '../../../apps/api/src/services/workQueue/scheduledWorkHandlers'
+import { recheckVcpPrecomputeRequester } from '../../../apps/api/src/services/workQueue/vcpPrecomputeAccess'
 import { CdrAdjustment } from '../../../apps/api/src/entities/CdrAdjustment'
 import { CdrInvoice } from '../../../apps/api/src/entities/CdrInvoice'
 import { CdrLineItem } from '../../../apps/api/src/entities/CdrLineItem'
@@ -122,11 +129,13 @@ describeDb('QVR-117 adjustment type mapping API', () => {
     )) as Array<Record<string, unknown>>
     const create = audits.find((row) => row.action === 'cdr_adjustment_type_mapping.create')
     const update = audits.find((row) => row.action === 'cdr_adjustment_type_mapping.update')
+    expect(Object.keys(detailsOf(create!)).sort()).toEqual(['adjustmentType', 'newRole', 'oldRole'])
     expect(detailsOf(create!)).toEqual({
       adjustmentType: TYPE,
       oldRole: null,
       newRole: 'price_concession',
     })
+    expect(Object.keys(detailsOf(update!)).sort()).toEqual(['adjustmentType', 'newRole', 'oldRole'])
     expect(detailsOf(update!)).toEqual({
       adjustmentType: TYPE,
       oldRole: 'price_concession',
@@ -236,5 +245,90 @@ describeDb('QVR-117 adjustment type mapping API', () => {
       .get('/api/cdr/adjustment-type-mappings')
       .set('x-org-context', fx.foreignOrg.slug)
     expect(switched.status).toBe(403)
+  })
+
+  it('ignores a requester in the body and queues the principal', async () => {
+    const saved = await fx.adminAgent.put('/api/cdr/adjustment-type-mappings').send({
+      adjustmentType: TYPE,
+      role: 'negotiated_rate',
+      requestedByUserId: 999_999,
+    })
+    expect(saved.status).toBe(200)
+    const rows = (await AppDataSource.query(
+      `SELECT requested_by_user_id AS requestedBy
+         FROM scheduled_work_item
+        WHERE org_id = ?
+        ORDER BY id DESC
+        LIMIT 1`,
+      [fx.org.id],
+    )) as Array<{ requestedBy: number | string }>
+    expect(Number(rows[0]?.requestedBy)).toBe(fx.admin.id)
+  })
+
+  it('AC-9: a mapping edit while the cohort lock is held returns 200 and stays dirty', async () => {
+    expect(await acquireCohortRecomputeLock(AppDataSource, fx.org.id, 'edit-time')).toBe(true)
+    try {
+      const saved = await fx.adminAgent
+        .put('/api/cdr/adjustment-type-mappings')
+        .send({ adjustmentType: TYPE, role: 'price_concession' })
+      expect(saved.status).toBe(200)
+      const revision = (await AppDataSource.query(
+        `SELECT current_revision AS currentRevision, recomputed_revision AS recomputedRevision
+           FROM cdr_concession_mapping_revision WHERE org_id = ?`,
+        [fx.org.id],
+      )) as Array<{ currentRevision: number | string; recomputedRevision: number | string }>
+      expect(Number(revision[0]?.currentRevision)).toBeGreaterThan(
+        Number(revision[0]?.recomputedRevision),
+      )
+    } finally {
+      await releaseCohortRecomputeLock(AppDataSource, fx.org.id, 'edit-time')
+    }
+  })
+
+  it('rechecks a concession-mapping requester on the live grant, and refuses reconcile acting-as', async () => {
+    const allowed = await recheckVcpPrecomputeRequester(AppDataSource, {
+      origin: 'concession-mapping',
+      userId: fx.admin.id,
+      orgId: fx.org.id,
+      actingAsUserId: null,
+    })
+    expect(allowed).toEqual({ ok: true, actingAsUserId: null })
+
+    const unitsScope = NONCLINICAL_SCOPE_BY_KEY.get('units')!.code
+    const units = (await AppDataSource.query(
+      `SELECT user_id AS userId FROM user_org_membership WHERE org_id = ? AND nonclinical_scope = ?`,
+      [fx.org.id, unitsScope],
+    )) as Array<{ userId: number | string }>
+    const limited = await recheckVcpPrecomputeRequester(AppDataSource, {
+      origin: 'concession-mapping',
+      userId: Number(units[0]?.userId),
+      orgId: fx.org.id,
+      actingAsUserId: null,
+    })
+    expect(limited).toEqual({ ok: false, reason: 'not_unrestricted' })
+
+    const bare = await AppDataSource.getRepository(User).findOne({
+      where: { orgId: fx.bareOrg.id },
+    })
+    const outsider = await recheckVcpPrecomputeRequester(AppDataSource, {
+      origin: 'concession-mapping',
+      userId: bare!.id,
+      orgId: fx.org.id,
+      actingAsUserId: null,
+    })
+    expect(outsider).toEqual({ ok: false, reason: 'requester_not_member' })
+
+    const refused = await runScheduledWorkHandler(AppDataSource, {
+      id: 1,
+      slug: `reconcile-acting-as-${fx.org.id}`,
+      orgId: fx.org.id,
+      kind: 'vcp.precompute',
+      payload: {},
+      attempt: 0,
+      requestedByUserId: null,
+      origin: 'concession-mapping-reconcile',
+      actingAsUserId: fx.admin.id,
+    })
+    expect(refused.outcome).toBe('handler_failed')
   })
 })

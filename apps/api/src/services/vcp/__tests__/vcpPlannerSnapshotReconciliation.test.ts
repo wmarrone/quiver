@@ -347,6 +347,15 @@ describe('VCP planner snapshot ↔ live reconciliation', () => {
     sql.includes('AS locationId') || sql.includes('location_id AS locationId')
 
   function query(sql: string, binds: readonly unknown[] = []): Promise<unknown[]> {
+    if (sql.includes('rpt_org_cohort_recompute_lock')) {
+      return Promise.resolve([
+        {
+          holder: 'snapshot-test',
+          expiresAt: new Date('2099-01-01T00:00:00.000Z'),
+          dbNow: new Date('2026-01-01T00:00:00.000Z'),
+        },
+      ])
+    }
     const scope = scopedLocations(sql, binds)
 
     if (sql.includes('SELECT patientId, scheduledAt, locationId')) {
@@ -774,7 +783,12 @@ describe('VCP planner snapshot ↔ live reconciliation', () => {
 
     dataSource = {
       query: vi.fn((sql: string, binds?: unknown[]) => query(sql, binds ?? [])),
-      transaction: vi.fn(async (fn: (m: unknown) => Promise<unknown>) => fn({})),
+      transaction: vi.fn(async (fn: (m: unknown) => Promise<unknown>) =>
+        fn({
+          query: (sql: string, binds?: unknown[]) => query(sql, binds ?? []),
+          getRepository: () => snapshotRepo,
+        }),
+      ),
       getRepository: (entity: { name?: string }) => {
         switch (entity.name) {
           case 'CdrInvoice':
@@ -906,7 +920,9 @@ describe('VCP planner snapshot ↔ live reconciliation', () => {
   for (const horizon of ['T3', 'T12'] as const) {
     it(`practice snapshot equals live actuals (${horizon})`, async () => {
       const live = await liveActuals(horizon)
-      await writeOrgPlannerMetricSnapshot(dataSource as never, ORG_ID, asOf)
+      await writeOrgPlannerMetricSnapshot(dataSource as never, ORG_ID, asOf, undefined, {
+        holder: 'snapshot-test',
+      })
       const snapshot = await snapshotActuals(horizon)
       expect(snapshot).not.toBeNull()
       expect(snapshot).toEqual(live)
@@ -933,7 +949,9 @@ describe('VCP planner snapshot ↔ live reconciliation', () => {
     ] as const) {
       it(`${label} snapshot equals live actuals (${horizon})`, async () => {
         const live = await liveActuals(horizon, [locationId])
-        await writeOrgPlannerMetricSnapshot(dataSource as never, ORG_ID, asOf)
+        await writeOrgPlannerMetricSnapshot(dataSource as never, ORG_ID, asOf, undefined, {
+          holder: 'snapshot-test',
+        })
         const snapshot = await snapshotActuals(horizon, [locationId])
         expect(snapshot).not.toBeNull()
         expect(snapshot).toEqual(live)
@@ -943,7 +961,9 @@ describe('VCP planner snapshot ↔ live reconciliation', () => {
     it(`two-location operating-unit snapshot equals live actuals (${horizon})`, async () => {
       const ouIds = [LOC_A, LOC_B]
       const live = await liveActuals(horizon, ouIds)
-      await writeOrgPlannerMetricSnapshot(dataSource as never, ORG_ID, asOf)
+      await writeOrgPlannerMetricSnapshot(dataSource as never, ORG_ID, asOf, undefined, {
+        holder: 'snapshot-test',
+      })
       const snapshot = await snapshotActuals(horizon, ouIds)
       expect(snapshot).not.toBeNull()
       expect(snapshot).toEqual(live)
@@ -1020,7 +1040,9 @@ describe('VCP planner snapshot ↔ live reconciliation', () => {
   })
 
   it('overlays scope metadata on snapshot hits for operating-unit sets', async () => {
-    await writeOrgPlannerMetricSnapshot(dataSource as never, ORG_ID, asOf)
+    await writeOrgPlannerMetricSnapshot(dataSource as never, ORG_ID, asOf, undefined, {
+      holder: 'snapshot-test',
+    })
     const result = await liveActualsRaw('T3', {
       locationIds: [LOC_A, LOC_B],
       scopeKind: 'operating_unit',
@@ -1036,7 +1058,9 @@ describe('VCP planner snapshot ↔ live reconciliation', () => {
   })
 
   it('misses the snapshot path when one member slice of a set is stale', async () => {
-    await writeOrgPlannerMetricSnapshot(dataSource as never, ORG_ID, asOf)
+    await writeOrgPlannerMetricSnapshot(dataSource as never, ORG_ID, asOf, undefined, {
+      holder: 'snapshot-test',
+    })
     const locB = snapshotRows.find((r) => r.locationId === LOC_B && r.horizon === 'T3')
     expect(locB).toBeDefined()
     locB!.computedAt = new Date(asOf.getTime() - 48 * 60 * 60 * 1000)
@@ -1053,7 +1077,9 @@ describe('VCP planner snapshot ↔ live reconciliation', () => {
   })
 
   it('misses with versionMismatch when definition_version is not the deployed constant', async () => {
-    await writeOrgPlannerMetricSnapshot(dataSource as never, ORG_ID, asOf)
+    await writeOrgPlannerMetricSnapshot(dataSource as never, ORG_ID, asOf, undefined, {
+      holder: 'snapshot-test',
+    })
     for (const row of snapshotRows) row.definitionVersion = 0
 
     const snapshot = await getActualsFromSnapshot(dataSource as never, [ORG_ID], 'T3', [ORG_SLUG], {
@@ -1063,7 +1089,9 @@ describe('VCP planner snapshot ↔ live reconciliation', () => {
   })
 
   it('misses with versionMismatch when the snapshot was computed before the calendar-date axis', async () => {
-    await writeOrgPlannerMetricSnapshot(dataSource as never, ORG_ID, asOf)
+    await writeOrgPlannerMetricSnapshot(dataSource as never, ORG_ID, asOf, undefined, {
+      holder: 'snapshot-test',
+    })
     for (const row of snapshotRows) row.computationVersion = 0
 
     const snapshot = await getActualsFromSnapshot(dataSource as never, [ORG_ID], 'T3', [ORG_SLUG], {
@@ -1073,7 +1101,9 @@ describe('VCP planner snapshot ↔ live reconciliation', () => {
   })
 
   it('misses with schemaMismatch when primitives lack new counter fields', async () => {
-    await writeOrgPlannerMetricSnapshot(dataSource as never, ORG_ID, asOf)
+    await writeOrgPlannerMetricSnapshot(dataSource as never, ORG_ID, asOf, undefined, {
+      holder: 'snapshot-test',
+    })
     const row = snapshotRows.find((r) => r.locationId === -1 && r.horizon === 'T3')
     expect(row).toBeDefined()
     const legacy = { ...row!.primitives }
@@ -1092,7 +1122,9 @@ describe('VCP planner snapshot ↔ live reconciliation', () => {
   })
 
   it('misses with stale when the snapshot is older than the freshness window', async () => {
-    await writeOrgPlannerMetricSnapshot(dataSource as never, ORG_ID, asOf)
+    await writeOrgPlannerMetricSnapshot(dataSource as never, ORG_ID, asOf, undefined, {
+      holder: 'snapshot-test',
+    })
     const staleAsOf = new Date(asOf.getTime() + 48 * 60 * 60 * 1000)
     const snapshot = await getActualsFromSnapshot(dataSource as never, [ORG_ID], 'T3', [ORG_SLUG], {
       asOf: staleAsOf,
@@ -1101,7 +1133,9 @@ describe('VCP planner snapshot ↔ live reconciliation', () => {
   })
 
   it('misses with missing when a rollup org has no snapshot slice', async () => {
-    await writeOrgPlannerMetricSnapshot(dataSource as never, ORG_ID, asOf)
+    await writeOrgPlannerMetricSnapshot(dataSource as never, ORG_ID, asOf, undefined, {
+      holder: 'snapshot-test',
+    })
     const snapshot = await getActualsFromSnapshot(
       dataSource as never,
       [ORG_ID, 999],
@@ -1113,7 +1147,9 @@ describe('VCP planner snapshot ↔ live reconciliation', () => {
   })
 
   it('deletes orphaned location slices on rewrite', async () => {
-    await writeOrgPlannerMetricSnapshot(dataSource as never, ORG_ID, asOf)
+    await writeOrgPlannerMetricSnapshot(dataSource as never, ORG_ID, asOf, undefined, {
+      holder: 'snapshot-test',
+    })
     const orphanLocationId = 999
     const practiceRow = snapshotRows.find((r) => r.locationId === -1 && r.horizon === 'T3')
     expect(practiceRow).toBeDefined()
@@ -1134,7 +1170,9 @@ describe('VCP planner snapshot ↔ live reconciliation', () => {
     const before = await snapshotActuals('T3', [orphanLocationId])
     expect(before).not.toBeNull()
 
-    await writeOrgPlannerMetricSnapshot(dataSource as never, ORG_ID, asOf)
+    await writeOrgPlannerMetricSnapshot(dataSource as never, ORG_ID, asOf, undefined, {
+      holder: 'snapshot-test',
+    })
     const after = await snapshotActuals('T3', [orphanLocationId])
     expect(after).toBeNull()
     expect(snapshotRows.some((r) => r.locationId === orphanLocationId)).toBe(false)
