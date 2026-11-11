@@ -44,7 +44,7 @@
 # ac8-bad-glob        path contains ?
 # ac8-no-match        entry matches no file in the head tree
 # output              annotation carries rule, path, size, sha, allowlist path, fix line, count
-# codeowners          catch-all pattern, and listed paths owned by @mark-arrowaud
+# codeowners          * @mark-arrowaud, tooling folders unowned, other listed paths owned by @mark-arrowaud
 # Pass: csv-exact, template-tsv, export-ts, noah-xml, census-csv, merge-master,
 # delete-only, ref-xlsx, ref-pdf, ref-whole-pack.
 set -euo pipefail
@@ -789,6 +789,9 @@ match_from() {
 co_match() {
   local pattern=$1
   local file=$2
+  if [ "$pattern" = "*" ]; then
+    return 0
+  fi
   local body=$pattern
   FOLDER=0
   if [ "${pattern:0:1}" = "/" ]; then
@@ -817,19 +820,28 @@ while IFS= read -r line || [ -n "$line" ]; do
   case "$line" in
     '' | \#*) continue ;;
   esac
-  pattern=${line%% *}
-  owners=${line#* }
-  owners=${owners%%$'\r'}
-  if [ "$pattern" = "*" ] || [ "$pattern" = "/*" ] || [ "$pattern" = "**" ]; then
+  case "$line" in
+    *' '*)
+      pattern=${line%% *}
+      owners=${line#* }
+      owners=${owners%%$'\r'}
+      ;;
+    *)
+      pattern=$line
+      owners=''
+      ;;
+  esac
+  if [ "$pattern" = "/*" ] || [ "$pattern" = "**" ]; then
     catchall=1
+  fi
+  if [ "$pattern" = "*" ] && [ "$owners" = "@mark-arrowaud" ]; then
+    star_owner=1
   fi
   CO_PAT+=("$pattern")
   CO_OWN+=("$owners")
 done <"$CODEOWNERS"
 
 listed=(
-  ".github/CODEOWNERS|/.github/"
-  ".cursor/plans/x.md|/.cursor/"
   "infra/envs/prod/README.md|/infra/"
   "docs/dev/engineering-standards.md|/docs/"
   "apps/api/scripts/checkAssistantCoverage.ts|apps/api/scripts/checkAssistantCoverage.ts"
@@ -846,6 +858,15 @@ listed=(
   "apps/api/src/middleware/auth.ts|apps/api/src/middleware/"
   "package.json|/package.json"
   "pnpm-lock.yaml|/pnpm-lock.yaml"
+  "apps/api/src/app.ts|*"
+)
+exempt=(
+  ".github/workflows/ci-pr.yml|/.github/"
+  ".cursor/plans/x.md|/.cursor/"
+  ".vscode/settings.json|/.vscode/"
+  ".claude/skills/x.md|/.claude/"
+  "planning/context/system-architecture.md|/planning/"
+  "tasks/sample-task.md|/tasks/"
 )
 owner_bad=0
 for item in "${listed[@]}"; do
@@ -863,10 +884,25 @@ for item in "${listed[@]}"; do
     printf 'GUARD\tcodeowners\tRED\t%s owner [%s]\n' "$file" "$owner" >&2
   fi
 done
-if [ "$catchall" -eq 0 ] && [ "$owner_bad" -eq 0 ]; then
+for item in "${exempt[@]}"; do
+  file=${item%%|*}
+  owner=""
+  i=0
+  while [ "$i" -lt "${#CO_PAT[@]}" ]; do
+    if co_match "${CO_PAT[$i]}" "$file"; then
+      owner=${CO_OWN[$i]}
+    fi
+    i=$((i + 1))
+  done
+  if [ -n "$owner" ]; then
+    owner_bad=1
+    printf 'GUARD\tcodeowners\tRED\t%s should have no owner [%s]\n' "$file" "$owner" >&2
+  fi
+done
+if [ "${star_owner:-0}" -eq 1 ] && [ "$catchall" -eq 0 ] && [ "$owner_bad" -eq 0 ]; then
   pass codeowners
 else
-  red codeowners "catch-all or listed path owner"
+  red codeowners "catch-all owner or exempt path"
 fi
 
 if [ "$failures" -eq 0 ]; then

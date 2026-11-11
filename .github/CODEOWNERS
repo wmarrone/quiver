@@ -1,8 +1,8 @@
 # Last matching pattern wins.
-# Owner on every line: @mark-arrowaud.
+# * assigns @mark-arrowaud to every file. A later line with no owner exempts that path.
 
-/.github/ @mark-arrowaud
-/.cursor/ @mark-arrowaud
+* @mark-arrowaud
+
 /infra/ @mark-arrowaud
 /docs/ @mark-arrowaud
 apps/api/scripts/checkAssistantCoverage.ts @mark-arrowaud
@@ -19,3 +19,11 @@ apps/api/src/middleware/ @mark-arrowaud
 /pnpm-lock.yaml @mark-arrowaud
 **/vitest.config.ts @mark-arrowaud
 **/vitest.integration.config.ts @mark-arrowaud
+
+# No code owner. Mark accepted that these do not need his review.
+/.github/
+/.cursor/
+/.vscode/
+/.claude/
+/planning/
+/tasks/

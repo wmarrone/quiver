@@ -141,12 +141,10 @@ Every entry has `path`, `kind` (`fixture` or `reference`), `limits.extensions`, 
 
 ## CODEOWNERS
 
-Follow M2 and Part 2c / AC13 as cleared (F1, BH108P-1). Remove `* @mark-arrowaud`. The file lists `@mark-arrowaud` only on these paths:
+Mark later ruled that `* @mark-arrowaud` stays, so he owns every file, and that these paths have no owner: `/.github/`, `/.cursor/`, `/.vscode/`, `/.claude/`, `/planning/`, and `/tasks/`. He accepted that `.github/` changes do not need his code-owner review. The named paths below stay listed for `@mark-arrowaud` as well:
 
-Part 2c paths that exist on `a21a139c`:
+Part 2c paths that exist on `a21a139c`, other than the unowned folders above:
 
-- `/.github/`
-- `/.cursor/`
 - `/infra/`
 - `/docs/`
 - `apps/api/scripts/checkAssistantCoverage.ts`
@@ -169,9 +167,9 @@ Plus:
 
 Paths that are not on disk stay off this file. QVR-88 adds `apps/api/src/cdr/adapters/suno/__tests__/himsa13/licensed/` with the files. QVR-80 adds `packages/ci-gate/`, `coverage/baseline.json`, and `apps/api/scripts/apiCoverageInclude.ts` when those paths exist. QVR-81 adds its two files when their names are fixed.
 
-AC13: `ingest-guard.test.sh` reads CODEOWNERS with last-match-wins. It fails if any rule’s pattern is exactly `*`, `/*`, or `**`. It fails if any path in the list above resolves to an owner other than `@mark-arrowaud`. A longer pattern such as `**/vitest.config.ts` is one of the listed paths, not a catch-all.
+AC13: `ingest-guard.test.sh` reads CODEOWNERS with last-match-wins. It requires `* @mark-arrowaud`. It fails if a pattern is exactly `/*` or `**`. It fails if a path in the named list resolves to an owner other than `@mark-arrowaud`, or if a file under an exempt folder has an owner. A longer pattern such as `**/vitest.config.ts` is one of the listed paths, not a catch-all.
 
-R8.4 at [docs/dev/engineering-standards.md](docs/dev/engineering-standards.md) line 317, the R8.7 register row at line 335, [infra/envs/prod/README.md](infra/envs/prod/README.md) line 196, and QVR-80-AC21 currently describe the catch-all. The implementation updates those so they describe this named list.
+R8.4 at [docs/dev/engineering-standards.md](docs/dev/engineering-standards.md) line 317, the R8.7 register row at line 335, [infra/envs/prod/README.md](infra/envs/prod/README.md) line 196, [docs/dev/craftsmanship-audit.md](docs/dev/craftsmanship-audit.md), and QVR-80-AC21 describe this catch-all and the unowned folders.
 
 ## Tests the implementation must include
 
