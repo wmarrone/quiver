@@ -123,6 +123,14 @@ async function storedLocationIds(
   return new Set(rows.map((row) => row.locationId).filter((id) => id >= 0))
 }
 
+export type WriteMonthlyKpiHistoryOptions = {
+  holder: string
+  throwIfStopped?: () => void
+  versions?: { computation: number; definition: number }
+  mappingRevision?: number | null
+  monthsWritten?: Set<string>
+}
+
 /**
  * Upsert one org's months inside the cohort fence. Never deletes.
  * The `-1` row is the sum of the stored location rows for that month,
@@ -133,14 +141,13 @@ export async function writeMonthlyKpiHistory(
   orgId: number,
   from: CalendarMonth,
   to: CalendarMonth,
-  holder: string,
-  throwIfStopped?: () => void,
-  versions: { computation: number; definition: number } = {
+  options: WriteMonthlyKpiHistoryOptions,
+): Promise<number> {
+  const versions = options.versions ?? {
     computation: KPI_HISTORY_COMPUTATION_VERSION,
     definition: DEFINITION_VERSION,
-  },
-  options?: { mappingRevision?: number | null; monthsWritten?: Set<string> },
-): Promise<number> {
+  }
+  const holder = options.holder
   const active = await dataSource.getRepository(Location).find({
     where: { orgId, deactivatedAt: IsNull() },
     select: ['id'],
@@ -152,13 +159,13 @@ export async function writeMonthlyKpiHistory(
   const targets = locationTargets(activity, floor, activeIds)
   let written = 0
   for (const chunk of chunksNewestFirst(enumerateCalendarMonths(from, to))) {
-    throwIfStopped?.()
+    options.throwIfStopped?.()
     for (const point of chunk) {
       const monthRows = await writeMonth(dataSource, orgId, point, activeIds, targets, holder, {
         versions,
-        mappingRevision: options?.mappingRevision,
+        mappingRevision: options.mappingRevision,
       })
-      if (monthRows > 0) options?.monthsWritten?.add(calendarMonthKey(point.year, point.month))
+      if (monthRows > 0) options.monthsWritten?.add(calendarMonthKey(point.year, point.month))
       written += monthRows
     }
   }

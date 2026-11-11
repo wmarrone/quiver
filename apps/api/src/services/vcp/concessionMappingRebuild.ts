@@ -15,12 +15,7 @@ import { calendarMonthKey, type CalendarMonth } from '../rpt/rptProviderHoursSer
 import { KPI_HISTORY_COMPUTATION_VERSION } from '../kpiHistory/kpiHistoryVersions'
 import { writeMonthlyKpiHistory } from '../kpiHistory/writeMonthlyKpiHistory'
 import { lastCompletedMonthEnd } from './vcpTrailingWindow'
-import {
-  clearRecomputing,
-  markRecomputed,
-  markRecomputing,
-  readRevision,
-} from './concessionMappingRevision'
+import { markRecomputed, readRevision } from './concessionMappingRevision'
 import { writeOrgPlannerMetricSnapshot } from './vcpPlannerMetricSnapshot'
 
 export type ConcessionRebuildResult = {
@@ -111,7 +106,6 @@ export async function rebuildConcessionHistory(input: {
         await failedCompletion(input, detailsBase, 'lost_lease')
         return { rewrote: false, reason: 'fence_lost' as const }
       }
-      await markRecomputing(input.dataSource, input.orgId, revision.currentRevision)
       try {
         const monthsWritten = new Set<string>()
         let snapshotRows = 0
@@ -121,10 +115,16 @@ export async function rebuildConcessionHistory(input: {
             input.orgId,
             range.from,
             range.to,
-            lease.holder,
-            lease.throwIfStopped,
-            { computation: KPI_HISTORY_COMPUTATION_VERSION, definition: DEFINITION_VERSION },
-            { mappingRevision: revision.currentRevision, monthsWritten },
+            {
+              holder: lease.holder,
+              throwIfStopped: lease.throwIfStopped,
+              versions: {
+                computation: KPI_HISTORY_COMPUTATION_VERSION,
+                definition: DEFINITION_VERSION,
+              },
+              mappingRevision: revision.currentRevision,
+              monthsWritten,
+            },
           )
         }
         snapshotRows += await writeOrgPlannerMetricSnapshot(
@@ -198,7 +198,6 @@ async function failedCompletion(
   reason: string,
   counts?: { monthsVisited?: number; snapshotRows?: number },
 ): Promise<void> {
-  await clearRecomputing(input.dataSource, input.orgId)
   const snapshotRows = counts?.snapshotRows
   await writeCohortCompletionIfAbsent(input.dataSource, input.orgId, input.identity, {
     ...detailsBase,

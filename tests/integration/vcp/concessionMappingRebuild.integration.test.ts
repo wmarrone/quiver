@@ -88,7 +88,7 @@ describeDb('integration: concession mapping rebuild and reconcile', () => {
       origin: 'concession-mapping-reconcile',
       actingAsUserId: null,
     })
-    await waitUntilRecomputing(fx.org.id)
+    await waitUntilIntent(fx.org.id)
     await AppDataSource.query(
       `UPDATE cdr_concession_mapping_revision SET current_revision = current_revision + 1 WHERE org_id = ?`,
       [fx.org.id],
@@ -222,7 +222,6 @@ describeDb('integration: concession mapping rebuild and reconcile', () => {
     expect(revision.currentRevision).toBe(2)
     expect(revision.recomputedRevision).toBe(1)
     expect(isDirty(revision)).toBe(true)
-    expect(await recomputingOf(fx.org.id)).toBeNull()
     const completions = await completionRows(fx.org.id)
     expect(completions.some((row) => row.outcome === 'succeeded')).toBe(false)
     expect(completions.some((row) => row.outcome === 'failed' && row.reason === 'incomplete')).toBe(
@@ -230,7 +229,7 @@ describeDb('integration: concession mapping rebuild and reconcile', () => {
     )
   })
 
-  it('a lost lease mid-run leaves the marker dirty and clears the in-progress revision', async () => {
+  it('a lost lease mid-run leaves the marker dirty', async () => {
     const fx = await seedDeliveryPractice('Concession lost lease')
     const closed = closedMonth()
     await seedMonth(fx.org.id, fx.location.id, closed, 1)
@@ -248,7 +247,6 @@ describeDb('integration: concession mapping rebuild and reconcile', () => {
     const revision = await readRevision(AppDataSource, fx.org.id)
     expect(revision.currentRevision).toBe(2)
     expect(revision.recomputedRevision).toBe(1)
-    expect(await recomputingOf(fx.org.id)).toBeNull()
   })
 
   it('two edits during one run finish at the final revision', async () => {
@@ -263,7 +261,7 @@ describeDb('integration: concession mapping rebuild and reconcile', () => {
     })
     const work = await latestWork(fx.org.id)
     const running = runScheduledWorkHandler(AppDataSource, workItem(work, fx.org.id))
-    await waitUntilRecomputing(fx.org.id)
+    await waitUntilIntent(fx.org.id)
     await bumpRevision(AppDataSource.manager, fx.org.id)
     await bumpRevision(AppDataSource.manager, fx.org.id)
     const first = await running
@@ -285,7 +283,6 @@ describeDb('integration: concession mapping rebuild and reconcile', () => {
     const done = await readRevision(AppDataSource, fx.org.id)
     expect(done.currentRevision).toBe(4)
     expect(done.recomputedRevision).toBe(4)
-    expect(await recomputingOf(fx.org.id)).toBeNull()
   })
 
   it('an edit while the cohort lock is held stays dirty until a later pass', async () => {
@@ -380,12 +377,11 @@ async function setRevision(orgId: number, current: number, recomputed: number): 
   await AppDataSource.query(
     `
     INSERT INTO cdr_concession_mapping_revision (
-      org_id, current_revision, recomputed_revision, recomputing_revision, updated_at
-    ) VALUES (?, ?, ?, NULL, CURRENT_TIMESTAMP(3))
+      org_id, current_revision, recomputed_revision, updated_at
+    ) VALUES (?, ?, ?, CURRENT_TIMESTAMP(3))
     ON DUPLICATE KEY UPDATE
       current_revision = VALUES(current_revision),
-      recomputed_revision = VALUES(recomputed_revision),
-      recomputing_revision = NULL
+      recomputed_revision = VALUES(recomputed_revision)
     `,
     [orgId, current, recomputed],
   )
@@ -419,25 +415,24 @@ async function monthCount(orgId: number, month: { year: number; month: number })
   return Number(rows[0]?.n ?? 0)
 }
 
-async function waitUntilRecomputing(orgId: number): Promise<void> {
+async function waitUntilIntent(orgId: number): Promise<void> {
   const deadline = Date.now() + 20_000
   while (Date.now() < deadline) {
     const rows = (await AppDataSource.query(
-      `SELECT recomputing_revision AS recomputing FROM cdr_concession_mapping_revision WHERE org_id = ?`,
-      [orgId],
-    )) as Array<{ recomputing: number | null }>
-    if (rows[0]?.recomputing != null) return
+      `
+      SELECT id
+        FROM audit_log
+       WHERE resource_type = 'rpt_org_monthly_cohort_materialized'
+         AND resource_id = ?
+         AND action = ?
+       LIMIT 1
+      `,
+      [orgId, COHORT_RECOMPUTE_ACTIONS.intent],
+    )) as Array<{ id: number }>
+    if (rows.length > 0) return
     await new Promise((resolve) => setTimeout(resolve, 15))
   }
-  throw new Error('rebuild did not mark the revision it started')
-}
-
-async function recomputingOf(orgId: number): Promise<number | null> {
-  const rows = (await AppDataSource.query(
-    `SELECT recomputing_revision AS recomputing FROM cdr_concession_mapping_revision WHERE org_id = ?`,
-    [orgId],
-  )) as Array<{ recomputing: number | null }>
-  return rows[0]?.recomputing ?? null
+  throw new Error('rebuild did not record the run it started')
 }
 
 async function completionRows(

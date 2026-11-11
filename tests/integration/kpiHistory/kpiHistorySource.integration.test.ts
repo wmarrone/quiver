@@ -64,7 +64,7 @@ describeDb('integration: KPI history source', () => {
         COHORT_RECOMPUTE_RUNNING_TTL_MS,
       ),
     ).toBe(true)
-    await writeMonthlyKpiHistory(AppDataSource, fx.org.id, september, september, holder)
+    await writeMonthlyKpiHistory(AppDataSource, fx.org.id, september, september, { holder })
 
     const practice = await AppDataSource.getRepository(RptOrgLocationMonthlyKpiSnapshot).findOne({
       where: {
@@ -160,7 +160,7 @@ describeDb('integration: KPI history source', () => {
         COHORT_RECOMPUTE_RUNNING_TTL_MS,
       ),
     ).toBe(true)
-    await writeMonthlyKpiHistory(AppDataSource, fx.org.id, august, september, holder)
+    await writeMonthlyKpiHistory(AppDataSource, fx.org.id, august, september, { holder })
     const augustHistory = await practiceUnverified(fx.org.id, august)
     const septemberHistory = await practiceUnverified(fx.org.id, september)
     // Return dollars stay 0 until RETURN_DOLLAR_MODE is `returned-at`, so a
@@ -191,7 +191,7 @@ async function writtenUnverified(
   expect(
     await acquireCohortRecomputeLock(AppDataSource, orgId, holder, COHORT_RECOMPUTE_RUNNING_TTL_MS),
   ).toBe(true)
-  await writeMonthlyKpiHistory(AppDataSource, orgId, month, month, holder)
+  await writeMonthlyKpiHistory(AppDataSource, orgId, month, month, { holder })
   return practiceUnverified(orgId, month)
 }
 

@@ -185,7 +185,7 @@ describeDb('integration: KPI history cost fixture', () => {
           recompute.id,
           months[0]!,
           months[months.length - 1]!,
-          holder,
+          { holder },
         )
       })
     } finally {

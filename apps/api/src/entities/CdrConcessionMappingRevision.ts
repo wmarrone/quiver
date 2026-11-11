@@ -16,9 +16,6 @@ export class CdrConcessionMappingRevision {
   @Column({ type: 'int', name: 'recomputed_revision', default: 0 })
   recomputedRevision!: number
 
-  @Column({ type: 'int', name: 'recomputing_revision', nullable: true })
-  recomputingRevision!: number | null
-
   @UpdateDateColumn({ type: 'datetime', precision: 3, name: 'updated_at' })
   updatedAt!: Date
 

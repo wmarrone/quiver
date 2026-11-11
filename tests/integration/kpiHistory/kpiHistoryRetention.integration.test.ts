@@ -83,7 +83,7 @@ describeDb('integration: KPI history backfill and retention', () => {
         fx.org.id,
         { year: 2023, month: 11 },
         { year: 2026, month: 10 },
-        holder,
+        { holder },
       )
     })
     expect((await snapshotAt(fx.org.id, -1, 2018, 7))?.primitives.hours).toBe(96)
@@ -99,10 +99,12 @@ describeDb('integration: KPI history backfill and retention', () => {
           fx.org.id,
           { year: 2025, month: 10 },
           { year: 2026, month: 10 },
-          holder,
-          () => {
-            calls += 1
-            if (calls >= 2) throw new Error('stopped')
+          {
+            holder,
+            throwIfStopped: () => {
+              calls += 1
+              if (calls >= 2) throw new Error('stopped')
+            },
           },
         ),
       ).rejects.toThrow('stopped')
@@ -119,7 +121,7 @@ describeDb('integration: KPI history backfill and retention', () => {
         fx.org.id,
         { year: 2025, month: 10 },
         { year: 2026, month: 10 },
-        holder,
+        { holder },
       )
     })
     expect(await snapshotAt(fx.org.id, fx.location.id, 2025, 10)).not.toBeNull()
@@ -372,12 +374,14 @@ describeDb('integration: KPI history backfill and retention', () => {
           fx.org.id,
           first.from,
           { year: 2026, month: 10 },
-          holder,
-          () => {
-            calls += 1
-            if (calls >= 2) throw new Error('stopped')
+          {
+            holder,
+            throwIfStopped: () => {
+              calls += 1
+              if (calls >= 2) throw new Error('stopped')
+            },
+            versions: NEXT_VERSION,
           },
-          NEXT_VERSION,
         ),
       ).rejects.toThrow('stopped')
     })
@@ -392,9 +396,7 @@ describeDb('integration: KPI history backfill and retention', () => {
         fx.org.id,
         first.from,
         { year: 2026, month: 10 },
-        holder,
-        undefined,
-        NEXT_VERSION,
+        { holder, versions: NEXT_VERSION },
       )
     })
     const rows = await AppDataSource.getRepository(RptOrgLocationMonthlyKpiSnapshot).find({
@@ -418,9 +420,7 @@ describeDb('integration: KPI history backfill and retention', () => {
         fx.org.id,
         { year: 2026, month: 11 },
         { year: 2026, month: 11 },
-        holder,
-        undefined,
-        NEXT_VERSION,
+        { holder, versions: NEXT_VERSION },
       )
     })
     const closedRows = await AppDataSource.getRepository(RptOrgLocationMonthlyKpiSnapshot).find({

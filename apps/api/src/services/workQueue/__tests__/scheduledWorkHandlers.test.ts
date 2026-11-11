@@ -379,7 +379,6 @@ describe('runScheduledWorkHandler', () => {
         {
           currentRevision: 3,
           recomputedRevision: 1,
-          recomputingRevision: null,
           updatedAt: new Date(),
         },
       ]),
@@ -407,7 +406,6 @@ describe('runScheduledWorkHandler', () => {
         {
           currentRevision: 2,
           recomputedRevision: 2,
-          recomputingRevision: null,
           updatedAt: new Date(),
         },
       ]),
@@ -488,7 +486,6 @@ describe('runScheduledWorkHandler', () => {
         {
           currentRevision: 2,
           recomputedRevision: 1,
-          recomputingRevision: null,
           updatedAt: new Date(),
         },
       ]),

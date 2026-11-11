@@ -25,7 +25,6 @@ export class CdrAdjustmentTypeMapping1745645100126 implements MigrationInterface
         \`org_id\` int NOT NULL,
         \`current_revision\` int NOT NULL DEFAULT 0,
         \`recomputed_revision\` int NOT NULL DEFAULT 0,
-        \`recomputing_revision\` int NULL,
         \`updated_at\` datetime(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3) ON UPDATE CURRENT_TIMESTAMP(3),
         PRIMARY KEY (\`org_id\`),
         CONSTRAINT \`FK_cdr_concession_mapping_revision_org\` FOREIGN KEY (\`org_id\`) REFERENCES \`org\` (\`id\`) ON DELETE RESTRICT

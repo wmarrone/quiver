@@ -84,7 +84,7 @@ describeDb('integration: KPI history write', () => {
         COHORT_RECOMPUTE_RUNNING_TTL_MS,
       ),
     ).toBe(true)
-    await writeMonthlyKpiHistory(AppDataSource, fx.org.id, first.from, september, holder)
+    await writeMonthlyKpiHistory(AppDataSource, fx.org.id, first.from, september, { holder })
 
     const rows = await AppDataSource.getRepository(RptOrgLocationMonthlyKpiSnapshot).find({
       where: { orgId: fx.org.id, year: 2026, month: 9 },
@@ -97,7 +97,7 @@ describeDb('integration: KPI history write', () => {
     const quiet = await resolveKpiHistoryWindow(AppDataSource, fx.org.id, september, september)
     expect(quiet).toEqual({ from: september, widened: false })
     const before = await monthKeys(fx.org.id)
-    await writeMonthlyKpiHistory(AppDataSource, fx.org.id, quiet.from, september, holder)
+    await writeMonthlyKpiHistory(AppDataSource, fx.org.id, quiet.from, september, { holder })
     expect(await monthKeys(fx.org.id)).toEqual(before)
   })
 })

@@ -272,10 +272,7 @@ async function runHeld(
         input.orgId,
         historyFrom,
         historyTo,
-        holder,
-        throwIfStopped,
-        undefined,
-        { mappingRevision },
+        { holder, throwIfStopped, mappingRevision },
       )
     }
   } catch (err) {

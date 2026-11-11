@@ -92,8 +92,8 @@ export async function bumpRevision(em: EntityManager, orgId: number): Promise<nu
   await em.query(
     `
     INSERT INTO cdr_concession_mapping_revision (
-      org_id, current_revision, recomputed_revision, recomputing_revision, updated_at
-    ) VALUES (?, 1, 0, NULL, CURRENT_TIMESTAMP(3))
+      org_id, current_revision, recomputed_revision, updated_at
+    ) VALUES (?, 1, 0, CURRENT_TIMESTAMP(3))
     ON DUPLICATE KEY UPDATE
       current_revision = current_revision + 1,
       updated_at = CURRENT_TIMESTAMP(3)
@@ -102,34 +102,6 @@ export async function bumpRevision(em: EntityManager, orgId: number): Promise<nu
   )
   const revision = await readRevision(em, orgId)
   return revision.currentRevision
-}
-
-/** A failed run must not leave the in-progress marker set. Nothing reads it back. */
-export async function clearRecomputing(db: RevisionQuery, orgId: number): Promise<void> {
-  if (typeof db.query !== 'function') return
-  await db.query(
-    `
-    UPDATE cdr_concession_mapping_revision
-       SET recomputing_revision = NULL
-     WHERE org_id = ?
-    `,
-    [orgId],
-  )
-}
-
-export async function markRecomputing(
-  db: { query: (sql: string, params?: unknown[]) => Promise<unknown> },
-  orgId: number,
-  revision: number,
-): Promise<void> {
-  await db.query(
-    `
-    UPDATE cdr_concession_mapping_revision
-       SET recomputing_revision = ?
-     WHERE org_id = ?
-    `,
-    [revision, orgId],
-  )
 }
 
 /**
@@ -144,11 +116,10 @@ export async function markRecomputed(
   await db.query(
     `
     UPDATE cdr_concession_mapping_revision
-       SET recomputed_revision = GREATEST(recomputed_revision, ?),
-           recomputing_revision = IF(current_revision = ?, NULL, recomputing_revision)
+       SET recomputed_revision = GREATEST(recomputed_revision, ?)
      WHERE org_id = ?
     `,
-    [revision, revision, orgId],
+    [revision, orgId],
   )
 }
 
