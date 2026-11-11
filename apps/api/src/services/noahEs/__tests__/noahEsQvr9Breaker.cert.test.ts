@@ -396,12 +396,12 @@ describe('runNoahEsEventPass forbidden breaker', () => {
     error.mockRestore()
   })
 
-  it('records forbidden_breaker on the ingestion run', async () => {
+  it('records forbidden on the ingestion run', async () => {
     const events = [1, 2, 3, 4, 5].map((n) => storedEvent(String(n), 'shared', start))
     const pass = passHarness(events, { at: start })
     const result = await pass.run()
     expect(result.outcome).toBe('forbidden_breaker')
-    expect(pass.runRecord?.status).toBe('forbidden_breaker')
+    expect(pass.runRecord?.status).toBe('forbidden')
   })
 
   it('trips on the fifth fetch when eight forbidden rows straddle a claim batch of four', async () => {

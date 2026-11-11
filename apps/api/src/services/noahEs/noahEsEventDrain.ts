@@ -147,7 +147,6 @@ export async function runNoahEsEventPass(deps: {
   const tally: { current: NoahEsBreakerTally } = { current: emptyNoahEsBreakerTally() }
   let outcome: 'succeeded' | 'partial' | 'interrupted' | 'failed' | 'forbidden_breaker' =
     'succeeded'
-  let breaker = false
   const renewTimer = setInterval(() => {
     void renewOwned(deps, org.id, owner, now()).catch((err: unknown) => {
       console.error('NOAH ES event lease renew failed', err instanceof Error ? err.name : 'error')
@@ -188,7 +187,6 @@ export async function runNoahEsEventPass(deps: {
         tally,
       })
       if (stop === 'forbidden_breaker') {
-        breaker = true
         outcome = 'forbidden_breaker'
         break
       }
@@ -203,11 +201,12 @@ export async function runNoahEsEventPass(deps: {
         break
       }
     }
-    run.status = outcome === 'succeeded' ? 'succeeded' : outcome
+    // cdr_ingestion_run.status is varchar(16). The pass outcome stays forbidden_breaker.
+    run.status = outcome === 'forbidden_breaker' ? 'forbidden' : outcome
     run.finishedAt = now()
     run.errorsSummary = counts
     await deps.dataSource.getRepository(CdrIngestionRun).save(run)
-    return { outcome: breaker ? 'forbidden_breaker' : run.status, counts }
+    return { outcome, counts }
   } catch (err) {
     if (err instanceof LostOrgIngestLeaseError) {
       await returnOwnedToPending(deps.dataSource, connection.id, owner, false)
