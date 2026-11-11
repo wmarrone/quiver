@@ -9,6 +9,7 @@ import { CrossOrgAccessResolver } from '../authz/CrossOrgAccessResolver'
 import { assertStakeholderSubtreeReadOnly } from '../authz/investorOriginWrite'
 import { isOperator } from '../authz/operatorAccess'
 import type { Principal } from '../../types/principal'
+import { mergeFinancialEntry, VcpOrgRollupService } from '../vcp/vcpOrgRollupService'
 import { resolveOpsScope, type OpsScopeOrg, type OpsScopeResolution } from './resolveOpsScope'
 
 const SUPPORT_SERVICE_ORG_TYPE = ORG_TYPE_BY_KEY.get('support_service')!.code
@@ -130,8 +131,11 @@ function resolveNetworkWideOwner(scope: OpsScopeResolution): OpsScopeOrg | null 
 }
 
 /**
- * IWMS / non-PHI writes in an org that `X-Org-Context` switched to. `orgContext` lets any grant
- * switch orgs so reads work; writing there needs the same edge as an owner-practice write.
+ * IWMS / non-PHI writes in an org that `X-Org-Context` switched to.
+ * Org context admits the switch from the depth-capped grant or, past that cap,
+ * from the financial tree. The write uses that same merged admission.
+ * Portfolio and holding need `full` on a path that can access PHI.
+ * A support-service caller needs any depth-capped grant.
  * Contacts and vendors write to `effectiveOrgId` directly, so their controllers call this too.
  */
 export async function assertEffectiveOrgWriteAccess(
@@ -139,16 +143,38 @@ export async function assertEffectiveOrgWriteAccess(
   principal: Principal,
   res: Response,
 ): Promise<boolean> {
-  if (principal.effectiveOrgId === principal.orgId) {
+  if (principal.effectiveOrgId === principal.orgId || isOperator(principal)) {
     return true
   }
-  return assertWriteEdge(
-    dataSource,
-    principal,
-    { orgId: principal.orgId, orgType: principal.orgType },
-    principal.effectiveOrgId,
-    res,
+  const resolver = new CrossOrgAccessResolver(dataSource)
+  const grants = await resolver.resolveAccess(principal.orgId, principal.effectiveOrgId, {
+    isAdmin: principal.isAdmin,
+    isPlatformAdmin: false,
+  })
+  const tree = await new VcpOrgRollupService(dataSource).authorizedFinancialTree(principal.orgId, {
+    isAdmin: principal.isAdmin,
+  })
+  const entry = mergeFinancialEntry(
+    grants[0] ?? null,
+    tree.nodesByOrgId.get(principal.effectiveOrgId) ?? null,
   )
+  const supportServiceCaller = principal.orgType === SUPPORT_SERVICE_ORG_TYPE
+  if (
+    entry == null ||
+    (!supportServiceCaller && (entry.accessLevel !== 'full' || entry.canAccessPhi !== true))
+  ) {
+    sendProblem(
+      res,
+      403,
+      PROBLEM_TYPES.crossOrgDenied,
+      'Cross-organization access denied',
+      supportServiceCaller
+        ? 'Access to the target practice is required to create or update operational records there'
+        : 'Full access to the target practice is required to create or update operational records there',
+    )
+    return false
+  }
+  return true
 }
 
 /** IWMS / non-PHI only. Do not reuse on CDR, Bullseye, chart, or guest routes. */
