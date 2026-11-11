@@ -96,7 +96,10 @@ export function addedRouteKeys(before: string, after: string): string[] {
   return added
 }
 
-/** Application routes this branch may add. Anything else fails the master comparison. */
+/**
+ * Application routes this branch may add. Anything else fails the master comparison.
+ * Drop a route from this set once it is on master.
+ */
 const APPROVED_APPLICATION_ROUTES = new Set([
   'apps/api/src/routes/assistantGrant.ts post /assistant-grant/scope',
 ])
@@ -170,6 +173,7 @@ describe('package boundary (QVR-19-AC10, QVR-19-AC21, QVR-20-AC16)', () => {
   })
 
   it('rejects a route that is not on the approved inventory', () => {
+    expect(unapprovedApplicationRoutes([])).toEqual([])
     expect(
       unapprovedApplicationRoutes([
         'apps/api/src/routes/assistantGrant.ts post /assistant-grant/scope',
