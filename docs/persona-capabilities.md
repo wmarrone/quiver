@@ -236,6 +236,7 @@ Accounting, billing, reconciliation. Practice or Portfolio shell depending on or
 | API line-item sync                        | Shipped                       | Attach/update line items on existing invoices via Suno harvest                                              |
 | Invoice / line-item / payment review      | Shipped                       | Org-wide browse with filters; CPT, tax, cost, paid amounts                                                  |
 | Fee mappings                              | Shipped                       | CPT / procedure fee mapping configuration                                                                   |
+| Adjustment type mapping                   | Shipped                       | Practice labels for price concession, write-off, and negotiated rate. Other stays unmapped.                 |
 | Reporting hours configuration             | Shipped                       | Per-clinic reporting hours feeding VCP capacity, not month-to-date dollars                                  |
 | Practice & portfolio financial dashboards | Shipped                       | Month-to-date invoiced, delivered, and collected (money only)                                               |
 | Triage worklists                          | Shipped                       | Operational → Triage worklists when PHI is allowed (`financial.dashboard.*`)                                |
@@ -264,19 +265,28 @@ Cross-clinic strategy, growth, and M&A — operates _in_ the system. Portfolio s
 
 Ownership/funding stakeholder; **view-only**, does not operate in the system. Portfolio shell.
 
-**Access posture:** Business-read only. Clinical tooling is **off by default** and PHI is blocked
-whenever access is via a Stakeholder relationship (`canAccessPhi = false`). The New organization
-wizard locks Investor access families to financial-only (no clinical, no operational).
+**Access posture:** Business-read only. An investor home enters the authorized financial tree at any
+depth: stakeholder targets that investor sources, then those targets' portfolio and holding
+descendants. The tree has no numeric hop cap, stops at a support-service organization, and a
+deactivated org bridges nothing. A stakeholder edge grants only its source. `canAccessPhi` stays
+false when every path includes a stakeholder edge. The investor switch is that tree, and the home
+stays read-only. Every aggregate category in the tree stays available. Patient demographic and
+clinical details stay off stakeholder-reached practices. Clinical tooling is **off by default**.
+The New organization wizard locks Investor access families to financial-only (no clinical, no
+operational).
 
 Network users (not this persona) can receive clinical features when their Network’s access families
-include Clinical and they open an owned practice (`X-Org-Context`); Investor paths never do.
+include Clinical and they open an owned practice (`X-Org-Context`). A network or holding admin
+keeps writes and patient routes on portfolio and holding paths. A network that sources a stakeholder
+edge stays read-only on that subtree. `canAccessPhi` stays true on portfolio and holding paths.
+Investor paths do not. IWMS keeps its five-edge cap; financial entry does not use that cap.
 
-| Capability                       | Status            | Notes                                                                                       |
-| -------------------------------- | ----------------- | ------------------------------------------------------------------------------------------- |
-| Portfolio financial dashboard    | Shipped           | Money KPIs only; Triage worklists stay out of Operational nav while `canAccessPhi` is false |
-| VCP read                         | Shipped           | `vcp.*` available to investor roles by default                                              |
-| Self-serve results & performance | Shipped           | No dependence on others for updates                                                         |
-| Clinical / PHI screens           | Blocked by design | Stakeholder-only paths force PHI off; clinical features default-off                         |
+| Capability                       | Status            | Notes                                                                                                   |
+| -------------------------------- | ----------------- | ------------------------------------------------------------------------------------------------------- |
+| Portfolio financial dashboard    | Shipped           | Every aggregate category in the authorized tree; patient details stay off stakeholder-reached practices |
+| VCP read                         | Shipped           | `vcp.*` available to investor roles by default                                                          |
+| Self-serve results & performance | Shipped           | No dependence on others for updates                                                                     |
+| Clinical / PHI screens           | Blocked by design | Stakeholder-only paths force PHI off; clinical features default-off                                     |
 
 ---
 

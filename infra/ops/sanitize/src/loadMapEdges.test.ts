@@ -44,6 +44,12 @@ describe('loadMap refine', () => {
       refineEntry(row({ path: 'a.b', shape: 'numeric_object', guard: 'redact_error_line_200' })),
     ).toThrow(/shape cannot combine/)
     expect(() => refineEntry(row({ path: 'a.b', shape: 'numeric_object' }))).not.toThrow()
+    const shared =
+      'semantic_role: operational_metadata\n    identifies: none\n    notes: A fixture note long enough for the map schema.'
+    const remappedShape = `map_version: 7\nkey_path_remap:\n  - table: snap\n    path: primitives\n    action: structural_remap\n    remap_format: slug\n    remap_domain: snap\n    shape: numeric_object\n    ${shared}\nentries:\n  - table: snap\n    class: safe\n    action: keep\n    ${shared}\n`
+    expect(() => loadMapBytes(Buffer.from(remappedShape))).toThrow(
+      /shape is only allowed on a keep path/,
+    )
   })
 
   it('rejects a repeated column and a repeated path', () => {

@@ -35,6 +35,7 @@ export type CohortRunDetails = {
   receiptSlug?: string
   /** ECS task id. Null when the job is not on ECS. Never an account id. */
   taskId?: string | null
+  revision?: number
 }
 
 export type CohortCompletionDetails = CohortRunDetails & {

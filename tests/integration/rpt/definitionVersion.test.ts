@@ -9,6 +9,7 @@ import {
   acquireCohortRecomputeLock,
   releaseCohortRecomputeLock,
 } from '../../../apps/api/src/services/rpt/cohortRecomputeLock'
+import { PLANNER_SNAPSHOT_COMPUTATION_VERSION } from '../../../apps/api/src/services/vcp/vcpPlannerMetricSnapshot'
 import { precomputeAllOrgs } from '../../../apps/api/src/services/vcp/precomputeVcpPlanner'
 import type * as vcpPatientCohortQueries from '../../../apps/api/src/services/vcp/vcpPatientCohortQueries'
 import {
@@ -100,6 +101,8 @@ describeDb('definition version on cohort rows', () => {
     const ids = orgsToDelete
     for (const table of [
       'rpt_org_planner_metric_snapshot',
+      'rpt_org_location_monthly_kpi_snapshot',
+      'rpt_location_monthly_hours',
       'rpt_org_monthly_cohort_member',
       'rpt_org_monthly_cohort_materialized',
       'rpt_org_cohort_recompute_lock',
@@ -271,7 +274,11 @@ describeDb('definition version on cohort rows', () => {
       )) as Array<{ computationVersion: number; definitionVersion: number | null }>
       expect(snapshots.length).toBeGreaterThan(0)
       expect(
-        snapshots.every((row) => row.computationVersion === 3 && row.definitionVersion === 2),
+        snapshots.every(
+          (row) =>
+            row.computationVersion === PLANNER_SNAPSHOT_COMPUTATION_VERSION &&
+            row.definitionVersion === 2,
+        ),
       ).toBe(true)
       const intents = await auditsFor(INTENT, org.id)
       expect(intents.length).toBeGreaterThan(0)

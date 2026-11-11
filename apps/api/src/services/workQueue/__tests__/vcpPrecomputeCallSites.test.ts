@@ -23,20 +23,55 @@ function rel(path: string): string {
 describe('vcp.precompute call sites', () => {
   const sources = files(src)
 
-  it('allows exactly timezone-save, operator, and operator-follow-on', () => {
-    expect([...VCP_PRECOMPUTE_ORIGINS]).toEqual(['timezone-save', 'operator', 'operator-follow-on'])
+  it('allows the planner origins, including concession mapping', () => {
+    expect([...VCP_PRECOMPUTE_ORIGINS]).toEqual([
+      'timezone-save',
+      'operator',
+      'operator-follow-on',
+      'concession-mapping',
+      'concession-mapping-reconcile',
+    ])
   })
 
-  it('calls enqueueVcpPrecompute only from the operator action, the follow-on handler, and the queue', () => {
+  it('calls enqueueVcpPrecompute only from the named writers', () => {
     const hits = sources
       .filter((file) => readFileSync(file, 'utf8').includes('enqueueVcpPrecompute('))
       .map(rel)
       .sort()
     expect(hits).toEqual(
       [
+        join('controllers', 'cdrAdjustmentTypeMappingController.ts'),
         join('controllers', 'operatorBackgroundWorkController.ts'),
+        join('services', 'vcp', 'concessionMappingRevision.ts'),
         join('services', 'workQueue', 'scheduledWorkHandlers.ts'),
         join('services', 'workQueue', 'scheduledWorkQueue.ts'),
+      ].sort(),
+    )
+  })
+
+  it('keeps the reconcile origin in the queue, the revision service, the handler, and the nightly job', () => {
+    const hits = sources
+      .filter((file) => readFileSync(file, 'utf8').includes('concession-mapping-reconcile'))
+      .map(rel)
+      .sort()
+    expect(hits).toEqual(
+      [
+        join('services', 'vcp', 'concessionMappingRevision.ts'),
+        join('services', 'workQueue', 'scheduledWorkHandlers.ts'),
+        join('services', 'workQueue', 'scheduledWorkQueue.ts'),
+      ].sort(),
+    )
+  })
+
+  it('imports reconcileAll only from the nightly job', () => {
+    const hits = sources
+      .filter((file) => readFileSync(file, 'utf8').includes('reconcileAll'))
+      .map(rel)
+      .sort()
+    expect(hits).toEqual(
+      [
+        join('jobs', 'precompute', 'run.ts'),
+        join('services', 'vcp', 'concessionMappingRevision.ts'),
       ].sort(),
     )
   })

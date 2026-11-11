@@ -2,7 +2,7 @@ import type { DataSource } from 'typeorm'
 import { CdrInvoice } from '../../entities/CdrInvoice'
 import { CdrLineItem } from '../../entities/CdrLineItem'
 import { attributedLocationSql } from '../vcp/vcpAttributedLocation'
-import { activeLineSql, countableInvoiceSql } from '@quiver/definitions'
+import { activeLineSql, countableInvoiceSql, netLineCentsSql } from '@quiver/definitions'
 
 export type LocationInstantWindow = {
   sql: string
@@ -37,7 +37,7 @@ export async function queryInvoicedLocationInstants(
     .innerJoin(CdrInvoice, 'invoice', 'invoice.id = line.invoiceId')
     .select(locSql, 'locationId')
     .addSelect(instantSql, 'metricAt')
-    .addSelect('COALESCE(SUM(CAST(line.total_amount_cents AS SIGNED)), 0)', 'cents')
+    .addSelect(`COALESCE(SUM(CAST(${netLineCentsSql()} AS SIGNED)), 0)`, 'cents')
     .where('invoice.orgId IN (:...orgIds)', { orgIds: [...params.orgIds] })
     .andWhere(activeLineSql('line'))
     .andWhere(countableInvoiceSql('invoice'))

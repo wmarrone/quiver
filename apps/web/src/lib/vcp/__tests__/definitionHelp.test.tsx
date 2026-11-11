@@ -2,7 +2,11 @@ import { readdirSync, readFileSync, statSync } from 'node:fs'
 import { join, relative, resolve } from 'node:path'
 import { render, screen } from '@testing-library/react'
 import { DEFINITIONS, definitionById, leverPlainLanguage } from '@quiver/definitions'
-import { ARCHIMEDES_LEVER_DEFINITIONS } from '@quiver/types'
+import {
+  ARCHIMEDES_LEVER_DEFINITIONS,
+  emptyAdjustmentBuckets,
+  type VcpPlannerActualsResponse,
+} from '@quiver/types'
 import { describe, expect, it } from 'vitest'
 import { MemoryRouter } from 'react-router-dom'
 import { ArchimedesHelpPane } from '@/components/vcp/ArchimedesHelpPane'
@@ -28,7 +32,7 @@ describe('definition help', () => {
       definitionById('vcp.existing-seen-rate').plainLanguage,
     )
     expect(buildArchimedesPlanningMetricHelp('existingSeenRateCalibration')).toContain(
-      'residual solve',
+      'does not clamp',
     )
   })
 
@@ -75,6 +79,80 @@ describe('definition help', () => {
     expect(links.some((link) => link.getAttribute('href') === '/definitions#vcp.close-rate')).toBe(
       true,
     )
+  })
+
+  it('shows every window bucket in dollars', () => {
+    const buckets = emptyAdjustmentBuckets()
+    const atp = {
+      ...buckets,
+      price_concession: 150,
+      write_off: 250,
+      negotiated_rate: 350,
+      other: 450,
+    }
+    const privateAtp = {
+      ...buckets,
+      price_concession: 550,
+      write_off: 650,
+      negotiated_rate: 750,
+      other: 850,
+    }
+    const tpaFit = {
+      ...buckets,
+      price_concession: 950,
+      write_off: 1050,
+      negotiated_rate: 1150,
+      other: 1250,
+    }
+    const tpaAddl = {
+      ...buckets,
+      price_concession: 1350,
+      write_off: 1450,
+      negotiated_rate: 1550,
+      other: 1650,
+    }
+    render(
+      <MemoryRouter>
+        <ArchimedesHelpPane
+          open
+          onOpenChange={() => undefined}
+          actuals={
+            {
+              breakdowns: { atp, privateAtp, tpaFit, tpaAddl },
+              revenueMonthlySeries: [
+                {
+                  adjustmentBuckets: {
+                    price_concession: 100,
+                    write_off: 200,
+                    negotiated_rate: 300,
+                    other: 400,
+                  },
+                },
+              ],
+            } as unknown as VcpPlannerActualsResponse
+          }
+        />
+      </MemoryRouter>,
+    )
+    const text = screen.getByText(/Window adjustment buckets/).textContent ?? ''
+    expect(text).toContain(
+      'Revenue $1.00 concession, $2.00 write-off, $3.00 negotiated rate, $4.00 other.',
+    )
+    expect(text).toContain(
+      'ATP $1.50 concession, $2.50 write-off, $3.50 negotiated rate, $4.50 other.',
+    )
+    expect(text).toContain(
+      'Private ATP $5.50 concession, $6.50 write-off, $7.50 negotiated rate, $8.50 other.',
+    )
+    expect(text).toContain(
+      'Fitting fee $9.50 concession, $10.50 write-off, $11.50 negotiated rate, $12.50 other.',
+    )
+    expect(text).toContain(
+      'Add-on $13.50 concession, $14.50 write-off, $15.50 negotiated rate, $16.50 other.',
+    )
+    expect(text).not.toContain('in cents')
+    expect(text).not.toContain('1050')
+    expect(text).not.toContain('1650')
   })
 
   it('keeps coaching out of registry definitions', () => {

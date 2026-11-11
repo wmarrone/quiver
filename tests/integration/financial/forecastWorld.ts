@@ -1,4 +1,9 @@
-import { generateSlug, NONCLINICAL_SCOPE_BY_KEY, RELATIONSHIP_CONTEXT_BY_KEY } from '@quiver/types'
+import {
+  generateSlug,
+  NONCLINICAL_SCOPE_BY_KEY,
+  ORG_TYPE_BY_KEY,
+  RELATIONSHIP_CONTEXT_BY_KEY,
+} from '@quiver/types'
 import { AppDataSource } from '../../../apps/api/src/db/data-source'
 import { CdrAppointmentType } from '../../../apps/api/src/entities/CdrAppointmentType'
 import { CdrIngestionRun } from '../../../apps/api/src/entities/CdrIngestionRun'
@@ -65,7 +70,10 @@ export async function seedForecastWorld(label: string, now: Date): Promise<Forec
 
   const a = await seedPractice(`${label} A`)
   const b = await seedPractice(`${label} B`)
-  const partner = await seedPractice(`${label} partner`)
+  const partner = await seedOrg(AppDataSource, {
+    name: `Fin forecast ${label} partner ${generateSlug()}`,
+    type: ORG_TYPE_BY_KEY.get('network')!.code,
+  })
   const investor = await seedOrg(AppDataSource, {
     name: `Fin forecast ${label} investor ${generateSlug()}`,
     type: 7,
@@ -78,7 +86,7 @@ export async function seedForecastWorld(label: string, now: Date): Promise<Forec
     context: stakeholder,
   })
   await seedRelationship(AppDataSource, {
-    sourceOrgId: partner.org.id,
+    sourceOrgId: partner.id,
     targetOrgId: a.org.id,
     context: stakeholder,
   })
@@ -243,8 +251,8 @@ export async function seedForecastWorld(label: string, now: Date): Promise<Forec
   await AppDataSource.getRepository(UserOperatingUnitGrant).save(grant)
 
   const partnerAdmin = await seedLoginUser(
-    partner.org.id,
-    await seedDomain(partner.org.id, 'partner'),
+    partner.id,
+    await seedDomain(partner.id, 'partner'),
     'admin',
     true,
   )
@@ -258,7 +266,7 @@ export async function seedForecastWorld(label: string, now: Date): Promise<Forec
   return {
     practiceA: a.org,
     practiceB: b.org,
-    partnerPractice: partner.org,
+    partnerPractice: partner,
     investor,
     main,
     annex,
@@ -269,7 +277,7 @@ export async function seedForecastWorld(label: string, now: Date): Promise<Forec
     partnerAdmin,
     investorAdmin,
     counted,
-    practiceOrgIds: [a.org.id, b.org.id, partner.org.id],
+    practiceOrgIds: [a.org.id, b.org.id, partner.id],
   }
 }
 

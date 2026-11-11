@@ -2,6 +2,7 @@ import type { DataSource, ObjectLiteral, SelectQueryBuilder } from 'typeorm'
 import {
   activeLineSql,
   countableInvoiceSql,
+  netLineCentsSql,
   DEVICE_TYPE_CODES,
   SERIAL_TYPE_CODES,
 } from '@quiver/definitions'
@@ -141,7 +142,7 @@ export async function listUndeliveredDevicesWorklist(
     .addSelect('patient.ehrId', 'patientEhrId')
     .addSelect('invoice.slug', 'invoiceSlug')
     .addSelect(locSql, 'locationId')
-    .addSelect('CAST(line.totalAmountCents AS SIGNED)', 'cents')
+    .addSelect(`CAST(${netLineCentsSql()} AS SIGNED)`, 'cents')
     .where('invoice.orgId IN (:...orgIds)', { orgIds: catalog.orgIds })
     .andWhere(activeLineSql('line'))
     .andWhere(countableInvoiceSql('invoice'))
@@ -150,7 +151,7 @@ export async function listUndeliveredDevicesWorklist(
     .andWhere('invoice.issuedAt IS NOT NULL')
     .andWhere(issuedWindow.sql, issuedWindow.params)
     .andWhere(`${locSql} IN (:...locationIds)`, { locationIds: catalog.locationIds })
-    .orderBy('CAST(line.totalAmountCents AS SIGNED)', page.order)
+    .orderBy(`CAST(${netLineCentsSql()} AS SIGNED)`, page.order)
     .addOrderBy('line.id', page.order)
 
   const { raw, total } = await countAndPage(qb, page)
@@ -244,7 +245,7 @@ export async function listStuckAppointmentsWorklist(
     .addSelect('MAX(apptType.name)', 'appointmentTypeName')
     .addSelect('MAX(visit.ehrAppointmentTypeId)', 'ehrAppointmentTypeId')
     .addSelect(locSql, 'locationId')
-    .addSelect('COALESCE(SUM(CAST(line.totalAmountCents AS SIGNED)), 0)', 'cents')
+    .addSelect(`COALESCE(SUM(CAST(${netLineCentsSql()} AS SIGNED)), 0)`, 'cents')
     .addSelect('MAX(invoice.slug)', 'invoiceSlug')
     .where('visit.orgId IN (:...orgIds)', { orgIds: catalog.orgIds })
     .andWhere('visit.deactivatedAt IS NULL')
@@ -254,7 +255,7 @@ export async function listStuckAppointmentsWorklist(
     .andWhere(`${locSql} IN (:...locationIds)`, { locationIds: catalog.locationIds })
     .groupBy('visit.id')
     .addGroupBy('patient.id')
-    .orderBy('COALESCE(SUM(CAST(line.totalAmountCents AS SIGNED)), 0)', page.order)
+    .orderBy(`COALESCE(SUM(CAST(${netLineCentsSql()} AS SIGNED)), 0)`, page.order)
     .addOrderBy('visit.scheduledAt', 'ASC')
     .skip(offsetSkip(page.page, page.pageSize))
     .take(page.pageSize)
@@ -337,7 +338,7 @@ export async function listMissingSerialWorklist(
     .addSelect('patient.ehrId', 'patientEhrId')
     .addSelect('invoice.slug', 'invoiceSlug')
     .addSelect(locSql, 'locationId')
-    .addSelect('CAST(line.totalAmountCents AS SIGNED)', 'cents')
+    .addSelect(`CAST(${netLineCentsSql()} AS SIGNED)`, 'cents')
     .addSelect('line.serialNumber', 'serialNumber')
     .addSelect('device.serialNumber', 'deviceSerialNumber')
     .where('invoice.orgId IN (:...orgIds)', { orgIds: catalog.orgIds })
@@ -348,7 +349,7 @@ export async function listMissingSerialWorklist(
     .andWhere(deliveredWindow.sql, deliveredWindow.params)
     .andWhere('(line.serialNumber IS NULL OR TRIM(line.serialNumber) = :empty)', { empty: '' })
     .andWhere(`${locSql} IN (:...locationIds)`, { locationIds: catalog.locationIds })
-    .orderBy('CAST(line.totalAmountCents AS SIGNED)', page.order)
+    .orderBy(`CAST(${netLineCentsSql()} AS SIGNED)`, page.order)
     .addOrderBy('line.id', page.order)
 
   const total = parseCount(

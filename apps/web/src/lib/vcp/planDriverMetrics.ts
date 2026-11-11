@@ -24,7 +24,11 @@ export type PlanWeightedRates = {
   declineIsAnnual: boolean
 }
 
+export type AtpProvenance = 'pulled' | 'unavailable' | 'mixed' | 'unknown'
+
 export type PlanDriverRollup = {
+  atpProvenance: AtpProvenance
+  existingSeenProvenance: AtpProvenance
   wasteNow: number
   wastePrivNow: number
   wasteTpaNow: number
@@ -114,6 +118,26 @@ function finalizeRates(acc: WeightedAcc): PlanWeightedRates {
   }
 }
 
+export function atpProvenanceOf(plan: VcpPlanDetailResponse): AtpProvenance {
+  return provenanceOf(plan, (unit) => unit.model.pulledKeys?.includes('atp') === true)
+}
+
+export function existingSeenProvenanceOf(plan: VcpPlanDetailResponse): AtpProvenance {
+  return provenanceOf(plan, (unit) => unit.model.base.existingSeenRate != null)
+}
+
+function provenanceOf(
+  plan: VcpPlanDetailResponse,
+  hasMeasured: (unit: VcpPlanDetailResponse['units'][number]) => boolean,
+): AtpProvenance {
+  if (plan.units.length === 0) return 'unknown'
+  if (plan.units.some((unit) => unit.model.pulledKeys == null)) return 'unknown'
+  const measured = plan.units.filter(hasMeasured).length
+  if (measured === plan.units.length) return 'pulled'
+  if (measured === 0) return 'unavailable'
+  return 'mixed'
+}
+
 function modelBySlug(plan: VcpPlanDetailResponse): Map<string, VcpPlanUnitModel> {
   const map = new Map<string, VcpPlanUnitModel>()
   for (const u of plan.units) map.set(u.slug, u.model)
@@ -174,6 +198,8 @@ export function rollupPlanDrivers(
   }
 
   return {
+    atpProvenance: atpProvenanceOf(plan),
+    existingSeenProvenance: existingSeenProvenanceOf(plan),
     wasteNow,
     wastePrivNow,
     wasteTpaNow,

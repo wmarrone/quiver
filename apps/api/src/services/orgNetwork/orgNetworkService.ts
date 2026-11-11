@@ -9,9 +9,10 @@ import type {
 import { Org } from '../../entities/Org'
 import { OrgRelationship } from '../../entities/OrgRelationship'
 import { CrossOrgAccessResolver } from '../authz/CrossOrgAccessResolver'
+import { ORG_NETWORK_MAX_DEPTH } from '../orgs/orgNetworkDepth'
+import { mergeFinancialEntry, VcpOrgRollupService } from '../vcp/vcpOrgRollupService'
 
-/** Matches CrossOrgAccessResolver bounded BFS depth. */
-export const ORG_NETWORK_MAX_DEPTH = 5
+export { ORG_NETWORK_MAX_DEPTH }
 
 function orgToResponse(o: Org): OrgResponse {
   return {
@@ -189,6 +190,10 @@ export class OrgNetworkService {
     }
 
     const overlay: Record<string, OrgNetworkAccessEntry> = {}
+    const financialTree = await new VcpOrgRollupService(this.dataSource).authorizedFinancialTree(
+      perspectiveOrg.id,
+      { isAdmin: true },
+    )
     for (const target of orgs) {
       if (target.id === perspectiveOrg.id) {
         continue
@@ -197,13 +202,16 @@ export class OrgNetworkService {
         isAdmin: true,
         isPlatformAdmin: false,
       })
-      if (grants.length === 0) {
+      const entry = mergeFinancialEntry(
+        grants[0] ?? null,
+        financialTree.nodesByOrgId.get(target.id) ?? null,
+      )
+      if (entry == null) {
         continue
       }
-      const best = grants[0]!
       overlay[target.slug] = {
-        accessLevel: best.accessLevel,
-        canAccessPhi: best.canAccessPhi,
+        accessLevel: entry.accessLevel,
+        canAccessPhi: entry.canAccessPhi,
       }
     }
     return overlay

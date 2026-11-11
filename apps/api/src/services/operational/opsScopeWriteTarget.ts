@@ -6,6 +6,7 @@ import { Location } from '../../entities/Location'
 import { Org } from '../../entities/Org'
 import { PROBLEM_TYPES, sendProblem } from '../../middleware/problemJson'
 import { CrossOrgAccessResolver } from '../authz/CrossOrgAccessResolver'
+import { assertStakeholderSubtreeReadOnly } from '../authz/investorOriginWrite'
 import { isOperator } from '../authz/operatorAccess'
 import type { Principal } from '../../types/principal'
 import { resolveOpsScope, type OpsScopeOrg, type OpsScopeResolution } from './resolveOpsScope'
@@ -47,6 +48,7 @@ export async function resolveOpsWriteTarget(
     res: Response
   },
 ): Promise<OpsWriteTarget | null> {
+  if (!assertStakeholderSubtreeReadOnly(principal, opts.res)) return null
   const scope = await resolveOpsScope(dataSource, principal.effectiveOrgId)
   if (scope == null) {
     sendProblem(opts.res, 404, PROBLEM_TYPES.notFound, 'Organization not found')
@@ -266,8 +268,7 @@ export async function lookupLocationIdsByReference(
   ownerOrgId: number,
   refs: string[],
 ): Promise<
-  | { ok: true; ids: number[]; slugs: string[] }
-  | { ok: false; message: string; status: 400 | 404 }
+  { ok: true; ids: number[]; slugs: string[] } | { ok: false; message: string; status: 400 | 404 }
 > {
   if (refs.length === 0) return { ok: true, ids: [], slugs: [] }
 
@@ -340,7 +341,13 @@ export async function resolveLocationIdsByReference(
   const result = await lookupLocationIdsByReference(dataSource, ownerOrgId, refs)
   if (!result.ok) {
     if (result.status === 400) {
-      sendProblem(res, 400, PROBLEM_TYPES.badRequest, 'Ambiguous location reference', result.message)
+      sendProblem(
+        res,
+        400,
+        PROBLEM_TYPES.badRequest,
+        'Ambiguous location reference',
+        result.message,
+      )
     } else {
       sendProblem(res, 404, PROBLEM_TYPES.notFound, result.message)
     }

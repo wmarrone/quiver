@@ -85,9 +85,15 @@ describe('buildFeatureNavGroups', () => {
     expect(financial?.items.map((i) => i.title)).toEqual([
       'VCP Calculator',
       'VCP Plans',
+      'KPI history',
       'Metric definitions',
     ])
-    expect(financial?.items.map((i) => i.url)).toEqual(['/vcp', '/vcp/plans', '/definitions'])
+    expect(financial?.items.map((i) => i.url)).toEqual([
+      '/vcp',
+      '/vcp/plans',
+      '/kpi-history',
+      '/definitions',
+    ])
     expect(financial?.items.every((i) => i.items == null)).toBe(true)
   })
 
@@ -101,9 +107,15 @@ describe('buildFeatureNavGroups', () => {
     expect(financial?.items.map((i) => i.title)).toEqual([
       'VCP Calculator',
       'VCP Plans',
+      'KPI history',
       'Metric definitions',
     ])
-    expect(financial?.items.map((i) => i.url)).toEqual(['/vcp', '/vcp/plans', '/definitions'])
+    expect(financial?.items.map((i) => i.url)).toEqual([
+      '/vcp',
+      '/vcp/plans',
+      '/kpi-history',
+      '/definitions',
+    ])
   })
 
   it('emits flat VCP links for operator when calculator is enabled', () => {
@@ -116,9 +128,15 @@ describe('buildFeatureNavGroups', () => {
     expect(financial?.items.map((i) => i.title)).toEqual([
       'VCP Calculator',
       'VCP Plans',
+      'KPI history',
       'Metric definitions',
     ])
-    expect(financial?.items.map((i) => i.url)).toEqual(['/vcp', '/vcp/plans', '/definitions'])
+    expect(financial?.items.map((i) => i.url)).toEqual([
+      '/vcp',
+      '/vcp/plans',
+      '/kpi-history',
+      '/definitions',
+    ])
   })
 
   it('omits standalone Plans for operator when org-detail already has them', () => {
@@ -129,7 +147,11 @@ describe('buildFeatureNavGroups', () => {
       omitStandaloneVcpPlans: true,
     })
     const financial = groups.find((g) => g.label === 'Financial')
-    expect(financial?.items.map((i) => i.title)).toEqual(['VCP Calculator', 'Metric definitions'])
+    expect(financial?.items.map((i) => i.title)).toEqual([
+      'VCP Calculator',
+      'KPI history',
+      'Metric definitions',
+    ])
     expect(financial?.items[0]?.items).toBeUndefined()
   })
 

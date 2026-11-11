@@ -1,4 +1,5 @@
 import { DATE_READING } from './clocks.js'
+import { REMOVED_DEFINITION_IDS } from './removedDefinitionIds.js'
 import type { DefinitionEntry } from './schema.js'
 import { FINANCIAL_PAGE_IDS, VCP_PAGE_IDS } from './surfaces.js'
 
@@ -58,12 +59,22 @@ export function renderMetricDefinitionsMarkdown(entries: readonly DefinitionEntr
       .join('\n')
     return `# ${kind === 'kpi' ? 'KPIs' : kind === 'datapoint' ? 'Datapoints' : 'Rules'}\n\n${body}`
   })
+  const removed = REMOVED_DEFINITION_IDS.map((item) => {
+    const instead = item.replacement == null ? 'removed' : `replaced by \`${item.replacement}\``
+    return `- \`${item.id}\` (${item.oldLabel}), removed in version ${item.removedInVersion}, ${instead}.`
+  }).join('\n')
   return [
     '# Metric definitions',
     '',
     'This page is generated from the definition registry. It is the catalog of KPIs, datapoints, and rules that the planner, the financial dashboards, and marketing hearing-aid checks share. The same catalog is on the Metric definitions screen and in the assistant tools.',
     '',
     DATE_READING,
+    '',
+    '# Removed ids',
+    '',
+    'These ids are gone. A request for one fails closed. There is no alias.',
+    '',
+    removed,
     '',
     sections.join('\n'),
   ].join('\n')

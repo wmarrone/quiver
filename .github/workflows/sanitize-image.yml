@@ -41,7 +41,8 @@ jobs:
   sanitize-integration:
     name: sanitize-integration
     needs: gate
-    # ubuntu-latest is 26.04 (resolute). MySQL apt publishes no mysql-8.0 component for it.
+    # ubuntu-latest is 26.04, and the MySQL apt repo publishes no mysql-8.0 component for it.
+    # This job needs mysqldump 8.0.
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     permissions:

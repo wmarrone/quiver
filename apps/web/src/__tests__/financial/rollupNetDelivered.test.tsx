@@ -25,6 +25,6 @@ describe('FinancialRollupTable net delivered', () => {
       />,
     )
     expect(screen.getByText('$8.00')).toBeInTheDocument()
-    expect(screen.getByText(/not only write-offs on these deliveries/i)).toBeInTheDocument()
+    expect(screen.getByText(/including write-offs on older sales/i)).toBeInTheDocument()
   })
 })

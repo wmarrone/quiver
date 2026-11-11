@@ -5,9 +5,9 @@ import {
   queryVcpPlannerAverageTransactionPriceActuals,
 } from '../vcpPlannerAverageTransactionPriceActuals'
 import {
-  queryCloseRateCounts,
-  queryCloseRateCountsByLocation,
-} from '../vcpPlannerCloseRateActuals.js'
+  queryChannelPrimitivesByLocation,
+  queryVcpPlannerNewPatientChannelActuals,
+} from '../vcpPlannerNewPatientChannelActuals.js'
 import { queryRevenueByLocationMonthly } from '../../metrics/revenueByLocationMonth'
 import { queryVcpPlannerRevenueActuals, revenueActualFromCents } from '../vcpPlannerRevenueActuals'
 import { queryUnitActualsByLocation, queryVcpPlannerUnitActuals } from '../vcpPlannerUnitActuals'
@@ -593,30 +593,52 @@ describe('location-sum == practice-total reconciliation', () => {
   })
 
   it('pools close-rate counts across locations (not average of site rates)', async () => {
+    const locationRows = [
+      {
+        locationId: 101,
+        newPatientTpaCount: '0',
+        newPatientPrivateCount: '10',
+        closedCount: '2',
+      },
+      {
+        locationId: 102,
+        newPatientTpaCount: '0',
+        newPatientPrivateCount: '10',
+        closedCount: '8',
+      },
+    ]
+    const practiceRow = {
+      newPatientTpaCount: '0',
+      newPatientPrivateCount: '20',
+      closedCount: '10',
+    }
     const dataSource = {
       query: vi.fn(async (sql: string) => {
-        if (sql.includes('GROUP BY') && sql.includes('location_id')) {
-          return [
-            { locationId: 101, newPatientCount: '10', closedCount: '2' }, // 20%
-            { locationId: 102, newPatientCount: '10', closedCount: '8' }, // 80%
-          ]
+        if (sql.includes('AS closedCount') && sql.includes('GROUP BY wnp.location_id')) {
+          return locationRows
         }
-        return [{ newPatientCount: '20', closedCount: '10' }] // pooled 50%
+        if (sql.includes('AS closedCount')) return [practiceRow]
+        return []
       }),
     }
 
-    const practice = await queryCloseRateCounts(dataSource as never, { orgIds: [10], window })
-    const byLoc = await queryCloseRateCountsByLocation(dataSource as never, {
+    const practice = await queryVcpPlannerNewPatientChannelActuals(dataSource as never, {
+      orgIds: [10],
+      window,
+    })
+    const byLoc = await queryChannelPrimitivesByLocation(dataSource as never, {
       orgIds: [10],
       window,
     })
     const sumNew = byLoc.reduce(
-      (s: number, r: { newPatientCount: number }) => s + r.newPatientCount,
+      (sum, row) => sum + row.newPatientTpaCount + row.newPatientPrivateCount,
       0,
     )
-    const sumClosed = byLoc.reduce((s: number, r: { closedCount: number }) => s + r.closedCount, 0)
-    expect(sumNew).toBe(practice.newPatientCount)
-    expect(sumClosed).toBe(practice.closedCount)
+    const sumClosed = byLoc.reduce((sum, row) => sum + row.closedCount, 0)
+    const practiceNew =
+      (practice.newPatientTpaCountActual ?? 0) + (practice.newPatientPrivateCountActual ?? 0)
+    expect(sumNew).toBe(practiceNew)
+    expect(sumClosed).toBe(practice.closedCountActual)
     expect(sumClosed / sumNew).toBe(0.5)
   })
 
