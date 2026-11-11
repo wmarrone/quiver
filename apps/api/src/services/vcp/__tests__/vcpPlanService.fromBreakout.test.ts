@@ -639,48 +639,75 @@ describe('VcpPlanService refreshFromActuals', () => {
     expect(units.length).toBe(unitCountBefore)
   })
 
-  it('drops the four overrides and stamps the current version', async () => {
-    getBreakout.mockResolvedValue(breakoutFixture())
-    const { ds, units, plans } = makeDataSource({
-      orgId: ORG_ID,
-      orgSlug: ORG_SLUG,
-      locations: [{ id: 101, slug: 'loc-a', orgId: ORG_ID, deactivatedAt: null }],
+  it('keeps authored overrides when the plan is already at the current version', async () => {
+    const { service, stored, plans, slug } = await planWithAuthoredOverrides()
+    expect(plans[0]?.hydrationVersion).toBe(PLAN_HYDRATION_VERSION)
+
+    await service.refreshFromActuals(principal, slug, { actualsHorizon: 'T12' })
+
+    const authored = stored.model.scenarios?.find((scenario) => scenario.id === 'authored')
+    expect(authored?.vals).toMatchObject({
+      atp: 1,
+      repurchaseRate: 9,
+      declineRate: 4,
+      declineIsAnnual: true,
+      existingSeenRate: 3,
     })
-    const service = createVcpPlanService(ds)
-    const created = await service.createFromBreakout(principal, {
-      name: 'Refresh me',
-      actualsHorizon: 'T12',
-      startDate: '2027-03-01',
+    expect(authored?.monthly?.['2027-03']?.drivers).toEqual({
+      atp: 2,
+      repurchaseRate: 8,
+      declineRate: 2,
     })
-    const stored = units.find((unit) => unit.locationId === 101)
-    stored!.model = {
-      ...stored!.model,
-      scenarios: [
-        ...(stored!.model.scenarios ?? []),
-        {
-          id: 'authored',
-          name: 'Authored',
-          color: '#112233',
-          vals: {
-            atp: 1,
-            repurchaseRate: 9,
-            declineRate: 4,
-            declineIsAnnual: true,
-            existingSeenRate: 3,
-          },
-          monthly: {
-            '2027-03': { drivers: { atp: 2, repurchaseRate: 8, declineRate: 2 } },
-          },
-        } as NonNullable<VcpPlanUnitModel['scenarios']>[number],
-      ],
-    }
+    expect(plans[0]?.hydrationVersion).toBe(PLAN_HYDRATION_VERSION)
+  })
+
+  it('drops the four overrides when the plan is below the current version', async () => {
+    const { service, stored, plans, slug } = await planWithAuthoredOverrides()
     plans[0]!.hydrationVersion = 0
 
-    await service.refreshFromActuals(principal, created.slug, { actualsHorizon: 'T12' })
+    await service.refreshFromActuals(principal, slug, { actualsHorizon: 'T12' })
 
-    const authored = stored!.model.scenarios?.find((scenario) => scenario.id === 'authored')
+    const authored = stored.model.scenarios?.find((scenario) => scenario.id === 'authored')
     expect(authored?.vals).toEqual({ atp: 1 })
     expect(authored?.monthly?.['2027-03']?.drivers).toEqual({ atp: 2 })
     expect(plans[0]?.hydrationVersion).toBe(PLAN_HYDRATION_VERSION)
   })
 })
+
+async function planWithAuthoredOverrides() {
+  getBreakout.mockResolvedValue(breakoutFixture())
+  const { ds, units, plans } = makeDataSource({
+    orgId: ORG_ID,
+    orgSlug: ORG_SLUG,
+    locations: [{ id: 101, slug: 'loc-a', orgId: ORG_ID, deactivatedAt: null }],
+  })
+  const service = createVcpPlanService(ds)
+  const created = await service.createFromBreakout(principal, {
+    name: 'Refresh me',
+    actualsHorizon: 'T12',
+    startDate: '2027-03-01',
+  })
+  const stored = units.find((unit) => unit.locationId === 101)!
+  stored.model = {
+    ...stored.model,
+    scenarios: [
+      ...(stored.model.scenarios ?? []),
+      {
+        id: 'authored',
+        name: 'Authored',
+        color: '#112233',
+        vals: {
+          atp: 1,
+          repurchaseRate: 9,
+          declineRate: 4,
+          declineIsAnnual: true,
+          existingSeenRate: 3,
+        },
+        monthly: {
+          '2027-03': { drivers: { atp: 2, repurchaseRate: 8, declineRate: 2 } },
+        },
+      } as NonNullable<VcpPlanUnitModel['scenarios']>[number],
+    ],
+  }
+  return { service, stored, plans, slug: created.slug }
+}

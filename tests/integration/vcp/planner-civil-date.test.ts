@@ -1,6 +1,5 @@
 import { Readable } from 'node:stream'
 import { afterAll, expect, it } from 'vitest'
-import { DEFINITION_VERSION } from '@quiver/definitions'
 import { generateSlug } from '@quiver/types'
 import { getCommitSha, getEnvName } from '../../../apps/api/src/config/env'
 import { AppDataSource } from '../../../apps/api/src/db/data-source'
@@ -16,8 +15,6 @@ import { CdrVisit } from '../../../apps/api/src/entities/CdrVisit'
 import { Location } from '../../../apps/api/src/entities/Location'
 import { LocationEhrLink } from '../../../apps/api/src/entities/LocationEhrLink'
 import { Org } from '../../../apps/api/src/entities/Org'
-import { RptOrgMonthlyCohortMaterialized } from '../../../apps/api/src/entities/RptOrgMonthlyCohortMaterialized'
-import { RptOrgMonthlyCohortMember } from '../../../apps/api/src/entities/RptOrgMonthlyCohortMember'
 import {
   PRACTICE_SLICE_LOCATION_ID,
   RptOrgPlannerMetricSnapshot,
@@ -862,40 +859,32 @@ describeDb('VCP planner calendar-date axis', () => {
       timeZone: 'America/Chicago',
     })
     await seedAudg(fx, repurchase.id, earlier.id)
-    const member = new RptOrgMonthlyCohortMember()
-    member.orgId = fx.org.id
-    member.locationId = clinic.id
-    member.year = 2026
-    member.month = 9
-    member.cohortType = 'repurchase'
-    member.patientId = repurchase.id
-    member.testDate = '2026-09-10'
-    member.computedAt = new Date('2026-09-10T15:00:00.000Z')
-    member.definitionVersion = DEFINITION_VERSION
-    await AppDataSource.getRepository(RptOrgMonthlyCohortMember).save(member)
-    for (const month of [9, 10, 11]) {
-      const watermark = new RptOrgMonthlyCohortMaterialized()
-      watermark.orgId = fx.org.id
-      watermark.year = 2026
-      watermark.month = month
-      watermark.computedAt = new Date('2026-12-04T15:00:00.000Z')
-      watermark.definitionVersion = DEFINITION_VERSION
-      await AppDataSource.getRepository(RptOrgMonthlyCohortMaterialized).save(watermark)
-    }
+    await seedHaid(fx, repurchase.id, clinic.id, at('2020-03-15'))
+    const again = await seedHearingVisit(fx, {
+      patientId: repurchase.id,
+      locationId: clinic.id,
+      appointmentTypeId: null,
+      providerId: null,
+      scheduledAt: at('2026-09-10'),
+      timeZone: 'America/Chicago',
+    })
+    await seedAudg(fx, repurchase.id, again.id)
     await seedHaid(fx, repurchase.id, clinic.id, at('2026-09-12'))
 
-    const channel = await queryVcpPlannerNewPatientChannelActuals(AppDataSource, {
-      orgIds: [fx.org.id],
-      window: WINDOW,
-    })
+    const params = { orgIds: [fx.org.id], window: WINDOW }
+    await fillCohortMonths(fx)
+    const channel = await queryVcpPlannerNewPatientChannelActuals(AppDataSource, params)
     expect(channel.newPatientTpaCountActual).toBe(1)
     expect(channel.newPatientPrivateCountActual).toBe(3)
 
-    const repurchaseCounts = await queryRepurchaseRateCounts(AppDataSource, {
-      orgIds: [fx.org.id],
-      window: WINDOW,
-    })
+    const cohort = await queryVcpPlannerPatientCohortFacts(AppDataSource, params)
+    const bookedNew =
+      (channel.newPatientTpaCountActual ?? 0) + (channel.newPatientPrivateCountActual ?? 0)
+    expect(cohort.newPatientCount).toBe(bookedNew)
+
+    const repurchaseCounts = await queryRepurchaseRateCounts(AppDataSource, params)
     expect(repurchaseCounts).toEqual({ repurchaseOppCount: 1, repurchasedCount: 1 })
+    expect(cohort.repurchaseOppCount).toBe(repurchaseCounts.repurchaseOppCount)
   })
 })
 

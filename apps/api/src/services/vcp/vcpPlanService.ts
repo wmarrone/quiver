@@ -1784,6 +1784,8 @@ export class VcpPlanService {
     const detail = await this.getDetail(principal.effectiveOrgId, plan.slug)
     await this.dataSource.transaction(async (em) => {
       await this.lockPlanRow(em, plan.id)
+      const stored = await em.getRepository(VcpPlan).findOne({ where: { id: plan.id } })
+      const dropOverrides = stored != null && stored.hydrationVersion < PLAN_HYDRATION_VERSION
       for (const u of detail.units) {
         const nodeId = breakoutNodeIdForUnit(u)
         if (nodeId == null) continue
@@ -1794,13 +1796,13 @@ export class VcpPlanService {
         })
         if (unit == null) continue
         const node = breakoutData.nodes.find((candidate) => candidate.id === nodeId)
+        const model = dropOverrides ? dropHydrationOverrides(unit.model) : unit.model
         unit.model = {
-          ...refreshUnitModelBase(unit.model, hydrated),
+          ...refreshUnitModelBase(model, hydrated),
           pulledKeys: node?.pulledKeys ?? unit.model.pulledKeys,
         }
         await em.save(unit)
       }
-      const stored = await em.getRepository(VcpPlan).findOne({ where: { id: plan.id } })
       if (stored != null) {
         stored.hydrationVersion = PLAN_HYDRATION_VERSION
         await em.save(stored)
@@ -2214,7 +2216,7 @@ const HYDRATION_OVERRIDE_KEYS = [
   'existingSeenRate',
 ] as const
 
-/** Drop scenario overrides the one-time re-hydrate replaces with measured bases. */
+/** Drop scenario overrides replaced when a plan is still below the current hydration version. */
 export function dropHydrationOverrides(model: VcpPlanUnitModel): VcpPlanUnitModel {
   const scenarios = model.scenarios?.map((scenario) => {
     const vals = { ...scenario.vals }
@@ -2243,8 +2245,7 @@ export function refreshUnitModelBase(
   model: VcpPlanUnitModel,
   hydratedBase: ArchimedesInputs,
 ): VcpPlanUnitModel {
-  const cleared = dropHydrationOverrides(model)
-  const scenarios = cleared.scenarios?.map((s) => {
+  const scenarios = model.scenarios?.map((s) => {
     if (s.id !== VCP_PLAN_MAX_UTILIZATION_SCENARIO_ID) return s
     return {
       ...s,
@@ -2255,7 +2256,7 @@ export function refreshUnitModelBase(
     }
   })
   return {
-    ...cleared,
+    ...model,
     base: hydratedBase,
     scenarios,
   }

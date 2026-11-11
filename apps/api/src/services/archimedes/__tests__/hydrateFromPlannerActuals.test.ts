@@ -201,8 +201,8 @@ describe('hydrateArchimedesFromPlannerActuals', () => {
       DEFAULT_INPUTS,
     )
     expect(inputs.tpaEnabled).toBe(true)
-    expect(inputs.availNew).toBe(8) // 10 * (1 - 0.20)
-    expect(inputs.tpaNew).toBeCloseTo(2) // 10 * 0.20 — total conserved
+    expect(inputs.availNew).toBe(8) // 96 private / 12 months
+    expect(inputs.tpaNew).toBeCloseTo(2) // 24 TPA / 12 months
     expect(inputs.tpaFitFee).toBe(DEFAULT_INPUTS.tpaFitFee)
     expect(inputs.tpaAddlRevenue).toBe(DEFAULT_INPUTS.tpaAddlRevenue)
     expect(inputs.tpaTimeHelped).toBe(DEFAULT_INPUTS.tpaTimeHelped)
@@ -437,15 +437,15 @@ describe('hydrateArchimedesFromPlannerActuals', () => {
           ...emptyVcpPlannerFacts(),
           newPatientCount: 120,
         },
-        // Unit mix says 20% TPA, but booked channel says 25% TPA (30/120).
+        // The 20% unit mix is not used. The levers are the booked counts.
         tpaUnitPercentActual: 20,
         newPatientTpaCountActual: 30,
         newPatientPrivateCountActual: 90,
       }),
       DEFAULT_INPUTS,
     )
-    expect(inputs.availNew).toBe(7.5) // 10 * (1 - 0.25)
-    expect(inputs.tpaNew).toBeCloseTo(2.5) // 10 * 0.25
+    expect(inputs.availNew).toBe(7.5) // 90 private / 12 months
+    expect(inputs.tpaNew).toBeCloseTo(2.5) // 30 TPA / 12 months
     expect(inputs.availNew + inputs.tpaNew).toBeCloseTo(10)
     expect(inputs.tpaEnabled).toBe(true)
   })
