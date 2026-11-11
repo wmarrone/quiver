@@ -68,6 +68,9 @@ describe('AdjustmentTypeMappingAdmin', () => {
     expect(await screen.findByText(/1 type is Other/)).toBeInTheDocument()
     expect(screen.getByText('Recalculating history…')).toBeInTheDocument()
     expect(screen.getByText('Synthetic courtesy note')).toBeInTheDocument()
+    expect(screen.getByRole('columnheader', { name: /Type/ })).toBeInTheDocument()
+    expect(screen.getByRole('combobox', { name: 'Role for SAMPLE_ADJ_TYPE_A' })).toBeInTheDocument()
+    expect(screen.getByText('-$5.00')).toBeInTheDocument()
   })
 
   it('shows the empty population', async () => {

@@ -3,8 +3,18 @@ import {
   useDeleteCdrAdjustmentTypeMappingMutation,
   usePutCdrAdjustmentTypeMappingMutation,
 } from '@/hooks/useCdrAdjustmentTypeMappings'
+import { AdjustmentTypeMappingTable } from '@/components/adjustment-type-mappings/AdjustmentTypeMappingTable'
 import type { AdjustmentTypeRole } from '@quiver/types'
-import { AdjustmentTypeMappingTable } from './AdjustmentTypeMappingTable'
+import { Badge } from '@quiver/core-ui/components/ui/badge'
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from '@quiver/core-ui/components/ui/card'
+import { Skeleton } from '@quiver/core-ui/components/ui/skeleton'
+import { toast } from 'sonner'
 
 export function AdjustmentTypeMappingAdmin() {
   const query = useCdrAdjustmentTypeMappingsQuery()
@@ -12,32 +22,78 @@ export function AdjustmentTypeMappingAdmin() {
   const remove = useDeleteCdrAdjustmentTypeMappingMutation()
   const pending = put.isPending || remove.isPending
 
-  if (query.isPending) return <p>Loading adjustment types…</p>
-  if (query.isError) return <p>Adjustment types could not be loaded.</p>
+  if (query.isPending) {
+    return (
+      <div className="space-y-4">
+        <Skeleton className="h-10 w-full" />
+        <Skeleton className="h-64 w-full" />
+      </div>
+    )
+  }
+
+  if (query.isError || query.data == null) {
+    return (
+      <p className="text-destructive text-sm" role="alert">
+        Adjustment types could not be loaded.
+      </p>
+    )
+  }
 
   const data = query.data
-  if (data == null || data.rows.length === 0) {
-    return <p>No adjustment types are in the netting population.</p>
-  }
   const recalculating = data.currentRevision !== data.recomputedRevision
 
+  function saveRole(adjustmentType: string, role: AdjustmentTypeRole) {
+    put.mutate(
+      { adjustmentType, role },
+      {
+        onSuccess: () => toast.success(`Updated role for ${adjustmentType}`),
+        onError: () => toast.error(`Failed to update role for ${adjustmentType}`),
+      },
+    )
+  }
+
+  function clearRole(slug: string, adjustmentType: string) {
+    remove.mutate(slug, {
+      onSuccess: () => toast.success(`Cleared role for ${adjustmentType}`),
+      onError: () => toast.error(`Failed to clear role for ${adjustmentType}`),
+    })
+  }
+
   return (
-    <div className="flex flex-col gap-3">
-      <p>
-        {data.otherTypeCount} {data.otherTypeCount === 1 ? 'type is' : 'types are'} Other. Unmapped
-        and typeless adjustments stay in Other until someone maps them.
-      </p>
-      {recalculating ? <p>Recalculating history…</p> : null}
-      <AdjustmentTypeMappingTable
-        rows={data.rows}
-        pending={pending}
-        onRole={(adjustmentType: string, role: AdjustmentTypeRole) => {
-          put.mutate({ adjustmentType, role })
-        }}
-        onClear={(slug) => {
-          remove.mutate(slug)
-        }}
-      />
-    </div>
+    <Card>
+      <CardHeader>
+        <CardTitle>Adjustment types</CardTitle>
+        <CardDescription>
+          Map each adjustment type to a price concession, a write-off, or a negotiated rate.
+          Unmapped and typeless adjustments stay in Other. Nothing is filled in for you.
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="space-y-4">
+        <div className="flex flex-wrap items-center gap-2">
+          <Badge variant="secondary">
+            {data.otherTypeCount} {data.otherTypeCount === 1 ? 'type is' : 'types are'} Other
+          </Badge>
+          <Badge variant="outline">
+            {data.mappedCount} of {data.totalCount} mapped
+          </Badge>
+          {recalculating ? <Badge variant="outline">Recalculating history…</Badge> : null}
+        </div>
+        {data.rows.length === 0 ? (
+          <p className="text-muted-foreground text-sm">
+            No adjustment types are in the netting population.
+          </p>
+        ) : (
+          <AdjustmentTypeMappingTable
+            rows={data.rows}
+            pending={pending}
+            onRole={saveRole}
+            onClear={(slug) => {
+              const row = data.rows.find((item) => item.slug === slug)
+              clearRole(slug, row?.adjustmentType ?? 'adjustment type')
+            }}
+          />
+        )}
+      </CardContent>
+    </Card>
   )
 }
