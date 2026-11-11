@@ -96,14 +96,11 @@ export function addedRouteKeys(before: string, after: string): string[] {
   return added
 }
 
-/** Application routes this branch may add. Anything else fails the master comparison. */
-const APPROVED_APPLICATION_ROUTES = new Set([
-  'apps/api/src/routes/cdr.ts delete /adjustment-type-mappings/:slug',
-  'apps/api/src/routes/cdr.ts get /adjustment-type-mappings',
-  'apps/api/src/routes/cdr.ts put /adjustment-type-mappings',
-  'apps/api/src/routes/vcp.ts get /kpi-history',
-  'apps/api/src/routes/vcp.ts get /kpi-history/tree',
-])
+/**
+ * Application routes this branch may add. Anything else fails the master comparison.
+ * Drop a route from this set once it is on master.
+ */
+const APPROVED_APPLICATION_ROUTES = new Set<string>()
 
 export function unapprovedApplicationRoutes(added: readonly string[]): string[] {
   return added.filter((key) => !APPROVED_APPLICATION_ROUTES.has(key))
@@ -174,7 +171,7 @@ describe('package boundary (QVR-19-AC10, QVR-19-AC21, QVR-20-AC16)', () => {
   })
 
   it('rejects a route that is not on the approved inventory', () => {
-    expect(unapprovedApplicationRoutes(['apps/api/src/routes/vcp.ts get /kpi-history'])).toEqual([])
+    expect(unapprovedApplicationRoutes([])).toEqual([])
     expect(
       unapprovedApplicationRoutes(['apps/api/src/routes/extra.ts post /internal/export']),
     ).toEqual(['apps/api/src/routes/extra.ts post /internal/export'])

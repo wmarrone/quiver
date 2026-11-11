@@ -532,6 +532,55 @@ describe('composite scoring', () => {
   })
 })
 
+describe('scale grid scores', () => {
+  it('scores a row path and ignores the grid id', () => {
+    const schema = questionnaireSchema.parse({
+      schemaVersion: 1,
+      sections: [{ id: 'main', title: 'Main', order: 0 }],
+      scaleDefinitions: [
+        {
+          id: 'likert',
+          min: 1,
+          max: 7,
+          step: 1,
+          pointLabels: {
+            '1': 'Point 1',
+            '2': 'Point 2',
+            '3': 'Point 3',
+            '4': 'Point 4',
+            '5': 'Point 5',
+            '6': 'Point 6',
+            '7': 'Point 7',
+          },
+        },
+      ],
+      questions: [
+        {
+          id: 'symptoms',
+          type: 'scale_grid',
+          prompt: 'Symptoms',
+          required: true,
+          sectionId: 'main',
+          order: 0,
+          rows: [{ id: 'hearing', prompt: 'Hearing', scaleDefinitionId: 'likert' }],
+        },
+      ],
+      scoring: [
+        {
+          kind: 'declarative',
+          name: 'total',
+          terms: [{ path: 'symptoms.hearing', weight: 1 }],
+          cutoffs: [{ min: 6, label: 'above' }],
+        },
+      ],
+    })
+    const scored = computeScores(schema, { 'symptoms.hearing': 6 })
+    expect(scored.scores[0]?.value).toBe(6)
+    expect(scored.scores[0]?.band).toBe('above')
+    expect(computeScores(schema, { symptoms: 6 }).scores[0]?.value).toBe(0)
+  })
+})
+
 describe('drillDownScoreSnapshotHasNoPatientIdentifiers', () => {
   it('scores only name, value, band, and subscales from synthetic answers', () => {
     const answers = thiAnswers('yes')
