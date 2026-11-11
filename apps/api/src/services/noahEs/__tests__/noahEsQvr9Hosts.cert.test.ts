@@ -25,6 +25,10 @@ describe('NOAH ES host allowlist', () => {
           expect(
             allowlistedPortalUrl(`https://not${host}/ManageAppConnections/Approve`, hosts),
           ).toBeNull()
+          expect(allowlistedHttpsUrl(`https://${host}.other/`, hosts)).toBeNull()
+          expect(
+            allowlistedPortalUrl(`https://${host}.other/ManageAppConnections/Approve`, hosts),
+          ).toBeNull()
         }
       }
     }
