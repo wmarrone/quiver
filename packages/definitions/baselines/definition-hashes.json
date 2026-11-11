@@ -1,6 +1,6 @@
 {
   "definitionVersion": 3,
-  "fingerprint": "4118848474789d016c332fe4cf92ffa0cef0c83e09b19d1b2da4f78110880e47",
+  "fingerprint": "ad3228e2ffe5b1d8a94a518bbbaaa96bdb77a7218575099429489bc6e0477541",
   "flagged": {
     "rule.countable-invoice": {
       "entryHash": "61aa404255a6a18fae394b244ecc20e7b72320be9d77a22f08377f1d69baa389",
@@ -25,7 +25,7 @@
     "rule.stuck-visit-statuses": {
       "entryHash": "20511d8392c7cc01c6d2575581297f44c36daa9d334ef7d3babe32a7f6ce67ad",
       "scopeTest": "packages/definitions/src/__tests__/catalog.test.ts",
-      "scopeTestHash": "8a3966478c073c52563364279a8b777260aa408188846c84a17b07dc197f528b"
+      "scopeTestHash": "6a8871c24eee6660761189a050f6a6457ed60fdc0dcdbe11e33a315b16aeaf4d"
     },
     "rule.upcoming-opportunity-visit": {
       "entryHash": "7861f64d7f343d716b7e35ec4a5135c9d68adfce857f55687e02df581bbdf293",
@@ -41,6 +41,11 @@
       "entryHash": "7955f4550626ffe55f82d94828db29f7fa4267b17cf375d97abff72da8c38efa",
       "scopeTest": "apps/api/src/services/authz/__tests__/resolveNonclinicalScope.test.ts",
       "scopeTestHash": "aacfdd36d972a7af78f9216340cd6683da2470d3580ba3143429876e0c0c2c39"
+    },
+    "rule.price-concession-types": {
+      "entryHash": "0c221e067ca09760bf578a71e8afdaa7c016ef51e8e6ec5233bb4a06466cfaa3",
+      "scopeTest": "apps/api/src/services/metrics/__tests__/priceConcessions.test.ts",
+      "scopeTestHash": "bc40722a3f76c427c0876affb40e347ea25eed7d3d070109bacbd4662fdb9b54"
     },
     "datapoint.qualifying-hearing-test": {
       "entryHash": "91164e94fcab38df42a5ee4687588c01c6126f4ad48ee8cfb7e1779fe90d2d97",
