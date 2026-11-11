@@ -129,6 +129,7 @@ async function classifyNoahEsActionPatient(
   patient: CdrPatient,
   guid: string,
 ): Promise<NoahEsActionPatientResult> {
+  if (patient.deactivatedAt != null) return { status: 'patient_retired' }
   const tombs = (await dataSource.query(
     `SELECT kind
        FROM noah_es_guid_tombstone

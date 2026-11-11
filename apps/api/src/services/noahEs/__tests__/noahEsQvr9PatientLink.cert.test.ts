@@ -146,6 +146,13 @@ describe('resolveNoahEsActionPatient', () => {
     ).toBe('patient_retired')
   })
 
+  it('returns patient_retired for a deactivated chart whose Noah link is live', async () => {
+    const result = await lookup({
+      direct: patient({ deactivatedAt: new Date('2026-10-02T00:00:00.000Z') }),
+    })
+    expect(result.status).toBe('patient_retired')
+  })
+
   it('returns a live survivor and retires a survivor whose link is dead', async () => {
     const live = await lookup({
       follow: [{ kind: 'merged', mergedIntoGuid: survivorGuid }],
