@@ -88,7 +88,7 @@ describeDb('QVR-155 guest run picker on MySQL', () => {
       org.id,
       list.id,
       [matched.slug],
-      new Date(NOW.getTime() + DAY),
+      new Date(Date.now() + DAY),
       'download.qvr155@example.com',
     )
     await downloadMarketingGuestCsv(AppDataSource, grant.id, NOW, {
@@ -280,7 +280,7 @@ describeDb('QVR-155 guest run picker on MySQL', () => {
       org.id,
       list.id,
       [matched.slug],
-      new Date(NOW.getTime() + DAY),
+      new Date(Date.now() + DAY),
       EMAIL,
     )
     const body = await readMarketingGuestRuns(AppDataSource, fresh.id, fresh.slug)
