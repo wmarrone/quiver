@@ -1,139 +1,387 @@
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { ApiError } from '@quiver/api-client'
 import { CONSENT_TYPES } from '@quiver/types'
-import { Button } from '@quiver/core-ui/components/ui/button'
-import { Input } from '@quiver/core-ui/components/ui/input'
+import { FileText } from 'lucide-react'
+import { EmptyState } from '@/components/common/EmptyState'
+import { QueryError } from '@/components/common/QueryError'
+import { FieldInput, FieldSelectTrigger, FieldTextarea } from '@/components/forms/fieldControls'
+import { PENDING_ACTION } from '@/lib/actionVerbs'
 import { useApiClient } from '@/providers/ApiClientProvider'
+import { Badge } from '@quiver/core-ui/components/ui/badge'
+import { Button } from '@quiver/core-ui/components/ui/button'
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@quiver/core-ui/components/ui/dialog'
+import {
+  Field,
+  FieldDescription,
+  FieldGroup,
+  FieldLabel,
+} from '@quiver/core-ui/components/ui/field'
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectValue,
+} from '@quiver/core-ui/components/ui/select'
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '@quiver/core-ui/components/ui/table'
+import { toast } from 'sonner'
 
-const empty = { documentKey: '', consentType: 'informational', title: '', summary: '', body: '' }
+type ConsentDraftSource = {
+  slug: string
+  documentKey: string
+  consentType: string
+  title: string
+  summary: string
+  body: string
+}
+
+const QUERY_KEY = ['consent-documents'] as const
+
+const emptyDraft = {
+  documentKey: '',
+  consentType: 'informational',
+  title: '',
+  summary: '',
+  body: '',
+}
+
+const CONSENT_TYPE_LABELS: Record<string, string> = {
+  npp_receipt: 'Notice of privacy practices',
+  marketing: 'Marketing',
+  photo_video: 'Photo and video',
+  informational: 'Informational',
+  treatment: 'Treatment',
+  financial_agreement: 'Financial agreement',
+  roi_hipaa: 'Release of information',
+  assignment_of_benefits: 'Assignment of benefits',
+}
+
+function consentTypeLabel(type: string): string {
+  return CONSENT_TYPE_LABELS[type] ?? type
+}
+
+function actionMessage(error: unknown, fallback: string): string {
+  if (error instanceof ApiError) return error.detail ?? error.title
+  return fallback
+}
 
 export default function AdminConsentDocumentsRoute() {
   const client = useApiClient()
   const queryClient = useQueryClient()
-  const [draft, setDraft] = useState(empty)
-  const [selected, setSelected] = useState<string | null>(null)
+  const [formOpen, setFormOpen] = useState(false)
+  const [editingSlug, setEditingSlug] = useState<string | null>(null)
   const list = useQuery({
-    queryKey: ['consent-documents'],
+    queryKey: QUERY_KEY,
     queryFn: () => client.consentDocuments.list(),
   })
   const detail = useQuery({
-    queryKey: ['consent-documents', selected],
-    queryFn: () => client.consentDocuments.get(selected!),
-    enabled: selected != null,
+    queryKey: [...QUERY_KEY, editingSlug],
+    queryFn: () => client.consentDocuments.get(editingSlug!),
+    enabled: formOpen && editingSlug != null,
   })
-  const create = useMutation({
-    mutationFn: () => client.consentDocuments.create(draft),
-    onSuccess: async (row) => {
-      setSelected(row.slug)
-      setDraft(empty)
-      await queryClient.invalidateQueries({ queryKey: ['consent-documents'] })
-    },
-  })
-  const approve = useMutation({
-    mutationFn: (slug: string) => client.consentDocuments.approve(slug),
-    onSuccess: async () => {
-      await queryClient.invalidateQueries({ queryKey: ['consent-documents'] })
-    },
-  })
-  const publish = useMutation({
-    mutationFn: (slug: string) => client.consentDocuments.publish(slug),
-    onSuccess: async () => {
-      await queryClient.invalidateQueries({ queryKey: ['consent-documents'] })
-    },
-  })
-  const error = list.error ?? create.error ?? approve.error ?? publish.error ?? detail.error
+
+  function closeForm() {
+    setFormOpen(false)
+    setEditingSlug(null)
+  }
+
+  async function refreshList() {
+    await queryClient.invalidateQueries({ queryKey: QUERY_KEY })
+  }
 
   return (
     <div className="flex w-full flex-col gap-6">
-      <div>
-        <h1 className="text-2xl font-semibold tracking-tight">Consent documents</h1>
-        <p className="text-muted-foreground mt-1 text-sm">
-          Draft the text, have a different person approve it, then publish a version.
-        </p>
+      <div className="flex items-start justify-between gap-4">
+        <div>
+          <h1 className="text-2xl font-semibold tracking-tight">Consent documents</h1>
+          <p className="text-muted-foreground mt-1 text-sm">
+            Draft the text, have a different person approve it, then publish a version.
+          </p>
+        </div>
+        <Button
+          type="button"
+          onClick={() => {
+            setEditingSlug(null)
+            setFormOpen(true)
+          }}
+        >
+          Add document
+        </Button>
       </div>
+
       {list.isLoading && <p className="text-muted-foreground text-sm">Loading…</p>}
-      {error != null && (
-        <p className="text-destructive text-sm">
-          {error instanceof Error ? error.message : 'Unable to update consent documents.'}
-        </p>
+      {list.error != null && (
+        <QueryError
+          message={actionMessage(list.error, 'Unable to load consent documents.')}
+          onRetry={() => void list.refetch()}
+        />
       )}
       {list.data != null && list.data.items.length === 0 && (
-        <p className="text-muted-foreground text-sm">No consent documents yet.</p>
+        <EmptyState
+          icon={FileText}
+          title="No consent documents yet"
+          description="Add a document to start a draft. Publishing waits for someone else to approve it."
+        />
       )}
       {list.data != null && list.data.items.length > 0 && (
-        <ul className="flex flex-col gap-2">
-          {list.data.items.map((item) => (
-            <li key={item.slug}>
-              <button
-                type="button"
-                className="text-left underline"
-                onClick={() => setSelected(item.slug)}
-              >
-                {item.title} ({item.documentKey})
-              </button>
-            </li>
-          ))}
-        </ul>
+        <Table accessibleName="Consent documents">
+          <TableHeader>
+            <TableRow>
+              <TableHead>Title</TableHead>
+              <TableHead>Key</TableHead>
+              <TableHead>Type</TableHead>
+              <TableHead>Scope</TableHead>
+              <TableHead />
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {list.data.items.map((item) => (
+              <TableRow key={item.slug}>
+                <TableCell className="font-medium">{item.title}</TableCell>
+                <TableCell className="font-mono text-xs">{item.documentKey}</TableCell>
+                <TableCell>
+                  <Badge variant="secondary">{consentTypeLabel(item.consentType)}</Badge>
+                </TableCell>
+                <TableCell>
+                  <Badge variant="outline">
+                    {item.platform ? 'Platform' : 'This organization'}
+                  </Badge>
+                </TableCell>
+                <TableCell className="text-right">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => {
+                      setEditingSlug(item.slug)
+                      setFormOpen(true)
+                    }}
+                  >
+                    Edit
+                  </Button>
+                </TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
       )}
-      {detail.data != null && (
-        <div className="flex gap-2">
-          <Button type="button" variant="outline" onClick={() => approve.mutate(detail.data.slug)}>
-            Approve
-          </Button>
-          <Button type="button" onClick={() => publish.mutate(detail.data.slug)}>
-            Publish
-          </Button>
-        </div>
-      )}
-      <form
-        className="flex max-w-xl flex-col gap-3"
-        onSubmit={(event) => {
-          event.preventDefault()
-          create.mutate()
+
+      <Dialog
+        open={formOpen}
+        onOpenChange={(open) => {
+          if (!open) closeForm()
+          else setFormOpen(true)
         }}
       >
-        <Input
-          aria-label="Document key"
-          placeholder="Document key"
-          value={draft.documentKey}
-          onChange={(event) => setDraft({ ...draft, documentKey: event.target.value })}
-        />
-        <label className="text-sm">
-          Consent type
-          <select
-            className="mt-1 block w-full rounded border p-2"
-            value={draft.consentType}
-            onChange={(event) => setDraft({ ...draft, consentType: event.target.value })}
-          >
-            {CONSENT_TYPES.map((type) => (
-              <option key={type} value={type}>
-                {type}
-              </option>
-            ))}
-          </select>
-        </label>
-        <Input
-          aria-label="Title"
-          placeholder="Title"
-          value={draft.title}
-          onChange={(event) => setDraft({ ...draft, title: event.target.value })}
-        />
-        <Input
-          aria-label="Summary"
-          placeholder="Summary"
-          value={draft.summary}
-          onChange={(event) => setDraft({ ...draft, summary: event.target.value })}
-        />
-        <textarea
-          aria-label="Full text"
-          className="min-h-32 rounded border p-2"
-          value={draft.body}
-          onChange={(event) => setDraft({ ...draft, body: event.target.value })}
-        />
-        <Button type="submit" disabled={create.isPending}>
-          {create.isPending ? 'Saving…' : 'Save draft'}
-        </Button>
-      </form>
+        <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-3xl">
+          {editingSlug != null && detail.isLoading && (
+            <>
+              <DialogHeader>
+                <DialogTitle>Edit draft</DialogTitle>
+              </DialogHeader>
+              <p className="text-muted-foreground text-sm">Loading document…</p>
+            </>
+          )}
+          {editingSlug != null && detail.error != null && (
+            <>
+              <DialogHeader>
+                <DialogTitle>Edit draft</DialogTitle>
+              </DialogHeader>
+              <QueryError
+                message={actionMessage(detail.error, 'Unable to load this document.')}
+                onRetry={() => void detail.refetch()}
+              />
+            </>
+          )}
+          {formOpen && (editingSlug == null || detail.data != null) && (
+            <ConsentDraftForm
+              key={detail.data?.slug ?? 'new'}
+              existing={editingSlug == null ? null : (detail.data ?? null)}
+              onClose={closeForm}
+              onSaved={async () => {
+                await refreshList()
+                closeForm()
+              }}
+            />
+          )}
+        </DialogContent>
+      </Dialog>
     </div>
+  )
+}
+
+function ConsentDraftForm({
+  existing,
+  onClose,
+  onSaved,
+}: {
+  existing: ConsentDraftSource | null
+  onClose: () => void
+  onSaved: () => Promise<void>
+}) {
+  const client = useApiClient()
+  const [draft, setDraft] = useState(
+    existing == null
+      ? emptyDraft
+      : {
+          documentKey: existing.documentKey,
+          consentType: existing.consentType,
+          title: existing.title,
+          summary: existing.summary,
+          body: existing.body,
+        },
+  )
+  const editing = existing != null
+
+  const create = useMutation({
+    mutationFn: () => client.consentDocuments.create(draft),
+    onSuccess: async () => {
+      toast.success('Draft saved')
+      await onSaved()
+    },
+    onError: (error) => toast.error(actionMessage(error, 'Unable to save the draft.')),
+  })
+  const update = useMutation({
+    mutationFn: () =>
+      client.consentDocuments.update(existing!.slug, {
+        title: draft.title,
+        summary: draft.summary,
+        body: draft.body,
+      }),
+    onSuccess: async () => {
+      toast.success('Draft saved')
+      await onSaved()
+    },
+    onError: (error) => toast.error(actionMessage(error, 'Unable to save the draft.')),
+  })
+  const approve = useMutation({
+    mutationFn: () => client.consentDocuments.approve(existing!.slug),
+    onSuccess: () => toast.success('Approval recorded'),
+    onError: (error) => toast.error(actionMessage(error, 'Unable to approve this document.')),
+  })
+  const publish = useMutation({
+    mutationFn: () => client.consentDocuments.publish(existing!.slug),
+    onSuccess: (row) => toast.success(`Published version ${row.versionNumber}`),
+    onError: (error) => toast.error(actionMessage(error, 'Unable to publish this document.')),
+  })
+  const saving = create.isPending || update.isPending
+
+  return (
+    <>
+      <DialogHeader>
+        <DialogTitle>{editing ? 'Edit draft' : 'Add document'}</DialogTitle>
+        <DialogDescription>
+          {editing
+            ? 'The key and type stay with this document. Saving changes the draft, not a published version.'
+            : 'The key and type are fixed once the draft is saved.'}
+        </DialogDescription>
+      </DialogHeader>
+      <form
+        className="space-y-4"
+        onSubmit={(event) => {
+          event.preventDefault()
+          if (editing) update.mutate()
+          else create.mutate()
+        }}
+      >
+        <FieldGroup>
+          <Field>
+            <FieldLabel>Document key</FieldLabel>
+            <FieldInput
+              value={draft.documentKey}
+              disabled={editing}
+              onChange={(event) => setDraft({ ...draft, documentKey: event.target.value })}
+            />
+            <FieldDescription>
+              The key a questionnaire consent item uses to find this text.
+            </FieldDescription>
+          </Field>
+          <Field>
+            <FieldLabel>Consent type</FieldLabel>
+            <Select
+              value={draft.consentType}
+              disabled={editing}
+              onValueChange={(value) => setDraft({ ...draft, consentType: value })}
+            >
+              <FieldSelectTrigger className="w-full">
+                <SelectValue />
+              </FieldSelectTrigger>
+              <SelectContent>
+                {CONSENT_TYPES.map((type) => (
+                  <SelectItem key={type} value={type}>
+                    {consentTypeLabel(type)}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </Field>
+          <Field>
+            <FieldLabel>Title</FieldLabel>
+            <FieldInput
+              value={draft.title}
+              onChange={(event) => setDraft({ ...draft, title: event.target.value })}
+            />
+          </Field>
+          <Field>
+            <FieldLabel>Summary</FieldLabel>
+            <FieldTextarea
+              value={draft.summary}
+              onChange={(event) => setDraft({ ...draft, summary: event.target.value })}
+            />
+            <FieldDescription>Shown with the question before the full text.</FieldDescription>
+          </Field>
+          <Field>
+            <FieldLabel>Full text</FieldLabel>
+            <FieldTextarea
+              className="min-h-40"
+              value={draft.body}
+              onChange={(event) => setDraft({ ...draft, body: event.target.value })}
+            />
+          </Field>
+        </FieldGroup>
+        <DialogFooter>
+          <Button type="button" variant="outline" onClick={onClose} disabled={saving}>
+            Cancel
+          </Button>
+          {editing && (
+            <>
+              <Button
+                type="button"
+                variant="outline"
+                disabled={approve.isPending}
+                onClick={() => approve.mutate()}
+              >
+                {approve.isPending ? 'Approving…' : 'Approve'}
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                disabled={publish.isPending}
+                onClick={() => publish.mutate()}
+              >
+                {publish.isPending ? 'Publishing…' : 'Publish'}
+              </Button>
+            </>
+          )}
+          <Button type="submit" disabled={saving}>
+            {saving ? PENDING_ACTION.save : 'Save draft'}
+          </Button>
+        </DialogFooter>
+      </form>
+    </>
   )
 }
