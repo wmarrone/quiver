@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Metadata-only ingest guard. Paths, modes, attributes, and blob sizes.
-# The only blob text this script reads is a .gitattributes file, for filter=lfs.
+# Metadata-only ingest guard, with one SHA-256 blob pin for All_Records.nhax.
+# The only blob bytes this script reads are .gitattributes (for filter=lfs) and that pinned path.
 set -euo pipefail
 export LC_ALL=C
 
@@ -12,6 +12,8 @@ SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 ALLOWLIST=${INGEST_GUARD_ALLOWLIST:-.github/ingest-guard/allowlist.yml}
 FIX='Rewrite the PR branch so no commit contains this file; deleting it in a later commit still fails. If the file holds real patient data, stop and tell Mark and Blackhat.'
 MAX_BYTES=5242880
+PINNED_PATH='apps/api/src/cdr/adapters/suno/__tests__/himsa13/licensed/All_Records.nhax'
+PINNED_SHA256='b54a66156634e5336c206d06612f166f83f1ba26afb57de458421141804e7c0a'
 
 if [ -z "${BASE_SHA:-}" ] || [ -z "${HEAD_SHA:-}" ]; then
   printf '::error::ingest-guard: BASE_SHA and HEAD_SHA are required\n' >&2
@@ -291,6 +293,12 @@ read_gitattributes() {
   git cat-file -p "$1"
 }
 
+blob_sha256() {
+  local digest
+  digest=$(git cat-file -p "$1" | sha256sum)
+  printf '%s' "${digest%% *}"
+}
+
 declare -A FIRST=()
 declare -A SEEN=()
 violations=0
@@ -330,6 +338,10 @@ consider() {
     FIRST[$path]=$commit
   fi
   size=$(git cat-file -s "$sha")
+  local pinned=0
+  if [ "$path" = "$PINNED_PATH" ] && [ "$(blob_sha256 "$sha")" = "$PINNED_SHA256" ]; then
+    pinned=1
+  fi
   matched=""
   exempt=0
   ceiling=0
@@ -343,6 +355,8 @@ consider() {
       if ext_listed "${E_EXT[$e]}"; then
         if [ "$size" -le "${E_MAX[$e]}" ]; then
           exempt=1
+        elif [ "$pinned" -eq 1 ]; then
+          exempt=1
         else
           ceiling=1
         fi
@@ -350,6 +364,10 @@ consider() {
     fi
     e=$((e + 1))
   done
+  if [ "$pinned" -eq 1 ]; then
+    exempt=1
+    ceiling=0
+  fi
   if [ -n "$matched" ]; then
     allow=$matched
   else
@@ -389,7 +407,7 @@ consider() {
       emit ceiling "$path" "$size" "$sha_first" "$allow"
     fi
   fi
-  if [ "$size" -gt "$MAX_BYTES" ]; then
+  if [ "$pinned" -eq 0 ] && [ "$size" -gt "$MAX_BYTES" ]; then
     emit R8 "$path" "$size" "$sha_first" "$allow"
   fi
   if ! attr_value=$(git check-attr -z --source="$commit" filter -- "$path" | tr '\0' '\n' | sed -n '3p'); then

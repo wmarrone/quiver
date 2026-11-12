@@ -236,7 +236,7 @@ The README also contains:
 
 The committed set is extracted from the HIMSA zip, directly, and not from a synced document library. The archive is `TestAudRecordsJuly9_2027.zip`, 26,653,379 bytes. All 128 committed pack files equal that zip's members. The digest is recorded in the README citation. It is not a row of `HIMSA_13_LICENSED_SHA256`. Thomas fills the placeholder from the zip on his machine:
 
-`HIMSA_13_SOURCE_ZIP_SHA256: (pending)`
+`HIMSA_13_SOURCE_ZIP_SHA256: 91e0abb75d64cc36566e9b1f9b80030aa5efe4b5314b0fe9a6698e4a5de6433c`
 
 Blackhat confirms that digest matches the 26,653,379-byte archive he scanned, and that the replacements match.
 

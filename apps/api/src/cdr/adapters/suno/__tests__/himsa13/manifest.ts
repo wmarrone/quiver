@@ -85,11 +85,11 @@ export const HIMSA_13_LICENSED_SHA256: readonly {
   },
   {
     path: 'ACAM5_5_5.22.23.docx',
-    sha256: '74ff374d374b5338fb63533d412ba2ba9aed11312001f1a39a9c21c3a9ea9149',
+    sha256: 'f3be130d3a1ff400f0439a17d8f1a43ecaef7bf5f0249f7cacfb0edd839e7a2e',
   },
   {
     path: 'Affinity Suite 2.21 TestRecord.docx',
-    sha256: '034f83332be0a662a3d1bd8931e65df99754c05c19177354f0c1d46ae5ef642e',
+    sha256: '205d1f68a51b89eb1a8e54606ec07e8675e2c5805ac3d3cb36dc2f1b5e8c032d',
   },
   {
     path: 'Affinity Suite 2.21.0.nhax',
@@ -105,11 +105,11 @@ export const HIMSA_13_LICENSED_SHA256: readonly {
   },
   {
     path: 'Audiogram Data Standard Support Matrix.doc',
-    sha256: '900166c8922b59632730a7e87e1446a257d3cde691360c6d44b638205278031a',
+    sha256: '99d8564122f81417a365a9df9327695e0700636548b1438e5d2c09c8752d43d1',
   },
   {
     path: 'AudiologyEdge1.0.0.docx',
-    sha256: 'c1f22554bb9e837276b956ece94521e34ef0648667be17febb4594106f2a80b5',
+    sha256: '24028afc86ceb39ed102c5b6495d5d9dbbfd0a3abe6ebf0978e83c1f50a9779d',
   },
   {
     path: 'AudiologyEdge1.0.0.nhax',
@@ -125,7 +125,7 @@ export const HIMSA_13_LICENSED_SHA256: readonly {
   },
   {
     path: 'AudioscanNoahModule26.1.1.docx',
-    sha256: '840b54f3efc5a6254dfe477c720c8ee8a97dbd6e75cc58affe2793743a526b6a',
+    sha256: '6e995eef27af4843f59d2c4aa85d6e4cc1dad25dfc964f13ccb249b538664574',
   },
   {
     path: 'AudioscanNoahModule26.1.1.nhax',
@@ -137,7 +137,7 @@ export const HIMSA_13_LICENSED_SHA256: readonly {
   },
   {
     path: 'Avant Audiometer 3.2.docx',
-    sha256: '309f418e26e946a512d9d504464317f9af42f280af55dc609c3aed5e44ea3604',
+    sha256: '1219332249ac665938d4ea45db1712f44fa0f8f01f12e33ee29bb69c411fc899',
   },
   {
     path: 'Avant Audiometer 3.2.nhax',
@@ -157,7 +157,7 @@ export const HIMSA_13_LICENSED_SHA256: readonly {
   },
   {
     path: 'Baha Fitting Software 6.0.6.docx',
-    sha256: '91ead1f70b0aeaaaac31153b620f9848a460841145539d8711870b40c5026192',
+    sha256: 'b2efe0aaa21e26b24143ff69f066ed872f9badfdb63fa902d9fd3f212274a310',
   },
   {
     path: 'Binary actions/1_100_Format100.bin',
@@ -285,7 +285,7 @@ export const HIMSA_13_LICENSED_SHA256: readonly {
   },
   {
     path: 'Callisto Suite 1.20 TestRecord.docx',
-    sha256: 'b85ad13a2a074a5d396fa10cdf8732de84eb090a7f93da0f91517b0c9886317c',
+    sha256: '2201bbcd74602a37c4dd7c0d836585fc34b64ca27911b47007e05b46ed4fbd8e',
   },
   {
     path: 'Callisto Suite 1.20.0.nhax',
@@ -297,7 +297,7 @@ export const HIMSA_13_LICENSED_SHA256: readonly {
   },
   {
     path: 'EXPRESSfit 6.4.docx',
-    sha256: '1b4599a183a130d8d606977e4a54a8062bd1a7ba33344ff91d72aba394623ee7',
+    sha256: '4a0f49d643dd35e317cbb5db4f326bd362f5884ec26e5a19509f96fd961bb030',
   },
   {
     path: 'Expressfit 6.4.nhax',
@@ -309,7 +309,7 @@ export const HIMSA_13_LICENSED_SHA256: readonly {
   },
   {
     path: 'Format 100 Test Audiogram.docx',
-    sha256: '8bfad8dec05b51e4daf57df25d45c2c42e1c0bab65bf908a5dce6ac103311130',
+    sha256: '6c9b316e4eca78f440a18ece8036be8c0155f7e7feeb166d8604aa69e02570f7',
   },
   {
     path: 'Format 100 Test Audiogram.nhax',
@@ -329,11 +329,11 @@ export const HIMSA_13_LICENSED_SHA256: readonly {
   },
   {
     path: 'Format500CouldNotTestDidNotTestInsertPhones.docx',
-    sha256: 'ccc79a9e2309a806b8c678c1d555284a36c2d61d912fce24dfa222e8b72a8042',
+    sha256: 'a6d019084033022746050f86f6ebaa84c9ec983722d8da1af49edfb0cf466d22',
   },
   {
     path: 'Format502AudSample.docx',
-    sha256: '663b00912d7c98cd5e1cbfc1cf49eccf2c5992e49c431197669ca1f0664ded6c',
+    sha256: 'e949f3c57ca74f0dbba2cae59a6d20e7eabeefa1870fc10e80f20ea750807c3b',
   },
   {
     path: 'Format502AudSample.nhax',
@@ -345,7 +345,7 @@ export const HIMSA_13_LICENSED_SHA256: readonly {
   },
   {
     path: 'GSI Suite 2.11.docx',
-    sha256: '06125b18911665cdfb21043fe57f96b108b6ffd0374e7beb1456862a5e9ed93f',
+    sha256: 'c7a16db51dd9db525d4d1801d1e5dc58fb9cf212043ac78a65161fa568112f63',
   },
   {
     path: 'GSI Suite 2.11.nhax',
@@ -357,7 +357,7 @@ export const HIMSA_13_LICENSED_SHA256: readonly {
   },
   {
     path: 'INNOFORCEENTstatistics6.0.1934.docx',
-    sha256: '7396d4505222a3f044754d3989bb010c78842aa3b7f0bcd54fa657bad60d7354',
+    sha256: '57ce6c99f324e13f327aeac53ea1f07159049020270c942ddc157aa5afdbefb9',
   },
   {
     path: 'INNOFORCEENTstatistics6.0.1934.nhax',
@@ -369,7 +369,7 @@ export const HIMSA_13_LICENSED_SHA256: readonly {
   },
   {
     path: 'Jabra Enhance v1.0.0.docx',
-    sha256: '6576872636d766f2fadd0b92397de9a8c2bc3752c213e1f36fbcdb6686c5a14a',
+    sha256: '6d9f1afe5a41b0602b685677cfaa04570ed57a84acb7ca169c8e4ec57c380b5a',
   },
   {
     path: 'Jabra Enhance v1.0.0.nhax',
@@ -389,11 +389,11 @@ export const HIMSA_13_LICENSED_SHA256: readonly {
   },
   {
     path: 'KUDUwaveNoahModule1.2.0.0.docx',
-    sha256: '4df3d3f476963b184fd45c1339286880e7769170e2027f767015a6b6059b0d1c',
+    sha256: '26c2f1cf30ea2a46a792320821869a01216747240696ed6d034170ffba6220f0',
   },
   {
     path: 'Maestro 1.26.1.docx',
-    sha256: 'dfc8e2fbc2e33bf5c7ca9225617130d43c0135eab420e936cee26cd9ea88071a',
+    sha256: 'f38f8f69a5ac3334647710b14ca21592fbb1449c61656e9402656a7de143ef23',
   },
   {
     path: 'Maestro 1.26.1.nhax',
@@ -405,7 +405,7 @@ export const HIMSA_13_LICENSED_SHA256: readonly {
   },
   {
     path: 'Measure6.4.0.docx',
-    sha256: '8a7202d3b567b2085ce88e71131ccc28cd764006da25ef29a6a092ab67a38be7',
+    sha256: 'a72ddd22f375544ab7fe3ccac221260ecf081154216bf67fe98a3b33d0d81a0d',
   },
   {
     path: 'Measure6.4.0.nhax',
@@ -417,7 +417,7 @@ export const HIMSA_13_LICENSED_SHA256: readonly {
   },
   {
     path: 'MedRx Studio 1.3.docx',
-    sha256: 'c539fcf6318184d7a15816b35d54929fa7992ced9a381d67c3e07755d9054016',
+    sha256: 'd6fbfbec6b79e3fb1d8ba44c1597a2ad798ea200499698572617bbf77e90d8a1',
   },
   {
     path: 'MedRx Studio 1.3.nhax',
@@ -429,7 +429,7 @@ export const HIMSA_13_LICENSED_SHA256: readonly {
   },
   {
     path: 'Noah4AudiogramModule1.5.docx',
-    sha256: '6fc648ecb45c8a18233fdd27d8f10bc3625191007cef8f403d69a73d4f8253af',
+    sha256: '61c56729d39e37179a8b2a45178397558933d49ce4b55e3b3519909e24f72a9e',
   },
   {
     path: 'Noah4AudiogramModule1.5.nhax',
@@ -449,11 +449,11 @@ export const HIMSA_13_LICENSED_SHA256: readonly {
   },
   {
     path: 'OscillaAudioConsole 4.5.0.docx',
-    sha256: '20b3a853dbf76614c349baa95701fd2cc2f967e4b24b65761e237a8b17d5aaa3',
+    sha256: '021dfeaaa63be4897ff34b75dc353d7d0a9da84870cb1e2528dfdc06614b47a5',
   },
   {
     path: 'OtoAccess2.2.docx',
-    sha256: '5afc338c03c0645846632f0acd4f7579f6eb44a6972a3dee84ae67b5513c0214',
+    sha256: '8b8e161f1038bd79c2e16e5430df6eafaa457b26057f3aa3a8419e95c34dc425',
   },
   {
     path: 'OtoAccess2.2.nhax',
@@ -465,7 +465,7 @@ export const HIMSA_13_LICENSED_SHA256: readonly {
   },
   {
     path: 'OtoKiosk 1.0.docx',
-    sha256: '00c9bbcff349a6f3df51017163d10e685c8fcd5a697b2b1f63cd29cde53c5ab0',
+    sha256: 'e4430d7bead14a1adbd48fe1b3a2501f4f8a8ea0c93c57763e3cf7c983bd212a',
   },
   {
     path: 'OtoKiosk 1.0.nhax',
@@ -477,7 +477,7 @@ export const HIMSA_13_LICENSED_SHA256: readonly {
   },
   {
     path: 'OtometricsMeasure6.4.0.docx',
-    sha256: '4bc296246cc365e8b299dd1e19c90bb92ae756420911cba405bb599ea6e5043d',
+    sha256: '349971a02cfe2513004620d8a2b98bb27bb2ce10b16b897b860f5efac5c6ba7b',
   },
   {
     path: 'OtometricsMeasure6.4.0.nhax',
@@ -489,7 +489,7 @@ export const HIMSA_13_LICENSED_SHA256: readonly {
   },
   {
     path: 'OtoPad 1.0.docx',
-    sha256: '1ff47dce231c40d2f04260c6a42f8f3041e3fa6309dc7b9ed4131e6a84e94e83',
+    sha256: '35fe4379d0248a6547da870a03d89a1acc5ca192930865f0132adc7f8f217089',
   },
   {
     path: 'OtoPad 1.0.nhax',
@@ -501,7 +501,7 @@ export const HIMSA_13_LICENSED_SHA256: readonly {
   },
   {
     path: 'Otosuite 4.92.3.386.docx',
-    sha256: '93c39c695686044f68dc2902c468931e35c1845b9d0a6ac196077fa569705448',
+    sha256: '8a8514ed67edecd352e5dca90733e77098b4bd6475f3c7aa20a3134427341ac3',
   },
   {
     path: 'Otosuite 4.92.3.386.nhax',
@@ -521,11 +521,11 @@ export const HIMSA_13_LICENSED_SHA256: readonly {
   },
   {
     path: 'Primus_4.0.0.0.docx',
-    sha256: '40ac15fcc16f94c07ca47f6ab1d09a98a332bd70dfe263ac7a6ff81b7215f8d6',
+    sha256: '596c6502c6d9236f440233453a8ea9ae35d03b66dd0d9cb55afc388055409c39',
   },
   {
     path: 'SentiSentieroNoahConnectorOtomotricsBioLogicNoahConnector 2.0.0.19113.docx',
-    sha256: 'b58045b611b31c2c545f19ec4c5cb27657a737b990e47c27291137ed32b0a5b8',
+    sha256: '0ed8338cb6a7f6a118bde23dd2a74a2de49a2ceb4fd26939cc9f0b51a33857fe',
   },
   {
     path: 'SentiSentieroNoahConnectorOtomotricsBioLogicNoahConnector 2.0.0.19113.nhax',
@@ -545,11 +545,11 @@ export const HIMSA_13_LICENSED_SHA256: readonly {
   },
   {
     path: 'SHOEBOXPro5.2.docx',
-    sha256: 'c9415b70b23ab923141c201a98206d73fffc7aabb88a9d1cc4faffa9112d3d2b',
+    sha256: '6030e0d417a8dce9ed3fdec55d1791a5f9548e869dcc83291926a0db4e95d0cb',
   },
   {
     path: 'Symphony 3.0 IP.docx',
-    sha256: '2d5f1a013b19d5234d8f2f32ceb86af69c483fb90cf2741beb9550756a31486f',
+    sha256: '8e700afaabbd570c083124b969d328573edee688438567562b382e1d0034c0f5',
   },
   {
     path: 'Symphony 3.0 IP.nhax',
@@ -561,7 +561,7 @@ export const HIMSA_13_LICENSED_SHA256: readonly {
   },
   {
     path: 'Synergy 4.0.8.docx',
-    sha256: 'fbe62e96e681ef38b4babc7cb4f5e4c8db2d4c8e877dd659ec59ea147f479e9a',
+    sha256: '33e185e161c4da8655c3aaabf4f10cac4b4e1836b9344c1585b498f6376bded3',
   },
   {
     path: 'Synergy 4.0.8.nhax',
@@ -573,11 +573,11 @@ export const HIMSA_13_LICENSED_SHA256: readonly {
   },
   {
     path: 'Template.docx',
-    sha256: '5f2adba4d2078747df40bc8b2506ea52d9c7ef7ce49e41dfcc657511d11e98bc',
+    sha256: '78e9081059dbac33fb604b90e84904d42cf51855f3ba2d902e1b665f0adf4ed5',
   },
   {
     path: 'Unity6.4.0.docx',
-    sha256: 'a193c822f13f8694fb2c7a74b3f641dd7753f7e35772788fbe2b753a1ac463a1',
+    sha256: 'dc98d01e94b3d09ef89a84e1c68996e29f97ee85c6e60f2fd40b73a95ebb4252',
   },
   {
     path: 'Unity6.4.0.nhax',
