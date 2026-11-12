@@ -1,4 +1,4 @@
-import { FindOperator } from 'typeorm'
+import { FindOperator, type DataSource } from 'typeorm'
 import { describe, expect, it } from 'vitest'
 import { ORG_TYPE_BY_KEY, RELATIONSHIP_CONTEXT_BY_KEY } from '@quiver/types'
 import { Org } from '../../../entities/Org'
@@ -9,6 +9,7 @@ import {
   resolveOpsContainmentGraph,
   resolveOpsScope,
 } from '../../operational/resolveOpsScope'
+import { resolveMergedOrgAdmission } from '../../authz/mergedOrgAdmission'
 import {
   applyFinancialReach,
   FinancialTreePlacementError,
@@ -154,6 +155,7 @@ describe('VcpOrgRollupService', () => {
         {
           orgId: 2,
           canAccessPhi: false,
+          stakeholderOnly: true,
           accessLevel: 'read',
           practiceGroupParentId: null,
         },
@@ -373,7 +375,33 @@ describe('VcpOrgRollupService', () => {
     })
     const tree = await service.authorizedFinancialTree(1)
     expect(tree.nodesByOrgId.get(12)?.canAccessPhi).toBe(false)
+    expect(tree.nodesByOrgId.get(12)?.stakeholderOnly).toBe(true)
     expect(tree.nodesByOrgId.get(10)?.canAccessPhi).toBe(true)
+    expect(tree.nodesByOrgId.get(10)?.stakeholderOnly).toBe(false)
+    const ds = dataSource as unknown as DataSource
+    const grantArgs = { sourceOrgId: 1, isAdmin: true, isPlatformAdmin: false, financialNode: null }
+    const stakeholderGrant = await resolveMergedOrgAdmission(ds, { ...grantArgs, targetOrgId: 12 })
+    const openGrant = await resolveMergedOrgAdmission(ds, { ...grantArgs, targetOrgId: 10 })
+    expect(stakeholderGrant.admission?.stakeholderReadOnly).toBe(true)
+    expect(stakeholderGrant.admission?.canAccessPhi).toBe(false)
+    expect(openGrant.admission?.stakeholderReadOnly).toBe(false)
+    expect(openGrant.admission?.canAccessPhi).toBe(true)
+    const stakeholderTree = await resolveMergedOrgAdmission(ds, {
+      sourceOrgId: 1,
+      targetOrgId: 12,
+      isAdmin: true,
+      isPlatformAdmin: false,
+      financialNode: tree.nodesByOrgId.get(12) ?? null,
+    })
+    const openTree = await resolveMergedOrgAdmission(ds, {
+      sourceOrgId: 1,
+      targetOrgId: 10,
+      isAdmin: true,
+      isPlatformAdmin: false,
+      financialNode: tree.nodesByOrgId.get(10) ?? null,
+    })
+    expect(stakeholderTree.admission?.stakeholderReadOnly).toBe(true)
+    expect(openTree.admission?.stakeholderReadOnly).toBe(false)
 
     const ops = await resolveOpsScope(dataSource, 1)
     expect(ops?.practices.map((practice) => practice.id)).toEqual([10])

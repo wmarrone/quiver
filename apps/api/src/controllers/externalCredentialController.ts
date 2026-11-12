@@ -27,7 +27,8 @@ import { VendorContract } from '../entities/VendorContract'
 import { PROBLEM_TYPES, sendProblem } from '../middleware/problemJson'
 import { FeatureAccessResolver } from '../services/featureAccess/FeatureAccessResolver'
 import { resolveMasterDataScopeOrgIds } from '../services/masterData/resolveMasterDataScope'
-import { resolveOpsScopeOrgIds } from '../services/operational/resolveOpsScope'
+import { resolveReadableOpsScopeOrgIds } from '../services/operational/readableOpsScope'
+import { assertCrossOrgWriteAccess } from '../services/operational/opsScopeWriteTarget'
 import {
   assertNonclinicalAccess,
   assertUnrestrictedNonclinical,
@@ -96,10 +97,10 @@ async function resolveHost(
   dataSource: DataSource,
   hostType: ExternalCredentialHostTypeKey,
   hostSlug: string,
-  effectiveOrgId: number,
+  principal: Principal,
 ): Promise<ResolvedHost | null> {
   if (hostType === 'vendor') {
-    const scopeOrgIds = await resolveMasterDataScopeOrgIds(dataSource, effectiveOrgId)
+    const scopeOrgIds = await resolveMasterDataScopeOrgIds(dataSource, principal.effectiveOrgId)
     const v = await dataSource.getRepository(Vendor).findOne({
       where: { slug: hostSlug, orgId: In(scopeOrgIds) },
     })
@@ -113,7 +114,7 @@ async function resolveHost(
     }
   }
 
-  const scopeOrgIds = await resolveOpsScopeOrgIds(dataSource, effectiveOrgId)
+  const scopeOrgIds = await resolveReadableOpsScopeOrgIds(dataSource, principal)
   switch (hostType) {
     case 'org': {
       const org = await dataSource.getRepository(Org).findOne({
@@ -289,10 +290,10 @@ function hostTypeKey(code: number): ExternalCredentialHostTypeKey {
   return def.key as ExternalCredentialHostTypeKey
 }
 
-async function visibleOrgIds(dataSource: DataSource, effectiveOrgId: number): Promise<number[]> {
+async function visibleOrgIds(dataSource: DataSource, principal: Principal): Promise<number[]> {
   const [ops, master] = await Promise.all([
-    resolveOpsScopeOrgIds(dataSource, effectiveOrgId),
-    resolveMasterDataScopeOrgIds(dataSource, effectiveOrgId),
+    resolveReadableOpsScopeOrgIds(dataSource, principal),
+    resolveMasterDataScopeOrgIds(dataSource, principal.effectiveOrgId),
   ])
   return [...new Set([...ops, ...master])]
 }
@@ -300,12 +301,24 @@ async function visibleOrgIds(dataSource: DataSource, effectiveOrgId: number): Pr
 async function findCredentialInScope(
   dataSource: DataSource,
   slug: string,
-  effectiveOrgId: number,
+  principal: Principal,
 ): Promise<ExternalCredential | null> {
-  const orgIds = await visibleOrgIds(dataSource, effectiveOrgId)
+  const orgIds = await visibleOrgIds(dataSource, principal)
   return dataSource.getRepository(ExternalCredential).findOne({
     where: { slug, orgId: In(orgIds) },
   })
+}
+
+/** Vendor hosts stay on the owning-org check. Other hosts use the operational write rule. */
+async function assertOperationalHostWrite(
+  dataSource: DataSource,
+  principal: Principal,
+  hostType: ExternalCredentialHostTypeKey,
+  orgId: number,
+  res: Response,
+): Promise<boolean> {
+  if (hostType === 'vendor' || principal.effectiveOrgId === orgId) return true
+  return assertCrossOrgWriteAccess(dataSource, principal, orgId, res)
 }
 
 function canWriteCredential(p: Principal, orgId: number): boolean {
@@ -427,7 +440,7 @@ export function createExternalCredentialController(deps: ExternalCredentialContr
         const hostType = hostTypeDef.key as ExternalCredentialHostTypeKey
         if (!(await assertHostFeature(dataSource, p, hostType, req, res))) return
 
-        const host = await resolveHost(dataSource, hostType, hostSlug, p.effectiveOrgId)
+        const host = await resolveHost(dataSource, hostType, hostSlug, p)
         if (host == null) {
           sendProblem(res, 404, PROBLEM_TYPES.notFound, 'Host not found')
           return
@@ -475,7 +488,7 @@ export function createExternalCredentialController(deps: ExternalCredentialContr
         hostTypeFilterCode = hostTypeDef.code
       }
 
-      const orgIds = await visibleOrgIds(dataSource, p.effectiveOrgId)
+      const orgIds = await visibleOrgIds(dataSource, p)
       const rows = await dataSource.getRepository(ExternalCredential).find({
         where: {
           orgId: In(orgIds),
@@ -488,7 +501,9 @@ export function createExternalCredentialController(deps: ExternalCredentialContr
       const out: ExternalCredentialResponse[] = []
       for (const row of rows) {
         const ht = hostTypeKey(row.hostType)
-        if (!(await hostVisibleInNonclinicalScope(dataSource, p.nonclinicalScope, ht, row.hostId))) {
+        if (
+          !(await hostVisibleInNonclinicalScope(dataSource, p.nonclinicalScope, ht, row.hostId))
+        ) {
           continue
         }
         const host = await resolveHostById(dataSource, ht, row.hostId, row.orgId)
@@ -513,7 +528,7 @@ export function createExternalCredentialController(deps: ExternalCredentialContr
       const hostType = v.hostType as ExternalCredentialHostTypeKey
       if (!(await assertHostFeature(dataSource, p, hostType, req, res))) return
 
-      const host = await resolveHost(dataSource, hostType, v.hostSlug, p.effectiveOrgId)
+      const host = await resolveHost(dataSource, hostType, v.hostSlug, p)
       if (host == null) {
         sendProblem(res, 404, PROBLEM_TYPES.notFound, 'Host not found')
         return
@@ -525,7 +540,12 @@ export function createExternalCredentialController(deps: ExternalCredentialContr
           return
         }
       } else if (
-        !(await hostVisibleInNonclinicalScope(dataSource, p.nonclinicalScope, hostType, host.hostId))
+        !(await hostVisibleInNonclinicalScope(
+          dataSource,
+          p.nonclinicalScope,
+          hostType,
+          host.hostId,
+        ))
       ) {
         sendOutOfUnitScopeNotFound(res, 'Host not found')
         return
@@ -541,6 +561,7 @@ export function createExternalCredentialController(deps: ExternalCredentialContr
         )
         return
       }
+      if (!(await assertOperationalHostWrite(dataSource, p, hostType, host.orgId, res))) return
 
       const credentialSlug = generateSlug()
       const preview = previewPassword(v.password)
@@ -586,14 +607,7 @@ export function createExternalCredentialController(deps: ExternalCredentialContr
         throw err
       }
 
-      await appendRotation(
-        dataSource,
-        saved.id,
-        p.userId,
-        preview,
-        v.rotationNote ?? null,
-        now,
-      )
+      await appendRotation(dataSource, saved.id, p.userId, preview, v.rotationNote ?? null, now)
 
       if (req.audit) {
         await req.audit.log(
@@ -630,7 +644,7 @@ export function createExternalCredentialController(deps: ExternalCredentialContr
       }
       const v = parsed.value
 
-      const row = await findCredentialInScope(dataSource, slug, p.effectiveOrgId)
+      const row = await findCredentialInScope(dataSource, slug, p)
       if (row == null || row.deactivatedAt != null) {
         sendProblem(res, 404, PROBLEM_TYPES.notFound, 'External credential not found')
         return
@@ -651,6 +665,7 @@ export function createExternalCredentialController(deps: ExternalCredentialContr
         )
         return
       }
+      if (!(await assertOperationalHostWrite(dataSource, p, ht, row.orgId, res))) return
 
       const changed: string[] = []
       if (v.label !== undefined) {
@@ -714,7 +729,7 @@ export function createExternalCredentialController(deps: ExternalCredentialContr
       }
       const v = parsed.value
 
-      const row = await findCredentialInScope(dataSource, slug, p.effectiveOrgId)
+      const row = await findCredentialInScope(dataSource, slug, p)
       if (row == null || row.deactivatedAt != null) {
         sendProblem(res, 404, PROBLEM_TYPES.notFound, 'External credential not found')
         return
@@ -735,6 +750,7 @@ export function createExternalCredentialController(deps: ExternalCredentialContr
         )
         return
       }
+      if (!(await assertOperationalHostWrite(dataSource, p, ht, row.orgId, res))) return
 
       const preview = previewPassword(v.password)
       let rotatedCiphertext: string
@@ -794,7 +810,7 @@ export function createExternalCredentialController(deps: ExternalCredentialContr
       const slug = requireSlugParam(req, res, 'External credential', 'format-or-missing')
       if (slug == null) return
 
-      const row = await findCredentialInScope(dataSource, slug, p.effectiveOrgId)
+      const row = await findCredentialInScope(dataSource, slug, p)
       if (row == null) {
         sendProblem(res, 404, PROBLEM_TYPES.notFound, 'External credential not found')
         return
@@ -842,7 +858,7 @@ export function createExternalCredentialController(deps: ExternalCredentialContr
       const slug = requireSlugParam(req, res, 'External credential', 'format-or-missing')
       if (slug == null) return
 
-      const row = await findCredentialInScope(dataSource, slug, p.effectiveOrgId)
+      const row = await findCredentialInScope(dataSource, slug, p)
       if (row == null || row.deactivatedAt != null) {
         sendProblem(res, 404, PROBLEM_TYPES.notFound, 'External credential not found')
         return
@@ -853,6 +869,7 @@ export function createExternalCredentialController(deps: ExternalCredentialContr
         sendOutOfUnitScopeNotFound(res, 'External credential not found')
         return
       }
+      if (!(await assertOperationalHostWrite(dataSource, p, ht, row.orgId, res))) return
 
       const host = await resolveHostById(dataSource, ht, row.hostId, row.orgId)
       if (host == null) {
@@ -902,7 +919,7 @@ export function createExternalCredentialController(deps: ExternalCredentialContr
       const slug = requireSlugParam(req, res, 'External credential', 'format-or-missing')
       if (slug == null) return
 
-      const row = await findCredentialInScope(dataSource, slug, p.effectiveOrgId)
+      const row = await findCredentialInScope(dataSource, slug, p)
       if (row == null || row.deactivatedAt != null) {
         sendProblem(res, 404, PROBLEM_TYPES.notFound, 'External credential not found')
         return
@@ -923,6 +940,7 @@ export function createExternalCredentialController(deps: ExternalCredentialContr
         )
         return
       }
+      if (!(await assertOperationalHostWrite(dataSource, p, ht, row.orgId, res))) return
 
       const host = await resolveHostById(dataSource, ht, row.hostId, row.orgId)
       row.deactivatedAt = new Date()

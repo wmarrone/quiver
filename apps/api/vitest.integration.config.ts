@@ -33,6 +33,9 @@ const opsXOrgContextWriteTest =
 const operationalAdmissionTest =
   'apps/api/src/__tests__/opsScope/operationalAdmission.integration.test.ts'
 
+const externalCredentialWriteAdmissionTest =
+  'apps/api/src/__tests__/externalCredentials/externalCredentialWriteAdmission.integration.test.ts'
+
 const documentCrossOrgWriteTest =
   'apps/api/src/__tests__/opsScope/documentCrossOrgWrite.api.integration.test.ts'
 
@@ -71,6 +74,9 @@ const assistantTests = [
   'apps/api/src/mcp/__tests__/iwmsRedaction.test.ts',
   'apps/api/src/mcp/__tests__/listDefinitionsTool.test.ts',
   'apps/api/src/mcp/__tests__/listPracticesTool.test.ts',
+  'apps/api/src/mcp/__tests__/listMyOrgsTool.test.ts',
+  'apps/api/src/services/auth/__tests__/clearRevokedActiveOrg.test.ts',
+  'apps/api/src/services/operational/__tests__/readableOpsScope.test.ts',
   'apps/api/src/mcp/__tests__/mcpRateCharge.test.ts',
   'apps/api/src/mcp/__tests__/mcpToolList.test.ts',
   'apps/api/src/mcp/__tests__/assistantMcpMetadata.test.ts',
@@ -109,6 +115,7 @@ export default defineConfig({
           contactsVendorsTest,
           opsXOrgContextWriteTest,
           operationalAdmissionTest,
+          externalCredentialWriteAdmissionTest,
           documentCrossOrgWriteTest,
           orgRelationshipsIntegrationTest,
           softDeleteEdgesOfDeactivatedOrgsTest,
@@ -123,6 +130,7 @@ export default defineConfig({
           contactsVendorsTest,
           opsXOrgContextWriteTest,
           operationalAdmissionTest,
+          externalCredentialWriteAdmissionTest,
           documentCrossOrgWriteTest,
           orgRelationshipsIntegrationTest,
           softDeleteEdgesOfDeactivatedOrgsTest,

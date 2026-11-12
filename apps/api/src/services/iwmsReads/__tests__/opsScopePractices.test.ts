@@ -1,11 +1,11 @@
 import type { DataSource } from 'typeorm'
 import { describe, expect, it, vi } from 'vitest'
 import { testPrincipal } from '../../../__tests__/testPrincipal'
-import { resolveOpsScope } from '../../operational/resolveOpsScope'
+import { readableOpsScope } from '../../operational/readableOpsScope'
 import { listOpsScopePractices } from '../opsScopePractices'
 
-vi.mock('../../operational/resolveOpsScope', () => ({
-  resolveOpsScope: vi.fn(),
+vi.mock('../../operational/readableOpsScope', () => ({
+  readableOpsScope: vi.fn(),
 }))
 
 const self = { id: 4, slug: 'prac4', name: 'Main', type: 1, ehrSystem: null, ehrPracticeId: null }
@@ -14,7 +14,7 @@ const principal = testPrincipal({ userId: 1, orgId: 4 })
 
 describe('ops scope practices read', () => {
   it('returns 404 when the effective org is missing', async () => {
-    vi.mocked(resolveOpsScope).mockResolvedValueOnce(null)
+    vi.mocked(readableOpsScope).mockResolvedValueOnce(null)
     const result = await listOpsScopePractices(dataSource, principal, {})
     expect(result).toEqual({
       kind: 'problem',
@@ -25,7 +25,7 @@ describe('ops scope practices read', () => {
   })
 
   it('surfaces self when the effective org is a practice', async () => {
-    vi.mocked(resolveOpsScope).mockResolvedValueOnce({
+    vi.mocked(readableOpsScope).mockResolvedValueOnce({
       self,
       practices: [],
       coverageNetworks: [],

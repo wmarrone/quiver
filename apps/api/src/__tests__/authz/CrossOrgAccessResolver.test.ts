@@ -125,6 +125,7 @@ describe('CrossOrgAccessResolver', () => {
         accessLevel: 'full',
         relationshipContext: portfolio,
         canAccessPhi: true,
+        stakeholderOnly: false,
       },
     ])
   })
@@ -147,6 +148,7 @@ describe('CrossOrgAccessResolver', () => {
     const out = await r.resolveAccess(1, 2, { isAdmin: true, isPlatformAdmin: false })
     expect(out[0]?.accessLevel).toBe('read')
     expect(out[0]?.canAccessPhi).toBe(false)
+    expect(out[0]?.stakeholderOnly).toBe(true)
   })
 
   it('stakeholder not reversible from target to source', async () => {
@@ -200,6 +202,7 @@ describe('CrossOrgAccessResolver', () => {
     const g = (await r.resolveAccess(1, 2, { isAdmin: false, isPlatformAdmin: true }))[0]
     expect(g?.accessLevel).toBe('full')
     expect(g?.canAccessPhi).toBe(true)
+    expect(g?.stakeholderOnly).toBe(false)
   })
 
   it('resolves hierarchical grandchild via two portfolio hops', async () => {
@@ -235,6 +238,7 @@ describe('CrossOrgAccessResolver', () => {
     const out = await r.resolveAccess(1, 3, { isAdmin: true, isPlatformAdmin: false })
     expect(out[0]?.accessLevel).toBe('read')
     expect(out[0]?.canAccessPhi).toBe(false)
+    expect(out[0]?.stakeholderOnly).toBe(true)
   })
 
   it('OR canAccessPhi when tied rank: any path without stakeholder wins PHI', async () => {

@@ -25,10 +25,7 @@ const platformType = ORG_TYPE_BY_KEY.get('platform')!.code
 
 type OrgKind = 'network' | 'support' | 'practice' | 'platform'
 
-/**
- * Seven edges is past the grant. The resolver records the hop that lands on
- * the target before the depth check, so a six-edge chain still produces a grant.
- */
+/** Seven edges used to sit past the grant walk. The walk has no hop cap. */
 const PAST_GRANT_EDGES = 7
 
 async function makeOrg(kind: OrgKind): Promise<Org> {
@@ -218,12 +215,12 @@ describeOrSkip('operational write admission (set QUIVER_INTEGRATION_DB=1)', () =
     expect(res.statusCode).toBe(200)
   })
 
-  it('refuses a practice seven edges through a support-service org, and admits the same shape inside the grant', async () => {
+  it('admits a practice seven edges through a support-service org, and admits the same shape inside the grant', async () => {
     const deepKinds: OrgKind[] = ['network', 'support']
     while (deepKinds.length < PAST_GRANT_EDGES) deepKinds.push('network')
     deepKinds.push('practice')
     const deep = await portfolioChain(deepKinds)
-    await expectEffectiveWrite(deep[0]!, deep[deep.length - 1]!, false)
+    await expectEffectiveWrite(deep[0]!, deep[deep.length - 1]!, true)
 
     const home = await makeOrg('network')
     const ss = await makeOrg('support')

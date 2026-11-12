@@ -9,9 +9,8 @@ import { resolveOpsScope, type OpsScopeResolution } from './resolveOpsScope'
  * IWMS list, get, and record lookup set. Same merged admission writes use.
  * A read-level node stays readable. A stakeholder path does not, matching the
  * operations walk, which never follows a stakeholder edge.
- * Support-service coverage is not kept on its own. The financial tree does not
- * walk those edges, so a covered practice stays readable only when the grant
- * walk admits it.
+ * Support-service coverage stays readable when the uncapped grant walk admits it.
+ * The financial tree does not walk those edges.
  */
 export async function readableOpsScope(
   db: DataSource,

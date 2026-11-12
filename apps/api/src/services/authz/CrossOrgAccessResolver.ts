@@ -14,34 +14,34 @@ export type CrossOrgAccess = {
   relationshipContext: number
   /** False when every granting path includes at least one stakeholder edge. */
   canAccessPhi: boolean
+  /**
+   * Complement of `canAccessPhi`. True when every completed path crossed a
+   * stakeholder edge. Stored on its own so the write rule does not read the
+   * PHI bit. The walk sets both from one flag.
+   */
+  stakeholderOnly: boolean
 }
 
 export class CrossOrgAccessResolver {
   private readonly pairCache = new Map<string, CrossOrgAccess[]>()
 
-  /**
-   * Grant-walk ceiling. A target reached from a node at this depth is still granted.
-   * The financial tree is uncapped and is merged beside this walk, so a practice the
-   * tree contains past the ceiling is still admitted. The tree does not walk
-   * support-service edges, so those paths are grant-only and this ceiling still
-   * denies a covered practice the walk cannot reach. IWMS reads use the same
-   * merged admission, so that practice is not listed and cannot be written.
-   */
-  private static readonly MAX_HIERARCHICAL_DEPTH = 5
-
   constructor(private readonly dataSource: DataSource) {}
 
   /**
    * Resolves cross-org access from `principalOrgId` to `targetOrgId` (different orgs).
-   * Uses bounded BFS (depth ≤ {@link CrossOrgAccessResolver.MAX_HIERARCHICAL_DEPTH}).
+   * The walk has no hop cap. A node is not expanded again once a path of equal or
+   * better rank has already reached it.
    *
    * Returns a single grant: the best `accessLevel` found over any completed path, and
-   * `canAccessPhi = true` iff at least one completed path avoids stakeholder edges
-   * (OR across **all** completed paths, regardless of rank).
+   * `canAccessPhi` is true when any completed path avoids a stakeholder edge.
+   * `stakeholderOnly` is the complement of that one flag. The write rule reads
+   * the flag and does not read the PHI bit.
    *
    * BFS pruning is Pareto over `(cumulative rank, pathContainsStakeholder)`: a
    * non-stakeholder path with rank `r` dominates any path of rank `≤ r`; a stakeholder
    * path with rank `r` only dominates other stakeholder paths of rank `≤ r`.
+   * That frontier is what stops the walk. It still runs one relationship query
+   * per node and one org query per edge.
    */
   async resolveAccess(
     principalOrgId: number,
@@ -72,7 +72,6 @@ export class CrossOrgAccessResolver {
 
     type QueueState = {
       org: number
-      depth: number
       acc: CrossOrgAccessLevel | null
       pathContainsStakeholder: boolean
     }
@@ -80,9 +79,7 @@ export class CrossOrgAccessResolver {
     /** Best rank seen for each org keyed by stakeholder-state (`sh` = path contained stakeholder). */
     type Frontier = { sh: number; noSh: number }
 
-    const queue: QueueState[] = [
-      { org: principalOrgId, depth: 0, acc: null, pathContainsStakeholder: false },
-    ]
+    const queue: QueueState[] = [{ org: principalOrgId, acc: null, pathContainsStakeholder: false }]
     const bestAccByOrg = new Map<number, Frontier>()
 
     let bestLevel: CrossOrgAccessLevel | null = null
@@ -134,10 +131,6 @@ export class CrossOrgAccessResolver {
           continue
         }
 
-        if (state.depth + 1 > CrossOrgAccessResolver.MAX_HIERARCHICAL_DEPTH) {
-          continue
-        }
-
         const nextOrg = await orgRepo.findOne({ where: { id: next, deactivatedAt: IsNull() } })
         if (nextOrg == null) {
           continue
@@ -160,7 +153,6 @@ export class CrossOrgAccessResolver {
         bestAccByOrg.set(next, front)
         queue.push({
           org: next,
-          depth: state.depth + 1,
           acc: cumulative,
           pathContainsStakeholder: pathHasStakeholder,
         })
@@ -179,6 +171,7 @@ export class CrossOrgAccessResolver {
         accessLevel: bestLevel,
         relationshipContext: bestContext,
         canAccessPhi: bestCanAccessPhi,
+        stakeholderOnly: !bestCanAccessPhi,
       },
     ]
     this.pairCache.set(key, out)
@@ -198,6 +191,7 @@ export class CrossOrgAccessResolver {
         accessLevel: 'full',
         relationshipContext: -1,
         canAccessPhi: true,
+        stakeholderOnly: false,
       },
     ]
   }

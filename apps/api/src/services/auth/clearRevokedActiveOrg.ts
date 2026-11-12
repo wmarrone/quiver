@@ -24,8 +24,11 @@ export async function clearRevokedActiveOrg(
         })
       })
     } catch (err) {
-      void process.stderr.write(
-        `active-org: failed to clear stale activeOrgId: ${err instanceof Error ? err.message : String(err)}\n`,
+      console.error(
+        JSON.stringify({
+          event: 'active_org_clear_save_failed',
+          error: err instanceof Error ? err.message : String(err),
+        }),
       )
     }
   }
@@ -44,8 +47,11 @@ export async function clearRevokedActiveOrg(
       },
     })
   } catch (err) {
-    void process.stderr.write(
-      `active-org: failed to audit membership_revoked: ${err instanceof Error ? err.message : String(err)}\n`,
+    console.error(
+      JSON.stringify({
+        event: 'active_org_clear_audit_failed',
+        error: err instanceof Error ? err.message : String(err),
+      }),
     )
   }
 }

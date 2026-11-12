@@ -596,6 +596,7 @@ describe('self-audited MCP tools', () => {
       kind: 'denied',
       principal: { effectiveOrgSlug: 'homeorg' } as never,
     })
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined)
     const res = await request(app({ auditThrows: true }).server)
       .post('/mcp')
       .send(call('plain_tool'))
@@ -604,5 +605,24 @@ describe('self-audited MCP tools', () => {
       type: '/problems/cross-org-denied',
       status: 403,
     })
+    expect(logged).toHaveBeenCalledWith(expect.stringContaining('assistant_mcp_audit_failed'))
+    logged.mockRestore()
+  })
+
+  it('returns the tool data when the success audit throws', async () => {
+    fake.execute = async () => ({
+      kind: 'ok',
+      body: { kept: true },
+      principal: { effectiveOrgSlug: 'homeorg' } as never,
+    })
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    const res = await request(app({ auditThrows: true }).server)
+      .post('/mcp')
+      .send(call('plain_tool'))
+    expect(res.status).toBe(200)
+    expect(res.body.result.isError).toBe(false)
+    expect(res.body.result.structuredContent).toEqual({ kept: true })
+    expect(logged).toHaveBeenCalledWith(expect.stringContaining('assistant_mcp_audit_failed'))
+    logged.mockRestore()
   })
 })

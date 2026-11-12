@@ -61,9 +61,11 @@ vi.mock('../../../apps/api/src/services/auth/tokenExchange', async (importOrigin
 
 const PRACTICE = ORG_TYPE_BY_KEY.get('aud_practice')!.code
 const NETWORK = ORG_TYPE_BY_KEY.get('network')!.code
+const SUPPORT = ORG_TYPE_BY_KEY.get('support_service')!.code
 const PORTFOLIO = RELATIONSHIP_CONTEXT_BY_KEY.get('portfolio')!.code
 const HOLDING = RELATIONSHIP_CONTEXT_BY_KEY.get('holding')!.code
 const STAKEHOLDER = RELATIONSHIP_CONTEXT_BY_KEY.get('stakeholder')!.code
+const SUPPORT_EDGE = RELATIONSHIP_CONTEXT_BY_KEY.get('support_service')!.code
 const PRACTICE_SCOPE = NONCLINICAL_SCOPE_BY_KEY.get('practice')!.code
 const UNITS_SCOPE = NONCLINICAL_SCOPE_BY_KEY.get('units')!.code
 const DENIED = { type: '/problems/cross-org-denied', status: 403 }
@@ -712,6 +714,117 @@ describeDb('integration: acting org on the assistant payload', () => {
     })
   })
 
+  it('AC20: a support-service membership matches the web', async () => {
+    const home = await seedOrg(AppDataSource, { name: 'AC20 home', type: PRACTICE })
+    const support = await seedOrg(AppDataSource, { name: 'AC20 support', type: SUPPORT })
+    const network = await seedOrg(AppDataSource, { name: 'AC20 network', type: NETWORK })
+    const practice = await seedOrg(AppDataSource, { name: 'AC20 covered', type: PRACTICE })
+    await seedRelationship(AppDataSource, {
+      sourceOrgId: support.id,
+      targetOrgId: network.id,
+      context: SUPPORT_EDGE,
+    })
+    await seedRelationship(AppDataSource, {
+      sourceOrgId: network.id,
+      targetOrgId: practice.id,
+      context: PORTFOLIO,
+    })
+    const who = await connect(home.id, 'ac20')
+    await addMembership(who.userId, support.id, { isAdmin: true, scope: PRACTICE_SCOPE })
+    const listed = await mcp(who, 'list_practices', { orgSlug: support.slug })
+    const switched = await who.agent.post('/api/me/active-org').send({ orgSlug: support.slug })
+    expect(switched.status).toBe(204)
+    const webList = await who.agent.get('/api/ops-scope/practices')
+    expect(webList.status).toBe(200)
+    expect(listed.body.result?.isError, JSON.stringify(listed.body)).toBe(false)
+    const slugs = (listed.body.result?.structuredContent?.practices as Array<{ slug: string }>).map(
+      (row) => row.slug,
+    )
+    expect(slugs).toContain(practice.slug)
+    const webSlugs = (webList.body.practices as Array<{ orgSlug: string }>).map(
+      (row) => row.orgSlug,
+    )
+    expect(slugs.sort()).toEqual(webSlugs.sort())
+    const held = await seedOrg(AppDataSource, { name: 'AC20 stakeholder', type: PRACTICE })
+    await seedRelationship(AppDataSource, {
+      sourceOrgId: support.id,
+      targetOrgId: held.id,
+      context: STAKEHOLDER,
+    })
+    const listedAgain = await mcp(who, 'list_practices', { orgSlug: support.slug })
+    const heldSlugs = (
+      listedAgain.body.result?.structuredContent?.practices as Array<{ slug: string }>
+    ).map((row) => row.slug)
+    const webAgain = await who.agent.get('/api/ops-scope/practices')
+    const webHeldSlugs = (webAgain.body.practices as Array<{ orgSlug: string }>).map(
+      (row) => row.orgSlug,
+    )
+    expect(heldSlugs).toContain(practice.slug)
+    expect(heldSlugs).not.toContain(held.slug)
+    expect(heldSlugs.sort()).toEqual(webHeldSlugs.sort())
+    for (const resource of IWMS_LIST_RESOURCES) {
+      const profile = resource === 'org_profile'
+      const agentList = await mcp(who, 'list_iwms_records', {
+        resource,
+        orgSlug: support.slug,
+        ...(profile ? { ownerPracticeSlug: practice.slug } : {}),
+      })
+      expect(agentList.body.result?.isError, resource).toBe(false)
+      const webResource = await who.agent.get(
+        profile
+          ? `${IWMS_RECORDS[resource].listPath}?ownerPracticeSlug=${encodeURIComponent(practice.slug)}`
+          : IWMS_RECORDS[resource].listPath,
+      )
+      expect(webResource.status, resource).toBe(200)
+      expect(collectedSlugs(agentList.body.result?.structuredContent), resource).toEqual(
+        collectedSlugs(webResource.body),
+      )
+    }
+    const created = await mcp(who, 'create_iwms_record', {
+      resource: 'location_tag',
+      orgSlug: support.slug,
+      data: { name: 'Covered tag', ownerPracticeSlug: practice.slug },
+    })
+    expect(created.body.result?.isError, JSON.stringify(created.body)).toBe(false)
+    const webTags = await who.agent.get(IWMS_RECORDS.location_tag.listPath)
+    expect(webTags.status).toBe(200)
+    expect(JSON.stringify(webTags.body)).toContain('Covered tag')
+    const heldCreate = await mcp(who, 'create_iwms_record', {
+      resource: 'location_tag',
+      orgSlug: support.slug,
+      data: { name: 'Held tag', ownerPracticeSlug: held.slug },
+    })
+    const webHeld = await who.agent
+      .post('/api/location-tags')
+      .send({ name: 'Held tag web', ownerPracticeSlug: held.slug })
+    expect(webHeld.status).toBe(404)
+    expect(webHeld.body.type).toBe('/problems/not-found')
+    expect(heldCreate.body.result?.structuredContent).toMatchObject({
+      status: webHeld.status,
+      problem: { type: webHeld.body.type },
+    })
+    // A support-service non-admin may still write a covered practice. The
+    // read-only control is a network non-admin on the portfolio edge.
+    const reader = await connect(network.id, 'ac20read', false)
+    await AppDataSource.getRepository(UserOrgMembership).update(
+      { userId: reader.userId, orgId: network.id },
+      { nonclinicalScope: PRACTICE_SCOPE },
+    )
+    const denied = await mcp(reader, 'create_iwms_record', {
+      resource: 'location_tag',
+      data: { name: 'Read only', ownerPracticeSlug: practice.slug },
+    })
+    const webDenied = await reader.agent
+      .post('/api/location-tags')
+      .send({ name: 'Read only web', ownerPracticeSlug: practice.slug })
+    expect(webDenied.status).toBe(403)
+    expect(webDenied.body.type).toBe('/problems/cross-org-denied')
+    expect(denied.body.result?.structuredContent).toMatchObject({
+      type: webDenied.body.type,
+      status: webDenied.status,
+    })
+  })
+
   it('AC22: a practice six hops down can be listed, updated, previewed, and deactivated', async () => {
     const root = await seedOrg(AppDataSource, { name: 'Deep root', type: NETWORK })
     let previous = root
@@ -755,9 +868,18 @@ describeDb('integration: acting org on the assistant payload', () => {
     )
     expect(slugs.sort()).toEqual(webSlugs.sort())
     for (const resource of IWMS_LIST_RESOURCES) {
-      const agentList = await mcp(who, 'list_iwms_records', { resource, orgSlug: root.slug })
+      const profile = resource === 'org_profile'
+      const agentList = await mcp(who, 'list_iwms_records', {
+        resource,
+        orgSlug: root.slug,
+        ...(profile ? { ownerPracticeSlug: deep.slug } : {}),
+      })
       expect(agentList.body.result?.isError, resource).toBe(false)
-      const webResource = await who.agent.get(IWMS_RECORDS[resource].listPath)
+      const webResource = await who.agent.get(
+        profile
+          ? `${IWMS_RECORDS[resource].listPath}?ownerPracticeSlug=${encodeURIComponent(deep.slug)}`
+          : IWMS_RECORDS[resource].listPath,
+      )
       expect(webResource.status, resource).toBe(200)
       expect(collectedSlugs(agentList.body.result?.structuredContent), resource).toEqual(
         collectedSlugs(webResource.body),
@@ -838,13 +960,21 @@ describeDb('integration: acting org on the assistant payload', () => {
         omitted.body.result?.structuredContent,
       )
     }
+    // A practice non-admin is stopped by the facilities feature gate first.
+    // This writer is a network non-admin with practice scope, so the denial
+    // is admission and the tool body is the flat cross-org problem.
+    const network = await seedOrg(AppDataSource, { name: 'AC3 network', type: NETWORK })
     const child = await seedOrg(AppDataSource, { name: 'AC3 child', type: PRACTICE })
     await seedRelationship(AppDataSource, {
-      sourceOrgId: home.id,
+      sourceOrgId: network.id,
       targetOrgId: child.id,
       context: PORTFOLIO,
     })
-    const writer = await connect(home.id, 'ac3deny', false)
+    const writer = await connect(network.id, 'ac3deny', false)
+    await AppDataSource.getRepository(UserOrgMembership).update(
+      { userId: writer.userId, orgId: network.id },
+      { nonclinicalScope: PRACTICE_SCOPE },
+    )
     const deniedArgs = {
       resource: 'location_tag',
       data: { name: 'Denied', ownerPracticeSlug: child.slug },
@@ -852,7 +982,7 @@ describeDb('integration: acting org on the assistant payload', () => {
     const omittedDenial = await mcp(writer, 'create_iwms_record', deniedArgs)
     const namedDenial = await mcp(writer, 'create_iwms_record', {
       ...deniedArgs,
-      orgSlug: home.slug,
+      orgSlug: network.slug,
     })
     expect(omittedDenial.body.result?.structuredContent).toEqual(DENIED)
     expect(namedDenial.body.result?.structuredContent).toEqual(
@@ -914,7 +1044,7 @@ describeDb('integration: acting org on the assistant payload', () => {
         where: { action: 'assistant.mcp', actorUserId: who.userId },
         order: { id: 'DESC' },
       })
-      expect(row?.details).toMatchObject({ outcome: 'denied', actingOrgSource: 'default' })
+      expect(row?.details).toMatchObject({ result: 'denied', actingOrgSource: 'default' })
       expect(JSON.stringify(row?.details)).not.toContain(slug)
       bodies.push(JSON.stringify(denied.body.result?.structuredContent))
     }

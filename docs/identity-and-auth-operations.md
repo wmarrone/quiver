@@ -218,7 +218,7 @@ When an admin from one org tries to act in another org, the system computes how 
 | **Read**       | Look but don't touch — see users, locations, and other org-scoped data but not change it.                                                                                 |
 | **Restricted** | Only the minimum needed to run a HIPAA Business-Associate workflow. Used whenever the relationship is flagged as a HIPAA Business Associate.                              |
 
-The system walks the chain of relationships from your org to the other org. It only follows links in the **leading → receiving** direction (a **Portfolio** relationship gives the portfolio parent access to the practice in portfolio, not the other way around) and it stops after at most **five hops**. The five-hop ceiling accommodates real-world Network-of-Networks chains such as: mega-holding → national → regional → wrapper → practice (4 hops) plus one upstream Stakeholder edge (5 hops total). When two paths exist, the system uses the more permissive access level. Platform admins always get **full** access to any active org without walking relationships.
+The system walks the chain of relationships from your org to the other org. It only follows links in the **leading → receiving** direction (a **Portfolio** relationship gives the portfolio parent access to the practice in portfolio, not the other way around). The walk has no hop cap. When two paths exist, the system uses the more permissive access level. Platform admins always get **full** access to any active org without walking relationships.
 
 **PHI vs financial / aggregate views:** If **every** granting path to the other org includes at least one **Stakeholder** relationship, the session's `canAccessPhi` flag is **false** — PHI-bearing API routes (guarded with `requirePhiAccess`) return `403`, and the SPA should hide PHI screens. Financial rollup endpoints omit that guard so investors can still see allowed aggregates.
 
@@ -817,7 +817,7 @@ No. Both `domain` and `provider_type` are immutable on PATCH. To change either, 
 
 ### 13.9 "How many relationships can be chained for cross-organization access?"
 
-Five hops. All relationship types in use are hierarchical for traversal purposes. The five-hop ceiling accommodates Network-of-Networks chains such as mega-holding → national → regional → wrapper → practice (4 hops) plus one upstream context edge.
+There is no hop cap. All relationship types in use are hierarchical for traversal purposes. When two paths reach the same organization, the more permissive access level wins. A path that crosses a stakeholder edge stays read-only. The operator network overlay still stops at five links. That cap is not this walk.
 
 ### 13.10 "How do I see who deleted a relationship?"
 

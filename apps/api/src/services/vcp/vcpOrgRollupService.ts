@@ -18,6 +18,13 @@ export type PracticeOrgRollup = {
 export type FinancialTreeNode = {
   orgId: number
   canAccessPhi: boolean
+  /**
+   * True when this node was reached only by a stakeholder edge.
+   * Required: a node built without the flag must not be treated as writable.
+   * The tree builder sets it from the stakeholder-reach set, the same fact it
+   * uses for `canAccessPhi`. The write rule reads this flag.
+   */
+  stakeholderOnly: boolean
   accessLevel: CrossOrgAccessLevel
   /** Nearest practice-group ancestor. Null hangs the practice on the organization root. */
   practiceGroupParentId: number | null
@@ -257,6 +264,7 @@ export async function loadAuthorizedFinancialTree(
     nodes.set(orgId, {
       orgId,
       canAccessPhi: !stakeholderOnly.has(orgId),
+      stakeholderOnly: stakeholderOnly.has(orgId),
       accessLevel: levelByOrg.get(orgId) ?? (isAdmin ? 'full' : 'read'),
       practiceGroupParentId: parents.get(orgId) ?? null,
     })
@@ -362,6 +370,7 @@ function treeFromPractice(focus: Org): AuthorizedFinancialTree {
       {
         orgId: focus.id,
         canAccessPhi: true,
+        stakeholderOnly: false,
         accessLevel: 'full',
         practiceGroupParentId: null,
       },

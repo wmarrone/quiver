@@ -534,7 +534,13 @@ describeDb('integration: forward practice rollup scope', () => {
       world.deepPractice.org.id,
       { isAdmin: true, isPlatformAdmin: false },
     )
-    expect(grants).toEqual([])
+    expect(grants).toEqual([
+      expect.objectContaining({
+        targetOrgId: world.deepPractice.org.id,
+        stakeholderOnly: true,
+        canAccessPhi: false,
+      }),
+    ])
   })
 
   it('a second investor is outside the tree and switches are denied both ways', async () => {
@@ -690,7 +696,13 @@ describeDb('integration: forward practice rollup scope', () => {
         item.deep.org.id,
         { isAdmin: true, isPlatformAdmin: false },
       )
-      expect(iwms).toEqual([])
+      expect(iwms).toEqual([
+        expect.objectContaining({
+          targetOrgId: item.deep.org.id,
+          stakeholderOnly: item.patients === 'deny',
+          canAccessPhi: item.patients === 'allow',
+        }),
+      ])
     }
 
     const twoRoots = await new VcpOrgRollupService(AppDataSource).resolvePracticeOrgs(

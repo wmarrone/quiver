@@ -1,9 +1,6 @@
 import type { Request, Response } from 'express'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import {
-  EXTERNAL_CREDENTIAL_HOST_TYPE_BY_KEY,
-  PLATFORM_ORG_TYPE_CODE,
-} from '@quiver/types'
+import { EXTERNAL_CREDENTIAL_HOST_TYPE_BY_KEY, PLATFORM_ORG_TYPE_CODE } from '@quiver/types'
 import { createExternalCredentialController } from '../../controllers/externalCredentialController'
 import type { Principal } from '../../types/principal'
 
@@ -13,9 +10,23 @@ vi.mock('../../services/featureAccess/FeatureAccessResolver', () => ({
   })),
 }))
 
-vi.mock('../../services/operational/resolveOpsScope', () => ({
-  resolveOpsScope: vi.fn(),
-  resolveOpsScopeOrgIds: vi.fn(async () => [1, 5]),
+type WriteResponse = { status: (code: number) => { json: (body: unknown) => void } }
+
+const crossOrgWrite = vi.hoisted(() =>
+  vi.fn(async (_ds: unknown, _principal: unknown, _orgId: unknown, _res: WriteResponse) => true),
+)
+
+vi.mock('../../services/operational/readableOpsScope', () => ({
+  resolveReadableOpsScopeOrgIds: vi.fn(async () => [1, 5, 7]),
+}))
+
+vi.mock('../../services/operational/opsScopeWriteTarget', () => ({
+  assertCrossOrgWriteAccess: (
+    dataSource: unknown,
+    principal: unknown,
+    orgId: unknown,
+    res: WriteResponse,
+  ) => crossOrgWrite(dataSource, principal, orgId, res),
 }))
 
 vi.mock('../../services/masterData/resolveMasterDataScope', () => ({
@@ -23,6 +34,23 @@ vi.mock('../../services/masterData/resolveMasterDataScope', () => ({
 }))
 
 import { resolveMasterDataScopeOrgIds } from '../../services/masterData/resolveMasterDataScope'
+
+function locationCredential() {
+  return activeCredential({
+    hostType: EXTERNAL_CREDENTIAL_HOST_TYPE_BY_KEY.get('location')!.code,
+    hostId: 30,
+    orgId: 5,
+  })
+}
+
+function denyCrossOrgWrite() {
+  crossOrgWrite.mockImplementationOnce(
+    async (_ds: unknown, _principal: unknown, _orgId: unknown, res: WriteResponse) => {
+      res.status(403).json({ type: '/problems/cross-org-denied', status: 403 })
+      return false
+    },
+  )
+}
 import type { EncryptedFieldService } from '../../services/crypto/EncryptedFieldService'
 import { FieldDecryptFailedError } from '../../services/crypto/EncryptedFieldService'
 
@@ -315,6 +343,7 @@ describe('externalCredentialController', () => {
 
     expect(res.statusCode).toBe(403)
     expect(encryptedFields.encrypt).not.toHaveBeenCalled()
+    expect(crossOrgWrite).not.toHaveBeenCalled()
   })
 
   it('rotateSecret re-encrypts and appends a rotation history row', async () => {
@@ -361,6 +390,27 @@ describe('externalCredentialController', () => {
     await c.rotateSecret(req, res, vi.fn())
 
     expect(res.statusCode).toBe(403)
+    expect(encryptedFields.encrypt).not.toHaveBeenCalled()
+    expect(crossOrgWrite).not.toHaveBeenCalled()
+  })
+
+  it('rotateSecret denies a cross-org location credential', async () => {
+    credRepo.findOne = vi.fn().mockResolvedValue(locationCredential())
+    denyCrossOrgWrite()
+
+    const c = controller()
+    const res = mockRes()
+    const req = {
+      principal: practiceReaderPrincipal(),
+      params: { slug: 'credslug123456789012345' },
+      body: { password: 'rotatedpass1' },
+      audit: { log: vi.fn() },
+    } as unknown as Request
+
+    await c.rotateSecret(req, res, vi.fn())
+
+    expect(res.statusCode).toBe(403)
+    expect(crossOrgWrite).toHaveBeenCalled()
     expect(encryptedFields.encrypt).not.toHaveBeenCalled()
   })
 
@@ -530,6 +580,82 @@ describe('externalCredentialController', () => {
     expect(encryptedFields.decrypt).not.toHaveBeenCalled()
   })
 
+  it('reveal denies a cross-org location credential', async () => {
+    credRepo.findOne = vi.fn().mockResolvedValue(locationCredential())
+    denyCrossOrgWrite()
+
+    const c = controller()
+    const res = mockRes()
+    const req = {
+      principal: practiceReaderPrincipal(),
+      params: { slug: 'credslug123456789012345' },
+      audit: { log: vi.fn() },
+    } as unknown as Request
+
+    await c.reveal(req, res, vi.fn())
+
+    expect(res.statusCode).toBe(403)
+    expect(crossOrgWrite).toHaveBeenCalled()
+    expect(encryptedFields.decrypt).not.toHaveBeenCalled()
+  })
+
+  it('create denies a cross-org location host', async () => {
+    denyCrossOrgWrite()
+    const c = controller()
+    const res = mockRes()
+    const req = {
+      principal: practiceReaderPrincipal(),
+      body: {
+        hostType: 'location',
+        hostSlug: 'locationslug1234567890',
+        label: 'Clinic portal',
+        password: 'password12',
+      },
+      audit: { log: vi.fn() },
+    } as unknown as Request
+
+    await c.create(req, res, vi.fn())
+
+    expect(res.statusCode).toBe(403)
+    expect(crossOrgWrite).toHaveBeenCalled()
+    expect(encryptedFields.encrypt).not.toHaveBeenCalled()
+  })
+
+  it('update denies a cross-org location credential', async () => {
+    credRepo.findOne = vi.fn().mockResolvedValue(locationCredential())
+    denyCrossOrgWrite()
+    const c = controller()
+    const res = mockRes()
+    const req = {
+      principal: practiceReaderPrincipal(),
+      params: { slug: 'credslug123456789012345' },
+      body: { label: 'Renamed' },
+      audit: { log: vi.fn() },
+    } as unknown as Request
+
+    await c.update(req, res, vi.fn())
+
+    expect(res.statusCode).toBe(403)
+    expect(crossOrgWrite).toHaveBeenCalled()
+    expect(credRepo.save).not.toHaveBeenCalled()
+  })
+
+  it('does not consult cross-org write for a location credential in the caller org', async () => {
+    credRepo.findOne = vi.fn().mockResolvedValue(locationCredential())
+    const c = controller()
+    const res = mockRes()
+    const req = {
+      principal: operatorPrincipal(),
+      params: { slug: 'credslug123456789012345' },
+      audit: { log: vi.fn() },
+    } as unknown as Request
+
+    await c.reveal(req, res, vi.fn())
+
+    expect(res.statusCode).toBe(200)
+    expect(crossOrgWrite).not.toHaveBeenCalled()
+  })
+
   it('remove soft-deactivates and erases the password ciphertext', async () => {
     credRepo.findOne = vi.fn().mockResolvedValue(activeCredential())
 
@@ -572,6 +698,26 @@ describe('externalCredentialController', () => {
     await c.remove(req, res, vi.fn())
 
     expect(res.statusCode).toBe(403)
+    expect(credRepo.save).not.toHaveBeenCalled()
+    expect(crossOrgWrite).not.toHaveBeenCalled()
+  })
+
+  it('remove denies a cross-org location credential', async () => {
+    credRepo.findOne = vi.fn().mockResolvedValue(locationCredential())
+    denyCrossOrgWrite()
+
+    const c = controller()
+    const res = mockRes()
+    const req = {
+      principal: practiceReaderPrincipal(),
+      params: { slug: 'credslug123456789012345' },
+      audit: { log: vi.fn() },
+    } as unknown as Request
+
+    await c.remove(req, res, vi.fn())
+
+    expect(res.statusCode).toBe(403)
+    expect(crossOrgWrite).toHaveBeenCalled()
     expect(credRepo.save).not.toHaveBeenCalled()
   })
 

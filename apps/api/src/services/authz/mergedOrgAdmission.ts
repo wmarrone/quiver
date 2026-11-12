@@ -12,7 +12,7 @@ import {
  * Grant and financial-tree admission for one org.
  * `stakeholderReadOnly` follows the stakeholder rule on its own: true when the
  * financial node is stakeholder-only, or when the only grant path is stakeholder.
- * The tree wins when both exist. The flag is never forced to true.
+ * The tree wins when both exist. A financial node that omits the flag is read-only.
  */
 export type MergedOrgAdmission = {
   accessLevel: CrossOrgAccessLevel
@@ -44,7 +44,7 @@ export type ResolvedMergedOrgAdmission = {
 }
 
 /**
- * Depth-capped grant merged with one financial-tree node.
+ * Uncapped grant merged with one financial-tree node.
  * Does not send HTTP. A conflicting placement throws from the tree load
  * and must not be caught here.
  */
@@ -85,13 +85,19 @@ export async function resolveMergedOrgAdmission(
   }
 }
 
-/** Tree wins. A grant-only stakeholder path is read-only. Never derived from the merged bit. */
-function stakeholderReadOnly(
-  grant: { canAccessPhi: boolean } | null,
-  financial: { canAccessPhi: boolean } | null,
+/**
+ * Tree wins. A grant-only stakeholder path is read-only.
+ * Both sides record the flag from the same path fact as `canAccessPhi`.
+ * The write rule reads the flag and does not read `canAccessPhi`.
+ * A present node or grant that omits the flag is read-only. A missing grant
+ * is not a stakeholder path.
+ */
+export function stakeholderReadOnly(
+  grant: { stakeholderOnly: boolean } | null,
+  financial: { stakeholderOnly: boolean } | null,
 ): boolean {
-  if (financial != null) return financial.canAccessPhi === false
-  return grant != null && grant.canAccessPhi === false
+  if (financial != null) return financial.stakeholderOnly !== false
+  return grant != null && grant.stakeholderOnly !== false
 }
 
 /** True when this admission must not create or update operational records. */

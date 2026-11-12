@@ -241,11 +241,11 @@ describe('uncapped ops scope write parity', () => {
       ownerPracticeSlug: 'covered-deep',
       res: deep as unknown as Response,
     })
-    expect(deepTarget).toBeNull()
-    expect(deep.statuses).toContain(403)
-    expect(deep.statuses).not.toContain(404)
+    expect(deepTarget?.ownerOrgId).toBe(86)
+    expect(deep.statuses).not.toContain(403)
     const supportReadable = await readableOpsScope(ds, supportCaller)
-    expect(supportReadable!.practices.map((practice) => practice.id)).toContain(61)
-    expect(supportReadable!.practices.map((practice) => practice.id)).not.toContain(86)
+    expect(supportReadable!.practices.map((practice) => practice.id)).toEqual(
+      expect.arrayContaining([61, 86]),
+    )
   })
 })

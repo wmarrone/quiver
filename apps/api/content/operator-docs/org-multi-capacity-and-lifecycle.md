@@ -192,7 +192,7 @@ Earnout KPIs, holdbacks, and brand-president scorecards are **deal/performance e
 
 Ad hoc sets (“these 12 clinics for Brand President Smith’s earnout + these 4 for PE Fund B”) are **not** ownership. This is the single genuinely missing capability, and it also underlies partner "all-but-two" coverage (§6) and investor packs (§7). Solve it once—but **conservatively**, in this order:
 
-**Step 1 — try graph edges first.** A management collection or investor pack is very often just "a Network that holds these practices for read-only reporting." Model it as a lightweight **Network** whose members are attached by read-only edges, with the exec / investor holding a membership in that Network. This reuses `CrossOrgAccessResolver`, the five-hop limit, `canAccessPhi`, and audit **with no new code**. Most of Arrow's rollup needs fit here.
+**Step 1 — try graph edges first.** A management collection or investor pack is very often just "a Network that holds these practices for read-only reporting." Model it as a lightweight **Network** whose members are attached by read-only edges, with the exec / investor holding a membership in that Network. This reuses `CrossOrgAccessResolver` (no hop cap), `canAccessPhi`, and audit **with no new code**. Most of Arrow's rollup needs fit here.
 
 **Step 2 — add a `collection` overlay only for genuinely arbitrary cross-tree cuts** that edges cannot express (e.g. a set spanning multiple unrelated Networks that must not imply any ownership). Even then, keep it minimal and route it **through the resolver**:
 

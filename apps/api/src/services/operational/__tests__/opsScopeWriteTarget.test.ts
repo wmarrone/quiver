@@ -138,6 +138,7 @@ describe('resolveOpsWriteTarget', () => {
         accessLevel: 'full',
         relationshipContext: 2,
         canAccessPhi: true,
+        stakeholderOnly: false,
       },
     ])
   })
@@ -150,6 +151,7 @@ describe('resolveOpsWriteTarget', () => {
         accessLevel: 'restricted',
         relationshipContext: 2,
         canAccessPhi: true,
+        stakeholderOnly: false,
       },
     ])
     const principal = testPrincipal({
@@ -178,6 +180,7 @@ describe('resolveOpsWriteTarget', () => {
         accessLevel: 'read',
         relationshipContext: 2,
         canAccessPhi: true,
+        stakeholderOnly: false,
       },
     ])
     const principal = testPrincipal({
@@ -206,6 +209,7 @@ describe('resolveOpsWriteTarget', () => {
         accessLevel: 'read',
         relationshipContext: 0,
         canAccessPhi: true,
+        stakeholderOnly: false,
       },
     ])
     const principal = testPrincipal({
@@ -232,6 +236,7 @@ describe('resolveOpsWriteTarget', () => {
         accessLevel: 'restricted',
         relationshipContext: 2,
         canAccessPhi: true,
+        stakeholderOnly: false,
       },
     ])
     const principal = testPrincipal({
@@ -303,7 +308,7 @@ describe('resolveOpsWriteTarget', () => {
     expect(res.statusCode).toBe(403)
   })
 
-  it('allows a network admin switched into a portfolio practice past the grant cap', async () => {
+  it('allows a network admin switched into a portfolio practice the grant does not list', async () => {
     ;(resolveOpsScope as ReturnType<typeof vi.fn>).mockResolvedValue(practiceScope())
     resolveAccess.mockResolvedValue([])
     authorizedFinancialTree.mockResolvedValue({
@@ -314,6 +319,7 @@ describe('resolveOpsWriteTarget', () => {
           {
             orgId: practice.id,
             canAccessPhi: true,
+            stakeholderOnly: false,
             accessLevel: 'full',
             practiceGroupParentId: null,
           },
@@ -364,7 +370,8 @@ describe('resolveOpsWriteTarget', () => {
           practice.id,
           {
             orgId: practice.id,
-            canAccessPhi: false,
+            canAccessPhi: true,
+            stakeholderOnly: true,
             accessLevel: 'full',
             practiceGroupParentId: null,
           },

@@ -486,9 +486,9 @@ async function seedPastCap(
   const orgIds: number[] = []
   let previous = fromOrgId
   let group: Org | null = null
-  // Six holding hops, then the portfolio edge: seven edges. The ops walk stops
-  // before expanding depth 5, and resolveAccess records a target only from a
-  // node it has already enqueued (depth ≤ 5), so this practice is past both caps.
+  // Six holding hops, then the portfolio edge: seven edges. The operator
+  // containment walk still stops at ORG_NETWORK_MAX_DEPTH. The grant walk
+  // does not, so this practice is inside the grant and outside that overlay.
   for (let hop = 0; hop < 6; hop += 1) {
     const node = await seedOrg(AppDataSource, { name: `${label} hop ${hop}`, type: NETWORK })
     if (hop === 5) {

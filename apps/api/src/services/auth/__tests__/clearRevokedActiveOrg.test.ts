@@ -27,9 +27,10 @@ describe('clearRevokedActiveOrg', () => {
       save: (cb: (err?: Error) => void) => cb(new Error('store down')),
     }
     const req = requestWith(session)
-    const stderr = vi.spyOn(process.stderr, 'write').mockImplementation(() => true)
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined)
     await clearRevokedActiveOrg(req, dataSource({ slug: 'gone' }), { id: 3, orgId: 1 }, 9)
-    stderr.mockRestore()
+    expect(logged).toHaveBeenCalledWith(expect.stringContaining('active_org_clear_save_failed'))
+    logged.mockRestore()
     expect(session.activeOrgId).toBeUndefined()
     expect(req.audit!.log).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -65,10 +66,11 @@ describe('clearRevokedActiveOrg', () => {
         throw 'audit down'
       }),
     } as never
-    const stderr = vi.spyOn(process.stderr, 'write').mockImplementation(() => true)
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined)
     await clearRevokedActiveOrg(req, dataSource(null), { id: 3, orgId: 1 }, 9)
-    expect(stderr).toHaveBeenCalled()
-    stderr.mockRestore()
+    expect(logged).toHaveBeenCalledWith(expect.stringContaining('active_org_clear_save_failed'))
+    expect(logged).toHaveBeenCalledWith(expect.stringContaining('active_org_clear_audit_failed'))
+    logged.mockRestore()
     expect(session.activeOrgId).toBeUndefined()
   })
 
@@ -80,11 +82,12 @@ describe('clearRevokedActiveOrg', () => {
         throw new Error('audit down')
       }),
     } as never
-    const stderr = vi.spyOn(process.stderr, 'write').mockImplementation(() => true)
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined)
     await expect(
       clearRevokedActiveOrg(req, dataSource(null), { id: 3, orgId: 1 }, 9),
     ).resolves.toBeUndefined()
-    stderr.mockRestore()
+    expect(logged).toHaveBeenCalledWith(expect.stringContaining('active_org_clear_audit_failed'))
+    logged.mockRestore()
     expect(session.activeOrgId).toBeUndefined()
   })
 })

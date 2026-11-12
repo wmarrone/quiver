@@ -78,7 +78,7 @@ The groundwork that makes every persona capability possible.
   belongs to an organization with a type (Platform, Audiology Practice, ENT Practice, Network,
   Investor, Support Service). Orgs connect via typed relationships
   (Portfolio, Support Service, Stakeholder, Holding) that drive who can see
-  and do what — traversed up to five hops for network-of-networks roll-ups.
+  and do what — traversed with no hop cap for network-of-networks roll-ups.
 - **One login, many hats.** A single identity can hold memberships in multiple orgs with different
   roles; access is the union of features across those roles, with an in-session org switcher.
 - **Customer-branded SSO.** Sign-in routes each customer's staff to their own identity provider
@@ -279,7 +279,7 @@ Network users (not this persona) can receive clinical features when their Networ
 include Clinical and they open an owned practice (`X-Org-Context`). A network or holding admin
 keeps writes and patient routes on portfolio and holding paths. A network that sources a stakeholder
 edge stays read-only on that subtree. `canAccessPhi` stays true on portfolio and holding paths.
-Investor paths do not. IWMS keeps its five-edge cap; financial entry does not use that cap.
+Investor paths do not. IWMS `resolveAccess` has no hop cap; financial entry is a separate walk.
 
 | Capability                       | Status            | Notes                                                                                                   |
 | -------------------------------- | ----------------- | ------------------------------------------------------------------------------------------------------- |

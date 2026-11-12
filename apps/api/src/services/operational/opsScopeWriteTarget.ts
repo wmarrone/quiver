@@ -140,10 +140,10 @@ function resolveNetworkWideOwner(scope: OpsScopeResolution): OpsScopeOrg | null 
 
 /**
  * IWMS writes in an org that `X-Org-Context` switched to.
- * The admission is the depth-capped grant merged with the uncapped home
- * financial tree. Portfolio and holding need `full`. A stakeholder-reached
- * org, including one reached only by a grant, stays read-only.
- * A support-service caller needs any depth-capped grant that is not stakeholder-reached.
+ * The admission is the uncapped grant merged with the home financial tree.
+ * Portfolio and holding need `full`. A stakeholder-reached org, including
+ * one reached only by a grant, stays read-only.
+ * A support-service caller needs any grant that is not stakeholder-reached.
  * Contacts, vendors, documents, and org profile call this on its own.
  */
 export async function assertEffectiveOrgWriteAccess(
@@ -158,7 +158,7 @@ export async function assertEffectiveOrgWriteAccess(
   return allowOperationalWrite(principal.orgType, admission, res)
 }
 
-/** IWMS / non-PHI only. Do not reuse on CDR, Bullseye, chart, or guest routes. */
+/** IWMS and org-host external credentials. Do not reuse on CDR, Bullseye, chart, or guest routes. */
 export async function assertCrossOrgWriteAccess(
   dataSource: DataSource,
   principal: Principal,

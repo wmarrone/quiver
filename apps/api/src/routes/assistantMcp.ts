@@ -237,8 +237,13 @@ async function recordToolAuditSafely(
   try {
     await recordToolAudit(req, toolName, principal, result, audit)
   } catch (err) {
-    void process.stderr.write(
-      `assistant.mcp: audit failed: ${err instanceof Error ? err.message : String(err)}\n`,
+    console.error(
+      JSON.stringify({
+        event: 'assistant_mcp_audit_failed',
+        tool: toolName,
+        ...(result != null ? { result } : {}),
+        error: err instanceof Error ? err.message : String(err),
+      }),
     )
   }
 }
