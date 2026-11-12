@@ -1,6 +1,6 @@
 ---
 name: QVR-88 HIMSA fixtures
-overview: Build plan for the licensed HIMSA 1.3 sample pack in the audiogram parser fixtures. The pack is on QVR-88 at 8181cc6d. Blackhat's decoded re-scan of that commit stands until a pack file changes. All_Records.nhax stays under the 5,242,880 cap by a path-and-SHA-256 pin. The fixture PR is cut fresh from master after QVR-108 merges, and its history holds only the final scanned set. Stage 2 follows that merge and the base-PR gate.
+overview: Build plan for the licensed HIMSA 1.3 sample pack in the audiogram parser fixtures. The pack is on QVR-88 at 8181cc6d, which already contains QVR-108 through fb3e7617. Blackhat's decoded re-scan of that commit stands until a pack file changes. All_Records.nhax stays under the 5,242,880 cap by a path-and-SHA-256 pin. The fixture PR is cut fresh from master, and its history holds only the final scanned set. Stage 2 follows that pull request and the base-PR gate.
 isProject: false
 ---
 
@@ -34,19 +34,19 @@ flowchart TD
   classDef done fill:#2e7d32,stroke:#1b5e20,color:#ffffff
   classDef progress fill:#f9a825,stroke:#f57f17,color:#1a1a1a
   classDef todo fill:#ef6c00,stroke:#e65100,color:#ffffff
-  class branchNow,scan done
-  class qvr108,basePrs progress
+  class branchNow,scan,qvr108 done
+  class basePrs progress
   class office,rescan,planPr,fixture,markMerge,stage2 todo
 ```
 
-Green is done. Yellow is in progress. Orange has not started. The decoded re-scan of `8181cc6d` is already done. The recommended path replaces the 33 Office files from the original zip, then Blackhat scans that tree. Accepting those files as-is skips the re-extract and keeps the `8181cc6d` report for those bytes. The fixture pull request is a new branch, cut from master after QVR-108 is there, and its history contains only the final scanned set. A green `gitleaks` run is not that scan. `gitleaks dir` does not decode `.nhax` or `.bin` (`ci-pr.yml:61` @ `fb3e7617`). Any change to a pack file under `licensed/` needs a new decoded re-scan. Stage 2 also waits on the base-PR gate below.
+Green is done. Yellow is in progress. Orange has not started. The decoded re-scan of `8181cc6d` is already done. QVR-108 is green because this branch already contains its commits through `fb3e7617`. Pull request 109 merging that work to master is not a blocker for this branch. The recommended path replaces the 33 Office files from the original zip, then Blackhat scans that tree. Accepting those files as-is skips the re-extract and keeps the `8181cc6d` report for those bytes. The fixture pull request is a new branch, cut fresh from master, and its history contains only the final scanned set. A green `gitleaks` run is not that scan. `gitleaks dir` does not decode `.nhax` or `.bin` (`ci-pr.yml:61` @ `fb3e7617`). Any change to a pack file under `licensed/` needs a new decoded re-scan. Stage 2 also waits on the base-PR gate below.
 
 ## How the pull requests are cut
 
 Each of these is cut from master. The current `QVR-88` branch is not any of them. It carries QVR-108's commits through `fb3e7617` and the pack at `8181cc6d`.
 
 - Plan-only pull request. Cut from master. It contains this plan file. It does not contain QVR-108's commits and it does not contain the pack.
-- Stage 1 fixture pull request. Cut fresh from master after QVR-108 has merged, so `gitleaks` and `ingest-guard` are already on master (AC10). `8181cc6d` is not an ancestor. The history contains only the final scanned set: the licensed tree, the manifest hashes, the allowlist entry, the path-and-SHA-256 pin, the CODEOWNERS line, the two-way hash test, and the AC4 CODEOWNERS test. Ingest-guard walks every commit in the pull-request range (`ingest-guard.sh:526-529` @ `fb3e7617` calls `scan_commit` at `:491-524`). A commit that adds `All_Records.nhax` before the pin still fails, and a later commit does not clear it (`ingest-guard.sh:8` @ `fb3e7617`). A green CI run is not a decoded scan. `gitleaks dir` does not decode `.nhax` or `.bin`. Any change to a pack file under `licensed/` after the scan requires a new decoded Blackhat re-scan before merge.
+- Stage 1 fixture pull request. Cut fresh from master. This branch already carries QVR-108 through `fb3e7617`, so pull request 109 merging to master is not a blocker (AC10). `8181cc6d` is not an ancestor. The history contains only the final scanned set: the licensed tree, the manifest hashes, the allowlist entry, the path-and-SHA-256 pin, the CODEOWNERS line, the two-way hash test, and the AC4 CODEOWNERS test. Ingest-guard walks every commit in the pull-request range (`ingest-guard.sh:526-529` @ `fb3e7617` calls `scan_commit` at `:491-524`). A commit that adds `All_Records.nhax` before the pin still fails, and a later commit does not clear it (`ingest-guard.sh:8` @ `fb3e7617`). A green CI run is not a decoded scan. `gitleaks dir` does not decode `.nhax` or `.bin`. Any change to a pack file under `licensed/` after the scan requires a new decoded Blackhat re-scan before merge.
 - Stage 2 implementation pull request. Cut from master after the fixture pull request is on master, and after the base-PR gate is settled. Bob and Blackhat review, a human merges.
 
 ## What this card does not change
@@ -245,7 +245,7 @@ When a licensed record's parsed field disagrees with the spec literal, or the pa
 - AC7. Proof: the QVR-108 gitleaks job on stored bytes, Mark's PHI ruling in the README, Blackhat's decoded zero-PHI result for the bytes the fixture pull request merges, and a reviewer check of the pull request text and Linear for PHI and secrets. A green `gitleaks` run does not decode `.nhax` or `.bin`. This plan, its commit message, later pull request text, snapshots, and logs also stay free of pack values. Breaks if PHI or a secret appears in a snapshot, a log line, pull request text, or Linear, or if a pack-file change has no decoded re-scan.
 - AC8. Proof: Blackhat's decoded re-scan, copied into the fixture pull request body, with a SHA-256 column and no quoted PHI or secrets. The `8181cc6d` report covers unchanged pack blobs. The 33 Office files, if replaced from the zip, need a fresh decoded report, and `HIMSA_13_LICENSED_SHA256` is updated to match. A green CI run is not this proof. Breaks if the pull request merges without a decoded report for the pack bytes in its history, or a pack file changed after that scan. A README-only edit does not void it.
 - AC9. Proof: the `himsa13Ids` test checks every row. The only keys are `id` and `name`. Each `id` matches `^HIMSA\d\d$`. Each `name` is `synthetic-\d\d` or one of the official module names listed in the test. The export stays [`index.ts:1897`](packages/types/src/index.ts) @ `fb3e7617`. Breaks if a row gains a field, an id or name has another shape, or a file name or reference value is added to `@quiver/types`.
-- AC10. Pointer to QVR-108 Part 1. Proof: the `gitleaks` job is on master before the fixture pull request opens. That job is the stored-byte scan. The decoded re-scan is AC8, and it can proceed on this branch before the merge. Breaks if the fixture pull request opens first, or if a green `gitleaks` run is treated as the decoded scan.
+- AC10. Pointer to QVR-108 Part 1. Proof: the `gitleaks` job is already on this branch at `fb3e7617`. That job is the stored-byte scan. Pull request 109 landing on master is not a blocker for this branch. The decoded re-scan is AC8. Breaks if a green `gitleaks` run is treated as the decoded scan.
 
 ## Questions for LeBron
 
