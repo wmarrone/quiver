@@ -57,9 +57,14 @@ function createArgs(name: string, ownerPracticeSlug?: string) {
   }
 }
 
-/** The tool result the write tool returns for a route refusal: status plus the problem's type, title and status. */
+/**
+ * A route refusal keeps the problem title. A cross-org refusal is type and status only.
+ */
 function deniedResult(cookie: request.Response) {
   const body = cookie.body as { type: string; title: string; status: number }
+  if (body.type === '/problems/cross-org-denied') {
+    return { type: body.type, status: cookie.status }
+  }
   return {
     status: cookie.status,
     problem: { type: body.type, title: body.title, status: body.status },

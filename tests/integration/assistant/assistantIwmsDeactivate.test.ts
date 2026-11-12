@@ -31,6 +31,7 @@ import { VendorContract } from '../../../apps/api/src/entities/VendorContract'
 import { isAssistantBearerWriteRoute } from '../../../apps/api/src/mcp/assistantBearerWriteRoutes'
 import { createComposedRequest } from '../../../apps/api/src/mcp/composeRequest'
 import { dispatchComposed } from '../../../apps/api/src/mcp/composedGet'
+import { deactivateTokenKey } from '../../../apps/api/src/services/assistant/assistantDeactivateToken'
 import { createIntegrationApp } from '../helpers/createIntegrationApp'
 import {
   ASSISTANT_REDIRECT_ALLOW,
@@ -333,7 +334,7 @@ describeDb('integration: assistant IWMS deactivate', () => {
     )
 
     await AppDataSource.getRepository(AssistantDeactivateToken).update(
-      { token },
+      { token: deactivateTokenKey(token, practice.id) },
       { expiresAt: new Date(0) },
     )
     const expired = await deactivate(who, 'location_tag', tag.slug, token)
@@ -355,13 +356,13 @@ describeDb('integration: assistant IWMS deactivate', () => {
       true,
     )
     await AppDataSource.getRepository(AssistantDeactivateToken).update(
-      { token: freshToken },
+      { token: deactivateTokenKey(freshToken, practice.id) },
       { grantId: 1 },
     )
     const third = await created(who, 'location_tag', { name: 'AC3 grant' })
     const grantPreview = await preview(who, 'location_tag', third.slug)
     await AppDataSource.getRepository(AssistantDeactivateToken).update(
-      { token: grantPreview.structuredContent!.confirmToken! },
+      { token: deactivateTokenKey(grantPreview.structuredContent!.confirmToken!, practice.id) },
       { grantId: 9_999_999 },
     )
     expect(
@@ -493,7 +494,7 @@ describeDb('integration: assistant IWMS deactivate', () => {
     expect(await stillActive('location_tag', second.slug)).toBe(true)
     const secondToken = await AppDataSource.getRepository(AssistantDeactivateToken).findOneByOrFail(
       {
-        token: b.structuredContent!.confirmToken!,
+        token: deactivateTokenKey(b.structuredContent!.confirmToken!, practice.id),
       },
     )
     expect(secondToken.claimedAt).toBeNull()
@@ -595,7 +596,7 @@ describeDb('integration: assistant IWMS deactivate', () => {
     )
     expect(refused.result?.structuredContent?.error).toContain('web app')
     const row = await AppDataSource.getRepository(AssistantDeactivateToken).findOneByOrFail({
-      token: seen.structuredContent!.confirmToken!,
+      token: deactivateTokenKey(seen.structuredContent!.confirmToken!, practice.id),
     })
     expect(row.claimedAt).not.toBeNull()
     expect(await hits(hourKey(who.userId))).toBe(hourBefore + 1)
@@ -695,8 +696,10 @@ describeDb('integration: assistant IWMS deactivate', () => {
       memberTag.slug,
       memberPreview.structuredContent!.confirmToken!,
     )
-    expect(memberDenied.result?.structuredContent?.status).toBe(memberSession.status)
-    expect(memberDenied.result?.structuredContent?.problem?.type).toBe(memberSession.body.type)
+    expect(memberDenied.result?.structuredContent).toEqual({
+      type: memberSession.body.type,
+      status: memberSession.status,
+    })
 
     const scoped = await connect(member.id, 'units')
     const unit = await AppDataSource.getRepository(OperatingUnit).save(
@@ -876,7 +879,7 @@ describeDb('integration: assistant IWMS deactivate', () => {
       expect(text).toContain('practice profile')
       expect(text).not.toContain('practiceSlug is required')
     }
-    expect(operations).toContain('Ten tools')
+    expect(operations).toContain('Eleven tools')
     expect(operations).toContain('platform.assistant_mcp_deactivate_per_hour')
     for (const file of [
       'apps/api/src/services/assistant/assistantDeactivateToken.ts',

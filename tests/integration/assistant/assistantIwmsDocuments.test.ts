@@ -263,8 +263,7 @@ describeDb('integration: assistant IWMS documents', () => {
     })
     for (const result of [deniedUpdate.result, deniedDelete.result]) {
       expect(result?.isError).toBe(true)
-      expect(result?.structuredContent?.status).toBe(403)
-      expect(result?.structuredContent?.problem?.type).toBe(CROSS_ORG_DENIED)
+      expect(result?.structuredContent).toEqual({ type: CROSS_ORG_DENIED, status: 403 })
     }
     const still = await reload(deniedDoc.id)
     expect(still.title).toBe('Lease')

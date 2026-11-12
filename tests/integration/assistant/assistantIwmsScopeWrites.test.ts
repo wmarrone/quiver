@@ -240,9 +240,9 @@ describeDb('integration: assistant contract, license, and equipment writes', () 
       },
     })
     expect(denied.isError).toBe(true)
-    expect(denied.structuredContent).toMatchObject({
+    expect(denied.structuredContent).toEqual({
+      type: '/problems/cross-org-denied',
       status: 403,
-      problem: { type: '/problems/cross-org-denied', status: 403 },
     })
     expect(await contracts.count({ where: { orgId: member.id } })).toBe(0)
 

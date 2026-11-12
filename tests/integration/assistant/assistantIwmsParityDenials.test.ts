@@ -126,6 +126,10 @@ describeDb('integration: IWMS write parity, denials, profile, and unit audit', (
 
   function expectProblem(result: ToolResult, status: number, type: string) {
     expect(result.isError).toBe(true)
+    if (type === '/problems/cross-org-denied') {
+      expect(result.structuredContent).toEqual({ type, status })
+      return
+    }
     expect(result.structuredContent).toMatchObject({
       status,
       problem: { type, status },

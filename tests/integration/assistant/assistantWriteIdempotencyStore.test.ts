@@ -3,6 +3,7 @@ import type { Express } from 'express'
 import { afterAll, beforeAll, expect, it, vi } from 'vitest'
 import { generateSlug } from '@quiver/types'
 import { AppDataSource } from '../../../apps/api/src/db/data-source'
+import { AssistantOauthGrant } from '../../../apps/api/src/entities/AssistantOauthGrant'
 import { AuditLog } from '../../../apps/api/src/entities/AuditLog'
 import { LocationTag } from '../../../apps/api/src/entities/LocationTag'
 import {
@@ -93,6 +94,21 @@ describeDb('integration: assistant write idempotency on MySQL', () => {
     return tags.map((tag) => tag.name).sort()
   }
 
+  async function tagDataHash(name: string): Promise<string> {
+    const grant = await AppDataSource.getRepository(AssistantOauthGrant).findOneByOrFail({
+      userId: writer.userId,
+    })
+    return hashIdempotencyData(
+      { name, ownerPracticeSlug: null },
+      {
+        actingOrgId: writerOrgId,
+        userId: writer.userId,
+        grantId: grant.id,
+        resource: 'location_tag',
+      },
+    )
+  }
+
   async function mcpRowsFor(userId: number): Promise<number> {
     return AppDataSource.getRepository(AuditLog).count({
       where: { actorUserId: userId, action: 'assistant.mcp' },
@@ -131,7 +147,7 @@ describeDb('integration: assistant write idempotency on MySQL', () => {
       userId: writer.userId,
       key: 'pendingkey1',
       resource: 'location_tag',
-      dataHash: hashIdempotencyData({ name: 'Pending' }),
+      dataHash: await tagDataHash('Pending'),
     })
     expect(claim).toEqual({ kind: 'claimed' })
     const namesBefore = await tagNames()
@@ -161,7 +177,7 @@ describeDb('integration: assistant write idempotency on MySQL', () => {
       userId: writer.userId,
       key: 'expiredkey1',
       resource: 'location_tag',
-      dataHash: hashIdempotencyData({ name: 'Old name' }),
+      dataHash: await tagDataHash('Old name'),
     })
     await old.store({
       userId: writer.userId,
@@ -178,7 +194,7 @@ describeDb('integration: assistant write idempotency on MySQL', () => {
       (row) => row.idempotency_key === 'expiredkey1',
     )
     expect(stored).toHaveLength(1)
-    expect(stored[0]!.data_hash).not.toBe(hashIdempotencyData({ name: 'Old name' }))
+    expect(stored[0]!.data_hash).not.toBe(await tagDataHash('Old name'))
     expect(stored[0]!.result_json).toContain('New name')
     expect(stored[0]!.result_json).not.toContain('oldslug')
   })

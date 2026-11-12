@@ -3,6 +3,7 @@ import type { Express } from 'express'
 import { afterAll, beforeAll, expect, it, vi } from 'vitest'
 import { generateSlug } from '@quiver/types'
 import { AppDataSource } from '../../../apps/api/src/db/data-source'
+import { AssistantOauthGrant } from '../../../apps/api/src/entities/AssistantOauthGrant'
 import { AuditLog } from '../../../apps/api/src/entities/AuditLog'
 import { LocationTag } from '../../../apps/api/src/entities/LocationTag'
 import {
@@ -117,6 +118,18 @@ describeDb('integration: IWMS MCP redaction leaves HTTP bodies alone', () => {
     return rows[0]
   }
 
+  async function tagDataHash(name: string): Promise<string> {
+    const grant = await AppDataSource.getRepository(AssistantOauthGrant).findOneByOrFail({
+      userId: writer.userId,
+    })
+    return hashIdempotencyData(parsedTagData(name), {
+      actingOrgId: writerOrgId,
+      userId: writer.userId,
+      grantId: grant.id,
+      resource: 'location_tag',
+    })
+  }
+
   async function audits(): Promise<AuditLog[]> {
     return AppDataSource.getRepository(AuditLog).find({
       where: { actorUserId: writer.userId },
@@ -204,8 +217,7 @@ describeDb('integration: IWMS MCP redaction leaves HTTP bodies alone', () => {
 
   it('redacts a legacy replay in the response only and stores a fresh create without ids', async () => {
     const legacyKey = 'legacykey01'
-    const legacyData = parsedTagData('Legacy tag')
-    const legacyHash = hashIdempotencyData(legacyData)
+    const legacyHash = await tagDataHash('Legacy tag')
     const store = new TypeOrmWriteIdempotency(AppDataSource)
     await store.claim({
       userId: writer.userId,
@@ -270,7 +282,7 @@ describeDb('integration: IWMS MCP redaction leaves HTTP bodies alone', () => {
     expect(freshBody).not.toHaveProperty('id')
     expect(freshBody).not.toHaveProperty('orgId')
     const stored = await idempotencyRow(freshKey)
-    expect(stored?.data_hash).toBe(hashIdempotencyData(parsedTagData('Fresh tag')))
+    expect(stored?.data_hash).toBe(await tagDataHash('Fresh tag'))
     const storedResult = JSON.parse(stored?.result_json ?? 'null') as {
       body: { body: Record<string, unknown> }
       isError: boolean
