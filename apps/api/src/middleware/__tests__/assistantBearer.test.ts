@@ -6,6 +6,7 @@ import { AssistantGrantService } from '../../services/assistant/AssistantGrantSe
 import { MemoryAssistantLimiter } from '../../services/assistant/assistantLimiter'
 import { MemoryAssistantUnitOfWork } from '../../__tests__/support/memoryAssistantStore'
 import { createComposedRequest } from '../../mcp/composeRequest'
+import { PROBLEM_TYPES } from '../problemJson'
 import { AssistantBearerAuthenticator } from '../assistantBearer'
 
 vi.mock('../../services/users/UserOrgMembershipService', () => ({
@@ -67,6 +68,11 @@ describe('AssistantBearerAuthenticator', () => {
     isAdmin: boolean
     isProvider: boolean
   } | null
+  let forced:
+    | { kind: 'ok'; home: NonNullable<typeof home> }
+    | { kind: 'miss' }
+    | { kind: 'no_principal' }
+    | null
   let grants: AssistantGrantService
   let authenticator: AssistantBearerAuthenticator
   let flag = true
@@ -83,7 +89,11 @@ describe('AssistantBearerAuthenticator', () => {
       email: 'ada@example.com',
     }
     home = { orgId: 3, orgSlug: 'practice', orgType: 1, isAdmin: false, isProvider: false }
-    vi.mocked(resolveHomeOrgForUser).mockImplementation(async () => home as never)
+    forced = null
+    vi.mocked(resolveHomeOrgForUser).mockImplementation(async () => {
+      if (forced != null) return forced
+      return home == null ? { kind: 'no_principal' as const } : { kind: 'ok' as const, home }
+    })
     const uow = new MemoryAssistantUnitOfWork()
     const cipher = {
       async encrypt(_p: string, subject: string, plaintext: string) {
@@ -337,6 +347,61 @@ describe('AssistantBearerAuthenticator', () => {
     )
     expect(nexted).toBe(true)
     expect(limited.statusCode).not.toBe(429)
+  })
+
+  function composedOrgProfile(actingOrgId: number | null) {
+    const composed = createComposedRequest({
+      url: '/api/org-profile',
+      authorization: 'Bearer good',
+      remoteAddress: '203.0.113.50',
+      actingOrgId,
+    })
+    composed.req.method = 'GET'
+    Object.assign(composed.req, { baseUrl: '/api', path: '/org-profile' })
+    return composed.req
+  }
+
+  it('returns cross-org-denied for a composed miss, a dead default org, and a mismatched marker', async () => {
+    for (const next of [
+      { kind: 'miss' as const },
+      { kind: 'no_principal' as const },
+      {
+        kind: 'ok' as const,
+        home: { orgId: 99, orgSlug: 'other', orgType: 1, isAdmin: false, isProvider: false },
+      },
+    ]) {
+      forced = next
+      const result = await run(composedOrgProfile(9), 'read')
+      expect(result.nexted).toBe(false)
+      expect(result.res.statusCode).toBe(403)
+      expect(result.res.body).toEqual({ type: PROBLEM_TYPES.crossOrgDenied, status: 403 })
+    }
+  })
+
+  it('keeps an outer no_principal on org_deactivated', async () => {
+    forced = { kind: 'no_principal' }
+    const result = await run(mockReq())
+    expect(result.res.statusCode).toBe(401)
+    expect(result.nexted).toBe(false)
+    expect(audits.at(-1)?.details).toMatchObject({ reason: 'org_deactivated' })
+  })
+
+  it('builds a composed principal that is not the outer principal and has no copied org tree', async () => {
+    const outer = {
+      orgId: 3,
+      homeFinancialTree: { orgIds: [3] },
+      effectiveOrgAdmission: { targetOrgId: 3 },
+    }
+    const first = composedOrgProfile(null)
+    Object.assign(first, { principal: outer })
+    const opened = await run(first, 'read')
+    expect(opened.nexted).toBe(true)
+    expect(first.principal).not.toBe(outer)
+    expect(first.principal?.homeFinancialTree).toBeUndefined()
+    expect(first.principal?.effectiveOrgAdmission).toBeUndefined()
+    const second = composedOrgProfile(null)
+    await run(second, 'read')
+    expect(second.principal).not.toBe(first.principal)
   })
 })
 

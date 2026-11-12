@@ -306,6 +306,7 @@ export {
   assistantGrantResponseSchema,
   type AssistantConnector,
   type AssistantConnectorKind,
+  orgSlugField,
   getPracticeInputSchema,
   listPracticesInputSchema,
   listPracticesOutputSchema,
@@ -1266,7 +1267,12 @@ export {
   type PatchPendingFileImportRequest,
   type PutBearerTokenRequest,
 } from './schemas/orgEhrConnections.js'
-export type { SessionImpersonation, SessionPrincipal, SessionResponse } from './api/session.js'
+export {
+  ACTIVE_ORG_UNAVAILABLE,
+  type SessionImpersonation,
+  type SessionPrincipal,
+  type SessionResponse,
+} from './api/session.js'
 export type {
   OperatorDocDetailResponse,
   OperatorDocGroup,

@@ -13,12 +13,17 @@ export { UPDATE_IWMS_RECORD_DESCRIPTION }
 
 const REJECTED = 'The update arguments were rejected.'
 
+export function rejectUpdateIwmsRecord(
+  error: Parameters<typeof argumentRejectionDetail>[0],
+): string {
+  return argumentRejectionDetail(error, REJECTED)
+}
+
 export async function executeUpdateIwmsRecord(ctx: McpToolContext): Promise<McpToolOutcome> {
   const guarded = guardIwmsWriteInput(ctx)
   if (guarded != null) return guarded
   const parsed = updateIwmsRecordInputSchema.safeParse(ctx.input ?? {})
-  if (!parsed.success)
-    return { kind: 'invalid', detail: argumentRejectionDetail(parsed.error, REJECTED) }
+  if (!parsed.success) return { kind: 'invalid', detail: rejectUpdateIwmsRecord(parsed.error) }
   const entry = IWMS_WRITES[parsed.data.resource]
   const update = entry.update
   const slug = parsed.data.slug

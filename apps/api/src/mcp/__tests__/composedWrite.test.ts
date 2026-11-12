@@ -2,7 +2,12 @@ import type { IncomingMessage, ServerResponse } from 'node:http'
 import express from 'express'
 import { describe, expect, it } from 'vitest'
 import { composedWrite } from '../composedWrite'
-import { composedMcpCallId, createComposedRequest, isComposedRequest } from '../composeRequest'
+import {
+  composedActingOrgId,
+  composedMcpCallId,
+  createComposedRequest,
+  isComposedRequest,
+} from '../composeRequest'
 
 function echoApp() {
   const app = express()
@@ -16,6 +21,7 @@ function echoApp() {
       orgHeader: req.headers['x-org-context'] ?? null,
       composed: isComposedRequest(req),
       mcpCallId: composedMcpCallId(req),
+      actingOrgId: composedActingOrgId(req),
     })
   })
   return (req: IncomingMessage, res: ServerResponse) => {
@@ -35,6 +41,7 @@ describe('composed writes', () => {
       path: '/api/location-tags/abc123',
       body: JSON.stringify({ name: 'Lease renewal 2027' }),
       mcpCallId: '0123456789abcdef',
+      actingOrgId: 9,
       authorization: 'Bearer tok',
       remoteAddress: '203.0.113.10',
     })
@@ -47,6 +54,7 @@ describe('composed writes', () => {
       orgHeader: null,
       composed: true,
       mcpCallId: '0123456789abcdef',
+      actingOrgId: 9,
     })
   })
 
@@ -71,6 +79,7 @@ describe('composed writes', () => {
     expect(call.req.method).toBe('GET')
     expect(call.req.headers['content-length']).toBeUndefined()
     expect(composedMcpCallId(call.req)).toBeNull()
+    expect(composedActingOrgId(call.req)).toBeNull()
     const outside = { headers: { 'x-mcp-call-id': 'forged' } }
     expect(isComposedRequest(outside)).toBe(false)
     expect(composedMcpCallId(outside)).toBeNull()

@@ -18,7 +18,7 @@ export { CREATE_IWMS_RECORD_DESCRIPTION }
 
 const REJECTED = 'The create arguments were rejected.'
 
-function createRejectionDetail(error: ZodError): string {
+export function rejectCreateIwmsRecord(error: ZodError): string {
   if (error.issues.some((issue) => issue.path[0] === 'idempotencyKey')) return IDEMPOTENCY_KEY_RULE
   return argumentRejectionDetail(error, REJECTED)
 }
@@ -27,7 +27,7 @@ export async function executeCreateIwmsRecord(ctx: McpToolContext): Promise<McpT
   const guarded = guardIwmsWriteInput(ctx)
   if (guarded != null) return guarded
   const parsed = createIwmsRecordInputSchema.safeParse(ctx.input ?? {})
-  if (!parsed.success) return { kind: 'invalid', detail: createRejectionDetail(parsed.error) }
+  if (!parsed.success) return { kind: 'invalid', detail: rejectCreateIwmsRecord(parsed.error) }
   const entry = IWMS_WRITES[parsed.data.resource]
   const route = readRouteData(entry.create.schema, parsed.data.data, REJECTED)
   if (!route.ok) return { kind: 'invalid', detail: route.detail }
@@ -43,7 +43,12 @@ export async function executeCreateIwmsRecord(ctx: McpToolContext): Promise<McpT
           userId: ctx.homeUserId,
           key,
           resource: entry.resource,
-          dataHash: hashIdempotencyData(data),
+          dataHash: hashIdempotencyData(data, {
+            actingOrgId: ctx.effectiveActingOrgId,
+            userId: ctx.homeUserId,
+            grantId: ctx.grantId ?? 0,
+            resource: entry.resource,
+          }),
         })
       : undefined
   return runIwmsWrite(

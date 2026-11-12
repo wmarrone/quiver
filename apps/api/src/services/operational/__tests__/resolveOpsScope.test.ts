@@ -308,4 +308,44 @@ describe('resolveOpsScope', () => {
     const r = await resolveOpsScope(ds, 1)
     expect(r!.practices.map((p) => p.id)).toEqual([20])
   })
+
+  it('includes a practice past five hops and a support-service coverage practice, and excludes a stakeholder', async () => {
+    const orgs: OrgRow[] = [
+      { id: 1, slug: 'root', name: 'Root', type: network, deactivatedAt: null },
+      { id: 50, slug: 'support', name: 'Support', type: support, deactivatedAt: null },
+      { id: 60, slug: 'covered-net', name: 'Covered', type: network, deactivatedAt: null },
+      { id: 61, slug: 'covered', name: 'Covered practice', type: aud, deactivatedAt: null },
+      { id: 70, slug: 'stakeholder-practice', name: 'Stakeholder', type: ent, deactivatedAt: null },
+    ]
+    const rels: RelRow[] = [
+      { sourceOrgId: 50, targetOrgId: 60, context: supportService, deactivatedAt: null },
+      { sourceOrgId: 60, targetOrgId: 61, context: portfolio, deactivatedAt: null },
+      { sourceOrgId: 1, targetOrgId: 70, context: stakeholder, deactivatedAt: null },
+    ]
+    let previous = 1
+    for (let hop = 1; hop <= 6; hop += 1) {
+      const id = 10 + hop
+      orgs.push({
+        id,
+        slug: `hop-${hop}`,
+        name: `Hop ${hop}`,
+        type: hop === 6 ? aud : network,
+        deactivatedAt: null,
+      })
+      rels.push({
+        sourceOrgId: previous,
+        targetOrgId: id,
+        context: hop === 6 ? portfolio : holding,
+        deactivatedAt: null,
+      })
+      previous = id
+    }
+    const networkScope = await resolveOpsScope(makeDataSource(rels, orgs), 1)
+    expect(networkScope!.practices.map((practice) => practice.id)).toContain(16)
+    expect(networkScope!.practices.map((practice) => practice.id)).not.toContain(70)
+
+    const coverage = await resolveOpsScope(makeDataSource(rels, orgs), 50)
+    expect(coverage!.practices.map((practice) => practice.id)).toContain(61)
+    expect(coverage!.practices.map((practice) => practice.id)).not.toContain(70)
+  })
 })

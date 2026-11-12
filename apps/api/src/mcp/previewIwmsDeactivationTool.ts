@@ -1,5 +1,5 @@
 import type { EntityManager } from 'typeorm'
-import { composedGet } from './composedGet'
+import { composedGet, isCrossOrgDenied } from './composedGet'
 import { capIwmsSingle } from './iwmsListCap'
 import { PREVIEW_IWMS_DEACTIVATION_DESCRIPTION } from './iwmsDeactivateCopy'
 import {
@@ -18,6 +18,12 @@ import { isRecord, type McpToolContext, type McpToolOutcome } from './mcpToolCon
 export { PREVIEW_IWMS_DEACTIVATION_DESCRIPTION }
 
 const REJECTED = 'The preview arguments were rejected.'
+
+export function rejectPreviewIwmsDeactivation(
+  error: Parameters<typeof argumentRejectionDetail>[0],
+): string {
+  return argumentRejectionDetail(error, REJECTED)
+}
 
 function recordId(body: unknown): number | null {
   if (!isRecord(body) || typeof body.id !== 'number' || !Number.isInteger(body.id)) return null
@@ -51,7 +57,7 @@ async function sideCounts(
 export async function executePreviewIwmsDeactivation(ctx: McpToolContext): Promise<McpToolOutcome> {
   const parsed = previewIwmsDeactivationInputSchema.safeParse(ctx.input ?? {})
   if (!parsed.success) {
-    return { kind: 'invalid', detail: argumentRejectionDetail(parsed.error, REJECTED) }
+    return { kind: 'invalid', detail: rejectPreviewIwmsDeactivation(parsed.error) }
   }
   const { resource, slug } = parsed.data
   const result = await composedGet({
@@ -59,9 +65,13 @@ export async function executePreviewIwmsDeactivation(ctx: McpToolContext): Promi
     path: iwmsGetPath(resource, slug, false),
     authorization: ctx.authorization,
     remoteAddress: ctx.remoteAddress,
+    actingOrgId: ctx.actingOrgId,
     ...(ctx.timeoutMs != null ? { timeoutMs: ctx.timeoutMs } : {}),
   })
   if (result.status === 401) return { kind: 'unauthorized' }
+  if (isCrossOrgDenied(result.status, result.body)) {
+    return { kind: 'denied', principal: result.principal }
+  }
   if (result.status !== 200) {
     return {
       kind: 'result',
@@ -95,6 +105,7 @@ export async function executePreviewIwmsDeactivation(ctx: McpToolContext): Promi
       resource,
       slug,
       recordUpdatedAt: updatedAt,
+      actingOrgId: ctx.effectiveActingOrgId,
     })
     if (issued.kind === 'issued') confirmToken = issued.token
   }

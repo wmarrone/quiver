@@ -40,6 +40,8 @@ function harness(handle: (req: IncomingMessage, res: ServerResponse) => void) {
     authorization: 'Bearer tok',
     remoteAddress: '203.0.113.10',
     input: {},
+    actingOrgId: null,
+    effectiveActingOrgId: 3,
     handle: (req, res) => {
       events.push({ kind: 'compose', callId: composedMcpCallId(req) })
       handle(req, res)

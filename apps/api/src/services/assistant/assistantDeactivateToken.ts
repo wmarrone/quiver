@@ -1,4 +1,4 @@
-import { randomBytes } from 'node:crypto'
+import { createHash, randomBytes } from 'node:crypto'
 import type { DataSource, EntityManager } from 'typeorm'
 
 export const DEACTIVATE_TOKEN_TTL_MS = 300_000
@@ -32,6 +32,7 @@ export type DeactivateIssueInput = {
   resource: string
   slug: string
   recordUpdatedAt: string
+  actingOrgId: number
 }
 
 export type DeactivateClaimInput = {
@@ -40,6 +41,12 @@ export type DeactivateClaimInput = {
   token: string
   resource: string
   slug: string
+  actingOrgId: number
+}
+
+/** Lookup key. The agent still receives the raw token. Another org finds nothing. */
+export function deactivateTokenKey(token: string, actingOrgId: number): string {
+  return createHash('sha256').update(`${token}:${actingOrgId}`).digest('hex')
 }
 
 type StoredToken = {
@@ -134,8 +141,9 @@ export class MemoryDeactivateToken implements AssistantDeactivateTokenStore {
       }
     }
     const token = newDeactivateToken()
-    this.rows.set(token, {
-      token,
+    const key = deactivateTokenKey(token, input.actingOrgId)
+    this.rows.set(key, {
+      token: key,
       userId: input.userId,
       grantId: input.grantId,
       resource: input.resource,
@@ -151,7 +159,7 @@ export class MemoryDeactivateToken implements AssistantDeactivateTokenStore {
   private async claimNow(input: DeactivateClaimInput): Promise<DeactivateClaimResult> {
     if (!validDeactivateGrantId(input.grantId)) return { kind: 'invalid_grant' }
     const now = this.now()
-    const row = this.rows.get(input.token) ?? null
+    const row = this.rows.get(deactivateTokenKey(input.token, input.actingOrgId)) ?? null
     const live =
       row != null && RECORD_TABLE[row.resource] != null
         ? await this.records.updatedAtIso(row.resource, row.slug)
@@ -196,6 +204,7 @@ export class TypeOrmDeactivateToken implements AssistantDeactivateTokenStore {
     if (!validDeactivateGrantId(input.grantId)) return { kind: 'invalid_grant' }
     const now = this.now()
     const token = newDeactivateToken()
+    const key = deactivateTokenKey(token, input.actingOrgId)
     const expiresAt = new Date(now.getTime() + DEACTIVATE_TOKEN_TTL_MS)
     await this.dataSource.transaction(async (manager) => {
       await manager.query(
@@ -208,7 +217,7 @@ export class TypeOrmDeactivateToken implements AssistantDeactivateTokenStore {
          (\`token\`, \`user_id\`, \`grant_id\`, \`resource\`, \`slug\`, \`record_updated_at\`, \`expires_at\`, \`claimed_at\`, \`created_at\`)
          VALUES (?, ?, ?, ?, ?, ?, ?, NULL, ?)`,
         [
-          token,
+          key,
           input.userId,
           input.grantId,
           input.resource,
@@ -239,7 +248,7 @@ export class TypeOrmDeactivateToken implements AssistantDeactivateTokenStore {
        FROM \`assistant_deactivate_token\`
        WHERE \`token\` = ?
        FOR UPDATE`,
-      [input.token],
+      [deactivateTokenKey(input.token, input.actingOrgId)],
     )) as TokenQueryRow[]
     const raw = rows[0]
     const row = raw == null ? null : toStored(raw)
@@ -250,7 +259,7 @@ export class TypeOrmDeactivateToken implements AssistantDeactivateTokenStore {
         `UPDATE \`assistant_deactivate_token\`
          SET \`claimed_at\` = ?
          WHERE \`token\` = ? AND \`claimed_at\` IS NULL`,
-        [now, input.token],
+        [now, deactivateTokenKey(input.token, input.actingOrgId)],
       )
     }
     return { kind: decision.kind }

@@ -57,6 +57,8 @@ function ctx(input: unknown, extra: Partial<McpToolContext> = {}): McpToolContex
     writeAllowed: true,
     homeUserId: 7,
     grantId: 3,
+    actingOrgId: null,
+    effectiveActingOrgId: 3,
     audit: async () => undefined,
     limiter: new MemoryAssistantLimiter(),
     deactivateHourMax: 60,
@@ -263,6 +265,48 @@ describe('preview_iwms_deactivation', () => {
 })
 
 describe('deactivate_iwms_record', () => {
+  it('refuses a token issued for another org and spends it only for the issuing org', async () => {
+    const tokens = new MemoryDeactivateToken(() => new Date(UPDATED), {
+      updatedAtIso: async () => UPDATED,
+    })
+    const issued = await tokens.issue({
+      userId: 7,
+      grantId: 3,
+      resource: 'equipment',
+      slug: 'ab12',
+      recordUpdatedAt: UPDATED,
+      actingOrgId: 3,
+    })
+    if (issued.kind !== 'issued') throw new Error('expected a token')
+    const otherHandle = vi.fn()
+    const other = await executeDeactivateIwmsRecord(
+      ctx(
+        { resource: 'equipment', slug: 'ab12', confirmToken: issued.token },
+        { deactivateTokens: tokens, effectiveActingOrgId: 9, handle: otherHandle },
+      ),
+    )
+    expect(other).toMatchObject({
+      kind: 'result',
+      isError: true,
+      body: { error: expect.stringContaining(CONFIRMATION_NO_LONGER_MATCHES) },
+    })
+    expect(otherHandle).not.toHaveBeenCalled()
+    const seen: { method?: string; url?: string } = {}
+    const same = await executeDeactivateIwmsRecord(
+      ctx(
+        { resource: 'equipment', slug: 'ab12', confirmToken: issued.token },
+        {
+          deactivateTokens: tokens,
+          effectiveActingOrgId: 3,
+          handle: jsonHandle(204, null, seen),
+        },
+      ),
+    )
+    expect(same).toMatchObject({ kind: 'result', isError: false })
+    expect(seen.method).toBe('DELETE')
+    expect(seen.url).toBe('/api/equipment/ab12')
+  })
+
   it('composes DELETE for a document and does not send a body or X-Org-Context', async () => {
     const tokens = new MemoryDeactivateToken(() => new Date(UPDATED), {
       updatedAtIso: async () => UPDATED,
@@ -273,6 +317,7 @@ describe('deactivate_iwms_record', () => {
       resource: 'document',
       slug: 'ab12',
       recordUpdatedAt: UPDATED,
+      actingOrgId: 3,
     })
     if (issued.kind !== 'issued') throw new Error('expected a token')
     const seen: { method?: string; url?: string; length?: unknown; org?: unknown } = {}
@@ -374,6 +419,7 @@ describe('deactivate_iwms_record', () => {
       resource: 'vendor',
       slug: 'ab12',
       recordUpdatedAt: UPDATED,
+      actingOrgId: 3,
     })
     if (issued.kind !== 'issued') throw new Error('token')
     const hour = new MemoryAssistantLimiter()
@@ -394,6 +440,7 @@ describe('deactivate_iwms_record', () => {
         token: issued.token,
         resource: 'vendor',
         slug: 'ab12',
+        actingOrgId: 3,
       }),
     ).toMatchObject({ kind: 'reused' })
     await expect(hour.allow('user:mcp-deactivate:hour:7', 1, 3_600_000)).resolves.toBe(false)
@@ -405,6 +452,7 @@ describe('deactivate_iwms_record', () => {
       resource: 'equipment',
       slug: 'ab12',
       recordUpdatedAt: UPDATED,
+      actingOrgId: 3,
     })
     if (clear.kind !== 'issued') throw new Error('token')
     const seen: { method?: string; url?: string; length?: unknown } = {}
@@ -442,6 +490,7 @@ describe('deactivate_iwms_record', () => {
         resource,
         slug: 'ab12',
         recordUpdatedAt: UPDATED,
+        actingOrgId: 3,
       })
       if (issued.kind !== 'issued') throw new Error('token')
       return issued.token

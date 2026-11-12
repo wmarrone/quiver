@@ -1,5 +1,6 @@
 import type { RequestHandler } from 'express'
 import type { DataSource } from 'typeorm'
+import { Org } from '../entities/Org'
 import { User } from '../entities/User'
 import type { Principal } from '../types/principal'
 import {
@@ -62,10 +63,16 @@ export function createPrincipalMiddleware(
       )
       return
     }
-    const sessionHome = await buildPrincipalForUser(dataSource, u, {
-      activeOrgId: sessionActiveOrgId(req),
+    // While impersonating, activeOrgId belongs to the target user. Stay non-strict so
+    // the actor falls back to their default org, and leave the hat for impersonation.
+    const actingAs = (req.session as { actingAsUserId?: number } | null | undefined)?.actingAsUserId
+    const isImpersonating = typeof actingAs === 'number' && Number.isFinite(actingAs)
+    const requestedActiveOrgId = sessionActiveOrgId(req)
+    const built = await buildPrincipalForUser(dataSource, u, {
+      activeOrgId: requestedActiveOrgId,
+      strict: !isImpersonating && requestedActiveOrgId != null,
     })
-    if (sessionHome == null) {
+    if (built.kind === 'no_principal') {
       sendProblem(
         res,
         401,
@@ -75,16 +82,7 @@ export function createPrincipalMiddleware(
       )
       return
     }
-    // While impersonating, activeOrgId belongs to the target user and is applied by
-    // impersonation middleware — do not clear it just because the actor lacks that membership.
-    const actingAs = (req.session as { actingAsUserId?: number } | null | undefined)?.actingAsUserId
-    const isImpersonating = typeof actingAs === 'number' && Number.isFinite(actingAs)
-    const requestedActiveOrgId = sessionActiveOrgId(req)
-    if (
-      !isImpersonating &&
-      requestedActiveOrgId != null &&
-      requestedActiveOrgId !== sessionHome.orgId
-    ) {
+    if (built.kind === 'miss') {
       setSessionActiveOrgId(req, null)
       if (typeof req.session.save === 'function') {
         try {
@@ -100,8 +98,32 @@ export function createPrincipalMiddleware(
           )
         }
       }
+      if (requestedActiveOrgId != null) {
+        const cleared = await dataSource.getRepository(Org).findOne({
+          where: { id: requestedActiveOrgId },
+        })
+        await req.audit?.log({
+          action: 'ACTIVE_ORG_CHANGED',
+          resourceType: 'organization',
+          resourceId: requestedActiveOrgId,
+          actorUserId: u.id,
+          actorOrgId: u.orgId,
+          details: {
+            fromOrgId: requestedActiveOrgId,
+            ...(cleared != null ? { fromOrgSlug: cleared.slug } : {}),
+            reason: 'membership_revoked',
+          },
+        })
+      }
+      sendProblem(
+        res,
+        403,
+        PROBLEM_TYPES.activeOrgUnavailable,
+        'Active organization no longer available',
+      )
+      return
     }
-    const p: Principal = sessionHome
+    const p: Principal = built.principal
     ;(req as Express.Request & { principal: Principal }).principal = p
     next()
   }

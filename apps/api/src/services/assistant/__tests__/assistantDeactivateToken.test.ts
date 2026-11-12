@@ -5,6 +5,7 @@ import {
   MemoryDeactivateToken,
   TypeOrmDeactivateToken,
   classifyDeactivateClaim,
+  deactivateTokenKey,
   updatedAtIsoFromDb,
   type DeactivateClaimInput,
   type DeactivateIssueInput,
@@ -18,6 +19,7 @@ const issueInput: DeactivateIssueInput = {
   resource: 'equipment',
   slug: 'ab12',
   recordUpdatedAt: UPDATED,
+  actingOrgId: 3,
 }
 
 function claimInput(
@@ -30,6 +32,7 @@ function claimInput(
     token,
     resource: 'equipment',
     slug: 'ab12',
+    actingOrgId: 3,
     ...patch,
   }
 }
@@ -129,6 +132,18 @@ describe('MemoryDeactivateToken', () => {
     if (fresh.kind !== 'issued') throw new Error('expected a token')
     now = new Date(now.getTime() + DEACTIVATE_TOKEN_TTL_MS)
     await expect(store.claim(claimInput(fresh.token))).resolves.toEqual({ kind: 'expired' })
+  })
+
+  it('finds a token only under the org that issued it', async () => {
+    const now = new Date('2026-11-05T12:00:00.000Z')
+    const store = new MemoryDeactivateToken(() => now, { updatedAtIso: async () => UPDATED })
+    const issued = await store.issue(issueInput)
+    if (issued.kind !== 'issued') throw new Error('expected a token')
+    expect(deactivateTokenKey(issued.token, 3)).not.toBe(deactivateTokenKey(issued.token, 9))
+    await expect(store.claim(claimInput(issued.token, { actingOrgId: 9 }))).resolves.toEqual({
+      kind: 'missing',
+    })
+    await expect(store.claim(claimInput(issued.token))).resolves.toEqual({ kind: 'claimed' })
   })
 
   it('lets exactly one of two concurrent claims succeed', async () => {

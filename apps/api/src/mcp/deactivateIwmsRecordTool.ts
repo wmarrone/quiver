@@ -23,6 +23,12 @@ export { DEACTIVATE_IWMS_RECORD_DESCRIPTION }
 
 const REJECTED = 'The deactivation arguments were rejected.'
 
+export function rejectDeactivateIwmsRecord(
+  error: Parameters<typeof argumentRejectionDetail>[0],
+): string {
+  return argumentRejectionDetail(error, REJECTED)
+}
+
 async function chargeHour(ctx: McpToolContext): Promise<boolean> {
   if (ctx.limiter == null || ctx.homeUserId == null || ctx.deactivateHourMax == null) return false
   return chargeDeactivateHour(ctx.limiter, ctx.homeUserId, ctx.deactivateHourMax)
@@ -47,7 +53,7 @@ async function blockedAfterClaim(
 export async function executeDeactivateIwmsRecord(ctx: McpToolContext): Promise<McpToolOutcome> {
   const parsed = deactivateIwmsRecordInputSchema.safeParse(ctx.input ?? {})
   if (!parsed.success) {
-    return { kind: 'invalid', detail: argumentRejectionDetail(parsed.error, REJECTED) }
+    return { kind: 'invalid', detail: rejectDeactivateIwmsRecord(parsed.error) }
   }
   if (ctx.writeAllowed !== true) {
     return { kind: 'result', body: WRITE_REFUSED, isError: true }
@@ -62,6 +68,7 @@ export async function executeDeactivateIwmsRecord(ctx: McpToolContext): Promise<
     token: confirmToken,
     resource,
     slug,
+    actingOrgId: ctx.effectiveActingOrgId,
   })
   if (claim.kind !== 'claimed') {
     if (!(await chargeHour(ctx))) return { kind: 'rate_limited' }

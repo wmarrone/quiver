@@ -81,6 +81,7 @@ function app(options: AppOptions = {}) {
           if (options.principal !== false) {
             req.principal = {
               homeUserId: 7,
+              homeOrgId: 1,
               homeOrgSlug: 'homeorg',
               effectiveOrgSlug: 'homeorg',
               actingAsUserId: null,
@@ -134,6 +135,7 @@ describe('self-audited MCP tools', () => {
           oauthClientId: 'assistant-client',
           grantSlug: 'grant1',
           effectiveOrgSlug: 'homeorg',
+          actingOrgSource: 'default',
         },
       },
     ])
@@ -174,6 +176,107 @@ describe('self-audited MCP tools', () => {
       expect(fake.seen.at(-1)!.writeAllowed).toBe(false)
     }
     expect(fake.seen).toHaveLength(2)
+  })
+
+  it('rejects write arguments and a non-member org before the read-only refusal', async () => {
+    const { server, rows } = app()
+    const malformed = await request(server)
+      .post('/mcp')
+      .send({
+        jsonrpc: '2.0',
+        id: 1,
+        method: 'tools/call',
+        params: {
+          name: 'create_iwms_record',
+          arguments: {
+            resource: 'location_tag',
+            data: { name: 'North' },
+            practiceSlug: 'other',
+          },
+        },
+      })
+    expect(malformed.body.result.isError).toBe(true)
+    expect(malformed.body.result.structuredContent.error).toBe(
+      'practiceSlug is not a field on this resource.',
+    )
+    expect(rows).toEqual([])
+
+    const denied = await request(server)
+      .post('/mcp')
+      .send({
+        jsonrpc: '2.0',
+        id: 2,
+        method: 'tools/call',
+        params: {
+          name: 'create_iwms_record',
+          arguments: {
+            resource: 'location_tag',
+            data: { name: 'North' },
+            orgSlug: 'notamember',
+          },
+        },
+      })
+    expect(denied.body.result.structuredContent).toEqual({
+      type: '/problems/cross-org-denied',
+      status: 403,
+    })
+    expect(rows).toEqual([
+      expect.objectContaining({
+        action: 'assistant.mcp',
+        details: expect.objectContaining({
+          mcpTool: 'create_iwms_record',
+          result: 'denied',
+          actingOrgSource: 'default',
+        }),
+      }),
+    ])
+
+    const refused = await request(server)
+      .post('/mcp')
+      .send({
+        jsonrpc: '2.0',
+        id: 3,
+        method: 'tools/call',
+        params: {
+          name: 'create_iwms_record',
+          arguments: { resource: 'location_tag', data: { name: 'North' } },
+        },
+      })
+    expect(refused.body.result.structuredContent).toEqual({
+      error: 'This connection cannot make changes.',
+    })
+  })
+
+  it('does not run a tool when the principal has no home org', async () => {
+    fake.execute = async () => ({ kind: 'result', body: { ok: true }, isError: false })
+    const bare = express()
+    bare.use(express.json())
+    bare.use(
+      '/mcp',
+      createAssistantMcpRouter({
+        flagOn: async () => true,
+        bearer: {
+          authenticate: async (req: Request, _res: Response, next: NextFunction) => {
+            req.audit = { log: async () => undefined } as never
+            req.principal = {
+              homeUserId: 7,
+              effectiveOrgSlug: 'homeorg',
+              actingAsUserId: null,
+              authn: bearerAuthn,
+            } as never
+            next()
+          },
+        } as never,
+        limiter: new MemoryAssistantLimiter(),
+        handle: () => undefined,
+      }),
+    )
+    const res = await request(bare).post('/mcp').send(call('self_tool'))
+    expect(res.body.result.structuredContent).toEqual({
+      type: '/problems/cross-org-denied',
+      status: 403,
+    })
+    expect(fake.seen).toEqual([])
   })
 
   it('refuses before any tool runs when the request has no principal or no audit writer', async () => {

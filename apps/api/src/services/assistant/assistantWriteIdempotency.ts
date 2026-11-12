@@ -53,8 +53,26 @@ export function canonicalJson(value: unknown): string {
   return JSON.stringify(value) ?? 'null'
 }
 
-export function hashIdempotencyData(data: unknown): string {
-  return createHash('sha256').update(canonicalJson(data)).digest('hex')
+export type IdempotencyBinding = {
+  actingOrgId: number
+  userId: number
+  grantId: number
+  resource: string
+}
+
+/** Folds the acting org, user, grant, and resource into the data hash. No new column. */
+export function hashIdempotencyData(data: unknown, binding: IdempotencyBinding): string {
+  return createHash('sha256')
+    .update(
+      canonicalJson({
+        actingOrgId: binding.actingOrgId,
+        userId: binding.userId,
+        grantId: binding.grantId,
+        resource: binding.resource,
+        data,
+      }),
+    )
+    .digest('hex')
 }
 
 export function decideIdempotencyRow(

@@ -70,7 +70,13 @@ describe('assistant write idempotency', () => {
     let now = new Date('2026-11-03T12:00:00.000Z')
     const store = new MemoryWriteIdempotency(() => now)
     const data = { name: 'North' }
-    const hash = hashIdempotencyData(data)
+    const binding = {
+      actingOrgId: 3,
+      userId: 7,
+      grantId: 1,
+      resource: 'location_tag',
+    }
+    const hash = hashIdempotencyData(data, binding)
     const first = await store.claim({
       userId: 7,
       key: 'abc',
@@ -104,7 +110,7 @@ describe('assistant write idempotency', () => {
       userId: 7,
       key: 'abc',
       resource: 'location_tag',
-      dataHash: hashIdempotencyData({ name: 'South' }),
+      dataHash: hashIdempotencyData({ name: 'South' }, binding),
     })
     expect(mismatch).toMatchObject({
       kind: 'refused',
@@ -117,9 +123,40 @@ describe('assistant write idempotency', () => {
       userId: 7,
       key: 'abc',
       resource: 'location_tag',
-      dataHash: hashIdempotencyData({ name: 'East' }),
+      dataHash: hashIdempotencyData({ name: 'East' }, binding),
     })
     expect(reused.kind).toBe('claimed')
+  })
+
+  it('binds the acting org into the hash, so another org mismatches after finish and stays in progress before it', async () => {
+    const store = new MemoryWriteIdempotency()
+    const data = { name: 'North' }
+    const shared = { userId: 7, grantId: 1, resource: 'location_tag' }
+    const home = hashIdempotencyData(data, { ...shared, actingOrgId: 3 })
+    const other = hashIdempotencyData(data, { ...shared, actingOrgId: 9 })
+    expect(home).not.toBe(other)
+    // Naming the default org and omitting orgSlug both bind this same id.
+    expect(hashIdempotencyData(data, { ...shared, actingOrgId: 3 })).toBe(home)
+
+    const claim = { userId: 7, key: 'orgbind', resource: 'location_tag' }
+    expect((await store.claim({ ...claim, dataHash: home })).kind).toBe('claimed')
+    const inflight = await store.claim({ ...claim, dataHash: other })
+    expect(inflight).toMatchObject({
+      kind: 'refused',
+      result: { body: { status: 409, problem: { type: PROBLEM_TYPES.idempotencyInProgress } } },
+    })
+    await store.store({
+      userId: 7,
+      key: 'orgbind',
+      result: { body: { slug: 'tag1' }, isError: false },
+    })
+    const mismatch = await store.claim({ ...claim, dataHash: other })
+    expect(mismatch).toMatchObject({
+      kind: 'refused',
+      result: { body: { status: 422, problem: { type: PROBLEM_TYPES.idempotencyMismatch } } },
+    })
+    const replay = await store.claim({ ...claim, dataHash: home })
+    expect(replay).toMatchObject({ kind: 'replay', result: { body: { slug: 'tag1' } } })
   })
 
   it('decides an in-progress row and a finished mismatch without composing', () => {

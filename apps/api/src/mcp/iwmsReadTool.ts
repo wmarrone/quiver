@@ -1,6 +1,6 @@
 import type { IwmsListResource, ListIwmsRecordsInput } from '@quiver/types'
 import type { Principal } from '../types/principal'
-import { composedGet } from './composedGet'
+import { composedGet, isCrossOrgDenied } from './composedGet'
 import { capIwmsList, capIwmsSingle } from './iwmsListCap'
 import { redactIwmsBody } from './iwmsRedaction'
 import { IWMS_RECORDS } from './iwmsRecordCatalog'
@@ -61,9 +61,13 @@ export async function readIwmsResource(
     path,
     authorization: ctx.authorization,
     remoteAddress: ctx.remoteAddress,
+    actingOrgId: ctx.actingOrgId,
     timeoutMs: ctx.timeoutMs,
   })
   if (result.status === 401) return { kind: 'unauthorized' }
+  if (isCrossOrgDenied(result.status, result.body)) {
+    return { kind: 'denied', principal: result.principal, audit: { iwmsResource: resource } }
+  }
   if (!usablePrincipal(result.principal)) return { kind: 'internal' }
   const audit = { iwmsResource: resource }
   if (result.status !== 200) {

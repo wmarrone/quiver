@@ -7,6 +7,8 @@ export const GET_DEFINITION_DESCRIPTION =
 
 export const GET_DEFINITION_UNREADABLE = 'The definition could not be read.'
 
+export const GET_DEFINITION_REJECTED = 'get_definition accepts only id, in prefix.name form'
+
 /**
  * Wraps `GET /api/definitions` and never sends `X-Org-Context`.
  * The requested id is selected from the catalog in this tool.
@@ -14,7 +16,7 @@ export const GET_DEFINITION_UNREADABLE = 'The definition could not be read.'
 export async function executeGetDefinition(options: McpToolContext): Promise<McpToolOutcome> {
   const parsed = getDefinitionInputSchema.safeParse(options.input ?? {})
   if (!parsed.success) {
-    return { kind: 'invalid', detail: 'get_definition accepts only id, in prefix.name form' }
+    return { kind: 'invalid', detail: GET_DEFINITION_REJECTED }
   }
   const catalog = await readDefinitionsCatalog(options)
   if (catalog.kind !== 'catalog') return catalog

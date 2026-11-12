@@ -12,6 +12,8 @@ export async function composedWrite(options: {
   path: string
   body?: string
   mcpCallId: string
+  /** Resolved membership id, or null when the tool omitted orgSlug. */
+  actingOrgId: number | null
   authorization: string
   remoteAddress: string
   timeoutMs?: number
@@ -21,6 +23,7 @@ export async function composedWrite(options: {
     method: options.method,
     ...(options.body != null ? { body: options.body } : {}),
     mcpCallId: options.mcpCallId,
+    actingOrgId: options.actingOrgId,
     authorization: options.authorization,
     remoteAddress: options.remoteAddress,
   })

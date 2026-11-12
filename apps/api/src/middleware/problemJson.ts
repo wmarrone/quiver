@@ -1,9 +1,11 @@
 import type { Response } from 'express'
+import { ACTIVE_ORG_UNAVAILABLE } from '@quiver/types'
 
 export const PROBLEM_TYPES = {
   authRequired: '/problems/auth-required',
   forbidden: '/problems/forbidden',
   crossOrgDenied: '/problems/cross-org-denied',
+  activeOrgUnavailable: ACTIVE_ORG_UNAVAILABLE,
   phiRestrictedContext: '/problems/phi-restricted-context',
   operatingUnitScopeRequired: '/problems/operating-unit-scope-required',
   badRequest: '/problems/bad-request',

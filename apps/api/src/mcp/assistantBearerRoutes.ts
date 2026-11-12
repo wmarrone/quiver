@@ -36,6 +36,7 @@ export function isAssistantBearerReadRoute(
   const key = assistantBearerRouteKey(req)
   if ((ASSISTANT_BEARER_READ_ROUTES as readonly string[]).includes(key)) return true
   if (!composed) return false
+  if (key === 'GET /api/me/orgs') return true
   if (iwmsComposedListKeys().includes(key)) return true
   return isComposedIwmsSlugKey(key)
 }

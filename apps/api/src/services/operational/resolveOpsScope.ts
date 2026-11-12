@@ -95,7 +95,7 @@ export async function resolveOpsScope(
   const selfOrg = toOpsScopeOrg(self)
 
   const practicesById = new Map<number, OpsScopeOrg>()
-  for (const p of await collectDownwardPractices(db, effectiveOrgId, 0)) {
+  for (const p of await collectDownwardPractices(db, effectiveOrgId, 0, { maxDepth: null })) {
     practicesById.set(p.id, p)
   }
 
@@ -176,7 +176,7 @@ async function collectSupportServiceCoverage(
 
     if (next.type === NETWORK_ORG_TYPE) {
       coverageById.set(next.id, toOpsScopeOrg(next))
-      for (const p of await collectDownwardPractices(db, next.id, 1)) {
+      for (const p of await collectDownwardPractices(db, next.id, 1, { maxDepth: null })) {
         practicesById.set(p.id, p)
       }
     }
@@ -200,7 +200,8 @@ export async function findActivePortfolioHoldingEdges(
 export type CollectDownwardHooks = {
   /**
    * Numeric cap. `null` walks until the network-type continuation stops.
-   * Omitted means {@link ORG_NETWORK_MAX_DEPTH}. IWMS callers omit it.
+   * Omitted means {@link ORG_NETWORK_MAX_DEPTH}. IWMS passes null so reads and
+   * the write owner lookup share one uncapped set. The operator subgraph stays capped.
    */
   maxDepth?: number | null
   /** Nearest practice-group ancestor of the start org, or null. */

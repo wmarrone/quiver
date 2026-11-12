@@ -42,6 +42,7 @@ vi.mock('../../../apps/api/src/services/auth/tokenExchange', async (importOrigin
 })
 
 const READ_TOOLS = [
+  'list_my_orgs',
   'get_practice',
   'list_practices',
   'list_definitions',
@@ -52,6 +53,7 @@ const READ_TOOLS = [
 ]
 
 const WRITE_ON_TOOLS = [
+  'list_my_orgs',
   'get_practice',
   'list_practices',
   'list_definitions',

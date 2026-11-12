@@ -1,4 +1,5 @@
 import {
+  orgSlugField,
   createContactRequestSchema,
   createEquipmentRequestSchema,
   createLocationRequestSchema,
@@ -252,6 +253,7 @@ export const previewIwmsDeactivationInputSchema = z
   .object({
     resource: z.enum(DEACTIVATE_IWMS_RESOURCES),
     slug: practiceSlugField,
+    orgSlug: orgSlugField.optional(),
   })
   .strict()
 
@@ -260,6 +262,7 @@ export const deactivateIwmsRecordInputSchema = z
     resource: z.enum(DEACTIVATE_IWMS_RESOURCES),
     slug: practiceSlugField,
     confirmToken: confirmTokenField,
+    orgSlug: orgSlugField.optional(),
   })
   .strict()
 
@@ -271,6 +274,7 @@ export const createIwmsRecordInputSchema = z
     resource: z.enum(CREATE_IWMS_RESOURCES),
     data: z.record(z.string(), z.unknown()),
     idempotencyKey: idempotencyKeyField,
+    orgSlug: orgSlugField.optional(),
   })
   .strict()
 
@@ -279,6 +283,7 @@ export const updateIwmsRecordInputSchema = z
     resource: z.enum(UPDATE_IWMS_RESOURCES),
     slug: practiceSlugField.optional(),
     data: z.record(z.string(), z.unknown()),
+    orgSlug: orgSlugField.optional(),
   })
   .strict()
 

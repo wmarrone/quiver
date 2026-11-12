@@ -14,6 +14,8 @@ export const LIST_PRACTICES_DESCRIPTION =
 
 export const LIST_PRACTICES_UNREADABLE = 'The practice list could not be read.'
 
+export const LIST_PRACTICES_REJECTED = 'list_practices only accepts orgSlug'
+
 const PRACTICES = bearerRoutePath(GET_OPS_SCOPE_PRACTICES_ROUTE)
 
 function projectPractices(body: unknown): { practices: { slug: string; name: string }[] } | null {
@@ -37,13 +39,14 @@ function projectPractices(body: unknown): { practices: { slug: string; name: str
 export async function executeListPractices(options: McpToolContext): Promise<McpToolOutcome> {
   const parsed = listPracticesInputSchema.safeParse(options.input ?? {})
   if (!parsed.success) {
-    return { kind: 'invalid', detail: 'list_practices does not accept arguments' }
+    return { kind: 'invalid', detail: LIST_PRACTICES_REJECTED }
   }
   const listed = await composedGet({
     handle: options.handle,
     path: PRACTICES,
     authorization: options.authorization,
     remoteAddress: options.remoteAddress,
+    actingOrgId: options.actingOrgId,
     timeoutMs: options.timeoutMs,
   })
   if (listed.status === 401) return { kind: 'unauthorized' }

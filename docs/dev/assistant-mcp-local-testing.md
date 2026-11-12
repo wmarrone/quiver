@@ -79,7 +79,7 @@ Do not name a PowerShell parameter `$args`. It is an automatic variable, and the
 Mcp '{"jsonrpc":"2.0","id":1,"method":"tools/list"}'
 ```
 
-Expect `get_practice`, `list_practices`, `list_definitions`, `get_definition`, `list_iwms_records`, and `get_iwms_record`.
+Expect `list_my_orgs` first, then `get_practice`, `list_practices`, `list_definitions`, `get_definition`, `list_iwms_records`, and `get_iwms_record`.
 
 If the request fails, `Invoke-RestMethod` throws instead of printing the body. To see the status and problem:
 

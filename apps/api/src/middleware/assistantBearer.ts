@@ -3,7 +3,7 @@ import { PLATFORM_ORG_TYPE_CODE } from '@quiver/types'
 import type { DataSource } from 'typeorm'
 import { getAuthSystemAuditOrgId } from '../config/env'
 import { User } from '../entities/User'
-import { isComposedRequest } from '../mcp/composeRequest'
+import { composedActingOrgId, isComposedRequest } from '../mcp/composeRequest'
 import { isAssistantBearerReadRoute } from '../mcp/assistantBearerRoutes'
 import { isAssistantBearerWriteRoute } from '../mcp/assistantBearerWriteRoutes'
 import {
@@ -209,11 +209,24 @@ export class AssistantBearerAuthenticator {
       await deny(binding, user.id, user.orgId, grant.id)
       return
     }
-    const principal = await buildPrincipalForUser(this.deps.dataSource, user)
-    if (principal == null) {
+    const actingOrgId = composed ? composedActingOrgId(req) : null
+    const built = await buildPrincipalForUser(
+      this.deps.dataSource,
+      user,
+      actingOrgId != null ? { activeOrgId: actingOrgId, strict: true } : undefined,
+    )
+    if (built.kind !== 'ok' || (actingOrgId != null && built.principal.orgId !== actingOrgId)) {
+      if (composed && actingOrgId != null) {
+        res.status(403).type('application/problem+json').json({
+          type: PROBLEM_TYPES.crossOrgDenied,
+          status: 403,
+        })
+        return
+      }
       await deny('org_deactivated', user.id, user.orgId, grant.id)
       return
     }
+    const principal = built.principal
     if (principal.homeOrgType === PLATFORM_ORG_TYPE_CODE) {
       await deny('operator_not_allowed', user.id, user.orgId, grant.id)
       return

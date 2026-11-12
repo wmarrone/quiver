@@ -5,7 +5,7 @@ import type { Request } from 'express'
 
 export type ComposedMethod = 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE'
 
-type ComposedMarker = { mcpCallId: string | null }
+type ComposedMarker = { mcpCallId: string | null; actingOrgId: number | null }
 
 const composed = new WeakMap<object, ComposedMarker>()
 
@@ -34,6 +34,14 @@ export function composedMcpCallId(req: object): string | null {
   return composed.get(req)?.mcpCallId ?? null
 }
 
+/**
+ * Membership id for this composed call. Null means the tool omitted orgSlug
+ * and the Bearer rebuild uses the default org. Never read from a header.
+ */
+export function composedActingOrgId(req: object): number | null {
+  return composed.get(req)?.actingOrgId ?? null
+}
+
 export type ComposedCall = {
   req: IncomingMessage & Request
   res: ServerResponse
@@ -53,6 +61,7 @@ export function createComposedRequest(options: {
   method?: ComposedMethod
   body?: string
   mcpCallId?: string
+  actingOrgId?: number | null
 }): ComposedCall {
   const socket = new CaptureSocket(options.remoteAddress)
   const req = new IncomingMessage(socket as unknown as Socket) as IncomingMessage & Request
@@ -73,7 +82,10 @@ export function createComposedRequest(options: {
     req.push(bytes)
     req.push(null)
   }
-  composed.set(req, { mcpCallId: options.mcpCallId ?? null })
+  composed.set(req, {
+    mcpCallId: options.mcpCallId ?? null,
+    actingOrgId: options.actingOrgId ?? null,
+  })
   const res = new ServerResponse(req)
   const chunks: Buffer[] = []
   const done = new Promise<{ status: number; body: unknown }>((resolve) => {

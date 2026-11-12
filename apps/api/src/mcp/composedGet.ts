@@ -53,6 +53,8 @@ export async function composedGet(options: {
   path: string
   authorization: string
   remoteAddress: string
+  /** Resolved membership id, or null when the tool omitted orgSlug. */
+  actingOrgId: number | null
   xOrgContext?: string
   timeoutMs?: number
 }): Promise<ComposedGetResult> {
@@ -60,6 +62,7 @@ export async function composedGet(options: {
     url: options.path,
     authorization: options.authorization,
     remoteAddress: options.remoteAddress,
+    actingOrgId: options.actingOrgId,
     ...(options.xOrgContext != null ? { xOrgContext: options.xOrgContext } : {}),
   })
   return dispatchComposed(options.handle, composed, options.timeoutMs)

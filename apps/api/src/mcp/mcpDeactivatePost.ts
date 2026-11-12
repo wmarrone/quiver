@@ -1,5 +1,6 @@
 import type { Request } from 'express'
-import type { McpToolAuditLog } from './mcpToolContract'
+import type { Principal } from '../types/principal'
+import type { ActingOrgSource, McpToolAuditLog } from './mcpToolContract'
 
 export const DEACTIVATE_IWMS_RECORD = 'deactivate_iwms_record'
 
@@ -27,10 +28,20 @@ export function deactivatePostDecision(
   return 'run'
 }
 
-/** `assistant.mcp` rows a self-audited tool writes on this outer request. Home org only. */
-export function toolAuditLog(req: Request): McpToolAuditLog | undefined {
-  const principal = req.principal!
-  const authn = principal.authn
+/**
+ * `assistant.mcp` rows a self-audited tool writes on this outer request.
+ * `acting` is the membership the router already resolved. Both the attempt
+ * and the result use that org, not the outer default principal.
+ */
+export function toolAuditLog(
+  req: Request,
+  acting?: Principal,
+  actingOrgSource: ActingOrgSource = 'default',
+): McpToolAuditLog | undefined {
+  const principal = acting ?? req.principal
+  if (principal == null) return undefined
+  const authn =
+    principal.authn?.method === 'assistant_bearer' ? principal.authn : req.principal?.authn
   if (authn?.method !== 'assistant_bearer') return undefined
   return (details) =>
     req.audit!.log(
@@ -44,6 +55,7 @@ export function toolAuditLog(req: Request): McpToolAuditLog | undefined {
           oauthClientId: authn.oauthClientId,
           grantSlug: authn.grantSlug,
           effectiveOrgSlug: principal.homeOrgSlug,
+          actingOrgSource,
         },
       },
       principal,

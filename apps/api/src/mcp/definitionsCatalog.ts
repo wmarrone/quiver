@@ -53,13 +53,17 @@ export type DefinitionsCatalogRead =
  * The catalog is static reference text, the same for every organization.
  */
 export async function readDefinitionsCatalog(
-  options: Pick<McpToolContext, 'handle' | 'authorization' | 'remoteAddress' | 'timeoutMs'>,
+  options: Pick<
+    McpToolContext,
+    'handle' | 'authorization' | 'remoteAddress' | 'timeoutMs' | 'actingOrgId'
+  >,
 ): Promise<DefinitionsCatalogRead> {
   const listed = await composedGet({
     handle: options.handle,
     path: DEFINITIONS_PATH,
     authorization: options.authorization,
     remoteAddress: options.remoteAddress,
+    actingOrgId: options.actingOrgId,
     timeoutMs: options.timeoutMs,
   })
   if (listed.status === 401) return { kind: 'unauthorized' }

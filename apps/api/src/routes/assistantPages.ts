@@ -102,8 +102,8 @@ ${replaces}
 <p>One connection is shared by every assistant that uses this sign-in, including every Cursor-hosted agent on the shared callback. Reconnecting without this box resets the connection to read only.</p>`
     : ''
   const asking = offerWrite
-    ? 'is asking to read practice, location, and operating-unit data, and to make changes, as you.'
-    : 'is asking to read practice, location, and operating-unit data as you.'
+    ? 'is asking to read practice, location, and operating-unit data, financial and operational KPI totals, and metric definitions, and to make changes, as you, in any organization you belong to.'
+    : 'is asking to read practice, location, and operating-unit data, financial and operational KPI totals, and metric definitions as you, in any organization you belong to.'
   return page(
     'Allow assistant access',
     `<p><strong>${htmlEscape(options.connectorName)}</strong> at ${htmlEscape(options.redirectHost)} ${asking}</p>

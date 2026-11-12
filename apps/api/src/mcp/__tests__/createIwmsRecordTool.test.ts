@@ -24,6 +24,8 @@ function ctx(input: unknown, extra: Partial<McpToolContext> = {}): McpToolContex
     input,
     writeAllowed: true,
     homeUserId: 7,
+    actingOrgId: null,
+    effectiveActingOrgId: 3,
     audit: async () => undefined,
     ...extra,
   }
@@ -114,6 +116,36 @@ describe('IWMS write tools', () => {
       body: { status: 409, problem: { type: '/problems/idempotency-in-progress', status: 409 } },
     })
     expect(handle).not.toHaveBeenCalled()
+  })
+
+  it('treats the same key under another org as a mismatch and replays it under the org that finished', async () => {
+    const store = new MemoryWriteIdempotency()
+    const input = {
+      resource: 'location_tag',
+      data: { name: 'North' },
+      idempotencyKey: 'orgbind01',
+    }
+    const first = respond(201, { slug: 'tag1', name: 'North' })
+    const created = await executeCreateIwmsRecord(
+      ctx(input, { handle: first.handle, writeIdempotency: store, effectiveActingOrgId: 3 }),
+    )
+    expect(created).toMatchObject({ kind: 'result', isError: false })
+    const otherHandle = vi.fn()
+    const other = await executeCreateIwmsRecord(
+      ctx(input, { handle: otherHandle, writeIdempotency: store, effectiveActingOrgId: 9 }),
+    )
+    expect(other).toMatchObject({
+      kind: 'result',
+      isError: true,
+      body: { status: 422, problem: { type: '/problems/idempotency-mismatch', status: 422 } },
+    })
+    expect(otherHandle).not.toHaveBeenCalled()
+    const replayHandle = vi.fn()
+    const replay = await executeCreateIwmsRecord(
+      ctx(input, { handle: replayHandle, writeIdempotency: store, effectiveActingOrgId: 3 }),
+    )
+    expect(replay).toMatchObject({ kind: 'result', isError: false })
+    expect(replayHandle).not.toHaveBeenCalled()
   })
 
   it('returns 409 while the first create is still composing and writes no assistant.mcp row for that second call', async () => {

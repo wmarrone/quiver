@@ -3,7 +3,12 @@ import request from 'supertest'
 import type { Express } from 'express'
 import { SignJWT, type KeyLike } from 'jose'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
-import { generateSlug, PLATFORM_ORG_TYPE_CODE, RELATIONSHIP_CONTEXT_BY_KEY } from '@quiver/types'
+import {
+  generateSlug,
+  NONCLINICAL_SCOPE_BY_KEY,
+  PLATFORM_ORG_TYPE_CODE,
+  RELATIONSHIP_CONTEXT_BY_KEY,
+} from '@quiver/types'
 import { AppDataSource } from '../../../apps/api/src/db/data-source'
 import { AuditLog } from '../../../apps/api/src/entities/AuditLog'
 import { RateLimitHit } from '../../../apps/api/src/entities/RateLimitHit'
@@ -12,6 +17,7 @@ import { AssistantOauthTransaction } from '../../../apps/api/src/entities/Assist
 import { ExpressSession } from '../../../apps/api/src/entities/ExpressSession'
 import { Org } from '../../../apps/api/src/entities/Org'
 import { User } from '../../../apps/api/src/entities/User'
+import { UserOrgMembership } from '../../../apps/api/src/entities/UserOrgMembership'
 import { PlatformSetting } from '../../../apps/api/src/entities/PlatformSetting'
 import { buildCognitoIssuerIdToken } from '../../../apps/api/src/services/cognito/tokenVerifier'
 import { pkceS256Challenge } from '../../../apps/api/src/services/assistant/assistantCrypto'
@@ -1615,6 +1621,7 @@ describeDb('integration: assistant MCP over createApp', () => {
         inputSchema: { properties?: { practiceSlug?: unknown } }
       }[]
       expect(tools.map((tool) => tool.name)).toEqual([
+        'list_my_orgs',
         'get_practice',
         'list_practices',
         'list_definitions',
@@ -1623,8 +1630,9 @@ describeDb('integration: assistant MCP over createApp', () => {
         'get_iwms_record',
         'preview_iwms_deactivation',
       ])
-      expect(tools[0]?.inputSchema.properties?.practiceSlug).toEqual(expect.any(Object))
-      expect(tools[0]?.description).toContain('networks and stakeholders')
+      const practice = tools.find((tool) => tool.name === 'get_practice')
+      expect(practice?.inputSchema.properties?.practiceSlug).toEqual(expect.any(Object))
+      expect(practice?.description).toContain('networks and stakeholders')
     })
 
     it('lists definitions and writes one assistant.mcp row', async () => {
@@ -1881,6 +1889,57 @@ describeDb('integration: assistant MCP over createApp', () => {
       expect(impersonatedAudit?.effectiveOrgId).toBe(home.id)
     })
 
+    it('lists memberships and acts as a chosen org, and denies a slug that is not a membership', async () => {
+      const other = await seedOrg(AppDataSource, { name: 'Second practice', type: 2 })
+      await AppDataSource.getRepository(UserOrgMembership).save({
+        userId,
+        orgId: other.id,
+        isAdmin: true,
+        isProvider: false,
+        nonclinicalScope: NONCLINICAL_SCOPE_BY_KEY.get('practice')!.code,
+        deactivatedAt: null,
+      })
+      const listed = await call(toolCall(40, 'list_my_orgs', {}))
+      expect(listed.body.result.isError).toBe(false)
+      const orgs = listed.body.result.structuredContent.orgs as {
+        slug: string
+        name: string
+        roleLabel: string
+        isDefault: boolean
+      }[]
+      expect(orgs.map((org) => org.slug).sort()).toEqual([home.slug, other.slug].sort())
+      expect(orgs.filter((org) => org.isDefault)).toEqual([
+        expect.objectContaining({ slug: home.slug, isDefault: true }),
+      ])
+      expect(JSON.stringify(orgs)).not.toContain('orgId')
+      const acted = await call(toolCall(41, 'list_practices', { orgSlug: other.slug }))
+      expect(acted.body.result.isError).toBe(false)
+      const actedAudit = await AppDataSource.getRepository(AuditLog).findOne({
+        where: { action: 'assistant.mcp', actorUserId: userId },
+        order: { id: 'DESC' },
+      })
+      expect(actedAudit?.actorOrgId).toBe(other.id)
+      expect(actedAudit?.effectiveOrgId).toBe(other.id)
+      expect(actedAudit?.details).toMatchObject({
+        actingOrgSource: 'chosen',
+        mcpTool: 'list_practices',
+      })
+      const denied = await call(toolCall(42, 'list_practices', { orgSlug: unreachable.slug }))
+      expect(denied.body.result.isError).toBe(true)
+      expect(denied.body.result.structuredContent).toEqual(deniedBody)
+      const deniedAudit = await AppDataSource.getRepository(AuditLog).findOne({
+        where: { action: 'assistant.mcp', actorUserId: userId },
+        order: { id: 'DESC' },
+      })
+      expect(deniedAudit?.actorOrgId).toBe(home.id)
+      expect(deniedAudit?.details).toMatchObject({
+        actingOrgSource: 'default',
+        result: 'denied',
+        mcpTool: 'list_practices',
+      })
+      expect(JSON.stringify(deniedAudit?.details)).not.toContain(unreachable.slug)
+    })
+
     it('rejects an empty or repeated X-Org-Context and does not charge a per-user slot', async () => {
       const userKey = `asst:user:mcp:${userId}`
       const headerIp = '203.0.113.77'
@@ -1896,7 +1955,7 @@ describeDb('integration: assistant MCP over createApp', () => {
       expect(header.status).toBe(400)
       expect(header.body.error).toEqual({
         code: -32600,
-        message: 'X-Org-Context not supported on /mcp; use practiceSlug',
+        message: 'X-Org-Context not supported on /mcp; use orgSlug or practiceSlug',
       })
       expect(await limitHits(ipKey)).toBe(1)
       expect(await limitHits(userKey)).toBe(userBeforeHeader)
@@ -1931,7 +1990,7 @@ describeDb('integration: assistant MCP over createApp', () => {
       const badList = await call(toolCall(20, 'list_practices', { practiceSlug: member.slug }))
       expect(badList.body.result.isError).toBe(true)
       expect(badList.body.result.structuredContent.error).toBe(
-        'list_practices does not accept arguments',
+        'list_practices only accepts orgSlug',
       )
       expect(await limitHits(userKey)).toBe(1)
       expect(await audits.count({ where: { action: 'assistant.mcp', actorUserId: userId } })).toBe(

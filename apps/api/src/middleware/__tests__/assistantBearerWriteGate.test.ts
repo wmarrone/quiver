@@ -5,11 +5,14 @@ import { AssistantBearerAuthenticator, type BearerAuditEvent } from '../assistan
 
 vi.mock('../../services/users/UserOrgMembershipService', () => ({
   resolveHomeOrgForUser: vi.fn(async () => ({
-    orgId: 3,
-    orgSlug: 'practice',
-    orgType: 1,
-    isAdmin: false,
-    isProvider: false,
+    kind: 'ok' as const,
+    home: {
+      orgId: 3,
+      orgSlug: 'practice',
+      orgType: 1,
+      isAdmin: false,
+      isProvider: false,
+    },
   })),
 }))
 

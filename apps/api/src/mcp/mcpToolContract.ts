@@ -1,6 +1,6 @@
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { DataSource } from 'typeorm'
-import type { z } from 'zod'
+import type { z, ZodError } from 'zod'
 import type { AssistantLimiter } from '../services/assistant/assistantLimiter'
 import type { AssistantDeactivateTokenStore } from '../services/assistant/assistantDeactivateToken'
 import type { AssistantWriteIdempotencyStore } from '../services/assistant/assistantWriteIdempotency'
@@ -35,6 +35,23 @@ export type McpToolContext = {
   deactivateHourMax?: number
   writePerMinute?: number
   writePerDay?: number
+  /**
+   * Membership the router resolved for orgSlug. Null means orgSlug was omitted
+   * and composed calls use the default org. Required so a tool cannot forget it.
+   */
+  actingOrgId: number | null
+  /**
+   * Org id bound into idempotency and deactivation tokens.
+   * `actingOrgId` when the caller named an org, otherwise the default org id.
+   * Never null, so naming the default org replays against omitting it.
+   */
+  effectiveActingOrgId: number
+  /**
+   * `users.org_id` from the outer principal. `list_my_orgs` marks `isDefault`
+   * from this id. The composed principal's org is the acting org, which is
+   * the default only because this tool takes no orgSlug.
+   */
+  defaultOrgId?: number
 }
 
 /** Path after the method in an allowlisted route, such as `GET /api/org-profile`. */
@@ -53,15 +70,22 @@ export const INTERNAL_TOOL_BODY = {
   status: 500,
 } as const
 
+export type ActingOrgSource = 'default' | 'chosen'
+
 /** Optional audit details. `recordToolAudit` copies only allowlisted keys. */
 export type McpAuditDetails = {
   iwmsResource?: string
+  actingOrgSource?: ActingOrgSource
 }
 
 export function mcpAuditDetailFields(audit: McpAuditDetails | undefined): Record<string, string> {
+  const fields: Record<string, string> = {}
   const resource = audit?.iwmsResource
-  if (typeof resource !== 'string' || resource.length === 0) return {}
-  return { iwmsResource: resource }
+  if (typeof resource === 'string' && resource.length > 0) fields.iwmsResource = resource
+  if (audit?.actingOrgSource === 'default' || audit?.actingOrgSource === 'chosen') {
+    fields.actingOrgSource = audit.actingOrgSource
+  }
+  return fields
 }
 
 export type McpToolOutcome =
@@ -82,6 +106,8 @@ export type McpTool = {
   /** Shown when `execute` throws. Not an audit row. */
   failureMessage: string
   inputSchema: z.ZodType
+  /** Router rejection for a failed schema. The tool does not run. */
+  invalidArguments?: (error: ZodError, input: unknown) => string
   execute: (ctx: McpToolContext) => Promise<McpToolOutcome>
   /** `self`: the tool writes its own `assistant.mcp` rows and `recordToolAudit` skips it. */
   audit?: 'self'

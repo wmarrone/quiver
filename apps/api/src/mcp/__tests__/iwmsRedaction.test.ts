@@ -114,6 +114,8 @@ function ctx(partial: Partial<McpToolContext> & Pick<McpToolContext, 'handle'>):
     authorization: 'Bearer tok',
     remoteAddress: '203.0.113.10',
     input: {},
+    actingOrgId: null,
+    effectiveActingOrgId: 3,
     ...partial,
   }
 }
@@ -355,6 +357,7 @@ function mcpApp(
         authenticate: async (req: Request, _res: Response, next: NextFunction) => {
           req.principal = {
             homeUserId: 7,
+            homeOrgId: 1,
             actingAsUserId: null,
             authn: {
               method: 'assistant_bearer',
@@ -889,8 +892,14 @@ describe('write redaction', () => {
       isError: true,
     })
     const data = { name: 'North' }
-    expect(hashIdempotencyData(data)).toBe(hashIdempotencyData({ name: 'North' }))
-    expect(hashIdempotencyData(data)).not.toBe(hashIdempotencyData(fixtures.location_tag))
+    const binding = { actingOrgId: 3, userId: 7, grantId: 1, resource: 'location_tag' }
+    expect(hashIdempotencyData(data, binding)).toBe(hashIdempotencyData({ name: 'North' }, binding))
+    expect(hashIdempotencyData(data, binding)).not.toBe(
+      hashIdempotencyData(fixtures.location_tag, binding),
+    )
+    expect(hashIdempotencyData(data, binding)).not.toBe(
+      hashIdempotencyData(data, { ...binding, actingOrgId: 4 }),
+    )
   })
 
   it('keeps fixed write errors and drops injected detail', async () => {

@@ -249,8 +249,10 @@ export default function AssistantSettingsRoute() {
       <div className="space-y-1">
         <Heading />
         <p className="text-muted-foreground text-sm">
-          Let an AI assistant read your practice profile, locations, and operating units. It cannot
-          read patient information. You connect from the assistant, not from this page.
+          Let an AI assistant read your practice profile, locations, and operating units, plus
+          financial and operational KPI totals and metric definitions, in any organization you
+          belong to. It cannot read patient information. You connect from the assistant, not from
+          this page.
         </p>
       </div>
 

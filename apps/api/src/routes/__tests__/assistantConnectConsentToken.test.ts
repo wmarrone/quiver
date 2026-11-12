@@ -1081,7 +1081,7 @@ describe('assistant connect, consent, and token routes', () => {
 
     const offered = await consentHtml({ requestedWrite: true, tokenWrite: true, writeOn: true })
     expect(offered).toContain(
-      'is asking to read practice, location, and operating-unit data, and to make changes, as you.',
+      'is asking to read practice, location, and operating-unit data, financial and operational KPI totals, and metric definitions, and to make changes, as you, in any organization you belong to.',
     )
     expect(offered).toContain('<input type="checkbox" name="write" value="1">')
     expect(offered).not.toMatch(/name="write"[^>]*checked/)
@@ -1094,7 +1094,7 @@ describe('assistant connect, consent, and token routes', () => {
     expect(switchedOff).not.toContain('name="write"')
     expect(switchedOff).not.toContain('Let the assistant make changes')
     expect(switchedOff).toContain(
-      'is asking to read practice, location, and operating-unit data as you.',
+      'is asking to read practice, location, and operating-unit data, financial and operational KPI totals, and metric definitions as you, in any organization you belong to.',
     )
 
     const notRequested = await consentHtml({
@@ -1105,7 +1105,7 @@ describe('assistant connect, consent, and token routes', () => {
     expect(notRequested).not.toContain('name="write"')
     expect(notRequested).not.toContain('Let the assistant make changes')
     expect(notRequested).toContain(
-      'is asking to read practice, location, and operating-unit data as you.',
+      'is asking to read practice, location, and operating-unit data, financial and operational KPI totals, and metric definitions as you, in any organization you belong to.',
     )
   })
 })

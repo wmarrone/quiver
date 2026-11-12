@@ -222,6 +222,7 @@ describe('POST /mcp audit', () => {
           authenticate: async (req: Request, _res: Response, next: NextFunction) => {
             req.principal = {
               homeUserId: 7,
+              homeOrgId: 1,
               actingAsUserId: null,
               authn: {
                 method: 'assistant_bearer',
@@ -284,6 +285,7 @@ describe('POST /mcp audit', () => {
       } as never
       req.principal = {
         homeUserId: 7,
+        homeOrgId: 1,
         effectiveOrgId: 1,
         effectiveOrgSlug: 'home',
         authn: {
@@ -343,6 +345,7 @@ describe('POST /mcp audit', () => {
       } as never
       req.principal = {
         homeUserId: 7,
+        homeOrgId: 1,
         effectiveOrgId: 1,
         effectiveOrgSlug: 'home',
         authn: {
@@ -400,6 +403,7 @@ describe('POST /mcp audit', () => {
           grantSlug: 'grantslug',
           mcpTool: 'list_practices',
           effectiveOrgSlug: 'home',
+          actingOrgSource: 'default',
           result: 'error',
         },
       },
@@ -418,6 +422,7 @@ describe('POST /mcp audit', () => {
       } as never
       req.principal = {
         homeUserId: 7,
+        homeOrgId: 1,
         effectiveOrgId: 1,
         effectiveOrgSlug: 'home',
         authn: {
@@ -475,6 +480,7 @@ describe('POST /mcp audit', () => {
           grantSlug: 'grantslug',
           mcpTool: 'list_definitions',
           effectiveOrgSlug: 'home',
+          actingOrgSource: 'default',
           result: 'error',
         },
       },
@@ -524,6 +530,7 @@ describe('POST /mcp audit', () => {
     }
     req.principal = {
       homeUserId: 7,
+      homeOrgId: 1,
       actingAsUserId: null,
       effectiveOrgSlug: 'home',
       authn: {
@@ -621,6 +628,7 @@ describe('POST /mcp audit', () => {
       .send({ jsonrpc: '2.0', id: 7, method: 'tools/list' })
     expect(listed.status).toBe(200)
     expect(listed.body.result.tools.map((tool: { name: string }) => tool.name)).toEqual([
+      'list_my_orgs',
       'get_practice',
       'list_practices',
       'list_definitions',
@@ -629,13 +637,20 @@ describe('POST /mcp audit', () => {
       'get_iwms_record',
       'preview_iwms_deactivation',
     ])
-    const practiceTool = listed.body.result.tools[0] as {
+    const practiceTool = listed.body.result.tools.find(
+      (tool: { name: string }) => tool.name === 'get_practice',
+    ) as {
       description: string
-      inputSchema: { properties?: { practiceSlug?: unknown } }
+      inputSchema: { properties?: { practiceSlug?: unknown; orgSlug?: unknown } }
     }
     expect(practiceTool.description).toContain('networks and stakeholders')
     expect(practiceTool.inputSchema.properties?.practiceSlug).toEqual(expect.any(Object))
-    expect(listed.body.result.tools[1].inputSchema.properties?.practiceSlug).toBeUndefined()
+    expect(practiceTool.inputSchema.properties?.orgSlug).toEqual(expect.any(Object))
+    const practices = listed.body.result.tools.find(
+      (tool: { name: string }) => tool.name === 'list_practices',
+    ) as { inputSchema: { properties?: { practiceSlug?: unknown; orgSlug?: unknown } } }
+    expect(practices.inputSchema.properties?.practiceSlug).toBeUndefined()
+    expect(practices.inputSchema.properties?.orgSlug).toEqual(expect.any(Object))
   })
 
   it('supports a batch and answers GET with 405', async () => {
@@ -650,7 +665,7 @@ describe('POST /mcp audit', () => {
       ])
     expect(batch.status).toBe(200)
     expect(batch.body).toHaveLength(2)
-    expect(batch.body[0].result.tools[0].name).toBe('get_practice')
+    expect(batch.body[0].result.tools[0].name).toBe('list_my_orgs')
     expect(batch.body[1].error.code).toBe(-32600)
     const onlyNote = await request(app)
       .post('/mcp')
@@ -917,7 +932,7 @@ describe('POST /mcp audit', () => {
       id: null,
       error: {
         code: -32600,
-        message: 'X-Org-Context not supported on /mcp; use practiceSlug',
+        message: 'X-Org-Context not supported on /mcp; use orgSlug or practiceSlug',
       },
     })
     expect(buckets).toEqual([])
@@ -956,8 +971,6 @@ describe('POST /mcp audit', () => {
       })
     expect(list.status).toBe(200)
     expect(list.body.result.isError).toBe(true)
-    expect(list.body.result.structuredContent.error).toBe(
-      'list_practices does not accept arguments',
-    )
+    expect(list.body.result.structuredContent.error).toBe('list_practices only accepts orgSlug')
   })
 })

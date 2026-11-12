@@ -45,14 +45,15 @@ export async function buildSessionResponseForRequest(
   const aid = sessionActingAs(req)
   // While impersonating, session.activeOrgId is the target's hat — resolve the actor
   // against their default org so home* stays the operator platform identity.
-  const actorHome = await resolveHomeOrgForUser(
+  const actorResolved = await resolveHomeOrgForUser(
     dataSource,
     actorRow,
     aid != null ? undefined : sessionActiveOrgId(req),
   )
-  if (actorHome == null) {
+  if (actorResolved.kind !== 'ok') {
     return null
   }
+  const actorHome = actorResolved.home
 
   const actorIsPlatformAdmin =
     actorHome.isAdmin === true && actorHome.orgType === PLATFORM_ORG_TYPE_CODE
@@ -73,8 +74,13 @@ export async function buildSessionResponseForRequest(
       target.org.deactivatedAt == null &&
       !(target.org.type === PLATFORM_ORG_TYPE_CODE && target.isAdmin)
     ) {
-      const targetHome = await resolveHomeOrgForUser(dataSource, target, sessionActiveOrgId(req))
-      if (targetHome != null) {
+      const targetResolved = await resolveHomeOrgForUser(
+        dataSource,
+        target,
+        sessionActiveOrgId(req),
+      )
+      if (targetResolved.kind === 'ok') {
+        const targetHome = targetResolved.home
         effective = target
         effectiveHome = targetHome
         impersonation = {

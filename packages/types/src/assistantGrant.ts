@@ -70,19 +70,27 @@ const practiceSlugField = z
   .regex(/^[a-z0-9]+$/i, 'slug must be 1–24 alphanumeric characters')
   .toLowerCase()
 
+/** Acting organization. Same slug rule as `practiceSlug`. Omitted means the default org. */
+export const orgSlugField = practiceSlugField
+
 /**
  * `get_practice` arguments. Anything else is rejected before composition.
  */
 export const getPracticeInputSchema = z
   .object({
     practiceSlug: practiceSlugField.optional(),
+    orgSlug: orgSlugField.optional(),
   })
   .strict()
 
 export type GetPracticeInput = z.infer<typeof getPracticeInputSchema>
 
-/** `list_practices` takes no arguments. A `practiceSlug` is rejected. */
-export const listPracticesInputSchema = z.object({}).strict()
+/** `list_practices` takes an optional acting org. A `practiceSlug` is rejected. */
+export const listPracticesInputSchema = z
+  .object({
+    orgSlug: orgSlugField.optional(),
+  })
+  .strict()
 
 export type ListPracticesInput = z.infer<typeof listPracticesInputSchema>
 
@@ -109,6 +117,7 @@ export const listDefinitionsInputSchema = z
     kind: z.enum(DEFINITION_KINDS).optional(),
     surface: z.enum(DEFINITION_SURFACES).optional(),
     query: z.string().trim().min(1).max(80).optional(),
+    orgSlug: orgSlugField.optional(),
   })
   .strict()
 
@@ -121,6 +130,7 @@ export const getDefinitionInputSchema = z
       .string()
       .max(80)
       .regex(/^[a-z]+\.[a-z0-9-]+$/),
+    orgSlug: orgSlugField.optional(),
   })
   .strict()
 
@@ -195,6 +205,7 @@ const IWMS_FILTER_KEYS = [
 export const listIwmsRecordsInputSchema = z
   .object({
     resource: z.enum(IWMS_LIST_RESOURCES),
+    orgSlug: orgSlugField.optional(),
     includeDeactivated: z.boolean().optional(),
     type: z.enum(LOCATION_TYPES).optional(),
     category: z.enum(equipmentCategoryKeys).optional(),
@@ -224,6 +235,7 @@ export const getIwmsRecordInputSchema = z
     resource: z.enum(IWMS_GET_RESOURCES),
     slug: practiceSlugField,
     includeDeactivated: z.boolean().optional(),
+    orgSlug: orgSlugField.optional(),
   })
   .strict()
 

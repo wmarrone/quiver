@@ -21,23 +21,29 @@ vi.mock('../../services/users/UserOrgMembershipService', async (importOriginal) 
     resolveHomeOrgForUser: async (_ds: unknown, user: User, activeOrgId: number | undefined) => {
       const o = user.org
       if (o == null || o.deactivatedAt != null) {
-        return null
+        return { kind: 'no_principal' as const }
       }
       if (activeOrgId != null && activeOrgId === 999) {
         return {
-          orgId: 999,
-          orgSlug: 'other',
-          orgType: 2,
-          isAdmin: false,
-          isProvider: true,
+          kind: 'ok' as const,
+          home: {
+            orgId: 999,
+            orgSlug: 'other',
+            orgType: 2,
+            isAdmin: false,
+            isProvider: true,
+          },
         }
       }
       return {
-        orgId: o.id,
-        orgSlug: o.slug,
-        orgType: o.type,
-        isAdmin: user.isAdmin,
-        isProvider: user.isProvider,
+        kind: 'ok' as const,
+        home: {
+          orgId: o.id,
+          orgSlug: o.slug,
+          orgType: o.type,
+          isAdmin: user.isAdmin,
+          isProvider: user.isProvider,
+        },
       }
     },
   }
@@ -165,7 +171,7 @@ function makeDataSource(opts: {
               typeof where.id === 'object' &&
               'value' in where.id &&
               Array.isArray((where.id as { value: unknown }).value)
-                ? ((where.id as { value: number[] }).value)
+                ? (where.id as { value: number[] }).value
                 : []
             return units.filter(
               (u) =>
@@ -188,7 +194,7 @@ function makeDataSource(opts: {
               typeof where.operatingUnitId === 'object' &&
               'value' in where.operatingUnitId &&
               Array.isArray((where.operatingUnitId as { value: unknown }).value)
-                ? ((where.operatingUnitId as { value: number[] }).value)
+                ? (where.operatingUnitId as { value: number[] }).value
                 : typeof where.operatingUnitId === 'number'
                   ? [where.operatingUnitId]
                   : null
@@ -197,7 +203,7 @@ function makeDataSource(opts: {
               typeof where.id === 'object' &&
               'value' in where.id &&
               Array.isArray((where.id as { value: unknown }).value)
-                ? ((where.id as { value: number[] }).value)
+                ? (where.id as { value: number[] }).value
                 : typeof where.id === 'number'
                   ? [where.id]
                   : null

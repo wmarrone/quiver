@@ -19,6 +19,7 @@ function jsonSchema(toolName: string): Record<string, unknown> {
 describe('MCP tool input schemas', () => {
   it('advertises a root object and no root combinator for every tool', () => {
     expect(MCP_TOOLS.map((tool) => tool.name)).toEqual([
+      'list_my_orgs',
       'get_practice',
       'list_practices',
       'list_definitions',
@@ -127,6 +128,10 @@ describe('MCP tool input schemas', () => {
     expect(updateProps.practiceSlug).toBeUndefined()
     expect(create.required).toEqual(['resource', 'data'])
     expect(update.required).toEqual(['resource', 'data'])
+    expect(createProps.orgSlug).toEqual(expect.any(Object))
+    expect(updateProps.orgSlug).toEqual(expect.any(Object))
+    expect(create.required).not.toContain('orgSlug')
+    expect(jsonSchema('list_my_orgs').properties).toEqual({})
     expect(update.required).not.toContain('slug')
     for (const name of ['create_iwms_record', 'update_iwms_record']) {
       const tool = MCP_TOOLS.find((entry) => entry.name === name)
@@ -142,5 +147,8 @@ describe('MCP tool input schemas', () => {
     expect(mcpAuditDetailFields({})).toEqual({})
     expect(mcpAuditDetailFields({ iwmsResource: '' })).toEqual({})
     expect(mcpAuditDetailFields({ iwmsResource: 'contact' })).toEqual({ iwmsResource: 'contact' })
+    expect(mcpAuditDetailFields({ actingOrgSource: 'chosen' })).toEqual({
+      actingOrgSource: 'chosen',
+    })
   })
 })

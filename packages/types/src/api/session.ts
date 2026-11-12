@@ -75,3 +75,6 @@ export type SessionResponse = {
   principal: SessionPrincipal
   impersonation: SessionImpersonation | null
 }
+
+/** The signed-in user's chosen organization is no longer a live membership. */
+export const ACTIVE_ORG_UNAVAILABLE = '/problems/active-org-unavailable' as const
