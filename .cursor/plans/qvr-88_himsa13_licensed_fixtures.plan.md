@@ -1,12 +1,12 @@
 ---
 name: QVR-88 HIMSA fixtures
-overview: Build plan for the licensed HIMSA 1.3 sample pack in the audiogram parser fixtures. The pack is on QVR-88 at 8181cc6d, which already contains QVR-108 through fb3e7617. Stage 1 pins All_Records.nhax by path and SHA-256 and keeps the 5,242,880 cap. It also replaces the 33 Office files from the HIMSA zip, updates their manifest hashes, and Blackhat scans that tree. The fixture PR is cut fresh from master, and its history holds only the final scanned set. Stage 2 follows that pull request and the base-PR gate.
+overview: Build plan for the licensed HIMSA 1.3 sample pack. The fixture pull request merges only after PR 109 is on master. Stage 2 waits on that fixture pull request and the plan-only pull request. The All_Records pin and the Office-file swap are relayed by Thomas (7ccbe4a5), not rulings, and stay questions for Mark.
 isProject: false
 ---
 
 # QVR-88: licensed HIMSA 1.3 fixtures
 
-Two commits. QVR-108 code is cited at `fb3e7617`. The pack commit is `8181cc6d`. GitHub `master` was `c08380e0` when this plan was first written, and that commit has no `gitleaks` job. `QVR-88` at `8181cc6d` contains QVR-108's commits and the pack. Records are cited by id. Fields are cited by name. Counts, kinds, sizes, and paths are in this plan. Pack values are not.
+QVR-108 code is cited at `fb3e7617`. The pack commit is `8181cc6d`. GitHub `master` is `c08380e0`. That commit has no ingest-guard, no allowlist, no `.gitleaks.toml`, and no `gitleaks` job. `QVR-88` at `8181cc6d` contains QVR-108's commits and the pack. Records are cited by id. Fields are cited by name. Counts, kinds, sizes, and paths are in this plan. Pack values are not.
 
 ## Gates
 
@@ -14,88 +14,233 @@ Two commits. QVR-108 code is cited at `fb3e7617`. The pack commit is `8181cc6d`.
 flowchart TD
   branchNow["QVR-88 at 8181cc6d"]
   scan["Decoded re-scan of 8181cc6d"]
-  office["Re-extract 33 Office files from the zip"]
+  office["Pack bytes match the zip"]
   rescan["Fresh decoded re-scan of the final set"]
-  qvr108["QVR-108 merges to master"]
-  planPr["Plan-only PR cut from master"]
+  qvr108["PR 109 on master"]
+  planPr["Plan-only PR on master"]
   fixture["Stage 1 fixture PR, final set only"]
   markMerge["Mark merge and AC6 date"]
-  basePrs["Base-PR gate: PRs 42, 43, 44"]
-  stage2["Stage 2 implementation cut from master"]
+  stage2["Stage 2 on master"]
   branchNow --> scan
   scan --> office
   office --> rescan
   rescan --> fixture
   qvr108 --> fixture
-  planPr --> stage2
   fixture --> markMerge
   markMerge --> stage2
-  basePrs --> stage2
+  planPr --> stage2
   classDef done fill:#2e7d32,stroke:#1b5e20,color:#ffffff
   classDef progress fill:#f9a825,stroke:#f57f17,color:#1a1a1a
   classDef todo fill:#ef6c00,stroke:#e65100,color:#ffffff
-  class branchNow,scan,qvr108 done
-  class basePrs progress
+  class branchNow,scan done
+  class qvr108 progress
   class office,rescan,planPr,fixture,markMerge,stage2 todo
 ```
 
-Green is done. Yellow is in progress. Orange has not started. The decoded re-scan of `8181cc6d` is already done. QVR-108 is green because this branch already contains its commits through `fb3e7617`. Pull request 109 merging that work to master is not a blocker for this branch. Stage 1 replaces the 33 Office files from the original zip, updates their manifest hashes, and Blackhat scans that tree. Those two boxes stay orange until that extract and that scan exist. The fixture pull request is a new branch, cut fresh from master, and its history contains only the final scanned set. A green `gitleaks` run is not that scan. `gitleaks dir` does not decode `.nhax` or `.bin` (`ci-pr.yml:61` @ `fb3e7617`). Any change to a pack file under `licensed/` needs a new decoded re-scan. Stage 2 also waits on the base-PR gate below.
+Green is done. Yellow is in progress. Orange has not started. The decoded re-scan of `8181cc6d` is done. PR 109 is open and is not on master, so that box stays yellow until `c08380e0`'s successor contains QVR-108 Part 1. The fixture pull request merges only after that. Stage 2 waits on the fixture pull request on master and the plan-only pull request. There is no base-PR gate. A green `gitleaks` run is not a decoded scan. `gitleaks dir` does not decode `.nhax` or `.bin` (`ci-pr.yml:61` @ `fb3e7617`). Any change to a pack file under `licensed/` needs a new decoded re-scan. Stage 1 stays blocked until Mark answers the two questions below in his own words.
 
 ## How the pull requests are cut
 
 Each of these is cut from master. The current `QVR-88` branch is not any of them. It carries QVR-108's commits through `fb3e7617` and the pack at `8181cc6d`.
 
-- Plan-only pull request. Cut from master. It contains this plan file. It does not contain QVR-108's commits and it does not contain the pack.
-- Stage 1 fixture pull request. Cut fresh from master. This branch already carries QVR-108 through `fb3e7617`, so pull request 109 merging to master is not a blocker (AC10). `8181cc6d` is not an ancestor. The history contains only the final scanned set: the licensed tree, the manifest hashes, the allowlist entry, the path-and-SHA-256 pin, the CODEOWNERS line, the two-way hash test, and the AC4 CODEOWNERS test. Ingest-guard walks every commit in the pull-request range (`ingest-guard.sh:526-529` @ `fb3e7617` calls `scan_commit` at `:491-524`). A commit that adds `All_Records.nhax` before the pin still fails, and a later commit does not clear it (`ingest-guard.sh:8` @ `fb3e7617`). A green CI run is not a decoded scan. `gitleaks dir` does not decode `.nhax` or `.bin`. Any change to a pack file under `licensed/` after the scan requires a new decoded Blackhat re-scan before merge.
-- Stage 2 implementation pull request. Cut from master after the fixture pull request is on master, and after the base-PR gate is settled. Bob and Blackhat review, a human merges.
+- Plan-only pull request. Cut from master. It contains this plan file. It does not contain QVR-108's commits and it does not contain the pack. Stage 2 waits on this pull request being on master.
+- Stage 1 fixture pull request. Cut fresh from master after PR 109 is on master, so the base has ingest-guard, the allowlist, `.gitleaks.toml`, and the `gitleaks` job (AC10). `8181cc6d` is not an ancestor. The history contains only the final scanned set: the licensed tree, the manifest hashes, the allowlist entry, the CODEOWNERS line, the two-way hash test, and the AC4 CODEOWNERS test. The path-and-SHA-256 pin is guard code and is already on master before this pull request opens, if Mark chooses that answer. Ingest-guard walks every commit in the pull-request range (`ingest-guard.sh:526-529` @ `fb3e7617` calls `scan_commit` at `:491-524`). A commit that adds `All_Records.nhax` before the pin still fails, and a later commit does not clear it (`ingest-guard.sh:8` @ `fb3e7617`). A green CI run is not a decoded scan. Any change to a pack file under `licensed/` after the scan requires a new decoded Blackhat re-scan before merge.
+- Stage 2 implementation pull request. Cut from master after the fixture pull request is on master and the plan-only pull request is on master. Bob and Blackhat review, a human merges.
 
 ## What this card does not change
 
-Leave these as QVR-108 left them, except the Stage 1 edits this plan names: the allowlist entry, the one CODEOWNERS line, and a path-and-SHA-256 pin for `All_Records.nhax` in the allowlist or the guard. `MAX_BYTES` stays 5,242,880. The cap is not raised for the repo. Blackhat reviews that diff.
+Leave `ci-pr.yml` and `.gitleaks.toml` as QVR-108 wrote them. They reach master with PR 109. The fixture pull request does not edit them.
 
-- [`.github/workflows/ci-pr.yml`](.github/workflows/ci-pr.yml). The `gitleaks` job already has `contents: read` (`ci-pr.yml:36-37` @ `fb3e7617`), `fetch-depth: 0` (`ci-pr.yml:41`), `gitleaks git` (`ci-pr.yml:59`), and `gitleaks dir` over `apps/api/src/cdr/adapters/suno/__tests__/himsa13` (`ci-pr.yml:61`). A green run of that job is not a decoded scan. `gitleaks dir` reads the stored files. It does not decode `.nhax` or `.bin`. Any change to a pack file under `licensed/` needs a decoded Blackhat re-scan. `README.md` and `.gitattributes` are non-pack files, so the AC5 licence citation leaves the decoded scan of the pack blobs standing.
-- [`.gitleaks.toml`](.gitleaks.toml) has no path exclusion (`gitleaks.toml:4-6` @ `fb3e7617`).
-- [`.github/scripts/ingest-guard.test.sh`](.github/scripts/ingest-guard.test.sh) stays as QVR-108 wrote it. The pin does not change `ac8-max-over` (`ingest-guard.test.sh:43` and `:532-539` @ `fb3e7617`), which still fails an ordinary entry whose `max_bytes` is 5,242,881. The AC4 test is a separate unit test, on the pattern of [`determination.test.ts:90-93`](infra/ops/sanitize/src/determination.test.ts) @ `fb3e7617`.
-- [`.github/CODEOWNERS`](.github/CODEOWNERS) beyond the one `himsa13/licensed/` line. The catch-all stays (`CODEOWNERS:4` @ `fb3e7617`, and still `CODEOWNERS:4` @ `8181cc6d`). The unowned `/.github/` block stays.
+The guard pin is a change to `ingest-guard.sh` and `ingest-guard.test.sh`. It has one home, the guard script. It hashes blob bytes with SHA-256. It lands on master before the fixture pull request. It is subject to Mark's question (1). Blackhat reviews that diff. `MAX_BYTES` stays 5,242,880. The cap is not raised for the repo.
+
+- [`.github/workflows/ci-pr.yml`](.github/workflows/ci-pr.yml). The `gitleaks` job on `fb3e7617` has `contents: read` (`ci-pr.yml:36-37`), `fetch-depth: 0` (`ci-pr.yml:41`), `gitleaks git` (`ci-pr.yml:59`), and `gitleaks dir` over `apps/api/src/cdr/adapters/suno/__tests__/himsa13` (`ci-pr.yml:61`). Master `c08380e0` does not have that job. A green run is not a decoded scan. `gitleaks dir` reads stored files. It does not decode `.nhax` or `.bin`. Any change to a pack file under `licensed/` needs a decoded Blackhat re-scan. `README.md` and `.gitattributes` are non-pack files, so the AC5 licence citation leaves the decoded scan of the pack blobs standing.
+- [`.gitleaks.toml`](.gitleaks.toml) has no path exclusion (`gitleaks.toml:4-6` @ `fb3e7617`). Master `c08380e0` does not have this file.
+- [`.github/scripts/ingest-guard.test.sh`](.github/scripts/ingest-guard.test.sh). The pin adds four cases, and `ac8-max-over` stays (`ingest-guard.test.sh:43` and `:532-539` @ `fb3e7617`). The AC4 test is a separate unit test, on the pattern of [`determination.test.ts:90-93`](infra/ops/sanitize/src/determination.test.ts) @ `fb3e7617`.
+- [`.github/CODEOWNERS`](.github/CODEOWNERS) beyond the one `himsa13/licensed/` line. The catch-all stays (`CODEOWNERS:4` @ `fb3e7617`, and still `CODEOWNERS:4` @ `8181cc6d`). Mark, 2026-11-11 1:05 PM CT, keeps `* @mark-arrowaud`. The dedicated line and its exact-line test are still required. The unowned `/.github/` block stays.
 
 ## Stage 1, fixture PR
 
-Thomas assembles this by hand. It is not builder work. A human merges it. The byte source is the HIMSA zip in "Original archive" below. `8181cc6d` is the tree on this branch, copied from the synced handoff folder. Mark, 2026-11-10 3:58 PM CT, and again in the office on 2026-11-12: the pack goes in unmodified, nothing is stripped, the `.nhax` files stay, and that includes `All_Records.nhax` at 10,061,887 bytes. The synthetic records stay in `records/`. No folder holds both kinds. The two-way hash test and the AC4 CODEOWNERS test land in this pull request, with the files. Bob and Blackhat both flagged that gap, and both tests stay in Stage 1.
+Thomas assembles this by hand. It is not builder work. A human merges it. It opens only after PR 109 is on master. The byte source is the HIMSA zip in "Original archive" below. `8181cc6d` is the tree on this branch, copied from the synced handoff folder. Mark, 2026-11-10 3:58 PM CT: the pack goes in unmodified, nothing is stripped, and the `.nhax` files stay, including `All_Records.nhax` at 10,061,887 bytes. How that file passes the guard, and what happens to the 33 Office files, are relayed by Thomas (7ccbe4a5), not a ruling. The synthetic records stay in `records/`. No folder holds both kinds. The two-way hash test and the AC4 CODEOWNERS test land in this pull request, with the files.
 
 ### Layout
 
-- Synthetic files stay at `apps/api/src/cdr/adapters/suno/__tests__/himsa13/records/`. At `fb3e7617` that folder is 31 `.xml` and 29 `.bin`, 60 files, and it has no README.
-- Licensed files are at `apps/api/src/cdr/adapters/suno/__tests__/himsa13/licensed/` on `8181cc6d`. The pack files there are 31 `.xml`, 29 `.bin`, 32 `.nhax`, 1 `.nha`, 32 `.docx`, 1 `.doc`, and 2 `.txt` (128 files). The `.bin` files and the 2 `.txt` files are under `licensed/Binary actions/`. The `.xml` files are in `licensed/` itself.
+- Synthetic files stay at `apps/api/src/cdr/adapters/suno/__tests__/himsa13/records/`. At `fb3e7617` that folder is 31 `.xml` and 29 `.bin`, 60 files, and it has no README. The synthetic files for HIMSA01–HIMSA04 stay in that folder with no manifest row.
+- Licensed files are at `apps/api/src/cdr/adapters/suno/__tests__/himsa13/licensed/` on `8181cc6d`. The pack files there are 31 `.xml`, 29 `.bin`, 32 `.nhax`, 1 `.nha`, 32 `.docx`, 1 `.doc`, and 2 `.txt` (128 files). The `.bin` files and the 2 `.txt` files are under `licensed/Binary actions/`.
 - Two non-pack files sit beside them: `licensed/README.md` and `licensed/.gitattributes`.
 
 ### What a licensed record is
 
-One record is one id. Its parsed files are its `.xml` and, when the pack has one, its `.bin`. The `.nhax`, `.nha`, `.docx`, `.doc`, and `.txt` files are carried in the folder and are not parsed.
+One record is one id. Its parsed files are its `.xml` and, when the table gives it one, its `.bin`. `audiogramFromBin` is true only for `Binary actions/1_500_OtometricsMeasure6.4.0.bin` and `Binary actions/1_500_Unity6.4.0.bin`. Measure and OtometricsMeasure share the first of those. The row lists that path once, and the id cell names HIMSA01 and HIMSA02. Measure's `binFile` is that shared path. HIMSA04's `binFile` is null. `.nhax`, `.docx`, and `.txt` companions are carried and not parsed. Pack-level files are `All_Records.nhax`, `Template.docx`, `Audiogram Data Standard Support Matrix.doc`, and `AudiologyEdgeNoah1.0.0.nha`.
 
-The 31 `.xml` files are the 31 licensed records. The 29 `.bin` files pair with 29 of those records, and both paths are written on the manifest row. The bins live under `Binary actions/` and their names are not `${id}.bin`. Two records have an `.xml` and no `.bin`: `Measure6.4.0.xml` and `INNOFORCEENTstatistics6.0.1934.xml`. Their companions under `Binary actions/` are `Measure6.4.0.txt` and `ENTStatistics6.0.txt`. Those `.txt` files are carried, and `binFile` for those two ids is null.
+Stage 2 copies the paths below as literals. It does not derive a path from an id or from a file stem. Several bin paths differ from their XML stem. The table is the pairing.
 
-`All_Records.nhax` is the extra `.nhax` (32 `.nhax` files, 31 records). `Template.docx` is the extra `.docx` (32 `.docx` files, 31 records). The `.doc`, the `.nha`, and every descriptive `.docx` are carried. A record's descriptive `.docx` is a source the value checks may cite. It is not parser input.
+| path | kind | role | record | id | audiogramFromBin |
+| --- | --- | --- | --- | --- | --- |
+| ACAM5_5.22.23.nhax | nhax | carried-companion | ACAM5_5.22.23_01 | HIMSA32 | — |
+| ACAM5_5.22.23_01.xml | xml | parsed-xml | ACAM5_5.22.23_01 | HIMSA32 | — |
+| ACAM5_5_5.22.23.docx | docx | carried-companion | ACAM5_5.22.23_01 | HIMSA32 | — |
+| Binary actions/1_200_ACAM5v5.22.23.bin | bin | parsed-bin | ACAM5_5.22.23_01 | HIMSA32 | — |
+| Affinity Suite 2.21 TestRecord.docx | docx | carried-companion | Affinity Suite 2.21.0 | HIMSA33 | — |
+| Affinity Suite 2.21.0.nhax | nhax | carried-companion | Affinity Suite 2.21.0 | HIMSA33 | — |
+| Affinity Suite 2.21.0.xml | xml | parsed-xml | Affinity Suite 2.21.0 | HIMSA33 | — |
+| Binary actions/1_502_Affinity Suite2.21.0.bin | bin | parsed-bin | Affinity Suite 2.21.0 | HIMSA33 | — |
+| AudiologyEdge1.0.0.docx | docx | carried-companion | AudiologyEdge1.0.0 | HIMSA34 | — |
+| AudiologyEdge1.0.0.nhax | nhax | carried-companion | AudiologyEdge1.0.0 | HIMSA34 | — |
+| AudiologyEdge1.0.0.xml | xml | parsed-xml | AudiologyEdge1.0.0 | HIMSA34 | — |
+| Binary actions/1_500_FuelMedicalAudioEdge1.0.0.bin | bin | parsed-bin | AudiologyEdge1.0.0 | HIMSA34 | — |
+| AudioscanNoahModule26.1.1.docx | docx | carried-companion | AudioscanNoahModule26.1.1_01 | HIMSA35 | — |
+| AudioscanNoahModule26.1.1.nhax | nhax | carried-companion | AudioscanNoahModule26.1.1_01 | HIMSA35 | — |
+| AudioscanNoahModule26.1.1_01.xml | xml | parsed-xml | AudioscanNoahModule26.1.1_01 | HIMSA35 | — |
+| Binary actions/1_502_AudioscanNoahModule26.1.1.bin | bin | parsed-bin | AudioscanNoahModule26.1.1_01 | HIMSA35 | — |
+| Avant Audiometer 3.2.docx | docx | carried-companion | Avant Audiometer 3.2 | HIMSA36 | — |
+| Avant Audiometer 3.2.nhax | nhax | carried-companion | Avant Audiometer 3.2 | HIMSA36 | — |
+| Avant Audiometer 3.2.xml | xml | parsed-xml | Avant Audiometer 3.2 | HIMSA36 | — |
+| Binary actions/1_200_AvantAUD3.2.bin | bin | parsed-bin | Avant Audiometer 3.2 | HIMSA36 | — |
+| Baha Fitting Software 6.0.6 AUD.nhax | nhax | carried-companion | Baha Fitting Software 6.0.6 AUD | HIMSA37 | — |
+| Baha Fitting Software 6.0.6 AUD.xml | xml | parsed-xml | Baha Fitting Software 6.0.6 AUD | HIMSA37 | — |
+| Baha Fitting Software 6.0.6.docx | docx | carried-companion | Baha Fitting Software 6.0.6 AUD | HIMSA37 | — |
+| Binary actions/1_200_CochlearBFS6.bin | bin | parsed-bin | Baha Fitting Software 6.0.6 AUD | HIMSA37 | — |
+| Binary actions/1_502_Callisto Suite1.20.0.bin | bin | parsed-bin | Callisto Suite 1.20.0 | HIMSA38 | — |
+| Callisto Suite 1.20 TestRecord.docx | docx | carried-companion | Callisto Suite 1.20.0 | HIMSA38 | — |
+| Callisto Suite 1.20.0.nhax | nhax | carried-companion | Callisto Suite 1.20.0 | HIMSA38 | — |
+| Callisto Suite 1.20.0.xml | xml | parsed-xml | Callisto Suite 1.20.0 | HIMSA38 | — |
+| Binary actions/1_200_Expressfit64.bin | bin | parsed-bin | Expressfit 6.4 | HIMSA39 | — |
+| EXPRESSfit 6.4.docx | docx | carried-companion | Expressfit 6.4 | HIMSA39 | — |
+| Expressfit 6.4.nhax | nhax | carried-companion | Expressfit 6.4 | HIMSA39 | — |
+| Expressfit 6.4.xml | xml | parsed-xml | Expressfit 6.4 | HIMSA39 | — |
+| Binary actions/1_100_Format100.bin | bin | parsed-bin | Format 100 Test Audiogram | HIMSA40 | — |
+| Format 100 Test Audiogram.docx | docx | carried-companion | Format 100 Test Audiogram | HIMSA40 | — |
+| Format 100 Test Audiogram.nhax | nhax | carried-companion | Format 100 Test Audiogram | HIMSA40 | — |
+| Format 100 Test Audiogram.xml | xml | parsed-xml | Format 100 Test Audiogram | HIMSA40 | — |
+| Binary actions/1_500_Format500CNTandDNT.bin | bin | parsed-bin | Format500CNTDNT | HIMSA41 | — |
+| Format500CNTDNT.nhax | nhax | carried-companion | Format500CNTDNT | HIMSA41 | — |
+| Format500CNTDNT.xml | xml | parsed-xml | Format500CNTDNT | HIMSA41 | — |
+| Format500CouldNotTestDidNotTestInsertPhones.docx | docx | carried-companion | Format500CNTDNT | HIMSA41 | — |
+| Binary actions/1_502_Format502Record.bin | bin | parsed-bin | Format502AudSample | HIMSA42 | — |
+| Format502AudSample.docx | docx | carried-companion | Format502AudSample | HIMSA42 | — |
+| Format502AudSample.nhax | nhax | carried-companion | Format502AudSample | HIMSA42 | — |
+| Format502AudSample.xml | xml | parsed-xml | Format502AudSample | HIMSA42 | — |
+| Binary actions/1_502_GSI Suite2.11.0.bin | bin | parsed-bin | GSI Suite 2.11 | HIMSA43 | — |
+| GSI Suite 2.11.docx | docx | carried-companion | GSI Suite 2.11 | HIMSA43 | — |
+| GSI Suite 2.11.nhax | nhax | carried-companion | GSI Suite 2.11 | HIMSA43 | — |
+| GSI Suite 2.11.xml | xml | parsed-xml | GSI Suite 2.11 | HIMSA43 | — |
+| Binary actions/ENTStatistics6.0.txt | txt | carried-companion | INNOFORCEENTstatistics6.0.1934 | HIMSA04 | — |
+| INNOFORCEENTstatistics6.0.1934.docx | docx | carried-companion | INNOFORCEENTstatistics6.0.1934 | HIMSA04 | — |
+| INNOFORCEENTstatistics6.0.1934.nhax | nhax | carried-companion | INNOFORCEENTstatistics6.0.1934 | HIMSA04 | — |
+| INNOFORCEENTstatistics6.0.1934.xml | xml | parsed-xml | INNOFORCEENTstatistics6.0.1934 | HIMSA04 | — |
+| Binary actions/1_500_JabraLivelyHearingCorporation.bin | bin | parsed-bin | Jabra Enhance v1.0.0 | HIMSA44 | — |
+| Jabra Enhance v1.0.0.docx | docx | carried-companion | Jabra Enhance v1.0.0 | HIMSA44 | — |
+| Jabra Enhance v1.0.0.nhax | nhax | carried-companion | Jabra Enhance v1.0.0 | HIMSA44 | — |
+| Jabra Enhance v1.0.0.xml | xml | parsed-xml | Jabra Enhance v1.0.0 | HIMSA44 | — |
+| Binary actions/1_502_KUDUwave1.2.0.0.bin | bin | parsed-bin | KUDUwave 1.2.0.0 | HIMSA45 | — |
+| KUDUwave 1.2.0.0.nhax | nhax | carried-companion | KUDUwave 1.2.0.0 | HIMSA45 | — |
+| KUDUwave 1.2.0.0.xml | xml | parsed-xml | KUDUwave 1.2.0.0 | HIMSA45 | — |
+| KUDUwaveNoahModule1.2.0.0.docx | docx | carried-companion | KUDUwave 1.2.0.0 | HIMSA45 | — |
+| Binary actions/1_502_Maestro1.26.1.bin | bin | parsed-bin | Maestro 1.26.1 | HIMSA46 | — |
+| Maestro 1.26.1.docx | docx | carried-companion | Maestro 1.26.1 | HIMSA46 | — |
+| Maestro 1.26.1.nhax | nhax | carried-companion | Maestro 1.26.1 | HIMSA46 | — |
+| Maestro 1.26.1.xml | xml | parsed-xml | Maestro 1.26.1 | HIMSA46 | — |
+| Binary actions/1_500_OtometricsMeasure6.4.0.bin | bin | parsed-bin | Measure6.4.0, OtometricsMeasure6.4.0 | HIMSA01, HIMSA02 | true |
+| Binary actions/Measure6.4.0.txt | txt | carried-companion | Measure6.4.0 | HIMSA01 | — |
+| Measure6.4.0.docx | docx | carried-companion | Measure6.4.0 | HIMSA01 | — |
+| Measure6.4.0.nhax | nhax | carried-companion | Measure6.4.0 | HIMSA01 | — |
+| Measure6.4.0.xml | xml | parsed-xml | Measure6.4.0 | HIMSA01 | — |
+| Binary actions/1_502_MedRx Studio1.3.bin | bin | parsed-bin | MedRx Studio 1.3 | HIMSA47 | — |
+| MedRx Studio 1.3.docx | docx | carried-companion | MedRx Studio 1.3 | HIMSA47 | — |
+| MedRx Studio 1.3.nhax | nhax | carried-companion | MedRx Studio 1.3 | HIMSA47 | — |
+| MedRx Studio 1.3.xml | xml | parsed-xml | MedRx Studio 1.3 | HIMSA47 | — |
+| Binary actions/1_500_Noah 4 Audiogram Module1.5.bin | bin | parsed-bin | Noah4AudiogramModule1.5 | HIMSA48 | — |
+| Noah4AudiogramModule1.5.docx | docx | carried-companion | Noah4AudiogramModule1.5 | HIMSA48 | — |
+| Noah4AudiogramModule1.5.nhax | nhax | carried-companion | Noah4AudiogramModule1.5 | HIMSA48 | — |
+| Noah4AudiogramModule1.5.xml | xml | parsed-xml | Noah4AudiogramModule1.5 | HIMSA48 | — |
+| Binary actions/1_200_Oscilla Noah module4.5.0.bin | bin | parsed-bin | Oscilla AudioConsole 4.5.0 | HIMSA49 | — |
+| Oscilla AudioConsole 4.5.0.nhax | nhax | carried-companion | Oscilla AudioConsole 4.5.0 | HIMSA49 | — |
+| Oscilla AudioConsole 4.5.0.xml | xml | parsed-xml | Oscilla AudioConsole 4.5.0 | HIMSA49 | — |
+| OscillaAudioConsole 4.5.0.docx | docx | carried-companion | Oscilla AudioConsole 4.5.0 | HIMSA49 | — |
+| Binary actions/1_502_OtoAccess2.2.bin | bin | parsed-bin | OtoAccess2.2 | HIMSA50 | — |
+| OtoAccess2.2.docx | docx | carried-companion | OtoAccess2.2 | HIMSA50 | — |
+| OtoAccess2.2.nhax | nhax | carried-companion | OtoAccess2.2 | HIMSA50 | — |
+| OtoAccess2.2.xml | xml | parsed-xml | OtoAccess2.2 | HIMSA50 | — |
+| Binary actions/1_500_OtoKiosk 1.0.bin | bin | parsed-bin | OtoKiosk | HIMSA51 | — |
+| OtoKiosk 1.0.docx | docx | carried-companion | OtoKiosk | HIMSA51 | — |
+| OtoKiosk 1.0.nhax | nhax | carried-companion | OtoKiosk | HIMSA51 | — |
+| OtoKiosk.xml | xml | parsed-xml | OtoKiosk | HIMSA51 | — |
+| Binary actions/1_500_OtoPad1.0.bin | bin | parsed-bin | OtoPad | HIMSA52 | — |
+| OtoPad 1.0.docx | docx | carried-companion | OtoPad | HIMSA52 | — |
+| OtoPad 1.0.nhax | nhax | carried-companion | OtoPad | HIMSA52 | — |
+| OtoPad.xml | xml | parsed-xml | OtoPad | HIMSA52 | — |
+| OtometricsMeasure6.4.0.docx | docx | carried-companion | OtometricsMeasure6.4.0 | HIMSA02 | — |
+| OtometricsMeasure6.4.0.nhax | nhax | carried-companion | OtometricsMeasure6.4.0 | HIMSA02 | — |
+| OtometricsMeasure6.4.0.xml | xml | parsed-xml | OtometricsMeasure6.4.0 | HIMSA02 | — |
+| Binary actions/1_200_OTOsuite4.92.386.bin | bin | parsed-bin | Otosuite 4.92.3.386 | HIMSA53 | — |
+| Otosuite 4.92.3.386.docx | docx | carried-companion | Otosuite 4.92.3.386 | HIMSA53 | — |
+| Otosuite 4.92.3.386.nhax | nhax | carried-companion | Otosuite 4.92.3.386 | HIMSA53 | — |
+| Otosuite 4.92.3.386.xml | xml | parsed-xml | Otosuite 4.92.3.386 | HIMSA53 | — |
+| Binary actions/1_500_Primus Module4.0.0.0.bin | bin | parsed-bin | Primus 4.0.0.0 | HIMSA54 | — |
+| Primus 4.0.0.0.nhax | nhax | carried-companion | Primus 4.0.0.0 | HIMSA54 | — |
+| Primus 4.0.0.0.xml | xml | parsed-xml | Primus 4.0.0.0 | HIMSA54 | — |
+| Primus_4.0.0.0.docx | docx | carried-companion | Primus 4.0.0.0 | HIMSA54 | — |
+| Binary actions/1_500_SHOEBOX Audiometry.bin | bin | parsed-bin | SHOEBOX5.2AUD | HIMSA55 | — |
+| SHOEBOX5.2AUD.nhax | nhax | carried-companion | SHOEBOX5.2AUD | HIMSA55 | — |
+| SHOEBOX5.2AUD.xml | xml | parsed-xml | SHOEBOX5.2AUD | HIMSA55 | — |
+| SHOEBOXPro5.2.docx | docx | carried-companion | SHOEBOX5.2AUD | HIMSA55 | — |
+| Binary actions/1_502_SentiSentiero2.0.0.19113.bin | bin | parsed-bin | SentiSentieroNoahConnectorOtomotricsBioLogicNoahConnector 2.0.0.19113 | HIMSA56 | — |
+| SentiSentieroNoahConnectorOtomotricsBioLogicNoahConnector 2.0.0.19113.docx | docx | carried-companion | SentiSentieroNoahConnectorOtomotricsBioLogicNoahConnector 2.0.0.19113 | HIMSA56 | — |
+| SentiSentieroNoahConnectorOtomotricsBioLogicNoahConnector 2.0.0.19113.nhax | nhax | carried-companion | SentiSentieroNoahConnectorOtomotricsBioLogicNoahConnector 2.0.0.19113 | HIMSA56 | — |
+| SentiSentieroNoahConnectorOtomotricsBioLogicNoahConnector 2.0.0.19113.xml | xml | parsed-xml | SentiSentieroNoahConnectorOtomotricsBioLogicNoahConnector 2.0.0.19113 | HIMSA56 | — |
+| Binary actions/1_200_Symphony3IP.bin | bin | parsed-bin | Symphony 3.0 IP | HIMSA57 | — |
+| Symphony 3.0 IP.docx | docx | carried-companion | Symphony 3.0 IP | HIMSA57 | — |
+| Symphony 3.0 IP.nhax | nhax | carried-companion | Symphony 3.0 IP | HIMSA57 | — |
+| Symphony 3.0 IP.xml | xml | parsed-xml | Symphony 3.0 IP | HIMSA57 | — |
+| Binary actions/1_500_Synergy4.0.8.bin | bin | parsed-bin | Synergy 4.0.8 | HIMSA58 | — |
+| Synergy 4.0.8.docx | docx | carried-companion | Synergy 4.0.8 | HIMSA58 | — |
+| Synergy 4.0.8.nhax | nhax | carried-companion | Synergy 4.0.8 | HIMSA58 | — |
+| Synergy 4.0.8.xml | xml | parsed-xml | Synergy 4.0.8 | HIMSA58 | — |
+| Binary actions/1_500_Unity6.4.0.bin | bin | parsed-bin | Unity6.4.0 | HIMSA03 | true |
+| Unity6.4.0.docx | docx | carried-companion | Unity6.4.0 | HIMSA03 | — |
+| Unity6.4.0.nhax | nhax | carried-companion | Unity6.4.0 | HIMSA03 | — |
+| Unity6.4.0.xml | xml | parsed-xml | Unity6.4.0 | HIMSA03 | — |
+| All_Records.nhax | nhax | pack-level | — | — | — |
+| Audiogram Data Standard Support Matrix.doc | doc | pack-level | — | — | — |
+| AudiologyEdgeNoah1.0.0.nha | nha | pack-level | — | — | — |
+| Template.docx | docx | pack-level | — | — | — |
+
+Totals: 128 files. Kinds: 32 nhax, 31 xml, 32 docx, 29 bin, 2 txt, 1 doc, 1 nha. Roles: 64 carried-companion, 31 parsed-xml, 29 parsed-bin, 4 pack-level.
+
+Stage 2 adds a test that every `HIMSA_13_LICENSED_SHA256` path is claimed exactly once. `Binary actions/1_500_OtometricsMeasure6.4.0.bin` is the only path claimed by two ids.
 
 ### README
 
-`licensed/README.md` on `8181cc6d` already has Mark's 2026-10-20 ruling, the quoted 2026-11-10 3:37 PM CT PHI ruling, the private-repo sentence, and a blank AC6 date. It does not yet cite the HIMSA licence. AC5 and the README list below require that citation. Stage 1 adds the citation. This plan edit does not change the README. `README.md` is a non-pack file and is outside `HIMSA_13_LICENSED_SHA256`, so adding the citation leaves the decoded scan of the pack blobs standing.
+`licensed/README.md` on `8181cc6d` already has Mark's 2026-10-20 ruling, the quoted 2026-11-10 3:37 PM CT PHI ruling, the private-repo sentence, and a blank AC6 date. It does not yet cite the HIMSA licence. Stage 1 adds the citation. This plan edit does not change the README. `README.md` is a non-pack file and is outside `HIMSA_13_LICENSED_SHA256`, so adding the citation leaves the decoded scan of the pack blobs standing.
 
-The finished README contains all of the following.
+The citation is a citation. It is not a permission step. It lists:
 
-- The HIMSA licence citation for the 1.3 pack Arrow purchased, and Mark's 2026-10-20 ruling: "we are not ever building medical software against made up standards. we do not need contract permission to have our agents use licensed product we purchased to build software we sell." The same note records the refinement that a test may fake results and may not fake official reference data.
+1. The licensor, as named on Arrow's agreement or invoice.
+2. The product: HIMSA Noah ES certification audiogram test-record pack, edition 1.3, identified by archive name `TestAudRecordsJuly9_2027.zip`, size 26,653,379 bytes, archive SHA-256, and date received.
+3. How Arrow holds it.
+4. The agreement or order reference, and its date.
+5. Where Arrow keeps the agreement, named in words, outside the repo.
+6. The scope line, including Mark's 2026-10-20 ruling: "we are not ever building medical software against made up standards. we do not need contract permission to have our agents use licensed product we purchased to build software we sell." The same note records the refinement that a test may fake results and may not fake official reference data.
+
+Mark supplies items 3 and 4 only if Thomas cannot find them.
+
+The README also contains:
+
 - Mark's PHI ruling, quoted, with the date 2026-11-10 3:37 PM CT: "these files are sample/test data provided by HIMSA. all the data in them is fake even though they look real. there is no PHI issue here."
 - The pack must never be in a public or forked repo. Quiver stays private. Collaborators, CI runners, Cursor cloud agents, and the rx indexes on the agent box may use it. There is no CI check for that.
 - A blank slot Mark fills when he merges: the date he re-checked repo visibility and the collaborator list. The pull request does not merge with that slot empty (AC6).
 
-`records/README.md` is Stage 2. It is the AC3 label for the synthetic folder. Stage 1 does not move or rewrite the synthetic files.
+`records/README.md` is Stage 2. It says the files there are made-up test records, and that the synthetic files for HIMSA01–HIMSA04 stay in `records/` with no manifest row. Stage 1 does not move or rewrite the synthetic files.
 
 ### Original archive
 
-The committed set is extracted from the HIMSA zip, directly, and not from a synced document library. The archive is `TestAudRecordsJuly9_2027.zip`, 26,653,379 bytes, the sibling of the unpackaged folder that was copied into `8181cc6d`. Its SHA-256 is filled in from the machine that holds the zip:
+The committed set is extracted from the HIMSA zip, directly, and not from a synced document library. The archive is `TestAudRecordsJuly9_2027.zip`, 26,653,379 bytes. All 128 committed pack files equal that zip's members. The digest is recorded in the README citation. It is not a row of `HIMSA_13_LICENSED_SHA256`. Thomas fills the placeholder from the zip on his machine:
 
 `HIMSA_13_SOURCE_ZIP_SHA256: (pending)`
 
-The decoded re-scan of `8181cc6d` found SharePoint metadata on the 32 `.docx` files and the 1 `.doc`. Those 33 files were copied from the synced handoff folder. Stage 1 extracts those 33 members from the zip above, replaces the copies, updates their rows in `HIMSA_13_LICENSED_SHA256`, and gets a fresh decoded Blackhat re-scan of that tree. The fixture pull request carries the scanned bytes.
+Blackhat confirms that digest matches the 26,653,379-byte archive he scanned, and that the replacements match.
+
+The decoded re-scan of `8181cc6d` found SharePoint metadata on the 32 `.docx` files and the 1 `.doc`. Replacing those 33 from the zip, and checking the other 95 against the same extract, is relayed by Thomas (7ccbe4a5), not a ruling. See question (2). If Mark chooses replacement, Stage 1 updates the changed rows in `HIMSA_13_LICENSED_SHA256` and Blackhat does a fresh decoded re-scan. The fixture pull request carries that report.
 
 ### Byte stability
 
@@ -107,13 +252,13 @@ The line is already on `8181cc6d` at `CODEOWNERS:21`:
 
 `apps/api/src/cdr/adapters/suno/__tests__/himsa13/licensed/ @mark-arrowaud`
 
-Last match wins. The line has no glob characters, so [`codeowners.test.ts:28-35`](packages/definitions/src/__tests__/codeowners.test.ts) @ `fb3e7617` still passes. `* @mark-arrowaud` stays (`CODEOWNERS:4` @ `fb3e7617`). Mark's ruling of 2026-11-11 keeps that catch-all. The card sentence that says AC4 drops the `*` catch-all is out of date. LeBron updates the card text. That is a question below, and it is not a code change.
+Last match wins. The line has no glob characters, so [`codeowners.test.ts:28-35`](packages/definitions/src/__tests__/codeowners.test.ts) @ `fb3e7617` still passes. `* @mark-arrowaud` stays (`CODEOWNERS:4` @ `fb3e7617`). Mark, 2026-11-11 1:05 PM CT, keeps that catch-all. The card AC4 text matches that ruling. The dedicated `himsa13/licensed/` line and its exact-line test are still required.
 
-AC4's test reads `.github/CODEOWNERS` and fails when that exact `himsa13/licensed/` line is missing. The test lands in this fixture pull request, with the files. QVR-108's CODEOWNERS check does not look for the line (`ingest-guard.test.sh:844-869` @ `fb3e7617`). Files under `licensed/` resolve to Mark. Edits under `/.github/`, including this CODEOWNERS line and the allowlist, stay unowned, which is the QVR-108 shape.
+AC4's test reads `.github/CODEOWNERS` and fails when that exact line is missing. The test lands in this fixture pull request, with the files. QVR-108's CODEOWNERS check does not look for the line (`ingest-guard.test.sh:844-869` @ `fb3e7617`). Files under `licensed/` resolve to Mark. Edits under `/.github/`, including this CODEOWNERS line and the allowlist, stay unowned, which is the QVR-108 shape.
 
-### Allowlist
+### Allowlist and the guard pin
 
-`8181cc6d` already appends one entry at `allowlist.yml:19-29`. The two QVR-108 entries stay (`allowlist.yml:1-18` @ `fb3e7617`). The entry has to match at least one file (`ingest-guard.sh:270-272` @ `fb3e7617`).
+`8181cc6d` already appends one entry at `allowlist.yml:19-29`. The two QVR-108 entries stay (`allowlist.yml:1-18` @ `fb3e7617`). The entry has to match at least one file (`ingest-guard.sh:270-272` @ `fb3e7617`). Master `c08380e0` has no allowlist.
 
 Shape, from `ingest-guard.sh:136-184` @ `fb3e7617`:
 
@@ -122,23 +267,30 @@ Shape, from `ingest-guard.sh:136-184` @ `fb3e7617`:
 - `standard` HIMSA, `edition` 1.3, `whole_pack` "HIMSA 1.3 sample pack", `version` 1.3, `card` QVR-88. The reason states that it is the licensed HIMSA 1.3 sample pack, unmodified, and that Mark ruled there is no PHI.
 - `limits.extensions` on `8181cc6d` are `bin`, `doc`, `docx`, `nha`, `nhax`, `txt`, `xml` (`allowlist.yml:26` @ `8181cc6d`). That is the suffix set of the 128 pack files. `md` stays off the list.
 
-`max_bytes` on that commit is 4,120,632 (`allowlist.yml:27` @ `8181cc6d`), the largest pack blob other than `All_Records.nhax`. Exemption is size less than or equal to that integer (`ingest-guard.sh:361` @ `fb3e7617`). `All_Records.nhax` is 10,061,887 bytes, so this entry does not exempt it. `max_bytes` stays at or below 5,242,880. The global cap is not raised.
+`max_bytes` on that commit is 4,120,632 (`allowlist.yml:27` @ `8181cc6d`), the largest pack blob other than `All_Records.nhax`. Exemption is size less than or equal to that integer (`ingest-guard.sh:361` @ `fb3e7617`). `All_Records.nhax` is 10,061,887 bytes, so this entry does not exempt it. `max_bytes` stays at or below 5,242,880.
 
 On `8181cc6d` the guard fires three rules for `apps/api/src/cdr/adapters/suno/__tests__/himsa13/licensed/All_Records.nhax`:
 
 - Per-file ceiling. The suffix is on the entry and the size is above that entry's `max_bytes`, so `ceiling` is set at `ingest-guard.sh:363-364` and emitted at `:405-406` @ `fb3e7617`.
 - R2. The suffix is `nhax` and the file is not exempt (`ingest-guard.sh:380-381` @ `fb3e7617`).
-- R8. The size is above `MAX_BYTES` (`ingest-guard.sh:9`, 5,242,880). The emit is at `ingest-guard.sh:409-410` @ `fb3e7617`, after the exempt block closes at `:408`. An allowlist hit does not suppress R8. `ingest-guard.sh:165` rejects an allowlist `max_bytes` above 5,242,880, so this entry cannot be set to 10,061,887.
+- R8. The size is above `MAX_BYTES` (`ingest-guard.sh:9`, 5,242,880). The emit is at `ingest-guard.sh:409-410` @ `fb3e7617`, after the exempt block closes at `:408`. An allowlist hit does not suppress R8. `ingest-guard.sh:165` rejects an allowlist `max_bytes` above 5,242,880, so an allowlist-only pin cannot pass this file.
 
-Mark's 2026-11-12 ruling keeps the file in the unmodified pack. Stage 1 adds a path-and-SHA-256 exception for that one path. The digest is the one already stored for `All_Records.nhax` in `HIMSA_13_LICENSED_SHA256`. The pin lives in the allowlist or in the guard. A blob at that path passes only when its SHA-256 equals the pin. Every other path, and the same path with any other digest, still hits the per-file ceiling, R2, and R8. `MAX_BYTES` stays 5,242,880. `ingest-guard.test.sh:532-539` @ `fb3e7617` still fails an ordinary entry whose `max_bytes` is 5,242,881. Blackhat reviews the guard or allowlist diff. On `8181cc6d`, before that pin, `max_bytes` is 4,120,632 and the file fails those three rules.
+The pin, if Mark chooses it, is guard code in `ingest-guard.sh`. It names one path, `apps/api/src/cdr/adapters/suno/__tests__/himsa13/licensed/All_Records.nhax`. It hashes that blob's bytes with SHA-256. The path passes when the digest equals the pin. A different digest on that path still fails the ceiling, R2, and R8. Another path whose digest equals the pin still fails. `MAX_BYTES` stays 5,242,880. This is relayed by Thomas (7ccbe4a5), not a ruling. Blackhat reviews the diff. The change lands on master before the fixture pull request.
+
+The four guard tests are:
+
+- The pinned path with the matching digest passes.
+- The same path with a different digest fails the ceiling, R2, and R8.
+- Another path with the pinned digest fails.
+- `ac8-max-over` still fails (`ingest-guard.test.sh:532-539` @ `fb3e7617`, `max_bytes` 5,242,881).
 
 Extension matching uses the lowercased suffix after the last dot, and the suffix before that for a compound name such as `sql.gz` (`ingest-guard.sh:277-304` @ `fb3e7617`). An `.xml` blob over 1,048,576 trips R6 unless its suffix is listed and the size is within `max_bytes` (`ingest-guard.sh:392-393` @ `fb3e7617`). A name containing `export`, `dump`, `backup`, or `extract` trips R7 for `csv`, `tsv`, `xml`, `json`, `txt`, `xls`, and `xlsx` (`ingest-guard.sh:397-400` @ `fb3e7617`). The pack names on `8181cc6d` do not contain those words. Those files keep their names.
 
 ### SHA-256
 
-The only home for the hashes is [`manifest.ts`](apps/api/src/cdr/adapters/suno/__tests__/himsa13/manifest.ts). `8181cc6d` adds `HIMSA_13_LICENSED_SHA256` at `manifest.ts:74`: one entry per pack file, path relative to `licensed/`, SHA-256 of the file bytes. That digest is not a git object id. `README.md` and `.gitattributes` are not in that list. Replacing the 33 Office files rewrites those 33 rows before the fresh decoded scan. The zip digest in "Original archive" is not one of these rows. The synthetic `HIMSA_13_RECORDS` builder at `manifest.ts:52-69` @ `8181cc6d` is unchanged on that commit and still derives `xmlFile` and `binFile` from the id. Stage 2 replaces that derivation for licensed rows.
+The home for the 128 pack-file hashes is [`manifest.ts`](apps/api/src/cdr/adapters/suno/__tests__/himsa13/manifest.ts). `8181cc6d` adds `HIMSA_13_LICENSED_SHA256` at `manifest.ts:74`: one entry per pack file, path relative to `licensed/`, SHA-256 of the file bytes. That digest is not a git object id. `README.md` and `.gitattributes` are not in that list. The zip digest in the README citation is not one of these rows. The synthetic `HIMSA_13_RECORDS` builder at `manifest.ts:52-69` @ `8181cc6d` is unchanged on that commit and still derives `xmlFile` and `binFile` from the id. Stage 2 replaces that derivation for licensed rows with the table above.
 
-Nothing else stores the hashes. The scan report's SHA-256 column is the evidence the reviewer compares to the manifest before merge. The README, the allowlist, the pull request body, and the commit message do not become a second list.
+The guard pin is the one exception to that single home. It stores the digest for `All_Records.nhax` in `ingest-guard.sh`. A test asserts that the pin digest equals the manifest entry for that path. The README, the allowlist, the pull request body, and the commit message do not become another list.
 
 `HIMSA_13_RECORD_IDS` stays ids and names only. The pack commit does not edit [`himsa13Ids.ts`](packages/types/src/audiogram/himsa13Ids.ts) or the export at [`index.ts:1897`](packages/types/src/index.ts) @ `fb3e7617`. `@quiver/types` publishes `dist` only (`packages/types/package.json:15-17` @ `fb3e7617`), and the build excludes tests (`packages/types/tsconfig.build.json:15-16` @ `fb3e7617`).
 
@@ -152,44 +304,38 @@ The re-scan of commit `8181cc6d` is a decoded scan of the committed `licensed/` 
 
 A green CI run is not that scan. `gitleaks dir` (`ci-pr.yml:61` @ `fb3e7617`) reads stored bytes and does not decode `.nhax` or `.bin`. Any change to a pack file under `licensed/` voids the report for the changed bytes and requires a new decoded re-scan. `README.md` and `.gitattributes` are non-pack files. The AC5 licence citation does not void the pack scan.
 
-The `8181cc6d` report found SharePoint metadata on the 32 `.docx` files and the 1 `.doc`. Stage 1 replaces those 33 files from the zip, updates `HIMSA_13_LICENSED_SHA256`, and Blackhat scans the new tree. The fixture pull request body carries that later report (AC8). The `8181cc6d` report stays the record of the bytes that do not change.
+The `8181cc6d` report found SharePoint metadata on the 32 `.docx` files and the 1 `.doc`. If Mark chooses replacement, Stage 1 replaces those 33 from the zip, checks the other 95 against the same extract, updates `HIMSA_13_LICENSED_SHA256`, and Blackhat scans the new tree. The fixture pull request body carries the report for the bytes in its history (AC8).
 
 ## Stage 2, builder work
 
-Starts after the fixture pull request is on master, and after the base-PR gate below is settled. Entry point for the value checks is `pnpm test` through `projectAudgFromHimsa` ([`himsa13Records.test.ts:8`](apps/api/src/cdr/adapters/suno/__tests__/himsa13/himsa13Records.test.ts) @ `fb3e7617`) or the harvest projection.
+Starts after the fixture pull request is on master and the plan-only pull request is on master. Entry point for the value checks is `pnpm test` through `projectAudgFromHimsa` ([`himsa13Records.test.ts:8`](apps/api/src/cdr/adapters/suno/__tests__/himsa13/himsa13Records.test.ts) @ `fb3e7617`) or the harvest projection.
 
-### Base-PR gate, checked 2026-11-11
-
-None of the three is open. GitHub reports each closed and not merged on 2026-10-21.
-
-- PR 42, QVR-71, draft, closed, not merged. Head `b90f543a` is contained in master `c08380e0`.
-- PR 43, QVR-72, draft, closed, not merged. Head `57724a6f` is contained in master `c08380e0`. The guard test the card assigns to this PR is already in the tree at `himsa13Records.test.ts:204-229` @ `fb3e7617`.
-- PR 44, QVR-70, draft, closed, not merged. Head `b28166a9` is not contained in master `c08380e0`.
-
-Linear marks QVR-70, QVR-71, and QVR-72 Released. QVR-75 is Specifying Requirements and is blocked by QVR-88. No successor pull request is open. Stage 2 does not start on the assumption that "merged" is already satisfied. That is the first question for LeBron.
+The heads of PR 42 (`b90f543a`), PR 43 (`57724a6f`), and PR 44 (`b28166a9`) are ancestors of master `c08380e0`. QVR-70, QVR-71, and QVR-72 are Released. Those three pull requests are not a gate.
 
 ### Manifest
 
 [`manifest.ts:52-69`](apps/api/src/cdr/adapters/suno/__tests__/himsa13/manifest.ts) @ `fb3e7617` (same lines at `8181cc6d`) builds every row from the id list. Format comes from `formatForNumber` (`manifest.ts:36-42`, called at `:61`). Defects come from `unfixedDefectsFor` (`manifest.ts:44-50`, called at `:67`). `outsidePublishedTally` is `n > 29` (`manifest.ts:62`). `xmlFile` is `${id}.xml` and `binFile` is chosen from the id (`manifest.ts:54-57` and `:63-64`).
 
-Stage 2 replaces that builder with an explicit row for each record. For each current synthetic id, `format` and `unfixedDefects` are the values those functions return for that id today, so the synthetic tally does not move just because the formula is gone. `outsidePublishedTally` is a literal on the row: false for HIMSA01–HIMSA29, true for HIMSA30 and HIMSA31.
+Stage 2 replaces that builder with an explicit row for each record. For each id that stays synthetic, `format` and `unfixedDefects` are the values those functions return for that id today. `outsidePublishedTally` is a literal: false for HIMSA01–HIMSA29, true for HIMSA30–HIMSA58. HIMSA01–HIMSA04 stay false after they become licensed. There is no test that licensed rows reproduce the tally.
 
-A licensed row does not derive paths from the id. It stores the pack paths:
+A licensed row stores the paths from the table:
 
 - `xmlFile`: the `.xml` path relative to `licensed/`.
-- `binFile`: the `Binary actions/` path, or null for `Measure6.4.0.xml` and `INNOFORCEENTstatistics6.0.1934.xml`.
-- `source`: `'licensed'`.
-- `outsidePublishedTally`: true. Licensed records sit outside the 2026-10-14 tally. If a pack record reuses HIMSA01–HIMSA29, that id's flag becomes true and the 29 pin changes in the same pull request, naming the id.
+- `binFile`: the `Binary actions/` path from the table, or null for HIMSA04. HIMSA01 and HIMSA02 both store `Binary actions/1_500_OtometricsMeasure6.4.0.bin`.
+- `audiogramFromBin`: true for HIMSA01, HIMSA02, and HIMSA03. False on every other row.
+- `source`: `'licensed'` for HIMSA01–HIMSA04 and HIMSA32–HIMSA58. `'synthetic'` for HIMSA05–HIMSA31.
+- `outsidePublishedTally`: the literal above.
 
-Each record then has `id`, `format`, `unfixedDefects`, `outsidePublishedTally`, and `source` of `synthetic` or `licensed`.
+Each record then has `id`, `format`, `unfixedDefects`, `outsidePublishedTally`, `audiogramFromBin`, and `source`.
 
-- HIMSA01–HIMSA31 stay in that order and are never renumbered.
-- A pack `.xml` whose module name is not already the `name` of an existing id gets the next id from HIMSA32 upward. There are 31 `.xml` records to place.
-- An existing id with no licensed `.xml` stays `source: 'synthetic'`, and its files stay under `records/`. Its `xmlFile` and `binFile` stay the synthetic names, written as literals.
-- Ids and names stay in `HIMSA_13_RECORD_IDS` (`himsa13Ids.ts:6` @ `fb3e7617`). File names and hashes stay in the test manifest. A row in the shipped array that gains a field other than `id` and `name` breaks AC9. An id past HIMSA99 does not match `^HIMSA\d\d$`. Stop and ask LeBron before widening that pattern.
-- The comment at `himsa13Ids.ts:3-4` says HIMSA05–HIMSA31 are placeholders until the pack replaces them. The card also says those ids are never renumbered and that a pack record with no matching id is new. The match rule is the second question for LeBron. Until he answers, a pack record matches an existing id only when its module name is already that row's `name`. Today those names are the four at `himsa13Ids.ts:7-10` @ `fb3e7617`. HIMSA05–HIMSA31 stay `synthetic-NN`.
+- HIMSA01 = `Measure6.4.0.xml`, HIMSA02 = `OtometricsMeasure6.4.0.xml`, HIMSA03 = `Unity6.4.0.xml`, HIMSA04 = `INNOFORCEENTstatistics6.0.1934.xml`. These four become `source: 'licensed'` and keep their `@quiver/types` names (`himsa13Ids.ts:7-10` @ `fb3e7617`). HIMSA04's shipped name stays `INNOFORCE ENTstatistics 6.0`.
+- HIMSA05–HIMSA31 stay `synthetic-NN` and are never renumbered. Their files stay under `records/`.
+- The other 27 pack XMLs get HIMSA32–HIMSA58 in XML path order, with `name` equal to the XML stem. The table above is that order.
+- The synthetic files of HIMSA01–HIMSA04 stay in `records/`, with no manifest row. `records/README.md` says so.
+- Ids and names stay in `HIMSA_13_RECORD_IDS` (`himsa13Ids.ts:6` @ `fb3e7617`). File names and hashes stay in the test manifest. A row in the shipped array that gains a field other than `id` and `name` breaks AC9. An id past HIMSA99 does not match `^HIMSA\d\d$`. HIMSA58 still matches.
+- The comment at `himsa13Ids.ts:3-4` is corrected. HIMSA05–HIMSA31 stay synthetic. They are not placeholders waiting for the pack to replace them.
 
-`records/README.md` says the files there are made-up test records, not the licensed pack and not official reference data.
+`QVR72_RECORD_NAMES` (`himsa13Records.test.ts:13` @ `fb3e7617`) becomes `Format502AudSample`, `GSI Suite 2.11`, and `OtoAccess2.2`.
 
 ### Value checks
 
@@ -197,67 +343,86 @@ Each record then has `id`, `format`, `unfixedDefects`, `outsidePublishedTally`, 
 
 A test walks every `source: 'licensed'` row and fails if that id has no row in `HIMSA_13_LICENSED_VALUE_CHECKS`. The pull request body is not the list.
 
-A licensed record that the parser rejects, throws on, or returns empty is parked the same way a wrong field is parked. The row's `status` becomes `parked`, and the defect is named by record id and field (or by "parser rejected", "parser threw", or "parser returned empty"). The suite does not catch that failure and continue. A missing row is a test failure. A parked row is a named defect for LeBron, and this card does not change the parser.
+A licensed record that the parser rejects, throws on, or returns empty is parked the same way a wrong field is parked. The row's `status` becomes `parked`, and the defect is named by record id and field (or by "parser rejected", "parser threw", or "parser returned empty"). The suite does not catch that failure and continue. A missing row is a test failure. A parked row is a named defect, and this card does not change the parser.
 
 ### Count and tally pins
 
 Card cites were measured at master `ba222921`. These are the same pins at `fb3e7617`. Each change is in the Stage 2 pull request, with the reason in the pull request body. The reason names ids and counts. It does not name pack values.
 
-- `himsa13Records.test.ts:90` expects 31 records. It becomes 31 synthetic ids plus every new id from HIMSA32 up, minus any existing id that became licensed and is no longer an extra row. The manifest length is one row per id. Reason: each unmatched pack `.xml` appends an id, and HIMSA01–31 stay.
-- `himsa13Records.test.ts:92` expects 29 records inside the 2026-10-14 tally. Licensed rows are outside that tally. The 29 stays while every licensed record is a new id. It drops by one for each HIMSA01–HIMSA29 id whose explicit `outsidePublishedTally` becomes true. Reason: which ids are outside, and why.
-- `himsa13Records.test.ts:95` compares the tally to the imported `HIMSA_13_PUBLISHED_FORMAT_TALLY` at `manifest.ts:71` (`{ 100: 1, 200: 7, 500: 11, 502: 10 }`). The test asserts that object as a literal and drops the import. The constant's only reader is this test. Remove the export in the same pull request. Update the literal only when an in-tally record's explicit format changes the counts, or when an in-tally id moves outside. Reason: the same sentence as the 29.
-- `himsa13Records.test.ts:96-98` expects the outside-tally ids to be HIMSA30 and HIMSA31. Append every id whose explicit flag is true, including every licensed id. Reason: the flag is a literal, and licensed records are outside the 2026-10-14 tally.
-- `himsa13Records.test.ts:106` expects 29 distinct `binFile` names. It becomes the new distinct count. HIMSA01 and HIMSA02 share one name today (`manifest.ts:34`, asserted at `himsa13Records.test.ts:108-113` @ `fb3e7617`). A shared name still counts once. A null `binFile` still does not count. The pack contributes 29 `.bin` paths under `Binary actions/`. Reason: how many new bin paths were added, and which ids still share a file.
-- `himsa13Records.test.ts:237` expects `31 + 3` payloads. The 31 are the synthetic xml files. The 3 are the LocalSession bins for HIMSA01, HIMSA02, and HIMSA03 (`manifest.ts:33` @ `fb3e7617`). The new literal is xml payloads plus bin audiogram payloads, counted from the explicit paths. A licensed row with `binFile` null adds an xml payload only. Reason: which ids contribute an xml payload, and which also contribute a bin payload.
-- `himsa13Ids.test.ts:6` expects 31 ids. It becomes the same length as the manifest. Reason: one id per record.
-- `himsa13Ids.test.ts:7-8` builds HIMSA01 through the length. Keep generating through the new last id, and assert that the first 31 strings are still HIMSA01–HIMSA31 in order. Reason: the new ids were appended and the old ids were not renumbered.
+End state: 58 records and 58 ids. 29 are inside the 2026-10-14 tally. The outside ids are HIMSA30–HIMSA58. The tally literal stays `{ 100: 1, 200: 7, 500: 11, 502: 10 }`.
 
-Adjacent assertions, not on the card's list, fail for the same cause. Update them in the same pull request with a reason, or the suite fails closed:
+In-tally formats, written as literals, unchanged from `formatForNumber` today: HIMSA01–HIMSA11 are 500, HIMSA12 is 100, HIMSA13–HIMSA19 are 200, HIMSA20–HIMSA29 are 502. That is 11 + 1 + 7 + 10. HIMSA01–HIMSA04 keep those formats after they become licensed, which is why the 29 pin and the tally literal do not move.
 
-- `himsa13Records.test.ts:99-101` expects every outside-tally record to be format 500. A licensed id with another format fails it. The explicit format replaces that expectation.
-- `himsa13Records.test.ts:180-182` expects the only format 100 id to be HIMSA12. A second format 100 record fails it. The QVR-75 un-park uses this test.
-- `himsa13Records.test.ts:114` expects every `privateBlobFile` to be null. A pack record that names a private blob fails it. The file name stays in the test manifest (`manifest.ts:27-28` @ `fb3e7617`).
+Outside formats, written as literals. HIMSA30 and HIMSA31 stay 500. The HIMSA32–HIMSA58 formats are the number in that record's bin path: HIMSA32 200, HIMSA33 502, HIMSA34 500, HIMSA35 502, HIMSA36 200, HIMSA37 200, HIMSA38 502, HIMSA39 200, HIMSA40 100, HIMSA41 500, HIMSA42 502, HIMSA43 502, HIMSA44 500, HIMSA45 502, HIMSA46 502, HIMSA47 502, HIMSA48 500, HIMSA49 200, HIMSA50 502, HIMSA51 500, HIMSA52 500, HIMSA53 200, HIMSA54 500, HIMSA55 500, HIMSA56 502, HIMSA57 200, HIMSA58 500. The test asserts these literals. It does not assert that every outside row is format 500.
+
+- `himsa13Records.test.ts:90` expects 31 records. It becomes 58. Reason: HIMSA01–HIMSA31 stay, and the other 27 pack XMLs append HIMSA32–HIMSA58.
+- `himsa13Records.test.ts:92` expects 29 records inside the tally. It stays 29. Reason: HIMSA01–HIMSA29 are `outsidePublishedTally: false`, including HIMSA01–HIMSA04 once they are licensed.
+- `himsa13Records.test.ts:95` compares the tally to the imported `HIMSA_13_PUBLISHED_FORMAT_TALLY` at `manifest.ts:71`. The test asserts `{ 100: 1, 200: 7, 500: 11, 502: 10 }` as a literal and drops the import. The constant's only reader is this test. Remove the export in the same pull request. The literal stays. Reason: the in-tally formats above do not change.
+- `himsa13Records.test.ts:96-98` expects the outside ids to be HIMSA30 and HIMSA31. It becomes HIMSA30–HIMSA58. Reason: HIMSA30, HIMSA31, and HIMSA32–HIMSA58 are `outsidePublishedTally: true`.
+- `himsa13Records.test.ts:99-101` expects every outside record to be format 500. It becomes the explicit outside formats listed above. Reason: HIMSA40 is format 100, and other outside ids are 200 or 502.
+- `himsa13Records.test.ts:106` expects 29 distinct `binFile` names. It becomes 56. Reason: 29 pack bin paths, plus 27 synthetic names for HIMSA05–HIMSA31. The shared OtometricsMeasure path counts once. HIMSA04 stays null and does not count.
+- `himsa13Records.test.ts:108-113` expects HIMSA01 and HIMSA02 to share `1_500_OtometricsMeasure6.4.0.bin`. The literal becomes `Binary actions/1_500_OtometricsMeasure6.4.0.bin`. Reason: the pack path is under `Binary actions/`.
+- `himsa13Records.test.ts:237` expects `31 + 3` payloads. It becomes `58 + 3`. Reason: 58 records each contribute an xml payload, and HIMSA01, HIMSA02, and HIMSA03 also contribute a bin payload because `audiogramFromBin` is true.
+- `himsa13Ids.test.ts:6` expects 31 ids. It becomes 58. Reason: one id per record.
+- `himsa13Ids.test.ts:7-8` builds HIMSA01 through the length. Keep generating through HIMSA58, and assert that the first 31 strings are still HIMSA01–HIMSA31 in order. Reason: the new ids were appended and the old ids were not renumbered.
+
+Adjacent assertions, updated in the same pull request:
+
+- `himsa13Records.test.ts:180-182` expects the only format 100 id to be HIMSA12. The in-tally format 100 id stays HIMSA12. HIMSA40 is format 100 and outside the tally. The QVR-75 un-park uses the in-tally case.
+- `himsa13Records.test.ts:114` expects every `privateBlobFile` to be null. It stays unless a licensed row names a private blob (`manifest.ts:27-28` @ `fb3e7617`).
 - `himsa13Records.test.ts:115` expects no `D3`. An explicit defect list that includes `D3` fails it.
 
-The stand-in loop at `himsa13Records.test.ts:118-177` @ `fb3e7617` projects every manifest row and expects the synthetic corrected token, a Normal hearing-level point, and no Weber or additional masking. Licensed rows do not go through that loop. They get their own tests. The synthetic expectations stay.
+The stand-in loop at `himsa13Records.test.ts:118-177` @ `fb3e7617` projects synthetic rows and expects the synthetic corrected token, a Normal hearing-level point, and no Weber or additional masking. Licensed rows do not go through that loop. HIMSA01–HIMSA04 leave it when they become licensed. HIMSA05–HIMSA31 stay.
 
 ### Un-park QVR-70, QVR-71, QVR-72, and QVR-75
 
 Each row below is one entry in `HIMSA_13_LICENSED_VALUE_CHECKS`. The `source` column is filled when the literal is written: a HIMSA 1.3 spec section, or that record's descriptive `.docx` path.
 
-- QVR-72. The guard at `himsa13Records.test.ts:204-229` @ `fb3e7617` requires a parsed-value check for the three names in `QVR72_RECORD_NAMES` (`himsa13Records.test.ts:13`): Format502AudSample, GSI 2.11, and OtoAccess 2.2. Today it expects those names to be absent (`:217`). When a name is on an id, the loop only checks that some Weber or additional-masking point was retained (`:223-225`). Replace that with spec literals for `weber` and `additionalMasking` on the licensed record: `earSide`, `frequencyHz`, `lateralization`, and `maskingLevelDb`, through `projectAudgFromHimsa`. Source: the HIMSA 1.3 section for those fields, or `Format502AudSample.docx`, `GSI Suite 2.11.docx`, and `OtoAccess2.2.docx` for the record that owns the name. Every other licensed id has its own row too.
-- QVR-70. The nine D4 records are not invented on the synthetic ids (`manifest.ts:10-13` @ `fb3e7617`). `Format500CNTDNT` is the inline synthetic at [`d4TonePointStatusCharacterization.test.ts:92`](apps/api/src/cdr/adapters/suno/__tests__/d4TonePointStatusCharacterization.test.ts) @ `fb3e7617`. For each of the nine, assert `status` and that the point is absent from the Bullseye and Arrow Speech Index maps. Source: the HIMSA 1.3 section for tone-point status, or that record's descriptive `.docx`. QVR-70's own card says 10 records including `Format500CNTDNT`. Which nine this card means is the third question for LeBron.
-- QVR-71. The format 100 stand-in asserts no `StimulusdBWeighting` and a hearing-level unit (`himsa13Records.test.ts:180-192` @ `fb3e7617`). The licensed format 100 record asserts `levelUnit` from its weighting field, and an SPL point stays out of both maps. Source: the HIMSA 1.3 section for `StimulusdBWeighting`, or `Format 100 Test Audiogram.docx`. `hearingLevelDb` still withholds `spl` (`audgDataV1.ts:199`, test at `audgDataV1.test.ts:219` @ `fb3e7617`).
-- QVR-75. The carried check is whether the licensed format 100 record is SPL, asserted as the `levelUnit` literal above, with the same source. Conversion stays on QVR-75. This card adds no ANSI or ISO table and does not change `hearingLevelDb`.
+- QVR-72. The guard at `himsa13Records.test.ts:204-229` @ `fb3e7617` requires a parsed-value check for the three names in `QVR72_RECORD_NAMES`. Those names become `Format502AudSample`, `GSI Suite 2.11`, and `OtoAccess2.2` (HIMSA42, HIMSA43, HIMSA50). Today the guard expects the old names to be absent (`:217`). When a name is on an id, the loop only checks that some Weber or additional-masking point was retained (`:223-225`). Replace that with spec literals for `weber` and `additionalMasking` on the licensed record: `earSide`, `frequencyHz`, `lateralization`, and `maskingLevelDb`, through `projectAudgFromHimsa`. Source: the HIMSA 1.3 section for those fields, or `Format502AudSample.docx`, `GSI Suite 2.11.docx`, and `OtoAccess2.2.docx`. Every other licensed id has its own row too.
+- QVR-70. Ten D4 records: Format500CNTDNT (HIMSA41), Avant Audiometer 3.2 (HIMSA36), KUDUwave 1.2.0.0 (HIMSA45), MedRx Studio 1.3 (HIMSA47), Noah4AudiogramModule1.5 (HIMSA48), Primus 4.0.0.0 (HIMSA54), SHOEBOX5.2AUD (HIMSA55), Unity6.4.0 (HIMSA03), Measure6.4.0 (HIMSA01), and OtometricsMeasure6.4.0 (HIMSA02). Measure, OtometricsMeasure, and Unity take their points from the `.bin`. For each of the ten, assert `status` and that the point is absent from the Bullseye and Arrow Speech Index maps. The licensed `Format500CNTDNT.xml` is asserted too. The inline synthetic test at [`d4TonePointStatusCharacterization.test.ts:92`](apps/api/src/cdr/adapters/suno/__tests__/d4TonePointStatusCharacterization.test.ts) @ `fb3e7617` stays. Source: the HIMSA 1.3 section for tone-point status, or that record's descriptive `.docx`.
+- QVR-71. The format 100 stand-in asserts no `StimulusdBWeighting` and a hearing-level unit (`himsa13Records.test.ts:180-192` @ `fb3e7617`). The licensed format 100 record, HIMSA40, asserts `levelUnit` from its weighting field, and an SPL point stays out of both maps. Source: the HIMSA 1.3 section for `StimulusdBWeighting`, or `Format 100 Test Audiogram.docx`. `hearingLevelDb` still withholds `spl` (`audgDataV1.ts:199`, test at `audgDataV1.test.ts:219` @ `fb3e7617`).
+- QVR-75. The carried check is whether HIMSA40 is SPL, asserted as the `levelUnit` literal above, with the same source. Conversion stays on QVR-75. This card adds no ANSI or ISO table and does not change `hearingLevelDb`.
 
 ### Parser defects
 
-When a licensed record's parsed field disagrees with the spec literal, or the parser rejects the record, throws, or returns empty, park that check. Set the value-check row to `parked`. Name the record id and the field, or the empty or thrown result, under "Questions for LeBron" in the implementation pull request. LeBron opens the card. This card does not change the parser.
+When a licensed record's parsed field disagrees with the spec literal, or the parser rejects the record, throws, or returns empty, park that check. Set the value-check row to `parked`. Name the record id and the field, or the empty or thrown result, in the implementation pull request. LeBron opens the card. This card does not change the parser.
 
 ## AC traceability
 
-- AC1. Proof: `HIMSA_13_LICENSED_VALUE_CHECKS` in the manifest, and a test that every `source: 'licensed'` id has a row whose active check calls `projectAudgFromHimsa`. The QVR-72 guard remains the check for Format502AudSample, GSI 2.11, and OtoAccess 2.2. Breaks if a licensed id has no row, or an active row has no parser call.
-- AC2. Proof: each active row's literals name a HIMSA 1.3 spec section or that record's descriptive `.docx`. The nine D4 checks, the Weber and masking checks, and the format 100 SPL check are rows in that const. Breaks if a check stays unlisted, or an expected value is imported, read from the fixture, or taken from parser output.
-- AC3. Proof: a manifest test that every `synthetic` record's files are under `records/` and every `licensed` record's `xmlFile` and `binFile` are under `licensed/`, and `records/README.md` says the files are made-up test records. Breaks if a record's files sit in the wrong folder for its `source`.
-- AC4. Proof: a unit test in the fixture pull request that reads `.github/CODEOWNERS` and fails when the exact `himsa13/licensed/` line is missing. The line is `CODEOWNERS:21` @ `8181cc6d`. `* @mark-arrowaud` stays. Breaks if the dedicated line is removed. The card text that drops the catch-all is a LeBron question, not a code change.
-- AC5. Proof: Stage 1 adds the HIMSA licence citation to `licensed/README.md`. `8181cc6d` has the 2026-10-20 ruling and the quoted 2026-11-10 3:37 PM CT PHI ruling, and does not yet have the licence citation. `README.md` is a non-pack file, so that edit leaves the decoded pack scan standing. The two-way hash test in the same pull request excludes `README.md` and `.gitattributes`. The reviewer also matches the manifest to the scan report. Breaks if the licence citation is still missing at merge, or a pack file is added, removed, or changed without a matching manifest hash and a decoded re-scan of the changed bytes.
+- AC1. Proof: `HIMSA_13_LICENSED_VALUE_CHECKS` in the manifest, and a test that every `source: 'licensed'` id has a row whose active check calls `projectAudgFromHimsa`. The QVR-72 guard remains the check for Format502AudSample, GSI Suite 2.11, and OtoAccess2.2. Breaks if a licensed id has no row, or an active row has no parser call.
+- AC2. Proof: each active row's literals name a HIMSA 1.3 spec section or that record's descriptive `.docx`. The ten D4 checks, the Weber and masking checks, and the format 100 SPL check are rows in that const. Breaks if a check stays unlisted, or an expected value is imported, read from the fixture, or taken from parser output.
+- AC3. Proof: a manifest test that every `synthetic` record's files are under `records/` and every `licensed` record's `xmlFile` and `binFile` are under `licensed/`. `records/README.md` says the files are made-up test records, and that the HIMSA01–HIMSA04 synthetic files stay there with no manifest row. Breaks if a record's files sit in the wrong folder for its `source`.
+- AC4. Proof: a unit test in the fixture pull request that reads `.github/CODEOWNERS` and fails when the exact `himsa13/licensed/` line is missing. The line is `CODEOWNERS:21` @ `8181cc6d`. `* @mark-arrowaud` stays, per Mark, 2026-11-11 1:05 PM CT. The dedicated line and the exact-line test are still required. The card text matches that ruling. Breaks if the dedicated line is removed.
+- AC5. Proof: Stage 1 adds the six-part HIMSA licence citation to `licensed/README.md`, including the archive SHA-256. `8181cc6d` has the 2026-10-20 ruling and the quoted 2026-11-10 3:37 PM CT PHI ruling, and does not yet have the citation. `README.md` and `.gitattributes` are excluded from the two-way hash test and from `HIMSA_13_LICENSED_SHA256`. `README.md` is a non-pack file, so the citation leaves the decoded pack scan standing. Breaks if the citation is missing at merge, or a pack file changes without a matching manifest hash and a decoded re-scan.
 - AC6. Proof: Mark's merge-time check, and the date he writes into the README. No test. Breaks if the fixture pull request merges with the slot empty.
-- AC7. Proof: the QVR-108 gitleaks job on stored bytes, Mark's PHI ruling in the README, Blackhat's decoded zero-PHI result for the bytes the fixture pull request merges, and a reviewer check of the pull request text and Linear for PHI and secrets. A green `gitleaks` run does not decode `.nhax` or `.bin`. This plan, its commit message, later pull request text, snapshots, and logs also stay free of pack values. Breaks if PHI or a secret appears in a snapshot, a log line, pull request text, or Linear, or if a pack-file change has no decoded re-scan.
-- AC8. Proof: Blackhat's decoded re-scan, copied into the fixture pull request body, with a SHA-256 column and no quoted PHI or secrets. Stage 1 replaces the 33 Office files from the zip, updates `HIMSA_13_LICENSED_SHA256`, and the fixture pull request carries a fresh decoded report for those bytes. The `8181cc6d` report covers the pack blobs that stay. A green CI run is not this proof. Breaks if the pull request merges without a decoded report for the pack bytes in its history, or a pack file changed after that scan. A README-only edit does not void it.
-- AC9. Proof: the `himsa13Ids` test checks every row. The only keys are `id` and `name`. Each `id` matches `^HIMSA\d\d$`. Each `name` is `synthetic-\d\d` or one of the official module names listed in the test. The export stays [`index.ts:1897`](packages/types/src/index.ts) @ `fb3e7617`. Breaks if a row gains a field, an id or name has another shape, or a file name or reference value is added to `@quiver/types`.
-- AC10. Pointer to QVR-108 Part 1. Proof: the `gitleaks` job is already on this branch at `fb3e7617`. That job is the stored-byte scan. Pull request 109 landing on master is not a blocker for this branch. The decoded re-scan is AC8. Breaks if a green `gitleaks` run is treated as the decoded scan.
+- AC7. Proof: the QVR-108 gitleaks job on stored bytes, once PR 109 is on master, Mark's PHI ruling in the README, Blackhat's decoded result for the bytes the fixture pull request merges, and a reviewer check of the pull request text and Linear for PHI and secrets. A green `gitleaks` run does not decode `.nhax` or `.bin`. This plan, its commit message, later pull request text, snapshots, and logs also stay free of pack values. Breaks if PHI or a secret appears in a snapshot, a log line, pull request text, or Linear, or if a pack-file change has no decoded re-scan.
+- AC8. Proof: Blackhat's decoded re-scan, copied into the fixture pull request body, with a SHA-256 column and no quoted PHI or secrets. He also confirms the archive digest matches the 26,653,379-byte zip he scanned and that the replaced bytes match. A green CI run is not this proof. Breaks if the pull request merges without a decoded report for the pack bytes in its history, or a pack file changed after that scan. A README-only edit does not void it.
+- AC9. Proof: the `himsa13Ids` test checks every row. The only keys are `id` and `name`. Each `id` matches `^HIMSA\d\d$`. HIMSA01–HIMSA04 keep the names at `himsa13Ids.ts:7-10` @ `fb3e7617`. HIMSA05–HIMSA31 stay `synthetic-NN`. HIMSA32–HIMSA58 are the XML stems in the table. The export stays [`index.ts:1897`](packages/types/src/index.ts) @ `fb3e7617`. Breaks if a row gains a field, an id or name has another shape, or a file name or reference value is added to `@quiver/types`.
+- AC10. Pointer to QVR-108 Part 1. Proof: the fixture pull request merges only after PR 109 is on master. Master `c08380e0` has no `gitleaks` job. That job is the stored-byte scan. The decoded re-scan is AC8. Breaks if the fixture pull request opens first, or if a green `gitleaks` run is treated as the decoded scan.
 
-## Questions for LeBron
+## LeBron's answers
 
-- PRs 42, 43, and 44 are closed and were not merged. The heads of 42 and 43 are already in master `c08380e0`. The head of 44 is not. QVR-70, QVR-71, and QVR-72 are Released, and the Weber guard is already at `himsa13Records.test.ts:204` @ `fb3e7617`. Does Stage 2 still wait for a GitHub merge of those three numbers?
-- A pack record matches an existing id only when its module name is already that row's name, which today is HIMSA01–HIMSA04. HIMSA05–HIMSA31 stay synthetic. `himsa13Ids.ts:4` @ `fb3e7617` says those placeholders are there until the pack replaces them. Which rule is the match?
-- QVR-88 un-parks nine D4 records. QVR-70 says 10 records, including `Format500CNTDNT`, which already has an inline test. Are the nine every D4 record except that inline synthetic?
-- Card AC4 still says the proof depends on dropping the `*` catch-all. Mark's 2026-11-11 ruling keeps `* @mark-arrowaud` (`CODEOWNERS:4` @ `fb3e7617`). Please update the card so AC4 matches that ruling. The dedicated `himsa13/licensed/` line stays.
+LeBron PM call, Mark may override. Comment 96471183.
 
-Parser defects found in Stage 2, including a reject, a throw, or an empty parse, are added here later, by record id and field name. They are not fixed on this card.
+- Q1. No base-PR gate. The heads `b90f543a`, `57724a6f`, and `b28166a9` are ancestors of master `c08380e0`. QVR-70, QVR-71, and QVR-72 are Released. Stage 2 waits only on the fixture pull request on master and the plan-only pull request.
+- Q2. The id map is the explicit table in this plan, stored as literals in `manifest.ts`. HIMSA01–HIMSA04 become licensed and keep their `@quiver/types` names. HIMSA05–HIMSA31 stay `synthetic-NN`. The other 27 pack XMLs are HIMSA32–HIMSA58 in XML path order, with `name` equal to the XML stem. `QVR72_RECORD_NAMES` becomes `Format502AudSample`, `GSI Suite 2.11`, and `OtoAccess2.2`. The comment at `himsa13Ids.ts:3-4` is corrected. The synthetic files of HIMSA01–HIMSA04 stay in `records/` with no manifest row.
+- Q3. Ten D4 records, not nine: Format500CNTDNT, Avant 3.2, KUDUwave, MedRx, Noah4 Aud 1.5, Primus, SHOEBOX, Unity, Measure, and OtometricsMeasure. Measure, OtometricsMeasure, and Unity take their points from the `.bin`. The licensed `Format500CNTDNT.xml` is asserted. The inline synthetic test stays.
+- Q4. Card AC4 now says the `*` catch-all stays (Mark, 2026-11-11 1:05 PM CT). The dedicated line and its exact-line test are still required. QVR-108's card text matches.
+- B8. Tally membership is a literal per id. HIMSA01–HIMSA29 are `outsidePublishedTally: false`. HIMSA30–HIMSA58 are true. The 29 pin and `{ 100: 1, 200: 7, 500: 11, 502: 10 }` stay. The "all outside rows are format 500" assertion is replaced by the explicit formats above. There is no test that licensed rows reproduce the tally.
+
+Parser defects found in Stage 2, including a reject, a throw, or an empty parse, are added later, by record id and field name. They are not fixed on this card.
 
 ## Questions for Mark
 
-The path-and-SHA-256 pin and the Office-file replacement are decided. Both are Stage 1 work, recorded above. Nothing on those two is still open.
+Stage 1 stays blocked until he answers (1) and (2) in his own words. The pin and the Office-file swap below are relayed by Thomas (7ccbe4a5), not a ruling. The relay covers the size. It does not choose the mechanism.
 
-He merges the fixture pull request, and he writes the AC6 date into the README after he re-checks visibility and collaborators. Blackhat reviews the guard or allowlist diff, and he scans the tree after the 33 Office files are replaced.
+1. How does `All_Records.nhax` (10,061,887 bytes) pass ingest-guard? An allowlist-only pin cannot. R8 fires after the exempt block (`ingest-guard.sh:409-410` @ `fb3e7617`), and `:165` rejects `max_bytes` over 5,242,880.
+   - A, recommended: a one-path SHA-256 pin in guard code, with the four tests above. Blackhat reviews it, and it lands on master before the fixture pull request. The 5,242,880 cap stays for every other file.
+   - B: keep that one file out of the repo.
+   - C: raise the cap. Not recommended.
+2. The 33 Office files (32 `.docx` and 1 `.doc`)?
+   - A, recommended: replace them with the zip originals, check all 128 committed pack files against that zip, update the manifest hashes, and run a fresh decoded Blackhat re-scan.
+   - B: accept them as they are.
+   - C: drop them.
+
+He merges the fixture pull request, and he writes the AC6 date into the README after he re-checks visibility and collaborators. Mark, 2026-11-11 11:15 AM CT: the fixture pull request waits until the `gitleaks` job is on master. That is why PR 109 is a gate.
