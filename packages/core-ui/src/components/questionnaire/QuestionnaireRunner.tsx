@@ -22,6 +22,8 @@ export function QuestionnaireRunner({
   submitting = false,
   errors: externalErrors,
   readOnly = false,
+  consentPresentations,
+  consentCopyText,
 }: QuestionnaireRunnerProps) {
   const [sectionIndex, setSectionIndex] = useState(0)
   const [localErrors, setLocalErrors] = useState<Record<string, string>>({})
@@ -186,6 +188,7 @@ export function QuestionnaireRunner({
               error={errors[q.id]}
               readOnly={readOnly}
               scaleDefinitions={safeSchema.scaleDefinitions}
+              presentation={consentPresentations?.[q.id]}
             />
           ))}
         </FieldGroup>
@@ -221,6 +224,14 @@ export function QuestionnaireRunner({
         </div>
       </div>
 
+      {consentCopyText != null && consentCopyText.length > 0 && (
+        <a
+          href={`data:text/plain;charset=utf-8,${encodeURIComponent(consentCopyText)}`}
+          download="consent.txt"
+        >
+          Download your copy
+        </a>
+      )}
       <QuestionnaireAttribution attribution={safeSchema.attribution} />
     </div>
   )

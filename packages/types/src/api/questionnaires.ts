@@ -59,6 +59,8 @@ export type QuestionnaireResponseDetail = QuestionnaireResponseSummary & {
   answers: QuestionnaireAnswers
   scores: StoredScore[] | null
   scoringProvenance: ScoringProvenance[] | null
+  assignmentSlug?: string | null
+  itemId?: number
 }
 
 export type QuestionnaireResponsesListResponse = {

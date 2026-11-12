@@ -1,9 +1,10 @@
 import { useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
-import type { Question, QuestionnaireSchema } from '@quiver/types'
+import { isConsentQuestion, type Question, type QuestionnaireSchema } from '@quiver/types'
 import { staffAnswerRows } from './answerRows'
 import { formatStaffAnswer } from './formatAnswer'
 import { useQuestionnaireDetail, useQuestionnaireResponse } from '@/hooks/useQuestionnaires'
+import { useApiClient } from '@/providers/ApiClientProvider'
 import { Badge } from '@quiver/core-ui/components/ui/badge'
 import { Button } from '@quiver/core-ui/components/ui/button'
 import { JsonCodeBlock } from '@quiver/core-ui/components/json-code-block'
@@ -30,6 +31,8 @@ export default function AdminQuestionnaireResponseDetailRoute() {
   // schema so answers map to the prompts the respondent actually saw.
   const { data: questionnaire } = useQuestionnaireDetail(slug, response?.definitionVersion ?? 0)
   const [showRaw, setShowRaw] = useState(false)
+  const [actionError, setActionError] = useState<string | null>(null)
+  const client = useApiClient()
 
   const byId = questionsById(questionnaire?.schema)
   const orderedQuestions = questionnaire?.schema?.questions
@@ -66,6 +69,51 @@ export default function AdminQuestionnaireResponseDetailRoute() {
 
       {isLoading && <p className="text-muted-foreground text-sm">Loading…</p>}
       {error != null && <p className="text-destructive text-sm">Unable to load this response.</p>}
+      {actionError != null && <p className="text-destructive text-sm">{actionError}</p>}
+      {response?.assignmentSlug != null && response.itemId != null && (
+        <div className="flex gap-2">
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => {
+              void client.consentDocuments
+                .copy(response.assignmentSlug!, response.itemId!)
+                .then((text) => {
+                  const blob = new Blob([text], { type: 'text/plain' })
+                  const url = URL.createObjectURL(blob)
+                  const link = document.createElement('a')
+                  link.href = url
+                  link.download = 'consent.txt'
+                  link.click()
+                  URL.revokeObjectURL(url)
+                })
+                .catch((err: unknown) => {
+                  setActionError(err instanceof Error ? err.message : 'Unable to download the copy')
+                })
+            }}
+          >
+            Download consent copy
+          </Button>
+          {orderedQuestions
+            .filter((question) => isConsentQuestion(question))
+            .map((question) => (
+              <Button
+                key={question.id}
+                type="button"
+                variant="outline"
+                onClick={() => {
+                  void client.consentDocuments
+                    .withdraw(response.assignmentSlug!, response.itemId!, question.id)
+                    .catch((err: unknown) => {
+                      setActionError(err instanceof Error ? err.message : 'Unable to withdraw')
+                    })
+                }}
+              >
+                Withdraw {question.prompt}
+              </Button>
+            ))}
+        </div>
+      )}
 
       {response != null && (
         <>

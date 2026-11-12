@@ -18,6 +18,7 @@ export const PROBLEM_TYPES = {
   guestVerificationRequired: '/problems/guest-verification-required',
   guestVerificationFailed: '/problems/guest-verification-failed',
   validationFailed: '/problems/validation-failed',
+  consentVersionChanged: '/problems/consent-version-changed',
   internalError: '/problems/internal-error',
   rateLimited: '/problems/rate-limited',
 } as const

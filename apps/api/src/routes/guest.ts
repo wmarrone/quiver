@@ -15,10 +15,20 @@ import { sessionCookieConfig } from '../app'
 import { recordGuestAuditEvent, WORKFLOW_AUDIT_RESOURCE_TYPES } from '../services/audit/guestAudit'
 import {
   buildPacketResponse,
+  ensureGuestItemResponse,
   loadGuestItemDetail,
   saveItemDraft,
   submitItem,
 } from '../services/guest/guestPacketService'
+import { consentQuestions } from '../services/consent/consentDocumentService'
+import {
+  assertConsentSeen,
+  consentCopyForResponse,
+  parseConsentSeen,
+  presentConsent,
+  writeConsentDecisions,
+} from '../services/consent/consentResponseService'
+import { ConsentRuleError } from '../services/consent/consentText'
 import { clearGuestSession, writeGuestSession } from '../services/guest/guestSession'
 import {
   findGrantByRawToken,
@@ -311,6 +321,39 @@ export function createGuestRouter(dataSource: DataSource): ReturnType<typeof Rou
       )
       return
     }
+    const consentItems = consentQuestions(detail.definition.schema)
+    let consent: Record<string, unknown> | undefined
+    if (consentItems.length > 0) {
+      const enabled = await isFeatureEnabledForOrg(
+        dataSource,
+        principal.ownerOrgId,
+        'intake.consent',
+      )
+      if (!enabled) {
+        sendProblem(res, 403, PROBLEM_TYPES.forbidden, 'Consent is not available')
+        return
+      }
+      const assignment = detail.item.workflowAssignment
+      const response = await ensureGuestItemResponse(
+        dataSource,
+        detail.item,
+        assignment?.isTest ?? false,
+      )
+      try {
+        consent = await presentConsent(dataSource, {
+          orgId: principal.ownerOrgId,
+          schema: detail.definition.schema,
+          response,
+          recordServed: response.status === 'in_progress',
+        })
+      } catch (error) {
+        if (error instanceof ConsentRuleError) {
+          sendProblem(res, error.status, PROBLEM_TYPES.conflict, error.message)
+          return
+        }
+        throw error
+      }
+    }
     await recordGuestAuditEvent(dataSource, req, {
       action: WORKFLOW_AUDIT_ACTIONS.ITEM_READ,
       actorGrantId: principal.grantId,
@@ -335,6 +378,7 @@ export function createGuestRouter(dataSource: DataSource): ReturnType<typeof Rou
       },
       answers: detail.response?.answers ?? {},
       responseStatus: detail.response?.status ?? 'in_progress',
+      consent,
       scores:
         detail.response?.status === 'submitted' && detail.response.scores != null
           ? detail.response.scores
@@ -384,11 +428,43 @@ export function createGuestRouter(dataSource: DataSource): ReturnType<typeof Rou
       sendProblem(res, 404, PROBLEM_TYPES.notFound, 'Not found')
       return
     }
-    const body = (req.body ?? {}) as { answers?: unknown }
+    const body = (req.body ?? {}) as { answers?: unknown; consentSeen?: unknown }
     const answers =
       body.answers != null && typeof body.answers === 'object' && !Array.isArray(body.answers)
         ? (body.answers as Record<string, unknown>)
         : undefined
+    const opened = await loadGuestItemDetail(dataSource, itemId, principal)
+    if (opened != null && !opened.gated && consentQuestions(opened.definition.schema).length > 0) {
+      const enabled = await isFeatureEnabledForOrg(
+        dataSource,
+        principal.ownerOrgId,
+        'intake.consent',
+      )
+      if (!enabled) {
+        sendProblem(res, 403, PROBLEM_TYPES.forbidden, 'Consent is not available')
+        return
+      }
+      const response = await ensureGuestItemResponse(
+        dataSource,
+        opened.item,
+        opened.item.workflowAssignment?.isTest ?? false,
+      )
+      try {
+        await assertConsentSeen(dataSource, {
+          orgId: principal.ownerOrgId,
+          schema: opened.definition.schema,
+          responseId: response.id,
+          seen: parseConsentSeen(body.consentSeen),
+          requireServedRow: true,
+        })
+      } catch (error) {
+        if (error instanceof ConsentRuleError) {
+          sendProblem(res, 409, PROBLEM_TYPES.consentVersionChanged, error.message)
+          return
+        }
+        throw error
+      }
+    }
     const result = await submitItem(dataSource, itemId, principal, answers)
     if (!result.ok) {
       if (result.reason === 'verification_required') {
@@ -475,11 +551,44 @@ export function createGuestRouter(dataSource: DataSource): ReturnType<typeof Rou
       }
     }
 
+    let consentCopy: string | undefined
+    if (opened != null && !opened.gated && consentQuestions(opened.definition.schema).length > 0) {
+      await writeConsentDecisions(dataSource, {
+        orgId: principal.ownerOrgId,
+        schema: opened.definition.schema,
+        responseId: result.response.id,
+        answers: result.response.answers,
+        ip: clientIpFromRequest(req),
+        userAgent: req.get('user-agent') ?? null,
+      })
+      if (principal.kiosk) {
+        consentCopy = await consentCopyForResponse(dataSource, result.response.id)
+      }
+    }
     res.status(200).json({
       submitted: true,
       packetComplete: complete,
       scores: result.scores ?? [],
+      consentCopy,
     })
+  }) as RequestHandler)
+
+  r.get('/items/:itemId/consent-copy', requireGuest, (async (req, res) => {
+    const principal = requireGuestPrincipal(req)
+    if (principal.kiosk) {
+      sendProblem(res, 403, PROBLEM_TYPES.forbidden, 'Consent copy is not available on a kiosk')
+      return
+    }
+    const itemId = parseInt(String(req.params.itemId), 10)
+    const detail = Number.isNaN(itemId)
+      ? null
+      : await loadGuestItemDetail(dataSource, itemId, principal)
+    if (detail == null || detail.response == null || detail.response.status !== 'submitted') {
+      sendProblem(res, 404, PROBLEM_TYPES.notFound, 'Not found')
+      return
+    }
+    const text = await consentCopyForResponse(dataSource, detail.response.id)
+    res.type('text/plain').set('Content-Disposition', 'attachment').send(text)
   }) as RequestHandler)
 
   const marketingGuest = createMarketingGuestHandlers(dataSource)

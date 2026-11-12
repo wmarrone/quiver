@@ -248,6 +248,13 @@ function ItemPage() {
   const [formError, setFormError] = useState<string | null>(null)
   const [saveNotice, setSaveNotice] = useState<string | null>(null)
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({})
+  const [consent, setConsent] = useState<
+    Record<
+      string,
+      { title: string; summary: string; body: string; versionNumber: number; contentHash: string }
+    >
+  >({})
+  const [consentCopyText, setConsentCopyText] = useState<string | undefined>()
 
   useEffect(() => {
     if (Number.isNaN(id)) return
@@ -258,6 +265,7 @@ function ItemPage() {
         setSlug(detail.definition.slug)
         setSchema(detail.definition.schema)
         setAnswers(detail.answers ?? {})
+        setConsent(detail.consent ?? {})
         setSubmitted(detail.responseStatus === 'submitted')
         if (detail.scores != null && detail.scores.length > 0) {
           setResult({ scores: detail.scores })
@@ -332,6 +340,8 @@ function ItemPage() {
         saving={saving}
         submitting={submitting}
         errors={fieldErrors}
+        consentPresentations={consent}
+        consentCopyText={consentCopyText}
         onSave={
           readOnly
             ? undefined
@@ -358,7 +368,23 @@ function ItemPage() {
                 setSaveNotice(null)
                 setFieldErrors({})
                 try {
-                  const res = await guestApi.submitItem(id, { answers })
+                  const consentSeen = Object.fromEntries(
+                    Object.entries(consent).map(([questionId, item]) => [
+                      questionId,
+                      { version: item.versionNumber, contentHash: item.contentHash },
+                    ]),
+                  )
+                  const res = await guestApi.submitItem(id, { answers, consentSeen })
+                  const copy =
+                    res.consentCopy ??
+                    (Object.keys(consent).length > 0
+                      ? await guestApi.getConsentCopy(id)
+                      : undefined)
+                  if (copy != null) setConsentCopyText(copy)
+                  if (copy != null) {
+                    setSubmitted(true)
+                    return
+                  }
                   if (res.scores.length > 0) {
                     setResult({ scores: res.scores })
                     setSubmitted(true)

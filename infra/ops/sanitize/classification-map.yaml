@@ -1,4 +1,4 @@
-map_version: 9
+map_version: 10
 contact_scrub:
   - table: location
     column: email
@@ -48,6 +48,15 @@ free_text_scrub:
     fake_format: free_text
   - table: vcp_plan
     column: notes
+    fake_format: free_text
+  - table: consent_document
+    column: draft_title
+    fake_format: free_text
+  - table: consent_document
+    column: draft_summary
+    fake_format: free_text
+  - table: consent_document
+    column: draft_body
     fake_format: free_text
 safe_secrets_null:
   - table: marketing_support_list
@@ -942,7 +951,34 @@ key_remap:
     semantic_role: quiver_surrogate
     identifies: none
     notes: Safe-table key remap.
+  - table: consent_document
+    column: id
+    remap_format: surrogate_int
+    semantic_role: quiver_surrogate
+    identifies: none
+    notes: Safe-table key remap.
+  - table: consent_document
+    column: slug
+    remap_format: slug
+    semantic_role: quiver_surrogate
+    identifies: none
+    notes: Safe-table key remap.
+  - table: consent_document
+    column: org_id
+    remap_format: surrogate_int
+    semantic_role: quiver_surrogate
+    identifies: organization
+    notes: Safe-table key remap. Null for a platform document.
+  - table: consent_document
+    column: draft_updated_by_user_id
+    remap_format: surrogate_int
+    semantic_role: quiver_surrogate
+    identifies: staff_user
+    notes: Safe-table key remap.
 safe_table_waivers:
+  - table: consent_document
+    column: org_scope_id
+    reason: Generated scope key for uniqueness. Not a Quiver row id.
   - table: marketing_support_list_download_grant
     column: recipient_email
     reason: Mark ruled this column safe.
@@ -8612,3 +8648,261 @@ entries:
     notes: No foreign key. remap_domain user.
     remap_format: surrogate_int
     remap_domain: user
+  - table: consent_document
+    class: safe
+    action: keep
+    semantic_role: operational_metadata
+    identifies: none
+    notes: Consent template. Draft text is scrubbed. Decisions live in delete_rows tables.
+  - table: consent_approval
+    class: delete_rows
+    action: delete_rows
+    semantic_role: operational_metadata
+    identifies: none
+    notes: Insert-only consent evidence. Table-level delete_rows.
+  - table: consent_approval
+    column: id
+    action: delete_rows
+    semantic_role: operational_metadata
+    identifies: none
+    notes: Covered by the table-level delete_rows entry.
+  - table: consent_approval
+    column: consent_document_id
+    action: delete_rows
+    semantic_role: operational_metadata
+    identifies: none
+    notes: Covered by the table-level delete_rows entry.
+  - table: consent_approval
+    column: content_hash
+    action: delete_rows
+    semantic_role: operational_metadata
+    identifies: none
+    notes: Covered by the table-level delete_rows entry.
+  - table: consent_approval
+    column: approver_user_id
+    action: delete_rows
+    semantic_role: operational_metadata
+    identifies: none
+    notes: Covered by the table-level delete_rows entry.
+  - table: consent_approval
+    column: created_at
+    action: delete_rows
+    semantic_role: operational_metadata
+    identifies: none
+    notes: Covered by the table-level delete_rows entry.
+  - table: consent_document_version
+    class: delete_rows
+    action: delete_rows
+    semantic_role: operational_metadata
+    identifies: none
+    notes: Insert-only consent evidence. Table-level delete_rows.
+  - table: consent_document_version
+    column: id
+    action: delete_rows
+    semantic_role: operational_metadata
+    identifies: none
+    notes: Covered by the table-level delete_rows entry.
+  - table: consent_document_version
+    column: consent_document_id
+    action: delete_rows
+    semantic_role: operational_metadata
+    identifies: none
+    notes: Covered by the table-level delete_rows entry.
+  - table: consent_document_version
+    column: version_number
+    action: delete_rows
+    semantic_role: operational_metadata
+    identifies: none
+    notes: Covered by the table-level delete_rows entry.
+  - table: consent_document_version
+    column: document_key
+    action: delete_rows
+    semantic_role: operational_metadata
+    identifies: none
+    notes: Covered by the table-level delete_rows entry.
+  - table: consent_document_version
+    column: consent_type
+    action: delete_rows
+    semantic_role: operational_metadata
+    identifies: none
+    notes: Covered by the table-level delete_rows entry.
+  - table: consent_document_version
+    column: title
+    action: delete_rows
+    semantic_role: operational_metadata
+    identifies: none
+    notes: Covered by the table-level delete_rows entry.
+  - table: consent_document_version
+    column: summary
+    action: delete_rows
+    semantic_role: operational_metadata
+    identifies: none
+    notes: Covered by the table-level delete_rows entry.
+  - table: consent_document_version
+    column: body
+    action: delete_rows
+    semantic_role: operational_metadata
+    identifies: none
+    notes: Covered by the table-level delete_rows entry.
+  - table: consent_document_version
+    column: content_hash
+    action: delete_rows
+    semantic_role: operational_metadata
+    identifies: none
+    notes: Covered by the table-level delete_rows entry.
+  - table: consent_document_version
+    column: approval_id
+    action: delete_rows
+    semantic_role: operational_metadata
+    identifies: none
+    notes: Covered by the table-level delete_rows entry.
+  - table: consent_document_version
+    column: author_user_id
+    action: delete_rows
+    semantic_role: operational_metadata
+    identifies: none
+    notes: Covered by the table-level delete_rows entry.
+  - table: consent_document_version
+    column: published_at
+    action: delete_rows
+    semantic_role: operational_metadata
+    identifies: none
+    notes: Covered by the table-level delete_rows entry.
+  - table: consent_served
+    class: delete_rows
+    action: delete_rows
+    semantic_role: operational_metadata
+    identifies: none
+    notes: Insert-only consent evidence. Table-level delete_rows.
+  - table: consent_served
+    column: id
+    action: delete_rows
+    semantic_role: operational_metadata
+    identifies: none
+    notes: Covered by the table-level delete_rows entry.
+  - table: consent_served
+    column: workflow_response_id
+    action: delete_rows
+    semantic_role: operational_metadata
+    identifies: none
+    notes: Covered by the table-level delete_rows entry.
+  - table: consent_served
+    column: question_id
+    action: delete_rows
+    semantic_role: operational_metadata
+    identifies: none
+    notes: Covered by the table-level delete_rows entry.
+  - table: consent_served
+    column: consent_document_version_id
+    action: delete_rows
+    semantic_role: operational_metadata
+    identifies: none
+    notes: Covered by the table-level delete_rows entry.
+  - table: consent_served
+    column: content_hash
+    action: delete_rows
+    semantic_role: operational_metadata
+    identifies: none
+    notes: Covered by the table-level delete_rows entry.
+  - table: consent_served
+    column: served_at
+    action: delete_rows
+    semantic_role: operational_metadata
+    identifies: none
+    notes: Covered by the table-level delete_rows entry.
+  - table: consent_decision
+    class: delete_rows
+    action: delete_rows
+    semantic_role: operational_metadata
+    identifies: none
+    notes: Insert-only consent evidence. Table-level delete_rows.
+  - table: consent_decision
+    column: id
+    action: delete_rows
+    semantic_role: operational_metadata
+    identifies: none
+    notes: Covered by the table-level delete_rows entry.
+  - table: consent_decision
+    column: workflow_response_id
+    action: delete_rows
+    semantic_role: operational_metadata
+    identifies: none
+    notes: Covered by the table-level delete_rows entry.
+  - table: consent_decision
+    column: question_id
+    action: delete_rows
+    semantic_role: operational_metadata
+    identifies: none
+    notes: Covered by the table-level delete_rows entry.
+  - table: consent_decision
+    column: consent_document_version_id
+    action: delete_rows
+    semantic_role: operational_metadata
+    identifies: none
+    notes: Covered by the table-level delete_rows entry.
+  - table: consent_decision
+    column: content_hash
+    action: delete_rows
+    semantic_role: operational_metadata
+    identifies: none
+    notes: Covered by the table-level delete_rows entry.
+  - table: consent_decision
+    column: decision
+    action: delete_rows
+    semantic_role: operational_metadata
+    identifies: none
+    notes: Covered by the table-level delete_rows entry.
+  - table: consent_decision
+    column: withdrawable
+    action: delete_rows
+    semantic_role: operational_metadata
+    identifies: none
+    notes: Covered by the table-level delete_rows entry.
+  - table: consent_decision
+    column: ip
+    action: delete_rows
+    semantic_role: operational_metadata
+    identifies: none
+    notes: Covered by the table-level delete_rows entry.
+  - table: consent_decision
+    column: user_agent
+    action: delete_rows
+    semantic_role: operational_metadata
+    identifies: none
+    notes: Covered by the table-level delete_rows entry.
+  - table: consent_decision
+    column: created_at
+    action: delete_rows
+    semantic_role: operational_metadata
+    identifies: none
+    notes: Covered by the table-level delete_rows entry.
+  - table: consent_withdrawal
+    class: delete_rows
+    action: delete_rows
+    semantic_role: operational_metadata
+    identifies: none
+    notes: Insert-only consent evidence. Table-level delete_rows.
+  - table: consent_withdrawal
+    column: id
+    action: delete_rows
+    semantic_role: operational_metadata
+    identifies: none
+    notes: Covered by the table-level delete_rows entry.
+  - table: consent_withdrawal
+    column: consent_decision_id
+    action: delete_rows
+    semantic_role: operational_metadata
+    identifies: none
+    notes: Covered by the table-level delete_rows entry.
+  - table: consent_withdrawal
+    column: actor_user_id
+    action: delete_rows
+    semantic_role: operational_metadata
+    identifies: none
+    notes: Covered by the table-level delete_rows entry.
+  - table: consent_withdrawal
+    column: created_at
+    action: delete_rows
+    semantic_role: operational_metadata
+    identifies: none
+    notes: Covered by the table-level delete_rows entry.

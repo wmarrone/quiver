@@ -54,6 +54,7 @@ export type GuestApi = {
   getItem(itemId: number): Promise<GuestItemDetailResponse>
   saveResponse(itemId: number, body: GuestSaveResponseRequest): Promise<{ saved: boolean }>
   submitItem(itemId: number, body?: GuestSaveResponseRequest): Promise<GuestSubmitItemResponse>
+  getConsentCopy(itemId: number): Promise<string>
   logout(): Promise<void>
 }
 
@@ -115,6 +116,15 @@ export function createGuestApi(config: GuestApiClientConfig): GuestApi {
     getItem: (itemId) => request('GET', `/guest/items/${itemId}`),
     saveResponse: (itemId, body) => request('PUT', `/guest/items/${itemId}/response`, body),
     submitItem: (itemId, body) => request('POST', `/guest/items/${itemId}/submit`, body),
+    getConsentCopy: async (itemId) => {
+      const res = await fetchImpl(`${baseUrl}/guest/items/${itemId}/consent-copy`, {
+        method: 'GET',
+        credentials: 'include',
+      })
+      const text = await res.text()
+      if (!res.ok) throw new GuestApiError(text.slice(0, 200) || res.statusText, res.status)
+      return text
+    },
     logout: () => request('POST', '/guest/logout'),
   }
 }

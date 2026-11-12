@@ -69,7 +69,7 @@ export async function loadGuestItemDetail(
   }
 }
 
-async function ensureItemResponse(
+export async function ensureGuestItemResponse(
   dataSource: DataSource,
   item: WorkflowAssignmentItem,
   isTest = false,
@@ -113,7 +113,11 @@ export async function saveItemDraft(
   if (detail.gated) return { ok: false as const, reason: 'verification_required' as const }
   const assignmentRepo = dataSource.getRepository(WorkflowAssignment)
   const assignment = await assignmentRepo.findOne({ where: { id: principal.assignmentId } })
-  const response = await ensureItemResponse(dataSource, detail.item, assignment?.isTest ?? false)
+  const response = await ensureGuestItemResponse(
+    dataSource,
+    detail.item,
+    assignment?.isTest ?? false,
+  )
   if (response.status === 'submitted') {
     return { ok: false as const, reason: 'already_submitted' as const }
   }
@@ -152,7 +156,11 @@ export async function submitItem(
     where: { id: principal.assignmentId },
   })
 
-  const response = await ensureItemResponse(dataSource, detail.item, assignment?.isTest ?? false)
+  const response = await ensureGuestItemResponse(
+    dataSource,
+    detail.item,
+    assignment?.isTest ?? false,
+  )
   if (response.status === 'submitted') {
     return { ok: false as const, reason: 'already_submitted' as const }
   }
