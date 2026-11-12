@@ -1,10 +1,13 @@
+import type { IncomingMessage, ServerResponse } from 'node:http'
 import express, { type NextFunction, type Request, type Response } from 'express'
 import request from 'supertest'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { z } from 'zod'
+import * as env from '../../config/env'
 import type { McpTool, McpToolContext, McpToolOutcome } from '../mcpToolContract'
 import type * as Tools from '../tools'
 import type { AuditLogEvent } from '../../services/audit/AuditLogWriter'
+import * as principalBuild from '../../services/auth/buildPrincipalForUser'
 import { MemoryAssistantLimiter } from '../../services/assistant/assistantLimiter'
 import { createAssistantMcpRouter } from '../../routes/assistantMcp'
 
@@ -27,10 +30,36 @@ vi.mock('../tools', async (importOriginal) => {
     ...(audit != null ? { audit } : {}),
     ...(writes === true ? { writes: true } : {}),
   })
-  const extra = [tool('self_tool', 'self'), tool('plain_tool'), tool('write_tool', 'self', true)]
+  const slugTool: McpTool = {
+    name: 'slug_tool',
+    description: 'slug_tool',
+    failureMessage: 'slug_tool did not finish.',
+    inputSchema: z.object({ orgSlug: z.string().optional() }).strict(),
+    execute: async (ctx) => {
+      fake.seen.push(ctx)
+      return fake.execute(ctx)
+    },
+  }
+  const looseTool: McpTool = {
+    name: 'loose_tool',
+    description: 'loose_tool',
+    failureMessage: 'loose_tool did not finish.',
+    inputSchema: z.string(),
+    execute: async (ctx) => {
+      fake.seen.push(ctx)
+      return fake.execute(ctx)
+    },
+  }
+  const listed = [
+    tool('self_tool', 'self'),
+    tool('plain_tool'),
+    tool('write_tool', 'self', true),
+    slugTool,
+  ]
+  const extra = [...listed, looseTool]
   return {
     ...actual,
-    MCP_TOOLS: [...actual.MCP_TOOLS, ...extra],
+    MCP_TOOLS: [...actual.MCP_TOOLS, ...listed],
     findMcpTool: (name: string) => extra.find((t) => t.name === name) ?? actual.findMcpTool(name),
   }
 })
@@ -49,6 +78,11 @@ type AppOptions = {
   principal?: boolean
   audit?: boolean
   writePerMinute?: number
+  /** `null` omits the field. A number sets it. Omitted uses the usual value. */
+  homeUserId?: number | null
+  homeOrgId?: number | null
+  dataSource?: unknown
+  withStores?: boolean
 }
 
 function app(options: AppOptions = {}) {
@@ -80,8 +114,8 @@ function app(options: AppOptions = {}) {
         authenticate: async (req: Request, _res: Response, next: NextFunction) => {
           if (options.principal !== false) {
             req.principal = {
-              homeUserId: 7,
-              homeOrgId: 1,
+              ...(options.homeUserId === null ? {} : { homeUserId: options.homeUserId ?? 7 }),
+              ...(options.homeOrgId === null ? {} : { homeOrgId: options.homeOrgId ?? 1 }),
               homeOrgSlug: 'homeorg',
               effectiveOrgSlug: 'homeorg',
               actingAsUserId: null,
@@ -93,6 +127,20 @@ function app(options: AppOptions = {}) {
       } as never,
       limiter: new MemoryAssistantLimiter(),
       handle: () => undefined,
+      ...(options.dataSource != null ? { dataSource: options.dataSource as never } : {}),
+      ...(options.withStores
+        ? {
+            writeIdempotency: {
+              claim: async () => ({ kind: 'claimed' as const }),
+              store: async () => undefined,
+              release: async () => undefined,
+            },
+            deactivateTokens: {
+              issue: async () => ({ kind: 'invalid_grant' as const }),
+              claim: async () => ({ kind: 'missing' as const }),
+            },
+          }
+        : {}),
       ...(options.writePerMinute != null
         ? {
             writePerMinute: async () => options.writePerMinute!,
@@ -345,5 +393,171 @@ describe('self-audited MCP tools', () => {
     await request(server).post('/mcp').send(call('plain_tool'))
     expect(fake.seen[0]).not.toHaveProperty('audit')
     expect(fake.seen[0]!.writeAllowed).toBe(true)
+  })
+
+  it('covers router fallbacks the live grant never takes', async () => {
+    const principal = { effectiveOrgSlug: 'homeorg' } as never
+    fake.execute = async (ctx) => {
+      ctx.handle({} as IncomingMessage, {} as ServerResponse)
+      return { kind: 'ok', body: { ok: true }, principal }
+    }
+    const session = await request(app({ authn: { method: 'session' }, withStores: true }).server)
+      .post('/mcp')
+      .send(call('plain_tool'))
+    expect(session.body.result.structuredContent).toEqual({ ok: true })
+    expect(fake.seen[0]).toMatchObject({
+      defaultOrgId: 1,
+      writeIdempotency: expect.any(Object),
+      deactivateTokens: expect.any(Object),
+    })
+
+    fake.execute = async () => ({ kind: 'rate_limited' })
+    const limited = await request(app().server).post('/mcp').send(call('plain_tool'))
+    expect(limited.body.error).toMatchObject({ code: -32000, message: 'Rate limit exceeded' })
+
+    fake.execute = async () => ({ kind: 'denied', principal: null })
+    const denied = await request(app().server).post('/mcp').send(call('plain_tool'))
+    expect(denied.body.result.structuredContent).toEqual({
+      type: '/problems/cross-org-denied',
+      status: 403,
+    })
+
+    fake.execute = async () => ({ kind: 'result', body: { ran: true }, isError: false })
+    const missingArgs = await request(app().server)
+      .post('/mcp')
+      .send({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'plain_tool' } })
+    expect(missingArgs.body.result.structuredContent).toEqual({ ran: true })
+
+    for (const params of [null, { name: 1 }, []]) {
+      const unknown = await request(app().server)
+        .post('/mcp')
+        .send({ jsonrpc: '2.0', id: 1, method: 'tools/call', params })
+      expect(unknown.body.error.code).toBe(-32602)
+    }
+
+    const rejected = await request(app().server)
+      .post('/mcp')
+      .send({
+        jsonrpc: '2.0',
+        id: 1,
+        method: 'tools/call',
+        params: { name: 'plain_tool', arguments: { extra: true } },
+      })
+    expect(rejected.body.result.isError).toBe(true)
+    expect(rejected.body.result.structuredContent.error).toBe(
+      'extra is not a field on this resource.',
+    )
+
+    fake.execute = async () => ({ kind: 'result', body: { loose: true }, isError: false })
+    const loose = await request(app().server)
+      .post('/mcp')
+      .send({
+        jsonrpc: '2.0',
+        id: 1,
+        method: 'tools/call',
+        params: { name: 'loose_tool', arguments: 'text' },
+      })
+    expect(loose.body.result.structuredContent).toEqual({ loose: true })
+
+    const seenBeforeUser = fake.seen.length
+    const noUser = await request(app({ homeUserId: null }).server)
+      .post('/mcp')
+      .send(call('plain_tool'))
+    expect(noUser.status).toBe(500)
+    expect(fake.seen).toHaveLength(seenBeforeUser)
+
+    const allowlist = vi.spyOn(env, 'getAssistantOauthRedirectAllowlist').mockReturnValue([
+      { uri: '::not-a-url', displayName: 'Bad' },
+      { uri: 'https://connector.example/cb', displayName: 'Ok' },
+    ])
+    const origin = await request(app().server)
+      .post('/mcp')
+      .set('Origin', 'https://connector.example')
+      .send(call('plain_tool'))
+    allowlist.mockRestore()
+    expect(origin.status).toBe(200)
+
+    const built = vi.spyOn(principalBuild, 'buildPrincipalForUser').mockResolvedValue({
+      kind: 'ok',
+      principal: { orgId: 4, effectiveOrgSlug: 'other' } as never,
+    })
+    fake.execute = async () => ({ kind: 'result', body: { chosen: true }, isError: false })
+    const chosen = await request(
+      app({
+        homeOrgId: null,
+        dataSource: { getRepository: () => ({ findOne: async () => ({ id: 7, org: { id: 1 } }) }) },
+      }).server,
+    )
+      .post('/mcp')
+      .send({
+        jsonrpc: '2.0',
+        id: 1,
+        method: 'tools/call',
+        params: { name: 'slug_tool', arguments: { orgSlug: 'other' } },
+      })
+    built.mockRestore()
+    expect(chosen.body.result.structuredContent).toEqual({ chosen: true })
+    expect(fake.seen.at(-1)).not.toHaveProperty('defaultOrgId')
+
+    const missingUser = await request(
+      app({
+        dataSource: { getRepository: () => ({ findOne: async () => null }) },
+      }).server,
+    )
+      .post('/mcp')
+      .send({
+        jsonrpc: '2.0',
+        id: 1,
+        method: 'tools/call',
+        params: { name: 'slug_tool', arguments: { orgSlug: 'missing' } },
+      })
+    expect(missingUser.body.result.structuredContent).toEqual({
+      type: '/problems/cross-org-denied',
+      status: 403,
+    })
+
+    const missed = vi.spyOn(principalBuild, 'buildPrincipalForUser').mockResolvedValue({
+      kind: 'miss',
+    })
+    const notMember = await request(
+      app({
+        dataSource: {
+          getRepository: () => ({ findOne: async () => ({ id: 7, org: { id: 1 } }) }),
+        },
+      }).server,
+    )
+      .post('/mcp')
+      .send({
+        jsonrpc: '2.0',
+        id: 1,
+        method: 'tools/call',
+        params: { name: 'slug_tool', arguments: { orgSlug: 'other' } },
+      })
+    missed.mockRestore()
+    expect(notMember.body.result.structuredContent).toEqual({
+      type: '/problems/cross-org-denied',
+      status: 403,
+    })
+
+    const bare = express()
+    bare.use((req, _res, next) => {
+      req.body = { id: undefined, method: 1 }
+      req.audit = { log: async () => undefined } as never
+      req.principal = { homeUserId: 7, homeOrgId: 1, effectiveOrgSlug: 'homeorg' } as never
+      next()
+    })
+    bare.use(
+      '/mcp',
+      createAssistantMcpRouter({
+        flagOn: async () => true,
+        bearer: {
+          authenticate: async (_req: Request, _res: Response, next: NextFunction) => next(),
+        } as never,
+        limiter: new MemoryAssistantLimiter(),
+        handle: () => undefined,
+      }),
+    )
+    const invalid = await request(bare).post('/mcp')
+    expect(invalid.body).toMatchObject({ id: null, error: { code: -32600 } })
   })
 })
