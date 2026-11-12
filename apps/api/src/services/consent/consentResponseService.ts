@@ -1,4 +1,4 @@
-import type { DataSource } from 'typeorm'
+import type { DataSource, EntityManager } from 'typeorm'
 import type { ConsentType } from '@quiver/types'
 import { ConsentDecision } from '../../entities/ConsentDecision'
 import { ConsentDocumentVersion } from '../../entities/ConsentDocumentVersion'
@@ -19,6 +19,14 @@ export type ConsentPresentation = {
 }
 
 export type ConsentSeen = { version: number; contentHash: string }
+
+type RepoSource = DataSource | EntityManager
+
+export type VerifiedConsentVersion = {
+  questionId: string
+  versionId: number
+  contentHash: string
+}
 
 function seenMap(raw: unknown): Record<string, ConsentSeen> {
   if (raw == null || typeof raw !== 'object' || Array.isArray(raw)) return {}
@@ -106,7 +114,7 @@ export async function presentConsent(
 }
 
 export async function assertConsentSeen(
-  dataSource: DataSource,
+  dataSource: RepoSource,
   input: {
     orgId: number
     schema: unknown
@@ -114,7 +122,8 @@ export async function assertConsentSeen(
     seen: Record<string, ConsentSeen>
     requireServedRow: boolean
   },
-): Promise<void> {
+): Promise<VerifiedConsentVersion[]> {
+  const verified: VerifiedConsentVersion[] = []
   for (const question of consentQuestions(input.schema)) {
     const current = await resolveOpenVersion(dataSource, input.orgId, question.documentKey)
     const seen = input.seen[question.id]
@@ -125,36 +134,47 @@ export async function assertConsentSeen(
     ) {
       throw new ConsentRuleError(409, 'consent-version-changed', 'Consent text changed')
     }
-    if (!input.requireServedRow) continue
-    const served = await dataSource.getRepository(ConsentServed).findOne({
-      where: {
-        workflowResponseId: input.responseId,
-        questionId: question.id,
-        consentDocumentVersionId: current.id,
-        contentHash: current.contentHash,
-      },
-    })
-    if (served == null) {
-      throw new ConsentRuleError(409, 'consent-version-changed', 'Consent text changed')
+    if (input.requireServedRow) {
+      const served = await dataSource.getRepository(ConsentServed).findOne({
+        where: {
+          workflowResponseId: input.responseId,
+          questionId: question.id,
+          consentDocumentVersionId: current.id,
+          contentHash: current.contentHash,
+        },
+      })
+      if (served == null) {
+        throw new ConsentRuleError(409, 'consent-version-changed', 'Consent text changed')
+      }
     }
+    verified.push({
+      questionId: question.id,
+      versionId: current.id,
+      contentHash: current.contentHash,
+    })
   }
+  return verified
 }
 
 export async function writeConsentDecisions(
-  dataSource: DataSource,
+  dataSource: RepoSource,
   input: {
-    orgId: number
     schema: unknown
     responseId: number
     answers: Record<string, unknown>
+    verified: readonly VerifiedConsentVersion[]
     ip: string | null
     userAgent: string | null
   },
 ): Promise<void> {
+  const verifiedByQuestion = new Map(input.verified.map((row) => [row.questionId, row]))
   for (const question of consentQuestions(input.schema)) {
     const answer = input.answers[question.id]
     if (answer !== 'agree' && answer !== 'decline') continue
-    const version = await resolveOpenVersion(dataSource, input.orgId, question.documentKey)
+    const version = verifiedByQuestion.get(question.id)
+    if (version == null) {
+      throw new ConsentRuleError(409, 'consent-version-changed', 'Consent text changed')
+    }
     const existing = await dataSource.getRepository(ConsentDecision).findOne({
       where: { workflowResponseId: input.responseId, questionId: question.id },
     })
@@ -163,7 +183,7 @@ export async function writeConsentDecisions(
       dataSource.getRepository(ConsentDecision).create({
         workflowResponseId: input.responseId,
         questionId: question.id,
-        consentDocumentVersionId: version.id,
+        consentDocumentVersionId: version.versionId,
         contentHash: version.contentHash,
         decision: answer,
         withdrawable: answer === 'agree' && question.required === false,
@@ -178,14 +198,12 @@ export async function writeConsentDecisions(
 export async function consentCopyForResponse(
   dataSource: DataSource,
   responseId: number,
-): Promise<string> {
+): Promise<{ text: string; versionIds: number[] } | null> {
   const decisions = await dataSource.getRepository(ConsentDecision).find({
     where: { workflowResponseId: responseId },
     order: { id: 'ASC' },
   })
-  if (decisions.length === 0) {
-    throw new ConsentRuleError(404, 'not-found', 'No consent copy')
-  }
+  if (decisions.length === 0) return null
   const parts: string[] = []
   for (const decision of decisions) {
     const version = await dataSource.getRepository(ConsentDocumentVersion).findOne({
@@ -204,7 +222,11 @@ export async function consentCopyForResponse(
       }),
     )
   }
-  return parts.join('\n')
+  if (parts.length === 0) return null
+  return {
+    text: parts.join('\n'),
+    versionIds: decisions.map((decision) => decision.consentDocumentVersionId),
+  }
 }
 
 export async function staffConsentCopy(
@@ -223,14 +245,12 @@ export async function staffConsentCopy(
     where: { workflowAssignmentItemId: item.id },
   })
   if (response == null) throw new ConsentRuleError(404, 'not-found', 'Response not found')
-  const decisions = await dataSource.getRepository(ConsentDecision).find({
-    where: { workflowResponseId: response.id },
-  })
-  const text = await consentCopyForResponse(dataSource, response.id)
+  const copy = await consentCopyForResponse(dataSource, response.id)
+  if (copy == null) throw new ConsentRuleError(404, 'not-found', 'No consent copy')
   return {
-    text,
+    text: copy.text,
     responseId: response.id,
-    versionIds: decisions.map((decision) => decision.consentDocumentVersionId),
+    versionIds: copy.versionIds,
   }
 }
 

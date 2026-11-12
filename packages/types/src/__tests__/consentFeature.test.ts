@@ -42,6 +42,12 @@ describe('canonicalConsentText', () => {
 
   it('treats acknowledgment types as checkbox-capable', () => {
     expect(isConsentAcknowledgmentType('npp_receipt')).toBe(true)
+    expect(isConsentAcknowledgmentType('marketing')).toBe(true)
+    expect(isConsentAcknowledgmentType('photo_video')).toBe(true)
+    expect(isConsentAcknowledgmentType('informational')).toBe(true)
     expect(isConsentAcknowledgmentType('treatment')).toBe(false)
+    expect(isConsentAcknowledgmentType('financial_agreement')).toBe(false)
+    expect(isConsentAcknowledgmentType('roi_hipaa')).toBe(false)
+    expect(isConsentAcknowledgmentType('assignment_of_benefits')).toBe(false)
   })
 })

@@ -32,4 +32,19 @@ describe('ConsentControl', () => {
     expect(screen.getByRole('checkbox', { name: /Privacy notice/ })).toBeInTheDocument()
     expect(screen.queryByRole('radio', { name: /I decline/ })).not.toBeInTheDocument()
   })
+
+  it('offers agree and decline for an optional consent', () => {
+    render(
+      <ConsentControl
+        question={{ ...question, required: false }}
+        value={undefined}
+        onChange={vi.fn()}
+        id="npp"
+        presentation={{ title: 'Privacy notice', summary: 'Short', body: 'Full notice' }}
+      />,
+    )
+    expect(screen.getByRole('radio', { name: /I agree/ })).toBeInTheDocument()
+    expect(screen.getByRole('radio', { name: /I decline/ })).toBeInTheDocument()
+    expect(screen.queryByRole('checkbox')).not.toBeInTheDocument()
+  })
 })

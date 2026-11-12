@@ -13,6 +13,7 @@ describe('consentDeployAccountBlockReason', () => {
   it('runs the purge-user test only against CI or local MySQL', () => {
     expect(consentPurgeTestAllowed('127.0.0.1')).toBe(true)
     expect(consentPurgeTestAllowed('localhost')).toBe(true)
+    expect(consentPurgeTestAllowed(undefined)).toBe(false)
     expect(consentPurgeTestAllowed('prod.cluster.example')).toBe(false)
   })
 

@@ -1,4 +1,4 @@
-import type { DataSource } from 'typeorm'
+import { QueryFailedError, type DataSource, type EntityManager } from 'typeorm'
 import { IsNull } from 'typeorm'
 import {
   generateSlug,
@@ -44,8 +44,10 @@ export function consentQuestions(
   )
 }
 
+type RepoSource = DataSource | EntityManager
+
 export async function latestPublishedVersion(
-  dataSource: DataSource,
+  dataSource: RepoSource,
   orgId: number | null,
   documentKey: string,
 ): Promise<ConsentDocumentVersion | null> {
@@ -60,7 +62,7 @@ export async function latestPublishedVersion(
 }
 
 export async function resolveOpenVersion(
-  dataSource: DataSource,
+  dataSource: RepoSource,
   orgId: number,
   documentKey: string,
 ): Promise<ConsentDocumentVersion> {
@@ -99,6 +101,9 @@ async function documentForScope(
 ): Promise<ConsentDocument> {
   const row = await dataSource.getRepository(ConsentDocument).findOne({ where: { slug } })
   if (row == null) throw new ConsentRuleError(404, 'not-found', 'Consent document not found')
+  if (row.orgId == null && orgId != null) {
+    throw new ConsentRuleError(403, 'forbidden', 'Operator access required')
+  }
   if (orgId == null) {
     if (row.orgId != null)
       throw new ConsentRuleError(404, 'not-found', 'Consent document not found')
@@ -217,11 +222,20 @@ export async function publishConsentDraft(
 ): Promise<ConsentDocumentVersion> {
   const row = await documentForScope(dataSource, slug, orgId)
   const stored = storedConsentText(row.draftTitle, row.draftSummary, row.draftBody)
-  const approval = await dataSource.getRepository(ConsentApproval).findOne({
+  const approvals = await dataSource.getRepository(ConsentApproval).find({
     where: { consentDocumentId: row.id, contentHash: stored.contentHash },
     order: { id: 'DESC' },
   })
-  if (approval == null || approval.approverUserId === row.draftUpdatedByUserId) {
+  const published = await dataSource.getRepository(ConsentDocumentVersion).find({
+    where: { consentDocumentId: row.id },
+  })
+  const usedApprovalIds = new Set(published.map((version) => version.approvalId))
+  const approval = approvals.find(
+    (rowApproval) =>
+      !usedApprovalIds.has(rowApproval.id) &&
+      rowApproval.approverUserId !== row.draftUpdatedByUserId,
+  )
+  if (approval == null) {
     throw new ConsentRuleError(409, 'conflict', 'Compliance approval is required before publish')
   }
   if (orgId != null) {
@@ -247,5 +261,14 @@ export async function publishConsentDraft(
     authorUserId: row.draftUpdatedByUserId,
     publishedAt: new Date(),
   })
-  return dataSource.getRepository(ConsentDocumentVersion).save(version)
+  try {
+    return await dataSource.getRepository(ConsentDocumentVersion).save(version)
+  } catch (error) {
+    const code =
+      error instanceof QueryFailedError ? (error.driverError as { code?: string }).code : ''
+    if (code === 'ER_DUP_ENTRY') {
+      throw new ConsentRuleError(409, 'conflict', 'A version was published at the same time')
+    }
+    throw error
+  }
 }

@@ -1,4 +1,4 @@
-import type { DataSource } from 'typeorm'
+import type { DataSource, EntityManager } from 'typeorm'
 import type { GuestPrincipal } from '../../types/guestPrincipal'
 import { WorkflowAssignment } from '../../entities/WorkflowAssignment'
 import { WorkflowAssignmentItem } from '../../entities/WorkflowAssignmentItem'
@@ -44,7 +44,7 @@ export async function buildPacketResponse(
 }
 
 export async function loadGuestItemDetail(
-  dataSource: DataSource,
+  dataSource: DataSource | EntityManager,
   itemId: number,
   principal: GuestPrincipal,
 ) {
@@ -70,7 +70,7 @@ export async function loadGuestItemDetail(
 }
 
 export async function ensureGuestItemResponse(
-  dataSource: DataSource,
+  dataSource: DataSource | EntityManager,
   item: WorkflowAssignmentItem,
   isTest = false,
 ): Promise<WorkflowResponse> {
@@ -131,7 +131,7 @@ export async function saveItemDraft(
 }
 
 export async function submitItem(
-  dataSource: DataSource,
+  dataSource: DataSource | EntityManager,
   itemId: number,
   principal: GuestPrincipal,
   answers?: Record<string, unknown>,

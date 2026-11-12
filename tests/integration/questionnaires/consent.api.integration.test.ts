@@ -20,6 +20,8 @@ import {
   consentPurgeTestAllowed,
 } from '../../../apps/api/src/services/consent/consentPurgeUser'
 import { ConsentDecision } from '../../../apps/api/src/entities/ConsentDecision'
+import { ConsentServed } from '../../../apps/api/src/entities/ConsentServed'
+import { ConsentDocuments1745645100130 } from '../../../apps/api/src/migrations/1745645100130-ConsentDocuments'
 import { Org } from '../../../apps/api/src/entities/Org'
 import { OrgFeatureGrant } from '../../../apps/api/src/entities/OrgFeatureGrant'
 import { User } from '../../../apps/api/src/entities/User'
@@ -202,13 +204,11 @@ describeDb('questionnaire consent', () => {
     const key = `npp_${generateSlug().slice(0, 8)}`
     const doc = await publishConsent(key, 'informational')
     expect(doc.version).toBe(1)
-    const blocked = await agent
-      .post('/api/questionnaires')
-      .send({
-        slug: generateSlug(),
-        title: 'Needs consent',
-        schema: consentSchema('missing_key', true),
-      })
+    const blocked = await agent.post('/api/questionnaires').send({
+      slug: generateSlug(),
+      title: 'Needs consent',
+      schema: consentSchema('missing_key', true),
+    })
     expect(blocked.status).toBe(201)
     const publishMissing = await agent
       .post(`/api/questionnaires/${blocked.body.slug}/publish`)
@@ -340,11 +340,278 @@ describeDb('questionnaire consent', () => {
         `DELETE FROM consent_served WHERE question_id = 'purge_probe'`,
       )
       expect((deleted as { affectedRows?: number }).affectedRows ?? 0).toBeGreaterThan(0)
+      await expect(
+        AppDataSource.query('DELETE FROM consent_decision WHERE id > 0'),
+      ).rejects.toThrow(/append-only/)
+      await expect(
+        AppDataSource.query('UPDATE consent_decision SET decision = ? WHERE id > 0', ['decline']),
+      ).rejects.toThrow(/append-only/)
     } finally {
       await purge?.end()
       for (const host of hosts) {
         await AppDataSource.query(`DROP USER IF EXISTS '${CONSENT_PURGE_DB_USER}'@'${host}'`)
       }
+    }
+  })
+
+  it('stores an optional decline, omits a blank optional consent, and refuses a reused approval', async () => {
+    const key = `opt_${generateSlug().slice(0, 8)}`
+    const doc = await publishConsent(key, 'informational')
+    const slug = generateSlug()
+    const draft = await agent
+      .post('/api/questionnaires')
+      .send({ slug, title: 'Optional', schema: consentSchema(key, false) })
+      .expect(201)
+    await agent
+      .post(`/api/questionnaires/${slug}/publish`)
+      .send({ version: draft.body.version })
+      .expect(200)
+
+    const assignment = await agent
+      .post('/api/questionnaires/test-assignment')
+      .send({ definitionSlug: slug })
+      .expect(201)
+    const guest = request.agent(makeTestApp(() => undefined))
+    await guest
+      .post('/guest/claim')
+      .set('X-Forwarded-For', nextClaimForwardedFor())
+      .send({ token: assignment.body.grantToken })
+      .expect(200)
+    const packet = await guest.get('/guest/packet').expect(200)
+    const itemId = packet.body.items[0].id as number
+    const opened = await guest.get(`/guest/items/${itemId}`).expect(200)
+    const seen = {
+      choice: {
+        version: opened.body.consent.choice.versionNumber,
+        contentHash: opened.body.consent.choice.contentHash,
+      },
+    }
+    const omitted = await guest
+      .post(`/guest/items/${itemId}/submit`)
+      .send({ answers: {}, consentSeen: seen })
+      .expect(200)
+    expect(omitted.body.consentCopy).toBeUndefined()
+    await guest.get(`/guest/items/${itemId}/consent-copy`).expect(404)
+
+    const again = await agent
+      .post('/api/questionnaires/test-assignment')
+      .send({ definitionSlug: slug })
+      .expect(201)
+    const guest2 = request.agent(makeTestApp(() => undefined))
+    await guest2
+      .post('/guest/claim')
+      .set('X-Forwarded-For', nextClaimForwardedFor())
+      .send({ token: again.body.grantToken })
+      .expect(200)
+    const packet2 = await guest2.get('/guest/packet').expect(200)
+    const item2 = packet2.body.items[0].id as number
+    const opened2 = await guest2.get(`/guest/items/${item2}`).expect(200)
+    const declined = await guest2
+      .post(`/guest/items/${item2}/submit`)
+      .send({
+        answers: { choice: 'decline' },
+        consentSeen: {
+          choice: {
+            version: opened2.body.consent.choice.versionNumber,
+            contentHash: opened2.body.consent.choice.contentHash,
+          },
+        },
+      })
+      .expect(200)
+    expect(declined.body.submitted).toBe(true)
+    const decision = await AppDataSource.getRepository(ConsentDecision).findOne({
+      where: { questionId: 'choice', decision: 'decline' },
+      order: { id: 'DESC' },
+    })
+    expect(decision?.contentHash).toBe(opened2.body.consent.choice.contentHash)
+
+    current = operatorPrincipal(author.id, org.id, org.slug)
+    await agent
+      .put(`/api/consent-documents/${doc.slug}`)
+      .send({ title: 'Notice', summary: 'Short', body: 'Other text', scope: 'platform' })
+      .expect(200)
+    current = operatorPrincipal(approver.id, org.id, org.slug)
+    await agent
+      .post(`/api/consent-documents/${doc.slug}/approvals`)
+      .send({ scope: 'platform' })
+      .expect(201)
+    current = operatorPrincipal(author.id, org.id, org.slug)
+    await agent
+      .post(`/api/consent-documents/${doc.slug}/publish`)
+      .send({ scope: 'platform' })
+      .expect(201)
+    await agent
+      .put(`/api/consent-documents/${doc.slug}`)
+      .send({ title: 'Notice', summary: 'Short', body: 'Full text', scope: 'platform' })
+      .expect(200)
+    const reused = await agent
+      .post(`/api/consent-documents/${doc.slug}/publish`)
+      .send({ scope: 'platform' })
+    expect(reused.status).toBe(409)
+  })
+
+  it('refuses a non-operator on a platform document and a caller without the grant', async () => {
+    const key = `acl_${generateSlug().slice(0, 8)}`
+    const doc = await publishConsent(key, 'informational')
+    const grantRepo = AppDataSource.getRepository(OrgFeatureGrant)
+    await grantRepo.save(
+      grantRepo.create({
+        orgId: org.id,
+        roleKey: 'outsider',
+        featureKey: 'consent.author',
+        enabled: true,
+      }),
+    )
+    const outsider = testPrincipal({
+      userId: author.id,
+      orgId: org.id,
+      orgSlug: org.slug,
+      isAdmin: false,
+      isProvider: false,
+      roleKeys: ['outsider'],
+      orgType: PLATFORM_ORG_TYPE_CODE,
+      homeOrgType: PLATFORM_ORG_TYPE_CODE,
+      homeIsAdmin: false,
+      canAccessPhi: false,
+    })
+    current = outsider
+    await agent.get(`/api/consent-documents/${doc.slug}`).expect(403)
+    await agent
+      .put(`/api/consent-documents/${doc.slug}`)
+      .send({ title: 'Notice', summary: 'Short', body: 'Full text', scope: 'platform' })
+      .expect(403)
+    await agent
+      .post(`/api/consent-documents/${doc.slug}/publish`)
+      .send({ scope: 'platform' })
+      .expect(403)
+    current = operatorPrincipal(author.id, org.id, org.slug)
+  })
+
+  it('forces a new decision after publish and writes no evidence for an admin test response', async () => {
+    const key = `rev_${generateSlug().slice(0, 8)}`
+    const doc = await publishConsent(key, 'informational')
+    const slug = generateSlug()
+    const draft = await agent
+      .post('/api/questionnaires')
+      .send({ slug, title: 'Revise', schema: consentSchema(key, true) })
+      .expect(201)
+    await agent
+      .post(`/api/questionnaires/${slug}/publish`)
+      .send({ version: draft.body.version })
+      .expect(200)
+    const assignment = await agent
+      .post('/api/questionnaires/test-assignment')
+      .send({ definitionSlug: slug })
+      .expect(201)
+    const guest = request.agent(makeTestApp(() => undefined))
+    await guest
+      .post('/guest/claim')
+      .set('X-Forwarded-For', nextClaimForwardedFor())
+      .send({ token: assignment.body.grantToken })
+      .expect(200)
+    const packet = await guest.get('/guest/packet').expect(200)
+    const itemId = packet.body.items[0].id as number
+    const opened = await guest.get(`/guest/items/${itemId}`).expect(200)
+    const stale = {
+      choice: {
+        version: opened.body.consent.choice.versionNumber,
+        contentHash: opened.body.consent.choice.contentHash,
+      },
+    }
+    current = operatorPrincipal(author.id, org.id, org.slug)
+    await agent
+      .put(`/api/consent-documents/${doc.slug}`)
+      .send({ title: 'Notice', summary: 'Short', body: 'Revised text', scope: 'platform' })
+      .expect(200)
+    current = operatorPrincipal(approver.id, org.id, org.slug)
+    await agent
+      .post(`/api/consent-documents/${doc.slug}/approvals`)
+      .send({ scope: 'platform' })
+      .expect(201)
+    current = operatorPrincipal(author.id, org.id, org.slug)
+    await agent
+      .post(`/api/consent-documents/${doc.slug}/publish`)
+      .send({ scope: 'platform' })
+      .expect(201)
+    const staleSubmit = await guest
+      .post(`/guest/items/${itemId}/submit`)
+      .send({ answers: { choice: 'agree' }, consentSeen: stale })
+    expect(staleSubmit.status).toBe(409)
+    expect(staleSubmit.body.type).toBe('/problems/consent-version-changed')
+    const reopened = await guest.get(`/guest/items/${itemId}`).expect(200)
+    expect(reopened.body.consent.choice.contentHash).not.toBe(stale.choice.contentHash)
+    const agreed = await guest
+      .post(`/guest/items/${itemId}/submit`)
+      .send({
+        answers: { choice: 'agree' },
+        consentSeen: {
+          choice: {
+            version: reopened.body.consent.choice.versionNumber,
+            contentHash: reopened.body.consent.choice.contentHash,
+          },
+        },
+      })
+      .expect(200)
+    expect(agreed.body.submitted).toBe(true)
+    const decision = await AppDataSource.getRepository(ConsentDecision).findOne({
+      where: { contentHash: reopened.body.consent.choice.contentHash },
+      order: { id: 'DESC' },
+    })
+    expect(decision).not.toBeNull()
+    const trial = await agent
+      .post(`/api/questionnaires/${slug}/1/test-response`)
+      .send({
+        answers: { choice: 'agree' },
+        consentSeen: {
+          choice: {
+            version: reopened.body.consent.choice.versionNumber,
+            contentHash: reopened.body.consent.choice.contentHash,
+          },
+        },
+      })
+      .expect(201)
+    expect(
+      await AppDataSource.getRepository(ConsentDecision).count({
+        where: { workflowResponseId: trial.body.responseId },
+      }),
+    ).toBe(0)
+    expect(
+      await AppDataSource.getRepository(ConsentServed).count({
+        where: { workflowResponseId: trial.body.responseId },
+      }),
+    ).toBe(0)
+    const servedBefore = await AppDataSource.getRepository(ConsentServed).count({
+      where: { workflowResponseId: decision!.workflowResponseId },
+    })
+    await agent
+      .put(`/api/consent-documents/${doc.slug}`)
+      .send({ title: 'Notice', summary: 'Short', body: 'Newer text', scope: 'platform' })
+      .expect(200)
+    current = operatorPrincipal(approver.id, org.id, org.slug)
+    await agent
+      .post(`/api/consent-documents/${doc.slug}/approvals`)
+      .send({ scope: 'platform' })
+      .expect(201)
+    current = operatorPrincipal(author.id, org.id, org.slug)
+    await agent
+      .post(`/api/consent-documents/${doc.slug}/publish`)
+      .send({ scope: 'platform' })
+      .expect(201)
+    await guest.get(`/guest/items/${itemId}`).expect(200)
+    const servedAfter = await AppDataSource.getRepository(ConsentServed).count({
+      where: { workflowResponseId: decision!.workflowResponseId },
+    })
+    expect(servedAfter).toBe(servedBefore)
+    await agent
+      .delete(`/api/questionnaires/responses/${decision!.workflowResponseId}?orgSlug=${org.slug}`)
+      .expect(409)
+
+    const runner = AppDataSource.createQueryRunner()
+    try {
+      await runner.connect()
+      await expect(new ConsentDocuments1745645100130().down(runner)).rejects.toThrow(/evidence/)
+    } finally {
+      await runner.release()
     }
   })
 })
