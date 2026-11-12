@@ -38,6 +38,7 @@ import {
   type DeactivatePostState,
 } from '../mcp/mcpDeactivatePost'
 import {
+  ACTIVE_ORG_UNAVAILABLE_TOOL_BODY,
   CROSS_ORG_DENIED_TOOL_BODY,
   findMcpTool,
   INTERNAL_TOOL_BODY,
@@ -226,6 +227,22 @@ function auditablePrincipal(principal: Principal | null): principal is Principal
   return principal != null && principal.effectiveOrgSlug.length > 0
 }
 
+async function recordToolAuditSafely(
+  req: Request,
+  toolName: string,
+  principal: Principal,
+  result?: 'error' | 'denied',
+  audit?: McpAuditDetails,
+): Promise<void> {
+  try {
+    await recordToolAudit(req, toolName, principal, result, audit)
+  } catch (err) {
+    void process.stderr.write(
+      `assistant.mcp: audit failed: ${err instanceof Error ? err.message : String(err)}\n`,
+    )
+  }
+}
+
 async function recordToolAudit(
   req: Request,
   toolName: string,
@@ -284,20 +301,21 @@ async function finishTool(
   if (outcome.kind === 'denied') {
     const principal = auditablePrincipal(outcome.principal) ? outcome.principal : acting.principal
     if (auditablePrincipal(principal)) {
-      await recordToolAudit(req, toolName, principal, 'denied', stamped(outcome.audit))
+      await recordToolAuditSafely(req, toolName, principal, 'denied', stamped(outcome.audit))
     }
-    return { kind: 'reply', body: toolResult(id, CROSS_ORG_DENIED_TOOL_BODY, true) }
+    const body = outcome.unavailable ? ACTIVE_ORG_UNAVAILABLE_TOOL_BODY : CROSS_ORG_DENIED_TOOL_BODY
+    return { kind: 'reply', body: toolResult(id, body, true) }
   }
   if (outcome.kind === 'internal' || tool.audit === 'self') {
     return { kind: 'reply', body: toolResult(id, INTERNAL_TOOL_BODY, true) }
   }
   if (outcome.kind === 'failed') {
     if (auditablePrincipal(outcome.principal)) {
-      await recordToolAudit(req, toolName, outcome.principal, 'error', stamped(outcome.audit))
+      await recordToolAuditSafely(req, toolName, outcome.principal, 'error', stamped(outcome.audit))
     }
     return { kind: 'reply', body: toolResult(id, outcome.body, true) }
   }
-  await recordToolAudit(req, toolName, outcome.principal, undefined, stamped(outcome.audit))
+  await recordToolAuditSafely(req, toolName, outcome.principal, undefined, stamped(outcome.audit))
   return { kind: 'reply', body: toolResult(id, outcome.body, false) }
 }
 
@@ -470,7 +488,7 @@ async function handleMessage(
         deps,
         req,
         tool,
-        args,
+        parsed.data,
         authorization,
         caps,
         resolved,

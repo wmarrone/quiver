@@ -3,8 +3,8 @@ import { describe, expect, it, vi } from 'vitest'
 import { testPrincipal } from '../../../__tests__/testPrincipal'
 import { getOperatingUnit, listOperatingUnits } from '../operatingUnits'
 
-vi.mock('../../operational/resolveOpsScope', () => ({
-  resolveOpsScopeOrgIds: vi.fn(async () => [4]),
+vi.mock('../../operational/readableOpsScope', () => ({
+  resolveReadableOpsScopeOrgIds: vi.fn(async () => [4]),
 }))
 vi.mock('../../operational/opsScopeWriteTarget', () => ({
   loadOrgOwnerLabels: vi.fn(async () => new Map()),

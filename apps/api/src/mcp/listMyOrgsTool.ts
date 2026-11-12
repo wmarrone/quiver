@@ -1,6 +1,6 @@
 import { PLATFORM_ORG_TYPE_CODE } from '@quiver/types'
 import { z } from 'zod'
-import { composedGet, isCrossOrgDenied } from './composedGet'
+import { composedGet, isActiveOrgUnavailable, isCrossOrgDenied } from './composedGet'
 import { IWMS_LIST_CHAR_CAP } from './iwmsListCap'
 import { isRecord, type McpToolContext, type McpToolOutcome } from './mcpToolContract'
 import { projectToolProblem } from './mcpToolProblem'
@@ -80,10 +80,6 @@ function capOrgs(orgs: ListedOrg[]): ListedOrg[] {
 
 /** Composed `GET /api/me/orgs`. Direct Bearer calls stay off the allowlist. */
 export async function executeListMyOrgs(ctx: McpToolContext): Promise<McpToolOutcome> {
-  const parsed = inputSchema.safeParse(ctx.input ?? {})
-  if (!parsed.success) {
-    return { kind: 'invalid', detail: LIST_MY_ORGS_REJECTED }
-  }
   if (ctx.defaultOrgId == null || !Number.isInteger(ctx.defaultOrgId) || ctx.defaultOrgId <= 0) {
     return { kind: 'internal' }
   }
@@ -97,8 +93,15 @@ export async function executeListMyOrgs(ctx: McpToolContext): Promise<McpToolOut
     timeoutMs: ctx.timeoutMs,
   })
   if (listed.status === 401) return { kind: 'unauthorized' }
-  if (isCrossOrgDenied(listed.status, listed.body)) {
-    return { kind: 'denied', principal: listed.principal }
+  if (
+    isCrossOrgDenied(listed.status, listed.body) ||
+    isActiveOrgUnavailable(listed.status, listed.body)
+  ) {
+    return {
+      kind: 'denied',
+      principal: listed.principal,
+      ...(isActiveOrgUnavailable(listed.status, listed.body) ? { unavailable: true } : {}),
+    }
   }
   if (listed.principal == null || listed.principal.effectiveOrgSlug.length === 0) {
     return { kind: 'internal' }
@@ -114,7 +117,21 @@ export async function executeListMyOrgs(ctx: McpToolContext): Promise<McpToolOut
   if (projected == null) {
     return { kind: 'invalid', detail: 'The organization list could not be read.' }
   }
-  return { kind: 'ok', body: { orgs: capOrgs(projected) }, principal: listed.principal }
+  const orgs = capOrgs(projected)
+  const trimmed = orgs.length < projected.length
+  return {
+    kind: 'ok',
+    body: {
+      orgs,
+      truncated: trimmed,
+      ...(trimmed
+        ? {
+            hint: 'The organization list was shortened to fit. Name one of these slugs as orgSlug.',
+          }
+        : {}),
+    },
+    principal: listed.principal,
+  }
 }
 
 export const listMyOrgsInputSchema = inputSchema

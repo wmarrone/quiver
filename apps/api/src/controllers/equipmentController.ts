@@ -24,7 +24,7 @@ import {
   resolveLocationIdsInScope,
   resolveOpsWriteTarget,
 } from '../services/operational/opsScopeWriteTarget'
-import { resolveOpsScopeOrgIds } from '../services/operational/resolveOpsScope'
+import { resolveReadableOpsScopeOrgIds } from '../services/operational/readableOpsScope'
 import {
   assertNonclinicalAccess,
   assertUnrestrictedNonclinical,
@@ -322,7 +322,7 @@ export function createEquipmentController(dataSource: DataSource): {
         return
       }
       const v = parsed.value
-      const opsScopeOrgIds = await resolveOpsScopeOrgIds(dataSource, p.effectiveOrgId)
+      const opsScopeOrgIds = await resolveReadableOpsScopeOrgIds(dataSource, p)
       const repo = dataSource.getRepository(Equipment)
       const existing = await repo.findOne({
         where: { slug: slugParsed, orgId: In(opsScopeOrgIds) },
@@ -588,7 +588,7 @@ export function createEquipmentController(dataSource: DataSource): {
       if (slugParsed == null) {
         return
       }
-      const opsScopeOrgIds = await resolveOpsScopeOrgIds(dataSource, p.effectiveOrgId)
+      const opsScopeOrgIds = await resolveReadableOpsScopeOrgIds(dataSource, p)
       const repo = dataSource.getRepository(Equipment)
       const e = await repo.findOne({ where: { slug: slugParsed, orgId: In(opsScopeOrgIds) } })
       if (e == null || e.deactivatedAt != null) {

@@ -23,16 +23,22 @@ function sessionActingAs(req: Request): number | undefined {
   return typeof v === 'number' && Number.isFinite(v) ? v : undefined
 }
 
+export type SessionResponseBuild =
+  | { kind: 'ok'; body: SessionResponse }
+  | { kind: 'none' }
+  | { kind: 'revoked'; activeOrgId: number; user: User }
+
 /**
  * Builds the SPA `SessionResponse` from Passport `req.user`, optional impersonation session,
  * optional `X-Org-Context` (mirrors API principal org-context PHI rules), and active-org membership.
+ * A revoked hat is reported once, from the same membership lookup the response uses.
  */
 export async function buildSessionResponseForRequest(
   req: Request,
   dataSource: DataSource,
-): Promise<SessionResponse | null> {
+): Promise<SessionResponseBuild> {
   if (typeof req.isAuthenticated !== 'function' || !req.isAuthenticated() || !req.user) {
-    return null
+    return { kind: 'none' }
   }
   const actor = req.user
   const actorRow = await dataSource.getRepository(User).findOne({
@@ -40,18 +46,23 @@ export async function buildSessionResponseForRequest(
     relations: ['org'],
   })
   if (actorRow == null || actorRow.org == null || actorRow.org.deactivatedAt != null) {
-    return null
+    return { kind: 'none' }
   }
   const aid = sessionActingAs(req)
+  const hat = aid != null ? undefined : sessionActiveOrgId(req)
   // While impersonating, session.activeOrgId is the target's hat — resolve the actor
   // against their default org so home* stays the operator platform identity.
   const actorResolved = await resolveHomeOrgForUser(
     dataSource,
     actorRow,
-    aid != null ? undefined : sessionActiveOrgId(req),
+    hat,
+    aid == null && hat != null ? { strict: true } : undefined,
   )
+  if (actorResolved.kind === 'miss' && hat != null) {
+    return { kind: 'revoked', activeOrgId: hat, user: actorRow }
+  }
   if (actorResolved.kind !== 'ok') {
-    return null
+    return { kind: 'none' }
   }
   const actorHome = actorResolved.home
 
@@ -175,5 +186,5 @@ export async function buildSessionResponseForRequest(
     ...sessionFieldsFromNonclinicalScope(nonclinical),
   }
 
-  return { principal, impersonation }
+  return { kind: 'ok', body: { principal, impersonation } }
 }

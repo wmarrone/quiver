@@ -69,8 +69,8 @@ export type OpsScopeResolution = {
 /**
  * Resolves the operational (IWMS) scope for `effectiveOrgId`.
  *
- * Walks **forward** portfolio + holding edges (source → target) up to {@link ORG_NETWORK_MAX_DEPTH}
- * hops and collects practice-typed orgs. Also walks **forward** Support Service edges
+ * Walks **forward** portfolio + holding edges (source → target) with no hop cap
+ * and collects practice-typed orgs. Also walks **forward** Support Service edges
  * from `self`: a practice target is included directly; a Network target is a coverage
  * Network and continues through portfolio/holding (remaining depth).
  *

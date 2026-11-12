@@ -40,7 +40,7 @@ import {
   locationUnitMoveFields,
   type LocationUnitMoveFields,
 } from '../services/operational/locationUnitMoveAudit'
-import { resolveOpsScopeOrgIds } from '../services/operational/resolveOpsScope'
+import { resolveReadableOpsScopeOrgIds } from '../services/operational/readableOpsScope'
 import {
   assertNonclinicalAccess,
   assertUnrestrictedNonclinical,
@@ -457,7 +457,7 @@ export function createLocationController(dataSource: DataSource): {
         return
       }
       const v = parsed.value
-      const scopeOrgIds = await resolveOpsScopeOrgIds(dataSource, p.effectiveOrgId)
+      const scopeOrgIds = await resolveReadableOpsScopeOrgIds(dataSource, p)
       const existing = await dataSource.getRepository(Location).findOne({
         where: { slug: slugParsed, orgId: In(scopeOrgIds) },
       })
@@ -719,7 +719,7 @@ export function createLocationController(dataSource: DataSource): {
       if (slugParsed == null) {
         return
       }
-      const scopeOrgIds = await resolveOpsScopeOrgIds(dataSource, p.effectiveOrgId)
+      const scopeOrgIds = await resolveReadableOpsScopeOrgIds(dataSource, p)
       const repo = dataSource.getRepository(Location)
       const l = await repo.findOne({ where: { slug: slugParsed, orgId: In(scopeOrgIds) } })
       if (l == null) {

@@ -7,14 +7,14 @@ import {
 } from '@quiver/types'
 import { testPrincipal } from '../../../__tests__/testPrincipal'
 import { hostVisibleInNonclinicalScope } from '../../authz/nonclinicalHostScope'
-import { resolveOpsScope } from '../../operational/resolveOpsScope'
+import { readableOpsScope } from '../../operational/readableOpsScope'
 import { getDocument, listDocuments, type ListDocumentsQuery } from '../documents'
 
 const featureEnabled = vi.fn(async (_key: string) => true)
 
-vi.mock('../../operational/resolveOpsScope', () => ({
-  resolveOpsScope: vi.fn(),
-  resolveOpsScopeOrgIds: vi.fn(async () => [4]),
+vi.mock('../../operational/readableOpsScope', () => ({
+  readableOpsScope: vi.fn(),
+  resolveReadableOpsScopeOrgIds: vi.fn(async () => [4]),
 }))
 vi.mock('../../featureAccess/FeatureAccessResolver', () => ({
   FeatureAccessResolver: vi.fn().mockImplementation(() => ({
@@ -101,7 +101,7 @@ const featureDenied = {
 beforeEach(() => {
   featureEnabled.mockImplementation(async () => true)
   vi.mocked(hostVisibleInNonclinicalScope).mockResolvedValue(true)
-  vi.mocked(resolveOpsScope).mockResolvedValue({
+  vi.mocked(readableOpsScope).mockResolvedValue({
     self: { id: 4, slug: 'self', name: 'Self', type: 2 },
     practices: [{ id: 10, slug: 'hub', name: 'Hub', type: 2 }],
   } as never)
@@ -119,7 +119,7 @@ describe('document list', () => {
       principal,
       listQuery({ ownerPracticeSlug: 'nope' }),
     )
-    vi.mocked(resolveOpsScope).mockResolvedValue(null)
+    vi.mocked(readableOpsScope).mockResolvedValue(null)
     const noOrg = await listDocuments(
       dataSource(null),
       principal,

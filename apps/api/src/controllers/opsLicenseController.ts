@@ -22,7 +22,7 @@ import {
   resolveLocationIdsForOwner,
   resolveOpsWriteTarget,
 } from '../services/operational/opsScopeWriteTarget'
-import { resolveOpsScopeOrgIds } from '../services/operational/resolveOpsScope'
+import { resolveReadableOpsScopeOrgIds } from '../services/operational/readableOpsScope'
 import {
   assertNonclinicalAccess,
   rowVisibleByLocationAndCoverage,
@@ -421,7 +421,7 @@ export function createOpsLicenseController(dataSource: DataSource): {
         return
       }
       const v = parsed.value
-      const opsScopeOrgIds = await resolveOpsScopeOrgIds(dataSource, p.effectiveOrgId)
+      const opsScopeOrgIds = await resolveReadableOpsScopeOrgIds(dataSource, p)
       const repo = dataSource.getRepository(OpsLicense)
       const existing = await repo.findOne({
         where: { slug: slugParsed, orgId: In(opsScopeOrgIds) },
@@ -722,7 +722,7 @@ export function createOpsLicenseController(dataSource: DataSource): {
       if (slugParsed == null) {
         return
       }
-      const opsScopeOrgIds = await resolveOpsScopeOrgIds(dataSource, p.effectiveOrgId)
+      const opsScopeOrgIds = await resolveReadableOpsScopeOrgIds(dataSource, p)
       const repo = dataSource.getRepository(OpsLicense)
       const existing = await repo.findOne({
         where: { slug: slugParsed, orgId: In(opsScopeOrgIds) },

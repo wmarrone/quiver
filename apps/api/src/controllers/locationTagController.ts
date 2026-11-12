@@ -9,7 +9,7 @@ import {
   loadOrgOwnerLabels,
   resolveOpsWriteTarget,
 } from '../services/operational/opsScopeWriteTarget'
-import { resolveOpsScopeOrgIds } from '../services/operational/resolveOpsScope'
+import { resolveReadableOpsScopeOrgIds } from '../services/operational/readableOpsScope'
 import { assertUnrestrictedNonclinical } from '../services/authz/resolveNonclinicalScope'
 import {
   getLocationTag,
@@ -153,7 +153,7 @@ export function createLocationTagController(dataSource: DataSource): {
         return
       }
       const v = parsed.value
-      const scopeOrgIds = await resolveOpsScopeOrgIds(dataSource, p.effectiveOrgId)
+      const scopeOrgIds = await resolveReadableOpsScopeOrgIds(dataSource, p)
       const repo = dataSource.getRepository(LocationTag)
       const existing = await repo.findOne({
         where: { slug: slugParsed, orgId: In(scopeOrgIds) },
@@ -229,7 +229,7 @@ export function createLocationTagController(dataSource: DataSource): {
       }
       const slugParsed = requireSlugParam(req, res, 'Location tag', 'format-or-missing')
       if (slugParsed == null) return
-      const scopeOrgIds = await resolveOpsScopeOrgIds(dataSource, p.effectiveOrgId)
+      const scopeOrgIds = await resolveReadableOpsScopeOrgIds(dataSource, p)
       const repo = dataSource.getRepository(LocationTag)
       const row = await repo.findOne({
         where: { slug: slugParsed, orgId: In(scopeOrgIds) },

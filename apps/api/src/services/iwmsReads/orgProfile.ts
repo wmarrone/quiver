@@ -8,7 +8,7 @@ import { OrgOperationalProfile } from '../../entities/OrgOperationalProfile'
 import { PROBLEM_TYPES, problemResult, type ProblemResult } from '../../middleware/problemJson'
 import type { Principal } from '../../types/principal'
 import { nonclinicalAccessProblem } from '../authz/resolveNonclinicalScope'
-import { resolveOpsScope } from '../operational/resolveOpsScope'
+import { readableOpsScope } from '../operational/readableOpsScope'
 import { readOk, type IwmsReadResult } from './readResult'
 
 export type GetOrgProfileQuery = { ownerPracticeSlug: string | null }
@@ -91,7 +91,7 @@ export async function loadContactSlugMap(
 
 /**
  * Resolves which org's operational profile to read.
- * - `ownerPracticeSlug` → that practice must be in the IWMS ops scope (same set as the picker).
+ * - `ownerPracticeSlug` → that practice must be in the readable IWMS set (same admission as the picker).
  * - otherwise → effective org, only when it is a practice or practice-group Network.
  *
  * Reads do not require cross-org `full` write access; writes resolve their own target.
@@ -102,7 +102,7 @@ export async function profileTargetOrgIdForRead(
   ownerPracticeSlug: string | null | undefined,
 ): Promise<{ kind: 'org'; orgId: number } | ProblemResult> {
   if (ownerPracticeSlug != null && ownerPracticeSlug !== '') {
-    const scope = await resolveOpsScope(dataSource, principal.effectiveOrgId)
+    const scope = await readableOpsScope(dataSource, principal)
     if (scope == null) {
       return problemResult(404, PROBLEM_TYPES.notFound, 'Organization not found')
     }

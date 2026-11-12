@@ -361,7 +361,7 @@ describe('AssistantBearerAuthenticator', () => {
     return composed.req
   }
 
-  it('returns cross-org-denied for a composed miss, a dead default org, and a mismatched marker', async () => {
+  it('returns active-org-unavailable for a composed miss, a dead membership, and a mismatched marker', async () => {
     for (const next of [
       { kind: 'miss' as const },
       { kind: 'no_principal' as const },
@@ -374,7 +374,11 @@ describe('AssistantBearerAuthenticator', () => {
       const result = await run(composedOrgProfile(9), 'read')
       expect(result.nexted).toBe(false)
       expect(result.res.statusCode).toBe(403)
-      expect(result.res.body).toEqual({ type: PROBLEM_TYPES.crossOrgDenied, status: 403 })
+      expect(result.res.body).toMatchObject({
+        type: PROBLEM_TYPES.activeOrgUnavailable,
+        title: 'Active organization no longer available',
+        status: 403,
+      })
     }
   })
 

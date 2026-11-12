@@ -135,7 +135,7 @@ async function loadStoredDocumentForGet(
 ): Promise<Document | null> {
   const p = req.principal
   if (p == null) return null
-  const d = await findDocumentInOpsScope(dataSource, slug, p.effectiveOrgId)
+  const d = await findDocumentInOpsScope(dataSource, slug, p)
   if (d == null || d.deactivatedAt != null) {
     sendProblem(res, 404, PROBLEM_TYPES.notFound, 'Document not found')
     return null
@@ -212,7 +212,7 @@ export function createDocumentController(
       const hostType = v.hostType as DocumentHostTypeKey
       if (!(await assertHostFeature(dataSource, p, hostType, req, res))) return
 
-      const host = await resolveHost(dataSource, hostType, v.hostSlug, p.effectiveOrgId)
+      const host = await resolveHost(dataSource, hostType, v.hostSlug, p)
       if (host == null) {
         sendProblem(res, 404, PROBLEM_TYPES.notFound, 'Host not found')
         return
@@ -333,7 +333,7 @@ export function createDocumentController(
         return
       }
 
-      const d = await findDocumentInOpsScope(dataSource, slug, p.effectiveOrgId)
+      const d = await findDocumentInOpsScope(dataSource, slug, p)
       if (d == null || d.deactivatedAt != null) {
         sendProblem(res, 404, PROBLEM_TYPES.notFound, 'Document not found')
         return
@@ -499,7 +499,7 @@ export function createDocumentController(
       }
       const v = parsed.value
 
-      const d = await findDocumentInOpsScope(dataSource, slug, p.effectiveOrgId)
+      const d = await findDocumentInOpsScope(dataSource, slug, p)
       if (d == null || d.deactivatedAt != null) {
         sendProblem(res, 404, PROBLEM_TYPES.notFound, 'Document not found')
         return
@@ -560,7 +560,7 @@ export function createDocumentController(
       if (slug == null) return
       if (!(await assertEffectiveOrgWriteAccess(dataSource, p, res))) return
 
-      const d = await findDocumentInOpsScope(dataSource, slug, p.effectiveOrgId)
+      const d = await findDocumentInOpsScope(dataSource, slug, p)
       if (d == null || d.deactivatedAt != null) {
         sendProblem(res, 404, PROBLEM_TYPES.notFound, 'Document not found')
         return

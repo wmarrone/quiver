@@ -1,3 +1,4 @@
+import { listPracticesInputSchema } from '@quiver/types'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { describe, expect, it } from 'vitest'
 import type { Principal } from '../../types/principal'
@@ -24,22 +25,8 @@ describe('executeListPractices', () => {
     remoteAddress: '203.0.113.8',
   }
 
-  it('rejects practiceSlug before any composed call', async () => {
-    let calls = 0
-    const outcome = await executeListPractices({
-      actingOrgId: null,
-      effectiveActingOrgId: 1,
-      ...base,
-      input: { practiceSlug: 'home' },
-      handle: () => {
-        calls += 1
-      },
-    })
-    expect(outcome).toEqual({
-      kind: 'invalid',
-      detail: 'list_practices only accepts orgSlug',
-    })
-    expect(calls).toBe(0)
+  it('rejects practiceSlug before any composed call', () => {
+    expect(listPracticesInputSchema.safeParse({ practiceSlug: 'home' }).success).toBe(false)
   })
 
   it('projects slug and name and does not send X-Org-Context', async () => {

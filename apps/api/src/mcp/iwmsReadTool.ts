@@ -1,6 +1,6 @@
 import type { IwmsListResource, ListIwmsRecordsInput } from '@quiver/types'
 import type { Principal } from '../types/principal'
-import { composedGet, isCrossOrgDenied } from './composedGet'
+import { composedGet, isActiveOrgUnavailable, isCrossOrgDenied } from './composedGet'
 import { capIwmsList, capIwmsSingle } from './iwmsListCap'
 import { redactIwmsBody } from './iwmsRedaction'
 import { IWMS_RECORDS } from './iwmsRecordCatalog'
@@ -37,7 +37,7 @@ export function iwmsGetPath(
   includeDeactivated: boolean,
 ): string {
   const route = IWMS_RECORDS[resource]
-  const path = `${route.listPath}/${encodeURIComponent(slug)}`
+  const path = `${route.listPath}/${encodeURIComponent(slug.toLowerCase())}`
   if (!includeDeactivated || !route.queryKeys.includes('includeDeactivated')) return path
   return `${path}?includeDeactivated=true`
 }
@@ -65,8 +65,16 @@ export async function readIwmsResource(
     timeoutMs: ctx.timeoutMs,
   })
   if (result.status === 401) return { kind: 'unauthorized' }
-  if (isCrossOrgDenied(result.status, result.body)) {
-    return { kind: 'denied', principal: result.principal, audit: { iwmsResource: resource } }
+  if (
+    isCrossOrgDenied(result.status, result.body) ||
+    isActiveOrgUnavailable(result.status, result.body)
+  ) {
+    return {
+      kind: 'denied',
+      principal: result.principal,
+      ...(isActiveOrgUnavailable(result.status, result.body) ? { unavailable: true } : {}),
+      audit: { iwmsResource: resource },
+    }
   }
   if (!usablePrincipal(result.principal)) return { kind: 'internal' }
   const audit = { iwmsResource: resource }

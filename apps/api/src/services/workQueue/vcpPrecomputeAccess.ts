@@ -31,7 +31,7 @@ async function practiceAccess(
   orgId: number,
 ): Promise<'ok' | 'not_member' | 'not_unrestricted'> {
   const principal = principalOf(
-    await buildPrincipalForUser(dataSource, user, { activeOrgId: orgId }),
+    await buildPrincipalForUser(dataSource, user, { activeOrgId: orgId, strict: true }),
   )
   if (principal == null || principal.effectiveOrgId !== orgId) return 'not_member'
   if (principal.nonclinicalScope.kind !== 'unrestricted') return 'not_unrestricted'
@@ -78,7 +78,7 @@ export async function recheckVcpPrecomputeRequester(
 
   if (input.origin === 'concession-mapping') {
     const principal = principalOf(
-      await buildPrincipalForUser(dataSource, user, { activeOrgId: input.orgId }),
+      await buildPrincipalForUser(dataSource, user, { activeOrgId: input.orgId, strict: true }),
     )
     if (principal == null || principal.effectiveOrgId !== input.orgId) {
       return { ok: false, reason: 'requester_not_member' }

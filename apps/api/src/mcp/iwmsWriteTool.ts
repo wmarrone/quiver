@@ -1,9 +1,10 @@
 import { randomBytes } from 'node:crypto'
 import { composedWrite } from './composedWrite'
-import { isCrossOrgDenied, type ComposedGetResult } from './composedGet'
+import { isActiveOrgUnavailable, isCrossOrgDenied, type ComposedGetResult } from './composedGet'
 import { IWMS_WRITE_DATA_CAP_BYTES } from './iwmsWriteCatalog'
 import { isIwmsUpdateResource, redactIwmsBody, WRITE_RESPONSE_RESOURCE } from './iwmsRedaction'
 import {
+  ACTIVE_ORG_UNAVAILABLE_TOOL_BODY,
   CROSS_ORG_DENIED_TOOL_BODY,
   INTERNAL_TOOL_BODY,
   isRecord,
@@ -205,14 +206,24 @@ export async function runIwmsWrite(
   } catch {
     composed = null
   }
-  if (composed != null && isCrossOrgDenied(composed.status, composed.body)) {
+  if (
+    composed != null &&
+    (isActiveOrgUnavailable(composed.status, composed.body) ||
+      isCrossOrgDenied(composed.status, composed.body))
+  ) {
     try {
       await audit({ ...fields, phase: 'result', outcome: 'denied', status: composed.status })
     } catch {
       logLeg('assistant_write_result_audit_failed', mcpCallId)
     }
     await idempotency?.release()
-    return { kind: 'result', body: CROSS_ORG_DENIED_TOOL_BODY, isError: true }
+    return {
+      kind: 'result',
+      body: isActiveOrgUnavailable(composed.status, composed.body)
+        ? ACTIVE_ORG_UNAVAILABLE_TOOL_BODY
+        : CROSS_ORG_DENIED_TOOL_BODY,
+      isError: true,
+    }
   }
   const status = composed?.status ?? null
   const outcome = writeOutcome(status)

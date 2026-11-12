@@ -29,7 +29,7 @@ import {
   unrestrictedNonclinicalProblem,
 } from '../authz/resolveNonclinicalScope'
 import { FeatureAccessResolver } from '../featureAccess/FeatureAccessResolver'
-import { resolveOpsScope, resolveOpsScopeOrgIds } from '../operational/resolveOpsScope'
+import { readableOpsScope, resolveReadableOpsScopeOrgIds } from '../operational/readableOpsScope'
 import { readOk, type IwmsReadResult } from './readResult'
 
 export type ListDocumentsQuery = {
@@ -113,9 +113,9 @@ export async function resolveHost(
   dataSource: DataSource,
   hostType: DocumentHostTypeKey,
   hostSlug: string,
-  effectiveOrgId: number,
+  principal: Principal,
 ): Promise<ResolvedHost | null> {
-  const scopeOrgIds = await resolveOpsScopeOrgIds(dataSource, effectiveOrgId)
+  const scopeOrgIds = await resolveReadableOpsScopeOrgIds(dataSource, principal)
   switch (hostType) {
     case 'org': {
       // Self org, or a practice in IWMS ops scope (portfolio drill-in).
@@ -201,9 +201,9 @@ export async function resolveHost(
 export async function findDocumentInOpsScope(
   dataSource: DataSource,
   slug: string,
-  effectiveOrgId: number,
+  principal: Principal,
 ): Promise<Document | null> {
-  const scopeOrgIds = await resolveOpsScopeOrgIds(dataSource, effectiveOrgId)
+  const scopeOrgIds = await resolveReadableOpsScopeOrgIds(dataSource, principal)
   return dataSource.getRepository(Document).findOne({
     where: { slug, orgId: In(scopeOrgIds) },
   })
@@ -214,7 +214,7 @@ async function ownerPracticeOrgIdForDocuments(
   principal: Principal,
   ownerPracticeSlug: string,
 ): Promise<{ kind: 'org'; orgId: number } | ProblemResult> {
-  const scope = await resolveOpsScope(dataSource, principal.effectiveOrgId)
+  const scope = await readableOpsScope(dataSource, principal)
   if (scope == null) {
     return problemResult(404, PROBLEM_TYPES.notFound, 'Organization not found')
   }
@@ -458,7 +458,7 @@ export async function listDocuments(
     const hostType = hostDef.key as DocumentHostTypeKey
     const featureDenied = await hostFeatureProblem(dataSource, principal, hostType)
     if (featureDenied != null) return featureDenied
-    const host = await resolveHost(dataSource, hostType, hostSlugQ, principal.effectiveOrgId)
+    const host = await resolveHost(dataSource, hostType, hostSlugQ, principal)
     if (host == null) {
       return problemResult(404, PROBLEM_TYPES.notFound, 'Host not found')
     }
@@ -512,7 +512,7 @@ export async function getDocument(
   const slug = slugParamResult(query.slug, 'Document', 'format-or-missing')
   if (slug.kind === 'problem') return slug
 
-  const d = await findDocumentInOpsScope(dataSource, slug.slug, principal.effectiveOrgId)
+  const d = await findDocumentInOpsScope(dataSource, slug.slug, principal)
   if (d == null || d.deactivatedAt != null) {
     return problemResult(404, PROBLEM_TYPES.notFound, 'Document not found')
   }

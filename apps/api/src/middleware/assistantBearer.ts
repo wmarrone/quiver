@@ -217,10 +217,12 @@ export class AssistantBearerAuthenticator {
     )
     if (built.kind !== 'ok' || (actingOrgId != null && built.principal.orgId !== actingOrgId)) {
       if (composed && actingOrgId != null) {
-        res.status(403).type('application/problem+json').json({
-          type: PROBLEM_TYPES.crossOrgDenied,
-          status: 403,
-        })
+        sendProblem(
+          res,
+          403,
+          PROBLEM_TYPES.activeOrgUnavailable,
+          'Active organization no longer available',
+        )
         return
       }
       await deny('org_deactivated', user.id, user.orgId, grant.id)

@@ -25,7 +25,7 @@ import {
   resolveLocationIdsForOwner,
   resolveOpsWriteTarget,
 } from '../services/operational/opsScopeWriteTarget'
-import { resolveOpsScopeOrgIds } from '../services/operational/resolveOpsScope'
+import { resolveReadableOpsScopeOrgIds } from '../services/operational/readableOpsScope'
 import {
   assertNonclinicalAccess,
   rowVisibleByLocationAndCoverage,
@@ -475,7 +475,7 @@ export function createVendorContractController(dataSource: DataSource): {
         return
       }
       const v = parsed.value
-      const opsScopeOrgIds = await resolveOpsScopeOrgIds(dataSource, p.effectiveOrgId)
+      const opsScopeOrgIds = await resolveReadableOpsScopeOrgIds(dataSource, p)
       const repo = dataSource.getRepository(VendorContract)
       const existing = await repo.findOne({
         where: { slug: slugParsed, orgId: In(opsScopeOrgIds) },
@@ -873,7 +873,7 @@ export function createVendorContractController(dataSource: DataSource): {
       if (slugParsed == null) {
         return
       }
-      const opsScopeOrgIds = await resolveOpsScopeOrgIds(dataSource, p.effectiveOrgId)
+      const opsScopeOrgIds = await resolveReadableOpsScopeOrgIds(dataSource, p)
       const repo = dataSource.getRepository(VendorContract)
       const existing = await repo.findOne({
         where: { slug: slugParsed, orgId: In(opsScopeOrgIds) },

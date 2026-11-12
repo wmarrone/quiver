@@ -4,8 +4,8 @@ import { LICENSE_TYPE_BY_CODE, OPS_SCOPE_BY_KEY } from '@quiver/types'
 import { testPrincipal } from '../../../__tests__/testPrincipal'
 import { getOpsLicense, listOpsLicenses } from '../opsLicenses'
 
-vi.mock('../../operational/resolveOpsScope', () => ({
-  resolveOpsScopeOrgIds: vi.fn(async () => [4]),
+vi.mock('../../operational/readableOpsScope', () => ({
+  resolveReadableOpsScopeOrgIds: vi.fn(async () => [4]),
 }))
 vi.mock('../../operational/opsScopeWriteTarget', () => ({
   loadOrgOwnerLabels: vi.fn(async () => new Map()),

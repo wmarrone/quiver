@@ -68,6 +68,7 @@ import { IWMS_INPUT_REJECTED } from './iwmsReadTool'
 import { type McpTool } from './mcpToolContract'
 
 export {
+  ACTIVE_ORG_UNAVAILABLE_TOOL_BODY,
   CROSS_ORG_DENIED_TOOL_BODY,
   INTERNAL_TOOL_BODY,
   type McpTool,

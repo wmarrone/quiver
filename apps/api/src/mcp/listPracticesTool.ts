@@ -1,6 +1,5 @@
-import { listPracticesInputSchema } from '@quiver/types'
 import { GET_OPS_SCOPE_PRACTICES_ROUTE } from './assistantBearerRoutes'
-import { composedGet, isCrossOrgDenied } from './composedGet'
+import { composedGet, isActiveOrgUnavailable, isCrossOrgDenied } from './composedGet'
 import {
   bearerRoutePath,
   isRecord,
@@ -37,10 +36,6 @@ function projectPractices(body: unknown): { practices: { slug: string; name: str
  * Sending the selected practice would collapse the list to that practice.
  */
 export async function executeListPractices(options: McpToolContext): Promise<McpToolOutcome> {
-  const parsed = listPracticesInputSchema.safeParse(options.input ?? {})
-  if (!parsed.success) {
-    return { kind: 'invalid', detail: LIST_PRACTICES_REJECTED }
-  }
   const listed = await composedGet({
     handle: options.handle,
     path: PRACTICES,
@@ -50,8 +45,15 @@ export async function executeListPractices(options: McpToolContext): Promise<Mcp
     timeoutMs: options.timeoutMs,
   })
   if (listed.status === 401) return { kind: 'unauthorized' }
-  if (isCrossOrgDenied(listed.status, listed.body)) {
-    return { kind: 'denied', principal: listed.principal }
+  if (
+    isCrossOrgDenied(listed.status, listed.body) ||
+    isActiveOrgUnavailable(listed.status, listed.body)
+  ) {
+    return {
+      kind: 'denied',
+      principal: listed.principal,
+      ...(isActiveOrgUnavailable(listed.status, listed.body) ? { unavailable: true } : {}),
+    }
   }
   if (listed.principal == null || listed.principal.effectiveOrgSlug.length === 0) {
     return { kind: 'internal' }

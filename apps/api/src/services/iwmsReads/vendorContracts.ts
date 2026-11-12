@@ -32,7 +32,7 @@ import {
   rowVisibleByLocationAndCoverage,
 } from '../authz/resolveNonclinicalScope'
 import { loadOrgOwnerLabels } from '../operational/opsScopeWriteTarget'
-import { resolveOpsScopeOrgIds } from '../operational/resolveOpsScope'
+import { resolveReadableOpsScopeOrgIds } from '../operational/readableOpsScope'
 import { readOk, type IwmsReadResult } from './readResult'
 
 export type ListVendorContractsQuery = { includeDeactivated: boolean }
@@ -182,7 +182,7 @@ export async function listVendorContracts(
 ): Promise<IwmsReadResult<VendorContractResponse[]>> {
   const denied = nonclinicalAccessProblem(principal.nonclinicalScope)
   if (denied != null) return denied
-  const scopeOrgIds = await resolveOpsScopeOrgIds(dataSource, principal.effectiveOrgId)
+  const scopeOrgIds = await resolveReadableOpsScopeOrgIds(dataSource, principal)
   const qb = dataSource
     .getRepository(VendorContract)
     .createQueryBuilder('vc')
@@ -249,7 +249,7 @@ export async function getVendorContract(
   if (denied != null) return denied
   const slug = slugParamResult(query.slug, 'Vendor contract', 'format-or-missing')
   if (slug.kind === 'problem') return slug
-  const scopeOrgIds = await resolveOpsScopeOrgIds(dataSource, principal.effectiveOrgId)
+  const scopeOrgIds = await resolveReadableOpsScopeOrgIds(dataSource, principal)
   const row = await dataSource.getRepository(VendorContract).findOne({
     where: { slug: slug.slug, orgId: In(scopeOrgIds) },
   })

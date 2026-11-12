@@ -4,11 +4,11 @@ import { ORG_TYPE_BY_KEY } from '@quiver/types'
 import { testPrincipal } from '../../../__tests__/testPrincipal'
 import { Org } from '../../../entities/Org'
 import { OrgOperationalProfile } from '../../../entities/OrgOperationalProfile'
-import { resolveOpsScope } from '../../operational/resolveOpsScope'
+import { readableOpsScope } from '../../operational/readableOpsScope'
 import { getOrgProfile } from '../orgProfile'
 
-vi.mock('../../operational/resolveOpsScope', () => ({
-  resolveOpsScope: vi.fn(),
+vi.mock('../../operational/readableOpsScope', () => ({
+  readableOpsScope: vi.fn(),
 }))
 
 const created = new Date('2026-01-01T00:00:00Z')
@@ -95,11 +95,11 @@ describe('org profile read', () => {
   })
 
   it('returns 404 when the ops scope or the named practice is missing', async () => {
-    vi.mocked(resolveOpsScope).mockResolvedValueOnce(null)
+    vi.mocked(readableOpsScope).mockResolvedValueOnce(null)
     const noOrg = await getOrgProfile(dataSource(null, null), principal, {
       ownerPracticeSlug: 'prac5',
     })
-    vi.mocked(resolveOpsScope).mockResolvedValueOnce(scope(NETWORK_TYPE))
+    vi.mocked(readableOpsScope).mockResolvedValueOnce(scope(NETWORK_TYPE))
     const noPractice = await getOrgProfile(dataSource(null, null), principal, {
       ownerPracticeSlug: 'nope',
     })
@@ -131,7 +131,7 @@ describe('org profile read', () => {
   })
 
   it('returns the empty shape when no profile exists for a scoped practice', async () => {
-    vi.mocked(resolveOpsScope).mockResolvedValueOnce(scope(NETWORK_TYPE))
+    vi.mocked(readableOpsScope).mockResolvedValueOnce(scope(NETWORK_TYPE))
     const result = await getOrgProfile(dataSource(null, null), principal, {
       ownerPracticeSlug: 'prac5',
     })

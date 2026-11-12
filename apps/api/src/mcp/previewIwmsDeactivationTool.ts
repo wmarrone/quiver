@@ -1,5 +1,5 @@
 import type { EntityManager } from 'typeorm'
-import { composedGet, isCrossOrgDenied } from './composedGet'
+import { composedGet, isActiveOrgUnavailable, isCrossOrgDenied } from './composedGet'
 import { capIwmsSingle } from './iwmsListCap'
 import { PREVIEW_IWMS_DEACTIVATION_DESCRIPTION } from './iwmsDeactivateCopy'
 import {
@@ -8,11 +8,7 @@ import {
   vendorDeactivateDependents,
 } from './iwmsDeactivateDependents'
 import { iwmsGetPath } from './iwmsReadTool'
-import {
-  argumentRejectionDetail,
-  previewIwmsDeactivationInputSchema,
-  type DeactivateIwmsResource,
-} from './iwmsWriteCatalog'
+import { argumentRejectionDetail, type DeactivateIwmsResource } from './iwmsWriteCatalog'
 import { isRecord, type McpToolContext, type McpToolOutcome } from './mcpToolContract'
 
 export { PREVIEW_IWMS_DEACTIVATION_DESCRIPTION }
@@ -55,11 +51,7 @@ async function sideCounts(
 }
 
 export async function executePreviewIwmsDeactivation(ctx: McpToolContext): Promise<McpToolOutcome> {
-  const parsed = previewIwmsDeactivationInputSchema.safeParse(ctx.input ?? {})
-  if (!parsed.success) {
-    return { kind: 'invalid', detail: rejectPreviewIwmsDeactivation(parsed.error) }
-  }
-  const { resource, slug } = parsed.data
+  const { resource, slug } = ctx.input as { resource: DeactivateIwmsResource; slug: string }
   const result = await composedGet({
     handle: ctx.handle,
     path: iwmsGetPath(resource, slug, false),
@@ -69,8 +61,15 @@ export async function executePreviewIwmsDeactivation(ctx: McpToolContext): Promi
     ...(ctx.timeoutMs != null ? { timeoutMs: ctx.timeoutMs } : {}),
   })
   if (result.status === 401) return { kind: 'unauthorized' }
-  if (isCrossOrgDenied(result.status, result.body)) {
-    return { kind: 'denied', principal: result.principal }
+  if (
+    isCrossOrgDenied(result.status, result.body) ||
+    isActiveOrgUnavailable(result.status, result.body)
+  ) {
+    return {
+      kind: 'denied',
+      principal: result.principal,
+      ...(isActiveOrgUnavailable(result.status, result.body) ? { unavailable: true } : {}),
+    }
   }
   if (result.status !== 200) {
     return {

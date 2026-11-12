@@ -22,7 +22,7 @@ import {
   rowVisibleByLocationAndCoverage,
 } from '../authz/resolveNonclinicalScope'
 import { loadOrgOwnerLabels } from '../operational/opsScopeWriteTarget'
-import { resolveOpsScopeOrgIds } from '../operational/resolveOpsScope'
+import { resolveReadableOpsScopeOrgIds } from '../operational/readableOpsScope'
 import { readOk, type IwmsReadResult } from './readResult'
 
 export type ListOpsLicensesQuery = { includeDeactivated: boolean }
@@ -155,7 +155,7 @@ export async function listOpsLicenses(
 ): Promise<IwmsReadResult<OpsLicenseResponse[]>> {
   const denied = nonclinicalAccessProblem(principal.nonclinicalScope)
   if (denied != null) return denied
-  const scopeOrgIds = await resolveOpsScopeOrgIds(dataSource, principal.effectiveOrgId)
+  const scopeOrgIds = await resolveReadableOpsScopeOrgIds(dataSource, principal)
   const qb = dataSource
     .getRepository(OpsLicense)
     .createQueryBuilder('ol')
@@ -216,7 +216,7 @@ export async function getOpsLicense(
   if (denied != null) return denied
   const slug = slugParamResult(query.slug, 'Ops license', 'format-or-missing')
   if (slug.kind === 'problem') return slug
-  const scopeOrgIds = await resolveOpsScopeOrgIds(dataSource, principal.effectiveOrgId)
+  const scopeOrgIds = await resolveReadableOpsScopeOrgIds(dataSource, principal)
   const row = await dataSource.getRepository(OpsLicense).findOne({
     where: { slug: slug.slug, orgId: In(scopeOrgIds) },
   })

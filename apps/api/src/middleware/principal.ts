@@ -1,13 +1,10 @@
 import type { RequestHandler } from 'express'
 import type { DataSource } from 'typeorm'
-import { Org } from '../entities/Org'
 import { User } from '../entities/User'
 import type { Principal } from '../types/principal'
-import {
-  sessionActiveOrgId,
-  setSessionActiveOrgId,
-} from '../services/users/UserOrgMembershipService'
+import { sessionActiveOrgId } from '../services/users/UserOrgMembershipService'
 import { buildPrincipalForUser } from '../services/auth/buildPrincipalForUser'
+import { clearRevokedActiveOrg } from '../services/auth/clearRevokedActiveOrg'
 import { PROBLEM_TYPES, sendProblem } from './problemJson'
 import type { AssistantBearerAuthenticator } from './assistantBearer'
 
@@ -83,37 +80,8 @@ export function createPrincipalMiddleware(
       return
     }
     if (built.kind === 'miss') {
-      setSessionActiveOrgId(req, null)
-      if (typeof req.session.save === 'function') {
-        try {
-          await new Promise<void>((resolve, reject) => {
-            req.session.save((err) => {
-              if (err) reject(err)
-              else resolve()
-            })
-          })
-        } catch (err) {
-          void process.stderr.write(
-            `principal: failed to clear stale activeOrgId: ${err instanceof Error ? err.message : String(err)}\n`,
-          )
-        }
-      }
       if (requestedActiveOrgId != null) {
-        const cleared = await dataSource.getRepository(Org).findOne({
-          where: { id: requestedActiveOrgId },
-        })
-        await req.audit?.log({
-          action: 'ACTIVE_ORG_CHANGED',
-          resourceType: 'organization',
-          resourceId: requestedActiveOrgId,
-          actorUserId: u.id,
-          actorOrgId: u.orgId,
-          details: {
-            fromOrgId: requestedActiveOrgId,
-            ...(cleared != null ? { fromOrgSlug: cleared.slug } : {}),
-            reason: 'membership_revoked',
-          },
-        })
+        await clearRevokedActiveOrg(req, dataSource, u, requestedActiveOrgId)
       }
       sendProblem(
         res,

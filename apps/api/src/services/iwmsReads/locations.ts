@@ -30,7 +30,7 @@ import {
   outOfUnitScopeNotFoundProblem,
 } from '../authz/resolveNonclinicalScope'
 import { loadOrgOwnerLabels } from '../operational/opsScopeWriteTarget'
-import { resolveOpsScopeOrgIds } from '../operational/resolveOpsScope'
+import { resolveReadableOpsScopeOrgIds } from '../operational/readableOpsScope'
 import { readOk, type IwmsReadResult } from './readResult'
 
 export type ListLocationsQuery = { includeDeactivated: boolean; type: unknown }
@@ -202,7 +202,7 @@ export async function listLocations(
 ): Promise<IwmsReadResult<LocationResponse[]>> {
   const denied = nonclinicalAccessProblem(principal.nonclinicalScope)
   if (denied != null) return denied
-  const scopeOrgIds = await resolveOpsScopeOrgIds(dataSource, principal.effectiveOrgId)
+  const scopeOrgIds = await resolveReadableOpsScopeOrgIds(dataSource, principal)
   const qb = dataSource
     .getRepository(Location)
     .createQueryBuilder('l')
@@ -265,7 +265,7 @@ export async function getLocation(
   if (denied != null) return denied
   const slug = slugParamResult(query.slug, 'Location', 'format-or-missing')
   if (slug.kind === 'problem') return slug
-  const scopeOrgIds = await resolveOpsScopeOrgIds(dataSource, principal.effectiveOrgId)
+  const scopeOrgIds = await resolveReadableOpsScopeOrgIds(dataSource, principal)
   const l = await dataSource
     .getRepository(Location)
     .findOne({ where: { slug: slug.slug, orgId: In(scopeOrgIds) } })

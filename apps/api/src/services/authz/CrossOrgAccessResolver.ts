@@ -20,9 +20,12 @@ export class CrossOrgAccessResolver {
   private readonly pairCache = new Map<string, CrossOrgAccess[]>()
 
   /**
-   * Max relationship hops (edges) from principal org to target for hierarchical chains.
-   * Set to 5 to accommodate: national holding → regional holding → wrapper network →
-   * practice (4 hops) plus one upstream context edge (e.g. stakeholder → national = 5 hops).
+   * Grant-walk ceiling. A target reached from a node at this depth is still granted.
+   * The financial tree is uncapped and is merged beside this walk, so a practice the
+   * tree contains past the ceiling is still admitted. The tree does not walk
+   * support-service edges, so those paths are grant-only and this ceiling still
+   * denies a covered practice the walk cannot reach. IWMS reads use the same
+   * merged admission, so that practice is not listed and cannot be written.
    */
   private static readonly MAX_HIERARCHICAL_DEPTH = 5
 

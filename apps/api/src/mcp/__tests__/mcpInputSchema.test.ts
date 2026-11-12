@@ -132,6 +132,17 @@ describe('MCP tool input schemas', () => {
     expect(updateProps.orgSlug).toEqual(expect.any(Object))
     expect(create.required).not.toContain('orgSlug')
     expect(jsonSchema('list_my_orgs').properties).toEqual({})
+    for (const tool of MCP_TOOLS) {
+      const schema = jsonSchema(tool.name)
+      const properties = schema.properties as Record<string, unknown> | undefined
+      const required = schema.required as string[] | undefined
+      if (tool.name === 'list_my_orgs') {
+        expect(properties?.orgSlug, tool.name).toBeUndefined()
+        continue
+      }
+      expect(properties?.orgSlug, tool.name).toEqual(expect.any(Object))
+      expect(required ?? [], tool.name).not.toContain('orgSlug')
+    }
     expect(update.required).not.toContain('slug')
     for (const name of ['create_iwms_record', 'update_iwms_record']) {
       const tool = MCP_TOOLS.find((entry) => entry.name === name)

@@ -1,5 +1,6 @@
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { DataSource } from 'typeorm'
+import { ACTIVE_ORG_UNAVAILABLE } from '@quiver/types'
 import type { z, ZodError } from 'zod'
 import type { AssistantLimiter } from '../services/assistant/assistantLimiter'
 import type { AssistantDeactivateTokenStore } from '../services/assistant/assistantDeactivateToken'
@@ -91,7 +92,13 @@ export function mcpAuditDetailFields(audit: McpAuditDetails | undefined): Record
 export type McpToolOutcome =
   | { kind: 'unauthorized' }
   | { kind: 'invalid'; detail: string }
-  | { kind: 'denied'; principal: Principal | null; audit?: McpAuditDetails }
+  | {
+      kind: 'denied'
+      principal: Principal | null
+      audit?: McpAuditDetails
+      /** Revoked membership. The router keeps this type instead of cross-org-denied. */
+      unavailable?: boolean
+    }
   | { kind: 'internal' }
   | { kind: 'failed'; body: unknown; principal: Principal; audit?: McpAuditDetails }
   | { kind: 'ok'; body: unknown; principal: Principal; audit?: McpAuditDetails }
@@ -119,5 +126,10 @@ export type McpTool = {
 
 export const CROSS_ORG_DENIED_TOOL_BODY = {
   type: '/problems/cross-org-denied',
+  status: 403,
+} as const
+
+export const ACTIVE_ORG_UNAVAILABLE_TOOL_BODY = {
+  type: ACTIVE_ORG_UNAVAILABLE,
   status: 403,
 } as const

@@ -5,8 +5,8 @@ import { testPrincipal } from '../../../__tests__/testPrincipal'
 import type * as HostScope from '../../authz/nonclinicalHostScope'
 import { getEquipment, listEquipment } from '../equipment'
 
-vi.mock('../../operational/resolveOpsScope', () => ({
-  resolveOpsScopeOrgIds: vi.fn(async () => [4]),
+vi.mock('../../operational/readableOpsScope', () => ({
+  resolveReadableOpsScopeOrgIds: vi.fn(async () => [4]),
 }))
 vi.mock('../../operational/opsScopeWriteTarget', () => ({
   loadOrgOwnerLabels: vi.fn(async () => new Map()),

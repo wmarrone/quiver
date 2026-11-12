@@ -30,7 +30,7 @@ import {
   outOfUnitScopeNotFoundProblem,
 } from '../authz/resolveNonclinicalScope'
 import { loadOrgOwnerLabels } from '../operational/opsScopeWriteTarget'
-import { resolveOpsScopeOrgIds } from '../operational/resolveOpsScope'
+import { resolveReadableOpsScopeOrgIds } from '../operational/readableOpsScope'
 import { readOk, type IwmsReadResult } from './readResult'
 
 export type ListEquipmentQuery = { includeDeactivated: boolean; category: unknown }
@@ -147,7 +147,7 @@ export async function listEquipment(
 ): Promise<IwmsReadResult<EquipmentResponse[]>> {
   const denied = nonclinicalAccessProblem(principal.nonclinicalScope)
   if (denied != null) return denied
-  const scopeOrgIds = await resolveOpsScopeOrgIds(dataSource, principal.effectiveOrgId)
+  const scopeOrgIds = await resolveReadableOpsScopeOrgIds(dataSource, principal)
   const qb = dataSource
     .getRepository(Equipment)
     .createQueryBuilder('e')
@@ -199,7 +199,7 @@ export async function getEquipment(
   if (denied != null) return denied
   const slug = slugParamResult(query.slug, 'Equipment', 'format-or-missing')
   if (slug.kind === 'problem') return slug
-  const scopeOrgIds = await resolveOpsScopeOrgIds(dataSource, principal.effectiveOrgId)
+  const scopeOrgIds = await resolveReadableOpsScopeOrgIds(dataSource, principal)
   const e = await dataSource.getRepository(Equipment).findOne({
     where: { slug: slug.slug, orgId: In(scopeOrgIds) },
   })

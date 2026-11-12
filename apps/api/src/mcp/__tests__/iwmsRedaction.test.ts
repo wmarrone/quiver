@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   IWMS_GET_RESOURCES,
   IWMS_LIST_RESOURCES,
+  listIwmsRecordsInputSchema,
   type IwmsListResource,
   type LocationResponse,
 } from '@quiver/types'
@@ -637,14 +638,11 @@ describe('IWMS read tool results', () => {
       expect(JSON.stringify(outcome)).not.toContain('secret-slug')
       expect(JSON.stringify(outcome)).not.toContain(String(ORG_ID))
     }
-    const rejected = await executeListIwmsRecords(
-      ctx({
-        input: { resource: 'contact', practiceSlug: 'secret-slug' },
-        handle: respond(200, []),
-      }),
-    )
-    expect(rejected).toEqual({ kind: 'invalid', detail: 'The IWMS arguments were rejected.' })
-    expect(JSON.stringify(rejected)).not.toContain('secret-slug')
+    const rejected = listIwmsRecordsInputSchema.safeParse({
+      resource: 'contact',
+      practiceSlug: 'secret-slug',
+    })
+    expect(rejected.success).toBe(false)
 
     for (const status of [403, 500]) {
       const problem = {
@@ -708,7 +706,7 @@ describe('IWMS read tool results', () => {
     })
     expect(JSON.stringify(res.body.result)).not.toContain('secret-slug')
     expect(audits).toEqual([])
-  })
+  }, 12_000)
 })
 
 describe('practice tools', () => {

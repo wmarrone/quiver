@@ -1,4 +1,4 @@
-import { getIwmsRecordInputSchema } from '@quiver/types'
+import type { GetIwmsRecordInput } from '@quiver/types'
 import { IWMS_INPUT_REJECTED, iwmsGetPath, readIwmsResource } from './iwmsReadTool'
 import type { McpToolContext, McpToolOutcome } from './mcpToolContract'
 
@@ -21,12 +21,11 @@ export function rejectGetIwmsRecord(input: unknown): string {
 }
 
 export async function executeGetIwmsRecord(ctx: McpToolContext): Promise<McpToolOutcome> {
-  const parsed = getIwmsRecordInputSchema.safeParse(ctx.input ?? {})
-  if (!parsed.success) return { kind: 'invalid', detail: rejectGetIwmsRecord(ctx.input) }
+  const data = ctx.input as GetIwmsRecordInput
   return readIwmsResource(
     ctx,
-    parsed.data.resource,
-    iwmsGetPath(parsed.data.resource, parsed.data.slug, parsed.data.includeDeactivated === true),
+    data.resource,
+    iwmsGetPath(data.resource, data.slug, data.includeDeactivated === true),
     'single',
   )
 }

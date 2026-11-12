@@ -9,7 +9,7 @@ import {
 import { z } from 'zod'
 import type { Principal } from '../types/principal'
 import { GET_DEFINITIONS_ROUTE } from './assistantBearerRoutes'
-import { composedGet, isCrossOrgDenied } from './composedGet'
+import { composedGet, isActiveOrgUnavailable, isCrossOrgDenied } from './composedGet'
 import { bearerRoutePath, type McpToolContext, type McpToolOutcome } from './mcpToolContract'
 
 export const DEFINITIONS_CATALOG_UNREADABLE = 'The definitions list could not be read.'
@@ -67,8 +67,15 @@ export async function readDefinitionsCatalog(
     timeoutMs: options.timeoutMs,
   })
   if (listed.status === 401) return { kind: 'unauthorized' }
-  if (isCrossOrgDenied(listed.status, listed.body)) {
-    return { kind: 'denied', principal: listed.principal }
+  if (
+    isCrossOrgDenied(listed.status, listed.body) ||
+    isActiveOrgUnavailable(listed.status, listed.body)
+  ) {
+    return {
+      kind: 'denied',
+      principal: listed.principal,
+      ...(isActiveOrgUnavailable(listed.status, listed.body) ? { unavailable: true } : {}),
+    }
   }
   if (listed.principal == null || listed.principal.effectiveOrgSlug.length === 0) {
     return { kind: 'internal' }

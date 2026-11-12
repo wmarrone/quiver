@@ -13,7 +13,7 @@ import {
 } from '../authz/resolveNonclinicalScope'
 import { loadGroupUnitMembersFor } from '../operational/expandOperatingUnit'
 import { loadOrgOwnerLabels } from '../operational/opsScopeWriteTarget'
-import { resolveOpsScopeOrgIds } from '../operational/resolveOpsScope'
+import { resolveReadableOpsScopeOrgIds } from '../operational/readableOpsScope'
 import { readOk, type IwmsReadResult } from './readResult'
 
 export type ListOperatingUnitsQuery = { includeDeactivated: boolean }
@@ -120,7 +120,7 @@ export async function listOperatingUnits(
 ): Promise<IwmsReadResult<OperatingUnitResponse[]>> {
   const denied = nonclinicalAccessProblem(principal.nonclinicalScope)
   if (denied != null) return denied
-  const scopeOrgIds = await resolveOpsScopeOrgIds(dataSource, principal.effectiveOrgId)
+  const scopeOrgIds = await resolveReadableOpsScopeOrgIds(dataSource, principal)
   const qb = dataSource
     .getRepository(OperatingUnit)
     .createQueryBuilder('ou')
@@ -147,7 +147,7 @@ export async function getOperatingUnit(
   if (denied != null) return denied
   const slug = slugParamResult(query.slug, 'Operating unit', 'format-or-missing')
   if (slug.kind === 'problem') return slug
-  const scopeOrgIds = await resolveOpsScopeOrgIds(dataSource, principal.effectiveOrgId)
+  const scopeOrgIds = await resolveReadableOpsScopeOrgIds(dataSource, principal)
   const row = await dataSource.getRepository(OperatingUnit).findOne({
     where: { slug: slug.slug, orgId: In(scopeOrgIds) },
   })

@@ -23,7 +23,7 @@ import {
   loadOrgOwnerLabels,
   resolveOpsWriteTarget,
 } from '../services/operational/opsScopeWriteTarget'
-import { resolveOpsScopeOrgIds } from '../services/operational/resolveOpsScope'
+import { resolveReadableOpsScopeOrgIds } from '../services/operational/readableOpsScope'
 import { assertUnrestrictedNonclinical } from '../services/authz/resolveNonclinicalScope'
 import type { Principal } from '../types/principal'
 import { isMysqlDuplicateKeyError } from '../util/mysqlErrors'
@@ -203,7 +203,7 @@ export function createOperatingUnitController(dataSource: DataSource): {
         return
       }
       const v = parsed.value
-      const scopeOrgIds = await resolveOpsScopeOrgIds(dataSource, p.effectiveOrgId)
+      const scopeOrgIds = await resolveReadableOpsScopeOrgIds(dataSource, p)
       const repo = dataSource.getRepository(OperatingUnit)
       const existing = await repo.findOne({
         where: { slug: slugParsed, orgId: In(scopeOrgIds) },
@@ -269,7 +269,7 @@ export function createOperatingUnitController(dataSource: DataSource): {
         sendProblem(res, 400, PROBLEM_TYPES.badRequest, 'Invalid request', parsed.message)
         return
       }
-      const scopeOrgIds = await resolveOpsScopeOrgIds(dataSource, p.effectiveOrgId)
+      const scopeOrgIds = await resolveReadableOpsScopeOrgIds(dataSource, p)
       const repo = dataSource.getRepository(OperatingUnit)
       const row = await repo.findOne({
         where: { slug: slugParsed, orgId: In(scopeOrgIds) },
@@ -419,7 +419,7 @@ export function createOperatingUnitController(dataSource: DataSource): {
       }
       const slugParsed = requireSlugParam(req, res, 'Operating unit', 'format-or-missing')
       if (slugParsed == null) return
-      const scopeOrgIds = await resolveOpsScopeOrgIds(dataSource, p.effectiveOrgId)
+      const scopeOrgIds = await resolveReadableOpsScopeOrgIds(dataSource, p)
       const repo = dataSource.getRepository(OperatingUnit)
       const row = await repo.findOne({
         where: { slug: slugParsed, orgId: In(scopeOrgIds) },

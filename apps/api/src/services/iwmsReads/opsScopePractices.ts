@@ -2,7 +2,7 @@ import type { DataSource } from 'typeorm'
 import type { OpsScopePracticesResponse } from '@quiver/types'
 import { PROBLEM_TYPES, problemResult } from '../../middleware/problemJson'
 import type { Principal } from '../../types/principal'
-import { resolveOpsScope } from '../operational/resolveOpsScope'
+import { readableOpsScope } from '../operational/readableOpsScope'
 import { readOk, type IwmsReadResult } from './readResult'
 
 export type ListOpsScopePracticesQuery = Record<string, never>
@@ -12,7 +12,7 @@ export async function listOpsScopePractices(
   principal: Principal,
   _query: ListOpsScopePracticesQuery,
 ): Promise<IwmsReadResult<OpsScopePracticesResponse>> {
-  const scope = await resolveOpsScope(dataSource, principal.effectiveOrgId)
+  const scope = await readableOpsScope(dataSource, principal)
   if (scope == null) {
     return problemResult(404, PROBLEM_TYPES.notFound, 'Organization not found')
   }

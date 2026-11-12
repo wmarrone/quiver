@@ -5,17 +5,9 @@ import { ORG_TYPE_BY_KEY, RELATIONSHIP_CONTEXT_BY_KEY } from '@quiver/types'
 import { Org } from '../../../entities/Org'
 import { OrgRelationship } from '../../../entities/OrgRelationship'
 import { testPrincipal } from '../../../__tests__/testPrincipal'
-import type { AuthorizedFinancialTree } from '../../vcp/vcpOrgRollupService'
+import { readableOpsScope } from '../readableOpsScope'
 import { resolveOpsScope } from '../resolveOpsScope'
 import { resolveOpsWriteTarget } from '../opsScopeWriteTarget'
-
-vi.mock('../../authz/CrossOrgAccessResolver', () => ({
-  CrossOrgAccessResolver: class {
-    async resolveAccess() {
-      return [{ accessLevel: 'full', canAccessPhi: true }]
-    }
-  },
-}))
 
 const portfolio = RELATIONSHIP_CONTEXT_BY_KEY.get('portfolio')!.code
 const holding = RELATIONSHIP_CONTEXT_BY_KEY.get('holding')!.code
@@ -47,18 +39,24 @@ function makeDataSource(rels: RelRow[], orgs: OrgRow[]): DataSource {
         return {
           find: async (opts: {
             where:
-              | Array<{ sourceOrgId: number; context: number }>
-              | { sourceOrgId: number; context: number }
+              | Array<{ sourceOrgId?: number; targetOrgId?: number; context?: number }>
+              | { sourceOrgId?: number; targetOrgId?: number; context?: number }
           }) => {
             const wheres = Array.isArray(opts.where) ? opts.where : [opts.where]
             return rels
               .filter(
                 (rel) =>
                   rel.deactivatedAt == null &&
-                  wheres.some(
-                    (where) =>
-                      where.sourceOrgId === rel.sourceOrgId && where.context === rel.context,
-                  ),
+                  wheres.some((where) => {
+                    if (where.sourceOrgId != null && where.sourceOrgId !== rel.sourceOrgId) {
+                      return false
+                    }
+                    if (where.targetOrgId != null && where.targetOrgId !== rel.targetOrgId) {
+                      return false
+                    }
+                    if (where.context != null && where.context !== rel.context) return false
+                    return where.sourceOrgId != null || where.targetOrgId != null
+                  }),
               )
               .map((rel) => {
                 const row = new OrgRelationship()
@@ -66,6 +64,7 @@ function makeDataSource(rels: RelRow[], orgs: OrgRow[]): DataSource {
                 row.targetOrgId = rel.targetOrgId
                 row.context = rel.context
                 row.deactivatedAt = rel.deactivatedAt
+                row.isHipaaBa = false
                 return row
               })
           },
@@ -122,16 +121,27 @@ function deepFixture(): { rels: RelRow[]; orgs: OrgRow[] } {
     })
     previous = id
   }
+  orgs.push({ id: 17, slug: 'read-level', name: 'Read level', type: aud, deactivatedAt: null })
+  rels.push({ sourceOrgId: 1, targetOrgId: 17, context: portfolio, deactivatedAt: null })
+  let covered = 60
+  for (let hop = 1; hop <= 6; hop += 1) {
+    const id = 80 + hop
+    orgs.push({
+      id,
+      slug: hop === 6 ? 'covered-deep' : `covered-hop-${hop}`,
+      name: hop === 6 ? 'Deep covered practice' : `Covered hop ${hop}`,
+      type: hop === 6 ? aud : network,
+      deactivatedAt: null,
+    })
+    rels.push({
+      sourceOrgId: covered,
+      targetOrgId: id,
+      context: hop === 6 ? portfolio : holding,
+      deactivatedAt: null,
+    })
+    covered = id
+  }
   return { rels, orgs }
-}
-
-const emptyTree: AuthorizedFinancialTree = {
-  orgIds: [],
-  orgSlugs: [],
-  switchTargetIds: [],
-  parentByPracticeId: new Map(),
-  nodesByOrgId: new Map(),
-  childIds: new Map(),
 }
 
 function response() {
@@ -170,7 +180,6 @@ describe('uncapped ops scope write parity', () => {
       orgSlug: 'root',
       orgType: network,
       isAdmin: true,
-      homeFinancialTree: emptyTree,
     })
     for (const practice of scope!.practices) {
       const res = response()
@@ -190,6 +199,26 @@ describe('uncapped ops scope write parity', () => {
     expect(refused).toBeNull()
     expect(stakeholder.statuses).toContain(404)
 
+    const reader = testPrincipal({
+      userId: 6,
+      orgId: 1,
+      orgSlug: 'root',
+      orgType: network,
+      isAdmin: false,
+    })
+    const readLevel = response()
+    const readTarget = await resolveOpsWriteTarget(ds, reader, {
+      ownerPracticeSlug: 'read-level',
+      res: readLevel as unknown as Response,
+    })
+    expect(readTarget).toBeNull()
+    expect(readLevel.statuses).toContain(403)
+    const readable = await readableOpsScope(ds, reader)
+    expect(readable!.practices.map((practice) => practice.id)).toEqual(
+      expect.arrayContaining([16, 17]),
+    )
+    expect(readable!.practices.map((practice) => practice.id)).not.toContain(70)
+
     const coverage = await resolveOpsScope(ds, 50)
     const supportCaller = testPrincipal({
       userId: 5,
@@ -197,14 +226,26 @@ describe('uncapped ops scope write parity', () => {
       orgSlug: 'support',
       orgType: support,
       isAdmin: true,
-      homeFinancialTree: emptyTree,
     })
     const covered = response()
     const coveredTarget = await resolveOpsWriteTarget(ds, supportCaller, {
       ownerPracticeSlug: 'covered',
       res: covered as unknown as Response,
     })
-    expect(coverage!.practices.map((practice) => practice.id)).toContain(61)
+    expect(coverage!.practices.map((practice) => practice.id)).toEqual(
+      expect.arrayContaining([61, 86]),
+    )
     expect(coveredTarget?.ownerOrgId).toBe(61)
+    const deep = response()
+    const deepTarget = await resolveOpsWriteTarget(ds, supportCaller, {
+      ownerPracticeSlug: 'covered-deep',
+      res: deep as unknown as Response,
+    })
+    expect(deepTarget).toBeNull()
+    expect(deep.statuses).toContain(403)
+    expect(deep.statuses).not.toContain(404)
+    const supportReadable = await readableOpsScope(ds, supportCaller)
+    expect(supportReadable!.practices.map((practice) => practice.id)).toContain(61)
+    expect(supportReadable!.practices.map((practice) => practice.id)).not.toContain(86)
   })
 })

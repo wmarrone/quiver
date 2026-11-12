@@ -7,7 +7,7 @@ import type { Principal } from '../../types/principal'
 import { slugParamResult } from '../../util/resourceSlug'
 import { nonclinicalAccessProblem } from '../authz/resolveNonclinicalScope'
 import { loadOrgOwnerLabels } from '../operational/opsScopeWriteTarget'
-import { resolveOpsScopeOrgIds } from '../operational/resolveOpsScope'
+import { resolveReadableOpsScopeOrgIds } from '../operational/readableOpsScope'
 import { readOk, type IwmsReadResult } from './readResult'
 
 export type ListLocationTagsQuery = { includeDeactivated: boolean }
@@ -48,7 +48,7 @@ export async function listLocationTags(
 ): Promise<IwmsReadResult<LocationTagResponse[]>> {
   const denied = nonclinicalAccessProblem(principal.nonclinicalScope)
   if (denied != null) return denied
-  const scopeOrgIds = await resolveOpsScopeOrgIds(dataSource, principal.effectiveOrgId)
+  const scopeOrgIds = await resolveReadableOpsScopeOrgIds(dataSource, principal)
   const qb = dataSource
     .getRepository(LocationTag)
     .createQueryBuilder('t')
@@ -85,7 +85,7 @@ export async function getLocationTag(
   if (denied != null) return denied
   const slug = slugParamResult(query.slug, 'Location tag', 'format-or-missing')
   if (slug.kind === 'problem') return slug
-  const scopeOrgIds = await resolveOpsScopeOrgIds(dataSource, principal.effectiveOrgId)
+  const scopeOrgIds = await resolveReadableOpsScopeOrgIds(dataSource, principal)
   const row = await dataSource.getRepository(LocationTag).findOne({
     where: { slug: slug.slug, orgId: In(scopeOrgIds) },
   })

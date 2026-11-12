@@ -83,6 +83,7 @@ type AppOptions = {
   homeOrgId?: number | null
   dataSource?: unknown
   withStores?: boolean
+  auditThrows?: boolean
 }
 
 function app(options: AppOptions = {}) {
@@ -93,6 +94,7 @@ function app(options: AppOptions = {}) {
     if (options.audit !== false) {
       req.audit = {
         log: async (event: AuditLogEvent) => {
+          if (options.auditThrows === true) throw new Error('audit down')
           rows.push({ action: event.action, details: event.details ?? {} })
         },
       } as never
@@ -435,6 +437,7 @@ describe('self-audited MCP tools', () => {
       expect(unknown.body.error.code).toBe(-32602)
     }
 
+    const seenBeforeReject = fake.seen.length
     const rejected = await request(app().server)
       .post('/mcp')
       .send({
@@ -447,6 +450,7 @@ describe('self-audited MCP tools', () => {
     expect(rejected.body.result.structuredContent.error).toBe(
       'extra is not a field on this resource.',
     )
+    expect(fake.seen).toHaveLength(seenBeforeReject)
 
     fake.execute = async () => ({ kind: 'result', body: { loose: true }, isError: false })
     const loose = await request(app().server)
@@ -559,5 +563,46 @@ describe('self-audited MCP tools', () => {
     )
     const invalid = await request(bare).post('/mcp')
     expect(invalid.body).toMatchObject({ id: null, error: { code: -32600 } })
+  })
+
+  it('denies a chosen org when the data source or the home org id is missing, and does not execute', async () => {
+    fake.execute = async () => ({ kind: 'result', body: { ran: true }, isError: false })
+    const noStore = await request(app().server)
+      .post('/mcp')
+      .send({
+        jsonrpc: '2.0',
+        id: 1,
+        method: 'tools/call',
+        params: { name: 'slug_tool', arguments: { orgSlug: 'other' } },
+      })
+    expect(noStore.body.result.structuredContent).toEqual({
+      type: '/problems/cross-org-denied',
+      status: 403,
+    })
+    expect(fake.seen).toHaveLength(0)
+
+    const noHome = await request(app({ homeOrgId: null }).server)
+      .post('/mcp')
+      .send(call('plain_tool'))
+    expect(noHome.body.result.structuredContent).toEqual({
+      type: '/problems/cross-org-denied',
+      status: 403,
+    })
+    expect(fake.seen).toHaveLength(0)
+  })
+
+  it('returns the denial when the audit write throws', async () => {
+    fake.execute = async () => ({
+      kind: 'denied',
+      principal: { effectiveOrgSlug: 'homeorg' } as never,
+    })
+    const res = await request(app({ auditThrows: true }).server)
+      .post('/mcp')
+      .send(call('plain_tool'))
+    expect(res.status).toBe(200)
+    expect(res.body.result.structuredContent).toEqual({
+      type: '/problems/cross-org-denied',
+      status: 403,
+    })
   })
 })

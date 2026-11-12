@@ -1,3 +1,4 @@
+import { getIwmsRecordInputSchema, listIwmsRecordsInputSchema } from '@quiver/types'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { Principal } from '../../types/principal'
@@ -36,28 +37,43 @@ describe('IWMS read tools', () => {
     vi.useRealTimers()
   })
 
-  it('rejects a filter the resource does not accept before composition', async () => {
-    const seen: IncomingMessage[] = []
-    const outcome = await executeListIwmsRecords(
+  it('denies a cross-org composed read and a revoked membership without returning rows', async () => {
+    const cross = await executeListIwmsRecords(
       ctx({
-        input: { resource: 'contact', type: 'physical' },
-        handle: respond(200, [], seen),
+        input: { resource: 'location_tag' },
+        handle: respond(403, {
+          type: '/problems/cross-org-denied',
+          title: 'Cross-organization access denied',
+          status: 403,
+        }),
       }),
     )
-    expect(outcome.kind).toBe('invalid')
-    expect(seen).toHaveLength(0)
+    expect(cross).toMatchObject({ kind: 'denied' })
+    expect(cross).not.toHaveProperty('unavailable')
+    const revoked = await executeListIwmsRecords(
+      ctx({
+        input: { resource: 'location_tag' },
+        handle: respond(403, {
+          type: '/problems/active-org-unavailable',
+          title: 'Active organization no longer available',
+          status: 403,
+        }),
+      }),
+    )
+    expect(revoked).toMatchObject({ kind: 'denied', unavailable: true })
+  })
+
+  it('rejects a filter the resource does not accept before composition', () => {
+    expect(
+      listIwmsRecordsInputSchema.safeParse({ resource: 'contact', type: 'physical' }).success,
+    ).toBe(false)
   })
 
   it('rejects practiceSlug and does not send X-Org-Context', async () => {
+    expect(
+      listIwmsRecordsInputSchema.safeParse({ resource: 'contact', practiceSlug: 'member' }).success,
+    ).toBe(false)
     const seen: IncomingMessage[] = []
-    const rejected = await executeListIwmsRecords(
-      ctx({
-        input: { resource: 'contact', practiceSlug: 'member' },
-        handle: respond(200, [], seen),
-      }),
-    )
-    expect(rejected.kind).toBe('invalid')
-    expect(seen).toHaveLength(0)
     const listed = await executeListIwmsRecords(
       ctx({
         input: { resource: 'contact' },
@@ -101,24 +117,12 @@ describe('IWMS read tools', () => {
     expect(outcome.kind).toBe('internal')
   })
 
-  it('rejects org_profile on get and a bad location type', async () => {
-    const seen: IncomingMessage[] = []
-    const profile = await executeGetIwmsRecord(
-      ctx({ input: { resource: 'org_profile', slug: 'abc' }, handle: respond(200, {}, seen) }),
-    )
-    const badType = await executeListIwmsRecords(
-      ctx({
-        input: { resource: 'location', type: 'orbit' },
-        handle: respond(200, [], seen),
-      }),
-    )
-    expect(profile).toEqual({
-      kind: 'invalid',
-      detail:
-        'Read an org_profile with list_iwms_records, not get_iwms_record. The profile returns a slug, and that slug is not a get argument. A network that is not a practice group sends ownerPracticeSlug on the list.',
-    })
-    expect(badType.kind).toBe('invalid')
-    expect(seen).toHaveLength(0)
+  it('rejects org_profile on get and a bad location type', () => {
+    const profile = getIwmsRecordInputSchema.safeParse({ resource: 'org_profile', slug: 'abc' })
+    expect(profile.success).toBe(false)
+    expect(
+      listIwmsRecordsInputSchema.safeParse({ resource: 'location', type: 'orbit' }).success,
+    ).toBe(false)
   })
 
   it('wraps one record and lowercases the slug', async () => {
@@ -226,20 +230,8 @@ describe('IWMS read tools', () => {
       }),
     )
     expect(empty.kind).toBe('internal')
-    const missingInput = await executeListIwmsRecords(
-      ctx({
-        input: undefined,
-        handle: respond(200, []),
-      }),
-    )
-    const missingGet = await executeGetIwmsRecord(
-      ctx({
-        input: undefined,
-        handle: respond(200, []),
-      }),
-    )
-    expect(missingInput.kind).toBe('invalid')
-    expect(missingGet.kind).toBe('invalid')
+    expect(listIwmsRecordsInputSchema.safeParse(undefined).success).toBe(false)
+    expect(getIwmsRecordInputSchema.safeParse(undefined).success).toBe(false)
   })
 
   it('uses the static hint when a list is cut', async () => {

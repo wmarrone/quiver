@@ -6,7 +6,7 @@ import { MemoryDeactivateToken } from '../../services/assistant/assistantDeactiv
 import { executeDeactivateIwmsRecord } from '../deactivateIwmsRecordTool'
 import { CONFIRMATION_NO_LONGER_MATCHES, DEPENDENTS_STILL_REFERENCE } from '../iwmsDeactivateCopy'
 import { executePreviewIwmsDeactivation } from '../previewIwmsDeactivationTool'
-import { IWMS_WRITES } from '../iwmsWriteCatalog'
+import { IWMS_WRITES, previewIwmsDeactivationInputSchema } from '../iwmsWriteCatalog'
 import type { McpToolContext } from '../mcpToolContract'
 
 const UPDATED = '2026-01-01T00:00:00.000Z'
@@ -71,12 +71,21 @@ function ctx(input: unknown, extra: Partial<McpToolContext> = {}): McpToolContex
 
 describe('preview_iwms_deactivation', () => {
   it('rejects practiceSlug before a composed read and issues a token only when clear', async () => {
-    const handle = vi.fn()
-    const rejected = await executePreviewIwmsDeactivation(
-      ctx({ resource: 'equipment', slug: 'ab12', practiceSlug: 'other' }, { handle }),
+    expect(
+      previewIwmsDeactivationInputSchema.safeParse({
+        resource: 'equipment',
+        slug: 'ab12',
+        practiceSlug: 'other',
+      }).success,
+    ).toBe(false)
+
+    const cross = await executePreviewIwmsDeactivation(
+      ctx(
+        { resource: 'location_tag', slug: 'ab12' },
+        { handle: jsonHandle(403, { type: '/problems/cross-org-denied', status: 403 }) },
+      ),
     )
-    expect(rejected.kind).toBe('invalid')
-    expect(handle).not.toHaveBeenCalled()
+    expect(cross.kind).toBe('denied')
 
     const missing = await executePreviewIwmsDeactivation(
       ctx({ resource: 'equipment', slug: 'ab12' }, { handle: jsonHandle(404, { status: 404 }) }),

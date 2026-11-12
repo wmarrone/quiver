@@ -111,7 +111,11 @@ describe('executeListMyOrgs', () => {
     })
     expect(outcome).toMatchObject({
       kind: 'ok',
-      body: { orgs: [{ slug: 'home', isDefault: true }] },
+      body: {
+        orgs: [{ slug: 'home', isDefault: true }],
+        truncated: true,
+        hint: 'The organization list was shortened to fit. Name one of these slugs as orgSlug.',
+      },
     })
   })
 })

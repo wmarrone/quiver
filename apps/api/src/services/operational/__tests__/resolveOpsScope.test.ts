@@ -344,8 +344,27 @@ describe('resolveOpsScope', () => {
     expect(networkScope!.practices.map((practice) => practice.id)).toContain(16)
     expect(networkScope!.practices.map((practice) => practice.id)).not.toContain(70)
 
+    let covered = 60
+    for (let hop = 1; hop <= 5; hop += 1) {
+      const id = 80 + hop
+      orgs.push({
+        id,
+        slug: `covered-hop-${hop}`,
+        name: `Covered hop ${hop}`,
+        type: hop === 5 ? aud : network,
+        deactivatedAt: null,
+      })
+      rels.push({
+        sourceOrgId: covered,
+        targetOrgId: id,
+        context: hop === 5 ? portfolio : holding,
+        deactivatedAt: null,
+      })
+      covered = id
+    }
     const coverage = await resolveOpsScope(makeDataSource(rels, orgs), 50)
     expect(coverage!.practices.map((practice) => practice.id)).toContain(61)
+    expect(coverage!.practices.map((practice) => practice.id)).toContain(85)
     expect(coverage!.practices.map((practice) => practice.id)).not.toContain(70)
   })
 })

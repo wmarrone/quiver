@@ -85,21 +85,7 @@ describe('executeGetPractice', () => {
   }
 
   it('rejects a malformed slug before composition', async () => {
-    let calls = 0
-    const outcome = await executeGetPractice({
-      actingOrgId: null,
-      effectiveActingOrgId: 1,
-      ...base,
-      input: { practiceSlug: 'has space' },
-      handle: () => {
-        calls += 1
-      },
-    })
-    expect(outcome).toEqual({
-      kind: 'invalid',
-      detail: 'practiceSlug must be 1–24 alphanumeric characters',
-    })
-    expect(calls).toBe(0)
+    expect(getPracticeInputSchema.safeParse({ practiceSlug: 'has space' }).success).toBe(false)
     await expect(
       executeGetPractice({
         actingOrgId: null,

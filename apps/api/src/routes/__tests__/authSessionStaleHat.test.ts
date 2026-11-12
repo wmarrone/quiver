@@ -77,6 +77,7 @@ function dataSource(): DataSource {
               where: () => qb,
               andWhere: () => qb,
               orderBy: () => qb,
+              getRawOne: async () => null,
               getRawMany: async () => listed,
             }
             return qb
@@ -88,13 +89,13 @@ function dataSource(): DataSource {
   } as unknown as DataSource
 }
 
-function app() {
+function app(session: { activeOrgId?: number }) {
   const server = express()
   server.use((req, _res, next) => {
     Object.assign(req, {
       user: { id: 7 },
       isAuthenticated: () => true,
-      session: { activeOrgId: 999 },
+      session,
     })
     next()
   })
@@ -121,7 +122,7 @@ describe('GET /auth/session stale hat', () => {
     process.env.API_PUBLIC_BASE_URL = 'http://127.0.0.1:3000'
   })
 
-  it('falls back to the default org and asks for a selection when another membership remains', async () => {
+  it('refuses a revoked hat, clears it, and then asks for a selection when another membership remains', async () => {
     listed = [
       {
         orgId: 7,
@@ -144,16 +145,23 @@ describe('GET /auth/session stale hat', () => {
         ehrPracticeId: null,
       },
     ]
-    const res = await request(app()).get('/auth/session')
-    expect(res.status).toBe(200)
-    expect(res.body.principal).toMatchObject({
+    const session: { activeOrgId?: number } = { activeOrgId: 999 }
+    const res = await request(app(session)).get('/auth/session')
+    expect(res.status).toBe(403)
+    expect(res.body).toMatchObject({
+      type: '/problems/active-org-unavailable',
+      status: 403,
+    })
+    expect(session.activeOrgId).toBeUndefined()
+    const again = await request(app(session)).get('/auth/session')
+    expect(again.status).toBe(200)
+    expect(again.body.principal).toMatchObject({
       orgId: 7,
       orgSlug: 'home',
       isAdmin: false,
       isProvider: true,
       needsOrgSelection: true,
     })
-    expect(res.body.principal.orgId).not.toBe(999)
   })
 
   it('falls back to the default org without a selection when it is the only membership left', async () => {
@@ -169,7 +177,10 @@ describe('GET /auth/session stale hat', () => {
         ehrPracticeId: null,
       },
     ]
-    const res = await request(app()).get('/auth/session')
+    const session: { activeOrgId?: number } = { activeOrgId: 999 }
+    const refused = await request(app(session)).get('/auth/session')
+    expect(refused.status).toBe(403)
+    const res = await request(app(session)).get('/auth/session')
     expect(res.status).toBe(200)
     expect(res.body.principal).toMatchObject({
       orgId: 7,

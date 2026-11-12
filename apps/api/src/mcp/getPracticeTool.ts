@@ -1,11 +1,10 @@
-import { getPracticeInputSchema } from '@quiver/types'
 import type { Principal } from '../types/principal'
 import {
   GET_LOCATIONS_ROUTE,
   GET_OPERATING_UNITS_ROUTE,
   GET_ORG_PROFILE_ROUTE,
 } from './assistantBearerRoutes'
-import { composedGet, isCrossOrgDenied } from './composedGet'
+import { composedGet, isActiveOrgUnavailable, isCrossOrgDenied } from './composedGet'
 import { redactIwmsBody } from './iwmsRedaction'
 import {
   bearerRoutePath,
@@ -66,11 +65,8 @@ function composedSlug(principal: Principal | null): string | null {
  * the same `X-Org-Context` and resolve the same org.
  */
 export async function executeGetPractice(options: McpToolContext): Promise<McpToolOutcome> {
-  const parsed = getPracticeInputSchema.safeParse(options.input ?? {})
-  if (!parsed.success) {
-    return { kind: 'invalid', detail: GET_PRACTICE_REJECTED }
-  }
-  const slug = parsed.data.practiceSlug
+  const raw = (options.input as { practiceSlug?: string } | null | undefined)?.practiceSlug
+  const slug = typeof raw === 'string' ? raw.toLowerCase() : undefined
   const call = (path: string): Promise<Part> =>
     composedGet({
       handle: options.handle,
@@ -83,8 +79,15 @@ export async function executeGetPractice(options: McpToolContext): Promise<McpTo
     })
   const practice = await call(withSlug(ORG_PROFILE, slug))
   if (practice.status === 401) return { kind: 'unauthorized' }
-  if (isCrossOrgDenied(practice.status, practice.body)) {
-    return { kind: 'denied', principal: practice.principal }
+  if (
+    isCrossOrgDenied(practice.status, practice.body) ||
+    isActiveOrgUnavailable(practice.status, practice.body)
+  ) {
+    return {
+      kind: 'denied',
+      principal: practice.principal,
+      ...(isActiveOrgUnavailable(practice.status, practice.body) ? { unavailable: true } : {}),
+    }
   }
   const resolved = composedSlug(practice.principal)
   if (practice.principal == null || resolved == null) return { kind: 'internal' }
@@ -102,9 +105,18 @@ export async function executeGetPractice(options: McpToolContext): Promise<McpTo
   if (locations.status === 401 || operatingUnits.status === 401) return { kind: 'unauthorized' }
   if (
     isCrossOrgDenied(locations.status, locations.body) ||
-    isCrossOrgDenied(operatingUnits.status, operatingUnits.body)
+    isCrossOrgDenied(operatingUnits.status, operatingUnits.body) ||
+    isActiveOrgUnavailable(locations.status, locations.body) ||
+    isActiveOrgUnavailable(operatingUnits.status, operatingUnits.body)
   ) {
-    return { kind: 'denied', principal: practice.principal }
+    return {
+      kind: 'denied',
+      principal: practice.principal,
+      ...(isActiveOrgUnavailable(locations.status, locations.body) ||
+      isActiveOrgUnavailable(operatingUnits.status, operatingUnits.body)
+        ? { unavailable: true }
+        : {}),
+    }
   }
   const locationsPart = listPart(locations, resolved)
   const unitsPart = listPart(operatingUnits, resolved)

@@ -4,6 +4,8 @@ import { afterAll, beforeAll, expect, it, vi } from 'vitest'
 import {
   ACTIVE_ORG_UNAVAILABLE,
   generateSlug,
+  IWMS_LIST_RESOURCES,
+  PLATFORM_ORG_TYPE_CODE,
   NONCLINICAL_SCOPE_BY_KEY,
   ORG_TYPE_BY_KEY,
   RELATIONSHIP_CONTEXT_BY_KEY,
@@ -11,11 +13,14 @@ import {
 import { AppDataSource } from '../../../apps/api/src/db/data-source'
 import { AssistantWriteIdempotency } from '../../../apps/api/src/entities/AssistantWriteIdempotency'
 import { AuditLog } from '../../../apps/api/src/entities/AuditLog'
+import { Org } from '../../../apps/api/src/entities/Org'
 import { ExpressSession } from '../../../apps/api/src/entities/ExpressSession'
 import { LocationTag } from '../../../apps/api/src/entities/LocationTag'
 import { RateLimitHit } from '../../../apps/api/src/entities/RateLimitHit'
 import { UserOperatingUnitGrant } from '../../../apps/api/src/entities/UserOperatingUnitGrant'
 import { UserOrgMembership } from '../../../apps/api/src/entities/UserOrgMembership'
+import * as composeRequest from '../../../apps/api/src/mcp/composeRequest'
+import { IWMS_RECORDS } from '../../../apps/api/src/mcp/iwmsRecordCatalog'
 import * as principalBuild from '../../../apps/api/src/services/auth/buildPrincipalForUser'
 import {
   ASSISTANT_MCP_USER_PER_MINUTE,
@@ -62,6 +67,24 @@ const STAKEHOLDER = RELATIONSHIP_CONTEXT_BY_KEY.get('stakeholder')!.code
 const PRACTICE_SCOPE = NONCLINICAL_SCOPE_BY_KEY.get('practice')!.code
 const UNITS_SCOPE = NONCLINICAL_SCOPE_BY_KEY.get('units')!.code
 const DENIED = { type: '/problems/cross-org-denied', status: 403 }
+
+function collectedSlugs(body: unknown): string[] {
+  const found: string[] = []
+  const walk = (value: unknown): void => {
+    if (Array.isArray(value)) {
+      for (const item of value) walk(item)
+      return
+    }
+    if (value == null || typeof value !== 'object') return
+    for (const [key, child] of Object.entries(value as Record<string, unknown>)) {
+      if (key === 'slug' && typeof child === 'string') found.push(child)
+      else walk(child)
+    }
+  }
+  walk(body)
+  return found.sort()
+}
+const UNAVAILABLE = { type: ACTIVE_ORG_UNAVAILABLE, status: 403 }
 
 const EVERY_TOOL: Array<[string, unknown]> = [
   ['list_my_orgs', {}],
@@ -216,8 +239,10 @@ describeDb('integration: acting org on the assistant payload', () => {
     const readSpy = kill(3)
     try {
       const read = await mcp(who, 'get_practice', { orgSlug: home.slug })
-      expect(read.body.result?.structuredContent, JSON.stringify(read.body)).toEqual(DENIED)
+      expect(read.body.result?.structuredContent, JSON.stringify(read.body)).toEqual(UNAVAILABLE)
       expect(read.body.result?.structuredContent).not.toHaveProperty('practice')
+      expect(read.body.result?.structuredContent).not.toHaveProperty('locations')
+      expect(read.body.result?.structuredContent).not.toHaveProperty('operatingUnits')
     } finally {
       readSpy.mockRestore()
     }
@@ -235,11 +260,56 @@ describeDb('integration: acting org on the assistant payload', () => {
         idempotencyKey: `mid${generateSlug()}`.slice(0, 16),
         data: { name: 'Should not land' },
       })
-      expect(write.body.result?.structuredContent, JSON.stringify(write.body)).toEqual(DENIED)
+      expect(write.body.result?.structuredContent, JSON.stringify(write.body)).toEqual(UNAVAILABLE)
     } finally {
       writeSpy.mockRestore()
     }
     expect(await activeTags(home.id)).toBe(before)
+
+    const later = async (name: string, args: Record<string, unknown>, at: number) => {
+      await AppDataSource.getRepository(UserOrgMembership).update(
+        { userId: who.userId, orgId: home.id },
+        { deactivatedAt: null },
+      )
+      const spy = kill(at)
+      try {
+        const result = await mcp(who, name, { ...args, orgSlug: home.slug })
+        expect(result.body.result?.structuredContent, name).toEqual(UNAVAILABLE)
+      } finally {
+        spy.mockRestore()
+      }
+    }
+    await later('list_practices', {}, 2)
+    await later('list_definitions', {}, 2)
+    await later('get_definition', { id: 'kpi.revenue' }, 2)
+    await later('list_iwms_records', { resource: 'location_tag' }, 2)
+    await later('get_iwms_record', { resource: 'location_tag', slug: 'ab12cd' }, 2)
+    await later('preview_iwms_deactivation', { resource: 'location_tag', slug: 'ab12cd' }, 2)
+
+    await AppDataSource.getRepository(UserOrgMembership).update(
+      { userId: who.userId, orgId: home.id },
+      { deactivatedAt: null },
+    )
+    let builds = 0
+    const listSpy = vi
+      .spyOn(principalBuild, 'buildPrincipalForUser')
+      .mockImplementation(async (...args) => {
+        builds += 1
+        if (builds >= 2) {
+          await AppDataSource.getRepository(UserOrgMembership).update(
+            { userId: who.userId, orgId: home.id },
+            { deactivatedAt: new Date() },
+          )
+        }
+        return real(...args)
+      })
+    try {
+      const listed = await mcp(who, 'list_my_orgs', {})
+      expect(listed.status).toBe(401)
+      expect(JSON.stringify(listed.body)).not.toContain(home.slug)
+    } finally {
+      listSpy.mockRestore()
+    }
   })
 
   it('AC6: acting as the unit-scoped org hides the other unit, and the default org does not', async () => {
@@ -362,6 +432,15 @@ describeDb('integration: acting org on the assistant payload', () => {
     ).toBe(failureBefore + EVERY_TOOL.length)
     for (const row of failures) {
       expect(row.details).toMatchObject({ via: 'assistant_bearer', reason: 'org_deactivated' })
+    }
+    for (const [name, args] of EVERY_TOOL) {
+      if (name === 'list_my_orgs') continue
+      const refused = await mcp(who, name, {
+        ...(args as Record<string, unknown>),
+        orgSlug: other.slug,
+      })
+      expect(refused.status, `${name} orgSlug`).toBe(401)
+      expect(refused.body.type).toBe('/problems/auth-required')
     }
   })
 
@@ -503,7 +582,7 @@ describeDb('integration: acting org on the assistant payload', () => {
     expect(rows.map((row) => row.details['actingOrgSource']).sort()).toEqual(['chosen', 'default'])
   })
 
-  it('AC21: GET /auth/session with a stale hat returns the default org and needs a selection', async () => {
+  it('AC21: GET /auth/session with a revoked hat is 403, clears it, and then asks for a selection', async () => {
     const home = await seedOrg(AppDataSource, { name: 'Session home', type: PRACTICE })
     const hat = await seedOrg(AppDataSource, { name: 'Session hat', type: PRACTICE })
     const spare = await seedOrg(AppDataSource, { name: 'Session spare', type: PRACTICE })
@@ -512,15 +591,38 @@ describeDb('integration: acting org on the assistant payload', () => {
     await addMembership(who.userId, spare.id, { isAdmin: false, scope: PRACTICE_SCOPE })
     const switched = await who.agent.post('/api/me/active-org').send({ orgSlug: hat.slug })
     expect(switched.status, JSON.stringify(switched.body)).toBe(204)
+    const before = await AppDataSource.getRepository(AuditLog).count({
+      where: { action: 'ACTIVE_ORG_CHANGED', actorUserId: who.userId },
+    })
     await AppDataSource.getRepository(UserOrgMembership).update(
       { userId: who.userId, orgId: hat.id },
       { deactivatedAt: new Date() },
     )
     const session = await who.agent.get('/auth/session')
-    expect(session.status).toBe(200)
-    expect(session.body.principal.orgSlug).toBe(home.slug)
-    expect(session.body.principal.orgId).toBe(home.id)
-    expect(session.body.principal.needsOrgSelection).toBe(true)
+    expect(session.status).toBe(403)
+    expect(session.body).toEqual({
+      type: ACTIVE_ORG_UNAVAILABLE,
+      title: 'Active organization no longer available',
+      status: 403,
+    })
+    expect(JSON.stringify(session.body)).not.toContain(hat.slug)
+    const stored = await sessionFor(who.userId)
+    expect(stored.data.activeOrgId).toBeUndefined()
+    const audited = await AppDataSource.getRepository(AuditLog).find({
+      where: { action: 'ACTIVE_ORG_CHANGED', actorUserId: who.userId },
+      order: { id: 'ASC' },
+    })
+    expect(audited).toHaveLength(before + 1)
+    expect(audited.at(-1)?.details).toMatchObject({
+      fromOrgId: hat.id,
+      fromOrgSlug: hat.slug,
+      reason: 'membership_revoked',
+    })
+    expect(audited.at(-1)?.details).not.toHaveProperty('toOrgId')
+    const again = await who.agent.get('/auth/session')
+    expect(again.status).toBe(200)
+    expect(again.body.principal.orgSlug).toBe(home.slug)
+    expect(again.body.principal.needsOrgSelection).toBe(true)
   })
 
   it('AC21: a revoked web hat is 403 on an API route, clears the hat, and audits membership_revoked', async () => {
@@ -634,42 +736,307 @@ describeDb('integration: acting org on the assistant payload', () => {
       targetOrgId: stranger.id,
       context: STAKEHOLDER,
     })
-    const who = await connect(root.id, 'deep')
-    const listed = await mcp(who, 'list_practices', {})
+    const home = await seedOrg(AppDataSource, { name: 'Deep home', type: PRACTICE })
+    const who = await connect(home.id, 'deep')
+    await addMembership(who.userId, root.id, { isAdmin: true, scope: PRACTICE_SCOPE })
+    const listed = await mcp(who, 'list_practices', { orgSlug: root.slug })
+    const switched = await who.agent.post('/api/me/active-org').send({ orgSlug: root.slug })
+    expect(switched.status).toBe(204)
+    const webList = await who.agent.get('/api/ops-scope/practices')
+    expect(webList.status).toBe(200)
     expect(listed.body.result?.isError, JSON.stringify(listed.body)).toBe(false)
     const slugs = (listed.body.result?.structuredContent?.practices as Array<{ slug: string }>).map(
       (row) => row.slug,
     )
     expect(slugs).toContain(deep.slug)
     expect(slugs).not.toContain(stranger.slug)
+    const webSlugs = (webList.body.practices as Array<{ orgSlug: string }>).map(
+      (row) => row.orgSlug,
+    )
+    expect(slugs.sort()).toEqual(webSlugs.sort())
+    for (const resource of IWMS_LIST_RESOURCES) {
+      const agentList = await mcp(who, 'list_iwms_records', { resource, orgSlug: root.slug })
+      expect(agentList.body.result?.isError, resource).toBe(false)
+      const webResource = await who.agent.get(IWMS_RECORDS[resource].listPath)
+      expect(webResource.status, resource).toBe(200)
+      expect(collectedSlugs(agentList.body.result?.structuredContent), resource).toEqual(
+        collectedSlugs(webResource.body),
+      )
+    }
 
     const created = await mcp(who, 'create_iwms_record', {
       resource: 'location_tag',
+      orgSlug: root.slug,
       data: { name: 'Deep tag', ownerPracticeSlug: deep.slug },
     })
     expect(created.body.result?.isError, JSON.stringify(created.body)).toBe(false)
     const slug = created.body.result?.structuredContent?.body?.slug as string
-    const got = await mcp(who, 'get_iwms_record', { resource: 'location_tag', slug })
+    const got = await mcp(who, 'get_iwms_record', {
+      resource: 'location_tag',
+      slug,
+      orgSlug: root.slug,
+    })
     expect(got.body.result?.isError, JSON.stringify(got.body)).toBe(false)
     expect(JSON.stringify(got.body.result?.structuredContent)).toContain('Deep tag')
     const updated = await mcp(who, 'update_iwms_record', {
       resource: 'location_tag',
       slug,
+      orgSlug: root.slug,
       data: { name: 'Deep renamed' },
     })
     expect(updated.body.result?.isError, JSON.stringify(updated.body)).toBe(false)
     const previewed = await mcp(who, 'preview_iwms_deactivation', {
       resource: 'location_tag',
       slug,
+      orgSlug: root.slug,
     })
     const token = previewed.body.result?.structuredContent?.confirmToken as string
     expect(token).toMatch(/^[a-f0-9]{64}$/)
+    const outside = await mcp(who, 'create_iwms_record', {
+      resource: 'location_tag',
+      orgSlug: root.slug,
+      data: { name: 'Outside', ownerPracticeSlug: stranger.slug },
+    })
+    expect(outside.body.result?.structuredContent).toMatchObject({
+      status: 404,
+      problem: { type: '/problems/not-found', status: 404 },
+    })
     const removed = await mcp(who, 'deactivate_iwms_record', {
       resource: 'location_tag',
       slug,
+      orgSlug: root.slug,
       confirmToken: token,
     })
     expect(removed.body.result?.isError, JSON.stringify(removed.body)).toBe(false)
     expect(await activeTags(deep.id)).toBe(0)
+  })
+
+  it('AC3: naming the default org matches omitting it for each read tool', async () => {
+    const home = await seedOrg(AppDataSource, { name: 'AC3 home', type: PRACTICE })
+    const who = await connect(home.id, 'ac3')
+    const created = await mcp(who, 'create_iwms_record', {
+      resource: 'location_tag',
+      data: { name: 'AC3 tag' },
+    })
+    expect(created.body.result?.isError, JSON.stringify(created.body)).toBe(false)
+    const tagSlug = created.body.result?.structuredContent?.body?.slug as string
+    const reads: Array<[string, Record<string, unknown>]> = [
+      ['get_practice', {}],
+      ['list_practices', {}],
+      ['list_definitions', {}],
+      ['get_definition', { id: 'kpi.revenue' }],
+      ['list_iwms_records', { resource: 'location_tag' }],
+      ['get_iwms_record', { resource: 'location_tag', slug: tagSlug }],
+      ['preview_iwms_deactivation', { resource: 'location_tag', slug: 'missing' }],
+      ['list_my_orgs', {}],
+    ]
+    for (const [name, args] of reads) {
+      const omitted = await mcp(who, name, args)
+      const named =
+        name === 'list_my_orgs' ? omitted : await mcp(who, name, { ...args, orgSlug: home.slug })
+      expect(named.body.result?.structuredContent, name).toEqual(
+        omitted.body.result?.structuredContent,
+      )
+    }
+    const child = await seedOrg(AppDataSource, { name: 'AC3 child', type: PRACTICE })
+    await seedRelationship(AppDataSource, {
+      sourceOrgId: home.id,
+      targetOrgId: child.id,
+      context: PORTFOLIO,
+    })
+    const writer = await connect(home.id, 'ac3deny', false)
+    const deniedArgs = {
+      resource: 'location_tag',
+      data: { name: 'Denied', ownerPracticeSlug: child.slug },
+    }
+    const omittedDenial = await mcp(writer, 'create_iwms_record', deniedArgs)
+    const namedDenial = await mcp(writer, 'create_iwms_record', {
+      ...deniedArgs,
+      orgSlug: home.slug,
+    })
+    expect(omittedDenial.body.result?.structuredContent).toEqual(DENIED)
+    expect(namedDenial.body.result?.structuredContent).toEqual(
+      omittedDenial.body.result?.structuredContent,
+    )
+  })
+
+  it('AC4: unreachable org slugs share one denial, and a malformed slug writes no row', async () => {
+    const home = await seedOrg(AppDataSource, { name: 'AC4 home', type: PRACTICE })
+    const deactivated = await seedOrg(AppDataSource, { name: 'AC4 dead org', type: PRACTICE })
+    const inactive = await seedOrg(AppDataSource, { name: 'AC4 inactive', type: PRACTICE })
+    const grantOnly = await seedOrg(AppDataSource, { name: 'AC4 grant', type: PRACTICE })
+    const platform = await seedOrg(AppDataSource, {
+      name: 'AC4 platform',
+      type: PLATFORM_ORG_TYPE_CODE,
+    })
+    await seedRelationship(AppDataSource, {
+      sourceOrgId: home.id,
+      targetOrgId: grantOnly.id,
+      context: PORTFOLIO,
+    })
+    await AppDataSource.getRepository(Org).update(
+      { id: deactivated.id },
+      { deactivatedAt: new Date() },
+    )
+    const who = await connect(home.id, 'ac4')
+    await addMembership(who.userId, inactive.id, { isAdmin: true, scope: PRACTICE_SCOPE })
+    await AppDataSource.getRepository(UserOrgMembership).update(
+      { userId: who.userId, orgId: inactive.id },
+      { deactivatedAt: new Date() },
+    )
+    const slugs = [generateSlug(), deactivated.slug, inactive.slug, grantOnly.slug, platform.slug]
+    const compose = vi.spyOn(composeRequest, 'createComposedRequest')
+    const composedBefore = compose.mock.calls.length
+    const missing = generateSlug()
+    for (const [name, args] of EVERY_TOOL) {
+      if (name === 'list_my_orgs') continue
+      const denied = await mcp(who, name, {
+        ...(args as Record<string, unknown>),
+        orgSlug: missing,
+      })
+      expect(denied.body.result?.structuredContent, name).toEqual(DENIED)
+      expect(JSON.stringify(denied.body), name).not.toContain(missing)
+    }
+    expect(compose.mock.calls.length).toBe(composedBefore)
+    compose.mockRestore()
+    const bodies: string[] = []
+    for (const slug of slugs) {
+      const before = await activeTags(home.id)
+      const denied = await mcp(who, 'create_iwms_record', {
+        resource: 'location_tag',
+        orgSlug: slug,
+        data: { name: 'Leak' },
+      })
+      expect(denied.body.result?.structuredContent, slug).toEqual(DENIED)
+      expect(JSON.stringify(denied.body)).not.toContain(slug)
+      expect(await activeTags(home.id)).toBe(before)
+      const row = await AppDataSource.getRepository(AuditLog).findOne({
+        where: { action: 'assistant.mcp', actorUserId: who.userId },
+        order: { id: 'DESC' },
+      })
+      expect(row?.details).toMatchObject({ outcome: 'denied', actingOrgSource: 'default' })
+      expect(JSON.stringify(row?.details)).not.toContain(slug)
+      bodies.push(JSON.stringify(denied.body.result?.structuredContent))
+    }
+    expect(new Set(bodies).size).toBe(1)
+    const rowsBefore = await AppDataSource.getRepository(AuditLog).count({
+      where: { action: 'assistant.mcp', actorUserId: who.userId },
+    })
+    const malformed = await mcp(who, 'list_practices', { orgSlug: 'Bad Slug' })
+    expect(malformed.body.result?.isError).toBe(true)
+    expect(malformed.body.result?.structuredContent).toEqual({
+      error: 'list_practices only accepts orgSlug',
+    })
+    expect(
+      await AppDataSource.getRepository(AuditLog).count({
+        where: { action: 'assistant.mcp', actorUserId: who.userId },
+      }),
+    ).toBe(rowsBefore)
+  })
+
+  it('AC5(a): a membership removed between calls denies the next orgSlug', async () => {
+    const home = await seedOrg(AppDataSource, { name: 'AC5a home', type: PRACTICE })
+    const other = await seedOrg(AppDataSource, { name: 'AC5a other', type: PRACTICE })
+    const who = await connect(home.id, 'ac5a')
+    await addMembership(who.userId, other.id, { isAdmin: true, scope: PRACTICE_SCOPE })
+    const first = await mcp(who, 'list_practices', { orgSlug: other.slug })
+    expect(first.body.result?.isError, JSON.stringify(first.body)).toBe(false)
+    await AppDataSource.getRepository(UserOrgMembership).update(
+      { userId: who.userId, orgId: other.id },
+      { deactivatedAt: new Date() },
+    )
+    const second = await mcp(who, 'list_practices', { orgSlug: other.slug })
+    expect(second.body.result?.structuredContent).toEqual(DENIED)
+  })
+
+  it('AC9 and AC15: a chosen org matches the web session, including a member practice', async () => {
+    const home = await seedOrg(AppDataSource, { name: 'AC9 home', type: PRACTICE })
+    const network = await seedOrg(AppDataSource, { name: 'AC9 network', type: NETWORK })
+    const member = await seedOrg(AppDataSource, { name: 'AC9 member', type: PRACTICE })
+    await seedRelationship(AppDataSource, {
+      sourceOrgId: network.id,
+      targetOrgId: member.id,
+      context: PORTFOLIO,
+    })
+    const who = await connect(home.id, 'ac9')
+    await addMembership(who.userId, network.id, { isAdmin: true, scope: PRACTICE_SCOPE })
+    const practice = await mcp(who, 'get_practice', { orgSlug: home.slug })
+    const cookie = await who.agent.get('/api/org-profile')
+    expect(practice.body.result?.isError, JSON.stringify(practice.body)).toBe(false)
+    expect(practice.body.result?.structuredContent?.practice).toMatchObject({
+      slug: cookie.body.slug,
+    })
+    const switched = await who.agent.post('/api/me/active-org').send({ orgSlug: network.slug })
+    expect(switched.status).toBe(204)
+    const listed = await mcp(who, 'list_practices', { orgSlug: network.slug })
+    const web = await who.agent.get('/api/ops-scope/practices')
+    const agentSlugs = (
+      listed.body.result?.structuredContent?.practices as Array<{ slug: string }>
+    ).map((row) => row.slug)
+    const webSlugs = (web.body.practices as Array<{ orgSlug: string }>).map((row) => row.orgSlug)
+    expect(agentSlugs.sort()).toEqual(webSlugs.sort())
+    const reached = await mcp(who, 'get_practice', {
+      orgSlug: network.slug,
+      practiceSlug: member.slug,
+    })
+    const webPractice = await who.agent.get('/api/org-profile').set('X-Org-Context', member.slug)
+    expect(reached.body.result?.isError, JSON.stringify(reached.body)).toBe(false)
+    expect(reached.body.result?.structuredContent?.practice).toMatchObject({
+      slug: webPractice.body.slug,
+    })
+    expect(JSON.stringify(reached.body.result?.structuredContent)).not.toContain('x-org-context')
+  })
+
+  it('AC16 and AC18: a practice outside the acting org is the same denial', async () => {
+    const home = await seedOrg(AppDataSource, { name: 'AC16 home', type: PRACTICE })
+    const network = await seedOrg(AppDataSource, { name: 'AC16 network', type: NETWORK })
+    const stranger = await seedOrg(AppDataSource, { name: 'AC16 stranger', type: PRACTICE })
+    const inactive = await seedOrg(AppDataSource, { name: 'AC16 inactive', type: PRACTICE })
+    await AppDataSource.getRepository(Org).update(
+      { id: inactive.id },
+      { deactivatedAt: new Date() },
+    )
+    const who = await connect(home.id, 'ac16')
+    await addMembership(who.userId, network.id, { isAdmin: true, scope: PRACTICE_SCOPE })
+    const cases = [stranger.slug, generateSlug(), inactive.slug, home.slug]
+    const bodies: string[] = []
+    for (const practiceSlug of cases) {
+      const denied = await mcp(who, 'get_practice', { orgSlug: network.slug, practiceSlug })
+      expect(denied.body.result?.structuredContent, practiceSlug).toEqual(DENIED)
+      expect(JSON.stringify(denied.body)).not.toContain(practiceSlug)
+      bodies.push(JSON.stringify(denied.body.result?.structuredContent))
+    }
+    expect(new Set(bodies).size).toBe(1)
+    const hat = await AppDataSource.getRepository(AuditLog).count({
+      where: { action: 'ACTIVE_ORG_CHANGED', actorUserId: who.userId },
+    })
+    expect(hat).toBe(0)
+  })
+
+  it('AC19: a platform-default user is refused with and without a customer orgSlug', async () => {
+    const home = await seedOrg(AppDataSource, { name: 'AC19 home', type: PRACTICE })
+    const customer = await seedOrg(AppDataSource, { name: 'AC19 customer', type: PRACTICE })
+    const who = await connect(home.id, 'ac19')
+    await addMembership(who.userId, customer.id, { isAdmin: true, scope: PRACTICE_SCOPE })
+    await AppDataSource.getRepository(Org).update({ id: home.id }, { type: PLATFORM_ORG_TYPE_CODE })
+    for (const args of [{}, { orgSlug: customer.slug }]) {
+      const before = await AppDataSource.getRepository(AuditLog).count({
+        where: { action: 'assistant.mcp', actorUserId: who.userId },
+      })
+      const refused = await mcp(who, 'get_practice', args)
+      expect(refused.status).toBe(401)
+      expect(refused.body.type).toBe('/problems/auth-required')
+      expect(JSON.stringify(refused.body)).not.toContain(customer.slug)
+      expect(
+        await AppDataSource.getRepository(AuditLog).count({
+          where: { action: 'assistant.mcp', actorUserId: who.userId },
+        }),
+      ).toBe(before)
+    }
+    const failure = await AppDataSource.getRepository(AuditLog).findOne({
+      where: { action: 'LOGIN_FAILURE', actorUserId: who.userId },
+      order: { id: 'DESC' },
+    })
+    expect(failure?.details).toMatchObject({ reason: 'operator_not_allowed' })
   })
 })
