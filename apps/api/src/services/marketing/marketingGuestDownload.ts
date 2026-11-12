@@ -88,7 +88,7 @@ export async function downloadMarketingGuestCsv(
     where: { id: grantId },
   })
   if (grant == null) throw new MarketingHandoffError('not_found')
-  await assertMarketingGrantRetrievable(dataSource, grant)
+  await assertMarketingGrantRetrievable(dataSource, grant, now)
   const list = await dataSource.getRepository(MarketingSupportList).findOne({
     where: { id: grant.listId, orgId: grant.orgId, deactivatedAt: IsNull() },
   })
@@ -105,7 +105,7 @@ async function writeGuestCsv(
   now: Date,
   request: GuestDownloadRequest,
 ): Promise<GuestCsvFile> {
-  const locked = await lockRetrievableGrant(dataSource, manager, grantId)
+  const locked = await lockRetrievableGrant(dataSource, manager, grantId, now)
   assertSessionGrantSlug(locked.grant.slug, request.sessionGrantSlug)
   const snapshot = await loadSnapshotMembers(manager, locked.grant)
   const selected = await resolveSelectedRuns(manager, locked.grant, snapshot, request.selection)
@@ -136,13 +136,14 @@ async function lockRetrievableGrant(
   dataSource: DataSource,
   manager: EntityManager,
   grantId: number,
+  now: Date,
 ): Promise<{ grant: MarketingSupportListDownloadGrant; listName: string }> {
   const grant = await manager.findOne(MarketingSupportListDownloadGrant, {
     where: { id: grantId },
     lock: { mode: 'pessimistic_write' },
   })
   if (grant == null) throw new MarketingHandoffError('not_found')
-  await assertMarketingGrantRetrievable(dataSource, grant)
+  await assertMarketingGrantRetrievable(dataSource, grant, now)
   const list = await manager.findOne(MarketingSupportList, {
     where: { id: grant.listId, orgId: grant.orgId, deactivatedAt: IsNull() },
   })

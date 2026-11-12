@@ -26,13 +26,14 @@ export async function readMarketingGuestRuns(
   dataSource: DataSource,
   grantId: number,
   sessionGrantSlug: string,
+  now = new Date(),
 ): Promise<MarketingGuestRunsResponse> {
   const grant = await dataSource.getRepository(MarketingSupportListDownloadGrant).findOne({
     where: { id: grantId },
   })
   if (grant == null) throw new MarketingHandoffError('not_found')
   if (grant.slug !== sessionGrantSlug) throw new MarketingGuestSessionError()
-  await assertMarketingGrantRetrievable(dataSource, grant)
+  await assertMarketingGrantRetrievable(dataSource, grant, now)
   const live = await liveSnapshotMembers(dataSource, grant)
   const grouped = groupLiveSnapshot(live)
   const runs = await runsForIds(dataSource, grouped.runIds)
