@@ -154,8 +154,7 @@ Part 2c paths that exist on `a21a139c`, other than the unowned folders above:
 - `/turbo.json`
 - `/pnpm-workspace.yaml`
 - `/packages/definitions/`
-- `**/vitest.config.ts`
-- `**/vitest.integration.config.ts`
+- `/infra/ops/sanitize/expert-determination.yaml`
 
 Plus:
 
@@ -167,7 +166,7 @@ Plus:
 
 Paths that are not on disk stay off this file. QVR-88 adds `apps/api/src/cdr/adapters/suno/__tests__/himsa13/licensed/` with the files. QVR-80 adds `packages/ci-gate/`, `coverage/baseline.json`, and `apps/api/scripts/apiCoverageInclude.ts` when those paths exist. QVR-81 adds its two files when their names are fixed.
 
-AC13: `ingest-guard.test.sh` reads CODEOWNERS with last-match-wins. It requires `* @mark-arrowaud`. It fails if a pattern is exactly `/*` or `**`. It fails if a path in the named list resolves to an owner other than `@mark-arrowaud`, or if a file under an exempt folder has an owner. A longer pattern such as `**/vitest.config.ts` is one of the listed paths, not a catch-all.
+AC13: `ingest-guard.test.sh` reads CODEOWNERS with last-match-wins. It requires `* @mark-arrowaud`. It fails if a pattern is exactly `/*` or `**`. It fails if a path in the named list resolves to an owner other than `@mark-arrowaud`, or if a file under an exempt folder has an owner. Vitest configs are covered by `*`. A `**` pattern fails the definitions CODEOWNERS test, which allows `*` as the only glob.
 
 R8.4 at [docs/dev/engineering-standards.md](docs/dev/engineering-standards.md) line 317, the R8.7 register row at line 335, [infra/envs/prod/README.md](infra/envs/prod/README.md) line 196, [docs/dev/craftsmanship-audit.md](docs/dev/craftsmanship-audit.md), and QVR-80-AC21 describe this catch-all and the unowned folders.
 
