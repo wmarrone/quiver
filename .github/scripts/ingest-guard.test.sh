@@ -24,11 +24,18 @@
 # dbl-ext-xml-sql-upper clinic.XML.SQL inside the allowlisted xml fixtures folder
 # dbl-ext-plain-sql   notes.sql inside the allowlisted xml fixtures folder
 # dbl-ext-sql-xml     a.sql.xml inside the allowlisted xml fixtures folder
+# dbl-ext-zip-xml     a.zip.xml inside the allowlisted xml fixtures folder
+# dbl-ext-dump-xml    b.dump.xml inside the allowlisted xml fixtures folder
+# dbl-ext-xml-sql-x   x.xml.sql inside the allowlisted xml fixtures folder
+# dbl-ext-sql-txt     x.sql.txt inside the allowlisted xml fixtures folder
 # dbl-ext-txt-sql     x.txt.sql inside the allowlisted xml fixtures folder
 # dbl-ext-sql-xml-deep a.sql.v2.xml inside the allowlisted xml fixtures folder
-# dbl-ext-last-only-mutant-sql-xml  a guard that checks only the last extension passes a.sql.xml
+# dbl-ext-last-only-mutant-sql-xml  skipping the other-extensions check passes a.sql.xml
+# dbl-ext-has-ext-last-only  has_ext that reads only the last extension passes a.zip.xml
 # modified-over-cap   existing file modified (not added) to 5 MiB + 1 byte
+# modified-drop-m-mutant  dropping M from status_wants_check reports no R8 for that grown file
 # codeowners-unowned-exact  no-owner CODEOWNERS lines are exactly codeowners-unowned.txt
+# codeowners-unowned-extra  /apps/web/, /scripts/, /AGENTS.md, and apps/api/src/services/auth/ are not in that set
 # add-then-delete     add a.sql then delete it
 # merge-add           file added only by a merge commit
 # lfs-path            path whose filter attribute is lfs
@@ -471,6 +478,10 @@ dbl_ext_case dbl-ext-xml-sql-upper "$SUNO_FIX/clinic.XML.SQL" fail
 dbl_ext_case dbl-ext-plain-sql "$SUNO_FIX/notes.sql" fail
 dbl_ext_case dbl-ext-plain-allowed "$SUNO_FIX/noahKbExportMinimal.xml" pass
 dbl_ext_case dbl-ext-sql-xml "$SUNO_FIX/a.sql.xml" fail
+dbl_ext_case dbl-ext-zip-xml "$SUNO_FIX/a.zip.xml" fail
+dbl_ext_case dbl-ext-dump-xml "$SUNO_FIX/b.dump.xml" fail
+dbl_ext_case dbl-ext-xml-sql-x "$SUNO_FIX/x.xml.sql" fail
+dbl_ext_case dbl-ext-sql-txt "$SUNO_FIX/x.sql.txt" fail
 dbl_ext_case dbl-ext-txt-sql "$SUNO_FIX/x.txt.sql" fail
 dbl_ext_case dbl-ext-sql-xml-deep "$SUNO_FIX/a.sql.v2.xml" fail
 
@@ -489,6 +500,22 @@ else
   GUARD=$real_guard
 fi
 
+# has_ext that compares only the final extension must let a.zip.xml and x.sql.txt through.
+# The real cases above expect failure, so that mutant dies.
+has_ext_dir=$(mktemp -d)
+REPOS+=("$has_ext_dir")
+cp "$SCRIPT_DIR/path-match.lib.sh" "$has_ext_dir/"
+sed 's/\[ "\$LAST_EXT" = "\$1" \] || \[\[ "\$ALL_EXTS" == \*" \$1 "\* \]\]/[ "$LAST_EXT" = "$1" ]/' "$GUARD" >"$has_ext_dir/ingest-guard.sh"
+if cmp -s "$GUARD" "$has_ext_dir/ingest-guard.sh"; then
+  red dbl-ext-has-ext-last-only "mutation of has_ext changed nothing"
+else
+  real_guard=$GUARD
+  GUARD="$has_ext_dir/ingest-guard.sh"
+  dbl_ext_case dbl-ext-has-ext-last-only "$SUNO_FIX/a.zip.xml" pass
+  dbl_ext_case dbl-ext-has-ext-last-only-sql-txt "$SUNO_FIX/x.sql.txt" pass
+  GUARD=$real_guard
+fi
+
 # QVR-108 R2 round 3. An existing file that is modified, not added, and grows past 5 MiB.
 new_repo
 write_bytes "$LAST/data/blob.txt" 1024
@@ -497,7 +524,37 @@ mod_base=$(tip_of "$LAST")
 write_bytes "$LAST/data/blob.txt" 5242881
 cmt "$LAST" grow
 run_guard "$LAST" "$mod_base" "$(tip_of "$LAST")"
-want_fail modified-over-cap
+if [ "$RC" -ne 0 ] && printf '%s\n' "$OUT" | grep -q 'R8 data/blob.txt 5242881'; then
+  pass modified-over-cap
+else
+  red modified-over-cap "a modified file past 5 MiB did not report R8"
+fi
+
+# Dropping M from status_wants_check exits on the status instead of reporting R8.
+# The case above requires R8, so that mutant dies.
+m_dir=$(mktemp -d)
+REPOS+=("$m_dir")
+cp "$SCRIPT_DIR/path-match.lib.sh" "$m_dir/"
+sed 's/A | M | T/A | T/' "$GUARD" >"$m_dir/ingest-guard.sh"
+if cmp -s "$GUARD" "$m_dir/ingest-guard.sh"; then
+  red modified-drop-m-mutant "mutation of status_wants_check changed nothing"
+else
+  real_guard=$GUARD
+  GUARD="$m_dir/ingest-guard.sh"
+  new_repo
+  write_bytes "$LAST/data/blob.txt" 1024
+  cmt "$LAST" add-small
+  mod_base=$(tip_of "$LAST")
+  write_bytes "$LAST/data/blob.txt" 5242881
+  cmt "$LAST" grow
+  run_guard "$LAST" "$mod_base" "$(tip_of "$LAST")"
+  if printf '%s\n' "$OUT" | grep -q 'R8 data/blob.txt'; then
+    red modified-drop-m-mutant "dropping M still reported R8"
+  else
+    pass modified-drop-m-mutant
+  fi
+  GUARD=$real_guard
+fi
 
 new_repo
 write_bytes "$LAST/data/blob.txt" 1024
@@ -925,6 +982,9 @@ fi
 glob_bad=0
 glob_rows=0
 while IFS=$'\t' read -r pattern file expect || [ -n "${pattern:-}" ]; do
+  pattern=${pattern%$'\r'}
+  file=${file%$'\r'}
+  expect=${expect%$'\r'}
   case "$pattern" in
     '' | \#*) continue ;;
   esac
@@ -984,16 +1044,51 @@ unowned_have=$(
     i=$((i + 1))
   done | sort
 )
-unowned_want=$(grep -v -e '^#' -e '^$' "$SCRIPT_DIR/codeowners-unowned.txt" | sort)
+unowned_want=$(grep -v -e '^#' -e '^$' "$SCRIPT_DIR/codeowners-unowned.txt" | tr -d '\r' | sort)
 if [ "$unowned_have" = "$unowned_want" ] && [ -n "$unowned_want" ]; then
   pass codeowners-unowned-exact
 else
   red codeowners-unowned-exact "no-owner lines are [$(printf '%s' "$unowned_have" | tr '\n' ' ')], expected [$(printf '%s' "$unowned_want" | tr '\n' ' ')]"
 fi
 
+# Adding a no-owner line outside the six folders has to show up. A check that only
+# asks whether the six are present would still match codeowners-unowned.txt.
+extra_co=$(mktemp)
+cp "$CODEOWNERS" "$extra_co"
+printf '\n/apps/web/\n/scripts/\n/AGENTS.md\napps/api/src/services/auth/\n' >>"$extra_co"
+extra_have=$(
+  while IFS= read -r line || [ -n "$line" ]; do
+    line=${line%$'\r'}
+    case "$line" in
+      '' | \#*) continue ;;
+    esac
+    case "$line" in
+      *' '*)
+        pattern=${line%% *}
+        owners=${line#* }
+        ;;
+      *)
+        pattern=$line
+        owners=''
+        ;;
+    esac
+    if [ -z "$owners" ]; then
+      printf '%s\n' "$pattern"
+    fi
+  done <"$extra_co" | sort
+)
+rm -f "$extra_co"
+if [ "$extra_have" != "$unowned_want" ] && printf '%s\n' "$extra_have" | grep -q '^/apps/web/$' && printf '%s\n' "$extra_have" | grep -q '^/scripts/$' && printf '%s\n' "$extra_have" | grep -q '^/AGENTS.md$' && printf '%s\n' "$extra_have" | grep -q '^apps/api/src/services/auth/$'; then
+  pass codeowners-unowned-extra
+else
+  red codeowners-unowned-extra "a no-owner line outside the six folders was not reported"
+fi
+
 owner_bad=0
 owner_rows=0
 while IFS=$'\t' read -r file want || [ -n "${file:-}" ]; do
+  file=${file%$'\r'}
+  want=${want%$'\r'}
   case "$file" in
     '' | \#*) continue ;;
   esac
