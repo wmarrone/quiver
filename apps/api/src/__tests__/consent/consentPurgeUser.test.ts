@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import {
   CONSENT_PURGE_DB_USER,
@@ -24,7 +25,7 @@ describe('consentDeployAccountBlockReason', () => {
   })
 
   it('checks the purge account before the migrate task applies migrations', () => {
-    const source = readFileSync(new URL('../../db/migrate.ts', import.meta.url), 'utf8')
+    const source = readFileSync(join(__dirname, '../../db/migrate.ts'), 'utf8')
     const guard = source.indexOf('await assertConsentAccountsAbsent()')
     const run = source.indexOf('runMigrations')
     expect(guard).toBeGreaterThan(-1)
