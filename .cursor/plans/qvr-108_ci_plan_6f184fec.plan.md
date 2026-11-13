@@ -18,10 +18,12 @@ Checked against `master` `a21a139c`. The spec was written against `master` `2756
   - [`.github/workflows/ci-pr.yml`](.github/workflows/ci-pr.yml): two new jobs, added after `changes`. No edit to an existing job.
   - `.github/scripts/ingest-guard.sh`
   - `.github/scripts/ingest-guard.test.sh`
+  - `.github/scripts/gitleaks-merge-commit.test.sh`, the gitleaks job's self-test.
+  - `.github/scripts/path-match.lib.sh`, the one path matcher for the allowlist and CODEOWNERS, with the case tables `path-match-cases.tsv` and `codeowners-cases.tsv`. [`packages/definitions/src/__tests__/codeowners.test.ts`](packages/definitions/src/__tests__/codeowners.test.ts) runs the same tables through its TypeScript port.
   - [`.github/scripts/classify-pr-paths.test.sh`](.github/scripts/classify-pr-paths.test.sh): one additive W91 change. W03–W10 stay as they are. W15 stays `changes` as the first job.
   - `.github/ingest-guard/allowlist.yml`
   - `.gitleaks.toml`
-  - [`.github/CODEOWNERS`](.github/CODEOWNERS): replaced with the named list below.
+  - [`.github/CODEOWNERS`](.github/CODEOWNERS): `* @mark-arrowaud` stays as the catch-all (Mark's ruling of 2026-11-11). The named list below is added, and six folders are exempt with no owner: `/.github/`, `/.cursor/`, `/.vscode/`, `/.claude/`, `/planning/` and `/tasks/`.
   - [docs/dev/engineering-standards.md](docs/dev/engineering-standards.md) R8.4 (line 317) and the R8.7 register row (line 335) that repeats the catch-all.
   - [infra/envs/prod/README.md](infra/envs/prod/README.md) line 196.
   - [`.cursor/plans/qvr-80-measured-rule-enforcement.md`](.cursor/plans/qvr-80-measured-rule-enforcement.md) QVR-80-AC21, and the rows in that plan that say the catch-all stays.
@@ -69,10 +71,10 @@ Add job id `gitleaks`, `name: gitleaks`, after `changes`.
 - Two scans, both with `--config .gitleaks.toml` and `--redact`. Either finding fails the job.
   - `gitleaks git` over the pull request’s own commits. `BASE_SHA` and `HEAD_SHA` come from `github.event.pull_request.base.sha` and `github.event.pull_request.head.sha` through `env:`. They are not pasted with `${{ }}` inside `run:`. `--log-opts` includes the range `$BASE_SHA..$HEAD_SHA` and a merge-diff flag, `--remerge-diff` or `--cc`, so a secret that exists only in a merge commit is scanned (BH108P-3).
   - `gitleaks dir` over `apps/api/src/cdr/adapters/suno/__tests__/himsa13/`, which covers `records/` and, once QVR-88 adds it, `licensed/`.
-- A repo test reads `.gitleaks.toml` and fails if `himsa13/` is allowlisted or excluded. It lives in `ingest-guard.test.sh`, which runs on every pull request.
+- A repo test fails if `.gitleaks.toml` allowlists or excludes `himsa13/`. It checks behavior, not text: it runs the job's own `gitleaks dir` command on a dummy token placed in a temporary himsa13 tree and requires a finding. It lives in `gitleaks-merge-commit.test.sh`, which runs in the `gitleaks` job on every pull request.
 - The shape test asserts this job’s `permissions` is exactly `{contents: read}` and that its checkout sets `persist-credentials: false`.
 
-Hermetic red case (BH108P-3): a temporary git repo has a merge commit whose combined diff introduces the dummy test token assembled in `.github/scripts/gitleaks-merge-commit.test.sh`, and neither parent has that token. The scan with the merge-diff flag fails. The token is not shaped like a cloud key.
+Hermetic red case (BH108P-3): a temporary git repo has a merge commit whose combined diff introduces the dummy test token assembled in `.github/scripts/gitleaks-merge-commit.test.sh`, and neither parent has that token. The test runs the job's own `gitleaks git` command from `ci-pr.yml`, with no flag of its own, and it fails. A second case plants a token with the shape of a GitHub personal access token, assembled at runtime in the temporary repo only, so the case goes red if `useDefault` is removed. Cases that remove the dummy-token rule, `useDefault`, or `--remerge-diff` must scan clean. The committed dummy token is not shaped like a cloud key.
 
 ## Ingest-guard job
 
@@ -204,7 +206,7 @@ PHI content scanning. A pre-commit hook. The licensed HIMSA files and the `himsa
 ## Changes since plan R1
 
 - F3, BH108P-9: this file is the plan of record. The pending todo and the `.cursor/plans/qvr-108-ci-ingest-guard.md` line are gone. The missing plan-file precedent is gone. The base is `master` `a21a139c`. Delivery is one pull request, and Mark merges it to `master`.
-- F1, BH108P-1: `*` is removed. `@mark-arrowaud` is listed only on the Part 2c paths plus `/.gitleaks.toml`, `apps/api/src/migrations/`, `apps/api/src/middleware/`, `/package.json`, and `/pnpm-lock.yaml`. AC13 fails on a pattern that is exactly `*`, `/*`, or `**`, and on any listed path that is not owned by `@mark-arrowaud`. R8.4, the R8.7 row, the prod README, and QVR-80-AC21 are updated in the implementation.
+- F1, BH108P-1, as changed by Mark's ruling of 2026-11-11: `* @mark-arrowaud` stays as the catch-all, and `/.github/`, `/.cursor/`, `/.vscode/`, `/.claude/`, `/planning/` and `/tasks/` are exempt with no owner. `@mark-arrowaud` is also listed on the Part 2c paths plus `/.gitleaks.toml`, `apps/api/src/migrations/`, `apps/api/src/middleware/`, `/package.json`, and `/pnpm-lock.yaml`. AC13 fails on a pattern that is exactly `/*` or `**`, on any listed path that is not owned by `@mark-arrowaud`, and on an exempt folder that has an owner. R8.4, the R8.7 row, the prod README, and QVR-80-AC21 are updated in the implementation.
 - F2: the AC7 baseline names the two tripping files and how each passes. The census CSV gets one exact-path `kind: reference` entry. The stop rule fires only for a file outside that list.
 - BH108P-2, BH108P-10: `classify-pr-paths.test.sh` is in the touched-file list. W91 gains only the exact peeled `actions/checkout` SHA. `changes` stays the first job.
 - BH108P-3: `gitleaks git` `--log-opts` includes a merge-diff flag and the pull request range. A hermetic red case plants a fake token only in a merge commit.

@@ -19,6 +19,10 @@
 # bad-ext-inside      .sql inside an xml fixtures folder
 # over-ceiling        xml inside the folder over that entry's max_bytes
 # fixtures-evil       fixtures-evil/ prefix must not match fixtures/
+# dbl-ext-xml-zip     patients.xml.zip inside the allowlisted xml fixtures folder
+# dbl-ext-xml-sql     clinic.xml.sql inside the allowlisted xml fixtures folder
+# dbl-ext-xml-sql-upper clinic.XML.SQL inside the allowlisted xml fixtures folder
+# dbl-ext-plain-sql   notes.sql inside the allowlisted xml fixtures folder
 # add-then-delete     add a.sql then delete it
 # merge-add           file added only by a merge commit
 # lfs-path            path whose filter attribute is lfs
@@ -44,8 +48,13 @@
 # ac8-bad-glob        path contains ?
 # ac8-no-match        entry matches no file in the head tree
 # output              annotation carries rule, path, size, sha, allowlist path, fix line, count
-# codeowners          * @mark-arrowaud, tooling folders unowned, other listed paths owned by @mark-arrowaud
-# Pass: csv-exact, template-tsv, export-ts, noah-xml, census-csv, merge-master,
+# codeowners          codeowners-cases.tsv paths have the owner it names, run through path-match.lib.sh
+# path-match-cases    path-match-cases.tsv rows all agree with path-match.lib.sh, the matcher the guard uses
+# gl-scan-*           the gitleaks job's PR scan step: present, --redact, --remerge-diff, --config, env range
+# gl-dir-*            the gitleaks job's himsa13 `gitleaks dir` step: present, is a dir scan, --redact, --config
+# gl-sha-*            the gitleaks install step: sha256sum -c present, checked before extract and install, pin set
+#                     Each gl-*-<change> case applies that change to a copy of the workflow and must be caught.
+# Pass: dbl-ext-plain-allowed, csv-exact, template-tsv, export-ts, noah-xml, census-csv, merge-master,
 # delete-only, ref-xlsx, ref-pdf, ref-whole-pack.
 set -euo pipefail
 export LC_ALL=C
@@ -211,11 +220,92 @@ for job in gitleaks ingest-guard; do
   fi
 done
 
-if [ -f "$ROOT/.gitleaks.toml" ] && ! grep -F 'himsa13/' "$ROOT/.gitleaks.toml" >/dev/null; then
-  pass "gitleaks-no-himsa13-exclusion"
-else
-  red "gitleaks-no-himsa13-exclusion" "himsa13/ is allowlisted or excluded"
-fi
+# QVR-108 R2 item 2. The gitleaks job's own steps. Each check must pass on the real
+# workflow and must catch a mutant that removes or changes the step. The mutants are made
+# with jq on a copy of the workflow, so nothing here edits ci-pr.yml.
+GL_SCAN='gitleaks git --config .gitleaks.toml --redact --log-opts "--remerge-diff $BASE_SHA..$HEAD_SHA"'
+GL_DIR='gitleaks dir apps/api/src/cdr/adapters/suno/__tests__/himsa13 --config .gitleaks.toml --redact'
+GL_SHA='echo "${sha256}  ${archive}" | sha256sum -c -'
+GL_BASE='${{ github.event.pull_request.base.sha }}'
+GL_HEAD='${{ github.event.pull_request.head.sha }}'
+
+gl_scan_ok() {
+  jq -e --arg c "$GL_SCAN" --arg b "$GL_BASE" --arg h "$GL_HEAD" '
+    [.jobs.gitleaks.steps[] | select(.run == $c and .env.BASE_SHA == $b and .env.HEAD_SHA == $h)] | length == 1
+  ' "$1" >/dev/null
+}
+
+gl_dir_ok() {
+  jq -e --arg c "$GL_DIR" '[.jobs.gitleaks.steps[] | select(.run == $c)] | length == 1' "$1" >/dev/null
+}
+
+gl_sha_ok() {
+  jq -e --arg sha "$GL_SHA" '
+    [.jobs.gitleaks.steps[] | select(.name == "Install gitleaks") | .run | split("\n")] as $m
+    | ($m | length) == 1 and ($m[0] as $l
+      | ($l | index("set -euo pipefail")) != null
+      and (($l | indices($sha)) | length) == 1
+      and (($l | map(test("^sha256=[0-9a-f]{64}$")) | index(true)) != null)
+      and (($l | map(startswith("curl ")) | index(true)) != null)
+      and (($l | map(startswith("tar ")) | index(true)) != null)
+      and (($l | map(startswith("sudo install ")) | index(true)) != null)
+      and ($l | index($sha)) > ($l | map(startswith("curl ")) | index(true))
+      and ($l | index($sha)) < ($l | map(startswith("tar ")) | index(true))
+      and ($l | index($sha)) < ($l | map(startswith("sudo install ")) | index(true)))
+  ' "$1" >/dev/null
+}
+
+gl_expect_ok() {
+  if "$2" "$work/wf.json"; then
+    pass "$1"
+  else
+    red "$1" "the real workflow does not satisfy $2"
+  fi
+}
+
+GL_DEFS='def scan: .jobs.gitleaks.steps[] | select(.name == "Scan pull request commits");
+def dirscan: .jobs.gitleaks.steps[] | select(.name == "Scan himsa13 tree");
+def install: .jobs.gitleaks.steps[] | select(.name == "Install gitleaks");'
+
+# gl_expect_caught ID CHECK JQ_PROGRAM: the mutant must make CHECK fail.
+gl_expect_caught() {
+  local id=$1
+  local check=$2
+  local prog=$3
+  if ! jq -c "$GL_DEFS $prog" "$work/wf.json" >"$work/mutant.json" || [ ! -s "$work/mutant.json" ]; then
+    red "$id" "mutation did not apply"
+    return
+  fi
+  if cmp -s "$work/wf.json" "$work/mutant.json"; then
+    red "$id" "mutation changed nothing"
+    return
+  fi
+  if "$check" "$work/mutant.json"; then
+    red "$id" "$check still passes with the step removed or changed"
+  else
+    pass "$id"
+  fi
+}
+
+gl_expect_ok gl-scan-step gl_scan_ok
+gl_expect_caught gl-scan-step-removed gl_scan_ok 'del(scan)'
+gl_expect_caught gl-scan-redact-removed gl_scan_ok '(scan | .run) |= sub(" --redact"; "")'
+gl_expect_caught gl-scan-merge-diff-removed gl_scan_ok '(scan | .run) |= sub("--remerge-diff "; "")'
+gl_expect_caught gl-scan-config-removed gl_scan_ok '(scan | .run) |= sub(" --config .gitleaks.toml"; "")'
+gl_expect_caught gl-scan-range-removed gl_scan_ok '(scan | .env) |= del(.HEAD_SHA)'
+
+gl_expect_ok gl-dir-step gl_dir_ok
+gl_expect_caught gl-dir-step-removed gl_dir_ok 'del(dirscan)'
+gl_expect_caught gl-dir-scan-changed gl_dir_ok '(dirscan | .run) |= sub("gitleaks dir"; "gitleaks git")'
+gl_expect_caught gl-dir-redact-removed gl_dir_ok '(dirscan | .run) |= sub(" --redact"; "")'
+gl_expect_caught gl-dir-config-removed gl_dir_ok '(dirscan | .run) |= sub(" --config .gitleaks.toml"; "")'
+
+gl_expect_ok gl-sha-step gl_sha_ok
+gl_expect_caught gl-sha-step-removed gl_sha_ok 'del(install)'
+gl_expect_caught gl-sha-check-removed gl_sha_ok '(install | .run) |= (split("\n") | map(select(contains("sha256sum -c") | not)) | join("\n"))'
+gl_expect_caught gl-sha-check-changed gl_sha_ok '(install | .run) |= sub("sha256sum -c -"; "sha256sum -")'
+gl_expect_caught gl-sha-pin-removed gl_sha_ok '(install | .run) |= sub("sha256=[0-9a-f]{64}"; "sha256=")'
+gl_expect_caught gl-sha-after-extract gl_sha_ok '(install | .run) |= (split("\n") | (map(contains("sha256sum -c")) | index(true)) as $i | .[$i] as $x | del(.[$i]) | . + [$x] | join("\n"))'
 
 if [ ! -f "$GUARD" ]; then
   red "missing-script" "ingest-guard.sh is absent"
@@ -338,6 +428,42 @@ EOF
 cmt "$LAST" add
 run_guard "$LAST" "$(root_of "$LAST")" "$(tip_of "$LAST")"
 want_fail fixtures-evil
+
+# QVR-108 R2 item 1. Inside the allowlisted Suno fixtures folder (xml only), a file is
+# exempt only when its final extension is listed. x.xml.zip is a zip and x.xml.sql is a
+# sql dump, so both must still trip R4 and R1.
+dbl_ext_case() {
+  local id=$1
+  local rel=$2
+  local expect=$3
+  new_repo
+  mkdir -p "$LAST/apps/api/src/cdr/adapters/suno/__tests__/fixtures"
+  printf '<a/>\n' >"$LAST/apps/api/src/cdr/adapters/suno/__tests__/fixtures/ok.xml"
+  printf 'x\n' >"$LAST/$rel"
+  cat >"$LAST/.github/ingest-guard/allowlist.yml" <<'EOF'
+entries:
+  - path: apps/api/src/cdr/adapters/suno/__tests__/fixtures/
+    kind: fixture
+    limits:
+      extensions: [xml]
+      max_bytes: 65536
+    card: QVR-108
+    reason: minimal synthetic Noah export whose name trips R7
+EOF
+  cmt "$LAST" add
+  run_guard "$LAST" "$(root_of "$LAST")" "$(tip_of "$LAST")"
+  if [ "$expect" = fail ]; then
+    want_fail "$id"
+  else
+    want_pass "$id"
+  fi
+}
+SUNO_FIX=apps/api/src/cdr/adapters/suno/__tests__/fixtures
+dbl_ext_case dbl-ext-xml-zip "$SUNO_FIX/patients.xml.zip" fail
+dbl_ext_case dbl-ext-xml-sql "$SUNO_FIX/clinic.xml.sql" fail
+dbl_ext_case dbl-ext-xml-sql-upper "$SUNO_FIX/clinic.XML.SQL" fail
+dbl_ext_case dbl-ext-plain-sql "$SUNO_FIX/notes.sql" fail
+dbl_ext_case dbl-ext-plain-allowed "$SUNO_FIX/noahKbExportMinimal.xml" pass
 
 new_repo
 printf 'x\n' >"$LAST/file.sql"
@@ -748,73 +874,38 @@ else
   red one-attributes-read "git cat-file -p count ${pcount}"
 fi
 
-FOLDER=0
-PN=0
-FN=0
-declare -a PSEGS=()
-declare -a FSEGS=()
-match_from() {
-  local pi=$1
-  local fi=$2
-  if [ "$pi" -ge "$PN" ]; then
-    if [ "$FOLDER" -eq 1 ]; then
-      [ "$fi" -lt "$FN" ]
-      return
-    fi
-    [ "$fi" -eq "$FN" ]
-    return
+# One matcher. The guard and this test source the same file, and the TypeScript test in
+# packages/definitions runs the same two case tables through its own port of it.
+# shellcheck source=path-match.lib.sh
+. "$SCRIPT_DIR/path-match.lib.sh"
+
+glob_bad=0
+glob_rows=0
+while IFS=$'\t' read -r pattern file expect || [ -n "${pattern:-}" ]; do
+  case "$pattern" in
+    '' | \#*) continue ;;
+  esac
+  glob_rows=$((glob_rows + 1))
+  if path_matches "$pattern" "$file"; then
+    got=match
+  else
+    got=nomatch
   fi
-  local seg="${PSEGS[$pi]}"
-  if [ "$seg" = "**" ]; then
-    if match_from $((pi + 1)) "$fi"; then
-      return 0
-    fi
-    local k
-    for ((k = fi; k < FN; k++)); do
-      if match_from $((pi + 1)) $((k + 1)); then
-        return 0
-      fi
-    done
-    return 1
+  if [ "$got" != "$expect" ]; then
+    glob_bad=1
+    printf 'GUARD\tpath-match\tRED\t%s %s expected %s got %s\n' "$pattern" "$file" "$expect" "$got" >&2
   fi
-  if [ "$fi" -ge "$FN" ]; then
-    return 1
-  fi
-  if [[ "${FSEGS[$fi]}" == $seg ]]; then
-    match_from $((pi + 1)) $((fi + 1))
-    return
-  fi
-  return 1
-}
-co_match() {
-  local pattern=$1
-  local file=$2
-  if [ "$pattern" = "*" ]; then
-    return 0
-  fi
-  local body=$pattern
-  FOLDER=0
-  if [ "${pattern:0:1}" = "/" ]; then
-    body=${pattern#/}
-  fi
-  if [ "${body: -1}" = "/" ]; then
-    FOLDER=1
-    body=${body%/}
-  fi
-  local IFS=/
-  PSEGS=()
-  FSEGS=()
-  read -r -a PSEGS <<< "$body"
-  read -r -a FSEGS <<< "$file"
-  PN=${#PSEGS[@]}
-  FN=${#FSEGS[@]}
-  IFS=$' \t\n'
-  match_from 0 0
-}
+done <"$SCRIPT_DIR/path-match-cases.tsv"
+if [ "$glob_bad" -eq 0 ] && [ "$glob_rows" -gt 0 ]; then
+  pass path-match-cases
+else
+  red path-match-cases "shared glob case table disagrees with path-match.lib.sh"
+fi
 
 declare -a CO_PAT=()
 declare -a CO_OWN=()
 catchall=0
+star_owner=0
 while IFS= read -r line || [ -n "$line" ]; do
   line=${line%$'\r'}
   case "$line" in
@@ -824,7 +915,6 @@ while IFS= read -r line || [ -n "$line" ]; do
     *' '*)
       pattern=${line%% *}
       owners=${line#* }
-      owners=${owners%%$'\r'}
       ;;
     *)
       pattern=$line
@@ -841,68 +931,31 @@ while IFS= read -r line || [ -n "$line" ]; do
   CO_OWN+=("$owners")
 done <"$CODEOWNERS"
 
-listed=(
-  "infra/envs/prod/README.md|/infra/"
-  "docs/dev/engineering-standards.md|/docs/"
-  "apps/api/scripts/checkAssistantCoverage.ts|apps/api/scripts/checkAssistantCoverage.ts"
-  "apps/api/scripts/assistantCoverageFiles.ts|apps/api/scripts/assistantCoverageFiles.ts"
-  "packages/eslint-config/index.js|packages/eslint-config/"
-  "eslint.config.mjs|/eslint.config.mjs"
-  "turbo.json|/turbo.json"
-  "pnpm-workspace.yaml|/pnpm-workspace.yaml"
-  "packages/definitions/package.json|/packages/definitions/"
-  "apps/api/vitest.config.ts|*"
-  "apps/api/vitest.integration.config.ts|*"
-  ".gitleaks.toml|/.gitleaks.toml"
-  "apps/api/src/migrations/001_init.sql|apps/api/src/migrations/"
-  "apps/api/src/middleware/auth.ts|apps/api/src/middleware/"
-  "package.json|/package.json"
-  "pnpm-lock.yaml|/pnpm-lock.yaml"
-  "apps/api/src/app.ts|*"
-)
-exempt=(
-  ".github/workflows/ci-pr.yml|/.github/"
-  ".cursor/plans/x.md|/.cursor/"
-  ".vscode/settings.json|/.vscode/"
-  ".claude/skills/x.md|/.claude/"
-  "planning/context/system-architecture.md|/planning/"
-  "tasks/sample-task.md|/tasks/"
-)
 owner_bad=0
-for item in "${listed[@]}"; do
-  file=${item%%|*}
+owner_rows=0
+while IFS=$'\t' read -r file want || [ -n "${file:-}" ]; do
+  case "$file" in
+    '' | \#*) continue ;;
+  esac
+  owner_rows=$((owner_rows + 1))
+  [ "$want" = "-" ] && want=""
   owner=""
   i=0
   while [ "$i" -lt "${#CO_PAT[@]}" ]; do
-    if co_match "${CO_PAT[$i]}" "$file"; then
+    if codeowners_matches "${CO_PAT[$i]}" "$file"; then
       owner=${CO_OWN[$i]}
     fi
     i=$((i + 1))
   done
-  if [ "$owner" != "@mark-arrowaud" ]; then
+  if [ "$owner" != "$want" ]; then
     owner_bad=1
-    printf 'GUARD\tcodeowners\tRED\t%s owner [%s]\n' "$file" "$owner" >&2
+    printf 'GUARD\tcodeowners\tRED\t%s owner [%s] expected [%s]\n' "$file" "$owner" "$want" >&2
   fi
-done
-for item in "${exempt[@]}"; do
-  file=${item%%|*}
-  owner=""
-  i=0
-  while [ "$i" -lt "${#CO_PAT[@]}" ]; do
-    if co_match "${CO_PAT[$i]}" "$file"; then
-      owner=${CO_OWN[$i]}
-    fi
-    i=$((i + 1))
-  done
-  if [ -n "$owner" ]; then
-    owner_bad=1
-    printf 'GUARD\tcodeowners\tRED\t%s should have no owner [%s]\n' "$file" "$owner" >&2
-  fi
-done
-if [ "${star_owner:-0}" -eq 1 ] && [ "$catchall" -eq 0 ] && [ "$owner_bad" -eq 0 ]; then
+done <"$SCRIPT_DIR/codeowners-cases.tsv"
+if [ "$star_owner" -eq 1 ] && [ "$catchall" -eq 0 ] && [ "$owner_bad" -eq 0 ] && [ "$owner_rows" -gt 0 ]; then
   pass codeowners
 else
-  red codeowners "catch-all owner or exempt path"
+  red codeowners "catch-all owner, exempt path, or listed path"
 fi
 
 if [ "$failures" -eq 0 ]; then

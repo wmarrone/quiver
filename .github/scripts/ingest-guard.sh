@@ -4,6 +4,11 @@
 set -euo pipefail
 export LC_ALL=C
 
+SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+# The one path matcher, shared with ingest-guard.test.sh and the CODEOWNERS test.
+# shellcheck source=path-match.lib.sh
+. "$SCRIPT_DIR/path-match.lib.sh"
+
 ALLOWLIST=${INGEST_GUARD_ALLOWLIST:-.github/ingest-guard/allowlist.yml}
 FIX='Rewrite the PR branch so no commit contains this file; deleting it in a later commit still fails. If the file holds real patient data, stop and tell Mark and Blackhat.'
 MAX_BYTES=5242880
@@ -195,67 +200,6 @@ while IFS= read -r -d '' file; do
   HEAD_FILES+=("$file")
 done < <(git ls-tree -r -z --name-only "$HEAD_SHA")
 
-FOLDER=0
-PN=0
-FN=0
-declare -a PSEGS=()
-declare -a FSEGS=()
-
-match_from() {
-  local pi=$1
-  local fi=$2
-  if [ "$pi" -ge "$PN" ]; then
-    if [ "$FOLDER" -eq 1 ]; then
-      [ "$fi" -lt "$FN" ]
-      return
-    fi
-    [ "$fi" -eq "$FN" ]
-    return
-  fi
-  local seg="${PSEGS[$pi]}"
-  if [ "$seg" = "**" ]; then
-    if match_from $((pi + 1)) "$fi"; then
-      return 0
-    fi
-    local k
-    for ((k = fi; k < FN; k++)); do
-      if match_from $((pi + 1)) $((k + 1)); then
-        return 0
-      fi
-    done
-    return 1
-  fi
-  if [ "$fi" -ge "$FN" ]; then
-    return 1
-  fi
-  local fseg="${FSEGS[$fi]}"
-  if [[ "$fseg" == $seg ]]; then
-    match_from $((pi + 1)) $((fi + 1))
-    return
-  fi
-  return 1
-}
-
-path_matches() {
-  local pattern=$1
-  local file=$2
-  local body=$pattern
-  FOLDER=0
-  if [ "${pattern: -1}" = "/" ]; then
-    FOLDER=1
-    body=${pattern%/}
-  fi
-  local IFS=/
-  PSEGS=()
-  FSEGS=()
-  read -r -a PSEGS <<< "$body"
-  read -r -a FSEGS <<< "$file"
-  PN=${#PSEGS[@]}
-  FN=${#FSEGS[@]}
-  IFS=$' \t\n'
-  match_from 0 0
-}
-
 i=0
 while [ "$i" -lt "${#E_PATH[@]}" ]; do
   matched=0
@@ -293,11 +237,14 @@ has_ext() {
   [ "$LAST_EXT" = "$1" ] || [ "$PREV_EXT" = "$1" ]
 }
 
+# An allowlist entry exempts a file only by its real, final extension. A name like
+# x.xml.zip is a zip and x.xml.sql is a sql dump, so a listed xml must not exempt either.
+# The rules below still use has_ext, which also reads the extension before the last one.
 ext_listed() {
   local list=$1
   local e
   for e in $list; do
-    if has_ext "$e"; then
+    if [ "$LAST_EXT" = "$e" ]; then
       return 0
     fi
   done
