@@ -291,48 +291,54 @@ export async function publishConsentDraft(
   orgId: number | null,
 ): Promise<ConsentDocumentVersion> {
   const row = await documentForScope(dataSource, slug, orgId)
-  const stored = storedConsentText(row.draftTitle, row.draftSummary, row.draftBody)
-  const approvals = await dataSource.getRepository(ConsentApproval).find({
-    where: { consentDocumentId: row.id, contentHash: stored.contentHash },
-    order: { id: 'DESC' },
-  })
-  const published = await dataSource.getRepository(ConsentDocumentVersion).find({
-    where: { consentDocumentId: row.id },
-  })
-  const usedApprovalIds = new Set(published.map((version) => version.approvalId))
-  const approval = approvals.find(
-    (rowApproval) =>
-      !usedApprovalIds.has(rowApproval.id) &&
-      rowApproval.approverUserId !== row.draftUpdatedByUserId,
-  )
-  if (approval == null) {
-    throw new ConsentRuleError(409, 'conflict', 'Compliance approval is required before publish')
-  }
-  if (orgId != null) {
-    const platform = await latestPublishedVersion(dataSource, null, row.documentKey)
-    if (platform != null && platform.consentType !== row.consentType) {
-      throw new ConsentRuleError(409, 'conflict', 'Org consent override type does not match')
-    }
-  }
-  const previous = await dataSource.getRepository(ConsentDocumentVersion).findOne({
-    where: { consentDocumentId: row.id },
-    order: { versionNumber: 'DESC' },
-  })
-  const version = dataSource.getRepository(ConsentDocumentVersion).create({
-    consentDocumentId: row.id,
-    versionNumber: (previous?.versionNumber ?? 0) + 1,
-    documentKey: row.documentKey,
-    consentType: row.consentType as ConsentType,
-    title: stored.title,
-    summary: stored.summary,
-    body: stored.body,
-    contentHash: stored.contentHash,
-    approvalId: approval.id,
-    authorUserId: row.draftUpdatedByUserId,
-    publishedAt: new Date(),
-  })
   try {
-    return await dataSource.getRepository(ConsentDocumentVersion).save(version)
+    return await dataSource.transaction(async (manager) => {
+      // Hold the document until the version row exists, so a second publish
+      // sees that version and does not reuse the same approval.
+      await manager.query('SELECT `id` FROM `consent_document` WHERE `id` = ? FOR UPDATE', [row.id])
+      const stored = storedConsentText(row.draftTitle, row.draftSummary, row.draftBody)
+      const approvals = await manager.getRepository(ConsentApproval).find({
+        where: { consentDocumentId: row.id, contentHash: stored.contentHash },
+        order: { id: 'DESC' },
+      })
+      const published = (await manager.query(
+        'SELECT `approval_id` AS approvalId, `version_number` AS versionNumber FROM `consent_document_version` WHERE `consent_document_id` = ? ORDER BY `version_number` DESC FOR UPDATE',
+        [row.id],
+      )) as { approvalId: number; versionNumber: number }[]
+      const usedApprovalIds = new Set(published.map((version) => Number(version.approvalId)))
+      const approval = approvals.find(
+        (rowApproval) =>
+          !usedApprovalIds.has(rowApproval.id) &&
+          rowApproval.approverUserId !== row.draftUpdatedByUserId,
+      )
+      if (approval == null) {
+        throw new ConsentRuleError(
+          409,
+          'conflict',
+          'Compliance approval is required before publish',
+        )
+      }
+      if (orgId != null) {
+        const platform = await latestPublishedVersion(manager, null, row.documentKey)
+        if (platform != null && platform.consentType !== row.consentType) {
+          throw new ConsentRuleError(409, 'conflict', 'Org consent override type does not match')
+        }
+      }
+      const version = manager.getRepository(ConsentDocumentVersion).create({
+        consentDocumentId: row.id,
+        versionNumber: Number(published[0]?.versionNumber ?? 0) + 1,
+        documentKey: row.documentKey,
+        consentType: row.consentType as ConsentType,
+        title: stored.title,
+        summary: stored.summary,
+        body: stored.body,
+        contentHash: stored.contentHash,
+        approvalId: approval.id,
+        authorUserId: row.draftUpdatedByUserId,
+        publishedAt: new Date(),
+      })
+      return manager.getRepository(ConsentDocumentVersion).save(version)
+    })
   } catch (error) {
     const code =
       error instanceof QueryFailedError ? (error.driverError as { code?: string }).code : ''
