@@ -95,6 +95,29 @@ describe('determination', () => {
   it('requires a CODEOWNERS line for the determination file (QVR-20-AC2)', () => {
     const text = readFileSync(new URL('.github/CODEOWNERS', root), 'utf8')
     expect(text).toMatch(/expert-determination\.yaml\s+@mark-arrowaud/)
+    const noOwner = (source: string) =>
+      source
+        .split('\n')
+        .map((line) => line.trim())
+        .filter((line) => line.length > 0 && !line.startsWith('#'))
+        .filter((line) => line.split(/\s+/).length === 1)
+        .sort()
+    const have = noOwner(text)
+    const want = noOwner(
+      readFileSync(new URL('.github/scripts/codeowners-unowned.txt', root), 'utf8'),
+    )
+    expect(want).toEqual([
+      '/.claude/',
+      '/.cursor/',
+      '/.github/',
+      '/.vscode/',
+      '/planning/',
+      '/tasks/',
+    ])
+    expect(have).toEqual(want)
+    for (const extra of ['/apps/web/', '/scripts/', '/AGENTS.md', 'apps/api/src/services/auth/']) {
+      expect(noOwner(`${text}\n${extra}\n`)).not.toEqual(want)
+    }
   })
 
   it('names the delete_rows tables on the real map (QVR-20-AC22)', () => {
