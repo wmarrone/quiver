@@ -8,7 +8,8 @@ import {
 } from 'jose'
 import { buildCognitoIssuerIdToken, sharedCognitoRemoteJwks } from './cognitoJwks'
 
-export const ASSISTANT_ACCESS_SCOPES = ['openid', 'quiver/api.read'] as const
+export const ASSISTANT_READ_SCOPES = ['openid', 'quiver/api.read'] as const
+export const ASSISTANT_READ_WRITE_SCOPES = [...ASSISTANT_READ_SCOPES, 'quiver/api.write'] as const
 
 const CLOCK_TOLERANCE = '5s'
 
@@ -20,6 +21,8 @@ export type VerifiedAssistantAccessToken = {
   iat: number | null
   username: string
   scope: string
+  /** True only for the exact read-and-write scope set. */
+  write: boolean
 }
 
 export type AccessTokenFailureReason = 'bad_token' | 'wrong_client' | 'wrong_scope'
@@ -120,13 +123,23 @@ export class CognitoAccessTokenVerifier {
       iat: typeof payload.iat === 'number' ? payload.iat : null,
       username,
       scope,
+      write: assistantScopeAllowsWrite(scope),
     }
   }
 }
 
-export function exactAssistantScope(scope: string): boolean {
-  const parts = scope.split(' ').filter((p) => p.length > 0)
-  if (parts.length !== ASSISTANT_ACCESS_SCOPES.length) return false
+function scopeMatches(scope: string, expected: readonly string[]): boolean {
+  const parts = scope.split(' ').filter((part) => part.length > 0)
+  if (parts.length !== expected.length) return false
   const set = new Set(parts)
-  return ASSISTANT_ACCESS_SCOPES.every((s) => set.has(s))
+  return expected.every((part) => set.has(part))
+}
+
+/** Exactly the read set, or exactly the read-and-write set. Anything else is wrong. */
+export function exactAssistantScope(scope: string): boolean {
+  return scopeMatches(scope, ASSISTANT_READ_SCOPES) || assistantScopeAllowsWrite(scope)
+}
+
+export function assistantScopeAllowsWrite(scope: string): boolean {
+  return scopeMatches(scope, ASSISTANT_READ_WRITE_SCOPES)
 }

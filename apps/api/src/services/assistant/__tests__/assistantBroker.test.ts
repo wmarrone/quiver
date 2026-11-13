@@ -574,6 +574,60 @@ describe('AssistantOAuthTransactionService', () => {
     expect((await env.grants.findForUser(7, CLIENT))?.status).toBe('revoked')
   })
 
+  it('writes assistant.scope_change only when a reconnect changes the stored level', async () => {
+    const { env, verifier, bound } = await connectorReady()
+    const approve = async (
+      row: { slug: string },
+      csrfToken: string,
+      scopeLevel: 'read' | 'read_write',
+    ) => {
+      const approved = await env.txs.approve(
+        {
+          slug: row.slug,
+          csrfToken,
+          userId: 7,
+          actorOrgId: 3,
+          oauthClientId: CLIENT,
+          scopeLevel,
+        },
+        env.audit,
+      )
+      if (typeof approved === 'string') throw new Error(approved)
+      return approved
+    }
+    const reconnect = async (scopeLevel: 'read' | 'read_write') => {
+      const inserted = await env.txs.insertConnector({
+        redirectUri: 'https://connector.example/cb',
+        connectorState: `state-${scopeLevel}-${env.audits.length}`,
+        codeChallenge: pkceS256Challenge(verifier),
+      })
+      const next = await env.txs.bindCallback({
+        state: inserted.cognitoState,
+        cognitoRefresh: `cog-${env.audits.length}`,
+        cognitoUsername: 'cognito-user',
+        cognitoOriginJti: `origin-${env.audits.length}`,
+        userId: 7,
+        nonce: inserted.nonce,
+      })
+      if (next == null) throw new Error('bind failed')
+      return approve(next.row, next.csrfToken, scopeLevel)
+    }
+    await approve(bound.row, bound.csrfToken, 'read_write')
+    expect(env.audits.filter((row) => row.action === 'assistant.scope_change')).toEqual([])
+    expect((await env.grants.findForUser(7, CLIENT))?.scopeLevel).toBe('read_write')
+    await reconnect('read')
+    const downgraded = env.audits.filter((row) => row.action === 'assistant.scope_change')
+    expect(downgraded).toHaveLength(1)
+    expect(Object.keys(downgraded[0]!.details).sort()).toEqual(['after', 'before', 'grantSlug'])
+    expect(downgraded[0]?.details).toMatchObject({ before: 'read_write', after: 'read' })
+    await reconnect('read')
+    expect(env.audits.filter((row) => row.action === 'assistant.scope_change')).toHaveLength(1)
+    await reconnect('read_write')
+    const upgraded = env.audits.filter((row) => row.action === 'assistant.scope_change')
+    expect(upgraded).toHaveLength(2)
+    expect(upgraded[1]?.details).toMatchObject({ before: 'read', after: 'read_write' })
+  })
+
   it('deny revokes the pending refresh and a failed revoke keeps the ciphertext', async () => {
     const { env, bound } = await connectorReady()
     const denied = await env.txs.deny(bound.row.slug, bound.csrfToken)

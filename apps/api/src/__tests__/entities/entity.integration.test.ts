@@ -99,6 +99,42 @@ describeOrSkip('entity DB constraints (set QUIVER_INTEGRATION_DB=1, MySQL requir
     await relRepo.save(r3)
   })
 
+  it('org_relationship active uniqueness applies outside portfolio', async () => {
+    const orgRepo = AppDataSource.getRepository(Org)
+    const a = makeOrg('HA')
+    const b = makeOrg('HB')
+    await orgRepo.save(a)
+    await orgRepo.save(b)
+    const relRepo = AppDataSource.getRepository(OrgRelationship)
+    const holding = 7
+    const r1 = new OrgRelationship()
+    r1.sourceOrgId = a.id
+    r1.targetOrgId = b.id
+    r1.context = holding
+    r1.isHipaaBa = false
+    r1.deactivatedAt = null
+    r1.metadata = null
+    await relRepo.save(r1)
+    const r2 = new OrgRelationship()
+    r2.sourceOrgId = a.id
+    r2.targetOrgId = b.id
+    r2.context = holding
+    r2.isHipaaBa = false
+    r2.deactivatedAt = null
+    r2.metadata = null
+    await expect(relRepo.save(r2)).rejects.toThrow(QueryFailedError)
+    r1.deactivatedAt = new Date()
+    await relRepo.save(r1)
+    const r3 = new OrgRelationship()
+    r3.sourceOrgId = a.id
+    r3.targetOrgId = b.id
+    r3.context = holding
+    r3.isHipaaBa = false
+    r3.deactivatedAt = null
+    r3.metadata = null
+    await relRepo.save(r3)
+  })
+
   it('auth_domain.domain and user.email are unique', async () => {
     const orgRepo = AppDataSource.getRepository(Org)
     const o = makeOrg('ForDomain')

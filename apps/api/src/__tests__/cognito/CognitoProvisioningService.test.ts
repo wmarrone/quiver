@@ -291,7 +291,7 @@ describe('CognitoProvisioningService', () => {
         ClientName: 'assistant',
         SupportedIdentityProviders: ['COGNITO'],
         CallbackURLs: ['https://api.example/auth/assistant/callback'],
-        AllowedOAuthScopes: ['openid', 'quiver/api.read'],
+        AllowedOAuthScopes: ['openid', 'quiver/api.read', 'quiver/api.write'],
         AllowedOAuthFlows: ['code'],
         WriteAttributes: [],
       },
@@ -304,7 +304,7 @@ describe('CognitoProvisioningService', () => {
     const assistant = updates[0]!.args[0].input
     expect(assistant.ClientId).toBe(assistantId)
     expect(assistant.CallbackURLs).toEqual(['https://api.example/auth/assistant/callback'])
-    expect(assistant.AllowedOAuthScopes).toEqual(['openid', 'quiver/api.read'])
+    expect(assistant.AllowedOAuthScopes).toEqual(['openid', 'quiver/api.read', 'quiver/api.write'])
     expect(assistant.WriteAttributes).toEqual([])
     expect(assistant.SupportedIdentityProviders).toEqual(['COGNITO', 'idp-new'])
   })

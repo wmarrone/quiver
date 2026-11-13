@@ -283,7 +283,7 @@ describeDb('QVR-155 guest run picker on MySQL', () => {
       new Date(Date.now() + DAY),
       EMAIL,
     )
-    const body = await readMarketingGuestRuns(AppDataSource, fresh.id, fresh.slug)
+    const body = await readMarketingGuestRuns(AppDataSource, fresh.id, fresh.slug, NOW)
     expect(body.lastDownloadedAt).toBeNull()
   })
 })

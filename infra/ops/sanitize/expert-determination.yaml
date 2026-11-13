@@ -33,3 +33,17 @@ determinations:
     role: privacy officer
     rationale: 'Identity unlink for eng/QA at map_version 9. Keeps the version 8 unlink. Adds marketing_support_list_guest_download and marketing_support_list_guest_download_run as safe tables. They store download time, mode, row count, and run ids, with no email and no patient fields. Their ids and foreign keys are remapped. Adds marketing_support_list_membership.first_added_run_id as a remapped foreign key.'
     bad_value_addendum_sha256: '80bc7960a6fc9ee01034ceb51a2cf52ab6b3f28a3add55c9cb78a7384eecf7e7'
+  - map_version: 10
+    map_sha256: '0aab066725d6d03068e2c0708909d90564ee0218224ba8b7277b13c1d3e84379'
+    date: 2026-11-11
+    determiner: draft
+    role: privacy officer
+    rationale: 'Draft row for the merge of signed map version 9 with the assistant write tables. Local runs may use this hash. A prod-clone pack stays refused until Mark replaces draft with his signature. Keeps the version 9 marketing guest-download tables and first_added_run_id remap. Adds assistant_deactivate_token and assistant_write_idempotency as delete_rows, and the assistant OAuth scope columns.'
+    bad_value_addendum_sha256: '80bc7960a6fc9ee01034ceb51a2cf52ab6b3f28a3add55c9cb78a7384eecf7e7'
+  - map_version: 11
+    map_sha256: '8a10b606e66f5fff9027d9390b61712d92860c110872979e73ac7169d5362766'
+    date: 2026-11-13
+    determiner: draft
+    role: privacy officer
+    rationale: 'Draft row for consent documents on top of map version 10. Local runs may use this hash. A prod-clone pack stays refused until Mark replaces draft with his signature. Keeps the version 10 assistant write tables. Adds consent_document as safe, with draft title, summary, and body scrubbed as free text. The five consent evidence tables are delete_rows.'
+    bad_value_addendum_sha256: '80bc7960a6fc9ee01034ceb51a2cf52ab6b3f28a3add55c9cb78a7384eecf7e7'

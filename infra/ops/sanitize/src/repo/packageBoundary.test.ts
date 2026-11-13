@@ -183,6 +183,11 @@ describe('package boundary (QVR-19-AC10, QVR-19-AC21, QVR-20-AC16)', () => {
   it('rejects a route that is not on the approved inventory', () => {
     expect(unapprovedApplicationRoutes([])).toEqual([])
     expect(
+      unapprovedApplicationRoutes([
+        'apps/api/src/routes/assistantGrant.ts post /assistant-grant/scope',
+      ]),
+    ).toEqual(['apps/api/src/routes/assistantGrant.ts post /assistant-grant/scope'])
+    expect(
       unapprovedApplicationRoutes(['apps/api/src/routes/extra.ts post /internal/export']),
     ).toEqual(['apps/api/src/routes/extra.ts post /internal/export'])
   })

@@ -24,7 +24,7 @@ import { ConsentDocumentVersion } from '../../../apps/api/src/entities/ConsentDo
 import { ConsentServed } from '../../../apps/api/src/entities/ConsentServed'
 import { WorkflowAssignment } from '../../../apps/api/src/entities/WorkflowAssignment'
 import { WorkflowResponse } from '../../../apps/api/src/entities/WorkflowResponse'
-import { ConsentDocuments1745645100130 } from '../../../apps/api/src/migrations/1745645100130-ConsentDocuments'
+import { ConsentDocuments1745645100134 } from '../../../apps/api/src/migrations/1745645100134-ConsentDocuments'
 import { writeConsentDecisions } from '../../../apps/api/src/services/consent/consentResponseService'
 import { submitGuestItem } from '../../../apps/api/src/services/guest/guestPacketService'
 import { Org } from '../../../apps/api/src/entities/Org'
@@ -614,7 +614,7 @@ describeDb('questionnaire consent', () => {
     const runner = AppDataSource.createQueryRunner()
     try {
       await runner.connect()
-      await expect(new ConsentDocuments1745645100130().down(runner)).rejects.toThrow(/evidence/)
+      await expect(new ConsentDocuments1745645100134().down(runner)).rejects.toThrow(/evidence/)
     } finally {
       await runner.release()
     }

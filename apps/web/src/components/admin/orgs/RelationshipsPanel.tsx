@@ -175,7 +175,7 @@ export function RelationshipsPanel({
                 ? 'This ends the active portfolio link. The record is kept for history; you can assign a new portfolio parent afterward.'
                 : removingHolding
                   ? 'This detaches the network from its parent network. Descendant networks and practices remain, but the parent network loses cross-org access along this path.'
-                  : 'This cannot be undone.'}
+                  : 'This ends the relationship and its access path. The record is kept for history, and you can add the relationship again later.'}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>

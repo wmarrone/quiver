@@ -30,8 +30,8 @@ async function evidenceCount(queryRunner: QueryRunner): Promise<number> {
   return total
 }
 
-export class ConsentDocuments1745645100130 implements MigrationInterface {
-  name = 'ConsentDocuments1745645100130'
+export class ConsentDocuments1745645100134 implements MigrationInterface {
+  name = 'ConsentDocuments1745645100134'
 
   public async up(queryRunner: QueryRunner): Promise<void> {
     await queryRunner.query(`

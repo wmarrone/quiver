@@ -14,7 +14,12 @@ import type {
   AssistantGrantService,
 } from './AssistantGrantService'
 import { silentAssistantAudit } from './AssistantGrantService'
-import type { AssistantTxKind, AssistantTxRow, AssistantUnitOfWork } from './assistantStore'
+import type {
+  AssistantScopeLevel,
+  AssistantTxKind,
+  AssistantTxRow,
+  AssistantUnitOfWork,
+} from './assistantStore'
 
 const PKCE_PURPOSE = 'assistant_oauth_transaction.pkce_verifier' as const satisfies FieldPurpose
 const PENDING_PURPOSE =
@@ -28,6 +33,8 @@ export type InsertConnectorInput = {
   redirectUri: string
   connectorState: string
   codeChallenge: string
+  /** True when the connector asked for the exact read-and-write scope set. */
+  requestedWrite?: boolean
 }
 
 export type InsertResult = {
@@ -45,6 +52,8 @@ export type CallbackBindInput = {
   cognitoOriginJti: string | null
   userId: number
   nonce: string
+  /** Absent is treated as false, so a caller that forgets the field cannot grant write. */
+  tokenHasWrite?: boolean
 }
 
 export type ApproveInput = {
@@ -53,6 +62,8 @@ export type ApproveInput = {
   userId: number
   actorOrgId: number
   oauthClientId: string
+  /** Absent is read. Write is stored only when the consent path passes read_write. */
+  scopeLevel?: AssistantScopeLevel
 }
 
 export type ApproveResult = {
@@ -119,6 +130,7 @@ export class AssistantOAuthTransactionService {
       cognitoUsername: input.cognitoUsername,
       cognitoOriginJti: input.cognitoOriginJti,
       csrfTokenHash: sha256Hex(csrfToken),
+      tokenHasWrite: input.tokenHasWrite === true,
     }
     await this.uow.txs.update(next)
     return { row: next, csrfToken }
@@ -166,6 +178,7 @@ export class AssistantOAuthTransactionService {
         cognitoRefresh: refresh,
         cognitoUsername: loaded.cognitoUsername ?? '',
         cognitoOriginJti: loaded.cognitoOriginJti,
+        scopeLevel: input.scopeLevel ?? 'read',
       })
       let code: string | null = null
       const next: AssistantTxRow = {
@@ -196,6 +209,20 @@ export class AssistantOAuthTransactionService {
       installed.written.replaced,
       previousRevoke,
     )
+    const previous = installed.written.previousScopeLevel
+    if (previous != null && previous !== installed.written.grant.scopeLevel) {
+      await audit.record({
+        action: 'assistant.scope_change',
+        resourceId: installed.written.grant.id,
+        actorUserId: input.userId,
+        actorOrgId: input.actorOrgId,
+        details: {
+          before: previous,
+          after: installed.written.grant.scopeLevel,
+          grantSlug: installed.written.grant.slug,
+        },
+      })
+    }
     return {
       kind: loaded.kind,
       code: installed.code,
@@ -365,6 +392,8 @@ export class AssistantOAuthTransactionService {
       expiresAt: new Date(this.now().getTime() + ASSISTANT_TX_TTL_MS),
       codeExpiresAt: null,
       consumedAt: null,
+      connectorRequestedWrite: connector?.requestedWrite === true,
+      tokenHasWrite: false,
     })
     return {
       row,

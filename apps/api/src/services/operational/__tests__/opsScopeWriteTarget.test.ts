@@ -5,12 +5,26 @@ import { testPrincipal } from '../../../__tests__/testPrincipal'
 import type { OpsScopeOrg, OpsScopeResolution } from '../resolveOpsScope'
 
 const resolveAccess = vi.fn()
+const authorizedFinancialTree = vi.fn()
 
 vi.mock('../../authz/CrossOrgAccessResolver', () => ({
   CrossOrgAccessResolver: vi.fn().mockImplementation(() => ({
     resolveAccess,
   })),
 }))
+
+vi.mock('../../vcp/vcpOrgRollupService', async () => {
+  // eslint-disable-next-line @typescript-eslint/consistent-type-imports -- vitest importActual typing
+  const actual = await vi.importActual<typeof import('../../vcp/vcpOrgRollupService')>(
+    '../../vcp/vcpOrgRollupService',
+  )
+  return {
+    ...actual,
+    VcpOrgRollupService: vi.fn().mockImplementation(() => ({
+      authorizedFinancialTree,
+    })),
+  }
+})
 
 vi.mock('../resolveOpsScope', () => ({
   resolveOpsScope: vi.fn(),
@@ -71,6 +85,28 @@ function networkScope(): OpsScopeResolution {
   }
 }
 
+function practiceScope(): OpsScopeResolution {
+  return {
+    self: practice,
+    practices: [],
+    coverageNetworks: [],
+    scopeOrgIds: [10],
+    canOwnNetworkScope: false,
+    operationalScopeOrgCount: 1,
+  }
+}
+
+function emptyFinancialTree() {
+  return {
+    orgIds: [],
+    orgSlugs: [],
+    switchTargetIds: [],
+    parentByPracticeId: new Map(),
+    nodesByOrgId: new Map(),
+    childIds: new Map(),
+  }
+}
+
 function mockRes() {
   const res = {
     statusCode: 200,
@@ -94,6 +130,7 @@ describe('resolveOpsWriteTarget', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     ;(resolveOpsScope as ReturnType<typeof vi.fn>).mockResolvedValue(ssScope())
+    authorizedFinancialTree.mockResolvedValue(emptyFinancialTree())
     resolveAccess.mockResolvedValue([
       {
         targetOrgId: 10,
@@ -101,6 +138,7 @@ describe('resolveOpsWriteTarget', () => {
         accessLevel: 'full',
         relationshipContext: 2,
         canAccessPhi: true,
+        stakeholderOnly: false,
       },
     ])
   })
@@ -113,6 +151,7 @@ describe('resolveOpsWriteTarget', () => {
         accessLevel: 'restricted',
         relationshipContext: 2,
         canAccessPhi: true,
+        stakeholderOnly: false,
       },
     ])
     const principal = testPrincipal({
@@ -141,6 +180,7 @@ describe('resolveOpsWriteTarget', () => {
         accessLevel: 'read',
         relationshipContext: 2,
         canAccessPhi: true,
+        stakeholderOnly: false,
       },
     ])
     const principal = testPrincipal({
@@ -169,6 +209,7 @@ describe('resolveOpsWriteTarget', () => {
         accessLevel: 'read',
         relationshipContext: 0,
         canAccessPhi: true,
+        stakeholderOnly: false,
       },
     ])
     const principal = testPrincipal({
@@ -179,12 +220,23 @@ describe('resolveOpsWriteTarget', () => {
       orgType: networkType,
     })
     const res = mockRes()
-    const target = await resolveOpsWriteTarget({} as never, principal, {
+    const db = {
+      getRepository: () => ({
+        findOne: async () => ({ id: 10, slug: 'clinic' }),
+      }),
+    }
+    const target = await resolveOpsWriteTarget(db as never, principal, {
       ownerPracticeSlug: 'clinic',
       res,
     })
     expect(target).toBeNull()
     expect(res.statusCode).toBe(403)
+    expect(res.body).toMatchObject({
+      type: '/problems/cross-org-denied',
+      status: 403,
+      readable: true,
+      slug: 'clinic',
+    })
   })
 
   it('targets the single coverage Network for Support Service networkWide writes', async () => {
@@ -195,6 +247,7 @@ describe('resolveOpsWriteTarget', () => {
         accessLevel: 'restricted',
         relationshipContext: 2,
         canAccessPhi: true,
+        stakeholderOnly: false,
       },
     ])
     const principal = testPrincipal({
@@ -262,6 +315,91 @@ describe('resolveOpsWriteTarget', () => {
       ownerPracticeSlug: 'clinic',
       res,
     })
+    expect(target).toBeNull()
+    expect(res.statusCode).toBe(403)
+  })
+
+  it('allows a network admin switched into a portfolio practice the grant does not list', async () => {
+    ;(resolveOpsScope as ReturnType<typeof vi.fn>).mockResolvedValue(practiceScope())
+    resolveAccess.mockResolvedValue([])
+    authorizedFinancialTree.mockResolvedValue({
+      ...emptyFinancialTree(),
+      nodesByOrgId: new Map([
+        [
+          practice.id,
+          {
+            orgId: practice.id,
+            canAccessPhi: true,
+            stakeholderOnly: false,
+            accessLevel: 'full',
+            practiceGroupParentId: null,
+          },
+        ],
+      ]),
+    })
+    const principal = testPrincipal({
+      userId: 9,
+      orgId: net.id,
+      orgSlug: net.slug,
+      effectiveOrgId: practice.id,
+      effectiveOrgSlug: practice.slug,
+      isCrossOrg: true,
+      isAdmin: true,
+      orgType: networkType,
+    })
+    const res = mockRes()
+    const target = await resolveOpsWriteTarget({} as never, principal, { res })
+    expect(target).not.toBeNull()
+    expect(target!.ownerOrgId).toBe(practice.id)
+    expect(res.statusCode).toBe(200)
+  })
+
+  it('denies a switched write when neither the grant nor the financial tree admits the org', async () => {
+    resolveAccess.mockResolvedValue([])
+    const principal = testPrincipal({
+      userId: 9,
+      orgId: net.id,
+      orgSlug: net.slug,
+      effectiveOrgId: practice.id,
+      isCrossOrg: true,
+      isAdmin: true,
+      orgType: networkType,
+    })
+    const res = mockRes()
+    const target = await resolveOpsWriteTarget({} as never, principal, { res })
+    expect(target).toBeNull()
+    expect(res.statusCode).toBe(403)
+    expect(resolveOpsScope).not.toHaveBeenCalled()
+  })
+
+  it('denies a switched write on a stakeholder financial node even when the level is full', async () => {
+    resolveAccess.mockResolvedValue([])
+    authorizedFinancialTree.mockResolvedValue({
+      ...emptyFinancialTree(),
+      nodesByOrgId: new Map([
+        [
+          practice.id,
+          {
+            orgId: practice.id,
+            canAccessPhi: true,
+            stakeholderOnly: true,
+            accessLevel: 'full',
+            practiceGroupParentId: null,
+          },
+        ],
+      ]),
+    })
+    const principal = testPrincipal({
+      userId: 9,
+      orgId: net.id,
+      orgSlug: net.slug,
+      effectiveOrgId: practice.id,
+      isCrossOrg: true,
+      isAdmin: true,
+      orgType: networkType,
+    })
+    const res = mockRes()
+    const target = await resolveOpsWriteTarget({} as never, principal, { res })
     expect(target).toBeNull()
     expect(res.statusCode).toBe(403)
   })

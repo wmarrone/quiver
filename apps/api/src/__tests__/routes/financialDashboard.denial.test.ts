@@ -193,7 +193,16 @@ describe('financial dashboard routes', () => {
       switchTargetIds: [1],
       parentByPracticeId: new Map(),
       nodesByOrgId: new Map([
-        [1, { orgId: 1, canAccessPhi: true, accessLevel: 'full', practiceGroupParentId: null }],
+        [
+          1,
+          {
+            orgId: 1,
+            canAccessPhi: true,
+            stakeholderOnly: false,
+            accessLevel: 'full',
+            practiceGroupParentId: null,
+          },
+        ],
       ]),
     })
     auditLog = []
@@ -736,7 +745,16 @@ describe('financial dashboard routes', () => {
       switchTargetIds: [1, 20],
       parentByPracticeId: new Map(),
       nodesByOrgId: new Map([
-        [20, { orgId: 20, canAccessPhi: false, accessLevel: 'read', practiceGroupParentId: null }],
+        [
+          20,
+          {
+            orgId: 20,
+            canAccessPhi: false,
+            stakeholderOnly: true,
+            accessLevel: 'read',
+            practiceGroupParentId: null,
+          },
+        ],
       ]),
     })
     resolvePracticeOrgs.mockResolvedValue({ orgIds: [20], orgSlugs: ['held'] })
