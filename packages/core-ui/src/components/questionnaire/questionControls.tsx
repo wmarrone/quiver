@@ -32,6 +32,7 @@ export type QuestionControlProps = {
     pointLabels: unknown
   }[]
   onApplyAnswers?: (patch: Record<string, unknown>) => void
+  presentation?: { title: string; summary: string; body: string }
 }
 
 function SpecifyBox({

@@ -30,6 +30,8 @@ export const PHI_FEATURE_KEYS = [
   'bullseye.viewer',
   'bullseye.simulator',
   'guest-workflow-access',
+  'intake.consent',
+  'consent.withdraw',
   'marketing.support_lists',
 ] as const satisfies readonly FeatureKey[]
 
