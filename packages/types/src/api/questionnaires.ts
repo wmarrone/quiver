@@ -21,6 +21,10 @@ export type QuestionnaireCatalogEntry = {
 
 export type QuestionnaireDetail = QuestionnaireCatalogEntry & {
   schema: QuestionnaireSchema
+  consent?: Record<
+    string,
+    { title: string; summary: string; body: string; versionNumber: number; contentHash: string }
+  >
 }
 
 export type QuestionnaireListResponse = {
@@ -69,6 +73,7 @@ export type QuestionnaireResponsesListResponse = {
 
 export type SubmitTestQuestionnaireRequest = {
   answers: QuestionnaireAnswers
+  consentSeen?: Record<string, { version: number; contentHash: string }>
 }
 
 export type SubmitTestQuestionnaireResponse = {

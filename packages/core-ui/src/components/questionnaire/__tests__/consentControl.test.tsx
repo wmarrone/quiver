@@ -33,18 +33,21 @@ describe('ConsentControl', () => {
     expect(screen.queryByRole('radio', { name: /I decline/ })).not.toBeInTheDocument()
   })
 
-  it('offers agree and decline for an optional consent', () => {
+  it('records decline when the optional decline choice is selected', async () => {
+    const user = userEvent.setup()
+    const onChange = vi.fn()
     render(
       <ConsentControl
         question={{ ...question, required: false }}
         value={undefined}
-        onChange={vi.fn()}
+        onChange={onChange}
         id="npp"
         presentation={{ title: 'Privacy notice', summary: 'Short', body: 'Full notice' }}
       />,
     )
     expect(screen.getByRole('radio', { name: /I agree/ })).toBeInTheDocument()
-    expect(screen.getByRole('radio', { name: /I decline/ })).toBeInTheDocument()
+    await user.click(screen.getByRole('radio', { name: /I decline/ }))
+    expect(onChange).toHaveBeenCalledWith('decline')
     expect(screen.queryByRole('checkbox')).not.toBeInTheDocument()
   })
 })

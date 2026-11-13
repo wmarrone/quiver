@@ -20,8 +20,13 @@ import {
   consentPurgeTestAllowed,
 } from '../../../apps/api/src/services/consent/consentPurgeUser'
 import { ConsentDecision } from '../../../apps/api/src/entities/ConsentDecision'
+import { ConsentDocumentVersion } from '../../../apps/api/src/entities/ConsentDocumentVersion'
 import { ConsentServed } from '../../../apps/api/src/entities/ConsentServed'
+import { WorkflowAssignment } from '../../../apps/api/src/entities/WorkflowAssignment'
+import { WorkflowResponse } from '../../../apps/api/src/entities/WorkflowResponse'
 import { ConsentDocuments1745645100130 } from '../../../apps/api/src/migrations/1745645100130-ConsentDocuments'
+import { writeConsentDecisions } from '../../../apps/api/src/services/consent/consentResponseService'
+import { submitGuestItem } from '../../../apps/api/src/services/guest/guestPacketService'
 import { Org } from '../../../apps/api/src/entities/Org'
 import { OrgFeatureGrant } from '../../../apps/api/src/entities/OrgFeatureGrant'
 import { User } from '../../../apps/api/src/entities/User'
@@ -613,5 +618,208 @@ describeDb('questionnaire consent', () => {
     } finally {
       await runner.release()
     }
+  })
+
+  it('pins the served version, the grants, and the staff copy', async () => {
+    const key = `pin_${generateSlug().slice(0, 8)}`
+    const doc = await publishConsent(key, 'informational')
+    const grantRepo = AppDataSource.getRepository(OrgFeatureGrant)
+    await grantRepo.save(
+      grantRepo.create({
+        orgId: org.id,
+        roleKey: 'author_only',
+        featureKey: 'consent.author',
+        enabled: true,
+      }),
+    )
+    current = testPrincipal({
+      userId: author.id,
+      orgId: org.id,
+      orgSlug: org.slug,
+      isAdmin: true,
+      isProvider: false,
+      roleKeys: ['author_only'],
+      orgType: PLATFORM_ORG_TYPE_CODE,
+      homeOrgType: PLATFORM_ORG_TYPE_CODE,
+      homeIsAdmin: true,
+      canAccessPhi: true,
+    })
+    await agent
+      .post(`/api/consent-documents/${doc.slug}/approvals`)
+      .send({ scope: 'platform' })
+      .expect(403)
+    current = testPrincipal({
+      userId: author.id,
+      orgId: org.id,
+      orgSlug: org.slug,
+      isAdmin: true,
+      isProvider: false,
+      roleKeys: [],
+      orgType: PLATFORM_ORG_TYPE_CODE,
+      homeOrgType: PLATFORM_ORG_TYPE_CODE,
+      homeIsAdmin: true,
+      canAccessPhi: true,
+    })
+    await agent
+      .post(`/api/consent-documents/${doc.slug}/publish`)
+      .send({ scope: 'platform' })
+      .expect(403)
+    current = operatorPrincipal(author.id, org.id, org.slug)
+
+    const slug = generateSlug()
+    const draft = await agent
+      .post('/api/questionnaires')
+      .send({ slug, title: 'Pin', schema: consentSchema(key, false) })
+      .expect(201)
+    await agent
+      .post(`/api/questionnaires/${slug}/publish`)
+      .send({ version: draft.body.version })
+      .expect(200)
+    const assignment = await agent
+      .post('/api/questionnaires/test-assignment')
+      .send({ definitionSlug: slug })
+      .expect(201)
+    const guest = request.agent(makeTestApp(() => undefined))
+    await guest
+      .post('/guest/claim')
+      .set('X-Forwarded-For', nextClaimForwardedFor())
+      .send({ token: assignment.body.grantToken })
+      .expect(200)
+    const packet = await guest.get('/guest/packet').expect(200)
+    const itemId = packet.body.items[0].id as number
+    const opened = await guest.get(`/guest/items/${itemId}`).expect(200)
+    const version = await AppDataSource.getRepository(ConsentDocumentVersion).findOneByOrFail({
+      contentHash: opened.body.consent.choice.contentHash,
+    })
+    current = operatorPrincipal(author.id, org.id, org.slug)
+    await agent
+      .put(`/api/consent-documents/${doc.slug}`)
+      .send({ title: 'Notice', summary: 'Short', body: 'Later text', scope: 'platform' })
+      .expect(200)
+    current = operatorPrincipal(approver.id, org.id, org.slug)
+    await agent
+      .post(`/api/consent-documents/${doc.slug}/approvals`)
+      .send({ scope: 'platform' })
+      .expect(201)
+    current = operatorPrincipal(author.id, org.id, org.slug)
+    await agent
+      .post(`/api/consent-documents/${doc.slug}/publish`)
+      .send({ scope: 'platform' })
+      .expect(201)
+    const response = await AppDataSource.getRepository(WorkflowResponse).findOneByOrFail({
+      workflowAssignmentItemId: itemId,
+    })
+    await writeConsentDecisions(AppDataSource, {
+      schema: consentSchema(key, true),
+      responseId: response.id,
+      answers: { choice: 'agree' },
+      verified: [{ questionId: 'choice', versionId: version.id, contentHash: version.contentHash }],
+      ip: null,
+      userAgent: null,
+    })
+    const stored = await AppDataSource.getRepository(ConsentDecision).findOneByOrFail({
+      workflowResponseId: response.id,
+      questionId: 'choice',
+    })
+    expect(stored.consentDocumentVersionId).toBe(version.id)
+    expect(stored.decision).toBe('agree')
+
+    const rollbackAssignment = await agent
+      .post('/api/questionnaires/test-assignment')
+      .send({ definitionSlug: slug })
+      .expect(201)
+    const guest2 = request.agent(makeTestApp(() => undefined))
+    await guest2
+      .post('/guest/claim')
+      .set('X-Forwarded-For', nextClaimForwardedFor())
+      .send({ token: rollbackAssignment.body.grantToken })
+      .expect(200)
+    const packet2 = await guest2.get('/guest/packet').expect(200)
+    const rollbackItemId = packet2.body.items[0].id as number
+    await guest2.get(`/guest/items/${rollbackItemId}`).expect(200)
+    const rollbackResponse = await AppDataSource.getRepository(WorkflowResponse).findOneByOrFail({
+      workflowAssignmentItemId: rollbackItemId,
+    })
+    const rollbackRow = await AppDataSource.getRepository(WorkflowAssignment).findOneByOrFail({
+      slug: rollbackAssignment.body.assignmentSlug,
+    })
+    await expect(
+      submitGuestItem(
+        AppDataSource,
+        rollbackItemId,
+        {
+          grantId: 0,
+          assignmentId: rollbackRow.id,
+          ownerOrgId: org.id,
+          verifiedAt: new Date(),
+          kiosk: false,
+        },
+        { choice: 'agree' },
+        {
+          schema: consentSchema(key, false),
+          verified: [{ questionId: 'choice', versionId: 2147483647, contentHash: 'nope' }],
+          ip: null,
+          userAgent: null,
+        },
+      ),
+    ).rejects.toThrow()
+    expect(
+      (
+        await AppDataSource.getRepository(WorkflowResponse).findOneByOrFail({
+          id: rollbackResponse.id,
+        })
+      ).status,
+    ).toBe('in_progress')
+
+    current = operatorPrincipal(author.id, org.id, org.slug)
+    current = { ...current, canAccessPhi: false }
+    await agent
+      .get(
+        `/api/consent-records/assignments/${assignment.body.assignmentSlug}/items/${itemId}/copy`,
+      )
+      .expect(403)
+    const other = await AppDataSource.getRepository(Org).save(
+      Object.assign(new Org(), {
+        name: `Other ${generateSlug()}`,
+        type: PLATFORM_ORG_TYPE_CODE,
+        isHipaaCe: false,
+        deactivatedAt: null,
+      }),
+    )
+    await grantRepo.save(
+      grantRepo.create({
+        orgId: other.id,
+        roleKey: 'platform_admin',
+        featureKey: 'intake.consent',
+        enabled: true,
+      }),
+    )
+    await grantRepo.save(
+      grantRepo.create({
+        orgId: other.id,
+        roleKey: 'platform_admin',
+        featureKey: 'consent.withdraw',
+        enabled: true,
+      }),
+    )
+    current = operatorPrincipal(author.id, other.id, other.slug)
+    await agent
+      .get(
+        `/api/consent-records/assignments/${assignment.body.assignmentSlug}/items/${itemId}/copy`,
+      )
+      .expect(404)
+    await agent
+      .post(
+        `/api/consent-records/assignments/${assignment.body.assignmentSlug}/items/${itemId}/withdrawals`,
+      )
+      .send({ questionId: 'choice' })
+      .expect(404)
+    current = operatorPrincipal(author.id, org.id, org.slug)
+    const required = await agent
+      .post(
+        `/api/consent-records/assignments/${assignment.body.assignmentSlug}/items/${itemId}/withdrawals`,
+      )
+      .send({ questionId: 'choice' })
+    expect(required.status).toBe(409)
   })
 })

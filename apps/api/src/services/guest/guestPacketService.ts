@@ -6,6 +6,10 @@ import { WorkflowResponse } from '../../entities/WorkflowResponse'
 import { isGuestVerified } from './guestSession'
 import { loadAssignmentItemsWithDefinitions } from './workflowGrantService'
 import { computeScores, validateResponseForSubmit } from '../questionnaires'
+import {
+  writeConsentDecisions,
+  type VerifiedConsentVersion,
+} from '../consent/consentResponseService'
 
 export async function buildPacketResponse(
   dataSource: DataSource,
@@ -200,4 +204,33 @@ export async function submitItem(
   detail.item.completedAt = now
   await dataSource.getRepository(WorkflowAssignmentItem).save(detail.item)
   return { ok: true as const, item: detail.item, response, scores }
+}
+
+/** Submit the item and its consent decisions in one transaction. */
+export async function submitGuestItem(
+  dataSource: DataSource,
+  itemId: number,
+  principal: GuestPrincipal,
+  answers: Record<string, unknown> | undefined,
+  consent: {
+    schema: unknown
+    verified: readonly VerifiedConsentVersion[]
+    ip: string | null
+    userAgent: string | null
+  } | null,
+) {
+  return dataSource.transaction(async (manager) => {
+    const submitted = await submitItem(manager, itemId, principal, answers)
+    if (submitted.ok && consent != null) {
+      await writeConsentDecisions(manager, {
+        schema: consent.schema,
+        responseId: submitted.response.id,
+        answers: submitted.response.answers,
+        verified: consent.verified,
+        ip: consent.ip,
+        userAgent: consent.userAgent,
+      })
+    }
+    return submitted
+  })
 }

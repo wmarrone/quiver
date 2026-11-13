@@ -1,9 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import type {
-  CreateQuestionnaireDraftRequest,
-  QuestionnaireAnswers,
-  SubmitTestQuestionnaireRequest,
-} from '@quiver/types'
+import type { CreateQuestionnaireDraftRequest, SubmitTestQuestionnaireRequest } from '@quiver/types'
 import { useApiClient } from '@/providers/ApiClientProvider'
 import { useActiveOrgSlug } from '@/hooks/useActiveOrgSlug'
 
@@ -76,10 +72,8 @@ export function useSubmitTestQuestionnaire(slug: string, version: number) {
   const client = useApiClient()
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: (answers: QuestionnaireAnswers) =>
-      client.questionnaires.submitTestResponse(slug, version, {
-        answers,
-      } satisfies SubmitTestQuestionnaireRequest),
+    mutationFn: (input: SubmitTestQuestionnaireRequest) =>
+      client.questionnaires.submitTestResponse(slug, version, input),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: ['questionnaires', slug, 'responses'] })
     },

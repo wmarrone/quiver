@@ -18,7 +18,7 @@ import {
   ensureGuestItemResponse,
   loadGuestItemDetail,
   saveItemDraft,
-  submitItem,
+  submitGuestItem,
 } from '../services/guest/guestPacketService'
 import { consentQuestions } from '../services/consent/consentDocumentService'
 import {
@@ -26,7 +26,6 @@ import {
   consentCopyForResponse,
   parseConsentSeen,
   presentConsent,
-  writeConsentDecisions,
 } from '../services/consent/consentResponseService'
 import { ConsentRuleError } from '../services/consent/consentText'
 import { clearGuestSession, writeGuestSession } from '../services/guest/guestSession'
@@ -463,20 +462,29 @@ export function createGuestRouter(dataSource: DataSource): ReturnType<typeof Rou
         throw error
       }
     }
-    const result = await dataSource.transaction(async (manager) => {
-      const submitted = await submitItem(manager, itemId, principal, answers)
-      if (submitted.ok && hasConsent && opened != null) {
-        await writeConsentDecisions(manager, {
-          schema: opened.definition.schema,
-          responseId: submitted.response.id,
-          answers: submitted.response.answers,
-          verified,
-          ip: clientIpFromRequest(req),
-          userAgent: req.get('user-agent') ?? null,
-        })
+    let result: Awaited<ReturnType<typeof submitGuestItem>>
+    try {
+      result = await submitGuestItem(
+        dataSource,
+        itemId,
+        principal,
+        answers,
+        hasConsent && opened != null
+          ? {
+              schema: opened.definition.schema,
+              verified,
+              ip: clientIpFromRequest(req),
+              userAgent: req.get('user-agent') ?? null,
+            }
+          : null,
+      )
+    } catch (error) {
+      if (error instanceof ConsentRuleError) {
+        sendProblem(res, 409, PROBLEM_TYPES.consentVersionChanged, error.message)
+        return
       }
-      return submitted
-    })
+      throw error
+    }
     if (!result.ok) {
       if (result.reason === 'verification_required') {
         sendProblem(res, 403, PROBLEM_TYPES.guestVerificationRequired, 'Verification required')

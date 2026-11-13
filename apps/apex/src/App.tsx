@@ -256,6 +256,7 @@ function ItemPage() {
     >
   >({})
   const [consentCopyText, setConsentCopyText] = useState<string | undefined>()
+  const [consentNotice, setConsentNotice] = useState<string | null>(null)
 
   useEffect(() => {
     if (Number.isNaN(id)) return
@@ -267,6 +268,7 @@ function ItemPage() {
         setSchema(detail.definition.schema)
         setAnswers(detail.answers ?? {})
         setConsent(detail.consent ?? {})
+        setConsentNotice(null)
         setSubmitted(detail.responseStatus === 'submitted')
         if (detail.scores != null && detail.scores.length > 0) {
           setResult({ scores: detail.scores })
@@ -315,6 +317,11 @@ function ItemPage() {
       <Button variant="ghost" size="sm" className="mb-4" asChild>
         <Link to={`/g/${assignmentSlug}/packet`}>← Back to checklist</Link>
       </Button>
+      {consentNotice != null && (
+        <Alert className="mb-4">
+          <AlertDescription>{consentNotice}</AlertDescription>
+        </Alert>
+      )}
       {formError != null && (
         <Alert variant="destructive" className="mb-4">
           <AlertDescription>{formError}</AlertDescription>
@@ -376,19 +383,24 @@ function ItemPage() {
                     ]),
                   )
                   const res = await guestApi.submitItem(id, { answers, consentSeen })
-                  const copy =
-                    res.consentCopy ??
-                    (Object.keys(consent).length > 0
-                      ? await guestApi.getConsentCopy(id)
-                      : undefined)
-                  if (copy != null) {
-                    setConsentCopyText(copy)
-                    setSubmitted(true)
-                    return
+                  const decided = Object.entries(consent).some(
+                    ([questionId]) =>
+                      answers[questionId] === 'agree' || answers[questionId] === 'decline',
+                  )
+                  let copy = res.consentCopy
+                  if (copy == null && decided) {
+                    try {
+                      copy = await guestApi.getConsentCopy(id)
+                    } catch {
+                      copy = undefined
+                    }
                   }
+                  if (copy != null) setConsentCopyText(copy)
+                  setConsentNotice(null)
+                  setSubmitted(true)
+                  if (copy != null) return
                   if (res.scores.length > 0) {
                     setResult({ scores: res.scores })
-                    setSubmitted(true)
                     if (CustomRenderer == null) {
                       navigate(`/g/${assignmentSlug}/packet`, { replace: true })
                     }
@@ -396,6 +408,23 @@ function ItemPage() {
                   }
                   navigate(`/g/${assignmentSlug}/packet`, { replace: true })
                 } catch (err) {
+                  if (
+                    err instanceof GuestApiError &&
+                    err.type === '/problems/consent-version-changed'
+                  ) {
+                    const detail = await guestApi.getItem(id)
+                    setConsent(detail.consent ?? {})
+                    setAnswers((current) => {
+                      const next = { ...current }
+                      for (const questionId of Object.keys(detail.consent ?? {})) {
+                        delete next[questionId]
+                      }
+                      return next
+                    })
+                    setFormError(null)
+                    setConsentNotice('This text changed. Read it again and make your choice.')
+                    return
+                  }
                   applyGuestError(err)
                 } finally {
                   setSubmitting(false)

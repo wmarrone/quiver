@@ -248,7 +248,7 @@ function ConsentDraftForm({
   const editing = existing != null
 
   const create = useMutation({
-    mutationFn: () => client.consentDocuments.create(draft),
+    mutationFn: () => client.consentDocuments.create({ ...draft, scope: 'platform' }),
     onSuccess: async () => {
       toast.success('Draft saved')
       await onSaved()
@@ -261,6 +261,7 @@ function ConsentDraftForm({
         title: draft.title,
         summary: draft.summary,
         body: draft.body,
+        scope: 'platform',
       }),
     onSuccess: async () => {
       toast.success('Draft saved')
@@ -269,12 +270,12 @@ function ConsentDraftForm({
     onError: (error) => toast.error(actionMessage(error, 'Unable to save the draft.')),
   })
   const approve = useMutation({
-    mutationFn: () => client.consentDocuments.approve(existing!.slug),
+    mutationFn: () => client.consentDocuments.approve(existing!.slug, { scope: 'platform' }),
     onSuccess: () => toast.success('Approval recorded'),
     onError: (error) => toast.error(actionMessage(error, 'Unable to approve this document.')),
   })
   const publish = useMutation({
-    mutationFn: () => client.consentDocuments.publish(existing!.slug),
+    mutationFn: () => client.consentDocuments.publish(existing!.slug, { scope: 'platform' }),
     onSuccess: (row) => toast.success(`Published version ${row.versionNumber}`),
     onError: (error) => toast.error(actionMessage(error, 'Unable to publish this document.')),
   })

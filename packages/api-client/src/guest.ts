@@ -20,12 +20,14 @@ export type GuestFieldError = { questionId: string; message: string }
 
 export class GuestApiError extends Error {
   readonly status: number
+  readonly type?: string
   readonly fieldErrors?: GuestFieldError[]
 
-  constructor(message: string, status: number, fieldErrors?: GuestFieldError[]) {
+  constructor(message: string, status: number, fieldErrors?: GuestFieldError[], type?: string) {
     super(message)
     this.name = 'GuestApiError'
     this.status = status
+    this.type = type
     this.fieldErrors = fieldErrors
   }
 }
@@ -101,7 +103,12 @@ export function createGuestApi(config: GuestApiClientConfig): GuestApi {
           )
             ? (rawErrors as GuestFieldError[])
             : undefined
-        throw new GuestApiError(problem.detail ?? problem.title, problem.status, fieldErrors)
+        throw new GuestApiError(
+          problem.detail ?? problem.title,
+          problem.status,
+          fieldErrors,
+          problem.type,
+        )
       }
       throw new GuestApiError(text.slice(0, 200) || res.statusText, res.status)
     }

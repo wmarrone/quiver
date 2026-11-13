@@ -27,7 +27,10 @@ import { IsNull } from 'typeorm'
 import { questionnaireSchema } from '@quiver/types'
 import { buildGuestMagicLinkUrl } from '../config/env'
 import { Org } from '../entities/Org'
-import { ConsentRuleError } from '../services/consent/consentText.js'
+import { presentConsent } from '../services/consent/consentResponseService'
+import { consentQuestions } from '../services/consent/consentDocumentService'
+import { ConsentRuleError } from '../services/consent/consentText'
+import { resolveOwnerOrgId } from '../services/workflows/workflowAssignmentService'
 import { parseConsentSeen } from '../services/consent/consentResponseService.js'
 
 export function createQuestionnairesController(dataSource: DataSource) {
@@ -48,7 +51,24 @@ export function createQuestionnairesController(dataSource: DataSource) {
       sendProblem(res, 404, PROBLEM_TYPES.notFound, 'Questionnaire not found')
       return
     }
-    res.json({ ...toCatalogEntry(def), schema: def.schema })
+    let consent: Awaited<ReturnType<typeof presentConsent>> | undefined
+    if (consentQuestions(def.schema).length > 0) {
+      try {
+        consent = await presentConsent(dataSource, {
+          orgId: resolveOwnerOrgId(requirePrincipal(req)),
+          schema: def.schema,
+          response: null,
+          recordServed: false,
+        })
+      } catch {
+        consent = undefined
+      }
+    }
+    res.json({
+      ...toCatalogEntry(def),
+      schema: def.schema,
+      ...(consent != null && Object.keys(consent).length > 0 ? { consent } : {}),
+    })
   }
 
   async function createDraft(req: Request, res: Response): Promise<void> {
