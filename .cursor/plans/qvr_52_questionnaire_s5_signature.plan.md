@@ -26,7 +26,7 @@ The branch is `galen/qvr-52-questionnaire-signature-field-type-typed-name`, cut 
 
 The card is Reviewing Build Plan. This fold-in does not change that status.
 
-The brief is the S5 section of the Linear document "Questionnaire enhancements for intake: requirements", plus X.1–X.15. Mark locked signature Option A, one appointment per intake, and no writeback. Counsel sign-off on the wording, including ESIGN §7001(c), is a launch gate (BH-IQ-21), not a build gate. Round 1 (Blackhat BH52P-1 through BH52P-8, Bob M1, M1a, M2, M3, L1, L2, L3) is folded below. Three rulings are still Mark's. They are named at the end. The rest of this plan is the build.
+The brief is the S5 section of the Linear document "Questionnaire enhancements for intake: requirements", plus X.1–X.15. Mark locked signature Option A, one appointment per intake, and no writeback. Counsel sign-off on the wording, including ESIGN §7001(c), is a launch gate (BH-IQ-21), not a build gate. Round 1 (Blackhat BH52P-1 through BH52P-8, Bob M1, M1a, M2, M3, L1, L2, L3) is folded below. Mark ruled the verification snapshot on Nov 13, 2026 at 12:56 PM CT. Two rulings are still his. They are named at the end. The rest of this plan is the build.
 
 `schemaVersion` stays literal `1`. There is no second parser and no `platform_setting` flag. `intake.signature` is a feature key, default off, the same way `intake.consent` is off until a grant exists.
 
@@ -39,11 +39,11 @@ The brief is the S5 section of the Linear document "Questionnaire enhancements f
 5. **Attest and submit are two steps, and the row is insert-only.** `POST /guest/items/:itemId/attest` prunes, hashes, and inserts. Submit recomputes. A mismatch, or signer fields that differ from the latest row, is `409` `/problems/resign-required` with the fixed message `re-sign required`. Re-attest inserts another row. The latest signature row for that question is the one that must match. A repeat attest with the same answers hash and the same signer fields returns the existing row. Problem bodies and logs do not echo the typed name or any proxy value.
 6. **Acknowledgment agrees also write an attestation, at submit.** Kind `ack`. No typed name. The consent checkbox and `consent_decision` stay as S4 built them. The ack row adds device class and the verification snapshot, which `consent_decision` does not store. There is no separate ack widget. Signature rows snapshot at attest. Ack rows snapshot at submit. Both are permanent.
 7. **The review queue is `attestation_review`, not S7's `intake_review_item`.** S7 owns field-change review and is out of scope. This table records "verify authority document at check-in", "staff to obtain at visit", and, under the proposal in Mark's rulings, "age unknown". Staff update that table. A resolution whose row is not `open` is `409`. The attestation row is never updated. S7 does not have to migrate these rows.
-8. **Verification is a snapshot plus the grant id.** Successful guest verification deletes `guest_verification_attempt` and keeps the time only on the session (`verifiedAt` in [guest.ts](apps/api/src/routes/guest.ts)). QVR-22 is still Committed, and the kiosk hand-off record is S7 B.6a. The attestation stores `guest_grant_id`, `verification_method`, and `verified_at`. The grant id is the link to the existing `GUEST_VERIFIED` and claim audit rows. It is not a public handle. What the fields mean:
-   - `email_otp`, `knowledge`, and `knowledge_and_otp`: method is the assignment policy, and `verified_at` is the session's `verifiedAt`. Attest refuses when `verifiedAt` is null.
-   - `none`: method is `none`. `verifiedAt` is set at claim with no factor check, so the stored time means the session opened.
-   - `kiosk` and `test`: method is `kiosk` or `test`. Claim sets `verifiedAt` with no factor check ([guest.ts](apps/api/src/routes/guest.ts) claim). The stored time means the session opened. A null `verified_at` is allowed only for these two methods.
-   The policy cannot be changed after the assignment is created, so the snapshot matches the assignment. The row is write-once, so a later verification table cannot be linked. For rows written before that table exists, this snapshot and the grant id are the attribution evidence for the six-year retention. Mark's acceptance of that as E.6a is an open ruling below.
+8. **The verification snapshot is the permanent E.6a evidence.** Mark ruled this on Nov 13, 2026 at 12:56 PM CT. The acceptable record is the method the guest actually completed, plus the time. Blackhat is the checker for whether that evidence is adequate. The row is write-once, so it is never updated to point at a QVR-22 verification record or an S7 kiosk hand-off record. Those later tables do not replace this snapshot for rows already written. The snapshot is the attribution evidence for the six-year life of the row.
+   Successful verification deletes `guest_verification_attempt` and keeps the time only on the session (`verifiedAt` in [guest.ts](apps/api/src/routes/guest.ts)). `verifiedAt` is set for `email_otp`, `knowledge`, and `knowledge_and_otp` only after `isFullyVerifiedForPolicy` has passed, so the stored method is the method that completed, not a copy of a policy the guest has not finished. The assignment policy cannot change after create. The attestation stores `guest_grant_id`, `verification_method`, and `verified_at`. The grant id links the existing `GUEST_VERIFIED` and claim audit rows. It is not a public handle.
+   - `email_otp`, `knowledge`, and `knowledge_and_otp`: `verification_method` is that completed policy, and `verified_at` is the session's `verifiedAt`. Attest refuses when `verifiedAt` is null.
+   - `none`: the completed method is `none` (link possession). Claim sets `verifiedAt` with no factor check, so the stored time is when the session opened.
+   - `kiosk` and `test`: the completed method is `kiosk` or `test`. Claim sets `verifiedAt` with no factor check ([guest.ts](apps/api/src/routes/guest.ts) claim). The stored time is when the session opened. A null `verified_at` is allowed only for these two methods.
 9. **Age errs toward requiring a proxy.** `workflow_assignment` has no appointment date. That link is S6 (QVR-49). `signatureAgeReferenceDate(now)` returns the UTC calendar date minus one day. Using the appointment date instead of today would be the product rule. Using today is fail-closed for a 17-year-old whose visit is after their 18th birthday, and fail-open on the evening before that birthday because UTC is already the next day. Subtracting one day removes the fail-open. It also keeps the first hours of the local birthday, longest in Hawaii, on the proxy side. That extra proxy window is accepted. The row stores `age_reference_date`, so a later reader can see which date judged it. S6 replaces the function body with the linked appointment date. Existing rows keep the date they stored. QVR-49's done-when gains that replacement. This session does not edit the QVR-49 card.
    Under 18 on that date: `proxy` is required, and the relationship must be `parent_guardian` or `court_appointed_guardian`. Exactly 18 may sign as themselves. A Feb 29 birthday is observed on March 1 in a non-leap year, so Feb 28 of that year is still under 18. Healthcare POA is not enough for a minor. State minor-consent exceptions stay with staff. A null DOB does not show under 18. The proposal for what staff see is in the rulings.
 10. **Proxy PHI stays on the attestation.** E.4d. The attest body may carry `typedName` and `proxy`. The service writes those onto the attestation and strips them before `workflow_response.answers` is saved. The stored signature answer is `{ accepted: true }` only. The name at `namePath` stays, because that question is the earlier answer, not a copy of the signature. The answers hash is computed from the stripped, NFC-normalized answers. The signer columns are covered by a second hash, not by extending the E.5a payload.
@@ -216,13 +216,16 @@ Drawn signature, flattened PDF, an e-sign vendor, amendments. S6 appointment lin
 6. Attest and resolution call audit with ids and the action. No typed name, proxy text, IP, user agent, or document body in `details`, logs, or problem bodies.
 7. S1 fails if a blank signature submits. S5 fails if a caregiver with no authority signs ROI, or if proxy text is saved on the response. S6 fails if the evening before an 18th birthday, in UTC, can sign as themselves. S7 fails if the app user can update the row. S10 fails if a non-PHI definition can hold a signature. S11 fails if an unverified guest can attest.
 
+## Mark ruled
+
+**Verification snapshot (Q3), Nov 13, 2026, 12:56 PM CT.** Yes. The method the guest actually completed, plus the time, is the permanent attribution evidence for a signature. Write-once rows are not linked to QVR-22 or S7 later. Blackhat checks that the evidence is adequate. Decision 8 is that ruling.
+
 ## Still for Mark
 
-These three are proposals in this plan. They are not locked rulings.
+These two are proposals in this plan. They are not locked rulings.
 
-1. **Null DOB.** The spec's condition is "if the DOB shows under 18." A null DOB does not. The plan does not force proxy, and it writes an `age_unknown` review row so the fail-open is visible. Mark can require proxy instead, or drop the review row and accept the silent reading.
-2. **Grant before S6.** The reference date is UTC minus one day, which errs toward proxy, including on the evening before an 18th birthday. The plan does not hold `intake.signature` until the appointment link ships. Mark can still hold the grant.
-3. **Snapshot as E.6a.** The method and time mean what decision 8 says, the grant id links the audit trail, and the write-once row can never point at a later verification record. Mark, with Blackhat, accepts that as the attribution evidence, or sets a different bar.
+1. **Null DOB (Q1).** The spec's condition is "if the DOB shows under 18." A null DOB does not. The plan does not force proxy, and it writes an `age_unknown` review row so the fail-open is visible. Mark can require proxy instead, or drop the review row and accept the silent reading.
+2. **Age stand-in before S6 (Q2).** The reference date is UTC minus one day, which errs toward proxy, including on the evening before an 18th birthday. The plan does not hold `intake.signature` until the appointment link ships. Mark can still hold the grant.
 
 ## Round 1 fold-ins
 
@@ -236,7 +239,7 @@ These three are proposals in this plan. They are not locked rulings.
 - BH52P-8. Sanitize map. No determination row. `delete_rows` is a proposal. The version waits on Mark's version 11 rework.
 - M1. Decision 9. The 18th birthday, Feb 29, and the UTC evening are pinned. `age_reference_date` is stored. QVR-49 carries the replacement.
 - M1a. Ruling 1.
-- M2. Decision 8. The snapshot is permanent. Ruling 3.
+- M2. Decision 8. Mark ruled Q3 on Nov 13, 2026. The stored method is the one the guest completed, and the snapshot is permanent.
 - M3. Same as BH52P-2. S16.
 - L1. The version-changed helper. S15.
 - L2. When Care and Apex call attest, and what `409` and `422` do. S15.
