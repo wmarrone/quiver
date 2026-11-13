@@ -8,13 +8,13 @@ import {
 } from '@quiver/types'
 import { z } from 'zod'
 import type { Principal } from '../types/principal'
-import { ASSISTANT_BEARER_READ_ROUTES } from './assistantBearerRoutes'
-import { composedGet, isCrossOrgDenied } from './composedGet'
+import { GET_DEFINITIONS_ROUTE } from './assistantBearerRoutes'
+import { composedGet, isActiveOrgUnavailable, isCrossOrgDenied } from './composedGet'
 import { bearerRoutePath, type McpToolContext, type McpToolOutcome } from './mcpToolContract'
 
 export const DEFINITIONS_CATALOG_UNREADABLE = 'The definitions list could not be read.'
 
-const DEFINITIONS_PATH = bearerRoutePath(ASSISTANT_BEARER_READ_ROUTES[4])
+const DEFINITIONS_PATH = bearerRoutePath(GET_DEFINITIONS_ROUTE)
 
 const definitionListItemSchema = z.object({
   id: z.string(),
@@ -53,18 +53,29 @@ export type DefinitionsCatalogRead =
  * The catalog is static reference text, the same for every organization.
  */
 export async function readDefinitionsCatalog(
-  options: Pick<McpToolContext, 'handle' | 'authorization' | 'remoteAddress' | 'timeoutMs'>,
+  options: Pick<
+    McpToolContext,
+    'handle' | 'authorization' | 'remoteAddress' | 'timeoutMs' | 'actingOrgId'
+  >,
 ): Promise<DefinitionsCatalogRead> {
   const listed = await composedGet({
     handle: options.handle,
     path: DEFINITIONS_PATH,
     authorization: options.authorization,
     remoteAddress: options.remoteAddress,
+    actingOrgId: options.actingOrgId,
     timeoutMs: options.timeoutMs,
   })
   if (listed.status === 401) return { kind: 'unauthorized' }
-  if (isCrossOrgDenied(listed.status, listed.body)) {
-    return { kind: 'denied', principal: listed.principal }
+  if (
+    isCrossOrgDenied(listed.status, listed.body) ||
+    isActiveOrgUnavailable(listed.status, listed.body)
+  ) {
+    return {
+      kind: 'denied',
+      principal: listed.principal,
+      ...(isActiveOrgUnavailable(listed.status, listed.body) ? { unavailable: true } : {}),
+    }
   }
   if (listed.principal == null || listed.principal.effectiveOrgSlug.length === 0) {
     return { kind: 'internal' }

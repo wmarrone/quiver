@@ -58,6 +58,8 @@ import {
   ExternalCredentialRotation,
   AssistantOauthGrant,
   AssistantOauthTransaction,
+  AssistantDeactivateToken,
+  AssistantWriteIdempotency,
   Equipment,
   EquipmentLocation,
   OpsLicense,
@@ -217,6 +219,10 @@ import { CdrAdjustmentTypeMapping1745645100126 } from '../migrations/17456451001
 import { MarketingMembershipFirstAddedRun1745645100127 } from '../migrations/1745645100127-MarketingMembershipFirstAddedRun'
 import { MarketingMembershipFirstAddedRunBackfill1745645100128 } from '../migrations/1745645100128-MarketingMembershipFirstAddedRunBackfill'
 import { MarketingGuestDownloadHistory1745645100129 } from '../migrations/1745645100129-MarketingGuestDownloadHistory'
+import { AssistantGrantScopeLevel1745645100130 } from '../migrations/1745645100130-AssistantGrantScopeLevel'
+import { AssistantWriteIdempotency1745645100131 } from '../migrations/1745645100131-AssistantWriteIdempotency'
+import { AssistantDeactivateToken1745645100132 } from '../migrations/1745645100132-AssistantDeactivateToken'
+import { SoftDeleteEdgesOfDeactivatedOrgs1745645100133 } from '../migrations/1745645100133-SoftDeleteEdgesOfDeactivatedOrgs'
 import { CdrVisitOrgScheduledActive1745645100025 } from '../migrations/1745645100025-CdrVisitOrgScheduledActive'
 import { RptProviderHours1745645100026 } from '../migrations/1745645100026-RptProviderHours'
 import { LocationOpenedOn1745645100027 } from '../migrations/1745645100027-LocationOpenedOn'
@@ -315,6 +321,8 @@ export const AppDataSource = new DataSource({
     VendorContractPractice,
     AssistantOauthGrant,
     AssistantOauthTransaction,
+    AssistantDeactivateToken,
+    AssistantWriteIdempotency,
     AuditLog,
     ExpressSession,
     CdrIngestionRun,
@@ -519,6 +527,10 @@ export const AppDataSource = new DataSource({
     MarketingMembershipFirstAddedRun1745645100127,
     MarketingMembershipFirstAddedRunBackfill1745645100128,
     MarketingGuestDownloadHistory1745645100129,
+    AssistantGrantScopeLevel1745645100130,
+    AssistantWriteIdempotency1745645100131,
+    AssistantDeactivateToken1745645100132,
+    SoftDeleteEdgesOfDeactivatedOrgs1745645100133,
   ],
   subscribers: [],
   migrationsTableName: 'typeorm_migrations',

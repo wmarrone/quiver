@@ -65,7 +65,15 @@ describe('putPlatformSettingsRequestSchema', () => {
       subscriptionCheckIntervalMinutes: 360,
     },
     bullseye: { defaultChart: { rings: 3, breakpoints: [5, 10, 15] } },
-    platform: { assistantMcp: false },
+    platform: {
+      assistantMcp: false,
+      assistantMcpWrite: false,
+      assistantMcpWritePerMinute: 300,
+      assistantMcpWritePerDay: 0,
+      assistantMcpDeactivatePerHour: 60,
+      assistantMcpUserPerMinute: 300,
+      assistantMcpIpPerMinute: 300,
+    },
   }
 
   it('accepts a valid full payload', () => {
@@ -176,7 +184,15 @@ describe('platformSettingsMetaPayloadSchema', () => {
         subscriptionCheckIntervalMinutes: 360,
       },
       bullseye: { defaultChart: { rings: 3, breakpoints: [5, 10, 15] } },
-      platform: { assistantMcp: false },
+      platform: {
+        assistantMcp: false,
+        assistantMcpWrite: false,
+        assistantMcpWritePerMinute: 300,
+        assistantMcpWritePerDay: 0,
+        assistantMcpDeactivatePerHour: 60,
+        assistantMcpUserPerMinute: 300,
+        assistantMcpIpPerMinute: 300,
+      },
       sources: {
         'suno.apiBaseUrl': 'default',
         'suno.appBaseUrl': 'default',
@@ -198,6 +214,12 @@ describe('platformSettingsMetaPayloadSchema', () => {
         'noahEs.subscriptionCheckIntervalMinutes': 'default',
         'bullseye.defaultChart': 'default',
         'platform.assistant_mcp': 'default',
+        'platform.assistant_mcp_write': 'default',
+        'platform.assistant_mcp_write_per_minute': 'default',
+        'platform.assistant_mcp_write_per_day': 'default',
+        'platform.assistant_mcp_deactivate_per_hour': 'default',
+        'platform.assistant_mcp_user_per_minute': 'default',
+        'platform.assistant_mcp_ip_per_minute': 'default',
       },
       rejectedSources: {},
     })
@@ -229,7 +251,15 @@ describe('platformSettingsMetaPayloadSchema', () => {
         subscriptionCheckIntervalMinutes: 360,
       },
       bullseye: { defaultChart: { rings: 3, breakpoints: [5, 10, 15] } },
-      platform: { assistantMcp: false },
+      platform: {
+        assistantMcp: false,
+        assistantMcpWrite: false,
+        assistantMcpWritePerMinute: 300,
+        assistantMcpWritePerDay: 0,
+        assistantMcpDeactivatePerHour: 60,
+        assistantMcpUserPerMinute: 300,
+        assistantMcpIpPerMinute: 300,
+      },
       sources: {
         'suno.apiBaseUrl': 'default',
         'suno.appBaseUrl': 'default',
@@ -251,6 +281,12 @@ describe('platformSettingsMetaPayloadSchema', () => {
         'noahEs.subscriptionCheckIntervalMinutes': 'default',
         'bullseye.defaultChart': 'default',
         'platform.assistant_mcp': 'default',
+        'platform.assistant_mcp_write': 'default',
+        'platform.assistant_mcp_write_per_minute': 'default',
+        'platform.assistant_mcp_write_per_day': 'default',
+        'platform.assistant_mcp_deactivate_per_hour': 'default',
+        'platform.assistant_mcp_user_per_minute': 'default',
+        'platform.assistant_mcp_ip_per_minute': 'default',
       },
       rejectedSources: {},
     })
@@ -282,7 +318,15 @@ describe('platformSettingsMetaPayloadSchema', () => {
         subscriptionCheckIntervalMinutes: 360,
       },
       bullseye: { defaultChart: { rings: 3, breakpoints: [5, 10, 15] } },
-      platform: { assistantMcp: false },
+      platform: {
+        assistantMcp: false,
+        assistantMcpWrite: false,
+        assistantMcpWritePerMinute: 300,
+        assistantMcpWritePerDay: 0,
+        assistantMcpDeactivatePerHour: 60,
+        assistantMcpUserPerMinute: 300,
+        assistantMcpIpPerMinute: 300,
+      },
       sources: {
         'suno.apiBaseUrl': 'terraform',
         'suno.pageDelayMs': 'default',

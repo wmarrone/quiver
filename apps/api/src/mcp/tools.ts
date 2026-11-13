@@ -1,16 +1,74 @@
 import {
   getDefinitionInputSchema,
+  getIwmsRecordInputSchema,
   getPracticeInputSchema,
   listDefinitionsInputSchema,
+  listIwmsRecordsInputSchema,
   listPracticesInputSchema,
 } from '@quiver/types'
-import { executeGetDefinition, GET_DEFINITION_DESCRIPTION } from './getDefinitionTool'
-import { executeGetPractice, GET_PRACTICE_DESCRIPTION } from './getPracticeTool'
-import { executeListDefinitions, LIST_DEFINITIONS_DESCRIPTION } from './listDefinitionsTool'
-import { executeListPractices, LIST_PRACTICES_DESCRIPTION } from './listPracticesTool'
+import {
+  createIwmsRecordInputSchema,
+  updateIwmsRecordInputSchema,
+  previewIwmsDeactivationInputSchema,
+  deactivateIwmsRecordInputSchema,
+} from './iwmsWriteCatalog'
+import {
+  executeGetDefinition,
+  GET_DEFINITION_DESCRIPTION,
+  GET_DEFINITION_REJECTED,
+} from './getDefinitionTool'
+import {
+  CREATE_IWMS_RECORD_DESCRIPTION,
+  executeCreateIwmsRecord,
+  rejectCreateIwmsRecord,
+} from './createIwmsRecordTool'
+import {
+  executeGetIwmsRecord,
+  GET_IWMS_RECORD_DESCRIPTION,
+  rejectGetIwmsRecord,
+} from './getIwmsRecordTool'
+import {
+  executeGetPractice,
+  GET_PRACTICE_DESCRIPTION,
+  GET_PRACTICE_REJECTED,
+} from './getPracticeTool'
+import {
+  executeListDefinitions,
+  LIST_DEFINITIONS_DESCRIPTION,
+  LIST_DEFINITIONS_REJECTED,
+} from './listDefinitionsTool'
+import { executeListIwmsRecords, LIST_IWMS_RECORDS_DESCRIPTION } from './listIwmsRecordsTool'
+import {
+  executeListMyOrgs,
+  LIST_MY_ORGS_DESCRIPTION,
+  LIST_MY_ORGS_REJECTED,
+  listMyOrgsInputSchema,
+} from './listMyOrgsTool'
+import {
+  executeListPractices,
+  LIST_PRACTICES_DESCRIPTION,
+  LIST_PRACTICES_REJECTED,
+} from './listPracticesTool'
+import {
+  executeUpdateIwmsRecord,
+  rejectUpdateIwmsRecord,
+  UPDATE_IWMS_RECORD_DESCRIPTION,
+} from './updateIwmsRecordTool'
+import {
+  DEACTIVATE_IWMS_RECORD_DESCRIPTION,
+  executeDeactivateIwmsRecord,
+  rejectDeactivateIwmsRecord,
+} from './deactivateIwmsRecordTool'
+import {
+  executePreviewIwmsDeactivation,
+  PREVIEW_IWMS_DEACTIVATION_DESCRIPTION,
+  rejectPreviewIwmsDeactivation,
+} from './previewIwmsDeactivationTool'
+import { IWMS_INPUT_REJECTED } from './iwmsReadTool'
 import { type McpTool } from './mcpToolContract'
 
 export {
+  ACTIVE_ORG_UNAVAILABLE_TOOL_BODY,
   CROSS_ORG_DENIED_TOOL_BODY,
   INTERNAL_TOOL_BODY,
   type McpTool,
@@ -18,11 +76,21 @@ export {
   type McpToolOutcome,
 } from './mcpToolContract'
 
+const listMyOrgsTool: McpTool = {
+  name: 'list_my_orgs',
+  description: LIST_MY_ORGS_DESCRIPTION,
+  failureMessage: 'The organization list did not finish.',
+  inputSchema: listMyOrgsInputSchema,
+  invalidArguments: () => LIST_MY_ORGS_REJECTED,
+  execute: executeListMyOrgs,
+}
+
 const getPracticeTool: McpTool = {
   name: 'get_practice',
   description: GET_PRACTICE_DESCRIPTION,
   failureMessage: 'The practice read did not finish.',
   inputSchema: getPracticeInputSchema,
+  invalidArguments: () => GET_PRACTICE_REJECTED,
   execute: executeGetPractice,
 }
 
@@ -31,6 +99,7 @@ const listPracticesTool: McpTool = {
   description: LIST_PRACTICES_DESCRIPTION,
   failureMessage: 'The practice list did not finish.',
   inputSchema: listPracticesInputSchema,
+  invalidArguments: () => LIST_PRACTICES_REJECTED,
   execute: executeListPractices,
 }
 
@@ -39,6 +108,7 @@ const listDefinitionsTool: McpTool = {
   description: LIST_DEFINITIONS_DESCRIPTION,
   failureMessage: 'The definitions list did not finish.',
   inputSchema: listDefinitionsInputSchema,
+  invalidArguments: () => LIST_DEFINITIONS_REJECTED,
   execute: executeListDefinitions,
 }
 
@@ -47,14 +117,84 @@ const getDefinitionTool: McpTool = {
   description: GET_DEFINITION_DESCRIPTION,
   failureMessage: 'The definition read did not finish.',
   inputSchema: getDefinitionInputSchema,
+  invalidArguments: () => GET_DEFINITION_REJECTED,
   execute: executeGetDefinition,
 }
 
+const listIwmsRecordsTool: McpTool = {
+  name: 'list_iwms_records',
+  description: LIST_IWMS_RECORDS_DESCRIPTION,
+  failureMessage: 'The IWMS list did not finish.',
+  inputSchema: listIwmsRecordsInputSchema,
+  invalidArguments: () => IWMS_INPUT_REJECTED,
+  execute: executeListIwmsRecords,
+}
+
+const getIwmsRecordTool: McpTool = {
+  name: 'get_iwms_record',
+  description: GET_IWMS_RECORD_DESCRIPTION,
+  failureMessage: 'The IWMS read did not finish.',
+  inputSchema: getIwmsRecordInputSchema,
+  invalidArguments: (_error, input) => rejectGetIwmsRecord(input),
+  execute: executeGetIwmsRecord,
+}
+
+const createIwmsRecordTool: McpTool = {
+  name: 'create_iwms_record',
+  description: CREATE_IWMS_RECORD_DESCRIPTION,
+  failureMessage: 'The create did not finish.',
+  inputSchema: createIwmsRecordInputSchema,
+  invalidArguments: (error) => rejectCreateIwmsRecord(error),
+  execute: executeCreateIwmsRecord,
+  audit: 'self',
+  writes: true,
+}
+
+const updateIwmsRecordTool: McpTool = {
+  name: 'update_iwms_record',
+  description: UPDATE_IWMS_RECORD_DESCRIPTION,
+  failureMessage: 'The update did not finish.',
+  inputSchema: updateIwmsRecordInputSchema,
+  invalidArguments: (error) => rejectUpdateIwmsRecord(error),
+  execute: executeUpdateIwmsRecord,
+  audit: 'self',
+  writes: true,
+}
+
+const previewIwmsDeactivationTool: McpTool = {
+  name: 'preview_iwms_deactivation',
+  description: PREVIEW_IWMS_DEACTIVATION_DESCRIPTION,
+  failureMessage: 'The preview did not finish.',
+  inputSchema: previewIwmsDeactivationInputSchema,
+  invalidArguments: (error) => rejectPreviewIwmsDeactivation(error),
+  execute: executePreviewIwmsDeactivation,
+  audit: 'self',
+}
+
+const deactivateIwmsRecordTool: McpTool = {
+  name: 'deactivate_iwms_record',
+  description: DEACTIVATE_IWMS_RECORD_DESCRIPTION,
+  failureMessage: 'The deactivation did not finish.',
+  inputSchema: deactivateIwmsRecordInputSchema,
+  invalidArguments: (error) => rejectDeactivateIwmsRecord(error),
+  execute: executeDeactivateIwmsRecord,
+  audit: 'self',
+  writes: true,
+  deferWriteCharge: true,
+}
+
 export const MCP_TOOLS: readonly McpTool[] = [
+  listMyOrgsTool,
   getPracticeTool,
   listPracticesTool,
   listDefinitionsTool,
   getDefinitionTool,
+  listIwmsRecordsTool,
+  getIwmsRecordTool,
+  createIwmsRecordTool,
+  updateIwmsRecordTool,
+  previewIwmsDeactivationTool,
+  deactivateIwmsRecordTool,
 ]
 
 export function findMcpTool(name: string): McpTool | undefined {

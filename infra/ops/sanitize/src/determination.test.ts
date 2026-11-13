@@ -25,30 +25,30 @@ const manifestKeys = [
 ] as const
 
 describe('determination', () => {
-  it('binds map_version 9 to the file hash and rejects a one-digit mismatch (QVR-20-AC1)', () => {
+  it('binds map_version 10 to the file hash and rejects a one-digit mismatch (QVR-20-AC1)', () => {
     const loaded = loadMap(mapPath)
-    expect(loaded.map.map_version).toBe(9)
+    expect(loaded.map.map_version).toBe(10)
+    expect(() => assertDetermined(loaded.mapSha256, 10, determinationPath, 'local')).not.toThrow()
+    expect(() => assertDetermined(loaded.mapSha256, 10, determinationPath, 'prod-clone')).toThrow(
+      /not signed/,
+    )
     const determinations = loadDetermination(determinationPath).determinations
-    const signedFive = determinations.find((row) => row.map_version === 5)
-    expect(signedFive?.determiner).toBe('Mark')
-    assertDetermined(signedFive?.map_sha256 ?? '', 5, determinationPath)
-    const signedSix = determinations.find((row) => row.map_version === 6)
-    expect(signedSix?.determiner).toBe('Mark')
-    expect(signedSix?.map_sha256).toBe(
+    for (const version of [5, 6, 7, 8, 9]) {
+      const signed = determinations.find((row) => row.map_version === version)
+      expect(signed?.determiner).toBe('Mark')
+      assertDetermined(signed?.map_sha256 ?? '', version, determinationPath, 'prod-clone')
+    }
+    expect(determinations.find((row) => row.map_version === 6)?.map_sha256).toBe(
       '51a8029df03b13cc990b3c320cd567be37659bd9118af88223e408f3eb2d5f79',
     )
-    assertDetermined(signedSix?.map_sha256 ?? '', 6, determinationPath)
-    const signedEight = determinations.find((row) => row.map_version === 8)
-    expect(signedEight?.determiner).toBe('Mark')
-    expect(signedEight?.map_sha256).toBe(
+    expect(determinations.find((row) => row.map_version === 8)?.map_sha256).toBe(
       '4361686bf9e6c564585aae8c4dfe73d2445dc882f45bee5ebc358a43f6ffb5eb',
     )
-    assertDetermined(signedEight?.map_sha256 ?? '', 8, determinationPath, 'prod-clone')
     const signedNine = determinations.find((row) => row.map_version === 9)
-    expect(signedNine?.determiner).toBe('Mark')
     expect(signedNine?.role).toBe('privacy officer')
-    expect(signedNine?.map_sha256).toBe(loaded.mapSha256)
-    assertDetermined(loaded.mapSha256, 9, determinationPath, 'prod-clone')
+    expect(signedNine?.map_sha256).toBe(
+      'd5d2bc39ced5403cf961a45fd4cec80c7446684440cfcce42c20650a82a02ae7',
+    )
     expect(readFileSync(determinationPath, 'utf8')).toContain('map_version: 5')
     expect(() =>
       assertDetermined(`${loaded.mapSha256.slice(0, 63)}0`, 5, determinationPath),
@@ -92,10 +92,12 @@ describe('determination', () => {
     expect(text).toMatch(/expert-determination\.yaml\s+@mark-arrowaud/)
   })
 
-  it('names the nine delete_rows tables on the real map (QVR-20-AC22)', () => {
+  it('names the delete_rows tables on the real map (QVR-20-AC22)', () => {
     const names = [
+      'assistant_deactivate_token',
       'assistant_oauth_grant',
       'assistant_oauth_transaction',
+      'assistant_write_idempotency',
       'auth_otp_attempt',
       'cohort_recompute_receipt',
       'express_session',

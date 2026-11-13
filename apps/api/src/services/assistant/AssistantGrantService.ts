@@ -11,13 +11,18 @@ import {
   randomToken,
   sha256Hex,
 } from './assistantCrypto'
-import type { AssistantGrantRow, AssistantUnitOfWork, GrantStore } from './assistantStore'
+import type {
+  AssistantGrantRow,
+  AssistantScopeLevel,
+  AssistantUnitOfWork,
+  GrantStore,
+} from './assistantStore'
 
 export const GRANT_REFRESH_PURPOSE =
   'assistant_oauth_grant.cognito_refresh' as const satisfies FieldPurpose
 
 export type AssistantAuditEvent = {
-  action: 'assistant.connect' | 'assistant.disconnect'
+  action: 'assistant.connect' | 'assistant.disconnect' | 'assistant.scope_change'
   resourceId: number
   actorUserId: number
   actorOrgId: number
@@ -46,11 +51,15 @@ export type GrantInstallInput = {
   cognitoUsername: string
   cognitoRefresh: string
   cognitoOriginJti: string | null
+  /** Omitted installs stay read. Consent passes the level it computed. */
+  scopeLevel?: AssistantScopeLevel
 }
 
 export type GrantInstallResult = {
   grant: AssistantGrantRow
   replaced: boolean
+  /** Null when this install created the row. */
+  previousScopeLevel: AssistantScopeLevel | null
 }
 
 export type RotateResult =
@@ -196,6 +205,7 @@ export class AssistantGrantService {
       oauthClientId: input.oauthClientId,
       cognitoUsername: input.cognitoUsername,
       status: 'active',
+      scopeLevel: input.scopeLevel ?? 'read',
       generation: existing == null ? 1 : existing.generation + 1,
       cognitoOriginJti: input.cognitoOriginJti,
       cognitoRefreshCiphertext: ciphertext,
@@ -215,7 +225,32 @@ export class AssistantGrantService {
             await store.replace(next)
             return next
           })()
-    return { grant, replaced }
+    return { grant, replaced, previousScopeLevel: existing?.scopeLevel ?? null }
+  }
+
+  /**
+   * Session downgrade. Settings cannot turn write on. An already-read grant
+   * writes no scope-change row. A missing or inactive grant is left alone.
+   */
+  async downgradeToRead(
+    userId: number,
+    oauthClientId: string,
+    actorOrgId: number,
+    audit: AssistantAuditWriter,
+  ): Promise<'downgraded' | 'unchanged' | 'missing'> {
+    const row = await this.uow.grants.findByUserClient(userId, oauthClientId)
+    if (row == null) return 'missing'
+    if (row.status !== 'active' || row.scopeLevel !== 'read_write') return 'unchanged'
+    const won = await this.uow.grants.setScopeLevel(row.id, row.generation, 'read')
+    if (!won) return 'unchanged'
+    await audit.record({
+      action: 'assistant.scope_change',
+      resourceId: row.id,
+      actorUserId: userId,
+      actorOrgId,
+      details: { before: 'read_write', after: 'read', grantSlug: row.slug },
+    })
+    return 'downgraded'
   }
 
   async recordConnect(

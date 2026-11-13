@@ -21,6 +21,7 @@ import { IsNull, type DataSource, type EntityManager } from 'typeorm'
 import { Org } from '../../entities/Org'
 import { OrgRelationship } from '../../entities/OrgRelationship'
 import { replaceOrgFeatureGrants } from '../featureAccess/materializeOrgFeatureGrants'
+import { lockOrgRows } from '../orgRelationships/lockOrgRows'
 import { isMysqlDuplicateKeyError } from '../../util/mysqlErrors'
 import {
   EHR_PRACTICE_CLAIM_DETAIL,
@@ -210,7 +211,22 @@ async function persistRelationshipEdge(
       'Source and target organization must differ.',
     )
   }
-  const pairing = validatePairing(edge.source.type, edge.context, edge.target.type)
+  const locked = await lockOrgRows(em, [edge.source.id, edge.target.id])
+  const lockedSrc = locked.find((o) => o.id === edge.source.id)
+  const lockedTgt = locked.find((o) => o.id === edge.target.id)
+  if (
+    lockedSrc == null ||
+    lockedTgt == null ||
+    lockedSrc.deactivatedAt != null ||
+    lockedTgt.deactivatedAt != null
+  ) {
+    throw new OrgFromScenarioError(
+      400,
+      'Invalid reference',
+      'sourceOrgId and targetOrgId must refer to existing organizations.',
+    )
+  }
+  const pairing = validatePairing(lockedSrc.type, edge.context, lockedTgt.type)
   if (!pairing.ok) {
     throw new OrgFromScenarioError(400, 'Invalid relationship', pairing.message)
   }
@@ -534,6 +550,16 @@ export async function createOrgFromScenario(
     )
     const relatedOrgs: Org[] = []
     const related = body.related ?? []
+    const namedSlugs = [
+      ...related.flatMap((item) => ('orgSlug' in item ? [item.orgSlug] : [])),
+      ...(body.parentOrgSlug != null ? [body.parentOrgSlug] : []),
+    ]
+    const existingOrgIds: number[] = []
+    for (const slug of namedSlugs) {
+      const found = await em.getRepository(Org).findOne({ where: { slug }, select: ['id'] })
+      if (found != null) existingOrgIds.push(found.id)
+    }
+    await lockOrgRows(em, existingOrgIds)
 
     for (const item of related) {
       if (!allowedRoles.has(item.role)) {

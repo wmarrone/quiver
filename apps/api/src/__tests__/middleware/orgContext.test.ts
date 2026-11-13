@@ -434,7 +434,7 @@ describe('createOrgContextMiddleware', () => {
     expect(p.canAccessPhi).toBe(false)
   })
 
-  it('a within-five-edge grant does not restore PHI on a stakeholder-reached practice', async () => {
+  it('a support-service edge does not restore PHI on a stakeholder-reached practice', async () => {
     const net = new Org()
     net.id = 1
     net.slug = 'net'

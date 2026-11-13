@@ -23,7 +23,7 @@ import {
 } from '../services/users/UserOrgMembershipService'
 import type { Principal } from '../types/principal'
 import { parseBody } from '../util/zodBody'
-import { resolveOpsScope } from '../services/operational/resolveOpsScope'
+import { readableOpsScope } from '../services/operational/readableOpsScope'
 import { sessionFieldsFromNonclinicalScope } from '../services/authz/resolveNonclinicalScope'
 
 function principalToSessionPrincipal(
@@ -111,7 +111,7 @@ export function createMeController(dataSource: DataSource): {
           ? await computeNeedsOrgSelection(dataSource, p.userId, sessionActiveOrgId(req))
           : false
 
-      const opsScope = await resolveOpsScope(dataSource, p.effectiveOrgId)
+      const opsScope = await readableOpsScope(dataSource, p)
       const operationalScopeOrgCount = opsScope?.operationalScopeOrgCount ?? 0
 
       const effectiveOrg = await dataSource.getRepository(Org).findOne({

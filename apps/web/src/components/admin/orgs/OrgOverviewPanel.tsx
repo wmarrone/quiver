@@ -45,9 +45,6 @@ type OrgOverviewPanelProps = {
   headerActions?: ReactNode
 }
 
-/** Hard ceiling for the lineage walk; matches CrossOrgAccessResolver.MAX_HIERARCHICAL_DEPTH. */
-const LINEAGE_MAX_DEPTH = 5
-
 export function OrgOverviewPanel({
   org,
   showHipaaBaBadge,
@@ -97,7 +94,7 @@ export function OrgOverviewPanel({
     const result: OrgResponse[] = []
     const seen = new Set<number>([org.id])
     let currentId: number | undefined = parentMap.get(org.id)
-    for (let depth = 0; depth < LINEAGE_MAX_DEPTH && currentId != null; depth++) {
+    while (currentId != null) {
       if (seen.has(currentId)) break
       seen.add(currentId)
       const parent = byId.get(currentId)
@@ -265,7 +262,8 @@ export function OrgOverviewPanel({
           <AlertDialogHeader>
             <AlertDialogTitle>Deactivate this organization?</AlertDialogTitle>
             <AlertDialogDescription>
-              Members may lose access until the organization is reactivated.
+              Members lose access and all of this organization's relationships end. Reactivating it
+              won't bring them back; an operator re-adds each one.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>

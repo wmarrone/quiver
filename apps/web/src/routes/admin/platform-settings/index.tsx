@@ -75,7 +75,7 @@ const SETTING_GROUP_CARDS: Record<string, { title: string; description: string }
   platform: {
     title: 'Assistant',
     description:
-      'Quiver Assistant connection. Off until an operator turns it on. Tax IDs and practice and location contact details are sent to the assistant host as sensitive business data (no PHI).',
+      'Quiver Assistant connection and write limits. Both switches are off until an operator turns them on. Tax IDs and practice and location contact details are sent to the assistant host as sensitive business data (no PHI).',
   },
 }
 
@@ -139,6 +139,12 @@ function toFormValues(data: PlatformSettingsMetaPayload): FormInput {
     },
     platform: {
       assistantMcp: data.platform.assistantMcp === true,
+      assistantMcpWrite: data.platform.assistantMcpWrite === true,
+      assistantMcpWritePerMinute: Number(data.platform.assistantMcpWritePerMinute),
+      assistantMcpWritePerDay: Number(data.platform.assistantMcpWritePerDay),
+      assistantMcpDeactivatePerHour: Number(data.platform.assistantMcpDeactivatePerHour),
+      assistantMcpUserPerMinute: Number(data.platform.assistantMcpUserPerMinute),
+      assistantMcpIpPerMinute: Number(data.platform.assistantMcpIpPerMinute),
     },
   }
 }
@@ -213,7 +219,15 @@ export default function AdminPlatformSettingsRoute() {
         ),
       },
       bullseye: { defaultChart: catalogDefaultChart() },
-      platform: { assistantMcp: false },
+      platform: {
+        assistantMcp: false,
+        assistantMcpWrite: false,
+        assistantMcpWritePerMinute: 300,
+        assistantMcpWritePerDay: 0,
+        assistantMcpDeactivatePerHour: 60,
+        assistantMcpUserPerMinute: 300,
+        assistantMcpIpPerMinute: 300,
+      },
     },
   })
 

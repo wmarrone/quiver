@@ -100,11 +100,12 @@ export type MarketingInviteMailer = {
 export async function assertMarketingGrantRetrievable(
   dataSource: DataSource,
   grant: MarketingSupportListDownloadGrant,
+  now = new Date(),
 ): Promise<MarketingSupportList> {
   const enabled = await isFeatureEnabledForOrg(dataSource, grant.orgId, 'marketing.support_lists')
   if (!enabled) throw new MarketingHandoffError('flag_off')
   if (grant.revokedAt != null) throw new MarketingHandoffError('revoked')
-  if (grant.expiresAt.getTime() <= Date.now()) throw new MarketingHandoffError('expired')
+  if (grant.expiresAt.getTime() <= now.getTime()) throw new MarketingHandoffError('expired')
   const list = await dataSource.getRepository(MarketingSupportList).findOne({
     where: { id: grant.listId, orgId: grant.orgId, deactivatedAt: IsNull() },
   })

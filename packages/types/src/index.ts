@@ -306,6 +306,7 @@ export {
   assistantGrantResponseSchema,
   type AssistantConnector,
   type AssistantConnectorKind,
+  orgSlugField,
   getPracticeInputSchema,
   listPracticesInputSchema,
   listPracticesOutputSchema,
@@ -317,6 +318,15 @@ export {
   listDefinitionsInputSchema,
   type GetDefinitionInput,
   type ListDefinitionsInput,
+  IWMS_GET_RESOURCES,
+  IWMS_LIST_RESOURCES,
+  IWMS_RESOURCE_QUERY_KEYS,
+  getIwmsRecordInputSchema,
+  listIwmsRecordsInputSchema,
+  type GetIwmsRecordInput,
+  type IwmsGetResource,
+  type IwmsListResource,
+  type ListIwmsRecordsInput,
 } from './assistantGrant.js'
 export {
   kpiCell,
@@ -1257,7 +1267,13 @@ export {
   type PatchPendingFileImportRequest,
   type PutBearerTokenRequest,
 } from './schemas/orgEhrConnections.js'
-export type { SessionImpersonation, SessionPrincipal, SessionResponse } from './api/session.js'
+export {
+  ACTIVE_ORG_UNAVAILABLE,
+  ORG_NOT_MEMBER_READ_ONLY,
+  type SessionImpersonation,
+  type SessionPrincipal,
+  type SessionResponse,
+} from './api/session.js'
 export type {
   OperatorDocDetailResponse,
   OperatorDocGroup,

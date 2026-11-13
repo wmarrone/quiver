@@ -16,6 +16,7 @@ Requires `DB_*` env vars (see `.env.example`).
 ## Tests
 
 - **Unit / default:** `pnpm test` — no database required (integration block is skipped).
+- **Assistant MCP token (local only):** `pnpm --filter @quiver/api dev:assistant-token -- --user <email-or-id>` refreshes the Cognito token on that user's assistant grant. It runs only when `NODE_ENV` is `development` or `test`. Usage and the `tools/list` curl are in `scripts/devAssistantToken.ts`.
 - **Entity + constraint / integration tests:** start test MySQL, then:
 
   ```bash

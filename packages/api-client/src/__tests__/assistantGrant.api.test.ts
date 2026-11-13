@@ -27,6 +27,7 @@ describe('assistantGrant', () => {
       connectedVia: 'assistant',
       canConnect: true,
       mcpUrl: 'https://api.example.com/mcp',
+      accessLevel: 'read',
       connectors: [
         { kind: 'claude', name: 'Claude' },
         { kind: 'grok_bot', name: 'Grok Bot (Cursor)' },
