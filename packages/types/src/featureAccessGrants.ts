@@ -64,6 +64,7 @@ export const PLATFORM_ADMIN_EXCLUDED_FEATURE_KEYS = [
   'marketing.support_lists',
   'cdr.noah-deleted.read',
   'intake.consent',
+  'intake.signature',
   'consent.author',
   'consent.approve',
   'consent.withdraw',

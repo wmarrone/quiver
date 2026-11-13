@@ -31,6 +31,7 @@ import { createAuthRouter, type AuthRoutesDeps } from './routes/auth'
 import { createGuestRouter } from './routes/guest'
 import { createWorkflowsRouter } from './routes/workflows'
 import { createQuestionnairesRouter } from './routes/questionnaires'
+import { createAttestationReviewsRouter } from './routes/attestationReviews'
 import { createConsentDocumentsRouter, createConsentRecordsRouter } from './routes/consent'
 import { createLocationsRouter } from './routes/locations'
 import { createOperatingUnitsRouter } from './routes/operatingUnits'
@@ -421,6 +422,7 @@ export async function createApp(
   app.use('/api/questionnaires', createQuestionnairesRouter(dataSource))
   app.use('/api/consent-documents', createConsentDocumentsRouter(dataSource))
   app.use('/api/consent-records', createConsentRecordsRouter(dataSource))
+  app.use('/api/attestation-reviews', createAttestationReviewsRouter(dataSource))
   app.use('/api/operator-docs', createOperatorDocsRouter())
 
   const authDeps: AuthRoutesDeps = {

@@ -19,6 +19,7 @@ export const FEATURE_KEYS = [
   'operational.equipment.manage',
   'guest-workflow-access',
   'intake.consent',
+  'intake.signature',
   'consent.author',
   'consent.approve',
   'consent.withdraw',
@@ -170,6 +171,7 @@ export const FEATURE_SETS: readonly FeatureSetDefinition[] = [
       'consent.author',
       'consent.approve',
       'consent.withdraw',
+      'intake.signature',
     ],
   },
   {
@@ -282,6 +284,13 @@ export const FEATURES: readonly FeatureDefinition[] = [
     label: 'Intake consent',
     description:
       'Serve versioned consent items on questionnaires for this organization. Off until granted.',
+    navSection: 'workflows',
+  },
+  {
+    key: 'intake.signature',
+    label: 'Intake signature',
+    description:
+      'Serve typed-name signature items on questionnaires for this organization. Off until granted.',
     navSection: 'workflows',
   },
   {

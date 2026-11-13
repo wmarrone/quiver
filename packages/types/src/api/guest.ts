@@ -63,6 +63,7 @@ export type GuestItemDetailResponse = {
   }
   answers: Record<string, unknown>
   responseStatus: string
+  kiosk?: boolean
   scores?: StoredScore[]
   consent?: Record<
     string,
@@ -74,11 +75,19 @@ export type GuestItemDetailResponse = {
       contentHash: string
     }
   >
+  signaturePresentations?: Record<
+    string,
+    Record<
+      string,
+      { title: string; summary: string; body: string; versionNumber: number; contentHash: string }
+    >
+  >
 }
 
 export type GuestSaveResponseRequest = {
   answers: Record<string, unknown>
   consentSeen?: Record<string, { version: number; contentHash: string }>
+  signatureSeen?: Record<string, { version: number; contentHash: string }>
 }
 
 export type GuestSubmitItemResponse = {

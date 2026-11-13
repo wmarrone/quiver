@@ -85,6 +85,8 @@ const assistantTests = [
 
 const noahEsCertCoveragePaths = noahEsCertCoverageInclude.map((file) => path.join('apps/api', file))
 
+const signatureCoveragePaths = ['apps/api/src/services/signature/attestationService.ts']
+
 /** Per-file 90% branches for certification files only. Assistant files stay on the coverage script. */
 const noahEsCertThresholds = Object.fromEntries(
   noahEsCertCoveragePaths.map((file) => [file, { branches: 90 }]),
@@ -155,7 +157,7 @@ export default defineConfig({
       : {
           provider: 'v8',
           reporter: ['text', 'text-summary'],
-          include: noahEsCertCoveragePaths,
+          include: [...noahEsCertCoveragePaths, ...signatureCoveragePaths],
           thresholds: {
             branches: 90,
             perFile: true,

@@ -1,4 +1,5 @@
 import type { DataSource, EntityManager } from 'typeorm'
+import { nfcValue, type QuestionnaireAnswers } from '@quiver/types'
 import type { GuestPrincipal } from '../../types/guestPrincipal'
 import { WorkflowAssignment } from '../../entities/WorkflowAssignment'
 import { WorkflowAssignmentItem } from '../../entities/WorkflowAssignmentItem'
@@ -10,6 +11,12 @@ import {
   writeConsentDecisions,
   type VerifiedConsentVersion,
 } from '../consent/consentResponseService'
+import {
+  assertSignaturesMatchSubmit,
+  lockResponse,
+  writeAckAttestations,
+  type AttestContext,
+} from '../signature/attestationService'
 
 export async function buildPacketResponse(
   dataSource: DataSource,
@@ -196,7 +203,7 @@ export async function submitItem(
   const now = new Date()
   response.status = 'submitted'
   response.submittedAt = now
-  response.answers = validation.answers
+  response.answers = nfcValue(validation.answers) as QuestionnaireAnswers
   response.scores = scores
   response.scoringProvenance = scoringProvenance
   await dataSource.getRepository(WorkflowResponse).save(response)
@@ -217,9 +224,18 @@ export async function submitGuestItem(
     verified: readonly VerifiedConsentVersion[]
     ip: string | null
     userAgent: string | null
+    agreedQuestionIds: readonly string[]
   } | null,
+  signature: AttestContext | null,
 ) {
   return dataSource.transaction(async (manager) => {
+    if (signature != null) {
+      const locked = await lockResponse(manager, signature.responseId)
+      if (locked == null || locked.status !== 'in_progress') {
+        return { ok: false as const, reason: 'already_submitted' as const }
+      }
+      await assertSignaturesMatchSubmit(manager, signature)
+    }
     const submitted = await submitItem(manager, itemId, principal, answers)
     if (submitted.ok && consent != null) {
       await writeConsentDecisions(manager, {
@@ -229,6 +245,14 @@ export async function submitGuestItem(
         verified: consent.verified,
         ip: consent.ip,
         userAgent: consent.userAgent,
+      })
+    }
+    if (submitted.ok && signature != null && consent != null) {
+      await writeAckAttestations(manager, {
+        ...signature,
+        responseId: submitted.response.id,
+        answers: submitted.response.answers as Record<string, unknown>,
+        agreedQuestionIds: consent.agreedQuestionIds,
       })
     }
     return submitted

@@ -27,6 +27,8 @@ describe('consent feature keys', () => {
 
   it('treats delivery and withdrawal as PHI and authoring as not', () => {
     expect(PHI_FEATURE_KEYS).toContain('intake.consent')
+    expect(PHI_FEATURE_KEYS).toContain('intake.signature')
+    expect(PLATFORM_ADMIN_EXCLUDED_FEATURE_KEYS).toContain('intake.signature')
     expect(PHI_FEATURE_KEYS).toContain('consent.withdraw')
     expect(PHI_FEATURE_KEYS).not.toContain('consent.author')
     expect(PHI_FEATURE_KEYS).not.toContain('consent.approve')

@@ -7,14 +7,15 @@
 
 ## Time-to-live defaults
 
-| Constant                          | Default                                 | Env override                                                                             |
-| --------------------------------- | --------------------------------------- | ---------------------------------------------------------------------------------------- |
-| Assignment completion deadline    | 14 days from issue                      | Set per assignment at create/issue                                                       |
-| Guest session idle TTL            | 30 minutes (rolling touch)              | `GUEST_SESSION_MAX_AGE_MS` (wired in API `getGuestSessionMaxAgeMs`)                      |
-| Kiosk grant TTL                   | 4 hours                                 | `GUEST_KIOSK_GRANT_TTL_MS` (wired in API `getGuestKioskGrantTtlMs` → `createKioskGrant`) |
-| Magic-link claim cap (`max_uses`) | 50 claims (abuse bound, not single-use) | Per grant at issue                                                                       |
-| Guest email OTP TTL               | 15 minutes                              | Matches auth OTP pattern                                                                 |
-| Guest verification attempt TTL    | 15 minutes                              | Same as email OTP                                                                        |
+| Constant                          | Default                                 | Env override                                                                                                                          |
+| --------------------------------- | --------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| Assignment completion deadline    | 14 days from issue                      | Set per assignment at create/issue                                                                                                    |
+| Guest session idle TTL            | 30 minutes (rolling touch)              | `GUEST_SESSION_MAX_AGE_MS` (wired in API `getGuestSessionMaxAgeMs`)                                                                   |
+| Kiosk idle                        | 5 minutes from the last user action     | Stored on the kiosk grant at claim. A later claim fails after that time even if the browser sent nothing. Refetch does not extend it. |
+| Kiosk grant TTL                   | 4 hours                                 | `GUEST_KIOSK_GRANT_TTL_MS` (wired in API `getGuestKioskGrantTtlMs` → `createKioskGrant`). The idle deadline cannot pass this cap.     |
+| Magic-link claim cap (`max_uses`) | 50 claims (abuse bound, not single-use) | Per grant at issue                                                                                                                    |
+| Guest email OTP TTL               | 15 minutes                              | Matches auth OTP pattern                                                                                                              |
+| Guest verification attempt TTL    | 15 minutes                              | Same as email OTP                                                                                                                     |
 
 ## Verification policy
 

@@ -25,6 +25,11 @@ import {
   consentQuestions,
 } from '../consent/consentDocumentService.js'
 import { assertConsentSeen, responseHasConsentEvidence } from '../consent/consentResponseService.js'
+import {
+  assertSignatureCatalogPublishable,
+  assertSignaturePhi,
+  responseHasAttestation,
+} from '../signature/attestationService.js'
 
 export function toCatalogEntry(def: WorkflowDefinition) {
   return {
@@ -92,6 +97,7 @@ export async function createQuestionnaireDraft(
   input: { slug: string; title: string; schema: QuestionnaireSchema; isPhi?: boolean },
 ): Promise<WorkflowDefinition> {
   const parsed = questionnaireSchema.parse(input.schema)
+  assertSignaturePhi(parsed, input.isPhi ?? false)
   const existingDraft = await getLatestDraft(dataSource, input.slug)
   if (existingDraft != null) {
     throw new Error('A draft already exists for this slug')
@@ -124,6 +130,8 @@ export async function publishQuestionnaire(
   if (def == null) throw new Error('Questionnaire not found')
   if (def.status !== 'draft') throw new Error('Only draft versions can be published')
   await assertCatalogConsentPublishable(dataSource, def.schema)
+  assertSignaturePhi(def.schema, def.isPhi)
+  await assertSignatureCatalogPublishable(dataSource, def.schema)
   def.status = 'published'
   return dataSource.getRepository(WorkflowDefinition).save(def)
 }
@@ -200,6 +208,7 @@ export async function deleteTestResponse(
   })
   if (response == null || !response.isTest) return 'missing'
   if (await responseHasConsentEvidence(dataSource, response.id)) return 'kept'
+  if (await responseHasAttestation(dataSource, response.id)) return 'kept'
   await dataSource.getRepository(WorkflowResponse).remove(response)
   return 'deleted'
 }

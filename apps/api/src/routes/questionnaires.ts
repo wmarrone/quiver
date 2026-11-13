@@ -32,6 +32,11 @@ import { consentQuestions } from '../services/consent/consentDocumentService'
 import { ConsentRuleError } from '../services/consent/consentText'
 import { resolveOwnerOrgId } from '../services/workflows/workflowAssignmentService'
 import { parseConsentSeen } from '../services/consent/consentResponseService.js'
+import {
+  isGrantedInAccess,
+  resolveEffectiveFeatures,
+} from '../services/featureAccess/resolveEffectiveFeatures'
+import { staffSignatureView } from '../services/signature/attestationService'
 
 export function createQuestionnairesController(dataSource: DataSource) {
   async function list(_req: Request, res: Response): Promise<void> {
@@ -252,6 +257,7 @@ export function createQuestionnairesController(dataSource: DataSource) {
       sendProblem(res, 404, PROBLEM_TYPES.notFound, 'Response not found')
       return
     }
+    const responseRow = row
     const def = row.workflowAssignmentItem.workflowDefinition
     if (def.isPhi && !p.canAccessPhi) {
       sendProblem(res, 403, PROBLEM_TYPES.phiRestrictedContext, 'PHI access denied')
@@ -286,7 +292,23 @@ export function createQuestionnairesController(dataSource: DataSource) {
       assignmentSlug: row.workflowAssignmentItem.workflowAssignment?.slug ?? null,
       itemId: row.workflowAssignmentItem.id,
       consentDecisions: await consentDecisionStates(dataSource, row.id),
+      ...(await signatureSection()),
     })
+
+    async function signatureSection(): Promise<{
+      signature?: Awaited<ReturnType<typeof staffSignatureView>>
+    }> {
+      if (!p.canAccessPhi) return {}
+      const access = await resolveEffectiveFeatures(dataSource, p)
+      if (!isGrantedInAccess(access, 'intake.signature')) return {}
+      return {
+        signature: await staffSignatureView(
+          dataSource,
+          responseRow.id,
+          (responseRow.answers ?? {}) as Record<string, unknown>,
+        ),
+      }
+    }
   }
 
   async function postTestResponse(req: Request, res: Response): Promise<void> {

@@ -70,6 +70,28 @@ export type QuestionnaireResponseDetail = QuestionnaireResponseSummary & {
     withdrawable: boolean
     withdrawnAt: string | null
   }>
+  signature?: {
+    attestations: Array<{
+      slug: string
+      questionId: string
+      kind: string
+      typedName: string | null
+      isProxy: boolean
+      relationship: string | null
+      authority: string | null
+      authorityDescription: string | null
+      attestedAt: string
+      deviceClass: string
+      mismatch: boolean
+    }>
+    reviews: Array<{
+      slug: string
+      questionId: string
+      documentKey: string | null
+      reason: string
+      status: string
+    }>
+  }
 }
 
 export type QuestionnaireResponsesListResponse = {

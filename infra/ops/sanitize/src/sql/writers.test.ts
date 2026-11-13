@@ -79,6 +79,20 @@ describe('delete, triggers, watermark', () => {
     expect(
       conn.sql.some((sql) => sql.includes('DROP TRIGGER IF EXISTS `consent_decision_bd`')),
     ).toBe(true)
+    const attestationEntries = [
+      entry({ table: 'questionnaire_attestation', action: 'delete_rows' }),
+      entry({ table: 'questionnaire_attestation', column: 'typed_name', action: 'delete_rows' }),
+    ]
+    const attestation = scripted([
+      [{ run_id: 'run' }],
+      [{ trigger_name: 'questionnaire_attestation_bu', table_name: 'questionnaire_attestation' }],
+    ])
+    expect(await dropTriggers(attestation, attestationEntries, 'run')).toBe(1)
+    expect(
+      attestation.sql.some((sql) =>
+        sql.includes('DROP TRIGGER IF EXISTS `questionnaire_attestation_bu`'),
+      ),
+    ).toBe(true)
   })
 
   it('refuses deletes when the watermark is missing', async () => {

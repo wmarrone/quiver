@@ -56,6 +56,8 @@ export type GuestApi = {
   getItem(itemId: number): Promise<GuestItemDetailResponse>
   saveResponse(itemId: number, body: GuestSaveResponseRequest): Promise<{ saved: boolean }>
   submitItem(itemId: number, body?: GuestSaveResponseRequest): Promise<GuestSubmitItemResponse>
+  attest(itemId: number, body: GuestSaveResponseRequest): Promise<{ attested: boolean }>
+  noteActivity(): Promise<void>
   getConsentCopy(itemId: number): Promise<string>
   logout(): Promise<void>
 }
@@ -72,11 +74,19 @@ export function createGuestApi(config: GuestApiClientConfig): GuestApi {
   const baseUrl = config.baseUrl.replace(/\/+$/, '')
   const fetchImpl = config.fetch ?? globalThis.fetch.bind(globalThis)
 
-  async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
+  async function request<T>(
+    method: string,
+    path: string,
+    body?: unknown,
+    extraHeaders?: Record<string, string>,
+  ): Promise<T> {
     const res = await fetchImpl(`${baseUrl}${path}`, {
       method,
       credentials: 'include',
-      headers: body != null ? { 'Content-Type': 'application/json' } : undefined,
+      headers: {
+        ...(body != null ? { 'Content-Type': 'application/json' } : {}),
+        ...extraHeaders,
+      },
       body: body != null ? JSON.stringify(body) : undefined,
     })
     if (res.status === 204) return undefined as T
@@ -123,6 +133,9 @@ export function createGuestApi(config: GuestApiClientConfig): GuestApi {
     getItem: (itemId) => request('GET', `/guest/items/${itemId}`),
     saveResponse: (itemId, body) => request('PUT', `/guest/items/${itemId}/response`, body),
     submitItem: (itemId, body) => request('POST', `/guest/items/${itemId}/submit`, body),
+    attest: (itemId, body) => request('POST', `/guest/items/${itemId}/attest`, body),
+    noteActivity: () =>
+      request('POST', '/guest/kiosk-activity', undefined, { 'X-Quiver-Kiosk-Activity': '1' }),
     getConsentCopy: async (itemId) => {
       const res = await fetchImpl(`${baseUrl}/guest/items/${itemId}/consent-copy`, {
         method: 'GET',

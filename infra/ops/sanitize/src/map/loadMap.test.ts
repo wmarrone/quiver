@@ -45,9 +45,12 @@ entries:
 const mapPath = fileURLToPath(new URL('../../classification-map.yaml', import.meta.url))
 
 describe('loadMap', () => {
-  it('loads map v11 with a format on every scrub_fake entry (QVR-19-AC28)', () => {
+  it('loads map v12 with a format on every scrub_fake entry (QVR-19-AC28)', () => {
     const loaded = loadMap(mapPath)
-    expect(loaded.map.map_version).toBe(11)
+    expect(loaded.map.map_version).toBe(12)
+    const tables = new Set(loaded.map.entries.map((entry) => entry.table))
+    expect(tables.has('questionnaire_attestation')).toBe(true)
+    expect(tables.has('attestation_review')).toBe(true)
     const rules = loaded.map.audit_resource_id ?? []
     expect(rules.map(({ notes: _notes, ...rule }) => rule)).toEqual([
       { resource_type: 'platform_setting', action: 'keep' },

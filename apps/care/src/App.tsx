@@ -2,7 +2,12 @@ import { useEffect, useState } from 'react'
 import { Link, Route, Routes, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { GuestApiError } from '@quiver/api-client'
 import type { GuestPacketResponse, QuestionnaireSchema } from '@quiver/types'
-import { getCustomRenderer, QuestionnaireRunner } from '@quiver/core-ui/components/questionnaire'
+import {
+  answersAfterDocumentChange,
+  getCustomRenderer,
+  QuestionnaireRunner,
+  signatureSeen,
+} from '@quiver/core-ui/components/questionnaire'
 import type { QuestionnaireResult } from '@quiver/core-ui/components/questionnaire'
 import { Alert, AlertDescription, AlertTitle } from '@quiver/core-ui/components/ui/alert'
 import { Badge } from '@quiver/core-ui/components/ui/badge'
@@ -256,6 +261,16 @@ function ItemPage() {
   >({})
   const [consentCopyText, setConsentCopyText] = useState<string | undefined>()
   const [consentNotice, setConsentNotice] = useState<string | null>(null)
+  const [signaturePresentations, setSignaturePresentations] = useState<
+    Record<
+      string,
+      Record<
+        string,
+        { title: string; summary: string; body: string; versionNumber: number; contentHash: string }
+      >
+    >
+  >({})
+  const [kiosk, setKiosk] = useState(false)
 
   useEffect(() => {
     if (Number.isNaN(id)) return
@@ -267,6 +282,8 @@ function ItemPage() {
         setSchema(detail.definition.schema)
         setAnswers(detail.answers ?? {})
         setConsent(detail.consent ?? {})
+        setSignaturePresentations(detail.signaturePresentations ?? {})
+        setKiosk(detail.kiosk === true)
         setConsentNotice(null)
         setSubmitted(detail.responseStatus === 'submitted')
         if (detail.scores != null && detail.scores.length > 0) {
@@ -339,6 +356,7 @@ function ItemPage() {
         result={result}
         onChange={(next) => {
           setAnswers(next)
+          if (kiosk) void guestApi.noteActivity().catch(() => undefined)
           setFormError(null)
           setSaveNotice(null)
           setFieldErrors({})
@@ -348,6 +366,7 @@ function ItemPage() {
         submitting={submitting}
         errors={fieldErrors}
         consentPresentations={consent}
+        signaturePresentations={signaturePresentations}
         consentCopyText={consentCopyText}
         onSave={
           readOnly
@@ -381,7 +400,15 @@ function ItemPage() {
                       { version: item.versionNumber, contentHash: item.contentHash },
                     ]),
                   )
-                  const res = await guestApi.submitItem(id, { answers, consentSeen })
+                  const seen = signatureSeen(signaturePresentations)
+                  if (Object.keys(seen).length > 0) {
+                    await guestApi.attest(id, { answers, signatureSeen: seen })
+                  }
+                  const res = await guestApi.submitItem(id, {
+                    answers,
+                    consentSeen,
+                    signatureSeen: seen,
+                  })
                   const decided = Object.entries(consent).some(
                     ([questionId]) =>
                       answers[questionId] === 'agree' || answers[questionId] === 'decline',
@@ -413,15 +440,26 @@ function ItemPage() {
                   ) {
                     const detail = await guestApi.getItem(id)
                     setConsent(detail.consent ?? {})
-                    setAnswers((current) => {
-                      const next = { ...current }
-                      for (const questionId of Object.keys(detail.consent ?? {})) {
-                        delete next[questionId]
-                      }
-                      return next
-                    })
+                    setSignaturePresentations(detail.signaturePresentations ?? {})
+                    const signatureIds = (detail.definition.schema.questions ?? [])
+                      .filter((question) => question.type === 'signature')
+                      .map((question) => question.id)
+                    setAnswers((current) =>
+                      answersAfterDocumentChange(current, [
+                        ...Object.keys(detail.consent ?? {}),
+                        ...signatureIds,
+                      ]),
+                    )
                     setFormError(null)
                     setConsentNotice('This text changed. Read it again and make your choice.')
+                    return
+                  }
+                  if (err instanceof GuestApiError && err.type === '/problems/resign-required') {
+                    const signatureIds = schema.questions
+                      .filter((question) => question.type === 'signature')
+                      .map((question) => question.id)
+                    setAnswers((current) => answersAfterDocumentChange(current, signatureIds))
+                    setFormError('re-sign required')
                     return
                   }
                   applyGuestError(err)

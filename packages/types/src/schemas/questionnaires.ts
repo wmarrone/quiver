@@ -24,11 +24,13 @@ import {
   rowGridQuestionSchema,
   scaleGridQuestionSchema,
   scaleQuestionSchema,
+  signatureQuestionSchema,
   showIfAttachments,
   singleSelectQuestionSchema,
 } from './questionnaires/itemTypes/registry.js'
 import { scaleDefinitionSchema } from './questionnaires/itemTypes/scale.js'
 import { scaleDocumentIssues } from './questionnaires/itemTypes/scaleGrid.js'
+import { signatureSchemaIssues } from './questionnaires/signatureRules.js'
 
 export {
   isPriorAddressablePath,
@@ -53,6 +55,7 @@ export {
   scaleGridQuestionSchema,
   rowGridQuestionSchema,
   consentQuestionSchema,
+  signatureQuestionSchema,
 }
 export { scaleDefinitionSchema } from './questionnaires/itemTypes/scale.js'
 export type { ScaleDefinition } from './questionnaires/itemTypes/scale.js'
@@ -71,6 +74,7 @@ export const QUESTION_TYPES = [
   'scale_grid',
   'row_grid',
   'consent',
+  'signature',
 ] as const
 export type QuestionType = (typeof QUESTION_TYPES)[number]
 
@@ -95,6 +99,7 @@ const definitionSchemas = [
   scaleGridQuestionSchema,
   rowGridQuestionSchema,
   consentQuestionSchema,
+  signatureQuestionSchema,
 ] as const
 
 type DefinitionTypeAt<I extends keyof typeof definitionSchemas & number> = z.infer<
@@ -112,6 +117,7 @@ type _DefinitionOrder = [
   DefinitionTypeAt<8>,
   DefinitionTypeAt<9>,
   DefinitionTypeAt<10>,
+  DefinitionTypeAt<11>,
 ] extends typeof QUESTION_TYPES
   ? true
   : never
@@ -248,6 +254,9 @@ export const questionnaireSchema = z
     }
     for (const message of scaleDocumentIssues(data)) {
       ctx.addIssue({ code: 'custom', message, path: ['scaleDefinitions'] })
+    }
+    for (const message of signatureSchemaIssues(data.questions)) {
+      ctx.addIssue({ code: 'custom', message, path: ['questions'] })
     }
     for (const q of data.questions) {
       for (const attachment of showIfAttachments(q)) {
@@ -447,6 +456,30 @@ export { validateCompositeFields, rebaseShowIfPath } from './questionnaires/item
 export { rowGridComposite } from './questionnaires/itemTypes/rowGrid.js'
 export { addressablePathsFor } from './questionnaires/itemTypes/registry.js'
 export { isConsentQuestion } from './questionnaires/itemTypes/consent.js'
+export {
+  ATTESTATION_STATEMENT,
+  ATTESTATION_STATEMENT_VERSION,
+  isSignatureQuestion,
+  signatureAttestSchema,
+  type SignatureAttest,
+  type SignatureQuestion,
+  SIGNATURE_AUTHORITIES,
+  SIGNATURE_RELATIONSHIPS,
+} from './questionnaires/itemTypes/signature.js'
+export {
+  canSignRestrictedConsent,
+  isRestrictedConsentType,
+  isUnder18,
+  nfcValue,
+  proxySatisfiesMinor,
+  signatureAgeReferenceDate,
+  signatureAnswersCanonical,
+  signatureRequiresPhiIssue,
+  signerHashCanonical,
+  type SignatureConsentEntry,
+  type SignerHashFields,
+} from './questionnaires/signatureRules.js'
+export { canonicalizeJson, CanonicalJsonError } from './questionnaires/canonicalJson.js'
 export { questionnaireCsvCell } from './questionnaires/plainText.js'
 
 /** Staff display string for a question that is present on the schema. */

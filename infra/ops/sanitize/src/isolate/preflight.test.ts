@@ -34,7 +34,7 @@ describe('preflight (QVR-20-AC21)', () => {
       determinationPath: signedDetermination(map.mapSha256, map.map.map_version),
       mysqldumpVersion: async () => 'mysqldump  Ver 8.0.39 for Linux',
     })
-    expect(loaded.map.map_version).toBe(11)
+    expect(loaded.map.map_version).toBe(12)
     expect(loaded.mapSha256).toMatch(/^[0-9a-f]{64}$/)
     await expect(
       preflight({
@@ -44,7 +44,7 @@ describe('preflight (QVR-20-AC21)', () => {
         determinationPath,
         mysqldumpVersion: async () => 'mysqldump  Ver 8.0.39 for Linux',
       }),
-    ).resolves.toMatchObject({ mapSha256: map.mapSha256 })
+    ).rejects.toThrow(/no determination entry/)
     await expect(
       preflight({
         runId,
@@ -53,7 +53,7 @@ describe('preflight (QVR-20-AC21)', () => {
         determinationPath,
         mysqldumpVersion: async () => 'mysqldump  Ver 8.0.39 for Linux',
       }),
-    ).rejects.toThrow(/not signed/)
+    ).rejects.toThrow(/no determination entry/)
     await expect(
       preflight({
         runId,

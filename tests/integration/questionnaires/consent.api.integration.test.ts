@@ -773,7 +773,9 @@ describeDb('questionnaire consent', () => {
           verified: [{ questionId: 'choice', versionId: 2147483647, contentHash: 'nope' }],
           ip: null,
           userAgent: null,
+          agreedQuestionIds: ['choice'],
         },
+        null,
       ),
     ).rejects.toThrow()
     expect(

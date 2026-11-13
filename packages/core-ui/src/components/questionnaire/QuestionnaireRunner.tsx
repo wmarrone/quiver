@@ -23,6 +23,7 @@ export function QuestionnaireRunner({
   errors: externalErrors,
   readOnly = false,
   consentPresentations,
+  signaturePresentations,
   consentCopyText,
 }: QuestionnaireRunnerProps) {
   const [sectionIndex, setSectionIndex] = useState(0)
@@ -188,7 +189,16 @@ export function QuestionnaireRunner({
               error={errors[q.id]}
               readOnly={readOnly}
               scaleDefinitions={safeSchema.scaleDefinitions}
-              presentation={consentPresentations?.[q.id]}
+              presentation={
+                q.type === 'signature'
+                  ? {
+                      title: q.prompt,
+                      summary: '',
+                      body: '',
+                      documents: Object.values(signaturePresentations?.[q.id] ?? {}),
+                    }
+                  : consentPresentations?.[q.id]
+              }
             />
           ))}
         </FieldGroup>

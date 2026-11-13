@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { useQueryClient } from '@tanstack/react-query'
 import { Link, useParams } from 'react-router-dom'
 import { isConsentQuestion, type Question, type QuestionnaireSchema } from '@quiver/types'
 import { staffAnswerRows } from './answerRows'
@@ -35,9 +36,11 @@ export default function AdminQuestionnaireResponseDetailRoute() {
   const [showRaw, setShowRaw] = useState(false)
   const [actionError, setActionError] = useState<string | null>(null)
   const client = useApiClient()
+  const queryClient = useQueryClient()
   const features = useFeatureAccessQuery()
   const canCopy = canAccessFeature(features.data, 'intake.consent')
   const canWithdraw = canAccessFeature(features.data, 'consent.withdraw')
+  const canReview = canAccessFeature(features.data, 'intake.signature')
   const consentDecisions = response?.consentDecisions ?? []
 
   const byId = questionsById(questionnaire?.schema)
@@ -76,6 +79,81 @@ export default function AdminQuestionnaireResponseDetailRoute() {
       {isLoading && <p className="text-muted-foreground text-sm">Loading…</p>}
       {error != null && <p className="text-destructive text-sm">Unable to load this response.</p>}
       {actionError != null && <p className="text-destructive text-sm">{actionError}</p>}
+      {canReview && response?.signature != null && (
+        <section className="flex flex-col gap-3">
+          <h2 className="text-lg font-medium">Signature</h2>
+          {response.signature.attestations.length === 0 &&
+          response.signature.reviews.length === 0 ? (
+            <p className="text-muted-foreground text-sm">No signature record.</p>
+          ) : null}
+          {response.signature.attestations.map((row) => (
+            <div key={row.slug} className="flex flex-col gap-1 text-sm">
+              <p>
+                {row.isProxy ? 'Signed by a proxy' : 'Signed'}
+                {row.typedName != null ? `: ${row.typedName}` : ''}
+              </p>
+              {row.mismatch ? (
+                <p>Signature record does not match the stored answers.</p>
+              ) : (
+                <p className="text-muted-foreground">{row.deviceClass}</p>
+              )}
+            </div>
+          ))}
+          {response.signature.reviews
+            .filter((review) => review.status === 'open')
+            .map((review) => {
+              const mismatch = response.signature?.attestations.some((row) => row.mismatch) === true
+              if (mismatch) return null
+              return (
+                <div key={review.slug} className="flex items-center gap-2">
+                  <span className="text-sm">{review.reason}</span>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => {
+                      setActionError(null)
+                      void client.attestationReviews
+                        .resolve(review.slug, 'verified')
+                        .then(() =>
+                          queryClient.invalidateQueries({
+                            queryKey: ['questionnaires', 'responses', responseId],
+                          }),
+                        )
+                        .catch((err: unknown) => {
+                          setActionError(
+                            err instanceof Error ? err.message : 'Unable to record the review',
+                          )
+                        })
+                    }}
+                  >
+                    Verified
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => {
+                      setActionError(null)
+                      void client.attestationReviews
+                        .resolve(review.slug, 'not_verified')
+                        .then(() =>
+                          queryClient.invalidateQueries({
+                            queryKey: ['questionnaires', 'responses', responseId],
+                          }),
+                        )
+                        .catch((err: unknown) => {
+                          setActionError(
+                            err instanceof Error ? err.message : 'Unable to record the review',
+                          )
+                        })
+                    }}
+                  >
+                    Not verified
+                  </Button>
+                </div>
+              )
+            })}
+        </section>
+      )}
       {response?.assignmentSlug != null &&
         response.itemId != null &&
         consentDecisions.length > 0 && (

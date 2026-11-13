@@ -78,12 +78,12 @@ Clinical provider stays off.
 
 Capabilities are **feature keys** only (examples):
 
-| Area               | Examples (human label)                                                                                                                                                    |
-| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| VCP                | VCP Calculator, VCP Planner                                                                                                                                               |
-| Organization admin | Manage users, Manage locations                                                                                                                                            |
-| Marketing          | Support lists (`marketing.support_lists`, default off; no platform_admin auto-grant)                                                                                      |
-| Consent            | `intake.consent`, `consent.author`, `consent.approve`, and `consent.withdraw` are off until an operator grants them. They are not given to platform admins automatically. |
+| Area               | Examples (human label)                                                                                                                                                                        |
+| ------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| VCP                | VCP Calculator, VCP Planner                                                                                                                                                                   |
+| Organization admin | Manage users, Manage locations                                                                                                                                                                |
+| Marketing          | Support lists (`marketing.support_lists`, default off; no platform_admin auto-grant)                                                                                                          |
+| Consent            | `intake.consent`, `consent.author`, `consent.approve`, `consent.withdraw`, and `intake.signature` are off until an operator grants them. They are not given to platform admins automatically. |
 
 Exact keys live in `@quiver/types` (`FEATURE_KEYS`, `FEATURE_SETS`). **Operator tools** (cross-tenant admin APIs) are **not** feature-flagged; they are gated as **platform operator** in the API.
 

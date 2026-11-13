@@ -1,4 +1,4 @@
-map_version: 11
+map_version: 12
 contact_scrub:
   - table: location
     column: email
@@ -9050,6 +9050,240 @@ entries:
     identifies: none
     notes: Covered by the table-level delete_rows entry.
   - table: consent_withdrawal
+    column: created_at
+    action: delete_rows
+    semantic_role: operational_metadata
+    identifies: none
+    notes: Covered by the table-level delete_rows entry.
+  - table: questionnaire_attestation
+    class: delete_rows
+    action: delete_rows
+    semantic_role: operational_metadata
+    identifies: none
+    notes: Insert-only signature evidence. Table-level delete_rows.
+  - table: questionnaire_attestation
+    column: id
+    action: delete_rows
+    semantic_role: operational_metadata
+    identifies: none
+    notes: Covered by the table-level delete_rows entry.
+  - table: questionnaire_attestation
+    column: slug
+    action: delete_rows
+    semantic_role: operational_metadata
+    identifies: none
+    notes: Covered by the table-level delete_rows entry.
+  - table: questionnaire_attestation
+    column: workflow_response_id
+    action: delete_rows
+    semantic_role: operational_metadata
+    identifies: none
+    notes: Covered by the table-level delete_rows entry.
+  - table: questionnaire_attestation
+    column: question_id
+    action: delete_rows
+    semantic_role: operational_metadata
+    identifies: none
+    notes: Covered by the table-level delete_rows entry.
+  - table: questionnaire_attestation
+    column: kind
+    action: delete_rows
+    semantic_role: operational_metadata
+    identifies: none
+    notes: Covered by the table-level delete_rows entry.
+  - table: questionnaire_attestation
+    column: typed_name
+    action: delete_rows
+    semantic_role: operational_metadata
+    identifies: none
+    notes: Covered by the table-level delete_rows entry.
+  - table: questionnaire_attestation
+    column: name_edited
+    action: delete_rows
+    semantic_role: operational_metadata
+    identifies: none
+    notes: Covered by the table-level delete_rows entry.
+  - table: questionnaire_attestation
+    column: is_proxy
+    action: delete_rows
+    semantic_role: operational_metadata
+    identifies: none
+    notes: Covered by the table-level delete_rows entry.
+  - table: questionnaire_attestation
+    column: proxy_relationship
+    action: delete_rows
+    semantic_role: operational_metadata
+    identifies: none
+    notes: Covered by the table-level delete_rows entry.
+  - table: questionnaire_attestation
+    column: proxy_authority
+    action: delete_rows
+    semantic_role: operational_metadata
+    identifies: none
+    notes: Covered by the table-level delete_rows entry.
+  - table: questionnaire_attestation
+    column: proxy_authority_description
+    action: delete_rows
+    semantic_role: operational_metadata
+    identifies: none
+    notes: Covered by the table-level delete_rows entry.
+  - table: questionnaire_attestation
+    column: attested_at
+    action: delete_rows
+    semantic_role: operational_metadata
+    identifies: none
+    notes: Covered by the table-level delete_rows entry.
+  - table: questionnaire_attestation
+    column: age_reference_date
+    action: delete_rows
+    semantic_role: operational_metadata
+    identifies: none
+    notes: Covered by the table-level delete_rows entry.
+  - table: questionnaire_attestation
+    column: definition_version
+    action: delete_rows
+    semantic_role: operational_metadata
+    identifies: none
+    notes: Covered by the table-level delete_rows entry.
+  - table: questionnaire_attestation
+    column: consent_versions
+    action: delete_rows
+    semantic_role: operational_metadata
+    identifies: none
+    notes: Covered by the table-level delete_rows entry.
+  - table: questionnaire_attestation
+    column: answers_hash
+    action: delete_rows
+    semantic_role: operational_metadata
+    identifies: none
+    notes: Covered by the table-level delete_rows entry.
+  - table: questionnaire_attestation
+    column: signer_hash
+    action: delete_rows
+    semantic_role: operational_metadata
+    identifies: none
+    notes: Covered by the table-level delete_rows entry.
+  - table: questionnaire_attestation
+    column: statement_version
+    action: delete_rows
+    semantic_role: operational_metadata
+    identifies: none
+    notes: Covered by the table-level delete_rows entry.
+  - table: questionnaire_attestation
+    column: delivery_app
+    action: delete_rows
+    semantic_role: operational_metadata
+    identifies: none
+    notes: Covered by the table-level delete_rows entry.
+  - table: questionnaire_attestation
+    column: is_kiosk
+    action: delete_rows
+    semantic_role: operational_metadata
+    identifies: none
+    notes: Covered by the table-level delete_rows entry.
+  - table: questionnaire_attestation
+    column: ip
+    action: delete_rows
+    semantic_role: operational_metadata
+    identifies: none
+    notes: Covered by the table-level delete_rows entry.
+  - table: questionnaire_attestation
+    column: device_class
+    action: delete_rows
+    semantic_role: operational_metadata
+    identifies: none
+    notes: Covered by the table-level delete_rows entry.
+  - table: questionnaire_attestation
+    column: user_agent
+    action: delete_rows
+    semantic_role: operational_metadata
+    identifies: none
+    notes: Covered by the table-level delete_rows entry.
+  - table: questionnaire_attestation
+    column: guest_grant_id
+    action: delete_rows
+    semantic_role: operational_metadata
+    identifies: none
+    notes: Covered by the table-level delete_rows entry.
+  - table: questionnaire_attestation
+    column: verification_method
+    action: delete_rows
+    semantic_role: operational_metadata
+    identifies: none
+    notes: Covered by the table-level delete_rows entry.
+  - table: questionnaire_attestation
+    column: verified_at
+    action: delete_rows
+    semantic_role: operational_metadata
+    identifies: none
+    notes: Covered by the table-level delete_rows entry.
+  - table: attestation_review
+    class: delete_rows
+    action: delete_rows
+    semantic_role: operational_metadata
+    identifies: none
+    notes: Staff review of a signature. Table-level delete_rows.
+  - table: attestation_review
+    column: id
+    action: delete_rows
+    semantic_role: operational_metadata
+    identifies: none
+    notes: Covered by the table-level delete_rows entry.
+  - table: attestation_review
+    column: slug
+    action: delete_rows
+    semantic_role: operational_metadata
+    identifies: none
+    notes: Covered by the table-level delete_rows entry.
+  - table: attestation_review
+    column: workflow_response_id
+    action: delete_rows
+    semantic_role: operational_metadata
+    identifies: none
+    notes: Covered by the table-level delete_rows entry.
+  - table: attestation_review
+    column: question_id
+    action: delete_rows
+    semantic_role: operational_metadata
+    identifies: none
+    notes: Covered by the table-level delete_rows entry.
+  - table: attestation_review
+    column: document_key
+    action: delete_rows
+    semantic_role: operational_metadata
+    identifies: none
+    notes: Covered by the table-level delete_rows entry.
+  - table: attestation_review
+    column: document_key_scope
+    action: delete_rows
+    semantic_role: operational_metadata
+    identifies: none
+    notes: Covered by the table-level delete_rows entry.
+  - table: attestation_review
+    column: reason
+    action: delete_rows
+    semantic_role: operational_metadata
+    identifies: none
+    notes: Covered by the table-level delete_rows entry.
+  - table: attestation_review
+    column: status
+    action: delete_rows
+    semantic_role: operational_metadata
+    identifies: none
+    notes: Covered by the table-level delete_rows entry.
+  - table: attestation_review
+    column: resolved_by_user_id
+    action: delete_rows
+    semantic_role: operational_metadata
+    identifies: none
+    notes: Covered by the table-level delete_rows entry.
+  - table: attestation_review
+    column: resolved_at
+    action: delete_rows
+    semantic_role: operational_metadata
+    identifies: none
+    notes: Covered by the table-level delete_rows entry.
+  - table: attestation_review
     column: created_at
     action: delete_rows
     semantic_role: operational_metadata

@@ -21,6 +21,7 @@ export const PROBLEM_TYPES = {
   guestVerificationFailed: '/problems/guest-verification-failed',
   validationFailed: '/problems/validation-failed',
   consentVersionChanged: '/problems/consent-version-changed',
+  resignRequired: '/problems/resign-required',
   internalError: '/problems/internal-error',
   rateLimited: '/problems/rate-limited',
   idempotencyInProgress: '/problems/idempotency-in-progress',
