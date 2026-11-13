@@ -28,7 +28,10 @@ import { PROBLEM_TYPES, sendProblem } from '../middleware/problemJson'
 import { FeatureAccessResolver } from '../services/featureAccess/FeatureAccessResolver'
 import { resolveMasterDataScopeOrgIds } from '../services/masterData/resolveMasterDataScope'
 import { resolveReadableOpsScopeOrgIds } from '../services/operational/readableOpsScope'
-import { assertCrossOrgWriteAccess } from '../services/operational/opsScopeWriteTarget'
+import {
+  assertCrossOrgWriteAccess,
+  assertEffectiveOrgWriteAccess,
+} from '../services/operational/opsScopeWriteTarget'
 import {
   assertNonclinicalAccess,
   assertUnrestrictedNonclinical,
@@ -309,7 +312,11 @@ async function findCredentialInScope(
   })
 }
 
-/** Vendor hosts stay on the owning-org check. Other hosts use the operational write rule. */
+/**
+ * Every host type takes the switched-org write check first. A vendor host and
+ * a credential in the effective org then skip the further cross-org edge.
+ * The home-org and operator shortcuts live inside that first check.
+ */
 async function assertOperationalHostWrite(
   dataSource: DataSource,
   principal: Principal,
@@ -317,6 +324,7 @@ async function assertOperationalHostWrite(
   orgId: number,
   res: Response,
 ): Promise<boolean> {
+  if (!(await assertEffectiveOrgWriteAccess(dataSource, principal, res))) return false
   if (hostType === 'vendor' || principal.effectiveOrgId === orgId) return true
   return assertCrossOrgWriteAccess(dataSource, principal, orgId, res)
 }

@@ -69,9 +69,9 @@ Feature gate: `operational.facilities.manage` **or** `operational.equipment.mana
 | `POST`   | `/api/external-credentials/:slug/reveal`        | Returns password once; `Cache-Control: no-store`                                   |
 | `DELETE` | `/api/external-credentials/:slug`               | Soft-deactivate + erase password ciphertext                                        |
 
-`hostSlug` without `hostType` is a 400. Vendor master-data: practices may **read** credentials on practice-group (Network) vendors; only the **owning** org may create, rotate, or deactivate them. Revealing a vendor password stays with whoever can already read that credential.
+`hostSlug` without `hostType` is a 400. Vendor master-data: practices may **read** credentials on practice-group (Network) vendors; only the **owning** org may create, rotate, or deactivate them. Revealing a vendor password uses the same write check, so a read-level caller who switched into the owning organization can list it and cannot reveal it.
 
-Org, location, equipment, contract, and license hosts use the readable operations scope for reads. Creating, updating, revealing, rotating, or removing a credential on one of those hosts in another organization uses the same operational write check as other IWMS writes. A read-level portfolio path can list a credential in that scope and cannot reveal it. A stakeholder path is left out of the readable scope, so the credential is not listed. A write in the caller's own organization skips that cross-org check.
+Org, location, equipment, contract, and license hosts use the readable operations scope for reads. Creating, updating, revealing, rotating, or removing a credential on one of those hosts uses the same operational write check as other IWMS writes, including when the caller has switched into the organization that owns the credential. A read-level portfolio path can list a credential in that scope and cannot reveal or change it. A stakeholder path is left out of the readable scope, so the credential is not listed. A caller acting in their home organization skips that switched-org check.
 
 ## Audit
 

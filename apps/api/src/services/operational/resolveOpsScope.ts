@@ -201,7 +201,8 @@ export type CollectDownwardHooks = {
   /**
    * Numeric cap. `null` walks until the network-type continuation stops.
    * Omitted means {@link ORG_NETWORK_MAX_DEPTH}. IWMS passes null so reads and
-   * the write owner lookup share one uncapped set. The operator subgraph stays capped.
+   * the write owner lookup share one uncapped set. The containment walk in
+   * this file is also uncapped and stops on its visited set.
    */
   maxDepth?: number | null
   /** Nearest practice-group ancestor of the start org, or null. */
@@ -329,7 +330,6 @@ export async function resolveOpsContainmentGraph(
     db,
     effectiveOrgId,
     self.type === NETWORK_ORG_TYPE ? self.id : null,
-    0,
     networksById,
     practicesById,
     new Set([effectiveOrgId]),
@@ -377,7 +377,6 @@ async function walkSupportServiceContainment(
         db,
         next.id,
         next.id,
-        1,
         networksById,
         practicesById,
         new Set([startOrgId, next.id]),
@@ -434,20 +433,18 @@ async function walkContainmentDown(
   db: Db,
   startOrgId: number,
   parentNetworkOrgId: number | null,
-  startDepth: number,
   networksById: Map<number, ContainmentOrgNode>,
   practicesById: Map<number, ContainmentOrgNode>,
   visited: Set<number>,
 ): Promise<void> {
   const orgRepo = db.getRepository(Org)
 
-  const queue: Array<{ orgId: number; parentNetworkId: number | null; depth: number }> = [
-    { orgId: startOrgId, parentNetworkId: parentNetworkOrgId, depth: startDepth },
+  const queue: Array<{ orgId: number; parentNetworkId: number | null }> = [
+    { orgId: startOrgId, parentNetworkId: parentNetworkOrgId },
   ]
 
   while (queue.length > 0) {
-    const { orgId, parentNetworkId, depth } = queue.shift()!
-    if (depth >= ORG_NETWORK_MAX_DEPTH) continue
+    const { orgId, parentNetworkId } = queue.shift()!
 
     const edges = await findActivePortfolioHoldingEdges(db, orgId)
 
@@ -468,7 +465,7 @@ async function walkContainmentDown(
 
       if (next.type === NETWORK_ORG_TYPE) {
         registerNetworkNode(networksById, next, parentNetworkId)
-        queue.push({ orgId: next.id, parentNetworkId: next.id, depth: depth + 1 })
+        queue.push({ orgId: next.id, parentNetworkId: next.id })
       }
     }
   }

@@ -281,7 +281,7 @@ The table above and [`orgTypes.ts`](../packages/types/src/orgTypes.ts) remain th
 
 Codes `1` (`franchise`) and `3` (`buying_group`) are **retired**. Codes `4` (`vendor`) and `5` (`partner`) are **reserved** (not used). Do not insert rows with those context codes.
 
-`HIERARCHICAL_CONTEXTS` is the precomputed set of codes where `isHierarchical` is true (today, all defined contexts). Cross-org access traversal (§6.4) walks hierarchical edges with no hop cap. The operator network overlay still stops at five links. That cap is not this walk.
+`HIERARCHICAL_CONTEXTS` is the precomputed set of codes where `isHierarchical` is true (today, all defined contexts). Cross-org access traversal (§6.4) walks hierarchical edges with no hop cap. The operator containment walk uses the same uncapped portfolio and holding edges and stops when an organization has already been visited.
 
 **Allowed org-type pairings** for `POST /api/org-relationships` are enforced in [packages/types/src/relationshipTypeRules.ts](../packages/types/src/relationshipTypeRules.ts) (`validatePairing`) so the graph matches real-world roles (e.g. only a `network` org may be the source of a `portfolio` edge to a practice; **support_service** edges may target a network or a practice).
 

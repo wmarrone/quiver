@@ -3,7 +3,11 @@ import type { DataSource } from 'typeorm'
 import { ORG_TYPE_BY_KEY, RELATIONSHIP_CONTEXT_BY_KEY } from '@quiver/types'
 import { Org } from '../../../entities/Org'
 import { OrgRelationship } from '../../../entities/OrgRelationship'
-import { resolveOpsScope, resolveOpsScopeOrgIds } from '../resolveOpsScope'
+import {
+  resolveOpsContainmentGraph,
+  resolveOpsScope,
+  resolveOpsScopeOrgIds,
+} from '../resolveOpsScope'
 
 const portfolio = RELATIONSHIP_CONTEXT_BY_KEY.get('portfolio')!.code
 const holding = RELATIONSHIP_CONTEXT_BY_KEY.get('holding')!.code
@@ -343,6 +347,8 @@ describe('resolveOpsScope', () => {
     const networkScope = await resolveOpsScope(makeDataSource(rels, orgs), 1)
     expect(networkScope!.practices.map((practice) => practice.id)).toContain(16)
     expect(networkScope!.practices.map((practice) => practice.id)).not.toContain(70)
+    const containment = await resolveOpsContainmentGraph(makeDataSource(rels, orgs), 1)
+    expect(containment.practices.map((practice) => practice.id)).toContain(16)
 
     let covered = 60
     for (let hop = 1; hop <= 5; hop += 1) {

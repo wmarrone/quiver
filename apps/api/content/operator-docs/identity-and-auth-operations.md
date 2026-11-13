@@ -817,7 +817,7 @@ No. Both `domain` and `provider_type` are immutable on PATCH. To change either, 
 
 ### 13.9 "How many relationships can be chained for cross-organization access?"
 
-There is no hop cap. All relationship types in use are hierarchical for traversal purposes. When two paths reach the same organization, the more permissive access level wins. A path that crosses a stakeholder edge stays read-only. The operator network overlay still stops at five links. That cap is not this walk.
+There is no hop cap. All relationship types in use are hierarchical for traversal purposes. When two paths reach the same organization, the more permissive access level wins. A path that crosses a stakeholder edge stays read-only. The operator containment walk follows the same uncapped edges and stops when an organization has already been visited.
 
 ### 13.10 "How do I see who deleted a relationship?"
 

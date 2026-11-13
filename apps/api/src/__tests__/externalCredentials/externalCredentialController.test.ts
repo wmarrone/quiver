@@ -15,6 +15,9 @@ type WriteResponse = { status: (code: number) => { json: (body: unknown) => void
 const crossOrgWrite = vi.hoisted(() =>
   vi.fn(async (_ds: unknown, _principal: unknown, _orgId: unknown, _res: WriteResponse) => true),
 )
+const effectiveWrite = vi.hoisted(() =>
+  vi.fn(async (_ds: unknown, _principal: unknown, _res: WriteResponse) => true),
+)
 
 vi.mock('../../services/operational/readableOpsScope', () => ({
   resolveReadableOpsScopeOrgIds: vi.fn(async () => [1, 5, 7]),
@@ -27,6 +30,8 @@ vi.mock('../../services/operational/opsScopeWriteTarget', () => ({
     orgId: unknown,
     res: WriteResponse,
   ) => crossOrgWrite(dataSource, principal, orgId, res),
+  assertEffectiveOrgWriteAccess: (dataSource: unknown, principal: unknown, res: WriteResponse) =>
+    effectiveWrite(dataSource, principal, res),
 }))
 
 vi.mock('../../services/masterData/resolveMasterDataScope', () => ({
@@ -46,6 +51,15 @@ function locationCredential() {
 function denyCrossOrgWrite() {
   crossOrgWrite.mockImplementationOnce(
     async (_ds: unknown, _principal: unknown, _orgId: unknown, res: WriteResponse) => {
+      res.status(403).json({ type: '/problems/cross-org-denied', status: 403 })
+      return false
+    },
+  )
+}
+
+function denyEffectiveWrite() {
+  effectiveWrite.mockImplementation(
+    async (_ds: unknown, _principal: unknown, res: WriteResponse) => {
       res.status(403).json({ type: '/problems/cross-org-denied', status: 403 })
       return false
     },
@@ -112,6 +126,19 @@ function operatorPrincipal(overrides: Partial<Principal> = {}): Principal {
     actingAsUserId: null,
     nonclinicalScope: { kind: 'unrestricted' },
     ...overrides,
+  }
+}
+
+/** Read-level caller switched into the organization that owns the credential. */
+function switchedReaderPrincipal(): Principal {
+  return {
+    ...practiceReaderPrincipal(),
+    isAdmin: false,
+    effectiveOrgId: 5,
+    effectiveOrgSlug: 'practiceorgslug1234567',
+    effectiveOrgType: 2,
+    isCrossOrg: true,
+    homeIsAdmin: false,
   }
 }
 
@@ -196,6 +223,7 @@ describe('externalCredentialController', () => {
 
   beforeEach(() => {
     vi.clearAllMocks()
+    effectiveWrite.mockImplementation(async () => true)
     encryptedFields = {
       encrypt: vi.fn(async () => 'v1:new-ciphertext'),
       decrypt: vi.fn(async () => 'revealed-secret'),
@@ -719,6 +747,160 @@ describe('externalCredentialController', () => {
     expect(res.statusCode).toBe(403)
     expect(crossOrgWrite).toHaveBeenCalled()
     expect(credRepo.save).not.toHaveBeenCalled()
+  })
+
+  it('create denies a read-level caller switched into the owning org', async () => {
+    denyEffectiveWrite()
+    const c = controller()
+    const res = mockRes()
+    await c.create(
+      {
+        principal: switchedReaderPrincipal(),
+        body: {
+          hostType: 'location',
+          hostSlug: 'locationslug1234567890',
+          label: 'Clinic portal',
+          password: 'password12',
+        },
+        audit: { log: vi.fn() },
+      } as unknown as Request,
+      res,
+      vi.fn(),
+    )
+    expect(res.statusCode).toBe(403)
+    expect(effectiveWrite).toHaveBeenCalled()
+    expect(crossOrgWrite).not.toHaveBeenCalled()
+    expect(encryptedFields.encrypt).not.toHaveBeenCalled()
+  })
+
+  it('update denies a read-level caller switched into the owning org', async () => {
+    credRepo.findOne = vi.fn().mockResolvedValue(locationCredential())
+    denyEffectiveWrite()
+    const c = controller()
+    const res = mockRes()
+    await c.update(
+      {
+        principal: switchedReaderPrincipal(),
+        params: { slug: 'credslug123456789012345' },
+        body: { label: 'Renamed' },
+        audit: { log: vi.fn() },
+      } as unknown as Request,
+      res,
+      vi.fn(),
+    )
+    expect(res.statusCode).toBe(403)
+    expect(effectiveWrite).toHaveBeenCalled()
+    expect(crossOrgWrite).not.toHaveBeenCalled()
+    expect(credRepo.save).not.toHaveBeenCalled()
+  })
+
+  it('rotateSecret denies a read-level caller switched into the owning org', async () => {
+    credRepo.findOne = vi.fn().mockResolvedValue(locationCredential())
+    denyEffectiveWrite()
+    const c = controller()
+    const res = mockRes()
+    await c.rotateSecret(
+      {
+        principal: switchedReaderPrincipal(),
+        params: { slug: 'credslug123456789012345' },
+        body: { password: 'rotatedpass1' },
+        audit: { log: vi.fn() },
+      } as unknown as Request,
+      res,
+      vi.fn(),
+    )
+    expect(res.statusCode).toBe(403)
+    expect(effectiveWrite).toHaveBeenCalled()
+    expect(crossOrgWrite).not.toHaveBeenCalled()
+    expect(encryptedFields.encrypt).not.toHaveBeenCalled()
+  })
+
+  it('reveal denies a read-level caller switched into the owning org', async () => {
+    credRepo.findOne = vi.fn().mockResolvedValue(locationCredential())
+    denyEffectiveWrite()
+    const c = controller()
+    const res = mockRes()
+    await c.reveal(
+      {
+        principal: switchedReaderPrincipal(),
+        params: { slug: 'credslug123456789012345' },
+        audit: { log: vi.fn() },
+      } as unknown as Request,
+      res,
+      vi.fn(),
+    )
+    expect(res.statusCode).toBe(403)
+    expect(effectiveWrite).toHaveBeenCalled()
+    expect(crossOrgWrite).not.toHaveBeenCalled()
+    expect(encryptedFields.decrypt).not.toHaveBeenCalled()
+  })
+
+  it('remove denies a read-level caller switched into the owning org', async () => {
+    credRepo.findOne = vi.fn().mockResolvedValue(locationCredential())
+    denyEffectiveWrite()
+    const c = controller()
+    const res = mockRes()
+    await c.remove(
+      {
+        principal: switchedReaderPrincipal(),
+        params: { slug: 'credslug123456789012345' },
+        audit: { log: vi.fn() },
+      } as unknown as Request,
+      res,
+      vi.fn(),
+    )
+    expect(res.statusCode).toBe(403)
+    expect(effectiveWrite).toHaveBeenCalled()
+    expect(crossOrgWrite).not.toHaveBeenCalled()
+    expect(credRepo.save).not.toHaveBeenCalled()
+  })
+
+  it('omits a credential outside the readable scope from lookup and list', async () => {
+    const outside = locationCredential()
+    outside.orgId = 99
+    outside.slug = 'outsideslug123456789012'
+    const inside = locationCredential()
+    const idsOf = (orgId: unknown): number[] | null => {
+      if (orgId == null || typeof orgId !== 'object') return null
+      const record = orgId as { value?: unknown; _value?: unknown }
+      const value = record.value ?? record._value
+      return Array.isArray(value) ? (value as number[]) : null
+    }
+    credRepo.findOne = vi.fn(async (opts: { where?: { orgId?: unknown } }) => {
+      const ids = idsOf(opts.where?.orgId)
+      if (ids == null || ids.includes(outside.orgId)) return outside
+      return null
+    })
+    credRepo.find = vi.fn(async (opts: { where?: { orgId?: unknown } }) => {
+      const ids = idsOf(opts.where?.orgId)
+      const rows = [inside, outside]
+      if (ids == null) return rows
+      return rows.filter((row) => ids.includes(row.orgId))
+    })
+
+    const c = controller()
+    const revealRes = mockRes()
+    await c.reveal(
+      {
+        principal: practiceReaderPrincipal(),
+        params: { slug: outside.slug },
+        audit: { log: vi.fn() },
+      } as unknown as Request,
+      revealRes,
+      vi.fn(),
+    )
+    expect(revealRes.statusCode).toBe(404)
+
+    const listRes = mockRes()
+    await c.list(
+      { principal: practiceReaderPrincipal(), query: {} } as unknown as Request,
+      listRes,
+      vi.fn(),
+    )
+    expect(listRes.statusCode).toBe(200)
+    const listed = listRes.body as Array<{ slug: string }>
+    expect(listed.map((row) => row.slug)).not.toContain(outside.slug)
+    expect(listed.map((row) => row.slug)).toContain(inside.slug)
   })
 
   it('list without host returns org-wide registry across vendor and location hosts', async () => {

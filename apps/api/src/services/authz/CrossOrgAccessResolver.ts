@@ -29,8 +29,10 @@ export class CrossOrgAccessResolver {
 
   /**
    * Resolves cross-org access from `principalOrgId` to `targetOrgId` (different orgs).
-   * The walk has no hop cap. A node is not expanded again once a path of equal or
-   * better rank has already reached it.
+   * The walk has no hop cap. Each org is expanded once. Paths that reach it
+   * before that expansion are merged: the more permissive level wins, and one
+   * open path clears the stakeholder flag. A path that arrives after the
+   * expansion does not reopen the org. The visited set is what stops a cycle.
    *
    * Returns a single grant: the best `accessLevel` found over any completed path, and
    * `canAccessPhi` is true when any completed path avoids a stakeholder edge.
@@ -40,8 +42,8 @@ export class CrossOrgAccessResolver {
    * BFS pruning is Pareto over `(cumulative rank, pathContainsStakeholder)`: a
    * non-stakeholder path with rank `r` dominates any path of rank `≤ r`; a stakeholder
    * path with rank `r` only dominates other stakeholder paths of rank `≤ r`.
-   * That frontier is what stops the walk. It still runs one relationship query
-   * per node and one org query per edge.
+   * The walk still runs one relationship query per expanded org and one org
+   * query per edge.
    */
   async resolveAccess(
     principalOrgId: number,
@@ -80,6 +82,8 @@ export class CrossOrgAccessResolver {
     type Frontier = { sh: number; noSh: number }
 
     const queue: QueueState[] = [{ org: principalOrgId, acc: null, pathContainsStakeholder: false }]
+    const pending = new Map<number, QueueState>()
+    const expanded = new Set<number>()
     const bestAccByOrg = new Map<number, Frontier>()
 
     let bestLevel: CrossOrgAccessLevel | null = null
@@ -88,6 +92,9 @@ export class CrossOrgAccessResolver {
 
     while (queue.length > 0) {
       const state = queue.shift()!
+      if (expanded.has(state.org)) continue
+      expanded.add(state.org)
+      pending.delete(state.org)
 
       const incident = await relRepo.find({
         where: [
@@ -131,6 +138,10 @@ export class CrossOrgAccessResolver {
           continue
         }
 
+        if (expanded.has(next)) {
+          continue
+        }
+
         const nextOrg = await orgRepo.findOne({ where: { id: next, deactivatedAt: IsNull() } })
         if (nextOrg == null) {
           continue
@@ -151,11 +162,19 @@ export class CrossOrgAccessResolver {
           front.noSh = cumRank
         }
         bestAccByOrg.set(next, front)
-        queue.push({
+        const queued = pending.get(next)
+        if (queued != null) {
+          queued.acc = queued.acc == null ? cumulative : morePermissive(queued.acc, cumulative)
+          queued.pathContainsStakeholder = queued.pathContainsStakeholder && pathHasStakeholder
+          continue
+        }
+        const nextState: QueueState = {
           org: next,
           acc: cumulative,
           pathContainsStakeholder: pathHasStakeholder,
-        })
+        }
+        pending.set(next, nextState)
+        queue.push(nextState)
       }
     }
 
