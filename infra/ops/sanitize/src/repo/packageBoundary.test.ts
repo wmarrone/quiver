@@ -102,15 +102,6 @@ export function addedRouteKeys(before: string, after: string): string[] {
  */
 const APPROVED_APPLICATION_ROUTES = new Set<string>([
   'apps/api/src/routes/attestationReviews.ts post /:slug/resolution',
-  'apps/api/src/routes/consent.ts get /',
-  'apps/api/src/routes/consent.ts get /:slug',
-  'apps/api/src/routes/consent.ts get /assignments/:assignmentSlug/items/:itemId/copy',
-  'apps/api/src/routes/consent.ts post /',
-  'apps/api/src/routes/consent.ts post /:slug/approvals',
-  'apps/api/src/routes/consent.ts post /:slug/publish',
-  'apps/api/src/routes/consent.ts post /assignments/:assignmentSlug/items/:itemId/withdrawals',
-  'apps/api/src/routes/consent.ts put /:slug',
-  'apps/api/src/routes/guest.ts get /items/:itemId/consent-copy',
   'apps/api/src/routes/guest.ts post /items/:itemId/attest',
   'apps/api/src/routes/guest.ts post /kiosk-activity',
 ])
