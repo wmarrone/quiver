@@ -46,7 +46,7 @@ A batch is at most 10 messages. Each known tool call in the batch uses one per-u
 | Environment | Allowlisted connectors                                                                                                            |
 | ----------- | --------------------------------------------------------------------------------------------------------------------------------- |
 | Test        | Grok Bot cloud agents (`https://www.cursor.com/agents/mcp/oauth/callback`) and Claude (`https://claude.ai/api/mcp/auth_callback`) |
-| Production  | None                                                                                                                              |
+| Production  | Grok Bot cloud agents (`https://www.cursor.com/agents/mcp/oauth/callback`) and Claude (`https://claude.ai/api/mcp/auth_callback`) |
 
 The Cursor callback is shared by every agent that Cursor hosts, not only Grok Bot, so its consent label is **Grok Bot (Cursor)**. The Claude callback covers claude.ai, Claude Desktop, Claude mobile, and Cowork.
 
