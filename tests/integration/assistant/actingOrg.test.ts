@@ -7,6 +7,7 @@ import {
   IWMS_LIST_RESOURCES,
   PLATFORM_ORG_TYPE_CODE,
   NONCLINICAL_SCOPE_BY_KEY,
+  ORG_NOT_MEMBER_READ_ONLY,
   ORG_TYPE_BY_KEY,
   RELATIONSHIP_CONTEXT_BY_KEY,
 } from '@quiver/types'
@@ -825,8 +826,10 @@ describeDb('integration: acting org on the assistant payload', () => {
       status: webHeld.status,
       problem: { type: webHeld.body.type },
     })
-    // A support-service non-admin may still write a covered practice. The
-    // read-only control is a network non-admin on the portfolio edge.
+    // A support-service non-admin may still write a covered practice. A
+    // network non-admin on the portfolio edge can read the practice and
+    // cannot write it: the cookie stays the generic denial, and the agent
+    // is told the record is readable but not writable.
     const reader = await connect(network.id, 'ac20read', false)
     await AppDataSource.getRepository(UserOrgMembership).update(
       { userId: reader.userId, orgId: network.id },
@@ -840,10 +843,18 @@ describeDb('integration: acting org on the assistant payload', () => {
       .post('/api/location-tags')
       .send({ name: 'Read only web', ownerPracticeSlug: practice.slug })
     expect(webDenied.status).toBe(403)
-    expect(webDenied.body.type).toBe('/problems/cross-org-denied')
-    expect(denied.body.result?.structuredContent).toMatchObject({
-      type: webDenied.body.type,
-      status: webDenied.status,
+    expect(webDenied.body).toMatchObject({
+      type: '/problems/cross-org-denied',
+      status: 403,
+      readable: true,
+      slug: practice.slug,
+    })
+    expect(denied.body.result?.structuredContent).toEqual({
+      type: ORG_NOT_MEMBER_READ_ONLY,
+      status: 403,
+      detail: ORG_NOT_MEMBER_RECORD_DETAIL,
+      slug: practice.slug,
+      readable: true,
     })
   })
 

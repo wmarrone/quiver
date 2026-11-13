@@ -7,6 +7,7 @@ import {
   DOCUMENT_STATUS_BY_KEY,
   DOCUMENT_TYPE_BY_KEY,
   generateSlug,
+  ORG_NOT_MEMBER_READ_ONLY,
   ORG_TYPE_BY_KEY,
   RELATIONSHIP_CONTEXT_BY_KEY,
 } from '@quiver/types'
@@ -16,6 +17,7 @@ import { Document } from '../../../apps/api/src/entities/Document'
 import { Location } from '../../../apps/api/src/entities/Location'
 import { createComposedRequest } from '../../../apps/api/src/mcp/composeRequest'
 import { dispatchComposed } from '../../../apps/api/src/mcp/composedGet'
+import { ORG_NOT_MEMBER_RECORD_DETAIL } from '../../../apps/api/src/mcp/mcpToolContract'
 import { createIntegrationApp } from '../helpers/createIntegrationApp'
 import {
   ASSISTANT_REDIRECT_ALLOW,
@@ -263,7 +265,13 @@ describeDb('integration: assistant IWMS documents', () => {
     })
     for (const result of [deniedUpdate.result, deniedDelete.result]) {
       expect(result?.isError).toBe(true)
-      expect(result?.structuredContent).toEqual({ type: CROSS_ORG_DENIED, status: 403 })
+      expect(result?.structuredContent).toEqual({
+        type: ORG_NOT_MEMBER_READ_ONLY,
+        status: 403,
+        detail: ORG_NOT_MEMBER_RECORD_DETAIL,
+        slug: member.slug,
+        readable: true,
+      })
     }
     const still = await reload(deniedDoc.id)
     expect(still.title).toBe('Lease')

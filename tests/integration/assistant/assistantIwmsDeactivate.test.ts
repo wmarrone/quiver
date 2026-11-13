@@ -9,6 +9,7 @@ import {
   generateSlug,
   NONCLINICAL_SCOPE_BY_KEY,
   ORG_TYPE_BY_KEY,
+  ORG_NOT_MEMBER_READ_ONLY,
   RELATIONSHIP_CONTEXT_BY_KEY,
 } from '@quiver/types'
 import { ASSISTANT_COVERAGE_FILES } from '../../../apps/api/scripts/assistantCoverageFiles'
@@ -31,6 +32,7 @@ import { VendorContract } from '../../../apps/api/src/entities/VendorContract'
 import { isAssistantBearerWriteRoute } from '../../../apps/api/src/mcp/assistantBearerWriteRoutes'
 import { createComposedRequest } from '../../../apps/api/src/mcp/composeRequest'
 import { dispatchComposed } from '../../../apps/api/src/mcp/composedGet'
+import { ORG_NOT_MEMBER_RECORD_DETAIL } from '../../../apps/api/src/mcp/mcpToolContract'
 import { deactivateTokenKey } from '../../../apps/api/src/services/assistant/assistantDeactivateToken'
 import { createIntegrationApp } from '../helpers/createIntegrationApp'
 import {
@@ -696,9 +698,19 @@ describeDb('integration: assistant IWMS deactivate', () => {
       memberTag.slug,
       memberPreview.structuredContent!.confirmToken!,
     )
+    expect(memberSession.status).toBe(403)
+    expect(memberSession.body).toMatchObject({
+      type: '/problems/cross-org-denied',
+      status: 403,
+      readable: true,
+      slug: member.slug,
+    })
     expect(memberDenied.result?.structuredContent).toEqual({
-      type: memberSession.body.type,
-      status: memberSession.status,
+      type: ORG_NOT_MEMBER_READ_ONLY,
+      status: 403,
+      detail: ORG_NOT_MEMBER_RECORD_DETAIL,
+      slug: member.slug,
+      readable: true,
     })
 
     const scoped = await connect(member.id, 'units')
