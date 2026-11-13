@@ -1127,7 +1127,8 @@ describeDb('questionnaire consent', () => {
       })
       .expect(200)
     expect(submitted.body.consentCopy).toContain('Decision: I agree')
-    await guest.get(`/guest/items/${itemId}/consent-copy`).expect(403)
+    // Packet completion clears the kiosk session, so a later copy read is unauthenticated.
+    await guest.get(`/guest/items/${itemId}/consent-copy`).expect(401)
 
     expect(await effectiveConsentChoice(AppDataSource, org.id, 2147483646, 'marketing')).toBe(
       'opted_out',
