@@ -218,31 +218,62 @@ while [ "$i" -lt "${#E_PATH[@]}" ]; do
   i=$((i + 1))
 done
 
+# Extensions that are blocked at any size (R1, R2, R3, R4, R10).
+blocked_type() {
+  case "$1" in
+    sql | dump | dmp | bak | db | sqlite | sqlite3 | mdb | accdb | ibd | frm | myd) return 0 ;;
+    nhax | hl7 | ccd | ccda | ndjson | jsonl) return 0 ;;
+    xls | xlsx | xlsm | xlsb | ods | parquet) return 0 ;;
+    zip | gz | tgz | tar | 7z | rar | xz | bz2 | zst | lz4) return 0 ;;
+    pdf) return 0 ;;
+  esac
+  return 1
+}
+
+# LAST_EXT is the final extension. ALL_EXTS holds every extension after the first dot, so
+# a.sql.v2.xml has sql, v2 and xml. OTHER_BLOCKED is 1 when any extension other than the
+# final one is a blocked type. a.sql.xml has the extensions sql and xml, so it is 1.
 split_ext() {
-  local base lower stem
+  local base lower rest e
+  local -a parts=()
+  local old_ifs=$IFS
   base=${1##*/}
   lower=${base,,}
   LAST_EXT=""
-  PREV_EXT=""
+  ALL_EXTS=" "
+  OTHER_BLOCKED=0
   if [[ "$lower" == *.* ]]; then
     LAST_EXT=${lower##*.}
-    stem=${lower%.*}
-    if [[ "$stem" == *.* ]]; then
-      PREV_EXT=${stem##*.}
-    fi
+    rest=${lower#*.}
+    IFS=.
+    read -r -a parts <<< "$rest"
+    IFS=$old_ifs
+    local n=${#parts[@]}
+    local i
+    for ((i = 0; i < n - 1; i++)); do
+      e=${parts[$i]}
+      ALL_EXTS="${ALL_EXTS}${e} "
+      if blocked_type "$e"; then
+        OTHER_BLOCKED=1
+      fi
+    done
   fi
 }
 
 has_ext() {
-  [ "$LAST_EXT" = "$1" ] || [ "$PREV_EXT" = "$1" ]
+  [ "$LAST_EXT" = "$1" ] || [[ "$ALL_EXTS" == *" $1 "* ]]
 }
 
-# An allowlist entry exempts a file only by its real, final extension. A name like
-# x.xml.zip is a zip and x.xml.sql is a sql dump, so a listed xml must not exempt either.
-# The rules below still use has_ext, which also reads the extension before the last one.
+# An allowlist entry exempts a file only when its final extension is listed and no other
+# extension is a blocked type. x.xml.zip and x.xml.sql end in a blocked type, and a.sql.xml
+# carries one before the final xml, so a listed xml exempts none of them.
+# The rules below use has_ext, which reads every extension, so such a file is still flagged.
 ext_listed() {
   local list=$1
   local e
+  if [ "$OTHER_BLOCKED" -eq 1 ]; then
+    return 1
+  fi
   for e in $list; do
     if [ "$LAST_EXT" = "$e" ]; then
       return 0

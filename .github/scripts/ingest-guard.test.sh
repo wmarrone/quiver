@@ -23,6 +23,12 @@
 # dbl-ext-xml-sql     clinic.xml.sql inside the allowlisted xml fixtures folder
 # dbl-ext-xml-sql-upper clinic.XML.SQL inside the allowlisted xml fixtures folder
 # dbl-ext-plain-sql   notes.sql inside the allowlisted xml fixtures folder
+# dbl-ext-sql-xml     a.sql.xml inside the allowlisted xml fixtures folder
+# dbl-ext-txt-sql     x.txt.sql inside the allowlisted xml fixtures folder
+# dbl-ext-sql-xml-deep a.sql.v2.xml inside the allowlisted xml fixtures folder
+# dbl-ext-last-only-mutant-sql-xml  a guard that checks only the last extension passes a.sql.xml
+# modified-over-cap   existing file modified (not added) to 5 MiB + 1 byte
+# codeowners-unowned-exact  no-owner CODEOWNERS lines are exactly codeowners-unowned.txt
 # add-then-delete     add a.sql then delete it
 # merge-add           file added only by a merge commit
 # lfs-path            path whose filter attribute is lfs
@@ -54,7 +60,7 @@
 # gl-dir-*            the gitleaks job's himsa13 `gitleaks dir` step: present, is a dir scan, --redact, --config
 # gl-sha-*            the gitleaks install step: sha256sum -c present, checked before extract and install, pin set
 #                     Each gl-*-<change> case applies that change to a copy of the workflow and must be caught.
-# Pass: dbl-ext-plain-allowed, csv-exact, template-tsv, export-ts, noah-xml, census-csv, merge-master,
+# Pass: dbl-ext-plain-allowed, modified-at-cap, csv-exact, template-tsv, export-ts, noah-xml, census-csv, merge-master,
 # delete-only, ref-xlsx, ref-pdf, ref-whole-pack.
 set -euo pipefail
 export LC_ALL=C
@@ -464,6 +470,43 @@ dbl_ext_case dbl-ext-xml-sql "$SUNO_FIX/clinic.xml.sql" fail
 dbl_ext_case dbl-ext-xml-sql-upper "$SUNO_FIX/clinic.XML.SQL" fail
 dbl_ext_case dbl-ext-plain-sql "$SUNO_FIX/notes.sql" fail
 dbl_ext_case dbl-ext-plain-allowed "$SUNO_FIX/noahKbExportMinimal.xml" pass
+dbl_ext_case dbl-ext-sql-xml "$SUNO_FIX/a.sql.xml" fail
+dbl_ext_case dbl-ext-txt-sql "$SUNO_FIX/x.txt.sql" fail
+dbl_ext_case dbl-ext-sql-xml-deep "$SUNO_FIX/a.sql.v2.xml" fail
+
+# The a.sql.xml case must go red if the guard looks only at the last extension. Build a
+# copy of the guard that skips the other-extensions check and require it to pass the file.
+mutant_dir=$(mktemp -d)
+REPOS+=("$mutant_dir")
+cp "$SCRIPT_DIR/path-match.lib.sh" "$mutant_dir/"
+sed 's/if \[ "\$OTHER_BLOCKED" -eq 1 \]; then/if false; then/' "$GUARD" >"$mutant_dir/ingest-guard.sh"
+if cmp -s "$GUARD" "$mutant_dir/ingest-guard.sh"; then
+  red dbl-ext-last-only-mutant "mutation of the guard changed nothing"
+else
+  real_guard=$GUARD
+  GUARD="$mutant_dir/ingest-guard.sh"
+  dbl_ext_case dbl-ext-last-only-mutant-sql-xml "$SUNO_FIX/a.sql.xml" pass
+  GUARD=$real_guard
+fi
+
+# QVR-108 R2 round 3. An existing file that is modified, not added, and grows past 5 MiB.
+new_repo
+write_bytes "$LAST/data/blob.txt" 1024
+cmt "$LAST" add-small
+mod_base=$(tip_of "$LAST")
+write_bytes "$LAST/data/blob.txt" 5242881
+cmt "$LAST" grow
+run_guard "$LAST" "$mod_base" "$(tip_of "$LAST")"
+want_fail modified-over-cap
+
+new_repo
+write_bytes "$LAST/data/blob.txt" 1024
+cmt "$LAST" add-small
+mod_base=$(tip_of "$LAST")
+write_bytes "$LAST/data/blob.txt" 5242880
+cmt "$LAST" grow-to-cap
+run_guard "$LAST" "$mod_base" "$(tip_of "$LAST")"
+want_pass modified-at-cap
 
 new_repo
 printf 'x\n' >"$LAST/file.sql"
@@ -930,6 +973,23 @@ while IFS= read -r line || [ -n "$line" ]; do
   CO_PAT+=("$pattern")
   CO_OWN+=("$owners")
 done <"$CODEOWNERS"
+
+# The no-owner lines must be exactly the six folders in codeowners-unowned.txt.
+unowned_have=$(
+  i=0
+  while [ "$i" -lt "${#CO_PAT[@]}" ]; do
+    if [ -z "${CO_OWN[$i]}" ]; then
+      printf '%s\n' "${CO_PAT[$i]}"
+    fi
+    i=$((i + 1))
+  done | sort
+)
+unowned_want=$(grep -v -e '^#' -e '^$' "$SCRIPT_DIR/codeowners-unowned.txt" | sort)
+if [ "$unowned_have" = "$unowned_want" ] && [ -n "$unowned_want" ]; then
+  pass codeowners-unowned-exact
+else
+  red codeowners-unowned-exact "no-owner lines are [$(printf '%s' "$unowned_have" | tr '\n' ' ')], expected [$(printf '%s' "$unowned_want" | tr '\n' ' ')]"
+fi
 
 owner_bad=0
 owner_rows=0

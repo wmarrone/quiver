@@ -126,6 +126,21 @@ describe('CODEOWNERS for the definitions package', () => {
     })
   })
 
+  it('has no-owner lines for exactly the folders in codeowners-unowned.txt', () => {
+    const have = codeowners
+      .split('\n')
+      .map((line) => line.trim())
+      .filter((line) => line.length > 0 && !line.startsWith('#'))
+      .filter((line) => line.split(/\s+/).length === 1)
+      .sort()
+    const want = readFileSync(join(scripts, 'codeowners-unowned.txt'), 'utf8')
+      .split('\n')
+      .filter((line) => line.trim().length > 0 && !line.startsWith('#'))
+      .sort()
+    expect(want).toHaveLength(6)
+    expect(have).toEqual(want)
+  })
+
   it('keeps the catch-all and leaves the tooling folders without an owner', () => {
     expect(codeownersFor('apps/api/src/app.ts')?.owners).toEqual(['@mark-arrowaud'])
     for (const folder of ['.github', '.cursor', '.vscode', '.claude', 'planning', 'tasks']) {
