@@ -1,4 +1,5 @@
 import { render, screen } from '@testing-library/react'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter } from 'react-router-dom'
 import { questionnaireSchema, type QuestionnaireAnswers } from '@quiver/types'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -54,6 +55,7 @@ const response = {
 vi.mock('@/providers/ApiClientProvider', () => ({
   useApiClient: () => ({
     consentDocuments: { copy: vi.fn(), withdraw: vi.fn() },
+    attestationReviews: { resolve: vi.fn() },
   }),
 }))
 
@@ -83,22 +85,25 @@ describe('AdminQuestionnaireResponseDetailRoute', () => {
     response.answers = { 'ear_surgery.had': false }
   })
 
-  it('responseDetailListsSubFieldPrompts', () => {
-    const { unmount } = render(
-      <MemoryRouter>
-        <AdminQuestionnaireResponseDetailRoute />
-      </MemoryRouter>,
+  function renderRoute() {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    return render(
+      <QueryClientProvider client={client}>
+        <MemoryRouter>
+          <AdminQuestionnaireResponseDetailRoute />
+        </MemoryRouter>
+      </QueryClientProvider>,
     )
+  }
+
+  it('responseDetailListsSubFieldPrompts', () => {
+    const { unmount } = renderRoute()
     expect(screen.getByText('Had surgery')).toBeInTheDocument()
     expect(screen.getByText('No')).toBeInTheDocument()
     expect(screen.queryByText('Surgery details')).not.toBeInTheDocument()
     unmount()
     response.answers = { 'ear_surgery.had': true, 'ear_surgery.details': '=1+1<script>' }
-    render(
-      <MemoryRouter>
-        <AdminQuestionnaireResponseDetailRoute />
-      </MemoryRouter>,
-    )
+    renderRoute()
     expect(screen.getByText('=1+1<script>')).toBeInTheDocument()
     expect(document.querySelector('script')).toBeNull()
     expect(screen.getByText('=1+1<script>').textContent).toBe('=1+1<script>')
