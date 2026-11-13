@@ -10,7 +10,8 @@ import {
   resolveHomeOrgForUser,
   sessionActiveOrgId,
 } from '../users/UserOrgMembershipService'
-import { resolveOpsScope } from '../operational/resolveOpsScope'
+import { readableOpsScope } from '../operational/readableOpsScope'
+import type { Principal } from '../../types/principal'
 import {
   intersectNonclinicalScopeWithOrg,
   resolveNonclinicalScopeForIdentity,
@@ -136,7 +137,15 @@ export async function buildSessionResponseForRequest(
       ? await computeNeedsOrgSelection(dataSource, effective.id, sessionActiveOrgId(req))
       : false
 
-  const opsScope = await resolveOpsScope(dataSource, effectiveHome.orgId)
+  const opsScope = await readableOpsScope(dataSource, {
+    userId: effective.id,
+    orgId: effectiveHome.orgId,
+    effectiveOrgId: effectiveHome.orgId,
+    isAdmin: effectiveHome.isAdmin,
+    homeIsAdmin: actorHome.isAdmin,
+    homeOrgType: actorHome.orgType,
+    actingAsUserId: impersonation?.actingAsUserId ?? null,
+  } as Principal)
   const operationalScopeOrgCount = opsScope?.operationalScopeOrgCount ?? 0
 
   const effectiveOrg = await dataSource.getRepository(Org).findOne({

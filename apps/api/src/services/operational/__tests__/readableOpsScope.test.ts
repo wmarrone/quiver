@@ -30,6 +30,13 @@ describe('readable ops scope', () => {
     expect(await resolveReadableOpsScopeOrgIds(db, principal)).toEqual([4])
   })
 
+  it('walks the effective org when the home org is different', async () => {
+    vi.mocked(resolveOpsScope).mockResolvedValue(null)
+    const principal = testPrincipal({ userId: 1, orgId: 10, effectiveOrgId: 40, isCrossOrg: true })
+    expect(await readableOpsScope(db, principal)).toBeNull()
+    expect(resolveOpsScope).toHaveBeenCalledWith(db, 40)
+  })
+
   it('keeps an admitted practice, drops a stakeholder path, and counts one practice home', async () => {
     vi.mocked(resolveOpsScope).mockResolvedValue({
       self: org(4),

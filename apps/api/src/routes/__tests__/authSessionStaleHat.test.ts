@@ -9,7 +9,7 @@ import { createAuthRouter } from '../auth'
 import type { CognitoIdTokenVerifier } from '../../services/cognito/tokenVerifier'
 
 vi.mock('../../services/operational/resolveOpsScope', () => ({
-  resolveOpsScope: async () => ({ operationalScopeOrgCount: 1 }),
+  resolveOpsScope: async () => null,
 }))
 
 const passThrough = (_a: express.Request, _b: express.Response, next: express.NextFunction) =>
