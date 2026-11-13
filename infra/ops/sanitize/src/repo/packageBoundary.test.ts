@@ -100,9 +100,7 @@ export function addedRouteKeys(before: string, after: string): string[] {
  * Application routes this branch may add. Anything else fails the master comparison.
  * Drop a route from this set once it is on master.
  */
-const APPROVED_APPLICATION_ROUTES = new Set<string>([
-  'apps/api/src/routes/assistantGrant.ts post /assistant-grant/scope',
-])
+const APPROVED_APPLICATION_ROUTES = new Set<string>([])
 
 export function unapprovedApplicationRoutes(added: readonly string[]): string[] {
   return added.filter((key) => !APPROVED_APPLICATION_ROUTES.has(key))
@@ -178,7 +176,7 @@ describe('package boundary (QVR-19-AC10, QVR-19-AC21, QVR-20-AC16)', () => {
       unapprovedApplicationRoutes([
         'apps/api/src/routes/assistantGrant.ts post /assistant-grant/scope',
       ]),
-    ).toEqual([])
+    ).toEqual(['apps/api/src/routes/assistantGrant.ts post /assistant-grant/scope'])
     expect(
       unapprovedApplicationRoutes(['apps/api/src/routes/extra.ts post /internal/export']),
     ).toEqual(['apps/api/src/routes/extra.ts post /internal/export'])
