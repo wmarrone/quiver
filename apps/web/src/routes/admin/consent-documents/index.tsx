@@ -7,6 +7,8 @@ import { EmptyState } from '@/components/common/EmptyState'
 import { QueryError } from '@/components/common/QueryError'
 import { FieldInput, FieldSelectTrigger, FieldTextarea } from '@/components/forms/fieldControls'
 import { PENDING_ACTION } from '@/lib/actionVerbs'
+import { canAccessFeature } from '@/lib/featureAccess'
+import { useFeatureAccessQuery } from '@/hooks/useFeatureAccess'
 import { useApiClient } from '@/providers/ApiClientProvider'
 import { Badge } from '@quiver/core-ui/components/ui/badge'
 import { Button } from '@quiver/core-ui/components/ui/button'
@@ -74,6 +76,13 @@ function consentTypeLabel(type: string): string {
   return CONSENT_TYPE_LABELS[type] ?? type
 }
 
+function draftStateLabel(state: string, publishedVersion: number | null): string {
+  if (state === 'published' && publishedVersion != null) return `Published v${publishedVersion}`
+  if (state === 'unpublished_changes') return 'Draft has unpublished changes'
+  if (state === 'ready_to_publish') return 'Approved, ready to publish'
+  return 'Draft'
+}
+
 function actionMessage(error: unknown, fallback: string): string {
   if (error instanceof ApiError) return error.detail ?? error.title
   return fallback
@@ -81,6 +90,9 @@ function actionMessage(error: unknown, fallback: string): string {
 
 export default function AdminConsentDocumentsRoute() {
   const client = useApiClient()
+  const features = useFeatureAccessQuery()
+  const canAuthor = canAccessFeature(features.data, 'consent.author')
+  const canApprove = canAccessFeature(features.data, 'consent.approve')
   const queryClient = useQueryClient()
   const [formOpen, setFormOpen] = useState(false)
   const [editingSlug, setEditingSlug] = useState<string | null>(null)
@@ -112,15 +124,17 @@ export default function AdminConsentDocumentsRoute() {
             Draft the text, have a different person approve it, then publish a version.
           </p>
         </div>
-        <Button
-          type="button"
-          onClick={() => {
-            setEditingSlug(null)
-            setFormOpen(true)
-          }}
-        >
-          Add document
-        </Button>
+        {canAuthor && (
+          <Button
+            type="button"
+            onClick={() => {
+              setEditingSlug(null)
+              setFormOpen(true)
+            }}
+          >
+            Add document
+          </Button>
+        )}
       </div>
 
       {list.isLoading && <p className="text-muted-foreground text-sm">Loading…</p>}
@@ -144,6 +158,7 @@ export default function AdminConsentDocumentsRoute() {
               <TableHead>Title</TableHead>
               <TableHead>Key</TableHead>
               <TableHead>Type</TableHead>
+              <TableHead>Status</TableHead>
               <TableHead>Scope</TableHead>
               <TableHead />
             </TableRow>
@@ -156,23 +171,26 @@ export default function AdminConsentDocumentsRoute() {
                 <TableCell>
                   <Badge variant="secondary">{consentTypeLabel(item.consentType)}</Badge>
                 </TableCell>
+                <TableCell>{draftStateLabel(item.draftState, item.publishedVersion)}</TableCell>
                 <TableCell>
                   <Badge variant="outline">
                     {item.platform ? 'Platform' : 'This organization'}
                   </Badge>
                 </TableCell>
                 <TableCell className="text-right">
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    onClick={() => {
-                      setEditingSlug(item.slug)
-                      setFormOpen(true)
-                    }}
-                  >
-                    Edit
-                  </Button>
+                  {(canAuthor || canApprove) && (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => {
+                        setEditingSlug(item.slug)
+                        setFormOpen(true)
+                      }}
+                    >
+                      {canAuthor ? 'Edit' : 'Review'}
+                    </Button>
+                  )}
                 </TableCell>
               </TableRow>
             ))}
@@ -211,6 +229,8 @@ export default function AdminConsentDocumentsRoute() {
             <ConsentDraftForm
               key={detail.data?.slug ?? 'new'}
               existing={editingSlug == null ? null : (detail.data ?? null)}
+              canAuthor={canAuthor}
+              canApprove={canApprove}
               onClose={closeForm}
               onSaved={async () => {
                 await refreshList()
@@ -226,10 +246,14 @@ export default function AdminConsentDocumentsRoute() {
 
 function ConsentDraftForm({
   existing,
+  canAuthor,
+  canApprove,
   onClose,
   onSaved,
 }: {
   existing: ConsentDraftSource | null
+  canAuthor: boolean
+  canApprove: boolean
   onClose: () => void
   onSaved: () => Promise<void>
 }) {
@@ -295,6 +319,7 @@ function ConsentDraftForm({
         className="space-y-4"
         onSubmit={(event) => {
           event.preventDefault()
+          if (!canAuthor) return
           if (editing) update.mutate()
           else create.mutate()
         }}
@@ -334,6 +359,7 @@ function ConsentDraftForm({
             <FieldLabel>Title</FieldLabel>
             <FieldInput
               value={draft.title}
+              disabled={!canAuthor}
               onChange={(event) => setDraft({ ...draft, title: event.target.value })}
             />
           </Field>
@@ -341,6 +367,7 @@ function ConsentDraftForm({
             <FieldLabel>Summary</FieldLabel>
             <FieldTextarea
               value={draft.summary}
+              disabled={!canAuthor}
               onChange={(event) => setDraft({ ...draft, summary: event.target.value })}
             />
             <FieldDescription>Shown with the question before the full text.</FieldDescription>
@@ -350,6 +377,7 @@ function ConsentDraftForm({
             <FieldTextarea
               className="min-h-40"
               value={draft.body}
+              disabled={!canAuthor}
               onChange={(event) => setDraft({ ...draft, body: event.target.value })}
             />
           </Field>
@@ -358,29 +386,31 @@ function ConsentDraftForm({
           <Button type="button" variant="outline" onClick={onClose} disabled={saving}>
             Cancel
           </Button>
-          {editing && (
-            <>
-              <Button
-                type="button"
-                variant="outline"
-                disabled={approve.isPending}
-                onClick={() => approve.mutate()}
-              >
-                {approve.isPending ? 'Approving…' : 'Approve'}
-              </Button>
-              <Button
-                type="button"
-                variant="outline"
-                disabled={publish.isPending}
-                onClick={() => publish.mutate()}
-              >
-                {publish.isPending ? 'Publishing…' : 'Publish'}
-              </Button>
-            </>
+          {editing && canApprove && (
+            <Button
+              type="button"
+              variant="outline"
+              disabled={approve.isPending}
+              onClick={() => approve.mutate()}
+            >
+              {approve.isPending ? 'Approving…' : 'Approve'}
+            </Button>
           )}
-          <Button type="submit" disabled={saving}>
-            {saving ? PENDING_ACTION.save : 'Save draft'}
-          </Button>
+          {editing && canAuthor && (
+            <Button
+              type="button"
+              variant="outline"
+              disabled={publish.isPending}
+              onClick={() => publish.mutate()}
+            >
+              {publish.isPending ? 'Publishing…' : 'Publish'}
+            </Button>
+          )}
+          {canAuthor && (
+            <Button type="submit" disabled={saving}>
+              {saving ? PENDING_ACTION.save : 'Save draft'}
+            </Button>
+          )}
         </DialogFooter>
       </form>
     </>

@@ -332,17 +332,17 @@ export function createGuestRouter(dataSource: DataSource): ReturnType<typeof Rou
         return
       }
       const assignment = detail.item.workflowAssignment
-      const response = await ensureGuestItemResponse(
-        dataSource,
-        detail.item,
-        assignment?.isTest ?? false,
-      )
+      // A completed packet stays readable. Opening it must not create a response or a served row.
+      const packetOpen = assignment != null && assignment.status !== 'completed'
+      const response = packetOpen
+        ? await ensureGuestItemResponse(dataSource, detail.item, assignment.isTest)
+        : detail.response
       try {
         consent = await presentConsent(dataSource, {
           orgId: principal.ownerOrgId,
           schema: detail.definition.schema,
           response,
-          recordServed: response.status === 'in_progress',
+          recordServed: packetOpen && response != null && response.status === 'in_progress',
         })
       } catch (error) {
         if (error instanceof ConsentRuleError) {
@@ -574,7 +574,17 @@ export function createGuestRouter(dataSource: DataSource): ReturnType<typeof Rou
     if (opened != null && !opened.gated && consentQuestions(opened.definition.schema).length > 0) {
       if (principal.kiosk) {
         const copy = await consentCopyForResponse(dataSource, result.response.id)
-        consentCopy = copy?.text
+        if (copy != null) {
+          consentCopy = copy.text
+          await recordGuestAuditEvent(dataSource, req, {
+            action: 'CONSENT_COPY_READ',
+            actorGrantId: principal.grantId,
+            ownerOrgId: principal.ownerOrgId,
+            resourceType: WORKFLOW_AUDIT_RESOURCE_TYPES.response,
+            resourceId: result.response.id,
+            details: { versionIds: copy.versionIds },
+          })
+        }
       }
     }
     res.status(200).json({
@@ -604,6 +614,14 @@ export function createGuestRouter(dataSource: DataSource): ReturnType<typeof Rou
       sendProblem(res, 404, PROBLEM_TYPES.notFound, 'No consent copy')
       return
     }
+    await recordGuestAuditEvent(dataSource, req, {
+      action: 'CONSENT_COPY_READ',
+      actorGrantId: principal.grantId,
+      ownerOrgId: principal.ownerOrgId,
+      resourceType: WORKFLOW_AUDIT_RESOURCE_TYPES.response,
+      resourceId: detail.response.id,
+      details: { versionIds: copy.versionIds },
+    })
     res.type('text/plain').set('Content-Disposition', 'attachment').send(copy.text)
   }) as RequestHandler)
 

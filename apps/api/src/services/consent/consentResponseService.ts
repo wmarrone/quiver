@@ -1,4 +1,4 @@
-import type { DataSource, EntityManager } from 'typeorm'
+import { In, type DataSource, type EntityManager } from 'typeorm'
 import type { ConsentType } from '@quiver/types'
 import { ConsentDecision } from '../../entities/ConsentDecision'
 import { ConsentDocumentVersion } from '../../entities/ConsentDocumentVersion'
@@ -263,7 +263,7 @@ export async function withdrawConsent(
     questionId: string
     actorUserId: number
   },
-): Promise<ConsentWithdrawal> {
+): Promise<{ consentDecisionId: number; versionId: number }> {
   const assignment = await dataSource.getRepository(WorkflowAssignment).findOne({
     where: { slug: input.assignmentSlug, ownerOrgId: input.ownerOrgId },
   })
@@ -286,13 +286,45 @@ export async function withdrawConsent(
     where: { consentDecisionId: decision.id },
   })
   if (existing != null) throw new ConsentRuleError(409, 'conflict', 'Consent is already withdrawn')
-  return dataSource.getRepository(ConsentWithdrawal).save(
+  const saved = await dataSource.getRepository(ConsentWithdrawal).save(
     dataSource.getRepository(ConsentWithdrawal).create({
       consentDecisionId: decision.id,
       actorUserId: input.actorUserId,
       createdAt: new Date(),
     }),
   )
+  return {
+    consentDecisionId: saved.consentDecisionId,
+    versionId: decision.consentDocumentVersionId,
+  }
+}
+
+export type ConsentDecisionState = {
+  questionId: string
+  withdrawable: boolean
+  withdrawnAt: string | null
+}
+
+export async function consentDecisionStates(
+  dataSource: DataSource,
+  responseId: number,
+): Promise<ConsentDecisionState[]> {
+  const decisions = await dataSource.getRepository(ConsentDecision).find({
+    where: { workflowResponseId: responseId },
+    order: { id: 'ASC' },
+  })
+  if (decisions.length === 0) return []
+  const withdrawals = await dataSource.getRepository(ConsentWithdrawal).find({
+    where: { consentDecisionId: In(decisions.map((row) => row.id)) },
+  })
+  const withdrawnAt = new Map(
+    withdrawals.map((row) => [row.consentDecisionId, row.createdAt.toISOString()]),
+  )
+  return decisions.map((row) => ({
+    questionId: row.questionId,
+    withdrawable: row.withdrawable,
+    withdrawnAt: withdrawnAt.get(row.id) ?? null,
+  }))
 }
 
 export async function responseHasConsentEvidence(

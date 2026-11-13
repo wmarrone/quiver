@@ -19,13 +19,26 @@ import {
   CONSENT_PURGE_DB_USER,
   consentPurgeTestAllowed,
 } from '../../../apps/api/src/services/consent/consentPurgeUser'
+import { AuditLog } from '../../../apps/api/src/entities/AuditLog'
+import { CdrIngestionRun } from '../../../apps/api/src/entities/CdrIngestionRun'
+import { CdrPatient } from '../../../apps/api/src/entities/CdrPatient'
+import { CdrSourceCapture } from '../../../apps/api/src/entities/CdrSourceCapture'
 import { ConsentDecision } from '../../../apps/api/src/entities/ConsentDecision'
 import { ConsentDocumentVersion } from '../../../apps/api/src/entities/ConsentDocumentVersion'
 import { ConsentServed } from '../../../apps/api/src/entities/ConsentServed'
+import { WorkflowAccessGrant } from '../../../apps/api/src/entities/WorkflowAccessGrant'
 import { WorkflowAssignment } from '../../../apps/api/src/entities/WorkflowAssignment'
+import { WorkflowAssignmentItem } from '../../../apps/api/src/entities/WorkflowAssignmentItem'
 import { WorkflowResponse } from '../../../apps/api/src/entities/WorkflowResponse'
 import { ConsentDocuments1745645100134 } from '../../../apps/api/src/migrations/1745645100134-ConsentDocuments'
-import { writeConsentDecisions } from '../../../apps/api/src/services/consent/consentResponseService'
+import {
+  effectiveConsentChoice,
+  writeConsentDecisions,
+} from '../../../apps/api/src/services/consent/consentResponseService'
+import {
+  addAssignmentItem,
+  removeAssignmentItem,
+} from '../../../apps/api/src/services/workflows/workflowAssignmentService'
 import { submitGuestItem } from '../../../apps/api/src/services/guest/guestPacketService'
 import { Org } from '../../../apps/api/src/entities/Org'
 import { OrgFeatureGrant } from '../../../apps/api/src/entities/OrgFeatureGrant'
@@ -455,7 +468,7 @@ describeDb('questionnaire consent', () => {
     expect(reused.status).toBe(409)
   })
 
-  it('refuses a non-operator on a platform document and a caller without the grant', async () => {
+  it('refuses a non-operator on a platform document', async () => {
     const key = `acl_${generateSlug().slice(0, 8)}`
     const doc = await publishConsent(key, 'informational')
     const grantRepo = AppDataSource.getRepository(OrgFeatureGrant)
@@ -821,5 +834,438 @@ describeDb('questionnaire consent', () => {
       )
       .send({ questionId: 'choice' })
     expect(required.status).toBe(409)
+  })
+
+  it('writes no response and no served row when a completed packet is opened', async () => {
+    const key = `done_${generateSlug().slice(0, 8)}`
+    const doc = await publishConsent(key, 'informational')
+    const slug = generateSlug()
+    const draft = await agent
+      .post('/api/questionnaires')
+      .send({ slug, title: 'Closed', schema: consentSchema(key, true) })
+      .expect(201)
+    await agent
+      .post(`/api/questionnaires/${slug}/publish`)
+      .send({ version: draft.body.version })
+      .expect(200)
+
+    const unopened = await agent
+      .post('/api/questionnaires/test-assignment')
+      .send({ definitionSlug: slug })
+      .expect(201)
+    const guest = request.agent(makeTestApp(() => undefined))
+    await guest
+      .post('/guest/claim')
+      .set('X-Forwarded-For', nextClaimForwardedFor())
+      .send({ token: unopened.body.grantToken })
+      .expect(200)
+    const packet = await guest.get('/guest/packet').expect(200)
+    const itemId = packet.body.items[0].id as number
+    const assignment = await AppDataSource.getRepository(WorkflowAssignment).findOneByOrFail({
+      slug: packet.body.assignmentSlug as string,
+    })
+    assignment.status = 'completed'
+    assignment.completedAt = new Date()
+    await AppDataSource.getRepository(WorkflowAssignment).save(assignment)
+
+    const reread = await guest.get(`/guest/items/${itemId}`).expect(200)
+    expect(reread.body.consent.choice.title).toBe('Notice')
+    expect(
+      await AppDataSource.getRepository(WorkflowResponse).count({
+        where: { workflowAssignmentItemId: itemId },
+      }),
+    ).toBe(0)
+    const item = await AppDataSource.getRepository(WorkflowAssignmentItem).findOneByOrFail({
+      id: itemId,
+    })
+    expect(item.status).toBe('pending')
+
+    const started = await agent
+      .post('/api/questionnaires/test-assignment')
+      .send({ definitionSlug: slug })
+      .expect(201)
+    const guest2 = request.agent(makeTestApp(() => undefined))
+    await guest2
+      .post('/guest/claim')
+      .set('X-Forwarded-For', nextClaimForwardedFor())
+      .send({ token: started.body.grantToken })
+      .expect(200)
+    const packet2 = await guest2.get('/guest/packet').expect(200)
+    const openItemId = packet2.body.items[0].id as number
+    await guest2.get(`/guest/items/${openItemId}`).expect(200)
+    const openResponse = await AppDataSource.getRepository(WorkflowResponse).findOneByOrFail({
+      workflowAssignmentItemId: openItemId,
+    })
+    const servedBefore = await AppDataSource.getRepository(ConsentServed).count({
+      where: { workflowResponseId: openResponse.id },
+    })
+    const openAssignment = await AppDataSource.getRepository(WorkflowAssignment).findOneByOrFail({
+      slug: packet2.body.assignmentSlug as string,
+    })
+    openAssignment.status = 'completed'
+    openAssignment.completedAt = new Date()
+    await AppDataSource.getRepository(WorkflowAssignment).save(openAssignment)
+    current = operatorPrincipal(author.id, org.id, org.slug)
+    await agent
+      .put(`/api/consent-documents/${doc.slug}`)
+      .send({ title: 'Notice', summary: 'Short', body: 'After close', scope: 'platform' })
+      .expect(200)
+    current = operatorPrincipal(approver.id, org.id, org.slug)
+    await agent
+      .post(`/api/consent-documents/${doc.slug}/approvals`)
+      .send({ scope: 'platform' })
+      .expect(201)
+    current = operatorPrincipal(author.id, org.id, org.slug)
+    await agent
+      .post(`/api/consent-documents/${doc.slug}/publish`)
+      .send({ scope: 'platform' })
+      .expect(201)
+
+    await guest2.get(`/guest/items/${openItemId}`).expect(200)
+    expect(
+      await AppDataSource.getRepository(ConsentServed).count({
+        where: { workflowResponseId: openResponse.id },
+      }),
+    ).toBe(servedBefore)
+    expect(
+      await AppDataSource.getRepository(WorkflowResponse).count({
+        where: { workflowAssignmentItemId: openItemId },
+      }),
+    ).toBe(1)
+  })
+
+  it('audits a staff copy and an optional withdrawal, and keeps the response', async () => {
+    const key = `copy_${generateSlug().slice(0, 8)}`
+    const doc = await publishConsent(key, 'marketing')
+    const listed = await agent.get('/api/consent-documents').expect(200)
+    const published = (
+      listed.body.items as { documentKey: string; draftState: string; publishedVersion: number }[]
+    ).find((item) => item.documentKey === key)
+    expect(published).toMatchObject({ draftState: 'published', publishedVersion: 1 })
+
+    const slug = generateSlug()
+    const draft = await agent
+      .post('/api/questionnaires')
+      .send({ slug, title: 'Copy', schema: consentSchema(key, false) })
+      .expect(201)
+    await agent
+      .post(`/api/questionnaires/${slug}/publish`)
+      .send({ version: draft.body.version })
+      .expect(200)
+    const created = await agent
+      .post('/api/questionnaires/test-assignment')
+      .send({ definitionSlug: slug })
+      .expect(201)
+    const guest = request.agent(makeTestApp(() => undefined))
+    await guest
+      .post('/guest/claim')
+      .set('X-Forwarded-For', nextClaimForwardedFor())
+      .send({ token: created.body.grantToken })
+      .expect(200)
+    const packet = await guest.get('/guest/packet').expect(200)
+    const itemId = packet.body.items[0].id as number
+    const opened = await guest.get(`/guest/items/${itemId}`).expect(200)
+    const seen = {
+      choice: {
+        version: opened.body.consent.choice.versionNumber,
+        contentHash: opened.body.consent.choice.contentHash,
+      },
+    }
+    await guest
+      .post(`/guest/items/${itemId}/submit`)
+      .send({ answers: { choice: 'agree' }, consentSeen: seen })
+      .expect(200)
+    const guestCopy = await guest.get(`/guest/items/${itemId}/consent-copy`).expect(200)
+    expect(guestCopy.text).toContain('Decision: I agree')
+    const itemResponse = await AppDataSource.getRepository(WorkflowResponse).findOneByOrFail({
+      workflowAssignmentItemId: itemId,
+    })
+    const decision = await AppDataSource.getRepository(ConsentDecision).findOneByOrFail({
+      workflowResponseId: itemResponse.id,
+      questionId: 'choice',
+    })
+    const guestAudit = await AppDataSource.getRepository(AuditLog).findOne({
+      where: { action: 'CONSENT_COPY_READ', resourceId: decision.workflowResponseId },
+      order: { id: 'DESC' },
+    })
+    expect(guestAudit?.details).toMatchObject({
+      versionIds: [decision.consentDocumentVersionId],
+    })
+    expect(JSON.stringify(guestAudit?.details)).not.toContain('Full text')
+
+    const outside = await agent
+      .post('/api/questionnaires/test-assignment')
+      .send({ definitionSlug: slug })
+      .expect(201)
+    const outsideAssignment = await AppDataSource.getRepository(WorkflowAssignment).findOneByOrFail(
+      { slug: outside.body.assignmentSlug as string },
+    )
+    const outsideItem = await AppDataSource.getRepository(WorkflowAssignmentItem).findOneByOrFail({
+      workflowAssignmentId: outsideAssignment.id,
+    })
+    await guest.get(`/guest/items/${outsideItem.id}/consent-copy`).expect(404)
+
+    const staffCopy = await agent
+      .get(`/api/consent-records/assignments/${created.body.assignmentSlug}/items/${itemId}/copy`)
+      .expect(200)
+    expect(staffCopy.text).toContain('Decision: I agree')
+    const withdrawn = await agent
+      .post(
+        `/api/consent-records/assignments/${created.body.assignmentSlug}/items/${itemId}/withdrawals`,
+      )
+      .send({ questionId: 'choice' })
+      .expect(201)
+    expect(withdrawn.body.recorded).toBe(true)
+    const withdrawAudit = await AppDataSource.getRepository(AuditLog).findOne({
+      where: { action: 'CONSENT_WITHDRAWN', resourceId: decision.id },
+      order: { id: 'DESC' },
+    })
+    expect(withdrawAudit?.details).toMatchObject({
+      decisionId: decision.id,
+      versionId: decision.consentDocumentVersionId,
+    })
+    expect(withdrawAudit?.details).not.toHaveProperty('decision')
+
+    await expect(
+      AppDataSource.query('DELETE FROM workflow_response WHERE id = ?', [
+        decision.workflowResponseId,
+      ]),
+    ).rejects.toThrow()
+    const assignment = await AppDataSource.getRepository(WorkflowAssignment).findOneByOrFail({
+      slug: created.body.assignmentSlug as string,
+    })
+    assignment.status = 'draft'
+    await AppDataSource.getRepository(WorkflowAssignment).save(assignment)
+    await expect(removeAssignmentItem(AppDataSource, assignment, itemId)).rejects.toThrow(
+      /submitted response/,
+    )
+
+    const mismatched = await agent.post('/api/consent-documents').send({
+      documentKey: key,
+      consentType: 'photo_video',
+      title: 'Notice',
+      summary: 'Short',
+      body: 'Full text',
+    })
+    expect(mismatched.status).toBe(409)
+
+    current = operatorPrincipal(author.id, org.id, org.slug)
+    await agent
+      .put(`/api/consent-documents/${doc.slug}`)
+      .send({ title: 'Notice', summary: 'Short', body: 'Changed', scope: 'platform' })
+      .expect(200)
+    const changed = await agent.get('/api/consent-documents').expect(200)
+    expect(
+      (changed.body.items as { documentKey: string; draftState: string }[]).find(
+        (item) => item.documentKey === key,
+      )?.draftState,
+    ).toBe('unpublished_changes')
+    current = operatorPrincipal(approver.id, org.id, org.slug)
+    await agent
+      .post(`/api/consent-documents/${doc.slug}/approvals`)
+      .send({ scope: 'platform' })
+      .expect(201)
+    const ready = await agent.get('/api/consent-documents').expect(200)
+    expect(
+      (ready.body.items as { documentKey: string; draftState: string }[]).find(
+        (item) => item.documentKey === key,
+      )?.draftState,
+    ).toBe('ready_to_publish')
+    current = operatorPrincipal(author.id, org.id, org.slug)
+    const [first, second] = await Promise.all([
+      agent.post(`/api/consent-documents/${doc.slug}/publish`).send({ scope: 'platform' }),
+      agent.post(`/api/consent-documents/${doc.slug}/publish`).send({ scope: 'platform' }),
+    ])
+    expect([first.status, second.status].sort()).toEqual([201, 409])
+  })
+
+  it('refuses a kiosk download, a closed grant, and a test marketing agree', async () => {
+    const key = `kiosk_${generateSlug().slice(0, 8)}`
+    await publishConsent(key, 'marketing')
+    const slug = generateSlug()
+    const draft = await agent
+      .post('/api/questionnaires')
+      .send({ slug, title: 'Kiosk', schema: consentSchema(key, false) })
+      .expect(201)
+    await agent
+      .post(`/api/questionnaires/${slug}/publish`)
+      .send({ version: draft.body.version })
+      .expect(200)
+    const created = await agent
+      .post('/api/questionnaires/test-assignment')
+      .send({ definitionSlug: slug })
+      .expect(201)
+    const assignment = await AppDataSource.getRepository(WorkflowAssignment).findOneByOrFail({
+      slug: created.body.assignmentSlug as string,
+    })
+    const grant = await AppDataSource.getRepository(WorkflowAccessGrant).findOneByOrFail({
+      workflowAssignmentId: assignment.id,
+    })
+    grant.grantType = 'kiosk'
+    await AppDataSource.getRepository(WorkflowAccessGrant).save(grant)
+    const guest = request.agent(makeTestApp(() => undefined))
+    await guest
+      .post('/guest/claim')
+      .set('X-Forwarded-For', nextClaimForwardedFor())
+      .send({ token: created.body.grantToken })
+      .expect(200)
+    const packet = await guest.get('/guest/packet').expect(200)
+    const itemId = packet.body.items[0].id as number
+    const opened = await guest.get(`/guest/items/${itemId}`).expect(200)
+    const submitted = await guest
+      .post(`/guest/items/${itemId}/submit`)
+      .send({
+        answers: { choice: 'agree' },
+        consentSeen: {
+          choice: {
+            version: opened.body.consent.choice.versionNumber,
+            contentHash: opened.body.consent.choice.contentHash,
+          },
+        },
+      })
+      .expect(200)
+    expect(submitted.body.consentCopy).toContain('Decision: I agree')
+    await guest.get(`/guest/items/${itemId}/consent-copy`).expect(403)
+
+    expect(await effectiveConsentChoice(AppDataSource, org.id, 2147483646, 'marketing')).toBe(
+      'opted_out',
+    )
+    const run = await AppDataSource.getRepository(CdrIngestionRun).save(
+      Object.assign(new CdrIngestionRun(), {
+        orgId: org.id,
+        slug: generateSlug(),
+        importMechanism: 2,
+        sourceRef: 'consent',
+        startedAt: new Date('2026-11-01T00:00:00.000Z'),
+        status: 'succeeded',
+      }),
+    )
+    const capture = await AppDataSource.getRepository(CdrSourceCapture).save(
+      Object.assign(new CdrSourceCapture(), {
+        orgId: org.id,
+        slug: generateSlug(),
+        firstRunId: run.id,
+        lastRunId: run.id,
+        ehrSystem: 1,
+        ehrRecordKind: 'patient',
+        ehrRecordId: generateSlug(),
+        payloadHash: 'c'.repeat(64),
+        hashVersion: 1,
+        rawPayload: {},
+        firstSeenAt: new Date('2026-11-01T00:00:00.000Z'),
+        lastSeenAt: new Date('2026-11-01T00:00:00.000Z'),
+      }),
+    )
+    const patient = await AppDataSource.getRepository(CdrPatient).save(
+      Object.assign(new CdrPatient(), {
+        orgId: org.id,
+        sourceCaptureId: capture.id,
+        givenName: 'Ada',
+        familyName: 'Consent',
+        deactivatedAt: null,
+      }),
+    )
+    const response = await AppDataSource.getRepository(WorkflowResponse).findOneByOrFail({
+      workflowAssignmentItemId: itemId,
+    })
+    assignment.subjectPatientId = patient.id
+    await AppDataSource.getRepository(WorkflowAssignment).save(assignment)
+    expect(await effectiveConsentChoice(AppDataSource, org.id, patient.id, 'marketing')).toBe(
+      'opted_out',
+    )
+    response.isTest = false
+    await AppDataSource.getRepository(WorkflowResponse).save(response)
+    expect(await effectiveConsentChoice(AppDataSource, org.id, patient.id, 'marketing')).toBe(
+      'opted_in',
+    )
+    await agent
+      .post(
+        `/api/consent-records/assignments/${created.body.assignmentSlug}/items/${itemId}/withdrawals`,
+      )
+      .send({ questionId: 'choice' })
+      .expect(201)
+    expect(await effectiveConsentChoice(AppDataSource, org.id, patient.id, 'marketing')).toBe(
+      'opted_out',
+    )
+
+    const declinedAssignment = await agent
+      .post('/api/questionnaires/test-assignment')
+      .send({ definitionSlug: slug })
+      .expect(201)
+    const declinedGuest = request.agent(makeTestApp(() => undefined))
+    await declinedGuest
+      .post('/guest/claim')
+      .set('X-Forwarded-For', nextClaimForwardedFor())
+      .send({ token: declinedAssignment.body.grantToken })
+      .expect(200)
+    const declinedPacket = await declinedGuest.get('/guest/packet').expect(200)
+    const declinedItemId = declinedPacket.body.items[0].id as number
+    const declinedOpen = await declinedGuest.get(`/guest/items/${declinedItemId}`).expect(200)
+    await declinedGuest
+      .post(`/guest/items/${declinedItemId}/submit`)
+      .send({
+        answers: { choice: 'decline' },
+        consentSeen: {
+          choice: {
+            version: declinedOpen.body.consent.choice.versionNumber,
+            contentHash: declinedOpen.body.consent.choice.contentHash,
+          },
+        },
+      })
+      .expect(200)
+    const declinedPatient = await AppDataSource.getRepository(CdrPatient).save(
+      Object.assign(new CdrPatient(), {
+        orgId: org.id,
+        sourceCaptureId: capture.id,
+        givenName: 'Bea',
+        familyName: 'Consent',
+        deactivatedAt: null,
+      }),
+    )
+    const declinedResponse = await AppDataSource.getRepository(WorkflowResponse).findOneByOrFail({
+      workflowAssignmentItemId: declinedItemId,
+    })
+    declinedResponse.isTest = false
+    await AppDataSource.getRepository(WorkflowResponse).save(declinedResponse)
+    const declinedRow = await AppDataSource.getRepository(WorkflowAssignment).findOneByOrFail({
+      slug: declinedAssignment.body.assignmentSlug as string,
+    })
+    declinedRow.subjectPatientId = declinedPatient.id
+    await AppDataSource.getRepository(WorkflowAssignment).save(declinedRow)
+    expect(
+      await effectiveConsentChoice(AppDataSource, org.id, declinedPatient.id, 'marketing'),
+    ).toBe('opted_out')
+
+    const feature = await AppDataSource.getRepository(OrgFeatureGrant).findOneByOrFail({
+      orgId: org.id,
+      roleKey: 'platform_admin',
+      featureKey: 'intake.consent',
+    })
+    feature.enabled = false
+    await AppDataSource.getRepository(OrgFeatureGrant).save(feature)
+    try {
+      assignment.status = 'draft'
+      await AppDataSource.getRepository(WorkflowAssignment).save(assignment)
+      await expect(
+        addAssignmentItem(AppDataSource, assignment, { definitionSlug: slug }),
+      ).rejects.toThrow(/not enabled/)
+      const blocked = await agent
+        .post('/api/questionnaires/test-assignment')
+        .send({ definitionSlug: slug })
+        .expect(201)
+      const blockedGuest = request.agent(makeTestApp(() => undefined))
+      await blockedGuest
+        .post('/guest/claim')
+        .set('X-Forwarded-For', nextClaimForwardedFor())
+        .send({ token: blocked.body.grantToken })
+        .expect(200)
+      const blockedPacket = await blockedGuest.get('/guest/packet').expect(200)
+      const blockedItem = await blockedGuest.get(`/guest/items/${blockedPacket.body.items[0].id}`)
+      expect(blockedItem.status).toBe(403)
+      expect(JSON.stringify(blockedItem.body)).not.toContain('Full text')
+    } finally {
+      feature.enabled = true
+      await AppDataSource.getRepository(OrgFeatureGrant).save(feature)
+    }
   })
 })

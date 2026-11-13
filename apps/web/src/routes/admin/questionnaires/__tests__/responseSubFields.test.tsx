@@ -57,6 +57,10 @@ vi.mock('@/providers/ApiClientProvider', () => ({
   }),
 }))
 
+vi.mock('@/hooks/useFeatureAccess', () => ({
+  useFeatureAccessQuery: () => ({ data: { features: [] as string[] } }),
+}))
+
 vi.mock('@/hooks/useQuestionnaires', () => ({
   useQuestionnaireResponse: () => ({ data: response, isLoading: false, error: null }),
   useQuestionnaireDetail: () => ({ data: { title: 'Intake', schema } }),

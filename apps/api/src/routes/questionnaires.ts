@@ -27,7 +27,7 @@ import { IsNull } from 'typeorm'
 import { questionnaireSchema } from '@quiver/types'
 import { buildGuestMagicLinkUrl } from '../config/env'
 import { Org } from '../entities/Org'
-import { presentConsent } from '../services/consent/consentResponseService'
+import { consentDecisionStates, presentConsent } from '../services/consent/consentResponseService'
 import { consentQuestions } from '../services/consent/consentDocumentService'
 import { ConsentRuleError } from '../services/consent/consentText'
 import { resolveOwnerOrgId } from '../services/workflows/workflowAssignmentService'
@@ -285,6 +285,7 @@ export function createQuestionnairesController(dataSource: DataSource) {
       updatedAt: row.updatedAt.toISOString(),
       assignmentSlug: row.workflowAssignmentItem.workflowAssignment?.slug ?? null,
       itemId: row.workflowAssignmentItem.id,
+      consentDecisions: await consentDecisionStates(dataSource, row.id),
     })
   }
 

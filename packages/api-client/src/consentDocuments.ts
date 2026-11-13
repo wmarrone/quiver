@@ -7,6 +7,8 @@ export type ConsentDocumentSummary = {
   platform: boolean
   title: string
   summary: string
+  publishedVersion: number | null
+  draftState: 'draft' | 'unpublished_changes' | 'ready_to_publish' | 'published'
 }
 
 export type ConsentDocumentDetail = ConsentDocumentSummary & { body: string }

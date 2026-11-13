@@ -65,6 +65,11 @@ export type QuestionnaireResponseDetail = QuestionnaireResponseSummary & {
   scoringProvenance: ScoringProvenance[] | null
   assignmentSlug?: string | null
   itemId?: number
+  consentDecisions?: Array<{
+    questionId: string
+    withdrawable: boolean
+    withdrawnAt: string | null
+  }>
 }
 
 export type QuestionnaireResponsesListResponse = {

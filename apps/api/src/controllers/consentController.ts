@@ -6,7 +6,7 @@ import {
   approveConsentDraft,
   createConsentDocument,
   getConsentDocument,
-  listConsentDocuments,
+  consentDocumentSummaries,
   publishConsentDraft,
   updateConsentDraft,
 } from '../services/consent/consentDocumentService'
@@ -49,21 +49,12 @@ export function createConsentController(dataSource: DataSource) {
   async function list(req: Request, res: Response): Promise<void> {
     const principal = requirePrincipal(req)
     try {
-      const rows = await listConsentDocuments(
+      const items = await consentDocumentSummaries(
         dataSource,
         resolveOwnerOrgId(principal),
         isOperator(principal),
       )
-      res.json({
-        items: rows.map((row) => ({
-          slug: row.slug,
-          documentKey: row.documentKey,
-          consentType: row.consentType,
-          platform: row.orgId == null,
-          title: row.draftTitle,
-          summary: row.draftSummary,
-        })),
-      })
+      res.json({ items })
     } catch (error) {
       fail(res, error)
     }
@@ -252,7 +243,7 @@ export function createConsentController(dataSource: DataSource) {
         action: 'CONSENT_WITHDRAWN',
         resourceType: 'consent_decision',
         resourceId: row.consentDecisionId,
-        details: { decisionId: row.consentDecisionId },
+        details: { decisionId: row.consentDecisionId, versionId: row.versionId },
       })
       res.status(201).json({ recorded: true })
     } catch (error) {

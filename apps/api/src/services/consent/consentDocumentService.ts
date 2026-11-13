@@ -1,5 +1,4 @@
-import { QueryFailedError, type DataSource, type EntityManager } from 'typeorm'
-import { IsNull } from 'typeorm'
+import { In, IsNull, QueryFailedError, type DataSource, type EntityManager } from 'typeorm'
 import {
   generateSlug,
   isConsentAcknowledgmentType,
@@ -129,6 +128,77 @@ export async function listConsentDocuments(
     order: { documentKey: 'ASC' },
   })
   return [...orgRows, ...platform]
+}
+
+export type ConsentDraftState = 'draft' | 'unpublished_changes' | 'ready_to_publish' | 'published'
+
+export function consentDraftState(input: {
+  draftHash: string
+  latest: { versionNumber: number; contentHash: string } | null
+  approvals: readonly { id: number; contentHash: string }[]
+  usedApprovalIds: ReadonlySet<number>
+}): ConsentDraftState {
+  const ready = input.approvals.some(
+    (approval) =>
+      approval.contentHash === input.draftHash && !input.usedApprovalIds.has(approval.id),
+  )
+  if (input.latest == null) return ready ? 'ready_to_publish' : 'draft'
+  if (input.latest.contentHash === input.draftHash) return 'published'
+  return ready ? 'ready_to_publish' : 'unpublished_changes'
+}
+
+export async function consentDocumentSummaries(
+  dataSource: DataSource,
+  orgId: number,
+  includePlatform: boolean,
+): Promise<
+  Array<{
+    slug: string
+    documentKey: string
+    consentType: string
+    platform: boolean
+    title: string
+    summary: string
+    publishedVersion: number | null
+    draftState: ConsentDraftState
+  }>
+> {
+  const rows = await listConsentDocuments(dataSource, orgId, includePlatform)
+  if (rows.length === 0) return []
+  const ids = rows.map((row) => row.id)
+  const versions = await dataSource.getRepository(ConsentDocumentVersion).find({
+    where: { consentDocumentId: In(ids) },
+  })
+  const approvals = await dataSource.getRepository(ConsentApproval).find({
+    where: { consentDocumentId: In(ids) },
+  })
+  return rows.map((row) => {
+    const mine = versions.filter((version) => version.consentDocumentId === row.id)
+    const latest = mine.reduce<(typeof mine)[number] | null>(
+      (best, version) =>
+        best == null || version.versionNumber > best.versionNumber ? version : best,
+      null,
+    )
+    const stored = storedConsentText(row.draftTitle, row.draftSummary, row.draftBody)
+    return {
+      slug: row.slug,
+      documentKey: row.documentKey,
+      consentType: row.consentType,
+      platform: row.orgId == null,
+      title: row.draftTitle,
+      summary: row.draftSummary,
+      publishedVersion: latest?.versionNumber ?? null,
+      draftState: consentDraftState({
+        draftHash: stored.contentHash,
+        latest:
+          latest == null
+            ? null
+            : { versionNumber: latest.versionNumber, contentHash: latest.contentHash },
+        approvals: approvals.filter((approval) => approval.consentDocumentId === row.id),
+        usedApprovalIds: new Set(mine.map((version) => version.approvalId)),
+      }),
+    }
+  })
 }
 
 export async function getConsentDocument(
