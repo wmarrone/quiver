@@ -7,6 +7,8 @@ export const LIST_DEFINITIONS_DESCRIPTION =
 
 export const LIST_DEFINITIONS_UNREADABLE = DEFINITIONS_CATALOG_UNREADABLE
 
+export const LIST_DEFINITIONS_REJECTED = 'list_definitions accepts only kind, surface, and query'
+
 /**
  * Wraps `GET /api/definitions` and never sends `X-Org-Context`.
  * The catalog is the same for every organization.
@@ -14,7 +16,7 @@ export const LIST_DEFINITIONS_UNREADABLE = DEFINITIONS_CATALOG_UNREADABLE
 export async function executeListDefinitions(options: McpToolContext): Promise<McpToolOutcome> {
   const parsed = listDefinitionsInputSchema.safeParse(options.input ?? {})
   if (!parsed.success) {
-    return { kind: 'invalid', detail: 'list_definitions accepts only kind, surface, and query' }
+    return { kind: 'invalid', detail: LIST_DEFINITIONS_REJECTED }
   }
   const catalog = await readDefinitionsCatalog(options)
   if (catalog.kind !== 'catalog') return catalog

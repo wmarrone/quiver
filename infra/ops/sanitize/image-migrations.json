@@ -1,8 +1,11 @@
 {
-  "head": "1745645100129",
+  "head": "1745645100133",
   "names": [
     "AddOrgScopedSecretCiphertext1745645100073",
+    "AssistantDeactivateToken1745645100132",
+    "AssistantGrantScopeLevel1745645100130",
     "AssistantOauthGrant1745645100116",
+    "AssistantWriteIdempotency1745645100131",
     "AuthDomainEmailOtpAndOtpAttempt1745644800008",
     "AuthDomainOrgMembership1745644800010",
     "BootstrapArrowAudiology1745644800001",
@@ -129,6 +132,7 @@
     "ScheduledWorkActingAs1745645100120",
     "ScheduledWorkItem1745645100099",
     "ScheduledWorkItemResultCounts1745645100100",
+    "SoftDeleteEdgesOfDeactivatedOrgs1745645100133",
     "UserEmailNullableProvisioningStatus1745645100050",
     "UserIsProvider1745644800003",
     "UserOperatingUnitGrant1745645100067",

@@ -1,4 +1,4 @@
-map_version: 9
+map_version: 10
 contact_scrub:
   - table: location
     column: email
@@ -1325,6 +1325,13 @@ entries:
     identifies: staff_user
     notes: "Covered by the table-level delete_rows entry. Increment-002 deletes the
       row and does not null this column."
+  - table: assistant_oauth_grant
+    column: scope_level
+    action: delete_rows
+    semantic_role: session_or_token
+    identifies: staff_user
+    notes: "Covered by the table-level delete_rows entry. Increment-002 deletes the
+      row and does not null this column."
   - table: assistant_oauth_transaction
     class: delete_rows
     action: delete_rows
@@ -1461,6 +1468,148 @@ entries:
     notes: "Covered by the table-level delete_rows entry. Increment-002 deletes the
       row and does not null this column."
   - table: assistant_oauth_transaction
+    column: user_id
+    action: delete_rows
+    semantic_role: session_or_token
+    identifies: staff_user
+    notes: "Covered by the table-level delete_rows entry. Increment-002 deletes the
+      row and does not null this column."
+  - table: assistant_oauth_transaction
+    column: connector_requested_write
+    action: delete_rows
+    semantic_role: session_or_token
+    identifies: staff_user
+    notes: "Covered by the table-level delete_rows entry. Increment-002 deletes the
+      row and does not null this column."
+  - table: assistant_oauth_transaction
+    column: token_has_write
+    action: delete_rows
+    semantic_role: session_or_token
+    identifies: staff_user
+    notes: "Covered by the table-level delete_rows entry. Increment-002 deletes the
+      row and does not null this column."
+  - table: assistant_deactivate_token
+    class: delete_rows
+    action: delete_rows
+    semantic_role: session_or_token
+    identifies: staff_user
+    notes: "A deactivation confirmation is bound to a user, a grant, and a record
+      slug. Delete every row. Column entries repeat delete_rows so coverage
+      still names each physical column."
+  - table: assistant_deactivate_token
+    column: claimed_at
+    action: delete_rows
+    semantic_role: session_or_token
+    identifies: staff_user
+    notes: "Covered by the table-level delete_rows entry. Increment-002 deletes the
+      row and does not null this column."
+  - table: assistant_deactivate_token
+    column: created_at
+    action: delete_rows
+    semantic_role: session_or_token
+    identifies: staff_user
+    notes: "Covered by the table-level delete_rows entry. Increment-002 deletes the
+      row and does not null this column."
+  - table: assistant_deactivate_token
+    column: expires_at
+    action: delete_rows
+    semantic_role: session_or_token
+    identifies: staff_user
+    notes: "Covered by the table-level delete_rows entry. Increment-002 deletes the
+      row and does not null this column."
+  - table: assistant_deactivate_token
+    column: grant_id
+    action: delete_rows
+    semantic_role: session_or_token
+    identifies: staff_user
+    notes: "Covered by the table-level delete_rows entry. Increment-002 deletes the
+      row and does not null this column."
+  - table: assistant_deactivate_token
+    column: record_updated_at
+    action: delete_rows
+    semantic_role: session_or_token
+    identifies: staff_user
+    notes: "Covered by the table-level delete_rows entry. Increment-002 deletes the
+      row and does not null this column."
+  - table: assistant_deactivate_token
+    column: resource
+    action: delete_rows
+    semantic_role: session_or_token
+    identifies: staff_user
+    notes: "Covered by the table-level delete_rows entry. Increment-002 deletes the
+      row and does not null this column."
+  - table: assistant_deactivate_token
+    column: slug
+    action: delete_rows
+    semantic_role: session_or_token
+    identifies: staff_user
+    notes: "Covered by the table-level delete_rows entry. Increment-002 deletes the
+      row and does not null this column."
+  - table: assistant_deactivate_token
+    column: token
+    action: delete_rows
+    semantic_role: session_or_token
+    identifies: staff_user
+    notes: "Covered by the table-level delete_rows entry. Increment-002 deletes the
+      row and does not null this column."
+  - table: assistant_deactivate_token
+    column: user_id
+    action: delete_rows
+    semantic_role: session_or_token
+    identifies: staff_user
+    notes: "Covered by the table-level delete_rows entry. Increment-002 deletes the
+      row and does not null this column."
+  - table: assistant_write_idempotency
+    class: delete_rows
+    action: delete_rows
+    semantic_role: session_or_token
+    identifies: staff_user
+    notes: "A create idempotency row stores the tool result, which includes the
+      route body. Delete every row. Column entries repeat delete_rows so
+      coverage still names each physical column."
+  - table: assistant_write_idempotency
+    column: created_at
+    action: delete_rows
+    semantic_role: session_or_token
+    identifies: staff_user
+    notes: "Covered by the table-level delete_rows entry. Increment-002 deletes the
+      row and does not null this column."
+  - table: assistant_write_idempotency
+    column: data_hash
+    action: delete_rows
+    semantic_role: session_or_token
+    identifies: staff_user
+    notes: "Covered by the table-level delete_rows entry. Increment-002 deletes the
+      row and does not null this column."
+  - table: assistant_write_idempotency
+    column: id
+    action: delete_rows
+    semantic_role: session_or_token
+    identifies: staff_user
+    notes: "Covered by the table-level delete_rows entry. Increment-002 deletes the
+      row and does not null this column."
+  - table: assistant_write_idempotency
+    column: idempotency_key
+    action: delete_rows
+    semantic_role: session_or_token
+    identifies: staff_user
+    notes: "Covered by the table-level delete_rows entry. Increment-002 deletes the
+      row and does not null this column."
+  - table: assistant_write_idempotency
+    column: resource
+    action: delete_rows
+    semantic_role: session_or_token
+    identifies: staff_user
+    notes: "Covered by the table-level delete_rows entry. Increment-002 deletes the
+      row and does not null this column."
+  - table: assistant_write_idempotency
+    column: result_json
+    action: delete_rows
+    semantic_role: session_or_token
+    identifies: staff_user
+    notes: "Covered by the table-level delete_rows entry. Increment-002 deletes the
+      row and does not null this column."
+  - table: assistant_write_idempotency
     column: user_id
     action: delete_rows
     semantic_role: session_or_token

@@ -31,6 +31,7 @@ function toGrant(row: AssistantOauthGrant): AssistantGrantRow {
     oauthClientId: row.oauthClientId,
     cognitoUsername: row.cognitoUsername,
     status: row.status,
+    scopeLevel: row.scopeLevel === 'read_write' ? 'read_write' : 'read',
     generation: row.generation,
     cognitoOriginJti: row.cognitoOriginJti,
     cognitoRefreshCiphertext: row.cognitoRefreshCiphertext,
@@ -64,6 +65,8 @@ function toTx(row: AssistantOauthTransaction): AssistantTxRow {
     expiresAt: row.expiresAt,
     codeExpiresAt: row.codeExpiresAt,
     consumedAt: row.consumedAt,
+    connectorRequestedWrite: row.connectorRequestedWrite === true,
+    tokenHasWrite: row.tokenHasWrite === true,
   }
 }
 
@@ -178,6 +181,24 @@ class TypeOrmGrantStore implements GrantStore {
       .createQueryBuilder()
       .update(AssistantOauthGrant)
       .set({ cognitoRefreshCiphertext: ciphertext })
+      .where('id = :id AND status = :status AND generation = :generation', {
+        id,
+        status: 'active',
+        generation,
+      })
+      .execute()
+    return (result.affected ?? 0) > 0
+  }
+
+  async setScopeLevel(
+    id: number,
+    generation: number,
+    scopeLevel: AssistantGrantRow['scopeLevel'],
+  ): Promise<boolean> {
+    const result = await this.repo()
+      .createQueryBuilder()
+      .update(AssistantOauthGrant)
+      .set({ scopeLevel })
       .where('id = :id AND status = :status AND generation = :generation', {
         id,
         status: 'active',

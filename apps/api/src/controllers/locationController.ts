@@ -1,28 +1,16 @@
 import type { Request, RequestHandler, Response } from 'express'
 import type { DataSource, EntityManager } from 'typeorm'
-import { In, IsNull } from 'typeorm'
+import { In } from 'typeorm'
 import type { LocationHoursEntry, LocationResponse } from '@quiver/types'
 import {
-  CLINIC_TYPE_BY_CODE,
   CLINIC_TYPE_BY_KEY,
   createLocationRequestSchema,
-  isLocationType,
-  LOCATION_TENURE_BY_CODE,
   LOCATION_TENURE_BY_KEY,
   locationImportRequestSchema,
-  OPERATING_SCHEDULE_BY_CODE,
   OPERATING_SCHEDULE_BY_KEY,
-  OPERATIONAL_STATUS_BY_CODE,
   OPERATIONAL_STATUS_BY_KEY,
   patchLocationRequestSchema,
-  PHONE_TYPE_BY_CODE,
   PHONE_TYPE_BY_KEY,
-  type ClinicTypeKey,
-  type LocationTenureKey,
-  type OperatingScheduleKey,
-  type OperationalStatusKey,
-  type PhoneTypeKey,
-  type UsTimeZoneId,
 } from '@quiver/types'
 import type { AuditLogWriter } from '../services/audit/AuditLogWriter'
 import { runLocationImport } from '../services/operational/locationImportService'
@@ -35,15 +23,27 @@ import { OperatingUnit } from '../entities/OperatingUnit'
 import { PROBLEM_TYPES, sendProblem } from '../middleware/problemJson'
 import { assertOperationalWriteAllowed } from '../services/authz/investorOriginWrite'
 import {
+  getLocation,
+  hoursToEntries,
+  listLocations,
+  loadHoursByLocationIds,
+  loadOperatingUnitSlugByIds,
+  loadTagSlugsByLocationIds,
+  locationToResponse,
+} from '../services/iwmsReads/locations'
+import {
   loadOrgOwnerLabels,
   resolveOpsWriteTarget,
 } from '../services/operational/opsScopeWriteTarget'
 import { deleteDirectGroupMembershipsForLocations } from '../services/operational/expandOperatingUnit'
-import { resolveOpsScopeOrgIds } from '../services/operational/resolveOpsScope'
+import {
+  locationUnitMoveFields,
+  type LocationUnitMoveFields,
+} from '../services/operational/locationUnitMoveAudit'
+import { resolveReadableOpsScopeOrgIds } from '../services/operational/readableOpsScope'
 import {
   assertNonclinicalAccess,
   assertUnrestrictedNonclinical,
-  inScopeLocationIds,
   locationInNonclinicalScope,
   operatingUnitInNonclinicalScope,
   sendOutOfUnitScopeNotFound,
@@ -58,146 +58,11 @@ import { requireSlugParam } from '../util/resourceSlug'
 import { parseBoolQuery } from '../util/requestQuery'
 import { applyPatchFields } from '../util/patch'
 import type { Principal } from '../types/principal'
-
-/** MySQL TIME may come back as `HH:MM:SS` or `HH:MM:SS.ffffff`; API exposes `HH:MM`. */
-function formatTimeToHhMm(value: string | null): string | null {
-  if (value == null || value === '') return null
-  const m = /^(\d{2}):(\d{2})/.exec(value)
-  return m != null ? `${m[1]}:${m[2]}` : null
-}
+import { sendIwmsRead } from './sendIwmsRead'
 
 function hhMmToMysqlTime(value: string | null): string | null {
   if (value == null) return null
   return `${value}:00`
-}
-
-function hoursToEntries(rows: LocationHours[]): LocationHoursEntry[] {
-  return rows
-    .slice()
-    .sort((a, b) => a.dayOfWeek - b.dayOfWeek || a.id - b.id)
-    .map((h) => ({
-      dayOfWeek: h.dayOfWeek,
-      opensAt: formatTimeToHhMm(h.opensAt),
-      closesAt: formatTimeToHhMm(h.closesAt),
-      isClosed: Boolean(h.isClosed),
-    }))
-}
-
-function locationToResponse(
-  l: Location,
-  hours: LocationHoursEntry[],
-  ownerOrgSlug: string,
-  ownerName: string,
-  ownerEhrSystem: number | null,
-  ownerEhrPracticeId: string | null,
-  operatingUnitSlug: string | null,
-  tagSlugs: string[],
-): LocationResponse {
-  return {
-    id: l.id,
-    slug: l.slug,
-    orgId: l.orgId,
-    ownerOrgSlug,
-    ownerName,
-    ownerEhrSystem,
-    ownerEhrPracticeId,
-    name: l.name,
-    type: l.type as LocationResponse['type'],
-    addressLine1: l.addressLine1,
-    addressLine2: l.addressLine2,
-    city: l.city,
-    state: l.state,
-    postalCode: l.postalCode,
-    country: l.country ?? 'US',
-    phone: l.phone,
-    phoneExt: l.phoneExt,
-    phoneType:
-      l.phoneType != null
-        ? ((PHONE_TYPE_BY_CODE.get(l.phoneType)?.key as PhoneTypeKey | undefined) ?? null)
-        : null,
-    email: l.email,
-    clinicType:
-      l.clinicType != null
-        ? ((CLINIC_TYPE_BY_CODE.get(l.clinicType)?.key as ClinicTypeKey | undefined) ?? null)
-        : null,
-    fax: l.fax,
-    website: l.website,
-    taxId: l.taxId,
-    squareFootage: l.squareFootage,
-    treatmentRoomCount: l.treatmentRoomCount,
-    internalCode: l.internalCode,
-    timeZone: (l.timeZone as UsTimeZoneId | null) ?? null,
-    tenure:
-      l.tenure != null
-        ? ((LOCATION_TENURE_BY_CODE.get(l.tenure)?.key as LocationTenureKey | undefined) ?? null)
-        : null,
-    hasMortgage: l.hasMortgage,
-    occupiedSince: l.occupiedSince,
-    operatingSchedule:
-      l.operatingSchedule != null
-        ? ((OPERATING_SCHEDULE_BY_CODE.get(l.operatingSchedule)?.key as
-            | OperatingScheduleKey
-            | undefined) ?? null)
-        : null,
-    operationalStatus:
-      l.operationalStatus != null
-        ? ((OPERATIONAL_STATUS_BY_CODE.get(l.operationalStatus)?.key as
-            | OperationalStatusKey
-            | undefined) ?? null)
-        : null,
-    acquiredDate: l.acquiredDate,
-    hours,
-    openedOn: l.openedOn,
-    operatingUnitSlug,
-    tagSlugs,
-    deactivatedAt: l.deactivatedAt != null ? l.deactivatedAt.toISOString() : null,
-    createdAt: l.createdAt.toISOString(),
-    updatedAt: l.updatedAt.toISOString(),
-  }
-}
-
-async function loadOperatingUnitSlugByIds(
-  dataSource: DataSource | EntityManager,
-  operatingUnitIds: number[],
-): Promise<Map<number, string>> {
-  const map = new Map<number, string>()
-  const ids = [...new Set(operatingUnitIds.filter((id) => id != null))]
-  if (ids.length === 0) return map
-  const rows = await dataSource.getRepository(OperatingUnit).find({
-    where: { id: In(ids), deactivatedAt: IsNull() },
-    select: ['id', 'slug'],
-  })
-  for (const row of rows) {
-    map.set(row.id, row.slug)
-  }
-  return map
-}
-
-async function loadTagSlugsByLocationIds(
-  dataSource: DataSource | EntityManager,
-  locationIds: number[],
-): Promise<Map<number, string[]>> {
-  const map = new Map<number, string[]>()
-  if (locationIds.length === 0) return map
-  const rows = await dataSource
-    .getRepository(LocationTagAssignment)
-    .createQueryBuilder('a')
-    .innerJoin(LocationTag, 't', 't.id = a.locationTagId')
-    .select('a.locationId', 'locationId')
-    .addSelect('t.slug', 'slug')
-    .where('a.locationId IN (:...ids)', { ids: locationIds })
-    .andWhere('t.deactivatedAt IS NULL')
-    .orderBy('t.name', 'ASC')
-    .getRawMany<{ locationId: number; slug: string }>()
-  for (const row of rows) {
-    const list = map.get(row.locationId)
-    if (list != null) {
-      list.push(row.slug)
-    } else {
-      map.set(row.locationId, [row.slug])
-    }
-  }
-  return map
 }
 
 /**
@@ -272,27 +137,6 @@ async function replaceTagAssignments(
   if (tagIds.length === 0) return
   const repo = em.getRepository(LocationTagAssignment)
   await repo.save(tagIds.map((locationTagId) => repo.create({ locationTagId, locationId })))
-}
-
-async function loadHoursByLocationIds(
-  dataSource: DataSource | EntityManager,
-  locationIds: number[],
-): Promise<Map<number, LocationHours[]>> {
-  const map = new Map<number, LocationHours[]>()
-  if (locationIds.length === 0) return map
-  const rows = await dataSource.getRepository(LocationHours).find({
-    where: { locationId: In(locationIds) },
-    order: { dayOfWeek: 'ASC', id: 'ASC' },
-  })
-  for (const row of rows) {
-    const list = map.get(row.locationId)
-    if (list != null) {
-      list.push(row)
-    } else {
-      map.set(row.locationId, [row])
-    }
-  }
-  return map
 }
 
 async function replaceHours(
@@ -374,67 +218,11 @@ export function createLocationController(dataSource: DataSource): {
       if (p == null) {
         return
       }
-      if (!(await assertNonclinicalAccess(p.nonclinicalScope, res, { req, principal: p }))) {
-        return
-      }
-      const includeDeactivated = parseBoolQuery(req.query.includeDeactivated)
-      const scopeOrgIds = await resolveOpsScopeOrgIds(dataSource, p.effectiveOrgId)
-      const qb = dataSource
-        .getRepository(Location)
-        .createQueryBuilder('l')
-        .where('l.orgId IN (:...orgIds)', { orgIds: scopeOrgIds })
-        .orderBy('l.name', 'ASC')
-      const scopedIds = inScopeLocationIds(p.nonclinicalScope)
-      if (scopedIds != null) {
-        if (scopedIds.length === 0) {
-          res.json([])
-          return
-        }
-        qb.andWhere('l.id IN (:...scopedIds)', { scopedIds })
-      }
-      if (!includeDeactivated) {
-        qb.andWhere('l.deactivatedAt IS NULL')
-      }
-      if (req.query.type != null && req.query.type !== '') {
-        if (typeof req.query.type !== 'string' || !isLocationType(req.query.type)) {
-          sendProblem(
-            res,
-            400,
-            PROBLEM_TYPES.badRequest,
-            'Invalid query',
-            'type must be physical or virtual',
-          )
-          return
-        }
-        qb.andWhere('l.type = :t', { t: req.query.type })
-      }
-      const rows = await qb.getMany()
-      const locationIds = rows.map((r) => r.id)
-      const hoursMap = await loadHoursByLocationIds(dataSource, locationIds)
-      const ouSlugMap = await loadOperatingUnitSlugByIds(
-        dataSource,
-        rows.map((r) => r.operatingUnitId).filter((id): id is number => id != null),
-      )
-      const tagSlugMap = await loadTagSlugsByLocationIds(dataSource, locationIds)
-      const ownerLabels = await loadOrgOwnerLabels(
-        dataSource,
-        rows.map((r) => r.orgId),
-      )
-      res.json(
-        rows.map((l) => {
-          const owner = ownerLabels.get(l.orgId)
-          return locationToResponse(
-            l,
-            hoursToEntries(hoursMap.get(l.id) ?? []),
-            owner?.slug ?? '',
-            owner?.name ?? '',
-            owner?.ehrSystem ?? null,
-            owner?.ehrPracticeId ?? null,
-            l.operatingUnitId != null ? (ouSlugMap.get(l.operatingUnitId) ?? null) : null,
-            tagSlugMap.get(l.id) ?? [],
-          )
-        }),
-      )
+      const result = await listLocations(dataSource, p, {
+        includeDeactivated: parseBoolQuery(req.query.includeDeactivated),
+        type: req.query.type,
+      })
+      await sendIwmsRead(req, res, p, result)
     },
 
     get: async (req: Request, res: Response) => {
@@ -442,50 +230,11 @@ export function createLocationController(dataSource: DataSource): {
       if (p == null) {
         return
       }
-      if (!(await assertNonclinicalAccess(p.nonclinicalScope, res, { req, principal: p }))) {
-        return
-      }
-      const slugParsed = requireSlugParam(req, res, 'Location', 'format-or-missing')
-      if (slugParsed == null) {
-        return
-      }
-      const includeDeactivated = parseBoolQuery(req.query.includeDeactivated)
-      const scopeOrgIds = await resolveOpsScopeOrgIds(dataSource, p.effectiveOrgId)
-      const l = await dataSource
-        .getRepository(Location)
-        .findOne({ where: { slug: slugParsed, orgId: In(scopeOrgIds) } })
-      if (l == null) {
-        sendProblem(res, 404, PROBLEM_TYPES.notFound, 'Location not found')
-        return
-      }
-      if (!includeDeactivated && l.deactivatedAt != null) {
-        sendProblem(res, 404, PROBLEM_TYPES.notFound, 'Location not found')
-        return
-      }
-      if (!locationInNonclinicalScope(p.nonclinicalScope, l.id)) {
-        sendOutOfUnitScopeNotFound(res, 'Location not found')
-        return
-      }
-      const hoursMap = await loadHoursByLocationIds(dataSource, [l.id])
-      const ouSlugMap = await loadOperatingUnitSlugByIds(
-        dataSource,
-        l.operatingUnitId != null ? [l.operatingUnitId] : [],
-      )
-      const tagSlugMap = await loadTagSlugsByLocationIds(dataSource, [l.id])
-      const ownerLabels = await loadOrgOwnerLabels(dataSource, [l.orgId])
-      const owner = ownerLabels.get(l.orgId)
-      res.json(
-        locationToResponse(
-          l,
-          hoursToEntries(hoursMap.get(l.id) ?? []),
-          owner?.slug ?? '',
-          owner?.name ?? '',
-          owner?.ehrSystem ?? null,
-          owner?.ehrPracticeId ?? null,
-          l.operatingUnitId != null ? (ouSlugMap.get(l.operatingUnitId) ?? null) : null,
-          tagSlugMap.get(l.id) ?? [],
-        ),
-      )
+      const result = await getLocation(dataSource, p, {
+        slug: req.params['slug'],
+        includeDeactivated: parseBoolQuery(req.query.includeDeactivated),
+      })
+      await sendIwmsRead(req, res, p, result)
     },
 
     create: async (req: Request, res: Response) => {
@@ -611,6 +360,14 @@ export function createLocationController(dataSource: DataSource): {
       const audit = (
         req as Request & { audit?: { log: (e: object, pr?: Principal) => Promise<void> } }
       ).audit
+      const move =
+        saved.operatingUnitId != null
+          ? await locationUnitMoveFields(dataSource.manager, {
+              locationIds: [saved.id],
+              previousUnitId: null,
+              nextUnitId: saved.operatingUnitId,
+            })
+          : undefined
       if (audit) {
         await audit.log(
           {
@@ -625,6 +382,12 @@ export function createLocationController(dataSource: DataSource): {
               targetPracticeSlug: v.ownerPracticeSlug ?? null,
               operatingUnitSlug: v.operatingUnitSlug ?? null,
               tagSlugs: v.tagSlugs ?? [],
+              ...(move != null
+                ? {
+                    operatingUnit: move.operatingUnit,
+                    removedGroupUnitSlugs: move.removedGroupUnitSlugs,
+                  }
+                : {}),
             },
           },
           p,
@@ -694,7 +457,7 @@ export function createLocationController(dataSource: DataSource): {
         return
       }
       const v = parsed.value
-      const scopeOrgIds = await resolveOpsScopeOrgIds(dataSource, p.effectiveOrgId)
+      const scopeOrgIds = await resolveReadableOpsScopeOrgIds(dataSource, p)
       const existing = await dataSource.getRepository(Location).findOne({
         where: { slug: slugParsed, orgId: In(scopeOrgIds) },
       })
@@ -755,6 +518,7 @@ export function createLocationController(dataSource: DataSource): {
       let saved: Location
       let changed: string[] = []
       let queuedWork: LocationResponse['backgroundWork'] = null
+      let move: LocationUnitMoveFields | undefined
       try {
         const result = await dataSource.transaction(async (em) => {
           const repo = em.getRepository(Location)
@@ -819,7 +583,13 @@ export function createLocationController(dataSource: DataSource): {
             l.acquiredDate = v.acquiredDate ?? null
             ch.push('acquiredDate')
           }
+          let unitMove: LocationUnitMoveFields | undefined
           if (nextOperatingUnitId !== undefined && nextOperatingUnitId !== l.operatingUnitId) {
+            unitMove = await locationUnitMoveFields(em, {
+              locationIds: [l.id],
+              previousUnitId: l.operatingUnitId,
+              nextUnitId: nextOperatingUnitId,
+            })
             l.operatingUnitId = nextOperatingUnitId
             ch.push('operatingUnitSlug')
             if (nextOperatingUnitId != null) {
@@ -856,7 +626,7 @@ export function createLocationController(dataSource: DataSource): {
             actingAsUserId: p.actingAsUserId,
             recordJobAudit: false,
           })
-          return { row, ch, backgroundWork }
+          return { row, ch, backgroundWork, unitMove }
         })
         if (result == null) {
           sendProblem(res, 404, PROBLEM_TYPES.notFound, 'Location not found')
@@ -865,6 +635,7 @@ export function createLocationController(dataSource: DataSource): {
         saved = result.row
         changed = result.ch
         queuedWork = result.backgroundWork
+        move = result.unitMove
       } catch (e) {
         if (isMysqlDuplicateKeyError(e)) {
           sendProblem(
@@ -887,7 +658,15 @@ export function createLocationController(dataSource: DataSource): {
             action: 'LOCATION_UPDATED',
             resourceType: 'location',
             resourceId: saved.id,
-            details: { changed },
+            details: {
+              changed,
+              ...(move != null
+                ? {
+                    operatingUnit: move.operatingUnit,
+                    removedGroupUnitSlugs: move.removedGroupUnitSlugs,
+                  }
+                : {}),
+            },
           },
           p,
         )
@@ -940,7 +719,7 @@ export function createLocationController(dataSource: DataSource): {
       if (slugParsed == null) {
         return
       }
-      const scopeOrgIds = await resolveOpsScopeOrgIds(dataSource, p.effectiveOrgId)
+      const scopeOrgIds = await resolveReadableOpsScopeOrgIds(dataSource, p)
       const repo = dataSource.getRepository(Location)
       const l = await repo.findOne({ where: { slug: slugParsed, orgId: In(scopeOrgIds) } })
       if (l == null) {

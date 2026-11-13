@@ -1,7 +1,7 @@
 import { IsNull, type DataSource } from 'typeorm'
 import { Org } from '../../entities/Org'
 import { User } from '../../entities/User'
-import { buildPrincipalForUser } from '../auth/buildPrincipalForUser'
+import { buildPrincipalForUser, type BuiltPrincipal } from '../auth/buildPrincipalForUser'
 import { isOperator, isPlatformHomeAdmin } from '../authz/operatorAccess'
 import {
   isGrantedInAccess,
@@ -12,6 +12,10 @@ import type { VcpPrecomputeOrigin } from './scheduledWorkQueue'
 export type PrecomputeAccess =
   | { ok: true; actingAsUserId: number | null }
   | { ok: false; reason: string }
+
+function principalOf(built: BuiltPrincipal) {
+  return built.kind === 'ok' ? built.principal : null
+}
 
 /** resolveHomeOrgForUser needs user.org; it is not eager. */
 function loadActiveUser(dataSource: DataSource, id: number): Promise<User | null> {
@@ -26,7 +30,9 @@ async function practiceAccess(
   user: User,
   orgId: number,
 ): Promise<'ok' | 'not_member' | 'not_unrestricted'> {
-  const principal = await buildPrincipalForUser(dataSource, user, { activeOrgId: orgId })
+  const principal = principalOf(
+    await buildPrincipalForUser(dataSource, user, { activeOrgId: orgId, strict: true }),
+  )
   if (principal == null || principal.effectiveOrgId !== orgId) return 'not_member'
   if (principal.nonclinicalScope.kind !== 'unrestricted') return 'not_unrestricted'
   return 'ok'
@@ -52,7 +58,7 @@ export async function recheckVcpPrecomputeRequester(
   if (org == null) return { ok: false, reason: 'org_inactive' }
   const user = await loadActiveUser(dataSource, input.userId)
   if (user == null) return { ok: false, reason: 'requester_inactive' }
-  const home = await buildPrincipalForUser(dataSource, user)
+  const home = principalOf(await buildPrincipalForUser(dataSource, user))
 
   if (input.origin === 'operator' || input.origin === 'operator-follow-on') {
     if (input.actingAsUserId != null) return { ok: false, reason: 'impersonating' }
@@ -71,7 +77,9 @@ export async function recheckVcpPrecomputeRequester(
   }
 
   if (input.origin === 'concession-mapping') {
-    const principal = await buildPrincipalForUser(dataSource, user, { activeOrgId: input.orgId })
+    const principal = principalOf(
+      await buildPrincipalForUser(dataSource, user, { activeOrgId: input.orgId, strict: true }),
+    )
     if (principal == null || principal.effectiveOrgId !== input.orgId) {
       return { ok: false, reason: 'requester_not_member' }
     }

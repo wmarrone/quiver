@@ -1,6 +1,6 @@
 ---
 name: QVR-116 rollup walk
-overview: Financial membership, financial org-entry, scope options, and group placement use one uncapped authorized tree for every eligible financial role. The tree is forward portfolio and holding, plus the caller's own stakeholder targets, and it stops at a support-service organization. The IWMS resolver keeps its five-edge cap. Every aggregate category stays available inside the tree. Investor-origin sessions stay read-only, and stakeholder-reached practices stay free of patient details. QVR-111 consumes the helper and does not implement the walk.
+overview: Financial membership, financial org-entry, scope options, and group placement use one uncapped authorized tree for every eligible financial role. The tree is forward portfolio and holding, plus the caller's own stakeholder targets, and it stops at a support-service organization. QVR-166 later removed the IWMS hop cap; this plan's cap sentences are the record of this card. Every aggregate category stays available inside the tree. Investor-origin sessions stay read-only, and stakeholder-reached practices stay free of patient details. QVR-111 consumes the helper and does not implement the walk.
 todos:
   - id: share-walker
     content: Export collectDownwardPractices, share ORG_NETWORK_MAX_DEPTH with the ops walkers, and point resolvePracticeOrgs at that walker (practice focus and deactivated focus unchanged).
@@ -15,7 +15,7 @@ todos:
     content: Update the planner membership doc, ADR 0006, and the month-to-date architecture sentence; rename the undirected-rollup test; run pnpm updocs.
     status: completed
   - id: investor-hop
-    content: One uncapped financial tree for investor, portfolio, holding, and network callers. Edges are forward portfolio, forward holding, and the caller's own stakeholder targets, then that target's portfolio and holding descendants. Stop at a support-service organization. Record practice-group parents. Financial org-entry uses this tree, not MAX_HIERARCHICAL_DEPTH. IWMS resolveAccess keeps the five-edge cap and is not a financial grant. A stakeholder edge the caller does not source is not authorization.
+    content: One uncapped financial tree for investor, portfolio, holding, and network callers. Edges are forward portfolio, forward holding, and the caller's own stakeholder targets, then that target's portfolio and holding descendants. Stop at a support-service organization. Record practice-group parents. Financial org-entry uses this tree, not a hop cap. QVR-166 removed the IWMS hop cap; do not put it back. A stakeholder edge the caller does not source is not authorization.
     status: pending
   - id: ac7-split
     content: Split AC7. Support-service stays empty. Every eligible role gets the financial tree under roots it sources, including past both old caps, and stops at a support-service organization. A stakeholder edge the caller does not source stays out (AC2b).
@@ -30,6 +30,8 @@ isProject: false
 ---
 
 # QVR-116: forward-only practice rollup, plus the authorized descendant tree
+
+QVR-166 later removed the IWMS hop cap. Scope walks omit `maxDepth` and have no numeric cap. `ORG_NETWORK_MAX_DEPTH` is only the operator org-network graph display radius. Sentences below that say IWMS keeps a five-edge cap record this card's plan, not the current walk.
 
 Card: [QVR-116](https://linear.app/arrow-audiology/issue/QVR-116). Status **Reviewing Build Plan**. Priority High. Mark’s rulings stand: the shared IWMS walker follows only **portfolio** and **holding** (R2); fix forward, no prod exposure check (R5). Financial access adds the caller’s own stakeholder targets as roots, then follows that same descendant walk (Mark, 2026-11-02, comment `da9575b8`, refined 2026-11-06 and 2026-11-07). That is every eligible financial role, not an investor-only exception. A fixed hop count is not the product boundary. The card description’s R6 sentence that every stakeholder org is empty is superseded. Bob’s plan review (send back, delivery only) and the requirements reviews are folded in here. The combined plan-delta review is on the card (LeBron, 2026-11-07, OK with fold-ins). No research brief. The forward walk is in the tree. The uncapped financial tree and the financial org-entry change are not.
 

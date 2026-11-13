@@ -1,3 +1,4 @@
+import { listPracticesInputSchema } from '@quiver/types'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { describe, expect, it } from 'vitest'
 import type { Principal } from '../../types/principal'
@@ -24,25 +25,15 @@ describe('executeListPractices', () => {
     remoteAddress: '203.0.113.8',
   }
 
-  it('rejects practiceSlug before any composed call', async () => {
-    let calls = 0
-    const outcome = await executeListPractices({
-      ...base,
-      input: { practiceSlug: 'home' },
-      handle: () => {
-        calls += 1
-      },
-    })
-    expect(outcome).toEqual({
-      kind: 'invalid',
-      detail: 'list_practices does not accept arguments',
-    })
-    expect(calls).toBe(0)
+  it('rejects practiceSlug before any composed call', () => {
+    expect(listPracticesInputSchema.safeParse({ practiceSlug: 'home' }).success).toBe(false)
   })
 
-  it('projects slug, name, and id and does not send X-Org-Context', async () => {
+  it('projects slug and name and does not send X-Org-Context', async () => {
     let header: unknown
     const outcome = await executeListPractices({
+      actingOrgId: null,
+      effectiveActingOrgId: 1,
       ...base,
       input: {},
       handle: (req, res) => {
@@ -72,12 +63,14 @@ describe('executeListPractices', () => {
     expect(outcome.kind).toBe('ok')
     if (outcome.kind !== 'ok') return
     const practices = (outcome.body as { practices: Record<string, unknown>[] }).practices
-    expect(practices).toEqual([{ slug: 'home', name: 'Home', id: 4 }])
-    expect(Object.keys(practices[0] ?? {})).toEqual(['slug', 'name', 'id'])
+    expect(practices).toEqual([{ slug: 'home', name: 'Home' }])
+    expect(Object.keys(practices[0] ?? {})).toEqual(['slug', 'name'])
   })
 
   it('returns unauthorized, denial, and an unreadable list without projecting', async () => {
     const unauthorized = await executeListPractices({
+      actingOrgId: null,
+      effectiveActingOrgId: 1,
       ...base,
       input: {},
       handle: (_req, res) => {
@@ -87,12 +80,16 @@ describe('executeListPractices', () => {
     })
     expect(unauthorized).toEqual({ kind: 'unauthorized' })
     const denied = await executeListPractices({
+      actingOrgId: null,
+      effectiveActingOrgId: 1,
       ...base,
       input: {},
       handle: respond({ type: '/problems/cross-org-denied' }, 403),
     })
     expect(denied).toEqual({ kind: 'denied', principal: null })
     const bad = await executeListPractices({
+      actingOrgId: null,
+      effectiveActingOrgId: 1,
       ...base,
       input: {},
       handle: (req, res) => {
@@ -102,6 +99,8 @@ describe('executeListPractices', () => {
     })
     expect(bad).toEqual({ kind: 'invalid', detail: LIST_PRACTICES_UNREADABLE })
     const down = await executeListPractices({
+      actingOrgId: null,
+      effectiveActingOrgId: 1,
       ...base,
       input: {},
       handle: (req, res) => {
@@ -112,9 +111,11 @@ describe('executeListPractices', () => {
     expect(down).toEqual({
       kind: 'failed',
       principal: { effectiveOrgId: 4, effectiveOrgSlug: 'home' },
-      body: { status: 404, problem: { type: '/problems/not-found' } },
+      body: { status: 404, problem: { type: '/problems/not-found', status: 404 } },
     })
     const forbidden = await executeListPractices({
+      actingOrgId: null,
+      effectiveActingOrgId: 1,
       ...base,
       input: {},
       handle: (req, res) => {
@@ -125,12 +126,14 @@ describe('executeListPractices', () => {
     expect(forbidden).toEqual({
       kind: 'failed',
       principal: { effectiveOrgId: 4, effectiveOrgSlug: 'home' },
-      body: { status: 403, problem: { type: '/problems/forbidden' } },
+      body: { status: 403, problem: { type: '/problems/forbidden', status: 403 } },
     })
   })
 
   it('reads an omitted input and rejects a body that is not a practice list', async () => {
     const omitted = await executeListPractices({
+      actingOrgId: null,
+      effectiveActingOrgId: 1,
       ...base,
       input: undefined,
       handle: (req, res) => {
@@ -142,12 +145,16 @@ describe('executeListPractices', () => {
     if (omitted.kind !== 'ok') return
     expect(omitted.body).toEqual({ practices: [] })
     const noPrincipal = await executeListPractices({
+      actingOrgId: null,
+      effectiveActingOrgId: 1,
       ...base,
       input: {},
       handle: respond({ practices: [] }),
     })
     expect(noPrincipal).toEqual({ kind: 'internal' })
     const blankSlug = await executeListPractices({
+      actingOrgId: null,
+      effectiveActingOrgId: 1,
       ...base,
       input: {},
       handle: (req, res) => {
@@ -157,6 +164,8 @@ describe('executeListPractices', () => {
     })
     expect(blankSlug).toEqual({ kind: 'internal' })
     const primitive = await executeListPractices({
+      actingOrgId: null,
+      effectiveActingOrgId: 1,
       ...base,
       input: {},
       handle: (req, res) => {
@@ -166,6 +175,8 @@ describe('executeListPractices', () => {
     })
     expect(primitive).toEqual({ kind: 'invalid', detail: LIST_PRACTICES_UNREADABLE })
     const notRecord = await executeListPractices({
+      actingOrgId: null,
+      effectiveActingOrgId: 1,
       ...base,
       input: {},
       handle: (req, res) => {
@@ -175,6 +186,8 @@ describe('executeListPractices', () => {
     })
     expect(notRecord).toEqual({ kind: 'invalid', detail: LIST_PRACTICES_UNREADABLE })
     const notArray = await executeListPractices({
+      actingOrgId: null,
+      effectiveActingOrgId: 1,
       ...base,
       input: {},
       handle: (req, res) => {
@@ -184,6 +197,8 @@ describe('executeListPractices', () => {
     })
     expect(notArray).toEqual({ kind: 'invalid', detail: LIST_PRACTICES_UNREADABLE })
     const badRow = await executeListPractices({
+      actingOrgId: null,
+      effectiveActingOrgId: 1,
       ...base,
       input: {},
       handle: (req, res) => {

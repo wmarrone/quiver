@@ -1,22 +1,49 @@
 import type { Request } from 'express'
+import { iwmsComposedListKeys, iwmsSlugSegments } from './iwmsRecordCatalog'
 
 /** Deny-by-default. Exact method and `baseUrl + path`. No slash folding and no case folding. */
+export const GET_ORG_PROFILE_ROUTE = 'GET /api/org-profile' as const
+export const GET_LOCATIONS_ROUTE = 'GET /api/locations' as const
+export const GET_OPERATING_UNITS_ROUTE = 'GET /api/operating-units' as const
+export const GET_OPS_SCOPE_PRACTICES_ROUTE = 'GET /api/ops-scope/practices' as const
+export const GET_DEFINITIONS_ROUTE = 'GET /api/definitions' as const
+
 export const ASSISTANT_BEARER_READ_ROUTES = [
-  'GET /api/org-profile',
-  'GET /api/locations',
-  'GET /api/operating-units',
-  'GET /api/ops-scope/practices',
-  'GET /api/definitions',
+  GET_ORG_PROFILE_ROUTE,
+  GET_LOCATIONS_ROUTE,
+  GET_OPERATING_UNITS_ROUTE,
+  GET_OPS_SCOPE_PRACTICES_ROUTE,
+  GET_DEFINITIONS_ROUTE,
 ] as const
 
 export type AssistantBearerReadRoute = (typeof ASSISTANT_BEARER_READ_ROUTES)[number]
+
+const SLUG_ROUTE = /^GET \/api\/([a-z0-9-]+)\/([A-Za-z0-9]{1,24})$/
 
 export function assistantBearerRouteKey(req: Pick<Request, 'method' | 'baseUrl' | 'path'>): string {
   return `${req.method} ${req.baseUrl}${req.path}`
 }
 
+/**
+ * Direct routes match for either value of `composed`. New IWMS list and
+ * `/:slug` routes match only when `composed` is true. This is a transport
+ * rule about which requests may carry an assistant token, not a permission.
+ */
 export function isAssistantBearerReadRoute(
   req: Pick<Request, 'method' | 'baseUrl' | 'path'>,
+  composed: boolean,
 ): boolean {
-  return (ASSISTANT_BEARER_READ_ROUTES as readonly string[]).includes(assistantBearerRouteKey(req))
+  const key = assistantBearerRouteKey(req)
+  if ((ASSISTANT_BEARER_READ_ROUTES as readonly string[]).includes(key)) return true
+  if (!composed) return false
+  if (key === 'GET /api/me/orgs') return true
+  if (iwmsComposedListKeys().includes(key)) return true
+  return isComposedIwmsSlugKey(key)
+}
+
+/** Two segments, exact lowercase resource, slug rule. No trailing slash or extra segment. */
+export function isComposedIwmsSlugKey(key: string): boolean {
+  const match = SLUG_ROUTE.exec(key)
+  if (match == null) return false
+  return iwmsSlugSegments().has(match[1]!)
 }

@@ -266,6 +266,72 @@ export const PLATFORM_SETTING_DEFINITIONS = [
     defaultValue: false,
     envVar: 'PLATFORM_ASSISTANT_MCP',
   },
+  {
+    key: 'platform.assistant_mcp_write',
+    group: 'platform',
+    field: 'assistantMcpWrite',
+    label: 'Assistant writes',
+    helpText:
+      'When on, a user can let an assistant create and update location tags, locations, operating units, contacts, vendors, equipment, vendor contracts, and ops licenses, and update a practice profile and operating-unit members. Off by default. Turning this off turns agent writes off, unless the agent-write environment value overrides it. Production stays off until QVR-36 is Released. A write limit of 0 does not turn writes off.',
+    valueKind: 'boolean',
+    defaultValue: false,
+    envVar: 'PLATFORM_ASSISTANT_MCP_WRITE',
+  },
+  {
+    key: 'platform.assistant_mcp_write_per_minute',
+    group: 'platform',
+    field: 'assistantMcpWritePerMinute',
+    label: 'Assistant writes per minute',
+    helpText:
+      'How many assistant writes one user can start in a minute. 0 means no per-minute write limit. A value above 300 is treated as 300. A negative or non-numeric value refuses writes.',
+    valueKind: 'number',
+    defaultValue: 300,
+    envVar: 'PLATFORM_ASSISTANT_MCP_WRITE_PER_MINUTE',
+  },
+  {
+    key: 'platform.assistant_mcp_write_per_day',
+    group: 'platform',
+    field: 'assistantMcpWritePerDay',
+    label: 'Assistant writes per day',
+    helpText:
+      'How many assistant writes one user can start in a day. 0 means no daily cap. A negative or non-numeric value refuses writes.',
+    valueKind: 'number',
+    defaultValue: 0,
+    envVar: 'PLATFORM_ASSISTANT_MCP_WRITE_PER_DAY',
+  },
+  {
+    key: 'platform.assistant_mcp_deactivate_per_hour',
+    group: 'platform',
+    field: 'assistantMcpDeactivatePerHour',
+    label: 'Assistant deactivations per hour',
+    helpText:
+      'How many assistant deactivations one user can attempt in an hour. A value above 60 is treated as 60. 0 means no hourly cap. A negative or non-numeric value refuses deactivations.',
+    valueKind: 'number',
+    defaultValue: 60,
+    envVar: 'PLATFORM_ASSISTANT_MCP_DEACTIVATE_PER_HOUR',
+  },
+  {
+    key: 'platform.assistant_mcp_user_per_minute',
+    group: 'platform',
+    field: 'assistantMcpUserPerMinute',
+    label: 'Assistant calls per user per minute',
+    helpText:
+      'How many MCP calls one user can make in a minute. 0 means no per-user call limit. A value above 300 is treated as 300. This is the MCP call path only.',
+    valueKind: 'number',
+    defaultValue: 300,
+    envVar: 'PLATFORM_ASSISTANT_MCP_USER_PER_MINUTE',
+  },
+  {
+    key: 'platform.assistant_mcp_ip_per_minute',
+    group: 'platform',
+    field: 'assistantMcpIpPerMinute',
+    label: 'Assistant calls per IP per minute',
+    helpText:
+      'How many MCP calls one IP address can make in a minute. 0 means no per-IP call limit. A value above 300 is treated as 300. Direct reads and other API limits stay as they are.',
+    valueKind: 'number',
+    defaultValue: 300,
+    envVar: 'PLATFORM_ASSISTANT_MCP_IP_PER_MINUTE',
+  },
 ] as const satisfies readonly PlatformSettingDefinition[]
 
 export const PLATFORM_SETTING_KEYS = [
@@ -289,6 +355,12 @@ export const PLATFORM_SETTING_KEYS = [
   'noahEs.subscriptionCheckIntervalMinutes',
   'bullseye.defaultChart',
   'platform.assistant_mcp',
+  'platform.assistant_mcp_write',
+  'platform.assistant_mcp_write_per_minute',
+  'platform.assistant_mcp_write_per_day',
+  'platform.assistant_mcp_deactivate_per_hour',
+  'platform.assistant_mcp_user_per_minute',
+  'platform.assistant_mcp_ip_per_minute',
 ] as const
 
 export type PlatformSettingKey = (typeof PLATFORM_SETTING_KEYS)[number]

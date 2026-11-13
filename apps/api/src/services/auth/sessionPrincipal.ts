@@ -4,14 +4,14 @@ import { PLATFORM_ORG_TYPE_CODE } from '@quiver/types'
 import type { SessionImpersonation, SessionPrincipal, SessionResponse } from '@quiver/types'
 import { Org } from '../../entities/Org'
 import { User } from '../../entities/User'
-import { CrossOrgAccessResolver } from '../authz/CrossOrgAccessResolver'
-import { mergeFinancialEntry, VcpOrgRollupService } from '../vcp/vcpOrgRollupService'
+import { resolveMergedOrgAdmission } from '../authz/mergedOrgAdmission'
 import {
   computeNeedsOrgSelection,
   resolveHomeOrgForUser,
   sessionActiveOrgId,
 } from '../users/UserOrgMembershipService'
-import { resolveOpsScope } from '../operational/resolveOpsScope'
+import { readableOpsScope } from '../operational/readableOpsScope'
+import type { Principal } from '../../types/principal'
 import {
   intersectNonclinicalScopeWithOrg,
   resolveNonclinicalScopeForIdentity,
@@ -24,16 +24,22 @@ function sessionActingAs(req: Request): number | undefined {
   return typeof v === 'number' && Number.isFinite(v) ? v : undefined
 }
 
+export type SessionResponseBuild =
+  | { kind: 'ok'; body: SessionResponse }
+  | { kind: 'none' }
+  | { kind: 'revoked'; activeOrgId: number; user: User }
+
 /**
  * Builds the SPA `SessionResponse` from Passport `req.user`, optional impersonation session,
  * optional `X-Org-Context` (mirrors API principal org-context PHI rules), and active-org membership.
+ * A revoked hat is reported once, from the same membership lookup the response uses.
  */
 export async function buildSessionResponseForRequest(
   req: Request,
   dataSource: DataSource,
-): Promise<SessionResponse | null> {
+): Promise<SessionResponseBuild> {
   if (typeof req.isAuthenticated !== 'function' || !req.isAuthenticated() || !req.user) {
-    return null
+    return { kind: 'none' }
   }
   const actor = req.user
   const actorRow = await dataSource.getRepository(User).findOne({
@@ -41,19 +47,25 @@ export async function buildSessionResponseForRequest(
     relations: ['org'],
   })
   if (actorRow == null || actorRow.org == null || actorRow.org.deactivatedAt != null) {
-    return null
+    return { kind: 'none' }
   }
   const aid = sessionActingAs(req)
+  const hat = aid != null ? undefined : sessionActiveOrgId(req)
   // While impersonating, session.activeOrgId is the target's hat — resolve the actor
   // against their default org so home* stays the operator platform identity.
-  const actorHome = await resolveHomeOrgForUser(
+  const actorResolved = await resolveHomeOrgForUser(
     dataSource,
     actorRow,
-    aid != null ? undefined : sessionActiveOrgId(req),
+    hat,
+    aid == null && hat != null ? { strict: true } : undefined,
   )
-  if (actorHome == null) {
-    return null
+  if (actorResolved.kind === 'miss' && hat != null) {
+    return { kind: 'revoked', activeOrgId: hat, user: actorRow }
   }
+  if (actorResolved.kind !== 'ok') {
+    return { kind: 'none' }
+  }
+  const actorHome = actorResolved.home
 
   const actorIsPlatformAdmin =
     actorHome.isAdmin === true && actorHome.orgType === PLATFORM_ORG_TYPE_CODE
@@ -74,8 +86,13 @@ export async function buildSessionResponseForRequest(
       target.org.deactivatedAt == null &&
       !(target.org.type === PLATFORM_ORG_TYPE_CODE && target.isAdmin)
     ) {
-      const targetHome = await resolveHomeOrgForUser(dataSource, target, sessionActiveOrgId(req))
-      if (targetHome != null) {
+      const targetResolved = await resolveHomeOrgForUser(
+        dataSource,
+        target,
+        sessionActiveOrgId(req),
+      )
+      if (targetResolved.kind === 'ok') {
+        const targetHome = targetResolved.home
         effective = target
         effectiveHome = targetHome
         impersonation = {
@@ -100,22 +117,15 @@ export async function buildSessionResponseForRequest(
     if (targetCtx == null) {
       canAccessPhi = false
     } else {
-      const resolver = new CrossOrgAccessResolver(dataSource)
       const isPlat = actorIsPlatformAdmin && impersonation == null
-      const grants = await resolver.resolveAccess(effectiveHome.orgId, targetCtx.id, {
+      const resolved = await resolveMergedOrgAdmission(dataSource, {
+        sourceOrgId: effectiveHome.orgId,
+        targetOrgId: targetCtx.id,
         isAdmin: effectiveHome.isAdmin,
         isPlatformAdmin: isPlat,
       })
-      const tree = await new VcpOrgRollupService(dataSource).authorizedFinancialTree(
-        effectiveHome.orgId,
-        { isAdmin: effectiveHome.isAdmin },
-      )
-      const entry = mergeFinancialEntry(
-        grants[0] ?? null,
-        tree.nodesByOrgId.get(targetCtx.id) ?? null,
-      )
-      canAccessPhi = entry?.canAccessPhi ?? false
-      isCrossOrgSession = entry != null
+      canAccessPhi = resolved.admission?.canAccessPhi ?? false
+      isCrossOrgSession = resolved.admission != null
       if (isCrossOrgSession) {
         crossOrgTargetId = targetCtx.id
       }
@@ -127,7 +137,15 @@ export async function buildSessionResponseForRequest(
       ? await computeNeedsOrgSelection(dataSource, effective.id, sessionActiveOrgId(req))
       : false
 
-  const opsScope = await resolveOpsScope(dataSource, effectiveHome.orgId)
+  const opsScope = await readableOpsScope(dataSource, {
+    userId: effective.id,
+    orgId: effectiveHome.orgId,
+    effectiveOrgId: effectiveHome.orgId,
+    isAdmin: effectiveHome.isAdmin,
+    homeIsAdmin: actorHome.isAdmin,
+    homeOrgType: actorHome.orgType,
+    actingAsUserId: impersonation?.actingAsUserId ?? null,
+  } as Principal)
   const operationalScopeOrgCount = opsScope?.operationalScopeOrgCount ?? 0
 
   const effectiveOrg = await dataSource.getRepository(Org).findOne({
@@ -177,5 +195,5 @@ export async function buildSessionResponseForRequest(
     ...sessionFieldsFromNonclinicalScope(nonclinical),
   }
 
-  return { principal, impersonation }
+  return { kind: 'ok', body: { principal, impersonation } }
 }

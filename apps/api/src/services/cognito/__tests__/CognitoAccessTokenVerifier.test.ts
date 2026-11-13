@@ -154,6 +154,9 @@ describe('CognitoAccessTokenVerifier', () => {
     expect(exactAssistantScope('openid')).toBe(false)
     expect(exactAssistantScope('openid quiver/api.read extra')).toBe(false)
     expect(exactAssistantScope('openid quiver/api.read')).toBe(true)
+    expect(exactAssistantScope('openid quiver/api.read quiver/api.write')).toBe(true)
+    expect(exactAssistantScope('quiver/api.write')).toBe(false)
+    expect(exactAssistantScope('openid quiver/api.write')).toBe(false)
   })
 
   it('shares one JWKS function per pool', () => {

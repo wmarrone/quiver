@@ -8,9 +8,9 @@ import type {
 } from '@quiver/types'
 import { Org } from '../../entities/Org'
 import { OrgRelationship } from '../../entities/OrgRelationship'
-import { CrossOrgAccessResolver } from '../authz/CrossOrgAccessResolver'
+import { resolveMergedOrgAdmission } from '../authz/mergedOrgAdmission'
 import { ORG_NETWORK_MAX_DEPTH } from '../orgs/orgNetworkDepth'
-import { mergeFinancialEntry, VcpOrgRollupService } from '../vcp/vcpOrgRollupService'
+import { VcpOrgRollupService } from '../vcp/vcpOrgRollupService'
 
 export { ORG_NETWORK_MAX_DEPTH }
 
@@ -60,11 +60,7 @@ function relationshipMatchesFilters(
 }
 
 export class OrgNetworkService {
-  private readonly accessResolver: CrossOrgAccessResolver
-
-  constructor(private readonly dataSource: DataSource) {
-    this.accessResolver = new CrossOrgAccessResolver(dataSource)
-  }
+  constructor(private readonly dataSource: DataSource) {}
 
   async getWholeNetwork(query: OrgNetworkQuery): Promise<OrgNetworkResponse> {
     const orgRepo = this.dataSource.getRepository(Org)
@@ -74,8 +70,13 @@ export class OrgNetworkService {
     const relRepo = this.dataSource.getRepository(OrgRelationship)
     const relWhere = query.includeDeactivated ? {} : { deactivatedAt: IsNull() }
     const relRows = await relRepo.find({ where: relWhere, order: { id: 'ASC' } })
+    const orgIds = new Set(orgs.map((o) => o.id))
     const relationships = relRows
-      .filter((r) => relationshipMatchesFilters(r, query.contextCodes, query.hipaaBaOnly))
+      .filter(
+        (r) =>
+          relationshipMatchesFilters(r, query.contextCodes, query.hipaaBaOnly) &&
+          (query.includeDeactivated || (orgIds.has(r.sourceOrgId) && orgIds.has(r.targetOrgId))),
+      )
       .map(relToResponse)
 
     const orgResponses = orgs.map(orgToResponse)
@@ -112,6 +113,16 @@ export class OrgNetworkService {
     const filteredRels = allRels.filter((r) =>
       relationshipMatchesFilters(r, query.contextCodes, query.hipaaBaOnly),
     )
+    const activeOrgIds = query.includeDeactivated
+      ? null
+      : new Set(
+          (
+            await orgRepo.find({
+              where: { deactivatedAt: IsNull() },
+              select: ['id'],
+            })
+          ).map((o) => o.id),
+        )
 
     const visitedOrgIds = new Set<number>([focusOrg.id])
     const includedRelIds = new Set<number>()
@@ -128,6 +139,9 @@ export class OrgNetworkService {
             neighbor = rel.sourceOrgId
           }
           if (neighbor == null) {
+            continue
+          }
+          if (activeOrgIds != null && !activeOrgIds.has(neighbor)) {
             continue
           }
           includedRelIds.add(rel.id)
@@ -149,12 +163,13 @@ export class OrgNetworkService {
       orgResponses = orgResponses.filter((o) => o.deactivatedAt == null)
     }
 
+    const returnedOrgIds = new Set(orgResponses.map((o) => o.id))
     const relationships = filteredRels
       .filter(
         (r) =>
           includedRelIds.has(r.id) &&
-          visitedOrgIds.has(r.sourceOrgId) &&
-          visitedOrgIds.has(r.targetOrgId),
+          returnedOrgIds.has(r.sourceOrgId) &&
+          returnedOrgIds.has(r.targetOrgId),
       )
       .map(relToResponse)
 
@@ -198,14 +213,14 @@ export class OrgNetworkService {
       if (target.id === perspectiveOrg.id) {
         continue
       }
-      const grants = await this.accessResolver.resolveAccess(perspectiveOrg.id, target.id, {
+      const resolved = await resolveMergedOrgAdmission(this.dataSource, {
+        sourceOrgId: perspectiveOrg.id,
+        targetOrgId: target.id,
         isAdmin: true,
         isPlatformAdmin: false,
+        tree: financialTree,
       })
-      const entry = mergeFinancialEntry(
-        grants[0] ?? null,
-        financialTree.nodesByOrgId.get(target.id) ?? null,
-      )
+      const entry = resolved.admission
       if (entry == null) {
         continue
       }

@@ -13,9 +13,9 @@ import { createDocumentsRouter } from '../../routes/documents'
 import type { DocumentStorageService } from '../../services/documents/DocumentStorageService'
 import type { Principal } from '../../types/principal'
 
-vi.mock('../../services/operational/resolveOpsScope', () => ({
-  resolveOpsScope: vi.fn(),
-  resolveOpsScopeOrgIds: vi.fn(async () => [1, 10]),
+vi.mock('../../services/operational/readableOpsScope', () => ({
+  readableOpsScope: vi.fn(),
+  resolveReadableOpsScopeOrgIds: vi.fn(async () => [1, 10]),
 }))
 
 const mockIsFeatureEnabled = vi.fn(async (key: string) => key !== 'never')
@@ -26,7 +26,7 @@ vi.mock('../../services/featureAccess/FeatureAccessResolver', () => ({
   })),
 }))
 
-import { resolveOpsScope } from '../../services/operational/resolveOpsScope'
+import { readableOpsScope } from '../../services/operational/readableOpsScope'
 
 function mockRes() {
   const res = {
@@ -360,7 +360,7 @@ describe('documentController', () => {
   })
 
   it('list with ownerPracticeSlug scopes to that practice org host documents', async () => {
-    ;(resolveOpsScope as ReturnType<typeof vi.fn>).mockResolvedValue({
+    ;(readableOpsScope as ReturnType<typeof vi.fn>).mockResolvedValue({
       self: { id: 1, slug: 'networkslug12345678901', name: 'Network', type: 1 },
       practices: [{ id: 10, slug: 'hubpracticeslug1234567', name: 'Hub', type: 2 }],
       scopeOrgIds: [1, 10],
@@ -397,7 +397,7 @@ describe('documentController', () => {
   })
 
   it('list with ownerPracticeSlug 404s when practice is outside ops scope', async () => {
-    ;(resolveOpsScope as ReturnType<typeof vi.fn>).mockResolvedValue({
+    ;(readableOpsScope as ReturnType<typeof vi.fn>).mockResolvedValue({
       self: { id: 1, slug: 'networkslug12345678901', name: 'Network', type: 1 },
       practices: [],
       scopeOrgIds: [1],

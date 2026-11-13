@@ -113,6 +113,17 @@ export class MemoryGrantStore implements GrantStore {
     return true
   }
 
+  async setScopeLevel(
+    id: number,
+    generation: number,
+    scopeLevel: AssistantGrantRow['scopeLevel'],
+  ): Promise<boolean> {
+    const row = this.rows.get(id)
+    if (row == null || row.status !== 'active' || row.generation !== generation) return false
+    row.scopeLevel = scopeLevel
+    return true
+  }
+
   async claimOpaqueRefresh(args: {
     id: number
     newHash: string

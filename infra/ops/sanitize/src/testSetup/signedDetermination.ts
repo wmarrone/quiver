@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fixtureAddendumPin } from '../badValues/addendum.js'
 
-/** A signed stand-in. The checked-in version 6 row stays a draft until Mark signs it. */
+/** A signed stand-in. The checked-in file has no map version 7 row until Mark signs one. */
 export function signedDetermination(mapSha256: string, mapVersion: number): string {
   const path = join(mkdtempSync(join(tmpdir(), 'sanitize-signed-')), 'expert-determination.yaml')
   writeFileSync(

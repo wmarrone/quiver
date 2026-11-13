@@ -1,14 +1,14 @@
-import { FindOperator } from 'typeorm'
+import { FindOperator, type DataSource } from 'typeorm'
 import { describe, expect, it } from 'vitest'
 import { ORG_TYPE_BY_KEY, RELATIONSHIP_CONTEXT_BY_KEY } from '@quiver/types'
 import { Org } from '../../../entities/Org'
 import { OrgRelationship } from '../../../entities/OrgRelationship'
-import { ORG_NETWORK_MAX_DEPTH } from '../../orgNetwork/orgNetworkService'
 import {
   collectDownwardPractices,
   resolveOpsContainmentGraph,
   resolveOpsScope,
 } from '../../operational/resolveOpsScope'
+import { resolveMergedOrgAdmission } from '../../authz/mergedOrgAdmission'
 import {
   applyFinancialReach,
   FinancialTreePlacementError,
@@ -154,6 +154,7 @@ describe('VcpOrgRollupService', () => {
         {
           orgId: 2,
           canAccessPhi: false,
+          stakeholderOnly: true,
           accessLevel: 'read',
           practiceGroupParentId: null,
         },
@@ -237,20 +238,20 @@ describe('VcpOrgRollupService', () => {
     })
   })
 
-  it('keeps the ops depth cap and includes the practice past it in the financial tree', async () => {
+  it('includes a practice twelve hops down and stops at a support-service org', async () => {
     const orgs: OrgRow[] = [org(1, NETWORK, 'root')]
     const rels: RelRow[] = []
     let previous = 1
-    for (let distance = 1; distance < ORG_NETWORK_MAX_DEPTH; distance += 1) {
-      const id = distance + 1
+    for (let hop = 1; hop <= 12; hop += 1) {
+      const id = hop + 1
       orgs.push(org(id, NETWORK, `hop-${id}`))
       rels.push(rel(rels.length + 1, previous, id, HOLDING))
       previous = id
     }
-    orgs.push(org(100, AUD_PRACTICE, 'in-range'))
+    orgs.push(org(100, AUD_PRACTICE, 'deep'))
     rels.push(rel(rels.length + 1, previous, 100, PORTFOLIO))
     orgs.push(org(200, NETWORK, 'practice-group', null, true))
-    orgs.push(org(201, AUD_PRACTICE, 'past-cap'))
+    orgs.push(org(201, AUD_PRACTICE, 'under-group'))
     rels.push(rel(rels.length + 1, previous, 200, HOLDING))
     rels.push(rel(rels.length + 1, 200, 201, PORTFOLIO))
     orgs.push(org(300, SUPPORT_SERVICE, 'support-stop'))
@@ -260,11 +261,11 @@ describe('VcpOrgRollupService', () => {
 
     const { service, dataSource } = rollup(orgs, rels)
     const ops = await collectDownwardPractices(dataSource, 1, 0)
-    expect(ops.map((practice) => practice.id)).toEqual([100])
+    expect(ops.map((practice) => practice.id)).toEqual([100, 201])
 
     const tree = await service.authorizedFinancialTree(1)
     expect(tree.orgIds).toEqual([100, 201])
-    expect(tree.orgSlugs).toEqual(['in-range', 'past-cap'])
+    expect(tree.orgSlugs).toEqual(['deep', 'under-group'])
     expect(tree.parentByPracticeId.get(201)).toBe(200)
     expect(tree.orgIds).not.toContain(301)
     expect(tree.switchTargetIds).not.toContain(300)
@@ -373,7 +374,33 @@ describe('VcpOrgRollupService', () => {
     })
     const tree = await service.authorizedFinancialTree(1)
     expect(tree.nodesByOrgId.get(12)?.canAccessPhi).toBe(false)
+    expect(tree.nodesByOrgId.get(12)?.stakeholderOnly).toBe(true)
     expect(tree.nodesByOrgId.get(10)?.canAccessPhi).toBe(true)
+    expect(tree.nodesByOrgId.get(10)?.stakeholderOnly).toBe(false)
+    const ds = dataSource as unknown as DataSource
+    const grantArgs = { sourceOrgId: 1, isAdmin: true, isPlatformAdmin: false, financialNode: null }
+    const stakeholderGrant = await resolveMergedOrgAdmission(ds, { ...grantArgs, targetOrgId: 12 })
+    const openGrant = await resolveMergedOrgAdmission(ds, { ...grantArgs, targetOrgId: 10 })
+    expect(stakeholderGrant.admission?.stakeholderReadOnly).toBe(true)
+    expect(stakeholderGrant.admission?.canAccessPhi).toBe(false)
+    expect(openGrant.admission?.stakeholderReadOnly).toBe(false)
+    expect(openGrant.admission?.canAccessPhi).toBe(true)
+    const stakeholderTree = await resolveMergedOrgAdmission(ds, {
+      sourceOrgId: 1,
+      targetOrgId: 12,
+      isAdmin: true,
+      isPlatformAdmin: false,
+      financialNode: tree.nodesByOrgId.get(12) ?? null,
+    })
+    const openTree = await resolveMergedOrgAdmission(ds, {
+      sourceOrgId: 1,
+      targetOrgId: 10,
+      isAdmin: true,
+      isPlatformAdmin: false,
+      financialNode: tree.nodesByOrgId.get(10) ?? null,
+    })
+    expect(stakeholderTree.admission?.stakeholderReadOnly).toBe(true)
+    expect(openTree.admission?.stakeholderReadOnly).toBe(false)
 
     const ops = await resolveOpsScope(dataSource, 1)
     expect(ops?.practices.map((practice) => practice.id)).toEqual([10])

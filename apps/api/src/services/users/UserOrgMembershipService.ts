@@ -1,3 +1,4 @@
+import { PLATFORM_ORG_TYPE_CODE } from '@quiver/types'
 import { IsNull, type DataSource, type EntityManager } from 'typeorm'
 import { Org } from '../../entities/Org'
 import { User } from '../../entities/User'
@@ -10,6 +11,14 @@ export type ResolvedHomeOrg = {
   isAdmin: boolean
   isProvider: boolean
 }
+
+/** `miss` is only returned in strict mode. Non-strict mode falls back to the default org. */
+export type HomeOrgResolution =
+  | { kind: 'ok'; home: ResolvedHomeOrg }
+  | { kind: 'miss' }
+  | { kind: 'no_principal' }
+
+type ChosenOrg = { orgId: number } | { slug: string }
 
 export type UserOrgMembershipSummary = {
   orgId: number
@@ -92,18 +101,89 @@ export async function userHasActiveMembership(
   return count > 0
 }
 
+function homeFromRow(row: {
+  orgId: number | string
+  orgSlug: string
+  orgType: number | string
+  isAdmin: boolean | number
+  isProvider: boolean | number
+}): ResolvedHomeOrg {
+  return {
+    orgId: Number(row.orgId),
+    orgSlug: row.orgSlug,
+    orgType: Number(row.orgType),
+    isAdmin: Boolean(row.isAdmin),
+    isProvider: Boolean(row.isProvider),
+  }
+}
+
 /**
- * Resolves the user's home org for principal/session: session `activeOrgId` when valid,
- * otherwise `user.org_id` (default org) with user-row role flags.
+ * One membership lookup for a chosen org. Does not read the default membership.
+ * A slug is an agent choice, and the platform org is not one of those.
+ * An id is the web hat: the switcher can select a platform membership.
+ */
+async function resolveChosenMembership(
+  dataSource: DataSource,
+  userId: number,
+  chosen: ChosenOrg,
+): Promise<ResolvedHomeOrg | null> {
+  const qb = dataSource
+    .getRepository(UserOrgMembership)
+    .createQueryBuilder('m')
+    .innerJoin(Org, 'o', 'o.id = m.orgId AND o.deactivatedAt IS NULL')
+    .where('m.userId = :userId', { userId })
+    .andWhere('m.deactivatedAt IS NULL')
+  if ('slug' in chosen) {
+    qb.andWhere('o.type != :platform', { platform: PLATFORM_ORG_TYPE_CODE }).andWhere(
+      'o.slug = :slug',
+      { slug: chosen.slug },
+    )
+  } else {
+    qb.andWhere('o.id = :orgId', { orgId: chosen.orgId })
+  }
+  const row = await qb
+    .select('o.id', 'orgId')
+    .addSelect('o.slug', 'orgSlug')
+    .addSelect('o.type', 'orgType')
+    .addSelect('m.isAdmin', 'isAdmin')
+    .addSelect('m.isProvider', 'isProvider')
+    .getRawOne<{
+      orgId: number | string
+      orgSlug: string
+      orgType: number | string
+      isAdmin: boolean | number
+      isProvider: boolean | number
+    }>()
+  return row == null ? null : homeFromRow(row)
+}
+
+/**
+ * Home org for a session or agent principal. Flags come from the membership row.
+ *
+ * A missing or deactivated default org row is `no_principal` before any hat is
+ * considered, including in strict mode. Strict mode with a chosen org (id or slug)
+ * reads that membership only and does not fall back. Choosing the default org's
+ * own id is still that chosen lookup. Non-strict mode never returns `miss`: an
+ * unusable hat falls through to the default membership.
  */
 export async function resolveHomeOrgForUser(
   dataSource: DataSource,
   user: User,
-  activeOrgId: number | undefined,
-): Promise<ResolvedHomeOrg | null> {
+  activeOrgId?: number,
+  options?: { strict?: boolean; orgSlug?: string },
+): Promise<HomeOrgResolution> {
   const defaultOrg = user.org
   if (defaultOrg == null || defaultOrg.deactivatedAt != null) {
-    return null
+    return { kind: 'no_principal' }
+  }
+
+  const slug = options?.orgSlug
+  const chosen: ChosenOrg | null =
+    slug != null && slug.length > 0 ? { slug } : activeOrgId != null ? { orgId: activeOrgId } : null
+
+  if (options?.strict === true && chosen != null) {
+    const home = await resolveChosenMembership(dataSource, user.id, chosen)
+    return home == null ? { kind: 'miss' } : { kind: 'ok', home }
   }
 
   const membershipRepo = dataSource.getRepository(UserOrgMembership)
@@ -118,11 +198,14 @@ export async function resolveHomeOrgForUser(
       })
       if (org != null) {
         return {
-          orgId: org.id,
-          orgSlug: org.slug,
-          orgType: org.type,
-          isAdmin: row.isAdmin,
-          isProvider: row.isProvider,
+          kind: 'ok',
+          home: {
+            orgId: org.id,
+            orgSlug: org.slug,
+            orgType: org.type,
+            isAdmin: row.isAdmin,
+            isProvider: row.isProvider,
+          },
         }
       }
     }
@@ -132,14 +215,17 @@ export async function resolveHomeOrgForUser(
     where: { userId: user.id, orgId: user.orgId, deactivatedAt: IsNull() },
   })
   if (defaultMembership == null) {
-    return null
+    return { kind: 'no_principal' }
   }
   return {
-    orgId: defaultOrg.id,
-    orgSlug: defaultOrg.slug,
-    orgType: defaultOrg.type,
-    isAdmin: defaultMembership.isAdmin,
-    isProvider: defaultMembership.isProvider,
+    kind: 'ok',
+    home: {
+      orgId: defaultOrg.id,
+      orgSlug: defaultOrg.slug,
+      orgType: defaultOrg.type,
+      isAdmin: defaultMembership.isAdmin,
+      isProvider: defaultMembership.isProvider,
+    },
   }
 }
 
