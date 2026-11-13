@@ -2,7 +2,6 @@ import { IsNull, type DataSource, type EntityManager } from 'typeorm'
 import { isPracticeOrgTypeCode, ORG_TYPE_BY_KEY, RELATIONSHIP_CONTEXT_BY_KEY } from '@quiver/types'
 import { Org } from '../../entities/Org'
 import { OrgRelationship } from '../../entities/OrgRelationship'
-import { ORG_NETWORK_MAX_DEPTH } from '../orgs/orgNetworkDepth'
 
 const PORTFOLIO_CONTEXT_CODE = RELATIONSHIP_CONTEXT_BY_KEY.get('portfolio')!.code
 const HOLDING_CONTEXT_CODE = RELATIONSHIP_CONTEXT_BY_KEY.get('holding')!.code
@@ -95,7 +94,7 @@ export async function resolveOpsScope(
   const selfOrg = toOpsScopeOrg(self)
 
   const practicesById = new Map<number, OpsScopeOrg>()
-  for (const p of await collectDownwardPractices(db, effectiveOrgId, 0, { maxDepth: null })) {
+  for (const p of await collectDownwardPractices(db, effectiveOrgId, 0)) {
     practicesById.set(p.id, p)
   }
 
@@ -176,7 +175,7 @@ async function collectSupportServiceCoverage(
 
     if (next.type === NETWORK_ORG_TYPE) {
       coverageById.set(next.id, toOpsScopeOrg(next))
-      for (const p of await collectDownwardPractices(db, next.id, 1, { maxDepth: null })) {
+      for (const p of await collectDownwardPractices(db, next.id, 1)) {
         practicesById.set(p.id, p)
       }
     }
@@ -199,10 +198,8 @@ export async function findActivePortfolioHoldingEdges(
 
 export type CollectDownwardHooks = {
   /**
-   * Numeric cap. `null` walks until the network-type continuation stops.
-   * Omitted means {@link ORG_NETWORK_MAX_DEPTH}. IWMS passes null so reads and
-   * the write owner lookup share one uncapped set. The containment walk in
-   * this file is also uncapped and stops on its visited set.
+   * Numeric cap. `null` or omitted walks until the network-type continuation
+   * stops. A visited org is not expanded again.
    */
   maxDepth?: number | null
   /** Nearest practice-group ancestor of the start org, or null. */
@@ -218,8 +215,7 @@ export async function collectDownwardPractices(
   hooks?: CollectDownwardHooks,
 ): Promise<OpsScopeOrg[]> {
   const orgRepo = db.getRepository(Org)
-  const maxDepth =
-    hooks == null || hooks.maxDepth === undefined ? ORG_NETWORK_MAX_DEPTH : hooks.maxDepth
+  const maxDepth = hooks?.maxDepth === undefined ? null : hooks.maxDepth
   const visited = new Set<number>([startOrgId])
   const queue: Array<{ orgId: number; depth: number; groupParentId: number | null }> = [
     {

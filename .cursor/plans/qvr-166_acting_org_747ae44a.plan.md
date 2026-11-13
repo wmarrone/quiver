@@ -122,14 +122,14 @@ AC8 asserts a field-name snapshot with none of those stripped keys at any depth,
 
 Mark's read ruling and the QVR-36 write-lookup removal are the same code change. Do not point IWMS at `financialTreeForViewer`: that tree is empty for a support-service org and includes stakeholder practices that IWMS and writes exclude.
 
-[`collectDownwardPractices`](apps/api/src/services/operational/resolveOpsScope.ts) already treats `maxDepth: null` as uncapped (the financial walk). Pass that at the two IWMS walks:
+[`collectDownwardPractices`](apps/api/src/services/operational/resolveOpsScope.ts) treats an omitted `maxDepth` as uncapped. The two IWMS walks omit it. Do not pass `{ maxDepth: null }`.
 
-- line 98, the caller's own portfolio and holding walk
-- line 179, inside `collectSupportServiceCoverage` (start depth is 1, so the default of 5 would still cap a client network)
+- the caller's own portfolio and holding walk
+- inside `collectSupportServiceCoverage` (start depth is 1)
 
 Leave `collectSupportServiceCoverage` in the union. Leave contact and vendor reads on [`resolveMasterDataScope`](apps/api/src/services/operational/resolveMasterDataScope.ts). Leave `assertEffectiveOrgWriteAccess` / `resolveMergedOrgAdmission` as the write gate. [`resolveOpsWriteTarget`](apps/api/src/services/operational/opsScopeWriteTarget.ts) line 64 then looks up the owner in the uncapped scope, so a practice past hop 5 is no longer 404 before admission.
 
-`ORG_NETWORK_MAX_DEPTH` and `CrossOrgAccessResolver.MAX_HIERARCHICAL_DEPTH` stay 5 for the operator subgraph and the grant walk.
+`ORG_NETWORK_MAX_DEPTH` stays 5 only as the operator org-network graph display radius. The grant walk has no hop cap. It stops on a visited `(rank, stakeholder)` state.
 
 The read rule is the spec's rule: a practice is readable exactly when an owner-practice write would pass. Writes already call `assertEffectiveOrgWriteAccess` (`resolveMergedOrgAdmission`) and then require the owner to be in this scope. Uncapping the scope removes the hop cap on both sides. It is not a second admission. Do not replace the set with the financial tree. Support-service coverage stays in the scope because that is the set writes already search, and the financial tree is empty for a support-service org. Stakeholder edges are not on this walk.
 
@@ -137,13 +137,13 @@ A parity test on one deep fixture is part of the change, not a follow-up. The fi
 
 The walk is one relationship query and one org query per network node, bounded by the caller's portfolio chain. Session, `GET /api/me`, and `resolveEffectiveFeatures` already run it. Chains of five hops or fewer cost the same as today. A longer chain adds one query pair per extra network. That is cheap enough to leave on those requests. Do not add a cache.
 
-`operationalScopeOrgCount` moves with the walk. Leaving the count capped would hide facilities and equipment for a network whose practices sit past hop 5 while the lists returned rows. The group-membership cascade also stops pruning a member past hop 5. That is intended: a practice the walk can see stays a member.
+`operationalScopeOrgCount` moves with the walk. Leaving the count capped would hide facilities and equipment for a network whose practices sit past hop 5 while the lists returned rows. The group-membership cascade has no hop cap. It stops on its visited set. A practice the walk can see stays a member.
 
 | Call | What | Verdict |
 | --- | --- | --- |
-| `resolveOpsScope.ts:98` | Portfolio walk inside `resolveOpsScope` | Moves. Pass `maxDepth: null`. |
+| `resolveOpsScope.ts` | Portfolio walk inside `resolveOpsScope` | Moves. Omit `maxDepth`. |
 | `resolveOpsScope.ts:135` | `resolveOpsScopeOrgIds` delegates here | Moves with every caller below. |
-| `resolveOpsScope.ts:179` | Support-service client walk, start depth 1 | Moves. Pass `maxDepth: null`, or a client network stays capped at four more hops. |
+| `resolveOpsScope.ts` | Support-service client walk, start depth 1 | Moves. Omit `maxDepth`. |
 | `opsScopeWriteTarget.ts:64` | Write owner lookup before admission | Moves. This is the QVR-36 cap. |
 | `iwmsReads/opsScopePractices.ts:15` | Practice list | Moves. |
 | `iwmsReads/orgProfile.ts:105` | Profile `ownerPracticeSlug` | Moves. |
@@ -169,16 +169,16 @@ The walk is one relationship query and one org query per network node, bounded b
 | `sessionPrincipal.ts:122` | Session `operationalScopeOrgCount` | Moves. Same walk. See the cost note. |
 | `meController.ts:114` | `GET /api/me` count | Moves. Same walk. |
 | `resolveEffectiveFeatures.ts:35` | Hide facilities and equipment when the count is 0 | Moves. Same walk. |
-| `vcpOrgRollupService.ts:209` | Financial tree walk | Stays. Already `maxDepth: null`. Do not route IWMS through it. |
+| `vcpOrgRollupService.ts` | Financial tree walk | Stays on the financial walker. Omits `maxDepth`. Do not route IWMS through it. |
 
 These do not call the three functions. They stay for the reason given:
 
 - Contact and vendor reads on `resolveMasterDataScope`, and their write gates. Upward-only.
 - `financialTreeForViewer`, KPI membership, and the financial-dashboard PHI gate.
 - `resolveMergedOrgAdmission` in org-context, session PHI, and the operator-graph overlay. It stays the write gate. It does not become the IWMS id list.
-- `resolveOpsContainmentGraph`, `walkContainmentDown`, and `getSubgraph`. Planner arrangement and the operator graph. `ORG_NETWORK_MAX_DEPTH` and `MAX_HIERARCHICAL_DEPTH` stay 5 for those.
+- `resolveOpsContainmentGraph`, `walkContainmentDown`, and `getSubgraph`. Planner arrangement and the operator graph. `walkContainmentDown` has no hop cap. `getSubgraph` still clamps to `ORG_NETWORK_MAX_DEPTH`, the display radius.
 
-Test call sites update expectations. They are not a production move: `resolveOpsScope.test.ts`, `vcpOrgRollupService.test.ts` (lines 262, 378, 382, including the deep-practice absence assert), `practiceRollupScope.test.ts`, `orgRelationships.api.integration.test.ts` (lines 447, 462, 918), and `softDeleteEdgesOfDeactivatedOrgs.integration.test.ts` line 197.
+Test call sites update expectations. They are not a production move: `resolveOpsScope.test.ts`, `vcpOrgRollupService.test.ts` (a literal twelve-hop chain includes the deep practice and stops at a support-service org), `practiceRollupScope.test.ts`, `orgRelationships.api.integration.test.ts`, and `softDeleteEdgesOfDeactivatedOrgs.integration.test.ts`.
 
 ## 5. Audit and write binding
 
@@ -205,7 +205,7 @@ The settings page does not render that consent sentence. Its reach copy is the p
 
 Edit the docs under `docs/` only. `pnpm updocs` refreshes `apps/api/content/operator-docs/`. Do not hand-edit that copy. Update `assistant-mcp-architecture.md` and `assistant-mcp-operations.md`, plus [`docs/identity-and-auth-architecture.md`](docs/identity-and-auth-architecture.md) §4.1 (no silent hat fallback on the customer's own session; do not describe an impersonation change), §8.4 (the revoked-hat audit), and §11 (the new problem type). Replace the default-home sentences at architecture lines 54, 60, 62, and 101. Record `orgSlug`, `list_my_orgs`, the single denial, `actingOrgSource`, both `get_practice` fields, the hash binding, and that agents never send `X-Org-Context`.
 
-Also correct the IWMS sentences that still say the practice walk stops at 5 hops: [`docs/iwms-operations-and-portfolio-scoping.md`](docs/iwms-operations-and-portfolio-scoping.md) (group-unit cascade) and the matching prune sentence in `docs/identity-and-auth-operations.md`. Leave the grant-walk "five hops" alone, in the identity docs and in [`docs/persona-capabilities.md`](docs/persona-capabilities.md). That ceiling is `MAX_HIERARCHICAL_DEPTH`, and this card does not change it.
+Also correct the IWMS sentences that still say the practice walk or the grant walk stops at 5 hops: [`docs/iwms-operations-and-portfolio-scoping.md`](docs/iwms-operations-and-portfolio-scoping.md) (group-unit cascade), the matching prune sentence in `docs/identity-and-auth-operations.md`, and the grant-walk ceiling in the identity docs and [`docs/persona-capabilities.md`](docs/persona-capabilities.md). There is no hop cap on those walks. `ORG_NETWORK_MAX_DEPTH` is only the operator graph display radius.
 
 ## 7. Tests
 

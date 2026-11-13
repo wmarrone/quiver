@@ -5,6 +5,38 @@ import { Org } from '../../entities/Org'
 import { OrgRelationship } from '../../entities/OrgRelationship'
 import { accessAlongEdge, leastPermissive, morePermissive, rankAccess } from './crossOrgPolicy'
 
+/** Higher than every real access rank, so the unconstrained start dominates a return to it. */
+const UNCONSTRAINED_RANK = 4
+
+type AccessFrontier = { sh: number; noSh: number }
+
+function emptyFrontier(): AccessFrontier {
+  return { sh: Number.NEGATIVE_INFINITY, noSh: Number.NEGATIVE_INFINITY }
+}
+
+/** A non-stakeholder state at rank `r` dominates every state of rank `≤ r`. */
+function stateDominated(
+  front: AccessFrontier | undefined,
+  stakeholder: boolean,
+  rank: number,
+): boolean {
+  if (front == null) return false
+  if (front.noSh >= rank) return true
+  return stakeholder && front.sh >= rank
+}
+
+function noteFrontier(
+  fronts: Map<number, AccessFrontier>,
+  org: number,
+  stakeholder: boolean,
+  rank: number,
+): void {
+  const front = fronts.get(org) ?? emptyFrontier()
+  if (stakeholder) front.sh = Math.max(front.sh, rank)
+  else front.noSh = Math.max(front.noSh, rank)
+  fronts.set(org, front)
+}
+
 export type CrossOrgAccessLevel = 'full' | 'read' | 'restricted'
 
 export type CrossOrgAccess = {
@@ -29,10 +61,11 @@ export class CrossOrgAccessResolver {
 
   /**
    * Resolves cross-org access from `principalOrgId` to `targetOrgId` (different orgs).
-   * The walk has no hop cap. Each org is expanded once. Paths that reach it
-   * before that expansion are merged: the more permissive level wins, and one
-   * open path clears the stakeholder flag. A path that arrives after the
-   * expansion does not reopen the org. The visited set is what stops a cycle.
+   * The walk has no hop cap. An org is expanded again when a strictly better
+   * (rank, stakeholder-flag) state reaches it, and it is not expanded twice
+   * for the same or a dominated state. The visited guard is keyed on that
+   * state, so a cycle terminates. Each org is expanded at most once per rank
+   * and stakeholder state.
    *
    * Returns a single grant: the best `accessLevel` found over any completed path, and
    * `canAccessPhi` is true when any completed path avoids a stakeholder edge.
@@ -42,8 +75,11 @@ export class CrossOrgAccessResolver {
    * BFS pruning is Pareto over `(cumulative rank, pathContainsStakeholder)`: a
    * non-stakeholder path with rank `r` dominates any path of rank `≤ r`; a stakeholder
    * path with rank `r` only dominates other stakeholder paths of rank `≤ r`.
-   * The walk still runs one relationship query per expanded org and one org
-   * query per edge.
+   * Two arrivals still waiting for the same org are folded into one queue entry.
+   * The access level is the more permissive of the two, and the stakeholder flag
+   * stays set only when both arrivals are stakeholder paths. The grant recorded
+   * for a target is still the rule above. The walk runs one relationship
+   * query per expanded state and one org query per edge.
    */
   async resolveAccess(
     principalOrgId: number,
@@ -78,23 +114,24 @@ export class CrossOrgAccessResolver {
       pathContainsStakeholder: boolean
     }
 
-    /** Best rank seen for each org keyed by stakeholder-state (`sh` = path contained stakeholder). */
-    type Frontier = { sh: number; noSh: number }
-
     const queue: QueueState[] = [{ org: principalOrgId, acc: null, pathContainsStakeholder: false }]
     const pending = new Map<number, QueueState>()
-    const expanded = new Set<number>()
-    const bestAccByOrg = new Map<number, Frontier>()
+    const seen = new Map<number, AccessFrontier>()
+    const expanded = new Map<number, AccessFrontier>()
 
     let bestLevel: CrossOrgAccessLevel | null = null
     let bestContext = 0
     let bestCanAccessPhi = false
 
+    const stateRank = (acc: CrossOrgAccessLevel | null): number =>
+      acc == null ? UNCONSTRAINED_RANK : rankAccess(acc)
+
     while (queue.length > 0) {
       const state = queue.shift()!
-      if (expanded.has(state.org)) continue
-      expanded.add(state.org)
       pending.delete(state.org)
+      const rank = stateRank(state.acc)
+      if (stateDominated(expanded.get(state.org), state.pathContainsStakeholder, rank)) continue
+      noteFrontier(expanded, state.org, state.pathContainsStakeholder, rank)
 
       const incident = await relRepo.find({
         where: [
@@ -138,30 +175,18 @@ export class CrossOrgAccessResolver {
           continue
         }
 
-        if (expanded.has(next)) {
-          continue
-        }
-
         const nextOrg = await orgRepo.findOne({ where: { id: next, deactivatedAt: IsNull() } })
         if (nextOrg == null) {
           continue
         }
 
-        const front = bestAccByOrg.get(next) ?? { sh: 0, noSh: 0 }
-        // A non-stakeholder path at rank ≥ cumRank dominates any incoming path at cumRank.
-        if (front.noSh >= cumRank) {
+        if (
+          stateDominated(expanded.get(next), pathHasStakeholder, cumRank) ||
+          stateDominated(seen.get(next), pathHasStakeholder, cumRank)
+        ) {
           continue
         }
-        // For stakeholder incoming, a previously-seen stakeholder path at rank ≥ cumRank also dominates.
-        if (pathHasStakeholder && front.sh >= cumRank) {
-          continue
-        }
-        if (pathHasStakeholder) {
-          front.sh = cumRank
-        } else {
-          front.noSh = cumRank
-        }
-        bestAccByOrg.set(next, front)
+        noteFrontier(seen, next, pathHasStakeholder, cumRank)
         const queued = pending.get(next)
         if (queued != null) {
           queued.acc = queued.acc == null ? cumulative : morePermissive(queued.acc, cumulative)

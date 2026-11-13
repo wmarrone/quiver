@@ -214,7 +214,6 @@ export async function loadAuthorizedFinancialTree(
     notePath(root.id, viaStakeholder)
     switchIds.add(root.id)
     await collectDownwardPractices(dataSource, root.id, 0, {
-      maxDepth: null,
       initialGroupParentId: root.isPracticeGroup === true ? root.id : null,
       onPractice: (org, info) => noteEdge(org, info.edge, info.groupParentId),
       onNetwork: (org, info) => noteEdge(org, info.edge, info.groupParentId),

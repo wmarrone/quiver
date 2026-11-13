@@ -215,6 +215,24 @@ describeDb('integration: acting org on the assistant payload', () => {
     expect(await activeTags(home.id)).toBe(homeBefore)
   })
 
+  it('a practice non-admin with no orgSlug gets the feature-gate denial', async () => {
+    const home = await seedOrg(AppDataSource, { name: 'Feature gate practice', type: PRACTICE })
+    const who = await connect(home.id, 'featgate', false)
+    const refused = await mcp(who, 'create_iwms_record', {
+      resource: 'location_tag',
+      data: { name: 'No slug' },
+    })
+    expect(refused.body.result?.isError).toBe(true)
+    expect(refused.body.result?.structuredContent).toEqual({
+      status: 403,
+      problem: {
+        type: '/problems/forbidden',
+        title: 'Access denied',
+        status: 403,
+      },
+    })
+  })
+
   it('AC5(b): a membership that dies between composed calls is denied and writes no row', async () => {
     const home = await seedOrg(AppDataSource, { name: 'Mid-call practice', type: PRACTICE })
     const who = await connect(home.id, 'mid')

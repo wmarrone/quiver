@@ -855,6 +855,99 @@ describe('externalCredentialController', () => {
     expect(credRepo.save).not.toHaveBeenCalled()
   })
 
+  it('denies a read-level caller switched into the vendor owning org', async () => {
+    denyEffectiveWrite()
+    credRepo.findOne = vi.fn().mockResolvedValue(activeCredential())
+    const c = controller()
+    const slug = 'credslug123456789012345'
+    const principal = switchedReaderPrincipal()
+    const runs: Array<[(res: ReturnType<typeof mockRes>) => Promise<unknown>, string]> = [
+      [
+        (res) =>
+          c.create(
+            {
+              principal,
+              body: {
+                hostType: 'vendor',
+                hostSlug: 'vendorslug123456789012',
+                label: 'Warranty portal',
+                password: 'password12',
+              },
+              audit: { log: vi.fn() },
+            } as unknown as Request,
+            res,
+            vi.fn(),
+          ) as Promise<unknown>,
+        'create',
+      ],
+      [
+        (res) =>
+          c.update(
+            {
+              principal,
+              params: { slug },
+              body: { label: 'Renamed' },
+              audit: { log: vi.fn() },
+            } as unknown as Request,
+            res,
+            vi.fn(),
+          ) as Promise<unknown>,
+        'update',
+      ],
+      [
+        (res) =>
+          c.rotateSecret(
+            {
+              principal,
+              params: { slug },
+              body: { password: 'rotatedpass1' },
+              audit: { log: vi.fn() },
+            } as unknown as Request,
+            res,
+            vi.fn(),
+          ) as Promise<unknown>,
+        'rotate',
+      ],
+      [
+        (res) =>
+          c.reveal(
+            {
+              principal,
+              params: { slug },
+              audit: { log: vi.fn() },
+            } as unknown as Request,
+            res,
+            vi.fn(),
+          ) as Promise<unknown>,
+        'reveal',
+      ],
+      [
+        (res) =>
+          c.remove(
+            {
+              principal,
+              params: { slug },
+              audit: { log: vi.fn() },
+            } as unknown as Request,
+            res,
+            vi.fn(),
+          ) as Promise<unknown>,
+        'remove',
+      ],
+    ]
+    for (const [run, name] of runs) {
+      const res = mockRes()
+      await run(res)
+      expect(res.statusCode, name).toBe(403)
+      expect(res.body, name).toMatchObject({ type: '/problems/cross-org-denied', status: 403 })
+    }
+    expect(effectiveWrite).toHaveBeenCalled()
+    expect(crossOrgWrite).not.toHaveBeenCalled()
+    expect(encryptedFields.encrypt).not.toHaveBeenCalled()
+    expect(encryptedFields.decrypt).not.toHaveBeenCalled()
+    expect(credRepo.save).not.toHaveBeenCalled()
+  })
+
   it('omits a credential outside the readable scope from lookup and list', async () => {
     const outside = locationCredential()
     outside.orgId = 99

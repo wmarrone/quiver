@@ -3,7 +3,6 @@ import { describe, expect, it } from 'vitest'
 import { ORG_TYPE_BY_KEY, RELATIONSHIP_CONTEXT_BY_KEY } from '@quiver/types'
 import { Org } from '../../../entities/Org'
 import { OrgRelationship } from '../../../entities/OrgRelationship'
-import { ORG_NETWORK_MAX_DEPTH } from '../../orgNetwork/orgNetworkService'
 import {
   collectDownwardPractices,
   resolveOpsContainmentGraph,
@@ -239,20 +238,20 @@ describe('VcpOrgRollupService', () => {
     })
   })
 
-  it('keeps the ops depth cap and includes the practice past it in the financial tree', async () => {
+  it('includes a practice twelve hops down and stops at a support-service org', async () => {
     const orgs: OrgRow[] = [org(1, NETWORK, 'root')]
     const rels: RelRow[] = []
     let previous = 1
-    for (let distance = 1; distance < ORG_NETWORK_MAX_DEPTH; distance += 1) {
-      const id = distance + 1
+    for (let hop = 1; hop <= 12; hop += 1) {
+      const id = hop + 1
       orgs.push(org(id, NETWORK, `hop-${id}`))
       rels.push(rel(rels.length + 1, previous, id, HOLDING))
       previous = id
     }
-    orgs.push(org(100, AUD_PRACTICE, 'in-range'))
+    orgs.push(org(100, AUD_PRACTICE, 'deep'))
     rels.push(rel(rels.length + 1, previous, 100, PORTFOLIO))
     orgs.push(org(200, NETWORK, 'practice-group', null, true))
-    orgs.push(org(201, AUD_PRACTICE, 'past-cap'))
+    orgs.push(org(201, AUD_PRACTICE, 'under-group'))
     rels.push(rel(rels.length + 1, previous, 200, HOLDING))
     rels.push(rel(rels.length + 1, 200, 201, PORTFOLIO))
     orgs.push(org(300, SUPPORT_SERVICE, 'support-stop'))
@@ -262,11 +261,11 @@ describe('VcpOrgRollupService', () => {
 
     const { service, dataSource } = rollup(orgs, rels)
     const ops = await collectDownwardPractices(dataSource, 1, 0)
-    expect(ops.map((practice) => practice.id)).toEqual([100])
+    expect(ops.map((practice) => practice.id)).toEqual([100, 201])
 
     const tree = await service.authorizedFinancialTree(1)
     expect(tree.orgIds).toEqual([100, 201])
-    expect(tree.orgSlugs).toEqual(['in-range', 'past-cap'])
+    expect(tree.orgSlugs).toEqual(['deep', 'under-group'])
     expect(tree.parentByPracticeId.get(201)).toBe(200)
     expect(tree.orgIds).not.toContain(301)
     expect(tree.switchTargetIds).not.toContain(300)

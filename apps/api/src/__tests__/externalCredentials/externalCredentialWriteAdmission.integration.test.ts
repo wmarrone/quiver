@@ -12,6 +12,7 @@ import { Location } from '../../entities/Location'
 import { Org } from '../../entities/Org'
 import { OrgFeatureGrant } from '../../entities/OrgFeatureGrant'
 import { OrgRelationship } from '../../entities/OrgRelationship'
+import { Vendor } from '../../entities/Vendor'
 import type { EncryptedFieldService } from '../../services/crypto/EncryptedFieldService'
 import { testPrincipal } from '../testPrincipal'
 
@@ -22,6 +23,7 @@ const portfolio = RELATIONSHIP_CONTEXT_BY_KEY.get('portfolio')!.code
 const networkType = ORG_TYPE_BY_KEY.get('network')!.code
 const practiceType = ORG_TYPE_BY_KEY.get('aud_practice')!.code
 const locationHost = EXTERNAL_CREDENTIAL_HOST_TYPE_BY_KEY.get('location')!.code
+const vendorHost = EXTERNAL_CREDENTIAL_HOST_TYPE_BY_KEY.get('vendor')!.code
 
 /**
  * Deny path must not touch KMS. A 502 from this stub means the write check
@@ -278,6 +280,120 @@ describeOrSkip('external credential write admission (set QUIVER_INTEGRATION_DB=1
           body: {
             hostType: 'location',
             hostSlug: savedLocation.slug,
+            label: 'Another portal',
+            password: 'password12',
+          },
+        } as unknown as Request,
+        res,
+        () => undefined,
+      ),
+    )
+    await denied((res) =>
+      controller.update(
+        {
+          principal,
+          params: { slug },
+          body: { label: 'Renamed' },
+        } as unknown as Request,
+        res,
+        () => undefined,
+      ),
+    )
+    await denied((res) =>
+      controller.rotateSecret(
+        {
+          principal,
+          params: { slug },
+          body: { password: 'password12' },
+        } as unknown as Request,
+        res,
+        () => undefined,
+      ),
+    )
+    await denied((res) =>
+      controller.remove(
+        { principal, params: { slug } } as unknown as Request,
+        res,
+        () => undefined,
+      ),
+    )
+  })
+
+  it('denies a read-level caller switched into the vendor owning org', async () => {
+    const home = await makeOrg(networkType)
+    const practice = await makeOrg(practiceType)
+    const rel = new OrgRelationship()
+    rel.sourceOrgId = home.id
+    rel.targetOrgId = practice.id
+    rel.context = portfolio
+    rel.isHipaaBa = false
+    rel.deactivatedAt = null
+    rel.metadata = null
+    await AppDataSource.getRepository(OrgRelationship).save(rel)
+
+    const grant = new OrgFeatureGrant()
+    grant.orgId = home.id
+    grant.roleKey = 'org_user'
+    grant.featureKey = 'operational.facilities.manage'
+    grant.enabled = true
+    await AppDataSource.getRepository(OrgFeatureGrant).save(grant)
+
+    const vendor = new Vendor()
+    vendor.orgId = practice.id
+    vendor.name = 'Switched vendor'
+    vendor.deactivatedAt = null
+    const savedVendor = await AppDataSource.getRepository(Vendor).save(vendor)
+
+    const credential = new ExternalCredential()
+    credential.orgId = practice.id
+    credential.hostType = vendorHost
+    credential.hostId = savedVendor.id
+    credential.label = 'Vendor portal'
+    credential.username = null
+    credential.passwordCiphertext = 'v1:not-a-real-ciphertext'
+    credential.passwordPreview = 'xx…xx'
+    credential.notes = null
+    credential.deactivatedAt = null
+    const saved = await AppDataSource.getRepository(ExternalCredential).save(credential)
+
+    const principal = testPrincipal({
+      userId: 4,
+      orgId: home.id,
+      orgSlug: home.slug,
+      orgType: home.type,
+      isAdmin: false,
+      effectiveOrgId: practice.id,
+      effectiveOrgSlug: practice.slug,
+      effectiveOrgType: practice.type,
+      homeOrgType: home.type,
+      homeIsAdmin: false,
+      isCrossOrg: true,
+    })
+    const controller = createExternalCredentialController({
+      dataSource: AppDataSource,
+      encryptedFields,
+    })
+    const denied = async (run: (res: ReturnType<typeof mockRes>) => unknown): Promise<void> => {
+      const res = mockRes()
+      await run(res)
+      expect(res.statusCode).toBe(403)
+      expect(res.body?.type).toBe('/problems/cross-org-denied')
+    }
+    const slug = saved.slug
+    await denied((res) =>
+      controller.reveal(
+        { principal, params: { slug }, audit: undefined } as unknown as Request,
+        res,
+        () => undefined,
+      ),
+    )
+    await denied((res) =>
+      controller.create(
+        {
+          principal,
+          body: {
+            hostType: 'vendor',
+            hostSlug: savedVendor.slug,
             label: 'Another portal',
             password: 'password12',
           },

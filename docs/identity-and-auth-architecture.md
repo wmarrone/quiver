@@ -603,7 +603,7 @@ Implemented in [CrossOrgAccessResolver](../apps/api/src/services/authz/CrossOrgA
 
 **Levels:** `full` (3) > `read` (2) > `restricted` (1).
 
-**Algorithm:** BFS from `principalOrgId` to `targetOrgId`. The walk has no hop cap. A node is not expanded again once a path of equal or better rank has already reached it.
+**Algorithm:** BFS from `principalOrgId` to `targetOrgId`. The walk has no hop cap. An organization is expanded again when a strictly better rank or stakeholder-state arrives, and it is not expanded twice for the same or a dominated state. That guard stops a cycle. It is bounded by the access ranks and the two stakeholder states.
 
 - All supported relationship contexts are hierarchical; multi-hop chains may continue through any active edge.
 - For each edge, [accessAlongEdge](../apps/api/src/services/authz/crossOrgPolicy.ts) determines the level that hop confers.

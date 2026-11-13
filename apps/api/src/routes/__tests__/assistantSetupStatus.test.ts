@@ -155,6 +155,52 @@ describe('assistant setup status', () => {
     expect(none.connectors).toEqual([])
   })
 
+  it('hides scope changes when assistant access is off and when no grant exists', async () => {
+    const env = harness()
+    const off = express()
+    off.use(express.json())
+    off.use((req: Request, _res: Response, next: NextFunction) => {
+      req.principal = { homeUserId: 7, homeOrgId: 3 } as never
+      next()
+    })
+    off.use(
+      '/api/me',
+      createAssistantGrantRouter({
+        dataSource: env.dataSource as never,
+        grants: env.grants,
+        platformSettings: { getAssistantMcp: async () => false } as never,
+        oauthClientId: CLIENT,
+      }),
+    )
+    const disabled = await request(off)
+      .post('/api/me/assistant-grant/scope')
+      .send({ level: 'read' })
+    expect(disabled.status).toBe(404)
+    expect(disabled.body.type).toBe('/problems/not-found')
+
+    const open = express()
+    open.use(express.json())
+    open.use((req: Request, _res: Response, next: NextFunction) => {
+      req.principal = { homeUserId: 7, homeOrgId: 3 } as never
+      req.audit = { log: async () => undefined } as never
+      next()
+    })
+    open.use(
+      '/api/me',
+      createAssistantGrantRouter({
+        dataSource: env.dataSource as never,
+        grants: env.grants,
+        platformSettings: { getAssistantMcp: async () => true } as never,
+        oauthClientId: CLIENT,
+      }),
+    )
+    const missing = await request(open)
+      .post('/api/me/assistant-grant/scope')
+      .send({ level: 'read' })
+    expect(missing.status).toBe(404)
+    expect(missing.body.type).toBe('/problems/not-found')
+  })
+
   it('downgrades a read-and-write grant and writes only before, after, and grantSlug', async () => {
     const env = harness()
     const installed = await env.grants.installOn(env.uow.grants, {

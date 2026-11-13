@@ -486,10 +486,9 @@ async function seedPastCap(
   const orgIds: number[] = []
   let previous = fromOrgId
   let group: Org | null = null
-  // Six holding hops, then the portfolio edge: seven edges. The grant walk
-  // and the operator containment walk are both uncapped, so this practice
-  // is inside both. `collectDownwardPractices` still stops at
-  // ORG_NETWORK_MAX_DEPTH when the caller omits maxDepth.
+  // Six holding hops, then the portfolio edge: seven edges. The grant walk,
+  // the operator containment walk, and an omitted-depth practice walk are
+  // all uncapped, so this practice is inside each of them.
   for (let hop = 0; hop < 6; hop += 1) {
     const node = await seedOrg(AppDataSource, { name: `${label} hop ${hop}`, type: NETWORK })
     if (hop === 5) {
