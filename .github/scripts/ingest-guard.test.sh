@@ -2,6 +2,9 @@
 # Ingest-guard fixtures. Each id names the mutation that must turn the case red.
 #
 # R1-sql              add a.sql
+# trail-dot-sql       top.sql. is still a sql file
+# trail-dot-fixtures  fixtures/a.sql. is still a sql file
+# trail-dot-zip       x.zip. is still a zip file
 # R1-SQL              add a.SQL
 # R1-sql-gz           add a.sql.gz
 # R1-nested-dump      add dir/nested/file.dump
@@ -197,6 +200,20 @@ add_named() {
   want_fail "$id"
 }
 
+# A trailing dot never reaches the work tree on Windows, so the path is written
+# straight into the index. top.sql. must still trip the same rule as top.sql.
+add_trailing_dot() {
+  local id=$1
+  local rel=$2
+  local blob
+  new_repo
+  blob=$(printf 'x\n' | git -C "$LAST" hash-object -w --stdin)
+  git -C "$LAST" update-index --add --cacheinfo "100644,${blob},${rel}"
+  git -C "$LAST" commit -qm add
+  run_guard "$LAST" "$(root_of "$LAST")" "$(tip_of "$LAST")"
+  want_fail "$id"
+}
+
 load_workflow_json
 for job in gitleaks ingest-guard; do
   name_count=$(jq --arg n "$job" '[.jobs[].name | select(. == $n)] | length' "$work/wf.json")
@@ -327,6 +344,9 @@ if [ ! -f "$GUARD" ]; then
 fi
 
 add_named R1-sql a.sql
+add_trailing_dot trail-dot-sql top.sql.
+add_trailing_dot trail-dot-fixtures fixtures/a.sql.
+add_trailing_dot trail-dot-zip x.zip.
 add_named R1-SQL a.SQL
 add_named R1-sql-gz a.sql.gz
 add_named R1-nested-dump dir/nested/file.dump

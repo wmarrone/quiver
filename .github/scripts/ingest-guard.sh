@@ -242,6 +242,11 @@ split_ext() {
   LAST_EXT=""
   ALL_EXTS=" "
   OTHER_BLOCKED=0
+  # read -a drops the empty field after a trailing dot, so top.sql. would have no
+  # extension. Strip those dots first. top.sql. is a sql file.
+  while [[ "$lower" == *. ]]; do
+    lower=${lower%.}
+  done
   if [[ "$lower" == *.* ]]; then
     LAST_EXT=${lower##*.}
     rest=${lower#*.}
