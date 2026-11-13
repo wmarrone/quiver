@@ -17,6 +17,8 @@ export const EXTERNAL_CREDENTIAL_HOST_CODEBOOK: Readonly<Record<number, string>>
 
 export const AUDIT_RESOURCE_DOMAINS: Readonly<Record<string, string>> = {
   assistant_oauth_grant: 'assistant_oauth_grant',
+  assistant_write_idempotency: 'assistant_write_idempotency',
+  attestation_review: 'attestation_review',
   auth_domain: 'auth_domain',
   authorization: 'authorization',
   cdr_appointment_type: 'cdr_appointment_type',
