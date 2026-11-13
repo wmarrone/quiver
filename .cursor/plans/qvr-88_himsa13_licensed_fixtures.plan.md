@@ -1,66 +1,68 @@
 ---
 name: QVR-88 HIMSA fixtures
-overview: Build plan for the licensed HIMSA 1.3 sample pack. The fixture pull request merges only after PR 109 is on master. Stage 2 waits on that fixture pull request and the plan-only pull request. The All_Records pin and the Office-file swap are relayed by Thomas (7ccbe4a5), not rulings, and stay questions for Mark.
+overview: Build plan for the licensed HIMSA 1.3 sample pack. The fixture pull request merges only after PR 109 and the 12 MiB ingest-guard cap (Mark 271cfed4) are on master. The 33 SharePoint-modified Office files stay at their 8181cc6d bytes (Mark 3aec083c), so Blackhat's 8181cc6d decoded re-scan (7a39c031) stands without a fresh re-scan. Stage 2 waits on that fixture pull request and the plan-only pull request.
 isProject: false
 ---
 
 # QVR-88: licensed HIMSA 1.3 fixtures
 
-QVR-108 code is cited at `fb3e7617`. The pack commit is `8181cc6d`. GitHub `master` is `c08380e0`. That commit has no ingest-guard, no allowlist, no `.gitleaks.toml`, and no `gitleaks` job. `QVR-88` at `8181cc6d` contains QVR-108's commits and the pack. Records are cited by id. Fields are cited by name. Counts, kinds, sizes, and paths are in this plan. Pack values are not.
+QVR-108 code is cited at `fb3e7617`. The pack commit is `8181cc6d` (licensed tree `d141c84b`). GitHub `master` is `c08380e0`. That commit has no ingest-guard, no allowlist, no `.gitleaks.toml`, and no `gitleaks` job. `QVR-88` at `8181cc6d` contains QVR-108's commits and the pack. Records are cited by id. Fields are cited by name. Counts, kinds, sizes, and paths are in this plan. Pack values are not.
 
 ## Gates
 
 ```mermaid
 flowchart TD
   branchNow["QVR-88 at 8181cc6d"]
-  scan["Decoded re-scan of 8181cc6d"]
-  office["Pack bytes match the zip"]
-  rescan["Fresh decoded re-scan of the final set"]
-  qvr108["PR 109 on master"]
+  scan["Decoded re-scan of 8181cc6d (7a39c031)"]
+  rulings["Mark rulings: 12 MiB cap (271cfed4) & keep 33 Office files (3aec083c)"]
+  localBuild["Stage 1 & Stage 2 built locally on QVR-88"]
+  qvr108["PR 109 + 12 MiB cap on master"]
   planPr["Plan-only PR on master"]
-  fixture["Stage 1 fixture PR, final set only"]
+  fixture["Stage 1 fixture PR, 8181cc6d pack bytes"]
   markMerge["Mark merge and AC6 date"]
-  stage2["Stage 2 on master"]
+  stage2["Stage 2 PR on master"]
   branchNow --> scan
-  scan --> office
-  office --> rescan
-  rescan --> fixture
+  scan --> rulings
+  rulings --> localBuild
+  rulings --> qvr108
+  scan --> fixture
   qvr108 --> fixture
   fixture --> markMerge
   markMerge --> stage2
   planPr --> stage2
+  localBuild --> stage2
   classDef done fill:#2e7d32,stroke:#1b5e20,color:#ffffff
   classDef progress fill:#f9a825,stroke:#f57f17,color:#1a1a1a
   classDef todo fill:#ef6c00,stroke:#e65100,color:#ffffff
-  class branchNow,scan done
+  class branchNow,scan,rulings,localBuild done
   class qvr108 progress
-  class office,rescan,planPr,fixture,markMerge,stage2 todo
+  class planPr,fixture,markMerge,stage2 todo
 ```
 
-Green is done. Yellow is in progress. Orange has not started. The decoded re-scan of `8181cc6d` is done. PR 109 is open and is not on master, so that box stays yellow until `c08380e0`'s successor contains QVR-108 Part 1. The fixture pull request merges only after that. Stage 2 waits on the fixture pull request on master and the plan-only pull request. There is no base-PR gate. A green `gitleaks` run is not a decoded scan. `gitleaks dir` does not decode `.nhax` or `.bin` (`ci-pr.yml:61` @ `fb3e7617`). Any change to a pack file under `licensed/` needs a new decoded re-scan. Stage 1 stays blocked until Mark answers the two questions below in his own words.
+Green is done. Yellow is in progress. Orange has not started. On `QVR-88`, the decoded re-scan of `8181cc6d` (`7a39c031`), Mark's two 2026-11-12 rulings (`271cfed4` at 2:25 PM CT raising the global ingest-guard cap to 12 MiB, and `3aec083c` at 2:35 PM CT keeping the 33 SharePoint-modified Office files as they are), and the local Stage 1 and Stage 2 builds are done. Because all 128 pack blobs under `licensed/` equal tree `d141c84b` at `8181cc6d`, Blackhat's `8181cc6d` decoded re-scan (`7a39c031`) stands and **no fresh Blackhat re-scan is needed** unless a pack file under `licensed/` changes. PR 109 is open and is not yet on master, so `PR 109 + 12 MiB cap on master` stays yellow until `c08380e0`'s successor contains QVR-108 Part 1 and the 12 MiB global cap. Stage 2's pull request waits on Mark merging the fixture pull request (with the AC6 date) and the plan-only pull request being on master. There is no base-PR gate. A green `gitleaks` run is not a decoded scan. `gitleaks dir` does not decode `.nhax` or `.bin` (`ci-pr.yml:61` @ `fb3e7617`).
 
 ## How the pull requests are cut
 
 Each of these is cut from master. The current `QVR-88` branch is not any of them. It carries QVR-108's commits through `fb3e7617` and the pack at `8181cc6d`.
 
 - Plan-only pull request. Cut from master. It contains this plan file. It does not contain QVR-108's commits and it does not contain the pack. Stage 2 waits on this pull request being on master.
-- Stage 1 fixture pull request. Cut fresh from master after PR 109 is on master, so the base has ingest-guard, the allowlist, `.gitleaks.toml`, and the `gitleaks` job (AC10). `8181cc6d` is not an ancestor. The history contains only the final scanned set: the licensed tree, the manifest hashes, the allowlist entry, the CODEOWNERS line, the two-way hash test, and the AC4 CODEOWNERS test. The path-and-SHA-256 pin is guard code and is already on master before this pull request opens, if Mark chooses that answer. Ingest-guard walks every commit in the pull-request range (`ingest-guard.sh:526-529` @ `fb3e7617` calls `scan_commit` at `:491-524`). A commit that adds `All_Records.nhax` before the pin still fails, and a later commit does not clear it (`ingest-guard.sh:8` @ `fb3e7617`). A green CI run is not a decoded scan. Any change to a pack file under `licensed/` after the scan requires a new decoded Blackhat re-scan before merge.
+- Stage 1 fixture pull request. Cut fresh from master after PR 109 and the 12 MiB global cap (`MAX_BYTES=12582912`, Mark `271cfed4`) are on master, so the base has ingest-guard, the allowlist, `.gitleaks.toml`, and the `gitleaks` job (AC10). `8181cc6d` is not an ancestor. The history contains only the final scanned set: the licensed tree (all 128 pack blobs byte-identical to `8181cc6d` tree `d141c84b`), the manifest hashes, the allowlist entry (`max_bytes: 10061887`), the CODEOWNERS line, the two-way hash and provenance test, and the AC4 CODEOWNERS test. There is no single-path SHA-256 pin in `ingest-guard.sh`. Ingest-guard walks every commit in the pull-request range (`ingest-guard.sh:526-529` @ `fb3e7617` calls `scan_commit` at `:491-524`). A commit that adds `All_Records.nhax` before the 12 MiB cap and allowlist entry still fails, and a later commit does not clear it (`ingest-guard.sh:8` @ `fb3e7617`). Because the 128 pack blobs equal `8181cc6d`, Blackhat's `7a39c031` decoded re-scan covers them without a new scan; any later change to a pack file under `licensed/` requires a new decoded Blackhat re-scan before merge.
 - Stage 2 implementation pull request. Cut from master after the fixture pull request is on master and the plan-only pull request is on master. Bob and Blackhat review, a human merges.
 
 ## What this card does not change
 
 Leave `ci-pr.yml` and `.gitleaks.toml` as QVR-108 wrote them. They reach master with PR 109. The fixture pull request does not edit them.
 
-The guard pin is a change to `ingest-guard.sh` and `ingest-guard.test.sh`. It has one home, the guard script. It hashes blob bytes with SHA-256. It lands on master before the fixture pull request. It is subject to Mark's question (1). Blackhat reviews that diff. `MAX_BYTES` stays 5,242,880. The cap is not raised for the repo.
+Per Mark's 2026-11-12 2:25 PM CT ruling (`271cfed4`), `ingest-guard.sh` raises the global `MAX_BYTES` cap to `12,582,912` (12 MiB) for both `limits.max_bytes` validation and the R8 ceiling. There is no single-path SHA-256 pin in `ingest-guard.sh` (superseding plan R2 F7). That cap update lands on master before (or with) PR 109 ahead of the fixture pull request.
 
 - [`.github/workflows/ci-pr.yml`](.github/workflows/ci-pr.yml). The `gitleaks` job on `fb3e7617` has `contents: read` (`ci-pr.yml:36-37`), `fetch-depth: 0` (`ci-pr.yml:41`), `gitleaks git` (`ci-pr.yml:59`), and `gitleaks dir` over `apps/api/src/cdr/adapters/suno/__tests__/himsa13` (`ci-pr.yml:61`). Master `c08380e0` does not have that job. A green run is not a decoded scan. `gitleaks dir` reads stored files. It does not decode `.nhax` or `.bin`. Any change to a pack file under `licensed/` needs a decoded Blackhat re-scan. `README.md` and `.gitattributes` are non-pack files, so the AC5 licence citation leaves the decoded scan of the pack blobs standing.
 - [`.gitleaks.toml`](.gitleaks.toml) has no path exclusion (`gitleaks.toml:4-6` @ `fb3e7617`). Master `c08380e0` does not have this file.
-- [`.github/scripts/ingest-guard.test.sh`](.github/scripts/ingest-guard.test.sh). The pin adds four cases, and `ac8-max-over` stays (`ingest-guard.test.sh:43` and `:532-539` @ `fb3e7617`). The AC4 test is a separate unit test, on the pattern of [`determination.test.ts:90-93`](infra/ops/sanitize/src/determination.test.ts) @ `fb3e7617`.
+- [`.github/scripts/ingest-guard.test.sh`](.github/scripts/ingest-guard.test.sh). `R8-txt-over`, `R8-renamed-sql`, and `ac8-max-over` are adapted to above 12 MiB (`12,582,913` bytes), and `ref-between-5-and-12-mib` verifies that a file between 5 MiB and 12 MiB in an allowlisted entry passes when within its `max_bytes`. The AC4 test is a separate unit test, on the pattern of [`determination.test.ts:90-93`](infra/ops/sanitize/src/determination.test.ts) @ `fb3e7617`.
 - [`.github/CODEOWNERS`](.github/CODEOWNERS) beyond the one `himsa13/licensed/` line. The catch-all stays (`CODEOWNERS:4` @ `fb3e7617`, and still `CODEOWNERS:4` @ `8181cc6d`). Mark, 2026-11-11 1:05 PM CT, keeps `* @mark-arrowaud`. The dedicated line and its exact-line test are still required. The unowned `/.github/` block stays.
 
 ## Stage 1, fixture PR
 
-Thomas assembles this by hand. It is not builder work. A human merges it. It opens only after PR 109 is on master. The byte source is the HIMSA zip in "Original archive" below. `8181cc6d` is the tree on this branch, copied from the synced handoff folder. Mark, 2026-11-10 3:58 PM CT: the pack goes in unmodified, nothing is stripped, and the `.nhax` files stay, including `All_Records.nhax` at 10,061,887 bytes. How that file passes the guard, and what happens to the 33 Office files, are relayed by Thomas (7ccbe4a5), not a ruling. The synthetic records stay in `records/`. No folder holds both kinds. The two-way hash test and the AC4 CODEOWNERS test land in this pull request, with the files.
+Thomas assembles this by hand. It is not builder work. A human merges it. It opens only after PR 109 (with the 12 MiB ingest-guard cap, Mark `271cfed4`) is on master. `8181cc6d` (licensed tree `d141c84b`) is the scanned tree on this branch. Mark, 2026-11-10 3:58 PM CT: the pack goes in unmodified, nothing is stripped, and the `.nhax` files stay, including `All_Records.nhax` at 10,061,887 bytes. Mark, 2026-11-12 2:25 PM CT (`271cfed4`): raise the global ingest-guard cap to 12 MiB (`12,582,912` bytes) so `All_Records.nhax` passes through the `himsa13/licensed/` allowlist entry (`max_bytes: 10061887`). Mark, 2026-11-12 2:35 PM CT (`3aec083c`): keep the 33 SharePoint-modified Office files as they are on `8181cc6d`. The synthetic records stay in `records/`. No folder holds both kinds. The two-way hash and provenance test and the AC4 CODEOWNERS test land in this pull request, with the files.
 
 ### Layout
 
@@ -234,13 +236,16 @@ The README also contains:
 
 ### Original archive
 
-The committed set is extracted from the HIMSA zip, directly, and not from a synced document library. The archive is `TestAudRecordsJuly9_2027.zip`, 26,653,379 bytes. All 128 committed pack files equal that zip's members. The digest is recorded in the README citation. It is not a row of `HIMSA_13_LICENSED_SHA256`. Thomas fills the placeholder from the zip on his machine:
+The source archive is `TestAudRecordsJuly9_2027.zip`, 26,653,379 bytes. Its SHA-256 digest is exported as `HIMSA_13_SOURCE_ZIP_SHA256` in [`manifest.ts`](apps/api/src/cdr/adapters/suno/__tests__/himsa13/manifest.ts) and cited in `licensed/README.md` (it is not a row of `HIMSA_13_LICENSED_SHA256`):
 
 `HIMSA_13_SOURCE_ZIP_SHA256: 91e0abb75d64cc36566e9b1f9b80030aa5efe4b5314b0fe9a6698e4a5de6433c`
 
-Blackhat confirms that digest matches the 26,653,379-byte archive he scanned, and that the replacements match.
+Of the 128 committed pack files on `8181cc6d` (tree `d141c84b`):
 
-The decoded re-scan of `8181cc6d` found SharePoint metadata on the 32 `.docx` files and the 1 `.doc`. Replacing those 33 from the zip, and checking the other 95 against the same extract, is relayed by Thomas (7ccbe4a5), not a ruling. See question (2). If Mark chooses replacement, Stage 1 updates the changed rows in `HIMSA_13_LICENSED_SHA256` and Blackhat does a fresh decoded re-scan. The fixture pull request carries that report.
+- `95` files (`31` `.xml`, `29` `.bin`, `32` `.nhax`, `1` `.nha`, and `2` `.txt`) are byte-for-byte identical to `TestAudRecordsJuly9_2027.zip`'s members (confirmed by Blackhat's re-scan `7a39c031` and local archive comparison).
+- `33` Office files (`32` `.docx` and `1` `.doc`, carried only and never read by the parser) equal the accepted `8181cc6d` bytes per Mark's 2026-11-12 2:35 PM CT ruling (`3aec083c`: "Keep the 33 SharePoint-modified Office files as they are."), retaining only the SharePoint document-library metadata delta documented in Blackhat's AC8 re-scan (`7a39c031`).
+
+Because all 128 committed pack blobs remain identical to tree `d141c84b` at `8181cc6d`, `HIMSA_13_LICENSED_SHA256` keeps its `8181cc6d` digests and no fresh Blackhat decoded re-scan is needed. Stage 1's provenance test asserts the `95` non-Office + `33` Office (`32` `.docx`, `1` `.doc`) partition and checks that `licensed/README.md` cites `TestAudRecordsJuly9_2027.zip`, `26,653,379`, `HIMSA_13_SOURCE_ZIP_SHA256`, Mark `3aec083c`, and Blackhat `7a39c031`.
 
 ### Byte stability
 
@@ -256,41 +261,31 @@ Last match wins. The line has no glob characters, so [`codeowners.test.ts:28-35`
 
 AC4's test reads `.github/CODEOWNERS` and fails when that exact line is missing. The test lands in this fixture pull request, with the files. QVR-108's CODEOWNERS check does not look for the line (`ingest-guard.test.sh:844-869` @ `fb3e7617`). Files under `licensed/` resolve to Mark. Edits under `/.github/`, including this CODEOWNERS line and the allowlist, stay unowned, which is the QVR-108 shape.
 
-### Allowlist and the guard pin
+### Allowlist and the 12 MiB global cap
 
 `8181cc6d` already appends one entry at `allowlist.yml:19-29`. The two QVR-108 entries stay (`allowlist.yml:1-18` @ `fb3e7617`). The entry has to match at least one file (`ingest-guard.sh:270-272` @ `fb3e7617`). Master `c08380e0` has no allowlist.
 
-Shape, from `ingest-guard.sh:136-184` @ `fb3e7617`:
+Shape, from `ingest-guard.sh:136-184`:
 
-- `path`: `apps/api/src/cdr/adapters/suno/__tests__/himsa13/licensed/` with no leading slash. The last fixed folder is `licensed` (`ingest-guard.sh:120-124` @ `fb3e7617`).
+- `path`: `apps/api/src/cdr/adapters/suno/__tests__/himsa13/licensed/` with no leading slash. The last fixed folder is `licensed` (`ingest-guard.sh:120-124`).
 - `kind: reference`
 - `standard` HIMSA, `edition` 1.3, `whole_pack` "HIMSA 1.3 sample pack", `version` 1.3, `card` QVR-88. The reason states that it is the licensed HIMSA 1.3 sample pack, unmodified, and that Mark ruled there is no PHI.
-- `limits.extensions` on `8181cc6d` are `bin`, `doc`, `docx`, `nha`, `nhax`, `txt`, `xml` (`allowlist.yml:26` @ `8181cc6d`). That is the suffix set of the 128 pack files. `md` stays off the list.
+- `limits.extensions` are `bin`, `doc`, `docx`, `nha`, `nhax`, `txt`, `xml`. That is the suffix set of the 128 pack files. `md` stays off the list.
+- `limits.max_bytes` is `10061887` (the real largest pack blob, `All_Records.nhax`, replacing the `4,120,632` placeholder on `8181cc6d`). Exemption is size less than or equal to that integer (`ingest-guard.sh:361`).
 
-`max_bytes` on that commit is 4,120,632 (`allowlist.yml:27` @ `8181cc6d`), the largest pack blob other than `All_Records.nhax`. Exemption is size less than or equal to that integer (`ingest-guard.sh:361` @ `fb3e7617`). `All_Records.nhax` is 10,061,887 bytes, so this entry does not exempt it. `max_bytes` stays at or below 5,242,880.
+Per Mark's 2026-11-12 2:25 PM CT ruling (`271cfed4`, "Raise the global cap to 12 MiB"), the global cap `MAX_BYTES` in `ingest-guard.sh` increases to `12,582,912` bytes (`12 MiB`) in both the allowlist `limits.max_bytes` validation (`ingest-guard.sh:165`) and the R8 ceiling (`ingest-guard.sh:409-410`). There is no single-path SHA-256 pin for `All_Records.nhax` (superseding plan R2 F7).
 
-On `8181cc6d` the guard fires three rules for `apps/api/src/cdr/adapters/suno/__tests__/himsa13/licensed/All_Records.nhax`:
+The guard tests in `ingest-guard.test.sh` cover:
 
-- Per-file ceiling. The suffix is on the entry and the size is above that entry's `max_bytes`, so `ceiling` is set at `ingest-guard.sh:363-364` and emitted at `:405-406` @ `fb3e7617`.
-- R2. The suffix is `nhax` and the file is not exempt (`ingest-guard.sh:380-381` @ `fb3e7617`).
-- R8. The size is above `MAX_BYTES` (`ingest-guard.sh:9`, 5,242,880). The emit is at `ingest-guard.sh:409-410` @ `fb3e7617`, after the exempt block closes at `:408`. An allowlist hit does not suppress R8. `ingest-guard.sh:165` rejects an allowlist `max_bytes` above 5,242,880, so an allowlist-only pin cannot pass this file.
+- A file over 12 MiB (`12,582,913` bytes) still fails R8 (`R8-txt-over`, `R8-renamed-sql`).
+- A file between 5 MiB and 12 MiB (`6,291,456` bytes) in an allowlisted entry passes when within its `max_bytes` (`ref-between-5-and-12-mib`).
+- An allowlist `max_bytes` above 12 MiB (`12,582,913` bytes) is still rejected (`ac8-max-over`).
 
-The pin, if Mark chooses it, is guard code in `ingest-guard.sh`. It names one path, `apps/api/src/cdr/adapters/suno/__tests__/himsa13/licensed/All_Records.nhax`. It hashes that blob's bytes with SHA-256. The path passes when the digest equals the pin. A different digest on that path still fails the ceiling, R2, and R8. Another path whose digest equals the pin still fails. `MAX_BYTES` stays 5,242,880. This is relayed by Thomas (7ccbe4a5), not a ruling. Blackhat reviews the diff. The change lands on master before the fixture pull request.
-
-The four guard tests are:
-
-- The pinned path with the matching digest passes.
-- The same path with a different digest fails the ceiling, R2, and R8.
-- Another path with the pinned digest fails.
-- `ac8-max-over` still fails (`ingest-guard.test.sh:532-539` @ `fb3e7617`, `max_bytes` 5,242,881).
-
-Extension matching uses the lowercased suffix after the last dot, and the suffix before that for a compound name such as `sql.gz` (`ingest-guard.sh:277-304` @ `fb3e7617`). An `.xml` blob over 1,048,576 trips R6 unless its suffix is listed and the size is within `max_bytes` (`ingest-guard.sh:392-393` @ `fb3e7617`). A name containing `export`, `dump`, `backup`, or `extract` trips R7 for `csv`, `tsv`, `xml`, `json`, `txt`, `xls`, and `xlsx` (`ingest-guard.sh:397-400` @ `fb3e7617`). The pack names on `8181cc6d` do not contain those words. Those files keep their names.
+Extension matching uses the lowercased suffix after the last dot, and the suffix before that for a compound name such as `sql.gz` (`ingest-guard.sh:277-304`). An `.xml` blob over 1,048,576 trips R6 unless its suffix is listed and the size is within `max_bytes` (`ingest-guard.sh:392-393`). A name containing `export`, `dump`, `backup`, or `extract` trips R7 for `csv`, `tsv`, `xml`, `json`, `txt`, `xls`, and `xlsx` (`ingest-guard.sh:397-400`). The pack names on `8181cc6d` do not contain those words. Those files keep their names.
 
 ### SHA-256
 
-The home for the 128 pack-file hashes is [`manifest.ts`](apps/api/src/cdr/adapters/suno/__tests__/himsa13/manifest.ts). `8181cc6d` adds `HIMSA_13_LICENSED_SHA256` at `manifest.ts:74`: one entry per pack file, path relative to `licensed/`, SHA-256 of the file bytes. That digest is not a git object id. `README.md` and `.gitattributes` are not in that list. The zip digest in the README citation is not one of these rows. The synthetic `HIMSA_13_RECORDS` builder at `manifest.ts:52-69` @ `8181cc6d` is unchanged on that commit and still derives `xmlFile` and `binFile` from the id. Stage 2 replaces that derivation for licensed rows with the table above.
-
-The guard pin is the one exception to that single home. It stores the digest for `All_Records.nhax` in `ingest-guard.sh`. A test asserts that the pin digest equals the manifest entry for that path. The README, the allowlist, the pull request body, and the commit message do not become another list.
+The sole home for all 128 pack-file hashes is [`manifest.ts`](apps/api/src/cdr/adapters/suno/__tests__/himsa13/manifest.ts), with no exceptions (superseding plan R2 F8 now that the `All_Records.nhax` guard pin is dropped under `271cfed4`). `8181cc6d` adds `HIMSA_13_LICENSED_SHA256`: one entry per pack file, path relative to `licensed/`, SHA-256 of the file bytes. That digest is not a git object id. `README.md` and `.gitattributes` are not in that list. `HIMSA_13_SOURCE_ZIP_SHA256` records the archive SHA-256 of `TestAudRecordsJuly9_2027.zip` and is cited in `licensed/README.md` (verified by the Stage 1 provenance test); it is not one of the 128 rows in `HIMSA_13_LICENSED_SHA256`. The README, the allowlist, the pull request body, and the commit message do not become a second pack-file hash list. The synthetic `HIMSA_13_RECORDS` builder at `manifest.ts:52-69` @ `8181cc6d` is unchanged on that commit and still derives `xmlFile` and `binFile` from the id. Stage 2 replaces that derivation for licensed rows with the table above.
 
 `HIMSA_13_RECORD_IDS` stays ids and names only. The pack commit does not edit [`himsa13Ids.ts`](packages/types/src/audiogram/himsa13Ids.ts) or the export at [`index.ts:1897`](packages/types/src/index.ts) @ `fb3e7617`. `@quiver/types` publishes `dist` only (`packages/types/package.json:15-17` @ `fb3e7617`), and the build excludes tests (`packages/types/tsconfig.build.json:15-16` @ `fb3e7617`).
 
@@ -304,7 +299,7 @@ The re-scan of commit `8181cc6d` is a decoded scan of the committed `licensed/` 
 
 A green CI run is not that scan. `gitleaks dir` (`ci-pr.yml:61` @ `fb3e7617`) reads stored bytes and does not decode `.nhax` or `.bin`. Any change to a pack file under `licensed/` voids the report for the changed bytes and requires a new decoded re-scan. `README.md` and `.gitattributes` are non-pack files. The AC5 licence citation does not void the pack scan.
 
-The `8181cc6d` report found SharePoint metadata on the 32 `.docx` files and the 1 `.doc`. If Mark chooses replacement, Stage 1 replaces those 33 from the zip, checks the other 95 against the same extract, updates `HIMSA_13_LICENSED_SHA256`, and Blackhat scans the new tree. The fixture pull request body carries the report for the bytes in its history (AC8).
+The `8181cc6d` report (`7a39c031`, tree `d141c84b`) found SharePoint metadata on the 32 `.docx` files and the 1 `.doc`, and confirmed the other 95 files are byte-identical to `TestAudRecordsJuly9_2027.zip`. Mark ruled on 2026-11-12 at 2:35 PM CT (`3aec083c`) to keep those 33 Office files as they are. Because all 128 committed pack blobs equal `8181cc6d`, `HIMSA_13_LICENSED_SHA256` is unchanged from `8181cc6d`, no fresh decoded Blackhat re-scan is needed, and the fixture pull request body carries Blackhat's `7a39c031` report (AC8).
 
 ## Stage 2, builder work
 
@@ -396,7 +391,7 @@ When a licensed record's parsed field disagrees with the spec literal, or the pa
 - AC5. Proof: Stage 1 adds the six-part HIMSA licence citation to `licensed/README.md`, including the archive SHA-256. `8181cc6d` has the 2026-10-20 ruling and the quoted 2026-11-10 3:37 PM CT PHI ruling, and does not yet have the citation. `README.md` and `.gitattributes` are excluded from the two-way hash test and from `HIMSA_13_LICENSED_SHA256`. `README.md` is a non-pack file, so the citation leaves the decoded pack scan standing. Breaks if the citation is missing at merge, or a pack file changes without a matching manifest hash and a decoded re-scan.
 - AC6. Proof: Mark's merge-time check, and the date he writes into the README. No test. Breaks if the fixture pull request merges with the slot empty.
 - AC7. Proof: the QVR-108 gitleaks job on stored bytes, once PR 109 is on master, Mark's PHI ruling in the README, Blackhat's decoded result for the bytes the fixture pull request merges, and a reviewer check of the pull request text and Linear for PHI and secrets. A green `gitleaks` run does not decode `.nhax` or `.bin`. This plan, its commit message, later pull request text, snapshots, and logs also stay free of pack values. Breaks if PHI or a secret appears in a snapshot, a log line, pull request text, or Linear, or if a pack-file change has no decoded re-scan.
-- AC8. Proof: Blackhat's decoded re-scan, copied into the fixture pull request body, with a SHA-256 column and no quoted PHI or secrets. He also confirms the archive digest matches the 26,653,379-byte zip he scanned and that the replaced bytes match. A green CI run is not this proof. Breaks if the pull request merges without a decoded report for the pack bytes in its history, or a pack file changed after that scan. A README-only edit does not void it.
+- AC8. Proof: Blackhat's decoded re-scan of `8181cc6d` (`7a39c031`, tree `d141c84b`), copied into the fixture pull request body, with a SHA-256 column and no quoted PHI or secrets. The 95 non-Office pack files match the 26,653,379-byte `TestAudRecordsJuly9_2027.zip` (`HIMSA_13_SOURCE_ZIP_SHA256`), and the 33 Office files match the accepted `8181cc6d` bytes per Mark `3aec083c`, so no fresh decoded re-scan is needed. A green CI run is not this proof. Breaks if the pull request merges without a decoded report for the pack bytes in its history, or a pack file changed after that scan. A README-only edit does not void it.
 - AC9. Proof: the `himsa13Ids` test checks every row. The only keys are `id` and `name`. Each `id` matches `^HIMSA\d\d$`. HIMSA01–HIMSA04 keep the names at `himsa13Ids.ts:7-10` @ `fb3e7617`. HIMSA05–HIMSA31 stay `synthetic-NN`. HIMSA32–HIMSA58 are the XML stems in the table. The export stays [`index.ts:1897`](packages/types/src/index.ts) @ `fb3e7617`. Breaks if a row gains a field, an id or name has another shape, or a file name or reference value is added to `@quiver/types`.
 - AC10. Pointer to QVR-108 Part 1. Proof: the fixture pull request merges only after PR 109 is on master. Master `c08380e0` has no `gitleaks` job. That job is the stored-byte scan. The decoded re-scan is AC8. Breaks if the fixture pull request opens first, or if a green `gitleaks` run is treated as the decoded scan.
 
@@ -412,17 +407,11 @@ LeBron PM call, Mark may override. Comment 96471183.
 
 Parser defects found in Stage 2, including a reject, a throw, or an empty parse, are added later, by record id and field name. They are not fixed on this card.
 
-## Questions for Mark
+## Mark's rulings (2026-11-12)
 
-Stage 1 stays blocked until he answers (1) and (2) in his own words. The pin and the Office-file swap below are relayed by Thomas (7ccbe4a5), not a ruling. The relay covers the size. It does not choose the mechanism.
+Both Stage 1 questions from plan R2 (`96471183`) are closed by Mark's rulings on 2026-11-12:
 
-1. How does `All_Records.nhax` (10,061,887 bytes) pass ingest-guard? An allowlist-only pin cannot. R8 fires after the exempt block (`ingest-guard.sh:409-410` @ `fb3e7617`), and `:165` rejects `max_bytes` over 5,242,880.
-   - A, recommended: a one-path SHA-256 pin in guard code, with the four tests above. Blackhat reviews it, and it lands on master before the fixture pull request. The 5,242,880 cap stays for every other file.
-   - B: keep that one file out of the repo.
-   - C: raise the cap. Not recommended.
-2. The 33 Office files (32 `.docx` and 1 `.doc`)?
-   - A, recommended: replace them with the zip originals, check all 128 committed pack files against that zip, update the manifest hashes, and run a fresh decoded Blackhat re-scan.
-   - B: accept them as they are.
-   - C: drop them.
+1. **Global ingest-guard cap (`271cfed4`, 2026-11-12 2:25 PM CT):** Mark ruled: "Raise the global ingest cap" ("Raise the global cap to 12 MiB."). `MAX_BYTES` in `ingest-guard.sh` becomes `12,582,912` bytes (covering both `limits.max_bytes` validation and R8), the `himsa13/licensed/` allowlist `max_bytes` becomes `10,061,887` (`All_Records.nhax`), and the single-path SHA-256 guard pin is removed (superseding F7 and F8).
+2. **33 SharePoint-modified Office files (`3aec083c`, 2026-11-12 2:35 PM CT):** Mark ruled: "Keep the 33 SharePoint-modified Office files as they are." Those 32 `.docx` files and 1 `.doc` file stay at their `8181cc6d` bytes (`HIMSA_13_LICENSED_SHA256` unchanged from `8181cc6d`, SharePoint metadata delta documented in Blackhat `7a39c031`), while the other 95 pack files match `TestAudRecordsJuly9_2027.zip` (`HIMSA_13_SOURCE_ZIP_SHA256`) byte-for-byte. Because all 128 pack blobs equal tree `d141c84b` at `8181cc6d`, no fresh decoded Blackhat re-scan is needed.
 
-He merges the fixture pull request, and he writes the AC6 date into the README after he re-checks visibility and collaborators. Mark, 2026-11-11 11:15 AM CT: the fixture pull request waits until the `gitleaks` job is on master. That is why PR 109 is a gate.
+He merges the fixture pull request, and he writes the AC6 date into the README after he re-checks visibility and collaborators. Mark, 2026-11-11 11:15 AM CT (`8d8321ce`): the fixture pull request waits until the `gitleaks` job is on master. That is why PR 109 is a gate.

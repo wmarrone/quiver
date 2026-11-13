@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto'
 import { readdirSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { HIMSA_13_LICENSED_SHA256 } from './manifest'
+import { HIMSA_13_LICENSED_SHA256, HIMSA_13_SOURCE_ZIP_SHA256 } from './manifest'
 
 const repoRoot = path.resolve(__dirname, '../../../../../../../..')
 const licensedDir = path.join(__dirname, 'licensed')
@@ -24,6 +24,10 @@ function listPackFiles(dir: string, prefix = ''): string[] {
 
 function sha256Hex(filePath: string): string {
   return createHash('sha256').update(readFileSync(filePath)).digest('hex')
+}
+
+function isOfficeCompanion(relPath: string): boolean {
+  return relPath.endsWith('.docx') || relPath.endsWith('.doc')
 }
 
 describe('HIMSA 1.3 licensed pack integrity and ownership (Stage 1)', () => {
@@ -59,16 +63,24 @@ describe('HIMSA 1.3 licensed pack integrity and ownership (Stage 1)', () => {
     expect(mismatches).toEqual([])
   })
 
-  it('keeps the ingest-guard All_Records.nhax pin synced to HIMSA_13_LICENSED_SHA256', () => {
-    const guardScript = readFileSync(path.join(repoRoot, '.github/scripts/ingest-guard.sh'), 'utf8')
-    const pathMatch = guardScript.match(/^PINNED_PATH='([^']+)'$/m)
-    const shaMatch = guardScript.match(/^PINNED_SHA256='([^']+)'$/m)
-    expect(pathMatch?.[1]).toBe(
-      'apps/api/src/cdr/adapters/suno/__tests__/himsa13/licensed/All_Records.nhax',
-    )
-    const manifestEntry = HIMSA_13_LICENSED_SHA256.find((row) => row.path === 'All_Records.nhax')
-    expect(manifestEntry).toBeDefined()
-    expect(shaMatch?.[1]).toBe(manifestEntry?.sha256)
+  it('records source zip provenance for the 95 zip-identical files and the 33 accepted 8181cc6d Office files (Mark 3aec083c)', () => {
+    expect(HIMSA_13_SOURCE_ZIP_SHA256).toMatch(/^[0-9a-f]{64}$/)
+
+    const officeRows = HIMSA_13_LICENSED_SHA256.filter((row) => isOfficeCompanion(row.path))
+    const zipMemberRows = HIMSA_13_LICENSED_SHA256.filter((row) => !isOfficeCompanion(row.path))
+    expect(zipMemberRows).toHaveLength(95)
+    expect(officeRows).toHaveLength(33)
+    expect(officeRows.filter((row) => row.path.endsWith('.docx'))).toHaveLength(32)
+    expect(officeRows.filter((row) => row.path.endsWith('.doc'))).toHaveLength(1)
+
+    const readme = readFileSync(path.join(licensedDir, 'README.md'), 'utf8')
+    expect(readme).toContain('TestAudRecordsJuly9_2027.zip')
+    expect(readme).toContain('26,653,379')
+    expect(readme).toContain(HIMSA_13_SOURCE_ZIP_SHA256)
+    expect(readme).toContain('95')
+    expect(readme).toContain('33')
+    expect(readme).toContain('3aec083c')
+    expect(readme).toContain('7a39c031')
   })
 
   it('requires the dedicated CODEOWNERS line for himsa13/licensed/ (QVR-88-AC4)', () => {
