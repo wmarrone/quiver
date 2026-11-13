@@ -1,8 +1,9 @@
 import { Router } from 'express'
 import type { Request, Response } from 'express'
 import type { IncomingMessage, ServerResponse } from 'node:http'
-import type { DataSource } from 'typeorm'
+import { IsNull, type DataSource } from 'typeorm'
 import { z } from 'zod'
+import { Org } from '../entities/Org'
 import { User } from '../entities/User'
 import { getApiPublicBaseUrl, getAssistantOauthRedirectAllowlist } from '../config/env'
 import type { AssistantBearerAuthenticator } from '../middleware/assistantBearer'
@@ -23,11 +24,14 @@ import { argumentRejectionDetail } from '../mcp/iwmsWriteCatalog'
 import {
   isRecord,
   mcpAuditDetailFields,
+  ORG_NOT_MEMBER_READ_ONLY_DETAIL,
+  orgNotMemberReadOnlyToolBody,
   type ActingOrgSource,
   type McpAuditDetails,
   type McpToolContext,
 } from '../mcp/mcpToolContract'
 import { buildPrincipalForUser } from '../services/auth/buildPrincipalForUser'
+import { readableOpsScope } from '../services/operational/readableOpsScope'
 import { toolResult } from '../mcp/mcpToolResult'
 import {
   EXTRA_DEACTIVATE_BODY,
@@ -308,7 +312,9 @@ async function finishTool(
     if (auditablePrincipal(principal)) {
       await recordToolAuditSafely(req, toolName, principal, 'denied', stamped(outcome.audit))
     }
-    const body = outcome.unavailable ? ACTIVE_ORG_UNAVAILABLE_TOOL_BODY : CROSS_ORG_DENIED_TOOL_BODY
+    const body =
+      outcome.body ??
+      (outcome.unavailable ? ACTIVE_ORG_UNAVAILABLE_TOOL_BODY : CROSS_ORG_DENIED_TOOL_BODY)
     return { kind: 'reply', body: toolResult(id, body, true) }
   }
   if (outcome.kind === 'internal' || tool.audit === 'self') {
@@ -376,11 +382,33 @@ function toolExecuteContext(
   }
 }
 
+type ActingResolution = ActingCall | { denied: true; readableSlug?: string }
+
+/**
+ * An active org the caller can read and cannot act as.
+ * A missing or unreadable org returns null so the denial stays generic.
+ */
+async function readableNonMemberSlug(
+  deps: AssistantMcpDeps,
+  principal: Principal | null,
+  orgSlug: string,
+): Promise<string | null> {
+  const db = deps.dataSource
+  if (db == null || principal == null || !Number.isInteger(principal.effectiveOrgId)) return null
+  const org = await db.getRepository(Org).findOne({
+    where: { slug: orgSlug, deactivatedAt: IsNull() },
+  })
+  if (org == null || org.slug !== orgSlug) return null
+  const scope = await readableOpsScope(db, principal)
+  if (scope == null || !scope.scopeOrgIds.includes(org.id)) return null
+  return org.slug
+}
+
 async function resolveActingCall(
   deps: AssistantMcpDeps,
   req: Request,
   orgSlug: string | undefined,
-): Promise<ActingCall | { denied: true }> {
+): Promise<ActingResolution> {
   const outer = req.principal ?? null
   if (orgSlug == null) {
     return { principal: outer, source: 'default', actingOrgId: null }
@@ -396,7 +424,10 @@ async function resolveActingCall(
     strict: true,
     orgSlug,
   })
-  if (built.kind !== 'ok') return { denied: true }
+  if (built.kind !== 'ok') {
+    const readableSlug = await readableNonMemberSlug(deps, outer, orgSlug)
+    return readableSlug == null ? { denied: true } : { denied: true, readableSlug }
+  }
   return {
     principal: built.principal,
     source: 'chosen',
@@ -472,7 +503,19 @@ async function handleMessage(
       req,
       id,
       tool,
-      { kind: 'denied', principal: outer, audit: { actingOrgSource: 'default' } },
+      {
+        kind: 'denied',
+        principal: outer,
+        audit: { actingOrgSource: 'default' },
+        ...(resolved.readableSlug != null
+          ? {
+              body: orgNotMemberReadOnlyToolBody(
+                resolved.readableSlug,
+                ORG_NOT_MEMBER_READ_ONLY_DETAIL,
+              ),
+            }
+          : {}),
+      },
       outerActing,
     )
   }

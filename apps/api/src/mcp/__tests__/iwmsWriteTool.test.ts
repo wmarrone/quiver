@@ -8,7 +8,11 @@ import {
   type IwmsWriteIdempotency,
   type PreparedIwmsWrite,
 } from '../iwmsWriteTool'
-import { INTERNAL_TOOL_BODY, type McpToolContext } from '../mcpToolContract'
+import {
+  INTERNAL_TOOL_BODY,
+  ORG_NOT_MEMBER_RECORD_DETAIL,
+  type McpToolContext,
+} from '../mcpToolContract'
 
 const create: PreparedIwmsWrite = {
   tool: 'create_iwms_record',
@@ -252,6 +256,37 @@ describe('runIwmsWrite', () => {
       body: { status: 403, problem: { status: 403 } },
     })
     expect(audits(denied.events)[1]).toMatchObject({ outcome: 'denied' })
+    const readable = harness(
+      respond(403, {
+        type: '/problems/cross-org-denied',
+        title: 'Cross-organization access denied',
+        status: 403,
+        detail:
+          'Full access to the target practice is required to create or update operational records there',
+        readable: true,
+        slug: 'child',
+      }),
+    )
+    expect(await runIwmsWrite(readable.ctx, update)).toEqual({
+      kind: 'result',
+      body: {
+        type: '/problems/org-not-member-read-only',
+        status: 403,
+        detail: ORG_NOT_MEMBER_RECORD_DETAIL,
+        slug: 'child',
+        readable: true,
+      },
+      isError: true,
+    })
+    expect(ORG_NOT_MEMBER_RECORD_DETAIL).toBe(
+      "This record is readable through your network, but it is not writable. You are not a member of its organization, so you can't change it. Use list_my_orgs to see the organizations you can act as.",
+    )
+    const hidden = harness(respond(403, { type: '/problems/cross-org-denied', status: 403 }))
+    expect(await runIwmsWrite(hidden.ctx, update)).toEqual({
+      kind: 'result',
+      body: { type: '/problems/cross-org-denied', status: 403 },
+      isError: true,
+    })
     const expired = harness(respond(401, { type: '/problems/auth-required' }))
     expect(await runIwmsWrite(expired.ctx, update)).toEqual({ kind: 'unauthorized' })
     expect(audits(expired.events)[1]).toMatchObject({ outcome: 'denied', status: 401 })

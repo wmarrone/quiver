@@ -155,7 +155,13 @@ export async function assertEffectiveOrgWriteAccess(
     return true
   }
   const admission = await effectiveOrgAdmission(dataSource, principal)
-  return allowOperationalWrite(principal.orgType, admission, res)
+  return allowOperationalWrite(
+    dataSource,
+    principal.orgType,
+    admission,
+    principal.effectiveOrgId,
+    res,
+  )
 }
 
 /** IWMS and org-host external credentials. Do not reuse on CDR, Bullseye, chart, or guest routes. */
@@ -193,7 +199,7 @@ async function assertWriteEdge(
     isPlatformAdmin: isOperator(principal),
     financialNode: slice.nodesByOrgId.get(targetOrgId) ?? null,
   })
-  return allowOperationalWrite(source.orgType, resolved.admission, res)
+  return allowOperationalWrite(dataSource, source.orgType, resolved.admission, targetOrgId, res)
 }
 
 async function effectiveOrgAdmission(
@@ -235,14 +241,29 @@ async function ensureHomeFinancialTree(
   return tree
 }
 
-function allowOperationalWrite(
+async function allowOperationalWrite(
+  dataSource: DataSource,
   callerOrgType: number,
   admission: MergedOrgAdmission | null,
+  targetOrgId: number,
   res: Response,
-): boolean {
+): Promise<boolean> {
   const supportServiceCaller = callerOrgType === SUPPORT_SERVICE_ORG_TYPE
   if (!operationalAdmissionDeniesWrite(admission, supportServiceCaller)) {
     return true
+  }
+  const readableNotWritable =
+    admission != null &&
+    admission.stakeholderReadOnly !== true &&
+    !supportServiceCaller &&
+    admission.accessLevel !== 'full'
+  let slug: string | undefined
+  if (readableNotWritable) {
+    const org = await dataSource.getRepository(Org).findOne({
+      where: { id: targetOrgId },
+      select: ['id', 'slug'],
+    })
+    if (org != null && org.slug.length > 0) slug = org.slug
   }
   sendProblem(
     res,
@@ -252,6 +273,7 @@ function allowOperationalWrite(
     supportServiceCaller && admission?.stakeholderReadOnly !== true
       ? 'Access to the target practice is required to create or update operational records there'
       : 'Full access to the target practice is required to create or update operational records there',
+    slug != null ? { readable: true, slug } : undefined,
   )
   return false
 }

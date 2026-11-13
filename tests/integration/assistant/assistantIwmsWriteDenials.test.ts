@@ -9,6 +9,7 @@ import { OperatingUnit } from '../../../apps/api/src/entities/OperatingUnit'
 import { OrgFeatureGrant } from '../../../apps/api/src/entities/OrgFeatureGrant'
 import { UserOperatingUnitGrant } from '../../../apps/api/src/entities/UserOperatingUnitGrant'
 import { UserOrgMembership } from '../../../apps/api/src/entities/UserOrgMembership'
+import { ORG_NOT_MEMBER_RECORD_DETAIL } from '../../../apps/api/src/mcp/mcpToolContract'
 import { createIntegrationApp } from '../helpers/createIntegrationApp'
 import {
   ASSISTANT_REDIRECT_ALLOW,
@@ -58,10 +59,26 @@ function createArgs(name: string, ownerPracticeSlug?: string) {
 }
 
 /**
- * A route refusal keeps the problem title. A cross-org refusal is type and status only.
+ * A route refusal keeps the problem title. A cross-org refusal is type and status only,
+ * unless the route marked the target readable, which the tool explains.
  */
 function deniedResult(cookie: request.Response) {
-  const body = cookie.body as { type: string; title: string; status: number }
+  const body = cookie.body as {
+    type: string
+    title: string
+    status: number
+    readable?: boolean
+    slug?: string
+  }
+  if (body.type === '/problems/cross-org-denied' && body.readable === true && body.slug != null) {
+    return {
+      type: '/problems/org-not-member-read-only',
+      status: 403,
+      detail: ORG_NOT_MEMBER_RECORD_DETAIL,
+      slug: body.slug,
+      readable: true,
+    }
+  }
   if (body.type === '/problems/cross-org-denied') {
     return { type: body.type, status: cookie.status }
   }

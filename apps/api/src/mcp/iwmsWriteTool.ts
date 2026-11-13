@@ -8,6 +8,9 @@ import {
   CROSS_ORG_DENIED_TOOL_BODY,
   INTERNAL_TOOL_BODY,
   isRecord,
+  ORG_NOT_MEMBER_RECORD_DETAIL,
+  orgNotMemberReadOnlyToolBody,
+  readableDenialSlug,
   type McpToolContext,
   type McpToolOutcome,
 } from './mcpToolContract'
@@ -217,11 +220,16 @@ export async function runIwmsWrite(
       logLeg('assistant_write_result_audit_failed', mcpCallId)
     }
     await idempotency?.release()
+    const readableSlug = isCrossOrgDenied(composed.status, composed.body)
+      ? readableDenialSlug(composed.body)
+      : null
     return {
       kind: 'result',
       body: isActiveOrgUnavailable(composed.status, composed.body)
         ? ACTIVE_ORG_UNAVAILABLE_TOOL_BODY
-        : CROSS_ORG_DENIED_TOOL_BODY,
+        : readableSlug != null
+          ? orgNotMemberReadOnlyToolBody(readableSlug, ORG_NOT_MEMBER_RECORD_DETAIL)
+          : CROSS_ORG_DENIED_TOOL_BODY,
       isError: true,
     }
   }

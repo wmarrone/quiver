@@ -1,6 +1,6 @@
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { DataSource } from 'typeorm'
-import { ACTIVE_ORG_UNAVAILABLE } from '@quiver/types'
+import { ACTIVE_ORG_UNAVAILABLE, ORG_NOT_MEMBER_READ_ONLY } from '@quiver/types'
 import type { z, ZodError } from 'zod'
 import type { AssistantLimiter } from '../services/assistant/assistantLimiter'
 import type { AssistantDeactivateTokenStore } from '../services/assistant/assistantDeactivateToken'
@@ -98,6 +98,8 @@ export type McpToolOutcome =
       audit?: McpAuditDetails
       /** Revoked membership. The router keeps this type instead of cross-org-denied. */
       unavailable?: boolean
+      /** Readable non-member. Replaces the flat cross-org body. */
+      body?: OrgNotMemberReadOnlyToolBody
     }
   | { kind: 'internal' }
   | { kind: 'failed'; body: unknown; principal: Principal; audit?: McpAuditDetails }
@@ -128,6 +130,40 @@ export const CROSS_ORG_DENIED_TOOL_BODY = {
   type: '/problems/cross-org-denied',
   status: 403,
 } as const
+
+export const ORG_NOT_MEMBER_READ_ONLY_DETAIL =
+  "You can read this organization through your network, but you are not a member of it, so you can't act as it or change it. Use list_my_orgs to see the organizations you can act as."
+
+export const ORG_NOT_MEMBER_RECORD_DETAIL =
+  "This record is readable through your network, but it is not writable. You are not a member of its organization, so you can't change it. Use list_my_orgs to see the organizations you can act as."
+
+export type OrgNotMemberReadOnlyToolBody = {
+  type: typeof ORG_NOT_MEMBER_READ_ONLY
+  status: 403
+  detail: string
+  slug: string
+  readable: true
+}
+
+export function orgNotMemberReadOnlyToolBody(
+  slug: string,
+  detail: string,
+): OrgNotMemberReadOnlyToolBody {
+  return {
+    type: ORG_NOT_MEMBER_READ_ONLY,
+    status: 403,
+    detail,
+    slug,
+    readable: true,
+  }
+}
+
+/** Slug on a cross-org denial the route marked as network-readable. */
+export function readableDenialSlug(body: unknown): string | null {
+  if (!isRecord(body) || body.readable !== true || typeof body.slug !== 'string') return null
+  if (body.slug.length === 0) return null
+  return body.slug
+}
 
 export const ACTIVE_ORG_UNAVAILABLE_TOOL_BODY = {
   type: ACTIVE_ORG_UNAVAILABLE,

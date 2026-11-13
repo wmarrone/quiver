@@ -241,8 +241,12 @@ describeDb('integration: assistant contract, license, and equipment writes', () 
     })
     expect(denied.isError).toBe(true)
     expect(denied.structuredContent).toEqual({
-      type: '/problems/cross-org-denied',
+      type: '/problems/org-not-member-read-only',
       status: 403,
+      detail:
+        "This record is readable through your network, but it is not writable. You are not a member of its organization, so you can't change it. Use list_my_orgs to see the organizations you can act as.",
+      slug: member.slug,
+      readable: true,
     })
     expect(await contracts.count({ where: { orgId: member.id } })).toBe(0)
 

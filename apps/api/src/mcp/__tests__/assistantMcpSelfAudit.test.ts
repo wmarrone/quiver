@@ -8,12 +8,20 @@ import type { McpTool, McpToolContext, McpToolOutcome } from '../mcpToolContract
 import type * as Tools from '../tools'
 import type { AuditLogEvent } from '../../services/audit/AuditLogWriter'
 import * as principalBuild from '../../services/auth/buildPrincipalForUser'
+import { Org } from '../../entities/Org'
+import { User } from '../../entities/User'
 import { MemoryAssistantLimiter } from '../../services/assistant/assistantLimiter'
+import { readableOpsScope } from '../../services/operational/readableOpsScope'
 import { createAssistantMcpRouter } from '../../routes/assistantMcp'
+import { ORG_NOT_MEMBER_READ_ONLY_DETAIL } from '../mcpToolContract'
 
 const fake = vi.hoisted(() => ({
   execute: undefined as unknown as (ctx: McpToolContext) => Promise<McpToolOutcome>,
   seen: [] as McpToolContext[],
+}))
+
+vi.mock('../../services/operational/readableOpsScope', () => ({
+  readableOpsScope: vi.fn(),
 }))
 
 vi.mock('../tools', async (importOriginal) => {
@@ -81,6 +89,7 @@ type AppOptions = {
   /** `null` omits the field. A number sets it. Omitted uses the usual value. */
   homeUserId?: number | null
   homeOrgId?: number | null
+  effectiveOrgId?: number
   dataSource?: unknown
   withStores?: boolean
   auditThrows?: boolean
@@ -118,6 +127,7 @@ function app(options: AppOptions = {}) {
             req.principal = {
               ...(options.homeUserId === null ? {} : { homeUserId: options.homeUserId ?? 7 }),
               ...(options.homeOrgId === null ? {} : { homeOrgId: options.homeOrgId ?? 1 }),
+              ...(options.effectiveOrgId != null ? { effectiveOrgId: options.effectiveOrgId } : {}),
               homeOrgSlug: 'homeorg',
               effectiveOrgSlug: 'homeorg',
               actingAsUserId: null,
@@ -158,9 +168,12 @@ function call(name: string) {
   return { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: {} } }
 }
 
+const GENERIC_DENIAL = { type: '/problems/cross-org-denied', status: 403 }
+
 describe('self-audited MCP tools', () => {
   beforeEach(() => {
     fake.seen.length = 0
+    vi.mocked(readableOpsScope).mockReset()
   })
 
   it('binds the outer audit writer with grant fields and the home org, and returns the result as-is', async () => {
@@ -563,6 +576,76 @@ describe('self-audited MCP tools', () => {
     )
     const invalid = await request(bare).post('/mcp')
     expect(invalid.body).toMatchObject({ id: null, error: { code: -32600 } })
+  })
+
+  it('tells a readable non-member apart from an unreadable org and an unknown slug', async () => {
+    vi.mocked(readableOpsScope).mockResolvedValue({
+      scopeOrgIds: [1, 40],
+    } as never)
+    const built = vi
+      .spyOn(principalBuild, 'buildPrincipalForUser')
+      .mockImplementation(async (_db, _user, options) => {
+        if (options?.orgSlug === 'member') {
+          return { kind: 'ok', principal: { orgId: 4, effectiveOrgSlug: 'member' } as never }
+        }
+        return { kind: 'miss' }
+      })
+    fake.execute = async () => ({ kind: 'result', body: { chosen: true }, isError: false })
+    const orgs: Record<string, { id: number; slug: string }> = {
+      member: { id: 4, slug: 'member' },
+      child: { id: 40, slug: 'child' },
+      stranger: { id: 99, slug: 'stranger' },
+    }
+    const dataSource = {
+      getRepository(entity: object) {
+        if (entity === User) {
+          return { findOne: async () => ({ id: 7, org: { id: 1 } }) }
+        }
+        if (entity === Org) {
+          return {
+            findOne: async (opts: { where?: { slug?: string } }) =>
+              orgs[opts.where?.slug ?? ''] ?? null,
+          }
+        }
+        return { findOne: async () => null }
+      },
+    }
+    const server = app({ effectiveOrgId: 1, dataSource }).server
+    const callSlug = (id: number, orgSlug: string) =>
+      request(server)
+        .post('/mcp')
+        .send({
+          jsonrpc: '2.0',
+          id,
+          method: 'tools/call',
+          params: { name: 'slug_tool', arguments: { orgSlug } },
+        })
+
+    const member = await callSlug(1, 'member')
+    expect(member.body.result.structuredContent).toEqual({ chosen: true })
+    expect(member.body.result.isError).toBe(false)
+
+    const readable = await callSlug(2, 'child')
+    expect(readable.body.result.isError).toBe(true)
+    expect(readable.body.result.structuredContent).toEqual({
+      type: '/problems/org-not-member-read-only',
+      status: 403,
+      detail: ORG_NOT_MEMBER_READ_ONLY_DETAIL,
+      slug: 'child',
+      readable: true,
+    })
+    expect(ORG_NOT_MEMBER_READ_ONLY_DETAIL).toBe(
+      "You can read this organization through your network, but you are not a member of it, so you can't act as it or change it. Use list_my_orgs to see the organizations you can act as.",
+    )
+
+    const unreadable = await callSlug(3, 'stranger')
+    const unknown = await callSlug(4, 'missing')
+    expect(unreadable.body.result.structuredContent).toEqual(GENERIC_DENIAL)
+    expect(unknown.body.result.structuredContent).toEqual(unreadable.body.result.structuredContent)
+    expect(JSON.stringify(unreadable.body)).not.toContain('stranger')
+    expect(JSON.stringify(unknown.body)).not.toContain('missing')
+    expect(fake.seen).toHaveLength(1)
+    built.mockRestore()
   })
 
   it('denies a chosen org when the data source or the home org id is missing, and does not execute', async () => {

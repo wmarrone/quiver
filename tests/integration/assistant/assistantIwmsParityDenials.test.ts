@@ -693,7 +693,16 @@ describeDb('integration: IWMS write parity, denials, profile, and unit audit', (
       },
     ]
     for (const call of edgeCalls) {
-      expectProblem(await mcp(reader, call.tool, call.args), 403, '/problems/cross-org-denied')
+      const result = await mcp(reader, call.tool, call.args)
+      expect(result.isError).toBe(true)
+      expect(result.structuredContent).toEqual({
+        type: '/problems/org-not-member-read-only',
+        status: 403,
+        detail:
+          "This record is readable through your network, but it is not writable. You are not a member of its organization, so you can't change it. Use list_my_orgs to see the organizations you can act as.",
+        slug: member.slug,
+        readable: true,
+      })
     }
     expect(await AppDataSource.getRepository(Location).count({ where: { orgId: member.id } })).toBe(
       0,

@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { ACTIVE_ORG_UNAVAILABLE, PLATFORM_ORG_TYPE_CODE } from '@quiver/types'
 import type { Principal } from '../../types/principal'
 import { IWMS_LIST_CHAR_CAP } from '../iwmsListCap'
-import { executeListMyOrgs } from '../listMyOrgsTool'
+import { executeListMyOrgs, LIST_MY_ORGS_DESCRIPTION } from '../listMyOrgsTool'
 
 function respond(body: unknown, status = 200, orgId = 9) {
   return (req: IncomingMessage, res: ServerResponse) => {
@@ -24,6 +24,13 @@ const base = {
 }
 
 describe('executeListMyOrgs', () => {
+  it('describes memberships as the orgs an agent can act as', () => {
+    expect(LIST_MY_ORGS_DESCRIPTION).toContain('organizations you can act as')
+    expect(LIST_MY_ORGS_DESCRIPTION).toContain(
+      'Organizations reached only through your network are read-only.',
+    )
+  })
+
   it('marks the outer default org, not the composed principal org', async () => {
     const outcome = await executeListMyOrgs({
       ...base,

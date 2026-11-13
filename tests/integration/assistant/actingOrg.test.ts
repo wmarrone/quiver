@@ -20,6 +20,10 @@ import { RateLimitHit } from '../../../apps/api/src/entities/RateLimitHit'
 import { UserOperatingUnitGrant } from '../../../apps/api/src/entities/UserOperatingUnitGrant'
 import { UserOrgMembership } from '../../../apps/api/src/entities/UserOrgMembership'
 import * as composeRequest from '../../../apps/api/src/mcp/composeRequest'
+import {
+  ORG_NOT_MEMBER_READ_ONLY_DETAIL,
+  ORG_NOT_MEMBER_RECORD_DETAIL,
+} from '../../../apps/api/src/mcp/mcpToolContract'
 import { IWMS_RECORDS } from '../../../apps/api/src/mcp/iwmsRecordCatalog'
 import * as principalBuild from '../../../apps/api/src/services/auth/buildPrincipalForUser'
 import {
@@ -980,7 +984,7 @@ describeDb('integration: acting org on the assistant payload', () => {
     }
     // A practice non-admin is stopped by the facilities feature gate first.
     // This writer is a network non-admin with practice scope, so the denial
-    // is admission and the tool body is the flat cross-org problem.
+    // is admission. The child is readable, and the tool says it is not writable.
     const network = await seedOrg(AppDataSource, { name: 'AC3 network', type: NETWORK })
     const child = await seedOrg(AppDataSource, { name: 'AC3 child', type: PRACTICE })
     await seedRelationship(AppDataSource, {
@@ -1002,7 +1006,14 @@ describeDb('integration: acting org on the assistant payload', () => {
       ...deniedArgs,
       orgSlug: network.slug,
     })
-    expect(omittedDenial.body.result?.structuredContent).toEqual(DENIED)
+    const readableRecord = {
+      type: '/problems/org-not-member-read-only',
+      status: 403,
+      detail: ORG_NOT_MEMBER_RECORD_DETAIL,
+      slug: child.slug,
+      readable: true,
+    }
+    expect(omittedDenial.body.result?.structuredContent).toEqual(readableRecord)
     expect(namedDenial.body.result?.structuredContent).toEqual(
       omittedDenial.body.result?.structuredContent,
     )
@@ -1032,7 +1043,7 @@ describeDb('integration: acting org on the assistant payload', () => {
       { userId: who.userId, orgId: inactive.id },
       { deactivatedAt: new Date() },
     )
-    const slugs = [generateSlug(), deactivated.slug, inactive.slug, grantOnly.slug, platform.slug]
+    const slugs = [generateSlug(), deactivated.slug, inactive.slug, platform.slug]
     const compose = vi.spyOn(composeRequest, 'createComposedRequest')
     const composedBefore = compose.mock.calls.length
     const missing = generateSlug()
@@ -1067,6 +1078,26 @@ describeDb('integration: acting org on the assistant payload', () => {
       bodies.push(JSON.stringify(denied.body.result?.structuredContent))
     }
     expect(new Set(bodies).size).toBe(1)
+    const beforeReadable = await activeTags(home.id)
+    const readable = await mcp(who, 'create_iwms_record', {
+      resource: 'location_tag',
+      orgSlug: grantOnly.slug,
+      data: { name: 'Leak' },
+    })
+    expect(readable.body.result?.structuredContent).toEqual({
+      type: '/problems/org-not-member-read-only',
+      status: 403,
+      detail: ORG_NOT_MEMBER_READ_ONLY_DETAIL,
+      slug: grantOnly.slug,
+      readable: true,
+    })
+    expect(await activeTags(home.id)).toBe(beforeReadable)
+    const readableAudit = await AppDataSource.getRepository(AuditLog).findOne({
+      where: { action: 'assistant.mcp', actorUserId: who.userId },
+      order: { id: 'DESC' },
+    })
+    expect(readableAudit?.details).toMatchObject({ result: 'denied', actingOrgSource: 'default' })
+    expect(JSON.stringify(readableAudit?.details)).not.toContain(grantOnly.slug)
     const rowsBefore = await AppDataSource.getRepository(AuditLog).count({
       where: { action: 'assistant.mcp', actorUserId: who.userId },
     })

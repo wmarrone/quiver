@@ -7,7 +7,7 @@ import { projectToolProblem } from './mcpToolProblem'
 import { serializedToolResultLength } from './mcpToolResult'
 
 export const LIST_MY_ORGS_DESCRIPTION =
-  'List the organizations you can work in. Pass one slug as orgSlug on any other tool to act as that organization, the same as switching organizations in Quiver. Leave orgSlug out to use your default organization.'
+  'List the organizations you can act as. Pass one slug as orgSlug on any other tool to act as that organization, the same as switching organizations in Quiver. Leave orgSlug out to use your default organization. Organizations reached only through your network are read-only.'
 
 export const LIST_MY_ORGS_REJECTED = 'list_my_orgs does not accept arguments'
 

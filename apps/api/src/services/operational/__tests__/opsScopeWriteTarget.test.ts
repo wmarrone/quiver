@@ -220,12 +220,23 @@ describe('resolveOpsWriteTarget', () => {
       orgType: networkType,
     })
     const res = mockRes()
-    const target = await resolveOpsWriteTarget({} as never, principal, {
+    const db = {
+      getRepository: () => ({
+        findOne: async () => ({ id: 10, slug: 'clinic' }),
+      }),
+    }
+    const target = await resolveOpsWriteTarget(db as never, principal, {
       ownerPracticeSlug: 'clinic',
       res,
     })
     expect(target).toBeNull()
     expect(res.statusCode).toBe(403)
+    expect(res.body).toMatchObject({
+      type: '/problems/cross-org-denied',
+      status: 403,
+      readable: true,
+      slug: 'clinic',
+    })
   })
 
   it('targets the single coverage Network for Support Service networkWide writes', async () => {

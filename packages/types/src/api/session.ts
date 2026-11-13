@@ -78,3 +78,9 @@ export type SessionResponse = {
 
 /** The signed-in user's chosen organization is no longer a live membership. */
 export const ACTIVE_ORG_UNAVAILABLE = '/problems/active-org-unavailable' as const
+
+/**
+ * The caller can read the organization through the network, and has no
+ * membership that lets them act as it.
+ */
+export const ORG_NOT_MEMBER_READ_ONLY = '/problems/org-not-member-read-only' as const
