@@ -119,12 +119,14 @@ function accessLabel(level: EnabledGrant['accessLevel']): string {
 
 function Status({
   grant,
+  stepsShown,
   disconnecting,
   downgrading,
   onDisconnect,
   onDowngrade,
 }: {
   grant: EnabledGrant
+  stepsShown: boolean
   disconnecting: boolean
   downgrading: boolean
   onDisconnect: () => void
@@ -169,7 +171,9 @@ function Status({
       <Callout>
         <CalloutTitle>Your sign-in check passed{since}. No assistant is connected.</CalloutTitle>
         <CalloutDescription>
-          Follow the steps below in your assistant to connect it.
+          {stepsShown
+            ? 'Follow the steps below in your assistant to connect it.'
+            : 'No assistant is approved in this environment yet, so there is nothing to connect. Ask your Quiver administrator.'}
         </CalloutDescription>
         <div>
           <Button
@@ -258,6 +262,7 @@ export default function AssistantSettingsRoute() {
 
       <Status
         grant={grant}
+        stepsShown={grant.canConnect && grant.connectors.length > 0}
         disconnecting={disconnect.isPending}
         downgrading={downgrade.isPending}
         onDisconnect={() => void disconnect.mutateAsync()}

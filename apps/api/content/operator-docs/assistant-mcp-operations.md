@@ -10,7 +10,7 @@ A user connects an assistant **from the assistant**, not from this page. The pag
 
 - **Turned off.** The page says assistant connections are turned off. There are no steps.
 - **No assistant connected.** The page shows the steps and a **Check sign-in** link.
-- **Sign-in check passed.** The page says the check passed and that no assistant is connected. **Clear sign-in check** removes it.
+- **Sign-in check passed.** The page says the check passed and that no assistant is connected. When the page shows setup steps, it says to follow the steps below in the assistant to connect it. When the user cannot connect, or no assistant is approved, it says no assistant is approved in this environment yet, so there is nothing to connect, and to ask the Quiver administrator. **Clear sign-in check** removes the check in both cases.
 - **An assistant is connected.** The page shows the connection time and a Disconnect button. Disconnect revokes the assistant grant. It does not log the user out of Quiver and it does not clear the rest of the app. The Check sign-in link is hidden.
 - **Platform operator.** The page says platform operator accounts cannot connect an assistant, and shows no steps.
 
