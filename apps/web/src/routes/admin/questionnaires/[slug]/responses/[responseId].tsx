@@ -25,6 +25,13 @@ function questionsById(schema: QuestionnaireSchema | undefined): Map<string, Que
   return new Map(schema.questions.map((q) => [q.id, q]))
 }
 
+function reviewReasonLabel(reason: string): string {
+  if (reason === 'verify_authority') return 'Verify authority'
+  if (reason === 'obtain_at_visit') return 'Obtain at visit'
+  if (reason === 'age_unknown') return 'Age unknown'
+  return reason
+}
+
 export default function AdminQuestionnaireResponseDetailRoute() {
   const { slug = '', responseId: responseIdParam = '' } = useParams()
   const responseId = parseInt(responseIdParam, 10)
@@ -86,19 +93,33 @@ export default function AdminQuestionnaireResponseDetailRoute() {
           response.signature.reviews.length === 0 ? (
             <p className="text-muted-foreground text-sm">No signature record.</p>
           ) : null}
-          {response.signature.attestations.map((row) => (
-            <div key={row.slug} className="flex flex-col gap-1 text-sm">
-              <p>
-                {row.isProxy ? 'Signed by a proxy' : 'Signed'}
-                {row.typedName != null ? `: ${row.typedName}` : ''}
-              </p>
-              {row.mismatch ? (
-                <p>Signature record does not match the stored answers.</p>
-              ) : (
-                <p className="text-muted-foreground">{row.deviceClass}</p>
-              )}
-            </div>
-          ))}
+          {response.signature.attestations.length > 0 ? (
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead className="w-1/2">Signature</TableHead>
+                  <TableHead>Detail</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {response.signature.attestations.map((row) => (
+                  <TableRow key={row.slug}>
+                    <TableCell>
+                      <span className="font-medium">
+                        {row.isProxy ? 'Signed by a proxy' : 'Signed'}
+                        {row.typedName != null ? `: ${row.typedName}` : ''}
+                      </span>
+                    </TableCell>
+                    <TableCell>
+                      {row.mismatch
+                        ? 'Signature record does not match the stored answers.'
+                        : row.deviceClass}
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          ) : null}
           {response.signature.reviews
             .filter((review) => review.status === 'open')
             .map((review) => {
@@ -106,7 +127,7 @@ export default function AdminQuestionnaireResponseDetailRoute() {
               if (mismatch) return null
               return (
                 <div key={review.slug} className="flex items-center gap-2">
-                  <span className="text-sm">{review.reason}</span>
+                  <span className="text-sm">{reviewReasonLabel(review.reason)}</span>
                   <Button
                     type="button"
                     variant="outline"

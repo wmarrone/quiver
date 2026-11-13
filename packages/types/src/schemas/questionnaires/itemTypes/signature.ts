@@ -50,7 +50,7 @@ export const signatureAttestSchema = z
   .object({
     typedName: z.string().max(200),
     accepted: z.boolean(),
-    proxy: proxySchema.nullable(),
+    proxy: proxySchema.nullable().optional(),
   })
   .strict()
 

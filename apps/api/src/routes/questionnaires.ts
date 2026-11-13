@@ -36,7 +36,11 @@ import {
   isGrantedInAccess,
   resolveEffectiveFeatures,
 } from '../services/featureAccess/resolveEffectiveFeatures'
-import { staffSignatureView } from '../services/signature/attestationService'
+import {
+  presentSignatures,
+  signatureQuestions,
+  staffSignatureView,
+} from '../services/signature/attestationService'
 
 export function createQuestionnairesController(dataSource: DataSource) {
   async function list(_req: Request, res: Response): Promise<void> {
@@ -56,11 +60,12 @@ export function createQuestionnairesController(dataSource: DataSource) {
       sendProblem(res, 404, PROBLEM_TYPES.notFound, 'Questionnaire not found')
       return
     }
+    const orgId = resolveOwnerOrgId(requirePrincipal(req))
     let consent: Awaited<ReturnType<typeof presentConsent>> | undefined
     if (consentQuestions(def.schema).length > 0) {
       try {
         consent = await presentConsent(dataSource, {
-          orgId: resolveOwnerOrgId(requirePrincipal(req)),
+          orgId,
           schema: def.schema,
           response: null,
           recordServed: false,
@@ -69,10 +74,24 @@ export function createQuestionnairesController(dataSource: DataSource) {
         consent = undefined
       }
     }
+    let signature: Awaited<ReturnType<typeof presentSignatures>> | undefined
+    if (signatureQuestions(def.schema).length > 0) {
+      try {
+        signature = await presentSignatures(dataSource, {
+          orgId,
+          schema: def.schema,
+          response: null,
+          recordServed: false,
+        })
+      } catch {
+        signature = undefined
+      }
+    }
     res.json({
       ...toCatalogEntry(def),
       schema: def.schema,
       ...(consent != null && Object.keys(consent).length > 0 ? { consent } : {}),
+      ...(signature != null && Object.keys(signature).length > 0 ? { signature } : {}),
     })
   }
 

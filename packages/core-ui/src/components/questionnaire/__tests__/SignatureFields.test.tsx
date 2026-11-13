@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { fireEvent, render, screen } from '@testing-library/react'
 import { ATTESTATION_STATEMENT, type Question } from '@quiver/types'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { SignatureControl } from '../SignatureFields.js'
 
 const question = {
@@ -45,5 +45,24 @@ describe('signature control', () => {
     expect(screen.getByLabelText('Full name')).toHaveValue('Ada Lovelace')
     fireEvent.click(screen.getByRole('checkbox', { name: /signing for someone else/i }))
     expect(screen.getByLabelText('Full name')).toHaveValue('')
+  })
+
+  it('records a self signature with proxy null when the box is checked', () => {
+    const onChange = vi.fn()
+    render(
+      <SignatureControl
+        question={question}
+        id="sign"
+        value={undefined}
+        onChange={onChange}
+        answers={{ legal_name: 'Ada Lovelace' }}
+      />,
+    )
+    fireEvent.click(screen.getByRole('checkbox', { name: /signing the documents listed here/i }))
+    expect(onChange).toHaveBeenCalledWith({
+      typedName: 'Ada Lovelace',
+      accepted: true,
+      proxy: null,
+    })
   })
 })

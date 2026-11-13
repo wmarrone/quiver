@@ -48,7 +48,8 @@ export function QuestionnaireRunner({
     [visible, currentSection?.id],
   )
 
-  const errors = externalErrors ?? localErrors
+  const errors =
+    externalErrors != null && Object.keys(externalErrors).length > 0 ? externalErrors : localErrors
   const isLastSection = sectionIndex >= sections.length - 1
 
   function ownerQuestionId(path: string): string {

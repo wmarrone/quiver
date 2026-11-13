@@ -143,6 +143,8 @@ describe('signature answer', () => {
       proxy: null,
     })
     expect(marked.success).toBe(false)
+    const selfSign = answerSchema(def).safeParse({ typedName: 'Ada', accepted: true })
+    expect(selfSign.success).toBe(true)
     const blankAuthority = answerSchema(def).safeParse({
       typedName: 'Ada',
       accepted: true,

@@ -25,6 +25,13 @@ export type QuestionnaireDetail = QuestionnaireCatalogEntry & {
     string,
     { title: string; summary: string; body: string; versionNumber: number; contentHash: string }
   >
+  signature?: Record<
+    string,
+    Record<
+      string,
+      { title: string; summary: string; body: string; versionNumber: number; contentHash: string }
+    >
+  >
 }
 
 export type QuestionnaireListResponse = {
