@@ -1,16 +1,37 @@
 import { spawnSync } from 'node:child_process'
-import { readFileSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 
 const scripts = join(__dirname, '../../../../.github/scripts')
 const codeowners = readFileSync(join(__dirname, '../../../../.github/CODEOWNERS'), 'utf8')
 
+function bashCommand(): string {
+  if (process.platform === 'win32' && existsSync('C:\\Program Files\\Git\\bin\\bash.exe')) {
+    return 'C:\\Program Files\\Git\\bin\\bash.exe'
+  }
+  return 'bash'
+}
+
+function bashPath(path: string): string {
+  return path.replace(/\\/g, '/')
+}
+
 function rows(file: string): string[][] {
   return readFileSync(join(scripts, file), 'utf8')
     .split('\n')
-    .filter((line) => line.trim().length > 0 && !line.startsWith('#'))
+    .map((line) => line.trim())
+    .filter((line) => line.length > 0 && !line.startsWith('#'))
     .map((line) => line.split('\t'))
+}
+
+function noOwnerPatterns(text: string): string[] {
+  return text
+    .split('\n')
+    .map((line) => line.trim())
+    .filter((line) => line.length > 0 && !line.startsWith('#'))
+    .filter((line) => line.split(/\s+/).length === 1)
+    .sort()
 }
 
 function segmentMatches(pattern: string, segment: string): boolean {
@@ -73,13 +94,15 @@ describe('CODEOWNERS matcher', () => {
     const cases = rows('path-match-cases.tsv')
     expect(cases.length).toBeGreaterThan(10)
     const script = [
-      `. "${join(scripts, 'path-match.lib.sh')}"`,
+      `. "${bashPath(join(scripts, 'path-match.lib.sh'))}"`,
       "while IFS=$'\\t' read -r pattern file expect; do",
+      "  pattern=${pattern%$'\\r'}",
+      "  file=${file%$'\\r'}",
       '  case "$pattern" in "" | \\#*) continue ;; esac',
       '  if path_matches "$pattern" "$file"; then echo match; else echo nomatch; fi',
-      `done < "${join(scripts, 'path-match-cases.tsv')}"`,
+      `done < "${bashPath(join(scripts, 'path-match-cases.tsv'))}"`,
     ].join('\n')
-    const shell = spawnSync('bash', ['-c', script], { encoding: 'utf8' })
+    const shell = spawnSync(bashCommand(), ['-c', script], { encoding: 'utf8' })
     expect(shell.status).toBe(0)
     const shellResults = shell.stdout.trim().split('\n')
     expect(shellResults).toHaveLength(cases.length)
@@ -127,18 +150,28 @@ describe('CODEOWNERS for the definitions package', () => {
   })
 
   it('has no-owner lines for exactly the folders in codeowners-unowned.txt', () => {
-    const have = codeowners
+    const have = noOwnerPatterns(codeowners)
+    const want = readFileSync(join(scripts, 'codeowners-unowned.txt'), 'utf8')
       .split('\n')
       .map((line) => line.trim())
       .filter((line) => line.length > 0 && !line.startsWith('#'))
-      .filter((line) => line.split(/\s+/).length === 1)
       .sort()
-    const want = readFileSync(join(scripts, 'codeowners-unowned.txt'), 'utf8')
-      .split('\n')
-      .filter((line) => line.trim().length > 0 && !line.startsWith('#'))
-      .sort()
-    expect(want).toHaveLength(6)
+    expect(want).toEqual([
+      '/.claude/',
+      '/.cursor/',
+      '/.github/',
+      '/.vscode/',
+      '/planning/',
+      '/tasks/',
+    ])
     expect(have).toEqual(want)
+  })
+
+  it('rejects a no-owner line outside those six folders', () => {
+    const want = noOwnerPatterns(codeowners)
+    for (const extra of ['/apps/web/', '/scripts/', '/AGENTS.md', 'apps/api/src/services/auth/']) {
+      expect(noOwnerPatterns(`${codeowners}\n${extra}\n`)).not.toEqual(want)
+    }
   })
 
   it('keeps the catch-all and leaves the tooling folders without an owner', () => {
