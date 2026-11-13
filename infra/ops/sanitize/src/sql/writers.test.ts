@@ -66,6 +66,21 @@ describe('delete, triggers, watermark', () => {
     expect(await dropTriggers(quiet, entries, 'run')).toBe(0)
   })
 
+  it('drops a consent evidence trigger on a delete_rows table', async () => {
+    const consentEntries = [
+      entry({ table: 'consent_decision', action: 'delete_rows' }),
+      entry({ table: 'consent_decision', column: 'decision', action: 'delete_rows' }),
+    ]
+    const conn = scripted([
+      [{ run_id: 'run' }],
+      [{ trigger_name: 'consent_decision_bd', table_name: 'consent_decision' }],
+    ])
+    expect(await dropTriggers(conn, consentEntries, 'run')).toBe(1)
+    expect(
+      conn.sql.some((sql) => sql.includes('DROP TRIGGER IF EXISTS `consent_decision_bd`')),
+    ).toBe(true)
+  })
+
   it('refuses deletes when the watermark is missing', async () => {
     await expect(deleteRows(scripted([[]]), entries, 'run')).rejects.toThrow(/watermark missing/)
   })

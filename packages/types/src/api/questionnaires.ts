@@ -21,6 +21,10 @@ export type QuestionnaireCatalogEntry = {
 
 export type QuestionnaireDetail = QuestionnaireCatalogEntry & {
   schema: QuestionnaireSchema
+  consent?: Record<
+    string,
+    { title: string; summary: string; body: string; versionNumber: number; contentHash: string }
+  >
 }
 
 export type QuestionnaireListResponse = {
@@ -59,6 +63,13 @@ export type QuestionnaireResponseDetail = QuestionnaireResponseSummary & {
   answers: QuestionnaireAnswers
   scores: StoredScore[] | null
   scoringProvenance: ScoringProvenance[] | null
+  assignmentSlug?: string | null
+  itemId?: number
+  consentDecisions?: Array<{
+    questionId: string
+    withdrawable: boolean
+    withdrawnAt: string | null
+  }>
 }
 
 export type QuestionnaireResponsesListResponse = {
@@ -67,6 +78,7 @@ export type QuestionnaireResponsesListResponse = {
 
 export type SubmitTestQuestionnaireRequest = {
   answers: QuestionnaireAnswers
+  consentSeen?: Record<string, { version: number; contentHash: string }>
 }
 
 export type SubmitTestQuestionnaireResponse = {

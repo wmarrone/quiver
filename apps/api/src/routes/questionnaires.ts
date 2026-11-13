@@ -27,6 +27,11 @@ import { IsNull } from 'typeorm'
 import { questionnaireSchema } from '@quiver/types'
 import { buildGuestMagicLinkUrl } from '../config/env'
 import { Org } from '../entities/Org'
+import { consentDecisionStates, presentConsent } from '../services/consent/consentResponseService'
+import { consentQuestions } from '../services/consent/consentDocumentService'
+import { ConsentRuleError } from '../services/consent/consentText'
+import { resolveOwnerOrgId } from '../services/workflows/workflowAssignmentService'
+import { parseConsentSeen } from '../services/consent/consentResponseService.js'
 
 export function createQuestionnairesController(dataSource: DataSource) {
   async function list(_req: Request, res: Response): Promise<void> {
@@ -46,7 +51,24 @@ export function createQuestionnairesController(dataSource: DataSource) {
       sendProblem(res, 404, PROBLEM_TYPES.notFound, 'Questionnaire not found')
       return
     }
-    res.json({ ...toCatalogEntry(def), schema: def.schema })
+    let consent: Awaited<ReturnType<typeof presentConsent>> | undefined
+    if (consentQuestions(def.schema).length > 0) {
+      try {
+        consent = await presentConsent(dataSource, {
+          orgId: resolveOwnerOrgId(requirePrincipal(req)),
+          schema: def.schema,
+          response: null,
+          recordServed: false,
+        })
+      } catch {
+        consent = undefined
+      }
+    }
+    res.json({
+      ...toCatalogEntry(def),
+      schema: def.schema,
+      ...(consent != null && Object.keys(consent).length > 0 ? { consent } : {}),
+    })
   }
 
   async function createDraft(req: Request, res: Response): Promise<void> {
@@ -261,6 +283,9 @@ export function createQuestionnairesController(dataSource: DataSource) {
       submittedAt: row.submittedAt?.toISOString() ?? null,
       createdAt: row.createdAt.toISOString(),
       updatedAt: row.updatedAt.toISOString(),
+      assignmentSlug: row.workflowAssignmentItem.workflowAssignment?.slug ?? null,
+      itemId: row.workflowAssignmentItem.id,
+      consentDecisions: await consentDecisionStates(dataSource, row.id),
     })
   }
 
@@ -272,7 +297,7 @@ export function createQuestionnairesController(dataSource: DataSource) {
       sendProblem(res, 400, PROBLEM_TYPES.badRequest, 'Invalid version')
       return
     }
-    const body = req.body as { answers?: unknown }
+    const body = req.body as { answers?: unknown; consentSeen?: unknown }
     const answers =
       body.answers != null && typeof body.answers === 'object' && !Array.isArray(body.answers)
         ? (body.answers as Record<string, unknown>)
@@ -282,7 +307,14 @@ export function createQuestionnairesController(dataSource: DataSource) {
       return
     }
     try {
-      const result = await submitTestResponse(dataSource, p, slug, version, answers)
+      const result = await submitTestResponse(
+        dataSource,
+        p,
+        slug,
+        version,
+        answers,
+        parseConsentSeen(body.consentSeen),
+      )
       await req.audit!.log({
         action: WORKFLOW_AUDIT_ACTIONS.TEST_RESPONSE_SAVED,
         resourceType: QUESTIONNAIRE_AUDIT_RESOURCE_TYPES.response,
@@ -302,6 +334,10 @@ export function createQuestionnairesController(dataSource: DataSource) {
         scoringProvenance: result.scoringProvenance,
       })
     } catch (e) {
+      if (e instanceof ConsentRuleError && e.problem === 'consent-version-changed') {
+        sendProblem(res, 409, PROBLEM_TYPES.consentVersionChanged, e.message)
+        return
+      }
       if (e instanceof ValidationFailedError) {
         sendProblem(res, 422, PROBLEM_TYPES.validationFailed, 'Validation failed', undefined, {
           errors: e.errors,
@@ -342,8 +378,17 @@ export function createQuestionnairesController(dataSource: DataSource) {
       return
     }
     const deleted = await deleteTestResponse(dataSource, id, { ownerOrgId: org.id })
-    if (!deleted) {
+    if (deleted === 'missing') {
       sendProblem(res, 404, PROBLEM_TYPES.notFound, 'Test response not found')
+      return
+    }
+    if (deleted === 'kept') {
+      sendProblem(
+        res,
+        409,
+        PROBLEM_TYPES.conflict,
+        'Test response is kept because it holds consent evidence',
+      )
       return
     }
     await req.audit!.log({

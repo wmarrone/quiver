@@ -16,6 +16,8 @@ export type FieldCheck = {
   schema: ZodTypeAny
   /** When set, the row is answered if any of these paths has a value. */
   answeredPaths?: readonly string[]
+  /** A required consent answered "decline" is the same as leaving it blank. */
+  rejectDecline?: boolean
 }
 
 const otherTextSchema = freeTextAnswerSchema({ maxLength: undefined } as FreeTextQuestion)
@@ -110,6 +112,7 @@ export function fieldChecks(
       path: question.id,
       required: question.required,
       schema: answerSchemaFor(question),
+      rejectDecline: question.type === 'consent' && question.required,
     })
   }
   const otherPath = `${question.id}.other`
@@ -132,6 +135,9 @@ export function issueForField(
     return { questionId: check.path, message: 'This question is required' }
   }
   const value = answerAt(answers, check.path)
+  if (check.rejectDecline === true && value === 'decline') {
+    return { questionId: check.path, message: 'This question is required' }
+  }
   if (isAnswerValueEmpty(value)) {
     if (!check.required) return undefined
     return { questionId: check.path, message: 'This question is required' }

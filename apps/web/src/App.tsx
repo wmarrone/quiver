@@ -61,6 +61,7 @@ import AdminSunoInboundRoute from '@/routes/admin/suno-inbound/index'
 import AdminBackgroundWorkRoute from '@/routes/admin/background-work/index'
 import AdminOrgNetworkRoute from '@/routes/admin/org-network/index'
 import AdminQuestionnairesListRoute from '@/routes/admin/questionnaires/index'
+import AdminConsentDocumentsRoute from '@/routes/admin/consent-documents/index'
 import AdminQuestionnaireDetailRoute from '@/routes/admin/questionnaires/[slug]/[version]'
 import AdminQuestionnaireResponsesRoute from '@/routes/admin/questionnaires/[slug]/responses'
 import AdminQuestionnaireResponseDetailRoute from '@/routes/admin/questionnaires/[slug]/responses/[responseId]'
@@ -486,6 +487,7 @@ export default function App() {
                   <Route path="background-work" element={<AdminBackgroundWorkRoute />} />
                   <Route path="org-network" element={<AdminOrgNetworkRoute />} />
                   <Route path="questionnaires" element={<AdminQuestionnairesListRoute />} />
+                  <Route path="consent-documents" element={<AdminConsentDocumentsRoute />} />
                   <Route element={<RequirePhiAccess />}>
                     <Route
                       path="questionnaires/:slug/responses/:responseId"
