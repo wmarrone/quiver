@@ -10,6 +10,7 @@ export async function resetAndSeed(conn: Connection): Promise<void> {
   await seedIdentity(conn)
   await seedPatients(conn)
   await seedMeasureAndNoise(conn)
+  await seedConsent(conn)
   await conn.query('SET FOREIGN_KEY_CHECKS = 1')
 }
 
@@ -164,4 +165,70 @@ async function seedMeasureAndNoise(conn: Connection): Promise<void> {
     '{}',
     '2030-01-01 00:00:00.000',
   ])
+}
+
+const CONSENT_HASH = 'c'.repeat(64)
+
+async function seedConsent(conn: Connection): Promise<void> {
+  await conn.query(
+    'INSERT INTO `workflow_definition` (`id`, `slug`, `version`, `title`, `schema`, `owner_org_id`) VALUES (1, ?, 1, ?, ?, 2)',
+    ['wf-def-consent-0001', 'Consent fixture', '{}'],
+  )
+  await conn.query(
+    'INSERT INTO `workflow_assignment` (`id`, `slug`, `owner_org_id`, `created_by_user_id`, `created_in_org_id`, `recipient_name`, `expires_at`) VALUES (1, ?, 2, 2, 2, ?, ?)',
+    ['wf-asg-consent-0001', 'Fixture Person', '2030-01-01 00:00:00.000'],
+  )
+  await conn.query(
+    'INSERT INTO `workflow_assignment_item` (`id`, `workflow_assignment_id`, `workflow_definition_id`, `definition_version`) VALUES (1, 1, 1, 1)',
+  )
+  await conn.query(
+    'INSERT INTO `workflow_response` (`id`, `workflow_assignment_item_id`, `answers`) VALUES (1, 1, ?)',
+    ['{}'],
+  )
+  await conn.query(
+    'INSERT INTO `consent_document` (`id`, `slug`, `org_id`, `document_key`, `consent_type`, `draft_title`, `draft_summary`, `draft_body`, `draft_updated_by_user_id`) VALUES (1, ?, 2, ?, ?, ?, ?, ?, 2)',
+    [
+      'consent-doc-0001',
+      'notice',
+      'informational',
+      'Draft notice title',
+      'Draft summary text',
+      'Draft body text',
+    ],
+  )
+  await conn.query(
+    'INSERT INTO `consent_approval` (`id`, `consent_document_id`, `content_hash`, `approver_user_id`, `created_at`) VALUES (1, 1, ?, 1, ?)',
+    [CONSENT_HASH, '2024-06-01 10:00:00.000'],
+  )
+  await conn.query(
+    'INSERT INTO `consent_document_version` (`id`, `consent_document_id`, `version_number`, `document_key`, `consent_type`, `title`, `summary`, `body`, `content_hash`, `approval_id`, `author_user_id`, `published_at`) VALUES (1, 1, 1, ?, ?, ?, ?, ?, ?, 1, 2, ?)',
+    [
+      'notice',
+      'informational',
+      'Notice of privacy practices',
+      'A short published summary.',
+      'The published consent body stays in the pack.',
+      CONSENT_HASH,
+      '2024-06-02 11:00:00.000',
+    ],
+  )
+  await conn.query(
+    'INSERT INTO `consent_served` (`id`, `workflow_response_id`, `question_id`, `consent_document_version_id`, `content_hash`, `served_at`) VALUES (1, 1, ?, 1, ?, ?)',
+    ['q-notice', CONSENT_HASH, '2024-06-15 08:30:00.000'],
+  )
+  await conn.query(
+    'INSERT INTO `consent_decision` (`id`, `workflow_response_id`, `question_id`, `consent_document_version_id`, `content_hash`, `decision`, `withdrawable`, `ip`, `user_agent`, `created_at`) VALUES (1, 1, ?, 1, ?, ?, 1, ?, ?, ?)',
+    [
+      'q-notice',
+      CONSENT_HASH,
+      'agree',
+      '203.0.113.10',
+      'ConsentFixtureAgent/1.0',
+      '2024-06-15 08:31:00.000',
+    ],
+  )
+  await conn.query(
+    'INSERT INTO `consent_withdrawal` (`id`, `consent_decision_id`, `actor_user_id`, `created_at`) VALUES (1, 1, 2, ?)',
+    ['2024-06-16 09:00:00.000'],
+  )
 }

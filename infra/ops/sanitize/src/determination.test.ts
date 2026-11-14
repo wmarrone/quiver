@@ -140,6 +140,16 @@ describe('determination', () => {
         .map((entry) => entry.table),
     )
     for (const name of names) expect(tables.has(name)).toBe(true)
+    for (const name of [
+      'consent_approval',
+      'consent_decision',
+      'consent_document',
+      'consent_document_version',
+      'consent_served',
+      'consent_withdrawal',
+    ]) {
+      expect(tables.has(name)).toBe(false)
+    }
   })
 
   it('locks the ten manifest keys (QVR-20-AC11)', () => {

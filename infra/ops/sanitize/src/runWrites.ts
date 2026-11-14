@@ -9,6 +9,7 @@ import { pepperSlugHash } from './remap/slugRemap.js'
 import { assignSurrogates } from './remap/assignSurrogates.js'
 import { jsonPathRemap } from './remap/jsonPathRemap.js'
 import { slugRemap } from './remap/slugRemap.js'
+import { editAppendOnlyConsent } from './sql/consentTriggers.js'
 import { deleteRows } from './sql/deleteRows.js'
 import { dropTriggers } from './sql/dropTriggers.js'
 import { applySecretsNull } from './sql/secretsNull.js'
@@ -16,18 +17,16 @@ import { createWatermark } from './sql/watermark.js'
 import { applyColumnWrites } from './transform/applyColumnWrites.js'
 import { applyJsonWrites } from './transform/applyJsonWrites.js'
 
-export async function writePhases(
+async function runEdits(
   conn: SqlConn,
   schema: LiveSchema,
   entries: readonly MapEntry[],
   pepper: string,
   runId: string,
   asOf: Date,
-  source: PackSource = 'prod-clone',
-  auditRules: readonly AuditResourceRule[] = [],
+  source: PackSource,
+  auditRules: readonly AuditResourceRule[],
 ): Promise<OrphanTally[]> {
-  await createWatermark(conn, runId, source, asOf)
-  await dropTriggers(conn, entries, runId)
   await deleteRows(conn, entries, runId)
   await assignSurrogates(conn, schema, entries, pepper, runId)
   const remapped = await applyRemap(conn, schema, entries, runId, source)
@@ -55,4 +54,23 @@ export async function writePhases(
   await applyJsonWrites(conn, entries, pepper, asOf, runId)
   await applySecretsNull(conn, schema, [...entries], pepper, asOf, runId)
   return [...remapped, ...polymorphic, ...composite]
+}
+
+export async function writePhases(
+  conn: SqlConn,
+  schema: LiveSchema,
+  entries: readonly MapEntry[],
+  pepper: string,
+  runId: string,
+  asOf: Date,
+  source: PackSource = 'prod-clone',
+  auditRules: readonly AuditResourceRule[] = [],
+): Promise<OrphanTally[]> {
+  await createWatermark(conn, runId, source, asOf)
+  await dropTriggers(conn, entries, runId)
+  let tallies: OrphanTally[] = []
+  await editAppendOnlyConsent(conn, runId, async () => {
+    tallies = await runEdits(conn, schema, entries, pepper, runId, asOf, source, auditRules)
+  })
+  return tallies
 }

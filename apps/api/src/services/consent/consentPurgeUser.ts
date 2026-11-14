@@ -1,5 +1,7 @@
 /** The only MySQL account the consent DELETE triggers allow. Created only by the CI test. */
-export const CONSENT_PURGE_DB_USER = 'quiver_consent_purge'
+import { CONSENT_PURGE_DB_USER } from '@quiver/types/consent-append-only'
+
+export { CONSENT_PURGE_DB_USER }
 
 /**
  * `SESSION_USER()` reports the name the client supplied. An anonymous account

@@ -102,7 +102,7 @@ describe('loadMap', () => {
       }
     }
     const fakes = loaded.map.entries.filter((entry) => entry.action === 'scrub_fake')
-    expect(fakes).toHaveLength(124)
+    expect(fakes).toHaveLength(125)
     for (const entry of fakes) expect(entry.fake_format).toBeTruthy()
   })
 
