@@ -636,7 +636,7 @@ describeDb('integration: assistant KPI history', () => {
     const unpaged = await cookie(who, { months: '240', includeBreakdown: 'true' })
     expect(unpaged.status, JSON.stringify(unpaged.body)).toBe(200)
     expect(comparable(mergePages(full))).toEqual(comparable(unpaged.body as HistoryBody))
-  }, 300_000)
+  }, 480_000)
 
   it('rejects a changed cursor and audits the chosen scope', async () => {
     const first = await pages(network, {

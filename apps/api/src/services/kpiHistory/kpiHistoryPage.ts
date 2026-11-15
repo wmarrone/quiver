@@ -262,6 +262,7 @@ async function readPrefix(input: {
       await readKpiHistory(input.dataSource, input.scope, {
         ...shared,
         kpiIds: kpiIdsOn(input.prefix, -1),
+        includeAdjustments: input.prefix.some((unit) => unit.kind === 'adjustment'),
       }),
     )
   }
@@ -274,6 +275,7 @@ async function readPrefix(input: {
       await readKpiHistory(input.dataSource, part, {
         ...shared,
         kpiIds: kpiIdsOn(input.prefix, index),
+        includeAdjustments: false,
       }),
     )
   }

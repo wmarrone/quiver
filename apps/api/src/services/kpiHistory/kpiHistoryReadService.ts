@@ -315,6 +315,8 @@ export async function readKpiHistory(
     includeBreakdown?: boolean
     /** Direct children, or one row per selected node when more than one is pooled. */
     breakdownScopes?: readonly KpiScopeHit[]
+    /** A paged KPI row does not return adjustments. Skip that read. */
+    includeAdjustments?: boolean
     asOf?: Date
   },
 ): Promise<KpiHistoryResponse> {
@@ -381,7 +383,9 @@ export async function readKpiHistory(
         : { includedPracticeCount: scope.includedPracticeCount }),
     },
     ...(breakdown == null ? {} : { breakdown }),
-    adjustments: await adjustmentSections(dataSource, scope, stored, displayed),
+    ...(input.includeAdjustments === false
+      ? {}
+      : { adjustments: await adjustmentSections(dataSource, scope, stored, displayed) }),
     ...(input.includeCurrent
       ? {
           currentMonthComputedAt: current.reduce<string | null>((found, row) => {
@@ -442,6 +446,7 @@ async function readBreakdown(
       homeOrgId: input.homeOrgId,
       asOf: input.asOf,
       includeBreakdown: false,
+      includeAdjustments: false,
     })
     scopes.push(body.scope)
   }
@@ -513,7 +518,11 @@ async function breakdownScopes(
   if (children == null) return undefined
   const scopes = []
   for (const child of children) {
-    const body = await readKpiHistory(dataSource, child, { ...input, includeBreakdown: false })
+    const body = await readKpiHistory(dataSource, child, {
+      ...input,
+      includeBreakdown: false,
+      includeAdjustments: false,
+    })
     scopes.push(body.scope)
   }
   return scopes
