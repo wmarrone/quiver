@@ -234,6 +234,8 @@ describeOrSkip('document writes use the host-org edge (set QUIVER_INTEGRATION_DB
     const location = await seedLocation(member.id)
     const stored = await seedDocument(member.id, location.id, 'stored')
     const pending = await seedDocument(member.id, location.id, 'pending')
+    pending.uploadedByUserId = admin.id
+    await AppDataSource.getRepository(Document).save(pending)
     const doomed = await seedDocument(member.id, location.id, 'stored')
     const app = appFor(admin, network)
 
@@ -282,6 +284,8 @@ describeOrSkip('document writes use the host-org edge (set QUIVER_INTEGRATION_DB
     const location = await seedLocation(practice.id)
     const stored = await seedDocument(practice.id, location.id, 'stored')
     const pending = await seedDocument(practice.id, location.id, 'pending')
+    pending.uploadedByUserId = user.id
+    await AppDataSource.getRepository(Document).save(pending)
     const app = appFor(user, practice)
 
     const created = await request(app).post('/api/documents').send(createBody(location.slug))
