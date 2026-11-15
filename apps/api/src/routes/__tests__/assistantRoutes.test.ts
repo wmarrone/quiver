@@ -635,6 +635,7 @@ describe('POST /mcp audit', () => {
       'get_definition',
       'list_iwms_records',
       'get_iwms_record',
+      'get_document_download_url',
       'preview_iwms_deactivation',
     ])
     const practiceTool = listed.body.result.tools.find(

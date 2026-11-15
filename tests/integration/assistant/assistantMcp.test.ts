@@ -1628,6 +1628,7 @@ describeDb('integration: assistant MCP over createApp', () => {
         'get_definition',
         'list_iwms_records',
         'get_iwms_record',
+        'get_document_download_url',
         'preview_iwms_deactivation',
       ])
       const practice = tools.find((tool) => tool.name === 'get_practice')

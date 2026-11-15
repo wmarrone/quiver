@@ -16,6 +16,7 @@ import { AuditLog } from '../../../apps/api/src/entities/AuditLog'
 import { Document } from '../../../apps/api/src/entities/Document'
 import { Location } from '../../../apps/api/src/entities/Location'
 import { createComposedRequest } from '../../../apps/api/src/mcp/composeRequest'
+import type { DocumentStorageService } from '../../../apps/api/src/services/documents/DocumentStorageService'
 import { dispatchComposed } from '../../../apps/api/src/mcp/composedGet'
 import { ORG_NOT_MEMBER_RECORD_DETAIL } from '../../../apps/api/src/mcp/mcpToolContract'
 import { createIntegrationApp } from '../helpers/createIntegrationApp'
@@ -164,7 +165,21 @@ describeDb('integration: assistant IWMS documents', () => {
     process.env.AUTH_SYSTEM_AUDIT_ORG_ID = String(sys.id)
     await setAssistantFlag(true)
     await setAssistantSetting('platform.assistant_mcp_write', true)
-    const started = await createIntegrationApp(AppDataSource)
+    const documentStorage = {
+      getExpiresInSeconds: () => 300,
+      presignPost: async () => ({ url: 'https://example.invalid/post', fields: { key: 'k' } }),
+      presignGet: async () => 'https://example.invalid/get',
+      headObject: async () => ({
+        exists: false,
+        contentLength: null,
+        contentType: null,
+        versionId: null,
+        etag: null,
+      }),
+      getObjectPrefix: async () => null,
+      getObjectBytes: async () => null,
+    } as unknown as DocumentStorageService
+    const started = await createIntegrationApp(AppDataSource, { documentStorage })
     app = started.app
     signingKey = started.idTokenSigningKey
   }, ASSISTANT_SETTINGS_HOOK_TIMEOUT_MS)
@@ -413,7 +428,7 @@ describeDb('integration: assistant IWMS documents', () => {
     expect(ownRow.storageKey).toBe(ownDoc.storageKey)
   })
 
-  it('AC3 keeps upload, confirm, and download off composed and direct Bearer calls', async () => {
+  it('AC3 allows composed upload and confirm, and keeps content and direct Bearer calls off', async () => {
     const practice = await seedOrg(AppDataSource, { name: 'Doc AC3', type: practiceType })
     const who = await connect(practice.id, 'ac3')
     const location = await seedLocation(practice.id)
@@ -489,12 +504,12 @@ describeDb('integration: assistant IWMS documents', () => {
       }),
       undefined,
     )
-    expect(composedCreate.status).toBe(403)
-    expect(composedConfirm.status).toBe(403)
+    expect(composedCreate.status).toBe(201)
+    expect(composedConfirm.status).toBe(404)
     expect(composedContent.status).toBe(401)
     expect(
       await AppDataSource.getRepository(Document).count({ where: { orgId: practice.id } }),
-    ).toBe(before)
+    ).toBe(before + 1)
     expect((await reload(pending.id)).status).toBe(pendingStatus)
 
     const created = await mcp(who, 'create_iwms_record', {

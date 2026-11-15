@@ -18,6 +18,7 @@ export const EXPECTED_TEST_ENV = {
     'cloudfront_web.tf',
     'cognito.tf',
     'dns.tf',
+    'document_reaper.tf',
     'documents.tf',
     'ecr.tf',
     'ecs_alb.tf',
@@ -77,6 +78,7 @@ export const EXPECTED_TEST_ENV = {
    */
   imageDigestCounts: {
     'cdr_harvest.tf': 6,
+    'document_reaper.tf': 2,
     'ecs_service.tf': 2,
     'marketing_grant_purge.tf': 2,
     'variables.tf': 10,

@@ -49,6 +49,7 @@ const READ_TOOLS = [
   'get_definition',
   'list_iwms_records',
   'get_iwms_record',
+  'get_document_download_url',
   'preview_iwms_deactivation',
 ]
 
@@ -61,6 +62,8 @@ const WRITE_ON_TOOLS = [
   'list_iwms_records',
   'get_iwms_record',
   'create_iwms_record',
+  'confirm_document',
+  'get_document_download_url',
   'update_iwms_record',
   'preview_iwms_deactivation',
   'deactivate_iwms_record',
