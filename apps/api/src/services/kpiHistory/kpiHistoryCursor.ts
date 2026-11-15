@@ -18,6 +18,8 @@ export type KpiHistoryMacInput = {
   /** Decimal cell budget, or empty when the caller did not send pageSize. */
   pageSize: string
   monthKeys: readonly string[]
+  /** Resolved breakdown node ids, in tree order. Empty when breakdown is off. */
+  breakdownNodeIds: readonly string[]
 }
 
 /** Purpose-separated key. The session secret is not the HMAC key. */
@@ -60,6 +62,7 @@ export function kpiHistoryMacMaterial(input: KpiHistoryMacInput): Buffer {
     lengthPrefixedString(input.kpiClass),
     lengthPrefixedString(input.pageSize),
     lengthPrefixedList(input.monthKeys),
+    lengthPrefixedList(input.breakdownNodeIds),
   ])
 }
 

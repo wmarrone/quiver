@@ -5,7 +5,9 @@ import { PLATFORM_ORG_TYPE_CODE } from '@quiver/types'
 import { AssistantGrantService } from '../../services/assistant/AssistantGrantService'
 import { AssistantOAuthTransactionService } from '../../services/assistant/AssistantOAuthTransactionService'
 import {
+  ASSISTANT_MCP_USER_PER_MINUTE,
   MemoryAssistantLimiter,
+  assistantLimit,
   type AssistantLimiter,
 } from '../../services/assistant/assistantLimiter'
 import { MemoryAssistantUnitOfWork } from '../../__tests__/support/memoryAssistantStore'
@@ -989,7 +991,7 @@ describe('POST /mcp audit', () => {
       createAssistantMcpRouter({
         flagOn: async () => true,
         bearer: { authenticate: acceptBearer } as never,
-        limiter: new MemoryAssistantLimiter(),
+        limiter: new MemoryAssistantLimiter(() => 1_700_000_000_000),
         handle: (req, res) => {
           composed += 1
           ;(req as { principal?: { effectiveOrgId: number; effectiveOrgSlug: string } }).principal =
@@ -999,7 +1001,8 @@ describe('POST /mcp audit', () => {
         },
       }),
     )
-    for (let call = 1; call <= 300; call += 1) {
+    const ceiling = assistantLimit(ASSISTANT_MCP_USER_PER_MINUTE)
+    for (let call = 1; call <= ceiling; call += 1) {
       const res = await request(app)
         .post('/mcp')
         .set('Authorization', 'Bearer good')
@@ -1009,7 +1012,7 @@ describe('POST /mcp audit', () => {
           method: 'tools/call',
           params: { name: 'get_kpi_history', arguments: {} },
         })
-      expect(res.status).toBe(200)
+      expect(res.status, JSON.stringify(res.body)).toBe(200)
       expect(res.body.error).toBeUndefined()
     }
     const blocked = await request(app)
@@ -1017,12 +1020,12 @@ describe('POST /mcp audit', () => {
       .set('Authorization', 'Bearer good')
       .send({
         jsonrpc: '2.0',
-        id: 301,
+        id: ceiling + 1,
         method: 'tools/call',
         params: { name: 'get_kpi_history', arguments: {} },
       })
     expect(blocked.status).toBe(200)
     expect(blocked.body.error.code).toBe(-32000)
-    expect(composed).toBe(300)
-  }, 60_000)
+    expect(composed).toBe(ceiling)
+  }, 120_000)
 })

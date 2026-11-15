@@ -8,7 +8,7 @@ The scope control is a tree: the organization, then networks, practices, operati
 
 A node id that is not in the tree grammar is rejected before Quiver checks whether the organization can open a portfolio. The response is 400 with the title Invalid scope. A well-formed id for a node the caller cannot see is the same not-found response as every other history miss.
 
-The history request also accepts `kpiId` as one id or a comma-separated list, plus `domain` and `kpiClass`. `pageSize` and `cursor` page a browser call. An assistant does not send `pageSize`.
+The history request also accepts `kpiId` as one id or a comma-separated list, plus `domain` and `kpiClass`. `pageSize` and `cursor` page a browser call. An assistant does not send `pageSize`. A later page is refused when the caller, the organization, or the resolved breakdown list no longer matches the first page. Start again without the cursor.
 
 An operating unit appears only when that practice has one, and only when the unit still has an open location. Unattributed appears for a caller who is not limited to specific units. A closed location stays in the tree, marked inactive, so its earlier months remain readable. A caller limited to specific units sees only Your locations.
 

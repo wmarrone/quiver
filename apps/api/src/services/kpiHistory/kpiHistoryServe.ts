@@ -15,6 +15,7 @@ import { parseOrgScopeNodeList } from '../orgScope/buildOrgScopeTree'
 import { referenceWallMonth } from '../vcp/vcpTrailingWindow'
 import type { Principal } from '../../types/principal'
 import {
+  decodeKpiHistoryCursor,
   kpiHistoryMacMaterial,
   verifyKpiHistoryCursor,
   type KpiHistoryMacInput,
@@ -62,6 +63,7 @@ function macInput(
   query: KpiHistoryQuery,
   nodes: readonly string[],
   monthKeys: readonly string[],
+  breakdownNodeIds: readonly string[],
 ): KpiHistoryMacInput {
   return {
     userId: principal.homeUserId,
@@ -76,6 +78,7 @@ function macInput(
     kpiClass: query.kpiClass ?? '',
     pageSize: query.pageSize == null ? '' : String(query.pageSize),
     monthKeys,
+    breakdownNodeIds,
   }
 }
 
@@ -94,7 +97,9 @@ function portfolioMissing(
  * An assistant call, and a cookie call that sends either, returns one page.
  *
  * Order, after the route's non-clinical check: query, kpi id, end month,
- * node grammar, cursor, portfolio, membership.
+ * node grammar, cursor shape, portfolio when there is no cursor, membership,
+ * then the cursor MAC. The MAC binds the user, the effective org, and the
+ * resolved breakdown node ids, so a changed breakdown is Invalid scope.
  */
 export async function serveKpiHistory(
   dataSource: DataSource,
@@ -109,7 +114,7 @@ export async function serveKpiHistory(
   const prepared = prepareKpiHistoryRead(principal, rawQuery, options)
   if (!prepared.ok) return prepared
   const access = await resolveEffectiveFeatures(dataSource, principal)
-  if (portfolioMissing(principal.effectiveOrgType, access)) {
+  if (prepared.cursor == null && portfolioMissing(principal.effectiveOrgType, access)) {
     return { ok: false, code: 'not_found' }
   }
   const membership = await loadKpiHistoryMembership(dataSource, {
@@ -121,6 +126,29 @@ export async function serveKpiHistory(
     operatorGrant: isOperator(principal),
   })
   const resolved = resolveKpiHistorySelection(membership.catalog, prepared.nodeIds)
+  const breakdownNodeIds =
+    resolved.ok && prepared.includeBreakdown
+      ? resolved.parts.map((part) => part.nodeId ?? `${part.kind}:${part.slug ?? ''}`)
+      : []
+  const material = kpiHistoryMacMaterial(
+    macInput(
+      principal,
+      prepared.query,
+      prepared.nodeIds ?? [],
+      prepared.monthKeys,
+      breakdownNodeIds,
+    ),
+  )
+  let offset = 0
+  if (prepared.cursor != null) {
+    if (prepared.secret == null) return { ok: false, code: 'invalid_scope' }
+    const verified = verifyKpiHistoryCursor(prepared.secret, prepared.cursor, material)
+    if (verified == null) return { ok: false, code: 'invalid_scope' }
+    offset = verified
+  }
+  if (portfolioMissing(principal.effectiveOrgType, access)) {
+    return { ok: false, code: 'not_found' }
+  }
   if (!resolved.ok) {
     return { ok: false, code: resolved.code === 'bad_request' ? 'invalid_scope' : 'not_found' }
   }
@@ -148,9 +176,9 @@ export async function serveKpiHistory(
     end: prepared.end,
     includeCurrent: prepared.includeCurrent,
     includeBreakdown: prepared.includeBreakdown,
-    offset: prepared.offset,
+    offset,
     secret: prepared.secret,
-    material: prepared.material,
+    material,
     measure: options.measure,
     asOf: prepared.asOf,
   })
@@ -173,9 +201,8 @@ function prepareKpiHistoryRead(
       includeBreakdown: boolean
       monthKeys: string[]
       nodeIds: string[] | undefined
-      offset: number
+      cursor: string | undefined
       secret: string | undefined
-      material: Buffer
       asOf: Date
     } {
   const strings = queryStrings(rawQuery)
@@ -214,13 +241,8 @@ function prepareKpiHistoryRead(
     options.sessionSecret == null || options.sessionSecret.length === 0
       ? undefined
       : options.sessionSecret
-  const material = kpiHistoryMacMaterial(macInput(principal, query, nodeIds ?? [], monthKeys))
-  let offset = 0
-  if (query.cursor != null) {
-    if (secret == null) return { ok: false, code: 'invalid_scope' }
-    const verified = verifyKpiHistoryCursor(secret, query.cursor, material)
-    if (verified == null) return { ok: false, code: 'invalid_scope' }
-    offset = verified
+  if (query.cursor != null && (secret == null || decodeKpiHistoryCursor(query.cursor) == null)) {
+    return { ok: false, code: 'invalid_scope' }
   }
   return {
     ok: true,
@@ -236,9 +258,8 @@ function prepareKpiHistoryRead(
     includeBreakdown,
     monthKeys,
     nodeIds,
-    offset,
+    cursor: query.cursor,
     secret,
-    material,
     asOf,
   }
 }

@@ -30,6 +30,7 @@ function macInput(
     kpiClass: '',
     pageSize: '',
     monthKeys,
+    breakdownNodeIds: [],
     ...patch,
   }
 }
@@ -52,6 +53,29 @@ describe('kpi history cursor', () => {
     expect(decodeKpiHistoryCursor('a'.repeat(10))).toBeNull()
     const withBreakdown = kpiHistoryMacMaterial(macInput(keys, { includeBreakdown: true }))
     expect(verifyKpiHistoryCursor(secret, token, withBreakdown)).toBeNull()
+  })
+
+  it('rejects a cursor signed for a different user, org, or breakdown list', () => {
+    const material = kpiHistoryMacMaterial(macInput(keys))
+    const token = encodeKpiHistoryCursor(2, signKpiHistoryMac(secret, material))
+    expect(verifyKpiHistoryCursor(secret, token, material)).toBe(2)
+    expect(
+      verifyKpiHistoryCursor(secret, token, kpiHistoryMacMaterial(macInput(keys, { userId: 8 }))),
+    ).toBeNull()
+    expect(
+      verifyKpiHistoryCursor(
+        secret,
+        token,
+        kpiHistoryMacMaterial(macInput(keys, { effectiveOrgId: 5 })),
+      ),
+    ).toBeNull()
+    expect(
+      verifyKpiHistoryCursor(
+        secret,
+        token,
+        kpiHistoryMacMaterial(macInput(keys, { breakdownNodeIds: ['loc:one'] })),
+      ),
+    ).toBeNull()
   })
 
   it('treats a node permutation as a different MAC and a kpi id permutation as the same', () => {

@@ -13,6 +13,7 @@ import {
 } from '../../services/kpiHistory/kpiHistoryCursor'
 import { historyMonths } from '../../services/kpiHistory/kpiHistoryReadService'
 import { serveKpiHistory } from '../../services/kpiHistory/kpiHistoryServe'
+import { resolveEffectiveFeatures } from '../../services/featureAccess/resolveEffectiveFeatures'
 import { createVcpRouter } from '../../routes/vcp'
 import { testPrincipal } from '../testPrincipal'
 
@@ -101,18 +102,26 @@ function stored() {
   }
 }
 
+const grantedFeatures = {
+  features: ['vcp.planner'],
+  decisions: { 'vcp.planner': { granted: true, visible: true } },
+} as Awaited<ReturnType<typeof resolveEffectiveFeatures>>
+
 function appFor(options?: {
   secret?: string
   now?: () => Date
   assistant?: boolean
   orgType?: number
+  userId?: number
+  effectiveOrgId?: number
   measure?: (body: KpiHistoryResponse) => number
 }) {
   const app = express()
   app.use((req, _res, next) => {
     req.principal = testPrincipal({
-      userId: 1,
+      userId: options?.userId ?? 1,
       orgId: 1,
+      effectiveOrgId: options?.effectiveOrgId,
       orgSlug: 'home',
       isAdmin: false,
       orgType: options?.orgType ?? 2,
@@ -152,6 +161,7 @@ describe('GET /api/vcp/kpi-history paging', () => {
     membership.mockResolvedValue({ catalog: catalog() })
     readHistory.mockReset()
     readHistory.mockResolvedValue(stored())
+    vi.mocked(resolveEffectiveFeatures).mockResolvedValue(grantedFeatures)
   })
 
   it('keeps a cookie call without pageSize or cursor unpaged', async () => {
@@ -234,6 +244,7 @@ describe('GET /api/vcp/kpi-history paging', () => {
       kpiClass: '',
       pageSize: '1',
       monthKeys: keys,
+      breakdownNodeIds: [],
     })
     const plain = encodeKpiHistoryCursor(1, createHash('sha256').update(material).digest())
     const forged = await request(appFor({ secret: SECRET })).get(
@@ -385,6 +396,7 @@ describe('GET /api/vcp/kpi-history paging', () => {
       kpiClass: '',
       pageSize: '',
       monthKeys: keys,
+      breakdownNodeIds: ['loc:north'],
     })
     const token = encodeKpiHistoryCursor(63, signKpiHistoryMac(SECRET, material))
     const later = await request(appFor({ secret: SECRET })).get(
@@ -394,5 +406,87 @@ describe('GET /api/vcp/kpi-history paging', () => {
     expect(later.body.scope.values).toEqual({})
     expect(later.body.scope.includedPracticeCount).toBe(1)
     expect(later.body.breakdown?.length).toBeGreaterThan(0)
+  })
+
+  it('refuses a cursor reused by another user or under another org', async () => {
+    const first = await request(appFor({ secret: SECRET })).get('/api/vcp/kpi-history?pageSize=1')
+    expect(first.status, JSON.stringify(first.body)).toBe(200)
+    const cursor = first.body.page.nextCursor as string
+    expect(cursor).toEqual(expect.any(String))
+    const otherUser = await request(appFor({ secret: SECRET, userId: 2 })).get(
+      `/api/vcp/kpi-history?pageSize=1&cursor=${cursor}`,
+    )
+    expect(otherUser.status).toBe(400)
+    expect(otherUser.body.title).toBe('Invalid scope')
+    expect(otherUser.body).not.toHaveProperty('scope')
+    const otherOrg = await request(appFor({ secret: SECRET, effectiveOrgId: 9 })).get(
+      `/api/vcp/kpi-history?pageSize=1&cursor=${cursor}`,
+    )
+    expect(otherOrg.status).toBe(400)
+    expect(otherOrg.body.title).toBe('Invalid scope')
+    expect(otherOrg.body).not.toHaveProperty('scope')
+  })
+
+  it('refuses the next page after the feature is removed', async () => {
+    const features = vi.mocked(resolveEffectiveFeatures)
+    features.mockResolvedValueOnce(grantedFeatures)
+    features.mockResolvedValueOnce(grantedFeatures)
+    const first = await request(appFor({ secret: SECRET })).get('/api/vcp/kpi-history?pageSize=1')
+    expect(first.status, JSON.stringify(first.body)).toBe(200)
+    const cursor = first.body.page.nextCursor as string
+    features.mockResolvedValueOnce({
+      features: [],
+      decisions: {},
+    } as unknown as Awaited<ReturnType<typeof resolveEffectiveFeatures>>)
+    readHistory.mockClear()
+    const next = await request(appFor({ secret: SECRET })).get(
+      `/api/vcp/kpi-history?pageSize=1&cursor=${cursor}`,
+    )
+    expect(next.status).toBe(403)
+    expect(next.body).not.toHaveProperty('scope')
+    expect(readHistory).not.toHaveBeenCalled()
+  })
+
+  it('refuses the next page when the resolved breakdown list changes', async () => {
+    const child = (id: string) => ({
+      id,
+      scopeKind: 'location' as const,
+      slug: id.slice(4),
+      label: id,
+      parentId: 'practice:north',
+      inactive: false,
+      slices: [{ orgId: 4, locationId: 9 }],
+      childIds: [] as string[],
+    })
+    const withChild = (id: string) => {
+      const parent = catalog().byId.get('practice:north')!
+      return {
+        ...catalog(),
+        byId: new Map([
+          ['practice:north', { ...parent, childIds: [id] }],
+          [id, child(id)],
+        ]),
+      }
+    }
+    membership.mockResolvedValue({ catalog: withChild('loc:one') })
+    const first = await request(appFor({ secret: SECRET })).get(
+      '/api/vcp/kpi-history?includeBreakdown=true&pageSize=1',
+    )
+    expect(first.status, JSON.stringify(first.body)).toBe(200)
+    const cursor = first.body.page.nextCursor as string
+    membership.mockResolvedValue({ catalog: withChild('loc:one') })
+    const same = await request(appFor({ secret: SECRET })).get(
+      `/api/vcp/kpi-history?includeBreakdown=true&pageSize=1&cursor=${cursor}`,
+    )
+    expect(same.status, JSON.stringify(same.body)).toBe(200)
+    membership.mockResolvedValue({ catalog: withChild('loc:two') })
+    readHistory.mockClear()
+    const shifted = await request(appFor({ secret: SECRET })).get(
+      `/api/vcp/kpi-history?includeBreakdown=true&pageSize=1&cursor=${cursor}`,
+    )
+    expect(shifted.status).toBe(400)
+    expect(shifted.body.title).toBe('Invalid scope')
+    expect(shifted.body).not.toHaveProperty('scope')
+    expect(readHistory).not.toHaveBeenCalled()
   })
 })
