@@ -17,8 +17,11 @@ todos:
   - id: reaper-iam
     content: Hourly reaper task, narrow role, GetObjectVersion on the API role, CORS POST only
     status: pending
+  - id: sanitize-map
+    content: Draft sanitize map version 12 classifies the five new document columns; the signature stays unsigned
+    status: pending
   - id: docs-tests
-    content: Operator docs via pnpm updocs, AC5–AC21 tests, real-S3 smoke status codes
+    content: Operator docs via pnpm updocs, AC5–AC21 tests, byte round trip, rate charges, real-S3 smoke status codes
     status: pending
 isProject: false
 ---
@@ -31,20 +34,28 @@ Base: master `e340f42aede111d5668c57256f379fdd579c3f4b`. Card `updatedAt`: `2026
 
 Malware scanning is out of scope. It lives on QVR-172. This plan records the card’s accepted-risk section and does not add a scanner, a scan status, or a back-scan.
 
-Reviewer verdicts Bob `64eece1b`, Blackhat `74b57104`, and LeBron `ea1919d8` are history. Their fold-ins are already the locked requirements R8–R24 and AC5–AC21. This plan implements that locked card. The card copy contains no LeBron decision marked WORK.
+Requirements verdicts Bob `64eece1b`, Blackhat `74b57104`, and LeBron `ea1919d8` are history. Their fold-ins are already the locked requirements R8–R24 and AC5–AC21. Plan review R1 combined verdict `3e157da0` is the work folded in this revision.
 
 No PHI, hostnames, account ids, or credential values in this file.
 
-## Open questions
+## Rulings from plan review R1
 
-These six are proposed below so the file is a build spec. They are not rulings. Each one is for LeBron and is flagged for Blackhat. A different answer changes only the section named on that question.
+Combined verdict `3e157da0`. These are adopted. They are not still open.
 
-1. **Download gates (authz).** AC8 says request, confirm, and the download link are each denied when any R12 gate fails. AC11 says a read grant receives a link. `loadStoredDocumentForGet` does not call `assertEffectiveOrgWriteAccess` (`apps/api/src/controllers/documentController.ts:130-158`). Content does not either (`:434-444`). Proposed: request and confirm run every R12 gate. The download link runs the content gates plus the acting-org membership check. A read grant succeeds while assistant writes are off. An `orgSlug` the caller can only read through the network is denied on all three, because that caller cannot act as the org. Section: Agent tools.
-2. **Uploader check after the row is already stored (authz).** R11 requires the uploader, and the grant when one was stored, and it also says a stored row returns unchanged. Proposed: the stored short-circuit stays first and writes no rejection row. The uploader and grant checks run only while the row is `pending`. A mismatch is 404 with `DOCUMENT_CONFIRM_REJECTED` and reason `not_uploader`. Section: Confirm.
-3. **Where the reaper runs (IAM).** The card says a work-queue job. ADR-0011 says a new kind uses the existing queue and does not get its own schedule (`docs/adr/0011-background-work-queue.md:25`). That queue’s task uses the API task role (`infra/envs/prod/work_queue.tf:22`), and the API role must not receive version delete. Proposed: a new hourly scheduled task, same shape as the marketing grant purge, whose task role is only the reaper role. The API role does not gain `sts:AssumeRole`. Section: Reaper and IAM.
-4. **SSE-KMS on that role (IAM).** The card names `s3:ListBucketVersions` and `s3:DeleteObjectVersion` only. The bucket default is SSE-KMS (`infra/modules/documents_bucket/main.tf:37-46`). Proposed: those two S3 actions, plus `kms:Decrypt` only, with `kms:ViaService` for S3, on the central CMK. No `GenerateDataKey`, no `Encrypt`, and no version delete on the API role. Section: Reaper and IAM.
-5. **Object-level fetch log (security).** This repo has no CloudTrail event selector and no `aws_cloudtrail` resource. `infra/modules/security_baseline/README.md:20` says the org trail is already org-managed and a per-account trail would duplicate it. GuardDuty in that module scans EBS, and its S3 data-event toggle is not set by any env. Proposed: this change does not add a trail. App audit records the mint, the confirm version id, and the web stream. It does not record the later S3 GetObject that uses the link. That gap stays until data events are enabled on the org trail outside this repo. This plan does not treat the app audit as a record of that fetch. Section: Audit and logging.
-6. **Upload credential in the idempotency row (security).** `result_json` stores the tool result (`apps/api/src/services/assistant/assistantWriteIdempotency.ts:181-186`). A stored POST policy is a bearer credential at rest. Proposed: the agent receives `upload` once, in the tool result. The stored replay omits `upload` and does not mint a second credential. A failed upload is a new document (R8). Section: Agent tools.
+- **Q1, accepted.** A read grant is enough for the download link. It uses the same gates as web `/content`, plus acting-org membership, the documents feature guard, the assistant setting (`platform.assistant_mcp`), and the per-user rate limit. Write gates apply to request and confirm only. An `orgSlug` the caller cannot act as is denied on all three. The card’s AC8 will be updated to match. Section: Agent tools.
+- **Q2, changed.** The uploader and grant check runs before the stored short-circuit. A mismatch is always 404 with `DOCUMENT_CONFIRM_REJECTED` / `not_uploader`, whether the row is pending or stored. The short-circuit and the zero-row race apply only after the check passes. Blackhat confirms this reversal in R2. Section: Confirm.
+- **Q3, accepted.** The reaper is its own hourly scheduled task with a dedicated narrow role. It is not a work-queue job. The work queue runs on the API task role, which R24 forbids from deleting versions. ADR-0011 covers admin-save side effects, not this periodic cleanup. Section: Reaper and IAM.
+- **Q4, changed.** The reaper role has no KMS permissions.
+- **Q5, accepted as a gap.** There are no S3 data events in this repo. App audit records the link mint and does not record the later S3 fetch. The follow-up card is for LeBron to open. This plan only documents the gap. Section: Audit and logging.
+- **Q6, accepted.** The agent receives `upload` once. The stored idempotency replay omits it and does not mint a second credential.
+
+## Open decision for Mark
+
+**Backfill and the stray-version sweep.** The hourly sweep is already on when the backfill runs. If a backfilled legacy row receives `confirmed_at` and `storage_version_id` and is left with `version_swept_at` null, then about an hour later the sweep permanently deletes every object version of that key except the pinned one. Those older versions are kept forever today. That deletion cannot be undone.
+
+LeBron recommends that backfilled legacy rows are never swept, so those older versions stay kept forever. Until this is ruled, the plan assumes that exclusion. The backfill writes `version_swept_at` when it pins a legacy row and deletes no versions. The sweep selects only rows whose `version_swept_at` is null, so a backfilled row is never selected.
+
+A ruling the other way leaves `version_swept_at` null on those rows. The next hourly run after `confirmed_at` is an hour old then deletes every version except `storage_version_id`. New confirms from this release are still swept. Their `version_swept_at` stays null until that sweep. They are not the legacy set.
 
 ## Q1, proved as far as this repo can prove it
 
@@ -158,30 +169,29 @@ These five byte prefixes are the card’s file-format signatures. They are not c
 
 New `apps/api/src/services/documents/documentConfirm.ts`, called by the controller. The controller file drops under 500 lines by moving the create, confirm, and content bodies into `documentUpload.ts`, `documentConfirm.ts`, and `documentContent.ts`. The route handlers stay the HTTP edge: parse, call, send. List, get, patch, and remove can stay in the controller if the file is under 500 after the move; if they are what still pushes it over, move them in the same pass. No second copy of the host, feature, or cross-org checks.
 
-Order for a pending row:
+Order, for a pending row and for a stored row:
 
 1. The gates already on confirm (`documentController.ts:323-353`).
-2. Uploader: `uploaded_by_user_id` equals `principal.userId`. Grant: when `uploaded_via_grant_id` is set, `principal.authn` is `assistant_bearer` and `grantId` matches. When it is null, `principal.authn` is absent or `method` is `session`. The controller reads `principal.authn` (`apps/api/src/types/principal.ts:74-84`). It does not import the MCP helper. A mismatch is 404, audited `DOCUMENT_CONFIRM_REJECTED` / `not_uploader`, and the row stays pending.
-3. HEAD the object. Missing, size mismatch, or type mismatch stays 409, and now writes `DOCUMENT_CONFIRM_REJECTED` with reason `missing`, `size`, or `type`. The problem detail stays the existing sentences. It does not include a URL, a policy, or a signature.
-4. Ranged GET of the first 8 bytes of that same `VersionId`. A mismatch is 409, reason `leading_bytes`, row stays pending.
-5. One conditional update: `UPDATE document SET status, byte_size, storage_version_id, etag, confirmed_at WHERE id = ? AND status = pending`. `save()` is not the flip. Zero rows means the row was stored by the winner: reload it, return it, and do not write `DOCUMENT_CONFIRMED`.
-6. The winner’s audit `DOCUMENT_CONFIRMED` adds `versionId` and `byteSize`.
+2. Uploader and grant, before the stored short-circuit. `uploaded_by_user_id` must equal `principal.userId`. When `uploaded_via_grant_id` is set, `principal.authn` must be `assistant_bearer` and `grantId` must match, and that grant row must still exist. When the column is null, the caller must be a session. The controller reads `principal.authn` (`apps/api/src/types/principal.ts:74-84`). It does not import the MCP helper. A mismatch is 404, audited `DOCUMENT_CONFIRM_REJECTED` / `not_uploader`, for a pending row and for a stored row. The response does not include the document JSON. The row is not modified.
+3. Only after that check passes: a stored row returns unchanged (`documentController.ts:354-361`) and writes no second `DOCUMENT_CONFIRMED`.
+4. A pending row then HEADs the object. Missing, size mismatch, or type mismatch stays 409, and writes `DOCUMENT_CONFIRM_REJECTED` with reason `missing`, `size`, or `type`. The problem detail stays the existing sentences. It does not include a URL, a policy, or a signature.
+5. Ranged GET of the first 8 bytes of that same `VersionId`. A mismatch is 409, reason `leading_bytes`, row stays pending.
+6. One conditional update: `UPDATE document SET status, byte_size, storage_version_id, etag, confirmed_at WHERE id = ? AND status = pending`. `save()` is not the flip. Zero rows, after the uploader check passed, means the other caller won: reload the stored row, return it, and do not write `DOCUMENT_CONFIRMED`.
+7. The winner’s audit `DOCUMENT_CONFIRMED` adds `versionId` and `byteSize`.
 
-A stored row hits step 1’s successor, the existing short-circuit (`documentController.ts:354-361`), and returns unchanged. That is question 2.
-
-`uploaded_via_grant_id` is set from `principal.authn.grantId` when the caller is an assistant token, and null for a session.
+`uploaded_via_grant_id` is set from `principal.authn.grantId` when the caller is an assistant token, and null for a session. The foreign key is `ON DELETE SET NULL` (D13). Deleting the grant row nulls the column, so an assistant confirm no longer matches and returns 404 `not_uploader`. The row stays pending. The reaper deactivates it after 24 hours. A session upload is also a null column, which is why a matching session can still confirm a null. An assistant cannot.
 
 ### D5. Version pin and legacy rows
 
 Migration `1745645100135` is the next number after `1745645100134` on this SHA. The implementation rechecks the newest file on master before naming it. One expand migration, nullable columns only:
 
-- `uploaded_via_grant_id` int null, foreign key to `assistant_oauth_grant.id`, `ON DELETE RESTRICT`
+- `uploaded_via_grant_id` int null, foreign key to `assistant_oauth_grant.id`, `ON DELETE SET NULL`
 - `storage_version_id` varchar(1024) null
 - `etag` varchar(255) null
 - `confirmed_at` datetime(3) null
 - `version_swept_at` datetime(3) null
 
-No new index. Document volume does not justify one (R0). No drop, rename, or narrowing.
+No new index. The reaper’s filters are selective enough on this table without one. No drop, rename, or narrowing.
 
 `headObject`, `getObjectBytes`, and the new ranged read take an optional version id. The HEAD result includes `VersionId` and `ETag`.
 
@@ -190,7 +200,9 @@ Downloads:
 - A non-null `storage_version_id` is the only version read. Web stream and agent link both HEAD that version and refuse 409 when the size differs from stored `byteSize`. The refusal is audited `DOCUMENT_CONTENT_REJECTED` with reason `size`. No bytes are sent and no link is minted.
 - A null `storage_version_id` reads the latest version, with the same size check and the R20 headers. The sweep does not touch that row or any of its versions.
 
-The backfill is a one-shot command, `apps/api/src/jobs/document-version-backfill/run.ts`, not a SQL migration. It HEADs each stored row that has a null version id. When size and type match, it writes the version id, ETag, and `confirmed_at` only if `confirmed_at` is still null. A mismatch is left null and the log line is the document slug plus `size`, `type`, or `missing`. No storage key and no URL. Mark’s lock of R18 is the go for this backfill. The log is for Mark; it is not pasted to the pull request.
+The backfill is a one-shot command, `apps/api/src/jobs/document-version-backfill/run.ts`, not a SQL migration. It HEADs each stored row that has a null version id. When size and type match, it writes the version id, ETag, and `confirmed_at` only if `confirmed_at` is still null. Under the assumption in “Open decision for Mark”, it also sets `version_swept_at` and deletes no object versions. A mismatch is left null and the log line is the document slug plus `size`, `type`, or `missing`. No storage key and no URL. The locked R18 is the go for this backfill writing version ids. The log is not pasted to the pull request.
+
+The sweep outcome for a legacy row that is not excluded is stated in that open decision: about an hour after the backfill, every older version is permanently deleted. The assumed path does not do that.
 
 ### D6. Pending cap
 
@@ -227,7 +239,8 @@ Allowlist, matching R14:
 Download route `GET /api/documents/:slug/download-url`:
 
 - Same scope, feature, and nonclinical checks as content.
-- Pending, missing, and deactivated are 404. Content’s non-stored response stays 409 (`documentController.ts:149-157`). The agent route does not reuse that 409. That split is what AC11 states. Question 1 is the write-gate half, not this 404.
+- Pending, missing, and deactivated are 404. Content’s non-stored response stays 409 (`documentController.ts:149-157`). The agent route does not reuse that 409. AC11 requires 404 for a pending row.
+- Q1: the route does not require the assistant write setting, a `read_write` grant, or `quiver/api.write`. A read grant passes. The assistant setting `platform.assistant_mcp` must be on, the documents feature guard must pass, the caller must be a member of the acting org, and the per-user rate limit must allow the call.
 - Stored row: HEAD the pinned version, or the latest when the version id is null. Size mismatch is the 409 in D5.
 - Presign a GET with `VersionId` when pinned, `ResponseContentDisposition` from `contentDisposition('attachment', canonicalName)`, and `ResponseContentType` from the allowlisted row type, otherwise `application/octet-stream`. Those three parameters are part of the signed command. TTL is D2.
 - Audit `DOCUMENT_CONTENT_READ` at mint time with `delivery: 'presigned_link'`, `versionId`, and `byteSize`. The web stream uses `delivery: 'stream'` and the same extra fields.
@@ -244,23 +257,22 @@ If the row’s content type is empty or not in `DOCUMENT_CONTENT_TYPES`, the res
 
 ### D9. Reaper
 
-Question 3’s proposal:
+Q3 is accepted. A new command `node dist/jobs/document-reaper/run.js`, scheduled `rate(1 hour)`, using the scheduled-task module `ecs_scheduled_precompute`. That is the same schedule shape as the marketing grant purge. It is not that purge’s task role. The purge’s task role is the API task role (`infra/envs/prod/marketing_grant_purge.tf:19`). The reaper has its own role because version delete is forbidden on the API task role (R24). Wired in test and prod. Dev has the documents bucket and no ECS (`infra/envs/dev` has no task definition), so dev gets the role from the module and no schedule.
 
-A new command `node dist/jobs/document-reaper/run.js`, scheduled `rate(1 hour)`, module `ecs_scheduled_precompute`, copied from `infra/envs/prod/marketing_grant_purge.tf` and the test twin. Wired in test and prod. Dev has the documents bucket and no ECS (`infra/envs/dev` has no task definition), so dev gets the role from the module and no schedule.
-
-The task role is new, `quiver-<env>-documents-reaper`, rendered from `docs/iam/documents-reaper-role.policy.json` the same way the API policy is rendered. Actions on the proposal:
+The task role is `quiver-<env>-documents-reaper`, rendered from `docs/iam/documents-reaper-role.policy.json` the same way the API policy is rendered. Actions:
 
 - `s3:ListBucketVersions` on the bucket ARN
 - `s3:DeleteObjectVersion` on the bucket’s objects
-- `kms:Decrypt` with `kms:ViaService` for S3, on the central CMK placeholder, only if question 4 stands
 
-No `GetObject`, no `PutObject`, no `DeleteObject`, no `ListBucket`. The API policy gains `s3:GetObjectVersion` on document objects only. It does not gain `DeleteObjectVersion`, `ListBucketVersions`, or `AssumeRole`. `docs/iam/README.md` gains a row for the new file and adds `GetObjectVersion` to the API documents row. The README today says `GetObject` covers HEAD (`docs/iam/README.md:26`); the versioned HEAD, ranged GET, and presigned GET need `GetObjectVersion` as well.
+No `GetObject`, no `PutObject`, no `DeleteObject`, no `ListBucket`, and no KMS action (Q4). The API policy gains `s3:GetObjectVersion` on document objects only. It does not gain `DeleteObjectVersion`, `ListBucketVersions`, or `AssumeRole`. `docs/iam/README.md` gains a row for the new file and adds `GetObjectVersion` to the API documents row. The README today says `GetObject` covers HEAD (`docs/iam/README.md:26`); the versioned HEAD, ranged GET, and presigned GET need `GetObjectVersion` as well.
+
+IAM evidence in that README and in the reaper policy file also states two facts about the task, not only the S3 actions. The execution role is the existing ECS execution role (`marketing_grant_purge.tf:20`), which already injects the database secret. This change adds no secret. The task role trust allows only `ecs-tasks.amazonaws.com`, the service principal already used for ECS tasks (`infra/modules/ecs_service/iam.tf:1-10`). The API task role is not a principal on the reaper role.
 
 The job, in `apps/api/src/services/documents/documentReaper.ts`:
 
 - Reads platform setting `documents.reaper_enabled` (boolean, catalog default true). A missing row uses the catalog default. When false, it logs `{ event: 'document_reaper', outcome: 'paused' }` and exits. That is the pause in the runbook.
 - Pending rows older than 24 hours with `deactivated_at` null: delete every version and every delete marker of that row’s key, then set `deactivated_at`. Status stays `pending`. The row is not hard-deleted.
-- Stray versions: `confirmed_at` older than 1 hour, `version_swept_at` null, `storage_version_id` not null. Delete every other version and delete marker once, then set `version_swept_at`. A null version id is never selected.
+- Stray versions: `confirmed_at` older than 1 hour, `version_swept_at` null, `storage_version_id` not null. Delete every other version and delete marker once, then set `version_swept_at`. A null version id is never selected. A backfilled legacy row whose `version_swept_at` was set by the backfill is never selected, so its older versions stay. That exclusion is the open decision above. A new confirm leaves `version_swept_at` null and is swept.
 - Each success writes `DOCUMENT_REAPED` through `recordAuditEvent` with no HTTP request (`recordAuditEvent.ts:37-39`). `resourceId` is the document id. Details are `reason` (`pending_expired` or `stray_version`) and `versionsRemoved`. `actorUserId` is null. `actorOrgId` is the document’s org. No storage key, no URL.
 - A list or delete failure logs the document slug and the error name, does not set the sweep marker or `deactivated_at`, and retries next hour.
 
@@ -280,7 +292,7 @@ The web POST switch is not behind a second flag. A flag that kept the unbounded 
 
 ### D12. Logging
 
-No response-body logger was found on the API. MCP write failures log `{ event, mcpCallId }` only (`iwmsWriteTool.ts:131-132`). AC13 still greps captured logs, audit rows, and problem bodies for `X-Amz-Signature`, `X-Amz-Credential`, `X-Amz-Security-Token`, and `Policy`. The upload and download credentials are returned to the caller and then dropped. They are not written to `details`.
+No response-body logger was found on the API. MCP write failures log `{ event, mcpCallId }` only (`iwmsWriteTool.ts:131-132`). AC13 greps captured logs, audit rows, problem bodies, and the stored `assistant_write_idempotency.result_json` for `X-Amz-Signature`, `X-Amz-Credential`, `X-Amz-Security-Token`, and `Policy`. The upload and download credentials are returned to the caller and then dropped. They are not written to `details` and not written to `result_json` (Q6).
 
 ## Deploy order
 
@@ -289,9 +301,27 @@ No response-body logger was found on the API. MCP write failures log `{ event, m
 3. IAM: API role gains `GetObjectVersion`. Reaper role is created. Schedule stays off until the image that contains the command is the pinned image.
 4. API and CORS together. API returns `upload` only. CORS is POST only. A new web against the old API still PUTs. An old web against the new API cannot upload until its assets update; that window is the release, and failed creates that did get a row are reaped.
 5. Enable the hourly schedule. It is safe before the backfill: the sweep skips null version ids, and pending reap does not need a version id.
-6. Run the backfill. Rows it pins start using the pinned download. Mismatches stay on the legacy path and are listed for Mark.
+6. Run the backfill. Rows it pins start using the pinned download, and under the open decision those rows are marked swept so older versions stay. Mismatches stay on the legacy path. The slug-and-reason log is not pasted to the pull request.
 
 If the migration lands and the app does not, behavior is unchanged. If the API lands without `GetObjectVersion`, a versioned HEAD fails closed, the row stays pending, and the reaper can still deactivate it after 24 hours. If the schedule is enabled before the image contains the command, that task fails and the next hour retries; pending rows are not deactivated by a failed start.
+
+### D13. Sanitize map version 12
+
+`document` is a phi table. Every new column has to be classified or the coverage gate refuses a pack. The current map is version 11 (`infra/ops/sanitize/classification-map.yaml:1`). Versions 10 and 11 are unsigned drafts. This change adds draft version 12 on top of version 11. It does not rewrite a signed hash in place. The implementation edits the map and adds the unsigned determination row. It does not sign that row.
+
+The five new `document` columns, using the same fields as the existing document block (`classification-map.yaml:6035`):
+
+| Column | action | semantic_role | identifies | notes |
+| --- | --- | --- | --- | --- |
+| `uploaded_via_grant_id` | `structural_remap` | `quiver_surrogate` | `staff_user` | Foreign key to `assistant_oauth_grant`, which is `delete_rows`. `ON DELETE SET NULL`. `remap_format: surrogate_int`. D1. |
+| `storage_version_id` | `keep` | `operational_metadata` | `none` | S3 version id of the confirmed object. Not a person. D17. |
+| `etag` | `keep` | `operational_metadata` | `none` | S3 ETag of the confirmed object. D17. |
+| `confirmed_at` | `keep` | `operational_metadata` | `none` | Row bookkeeping stamp. D5b. |
+| `version_swept_at` | `keep` | `operational_metadata` | `none` | Row bookkeeping stamp. D5b. |
+
+`assistant_oauth_grant` is deleted as a table (`classification-map.yaml:1230`). A `RESTRICT` foreign key from `document` would make that delete fail while an agent upload still points at the grant. `ON DELETE SET NULL` lets the delete finish and nulls the column. The real-schema sanitize run is the proof (`sanitizeConnection.realSchema.integration.test.ts`, `SANITIZE_REAL_SCHEMA=1`). It inserts one document whose `uploaded_via_grant_id` references an `assistant_oauth_grant` row, runs the pack, and expects success, the grant row gone, and the document column null. A blocking foreign key turns that run red.
+
+The signature of version 12 is a human step. The implementation leaves the new determination row unsigned, the same way versions 10 and 11 are unsigned. A prod-clone pack stays refused until that row is signed.
 
 ## Docs
 
@@ -311,22 +341,26 @@ Every row goes through the router, the MCP tool, or the reaper command. S3 is th
 | QVR-167-AC5 | `apps/api/scripts/documentPresignSmoke.ts` against the test bucket, plus a mocked create test | S3 accepts a body whose length or type differs, or the create JSON still has `uploadUrl` |
 | QVR-167-AC6 | `POST /api/documents` | `report.html` as PDF, `report.exe`, or `report.pdf.exe` returns 201 |
 | QVR-167-AC7 | `confirm_document` after a mocked POST-sized HEAD | status is not `stored`, or `storage_version_id` is null |
-| QVR-167-AC8 | one denial each for request and confirm: writes setting off, read-only grant, missing `quiver/api.write`, non-member `orgSlug`, missing feature, missing host feature, nonclinical denial, cross-org write denial. Download: the read gates and the non-member `orgSlug` | the call succeeds |
-| QVR-167-AC9 | `POST /:slug/confirm` | a different user, a different grant, an agent on a session upload, or a session on an agent upload returns anything but 404, or two concurrent confirms write two `DOCUMENT_CONFIRMED` rows |
+| QVR-167-AC8 | one denial each for request and confirm: writes setting off, read-only grant, missing `quiver/api.write`, non-member `orgSlug`, missing feature, missing host feature, nonclinical denial, cross-org write denial. Download: assistant setting off, missing feature, nonclinical denial, missing host feature, non-member `orgSlug`. A read grant with writes off still receives a link | the denied call succeeds, or the read grant is denied a link |
+| QVR-167-AC9 | `POST /:slug/confirm` | a different user, a different grant, an agent on a session upload, a session on an agent upload, or a different user on an already stored row returns anything but 404, the stored JSON is returned, or two concurrent confirms by the uploader write two `DOCUMENT_CONFIRMED` rows |
 | QVR-167-AC10 | those routes under an assistant token | an audit row lacks `grantSlug` or contains a URL, a signature, or a policy |
-| QVR-167-AC11 | `get_document_download_url` and the route | a read grant is denied, a pending slug is not 404, the signed command lacks `VersionId` or the attachment disposition or the allowlisted type, TTL is over 300, or a tool composes `/content` |
-| QVR-167-AC12 | `documentReaper.ts` with a mocked S3 client | a pending row older than 24h keeps a version, the row is hard-deleted, `confirmed_at` is ignored in favor of `updated_at`, or a null version id loses a version |
-| QVR-167-AC13 | create, confirm, and download-url with a log spy | a log, audit row, or problem body contains `X-Amz-Signature` or `Policy` |
-| QVR-167-AC14 | confirm, one fixture per type | a wrong prefix returns 201, or a matching prefix returns 409 |
+| QVR-167-AC11 | `get_document_download_url` and the route, plus the test-bucket round trip in the AC5 script | a read grant is denied, a pending slug is not 404, the signed command lacks `VersionId` or the attachment disposition or the allowlisted type, an empty or unknown row type is signed as anything but `application/octet-stream`, TTL is over 300, a tool composes `/content`, or a fetched PDF or PNG/JPEG differs by any byte from the bytes that were uploaded |
+| QVR-167-AC12 | `documentReaper.ts` with a mocked S3 client | a pending row older than 24h keeps a version, the row is hard-deleted, `confirmed_at` is ignored in favor of `updated_at`, a null version id loses a version, or a backfilled row with `version_swept_at` set loses a version |
+| QVR-167-AC13 | create, confirm, and download-url with a log spy, and the stored idempotency row | a log, audit row, problem body, or `result_json` contains `X-Amz-Signature` or `Policy` |
+| QVR-167-AC14 | confirm, one fixture per type | a wrong prefix succeeds, not 409, or a matching prefix returns 409 |
 | QVR-167-AC15 | content and download-url after a second version exists | either path reads the second version, or a short pinned object is sent |
 | QVR-167-AC16 | `GET /:slug/content` | the sandbox CSP or CORP header is missing, HTML bytes are served as `text/html`, or an empty row type uses the S3 type |
 | QVR-167-AC17 | `isAssistantBearerReadRoute` and `isAssistantBearerWriteRoute` | the composed download-url GET is denied, any method on `/content` is allowed, confirm is allowed as a direct Bearer call, or an extra segment is allowed |
 | QVR-167-AC18 | boot getter, and create | TTL 901 starts the process, the 21st active pending create returns 201, or a reaped row still counts |
 | QVR-167-AC19 | content, download-url, reaper, backfill | a null version id is 409, the sweep deletes one of its versions, or a matching HEAD leaves the id null |
 | QVR-167-AC20 | content and download-url for one row whose stored name contains a backslash and a control character | the two filenames differ |
-| QVR-167-AC21 | policy JSON test beside `fileRelayTaskPolicies.test.ts`, plus the AC5 smoke | the API policy lacks `s3:GetObjectVersion` or contains `DeleteObjectVersion` or `ListBucketVersions`, or the smoke’s versioned HEAD, ranged GET, or presigned GET is not 200 |
+| QVR-167-R21 | `POST /mcp` for `create_iwms_record` document, `confirm_document`, and `get_document_download_url` | request or confirm skips the write buckets or the per-user bucket, or download calls the write buckets or skips the per-user bucket |
+| QVR-167-AC21 | policy JSON test beside `fileRelayTaskPolicies.test.ts`, plus the AC5 smoke | the API policy lacks `s3:GetObjectVersion` or contains `DeleteObjectVersion` or `ListBucketVersions`, the reaper policy contains a KMS action, the reaper trust allows any principal other than `ecs-tasks.amazonaws.com`, the evidence omits the existing execution-role database secret, or the smoke’s versioned HEAD, ranged GET, or presigned GET is not 200 |
+| QVR-167-SAN | `sanitizeConnection.realSchema.integration.test.ts` | the pack fails while a document row references an assistant grant, or the grant row remains, or `uploaded_via_grant_id` is not null afterward |
 
-The existing test named `GET /:slug/download-url is gone` (`documentController.test.ts:593-601`) is replaced by AC11. AC5’s smoke output attached to the implementation pull request is status codes only.
+The existing test named `GET /:slug/download-url is gone` (`documentController.test.ts:593-601`) is replaced by AC11. The AC5 script also uploads one PDF and one PNG or JPEG to the test bucket, fetches each through the pinned link, and fails if any byte differs. Its output is status codes and whether the bytes were equal. It logs no URL and no byte stream.
+
+QVR-167-R21 enters through the router’s existing charges (`assistantMcp.ts:605` for the per-user bucket, `:635-645` for the write buckets). Request and confirm are `writes: true`, so both buckets are charged. Download leaves `writes` unset, so only the per-user bucket is charged.
 
 QVR-99 is the known Archimedes smoke flake. This change does not edit that test.
 
@@ -336,10 +370,10 @@ Copied from the locked card, not re-decided here. Mark, 13 Nov 2026, 9:40 PM CT:
 
 Until QVR-172, web and agent uploads and downloads are unscanned, same as the web today. Compensating controls in this plan are the exact POST length and type (D1), the extension map (D3), the leading-byte check (D4), the version pin (D5), attachment download headers (D8), confirm bound to the uploader and grant (D4), and the reaper (D9).
 
-Question 5 is the remaining hole: the S3 GetObject that spends the link is not in the app audit, and this repo cannot see the org trail.
+Q5 is an evidence gap, not a claim that the app audit covers the fetch. App audit records the link mint (`DOCUMENT_CONTENT_READ` with `delivery: presigned_link`, the version id, and the byte size) and the web stream. It does not record the later S3 GetObject that uses the link. This repo has no CloudTrail event selector and no `aws_cloudtrail` resource. `infra/modules/security_baseline/README.md:20` says the org trail is already org-managed and a per-account trail would duplicate it. GuardDuty in that module scans EBS, and its S3 data-event toggle is not set by any env. The follow-up card that would add data events is LeBron’s to open. This plan does not open it and does not add a trail.
 
 ## Left to a human
 
-The card contains no step marked `Human step:`. None are skipped.
+Human step: Sign draft sanitize map version 12 in `infra/ops/sanitize/expert-determination.yaml`. The implementation leaves that row unsigned. A prod-clone pack stays refused until the signature is on that row.
 
-The AC5 and AC21 smoke runs in the test environment before the implementation merge and attaches status codes to that pull request. That is implementation evidence, not a skipped step. Developer Identity Center grants stay out of band, as `docs/operational-documents-storage.md` already says, and this plan does not change them.
+The card itself contains no step marked `Human step:`. The AC5, AC11, and AC21 smoke runs in the test environment before the implementation merge and attaches status codes, and the byte-equality result, to that pull request. That is implementation evidence, not a skipped step. Developer Identity Center grants stay out of band, as `docs/operational-documents-storage.md` already says, and this plan does not change them. The backfill-and-sweep choice is an open decision, not a skipped step.
