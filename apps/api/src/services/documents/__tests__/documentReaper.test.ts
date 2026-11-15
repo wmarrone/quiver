@@ -11,7 +11,7 @@ function storage(
   versions: Array<{ versionId: string; isDeleteMarker: boolean }>,
 ): DocumentStorageService {
   return {
-    listKeyVersions: vi.fn().mockResolvedValue(versions),
+    listKeyVersions: vi.fn().mockResolvedValue({ versions, truncated: false }),
     deleteKeyVersion: vi.fn().mockResolvedValue(undefined),
     headObject: vi.fn().mockResolvedValue({
       exists: true,
@@ -91,5 +91,145 @@ describe('document reaper and backfill', () => {
     const dataSource = { query: vi.fn() }
     await runDocumentReaper(dataSource as never, storage([]), false)
     expect(dataSource.query).not.toHaveBeenCalled()
+  })
+
+  it('QVR-167-AC12 deletes every version of an expired pending row and does not hard-delete it', async () => {
+    const queries: string[] = []
+    const dataSource = {
+      query: vi.fn(async (sql: string) => {
+        queries.push(sql)
+        if (sql.includes('SELECT') && sql.includes('created_at')) {
+          return [
+            {
+              id: 3,
+              slug: 'oldpending',
+              org_id: 2,
+              storage_key: 'org/pending',
+              storage_version_id: null,
+            },
+          ]
+        }
+        if (sql.includes('SET deactivated_at = ?') && sql.includes('status')) {
+          return { affectedRows: 1 }
+        }
+        return []
+      }),
+    }
+    const s3 = storage([
+      { versionId: 'a', isDeleteMarker: false },
+      { versionId: 'b', isDeleteMarker: true },
+    ])
+    await runDocumentReaper(dataSource as never, s3, true, new Date('2026-06-02T00:00:00.000Z'))
+    expect(s3.deleteKeyVersion).toHaveBeenCalledWith('org/pending', 'a')
+    expect(s3.deleteKeyVersion).toHaveBeenCalledWith('org/pending', 'b')
+    expect(queries.some((sql) => sql.startsWith('DELETE'))).toBe(false)
+    const claimAt = queries.findIndex((sql) => sql.includes('SET deactivated_at = ?'))
+    expect(claimAt).toBeGreaterThanOrEqual(0)
+    expect(s3.deleteKeyVersion).toHaveBeenCalled()
+  })
+
+  it('QVR-167-AC12 does not delete versions when confirm already stored the row', async () => {
+    const dataSource = {
+      query: vi.fn(async (sql: string) => {
+        if (sql.includes('SELECT') && sql.includes('created_at')) {
+          return [
+            {
+              id: 3,
+              slug: 'racing',
+              org_id: 2,
+              storage_key: 'org/race',
+              storage_version_id: null,
+            },
+          ]
+        }
+        if (sql.includes('SET deactivated_at = ?')) return { affectedRows: 0 }
+        return []
+      }),
+    }
+    const s3 = storage([{ versionId: 'a', isDeleteMarker: false }])
+    await runDocumentReaper(dataSource as never, s3, true, new Date('2026-06-02T00:00:00.000Z'))
+    expect(s3.deleteKeyVersion).not.toHaveBeenCalled()
+  })
+
+  it('QVR-167-AC19 does not delete versions of a null version id', async () => {
+    const dataSource = {
+      query: vi.fn(async (sql: string) => {
+        if (sql.includes('version_swept_at IS NULL')) {
+          expect(sql).toContain('storage_version_id IS NOT NULL')
+          return [
+            {
+              id: 8,
+              slug: 'unpinned',
+              org_id: 2,
+              storage_key: 'org/unpinned',
+              storage_version_id: null,
+            },
+          ]
+        }
+        return []
+      }),
+    }
+    const s3 = storage([{ versionId: 'stray', isDeleteMarker: false }])
+    await runDocumentReaper(dataSource as never, s3, true, new Date('2026-06-02T00:00:00.000Z'))
+    expect(s3.deleteKeyVersion).not.toHaveBeenCalled()
+  })
+
+  it('does not mark a row swept when the version list is truncated', async () => {
+    const queries: string[] = []
+    const dataSource = {
+      query: vi.fn(async (sql: string) => {
+        queries.push(sql)
+        if (sql.includes('version_swept_at IS NULL')) {
+          return [
+            {
+              id: 9,
+              slug: 'longkey',
+              org_id: 2,
+              storage_key: 'org/long',
+              storage_version_id: 'pinned',
+            },
+          ]
+        }
+        return []
+      }),
+    }
+    const s3 = storage([{ versionId: 'older', isDeleteMarker: false }])
+    ;(s3.listKeyVersions as ReturnType<typeof vi.fn>).mockResolvedValue({
+      versions: [{ versionId: 'older', isDeleteMarker: false }],
+      truncated: true,
+    })
+    const errors: string[] = []
+    const spy = vi.spyOn(console, 'error').mockImplementation((line: string) => {
+      errors.push(String(line))
+    })
+    await runDocumentReaper(dataSource as never, s3, true, new Date('2026-06-02T00:00:00.000Z'))
+    spy.mockRestore()
+    expect(queries.some((sql) => sql.includes('SET version_swept_at'))).toBe(false)
+    expect(errors.some((line) => line.includes('version_list_truncated'))).toBe(true)
+  })
+
+  it('flags a legacy row whose size or type is missing and does not pin it', async () => {
+    const dataSource = {
+      query: vi.fn(async (sql: string) => {
+        if (sql.includes('UPDATE')) return { affectedRows: 1 }
+        return [
+          {
+            id: 4,
+            slug: 'nosize',
+            storage_key: 'org/nosize',
+            content_type: '',
+            byte_size: null,
+            confirmed_at: null,
+          },
+        ]
+      }),
+    }
+    const result = await backfillDocumentVersions(
+      dataSource as never,
+      storage([]),
+      new Date('2026-06-01T00:00:00.000Z'),
+    )
+    expect(result.pinned).toBe(0)
+    expect(result.mismatches).toEqual([{ slug: 'nosize', reason: 'size' }])
   })
 })

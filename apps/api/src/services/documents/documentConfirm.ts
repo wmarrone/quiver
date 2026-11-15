@@ -62,6 +62,18 @@ function normalizeType(value: string): string {
   return value.trim().toLowerCase().split(';')[0]!.trim()
 }
 
+function confirmHeadProblem(
+  row: Document,
+  head: { exists: boolean; contentLength: number | null; contentType: string | null },
+): 'missing' | 'size' | 'type' | null {
+  if (!head.exists) return 'missing'
+  if (row.byteSize == null || head.contentLength == null) return 'size'
+  if (Number(row.byteSize) !== head.contentLength) return 'size'
+  if (row.contentType.length === 0 || head.contentType == null) return 'type'
+  if (normalizeType(head.contentType) !== normalizeType(row.contentType)) return 'type'
+  return null
+}
+
 async function rejectHead(
   req: Request,
   res: Response,
@@ -102,7 +114,7 @@ async function flipPending(
   const raw = await dataSource.query(
     `UPDATE \`document\`
      SET status = ?, byte_size = ?, storage_version_id = ?, etag = ?, confirmed_at = ?, updated_at = CURRENT_TIMESTAMP(3)
-     WHERE id = ? AND status = ?`,
+     WHERE id = ? AND status = ? AND deactivated_at IS NULL`,
     [stored, byteSize, versionId, etag, new Date(), row.id, pending],
   )
   return affectedRows(raw)
@@ -170,7 +182,8 @@ async function confirmBytes(
   row: Document,
 ): Promise<void> {
   const head = await storage.headObject(row.storageKey)
-  if (!head.exists) {
+  const problem = confirmHeadProblem(row, head)
+  if (problem === 'missing') {
     await rejectHead(
       req,
       res,
@@ -182,33 +195,12 @@ async function confirmBytes(
     )
     return
   }
-  const expected = row.byteSize != null ? Number(row.byteSize) : null
-  if (expected != null && head.contentLength != null && head.contentLength !== expected) {
-    await rejectHead(
-      req,
-      res,
-      principal,
-      row,
-      'size',
-      'Object size mismatch',
-      `Expected ${expected} bytes, found ${head.contentLength}.`,
-    )
+  if (problem === 'size') {
+    await rejectHead(req, res, principal, row, 'size', 'Object size mismatch')
     return
   }
-  if (
-    row.contentType.length > 0 &&
-    head.contentType != null &&
-    normalizeType(head.contentType) !== normalizeType(row.contentType)
-  ) {
-    await rejectHead(
-      req,
-      res,
-      principal,
-      row,
-      'type',
-      'Object content-type mismatch',
-      `Expected ${row.contentType}, found ${head.contentType}.`,
-    )
+  if (problem === 'type') {
+    await rejectHead(req, res, principal, row, 'type', 'Object content-type mismatch')
     return
   }
   const prefix = await storage.getObjectPrefix(row.storageKey, head.versionId, 8)
@@ -223,10 +215,25 @@ async function confirmBytes(
     )
     return
   }
+  await storeConfirmed(dataSource, req, res, principal, row, head)
+}
+
+async function storeConfirmed(
+  dataSource: DataSource,
+  req: Request,
+  res: Response,
+  principal: Principal,
+  row: Document,
+  head: { contentLength: number | null; versionId: string | null; etag: string | null },
+): Promise<void> {
   const byteSize = head.contentLength != null ? String(head.contentLength) : (row.byteSize ?? '0')
   const flipped = await flipPending(dataSource, row, byteSize, head.versionId, head.etag)
   if (flipped === 0) {
     const current = await dataSource.getRepository(Document).findOne({ where: { id: row.id } })
+    if (current?.deactivatedAt != null) {
+      sendDocumentNotFound(res)
+      return
+    }
     if (current != null && statusKey(current.status) === 'stored') {
       await sendStored(dataSource, res, current)
       return

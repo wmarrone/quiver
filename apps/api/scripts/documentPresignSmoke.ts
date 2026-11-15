@@ -2,23 +2,25 @@
  * Test-environment smoke for presigned document POST and pinned GET.
  * Prints status codes and whether bytes matched. Does not print URLs.
  *
+ * Uses DocumentStorageService, the same presign paths as the API.
  * Requires DOCUMENTS_BUCKET_NAME and AWS credentials. Exits 0 when the bucket
  * name is unset so a local checkout can import the file without calling S3.
  */
 import { S3Client } from '@aws-sdk/client-s3'
-import { GetObjectCommand, HeadObjectCommand } from '@aws-sdk/client-s3'
-import { createPresignedPost } from '@aws-sdk/s3-presigned-post'
-import { getSignedUrl } from '@aws-sdk/s3-request-presigner'
+import { createDocumentStorageService } from '../src/services/documents/DocumentStorageService'
+import type { DocumentStorageService } from '../src/services/documents/DocumentStorageService'
 
 const PDF = Uint8Array.from([0x25, 0x50, 0x44, 0x46, 0x2d, 0x31, 0x2e, 0x34])
 const PNG = Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00])
+
+type SmokeStorage = Pick<DocumentStorageService, 'presignPost' | 'presignGet' | 'headObject'>
 
 function log(status: number, label: string, equal?: boolean): void {
   const bytes = equal == null ? '' : equal ? ' equal' : ' differ'
   console.log(JSON.stringify({ label, status, bytes: bytes.trim() || undefined }))
 }
 
-async function postForm(
+export async function postForm(
   url: string,
   fields: Record<string, string>,
   bytes: Uint8Array,
@@ -31,88 +33,80 @@ async function postForm(
   return response.status
 }
 
+async function roundTrip(
+  storage: SmokeStorage,
+  post: typeof postForm,
+  get: (url: string) => Promise<{ status: number; bytes: Uint8Array }>,
+  key: string,
+  contentType: string,
+  bytes: Uint8Array,
+  label: string,
+): Promise<boolean> {
+  const signed = await storage.presignPost(key, contentType, bytes.byteLength)
+  const posted = await post(signed.url, signed.fields, bytes, contentType)
+  log(posted, `${label}-post`)
+  const head = await storage.headObject(key)
+  log(head.exists ? 200 : 404, `${label}-head`)
+  if (head.versionId == null) return false
+  const downloadUrl = await storage.presignGet(key, `${label}.bin`, {
+    disposition: 'attachment',
+    contentType,
+    versionId: head.versionId,
+    expiresIn: 60,
+  })
+  const downloaded = await get(downloadUrl)
+  const equal =
+    downloaded.bytes.byteLength === bytes.byteLength &&
+    downloaded.bytes.every((byte, index) => byte === bytes[index])
+  log(downloaded.status, `${label}-get`, equal)
+  return posted < 400 && downloaded.status === 200 && equal
+}
+
+/** 0 when both files match. 1 when a post is accepted wrongly or any byte differs. */
+export async function runDocumentPresignSmoke(
+  storage: SmokeStorage,
+  post: typeof postForm,
+  get: (url: string) => Promise<{ status: number; bytes: Uint8Array }>,
+  keyPrefix: string,
+): Promise<number> {
+  const pdfPost = await storage.presignPost(keyPrefix, 'application/pdf', PDF.byteLength)
+  const tooBig = await post(
+    pdfPost.url,
+    pdfPost.fields,
+    new Uint8Array(PDF.byteLength + 1),
+    'application/pdf',
+  )
+  log(tooBig, 'oversize')
+  const wrongType = await post(
+    pdfPost.url,
+    { ...pdfPost.fields, 'Content-Type': 'image/png' },
+    PDF,
+    'image/png',
+  )
+  log(wrongType, 'wrong-type')
+  const pdfOk = await roundTrip(storage, post, get, keyPrefix, 'application/pdf', PDF, 'pdf')
+  const pngOk = await roundTrip(storage, post, get, `${keyPrefix}-png`, 'image/png', PNG, 'png')
+  if (tooBig < 400 || wrongType < 400 || !pdfOk || !pngOk) return 1
+  return 0
+}
+
 async function main(): Promise<void> {
   const bucket = process.env.DOCUMENTS_BUCKET_NAME
   if (bucket == null || bucket.length === 0) {
     console.log(JSON.stringify({ label: 'skipped', status: 0 }))
     return
   }
-  const s3 = new S3Client({ region: process.env.AWS_REGION ?? 'us-east-2' })
-  const key = `org/smoke/${Date.now()}`
-  const declared = PDF.byteLength
-  const signed = await createPresignedPost(s3, {
-    Bucket: bucket,
-    Key: key,
-    Expires: 60,
-    Fields: { key, 'Content-Type': 'application/pdf' },
-    Conditions: [
-      ['eq', '$key', key],
-      ['eq', '$Content-Type', 'application/pdf'],
-      ['content-length-range', declared, declared],
-    ],
-  })
-  const tooBig = await postForm(
-    signed.url,
-    signed.fields,
-    new Uint8Array(declared + 1),
-    'application/pdf',
+  const storage = createDocumentStorageService(new S3Client({ region: process.env.AWS_REGION }))
+  const code = await runDocumentPresignSmoke(
+    storage,
+    postForm,
+    async (url) => {
+      const response = await fetch(url)
+      return { status: response.status, bytes: new Uint8Array(await response.arrayBuffer()) }
+    },
+    `org/smoke/${Date.now()}`,
   )
-  log(tooBig, 'oversize')
-  const wrongType = await postForm(
-    signed.url,
-    { ...signed.fields, 'Content-Type': 'image/png' },
-    PDF,
-    'image/png',
-  )
-  log(wrongType, 'wrong-type')
-  const ok = await postForm(signed.url, signed.fields, PDF, 'application/pdf')
-  log(ok, 'pdf-post')
-  const head = await s3.send(new HeadObjectCommand({ Bucket: bucket, Key: key }))
-  log(head.$metadata.httpStatusCode ?? 0, 'head')
-  const ranged = await s3.send(
-    new GetObjectCommand({
-      Bucket: bucket,
-      Key: key,
-      VersionId: head.VersionId,
-      Range: 'bytes=0-4',
-    }),
-  )
-  log(ranged.$metadata.httpStatusCode ?? 0, 'ranged-get')
-  const getUrl = await getSignedUrl(
-    s3,
-    new GetObjectCommand({
-      Bucket: bucket,
-      Key: key,
-      VersionId: head.VersionId,
-      ResponseContentDisposition: 'attachment; filename="smoke.pdf"',
-      ResponseContentType: 'application/pdf',
-    }),
-    { expiresIn: 60 },
-  )
-  const downloaded = await fetch(getUrl)
-  const body = new Uint8Array(await downloaded.arrayBuffer())
-  log(
-    downloaded.status,
-    'presigned-get',
-    body.every((byte, index) => byte === PDF[index]) && body.byteLength === PDF.byteLength,
-  )
-  const pngKey = `${key}-png`
-  const pngSigned = await createPresignedPost(s3, {
-    Bucket: bucket,
-    Key: pngKey,
-    Expires: 60,
-    Fields: { key: pngKey, 'Content-Type': 'image/png' },
-    Conditions: [
-      ['eq', '$key', pngKey],
-      ['eq', '$Content-Type', 'image/png'],
-      ['content-length-range', PNG.byteLength, PNG.byteLength],
-    ],
-  })
-  const pngStatus = await postForm(pngSigned.url, pngSigned.fields, PNG, 'image/png')
-  log(pngStatus, 'png-post')
-  if (tooBig < 400 || wrongType < 400 || ok >= 400 || downloaded.status !== 200) {
-    process.exitCode = 1
-  }
+  if (code !== 0) process.exitCode = code
 }
 
 void main().catch((err: unknown) => {

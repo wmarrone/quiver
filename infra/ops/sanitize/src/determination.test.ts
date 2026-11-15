@@ -25,7 +25,7 @@ const manifestKeys = [
 ] as const
 
 describe('determination', () => {
-  it('binds map_version 11 to the file hash and rejects a one-digit mismatch (QVR-20-AC1)', () => {
+  it('binds map_version 12 to the file hash and rejects a one-digit mismatch (QVR-20-AC1)', () => {
     const loaded = loadMap(mapPath)
     expect(loaded.map.map_version).toBe(12)
     expect(() => assertDetermined(loaded.mapSha256, 12, determinationPath, 'local')).not.toThrow()

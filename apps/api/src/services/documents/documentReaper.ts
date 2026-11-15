@@ -22,19 +22,32 @@ async function selectRows(
   return (await dataSource.query(sql, params)) as ReapRow[]
 }
 
+function affectedRows(raw: unknown): number {
+  if (raw != null && typeof raw === 'object' && 'affectedRows' in raw) {
+    return Number((raw as { affectedRows: number }).affectedRows)
+  }
+  return 0
+}
+
+function logTruncated(slug: string): void {
+  console.error(
+    JSON.stringify({ event: 'document_reaper', slug, outcome: 'version_list_truncated' }),
+  )
+}
+
 async function deleteVersions(
   storage: DocumentStorageService,
   key: string,
   keepVersionId: string | null,
-): Promise<number> {
-  const versions = await storage.listKeyVersions(key)
+): Promise<{ removed: number; truncated: boolean }> {
+  const listed = await storage.listKeyVersions(key)
   let removed = 0
-  for (const version of versions) {
+  for (const version of listed.versions) {
     if (keepVersionId != null && version.versionId === keepVersionId) continue
     await storage.deleteKeyVersion(key, version.versionId)
     removed += 1
   }
-  return removed
+  return { removed, truncated: listed.truncated }
 }
 
 async function auditReaped(
@@ -76,12 +89,24 @@ async function reapPending(
   )
   for (const row of rows) {
     try {
-      const versionsRemoved = await deleteVersions(storage, row.storage_key, null)
-      await auditReaped(dataSource, row, 'pending_expired', versionsRemoved)
-      await dataSource.query(
-        'UPDATE `document` SET deactivated_at = ? WHERE id = ? AND deactivated_at IS NULL',
-        [now, row.id],
+      const claimed = affectedRows(
+        await dataSource.query(
+          `UPDATE \`document\` SET deactivated_at = ?
+           WHERE id = ? AND status = ? AND deactivated_at IS NULL`,
+          [now, row.id, pending],
+        ),
       )
+      if (claimed === 0) continue
+      const { removed, truncated } = await deleteVersions(storage, row.storage_key, null)
+      if (truncated) {
+        logTruncated(row.slug)
+        await dataSource.query(
+          'UPDATE `document` SET deactivated_at = NULL WHERE id = ? AND deactivated_at = ?',
+          [row.id, now],
+        )
+        continue
+      }
+      await auditReaped(dataSource, row, 'pending_expired', removed)
     } catch (err) {
       logFailure(row.slug, err)
     }
@@ -103,8 +128,16 @@ async function sweepStray(
   for (const row of rows) {
     if (row.storage_version_id == null) continue
     try {
-      const versionsRemoved = await deleteVersions(storage, row.storage_key, row.storage_version_id)
-      await auditReaped(dataSource, row, 'stray_version', versionsRemoved)
+      const { removed, truncated } = await deleteVersions(
+        storage,
+        row.storage_key,
+        row.storage_version_id,
+      )
+      if (truncated) {
+        logTruncated(row.slug)
+        continue
+      }
+      await auditReaped(dataSource, row, 'stray_version', removed)
       await dataSource.query('UPDATE `document` SET version_swept_at = ? WHERE id = ?', [
         now,
         row.id,

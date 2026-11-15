@@ -168,6 +168,29 @@ describe('assistant write gate', () => {
     expect(refusals()).toEqual([])
   })
 
+  it('QVR-167-AC8 refuses document create and confirm for a read grant and when writes are off', async () => {
+    scope = READ
+    scopeLevel = 'read'
+    await expectRefused(composed('POST', '/documents'), 'token')
+    await expectRefused(composed('POST', '/documents/abc123/confirm'), 'token')
+    scope = READ_WRITE
+    scopeLevel = 'read_write'
+    writeOn = async () => false
+    await expectRefused(composed('POST', '/documents'), 'setting')
+    await expectRefused(composed('POST', '/documents/abc123/confirm'), 'setting')
+  })
+
+  it('QVR-167-AC8 admits a composed download link for a read grant and refuses content', async () => {
+    scope = READ
+    scopeLevel = 'read'
+    writeOn = async () => false
+    const allowed = await run(composed('GET', '/documents/abc123/download-url'))
+    expect(allowed.nexted).toBe(true)
+    const content = await run(composed('GET', '/documents/abc123/content'))
+    expect(content.nexted).toBe(false)
+    expect(content.res.statusCode).toBe(401)
+  })
+
   it('returns 401 before verification for a direct write or a never-agent route', async () => {
     for (const req of [
       direct('POST', '/location-tags'),

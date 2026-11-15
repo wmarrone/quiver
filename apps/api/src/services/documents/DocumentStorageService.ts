@@ -59,6 +59,12 @@ export type ObjectVersionRef = {
   isDeleteMarker: boolean
 }
 
+export type ListedObjectVersions = {
+  versions: ObjectVersionRef[]
+  /** True when S3 still had versions after 20 pages. The caller must not mark the row finished. */
+  truncated: boolean
+}
+
 export type PresignedPost = {
   url: string
   fields: Record<string, string>
@@ -190,10 +196,11 @@ export class DocumentStorageService {
     }
   }
 
-  async listKeyVersions(storageKey: string): Promise<ObjectVersionRef[]> {
+  async listKeyVersions(storageKey: string): Promise<ListedObjectVersions> {
     const versions: ObjectVersionRef[] = []
     let keyMarker: string | undefined
     let versionIdMarker: string | undefined
+    let truncated = false
     for (let page = 0; page < 20; page += 1) {
       const out = await this.s3.send(
         new ListObjectVersionsCommand({
@@ -213,11 +220,12 @@ export class DocumentStorageService {
           versions.push({ versionId: marker.VersionId, isDeleteMarker: true })
         }
       }
-      if (out.IsTruncated !== true) break
+      if (out.IsTruncated !== true) return { versions, truncated: false }
+      truncated = true
       keyMarker = out.NextKeyMarker
       versionIdMarker = out.NextVersionIdMarker
     }
-    return versions
+    return { versions, truncated }
   }
 
   async deleteKeyVersion(storageKey: string, versionId: string): Promise<void> {

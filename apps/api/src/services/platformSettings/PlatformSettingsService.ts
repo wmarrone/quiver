@@ -302,13 +302,15 @@ export class PlatformSettingsService {
    */
   async getDocumentsReaperEnabled(): Promise<boolean> {
     try {
+      const env = readEnvOverride('platform.documents_reaper_enabled')
+      if (typeof env === 'boolean') return env
       const row = await this.dataSource.getRepository(PlatformSetting).findOne({
         where: { settingKey: 'platform.documents_reaper_enabled' },
       })
       if (row != null && typeof row.valueJson === 'boolean') return row.valueJson
       return true
     } catch {
-      return true
+      return false
     }
   }
 

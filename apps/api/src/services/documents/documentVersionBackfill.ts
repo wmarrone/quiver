@@ -20,16 +20,10 @@ function mismatchReason(
   head: { exists: boolean; contentLength: number | null; contentType: string | null },
 ): 'missing' | 'size' | 'type' | null {
   if (!head.exists) return 'missing'
-  const expected = row.byte_size != null ? Number(row.byte_size) : null
-  if (expected != null && head.contentLength != null && head.contentLength !== expected)
-    return 'size'
-  if (
-    row.content_type.length > 0 &&
-    head.contentType != null &&
-    normalizeType(head.contentType) !== normalizeType(row.content_type)
-  ) {
-    return 'type'
-  }
+  if (row.byte_size == null || head.contentLength == null) return 'size'
+  if (Number(row.byte_size) !== head.contentLength) return 'size'
+  if (row.content_type.length === 0 || head.contentType == null) return 'type'
+  if (normalizeType(head.contentType) !== normalizeType(row.content_type)) return 'type'
   return null
 }
 
