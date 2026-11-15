@@ -301,17 +301,24 @@ describe('definitions screen', () => {
 })
 
 describe('financial KPI help', () => {
-  it('links Invoiced to its definition', async () => {
+  it.each([
+    ['invoiced', 'What Invoiced includes', 'issued_at', 'financial.invoiced'],
+    ['delivered', 'What Delivered includes', 'delivered_at', 'financial.delivered'],
+    ['collected', 'What Collected includes', 'paid_at', 'financial.collected'],
+  ] as const)('shows %s help with foreground emphasis', async (metric, title, marker, id) => {
     const user = userEvent.setup()
     render(
       <MemoryRouter>
-        <FinancialKpiHelp metric="invoiced" />
+        <FinancialKpiHelp metric={metric} />
       </MemoryRouter>,
     )
-    await user.click(screen.getByRole('button', { name: 'What Invoiced includes' }))
+    await user.click(screen.getByRole('button', { name: title }))
+    expect(screen.getByText(new RegExp(marker))).toBeInTheDocument()
+    const strong = document.querySelector('dialog strong, [role="dialog"] strong')
+    expect(strong?.closest('.text-muted-foreground')).toHaveClass('[&_strong]:text-foreground')
     expect(screen.getByRole('link', { name: 'Full definition' })).toHaveAttribute(
       'href',
-      '/definitions#financial.invoiced',
+      `/definitions#${id}`,
     )
   })
 })

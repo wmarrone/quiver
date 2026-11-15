@@ -1,6 +1,7 @@
 import {
   getDefinitionInputSchema,
   getIwmsRecordInputSchema,
+  getKpiScopeTreeInputSchema,
   getPracticeInputSchema,
   listDefinitionsInputSchema,
   listIwmsRecordsInputSchema,
@@ -65,6 +66,17 @@ import {
   rejectPreviewIwmsDeactivation,
 } from './previewIwmsDeactivationTool'
 import { IWMS_INPUT_REJECTED } from './iwmsReadTool'
+import {
+  executeGetKpiHistory,
+  GET_KPI_HISTORY_DESCRIPTION,
+  GET_KPI_HISTORY_REJECTED,
+  getKpiHistoryToolInputSchema,
+} from './getKpiHistoryTool'
+import {
+  executeGetKpiScopeTree,
+  GET_KPI_SCOPE_TREE_DESCRIPTION,
+  GET_KPI_SCOPE_TREE_REJECTED,
+} from './getKpiScopeTreeTool'
 import { type McpTool } from './mcpToolContract'
 
 export {
@@ -171,6 +183,24 @@ const previewIwmsDeactivationTool: McpTool = {
   audit: 'self',
 }
 
+const getKpiScopeTreeTool: McpTool = {
+  name: 'get_kpi_scope_tree',
+  description: GET_KPI_SCOPE_TREE_DESCRIPTION,
+  failureMessage: 'The KPI scope tree did not finish.',
+  inputSchema: getKpiScopeTreeInputSchema,
+  invalidArguments: () => GET_KPI_SCOPE_TREE_REJECTED,
+  execute: executeGetKpiScopeTree,
+}
+
+const getKpiHistoryTool: McpTool = {
+  name: 'get_kpi_history',
+  description: GET_KPI_HISTORY_DESCRIPTION,
+  failureMessage: 'The KPI history did not finish.',
+  inputSchema: getKpiHistoryToolInputSchema,
+  invalidArguments: () => GET_KPI_HISTORY_REJECTED,
+  execute: executeGetKpiHistory,
+}
+
 const deactivateIwmsRecordTool: McpTool = {
   name: 'deactivate_iwms_record',
   description: DEACTIVATE_IWMS_RECORD_DESCRIPTION,
@@ -195,6 +225,8 @@ export const MCP_TOOLS: readonly McpTool[] = [
   updateIwmsRecordTool,
   previewIwmsDeactivationTool,
   deactivateIwmsRecordTool,
+  getKpiScopeTreeTool,
+  getKpiHistoryTool,
 ]
 
 export function findMcpTool(name: string): McpTool | undefined {

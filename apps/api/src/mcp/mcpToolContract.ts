@@ -77,15 +77,25 @@ export type ActingOrgSource = 'default' | 'chosen'
 export type McpAuditDetails = {
   iwmsResource?: string
   actingOrgSource?: ActingOrgSource
+  kpiScopeKind?: string
+  kpiNodeCount?: number
+  kpiMonths?: number
 }
 
-export function mcpAuditDetailFields(audit: McpAuditDetails | undefined): Record<string, string> {
-  const fields: Record<string, string> = {}
+export function mcpAuditDetailFields(
+  audit: McpAuditDetails | undefined,
+): Record<string, string | number> {
+  const fields: Record<string, string | number> = {}
   const resource = audit?.iwmsResource
   if (typeof resource === 'string' && resource.length > 0) fields.iwmsResource = resource
   if (audit?.actingOrgSource === 'default' || audit?.actingOrgSource === 'chosen') {
     fields.actingOrgSource = audit.actingOrgSource
   }
+  if (typeof audit?.kpiScopeKind === 'string' && audit.kpiScopeKind.length > 0) {
+    fields.kpiScopeKind = audit.kpiScopeKind
+  }
+  if (typeof audit?.kpiNodeCount === 'number') fields.kpiNodeCount = audit.kpiNodeCount
+  if (typeof audit?.kpiMonths === 'number') fields.kpiMonths = audit.kpiMonths
   return fields
 }
 

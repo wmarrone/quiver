@@ -891,7 +891,7 @@ describeDb('integration: assistant IWMS deactivate', () => {
       expect(text).toContain('practice profile')
       expect(text).not.toContain('practiceSlug is required')
     }
-    expect(operations).toContain('Eleven tools')
+    expect(operations).toContain('Thirteen tools')
     expect(operations).toContain('platform.assistant_mcp_deactivate_per_hour')
     for (const file of [
       'apps/api/src/services/assistant/assistantDeactivateToken.ts',

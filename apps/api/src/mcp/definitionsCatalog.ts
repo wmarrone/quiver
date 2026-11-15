@@ -1,12 +1,4 @@
-import {
-  CHANNEL_AXES,
-  DEFINITION_KINDS,
-  DEFINITION_SURFACES,
-  DEFINITION_UNITS,
-  REVIEW_STATUSES,
-  type DefinitionListItem,
-} from '@quiver/types'
-import { z } from 'zod'
+import { definitionsListResponseSchema, type DefinitionListItem } from '@quiver/types'
 import type { Principal } from '../types/principal'
 import { GET_DEFINITIONS_ROUTE } from './assistantBearerRoutes'
 import { composedGet, isActiveOrgUnavailable, isCrossOrgDenied } from './composedGet'
@@ -15,29 +7,6 @@ import { bearerRoutePath, type McpToolContext, type McpToolOutcome } from './mcp
 export const DEFINITIONS_CATALOG_UNREADABLE = 'The definitions list could not be read.'
 
 const DEFINITIONS_PATH = bearerRoutePath(GET_DEFINITIONS_ROUTE)
-
-const definitionListItemSchema = z.object({
-  id: z.string(),
-  kind: z.enum(DEFINITION_KINDS),
-  version: z.number(),
-  label: z.string(),
-  unit: z.enum(DEFINITION_UNITS),
-  axis: z.enum(CHANNEL_AXES),
-  plainLanguage: z.string(),
-  inputs: z.array(z.string()),
-  fields: z.array(z.string()),
-  bucketDate: z.string(),
-  completionClock: z.string(),
-  grain: z.string(),
-  effectiveDate: z.string(),
-  reviewStatus: z.enum(REVIEW_STATUSES),
-  surfaces: z.array(z.enum(DEFINITION_SURFACES)),
-})
-
-const definitionsListSchema = z.object({
-  definitionVersion: z.number(),
-  items: z.array(definitionListItemSchema),
-})
 
 export type DefinitionsCatalogRead =
   | {
@@ -87,7 +56,7 @@ export async function readDefinitionsCatalog(
       body: { status: listed.status, problem: listed.body },
     }
   }
-  const parsed = definitionsListSchema.safeParse(listed.body)
+  const parsed = definitionsListResponseSchema.safeParse(listed.body)
   if (!parsed.success) return { kind: 'invalid', detail: DEFINITIONS_CATALOG_UNREADABLE }
   return {
     kind: 'catalog',
