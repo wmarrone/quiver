@@ -812,7 +812,7 @@ describe('documentController', () => {
     const download = mockRes()
     const content = mockRes()
     await c.downloadUrl(principalReq(), download, vi.fn())
-    await c.content({ ...principalReq(), query: { disposition: 'inline' } }, content, vi.fn())
+    await c.content(principalReq({ query: { disposition: 'inline' } }), content, vi.fn())
     expect(download.body).toMatchObject({ fileName: 'ab.jpg' })
     expect(content.headers['content-disposition']).toBe('inline; filename="ab.jpg"')
     expect(storage.presignGet).toHaveBeenCalledWith(
@@ -833,7 +833,7 @@ describe('documentController', () => {
     const audit = vi.fn()
     const c = createDocumentController(dataSource as never, storage)
     const res = mockRes()
-    await c.confirm({ ...principalReq(), audit: { log: audit } }, res, vi.fn())
+    await c.confirm(principalReq({ audit: { log: audit } }), res, vi.fn())
     expect(res.statusCode).toBe(409)
     expect(audit).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -898,11 +898,10 @@ describe('documentController', () => {
       const c = createDocumentController(dataSource as never, storage)
       const res = mockRes()
       await c.confirm(
-        {
-          ...principalReq(),
+        principalReq({
           principal: practicePrincipal({ authn: item.authn as never }),
           audit: { log: audit },
-        },
+        }),
         res,
         vi.fn(),
       )
@@ -931,12 +930,11 @@ describe('documentController', () => {
     const c = createDocumentController(dataSource as never, storage)
     const res = mockRes()
     await c.confirm(
-      {
-        ...principalReq(),
+      principalReq({
         principal: practicePrincipal({
           authn: { method: 'assistant_bearer', grantId: 9 } as never,
         }),
-      },
+      }),
       res,
       vi.fn(),
     )
@@ -961,8 +959,7 @@ describe('documentController', () => {
     const c = createDocumentController(dataSource as never, storage)
     const res = mockRes()
     await c.create(
-      {
-        ...principalReq(),
+      principalReq({
         principal: practicePrincipal({ nonclinicalScope: { kind: 'none' } }),
         body: {
           hostType: 'location',
@@ -973,7 +970,7 @@ describe('documentController', () => {
           contentType: 'application/pdf',
           byteSize: 4,
         },
-      },
+      }),
       res,
       vi.fn(),
     )
@@ -995,12 +992,11 @@ describe('documentController', () => {
     const c = createDocumentController(dataSource as never, storage)
     const res = mockRes()
     await c.downloadUrl(
-      {
-        ...principalReq(),
+      principalReq({
         principal: practicePrincipal({
           authn: { method: 'assistant_bearer', grantId: 3, writeAllowed: false } as never,
         }),
-      },
+      }),
       res,
       vi.fn(),
     )
@@ -1022,12 +1018,13 @@ describe('documentController', () => {
   })
 })
 
-function principalReq(): Request {
+function principalReq(overrides: Record<string, unknown> = {}): Request {
   return {
     principal: operatorPrincipal(),
     params: { slug: 'docabcdefghijklmnopqrs12' },
     body: {},
     query: {},
     audit: { log: vi.fn() },
+    ...overrides,
   } as unknown as Request
 }

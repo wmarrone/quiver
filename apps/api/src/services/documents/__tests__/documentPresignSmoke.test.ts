@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { runDocumentPresignSmoke } from '../../../../scripts/documentPresignSmoke'
+import { runDocumentPresignSmoke } from '../documentPresignSmoke'
 import type { DocumentStorageService } from '../DocumentStorageService'
 
 const PDF = Uint8Array.from([0x25, 0x50, 0x44, 0x46, 0x2d, 0x31, 0x2e, 0x34])

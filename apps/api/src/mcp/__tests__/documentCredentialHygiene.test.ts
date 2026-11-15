@@ -14,6 +14,7 @@ describe('document credential hygiene', () => {
   it('QVR-167-AC13 stores no upload credential and no signature', async () => {
     vi.mocked(composedWrite).mockResolvedValue({
       status: 201,
+      principal: null,
       body: {
         document: { slug: 'docabcdefghijklmnopqrs12' },
         upload: {
