@@ -28,6 +28,8 @@ CloneGroupId is not an independent barrier.
 
 Tables marked `delete_rows` restore as empty `CREATE TABLE` bodies. `express_session` and `rate_limit_hit` exist and have no rows. The other `delete_rows` tables (`assistant_oauth_grant`, `assistant_oauth_transaction`, `auth_otp_attempt`, `guest_verification_attempt`, `marketing_guest_otp_attempt`, `rpt_org_cohort_recompute_lock`, and `cohort_recompute_receipt`) are empty the same way. Helper tables whose names start with `_sanitize_` are not in the pack.
 
+Consent rows are in the pack. `consent_document` is safe, and its draft title, summary, and body are scrubbed. `consent_document_version` and `consent_approval` are safe: published title, summary, body, hashes, and dates stay as stored, and the ids are remapped. `consent_served`, `consent_decision`, and `consent_withdrawal` are phi: the decision, the question id, and the content hash stay, dates stay, the client address is a fake IP, and the user agent is null. No consent table is emptied. The dump includes the ten append-only triggers, an update trigger and a delete trigger on each of the five tables. A raw update of a restored consent evidence row still fails. The job drops those triggers only on the watermarked clone, for the remap, and puts the same trigger bodies back before the dump.
+
 `typeorm_migrations` and `typeorm_metadata` rows are in the data dump. The migration ledger is what makes a restored copy match the schema the pack was built from. The metadata table stores expression-generated column definitions, not row values.
 
 ## Login on a restored copy
