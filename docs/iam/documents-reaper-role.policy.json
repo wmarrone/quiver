@@ -1,0 +1,14 @@
+[
+  {
+    "Sid": "ListDocumentVersions",
+    "Effect": "Allow",
+    "Action": ["s3:ListBucketVersions"],
+    "Resource": "arn:aws:s3:::quiver-<env>-documents-<hipaa-prod-account-id>"
+  },
+  {
+    "Sid": "DeleteDocumentVersions",
+    "Effect": "Allow",
+    "Action": ["s3:DeleteObjectVersion"],
+    "Resource": "arn:aws:s3:::quiver-<env>-documents-<hipaa-prod-account-id>/*"
+  }
+]

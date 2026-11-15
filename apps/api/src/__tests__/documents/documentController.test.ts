@@ -126,9 +126,15 @@ function makeRepo(partial: Partial<RepoFns> = {}): RepoFns {
 
 describe('documentController', () => {
   const storage: DocumentStorageService = {
-    getExpiresInSeconds: () => 900,
-    presignPut: vi.fn().mockResolvedValue('https://s3.example/put'),
+    getExpiresInSeconds: () => 300,
+    presignPost: vi.fn().mockResolvedValue({
+      url: 'https://s3.example/post',
+      fields: { key: 'org/key', 'Content-Type': 'application/pdf' },
+    }),
     presignGet: vi.fn().mockResolvedValue('https://s3.example/get'),
+    getObjectPrefix: vi.fn().mockResolvedValue(new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2d])),
+    listKeyVersions: vi.fn().mockResolvedValue([]),
+    deleteKeyVersion: vi.fn().mockResolvedValue(undefined),
     getObjectBytes: vi.fn().mockResolvedValue({
       bytes: new Uint8Array([0x25, 0x50, 0x44, 0x46]),
       contentType: 'application/pdf',
@@ -136,15 +142,21 @@ describe('documentController', () => {
     }),
     headObject: vi.fn().mockResolvedValue({
       exists: true,
-      contentLength: 1024,
+      contentLength: 4,
       contentType: 'application/pdf',
+      versionId: 'ver-1',
+      etag: '"abc"',
     }),
   } as unknown as DocumentStorageService
 
   let orgRepo: RepoFns
   let locationRepo: RepoFns
   let documentRepo: RepoFns
-  let dataSource: { getRepository: ReturnType<typeof vi.fn> }
+  let dataSource: {
+    getRepository: ReturnType<typeof vi.fn>
+    query: ReturnType<typeof vi.fn>
+    transaction: (fn: (manager: unknown) => Promise<unknown>) => Promise<unknown>
+  }
 
   beforeEach(() => {
     vi.clearAllMocks()
@@ -167,7 +179,18 @@ describe('documentController', () => {
       }),
     })
     documentRepo = makeRepo()
+    const query = vi.fn(async (sql: string) => {
+      if (sql.includes('COUNT')) return [{ n: 0 }]
+      if (sql.includes('UPDATE')) return { affectedRows: 1 }
+      return []
+    })
     dataSource = {
+      query,
+      transaction: async (fn: (manager: unknown) => Promise<unknown>) =>
+        fn({
+          query,
+          getRepository: (entity: unknown) => dataSource.getRepository(entity),
+        }),
       getRepository: vi.fn((entity: { name?: string } | ((...args: never[]) => unknown)) => {
         const name =
           typeof entity === 'function' ? entity.name : ((entity as { name?: string }).name ?? '')
@@ -183,7 +206,7 @@ describe('documentController', () => {
     }
   })
 
-  it('create returns pending document + uploadUrl for a valid location host (operator)', async () => {
+  it('create returns pending document and an upload credential for a valid location host (operator)', async () => {
     const c = createDocumentController(dataSource as never, storage)
     const res = mockRes()
     const req = {
@@ -203,11 +226,15 @@ describe('documentController', () => {
     await c.create(req, res, vi.fn())
 
     expect(res.statusCode).toBe(201)
-    const body = res.body as { document: { status: string; title: string }; uploadUrl: string }
-    expect(body.uploadUrl).toBe('https://s3.example/put')
+    const body = res.body as {
+      document: { status: string; title: string }
+      upload: { url: string; fields: Record<string, string>; expiresInSeconds: number }
+    }
+    expect(body.upload.url).toBe('https://s3.example/post')
+    expect(body.upload.expiresInSeconds).toBe(300)
     expect(body.document.status).toBe('pending')
     expect(body.document.title).toBe('Lease PDF')
-    expect(storage.presignPut).toHaveBeenCalled()
+    expect(storage.presignPost).toHaveBeenCalled()
     expect(documentRepo.save).toHaveBeenCalled()
   })
 
@@ -247,7 +274,7 @@ describe('documentController', () => {
       title: 'Lease',
       fileName: 'lease.pdf',
       contentType: 'application/pdf',
-      byteSize: '1024',
+      byteSize: '4',
       storageKey: 'org/practice/contract/location/loc/doc__lease.pdf',
       status: pendingCode,
       uploadedByUserId: 10,
@@ -271,7 +298,7 @@ describe('documentController', () => {
     expect(res.statusCode).toBe(200)
     const body = res.body as { status: string; byteSize: number }
     expect(body.status).toBe('stored')
-    expect(body.byteSize).toBe(1024)
+    expect(body.byteSize).toBe(4)
     expect(storage.headObject).toHaveBeenCalled()
   })
 
@@ -295,7 +322,7 @@ describe('documentController', () => {
       byteSize: '10',
       storageKey: 'k',
       status: pendingCode,
-      uploadedByUserId: null,
+      uploadedByUserId: 10,
       notes: null,
       deactivatedAt: null,
       createdAt: new Date(),
@@ -337,7 +364,7 @@ describe('documentController', () => {
       byteSize: '1024',
       storageKey: 'k',
       status: pendingCode,
-      uploadedByUserId: null,
+      uploadedByUserId: 10,
       notes: null,
       deactivatedAt: null,
       createdAt: new Date(),
@@ -532,9 +559,13 @@ describe('documentController', () => {
     expect(res.headers['content-type']).toBe('application/pdf')
     expect(res.headers['content-disposition']).toBe('inline; filename="lease.pdf"')
     expect(res.headers['cache-control']).toBe('private, no-store')
+    expect(res.headers['content-security-policy']).toBe("sandbox; default-src 'none'")
+    expect(res.headers['cross-origin-resource-policy']).toBe('same-site')
+    expect(res.headers['x-content-type-options']).toBe('nosniff')
     expect(Buffer.isBuffer(res.body)).toBe(true)
     expect(storage.getObjectBytes).toHaveBeenCalledWith(
       'org/practice/contract/location/loc/doc__lease.pdf',
+      undefined,
     )
     expect(storage.presignGet).not.toHaveBeenCalled()
     expect(auditLog).toHaveBeenCalledWith(

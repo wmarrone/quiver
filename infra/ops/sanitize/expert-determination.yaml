@@ -47,3 +47,10 @@ determinations:
     role: privacy officer
     rationale: 'Draft row for consent documents on top of map version 10. Local runs may use this hash. A prod-clone pack stays refused until Mark replaces draft with his signature. Keeps the version 10 assistant write tables. Adds consent_document as safe, with draft title, summary, and body scrubbed as free text. The five consent evidence tables are delete_rows.'
     bad_value_addendum_sha256: '80bc7960a6fc9ee01034ceb51a2cf52ab6b3f28a3add55c9cb78a7384eecf7e7'
+  - map_version: 12
+    map_sha256: '77c71f2776dd4e77def9343acab2c6f18234a2d1cb9046d3d5d395e667bbd83a'
+    date: 2026-11-15
+    determiner: draft
+    role: unsigned
+    rationale: 'Draft row for document upload columns on top of map version 11. Local runs may use this hash. A prod-clone pack stays refused until this row is signed. Adds uploaded_via_grant_id, storage_version_id, etag, confirmed_at, and version_swept_at on document.'
+    bad_value_addendum_sha256: '80bc7960a6fc9ee01034ceb51a2cf52ab6b3f28a3add55c9cb78a7384eecf7e7'

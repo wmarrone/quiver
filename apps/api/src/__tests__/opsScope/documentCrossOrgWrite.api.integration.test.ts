@@ -38,7 +38,8 @@ const storedStatus = DOCUMENT_STATUS_BY_KEY.get('stored')!.code
 const CROSS_ORG_DENIED = '/problems/cross-org-denied'
 
 const storage = {
-  presignPut: async () => 'https://example.invalid/put',
+  presignPost: async () => ({ url: 'https://example.invalid/post', fields: { key: 'k' } }),
+  getObjectPrefix: async () => new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2d]),
   presignGet: async () => 'https://example.invalid/get',
   headObject: async () => ({
     exists: true,

@@ -28,6 +28,16 @@ output "precompute_log_group_arn" {
   value       = aws_cloudwatch_log_group.precompute.arn
 }
 
+output "document_reaper_log_group_name" {
+  description = "Name of the document reaper CloudWatch log group."
+  value       = aws_cloudwatch_log_group.document_reaper.name
+}
+
+output "document_reaper_log_group_arn" {
+  description = "ARN of the document reaper log group."
+  value       = aws_cloudwatch_log_group.document_reaper.arn
+}
+
 output "marketing_grant_purge_log_group_name" {
   description = "Name of the marketing grant purge CloudWatch log group."
   value       = aws_cloudwatch_log_group.marketing_grant_purge.name

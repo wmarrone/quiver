@@ -1,4 +1,4 @@
-map_version: 11
+map_version: 12
 contact_scrub:
   - table: location
     column: email
@@ -6045,6 +6045,12 @@ entries:
     identifies: none
     notes: "Code, count, amount, flag, or non-identity stamp. D17."
   - table: document
+    column: confirmed_at
+    action: keep
+    semantic_role: operational_metadata
+    identifies: none
+    notes: "Row bookkeeping stamp. D5b."
+  - table: document
     column: content_type
     action: keep
     semantic_role: operational_metadata
@@ -6068,6 +6074,12 @@ entries:
     semantic_role: operational_metadata
     identifies: none
     notes: "Code, count, amount, flag, or non-identity stamp. D17."
+  - table: document
+    column: etag
+    action: keep
+    semantic_role: operational_metadata
+    identifies: none
+    notes: "S3 ETag of the confirmed object. D17."
   - table: document
     column: file_name
     action: scrub_fake
@@ -6131,6 +6143,12 @@ entries:
     notes: "Object storage key. May embed a slug. Identity unlink does not rewrite
       it. D23."
   - table: document
+    column: storage_version_id
+    action: keep
+    semantic_role: operational_metadata
+    identifies: none
+    notes: "S3 version id of the confirmed object. Not a person. D17."
+  - table: document
     column: title
     action: scrub_fake
     semantic_role: free_text
@@ -6150,6 +6168,19 @@ entries:
     identifies: staff_user
     notes: "Quiver foreign key in the closed set. D1."
     remap_format: surrogate_int
+  - table: document
+    column: uploaded_via_grant_id
+    action: structural_remap
+    semantic_role: quiver_surrogate
+    identifies: staff_user
+    notes: "Foreign key to assistant_oauth_grant, which is delete_rows. ON DELETE SET NULL. D1."
+    remap_format: surrogate_int
+  - table: document
+    column: version_swept_at
+    action: keep
+    semantic_role: operational_metadata
+    identifies: none
+    notes: "Row bookkeeping stamp. D5b."
   - table: equipment
     class: safe
     action: keep

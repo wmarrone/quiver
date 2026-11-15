@@ -65,6 +65,17 @@ import {
   rejectPreviewIwmsDeactivation,
 } from './previewIwmsDeactivationTool'
 import { IWMS_INPUT_REJECTED } from './iwmsReadTool'
+import {
+  CONFIRM_DOCUMENT_DESCRIPTION,
+  confirmDocumentInputSchema,
+  executeConfirmDocument,
+  rejectConfirmDocument,
+} from './confirmDocumentTool'
+import {
+  executeGetDocumentDownloadUrl,
+  GET_DOCUMENT_DOWNLOAD_URL_DESCRIPTION,
+  getDocumentDownloadUrlInputSchema,
+} from './getDocumentDownloadUrlTool'
 import { type McpTool } from './mcpToolContract'
 
 export {
@@ -171,6 +182,25 @@ const previewIwmsDeactivationTool: McpTool = {
   audit: 'self',
 }
 
+const confirmDocumentTool: McpTool = {
+  name: 'confirm_document',
+  description: CONFIRM_DOCUMENT_DESCRIPTION,
+  failureMessage: 'The confirm did not finish.',
+  inputSchema: confirmDocumentInputSchema,
+  invalidArguments: (error) => rejectConfirmDocument(error),
+  execute: executeConfirmDocument,
+  audit: 'self',
+  writes: true,
+}
+
+const getDocumentDownloadUrlTool: McpTool = {
+  name: 'get_document_download_url',
+  description: GET_DOCUMENT_DOWNLOAD_URL_DESCRIPTION,
+  failureMessage: 'The download link was not issued.',
+  inputSchema: getDocumentDownloadUrlInputSchema,
+  execute: executeGetDocumentDownloadUrl,
+}
+
 const deactivateIwmsRecordTool: McpTool = {
   name: 'deactivate_iwms_record',
   description: DEACTIVATE_IWMS_RECORD_DESCRIPTION,
@@ -192,6 +222,8 @@ export const MCP_TOOLS: readonly McpTool[] = [
   listIwmsRecordsTool,
   getIwmsRecordTool,
   createIwmsRecordTool,
+  confirmDocumentTool,
+  getDocumentDownloadUrlTool,
   updateIwmsRecordTool,
   previewIwmsDeactivationTool,
   deactivateIwmsRecordTool,

@@ -48,12 +48,18 @@ Revisit only if the API itself moves, or the non-HIPAA account gains a `us-east-
 | IAM                   | Task-role S3 actions scoped to the exact bucket ARN; IAM Roles only         |
 | Region                | `us-east-2` only                                                            |
 
-Presigned PUTs do **not** carry KMS headers; they rely on the bucket default encryption configuration. Deliberately no deny-if-not-SSE-KMS statement.
+Presigned POSTs do **not** carry KMS headers; they rely on the bucket default encryption configuration. Deliberately no deny-if-not-SSE-KMS statement. Browser CORS allows POST only. Downloads go through the API.
+
+The API task role can `GetObjectVersion` on document objects. A separate reaper role, trusted only by the ECS tasks service, can list and delete object versions. Its task uses the existing ECS execution role, which already injects the database secret. No KMS action is on the reaper role.
+
+The hourly reaper deactivates pending uploads older than 24 hours after deleting every version of that key, and deletes stray versions of a confirmed object other than the pinned version. Backfilled rows and new uploads use the same sweep. Pause it with the platform setting `platform.documents_reaper_enabled`. Each removal writes `DOCUMENT_REAPED` with the document id, a reason (`pending_expired` or `stray_version`), and how many versions were removed.
+
+App audit records when a download link is minted. It does not record the later S3 fetch until QVR-173 lands.
 
 ## API wiring
 
 - Env var: `DOCUMENTS_BUCKET_NAME` (injected by Terraform into the ECS task for test/prod; set in `.env` for local).
-- Task-role IAM: statements in [`docs/iam/api-task-role.policy.json`](./iam/api-task-role.policy.json) — `ListBucket` / `GetBucketLocation` on the bucket, `PutObject` / `GetObject` / `DeleteObject` on objects. Existing `kms:Decrypt` / `GenerateDataKey` on the central CMK covers SSE-KMS.
+- Task-role IAM: statements in [`docs/iam/api-task-role.policy.json`](./iam/api-task-role.policy.json) — `ListBucket` / `GetBucketLocation` on the bucket, `PutObject` / `GetObject` / `GetObjectVersion` / `DeleteObject` on objects. Existing `kms:Decrypt` / `GenerateDataKey` on the central CMK covers SSE-KMS. The reaper role is [`docs/iam/documents-reaper-role.policy.json`](./iam/documents-reaper-role.policy.json).
   - **Naming lockstep:** that policy hardcodes the bucket name as `quiver-<env>-documents-<account>`, which must match the module's `${name_prefix}-documents-${account_id}` in [`infra/modules/documents_bucket/main.tf`](../infra/modules/documents_bucket/main.tf). Change both in the same commit, or the API gets AccessDenied on presign/HeadObject.
 - Soft-delete in the app retains the S3 object; hard purge / lifecycle of deactivated docs is a later follow-up.
 

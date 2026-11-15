@@ -27,6 +27,8 @@ describe('MCP tool input schemas', () => {
       'list_iwms_records',
       'get_iwms_record',
       'create_iwms_record',
+      'confirm_document',
+      'get_document_download_url',
       'update_iwms_record',
       'preview_iwms_deactivation',
       'deactivate_iwms_record',
@@ -120,10 +122,10 @@ describe('MCP tool input schemas', () => {
     expect(update.allOf).toBeUndefined()
     expect(createProps.resource?.enum).toEqual([...CREATE_IWMS_RESOURCES])
     expect(updateProps.resource?.enum).toEqual([...UPDATE_IWMS_RESOURCES])
-    expect(CREATE_IWMS_RESOURCES).toHaveLength(8)
+    expect(CREATE_IWMS_RESOURCES).toHaveLength(9)
     expect(UPDATE_IWMS_RESOURCES).toHaveLength(11)
     expect(UPDATE_IWMS_RESOURCES).toContain('document')
-    expect(CREATE_IWMS_RESOURCES).not.toContain('document')
+    expect(CREATE_IWMS_RESOURCES).toContain('document')
     expect(createProps.practiceSlug).toBeUndefined()
     expect(updateProps.practiceSlug).toBeUndefined()
     expect(create.required).toEqual(['resource', 'data'])

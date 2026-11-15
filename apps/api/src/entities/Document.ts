@@ -61,6 +61,22 @@ export class Document {
   @Column({ type: 'int', nullable: true, name: 'uploaded_by_user_id' })
   uploadedByUserId!: number | null
 
+  /** Assistant grant that requested the upload. Null for a web session. */
+  @Column({ type: 'int', nullable: true, name: 'uploaded_via_grant_id' })
+  uploadedViaGrantId!: number | null
+
+  @Column({ type: 'varchar', length: 1024, nullable: true, name: 'storage_version_id' })
+  storageVersionId!: string | null
+
+  @Column({ type: 'varchar', length: 255, nullable: true })
+  etag!: string | null
+
+  @Column({ type: 'datetime', precision: 3, nullable: true, name: 'confirmed_at' })
+  confirmedAt!: Date | null
+
+  @Column({ type: 'datetime', precision: 3, nullable: true, name: 'version_swept_at' })
+  versionSweptAt!: Date | null
+
   @Column({ type: 'text', nullable: true })
   notes!: string | null
 

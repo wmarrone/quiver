@@ -154,6 +154,12 @@ function readEnvOverride(key: PlatformSettingKey): ScalarValue | BullseyeDefault
       return readNonNegativeLimitEnv('PLATFORM_ASSISTANT_MCP_USER_PER_MINUTE')
     case 'platform.assistant_mcp_ip_per_minute':
       return readNonNegativeLimitEnv('PLATFORM_ASSISTANT_MCP_IP_PER_MINUTE')
+    case 'platform.documents_reaper_enabled': {
+      const raw = process.env.DOCUMENTS_REAPER_ENABLED?.trim().toLowerCase()
+      if (raw === 'true') return true
+      if (raw === 'false') return false
+      return undefined
+    }
     default: {
       const _exhaustive: never = key
       return _exhaustive
@@ -200,6 +206,7 @@ function payloadToFlat(
     'platform.assistant_mcp_deactivate_per_hour': payload.platform.assistantMcpDeactivatePerHour,
     'platform.assistant_mcp_user_per_minute': payload.platform.assistantMcpUserPerMinute,
     'platform.assistant_mcp_ip_per_minute': payload.platform.assistantMcpIpPerMinute,
+    'platform.documents_reaper_enabled': payload.platform.documentsReaperEnabled,
   }
 }
 
@@ -250,6 +257,7 @@ function flatToPayload(
       assistantMcpDeactivatePerHour: Number(values['platform.assistant_mcp_deactivate_per_hour']),
       assistantMcpUserPerMinute: Number(values['platform.assistant_mcp_user_per_minute']),
       assistantMcpIpPerMinute: Number(values['platform.assistant_mcp_ip_per_minute']),
+      documentsReaperEnabled: values['platform.documents_reaper_enabled'] === true,
     },
   }
 }
@@ -292,6 +300,18 @@ export class PlatformSettingsService {
    * Write kill switch. Env wins, then a direct row read. The 60s cache is not
    * used, so turning it off applies on the next call. A thrown read is off.
    */
+  async getDocumentsReaperEnabled(): Promise<boolean> {
+    try {
+      const row = await this.dataSource.getRepository(PlatformSetting).findOne({
+        where: { settingKey: 'platform.documents_reaper_enabled' },
+      })
+      if (row != null && typeof row.valueJson === 'boolean') return row.valueJson
+      return true
+    } catch {
+      return true
+    }
+  }
+
   async getAssistantMcpWrite(): Promise<boolean> {
     try {
       const env = readPlatformAssistantMcpWriteOverride()
