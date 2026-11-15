@@ -6,6 +6,20 @@
       "recomputed_revision",
       "updated_at"
     ],
+    "consent_document": [
+      "consent_type",
+      "created_at",
+      "document_key",
+      "draft_body",
+      "draft_summary",
+      "draft_title",
+      "draft_updated_by_user_id",
+      "id",
+      "org_id",
+      "org_scope_id",
+      "slug",
+      "updated_at"
+    ],
     "equipment": [
       "assigned_to_user_id",
       "calibration_date",

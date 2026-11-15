@@ -25,6 +25,8 @@ export type QuestionnaireRunnerProps = {
   submitting?: boolean
   errors?: Record<string, string>
   readOnly?: boolean
+  consentPresentations?: Record<string, { title: string; summary: string; body: string }>
+  consentCopyText?: string
 }
 
 export type QuestionFieldProps = {
@@ -40,4 +42,5 @@ export type QuestionFieldProps = {
   prefix?: string
   scaleDefinitions?: QuestionnaireSchema['scaleDefinitions']
   onApplyAnswers?: (patch: Record<string, unknown>) => void
+  presentation?: { title: string; summary: string; body: string }
 }

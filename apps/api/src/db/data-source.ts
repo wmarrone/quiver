@@ -14,6 +14,12 @@ import {
   WorkflowAssignmentItem,
   WorkflowResponse,
   WorkflowAccessGrant,
+  ConsentDocument,
+  ConsentApproval,
+  ConsentDocumentVersion,
+  ConsentServed,
+  ConsentDecision,
+  ConsentWithdrawal,
   CdrAppointmentType,
   CdrEhrUser,
   CdrManagedCarePlan,
@@ -223,6 +229,7 @@ import { AssistantGrantScopeLevel1745645100130 } from '../migrations/17456451001
 import { AssistantWriteIdempotency1745645100131 } from '../migrations/1745645100131-AssistantWriteIdempotency'
 import { AssistantDeactivateToken1745645100132 } from '../migrations/1745645100132-AssistantDeactivateToken'
 import { SoftDeleteEdgesOfDeactivatedOrgs1745645100133 } from '../migrations/1745645100133-SoftDeleteEdgesOfDeactivatedOrgs'
+import { ConsentDocuments1745645100134 } from '../migrations/1745645100134-ConsentDocuments'
 import { CdrVisitOrgScheduledActive1745645100025 } from '../migrations/1745645100025-CdrVisitOrgScheduledActive'
 import { RptProviderHours1745645100026 } from '../migrations/1745645100026-RptProviderHours'
 import { LocationOpenedOn1745645100027 } from '../migrations/1745645100027-LocationOpenedOn'
@@ -294,6 +301,12 @@ export const AppDataSource = new DataSource({
     WorkflowAssignmentItem,
     WorkflowResponse,
     WorkflowAccessGrant,
+    ConsentDocument,
+    ConsentApproval,
+    ConsentDocumentVersion,
+    ConsentServed,
+    ConsentDecision,
+    ConsentWithdrawal,
     User,
     UserLocation,
     UserOperatingUnitGrant,
@@ -531,6 +544,7 @@ export const AppDataSource = new DataSource({
     AssistantWriteIdempotency1745645100131,
     AssistantDeactivateToken1745645100132,
     SoftDeleteEdgesOfDeactivatedOrgs1745645100133,
+    ConsentDocuments1745645100134,
   ],
   subscribers: [],
   migrationsTableName: 'typeorm_migrations',

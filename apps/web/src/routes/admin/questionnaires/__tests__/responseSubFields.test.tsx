@@ -51,6 +51,16 @@ const response = {
   scoringProvenance: [],
 }
 
+vi.mock('@/providers/ApiClientProvider', () => ({
+  useApiClient: () => ({
+    consentDocuments: { copy: vi.fn(), withdraw: vi.fn() },
+  }),
+}))
+
+vi.mock('@/hooks/useFeatureAccess', () => ({
+  useFeatureAccessQuery: () => ({ data: { features: [] as string[] } }),
+}))
+
 vi.mock('@/hooks/useQuestionnaires', () => ({
   useQuestionnaireResponse: () => ({ data: response, isLoading: false, error: null }),
   useQuestionnaireDetail: () => ({ data: { title: 'Intake', schema } }),

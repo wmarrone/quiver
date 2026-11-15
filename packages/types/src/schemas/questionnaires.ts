@@ -10,6 +10,7 @@ import {
   addressablePathsFor,
   booleanQuestionSchema,
   compositeQuestionSchema,
+  consentQuestionSchema,
   dateQuestionSchema,
   definitionIssuesFor,
   formatRegisteredAnswer,
@@ -19,6 +20,7 @@ import {
   numericQuestionSchema,
   optionCodesAtPath,
   priorPathsFor,
+  scoringIssueFor,
   rowGridQuestionSchema,
   scaleGridQuestionSchema,
   scaleQuestionSchema,
@@ -50,6 +52,7 @@ export {
   compositeQuestionSchema,
   scaleGridQuestionSchema,
   rowGridQuestionSchema,
+  consentQuestionSchema,
 }
 export { scaleDefinitionSchema } from './questionnaires/itemTypes/scale.js'
 export type { ScaleDefinition } from './questionnaires/itemTypes/scale.js'
@@ -67,6 +70,7 @@ export const QUESTION_TYPES = [
   'composite',
   'scale_grid',
   'row_grid',
+  'consent',
 ] as const
 export type QuestionType = (typeof QUESTION_TYPES)[number]
 
@@ -90,6 +94,7 @@ const definitionSchemas = [
   compositeQuestionSchema,
   scaleGridQuestionSchema,
   rowGridQuestionSchema,
+  consentQuestionSchema,
 ] as const
 
 type DefinitionTypeAt<I extends keyof typeof definitionSchemas & number> = z.infer<
@@ -106,6 +111,7 @@ type _DefinitionOrder = [
   DefinitionTypeAt<7>,
   DefinitionTypeAt<8>,
   DefinitionTypeAt<9>,
+  DefinitionTypeAt<10>,
 ] extends typeof QUESTION_TYPES
   ? true
   : never
@@ -331,6 +337,15 @@ export const questionnaireSchema = z
             })
             continue
           }
+          const scoringIssue = scoringIssueFor(q)
+          if (scoringIssue != null) {
+            ctx.addIssue({
+              code: 'custom',
+              message: scoringIssue,
+              path: ['scoring'],
+            })
+            continue
+          }
           const codes = optionCodesAtPath(q, term.path)
           if (codes != null) {
             if (term.optionWeights == null) {
@@ -431,6 +446,7 @@ export { visibleAnswersInOrder } from './questionnaires/visibleAnswers.js'
 export { validateCompositeFields, rebaseShowIfPath } from './questionnaires/itemTypes/composite.js'
 export { rowGridComposite } from './questionnaires/itemTypes/rowGrid.js'
 export { addressablePathsFor } from './questionnaires/itemTypes/registry.js'
+export { isConsentQuestion } from './questionnaires/itemTypes/consent.js'
 export { questionnaireCsvCell } from './questionnaires/plainText.js'
 
 /** Staff display string for a question that is present on the schema. */

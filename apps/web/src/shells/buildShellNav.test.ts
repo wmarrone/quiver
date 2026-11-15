@@ -301,7 +301,10 @@ describe('buildShellNav', () => {
     expect(financial?.items.every((i) => i.items == null)).toBe(true)
 
     const clinical = categoryGroup(groups, 'Clinical')
-    expect(clinical?.items.map((i) => i.title)).toEqual(['Bullseye Simulator', 'Questionnaires'])
+    expect(clinical?.items.map((i) => i.title)).toEqual(['Bullseye Simulator', 'Workflows'])
+    expect(
+      clinical?.items.find((item) => item.title === 'Workflows')?.items?.map((item) => item.title),
+    ).toEqual(['Questionnaires', 'Consent documents'])
   })
 
   it('omits standalone Plans when org-detail already has VCP Plans', () => {
@@ -333,8 +336,11 @@ describe('buildShellNav', () => {
       ]),
     })
     const clinical = categoryGroup(groups, 'Clinical')
-    expect(clinical?.items.map((i) => i.title)).toEqual(['Bullseye Simulator', 'Questionnaires'])
+    expect(clinical?.items.map((i) => i.title)).toEqual(['Bullseye Simulator', 'Workflows'])
     expect(clinical?.items.find((i) => i.title === 'Bullseye Simulator')?.items).toBeUndefined()
+    expect(
+      clinical?.items.find((i) => i.title === 'Workflows')?.items?.map((item) => item.title),
+    ).toEqual(['Questionnaires', 'Consent documents'])
     const t = flattenNavTitles(groups)
     expect(t).not.toContain('Bullseye Viewer')
     expect(t).not.toContain('Clinical Data Review')

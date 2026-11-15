@@ -36,9 +36,12 @@ function normalizeRecipientPhone(raw: string | null | undefined): string | null 
 import { WorkflowAccessGrant } from '../../entities/WorkflowAccessGrant'
 import { WorkflowAssignment } from '../../entities/WorkflowAssignment'
 import { WorkflowAssignmentItem } from '../../entities/WorkflowAssignmentItem'
+import { WorkflowResponse } from '../../entities/WorkflowResponse'
 import { WorkflowDefinition } from '../../entities/WorkflowDefinition'
 import { CdrPatient } from '../../entities/CdrPatient'
 import { verificationPolicyNeedsKnowledge } from '../guest/guestVerificationService'
+import { consentQuestions } from '../consent/consentDocumentService.js'
+import { isFeatureEnabledForOrg } from '../featureAccess/isFeatureEnabledForOrg.js'
 import {
   defaultAssignmentExpiresAt,
   loadAssignmentItemsWithDefinitions,
@@ -298,6 +301,14 @@ export async function addAssignmentItem(
   if (def == null) {
     throw new Error(`Workflow definition not found: ${input.definitionSlug} v${version}`)
   }
+  if (consentQuestions(def.schema).length > 0) {
+    const enabled = await isFeatureEnabledForOrg(
+      dataSource,
+      assignment.ownerOrgId,
+      'intake.consent',
+    )
+    if (!enabled) throw new Error('Intake consent is not enabled for this organization')
+  }
   if (input.prerequisiteItemId != null) {
     const prereq = await dataSource.getRepository(WorkflowAssignmentItem).findOne({
       where: { id: input.prerequisiteItemId, workflowAssignmentId: assignment.id },
@@ -338,6 +349,12 @@ export async function removeAssignmentItem(
   })
   if (item == null) {
     throw new Error('Item not found')
+  }
+  const submitted = await dataSource.getRepository(WorkflowResponse).findOne({
+    where: { workflowAssignmentItemId: item.id, status: 'submitted' },
+  })
+  if (submitted != null) {
+    throw new Error('Cannot remove an item that has a submitted response')
   }
   const dependents = await itemRepo.find({
     where: { workflowAssignmentId: assignment.id, prerequisiteItemId: itemId },

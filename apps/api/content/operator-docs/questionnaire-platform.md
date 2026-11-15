@@ -61,18 +61,19 @@ Definitions and responses reuse INFRA-40 **workflow** tables — FEAT-26 replace
 
 Launch types (FR-2):
 
-| Type            | Answer shape         | Key constraints                                                    |
-| --------------- | -------------------- | ------------------------------------------------------------------ |
-| `single_select` | string (option code) | `options[]` with stable `code`                                     |
-| `multi_select`  | string[]             | min/max selections                                                 |
-| `free_text`     | string               | optional `maxLength`, `multiline`                                  |
-| `numeric`       | number               | min, max, step, `integerOnly`                                      |
-| `scale`         | integer              | min, max, step, optional endpoint labels or one label per point    |
-| `date`          | `YYYY-MM-DD`         | optional minDate, maxDate                                          |
-| `boolean`       | boolean              | customizable true/false labels                                     |
-| `composite`     | flat `qid.sub` keys  | two to twenty sub-fields; a sub-field cannot itself be a composite |
-| `scale_grid`    | integer at `qid.row` | 1–40 rows, each named to a `scaleDefinitions` entry                |
-| `row_grid`      | `qid.row.col`        | 1–40 rows and 1–8 shared scalar columns                            |
+| Type            | Answer shape         | Key constraints                                                                         |
+| --------------- | -------------------- | --------------------------------------------------------------------------------------- |
+| `single_select` | string (option code) | `options[]` with stable `code`                                                          |
+| `multi_select`  | string[]             | min/max selections                                                                      |
+| `free_text`     | string               | optional `maxLength`, `multiline`                                                       |
+| `numeric`       | number               | min, max, step, `integerOnly`                                                           |
+| `scale`         | integer              | min, max, step, optional endpoint labels or one label per point                         |
+| `date`          | `YYYY-MM-DD`         | optional minDate, maxDate                                                               |
+| `boolean`       | boolean              | customizable true/false labels                                                          |
+| `composite`     | flat `qid.sub` keys  | two to twenty sub-fields; a sub-field cannot itself be a composite                      |
+| `scale_grid`    | integer at `qid.row` | 1–40 rows, each named to a `scaleDefinitions` entry                                     |
+| `row_grid`      | `qid.row.col`        | 1–40 rows and 1–8 shared scalar columns                                                 |
+| `consent`       | `agree` or `decline` | Points at a consent document key. The served version is pinned when the response opens. |
 
 A composite groups typed sub-fields under one prompt. Each sub-field id is one segment of at most 64 characters, and the stored answer key is `qid.sub`. There is no value at `qid`. A single-select or multi-select option may set `allowOther`. At most one option on a select does. The select answer stays the author's option code, and the specify text is stored at `qid.other`. Inside a composite, a select sub-field cannot set `allowOther`. The same "please specify" behavior is a free-text sibling shown when that select sub-field equals the author's other code.
 
@@ -231,6 +232,7 @@ Custom screens may replace or wrap the runner while using the same schema and AP
 - **Audit actions:** definition lifecycle, test response save/delete, response scored — see `workflowAuditActions.ts` (`QUESTIONNAIRE_*` actions).
 - **Immutability + version pinning** provide traceability for HITRUST evidence.
 - **Attribution/licensing** for standardized instruments is declared in `schema.attribution` and displayed to respondents via the shared footer component; licensing clearance remains a pre-publish compliance gate.
+- A `consent` item stores the decision against the published version that was shown. The version row keeps the normalized text, the document key, and the consent type. Acknowledgment types (`npp_receipt`, `marketing`, `photo_video`, `informational`) can be a checkbox. Signature types cannot be placed on a form until the signature field exists. The respondent downloads a plain-text copy in the session. The copy is never emailed. The database account `quiver_consent_purge` must never exist in a deployed environment. Creating it is a security event. The release migration task refuses to run when that account or an anonymous MySQL account is present.
 
 ---
 

@@ -36,6 +36,10 @@ export const AUDIT_RESOURCE_DOMAINS: Readonly<Record<string, string>> = {
   cdr_payment: 'cdr_payment',
   cdr_scheduled_harvest: 'cdr_scheduled_harvest',
   cdr_visit: 'cdr_visit',
+  consent_decision: 'consent_decision',
+  consent_document: 'consent_document',
+  consent_document_version: 'consent_document_version',
+  consent_withdrawal: 'consent_withdrawal',
   contact: 'contact',
   document: 'document',
   equipment: 'equipment',
@@ -65,4 +69,5 @@ export const AUDIT_RESOURCE_DOMAINS: Readonly<Record<string, string>> = {
   user: 'user',
   vendor: 'vendor',
   vendor_contract: 'vendor_contract',
+  workflow_response: 'workflow_response',
 }

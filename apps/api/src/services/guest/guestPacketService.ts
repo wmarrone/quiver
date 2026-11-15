@@ -1,4 +1,4 @@
-import type { DataSource } from 'typeorm'
+import type { DataSource, EntityManager } from 'typeorm'
 import type { GuestPrincipal } from '../../types/guestPrincipal'
 import { WorkflowAssignment } from '../../entities/WorkflowAssignment'
 import { WorkflowAssignmentItem } from '../../entities/WorkflowAssignmentItem'
@@ -6,6 +6,10 @@ import { WorkflowResponse } from '../../entities/WorkflowResponse'
 import { isGuestVerified } from './guestSession'
 import { loadAssignmentItemsWithDefinitions } from './workflowGrantService'
 import { computeScores, validateResponseForSubmit } from '../questionnaires'
+import {
+  writeConsentDecisions,
+  type VerifiedConsentVersion,
+} from '../consent/consentResponseService'
 
 export async function buildPacketResponse(
   dataSource: DataSource,
@@ -44,7 +48,7 @@ export async function buildPacketResponse(
 }
 
 export async function loadGuestItemDetail(
-  dataSource: DataSource,
+  dataSource: DataSource | EntityManager,
   itemId: number,
   principal: GuestPrincipal,
 ) {
@@ -69,8 +73,8 @@ export async function loadGuestItemDetail(
   }
 }
 
-async function ensureItemResponse(
-  dataSource: DataSource,
+export async function ensureGuestItemResponse(
+  dataSource: DataSource | EntityManager,
   item: WorkflowAssignmentItem,
   isTest = false,
 ): Promise<WorkflowResponse> {
@@ -113,7 +117,11 @@ export async function saveItemDraft(
   if (detail.gated) return { ok: false as const, reason: 'verification_required' as const }
   const assignmentRepo = dataSource.getRepository(WorkflowAssignment)
   const assignment = await assignmentRepo.findOne({ where: { id: principal.assignmentId } })
-  const response = await ensureItemResponse(dataSource, detail.item, assignment?.isTest ?? false)
+  const response = await ensureGuestItemResponse(
+    dataSource,
+    detail.item,
+    assignment?.isTest ?? false,
+  )
   if (response.status === 'submitted') {
     return { ok: false as const, reason: 'already_submitted' as const }
   }
@@ -127,7 +135,7 @@ export async function saveItemDraft(
 }
 
 export async function submitItem(
-  dataSource: DataSource,
+  dataSource: DataSource | EntityManager,
   itemId: number,
   principal: GuestPrincipal,
   answers?: Record<string, unknown>,
@@ -152,7 +160,11 @@ export async function submitItem(
     where: { id: principal.assignmentId },
   })
 
-  const response = await ensureItemResponse(dataSource, detail.item, assignment?.isTest ?? false)
+  const response = await ensureGuestItemResponse(
+    dataSource,
+    detail.item,
+    assignment?.isTest ?? false,
+  )
   if (response.status === 'submitted') {
     return { ok: false as const, reason: 'already_submitted' as const }
   }
@@ -192,4 +204,33 @@ export async function submitItem(
   detail.item.completedAt = now
   await dataSource.getRepository(WorkflowAssignmentItem).save(detail.item)
   return { ok: true as const, item: detail.item, response, scores }
+}
+
+/** Submit the item and its consent decisions in one transaction. */
+export async function submitGuestItem(
+  dataSource: DataSource,
+  itemId: number,
+  principal: GuestPrincipal,
+  answers: Record<string, unknown> | undefined,
+  consent: {
+    schema: unknown
+    verified: readonly VerifiedConsentVersion[]
+    ip: string | null
+    userAgent: string | null
+  } | null,
+) {
+  return dataSource.transaction(async (manager) => {
+    const submitted = await submitItem(manager, itemId, principal, answers)
+    if (submitted.ok && consent != null) {
+      await writeConsentDecisions(manager, {
+        schema: consent.schema,
+        responseId: submitted.response.id,
+        answers: submitted.response.answers,
+        verified: consent.verified,
+        ip: consent.ip,
+        userAgent: consent.userAgent,
+      })
+    }
+    return submitted
+  })
 }

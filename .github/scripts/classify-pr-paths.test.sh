@@ -288,7 +288,7 @@ EOF
   done
 
   local uses_bad
-  uses_bad=$(jq -r '[.. | objects | .uses // empty] | map(select(. != "actions/checkout@v5" and . != "pnpm/action-setup@v5" and . != "actions/setup-node@v5" and . != "actions/upload-artifact@v4" and . != "hashicorp/setup-terraform@v4")) | length' "$work/wf.json")
+  uses_bad=$(jq -r '[.. | objects | .uses // empty] | map(select(. != "actions/checkout@v5" and . != "actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09" and . != "pnpm/action-setup@v5" and . != "actions/setup-node@v5" and . != "actions/upload-artifact@v4" and . != "hashicorp/setup-terraform@v4")) | length' "$work/wf.json")
   ok_eq W91 action-pins "$uses_bad" 0
 
   local needle

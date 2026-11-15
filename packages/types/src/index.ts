@@ -1710,7 +1710,19 @@ export {
   type ScoringProvenance,
   type QuestionnaireAnswers,
   type AnswerValidationResult,
+  isConsentQuestion,
 } from './schemas/questionnaires.js'
+export {
+  canonicalConsentText,
+  normalizeConsentPart,
+  CONSENT_ACKNOWLEDGMENT_TYPES,
+  CONSENT_SIGNATURE_TYPES,
+  CONSENT_TYPES,
+  isConsentAcknowledgmentType,
+  type ConsentAcknowledgmentType,
+  type ConsentSignatureType,
+  type ConsentType,
+} from './schemas/consentText.js'
 export {
   TEST_ALL_TYPES_QUESTIONNAIRE,
   TEST_ALL_TYPES_QUESTIONNAIRE_TITLE,
