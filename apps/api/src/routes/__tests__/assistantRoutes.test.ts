@@ -636,6 +636,8 @@ describe('POST /mcp audit', () => {
       'list_iwms_records',
       'get_iwms_record',
       'preview_iwms_deactivation',
+      'get_kpi_scope_tree',
+      'get_kpi_history',
     ])
     const practiceTool = listed.body.result.tools.find(
       (tool: { name: string }) => tool.name === 'get_practice',
@@ -973,4 +975,54 @@ describe('POST /mcp audit', () => {
     expect(list.body.result.isError).toBe(true)
     expect(list.body.result.structuredContent.error).toBe('list_practices only accepts orgSlug')
   })
+
+  it('refuses the 301st KPI history call before composition', async () => {
+    let composed = 0
+    const app = express()
+    app.use(express.json())
+    app.use((req: Request, _res: Response, next: NextFunction) => {
+      req.audit = { log: async () => undefined } as never
+      next()
+    })
+    app.use(
+      '/mcp',
+      createAssistantMcpRouter({
+        flagOn: async () => true,
+        bearer: { authenticate: acceptBearer } as never,
+        limiter: new MemoryAssistantLimiter(),
+        handle: (req, res) => {
+          composed += 1
+          ;(req as { principal?: { effectiveOrgId: number; effectiveOrgSlug: string } }).principal =
+            { effectiveOrgId: 4, effectiveOrgSlug: 'home' }
+          res.statusCode = 200
+          res.end(JSON.stringify({ months: [], scope: { values: {}, yoy: {} } }))
+        },
+      }),
+    )
+    for (let call = 1; call <= 300; call += 1) {
+      const res = await request(app)
+        .post('/mcp')
+        .set('Authorization', 'Bearer good')
+        .send({
+          jsonrpc: '2.0',
+          id: call,
+          method: 'tools/call',
+          params: { name: 'get_kpi_history', arguments: {} },
+        })
+      expect(res.status).toBe(200)
+      expect(res.body.error).toBeUndefined()
+    }
+    const blocked = await request(app)
+      .post('/mcp')
+      .set('Authorization', 'Bearer good')
+      .send({
+        jsonrpc: '2.0',
+        id: 301,
+        method: 'tools/call',
+        params: { name: 'get_kpi_history', arguments: {} },
+      })
+    expect(blocked.status).toBe(200)
+    expect(blocked.body.error.code).toBe(-32000)
+    expect(composed).toBe(300)
+  }, 60_000)
 })

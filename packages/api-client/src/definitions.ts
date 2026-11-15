@@ -1,4 +1,4 @@
-import type { DefinitionsListResponse } from '@quiver/types'
+import { definitionsListResponseSchema, type DefinitionsListResponse } from '@quiver/types'
 import type { ApiRequester } from './client.js'
 
 export type DefinitionsApi = {
@@ -7,8 +7,9 @@ export type DefinitionsApi = {
 
 export function createDefinitionsApi(client: ApiRequester): DefinitionsApi {
   return {
-    list() {
-      return client.request<DefinitionsListResponse>('GET', '/api/definitions', {})
+    async list() {
+      const body = await client.request<unknown>('GET', '/api/definitions', {})
+      return definitionsListResponseSchema.parse(body)
     },
   }
 }

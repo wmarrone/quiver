@@ -48,7 +48,9 @@ import { createBullseyeRouter } from './routes/bullseye'
 import { createArrowSpeechIndexRouter } from './routes/arrowSpeechIndex'
 import { createRptRouter } from './routes/rpt'
 import { createOperatorBackgroundWorkRouter } from './routes/operatorBackgroundWork'
+import { serializedToolResultLength } from './mcp/mcpToolResult'
 import { createVcpRouter } from './routes/vcp'
+import { kpiHistoryLegend } from './services/kpiHistory/kpiHistoryLegend'
 import { createFinancialDashboardRouter } from './routes/financialDashboard'
 import { createArchimedesRouter } from './routes/archimedes'
 import { createDefinitionsRouter } from './routes/definitions'
@@ -409,7 +411,14 @@ export async function createApp(
   app.use('/api/cdr', createCdrRouter({ dataSource, encryptedFields, platformSettings }))
   app.use('/api/bullseye', createBullseyeRouter(dataSource, platformSettings))
   app.use('/api/arrow-speech-index', createArrowSpeechIndexRouter(dataSource))
-  app.use('/api/vcp', createVcpRouter(dataSource))
+  app.use(
+    '/api/vcp',
+    createVcpRouter(dataSource, {
+      sessionSecret,
+      measureKpiHistory: (body) =>
+        serializedToolResultLength({ ...body, kpis: kpiHistoryLegend(body) }),
+    }),
+  )
   app.use('/api/financial', createFinancialDashboardRouter(dataSource, platformSettings))
   app.use('/api/archimedes', createArchimedesRouter(dataSource))
   app.use('/api/definitions', createDefinitionsRouter(dataSource))

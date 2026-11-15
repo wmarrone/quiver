@@ -1,6 +1,6 @@
 export { DEFINITIONS, definitionById, type DefinitionId } from './catalog.js'
 export { FINANCIAL_KPI_ENTRY_IDS, LEVER_ENTRY_IDS } from './kpisCatalog.js'
-export { leverPlainLanguage } from './helpText.js'
+export { FINANCIAL_KPI_HELP, kpiHelp, leverPlainLanguage } from './helpText.js'
 export {
   DEFINITION_EFFECTIVE_DATE,
   DEFINITION_ENTRY_KEYS,

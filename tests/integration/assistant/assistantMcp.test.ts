@@ -1629,6 +1629,8 @@ describeDb('integration: assistant MCP over createApp', () => {
         'list_iwms_records',
         'get_iwms_record',
         'preview_iwms_deactivation',
+        'get_kpi_scope_tree',
+        'get_kpi_history',
       ])
       const practice = tools.find((tool) => tool.name === 'get_practice')
       expect(practice?.inputSchema.properties?.practiceSlug).toEqual(expect.any(Object))

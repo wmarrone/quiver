@@ -42,8 +42,9 @@ These list and get paths accept an assistant token only on a composed MCP reques
 - `GET /api/documents` and `GET /api/documents/:slug`
 - `GET /api/locations/:slug`
 - `GET /api/operating-units/:slug`
+- `GET /api/vcp/kpi-history` and `GET /api/vcp/kpi-history/tree`
 
-`GET /api/documents/:slug/content` stays off that list. The slug match is two segments, the resource segment is exact lowercase, and the slug is 1–24 alphanumeric characters. A trailing slash, an extra segment, an encoded slash, or a mixed-case resource prefix does not match. A Bearer header never falls through to the session cookie. An `Origin` that is not on the redirect allowlist is 403. A batch is at most 10 messages.
+`GET /api/documents/:slug/content` stays off that list. The slug match is two segments, the resource segment is exact lowercase, and the slug is 1–24 alphanumeric characters. A trailing slash, an extra segment, an encoded slash, or a mixed-case resource prefix does not match. A Bearer header never falls through to the session cookie. An `Origin` that is not on the redirect allowlist is 403. A batch is at most 10 messages. `GET /api/vcp/kpi-history` and `GET /api/vcp/kpi-history/tree` are on the composed list only. A direct Bearer call, a trailing slash, a different case, or POST on either route is 401 before the token is read and writes no audit row.
 
 The per-IP limit on `POST /mcp` runs inside Bearer, before the token is parsed. Setting that limit to 0 removes the only throttle on `/mcp` before sign-in. After the token is verified, an `X-Org-Context` header on `POST /mcp` is rejected with HTTP 400 and JSON-RPC `-32600`. That includes an empty or repeated header. The connector passes an acting organization with `orgSlug` on a tool, or a practice with `practiceSlug` on `get_practice`. Agents never send `X-Org-Context`. A rejected header costs the per-IP slot and does not cost a per-user slot.
 
@@ -91,6 +92,8 @@ Expiry cleanup of abandoned authorization transactions also revokes Cognito outs
 Success actions are `assistant.connect`, `assistant.disconnect`, `assistant.scope_change`, `assistant.mcp`, and `assistant.api`. `assistant.mcp` is also written for a finished tool error, with `details.result` set to `error`, and for a cross-org denial, with `details.result` set to `denied`. Denials of a verified token use `LOGIN_FAILURE` with `details.via` set to `assistant_bearer`. `actingAsUserId` is null. Audit details name the grant slug and the reason. They do not contain tokens, PHI, or claim dumps. `bad_token` writes at most one denial audit row per IP per minute.
 
 `principal.authn` is server-only. `GET /auth/session` does not include it.
+
+A successful `get_kpi_history` writes one `assistant.mcp` row. The details add `kpiScopeKind`, `kpiNodeCount`, and `kpiMonths`. A pooled selection records `kpiScopeKind` as `pooled` and `kpiNodeCount` as the number of ids left after an ancestor replaces its descendants. The row does not store node ids, the cursor, KPI ids, or values. The composed read does not write `assistant.api`. A missing feature writes one `assistant.mcp` error row. A caller with no non-clinical scope also writes `AUTHZ_FORBIDDEN` on that composed check. Each tools/call, including each history page, uses one call slot. The composed GETs do not use the per-IP read bucket.
 
 ## Writes
 

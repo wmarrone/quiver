@@ -7,7 +7,8 @@ export const GET_DEFINITION_DESCRIPTION =
 
 export const GET_DEFINITION_UNREADABLE = 'The definition could not be read.'
 
-export const GET_DEFINITION_REJECTED = 'get_definition accepts only id, in prefix.name form'
+export const GET_DEFINITION_REJECTED =
+  'get_definition accepts only id, in prefix.name form, and orgSlug'
 
 /**
  * Wraps `GET /api/definitions` and never sends `X-Org-Context`.

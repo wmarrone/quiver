@@ -4,19 +4,19 @@ overview: Plan for exposing the existing KPI history read and the definition reg
 todos:
   - id: schemas
     content: Extend the one kpiHistory query and response, and add strict definition list schemas in @quiver/types
-    status: pending
+    status: completed
   - id: direction-help
     content: Add direction on KPI_HISTORY_GROUPS, move the three help bodies into the registry, and color the page from direction
-    status: pending
+    status: completed
   - id: paging-cursor
-    content: Page assistant and explicit pageSize calls from readKpiHistory, with an HMAC cursor and both caps
-    status: pending
+    content: Page assistant and explicit pageSize calls from readKpiHistory, with an HMAC cursor and the cell, character, and scope caps
+    status: completed
   - id: mcp-tools
     content: Add get_kpi_scope_tree and get_kpi_history, extend the two definition tools, and keep KPI routes composed-only
-    status: pending
+    status: completed
   - id: docs-tests
-    content: Docs via pnpm updocs, AC1–AC22 at the real route and MCP entry points, 90% on the new and changed files
-    status: pending
+    content: Docs via pnpm updocs, AC1–AC24 at the real route and MCP entry points, 90% on the new and changed files
+    status: completed
 isProject: false
 ---
 

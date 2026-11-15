@@ -218,6 +218,31 @@ describe('AssistantBearerAuthenticator', () => {
     expect(audits).toEqual([])
   })
 
+  it('rejects a direct KPI history token and accepts the same path when it is composed', async () => {
+    audits.length = 0
+    const direct = await run(mockReq({ baseUrl: '/api/vcp', path: '/kpi-history' }))
+    expect(direct.res.statusCode).toBe(401)
+    expect(direct.nexted).toBe(false)
+    const slash = await run(mockReq({ baseUrl: '/api/vcp', path: '/kpi-history/' }))
+    expect(slash.res.statusCode).toBe(401)
+    const oddCase = await run(mockReq({ baseUrl: '/api/vcp', path: '/KPI-history' }))
+    expect(oddCase.res.statusCode).toBe(401)
+    const posted = await run(mockReq({ method: 'POST', baseUrl: '/api/vcp', path: '/kpi-history' }))
+    expect(posted.res.statusCode).toBe(401)
+    const tree = await run(mockReq({ baseUrl: '/api/vcp', path: '/kpi-history/tree' }))
+    expect(tree.res.statusCode).toBe(401)
+    expect(audits).toEqual([])
+    const composed = createComposedRequest({
+      url: '/api/vcp/kpi-history',
+      authorization: 'Bearer good',
+      remoteAddress: '203.0.113.50',
+    })
+    composed.req.method = 'GET'
+    Object.assign(composed.req, { baseUrl: '/api/vcp', path: '/kpi-history' })
+    const inner = await run(composed.req, 'read')
+    expect(inner.nexted).toBe(true)
+  })
+
   it('allowlists GET /api/definitions and rejects a slash, a different case, and HEAD', async () => {
     const allowed = await run(mockReq({ path: '/definitions' }))
     expect(allowed.nexted).toBe(true)

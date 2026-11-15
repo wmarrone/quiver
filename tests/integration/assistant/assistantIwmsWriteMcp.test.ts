@@ -50,6 +50,8 @@ const READ_TOOLS = [
   'list_iwms_records',
   'get_iwms_record',
   'preview_iwms_deactivation',
+  'get_kpi_scope_tree',
+  'get_kpi_history',
 ]
 
 const WRITE_ON_TOOLS = [
@@ -64,6 +66,8 @@ const WRITE_ON_TOOLS = [
   'update_iwms_record',
   'preview_iwms_deactivation',
   'deactivate_iwms_record',
+  'get_kpi_scope_tree',
+  'get_kpi_history',
 ]
 
 const ENTITY_AUDIT_TRIGGER = 'qvr124_it_fail_location_tag_audit'

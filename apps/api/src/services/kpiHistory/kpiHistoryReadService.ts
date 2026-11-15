@@ -310,7 +310,7 @@ export async function readKpiHistory(
     count: number
     end?: { year: number; month: number }
     includeCurrent: boolean
-    kpiId?: string
+    kpiIds?: readonly string[]
     homeOrgId: number
     includeBreakdown?: boolean
     /** Direct children, or one row per selected node when more than one is pooled. */
@@ -342,7 +342,7 @@ export async function readKpiHistory(
   const latestCells = byMonth[displayed.findIndex((month) => month === latestCompleted)] ?? {}
   const priorCells =
     priorMonth == null ? {} : cellsForMonth(matching(stored, priorMonth), priorMonth)
-  const ids = input.kpiId == null ? KPI_HISTORY_GROUPS.map((group) => group.id) : [input.kpiId]
+  const ids = input.kpiIds == null ? KPI_HISTORY_GROUPS.map((group) => group.id) : [...input.kpiIds]
   const values: Record<string, KpiHistoryResponse['scope']['values'][string]> = {}
   const yoy = yoyFor(latestCells, priorCells)
   const yoyPicked: typeof yoy = {}
@@ -371,7 +371,11 @@ export async function readKpiHistory(
       earliestMonth: earliest,
       values,
       yoy: yoyPicked,
-      ...(notesFor(scope) == null ? {} : { notes: notesFor(scope) }),
+      ...(input.kpiIds != null && input.kpiIds.length === 0
+        ? {}
+        : notesFor(scope) == null
+          ? {}
+          : { notes: notesFor(scope) }),
       ...(scope.includedPracticeCount == null
         ? {}
         : { includedPracticeCount: scope.includedPracticeCount }),
@@ -390,7 +394,7 @@ export async function readKpiHistory(
   return kpiHistoryResponse.parse(response)
 }
 
-async function earliestStoredMonth(
+export async function earliestStoredMonth(
   dataSource: DataSource,
   scope: KpiScopeHit,
 ): Promise<string | null> {
@@ -423,7 +427,7 @@ async function readBreakdown(
     count: number
     end?: { year: number; month: number }
     includeCurrent: boolean
-    kpiId?: string
+    kpiIds?: readonly string[]
     homeOrgId: number
     asOf?: Date
   },
@@ -434,7 +438,7 @@ async function readBreakdown(
       count: input.count,
       end: input.end,
       includeCurrent: input.includeCurrent,
-      kpiId: input.kpiId,
+      kpiIds: input.kpiIds,
       homeOrgId: input.homeOrgId,
       asOf: input.asOf,
       includeBreakdown: false,
@@ -500,7 +504,7 @@ async function breakdownScopes(
     count: number
     end?: { year: number; month: number }
     includeCurrent: boolean
-    kpiId?: string
+    kpiIds?: readonly string[]
     homeOrgId: number
     asOf?: Date
   },

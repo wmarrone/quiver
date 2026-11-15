@@ -772,6 +772,12 @@ export async function cleanupWorld(orgIds: number[]): Promise<void> {
      WHERE t.org_id IN (?)`,
     [orgIds],
   )
+  await AppDataSource.query(
+    `DELETE g FROM user_operating_unit_grant g
+     INNER JOIN user u ON u.id = g.user_id
+     WHERE u.org_id IN (?) OR g.org_id IN (?)`,
+    [orgIds, orgIds],
+  )
   for (const table of [
     'cdr_ehr_user',
     'cdr_line_item',
@@ -813,12 +819,6 @@ export async function cleanupWorld(orgIds: number[]): Promise<void> {
   await AppDataSource.query(
     `DELETE FROM audit_log WHERE actor_org_id IN (?) OR effective_org_id IN (?) OR actor_user_id IN (SELECT id FROM user WHERE org_id IN (?))`,
     [orgIds, orgIds, orgIds],
-  )
-  await AppDataSource.query(
-    `DELETE g FROM user_operating_unit_grant g
-     INNER JOIN user u ON u.id = g.user_id
-     WHERE u.org_id IN (?) OR g.org_id IN (?)`,
-    [orgIds, orgIds],
   )
   await AppDataSource.query(
     `DELETE FROM user_org_membership WHERE org_id IN (?) OR user_id IN (SELECT id FROM user WHERE org_id IN (?))`,

@@ -108,6 +108,8 @@ const EVERY_TOOL: Array<[string, unknown]> = [
     'deactivate_iwms_record',
     { resource: 'location_tag', slug: 'ab12cd', confirmToken: 'ab'.repeat(32) },
   ],
+  ['get_kpi_scope_tree', {}],
+  ['get_kpi_history', {}],
 ]
 
 describeDb('integration: acting org on the assistant payload', () => {
