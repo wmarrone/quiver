@@ -955,6 +955,43 @@ describe('documentController', () => {
     expect(storage.headObject).not.toHaveBeenCalled()
   })
 
+  it('QVR-167-AC12 refuses confirm when the reaper deactivates the row after the object checks', async () => {
+    const pending = DOCUMENT_STATUS_BY_KEY.get('pending')!.code
+    let reaped = false
+    documentRepo.findOne = vi.fn(async () =>
+      storedRow({
+        status: pending,
+        storageVersionId: null,
+        deactivatedAt: reaped ? new Date('2026-06-01T00:00:00.000Z') : null,
+      }),
+    )
+    ;(storage.getObjectPrefix as ReturnType<typeof vi.fn>).mockImplementationOnce(async () => {
+      reaped = true
+      return new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2d])
+    })
+    // Stand-in for the database: the flip only lands while the row is still active.
+    dataSource.query.mockImplementation(async (sql: string) => {
+      if (sql.includes('COUNT')) return [{ n: 0 }]
+      if (sql.includes('SET status')) {
+        return { affectedRows: reaped && sql.includes('deactivated_at IS NULL') ? 0 : 1 }
+      }
+      if (sql.includes('UPDATE')) return { affectedRows: 1 }
+      return []
+    })
+    const audit = vi.fn()
+    const c = createDocumentController(dataSource as never, storage)
+    const res = mockRes()
+    await c.confirm(principalReq({ audit: { log: audit } }), res, vi.fn())
+    expect(res.statusCode).toBe(404)
+    expect(res.body).toEqual({
+      type: '/problems/not-found',
+      title: 'Document not found',
+      status: 404,
+    })
+    const actions = audit.mock.calls.map((call) => (call[0] as { action: string }).action)
+    expect(actions).not.toContain('DOCUMENT_CONFIRMED')
+  })
+
   it('QVR-167-AC8 denies create when the caller has no nonclinical access', async () => {
     const c = createDocumentController(dataSource as never, storage)
     const res = mockRes()

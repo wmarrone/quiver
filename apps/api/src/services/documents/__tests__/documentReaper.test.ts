@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
+import { recordAuditEvent } from '../../audit/recordAuditEvent'
 import { backfillDocumentVersions } from '../documentVersionBackfill'
 import { runDocumentReaper } from '../documentReaper'
 import type { DocumentStorageService } from '../DocumentStorageService'
@@ -85,6 +86,104 @@ describe('document reaper and backfill', () => {
     expect(updates[0]).toContain('storage_version_id')
     expect(updates[0]).toContain('confirmed_at')
     expect(updates[0]).not.toContain('version_swept_at')
+  })
+
+  it('QVR-167-AC12 releases the claim and audits a failed pending reap so the next run retries', async () => {
+    vi.mocked(recordAuditEvent).mockClear()
+    const queries: Array<{ sql: string; params: unknown[] }> = []
+    const dataSource = {
+      query: vi.fn(async (sql: string, params: unknown[] = []) => {
+        queries.push({ sql, params })
+        if (sql.includes('SELECT') && sql.includes('created_at')) {
+          return [
+            {
+              id: 5,
+              slug: 'failing',
+              org_id: 2,
+              storage_key: 'org/failing',
+              storage_version_id: null,
+            },
+          ]
+        }
+        if (sql.includes('SET deactivated_at = ?')) return { affectedRows: 1 }
+        return []
+      }),
+    }
+    const s3 = storage([{ versionId: 'a', isDeleteMarker: false }])
+    vi.mocked(s3.deleteKeyVersion).mockRejectedValueOnce(new TypeError('boom'))
+    const now = new Date('2026-06-02T00:00:00.000Z')
+    await runDocumentReaper(dataSource as never, s3, true, now)
+    const release = queries.find((q) => q.sql.includes('SET deactivated_at = NULL'))
+    expect(release?.params).toEqual([5, now])
+    expect(recordAuditEvent).toHaveBeenCalledTimes(1)
+    const [, event] = vi.mocked(recordAuditEvent).mock.calls[0]!
+    expect(event).toMatchObject({
+      action: 'DOCUMENT_REAP_FAILED',
+      resourceId: 5,
+      actorOrgId: 2,
+      details: { reason: 'pending_expired', error: 'TypeError' },
+    })
+    expect(JSON.stringify(event)).not.toContain('org/failing')
+  })
+
+  it('QVR-167-AC12 still releases the claim when the failure audit write throws', async () => {
+    vi.mocked(recordAuditEvent).mockClear()
+    vi.mocked(recordAuditEvent).mockRejectedValueOnce(new Error('audit down'))
+    const queries: string[] = []
+    const dataSource = {
+      query: vi.fn(async (sql: string) => {
+        queries.push(sql)
+        if (sql.includes('SELECT') && sql.includes('created_at')) {
+          return [
+            {
+              id: 6,
+              slug: 'noaudit',
+              org_id: 2,
+              storage_key: 'org/noaudit',
+              storage_version_id: null,
+            },
+          ]
+        }
+        if (sql.includes('SET deactivated_at = ?')) return { affectedRows: 1 }
+        return []
+      }),
+    }
+    const s3 = storage([{ versionId: 'a', isDeleteMarker: false }])
+    vi.mocked(s3.deleteKeyVersion).mockRejectedValueOnce(new Error('boom'))
+    await expect(
+      runDocumentReaper(dataSource as never, s3, true, new Date('2026-06-02T00:00:00.000Z')),
+    ).resolves.toBeUndefined()
+    expect(queries.some((sql) => sql.includes('SET deactivated_at = NULL'))).toBe(true)
+  })
+
+  it('QVR-167-AC12 leaves version_swept_at null when a stray-version delete fails', async () => {
+    const queries: string[] = []
+    const dataSource = {
+      query: vi.fn(async (sql: string) => {
+        queries.push(sql)
+        if (sql.includes('SELECT') && sql.includes('created_at') && sql.includes('status'))
+          return []
+        if (sql.includes('version_swept_at IS NULL')) {
+          return [
+            {
+              id: 9,
+              slug: 'strayfail',
+              org_id: 2,
+              storage_key: 'org/stray',
+              storage_version_id: 'pinned',
+            },
+          ]
+        }
+        return []
+      }),
+    }
+    const s3 = storage([
+      { versionId: 'pinned', isDeleteMarker: false },
+      { versionId: 'older', isDeleteMarker: false },
+    ])
+    vi.mocked(s3.deleteKeyVersion).mockRejectedValueOnce(new Error('boom'))
+    await runDocumentReaper(dataSource as never, s3, true, new Date('2026-06-02T00:00:00.000Z'))
+    expect(queries.some((sql) => sql.includes('SET version_swept_at'))).toBe(false)
   })
 
   it('does not reap when the setting is off', async () => {

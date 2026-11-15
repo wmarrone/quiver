@@ -9,6 +9,7 @@ import { resetAndSeed } from '../ci/realSchemaSeed.js'
 import { connectMysql } from './connectMysql.js'
 import { readMysqldumpVersion } from './isolate/preflight.js'
 import { loadMap } from './map/loadMap.js'
+import { importMysqlCli } from './restore/restorePack.js'
 import { sanitizeConnection, type SanitizeResult } from './sanitizeConnection.js'
 import { signedDetermination } from './testSetup/signedDetermination.js'
 import { completedYears } from './transform/generalizeDob.js'
@@ -38,7 +39,52 @@ const LEAKS = [
   'realpractice.org',
   'oidc-client-secret-value',
   'serial-SN-998877',
+  '203.0.113.10',
+  'ConsentFixtureAgent/1.0',
 ]
+
+const CONSENT_TRIGGERS = [
+  'consent_approval_bd',
+  'consent_approval_bu',
+  'consent_decision_bd',
+  'consent_decision_bu',
+  'consent_document_version_bd',
+  'consent_document_version_bu',
+  'consent_served_bd',
+  'consent_served_bu',
+  'consent_withdrawal_bd',
+  'consent_withdrawal_bu',
+]
+
+const CONSENT_SQL = `SELECT d.decision AS decision, d.ip AS ip, d.user_agent AS user_agent,
+  d.question_id AS question_id, d.content_hash AS content_hash, v.title AS title,
+  v.summary AS summary, v.body AS body, v.document_key AS document_key,
+  v.consent_type AS consent_type, v.version_number AS version_number,
+  DATE_FORMAT(s.served_at, '%Y-%m-%d %H:%i:%s') AS served_at,
+  DATE_FORMAT(d.created_at, '%Y-%m-%d %H:%i:%s') AS decided_at,
+  DATE_FORMAT(w.created_at, '%Y-%m-%d %H:%i:%s') AS withdrawn_at,
+  DATE_FORMAT(v.published_at, '%Y-%m-%d %H:%i:%s') AS published_at,
+  (SELECT COUNT(*) FROM consent_document) AS documents,
+  (SELECT COUNT(*) FROM consent_approval) AS approvals,
+  (SELECT COUNT(*) FROM consent_document_version) AS versions,
+  (SELECT COUNT(*) FROM consent_served) AS served,
+  (SELECT COUNT(*) FROM consent_decision) AS decisions,
+  (SELECT COUNT(*) FROM consent_withdrawal) AS withdrawals,
+  (d.consent_document_version_id = s.consent_document_version_id) AS same_version,
+  (v.consent_document_id = doc.id) AS document_join,
+  (v.approval_id = a.id) AS approval_join,
+  (a.consent_document_id = doc.id) AS approval_document,
+  (s.workflow_response_id = r.id) AS served_response,
+  (d.workflow_response_id = r.id) AS decision_response,
+  (w.consent_decision_id = d.id) AS withdrawal_decision
+  FROM consent_decision d
+  JOIN consent_document_version v ON v.id = d.consent_document_version_id
+  JOIN consent_document doc ON doc.id = v.consent_document_id
+  JOIN consent_approval a ON a.id = v.approval_id
+  JOIN consent_served s ON s.workflow_response_id = d.workflow_response_id
+    AND s.question_id = d.question_id
+  JOIN consent_withdrawal w ON w.consent_decision_id = d.id
+  JOIN workflow_response r ON r.id = d.workflow_response_id`
 
 function required(name: string): string {
   const value = process.env[name]
@@ -68,6 +114,7 @@ interface Snapshot {
   counts: Record<string, number>
   idmap: Record<string, unknown>[]
   grantPin: Record<string, unknown>[]
+  consent: Record<string, unknown>[]
 }
 
 async function rows(conn: Connection, sql: string): Promise<Record<string, unknown>[]> {
@@ -117,6 +164,7 @@ async function snapshot(conn: Connection): Promise<Snapshot> {
               (SELECT COUNT(*) FROM assistant_oauth_grant) AS grant_rows
        FROM document d WHERE d.storage_key = 'org/1/grant-pin/lease.pdf'`,
     ),
+    consent: await rows(conn, CONSENT_SQL),
   }
 }
 
@@ -126,6 +174,7 @@ interface Outcome {
   tables: string[]
   result: SanitizeResult
   files: string[]
+  packPath: string
 }
 
 async function runOnce(pepper: string, runId: string): Promise<Outcome> {
@@ -175,14 +224,15 @@ async function runOnce(pepper: string, runId: string): Promise<Outcome> {
     const state = await snapshot(after)
     const files = readdirSync(outDir).sort()
     const packName = files.find((name) => name.endsWith('.sql.gz')) ?? ''
-    const packText = gunzipSync(readFileSync(join(outDir, packName))).toString('utf8')
+    const packPath = join(outDir, packName)
+    const packText = gunzipSync(readFileSync(packPath)).toString('utf8')
     const tables = (
       await rows(
         after,
         'SELECT TABLE_NAME AS name FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE()',
       )
     ).map((row) => String(row.name ?? row.TABLE_NAME))
-    return { state, packText, tables, result, files }
+    return { state, packText, tables, result, files, packPath }
   } finally {
     await after.end()
   }
@@ -279,6 +329,102 @@ function assertPack(run: Outcome): void {
   expect(run.result.smoke).toBe('pass')
 }
 
+function assertConsent(run: Outcome): void {
+  const row = run.state.consent[0]
+  expect(run.state.consent).toHaveLength(1)
+  for (const count of [
+    'documents',
+    'approvals',
+    'versions',
+    'served',
+    'decisions',
+    'withdrawals',
+  ]) {
+    expect(Number(row?.[count]), count).toBe(1)
+  }
+  for (const join of [
+    'same_version',
+    'document_join',
+    'approval_join',
+    'approval_document',
+    'served_response',
+    'decision_response',
+    'withdrawal_decision',
+  ]) {
+    expect(Number(row?.[join]), join).toBe(1)
+  }
+  matches('ip', row?.ip)
+  expect(String(row?.ip)).not.toBe('203.0.113.10')
+  expect(row?.user_agent ?? null).toBeNull()
+  expect(row?.title).toBe('Notice of privacy practices')
+  expect(row?.summary).toBe('A short published summary.')
+  expect(row?.body).toBe('The published consent body stays in the pack.')
+  expect(row?.document_key).toBe('notice')
+  expect(row?.consent_type).toBe('informational')
+  expect(Number(row?.version_number)).toBe(1)
+  expect(row?.question_id).toBe('q-notice')
+  expect(row?.decision).toBe('agree')
+  expect(row?.content_hash).toBe('c'.repeat(64))
+  expect(row?.served_at).toBe('2024-06-15 08:30:00')
+  expect(row?.decided_at).toBe('2024-06-15 08:31:00')
+  expect(row?.withdrawn_at).toBe('2024-06-16 09:00:00')
+  expect(row?.published_at).toBe('2024-06-02 11:00:00')
+  for (const name of CONSENT_TRIGGERS) expect(run.packText).toContain(name)
+}
+
+async function mysqlServer(): Promise<Connection> {
+  return mysql.createConnection({
+    host: process.env.DB_HOST ?? '127.0.0.1',
+    port: Number(process.env.DB_PORT ?? '3306'),
+    user: required('DB_USER'),
+    password: process.env.DB_PASSWORD ?? '',
+  })
+}
+
+async function assertRestoredUpdate(packPath: string): Promise<void> {
+  const database = 'quiver_sanitize_consent_restore'
+  const host = process.env.DB_HOST ?? '127.0.0.1'
+  const port = Number(process.env.DB_PORT ?? '3306')
+  const user = required('DB_USER')
+  const password = process.env.DB_PASSWORD ?? ''
+  const server = await mysqlServer()
+  try {
+    await server.query(`DROP DATABASE IF EXISTS \`${database}\``)
+    await server.query(
+      `CREATE DATABASE \`${database}\` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci`,
+    )
+  } finally {
+    await server.end()
+  }
+  try {
+    await importMysqlCli(packPath, { host, port, user, password, database })
+    const restored = await mysql.createConnection({ host, port, user, password, database })
+    try {
+      const [triggers] = await restored.query(
+        'SELECT TRIGGER_NAME AS name FROM information_schema.TRIGGERS WHERE TRIGGER_SCHEMA = ?',
+        [database],
+      )
+      const names = (triggers as { name: string }[])
+        .map((row) => String(row.name))
+        .filter((name) => name.startsWith('consent_'))
+        .sort()
+      expect(names).toEqual([...CONSENT_TRIGGERS].sort())
+      await expect(
+        restored.query("UPDATE `consent_decision` SET `decision` = 'decline'"),
+      ).rejects.toThrow(/append-only/)
+    } finally {
+      await restored.end()
+    }
+  } finally {
+    const drop = await mysqlServer()
+    try {
+      await drop.query(`DROP DATABASE IF EXISTS \`${database}\``)
+    } finally {
+      await drop.end()
+    }
+  }
+}
+
 function fingerprint(run: Outcome): string {
   return JSON.stringify([
     run.state.patients,
@@ -286,6 +432,7 @@ function fingerprint(run: Outcome): string {
     run.state.domains,
     run.state.orgs,
     run.state.measures,
+    run.state.consent,
   ])
 }
 
@@ -297,6 +444,8 @@ describe.skipIf(!enabled)('sanitizeConnection on the migrated schema (QVR-121 A8
     assertIdentifiers(first)
     assertGrantPinNulled(first)
     assertPack(first)
+    assertConsent(first)
+    await assertRestoredUpdate(first.packPath)
     const same = await runOnce(PEPPER_P, '20261028-b2c3d4e5')
     const other = await runOnce(PEPPER_Q, '20261028-c3d4e5f6')
     expect(fingerprint(same)).toBe(fingerprint(first))

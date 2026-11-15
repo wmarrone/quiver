@@ -22,6 +22,7 @@ describe('resetAndSeed', () => {
       false,
     )
     expect(statements.some((sql) => sql.startsWith('INSERT INTO `cdr_patient`'))).toBe(true)
+    expect(statements.some((sql) => sql.startsWith('INSERT INTO `consent_decision`'))).toBe(true)
     expect(statements.at(-1)).toBe('SET FOREIGN_KEY_CHECKS = 1')
   })
 })

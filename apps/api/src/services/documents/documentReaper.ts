@@ -88,6 +88,7 @@ async function reapPending(
     [pending, cutoff],
   )
   for (const row of rows) {
+    let claimedRow = false
     try {
       const claimed = affectedRows(
         await dataSource.query(
@@ -97,19 +98,61 @@ async function reapPending(
         ),
       )
       if (claimed === 0) continue
+      claimedRow = true
       const { removed, truncated } = await deleteVersions(storage, row.storage_key, null)
       if (truncated) {
         logTruncated(row.slug)
-        await dataSource.query(
-          'UPDATE `document` SET deactivated_at = NULL WHERE id = ? AND deactivated_at = ?',
-          [row.id, now],
-        )
+        await releaseClaim(dataSource, row.id, now)
         continue
       }
       await auditReaped(dataSource, row, 'pending_expired', removed)
     } catch (err) {
       logFailure(row.slug, err)
+      if (claimedRow) await retryPendingNextRun(dataSource, row, now, err)
     }
+  }
+}
+
+async function releaseClaim(dataSource: DataSource, id: number, claimedAt: Date): Promise<void> {
+  await dataSource.query(
+    'UPDATE `document` SET deactivated_at = NULL WHERE id = ? AND deactivated_at = ?',
+    [id, claimedAt],
+  )
+}
+
+/**
+ * A failed delete must not leave the row deactivated, or the next hourly run
+ * skips it and its versions stay in the bucket. Release the claim so the run
+ * retries, then record the failure. Neither step may throw out of the loop.
+ */
+async function retryPendingNextRun(
+  dataSource: DataSource,
+  row: ReapRow,
+  claimedAt: Date,
+  err: unknown,
+): Promise<void> {
+  try {
+    await releaseClaim(dataSource, row.id, claimedAt)
+  } catch (releaseErr) {
+    logFailure(row.slug, releaseErr)
+  }
+  try {
+    await recordAuditEvent(
+      { dataSource, ipAddress: 'job' },
+      {
+        action: 'DOCUMENT_REAP_FAILED',
+        resourceType: 'document',
+        resourceId: row.id,
+        actorUserId: null,
+        actorOrgId: row.org_id,
+        details: {
+          reason: 'pending_expired',
+          error: err instanceof Error ? err.name : 'Error',
+        },
+      },
+    )
+  } catch (auditErr) {
+    logFailure(row.slug, auditErr)
   }
 }
 

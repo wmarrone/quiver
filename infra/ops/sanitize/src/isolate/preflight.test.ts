@@ -45,12 +45,38 @@ describe('preflight (QVR-20-AC21)', () => {
         mysqldumpVersion: async () => 'mysqldump  Ver 8.0.39 for Linux',
       }),
     ).resolves.toMatchObject({ mapSha256: map.mapSha256 })
+    // The committed map_version 12 row is signed, so the real file authorizes a prod-clone pack.
     await expect(
       preflight({
         runId,
         mapPath,
         source: 'prod-clone',
         determinationPath,
+        mysqldumpVersion: async () => 'mysqldump  Ver 8.0.39 for Linux',
+      }),
+    ).resolves.toMatchObject({ mapSha256: map.mapSha256 })
+    // A draft row for the same hash is still refused for a prod-clone pack.
+    const draftDir = mkdtempSync(join(tmpdir(), 'sanitize-preflight-draft-'))
+    const draftFile = join(draftDir, 'expert-determination.yaml')
+    writeFileSync(
+      draftFile,
+      [
+        'determinations:',
+        `  - map_version: ${map.map.map_version}`,
+        `    map_sha256: "${map.mapSha256}"`,
+        '    date: 2026-11-15',
+        '    determiner: draft',
+        '    role: unsigned',
+        '    rationale: Fixture draft row that must not authorize a prod-clone pack.',
+        '',
+      ].join('\n'),
+    )
+    await expect(
+      preflight({
+        runId,
+        mapPath,
+        source: 'prod-clone',
+        determinationPath: draftFile,
         mysqldumpVersion: async () => 'mysqldump  Ver 8.0.39 for Linux',
       }),
     ).rejects.toThrow(/not signed/)

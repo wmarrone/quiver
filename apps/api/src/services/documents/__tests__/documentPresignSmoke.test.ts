@@ -47,6 +47,25 @@ describe('document presign smoke', () => {
     )
   })
 
+  it('QVR-167-AC5 fails when only the PNG differs by one byte', async () => {
+    const code = await runDocumentPresignSmoke(
+      storage(),
+      // S3 stand-in that enforces the exact length, so the oversize and wrong-type
+      // probes are rejected and only the PNG byte comparison can fail the run.
+      async (_url, _fields, bytes, contentType) => {
+        if (contentType === 'application/pdf' && bytes.byteLength !== PDF.byteLength) return 400
+        if (contentType === 'image/png' && bytes.byteLength !== PNG.byteLength) return 400
+        return 204
+      },
+      async (url) => ({
+        status: 200,
+        bytes: url.includes('png') ? Uint8Array.from([...PNG.slice(0, -1), 0xff]) : PDF,
+      }),
+      'org/smoke',
+    )
+    expect(code).toBe(1)
+  })
+
   it('QVR-167-AC5 accepts a PDF and a PNG that match byte for byte', async () => {
     const code = await runDocumentPresignSmoke(
       storage(),
