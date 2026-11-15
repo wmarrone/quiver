@@ -34,7 +34,7 @@ Base: master `e340f42aede111d5668c57256f379fdd579c3f4b`. Card `updatedAt`: `2026
 
 Malware scanning is out of scope. It lives on QVR-172. This plan records the card’s accepted-risk section and does not add a scanner, a scan status, or a back-scan.
 
-Requirements verdicts Bob `64eece1b`, Blackhat `74b57104`, and LeBron `ea1919d8` are history. Their fold-ins are already the locked requirements R8–R24 and AC5–AC21. Plan review R1 combined verdict `3e157da0` is the work folded in this revision.
+Requirements verdicts Bob `64eece1b`, Blackhat `74b57104`, and LeBron `ea1919d8` are history. Their fold-ins are already the locked requirements R8–R24 and AC5–AC21. Plan review R1 combined verdict `3e157da0` and plan review R2 combined verdict `9974483b` are folded here. R2 is the final plan review.
 
 No PHI, hostnames, account ids, or credential values in this file.
 
@@ -43,10 +43,10 @@ No PHI, hostnames, account ids, or credential values in this file.
 Combined verdict `3e157da0`. These are adopted. They are not still open.
 
 - **Q1, accepted.** A read grant is enough for the download link. It uses the same gates as web `/content`, plus acting-org membership, the documents feature guard, the assistant setting (`platform.assistant_mcp`), and the per-user rate limit. Write gates apply to request and confirm only. An `orgSlug` the caller cannot act as is denied on all three. The card’s AC8 will be updated to match. Section: Agent tools.
-- **Q2, changed.** The uploader and grant check runs before the stored short-circuit. A mismatch is always 404 with `DOCUMENT_CONFIRM_REJECTED` / `not_uploader`, whether the row is pending or stored. The short-circuit and the zero-row race apply only after the check passes. Blackhat confirms this reversal in R2. Section: Confirm.
+- **Q2, changed.** The uploader and grant check runs before the stored short-circuit. A mismatch is always 404 with `DOCUMENT_CONFIRM_REJECTED` / `not_uploader`, whether the row is pending or stored. The short-circuit and the zero-row race apply only after the check passes. R2 removed the extra “grant row must still exist” lookup. Under `ON DELETE SET NULL`, an agent cannot confirm a pending upload whose grant is gone, and the uploader’s own web session can. Section: Confirm.
 - **Q3, accepted.** The reaper is its own hourly scheduled task with a dedicated narrow role. It is not a work-queue job. The work queue runs on the API task role, which R24 forbids from deleting versions. ADR-0011 covers admin-save side effects, not this periodic cleanup. Section: Reaper and IAM.
 - **Q4, changed.** The reaper role has no KMS permissions.
-- **Q5, accepted as a gap.** There are no S3 data events in this repo. App audit records the link mint and does not record the later S3 fetch. The follow-up card is for LeBron to open. This plan only documents the gap. Section: Audit and logging.
+- **Q5, accepted as a gap.** There are no S3 data events in this repo. App audit records the link mint and does not record the later S3 fetch. That gap is QVR-173. This plan does not add a trail. Section: Audit and logging.
 - **Q6, accepted.** The agent receives `upload` once. The stored idempotency replay omits it and does not mint a second credential.
 
 ## Open decision for Mark
@@ -172,14 +172,14 @@ New `apps/api/src/services/documents/documentConfirm.ts`, called by the controll
 Order, for a pending row and for a stored row:
 
 1. The gates already on confirm (`documentController.ts:323-353`).
-2. Uploader and grant, before the stored short-circuit. `uploaded_by_user_id` must equal `principal.userId`. When `uploaded_via_grant_id` is set, `principal.authn` must be `assistant_bearer` and `grantId` must match, and that grant row must still exist. When the column is null, the caller must be a session. The controller reads `principal.authn` (`apps/api/src/types/principal.ts:74-84`). It does not import the MCP helper. A mismatch is 404, audited `DOCUMENT_CONFIRM_REJECTED` / `not_uploader`, for a pending row and for a stored row. The response does not include the document JSON. The row is not modified.
+2. Uploader and grant, before the stored short-circuit. `uploaded_by_user_id` must equal `principal.userId`. When `uploaded_via_grant_id` is set, `principal.authn` must be `assistant_bearer` and `grantId` must match. When the column is null, the caller must be a session of that user. There is no second check that the grant row still exists. The controller reads `principal.authn` (`apps/api/src/types/principal.ts:74-84`). It does not import the MCP helper. A mismatch is 404, audited `DOCUMENT_CONFIRM_REJECTED` / `not_uploader`, for a pending row and for a stored row. The HTTP problem body is the same object as a missing document: type `/problems/not-found`, title `Document not found`, status 404, and no detail. The audit row is where `not_uploader` lives. The response does not include the document JSON. The row is not modified.
 3. Only after that check passes: a stored row returns unchanged (`documentController.ts:354-361`) and writes no second `DOCUMENT_CONFIRMED`.
 4. A pending row then HEADs the object. Missing, size mismatch, or type mismatch stays 409, and writes `DOCUMENT_CONFIRM_REJECTED` with reason `missing`, `size`, or `type`. The problem detail stays the existing sentences. It does not include a URL, a policy, or a signature.
 5. Ranged GET of the first 8 bytes of that same `VersionId`. A mismatch is 409, reason `leading_bytes`, row stays pending.
 6. One conditional update: `UPDATE document SET status, byte_size, storage_version_id, etag, confirmed_at WHERE id = ? AND status = pending`. `save()` is not the flip. Zero rows, after the uploader check passed, means the other caller won: reload the stored row, return it, and do not write `DOCUMENT_CONFIRMED`.
 7. The winner’s audit `DOCUMENT_CONFIRMED` adds `versionId` and `byteSize`.
 
-`uploaded_via_grant_id` is set from `principal.authn.grantId` when the caller is an assistant token, and null for a session. The foreign key is `ON DELETE SET NULL` (D13). Deleting the grant row nulls the column, so an assistant confirm no longer matches and returns 404 `not_uploader`. The row stays pending. The reaper deactivates it after 24 hours. A session upload is also a null column, which is why a matching session can still confirm a null. An assistant cannot.
+`uploaded_via_grant_id` is set from `principal.authn.grantId` when the caller is an assistant token, and null for a session. The foreign key stays `ON DELETE SET NULL` (D13). Only the sanitizer hard-deletes grants, and that delete nulls the column. An agent then cannot confirm that pending upload: the column is null, the caller is not a session, and confirm returns the plain not-found 404 above. The row stays pending and the reaper deactivates it. The uploader’s own web session can confirm that same pending row, because a null column is the session rule. LeBron’s call on R2 keeps `SET NULL`. A different call would be an override of that.
 
 ### D5. Version pin and legacy rows
 
@@ -201,6 +201,8 @@ Downloads:
 - A null `storage_version_id` reads the latest version, with the same size check and the R20 headers. The sweep does not touch that row or any of its versions.
 
 The backfill is a one-shot command, `apps/api/src/jobs/document-version-backfill/run.ts`, not a SQL migration. It HEADs each stored row that has a null version id. When size and type match, it writes the version id, ETag, and `confirmed_at` only if `confirmed_at` is still null. Under the assumption in “Open decision for Mark”, it also sets `version_swept_at` and deletes no object versions. A mismatch is left null and the log line is the document slug plus `size`, `type`, or `missing`. No storage key and no URL. The locked R18 is the go for this backfill writing version ids. The log is not pasted to the pull request.
+
+AC12 starts from a row that already has `version_swept_at`, so it would stay green if the backfill forgot the marker. A separate backfill test feeds a stored legacy row with a null version id and a matching HEAD, runs the backfill, and fails when the pinned row’s `version_swept_at` is still null. That is the test that would go red if the sweep were left able to delete every older version of a legacy document.
 
 The sweep outcome for a legacy row that is not excluded is stated in that open decision: about an hour after the backfill, every older version is permanently deleted. The assumed path does not do that.
 
@@ -327,7 +329,7 @@ The signature of version 12 is a human step. The implementation leaves the new d
 
 Update the source files, then `pnpm updocs`. Do not hand-edit `apps/api/content/operator-docs/`.
 
-- `docs/operational-documents-storage.md`: POST instead of PUT, CORS methods, `GetObjectVersion`, the reaper role, what the reaper deletes, how to read `DOCUMENT_REAPED`, and how to pause with `documents.reaper_enabled`. Keep the keep-forever line for stored documents. Do not copy account ids or bucket names into new sentences; the existing table stays as it is.
+- `docs/operational-documents-storage.md`: POST instead of PUT, CORS methods, `GetObjectVersion`, the reaper role, what the reaper deletes, how to read `DOCUMENT_REAPED`, and how to pause with `documents.reaper_enabled`. Keep the keep-forever line for stored documents. State that app audit records the link mint and does not record the S3 fetch until QVR-173 lands. Do not copy account ids or bucket names into new sentences; the existing table stays as it is.
 - `docs/assistant-mcp-architecture.md` and `docs/assistant-mcp-operations.md`: document create and confirm, the download-url tool, and the sentence that file bytes stay off MCP. Content stays never-agent. The architecture file’s host table is left as it is.
 - `docs/iam/README.md`: the new policy file and `GetObjectVersion`.
 - Manifest entries already exist (`apps/api/src/operatorDocs/manifest.ts:83-91`, `:179-181`).
@@ -342,10 +344,11 @@ Every row goes through the router, the MCP tool, or the reaper command. S3 is th
 | QVR-167-AC6 | `POST /api/documents` | `report.html` as PDF, `report.exe`, or `report.pdf.exe` returns 201 |
 | QVR-167-AC7 | `confirm_document` after a mocked POST-sized HEAD | status is not `stored`, or `storage_version_id` is null |
 | QVR-167-AC8 | one denial each for request and confirm: writes setting off, read-only grant, missing `quiver/api.write`, non-member `orgSlug`, missing feature, missing host feature, nonclinical denial, cross-org write denial. Download: assistant setting off, missing feature, nonclinical denial, missing host feature, non-member `orgSlug`. A read grant with writes off still receives a link | the denied call succeeds, or the read grant is denied a link |
-| QVR-167-AC9 | `POST /:slug/confirm` | a different user, a different grant, an agent on a session upload, a session on an agent upload, or a different user on an already stored row returns anything but 404, the stored JSON is returned, or two concurrent confirms by the uploader write two `DOCUMENT_CONFIRMED` rows |
+| QVR-167-AC9 | `POST /:slug/confirm` | a different user, a different grant, an agent on a session upload, a session on an agent upload, an agent on a pending row whose grant id is null, or a different user on an already stored row returns anything but 404, that 404 body differs from a missing-slug 404 (`type` `/problems/not-found`, title `Document not found`, status 404, no detail), the stored JSON is returned, or two concurrent confirms by the uploader write two `DOCUMENT_CONFIRMED` rows. The uploader’s own session confirm of a null grant id still succeeds |
 | QVR-167-AC10 | those routes under an assistant token | an audit row lacks `grantSlug` or contains a URL, a signature, or a policy |
 | QVR-167-AC11 | `get_document_download_url` and the route, plus the test-bucket round trip in the AC5 script | a read grant is denied, a pending slug is not 404, the signed command lacks `VersionId` or the attachment disposition or the allowlisted type, an empty or unknown row type is signed as anything but `application/octet-stream`, TTL is over 300, a tool composes `/content`, or a fetched PDF or PNG/JPEG differs by any byte from the bytes that were uploaded |
 | QVR-167-AC12 | `documentReaper.ts` with a mocked S3 client | a pending row older than 24h keeps a version, the row is hard-deleted, `confirmed_at` is ignored in favor of `updated_at`, a null version id loses a version, or a backfilled row with `version_swept_at` set loses a version |
+| QVR-167-AC12-backfill | the backfill command, with a mocked HEAD | a legacy row is pinned (`storage_version_id` and `confirmed_at` set) and `version_swept_at` is still null |
 | QVR-167-AC13 | create, confirm, and download-url with a log spy, and the stored idempotency row | a log, audit row, problem body, or `result_json` contains `X-Amz-Signature` or `Policy` |
 | QVR-167-AC14 | confirm, one fixture per type | a wrong prefix succeeds, not 409, or a matching prefix returns 409 |
 | QVR-167-AC15 | content and download-url after a second version exists | either path reads the second version, or a short pinned object is sent |
@@ -370,7 +373,7 @@ Copied from the locked card, not re-decided here. Mark, 13 Nov 2026, 9:40 PM CT:
 
 Until QVR-172, web and agent uploads and downloads are unscanned, same as the web today. Compensating controls in this plan are the exact POST length and type (D1), the extension map (D3), the leading-byte check (D4), the version pin (D5), attachment download headers (D8), confirm bound to the uploader and grant (D4), and the reaper (D9).
 
-Q5 is an evidence gap, not a claim that the app audit covers the fetch. App audit records the link mint (`DOCUMENT_CONTENT_READ` with `delivery: presigned_link`, the version id, and the byte size) and the web stream. It does not record the later S3 GetObject that uses the link. This repo has no CloudTrail event selector and no `aws_cloudtrail` resource. `infra/modules/security_baseline/README.md:20` says the org trail is already org-managed and a per-account trail would duplicate it. GuardDuty in that module scans EBS, and its S3 data-event toggle is not set by any env. The follow-up card that would add data events is LeBron’s to open. This plan does not open it and does not add a trail.
+Q5 is an evidence gap, named QVR-173, not a claim that the app audit covers the fetch. App audit records the link mint (`DOCUMENT_CONTENT_READ` with `delivery: presigned_link`, the version id, and the byte size) and the web stream. It does not record the later S3 GetObject that uses the link, and it will not until QVR-173 lands. This repo has no CloudTrail event selector and no `aws_cloudtrail` resource. `infra/modules/security_baseline/README.md:20` says the org trail is already org-managed and a per-account trail would duplicate it. GuardDuty in that module scans EBS, and its S3 data-event toggle is not set by any env. This plan does not add a trail. `docs/operational-documents-storage.md` says the same mint-versus-fetch gap and names QVR-173.
 
 ## Left to a human
 
