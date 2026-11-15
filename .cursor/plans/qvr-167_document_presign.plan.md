@@ -49,13 +49,9 @@ Combined verdict `3e157da0`. These are adopted. They are not still open.
 - **Q5, accepted as a gap.** There are no S3 data events in this repo. App audit records the link mint and does not record the later S3 fetch. That gap is QVR-173. This plan does not add a trail. Section: Audit and logging.
 - **Q6, accepted.** The agent receives `upload` once. The stored idempotency replay omits it and does not mint a second credential.
 
-## Open decision for Mark
+## Sweep of backfilled rows
 
-**Backfill and the stray-version sweep.** The hourly sweep is already on when the backfill runs. If a backfilled legacy row receives `confirmed_at` and `storage_version_id` and is left with `version_swept_at` null, then about an hour later the sweep permanently deletes every object version of that key except the pinned one. Those older versions are kept forever today. That deletion cannot be undone.
-
-LeBron recommends that backfilled legacy rows are never swept, so those older versions stay kept forever. Until this is ruled, the plan assumes that exclusion. The backfill writes `version_swept_at` when it pins a legacy row and deletes no versions. The sweep selects only rows whose `version_swept_at` is null, so a backfilled row is never selected.
-
-A ruling the other way leaves `version_swept_at` null on those rows. The next hourly run after `confirmed_at` is an hour old then deletes every version except `storage_version_id`. New confirms from this release are still swept. Their `version_swept_at` stays null until that sweep. They are not the legacy set.
+Mark ruled Nov 15, 2026 1:19 PM CT (LeBron card comment `194aca6e`): there really are no old documents, and old and new rows are treated the same way. The backfill does not set `version_swept_at`. A pinned legacy row stays eligible for the stray-version sweep on the same predicate as a new confirm. Once `confirmed_at` is more than one hour ago and `version_swept_at` is null, the sweep deletes every other version. The earlier exclusion, setting `version_swept_at` at backfill time so the row is never selected, is not the build.
 
 ## Q1, proved as far as this repo can prove it
 
@@ -200,11 +196,9 @@ Downloads:
 - A non-null `storage_version_id` is the only version read. Web stream and agent link both HEAD that version and refuse 409 when the size differs from stored `byteSize`. The refusal is audited `DOCUMENT_CONTENT_REJECTED` with reason `size`. No bytes are sent and no link is minted.
 - A null `storage_version_id` reads the latest version, with the same size check and the R20 headers. The sweep does not touch that row or any of its versions.
 
-The backfill is a one-shot command, `apps/api/src/jobs/document-version-backfill/run.ts`, not a SQL migration. It HEADs each stored row that has a null version id. When size and type match, it writes the version id, ETag, and `confirmed_at` only if `confirmed_at` is still null. Under the assumption in “Open decision for Mark”, it also sets `version_swept_at` and deletes no object versions. A mismatch is left null and the log line is the document slug plus `size`, `type`, or `missing`. No storage key and no URL. The locked R18 is the go for this backfill writing version ids. The log is not pasted to the pull request.
+The backfill is a one-shot command, `apps/api/src/jobs/document-version-backfill/run.ts`, not a SQL migration. It HEADs each stored row that has a null version id. When size and type match, it writes the version id, ETag, and `confirmed_at` only if `confirmed_at` is still null, and it leaves `version_swept_at` null. It deletes no object versions. A mismatch is left null and the log line is the document slug plus `size`, `type`, or `missing`. No storage key and no URL. The locked R18 is the go for this backfill writing version ids. The log is not pasted to the pull request.
 
-AC12 starts from a row that already has `version_swept_at`, so it would stay green if the backfill forgot the marker. A separate backfill test feeds a stored legacy row with a null version id and a matching HEAD, runs the backfill, and fails when the pinned row’s `version_swept_at` is still null. That is the test that would go red if the sweep were left able to delete every older version of a legacy document.
-
-The sweep outcome for a legacy row that is not excluded is stated in that open decision: about an hour after the backfill, every older version is permanently deleted. The assumed path does not do that.
+The backfill test fails if that pinned row has `version_swept_at` set. That set marker is the exclusion Mark ruled out. A pinned legacy row with a null marker is eligible for the same sweep as a new upload. Mark, Nov 15, 2026 1:19 PM CT, LeBron card comment `194aca6e`.
 
 ### D6. Pending cap
 
@@ -274,7 +268,7 @@ The job, in `apps/api/src/services/documents/documentReaper.ts`:
 
 - Reads platform setting `documents.reaper_enabled` (boolean, catalog default true). A missing row uses the catalog default. When false, it logs `{ event: 'document_reaper', outcome: 'paused' }` and exits. That is the pause in the runbook.
 - Pending rows older than 24 hours with `deactivated_at` null: delete every version and every delete marker of that row’s key, then set `deactivated_at`. Status stays `pending`. The row is not hard-deleted.
-- Stray versions: `confirmed_at` older than 1 hour, `version_swept_at` null, `storage_version_id` not null. Delete every other version and delete marker once, then set `version_swept_at`. A null version id is never selected. A backfilled legacy row whose `version_swept_at` was set by the backfill is never selected, so its older versions stay. That exclusion is the open decision above. A new confirm leaves `version_swept_at` null and is swept.
+- Stray versions: `confirmed_at` older than 1 hour, `version_swept_at` null, `storage_version_id` not null. Delete every other version and delete marker once, then set `version_swept_at`. A null version id is never selected. A backfilled row and a new confirm use this same predicate. Mark, Nov 15, 2026 1:19 PM CT, LeBron card comment `194aca6e`.
 - Each success writes `DOCUMENT_REAPED` through `recordAuditEvent` with no HTTP request (`recordAuditEvent.ts:37-39`). `resourceId` is the document id. Details are `reason` (`pending_expired` or `stray_version`) and `versionsRemoved`. `actorUserId` is null. `actorOrgId` is the document’s org. No storage key, no URL.
 - A list or delete failure logs the document slug and the error name, does not set the sweep marker or `deactivated_at`, and retries next hour.
 
@@ -303,7 +297,7 @@ No response-body logger was found on the API. MCP write failures log `{ event, m
 3. IAM: API role gains `GetObjectVersion`. Reaper role is created. Schedule stays off until the image that contains the command is the pinned image.
 4. API and CORS together. API returns `upload` only. CORS is POST only. A new web against the old API still PUTs. An old web against the new API cannot upload until its assets update; that window is the release, and failed creates that did get a row are reaped.
 5. Enable the hourly schedule. It is safe before the backfill: the sweep skips null version ids, and pending reap does not need a version id.
-6. Run the backfill. Rows it pins start using the pinned download, and under the open decision those rows are marked swept so older versions stay. Mismatches stay on the legacy path. The slug-and-reason log is not pasted to the pull request.
+6. Run the backfill. Rows it pins start using the pinned download. `version_swept_at` stays null, so the sweep later removes older versions the same way it does for a new confirm. Mismatches stay on the legacy path. The slug-and-reason log is not pasted to the pull request.
 
 If the migration lands and the app does not, behavior is unchanged. If the API lands without `GetObjectVersion`, a versioned HEAD fails closed, the row stays pending, and the reaper can still deactivate it after 24 hours. If the schedule is enabled before the image contains the command, that task fails and the next hour retries; pending rows are not deactivated by a failed start.
 
@@ -347,8 +341,8 @@ Every row goes through the router, the MCP tool, or the reaper command. S3 is th
 | QVR-167-AC9 | `POST /:slug/confirm` | a different user, a different grant, an agent on a session upload, a session on an agent upload, an agent on a pending row whose grant id is null, or a different user on an already stored row returns anything but 404, that 404 body differs from a missing-slug 404 (`type` `/problems/not-found`, title `Document not found`, status 404, no detail), the stored JSON is returned, or two concurrent confirms by the uploader write two `DOCUMENT_CONFIRMED` rows. The uploader’s own session confirm of a null grant id still succeeds |
 | QVR-167-AC10 | those routes under an assistant token | an audit row lacks `grantSlug` or contains a URL, a signature, or a policy |
 | QVR-167-AC11 | `get_document_download_url` and the route, plus the test-bucket round trip in the AC5 script | a read grant is denied, a pending slug is not 404, the signed command lacks `VersionId` or the attachment disposition or the allowlisted type, an empty or unknown row type is signed as anything but `application/octet-stream`, TTL is over 300, a tool composes `/content`, or a fetched PDF or PNG/JPEG differs by any byte from the bytes that were uploaded |
-| QVR-167-AC12 | `documentReaper.ts` with a mocked S3 client | a pending row older than 24h keeps a version, the row is hard-deleted, `confirmed_at` is ignored in favor of `updated_at`, a null version id loses a version, or a backfilled row with `version_swept_at` set loses a version |
-| QVR-167-AC12-backfill | the backfill command, with a mocked HEAD | a legacy row is pinned (`storage_version_id` and `confirmed_at` set) and `version_swept_at` is still null |
+| QVR-167-AC12 | `documentReaper.ts` with a mocked S3 client | a pending row older than 24h keeps a version, the row is hard-deleted, `confirmed_at` is ignored in favor of `updated_at`, a null version id loses a version, or a backfilled row with `confirmed_at` older than 1 hour and a null marker keeps an older version |
+| QVR-167-AC12-backfill | the backfill command, with a mocked HEAD | the legacy row is not pinned, or `version_swept_at` is set, so the row is not eligible for the stray-version sweep the way a new upload is |
 | QVR-167-AC13 | create, confirm, and download-url with a log spy, and the stored idempotency row | a log, audit row, problem body, or `result_json` contains `X-Amz-Signature` or `Policy` |
 | QVR-167-AC14 | confirm, one fixture per type | a wrong prefix succeeds, not 409, or a matching prefix returns 409 |
 | QVR-167-AC15 | content and download-url after a second version exists | either path reads the second version, or a short pinned object is sent |
@@ -379,4 +373,4 @@ Q5 is an evidence gap, named QVR-173, not a claim that the app audit covers the 
 
 Human step: Sign draft sanitize map version 12 in `infra/ops/sanitize/expert-determination.yaml`. The implementation leaves that row unsigned. A prod-clone pack stays refused until the signature is on that row.
 
-The card itself contains no step marked `Human step:`. The AC5, AC11, and AC21 smoke runs in the test environment before the implementation merge and attaches status codes, and the byte-equality result, to that pull request. That is implementation evidence, not a skipped step. Developer Identity Center grants stay out of band, as `docs/operational-documents-storage.md` already says, and this plan does not change them. The backfill-and-sweep choice is an open decision, not a skipped step.
+The card itself contains no step marked `Human step:`. The AC5, AC11, and AC21 smoke runs in the test environment before the implementation merge and attaches status codes, and the byte-equality result, to that pull request. That is implementation evidence, not a skipped step. Developer Identity Center grants stay out of band, as `docs/operational-documents-storage.md` already says, and this plan does not change them.
