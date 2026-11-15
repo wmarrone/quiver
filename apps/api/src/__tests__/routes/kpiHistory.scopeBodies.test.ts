@@ -30,9 +30,13 @@ vi.mock('../../services/kpiHistory/kpiHistoryTree', () => ({
   resolveKpiHistorySelection: (...args: unknown[]) => mockResolveScope(...args),
 }))
 
-vi.mock('../../services/kpiHistory/kpiHistoryReadService', () => ({
-  readKpiHistory: (...args: unknown[]) => mockRead(...args),
-}))
+vi.mock('../../services/kpiHistory/kpiHistoryReadService', async (importOriginal) => {
+  const actual = (await importOriginal()) as Record<string, unknown>
+  return {
+    ...actual,
+    readKpiHistory: (...args: unknown[]) => mockRead(...args),
+  }
+})
 
 function appFor(partial: Parameters<typeof testPrincipal>[0]) {
   mockResolveFeatures.mockResolvedValue({
@@ -112,11 +116,37 @@ describe('KPI history not-found bodies', () => {
     )
     expect(res.status).toBe(200)
     expect(mockRead).toHaveBeenCalled()
-    const controller = readFileSync(
-      join(__dirname, '../../controllers/kpiHistoryController.ts'),
-      'utf8',
+    for (const file of [
+      '../../controllers/kpiHistoryController.ts',
+      '../../services/kpiHistory/kpiHistoryServe.ts',
+      '../../services/kpiHistory/kpiHistoryPage.ts',
+    ]) {
+      expect(readFileSync(join(__dirname, file), 'utf8')).not.toContain('writeMonthlyKpiHistory')
+    }
+  })
+
+  it('checks node grammar and the cursor before portfolio, and portfolio before membership', async () => {
+    mockResolveFeatures.mockClear()
+    mockLoad.mockClear()
+    const malformed = await request(appFor({ userId: 1, orgId: 1, orgType: 1 })).get(
+      '/api/vcp/kpi-history?nodes=not-a-node',
     )
-    expect(controller).not.toContain('writeMonthlyKpiHistory')
+    expect(malformed.status).toBe(400)
+    expect(malformed.body.title).toBe('Invalid scope')
+    expect(mockLoad).not.toHaveBeenCalled()
+
+    const cursor = await request(appFor({ userId: 1, orgId: 1, orgType: 1 })).get(
+      `/api/vcp/kpi-history?cursor=${'a'.repeat(48)}`,
+    )
+    expect(cursor.status).toBe(400)
+    expect(cursor.body.title).toBe('Invalid scope')
+    expect(mockLoad).not.toHaveBeenCalled()
+
+    const portfolio = await request(appFor({ userId: 1, orgId: 1, orgType: 1 })).get(
+      '/api/vcp/kpi-history?nodes=practice:missing',
+    )
+    expect(portfolio.status).toBe(404)
+    expect(mockLoad).not.toHaveBeenCalled()
   })
 
   it('passes the query through the shared schema, including an omitted scope', async () => {

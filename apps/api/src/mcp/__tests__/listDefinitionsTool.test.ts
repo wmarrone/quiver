@@ -100,7 +100,7 @@ describe('executeListDefinitions', () => {
     })
     expect(outcome).toEqual({
       kind: 'invalid',
-      detail: 'list_definitions accepts only kind, surface, and query',
+      detail: 'list_definitions accepts only kind, surface, query, orgSlug, domain, and kpiClass',
     })
     expect(calls).toBe(0)
   })
@@ -349,5 +349,66 @@ describe('executeListDefinitions', () => {
       },
     })
     expect(blankSlug).toEqual({ kind: 'internal' })
+  })
+
+  it('filters KPIs by domain or class and rejects a conflicting kind', async () => {
+    const kpi = {
+      domain: 'revenue',
+      kpiClass: 'lagging',
+      direction: 'higherIsBetter',
+      lowerIsBetter: false,
+      poolingKind: 'sum',
+      poolingNotes: 'Sum the cents.',
+      historySource: 'monthly-snapshot',
+      alignmentNotice: null,
+    }
+    const withKpi = {
+      definitionVersion: 1,
+      items: [
+        { ...catalog.items[0], kpi: { ...kpi, domain: 'conversion', kpiClass: 'leading' } },
+        catalog.items[1],
+        { ...catalog.items[2], kpi },
+      ],
+    }
+    let calls = 0
+    const conflict = await executeListDefinitions({
+      actingOrgId: null,
+      effectiveActingOrgId: 1,
+      ...base,
+      input: { kind: 'rule', domain: 'revenue' },
+      handle: () => {
+        calls += 1
+      },
+    })
+    expect(conflict).toEqual({
+      kind: 'invalid',
+      detail: 'list_definitions accepts only kind, surface, query, orgSlug, domain, and kpiClass',
+    })
+    expect(calls).toBe(0)
+    const listed = await executeListDefinitions({
+      actingOrgId: null,
+      effectiveActingOrgId: 1,
+      ...base,
+      input: { domain: 'revenue' },
+      handle: (req, res) => {
+        stamp(req)
+        respond(withKpi)(req, res)
+      },
+    })
+    expect(listed.kind).toBe('ok')
+    if (listed.kind !== 'ok') return
+    const definitions = (listed.body as { definitions: Array<Record<string, unknown>> }).definitions
+    expect(definitions.map((item) => item.id)).toEqual(['financial.invoiced'])
+    expect(definitions[0]).toMatchObject({
+      kind: 'kpi',
+      domain: 'revenue',
+      kpiClass: 'lagging',
+      direction: 'higherIsBetter',
+      lowerIsBetter: false,
+      poolingKind: 'sum',
+    })
+    expect(definitions[0]).not.toHaveProperty('helpText')
+    expect(definitions[0]).not.toHaveProperty('poolingNotes')
+    expect(definitions[0]).not.toHaveProperty('historySource')
   })
 })

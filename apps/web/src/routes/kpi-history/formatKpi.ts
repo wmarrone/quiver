@@ -37,8 +37,9 @@ export function formatKpiValue(id: string, value: number): string {
 
 export function yoyTone(kpiId: string, value: number | null | undefined): string | undefined {
   if (value == null || value === 0) return undefined
-  const lower = kpiHistoryGroup(kpiId)?.lowerIsBetter === true
-  const improved = lower ? value < 0 : value > 0
+  const direction = kpiHistoryGroup(kpiId)?.direction
+  if (direction == null || direction === 'neutral') return undefined
+  const improved = direction === 'lowerIsBetter' ? value < 0 : value > 0
   return improved ? 'text-green-700' : 'text-red-700'
 }
 

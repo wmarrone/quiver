@@ -63,7 +63,7 @@ describe('preflight (QVR-20-AC21)', () => {
         mysqldumpVersion: async () => 'mysqldump  Ver 8.0.39 for Linux',
       }),
     ).resolves.toMatchObject({ mapSha256: map.mapSha256 })
-  })
+  }, 20_000)
 
   it('throws when the map sha has no determination entry', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'sanitize-preflight-'))

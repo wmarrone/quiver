@@ -1,8 +1,33 @@
 import type { RequestHandler } from 'express'
-import { DEFINITIONS, DEFINITION_VERSION, definitionSurfaces } from '@quiver/definitions'
-import type { DefinitionListItem, DefinitionsListResponse } from '@quiver/types'
+import {
+  DEFINITIONS,
+  DEFINITION_VERSION,
+  definitionSurfaces,
+  kpiAlignmentNotice,
+  kpiHelp,
+  kpiHistoryGroup,
+} from '@quiver/definitions'
+import type { DefinitionListItem, DefinitionsListResponse, KpiDefinitionMeta } from '@quiver/types'
+
+function kpiMeta(id: string): KpiDefinitionMeta {
+  const group = kpiHistoryGroup(id)
+  if (group == null) {
+    throw new Error(`KPI ${id} has no history group`)
+  }
+  return {
+    domain: group.domain,
+    kpiClass: group.kpiClass,
+    direction: group.direction,
+    lowerIsBetter: group.lowerIsBetter,
+    poolingKind: group.poolingRule.kind,
+    poolingNotes: group.poolingRule.notes,
+    historySource: group.poolingRule.kind === 'liveQueue' ? 'live-as-of' : 'monthly-snapshot',
+    alignmentNotice: kpiAlignmentNotice(id),
+  }
+}
 
 function toListItem(entry: (typeof DEFINITIONS)[number]): DefinitionListItem {
+  const help = kpiHelp(entry.id)
   return {
     id: entry.id,
     kind: entry.kind,
@@ -19,6 +44,9 @@ function toListItem(entry: (typeof DEFINITIONS)[number]): DefinitionListItem {
     effectiveDate: entry.effectiveDate,
     reviewStatus: entry.reviewStatus,
     surfaces: definitionSurfaces(entry.id),
+    helpTitle: help?.title ?? null,
+    helpText: help?.text ?? null,
+    ...(entry.kind === 'kpi' ? { kpi: kpiMeta(entry.id) } : {}),
   }
 }
 

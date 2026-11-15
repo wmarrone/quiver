@@ -63,6 +63,14 @@ describe('GET /api/vcp/kpi-history', () => {
     expect(scopes.body).toEqual({ nodes: [], defaultSelection: [] })
   })
 
+  it('rejects a malformed node id before the portfolio check', async () => {
+    const res = await request(appWithFeatures(['vcp.calculator'], 1)).get(
+      '/api/vcp/kpi-history?nodes=not-a-node',
+    )
+    expect(res.status).toBe(400)
+    expect(res.body.title).toBe('Invalid scope')
+  })
+
   it('rejects a node id that is not in the tree grammar', async () => {
     const res = await request(appWithFeatures(['vcp.calculator'])).get(
       '/api/vcp/kpi-history?nodes=not-a-node',

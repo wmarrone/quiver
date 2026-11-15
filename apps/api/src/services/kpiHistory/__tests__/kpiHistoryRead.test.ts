@@ -106,6 +106,34 @@ describe('readKpiHistory year over year', () => {
     )
     expect(organization.scope.notes).toEqual({ 'vcp.active-database': 'sum_of_practices' })
     expect(organization.scope.includedPracticeCount).toBe(2)
+    const oneId = await readKpiHistory(
+      source(rows),
+      scope('organization', { includedPracticeCount: 2 }),
+      {
+        count: 1,
+        end: { year: 2026, month: 10 },
+        includeCurrent: false,
+        homeOrgId: 1,
+        asOf: AS_OF,
+        kpiIds: ['vcp.revenue-cents'],
+      },
+    )
+    expect(oneId.scope.notes).toEqual({ 'vcp.active-database': 'sum_of_practices' })
+    expect(oneId.scope.values['vcp.active-database']).toBeUndefined()
+    const none = await readKpiHistory(
+      source(rows),
+      scope('organization', { includedPracticeCount: 2 }),
+      {
+        count: 1,
+        end: { year: 2026, month: 10 },
+        includeCurrent: false,
+        homeOrgId: 1,
+        asOf: AS_OF,
+        kpiIds: [],
+      },
+    )
+    expect(none.scope.notes).toBeUndefined()
+    expect(none.scope.values).toEqual({})
 
     const practice = await readKpiHistory(source(rows), scope('practice'), {
       count: 1,
