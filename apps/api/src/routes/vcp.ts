@@ -1,6 +1,6 @@
 import { Router, type RequestHandler } from 'express'
 import type { DataSource } from 'typeorm'
-import { DEFINITIONS_FEATURE_KEYS } from '@quiver/types'
+import { DEFINITIONS_FEATURE_KEYS, type KpiHistoryResponse } from '@quiver/types'
 import { createKpiHistoryController } from '../controllers/kpiHistoryController'
 import { createVcpPlanController } from '../controllers/vcpPlanController'
 import { createVcpPlannerController } from '../controllers/vcpPlannerController'
@@ -17,7 +17,14 @@ const operationalWrite: RequestHandler = (req, res, next) => {
   next()
 }
 
-export function createVcpRouter(dataSource: DataSource): ReturnType<typeof Router> {
+export function createVcpRouter(
+  dataSource: DataSource,
+  options?: {
+    sessionSecret?: string
+    measureKpiHistory?: (body: KpiHistoryResponse) => number
+    now?: () => Date
+  },
+): ReturnType<typeof Router> {
   const r = Router()
   const plannerGuard = requireFeature(dataSource, 'vcp.planner')
   const planner = createVcpPlannerController(dataSource)
@@ -53,7 +60,11 @@ export function createVcpRouter(dataSource: DataSource): ReturnType<typeof Route
   r.get('/plans/:slug/revisions/:n', plansGuard, plans.getRevision)
 
   const historyGuard = requireAnyFeature(dataSource, DEFINITIONS_FEATURE_KEYS)
-  const history = createKpiHistoryController(dataSource)
+  const history = createKpiHistoryController(dataSource, {
+    sessionSecret: options?.sessionSecret,
+    measure: options?.measureKpiHistory,
+    now: options?.now,
+  })
   r.get('/kpi-history/tree', historyGuard, history.getTree)
   r.get('/kpi-history', historyGuard, history.getHistory)
 

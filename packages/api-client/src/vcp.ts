@@ -18,6 +18,7 @@ import type {
   VcpPlannerActualsQuery,
   VcpPlannerActualsResponse,
 } from '@quiver/types'
+import { kpiHistoryResponse } from '@quiver/types'
 import type { ApiRequester } from './client.js'
 
 function ctx(xOrgContext?: string) {
@@ -37,6 +38,10 @@ export type VcpApi = {
       includeCurrentMonth?: boolean
       includeBreakdown?: boolean
       kpiId?: string
+      domain?: string
+      kpiClass?: string
+      pageSize?: number
+      cursor?: string
     },
     xOrgContext?: string,
   ): Promise<KpiHistoryResponse>
@@ -114,8 +119,8 @@ export type VcpApi = {
 
 export function createVcpApi(client: ApiRequester): VcpApi {
   return {
-    getKpiHistory(query, xOrgContext) {
-      return client.request<KpiHistoryResponse>('GET', '/api/vcp/kpi-history', {
+    async getKpiHistory(query, xOrgContext) {
+      const body = await client.request<unknown>('GET', '/api/vcp/kpi-history', {
         ...ctx(xOrgContext),
         query: {
           nodes: query.nodes,
@@ -124,8 +129,13 @@ export function createVcpApi(client: ApiRequester): VcpApi {
           includeCurrentMonth: query.includeCurrentMonth === true ? 'true' : undefined,
           includeBreakdown: query.includeBreakdown === true ? 'true' : undefined,
           kpiId: query.kpiId,
+          domain: query.domain,
+          kpiClass: query.kpiClass,
+          pageSize: query.pageSize,
+          cursor: query.cursor,
         },
       })
+      return kpiHistoryResponse.parse(body)
     },
     getKpiHistoryTree(xOrgContext) {
       return client.request<KpiHistoryTreeResponse>(

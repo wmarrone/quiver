@@ -117,6 +117,32 @@ describe('KPI history table', () => {
     expect(screen.getByText(/as of 2026-11-08 15:04/)).toBeInTheDocument()
   })
 
+  it('leaves a neutral year-over-year change uncolored and unnamed', () => {
+    render(
+      <KpiHistoryTable
+        months={Array.from(
+          { length: 13 },
+          (_, index) => `2025-${String(index + 1).padStart(2, '0')}`,
+        )}
+        sections={[
+          section(
+            'vcp.existing-seen-rate',
+            Array.from({ length: 13 }, () => ({ value: 1 })),
+            {
+              kind: 'relativeChange',
+              value: 0.1,
+            },
+          ),
+        ]}
+      />,
+    )
+    expect(screen.getByText('10.0%')).not.toHaveClass('text-green-700')
+    expect(screen.getByText('10.0%')).not.toHaveClass('text-red-700')
+    const heading = screen.getByRole('heading', { name: /Existing/ })
+    expect(heading).not.toHaveTextContent(/lower is better/i)
+    expect(heading).not.toHaveTextContent(/higher is better/i)
+  })
+
   it('formats every catalog unit and both active-database notes', () => {
     const seen = new Map<string, string>()
     for (const group of KPI_HISTORY_GROUPS) {

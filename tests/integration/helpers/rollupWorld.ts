@@ -772,6 +772,12 @@ export async function cleanupWorld(orgIds: number[]): Promise<void> {
      WHERE t.org_id IN (?)`,
     [orgIds],
   )
+  await AppDataSource.query(
+    `DELETE g FROM user_operating_unit_grant g
+     INNER JOIN user u ON u.id = g.user_id
+     WHERE u.org_id IN (?) OR g.org_id IN (?)`,
+    [orgIds, orgIds],
+  )
   for (const table of [
     'cdr_ehr_user',
     'cdr_line_item',
@@ -810,16 +816,7 @@ export async function cleanupWorld(orgIds: number[]): Promise<void> {
     `DELETE FROM org_relationship WHERE source_org_id IN (?) OR target_org_id IN (?)`,
     [orgIds, orgIds],
   )
-  await AppDataSource.query(
-    `DELETE FROM audit_log WHERE actor_org_id IN (?) OR effective_org_id IN (?) OR actor_user_id IN (SELECT id FROM user WHERE org_id IN (?))`,
-    [orgIds, orgIds, orgIds],
-  )
-  await AppDataSource.query(
-    `DELETE g FROM user_operating_unit_grant g
-     INNER JOIN user u ON u.id = g.user_id
-     WHERE u.org_id IN (?) OR g.org_id IN (?)`,
-    [orgIds, orgIds],
-  )
+  await deleteOrgAudit(orgIds)
   await AppDataSource.query(
     `DELETE FROM user_org_membership WHERE org_id IN (?) OR user_id IN (SELECT id FROM user WHERE org_id IN (?))`,
     [orgIds, orgIds],
@@ -827,5 +824,30 @@ export async function cleanupWorld(orgIds: number[]): Promise<void> {
   await AppDataSource.query(`DELETE FROM org_feature_grant WHERE org_id IN (?)`, [orgIds])
   await AppDataSource.query(`DELETE FROM user WHERE org_id IN (?)`, [orgIds])
   await AppDataSource.query(`DELETE FROM auth_domain WHERE org_id IN (?)`, [orgIds])
-  await AppDataSource.query(`DELETE FROM org WHERE id IN (?)`, [orgIds])
+  await deleteOrgAudit(orgIds)
+  try {
+    await AppDataSource.query(`DELETE FROM org WHERE id IN (?)`, [orgIds])
+  } catch (error) {
+    if (!isAuditActorOrgFk(error)) throw error
+    await deleteOrgAudit(orgIds)
+    await AppDataSource.query(`DELETE FROM org WHERE id IN (?)`, [orgIds])
+  }
+}
+
+/** Audit rows can land while a timed-out history read is still finishing. */
+async function deleteOrgAudit(orgIds: number[]): Promise<void> {
+  await AppDataSource.query(
+    `DELETE a FROM audit_log a
+      LEFT JOIN user u ON u.id = a.actor_user_id
+      WHERE a.actor_org_id IN (?)
+         OR a.effective_org_id IN (?)
+         OR u.org_id IN (?)`,
+    [orgIds, orgIds, orgIds],
+  )
+}
+
+function isAuditActorOrgFk(error: unknown): boolean {
+  if (typeof error !== 'object' || error == null || !('driverError' in error)) return false
+  const driver = (error as { driverError?: { errno?: number; sqlMessage?: string } }).driverError
+  return driver?.errno === 1451 && (driver.sqlMessage?.includes('FK_audit_actor_org') ?? false)
 }

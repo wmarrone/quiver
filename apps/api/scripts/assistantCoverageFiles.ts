@@ -56,6 +56,13 @@ export const ASSISTANT_COVERAGE_FILES = [
   'apps/api/src/mcp/mcpToolProblem.ts',
   'apps/api/src/mcp/mcpToolResult.ts',
   'apps/api/src/mcp/tools.ts',
+  'apps/api/src/mcp/getKpiScopeTreeTool.ts',
+  'apps/api/src/mcp/getKpiHistoryTool.ts',
+  'apps/api/src/mcp/mapComposedRead.ts',
+  'apps/api/src/services/kpiHistory/kpiHistoryCursor.ts',
+  'apps/api/src/services/kpiHistory/kpiHistoryPage.ts',
+  'apps/api/src/services/kpiHistory/kpiHistoryServe.ts',
+  'apps/api/src/services/kpiHistory/kpiHistoryLegend.ts',
 ] as const
 
 export function assistantUnitCoverageInclude(): string[] {

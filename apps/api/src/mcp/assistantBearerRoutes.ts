@@ -7,6 +7,8 @@ export const GET_LOCATIONS_ROUTE = 'GET /api/locations' as const
 export const GET_OPERATING_UNITS_ROUTE = 'GET /api/operating-units' as const
 export const GET_OPS_SCOPE_PRACTICES_ROUTE = 'GET /api/ops-scope/practices' as const
 export const GET_DEFINITIONS_ROUTE = 'GET /api/definitions' as const
+export const GET_KPI_HISTORY_ROUTE = 'GET /api/vcp/kpi-history' as const
+export const GET_KPI_HISTORY_TREE_ROUTE = 'GET /api/vcp/kpi-history/tree' as const
 
 export const ASSISTANT_BEARER_READ_ROUTES = [
   GET_ORG_PROFILE_ROUTE,
@@ -41,6 +43,7 @@ export function isAssistantBearerReadRoute(
   const key = assistantBearerRouteKey(req)
   if ((ASSISTANT_BEARER_READ_ROUTES as readonly string[]).includes(key)) return true
   if (!composed) return false
+  if (key === GET_KPI_HISTORY_ROUTE || key === GET_KPI_HISTORY_TREE_ROUTE) return true
   if (key === 'GET /api/me/orgs') return true
   if (iwmsComposedListKeys().includes(key)) return true
   if (isDocumentDownloadUrlKey(key)) return true
