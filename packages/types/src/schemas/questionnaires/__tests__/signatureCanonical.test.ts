@@ -163,6 +163,23 @@ describe('signature answer', () => {
       proxy: { relationship: 'caregiver', authority: 'healthcare_poa', authorityDescription: '  ' },
     })
     expect(blankAuthority.success).toBe(false)
+    expect(
+      answerSchema(def).safeParse({ typedName: '123', accepted: true, proxy: null }).success,
+    ).toBe(false)
+    expect(
+      answerSchema(def).safeParse({
+        typedName: 'Ada',
+        accepted: true,
+        proxy: { relationship: null, authority: null, authorityDescription: '' },
+      }).success,
+    ).toBe(false)
+    expect(
+      answerSchema(def).safeParse({
+        typedName: 'Ada',
+        accepted: true,
+        proxy: { relationship: 'caregiver', authority: null, authorityDescription: '123' },
+      }).success,
+    ).toBe(false)
     expect(scoringIssue(def)).toBe('signature questions are not scored')
     expect(definitionIssues({ ...def, documentKeys: ['treatment', 'treatment'] })).toEqual([
       'duplicate document key',
