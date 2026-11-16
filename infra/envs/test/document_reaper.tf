@@ -44,6 +44,6 @@ module "document_reaper" {
 
   schedule_expression = "rate(1 hour)"
   schedule_timezone   = "America/Chicago"
-  # Stays off until the pinned image contains this command. Deploy step 5 turns it on.
-  enabled = false
+  # On. Deploy pushes the image and runs migrations before this apply pins its digest.
+  enabled = true
 }
