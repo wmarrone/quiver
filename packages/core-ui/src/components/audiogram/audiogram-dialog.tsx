@@ -15,7 +15,13 @@ import { Label } from '@quiver/core-ui/components/ui/label'
 import { Switch } from '@quiver/core-ui/components/ui/switch'
 import { cn } from '@quiver/core-ui/lib/utils'
 
-import { hasPlottableAudiogram, parseAudgData, toChartSeries } from './audg-data.js'
+import {
+  hasPlottableAudiogram,
+  parseAudgData,
+  toChartSeries,
+  withheldLevelNote,
+  withheldSplRows,
+} from './audg-data.js'
 import { AudiogramChart } from './audiogram-chart.js'
 
 export type AudiogramDialogProps = {
@@ -68,7 +74,10 @@ export function AudiogramDialog({
   const [showSeverityBands, setShowSeverityBands] = React.useState(false)
   const audg = React.useMemo(() => parseAudgData(data), [data])
   const series = React.useMemo(() => (audg != null ? toChartSeries(audg) : []), [audg])
+  const caption = audg != null ? withheldLevelNote(audg) : null
+  const withheldSpl = React.useMemo(() => (audg != null ? withheldSplRows(audg) : []), [audg])
   const plottable = hasPlottableAudiogram(data)
+  const showChart = plottable || caption != null
   const chartKey = React.useMemo(
     () =>
       series
@@ -106,7 +115,7 @@ export function AudiogramDialog({
           </div>
         </DialogHeader>
         <div className="min-h-0 flex-1 overflow-auto py-4">
-          {!plottable ? (
+          {!showChart ? (
             <p className="text-muted-foreground text-sm">
               No valid audiogram threshold data to display.
             </p>
@@ -117,6 +126,8 @@ export function AudiogramDialog({
                 series={series}
                 interactionEnabled={open}
                 showSeverityBands={showSeverityBands}
+                caption={caption ?? undefined}
+                withheldSpl={withheldSpl}
               />
               {audg != null ? <AudiometerMetadata audg={audg} /> : null}
             </>

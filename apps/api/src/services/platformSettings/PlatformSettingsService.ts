@@ -26,7 +26,9 @@ import {
   readSunoScheduledHarvestMaxConcurrentOverride,
   readSunoFileFeedMissingTypeGraceHoursOverride,
   readWorkQueueMaxConcurrentHeavyOverride,
+  readAssistantLimitEnv,
   readPlatformAssistantMcpOverride,
+  readPlatformAssistantMcpWriteOverride,
 } from '../../config/env'
 import { PlatformSetting } from '../../entities/PlatformSetting'
 
@@ -140,6 +142,24 @@ function readEnvOverride(key: PlatformSettingKey): ScalarValue | BullseyeDefault
     }
     case 'platform.assistant_mcp':
       return readPlatformAssistantMcpOverride()
+    case 'platform.assistant_mcp_write':
+      return readPlatformAssistantMcpWriteOverride()
+    case 'platform.assistant_mcp_write_per_minute':
+      return readNonNegativeLimitEnv('PLATFORM_ASSISTANT_MCP_WRITE_PER_MINUTE')
+    case 'platform.assistant_mcp_write_per_day':
+      return readNonNegativeLimitEnv('PLATFORM_ASSISTANT_MCP_WRITE_PER_DAY')
+    case 'platform.assistant_mcp_deactivate_per_hour':
+      return readNonNegativeLimitEnv('PLATFORM_ASSISTANT_MCP_DEACTIVATE_PER_HOUR')
+    case 'platform.assistant_mcp_user_per_minute':
+      return readNonNegativeLimitEnv('PLATFORM_ASSISTANT_MCP_USER_PER_MINUTE')
+    case 'platform.assistant_mcp_ip_per_minute':
+      return readNonNegativeLimitEnv('PLATFORM_ASSISTANT_MCP_IP_PER_MINUTE')
+    case 'platform.documents_reaper_enabled': {
+      const raw = process.env.DOCUMENTS_REAPER_ENABLED?.trim().toLowerCase()
+      if (raw === 'true') return true
+      if (raw === 'false') return false
+      return undefined
+    }
     default: {
       const _exhaustive: never = key
       return _exhaustive
@@ -180,7 +200,21 @@ function payloadToFlat(
     'noahEs.subscriptionCheckIntervalMinutes': payload.noahEs.subscriptionCheckIntervalMinutes,
     'bullseye.defaultChart': copyChart(payload.bullseye.defaultChart),
     'platform.assistant_mcp': payload.platform.assistantMcp,
+    'platform.assistant_mcp_write': payload.platform.assistantMcpWrite,
+    'platform.assistant_mcp_write_per_minute': payload.platform.assistantMcpWritePerMinute,
+    'platform.assistant_mcp_write_per_day': payload.platform.assistantMcpWritePerDay,
+    'platform.assistant_mcp_deactivate_per_hour': payload.platform.assistantMcpDeactivatePerHour,
+    'platform.assistant_mcp_user_per_minute': payload.platform.assistantMcpUserPerMinute,
+    'platform.assistant_mcp_ip_per_minute': payload.platform.assistantMcpIpPerMinute,
+    'platform.documents_reaper_enabled': payload.platform.documentsReaperEnabled,
   }
+}
+
+/** Settings UI keeps a non-negative integer. A negative env is not an override here. */
+function readNonNegativeLimitEnv(name: string): number | undefined {
+  const value = readAssistantLimitEnv(name)
+  if (typeof value !== 'number' || value < 0) return undefined
+  return value
 }
 
 function flatToPayload(
@@ -217,6 +251,13 @@ function flatToPayload(
     },
     platform: {
       assistantMcp: values['platform.assistant_mcp'] === true,
+      assistantMcpWrite: values['platform.assistant_mcp_write'] === true,
+      assistantMcpWritePerMinute: Number(values['platform.assistant_mcp_write_per_minute']),
+      assistantMcpWritePerDay: Number(values['platform.assistant_mcp_write_per_day']),
+      assistantMcpDeactivatePerHour: Number(values['platform.assistant_mcp_deactivate_per_hour']),
+      assistantMcpUserPerMinute: Number(values['platform.assistant_mcp_user_per_minute']),
+      assistantMcpIpPerMinute: Number(values['platform.assistant_mcp_ip_per_minute']),
+      documentsReaperEnabled: values['platform.documents_reaper_enabled'] === true,
     },
   }
 }
@@ -253,6 +294,93 @@ export class PlatformSettingsService {
     })
     if (row != null && typeof row.valueJson === 'boolean') return row.valueJson
     return false
+  }
+
+  /**
+   * Write kill switch. Env wins, then a direct row read. The 60s cache is not
+   * used, so turning it off applies on the next call. A thrown read is off.
+   */
+  async getDocumentsReaperEnabled(): Promise<boolean> {
+    try {
+      const env = readEnvOverride('platform.documents_reaper_enabled')
+      if (typeof env === 'boolean') return env
+      const row = await this.dataSource.getRepository(PlatformSetting).findOne({
+        where: { settingKey: 'platform.documents_reaper_enabled' },
+      })
+      if (row != null && typeof row.valueJson === 'boolean') return row.valueJson
+      return true
+    } catch {
+      return false
+    }
+  }
+
+  async getAssistantMcpWrite(): Promise<boolean> {
+    try {
+      const env = readPlatformAssistantMcpWriteOverride()
+      if (env !== undefined) return env
+      const row = await this.dataSource.getRepository(PlatformSetting).findOne({
+        where: { settingKey: 'platform.assistant_mcp_write' },
+      })
+      if (row != null && typeof row.valueJson === 'boolean') return row.valueJson
+      return false
+    } catch {
+      return false
+    }
+  }
+
+  /** Uncached. 0 means no limit. A negative, fractional, or non-numeric value is `'invalid'`. */
+  async getAssistantMcpWritePerMinute(): Promise<number | 'invalid'> {
+    return this.readLimitSetting(
+      'platform.assistant_mcp_write_per_minute',
+      'PLATFORM_ASSISTANT_MCP_WRITE_PER_MINUTE',
+    )
+  }
+
+  async getAssistantMcpWritePerDay(): Promise<number | 'invalid'> {
+    return this.readLimitSetting(
+      'platform.assistant_mcp_write_per_day',
+      'PLATFORM_ASSISTANT_MCP_WRITE_PER_DAY',
+    )
+  }
+
+  async getAssistantMcpDeactivatePerHour(): Promise<number | 'invalid'> {
+    return this.readLimitSetting(
+      'platform.assistant_mcp_deactivate_per_hour',
+      'PLATFORM_ASSISTANT_MCP_DEACTIVATE_PER_HOUR',
+    )
+  }
+
+  async getAssistantMcpUserPerMinute(): Promise<number | 'invalid'> {
+    return this.readLimitSetting(
+      'platform.assistant_mcp_user_per_minute',
+      'PLATFORM_ASSISTANT_MCP_USER_PER_MINUTE',
+    )
+  }
+
+  async getAssistantMcpIpPerMinute(): Promise<number | 'invalid'> {
+    return this.readLimitSetting(
+      'platform.assistant_mcp_ip_per_minute',
+      'PLATFORM_ASSISTANT_MCP_IP_PER_MINUTE',
+    )
+  }
+
+  private async readLimitSetting(
+    key: PlatformSettingKey,
+    envName: string,
+  ): Promise<number | 'invalid'> {
+    const env = readAssistantLimitEnv(envName)
+    if (env === 'invalid') return 'invalid'
+    if (typeof env === 'number') return env
+    try {
+      const row = await this.dataSource.getRepository(PlatformSetting).findOne({
+        where: { settingKey: key },
+      })
+      if (row == null) return Number(catalogDefault(key))
+      if (typeof row.valueJson === 'number' && Number.isInteger(row.valueJson)) return row.valueJson
+      return 'invalid'
+    } catch {
+      return 'invalid'
+    }
   }
 
   async getEffective(): Promise<PlatformSettingsMetaPayload> {

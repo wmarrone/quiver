@@ -7,7 +7,10 @@ import { Org } from '../../../entities/Org'
 import { testPrincipal } from '../../../__tests__/testPrincipal'
 import { resolveFinancialDashboardScope } from '../financialDashboardScope'
 
-function makeRes(): { res: Response; bag: { status?: number; body?: { type?: string; detail?: string } } } {
+function makeRes(): {
+  res: Response
+  bag: { status?: number; body?: { type?: string; detail?: string } }
+} {
   const bag: { status?: number; body?: { type?: string; detail?: string } } = {}
   const res = {
     status(code: number) {
@@ -39,7 +42,10 @@ function makeDs(opts: {
         return { findOne: async () => opts.practice ?? null }
       }
       if (entity === Location) {
-        return { find: async () => opts.practiceLocations ?? [] }
+        return {
+          find: async () => opts.practiceLocations ?? [],
+          findOne: async () => null,
+        }
       }
       return { findOne: async () => null, find: async () => [] }
     },
@@ -158,5 +164,26 @@ describe('resolveFinancialDashboardScope practiceSlug', () => {
     })
     expect(result).toEqual({ ok: true, locationIds: undefined, focusOrgId: undefined })
     expect(rollup.resolvePracticeOrgs).not.toHaveBeenCalled()
+  })
+
+  it('404s a locationId that is outside the viewer rollup', async () => {
+    const { res, bag } = makeRes()
+    const viewer = {
+      resolvePracticeOrgs: vi.fn(async () => ({ orgIds: [20], orgSlugs: ['arrow'] })),
+    }
+    const result = await resolveFinancialDashboardScope({
+      req: makeReq({ locationId: '44' }),
+      res,
+      dataSource: makeDs({}),
+      rollupService: viewer as never,
+      effectiveOrgId: 2,
+      homeOrgId: 1,
+      nonclinicalScope: { kind: 'unrestricted' },
+    })
+    expect(result.ok).toBe(false)
+    expect(bag.status).toBe(404)
+    expect(bag.body?.type).toBe(PROBLEM_TYPES.notFound)
+    expect(bag.body?.detail).toMatch(/locationId/)
+    expect(viewer.resolvePracticeOrgs).toHaveBeenCalledWith(2, 1)
   })
 })

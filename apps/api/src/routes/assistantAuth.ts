@@ -27,7 +27,11 @@ import {
 } from '../services/assistant/AssistantGrantService'
 import type { AssistantOAuthTransactionService } from '../services/assistant/AssistantOAuthTransactionService'
 import { auditWriterFromRequest } from '../services/assistant/assistantRuntime'
-import { exactAssistantScope } from '../services/cognito/CognitoAccessTokenVerifier'
+import {
+  assistantScopeAllowsWrite,
+  exactAssistantScope,
+} from '../services/cognito/CognitoAccessTokenVerifier'
+import { cognitoAuthorizeScope, grantScopeLevel } from '../services/assistant/assistantScope'
 import type { CognitoAccessTokenVerifier } from '../services/cognito/CognitoAccessTokenVerifier'
 import type { CognitoIdTokenVerifier } from '../services/cognito/tokenVerifier'
 import type { CognitoAppClientCredentials } from '../services/auth/loadCognitoAppClient'
@@ -48,6 +52,8 @@ export type AssistantAuthDeps = {
   limiter: AssistantLimiter
   sessionSecret: string
   flagOn: () => Promise<boolean>
+  /** `platform.assistant_mcp_write`. Absent or throwing means off. */
+  writeOn?: () => Promise<boolean>
 }
 
 function noStore(res: Response): void {
@@ -79,8 +85,14 @@ function sessionId(req: Request): string {
 }
 
 function originMatches(req: Request): boolean {
-  const origin = req.header('origin')
-  return origin != null && origin === getApiPublicBaseUrl()
+  const site = req.header('sec-fetch-site')?.trim().toLowerCase()
+  if (site === 'cross-site' || site === 'same-site') return false
+  if (site === 'same-origin') return true
+  if (site == null || site === 'none') {
+    const origin = req.header('origin')
+    return origin != null && origin === getApiPublicBaseUrl()
+  }
+  return false
 }
 
 function callbackUrl(): string {
@@ -91,17 +103,27 @@ function allowlistHit(uri: string): { uri: string; displayName: string } | null 
   return getAssistantOauthRedirectAllowlist().find((entry) => entry.uri === uri) ?? null
 }
 
+async function writeSettingOn(deps: AssistantAuthDeps): Promise<boolean> {
+  if (deps.writeOn == null) return false
+  try {
+    return (await deps.writeOn()) === true
+  } catch {
+    return false
+  }
+}
+
 function cognitoAuthorizeUrl(input: {
   state: string
   nonce: string
   codeChallenge: string
   identityProvider?: string
   clientId: string
+  scope: string
 }): string {
   const u = new URL(`${getCognitoOAuthBaseUrl()}/oauth2/authorize`)
   u.searchParams.set('client_id', input.clientId)
   u.searchParams.set('response_type', 'code')
-  u.searchParams.set('scope', 'openid quiver/api.read')
+  u.searchParams.set('scope', input.scope)
   u.searchParams.set('redirect_uri', callbackUrl())
   u.searchParams.set('state', input.state)
   u.searchParams.set('nonce', input.nonce)
@@ -193,11 +215,14 @@ export function createAssistantAuthRouter(deps: AssistantAuthDeps): RequestHandl
       sendProblem(res, 400, PROBLEM_TYPES.badRequest, 'Invalid authorization request')
       return
     }
+    const requestedWrite = assistantScopeAllowsWrite(scope)
     const inserted = await deps.transactions.insertConnector({
       redirectUri,
       connectorState: state,
       codeChallenge: challenge,
+      requestedWrite,
     })
+    const authorizeScope = cognitoAuthorizeScope(requestedWrite, await writeSettingOn(deps))
     let identityProvider: string | undefined
     if (req.user?.email) {
       identityProvider = await identityProviderForEmail(deps.dataSource, req.user.email)
@@ -208,6 +233,7 @@ export function createAssistantAuthRouter(deps: AssistantAuthDeps): RequestHandl
         nonce: inserted.nonce,
         codeChallenge: inserted.codeChallenge,
         clientId: deps.credentials.clientId,
+        scope: authorizeScope,
         ...(identityProvider != null ? { identityProvider } : {}),
       }),
     )
@@ -283,6 +309,7 @@ export function createAssistantAuthRouter(deps: AssistantAuthDeps): RequestHandl
         nonce: inserted.nonce,
         codeChallenge: inserted.codeChallenge,
         clientId: deps.credentials.clientId,
+        scope: cognitoAuthorizeScope(false, false),
         ...(identityProvider != null ? { identityProvider } : {}),
       }),
     )
@@ -328,7 +355,7 @@ export function createAssistantAuthRouter(deps: AssistantAuthDeps): RequestHandl
       return
     }
     let idClaims: { cognitoSub: string; email?: string; claims: Readonly<Record<string, unknown>> }
-    let access: { sub: string; username: string; originJti: string | null }
+    let access: { sub: string; username: string; originJti: string | null; write: boolean }
     try {
       idClaims = await deps.idVerifier.verifyCognitoIdToken(idToken)
       access = await deps.accessVerifier.verify(accessToken)
@@ -383,6 +410,7 @@ export function createAssistantAuthRouter(deps: AssistantAuthDeps): RequestHandl
         cognitoOriginJti: access.originJti,
         userId: user.id,
         nonce,
+        tokenHasWrite: access.write === true,
       })
       if (bound == null) {
         await revokeQuiet(refresh, deps.credentials)
@@ -399,17 +427,25 @@ export function createAssistantAuthRouter(deps: AssistantAuthDeps): RequestHandl
           ? allowlistHit(bound.row.connectorRedirectUri)
           : null
       const host = entry != null ? new URL(entry.uri).host : 'Quiver settings'
+      const settings = bound.row.kind === 'settings'
       html(
         res,
         200,
         consentPage({
+          kind: settings ? 'settings' : 'connector',
           connectorName: entry?.displayName ?? 'Quiver settings',
           redirectHost: host,
           userLabel: `${user.firstName} ${user.lastName}`.trim(),
           email: user.email ?? '',
           csrfToken: bound.csrfToken,
           slug: bound.row.slug,
-          replacing: grant?.status === 'active',
+          replacing:
+            grant?.status === 'active' && (!settings || grant.connectorRefreshHash != null),
+          offerWrite:
+            !settings &&
+            bound.row.connectorRequestedWrite === true &&
+            bound.row.tokenHasWrite === true &&
+            (await writeSettingOn(deps)),
         }),
       )
     } catch (err) {
@@ -479,6 +515,13 @@ export function createAssistantAuthRouter(deps: AssistantAuthDeps): RequestHandl
           userId: user.id,
           actorOrgId: user.orgId,
           oauthClientId: deps.credentials.clientId,
+          scopeLevel: grantScopeLevel({
+            ticked: formValue(req, 'write') === '1',
+            tokenHasWrite: row.tokenHasWrite === true,
+            connectorRequestedWrite: row.connectorRequestedWrite === true,
+            writeSettingOn: await writeSettingOn(deps),
+            settingsFlow: row.kind === 'settings',
+          }),
         },
         auditWriterFromRequest(req),
       )
@@ -487,7 +530,10 @@ export function createAssistantAuthRouter(deps: AssistantAuthDeps): RequestHandl
         html(
           res,
           502,
-          messagePage('Connection failed', 'The previous connection could not be revoked.'),
+          messagePage(
+            'Connection failed',
+            'Quiver could not end your previous assistant connection, so nothing was changed. Wait a few minutes, then start again.',
+          ),
         )
         return
       }

@@ -80,6 +80,8 @@ const TEST_ORG_NAME_PATTERNS: readonly string[] = [
   'Net %',
   'Net2 %',
   'Y %',
+  // tests/integration/marketing/qvr155-guest-runs.test.ts
+  'QVR-155 %',
 ]
 
 interface OrgRow {

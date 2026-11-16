@@ -1,4 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+
+import { DEFINITION_VERSION } from '@quiver/definitions'
 import type { VcpActualsHorizon, VcpPlannerActualsResponse } from '@quiver/types'
 import { UNATTRIBUTED_LOCATION_ID } from '../vcpAttributedLocation'
 import { VcpPlannerActualsService } from '../vcpPlannerActualsService'
@@ -77,12 +79,6 @@ describe('VCP planner snapshot ↔ live reconciliation', () => {
     { locationId: LOC_A, totalUnits: 50, tpaUnits: 10 },
     { locationId: LOC_B, totalUnits: 150, tpaUnits: 60 },
     { locationId: UNATTRIBUTED, totalUnits: 20, tpaUnits: 2 },
-  ]
-
-  const TPA_ECONOMICS_ROWS = [
-    { locationId: LOC_A, fitCents: 130000, fitCount: 2, addlCents: 30000 },
-    { locationId: LOC_B, fitCents: 450000, fitCount: 6, addlCents: 90000 },
-    { locationId: UNATTRIBUTED, fitCents: 50000, fitCount: 1, addlCents: 5000 },
   ]
 
   const VISIT_TIME_ROWS = [
@@ -296,7 +292,7 @@ describe('VCP planner snapshot ↔ live reconciliation', () => {
   /**
    * Which location id set a raw query was scoped to, or null for practice scope.
    * The location bind is the last `LOCATION_IDS` member / array — some queries
-   * append a constant (e.g. NEW_PATIENT_TIME_ON_DAYS) after it.
+   * append a constant (e.g. NEW_PATIENT_WINDOW_DAYS) after it.
    */
   function scopedLocations(sql: string, binds: readonly unknown[]): number[] | null {
     if (!sql.includes('location_id IN (?)') && !sql.includes('location_id = ?')) return null
@@ -351,6 +347,15 @@ describe('VCP planner snapshot ↔ live reconciliation', () => {
     sql.includes('AS locationId') || sql.includes('location_id AS locationId')
 
   function query(sql: string, binds: readonly unknown[] = []): Promise<unknown[]> {
+    if (sql.includes('rpt_org_cohort_recompute_lock')) {
+      return Promise.resolve([
+        {
+          holder: 'snapshot-test',
+          expiresAt: new Date('2099-01-01T00:00:00.000Z'),
+          dbNow: new Date('2026-01-01T00:00:00.000Z'),
+        },
+      ])
+    }
     const scope = scopedLocations(sql, binds)
 
     if (sql.includes('SELECT patientId, scheduledAt, locationId')) {
@@ -433,6 +438,121 @@ describe('VCP planner snapshot ↔ live reconciliation', () => {
           : aggregate(OPPORTUNITY_ROWS, scope, ['year', 'month']),
       )
     }
+    if (sql.includes('SELECT DISTINCT invoice.org_id AS orgId')) {
+      return Promise.resolve([{ orgId: ORG_ID, patientId: 9001 }])
+    }
+    if (sql.includes('cand.patient_id = ev.patient_id')) {
+      return Promise.resolve([
+        {
+          orgId: ORG_ID,
+          patientId: 9001,
+          testDate: '2026-01-15',
+          locationId: LOC_A,
+          bookedChannel: 'private',
+          opportunistic: 0,
+          rn: 1,
+        },
+        {
+          orgId: ORG_ID,
+          patientId: 9002,
+          testDate: '2026-01-15',
+          locationId: LOC_A,
+          bookedChannel: 'private',
+          opportunistic: 0,
+          rn: 1,
+        },
+      ])
+    }
+    if (sql.includes('AS returnedOn')) {
+      return Promise.resolve([
+        {
+          orgId: ORG_ID,
+          patientId: 9001,
+          lineId: '1',
+          issuedOn: '2026-01-20',
+          returnedOn: '2026-03-10',
+          exchangedOn: null,
+          managedCare: 0,
+        },
+        {
+          orgId: ORG_ID,
+          patientId: 9002,
+          lineId: '2',
+          issuedOn: '2026-01-20',
+          returnedOn: null,
+          exchangedOn: '2026-03-10',
+          managedCare: 0,
+        },
+      ])
+    }
+    if (sql.includes('AS haidQty')) {
+      return Promise.resolve(
+        ATP_ROWS.flatMap((row) => {
+          const tpaCents = row.totalCents - row.privateTotalCents
+          const tpaCount = row.invoiceCount - row.privateInvoiceCount
+          const out: Array<Record<string, number>> = []
+          if (row.privateInvoiceCount > 0) {
+            out.push({
+              locationId: row.locationId,
+              haidQty: 1,
+              netCents: row.privateTotalCents / row.privateInvoiceCount,
+              dq: row.privateInvoiceCount,
+              managedCare: 0,
+            })
+          }
+          if (tpaCount > 0) {
+            out.push({
+              locationId: row.locationId,
+              haidQty: 1,
+              netCents: tpaCents / tpaCount,
+              dq: tpaCount,
+              managedCare: 1,
+            })
+          }
+          return out
+        }).concat([
+          {
+            locationId: LOC_A,
+            haidQty: 2,
+            netCents: 18_000,
+            dq: 1,
+            managedCare: 0,
+          },
+        ]),
+      )
+    }
+    if (sql.includes('adj.line_item_id AS lineId')) {
+      expect(sql).toContain('cdr_adjustment_type_mapping')
+      expect(sql).not.toContain('adjustment_type IN')
+      return Promise.resolve([
+        { invoiceId: 'fee-a', lineId: null, postedOn: '2026-04-20', cents: -4000 },
+        { invoiceId: 'fee-b', lineId: 'fit-c', postedOn: '2026-04-18', cents: -10000 },
+      ])
+    }
+    if (sql.includes('AS preTaxCents') && !sql.includes('fee_role')) {
+      return Promise.resolve([
+        { id: 'fit-a', invoiceId: 'fee-a', preTaxCents: 65000 },
+        { id: 'fit-b', invoiceId: 'fee-a', preTaxCents: 65000 },
+        { id: 'add-a', invoiceId: 'fee-a', preTaxCents: 30000 },
+        { id: 'fit-c', invoiceId: 'fee-b', preTaxCents: 450000 },
+        { id: 'fit-d', invoiceId: 'fee-u', preTaxCents: 50000 },
+      ])
+    }
+    if (sql.includes('AS privateCents')) {
+      expect(sql).toContain('cdr_adjustment_type_mapping')
+      expect(sql).not.toContain('adjustment_type IN')
+      return Promise.resolve([
+        {
+          year: 2026,
+          month: 3,
+          locationId: LOC_A,
+          cents: -500,
+          privateCents: -300,
+          tpaCents: -200,
+          nullLinks: 1,
+        },
+      ])
+    }
     return Promise.resolve([])
   }
 
@@ -460,10 +580,100 @@ describe('VCP planner snapshot ↔ live reconciliation', () => {
     }
     // These metrics always group by location in SQL and narrow in memory, so the
     // mock returns every location regardless of scope.
+    const clauses: string[] = []
+    qb.andWhere = vi.fn((sql: unknown) => {
+      if (typeof sql === 'string') clauses.push(sql)
+      return chain()
+    })
     qb.getRawMany = vi.fn(async () => {
-      if (aliases.includes('invoiceCount')) return ATP_ROWS
+      if (clauses.some((sql) => sql.includes('returned_at'))) {
+        return [
+          {
+            year: 2026,
+            month: 3,
+            locationId: LOC_A,
+            netCents: 0,
+            tpaNetCents: 0,
+            units: -1,
+            tpaUnits: 0,
+          },
+        ]
+      }
+      if (aliases.includes('feeRole')) {
+        return [
+          {
+            locationId: LOC_A,
+            lineId: 'fit-a',
+            invoiceId: 'fee-a',
+            preTaxCents: 65000,
+            deliveredOn: '2026-04-15',
+            feeRole: 'tpa_fitting_fee',
+          },
+          {
+            locationId: LOC_A,
+            lineId: 'fit-b',
+            invoiceId: 'fee-a',
+            preTaxCents: 65000,
+            deliveredOn: '2026-04-16',
+            feeRole: 'tpa_fitting_fee',
+          },
+          {
+            locationId: LOC_A,
+            lineId: 'add-a',
+            invoiceId: 'fee-a',
+            preTaxCents: 30000,
+            deliveredOn: '2026-05-01',
+            feeRole: 'tpa_addl',
+          },
+          {
+            locationId: LOC_B,
+            lineId: 'fit-c',
+            invoiceId: 'fee-b',
+            preTaxCents: 450000,
+            deliveredOn: '2026-04-15',
+            feeRole: 'tpa_fitting_fee',
+          },
+          {
+            locationId: UNATTRIBUTED,
+            lineId: 'fit-d',
+            invoiceId: 'fee-u',
+            preTaxCents: 50000,
+            deliveredOn: '2026-04-15',
+            feeRole: 'tpa_fitting_fee',
+          },
+        ]
+      }
+      if (aliases.includes('netCents')) {
+        return [
+          ...REVENUE_ROWS.map((row) => ({
+            ...row,
+            netCents: row.totalCents,
+            tpaNetCents: 0,
+            units: 0,
+            tpaUnits: 0,
+          })),
+          // One hearing-aid pair delivered across April and May.
+          {
+            year: 2026,
+            month: 4,
+            locationId: LOC_A,
+            netCents: 0,
+            tpaNetCents: 0,
+            units: 1,
+            tpaUnits: 0,
+          },
+          {
+            year: 2026,
+            month: 5,
+            locationId: LOC_A,
+            netCents: 0,
+            tpaNetCents: 0,
+            units: 1,
+            tpaUnits: 0,
+          },
+        ]
+      }
       if (aliases.includes('year')) return REVENUE_ROWS
-      if (aliases.includes('fitCents')) return TPA_ECONOMICS_ROWS
       if (aliases.includes('totalUnits')) return UNIT_ROWS
       return []
     })
@@ -573,7 +783,12 @@ describe('VCP planner snapshot ↔ live reconciliation', () => {
 
     dataSource = {
       query: vi.fn((sql: string, binds?: unknown[]) => query(sql, binds ?? [])),
-      transaction: vi.fn(async (fn: (m: unknown) => Promise<unknown>) => fn({})),
+      transaction: vi.fn(async (fn: (m: unknown) => Promise<unknown>) =>
+        fn({
+          query: (sql: string, binds?: unknown[]) => query(sql, binds ?? []),
+          getRepository: () => snapshotRepo,
+        }),
+      ),
       getRepository: (entity: { name?: string }) => {
         switch (entity.name) {
           case 'CdrInvoice':
@@ -705,10 +920,26 @@ describe('VCP planner snapshot ↔ live reconciliation', () => {
   for (const horizon of ['T3', 'T12'] as const) {
     it(`practice snapshot equals live actuals (${horizon})`, async () => {
       const live = await liveActuals(horizon)
-      await writeOrgPlannerMetricSnapshot(dataSource as never, ORG_ID, asOf)
+      await writeOrgPlannerMetricSnapshot(dataSource as never, ORG_ID, asOf, undefined, {
+        holder: 'snapshot-test',
+      })
       const snapshot = await snapshotActuals(horizon)
       expect(snapshot).not.toBeNull()
       expect(snapshot).toEqual(live)
+      for (const key of [
+        'repurchasedCountActual',
+        'opportunisticCloseRateActual',
+        'testApptNoShowRateActual',
+        'testApptCancelRateActual',
+      ] as const) {
+        expect(live).toHaveProperty(key)
+        expect(snapshot).toHaveProperty(key)
+        expect(snapshot![key]).toEqual(live[key])
+      }
+      // Pair (+2) and the March return (−1). Fit fee includes the no-line split and the line concession.
+      expect(live.totalUnitCountActual).toBe(1)
+      expect(live.tpaFitFeeActual).toBe(1542)
+      expect(live.tpaAddlRevenueActual).toBe(73)
     })
 
     for (const [label, locationId] of [
@@ -718,7 +949,9 @@ describe('VCP planner snapshot ↔ live reconciliation', () => {
     ] as const) {
       it(`${label} snapshot equals live actuals (${horizon})`, async () => {
         const live = await liveActuals(horizon, [locationId])
-        await writeOrgPlannerMetricSnapshot(dataSource as never, ORG_ID, asOf)
+        await writeOrgPlannerMetricSnapshot(dataSource as never, ORG_ID, asOf, undefined, {
+          holder: 'snapshot-test',
+        })
         const snapshot = await snapshotActuals(horizon, [locationId])
         expect(snapshot).not.toBeNull()
         expect(snapshot).toEqual(live)
@@ -728,7 +961,9 @@ describe('VCP planner snapshot ↔ live reconciliation', () => {
     it(`two-location operating-unit snapshot equals live actuals (${horizon})`, async () => {
       const ouIds = [LOC_A, LOC_B]
       const live = await liveActuals(horizon, ouIds)
-      await writeOrgPlannerMetricSnapshot(dataSource as never, ORG_ID, asOf)
+      await writeOrgPlannerMetricSnapshot(dataSource as never, ORG_ID, asOf, undefined, {
+        holder: 'snapshot-test',
+      })
       const snapshot = await snapshotActuals(horizon, ouIds)
       expect(snapshot).not.toBeNull()
       expect(snapshot).toEqual(live)
@@ -805,7 +1040,9 @@ describe('VCP planner snapshot ↔ live reconciliation', () => {
   })
 
   it('overlays scope metadata on snapshot hits for operating-unit sets', async () => {
-    await writeOrgPlannerMetricSnapshot(dataSource as never, ORG_ID, asOf)
+    await writeOrgPlannerMetricSnapshot(dataSource as never, ORG_ID, asOf, undefined, {
+      holder: 'snapshot-test',
+    })
     const result = await liveActualsRaw('T3', {
       locationIds: [LOC_A, LOC_B],
       scopeKind: 'operating_unit',
@@ -821,7 +1058,9 @@ describe('VCP planner snapshot ↔ live reconciliation', () => {
   })
 
   it('misses the snapshot path when one member slice of a set is stale', async () => {
-    await writeOrgPlannerMetricSnapshot(dataSource as never, ORG_ID, asOf)
+    await writeOrgPlannerMetricSnapshot(dataSource as never, ORG_ID, asOf, undefined, {
+      holder: 'snapshot-test',
+    })
     const locB = snapshotRows.find((r) => r.locationId === LOC_B && r.horizon === 'T3')
     expect(locB).toBeDefined()
     locB!.computedAt = new Date(asOf.getTime() - 48 * 60 * 60 * 1000)
@@ -837,8 +1076,22 @@ describe('VCP planner snapshot ↔ live reconciliation', () => {
     expect(live.revenueCents).toBeGreaterThan(0)
   })
 
-  it('misses with versionMismatch when the snapshot was computed before the civil-date axis', async () => {
-    await writeOrgPlannerMetricSnapshot(dataSource as never, ORG_ID, asOf)
+  it('misses with versionMismatch when definition_version is not the deployed constant', async () => {
+    await writeOrgPlannerMetricSnapshot(dataSource as never, ORG_ID, asOf, undefined, {
+      holder: 'snapshot-test',
+    })
+    for (const row of snapshotRows) row.definitionVersion = 0
+
+    const snapshot = await getActualsFromSnapshot(dataSource as never, [ORG_ID], 'T3', [ORG_SLUG], {
+      asOf,
+    })
+    expect(snapshot).toEqual({ ok: false, missReason: 'versionMismatch' })
+  })
+
+  it('misses with versionMismatch when the snapshot was computed before the calendar-date axis', async () => {
+    await writeOrgPlannerMetricSnapshot(dataSource as never, ORG_ID, asOf, undefined, {
+      holder: 'snapshot-test',
+    })
     for (const row of snapshotRows) row.computationVersion = 0
 
     const snapshot = await getActualsFromSnapshot(dataSource as never, [ORG_ID], 'T3', [ORG_SLUG], {
@@ -848,7 +1101,9 @@ describe('VCP planner snapshot ↔ live reconciliation', () => {
   })
 
   it('misses with schemaMismatch when primitives lack new counter fields', async () => {
-    await writeOrgPlannerMetricSnapshot(dataSource as never, ORG_ID, asOf)
+    await writeOrgPlannerMetricSnapshot(dataSource as never, ORG_ID, asOf, undefined, {
+      holder: 'snapshot-test',
+    })
     const row = snapshotRows.find((r) => r.locationId === -1 && r.horizon === 'T3')
     expect(row).toBeDefined()
     const legacy = { ...row!.primitives }
@@ -867,7 +1122,9 @@ describe('VCP planner snapshot ↔ live reconciliation', () => {
   })
 
   it('misses with stale when the snapshot is older than the freshness window', async () => {
-    await writeOrgPlannerMetricSnapshot(dataSource as never, ORG_ID, asOf)
+    await writeOrgPlannerMetricSnapshot(dataSource as never, ORG_ID, asOf, undefined, {
+      holder: 'snapshot-test',
+    })
     const staleAsOf = new Date(asOf.getTime() + 48 * 60 * 60 * 1000)
     const snapshot = await getActualsFromSnapshot(dataSource as never, [ORG_ID], 'T3', [ORG_SLUG], {
       asOf: staleAsOf,
@@ -876,7 +1133,9 @@ describe('VCP planner snapshot ↔ live reconciliation', () => {
   })
 
   it('misses with missing when a rollup org has no snapshot slice', async () => {
-    await writeOrgPlannerMetricSnapshot(dataSource as never, ORG_ID, asOf)
+    await writeOrgPlannerMetricSnapshot(dataSource as never, ORG_ID, asOf, undefined, {
+      holder: 'snapshot-test',
+    })
     const snapshot = await getActualsFromSnapshot(
       dataSource as never,
       [ORG_ID, 999],
@@ -888,7 +1147,9 @@ describe('VCP planner snapshot ↔ live reconciliation', () => {
   })
 
   it('deletes orphaned location slices on rewrite', async () => {
-    await writeOrgPlannerMetricSnapshot(dataSource as never, ORG_ID, asOf)
+    await writeOrgPlannerMetricSnapshot(dataSource as never, ORG_ID, asOf, undefined, {
+      holder: 'snapshot-test',
+    })
     const orphanLocationId = 999
     const practiceRow = snapshotRows.find((r) => r.locationId === -1 && r.horizon === 'T3')
     expect(practiceRow).toBeDefined()
@@ -899,6 +1160,7 @@ describe('VCP planner snapshot ↔ live reconciliation', () => {
       horizon: 'T3',
       primitives: practiceRow!.primitives,
       computationVersion: PLANNER_SNAPSHOT_COMPUTATION_VERSION,
+      definitionVersion: DEFINITION_VERSION,
       computedAt: asOf,
       createdAt: asOf,
       updatedAt: asOf,
@@ -908,7 +1170,9 @@ describe('VCP planner snapshot ↔ live reconciliation', () => {
     const before = await snapshotActuals('T3', [orphanLocationId])
     expect(before).not.toBeNull()
 
-    await writeOrgPlannerMetricSnapshot(dataSource as never, ORG_ID, asOf)
+    await writeOrgPlannerMetricSnapshot(dataSource as never, ORG_ID, asOf, undefined, {
+      holder: 'snapshot-test',
+    })
     const after = await snapshotActuals('T3', [orphanLocationId])
     expect(after).toBeNull()
     expect(snapshotRows.some((r) => r.locationId === orphanLocationId)).toBe(false)

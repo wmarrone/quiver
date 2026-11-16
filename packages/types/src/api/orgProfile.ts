@@ -23,6 +23,8 @@ export type OrgOperationalProfileResponse = {
   deactivatedAt: string | null
   createdAt: string | null
   updatedAt: string | null
+  /** Present only when this PATCH cleared a deactivated profile. */
+  reactivated?: true
 }
 
 export type PatchOrgOperationalProfileRequest = {

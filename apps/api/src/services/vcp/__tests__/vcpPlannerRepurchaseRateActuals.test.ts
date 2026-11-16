@@ -1,7 +1,14 @@
 import { describe, expect, it, vi } from 'vitest'
 import { eachMonthInWindow, trailingMonthWindow } from '../vcpTrailingWindow.js'
 import { queryVcpPlannerRepurchaseRateActuals } from '../vcpPlannerRepurchaseRateActuals.js'
-import { NEW_PATIENT_TIME_ON_DAYS } from '../vcpVisitDuration.js'
+import { NEW_PATIENT_WINDOW_DAYS } from '@quiver/definitions'
+
+function metricQuery(rows: unknown[]) {
+  return vi.fn((sql: string, _params: unknown[] = []) => {
+    if (sql.includes('SELECT DISTINCT invoice.org_id AS orgId')) return Promise.resolve([])
+    return Promise.resolve(rows)
+  })
+}
 
 function materializedRowsForWindow(
   orgIds: number[],
@@ -26,7 +33,7 @@ describe('queryVcpPlannerRepurchaseRateActuals', () => {
       window,
     })
 
-    expect(result).toEqual({ repurchaseRateActual: null })
+    expect(result).toEqual({ repurchaseRateActual: null, repurchasedCount: 0 })
     expect(dataSource.query).not.toHaveBeenCalled()
   })
 
@@ -37,7 +44,7 @@ describe('queryVcpPlannerRepurchaseRateActuals', () => {
       findOne: vi.fn().mockResolvedValue({ computedAt: new Date('2026-06-04T00:00:00.000Z') }),
     }
     const dataSource = {
-      query: vi.fn().mockResolvedValue([{ repurchaseOppCount: '8', repurchasedCount: '2' }]),
+      query: metricQuery([{ repurchaseOppCount: '8', repurchasedCount: '2' }]),
       getRepository: vi.fn(() => cohortMaterializedRepo),
     }
 
@@ -46,13 +53,19 @@ describe('queryVcpPlannerRepurchaseRateActuals', () => {
       window,
     })
 
-    expect(result).toEqual({ repurchaseRateActual: 25 })
-    expect(dataSource.query).toHaveBeenCalledTimes(1)
-    const [sql, params] = dataSource.query.mock.calls[0] as [string, unknown[]]
+    expect(result).toEqual({ repurchaseRateActual: 25, repurchasedCount: 2 })
+    expect(dataSource.query).toHaveBeenCalledTimes(2)
+    const metric = dataSource.query.mock.calls.find((call) =>
+      String(call[0]).includes('window_repurchase_opps'),
+    ) as [string, unknown[]]
+    const reversal = dataSource.query.mock.calls.find((call) =>
+      String(call[0]).includes('SELECT DISTINCT invoice.org_id AS orgId'),
+    ) as [string, unknown[]]
+    expect(reversal[0]).toContain('SELECT DISTINCT invoice.org_id AS orgId')
+    const [sql, params] = metric
     expect(sql).toContain('window_repurchase_opps')
     expect(sql).toContain("cohort_type = 'repurchase'")
-    expect(sql).toContain("line.type_code = 'HAID'")
-    expect(params[params.length - 1]).toBe(NEW_PATIENT_TIME_ON_DAYS)
+    expect(params.slice(-2)).toEqual([NEW_PATIENT_WINDOW_DAYS, window.salesThroughDateExclusive])
   })
 
   it('returns null when there are no repurchase opportunities in the window', async () => {
@@ -62,7 +75,7 @@ describe('queryVcpPlannerRepurchaseRateActuals', () => {
       findOne: vi.fn().mockResolvedValue({ computedAt: new Date('2026-06-04T00:00:00.000Z') }),
     }
     const dataSource = {
-      query: vi.fn().mockResolvedValue([{ repurchaseOppCount: '0', repurchasedCount: '0' }]),
+      query: metricQuery([{ repurchaseOppCount: '0', repurchasedCount: '0' }]),
       getRepository: vi.fn(() => cohortMaterializedRepo),
     }
 
@@ -81,7 +94,7 @@ describe('queryVcpPlannerRepurchaseRateActuals', () => {
       findOne: vi.fn().mockResolvedValue({ computedAt: new Date('2026-06-04T00:00:00.000Z') }),
     }
     const dataSource = {
-      query: vi.fn().mockResolvedValue([{ repurchaseOppCount: '4', repurchasedCount: '1' }]),
+      query: metricQuery([{ repurchaseOppCount: '4', repurchasedCount: '1' }]),
       getRepository: vi.fn(() => cohortMaterializedRepo),
     }
 
@@ -91,9 +104,12 @@ describe('queryVcpPlannerRepurchaseRateActuals', () => {
       locationIds: [42, 43],
     })
 
-    const [sql, params] = dataSource.query.mock.calls[0] as [string, unknown[]]
+    const metric = dataSource.query.mock.calls.find((call) =>
+      String(call[0]).includes('window_repurchase_opps'),
+    ) as [string, unknown[]]
+    const [sql, params] = metric
     expect(sql).toContain('location_id IN (?)')
-    expect(params[params.length - 2]).toEqual([42, 43])
-    expect(params[params.length - 1]).toBe(NEW_PATIENT_TIME_ON_DAYS)
+    expect(params).toContainEqual([42, 43])
+    expect(params.slice(-2)).toEqual([NEW_PATIENT_WINDOW_DAYS, window.salesThroughDateExclusive])
   })
 })

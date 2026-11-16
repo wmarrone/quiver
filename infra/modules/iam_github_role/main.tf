@@ -21,6 +21,16 @@ data "aws_iam_policy_document" "trust" {
       variable = "token.actions.githubusercontent.com:sub"
       values   = var.sub_claims
     }
+
+    dynamic "condition" {
+      for_each = var.job_workflow_ref == null ? [] : [var.job_workflow_ref]
+
+      content {
+        test     = "StringLike"
+        variable = "token.actions.githubusercontent.com:job_workflow_ref"
+        values   = [condition.value]
+      }
+    }
   }
 }
 
@@ -29,6 +39,15 @@ resource "aws_iam_role" "this" {
   description          = var.role_description
   assume_role_policy   = data.aws_iam_policy_document.trust.json
   max_session_duration = var.max_session_duration
+
+  lifecycle {
+    precondition {
+      condition = !var.enable_state_access || (
+        var.state_bucket_arn != null && var.state_key_prefix != null && var.state_kms_key_arn != null
+      )
+      error_message = "enable_state_access requires state_bucket_arn, state_key_prefix, and state_kms_key_arn."
+    }
+  }
 }
 
 resource "aws_iam_role_policy_attachment" "managed" {
@@ -49,17 +68,26 @@ resource "aws_iam_role_policy" "inline" {
 # State bucket access, scoped by s3:prefix so the role can never wander into
 # another env's state file.
 
+locals {
+  # count 0 still type-checks these expressions. The dummy values are never attached.
+  state_bucket_arn  = coalesce(var.state_bucket_arn, "arn:aws:s3:::state-access-disabled")
+  state_key_prefix  = coalesce(var.state_key_prefix, "disabled/")
+  state_kms_key_arn = coalesce(var.state_kms_key_arn, "arn:aws:kms:us-east-2:disabled:alias/state-access-disabled")
+}
+
 data "aws_iam_policy_document" "state_access" {
+  count = var.enable_state_access ? 1 : 0
+
   statement {
     sid       = "ListStateBucketScopedToEnvPrefix"
     effect    = "Allow"
     actions   = ["s3:ListBucket", "s3:GetBucketLocation"]
-    resources = [var.state_bucket_arn]
+    resources = [local.state_bucket_arn]
 
     condition {
       test     = "StringLike"
       variable = "s3:prefix"
-      values   = ["${var.state_key_prefix}*"]
+      values   = ["${local.state_key_prefix}*"]
     }
   }
 
@@ -70,7 +98,7 @@ data "aws_iam_policy_document" "state_access" {
       "s3:GetObject",
       "s3:GetObjectVersion",
     ]
-    resources = ["${var.state_bucket_arn}/${var.state_key_prefix}*"]
+    resources = ["${local.state_bucket_arn}/${local.state_key_prefix}*"]
   }
 
   dynamic "statement" {
@@ -84,7 +112,7 @@ data "aws_iam_policy_document" "state_access" {
         "s3:DeleteObject",
         "s3:DeleteObjectVersion",
       ]
-      resources = ["${var.state_bucket_arn}/${var.state_key_prefix}*"]
+      resources = ["${local.state_bucket_arn}/${local.state_key_prefix}*"]
     }
   }
 
@@ -95,14 +123,16 @@ data "aws_iam_policy_document" "state_access" {
       ["kms:Decrypt", "kms:DescribeKey"],
       var.state_read_only ? [] : ["kms:Encrypt", "kms:GenerateDataKey", "kms:ReEncryptFrom", "kms:ReEncryptTo"],
     )
-    resources = [var.state_kms_key_arn]
+    resources = [local.state_kms_key_arn]
   }
 }
 
 resource "aws_iam_role_policy" "state_access" {
+  count = var.enable_state_access ? 1 : 0
+
   name   = "state-access"
   role   = aws_iam_role.this.id
-  policy = data.aws_iam_policy_document.state_access.json
+  policy = data.aws_iam_policy_document.state_access[0].json
 }
 
 # ECR push (deploy roles only). Empty ecr_repo_arns skips the policy entirely.

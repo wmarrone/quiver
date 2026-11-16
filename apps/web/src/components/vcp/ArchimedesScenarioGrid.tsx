@@ -67,7 +67,7 @@ const SHORT_LABELS: Partial<Record<ArchimedesLeverKey | 'usedHours', string>> = 
   timeOnExisting: 'Time existing',
   closeRate: 'Close %',
   tpaCloseRate: 'TPA fit %',
-  atp: 'ATP $',
+  atp: 'Private $',
   tpaFitFee: 'TPA fee $',
   tpaAddlRevenue: 'TPA add-on $',
   repurchaseRate: 'Repurchase %',

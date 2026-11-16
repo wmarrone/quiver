@@ -339,6 +339,8 @@ There is **no** `cdr_clinic.*` action — harvest writes to the hybrid `location
 
 Unattended scheduled harvest writes two additional actions via `appendAuditEvent` (not `recordAuditEvent` — that helper does not forward `effectiveOrgId` on the no-request path). `actor_user_id` is null. `actor_org_id` is `AUTH_SYSTEM_AUDIT_ORG_ID`. Tick start uses `cdr_scheduled_harvest.tick_start` with `details` `{ holder, dueOrgCount }` and `effective_org_id` = the system audit org. Each org terminal uses `cdr_scheduled_harvest.org_terminal` with `effective_org_id` = the practice and `details` `{ orgSlug, status, sourceRef, runSlug?, skipReason? }` — no tokens, patient payloads, or EHR bodies. Dry-run writes no audit rows.
 
+Saving an appointment-type mapping writes one `cdr_appointment_type.update` row before the mapping is saved. The resource id is the appointment type. `details.typeSlug` is the public slug. A missing audit writer, or a thrown insert, does not save the mapping. `appendAuditEvent` accepts an optional `actingAsUserId` and stores it. Callers that omit the argument still store null. Cohort recompute job rows use that argument for the acting-as user on the queued run.
+
 **Rule:** put public **`slug`** values inside `details` JSON — do not expose numeric PKs to end users in external APIs or exports. The `AuditLogEvent` type documents this linkage ([`AuditLogWriter.ts`](../apps/api/src/services/audit/AuditLogWriter.ts)).
 
 ---

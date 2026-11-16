@@ -35,25 +35,23 @@ export class CdrAppointmentTypeMappingService {
     }
   }
 
-  async updateMapping(
-    orgId: number,
-    typeSlug: string,
-    patch: PatchCdrAppointmentTypeMappingRequest,
-  ): Promise<CdrAppointmentTypeMappingRow | null> {
-    const repo = this.dataSource.getRepository(CdrAppointmentType)
-    const existing = await repo.findOne({
+  async findActiveForOrg(orgId: number, typeSlug: string): Promise<CdrAppointmentType | null> {
+    return this.dataSource.getRepository(CdrAppointmentType).findOne({
       where: { orgId, slug: typeSlug, deactivatedAt: IsNull() },
     })
-    if (existing == null) {
-      return null
-    }
+  }
+
+  async applyMapping(
+    existing: CdrAppointmentType,
+    patch: PatchCdrAppointmentTypeMappingRequest,
+  ): Promise<CdrAppointmentTypeMappingRow> {
     if (patch.quiverAppointmentTypeKey !== undefined) {
       existing.quiverAppointmentTypeKey = patch.quiverAppointmentTypeKey
     }
     if (patch.payerChannel !== undefined) {
       existing.payerChannel = patch.payerChannel
     }
-    const saved = await repo.save(existing)
+    const saved = await this.dataSource.getRepository(CdrAppointmentType).save(existing)
     return rowToResponse(saved)
   }
 }

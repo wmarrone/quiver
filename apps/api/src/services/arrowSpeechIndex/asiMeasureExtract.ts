@@ -1,4 +1,9 @@
-import { isAcScoringEar, type ArrowSpeechIndexBandSource } from '@quiver/types'
+import {
+  hearingLevelDb,
+  isAcScoringEar,
+  toneThresholdPoints,
+  type ArrowSpeechIndexBandSource,
+} from '@quiver/types'
 
 import {
   SII_OCTAVE_FREQUENCIES,
@@ -35,9 +40,15 @@ function emptySourcedEarMap(): AsiEarSourcedFreqValues {
 }
 
 function tonePointsToFreqLevels(
-  points: Array<{ frequencyHz: number; levelDb: number }>,
+  points: Array<{ frequencyHz: number; levelDb: number; levelUnit?: 'hl' | 'spl' | 'unknown' }>,
 ): FreqLevelPoint[] {
-  return points.map((p) => ({ frequencyHz: p.frequencyHz, levelDb: p.levelDb }))
+  const out: FreqLevelPoint[] = []
+  for (const point of points) {
+    const level = hearingLevelDb(point)
+    if (level == null) continue
+    out.push({ frequencyHz: point.frequencyHz, levelDb: level })
+  }
+  return out
 }
 
 function extractAudiogramAtFrequencies(
@@ -51,7 +62,7 @@ function extractAudiogramAtFrequencies(
   for (const ear of audg.ears) {
     if (!isAcScoringEar(ear)) continue
     const side = ear.earSide
-    const points = tonePointsToFreqLevels(ear.tonePoints)
+    const points = tonePointsToFreqLevels(toneThresholdPoints(ear.tonePoints))
     for (const freq of frequencies) {
       const resolved = resolveLevelAtFrequency(points, freq)
       if (resolved.valueDb != null) {

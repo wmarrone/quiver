@@ -14,7 +14,7 @@ import {
 
 export type CohortMember = {
   patientId: number
-  /** Civil date YYYY-MM-DD of the earliest qualifying event. */
+  /** Calendar date YYYY-MM-DD of the earliest qualifying event. */
   testDate: string
   /** Location of the earliest qualifying event (null → 0 / unattributed). */
   locationId: number

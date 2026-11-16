@@ -8,6 +8,7 @@ import { OrgRelationship } from '../../entities/OrgRelationship'
 import { User } from '../../entities/User'
 import { createAuditContextMiddleware } from '../../middleware/auditContext'
 import { createOrgsRouter } from '../../routes/orgs'
+import { OrgNetworkService } from '../../services/orgNetwork/orgNetworkService'
 import type { Principal } from '../../types/principal'
 import { testPrincipal } from '../testPrincipal'
 import { ORG_TYPE_BY_KEY, RELATIONSHIP_CONTEXT_BY_KEY, roleKeysForUser } from '@quiver/types'
@@ -156,5 +157,65 @@ describeOrSkip('org network API', () => {
       }),
     )
     await request(nonOpApp).get('/api/orgs/network').expect(403)
+  })
+
+  it('does not walk a deactivated hub between two active orgs', async () => {
+    const root = await makeOrg(`Hub root ${generateSlug()}`, NETWORK_TYPE)
+    const hub = await makeOrg(`Hub mid ${generateSlug()}`, NETWORK_TYPE)
+    const leaf = await makeOrg(`Hub leaf ${generateSlug()}`, NETWORK_TYPE)
+    const rootToHub = await makeRel(root.id, hub.id, HOLDING)
+    await makeRel(hub.id, leaf.id, HOLDING)
+    hub.deactivatedAt = new Date()
+    await AppDataSource.getRepository(Org).save(hub)
+
+    const hidden = await request(app)
+      .get(`/api/orgs/${root.slug}/network`)
+      .query({ depth: 2, contexts: 'holding' })
+      .expect(200)
+    const hiddenIds = new Set(hidden.body.orgs.map((o: { id: number }) => o.id))
+    expect(hiddenIds.has(root.id)).toBe(true)
+    expect(hiddenIds.has(hub.id)).toBe(false)
+    expect(hiddenIds.has(leaf.id)).toBe(false)
+    expect(hidden.body.relationships.some((r: { id: number }) => r.id === rootToHub.id)).toBe(false)
+
+    const shown = await request(app)
+      .get(`/api/orgs/${root.slug}/network`)
+      .query({ depth: 2, contexts: 'holding', includeDeactivated: 'true' })
+      .expect(200)
+    const shownIds = new Set(shown.body.orgs.map((o: { id: number }) => o.id))
+    expect(shownIds.has(hub.id)).toBe(true)
+    expect(shownIds.has(leaf.id)).toBe(true)
+  })
+
+  it('drops a soft-deleted edge on the same org-network service instance', async () => {
+    const root = await makeOrg(`Cache root ${generateSlug()}`, NETWORK_TYPE)
+    const leaf = await makeOrg(`Cache leaf ${generateSlug()}`, NETWORK_TYPE)
+    const edge = await makeRel(root.id, leaf.id, HOLDING)
+    const service = new OrgNetworkService(AppDataSource)
+    const query = {
+      depth: 1,
+      contextCodes: [HOLDING],
+      contextKeys: ['holding'],
+      perspectiveSlug: root.slug,
+      includeDeactivated: false,
+      hipaaBaOnly: false,
+    }
+    const before = await service.getSubgraph(root.slug, query)
+    expect(before?.relationships.some((r) => r.id === edge.id)).toBe(true)
+    expect(before?.accessByOrgSlug?.[leaf.slug]?.accessLevel).toBe('full')
+
+    edge.deactivatedAt = new Date()
+    await AppDataSource.getRepository(OrgRelationship).save(edge)
+
+    const after = await service.getSubgraph(root.slug, query)
+    expect(after?.relationships.some((r) => r.id === edge.id)).toBe(false)
+    expect(after?.accessByOrgSlug?.[leaf.slug]).toBeUndefined()
+
+    const withHistory = await service.getSubgraph(root.slug, {
+      ...query,
+      includeDeactivated: true,
+    })
+    expect(withHistory?.orgs.some((o) => o.id === leaf.id)).toBe(true)
+    expect(withHistory?.accessByOrgSlug?.[leaf.slug]).toBeUndefined()
   })
 })

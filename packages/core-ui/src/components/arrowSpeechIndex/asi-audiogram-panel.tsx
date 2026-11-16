@@ -8,6 +8,9 @@ import {
   hasPlottableAudiogram,
   parseAudgData,
   toChartSeries,
+  withheldLevelNote,
+  withheldSplRows,
+  type WithheldSplRow,
 } from '../audiogram/index.js'
 import { Info } from 'lucide-react'
 import { Card, CardContent, CardHeader, CardTitle } from '../ui/card'
@@ -40,10 +43,14 @@ function ConditionAudiogramChart({
   conditionKey,
   computeResult,
   series,
+  caption,
+  withheldSpl,
 }: {
   conditionKey: ArrowSpeechIndexConditionKey
   computeResult: ArrowSpeechIndexComputeResponse
   series: ReturnType<typeof toChartSeries>
+  caption?: string
+  withheldSpl: WithheldSplRow[]
 }) {
   const condition = computeResult.conditions[conditionKey]
   const { dots, thresholdCurve } = React.useMemo(
@@ -85,6 +92,8 @@ function ConditionAudiogramChart({
             interactionEnabled={false}
             speechDots={dots}
             speechThresholdCurve={thresholdCurve}
+            caption={caption}
+            withheldSpl={withheldSpl}
           />
         ) : (
           <p className="text-muted-foreground text-sm">Data needed for this condition.</p>
@@ -97,9 +106,11 @@ function ConditionAudiogramChart({
 export function AsiAudiogramPanel({ audgData, computeResult, className }: AsiAudiogramPanelProps) {
   const audg = React.useMemo(() => (audgData != null ? parseAudgData(audgData) : null), [audgData])
   const series = React.useMemo(() => (audg != null ? toChartSeries(audg) : []), [audg])
+  const caption = audg != null ? withheldLevelNote(audg) : null
+  const withheldSpl = React.useMemo(() => (audg != null ? withheldSplRows(audg) : []), [audg])
   const plottable = audgData != null && hasPlottableAudiogram(audgData)
 
-  if (!plottable || series.length === 0) {
+  if ((!plottable || series.length === 0) && caption == null) {
     return (
       <Card className={className}>
         <CardHeader>
@@ -143,6 +154,10 @@ export function AsiAudiogramPanel({ audgData, computeResult, className }: AsiAud
                     chart may look different from the static printed template while still
                     approximating the binaural Arrow Speech Index.
                   </span>
+                  <span className="block">
+                    SPL is labelled and left off the dB HL chart, and an unrecognised unit is left
+                    off and out of the score.
+                  </span>
                 </PopoverDescription>
               </PopoverHeader>
             </PopoverContent>
@@ -166,16 +181,22 @@ export function AsiAudiogramPanel({ audgData, computeResult, className }: AsiAud
           </span>
         </div>
       </div>
-      <div className="grid gap-4 xl:grid-cols-3">
-        {CONDITION_ORDER.map((conditionKey) => (
-          <ConditionAudiogramChart
-            key={conditionKey}
-            conditionKey={conditionKey}
-            computeResult={computeResult}
-            series={series}
-          />
-        ))}
-      </div>
+      {series.length > 0 ? (
+        <div className="grid gap-4 xl:grid-cols-3">
+          {CONDITION_ORDER.map((conditionKey) => (
+            <ConditionAudiogramChart
+              key={conditionKey}
+              conditionKey={conditionKey}
+              computeResult={computeResult}
+              series={series}
+              caption={caption ?? undefined}
+              withheldSpl={withheldSpl}
+            />
+          ))}
+        </div>
+      ) : caption != null ? (
+        <p className="text-muted-foreground text-sm">{caption}</p>
+      ) : null}
     </div>
   )
 }

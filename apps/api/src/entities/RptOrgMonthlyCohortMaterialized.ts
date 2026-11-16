@@ -32,6 +32,10 @@ export class RptOrgMonthlyCohortMaterialized {
   @Column({ type: 'datetime', precision: 3, name: 'computed_at' })
   computedAt!: Date
 
+  /** Deployed definition version that wrote this watermark. Null means not stamped. */
+  @Column({ type: 'int', name: 'definition_version', nullable: true })
+  definitionVersion!: number | null
+
   @CreateDateColumn({ type: 'datetime', precision: 3, name: 'created_at' })
   createdAt!: Date
 

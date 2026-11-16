@@ -108,9 +108,7 @@ describe('RelationshipsPanel', () => {
     expect(screen.getAllByText('Stakeholder').length).toBeGreaterThan(0)
     expect(screen.getByText('Practice in portfolio')).toBeInTheDocument()
     expect(screen.getByText('Portfolio company')).toBeInTheDocument()
-    expect(
-      screen.getByRole('button', { name: 'Set parent network' }),
-    ).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Set parent network' })).toBeInTheDocument()
     expect(
       screen.getByRole('button', { name: 'Link support service provider' }),
     ).toBeInTheDocument()
@@ -133,5 +131,25 @@ describe('RelationshipsPanel', () => {
     const removeButtons = screen.getAllByRole('button', { name: 'Remove' })
     await user.click(removeButtons[0]!)
     expect(await screen.findByText(/ends the active portfolio link/i)).toBeInTheDocument()
+  })
+
+  it('non-portfolio remove dialog says the relationship can be added again', async () => {
+    const user = userEvent.setup()
+    renderWithProviders(
+      <RelationshipsPanel
+        org={orgA}
+        bundle={{ relationships: [relPortfolio, relStakeholder], hasHipaaBa: true }}
+        orgDirectory={[orgA, orgB, orgInv]}
+        isLoading={false}
+      />,
+      { path: '/panel', initialEntries: ['/panel'] },
+    )
+    const removeButtons = screen.getAllByRole('button', { name: 'Remove' })
+    await user.click(removeButtons[1]!)
+    expect(
+      await screen.findByText(
+        'This ends the relationship and its access path. The record is kept for history, and you can add the relationship again later.',
+      ),
+    ).toBeInTheDocument()
   })
 })

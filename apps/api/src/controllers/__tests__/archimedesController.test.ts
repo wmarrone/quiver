@@ -125,7 +125,7 @@ describe('archimedesController planner routes', () => {
     await controller.plannerHydrate(makeReq(principal, { query: { horizon: 'T12' } }), res, vi.fn())
 
     expect(getActuals).toHaveBeenCalledOnce()
-    expect(getActuals).toHaveBeenCalledWith(10, 'T12', undefined)
+    expect(getActuals).toHaveBeenCalledWith(10, 'T12', { homeOrgId: 10 })
     expect(bag.body).toMatchObject({
       actualsHorizon: 'T12',
       pulledKeys: expect.any(Array),
@@ -152,6 +152,7 @@ describe('archimedesController planner routes', () => {
     expect(getActuals).toHaveBeenCalledWith(10, 'T12', {
       locationIds: [101, 102],
       scopeKind: 'operating_unit',
+      homeOrgId: 10,
     })
   })
 
@@ -162,17 +163,27 @@ describe('archimedesController planner routes', () => {
       nonclinicalScope: { kind: 'none' },
     })
     const { res, bag } = makeRes()
-    await controller.plannerHydrate(makeReq(nonePrincipal, { query: { horizon: 'T12' } }), res, vi.fn())
+    await controller.plannerHydrate(
+      makeReq(nonePrincipal, { query: { horizon: 'T12' } }),
+      res,
+      vi.fn(),
+    )
     expect(bag.status).toBe(403)
     expect(getActuals).not.toHaveBeenCalled()
   })
 
   it('plannerBreakout loads hierarchy nodes for the effective org', async () => {
     const { res, bag } = makeRes()
-    await controller.plannerBreakout(makeReq(principal, { query: { horizon: 'T12' } }), res, vi.fn())
+    await controller.plannerBreakout(
+      makeReq(principal, { query: { horizon: 'T12' } }),
+      res,
+      vi.fn(),
+    )
 
     expect(getBreakout).toHaveBeenCalledOnce()
-    expect(getBreakout).toHaveBeenCalledWith(10, 'T12', null)
+    expect(getBreakout).toHaveBeenCalledWith(10, 'T12', null, expect.any(Date), 10, {
+      operatorGrant: false,
+    })
     expect(bag.body).toMatchObject({
       actualsHorizon: 'T12',
       nodes: [],
@@ -196,7 +207,9 @@ describe('archimedesController planner routes', () => {
       res,
       vi.fn(),
     )
-    expect(getBreakout).toHaveBeenCalledWith(10, 'T12', [101, 102])
+    expect(getBreakout).toHaveBeenCalledWith(10, 'T12', [101, 102], expect.any(Date), 10, {
+      operatorGrant: false,
+    })
   })
 
   it('plannerBreakout 403 when the caller has no non-clinical grant', async () => {

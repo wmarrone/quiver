@@ -1,17 +1,9 @@
 import type { Request, RequestHandler, Response } from 'express'
 import { In, type DataSource, type EntityManager } from 'typeorm'
-import type {
-  LicenseStatusKey,
-  LicenseTypeKey,
-  OpsLicenseResponse,
-  OpsScopeKey,
-} from '@quiver/types'
+import type { OpsScopeKey } from '@quiver/types'
 import {
-  LICENSE_STATUS_BY_CODE,
   LICENSE_STATUS_BY_KEY,
-  LICENSE_TYPE_BY_CODE,
   LICENSE_TYPE_BY_KEY,
-  OPS_SCOPE_BY_CODE,
   OPS_SCOPE_BY_KEY,
   createOpsLicenseRequestSchema,
   patchOpsLicenseRequestSchema,
@@ -21,7 +13,6 @@ import { Location } from '../entities/Location'
 import { OpsLicense } from '../entities/OpsLicense'
 import { OpsLicenseLocation } from '../entities/OpsLicenseLocation'
 import { OpsLicensePractice } from '../entities/OpsLicensePractice'
-import { Org } from '../entities/Org'
 import { PROBLEM_TYPES, sendProblem } from '../middleware/problemJson'
 import { resolveMasterDataScopeOrgIds } from '../services/masterData/resolveMasterDataScope'
 import {
@@ -31,13 +22,22 @@ import {
   resolveLocationIdsForOwner,
   resolveOpsWriteTarget,
 } from '../services/operational/opsScopeWriteTarget'
-import { resolveOpsScopeOrgIds } from '../services/operational/resolveOpsScope'
+import { resolveReadableOpsScopeOrgIds } from '../services/operational/readableOpsScope'
 import {
   assertNonclinicalAccess,
   rowVisibleByLocationAndCoverage,
   sendOutOfUnitScopeNotFound,
 } from '../services/authz/resolveNonclinicalScope'
 import { loadAppliesToLocationIds } from '../services/authz/nonclinicalHostScope'
+import {
+  getOpsLicense,
+  listOpsLicenses,
+  loadAppliesToPracticeSlugsByLicenseIds,
+  loadAppliesToSlugsByLicenseIds,
+  loadSlugMap,
+  opsLicenseToResponse,
+  scopeKey,
+} from '../services/iwmsReads/opsLicenses'
 import {
   opsLicenseCreateBodyLegacyKeys,
   opsLicensePatchBodyLegacyKeys,
@@ -47,121 +47,7 @@ import { isMysqlDuplicateKeyError } from '../util/mysqlErrors'
 import { requireSlugParam } from '../util/resourceSlug'
 import { parseBoolQuery } from '../util/requestQuery'
 import type { Principal } from '../types/principal'
-
-function scopeKey(code: number): OpsScopeKey {
-  const def = OPS_SCOPE_BY_CODE.get(code)
-  if (def == null) throw new Error(`Unknown ops scope code ${code}`)
-  return def.key as OpsScopeKey
-}
-
-function licenseTypeKey(code: number): LicenseTypeKey {
-  const def = LICENSE_TYPE_BY_CODE.get(code)
-  if (def == null) throw new Error(`Unknown license type code ${code}`)
-  return def.key as LicenseTypeKey
-}
-
-function licenseStatusKey(code: number | null): LicenseStatusKey | null {
-  if (code == null) return null
-  return (LICENSE_STATUS_BY_CODE.get(code)?.key as LicenseStatusKey | undefined) ?? null
-}
-
-function opsLicenseToResponse(
-  row: OpsLicense,
-  contactSlug: string | null,
-  locationSlug: string | null,
-  appliesToLocationSlugs: string[],
-  ownerOrgSlug: string,
-  ownerName: string,
-  appliesToPracticeSlugs: string[],
-): OpsLicenseResponse {
-  return {
-    id: row.id,
-    slug: row.slug,
-    orgId: row.orgId,
-    ownerOrgSlug,
-    ownerName,
-    scope: scopeKey(row.scope),
-    locationSlug,
-    licenseType: licenseTypeKey(row.licenseType),
-    issuingAuthority: row.issuingAuthority,
-    licenseNumber: row.licenseNumber,
-    issuedDate: row.issuedDate,
-    expirationDate: row.expirationDate,
-    renewalDate: row.renewalDate,
-    status: licenseStatusKey(row.status),
-    contactSlug,
-    portalUrl: row.portalUrl,
-    notes: row.notes,
-    appliesToLocationSlugs,
-    appliesToPracticeSlugs,
-    deactivatedAt: row.deactivatedAt != null ? row.deactivatedAt.toISOString() : null,
-    createdAt: row.createdAt.toISOString(),
-    updatedAt: row.updatedAt.toISOString(),
-  }
-}
-
-async function loadAppliesToSlugsByLicenseIds(
-  dataSource: DataSource | EntityManager,
-  licenseIds: number[],
-): Promise<Map<number, string[]>> {
-  const map = new Map<number, string[]>()
-  if (licenseIds.length === 0) return map
-  const rows = await dataSource
-    .getRepository(OpsLicenseLocation)
-    .createQueryBuilder('oll')
-    .innerJoin(Location, 'loc', 'loc.id = oll.locationId')
-    .select('oll.opsLicenseId', 'opsLicenseId')
-    .addSelect('loc.slug', 'slug')
-    .where('oll.opsLicenseId IN (:...ids)', { ids: licenseIds })
-    .orderBy('loc.slug', 'ASC')
-    .getRawMany<{ opsLicenseId: number; slug: string }>()
-  for (const row of rows) {
-    const list = map.get(row.opsLicenseId) ?? []
-    list.push(row.slug)
-    map.set(row.opsLicenseId, list)
-  }
-  return map
-}
-
-async function loadAppliesToPracticeSlugsByLicenseIds(
-  dataSource: DataSource | EntityManager,
-  licenseIds: number[],
-): Promise<Map<number, string[]>> {
-  const map = new Map<number, string[]>()
-  if (licenseIds.length === 0) return map
-  const rows = await dataSource
-    .getRepository(OpsLicensePractice)
-    .createQueryBuilder('olp')
-    .innerJoin(Org, 'org', 'org.id = olp.practiceOrgId')
-    .select('olp.opsLicenseId', 'opsLicenseId')
-    .addSelect('org.slug', 'slug')
-    .where('olp.opsLicenseId IN (:...ids)', { ids: licenseIds })
-    .orderBy('org.slug', 'ASC')
-    .getRawMany<{ opsLicenseId: number; slug: string }>()
-  for (const row of rows) {
-    const list = map.get(row.opsLicenseId) ?? []
-    list.push(row.slug)
-    map.set(row.opsLicenseId, list)
-  }
-  return map
-}
-
-async function loadSlugMap(
-  dataSource: DataSource | EntityManager,
-  entity: typeof Contact | typeof Location,
-  ids: number[],
-): Promise<Map<number, string>> {
-  const map = new Map<number, string>()
-  if (ids.length === 0) return map
-  const rows = await dataSource.getRepository(entity).find({
-    where: { id: In(ids) },
-    select: ['id', 'slug'],
-  })
-  for (const r of rows) {
-    map.set(r.id, r.slug)
-  }
-  return map
-}
+import { sendIwmsRead } from './sendIwmsRead'
 
 async function replaceAppliesTo(
   em: EntityManager,
@@ -310,60 +196,10 @@ export function createOpsLicenseController(dataSource: DataSource): {
       if (p == null) {
         return
       }
-      if (!(await assertNonclinicalAccess(p.nonclinicalScope, res, { req, principal: p }))) {
-        return
-      }
-      const includeDeactivated = parseBoolQuery(req.query.includeDeactivated)
-      const scopeOrgIds = await resolveOpsScopeOrgIds(dataSource, p.effectiveOrgId)
-      const qb = dataSource
-        .getRepository(OpsLicense)
-        .createQueryBuilder('ol')
-        .where('ol.orgId IN (:...orgIds)', { orgIds: scopeOrgIds })
-        .orderBy('ol.updatedAt', 'DESC')
-      if (!includeDeactivated) {
-        qb.andWhere('ol.deactivatedAt IS NULL')
-      }
-      const rows = await qb.getMany()
-      const ids = rows.map((r) => r.id)
-      const appliesIdMap = await loadAppliesToLocationIds(dataSource, 'license', ids)
-      const visible = rows.filter((row) =>
-        rowVisibleByLocationAndCoverage(
-          p.nonclinicalScope,
-          row.locationId,
-          appliesIdMap.get(row.id) ?? [],
-        ),
-      )
-      const visibleIds = visible.map((r) => r.id)
-      const appliesMap = await loadAppliesToSlugsByLicenseIds(dataSource, visibleIds)
-      const practiceAppliesMap = await loadAppliesToPracticeSlugsByLicenseIds(dataSource, visibleIds)
-      const ownerLabels = await loadOrgOwnerLabels(
-        dataSource,
-        visible.map((r) => r.orgId),
-      )
-      const contactMap = await loadSlugMap(
-        dataSource,
-        Contact,
-        visible.map((r) => r.contactId).filter((id): id is number => id != null),
-      )
-      const locationMap = await loadSlugMap(
-        dataSource,
-        Location,
-        visible.map((r) => r.locationId).filter((id): id is number => id != null),
-      )
-      res.json(
-        visible.map((row) => {
-          const owner = ownerLabels.get(row.orgId)
-          return opsLicenseToResponse(
-            row,
-            row.contactId != null ? (contactMap.get(row.contactId) ?? null) : null,
-            row.locationId != null ? (locationMap.get(row.locationId) ?? null) : null,
-            appliesMap.get(row.id) ?? [],
-            owner?.slug ?? '',
-            owner?.name ?? '',
-            practiceAppliesMap.get(row.id) ?? [],
-          )
-        }),
-      )
+      const result = await listOpsLicenses(dataSource, p, {
+        includeDeactivated: parseBoolQuery(req.query.includeDeactivated),
+      })
+      await sendIwmsRead(req, res, p, result)
     },
 
     get: async (req: Request, res: Response) => {
@@ -371,62 +207,11 @@ export function createOpsLicenseController(dataSource: DataSource): {
       if (p == null) {
         return
       }
-      if (!(await assertNonclinicalAccess(p.nonclinicalScope, res, { req, principal: p }))) {
-        return
-      }
-      const slugParsed = requireSlugParam(req, res, 'Ops license', 'format-or-missing')
-      if (slugParsed == null) {
-        return
-      }
-      const includeDeactivated = parseBoolQuery(req.query.includeDeactivated)
-      const scopeOrgIds = await resolveOpsScopeOrgIds(dataSource, p.effectiveOrgId)
-      const row = await dataSource.getRepository(OpsLicense).findOne({
-        where: { slug: slugParsed, orgId: In(scopeOrgIds) },
+      const result = await getOpsLicense(dataSource, p, {
+        slug: req.params['slug'],
+        includeDeactivated: parseBoolQuery(req.query.includeDeactivated),
       })
-      if (row == null) {
-        sendProblem(res, 404, PROBLEM_TYPES.notFound, 'Ops license not found')
-        return
-      }
-      if (!includeDeactivated && row.deactivatedAt != null) {
-        sendProblem(res, 404, PROBLEM_TYPES.notFound, 'Ops license not found')
-        return
-      }
-      const appliesIds = await loadAppliesToLocationIds(dataSource, 'license', [row.id])
-      if (
-        !rowVisibleByLocationAndCoverage(
-          p.nonclinicalScope,
-          row.locationId,
-          appliesIds.get(row.id) ?? [],
-        )
-      ) {
-        sendOutOfUnitScopeNotFound(res, 'Ops license not found')
-        return
-      }
-      const appliesMap = await loadAppliesToSlugsByLicenseIds(dataSource, [row.id])
-      const practiceAppliesMap = await loadAppliesToPracticeSlugsByLicenseIds(dataSource, [row.id])
-      const ownerLabels = await loadOrgOwnerLabels(dataSource, [row.orgId])
-      const owner = ownerLabels.get(row.orgId)
-      const contactMap = await loadSlugMap(
-        dataSource,
-        Contact,
-        row.contactId != null ? [row.contactId] : [],
-      )
-      const locationMap = await loadSlugMap(
-        dataSource,
-        Location,
-        row.locationId != null ? [row.locationId] : [],
-      )
-      res.json(
-        opsLicenseToResponse(
-          row,
-          row.contactId != null ? (contactMap.get(row.contactId) ?? null) : null,
-          row.locationId != null ? (locationMap.get(row.locationId) ?? null) : null,
-          appliesMap.get(row.id) ?? [],
-          owner?.slug ?? '',
-          owner?.name ?? '',
-          practiceAppliesMap.get(row.id) ?? [],
-        ),
-      )
+      await sendIwmsRead(req, res, p, result)
     },
 
     create: async (req: Request, res: Response) => {
@@ -636,7 +421,7 @@ export function createOpsLicenseController(dataSource: DataSource): {
         return
       }
       const v = parsed.value
-      const opsScopeOrgIds = await resolveOpsScopeOrgIds(dataSource, p.effectiveOrgId)
+      const opsScopeOrgIds = await resolveReadableOpsScopeOrgIds(dataSource, p)
       const repo = dataSource.getRepository(OpsLicense)
       const existing = await repo.findOne({
         where: { slug: slugParsed, orgId: In(opsScopeOrgIds) },
@@ -937,7 +722,7 @@ export function createOpsLicenseController(dataSource: DataSource): {
       if (slugParsed == null) {
         return
       }
-      const opsScopeOrgIds = await resolveOpsScopeOrgIds(dataSource, p.effectiveOrgId)
+      const opsScopeOrgIds = await resolveReadableOpsScopeOrgIds(dataSource, p)
       const repo = dataSource.getRepository(OpsLicense)
       const existing = await repo.findOne({
         where: { slug: slugParsed, orgId: In(opsScopeOrgIds) },

@@ -8,6 +8,7 @@ import { VcpPlanRevision } from '../../../entities/VcpPlanRevision'
 import { VcpPlanUnit } from '../../../entities/VcpPlanUnit'
 import { centsToDollars } from '../vcpPlanMoney'
 import { canonicalPlanStartDate, createVcpPlanService } from '../vcpPlanService'
+import { PLAN_HYDRATION_VERSION } from '../vcpPlanHydrationVersion'
 import type { ArchimedesInputs, VcpPlanUnitModel } from '@quiver/types'
 import { currentPlanMonth, startDateFromPlanMonth } from '@quiver/types'
 
@@ -342,6 +343,10 @@ export function makeMemoryDataSource() {
     create: (entity: EntityTarget<unknown>, data: object) =>
       (repoFor(entity) as { create: (d: object) => object }).create(data),
     save: async (row: object) => {
+      if (Array.isArray(row)) {
+        for (const item of row) await em.save(item)
+        return row
+      }
       if (row instanceof VcpPlan) {
         return (repoFor(VcpPlan) as { save: (r: PlanRow) => Promise<PlanRow> }).save(row)
       }
@@ -381,7 +386,7 @@ export function makeMemoryDataSource() {
 }
 
 describe('canonicalPlanStartDate', () => {
-  it('keeps a UTC midnight on its civil month and only uses Central time for a blank start', () => {
+  it('keeps a UTC midnight on its calendar month and only uses Central time for a blank start', () => {
     expect(canonicalPlanStartDate('2026-01-01')).toBe('2026-01-01')
     expect(canonicalPlanStartDate('2026-01-01T00:00:00.000Z')).toBe('2026-01-01')
     expect(canonicalPlanStartDate(new Date('2026-01-01T00:00:00.000Z'))).toBe('2026-01-01')
@@ -395,6 +400,17 @@ describe('canonicalPlanStartDate', () => {
 })
 
 describe('VcpPlanService create/list', () => {
+  it('stamps a new plan at the current hydration version', async () => {
+    const { ds, plans } = makeMemoryDataSource()
+    const service = createVcpPlanService(ds)
+    await service.create(42, {
+      name: 'Current',
+      kind: 'planner',
+      startDate: '2027-03-01',
+    })
+    expect(plans[0]?.hydrationVersion).toBe(PLAN_HYDRATION_VERSION)
+  })
+
   it('creates a draft plan, seeds defaultModel from initialUnit, and lists it', async () => {
     const { ds } = makeMemoryDataSource()
     const service = createVcpPlanService(ds)
@@ -607,6 +623,53 @@ describe('VcpPlanService create/list', () => {
     ).rejects.toMatchObject({ name: 'VcpPlanConflictError' })
     const after = await service.createUnit(principal, detail.slug, { label: 'Added on draft' })
     expect(after.units.some((u) => u.label === 'Added on draft')).toBe(true)
+  })
+
+  it('still refuses refresh-from-actuals after a plan is activated', async () => {
+    const { ds } = makeMemoryDataSource()
+    const service = createVcpPlanService(ds)
+    const detail = await service.create(42, {
+      name: 'No refresh',
+      startDate: '2027-03-01',
+      initialUnit: { label: 'Primary', model: makeModel(3000) },
+    })
+    await service.setStatus(42, detail.slug, 'approved')
+    await service.setStatus(42, detail.slug, 'active')
+    const principal = { effectiveOrgId: 42, isAdmin: false } as Parameters<
+      typeof service.refreshFromActuals
+    >[0]
+    await expect(
+      service.refreshFromActuals(principal, detail.slug, { actualsHorizon: 'T12' }),
+    ).rejects.toMatchObject({ name: 'VcpPlanConflictError' })
+  })
+
+  it('keeps the published revision publishedAt when frozen months are rewritten', async () => {
+    const { ds } = makeMemoryDataSource()
+    const service = createVcpPlanService(ds)
+    const detail = await service.create(42, {
+      name: 'Keep publishedAt',
+      startDate: '2027-03-01',
+      projectionMonths: 12,
+      initialUnit: { label: 'Primary', model: makeModel(3000) },
+    })
+    await service.setStatus(42, detail.slug, 'approved')
+    await service.setStatus(42, detail.slug, 'active')
+    const plan = await ds.getRepository(VcpPlan).findOne({
+      where: { slug: detail.slug, orgId: 42 },
+    })
+    const before = await ds.getRepository(VcpPlanRevision).findOne({
+      where: { planId: plan!.id, revisionNumber: 1 },
+    })
+    const publishedAt = before!.publishedAt
+    const projected = await service.project(42, detail.slug)
+    await ds.transaction(async (manager) => {
+      await service.refreezeKeepingPublishedAt(manager as never, plan!, 1, projected)
+    })
+    const after = await ds.getRepository(VcpPlanRevision).findOne({
+      where: { planId: plan!.id, revisionNumber: 1 },
+    })
+    expect(after!.publishedAt).toEqual(publishedAt)
+    expect(after!.status).toBe('published')
   })
 
   it('activate freezes the stored horizon and later working edits do not change the published revision', async () => {

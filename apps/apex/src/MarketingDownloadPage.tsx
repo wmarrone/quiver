@@ -1,52 +1,110 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { GuestApiError, createMarketingGuestApi } from '@quiver/api-client'
-import { APEX_DOCUMENT_TITLE, marketingListDownloadPresentation } from '@quiver/types'
+import {
+  APEX_DOCUMENT_TITLE,
+  marketingListDownloadPresentation,
+  type MarketingGuestDownloadSelection,
+} from '@quiver/types'
 import { Alert, AlertDescription } from '@quiver/core-ui/components/ui/alert'
-import { Button } from '@quiver/core-ui/components/ui/button'
-import { Spinner } from '@quiver/core-ui/components/ui/spinner'
+import {
+  LoadingState,
+  ReadyStep,
+  VerifiedStep,
+  saveCsvFile,
+  type RunsView,
+} from './MarketingDownloadChrome'
 
 const marketingGuestApi = createMarketingGuestApi({
   baseUrl: import.meta.env.VITE_API_BASE_URL ?? '',
 })
 
-function LoadingState() {
-  return (
-    <div className="text-muted-foreground flex items-center gap-2 p-8 text-sm">
-      <Spinner className="size-4" />
-      Loading…
-    </div>
-  )
+const INVALID_LINK = 'This link is invalid, expired, or no longer available.'
+
+type Phase = 'loading' | 'ready' | 'verified' | 'error' | 'empty'
+
+function grantSlugFromHash(): string {
+  return window.location.hash.replace(/^#/, '').trim()
+}
+
+function isCurrentEpoch(epoch: { current: number }, captured: number): boolean {
+  return epoch.current === captured
+}
+
+function runsFailure(err: unknown): 'invalid' | 'fallback' | 'unavailable' {
+  if (err instanceof GuestApiError && err.status === 400) return 'invalid'
+  if (err instanceof GuestApiError && err.status === 404) return 'fallback'
+  return 'unavailable'
 }
 
 export function MarketingDownloadPage() {
-  const [phase, setPhase] = useState<'loading' | 'ready' | 'verified' | 'error' | 'empty'>(
-    'loading',
-  )
+  const [phase, setPhase] = useState<Phase>('loading')
   const [message, setMessage] = useState<string | null>(null)
   const [attemptId, setAttemptId] = useState<string | null>(null)
   const [code, setCode] = useState('')
   const [sending, setSending] = useState(false)
   const [downloading, setDownloading] = useState(false)
   const [listName, setListName] = useState<string | null>(null)
+  const [grantSlug, setGrantSlug] = useState('')
+  const [runsView, setRunsView] = useState<RunsView>({ status: 'loading' })
+  const epoch = useRef(0)
   const presentation = marketingListDownloadPresentation(listName)
 
   useEffect(() => {
-    const grantSlug = window.location.hash.replace(/^#/, '').trim()
-    if (grantSlug.length === 0) {
-      setPhase('empty')
-      return
+    function syncFromHash() {
+      const captured = epoch.current + 1
+      epoch.current = captured
+      const slug = grantSlugFromHash()
+      setGrantSlug(slug)
+      setPhase(slug.length === 0 ? 'empty' : 'loading')
+      setMessage(null)
+      setAttemptId(null)
+      setCode('')
+      setSending(false)
+      setDownloading(false)
+      setListName(null)
+      setRunsView({ status: 'loading' })
+      if (slug.length === 0) return
+      void marketingGuestApi
+        .start(slug)
+        .then((body) => {
+          if (!isCurrentEpoch(epoch, captured)) return
+          setListName(body.listName ?? null)
+          setPhase('ready')
+        })
+        .catch(() => {
+          if (!isCurrentEpoch(epoch, captured)) return
+          setMessage(INVALID_LINK)
+          setPhase('error')
+        })
     }
-    void marketingGuestApi
-      .start(grantSlug)
-      .then((body) => {
-        setListName(body.listName ?? null)
-        setPhase('ready')
-      })
-      .catch(() => {
-        setMessage('This link is invalid, expired, or no longer available.')
-        setPhase('error')
-      })
+    syncFromHash()
+    window.addEventListener('hashchange', syncFromHash)
+    return () => window.removeEventListener('hashchange', syncFromHash)
   }, [])
+
+  useEffect(() => {
+    if (phase !== 'verified') return
+    const captured = epoch.current
+    const slug = grantSlug
+    setRunsView({ status: 'loading' })
+    void marketingGuestApi.listRuns(slug).then(
+      (body) => {
+        if (!isCurrentEpoch(epoch, captured)) return
+        setRunsView({ status: 'ready', body })
+      },
+      (err: unknown) => {
+        if (!isCurrentEpoch(epoch, captured)) return
+        const kind = runsFailure(err)
+        if (kind === 'invalid') {
+          setMessage(INVALID_LINK)
+          setPhase('error')
+          return
+        }
+        setRunsView({ status: kind })
+        if (kind === 'unavailable') setMessage('Download unavailable.')
+      },
+    )
+  }, [phase, grantSlug])
 
   useEffect(() => {
     const named = phase === 'ready' || phase === 'verified'
@@ -57,7 +115,76 @@ export function MarketingDownloadPage() {
     }
   }, [phase, presentation.documentTitle])
 
-  if (phase === 'loading') return <LoadingState />
+  function handleSendEmail() {
+    const captured = epoch.current
+    const slug = grantSlug
+    setSending(true)
+    setMessage(null)
+    void marketingGuestApi
+      .startEmailOtp(slug)
+      .then((result) => {
+        if (!isCurrentEpoch(epoch, captured)) return
+        setAttemptId(result.attemptId)
+        if (result.devCode != null) setCode(result.devCode)
+      })
+      .catch((err: unknown) => {
+        if (!isCurrentEpoch(epoch, captured)) return
+        setMessage(err instanceof GuestApiError ? err.message : 'Could not send the code')
+      })
+      .finally(() => {
+        if (!isCurrentEpoch(epoch, captured)) return
+        setSending(false)
+      })
+  }
+
+  function handleVerify() {
+    if (attemptId == null) return
+    const captured = epoch.current
+    const slug = grantSlug
+    void marketingGuestApi
+      .verify({ grantSlug: slug, attemptId, code: code.trim() })
+      .then(() => {
+        if (!isCurrentEpoch(epoch, captured)) return
+        setPhase('verified')
+      })
+      .catch(() => {
+        if (!isCurrentEpoch(epoch, captured)) return
+        setMessage('That code is not valid.')
+      })
+  }
+
+  function handleDownload(selection: MarketingGuestDownloadSelection | null) {
+    const captured = epoch.current
+    const slug = grantSlug
+    setDownloading(true)
+    setMessage(null)
+    const request =
+      selection == null
+        ? marketingGuestApi.downloadCsv(slug)
+        : marketingGuestApi.downloadCsv(slug, selection)
+    void request
+      .then(({ filename, csv }) => {
+        if (!isCurrentEpoch(epoch, captured)) return
+        saveCsvFile(filename, csv)
+      })
+      .catch((err: unknown) => {
+        if (!isCurrentEpoch(epoch, captured)) return
+        if (err instanceof GuestApiError && err.status === 400) {
+          setMessage(INVALID_LINK)
+          setPhase('error')
+          return
+        }
+        setMessage('Download unavailable.')
+      })
+      .finally(() => {
+        if (!isCurrentEpoch(epoch, captured)) return
+        setDownloading(false)
+      })
+  }
+
+  if (phase === 'loading' || (phase === 'verified' && runsView.status === 'loading')) {
+    return <LoadingState />
+  }
   if (phase === 'empty') {
     return (
       <main className="mx-auto max-w-lg p-8">
@@ -83,93 +210,23 @@ export function MarketingDownloadPage() {
       <h1 className="text-h2" title={presentation.title ?? undefined}>
         {presentation.heading}
       </h1>
-      <p className="text-muted-foreground text-sm">
-        Request a code for the invited email address, then download the file.
-      </p>
       {phase === 'ready' ? (
-        <div className="space-y-3">
-          <Button
-            type="button"
-            variant="outline"
-            disabled={sending}
-            onClick={() => {
-              setSending(true)
-              setMessage(null)
-              void marketingGuestApi
-                .startEmailOtp()
-                .then((result) => {
-                  setAttemptId(result.attemptId)
-                  if (result.devCode != null) setCode(result.devCode)
-                })
-                .catch((err: unknown) => {
-                  setMessage(err instanceof GuestApiError ? err.message : 'Could not send the code')
-                })
-                .finally(() => setSending(false))
-            }}
-          >
-            {sending ? 'Sending…' : 'Email me a code'}
-          </Button>
-          <label className="block text-sm font-medium">
-            Email code
-            <input
-              className="border-input mt-1 w-full rounded-md border px-3 py-2"
-              value={code}
-              onChange={(e) => setCode(e.target.value)}
-              autoComplete="one-time-code"
-              inputMode="numeric"
-            />
-          </label>
-          <Button
-            type="button"
-            disabled={attemptId == null || code.trim().length === 0}
-            onClick={() => {
-              if (attemptId == null) return
-              void marketingGuestApi
-                .verify({ attemptId, code: code.trim() })
-                .then(() => setPhase('verified'))
-                .catch(() => setMessage('That code is not valid.'))
-            }}
-          >
-            Verify
-          </Button>
-          {message != null && (
-            <Alert variant="destructive">
-              <AlertDescription>{message}</AlertDescription>
-            </Alert>
-          )}
-        </div>
+        <ReadyStep
+          code={code}
+          sending={sending}
+          attemptId={attemptId}
+          message={message}
+          onCode={setCode}
+          onSend={handleSendEmail}
+          onVerify={handleVerify}
+        />
       ) : (
-        <Button
-          type="button"
-          disabled={downloading}
-          onClick={() => {
-            setDownloading(true)
-            void marketingGuestApi
-              .downloadCsv()
-              .then(({ filename, csv }) => {
-                const blob = new Blob([csv], { type: 'text/csv' })
-                const url = URL.createObjectURL(blob)
-                const a = document.createElement('a')
-                a.href = url
-                a.download = filename
-                document.body.appendChild(a)
-                a.click()
-                window.setTimeout(() => {
-                  a.remove()
-                  URL.revokeObjectURL(url)
-                }, 1500)
-              })
-              .catch(() => setMessage('Download unavailable.'))
-              .finally(() => setDownloading(false))
-          }}
-        >
-          {downloading ? 'Downloading…' : 'Download CSV'}
-        </Button>
-      )}
-      {phase === 'verified' && message != null && (
-        <Alert variant="destructive">
-          <AlertDescription>{message}</AlertDescription>
-        </Alert>
+        <VerifiedStep
+          runsView={runsView}
+          downloading={downloading}
+          message={message}
+          onDownload={handleDownload}
+        />
       )}
     </main>
   )

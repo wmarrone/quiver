@@ -1,20 +1,10 @@
 import type { Request, RequestHandler, Response } from 'express'
 import { In, type DataSource, type EntityManager } from 'typeorm'
-import type {
-  AudiologyEquipmentTypeKey,
-  BusinessEquipmentTypeKey,
-  EquipmentCategoryKey,
-  EquipmentConditionKey,
-  EquipmentResponse,
-} from '@quiver/types'
+import type { EquipmentCategoryKey } from '@quiver/types'
 import {
-  AUDIOLOGY_EQUIPMENT_TYPE_BY_CODE,
   AUDIOLOGY_EQUIPMENT_TYPE_BY_KEY,
-  BUSINESS_EQUIPMENT_TYPE_BY_CODE,
   BUSINESS_EQUIPMENT_TYPE_BY_KEY,
-  EQUIPMENT_CATEGORY_BY_CODE,
   EQUIPMENT_CATEGORY_BY_KEY,
-  EQUIPMENT_CONDITION_BY_CODE,
   EQUIPMENT_CONDITION_BY_KEY,
   createEquipmentRequestSchema,
   equipmentImportRequestSchema,
@@ -24,9 +14,9 @@ import {
 } from '@quiver/types'
 import { Equipment } from '../entities/Equipment'
 import { EquipmentLocation } from '../entities/EquipmentLocation'
-import { Location } from '../entities/Location'
 import { User } from '../entities/User'
 import { PROBLEM_TYPES, sendProblem } from '../middleware/problemJson'
+import { assertOperationalWriteAllowed } from '../services/authz/investorOriginWrite'
 import { runEquipmentImport } from '../services/operational/equipmentImportService'
 import {
   loadOrgOwnerLabels,
@@ -34,7 +24,7 @@ import {
   resolveLocationIdsInScope,
   resolveOpsWriteTarget,
 } from '../services/operational/opsScopeWriteTarget'
-import { resolveOpsScopeOrgIds } from '../services/operational/resolveOpsScope'
+import { resolveReadableOpsScopeOrgIds } from '../services/operational/readableOpsScope'
 import {
   assertNonclinicalAccess,
   assertUnrestrictedNonclinical,
@@ -46,6 +36,15 @@ import {
   loadLocationIdsByEquipmentIds,
 } from '../services/authz/nonclinicalHostScope'
 import {
+  categoryKey,
+  equipmentToResponse,
+  equipmentTypeKey,
+  getEquipment,
+  listEquipment,
+  loadAssignedUserSlugs,
+  loadLocationSlugsByEquipmentIds,
+} from '../services/iwmsReads/equipment'
+import {
   equipmentCreateBodyLegacyKeys,
   equipmentPatchBodyLegacyKeys,
   parseBody,
@@ -54,114 +53,13 @@ import { isMysqlDuplicateKeyError } from '../util/mysqlErrors'
 import { requireSlugParam } from '../util/resourceSlug'
 import { parseBoolQuery } from '../util/requestQuery'
 import type { Principal } from '../types/principal'
-
-function categoryKey(code: number): EquipmentCategoryKey {
-  const def = EQUIPMENT_CATEGORY_BY_CODE.get(code)
-  if (def == null) {
-    throw new Error(`Unknown equipment category code ${code}`)
-  }
-  return def.key as EquipmentCategoryKey
-}
-
-function equipmentTypeKey(
-  category: EquipmentCategoryKey,
-  code: number,
-): AudiologyEquipmentTypeKey | BusinessEquipmentTypeKey {
-  if (category === 'audiology') {
-    const def = AUDIOLOGY_EQUIPMENT_TYPE_BY_CODE.get(code)
-    if (def == null) throw new Error(`Unknown audiology equipment type code ${code}`)
-    return def.key as AudiologyEquipmentTypeKey
-  }
-  const def = BUSINESS_EQUIPMENT_TYPE_BY_CODE.get(code)
-  if (def == null) throw new Error(`Unknown business equipment type code ${code}`)
-  return def.key as BusinessEquipmentTypeKey
-}
+import { sendIwmsRead } from './sendIwmsRead'
 
 function equipmentTypeCode(category: EquipmentCategoryKey, key: string): number | null {
   if (category === 'audiology') {
     return AUDIOLOGY_EQUIPMENT_TYPE_BY_KEY.get(key)?.code ?? null
   }
   return BUSINESS_EQUIPMENT_TYPE_BY_KEY.get(key)?.code ?? null
-}
-
-function conditionKey(code: number | null): EquipmentConditionKey | null {
-  if (code == null) return null
-  return (EQUIPMENT_CONDITION_BY_CODE.get(code)?.key as EquipmentConditionKey | undefined) ?? null
-}
-
-function equipmentToResponse(
-  e: Equipment,
-  locationSlugs: string[],
-  assignedToUserSlug: string | null,
-  ownerOrgSlug: string,
-  ownerName: string,
-): EquipmentResponse {
-  const category = categoryKey(e.category)
-  return {
-    id: e.id,
-    slug: e.slug,
-    orgId: e.orgId,
-    ownerOrgSlug,
-    ownerName,
-    category,
-    equipmentType: equipmentTypeKey(category, e.equipmentType),
-    make: e.make,
-    model: e.model,
-    serialNumber: e.serialNumber,
-    purchaseCostCents: e.purchaseCostCents,
-    currentValueCents: e.currentValueCents,
-    purchaseDate: e.purchaseDate,
-    warrantyExpiration: e.warrantyExpiration,
-    condition: conditionKey(e.condition),
-    isSpare: e.isSpare === true,
-    notes: e.notes,
-    calibrationDate: e.calibrationDate,
-    calibrationDueDate: e.calibrationDueDate,
-    assignedToUserSlug,
-    locationSlugs,
-    deactivatedAt: e.deactivatedAt != null ? e.deactivatedAt.toISOString() : null,
-    createdAt: e.createdAt.toISOString(),
-    updatedAt: e.updatedAt.toISOString(),
-  }
-}
-
-async function loadLocationSlugsByEquipmentIds(
-  dataSource: DataSource | EntityManager,
-  equipmentIds: number[],
-): Promise<Map<number, string[]>> {
-  const map = new Map<number, string[]>()
-  if (equipmentIds.length === 0) return map
-  const rows = await dataSource
-    .getRepository(EquipmentLocation)
-    .createQueryBuilder('el')
-    .innerJoin(Location, 'loc', 'loc.id = el.locationId')
-    .select('el.equipmentId', 'equipmentId')
-    .addSelect('loc.slug', 'slug')
-    .where('el.equipmentId IN (:...ids)', { ids: equipmentIds })
-    .orderBy('loc.slug', 'ASC')
-    .getRawMany<{ equipmentId: number; slug: string }>()
-  for (const row of rows) {
-    const list = map.get(row.equipmentId) ?? []
-    list.push(row.slug)
-    map.set(row.equipmentId, list)
-  }
-  return map
-}
-
-async function loadAssignedUserSlugs(
-  dataSource: DataSource | EntityManager,
-  userIds: number[],
-): Promise<Map<number, string>> {
-  const map = new Map<number, string>()
-  if (userIds.length === 0) return map
-  const users = await dataSource.getRepository(User).find({
-    where: { id: In(userIds) },
-    select: ['id', 'slug'],
-  })
-  for (const u of users) {
-    map.set(u.id, u.slug)
-  }
-  return map
 }
 
 async function replaceLocations(
@@ -212,51 +110,11 @@ export function createEquipmentController(dataSource: DataSource): {
       if (p == null) {
         return
       }
-      if (!(await assertNonclinicalAccess(p.nonclinicalScope, res, { req, principal: p }))) {
-        return
-      }
-      const includeDeactivated = parseBoolQuery(req.query.includeDeactivated)
-      const scopeOrgIds = await resolveOpsScopeOrgIds(dataSource, p.effectiveOrgId)
-      const qb = dataSource
-        .getRepository(Equipment)
-        .createQueryBuilder('e')
-        .where('e.orgId IN (:...orgIds)', { orgIds: scopeOrgIds })
-        .orderBy('e.updatedAt', 'DESC')
-      if (!includeDeactivated) {
-        qb.andWhere('e.deactivatedAt IS NULL')
-      }
-      if (req.query.category != null && req.query.category !== '') {
-        const cat = EQUIPMENT_CATEGORY_BY_KEY.get(String(req.query.category))
-        if (cat != null) {
-          qb.andWhere('e.category = :cat', { cat: cat.code })
-        }
-      }
-      const rows = await qb.getMany()
-      const ids = rows.map((r) => r.id)
-      const locIdMap = await loadLocationIdsByEquipmentIds(dataSource, ids)
-      const visible = rows.filter((e) =>
-        equipmentVisibleInNonclinicalScope(p.nonclinicalScope, locIdMap.get(e.id) ?? []),
-      )
-      const visibleIds = visible.map((r) => r.id)
-      const locMap = await loadLocationSlugsByEquipmentIds(dataSource, visibleIds)
-      const ownerLabels = await loadOrgOwnerLabels(
-        dataSource,
-        visible.map((r) => r.orgId),
-      )
-      const userIds = visible.map((r) => r.assignedToUserId).filter((id): id is number => id != null)
-      const userMap = await loadAssignedUserSlugs(dataSource, userIds)
-      res.json(
-        visible.map((e) => {
-          const owner = ownerLabels.get(e.orgId)
-          return equipmentToResponse(
-            e,
-            locMap.get(e.id) ?? [],
-            e.assignedToUserId != null ? (userMap.get(e.assignedToUserId) ?? null) : null,
-            owner?.slug ?? '',
-            owner?.name ?? '',
-          )
-        }),
-      )
+      const result = await listEquipment(dataSource, p, {
+        includeDeactivated: parseBoolQuery(req.query.includeDeactivated),
+        category: req.query.category,
+      })
+      await sendIwmsRead(req, res, p, result)
     },
 
     get: async (req: Request, res: Response) => {
@@ -264,47 +122,11 @@ export function createEquipmentController(dataSource: DataSource): {
       if (p == null) {
         return
       }
-      if (!(await assertNonclinicalAccess(p.nonclinicalScope, res, { req, principal: p }))) {
-        return
-      }
-      const slugParsed = requireSlugParam(req, res, 'Equipment', 'format-or-missing')
-      if (slugParsed == null) {
-        return
-      }
-      const includeDeactivated = parseBoolQuery(req.query.includeDeactivated)
-      const scopeOrgIds = await resolveOpsScopeOrgIds(dataSource, p.effectiveOrgId)
-      const e = await dataSource.getRepository(Equipment).findOne({
-        where: { slug: slugParsed, orgId: In(scopeOrgIds) },
+      const result = await getEquipment(dataSource, p, {
+        slug: req.params['slug'],
+        includeDeactivated: parseBoolQuery(req.query.includeDeactivated),
       })
-      if (e == null) {
-        sendProblem(res, 404, PROBLEM_TYPES.notFound, 'Equipment not found')
-        return
-      }
-      if (!includeDeactivated && e.deactivatedAt != null) {
-        sendProblem(res, 404, PROBLEM_TYPES.notFound, 'Equipment not found')
-        return
-      }
-      const locIds = (await loadLocationIdsByEquipmentIds(dataSource, [e.id])).get(e.id) ?? []
-      if (!equipmentVisibleInNonclinicalScope(p.nonclinicalScope, locIds)) {
-        sendOutOfUnitScopeNotFound(res, 'Equipment not found')
-        return
-      }
-      const locMap = await loadLocationSlugsByEquipmentIds(dataSource, [e.id])
-      const ownerLabels = await loadOrgOwnerLabels(dataSource, [e.orgId])
-      const owner = ownerLabels.get(e.orgId)
-      const userMap = await loadAssignedUserSlugs(
-        dataSource,
-        e.assignedToUserId != null ? [e.assignedToUserId] : [],
-      )
-      res.json(
-        equipmentToResponse(
-          e,
-          locMap.get(e.id) ?? [],
-          e.assignedToUserId != null ? (userMap.get(e.assignedToUserId) ?? null) : null,
-          owner?.slug ?? '',
-          owner?.name ?? '',
-        ),
-      )
+      await sendIwmsRead(req, res, p, result)
     },
 
     importBulk: async (req: Request, res: Response) => {
@@ -312,9 +134,7 @@ export function createEquipmentController(dataSource: DataSource): {
       if (p == null) {
         return
       }
-      if (
-        !(await assertUnrestrictedNonclinical(p.nonclinicalScope, res, { req, principal: p }))
-      ) {
+      if (!(await assertUnrestrictedNonclinical(p.nonclinicalScope, res, { req, principal: p }))) {
         return
       }
       const parsed = parseBody(req.body, equipmentImportRequestSchema)
@@ -335,6 +155,7 @@ export function createEquipmentController(dataSource: DataSource): {
       if (p == null) {
         return
       }
+      if (!assertOperationalWriteAllowed(p, res)) return
       if (!(await assertNonclinicalAccess(p.nonclinicalScope, res, { req, principal: p }))) {
         return
       }
@@ -485,6 +306,7 @@ export function createEquipmentController(dataSource: DataSource): {
       if (p == null) {
         return
       }
+      if (!assertOperationalWriteAllowed(p, res)) return
       if (!(await assertNonclinicalAccess(p.nonclinicalScope, res, { req, principal: p }))) {
         return
       }
@@ -500,7 +322,7 @@ export function createEquipmentController(dataSource: DataSource): {
         return
       }
       const v = parsed.value
-      const opsScopeOrgIds = await resolveOpsScopeOrgIds(dataSource, p.effectiveOrgId)
+      const opsScopeOrgIds = await resolveReadableOpsScopeOrgIds(dataSource, p)
       const repo = dataSource.getRepository(Equipment)
       const existing = await repo.findOne({
         where: { slug: slugParsed, orgId: In(opsScopeOrgIds) },
@@ -766,7 +588,7 @@ export function createEquipmentController(dataSource: DataSource): {
       if (slugParsed == null) {
         return
       }
-      const opsScopeOrgIds = await resolveOpsScopeOrgIds(dataSource, p.effectiveOrgId)
+      const opsScopeOrgIds = await resolveReadableOpsScopeOrgIds(dataSource, p)
       const repo = dataSource.getRepository(Equipment)
       const e = await repo.findOne({ where: { slug: slugParsed, orgId: In(opsScopeOrgIds) } })
       if (e == null || e.deactivatedAt != null) {

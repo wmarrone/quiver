@@ -1,12 +1,7 @@
 import type { FinancialLedgerRow } from '@quiver/types'
 import { describe, expect, it } from 'vitest'
 import { formatDate } from '../../format'
-import {
-  LEDGER_CSV_HEADERS,
-  ledgerCsvFilename,
-  ledgerServiceDate,
-  ledgerToCsv,
-} from '../ledgerCsv'
+import { LEDGER_CSV_HEADERS, ledgerCsvFilename, ledgerServiceDate, ledgerToCsv } from '../ledgerCsv'
 
 function row(partial: Partial<FinancialLedgerRow> = {}): FinancialLedgerRow {
   return {
@@ -43,6 +38,29 @@ function csvBody(csv: string): string {
 }
 
 describe('ledgerToCsv', () => {
+  it('prints a pre-tax 10000 cent line as 100.00', () => {
+    const csv = ledgerToCsv('invoiced', [
+      row({
+        amountCents: '10000',
+        relatedPaymentCents: '11000',
+        relatedAdjustmentCents: '0',
+        children: [
+          {
+            slug: 'line-taxed',
+            kind: 'line',
+            description: 'Hearing aid',
+            amountCents: '10000',
+            metricAt: '2026-09-15T15:00:00.000Z',
+          },
+        ],
+      }),
+    ])
+    const data = csvBody(csv).trim().split('\n')[1]
+    expect(data).toContain('100.00')
+    expect(data).toContain('110.00')
+    expect(data).toContain('Hearing aid 100.00')
+  })
+
   it('writes display columns and dollar amounts, never slugs', () => {
     const csv = ledgerToCsv('invoiced', [row()])
     const body = csvBody(csv)
@@ -61,7 +79,7 @@ describe('ledgerToCsv', () => {
     expect(csv).not.toContain('line-secret')
   })
 
-  it('prints a UTC-midnight civil service date as that calendar day without changing formatDate', () => {
+  it('prints a UTC-midnight service date as that calendar day without changing formatDate', () => {
     const iso = '2026-09-01T00:00:00.000Z'
     expect(ledgerServiceDate(iso)).toBe('2026-09-01')
     expect(

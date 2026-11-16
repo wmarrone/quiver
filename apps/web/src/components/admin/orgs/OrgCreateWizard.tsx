@@ -189,7 +189,11 @@ export function OrgCreateWizard({
       return null
     }
     if (parentLaunch.initialScenarioId != null) {
-      return parentScenarios.find((s) => s.id === parentLaunch.initialScenarioId) ?? parentScenarios[0] ?? null
+      return (
+        parentScenarios.find((s) => s.id === parentLaunch.initialScenarioId) ??
+        parentScenarios[0] ??
+        null
+      )
     }
     return parentScenarios.length === 1 ? (parentScenarios[0] ?? null) : null
   }, [parentLaunch, parentScenarios])
@@ -200,7 +204,10 @@ export function OrgCreateWizard({
     if (initialScenario == null) {
       return emptyDraft(AUD_CODE, false)
     }
-    return emptyDraft(recommendedTypeCode(initialScenario) ?? AUD_CODE, initialScenario.isPracticeGroup === true)
+    return emptyDraft(
+      recommendedTypeCode(initialScenario) ?? AUD_CODE,
+      initialScenario.isPracticeGroup === true,
+    )
   })
   const [families, setFamilies] = useState<AccessFamilies>(() => {
     if (initialScenario == null) {
@@ -488,7 +495,9 @@ export function OrgCreateWizard({
                         <span className="font-medium">{s.title}</span>
                         <span className="text-muted-foreground text-sm">{s.summary}</span>
                         <span className="text-muted-foreground mt-1 text-xs">{s.interaction}</span>
-                        <span className="text-muted-foreground mt-1 text-xs">Creates: {typeHint}</span>
+                        <span className="text-muted-foreground mt-1 text-xs">
+                          Creates: {typeHint}
+                        </span>
                       </button>
                     )
                   })}
@@ -580,8 +589,7 @@ export function OrgCreateWizard({
             setOrg({
               ...next,
               isPracticeGroup,
-              isHipaaCe:
-                isPracticeType(next.type) || isPracticeGroup ? true : next.isHipaaCe,
+              isHipaaCe: isPracticeType(next.type) || isPracticeGroup ? true : next.isHipaaCe,
               ...(keepEhr ? {} : { ehrSystem: undefined, ehrPracticeId: '' }),
             })
           }}
@@ -686,10 +694,10 @@ function showsHipaaCe(type: number, isPracticeGroup: boolean): boolean {
   return isPracticeType(type) || isPracticeGroup
 }
 
-function isAudEntTypeChoice(
-  types: readonly { key: string }[],
-): boolean {
-  return types.length > 1 && types.every((t) => t.key === 'aud_practice' || t.key === 'ent_practice')
+function isAudEntTypeChoice(types: readonly { key: string }[]): boolean {
+  return (
+    types.length > 1 && types.every((t) => t.key === 'aud_practice' || t.key === 'ent_practice')
+  )
 }
 
 function ReadOnlyFact({
@@ -818,7 +826,11 @@ function OrgDraftFields({
                 <div key={t.code} className="flex items-center gap-2">
                   <RadioGroupItem value={String(t.code)} id={`${idPrefix}-type-${t.key}`} />
                   <Label htmlFor={`${idPrefix}-type-${t.key}`} className="font-normal">
-                    {t.key === 'aud_practice' ? 'Audiology' : t.key === 'ent_practice' ? 'ENT' : t.name}
+                    {t.key === 'aud_practice'
+                      ? 'Audiology'
+                      : t.key === 'ent_practice'
+                        ? 'ENT'
+                        : t.name}
                   </Label>
                 </div>
               ))}
@@ -894,8 +906,8 @@ function OrgDraftFields({
           <p className="font-medium">Practice group</p>
           <p className="text-muted-foreground mt-1 text-xs leading-relaxed">
             This Network will be flagged as a practice group (one legal practice across multiple EHR
-            instances). Create operating units on each member practice after locations exist — a unit
-            cannot span two EHRs.
+            instances). If you use operating units, each one belongs to a single member practice. A
+            unit cannot span two EHRs.
           </p>
         </div>
       ) : allowPracticeGroupToggle && draft.type === NETWORK_CODE ? (
@@ -1137,9 +1149,7 @@ function RelatedRow({
   onChange: (next: RelatedDraft) => void
   onRemove: () => void
 }) {
-  const allowedCodes = new Set(
-    slot.allowedTypeKeys.map((k) => ORG_TYPE_BY_KEY.get(k)!.code),
-  )
+  const allowedCodes = new Set(slot.allowedTypeKeys.map((k) => ORG_TYPE_BY_KEY.get(k)!.code))
   const options = directory.filter((o) => {
     if (!allowedCodes.has(o.type)) {
       return false
@@ -1284,7 +1294,9 @@ function ReviewStep({
           {families.financial ? 'Financial' : null}
           {families.financial && families.operational ? ', ' : null}
           {families.operational ? 'Operational' : null}
-          {!families.clinical && !families.financial && !families.operational ? 'None selected' : null}
+          {!families.clinical && !families.financial && !families.operational
+            ? 'None selected'
+            : null}
         </p>
         {isHipaaBa != null ? (
           <p className="text-muted-foreground">HIPAA BA: {isHipaaBa ? 'yes' : 'no'}</p>

@@ -40,7 +40,7 @@ export class VcpPlan {
   kind!: VcpPlanKind
 
   /**
-   * Civil calendar day (`YYYY-MM-01`). `utc` keeps mysql2's UTC-midnight Date
+   * Calendar date (`YYYY-MM-01`). `utc` keeps mysql2's UTC-midnight Date
    * on that day. Local formatting shifts January 1 to December 31, which then
    * fails the first-of-month check and the projection returns no sites.
    */
@@ -61,6 +61,10 @@ export class VcpPlan {
 
   @Column({ type: 'text', nullable: true })
   notes!: string | null
+
+  /** Internal. Which hydration output this plan's bases were written with. */
+  @Column({ type: 'smallint', unsigned: true, name: 'hydration_version', default: 0 })
+  hydrationVersion!: number
 
   @Column({ type: 'datetime', precision: 3, nullable: true, name: 'deactivated_at' })
   deactivatedAt!: Date | null

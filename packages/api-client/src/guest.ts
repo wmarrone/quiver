@@ -1,7 +1,10 @@
 import {
   listFilename,
+  marketingGuestRunsResponseSchema,
   marketingGuestStartResponseSchema,
   type GuestClaimRequest,
+  type MarketingGuestDownloadSelection,
+  type MarketingGuestRunsResponse,
   type GuestClaimResponse,
   type GuestItemDetailResponse,
   type GuestPacketResponse,
@@ -17,12 +20,14 @@ export type GuestFieldError = { questionId: string; message: string }
 
 export class GuestApiError extends Error {
   readonly status: number
+  readonly type?: string
   readonly fieldErrors?: GuestFieldError[]
 
-  constructor(message: string, status: number, fieldErrors?: GuestFieldError[]) {
+  constructor(message: string, status: number, fieldErrors?: GuestFieldError[], type?: string) {
     super(message)
     this.name = 'GuestApiError'
     this.status = status
+    this.type = type
     this.fieldErrors = fieldErrors
   }
 }
@@ -30,9 +35,17 @@ export class GuestApiError extends Error {
 /** Guest API client interface — implemented by delivery apps (FEAT-41/42). */
 export type MarketingGuestApi = {
   start(grantSlug: string): Promise<{ grantSlug: string; listName?: string }>
-  startEmailOtp(): Promise<{ attemptId: string; devCode?: string }>
-  verify(body: { attemptId: string; code: string }): Promise<{ verified: boolean }>
-  downloadCsv(): Promise<{ filename: string; csv: string }>
+  startEmailOtp(grantSlug: string): Promise<{ attemptId: string; devCode?: string }>
+  verify(body: {
+    grantSlug: string
+    attemptId: string
+    code: string
+  }): Promise<{ verified: boolean }>
+  listRuns(grantSlug: string): Promise<MarketingGuestRunsResponse>
+  downloadCsv(
+    grantSlug: string,
+    selection?: MarketingGuestDownloadSelection,
+  ): Promise<{ filename: string; csv: string }>
 }
 
 export type GuestApi = {
@@ -43,6 +56,7 @@ export type GuestApi = {
   getItem(itemId: number): Promise<GuestItemDetailResponse>
   saveResponse(itemId: number, body: GuestSaveResponseRequest): Promise<{ saved: boolean }>
   submitItem(itemId: number, body?: GuestSaveResponseRequest): Promise<GuestSubmitItemResponse>
+  getConsentCopy(itemId: number): Promise<string>
   logout(): Promise<void>
 }
 
@@ -89,7 +103,12 @@ export function createGuestApi(config: GuestApiClientConfig): GuestApi {
           )
             ? (rawErrors as GuestFieldError[])
             : undefined
-        throw new GuestApiError(problem.detail ?? problem.title, problem.status, fieldErrors)
+        throw new GuestApiError(
+          problem.detail ?? problem.title,
+          problem.status,
+          fieldErrors,
+          problem.type,
+        )
       }
       throw new GuestApiError(text.slice(0, 200) || res.statusText, res.status)
     }
@@ -104,6 +123,15 @@ export function createGuestApi(config: GuestApiClientConfig): GuestApi {
     getItem: (itemId) => request('GET', `/guest/items/${itemId}`),
     saveResponse: (itemId, body) => request('PUT', `/guest/items/${itemId}/response`, body),
     submitItem: (itemId, body) => request('POST', `/guest/items/${itemId}/submit`, body),
+    getConsentCopy: async (itemId) => {
+      const res = await fetchImpl(`${baseUrl}/guest/items/${itemId}/consent-copy`, {
+        method: 'GET',
+        credentials: 'include',
+      })
+      const text = await res.text()
+      if (!res.ok) throw new GuestApiError(text.slice(0, 200) || res.statusText, res.status)
+      return text
+    },
     logout: () => request('POST', '/guest/logout'),
   }
 }
@@ -141,10 +169,22 @@ export function createMarketingGuestApi(config: GuestApiClientConfig): Marketing
       const data = await requestJson<unknown>('POST', '/guest/marketing/start', { grantSlug })
       return parseWithSchema(marketingGuestStartResponseSchema, data, 'guest.marketing.start')
     },
-    startEmailOtp: () => requestJson('POST', '/guest/marketing/verify/email/start'),
+    startEmailOtp: (grantSlug) =>
+      requestJson('POST', '/guest/marketing/verify/email/start', { grantSlug }),
     verify: (body) => requestJson('POST', '/guest/marketing/verify', body),
-    async downloadCsv() {
-      const res = await fetchImpl(`${baseUrl}/guest/marketing/csv`, {
+    async listRuns(grantSlug) {
+      const query = encodeURIComponent(grantSlug)
+      const data = await requestJson<unknown>('GET', `/guest/marketing/runs?grantSlug=${query}`)
+      return parseWithSchema(marketingGuestRunsResponseSchema, data, 'guest.marketing.runs')
+    },
+    async downloadCsv(grantSlug, selection) {
+      const params = new URLSearchParams()
+      params.set('grantSlug', grantSlug)
+      if (selection != null) {
+        for (const slug of selection.runSlugs) params.append('runSlug', slug)
+        if (selection.earlierItems) params.append('earlierItems', '1')
+      }
+      const res = await fetchImpl(`${baseUrl}/guest/marketing/csv?${params.toString()}`, {
         method: 'GET',
         credentials: 'include',
       })

@@ -18,6 +18,12 @@ export async function resolveMasterDataScopeOrgIds(
   dataSource: DataSource,
   effectiveOrgId: number,
 ): Promise<number[]> {
+  const orgRepo = dataSource.getRepository(Org)
+  const self = await orgRepo.findOne({ where: { id: effectiveOrgId } })
+  if (self != null && self.deactivatedAt != null) {
+    return [effectiveOrgId]
+  }
+
   const relRepo = dataSource.getRepository(OrgRelationship)
   const edges = await relRepo.find({
     where: {
@@ -31,7 +37,6 @@ export async function resolveMasterDataScopeOrgIds(
   }
 
   const parentIds = [...new Set(edges.map((e) => e.sourceOrgId))]
-  const orgRepo = dataSource.getRepository(Org)
   const parents = await orgRepo.find({
     where: parentIds.map((id) => ({ id, deactivatedAt: IsNull() })),
   })

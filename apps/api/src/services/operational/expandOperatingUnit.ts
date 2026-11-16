@@ -57,6 +57,7 @@ export async function memberLeafUnitIds(db: Db, groupUnitId: number): Promise<nu
 export async function expandOperatingUnitsToLocationIds(
   db: Db,
   unitIds: readonly number[],
+  opts?: { includeDeactivatedLocations?: boolean },
 ): Promise<number[]> {
   const ids = [...new Set(unitIds)]
   if (ids.length === 0) return []
@@ -90,25 +91,36 @@ export async function expandOperatingUnitsToLocationIds(
         })
   const directIds = [...new Set(locLinks.map((d) => d.locationId))]
 
+  const liveOnly = opts?.includeDeactivatedLocations !== true
   const fromLeaves =
     leafLookupIds.length === 0
       ? []
       : await db.getRepository(Location).find({
-          where: { operatingUnitId: In(leafLookupIds), deactivatedAt: IsNull() },
+          where: {
+            operatingUnitId: In(leafLookupIds),
+            ...(liveOnly ? { deactivatedAt: IsNull() } : {}),
+          },
           select: ['id'],
         })
   const liveDirect =
     directIds.length === 0
       ? []
       : await db.getRepository(Location).find({
-          where: { id: In(directIds), deactivatedAt: IsNull() },
+          where: {
+            id: In(directIds),
+            ...(liveOnly ? { deactivatedAt: IsNull() } : {}),
+          },
           select: ['id'],
         })
   return [...new Set([...fromLeaves.map((l) => l.id), ...liveDirect.map((l) => l.id)])]
 }
 
-export async function expandOperatingUnitToLocationIds(db: Db, unitId: number): Promise<number[]> {
-  return expandOperatingUnitsToLocationIds(db, [unitId])
+export async function expandOperatingUnitToLocationIds(
+  db: Db,
+  unitId: number,
+  opts?: { includeDeactivatedLocations?: boolean },
+): Promise<number[]> {
+  return expandOperatingUnitsToLocationIds(db, [unitId], opts)
 }
 
 export type GroupMembershipInput = {

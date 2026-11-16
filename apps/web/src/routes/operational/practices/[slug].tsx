@@ -94,7 +94,6 @@ export default function OperationalPracticeDetailRoute() {
 
   function focusSection(section: AttentionSection) {
     const map: Record<AttentionSection, RefObject<OpsSectionHandle | null>> = {
-      locations: locationsSectionRef,
       contracts: contractsSectionRef,
       licenses: licensesSectionRef,
       equipment: equipmentSectionRef,
@@ -152,7 +151,9 @@ export default function OperationalPracticeDetailRoute() {
       ) : null}
 
       <div data-slug={practice.orgSlug}>
-        <h1 className="text-2xl font-semibold tracking-tight">{formatOrgNameWithEhrBinding(practice)}</h1>
+        <h1 className="text-2xl font-semibold tracking-tight">
+          {formatOrgNameWithEhrBinding(practice)}
+        </h1>
       </div>
 
       <OpsMetricStrip signals={signals} loading={loading} />
@@ -183,9 +184,7 @@ export default function OperationalPracticeDetailRoute() {
       <OpsSection
         id="section-operating-units"
         title="Operating units"
-        count={
-          (unitsQuery.data ?? []).filter((u) => u.ownerOrgSlug === practice.orgSlug).length
-        }
+        count={(unitsQuery.data ?? []).filter((u) => u.ownerOrgSlug === practice.orgSlug).length}
       >
         <OperationalOperatingUnitsList ownerPracticeSlug={practice.orgSlug} />
       </OpsSection>

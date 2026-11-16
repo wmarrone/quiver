@@ -675,7 +675,9 @@ describe('auth domain HTTP handlers', () => {
     const { app } = makeApp(dataSource, sync)
     const res = await request(app).post('/internal/auth-domains/reconcile').send({})
     expect(res.status).toBe(200)
-    expect(repairAppClientIdpAttachments).toHaveBeenCalled()
+    expect(repairAppClientIdpAttachments).toHaveBeenCalledWith(
+      expect.objectContaining({ trigger: 'reconcile', principal: platformP }),
+    )
     expect(listDrift).toHaveBeenCalled()
     expect(res.body.repaired).toEqual([{ slug: 'y', cognitoIdpName: 'idp-y' }])
     expect(res.body.errors).toEqual([])

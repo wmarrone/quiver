@@ -126,6 +126,14 @@ describe('evaluateMatch List A (45-day post-fit)', () => {
     expect(result.matched).toBe(false)
   })
 
+  it('does not match an accessory; only a hearing-aid device counts', () => {
+    const accessory = device({ typeCode: 'ACC' })
+    const result = evaluateMatch(graph({ devices: [accessory] }), listA, T, {
+      streamDedupe: false,
+    })
+    expect(result.matched).toBe(false)
+  })
+
   it('does not match when a visit is scheduled within 2 months', () => {
     const upcoming = visit({
       id: '11',
@@ -387,6 +395,32 @@ describe('evaluateMatch event delay ceiling', () => {
       deviceId: 20,
       triggerKey: 'device:20',
     })
+  })
+
+  it('uses the delivery date when a device also has an observed date', () => {
+    const capped: MarketingSupportListCriteria = {
+      version: 1,
+      all: [{ type: 'event_delay', event: 'ha_fit', delayDays: 45, maxDelayDays: 120 }],
+    }
+    const deliveredInWindow = device({
+      observedAt: endedDaysBefore(200),
+      lineDeliveredAt: endedDaysBefore(60),
+    })
+    expect(
+      evaluateMatch(graph({ visits: [], devices: [deliveredInWindow] }), capped, T, {
+        streamDedupe: false,
+      }).matched,
+    ).toBe(true)
+
+    const deliveredOutside = device({
+      observedAt: endedDaysBefore(60),
+      lineDeliveredAt: endedDaysBefore(200),
+    })
+    expect(
+      evaluateMatch(graph({ visits: [], devices: [deliveredOutside] }), capped, T, {
+        streamDedupe: false,
+      }).matched,
+    ).toBe(false)
   })
 })
 

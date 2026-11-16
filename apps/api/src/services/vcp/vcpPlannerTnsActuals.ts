@@ -1,7 +1,12 @@
 import type { DataSource } from 'typeorm'
-import { ensureOrgCohortMonths } from './vcpPlannerPatientCohortFacts'
+import { haidSaleWithinWindowJoinSql } from '@quiver/definitions'
+import { checkOrgCohortWatermarks } from './vcpPlannerPatientCohortFacts'
 import { eachMonthInWindow, type TrailingMonthWindow } from './vcpTrailingWindow'
-import { TNS_SALE_FOLLOW_UP_MONTHS } from './vcpVisitDuration'
+import {
+  queryCloseReversalsByLocation,
+  type CloseReversalLocationCounts,
+} from '../metrics/closeReversal'
+import { applyCloseReversals, sumLocationReversals } from './vcpPlannerCloseReversalApply'
 
 export type VcpPlannerTnsParams = {
   orgIds: number[]
@@ -36,7 +41,19 @@ function parseTnsCount(value: string | number | null | undefined): number {
   return Number.isFinite(count) ? count : 0
 }
 
-function windowOppsCte(monthsLength: number, locationIds?: number[]): string {
+function tnsSaleJoin(window: TrailingMonthWindow) {
+  return haidSaleWithinWindowJoinSql({
+    testAlias: 'wo',
+    testDateColumn: 'test_date',
+    salesThroughDateExclusive: window.salesThroughDateExclusive,
+  })
+}
+
+function windowOppsCte(
+  monthsLength: number,
+  window: TrailingMonthWindow,
+  locationIds?: number[],
+): string {
   const locationClause = locationIds != null ? 'AND location_id IN (?)' : ''
   return `
     WITH window_opps AS (
@@ -50,47 +67,38 @@ function windowOppsCte(monthsLength: number, locationIds?: number[]): string {
     sold_opps AS (
       SELECT DISTINCT wo.org_id, wo.patient_id, wo.test_date
       FROM window_opps wo
-      INNER JOIN cdr_invoice invoice ON invoice.org_id = wo.org_id
-        AND invoice.patient_id = wo.patient_id
-        AND invoice.deactivated_at IS NULL
-        AND invoice.issued_at IS NOT NULL
-        AND invoice.issued_at >= wo.test_date
-        AND invoice.issued_at < DATE_ADD(wo.test_date, INTERVAL ? MONTH)
-        AND (invoice.status IS NULL OR invoice.status NOT IN ('draft', 'canceled'))
-      INNER JOIN cdr_line_item line ON line.invoice_id = invoice.id
-        AND line.org_id = invoice.org_id
-        AND line.deactivated_at IS NULL
-        AND line.type_code = 'HAID'
+      ${tnsSaleJoin(window).sql}
     )
   `
 }
 
 function tnsBinds(
   orgIds: number[],
-  months: ReturnType<typeof eachMonthInWindow>,
+  window: TrailingMonthWindow,
   locationIds: number[] | undefined,
 ): unknown[] {
-  const monthParams = months.flatMap(({ year, month }) => [year, month + 1])
+  const monthParams = eachMonthInWindow(window).flatMap(({ year, month }) => [year, month + 1])
   const binds: unknown[] = [orgIds, ...monthParams]
   if (locationIds != null) binds.push(locationIds)
-  binds.push(TNS_SALE_FOLLOW_UP_MONTHS)
+  binds.push(...tnsSaleJoin(window).binds)
   return binds
 }
 
 export async function queryVcpPlannerTnsActuals(
   dataSource: DataSource,
   params: VcpPlannerTnsParams,
+  reversalRows?: readonly CloseReversalLocationCounts[],
 ): Promise<VcpPlannerTnsActuals> {
   if (params.orgIds.length === 0) {
     return { patientTestedNotSoldCountActual: null }
   }
 
-  await ensureOrgCohortMonths(dataSource, params.orgIds, params.window)
+  await checkOrgCohortWatermarks(dataSource, params.orgIds, params.window)
 
   const months = eachMonthInWindow(params.window)
   const rows = await dataSource.query<TnsCountRow[]>(
     `
-    ${windowOppsCte(months.length, params.locationIds)}
+    ${windowOppsCte(months.length, params.window, params.locationIds)}
     SELECT COUNT(*) AS tnsCount
     FROM window_opps wo
     LEFT JOIN sold_opps so
@@ -99,12 +107,27 @@ export async function queryVcpPlannerTnsActuals(
       AND so.test_date = wo.test_date
     WHERE so.patient_id IS NULL
     `,
-    tnsBinds(params.orgIds, months, params.locationIds),
+    tnsBinds(params.orgIds, params.window, params.locationIds),
   )
 
   const row = rows[0]
+  const reversal = sumLocationReversals(
+    reversalRows ?? (await queryCloseReversalsByLocation(dataSource, params)),
+  )
+  const adjusted = applyCloseReversals(
+    {
+      closeClosedCount: 0,
+      tnsCount: parseTnsCount(row?.tnsCount),
+      opportunisticOppClosedCount: 0,
+      repurchasedCount: 0,
+      channelBookedTpaClosedCount: 0,
+      channelBookedTpaSoldPrivateCount: 0,
+      channelBookedPrivateSoldTpaCount: 0,
+    },
+    reversal,
+  )
   return {
-    patientTestedNotSoldCountActual: parseTnsCount(row?.tnsCount),
+    patientTestedNotSoldCountActual: adjusted.tnsCount,
   }
 }
 
@@ -115,13 +138,12 @@ export async function queryTnsCountsByLocation(
 ): Promise<VcpPlannerTnsLocationCount[]> {
   if (params.orgIds.length === 0) return []
 
-  await ensureOrgCohortMonths(dataSource, params.orgIds, params.window)
+  await checkOrgCohortWatermarks(dataSource, params.orgIds, params.window)
 
   const months = eachMonthInWindow(params.window)
-  const monthParams = months.flatMap(({ year, month }) => [year, month + 1])
   const rows = await dataSource.query<TnsLocationRow[]>(
     `
-    ${windowOppsCte(months.length)}
+    ${windowOppsCte(months.length, params.window)}
     SELECT wo.location_id AS locationId, COUNT(*) AS tnsCount
     FROM window_opps wo
     LEFT JOIN sold_opps so
@@ -131,7 +153,7 @@ export async function queryTnsCountsByLocation(
     WHERE so.patient_id IS NULL
     GROUP BY wo.location_id
     `,
-    [params.orgIds, ...monthParams, TNS_SALE_FOLLOW_UP_MONTHS],
+    tnsBinds(params.orgIds, params.window, undefined),
   )
 
   return rows.map((row) => ({

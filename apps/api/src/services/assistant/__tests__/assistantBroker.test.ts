@@ -1,10 +1,13 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   AssistantGrantService,
+  PreviousGrantRevokeError,
   accessTokenBinding,
   type AssistantAuditWriter,
   type GrantInstallInput,
 } from '../AssistantGrantService'
+import { CognitoRevokeError } from '../../auth/tokenExchange'
+import { CiphertextCorruptError, FieldDecryptFailedError } from '../../crypto/EncryptedFieldService'
 import { AssistantOAuthTransactionService } from '../AssistantOAuthTransactionService'
 import { pkceS256Challenge, sha256Hex } from '../assistantCrypto'
 import { MemoryAssistantUnitOfWork } from '../../../__tests__/support/memoryAssistantStore'
@@ -314,6 +317,104 @@ describe('AssistantGrantService', () => {
     expect((await env.grants.findForUser(7, CLIENT))?.status).toBe('active')
   })
 
+  it('logs the Cognito status and error code when a previous revoke fails', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    const uow = new MemoryAssistantUnitOfWork()
+    const grants = new AssistantGrantService(uow, new MapCipher(), async () => {
+      throw new CognitoRevokeError(401, 'invalid_client')
+    })
+    const installed = await grants.installOn(uow.grants, installInput)
+    await expect(grants.revokePreviousCognito(7, CLIENT)).rejects.toBeInstanceOf(
+      PreviousGrantRevokeError,
+    )
+    const logged = JSON.parse(String(warn.mock.calls.at(-1)?.[0]))
+    expect(logged).toEqual({
+      event: 'assistant_cognito_revoke_failed',
+      grantSlug: installed.grant.slug,
+      status: 401,
+      code: 'invalid_client',
+    })
+    warn.mockRestore()
+  })
+
+  it('revokes a disconnected grant’s leftover refresh before reconnecting, and audits it', async () => {
+    const { env, bound } = await connectorReady()
+    const old = await env.install({ ...installInput, cognitoRefresh: 'left-over' })
+    const stored = env.uow.grants.rows.get(old.grant.id)
+    if (stored == null) throw new Error('stored')
+    stored.status = 'revoked'
+    const approved = await env.txs.approve(
+      {
+        slug: bound.row.slug,
+        csrfToken: bound.csrfToken,
+        userId: 7,
+        actorOrgId: 3,
+        oauthClientId: CLIENT,
+      },
+      env.audit,
+    )
+    if (typeof approved === 'string') throw new Error(approved)
+    expect(approved.code).toEqual(expect.any(String))
+    expect(env.revoked).toContain('left-over')
+    expect(env.audits.at(-1)?.details).toMatchObject({ previousCognitoRevoke: 'ok' })
+    expect(env.audits.at(-1)?.details).not.toHaveProperty('replaced')
+  })
+
+  it('reconnects past a refresh that can never be decrypted, and logs it', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    const { env, bound } = await connectorReady()
+    const old = await env.install({ ...installInput, cognitoRefresh: 'sealed-elsewhere' })
+    const realDecrypt = env.cipher.decrypt.bind(env.cipher)
+    env.cipher.decrypt = async (purpose, subject, ciphertext) => {
+      if (ciphertext === old.grant.cognitoRefreshCiphertext) throw new CiphertextCorruptError()
+      return realDecrypt(purpose, subject, ciphertext)
+    }
+    const approved = await env.txs.approve(
+      {
+        slug: bound.row.slug,
+        csrfToken: bound.csrfToken,
+        userId: 7,
+        actorOrgId: 3,
+        oauthClientId: CLIENT,
+      },
+      env.audit,
+    )
+    if (typeof approved === 'string') throw new Error(approved)
+    expect(approved.code).toEqual(expect.any(String))
+    expect(env.revoked).not.toContain('sealed-elsewhere')
+    expect(env.audits.at(-1)?.details).toMatchObject({
+      replaced: true,
+      previousCognitoRevoke: 'unreadable',
+    })
+    expect(warn).toHaveBeenCalledWith(
+      expect.stringContaining('assistant_cognito_refresh_unreadable'),
+    )
+    warn.mockRestore()
+  })
+
+  it('treats a KMS key mismatch as unreadable, but blocks on a retryable decrypt failure', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    const env = harness()
+    await env.install(installInput)
+    const mismatch = new Error('wrong context')
+    mismatch.name = 'InvalidCiphertextException'
+    env.cipher.decrypt = async () => {
+      throw new FieldDecryptFailedError(mismatch)
+    }
+    expect(await env.grants.revokePreviousCognito(7, CLIENT)).toBe('unreadable')
+    const throttled = new Error('slow down')
+    throttled.name = 'ThrottlingException'
+    env.cipher.decrypt = async () => {
+      throw new FieldDecryptFailedError(throttled)
+    }
+    await expect(env.grants.revokePreviousCognito(7, CLIENT)).rejects.toBeInstanceOf(
+      PreviousGrantRevokeError,
+    )
+    expect(env.revoked).toEqual([])
+    expect((await env.grants.findForUser(7, CLIENT))?.status).toBe('active')
+    vi.restoreAllMocks()
+  })
+
   it('binds access tokens on origin_jti and falls back to iat', () => {
     const connectedAt = new Date('2026-01-01T00:00:00.000Z')
     const grant = {
@@ -471,6 +572,60 @@ describe('AssistantOAuthTransactionService', () => {
     })
     expect(replay).toEqual({ ok: false, error: 'invalid_grant' })
     expect((await env.grants.findForUser(7, CLIENT))?.status).toBe('revoked')
+  })
+
+  it('writes assistant.scope_change only when a reconnect changes the stored level', async () => {
+    const { env, verifier, bound } = await connectorReady()
+    const approve = async (
+      row: { slug: string },
+      csrfToken: string,
+      scopeLevel: 'read' | 'read_write',
+    ) => {
+      const approved = await env.txs.approve(
+        {
+          slug: row.slug,
+          csrfToken,
+          userId: 7,
+          actorOrgId: 3,
+          oauthClientId: CLIENT,
+          scopeLevel,
+        },
+        env.audit,
+      )
+      if (typeof approved === 'string') throw new Error(approved)
+      return approved
+    }
+    const reconnect = async (scopeLevel: 'read' | 'read_write') => {
+      const inserted = await env.txs.insertConnector({
+        redirectUri: 'https://connector.example/cb',
+        connectorState: `state-${scopeLevel}-${env.audits.length}`,
+        codeChallenge: pkceS256Challenge(verifier),
+      })
+      const next = await env.txs.bindCallback({
+        state: inserted.cognitoState,
+        cognitoRefresh: `cog-${env.audits.length}`,
+        cognitoUsername: 'cognito-user',
+        cognitoOriginJti: `origin-${env.audits.length}`,
+        userId: 7,
+        nonce: inserted.nonce,
+      })
+      if (next == null) throw new Error('bind failed')
+      return approve(next.row, next.csrfToken, scopeLevel)
+    }
+    await approve(bound.row, bound.csrfToken, 'read_write')
+    expect(env.audits.filter((row) => row.action === 'assistant.scope_change')).toEqual([])
+    expect((await env.grants.findForUser(7, CLIENT))?.scopeLevel).toBe('read_write')
+    await reconnect('read')
+    const downgraded = env.audits.filter((row) => row.action === 'assistant.scope_change')
+    expect(downgraded).toHaveLength(1)
+    expect(Object.keys(downgraded[0]!.details).sort()).toEqual(['after', 'before', 'grantSlug'])
+    expect(downgraded[0]?.details).toMatchObject({ before: 'read_write', after: 'read' })
+    await reconnect('read')
+    expect(env.audits.filter((row) => row.action === 'assistant.scope_change')).toHaveLength(1)
+    await reconnect('read_write')
+    const upgraded = env.audits.filter((row) => row.action === 'assistant.scope_change')
+    expect(upgraded).toHaveLength(2)
+    expect(upgraded[1]?.details).toMatchObject({ before: 'read', after: 'read_write' })
   })
 
   it('deny revokes the pending refresh and a failed revoke keeps the ciphertext', async () => {

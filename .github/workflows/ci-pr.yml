@@ -1,5 +1,8 @@
 name: ci-pr
 
+permissions:
+  contents: read
+
 on:
   pull_request:
     branches: [master]
@@ -9,12 +12,91 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  changes:
+    name: classify changed paths
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      plan_only: ${{ steps.classify.outputs.plan_only }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Classifier self-test
+        run: bash .github/scripts/classify-pr-paths.test.sh
+      - name: Classify merge diff
+        id: classify
+        run: bash .github/scripts/classify-merge-diff.sh
+
+  gitleaks:
+    name: gitleaks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Install gitleaks
+        run: |
+          set -euo pipefail
+          version=8.30.1
+          sha256=551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+          archive="gitleaks_${version}_linux_x64.tar.gz"
+          curl -fsSL -o "$archive" "https://github.com/gitleaks/gitleaks/releases/download/v${version}/${archive}"
+          echo "${sha256}  ${archive}" | sha256sum -c -
+          tar -xzf "$archive" gitleaks
+          sudo install -m 0755 gitleaks /usr/local/bin/gitleaks
+      - name: Merge-commit secret scan
+        run: bash .github/scripts/gitleaks-merge-commit.test.sh
+      - name: Scan pull request commits
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: gitleaks git --config .gitleaks.toml --redact --log-opts "--remerge-diff $BASE_SHA..$HEAD_SHA"
+      - name: Scan himsa13 tree
+        run: gitleaks dir apps/api/src/cdr/adapters/suno/__tests__/himsa13 --config .gitleaks.toml --redact
+
+  ingest-guard:
+    name: ingest-guard
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Ingest-guard self-test
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: bash .github/scripts/ingest-guard.test.sh
+      - name: Ingest guard
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: bash .github/scripts/ingest-guard.sh
+
   validate:
     name: lint, typecheck, build, unit tests
+    needs: changes
+    if: "${{ always() && (cancelled() || !(needs.changes.result == 'success' && needs.changes.outputs.plan_only == 'true')) }}"
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
+      - name: Require a valid path classification
+        if: "${{ cancelled() || needs.changes.result != 'success' || (needs.changes.outputs.plan_only != 'true' && needs.changes.outputs.plan_only != 'false') }}"
+        run: |
+          echo "::error::changes job did not succeed with plan_only true or false"
+          exit 1
       - uses: actions/checkout@v5
+      - name: Fetch master for the offline package-boundary diff
+        run: git fetch --no-tags --depth=1 origin master:refs/remotes/origin/master
       # pnpm version comes from package.json `packageManager` (pnpm@10.33.2).
       # Don't add `with: version:` — pnpm/action-setup errors if both are set.
       - uses: pnpm/action-setup@v5
@@ -30,6 +112,8 @@ jobs:
 
   integration:
     name: API integration tests
+    needs: changes
+    if: "${{ always() && (cancelled() || !(needs.changes.result == 'success' && needs.changes.outputs.plan_only == 'true')) }}"
     runs-on: ubuntu-latest
     timeout-minutes: 25
     services:
@@ -55,6 +139,11 @@ jobs:
       DB_PASSWORD: root
       DB_NAME: quiver_integration
     steps:
+      - name: Require a valid path classification
+        if: "${{ cancelled() || needs.changes.result != 'success' || (needs.changes.outputs.plan_only != 'true' && needs.changes.outputs.plan_only != 'false') }}"
+        run: |
+          echo "::error::changes job did not succeed with plan_only true or false"
+          exit 1
       - uses: actions/checkout@v5
       - uses: pnpm/action-setup@v5
       - uses: actions/setup-node@v5
@@ -80,16 +169,23 @@ jobs:
       - name: Enforce the 90% branch floor
         run: pnpm exec tsx apps/api/scripts/checkAssistantCoverage.ts apps/api/coverage/assistant/coverage-final.json apps/api/coverage/assistant-coverage.md
       - uses: actions/upload-artifact@v4
-        if: always()
+        if: "always() && !cancelled()"
         with:
           name: assistant-coverage
           path: apps/api/coverage/assistant-coverage.md
 
   migration-lint:
     name: migration contract lint
+    needs: changes
+    if: "${{ always() && (cancelled() || !(needs.changes.result == 'success' && needs.changes.outputs.plan_only == 'true')) }}"
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
+      - name: Require a valid path classification
+        if: "${{ cancelled() || needs.changes.result != 'success' || (needs.changes.outputs.plan_only != 'true' && needs.changes.outputs.plan_only != 'false') }}"
+        run: |
+          echo "::error::changes job did not succeed with plan_only true or false"
+          exit 1
       - uses: actions/checkout@v5
       - uses: pnpm/action-setup@v5
       - uses: actions/setup-node@v5
@@ -101,20 +197,204 @@ jobs:
 
   terraform-check:
     name: terraform fmt & validate (${{ matrix.env }})
+    needs: changes
+    if: "${{ always() }}"
     runs-on: ubuntu-latest
     timeout-minutes: 10
     strategy:
       fail-fast: false
       matrix:
-        env: [test, prod]
+        env: [test, prod, sanitize]
     defaults:
       run:
         working-directory: infra/envs/${{ matrix.env }}
     steps:
+      - name: Require a valid path classification
+        working-directory: .
+        if: "${{ cancelled() || needs.changes.result != 'success' || (needs.changes.outputs.plan_only != 'true' && needs.changes.outputs.plan_only != 'false') }}"
+        run: |
+          echo "::error::changes job did not succeed with plan_only true or false"
+          exit 1
+      - name: Plan-only PR, Terraform not affected
+        working-directory: .
+        if: "${{ !cancelled() && needs.changes.outputs.plan_only == 'true' }}"
+        run: echo "Plan-only PR; skipping terraform fmt/validate."
       - uses: actions/checkout@v5
+        if: "${{ needs.changes.outputs.plan_only != 'true' }}"
       - uses: hashicorp/setup-terraform@v4
+        if: "${{ needs.changes.outputs.plan_only != 'true' }}"
         with:
           terraform_version: '1.10.0'
       - run: terraform fmt -check -recursive
+        if: "${{ needs.changes.outputs.plan_only != 'true' }}"
       - run: terraform init -backend=false
+        if: "${{ needs.changes.outputs.plan_only != 'true' }}"
       - run: terraform validate
+        if: "${{ needs.changes.outputs.plan_only != 'true' }}"
+      - name: Digest guard plan fixtures
+        if: "${{ needs.changes.outputs.plan_only != 'true' }}"
+        run: |
+          if [ "$TF_ENV" != sanitize ]; then
+            exit 0
+          fi
+          terraform -chdir=../../modules/sanitize_digest_guard init -backend=false
+          terraform -chdir=../../modules/sanitize_digest_guard test
+          terraform -chdir=../../modules/ecr_applier_match init -backend=false
+          terraform -chdir=../../modules/ecr_applier_match test
+        env:
+          TF_ENV: ${{ matrix.env }}
+
+  sanitize-integration:
+    name: sanitize integration tests
+    needs: changes
+    if: "${{ always() && (cancelled() || !(needs.changes.result == 'success' && needs.changes.outputs.plan_only == 'true')) }}"
+    # ubuntu-latest is 26.04, and the MySQL apt repo publishes no mysql-8.0 component for it.
+    # This job needs mysqldump 8.0.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    services:
+      mysql80:
+        image: mysql:8.0
+        env:
+          MYSQL_ROOT_PASSWORD: root
+          MYSQL_DATABASE: quiver_sanitize
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -uroot -proot"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=24
+      mysql84:
+        image: mysql:8.4
+        env:
+          MYSQL_ROOT_PASSWORD: root
+          MYSQL_DATABASE: quiver_restore
+        ports:
+          - 3307:3306
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -uroot -proot"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=24
+    env:
+      DB_HOST: 127.0.0.1
+      DB_PORT: '3306'
+      DB_USER: root
+      DB_PASSWORD: root
+      DB_NAME: quiver_sanitize
+      SANITIZE_PACK_OUT: ${{ github.workspace }}/sanitize-pack
+    steps:
+      - name: Require a valid path classification
+        if: "${{ cancelled() || needs.changes.result != 'success' || (needs.changes.outputs.plan_only != 'true' && needs.changes.outputs.plan_only != 'false') }}"
+        run: |
+          echo "::error::changes job did not succeed with plan_only true or false"
+          exit 1
+      - uses: actions/checkout@v5
+      - name: Fetch master for the offline package-boundary diff
+        run: git fetch --no-tags --depth=1 origin master:refs/remotes/origin/master
+      - uses: pnpm/action-setup@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '24'
+          cache: 'pnpm'
+      - run: pnpm install --frozen-lockfile
+      - name: Install MySQL 8.0 client
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ca-certificates curl gnupg
+          # The 2023 file's self-signature expired 2025-10-22. Same key, renewed through 2027-10-23.
+          curl -fsSL https://repo.mysql.com/RPM-GPG-KEY-mysql-2025 | sudo gpg --dearmor -o /usr/share/keyrings/mysql.gpg
+          echo "deb [signed-by=/usr/share/keyrings/mysql.gpg] http://repo.mysql.com/apt/ubuntu noble mysql-8.0" | sudo tee /etc/apt/sources.list.d/mysql-8.0.list
+          sudo apt-get update
+          if apt-cache show mysql-client-8.0 >/dev/null 2>&1; then
+            sudo DEBIAN_FRONTEND=noninteractive apt-get install -y mysql-client-8.0
+          else
+            sudo DEBIAN_FRONTEND=noninteractive apt-get install -y mysql-community-client
+          fi
+          mysqldump --version | grep -F '8.0.'
+      - name: Build workspace packages the sanitize suite imports
+        run: pnpm exec turbo run build --filter=@quiver/sanitize^...
+      - name: Sanitize MySQL integration tests
+        run: pnpm --filter @quiver/sanitize test:integration
+      - name: Build workspace packages the API migration compiles against
+        # migration:run typechecks apps/api. That graph is definitions,
+        # email-branding, and the other API deps, not the sanitize deps above.
+        run: pnpm exec turbo run build --filter=@quiver/api^...
+      - name: Migrate the real schema on MySQL 8.0
+        # Other integration files still share this database and can leave a
+        # fixture table behind. migration:run does not drop tables it did not
+        # create, so the coverage gate would treat the leftover as live.
+        run: |
+          mysql --protocol=TCP -h 127.0.0.1 -P 3306 -uroot -proot \
+            -e "DROP DATABASE IF EXISTS quiver_sanitize; CREATE DATABASE quiver_sanitize;"
+          pnpm --filter @quiver/api migration:run
+      - name: Check the baked image schema
+        run: pnpm --filter @quiver/sanitize generate:image-schema -- --check
+      - name: Image schema refusals on the migrated database
+        env:
+          SANITIZE_REAL_SCHEMA: '1'
+        run: pnpm --filter @quiver/sanitize exec vitest run --config vitest.integration.config.ts src/pin/imageSchema.integration.test.ts
+      - name: Safe-table id guard on the migrated schema
+        env:
+          SANITIZE_REAL_SCHEMA: '1'
+        run: pnpm --filter @quiver/sanitize exec vitest run --config vitest.integration.config.ts src/schema-coverage/safeTablePhi.integration.test.ts
+      - name: Coverage gate and pack against the migrated schema
+        # A name after `--` is forwarded with the `--`, so vitest runs the whole
+        # suite. Tests in that suite drop DB_NAME, which is the migrated schema.
+        env:
+          SANITIZE_REAL_SCHEMA: '1'
+        run: |
+          mkdir -p "$SANITIZE_PACK_OUT"
+          pnpm --filter @quiver/sanitize exec vitest run --config vitest.integration.config.ts src/schema-coverage/realSchema.integration.test.ts
+      - name: Build the sanitize CLI for the round trip
+        run: pnpm --filter @quiver/sanitize build
+      - name: Restore the pack on MySQL 8.4 and MySQL 8.0
+        run: bash infra/ops/sanitize/ci/realSchemaRoundTrip.sh
+      - name: Sanitize a synthetic migrated schema end to end
+        # QVR-121 A8. Its own database, created with the collation the migrated
+        # tables use, so the helper tables the sanitizer adds compare cleanly.
+        # The test rewrites every row it finds, so it never shares the database
+        # the round trip restores from. Name the file; a name after `--` is
+        # forwarded with the `--` and runs the whole suite.
+        env:
+          SANITIZE_REAL_SCHEMA: '1'
+          DB_NAME: quiver_sanitize_e2e
+        run: |
+          mysql --protocol=TCP -h 127.0.0.1 -P 3306 -uroot -proot \
+            -e "DROP DATABASE IF EXISTS quiver_sanitize_e2e; CREATE DATABASE quiver_sanitize_e2e CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;"
+          pnpm --filter @quiver/api migration:run
+          pnpm --filter @quiver/sanitize exec vitest run --config vitest.integration.config.ts src/sanitizeConnection.realSchema.integration.test.ts
+
+  terraform-check-security-audit:
+    name: terraform fmt & validate (security-audit)
+    needs: changes
+    if: "${{ always() }}"
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: infra/security-audit
+    steps:
+      - name: Require a valid path classification
+        working-directory: .
+        if: "${{ cancelled() || needs.changes.result != 'success' || (needs.changes.outputs.plan_only != 'true' && needs.changes.outputs.plan_only != 'false') }}"
+        run: |
+          echo "::error::changes job did not succeed with plan_only true or false"
+          exit 1
+      - name: Plan-only PR, Terraform not affected
+        working-directory: .
+        if: "${{ !cancelled() && needs.changes.outputs.plan_only == 'true' }}"
+        run: echo "Plan-only PR; skipping terraform fmt/validate."
+      - uses: actions/checkout@v5
+        if: "${{ needs.changes.outputs.plan_only != 'true' }}"
+      - uses: hashicorp/setup-terraform@v4
+        if: "${{ needs.changes.outputs.plan_only != 'true' }}"
+        with:
+          terraform_version: '1.10.0'
+      - run: terraform fmt -check -recursive
+        if: "${{ needs.changes.outputs.plan_only != 'true' }}"
+      - run: terraform init -backend=false
+        if: "${{ needs.changes.outputs.plan_only != 'true' }}"
+      - run: terraform validate
+        if: "${{ needs.changes.outputs.plan_only != 'true' }}"

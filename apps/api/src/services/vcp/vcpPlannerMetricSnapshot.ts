@@ -1,4 +1,9 @@
-import { In, Not, type DataSource } from 'typeorm'
+import { In, Not, type DataSource, type Repository } from 'typeorm'
+import { DEFINITION_VERSION } from '@quiver/definitions'
+import {
+  PLANNER_ADJUSTMENT_BUCKET_SCALAR_KEYS,
+  REVENUE_ADJUSTMENT_BUCKET_SERIES_KEYS,
+} from '@quiver/types'
 import {
   VCP_ACTUALS_HORIZONS,
   type VcpActualsHorizon,
@@ -8,6 +13,7 @@ import {
   PRACTICE_SLICE_LOCATION_ID,
   RptOrgPlannerMetricSnapshot,
 } from '../../entities/RptOrgPlannerMetricSnapshot'
+import { currentMappingRevisions } from './concessionMappingRevision'
 import {
   assemblePlannerActuals,
   gatherPlannerPrimitives,
@@ -16,6 +22,7 @@ import {
   type PlannerPrimitives,
 } from './vcpPlannerPrimitives'
 import { trailingMonthWindow } from './vcpTrailingWindow'
+import { assertCohortFence } from '../rpt/cohortRecomputeLock'
 
 /** Snapshot rows older than this (relative to read `asOf`) fall back to live. */
 const SNAPSHOT_MAX_AGE_MS = 36 * 60 * 60 * 1000
@@ -27,7 +34,17 @@ const SNAPSHOT_MAX_AGE_MS = 36 * 60 * 60 * 1000
  * slices counted HAID and FEE as zero. Run migration 1745645100102 before
  * precompute on this version, or the zero slice is stored at version 2.
  */
-export const PLANNER_SNAPSHOT_COMPUTATION_VERSION = 2
+export const PLANNER_SNAPSHOT_COMPUTATION_VERSION = 4
+
+function snapshotVersionsMatch(row: {
+  computationVersion: number
+  definitionVersion: number | null
+}): boolean {
+  return (
+    row.computationVersion === PLANNER_SNAPSHOT_COMPUTATION_VERSION &&
+    row.definitionVersion === DEFINITION_VERSION
+  )
+}
 
 /**
  * Additive counters introduced after the first snapshot schema. A fresh row that
@@ -41,6 +58,18 @@ const REQUIRED_PRIMITIVE_COUNTER_KEYS = [
   'testApptCanceledCount',
   'opportunisticOppCount',
   'opportunisticOppClosedCount',
+  'atpWeightedCents',
+  'atpShareSum',
+  'atpPrivateWeightedCents',
+  'atpPrivateShareSum',
+  'closeReversalNewCount',
+  'closeReversalOpportunisticCount',
+  'closeReversalRepurchaseCount',
+  'closeReversalBookedTpaCount',
+  'closeReversalBookedTpaBilledPrivateCount',
+  'closeReversalBookedPrivateBilledTpaCount',
+  'adjustmentNullLinkCount',
+  ...PLANNER_ADJUSTMENT_BUCKET_SCALAR_KEYS,
 ] as const satisfies readonly (keyof PlannerPrimitives)[]
 
 export type SnapshotMissReason =
@@ -49,6 +78,7 @@ export type SnapshotMissReason =
   | 'monthKeysMismatch'
   | 'schemaMismatch'
   | 'versionMismatch'
+  | 'mappingRevisionMismatch'
 
 function primitivesSchemaMatches(primitives: PlannerPrimitives): boolean {
   for (const key of REQUIRED_PRIMITIVE_COUNTER_KEYS) {
@@ -62,6 +92,10 @@ function primitivesSchemaMatches(primitives: PlannerPrimitives): boolean {
     primitives.usedMinutesSeries.length !== primitives.monthKeys.length
   ) {
     return false
+  }
+  for (const key of REVENUE_ADJUSTMENT_BUCKET_SERIES_KEYS) {
+    const series = primitives[key]
+    if (!Array.isArray(series) || series.length !== primitives.monthKeys.length) return false
   }
   return true
 }
@@ -90,15 +124,26 @@ export type SnapshotActualsResult = SnapshotActualsHit | SnapshotActualsMiss
 export async function writeOrgPlannerMetricSnapshot(
   dataSource: DataSource,
   orgId: number,
-  computedAt = new Date(),
-  throwIfLostLease?: () => void,
+  computedAt: Date | undefined,
+  throwIfLostLease: (() => void) | undefined,
+  fence: { holder: string },
+  options?: { mappingRevision?: number | null },
 ): Promise<number> {
+  const asOf = computedAt ?? new Date()
   const repo = dataSource.getRepository(RptOrgPlannerMetricSnapshot)
+  const persist = async (
+    work: (store: Repository<RptOrgPlannerMetricSnapshot>) => Promise<unknown>,
+  ): Promise<void> => {
+    await dataSource.transaction(async (manager) => {
+      await assertCohortFence((sql, params) => manager.query(sql, params), orgId, fence.holder)
+      await work(manager.getRepository(RptOrgPlannerMetricSnapshot))
+    })
+  }
   let written = 0
 
   for (const horizon of VCP_ACTUALS_HORIZONS) {
     throwIfLostLease?.()
-    const window = trailingMonthWindow(horizon, computedAt)
+    const window = trailingMonthWindow(horizon, asOf)
     const { practice, byLocation } = await gatherPlannerPrimitives(dataSource, {
       orgIds: [orgId],
       window,
@@ -116,19 +161,29 @@ export async function writeOrgPlannerMetricSnapshot(
       throwIfLostLease?.()
       if (existing != null) {
         existing.primitives = slice.primitives
-        existing.computedAt = computedAt
+        existing.computedAt = asOf
         existing.computationVersion = PLANNER_SNAPSHOT_COMPUTATION_VERSION
-        await repo.save(existing)
+        existing.definitionVersion = DEFINITION_VERSION
+        if (options?.mappingRevision !== undefined) {
+          existing.concessionMappingRevision = options.mappingRevision
+        }
+        await persist((store) => store.save(existing))
       } else {
-        await repo.save(
-          repo.create({
-            orgId,
-            locationId: slice.locationId,
-            horizon,
-            primitives: slice.primitives,
-            computedAt,
-            computationVersion: PLANNER_SNAPSHOT_COMPUTATION_VERSION,
-          }),
+        await persist((store) =>
+          store.save(
+            store.create({
+              orgId,
+              locationId: slice.locationId,
+              horizon,
+              primitives: slice.primitives,
+              computedAt: asOf,
+              computationVersion: PLANNER_SNAPSHOT_COMPUTATION_VERSION,
+              definitionVersion: DEFINITION_VERSION,
+              ...(options?.mappingRevision === undefined
+                ? {}
+                : { concessionMappingRevision: options.mappingRevision }),
+            }),
+          ),
         )
       }
       written++
@@ -136,11 +191,13 @@ export async function writeOrgPlannerMetricSnapshot(
 
     const keepIds = [PRACTICE_SLICE_LOCATION_ID, ...byLocation.keys()]
     throwIfLostLease?.()
-    await repo.delete({
-      orgId,
-      horizon,
-      locationId: Not(In(keepIds)),
-    })
+    await persist((store) =>
+      store.delete({
+        orgId,
+        horizon,
+        locationId: Not(In(keepIds)),
+      }),
+    )
   }
 
   return written
@@ -156,11 +213,16 @@ export type SnapshotActualsOptions = {
   asOf?: Date
 }
 
+function storedMappingRevision(row: RptOrgPlannerMetricSnapshot): number {
+  return row.concessionMappingRevision ?? 0
+}
+
 function classifyMiss(
   rows: readonly RptOrgPlannerMetricSnapshot[],
   orgIds: readonly number[],
   asOf: Date,
   expectedMonthKeys: readonly string[],
+  mappingRevisionByOrg: ReadonlyMap<number, number> = new Map(),
 ): SnapshotMissReason {
   if (rows.length === 0) {
     return 'missing'
@@ -177,6 +239,7 @@ function classifyMiss(
   let sawMonthKeysMismatch = false
   let sawSchemaMismatch = false
   let sawVersionMismatch = false
+  let sawMappingRevisionMismatch = false
   const byOrg = new Map<number, RptOrgPlannerMetricSnapshot>()
   for (const row of rows) {
     byOrg.set(row.orgId, row)
@@ -186,8 +249,12 @@ function classifyMiss(
     if (row == null) {
       return 'missing'
     }
-    if (row.computationVersion !== PLANNER_SNAPSHOT_COMPUTATION_VERSION) {
+    if (!snapshotVersionsMatch(row)) {
       sawVersionMismatch = true
+      continue
+    }
+    if (storedMappingRevision(row) !== (mappingRevisionByOrg.get(row.orgId) ?? 0)) {
+      sawMappingRevisionMismatch = true
       continue
     }
     if (!isFresh(row)) {
@@ -203,6 +270,7 @@ function classifyMiss(
     }
   }
   if (sawVersionMismatch) return 'versionMismatch'
+  if (sawMappingRevisionMismatch) return 'mappingRevisionMismatch'
   if (sawStale) return 'stale'
   if (sawMonthKeysMismatch) return 'monthKeysMismatch'
   if (sawSchemaMismatch) return 'schemaMismatch'
@@ -246,6 +314,10 @@ export async function getActualsFromSnapshot(
     return { ok: false, missReason: 'missing' }
   }
 
+  const mappingRevisionByOrg = await currentMappingRevisions(dataSource, orgIds)
+  const mappingRevisionMatches = (row: RptOrgPlannerMetricSnapshot): boolean =>
+    storedMappingRevision(row) === (mappingRevisionByOrg.get(row.orgId) ?? 0)
+
   const rows = await repo.find({
     where: {
       orgId: In([...orgIds]),
@@ -259,7 +331,8 @@ export async function getActualsFromSnapshot(
     const usableByLocation = new Map<number, RptOrgPlannerMetricSnapshot>()
     for (const row of rows) {
       if (
-        row.computationVersion !== PLANNER_SNAPSHOT_COMPUTATION_VERSION ||
+        !snapshotVersionsMatch(row) ||
+        !mappingRevisionMatches(row) ||
         !isFresh(row) ||
         !monthKeysMatch(row.primitives) ||
         !primitivesSchemaMatches(row.primitives)
@@ -281,6 +354,7 @@ export async function getActualsFromSnapshot(
           orgIdsPresent.length > 0 ? orgIdsPresent : orgIds,
           asOf,
           expectedMonthKeys,
+          mappingRevisionByOrg,
         ),
       }
     }
@@ -309,7 +383,8 @@ export async function getActualsFromSnapshot(
   const byOrg = new Map<number, RptOrgPlannerMetricSnapshot>()
   for (const row of rows) {
     if (
-      row.computationVersion !== PLANNER_SNAPSHOT_COMPUTATION_VERSION ||
+      !snapshotVersionsMatch(row) ||
+      !mappingRevisionMatches(row) ||
       !isFresh(row) ||
       !monthKeysMatch(row.primitives) ||
       !primitivesSchemaMatches(row.primitives)
@@ -321,7 +396,7 @@ export async function getActualsFromSnapshot(
   if (byOrg.size !== orgIds.length) {
     return {
       ok: false,
-      missReason: classifyMiss(rows, orgIds, asOf, expectedMonthKeys),
+      missReason: classifyMiss(rows, orgIds, asOf, expectedMonthKeys, mappingRevisionByOrg),
     }
   }
 
@@ -393,6 +468,7 @@ export async function getLocationPrimitiveSlicesFromSnapshot(
     },
   })
 
+  const mappingRevisionByOrg = await currentMappingRevisions(dataSource, orgIds)
   const locationRows = rows.filter((row) => row.locationId >= 0)
   const isFresh = (row: RptOrgPlannerMetricSnapshot): boolean =>
     asOf.getTime() - row.computedAt.getTime() <= SNAPSHOT_MAX_AGE_MS
@@ -405,7 +481,8 @@ export async function getLocationPrimitiveSlicesFromSnapshot(
   const optionalSet = new Set(optionalKeys)
 
   const validateRow = (row: RptOrgPlannerMetricSnapshot): boolean =>
-    row.computationVersion === PLANNER_SNAPSHOT_COMPUTATION_VERSION &&
+    snapshotVersionsMatch(row) &&
+    storedMappingRevision(row) === (mappingRevisionByOrg.get(row.orgId) ?? 0) &&
     isFresh(row) &&
     monthKeysMatch(row.primitives) &&
     primitivesSchemaMatches(row.primitives)
@@ -416,7 +493,13 @@ export async function getLocationPrimitiveSlicesFromSnapshot(
     if (!validateRow(row)) {
       return {
         ok: false,
-        missReason: classifyMiss(locationRows, orgIds, asOf, expectedMonthKeys),
+        missReason: classifyMiss(
+          locationRows,
+          orgIds,
+          asOf,
+          expectedMonthKeys,
+          mappingRevisionByOrg,
+        ),
       }
     }
     slices.set(key, row.primitives)
@@ -426,7 +509,13 @@ export async function getLocationPrimitiveSlicesFromSnapshot(
     if (!slices.has(key)) {
       return {
         ok: false,
-        missReason: classifyMiss(locationRows, orgIds, asOf, expectedMonthKeys),
+        missReason: classifyMiss(
+          locationRows,
+          orgIds,
+          asOf,
+          expectedMonthKeys,
+          mappingRevisionByOrg,
+        ),
       }
     }
   }
