@@ -1,5 +1,10 @@
 import type { DataSource, EntityManager } from 'typeorm'
-import { nfcValue, type QuestionnaireAnswers } from '@quiver/types'
+import {
+  nfcValue,
+  omitHiddenAnswers,
+  parseQuestionnaireSchema,
+  type QuestionnaireAnswers,
+} from '@quiver/types'
 import type { GuestPrincipal } from '../../types/guestPrincipal'
 import { WorkflowAssignment } from '../../entities/WorkflowAssignment'
 import { WorkflowAssignmentItem } from '../../entities/WorkflowAssignmentItem'
@@ -113,6 +118,14 @@ export async function ensureGuestItemResponse(
   return response
 }
 
+function storedGuestAnswers(
+  schemaRaw: unknown,
+  answers: Record<string, unknown>,
+): QuestionnaireAnswers {
+  const schema = parseQuestionnaireSchema(schemaRaw)
+  return nfcValue(omitHiddenAnswers(schema, answers)) as QuestionnaireAnswers
+}
+
 export async function saveItemDraft(
   dataSource: DataSource,
   itemId: number,
@@ -132,7 +145,7 @@ export async function saveItemDraft(
   if (response.status === 'submitted') {
     return { ok: false as const, reason: 'already_submitted' as const }
   }
-  response.answers = answers
+  response.answers = storedGuestAnswers(detail.definition.schema, answers)
   await dataSource.getRepository(WorkflowResponse).save(response)
   if (assignment != null && assignment.status === 'issued') {
     assignment.status = 'in_progress'
@@ -176,12 +189,10 @@ export async function submitItem(
     return { ok: false as const, reason: 'already_submitted' as const }
   }
 
-  if (answers != null) {
-    response.answers = answers
-    await dataSource.getRepository(WorkflowResponse).save(response)
-  }
-
-  const validation = validateResponseForSubmit(detail.definition.schema, response.answers)
+  const validation = validateResponseForSubmit(
+    detail.definition.schema,
+    answers ?? (response.answers as Record<string, unknown>),
+  )
   if (!validation.ok) {
     return {
       ok: false as const,

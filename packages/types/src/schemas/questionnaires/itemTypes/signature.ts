@@ -74,8 +74,8 @@ export function isEmpty(_def: SignatureQuestion, answer: unknown): boolean {
 
 /** The response stores acceptance only. The name and proxy stay on the attestation. */
 export function prune(_def: SignatureQuestion, answer: unknown): unknown {
-  if (isEmpty(_def, answer)) return answer
-  return { accepted: true }
+  if (answer == null || typeof answer !== 'object') return answer
+  return { accepted: (answer as { accepted?: unknown }).accepted === true }
 }
 
 export function addressablePaths(def: SignatureQuestion): readonly AnswerPath[] {

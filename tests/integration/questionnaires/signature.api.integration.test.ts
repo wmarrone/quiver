@@ -350,7 +350,7 @@ describeDb('questionnaire signature', () => {
     const rows = await AppDataSource.getRepository(QuestionnaireAttestation).find({
       where: { workflowResponseId: response.id, kind: 'signature' },
     })
-    expect(rows.length).toBeGreaterThanOrEqual(1)
+    expect(rows.length).toBe(1)
   })
 
   it('keeps ROI off a caregiver signature and writes a review row', async () => {
@@ -459,20 +459,110 @@ describeDb('questionnaire signature', () => {
       .post(`/guest/items/${poa.itemId}/attest`)
       .send({ answers: poaAnswers, signatureSeen: poaSeen })
       .expect(200)
+    const revisedDescription = {
+      ...poaAnswers,
+      legal_name: 'Patient Two',
+      sign: {
+        ...poaAnswers.sign,
+        proxy: { ...poaAnswers.sign.proxy, authorityDescription: 'POA dated this year' },
+      },
+    }
+    await poa.guest
+      .post(`/guest/items/${poa.itemId}/attest`)
+      .send({ answers: revisedDescription, signatureSeen: poaSeen })
+      .expect(200)
     await poa.guest
       .post(`/guest/items/${poa.itemId}/submit`)
-      .send({ answers: poaAnswers, signatureSeen: poaSeen })
+      .send({ answers: revisedDescription, signatureSeen: poaSeen })
       .expect(200)
     const poaResponse = await AppDataSource.getRepository(WorkflowResponse).findOneByOrFail({
       workflowAssignmentItemId: poa.itemId,
     })
-    const poaRow = await AppDataSource.getRepository(QuestionnaireAttestation).findOneByOrFail({
-      workflowResponseId: poaResponse.id,
-      kind: 'signature',
+    const poaRows = await AppDataSource.getRepository(QuestionnaireAttestation).find({
+      where: { workflowResponseId: poaResponse.id, kind: 'signature' },
+      order: { id: 'ASC' },
     })
-    expect(poaRow.consentVersions.map((entry) => entry.documentKey)).toContain(financial)
-    expect(poaRow.proxyAuthorityDescription).toBe('POA dated last year')
+    expect(poaRows).toHaveLength(2)
+    const poaRow = poaRows[1]
+    expect(poaRow).toBeDefined()
+    expect(poaRow?.consentVersions.map((entry) => entry.documentKey)).toContain(financial)
+    expect(poaRow?.proxyAuthorityDescription).toBe('POA dated this year')
     expect(JSON.stringify(poaResponse.answers)).not.toContain('POA dated last year')
+    const read = await agent
+      .get(`/api/questionnaires/responses/${poaResponse.id}`)
+      .query({ orgSlug: org.slug })
+      .expect(200)
+    const shown = read.body.signature.attestations as {
+      mismatch: boolean
+      authorityDescription: string
+    }[]
+    expect(shown).toHaveLength(2)
+    expect(shown.every((row) => row.mismatch === false)).toBe(true)
+  })
+
+  it('writes a visit review when every signature document is excluded', async () => {
+    const roi = `roi_${generateSlug().slice(0, 8)}`
+    await publishConsent(roi, 'roi_hipaa')
+    const slug = await publishForm([roi])
+    const opened = await claimItem(slug)
+    const doc = opened.item.body.signaturePresentations.sign[roi]
+    const seen = { [roi]: { version: doc.versionNumber, contentHash: doc.contentHash } }
+    const answers = {
+      legal_name: 'Patient',
+      sign: {
+        typedName: 'Care Giver',
+        accepted: true,
+        proxy: { relationship: 'caregiver', authority: null, authorityDescription: '' },
+      },
+    }
+    await opened.guest
+      .post(`/guest/items/${opened.itemId}/attest`)
+      .send({ answers, signatureSeen: seen })
+      .expect(200)
+    await opened.guest
+      .post(`/guest/items/${opened.itemId}/submit`)
+      .send({ answers, signatureSeen: seen })
+      .expect(200)
+    const response = await AppDataSource.getRepository(WorkflowResponse).findOneByOrFail({
+      workflowAssignmentItemId: opened.itemId,
+    })
+    const attestations = await AppDataSource.getRepository(QuestionnaireAttestation).find({
+      where: { workflowResponseId: response.id, kind: 'signature' },
+    })
+    expect(attestations).toHaveLength(0)
+    const review = await AppDataSource.getRepository(AttestationReview).findOneByOrFail({
+      workflowResponseId: response.id,
+      reason: 'obtain_at_visit',
+      documentKey: roi,
+    })
+    expect(review.status).toBe('open')
+    expect(JSON.stringify(response.answers)).not.toContain('Care Giver')
+  })
+
+  it('does not store a typed name when submit validation fails', async () => {
+    const treatment = `tx_${generateSlug().slice(0, 8)}`
+    await publishConsent(treatment, 'treatment')
+    const slug = await publishForm([treatment])
+    const opened = await claimItem(slug)
+    const doc = opened.item.body.signaturePresentations.sign[treatment]
+    const seen = { [treatment]: { version: doc.versionNumber, contentHash: doc.contentHash } }
+    const answers = {
+      sign: {
+        typedName: 'Secret Name',
+        accepted: true,
+        proxy: null,
+      },
+    }
+    await opened.guest.put(`/guest/items/${opened.itemId}/response`).send({ answers }).expect(200)
+    const drafted = await opened.guest.get(`/guest/items/${opened.itemId}`).expect(200)
+    expect(JSON.stringify(drafted.body.answers)).not.toContain('Secret Name')
+    expect(drafted.body.answers.sign).toEqual({ accepted: true })
+    const failed = await opened.guest
+      .post(`/guest/items/${opened.itemId}/submit`)
+      .send({ answers, signatureSeen: seen })
+    expect(failed.status).toBe(422)
+    const after = await opened.guest.get(`/guest/items/${opened.itemId}`).expect(200)
+    expect(JSON.stringify(after.body.answers)).not.toContain('Secret Name')
   })
 
   it('requires a proxy for a minor, stores the age date, and flags a missing date of birth', async () => {

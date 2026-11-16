@@ -33,8 +33,22 @@ function hex4(code: number): string {
   return code.toString(16).padStart(4, '0')
 }
 
+function rejectLoneSurrogates(value: string): void {
+  for (let index = 0; index < value.length; index += 1) {
+    const code = value.charCodeAt(index)
+    const high = code >= 0xd800 && code <= 0xdbff
+    const low = code >= 0xdc00 && code <= 0xdfff
+    if (low) throw new CanonicalJsonError('lone surrogate')
+    if (!high) continue
+    const next = value.charCodeAt(index + 1)
+    if (!(next >= 0xdc00 && next <= 0xdfff)) throw new CanonicalJsonError('lone surrogate')
+    index += 1
+  }
+}
+
 /** JSON string escaping. Solidus stays unescaped, matching RFC 8785. */
 export function canonicalJsonString(value: string): string {
+  rejectLoneSurrogates(value)
   const text = value.normalize('NFC')
   let out = '"'
   for (const char of text) {
@@ -67,7 +81,7 @@ function serialize(value: unknown): string {
     const record = value as Record<string, unknown>
     const keys = Object.keys(record)
       .filter((key) => record[key] !== undefined)
-      .sort(compareUtf16)
+      .sort((left, right) => compareUtf16(left.normalize('NFC'), right.normalize('NFC')))
     return `{${keys.map((key) => `${canonicalJsonString(key)}:${serialize(record[key])}`).join(',')}}`
   }
   throw new CanonicalJsonError('value cannot be canonicalized')

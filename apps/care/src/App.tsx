@@ -1,12 +1,18 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link, Route, Routes, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { GuestApiError } from '@quiver/api-client'
 import type { GuestPacketResponse, QuestionnaireSchema } from '@quiver/types'
 import {
   answersAfterDocumentChange,
   getCustomRenderer,
+  kioskActivityDue,
+  kioskSessionEnded,
+  KioskNeutralScreen,
+  markKioskSessionEnded,
   QuestionnaireRunner,
+  signatureAttestPayloadChanged,
   signatureSeen,
+  useKioskIdle,
 } from '@quiver/core-ui/components/questionnaire'
 import type { QuestionnaireResult } from '@quiver/core-ui/components/questionnaire'
 import { Alert, AlertDescription, AlertTitle } from '@quiver/core-ui/components/ui/alert'
@@ -271,6 +277,32 @@ function ItemPage() {
     >
   >({})
   const [kiosk, setKiosk] = useState(false)
+  const lastPing = useRef<number | null>(null)
+  const attestTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+
+  async function endKiosk() {
+    markKioskSessionEnded()
+    if (attestTimer.current != null) clearTimeout(attestTimer.current)
+    setAnswers({})
+    setSignaturePresentations({})
+    setConsent({})
+    setConsentCopyText(undefined)
+    setSchema(null)
+    setTitle('')
+    try {
+      await guestApi.logout()
+    } catch {
+      // The grant may already be revoked.
+    }
+    navigate(`/g/${assignmentSlug}/ended`, { replace: true })
+  }
+
+  const { noteInput } = useKioskIdle(
+    kiosk && !loading && schema != null && !kioskSessionEnded(),
+    () => {
+      void endKiosk()
+    },
+  )
 
   useEffect(() => {
     if (Number.isNaN(id)) return
@@ -300,6 +332,7 @@ function ItemPage() {
       .finally(() => setLoading(false))
   }, [id])
 
+  if (kioskSessionEnded()) return <KioskNeutralScreen />
   if (loading) return <LoadingState />
   if (error != null || schema == null) {
     return (
@@ -355,8 +388,46 @@ function ItemPage() {
         answers={answers}
         result={result}
         onChange={(next) => {
+          const previous = answers
           setAnswers(next)
-          if (kiosk) void guestApi.noteActivity().catch(() => undefined)
+          if (kiosk) {
+            noteInput()
+            const now = Date.now()
+            if (kioskActivityDue(lastPing.current, now)) {
+              lastPing.current = now
+              void guestApi.noteActivity().catch(() => undefined)
+            }
+          }
+          if (signatureAttestPayloadChanged(schema.questions, previous, next)) {
+            if (attestTimer.current != null) clearTimeout(attestTimer.current)
+            attestTimer.current = setTimeout(() => {
+              const seen = signatureSeen(signaturePresentations)
+              if (Object.keys(seen).length === 0) return
+              void guestApi
+                .attest(id, { answers: next, signatureSeen: seen })
+                .catch((err: unknown) => {
+                  if (
+                    err instanceof GuestApiError &&
+                    err.type === '/problems/consent-version-changed'
+                  ) {
+                    void guestApi.getItem(id).then((detail) => {
+                      setConsent(detail.consent ?? {})
+                      setSignaturePresentations(detail.signaturePresentations ?? {})
+                      const signatureIds = (detail.definition.schema.questions ?? [])
+                        .filter((question) => question.type === 'signature')
+                        .map((question) => question.id)
+                      setAnswers((current) =>
+                        answersAfterDocumentChange(current, [
+                          ...Object.keys(detail.consent ?? {}),
+                          ...signatureIds,
+                        ]),
+                      )
+                      setConsentNotice('This text changed. Read it again and make your choice.')
+                    })
+                  }
+                })
+            }, 400)
+          }
           setFormError(null)
           setSaveNotice(null)
           setFieldErrors({})
@@ -421,6 +492,10 @@ function ItemPage() {
                       copy = undefined
                     }
                   }
+                  if (kiosk) {
+                    await endKiosk()
+                    return
+                  }
                   if (copy != null) setConsentCopyText(copy)
                   setConsentNotice(null)
                   setSubmitted(true)
@@ -473,13 +548,36 @@ function ItemPage() {
   )
 }
 
+function KioskHistoryGuard() {
+  const navigate = useNavigate()
+  useEffect(() => {
+    function stay() {
+      if (!kioskSessionEnded()) return
+      const slug = window.location.pathname.match(/^\/g\/([^/]+)/)?.[1]
+      if (slug == null || window.location.pathname.endsWith('/ended')) return
+      navigate(`/g/${slug}/ended`, { replace: true })
+    }
+    window.addEventListener('popstate', stay)
+    window.addEventListener('pageshow', stay)
+    return () => {
+      window.removeEventListener('popstate', stay)
+      window.removeEventListener('pageshow', stay)
+    }
+  }, [navigate])
+  return null
+}
+
 export default function App() {
   return (
-    <Routes>
-      <Route path="/" element={<HomePage />} />
-      <Route path="/g/:assignmentSlug" element={<ClaimPage />} />
-      <Route path="/g/:assignmentSlug/packet" element={<PacketPage />} />
-      <Route path="/g/:assignmentSlug/items/:itemId" element={<ItemPage />} />
-    </Routes>
+    <>
+      <KioskHistoryGuard />
+      <Routes>
+        <Route path="/" element={<HomePage />} />
+        <Route path="/g/:assignmentSlug" element={<ClaimPage />} />
+        <Route path="/g/:assignmentSlug/packet" element={<PacketPage />} />
+        <Route path="/g/:assignmentSlug/items/:itemId" element={<ItemPage />} />
+        <Route path="/g/:assignmentSlug/ended" element={<KioskNeutralScreen />} />
+      </Routes>
+    </>
   )
 }

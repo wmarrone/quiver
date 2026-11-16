@@ -73,6 +73,12 @@ describe('canonicalizeJson', () => {
     const decomposed = canonicalizeJson('e\u0301')
     expect(composed).toBe(decomposed)
   })
+
+  it('sorts keys after NFC and rejects a lone surrogate', () => {
+    expect(canonicalizeJson({ 'e\u0301': 1, f: 2 })).toBe('{"f":2,"é":1}')
+    expect(() => canonicalizeJson('\uD800')).toThrow(CanonicalJsonError)
+    expect(() => canonicalizeJson('\uDC00')).toThrow(CanonicalJsonError)
+  })
 })
 
 describe('signature answers hash', () => {
@@ -132,6 +138,9 @@ describe('signature answer', () => {
     expect(prune(def, { typedName: 'Ada', accepted: true, proxy: null })).toEqual({
       accepted: true,
     })
+    expect(
+      prune(def, { typedName: 'Ada', accepted: false, proxy: { relationship: 'other' } }),
+    ).toEqual({ accepted: false })
     expect(formatAnswer(def, { accepted: true })).toBe('Signed')
     expect(formatAnswer(def, null)).toBe('')
     expect(prune(def, null)).toBeNull()

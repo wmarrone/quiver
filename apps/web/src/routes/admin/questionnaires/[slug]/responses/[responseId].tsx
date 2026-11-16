@@ -25,6 +25,29 @@ function questionsById(schema: QuestionnaireSchema | undefined): Map<string, Que
   return new Map(schema.questions.map((q) => [q.id, q]))
 }
 
+function signatureReviewLocked(
+  attestations: ReadonlyArray<{
+    questionId: string
+    kind: string
+    attestedAt: string
+    mismatch: boolean
+  }>,
+): boolean {
+  const latest = new Map<string, (typeof attestations)[number]>()
+  for (const row of attestations) {
+    if (row.kind !== 'signature') {
+      if (row.mismatch) return true
+      continue
+    }
+    const current = latest.get(row.questionId)
+    if (current == null || current.attestedAt < row.attestedAt) latest.set(row.questionId, row)
+  }
+  for (const row of latest.values()) {
+    if (row.mismatch) return true
+  }
+  return false
+}
+
 function reviewReasonLabel(reason: string): string {
   if (reason === 'verify_authority') return 'Verify authority'
   if (reason === 'obtain_at_visit') return 'Obtain at visit'
@@ -123,7 +146,7 @@ export default function AdminQuestionnaireResponseDetailRoute() {
           {response.signature.reviews
             .filter((review) => review.status === 'open')
             .map((review) => {
-              const mismatch = response.signature?.attestations.some((row) => row.mismatch) === true
+              const mismatch = signatureReviewLocked(response.signature?.attestations ?? [])
               if (mismatch) return null
               return (
                 <div key={review.slug} className="flex items-center gap-2">

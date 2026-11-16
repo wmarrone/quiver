@@ -77,6 +77,14 @@ function sendGuestLinkInvalid(res: Parameters<typeof sendProblem>[0]): void {
   )
 }
 
+function signatureProblemType(error: SignatureRuleError): string {
+  if (error.problem === 'resign-required') return PROBLEM_TYPES.resignRequired
+  if (error.problem === 'consent-version-changed') return PROBLEM_TYPES.consentVersionChanged
+  if (error.status === 403) return PROBLEM_TYPES.guestVerificationRequired
+  if (error.status === 422) return PROBLEM_TYPES.validationFailed
+  return PROBLEM_TYPES.conflict
+}
+
 export function createGuestRouter(dataSource: DataSource): ReturnType<typeof Router> {
   const r = Router()
   async function intakeConsentEnabled(orgId: number): Promise<boolean> {
@@ -344,6 +352,24 @@ export function createGuestRouter(dataSource: DataSource): ReturnType<typeof Rou
     const packetOpen = assignment != null && assignment.status !== 'completed'
     const consentItems = consentQuestions(detail.definition.schema)
     const signatureItems = signatureQuestions(detail.definition.schema)
+    if (signatureItems.length > 0) {
+      const enabled = await isFeatureEnabledForOrg(
+        dataSource,
+        principal.ownerOrgId,
+        'intake.signature',
+      )
+      if (!enabled) {
+        sendProblem(res, 403, PROBLEM_TYPES.forbidden, 'Signature is not available')
+        return
+      }
+    }
+    if (consentItems.length > 0) {
+      const enabled = await intakeConsentEnabled(principal.ownerOrgId)
+      if (!enabled) {
+        sendProblem(res, 403, PROBLEM_TYPES.forbidden, 'Consent is not available')
+        return
+      }
+    }
     let consent: Record<string, unknown> | undefined
     let signaturePresentations: Record<string, Record<string, unknown>> | undefined
     let openedResponse = detail.response
@@ -355,11 +381,6 @@ export function createGuestRouter(dataSource: DataSource): ReturnType<typeof Rou
       openedResponse = await ensureGuestItemResponse(dataSource, detail.item, assignment.isTest)
     }
     if (consentItems.length > 0) {
-      const enabled = await intakeConsentEnabled(principal.ownerOrgId)
-      if (!enabled) {
-        sendProblem(res, 403, PROBLEM_TYPES.forbidden, 'Consent is not available')
-        return
-      }
       try {
         consent = await presentConsent(dataSource, {
           orgId: principal.ownerOrgId,
@@ -376,31 +397,20 @@ export function createGuestRouter(dataSource: DataSource): ReturnType<typeof Rou
         throw error
       }
     }
-    if (signatureItems.length > 0) {
-      const enabled = await isFeatureEnabledForOrg(
-        dataSource,
-        principal.ownerOrgId,
-        'intake.signature',
-      )
-      if (!enabled) {
-        sendProblem(res, 403, PROBLEM_TYPES.forbidden, 'Signature is not available')
-        return
-      }
-      if (packetOpen) {
-        try {
-          signaturePresentations = await presentSignatures(dataSource, {
-            orgId: principal.ownerOrgId,
-            schema: detail.definition.schema,
-            response: openedResponse,
-            recordServed: openedResponse != null && openedResponse.status === 'in_progress',
-          })
-        } catch (error) {
-          if (error instanceof ConsentRuleError) {
-            sendProblem(res, error.status, PROBLEM_TYPES.conflict, error.message)
-            return
-          }
-          throw error
+    if (signatureItems.length > 0 && packetOpen) {
+      try {
+        signaturePresentations = await presentSignatures(dataSource, {
+          orgId: principal.ownerOrgId,
+          schema: detail.definition.schema,
+          response: openedResponse,
+          recordServed: openedResponse != null && openedResponse.status === 'in_progress',
+        })
+      } catch (error) {
+        if (error instanceof ConsentRuleError) {
+          sendProblem(res, error.status, PROBLEM_TYPES.conflict, error.message)
+          return
         }
+        throw error
       }
     }
     await recordGuestAuditEvent(dataSource, req, {
@@ -556,15 +566,7 @@ export function createGuestRouter(dataSource: DataSource): ReturnType<typeof Rou
       res.status(200).json({ attested: true })
     } catch (error) {
       if (error instanceof SignatureRuleError) {
-        const type =
-          error.problem === 'resign-required'
-            ? PROBLEM_TYPES.resignRequired
-            : error.status === 403
-              ? PROBLEM_TYPES.guestVerificationRequired
-              : error.status === 422
-                ? PROBLEM_TYPES.validationFailed
-                : PROBLEM_TYPES.conflict
-        sendProblem(res, error.status, type, error.message)
+        sendProblem(res, error.status, signatureProblemType(error), error.message)
         return
       }
       if (error instanceof ConsentRuleError) {
@@ -606,6 +608,13 @@ export function createGuestRouter(dataSource: DataSource): ReturnType<typeof Rou
         return
       }
     }
+    if (hasConsent) {
+      const enabled = await intakeConsentEnabled(principal.ownerOrgId)
+      if (!enabled) {
+        sendProblem(res, 403, PROBLEM_TYPES.forbidden, 'Consent is not available')
+        return
+      }
+    }
     let verified: Awaited<ReturnType<typeof assertConsentSeen>> = []
     let evidenceResponseId: number | null = null
     if ((hasConsent || hasSignature) && opened != null) {
@@ -617,11 +626,6 @@ export function createGuestRouter(dataSource: DataSource): ReturnType<typeof Rou
       evidenceResponseId = response.id
     }
     if (hasConsent && opened != null && evidenceResponseId != null) {
-      const enabled = await intakeConsentEnabled(principal.ownerOrgId)
-      if (!enabled) {
-        sendProblem(res, 403, PROBLEM_TYPES.forbidden, 'Consent is not available')
-        return
-      }
       try {
         verified = await assertConsentSeen(dataSource, {
           orgId: principal.ownerOrgId,
@@ -698,16 +702,7 @@ export function createGuestRouter(dataSource: DataSource): ReturnType<typeof Rou
       )
     } catch (error) {
       if (error instanceof SignatureRuleError) {
-        sendProblem(
-          res,
-          error.status,
-          error.problem === 'resign-required'
-            ? PROBLEM_TYPES.resignRequired
-            : error.status === 422
-              ? PROBLEM_TYPES.validationFailed
-              : PROBLEM_TYPES.conflict,
-          error.message,
-        )
+        sendProblem(res, error.status, signatureProblemType(error), error.message)
         return
       }
       if (error instanceof ConsentRuleError) {

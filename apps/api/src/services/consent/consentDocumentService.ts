@@ -291,37 +291,30 @@ export async function publishConsentDraft(
   orgId: number | null,
 ): Promise<ConsentDocumentVersion> {
   const located = await documentForScope(dataSource, slug, orgId)
-  return dataSource.transaction(async (manager) => {
-    await manager.query('SELECT id FROM consent_document WHERE id = ? FOR UPDATE', [located.id])
-    return publishLockedDraft(manager, slug, orgId)
-  })
-}
-
-async function publishLockedDraft(
-  dataSource: EntityManager,
-  slug: string,
-  orgId: number | null,
-): Promise<ConsentDocumentVersion> {
-  const row = await documentForScope(dataSource, slug, orgId)
   try {
     return await dataSource.transaction(async (manager) => {
       // Hold the document until the version row exists, so a second publish
       // sees that version and does not reuse the same approval.
-      await manager.query('SELECT `id` FROM `consent_document` WHERE `id` = ? FOR UPDATE', [row.id])
-      const stored = storedConsentText(row.draftTitle, row.draftSummary, row.draftBody)
+      await manager.query('SELECT `id` FROM `consent_document` WHERE `id` = ? FOR UPDATE', [
+        located.id,
+      ])
+      const current = await manager.getRepository(ConsentDocument).findOneByOrFail({
+        id: located.id,
+      })
+      const stored = storedConsentText(current.draftTitle, current.draftSummary, current.draftBody)
       const approvals = await manager.getRepository(ConsentApproval).find({
-        where: { consentDocumentId: row.id, contentHash: stored.contentHash },
+        where: { consentDocumentId: current.id, contentHash: stored.contentHash },
         order: { id: 'DESC' },
       })
       const published = (await manager.query(
         'SELECT `approval_id` AS approvalId, `version_number` AS versionNumber FROM `consent_document_version` WHERE `consent_document_id` = ? ORDER BY `version_number` DESC FOR UPDATE',
-        [row.id],
+        [current.id],
       )) as { approvalId: number; versionNumber: number }[]
       const usedApprovalIds = new Set(published.map((version) => Number(version.approvalId)))
       const approval = approvals.find(
         (rowApproval) =>
           !usedApprovalIds.has(rowApproval.id) &&
-          rowApproval.approverUserId !== row.draftUpdatedByUserId,
+          rowApproval.approverUserId !== current.draftUpdatedByUserId,
       )
       if (approval == null) {
         throw new ConsentRuleError(
@@ -331,22 +324,22 @@ async function publishLockedDraft(
         )
       }
       if (orgId != null) {
-        const platform = await latestPublishedVersion(manager, null, row.documentKey)
-        if (platform != null && platform.consentType !== row.consentType) {
+        const platform = await latestPublishedVersion(manager, null, current.documentKey)
+        if (platform != null && platform.consentType !== current.consentType) {
           throw new ConsentRuleError(409, 'conflict', 'Org consent override type does not match')
         }
       }
       const version = manager.getRepository(ConsentDocumentVersion).create({
-        consentDocumentId: row.id,
+        consentDocumentId: current.id,
         versionNumber: Number(published[0]?.versionNumber ?? 0) + 1,
-        documentKey: row.documentKey,
-        consentType: row.consentType as ConsentType,
+        documentKey: current.documentKey,
+        consentType: current.consentType as ConsentType,
         title: stored.title,
         summary: stored.summary,
         body: stored.body,
         contentHash: stored.contentHash,
         approvalId: approval.id,
-        authorUserId: row.draftUpdatedByUserId,
+        authorUserId: current.draftUpdatedByUserId,
         publishedAt: new Date(),
       })
       return manager.getRepository(ConsentDocumentVersion).save(version)
