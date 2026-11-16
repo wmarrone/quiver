@@ -28,6 +28,7 @@ export function testPrincipal(
     effectiveOrgType,
     isCrossOrg: partial.isCrossOrg ?? false,
     canAccessPhi: partial.canAccessPhi ?? true,
+    stakeholderEntry: partial.stakeholderEntry === true,
     homeUserId: partial.homeUserId ?? partial.userId,
     homeOrgId: partial.homeOrgId ?? partial.orgId,
     homeOrgSlug: partial.homeOrgSlug ?? orgSlug,

@@ -1,6 +1,11 @@
-import { expect, it, vi } from 'vitest'
+import { afterAll, beforeAll, expect, it, vi } from 'vitest'
 import { BULLSEYE_FALLBACK_CHART } from '@quiver/types'
 import { AppDataSource } from '../../../apps/api/src/db/data-source'
+import {
+  ASSISTANT_SETTINGS_HOOK_TIMEOUT_MS,
+  holdAssistantSettings,
+  type AssistantSettingsHold,
+} from '../helpers/assistantSettings'
 import { createLoggedInPlatformAdminClient } from '../helpers/platformAdminClient'
 import { describeDb } from '../setup'
 
@@ -20,11 +25,23 @@ vi.mock('../../../apps/api/src/services/auth/tokenExchange', async (importOrigin
 })
 
 describeDb('integration: bullseye default chart', () => {
+  let settings: AssistantSettingsHold | undefined
+
+  // The settings PUT below rewrites the assistant rows too.
+  beforeAll(async () => {
+    settings = await holdAssistantSettings()
+  }, ASSISTANT_SETTINGS_HOOK_TIMEOUT_MS)
+
+  afterAll(async () => {
+    await settings?.release()
+  })
+
   it('falls back from an invalid row, then round-trips a saved chart', async () => {
     const { client } = await createLoggedInPlatformAdminClient(vi.mocked(exchangeAuthorizationCode))
 
     await AppDataSource.query(
-      `INSERT INTO platform_setting (setting_key, value_json) VALUES (?, CAST(? AS JSON))`,
+      `INSERT INTO platform_setting (setting_key, value_json) VALUES (?, CAST(? AS JSON))
+       ON DUPLICATE KEY UPDATE value_json = VALUES(value_json)`,
       ['bullseye.defaultChart', JSON.stringify({ rings: 2, breakpoints: [1, 1] })],
     )
 
@@ -44,7 +61,16 @@ describeDb('integration: bullseye default chart', () => {
       workQueue: rejected.workQueue,
       noahEs: rejected.noahEs,
       bullseye: { defaultChart: saved },
-      platform: { assistantMcp: false },
+      platform: {
+        assistantMcp: false,
+        assistantMcpWrite: false,
+        assistantMcpWritePerMinute: 300,
+        assistantMcpWritePerDay: 0,
+        assistantMcpDeactivatePerHour: 60,
+        assistantMcpUserPerMinute: 300,
+        assistantMcpIpPerMinute: 300,
+        documentsReaperEnabled: true,
+      },
     })
     const again = await client.bullseye.defaults()
     expect(again.chart).toEqual(saved)

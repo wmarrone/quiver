@@ -48,6 +48,15 @@ function makeDataSource(rels: RelRow[], orgs: OrgRow[]): DataSource {
       }
       if (entity === Org) {
         return {
+          findOne: async (opts: { where: { id: number } }) => {
+            const row = orgs.find((o) => o.id === opts.where.id)
+            if (row == null) return null
+            const org = new Org()
+            org.id = row.id
+            org.isPracticeGroup = row.isPracticeGroup
+            org.deactivatedAt = row.deactivatedAt
+            return org
+          },
           find: async (opts: { where: Array<{ id: number; deactivatedAt: unknown }> }) => {
             const ids = new Set(opts.where.map((w) => w.id))
             return orgs
@@ -122,6 +131,49 @@ describe('resolveMasterDataScopeOrgIds', () => {
       [
         { id: 1, isPracticeGroup: true, deactivatedAt: null },
         { id: 2, isPracticeGroup: true, deactivatedAt: new Date() },
+      ],
+    )
+    await expect(resolveMasterDataScopeOrgIds(ds, 10)).resolves.toEqual([10])
+  })
+
+  it('does not walk to a practice-group parent when the effective org is deactivated', async () => {
+    const ds = makeDataSource(
+      [
+        {
+          sourceOrgId: 1,
+          targetOrgId: 10,
+          context: portfolio,
+          deactivatedAt: null,
+        },
+      ],
+      [
+        { id: 10, isPracticeGroup: false, deactivatedAt: new Date() },
+        { id: 1, isPracticeGroup: true, deactivatedAt: null },
+      ],
+    )
+    await expect(resolveMasterDataScopeOrgIds(ds, 10)).resolves.toEqual([10])
+  })
+
+  it('does not walk through a deactivated parent to an active practice-group ancestor', async () => {
+    const ds = makeDataSource(
+      [
+        {
+          sourceOrgId: 2,
+          targetOrgId: 10,
+          context: portfolio,
+          deactivatedAt: null,
+        },
+        {
+          sourceOrgId: 1,
+          targetOrgId: 2,
+          context: portfolio,
+          deactivatedAt: null,
+        },
+      ],
+      [
+        { id: 10, isPracticeGroup: false, deactivatedAt: null },
+        { id: 2, isPracticeGroup: true, deactivatedAt: new Date() },
+        { id: 1, isPracticeGroup: true, deactivatedAt: null },
       ],
     )
     await expect(resolveMasterDataScopeOrgIds(ds, 10)).resolves.toEqual([10])

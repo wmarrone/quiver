@@ -20,6 +20,7 @@ import { MarketingSupportListRun } from './MarketingSupportListRun'
 @Entity('marketing_support_list_membership')
 @Index('UQ_mslm_list_patient_trigger', ['listId', 'patientId', 'triggerKey'], { unique: true })
 @Index('IX_mslm_org_list', ['orgId', 'listId', 'deactivatedAt'])
+@Index('IX_mslm_first_added_run', ['firstAddedRunId'])
 export class MarketingSupportListMembership {
   @PrimaryGeneratedColumn()
   id!: number
@@ -59,6 +60,13 @@ export class MarketingSupportListMembership {
 
   @Column({ type: 'int', nullable: true, name: 'last_run_id' })
   lastRunId!: number | null
+
+  /**
+   * The run that inserted this row. Insert-only: a later save must not clear it.
+   * No relation — a JoinColumn on this id can write the column from save().
+   */
+  @Column({ type: 'int', nullable: true, name: 'first_added_run_id', update: false })
+  firstAddedRunId!: number | null
 
   @Column({ type: 'datetime', precision: 3, nullable: true, name: 'deactivated_at' })
   deactivatedAt!: Date | null

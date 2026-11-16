@@ -64,14 +64,26 @@ export type GuestItemDetailResponse = {
   answers: Record<string, unknown>
   responseStatus: string
   scores?: StoredScore[]
+  consent?: Record<
+    string,
+    {
+      title: string
+      summary: string
+      body: string
+      versionNumber: number
+      contentHash: string
+    }
+  >
 }
 
 export type GuestSaveResponseRequest = {
   answers: Record<string, unknown>
+  consentSeen?: Record<string, { version: number; contentHash: string }>
 }
 
 export type GuestSubmitItemResponse = {
   submitted: boolean
   packetComplete: boolean
   scores: StoredScore[]
+  consentCopy?: string
 }

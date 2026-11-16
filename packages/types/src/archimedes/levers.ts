@@ -112,7 +112,7 @@ export const ARCHIMEDES_LEVER_DEFINITIONS: readonly ArchimedesLeverDefinition[] 
   },
   {
     key: 'atp',
-    label: 'Avg transaction price',
+    label: 'Average transaction price (private pay)',
     unit: '$',
     min: 0,
     max: 15000,
@@ -232,6 +232,14 @@ export const ARCHIMEDES_LEVER_DEFINITIONS: readonly ArchimedesLeverDefinition[] 
     group: 'Retention',
   },
 ]
+
+/** Lever keys plus usedHours. Hydration writes these; clients cannot. */
+export const ARCHIMEDES_PULLED_KEYS = [
+  ...ARCHIMEDES_LEVER_DEFINITIONS.map((definition) => definition.key),
+  'usedHours',
+] as const satisfies readonly (ArchimedesLeverKey | 'usedHours')[]
+
+export type ArchimedesPulledKey = (typeof ARCHIMEDES_PULLED_KEYS)[number]
 
 export const ARCHIMEDES_LEVER_DEFINITION_BY_KEY: Readonly<
   Record<ArchimedesLeverKey, ArchimedesLeverDefinition>

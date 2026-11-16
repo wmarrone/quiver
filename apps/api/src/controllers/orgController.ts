@@ -25,7 +25,7 @@ import { isMysqlDuplicateKeyError } from '../util/mysqlErrors'
 import { parseBoolQuery } from '../util/requestQuery'
 import type { Principal } from '../types/principal'
 import { OrgFromScenarioError, createOrgFromScenario } from '../services/orgs/createOrgFromScenario'
-import { pruneGroupMembershipsReachedThrough } from '../services/operational/groupMembershipCascade'
+import { runOrgDeactivation } from '../services/orgRelationships/deactivateIncidentEdges'
 import {
   SUPPORT_SERVICE_ORG_TYPE_CODE,
   checkSupportServiceClinicalBa,
@@ -587,11 +587,7 @@ export function createOrgController(dataSource: DataSource): {
         )
         return
       }
-      const pruned = await dataSource.transaction(async (manager) => {
-        o.deactivatedAt = new Date()
-        await manager.getRepository(Org).save(o)
-        return pruneGroupMembershipsReachedThrough(manager, o.id, { includeSelf: false })
-      })
+      const pruned = await dataSource.transaction(async (manager) => runOrgDeactivation(manager, o))
       const audit = (
         req as Request & { audit?: { log: (e: object, pr?: Principal) => Promise<void> } }
       ).audit

@@ -1,0 +1,18 @@
+entries:
+  - path: apps/api/src/cdr/adapters/suno/__tests__/fixtures/
+    kind: fixture
+    limits:
+      extensions: [xml]
+      max_bytes: 65536
+    card: QVR-108
+    reason: minimal synthetic Noah export whose name trips R7
+  - path: infra/ops/sanitize/census/dhc-zcta-p1.csv
+    kind: reference
+    standard: US Census DHC
+    edition: "2020"
+    table: ZCTA table P1
+    limits:
+      extensions: [csv]
+      max_bytes: 368525
+    card: QVR-108
+    reason: public census reference data, no patient data

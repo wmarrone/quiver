@@ -1,8 +1,12 @@
 import { useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
-import type { Question, QuestionnaireSchema } from '@quiver/types'
+import { isConsentQuestion, type Question, type QuestionnaireSchema } from '@quiver/types'
+import { staffAnswerRows } from './answerRows'
 import { formatStaffAnswer } from './formatAnswer'
 import { useQuestionnaireDetail, useQuestionnaireResponse } from '@/hooks/useQuestionnaires'
+import { useFeatureAccessQuery } from '@/hooks/useFeatureAccess'
+import { canAccessFeature } from '@/lib/featureAccess'
+import { useApiClient } from '@/providers/ApiClientProvider'
 import { Badge } from '@quiver/core-ui/components/ui/badge'
 import { Button } from '@quiver/core-ui/components/ui/button'
 import { JsonCodeBlock } from '@quiver/core-ui/components/json-code-block'
@@ -29,6 +33,12 @@ export default function AdminQuestionnaireResponseDetailRoute() {
   // schema so answers map to the prompts the respondent actually saw.
   const { data: questionnaire } = useQuestionnaireDetail(slug, response?.definitionVersion ?? 0)
   const [showRaw, setShowRaw] = useState(false)
+  const [actionError, setActionError] = useState<string | null>(null)
+  const client = useApiClient()
+  const features = useFeatureAccessQuery()
+  const canCopy = canAccessFeature(features.data, 'intake.consent')
+  const canWithdraw = canAccessFeature(features.data, 'consent.withdraw')
+  const consentDecisions = response?.consentDecisions ?? []
 
   const byId = questionsById(questionnaire?.schema)
   const orderedQuestions = questionnaire?.schema?.questions
@@ -65,6 +75,68 @@ export default function AdminQuestionnaireResponseDetailRoute() {
 
       {isLoading && <p className="text-muted-foreground text-sm">Loading…</p>}
       {error != null && <p className="text-destructive text-sm">Unable to load this response.</p>}
+      {actionError != null && <p className="text-destructive text-sm">{actionError}</p>}
+      {response?.assignmentSlug != null &&
+        response.itemId != null &&
+        consentDecisions.length > 0 && (
+          <div className="flex flex-wrap items-center gap-2">
+            {canCopy && (
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => {
+                  void client.consentDocuments
+                    .copy(response.assignmentSlug!, response.itemId!)
+                    .then((text) => {
+                      const blob = new Blob([text], { type: 'text/plain' })
+                      const url = URL.createObjectURL(blob)
+                      const link = document.createElement('a')
+                      link.href = url
+                      link.download = 'consent.txt'
+                      link.click()
+                      URL.revokeObjectURL(url)
+                    })
+                    .catch((err: unknown) => {
+                      setActionError(
+                        err instanceof Error ? err.message : 'Unable to download the copy',
+                      )
+                    })
+                }}
+              >
+                Download consent copy
+              </Button>
+            )}
+            {orderedQuestions
+              .filter((question) => isConsentQuestion(question))
+              .map((question) => {
+                const record = consentDecisions.find((row) => row.questionId === question.id)
+                if (record?.withdrawnAt != null) {
+                  return (
+                    <span key={question.id} className="text-muted-foreground text-sm">
+                      Withdrawn on {record.withdrawnAt.slice(0, 10)}
+                    </span>
+                  )
+                }
+                if (!canWithdraw || record == null || !record.withdrawable) return null
+                return (
+                  <Button
+                    key={question.id}
+                    type="button"
+                    variant="outline"
+                    onClick={() => {
+                      void client.consentDocuments
+                        .withdraw(response.assignmentSlug!, response.itemId!, question.id)
+                        .catch((err: unknown) => {
+                          setActionError(err instanceof Error ? err.message : 'Unable to withdraw')
+                        })
+                    }}
+                  >
+                    Withdraw {question.prompt}
+                  </Button>
+                )
+              })}
+          </div>
+        )}
 
       {response != null && (
         <>
@@ -79,17 +151,23 @@ export default function AdminQuestionnaireResponseDetailRoute() {
               </TableHeader>
               <TableBody>
                 {orderedQuestions.length > 0
-                  ? orderedQuestions.map((q) => (
-                      <TableRow key={q.id}>
-                        <TableCell>
-                          <span className="font-medium">{q.prompt}</span>
-                          <span className="text-muted-foreground ml-2 font-mono text-xs">
-                            {q.id}
-                          </span>
-                        </TableCell>
-                        <TableCell>{formatStaffAnswer(q, response.answers[q.id])}</TableCell>
-                      </TableRow>
-                    ))
+                  ? orderedQuestions.flatMap((q) =>
+                      staffAnswerRows(
+                        q,
+                        response.answers,
+                        questionnaire?.schema?.scaleDefinitions,
+                      ).map((row) => (
+                        <TableRow key={row.key}>
+                          <TableCell>
+                            <span className="font-medium">{row.prompt}</span>
+                            <span className="text-muted-foreground ml-2 font-mono text-xs">
+                              {row.key}
+                            </span>
+                          </TableCell>
+                          <TableCell>{row.text}</TableCell>
+                        </TableRow>
+                      )),
+                    )
                   : Object.entries(response.answers).map(([qid, value]) => (
                       <TableRow key={qid}>
                         <TableCell className="font-mono text-xs">{qid}</TableCell>

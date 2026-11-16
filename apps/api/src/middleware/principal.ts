@@ -2,11 +2,9 @@ import type { RequestHandler } from 'express'
 import type { DataSource } from 'typeorm'
 import { User } from '../entities/User'
 import type { Principal } from '../types/principal'
-import {
-  sessionActiveOrgId,
-  setSessionActiveOrgId,
-} from '../services/users/UserOrgMembershipService'
+import { sessionActiveOrgId } from '../services/users/UserOrgMembershipService'
 import { buildPrincipalForUser } from '../services/auth/buildPrincipalForUser'
+import { clearRevokedActiveOrg } from '../services/auth/clearRevokedActiveOrg'
 import { PROBLEM_TYPES, sendProblem } from './problemJson'
 import type { AssistantBearerAuthenticator } from './assistantBearer'
 
@@ -62,10 +60,16 @@ export function createPrincipalMiddleware(
       )
       return
     }
-    const sessionHome = await buildPrincipalForUser(dataSource, u, {
-      activeOrgId: sessionActiveOrgId(req),
+    // While impersonating, activeOrgId belongs to the target user. Stay non-strict so
+    // the actor falls back to their default org, and leave the hat for impersonation.
+    const actingAs = (req.session as { actingAsUserId?: number } | null | undefined)?.actingAsUserId
+    const isImpersonating = typeof actingAs === 'number' && Number.isFinite(actingAs)
+    const requestedActiveOrgId = sessionActiveOrgId(req)
+    const built = await buildPrincipalForUser(dataSource, u, {
+      activeOrgId: requestedActiveOrgId,
+      strict: !isImpersonating && requestedActiveOrgId != null,
     })
-    if (sessionHome == null) {
+    if (built.kind === 'no_principal') {
       sendProblem(
         res,
         401,
@@ -75,33 +79,19 @@ export function createPrincipalMiddleware(
       )
       return
     }
-    // While impersonating, activeOrgId belongs to the target user and is applied by
-    // impersonation middleware — do not clear it just because the actor lacks that membership.
-    const actingAs = (req.session as { actingAsUserId?: number } | null | undefined)?.actingAsUserId
-    const isImpersonating = typeof actingAs === 'number' && Number.isFinite(actingAs)
-    const requestedActiveOrgId = sessionActiveOrgId(req)
-    if (
-      !isImpersonating &&
-      requestedActiveOrgId != null &&
-      requestedActiveOrgId !== sessionHome.orgId
-    ) {
-      setSessionActiveOrgId(req, null)
-      if (typeof req.session.save === 'function') {
-        try {
-          await new Promise<void>((resolve, reject) => {
-            req.session.save((err) => {
-              if (err) reject(err)
-              else resolve()
-            })
-          })
-        } catch (err) {
-          void process.stderr.write(
-            `principal: failed to clear stale activeOrgId: ${err instanceof Error ? err.message : String(err)}\n`,
-          )
-        }
+    if (built.kind === 'miss') {
+      if (requestedActiveOrgId != null) {
+        await clearRevokedActiveOrg(req, dataSource, u, requestedActiveOrgId)
       }
+      sendProblem(
+        res,
+        403,
+        PROBLEM_TYPES.activeOrgUnavailable,
+        'Active organization no longer available',
+      )
+      return
     }
-    const p: Principal = sessionHome
+    const p: Principal = built.principal
     ;(req as Express.Request & { principal: Principal }).principal = p
     next()
   }

@@ -306,6 +306,7 @@ export {
   assistantGrantResponseSchema,
   type AssistantConnector,
   type AssistantConnectorKind,
+  orgSlugField,
   getPracticeInputSchema,
   listPracticesInputSchema,
   listPracticesOutputSchema,
@@ -314,10 +315,56 @@ export {
   type ListPracticesInput,
   type ListPracticesOutput,
   getDefinitionInputSchema,
+  getKpiHistoryInputSchema,
+  getKpiScopeTreeInputSchema,
   listDefinitionsInputSchema,
   type GetDefinitionInput,
+  type GetKpiHistoryInput,
+  type GetKpiScopeTreeInput,
   type ListDefinitionsInput,
+  IWMS_GET_RESOURCES,
+  IWMS_LIST_RESOURCES,
+  IWMS_RESOURCE_QUERY_KEYS,
+  getIwmsRecordInputSchema,
+  listIwmsRecordsInputSchema,
+  type GetIwmsRecordInput,
+  type IwmsGetResource,
+  type IwmsListResource,
+  type ListIwmsRecordsInput,
 } from './assistantGrant.js'
+export {
+  KPI_HISTORY_PAGE_CELL_CAP,
+  kpiCell,
+  kpiDirectionSchema,
+  kpiHistoryClassSchema,
+  kpiHistoryDomainSchema,
+  kpiHistoryPage,
+  kpiHistoryQuery,
+  kpiHistoryResponse,
+  kpiPoolingKindSchema,
+  kpiHistoryScope,
+  kpiHistoryScopeKind,
+  kpiHistoryTreeKind,
+  kpiHistoryTreeNode,
+  kpiHistoryTreeResponse,
+  kpiNote,
+  kpiNullReason,
+  kpiYoy,
+  type KpiCell,
+  type KpiDirection,
+  type KpiHistoryClass,
+  type KpiHistoryDomain,
+  type KpiHistoryPage,
+  type KpiHistoryQuery,
+  type KpiHistoryResponse,
+  type KpiPoolingKind,
+  type KpiNote,
+  type KpiHistoryScope,
+  type KpiHistoryTreeKind,
+  type KpiHistoryTreeNode,
+  type KpiHistoryTreeResponse,
+  type KpiNullReason,
+} from './api/kpiHistory.js'
 export {
   CHANNEL_AXES,
   DEFINITIONS_FEATURE_KEYS,
@@ -325,7 +372,11 @@ export {
   DEFINITION_SURFACES,
   DEFINITION_UNITS,
   REVIEW_STATUSES,
+  definitionListItemSchema,
+  definitionsListResponseSchema,
+  kpiDefinitionMetaSchema,
   type ChannelAxis,
+  type KpiDefinitionMeta,
   type DefinitionKind,
   type DefinitionListItem,
   type DefinitionSurface,
@@ -974,6 +1025,7 @@ export type {
 export { recomputeRptPatientCohortsRequestSchema } from './api/rptPatientCohorts.js'
 export { patchCdrAppointmentTypeMappingRequestSchema } from './schemas/cdrAppointmentTypes.js'
 export { putCdrFeeMappingRequestSchema } from './schemas/cdrFeeMappings.js'
+export { putCdrAdjustmentTypeMappingRequestSchema } from './schemas/cdrAdjustmentTypeMappings.js'
 export { patchCdrEhrUserRequestSchema } from './schemas/cdrEhrUsers.js'
 export {
   sessionImpersonationSchema,
@@ -1005,6 +1057,11 @@ export type {
   CdrFeeMappingRow,
   PutCdrFeeMappingRequest,
 } from './api/cdrFeeMappings.js'
+export type {
+  CdrAdjustmentTypeMappingListResponse,
+  CdrAdjustmentTypeMappingRow,
+  PutCdrAdjustmentTypeMappingRequest,
+} from './api/cdrAdjustmentTypeMappings.js'
 export type { CdrEhrUserResponse, PatchCdrEhrUserRequest } from './api/cdrEhrUsers.js'
 export type {
   CdrEhrListManagedCarePlanRow,
@@ -1229,7 +1286,13 @@ export {
   type PatchPendingFileImportRequest,
   type PutBearerTokenRequest,
 } from './schemas/orgEhrConnections.js'
-export type { SessionImpersonation, SessionPrincipal, SessionResponse } from './api/session.js'
+export {
+  ACTIVE_ORG_UNAVAILABLE,
+  ORG_NOT_MEMBER_READ_ONLY,
+  type SessionImpersonation,
+  type SessionPrincipal,
+  type SessionResponse,
+} from './api/session.js'
 export type {
   OperatorDocDetailResponse,
   OperatorDocGroup,
@@ -1432,6 +1495,7 @@ export {
 } from './vcp/index.js'
 export {
   ARCHIMEDES_LEVER_DEFINITIONS,
+  ARCHIMEDES_PULLED_KEYS,
   ARCHIMEDES_LEVER_DEFINITION_BY_KEY,
   ARCHIMEDES_LEVER_GROUPS,
   ARCHIMEDES_LEVER_ROWS,
@@ -1493,6 +1557,27 @@ export {
   type TpaFeeRoleDefinition,
   type TpaFeeRoleKey,
 } from './tpaFeeRoles.js'
+export {
+  ADJUSTMENT_BUCKET_KEYS,
+  ADJUSTMENT_TYPE_ROLES,
+  ADJUSTMENT_TYPE_ROLE_BY_KEY,
+  HISTORY_ADJUSTMENT_BUCKET_SCALAR_KEYS,
+  PLANNER_ADJUSTMENT_BUCKET_SCALAR_KEYS,
+  REVENUE_ADJUSTMENT_BUCKET_SERIES_KEYS,
+  addAdjustmentBuckets,
+  emptyAdjustmentBuckets,
+  historyRevenueBucketKey,
+  isAdjustmentTypeRole,
+  plannerBucketScalarKey,
+  revenueBucketSeriesKey,
+  type AdjustmentBucketKey,
+  type AdjustmentBuckets,
+  type AdjustmentTypeRole,
+  type AdjustmentTypeRoleDefinition,
+  type HistoryAdjustmentBucketScalarKey,
+  type PlannerAdjustmentBucketScalarKey,
+  type RevenueAdjustmentBucketSeriesKey,
+} from './adjustmentTypeRoles.js'
 export {
   EMAIL_RE,
   MONEY_CENTS_MAX,
@@ -1584,18 +1669,33 @@ export {
   showIfRuleSchema,
   selectOptionSchema,
   validateQuestionnaireAnswers,
-  visibleQuestions,
-  pruneToVisibleAnswers,
+  acceptVisibleAnswers,
+  visibleAnswersInOrder,
+  validateCompositeFields,
+  rebaseShowIfPath,
+  rowGridComposite,
+  addressablePathsFor,
+  scaleDefinitionSchema,
+  scalePointValues,
+  ownPointLabel,
+  questionnaireCsvCell,
+  FREE_TEXT_DEFAULT_MAX,
   evaluateShowIf,
   formatAnswer,
   formatDefaultAnswer,
   parseQuestionnaireSchema,
   normalizeQuestionnaireSchemaForRender,
-  isLegacyStubSchema,
+  parseAnswerPath,
+  isPriorAddressablePath,
+  omitHiddenAnswers,
   type QuestionType,
   type Question,
   type QuestionnaireSection,
   type QuestionnaireSchema,
+  type ScaleDefinition,
+  type QuestionnaireRenderState,
+  type AnswerPath,
+  type AnswerValidationError,
   type QuestionnaireMetadata,
   type QuestionnaireAttribution,
   questionnaireAttributionSchema,
@@ -1610,7 +1710,19 @@ export {
   type ScoringProvenance,
   type QuestionnaireAnswers,
   type AnswerValidationResult,
+  isConsentQuestion,
 } from './schemas/questionnaires.js'
+export {
+  canonicalConsentText,
+  normalizeConsentPart,
+  CONSENT_ACKNOWLEDGMENT_TYPES,
+  CONSENT_SIGNATURE_TYPES,
+  CONSENT_TYPES,
+  isConsentAcknowledgmentType,
+  type ConsentAcknowledgmentType,
+  type ConsentSignatureType,
+  type ConsentType,
+} from './schemas/consentText.js'
 export {
   TEST_ALL_TYPES_QUESTIONNAIRE,
   TEST_ALL_TYPES_QUESTIONNAIRE_TITLE,
@@ -1729,8 +1841,10 @@ export {
 export {
   createMarketingSupportListRequestSchema,
   marketingGuestCsvQuerySchema,
+  marketingGuestDownloadSelectionSchema,
   marketingGuestEmailStartRequestSchema,
   marketingGuestGrantSlugSchema,
+  marketingGuestRunsResponseSchema,
   marketingGuestStartResponseSchema,
   marketingGuestVerifyRequestSchema,
   marketingListNameField,
@@ -1790,6 +1904,8 @@ export type {
   MarketingSupportListDownloadStatus,
   MarketingSupportListDownloadListResponse,
   MarketingSupportListDeliveryListResponse,
+  MarketingGuestRunsResponse,
+  MarketingGuestDownloadSelection,
 } from './api/marketingSupportLists.js'
 export {
   audgAdditionalMaskingPointV1Schema,

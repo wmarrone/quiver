@@ -5,17 +5,28 @@ import { attachNonclinicalScope } from '../authz/resolveNonclinicalScope'
 import { resolveHomeOrgForUser } from '../users/UserOrgMembershipService'
 import type { Principal } from '../../types/principal'
 
+export type BuiltPrincipal =
+  | { kind: 'ok'; principal: Principal }
+  | { kind: 'miss' }
+  | { kind: 'no_principal' }
+
 /**
  * Session and assistant Bearer both build the principal here.
- * Bearer passes no `activeOrgId`, so the home org is the user's default org.
+ * The outer Bearer request passes no acting org, so the home org is the user's
+ * default org. A composed request passes `strict` and the marker org id.
+ * Non-strict mode never returns `miss`.
  */
 export async function buildPrincipalForUser(
   dataSource: DataSource,
   user: User,
-  options?: { activeOrgId?: number },
-): Promise<Principal | null> {
-  const home = await resolveHomeOrgForUser(dataSource, user, options?.activeOrgId)
-  if (home == null) return null
+  options?: { activeOrgId?: number; strict?: boolean; orgSlug?: string },
+): Promise<BuiltPrincipal> {
+  const resolved = await resolveHomeOrgForUser(dataSource, user, options?.activeOrgId, {
+    strict: options?.strict,
+    orgSlug: options?.orgSlug,
+  })
+  if (resolved.kind !== 'ok') return resolved
+  const home = resolved.home
   const roleKeys = roleKeysForUser(home.orgType, home.isAdmin, home.isProvider)
   const principal: Principal = {
     userId: user.id,
@@ -42,5 +53,5 @@ export async function buildPrincipalForUser(
     authn: { method: 'session' },
   }
   await attachNonclinicalScope(dataSource, principal)
-  return principal
+  return { kind: 'ok', principal }
 }

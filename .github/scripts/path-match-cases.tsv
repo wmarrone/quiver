@@ -1,0 +1,28 @@
+# pattern<TAB>path<TAB>match|nomatch
+# Run through path_matches in path-match.lib.sh and through pathMatches in
+# packages/definitions/src/__tests__/codeowners.test.ts. Both must agree with every row.
+a/b/c/	a/b/c/x	match
+a/b/c/	a/b/c/x/y	match
+a/b/c/	a/b/c	nomatch
+a/b/fixtures/	a/b/fixtures-evil/x	nomatch
+a/b/fixtures/	a/b/fixtures/x	match
+/a/b/	a/b/x	match
+/a/b/	x/a/b/x	nomatch
+a/b/	A/b/x	nomatch
+a/b.csv	a/b.csv	match
+a/b.csv	a/b.csv/x	nomatch
+a/b.csv	a/b.csv.zip	nomatch
+/a/b.csv	a/b.csv	match
+a/*.xml	a/x.xml	match
+a/*.xml	a/b/x.xml	nomatch
+a/*.xml	a/x.xml.zip	nomatch
+a/*/	a/b/x	match
+a/*/	a/x	nomatch
+a/**/f.txt	a/f.txt	match
+a/**/f.txt	a/b/f.txt	match
+a/**/f.txt	a/b/c/f.txt	match
+a/**/f.txt	a/b/c/g.txt	nomatch
+a/**/f.txt	x/a/f.txt	nomatch
+a/**	a/b/c	match
+*	a/b	nomatch
+*	b	match

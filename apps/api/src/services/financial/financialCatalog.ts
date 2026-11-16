@@ -121,8 +121,9 @@ export async function loadFinancialCatalog(
   focusOrgId: number,
   asOf: Date,
   requestedLocationIds?: number[],
+  homeOrgId = focusOrgId,
 ): Promise<FinancialCatalog> {
-  const rollup = await rollupService.resolvePracticeOrgs(focusOrgId)
+  const rollup = await rollupService.resolvePracticeOrgs(focusOrgId, homeOrgId)
   const fallback = currentMonthWindow(asOf, FINANCIAL_FALLBACK_TIME_ZONE)
   if (rollup.orgIds.length === 0) {
     return {

@@ -6,6 +6,7 @@ import { PROBLEM_TYPES, sendProblem } from '../middleware/problemJson'
 import { withMinDuration } from '../middleware/withMinDuration'
 import {
   createGuestClaimRateLimitByIp,
+  createGuestMarketingReadRateLimitByIp,
   createGuestVerifyRateLimitByIp,
 } from '../middleware/guestRateLimit'
 import { createGuestPrincipalMiddleware, requireGuestPrincipal } from '../middleware/guestPrincipal'
@@ -14,10 +15,19 @@ import { sessionCookieConfig } from '../app'
 import { recordGuestAuditEvent, WORKFLOW_AUDIT_RESOURCE_TYPES } from '../services/audit/guestAudit'
 import {
   buildPacketResponse,
+  ensureGuestItemResponse,
   loadGuestItemDetail,
   saveItemDraft,
-  submitItem,
+  submitGuestItem,
 } from '../services/guest/guestPacketService'
+import { consentQuestions } from '../services/consent/consentDocumentService'
+import {
+  assertConsentSeen,
+  consentCopyForResponse,
+  parseConsentSeen,
+  presentConsent,
+} from '../services/consent/consentResponseService'
+import { ConsentRuleError } from '../services/consent/consentText'
 import { clearGuestSession, writeGuestSession } from '../services/guest/guestSession'
 import {
   findGrantByRawToken,
@@ -56,9 +66,13 @@ function sendGuestLinkInvalid(res: Parameters<typeof sendProblem>[0]): void {
 
 export function createGuestRouter(dataSource: DataSource): ReturnType<typeof Router> {
   const r = Router()
+  async function intakeConsentEnabled(orgId: number): Promise<boolean> {
+    return isFeatureEnabledForOrg(dataSource, orgId, 'intake.consent')
+  }
   const requireGuest = createGuestPrincipalMiddleware(dataSource)
   const guestClaimRateLimitByIp = createGuestClaimRateLimitByIp(dataSource)
   const guestVerifyRateLimitByIp = createGuestVerifyRateLimitByIp(dataSource)
+  const guestMarketingReadRateLimitByIp = createGuestMarketingReadRateLimitByIp(dataSource)
 
   // withMinDuration adds a minimum response floor (not constant-time): valid and
   // invalid claim paths both wait at least ~250ms before responding.
@@ -309,6 +323,35 @@ export function createGuestRouter(dataSource: DataSource): ReturnType<typeof Rou
       )
       return
     }
+    const consentItems = consentQuestions(detail.definition.schema)
+    let consent: Record<string, unknown> | undefined
+    if (consentItems.length > 0) {
+      const enabled = await intakeConsentEnabled(principal.ownerOrgId)
+      if (!enabled) {
+        sendProblem(res, 403, PROBLEM_TYPES.forbidden, 'Consent is not available')
+        return
+      }
+      const assignment = detail.item.workflowAssignment
+      // A completed packet stays readable. Opening it must not create a response or a served row.
+      const packetOpen = assignment != null && assignment.status !== 'completed'
+      const response = packetOpen
+        ? await ensureGuestItemResponse(dataSource, detail.item, assignment.isTest)
+        : detail.response
+      try {
+        consent = await presentConsent(dataSource, {
+          orgId: principal.ownerOrgId,
+          schema: detail.definition.schema,
+          response,
+          recordServed: packetOpen && response != null && response.status === 'in_progress',
+        })
+      } catch (error) {
+        if (error instanceof ConsentRuleError) {
+          sendProblem(res, error.status, PROBLEM_TYPES.conflict, error.message)
+          return
+        }
+        throw error
+      }
+    }
     await recordGuestAuditEvent(dataSource, req, {
       action: WORKFLOW_AUDIT_ACTIONS.ITEM_READ,
       actorGrantId: principal.grantId,
@@ -333,6 +376,7 @@ export function createGuestRouter(dataSource: DataSource): ReturnType<typeof Rou
       },
       answers: detail.response?.answers ?? {},
       responseStatus: detail.response?.status ?? 'in_progress',
+      consent,
       scores:
         detail.response?.status === 'submitted' && detail.response.scores != null
           ? detail.response.scores
@@ -382,12 +426,65 @@ export function createGuestRouter(dataSource: DataSource): ReturnType<typeof Rou
       sendProblem(res, 404, PROBLEM_TYPES.notFound, 'Not found')
       return
     }
-    const body = (req.body ?? {}) as { answers?: unknown }
+    const body = (req.body ?? {}) as { answers?: unknown; consentSeen?: unknown }
     const answers =
       body.answers != null && typeof body.answers === 'object' && !Array.isArray(body.answers)
         ? (body.answers as Record<string, unknown>)
         : undefined
-    const result = await submitItem(dataSource, itemId, principal, answers)
+    const opened = await loadGuestItemDetail(dataSource, itemId, principal)
+    const hasConsent =
+      opened != null && !opened.gated && consentQuestions(opened.definition.schema).length > 0
+    let verified: Awaited<ReturnType<typeof assertConsentSeen>> = []
+    if (hasConsent && opened != null) {
+      const enabled = await intakeConsentEnabled(principal.ownerOrgId)
+      if (!enabled) {
+        sendProblem(res, 403, PROBLEM_TYPES.forbidden, 'Consent is not available')
+        return
+      }
+      const response = await ensureGuestItemResponse(
+        dataSource,
+        opened.item,
+        opened.item.workflowAssignment?.isTest ?? false,
+      )
+      try {
+        verified = await assertConsentSeen(dataSource, {
+          orgId: principal.ownerOrgId,
+          schema: opened.definition.schema,
+          responseId: response.id,
+          seen: parseConsentSeen(body.consentSeen),
+          requireServedRow: true,
+        })
+      } catch (error) {
+        if (error instanceof ConsentRuleError) {
+          sendProblem(res, 409, PROBLEM_TYPES.consentVersionChanged, error.message)
+          return
+        }
+        throw error
+      }
+    }
+    let result: Awaited<ReturnType<typeof submitGuestItem>>
+    try {
+      result = await submitGuestItem(
+        dataSource,
+        itemId,
+        principal,
+        answers,
+        hasConsent && opened != null
+          ? {
+              schema: opened.definition.schema,
+              verified,
+              ip: clientIpFromRequest(req),
+              userAgent: req.get('user-agent') ?? null,
+            }
+          : null,
+      )
+    } catch (error) {
+      if (error instanceof ConsentRuleError) {
+        sendProblem(res, 409, PROBLEM_TYPES.consentVersionChanged, error.message)
+        return
+      }
+      throw error
+    }
     if (!result.ok) {
       if (result.reason === 'verification_required') {
         sendProblem(res, 403, PROBLEM_TYPES.guestVerificationRequired, 'Verification required')
@@ -473,18 +570,67 @@ export function createGuestRouter(dataSource: DataSource): ReturnType<typeof Rou
       }
     }
 
+    let consentCopy: string | undefined
+    if (opened != null && !opened.gated && consentQuestions(opened.definition.schema).length > 0) {
+      if (principal.kiosk) {
+        const copy = await consentCopyForResponse(dataSource, result.response.id)
+        if (copy != null) {
+          consentCopy = copy.text
+          await recordGuestAuditEvent(dataSource, req, {
+            action: 'CONSENT_COPY_READ',
+            actorGrantId: principal.grantId,
+            ownerOrgId: principal.ownerOrgId,
+            resourceType: WORKFLOW_AUDIT_RESOURCE_TYPES.response,
+            resourceId: result.response.id,
+            details: { versionIds: copy.versionIds },
+          })
+        }
+      }
+    }
     res.status(200).json({
       submitted: true,
       packetComplete: complete,
       scores: result.scores ?? [],
+      consentCopy,
     })
+  }) as RequestHandler)
+
+  r.get('/items/:itemId/consent-copy', requireGuest, (async (req, res) => {
+    const principal = requireGuestPrincipal(req)
+    if (principal.kiosk) {
+      sendProblem(res, 403, PROBLEM_TYPES.forbidden, 'Consent copy is not available on a kiosk')
+      return
+    }
+    const itemId = parseInt(String(req.params.itemId), 10)
+    const detail = Number.isNaN(itemId)
+      ? null
+      : await loadGuestItemDetail(dataSource, itemId, principal)
+    if (detail == null || detail.response == null || detail.response.status !== 'submitted') {
+      sendProblem(res, 404, PROBLEM_TYPES.notFound, 'Not found')
+      return
+    }
+    const copy = await consentCopyForResponse(dataSource, detail.response.id)
+    if (copy == null) {
+      sendProblem(res, 404, PROBLEM_TYPES.notFound, 'No consent copy')
+      return
+    }
+    await recordGuestAuditEvent(dataSource, req, {
+      action: 'CONSENT_COPY_READ',
+      actorGrantId: principal.grantId,
+      ownerOrgId: principal.ownerOrgId,
+      resourceType: WORKFLOW_AUDIT_RESOURCE_TYPES.response,
+      resourceId: detail.response.id,
+      details: { versionIds: copy.versionIds },
+    })
+    res.type('text/plain').set('Content-Disposition', 'attachment').send(copy.text)
   }) as RequestHandler)
 
   const marketingGuest = createMarketingGuestHandlers(dataSource)
   r.post('/marketing/start', withMinDuration(), guestClaimRateLimitByIp, marketingGuest.start)
   r.post('/marketing/verify/email/start', guestVerifyRateLimitByIp, marketingGuest.startEmail)
   r.post('/marketing/verify', guestVerifyRateLimitByIp, marketingGuest.verify)
-  r.get('/marketing/csv', marketingGuest.downloadCsv)
+  r.get('/marketing/runs', guestMarketingReadRateLimitByIp, marketingGuest.readRuns)
+  r.get('/marketing/csv', guestMarketingReadRateLimitByIp, marketingGuest.downloadCsv)
 
   r.post('/logout', requireGuest, (async (req, res) => {
     const principal = requireGuestPrincipal(req)

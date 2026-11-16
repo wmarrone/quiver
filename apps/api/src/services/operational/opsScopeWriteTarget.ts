@@ -5,9 +5,19 @@ import { isPracticeOrgTypeCode, ORG_TYPE_BY_KEY } from '@quiver/types'
 import { Location } from '../../entities/Location'
 import { Org } from '../../entities/Org'
 import { PROBLEM_TYPES, sendProblem } from '../../middleware/problemJson'
-import { CrossOrgAccessResolver } from '../authz/CrossOrgAccessResolver'
+import { assertStakeholderSubtreeReadOnly } from '../authz/investorOriginWrite'
+import {
+  operationalAdmissionDeniesWrite,
+  resolveMergedOrgAdmission,
+  type MergedOrgAdmission,
+} from '../authz/mergedOrgAdmission'
 import { isOperator } from '../authz/operatorAccess'
 import type { Principal } from '../../types/principal'
+import {
+  sliceFinancialTree,
+  VcpOrgRollupService,
+  type AuthorizedFinancialTree,
+} from '../vcp/vcpOrgRollupService'
 import { resolveOpsScope, type OpsScopeOrg, type OpsScopeResolution } from './resolveOpsScope'
 
 const SUPPORT_SERVICE_ORG_TYPE = ORG_TYPE_BY_KEY.get('support_service')!.code
@@ -47,6 +57,10 @@ export async function resolveOpsWriteTarget(
     res: Response
   },
 ): Promise<OpsWriteTarget | null> {
+  if (!assertStakeholderSubtreeReadOnly(principal, opts.res)) return null
+  if (!(await assertEffectiveOrgWriteAccess(dataSource, principal, opts.res))) {
+    return null
+  }
   const scope = await resolveOpsScope(dataSource, principal.effectiveOrgId)
   if (scope == null) {
     sendProblem(opts.res, 404, PROBLEM_TYPES.notFound, 'Organization not found')
@@ -124,33 +138,144 @@ function resolveNetworkWideOwner(scope: OpsScopeResolution): OpsScopeOrg | null 
   return null
 }
 
-/** IWMS / non-PHI only. Do not reuse on CDR, Bullseye, chart, or guest routes. */
-async function assertCrossOrgWriteAccess(
+/**
+ * IWMS writes in an org that `X-Org-Context` switched to.
+ * The admission is the uncapped grant merged with the home financial tree.
+ * Portfolio and holding need `full`. A stakeholder-reached org, including
+ * one reached only by a grant, stays read-only.
+ * A support-service caller needs any grant that is not stakeholder-reached.
+ * Contacts, vendors, documents, and org profile call this on its own.
+ */
+export async function assertEffectiveOrgWriteAccess(
+  dataSource: DataSource,
+  principal: Principal,
+  res: Response,
+): Promise<boolean> {
+  if (principal.effectiveOrgId === principal.orgId || isOperator(principal)) {
+    return true
+  }
+  const admission = await effectiveOrgAdmission(dataSource, principal)
+  return allowOperationalWrite(
+    dataSource,
+    principal.orgType,
+    admission,
+    principal.effectiveOrgId,
+    res,
+  )
+}
+
+/** IWMS and org-host external credentials. Do not reuse on CDR, Bullseye, chart, or guest routes. */
+export async function assertCrossOrgWriteAccess(
   dataSource: DataSource,
   principal: Principal,
   targetOrgId: number,
   res: Response,
 ): Promise<boolean> {
-  const resolver = new CrossOrgAccessResolver(dataSource)
-  const grants = await resolver.resolveAccess(principal.effectiveOrgId, targetOrgId, {
+  return assertWriteEdge(
+    dataSource,
+    principal,
+    { orgId: principal.effectiveOrgId, orgType: principal.effectiveOrgType },
+    targetOrgId,
+    res,
+  )
+}
+
+async function assertWriteEdge(
+  dataSource: DataSource,
+  principal: Principal,
+  source: { orgId: number; orgType: number },
+  targetOrgId: number,
+  res: Response,
+): Promise<boolean> {
+  if (isOperator(principal)) {
+    return true
+  }
+  const homeTree = await ensureHomeFinancialTree(dataSource, principal)
+  const slice = sliceFinancialTree(homeTree, source.orgId)
+  const resolved = await resolveMergedOrgAdmission(dataSource, {
+    sourceOrgId: source.orgId,
+    targetOrgId,
     isAdmin: principal.isAdmin,
     isPlatformAdmin: isOperator(principal),
+    financialNode: slice.nodesByOrgId.get(targetOrgId) ?? null,
   })
-  const grant = grants[0]
-  const supportServiceCaller = principal.effectiveOrgType === SUPPORT_SERVICE_ORG_TYPE
-  if (grant == null || (!supportServiceCaller && grant.accessLevel !== 'full')) {
-    sendProblem(
-      res,
-      403,
-      PROBLEM_TYPES.crossOrgDenied,
-      'Cross-organization access denied',
-      supportServiceCaller
-        ? 'Access to the target practice is required to create or update operational records there'
-        : 'Full access to the target practice is required to create or update operational records there',
-    )
-    return false
+  return allowOperationalWrite(dataSource, source.orgType, resolved.admission, targetOrgId, res)
+}
+
+async function effectiveOrgAdmission(
+  dataSource: DataSource,
+  principal: Principal,
+): Promise<MergedOrgAdmission | null> {
+  const stored = principal.effectiveOrgAdmission
+  if (stored != null && stored.targetOrgId === principal.effectiveOrgId) {
+    return stored.admission
   }
-  return true
+  const resolved = await resolveMergedOrgAdmission(dataSource, {
+    sourceOrgId: principal.orgId,
+    targetOrgId: principal.effectiveOrgId,
+    isAdmin: principal.isAdmin,
+    isPlatformAdmin: isOperator(principal),
+    tree: principal.homeFinancialTree,
+  })
+  if (resolved.tree != null) {
+    principal.homeFinancialTree = resolved.tree
+  }
+  principal.effectiveOrgAdmission = {
+    targetOrgId: principal.effectiveOrgId,
+    admission: resolved.admission,
+  }
+  return resolved.admission
+}
+
+async function ensureHomeFinancialTree(
+  dataSource: DataSource,
+  principal: Principal,
+): Promise<AuthorizedFinancialTree> {
+  if (principal.homeFinancialTree != null) {
+    return principal.homeFinancialTree
+  }
+  const tree = await new VcpOrgRollupService(dataSource).authorizedFinancialTree(principal.orgId, {
+    isAdmin: principal.isAdmin,
+  })
+  principal.homeFinancialTree = tree
+  return tree
+}
+
+async function allowOperationalWrite(
+  dataSource: DataSource,
+  callerOrgType: number,
+  admission: MergedOrgAdmission | null,
+  targetOrgId: number,
+  res: Response,
+): Promise<boolean> {
+  const supportServiceCaller = callerOrgType === SUPPORT_SERVICE_ORG_TYPE
+  if (!operationalAdmissionDeniesWrite(admission, supportServiceCaller)) {
+    return true
+  }
+  const readableNotWritable =
+    admission != null &&
+    admission.stakeholderReadOnly !== true &&
+    !supportServiceCaller &&
+    admission.accessLevel !== 'full'
+  let slug: string | undefined
+  if (readableNotWritable) {
+    const org = await dataSource.getRepository(Org).findOne({
+      where: { id: targetOrgId },
+      select: ['id', 'slug'],
+    })
+    if (org != null && org.slug.length > 0) slug = org.slug
+  }
+  sendProblem(
+    res,
+    403,
+    PROBLEM_TYPES.crossOrgDenied,
+    'Cross-organization access denied',
+    supportServiceCaller && admission?.stakeholderReadOnly !== true
+      ? 'Access to the target practice is required to create or update operational records there'
+      : 'Full access to the target practice is required to create or update operational records there',
+    slug != null ? { readable: true, slug } : undefined,
+  )
+  return false
 }
 
 /** Load owner slug/name map for a set of org ids (list enrichment). */
@@ -266,8 +391,7 @@ export async function lookupLocationIdsByReference(
   ownerOrgId: number,
   refs: string[],
 ): Promise<
-  | { ok: true; ids: number[]; slugs: string[] }
-  | { ok: false; message: string; status: 400 | 404 }
+  { ok: true; ids: number[]; slugs: string[] } | { ok: false; message: string; status: 400 | 404 }
 > {
   if (refs.length === 0) return { ok: true, ids: [], slugs: [] }
 
@@ -340,7 +464,13 @@ export async function resolveLocationIdsByReference(
   const result = await lookupLocationIdsByReference(dataSource, ownerOrgId, refs)
   if (!result.ok) {
     if (result.status === 400) {
-      sendProblem(res, 400, PROBLEM_TYPES.badRequest, 'Ambiguous location reference', result.message)
+      sendProblem(
+        res,
+        400,
+        PROBLEM_TYPES.badRequest,
+        'Ambiguous location reference',
+        result.message,
+      )
     } else {
       sendProblem(res, 404, PROBLEM_TYPES.notFound, result.message)
     }

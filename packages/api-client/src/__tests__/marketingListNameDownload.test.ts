@@ -122,5 +122,53 @@ describe('marketing download filenames', () => {
       `http://127.0.0.1:4711/guest/marketing/csv?grantSlug=${GRANT}`,
       expect.objectContaining({ method: 'GET', credentials: 'include' }),
     )
+    const params = new URL(String(fetchImpl.mock.calls[2]?.[0])).searchParams
+    expect([...params.keys()]).toEqual(['grantSlug'])
+  })
+
+  it('QVR-155-AC1 parses the runs body and rejects an extra key', async () => {
+    const body = {
+      runs: [
+        {
+          runSlug: 'r1r1r1r1r1r1r1r1r1r1r1r1',
+          evaluationAt: '2026-11-03T00:00:00.000Z',
+          snapshotLiveCount: 2,
+          downloadedByYou: false,
+        },
+      ],
+      earlierItems: null,
+      lastDownloadedAt: null,
+    }
+    const fetchImpl = vi.fn(async () => {
+      return new Response(JSON.stringify(body), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      })
+    })
+    const api = createMarketingGuestApi({ baseUrl: 'http://127.0.0.1:4711', fetch: fetchImpl })
+    await expect(api.listRuns(GRANT)).resolves.toEqual(body)
+    const extra = vi.fn(async () => {
+      return new Response(JSON.stringify({ ...body, matchCount: 1 }), { status: 200 })
+    })
+    const rejected = createMarketingGuestApi({ baseUrl: 'http://127.0.0.1:4711', fetch: extra })
+    await expect(rejected.listRuns(GRANT)).rejects.toThrow('Invalid response shape')
+  })
+
+  it('QVR-155-AC2 and AC3 append only the selection query keys', async () => {
+    const fetchImpl = vi.fn(async (_input: RequestInfo | URL) => {
+      return new Response('patient.given_name\r\n', {
+        status: 200,
+        headers: { 'Content-Disposition': 'attachment; filename="list_2026-11-01.csv"' },
+      })
+    })
+    const api = createMarketingGuestApi({ baseUrl: 'http://127.0.0.1:4711', fetch: fetchImpl })
+    await api.downloadCsv(GRANT, {
+      runSlugs: ['r2r2r2r2r2r2r2r2r2r2r2r2', 'r2r2r2r2r2r2r2r2r2r2r2r2'],
+      earlierItems: true,
+    })
+    const url = String(fetchImpl.mock.calls[0]?.[0])
+    expect(url).toContain('runSlug=r2r2r2r2r2r2r2r2r2r2r2r2')
+    expect(url).toContain('earlierItems=1')
+    expect(url.split('runSlug=').length - 1).toBe(2)
   })
 })

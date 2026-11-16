@@ -12,7 +12,6 @@ type Db = DataSource | EntityManager
 
 const PORTFOLIO_CONTEXT_CODE = RELATIONSHIP_CONTEXT_BY_KEY.get('portfolio')!.code
 const HOLDING_CONTEXT_CODE = RELATIONSHIP_CONTEXT_BY_KEY.get('holding')!.code
-const MAX_DEPTH = 5
 
 export type GroupMembershipPruneCounts = {
   removedUnits: number
@@ -24,12 +23,11 @@ async function upstreamPracticeGroupOrgIds(db: Db, orgId: number): Promise<numbe
   const relRepo = db.getRepository(OrgRelationship)
   const orgRepo = db.getRepository(Org)
   const visited = new Set<number>([orgId])
-  const queue: Array<{ orgId: number; depth: number }> = [{ orgId, depth: 0 }]
+  const queue: number[] = [orgId]
   const groupIds: number[] = []
 
   while (queue.length > 0) {
-    const { orgId: current, depth } = queue.shift()!
-    if (depth >= MAX_DEPTH) continue
+    const current = queue.shift()!
 
     const edges = await relRepo.find({
       where: [
@@ -51,7 +49,7 @@ async function upstreamPracticeGroupOrgIds(db: Db, orgId: number): Promise<numbe
       if (next.isPracticeGroup) {
         groupIds.push(next.id)
       }
-      queue.push({ orgId: next.id, depth: depth + 1 })
+      queue.push(next.id)
     }
   }
 

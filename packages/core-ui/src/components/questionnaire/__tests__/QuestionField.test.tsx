@@ -14,11 +14,15 @@ describe('questionControlMapMatchesRegisteredTypes', () => {
   it('has one control for each registered question type and no extra key', () => {
     expect(Object.keys(questionControls).sort()).toEqual([
       'boolean',
+      'composite',
+      'consent',
       'date',
       'free_text',
       'multi_select',
       'numeric',
+      'row_grid',
       'scale',
+      'scale_grid',
       'single_select',
     ])
   })

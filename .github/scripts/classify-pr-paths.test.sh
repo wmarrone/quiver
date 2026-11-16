@@ -114,7 +114,7 @@ check_workflow() {
 
   ok_eq W11 permissions "$(jq -c '.permissions' "$work/wf.json")" '{"contents":"read"}'
   local job
-  for job in changes validate integration migration-lint terraform-check; do
+  for job in changes validate integration migration-lint terraform-check sanitize-integration terraform-check-security-audit; do
     ok_eq "W12-${job}" "no-job-permissions-${job}" "$(wf_raw ".jobs[\"${job}\"] | has(\"permissions\")")" false
   done
 
@@ -157,7 +157,7 @@ EOF
 ${{ needs.changes.outputs.plan_only != 'true' }}
 EOF
   )
-  for job in validate integration migration-lint; do
+  for job in validate integration migration-lint sanitize-integration; do
     ok_eq "W28-${job}" "needs-${job}" "$(wf_raw ".jobs[\"${job}\"].needs")" changes
     ok_eq "W29-${job}" "fast-if-${job}" "$(wf_raw ".jobs[\"${job}\"].if")" "$fast_if"
     ok_eq "W30-${job}" "first-step-${job}" "$(wf_raw ".jobs[\"${job}\"].steps[0].name")" 'Require a valid path classification'
@@ -194,7 +194,7 @@ EOF
   ok_eq W42 terraform-needs "$(wf_raw '.jobs["terraform-check"].needs')" changes
   ok_eq W43 terraform-if "$(wf_raw '.jobs["terraform-check"].if')" "$always_if"
   ok_eq W44 terraform-fail-fast "$(wf_raw '.jobs["terraform-check"].strategy["fail-fast"]')" false
-  ok_eq W45 terraform-matrix "$(jq -c '.jobs["terraform-check"].strategy.matrix.env' "$work/wf.json")" '["test","prod"]'
+  ok_eq W45 terraform-matrix "$(jq -c '.jobs["terraform-check"].strategy.matrix.env' "$work/wf.json")" '["test","prod","sanitize"]'
   ok_eq W46 terraform-default-wd "$(wf_raw '.jobs["terraform-check"].defaults.run["working-directory"]')" 'infra/envs/${{ matrix.env }}'
   ok_eq W47 tf-step0 "$(wf_raw '.jobs["terraform-check"].steps[0].name')" 'Require a valid path classification'
   ok_eq W49 tf-step1 "$(wf_raw '.jobs["terraform-check"].steps[1].name')" 'Plan-only PR, Terraform not affected'
@@ -224,6 +224,13 @@ EOF
   tf_guard=$(wf_raw '.jobs["terraform-check"].steps[0].run')
   ok_has W66 tf-guard-error "$tf_guard" '::error::changes job did not succeed with plan_only true or false'
   ok_lacks W68 tf-guard-no-interpolation "$tf_guard" '${{'
+
+  ok_eq W140 security-audit-if "$(wf_raw '.jobs["terraform-check-security-audit"].if')" "$always_if"
+  ok_eq W141 security-audit-wd "$(wf_raw '.jobs["terraform-check-security-audit"].defaults.run["working-directory"]')" 'infra/security-audit'
+  ok_eq W142 security-audit-guard "$(wf_raw '.jobs["terraform-check-security-audit"].steps[0].name')" 'Require a valid path classification'
+  ok_eq W143 security-audit-guard-if "$(wf_raw '.jobs["terraform-check-security-audit"].steps[0].if')" "$guard_if"
+  guard_includes_cancelled W144-security-audit "$(wf_raw '.jobs["terraform-check-security-audit"].steps[0].if')"
+  ok_eq W145 security-audit-needs "$(wf_raw '.jobs["terraform-check-security-audit"].needs')" changes
 
   ok_eq W69 fetch-depth "$(wf_raw '.jobs.changes.steps[0].with["fetch-depth"]')" 2
   ok_eq W70 persist-credentials "$(wf_raw '.jobs.changes.steps[0].with["persist-credentials"]')" false
@@ -281,7 +288,7 @@ EOF
   done
 
   local uses_bad
-  uses_bad=$(jq -r '[.. | objects | .uses // empty] | map(select(. != "actions/checkout@v5" and . != "pnpm/action-setup@v5" and . != "actions/setup-node@v5" and . != "actions/upload-artifact@v4" and . != "hashicorp/setup-terraform@v4")) | length' "$work/wf.json")
+  uses_bad=$(jq -r '[.. | objects | .uses // empty] | map(select(. != "actions/checkout@v5" and . != "actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09" and . != "pnpm/action-setup@v5" and . != "actions/setup-node@v5" and . != "actions/upload-artifact@v4" and . != "hashicorp/setup-terraform@v4")) | length' "$work/wf.json")
   ok_eq W91 action-pins "$uses_bad" 0
 
   local needle

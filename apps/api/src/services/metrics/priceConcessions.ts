@@ -1,11 +1,22 @@
 import type { DataSource } from 'typeorm'
-import { activeLineSql, countableInvoiceSql, priceConcessionTypeSql } from '@quiver/definitions'
+import {
+  ADJUSTMENT_BUCKET_KEYS,
+  emptyAdjustmentBuckets,
+  type AdjustmentBucketKey,
+  type AdjustmentBuckets,
+} from '@quiver/types'
+import {
+  activeLineSql,
+  adjustmentBucketSql,
+  adjustmentRoleJoinSql,
+  countableInvoiceSql,
+  nettedAdjustmentSql,
+} from '@quiver/definitions'
 import { managedCareInvoiceCondition } from './billedChannel'
 import { deliveryDateExpr, netCentsExpr, passesDeliverySql } from './deliveredQuery'
 import type { VcpPlannerInvoiceWindowParams } from './deliveredEvents'
 import { UNATTRIBUTED_LOCATION_ID } from '../vcp/vcpAttributedLocation'
 import type { TrailingMonthWindow } from '../vcp/vcpTrailingWindow'
-import { priceConcessionAdjustmentTypes } from './priceConcessionTypes'
 
 export type ConcessionLine = {
   id: string
@@ -51,6 +62,57 @@ export type PostedConcession = {
   lineId: string | null
   postedOn: string
   cents: number
+  bucket: AdjustmentBucketKey
+}
+
+export type FeeLocationTotals = {
+  fitCents: number
+  fitCount: number
+  addlCents: number
+  fitBuckets: AdjustmentBuckets
+  addlBuckets: AdjustmentBuckets
+}
+
+const BUCKET_COLUMNS = [
+  ['price_concession', 'priceConcessionCents'],
+  ['write_off', 'writeOffCents'],
+  ['negotiated_rate', 'negotiatedRateCents'],
+  ['other', 'otherCents'],
+] as const
+
+export function adjustmentBucketSelect(bucketSql: string, amountExpr: string): string {
+  return BUCKET_COLUMNS.map(
+    ([role, column]) =>
+      `COALESCE(SUM(CASE WHEN ${bucketSql} = '${role}' THEN ${amountExpr} ELSE 0 END), 0) AS ${column}`,
+  ).join(', ')
+}
+
+export function adjustmentBucketsFrom(row: {
+  priceConcessionCents?: unknown
+  writeOffCents?: unknown
+  negotiatedRateCents?: unknown
+  otherCents?: unknown
+}): AdjustmentBuckets {
+  return {
+    price_concession: Number(row.priceConcessionCents) || 0,
+    write_off: Number(row.writeOffCents) || 0,
+    negotiated_rate: Number(row.negotiatedRateCents) || 0,
+    other: Number(row.otherCents) || 0,
+  }
+}
+
+function addBucket(target: AdjustmentBuckets, bucket: AdjustmentBucketKey, cents: number): void {
+  target[bucket] += cents
+}
+
+function emptyFeeTotals(): FeeLocationTotals {
+  return {
+    fitCents: 0,
+    fitCount: 0,
+    addlCents: 0,
+    fitBuckets: emptyAdjustmentBuckets(),
+    addlBuckets: emptyAdjustmentBuckets(),
+  }
 }
 
 export type FeeLineFact = {
@@ -66,14 +128,16 @@ export type FeeLineFact = {
 export function feeAllocations(
   concessions: readonly PostedConcession[],
   lines: readonly ConcessionLine[],
-): { lineId: string; postedOn: string; cents: number }[] {
-  const out: { lineId: string; postedOn: string; cents: number }[] = []
+): { lineId: string; postedOn: string; cents: number; bucket: AdjustmentBucketKey }[] {
+  const out: { lineId: string; postedOn: string; cents: number; bucket: AdjustmentBucketKey }[] = []
   for (const concession of concessions) {
+    const bucket = concession.bucket ?? 'other'
     if (concession.lineId != null) {
       out.push({
         lineId: concession.lineId,
         postedOn: concession.postedOn,
         cents: concession.cents,
+        bucket,
       })
       continue
     }
@@ -81,7 +145,9 @@ export function feeAllocations(
       lines.filter((line) => line.invoiceId === concession.invoiceId),
       concession.cents,
     )
-    for (const [lineId, cents] of parts) out.push({ lineId, postedOn: concession.postedOn, cents })
+    for (const [lineId, cents] of parts) {
+      out.push({ lineId, postedOn: concession.postedOn, cents, bucket })
+    }
   }
   return out
 }
@@ -93,16 +159,24 @@ export function feeAllocations(
  */
 export function foldPassingFeeTotals(
   lines: readonly FeeLineFact[],
-  allocations: readonly { lineId: string; postedOn: string; cents: number }[],
+  allocations: readonly {
+    lineId: string
+    postedOn: string
+    cents: number
+    bucket: AdjustmentBucketKey
+  }[],
   window: {
     startDateInclusive: string
     endDateExclusive: string
     salesThroughDateExclusive: string
   },
-): Map<number, { fitCents: number; fitCount: number; addlCents: number }> {
-  const byLine = new Map<string, { throughAsOf: number; inWindow: number }>()
+): Map<number, FeeLocationTotals> {
+  const byLine = new Map<string, { throughAsOf: number; inWindow: AdjustmentBuckets }>()
   for (const allocation of allocations) {
-    const cell = byLine.get(allocation.lineId) ?? { throughAsOf: 0, inWindow: 0 }
+    const cell = byLine.get(allocation.lineId) ?? {
+      throughAsOf: 0,
+      inWindow: emptyAdjustmentBuckets(),
+    }
     const posted = allocation.postedOn < window.salesThroughDateExclusive
     if (posted) cell.throughAsOf += allocation.cents
     if (
@@ -110,15 +184,19 @@ export function foldPassingFeeTotals(
       allocation.postedOn >= window.startDateInclusive &&
       allocation.postedOn < window.endDateExclusive
     ) {
-      cell.inWindow += allocation.cents
+      addBucket(cell.inWindow, allocation.bucket, allocation.cents)
     }
     byLine.set(allocation.lineId, cell)
   }
-  const out = new Map<number, { fitCents: number; fitCount: number; addlCents: number }>()
+  const out = new Map<number, FeeLocationTotals>()
   for (const line of lines) {
-    const extra = byLine.get(line.lineId) ?? { throughAsOf: 0, inWindow: 0 }
+    const extra = byLine.get(line.lineId) ?? {
+      throughAsOf: 0,
+      inWindow: emptyAdjustmentBuckets(),
+    }
     if (line.preTaxCents + extra.throughAsOf <= 0) continue
-    const cell = out.get(line.locationId) ?? { fitCents: 0, fitCount: 0, addlCents: 0 }
+    const cell = out.get(line.locationId) ?? emptyFeeTotals()
+    const inWindowCents = ADJUSTMENT_BUCKET_KEYS.reduce((sum, key) => sum + extra.inWindow[key], 0)
     const deliveredInWindow =
       line.deliveredOn >= window.startDateInclusive && line.deliveredOn < window.endDateExclusive
     if (line.role === 'tpa_fitting_fee') {
@@ -126,10 +204,16 @@ export function foldPassingFeeTotals(
         cell.fitCents += line.preTaxCents
         cell.fitCount += 1
       }
-      cell.fitCents += extra.inWindow
+      cell.fitCents += inWindowCents
+      for (const key of ADJUSTMENT_BUCKET_KEYS) {
+        cell.fitBuckets[key] += extra.inWindow[key]
+      }
     } else if (line.role === 'tpa_addl') {
       if (deliveredInWindow) cell.addlCents += line.preTaxCents
-      cell.addlCents += extra.inWindow
+      cell.addlCents += inWindowCents
+      for (const key of ADJUSTMENT_BUCKET_KEYS) {
+        cell.addlBuckets[key] += extra.inWindow[key]
+      }
     }
     out.set(line.locationId, cell)
   }
@@ -146,24 +230,26 @@ export async function queryPostedFeeConcessions(
   dataSource: DataSource,
   params: VcpPlannerInvoiceWindowParams,
 ): Promise<PostedConcession[]> {
-  const typeSql = priceConcessionTypeSql('adj', priceConcessionAdjustmentTypes())
+  const bucketSql = adjustmentBucketSql('adj', 'map')
   const rows = await dataSource.query<
     Array<{
       invoiceId: string
       lineId: string | null
       postedOn: string | Date
       cents: string | number | null
+      bucket: string | null
     }>
   >(
     `
     SELECT adj.invoice_id AS invoiceId, adj.line_item_id AS lineId,
-      DATE(adj.adjusted_at) AS postedOn, adj.amount_cents AS cents
+      DATE(adj.adjusted_at) AS postedOn, adj.amount_cents AS cents,
+      ${bucketSql} AS bucket
     FROM cdr_adjustment adj
     INNER JOIN cdr_invoice invoice
       ON invoice.id = adj.invoice_id AND invoice.org_id = adj.org_id
+    ${adjustmentRoleJoinSql('adj', 'map')}
     WHERE invoice.org_id IN (?)
-      AND ${countableInvoiceSql('invoice')}
-      AND ${typeSql}
+      AND ${nettedAdjustmentSql('adj', 'invoice')}
       AND adj.adjusted_at IS NOT NULL
       AND DATE(adj.adjusted_at) >= ?
       AND DATE(adj.adjusted_at) < ?
@@ -181,6 +267,9 @@ export async function queryPostedFeeConcessions(
     lineId: row.lineId == null ? null : String(row.lineId),
     postedOn: isoDay(row.postedOn),
     cents: Number(row.cents) || 0,
+    bucket: (ADJUSTMENT_BUCKET_KEYS as readonly string[]).includes(row.bucket ?? '')
+      ? (row.bucket as AdjustmentBucketKey)
+      : 'other',
   }))
 }
 
@@ -299,9 +388,12 @@ export type ConcessionMonthRow = {
   year: number
   month: number
   locationId: number
+  /** Signed adjustment cents added to revenue. */
   cents: number
   privateCents: number
   tpaCents: number
+  /** Amount deducted (negative of the signed cents), split by bucket. */
+  buckets: AdjustmentBuckets
 }
 
 /**
@@ -309,7 +401,7 @@ export type ConcessionMonthRow = {
  * posting month. The stored sign is kept. Adjustments after the as-of day
  * are excluded.
  */
-export async function queryPriceConcessionsByLocationMonth(
+export async function queryNettedAdjustmentsByLocationMonth(
   dataSource: DataSource,
   params: {
     orgIds: readonly number[]
@@ -318,7 +410,7 @@ export async function queryPriceConcessionsByLocationMonth(
   },
 ): Promise<{ rows: ConcessionMonthRow[]; nullLinkCount: number }> {
   if (params.orgIds.length === 0) return { rows: [], nullLinkCount: 0 }
-  const typeSql = priceConcessionTypeSql('adj', priceConcessionAdjustmentTypes())
+  const bucketSql = adjustmentBucketSql('adj', 'map')
   const locationClause =
     params.locationIds != null && params.locationIds.length > 0
       ? 'AND COALESCE(invoice.location_id, 0) IN (?)'
@@ -339,6 +431,10 @@ export async function queryPriceConcessionsByLocationMonth(
       privateCents: string | number | null
       tpaCents: string | number | null
       nullLinks: string | number | null
+      priceConcessionCents: string | number | null
+      writeOffCents: string | number | null
+      negotiatedRateCents: string | number | null
+      otherCents: string | number | null
     }>
   >(
     `
@@ -349,24 +445,19 @@ export async function queryPriceConcessionsByLocationMonth(
       COALESCE(SUM(adj.amount_cents), 0) AS cents,
       COALESCE(SUM(CASE WHEN ${managedCareInvoiceCondition('invoice')} THEN 0 ELSE adj.amount_cents END), 0) AS privateCents,
       COALESCE(SUM(CASE WHEN ${managedCareInvoiceCondition('invoice')} THEN adj.amount_cents ELSE 0 END), 0) AS tpaCents,
-      COALESCE(SUM(CASE WHEN adj.line_item_id IS NULL THEN 1 ELSE 0 END), 0) AS nullLinks
+      COALESCE(SUM(CASE WHEN adj.line_item_id IS NULL THEN 1 ELSE 0 END), 0) AS nullLinks,
+      ${adjustmentBucketSelect(bucketSql, '-adj.amount_cents')}
     FROM cdr_adjustment adj
     INNER JOIN cdr_invoice invoice
       ON invoice.id = adj.invoice_id
       AND invoice.org_id = adj.org_id
-    WHERE ${countableInvoiceSql('invoice')}
-      AND ${typeSql}
+    ${adjustmentRoleJoinSql('adj', 'map')}
+    WHERE ${nettedAdjustmentSql('adj', 'invoice')}
       AND adj.adjusted_at IS NOT NULL
       AND adj.adjusted_at >= ?
       AND adj.adjusted_at < ?
       AND DATE(adj.adjusted_at) < ?
       AND invoice.org_id IN (?)
-      AND EXISTS (
-        SELECT 1 FROM cdr_line_item line
-        WHERE line.invoice_id = invoice.id
-          AND line.org_id = invoice.org_id
-          AND line.deactivated_at IS NULL
-      )
       ${locationClause}
     GROUP BY YEAR(adj.adjusted_at), MONTH(adj.adjusted_at), COALESCE(invoice.location_id, 0)
     `,
@@ -386,8 +477,40 @@ export async function queryPriceConcessionsByLocationMonth(
         cents: Number(row.cents) || 0,
         privateCents: Number(row.privateCents) || 0,
         tpaCents: Number(row.tpaCents) || 0,
+        buckets: adjustmentBucketsFrom(row),
       },
     ]
   })
   return { rows: mapped, nullLinkCount }
+}
+
+/** Unmapped named types, plus one when any typeless row is in the population. */
+export async function queryOtherTypeCount(
+  dataSource: DataSource,
+  orgIds: readonly number[],
+): Promise<number> {
+  if (orgIds.length === 0) return 0
+  const typeExpr = `IF(adj.adjustment_type IS NULL OR CHAR_LENGTH(TRIM(adj.adjustment_type)) = 0, '', adj.adjustment_type)`
+  const rows = (await dataSource.query(
+    `
+    SELECT ${typeExpr} AS adjustmentType, MAX(map.role) AS role
+      FROM cdr_adjustment adj
+      INNER JOIN cdr_invoice invoice
+        ON invoice.id = adj.invoice_id AND invoice.org_id = adj.org_id
+      ${adjustmentRoleJoinSql('adj', 'map')}
+     WHERE adj.org_id IN (${orgIds.map(() => '?').join(', ')})
+       AND ${nettedAdjustmentSql('adj', 'invoice')}
+     GROUP BY adj.org_id, ${typeExpr}
+    `,
+    [...orgIds],
+  )) as Array<{ adjustmentType?: string | null; role?: string | null }>
+  let count = 0
+  for (const row of rows) {
+    if (row.adjustmentType == null && row.role == null) continue
+    const named = (row.adjustmentType ?? '').length > 0
+    const mapped =
+      row.role === 'price_concession' || row.role === 'write_off' || row.role === 'negotiated_rate'
+    if (!named || !mapped) count += 1
+  }
+  return count
 }

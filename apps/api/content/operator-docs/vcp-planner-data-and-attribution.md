@@ -11,12 +11,12 @@ For engineering latency, indexes, and the nightly precompute, see [VCP Planner p
 Every VCP Planner metric is measured at a **location, per calendar month**.
 
 - An **operating unit** total is the sum of its member locations (for money and units) or a no-double-count rollup of its patients (for patient counts). **Leaf** units are a non-overlapping partition of one practice’s sites. **Group** units (practice-group Network only) are a cross-cut of member practices — they merge those practices’ member locations and do **not** sum to one practice total. Diagram and leaf-vs-group comparison: [IWMS operations §2a](./iwms-operations-and-portfolio-scoping.md#2a-within-practice-grouping-operating-units--tags).
-- A **practice** total is the sum of its operating units **plus** the Unattributed bucket (for money and units), or the corresponding no-double-count patient rollup. Equivalently, practice = sum of all location slices including Unattributed.
+- A **practice** total is its operating-unit totals, plus locations with no unit, plus the Unattributed bucket (for money and units). Unattributed is only activity with no location. The patient counts use the corresponding no-double-count rollup. Equivalently, practice = sum of all location slices including Unattributed.
 - A **holding group** total is the sum of its practices.
 
 **Location tags** (overlapping labels such as region or market) may scope a planner actuals read as a filter, but they are **not** a reconciling rung on this ladder: tag totals must never be presented as parts that sum to the practice. Tags are also **not** a plan-unit binding target (see [Operating units, tags, and plan bindings](#operating-units-tags-and-plan-bindings)).
 
-The planner can show practice-, operating-unit-, location-, or tag-scoped actuals; underneath, the base unit of measurement remains location + month so those views compose without changing the math.
+The planner can show practice-, operating-unit-, location-, or tag-scoped actuals; underneath, the base unit of measurement remains location + month so those views compose without changing the math. Stored monthly history of those KPIs is [KPI history](./kpi-history-architecture.md). It uses the same viewer tree and does not replace this page.
 
 ---
 
@@ -72,9 +72,9 @@ The planner splits private pay and TPA two ways, and each figure says which one 
 - **Booked channel** is the payer channel on the patient's first testing appointment type. An unmapped type, or a test recorded only from an audiogram, counts as private. New-patient demand, new buyers, and the TPA fit rate use the booked channel.
 - **Billed channel** is managed care on the sale: a sale is TPA when the invoice or one of its payments carries a managed-care plan. A payment that posts later with a managed-care plan moves the sale to TPA, so a closed month's channel split can change. Revenue, ATP, and HA units use the billed channel.
 - The two can disagree for the same patient. The actuals panel shows those patients as "Booked private → sold TPA" and "Booked TPA → sold private".
-- When a planner window has no booked-channel counts, the new-patient demand split falls back to the billed hearing-aid unit mix, counted in the month the aids were delivered. That fallback mixes booked and billed channels, and it splits this month's tests by this month's deliveries. Not yet reflected in reported numbers.
+- New-patient demand uses the booked-channel counts only. A window with no booked-channel count does not fall back to the billed hearing-aid unit mix. Zero is a measured count. A missing count stays unset.
 
-**Repurchase rate** appears twice. The actuals figure is a window percent: the share of the window's repurchase opportunities that bought a hearing aid within 90 days, minus close reversals posted in the window. The planner lever is a monthly rate, that window percent divided by the number of months in the window.
+**Repurchase rate** appears twice. The actuals figure is a window percent: the share of the window's repurchase opportunities that bought a hearing aid within 90 days, minus close reversals posted in the window. The planner lever is 100 times those reversal-adjusted closes, divided by the sum of the monthly active-database counts. It is null when that sum is zero.
 
 A hearing-aid line returned before the test day is not a prior purchase. A return after the test day does not change that month's cohort. A patient whose only prior purchase was returned has a prior test, so they are not a new patient, and they are not a repurchase opportunity either. Not yet reflected in reported numbers.
 
@@ -100,7 +100,7 @@ Not yet reflected in reported numbers.
 
 - A price concession counts in revenue in the month it posts, and stays with its sale in average transaction price.
 - Because of that timing, revenue and average transaction price tie only over longer windows. A closed month's average transaction price can change when a later concession posts. Net revenue can be negative in a month with little delivered and a large concession.
-- Which Suno adjustment types are price concessions, and which are collection write-offs, is still an open list.
+- A practice maps each adjustment type as a price concession, a write-off, or a negotiated rate. Unmapped and typeless adjustments stay in Other and still reduce the net figures.
 - An adjustment that names no line is split across the invoice's active lines by pre-tax amount.
 - The line total is treated as already after the line discount, and as including line tax. Both need confirmation before the formula changes.
 - An exchange after day 89 posts a close reversal. Whether that replacement should still count as the same close is open.
@@ -222,7 +222,7 @@ If Unattributed is large, that usually means upstream location mapping in the EH
 
 **Unit and tag rollups exclude Unattributed.** When the planner scope is an operating unit or a location tag, the Unattributed bucket is left out, so those group totals will **not** sum to the practice total whenever the bucket is non-empty. A **group unit** actuals read is the same rule across member practices: merge those practices’ member locations and leave Unattributed out — the result is a cross-cut, not a practice total. The actuals response carries scope metadata (kind, location count, unattributed exclusion) so the UI can disclose the delta rather than silently mislead.
 
-Separately, a **real** location may exist with no operating unit yet (common for harvest-created sites). Those sites still contribute to practice and location-scoped views; they simply do not appear in any operating-unit rollup until an operator assigns them. IWMS surfaces that as a **needs assignment** signal — see [IWMS operations & portfolio scoping](./iwms-operations-and-portfolio-scoping.md) §2a.
+Separately, a real location may have no operating unit (common for harvest-created sites). Those sites still contribute to practice and location-scoped views. They do not appear in an operating-unit rollup.
 
 ---
 
@@ -230,12 +230,12 @@ Separately, a **real** location may exist with no operating unit yet (common for
 
 Operating units and location tags are authored in IWMS; the planner consumes them for actuals scope and (for units only) plan structure.
 
-| Scope          | Actuals read                          | Reconciles to practice?                                                                       | Plan-unit binding   |
-| -------------- | ------------------------------------- | --------------------------------------------------------------------------------------------- | ------------------- |
-| Practice       | Yes                                   | — (the whole)                                                                                 | Yes (`targetOrgId`) |
-| Operating unit | Yes — merge of member location slices | Yes, once every location is assigned and Unattributed is empty (or after adding Unattributed) | Yes                 |
-| Location       | Yes                                   | Part of the practice sum                                                                      | Yes                 |
-| Location tag   | Yes — merge of tagged location slices | **No** — tags may overlap; never treat as a reconciling rollup                                | **No**              |
+| Scope          | Actuals read                          | Reconciles to practice?                                                                                                                                                                | Plan-unit binding   |
+| -------------- | ------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------- |
+| Practice       | Yes                                   | — (the whole)                                                                                                                                                                          | Yes (`targetOrgId`) |
+| Operating unit | Yes — merge of member location slices | Only together with locations that have no unit and Unattributed. Unit totals, plus locations with no unit, plus Unattributed (activity with no location only), add up to the practice. | Yes                 |
+| Location       | Yes                                   | Part of the practice sum                                                                                                                                                               | Yes                 |
+| Location tag   | Yes — merge of tagged location slices | **No** — tags may overlap; never treat as a reconciling rollup                                                                                                                         | **No**              |
 
 **Why tags cannot bind a plan unit.** Plan baselines and top levers are additive across units. Because tags may share locations, two units bound to intersecting tags would double-count the shared site’s targets. A unique binding guard can catch a repeated scope key, but it cannot detect two distinct tags that overlap — the error would be silent. The non-overlapping operating unit is the sub-practice planning target.
 
@@ -261,7 +261,7 @@ When the effective org context spans **more than one location** (including a non
 
 ### Creating and refreshing plans
 
-- **From clinic actuals** (Plans list) is shown only when `vcp.planner` is granted, the caller can persist plans (unrestricted nonclinical scope), and `GET /api/ops-scope/practices` reports `operationalScopeOrgCount > 0` for the effective org (the same header as plan CRUD). Empty Platform-hat scope hides the control; the API still 422s with _“No location or unattributed sites in scope…”_ if called anyway. The POST materializes **ops-scope** location and unattributed leaves (and the groups that parent them) into a persisted plan, seeds a **Max utilization** scenario per site, and opens **Plan Details** (`kind: 'planner'`). Practices **not** in directed operational scope (`resolveOpsScopeOrgIds` — the same membership as IWMS location lists) are omitted. Hanging under Total is arrangement only and does not decide persistence (Support Service client practices that hang under Total **are** saved). Unattributed is still required for each **in-scope** practice whose breakout bucket has activity.
+- **From clinic actuals** (Plans list) is shown only when `vcp.planner` is granted, the caller can persist plans (unrestricted nonclinical scope), and `GET /api/ops-scope/practices` reports `operationalScopeOrgCount > 0` for the effective org (the same header as plan CRUD). Empty Platform-hat scope hides the control; the API still 422s with _“No location or unattributed sites in scope…”_ if called anyway. The POST materializes **ops-scope** location and unattributed leaves (and the groups that parent them) into a persisted plan, seeds a **Max utilization** scenario per site, and opens **Plan Details** (`kind: 'planner'`). Practices **not** in directed operational scope (`resolveOpsScopeOrgIds` — the same membership as IWMS location lists) are omitted. Support-service clients stay in that IWMS scope. They are outside planner membership, so the breakout for a support-service org is empty and From clinic actuals returns the same 422 instead of writing them. Unattributed is still required for each **in-scope** practice whose breakout bucket has activity.
 - **Empty plan** (`kind: 'calculator'`, no units) opens Plan Details with the zero-sites empty state; add structure in Breakout. Calculator **Save as plan** is hidden unless the caller can persist plans (VCP grant + unrestricted nonclinical).
 - The Plans list **Type** column distinguishes origin: **From actuals** (`kind: 'planner'`, sites bound to clinic locations and Unattributed) versus **Virtual** (`kind: 'calculator'`, modeled sites that start unbound). Plan Details uses the same labels.
 - **Refresh from actuals** (Plan Details, planner kind only) uses the same UI gate as From clinic actuals. It re-hydrates bound units’ baselines in place; it does not add or remove sites.
@@ -274,22 +274,22 @@ The standalone `/vcp/planner` destination is retired; redirects send users to th
 
 ### Tree levels
 
-| Level              | Meaning                                                                                                                                                                               |
-| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Total**          | Synthetic root. Named **Total**; omitted when exactly one top-level child would wrap it.                                                                                              |
-| **Network**        | Portfolio / holding network org from directed containment (`resolveOpsScope`).                                                                                                        |
-| **Practice**       | Practice org in the rollup membership set.                                                                                                                                            |
-| **Operating unit** | **Leaf** operating unit only — group operating units are excluded (they would double-count member practices).                                                                         |
-| **Location**       | One site slice.                                                                                                                                                                       |
-| **Unattributed**   | Per-practice bucket for activity with no location (`location_id = 0`), shown only when that slice has activity in the window (any non-zero additive metric — not used minutes alone). |
+| Level              | Meaning                                                                                                                                                                                                                                                |
+| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| **Total**          | Synthetic root. Named **Total**; omitted when exactly one top-level child would wrap it.                                                                                                                                                               |
+| **Network**        | Portfolio / holding network org from directed containment (`resolveOpsScope`).                                                                                                                                                                         |
+| **Practice**       | Practice org in the rollup membership set.                                                                                                                                                                                                             |
+| **Operating unit** | **Leaf** operating unit only — group operating units are excluded (they would double-count member practices).                                                                                                                                          |
+| **Location**       | One site slice. Location, leaf operating unit, practice, and network placement is the same org-scope tree KPI history uses. Membership still differs: the breakout follows operational containment, and KPI history follows the financial viewer tree. |
+| **Unattributed**   | Per-practice bucket for activity with no location (`location_id = 0`), shown only when that slice has activity in the window (any non-zero additive metric — not used minutes alone).                                                                  |
 
 **Not tree levels:** group operating units, location tags, or any overlapping cross-cut. Tags may still filter a flat read; they are not reconciling parents in the breakout.
 
 ### Membership vs arrangement
 
-- **Membership** (which practices and locations count) still uses `resolvePracticeOrgs` — the same undirected rollup as today's flat planner — so the **root row reconciles with the existing planner total**.
-- **Arrangement** (parent/child edges) uses directed portfolio + holding containment only. A practice that is in the rollup set but not reachable by containment hangs directly under **Total**. That orphan placement is expected (for example sibling-network practices from a child network focus, or client practices under a Support Service focus) and is not a data bug.
-- **Save** persists only leaves (and their parent groups) whose owning practice is in directed operational scope — the same set as IWMS location lists. Hanging under Total is arrangement only and does not decide persistence: Support Service client practices that hang under Total are in ops scope and **are** written. Practices that appear in the live tree but are outside that portfolio (for example stakeholder or sibling-network rollup members) are omitted, and Plan Details states that for planner-kind plans.
+- **Membership** (which practices and locations count) uses `resolvePracticeOrgs`. The set is the caller's authorized financial tree: forward portfolio edges, forward holding edges, and stakeholder targets this caller sources, then those targets' portfolio and holding descendants. The walk fails closed on a deactivated org, has no numeric hop cap, and stops at a support-service organization. That organization is not included and is not walked through. A practice focus is only itself. The root row is that set.
+- **Arrangement** (parent/child edges) uses the same directed portfolio and holding containment, and places a practice under the practice group on its authorized path. Support-service clients stay in IWMS operational scope and are outside this membership set, so they are not breakout leaves. A stakeholder edge this caller does not source stays out. From a child network, a sibling practice is not in the set. The holding parent's forward walk still includes each child region's practices. Every eligible financial role sees every aggregate category in its tree and can open that same tree. Stakeholder-reached practices have no patient demographic or clinical details. An investor home stays read-only. A network or holding admin keeps writes and patient routes on portfolio and holding paths.
+- **Save** persists leaves whose owning practice is in directed operational scope. Support-service clients remain in that IWMS scope. They are outside planner membership, so the breakout for a support-service focus is empty and From clinic actuals returns 422 instead of writing them.
 
 ### Scoped access
 
@@ -370,21 +370,11 @@ The other scheduled jobs are listed in [Background processes](./background-proce
 
 Every bucket date is a calendar date, not a time of day. The service, delivery, payment, adjustment, and return dates are the dates Suno records, read as UTC calendar dates. The visit date is the Suno appointment day when the nightly file set the appointment time, otherwise the clinic-local day of the appointment time from the live connection. A location with no time zone uses Central.
 
-### Excluded invoice statuses (`rule.excluded-invoice-statuses`)
-
-<!-- definition: rule.excluded-invoice-statuses -->
-
-Draft and canceled invoices are omitted. A null status stays in.
-
-Bucket date: service date (issued_at). Completion clock: America/Chicago completed month. Grain: invoice.
-
-<!-- /definition: rule.excluded-invoice-statuses -->
-
 ### Countable invoice (`rule.countable-invoice`)
 
 <!-- definition: rule.countable-invoice -->
 
-An invoice counts when it is not deactivated and its status is null or neither draft nor canceled.
+An invoice counts when it is not deactivated and its status is null or neither draft nor canceled. Draft and canceled invoices are omitted. A null status stays in.
 
 Bucket date: service date (issued_at). Completion clock: America/Chicago completed month. Grain: invoice.
 
@@ -450,16 +440,6 @@ Bucket date: visit date (visit_anchor_date). Completion clock: America/Chicago c
 
 <!-- /definition: rule.tested-not-sold -->
 
-### New-patient membership (`rule.new-patient-membership`)
-
-<!-- definition: rule.new-patient-membership -->
-
-For one window, the monthly cohort new-patient count and the close-rate new-patient count are the same count.
-
-Bucket date: visit date (visit_anchor_date). Completion clock: America/Chicago completed month. Grain: patient.
-
-<!-- /definition: rule.new-patient-membership -->
-
 ### Repurchase opportunity (`rule.repurchase-opportunity`)
 
 <!-- definition: rule.repurchase-opportunity -->
@@ -484,7 +464,7 @@ Bucket date: visit date (visit_anchor_date). Completion clock: America/Chicago c
 
 <!-- definition: rule.price-concession-types -->
 
-An adjustment is a price concession when its type is mapped as one, such as a contractual allowance or a courtesy reduction. A write-off of an unpaid balance is not a price concession. The mapped type list is open until the adjustment types are inventoried. Not yet reflected in reported numbers.
+An adjustment is a price concession when its type is one the practice has mapped as a price concession. A write-off or a negotiated rate is not a price concession. Unmapped and typeless adjustments are Other, not concessions.
 
 Bucket date: none. Completion clock: none. Grain: adjustment.
 
@@ -584,7 +564,7 @@ Bucket date: return date (returned_at). Completion clock: America/Chicago comple
 
 <!-- definition: datapoint.revenue -->
 
-Invoiced revenue is the sum of active line amounts on countable invoices, on the invoice service date. The amount is the billed line total, gross, including tax. Deactivated lines are omitted. Planner revenue uses delivered revenue instead.
+Invoiced revenue is the sum of active line amounts on countable invoices, on the invoice service date. The amount is the billed line total before tax. Deactivated lines are omitted. Planner revenue uses delivered revenue instead.
 
 Bucket date: service date (issued_at). Completion clock: America/Chicago completed month. Grain: line.
 
@@ -594,7 +574,7 @@ Bucket date: service date (issued_at). Completion clock: America/Chicago complet
 
 <!-- definition: datapoint.delivered-revenue -->
 
-Delivered revenue is the sum of active line amounts on countable invoices, on the day the patient received what was sold, before tax. A device line counts on its delivery date. A device with no delivery date does not count. A service or fee line on a completed visit counts on the visit date. A service or fee line on a visit that is not completed does not count. A service or fee line with no visit counts on the service date once that day has passed. Each line counts on its own day, so a delivery split across months is split across those months. Return dollars are not in this amount until an export check decides whether a return is stamped on the original line or posted as its own negative line. An exchange is a return of the original item plus a new delivery of the replacement. The amount is the line total less line tax. Not yet reflected in reported numbers.
+Delivered revenue is the sum of active line amounts on countable invoices, on the day the patient received what was sold, before tax. A device line counts on its delivery date. A device with no delivery date does not count. A service or fee line on a completed visit counts on the visit date. A service or fee line on a visit that is not completed does not count. A service or fee line with no visit counts on the service date once that day has passed. Each line counts on its own day, so a delivery split across months is split across those months. Return dollars are not in this amount until an export check decides whether a return is stamped on the original line or posted as its own negative line. An exchange is a return of the original item plus a new delivery of the replacement. The amount is the line total less line tax.
 
 Bucket date: delivery date (delivered_at) for a device, the visit date (visit_anchor_date) for a service on a completed visit, or the service date (issued_at) for a line with no visit. Completion clock: America/Chicago completed month. Grain: line.
 
@@ -614,11 +594,21 @@ Bucket date: delivery date (delivered_at) of the hearing-aid line. Completion cl
 
 <!-- definition: datapoint.price-concession -->
 
-A price concession is an adjustment mapped as a price concession on a countable invoice. In revenue it counts in the month it posts. Average transaction price ties it to its sale. Both timings are pending SME review. The concession belongs to the line named on the adjustment. When the adjustment names no line, it is split across the invoice's active lines in proportion to their pre-tax amounts. Not yet reflected in reported numbers.
+Price concessions are the adjustment types each practice has mapped as a price concession. A write-off or a negotiated rate is not a price concession. Unmapped and typeless adjustments are Other, not concessions. In revenue a price concession counts in the month it posts. Average transaction price ties it to its sale. The concession belongs to the line named on the adjustment. When the adjustment names no line, it is split across the invoice's active lines in proportion to their pre-tax amounts.
 
 Bucket date: adjustment date (adjusted_at). Completion clock: America/Chicago completed month. Grain: adjustment.
 
 <!-- /definition: datapoint.price-concession -->
+
+### Netted adjustment (`datapoint.netted-adjustment`)
+
+<!-- definition: datapoint.netted-adjustment -->
+
+A netted adjustment is a live adjustment on a countable invoice that still has an active line, counted at the invoice location. Deactivated adjustments, adjustments with no invoice, and adjustments on an invoice with no active line are not in this amount. Draft and canceled invoices are excluded.
+
+Bucket date: adjustment date (adjusted_at). Completion clock: America/Chicago completed month. Grain: adjustment.
+
+<!-- /definition: datapoint.netted-adjustment -->
 
 ### Booked channel (`datapoint.booked-channel`)
 
@@ -674,21 +664,11 @@ Bucket date: visit date (visit_anchor_date). Completion clock: America/Chicago c
 
 <!-- definition: vcp.revenue-cents -->
 
-Sum of delivered revenue before tax, net of price concessions posted in the month, on completed Central months. The same delivery rule as the Delivered card, not Invoiced. Draft, canceled, and deactivated invoices are excluded. Not yet reflected in reported numbers.
+Sum of delivered revenue before tax on completed Central months. The same delivery rule as the Delivered card, not Invoiced. Draft, canceled, and deactivated invoices are excluded. The figure is net of every live sale-attached adjustment, meaning a live adjustment on a countable invoice that still has an active line, counted at the invoice location. The deducted amount is broken down as price concession, write-off, negotiated rate, and Other. Delivered revenue uses the delivery date, adjustments post on the adjustment date, and average transaction price already folds those adjustments into the sale. For revenue in cents, the four buckets sum to gross revenue minus net revenue, and that identity is checked in cents.
 
 Bucket date: delivery date (delivered_at) for a device, the visit date (visit_anchor_date) for a service on a completed visit, or the service date (issued_at) for a line with no visit. Completion clock: America/Chicago completed month. Grain: line.
 
 <!-- /definition: vcp.revenue-cents -->
-
-### Revenue (dollars) (`vcp.revenue-dollars`)
-
-<!-- definition: vcp.revenue-dollars -->
-
-Whole USD for the selected window, from delivered revenue before tax, net of price concessions posted in the month. Not yet reflected in reported numbers.
-
-Bucket date: delivery date (delivered_at) for a device, the visit date (visit_anchor_date) for a service on a completed visit, or the service date (issued_at) for a line with no visit. Completion clock: America/Chicago completed month. Grain: line.
-
-<!-- /definition: vcp.revenue-dollars -->
 
 ### Hearing-aid units (`vcp.ha-units`)
 
@@ -710,7 +690,7 @@ Bucket date: delivery date (delivered_at) of the hearing-aid line. Completion cl
 
 <!-- /definition: vcp.tpa-units -->
 
-### TPA unit mix (`vcp.tpa-unit-percent`)
+### TPA share of units (`vcp.tpa-unit-percent`)
 
 <!-- definition: vcp.tpa-unit-percent -->
 
@@ -720,21 +700,21 @@ Bucket date: delivery date (delivered_at) of the hearing-aid line. Completion cl
 
 <!-- /definition: vcp.tpa-unit-percent -->
 
-### Average transaction price (`vcp.atp`)
+### Average transaction price (all payers) (`vcp.atp`)
 
 <!-- definition: vcp.atp -->
 
-Pooled average of invoices with an active hearing-aid line whose net pre-tax price is above zero: the sum of each invoice's net pre-tax price times its delivered share, divided by the sum of delivered shares. Delivered share is the hearing-aid quantity delivered that month divided by the invoice's total hearing-aid quantity, counted line by line. A line with quantity 2 has one delivery date, so it counts in full or not at all. Net price is the active-line total before tax, less that invoice's price concessions. A returned aid takes back its delivered share and its dollars in the month of the return. A closed month's average can change when a later concession posts. A TPA fitting's $0 hearing-aid invoice does not qualify. A later concession can take an invoice out. Null when there are none. Not yet reflected in reported numbers.
+Pooled average of invoices with an active hearing-aid line whose net pre-tax price is above zero: the sum of each invoice's net pre-tax price times its delivered share, divided by the sum of delivered shares. Delivered share is the hearing-aid quantity delivered that month divided by the invoice's total hearing-aid quantity, counted line by line. A line with quantity 2 has one delivery date, so it counts in full or not at all. Net price is the active-line total before tax, less that invoice's live sale-attached adjustments. A returned aid takes back its delivered share and its dollars in the month of the return. A closed month's average can change when a later adjustment posts. A TPA fitting's $0 hearing-aid invoice does not qualify. A later adjustment can take an invoice out. Null when there are none. The figure is net of every live sale-attached adjustment, meaning a live adjustment on a countable invoice that still has an active line, counted at the invoice location. The deducted amount is broken down as price concession, write-off, negotiated rate, and Other. Delivered revenue uses the delivery date, adjustments post on the adjustment date, and average transaction price already folds those adjustments into the sale. For an average or a fee, the four buckets are the adjustment cents that figure already nets on the invoices or fee lines that remain after a full write-off, using the same rows and the same posting-time rule.
 
 Bucket date: delivery date (delivered_at) of the hearing-aid line. Completion clock: America/Chicago completed month. Grain: line.
 
 <!-- /definition: vcp.atp -->
 
-### Avg transaction price (`vcp.private-atp`)
+### Average transaction price (private pay) (`vcp.private-atp`)
 
 <!-- definition: vcp.private-atp -->
 
-The same average as average transaction price, for private-pay hearing-aid invoices only. A private-pay invoice has no managed-care plan on the invoice or a payment. In the Planner, this is hydrated from those invoices when available. Not yet reflected in reported numbers.
+The same average as average transaction price, for private-pay hearing-aid invoices only. A private-pay invoice has no managed-care plan on the invoice or a payment. The figure is net of every live sale-attached adjustment, meaning a live adjustment on a countable invoice that still has an active line, counted at the invoice location. The deducted amount is broken down as price concession, write-off, negotiated rate, and Other. Delivered revenue uses the delivery date, adjustments post on the adjustment date, and average transaction price already folds those adjustments into the sale. For an average or a fee, the four buckets are the adjustment cents that figure already nets on the invoices or fee lines that remain after a full write-off, using the same rows and the same posting-time rule.
 
 Bucket date: delivery date (delivered_at) of the hearing-aid line. Completion clock: America/Chicago completed month. Grain: line.
 
@@ -744,7 +724,7 @@ Bucket date: delivery date (delivered_at) of the hearing-aid line. Completion cl
 
 <!-- definition: vcp.tpa-fit-fee -->
 
-Fee the provider collects per TPA fitting, before tax and net of price concessions on those fee lines. The bulk of the transaction happens directly between the patient and the payer. Mapped fitting-fee lines count on the completed visit's date, or on the service date when the fee has no visit. A fee on a visit that is not completed does not count. In the Planner, this is hydrated from FEE lines mapped as TPA fitting fee when available. Not yet reflected in reported numbers.
+Fee the provider collects per TPA fitting, before tax and net of live sale-attached adjustments on those fee lines. The bulk of the transaction happens directly between the patient and the payer. Mapped fitting-fee lines count on the completed visit's date, or on the service date when the fee has no visit. A fee on a visit that is not completed does not count. In the Planner, this is hydrated from FEE lines mapped as TPA fitting fee when available. The figure is net of every live sale-attached adjustment, meaning a live adjustment on a countable invoice that still has an active line, counted at the invoice location. The deducted amount is broken down as price concession, write-off, negotiated rate, and Other. Delivered revenue uses the delivery date, adjustments post on the adjustment date, and average transaction price already folds those adjustments into the sale. For an average or a fee, the four buckets are the adjustment cents that figure already nets on the invoices or fee lines that remain after a full write-off, using the same rows and the same posting-time rule.
 
 Bucket date: the visit date (visit_anchor_date) for a completed visit, or the service date (issued_at) for a line with no visit. Completion clock: America/Chicago completed month. Grain: line.
 
@@ -754,7 +734,7 @@ Bucket date: the visit date (visit_anchor_date) for a completed visit, or the se
 
 <!-- definition: vcp.tpa-add-on -->
 
-Additional billable services per TPA patient after the fitting, before tax and net of price concessions on those fee lines, if your arrangement allows it. Mapped add-on lines count on the completed visit's date, or on the service date when the fee has no visit. A fee on a visit that is not completed does not count. In the Planner, this is hydrated from FEE lines mapped as TPA add-on when available. Not yet reflected in reported numbers.
+Additional billable services per TPA patient after the fitting, before tax and net of live sale-attached adjustments on those fee lines, if your arrangement allows it. Mapped add-on lines count on the completed visit's date, or on the service date when the fee has no visit. A fee on a visit that is not completed does not count. In the Planner, this is hydrated from FEE lines mapped as TPA add-on when available. The figure is net of every live sale-attached adjustment, meaning a live adjustment on a countable invoice that still has an active line, counted at the invoice location. The deducted amount is broken down as price concession, write-off, negotiated rate, and Other. Delivered revenue uses the delivery date, adjustments post on the adjustment date, and average transaction price already folds those adjustments into the sale. For an average or a fee, the four buckets are the adjustment cents that figure already nets on the invoices or fee lines that remain after a full write-off, using the same rows and the same posting-time rule.
 
 Bucket date: the visit date (visit_anchor_date) for a completed visit, or the service date (issued_at) for a line with no visit. Completion clock: America/Chicago completed month. Grain: line.
 
@@ -774,7 +754,7 @@ Bucket date: visit date (visit_anchor_date). Completion clock: America/Chicago c
 
 <!-- definition: vcp.decline-rate -->
 
-Patients who left the 18-month active set compared with the prior month, divided by that prior month's active database.
+The monthly KPI is the pooled share of patients who left the 18-month active set: the sum of those who left, divided by the sum of the prior month's active database. The Planner lever is that monthly ratio annualized over twelve months.
 
 Bucket date: visit date (visit_anchor_date). Completion clock: America/Chicago completed month. Grain: patient.
 
@@ -814,7 +794,7 @@ Bucket date: visit date (visit_anchor_date). Completion clock: America/Chicago c
 
 <!-- definition: vcp.revenue-per-hour -->
 
-Whole USD of net delivered revenue per available hour. Null when hours are zero or no practice orgs. Not yet reflected in reported numbers.
+Whole USD of net delivered revenue per available hour. Null when hours are zero or no practice orgs. The figure is net of every live sale-attached adjustment, meaning a live adjustment on a countable invoice that still has an active line, counted at the invoice location. The deducted amount is broken down as price concession, write-off, negotiated rate, and Other. Delivered revenue uses the delivery date, adjustments post on the adjustment date, and average transaction price already folds those adjustments into the sale. For revenue in cents, the four buckets sum to gross revenue minus net revenue, and that identity is checked in cents. Revenue per hour reuses the revenue-cents breakdown for the same scope.
 
 Bucket date: delivery date (delivered_at) for a device, the visit date (visit_anchor_date) for a service on a completed visit, or the service date (issued_at) for a line with no visit. Completion clock: America/Chicago completed month. Grain: line.
 
@@ -900,6 +880,26 @@ Bucket date: visit date (visit_anchor_date). Completion clock: America/Chicago c
 
 <!-- /definition: vcp.test-appt-canceled -->
 
+### Testing no-show rate (`vcp.test-appt-no-show-rate`)
+
+<!-- definition: vcp.test-appt-no-show-rate -->
+
+No-show testing appointments divided by scheduled testing appointments. A lower rate is better. Null when none were scheduled.
+
+Bucket date: visit date (visit_anchor_date). Completion clock: America/Chicago completed month. Grain: appointment.
+
+<!-- /definition: vcp.test-appt-no-show-rate -->
+
+### Testing cancel rate (`vcp.test-appt-cancel-rate`)
+
+<!-- definition: vcp.test-appt-cancel-rate -->
+
+Canceled testing appointments divided by scheduled testing appointments. A lower rate is better. Null when none were scheduled.
+
+Bucket date: visit date (visit_anchor_date). Completion clock: America/Chicago completed month. Grain: appointment.
+
+<!-- /definition: vcp.test-appt-cancel-rate -->
+
 ### Opportunistic opportunities (`vcp.opportunistic-opps`)
 
 <!-- definition: vcp.opportunistic-opps -->
@@ -920,7 +920,17 @@ Bucket date: visit date (visit_anchor_date). Completion clock: America/Chicago c
 
 <!-- /definition: vcp.opportunistic-closed -->
 
-### Opportunistic share (`vcp.opportunistic-share`)
+### Opportunistic close rate (`vcp.opportunistic-close-rate`)
+
+<!-- definition: vcp.opportunistic-close-rate -->
+
+Opportunistic closes after reversals, divided by opportunistic opportunities. Null when there are no opportunities. Returns count in the month they post, so one month does not tie to its own new patients, and a short window can go below zero.
+
+Bucket date: visit date (visit_anchor_date). Completion clock: America/Chicago completed month. Grain: patient.
+
+<!-- /definition: vcp.opportunistic-close-rate -->
+
+### Opportunistic share of completed opportunities (`vcp.opportunistic-share`)
 
 <!-- definition: vcp.opportunistic-share -->
 
@@ -944,7 +954,7 @@ Bucket date: visit date (visit_anchor_date). Completion clock: America/Chicago c
 
 <!-- definition: vcp.new-patients -->
 
-Count of patients whose first-ever hearing test at the practice falls in each month of the selected window. For one window, this count and the close-rate new-patient count are the same count.
+Count of patients whose first-ever hearing test at the practice falls in each month of the selected window. Close rate uses this same count as its denominator. The monthly series is the booked TPA and private split of that count. Unmapped and audiogram-only tests count as private.
 
 Bucket date: visit date (visit_anchor_date). Completion clock: America/Chicago completed month. Grain: patient.
 
@@ -969,16 +979,6 @@ New patients whose first hearing-test appointment type is private-pay or unmappe
 Bucket date: visit date (visit_anchor_date). Completion clock: America/Chicago completed month. Grain: patient.
 
 <!-- /definition: vcp.new-patient-private -->
-
-### New patients by booked channel (`vcp.new-patient-channel-series`)
-
-<!-- definition: vcp.new-patient-channel-series -->
-
-Monthly new patients by booked payer channel: patients whose first-ever hearing test at the practice falls in that month, split by appointment-type mapping (unmapped counts as private).
-
-Bucket date: visit date (visit_anchor_date). Completion clock: America/Chicago completed month. Grain: patient.
-
-<!-- /definition: vcp.new-patient-channel-series -->
 
 ### Booked TPA, sold private (`vcp.booked-tpa-sold-private`)
 
@@ -1034,7 +1034,7 @@ Bucket date: visit date (visit_anchor_date). Completion clock: America/Chicago c
 
 <!-- definition: vcp.repurchase-rate-monthly -->
 
-Share of your existing active database that repurchases each month. In the Planner, this is the measured repurchase rate for the window (share of repurchase opportunities that bought within 90 days, minus close reversals posted in the window) divided by the number of months in the window. Returns count in the month they post, so one month does not tie to its own new patients, and a short window can go below zero.
+Repurchases divided by the sum of the monthly active-database counts. The Planner lever is that value. This is not the repurchase close rate. Returns count in the month they post, so one month does not tie to its own new patients, and a short window can go below zero.
 
 Bucket date: visit date (visit_anchor_date). Completion clock: America/Chicago completed month. Grain: patient.
 
@@ -1054,7 +1054,7 @@ Bucket date: visit date (visit_anchor_date). Completion clock: America/Chicago c
 
 <!-- definition: vcp.avail-new -->
 
-New private-pay patient opportunities each month. In the Planner, new patients are split by booked channel (the payer channel on the appointment type). When booked-channel counts are missing, the split falls back to the billed hearing-aid unit mix, counted in the month the aids were delivered. That fallback mixes booked and billed channels, and it splits this month's tests by this month's deliveries.
+The KPI is the month's booked private-pay new-patient count. The Planner lever is that count divided by the number of months. Unmapped and audiogram-only tests count as private.
 
 Bucket date: visit date (visit_anchor_date). Completion clock: America/Chicago completed month. Grain: patient.
 
@@ -1064,7 +1064,7 @@ Bucket date: visit date (visit_anchor_date). Completion clock: America/Chicago c
 
 <!-- definition: vcp.tpa-new -->
 
-New TPA (insurance-funded) patient opportunities each month. Your TPA share of new patients is calculated from this and your private-pay opportunities. In the Planner, the TPA count uses the booked channel. When booked-channel counts are missing, Archimedes writes this count from the delivered hearing-aid unit mix. TPA patients still take provider time but earn a fitting fee instead of the full transaction price.
+The KPI is the month's booked TPA new-patient count. The Planner lever is that count divided by the number of months. TPA patients still take provider time but earn a fitting fee instead of the full transaction price.
 
 Bucket date: visit date (visit_anchor_date). Completion clock: America/Chicago completed month. Grain: patient.
 
@@ -1094,7 +1094,7 @@ Bucket date: visit date (visit_anchor_date). Completion clock: America/Chicago c
 
 <!-- definition: vcp.existing-seen-rate -->
 
-Share of the active database actually seen for maintenance visits in a year. The Planner prefers a residual solve from measured used hours (after modelled new + repurchase load) so Current Actuals reconcile utilization; falls back to existing patients seen ÷ active database when residual inputs are missing.
+Existing patients seen, annualized as times twelve divided by the number of months, divided by the active database. The Planner may instead solve a residual from measured hours, and it clamps the lever to 0–24. History uses only this count path and does not clamp it.
 
 Bucket date: visit date (visit_anchor_date). Completion clock: America/Chicago completed month. Grain: patient.
 

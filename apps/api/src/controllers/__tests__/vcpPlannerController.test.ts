@@ -143,6 +143,8 @@ describe('vcpPlannerController scope params', () => {
       locationIds: [101, 102],
       scopeKind: 'operating_unit',
       scopeSlug: 'midwest',
+      homeOrgId: 10,
+      operatorGrant: false,
     })
   })
 
@@ -150,12 +152,18 @@ describe('vcpPlannerController scope params', () => {
     tagFindOne.mockResolvedValue({ id: 3, slug: 'ohio', orgId: 10, deactivatedAt: null })
     const { res } = makeRes()
 
-    await controller.getActuals(makeReq(principal, { horizon: 'T3', tagSlug: 'ohio' }), res, vi.fn())
+    await controller.getActuals(
+      makeReq(principal, { horizon: 'T3', tagSlug: 'ohio' }),
+      res,
+      vi.fn(),
+    )
 
     expect(getActuals).toHaveBeenCalledWith(10, 'T3', {
       locationIds: [101, 102],
       scopeKind: 'tag',
       scopeSlug: 'ohio',
+      homeOrgId: 10,
+      operatorGrant: false,
     })
   })
 
@@ -231,7 +239,11 @@ describe('vcpPlannerController scope params', () => {
     tagFindOne.mockResolvedValue(null)
     const { res, bag } = makeRes()
 
-    await controller.getActuals(makeReq(principal, { horizon: 'T3', tagSlug: 'missing' }), res, vi.fn())
+    await controller.getActuals(
+      makeReq(principal, { horizon: 'T3', tagSlug: 'missing' }),
+      res,
+      vi.fn(),
+    )
 
     expect(bag.status).toBe(404)
     expect(bag.body).toMatchObject({
@@ -264,7 +276,11 @@ describe('vcpPlannerController scope params', () => {
     controller = createVcpPlannerController(dataSource)
     const { res, bag } = makeRes()
 
-    await controller.getActuals(makeReq(principal, { horizon: 'T3', tagSlug: 'empty-tag' }), res, vi.fn())
+    await controller.getActuals(
+      makeReq(principal, { horizon: 'T3', tagSlug: 'empty-tag' }),
+      res,
+      vi.fn(),
+    )
 
     expect(bag.status).toBe(404)
     expect(bag.body).toMatchObject({
@@ -304,6 +320,8 @@ describe('vcpPlannerController scope params', () => {
       locationIds: [101, 102],
       scopeKind: 'operating_unit',
       scopeSlug: undefined,
+      homeOrgId: 10,
+      operatorGrant: false,
     })
   })
 
@@ -359,6 +377,8 @@ describe('vcpPlannerController scope params', () => {
       locationIds: [101, 201],
       scopeKind: 'operating_unit',
       scopeSlug: 'waterloo',
+      homeOrgId: 50,
+      operatorGrant: false,
     })
   })
 })

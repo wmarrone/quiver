@@ -288,14 +288,23 @@ describe('buildShellNav', () => {
     expect(financial?.items.map((i) => i.title)).toEqual([
       'VCP Calculator',
       'VCP Plans',
+      'KPI history',
       'Metric definitions',
     ])
-    expect(financial?.items.map((i) => i.url)).toEqual(['/vcp', '/vcp/plans', '/definitions'])
+    expect(financial?.items.map((i) => i.url)).toEqual([
+      '/vcp',
+      '/vcp/plans',
+      '/kpi-history',
+      '/definitions',
+    ])
     expect(financial?.items[0]?.matchEnd).toBe(true)
     expect(financial?.items.every((i) => i.items == null)).toBe(true)
 
     const clinical = categoryGroup(groups, 'Clinical')
-    expect(clinical?.items.map((i) => i.title)).toEqual(['Bullseye Simulator', 'Questionnaires'])
+    expect(clinical?.items.map((i) => i.title)).toEqual(['Bullseye Simulator', 'Workflows'])
+    expect(
+      clinical?.items.find((item) => item.title === 'Workflows')?.items?.map((item) => item.title),
+    ).toEqual(['Questionnaires', 'Consent documents'])
   })
 
   it('omits standalone Plans when org-detail already has VCP Plans', () => {
@@ -306,7 +315,11 @@ describe('buildShellNav', () => {
       omitStandaloneVcpPlans: true,
     })
     const financial = categoryGroup(groups, 'Financial')
-    expect(financial?.items.map((i) => i.title)).toEqual(['VCP Calculator', 'Metric definitions'])
+    expect(financial?.items.map((i) => i.title)).toEqual([
+      'VCP Calculator',
+      'KPI history',
+      'Metric definitions',
+    ])
     expect(flattenNavTitles(groups)).not.toContain('VCP Plans')
     expect(financial?.items[0]?.items).toBeUndefined()
   })
@@ -323,8 +336,11 @@ describe('buildShellNav', () => {
       ]),
     })
     const clinical = categoryGroup(groups, 'Clinical')
-    expect(clinical?.items.map((i) => i.title)).toEqual(['Bullseye Simulator', 'Questionnaires'])
+    expect(clinical?.items.map((i) => i.title)).toEqual(['Bullseye Simulator', 'Workflows'])
     expect(clinical?.items.find((i) => i.title === 'Bullseye Simulator')?.items).toBeUndefined()
+    expect(
+      clinical?.items.find((i) => i.title === 'Workflows')?.items?.map((item) => item.title),
+    ).toEqual(['Questionnaires', 'Consent documents'])
     const t = flattenNavTitles(groups)
     expect(t).not.toContain('Bullseye Viewer')
     expect(t).not.toContain('Clinical Data Review')
@@ -363,6 +379,7 @@ describe('buildShellNav', () => {
       'Locations & scheduling',
       'Appointment types',
       'TPA fee mappings',
+      'Adjustment types',
     ])
 
     const portfolio = buildShellNav({
@@ -421,11 +438,13 @@ describe('buildShellNav', () => {
     expect(categoryGroup(groups, 'Financial')?.items.map((i) => i.title)).toEqual([
       'VCP Calculator',
       'VCP Plans',
+      'KPI history',
       'Metric definitions',
     ])
     expect(categoryGroup(groups, 'Financial')?.items.map((i) => i.url)).toEqual([
       '/vcp',
       '/vcp/plans',
+      '/kpi-history',
       '/definitions',
     ])
   })
@@ -439,11 +458,13 @@ describe('buildShellNav', () => {
     expect(categoryGroup(groups, 'Financial')?.items.map((i) => i.title)).toEqual([
       'VCP Calculator',
       'VCP Plans',
+      'KPI history',
       'Metric definitions',
     ])
     expect(categoryGroup(groups, 'Financial')?.items.map((i) => i.url)).toEqual([
       '/vcp',
       '/vcp/plans',
+      '/kpi-history',
       '/definitions',
     ])
   })

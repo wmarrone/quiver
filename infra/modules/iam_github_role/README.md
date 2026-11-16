@@ -7,6 +7,7 @@ One IAM role assumable by a GitHub Actions workflow via the OIDC provider built 
 - `aws_iam_role` with a web-identity trust policy that requires:
   - `aud == sts.amazonaws.com`
   - `sub` matching one of `var.sub_claims` (StringLike — wildcards OK for tag patterns)
+  - an optional `job_workflow_ref` claim (StringLike). Null omits it. The value has no `repo:` prefix.
 - Attached managed policies (e.g. `ReadOnlyAccess`, `AdministratorAccess`) — **broad managed policies are intentional for day-1; tightening is tracked as day-2**
 - Optional inline policies (`var.inline_policies`)
 - Inline `state-access` policy: `s3:Get/List` (and optionally `s3:Put/Delete`) on `<state_bucket>/<state_key_prefix>*` plus the matching KMS actions
@@ -19,6 +20,7 @@ One IAM role assumable by a GitHub Actions workflow via the OIDC provider built 
 | `role_name`           | Must be unique in the account                                                                                                                  |
 | `oidc_provider_arn`   | From `modules/iam_oidc_github` or `aws_iam_openid_connect_provider` data source                                                                |
 | `sub_claims`          | At least one (validated). Use exact strings for branches/PRs, wildcards for tag patterns                                                       |
+| `job_workflow_ref`    | Optional. Null omits the claim. No `repo:` prefix. StringLike, so a tag wildcard is legal                                                      |
 | `managed_policy_arns` | `["arn:aws:iam::aws:policy/ReadOnlyAccess"]` for a read-only role; `["arn:aws:iam::aws:policy/AdministratorAccess"]` for deploy (TBD: tighten) |
 | `state_bucket_arn`    | The bootstrap state bucket                                                                                                                     |
 | `state_key_prefix`    | e.g. `envs/test/` (trailing slash required, validated)                                                                                         |

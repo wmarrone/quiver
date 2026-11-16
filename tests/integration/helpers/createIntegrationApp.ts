@@ -25,7 +25,7 @@ import {
   type KeyLike,
 } from 'jose'
 import type { DataSource } from 'typeorm'
-import { createApp } from '../../../apps/api/src/app'
+import { createApp, type CreateAppOptions } from '../../../apps/api/src/app'
 import { CognitoAccessTokenVerifier } from '../../../apps/api/src/services/cognito/CognitoAccessTokenVerifier'
 import {
   buildCognitoIssuerIdToken,
@@ -122,7 +122,10 @@ function wireDefaultCognitoMocks(): void {
  */
 export async function createIntegrationApp(
   dataSource: DataSource,
-  options?: { omitAssistantSecret?: boolean },
+  options?: {
+    omitAssistantSecret?: boolean
+    documentStorage?: CreateAppOptions['documentStorage']
+  },
 ): Promise<IntegrationAppResult> {
   applyIntegrationAuthEnv()
   secretsMock.reset()
@@ -189,6 +192,7 @@ export async function createIntegrationApp(
       accessVerifier,
       assistantIdVerifier,
     },
+    documentStorage: options?.documentStorage,
   })
 
   return { app, secretsMock, cognitoMock, jwks, idTokenSigningKey, idTokenVerifier }

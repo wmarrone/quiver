@@ -1,0 +1,31 @@
+# path<TAB>owner ("-" means no code owner)
+# Run against .github/CODEOWNERS by ingest-guard.test.sh (shell matcher) and by
+# packages/definitions/src/__tests__/codeowners.test.ts (TypeScript matcher). The last
+# matching line wins, and a line with no owner clears the owner. The bare "*" line is the
+# catch-all, so a path no other line names is owned by @mark-arrowaud.
+infra/envs/prod/README.md	@mark-arrowaud
+infra/ops/sanitize/expert-determination.yaml	@mark-arrowaud
+docs/dev/engineering-standards.md	@mark-arrowaud
+apps/api/scripts/checkAssistantCoverage.ts	@mark-arrowaud
+apps/api/scripts/assistantCoverageFiles.ts	@mark-arrowaud
+packages/eslint-config/index.js	@mark-arrowaud
+eslint.config.mjs	@mark-arrowaud
+turbo.json	@mark-arrowaud
+pnpm-workspace.yaml	@mark-arrowaud
+packages/definitions/package.json	@mark-arrowaud
+.gitleaks.toml	@mark-arrowaud
+apps/api/src/migrations/001_init.sql	@mark-arrowaud
+apps/api/src/middleware/auth.ts	@mark-arrowaud
+package.json	@mark-arrowaud
+pnpm-lock.yaml	@mark-arrowaud
+apps/api/vitest.config.ts	@mark-arrowaud
+apps/api/vitest.integration.config.ts	@mark-arrowaud
+apps/api/src/app.ts	@mark-arrowaud
+.github/workflows/ci-pr.yml	-
+.github/scripts/ingest-guard.sh	-
+.github/ingest-guard/allowlist.yml	-
+.cursor/plans/x.md	-
+.vscode/settings.json	-
+.claude/skills/x.md	-
+planning/context/system-architecture.md	-
+tasks/sample-task.md	-

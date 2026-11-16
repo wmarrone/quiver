@@ -33,7 +33,7 @@ describe('queryVcpPlannerRepurchaseRateActuals', () => {
       window,
     })
 
-    expect(result).toEqual({ repurchaseRateActual: null })
+    expect(result).toEqual({ repurchaseRateActual: null, repurchasedCount: 0 })
     expect(dataSource.query).not.toHaveBeenCalled()
   })
 
@@ -53,7 +53,7 @@ describe('queryVcpPlannerRepurchaseRateActuals', () => {
       window,
     })
 
-    expect(result).toEqual({ repurchaseRateActual: 25 })
+    expect(result).toEqual({ repurchaseRateActual: 25, repurchasedCount: 2 })
     expect(dataSource.query).toHaveBeenCalledTimes(2)
     const metric = dataSource.query.mock.calls.find((call) =>
       String(call[0]).includes('window_repurchase_opps'),

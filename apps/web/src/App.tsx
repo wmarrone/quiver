@@ -22,6 +22,7 @@ import AdminOrgCohortCacheRoute from '@/routes/admin/orgs/[slug]/cohort-cache'
 import AdminOrgReportingHoursRoute from '@/routes/admin/orgs/[slug]/reporting-hours'
 import AdminOrgAppointmentTypesRoute from '@/routes/admin/orgs/[slug]/appointment-types'
 import AdminOrgFeeMappingsRoute from '@/routes/admin/orgs/[slug]/fee-mappings'
+import AdminOrgAdjustmentTypeMappingsRoute from '@/routes/admin/orgs/[slug]/adjustment-type-mappings'
 import AdminOrgLocationsRoute from '@/routes/admin/orgs/[slug]/locations'
 import AdminOrgOperatingUnitsRoute from '@/routes/admin/orgs/[slug]/operating-units'
 import AdminOrgOperatingUnitDetailRoute from '@/routes/admin/orgs/[slug]/operating-units/[unitSlug]'
@@ -60,6 +61,7 @@ import AdminSunoInboundRoute from '@/routes/admin/suno-inbound/index'
 import AdminBackgroundWorkRoute from '@/routes/admin/background-work/index'
 import AdminOrgNetworkRoute from '@/routes/admin/org-network/index'
 import AdminQuestionnairesListRoute from '@/routes/admin/questionnaires/index'
+import AdminConsentDocumentsRoute from '@/routes/admin/consent-documents/index'
 import AdminQuestionnaireDetailRoute from '@/routes/admin/questionnaires/[slug]/[version]'
 import AdminQuestionnaireResponsesRoute from '@/routes/admin/questionnaires/[slug]/responses'
 import AdminQuestionnaireResponseDetailRoute from '@/routes/admin/questionnaires/[slug]/responses/[responseId]'
@@ -73,6 +75,7 @@ import AssistantSettingsRoute from '@/routes/settings/assistant'
 import OrgLocationsRoute from '@/routes/locations/index'
 import AppointmentTypesRoute from '@/routes/appointment-types/index'
 import FeeMappingsRoute from '@/routes/fee-mappings/index'
+import AdjustmentTypeMappingsRoute from '@/routes/adjustment-type-mappings/index'
 import ReportingHoursRoute from '@/routes/reporting-hours/index'
 import OrgUsersRoute from '@/routes/users/index'
 import OrgUserDetailRoute from '@/routes/users/[userSlug]'
@@ -84,6 +87,7 @@ import VcpCalculatorRoute from '@/routes/vcp/index'
 import VcpPlannerRoute from '@/routes/vcp/planner'
 import VcpPlansRoute from '@/routes/vcp/plans'
 import DefinitionsRoute from '@/routes/definitions'
+import KpiHistoryRoute from '@/routes/kpi-history'
 import VcpPlanDetailRoute from '@/routes/vcp/plan-detail'
 import BullseyeRoute from '@/routes/bullseye/index'
 import BullseyeSimulatorRoute from '@/routes/bullseye/simulator'
@@ -143,6 +147,7 @@ export default function App() {
                 </Route>
                 <Route element={<RequireAnyFeatureLayout features={DEFINITIONS_FEATURE_KEYS} />}>
                   <Route path="/definitions" element={<DefinitionsRoute />} />
+                  <Route path="/kpi-history" element={<KpiHistoryRoute />} />
                 </Route>
                 <Route
                   element={<RequireAnyFeatureLayout features={['vcp.calculator', 'vcp.planner']} />}
@@ -219,6 +224,10 @@ export default function App() {
                 >
                   <Route path="/appointment-types" element={<AppointmentTypesRoute />} />
                   <Route path="/fee-mappings" element={<FeeMappingsRoute />} />
+                  <Route
+                    path="/adjustment-type-mappings"
+                    element={<AdjustmentTypeMappingsRoute />}
+                  />
                 </Route>
                 <Route element={<RequireFeatureLayout feature="operational.facilities.manage" />}>
                   <Route
@@ -403,6 +412,10 @@ export default function App() {
                     >
                       <Route path="appointment-types" element={<AdminOrgAppointmentTypesRoute />} />
                       <Route path="fee-mappings" element={<AdminOrgFeeMappingsRoute />} />
+                      <Route
+                        path="adjustment-type-mappings"
+                        element={<AdminOrgAdjustmentTypeMappingsRoute />}
+                      />
                     </Route>
                     <Route element={<RequirePhiAccess />}>
                       <Route element={<RequireFeatureLayout feature="cdr.clinical-review.read" />}>
@@ -445,6 +458,11 @@ export default function App() {
                         <Route path="bullseye" element={<BullseyeRoute />} />
                       </Route>
                     </Route>
+                    <Route
+                      element={<RequireAnyFeatureLayout features={DEFINITIONS_FEATURE_KEYS} />}
+                    >
+                      <Route path="kpi-history" element={<KpiHistoryRoute />} />
+                    </Route>
                     <Route element={<RequireFeatureLayout feature="vcp.planner" />}>
                       <Route path="vcp/planner" element={<VcpPlannerRoute />} />
                     </Route>
@@ -469,6 +487,7 @@ export default function App() {
                   <Route path="background-work" element={<AdminBackgroundWorkRoute />} />
                   <Route path="org-network" element={<AdminOrgNetworkRoute />} />
                   <Route path="questionnaires" element={<AdminQuestionnairesListRoute />} />
+                  <Route path="consent-documents" element={<AdminConsentDocumentsRoute />} />
                   <Route element={<RequirePhiAccess />}>
                     <Route
                       path="questionnaires/:slug/responses/:responseId"

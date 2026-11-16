@@ -14,6 +14,12 @@ import {
   WorkflowAssignmentItem,
   WorkflowResponse,
   WorkflowAccessGrant,
+  ConsentDocument,
+  ConsentApproval,
+  ConsentDocumentVersion,
+  ConsentServed,
+  ConsentDecision,
+  ConsentWithdrawal,
   CdrAppointmentType,
   CdrEhrUser,
   CdrManagedCarePlan,
@@ -23,6 +29,8 @@ import {
   CdrInvoice,
   CdrLineItem,
   CdrFeeMapping,
+  CdrAdjustmentTypeMapping,
+  CdrConcessionMappingRevision,
   CdrPayment,
   CdrAdjustment,
   CdrPatient,
@@ -56,6 +64,8 @@ import {
   ExternalCredentialRotation,
   AssistantOauthGrant,
   AssistantOauthTransaction,
+  AssistantDeactivateToken,
+  AssistantWriteIdempotency,
   Equipment,
   EquipmentLocation,
   OpsLicense,
@@ -91,6 +101,8 @@ import {
   MarketingSupportList,
   MarketingSupportListDelivery,
   MarketingSupportListDownloadGrant,
+  MarketingSupportListGuestDownload,
+  MarketingSupportListGuestDownloadRun,
   MarketingGuestOtpAttempt,
   MarketingSupportListMembership,
   MarketingSupportListRun,
@@ -139,6 +151,7 @@ import { RptOrgMonthlyCohortMember } from '../entities/RptOrgMonthlyCohortMember
 import { RptOrgCohortRecomputeLock } from '../entities/RptOrgCohortRecomputeLock'
 import { RptProviderLocationAssignment } from '../entities/RptProviderLocationAssignment'
 import { RptOrgPlannerMetricSnapshot } from '../entities/RptOrgPlannerMetricSnapshot'
+import { RptOrgLocationMonthlyKpiSnapshot } from '../entities/RptOrgLocationMonthlyKpiSnapshot'
 import { VcpPlan1745645100057 } from '../migrations/1745645100057-VcpPlan'
 import { LocationsManagePortfolioDefaults1745645100058 } from '../migrations/1745645100058-LocationsManagePortfolioDefaults'
 import { RevertLocationsManagePortfolioDefaults1745645100059 } from '../migrations/1745645100059-RevertLocationsManagePortfolioDefaults'
@@ -204,6 +217,20 @@ import { CohortDefinitionVersion1745645100118 } from '../migrations/174564510011
 import { CohortRecomputeReceipt1745645100119 } from '../migrations/1745645100119-CohortRecomputeReceipt'
 import { ScheduledWorkActingAs1745645100120 } from '../migrations/1745645100120-ScheduledWorkActingAs'
 import { CdrLineItemDeliveryDates1745645100121 } from '../migrations/1745645100121-CdrLineItemDeliveryDates'
+import { QuestionnaireDotPathFormat1745645100122 } from '../migrations/1745645100122-QuestionnaireDotPathFormat'
+import { RptOrgLocationMonthlyKpiSnapshot1745645100123 } from '../migrations/1745645100123-RptOrgLocationMonthlyKpiSnapshot'
+import { VcpPlanHydrationVersion1745645100124 } from '../migrations/1745645100124-VcpPlanHydrationVersion'
+import { VcpPlanFrozenMonthActiveAddr1745645100125 } from '../migrations/1745645100125-VcpPlanFrozenMonthActiveAddr'
+import { CdrAdjustmentTypeMapping1745645100126 } from '../migrations/1745645100126-CdrAdjustmentTypeMapping'
+import { MarketingMembershipFirstAddedRun1745645100127 } from '../migrations/1745645100127-MarketingMembershipFirstAddedRun'
+import { MarketingMembershipFirstAddedRunBackfill1745645100128 } from '../migrations/1745645100128-MarketingMembershipFirstAddedRunBackfill'
+import { MarketingGuestDownloadHistory1745645100129 } from '../migrations/1745645100129-MarketingGuestDownloadHistory'
+import { AssistantGrantScopeLevel1745645100130 } from '../migrations/1745645100130-AssistantGrantScopeLevel'
+import { AssistantWriteIdempotency1745645100131 } from '../migrations/1745645100131-AssistantWriteIdempotency'
+import { AssistantDeactivateToken1745645100132 } from '../migrations/1745645100132-AssistantDeactivateToken'
+import { SoftDeleteEdgesOfDeactivatedOrgs1745645100133 } from '../migrations/1745645100133-SoftDeleteEdgesOfDeactivatedOrgs'
+import { ConsentDocuments1745645100134 } from '../migrations/1745645100134-ConsentDocuments'
+import { DocumentUploadPin1745645100135 } from '../migrations/1745645100135-DocumentUploadPin'
 import { CdrVisitOrgScheduledActive1745645100025 } from '../migrations/1745645100025-CdrVisitOrgScheduledActive'
 import { RptProviderHours1745645100026 } from '../migrations/1745645100026-RptProviderHours'
 import { LocationOpenedOn1745645100027 } from '../migrations/1745645100027-LocationOpenedOn'
@@ -275,6 +302,12 @@ export const AppDataSource = new DataSource({
     WorkflowAssignmentItem,
     WorkflowResponse,
     WorkflowAccessGrant,
+    ConsentDocument,
+    ConsentApproval,
+    ConsentDocumentVersion,
+    ConsentServed,
+    ConsentDecision,
+    ConsentWithdrawal,
     User,
     UserLocation,
     UserOperatingUnitGrant,
@@ -302,6 +335,8 @@ export const AppDataSource = new DataSource({
     VendorContractPractice,
     AssistantOauthGrant,
     AssistantOauthTransaction,
+    AssistantDeactivateToken,
+    AssistantWriteIdempotency,
     AuditLog,
     ExpressSession,
     CdrIngestionRun,
@@ -321,6 +356,8 @@ export const AppDataSource = new DataSource({
     CdrPatientPolicy,
     CdrVisit,
     CdrFeeMapping,
+    CdrAdjustmentTypeMapping,
+    CdrConcessionMappingRevision,
     OrgEhrConnection,
     NoahEsConnection,
     NoahEsAuthorizationRequest,
@@ -344,6 +381,7 @@ export const AppDataSource = new DataSource({
     RptOrgCohortRecomputeLock,
     RptProviderLocationAssignment,
     RptOrgPlannerMetricSnapshot,
+    RptOrgLocationMonthlyKpiSnapshot,
     VcpPlan,
     VcpPlanFrozenMonth,
     VcpPlanGroup,
@@ -354,6 +392,8 @@ export const AppDataSource = new DataSource({
     MarketingSupportList,
     MarketingSupportListDelivery,
     MarketingSupportListDownloadGrant,
+    MarketingSupportListGuestDownload,
+    MarketingSupportListGuestDownloadRun,
     MarketingGuestOtpAttempt,
     MarketingSupportListMembership,
     MarketingSupportListRun,
@@ -493,6 +533,20 @@ export const AppDataSource = new DataSource({
     CohortRecomputeReceipt1745645100119,
     ScheduledWorkActingAs1745645100120,
     CdrLineItemDeliveryDates1745645100121,
+    QuestionnaireDotPathFormat1745645100122,
+    RptOrgLocationMonthlyKpiSnapshot1745645100123,
+    VcpPlanHydrationVersion1745645100124,
+    VcpPlanFrozenMonthActiveAddr1745645100125,
+    CdrAdjustmentTypeMapping1745645100126,
+    MarketingMembershipFirstAddedRun1745645100127,
+    MarketingMembershipFirstAddedRunBackfill1745645100128,
+    MarketingGuestDownloadHistory1745645100129,
+    AssistantGrantScopeLevel1745645100130,
+    AssistantWriteIdempotency1745645100131,
+    AssistantDeactivateToken1745645100132,
+    SoftDeleteEdgesOfDeactivatedOrgs1745645100133,
+    ConsentDocuments1745645100134,
+    DocumentUploadPin1745645100135,
   ],
   subscribers: [],
   migrationsTableName: 'typeorm_migrations',

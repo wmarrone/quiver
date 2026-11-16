@@ -15,6 +15,9 @@ import type { Principal } from '../../types/principal'
 import { testPrincipal } from '../testPrincipal'
 import { ORG_TYPE_BY_KEY, RELATIONSHIP_CONTEXT_BY_KEY, roleKeysForUser } from '@quiver/types'
 import { SUPPORT_SERVICE_CLINICAL_REQUIRES_BA_MESSAGE } from '../../services/featureAccess/supportServiceClinicalBa'
+import { CrossOrgAccessResolver } from '../../services/authz/CrossOrgAccessResolver'
+import { resolveOpsScope } from '../../services/operational/resolveOpsScope'
+import { runOrgDeactivation } from '../../services/orgRelationships/deactivateIncidentEdges'
 
 const run = process.env.QUIVER_INTEGRATION_DB === '1'
 const describeOrSkip = run ? describe : describe.skip
@@ -292,6 +295,180 @@ describeOrSkip(
       expect(again.status).toBe(201)
     })
 
+    it('DELETE holding, support_service, and stakeholder soft-deletes and recreate returns 201', async () => {
+      const p = platformPrincipal(platformUserId, platformOrgId, platformOrgSlug)
+      const app = makeTestApp(() => p)
+      const cases = [
+        { context: holdingContext, sourceType: networkType, targetType: networkType },
+        { context: supportServiceContext, sourceType: supportType, targetType: audType },
+        { context: stakeholderContext, sourceType: investorType, targetType: networkType },
+      ]
+      for (const row of cases) {
+        const source = await makeOrg(`Src ${generateSlug()}`, row.sourceType)
+        const target = await makeOrg(`Tgt ${generateSlug()}`, row.targetType)
+        const created = await request(app).post('/api/org-relationships').send({
+          sourceOrgId: source.id,
+          targetOrgId: target.id,
+          context: row.context,
+        })
+        expect(created.status).toBe(201)
+        const relId = created.body.id as number
+        const del = await request(app).delete(
+          `/api/org-relationships/${created.body.slug as string}`,
+        )
+        expect(del.status).toBe(204)
+        const stored = await AppDataSource.getRepository(OrgRelationship).findOne({
+          where: { id: relId },
+        })
+        expect(stored).not.toBeNull()
+        expect(stored?.deactivatedAt).not.toBeNull()
+        const delAudit = await AppDataSource.getRepository(AuditLog).findOne({
+          where: { action: 'RELATIONSHIP_DELETED', resourceId: relId },
+        })
+        expect(delAudit).not.toBeNull()
+        const again = await request(app).post('/api/org-relationships').send({
+          sourceOrgId: source.id,
+          targetOrgId: target.id,
+          context: row.context,
+        })
+        expect(again.status).toBe(201)
+        expect(again.body.id).not.toBe(relId)
+      }
+    })
+
+    it('POST against a deactivated org returns 400', async () => {
+      const p = platformPrincipal(platformUserId, platformOrgId, platformOrgSlug)
+      const app = makeTestApp(() => p)
+      const live = await makeOrg(`Live ${generateSlug()}`, networkType)
+      const dead = await makeOrg(`Dead ${generateSlug()}`, audType)
+      await request(app).delete(`/api/orgs/${dead.slug}`).expect(204)
+      const r = await request(app).post('/api/org-relationships').send({
+        sourceOrgId: live.id,
+        targetOrgId: dead.id,
+        context: portfolioContext,
+      })
+      expect(r.status).toBe(400)
+      expect(r.body.detail).toBe(
+        'sourceOrgId and targetOrgId must refer to existing organizations.',
+      )
+    })
+
+    it('deactivation rolls back the org and its edges when the transaction fails', async () => {
+      const network = await makeOrg(`RbN ${generateSlug()}`, networkType)
+      const practice = await makeOrg(`RbP ${generateSlug()}`, audType)
+      const rel = new OrgRelationship()
+      rel.sourceOrgId = network.id
+      rel.targetOrgId = practice.id
+      rel.context = portfolioContext
+      rel.isHipaaBa = false
+      rel.deactivatedAt = null
+      await AppDataSource.getRepository(OrgRelationship).save(rel)
+      const loaded = await AppDataSource.getRepository(Org).findOneByOrFail({ id: practice.id })
+      await expect(
+        AppDataSource.transaction(async (manager) => {
+          await runOrgDeactivation(manager, loaded)
+          throw new Error('rollback')
+        }),
+      ).rejects.toThrow('rollback')
+      const orgAfter = await AppDataSource.getRepository(Org).findOneByOrFail({ id: practice.id })
+      const edgeAfter = await AppDataSource.getRepository(OrgRelationship).findOneByOrFail({
+        id: rel.id,
+      })
+      expect(orgAfter.deactivatedAt).toBeNull()
+      expect(edgeAfter.deactivatedAt).toBeNull()
+    })
+
+    it('reactivating an org leaves edges off and grants no IWMS or cross-org access until recreate', async () => {
+      const p = platformPrincipal(platformUserId, platformOrgId, platformOrgSlug)
+      const app = makeTestApp(() => p)
+      const network = await makeOrg(`ReN ${generateSlug()}`, networkType)
+      const practice = await makeOrg(`ReP ${generateSlug()}`, audType)
+      const created = await request(app).post('/api/org-relationships').send({
+        sourceOrgId: network.id,
+        targetOrgId: practice.id,
+        context: portfolioContext,
+      })
+      expect(created.status).toBe(201)
+      const retired = new OrgRelationship()
+      retired.sourceOrgId = network.id
+      retired.targetOrgId = practice.id
+      retired.context = 1
+      retired.isHipaaBa = false
+      retired.deactivatedAt = null
+      await AppDataSource.getRepository(OrgRelationship).save(retired)
+      const outgoing = new OrgRelationship()
+      outgoing.sourceOrgId = practice.id
+      outgoing.targetOrgId = network.id
+      outgoing.context = holdingContext
+      outgoing.isHipaaBa = false
+      outgoing.deactivatedAt = null
+      await AppDataSource.getRepository(OrgRelationship).save(outgoing)
+
+      await request(app).delete(`/api/orgs/${practice.slug}`).expect(204)
+      const stored = await AppDataSource.getRepository(OrgRelationship).findOneByOrFail({
+        id: created.body.id as number,
+      })
+      const retiredStored = await AppDataSource.getRepository(OrgRelationship).findOneByOrFail({
+        id: retired.id,
+      })
+      expect(stored.deactivatedAt).not.toBeNull()
+      expect(retiredStored.deactivatedAt).not.toBeNull()
+      const outgoingStored = await AppDataSource.getRepository(OrgRelationship).findOneByOrFail({
+        id: outgoing.id,
+      })
+      expect(outgoingStored.deactivatedAt).not.toBeNull()
+      const audit = await AppDataSource.getRepository(AuditLog).findOne({
+        where: { action: 'ORG_DEACTIVATED', resourceId: practice.id },
+        order: { id: 'DESC' },
+      })
+      const details = audit?.details as {
+        edgesDeactivated?: Record<string, number>
+        clinicalSupportServicesWithoutBa?: number
+      }
+      expect(details.edgesDeactivated).toEqual({
+        '0': 1,
+        '1': 1,
+        '2': 0,
+        '6': 0,
+        '7': 1,
+      })
+      expect(details.clinicalSupportServicesWithoutBa).toBe(0)
+      expect(JSON.stringify(details)).not.toContain(retired.slug)
+      expect(JSON.stringify(details)).not.toContain(outgoing.slug)
+
+      const revived = await request(app)
+        .patch(`/api/orgs/${practice.slug}`)
+        .send({ deactivatedAt: null })
+      expect(revived.status).toBe(200)
+      const stillOff = await AppDataSource.getRepository(OrgRelationship).findOneByOrFail({
+        id: stored.id,
+      })
+      expect(stillOff.deactivatedAt).not.toBeNull()
+      const scope = await resolveOpsScope(AppDataSource, network.id)
+      expect(scope?.scopeOrgIds).not.toContain(practice.id)
+      const grants = await new CrossOrgAccessResolver(AppDataSource).resolveAccess(
+        network.id,
+        practice.id,
+        { isAdmin: true, isPlatformAdmin: false },
+      )
+      expect(grants).toEqual([])
+
+      const again = await request(app).post('/api/org-relationships').send({
+        sourceOrgId: network.id,
+        targetOrgId: practice.id,
+        context: portfolioContext,
+      })
+      expect(again.status).toBe(201)
+      const restored = await resolveOpsScope(AppDataSource, network.id)
+      expect(restored?.scopeOrgIds).toContain(practice.id)
+      const restoredGrants = await new CrossOrgAccessResolver(AppDataSource).resolveAccess(
+        network.id,
+        practice.id,
+        { isAdmin: true, isPlatformAdmin: false },
+      )
+      expect(restoredGrants.length).toBeGreaterThan(0)
+    })
+
     it('POST portfolio second network on same practice returns 409; transfer after first portfolio removed', async () => {
       const p = platformPrincipal(platformUserId, platformOrgId, platformOrgSlug)
       const app = makeTestApp(() => p)
@@ -331,7 +508,12 @@ describeOrSkip(
       const networkType = ORG_TYPE_BY_KEY.get('network')!.code
       const r = await request(app)
         .post('/api/orgs')
-        .send({ name: `PG ${generateSlug()}`, type: networkType, isPracticeGroup: true, isHipaaCe: false })
+        .send({
+          name: `PG ${generateSlug()}`,
+          type: networkType,
+          isPracticeGroup: true,
+          isHipaaCe: false,
+        })
       expect(r.status).toBe(201)
       expect(r.body.isPracticeGroup).toBe(true)
       expect(r.body.isHipaaCe).toBe(true)
@@ -455,7 +637,10 @@ describeOrSkip(
       const p = platformPrincipal(platformUserId, platformOrgId, platformOrgSlug)
       const app = makeTestApp(() => p)
       const parent = await makeOrg(`Net ${generateSlug()}`, networkType)
-      await AppDataSource.getRepository(Org).update({ id: parent.id }, { deactivatedAt: new Date() })
+      await AppDataSource.getRepository(Org).update(
+        { id: parent.id },
+        { deactivatedAt: new Date() },
+      )
       const r = await request(app)
         .post('/api/orgs/from-scenario')
         .send({
@@ -486,11 +671,13 @@ describeOrSkip(
       const app = makeTestApp(() => p)
       const supportType = ORG_TYPE_BY_KEY.get('support_service')!.code
       const name = `RCM ${generateSlug()}`
-      const r = await request(app).post('/api/orgs/from-scenario').send({
-        scenarioId: 'advanced',
-        org: { name, type: supportType },
-        accessFamilies: { clinical: true, financial: false, operational: true },
-      })
+      const r = await request(app)
+        .post('/api/orgs/from-scenario')
+        .send({
+          scenarioId: 'advanced',
+          org: { name, type: supportType },
+          accessFamilies: { clinical: true, financial: false, operational: true },
+        })
       expect(r.status).toBe(400)
       expect(await AppDataSource.getRepository(Org).findOne({ where: { name } })).toBeNull()
     })
@@ -567,11 +754,13 @@ describeOrSkip(
     it('POST /api/orgs/from-scenario rejects investor clinical families', async () => {
       const p = platformPrincipal(platformUserId, platformOrgId, platformOrgSlug)
       const app = makeTestApp(() => p)
-      const r = await request(app).post('/api/orgs/from-scenario').send({
-        scenarioId: 'investor',
-        org: { name: `Fund ${generateSlug()}`, type: investorType },
-        accessFamilies: { clinical: true, financial: true, operational: false },
-      })
+      const r = await request(app)
+        .post('/api/orgs/from-scenario')
+        .send({
+          scenarioId: 'investor',
+          org: { name: `Fund ${generateSlug()}`, type: investorType },
+          accessFamilies: { clinical: true, financial: true, operational: false },
+        })
       expect(r.status).toBe(400)
     })
 
@@ -584,7 +773,12 @@ describeOrSkip(
         .send({
           scenarioId: 'network_region',
           org: { name, type: networkType },
-          related: [{ role: 'owned_practice', create: { name: `NotPractice ${generateSlug()}`, type: networkType } }],
+          related: [
+            {
+              role: 'owned_practice',
+              create: { name: `NotPractice ${generateSlug()}`, type: networkType },
+            },
+          ],
         })
       expect(r.status).toBe(400)
       const leftover = await AppDataSource.getRepository(Org).findOne({ where: { name } })
@@ -658,9 +852,11 @@ describeOrSkip(
         isHipaaBa: true,
       })
       expect(created.status).toBe(201)
-      const r = await request(app).patch(`/api/org-relationships/${created.body.slug as string}`).send({
-        isHipaaBa: false,
-      })
+      const r = await request(app)
+        .patch(`/api/org-relationships/${created.body.slug as string}`)
+        .send({
+          isHipaaBa: false,
+        })
       expect(r.status).toBe(400)
       expect(r.body.detail).toBe(SUPPORT_SERVICE_CLINICAL_REQUIRES_BA_MESSAGE)
       const persisted = await AppDataSource.getRepository(OrgRelationship).findOne({
@@ -689,6 +885,85 @@ describeOrSkip(
         where: { slug: created.body.slug as string },
       })
       expect(persisted).not.toBeNull()
+    })
+
+    it('deactivating the only client of a clinical support service leaves the BA edge off', async () => {
+      const p = platformPrincipal(platformUserId, platformOrgId, platformOrgSlug)
+      const app = makeTestApp(() => p)
+      const ss = await makeOrg(`RCM ${generateSlug()}`, supportType)
+      const clinic = await makeOrg(`Clinic ${generateSlug()}`, audType)
+      const other = await makeOrg(`Other ${generateSlug()}`, audType)
+      await enableClinicalOverride(ss.id)
+      const created = await request(app).post('/api/org-relationships').send({
+        sourceOrgId: ss.id,
+        targetOrgId: clinic.id,
+        context: supportServiceContext,
+        isHipaaBa: true,
+      })
+      expect(created.status).toBe(201)
+
+      await request(app).delete(`/api/orgs/${clinic.slug}`).expect(204)
+      const edge = await AppDataSource.getRepository(OrgRelationship).findOneByOrFail({
+        id: created.body.id as number,
+      })
+      expect(edge.deactivatedAt).not.toBeNull()
+      expect(edge.isHipaaBa).toBe(true)
+      const audit = await AppDataSource.getRepository(AuditLog).findOne({
+        where: { action: 'ORG_DEACTIVATED', resourceId: clinic.id },
+        order: { id: 'DESC' },
+      })
+      const details = audit?.details as { clinicalSupportServicesWithoutBa?: number }
+      expect(details.clinicalSupportServicesWithoutBa).toBe(1)
+      expect(JSON.stringify(details)).not.toContain(ss.slug)
+      const scope = await resolveOpsScope(AppDataSource, ss.id)
+      expect(scope?.scopeOrgIds ?? []).not.toContain(clinic.id)
+      const grants = await new CrossOrgAccessResolver(AppDataSource).resolveAccess(
+        ss.id,
+        clinic.id,
+        { isAdmin: true, isPlatformAdmin: false },
+      )
+      expect(grants).toEqual([])
+
+      const keepClinical = await request(app)
+        .put(`/api/orgs/${ss.slug}/feature-access/overrides`)
+        .send({
+          featureOverrides: [
+            {
+              roleKey: 'org_admin',
+              featureKey: 'cdr.clinical-review.read',
+              enabled: true,
+            },
+          ],
+        })
+      expect(keepClinical.status).toBe(400)
+      expect(keepClinical.body.detail).toBe(SUPPORT_SERVICE_CLINICAL_REQUIRES_BA_MESSAGE)
+
+      const nonBa = await request(app).post('/api/org-relationships').send({
+        sourceOrgId: ss.id,
+        targetOrgId: other.id,
+        context: supportServiceContext,
+        isHipaaBa: false,
+      })
+      expect(nonBa.status).toBe(400)
+      expect(nonBa.body.detail).toBe(SUPPORT_SERVICE_CLINICAL_REQUIRES_BA_MESSAGE)
+
+      const turnOff = await request(app)
+        .put(`/api/orgs/${ss.slug}/feature-access/overrides`)
+        .send({ featureOverrides: [] })
+      expect(turnOff.status).toBe(204)
+      const featureAudit = await AppDataSource.getRepository(AuditLog).findOne({
+        where: { action: 'FEATURE_OVERRIDE_UPDATED', resourceId: ss.id },
+        order: { id: 'DESC' },
+      })
+      expect(featureAudit).not.toBeNull()
+
+      const ba = await request(app).post('/api/org-relationships').send({
+        sourceOrgId: ss.id,
+        targetOrgId: other.id,
+        context: supportServiceContext,
+        isHipaaBa: true,
+      })
+      expect(ba.status).toBe(201)
     })
   },
 )

@@ -10,14 +10,10 @@ import {
 } from '@quiver/types'
 import type { DataSource } from 'typeorm'
 import type { Principal } from '../../types/principal'
-import { resolveOpsScope } from '../operational/resolveOpsScope'
+import { readableOpsScope } from '../operational/readableOpsScope'
 import { FeatureAccessResolver } from './FeatureAccessResolver'
 
-function decision(
-  granted: boolean,
-  visible: boolean,
-  reason?: FeatureDenyReason,
-): FeatureDecision {
+function decision(granted: boolean, visible: boolean, reason?: FeatureDenyReason): FeatureDecision {
   return reason != null ? { granted, visible, reason } : { granted, visible }
 }
 
@@ -32,7 +28,7 @@ export async function resolveEffectiveFeatures(
   principal: Principal,
 ): Promise<FeatureAccessResponse> {
   const resolver = new FeatureAccessResolver(dataSource, principal)
-  const opsScope = await resolveOpsScope(dataSource, principal.orgId)
+  const opsScope = await readableOpsScope(dataSource, principal)
   const operationalScopeOrgCount = opsScope?.operationalScopeOrgCount ?? 0
   const scopeKind = principal.nonclinicalScope.kind
   const homeIsPractice = isPracticeOrgTypeCode(principal.orgType)
@@ -49,10 +45,7 @@ export async function resolveEffectiveFeatures(
       continue
     }
 
-    if (
-      (PHI_FEATURE_KEYS as readonly string[]).includes(key) &&
-      principal.canAccessPhi !== true
-    ) {
+    if ((PHI_FEATURE_KEYS as readonly string[]).includes(key) && principal.canAccessPhi !== true) {
       decisions[key] = decision(false, false, 'phi-restricted')
       continue
     }
@@ -68,7 +61,11 @@ export async function resolveEffectiveFeatures(
 
     let visible = true
     let reason: FeatureDenyReason | undefined
-    if (scopeKind === 'none' && key !== 'vcp.calculator' && productFamilyForFeature(key) === 'business') {
+    if (
+      scopeKind === 'none' &&
+      key !== 'vcp.calculator' &&
+      productFamilyForFeature(key) === 'business'
+    ) {
       visible = false
       reason = 'scope-none'
     } else if (

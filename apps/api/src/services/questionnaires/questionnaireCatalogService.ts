@@ -20,6 +20,11 @@ import {
   verificationRequiredForPolicy,
 } from '../guest/workflowGrantService'
 import { resolveOwnerOrgId } from '../workflows/workflowAssignmentService'
+import {
+  assertCatalogConsentPublishable,
+  consentQuestions,
+} from '../consent/consentDocumentService.js'
+import { assertConsentSeen, responseHasConsentEvidence } from '../consent/consentResponseService.js'
 
 export function toCatalogEntry(def: WorkflowDefinition) {
   return {
@@ -118,6 +123,7 @@ export async function publishQuestionnaire(
   }
   if (def == null) throw new Error('Questionnaire not found')
   if (def.status !== 'draft') throw new Error('Only draft versions can be published')
+  await assertCatalogConsentPublishable(dataSource, def.schema)
   def.status = 'published'
   return dataSource.getRepository(WorkflowDefinition).save(def)
 }
@@ -188,13 +194,14 @@ export async function deleteTestResponse(
   dataSource: DataSource,
   id: number,
   opts: { ownerOrgId: number },
-): Promise<boolean> {
+): Promise<'deleted' | 'missing' | 'kept'> {
   const response = await getQuestionnaireResponseById(dataSource, id, {
     ownerOrgId: opts.ownerOrgId,
   })
-  if (response == null || !response.isTest) return false
+  if (response == null || !response.isTest) return 'missing'
+  if (await responseHasConsentEvidence(dataSource, response.id)) return 'kept'
   await dataSource.getRepository(WorkflowResponse).remove(response)
-  return true
+  return 'deleted'
 }
 
 export type SubmitTestResponseResult = {
@@ -221,10 +228,20 @@ export async function submitTestResponse(
   slug: string,
   version: number,
   answers: QuestionnaireAnswers,
+  consentSeen?: Record<string, { version: number; contentHash: string }>,
 ): Promise<SubmitTestResponseResult> {
   const def = await getQuestionnaireBySlugVersion(dataSource, slug, version)
   if (def == null) throw new Error('Questionnaire not found')
   assertDefinitionTestable(def)
+  if (consentQuestions(def.schema).length > 0) {
+    await assertConsentSeen(dataSource, {
+      orgId: resolveOwnerOrgId(principal),
+      schema: def.schema,
+      responseId: 0,
+      seen: consentSeen ?? {},
+      requireServedRow: false,
+    })
+  }
 
   const validation = validateResponseForSubmit(def.schema, answers)
   if (!validation.ok) {
