@@ -1103,9 +1103,23 @@ describeDb('integration: IWMS write parity, denials, profile, and unit audit', (
     )
     const createdRows = results.filter((result) => result.structuredContent?.created === true)
     const conflicts = results.filter((result) => result.structuredContent?.status === 409)
+    const updates = results.filter(
+      (result) =>
+        result.isError !== true &&
+        result.structuredContent?.created !== true &&
+        result.structuredContent?.status == null &&
+        result.structuredContent?.body != null,
+    )
     const seen = JSON.stringify(results.map((result) => result.structuredContent))
     expect(createdRows, seen).toHaveLength(1)
-    expect(conflicts, seen).toHaveLength(1)
+    // Both calls insert only when each reads no row before either commit. The unique
+    // org_id key then returns 409. If the winner commits first, the loser updates that row.
+    expect(conflicts.length + updates.length, seen).toBe(1)
+    if (updates.length === 1) {
+      expect(updates[0]?.structuredContent?.body?.slug, seen).toBe(
+        createdRows[0]?.structuredContent?.body?.slug,
+      )
+    }
     expect(
       await AppDataSource.getRepository(OrgOperationalProfile).count({
         where: { orgId: fresh.id },
