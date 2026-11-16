@@ -1,3 +1,7 @@
+import { SIGNATURE_RELATIONSHIPS } from '@quiver/types'
+
+const RELATIONSHIPS = new Set<string>(SIGNATURE_RELATIONSHIPS)
+
 /** True when a signature became complete, or its name or proxy changed after that. */
 export function signatureAttestPayloadChanged(
   questions: readonly { id: string; type: string }[],
@@ -24,5 +28,9 @@ function signatureCommit(answer: unknown): string | null {
   if (value.accepted !== true || typeof value.typedName !== 'string') return null
   const name = value.typedName.normalize('NFC').trim()
   if (name.length === 0) return null
+  if (value.proxy != null && typeof value.proxy === 'object') {
+    const relationship = (value.proxy as { relationship?: unknown }).relationship
+    if (typeof relationship !== 'string' || !RELATIONSHIPS.has(relationship)) return null
+  }
   return JSON.stringify({ name, proxy: value.proxy ?? null })
 }

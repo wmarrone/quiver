@@ -253,6 +253,33 @@ async function signableConsents(
   return { signed, excluded }
 }
 
+function sameNameAsPatient(
+  answers: Record<string, unknown>,
+  namePath: string,
+  attest: SignatureAttest,
+): boolean {
+  if (attest.proxy == null) return false
+  const prefill = answers[namePath]
+  return (
+    typeof prefill === 'string' &&
+    nfcName(prefill).length > 0 &&
+    nfcName(prefill) === nfcName(attest.typedName)
+  )
+}
+
+async function signerAge(
+  dataSource: RepoSource,
+  orgId: number,
+  patientId: number | null,
+  reference: string,
+): Promise<'minor' | 'adult' | 'unknown'> {
+  const dob = await patientDob(dataSource, orgId, patientId)
+  if (dob == null) return 'unknown'
+  const under = isUnder18(dob.slice(0, 10), reference)
+  if (under == null) return 'unknown'
+  return under ? 'minor' : 'adult'
+}
+
 async function patientDob(
   dataSource: RepoSource,
   orgId: number,
@@ -397,8 +424,8 @@ export async function insertSignatureAttestations(
   input: AttestContext,
 ): Promise<string[]> {
   const reference = signatureAgeReferenceDate(input.now)
-  const dob = await patientDob(manager, input.orgId, input.patientId)
-  const minor = dob != null && isUnder18(dob.slice(0, 10), reference)
+  const age = await signerAge(manager, input.orgId, input.patientId, reference)
+  const minor = age === 'minor'
   const storedAnswers = nfcValue(input.answers) as Record<string, unknown>
   const slugs: string[] = []
   const snapshot = verificationSnapshot({
@@ -419,7 +446,7 @@ export async function insertSignatureAttestations(
     if (minor && !proxySatisfiesMinor(attest.proxy)) {
       throw new SignatureRuleError(422, 'validation', 'This question is required')
     }
-    const { signed, excluded } = await signableConsents(manager, {
+    const { signed } = await signableConsents(manager, {
       orgId: input.orgId,
       question,
       responseId: input.responseId,
@@ -427,13 +454,9 @@ export async function insertSignatureAttestations(
       proxy: attest.proxy,
       requireServed: true,
     })
-    await recordSignatureReviews(manager, {
-      responseId: input.responseId,
-      questionId: question.id,
-      attest,
-      excluded,
-      now: input.now,
-    })
+    if (sameNameAsPatient(storedAnswers, question.namePath, attest)) {
+      throw new SignatureRuleError(422, 'validation', "Type the signer's own name")
+    }
     if (signed.length === 0) continue
     const prefill = storedAnswers[question.namePath]
     const nameEdited = typeof prefill === 'string' && nfcName(prefill) !== nfcName(attest.typedName)
@@ -452,6 +475,12 @@ export async function insertSignatureAttestations(
       ageReferenceDate: reference,
       kiosk: input.kiosk,
     })
+    const existingCount = await manager.getRepository(QuestionnaireAttestation).count({
+      where: { workflowResponseId: input.responseId, kind: 'signature' },
+    })
+    if (existingCount >= 50) {
+      throw new SignatureRuleError(429, 'conflict', 'Too many signatures')
+    }
     const existing = await manager.getRepository(QuestionnaireAttestation).find({
       where: { workflowResponseId: input.responseId, questionId: question.id, kind: 'signature' },
     })
@@ -499,17 +528,6 @@ export async function insertSignatureAttestations(
     )
     slugs.push(row.slug)
   }
-  if (dob == null) {
-    for (const question of signatureQuestions(input.schema)) {
-      await ensureReview(manager, {
-        responseId: input.responseId,
-        questionId: question.id,
-        documentKey: null,
-        reason: 'age_unknown',
-        now: input.now,
-      })
-    }
-  }
   return slugs
 }
 
@@ -518,10 +536,24 @@ export async function assertSignaturesMatchSubmit(
   input: AttestContext,
 ): Promise<void> {
   const reference = signatureAgeReferenceDate(input.now)
-  const dob = await patientDob(manager, input.orgId, input.patientId)
+  const age = await signerAge(manager, input.orgId, input.patientId, reference)
   const storedAnswers = nfcValue(input.answers) as Record<string, unknown>
   for (const question of signatureQuestions(input.schema)) {
     const attest = input.proxyByQuestion[question.id] ?? null
+    const complete =
+      attest != null && attest.accepted === true && nfcName(attest.typedName).length > 0
+    if (!complete) {
+      if (question.required) {
+        throw new SignatureRuleError(422, 'validation', 'This question is required')
+      }
+      continue
+    }
+    if (age === 'minor' && !proxySatisfiesMinor(attest.proxy)) {
+      throw new SignatureRuleError(422, 'validation', 'This question is required')
+    }
+    if (sameNameAsPatient(storedAnswers, question.namePath, attest)) {
+      throw new SignatureRuleError(422, 'validation', "Type the signer's own name")
+    }
     const { signed, excluded } = await signableConsents(manager, {
       orgId: input.orgId,
       question,
@@ -538,19 +570,6 @@ export async function assertSignaturesMatchSubmit(
       now: input.now,
     })
     if (signed.length === 0) continue
-    if (attest == null || attest.accepted !== true || nfcName(attest.typedName).length === 0) {
-      if (question.required) {
-        throw new SignatureRuleError(422, 'validation', 'This question is required')
-      }
-      continue
-    }
-    if (
-      dob != null &&
-      isUnder18(dob.slice(0, 10), reference) &&
-      !proxySatisfiesMinor(attest.proxy)
-    ) {
-      throw new SignatureRuleError(422, 'validation', 'This question is required')
-    }
     const hash = answersHash({
       answers: storedAnswers,
       questionnaireVersionId: input.definitionVersion,
@@ -570,6 +589,17 @@ export async function assertSignaturesMatchSubmit(
       latest.proxyAuthorityDescription !== (attest.proxy?.authorityDescription ?? null)
     ) {
       throw new SignatureRuleError(409, 'resign-required', 're-sign required')
+    }
+  }
+  if (age === 'unknown') {
+    for (const question of signatureQuestions(input.schema)) {
+      await ensureReview(manager, {
+        responseId: input.responseId,
+        questionId: question.id,
+        documentKey: null,
+        reason: 'age_unknown',
+        now: input.now,
+      })
     }
   }
 }

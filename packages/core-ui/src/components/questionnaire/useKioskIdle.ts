@@ -30,7 +30,16 @@ export function useKioskIdle(
       return
     }
     noteInput()
-    return clear
+    const onUser = () => noteInput()
+    window.addEventListener('pointerdown', onUser, true)
+    window.addEventListener('keydown', onUser)
+    window.addEventListener('scroll', onUser, true)
+    return () => {
+      clear()
+      window.removeEventListener('pointerdown', onUser, true)
+      window.removeEventListener('keydown', onUser)
+      window.removeEventListener('scroll', onUser, true)
+    }
   }, [active, clear, noteInput])
 
   return { noteInput }

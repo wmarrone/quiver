@@ -28,6 +28,24 @@ export function createGuestClaimRateLimitByIp(dataSource: DataSource): RequestHa
   })
 }
 
+const guestAttestLimited = (_req: Request, res: Response): void => {
+  if (!res.headersSent) {
+    sendProblem(res, 429, PROBLEM_TYPES.rateLimited, 'Too many signatures', 'Try again shortly.')
+  }
+}
+
+export function createGuestAttestRateLimitByIp(dataSource: DataSource): RequestHandler {
+  return rateLimit({
+    windowMs: 60_000,
+    max: 30,
+    standardHeaders: true,
+    legacyHeaders: false,
+    store: new TypeOrmRateLimitStore(dataSource),
+    keyGenerator: (req) => `guest-attest:ip:${ipKeyGenerator(req.ip ?? '0.0.0.0')}`,
+    handler: guestAttestLimited,
+  })
+}
+
 export function createGuestVerifyRateLimitByIp(dataSource: DataSource): RequestHandler {
   return rateLimit({
     windowMs: 60_000,

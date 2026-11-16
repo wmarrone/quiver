@@ -7,16 +7,16 @@ todos:
     status: completed
   - id: item
     content: Signature item module, registry, statement v1, RFC 8785 canonicalizer, catalog publish for signature-type document keys, and the isPhi refusal
-    status: pending
+    status: completed
   - id: evidence
     content: Attestation and review tables, two hashes, X.15 triggers reusing quiver_consent_purge, locked attest, submit check, ack rows, proxy and minor rules
-    status: pending
+    status: completed
   - id: staff-kiosk
     content: Staff verify-on-read and review resolution, runner attest sequence, five-minute kiosk end that revokes the grant
-    status: pending
+    status: completed
   - id: map-docs-tests
     content: Proposed sanitize classifications with no determination row, operator docs and updocs, and the round 1 tests
-    status: pending
+    status: completed
 isProject: false
 ---
 
@@ -24,7 +24,7 @@ isProject: false
 
 The branch is `galen/qvr-52-questionnaire-signature-field-type-typed-name`, cut from `galen/qvr-51-questionnaire-consent-item-type-versioned` at `ebfc4e72`. Pull request 119 targets that branch until QVR-51 merges, then retargets to master. This file and the implementation share that one pull request.
 
-The card is Reviewing Build Plan. This fold-in does not change that status.
+The implementation is on this branch. Pull request 119 targets master. Q1, Q2, and the sanitize map sign-off are still Mark's.
 
 The brief is the S5 section of the Linear document "Questionnaire enhancements for intake: requirements", plus X.1–X.15. Mark locked signature Option A, one appointment per intake, and no writeback. Counsel sign-off on the wording, including ESIGN §7001(c), is a launch gate (BH-IQ-21), not a build gate. Round 1 (Blackhat BH52P-1 through BH52P-8, Bob M1, M1a, M2, M3, L1, L2, L3) is folded below. Mark ruled the verification snapshot on Nov 13, 2026 at 12:56 PM CT. Round 2 is the final plan round: Blackhat and Bob both returned OK with fold-ins on `089fed54`. F1, F2, F3, and N1 are folded below. Two rulings are still Mark's. They are named at the end. The rest of this plan is the build.
 

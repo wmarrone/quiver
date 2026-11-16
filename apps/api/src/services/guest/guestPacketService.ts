@@ -118,7 +118,7 @@ export async function ensureGuestItemResponse(
   return response
 }
 
-function storedGuestAnswers(
+export function storedGuestAnswers(
   schemaRaw: unknown,
   answers: Record<string, unknown>,
 ): QuestionnaireAnswers {
@@ -256,7 +256,18 @@ export async function submitGuestItem(
       if (locked == null || locked.status !== 'in_progress') {
         return { ok: false as const, reason: 'already_submitted' as const }
       }
-      await assertSignaturesMatchSubmit(manager, signature)
+      const validation = validateResponseForSubmit(
+        signature.schema,
+        answers ?? (signature.answers as Record<string, unknown>),
+      )
+      if (!validation.ok) {
+        return {
+          ok: false as const,
+          reason: 'validation_failed' as const,
+          errors: validation.errors,
+        }
+      }
+      await assertSignaturesMatchSubmit(manager, { ...signature, answers: validation.answers })
     }
     const submitted = await submitItem(manager, itemId, principal, answers)
     if (submitted.ok && consent != null) {

@@ -2,8 +2,8 @@ import type { NextFunction, Request, Response } from 'express'
 import type { DataSource } from 'typeorm'
 import { PROBLEM_TYPES, sendProblem } from '../middleware/problemJson'
 import { WorkflowAccessGrant } from '../entities/WorkflowAccessGrant'
-import { guestPrincipalFromSession } from '../services/guest/guestSession'
-import { nextKioskExpiresAt } from '../services/guest/workflowGrantService'
+import { clearGuestSession, guestPrincipalFromSession } from '../services/guest/guestSession'
+import { expireGrant, nextKioskExpiresAt } from '../services/guest/workflowGrantService'
 
 export function createGuestPrincipalMiddleware(dataSource: DataSource) {
   return async (req: Request, res: Response, next: NextFunction): Promise<void> => {
@@ -29,8 +29,8 @@ export function createGuestPrincipalMiddleware(dataSource: DataSource) {
     }
     const now = new Date()
     if (grant.grantType === 'kiosk' && grant.revokedAt == null && grant.expiresAt <= now) {
-      grant.revokedAt = now
-      await grantRepo.save(grant)
+      await expireGrant(dataSource, grant.id)
+      clearGuestSession(req.session)
       sendProblem(res, 401, PROBLEM_TYPES.authRequired, 'Guest session required')
       return
     }

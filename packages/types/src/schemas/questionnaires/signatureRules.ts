@@ -24,11 +24,24 @@ export function observedDate(isoDate: string, year: number): string {
   return `${year}-${month}-${day}`
 }
 
-/** True when the 18th birthday, observed, is after the reference date. */
-export function isUnder18(dateOfBirth: string, referenceDate: string): boolean {
-  const birthYear = Number(dateOfBirth.slice(0, 4))
-  if (!Number.isInteger(birthYear)) return false
-  const eighteenth = observedDate(dateOfBirth, birthYear + 18)
+const ISO_DATE = /^(\d{4})-(\d{2})-(\d{2})$/
+
+/** True when the 18th birthday, observed, is after the reference date. Null when the date is not a real calendar day. */
+export function isUnder18(dateOfBirth: string, referenceDate: string): boolean | null {
+  const match = ISO_DATE.exec(dateOfBirth)
+  if (match == null) return null
+  const year = Number(match[1])
+  const month = Number(match[2])
+  const day = Number(match[3])
+  const probe = new Date(Date.UTC(year, month - 1, day))
+  if (
+    probe.getUTCFullYear() !== year ||
+    probe.getUTCMonth() !== month - 1 ||
+    probe.getUTCDate() !== day
+  ) {
+    return null
+  }
+  const eighteenth = observedDate(dateOfBirth, year + 18)
   return eighteenth > referenceDate
 }
 

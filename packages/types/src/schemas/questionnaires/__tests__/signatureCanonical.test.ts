@@ -76,6 +76,9 @@ describe('canonicalizeJson', () => {
 
   it('sorts keys after NFC and rejects a lone surrogate', () => {
     expect(canonicalizeJson({ 'e\u0301': 1, f: 2 })).toBe('{"f":2,"é":1}')
+    expect(() => canonicalizeJson(new Date('2026-01-01'))).toThrow(CanonicalJsonError)
+    expect(() => canonicalizeJson(new Map())).toThrow(CanonicalJsonError)
+    expect(() => canonicalizeJson({ '\u00e9': 1, 'e\u0301': 2 })).toThrow(CanonicalJsonError)
     expect(() => canonicalizeJson('\uD800')).toThrow(CanonicalJsonError)
     expect(() => canonicalizeJson('\uDC00')).toThrow(CanonicalJsonError)
   })
@@ -236,7 +239,8 @@ describe('signature schema', () => {
       ],
     })
     expect(parsed.success).toBe(true)
-    expect(isUnder18('not-a-date', '2026-03-13')).toBe(false)
+    expect(isUnder18('not-a-date', '2026-03-13')).toBeNull()
+    expect(isUnder18('', '2026-03-13')).toBeNull()
     expect(
       signatureSchemaIssues([
         {

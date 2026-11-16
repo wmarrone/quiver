@@ -65,4 +65,29 @@ describe('signature control', () => {
       proxy: null,
     })
   })
+
+  it('does not record a relationship or the patient name when proxy mode is turned on', () => {
+    const onChange = vi.fn()
+    render(
+      <SignatureControl
+        question={question}
+        id="sign"
+        value={undefined}
+        onChange={onChange}
+        answers={{ legal_name: 'Ada Lovelace' }}
+      />,
+    )
+    fireEvent.click(screen.getByRole('checkbox', { name: /signing for someone else/i }))
+    expect(onChange).toHaveBeenCalledWith({
+      typedName: '',
+      accepted: false,
+      proxy: { relationship: '', authority: null, authorityDescription: '' },
+    })
+    fireEvent.click(screen.getByRole('checkbox', { name: /signing the documents listed here/i }))
+    expect(onChange).toHaveBeenLastCalledWith({
+      typedName: '',
+      accepted: true,
+      proxy: { relationship: '', authority: null, authorityDescription: '' },
+    })
+  })
 })

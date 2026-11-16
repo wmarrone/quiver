@@ -78,10 +78,18 @@ function serialize(value: unknown): string {
     return `[${value.map((entry) => serialize(entry)).join(',')}]`
   }
   if (typeof value === 'object') {
+    if (Object.getPrototypeOf(value) !== Object.prototype) {
+      throw new CanonicalJsonError('value cannot be canonicalized')
+    }
     const record = value as Record<string, unknown>
-    const keys = Object.keys(record)
-      .filter((key) => record[key] !== undefined)
-      .sort((left, right) => compareUtf16(left.normalize('NFC'), right.normalize('NFC')))
+    const keys = Object.keys(record).filter((key) => record[key] !== undefined)
+    const seen = new Set<string>()
+    for (const key of keys) {
+      const normalized = key.normalize('NFC')
+      if (seen.has(normalized)) throw new CanonicalJsonError('duplicate key')
+      seen.add(normalized)
+    }
+    keys.sort((left, right) => compareUtf16(left.normalize('NFC'), right.normalize('NFC')))
     return `{${keys.map((key) => `${canonicalJsonString(key)}:${serialize(record[key])}`).join(',')}}`
   }
   throw new CanonicalJsonError('value cannot be canonicalized')

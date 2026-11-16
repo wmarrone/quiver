@@ -24,6 +24,7 @@ export const MINOR_PROXY_RELATIONSHIPS = ['parent_guardian', 'court_appointed_gu
 export const AUTHORITY_REQUIRED_CONSENT_TYPES = ['roi_hipaa', 'financial_agreement'] as const
 
 const MARKUP = /[<>]|```|^\s*#/m
+const HIDDEN_TEXT = /[\p{Cc}\p{Cf}\u202A-\u202E\u2066-\u2069]/u
 
 export const ATTESTATION_STATEMENT_VERSION = '1'
 
@@ -40,7 +41,7 @@ export type SignatureQuestion = z.infer<typeof definitionSchema>
 
 const proxySchema = z
   .object({
-    relationship: z.enum(SIGNATURE_RELATIONSHIPS),
+    relationship: z.enum(SIGNATURE_RELATIONSHIPS).nullable(),
     authority: z.enum(SIGNATURE_AUTHORITIES).nullable(),
     authorityDescription: z.string().max(4000),
   })
@@ -56,13 +57,32 @@ export const signatureAttestSchema = z
 
 export type SignatureAttest = z.infer<typeof signatureAttestSchema>
 
+function plainSignerText(raw: string, normalized: string, max: number): boolean {
+  if (HIDDEN_TEXT.test(raw) || MARKUP.test(raw)) return false
+  return normalized.length <= max
+}
+
 export function answerSchema(_def: SignatureQuestion): z.ZodTypeAny {
   return signatureAttestSchema.superRefine((value, ctx) => {
-    if (MARKUP.test(value.typedName) || MARKUP.test(value.proxy?.authorityDescription ?? '')) {
+    const name = value.typedName.normalize('NFC').trim()
+    const description = (value.proxy?.authorityDescription ?? '').normalize('NFC').trim()
+    if (
+      !plainSignerText(value.typedName, name, 200) ||
+      !plainSignerText(value.proxy?.authorityDescription ?? '', description, 4000)
+    ) {
       ctx.addIssue({ code: 'custom', message: 'Signature text must be plain text' })
     }
-    if (value.proxy?.authority != null && value.proxy.authorityDescription.trim().length === 0) {
+    if (name.length > 0 && !/\p{L}/u.test(name)) {
+      ctx.addIssue({ code: 'custom', message: 'Signature text must be plain text' })
+    }
+    if (value.proxy != null && value.proxy.relationship == null) {
+      ctx.addIssue({ code: 'custom', message: 'Select a relationship' })
+    }
+    if (value.proxy?.authority != null && description.length === 0) {
       ctx.addIssue({ code: 'custom', message: 'Describe the legal authority' })
+    }
+    if (description.length > 0 && !/\p{L}/u.test(description)) {
+      ctx.addIssue({ code: 'custom', message: 'Signature text must be plain text' })
     }
   })
 }

@@ -88,7 +88,12 @@ export function SignatureControl({
     accepted?: boolean
     proxy?: SignatureValue['proxy']
   }) {
-    const proxy = patch.proxy !== undefined ? patch.proxy : (current.proxy ?? null)
+    const proxy =
+      patch.proxy !== undefined
+        ? patch.proxy
+        : proxyOn
+          ? (current.proxy ?? { relationship: '', authority: null, authorityDescription: '' })
+          : null
     onChange({
       typedName: patch.typedName ?? shownName,
       accepted: patch.accepted ?? current.accepted === true,
@@ -120,9 +125,7 @@ export function SignatureControl({
             setProxyOn(on)
             emit({
               typedName: on ? '' : prefill,
-              proxy: on
-                ? { relationship: 'parent_guardian', authority: null, authorityDescription: '' }
-                : null,
+              proxy: on ? { relationship: '', authority: null, authorityDescription: '' } : null,
             })
           }}
         />
@@ -133,7 +136,7 @@ export function SignatureControl({
           <div className="flex flex-col gap-2">
             <Label htmlFor={`${id}-relationship`}>Relationship</Label>
             <Select
-              value={current.proxy?.relationship ?? 'parent_guardian'}
+              value={current.proxy?.relationship || undefined}
               disabled={readOnly}
               onValueChange={(relationship) =>
                 emit({
@@ -146,8 +149,10 @@ export function SignatureControl({
               }
             >
               <SelectTrigger id={`${id}-relationship`} className="w-full">
-                <SelectValue>
-                  {relationshipLabel(current.proxy?.relationship ?? 'parent_guardian')}
+                <SelectValue placeholder="Select relationship">
+                  {current.proxy?.relationship
+                    ? relationshipLabel(current.proxy.relationship)
+                    : undefined}
                 </SelectValue>
               </SelectTrigger>
               <SelectContent>
@@ -167,7 +172,7 @@ export function SignatureControl({
               onValueChange={(authority) =>
                 emit({
                   proxy: {
-                    relationship: current.proxy?.relationship ?? 'parent_guardian',
+                    relationship: current.proxy?.relationship ?? '',
                     authority: authority === NO_AUTHORITY ? null : authority,
                     authorityDescription: current.proxy?.authorityDescription ?? '',
                   },
@@ -198,7 +203,7 @@ export function SignatureControl({
               onChange={(event) =>
                 emit({
                   proxy: {
-                    relationship: current.proxy?.relationship ?? 'parent_guardian',
+                    relationship: current.proxy?.relationship ?? '',
                     authority: current.proxy?.authority ?? null,
                     authorityDescription: event.target.value,
                   },
@@ -224,8 +229,9 @@ export function SignatureControl({
           disabled={readOnly}
           onCheckedChange={(checked) =>
             emit({
-              typedName:
-                current.typedName != null && current.typedName.length > 0
+              typedName: proxyOn
+                ? (current.typedName ?? '')
+                : current.typedName != null && current.typedName.length > 0
                   ? current.typedName
                   : prefill,
               accepted: checked === true,
@@ -233,7 +239,7 @@ export function SignatureControl({
           }
         />
         <Label htmlFor={`${id}-accept`}>
-          {titles.length > 0 ? <span className="sr-only">{titles}. </span> : null}
+          {titles.length > 0 ? <span>{titles}. </span> : null}
           {ATTESTATION_STATEMENT}
         </Label>
       </div>

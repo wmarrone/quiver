@@ -5,6 +5,7 @@ import { WORKFLOW_AUDIT_ACTIONS } from '../audit/workflowAuditActions'
 import { PROBLEM_TYPES, sendProblem } from '../middleware/problemJson'
 import { withMinDuration } from '../middleware/withMinDuration'
 import {
+  createGuestAttestRateLimitByIp,
   createGuestClaimRateLimitByIp,
   createGuestMarketingReadRateLimitByIp,
   createGuestVerifyRateLimitByIp,
@@ -18,6 +19,7 @@ import {
   ensureGuestItemResponse,
   loadGuestItemDetail,
   saveItemDraft,
+  storedGuestAnswers,
   submitGuestItem,
 } from '../services/guest/guestPacketService'
 import { consentQuestions } from '../services/consent/consentDocumentService'
@@ -82,6 +84,7 @@ function signatureProblemType(error: SignatureRuleError): string {
   if (error.problem === 'consent-version-changed') return PROBLEM_TYPES.consentVersionChanged
   if (error.status === 403) return PROBLEM_TYPES.guestVerificationRequired
   if (error.status === 422) return PROBLEM_TYPES.validationFailed
+  if (error.status === 429) return PROBLEM_TYPES.rateLimited
   return PROBLEM_TYPES.conflict
 }
 
@@ -93,6 +96,7 @@ export function createGuestRouter(dataSource: DataSource): ReturnType<typeof Rou
   const requireGuest = createGuestPrincipalMiddleware(dataSource)
   const guestClaimRateLimitByIp = createGuestClaimRateLimitByIp(dataSource)
   const guestVerifyRateLimitByIp = createGuestVerifyRateLimitByIp(dataSource)
+  const guestAttestRateLimitByIp = createGuestAttestRateLimitByIp(dataSource)
   const guestMarketingReadRateLimitByIp = createGuestMarketingReadRateLimitByIp(dataSource)
 
   // withMinDuration adds a minimum response floor (not constant-time): valid and
@@ -482,7 +486,7 @@ export function createGuestRouter(dataSource: DataSource): ReturnType<typeof Rou
     res.status(200).json({ saved: true })
   }) as RequestHandler)
 
-  r.post('/items/:itemId/attest', requireGuest, (async (req, res) => {
+  r.post('/items/:itemId/attest', requireGuest, guestAttestRateLimitByIp, (async (req, res) => {
     const principal = requireGuestPrincipal(req)
     const itemId = parseInt(String(req.params.itemId), 10)
     if (Number.isNaN(itemId)) {
@@ -507,13 +511,12 @@ export function createGuestRouter(dataSource: DataSource): ReturnType<typeof Rou
       sendProblem(res, 404, PROBLEM_TYPES.notFound, 'Not found')
       return
     }
+    if (signatureQuestions(detail.definition.schema).length === 0) {
+      sendProblem(res, 404, PROBLEM_TYPES.notFound, 'Not found')
+      return
+    }
     const assignment = detail.item.workflowAssignment
-    if (
-      assignment == null ||
-      assignment.status === 'completed' ||
-      assignment.status === 'revoked' ||
-      assignment.expiresAt <= new Date()
-    ) {
+    if (assignment == null) {
       sendProblem(res, 409, PROBLEM_TYPES.conflict, 'This form is closed')
       return
     }
@@ -529,16 +532,23 @@ export function createGuestRouter(dataSource: DataSource): ReturnType<typeof Rou
         if (locked == null || locked.status !== 'in_progress') {
           throw new SignatureRuleError(409, 'conflict', 'This form is closed')
         }
-        const validated = validateResponseForSubmit(detail.definition.schema, rawAnswers)
-        if (!validated.ok) {
-          throw new SignatureRuleError(422, 'validation', 'This question is required')
+        const fresh = await manager.getRepository(WorkflowAssignment).findOne({
+          where: { id: assignment.id },
+        })
+        if (
+          fresh == null ||
+          fresh.status === 'completed' ||
+          fresh.status === 'revoked' ||
+          fresh.expiresAt <= new Date()
+        ) {
+          throw new SignatureRuleError(409, 'conflict', 'This form is closed')
         }
         return insertSignatureAttestations(manager, {
           orgId: principal.ownerOrgId,
           schema: detail.definition.schema,
           responseId: locked.id,
           definitionVersion: detail.item.definitionVersion,
-          answers: validated.answers,
+          answers: storedGuestAnswers(detail.definition.schema, rawAnswers),
           rawAnswers,
           seen: body.signatureSeen,
           proxyByQuestion: attestByQuestion(rawAnswers, detail.definition.schema),
@@ -615,6 +625,10 @@ export function createGuestRouter(dataSource: DataSource): ReturnType<typeof Rou
         return
       }
     }
+    const signatureFeature =
+      hasSignature ||
+      (hasConsent &&
+        (await isFeatureEnabledForOrg(dataSource, principal.ownerOrgId, 'intake.signature')))
     let verified: Awaited<ReturnType<typeof assertConsentSeen>> = []
     let evidenceResponseId: number | null = null
     if ((hasConsent || hasSignature) && opened != null) {
@@ -656,10 +670,7 @@ export function createGuestRouter(dataSource: DataSource): ReturnType<typeof Rou
             .filter((question) => answers?.[question.id] === 'agree')
             .map((question) => question.id)
     const signatureContext: AttestContext | null =
-      opened != null &&
-      assignment != null &&
-      evidenceResponseId != null &&
-      (hasConsent || hasSignature)
+      opened != null && assignment != null && evidenceResponseId != null && signatureFeature
         ? {
             orgId: principal.ownerOrgId,
             schema: opened.definition.schema,

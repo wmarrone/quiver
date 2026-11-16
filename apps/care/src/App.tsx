@@ -134,6 +134,7 @@ function CompletedPacket({ packet }: { packet: GuestPacketResponse }) {
 
 function PacketPage() {
   const { assignmentSlug = '' } = useParams()
+  const navigate = useNavigate()
   const [packet, setPacket] = useState<GuestPacketResponse | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [sessionEnded, setSessionEnded] = useState(false)
@@ -153,6 +154,15 @@ function PacketPage() {
   useEffect(() => {
     void loadPacket()
   }, [])
+
+  useKioskIdle(packet?.kiosk === true && !sessionEnded && !kioskSessionEnded(), () => {
+    markKioskSessionEnded()
+    setSessionEnded(true)
+    void guestApi.logout().catch(() => undefined)
+    navigate(`/g/${assignmentSlug}/ended`, { replace: true })
+  })
+
+  if (kioskSessionEnded()) return <KioskNeutralScreen />
 
   if (sessionEnded) {
     return (
@@ -357,6 +367,27 @@ function ItemPage() {
     setFormError('Unable to save your answers. Please try again.')
   }
 
+  async function reloadChangedDocuments() {
+    try {
+      const detail = await guestApi.getItem(id)
+      setConsent(detail.consent ?? {})
+      setSignaturePresentations(detail.signaturePresentations ?? {})
+      const signatureIds = (detail.definition.schema.questions ?? [])
+        .filter((question) => question.type === 'signature')
+        .map((question) => question.id)
+      setAnswers((current) =>
+        answersAfterDocumentChange(current, [
+          ...Object.keys(detail.consent ?? {}),
+          ...signatureIds,
+        ]),
+      )
+      setFormError(null)
+      setConsentNotice('This text changed. Read it again and make your choice.')
+    } catch {
+      setFormError('Unable to reload this form. Read it again before you sign.')
+    }
+  }
+
   const CustomRenderer = getCustomRenderer(slug)
   const Renderer = CustomRenderer ?? QuestionnaireRunner
   const readOnly = submitted && CustomRenderer == null
@@ -410,21 +441,10 @@ function ItemPage() {
                     err instanceof GuestApiError &&
                     err.type === '/problems/consent-version-changed'
                   ) {
-                    void guestApi.getItem(id).then((detail) => {
-                      setConsent(detail.consent ?? {})
-                      setSignaturePresentations(detail.signaturePresentations ?? {})
-                      const signatureIds = (detail.definition.schema.questions ?? [])
-                        .filter((question) => question.type === 'signature')
-                        .map((question) => question.id)
-                      setAnswers((current) =>
-                        answersAfterDocumentChange(current, [
-                          ...Object.keys(detail.consent ?? {}),
-                          ...signatureIds,
-                        ]),
-                      )
-                      setConsentNotice('This text changed. Read it again and make your choice.')
-                    })
+                    void reloadChangedDocuments()
+                    return
                   }
+                  applyGuestError(err)
                 })
             }, 400)
           }
@@ -472,9 +492,6 @@ function ItemPage() {
                     ]),
                   )
                   const seen = signatureSeen(signaturePresentations)
-                  if (Object.keys(seen).length > 0) {
-                    await guestApi.attest(id, { answers, signatureSeen: seen })
-                  }
                   const res = await guestApi.submitItem(id, {
                     answers,
                     consentSeen,
@@ -492,7 +509,7 @@ function ItemPage() {
                       copy = undefined
                     }
                   }
-                  if (kiosk) {
+                  if (kiosk && res.packetComplete) {
                     await endKiosk()
                     return
                   }
@@ -513,20 +530,7 @@ function ItemPage() {
                     err instanceof GuestApiError &&
                     err.type === '/problems/consent-version-changed'
                   ) {
-                    const detail = await guestApi.getItem(id)
-                    setConsent(detail.consent ?? {})
-                    setSignaturePresentations(detail.signaturePresentations ?? {})
-                    const signatureIds = (detail.definition.schema.questions ?? [])
-                      .filter((question) => question.type === 'signature')
-                      .map((question) => question.id)
-                    setAnswers((current) =>
-                      answersAfterDocumentChange(current, [
-                        ...Object.keys(detail.consent ?? {}),
-                        ...signatureIds,
-                      ]),
-                    )
-                    setFormError(null)
-                    setConsentNotice('This text changed. Read it again and make your choice.')
+                    await reloadChangedDocuments()
                     return
                   }
                   if (err instanceof GuestApiError && err.type === '/problems/resign-required') {

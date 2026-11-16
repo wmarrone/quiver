@@ -15,7 +15,7 @@ function deleteTrigger(table: string): string {
 async function rowCount(queryRunner: QueryRunner, table: string): Promise<number> {
   const rows: unknown = await queryRunner.query(`SELECT COUNT(*) AS n FROM \`${table}\``)
   if (!Array.isArray(rows) || rows[0] == null || typeof rows[0] !== 'object' || !('n' in rows[0])) {
-    return 0
+    throw new Error('Unable to count attestation rows')
   }
   return Number(rows[0].n)
 }
