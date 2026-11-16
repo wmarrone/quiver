@@ -1,51 +1,43 @@
 ---
 name: QVR-188 API integration parallel CI
-overview: Slice 0 measurements and the build plan for splitting the API integration CI job. One test added on Nov 15 is half the suite's runtime, and the job runs one file at a time because the runner has 2 vCPUs. Recommended order is to shrink that test first, then shard into 2 jobs with merged coverage.
+overview: Slice 0 measurements and the build plan for splitting the API integration CI job, aligned to the QVR-188 requirements as revised after review rounds R1 and R2 (Nov 16). One test added on Nov 15 is half the suite's runtime, and the job runs one file at a time because the runner has 2 vCPUs. Proposed default for Mark is option A with N = 2, after the slow test is shrunk.
 isProject: false
 ---
 
 # QVR-188: split API integration tests into parallel CI jobs
 
-Card: QVR-188. Checked against `master` `a00a852f` on 2026-11-16. Plan and measurement only. No workflow, CI, vitest config, or test file is changed by this plan. Mark has not approved workflow changes. Every time saving below is an **estimate** unless it is labelled as measured.
+Card: QVR-188. The source of truth is the card description as folded by LeBron on 2026-11-16 after review rounds R1 and R2 (Blackhat BH188R-1..8, Bob M1-M3, N1, N2). Code was checked against `master` `a00a852f`. This document is a plan plus Slice 0 measurement only. No workflow, CI, vitest config, or test file is changed by it, and Mark has not approved workflow changes. Every time saving is an **estimate** unless it is labelled as measured. Open questions (a)-(e) stay Mark's. This plan gives a data-backed default for each, and does not decide them.
 
 ## Summary
 
-The job grew from about 4 min to about 15 min in two steps, and nearly all of the second step is one test. `tests/integration/assistant/assistantMcpKpiHistory.test.ts` arrived with PR 114 (QVR-115 KPI history agent tool, merged Nov 15) and takes 280 to 351 s by itself, which is 48 to 57% of the suite's test time. The suite runs one file at a time because vitest's default worker count on the 2-vCPU private-repo runner is 1. It is not caused by a pool setting in our config.
+The job grew from about 4 min to about 15 min in two steps, and most of the second step is one test. `tests/integration/assistant/assistantMcpKpiHistory.test.ts` arrived with PR 114 (QVR-115 KPI history agent tool, merged Nov 15) and takes 280 to 351 s by itself, which is 48 to 57% of the suite's test time. The suite runs one file at a time because vitest's default worker count on the 2-vCPU private-repo runner is 1. No pool setting in our config causes it.
 
-Recommendation, in order:
+Proposed default for open question (a): shrink that test first (a QVR-115 follow-up, not this card), then **option A, `vitest --shard`, with N = 2**. Each shard gets its own MySQL and has file parallelism explicitly off. Shards collect coverage but do not enforce it. A merge job named `API integration tests` enforces the 90% assistant floor and the Noah ES per-file thresholds on the merged result. Option B cannot balance, because one category is 71% of the time. Option C is specified below in case Mark picks it, but it needs QVR-103 first and gains little on 2 vCPUs.
 
-1. **Shrink the deep-paging test first** (a test-only change, owned by whoever owns QVR-115). This is the biggest single saving (est. 4 to 5 min), and it adds no billed minutes.
-2. **Then option A (`vitest --shard`) with N = 2**, one MySQL service per shard, blob reports merged before the coverage floors run. N = 3 or more pays off only once `validate` gets faster (QVR-157).
-3. **Not B.** One category (assistant) is 71% of the time, so category jobs cannot balance. **Not C** on the current runner (see below).
-
-## Slice 0 findings
+## Slice 0: findings
 
 ### Why the files run one at a time
 
-Nothing in our config asks for serial execution. The serial behaviour comes from vitest's defaults on a small runner, plus a named lock that would serialize the assistant files even with more workers.
+- **No pool or parallelism settings.** [`apps/api/vitest.integration.config.ts`](apps/api/vitest.integration.config.ts) sets `globalSetup` (line 114), `setupFiles`, the include list (lines 116-147), `testTimeout` (line 148), `hookTimeout` (line 151) and coverage (lines 152-172). It has no `pool`, `poolOptions`, `maxWorkers`, `fileParallelism` or `sequence` key. The only `fileParallelism: false` in the repo is `infra/ops/sanitize/vitest.integration.config.ts` line 6, which is a different job.
+- **Vitest 3.2.4 defaults to `cpus - 1` workers.** The installed source uses `Math.max(numCpus - 1, 1)` in run mode (`apps/api/node_modules/vitest/dist/chunks/coverage.DL5VHqXY.js` lines 2609-2610). The default pool is `forks`, with each file in its own child process.
+- **The runner has 2 vCPUs (inferred).** The job uses `runs-on: ubuntu-latest` ([`.github/workflows/ci-pr.yml`](.github/workflows/ci-pr.yml) line 117). The repository is private, and GitHub's standard Linux runner for private repositories has 2 vCPUs, which gives **one worker**. The card's "the runner has 4 vCPUs" applies to public repositories. The job never prints `nproc`, so Slice 1 adds that step to confirm.
+- **The timing evidence matches one worker.** Vitest's summary phases are summed across files. On one worker they come out close to wall time, and they do in every sampled run: about 122 s against a 141 s wall on Nov 10 (run 42898100878), and about 762 s against 822 s on Nov 16 (run 43903634351).
+- **The serial behaviour is an accident of runner size, not a design decision.** All files share one schema (`DB_NAME` from [`.github/workflows/ci-pr.yml`](.github/workflows/ci-pr.yml) lines 134-140). Migrations run once in [`tests/integration/globalSetup.ts`](tests/integration/globalSetup.ts) lines 12-27. Each worker opens its own `AppDataSource` in [`tests/integration/setup.ts`](tests/integration/setup.ts) lines 14-32. If GitHub moved private repos to 4 vCPUs, three files would run in parallel against that one schema, with no config change on our side. Slice 1 makes "one file at a time per schema" explicit.
+- **A MySQL named lock serializes the assistant files regardless.** `holdAssistantSettings()` in [`tests/integration/helpers/assistantSettings.ts`](tests/integration/helpers/assistantSettings.ts) lines 36-53 takes `GET_LOCK('quiver_integration_assistant_settings', 900)` from `beforeAll` to `afterAll` (released at line 75). It is called by all 16 files in `tests/integration/assistant/` and by `tests/integration/bullseye/default-chart.test.ts`, which together make up 71% of test time today. MySQL named locks are server-wide, not per schema. That matters for option C.
+- **Per-file overhead is about 2.5 min.** Under v8 coverage, setup was 88 s and collect 54 s across 120 files (run 43903634351). 48 of those files are assistant/MCP unit tests that are only there for the coverage floor.
 
-- **No pool or parallelism settings.** [`apps/api/vitest.integration.config.ts`](apps/api/vitest.integration.config.ts) lines 111-178 set `globalSetup`, `setupFiles`, `include`, `testTimeout: 120_000` (line 148), `hookTimeout: 120_000` (line 151) and coverage (lines 152-172). There is no `pool`, `poolOptions`, `singleFork`, `maxWorkers`, `fileParallelism` or `sequence` key. A repo-wide search finds `fileParallelism: false` only in `infra/ops/sanitize/vitest.integration.config.ts` line 6, which is a different job. The script is `vitest run --config vitest.integration.config.ts --coverage` ([`apps/api/package.json`](apps/api/package.json) line 14).
-- **Vitest 3.2.4 defaults to `cpus - 1` workers.** The installed source computes `Math.max(numCpus - 1, 1)` in run mode (`apps/api/node_modules/vitest/dist/chunks/coverage.DL5VHqXY.js` lines 2609-2610). The default pool is `forks`, with each file isolated in its own child process.
-- **The runner has 2 vCPUs (inferred).** The job uses `runs-on: ubuntu-latest` ([`.github/workflows/ci-pr.yml`](.github/workflows/ci-pr.yml) line 117). `arrow-audiology/quiver` is a private repository (`gh repo view`), and GitHub's standard Linux runner for private repositories has 2 vCPUs (public repositories get 4). Two CPUs minus one gives **one worker**. The card's note that "the runner has 4 vCPUs" applies to public repositories only. The job does not print `nproc`, so this is inferred from GitHub's runner spec and from the timing evidence below. Confirming it needs a one-line workflow step, which belongs in Slice 1.
-- **The timing evidence matches one worker.** Vitest's summary phases (transform, setup, collect, tests, prepare) are summed across files. On a single worker their sum is close to wall time, and that is what every sampled run shows. Nov 10 (run 42898100878): phases sum to about 122 s against a 141 s wall time. Nov 16 (run 43903634351): phases sum to about 762 s against 822 s. With two or more busy workers, the sum would exceed wall time.
-- **A MySQL named lock serializes the assistant files anyway.** `holdAssistantSettings()` in [`tests/integration/helpers/assistantSettings.ts`](tests/integration/helpers/assistantSettings.ts) lines 36-53 takes `GET_LOCK('quiver_integration_assistant_settings', 900)` in `beforeAll` and releases it in `afterAll` (line 75), because assistant settings are global `platform_setting` rows in a shared database. The 16 files that call it (all of `tests/integration/assistant/` plus `tests/integration/bullseye/default-chart.test.ts`) can therefore never overlap, even with more workers. Today they make up **71% of test time**. MySQL named locks are **server-wide, not per database**, so giving each worker its own schema on one MySQL server (option C) would still serialize these files unless the lock name includes the database name.
-- **One shared database by design.** Migrations run once in the main process ([`tests/integration/globalSetup.ts`](tests/integration/globalSetup.ts) lines 12-27, with the comment that parallel `runMigrations()` collide). Each worker opens its own `AppDataSource` ([`tests/integration/setup.ts`](tests/integration/setup.ts) lines 14-32) against the single `DB_NAME` from the job env ([`.github/workflows/ci-pr.yml`](.github/workflows/ci-pr.yml) lines 134-140, MySQL service lines 119-131). [`apps/api/src/db/data-source.ts`](apps/api/src/db/data-source.ts) lines 276-286 set no pool size. That is TypeORM's default for mysql2.
-- **Per-file overhead is about 2.5 min.** Under v8 coverage, every file pays setup and collect time. In run 43903634351 that was setup 88 s plus collect 54 s across 120 files. 48 of those files are assistant/MCP unit tests pulled in only for the 90% floor (`ASSISTANT_COVERAGE=1`). They add about 15 s of test time but over 50 s of per-file overhead (estimate). Sharding divides this overhead. Raising the worker count would too.
+### Timings (measured)
 
-### Timings (measured, Actions jobs API and job logs)
-
-I pulled every `ci-pr` run since Nov 1 that included the integration job (306 runs). I then parsed the default vitest reporter in 9 job logs for per-file durations. Per-file data comes from log parsing. No JSON or JUnit artifact exists yet.
-
-Green API integration job wall time by window:
+I pulled every `ci-pr` run since Nov 1 that included the integration job (306 runs) from the Actions jobs API. I then parsed per-file durations from the default vitest reporter in 9 job logs. Only file names, test counts, durations and run IDs were kept.
 
 | Window | Green runs | Integration p50 / p90 | `validate` (green) p50 / p90 |
 | -- | -- | -- | -- |
 | Nov 1-10 | 121 | 4.0 / 5.7 min | 14.1 / 15.3 min |
-| Nov 11 (PRs 70, 98, 110 merged) | 33 | 5.2 / 5.8 min | 15.0 / 15.8 min |
-| Nov 12-14 (after PR 87) | 26 | 8.0 / 9.1 min | 13.4 / 16.5 min |
+| Nov 11 | 33 | 5.2 / 5.8 min | 15.0 / 15.8 min |
+| Nov 12-14 | 26 | 8.0 / 9.1 min | 13.4 / 16.5 min |
 | Nov 15-16, branches containing PR 114 | 9 | 15.3 min p50 | 11.0 min p50 |
 
-Last green runs with PR 114 in their history. "Test step" is the `Combined unit and MySQL coverage` step. Setup before it (MySQL container, checkout, install, `turbo build`) adds 1.1 to 1.6 min.
+Latest green runs. "Test step" is the `Combined unit and MySQL coverage` step. The job adds 1.1 to 1.6 min of setup before it.
 
 | Run | Date (UTC) | Job | Test step | Vitest wall | `validate` |
 | -- | -- | -- | -- | -- | -- |
@@ -57,9 +49,9 @@ Last green runs with PR 114 in their history. "Test step" is the `Combined unit 
 | 43903634351 | Nov 16 16:05 | 15.3 min | 13.7 min | 822 s | 17.1 min |
 | 43915503165 | Nov 16 17:10 | 13.7 min | 12.3 min | 736 s | 10.8 min |
 
-Reference runs from before the growth: run 42898100878 (Nov 10, 3.5 min job, 49 files, 415 tests, 141 s vitest wall) and run 43048447880 (Nov 11, 4.1 min job, 48 files, 407 tests, 180 s).
+Every parsed run reports `Tests N passed (N)`, so the **skipped plus todo baseline is 0** for the current include set. Slice 2 enforces that baseline.
 
-Per-category weight, from parsed per-file durations (summed file time, which is roughly wall time on one worker):
+### Per-category weights (measured, summed file time)
 
 | Category | Nov 10 (42898100878) | Nov 13 (43504610417) | Nov 16 (43903634351) |
 | -- | -- | -- | -- |
@@ -72,163 +64,240 @@ Per-category weight, from parsed per-file durations (summed file time, which is 
 | Noah ES | 5 files, 2 s | 5 files, 3 s | 5 files, 7 s (1%) |
 | **Total** | 49 files, 62 s | 111 files, 241 s | 120 files, 607 s |
 
-Heaviest files on Nov 16 (run 43903634351): `assistantMcpKpiHistory.test.ts` 312.5 s (8 tests), `assistantIwmsWriteMcp.test.ts` 24.1 s, `assistantIwmsDeactivate.test.ts` 22.9 s, `actingOrg.test.ts` 21.9 s, `financial/practiceRollupScope.test.ts` 19.4 s, `kpiHistoryClosedPractice.integration.test.ts` 12.1 s, `assistantIwmsParityDenials.test.ts` 12.0 s, `questionnaires/composite.api.integration.test.ts` 11.0 s. No other file passes 10 s.
+Heaviest files on Nov 16: `assistantMcpKpiHistory.test.ts` 312.5 s (8 tests), `assistantIwmsWriteMcp.test.ts` 24.1 s, `assistantIwmsDeactivate.test.ts` 22.9 s, `actingOrg.test.ts` 21.9 s, `financial/practiceRollupScope.test.ts` 19.4 s, `kpiHistoryClosedPractice.integration.test.ts` 12.1 s, `assistantIwmsParityDenials.test.ts` 12.0 s, `questionnaires/composite.api.integration.test.ts` 11.0 s. Every other file is under 10 s.
 
 ### What changed between Nov 11 and Nov 16
 
-Two step changes, both confirmed by branch-level timings, plus a smaller one on Nov 11.
+1. **Nov 11, about +1 min.** PR 70 (QVR-111 KPI history table, merge `c4aae776`) added 10 analytics files and the 831-line `tests/integration/helpers/rollupWorld.ts` world builder. It also raised `hookTimeout` to 120 s. PRs 98 (`a21a139c`) and 110 (`b4cc77d4`) added one file each.
+2. **Nov 12, to about 8 min.** PR 87 (agent-operable Quiver rollup, merge `bb7884c8`) added 11 assistant DB files (about 8,700 lines), the named-lock helper, and `helpers/assistantConnect.ts`. It added org/ops scope `apps/api` files to the include list (1 to 9 in the sampled runs), and extended `ASSISTANT_COVERAGE_FILES`, which brought in about 25 more unit files. File count went from 49 to 111. The lock helper's commits are dated Nov 3-5, but they were on the rollup branch until Nov 12. PR 111 (`feda0900`) added `consent.api.integration.test.ts` on Nov 13.
+3. **Nov 15, to about 15 min.** PR 114 (QVR-115, merge `4a79f05f`) added `assistantMcpKpiHistory.test.ts` (961 lines) and changed `rollupWorld.ts` (44 lines). Branch evidence: on Nov 15 the QVR-115 branch ran at 13.9 to 15.3 min while the QVR-167 branch ran at 8.3 to 9.0 min, and QVR-167 jumped to 13.1 to 15.9 min right after merging master post-PR 114. One test in the file, "pages a deep tree inside the caps and records the slowest breakdown page" (lines 521-639), takes 280 to 351 s in six runs. It pages `get_kpi_history` over MCP for 4 combinations of `months` and `includeCurrentMonth` (up to 200 pages each, lines 577-610), then walks a 240-month history to the end (up to 800 pages, line 616). Its own timeout is `480_000` ms (line 639), of which it uses 58 to 73%. Its worst page is 3.4 to 4.4 s against an 8 s per-page assertion (line 591).
 
-1. **Nov 11, about +1 min.** PR 70 (QVR-111 KPI history table, merge `c4aae776`) added 10 analytics files: `kpiHistory/*` (5), `cdr/adjustmentTypeMapping*` (2), `financial/practiceRollupScope`, `financial/taxedLineNet`, `vcp/adjustmentMappingNetting`, `vcp/concessionMappingRebuild`, `financial/dualPathStakeholder`, and the 831-line `helpers/rollupWorld.ts` world builder. It also raised `hookTimeout` to 120 s for slow rollup `beforeAll` hooks. PRs 98 (`questionnaires/grids`, `a21a139c`) and 110 (`marketing/qvr155-guest-runs`, `b4cc77d4`) added one file each.
-2. **Nov 12, 4-5 min to about 8 min.** PR 87 (agent-operable Quiver rollup, merge `bb7884c8`) added 11 assistant DB files (about 8,700 lines), the named-lock helper `helpers/assistantSettings.ts` and `helpers/assistantConnect.ts`, and added org/ops scope `apps/api` integration files to the include list (1 file to 9 in the sampled runs). It also extended `ASSISTANT_COVERAGE_FILES`, which pulled about 25 more unit files into coverage mode. File count went from 49 to 111, and setup plus collect overhead went from about 54 s to about 162 s. The lock helper's commits are dated Nov 3-5, but they lived on the rollup branch and reached master on Nov 12. PR 111 (`consent.api.integration.test.ts`, `feda0900`) landed on Nov 13.
-3. **Nov 15, about 8.5 min to about 15 min.** PR 114 (QVR-115 KPI history agent tool, merge `4a79f05f`) added `tests/integration/assistant/assistantMcpKpiHistory.test.ts` (961 lines) and changed `helpers/rollupWorld.ts` (44 lines). Branch evidence: on Nov 15 the QVR-115 branch ran at 13.9 to 15.3 min, while the QVR-167 branch ran at 8.3 to 9.0 min. QVR-167 jumped to 13.1 to 15.9 min right after it merged master following PR 114. In the logs, one test in that file, "pages a deep tree inside the caps and records the slowest breakdown page" (lines 521-639), takes **280 to 351 s** in six runs. It pages `get_kpi_history` over MCP for 4 combinations of `months` and `includeCurrentMonth` (up to 200 pages each, lines 577-610). It then walks a 240-month history to the end (up to 800 pages, line 616) and compares the result with the unpaged cookie response. It sets its own `480_000` ms timeout (line 639), so it uses 58 to 73% of its own budget today. Its worst page is 3.4 to 4.4 s against an 8 s per-page assertion (line 591).
+Hypotheses, not confirmed: the same files got 10-35% slower between Nov 13 and Nov 16 (for example `actingOrg` 16.7 to 21.9 s). That could be runner variance or the PR 114 `rollupWorld.ts` change. The `ubuntu-latest` image move to 26.04 noted in PR 70 does not line up with the steps. Coverage mode is not a cause, since it has been on since PR 57 (Oct 20).
 
-Hypotheses, not confirmed:
+### Database-gated files that the integration config does not select
 
-- Identical files got 10-35% slower between Nov 13 and Nov 16 (for example `actingOrg` 16.7 to 21.9 s, `assistantIwmsDeactivate` 15.1 to 22.9 s). That could be runner variance, or the PR 114 change to `rollupWorld.ts` making the shared world builder heavier. A per-file artifact over more runs would settle it.
-- PR 70 notes that `ubuntu-latest` now resolves to 26.04. If that image change landed around Nov 10-11 it could add a little per-job time, but the step changes above line up with merges, not with an image date.
-- Coverage mode is not a cause of the growth. `ASSISTANT_COVERAGE` and `--coverage` have been in this job since PR 57 (Oct 20).
+I ran the card's content rule over all 875 `*.test.ts` files in the repo, outside `node_modules` and the sanitize package's own `*.integration.test.ts` suite. A file counts as database-gated if it mentions `QUIVER_INTEGRATION_DB`, `integrationDbGuard`, `isIntegrationDbEnabled`, `describeDb` or `integrationEnabled`, or calls `AppDataSource.initialize(`. 85 files match. I compared them with `vitest list --config vitest.integration.config.ts --filesOnly --json`, which selects 120 files with `ASSISTANT_COVERAGE=1` and 72 without.
 
-### Include list compared with the `*.api.integration.test.ts` files
+**Not selected (14), matching the card exactly:**
 
-`tests/integration/**/*.test.ts` is globbed. Anything under `apps/api/src` must be listed by hand ([`apps/api/vitest.integration.config.ts`](apps/api/vitest.integration.config.ts) lines 13-49 and 116-147).
+| File | Signals | QVR-85 item |
+| -- | -- | -- |
+| `apps/api/src/__tests__/users/users.api.integration.test.ts` | flag, `AppDataSource.initialize` | 3 |
+| `apps/api/src/__tests__/opsScope/opsPortfolioScoping.api.integration.test.ts` | flag, initialize | 2 |
+| `apps/api/src/__tests__/operatingUnits/operatingUnits.api.integration.test.ts` | flag, initialize | 7 |
+| `apps/api/src/__tests__/orgProfile/orgProfile.api.integration.test.ts` | flag, initialize | 8 |
+| `apps/api/src/__tests__/locationTags/locationTags.api.integration.test.ts` | flag, initialize | 9 |
+| `apps/api/src/__tests__/locations/locations.api.integration.test.ts` | flag, initialize | 12 |
+| `apps/api/src/__tests__/migrations/retireFranchiseAndBuyingGroup.integration.test.ts` | flag, initialize | 13 |
+| `apps/api/src/__tests__/operatingUnits/groupMembershipCascade.integration.test.ts` | flag, initialize | 14 |
+| `apps/api/src/__tests__/orgs/practiceGroupFlip.integration.test.ts` | flag, initialize | 15 |
+| `apps/api/src/__tests__/entities/entity.integration.test.ts` | flag, initialize | 16 |
+| `apps/api/src/__tests__/cdr/ehrLists.api.test.ts` | flag, initialize | 17 |
+| `apps/api/src/__tests__/cdr/ehrUsers.api.test.ts` | flag, initialize | 18 |
+| `apps/api/src/__tests__/auth/authRateLimit.test.ts` | flag only (stubs it) | not in QVR-85 |
+| `apps/api/src/__tests__/support/integrationDbGuard.test.ts` | flag, guard (stubs it) | not in QVR-85 |
 
-There are 14 `*.api.integration.test.ts` files under `apps/api/src`, and 8 are listed: `contactsVendors`, `guestWorkflow`, `questionnaireCore`, `ouAccessSubdivision`, `documentCrossOrgWrite`, `opsXOrgContextWrite`, `orgNetwork`, `orgRelationships`. (The 5 under `tests/integration/` match the glob.)
+`apps/api/src/middleware/__tests__/assistantBearer.test.ts` stubs the flag with `vi.stubEnv` (line 443). It is selected only on the `ASSISTANT_COVERAGE=1` branch, because it is an assistant coverage unit file. All 12 database files gate on `QUIVER_INTEGRATION_DB === '1'` with a private `describeOrSkip`, and the unit job collects them through `apps/api/vitest.config.ts` line 29. So they skip there and **never run against MySQL anywhere in CI**.
 
-**Missing (6):**
-
-- `apps/api/src/__tests__/locations/locations.api.integration.test.ts`
-- `apps/api/src/__tests__/locationTags/locationTags.api.integration.test.ts`
-- `apps/api/src/__tests__/operatingUnits/operatingUnits.api.integration.test.ts`
-- `apps/api/src/__tests__/opsScope/opsPortfolioScoping.api.integration.test.ts`
-- `apps/api/src/__tests__/orgProfile/orgProfile.api.integration.test.ts`
-- `apps/api/src/__tests__/users/users.api.integration.test.ts`
-
-Four more DB-gated `*.integration.test.ts` files in `apps/api/src` are also unlisted: `entities/entity.integration.test.ts`, `migrations/retireFranchiseAndBuyingGroup.integration.test.ts`, `operatingUnits/groupMembershipCascade.integration.test.ts`, `orgs/practiceGroupFlip.integration.test.ts`. So are two `*.api.test.ts` files: `cdr/ehrLists.api.test.ts`, `cdr/ehrUsers.api.test.ts`. All of them gate on `QUIVER_INTEGRATION_DB === '1'`, and the unit job collects them with no database, so they skip and **never run against MySQL anywhere in CI**. These 12 are exactly the not-yet-included part of QVR-85's 18 files. The other 6 of QVR-85's 18 have been added to the include list since that card was written. QVR-85's "integration include doesn't" line is now partly stale.
+Every one of the 12 also calls `runMigrations()` itself (for example `users.api.integration.test.ts` line 203, `retireFranchiseAndBuyingGroup.integration.test.ts` line 19). That breaks the card's rule that migrations run once per shard database in `globalSetup`, never concurrently against one schema. So including any of them unchanged would break Requirement 2. Fixing that is QVR-85 AC6.
 
 ### Option comparison
 
 | Option | Helps | Blocks or costs |
 | -- | -- | -- |
-| Raise workers on the current runner | No billed minutes | 2 vCPUs leave one spare core for MySQL, the app under test and coverage. The named lock serializes 71% of the time, and waiting files hold a worker. One shared DB. The KPI test asserts 8 s per page and could flake under CPU contention. |
-| C, a database per worker in the current job | No new jobs, one coverage report | Same 2 vCPUs (a bigger runner is a billing and org-settings change, which is Mark's call). The lock is server-wide, so it needs a per-database lock name. It also needs N migrated schemas instead of one. |
-| B, category jobs | Readable failure names | Assistant is 71% and one file is 52%, so categories cannot balance without splitting assistant by hand. Needs a catch-all and a union check. |
-| A, `vitest --shard`, N = 2 | Union is automatic, each shard gets its own MySQL and the full CPU, per-file overhead halves | One extra job's setup (about 1.5 min) plus a merge job. Shards by file, so the KPI file sets a floor of about 5 min plus setup until it is shrunk. |
+| A, `--shard`, N = 2 | Union is automatic, each shard has its own MySQL and both CPUs, per-file overhead halves, minimal maintenance | About 1.5 min more setup and a merge job. Splits by file, so the KPI file sets a floor of about 5 min plus setup until it is shrunk. |
+| B, category jobs | Readable failure names | Assistant is 71% and one file is 52%, so categories cannot balance without hand-splitting assistant. Needs a catch-all shard. |
+| C, a database per worker in one job | No extra jobs or billed setup, one coverage report | 2 vCPUs leave little room for a second worker next to MySQL and the app under test. Needs QVR-103 first, safe-name per-worker schemas migrated one at a time, and a per-schema lock name. The KPI test's 8 s per-page assertion could flake under CPU contention. |
 
-**Recommendation: shrink the deep-paging test, then A with N = 2.** The measured data says the dominant cost is one test, not a parallelism setting. Sharding alone gets the integration path to an estimated 11.7 min, which is below today's `validate` p50 by only a small margin. Shrinking the test alone gets an estimated 10.5 to 11 min with zero extra billed minutes. Both together get an estimated 7.9 min.
+The card's Slice 0 acceptance check needs the per-category weight table above (met, from real durations) and a written choice of option and N. The proposed choice is **A, N = 2**, with Mark deciding under (a). The card's other Slice 0 item, a vitest `json`/`junit` artifact on 5 or more green runs, needs a workflow edit that is not approved. The 9 log-parsed runs are a substitute, and the artifact lands with Slice 1.
 
-The test change is outside this card's scope (no test edits here) and must keep the QVR-115 AC10b proof intact, so it is an open question for Mark and the QVR-115 owner. Ways to do it while keeping the proof: page with 1 and 13 months but only one `includeCurrentMonth` value, or cap the 240-month full walk at a smaller window that still crosses page boundaries, or move the worst-page timing probe into a dedicated assertion over fewer pages.
+## Slice 1: parallel shards, isolated databases, merged coverage
 
-## Slice 1: parallel shards with merged coverage
+### Design (option A, N = 2)
 
-Goal: the integration suite runs as 2 parallel jobs, each with its own MySQL, and a final job merges results and enforces the existing floors on the merged data.
+**Shard jobs.** A `strategy.matrix.shard: [1, 2]` job named `API integration shard ${{ matrix.shard }}/2`. The name must differ from `API integration tests`, so no shard can satisfy the required check.
 
-How the pieces fit:
+- Each shard keeps today's job-level plan-only `if:`, the classification step, its own `mysql:8.4` service container, and exactly today's env block ([`.github/workflows/ci-pr.yml`](.github/workflows/ci-pr.yml) lines 134-140).
+- Each shard runs `pnpm test:integration --shard=${{ matrix.shard }}/2 --reporter=blob --reporter=json --reporter=default` with `ASSISTANT_COVERAGE=1`, a shard-specific `ASSISTANT_COVERAGE_DIR`, and **`QUIVER_INTEGRATION_SHARD=1`**.
+- Migrations run once per shard in that shard's `globalSetup`, against its own server. The named lock is also per shard, because each shard has its own MySQL server.
+- The first step prints `nproc`.
 
-- **Shard jobs.** A `strategy.matrix.shard: [1, 2]` copy of today's `integration` job. Each keeps its own `mysql:8.4` service container, so no shard can see another's data. Each runs `pnpm test:integration --shard=${{ matrix.shard }}/2 --reporter=blob --reporter=default` with `ASSISTANT_COVERAGE=1`. Migrations still run once per shard, in that shard's `globalSetup` against its own server. The named lock becomes per-shard automatically because each shard has its own MySQL server. Each shard uploads its `.vitest-reports/blob-*.json`, which include coverage data. It also uploads a vitest JSON report for per-file durations, which closes the card's Slice 0 artifact criterion going forward.
-- **Merge job.** It `needs` both shards, downloads the blobs and runs `vitest --merge-reports --config vitest.integration.config.ts --coverage` with `ASSISTANT_COVERAGE=1` and `ASSISTANT_COVERAGE_DIR` set as today. That produces one `coverage-final.json`, and the noahEs per-file thresholds in the config apply to the merged coverage. Then `checkAssistantCoverage.ts` runs on the merged JSON exactly as at [`.github/workflows/ci-pr.yml`](.github/workflows/ci-pr.yml) line 170, and the `assistant-coverage` artifact uploads as today. The merge job needs `pnpm install` and the `turbo run build --filter=@quiver/api^...` step, because coverage remapping resolves workspace packages from `dist`. It does not need MySQL.
-- **Floors are never checked per shard.** Shards run with coverage collection on and thresholds off (or ignored). Only the merge job enforces them. A per-shard floor would fail on partial data, and lowering a floor is out of scope.
-- **Failure semantics.** The merge job is red if either shard failed, was cancelled or was skipped (`if: always()` with an explicit check of `needs.*.result`), and if the merged report's file count differs from the expected count (Slice 2). No `continue-on-error`, no retries.
-- **Job names and required checks (Mark's call).** A matrix renders as `API integration tests (1)` and `API integration tests (2)`. To keep required checks unchanged, the merge job takes the exact name `API integration tests`, and the shards get a new name such as `API integration shard (1/2)`. If the ruleset requires `API integration tests` today, nothing in it has to change. If Mark would rather wait for QVR-157's single `ci-gate`, the aggregate can report there instead. Either way, Mark alone edits rulesets or required checks, and Blackhat reviews the required-check change.
-- **Runner and confirmation.** Add `nproc` to the shard job's first step to confirm the 2-vCPU finding. Keep `runs-on: ubuntu-latest` (no larger runners without Mark).
+**Explicit shard flag.** In [`apps/api/vitest.integration.config.ts`](apps/api/vitest.integration.config.ts), `QUIVER_INTEGRATION_SHARD=1` does two things:
 
-Acceptance criteria:
+- It **turns off coverage thresholds**: the Noah ES `noahEsCertThresholds` (lines 97-100, applied at lines 159-162) and `perFile`. Coverage collection stays on, with the `json` reporter writing `coverage-final.json`.
+- It sets **`fileParallelism: false`**, so a shard never runs two files against its one schema, whatever the runner's CPU count.
 
-- [ ] A green PR run shows 2 shard jobs and one merge job named `API integration tests`.
-- [ ] Each shard has its own MySQL service. No shard reads another's data, and migrations run once per shard.
-- [ ] The merged coverage report covers the same file set as today's single run, and `checkAssistantCoverage.ts` plus the noahEs per-file thresholds run only on merged data.
-- [ ] The merge job is red when either shard is red, cancelled or skipped.
-- [ ] Per-file durations upload as an artifact on every run (file names, test counts and durations only).
-- [ ] The integration path (slowest shard plus merge) is at or below the target in "Expected savings", measured over at least 5 green runs.
+Without the flag, the config behaves exactly as today. So a local `pnpm test:integration` and the merge step still enforce thresholds.
 
-Test plan:
+**Merge job, named `API integration tests`.** It runs `needs: [changes, integration-shard]` with `if: always()`. Its steps, in order:
 
-- Run the branch with a deliberately failing assertion in one shard's file and confirm the aggregate is red. Then cancel one shard by hand and confirm red.
-- Compare `coverage-final.json` from the merged run with a single-job run on the same commit: same file keys, same branch totals.
-- Temporarily lower one assistant file's coverage on a scratch branch and confirm the merged floor fails. That shows the floor reads merged data.
-- Compare total file and test counts (merged report against a single-job run on the same commit) and record them in the PR.
-- Run the suite with `--sequence.shuffle` once per shard to catch order dependence before relying on the split.
+1. **Require a valid path classification.** Same step as today. It is red if `changes` failed or `plan_only` is not `true`/`false`.
+2. **Designed skip, explicit step.** If `needs.changes.outputs.plan_only == 'true'`, print "Plan-only or research-only PR; API integration not affected" and pass. Every later step is gated off. This follows the Terraform jobs' pattern ([`.github/workflows/ci-pr.yml`](.github/workflows/ci-pr.yml) lines 218-221). The classifier sets `plan_only=true` for both `.cursor/plans/**.md` and `docs/research/**.md` (`.github/scripts/classify-pr-paths.sh` lines 12-13 and 120), so plan-only and research-only share this path. When QVR-157's classifier lands, its designed-skip flag is added to this same step.
+3. **Every shard succeeded.** Otherwise, fail unless `needs.integration-shard.result == 'success'`. A matrix reports a single combined result, so one failed, cancelled or skipped shard makes it non-success.
+4. **Exactly N artifacts.** Download the shard artifacts and fail unless exactly 2 blob reports and 2 `coverage-final.json` files arrived.
+5. **Merge and enforce coverage.** Run `vitest --merge-reports --config vitest.integration.config.ts --coverage` with `ASSISTANT_COVERAGE=1` and without the shard flag. Thresholds are on, so the **Noah ES per-file thresholds are enforced on the merged coverage**. Then run `checkAssistantCoverage.ts` with **both** shard coverage files plus the output path. The script already accepts several inputs and merges them (`apps/api/scripts/checkAssistantCoverage.ts` lines 77-85), and its 90% branch floor is at line 97. Upload `assistant-coverage` as today.
 
-## Slice 2: every integration file runs in exactly one shard
+The merge job needs `pnpm install` and the `turbo run build --filter=@quiver/api^...` step, because coverage remapping resolves workspace packages from `dist`. It does not need MySQL.
 
-Goal: no integration file is silently dropped or doubled, and the hand-maintained include list stops hiding DB suites.
+**Coverage path keys.** `checkAssistantCoverage.ts` merges by full file path (line 21) and then matches required modules by suffix (line 89). If two shards reported different absolute paths for one file, the merge would keep two entries and read only the first. GitHub-hosted jobs in one repo all check out to the same `$GITHUB_WORKSPACE`, so keys match today. The merge step still asserts that every key starts with `$GITHUB_WORKSPACE`, and normalises to repo-relative paths if that ever changes.
 
-- **Union guard.** A small script (unit-tested, in `apps/api/scripts/` next to `checkAssistantCoverage.ts`) runs in the merge job. It runs `vitest list --config vitest.integration.config.ts --filesOnly --json` with `ASSISTANT_COVERAGE=1` to get the expected file set, and reads the merged report's file list. It fails, naming the file, if any expected file is missing from the merged report, appears more than once, or appears in the report but not in the expected set. With `--shard`, vitest already places each file in exactly one shard. The guard proves it on every run, and it would catch a later move to option B.
-- **Include-list guard.** A unit test in the style of [`apps/api/src/__tests__/opsScope/ac11IntegrationInclude.test.ts`](apps/api/src/__tests__/opsScope/ac11IntegrationInclude.test.ts) globs every `apps/api/src/**/*.integration.test.ts` file and every file that gates on `QUIVER_INTEGRATION_DB`. It fails unless each one is either in the integration include (both `ASSISTANT_COVERAGE` branches) or on an explicit exclusion list with a reason.
-- **Include-list fix.** The 12 unlisted DB suites above are QVR-85's scope (move to the integration include through `@quiver/ci-gate`'s `integrationPathList.json`, switch to `describeDb`, drop private migrations). This card does not duplicate that work. If QVR-85 lands first, the guard reads its path list. If this slice lands first, the 12 files go on the exclusion list with the reason "QVR-85", so the guard is green and the gap is visible. Which way round is an open question for Mark.
+**Option C, only if Mark picks it under (a).** Each vitest worker gets a database named `quiver_integration_w<VITEST_POOL_ID>`, which passes the safe-name guard (`apps/api/src/__tests__/support/integrationDbGuard.ts` line 36). `globalSetup` creates and migrates these databases **one at a time** before the workers start. `setup.ts` points `AppDataSource` at the worker's database before `initialize()`. That is needed because `data-source.ts` reads `DB_NAME` when the module loads (lines 276-286), so it needs `setOptions`. The assistant lock name gains the schema name. No fixed listen ports are shared: today the only listener in the tests is `srv.listen(0, ...)` in `apps/api/src/__tests__/cognito/tokenVerifier.test.ts` line 136, and supertest uses ephemeral ports. **QVR-103 ships before option C.**
 
-Acceptance criteria:
+**Permissions and artifacts.** Shard, merge and aggregate jobs each declare `permissions: contents: read`, on top of the workflow-level block at lines 3-4. They have no `secrets.*`, no environment, and no `id-token`. DB credentials stay the throwaway service-container values. Artifacts are blob reports, the per-file JSON report and `coverage-final.json`, with `retention-days: 3`. The merge job uses `actions/download-artifact@v4`, which is not on the W91 action allowlist in `.github/scripts/classify-pr-paths.test.sh` lines 291-292. Adding it is a CI-hardening change and needs Blackhat review. Before the first merge, inspect one blob for env content (search for env variable names, without printing values).
 
-- [ ] On a scratch branch, adding a dummy `tests/integration/zz/dummy.test.ts` without touching shard config makes it run in exactly one shard and appear once in the merged report.
-- [ ] Removing a file from the merged report (simulated in the guard's unit tests) makes the guard fail and name the file. So does duplicating one.
-- [ ] Adding an `apps/api/src/**/*.integration.test.ts` file that is neither included nor excluded fails the include-list guard.
-- [ ] The union guard and include-list guard are green on master.
+**Required checks.** The merge job keeps the exact name `API integration tests`, so a ruleset that requires it needs no change. Whether to keep that name or report into QVR-157's `ci-gate` is open question (c). Mark alone changes rulesets and required checks, and required checks do not change as part of this card.
 
-Test plan:
+### Acceptance criteria
 
-- Unit tests for the union guard with fixture lists: exact match passes, missing fails, duplicate fails, unexpected extra fails.
-- The include-list unit test runs under the normal `pnpm test` in `validate`, resolving the config with and without `ASSISTANT_COVERAGE=1`.
-- One CI run on a scratch branch with the dummy file, then delete the branch.
+- [ ] N = 2 shard jobs run in parallel. Each has its own MySQL service and today's env block. Migrations run once per shard in `globalSetup`.
+- [ ] Shard runs set `QUIVER_INTEGRATION_SHARD=1`, which turns off coverage thresholds and sets `fileParallelism: false`. Shards still collect coverage with `ASSISTANT_COVERAGE=1`.
+- [ ] Only the merge job enforces coverage: the Noah ES per-file thresholds through `vitest --merge-reports --coverage`, and the assistant 90% floor through `checkAssistantCoverage.ts` called with both shard coverage files.
+- [ ] Coverage keys are checked to share one root, and normalised if not.
+- [ ] Shard, merge and aggregate jobs have `contents: read`, no secrets and no `id-token`. Artifacts have short retention and no env dumps.
+- [ ] Per-file durations upload as an artifact on every shard (file names, test counts and durations only).
+- [ ] If option C is chosen: QVR-103 is merged first, per-worker databases pass the safe-name guard, they are created and migrated one at a time, and no fixed port is shared.
+
+**Accept when** a green PR run shows 2 shard jobs plus the merge job, and all of these hold:
+
+- The merged coverage report has the same file set as a single-job baseline run on the same commit.
+- Merged branch % equals that baseline, per assistant module and per Noah ES file.
+- On a scratch branch, removing one Noah ES cert test turns the merged gate red, and separately, removing one assistant branch test does too.
+- The integration path (slowest shard plus merge) is at or below the target in "Expected savings" over 5 or more green runs.
+
+### Test plan
+
+- Baseline: one single-job run (no shard flag) and one sharded run on the same commit. Diff `coverage-final.json` keys and per-file branch totals, and record the counts in the PR.
+- Negative coverage tests: the two scratch-branch removals above. Confirm that the shards stay green, which proves thresholds are off there, and that the merge job goes red.
+- Confirm `fileParallelism: false` in the shard config output, and `nproc` in the shard log.
+- Run each shard once with `--sequence.shuffle` to surface order dependence.
+- Inspect one downloaded blob for env variable names.
+
+## Slice 2: no file silently skipped, permanent include check, aggregate semantics
+
+### Union check (merge job)
+
+Before merging, the merge job runs `vitest list --config vitest.integration.config.ts --filesOnly --json` with `ASSISTANT_COVERAGE=1` and today's env block. That gives the expected list (120 files today). A small unit-tested script in `apps/api/scripts/` compares it with the files in the two shard JSON reports. It fails, naming the file or shard, when:
+
+- a listed file is missing;
+- a file appears twice;
+- a reported file is not on the list;
+- a shard ran 0 tests;
+- skipped plus todo tests total more than the recorded baseline, which is **0** (measured above). That also covers 0 in the QVR-85 scope and denial suites.
+
+The merged file count must equal the listed count. Under option A, a new file in the include set lands in a shard automatically, and this check proves it.
+
+### Include-list reconcile
+
+Each of the 14 files above is included or excluded with a reason. The exclusion list lives next to the integration config as a typed module, for example `apps/api/integrationExclusions.ts`, with `{ file, reason }` entries.
+
+| File | Decision | Reason |
+| -- | -- | -- |
+| The 12 database files (QVR-85 items 2, 3, 7, 8, 9, 12-18) | Exclude, for now | "QVR-85 item N: runs its own `runMigrations()` and private `describeOrSkip`; including it unchanged breaks the migrate-once-per-shard rule. QVR-85 moves it to `describeDb`, drops the migration, and adds it to the integration path list." For `entity.integration.test.ts`, add: "the in-memory block moves to `entity.unit.test.ts` first." |
+| `authRateLimit.test.ts`, `integrationDbGuard.test.ts`, `assistantBearer.test.ts` | Exclude | "env stub, no DB" (each only sets or unsets the flag) |
+
+If QVR-85 lands before Slice 2, those 12 entries become includes read from QVR-85's `integrationPathList.json`, and nothing is excluded except the three stubs. A file may not be both included and excluded. QVR-85 must delete each exclusion entry as it includes the file, and the check enforces that.
+
+### Permanent content-based check
+
+A unit test (in `validate`) or a script (in the merge job) runs the content rule above over every `*.test.ts` in the repo, outside `node_modules` and the sanitize package's `*.integration.test.ts`. A file is database-gated if it mentions `QUIVER_INTEGRATION_DB`, `integrationDbGuard`, `isIntegrationDbEnabled`, `describeDb` or `integrationEnabled`, or calls `AppDataSource.initialize(`. Each such file must be selected by the integration config on **both** `ASSISTANT_COVERAGE` branches (resolved the way `ac11IntegrationInclude.test.ts` already loads the config), or appear on the exclusion list with a reason. `assistantBearer.test.ts` shows why both branches matter: it is selected only with `ASSISTANT_COVERAGE=1`, so it needs its "env stub, no DB" entry.
+
+The existing guards, `apps/api/src/__tests__/opsScope/ac11IntegrationInclude.test.ts` and `apps/api/src/__tests__/questionnaires/questionnaireIntegrationInclude.test.ts`, stay as they are. The new check asserts that their files are on the selected list and not on the exclusion list, so the three never disagree.
+
+### Aggregate semantics
+
+These are folded into the Slice 1 merge job:
+
+- It is named `API integration tests`, runs with `if: always()`, and has `needs` on every shard.
+- It passes only if every shard's result is `success`.
+- A designed plan-only or research-only skip, and later a QVR-157 classifier-designed skip, is handled by the explicit step. The aggregate still reports and stays green, and no shard can satisfy the required name.
+- A failed, cancelled or wrongly skipped shard makes it red.
+- No `continue-on-error`, no retries, no quarantine. The sanitize unsigned-determination failure is unaffected.
+
+### Acceptance criteria
+
+- [ ] The union check runs in the merge job against `vitest list` (with `ASSISTANT_COVERAGE=1` and today's env block). It fails on a missing, duplicate or unexpected file, a 0-test shard, or skipped plus todo above 0.
+- [ ] All 14 files are included or excluded with a reason, after checking QVR-85, with the reasons in the table above.
+- [ ] The content-based check covers every `*.test.ts` outside `node_modules` and the sanitize integration suite, checks both include branches, and requires include or exclusion with a reason. The three stubs are listed as "env stub, no DB".
+- [ ] `ac11IntegrationInclude.test.ts` and `questionnaireIntegrationInclude.test.ts` agree with the include and exclusion lists.
+- [ ] The aggregate behaves as described above.
+
+**Accept when:**
+
+- On a scratch branch, a dummy `tests/integration/zz/dummy.test.ts` runs in exactly one shard without touching shard config.
+- On a scratch branch, a new `apps/api/src/__tests__/zz/dummy.api.test.ts` with an env-gated `describe.skip` and no include entry turns CI red (BH188R-8, Bob N1).
+- The union check is green on master.
+- A shard forced to skip, and separately a shard cancelled by hand, makes the aggregate red.
+- A plan-only push and a research-only push each show `API integration tests` reporting green through the explicit step, with the shards skipped.
+
+### Test plan
+
+- Unit tests for the union script with fixture lists: exact match, missing, duplicate, unexpected extra, 0-test shard, skipped above baseline.
+- Unit tests for the content check: a fixture file for each signal is flagged. A stub on the exclusion list passes. A file both included and excluded fails.
+- The scratch-branch CI runs listed under "Accept when". Delete the branches afterwards.
 
 ## Dependencies and ordering
 
-- **Deep-paging test fix (QVR-115 follow-up), first.** It is the biggest saving, and it lowers the floor any file-level split hits. It needs its own card and owner, because it changes a test that proves a QVR-115 criterion.
-- **QVR-103 (env leak in `applyIntegrationAuthEnv`), before Slice 1, as the card requires.** My reading is that with the default `forks` pool and per-file isolation, `process.env` writes cannot cross files today, and shards in separate jobs share nothing. So the leak is order-dependence inside a file rather than across shards. That makes it a hard blocker for option C or for turning isolation off, and a hygiene prerequisite for A. Fixing it first also makes the `--sequence.shuffle` check in Slice 1 meaningful.
-- **QVR-85 (12 still-skipped DB suites), before or with Slice 2.** It makes the job slower. Estimate: the comparable `apps/api` org/ops files average about 1 s of test time each, plus about 1.2 s per-file overhead under coverage, so about +0.5 to 1 min single-job. That is a hypothesis until measured. Re-measure after it lands before picking N above 2.
-- **QVR-157 (Turbo cache, faster `validate`), sets the payoff.** After any split, `validate` is the slowest job (p50 11 to 14 min, p90 15 to 17 min in the windows above). Moving to N = 3 or 4 only pays off after QVR-157 slice 1 or its open question (d) lands.
+- **Shrink the deep-paging test (QVR-115 follow-up card), first.** It is the biggest single saving and lowers the floor any file-level split hits. It must keep the QVR-115 AC10b proof intact, so it needs its owner, and Blackhat if the proof changes. Ways to do it: one `includeCurrentMonth` value instead of two, a shorter full walk that still crosses page boundaries, or a worst-page probe over fewer pages.
+- **QVR-103 before Slice 1, and a hard prerequisite for option C.** With the `forks` pool and per-file isolation, `process.env` writes should not cross files, and separate shard jobs share no process. The leak is mostly order dependence within a file. Fixing it first makes the shuffle run in Slice 1 meaningful.
+- **QVR-85 before or alongside Slice 2.** It turns the 12 exclusions into includes. It will make the job slower: an estimated +0.5 to 1 min single-job, based on comparable org/ops files at about 1 s each plus per-file overhead (a hypothesis until measured). Re-measure before considering N above 2.
+- **QVR-157 sets the payoff.** After the split, `validate` is the slowest job. N above 2 only pays off after QVR-157 slice 1 or its question (d).
 
 ```mermaid
 flowchart LR
   kpi[Shrink deep-paging test<br/>QVR-115 follow-up]
   q103[QVR-103 env leak]
-  s1[Slice 1: 2 shards + merge]
-  q85[QVR-85 include 12 suites]
-  s2[Slice 2: union + include guards]
+  s1[Slice 1: 2 shards + merge job]
+  q85[QVR-85 fixes 12 suites]
+  s2[Slice 2: union, include check, aggregate]
   q157[QVR-157 faster validate]
-  n3[Revisit N=3 or more]
+  more[Revisit N above 2]
   kpi --> s1
   q103 --> s1
   s1 --> s2
   q85 --> s2
-  q157 --> n3
-  s2 --> n3
+  q157 --> more
+  s2 --> more
 ```
 
 ## Expected savings (estimates)
 
-Inputs: test step 13.7 min (measured, run 43903634351). Per-job setup about 1.5 min (measured range 1.1 to 1.6). Merge job about 0.75 min after the shards. Shard imbalance 1.2 at N = 2 and 1.25 at N = 3. The deep-paging test is assumed to drop from about 290 s to about 30 s if shrunk, which would bring the test step to about 9.4 min. That target is an assumption, not a measurement.
+Inputs: test step 13.7 min (measured, run 43903634351). Per-job setup about 1.5 min (measured range 1.1 to 1.6). Merge job about 0.75 min. Imbalance 1.2 at N = 2 and 1.25 at N = 3. The deep-paging test is assumed to drop from about 290 s to about 30 s, which brings the test step to about 9.4 min. That is an assumption, not a measurement.
 
 | Scenario | Integration path | Extra billed min per run |
 | -- | -- | -- |
 | Today (measured p50) | 15.3 min | none |
 | Shrink deep-paging test only | about 10.5 to 11 min | about -4 (saves) |
-| A, N = 2, test not shrunk (the KPI file shard carries about 5.2 min plus half the rest) | about 11.7 min | about +2.5 |
+| A, N = 2, test not shrunk | about 11.7 min | about +2.5 |
 | A, N = 2, test shrunk | about 7.9 min | about +2.5 |
 | A, N = 3, test shrunk | about 6.2 min | about +4 |
 
-The `validate` caveat: a run finishes when its slowest job finishes. In the post-PR-114 runs `validate` took 10.6 to 17.1 min. The **saving per run on the critical path** is therefore roughly 0 to 4.5 min, typically 1 to 2 min, for any of the split scenarios. The gap between N = 2 and N = 3 disappears until QVR-157 cuts `validate`. Shrinking the test captures most of that saving without new jobs. GitHub bills each job rounded up to the minute, which is why extra billed minutes are higher than the raw setup time.
+The `validate` caveat: a run finishes when its slowest job does. In the post-PR 114 runs, `validate` took 10.6 to 17.1 min, so any split saves roughly 0 to 4.5 min per run on the critical path, typically 1 to 2 min. N = 2 and N = 3 look the same until QVR-157 lands. GitHub rounds each job up to the minute, which is why the extra billed minutes exceed the raw setup time.
 
 ## Risks and rollback
 
-- **The KPI file sets the floor.** Until it is shrunk, the shard that holds it stays at about 7 min or more. Vitest shards by file count and path, not by duration, so imbalance can be worse than 1.2 on some commits.
-- **The deep-paging test is near its timeout.** It uses up to 73% of its 480 s budget on an idle runner. Any CPU contention (more workers, option C) or growth in the rollup world could push it over, or trip its 8 s per-page assertion. This is a flake risk even with no split.
-- **Coverage merge correctness.** If the merged coverage differs from the single-run coverage (for example, a unit file whose coverage only counts when it runs in the same process as a DB file), the floor could move. The Slice 1 test plan compares the two on the same commit before switching.
-- **Hidden order dependence.** Splitting changes which files run before which. The `--sequence.shuffle` run and QVR-103 reduce this risk.
-- **More moving parts in CI.** Two shards, a merge job and artifact passing add places to fail. The aggregate keeps one stable check name, so a failure is still one red check.
-- **Rollback.** Revert the workflow commit. Because the aggregate keeps the name `API integration tests`, rollback needs no ruleset change. The guards in Slice 2 are separate commits and can stay, since the union guard also works for N = 1.
+- **The KPI file sets the floor.** Until it is shrunk, the shard that holds it stays at about 7 min or more. Vitest shards by file, not by duration.
+- **The deep-paging test is near its timeout.** It uses up to 73% of its 480 s on an idle runner, and its 8 s per-page assertion could trip under contention. This is a flake risk with or without a split.
+- **Merged coverage differs from the single run.** This is caught by the baseline comparison in the Slice 1 accept-when.
+- **Hidden order dependence.** Mitigated by QVR-103 and the shuffle run.
+- **Latent risk today.** A runner with more vCPUs would silently run parallel files on one schema. The Slice 1 shard flag closes that for shards. Until then it stays open.
+- **Rollback.** Revert the workflow commit. The aggregate keeps the `API integration tests` name, so no ruleset change is needed to roll back. The Slice 2 checks are separate commits and work with N = 1.
 
 ## Open questions for Mark
 
-1. **Order.** Shrink the deep-paging test first (needs a QVR-115 follow-up card and owner, and Blackhat if it touches the AC10b proof), then shard? Or shard first?
-2. **N and billed minutes.** Is N = 2 at about +2.5 billed min per run acceptable? Hold N = 3 or more until QVR-157?
-3. **Check name.** Should the merge job keep the exact name `API integration tests` so required checks stay as they are, or report into QVR-157's `ci-gate`? Mark alone changes rulesets and required checks.
-4. **QVR-85 ordering.** Should QVR-85 land before Slice 2 (the guard reads its path list), or should Slice 2 land first with the 12 files on an exclusion list that names QVR-85?
-5. **Larger runners.** Would a 4-vCPU runner be acceptable at all? That is the only way option C or a raised worker count makes sense. Default: no.
-6. **Master pushes.** Should master pushes get the sharded run too? Today API integration does not run on master push (QVR-157 slice 4).
+These are the card's (a)-(e), left open. Each has a data-backed default, not a decision.
+
+- **(a) Option A, B or C, or a combination?** Default: A with N = 2. B cannot balance (71% in one category). C only with QVR-103 merged and, realistically, a larger runner.
+- **(b) Extra billed minutes per run.** Default: about +2.5 for N = 2. Shrinking the deep-paging test saves about 4 billed minutes, which offsets it.
+- **(c) Keep the name `API integration tests` or wait for QVR-157's `ci-gate`?** Default: keep the name on the merge job, so required checks stay untouched.
+- **(d) Sequencing with QVR-157.** Default: shrink the test and run Slice 1 now at N = 2. Hold N above 2 until QVR-157 slice 1 or (d).
+- **(e) Master-push sharding.** Default: no change until Mark answers. API integration does not run on master push today.
 
 ## Measurement method
 
-- Run and job timings: Actions REST API (`/actions/workflows/ci-pr.yml/runs`, `/actions/runs/{id}/attempts/{n}/jobs`) for every `ci-pr` run created since 2026-11-01. Only file names, test counts, durations and run IDs were kept.
-- Per-file durations: vitest default reporter lines (`✓ <file> (<n> tests) <ms>`) parsed from the job logs of runs 42898100878, 43048447880, 43504610417, 43762128459, 43778030374, 43784196296, 43887842595, 43903634351 and 43915503165.
-- Branch attribution: run head branches on Nov 15 against the PR 114 merge time.
-- Vitest defaults: read from the installed `vitest@3.2.4` dist in `apps/api/node_modules`.
-- Not measured: `nproc` on the runner (inferred, see above), and per-test durations beyond the slow-test lines vitest prints.
+- Run and job timings: Actions REST API, `/actions/workflows/ci-pr.yml/runs` and `/actions/runs/{id}/attempts/{n}/jobs`, for every `ci-pr` run created since 2026-11-01.
+- Per-file durations: default vitest reporter lines parsed from the job logs of runs 42898100878, 43048447880, 43504610417, 43762128459, 43778030374, 43784196296, 43887842595, 43903634351 and 43915503165. Only file names, test counts, durations and run IDs were kept.
+- Branch attribution: run head branches on Nov 15, compared with the PR 114 merge time.
+- Expected file list: `vitest list --config vitest.integration.config.ts --filesOnly --json`, run locally from `apps/api` with and without `ASSISTANT_COVERAGE=1`.
+- Database-gated scan: the content rule above, run locally over all 875 `*.test.ts` files.
+- Vitest defaults: read from the installed `vitest@3.2.4` dist.
+- Not measured: `nproc` on the runner (inferred), and per-test durations beyond vitest's slow-test lines.
