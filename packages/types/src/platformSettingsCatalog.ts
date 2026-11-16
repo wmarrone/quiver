@@ -332,6 +332,17 @@ export const PLATFORM_SETTING_DEFINITIONS = [
     defaultValue: 300,
     envVar: 'PLATFORM_ASSISTANT_MCP_IP_PER_MINUTE',
   },
+  {
+    key: 'platform.documents_reaper_enabled',
+    group: 'platform',
+    field: 'documentsReaperEnabled',
+    label: 'Document reaper',
+    helpText:
+      'When on, the hourly job removes abandoned pending uploads and stray object versions. Turn it off to pause that job.',
+    valueKind: 'boolean',
+    defaultValue: true,
+    envVar: 'DOCUMENTS_REAPER_ENABLED',
+  },
 ] as const satisfies readonly PlatformSettingDefinition[]
 
 export const PLATFORM_SETTING_KEYS = [
@@ -361,6 +372,7 @@ export const PLATFORM_SETTING_KEYS = [
   'platform.assistant_mcp_deactivate_per_hour',
   'platform.assistant_mcp_user_per_minute',
   'platform.assistant_mcp_ip_per_minute',
+  'platform.documents_reaper_enabled',
 ] as const
 
 export type PlatformSettingKey = (typeof PLATFORM_SETTING_KEYS)[number]

@@ -38,6 +38,7 @@ export type PlatformSettingsPayload = {
     assistantMcpDeactivatePerHour: number
     assistantMcpUserPerMinute: number
     assistantMcpIpPerMinute: number
+    documentsReaperEnabled: boolean
   }
 }
 

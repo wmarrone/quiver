@@ -94,7 +94,7 @@ export async function assertCatalogConsentPublishable(
 }
 
 async function documentForScope(
-  dataSource: DataSource,
+  dataSource: RepoSource,
   slug: string,
   orgId: number | null,
 ): Promise<ConsentDocument> {
@@ -287,6 +287,18 @@ export async function approveConsentDraft(
 
 export async function publishConsentDraft(
   dataSource: DataSource,
+  slug: string,
+  orgId: number | null,
+): Promise<ConsentDocumentVersion> {
+  const located = await documentForScope(dataSource, slug, orgId)
+  return dataSource.transaction(async (manager) => {
+    await manager.query('SELECT id FROM consent_document WHERE id = ? FOR UPDATE', [located.id])
+    return publishLockedDraft(manager, slug, orgId)
+  })
+}
+
+async function publishLockedDraft(
+  dataSource: EntityManager,
   slug: string,
   orgId: number | null,
 ): Promise<ConsentDocumentVersion> {

@@ -42,10 +42,7 @@ function isOpen(row: KpiHistoryRow, expansion: RowExpansion): boolean {
 }
 
 /** Drops every row that sits under a collapsed row. */
-export function visibleRows<T extends KpiHistoryRow>(
-  rows: readonly T[],
-  expansion: RowExpansion,
-): T[] {
+function visibleRows<T extends KpiHistoryRow>(rows: readonly T[], expansion: RowExpansion): T[] {
   const byId = new Map(rows.map((row) => [row.id, row]))
   const shown = (row: T, hops = 0): boolean => {
     const parent = row.parentId == null ? undefined : byId.get(row.parentId)
@@ -76,7 +73,7 @@ export function ShownValue({
   )
 }
 
-export function monthTitle<T>(
+function monthTitle<T>(
   column: Column<T, unknown>,
   month: string,
   openMonth: string | null | undefined,
@@ -99,7 +96,7 @@ export function KpiHeading({
 }: { kpiId: string } & ComponentProps<'h2'>) {
   const definition = DEFINITIONS.find((entry) => entry.id === kpiId)
   const notice = kpiAlignmentNotice(kpiId)
-  const lower = kpiHistoryGroup(kpiId)?.lowerIsBetter === true
+  const lower = kpiHistoryGroup(kpiId)?.direction === 'lowerIsBetter'
   return (
     <h2 {...props} className={className} title={definition?.plainLanguage}>
       {definition?.label ?? kpiId}

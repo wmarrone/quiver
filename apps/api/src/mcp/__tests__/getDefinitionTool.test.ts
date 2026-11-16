@@ -73,7 +73,7 @@ describe('executeGetDefinition', () => {
     })
     expect(outcome).toEqual({
       kind: 'invalid',
-      detail: 'get_definition accepts only id, in prefix.name form',
+      detail: 'get_definition accepts only id, in prefix.name form, and orgSlug',
     })
     expect(calls).toBe(0)
   })
@@ -91,7 +91,7 @@ describe('executeGetDefinition', () => {
     })
     expect(outcome).toEqual({
       kind: 'invalid',
-      detail: 'get_definition accepts only id, in prefix.name form',
+      detail: 'get_definition accepts only id, in prefix.name form, and orgSlug',
     })
     expect(calls).toBe(0)
     const omitted = await executeGetDefinition({
@@ -105,7 +105,7 @@ describe('executeGetDefinition', () => {
     })
     expect(omitted).toEqual({
       kind: 'invalid',
-      detail: 'get_definition accepts only id, in prefix.name form',
+      detail: 'get_definition accepts only id, in prefix.name form, and orgSlug',
     })
     expect(calls).toBe(0)
   })

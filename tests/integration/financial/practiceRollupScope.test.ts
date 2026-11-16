@@ -57,7 +57,7 @@ vi.mock('../../../apps/api/src/services/auth/tokenExchange', async (importOrigin
 
 const documentStorage = {
   getExpiresInSeconds: () => 60,
-  presignPut: async () => 'https://documents.test/put',
+  presignPost: async () => ({ url: 'https://documents.test/post', fields: { key: 'k' } }),
   presignGet: async () => 'https://documents.test/get',
   headObject: async () => ({ exists: false, contentLength: null, contentType: null }),
   getObjectBytes: async () => null,

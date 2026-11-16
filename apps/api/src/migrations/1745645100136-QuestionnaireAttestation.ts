@@ -20,8 +20,8 @@ async function rowCount(queryRunner: QueryRunner, table: string): Promise<number
   return Number(rows[0].n)
 }
 
-export class QuestionnaireAttestation1745645100135 implements MigrationInterface {
-  name = 'QuestionnaireAttestation1745645100135'
+export class QuestionnaireAttestation1745645100136 implements MigrationInterface {
+  name = 'QuestionnaireAttestation1745645100136'
 
   public async up(queryRunner: QueryRunner): Promise<void> {
     await queryRunner.query(`

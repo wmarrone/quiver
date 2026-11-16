@@ -73,6 +73,7 @@ describe('putPlatformSettingsRequestSchema', () => {
       assistantMcpDeactivatePerHour: 60,
       assistantMcpUserPerMinute: 300,
       assistantMcpIpPerMinute: 300,
+      documentsReaperEnabled: true,
     },
   }
 
@@ -192,6 +193,7 @@ describe('platformSettingsMetaPayloadSchema', () => {
         assistantMcpDeactivatePerHour: 60,
         assistantMcpUserPerMinute: 300,
         assistantMcpIpPerMinute: 300,
+        documentsReaperEnabled: true,
       },
       sources: {
         'suno.apiBaseUrl': 'default',
@@ -220,6 +222,7 @@ describe('platformSettingsMetaPayloadSchema', () => {
         'platform.assistant_mcp_deactivate_per_hour': 'default',
         'platform.assistant_mcp_user_per_minute': 'default',
         'platform.assistant_mcp_ip_per_minute': 'default',
+        'platform.documents_reaper_enabled': 'default',
       },
       rejectedSources: {},
     })
@@ -259,6 +262,7 @@ describe('platformSettingsMetaPayloadSchema', () => {
         assistantMcpDeactivatePerHour: 60,
         assistantMcpUserPerMinute: 300,
         assistantMcpIpPerMinute: 300,
+        documentsReaperEnabled: true,
       },
       sources: {
         'suno.apiBaseUrl': 'default',
@@ -287,6 +291,7 @@ describe('platformSettingsMetaPayloadSchema', () => {
         'platform.assistant_mcp_deactivate_per_hour': 'default',
         'platform.assistant_mcp_user_per_minute': 'default',
         'platform.assistant_mcp_ip_per_minute': 'default',
+        'platform.documents_reaper_enabled': 'default',
       },
       rejectedSources: {},
     })
@@ -326,6 +331,7 @@ describe('platformSettingsMetaPayloadSchema', () => {
         assistantMcpDeactivatePerHour: 60,
         assistantMcpUserPerMinute: 300,
         assistantMcpIpPerMinute: 300,
+        documentsReaperEnabled: true,
       },
       sources: {
         'suno.apiBaseUrl': 'terraform',

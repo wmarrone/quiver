@@ -39,6 +39,7 @@ const defaultMeta: PlatformSettingsMetaPayload = {
     assistantMcpDeactivatePerHour: 60,
     assistantMcpUserPerMinute: 300,
     assistantMcpIpPerMinute: 300,
+    documentsReaperEnabled: true,
   },
   sources: {
     'suno.apiBaseUrl': 'default',
@@ -67,6 +68,7 @@ const defaultMeta: PlatformSettingsMetaPayload = {
     'platform.assistant_mcp_deactivate_per_hour': 'default',
     'platform.assistant_mcp_user_per_minute': 'default',
     'platform.assistant_mcp_ip_per_minute': 'default',
+    'platform.documents_reaper_enabled': 'default',
   },
   rejectedSources: {},
 }
@@ -108,6 +110,7 @@ const server = setupServer(
         'platform.assistant_mcp_deactivate_per_hour': 'database',
         'platform.assistant_mcp_user_per_minute': 'database',
         'platform.assistant_mcp_ip_per_minute': 'database',
+        'platform.documents_reaper_enabled': 'database',
       },
       rejectedSources: {},
     }
@@ -179,6 +182,7 @@ describe('AdminPlatformSettingsRoute', () => {
         assistantMcpDeactivatePerHour: 60,
         assistantMcpUserPerMinute: 300,
         assistantMcpIpPerMinute: 300,
+        documentsReaperEnabled: true,
       },
     })
     await waitFor(() => expect(screen.getAllByText('Database').length).toBeGreaterThan(0))
@@ -192,6 +196,7 @@ describe('AdminPlatformSettingsRoute', () => {
         assistantMcpDeactivatePerHour: 60,
         assistantMcpUserPerMinute: 300,
         assistantMcpIpPerMinute: 300,
+        documentsReaperEnabled: true,
       },
     })
   })
@@ -208,6 +213,7 @@ describe('AdminPlatformSettingsRoute', () => {
         assistantMcpDeactivatePerHour: 60,
         assistantMcpUserPerMinute: 300,
         assistantMcpIpPerMinute: 300,
+        documentsReaperEnabled: true,
       },
       sources: { ...defaultMeta.sources, 'bullseye.defaultChart': 'default' },
       rejectedSources: { 'bullseye.defaultChart': ['database'] },
@@ -251,6 +257,7 @@ describe('AdminPlatformSettingsRoute', () => {
         assistantMcpDeactivatePerHour: 60,
         assistantMcpUserPerMinute: 300,
         assistantMcpIpPerMinute: 300,
+        documentsReaperEnabled: true,
       },
     }
     renderPage()

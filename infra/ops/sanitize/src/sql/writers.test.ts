@@ -66,19 +66,19 @@ describe('delete, triggers, watermark', () => {
     expect(await dropTriggers(quiet, entries, 'run')).toBe(0)
   })
 
-  it('drops a consent evidence trigger on a delete_rows table', async () => {
-    const consentEntries = [
-      entry({ table: 'consent_decision', action: 'delete_rows' }),
-      entry({ table: 'consent_decision', column: 'decision', action: 'delete_rows' }),
+  it('drops a trigger on a delete_rows table', async () => {
+    const rateEntries = [
+      entry({ table: 'rate_limit_hit', action: 'delete_rows' }),
+      entry({ table: 'rate_limit_hit', column: 'limit_key', action: 'delete_rows' }),
     ]
     const conn = scripted([
       [{ run_id: 'run' }],
-      [{ trigger_name: 'consent_decision_bd', table_name: 'consent_decision' }],
+      [{ trigger_name: 'rate_limit_hit_bd', table_name: 'rate_limit_hit' }],
     ])
-    expect(await dropTriggers(conn, consentEntries, 'run')).toBe(1)
-    expect(
-      conn.sql.some((sql) => sql.includes('DROP TRIGGER IF EXISTS `consent_decision_bd`')),
-    ).toBe(true)
+    expect(await dropTriggers(conn, rateEntries, 'run')).toBe(1)
+    expect(conn.sql.some((sql) => sql.includes('DROP TRIGGER IF EXISTS `rate_limit_hit_bd`'))).toBe(
+      true,
+    )
     const attestationEntries = [
       entry({ table: 'questionnaire_attestation', action: 'delete_rows' }),
       entry({ table: 'questionnaire_attestation', column: 'typed_name', action: 'delete_rows' }),

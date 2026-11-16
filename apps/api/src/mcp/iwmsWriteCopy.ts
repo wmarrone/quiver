@@ -33,6 +33,7 @@ export const CREATE_DATA_FIELDS = [
   'equipment: category, equipmentType, ownerPracticeSlug, make, model, serialNumber, purchaseCostCents, currentValueCents, purchaseDate, warrantyExpiration, condition, isSpare, notes, calibrationDate, calibrationDueDate, assignedToUserSlug, locationSlugs.',
   'vendor_contract: scope, ownerPracticeSlug, locationSlug, vendorSlug, contractType, insuranceType, description, amountCents, billingFrequency, startDate, endDate, renewalDate, autoRenew, cancellationNoticeDays, accountNumber, contactSlug, portalUrl, status, notes, appliesToLocationSlugs, appliesToPracticeSlugs.',
   'ops_license: scope, ownerPracticeSlug, locationSlug, licenseType, issuingAuthority, licenseNumber, issuedDate, expirationDate, renewalDate, status, contactSlug, portalUrl, notes, appliesToLocationSlugs, appliesToPracticeSlugs.',
+  'document: hostType, hostSlug, documentType, title, fileName, contentType, byteSize, notes. Post the file to the returned upload credential. A failed upload is a new create with a new idempotency key.',
 ].join(' ')
 
 export const UPDATE_DATA_FIELDS = [

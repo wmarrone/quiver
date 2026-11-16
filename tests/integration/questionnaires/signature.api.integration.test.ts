@@ -37,7 +37,7 @@ import { WorkflowAssignment } from '../../../apps/api/src/entities/WorkflowAssig
 import { WorkflowAssignmentItem } from '../../../apps/api/src/entities/WorkflowAssignmentItem'
 import { WorkflowDefinition } from '../../../apps/api/src/entities/WorkflowDefinition'
 import { WorkflowResponse } from '../../../apps/api/src/entities/WorkflowResponse'
-import { QuestionnaireAttestation1745645100135 } from '../../../apps/api/src/migrations/1745645100135-QuestionnaireAttestation'
+import { QuestionnaireAttestation1745645100136 } from '../../../apps/api/src/migrations/1745645100136-QuestionnaireAttestation'
 import {
   CONSENT_PURGE_DB_USER,
   consentPurgeTestAllowed,
@@ -931,7 +931,7 @@ describeDb('questionnaire signature', () => {
       /submitted/,
     )
     await expect(
-      new QuestionnaireAttestation1745645100135().down(AppDataSource.createQueryRunner()),
+      new QuestionnaireAttestation1745645100136().down(AppDataSource.createQueryRunner()),
     ).rejects.toThrow(/evidence/)
   })
 

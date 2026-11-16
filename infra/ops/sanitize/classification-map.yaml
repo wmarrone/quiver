@@ -1,4 +1,4 @@
-map_version: 12
+map_version: 13
 contact_scrub:
   - table: location
     column: email
@@ -971,6 +971,48 @@ key_remap:
     notes: Safe-table key remap. Null for a platform document.
   - table: consent_document
     column: draft_updated_by_user_id
+    remap_format: surrogate_int
+    semantic_role: quiver_surrogate
+    identifies: staff_user
+    notes: Safe-table key remap.
+  - table: consent_approval
+    column: id
+    remap_format: surrogate_int
+    semantic_role: quiver_surrogate
+    identifies: none
+    notes: Safe-table key remap.
+  - table: consent_approval
+    column: consent_document_id
+    remap_format: surrogate_int
+    semantic_role: quiver_surrogate
+    identifies: none
+    notes: Safe-table key remap.
+  - table: consent_approval
+    column: approver_user_id
+    remap_format: surrogate_int
+    semantic_role: quiver_surrogate
+    identifies: staff_user
+    notes: Safe-table key remap.
+  - table: consent_document_version
+    column: id
+    remap_format: surrogate_int
+    semantic_role: quiver_surrogate
+    identifies: none
+    notes: Safe-table key remap.
+  - table: consent_document_version
+    column: consent_document_id
+    remap_format: surrogate_int
+    semantic_role: quiver_surrogate
+    identifies: none
+    notes: Safe-table key remap.
+  - table: consent_document_version
+    column: approval_id
+    remap_format: surrogate_int
+    semantic_role: quiver_surrogate
+    identifies: none
+    notes: Safe-table key remap.
+  - table: consent_document_version
+    column: author_user_id
     remap_format: surrogate_int
     semantic_role: quiver_surrogate
     identifies: staff_user
@@ -6045,6 +6087,12 @@ entries:
     identifies: none
     notes: "Code, count, amount, flag, or non-identity stamp. D17."
   - table: document
+    column: confirmed_at
+    action: keep
+    semantic_role: operational_metadata
+    identifies: none
+    notes: "Row bookkeeping stamp. D5b."
+  - table: document
     column: content_type
     action: keep
     semantic_role: operational_metadata
@@ -6068,6 +6116,12 @@ entries:
     semantic_role: operational_metadata
     identifies: none
     notes: "Code, count, amount, flag, or non-identity stamp. D17."
+  - table: document
+    column: etag
+    action: keep
+    semantic_role: operational_metadata
+    identifies: none
+    notes: "S3 ETag of the confirmed object. D17."
   - table: document
     column: file_name
     action: scrub_fake
@@ -6131,6 +6185,12 @@ entries:
     notes: "Object storage key. May embed a slug. Identity unlink does not rewrite
       it. D23."
   - table: document
+    column: storage_version_id
+    action: keep
+    semantic_role: operational_metadata
+    identifies: none
+    notes: "S3 version id of the confirmed object. Not a person. D17."
+  - table: document
     column: title
     action: scrub_fake
     semantic_role: free_text
@@ -6150,6 +6210,19 @@ entries:
     identifies: staff_user
     notes: "Quiver foreign key in the closed set. D1."
     remap_format: surrogate_int
+  - table: document
+    column: uploaded_via_grant_id
+    action: structural_remap
+    semantic_role: quiver_surrogate
+    identifies: staff_user
+    notes: "Foreign key to assistant_oauth_grant, which is delete_rows. ON DELETE SET NULL. D1."
+    remap_format: surrogate_int
+  - table: document
+    column: version_swept_at
+    action: keep
+    semantic_role: operational_metadata
+    identifies: none
+    notes: "Row bookkeeping stamp. D5b."
   - table: equipment
     class: safe
     action: keep
@@ -8802,259 +8875,167 @@ entries:
     action: keep
     semantic_role: operational_metadata
     identifies: none
-    notes: Consent template. Draft text is scrubbed. Decisions live in delete_rows tables.
+    notes: Consent template. Draft title, summary, and body are scrubbed. Published text lives on consent_document_version.
   - table: consent_approval
-    class: delete_rows
-    action: delete_rows
+    class: safe
+    action: keep
     semantic_role: operational_metadata
     identifies: none
-    notes: Insert-only consent evidence. Table-level delete_rows.
-  - table: consent_approval
-    column: id
-    action: delete_rows
+    notes: Staff approval of a consent draft. Ids remap. The hash and created_at stay.
+  - table: consent_document_version
+    class: safe
+    action: keep
     semantic_role: operational_metadata
     identifies: none
-    notes: Covered by the table-level delete_rows entry.
-  - table: consent_approval
-    column: consent_document_id
-    action: delete_rows
+    notes: Published consent text. Ids remap. Title, summary, and body stay as stored.
+  - table: consent_served
+    class: phi
+    action: keep
     semantic_role: operational_metadata
-    identifies: none
-    notes: Covered by the table-level delete_rows entry.
-  - table: consent_approval
+    identifies: patient
+    notes: Which published version was shown with a response. Ids remap.
+  - table: consent_served
     column: content_hash
-    action: delete_rows
+    action: keep
     semantic_role: operational_metadata
     identifies: none
-    notes: Covered by the table-level delete_rows entry.
-  - table: consent_approval
-    column: approver_user_id
-    action: delete_rows
-    semantic_role: operational_metadata
-    identifies: none
-    notes: Covered by the table-level delete_rows entry.
-  - table: consent_approval
-    column: created_at
-    action: delete_rows
-    semantic_role: operational_metadata
-    identifies: none
-    notes: Covered by the table-level delete_rows entry.
-  - table: consent_document_version
-    class: delete_rows
-    action: delete_rows
-    semantic_role: operational_metadata
-    identifies: none
-    notes: Insert-only consent evidence. Table-level delete_rows.
-  - table: consent_document_version
-    column: id
-    action: delete_rows
-    semantic_role: operational_metadata
-    identifies: none
-    notes: Covered by the table-level delete_rows entry.
-  - table: consent_document_version
-    column: consent_document_id
-    action: delete_rows
-    semantic_role: operational_metadata
-    identifies: none
-    notes: Covered by the table-level delete_rows entry.
-  - table: consent_document_version
-    column: version_number
-    action: delete_rows
-    semantic_role: operational_metadata
-    identifies: none
-    notes: Covered by the table-level delete_rows entry.
-  - table: consent_document_version
-    column: document_key
-    action: delete_rows
-    semantic_role: operational_metadata
-    identifies: none
-    notes: Covered by the table-level delete_rows entry.
-  - table: consent_document_version
-    column: consent_type
-    action: delete_rows
-    semantic_role: operational_metadata
-    identifies: none
-    notes: Covered by the table-level delete_rows entry.
-  - table: consent_document_version
-    column: title
-    action: delete_rows
-    semantic_role: operational_metadata
-    identifies: none
-    notes: Covered by the table-level delete_rows entry.
-  - table: consent_document_version
-    column: summary
-    action: delete_rows
-    semantic_role: operational_metadata
-    identifies: none
-    notes: Covered by the table-level delete_rows entry.
-  - table: consent_document_version
-    column: body
-    action: delete_rows
-    semantic_role: operational_metadata
-    identifies: none
-    notes: Covered by the table-level delete_rows entry.
-  - table: consent_document_version
-    column: content_hash
-    action: delete_rows
-    semantic_role: operational_metadata
-    identifies: none
-    notes: Covered by the table-level delete_rows entry.
-  - table: consent_document_version
-    column: approval_id
-    action: delete_rows
-    semantic_role: operational_metadata
-    identifies: none
-    notes: Covered by the table-level delete_rows entry.
-  - table: consent_document_version
-    column: author_user_id
-    action: delete_rows
-    semantic_role: operational_metadata
-    identifies: none
-    notes: Covered by the table-level delete_rows entry.
-  - table: consent_document_version
-    column: published_at
-    action: delete_rows
-    semantic_role: operational_metadata
-    identifies: none
-    notes: Covered by the table-level delete_rows entry.
-  - table: consent_served
-    class: delete_rows
-    action: delete_rows
-    semantic_role: operational_metadata
-    identifies: none
-    notes: Insert-only consent evidence. Table-level delete_rows.
-  - table: consent_served
-    column: id
-    action: delete_rows
-    semantic_role: operational_metadata
-    identifies: none
-    notes: Covered by the table-level delete_rows entry.
-  - table: consent_served
-    column: workflow_response_id
-    action: delete_rows
-    semantic_role: operational_metadata
-    identifies: none
-    notes: Covered by the table-level delete_rows entry.
-  - table: consent_served
-    column: question_id
-    action: delete_rows
-    semantic_role: operational_metadata
-    identifies: none
-    notes: Covered by the table-level delete_rows entry.
+    notes: SHA-256 of the canonical consent text.
   - table: consent_served
     column: consent_document_version_id
-    action: delete_rows
-    semantic_role: operational_metadata
+    action: structural_remap
+    semantic_role: quiver_surrogate
     identifies: none
-    notes: Covered by the table-level delete_rows entry.
+    notes: Quiver foreign key in the closed set. D1.
+    remap_format: surrogate_int
   - table: consent_served
-    column: content_hash
-    action: delete_rows
+    column: id
+    action: structural_remap
+    semantic_role: quiver_surrogate
+    identifies: none
+    notes: Quiver primary key in the closed set. D1.
+    remap_format: surrogate_int
+  - table: consent_served
+    column: question_id
+    action: keep
     semantic_role: operational_metadata
     identifies: none
-    notes: Covered by the table-level delete_rows entry.
+    notes: Questionnaire item id. Not a row id.
   - table: consent_served
     column: served_at
-    action: delete_rows
+    action: keep
     semantic_role: operational_metadata
     identifies: none
-    notes: Covered by the table-level delete_rows entry.
-  - table: consent_decision
-    class: delete_rows
-    action: delete_rows
-    semantic_role: operational_metadata
-    identifies: none
-    notes: Insert-only consent evidence. Table-level delete_rows.
-  - table: consent_decision
-    column: id
-    action: delete_rows
-    semantic_role: operational_metadata
-    identifies: none
-    notes: Covered by the table-level delete_rows entry.
-  - table: consent_decision
+    notes: Row bookkeeping stamp. D5b.
+  - table: consent_served
     column: workflow_response_id
-    action: delete_rows
-    semantic_role: operational_metadata
-    identifies: none
-    notes: Covered by the table-level delete_rows entry.
+    action: structural_remap
+    semantic_role: quiver_surrogate
+    identifies: patient
+    notes: Quiver foreign key in the closed set. D1.
+    remap_format: surrogate_int
   - table: consent_decision
-    column: question_id
-    action: delete_rows
+    class: phi
+    action: keep
     semantic_role: operational_metadata
-    identifies: none
-    notes: Covered by the table-level delete_rows entry.
+    identifies: patient
+    notes: Agree or decline for one response and question. Ids remap. The ip is faked and the user agent is nulled.
   - table: consent_decision
     column: consent_document_version_id
-    action: delete_rows
-    semantic_role: operational_metadata
+    action: structural_remap
+    semantic_role: quiver_surrogate
     identifies: none
-    notes: Covered by the table-level delete_rows entry.
+    notes: Quiver foreign key in the closed set. D1.
+    remap_format: surrogate_int
   - table: consent_decision
     column: content_hash
-    action: delete_rows
+    action: keep
     semantic_role: operational_metadata
     identifies: none
-    notes: Covered by the table-level delete_rows entry.
+    notes: SHA-256 of the canonical consent text.
+  - table: consent_decision
+    column: created_at
+    action: keep
+    semantic_role: operational_metadata
+    identifies: none
+    notes: Row bookkeeping stamp. D5b.
   - table: consent_decision
     column: decision
-    action: delete_rows
+    action: keep
     semantic_role: operational_metadata
     identifies: none
-    notes: Covered by the table-level delete_rows entry.
+    notes: agree or decline. D17.
   - table: consent_decision
-    column: withdrawable
-    action: delete_rows
-    semantic_role: operational_metadata
+    column: id
+    action: structural_remap
+    semantic_role: quiver_surrogate
     identifies: none
-    notes: Covered by the table-level delete_rows entry.
+    notes: Quiver primary key in the closed set. D1.
+    remap_format: surrogate_int
   - table: consent_decision
     column: ip
-    action: delete_rows
+    action: scrub_fake
+    semantic_role: direct_identifier
+    identifies: patient
+    notes: Client address on the decision. Same fake as audit_log.ip_address.
+    fake_format: ip
+  - table: consent_decision
+    column: question_id
+    action: keep
     semantic_role: operational_metadata
     identifies: none
-    notes: Covered by the table-level delete_rows entry.
+    notes: Questionnaire item id. Not a row id.
   - table: consent_decision
     column: user_agent
-    action: delete_rows
-    semantic_role: operational_metadata
-    identifies: none
-    notes: Covered by the table-level delete_rows entry.
+    action: secrets_null
+    semantic_role: secret
+    identifies: patient
+    notes: Client user agent. Nulled.
   - table: consent_decision
-    column: created_at
-    action: delete_rows
+    column: withdrawable
+    action: keep
     semantic_role: operational_metadata
     identifies: none
-    notes: Covered by the table-level delete_rows entry.
+    notes: Flag. True only for an optional agree. D17.
+  - table: consent_decision
+    column: workflow_response_id
+    action: structural_remap
+    semantic_role: quiver_surrogate
+    identifies: patient
+    notes: Quiver foreign key in the closed set. D1.
+    remap_format: surrogate_int
   - table: consent_withdrawal
-    class: delete_rows
-    action: delete_rows
+    class: phi
+    action: keep
     semantic_role: operational_metadata
-    identifies: none
-    notes: Insert-only consent evidence. Table-level delete_rows.
-  - table: consent_withdrawal
-    column: id
-    action: delete_rows
-    semantic_role: operational_metadata
-    identifies: none
-    notes: Covered by the table-level delete_rows entry.
-  - table: consent_withdrawal
-    column: consent_decision_id
-    action: delete_rows
-    semantic_role: operational_metadata
-    identifies: none
-    notes: Covered by the table-level delete_rows entry.
+    identifies: patient
+    notes: Staff withdrawal of an optional consent. Ids remap.
   - table: consent_withdrawal
     column: actor_user_id
-    action: delete_rows
-    semantic_role: operational_metadata
-    identifies: none
-    notes: Covered by the table-level delete_rows entry.
+    action: structural_remap
+    semantic_role: quiver_surrogate
+    identifies: staff_user
+    notes: Quiver foreign key in the closed set. D1.
+    remap_format: surrogate_int
+  - table: consent_withdrawal
+    column: consent_decision_id
+    action: structural_remap
+    semantic_role: quiver_surrogate
+    identifies: patient
+    notes: Quiver foreign key in the closed set. D1.
+    remap_format: surrogate_int
   - table: consent_withdrawal
     column: created_at
-    action: delete_rows
+    action: keep
     semantic_role: operational_metadata
     identifies: none
-    notes: Covered by the table-level delete_rows entry.
+    notes: Row bookkeeping stamp. D5b.
+  - table: consent_withdrawal
+    column: id
+    action: structural_remap
+    semantic_role: quiver_surrogate
+    identifies: none
+    notes: Quiver primary key in the closed set. D1.
+    remap_format: surrogate_int
   - table: questionnaire_attestation
     class: delete_rows
     action: delete_rows

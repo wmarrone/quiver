@@ -6,6 +6,13 @@
       "recomputed_revision",
       "updated_at"
     ],
+    "consent_approval": [
+      "approver_user_id",
+      "consent_document_id",
+      "content_hash",
+      "created_at",
+      "id"
+    ],
     "consent_document": [
       "consent_type",
       "created_at",
@@ -19,6 +26,20 @@
       "org_scope_id",
       "slug",
       "updated_at"
+    ],
+    "consent_document_version": [
+      "approval_id",
+      "author_user_id",
+      "body",
+      "consent_document_id",
+      "consent_type",
+      "content_hash",
+      "document_key",
+      "id",
+      "published_at",
+      "summary",
+      "title",
+      "version_number"
     ],
     "equipment": [
       "assigned_to_user_id",

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { QueryRunner } from 'typeorm'
 import { CONSENT_PURGE_DB_USER } from '../../consent/consentPurgeUser'
-import { QuestionnaireAttestation1745645100135 } from '../../../migrations/1745645100135-QuestionnaireAttestation'
+import { QuestionnaireAttestation1745645100136 } from '../../../migrations/1745645100136-QuestionnaireAttestation'
 import { deviceClass, verificationSnapshot } from '../attestationService'
 
 describe('attestation migration', () => {
@@ -12,7 +12,7 @@ describe('attestation migration', () => {
         queries.push(sql)
       },
     }
-    await new QuestionnaireAttestation1745645100135().up(runner as unknown as QueryRunner)
+    await new QuestionnaireAttestation1745645100136().up(runner as unknown as QueryRunner)
     expect(
       queries.some((sql) => sql.includes('BEFORE DELETE') && sql.includes(CONSENT_PURGE_DB_USER)),
     ).toBe(true)
@@ -29,7 +29,7 @@ describe('attestation migration down', () => {
         return []
       },
     }
-    await new QuestionnaireAttestation1745645100135().down(runner as unknown as QueryRunner)
+    await new QuestionnaireAttestation1745645100136().down(runner as unknown as QueryRunner)
     const trigger = queries.findIndex((sql) => sql.includes('DROP TRIGGER'))
     const table = queries.findIndex((sql) => sql.includes('DROP TABLE'))
     expect(trigger).toBeGreaterThanOrEqual(0)
@@ -47,7 +47,7 @@ describe('attestation migration down', () => {
       },
     }
     await expect(
-      new QuestionnaireAttestation1745645100135().down(runner as unknown as QueryRunner),
+      new QuestionnaireAttestation1745645100136().down(runner as unknown as QueryRunner),
     ).rejects.toThrow(/evidence/)
     expect(queries.some((sql) => sql.includes('DROP'))).toBe(false)
   })

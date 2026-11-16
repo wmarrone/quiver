@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { DEFINITION_KINDS, DEFINITION_SURFACES } from './api/definitions.js'
+import { kpiHistoryClassSchema, kpiHistoryDomainSchema } from './api/kpiHistory.js'
 import { DOCUMENT_HOST_TYPES, type DocumentHostTypeKey } from './documentHostTypes.js'
 import { EQUIPMENT_CATEGORIES, type EquipmentCategoryKey } from './equipmentCategories.js'
 import { LOCATION_TYPES } from './locationType.js'
@@ -118,6 +119,8 @@ export const listDefinitionsInputSchema = z
     surface: z.enum(DEFINITION_SURFACES).optional(),
     query: z.string().trim().min(1).max(80).optional(),
     orgSlug: orgSlugField.optional(),
+    domain: kpiHistoryDomainSchema.optional(),
+    kpiClass: kpiHistoryClassSchema.optional(),
   })
   .strict()
 
@@ -135,6 +138,57 @@ export const getDefinitionInputSchema = z
   .strict()
 
 export type GetDefinitionInput = z.infer<typeof getDefinitionInputSchema>
+
+const orgScopeNodeId = z
+  .string()
+  .regex(/^(?:root|granted|(?:network|practice|ou|loc|unattributed):[a-z0-9]+(?:-[a-z0-9]+)*)$/)
+
+/** `get_kpi_scope_tree` arguments. Anything else is rejected before composition. */
+export const getKpiScopeTreeInputSchema = z
+  .object({
+    orgSlug: orgSlugField.optional(),
+  })
+  .strict()
+
+export type GetKpiScopeTreeInput = z.infer<typeof getKpiScopeTreeInputSchema>
+
+/**
+ * `get_kpi_history` arguments. `kpiIds` is the catalog tuple from the one
+ * group list. `pageSize` is not an argument.
+ */
+export function getKpiHistoryInputSchema(kpiIds: readonly [string, ...string[]]) {
+  return z
+    .object({
+      orgSlug: orgSlugField.optional(),
+      nodes: z.array(orgScopeNodeId).min(1).max(40).optional(),
+      months: z.number().int().min(1).max(240).optional(),
+      endMonth: z
+        .string()
+        .regex(/^\d{4}-(0[1-9]|1[0-2])$/)
+        .optional(),
+      includeCurrentMonth: z.boolean().optional(),
+      includeBreakdown: z.boolean().optional(),
+      kpiIds: z
+        .array(z.enum(kpiIds))
+        .min(1)
+        .max(kpiIds.length)
+        .superRefine((ids, ctx) => {
+          if (new Set(ids).size !== ids.length) {
+            ctx.addIssue({ code: 'custom', message: 'duplicate kpiId' })
+          }
+        })
+        .optional(),
+      domain: kpiHistoryDomainSchema.optional(),
+      kpiClass: kpiHistoryClassSchema.optional(),
+      cursor: z
+        .string()
+        .regex(/^[A-Za-z0-9_-]{1,256}$/)
+        .optional(),
+    })
+    .strict()
+}
+
+export type GetKpiHistoryInput = z.infer<ReturnType<typeof getKpiHistoryInputSchema>>
 
 /**
  * IWMS resources an assistant can list. `org_profile` has no slug route.

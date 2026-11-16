@@ -22,6 +22,7 @@ describe('assistant write allowlist', () => {
     expect(catalogWriteRoutes()).toEqual([...ASSISTANT_BEARER_WRITE_ROUTES])
     expect(ASSISTANT_BEARER_WRITE_ROUTES.filter((route) => route.suffix != null)).toEqual([
       { method: 'PUT', path: '/api/operating-units', slug: true, suffix: 'members' },
+      { method: 'POST', path: '/api/documents', slug: true, suffix: 'confirm' },
     ])
   })
 
@@ -49,8 +50,6 @@ describe('assistant write allowlist', () => {
       ['DELETE', '/api/locations/Ab12'],
       ['DELETE', '/api/operating-units/Ab12'],
       ['DELETE', '/api/org-profile'],
-      ['POST', '/api/documents'],
-      ['POST', '/api/documents/Ab12/confirm'],
       ['GET', '/api/documents/Ab12/content'],
       ['PATCH', '/api/documents/Ab12/confirm'],
       ['DELETE', '/api/documents/Ab12/content'],
@@ -115,22 +114,25 @@ describe('assistant write allowlist', () => {
     expect(isNeverAgentPath('/api/auth-domains')).toBe(false)
   })
 
-  it('keeps document content and confirm off every agent path', () => {
+  it('admits composed document create and confirm and keeps content off', () => {
     expect(isNeverAgentPath('/api/documents/Ab12/content')).toBe(true)
-    expect(isNeverAgentPath('/api/documents/Ab12/confirm')).toBe(true)
-    expect(isNeverAgentPath('/api/documents/Ab12')).toBe(false)
-    expect(isNeverAgentPath('/api/documents')).toBe(false)
+    expect(isNeverAgentPath('/api/documents/Ab12/confirm')).toBe(false)
+    expect(isAssistantBearerWriteRoute(req('POST', '/api/documents'), true)).toBe(true)
+    expect(isAssistantBearerWriteRoute(req('POST', '/api/documents'), false)).toBe(false)
+    expect(isAssistantBearerWriteRoute(req('POST', '/api/documents/Ab12/confirm'), true)).toBe(true)
+    expect(isAssistantBearerWriteRoute(req('POST', '/api/documents/Ab12/confirm'), false)).toBe(
+      false,
+    )
     for (const method of ['GET', 'POST', 'PATCH', 'PUT', 'DELETE']) {
       expect(isAssistantBearerWriteRoute(req(method, '/api/documents/Ab12/content'), true)).toBe(
-        false,
-      )
-      expect(isAssistantBearerWriteRoute(req(method, '/api/documents/Ab12/confirm'), true)).toBe(
         false,
       )
       expect(isAssistantBearerWriteRoute(req(method, '/api/documents/Ab12/content'), false)).toBe(
         false,
       )
-      expect(isAssistantBearerWriteRoute(req(method, '/api/documents/Ab12/confirm'), false)).toBe(
+    }
+    for (const method of ['GET', 'PATCH', 'PUT', 'DELETE']) {
+      expect(isAssistantBearerWriteRoute(req(method, '/api/documents/Ab12/confirm'), true)).toBe(
         false,
       )
     }
@@ -138,6 +140,5 @@ describe('assistant write allowlist', () => {
     expect(isAssistantBearerWriteRoute(req('DELETE', '/api/documents/Ab12'), true)).toBe(true)
     expect(isAssistantBearerWriteRoute(req('PATCH', '/api/documents/Ab12'), false)).toBe(false)
     expect(isAssistantBearerWriteRoute(req('DELETE', '/api/documents/Ab12'), false)).toBe(false)
-    expect(isAssistantBearerWriteRoute(req('POST', '/api/documents'), true)).toBe(false)
   })
 })

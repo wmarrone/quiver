@@ -38,7 +38,9 @@ const storedStatus = DOCUMENT_STATUS_BY_KEY.get('stored')!.code
 const CROSS_ORG_DENIED = '/problems/cross-org-denied'
 
 const storage = {
-  presignPut: async () => 'https://example.invalid/put',
+  getExpiresInSeconds: () => 300,
+  presignPost: async () => ({ url: 'https://example.invalid/post', fields: { key: 'k' } }),
+  getObjectPrefix: async () => new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2d]),
   presignGet: async () => 'https://example.invalid/get',
   headObject: async () => ({
     exists: true,
@@ -232,6 +234,8 @@ describeOrSkip('document writes use the host-org edge (set QUIVER_INTEGRATION_DB
     const location = await seedLocation(member.id)
     const stored = await seedDocument(member.id, location.id, 'stored')
     const pending = await seedDocument(member.id, location.id, 'pending')
+    pending.uploadedByUserId = admin.id
+    await AppDataSource.getRepository(Document).save(pending)
     const doomed = await seedDocument(member.id, location.id, 'stored')
     const app = appFor(admin, network)
 
@@ -280,6 +284,8 @@ describeOrSkip('document writes use the host-org edge (set QUIVER_INTEGRATION_DB
     const location = await seedLocation(practice.id)
     const stored = await seedDocument(practice.id, location.id, 'stored')
     const pending = await seedDocument(practice.id, location.id, 'pending')
+    pending.uploadedByUserId = user.id
+    await AppDataSource.getRepository(Document).save(pending)
     const app = appFor(user, practice)
 
     const created = await request(app).post('/api/documents').send(createBody(location.slug))

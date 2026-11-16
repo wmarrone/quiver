@@ -1,6 +1,7 @@
 import {
   getDefinitionInputSchema,
   getIwmsRecordInputSchema,
+  getKpiScopeTreeInputSchema,
   getPracticeInputSchema,
   listDefinitionsInputSchema,
   listIwmsRecordsInputSchema,
@@ -65,6 +66,28 @@ import {
   rejectPreviewIwmsDeactivation,
 } from './previewIwmsDeactivationTool'
 import { IWMS_INPUT_REJECTED } from './iwmsReadTool'
+import {
+  CONFIRM_DOCUMENT_DESCRIPTION,
+  confirmDocumentInputSchema,
+  executeConfirmDocument,
+  rejectConfirmDocument,
+} from './confirmDocumentTool'
+import {
+  executeGetDocumentDownloadUrl,
+  GET_DOCUMENT_DOWNLOAD_URL_DESCRIPTION,
+  getDocumentDownloadUrlInputSchema,
+} from './getDocumentDownloadUrlTool'
+import {
+  executeGetKpiHistory,
+  GET_KPI_HISTORY_DESCRIPTION,
+  GET_KPI_HISTORY_REJECTED,
+  getKpiHistoryToolInputSchema,
+} from './getKpiHistoryTool'
+import {
+  executeGetKpiScopeTree,
+  GET_KPI_SCOPE_TREE_DESCRIPTION,
+  GET_KPI_SCOPE_TREE_REJECTED,
+} from './getKpiScopeTreeTool'
 import { type McpTool } from './mcpToolContract'
 
 export {
@@ -171,6 +194,43 @@ const previewIwmsDeactivationTool: McpTool = {
   audit: 'self',
 }
 
+const confirmDocumentTool: McpTool = {
+  name: 'confirm_document',
+  description: CONFIRM_DOCUMENT_DESCRIPTION,
+  failureMessage: 'The confirm did not finish.',
+  inputSchema: confirmDocumentInputSchema,
+  invalidArguments: (error) => rejectConfirmDocument(error),
+  execute: executeConfirmDocument,
+  audit: 'self',
+  writes: true,
+}
+
+const getDocumentDownloadUrlTool: McpTool = {
+  name: 'get_document_download_url',
+  description: GET_DOCUMENT_DOWNLOAD_URL_DESCRIPTION,
+  failureMessage: 'The download link was not issued.',
+  inputSchema: getDocumentDownloadUrlInputSchema,
+  execute: executeGetDocumentDownloadUrl,
+}
+
+const getKpiScopeTreeTool: McpTool = {
+  name: 'get_kpi_scope_tree',
+  description: GET_KPI_SCOPE_TREE_DESCRIPTION,
+  failureMessage: 'The KPI scope tree did not finish.',
+  inputSchema: getKpiScopeTreeInputSchema,
+  invalidArguments: () => GET_KPI_SCOPE_TREE_REJECTED,
+  execute: executeGetKpiScopeTree,
+}
+
+const getKpiHistoryTool: McpTool = {
+  name: 'get_kpi_history',
+  description: GET_KPI_HISTORY_DESCRIPTION,
+  failureMessage: 'The KPI history did not finish.',
+  inputSchema: getKpiHistoryToolInputSchema,
+  invalidArguments: () => GET_KPI_HISTORY_REJECTED,
+  execute: executeGetKpiHistory,
+}
+
 const deactivateIwmsRecordTool: McpTool = {
   name: 'deactivate_iwms_record',
   description: DEACTIVATE_IWMS_RECORD_DESCRIPTION,
@@ -192,9 +252,13 @@ export const MCP_TOOLS: readonly McpTool[] = [
   listIwmsRecordsTool,
   getIwmsRecordTool,
   createIwmsRecordTool,
+  confirmDocumentTool,
+  getDocumentDownloadUrlTool,
   updateIwmsRecordTool,
   previewIwmsDeactivationTool,
   deactivateIwmsRecordTool,
+  getKpiScopeTreeTool,
+  getKpiHistoryTool,
 ]
 
 export function findMcpTool(name: string): McpTool | undefined {

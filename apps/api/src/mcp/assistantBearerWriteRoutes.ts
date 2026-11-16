@@ -9,7 +9,7 @@ export type AssistantBearerWriteRoute = {
    * With `suffix`, the route is `<path>/<slug>/<suffix>` and the suffix is required.
    */
   slug: boolean
-  suffix?: 'members'
+  suffix?: 'members' | 'confirm'
 }
 
 /**
@@ -41,6 +41,8 @@ export const ASSISTANT_BEARER_WRITE_ROUTES: readonly AssistantBearerWriteRoute[]
   { method: 'DELETE', path: '/api/equipment', slug: true },
   { method: 'DELETE', path: '/api/vendor-contracts', slug: true },
   { method: 'DELETE', path: '/api/ops-licenses', slug: true },
+  { method: 'POST', path: '/api/documents', slug: false },
+  { method: 'POST', path: '/api/documents', slug: true, suffix: 'confirm' },
   { method: 'PATCH', path: '/api/documents', slug: true },
   { method: 'DELETE', path: '/api/documents', slug: true },
 ]
@@ -62,7 +64,6 @@ export const ASSISTANT_NEVER_AGENT_ROUTES = [
   '/api/internal/platform-settings',
   '/api/auth-domains/:slug/memberships',
   '/api/documents/:slug/content',
-  '/api/documents/:slug/confirm',
 ] as const
 
 const SLUG = /^[A-Za-z0-9]{1,24}$/

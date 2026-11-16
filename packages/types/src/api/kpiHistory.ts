@@ -1,5 +1,31 @@
 import { z } from 'zod'
 
+export const KPI_HISTORY_PAGE_CELL_CAP = 4000
+
+export const kpiHistoryDomainSchema = z.enum([
+  'demand',
+  'capacity',
+  'conversion',
+  'retention',
+  'revenue',
+  'cash',
+  'queue',
+  'levers',
+])
+
+export const kpiHistoryClassSchema = z.enum(['leading', 'lagging'])
+
+export const kpiDirectionSchema = z.enum(['higherIsBetter', 'lowerIsBetter', 'neutral'])
+
+export const kpiPoolingKindSchema = z.enum(['sum', 'ratio', 'liveQueue', 'practiceDistinct'])
+
+export type KpiHistoryDomain = z.infer<typeof kpiHistoryDomainSchema>
+export type KpiHistoryClass = z.infer<typeof kpiHistoryClassSchema>
+export type KpiDirection = z.infer<typeof kpiDirectionSchema>
+export type KpiPoolingKind = z.infer<typeof kpiPoolingKindSchema>
+
+const kpiIdToken = /^[a-z]+\.[a-z0-9-]+$/
+
 export const kpiHistoryScopeKind = z.enum([
   'location',
   'operatingUnit',
@@ -20,7 +46,40 @@ export const kpiHistoryQuery = z.strictObject({
   /** Comma-separated tree node ids. Omitted means the tree's default selection. */
   nodes: z.string().min(1).max(4000).optional(),
   includeBreakdown: z.enum(['true', 'false']).optional(),
-  kpiId: z.string().min(1).optional(),
+  /**
+   * Comma list of catalog ids. Shape and count only. Membership, duplicates,
+   * and unknown ids are a controller check.
+   */
+  kpiId: z
+    .string()
+    .min(1)
+    .superRefine((value, ctx) => {
+      const parts = value.split(',')
+      if (parts.length < 1 || parts.length > 58) {
+        ctx.addIssue({ code: 'custom', message: 'kpiId count' })
+        return
+      }
+      for (const part of parts) {
+        if (!kpiIdToken.test(part)) {
+          ctx.addIssue({ code: 'custom', message: 'kpiId shape' })
+          return
+        }
+      }
+    })
+    .optional(),
+  domain: kpiHistoryDomainSchema.optional(),
+  kpiClass: kpiHistoryClassSchema.optional(),
+  /** Cell budget. Values above the cap are clamped, not rejected. */
+  pageSize: z.coerce
+    .number()
+    .int()
+    .min(1)
+    .transform((value) => Math.min(value, KPI_HISTORY_PAGE_CELL_CAP))
+    .optional(),
+  cursor: z
+    .string()
+    .regex(/^[A-Za-z0-9_-]{1,256}$/)
+    .optional(),
 })
 
 export type KpiHistoryQuery = z.infer<typeof kpiHistoryQuery>
@@ -75,12 +134,18 @@ export const adjustmentBreakdownCell = z.union([
 ])
 
 export const kpiHistoryAdjustments = z.strictObject({
-  otherTypeCount: z.number().int(),
-  revenue: z.array(adjustmentBreakdownCell),
-  atp: z.array(adjustmentBreakdownCell),
-  privateAtp: z.array(adjustmentBreakdownCell),
-  tpaFit: z.array(adjustmentBreakdownCell),
-  tpaAddl: z.array(adjustmentBreakdownCell),
+  otherTypeCount: z.number().int().optional(),
+  revenue: z.array(adjustmentBreakdownCell).optional(),
+  atp: z.array(adjustmentBreakdownCell).optional(),
+  privateAtp: z.array(adjustmentBreakdownCell).optional(),
+  tpaFit: z.array(adjustmentBreakdownCell).optional(),
+  tpaAddl: z.array(adjustmentBreakdownCell).optional(),
+})
+
+export const kpiHistoryPage = z.strictObject({
+  nextCursor: z.string().nullable(),
+  totalUnits: z.number().int(),
+  returnedUnits: z.number().int(),
 })
 
 export const kpiHistoryResponse = z.strictObject({
@@ -89,9 +154,14 @@ export const kpiHistoryResponse = z.strictObject({
   breakdown: z.array(kpiHistoryScope).optional(),
   adjustments: kpiHistoryAdjustments.optional(),
   currentMonthComputedAt: z.string().nullable().optional(),
+  page: kpiHistoryPage.optional(),
+  definitionVersion: z.number().int().optional(),
+  computationVersion: z.number().int().optional(),
 })
 
 export type KpiHistoryResponse = z.infer<typeof kpiHistoryResponse>
+export type KpiHistoryPage = z.infer<typeof kpiHistoryPage>
+export type KpiHistoryAdjustments = z.infer<typeof kpiHistoryAdjustments>
 export type KpiHistoryScope = z.infer<typeof kpiHistoryScope>
 export type KpiCell = z.infer<typeof kpiCell>
 export type KpiNote = z.infer<typeof kpiNote>
