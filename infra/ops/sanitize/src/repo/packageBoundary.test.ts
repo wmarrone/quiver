@@ -100,9 +100,7 @@ export function addedRouteKeys(before: string, after: string): string[] {
  * Application routes this branch may add. Anything else fails the master comparison.
  * Drop a route from this set once it is on master.
  */
-const APPROVED_APPLICATION_ROUTES = new Set<string>([
-  'apps/api/src/routes/documents.ts get /:slug/download-url',
-])
+const APPROVED_APPLICATION_ROUTES = new Set<string>([])
 
 export function unapprovedApplicationRoutes(added: readonly string[]): string[] {
   return added.filter((key) => !APPROVED_APPLICATION_ROUTES.has(key))
