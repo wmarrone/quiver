@@ -1,7 +1,7 @@
 import type { DataSource, EntityManager } from 'typeorm'
 import {
+  isSignatureQuestion,
   nfcValue,
-  omitHiddenAnswers,
   parseQuestionnaireSchema,
   type QuestionnaireAnswers,
 } from '@quiver/types'
@@ -122,8 +122,19 @@ function storedGuestAnswers(
   schemaRaw: unknown,
   answers: Record<string, unknown>,
 ): QuestionnaireAnswers {
-  const schema = parseQuestionnaireSchema(schemaRaw)
-  return nfcValue(omitHiddenAnswers(schema, answers)) as QuestionnaireAnswers
+  const next: Record<string, unknown> = { ...answers }
+  try {
+    const schema = parseQuestionnaireSchema(schemaRaw)
+    for (const question of schema.questions) {
+      if (!isSignatureQuestion(question) || !Object.hasOwn(next, question.id)) continue
+      const value = next[question.id]
+      if (value == null || typeof value !== 'object') continue
+      next[question.id] = { accepted: (value as { accepted?: unknown }).accepted === true }
+    }
+  } catch {
+    // An unreadable schema is stored as given. Signature text is stripped when it parses.
+  }
+  return nfcValue(next) as QuestionnaireAnswers
 }
 
 export async function saveItemDraft(
