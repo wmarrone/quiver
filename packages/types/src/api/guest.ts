@@ -48,6 +48,7 @@ export type GuestPacketResponse = {
   completedAt: string | null
   verified: boolean
   verificationPolicy: WorkflowVerificationPolicy
+  kiosk: boolean
   items: GuestPacketItemSummary[]
 }
 

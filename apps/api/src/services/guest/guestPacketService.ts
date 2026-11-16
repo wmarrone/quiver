@@ -46,6 +46,7 @@ export async function buildPacketResponse(
     completedAt: assignment.completedAt?.toISOString() ?? null,
     verified,
     verificationPolicy: assignment.verificationPolicy,
+    kiosk: principal.kiosk,
     items: rows.map(({ item, definition, response }) => ({
       id: item.id,
       sequence: item.sequence,
