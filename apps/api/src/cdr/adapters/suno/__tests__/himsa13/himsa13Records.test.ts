@@ -10,6 +10,10 @@ import {
   type Himsa13RecordId,
 } from '@quiver/types'
 import { extractAsiMeasurements } from '../../../../../services/arrowSpeechIndex/asiMeasureExtract'
+import {
+  BULLSEYE_FREQUENCIES,
+  type BullseyeFrequency,
+} from '../../../../../services/bullseye/bullseyeConfig'
 import { extractBullseyeMeasurements } from '../../../../../services/bullseye/bullseyeMeasureExtract'
 import { NOAH_ES_CAPTURE_STRING_CAP_BYTES } from '../../../noahEs/noahEsLimits'
 import { projectAudgFromHimsa } from '../../sunoNoahHimsaProjections'
@@ -230,12 +234,16 @@ function pointAt(ear: AudgEarV1, frequencyHz: number) {
   return point!
 }
 
+function isBullseyeFrequency(freq: number): freq is BullseyeFrequency {
+  return (BULLSEYE_FREQUENCIES as readonly number[]).includes(freq)
+}
+
 function assertNonThresholdExcludedFromMaps(
   audg: AudgDataV1,
   side: 'left' | 'right',
   nonThresholdFrequenciesHz: readonly number[],
   expectedStatus: AudgTonePointStatus,
-  scoredFrequencyHz: number,
+  scoredFrequencyHz: BullseyeFrequency,
   scoredLevelDb: number,
 ): void {
   const acEar = findEar(audg, side, 'AC', { aided: false })
@@ -296,7 +304,10 @@ function assertNonThresholdExcludedFromMaps(
   const isolatedBullseye = extractBullseyeMeasurements(nonThresholdOnly, MINIMAL_REMS_BOTH)
   const isolatedAsi = extractAsiMeasurements(nonThresholdOnly, [])
   for (const freq of nonThresholdFrequenciesHz) {
-    expect(isolatedBullseye?.audiogram[side][freq]).toBeUndefined()
+    const bullseyeLevel = isBullseyeFrequency(freq)
+      ? isolatedBullseye?.audiogram[side][freq]
+      : undefined
+    expect(bullseyeLevel).toBeUndefined()
     expect(isolatedAsi.audiogramPrimary[side][freq]).toBeUndefined()
     expect(isolatedAsi.audiogramStrict[side][freq]).toBeUndefined()
   }
