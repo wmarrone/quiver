@@ -188,7 +188,10 @@ export function nfcValue(value: unknown): unknown {
 
 export function canSignRestrictedConsent(proxy: SignatureAttest['proxy']): boolean {
   if (proxy == null) return true
-  if ((MINOR_PROXY_RELATIONSHIPS as readonly string[]).includes(proxy.relationship)) {
+  if (
+    proxy.relationship != null &&
+    (MINOR_PROXY_RELATIONSHIPS as readonly string[]).includes(proxy.relationship)
+  ) {
     return true
   }
   return proxy.authority != null
@@ -200,6 +203,7 @@ export function isRestrictedConsentType(consentType: string): boolean {
 
 export function proxySatisfiesMinor(proxy: SignatureAttest['proxy']): boolean {
   return (
-    proxy != null && (MINOR_PROXY_RELATIONSHIPS as readonly string[]).includes(proxy.relationship)
+    proxy?.relationship != null &&
+    (MINOR_PROXY_RELATIONSHIPS as readonly string[]).includes(proxy.relationship)
   )
 }
