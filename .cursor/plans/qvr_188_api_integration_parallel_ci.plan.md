@@ -110,7 +110,11 @@ Every one of the 12 also calls `runMigrations()` itself (for example `users.api.
 
 Mark's ruling via LeBron, Nov 16, 2026, 1:31 PM CT (comment ee359a74) is option C, per-worker databases, inside 2 vitest shards, with N = 2. Databases are safe-name guarded, created and migrated one at a time, and the QVR-103 env leak is fixed first. Option B category jobs are not used, because they need manual rebalancing. The data agrees with a small N: assistant is 71% of the time and one file is 52%. N = 2 holds until `validate` gets faster, and is revisited after QVR-157 slice 1.
 
-The card's Slice 0 acceptance check needs the per-category weight table above (met, from real durations) and a written choice of option and N (met, above). The card's other Slice 0 item, a vitest `json`/`junit` artifact on 5 or more green runs, needs a workflow edit that is not approved. The 9 log-parsed runs stand in for it, and the artifact lands with Slice 1.
+The card's Slice 0 acceptance check needs the per-category weight table above (met, from real durations) and a written choice of option and N (met, above). The card's other Slice 0 item, a vitest `json`/`junit` artifact on 5 or more green runs, needs a workflow edit that is not approved. The log-parsed runs stand in for it, and the artifact lands with Slice 1.
+
+### Re-measurement (Nov 16, 2026)
+
+Parsed again from the default reporter in eight green integration logs: Nov 11 run 43048447880 (job 4.1 min, 48 files), Nov 13 run 43504610417 (job 9.1 min, 111 files), and six Nov 16 runs (120 or 121 files, jobs 13.4 to 15.6 min). The top 20, totals, growth commits, and the Slice 1 note are in [qvr_188_slice0_measurement.md](qvr_188_slice0_measurement.md). On the latest 120-file run (43936293420) `assistantMcpKpiHistory.test.ts` is 299 s of 519 s summed file time, and the deep-paging test inside it is 280 s. Zero file overlaps in every parsed log. This does not change Slice 1: option C inside 2 shards, N = 2. No `json` or `junit` artifact was added.
 
 ## Slice 1: parallel shards, isolated databases, merged coverage
 
@@ -335,9 +339,9 @@ LeBron's plan R1 PM call (comment 54d31a02, Nov 16, 2026) stands, accepting Blac
 ## Measurement method
 
 - Run and job timings: Actions REST API, `/actions/workflows/ci-pr.yml/runs` and `/actions/runs/{id}/attempts/{n}/jobs`, for every `ci-pr` run created since 2026-11-01.
-- Per-file durations: default vitest reporter lines parsed from the job logs of runs 42898100878, 43048447880, 43504610417, 43762128459, 43778030374, 43784196296, 43887842595, 43903634351 and 43915503165. Only file names, test counts, durations and run IDs were kept.
+- Per-file durations: default vitest reporter lines parsed from the job logs. The Nov 16 re-measurement used runs 43048447880, 43504610417, 43887842595, 43903634351, 43915503165, 43930133144, 43936293420, and 43939214724. Only file names, test counts, durations, and run IDs were kept. Tables are in [qvr_188_slice0_measurement.md](qvr_188_slice0_measurement.md).
 - Branch attribution: run head branches on Nov 15, compared with the PR 114 merge time.
 - Expected file list: `vitest list --config vitest.integration.config.ts --filesOnly --json`, run locally from `apps/api`. The permanent check and the merge job use `ASSISTANT_COVERAGE=1` only (120 files). Slice 0 also listed the config with the variable unset (72 files); that list is not a gate.
 - Database-gated scan: the R2 content rule (a read of `QUIVER_INTEGRATION_DB` or its helpers, or `AppDataSource.initialize(`), run locally over all 875 `*.test.ts` files. The BH188P-4 signals and the vitest include-glob scan are Slice 2 and were not part of that count.
-- Vitest defaults: read from the installed `vitest@3.2.4` dist.
-- Not measured: `nproc` on the runner (inferred), and per-test durations beyond vitest's slow-test lines.
+- Vitest defaults: the lockfile pins `vitest@3.2.4`. The Nov 16 re-measurement did not re-read the dist chunk, because it was not installed in that environment. Serial behaviour is from the logs (zero file overlaps; phase sum close to vitest wall).
+- Not measured: `nproc` on the runner (inferred). A `json` or `junit` artifact is not uploaded. Per-test durations other than the slow deep-paging check are not in the default reporter.
