@@ -80,7 +80,7 @@ Hypotheses, not confirmed: the same files got 10-35% slower between Nov 13 and N
 
 ### Database-gated files that the integration config does not select
 
-I ran the card's content rule over all 875 `*.test.ts` files in the repo, outside `node_modules` and the sanitize package's own `*.integration.test.ts` suite. Detection is by content, not by file name. A file counts as database-gated if it reads `QUIVER_INTEGRATION_DB` directly or via its helpers (`integrationDbGuard`, `isIntegrationDbEnabled`, `describeDb`, `integrationEnabled`), or initialises `AppDataSource` (`AppDataSource.initialize(`). 85 files match. I compared them with `vitest list --config vitest.integration.config.ts --filesOnly --json`, which selects 120 files with `ASSISTANT_COVERAGE=1` and 72 without.
+I ran the card's content rule over all 875 `*.test.ts` files in the repo, outside `node_modules` and the sanitize package's own `*.integration.test.ts` suite. Detection is by content, not by file name. A file counts as database-gated if it reads `QUIVER_INTEGRATION_DB` directly or via its helpers (`integrationDbGuard`, `isIntegrationDbEnabled`, `describeDb`, `integrationEnabled`), or initialises `AppDataSource` (`AppDataSource.initialize(`). 85 files match. I compared them with `vitest list --config vitest.integration.config.ts --filesOnly --json`, which selects 120 files with `ASSISTANT_COVERAGE=1` and 72 without. The permanent check uses the CI include branch only (`ASSISTANT_COVERAGE=1`, 120 files). The 72-file list is a Slice 0 measurement and is not a second gate (LeBron plan R1 PM call, comment 54d31a02, Nov 16, 2026).
 
 **Not selected (14), matching the card exactly:**
 
@@ -101,7 +101,7 @@ I ran the card's content rule over all 875 `*.test.ts` files in the repo, outsid
 | `apps/api/src/__tests__/auth/authRateLimit.test.ts` | flag only (stubs it) | not in QVR-85 |
 | `apps/api/src/__tests__/support/integrationDbGuard.test.ts` | flag, guard (stubs it) | not in QVR-85 |
 
-`apps/api/src/middleware/__tests__/assistantBearer.test.ts` stubs the flag with `vi.stubEnv` (line 443). It is selected only on the `ASSISTANT_COVERAGE=1` branch, because it is an assistant coverage unit file. All 12 database files gate on `QUIVER_INTEGRATION_DB === '1'` with a private `describeOrSkip`, and the unit job collects them through `apps/api/vitest.config.ts` line 29. So they skip there and **never run against MySQL anywhere in CI**.
+`apps/api/src/middleware/__tests__/assistantBearer.test.ts` stubs the flag with `vi.stubEnv` (line 443). The integration config already selects it on the CI include branch (`ASSISTANT_COVERAGE=1`, `vitest.integration.config.ts` line 56), because it is an assistant coverage unit file. It stays selected and off the exclusion list. The 12 database files gate on `QUIVER_INTEGRATION_DB === '1'` with a private `describeOrSkip`, and the unit job collects them through `apps/api/vitest.config.ts` line 29. So they skip there and **never run against MySQL anywhere in CI**.
 
 Every one of the 12 also calls `runMigrations()` itself (for example `users.api.integration.test.ts` line 203, `retireFranchiseAndBuyingGroup.integration.test.ts` line 19). That breaks the card's rule that migrations run once per shard database in `globalSetup`, never concurrently against one schema. So including any of them unchanged would break Requirement 2. Fixing that is QVR-85 AC6.
 
@@ -214,13 +214,14 @@ Each of the 14 files above is included or excluded with a reason. The exclusion 
 | File | Decision | Reason |
 | -- | -- | -- |
 | The 12 database files (QVR-85 items 2, 3, 7, 8, 9, 12-18) | Exclude, for now | "QVR-85 item N: runs its own `runMigrations()` and private `describeOrSkip`; including it unchanged breaks the migrate-once-per-shard rule. QVR-85 moves it to `describeDb`, drops the migration, and adds it to the integration path list." For `entity.integration.test.ts`, add: "the in-memory block moves to `entity.unit.test.ts` first." |
-| `authRateLimit.test.ts`, `integrationDbGuard.test.ts`, `assistantBearer.test.ts` | Exclude | "env stub, no DB" (each only sets or unsets the flag) |
+| `authRateLimit.test.ts`, `integrationDbGuard.test.ts` | Exclude | "env stub, no DB" (each only sets or unsets the flag, and neither is selected on the CI include branch) |
+| `assistantBearer.test.ts` | Selected | Already selected on the CI include branch (`ASSISTANT_COVERAGE=1`, `vitest.integration.config.ts` line 56). Coverage-mode stubs that CI already selects stay selected and stay off the exclusion list. |
 
-If QVR-85 lands before Slice 2, those 12 entries become includes read from QVR-85's `integrationPathList.json`, and nothing is excluded except the three stubs. A file may not be both included and excluded. QVR-85 must delete each exclusion entry as it includes the file, and the check enforces that.
+If QVR-85 lands before Slice 2, those 12 entries become includes read from QVR-85's `integrationPathList.json`, and the exclusion list holds `authRateLimit.test.ts` and `integrationDbGuard.test.ts` only. A file is either selected on the CI include branch or named on the exclusion list. QVR-85 must delete each exclusion entry as it includes the file, and the check enforces that. `assistantBearer.test.ts` stays selected and has no exclusion entry.
 
 ### Permanent content-based check
 
-Database-gated suites are detected by content, not by file name (LeBron's R2 PM call, which stands). A file is database-gated if it reads `QUIVER_INTEGRATION_DB` directly or via its helpers (`integrationDbGuard`, `isIntegrationDbEnabled`, `describeDb`, `integrationEnabled`), or if it initialises `AppDataSource` (`AppDataSource.initialize(`). A unit test (in `validate`) or a script (in the merge job) runs that rule over every `*.test.ts` in the repo, outside `node_modules` and the sanitize package's `*.integration.test.ts`. Each such file must be selected by the integration config on **both** `ASSISTANT_COVERAGE` branches (resolved the way `ac11IntegrationInclude.test.ts` already loads the config), or appear on the exclusion list with a reason. `assistantBearer.test.ts` shows why both branches matter: it is selected only with `ASSISTANT_COVERAGE=1`, so it needs its "env stub, no DB" entry.
+Database-gated suites are detected by content, not by file name (LeBron's R2 PM call, which stands). A file is database-gated if it reads `QUIVER_INTEGRATION_DB` directly or via its helpers (`integrationDbGuard`, `isIntegrationDbEnabled`, `describeDb`, `integrationEnabled`), or if it initialises `AppDataSource` (`AppDataSource.initialize(`). A unit test (in `validate`) or a script (in the merge job) runs that rule over every `*.test.ts` in the repo, outside `node_modules` and the sanitize package's `*.integration.test.ts`. The permanent check uses the CI include branch only (`ASSISTANT_COVERAGE=1`), resolved the way `ac11IntegrationInclude.test.ts` already loads the config with that variable set (LeBron plan R1 PM call, comment 54d31a02, Nov 16, 2026). Each such file must be selected on that branch or named on the exclusion list with a reason. `assistantBearer.test.ts` stays selected on that branch (`vitest.integration.config.ts` line 56) and stays off the exclusion list. `authRateLimit.test.ts` and `integrationDbGuard.test.ts` stay on the exclusion list as "env stub, no DB".
 
 The existing guards, `apps/api/src/__tests__/opsScope/ac11IntegrationInclude.test.ts` and `apps/api/src/__tests__/questionnaires/questionnaireIntegrationInclude.test.ts`, stay as they are. The new check asserts that their files are on the selected list and not on the exclusion list, so the three never disagree.
 
@@ -237,8 +238,8 @@ These are folded into the Slice 1 merge job. They follow LeBron's R2 PM call, wh
 ### Acceptance criteria
 
 - [ ] The union check runs in the merge job against `vitest list` (with `ASSISTANT_COVERAGE=1` and today's env block). It fails on a missing, duplicate or unexpected file, a 0-test shard, or skipped plus todo above 0.
-- [ ] All 14 files are included or excluded with a reason, after checking QVR-85, with the reasons in the table above.
-- [ ] The content-based check covers every `*.test.ts` outside `node_modules` and the sanitize integration suite. It detects database-gated files by content (a read of `QUIVER_INTEGRATION_DB` directly or via its helpers, or an `AppDataSource` initialise), not by file name. It checks both include branches and requires include or exclusion with a reason. The three stubs are listed as "env stub, no DB".
+- [ ] All 14 files are included or excluded with a reason, after checking QVR-85, with the reasons in the table above. `assistantBearer.test.ts` stays selected on the CI include branch and has no exclusion entry.
+- [ ] The content-based check covers every `*.test.ts` outside `node_modules` and the sanitize integration suite. It detects database-gated files by content (a read of `QUIVER_INTEGRATION_DB` directly or via its helpers, or an `AppDataSource` initialise), not by file name. It uses the CI include branch only (`ASSISTANT_COVERAGE=1`). Each database-gated file is selected on that branch or named on the exclusion list with a reason. `assistantBearer.test.ts` stays selected and off the exclusion list. `authRateLimit.test.ts` and `integrationDbGuard.test.ts` are listed as "env stub, no DB".
 - [ ] `ac11IntegrationInclude.test.ts` and `questionnaireIntegrationInclude.test.ts` agree with the include and exclusion lists.
 - [ ] The aggregate behaves as described above.
 
@@ -253,7 +254,7 @@ These are folded into the Slice 1 merge job. They follow LeBron's R2 PM call, wh
 ### Test plan
 
 - Unit tests for the union script with fixture lists: exact match, missing, duplicate, unexpected extra, 0-test shard, skipped above baseline.
-- Unit tests for the content check: a fixture file for each signal is flagged. A stub on the exclusion list passes. A file both included and excluded fails.
+- Unit tests for the content check: a fixture file for each signal is flagged. `authRateLimit.test.ts` and `integrationDbGuard.test.ts` on the exclusion list pass. `assistantBearer.test.ts` passes as selected on the CI include branch and is absent from the exclusion list. A file that is selected and also excluded fails. A file that is selected only when `ASSISTANT_COVERAGE` is unset does not count as selected.
 - The scratch-branch CI runs listed under "Accept when". Delete the branches afterwards.
 
 ## Dependencies and ordering
@@ -318,12 +319,14 @@ All five are resolved. Source: Mark via LeBron, Nov 16, 2026.
 
 LeBron's R2 PM calls stand: database-gated suites are detected by content (reads `QUIVER_INTEGRATION_DB` directly or via its helpers, or initialises `AppDataSource`), not by file name. Designed plan-only and research-only skips (and later QVR-157 classifier skips) keep the aggregate green through an explicit step.
 
+LeBron's plan R1 PM call (comment 54d31a02, Nov 16, 2026) stands: the permanent database-gated check uses the CI include branch only (`ASSISTANT_COVERAGE=1`). `assistantBearer.test.ts` stays selected by the integration config and is off the "env stub, no DB" exclusion list. `authRateLimit.test.ts` and `integrationDbGuard.test.ts` stay on that list.
+
 ## Measurement method
 
 - Run and job timings: Actions REST API, `/actions/workflows/ci-pr.yml/runs` and `/actions/runs/{id}/attempts/{n}/jobs`, for every `ci-pr` run created since 2026-11-01.
 - Per-file durations: default vitest reporter lines parsed from the job logs of runs 42898100878, 43048447880, 43504610417, 43762128459, 43778030374, 43784196296, 43887842595, 43903634351 and 43915503165. Only file names, test counts, durations and run IDs were kept.
 - Branch attribution: run head branches on Nov 15, compared with the PR 114 merge time.
-- Expected file list: `vitest list --config vitest.integration.config.ts --filesOnly --json`, run locally from `apps/api` with and without `ASSISTANT_COVERAGE=1`.
+- Expected file list: `vitest list --config vitest.integration.config.ts --filesOnly --json`, run locally from `apps/api`. The permanent check and the merge job use `ASSISTANT_COVERAGE=1` only (120 files). Slice 0 also listed the config with the variable unset (72 files); that list is not a gate.
 - Database-gated scan: the content rule above, run locally over all 875 `*.test.ts` files.
 - Vitest defaults: read from the installed `vitest@3.2.4` dist.
 - Not measured: `nproc` on the runner (inferred), and per-test durations beyond vitest's slow-test lines.
