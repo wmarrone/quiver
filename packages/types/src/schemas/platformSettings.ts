@@ -83,6 +83,7 @@ const platformSettingsGroupSchema = z
     assistantMcpDeactivatePerHour: z.number().int().min(0),
     assistantMcpUserPerMinute: z.number().int().min(0),
     assistantMcpIpPerMinute: z.number().int().min(0),
+    documentsReaperEnabled: z.boolean(),
   })
   .strict()
 

@@ -15,7 +15,7 @@ import {
   type McpToolOutcome,
 } from './mcpToolContract'
 
-export type IwmsWriteOp = 'create' | 'update' | 'deactivate'
+export type IwmsWriteOp = 'create' | 'update' | 'deactivate' | 'confirm'
 
 /** A write whose input the tool has already capped and parsed with the route schema. */
 export type PreparedIwmsWrite = {
@@ -141,11 +141,43 @@ function isOutcomeUnknown(result: IwmsWriteResult): boolean {
   )
 }
 
+function revealWriteBody(
+  write: PreparedIwmsWrite,
+  composed: ComposedGetResult | null,
+  outcome: string,
+): ComposedGetResult | null {
+  if (composed == null || outcome !== 'ok' || !isIwmsUpdateResource(write.resource)) return composed
+  if (write.resource === 'document' && write.writeOp === 'create' && isRecord(composed.body)) {
+    return {
+      ...composed,
+      body: {
+        document: redactIwmsBody(composed.body.document, 'document'),
+        upload: composed.body.upload,
+      },
+    }
+  }
+  return {
+    ...composed,
+    body: redactIwmsBody(composed.body, WRITE_RESPONSE_RESOURCE[write.resource]),
+  }
+}
+
+function omitStoredUpload(result: IwmsWriteResult): IwmsWriteResult {
+  if (!isRecord(result.body) || !isRecord(result.body.body)) return result
+  if (!('upload' in result.body.body)) return result
+  const inner = { ...result.body.body }
+  delete inner.upload
+  return { ...result, body: { ...result.body, body: inner } }
+}
+
 /** Replay redacts the inner route record only. Refusals never reach this function. */
 export function redactReplayResult(resource: string, result: IwmsWriteResult): IwmsWriteResult {
   if (isOutcomeUnknown(result)) return { body: IWMS_WRITE_OUTCOME_UNKNOWN, isError: true }
   if (result.isError || !isIwmsUpdateResource(resource) || !isRecord(result.body)) return result
   if (!('body' in result.body)) return result
+  if (resource === 'document' && isRecord(result.body.body) && 'document' in result.body.body) {
+    return result
+  }
   const redacted = redactIwmsBody(result.body.body, WRITE_RESPONSE_RESOURCE[resource])
   const envelope: { body: unknown; created?: unknown } = { body: redacted }
   if ('created' in result.body) envelope.created = result.body.created
@@ -235,13 +267,7 @@ export async function runIwmsWrite(
   }
   const status = composed?.status ?? null
   const outcome = writeOutcome(status)
-  const revealed =
-    composed != null && outcome === 'ok' && isIwmsUpdateResource(write.resource)
-      ? {
-          ...composed,
-          body: redactIwmsBody(composed.body, WRITE_RESPONSE_RESOURCE[write.resource]),
-        }
-      : composed
+  const revealed = revealWriteBody(write, composed, outcome)
   const result = toolResultFor(outcome, revealed)
   if (outcome === 'ok' && status === 201 && write.resource === 'org_profile') {
     result.body = { ...(result.body as { body: unknown }), created: true }
@@ -253,7 +279,8 @@ export async function runIwmsWrite(
   }
   if (idempotency != null) {
     try {
-      if (outcome === 'ok' || outcome === 'unknown') await idempotency.store(result)
+      if (outcome === 'ok' || outcome === 'unknown')
+        await idempotency.store(omitStoredUpload(result))
       else await idempotency.release()
     } catch {
       logLeg('assistant_write_idempotency_failed', mcpCallId)

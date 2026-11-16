@@ -14,6 +14,7 @@ import {
   patchLocationTagRequestSchema,
   patchOperatingUnitRequestSchema,
   patchOpsLicenseRequestSchema,
+  createDocumentRequestSchema,
   patchDocumentRequestSchema,
   patchOrgProfileRequestSchema,
   patchVendorContractRequestSchema,
@@ -36,13 +37,13 @@ export const CREATE_IWMS_RESOURCES = [
   'equipment',
   'vendor_contract',
   'ops_license',
+  'document',
 ] as const
 
 export const UPDATE_IWMS_RESOURCES = [
   ...CREATE_IWMS_RESOURCES,
   'org_profile',
   'operating_unit_members',
-  'document',
 ] as const
 
 export type IwmsCreateResource = (typeof CREATE_IWMS_RESOURCES)[number]
@@ -54,7 +55,7 @@ export type IwmsCatalogRoute = {
   method: 'POST' | 'PATCH' | 'PUT' | 'DELETE'
   path: string
   slug: boolean
-  suffix?: 'members'
+  suffix?: 'members' | 'confirm'
 }
 
 type WriteBinding = {
@@ -64,7 +65,7 @@ type WriteBinding = {
   path: (slug?: string) => string
   schema: z.ZodType
   slug: IwmsWriteSlug
-  suffix?: 'members'
+  suffix?: 'members' | 'confirm'
 }
 
 type DeactivateBinding = {
@@ -189,6 +190,7 @@ export const IWMS_WRITES: IwmsWriteMap = {
   },
   document: {
     resource: 'document',
+    create: postAt('/api/documents', createDocumentRequestSchema),
     update: patchAt('/api/documents', patchDocumentRequestSchema),
     deactivate: deleteAt('/api/documents'),
   },
@@ -221,6 +223,10 @@ export function catalogWriteRoutes(): IwmsCatalogRoute[] {
     routes.push({ method: 'DELETE', path: entry.basePath, slug: true })
   }
   const document = IWMS_WRITES.document
+  if (document.create != null) {
+    routes.push({ method: 'POST', path: document.create.path, slug: false })
+  }
+  routes.push({ method: 'POST', path: '/api/documents', slug: true, suffix: 'confirm' })
   routes.push({
     method: document.update.method,
     path: document.update.basePath,

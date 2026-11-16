@@ -113,6 +113,7 @@ interface Snapshot {
   joins: Record<string, unknown>[]
   counts: Record<string, number>
   idmap: Record<string, unknown>[]
+  grantPin: Record<string, unknown>[]
   consent: Record<string, unknown>[]
 }
 
@@ -157,6 +158,12 @@ async function snapshot(conn: Connection): Promise<Snapshot> {
       conn,
       "SELECT table_name, old_id, new_id FROM _sanitize_idmap WHERE table_name IN ('org', 'cdr_patient', 'user')",
     ),
+    grantPin: await rows(
+      conn,
+      `SELECT d.uploaded_via_grant_id AS uploaded_via_grant_id,
+              (SELECT COUNT(*) FROM assistant_oauth_grant) AS grant_rows
+       FROM document d WHERE d.storage_key = 'org/1/grant-pin/lease.pdf'`,
+    ),
     consent: await rows(conn, CONSENT_SQL),
   }
 }
@@ -174,6 +181,7 @@ async function runOnce(pepper: string, runId: string): Promise<Outcome> {
   const conn = await admin()
   try {
     await resetAndSeed(conn)
+    await seedGrantPinnedDocument(conn)
   } finally {
     await conn.end()
   }
@@ -284,6 +292,30 @@ function assertIdentifiers(run: Outcome): void {
   expect(Number(joins.user_org)).toBe(2)
   expect(Number(joins.domain_org)).toBe(2)
   expect(Number(joins.audit_patient)).toBe(1)
+}
+
+async function seedGrantPinnedDocument(conn: Connection): Promise<void> {
+  await conn.query(
+    `INSERT INTO assistant_oauth_grant
+       (slug, user_id, oauth_client_id, cognito_username, status, connected_at)
+     VALUES ('grantslug00000000000001', 1, 'client-pin', 'user-one', 'active', ?)`,
+    [AS_OF],
+  )
+  await conn.query(
+    `INSERT INTO document
+       (slug, org_id, host_type, host_id, document_type, title, file_name, content_type,
+        storage_key, status, uploaded_via_grant_id)
+     VALUES ('docgrantpin000000000001', 1, 1, 1, 1, 'Lease', 'lease.pdf', 'application/pdf',
+             'org/1/grant-pin/lease.pdf', 2,
+             (SELECT id FROM (SELECT id FROM assistant_oauth_grant WHERE slug = 'grantslug00000000000001') g))`,
+  )
+}
+
+function assertGrantPinNulled(run: Outcome): void {
+  const row = run.state.grantPin[0]
+  expect(row).toBeDefined()
+  expect(row?.uploaded_via_grant_id ?? null).toBeNull()
+  expect(Number(row?.grant_rows)).toBe(0)
 }
 
 function assertPack(run: Outcome): void {
@@ -410,6 +442,7 @@ describe.skipIf(!enabled)('sanitizeConnection on the migrated schema (QVR-121 A8
     assertTransforms(first)
     assertSecretsAndDomains(first)
     assertIdentifiers(first)
+    assertGrantPinNulled(first)
     assertPack(first)
     assertConsent(first)
     await assertRestoredUpdate(first.packPath)

@@ -270,6 +270,7 @@ describe('PlatformSettingsService', () => {
         assistantMcpDeactivatePerHour: 60,
         assistantMcpUserPerMinute: 300,
         assistantMcpIpPerMinute: 300,
+        documentsReaperEnabled: true,
       },
     })
     expect(onDelete).toHaveBeenCalled()
@@ -292,6 +293,7 @@ describe('PlatformSettingsService', () => {
       'platform.assistant_mcp_write',
       'platform.assistant_mcp_write_per_day',
       'platform.assistant_mcp_write_per_minute',
+      'platform.documents_reaper_enabled',
       'suno.apiBaseUrl',
       'suno.appBaseUrl',
       'suno.autoSyncIntervalMinutes',
@@ -346,6 +348,7 @@ describe('PlatformSettingsService', () => {
         assistantMcpDeactivatePerHour: 60,
         assistantMcpUserPerMinute: 300,
         assistantMcpIpPerMinute: 300,
+        documentsReaperEnabled: true,
       },
     })
     expect(result.changes['suno.pageDelayMs']).toEqual({ before: 1000, after: 1500 })
@@ -417,6 +420,7 @@ describe('PlatformSettingsService', () => {
       assistantMcpDeactivatePerHour: 60,
       assistantMcpUserPerMinute: 300,
       assistantMcpIpPerMinute: 300,
+      documentsReaperEnabled: true,
     },
   }
 
@@ -610,6 +614,7 @@ describe('PlatformSettingsService', () => {
         assistantMcpDeactivatePerHour: 60,
         assistantMcpUserPerMinute: 300,
         assistantMcpIpPerMinute: 300,
+        documentsReaperEnabled: true,
       },
     })
     expect(changed.changes['bullseye.defaultChart']).toEqual({
@@ -652,6 +657,7 @@ describe('PlatformSettingsService', () => {
         assistantMcpDeactivatePerHour: 60,
         assistantMcpUserPerMinute: 300,
         assistantMcpIpPerMinute: 300,
+        documentsReaperEnabled: true,
       },
     })
     expect(unchanged.changes['bullseye.defaultChart']).toBeUndefined()

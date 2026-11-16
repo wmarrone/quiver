@@ -21,6 +21,11 @@ export const ASSISTANT_BEARER_READ_ROUTES = [
 export type AssistantBearerReadRoute = (typeof ASSISTANT_BEARER_READ_ROUTES)[number]
 
 const SLUG_ROUTE = /^GET \/api\/([a-z0-9-]+)\/([A-Za-z0-9]{1,24})$/
+const DOCUMENT_DOWNLOAD_URL = /^GET \/api\/documents\/([A-Za-z0-9]{1,24})\/download-url$/
+
+export function isDocumentDownloadUrlKey(key: string): boolean {
+  return DOCUMENT_DOWNLOAD_URL.test(key)
+}
 
 export function assistantBearerRouteKey(req: Pick<Request, 'method' | 'baseUrl' | 'path'>): string {
   return `${req.method} ${req.baseUrl}${req.path}`
@@ -41,6 +46,7 @@ export function isAssistantBearerReadRoute(
   if (key === GET_KPI_HISTORY_ROUTE || key === GET_KPI_HISTORY_TREE_ROUTE) return true
   if (key === 'GET /api/me/orgs') return true
   if (iwmsComposedListKeys().includes(key)) return true
+  if (isDocumentDownloadUrlKey(key)) return true
   return isComposedIwmsSlugKey(key)
 }
 

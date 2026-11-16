@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { MCP_TOOLS } from '../tools'
 import type { Request } from 'express'
 import {
   assistantGrantId,
@@ -26,6 +27,12 @@ describe('one deactivation per POST', () => {
       }),
     ).toBe('run')
     expect(deactivatePostDecision(state, { name: 'get_iwms_record' })).toBe('run')
+    const confirm = MCP_TOOLS.find((tool) => tool.name === 'confirm_document')
+    const download = MCP_TOOLS.find((tool) => tool.name === 'get_document_download_url')
+    expect(confirm?.writes).toBe(true)
+    expect(deactivatePostDecision({ used: false }, confirm ?? null)).toBe('charge')
+    expect(download?.writes).toBeUndefined()
+    expect(deactivatePostDecision({ used: false }, download ?? null)).toBe('run')
     expect(deactivatePostDecision(state, null)).toBe('run')
   })
 

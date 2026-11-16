@@ -145,6 +145,7 @@ function toFormValues(data: PlatformSettingsMetaPayload): FormInput {
       assistantMcpDeactivatePerHour: Number(data.platform.assistantMcpDeactivatePerHour),
       assistantMcpUserPerMinute: Number(data.platform.assistantMcpUserPerMinute),
       assistantMcpIpPerMinute: Number(data.platform.assistantMcpIpPerMinute),
+      documentsReaperEnabled: data.platform.documentsReaperEnabled !== false,
     },
   }
 }
@@ -227,6 +228,7 @@ export default function AdminPlatformSettingsRoute() {
         assistantMcpDeactivatePerHour: 60,
         assistantMcpUserPerMinute: 300,
         assistantMcpIpPerMinute: 300,
+        documentsReaperEnabled: true,
       },
     },
   })

@@ -45,6 +45,12 @@ describe('isAssistantBearerReadRoute', () => {
     expect(isComposedIwmsSlugKey('Get /api/locations/abc')).toBe(false)
     expect(isComposedIwmsSlugKey('GET /api/widgets/abc')).toBe(false)
     expect(isAssistantBearerReadRoute(req('/documents/abc/content'), true)).toBe(false)
+    expect(isAssistantBearerReadRoute(req('/documents/Ab12/download-url'), true)).toBe(true)
+    expect(isAssistantBearerReadRoute(req('/documents/Ab12/download-url'), false)).toBe(false)
+    expect(isAssistantBearerReadRoute(req('/documents/Ab12/download-url/extra'), true)).toBe(false)
+    expect(isAssistantBearerReadRoute(req('/documents/Ab12/download-url', 'POST'), true)).toBe(
+      false,
+    )
     expect(isAssistantBearerReadRoute(req('/locations/abc/'), true)).toBe(false)
   })
 

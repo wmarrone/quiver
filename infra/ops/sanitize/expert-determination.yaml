@@ -35,15 +35,22 @@ determinations:
     bad_value_addendum_sha256: '80bc7960a6fc9ee01034ceb51a2cf52ab6b3f28a3add55c9cb78a7384eecf7e7'
   - map_version: 10
     map_sha256: '0aab066725d6d03068e2c0708909d90564ee0218224ba8b7277b13c1d3e84379'
-    date: 2026-11-11
-    determiner: draft
+    date: 2026-11-15
+    determiner: Mark
     role: privacy officer
-    rationale: 'Draft row for the merge of signed map version 9 with the assistant write tables. Local runs may use this hash. A prod-clone pack stays refused until Mark replaces draft with his signature. Keeps the version 9 marketing guest-download tables and first_added_run_id remap. Adds assistant_deactivate_token and assistant_write_idempotency as delete_rows, and the assistant OAuth scope columns.'
+    rationale: 'Identity unlink for eng/QA at map_version 10. Keeps the version 9 unlink, including the marketing guest-download tables and the first_added_run_id remap. Adds assistant_deactivate_token and assistant_write_idempotency as delete_rows, and the assistant OAuth scope columns. Signed as a historical record on 2026-11-15; the map file has changed since this row was drafted, so this row does not authorize a pack from the current map.'
     bad_value_addendum_sha256: '80bc7960a6fc9ee01034ceb51a2cf52ab6b3f28a3add55c9cb78a7384eecf7e7'
   - map_version: 11
     map_sha256: '6cced1a85166f287ed13c42f1e3e5689d8f9e8c22a7e4bf3536a89390555b75a'
-    date: 2026-11-13
-    determiner: draft
+    date: 2026-11-15
+    determiner: Mark
     role: privacy officer
-    rationale: 'Draft row for consent documents on top of map version 10. Local runs may use this hash. A prod-clone pack stays refused until Mark replaces draft with his signature. Keeps the version 10 assistant write tables. Adds consent_document as safe, with draft title, summary, and body scrubbed as free text. consent_document_version and consent_approval are safe: ids and user ids are remapped, and the published title, summary, body, hashes, and dates stay as stored. consent_served, consent_decision, and consent_withdrawal are phi: ids are remapped, the content stays, dates follow the phi bookkeeping rule, consent_decision.ip is a fake IP, and user_agent is nulled. No consent table is delete_rows.'
+    rationale: 'Identity unlink for eng/QA at map_version 11. Keeps the version 10 unlink, including the assistant write tables. Adds consent_document as safe, with draft title, summary, and body scrubbed as free text. consent_document_version and consent_approval are safe: ids and user ids are remapped, and the published title, summary, body, hashes, and dates stay as stored. consent_served, consent_decision, and consent_withdrawal are phi: ids are remapped, the content stays, dates follow the phi bookkeeping rule, consent_decision.ip is a fake IP, and user_agent is nulled. No consent table is delete_rows. Signed as a historical record on 2026-11-15; the consent entries were revised after this row was drafted, so this row does not authorize a pack from the current map.'
+    bad_value_addendum_sha256: '80bc7960a6fc9ee01034ceb51a2cf52ab6b3f28a3add55c9cb78a7384eecf7e7'
+  - map_version: 12
+    map_sha256: 'f4e0e92aaf2186c6a8a4a2ab4e373bda0a2ec228886071e5480127d399732ea1'
+    date: 2026-11-15
+    determiner: Mark
+    role: privacy officer
+    rationale: 'Identity unlink for eng/QA at map_version 12. Keeps the version 11 unlink, including the assistant write tables and the consent tables. Adds five document columns. uploaded_via_grant_id is a remapped surrogate foreign key to assistant_oauth_grant, which is delete_rows; the key is ON DELETE SET NULL, so the grant delete leaves the column null. storage_version_id, etag, confirmed_at, and version_swept_at are operational metadata about no person and are kept. No other entry changed from version 11.'
     bad_value_addendum_sha256: '80bc7960a6fc9ee01034ceb51a2cf52ab6b3f28a3add55c9cb78a7384eecf7e7'

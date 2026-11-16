@@ -606,10 +606,18 @@ export function getDocumentsBucketName(): string {
   return name
 }
 
-/** Presigned URL TTL in seconds (default 5 minutes). */
+/** Presigned upload TTL in seconds (default 5 minutes). Above 900 refuses to start. */
 export function getDocumentsUrlTtlSeconds(): number {
   const n = parseInt(process.env.DOCUMENTS_URL_TTL_SECONDS ?? '300', 10)
+  if (Number.isFinite(n) && n > 900) {
+    throw new Error('DOCUMENTS_URL_TTL_SECONDS must be 900 or less')
+  }
   return Number.isFinite(n) && n > 0 ? n : 300
+}
+
+/** Agent download links never last longer than 300 seconds. */
+export function getDocumentsDownloadTtlSeconds(): number {
+  return Math.min(getDocumentsUrlTtlSeconds(), 300)
 }
 
 /**
