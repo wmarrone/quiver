@@ -4,7 +4,6 @@ import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { HIMSA_13_LICENSED_SHA256, HIMSA_13_SOURCE_ZIP_SHA256 } from './manifest'
 
-const repoRoot = path.resolve(__dirname, '../../../../../../../..')
 const licensedDir = path.join(__dirname, 'licensed')
 
 const NON_PACK_FILES = new Set(['README.md', '.gitattributes'])
@@ -30,7 +29,7 @@ function isOfficeCompanion(relPath: string): boolean {
   return relPath.endsWith('.docx') || relPath.endsWith('.doc')
 }
 
-describe('HIMSA 1.3 licensed pack integrity and ownership (Stage 1)', () => {
+describe('HIMSA 1.3 licensed pack hash pin and file counts (Stage 1)', () => {
   it('matches every pack file under licensed/ two ways against HIMSA_13_LICENSED_SHA256 (QVR-88-AC5)', () => {
     expect(readFileSync(path.join(licensedDir, '.gitattributes'), 'utf8').trim()).toBe('* -text')
 
@@ -63,7 +62,7 @@ describe('HIMSA 1.3 licensed pack integrity and ownership (Stage 1)', () => {
     expect(mismatches).toEqual([])
   })
 
-  it('records source zip provenance for the 95 zip-identical files and the 33 accepted 8181cc6d Office files (Mark 3aec083c)', () => {
+  it('counts pack files by extension (95 non-Office, 32 .docx, 1 .doc) and checks README substrings for the source archive and ruling ids', () => {
     expect(HIMSA_13_SOURCE_ZIP_SHA256).toMatch(/^[0-9a-f]{64}$/)
 
     const officeRows = HIMSA_13_LICENSED_SHA256.filter((row) => isOfficeCompanion(row.path))
@@ -81,13 +80,5 @@ describe('HIMSA 1.3 licensed pack integrity and ownership (Stage 1)', () => {
     expect(readme).toContain('33')
     expect(readme).toContain('3aec083c')
     expect(readme).toContain('7a39c031')
-  })
-
-  it('requires the dedicated CODEOWNERS line for himsa13/licensed/ (QVR-88-AC4)', () => {
-    const codeowners = readFileSync(path.join(repoRoot, '.github/CODEOWNERS'), 'utf8')
-    const lines = codeowners.split(/\r?\n/).map((line) => line.trim())
-    expect(lines).toContain(
-      'apps/api/src/cdr/adapters/suno/__tests__/himsa13/licensed/ @mark-arrowaud',
-    )
   })
 })

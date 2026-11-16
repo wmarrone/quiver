@@ -1028,6 +1028,13 @@ describe('HIMSA 1.3 manifest, synthetic stand-ins, and licensed pack records', (
         `${id} expected active`,
       ).toBe('active')
     }
+
+    // Parking any other id (for example HIMSA46) fails this pin. QVR-72 Weber and
+    // additional-masking checks (HIMSA42, HIMSA43, HIMSA50) and the HIMSA53 decode-cap
+    // check stay parked; nothing else may join that set.
+    expect(
+      HIMSA_13_LICENSED_VALUE_CHECKS.filter((row) => row.status === 'parked').map((row) => row.id),
+    ).toEqual(['HIMSA42', 'HIMSA43', 'HIMSA50', 'HIMSA53'])
   })
 
   it('tracks the three QVR-72 Weber and AdditionalMasking licensed records and parks the format 502 schema defect', () => {
