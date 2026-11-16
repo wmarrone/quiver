@@ -1,12 +1,12 @@
 ---
 name: QVR-188 API integration parallel CI
-overview: Slice 0 measurements and the build plan for splitting the API integration CI job, aligned to the QVR-188 requirements as revised after review rounds R1 and R2 and to Mark's answers to open questions (a)-(e) (Nov 16). The scheme is option C (per-worker databases) inside 2 vitest shards. That A+C reading of option C with N=2 should be confirmed with Mark. QVR-103 lands first, and no wall-clock gain is claimed until QVR-157 slice 1 lands.
+overview: Slice 0 measurements and the build plan for splitting the API integration CI job, aligned to the QVR-188 requirements as revised after review rounds R1 and R2 and to Mark's answers to open questions (a)-(e) (Nov 16). The scheme is option C (per-worker databases) inside 2 vitest shards, N = 2 (Mark via LeBron, comment ee359a74, 1:31 PM CT). QVR-103 lands first, and no wall-clock gain is claimed until QVR-157 slice 1 lands. Plan R1 fold-ins BH188P-1 through P-5 are in Slices 1 and 2.
 isProject: false
 ---
 
 # QVR-188: split API integration tests into parallel CI jobs
 
-Card: QVR-188. The source of truth is the card description as folded by LeBron on 2026-11-16 after review rounds R1 and R2 (Blackhat BH188R-1..8, Bob M1-M3, N1, N2). Code was checked against `master` `a00a852f`. This document is a plan plus Slice 0 measurement only. No workflow, CI, vitest config, or test file is changed by it, and Mark has not approved workflow changes. Every time figure is an **estimate** unless it is labelled as measured. Open questions (a)-(e) are resolved (Mark via LeBron, Nov 16, 2026). The A+C reading of (a) should be confirmed with Mark. See "Resolved questions" at the end.
+Card: QVR-188. The source of truth is the card description as folded by LeBron on 2026-11-16 after review rounds R1 and R2 (Blackhat BH188R-1..8, Bob M1-M3, N1, N2). Code was checked against `master` `a00a852f`. This document is a plan plus Slice 0 measurement only. No workflow, CI, vitest config, or test file is changed by it, and Mark has not approved workflow changes. Every time figure is an **estimate** unless it is labelled as measured. Open questions (a)-(e) are resolved (Mark via LeBron, comment ee359a74, Nov 16, 2026, 1:31 PM CT). See "Resolved questions" at the end.
 
 ## Summary
 
@@ -14,9 +14,10 @@ The job grew from about 4 min to about 15 min in two steps, and most of the seco
 
 What we build, per Mark's answers:
 
-- **Scheme.** Option C, per-worker databases, inside **2 shards** (`vitest --shard=i/2`). Each shard has its own MySQL service. Inside a shard, each vitest worker gets its own database, which passes the safe-name guard and is created and migrated one at a time. Option B (category jobs) is not used, because it needs manual rebalancing. This A+C reading of 'option C with N=2' should be confirmed with Mark.
+- **Scheme.** Option C, per-worker databases, inside **2 shards** (`vitest --shard=i/2`), N = 2 (Mark via LeBron, comment ee359a74, Nov 16, 2026, 1:31 PM CT). Each shard has its own MySQL service. Inside a shard, each vitest worker gets its own database, which passes the safe-name guard and is created and migrated one at a time. Option B (category jobs) is not used, because it needs manual rebalancing.
 - **Coverage.** Shards collect coverage but do not enforce it. A merge job named `API integration tests` enforces the 90% assistant floor and the Noah ES per-file thresholds on the merged result. Required checks do not change, and we don't wait for QVR-157's `ci-gate`.
 - **Order.** QVR-103 is fixed first. QVR-157 slice 1 (Turbo cache) lands first, or this card claims no wall-clock gain until it does. N stays at 2 (about +3 billed min per run, estimated) until N is revisited after QVR-157 slice 1. Master push does not change in this card. API integration on master push is decided with QVR-157's master gate.
+- **Scope.** This card does not change the gitleaks, ingest-guard or classify jobs. They stay unconditional with no `needs` or `if`. The never-skip rules, the same-run master gate and the Actions-source required check are delivered by QVR-157. (BH188P-5)
 
 ## Slice 0: findings
 
@@ -80,7 +81,7 @@ Hypotheses, not confirmed: the same files got 10-35% slower between Nov 13 and N
 
 ### Database-gated files that the integration config does not select
 
-I ran the card's content rule over all 875 `*.test.ts` files in the repo, outside `node_modules` and the sanitize package's own `*.integration.test.ts` suite. Detection is by content, not by file name. A file counts as database-gated if it reads `QUIVER_INTEGRATION_DB` directly or via its helpers (`integrationDbGuard`, `isIntegrationDbEnabled`, `describeDb`, `integrationEnabled`), or initialises `AppDataSource` (`AppDataSource.initialize(`). 85 files match. I compared them with `vitest list --config vitest.integration.config.ts --filesOnly --json`, which selects 120 files with `ASSISTANT_COVERAGE=1` and 72 without. The permanent check uses the CI include branch only (`ASSISTANT_COVERAGE=1`, 120 files). The 72-file list is a Slice 0 measurement and is not a second gate (LeBron plan R1 PM call, comment 54d31a02, Nov 16, 2026).
+I ran the card's content rule over all 875 `*.test.ts` files in the repo, outside `node_modules` and the sanitize package's own `*.integration.test.ts` suite. Detection is by content, not by file name. A file counts as database-gated if it reads `QUIVER_INTEGRATION_DB` directly or via its helpers (`integrationDbGuard`, `isIntegrationDbEnabled`, `describeDb`, `integrationEnabled`), or initialises `AppDataSource` (`AppDataSource.initialize(`). 85 files match. I compared them with `vitest list --config vitest.integration.config.ts --filesOnly --json`, which selects 120 files with `ASSISTANT_COVERAGE=1` and 72 without. The permanent check uses the CI include branch only (`ASSISTANT_COVERAGE=1`, 120 files). The 72-file list is a Slice 0 measurement and is not a second gate (LeBron plan R1 PM call, comment 54d31a02, Nov 16, 2026). This 85-file count uses the R2 signals on `*.test.ts` only. BH188P-4 widens the permanent check (Slice 2) and was not part of this count.
 
 **Not selected (14), matching the card exactly:**
 
@@ -107,7 +108,7 @@ Every one of the 12 also calls `runMigrations()` itself (for example `users.api.
 
 ### Chosen scheme and N
 
-Mark's ruling (via LeBron, Nov 16, 2026) is option C: per-worker databases, safe-name guarded, created and migrated one at a time, with the QVR-103 env leak fixed first. Option B category jobs are not used, because they need manual rebalancing. With N = 2 from (b), this plan uses 2 shards (`vitest --shard`), and each shard uses per-worker databases inside the shard. This A+C reading of 'option C with N=2' should be confirmed with Mark. The data agrees with a small N: assistant is 71% of the time and one file is 52%. N = 2 holds until `validate` gets faster, and is revisited after QVR-157 slice 1.
+Mark's ruling via LeBron, Nov 16, 2026, 1:31 PM CT (comment ee359a74) is option C, per-worker databases, inside 2 vitest shards, with N = 2. Databases are safe-name guarded, created and migrated one at a time, and the QVR-103 env leak is fixed first. Option B category jobs are not used, because they need manual rebalancing. The data agrees with a small N: assistant is 71% of the time and one file is 52%. N = 2 holds until `validate` gets faster, and is revisited after QVR-157 slice 1.
 
 The card's Slice 0 acceptance check needs the per-category weight table above (met, from real durations) and a written choice of option and N (met, above). The card's other Slice 0 item, a vitest `json`/`junit` artifact on 5 or more green runs, needs a workflow edit that is not approved. The 9 log-parsed runs stand in for it, and the artifact lands with Slice 1.
 
@@ -126,27 +127,28 @@ The card's Slice 0 acceptance check needs the per-category weight table above (m
 
 - **Names.** Worker `k` (vitest's `VITEST_POOL_ID`, 1 to `INTEGRATION_WORKERS`) uses the database `quiver_integration_w<k>`. Every name passes the safe-name guard (`apps/api/src/__tests__/support/integrationDbGuard.ts` line 36, which requires `test` or `integration` in the name). The shard's `DB_NAME` from today's env block is the prefix. Names repeat across shards, which is safe because each shard has its own server.
 - **Create and migrate one at a time.** [`tests/integration/globalSetup.ts`](tests/integration/globalSetup.ts) runs in the main process before any worker starts. For `k = 1..INTEGRATION_WORKERS` it does the following, **sequentially**: check the name with `assertIntegrationDbSafe`, `CREATE DATABASE` (fail if it already exists, never reuse one), open a data source on it, `runMigrations()`, close. No two migrations ever run at the same time, on one schema or across schemas. That keeps today's rule from lines 7-11 ("parallel runMigrations() against an empty database collide").
-- **Point the worker at its database before anything loads.** A new first entry in `setupFiles`, before `tests/integration/setup.ts`, sets `process.env.DB_NAME` from `VITEST_POOL_ID`. It has to run first for three reasons:
+- **Point the worker at its database before anything loads.** A new first entry in `setupFiles`, before `tests/integration/setup.ts`, sets `process.env.DB_NAME` from `VITEST_POOL_ID`. Under `QUIVER_INTEGRATION_SHARD=1`, the DB-name setup file throws if `INTEGRATION_WORKERS` is unset, or if `VITEST_POOL_ID` is missing, non-numeric or outside 1..`INTEGRATION_WORKERS`. It never falls back to the shard's base `DB_NAME`. After `AppDataSource.initialize()`, setup asserts that `SELECT DATABASE()` equals the worker's database. The shard config pins `pool: 'forks'` and `isolate: true`, and a config test asserts both (BH188P-2). It has to run first for three reasons:
   - `data-source.ts` reads `DB_NAME` when the module loads (lines 276-286).
   - `assertIntegrationDbSafe()` reads it in `setup.ts`.
   - `tests/integration/questionnaires/consent.api.integration.test.ts` line 305 reads `process.env.DB_NAME` directly.
 
   With the `forks` pool, each file starts in a fresh child process, so the env is set before `AppDataSource` is imported. Queries that use `DATABASE()` (for example `revenueParity.test.ts` line 168, `definitionVersion.test.ts` line 61) follow automatically.
 - **Per-schema lock.** `LOCK_NAME` in `tests/integration/helpers/assistantSettings.ts` (line 26) gains the schema name. Assistant settings are rows in each worker's own database, so files in different workers no longer share them, and files in the same worker still run one after another.
+- **Server-scoped MySQL objects (BH188P-1).** Any server-scoped MySQL object a test creates (named locks, users and grants, global variables) includes the worker's schema name or is used by exactly one file. A source check flags `GET_LOCK(`, `CREATE USER`, `GRANT ` and `SET GLOBAL` in integration files that don't build the name from `DB_NAME`. The known case is `tests/integration/questionnaires/consent.api.integration.test.ts` lines 305-334, which drops and creates a fixed-name purge user. It is safe today because one file does it.
 - **No shared ports.** No fixed listen ports are shared across workers. Today the only listener in the tests is `srv.listen(0, ...)` in `apps/api/src/__tests__/cognito/tokenVerifier.test.ts` line 136, and supertest uses ephemeral ports. `API_PUBLIC_BASE_URL` in `tests/integration/helpers/integrationEnv.ts` is a string the app reads; nothing binds that port. Slice 1 adds a source check that integration files never `listen()` on a non-zero port.
 - **QVR-103 first.** QVR-103 is merged before this ships, as Mark requires.
 
 **Explicit shard flag.** In [`apps/api/vitest.integration.config.ts`](apps/api/vitest.integration.config.ts), `QUIVER_INTEGRATION_SHARD=1` does two things:
 
 - It **turns off coverage thresholds**: the Noah ES `noahEsCertThresholds` (lines 97-100, applied at lines 159-162) and `perFile`. Coverage collection stays on, with the `json` reporter writing `coverage-final.json`.
-- It **turns on per-worker databases**: it sets `maxWorkers` to `INTEGRATION_WORKERS` and the `globalSetup`/`setupFiles` behaviour above.
+- It **turns on per-worker databases**: it sets `maxWorkers` to `INTEGRATION_WORKERS`, pins `pool: 'forks'` and `isolate: true`, and uses the `globalSetup`/`setupFiles` behaviour above.
 
 Without the flag, the config keeps today's single schema with thresholds on, so a local `pnpm test:integration` and the merge step still enforce thresholds. The one difference from today: without the flag the config also sets `fileParallelism: false`. Otherwise a runner with more CPUs would run parallel files against that one schema, and the card forbids that.
 
 **Merge job, named `API integration tests`.** It runs `needs: [changes, integration-shard]` with `if: always()`. Its steps, in order:
 
 1. **Require a valid path classification.** Same step as today. It is red if `changes` failed or `plan_only` is not `true`/`false`.
-2. **Designed skip, explicit step.** If `needs.changes.outputs.plan_only == 'true'`, print "Plan-only or research-only PR; API integration not affected" and pass. Every later step is gated off. This follows the Terraform jobs' pattern ([`.github/workflows/ci-pr.yml`](.github/workflows/ci-pr.yml) lines 218-221). The classifier sets `plan_only=true` for both `.cursor/plans/**.md` and `docs/research/**.md` (`.github/scripts/classify-pr-paths.sh` lines 12-13 and 120), so plan-only and research-only share this path. When QVR-157's classifier lands, its designed-skip flag is added to this same step.
+2. **Designed skip, explicit step.** If `needs.changes.outputs.plan_only == 'true'`, print "Plan-only or research-only PR; API integration not affected" and pass. Every later step is gated off. This follows the Terraform jobs' pattern ([`.github/workflows/ci-pr.yml`](.github/workflows/ci-pr.yml) lines 218-221). Today `API integration tests` is skipped at job level. This explicit step is the change this card makes (BH188P-5). The classifier sets `plan_only=true` for both `.cursor/plans/**.md` and `docs/research/**.md` (`.github/scripts/classify-pr-paths.sh` lines 12-13 and 120), so plan-only and research-only share this path. When QVR-157's classifier lands, its designed-skip flag is added to this same step.
 3. **Every shard succeeded.** Otherwise, fail unless `needs.integration-shard.result == 'success'`. A matrix reports a single combined result, so one failed, cancelled or skipped shard makes it non-success.
 4. **Exactly N artifacts.** Download the shard artifacts and fail unless exactly 2 blob reports and 2 `coverage-final.json` files arrived.
 5. **Merge and enforce coverage.** Run `vitest --merge-reports --config vitest.integration.config.ts --coverage` with `ASSISTANT_COVERAGE=1` and without the shard flag. Thresholds are on, so the **Noah ES per-file thresholds are enforced on the merged coverage**. Then run `checkAssistantCoverage.ts` with **both** shard coverage files plus the output path. The script already accepts several inputs and merges them (`apps/api/scripts/checkAssistantCoverage.ts` lines 77-85), and its 90% branch floor is at line 97. Upload `assistant-coverage` as today.
@@ -155,11 +157,13 @@ The merge job needs `pnpm install` and the `turbo run build --filter=@quiver/api
 
 **Coverage path keys.** `checkAssistantCoverage.ts` merges by full file path (line 21) and then matches required modules by suffix (line 89). If two shards reported different absolute paths for one file, the merge would keep two entries and read only the first. GitHub-hosted jobs in one repo all check out to the same `$GITHUB_WORKSPACE`, so keys match today. The merge step still asserts that every key starts with `$GITHUB_WORKSPACE`, and normalises to repo-relative paths if that ever changes.
 
-**Permissions and artifacts.** Shard, merge and aggregate jobs each declare `permissions: contents: read`, on top of the workflow-level block at lines 3-4. They have no `secrets.*`, no environment, and no `id-token`. DB credentials stay the throwaway service-container values. Artifacts are blob reports, the per-file JSON report and `coverage-final.json`, with `retention-days: 3`. The merge job uses `actions/download-artifact@v4`, which is not on the W91 action allowlist in `.github/scripts/classify-pr-paths.test.sh` lines 291-292. Adding it is a CI-hardening change and needs Blackhat review. Before the first merge, inspect one blob for env content (search for env variable names, without printing values).
+**Permissions and artifacts.** Shard, merge and aggregate jobs each declare `permissions: contents: read`, on top of the workflow-level block at lines 3-4. They have no `secrets.*`, no environment, and no `id-token`. DB credentials stay the throwaway service-container values. Artifacts are blob reports, the per-file JSON report and `coverage-final.json`, with `retention-days: 3`. `actions/upload-artifact` and `actions/download-artifact` are pinned to a full commit SHA, as the gitleaks and ingest-guard jobs pin checkout. Download is same-run only: no `run-id` or `github-token` inputs, and explicit shard artifact names or a pattern. Upload paths are limited to the report and coverage directories, with no hidden files. The W91 self-test (`.github/scripts/classify-pr-paths.test.sh`) is updated in the same change. (BH188P-3) Before the first merge, inspect one blob for env content (search for env variable names, without printing values).
 
 **Required checks.** The merge job keeps the exact name `API integration tests` (Mark's answer to (c)), so required checks do not change, and this card does not wait for QVR-157's `ci-gate`. Mark alone changes rulesets and required checks.
 
 **Master push.** No change in this card (Mark's answer to (e)). API integration on master push is decided with QVR-157's master gate.
+
+**Out of this card (BH188P-5).** This card does not change the gitleaks, ingest-guard or classify jobs. They stay unconditional with no `needs` or `if`. The never-skip rules, the same-run master gate and the Actions-source required check are delivered by QVR-157.
 
 ### Acceptance criteria
 
@@ -167,12 +171,15 @@ The merge job needs `pnpm install` and the `turbo run build --filter=@quiver/api
 - [ ] N = 2 shard jobs run in parallel. Each has its own MySQL service and today's env block.
 - [ ] Inside each shard, every worker uses its own database `quiver_integration_w<k>`. Each name passes the safe-name guard. The databases are created fresh (never reused) and migrated one at a time in `globalSetup` before any worker starts, and are never shared. No two files ever run in parallel against one schema.
 - [ ] `process.env.DB_NAME` is the worker's database before `AppDataSource` loads. The assistant settings lock name includes the schema name. No integration file listens on a fixed port.
+- [ ] Any server-scoped MySQL object a test creates (named locks, users and grants, global variables) includes the worker's schema name or is used by exactly one file. A source check flags `GET_LOCK(`, `CREATE USER`, `GRANT ` and `SET GLOBAL` in integration files that don't build the name from `DB_NAME`. (BH188P-1)
+- [ ] Under `QUIVER_INTEGRATION_SHARD=1`, the DB-name setup file throws if `INTEGRATION_WORKERS` is unset, or if `VITEST_POOL_ID` is missing, non-numeric or outside 1..`INTEGRATION_WORKERS`. It never falls back to the shard's base `DB_NAME`. After `AppDataSource.initialize()`, setup asserts that `SELECT DATABASE()` equals the worker's database. The shard config pins `pool: 'forks'` and `isolate: true`, and a config test asserts both. (BH188P-2)
 - [ ] Shard runs set `QUIVER_INTEGRATION_SHARD=1`, which turns off coverage thresholds and turns on per-worker databases with an explicit worker count. Shards still collect coverage with `ASSISTANT_COVERAGE=1`. Without the flag, `fileParallelism` is `false`.
 - [ ] Only the merge job enforces coverage: the Noah ES per-file thresholds through `vitest --merge-reports --coverage`, and the assistant 90% floor through `checkAssistantCoverage.ts` called with both shard coverage files.
 - [ ] Coverage keys are checked to share one root, and normalised if not.
-- [ ] Shard, merge and aggregate jobs have `contents: read`, no secrets and no `id-token`. Artifacts have short retention and no env dumps.
+- [ ] Shard, merge and aggregate jobs have `contents: read`, no secrets and no `id-token`. Artifacts have short retention and no env dumps. `actions/upload-artifact` and `actions/download-artifact` are pinned to a full commit SHA, as the gitleaks and ingest-guard jobs pin checkout. Download is same-run only: no `run-id` or `github-token` inputs, and explicit shard artifact names or a pattern. Upload paths are limited to the report and coverage directories, with no hidden files. The W91 self-test is updated in the same change. (BH188P-3)
 - [ ] Per-file durations upload as an artifact on every shard (file names, test counts and durations only).
 - [ ] The merge job is named `API integration tests`. Required checks are unchanged. No master-push integration run is added or removed.
+- [ ] This card does not change the gitleaks, ingest-guard or classify jobs. They stay unconditional with no `needs` or `if`. The never-skip rules, the same-run master gate and the Actions-source required check are delivered by QVR-157. (BH188P-5)
 
 **Accept when** a green PR run shows 2 shard jobs plus the merge job, and all of these hold:
 
@@ -189,7 +196,10 @@ The merge job needs `pnpm install` and the `turbo run build --filter=@quiver/api
 - Confirm `nproc` and the worker count in the shard log. Confirm that a run without the shard flag resolves `fileParallelism: false`.
 - Per-worker isolation: on a scratch branch, add a throwaway test that writes a marker row and checks that `DATABASE()` equals the worker's `DB_NAME`, plus a second file in the other worker that asserts the marker is absent. Remove both afterwards.
 - Safe-name guard: unit-test the name builder so that a prefix without `test`/`integration` throws before any `CREATE DATABASE`.
+- Server-scoped names (BH188P-1): a source-check fixture flags `GET_LOCK(`, `CREATE USER`, `GRANT ` and `SET GLOBAL` when the name is not built from `DB_NAME`, and passes when the name includes `DB_NAME`. Cover the consent purge user (`consent.api.integration.test.ts` lines 305-334) as the known fixed-name case.
+- Fail-closed worker DB (BH188P-2): the setup file throws when `INTEGRATION_WORKERS` is unset, and when `VITEST_POOL_ID` is missing, non-numeric, or outside 1..`INTEGRATION_WORKERS`. Assert it does not assign the shard's base `DB_NAME`. A config test asserts `pool: 'forks'` and `isolate: true`. After `AppDataSource.initialize()`, setup asserts `SELECT DATABASE()` equals the worker's database.
 - Sequential migrations: a unit test of the `globalSetup` loop with a fake data source that records start and finish order and asserts no overlap.
+- W91 self-test (BH188P-3): the same change updates `.github/scripts/classify-pr-paths.test.sh` for the pinned `actions/upload-artifact` and `actions/download-artifact` SHAs, same-run download (no `run-id` or `github-token`), and upload paths limited to the report and coverage directories.
 - Run each shard once with `--sequence.shuffle` to surface order dependence (meaningful once QVR-103 is in).
 - Inspect one downloaded blob for env variable names.
 
@@ -221,7 +231,7 @@ If QVR-85 lands before Slice 2, those 12 entries become includes read from QVR-8
 
 ### Permanent content-based check
 
-Database-gated suites are detected by content, not by file name (LeBron's R2 PM call, which stands). A file is database-gated if it reads `QUIVER_INTEGRATION_DB` directly or via its helpers (`integrationDbGuard`, `isIntegrationDbEnabled`, `describeDb`, `integrationEnabled`), or if it initialises `AppDataSource` (`AppDataSource.initialize(`). A unit test (in `validate`) or a script (in the merge job) runs that rule over every `*.test.ts` in the repo, outside `node_modules` and the sanitize package's `*.integration.test.ts`. The permanent check uses the CI include branch only (`ASSISTANT_COVERAGE=1`), resolved the way `ac11IntegrationInclude.test.ts` already loads the config with that variable set (LeBron plan R1 PM call, comment 54d31a02, Nov 16, 2026). Each such file must be selected on that branch or named on the exclusion list with a reason. `assistantBearer.test.ts` stays selected on that branch (`vitest.integration.config.ts` line 56) and stays off the exclusion list. `authRateLimit.test.ts` and `integrationDbGuard.test.ts` stay on the exclusion list as "env stub, no DB".
+Database-gated suites are detected by content, not by file name (LeBron's R2 PM call, which stands). A file is database-gated if it reads `QUIVER_INTEGRATION_DB` directly or via its helpers (`integrationDbGuard`, `isIntegrationDbEnabled`, `describeDb`, `integrationEnabled`), or if it initialises `AppDataSource` (`AppDataSource.initialize(`). Database-gated signals also include `runMigrations(`, `new DataSource(`, an import of `db/data-source` combined with `.getRepository(`, `.query(` or `.manager`, and an import from `tests/integration/`. (BH188P-4) A unit test (in `validate`) or a script (in the merge job) runs that rule over every file matched by the API unit and integration vitest include globs, not only `*.test.ts`, outside `node_modules` and the sanitize package's own integration suite. Each signal has a fixture unit test. False positives go on the exclusion list with a reason. The permanent check uses the CI include branch only (`ASSISTANT_COVERAGE=1`), resolved the way `ac11IntegrationInclude.test.ts` already loads the config with that variable set (LeBron plan R1 PM call, comment 54d31a02, Nov 16, 2026). Each such file must be selected on that branch or named on the exclusion list with a reason. `assistantBearer.test.ts` stays selected on that branch (`vitest.integration.config.ts` line 56) and stays off the exclusion list. `authRateLimit.test.ts` and `integrationDbGuard.test.ts` stay on the exclusion list as "env stub, no DB".
 
 The existing guards, `apps/api/src/__tests__/opsScope/ac11IntegrationInclude.test.ts` and `apps/api/src/__tests__/questionnaires/questionnaireIntegrationInclude.test.ts`, stay as they are. The new check asserts that their files are on the selected list and not on the exclusion list, so the three never disagree.
 
@@ -239,7 +249,7 @@ These are folded into the Slice 1 merge job. They follow LeBron's R2 PM call, wh
 
 - [ ] The union check runs in the merge job against `vitest list` (with `ASSISTANT_COVERAGE=1` and today's env block). It fails on a missing, duplicate or unexpected file, a 0-test shard, or skipped plus todo above 0.
 - [ ] All 14 files are included or excluded with a reason, after checking QVR-85, with the reasons in the table above. `assistantBearer.test.ts` stays selected on the CI include branch and has no exclusion entry.
-- [ ] The content-based check covers every `*.test.ts` outside `node_modules` and the sanitize integration suite. It detects database-gated files by content (a read of `QUIVER_INTEGRATION_DB` directly or via its helpers, or an `AppDataSource` initialise), not by file name. It uses the CI include branch only (`ASSISTANT_COVERAGE=1`). Each database-gated file is selected on that branch or named on the exclusion list with a reason. `assistantBearer.test.ts` stays selected and off the exclusion list. `authRateLimit.test.ts` and `integrationDbGuard.test.ts` are listed as "env stub, no DB".
+- [ ] The content-based check covers every file matched by the API unit and integration vitest include globs, not only `*.test.ts`, outside `node_modules` and the sanitize integration suite. It detects database-gated files by content, not by file name: a read of `QUIVER_INTEGRATION_DB` directly or via its helpers, an `AppDataSource` initialise, `runMigrations(`, `new DataSource(`, an import of `db/data-source` combined with `.getRepository(`, `.query(` or `.manager`, and an import from `tests/integration/`. Each signal has a fixture unit test. False positives go on the exclusion list with a reason. (BH188P-4) It uses the CI include branch only (`ASSISTANT_COVERAGE=1`). Each database-gated file is selected on that branch or named on the exclusion list with a reason. `assistantBearer.test.ts` stays selected and off the exclusion list. `authRateLimit.test.ts` and `integrationDbGuard.test.ts` are listed as "env stub, no DB".
 - [ ] `ac11IntegrationInclude.test.ts` and `questionnaireIntegrationInclude.test.ts` agree with the include and exclusion lists.
 - [ ] The aggregate behaves as described above.
 
@@ -254,7 +264,7 @@ These are folded into the Slice 1 merge job. They follow LeBron's R2 PM call, wh
 ### Test plan
 
 - Unit tests for the union script with fixture lists: exact match, missing, duplicate, unexpected extra, 0-test shard, skipped above baseline.
-- Unit tests for the content check: a fixture file for each signal is flagged. `authRateLimit.test.ts` and `integrationDbGuard.test.ts` on the exclusion list pass. `assistantBearer.test.ts` passes as selected on the CI include branch and is absent from the exclusion list. A file that is selected and also excluded fails. A file that is selected only when `ASSISTANT_COVERAGE` is unset does not count as selected.
+- Unit tests for the content check: a fixture file for each signal is flagged, including `runMigrations(`, `new DataSource(`, an import of `db/data-source` combined with `.getRepository(`, `.query(` or `.manager`, and an import from `tests/integration/`. The fixtures include a non-`*.test.ts` file that the API unit or integration include globs match. A false positive on the exclusion list with a reason passes. `authRateLimit.test.ts` and `integrationDbGuard.test.ts` on the exclusion list pass. `assistantBearer.test.ts` passes as selected on the CI include branch and is absent from the exclusion list. A file that is selected and also excluded fails. A file that is selected only when `ASSISTANT_COVERAGE` is unset does not count as selected.
 - The scratch-branch CI runs listed under "Accept when". Delete the branches afterwards.
 
 ## Dependencies and ordering
@@ -264,6 +274,7 @@ These are folded into the Slice 1 merge job. They follow LeBron's R2 PM call, wh
 - **Revisit N after QVR-157 slice 1 lands (Mark's answer to (b), follow-up step).** Re-pull a week of `validate` and shard timings with the same method as Slice 0. Write the per-shard time against `validate` p50/p90 on the card, and ask Mark whether to move off N = 2. Until then N stays 2.
 - **QVR-85 before or alongside Slice 2.** It turns the 12 exclusions into includes, and it will make the job slower: an estimated +0.5 to 1 min single-job, based on comparable org/ops files at about 1 s each plus per-file overhead (a hypothesis until measured). Include its timings in the N revisit.
 - **QVR-157 master gate owns master-push integration (Mark's answer to (e)).** Nothing in this card adds or removes a master-push run.
+- **Gitleaks, ingest-guard, and classify stay with QVR-157 (BH188P-5).** This card does not change the gitleaks, ingest-guard or classify jobs. They stay unconditional with no `needs` or `if`. The never-skip rules, the same-run master gate and the Actions-source required check are delivered by QVR-157.
 - **Separate from this card: the deep-paging test.** `assistantMcpKpiHistory.test.ts` is the single largest cost and a flake risk (see Risks). Shrinking it is a QVR-115 follow-up for its owner, with Blackhat if the AC10b proof changes. It is not a prerequisite here and does not change Mark's sequencing.
 
 ```mermaid
@@ -309,17 +320,17 @@ Once QVR-157 slice 1 lands, re-measure `validate` and report the run-level chang
 
 ## Resolved questions
 
-All five are resolved. Source: Mark via LeBron, Nov 16, 2026.
+All five are resolved. Source: Mark via LeBron, Nov 16, 2026, 1:31 PM CT, comment ee359a74.
 
-- **(a) Scheme: resolved.** Option C, per-worker databases. They are safe-name guarded, created and migrated one at a time, and QVR-103 is fixed first. Option B category jobs are not used, because they need manual rebalancing. With N = 2 from (b), the plan uses 2 shards (`vitest --shard`), each with per-worker databases inside the shard. This A+C reading of 'option C with N=2' should be confirmed with Mark.
-- **(b) N: resolved.** N = 2 (about +3 billed min per run, estimated) until `validate` gets faster. Follow-up step: revisit N after QVR-157 slice 1 lands (see "Dependencies and ordering").
+- **(a) Scheme: resolved.** Comment ee359a74: option C, per-worker databases, inside 2 vitest shards (`vitest --shard`), with N = 2. They are safe-name guarded, created and migrated one at a time, and QVR-103 is fixed first. Option B category jobs are not used, because they need manual rebalancing.
+- **(b) N: resolved.** Comment ee359a74: N = 2 (about +3 billed min per run, estimated) until `validate` gets faster. Follow-up step: revisit N after QVR-157 slice 1 lands (see "Dependencies and ordering").
 - **(c) Check name: resolved.** The aggregate job keeps the name `API integration tests`. Required checks do not change. This card does not wait for QVR-157's `ci-gate`.
 - **(d) Sequencing: resolved.** QVR-157 slice 1 (Turbo cache) lands first, or this plan claims no wall-clock gain from this card until it does. Estimates stay labelled as estimates.
 - **(e) Master push: resolved.** No change in this card. API integration on master push is decided with QVR-157's master gate.
 
 LeBron's R2 PM calls stand: database-gated suites are detected by content (reads `QUIVER_INTEGRATION_DB` directly or via its helpers, or initialises `AppDataSource`), not by file name. Designed plan-only and research-only skips (and later QVR-157 classifier skips) keep the aggregate green through an explicit step.
 
-LeBron's plan R1 PM call (comment 54d31a02, Nov 16, 2026) stands: the permanent database-gated check uses the CI include branch only (`ASSISTANT_COVERAGE=1`). `assistantBearer.test.ts` stays selected by the integration config and is off the "env stub, no DB" exclusion list. `authRateLimit.test.ts` and `integrationDbGuard.test.ts` stay on that list.
+LeBron's plan R1 PM call (comment 54d31a02, Nov 16, 2026) stands, accepting Blackhat comment 4f2481b0. The permanent database-gated check uses the CI include branch only (`ASSISTANT_COVERAGE=1`). `assistantBearer.test.ts` stays selected by the integration config and is off the "env stub, no DB" exclusion list. `authRateLimit.test.ts` and `integrationDbGuard.test.ts` stay on that list. BH188P-1 through P-5 are folded above as Blackhat wrote them.
 
 ## Measurement method
 
@@ -327,6 +338,6 @@ LeBron's plan R1 PM call (comment 54d31a02, Nov 16, 2026) stands: the permanent 
 - Per-file durations: default vitest reporter lines parsed from the job logs of runs 42898100878, 43048447880, 43504610417, 43762128459, 43778030374, 43784196296, 43887842595, 43903634351 and 43915503165. Only file names, test counts, durations and run IDs were kept.
 - Branch attribution: run head branches on Nov 15, compared with the PR 114 merge time.
 - Expected file list: `vitest list --config vitest.integration.config.ts --filesOnly --json`, run locally from `apps/api`. The permanent check and the merge job use `ASSISTANT_COVERAGE=1` only (120 files). Slice 0 also listed the config with the variable unset (72 files); that list is not a gate.
-- Database-gated scan: the content rule above, run locally over all 875 `*.test.ts` files.
+- Database-gated scan: the R2 content rule (a read of `QUIVER_INTEGRATION_DB` or its helpers, or `AppDataSource.initialize(`), run locally over all 875 `*.test.ts` files. The BH188P-4 signals and the vitest include-glob scan are Slice 2 and were not part of that count.
 - Vitest defaults: read from the installed `vitest@3.2.4` dist.
 - Not measured: `nproc` on the runner (inferred), and per-test durations beyond vitest's slow-test lines.
