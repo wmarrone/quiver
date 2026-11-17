@@ -5,7 +5,7 @@ permissions:
 
 on:
   pull_request:
-    branches: [master]
+    branches: [master, cursor/qvr-188-slice3-trigger-base-2893]
 
 concurrency:
   group: ci-pr-${{ github.ref }}
