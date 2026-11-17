@@ -110,12 +110,18 @@ jobs:
       - run: pnpm build
       - run: pnpm test
 
-  integration:
-    name: API integration tests
+  integration-shard:
+    name: API integration shard ${{ matrix.shard }}/2
     needs: changes
     if: "${{ always() && (cancelled() || !(needs.changes.result == 'success' && needs.changes.outputs.plan_only == 'true')) }}"
     runs-on: ubuntu-latest
     timeout-minutes: 25
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
     services:
       mysql:
         image: mysql:8.4
@@ -144,6 +150,8 @@ jobs:
         run: |
           echo "::error::changes job did not succeed with plan_only true or false"
           exit 1
+      - name: Print nproc
+        run: nproc
       - uses: actions/checkout@v5
       - uses: pnpm/action-setup@v5
       - uses: actions/setup-node@v5
@@ -160,18 +168,110 @@ jobs:
         working-directory: apps/api
         env:
           ASSISTANT_COVERAGE: '1'
-          ASSISTANT_COVERAGE_DIR: ${{ github.workspace }}/apps/api/coverage/assistant
-        # `pnpm test:integration` is the repo script (`vitest.integration.config.ts`
-        # and the MySQL env above). ASSISTANT_COVERAGE=1 adds the assistant unit
-        # files the 90% floor needs. The turbo `^build` step above is the
-        # dependency build that `turbo run test:integration` would run first.
-        run: pnpm test:integration
-      - name: Enforce the 90% branch floor
-        run: pnpm exec tsx apps/api/scripts/checkAssistantCoverage.ts apps/api/coverage/assistant/coverage-final.json apps/api/coverage/assistant-coverage.md
-      - uses: actions/upload-artifact@v4
+          ASSISTANT_COVERAGE_DIR: ${{ github.workspace }}/apps/api/coverage/shard-${{ matrix.shard }}
+          QUIVER_INTEGRATION_SHARD: '1'
+          INTEGRATION_WORKERS: '2'
+        # Shard flag turns thresholds off and gives each worker its own database.
+        # The merge job enforces the floors. TODO(QVR-188 Slice 2): union-check
+        # these JSON reports against `vitest list` before that merge.
+        run: pnpm exec vitest run --config vitest.integration.config.ts --coverage --shard=${{ matrix.shard }}/2 --reporter=blob --reporter=json --reporter=default
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: "always() && !cancelled()"
         with:
+          name: integration-shard-${{ matrix.shard }}
+          retention-days: 3
+          path: |
+            .vitest-reports/shard-blob.json
+            .vitest-reports/shard-results.json
+            apps/api/coverage/shard-${{ matrix.shard }}/coverage-final.json
+
+  integration:
+    name: API integration tests
+    needs: [changes, integration-shard]
+    if: "${{ always() }}"
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    permissions:
+      contents: read
+    steps:
+      - name: Require a valid path classification
+        if: "${{ cancelled() || needs.changes.result != 'success' || (needs.changes.outputs.plan_only != 'true' && needs.changes.outputs.plan_only != 'false') }}"
+        run: |
+          echo "::error::changes job did not succeed with plan_only true or false"
+          exit 1
+      - name: Plan-only or research-only PR; API integration not affected
+        if: "${{ !cancelled() && needs.changes.outputs.plan_only == 'true' }}"
+        run: echo "Plan-only or research-only PR; API integration not affected"
+      - uses: actions/checkout@v5
+        if: "${{ needs.changes.outputs.plan_only != 'true' }}"
+      - uses: pnpm/action-setup@v5
+        if: "${{ needs.changes.outputs.plan_only != 'true' }}"
+      - uses: actions/setup-node@v5
+        if: "${{ needs.changes.outputs.plan_only != 'true' }}"
+        with:
+          node-version: '24'
+          cache: 'pnpm'
+      - run: pnpm install --frozen-lockfile
+        if: "${{ needs.changes.outputs.plan_only != 'true' }}"
+      - name: Build workspace packages the integration suite imports
+        if: "${{ needs.changes.outputs.plan_only != 'true' }}"
+        run: pnpm exec turbo run build --filter=@quiver/api^...
+      - name: Require every shard succeeded
+        if: "${{ needs.changes.outputs.plan_only != 'true' }}"
+        env:
+          SHARD_RESULT: ${{ needs.integration-shard.result }}
+        run: |
+          if [ "$SHARD_RESULT" != success ]; then
+            echo "::error::API integration shard did not succeed"
+            exit 1
+          fi
+      - name: Download shard reports
+        if: "${{ needs.changes.outputs.plan_only != 'true' }}"
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          pattern: integration-shard-*
+          path: shard-reports
+      - name: Require exactly 2 shard reports
+        if: "${{ needs.changes.outputs.plan_only != 'true' }}"
+        run: |
+          set -euo pipefail
+          blobs=$(find shard-reports -type f -name 'shard-blob.json' | wc -l | tr -d ' ')
+          covs=$(find shard-reports -type f -name 'coverage-final.json' | wc -l | tr -d ' ')
+          if [ "$blobs" != 2 ] || [ "$covs" != 2 ]; then
+            echo "::error::expected 2 blob reports and 2 coverage files"
+            exit 1
+          fi
+      - name: Normalize coverage keys
+        if: "${{ needs.changes.outputs.plan_only != 'true' }}"
+        run: |
+          set -euo pipefail
+          mapfile -t covs < <(find shard-reports -type f -name 'coverage-final.json' | sort)
+          pnpm exec tsx apps/api/scripts/assertCoverageRoots.ts "$GITHUB_WORKSPACE" "${covs[@]}"
+      - name: Merge reports and enforce Noah ES thresholds
+        if: "${{ needs.changes.outputs.plan_only != 'true' }}"
+        working-directory: apps/api
+        env:
+          ASSISTANT_COVERAGE: '1'
+        run: |
+          set -euo pipefail
+          mkdir -p "$GITHUB_WORKSPACE/.vitest-reports/merged"
+          i=0
+          while IFS= read -r blob; do
+            i=$((i + 1))
+            cp "$blob" "$GITHUB_WORKSPACE/.vitest-reports/merged/blob-$i.json"
+          done < <(find "$GITHUB_WORKSPACE/shard-reports" -type f -name 'shard-blob.json' | sort)
+          pnpm exec vitest run --merge-reports "$GITHUB_WORKSPACE/.vitest-reports/merged" --config vitest.integration.config.ts --coverage
+      - name: Enforce the 90% branch floor
+        if: "${{ needs.changes.outputs.plan_only != 'true' }}"
+        run: |
+          set -euo pipefail
+          mapfile -t covs < <(find shard-reports -type f -name 'coverage-final.json' | sort)
+          pnpm exec tsx apps/api/scripts/checkAssistantCoverage.ts "${covs[@]}" apps/api/coverage/assistant-coverage.md
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: "${{ needs.changes.outputs.plan_only != 'true' }}"
+        with:
           name: assistant-coverage
+          retention-days: 3
           path: apps/api/coverage/assistant-coverage.md
 
   migration-lint:

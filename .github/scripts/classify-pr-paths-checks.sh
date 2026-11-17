@@ -41,7 +41,7 @@ check_heavy_steps_unskippable() {
       --arg heavy_if "$heavy_if" \
       '
       def problems:
-        ["validate", "integration", "migration-lint", "terraform-check", "sanitize-integration", "terraform-check-security-audit"][] as $job
+        ["validate", "integration", "integration-shard", "migration-lint", "terraform-check", "sanitize-integration", "terraform-check-security-audit"][] as $job
         | .jobs[$job] as $spec
         | ($spec.if // "") as $jif
         | if ($jif != $fast_if and $jif != $always_if) then
@@ -52,10 +52,12 @@ check_heavy_steps_unskippable() {
             | ($entry.value) as $step
             | ($step.name // $step.uses // ($i | tostring)) as $name
             | ($step.uses // "") as $uses
-            | if ($name == "Require a valid path classification" or $name == "Plan-only PR, Terraform not affected") then
+            | if ($name == "Require a valid path classification" or $name == "Plan-only PR, Terraform not affected" or $name == "Plan-only or research-only PR; API integration not affected") then
                 empty
-              elif ($uses == "actions/upload-artifact@v4") then
-                if (($step.if // "") != "always() && !cancelled()") then
+              elif ($uses | startswith("actions/upload-artifact@")) then
+                if ($jif == $fast_if and ($step.if // "") != "always() && !cancelled()") then
+                  "\($job) upload-if"
+                elif ($jif == $always_if and ($step.if // "") != $heavy_if) then
                   "\($job) upload-if"
                 else
                   empty
