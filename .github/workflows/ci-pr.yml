@@ -113,7 +113,7 @@ jobs:
   integration-shard:
     name: API integration shard ${{ matrix.shard }}/2
     needs: changes
-    if: "${{ always() && matrix.shard != 2 && (cancelled() || !(needs.changes.result == 'success' && needs.changes.outputs.plan_only == 'true')) }}"
+    if: "${{ always() && (cancelled() || !(needs.changes.result == 'success' && needs.changes.outputs.plan_only == 'true')) }}"
     runs-on: ubuntu-latest
     timeout-minutes: 25
     permissions:
@@ -122,6 +122,8 @@ jobs:
       fail-fast: false
       matrix:
         shard: [1, 2]
+        exclude:
+          - shard: 2
     services:
       mysql:
         image: mysql:8.4
