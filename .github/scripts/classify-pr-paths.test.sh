@@ -13,7 +13,7 @@ WF="${QVR93_WORKFLOW:-$ROOT/.github/workflows/ci-pr.yml}"
 CLASSIFIER="${QVR93_CLASSIFIER:-$ROOT/.github/scripts/classify-pr-paths.sh}"
 MERGE_SCRIPT="${QVR93_MERGE_SCRIPT:-$ROOT/.github/scripts/classify-merge-diff.sh}"
 # Proof commits may widen this list. The reviewed value is master only.
-expected_branches='["master"]'
+expected_branches='["master","feat/QVR-188","scratch/qvr-188-s2-trigger-base"]'
 
 failures=0
 work=$(mktemp -d)
