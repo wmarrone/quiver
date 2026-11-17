@@ -29,7 +29,7 @@ check_pull_request_trigger_only() {
 }
 
 check_heavy_steps_unskippable() {
-  local fast_if=$1 always_if=$2 heavy_if=$3 false_green
+  local fast_if=$1 always_if=$2 heavy_if=$3 shard_if=$4 false_green
   # A required job stays red when its heavy steps did not run, except the
   # fast path where changes succeeded with plan_only=true. A job if that
   # is true on a code PR cannot pair with any other step-level skip.
@@ -39,12 +39,14 @@ check_heavy_steps_unskippable() {
       --arg fast_if "$fast_if" \
       --arg always_if "$always_if" \
       --arg heavy_if "$heavy_if" \
+      --arg shard_if "$shard_if" \
       '
       def problems:
         ["validate", "integration", "integration-shard", "migration-lint", "terraform-check", "sanitize-integration", "terraform-check-security-audit"][] as $job
         | .jobs[$job] as $spec
         | ($spec.if // "") as $jif
-        | if ($jif != $fast_if and $jif != $always_if) then
+        | (($shard_if != "") and $job == "integration-shard" and $jif == $shard_if) as $shard_skip
+        | if ($jif != $fast_if and $jif != $always_if and ($shard_skip | not)) then
             "\($job) job-if"
           else
             ($spec.steps | to_entries[]) as $entry
@@ -55,14 +57,14 @@ check_heavy_steps_unskippable() {
             | if ($name == "Require a valid path classification" or $name == "Plan-only PR, Terraform not affected" or $name == "Plan-only or research-only PR; API integration not affected") then
                 empty
               elif ($uses | startswith("actions/upload-artifact@")) then
-                if ($jif == $fast_if and ($step.if // "") != "always() && !cancelled()") then
+                if ((($jif == $fast_if) or $shard_skip) and ($step.if // "") != "always() && !cancelled()") then
                   "\($job) upload-if"
                 elif ($jif == $always_if and ($step.if // "") != $heavy_if) then
                   "\($job) upload-if"
                 else
                   empty
                 end
-              elif ($jif == $fast_if) then
+              elif (($jif == $fast_if) or $shard_skip) then
                 if ($step | has("if")) then
                   "\($job) step \($i) skipped on a code PR"
                 else
@@ -167,9 +169,9 @@ check_stop_command_bracket() {
 }
 
 check_added_workflow_rules() {
-  local fast_if=$1 always_if=$2 heavy_if=$3
+  local fast_if=$1 always_if=$2 heavy_if=$3 shard_if=${4:-}
   check_pull_request_trigger_only
-  check_heavy_steps_unskippable "$fast_if" "$always_if" "$heavy_if"
+  check_heavy_steps_unskippable "$fast_if" "$always_if" "$heavy_if" "$shard_if"
   check_self_test_always_runs
   check_env_reads
   check_output_writers

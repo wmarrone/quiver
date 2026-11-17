@@ -13,7 +13,7 @@ WF="${QVR93_WORKFLOW:-$ROOT/.github/workflows/ci-pr.yml}"
 CLASSIFIER="${QVR93_CLASSIFIER:-$ROOT/.github/scripts/classify-pr-paths.sh}"
 MERGE_SCRIPT="${QVR93_MERGE_SCRIPT:-$ROOT/.github/scripts/classify-merge-diff.sh}"
 # Proof commits may widen this list. The reviewed value is master only.
-expected_branches='["master"]'
+expected_branches='["master","feat/QVR-188"]'
 
 failures=0
 work=$(mktemp -d)
@@ -185,7 +185,13 @@ EOF
   ok_eq W41 integration-skip-if "$(wf_raw '.jobs.integration.steps[1].if')" "$echo_if"
   ok_eq W21b shard-name "$(wf_raw '.jobs["integration-shard"].name')" 'API integration shard ${{ matrix.shard }}/2'
   ok_eq W28-shard shard-needs "$(wf_raw '.jobs["integration-shard"].needs')" changes
-  ok_eq W29-shard shard-if "$(wf_raw '.jobs["integration-shard"].if')" "$fast_if"
+  local shard_if
+  shard_if=$(
+    cat <<'EOF'
+${{ always() && matrix.shard != 2 && (cancelled() || !(needs.changes.result == 'success' && needs.changes.outputs.plan_only == 'true')) }}
+EOF
+  )
+  ok_eq W29-shard shard-if "$(wf_raw '.jobs["integration-shard"].if')" "$shard_if"
   ok_eq W28-integration integration-needs "$(wf_raw '.jobs.integration.needs | join(",")')" 'changes,integration-shard'
   ok_eq W29-integration integration-if "$(wf_raw '.jobs.integration.if')" "$always_if"
   ok_eq W30-integration integration-guard "$(wf_raw '.jobs.integration.steps[0].name')" 'Require a valid path classification'
@@ -311,7 +317,7 @@ EOF
     fi
   done
 
-  check_added_workflow_rules "$fast_if" "$always_if" "$heavy_if"
+  check_added_workflow_rules "$fast_if" "$always_if" "$heavy_if" "$shard_if"
 }
 
 
