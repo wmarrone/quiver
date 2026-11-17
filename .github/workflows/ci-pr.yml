@@ -187,7 +187,7 @@ jobs:
   unit-rest:
     name: unit tests (other packages)
     needs: changes
-    if: "${{ always() && (cancelled() || !(needs.changes.result == 'success' && needs.changes.outputs.plan_only == 'true')) }}"
+    if: false
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:

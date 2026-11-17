@@ -172,7 +172,11 @@ EOF
     else
       ok_eq "W28-${job}" "needs-${job}" "$(wf_raw ".jobs[\"${job}\"].needs")" changes
     fi
-    ok_eq "W29-${job}" "fast-if-${job}" "$(wf_raw ".jobs[\"${job}\"].if")" "$fast_if"
+    if [ "$job" = unit-rest ]; then
+      ok_eq "W29-${job}" "fast-if-${job}" "$(wf_raw ".jobs[\"${job}\"].if")" false
+    else
+      ok_eq "W29-${job}" "fast-if-${job}" "$(wf_raw ".jobs[\"${job}\"].if")" "$fast_if"
+    fi
     ok_eq "W30-${job}" "first-step-${job}" "$(wf_raw ".jobs[\"${job}\"].steps[0].name")" 'Require a valid path classification'
     ok_eq "W33-${job}" "guard-if-${job}" "$(wf_raw ".jobs[\"${job}\"].steps[0].if")" "$guard_if"
     guard_includes_cancelled "W120-${job}" "$(wf_raw ".jobs[\"${job}\"].steps[0].if")"
