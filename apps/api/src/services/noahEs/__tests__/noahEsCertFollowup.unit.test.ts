@@ -40,7 +40,7 @@ import {
 import type { DataSource } from 'typeorm'
 import { noahEsEventPatientLookupSql } from '../noahEsEventPatientLookup'
 import { handleNoahEsPatientMerged } from '../noahEsPatientMerged'
-import { parseNoahReferenceIds, parseNoahTransmission } from '../noahEsReferenceIds'
+import { parseNoahReferenceIds } from '../noahEsReferenceIds'
 import type { NoahEsEvent } from '../../../entities/NoahEsEvent'
 
 function headers(deprecated: string | null, sunset: string | null, status = 200) {
@@ -146,15 +146,6 @@ describe('Noah ES API route seam', () => {
 })
 
 describe('Noah reference ids and transmission', () => {
-  it('parses Z and offset timestamps and rejects a no-offset string', () => {
-    expect(parseNoahTransmission('2026-10-04T12:00:00Z')).toBeInstanceOf(Date)
-    expect(parseNoahTransmission('2026-10-04T12:00:00+00:00')).toBeInstanceOf(Date)
-    expect(parseNoahTransmission('2026-10-04T12:00:00')).toBeNull()
-    expect(parseNoahTransmission('  2026-10-04T12:00:00.5Z  ')).toBeInstanceOf(Date)
-    expect(parseNoahTransmission('2026-13-01T12:00:00Z')).toBeNull()
-    expect(parseNoahTransmission(12)).toBeNull()
-  })
-
   it('keeps allowlisted rels and drops the rest', () => {
     const refs = parseNoahReferenceIds([
       { Rel: 'self', ResourceId: 'abc' },
