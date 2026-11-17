@@ -1,0 +1,2 @@
+const source = new DataSource({ type: 'sqlite' })
+void source
