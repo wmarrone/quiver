@@ -1,6 +1,6 @@
 ---
 name: QVR-188 API integration parallel CI
-overview: Slice 0 measurements and the build plan for splitting the API integration CI job, aligned to the QVR-188 requirements as revised after review rounds R1 and R2 and to Mark's answers to open questions (a)-(e) (Nov 16). The scheme is option C (per-worker databases) inside 2 vitest shards, N = 2 (Mark via LeBron, comment ee359a74, 1:31 PM CT). QVR-103 lands first, and no wall-clock gain is claimed until QVR-157 slice 1 lands. Plan R1 fold-ins BH188P-1 through P-5 are in Slices 1 and 2.
+overview: Slice 0 measurements and the build plan for splitting the API integration CI job, aligned to the QVR-188 requirements as revised after review rounds R1 and R2 and to Mark's answers to open questions (a)-(e) (Nov 16). The scheme is option C (per-worker databases) inside 2 vitest shards, N = 2 (Mark via LeBron, comment ee359a74, 1:31 PM CT). QVR-103 lands first, and no wall-clock gain is claimed until QVR-157 slice 1 lands. Plan R1 fold-ins BH188P-1 through P-5 are in Slices 1 and 2. Slice 3 appends the QVR-157 unit-test split (Mark, comment 10deec4b, Nov 17) and is still plan only.
 isProject: false
 ---
 
@@ -17,7 +17,7 @@ What we build, per Mark's answers:
 - **Scheme.** Option C, per-worker databases, inside **2 shards** (`vitest --shard=i/2`), N = 2 (Mark via LeBron, comment ee359a74, Nov 16, 2026, 1:31 PM CT). Each shard has its own MySQL service. Inside a shard, each vitest worker gets its own database, which passes the safe-name guard and is created and migrated one at a time. Option B (category jobs) is not used, because it needs manual rebalancing.
 - **Coverage.** Shards collect coverage but do not enforce it. A merge job named `API integration tests` enforces the 90% assistant floor and the Noah ES per-file thresholds on the merged result. Required checks do not change, and we don't wait for QVR-157's `ci-gate`.
 - **Order.** QVR-103 is fixed first. QVR-157 slice 1 (Turbo cache) lands first, or this card claims no wall-clock gain until it does. N stays at 2 (about +3 billed min per run, estimated) until N is revisited after QVR-157 slice 1. Master push does not change in this card. API integration on master push is decided with QVR-157's master gate.
-- **Scope.** This card does not change the gitleaks, ingest-guard or classify jobs. They stay unconditional with no `needs` or `if`. The never-skip rules, the same-run master gate and the Actions-source required check are delivered by QVR-157. (BH188P-5)
+- **Scope.** This card does not change the gitleaks, ingest-guard or classify jobs. They stay unconditional with no `needs` or `if`. The never-skip rules, the same-run master gate and the Actions-source required check are delivered by QVR-157. (BH188P-5) Slice 3 is a later appendix. Mark assigned QVR-157 to Thomas on Nov 17, 2026 and allowed that card to be subdivided and combined with related cards (comment 10deec4b). Slice 3 is the unit-test part of that sub-scope. It does not reopen QVR-188 (a)-(e).
 
 ## Slice 0: findings
 
@@ -271,10 +271,104 @@ These are folded into the Slice 1 merge job. They follow LeBron's R2 PM call, wh
 - Unit tests for the content check: a fixture file for each signal is flagged, including `runMigrations(`, `new DataSource(`, an import of `db/data-source` combined with `.getRepository(`, `.query(` or `.manager`, and an import from `tests/integration/`. The fixtures include a non-`*.test.ts` file that the API unit or integration include globs match. A false positive on the exclusion list with a reason passes. `authRateLimit.test.ts` and `integrationDbGuard.test.ts` on the exclusion list pass. `assistantBearer.test.ts` passes as selected on the CI include branch and is absent from the exclusion list. A file that is selected and also excluded fails. A file that is selected only when `ASSISTANT_COVERAGE` is unset does not count as selected.
 - The scratch-branch CI runs listed under "Accept when". Delete the branches afterwards.
 
+## Slice 3: split validate unit tests (QVR-157 sub-scope, per Mark 2026-11-17)
+
+Mark assigned QVR-157 to Thomas on Nov 17, 2026 and wrote that Thomas may subdivide its scope and work on it with other cards (comment 10deec4b). This slice is that unit-test split, written onto this plan. It is plan only. It does not edit a workflow, `package.json`, or test code. QVR-157 open question (d), cost versus wait, stays open. The (d) in QVR-188's resolved list is a different question (sequencing against the Turbo cache) and stays resolved.
+
+### Problem
+
+Measured after Slices 1 and 2. The without-shard sample is 10 green `ci-pr` runs. The with-shard sample is 2 green `ci-pr` runs, 44071837563 and 44111611210, both on this branch. The API integration path median (slowest shard plus the merge job) moved from 14.9 min to 7.7 min. The run wall median moved from 16.0 min to 14.7 min. On the with-shard runs, `validate` (job name `lint, typecheck, build, unit tests`, [`.github/workflows/ci-pr.yml`](.github/workflows/ci-pr.yml) lines 85-111) finishes last. Its measured median is 12.5 to 14.4 min.
+
+Step medians inside that job: lint 46 s, typecheck 55 s, build 75 s, `pnpm test` about 10 to 11 min. Per-package test medians, in minutes: api 10.8, web 7.7, sanitize 3.6, core-ui 2.5, types 1.8, api-client 1.1, definitions 0.6, apex 0.4. The api figure is mostly vitest collect (about 6.5 min) against about 1.8 min of test execution. Building the `@quiver/types`, `@quiver/definitions`, and `@quiver/email-branding` dists takes 15 to 30 s, so that build is not the bottleneck.
+
+### Design
+
+`validate` keeps lint, typecheck, and build. Its job id stays `validate`. Its `name` becomes `lint, typecheck, build`, so a green lint job cannot satisfy the required check. Unit tests move to three jobs, each with `needs: changes`, running in parallel with `validate`. A fourth job is the aggregate:
+
+| Job id | Name | What it runs |
+| -- | -- | -- |
+| `api-unit` | `API unit shard ${{ matrix.shard }}/3` | matrix `shard: [1, 2, 3]`, `fail-fast: false`, `vitest run --shard=${{ matrix.shard }}/3` |
+| `web-unit` | `web unit shard ${{ matrix.shard }}/2` | matrix `shard: [1, 2]`, `fail-fast: false`, `vitest run --shard=${{ matrix.shard }}/2` |
+| `unit-rest` | `unit tests (other packages)` | `turbo run test --continue` for every other package that defines `test` |
+| `validate-aggregate` | `lint, typecheck, build, unit tests` | fail-closed aggregate |
+
+The rest job's filter excludes `@quiver/api` and `@quiver/web`. The packages that define `test` today, besides those two, are `@quiver/sanitize`, `@quiver/core-ui`, `@quiver/types`, `@quiver/api-client`, `@quiver/definitions`, and `@quiver/apex`. A new package that adds a `test` script joins this job without a workflow edit. `--continue` is QVR-157 slice 2 for these packages: one package failure does not stop the others, and a non-zero turbo exit still fails the job. Api and web are outside that turbo invocation. `fail-fast: false` on each matrix is what keeps a failed shard from cancelling its siblings.
+
+**Script split, before any `--shard`.** [`apps/api/package.json`](apps/api/package.json) line 13 is one script:
+
+`vitest run && vitest run --coverage` plus these six files: `src/http/contentDisposition.test.ts`, `src/cdr/adapters/suno/__tests__/stimulusSignalOutput.test.ts`, `src/cdr/adapters/suno/__tests__/audgWeberMasking.test.ts`, `src/services/cdr/__tests__/audgBackfillAccounting.test.ts`, `src/jobs/clinical-measures-backfill/__tests__/args.test.ts`, `src/services/cdr/__tests__/clinicalMeasuresBackfillGate.test.ts`.
+
+Split that into `test` (`vitest run`) and `test:coverage` (the existing `vitest run --coverage` plus the same six files). `--shard` is passed only to `test`. `test:coverage` never receives it. The coverage block in [`apps/api/vitest.config.ts`](apps/api/vitest.config.ts) lines 36-52 stays as it is: v8, those six source files, `perFile: true`, 90% statements, branches, functions, and lines. `@quiver/web`'s `test` script is already `vitest run` and needs no split. Types and sanitize keep the coverage already inside their own `test` scripts. This slice does not strip that.
+
+**The six-file floor runs in `validate-aggregate` only**, in a `ci-pr` run. It is one job, it is not a matrix cell, and it has no step-level `if`. A step `if` that turned coverage on for shard 1 only would fail the W98 self-test, which rejects a step `if` on a job that uses today's fast-path `if`. The aggregate already checks out and installs for the union check, and it runs `turbo run build --filter=@quiver/api^...` first, because those tests import workspace packages. Shards 2 and 3, the web shards, and `unit-rest` do not pass `--coverage` for this floor.
+
+An unsharded `turbo run test` (local, and the existing `pnpm test` steps on master in `deploy-test` and `sanitize-image`) must still enforce the floor. Add `test:coverage` to the `test` task's `dependsOn` in [`turbo.json`](turbo.json). Turbo skips that task in packages that do not define the script. CI shards call `pnpm --filter @quiver/api test -- --shard=…` and do not go through that `dependsOn`, so a PR run reports the floor from the aggregate only. This slice does not add a master job and does not take on QVR-157's single master gate.
+
+**Aggregate.** `validate-aggregate` keeps the required check name `lint, typecheck, build, unit tests`. It `needs` `changes`, `validate`, `api-unit`, `web-unit`, and `unit-rest`. It uses the same job-level `if` as today's `validate` ([`.github/workflows/ci-pr.yml`](.github/workflows/ci-pr.yml) line 88), so a plan-only or research-only PR still skips the required check. When the aggregate runs, it fails closed:
+
+- `needs.<leg>.result` is `success` for `validate` and for every unit leg. A matrix reports one combined result, so one failed api or web shard makes that result non-success.
+- A `Require exactly 6 shard reports` step, same pattern as `Require exactly 2 shard reports` ([`.github/workflows/ci-pr.yml`](.github/workflows/ci-pr.yml) lines 233-242). Each leg uploads one report under a fixed name (3 api, 2 web, 1 rest). The step fails unless all 6 are present. A skipped leg uploads nothing, so the count catches it even when the matrix result stays success.
+- No `continue-on-error`, no retries, no quarantine.
+
+Upload and download reuse the commit SHAs the integration jobs already pin. Same-run download only, `retention-days: 3`, upload paths limited to the report directory, no hidden files. Each new job declares `permissions: contents: read`, no secrets, and no `id-token`. `validate` keeps its current lack of a job-level permissions key.
+
+**Shard-union check.** A unit-tested script next to [`apps/api/scripts/assertIntegrationShardUnion.ts`](apps/api/scripts/assertIntegrationShardUnion.ts), run from the aggregate. It compares `vitest list --filesOnly --json` for the api unit config with the 3 api JSON reports, and the web unit config with the 2 web JSON reports. It fails, naming the file or shard, when a listed file is missing, a file appears twice, a reported file is not on the list, or a shard ran 0 tests. Api files and web files are checked as two suites. The rest job is not a vitest shard and is not part of this union. The rest report exists so the count step can see that the leg ran.
+
+**Plan-only and research-only skip, unchanged.** [`.github/scripts/classify-pr-paths.sh`](.github/scripts/classify-pr-paths.sh) is not edited. The allowlists stay `^\.cursor/plans/.+\.md$` and `^docs/research/.+\.md$`. The new legs use `validate`'s job-level `if`, so they skip on that path and run on any other path. W98's designed-skip step names are not extended, and this slice does not add an explicit green step for `validate`. Gitleaks, ingest-guard, and `classify changed paths` stay unconditional.
+
+**W98 and the job-id lists**, updated in the same change:
+
+- [`.github/scripts/classify-pr-paths-checks.sh`](.github/scripts/classify-pr-paths-checks.sh) line 44. Add `api-unit`, `web-unit`, `unit-rest`, and `validate-aggregate` to the W98 job array. `validate` stays in it.
+- [`.github/scripts/classify-pr-paths.test.sh`](.github/scripts/classify-pr-paths.test.sh). W20 today pins `.jobs.validate.name` to `lint, typecheck, build, unit tests` (line 131). Move that assertion to `validate-aggregate`, and assert `validate`'s name is `lint, typecheck, build`. Add the new jobs to the fast-path `if` loop (line 162) and the no-step-`if` loop (line 175). Assert `contents: read` on the new jobs the way line 121 does for `integration-shard`. Leave `validate` in the no-job-permissions loop (line 117).
+- [`.github/scripts/classify-pr-paths-mutations.sh`](.github/scripts/classify-pr-paths-mutations.sh). M14 replaces the fast-path `if` and expects 4 copies (line 243). That count becomes 8 once the three legs and the aggregate use the same `if`, and M14's killer list (line 462) gains a `W29-*` id for each new job in the fast-path loop. M21 inserts a step `if` on the single `pnpm test` line (line 333) and expects `W39-validate-8`. Retarget M21 at one unit-test step that must not carry a step `if`, and point its killer id at that step. A step `if` on any listed job still turns W98 red.
+
+**`unit-rest` fetches master.** `packageBoundary.test.ts` throws when neither `origin/master` nor `master` exists ([`infra/ops/sanitize/src/repo/packageBoundary.test.ts`](infra/ops/sanitize/src/repo/packageBoundary.test.ts) lines 109-114). That test runs in the sanitize unit suite, which moves to `unit-rest`. The rest job copies the fetch from [`.github/workflows/ci-pr.yml`](.github/workflows/ci-pr.yml) line 99. `validate` can keep its fetch. The sanitize checkout is the one the test reads.
+
+**Rulesets.** Builders do not change rulesets or required checks. The check name stays `lint, typecheck, build, unit tests`, so this slice needs no ruleset edit. If a ruleset change turns out to be required, stop and ask Mark.
+
+### Proofs
+
+Scratch pull requests into `master`, closed afterwards, branches deleted. Same shape as the Slice 1 and Slice 2 proofs.
+
+- Every api test file and every web test file runs in exactly one shard. The union check is green. A dummy api test file, and a dummy web test file, each land in exactly one shard report without a shard-config edit.
+- A forced failing api shard turns `validate-aggregate` red. The other api shards still report (`fail-fast: false`).
+- A forced skip of `unit-rest` on a code PR turns the aggregate red because the report count is 5, not 6. GitHub has no per-job cancel, so this skip is the stand-in, the same finding as Slice 2.
+- The six-file thresholds are unchanged. On a green run they are printed from `validate-aggregate` only. A scratch edit that drops a covered branch in one of the six files turns the aggregate red, and the api shard `vitest run` steps stay green.
+- A plan-only push and a research-only push each still skip `validate`, the unit legs, and `validate-aggregate`. Gitleaks, ingest-guard, and classify still run.
+
+### Measurement and decision
+
+QVR-157 open question (d) is cost versus wait. This slice does not answer it. The decision line is **pending Mark, from measured data**.
+
+Record a median of at least 5 green `ci-pr` runs before this slice and at least 5 after. For each sample write the run wall time, the `validate` / unit-test critical path (slowest of `validate`, the unit legs, and `validate-aggregate`), and billed minutes with each job rounded up. Cite the run ids. The Actions jobs API is the same method as Slice 0.
+
+Pre-slice estimate, labelled as an estimate, not a measurement: the slowest unit-test job is about 5 min, and the split adds about 12 to 15 billed minutes per run. The 5 min figure is the sharded `vitest run`. It does not include the aggregate's six-file coverage run, which is unmeasured until the after sample. Mark keeps the split or reverts it from the measured billed-minute delta.
+
+### Acceptance criteria
+
+- [ ] `validate` runs lint, typecheck, and build, and its name is `lint, typecheck, build`. It does not run `pnpm test`.
+- [ ] Api unit tests run as 3 vitest shards and web unit tests as 2, both with `fail-fast: false`. `unit-rest` runs every other package's `test` script through turbo with `--continue`, and it fetches `origin/master` for the package-boundary test.
+- [ ] `apps/api` `test` is `vitest run` and `test:coverage` is the current six-file coverage command. `--shard` is never added to `test:coverage`. The per-file 90% thresholds in `vitest.config.ts` are unchanged.
+- [ ] In a `ci-pr` run, `test:coverage` runs only in `validate-aggregate`. An unsharded `turbo run test` still runs that floor for `@quiver/api`, so local and the existing master `pnpm test` steps keep it. No master job is added.
+- [ ] `validate-aggregate` is named `lint, typecheck, build, unit tests`. On a code PR it goes red when any leg failed, was cancelled, or was skipped, and when the report count is not 6. On a plan-only or research-only PR the required check stays skipped.
+- [ ] The shard-union check fails on a missing, duplicate, or unexpected api or web file, and on a 0-test shard. The W98 self-test and the job-id lists in `classify-pr-paths.test.sh` and `classify-pr-paths-mutations.sh` match the new job ids. The classifier allowlists are unchanged.
+- [ ] The scratch proofs above are green where they should pass and red where they should fail. The scratch PRs are closed and their branches deleted.
+- [ ] At least 5 green `ci-pr` runs before and 5 after are recorded with run ids, run wall time, the unit-test critical path, and billed minutes. QVR-157 (d) is left as pending Mark, from that measured delta.
+
+**Out of scope.** Turbo remote cache (QVR-157 slice 1, gated on open question b). The single master gate (QVR-157 slice 3). Path-based skips (QVR-157 slices 4 and 5, gated on open question a).
+
+### Test plan
+
+- Unit tests for the union script with fixture lists: exact match, missing, duplicate, unexpected extra, 0-test shard, for an api pair of shards and a web pair.
+- W98 and the mutation table pass on the unmutated workflow, and M14 and M21 still come out red for the reasons in the design.
+- The scratch PR runs under Proofs. Delete the branches afterwards.
+- The before and after medians under Measurement and decision. Estimates stay labelled as estimates.
+
 ## Dependencies and ordering
 
 - **QVR-103 first (Mark's answer to (a)).** It is merged before Slice 1 ships. Per-worker databases put more files in flight at once, and order dependence from leaked env values would surface as flakes.
-- **QVR-157 slice 1 (Turbo cache) before any wall-clock claim (Mark's answer to (d)).** Today `validate` (10.6 to 17.1 min in the post-PR 114 runs) is within a few minutes of the integration job. Once integration is split, `validate` is the slowest job. This card claims no run wall-clock gain until QVR-157 slice 1 lands. If Slice 1 ships earlier, it is reported as a job-level change only.
+- **QVR-157 slice 1 (Turbo cache) before any wall-clock claim (Mark's answer to QVR-188 (d)).** Today `validate` (10.6 to 17.1 min in the post-PR 114 runs) is within a few minutes of the integration job. Once integration is split, `validate` is the slowest job. Slices 1 and 2 claim no run wall-clock gain until QVR-157 slice 1 lands. If Slice 1 ships earlier, it is reported as a job-level change only. Slice 3 is the separate QVR-157 unit-test split (open question (d) on that card, cost versus wait). It measures its own billed-minute delta and does not answer that question. It is not the Turbo-cache slice, and it does not withdraw the "no wall-clock claim" rule on Slices 1 and 2.
+- **QVR-157 sub-scope on this plan (Mark, Nov 17, 2026, comment 10deec4b).** Thomas may subdivide QVR-157 and combine it with related cards. Slice 3 is the unit-test part. Turbo remote cache stays gated on QVR-157 (b). The single master gate stays QVR-157 slice 3. Path-based skips stay QVR-157 slices 4 and 5, gated on (a).
 - **Revisit N after QVR-157 slice 1 lands (Mark's answer to (b), follow-up step).** Re-pull a week of `validate` and shard timings with the same method as Slice 0. Write the per-shard time against `validate` p50/p90 on the card, and ask Mark whether to move off N = 2. Until then N stays 2.
 - **QVR-85 before or alongside Slice 2.** It turns the 12 exclusions into includes, and it will make the job slower: an estimated +0.5 to 1 min single-job, based on comparable org/ops files at about 1 s each plus per-file overhead (a hypothesis until measured). Include its timings in the N revisit.
 - **QVR-157 master gate owns master-push integration (Mark's answer to (e)).** Nothing in this card adds or removes a master-push run.
@@ -310,7 +404,7 @@ Inputs for the job-level figure: test step 13.7 min (measured, run 43903634351),
 - **Two shards, one worker each (job-level estimate):** about 1.5 + (13.7 / 2) × 1.2 + 0.75 ≈ 10.5 min. Because shards split by file, the shard holding `assistantMcpKpiHistory.test.ts` (about 5.2 min alone) may be slower: about 11.7 min.
 - **Two workers per shard (job-level estimate):** the floor stays at that one file, about 5.2 min plus setup and merge, so roughly 7.5 to 8 min at best. This is unmeasured, because two workers compete for 2 vCPUs with MySQL and the app under test. Slice 1 measures it.
 
-Once QVR-157 slice 1 lands, re-measure `validate` and report the run-level change with the same Actions API method as Slice 0. That measurement is also the input to the N revisit.
+Once QVR-157 slice 1 lands, re-measure `validate` and report the run-level change with the same Actions API method as Slice 0. That measurement is also the input to the N revisit. Slice 3 has its own before-and-after sample, specified in that slice. The about-5-min and about-12-to-15-billed-minute figures there are estimates. QVR-157 (d) stays pending Mark.
 
 ## Risks and rollback
 
