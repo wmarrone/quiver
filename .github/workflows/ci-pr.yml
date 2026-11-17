@@ -136,8 +136,9 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - name: Build workspace packages the API unit tests import
         run: pnpm exec turbo run build --filter=@quiver/api^...
+      # pnpm forwards a "--" into the script, so the shard flags are not placed after one.
       - name: API unit tests
-        run: mkdir -p "$GITHUB_WORKSPACE/unit-report" && pnpm --filter @quiver/api test -- --shard=${{ matrix.shard }}/3 --reporter=json --reporter=default --outputFile.json="$GITHUB_WORKSPACE/unit-report/shard-results.json"
+        run: mkdir -p "$GITHUB_WORKSPACE/unit-report" && pnpm --filter @quiver/api test --shard=${{ matrix.shard }}/3 --reporter=json --reporter=default --outputFile.json="$GITHUB_WORKSPACE/unit-report/shard-results.json"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: "always() && !cancelled()"
         with:
@@ -174,7 +175,7 @@ jobs:
       - name: Build workspace packages the web unit tests import
         run: pnpm exec turbo run build --filter=@quiver/web^...
       - name: Web unit tests
-        run: mkdir -p "$GITHUB_WORKSPACE/unit-report" && pnpm --filter @quiver/web test -- --shard=${{ matrix.shard }}/2 --reporter=json --reporter=default --outputFile.json="$GITHUB_WORKSPACE/unit-report/shard-results.json"
+        run: mkdir -p "$GITHUB_WORKSPACE/unit-report" && pnpm --filter @quiver/web test --shard=${{ matrix.shard }}/2 --reporter=json --reporter=default --outputFile.json="$GITHUB_WORKSPACE/unit-report/shard-results.json"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: "always() && !cancelled()"
         with:

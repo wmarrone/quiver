@@ -330,8 +330,8 @@ run_case M20
 # --- M21 API unit tests gains a step if ---
 prepare M21
 replace_n "$work/M21.workflow" \
-  '        run: mkdir -p "$GITHUB_WORKSPACE/unit-report" && pnpm --filter @quiver/api test -- --shard=${{ matrix.shard }}/3 --reporter=json --reporter=default --outputFile.json="$GITHUB_WORKSPACE/unit-report/shard-results.json"' \
-  "$(printf '%s\n' '        run: mkdir -p "$GITHUB_WORKSPACE/unit-report" && pnpm --filter @quiver/api test -- --shard=${{ matrix.shard }}/3 --reporter=json --reporter=default --outputFile.json="$GITHUB_WORKSPACE/unit-report/shard-results.json"' '        if: "${{ false }}"')" 1
+  '        run: mkdir -p "$GITHUB_WORKSPACE/unit-report" && pnpm --filter @quiver/api test --shard=${{ matrix.shard }}/3 --reporter=json --reporter=default --outputFile.json="$GITHUB_WORKSPACE/unit-report/shard-results.json"' \
+  "$(printf '%s\n' '        run: mkdir -p "$GITHUB_WORKSPACE/unit-report" && pnpm --filter @quiver/api test --shard=${{ matrix.shard }}/3 --reporter=json --reporter=default --outputFile.json="$GITHUB_WORKSPACE/unit-report/shard-results.json"' '        if: "${{ false }}"')" 1
 run_case M21
 
 # --- M22 drop stop-commands ---
