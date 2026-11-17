@@ -172,8 +172,7 @@ jobs:
           QUIVER_INTEGRATION_SHARD: '1'
           INTEGRATION_WORKERS: '2'
         # Shard flag turns thresholds off and gives each worker its own database.
-        # The merge job enforces the floors. TODO(QVR-188 Slice 2): union-check
-        # these JSON reports against `vitest list` before that merge.
+        # The merge job enforces the floors and union-checks the JSON reports.
         run: pnpm exec vitest run --config vitest.integration.config.ts --coverage --shard=${{ matrix.shard }}/2 --reporter=blob --reporter=json --reporter=default
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: "always() && !cancelled()"
@@ -241,6 +240,19 @@ jobs:
             echo "::error::expected 2 blob reports and 2 coverage files"
             exit 1
           fi
+      - name: Union-check shard reports against the integration file list
+        if: "${{ needs.changes.outputs.plan_only != 'true' }}"
+        working-directory: apps/api
+        env:
+          ASSISTANT_COVERAGE: '1'
+        run: |
+          set -euo pipefail
+          mkdir -p "$GITHUB_WORKSPACE/.vitest-reports"
+          pnpm exec vitest list --config vitest.integration.config.ts --filesOnly --json > "$GITHUB_WORKSPACE/.vitest-reports/listed.json"
+          pnpm exec tsx scripts/assertIntegrationShardUnion.ts \
+            "$GITHUB_WORKSPACE" \
+            "$GITHUB_WORKSPACE/.vitest-reports/listed.json" \
+            "$GITHUB_WORKSPACE/shard-reports"
       - name: Normalize coverage keys
         if: "${{ needs.changes.outputs.plan_only != 'true' }}"
         run: |
