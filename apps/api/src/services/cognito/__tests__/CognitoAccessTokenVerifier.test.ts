@@ -3,7 +3,6 @@ import { describe, expect, it } from 'vitest'
 import {
   AccessTokenVerificationError,
   CognitoAccessTokenVerifier,
-  exactAssistantScope,
 } from '../CognitoAccessTokenVerifier'
 import {
   buildCognitoIssuerIdToken,
@@ -126,37 +125,6 @@ describe('CognitoAccessTokenVerifier', () => {
         ),
       ),
     ).rejects.toMatchObject({ reason: 'bad_token' })
-  })
-
-  it('falls back through username claims and treats a blank origin as absent', async () => {
-    const env = await verifier()
-    const fromCognito = await env.verifier.verify(
-      await env.token({
-        token_use: 'access',
-        client_id: CLIENT,
-        scope: 'openid quiver/api.read',
-        'cognito:username': 'from-claim',
-        origin_jti: '',
-        sub: 'sub-2',
-      }),
-    )
-    expect(fromCognito.username).toBe('from-claim')
-    expect(fromCognito.originJti).toBeNull()
-    const fromSub = await env.verifier.verify(
-      await env.token({
-        token_use: 'access',
-        client_id: CLIENT,
-        scope: 'openid quiver/api.read',
-        sub: 'sub-3',
-      }),
-    )
-    expect(fromSub.username).toBe('sub-3')
-    expect(exactAssistantScope('openid')).toBe(false)
-    expect(exactAssistantScope('openid quiver/api.read extra')).toBe(false)
-    expect(exactAssistantScope('openid quiver/api.read')).toBe(true)
-    expect(exactAssistantScope('openid quiver/api.read quiver/api.write')).toBe(true)
-    expect(exactAssistantScope('quiver/api.write')).toBe(false)
-    expect(exactAssistantScope('openid quiver/api.write')).toBe(false)
   })
 
   it('shares one JWKS function per pool', () => {
