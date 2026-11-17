@@ -5,7 +5,7 @@ permissions:
 
 on:
   pull_request:
-    branches: [master]
+    branches: [master, feat/QVR-188]
 
 concurrency:
   group: ci-pr-${{ github.ref }}
