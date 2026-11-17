@@ -1,0 +1,74 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "Route53AndDomains",
+      "Effect": "Allow",
+      "Action": ["route53:*", "route53domains:*"],
+      "Resource": "*"
+    },
+    {
+      "Sid": "CostRead",
+      "Effect": "Allow",
+      "Action": ["ce:Get*", "ce:Describe*", "ce:List*", "budgets:ViewBudget"],
+      "Resource": "*"
+    },
+    {
+      "Sid": "MarkOnlyDomainMovesAndDeletes",
+      "Effect": "Deny",
+      "Action": [
+        "route53domains:RetrieveDomainAuthCode",
+        "route53domains:DisableDomainTransferLock",
+        "route53domains:TransferDomainToAnotherAwsAccount",
+        "route53domains:CancelDomainTransferToAnotherAwsAccount",
+        "route53domains:PushDomain",
+        "route53domains:DeleteDomain"
+      ],
+      "Resource": "*"
+    },
+    {
+      "Sid": "NoIam",
+      "Effect": "Deny",
+      "Action": "iam:*",
+      "Resource": "*"
+    },
+    {
+      "Sid": "AlertsCannotBeSilenced",
+      "Effect": "Deny",
+      "Action": [
+        "events:PutRule",
+        "events:DeleteRule",
+        "events:DisableRule",
+        "events:EnableRule",
+        "events:PutTargets",
+        "events:RemoveTargets",
+        "events:PutPermission",
+        "events:RemovePermission",
+        "events:PutResourcePolicy",
+        "events:DeleteResourcePolicy",
+        "events:UpdateEventBus",
+        "events:DeleteEventBus",
+        "cloudtrail:StopLogging",
+        "cloudtrail:DeleteTrail",
+        "cloudtrail:UpdateTrail",
+        "cloudtrail:PutEventSelectors",
+        "cloudtrail:CreateTrail",
+        "budgets:ModifyBudget",
+        "budgets:CreateBudgetAction",
+        "budgets:UpdateBudgetAction",
+        "budgets:DeleteBudgetAction",
+        "budgets:ExecuteBudgetAction",
+        "sns:DeleteTopic",
+        "sns:SetTopicAttributes",
+        "sns:Subscribe",
+        "sns:Unsubscribe",
+        "sns:SetSubscriptionAttributes",
+        "sns:AddPermission",
+        "sns:RemovePermission",
+        "sns:PutDataProtectionPolicy",
+        "sns:CreateTopic"
+      ],
+      "Resource": "*"
+    }
+  ]
+}

@@ -22,6 +22,7 @@ Terraform that builds the AWS runtime for Quiver. Driven by [.cursor/plans/00_aw
     - [`cloudfront_web/`](./modules/cloudfront_web) — KMS-encrypted versioned S3 bucket + OAC + CloudFront distribution + ACM cert in us-east-1 (via `aws.us_east_1` provider alias); SPA-friendly 403/404 → `/index.html`.
     - [`sftp_relay/`](./modules/sftp_relay) — SFTPGo on Fargate + NLB + KMS S3 bucket for partner file relay (`sftp.arrowaud.io` in prod). See [`docs/sftp-relay-operations.md`](../docs/sftp-relay-operations.md).
     - [`documents_bucket/`](./modules/documents_bucket) — KMS-encrypted, versioned, CORS-enabled S3 bucket for operational documents (non-PHI; HIPAA-grade controls). See [`docs/operational-documents-storage.md`](../docs/operational-documents-storage.md).
+- [`marketing-domains/`](./marketing-domains) — QVR-169. Separate `arrow-marketing-domains` AWS account (non-HIPAA, no Quiver) where the Domain Daddy agent manages marketing and clinic domains. Two local-state stacks: `account/` (management account) and `baseline/` (IAM user, purchase and transfer-in alerts).
 - `envs/` — per-environment compositions:
   - [`dev/`](./envs/dev) — documents bucket only, for local API development against a real S3 bucket in AA-HIPAA-Production `us-east-2`. SSO apply; no CI.
   - [`test/`](./envs/test) — Aurora Serverless v2 + ECS Fargate API + CloudFront/S3 SPA on `arwaud.com`, deployed to AA-HIPAA-Production `us-east-2`. See [`envs/test/README.md`](./envs/test/README.md) for the walkthrough.
