@@ -4,6 +4,7 @@ import { defineConfig } from 'vitest/config'
 import { ASSISTANT_COVERAGE_FILES } from './scripts/assistantCoverageFiles'
 import { noahEsCertCoverageInclude } from './vitest.config'
 import { integrationTestRuntime } from '../../tests/integration/integrationShardRuntime'
+import { IsolationSequencer } from '../../tests/integration/qvr188/isolationSequencer'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const repoRoot = path.resolve(__dirname, '../..')
@@ -122,6 +123,7 @@ export default defineConfig({
         ]
       : [path.join(repoRoot, 'tests/integration/setup.ts')],
     fileParallelism: runtime.fileParallelism,
+    ...(runtime.shard ? { sequence: { sequencer: IsolationSequencer } } : {}),
     ...(runtime.pool == null
       ? {}
       : { pool: runtime.pool, isolate: runtime.isolate, maxWorkers: runtime.maxWorkers }),
