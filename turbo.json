@@ -18,6 +18,10 @@
       "dependsOn": ["^build"]
     },
     "test": {
+      "dependsOn": ["^build", "test:coverage"],
+      "inputs": ["$TURBO_DEFAULT$"]
+    },
+    "test:coverage": {
       "dependsOn": ["^build"],
       "inputs": ["$TURBO_DEFAULT$"]
     },
