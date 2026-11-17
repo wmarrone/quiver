@@ -5,7 +5,7 @@ permissions:
 
 on:
   pull_request:
-    branches: [master]
+    branches: [master, feat/QVR-188]
 
 concurrency:
   group: ci-pr-${{ github.ref }}
@@ -111,17 +111,13 @@ jobs:
       - run: pnpm test
 
   integration-shard:
-    name: API integration shard ${{ matrix.shard }}/2
+    name: API integration unsharded
     needs: changes
     if: "${{ always() && (cancelled() || !(needs.changes.result == 'success' && needs.changes.outputs.plan_only == 'true')) }}"
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 40
     permissions:
       contents: read
-    strategy:
-      fail-fast: false
-      matrix:
-        shard: [1, 2]
     services:
       mysql:
         image: mysql:8.4
@@ -135,8 +131,6 @@ jobs:
           --health-interval=5s
           --health-timeout=5s
           --health-retries=24
-    # These names must stay on the test:integration env list in turbo.json.
-    # Strict mode strips anything not listed, and a missing flag skips the suite.
     env:
       QUIVER_INTEGRATION_DB: '1'
       DB_HOST: 127.0.0.1
@@ -160,30 +154,21 @@ jobs:
           cache: 'pnpm'
       - run: pnpm install --frozen-lockfile
       - name: Build workspace packages the integration suite imports
-        # Coverage mode resolves workspace packages from dist. The old turbo
-        # test:integration task built every dependency of @quiver/api first
-        # (`^build`). api-client alone misses @quiver/email-branding.
         run: pnpm exec turbo run build --filter=@quiver/api^...
-      - name: Combined unit and MySQL coverage for the assistant modules
+      - name: Print runtime without the shard flag
+        run: pnpm exec tsx tests/integration/printUnshardedRuntime.ts
+      - name: Unsharded integration coverage
         working-directory: apps/api
         env:
           ASSISTANT_COVERAGE: '1'
-          ASSISTANT_COVERAGE_DIR: ${{ github.workspace }}/apps/api/coverage/shard-${{ matrix.shard }}
-          QUIVER_INTEGRATION_SHARD: '1'
-          INTEGRATION_WORKERS: '2'
-        # Shard flag turns thresholds off and gives each worker its own database.
-        # The merge job enforces the floors and union-checks the JSON reports.
-        run: pnpm exec vitest run --config vitest.integration.config.ts --coverage --shard=${{ matrix.shard }}/2 --reporter=blob --reporter=json --reporter=default
+          ASSISTANT_COVERAGE_DIR: ${{ github.workspace }}/apps/api/coverage/unsharded
+        run: pnpm exec vitest run --config vitest.integration.config.ts --coverage --reporter=json --reporter=default
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: "always() && !cancelled()"
         with:
-          name: integration-shard-${{ matrix.shard }}
+          name: integration-unsharded
           retention-days: 3
-          path: |
-            .vitest-reports/shard-blob.json
-            .vitest-reports/shard-results.json
-            apps/api/coverage/shard-${{ matrix.shard }}/coverage-final.json
-
+          path: apps/api/coverage/unsharded/coverage-final.json
   integration:
     name: API integration tests
     needs: [changes, integration-shard]
