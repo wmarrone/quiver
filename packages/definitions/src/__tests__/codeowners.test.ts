@@ -180,4 +180,17 @@ describe('CODEOWNERS for the definitions package', () => {
       expect(codeownersFor(`${folder}/x.md`)?.owners).toEqual([])
     }
   })
+
+  it('keeps the dedicated CODEOWNERS line for himsa13/licensed/ (QVR-88-AC4)', () => {
+    const lines = codeowners.split(/\r?\n/).map((line) => line.trim())
+    expect(lines).toContain(
+      'apps/api/src/cdr/adapters/suno/__tests__/himsa13/licensed/ @mark-arrowaud',
+    )
+    expect(
+      codeownersFor('apps/api/src/cdr/adapters/suno/__tests__/himsa13/licensed/README.md'),
+    ).toEqual({
+      pattern: 'apps/api/src/cdr/adapters/suno/__tests__/himsa13/licensed/',
+      owners: ['@mark-arrowaud'],
+    })
+  })
 })
