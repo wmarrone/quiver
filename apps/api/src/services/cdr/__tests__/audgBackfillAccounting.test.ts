@@ -124,6 +124,11 @@ describe('audg backfill accounting', () => {
       audg_tone_status_unrecognized: 4,
       audg_level_unit_spl: 4,
       audg_level_unit_unknown: 5,
+      audg_spl_converted: 2,
+      audg_spl_left_as_spl: 2,
+      audg_table_version_changed: 1,
+      audg_conversion_held: 3,
+      audg_conversion_downgraded: 1,
       projectionCount: 3,
       audg_weber_only_created: 1,
       audg_masking_only_created: 1,
@@ -136,11 +141,121 @@ describe('audg backfill accounting', () => {
       audg_tone_status_unrecognized: 4,
       audg_level_unit_spl: 4,
       audg_level_unit_unknown: 5,
+      audg_spl_converted: 2,
+      audg_spl_left_as_spl: 2,
+      audg_table_version_changed: 1,
+      audg_conversion_held: 3,
+      audg_conversion_downgraded: 1,
       projectionCount: 3,
       audg_weber_only_created: 1,
       audg_masking_only_created: 1,
       audg_weber_and_masking_only_created: 1,
     })
+  })
+
+  it('QVR-75-AC12: converted, left-as-spl, and changed-version counts match the rows', () => {
+    const stored = {
+      ears: [
+        {
+          earSide: 'left',
+          stimulusOutput: 'AC',
+          transducer: 'insert',
+          tonePoints: [
+            {
+              frequencyHz: 1000,
+              levelDb: 70,
+              levelUnit: 'spl',
+              status: 'Normal',
+              masked: false,
+              hearingLevelDbConverted: 37,
+              conversion: {
+                source: 'ansi_s3_6',
+                edition: 'ansi_s3_6_2025',
+                tableId: 'stub_not_a_standard',
+                tableVersion: '0.0.1-old',
+                lookup: { frequencyHz: 1000, transducer: 'insert' },
+              },
+            },
+            {
+              frequencyHz: 4000,
+              levelDb: 70,
+              levelUnit: 'spl',
+              status: 'Normal',
+              masked: false,
+              hearingLevelDbConverted: 26,
+              conversion: {
+                source: 'ansi_s3_6',
+                edition: 'ansi_s3_6_2025',
+                tableId: 'stub_not_a_standard',
+                tableVersion: '0.0.2-new',
+                lookup: { frequencyHz: 4000, transducer: 'insert' },
+              },
+            },
+          ],
+        },
+      ],
+    }
+
+    const projected = {
+      ears: [
+        {
+          earSide: 'left',
+          stimulusOutput: 'AC',
+          transducer: 'insert',
+          tonePoints: [
+            {
+              frequencyHz: 1000,
+              levelDb: 70,
+              levelUnit: 'spl',
+              status: 'Normal',
+              masked: false,
+              hearingLevelDbConverted: 37,
+              conversion: {
+                source: 'ansi_s3_6',
+                edition: 'ansi_s3_6_2025',
+                tableId: 'stub_not_a_standard',
+                tableVersion: '0.0.2-new',
+                lookup: { frequencyHz: 1000, transducer: 'insert' },
+              },
+            },
+            {
+              frequencyHz: 4000,
+              levelDb: 70,
+              levelUnit: 'spl',
+              status: 'Normal',
+              masked: false,
+              hearingLevelDbConverted: 26,
+              conversion: {
+                source: 'ansi_s3_6',
+                edition: 'ansi_s3_6_2025',
+                tableId: 'stub_not_a_standard',
+                tableVersion: '0.0.2-new',
+                lookup: { frequencyHz: 4000, transducer: 'insert' },
+              },
+            },
+            {
+              frequencyHz: 2000,
+              levelDb: 65,
+              levelUnit: 'spl',
+              status: 'Normal',
+              masked: false,
+              conversionWithheld: { reason: 'missing_frequency' },
+            },
+          ],
+        },
+      ],
+    }
+
+    const counts = accountAudgPair(stored, projected, { held: 0, downgraded: 0 })
+    expect(counts.audg_level_unit_spl).toBe(3)
+    expect(counts.audg_spl_converted).toBe(2)
+    expect(counts.audg_spl_left_as_spl).toBe(1)
+    expect(counts.audg_table_version_changed).toBe(1)
+    for (const value of Object.values(counts)) {
+      expect(Number.isInteger(value)).toBe(true)
+    }
+    expect(JSON.stringify(counts)).not.toContain('37')
+    expect(JSON.stringify(counts)).not.toContain('70')
   })
 
   it('counts projected ear tone points that leave the maps', () => {

@@ -15,6 +15,8 @@ import {
   deriveMeasureEarSideFromAudg,
   enrichAudgFromPrivateBlob,
 } from './sunoNoahPrivateAudiogramProjections'
+import { applySplConversion } from '../../audiogram/splConversion/applySplConversion'
+import { getActiveAudgReferenceTable } from '../../audiogram/splConversion/referenceTable'
 import type { UnrecognizedTokenLog } from './stimulusSignalOutput'
 import {
   buildSunoNoahActionSlimCapture,
@@ -107,12 +109,13 @@ export function buildMeasureCaptureFromClinicalAction(
       if (usedPrivate) {
         capture.sourceUsed = 'private_blob'
       }
-      const aided = audg.ears.some((e) =>
+      const convertedAudg = applySplConversion(audg, getActiveAudgReferenceTable())
+      const aided = convertedAudg.ears.some((e) =>
         isAidedHearingInstrumentCondition(e.hearingInstrumentCondition),
       )
       if (aided) classCode = 'VERI'
-      data = audg
-      earSide = deriveMeasureEarSideFromAudg(audg)
+      data = convertedAudg
+      earSide = deriveMeasureEarSideFromAudg(convertedAudg)
       break
     }
     case 'REMS': {

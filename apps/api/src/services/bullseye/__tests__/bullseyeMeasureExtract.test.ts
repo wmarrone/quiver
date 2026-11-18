@@ -492,4 +492,155 @@ describe('bullseye measure edge cases', () => {
       ]),
     ).toBe(true)
   })
+
+  it('QVR-75-AC5: unconverted spl stays out of the bullseye map', () => {
+    const extracted = extractBullseyeMeasurements(
+      {
+        noahStandardVersion: '500',
+        ears: [
+          {
+            earSide: 'left',
+            stimulusOutput: 'AC',
+            transducer: 'headphone',
+            tonePoints: [
+              {
+                frequencyHz: 1000,
+                levelDb: 70,
+                levelUnit: 'spl',
+                status: 'Normal',
+                masked: false,
+                conversionWithheld: { reason: 'missing_earphone_model' },
+              },
+              { frequencyHz: 2000, levelDb: 35, levelUnit: 'hl', status: 'Normal', masked: false },
+            ],
+          },
+        ],
+      },
+      [
+        {
+          noahStandardVersion: '500',
+          earSide: 'left',
+          targetGains: [{ frequencyHz: 1000, levelDb: 12 }],
+          curves: [],
+        },
+      ],
+    )
+    expect(extracted?.audiogram.left[1000]).toBeUndefined()
+    expect(extracted?.audiogram.left[2000]).toBe(35)
+    expect(extracted?.audiogramConverted).toBeUndefined()
+  })
+
+  it('QVR-75-AC8: converted values reach the bullseye map through hearingLevelDb', () => {
+    const extracted = extractBullseyeMeasurements(
+      {
+        noahStandardVersion: '500',
+        ears: [
+          {
+            earSide: 'left',
+            stimulusOutput: 'AC',
+            transducer: 'insert',
+            tonePoints: [
+              {
+                frequencyHz: 4000,
+                levelDb: 70,
+                levelUnit: 'spl',
+                status: 'Normal',
+                masked: false,
+                hearingLevelDbConverted: 26,
+                conversion: {
+                  source: 'ansi_s3_6',
+                  edition: 'ansi_s3_6_2025',
+                  tableId: 'stub_not_a_standard',
+                  tableVersion: '0.0.0-stub',
+                  lookup: { frequencyHz: 4000, transducer: 'insert' },
+                },
+              },
+              {
+                frequencyHz: 1000,
+                levelDb: 70,
+                levelUnit: 'spl',
+                status: 'Normal',
+                masked: false,
+                hearingLevelDbConverted: 59,
+              },
+            ],
+          },
+        ],
+      },
+      [
+        {
+          noahStandardVersion: '500',
+          earSide: 'left',
+          targetGains: [{ frequencyHz: 1000, levelDb: 12 }],
+          curves: [],
+        },
+      ],
+    )
+    expect(extracted?.audiogram.left[4000]).toBe(26)
+    expect(extracted?.audiogram.left[1000]).toBeUndefined()
+  })
+
+  it('QVR-75-AC25: audiogramConverted names the source per cell', () => {
+    const extracted = extractBullseyeMeasurements(
+      {
+        noahStandardVersion: '500',
+        ears: [
+          {
+            earSide: 'left',
+            stimulusOutput: 'AC',
+            transducer: 'insert',
+            tonePoints: [
+              {
+                frequencyHz: 4000,
+                levelDb: 70,
+                levelUnit: 'spl',
+                status: 'Normal',
+                masked: false,
+                hearingLevelDbConverted: 26,
+                conversion: {
+                  source: 'ansi_s3_6',
+                  edition: 'ansi_s3_6_2025',
+                  tableId: 'stub_not_a_standard',
+                  tableVersion: '0.0.0-stub',
+                  lookup: { frequencyHz: 4000, transducer: 'insert' },
+                },
+              },
+              { frequencyHz: 1000, levelDb: 30, levelUnit: 'hl', status: 'Normal', masked: false },
+            ],
+          },
+          {
+            earSide: 'right',
+            stimulusOutput: 'AC',
+            transducer: 'headphone',
+            tonePoints: [
+              {
+                frequencyHz: 2000,
+                levelDb: 60,
+                levelUnit: 'spl',
+                status: 'Normal',
+                masked: false,
+                hearingLevelDbConverted: 42,
+                conversion: {
+                  source: 'device',
+                  lookup: { frequencyHz: 2000, transducer: 'headphone' },
+                },
+              },
+            ],
+          },
+        ],
+      },
+      [
+        {
+          noahStandardVersion: '500',
+          earSide: 'left',
+          targetGains: [{ frequencyHz: 1000, levelDb: 12 }],
+          curves: [],
+        },
+      ],
+    )
+    expect(extracted?.audiogramConverted).toEqual({
+      left: { 4000: 'ansi_s3_6' },
+      right: { 2000: 'device' },
+    })
+  })
 })

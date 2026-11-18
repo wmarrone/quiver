@@ -1,6 +1,7 @@
 import {
   AUDIOGRAM_DB_HL_DOMAIN,
   AUDIOGRAM_FREQUENCY_DOMAIN,
+  type AudgConversionSource,
   type AudiogramChartSeries,
 } from './audg-data.js'
 
@@ -20,6 +21,8 @@ export type PlottedPointHit = {
   masked: boolean
   earSide: AudiogramChartSeries['earSide']
   statusLabel?: string
+  converted?: boolean
+  conversionSource?: AudgConversionSource
 }
 
 export function frequencyToPlotX(
@@ -103,6 +106,9 @@ export function findNearestPlottedPoint(
           status: p.status,
           masked: p.masked,
           earSide: s.earSide,
+          ...(p.converted === true
+            ? { converted: true, conversionSource: p.conversionSource }
+            : {}),
           screenX: x,
           screenY: y,
           score,

@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it } from 'vitest'
 import {
   isAidedHearingInstrumentCondition,
   projectAudgFromHimsa,
@@ -6,6 +6,9 @@ import {
   projectSpchFromVendor,
   projectUslgFromMetadata,
 } from '../sunoNoahHimsaProjections'
+import { buildMeasureCaptureFromNoahAction } from '../sunoPatientMeasureProjections'
+import { setActiveAudgReferenceTableForTests } from '../../../audiogram/splConversion/referenceTable'
+import { STUB_AUDG_REFERENCE_TABLE } from '../../../audiogram/splConversion/__tests__/fixtures/stubReferenceTable'
 
 describe('isAidedHearingInstrumentCondition', () => {
   it('does not treat UNAIDED as aided', () => {
@@ -396,5 +399,73 @@ describe('sunoNoahHimsaProjections', () => {
     const data = projectUslgFromMetadata('Instrument logging data', null)
     expect(data.payloadStatus).toBe('metadata_only')
     expect(data.description).toBe('Instrument logging data')
+  })
+
+  describe('QVR-75 SPL-to-HL projection', () => {
+    afterEach(() => {
+      setActiveAudgReferenceTableForTests(undefined)
+    })
+
+    function projectHimsaSplAction() {
+      setActiveAudgReferenceTableForTests(STUB_AUDG_REFERENCE_TABLE)
+      const projected = buildMeasureCaptureFromNoahAction(
+        {
+          id: 9101,
+          action_id: '22222222-2222-2222-2222-222222222222',
+          data_type: 1,
+          action_date: '2025-01-10T10:00:00Z',
+          decoded_detail_data: {
+            HIMSAAudiometricStandard: {
+              '@Version': '500',
+              ToneThresholdAudiogram: [
+                {
+                  EarSide: 'Left',
+                  AudMeasurementConditions: {
+                    StimulusSignalOutput: 'InsertPhoneLeft',
+                    StimulusdBWeighting: 'SPL',
+                  },
+                  TonePoints: [
+                    {
+                      StimulusFrequency: '4000',
+                      StimulusLevel: '70',
+                      TonePointStatus: 'Normal',
+                      Masked: 'false',
+                    },
+                  ],
+                },
+              ],
+            },
+          },
+        },
+        { session_id: 12, session_date: '2025-01-10' },
+        '100',
+      )
+      return projected?.partial.data as {
+        ears: Array<{ tonePoints: Array<Record<string, unknown>> }>
+      }
+    }
+
+    it('QVR-75-AC6: conversion leaves levelDb and levelUnit unchanged', () => {
+      const data = projectHimsaSplAction()
+      const point = data.ears[0]?.tonePoints[0]
+      expect(point?.levelDb).toBe(70)
+      expect(point?.levelUnit).toBe('spl')
+      expect(point?.hearingLevelDbConverted).toBe(26)
+    })
+
+    it('QVR-75-AC7: stores provenance on the converted point', () => {
+      const data = projectHimsaSplAction()
+      const point = data.ears[0]?.tonePoints[0]
+      expect(point?.conversion).toEqual({
+        source: 'ansi_s3_6',
+        edition: 'ansi_s3_6_2025',
+        tableId: 'stub_not_a_standard',
+        tableVersion: '0.0.0-stub',
+        lookup: {
+          frequencyHz: 4000,
+          transducer: 'insert',
+        },
+      })
+    })
   })
 })

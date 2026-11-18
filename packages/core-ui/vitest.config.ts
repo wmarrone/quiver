@@ -15,6 +15,8 @@ export default defineConfig({
         'src/components/bullseye/bullseye-chart.tsx',
         'src/components/audiogram/audg-data.ts',
         'src/components/audiogram/audiogram-symbols.tsx',
+        'src/components/arrowSpeechIndex/asi-count-the-dots.ts',
+        'src/components/arrowSpeechIndex/asi-audiogram-panel.tsx',
       ],
       thresholds: {
         perFile: true,

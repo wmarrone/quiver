@@ -54,7 +54,7 @@ Real Ear Measurement (REM) verifies that a hearing aid delivers appropriate gain
 | **dB SPL**  | REM probe readings (REUR, REAR) | Used to compute gain when I/O is available.  |
 | **dB gain** | REUG, REAG, REIG, NAL targets   | **All Bullseye comparisons are in dB gain.** |
 
-An SPL audiogram is labelled dB SPL and omitted from the displayed audiogram map. It is not drawn as dB HL, and it is not converted to hearing level. An unrecognized level unit is omitted the same way. The ring score stays dB gain.
+Air-conduction SPL thresholds that have a stored conversion (device values or ANSI/ASA S3.6-2025) appear in the Bullseye audiogram map and measurements table at their stored dB HL value with their conversion source marked. Unconverted SPL thresholds and unrecognized level units remain omitted from the audiogram map. The ring score itself stays dB gain.
 
 ---
 

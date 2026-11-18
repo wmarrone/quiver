@@ -14,6 +14,7 @@ import {
   remsHasTargetGains,
   resolveRemsWithTargetFallback,
   selectedMeasuresLackTargets,
+  toAudiogramConvertedMap,
   toEarFreqMap,
   type BullseyeExtractedMeasurements,
   type RemMeasureRef,
@@ -76,6 +77,9 @@ function toPreviewResponse(
             reagGain: toEarFreqMap(measurements.reagGain),
             reurSpl: toEarFreqMap(measurements.reurSpl),
             rearSpl: toEarFreqMap(measurements.rearSpl),
+            ...(toAudiogramConvertedMap(measurements.audiogramConverted) != null
+              ? { audiogramConverted: toAudiogramConvertedMap(measurements.audiogramConverted) }
+              : {}),
           }
         : emptyMeasurementMaps(),
     targetProvenance,

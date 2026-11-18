@@ -1,7 +1,10 @@
-import type {
-  ArrowSpeechIndexBandSource,
-  ArrowSpeechIndexComputeResponse,
-  ArrowSpeechIndexConditionKey,
+import {
+  formatAudgConversionSource,
+  type ArrowSpeechIndexAudiogramLevelSources,
+  type ArrowSpeechIndexBandSource,
+  type ArrowSpeechIndexComputeResponse,
+  type ArrowSpeechIndexConditionKey,
+  type AudgConversionSource,
 } from '@quiver/types'
 import { ChevronDown, ChevronRight } from 'lucide-react'
 import { useState } from 'react'
@@ -11,6 +14,7 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '../ui/colla
 import { cn } from '../../lib/utils'
 
 const CONDITION_ORDER: ArrowSpeechIndexConditionKey[] = ['unaided', 'aidedToTarget', 'actualAided']
+const DISPLAY_SOURCE_ORDER: readonly AudgConversionSource[] = ['ansi_s3_6', 'iso_389_7', 'device']
 
 export type ArrowSpeechIndexCardProps = {
   result: ArrowSpeechIndexComputeResponse
@@ -45,6 +49,25 @@ function sourceBadgeVariant(
   }
 }
 
+function formatConvertedSummary(sources: ArrowSpeechIndexAudiogramLevelSources): string | null {
+  const total =
+    sources.convertedFromSpl.ansi_s3_6 +
+    sources.convertedFromSpl.iso_389_7 +
+    sources.convertedFromSpl.device
+  if (total <= 0) return null
+  const activeNames = DISPLAY_SOURCE_ORDER.filter((key) => sources.convertedFromSpl[key] > 0).map(
+    formatAudgConversionSource,
+  )
+  const noun = total === 1 ? 'threshold' : 'thresholds'
+  return `${total} ${noun} converted from dB SPL (${activeNames.join(' / ')})`
+}
+
+function formatWithheldSplSummary(sources: ArrowSpeechIndexAudiogramLevelSources): string | null {
+  if (sources.withheldSpl <= 0) return null
+  const noun = sources.withheldSpl === 1 ? 'threshold' : 'thresholds'
+  return `${sources.withheldSpl} ${noun} withheld (dB SPL, not convertible)`
+}
+
 function ConditionCard({
   result,
   conditionKey,
@@ -57,6 +80,10 @@ function ConditionCard({
   const headline = condition.available ? condition.binaural.percent : null
   const strictHeadline = condition.available ? condition.binaural.strictSiiPercent : null
   const coverage = condition.binaural.coverage
+  const levelSources = result.audiogramLevelSources
+  const convertedLine = levelSources != null ? formatConvertedSummary(levelSources) : null
+  const withheldLine = levelSources != null ? formatWithheldSplSummary(levelSources) : null
+  const referenceUnverified = result.procedure?.thresholdReference?.verified === false
 
   return (
     <Card className={cn(!condition.available && 'opacity-80')}>
@@ -86,6 +113,18 @@ function ConditionCard({
             <Badge variant="outline">Data needed</Badge>
           )}
         </div>
+        {convertedLine != null ? (
+          <p className="text-muted-foreground text-xs">{convertedLine}</p>
+        ) : null}
+        {withheldLine != null ? (
+          <p className="text-muted-foreground text-xs">{withheldLine}</p>
+        ) : null}
+        {referenceUnverified ? (
+          <p className="text-muted-foreground text-xs">
+            Hearing level is converted to SPL for this index with a reference table that is pending
+            clinical verification.
+          </p>
+        ) : null}
         {!condition.available && condition.dataNeededReason != null ? (
           <p className="text-muted-foreground text-sm">{condition.dataNeededReason}</p>
         ) : null}

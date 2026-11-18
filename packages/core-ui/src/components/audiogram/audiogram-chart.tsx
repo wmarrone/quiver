@@ -1,7 +1,7 @@
 'use client'
 
 import * as React from 'react'
-import { Legend, Line, LineChart, useXAxisScale, useYAxisScale, XAxis, YAxis } from 'recharts'
+import { Line, LineChart, useXAxisScale, useYAxisScale, XAxis, YAxis } from 'recharts'
 
 import { ChartContainer, type ChartConfig } from '@quiver/core-ui/components/ui/chart'
 import { cn } from '@quiver/core-ui/lib/utils'
@@ -63,19 +63,20 @@ type ChartDotProps = {
   seriesKey: string
   seriesLabel: string
   earSide: AudiogramChartSeries['earSide']
+  muted?: boolean
 }
 
 // Recharts `dot` is a function, not a component.
 // eslint-disable-next-line react-refresh/only-export-components -- dot callback
 export function audiogramSeriesDot(series: AudiogramChartSeries) {
-  return (props: Omit<ChartDotProps, 'seriesKey' | 'seriesLabel' | 'earSide'>) =>
+  return (props: Omit<ChartDotProps, 'seriesKey' | 'seriesLabel' | 'earSide' | 'muted'>) =>
     renderAudiogramSeriesDot(series, props)
 }
 
 // eslint-disable-next-line react-refresh/only-export-components -- dot callback
 export function renderAudiogramSeriesDot(
-  series: Pick<AudiogramChartSeries, 'key' | 'label' | 'earSide' | 'color'>,
-  props: Omit<ChartDotProps, 'seriesKey' | 'seriesLabel' | 'earSide'>,
+  series: Pick<AudiogramChartSeries, 'key' | 'label' | 'earSide' | 'color' | 'muted'>,
+  props: Omit<ChartDotProps, 'seriesKey' | 'seriesLabel' | 'earSide' | 'muted'>,
 ) {
   return (
     <ChartDot
@@ -84,11 +85,21 @@ export function renderAudiogramSeriesDot(
       seriesKey={series.key}
       seriesLabel={series.label}
       earSide={series.earSide}
+      muted={series.muted}
     />
   )
 }
 
-function ChartDot({ cx, cy, payload, stroke, seriesKey, seriesLabel, earSide }: ChartDotProps) {
+function ChartDot({
+  cx,
+  cy,
+  payload,
+  stroke,
+  seriesKey,
+  seriesLabel,
+  earSide,
+  muted = false,
+}: ChartDotProps) {
   const registerTarget = useRegisterAudiogramHitTarget()
   const captureRef = React.useRef<SVGCircleElement>(null)
   const targetId = `${seriesKey}-${payload?.frequencyHz ?? 'na'}`
@@ -121,6 +132,9 @@ function ChartDot({ cx, cy, payload, stroke, seriesKey, seriesLabel, earSide }: 
       levelDb: payload.levelDb,
       status: payload.status,
       masked: payload.masked,
+      ...(payload.converted === true
+        ? { converted: true, conversionSource: payload.conversionSource }
+        : {}),
       containerX: elRect.left - containerRect.left + elRect.width / 2,
       containerY: elRect.top - containerRect.top + elRect.height / 2,
     }
@@ -135,6 +149,8 @@ function ChartDot({ cx, cy, payload, stroke, seriesKey, seriesLabel, earSide }: 
     payload?.masked,
     payload?.status,
     payload?.symbolKind,
+    payload?.converted,
+    payload?.conversionSource,
     registerTarget,
     seriesKey,
     seriesLabel,
@@ -152,16 +168,18 @@ function ChartDot({ cx, cy, payload, stroke, seriesKey, seriesLabel, earSide }: 
   }
   const color = typeof stroke === 'string' ? stroke : '#000000'
 
-  return (
+  const symbol = (
     <AudiogramSymbol
       cx={cx}
       cy={cy}
       color={color}
       kind={payload.symbolKind}
       noResponse={payload.noResponse}
+      converted={payload.converted}
       captureRef={captureRef}
     />
   )
+  return muted ? <g opacity={0.55}>{symbol}</g> : symbol
 }
 
 function chartRenderKey(series: AudiogramChartSeries[]): string {
@@ -228,6 +246,8 @@ function AudiogramChartBody({
   const seriesSummary = series.map((s) => s.label).join(', ')
   const ariaLabel =
     seriesSummary.length > 0 ? `Audiogram chart showing ${seriesSummary}` : 'Audiogram chart'
+  const hasConvertedPoints = series.some((s) => s.points.some((p) => p.converted === true))
+  const legendSeries = series.filter((s) => (s.legendLabel ?? s.label).trim().length > 0)
 
   return (
     <div
@@ -241,6 +261,85 @@ function AudiogramChartBody({
     >
       <p className="sr-only">Intensity (dB HL)</p>
       {caption != null ? <p className="text-muted-foreground mb-2 text-xs">{caption}</p> : null}
+      {legendSeries.length > 0 || hasConvertedPoints ? (
+        <div
+          data-audiogram-legend
+          className="mb-1 flex min-h-5 flex-wrap items-center justify-center gap-x-3 gap-y-1 text-[11px] leading-tight"
+        >
+          {legendSeries.map((s) => {
+            const firstThreshold = s.points.find(
+              (p) => p.symbolKind !== 'status_marker' && p.levelDb != null,
+            )
+            const displayLabel = s.legendLabel ?? s.label
+            return (
+              <span
+                key={s.key}
+                title={s.label}
+                className={cn(
+                  'inline-flex items-center gap-1 whitespace-nowrap',
+                  s.muted ? 'text-muted-foreground' : 'font-medium',
+                )}
+                style={s.muted ? undefined : { color: s.color }}
+              >
+                <svg
+                  aria-hidden
+                  width={18}
+                  height={14}
+                  viewBox="0 0 18 14"
+                  className="shrink-0"
+                  opacity={s.muted ? 0.65 : 1}
+                >
+                  <line
+                    x1={1}
+                    y1={7}
+                    x2={17}
+                    y2={7}
+                    stroke={s.color}
+                    strokeWidth={s.muted ? 1.25 : 1.5}
+                  />
+                  {firstThreshold != null ? (
+                    <g transform="translate(9 7) scale(0.75) translate(-9 -7)">
+                      <AudiogramSymbol
+                        cx={9}
+                        cy={7}
+                        color={s.color}
+                        kind={firstThreshold.symbolKind}
+                      />
+                    </g>
+                  ) : null}
+                </svg>
+                <span>{displayLabel}</span>
+              </span>
+            )
+          })}
+          {hasConvertedPoints ? (
+            <span
+              data-audiogram-converted-legend
+              className="text-muted-foreground inline-flex items-center gap-1 whitespace-nowrap"
+            >
+              <svg aria-hidden width={14} height={14} viewBox="0 0 14 14" className="shrink-0">
+                <circle
+                  cx={7}
+                  cy={7}
+                  r={5.5}
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth={1.25}
+                />
+                <circle
+                  cx={7}
+                  cy={7}
+                  r={2.25}
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth={1.5}
+                />
+              </svg>
+              <span>converted from dB SPL</span>
+            </span>
+          ) : null}
+        </div>
+      ) : null}
       <ChartContainer
         config={chartConfig}
         className={cn('max-h-[520px] min-h-[320px] w-full', className)}
@@ -286,7 +385,6 @@ function AudiogramChartBody({
           />
           {showSeverityBands ? <AudiogramSeverityBands /> : null}
           <AudiogramGrid />
-          <Legend verticalAlign="top" />
           {series.map((s) => (
             <Line
               key={s.key}
@@ -297,7 +395,8 @@ function AudiogramChartBody({
               dataKey="levelDb"
               name={s.label}
               stroke={s.color}
-              strokeWidth={1.5}
+              strokeOpacity={s.muted ? 0.55 : 1}
+              strokeWidth={s.muted ? 1.25 : 1.5}
               connectNulls={false}
               dot={audiogramSeriesDot(s)}
               activeDot={false}

@@ -136,7 +136,7 @@ describe('SPL is never drawn as HL', () => {
     fireEvent.click(screen.getByRole('button', { name: 'About count-the-dots overlay' }))
     expect(
       screen.getByText(
-        'SPL is labelled and left off the dB HL chart, and an unrecognised unit is left off and out of the score.',
+        /any SPL point without a supported conversion, or with an unrecognised unit, stays off the dB HL chart/i,
       ),
     ).toBeTruthy()
   })

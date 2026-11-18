@@ -1,4 +1,11 @@
+import type { AudgConversionSource } from '../audiogram/audgDataV1.js'
+
 export type BullseyeEarSide = 'left' | 'right'
+
+export type BullseyeAudiogramConvertedMap = Record<
+  BullseyeEarSide,
+  Record<string, AudgConversionSource>
+>
 
 export type BullseyeSign = 'over' | 'under' | 'perfect'
 
@@ -109,6 +116,8 @@ export type BullseyeComputeResponse = {
     reurSpl: BullseyeEarFreqMap
     /** Present when imported REM lacks I/O — aided eardrum SPL (REAR). */
     rearSpl: BullseyeEarFreqMap
+    /** Stored SPL-to-HL conversion source per ear and frequency cell, when converted. */
+    audiogramConverted?: BullseyeAudiogramConvertedMap
   }
   targetProvenance?: BullseyeTargetProvenance
   perFrequency: Record<

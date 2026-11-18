@@ -52,7 +52,7 @@ This is a classic SII teaching visualization — it connects the abstract index 
 
 Sound-field thresholds can appear on the chart and are not part of the Arrow Speech Index.
 
-The index reads hearing level only. An SPL threshold is labelled dB SPL and excluded from the score. An unrecognized level unit is excluded the same way. SPL is not converted to hearing level. The chart caption says when points were withheld, and the info control on the ASI audiogram panel states the same rule.
+The speech-audibility charts stay on the dB HL audiogram. Each condition chart's O/X marks show that condition's own thresholds (with any unaided comparison trace explicitly labelled as the unaided reference), and a missing aided gain band is withheld rather than drawn at the unaided threshold. Points recorded in dB SPL that match a supported conversion source (device values, ANSI/ASA S3.6-2025 for headphone or insert air conduction, or ISO 389-7:2019 for sound field) plot on the clinical dB HL chart at their stored converted hearing level with their source named; bone conduction and any SPL point missing a supported lookup key, or carrying an unrecognized level unit, remain dB SPL and stay off the dB HL chart and out of the score. Production Arrow Speech Index scoring keeps converted SPL thresholds withheld until the speech-index reference offsets complete clinical verification. The chart caption and the info control on the ASI audiogram panel state these rules.
 
 ### How this differs from the printed count-the-dots chart
 

@@ -1,11 +1,17 @@
 import { describe, expect, it } from 'vitest'
 import {
+  AUDG_CONVERSION_EDITIONS,
+  AUDG_CONVERSION_SOURCES,
   audgDataV1Schema,
+  audgDataV1WriteSchema,
   canonicalizeTonePointStatus,
+  formatAudgConversionSource,
   hearingLevelDb,
   isAcScoringEar,
+  isAidedHearingInstrumentCondition,
   isNoResponseStatus,
   isToneThreshold,
+  sanitizeAudgTonePointConversion,
   toneThresholdPoints,
 } from '../audgDataV1.js'
 
@@ -219,6 +225,247 @@ describe('hearingLevelDb', () => {
     expect(hearingLevelDb({ levelDb: 40, levelUnit: 'spl' })).toBeNull()
     expect(hearingLevelDb({ levelDb: 40, levelUnit: 'unknown' })).toBeNull()
     expect(hearingLevelDb({ levelDb: Number.NaN, levelUnit: 'hl' })).toBeNull()
+    expect(hearingLevelDb({ levelDb: Number.NaN, levelUnit: 'spl' })).toBeNull()
     expect(hearingLevelDb({ levelDb: 40, levelUnit: 'nope' as never })).toBeNull()
+  })
+
+  it('QVR-75-AC8: hearingLevelDb reads the stored converted value', () => {
+    expect(
+      hearingLevelDb({
+        levelDb: 70,
+        levelUnit: 'spl',
+        hearingLevelDbConverted: 59,
+        conversion: {
+          source: 'ansi_s3_6',
+          edition: 'ansi_s3_6_2025',
+          tableId: 'stub_not_a_standard',
+          tableVersion: '0.0.0-stub',
+          lookup: {
+            frequencyHz: 1000,
+            transducer: 'headphone',
+            earphoneModel: 'stub-earphone-a',
+          },
+        },
+      }),
+    ).toBe(59)
+
+    expect(
+      hearingLevelDb({
+        levelDb: 80,
+        levelUnit: 'spl',
+        hearingLevelDbConverted: 25,
+        conversion: {
+          source: 'iso_389_7',
+          edition: 'iso_389_7_2019',
+          tableId: 'stub_not_a_standard',
+          tableVersion: '0.0.0-stub',
+          lookup: {
+            frequencyHz: 1000,
+            transducer: 'sound_field',
+          },
+        },
+      }),
+    ).toBe(25)
+
+    expect(
+      hearingLevelDb({
+        levelDb: 60,
+        levelUnit: 'spl',
+        hearingLevelDbConverted: 42,
+        conversion: {
+          source: 'device',
+          lookup: {
+            frequencyHz: 1000,
+            transducer: 'insert',
+          },
+        },
+      }),
+    ).toBe(42)
+  })
+
+  it('QVR-75-AC8: a converted number without conversion reads as null', () => {
+    expect(
+      hearingLevelDb({
+        levelDb: 70,
+        levelUnit: 'spl',
+        hearingLevelDbConverted: 59,
+      }),
+    ).toBeNull()
+
+    expect(
+      hearingLevelDb({
+        levelDb: 70,
+        levelUnit: 'spl',
+        hearingLevelDbConverted: Number.NaN,
+        conversion: {
+          source: 'device',
+          lookup: { frequencyHz: 1000, transducer: 'insert' },
+        },
+      }),
+    ).toBeNull()
+
+    expect(
+      hearingLevelDb({
+        levelDb: 70,
+        levelUnit: 'spl',
+        hearingLevelDbConverted: 59,
+        conversion: {
+          source: 'device',
+          lookup: { frequencyHz: 1000, transducer: 'insert' },
+        },
+        conversionWithheld: { reason: 'table_unavailable' },
+      }),
+    ).toBeNull()
+  })
+
+  it('QVR-75-AC23: corrupted conversion drops the pair and the document still parses', () => {
+    expect(AUDG_CONVERSION_SOURCES).toEqual(['device', 'ansi_s3_6', 'iso_389_7'])
+    expect(AUDG_CONVERSION_EDITIONS).toEqual(['ansi_s3_6_2025', 'iso_389_7_2019'])
+
+    const doc = {
+      noahStandardVersion: '500',
+      ears: [
+        {
+          earSide: 'left',
+          stimulusOutput: 'AC',
+          transducer: 'headphone',
+          tonePoints: [
+            {
+              frequencyHz: 1000,
+              levelDb: 70,
+              levelUnit: 'spl',
+              status: 'Normal',
+              masked: false,
+              hearingLevelDbConverted: 59,
+              conversion: {
+                source: 'ansi_s3_6',
+                edition: 'invented_edition_1999',
+                tableId: 'stub_not_a_standard',
+                tableVersion: '0.0.0-stub',
+                lookup: { frequencyHz: 1000, transducer: 'headphone' },
+              },
+            },
+            {
+              frequencyHz: 2000,
+              levelDb: 65,
+              levelUnit: 'spl',
+              status: 'Normal',
+              masked: false,
+              hearingLevelDbConverted: 44,
+              conversion: {
+                source: 'unknown_source',
+                lookup: { frequencyHz: 2000, transducer: 'headphone' },
+              },
+            },
+            {
+              frequencyHz: 4000,
+              levelDb: 50,
+              levelUnit: 'hl',
+              status: 'Normal',
+              masked: false,
+              hearingLevelDbConverted: 39,
+              conversion: {
+                source: 'device',
+                lookup: { frequencyHz: 4000, transducer: 'headphone' },
+              },
+            },
+            {
+              frequencyHz: 500,
+              levelDb: 60,
+              levelUnit: 'spl',
+              status: 'Normal',
+              masked: false,
+              conversionWithheld: { reason: 'bone' },
+            },
+            {
+              frequencyHz: 750,
+              levelDb: 60,
+              levelUnit: 'spl',
+              status: 'Normal',
+              masked: false,
+              conversionWithheld: { reason: 'not_a_valid_reason' },
+            },
+          ],
+        },
+      ],
+    }
+
+    const parsed = audgDataV1Schema.parse(doc)
+    const pts = parsed.ears[0]!.tonePoints
+    expect(pts[0]?.hearingLevelDbConverted).toBeUndefined()
+    expect(pts[0]?.conversion).toBeUndefined()
+    expect(hearingLevelDb(pts[0]!)).toBeNull()
+
+    expect(pts[1]?.hearingLevelDbConverted).toBeUndefined()
+    expect(pts[1]?.conversion).toBeUndefined()
+    expect(hearingLevelDb(pts[1]!)).toBeNull()
+
+    expect(pts[2]?.hearingLevelDbConverted).toBeUndefined()
+    expect(pts[2]?.conversion).toBeUndefined()
+    expect(hearingLevelDb(pts[2]!)).toBe(50)
+
+    expect(pts[3]?.conversionWithheld).toEqual({ reason: 'bone' })
+    expect(pts[4]?.conversionWithheld).toBeUndefined()
+
+    expect(sanitizeAudgTonePointConversion('not-an-object')).toBe('not-an-object')
+  })
+
+  it('strict write schema rejects lone halves, non-spl conversion metadata, and mixed conversion+withheld', () => {
+    const base = (point: Record<string, unknown>) => ({
+      noahStandardVersion: '500',
+      ears: [
+        {
+          earSide: 'left',
+          stimulusOutput: 'AC',
+          tonePoints: [
+            {
+              frequencyHz: 1000,
+              levelDb: 70,
+              levelUnit: 'spl',
+              status: 'Normal',
+              masked: false,
+              ...point,
+            },
+          ],
+        },
+      ],
+    })
+
+    expect(audgDataV1WriteSchema.safeParse(base({ hearingLevelDbConverted: 59 })).success).toBe(
+      false,
+    )
+    expect(
+      audgDataV1WriteSchema.safeParse(
+        base({
+          levelUnit: 'hl',
+          conversionWithheld: { reason: 'bone' },
+        }),
+      ).success,
+    ).toBe(false)
+    expect(
+      audgDataV1WriteSchema.safeParse(
+        base({
+          hearingLevelDbConverted: 59,
+          conversion: {
+            source: 'device',
+            lookup: { frequencyHz: 1000, transducer: 'insert' },
+          },
+          conversionWithheld: { reason: 'bone' },
+        }),
+      ).success,
+    ).toBe(false)
+  })
+
+  it('formats conversion sources and detects aided hearing-instrument conditions', () => {
+    expect(formatAudgConversionSource('ansi_s3_6')).toBe('ANSI S3.6-2025')
+    expect(formatAudgConversionSource('iso_389_7')).toBe('ISO 389-7:2019')
+    expect(formatAudgConversionSource('device')).toBe('device')
+    expect(formatAudgConversionSource('unexpected' as never)).toBe('')
+
+    expect(isAidedHearingInstrumentCondition(undefined)).toBe(false)
+    expect(isAidedHearingInstrumentCondition('   ')).toBe(false)
+    expect(isAidedHearingInstrumentCondition('Unaided')).toBe(false)
+    expect(isAidedHearingInstrumentCondition('Aided')).toBe(true)
+    expect(isAidedHearingInstrumentCondition('aided_1')).toBe(true)
   })
 })

@@ -1,6 +1,6 @@
 'use client'
 
-import { formatFrequencyHz, isNoResponseStatus } from './audg-data.js'
+import { formatAudgConversionSource, formatFrequencyHz, isNoResponseStatus } from './audg-data.js'
 import type { PlottedPointHit } from './audiogram-chart-utils.js'
 
 export type AudiogramNearestTooltipProps = {
@@ -31,6 +31,11 @@ export function AudiogramNearestTooltip({ hit, style }: AudiogramNearestTooltipP
         </p>
       ) : null}
       {hit.masked ? <p className="text-muted-foreground mt-0.5">Masked</p> : null}
+      {hit.converted === true && hit.conversionSource != null ? (
+        <p className="text-muted-foreground mt-0.5">
+          Converted from dB SPL ({formatAudgConversionSource(hit.conversionSource)})
+        </p>
+      ) : null}
     </div>
   )
 }

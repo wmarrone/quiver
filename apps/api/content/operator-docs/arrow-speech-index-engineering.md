@@ -140,9 +140,10 @@ Negative dB HL is legitimate (dB HL is referenced to the normal-hearing threshol
 
 Implementation:
 
-- **Dot generation:** `buildCountTheDots()` in core-ui (better-ear band merge per frequency by audibility).
-- **Chart feature:** `AudiogramChart` accepts optional `speechDots` and `speechThresholdCurve` props; dots render in-coordinate via Recharts `<Customized>` ([`audiogram-speech-dots.tsx`](../packages/core-ui/src/components/audiogram/audiogram-speech-dots.tsx)) — no manual margin math.
-- **ASI panel:** [`AsiAudiogramPanel`](../packages/core-ui/src/components/arrowSpeechIndex/asi-audiogram-panel.tsx) shows **three charts** (unaided, aided-to-target, actual-aided), each with the standard both-ears audiogram plus that condition's better-ear dots. Threshold symbols come from patient-detail **AUDG**; per-band audibility from the compute response.
+- **Dot generation:** the API pre-computes per-condition, per-band count-the-dots overlay coordinates in dB HL (`plotCoordinates`) using the same per-band offset as the score. `buildCountTheDots()` in core-ui projects those server coordinates directly onto the overlay, and the browser holds no copy of the reference offset table. A missing aided gain band is withheld rather than falling back to the unaided threshold. Coordinates outside `AUDIOGRAM_DB_HL_DOMAIN` carry `offScale: true` for QVR-192, which owns any future rendering change without introducing a new marker design here.
+- **Chart feature:** `AudiogramChart` accepts optional `speechDots` and `speechThresholdCurve` props; dots render in-coordinate via [`audiogram-speech-dots.tsx`](../packages/core-ui/src/components/audiogram/audiogram-speech-dots.tsx) — no manual margin math.
+- **ASI panel:** [`AsiAudiogramPanel`](../packages/core-ui/src/components/arrowSpeechIndex/asi-audiogram-panel.tsx) shows **three charts** (unaided, aided-to-target, actual-aided) on the dB HL audiogram, passing each condition its own threshold series plus that condition's server-computed dB HL speech-dot coordinates.
+- **SPL conversion and reference-family gate:** the audiogram SPL-to-HL conversion offset and the speech-index HL-to-SPL offset come from different reference families, so they do not cancel. Production Arrow Speech Index extraction does not consume converted hearing levels until that double-offset residual is accepted or QVR-107 re-keys the server arrays. This page does not list those array values.
 
 ---
 

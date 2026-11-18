@@ -1,3 +1,4 @@
+import type { AudgConversionSource } from '../audiogram/audgDataV1.js'
 import type { BullseyeMeasurementMaps } from './bullseye.js'
 
 export type ArrowSpeechIndexEarSide = 'left' | 'right'
@@ -44,6 +45,42 @@ export type ArrowSpeechIndexEarScore = {
   bands: ArrowSpeechIndexBandAudibility[]
 }
 
+export type ArrowSpeechIndexPlotDot = {
+  frequencyHz: number
+  levelDbHl: number
+  audible: boolean
+  offScale: boolean
+}
+
+export type ArrowSpeechIndexPlotThresholdPoint = {
+  frequencyHz: number
+  levelDbHl: number
+  offScale: boolean
+}
+
+export type ArrowSpeechIndexBandPlotCoordinates = {
+  bandFrequencyHz: number
+  thresholdPoint: ArrowSpeechIndexPlotThresholdPoint | null
+  dots: ArrowSpeechIndexPlotDot[]
+}
+
+export type ArrowSpeechIndexConditionPlotCoordinates = {
+  bands: ArrowSpeechIndexBandPlotCoordinates[]
+  dots: ArrowSpeechIndexPlotDot[]
+  thresholdCurve: ArrowSpeechIndexPlotThresholdPoint[]
+}
+
+export type ArrowSpeechIndexConditionThresholdPoint = {
+  frequencyHz: number
+  levelDbHl: number
+  source: Exclude<ArrowSpeechIndexBandSource, 'missing'>
+}
+
+export type ArrowSpeechIndexConditionThresholdsHl = {
+  left: ArrowSpeechIndexConditionThresholdPoint[]
+  right: ArrowSpeechIndexConditionThresholdPoint[]
+}
+
 export type ArrowSpeechIndexConditionResult = {
   key: ArrowSpeechIndexConditionKey
   label: string
@@ -60,9 +97,18 @@ export type ArrowSpeechIndexConditionResult = {
     strictSiiPercent: number | null
     coverage: number
   }
+  /** Server-computed effective thresholds per ear in dB HL for this condition. */
+  conditionThresholdsHl?: ArrowSpeechIndexConditionThresholdsHl
+  /** Pre-computed count-the-dots speech overlay coordinates in dB HL. */
+  plotCoordinates?: ArrowSpeechIndexConditionPlotCoordinates
 }
 
 export type ArrowSpeechIndexBandProcedure = 'one-third-octave' | 'octave'
+
+export type ArrowSpeechIndexThresholdReference = {
+  tableId: string
+  verified: boolean
+}
 
 export type ArrowSpeechIndexProcedure = {
   standard: 'ANSI S3.5-2007'
@@ -75,6 +121,15 @@ export type ArrowSpeechIndexProcedure = {
   strictBandProcedure: 'octave'
   /** Strict reference octave centers (Hz). */
   strictFrequenciesHz: number[]
+  /** Names the HL-to-SPL reference table used by the engine and whether it is clinically verified. */
+  thresholdReference?: ArrowSpeechIndexThresholdReference
+}
+
+export type ArrowSpeechIndexAudiogramLevelSources = {
+  measuredHl: number
+  convertedFromSpl: Record<AudgConversionSource, number>
+  withheldSpl: number
+  withheldUnknown: number
 }
 
 export type ArrowSpeechIndexComputeRequest = {
@@ -123,6 +178,8 @@ export type ArrowSpeechIndexPreviewResponse = {
     priorRemMeasureSlug?: string
     priorMeasureDate?: string
   }
+  /** Integer counts of AC scoring-ear threshold points by level source. */
+  audiogramLevelSources?: ArrowSpeechIndexAudiogramLevelSources
 }
 
 export type ArrowSpeechIndexComputeResponse = ArrowSpeechIndexPreviewResponse & {

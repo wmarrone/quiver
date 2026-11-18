@@ -8,6 +8,7 @@ import {
   AUDIOGRAM_FREQUENCY_TICKS_HZ,
   audiogramDbHlAxisTicks,
   audiogramFrequencyAxisTicks,
+  audiogramPointCaption,
   clampAudiogramDbHl,
   earDisplayLabel,
   formatFrequencyHz,
@@ -512,5 +513,133 @@ describe('audg-data', () => {
         weber: { earSide: 'binaural', transducer: 'bone' },
       }),
     ).toBeNull()
+  })
+
+  it('QVR-75-AC9: names the stored conversion source', () => {
+    const parsed = parseAudgData({
+      noahStandardVersion: '500',
+      ears: [
+        {
+          earSide: 'left',
+          stimulusOutput: 'AC',
+          transducer: 'headphone',
+          earphoneModel: 'stub-earphone-a',
+          tonePoints: [
+            {
+              frequencyHz: 1000,
+              levelDb: 70,
+              levelUnit: 'spl',
+              status: 'Normal',
+              masked: false,
+              hearingLevelDbConverted: 59,
+              conversion: {
+                source: 'ansi_s3_6',
+                edition: 'ansi_s3_6_2025',
+                tableId: 'stub_not_a_standard',
+                tableVersion: '0.0.0-stub',
+                lookup: {
+                  frequencyHz: 1000,
+                  transducer: 'headphone',
+                  earphoneModel: 'stub-earphone-a',
+                },
+              },
+            },
+          ],
+        },
+      ],
+    })!
+
+    const series = toChartSeries(parsed)
+    const pt = series[0]!.points[0]!
+    expect(pt.levelDb).toBe(59)
+    expect(pt.converted).toBe(true)
+    expect(pt.conversionSource).toBe('ansi_s3_6')
+
+    const caption = audiogramPointCaption(pt)
+    expect(caption.levelText).toBe('59 dB HL')
+    expect(caption.statusText).toContain('ANSI S3.6-2025')
+    expect(withheldLevelNote(parsed)).toBeNull()
+    expect(withheldSplRows(parsed)).toEqual([])
+  })
+
+  it('QVR-75-AC23: corrupted conversion is listed as withheld spl', () => {
+    const parsed = parseAudgData({
+      noahStandardVersion: '500',
+      ears: [
+        {
+          earSide: 'left',
+          stimulusOutput: 'AC',
+          transducer: 'headphone',
+          earphoneModel: 'invalid spaces!',
+          tonePoints: [
+            {
+              frequencyHz: 1000,
+              levelDb: 70,
+              levelUnit: 'spl',
+              earphoneModel: 'bad token!',
+              status: 'Normal',
+              masked: false,
+              hearingLevelDbConverted: 59,
+              conversion: {
+                source: 'ansi_s3_6',
+                edition: 'not_a_real_edition',
+                tableId: 'stub_not_a_standard',
+                tableVersion: '0.0.0-stub',
+                lookup: { frequencyHz: 1000, transducer: 'headphone' },
+              },
+            },
+          ],
+        },
+      ],
+    })!
+
+    expect(toChartSeries(parsed)).toEqual([])
+    expect(withheldLevelNote(parsed)).toBe('1 point withheld (dB SPL).')
+    expect(withheldSplRows(parsed)).toEqual([
+      {
+        label: 'Left AC, headphone',
+        frequencyHz: 1000,
+        levelDb: 70,
+      },
+    ])
+  })
+
+  it('splits unaided and aided series by hearingInstrumentCondition', () => {
+    const parsed = parseAudgData({
+      noahStandardVersion: '500',
+      ears: [
+        {
+          earSide: 'left',
+          stimulusOutput: 'AC',
+          transducer: 'headphone',
+          hearingInstrumentCondition: 'Unaided',
+          tonePoints: [{ frequencyHz: 1000, levelDb: 41, status: 'Normal', masked: false }],
+        },
+        {
+          earSide: 'left',
+          stimulusOutput: 'AC',
+          transducer: 'insert',
+          hearingInstrumentCondition: 'Aided',
+          tonePoints: [{ frequencyHz: 1000, levelDb: 62, status: 'Normal', masked: false }],
+        },
+      ],
+    })!
+
+    expect(earDisplayLabel('binaural', 0, 'SF', 'sound_field', 'Aided')).toBe('Binaural (aided)')
+    expect(earDisplayLabel('left', 0, undefined, undefined, 'Aided')).toBe('Left (aided)')
+
+    const unaided = toChartSeries(parsed, { condition: 'unaided' })
+    const aided = toChartSeries(parsed, { condition: 'aided' })
+    const all = toChartSeries(parsed, { condition: 'all' })
+
+    expect(unaided).toHaveLength(1)
+    expect(unaided[0]?.points[0]?.levelDb).toBe(41)
+    expect(unaided[0]?.label).toBe('Left AC, headphone')
+
+    expect(aided).toHaveLength(1)
+    expect(aided[0]?.points[0]?.levelDb).toBe(62)
+    expect(aided[0]?.label).toBe('Left AC, insert (aided)')
+
+    expect(all).toHaveLength(2)
   })
 })

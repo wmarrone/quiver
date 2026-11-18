@@ -22,6 +22,9 @@ import {
   hearingLevelDb,
   isAcScoringEar,
   toneThresholdPoints,
+  type AudgConversionSource,
+  type AudgTonePointV1,
+  type BullseyeAudiogramConvertedMap,
   type BullseyeTargetProvenance,
 } from '@quiver/types'
 
@@ -30,10 +33,16 @@ export type BullseyeEarFreqValues = {
   right: Partial<Record<BullseyeFrequency, number>>
 }
 
+export type BullseyeEarConversionValues = {
+  left: Partial<Record<BullseyeFrequency, AudgConversionSource>>
+  right: Partial<Record<BullseyeFrequency, AudgConversionSource>>
+}
+
 export type BullseyeRemUnit = 'gain'
 
 export type BullseyeExtractedMeasurements = {
   audiogram: BullseyeEarFreqValues
+  audiogramConverted?: BullseyeEarConversionValues
   targetRem: BullseyeEarFreqValues
   actualRem: BullseyeEarFreqValues
   reugGain: BullseyeEarFreqValues
@@ -58,7 +67,7 @@ function parseRems(data: unknown): RemsDataV1 | null {
 }
 
 function hearingLevelPoints(
-  points: Array<{ frequencyHz: number; levelDb: number; levelUnit?: 'hl' | 'spl' | 'unknown' }>,
+  points: ReadonlyArray<AudgTonePointV1 & { levelDb: number }>,
 ): Array<{ frequencyHz: number; levelDb: number }> {
   const out: Array<{ frequencyHz: number; levelDb: number }> = []
   for (const point of points) {
@@ -70,16 +79,35 @@ function hearingLevelPoints(
 }
 
 function levelAtBullseyeFrequency(
-  points: Array<{ frequencyHz: number; levelDb: number; levelUnit?: 'hl' | 'spl' | 'unknown' }>,
+  points: ReadonlyArray<AudgTonePointV1 & { levelDb: number }>,
   freq: BullseyeFrequency,
 ): number | undefined {
   return levelAtRemFrequency(hearingLevelPoints(points), freq)
 }
 
-function extractAudiogramFromAudg(data: unknown): BullseyeEarFreqValues {
+function convertedSourceAtBullseyeFrequency(
+  points: ReadonlyArray<AudgTonePointV1 & { levelDb: number }>,
+  freq: BullseyeFrequency,
+): AudgConversionSource | undefined {
+  let matched: AudgConversionSource | undefined
+  for (const point of points) {
+    if (point.frequencyHz !== freq) continue
+    const level = hearingLevelDb(point)
+    if (level == null) continue
+    matched =
+      point.levelUnit === 'spl' && point.conversion != null ? point.conversion.source : undefined
+  }
+  return matched
+}
+
+function extractAudiogramFromAudg(data: unknown): {
+  audiogram: BullseyeEarFreqValues
+  audiogramConverted: BullseyeEarConversionValues
+} {
   const audg = parseAudg(data)
   const out: BullseyeEarFreqValues = { left: {}, right: {} }
-  if (audg == null) return out
+  const converted: BullseyeEarConversionValues = { left: {}, right: {} }
+  if (audg == null) return { audiogram: out, audiogramConverted: converted }
 
   for (const ear of audg.ears) {
     if (!isAcScoringEar(ear)) continue
@@ -89,10 +117,16 @@ function extractAudiogramFromAudg(data: unknown): BullseyeEarFreqValues {
       const level = levelAtBullseyeFrequency(thresholds, freq)
       if (level != null) {
         out[side][freq] = level
+        const source = convertedSourceAtBullseyeFrequency(thresholds, freq)
+        if (source != null) {
+          converted[side][freq] = source
+        } else {
+          delete converted[side][freq]
+        }
       }
     }
   }
-  return out
+  return { audiogram: out, audiogramConverted: converted }
 }
 
 function applyRemsToMaps(
@@ -167,7 +201,7 @@ export function extractBullseyeMeasurements(
   remsDataList: unknown[],
   options?: { targetProvenance?: BullseyeTargetProvenance },
 ): BullseyeExtractedMeasurements | null {
-  const audiogram = extractAudiogramFromAudg(audgData)
+  const { audiogram, audiogramConverted } = extractAudiogramFromAudg(audgData)
   const remsList = remsDataList.map(parseRems).filter((r): r is RemsDataV1 => r != null)
   if (remsList.length === 0) return null
 
@@ -182,8 +216,12 @@ export function extractBullseyeMeasurements(
     0
   if (!hasRemData) return null
 
+  const hasConverted =
+    Object.keys(audiogramConverted.left).length + Object.keys(audiogramConverted.right).length > 0
+
   return {
     audiogram,
+    ...(hasConverted ? { audiogramConverted } : {}),
     targetRem,
     actualRem,
     reugGain,
@@ -207,6 +245,21 @@ export function toEarFreqMap(values: BullseyeEarFreqValues): {
     left[key] = values.left[freq] ?? null
     right[key] = values.right[freq] ?? null
   }
+  return { left, right }
+}
+
+export function toAudiogramConvertedMap(
+  values: BullseyeEarConversionValues | undefined,
+): BullseyeAudiogramConvertedMap | undefined {
+  if (values == null) return undefined
+  const left: Record<string, AudgConversionSource> = {}
+  const right: Record<string, AudgConversionSource> = {}
+  for (const freq of BULLSEYE_FREQUENCIES) {
+    const key = String(freq)
+    if (values.left[freq] != null) left[key] = values.left[freq]!
+    if (values.right[freq] != null) right[key] = values.right[freq]!
+  }
+  if (Object.keys(left).length === 0 && Object.keys(right).length === 0) return undefined
   return { left, right }
 }
 

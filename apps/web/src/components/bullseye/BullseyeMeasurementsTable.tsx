@@ -19,7 +19,11 @@ import {
   BULLSEYE_ALIGNED_TABLE_CLASS,
   BullseyeStackedEarColGroup,
 } from '@/components/bullseye/BullseyeFrequencyColGroup'
-import type { BullseyeComputeResponse, BullseyeEarSide } from '@quiver/types'
+import {
+  formatAudgConversionSource,
+  type BullseyeComputeResponse,
+  type BullseyeEarSide,
+} from '@quiver/types'
 import {
   Table,
   TableBody,
@@ -46,10 +50,15 @@ type BullseyeMeasurementsTableProps = {
   showHeader?: boolean
 }
 
+type MeasurementMapKey = Exclude<
+  keyof BullseyeComputeResponse['measurements'],
+  'audiogramConverted'
+>
+
 type MeasurementRowDef = {
   label: string
   tooltip?: string
-  key: keyof BullseyeComputeResponse['measurements']
+  key: MeasurementMapKey
 }
 
 function hasGainBreakdown(result: BullseyeComputeResponse): boolean {
@@ -135,6 +144,15 @@ function MeasurementMetricRows({
           </TableCell>
           {frequencies.map((freq, index) => {
             const freqKey = String(freq)
+            const cellValue = result.measurements[row.key][ear][freqKey]
+            const convertedSource =
+              row.key === 'audiogram' && cellValue != null && !Number.isNaN(cellValue)
+                ? result.measurements.audiogramConverted?.[ear]?.[freqKey]
+                : undefined
+            const convertedLabel =
+              convertedSource != null
+                ? `converted from dB SPL (${formatAudgConversionSource(convertedSource)})`
+                : null
             return (
               <TableCell
                 key={`${row.key}-${freq}`}
@@ -147,7 +165,42 @@ function MeasurementMetricRows({
                   className: cn('text-center tabular-nums', index === 0 && 'border-l'),
                 })}
               >
-                {formatCell(result.measurements[row.key][ear][freqKey])}
+                {convertedLabel != null ? (
+                  <span
+                    data-converted-audiogram-cell={convertedSource}
+                    aria-label={`${formatCell(cellValue)}, ${convertedLabel}`}
+                    title={convertedLabel}
+                    className="inline-flex items-center justify-center gap-1"
+                  >
+                    <span>{formatCell(cellValue)}</span>
+                    <svg
+                      aria-hidden
+                      width={10}
+                      height={10}
+                      viewBox="0 0 12 12"
+                      className="text-muted-foreground shrink-0"
+                    >
+                      <circle
+                        cx={6}
+                        cy={6}
+                        r={4.75}
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth={1.25}
+                      />
+                      <circle
+                        cx={6}
+                        cy={6}
+                        r={1.75}
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth={1.25}
+                      />
+                    </svg>
+                  </span>
+                ) : (
+                  formatCell(cellValue)
+                )}
               </TableCell>
             )
           })}
@@ -263,6 +316,17 @@ export function BullseyeMeasurementsTable({
     ? `REIG at ${result.inputLevelDbSpl} dB SPL presentation level.`
     : `REIG at ${result.inputLevelDbSpl} dB SPL. Gain components unavailable in imported data — showing REUR/REAR SPL; Actual REIG from insertion response.`
   const frequencies = result.frequencies
+  const hasConvertedAudiogramCells = BULLSEYE_EAR_ORDER.some((ear) =>
+    frequencies.some((freq) => {
+      const freqKey = String(freq)
+      const val = result.measurements.audiogram[ear][freqKey]
+      return (
+        val != null &&
+        !Number.isNaN(val) &&
+        result.measurements.audiogramConverted?.[ear]?.[freqKey] != null
+      )
+    }),
+  )
 
   return (
     <div>
@@ -274,6 +338,18 @@ export function BullseyeMeasurementsTable({
           onSplitByEarChange={onSplitByEarChange}
           splitToggleId="bullseye-measurements-split-by-ear"
         />
+      ) : null}
+      {hasConvertedAudiogramCells ? (
+        <p
+          data-converted-audiogram-legend
+          className="text-muted-foreground mb-2 inline-flex items-center gap-1.5 text-xs"
+        >
+          <svg aria-hidden width={12} height={12} viewBox="0 0 12 12" className="shrink-0">
+            <circle cx={6} cy={6} r={4.75} fill="none" stroke="currentColor" strokeWidth={1.25} />
+            <circle cx={6} cy={6} r={1.75} fill="none" stroke="currentColor" strokeWidth={1.25} />
+          </svg>
+          <span>converted from dB SPL</span>
+        </p>
       ) : null}
 
       {splitByEar ? (

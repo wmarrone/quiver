@@ -1,11 +1,18 @@
 import type {
+  ArrowSpeechIndexAudiogramLevelSources,
   ArrowSpeechIndexBandAudibility,
+  ArrowSpeechIndexBandPlotCoordinates,
   ArrowSpeechIndexBandSource,
   ArrowSpeechIndexComputeResponse,
   ArrowSpeechIndexConditionKey,
+  ArrowSpeechIndexConditionPlotCoordinates,
   ArrowSpeechIndexConditionResult,
+  ArrowSpeechIndexConditionThresholdPoint,
+  ArrowSpeechIndexConditionThresholdsHl,
   ArrowSpeechIndexEarScore,
   ArrowSpeechIndexIssue,
+  ArrowSpeechIndexPlotDot,
+  ArrowSpeechIndexPlotThresholdPoint,
   ArrowSpeechIndexPreviewResponse,
 } from '@quiver/types'
 
@@ -57,6 +64,7 @@ export type AsiExtractedMeasurements = {
   actualRemPrimary: AsiEarSourcedFreqValues
   actualRemStrict: AsiEarSourcedFreqValues
   signalLevelDbSpl: number
+  audiogramLevelSources?: ArrowSpeechIndexAudiogramLevelSources
 }
 
 export type AsiEngineInput = {
@@ -74,6 +82,23 @@ type EarComputeResult = {
   gainSources: Partial<Record<number, ArrowSpeechIndexBandSource>>
 }
 
+const AUDIOGRAM_DB_HL_MIN = -10
+const AUDIOGRAM_DB_HL_MAX = 120
+const SPEECH_BAND_HALF_RANGE_DB = 15
+const DEFAULT_PLOT_DOT_COUNT = 100
+
+function isOffAudiogramScale(levelDbHl: number): boolean {
+  return levelDbHl < AUDIOGRAM_DB_HL_MIN || levelDbHl > AUDIOGRAM_DB_HL_MAX
+}
+
+function clamp01(value: number): number {
+  return Math.max(0, Math.min(1, value))
+}
+
+function roundTwoDecimals(value: number): number {
+  return Math.round(value * 100) / 100
+}
+
 function hasAudiogramEar(values: AsiEarSourcedFreqValues, ear: 'left' | 'right'): boolean {
   return Object.keys(values[ear]).length > 0
 }
@@ -82,7 +107,10 @@ function hasRemEar(values: AsiEarSourcedFreqValues, ear: 'left' | 'right'): bool
   return Object.keys(values[ear]).length > 0
 }
 
-function toEarScore(result: EarComputeResult | null): ArrowSpeechIndexEarScore {
+function toEarScore(
+  result: EarComputeResult | null,
+  mode: 'unaided' | 'aided',
+): ArrowSpeechIndexEarScore {
   const speechByFreq = speechSplByFrequency(SII_THIRD_OCTAVE_BAND_TABLE)
   const importanceByFreq = importanceByFrequency(SII_THIRD_OCTAVE_BAND_TABLE)
 
@@ -108,22 +136,239 @@ function toEarScore(result: EarComputeResult | null): ArrowSpeechIndexEarScore {
     coverage: result.coverage,
     bands: SII_THIRD_OCTAVE_FREQUENCIES.map((frequencyHz): ArrowSpeechIndexBandAudibility => {
       const band = result.bands.find((b) => b.frequencyHz === frequencyHz)
-      const source = result.thresholdSources[frequencyHz] ?? 'missing'
+      const thSource = result.thresholdSources[frequencyHz] ?? 'missing'
+      const gSource = result.gainSources[frequencyHz] ?? 'missing'
+      const isCovered =
+        mode === 'aided'
+          ? isBandCoveredForAided(thSource, gSource)
+          : isBandCoveredForUnaided(thSource)
+
+      if (band == null || !isCovered) {
+        return {
+          frequencyHz,
+          audibility: null,
+          source: 'missing',
+          thresholdSplDb: null,
+          speechSplDb:
+            band != null
+              ? Math.round(band.speechSplDb * 10) / 10
+              : (speechByFreq.get(frequencyHz) ?? null),
+          importance:
+            band != null
+              ? Math.round(band.effectiveImportance * 10000) / 10000
+              : (importanceByFreq.get(frequencyHz) ?? null),
+        }
+      }
+
+      const resolvedSource: ArrowSpeechIndexBandSource =
+        mode === 'aided'
+          ? thSource === 'measured' && gSource === 'measured'
+            ? 'measured'
+            : 'interpolated'
+          : thSource
+
       return {
         frequencyHz,
-        audibility: band != null ? Math.round(band.audibility * 1000) / 1000 : null,
-        source,
-        thresholdSplDb: band != null ? Math.round(band.thresholdSplDb * 10) / 10 : null,
-        speechSplDb:
-          band != null
-            ? Math.round(band.speechSplDb * 10) / 10
-            : (speechByFreq.get(frequencyHz) ?? null),
-        importance:
-          band != null
-            ? Math.round(band.effectiveImportance * 10000) / 10000
-            : (importanceByFreq.get(frequencyHz) ?? null),
+        audibility: Math.round(band.audibility * 1000) / 1000,
+        source: resolvedSource,
+        thresholdSplDb: Math.round(band.thresholdSplDb * 10) / 10,
+        speechSplDb: Math.round(band.speechSplDb * 10) / 10,
+        importance: Math.round(band.effectiveImportance * 10000) / 10000,
       }
     }),
+  }
+}
+
+function isEligiblePlotBand(
+  band: ArrowSpeechIndexBandAudibility | undefined,
+): band is ArrowSpeechIndexBandAudibility & {
+  audibility: number
+  importance: number
+  speechSplDb: number
+} {
+  return (
+    band != null &&
+    band.source !== 'missing' &&
+    band.importance != null &&
+    band.importance > 0 &&
+    band.audibility != null &&
+    band.speechSplDb != null
+  )
+}
+
+function pickBetterEarPlotBand(
+  left: ArrowSpeechIndexBandAudibility | undefined,
+  right: ArrowSpeechIndexBandAudibility | undefined,
+):
+  | (ArrowSpeechIndexBandAudibility & {
+      audibility: number
+      importance: number
+      speechSplDb: number
+    })
+  | null {
+  const leftOk = isEligiblePlotBand(left)
+  const rightOk = isEligiblePlotBand(right)
+  if (leftOk && rightOk) {
+    if (right.audibility > left.audibility) return right
+    if (left.audibility > right.audibility) return left
+    const leftTh = left.thresholdSplDb ?? Infinity
+    const rightTh = right.thresholdSplDb ?? Infinity
+    return rightTh < leftTh ? right : left
+  }
+  if (leftOk) return left
+  if (rightOk) return right
+  return null
+}
+
+/**
+ * Computes per-band and flattened count-the-dots speech overlay coordinates in dB HL
+ * on the server using the same per-band offset map the score used (`retsplByFreq`).
+ */
+export function buildConditionPlotCoordinatesFromBands(params: {
+  leftBands: readonly ArrowSpeechIndexBandAudibility[]
+  rightBands: readonly ArrowSpeechIndexBandAudibility[]
+  retsplByFreq: ReadonlyMap<number, number>
+  totalDots?: number
+}): ArrowSpeechIndexConditionPlotCoordinates {
+  const { leftBands, rightBands, retsplByFreq, totalDots = DEFAULT_PLOT_DOT_COUNT } = params
+  const leftByFreq = new Map(leftBands.map((b) => [b.frequencyHz, b]))
+  const rightByFreq = new Map(rightBands.map((b) => [b.frequencyHz, b]))
+  const orderedFreqs = [...new Set([...leftByFreq.keys(), ...rightByFreq.keys()])].sort(
+    (a, b) => a - b,
+  )
+
+  const betterByFreq = new Map<
+    number,
+    ArrowSpeechIndexBandAudibility & { audibility: number; importance: number; speechSplDb: number }
+  >()
+  for (const freq of orderedFreqs) {
+    const picked = pickBetterEarPlotBand(leftByFreq.get(freq), rightByFreq.get(freq))
+    if (picked != null) {
+      betterByFreq.set(freq, picked)
+    }
+  }
+
+  const eligible = [...betterByFreq.values()]
+  const importanceSum = eligible.reduce((sum, b) => sum + b.importance, 0)
+  if (eligible.length === 0 || importanceSum <= 0) {
+    return {
+      bands: orderedFreqs.map((bandFrequencyHz) => ({
+        bandFrequencyHz,
+        thresholdPoint: null,
+        dots: [],
+      })),
+      dots: [],
+      thresholdCurve: [],
+    }
+  }
+
+  const bandDotsByFreq = new Map<number, ArrowSpeechIndexPlotDot[]>()
+  const thresholdByFreq = new Map<number, ArrowSpeechIndexPlotThresholdPoint>()
+  const allDots: ArrowSpeechIndexPlotDot[] = []
+  const thresholdCurve: ArrowSpeechIndexPlotThresholdPoint[] = []
+  let assigned = 0
+
+  for (let i = 0; i < eligible.length; i++) {
+    const band = eligible[i]!
+    const offsetDb = retsplByFreq.get(band.frequencyHz) ?? 0
+    const disturbanceSpl =
+      band.speechSplDb +
+      SPEECH_BAND_HALF_RANGE_DB -
+      2 * SPEECH_BAND_HALF_RANGE_DB * clamp01(band.audibility)
+    const thresholdLevelDbHl = roundTwoDecimals(disturbanceSpl - offsetDb)
+    const thresholdPoint: ArrowSpeechIndexPlotThresholdPoint = {
+      frequencyHz: band.frequencyHz,
+      levelDbHl: thresholdLevelDbHl,
+      offScale: isOffAudiogramScale(thresholdLevelDbHl),
+    }
+    thresholdByFreq.set(band.frequencyHz, thresholdPoint)
+    thresholdCurve.push(thresholdPoint)
+
+    const isLast = i === eligible.length - 1
+    const bandDotCount = isLast
+      ? totalDots - assigned
+      : Math.round((totalDots * band.importance) / importanceSum)
+    assigned += bandDotCount
+
+    const bandDots: ArrowSpeechIndexPlotDot[] = []
+    if (bandDotCount > 0) {
+      const lowSpl = band.speechSplDb - SPEECH_BAND_HALF_RANGE_DB
+      const highSpl = band.speechSplDb + SPEECH_BAND_HALF_RANGE_DB
+      const logCenter = Math.log10(band.frequencyHz)
+
+      for (let d = 0; d < bandDotCount; d++) {
+        const t = bandDotCount <= 1 ? 0.5 : d / (bandDotCount - 1)
+        const levelSpl = lowSpl + t * (highSpl - lowSpl)
+        const levelDbHl = roundTwoDecimals(levelSpl - offsetDb)
+        const jitter = ((d % 3) - 1) * 0.006
+        const dot: ArrowSpeechIndexPlotDot = {
+          frequencyHz: roundTwoDecimals(10 ** (logCenter + jitter)),
+          levelDbHl,
+          audible: levelSpl >= disturbanceSpl,
+          offScale: isOffAudiogramScale(levelDbHl),
+        }
+        bandDots.push(dot)
+        allDots.push(dot)
+      }
+    }
+    bandDotsByFreq.set(band.frequencyHz, bandDots)
+  }
+
+  const bands: ArrowSpeechIndexBandPlotCoordinates[] = orderedFreqs.map((bandFrequencyHz) => ({
+    bandFrequencyHz,
+    thresholdPoint: thresholdByFreq.get(bandFrequencyHz) ?? null,
+    dots: bandDotsByFreq.get(bandFrequencyHz) ?? [],
+  }))
+
+  return {
+    bands,
+    dots: allDots,
+    thresholdCurve,
+  }
+}
+
+function buildConditionThresholdsHlForEar(params: {
+  audiogramPrimary: AsiEarSourcedFreqValues
+  insertionGainPrimary: AsiEarSourcedFreqValues | undefined
+  ear: 'left' | 'right'
+  mode: 'unaided' | 'aided'
+}): ArrowSpeechIndexConditionThresholdPoint[] {
+  const { audiogramPrimary, insertionGainPrimary, ear, mode } = params
+  const points: ArrowSpeechIndexConditionThresholdPoint[] = []
+
+  for (const freq of SII_THIRD_OCTAVE_FREQUENCIES) {
+    const th = audiogramPrimary[ear][freq]
+    if (th == null || !isBandCoveredForUnaided(th.source)) continue
+
+    if (mode === 'unaided') {
+      points.push({
+        frequencyHz: freq,
+        levelDbHl: Math.round(th.valueDb * 10) / 10,
+        source: th.source === 'measured' ? 'measured' : 'interpolated',
+      })
+      continue
+    }
+
+    const g = insertionGainPrimary?.[ear][freq]
+    if (g == null || !isBandCoveredForAided(th.source, g.source)) continue
+    points.push({
+      frequencyHz: freq,
+      levelDbHl: Math.round((th.valueDb - g.valueDb) * 10) / 10,
+      source: th.source === 'measured' && g.source === 'measured' ? 'measured' : 'interpolated',
+    })
+  }
+
+  return points
+}
+
+function buildConditionThresholdsHl(params: {
+  audiogramPrimary: AsiEarSourcedFreqValues
+  insertionGainPrimary: AsiEarSourcedFreqValues | undefined
+  mode: 'unaided' | 'aided'
+}): ArrowSpeechIndexConditionThresholdsHl {
+  return {
+    left: buildConditionThresholdsHlForEar({ ...params, ear: 'left' }),
+    right: buildConditionThresholdsHlForEar({ ...params, ear: 'right' }),
   }
 }
 
@@ -384,9 +629,10 @@ function buildConditionResult(
           'aided',
         )
 
+  const binaural = computeBinauralScores(leftResult, rightResult, mode)
   const hasLeft = leftResult != null
   const hasRight = rightResult != null
-  const available = hasLeft || hasRight
+  const available = (hasLeft || hasRight) && (mode === 'unaided' || binaural.coverage > 0)
 
   let dataNeededReason: string | null = null
   if (!available) {
@@ -394,7 +640,19 @@ function buildConditionResult(
       issueForCondition?.message ?? 'Required data is not available for this condition.'
   }
 
-  const binaural = computeBinauralScores(leftResult, rightResult, mode)
+  const leftScore = toEarScore(leftResult, mode)
+  const rightScore = toEarScore(rightResult, mode)
+  const retsplMap = retsplByFrequency(SII_THIRD_OCTAVE_BAND_TABLE)
+  const plotCoordinates = buildConditionPlotCoordinatesFromBands({
+    leftBands: leftScore.bands,
+    rightBands: rightScore.bands,
+    retsplByFreq: retsplMap,
+  })
+  const conditionThresholdsHl = buildConditionThresholdsHl({
+    audiogramPrimary: measurements.audiogramPrimary,
+    insertionGainPrimary,
+    mode,
+  })
 
   return {
     key,
@@ -402,10 +660,12 @@ function buildConditionResult(
     available,
     dataNeededReason,
     perEar: {
-      left: toEarScore(leftResult),
-      right: toEarScore(rightResult),
+      left: leftScore,
+      right: rightScore,
     },
     binaural,
+    conditionThresholdsHl,
+    plotCoordinates,
   }
 }
 

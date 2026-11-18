@@ -698,3 +698,12 @@ export function resetJsonEnvOverrideForTests(): void {
 export function readBullseyeDefaultChartOverride(): JsonEnvOverride<BullseyeDefaultChart> {
   return readJsonEnvOverride('BULLSEYE_DEFAULT_CHART', bullseyeDefaultChartSchema)
 }
+
+/**
+ * Optional path to the hash-pinned audiogram SPL-to-HL reference table JSON.
+ * Empty or unset keeps SPL-to-HL conversion off.
+ */
+export function getAudgReferenceTablePath(): string | null {
+  const raw = process.env.AUDG_REFERENCE_TABLE_PATH?.trim() ?? ''
+  return raw.length > 0 ? raw : null
+}

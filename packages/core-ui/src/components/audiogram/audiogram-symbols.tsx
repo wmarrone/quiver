@@ -10,6 +10,7 @@ export type AudiogramSymbolProps = {
   color: string
   kind: AudiogramSymbolKind
   noResponse?: boolean
+  converted?: boolean
   /** CNT, DNT, NM, or Unrecognized. Used when kind is status_marker. */
   label?: string
   captureRef?: Ref<SVGCircleElement>
@@ -62,6 +63,7 @@ export function AudiogramSymbol({
   color,
   kind,
   noResponse = false,
+  converted = false,
   label,
   captureRef,
 }: AudiogramSymbolProps) {
@@ -219,6 +221,17 @@ export function AudiogramSymbol({
         stroke="none"
         pointerEvents="all"
       />
+      {converted && kind !== 'status_marker' ? (
+        <circle
+          data-audiogram-converted-ring
+          cx={cx}
+          cy={cy}
+          r={s + 4}
+          fill="none"
+          stroke={color}
+          strokeWidth={1.25}
+        />
+      ) : null}
       {marker}
       {noResponse && kind !== 'status_marker' ? (
         <NoResponseArrow cx={cx} cy={cy} color={color} earSide={arrowEar} />

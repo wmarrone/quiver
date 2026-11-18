@@ -1,15 +1,25 @@
 'use client'
 
-import type { ArrowSpeechIndexConditionKey, ArrowSpeechIndexComputeResponse } from '@quiver/types'
+import type {
+  ArrowSpeechIndexComputeResponse,
+  ArrowSpeechIndexConditionKey,
+  ArrowSpeechIndexConditionResult,
+  ArrowSpeechIndexConditionThresholdPoint,
+} from '@quiver/types'
 import * as React from 'react'
 
 import {
+  AUDIOGRAM_EAR_COLORS,
+  AUDIOGRAM_REFERENCE_EAR_COLORS,
   AudiogramChart,
   hasPlottableAudiogram,
   parseAudgData,
+  resolvePointSymbol,
   toChartSeries,
   withheldLevelNote,
   withheldSplRows,
+  type AudgDataV1,
+  type AudiogramChartSeries,
   type WithheldSplRow,
 } from '../audiogram/index.js'
 import { Info } from 'lucide-react'
@@ -39,33 +49,131 @@ export type AsiAudiogramPanelProps = {
   className?: string
 }
 
+function buildEarConditionSeries(params: {
+  ear: 'left' | 'right'
+  conditionKey: ArrowSpeechIndexConditionKey
+  points: readonly ArrowSpeechIndexConditionThresholdPoint[]
+}): AudiogramChartSeries | null {
+  const { ear, conditionKey, points } = params
+  if (points.length === 0) return null
+  const earLabel = ear === 'left' ? 'Left' : 'Right'
+  const suffix =
+    conditionKey === 'aidedToTarget'
+      ? ' (aided to target)'
+      : conditionKey === 'actualAided'
+        ? ' (actual aided)'
+        : ''
+  const symbolKind = resolvePointSymbol({
+    earSide: ear,
+    stimulusOutput: 'AC',
+    masked: false,
+  })
+  return {
+    key: `${ear}-${conditionKey}-condition`,
+    label: `${earLabel} AC${suffix}`,
+    legendLabel: `${earLabel} AC`,
+    earSide: ear,
+    stimulusOutput: 'AC',
+    hearingInstrumentCondition: conditionKey === 'unaided' ? 'Unaided' : 'Aided',
+    color: AUDIOGRAM_EAR_COLORS[ear],
+    points: [...points]
+      .sort((a, b) => a.frequencyHz - b.frequencyHz)
+      .map((pt) => ({
+        frequencyHz: pt.frequencyHz,
+        levelDb: pt.levelDbHl,
+        status: 'Normal',
+        masked: false,
+        noResponse: false,
+        symbolKind,
+      })),
+  }
+}
+
+/**
+ * Builds per-condition threshold series for one of the three ASI audiogram cards.
+ * - `unaided` uses unaided clinical ears from `audg` (`toChartSeries(..., { condition: 'unaided' })`).
+ * - `aidedToTarget` and `actualAided` use that condition's server-computed dB HL thresholds
+ *   (or aided clinical ears on `actualAided` when server condition thresholds are absent),
+ *   never the raw unaided series as the aided series, plus an optional `(unaided reference)` series.
+ */
+// eslint-disable-next-line react-refresh/only-export-components -- pure series builder for tests and panel
+export function buildAsiConditionChartSeries(params: {
+  conditionKey: ArrowSpeechIndexConditionKey
+  audg: AudgDataV1 | null
+  conditionResult?: ArrowSpeechIndexConditionResult
+}): AudiogramChartSeries[] {
+  const { conditionKey, audg, conditionResult } = params
+  const unaidedSeries = audg != null ? toChartSeries(audg, { condition: 'unaided' }) : []
+
+  if (conditionKey === 'unaided') {
+    if (unaidedSeries.length > 0) return unaidedSeries
+    const serverThresholds = conditionResult?.conditionThresholdsHl
+    if (serverThresholds == null) return []
+    return (['left', 'right'] as const)
+      .map((ear) => buildEarConditionSeries({ ear, conditionKey, points: serverThresholds[ear] }))
+      .filter((s): s is AudiogramChartSeries => s != null)
+  }
+
+  let conditionSeries: AudiogramChartSeries[] = []
+  const serverThresholds = conditionResult?.conditionThresholdsHl
+  if (serverThresholds != null) {
+    conditionSeries = (['left', 'right'] as const)
+      .map((ear) => buildEarConditionSeries({ ear, conditionKey, points: serverThresholds[ear] }))
+      .filter((s): s is AudiogramChartSeries => s != null)
+  } else if (conditionKey === 'actualAided' && audg != null) {
+    conditionSeries = toChartSeries(audg, { condition: 'aided' })
+  }
+
+  if (conditionSeries.length === 0) {
+    return []
+  }
+
+  const unaidedReferenceSeries: AudiogramChartSeries[] = unaidedSeries
+    .filter((s) => s.stimulusOutput === 'AC')
+    .map((s) => ({
+      ...s,
+      key: `${s.key}-${conditionKey}-unaided-reference`,
+      label: `${s.label} (unaided reference)`,
+      legendLabel:
+        s.earSide === 'left'
+          ? 'Left unaided ref.'
+          : s.earSide === 'right'
+            ? 'Right unaided ref.'
+            : `${s.label} (unaided ref.)`,
+      color:
+        s.earSide === 'left'
+          ? AUDIOGRAM_REFERENCE_EAR_COLORS.left
+          : s.earSide === 'right'
+            ? AUDIOGRAM_REFERENCE_EAR_COLORS.right
+            : '#94a3b8',
+      muted: true,
+    }))
+
+  return [...conditionSeries, ...unaidedReferenceSeries]
+}
+
 function ConditionAudiogramChart({
   conditionKey,
-  computeResult,
+  condition,
   series,
   caption,
   withheldSpl,
 }: {
   conditionKey: ArrowSpeechIndexConditionKey
-  computeResult: ArrowSpeechIndexComputeResponse
-  series: ReturnType<typeof toChartSeries>
+  condition: ArrowSpeechIndexConditionResult
+  series: AudiogramChartSeries[]
   caption?: string
   withheldSpl: WithheldSplRow[]
 }) {
-  const condition = computeResult.conditions[conditionKey]
   const { dots, thresholdCurve } = React.useMemo(
-    () =>
-      buildCountTheDots({
-        leftBands: condition.perEar.left.bands,
-        rightBands: condition.perEar.right.bands,
-      }),
-    [condition.perEar.left.bands, condition.perEar.right.bands],
+    () => buildCountTheDots({ plotCoordinates: condition.plotCoordinates }),
+    [condition.plotCoordinates],
   )
   const dotFraction = audibleDotFraction(dots)
   const headlinePercent = condition.binaural.percent
 
   return (
-    <Card>
+    <Card data-asi-condition-card={conditionKey}>
       <CardHeader className="space-y-1 pb-2">
         <CardTitle className="text-sm font-medium">{CONDITION_LABELS[conditionKey]}</CardTitle>
         {condition.available && headlinePercent != null ? (
@@ -105,12 +213,33 @@ function ConditionAudiogramChart({
 
 export function AsiAudiogramPanel({ audgData, computeResult, className }: AsiAudiogramPanelProps) {
   const audg = React.useMemo(() => (audgData != null ? parseAudgData(audgData) : null), [audgData])
-  const series = React.useMemo(() => (audg != null ? toChartSeries(audg) : []), [audg])
+  const allSeries = React.useMemo(() => (audg != null ? toChartSeries(audg) : []), [audg])
   const caption = audg != null ? withheldLevelNote(audg) : null
   const withheldSpl = React.useMemo(() => (audg != null ? withheldSplRows(audg) : []), [audg])
   const plottable = audgData != null && hasPlottableAudiogram(audgData)
 
-  if ((!plottable || series.length === 0) && caption == null) {
+  const seriesByCondition = React.useMemo(() => {
+    const conditions = computeResult?.conditions
+    return {
+      unaided: buildAsiConditionChartSeries({
+        conditionKey: 'unaided',
+        audg,
+        conditionResult: conditions?.unaided,
+      }),
+      aidedToTarget: buildAsiConditionChartSeries({
+        conditionKey: 'aidedToTarget',
+        audg,
+        conditionResult: conditions?.aidedToTarget,
+      }),
+      actualAided: buildAsiConditionChartSeries({
+        conditionKey: 'actualAided',
+        audg,
+        conditionResult: conditions?.actualAided,
+      }),
+    }
+  }, [audg, computeResult?.conditions])
+
+  if ((!plottable || allSeries.length === 0) && caption == null) {
     return (
       <Card className={className}>
         <CardHeader>
@@ -149,14 +278,17 @@ export function AsiAudiogramPanel({ audgData, computeResult, className }: AsiAud
                     laid out for an average conversational speech spectrum.
                   </span>
                   <span className="block">
-                    Our overlay is generated from this patient&apos;s computed SII bands and actual
-                    thresholds for each condition. Dot placement and color are data-driven, so the
-                    chart may look different from the static printed template while still
-                    approximating the binaural Arrow Speech Index.
+                    Our overlay is generated on the server in dB HL from this patient&apos;s
+                    computed SII bands and actual thresholds for each condition. Each condition
+                    chart&apos;s O/X marks show that condition&apos;s thresholds, and any series
+                    labelled as the unaided reference is the clinical unaided series rather than the
+                    aided series.
                   </span>
                   <span className="block">
-                    SPL is labelled and left off the dB HL chart, and an unrecognised unit is left
-                    off and out of the score.
+                    Points recorded in dB SPL that match a supported conversion source (device
+                    values, ANSI S3.6-2025, or ISO 389-7:2019) are plotted on the dB HL chart at
+                    their stored converted level; any SPL point without a supported conversion, or
+                    with an unrecognised unit, stays off the dB HL chart and out of the score.
                   </span>
                 </PopoverDescription>
               </PopoverHeader>
@@ -181,14 +313,14 @@ export function AsiAudiogramPanel({ audgData, computeResult, className }: AsiAud
           </span>
         </div>
       </div>
-      {series.length > 0 ? (
+      {allSeries.length > 0 && computeResult?.conditions != null ? (
         <div className="grid gap-4 xl:grid-cols-3">
           {CONDITION_ORDER.map((conditionKey) => (
             <ConditionAudiogramChart
               key={conditionKey}
               conditionKey={conditionKey}
-              computeResult={computeResult}
-              series={series}
+              condition={computeResult.conditions[conditionKey]}
+              series={seriesByCondition[conditionKey]}
               caption={caption ?? undefined}
               withheldSpl={withheldSpl}
             />

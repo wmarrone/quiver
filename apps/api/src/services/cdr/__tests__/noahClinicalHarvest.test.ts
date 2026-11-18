@@ -1,9 +1,12 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { DataSource } from 'typeorm'
 import { CdrPatient } from '../../../entities/CdrPatient'
+import { CdrPatientMeasure } from '../../../entities/CdrPatientMeasure'
+import { CdrSourceCapture } from '../../../entities/CdrSourceCapture'
 import type { CdrIngestionRun } from '../../../entities/CdrIngestionRun'
 import type { Org } from '../../../entities/Org'
 import { harvestAllNoahClinicalPatients, harvestNoahClinicalBatch } from '../noahClinicalHarvest'
+import { setActiveAudgReferenceTableForTests } from '../../../cdr/audiogram/splConversion/referenceTable'
 import { LostOrgIngestLeaseError } from '../orgIngestLease'
 
 function patientLookup(find: ReturnType<typeof vi.fn>) {
@@ -203,5 +206,171 @@ describe('harvestNoahClinicalBatch', () => {
         onAbort,
       }),
     ).rejects.toBeInstanceOf(LostOrgIngestLeaseError)
+  })
+
+  it('QVR-75-AC14: dry run and write agree when the table is unavailable', async () => {
+    setActiveAudgReferenceTableForTests(null)
+    const action = {
+      id: 9201,
+      action_id: '44444444-4444-4444-4444-444444444444',
+      data_type: 1,
+      action_date: '2025-01-10T10:00:00Z',
+      decoded_detail_data: {
+        HIMSAAudiometricStandard: {
+          '@Version': '500',
+          ToneThresholdAudiogram: [
+            {
+              EarSide: 'Left',
+              AudMeasurementConditions: {
+                StimulusSignalOutput: 'InsertPhoneLeft',
+                StimulusdBWeighting: 'SPL',
+              },
+              TonePoints: [
+                {
+                  StimulusFrequency: '4000',
+                  StimulusLevel: '70',
+                  TonePointStatus: 'Normal',
+                  Masked: 'false',
+                },
+              ],
+            },
+          ],
+        },
+      },
+    }
+
+    const initialMeasure = {
+      id: 10,
+      orgId: 1,
+      ehrSystem: 1,
+      ehrId: '44444444-4444-4444-4444-444444444444',
+      noahSource: 'suno_api',
+      visitId: null,
+      deviceId: null,
+      observedAt: new Date('2025-01-10T10:00:00Z'),
+      ehrCreatedAt: null,
+      ehrUpdatedAt: null,
+      sourceCaptureId: 'cap-1',
+      deactivatedAt: null,
+      ehrSessionId: '1',
+      classCode: 'DIAG',
+      typeCode: 'AUDG',
+      dataSchemaVersion: 1,
+      data: {
+        noahStandardVersion: '500',
+        projectionSource: 'himsa',
+        ears: [
+          {
+            earSide: 'left',
+            stimulusOutput: 'AC',
+            transducer: 'insert',
+            conditions: {
+              StimulusSignalOutput: 'InsertPhoneLeft',
+              StimulusdBWeighting: 'SPL',
+            },
+            tonePoints: [
+              {
+                frequencyHz: 4000,
+                levelDb: 70,
+                levelUnit: 'spl',
+                status: 'Normal',
+                masked: false,
+                hearingLevelDbConverted: 26,
+                conversion: {
+                  source: 'ansi_s3_6',
+                  edition: 'ansi_s3_6_2025',
+                  tableId: 'stub_not_a_standard',
+                  tableVersion: '0.0.0-stub',
+                  lookup: { frequencyHz: 4000, transducer: 'insert' },
+                },
+              },
+            ],
+          },
+        ],
+      },
+    }
+
+    function makeHarness() {
+      const storedRow = structuredClone(initialMeasure)
+      const repoFor = (entity: unknown) => {
+        if (entity === CdrPatientMeasure) {
+          return {
+            findOne: async () => storedRow,
+            update: async (_where: unknown, patch: { data?: typeof storedRow.data }) => {
+              if (patch.data != null) storedRow.data = patch.data
+            },
+            create: (r: unknown) => r,
+            save: async (r: unknown) => r,
+          }
+        }
+        if (entity === CdrSourceCapture) {
+          return {
+            findOne: async () => ({
+              id: 'cap-1',
+              raw_payload: {},
+              superseded_at: null,
+              seen_count: 1,
+            }),
+            save: async (r: unknown) => r,
+            update: async () => ({ affected: 1 }),
+          }
+        }
+        return {
+          find: async () => [],
+          findOne: async () => null,
+        }
+      }
+      const ds = {
+        getRepository: repoFor,
+        transaction: async (
+          fn: (m: {
+            getRepository: typeof repoFor
+            query: () => Promise<unknown>
+          }) => Promise<unknown>,
+        ) => fn({ getRepository: repoFor, query: async () => ({ affected: 1, insertId: 1 }) }),
+      } as unknown as DataSource
+
+      async function* listNoahSessionsForPatient() {
+        yield { session_id: 1, session_date: '2025-01-10', noah_actions: [action] }
+      }
+
+      return {
+        ds,
+        storedRow,
+        client: { listNoahSessionsForPatient, getPatient: async () => ({}) } as never,
+      }
+    }
+
+    const dry = makeHarness()
+    const dryOut = await harvestNoahClinicalBatch({
+      dataSource: dry.ds,
+      org: { id: 1, ehrSystem: 1 } as Org,
+      run: { id: '1', actorUserId: null } as CdrIngestionRun,
+      client: dry.client,
+      patients: [{ id: 5, orgId: 1, ehrId: '200', ehrSystem: 1 } as CdrPatient],
+      counts: { seen: 0, written: 0, skipped: 0 },
+      actorUserId: null,
+      dryRun: true,
+      skipUnchangedAudg: true,
+    })
+
+    const write = makeHarness()
+    const writeOut = await harvestNoahClinicalBatch({
+      dataSource: write.ds,
+      org: { id: 1, ehrSystem: 1 } as Org,
+      run: { id: '1', actorUserId: null } as CdrIngestionRun,
+      client: write.client,
+      patients: [{ id: 5, orgId: 1, ehrId: '200', ehrSystem: 1 } as CdrPatient],
+      counts: { seen: 0, written: 0, skipped: 0 },
+      actorUserId: null,
+      dryRun: false,
+      skipUnchangedAudg: true,
+    })
+
+    expect(dryOut.audg).toEqual(writeOut.audg)
+    expect(dryOut.audg.audg_conversion_held).toBe(1)
+    expect(dryOut.audg.projectionCount).toBe(0)
+    expect(write.storedRow.data).toEqual(dry.storedRow.data)
+    expect(write.storedRow.data.ears[0]?.tonePoints[0]?.hearingLevelDbConverted).toBe(26)
   })
 })

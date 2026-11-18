@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
+  buildAllBandInputsFromSourcedThresholds,
   computeMonauralSiiFromSpectra,
   computeMonauralSiiRenormalized,
   computePrimaryMonauralSiiFromSpectra,
@@ -109,5 +110,23 @@ describe('siiEngine', () => {
   it('third-octave importance table sums to 1', () => {
     const sum = SII_THIRD_OCTAVE_BAND_TABLE.importance.reduce((a, b) => a + b, 0)
     expect(sum).toBeCloseTo(1, 6)
+  })
+
+  it('QVR-75-AC26: converted HL plus invented server offset', () => {
+    // Invented fixture only: converted HL = 59, invented server offset = 77 -> band threshold = 136 dB SPL.
+    const built = buildAllBandInputsFromSourcedThresholds({
+      frequencies: [1000],
+      retsplByFreq: new Map([[1000, 77]]),
+      thresholdByFreq: {
+        1000: { valueDb: 59, source: 'measured' },
+      },
+    })
+
+    expect(built.inputs).toEqual([
+      {
+        frequencyHz: 1000,
+        thresholdSplDb: 136,
+      },
+    ])
   })
 })

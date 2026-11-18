@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { buildAsiIssues, canComputeAsi, buildAsiPreviewResponse } from '../asiDiagnostics'
 import {
+  buildConditionPlotCoordinatesFromBands,
   computeArrowSpeechIndex,
   prototypeAsiMeasurements,
   type AsiEarSourcedFreqValues,
@@ -221,5 +222,111 @@ describe('asiDiagnostics', () => {
     const preview = buildAsiPreviewResponse({ measurements, stillMissingTargets: false })
     expect(preview.measurementSources.audiogram.left['250']).toBe('measured')
     expect(preview.procedure.strictBandProcedure).toBe('octave')
+    expect(preview.procedure.thresholdReference).toEqual({
+      tableId: 'sii_one_third_octave_unverified',
+      verified: false,
+    })
+  })
+
+  it('QVR-75-AC19: missing aided gain band yields no dots and is marked missing', () => {
+    const base = prototypeAsiMeasurements()
+    // Keep target gain ONLY at 1000 Hz on left ear; omit 2000 Hz and all other bands.
+    const measurements = {
+      ...base,
+      targetRemPrimary: {
+        left: { 1000: { valueDb: 15, source: 'measured' as const } },
+        right: {},
+      },
+      targetRemStrict: { left: {}, right: {} },
+      actualRemPrimary: { left: {}, right: {} },
+      actualRemStrict: { left: {}, right: {} },
+    }
+    const preview = buildAsiPreviewResponse({ measurements, stillMissingTargets: false })
+    const result = computeArrowSpeechIndex({ measurements, preview })
+
+    const aidedTarget = result.conditions.aidedToTarget
+    expect(aidedTarget.available).toBe(true)
+
+    const band1000 = aidedTarget.perEar.left.bands.find((b) => b.frequencyHz === 1000)
+    const band2000 = aidedTarget.perEar.left.bands.find((b) => b.frequencyHz === 2000)
+    expect(band1000?.source).toBe('measured')
+    expect(band2000?.source).toBe('missing')
+    expect(band2000?.audibility).toBeNull()
+    expect(band2000?.thresholdSplDb).toBeNull()
+
+    const plotBand1000 = aidedTarget.plotCoordinates?.bands.find((b) => b.bandFrequencyHz === 1000)
+    const plotBand2000 = aidedTarget.plotCoordinates?.bands.find((b) => b.bandFrequencyHz === 2000)
+    expect(plotBand1000?.dots.length).toBeGreaterThan(0)
+    expect(plotBand2000?.dots).toEqual([])
+    expect(plotBand2000?.thresholdPoint).toBeNull()
+
+    // When all aided gain bands are missing, actualAided is unavailable (data-needed) with zero dots.
+    expect(result.conditions.actualAided.available).toBe(false)
+    expect(result.conditions.actualAided.plotCoordinates?.dots).toEqual([])
+  })
+
+  it('QVR-75-AC19: coordinate outside AUDIOGRAM_DB_HL_DOMAIN is returned with offScale true', () => {
+    // Invented fixture numbers only — no production reference offsets read.
+    const coords = buildConditionPlotCoordinatesFromBands({
+      leftBands: [
+        {
+          frequencyHz: 1000,
+          audibility: 1,
+          source: 'measured',
+          thresholdSplDb: 10,
+          speechSplDb: 10,
+          importance: 0.5,
+        },
+      ],
+      rightBands: [
+        {
+          frequencyHz: 1000,
+          audibility: 1,
+          source: 'measured',
+          thresholdSplDb: 8,
+          speechSplDb: 10,
+          importance: 0.5,
+        },
+        {
+          frequencyHz: 2000,
+          audibility: 0,
+          source: 'measured',
+          thresholdSplDb: 160,
+          speechSplDb: 130,
+          importance: 0.5,
+        },
+      ],
+      retsplByFreq: new Map([
+        [1000, 12],
+        [2000, 2],
+      ]),
+      totalDots: 10,
+    })
+
+    // At 1000 Hz: lowSpl = -5, offset = 12 => -17 dB HL (< -10 => offScale: true).
+    // At 2000 Hz: highSpl = 145, offset = 2 => 143 dB HL (> 120 => offScale: true).
+    expect(coords.dots.some((d) => d.levelDbHl < -10 && d.offScale)).toBe(true)
+    expect(coords.dots.some((d) => d.levelDbHl > 120 && d.offScale)).toBe(true)
+    expect(coords.dots.some((d) => d.levelDbHl >= -10 && d.levelDbHl <= 120 && !d.offScale)).toBe(
+      true,
+    )
+    expect(coords.thresholdCurve.find((p) => p.frequencyHz === 1000)?.offScale).toBe(true)
+
+    const empty = buildConditionPlotCoordinatesFromBands({
+      leftBands: [
+        {
+          frequencyHz: 1000,
+          audibility: null,
+          source: 'missing',
+          thresholdSplDb: null,
+          speechSplDb: null,
+          importance: 0.5,
+        },
+      ],
+      rightBands: [],
+      retsplByFreq: new Map(),
+    })
+    expect(empty.dots).toEqual([])
+    expect(empty.thresholdCurve).toEqual([])
   })
 })

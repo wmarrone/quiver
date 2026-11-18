@@ -286,6 +286,10 @@ export function buildAsiPreviewResponse(params: {
       frequenciesHz: [...SII_THIRD_OCTAVE_FREQUENCIES],
       strictBandProcedure: 'octave',
       strictFrequenciesHz: [...SII_OCTAVE_FREQUENCIES],
+      thresholdReference: {
+        tableId: 'sii_one_third_octave_unverified',
+        verified: false,
+      },
     },
     issues,
     canCompute: canComputeAsi(issues),
@@ -304,5 +308,8 @@ export function buildAsiPreviewResponse(params: {
       actualRem: toAsiEarSourceMap(measurements.actualRemPrimary, SII_THIRD_OCTAVE_FREQUENCIES),
     },
     targetProvenance,
+    ...(measurements.audiogramLevelSources != null
+      ? { audiogramLevelSources: measurements.audiogramLevelSources }
+      : {}),
   }
 }
