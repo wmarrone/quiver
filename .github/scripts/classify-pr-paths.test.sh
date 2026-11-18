@@ -133,8 +133,8 @@ check_workflow() {
 
   ok_eq W20 validate-aggregate-name "$(wf_raw '.jobs["validate-aggregate"].name')" 'lint, typecheck, build, unit tests'
   ok_eq W20a validate-name "$(wf_raw '.jobs.validate.name')" 'lint, typecheck, build'
-  ok_eq W20b api-unit-name "$(wf_raw '.jobs["api-unit"].name')" 'API unit shard ${{ matrix.shard }}/3'
-  ok_eq W20c web-unit-name "$(wf_raw '.jobs["web-unit"].name')" 'web unit shard ${{ matrix.shard }}/2'
+  ok_eq W20b api-unit-name "$(wf_raw '.jobs["api-unit"].name')" 'API unit shard ${{ matrix.shard }}/2'
+  ok_eq W20c web-unit-name "$(wf_raw '.jobs["web-unit"].name')" 'web unit shard ${{ matrix.shard }}/1'
   ok_eq W20d unit-rest-name "$(wf_raw '.jobs["unit-rest"].name')" 'unit tests (other packages)'
   ok_eq W21 integration-name "$(wf_raw '.jobs.integration.name')" 'API integration tests'
   ok_eq W22 migration-name "$(wf_raw '.jobs["migration-lint"].name')" 'migration contract lint'
@@ -214,8 +214,8 @@ EOF
   ok_eq W44 terraform-fail-fast "$(wf_raw '.jobs["terraform-check"].strategy["fail-fast"]')" false
   ok_eq W44-api-unit api-unit-fail-fast "$(wf_raw '.jobs["api-unit"].strategy["fail-fast"]')" false
   ok_eq W44-web-unit web-unit-fail-fast "$(wf_raw '.jobs["web-unit"].strategy["fail-fast"]')" false
-  ok_eq W45-api-unit api-unit-shards "$(jq -c '.jobs["api-unit"].strategy.matrix.shard' "$work/wf.json")" '[1,2,3]'
-  ok_eq W45-web-unit web-unit-shards "$(jq -c '.jobs["web-unit"].strategy.matrix.shard' "$work/wf.json")" '[1,2]'
+  ok_eq W45-api-unit api-unit-shards "$(jq -c '.jobs["api-unit"].strategy.matrix.shard' "$work/wf.json")" '[1,2]'
+  ok_eq W45-web-unit web-unit-shards "$(jq -c '.jobs["web-unit"].strategy.matrix.shard' "$work/wf.json")" '[1]'
   ok_eq W152 validate-has-no-unit-test "$(jq -r '[.jobs.validate.steps[] | .run // empty | select(. == "pnpm test")] | length' "$work/wf.json")" 0
   ok_eq W153 coverage-job "$(jq -r '[.jobs | to_entries[] | select(any(.value.steps[]?; ((.run // "") | tostring | contains("test:coverage")))) | .key] | join(",")' "$work/wf.json")" validate-aggregate
   local rest_run

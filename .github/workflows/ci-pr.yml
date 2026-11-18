@@ -110,45 +110,7 @@ jobs:
       - run: pnpm build
 
   api-unit:
-    name: API unit shard ${{ matrix.shard }}/3
-    needs: changes
-    if: "${{ always() && (cancelled() || !(needs.changes.result == 'success' && needs.changes.outputs.plan_only == 'true')) }}"
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    permissions:
-      contents: read
-    strategy:
-      fail-fast: false
-      matrix:
-        shard: [1, 2, 3]
-    steps:
-      - name: Require a valid path classification
-        if: "${{ cancelled() || needs.changes.result != 'success' || (needs.changes.outputs.plan_only != 'true' && needs.changes.outputs.plan_only != 'false') }}"
-        run: |
-          echo "::error::changes job did not succeed with plan_only true or false"
-          exit 1
-      - uses: actions/checkout@v5
-      - uses: pnpm/action-setup@v5
-      - uses: actions/setup-node@v5
-        with:
-          node-version: '24'
-          cache: 'pnpm'
-      - run: pnpm install --frozen-lockfile
-      - name: Build workspace packages the API unit tests import
-        run: pnpm exec turbo run build --filter=@quiver/api^...
-      # pnpm forwards a "--" into the script, so the shard flags are not placed after one.
-      - name: API unit tests
-        run: mkdir -p "$GITHUB_WORKSPACE/unit-report" && pnpm --filter @quiver/api test --shard=${{ matrix.shard }}/3 --reporter=json --reporter=default --outputFile.json="$GITHUB_WORKSPACE/unit-report/shard-results.json"
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        if: "always() && !cancelled()"
-        with:
-          name: unit-report-api-${{ matrix.shard }}
-          retention-days: 3
-          if-no-files-found: error
-          path: unit-report/shard-results.json
-
-  web-unit:
-    name: web unit shard ${{ matrix.shard }}/2
+    name: API unit shard ${{ matrix.shard }}/2
     needs: changes
     if: "${{ always() && (cancelled() || !(needs.changes.result == 'success' && needs.changes.outputs.plan_only == 'true')) }}"
     runs-on: ubuntu-latest
@@ -172,10 +134,48 @@ jobs:
           node-version: '24'
           cache: 'pnpm'
       - run: pnpm install --frozen-lockfile
+      - name: Build workspace packages the API unit tests import
+        run: pnpm exec turbo run build --filter=@quiver/api^...
+      # pnpm forwards a "--" into the script, so the shard flags are not placed after one.
+      - name: API unit tests
+        run: mkdir -p "$GITHUB_WORKSPACE/unit-report" && pnpm --filter @quiver/api test --shard=${{ matrix.shard }}/2 --reporter=json --reporter=default --outputFile.json="$GITHUB_WORKSPACE/unit-report/shard-results.json"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: "always() && !cancelled()"
+        with:
+          name: unit-report-api-${{ matrix.shard }}
+          retention-days: 3
+          if-no-files-found: error
+          path: unit-report/shard-results.json
+
+  web-unit:
+    name: web unit shard ${{ matrix.shard }}/1
+    needs: changes
+    if: "${{ always() && (cancelled() || !(needs.changes.result == 'success' && needs.changes.outputs.plan_only == 'true')) }}"
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1]
+    steps:
+      - name: Require a valid path classification
+        if: "${{ cancelled() || needs.changes.result != 'success' || (needs.changes.outputs.plan_only != 'true' && needs.changes.outputs.plan_only != 'false') }}"
+        run: |
+          echo "::error::changes job did not succeed with plan_only true or false"
+          exit 1
+      - uses: actions/checkout@v5
+      - uses: pnpm/action-setup@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '24'
+          cache: 'pnpm'
+      - run: pnpm install --frozen-lockfile
       - name: Build workspace packages the web unit tests import
         run: pnpm exec turbo run build --filter=@quiver/web^...
       - name: Web unit tests
-        run: mkdir -p "$GITHUB_WORKSPACE/unit-report" && pnpm --filter @quiver/web test --shard=${{ matrix.shard }}/2 --reporter=json --reporter=default --outputFile.json="$GITHUB_WORKSPACE/unit-report/shard-results.json"
+        run: mkdir -p "$GITHUB_WORKSPACE/unit-report" && pnpm --filter @quiver/web test --shard=${{ matrix.shard }}/1 --reporter=json --reporter=default --outputFile.json="$GITHUB_WORKSPACE/unit-report/shard-results.json"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: "always() && !cancelled()"
         with:
@@ -239,20 +239,21 @@ jobs:
         with:
           node-version: '24'
           cache: 'pnpm'
-      - run: pnpm install --frozen-lockfile
+      - name: Install API and web coverage tooling
+        run: pnpm install --frozen-lockfile --filter @quiver/api... --filter @quiver/web...
       - name: Download unit reports
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           pattern: unit-report-*
           path: unit-reports
-      - name: Require exactly 6 shard reports
+      - name: Require exactly 4 shard reports
         run: |
           set -euo pipefail
           api=$(find unit-reports -type f -name 'shard-results.json' -path '*/unit-report-api-*/*' | wc -l | tr -d ' ')
           web=$(find unit-reports -type f -name 'shard-results.json' -path '*/unit-report-web-*/*' | wc -l | tr -d ' ')
           rest=$(find unit-reports -type f -name 'rest-report.json' | wc -l | tr -d ' ')
-          if [ "$api" != 3 ] || [ "$web" != 2 ] || [ "$rest" != 1 ]; then
-            echo "::error::expected 6 shard reports"
+          if [ "$api" != 2 ] || [ "$web" != 1 ] || [ "$rest" != 1 ]; then
+            echo "::error::expected 4 shard reports"
             exit 1
           fi
       - name: Require every leg succeeded
@@ -267,7 +268,7 @@ jobs:
             exit 1
           fi
       - name: Build workspace packages the API coverage tests import
-        run: pnpm exec turbo run build --filter=@quiver/api^...
+        run: pnpm --filter "@quiver/api^..." --if-present run build
       - name: Union-check api and web shard reports
         run: |
           set -euo pipefail
@@ -387,11 +388,12 @@ jobs:
         with:
           node-version: '24'
           cache: 'pnpm'
-      - run: pnpm install --frozen-lockfile
+      - name: Install API coverage merge tooling
         if: "${{ needs.changes.outputs.plan_only != 'true' }}"
+        run: pnpm install --frozen-lockfile --filter @quiver/api...
       - name: Build workspace packages the integration suite imports
         if: "${{ needs.changes.outputs.plan_only != 'true' }}"
-        run: pnpm exec turbo run build --filter=@quiver/api^...
+        run: pnpm --filter "@quiver/api^..." --if-present run build
       - name: Require every shard succeeded
         if: "${{ needs.changes.outputs.plan_only != 'true' }}"
         env:
