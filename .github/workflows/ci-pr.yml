@@ -285,7 +285,7 @@ jobs:
             "$GITHUB_WORKSPACE/.vitest-reports/web-listed.json" \
             "$GITHUB_WORKSPACE/unit-reports" \
             unit-report-web-
-      - name: API six-file coverage floor
+      - name: API coverage floor
         run: pnpm --filter @quiver/api test:coverage
 
   integration-shard:

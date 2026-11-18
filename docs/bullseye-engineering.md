@@ -214,7 +214,23 @@ Default weight sum: **1.0** (see table below).
 
 Only **over** and **under** signs add to band accumulators; **perfect** contributes 0.
 
-### Proprietary (Arrow) — frequency weights
+### Frequency weights (Arrow grouping of ANSI S3.5 band importance)
+
+The weights come from the average-speech band-importance function in ANSI S3.5-1997 (R2007) Table 3, which gives importance for 18 one-third-octave bands. Arrow regrouped those bands onto the nine Bullseye frequencies. Each weight is the sum of the Table 3 bands assigned to that frequency, and the 630 Hz band is split evenly between 500 and 1000 Hz. The grouping is Arrow's choice, so the table stays classified as Proprietary (Arrow); the numbers are not independent of the standard.
+
+| Hz (column) | Table 3 bands summed (Hz)      |
+| ----------- | ------------------------------ |
+| 250         | 160, 200, 250                  |
+| 500         | 315, 400, 500, and half of 630 |
+| 1000        | half of 630, 800, 1000         |
+| 1500        | 1250, 1600                     |
+| 2000        | 2000                           |
+| 3000        | 2500, 3150                     |
+| 4000        | 4000                           |
+| 6000        | 5000, 6300                     |
+| 8000        | 8000                           |
+
+The resulting weights:
 
 | Hz (column) | `weight_f` |
 | ----------- | ---------- |
@@ -228,7 +244,7 @@ Only **over** and **under** signs add to band accumulators; **perfect** contribu
 | 6000        | 0.0891     |
 | 8000        | 0.0185     |
 
-Source: `BULLSEYE_DEFAULT_WEIGHTS` in [`bullseyeConfig.ts`](../apps/api/src/services/bullseye/bullseyeConfig.ts).
+Source: `BULLSEYE_DEFAULT_WEIGHTS` in [`bullseyeConfig.ts`](../apps/api/src/services/bullseye/bullseyeConfig.ts). A test derives these from the Arrow Speech Index third-octave importance table, so the two cannot drift apart silently.
 
 | Route                         | `config` overrides (`rings`, `breakpoints`, `weights`)                                                                                                                                                                           |
 | ----------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
