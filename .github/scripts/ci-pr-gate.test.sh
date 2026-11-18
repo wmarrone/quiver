@@ -39,7 +39,7 @@ note() {
 }
 
 expect_row() {
-  local id=$1 draft=$2 json=$3 want_ec=$4 want_err=$5
+  local id=$1 draft=$2 json=$3 want_ec=$4 want_err=$5 banned=${6-}
   local out err ec
   out=$(mktemp)
   err=$(mktemp)
@@ -57,6 +57,11 @@ expect_row() {
     return
   fi
   if grep -F -q 'PLAN196JSON' "$err" || grep -F -q 'PLAN196JSON' "$out" || grep -F -q '{' "$err"; then
+    note "$id" RED
+    failures=$((failures + 1))
+    return
+  fi
+  if [ -n "$banned" ] && { grep -F -q "$banned" "$err" || grep -F -q "$banned" "$out"; }; then
     note "$id" RED
     failures=$((failures + 1))
     return
@@ -96,6 +101,8 @@ shape_ok() {
   jq -e --arg fast "$FAST_IF" --arg tf "$TF_IF" --argjson types "$TYPES" --argjson needs "$NEEDS" --arg checkout "$CHECKOUT" '
     .on.pull_request.types == $types
     and (.jobs.changes | has("if") | not)
+    and (.jobs.gitleaks | has("if") | not)
+    and (.jobs["ingest-guard"] | has("if") | not)
     and .jobs.validate.if == $fast
     and .jobs.integration.if == $fast
     and .jobs["migration-lint"].if == $fast
@@ -160,6 +167,7 @@ expect_row QVR-196-AC4-ingest-failure false "$(set_result "$CODE" ingest-guard f
 expect_row QVR-196-AC4-changes-skipped false "$(set_result "$PLAN" changes skipped)" 1 'skipped changes'
 expect_row QVR-196-AC4-missing-job false "$(printf '%s' "$CODE" | jq -c 'del(.validate)')" 1 needs
 expect_row QVR-196-AC4-bad-json false '{' 1 needs
+expect_row QVR-196-AC4-bad-shape false "$(printf '%s' "$CODE" | jq -c '.validate = "UNTRUSTEDSHAPE"')" 1 needs UNTRUSTEDSHAPE
 expect_row QVR-196-AC4-needs-unset unset-needs '' 1 needs
 
 MARKED=$(printf '%s' "$CODE" | jq -c '.changes.outputs.marker = "PLAN196JSON" | .validate.result = "failure"')
@@ -197,6 +205,27 @@ expect_shape QVR-196-AC8-permissions-mutant "$work/mut.json" 0
 jq '.on.workflow_run = {}' "$work/wf.json" >"$work/mut.json"
 expect_shape QVR-196-AC8-triggers "$work/wf.json" 1
 expect_shape QVR-196-AC8-triggers-mutant "$work/mut.json" 0
+
+ungated_ok() {
+  jq -e '.jobs.gitleaks | has("if") | not' "$1" >/dev/null \
+    && jq -e '.jobs["ingest-guard"] | has("if") | not' "$1" >/dev/null
+}
+
+if ungated_ok "$work/wf.json"; then
+  note QVR-196-AC7-if PASS
+else
+  note QVR-196-AC7-if RED
+  failures=$((failures + 1))
+fi
+for job in gitleaks ingest-guard; do
+  jq --arg job "$job" '.jobs[$job].if = "false"' "$work/wf.json" >"$work/mut.json"
+  if ungated_ok "$work/mut.json"; then
+    note "QVR-196-AC7-if-${job}" 'SURVIVED'
+    failures=$((failures + 1))
+  else
+    note "QVR-196-AC7-if-${job}" RED
+  fi
+done
 
 if [ "$failures" -eq 0 ]; then
   printf 'RESULT\tPASS\tfailures:0\n'

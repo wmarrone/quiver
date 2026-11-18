@@ -34,31 +34,50 @@ reject_draft() {
   fi
 }
 
+job_ids() {
+  printf '%s\n' changes gitleaks ingest-guard terraform-check terraform-check-security-audit validate integration migration-lint sanitize-integration
+}
+
+entry_is_shaped() {
+  printf '%s' "$NEEDS_JSON" | jq -e --arg id "$1" '
+    (.[$id] | type) == "object"
+    and (.[$id].result | type) == "string"
+    and (((.[$id] | has("outputs")) | not) or (.[$id].outputs | type) == "object")
+  ' >/dev/null 2>&1
+}
+
 first_job_problem() {
+  local id
+  while IFS= read -r id; do
+    if ! entry_is_shaped "$id"; then
+      printf '%s\n' needs
+      return
+    fi
+  done < <(job_ids)
   printf '%s' "$NEEDS_JSON" | jq -r '
     def problem($id):
-      (.[$id].result // "") as $result
+      .[$id].result as $result
       | if $result == "success" then empty
         elif $result == "failure" then "failure \($id)"
         elif $result == "cancelled" then "cancelled \($id)"
         elif $result == "skipped" then "skipped \($id)"
         else "result \($id)"
         end;
-    (.changes.result // "") as $changes
+    .changes.result as $changes
     | (.changes.outputs.plan_only // "") as $plan
     | [
         (["changes", "gitleaks", "ingest-guard"][] as $id | problem($id)),
         (["terraform-check", "terraform-check-security-audit"][] as $id | problem($id)),
         (
           ["validate", "integration", "migration-lint", "sanitize-integration"][] as $id
-          | (.[$id].result // "") as $result
+          | .[$id].result as $result
           | if $result == "skipped" and $changes == "success" and $plan == "true" then empty
             else problem($id)
             end
         )
       ]
     | if length == 0 then empty else .[0] end
-  '
+  ' 2>/dev/null || printf '%s\n' needs
 }
 
 main() {
