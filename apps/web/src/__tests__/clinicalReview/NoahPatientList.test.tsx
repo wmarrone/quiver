@@ -57,6 +57,12 @@ const detailState = vi.hoisted(() => ({
             sessionId: string | null
             presentation: 'public' | 'stub'
             stubReason?: 'private' | 'unparsed'
+            omittedField?: boolean
+            parseRejections?: Array<{
+              status: 'parse_rejected'
+              reason: string
+              byteSize: number
+            }>
             publicDocument?: unknown
           }>
         }>
