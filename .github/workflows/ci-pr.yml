@@ -6,6 +6,7 @@ permissions:
 on:
   pull_request:
     branches: [master]
+    types: [opened, synchronize, reopened, ready_for_review]
 
 concurrency:
   group: ci-pr-${{ github.ref }}
@@ -85,7 +86,7 @@ jobs:
   validate:
     name: lint, typecheck, build, unit tests
     needs: changes
-    if: "${{ always() && (cancelled() || !(needs.changes.result == 'success' && needs.changes.outputs.plan_only == 'true')) }}"
+    if: "${{ always() && github.event.pull_request.draft != true && (cancelled() || !(needs.changes.result == 'success' && needs.changes.outputs.plan_only == 'true')) }}"
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -113,7 +114,7 @@ jobs:
   integration:
     name: API integration tests
     needs: changes
-    if: "${{ always() && (cancelled() || !(needs.changes.result == 'success' && needs.changes.outputs.plan_only == 'true')) }}"
+    if: "${{ always() && github.event.pull_request.draft != true && (cancelled() || !(needs.changes.result == 'success' && needs.changes.outputs.plan_only == 'true')) }}"
     runs-on: ubuntu-latest
     timeout-minutes: 25
     services:
@@ -177,7 +178,7 @@ jobs:
   migration-lint:
     name: migration contract lint
     needs: changes
-    if: "${{ always() && (cancelled() || !(needs.changes.result == 'success' && needs.changes.outputs.plan_only == 'true')) }}"
+    if: "${{ always() && github.event.pull_request.draft != true && (cancelled() || !(needs.changes.result == 'success' && needs.changes.outputs.plan_only == 'true')) }}"
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -198,7 +199,7 @@ jobs:
   terraform-check:
     name: terraform fmt & validate (${{ matrix.env }})
     needs: changes
-    if: "${{ always() }}"
+    if: "${{ always() && github.event.pull_request.draft != true }}"
     runs-on: ubuntu-latest
     timeout-minutes: 10
     strategy:
@@ -247,7 +248,7 @@ jobs:
   sanitize-integration:
     name: sanitize integration tests
     needs: changes
-    if: "${{ always() && (cancelled() || !(needs.changes.result == 'success' && needs.changes.outputs.plan_only == 'true')) }}"
+    if: "${{ always() && github.event.pull_request.draft != true && (cancelled() || !(needs.changes.result == 'success' && needs.changes.outputs.plan_only == 'true')) }}"
     # ubuntu-latest is 26.04, and the MySQL apt repo publishes no mysql-8.0 component for it.
     # This job needs mysqldump 8.0.
     runs-on: ubuntu-24.04
@@ -369,7 +370,7 @@ jobs:
   terraform-check-security-audit:
     name: terraform fmt & validate (security-audit)
     needs: changes
-    if: "${{ always() }}"
+    if: "${{ always() && github.event.pull_request.draft != true }}"
     runs-on: ubuntu-latest
     timeout-minutes: 10
     defaults:
@@ -398,3 +399,30 @@ jobs:
         if: "${{ needs.changes.outputs.plan_only != 'true' }}"
       - run: terraform validate
         if: "${{ needs.changes.outputs.plan_only != 'true' }}"
+
+  ci-pr-gate:
+    name: ci-pr gate
+    needs:
+      - changes
+      - gitleaks
+      - ingest-guard
+      - validate
+      - integration
+      - migration-lint
+      - terraform-check
+      - sanitize-integration
+      - terraform-check-security-audit
+    if: "${{ always() }}"
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - name: Gate self-test
+        run: bash .github/scripts/ci-pr-gate.test.sh
+      - name: Evaluate gate
+        env:
+          NEEDS_JSON: ${{ toJSON(needs) }}
+          PR_DRAFT: ${{ github.event.pull_request.draft }}
+        run: bash .github/scripts/ci-pr-gate.sh

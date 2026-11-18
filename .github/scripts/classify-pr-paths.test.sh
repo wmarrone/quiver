@@ -104,7 +104,7 @@ check_workflow() {
   ok_eq W04 no-workflow-run-on "$(wf_raw '.on | has("workflow_run")')" false
   ok_eq W05 no-pull-request-target-root "$(wf_raw 'has("pull_request_target")')" false
   ok_eq W06 no-workflow-run-root "$(wf_raw 'has("workflow_run")')" false
-  ok_eq W07 no-types "$(wf_raw '.on.pull_request | has("types")')" false
+  ok_eq W07 pr-types "$(jq -c '.on.pull_request.types' "$work/wf.json")" '["opened","synchronize","reopened","ready_for_review"]'
   ok_eq W08 no-pr-paths "$(wf_raw '.on.pull_request | has("paths")')" false
   ok_eq W09 no-pr-paths-ignore "$(wf_raw '.on.pull_request | has("paths-ignore")')" false
 
@@ -114,7 +114,7 @@ check_workflow() {
 
   ok_eq W11 permissions "$(jq -c '.permissions' "$work/wf.json")" '{"contents":"read"}'
   local job
-  for job in changes validate integration migration-lint terraform-check sanitize-integration terraform-check-security-audit; do
+  for job in changes validate integration migration-lint terraform-check sanitize-integration terraform-check-security-audit ci-pr-gate; do
     ok_eq "W12-${job}" "no-job-permissions-${job}" "$(wf_raw ".jobs[\"${job}\"] | has(\"permissions\")")" false
   done
 
@@ -138,7 +138,7 @@ check_workflow() {
   local fast_if guard_if always_if echo_if heavy_if
   fast_if=$(
     cat <<'EOF'
-${{ always() && (cancelled() || !(needs.changes.result == 'success' && needs.changes.outputs.plan_only == 'true')) }}
+${{ always() && github.event.pull_request.draft != true && (cancelled() || !(needs.changes.result == 'success' && needs.changes.outputs.plan_only == 'true')) }}
 EOF
   )
   guard_if=$(
@@ -146,7 +146,7 @@ EOF
 ${{ cancelled() || needs.changes.result != 'success' || (needs.changes.outputs.plan_only != 'true' && needs.changes.outputs.plan_only != 'false') }}
 EOF
   )
-  always_if='${{ always() }}'
+  always_if='${{ always() && github.event.pull_request.draft != true }}'
   echo_if=$(
     cat <<'EOF'
 ${{ !cancelled() && needs.changes.outputs.plan_only == 'true' }}
