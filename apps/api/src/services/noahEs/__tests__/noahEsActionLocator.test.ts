@@ -199,7 +199,7 @@ describe('noah es action locator', () => {
         harvestRunSummary({
           status: 'succeeded',
           errorsSummary: summary,
-        } as CdrIngestionRun)?.parseRejected.base64_over_cap,
+        } as unknown as CdrIngestionRun)?.parseRejected.base64_over_cap,
       ).toBe(1)
       const logged = JSON.stringify(spy.mock.calls)
       expect(logged).toContain('[noah-es] parse_rejected')
