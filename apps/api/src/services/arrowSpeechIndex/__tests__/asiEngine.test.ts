@@ -296,21 +296,27 @@ describe('asiDiagnostics', () => {
           importance: 0.5,
         },
       ],
-      retsplByFreq: new Map([
+      internalNoiseByFreq: new Map([
         [1000, 12],
         [2000, 2],
       ]),
       totalDots: 10,
     })
 
-    // At 1000 Hz: lowSpl = -5, offset = 12 => -17 dB HL (< -10 => offScale: true).
-    // At 2000 Hz: highSpl = 145, offset = 2 => 143 dB HL (> 120 => offScale: true).
+    // At 1000 Hz: low end is (10 − 15) − 12 = −17 dB HL (offScale).
+    // At 2000 Hz: high end is (130 + 15) − 2 = 143 dB HL (offScale).
     expect(coords.dots.some((d) => d.levelDbHl < -10 && d.offScale)).toBe(true)
     expect(coords.dots.some((d) => d.levelDbHl > 120 && d.offScale)).toBe(true)
     expect(coords.dots.some((d) => d.levelDbHl >= -10 && d.levelDbHl <= 120 && !d.offScale)).toBe(
       true,
     )
     expect(coords.thresholdCurve.find((p) => p.frequencyHz === 1000)?.offScale).toBe(true)
+    const band1000Levels = coords.dots
+      .filter((d) => d.frequencyHz > 900 && d.frequencyHz < 1100)
+      .map((d) => d.levelDbHl)
+    expect(Math.min(...band1000Levels)).toBe(-17)
+    expect(Math.max(...band1000Levels)).toBe(13)
+    expect(coords.thresholdCurve.find((p) => p.frequencyHz === 1000)?.levelDbHl).toBe(-17)
 
     const empty = buildConditionPlotCoordinatesFromBands({
       leftBands: [
@@ -324,7 +330,7 @@ describe('asiDiagnostics', () => {
         },
       ],
       rightBands: [],
-      retsplByFreq: new Map(),
+      internalNoiseByFreq: new Map(),
     })
     expect(empty.dots).toEqual([])
     expect(empty.thresholdCurve).toEqual([])

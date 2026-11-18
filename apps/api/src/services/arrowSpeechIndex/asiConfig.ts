@@ -39,26 +39,12 @@ export const SII_OCTAVE_INTERNAL_NOISE: Record<SiiOctaveFrequency, number> = {
   8000: -7.1,
 }
 
-/**
- * Reference equivalent threshold sound pressure level (RETSPL) for converting
- * audiometric dB HL thresholds to equivalent SPL hearing thresholds.
- */
-export const SII_RETSPL_DB: Record<SiiOctaveFrequency, number> = {
-  250: 25.5,
-  500: 13.5,
-  1000: 8.5,
-  2000: 9.0,
-  4000: 9.5,
-  8000: 9.5,
-}
-
 export const SII_OCTAVE_BAND_TABLE: SiiBandTable = {
   procedure: 'octave-shortcut',
   frequenciesHz: SII_OCTAVE_FREQUENCIES,
   importance: SII_OCTAVE_FREQUENCIES.map((f) => SII_OCTAVE_BAND_IMPORTANCE[f]),
   speechNormalSpl: SII_OCTAVE_FREQUENCIES.map((f) => SII_OCTAVE_SPEECH_NORMAL[f]),
   internalNoiseSpl: SII_OCTAVE_FREQUENCIES.map((f) => SII_OCTAVE_INTERNAL_NOISE[f]),
-  retsplDb: SII_OCTAVE_FREQUENCIES.map((f) => SII_RETSPL_DB[f]),
 }
 
 /** Default noise spectrum when no noise is present (ANSI S3.5 §4.2). */
@@ -72,13 +58,6 @@ export const ASI_CONDITION_LABELS: Record<AsiConditionKey, string> = {
   unaided: 'Unaided',
   aidedToTarget: 'Aided to NAL target',
   actualAided: 'Actual aided',
-}
-
-export function hlToEquivalentThresholdSpl(
-  thresholdHlDb: number,
-  frequencyHz: SiiOctaveFrequency,
-): number {
-  return thresholdHlDb + SII_RETSPL_DB[frequencyHz]
 }
 
 export function enforceRangeZeroOne(value: number): number {

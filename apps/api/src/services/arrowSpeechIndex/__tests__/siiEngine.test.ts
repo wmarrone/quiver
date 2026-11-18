@@ -40,7 +40,7 @@ describe('siiEngine', () => {
     const result = computeMonauralSiiFromSpectra({
       speechSplDb: [34.75, 34.27, 25.01, 17.32, 9.33, 1.13],
       noiseSplDb: [-50, -50, -50, -50, -50, -50],
-      thresholdSplDb: [25.5, 13.5, 8.5, 9.0, 9.5, 9.5],
+      thresholdSplDb: [0, 0, 0, 0, 0, 0],
     })
 
     expect(result.sii).toBeGreaterThan(0.9)
@@ -50,7 +50,7 @@ describe('siiEngine', () => {
     const full = computeMonauralSiiFromSpectra({
       speechSplDb: [34.75, 34.27, 25.01, 17.32, 9.33, 1.13],
       noiseSplDb: [-50, -50, -50, -50, -50, -50],
-      thresholdSplDb: [25.5, 13.5, 8.5, 9.0, 9.5, 9.5],
+      thresholdSplDb: [0, 0, 0, 0, 0, 0],
     })
 
     const partialBands = full.bands.slice(0, 4)
@@ -64,9 +64,9 @@ describe('siiEngine', () => {
   })
 
   it('returns null strict SII when any band is interpolated', () => {
-    const inputs = SII_OCTAVE_FREQUENCIES.map((frequencyHz, index) => ({
+    const inputs = SII_OCTAVE_FREQUENCIES.map((frequencyHz) => ({
       frequencyHz,
-      thresholdSplDb: [25.5, 13.5, 8.5, 9.0, 9.5, 9.5][index]!,
+      thresholdSplDb: 0,
     }))
     const sources = Object.fromEntries(
       SII_OCTAVE_FREQUENCIES.map((freq, index) => [
@@ -82,7 +82,7 @@ describe('siiEngine', () => {
     const result = computeMonauralSiiFromSpectra({
       speechSplDb: [34.75, 34.27, 25.01, 17.32, 9.33, 1.13],
       noiseSplDb: [-50, -50, -50, -50, -50, -50],
-      thresholdSplDb: [25.5, 13.5, 8.5, 9.0, 9.5, 9.5],
+      thresholdSplDb: [0, 0, 0, 0, 0, 0],
     })
     const inputs = result.bands.map((b) => ({
       frequencyHz: b.frequencyHz,
@@ -98,7 +98,7 @@ describe('siiEngine', () => {
   it('returns high third-octave SII for normal hearing in quiet', () => {
     const speech = [...SII_THIRD_OCTAVE_BAND_TABLE.speechNormalSpl]
     const noise = speech.map(() => -50)
-    const threshold = SII_THIRD_OCTAVE_BAND_TABLE.retsplDb.map((retspl) => retspl)
+    const threshold = speech.map(() => 0)
     const result = computePrimaryMonauralSiiFromSpectra({
       speechSplDb: speech,
       noiseSplDb: noise,
@@ -112,11 +112,9 @@ describe('siiEngine', () => {
     expect(sum).toBeCloseTo(1, 6)
   })
 
-  it('QVR-75-AC26: converted HL plus invented server offset', () => {
-    // Invented fixture only: converted HL = 59, invented server offset = 77 -> band threshold = 136 dB SPL.
+  it('QVR-75-AC26: open gate uses converted HL as T with no RETSPL add', () => {
     const built = buildAllBandInputsFromSourcedThresholds({
       frequencies: [1000],
-      retsplByFreq: new Map([[1000, 77]]),
       thresholdByFreq: {
         1000: { valueDb: 59, source: 'measured' },
       },
@@ -125,7 +123,7 @@ describe('siiEngine', () => {
     expect(built.inputs).toEqual([
       {
         frequencyHz: 1000,
-        thresholdSplDb: 136,
+        thresholdSplDb: 59,
       },
     ])
   })

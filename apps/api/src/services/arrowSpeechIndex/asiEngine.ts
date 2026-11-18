@@ -20,12 +20,15 @@ import {
   ASI_CONDITION_LABELS,
   SII_OCTAVE_BAND_TABLE,
   SII_OCTAVE_FREQUENCIES,
-  hlToEquivalentThresholdSpl,
   type AsiConditionKey,
   type SiiOctaveFrequency,
 } from './asiConfig'
 import { applyArrowImportanceOverlay } from './asiArrowWeighting'
-import { retsplByFrequency, speechSplByFrequency, importanceByFrequency } from './asiBandConfig'
+import {
+  internalNoiseByFrequency,
+  speechSplByFrequency,
+  importanceByFrequency,
+} from './asiBandConfig'
 import { SII_THIRD_OCTAVE_BAND_TABLE, SII_THIRD_OCTAVE_FREQUENCIES } from './asiThirdOctaveConfig'
 import {
   buildAllBandInputsFromSourcedThresholds,
@@ -221,16 +224,17 @@ function pickBetterEarPlotBand(
 }
 
 /**
- * Computes per-band and flattened count-the-dots speech overlay coordinates in dB HL
- * on the server using the same per-band offset map the score used (`retsplByFreq`).
+ * Computes per-band and flattened count-the-dots speech overlay coordinates in dB HL.
+ * Each dot is (E ± the band half-range) − X. The dashed curve is D − X.
+ * X is the internal-noise spectrum, the same X the score adds the hearing level to.
  */
 export function buildConditionPlotCoordinatesFromBands(params: {
   leftBands: readonly ArrowSpeechIndexBandAudibility[]
   rightBands: readonly ArrowSpeechIndexBandAudibility[]
-  retsplByFreq: ReadonlyMap<number, number>
+  internalNoiseByFreq: ReadonlyMap<number, number>
   totalDots?: number
 }): ArrowSpeechIndexConditionPlotCoordinates {
-  const { leftBands, rightBands, retsplByFreq, totalDots = DEFAULT_PLOT_DOT_COUNT } = params
+  const { leftBands, rightBands, internalNoiseByFreq, totalDots = DEFAULT_PLOT_DOT_COUNT } = params
   const leftByFreq = new Map(leftBands.map((b) => [b.frequencyHz, b]))
   const rightByFreq = new Map(rightBands.map((b) => [b.frequencyHz, b]))
   const orderedFreqs = [...new Set([...leftByFreq.keys(), ...rightByFreq.keys()])].sort(
@@ -270,12 +274,12 @@ export function buildConditionPlotCoordinatesFromBands(params: {
 
   for (let i = 0; i < eligible.length; i++) {
     const band = eligible[i]!
-    const offsetDb = retsplByFreq.get(band.frequencyHz) ?? 0
+    const internalNoiseDb = internalNoiseByFreq.get(band.frequencyHz) ?? 0
     const disturbanceSpl =
       band.speechSplDb +
       SPEECH_BAND_HALF_RANGE_DB -
       2 * SPEECH_BAND_HALF_RANGE_DB * clamp01(band.audibility)
-    const thresholdLevelDbHl = roundTwoDecimals(disturbanceSpl - offsetDb)
+    const thresholdLevelDbHl = roundTwoDecimals(disturbanceSpl - internalNoiseDb)
     const thresholdPoint: ArrowSpeechIndexPlotThresholdPoint = {
       frequencyHz: band.frequencyHz,
       levelDbHl: thresholdLevelDbHl,
@@ -299,7 +303,7 @@ export function buildConditionPlotCoordinatesFromBands(params: {
       for (let d = 0; d < bandDotCount; d++) {
         const t = bandDotCount <= 1 ? 0.5 : d / (bandDotCount - 1)
         const levelSpl = lowSpl + t * (highSpl - lowSpl)
-        const levelDbHl = roundTwoDecimals(levelSpl - offsetDb)
+        const levelDbHl = roundTwoDecimals(levelSpl - internalNoiseDb)
         const jitter = ((d % 3) - 1) * 0.006
         const dot: ArrowSpeechIndexPlotDot = {
           frequencyHz: roundTwoDecimals(10 ** (logCenter + jitter)),
@@ -400,7 +404,7 @@ function buildStrictBandInputs(
 
     inputs.push({
       frequencyHz: freq,
-      thresholdSplDb: hlToEquivalentThresholdSpl(th.valueDb, freq) - gain,
+      thresholdSplDb: th.valueDb - gain,
     })
   }
 
@@ -433,7 +437,6 @@ function computeEarSii(
 
   const { inputs, thresholdSources, gainSources } = buildAllBandInputsFromSourcedThresholds({
     frequencies: SII_THIRD_OCTAVE_FREQUENCIES,
-    retsplByFreq: retsplByFrequency(SII_THIRD_OCTAVE_BAND_TABLE),
     thresholdByFreq: thresholdPrimary,
     insertionGainByFreq: mode === 'aided' ? gainPrimary : undefined,
   })
@@ -642,11 +645,10 @@ function buildConditionResult(
 
   const leftScore = toEarScore(leftResult, mode)
   const rightScore = toEarScore(rightResult, mode)
-  const retsplMap = retsplByFrequency(SII_THIRD_OCTAVE_BAND_TABLE)
   const plotCoordinates = buildConditionPlotCoordinatesFromBands({
     leftBands: leftScore.bands,
     rightBands: rightScore.bands,
-    retsplByFreq: retsplMap,
+    internalNoiseByFreq: internalNoiseByFrequency(SII_THIRD_OCTAVE_BAND_TABLE),
   })
   const conditionThresholdsHl = buildConditionThresholdsHl({
     audiogramPrimary: measurements.audiogramPrimary,

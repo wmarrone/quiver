@@ -1,7 +1,8 @@
 /**
  * ANSI S3.5-2007 Table 3 — one-third-octave band SII procedure constants.
- * Transcribed from the standard (Google/MATLAB reference implementations);
- * SME must verify speech, internal-noise, and RETSPL against licensed ANSI-SII-2007.pdf.
+ * Transcribed from the standard (Google/MATLAB reference implementations).
+ * Hearing loss enters as X' = X + T', with T' in dB HL. This table has no RETSPL.
+ * SME must verify speech, internal-noise, and importance against licensed ANSI-SII-2007.pdf.
  */
 
 import type { SiiBandTable } from './asiBandConfig'
@@ -32,11 +33,6 @@ const SII_THIRD_OCTAVE_INTERNAL_NOISE = [
   -23.6, -15.8, -7.1,
 ] as const
 
-/** RETSPL for audiometric HL → equivalent SPL threshold (dB), ISO 389 / Table 3. SME-verify. */
-const SII_THIRD_OCTAVE_RETSPL = [
-  31.5, 20.0, 13.5, 10.5, 8.5, 7.5, 6.5, 5.5, 5.5, 4.5, 4.0, 4.0, 3.5, 3.5, 3.5, 3.5, 3.5, 3.5,
-] as const
-
 /** Lower / upper band limits (Hz), Table 3. */
 const SII_THIRD_OCTAVE_LOWER = [
   141, 181, 221, 281, 351, 441, 551, 701, 881, 1101, 1401, 1801, 2201, 2801, 3501, 4401, 5601, 7101,
@@ -54,7 +50,6 @@ function assertThirdOctaveTableInvariant(): void {
     SII_THIRD_OCTAVE_IMPORTANCE,
     SII_THIRD_OCTAVE_SPEECH_NORMAL,
     SII_THIRD_OCTAVE_INTERNAL_NOISE,
-    SII_THIRD_OCTAVE_RETSPL,
     SII_THIRD_OCTAVE_LOWER,
     SII_THIRD_OCTAVE_UPPER,
   ]
@@ -77,7 +72,6 @@ export const SII_THIRD_OCTAVE_BAND_TABLE: SiiBandTable = {
   importance: SII_THIRD_OCTAVE_IMPORTANCE,
   speechNormalSpl: SII_THIRD_OCTAVE_SPEECH_NORMAL,
   internalNoiseSpl: SII_THIRD_OCTAVE_INTERNAL_NOISE,
-  retsplDb: SII_THIRD_OCTAVE_RETSPL,
   lowerLimitHz: SII_THIRD_OCTAVE_LOWER,
   upperLimitHz: SII_THIRD_OCTAVE_UPPER,
 }
