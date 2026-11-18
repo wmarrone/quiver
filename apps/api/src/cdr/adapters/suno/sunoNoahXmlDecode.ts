@@ -1,5 +1,7 @@
 import { XMLParser } from 'fast-xml-parser'
-import { NOAH_ES_CAPTURE_STRING_CAP_BYTES } from '../noahEs/noahEsLimits'
+import { isNoahParseRejection } from '@quiver/types'
+import { NOAH_ES_BASE64_CAP_CHARS, NOAH_ES_PARSE_CAP_BYTES } from '../noahEs/noahEsLimits'
+import { loggedParseRejection, type LoggedNoahParseRejection } from '../noahEs/noahParseRejection'
 import { decodePrivateBlobBase64, mergeNoahNormalized } from './sunoNoahBlobDecode'
 import { isRecord } from './guards'
 
@@ -12,7 +14,12 @@ export type NoahDecodeResult = {
   sourceUsed: NoahDecodeSource
   /** Present when multiple payload sources were merged. */
   sources?: NoahDecodeSourcePart[]
+  rejections: LoggedNoahParseRejection[]
 }
+
+export type NoahXmlParseResult =
+  | { status: 'parsed'; document: Record<string, unknown> }
+  | LoggedNoahParseRejection
 
 const xmlParser = new XMLParser({
   ignoreAttributes: false,
@@ -57,25 +64,45 @@ function asArray<T>(value: T | T[] | undefined | null): T[] {
   return Array.isArray(value) ? value : [value]
 }
 
-function decodeBase64Utf8(value: string): string {
-  return Buffer.from(value, 'base64').toString('utf8')
+export function decodeBase64Utf8(value: string): { xml: string } | LoggedNoahParseRejection {
+  if (value.length > NOAH_ES_BASE64_CAP_CHARS) {
+    return loggedParseRejection('base64_over_cap', value.length, value)
+  }
+  return { xml: Buffer.from(value, 'base64').toString('utf8') }
 }
 
-export function parseNoahXmlToJson(xml: string): Record<string, unknown> | null {
-  if (Buffer.byteLength(xml, 'utf8') > NOAH_ES_CAPTURE_STRING_CAP_BYTES) return null
-  if (/<!doctype/i.test(xml)) return null
+export function parseNoahXmlToJson(xml: string): NoahXmlParseResult {
+  const bytes = Buffer.byteLength(xml, 'utf8')
+  if (bytes > NOAH_ES_PARSE_CAP_BYTES) {
+    return loggedParseRejection('over_parse_cap', bytes, xml)
+  }
+  if (/<!doctype/i.test(xml)) return loggedParseRejection('doctype', bytes, xml)
   try {
     const parsed = xmlParser.parse(xml)
-    if (isRecord(parsed)) return parsed
-    return null
+    if (isRecord(parsed)) return { status: 'parsed', document: parsed }
+    return loggedParseRejection('malformed', bytes, xml)
   } catch {
-    return null
+    return loggedParseRejection('malformed', bytes, xml)
   }
+}
+
+function isLoggedRejection(value: unknown): value is LoggedNoahParseRejection {
+  return (
+    isNoahParseRejection(value) &&
+    'payloadSha256' in value &&
+    typeof value.payloadSha256 === 'string'
+  )
+}
+
+export function isParsedNoahXml(
+  result: NoahXmlParseResult,
+): result is { status: 'parsed'; document: Record<string, unknown> } {
+  return result.status === 'parsed'
 }
 
 export function extractInnerDataFromPrivateBlob(
   parsed: Record<string, unknown>,
-): Record<string, unknown> | null {
+): Record<string, unknown> | LoggedNoahParseRejection {
   const wrapper =
     parsed.ArrayOfAction ?? parsed.arrayOfAction ?? (isRecord(parsed.Action) ? parsed : null)
   if (!isRecord(wrapper)) return parsed
@@ -85,9 +112,11 @@ export function extractInnerDataFromPrivateBlob(
     if (!isRecord(action)) continue
     const data = action.Data ?? action.data
     if (typeof data === 'string' && data.length > 0) {
-      const innerXml = decodeBase64Utf8(data)
-      const inner = parseNoahXmlToJson(innerXml)
-      if (inner != null) return inner
+      const decoded = decodeBase64Utf8(data)
+      if (isNoahParseRejection(decoded)) return decoded
+      const inner = parseNoahXmlToJson(decoded.xml)
+      if (isParsedNoahXml(inner)) return inner.document
+      return inner
     }
     if (isRecord(data)) return data
   }
@@ -107,7 +136,7 @@ function formatMergedSource(sources: NoahDecodeSourcePart[]): NoahDecodeSource {
 
 export function decodeLegacyB64FromDetailData(
   detailData: Record<string, unknown> | null,
-): Record<string, unknown> | null {
+): Record<string, unknown> | LoggedNoahParseRejection | null {
   if (detailData == null) return null
   const legacyB64 = isRecord(detailData.data)
     ? (detailData.data as Record<string, unknown>).legacyData
@@ -117,26 +146,30 @@ export function decodeLegacyB64FromDetailData(
       ? legacyB64.base64EncodedData
       : null
   if (legacyEncoded == null || legacyEncoded.length === 0) return null
-  try {
-    const xml = decodeBase64Utf8(legacyEncoded)
-    const parsed = parseNoahXmlToJson(xml)
-    return parsed != null && hasNormalizedContent(parsed) ? parsed : null
-  } catch {
-    return null
-  }
+  const decoded = decodeBase64Utf8(legacyEncoded)
+  if (isNoahParseRejection(decoded)) return decoded
+  const parsed = parseNoahXmlToJson(decoded.xml)
+  if (!isParsedNoahXml(parsed)) return parsed
+  return hasNormalizedContent(parsed.document) ? parsed.document : null
 }
 
-export function decodePrivateBlobString(privateBlob: string): Record<string, unknown> | null {
-  if (privateBlob.length === 0) return null
-  try {
-    const payload = decodePrivateBlobBase64(privateBlob)
-    if (payload == null || payload.length === 0) return null
-    const parsed = parseNoahXmlToJson(payload)
-    if (parsed == null) return null
-    const inner = extractInnerDataFromPrivateBlob(parsed)
-    return inner != null && hasNormalizedContent(inner) ? inner : null
-  } catch {
-    return null
+export function decodePrivateBlobString(privateBlob: string): {
+  document: Record<string, unknown> | null
+  rejections: LoggedNoahParseRejection[]
+} {
+  if (privateBlob.length === 0) return { document: null, rejections: [] }
+  const payload = decodePrivateBlobBase64(privateBlob)
+  if (payload.status === 'parse_rejected') return { document: null, rejections: [payload] }
+  if (payload.status !== 'decoded' || payload.xml.length === 0) {
+    return { document: null, rejections: [] }
+  }
+  const parsed = parseNoahXmlToJson(payload.xml)
+  if (!isParsedNoahXml(parsed)) return { document: null, rejections: [parsed] }
+  const inner = extractInnerDataFromPrivateBlob(parsed.document)
+  if (isLoggedRejection(inner)) return { document: null, rejections: [inner] }
+  return {
+    document: hasNormalizedContent(inner) ? inner : null,
+    rejections: [],
   }
 }
 
@@ -149,8 +182,9 @@ export function decodeSunoNoahAction(
 
   const checkTimeout = (): boolean => Date.now() - started > timeoutMs
 
+  const rejections: LoggedNoahParseRejection[] = []
   if (!isRecord(action)) {
-    return { normalized: null, sourceUsed: 'metadata_only' }
+    return { normalized: null, sourceUsed: 'metadata_only', rejections }
   }
 
   const parts: Array<{ source: NoahDecodeSourcePart; data: Record<string, unknown> }> = []
@@ -161,12 +195,13 @@ export function decodeSunoNoahAction(
   }
 
   if (checkTimeout()) {
-    return { normalized: null, sourceUsed: 'metadata_only' }
+    return { normalized: null, sourceUsed: 'metadata_only', rejections }
   }
 
   const detailData = isRecord(action.detail_data) ? action.detail_data : null
   const legacyParsed = decodeLegacyB64FromDetailData(detailData)
-  if (legacyParsed != null) {
+  if (isLoggedRejection(legacyParsed)) rejections.push(legacyParsed)
+  else if (legacyParsed != null) {
     parts.push({ source: 'legacy_b64', data: legacyParsed })
   }
 
@@ -178,9 +213,10 @@ export function decodeSunoNoahAction(
         normalized: partial,
         sourceUsed: formatMergedSource(sources),
         sources,
+        rejections,
       }
     }
-    return { normalized: null, sourceUsed: 'metadata_only' }
+    return { normalized: null, sourceUsed: 'metadata_only', rejections }
   }
 
   const privateBlob =
@@ -192,8 +228,9 @@ export function decodeSunoNoahAction(
 
   if (privateBlob != null && privateBlob.length > 0) {
     const privateParsed = decodePrivateBlobString(privateBlob)
-    if (privateParsed != null) {
-      parts.push({ source: 'private_blob', data: privateParsed })
+    rejections.push(...privateParsed.rejections)
+    if (privateParsed.document != null) {
+      parts.push({ source: 'private_blob', data: privateParsed.document })
     }
   }
 
@@ -204,10 +241,11 @@ export function decodeSunoNoahAction(
       normalized: merged,
       sourceUsed: formatMergedSource(sources),
       sources,
+      rejections,
     }
   }
 
-  return { normalized: null, sourceUsed: 'metadata_only' }
+  return { normalized: null, sourceUsed: 'metadata_only', rejections }
 }
 
 /** Decode `detail_data.privateBlob` only (ignores decoded_detail_data). */
@@ -221,7 +259,7 @@ export function decodePrivateBlobFromAction(action: unknown): Record<string, unk
         ? action.privateBlob
         : null
   if (privateBlob == null || privateBlob.length === 0) return null
-  return decodePrivateBlobString(privateBlob)
+  return decodePrivateBlobString(privateBlob).document
 }
 
 export function extractSunoNoahActionId(action: unknown): string | null {

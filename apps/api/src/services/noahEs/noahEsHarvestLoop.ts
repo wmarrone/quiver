@@ -1,4 +1,8 @@
-import type { NoahEsHarvestStopReason } from '@quiver/types'
+import {
+  emptyParseRejectedCounts,
+  type NoahEsHarvestStopReason,
+  type NoahParseRejectionReason,
+} from '@quiver/types'
 import { NoahEsClientCredentialsRejected, NoahEsUpstreamError } from './NoahEsApiClient'
 import { readNoahEsDataTypeCode, readNoahEsGuid } from './noahEsHarvestHttp'
 import { readNoahEsPatientGuid } from './noahEsPatientRead'
@@ -23,6 +27,7 @@ export type NoahEsHarvestCounts = {
   actionsForbidden: number
   actionsFailed: number
   fieldsOmitted: Record<string, number>
+  parseRejected: Record<NoahParseRejectionReason, number>
   demographicFieldsSkipped: number
   actionIdMissing: boolean
   sessionIdMissing: boolean
@@ -51,6 +56,7 @@ export function emptyNoahEsHarvestCounts(): NoahEsHarvestCounts {
     actionsForbidden: 0,
     actionsFailed: 0,
     fieldsOmitted: {},
+    parseRejected: emptyParseRejectedCounts(),
     demographicFieldsSkipped: 0,
     actionIdMissing: false,
     sessionIdMissing: false,

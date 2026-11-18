@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { AudgDataV1 } from '@quiver/types'
-import { NOAH_ES_CAPTURE_STRING_CAP_BYTES } from '../../noahEs/noahEsLimits'
+import { NOAH_ES_PARSE_CAP_BYTES } from '../../noahEs/noahEsLimits'
 import {
   earFromHimsaSide,
   earSideFromAudMeasurementConditions,
@@ -31,6 +31,7 @@ import {
   extractSunoNoahActionDate,
   extractSunoNoahActionId,
   extractSunoNoahDataType,
+  isParsedNoahXml,
   parseNoahXmlToJson,
 } from '../sunoNoahXmlDecode'
 
@@ -437,10 +438,19 @@ describe('private audiogram edges', () => {
 
 describe('NOAH XML decode edges', () => {
   it('rejects oversized, doctype, and unusable XML', () => {
-    expect(parseNoahXmlToJson('<!DOCTYPE foo><a/>')).toBeNull()
-    expect(parseNoahXmlToJson('x'.repeat(NOAH_ES_CAPTURE_STRING_CAP_BYTES + 1))).toBeNull()
-    expect(parseNoahXmlToJson('<not-xml')).toBeNull()
-    expect(parseNoahXmlToJson('<?xml version="1.0"?><root>text</root>')).not.toBeNull()
+    expect(parseNoahXmlToJson('<!DOCTYPE foo><a/>')).toMatchObject({
+      status: 'parse_rejected',
+      reason: 'doctype',
+    })
+    expect(parseNoahXmlToJson('x'.repeat(NOAH_ES_PARSE_CAP_BYTES + 1))).toMatchObject({
+      status: 'parse_rejected',
+      reason: 'over_parse_cap',
+    })
+    expect(parseNoahXmlToJson('<not-xml')).toMatchObject({
+      status: 'parse_rejected',
+      reason: 'malformed',
+    })
+    expect(isParsedNoahXml(parseNoahXmlToJson('<?xml version="1.0"?><root>text</root>'))).toBe(true)
     const withArrays = parseNoahXmlToJson(
       `<?xml version="1.0"?><root><WeberPoint><StimulusFrequency>500</StimulusFrequency></WeberPoint><AdditionalMasking><MaskingLevel>40</MaskingLevel></AdditionalMasking><Note>plain</Note></root>`,
     )
@@ -479,8 +489,8 @@ describe('NOAH XML decode edges', () => {
     expect(
       decodeLegacyB64FromDetailData({ data: { legacyData: { base64EncodedData: '%%%' } } }),
     ).toBeNull()
-    expect(decodePrivateBlobString('')).toBeNull()
-    expect(decodePrivateBlobString('%%%')).toBeNull()
+    expect(decodePrivateBlobString('').document).toBeNull()
+    expect(decodePrivateBlobString('%%%').document).toBeNull()
 
     expect(decodeSunoNoahAction(null).sourceUsed).toBe('metadata_only')
     expect(decodeSunoNoahAction({}, { timeoutMs: -1 }).sourceUsed).toBe('metadata_only')

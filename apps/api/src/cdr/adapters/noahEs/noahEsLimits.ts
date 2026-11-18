@@ -1,2 +1,17 @@
-/** Strings longer than this are omitted before a NOAH ES capture is hashed or parsed. */
-export const NOAH_ES_CAPTURE_STRING_CAP_BYTES = 256 * 1024
+/** Decoded UTF-8 XML, checked before every XML parse. */
+export const NOAH_ES_PARSE_CAP_BYTES = 4_194_304
+
+/** Base64 character length, checked before every decode. Equals ceil(PARSE_CAP / 3) * 4. */
+export const NOAH_ES_BASE64_CAP_CHARS = 5_592_408
+
+/** Inflated output byte cap. */
+export const NOAH_ES_INFLATE_OUTPUT_CAP_BYTES = 4_194_304
+
+/** Abort when written output exceeds this multiple of the compressed length. */
+export const NOAH_ES_INFLATE_RATIO_CAP = 200
+
+/** One JSON string at capture, in UTF-8 bytes. */
+export const NOAH_ES_CAPTURE_STRING_CAP_BYTES = 6_291_456
+
+/** Whole stored raw capture, in UTF-8 bytes of the JSON text that would be bound. */
+export const NOAH_ES_CAPTURE_TOTAL_CAP_BYTES = 16_777_216

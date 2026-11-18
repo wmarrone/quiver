@@ -45,7 +45,7 @@ A path may set `shape: numeric_object` when its action is `keep` and it has no g
 
 `platform_setting.value_json` stays parent `keep`. Scalar catalog keys have no nested keys. `bullseye.defaultChart` is a closed object, and its `rings` and `breakpoints` paths are entries. An unknown key under that object aborts in Increment-002.
 
-NOAH identifiers that re-attach a person are `scrub_fake` and `external_person_key`. That includes `cdr_patient.noah_patient_guid`, measure and locator session ids, the action id, event `resource_id`, event `href` (it embeds the patient, session, and action ids), and `noah_es_write_echo.patient_resource_id`. HIMSA tenant ids and API or portal URLs stay `env_bound_config`. Grant and event-notification ciphertext is `secrets_null`. `cdr_source_capture.omitted_paths_json` is parent `keep`. Every segment must be a plain key name or an array index. Increment-002 nulls a segment that looks like a GUID, an email, or a run of digits.
+NOAH identifiers that re-attach a person are `scrub_fake` and `external_person_key`. That includes `cdr_patient.noah_patient_guid`, measure and locator session ids, the action id, event `resource_id`, event `href` (it embeds the patient, session, and action ids), and `noah_es_write_echo.patient_resource_id`. HIMSA tenant ids and API or portal URLs stay `env_bound_config`. Grant and event-notification ciphertext is `secrets_null`. `cdr_source_capture.omitted_paths_json` is parent `keep`. `cdr_source_capture.parse_rejections_json` is `keep` and holds a reason code and a byte size. Every segment must be a plain key name or an array index. Increment-002 nulls a segment that looks like a GUID, an email, or a run of digits.
 
 ## Coverage fails closed
 

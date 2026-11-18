@@ -226,4 +226,54 @@ describe('Noah patient detail', () => {
       '/clinical-review/pat-1',
     )
   })
+
+  it('shows a parse rejection beside the omitted-field sentence', () => {
+    detailState.isLoading = false
+    detailState.isError = false
+    detailState.data = {
+      patient: {
+        slug: 'pat-1',
+        givenName: 'Ada',
+        familyName: 'Lovelace',
+        displayFullName: 'Ada Lovelace',
+        dateOfBirth: null,
+        email: null,
+        phone: null,
+        addressLine1: null,
+        addressLine2: null,
+        city: null,
+        state: null,
+        country: null,
+        postalCode: null,
+        deactivatedAt: null,
+      },
+      sessions: [
+        {
+          sessionId: null,
+          actions: [
+            {
+              captureSlug: 'cap-1',
+              dataType: 1,
+              label: 'Audiogram',
+              actionDate: null,
+              sessionId: null,
+              presentation: 'stub',
+              stubReason: 'unparsed',
+              omittedField: true,
+              parseRejections: [
+                { status: 'parse_rejected', reason: 'base64_over_cap', byteSize: 12 },
+              ],
+            },
+          ],
+        },
+      ],
+    }
+    render(
+      <MemoryRouter>
+        <NoahPatientDetail patientSlug="pat-1" />
+      </MemoryRouter>,
+    )
+    expect(screen.getByText('A stored field was too large to keep.')).toBeInTheDocument()
+    expect(screen.getByText('Parse rejected: base64_over_cap (12 bytes).')).toBeInTheDocument()
+  })
 })

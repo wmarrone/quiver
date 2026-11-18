@@ -399,6 +399,16 @@ describe('NOAH ES web', () => {
             measuresFailed: 0,
             actionsCaptureOnly: 1,
             actionsSkippedDenied: 0,
+            parseRejected: {
+              over_parse_cap: 0,
+              base64_over_cap: 1,
+              inflate_output_cap: 0,
+              inflate_ratio: 0,
+              doctype: 0,
+              malformed: 0,
+              over_capture_string_cap: 0,
+              over_capture_total_cap: 0,
+            },
             actionIdMissing: true,
             stopReason: null,
           },
@@ -419,6 +429,7 @@ describe('NOAH ES web', () => {
     )
     expect(screen.getByRole('button', { name: 'Harvest running' })).toBeDisabled()
     expect(screen.getByText(/Patients 4/)).toBeInTheDocument()
+    expect(screen.getByText('Parse rejected: base64_over_cap 1.')).toBeInTheDocument()
     expect(screen.getByText(/later action reads were skipped/)).toBeInTheDocument()
     expect(screen.getByText(/already running/)).toBeInTheDocument()
   })

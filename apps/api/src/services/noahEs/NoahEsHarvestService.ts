@@ -1,4 +1,9 @@
-import { CDR_IMPORT_MECHANISM_BY_KEY, requireNoahEsEhrSystem } from '@quiver/types'
+import {
+  CDR_IMPORT_MECHANISM_BY_KEY,
+  NOAH_PARSE_REJECTION_REASONS,
+  emptyParseRejectedCounts,
+  requireNoahEsEhrSystem,
+} from '@quiver/types'
 import type { DataSource, EntityManager } from 'typeorm'
 import { CDR_AUDIT_ACTIONS } from '../../audit/cdrAuditActions'
 import { NoahKbExportPatientResolver } from '../../cdr/adapters/suno/noahKbExportPatientResolve'
@@ -22,7 +27,11 @@ import {
   LostOrgIngestLeaseError,
   type AttendedIngestLease,
 } from '../cdr/orgIngestLease'
-import { capNoahEsPayload, hashNoahEsCapture } from './noahEsCapturePayload'
+import {
+  logParseRejections,
+  storedParseRejection,
+} from '../../cdr/adapters/noahEs/noahParseRejection'
+import { capNoahEsPayload, hashNoahEsCapture, hashRefusedCapture } from './noahEsCapturePayload'
 import {
   demographicColumnsToWrite,
   readNoahEsChartDemographics,
@@ -389,7 +398,11 @@ export class NoahEsHarvestService {
     if (retired != null) return { kind: 'guid_reuse' }
     const capped = capNoahEsPayload(input.chart)
     noteOmitted(input.counts, capped.omittedPaths)
-    const hashed = hashNoahEsCapture(capped.value)
+    noteRejections(input.counts, capped.rejections)
+    const hashed =
+      capped.refusedJson != null
+        ? hashRefusedCapture(capped.refusedJson)
+        : hashNoahEsCapture(capped.value)
     const demographics = readNoahEsChartDemographics(capped.value)
     input.counts.demographicFieldsSkipped += demographics.skippedFields.length
     try {
@@ -401,11 +414,13 @@ export class NoahEsHarvestService {
           ehrRecordId: guid,
           payloadHash: hashed.hex,
           hashVersion: hashed.hashVersion,
-          rawPayload: capped.value,
+          rawPayload: capped.refusedJson != null ? null : capped.value,
           omittedPaths: capped.omittedPaths,
+          parseRejections: capped.rejections.map(storedParseRejection),
           runId: input.run.id,
           restoreCurrentPayload: true,
         })
+        logParseRejections(input.org.id, captureId, capped.rejections)
         const resolved = input.resolver.resolveForEs(
           {
             noahPatientGuid: guid,
@@ -606,6 +621,15 @@ function noteOmitted(counts: NoahEsHarvestCounts, paths: readonly string[]): voi
   }
 }
 
+function noteRejections(
+  counts: NoahEsHarvestCounts,
+  rejections: readonly { reason: keyof NoahEsHarvestCounts['parseRejected'] }[],
+): void {
+  for (const rejection of rejections) {
+    counts.parseRejected[rejection.reason] += 1
+  }
+}
+
 export function harvestErrorsSummary(counts: NoahEsHarvestCounts): Record<string, unknown> {
   return {
     records_seen_by_kind: {
@@ -636,6 +660,7 @@ export function harvestErrorsSummary(counts: NoahEsHarvestCounts): Record<string
       actionsForbidden: counts.actionsForbidden,
       actionsFailed: counts.actionsFailed,
       fieldsOmitted: counts.fieldsOmitted,
+      parseRejected: counts.parseRejected,
       demographicFieldsSkipped: counts.demographicFieldsSkipped,
       actionIdMissing: counts.actionIdMissing,
       sessionIdMissing: counts.sessionIdMissing,
@@ -668,6 +693,7 @@ export function harvestRunSummary(run: CdrIngestionRun): NoahEsHarvestRunSummary
     measuresFailed: numberField(record, 'measuresFailed'),
     actionsCaptureOnly: numberField(record, 'actionsCaptureOnly'),
     actionsSkippedDenied: numberField(record, 'actionsSkippedDenied'),
+    parseRejected: parseRejectedField(record.parseRejected),
     actionIdMissing: record.actionIdMissing === true,
     stopReason: stopReasonField(record.stopReason),
   }
@@ -683,6 +709,17 @@ function stopReasonField(value: unknown): NoahEsHarvestRunSummary['stopReason'] 
     return value
   }
   return null
+}
+
+function parseRejectedField(value: unknown): NoahEsHarvestRunSummary['parseRejected'] {
+  const counts = emptyParseRejectedCounts()
+  if (value == null || typeof value !== 'object') return counts
+  const record = value as Record<string, unknown>
+  for (const reason of NOAH_PARSE_REJECTION_REASONS) {
+    const count = record[reason]
+    if (typeof count === 'number' && Number.isFinite(count)) counts[reason] = count
+  }
+  return counts
 }
 
 function numberField(record: Record<string, unknown>, key: string): number {

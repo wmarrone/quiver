@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import type { NoahParseRejectionReason } from './noahParseRejection.js'
 
 /** Operator-facing connection status. Written only by `applyNoahEsTransition`. */
 export const NOAH_ES_OPERATOR_STATUSES = [
@@ -304,6 +305,8 @@ export type NoahEsHarvestRunSummary = {
   measuresFailed: number
   actionsCaptureOnly: number
   actionsSkippedDenied: number
+  /** Rejection counts by reason. Zero means none of that reason. */
+  parseRejected: Record<NoahParseRejectionReason, number>
   /** A session or action list item had no id, so later action reads were skipped. */
   actionIdMissing: boolean
   stopReason: NoahEsHarvestStopReason | null

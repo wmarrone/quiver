@@ -1,10 +1,21 @@
 import Bzip2 from 'compressjs/lib/Bzip2'
-import { describe, expect, it } from 'vitest'
-import { NOAH_ES_CAPTURE_STRING_CAP_BYTES } from '../../noahEs/noahEsLimits'
+import { describe, expect, it, vi } from 'vitest'
+import {
+  NOAH_ES_BASE64_CAP_CHARS,
+  NOAH_ES_INFLATE_OUTPUT_CAP_BYTES,
+  NOAH_ES_INFLATE_RATIO_CAP,
+  NOAH_ES_PARSE_CAP_BYTES,
+} from '../../noahEs/noahEsLimits'
+import { buildNoahEsActionDisplay } from '../../noahEs/noahEsActionDisplay'
+import { projectNoahEsStoredAction } from '../../noahEs/noahEsActionProject'
+import { parseQuickSinExamField } from '../sunoQuickSinExam'
+import { decodeBase64Utf8 } from '../sunoNoahXmlDecode'
 import {
   decompressXceedWrappedBlob,
+  decodePrivateBlobBase64,
   mergeNoahNormalized,
   mergeNoahRecord,
+  type Bzip2Inflate,
 } from '../sunoNoahBlobDecode'
 
 function wrapCompressed(compressed: number[]): string {
@@ -50,20 +61,115 @@ describe('decompressXceedWrappedBlob', () => {
     const base64 = wrapped.toString('base64')
 
     const out = decompressXceedWrappedBlob(base64)
-    expect(out).toContain('HearingInstrumentFitting')
-    expect(out).toContain('Test HA')
+    expect(out.status).toBe('decoded')
+    if (out.status !== 'decoded') return
+    expect(out.xml).toContain('HearingInstrumentFitting')
+    expect(out.xml).toContain('Test HA')
   })
 
-  it('returns null when the compressed input or the inflated output exceeds the capture cap', () => {
-    const oversized = Buffer.concat([
-      Buffer.from("<compression compression_version='300' compression_software='XCEED'/>", 'utf8'),
-      Buffer.alloc(NOAH_ES_CAPTURE_STRING_CAP_BYTES + 1, 1),
-    ])
-    expect(decompressXceedWrappedBlob(oversized.toString('base64'))).toBeNull()
-
-    const huge = 'a'.repeat(NOAH_ES_CAPTURE_STRING_CAP_BYTES + 1)
+  it('rejects an inflated output over the output cap', () => {
+    const huge = 'a'.repeat(NOAH_ES_INFLATE_OUTPUT_CAP_BYTES + 1)
     const compressed = Bzip2.compressFile(Array.from(Buffer.from(huge, 'utf8')))
-    expect(compressed.length).toBeLessThan(NOAH_ES_CAPTURE_STRING_CAP_BYTES)
-    expect(decompressXceedWrappedBlob(wrapCompressed(compressed))).toBeNull()
+    const result = decompressXceedWrappedBlob(wrapCompressed(compressed))
+    expect(result.status).toBe('parse_rejected')
+    if (result.status === 'parse_rejected') {
+      expect(['inflate_output_cap', 'inflate_ratio', 'base64_over_cap']).toContain(result.reason)
+    }
+  })
+
+  it('decodes base64 at the character cap and rejects one more character before decoding', () => {
+    const body = Buffer.alloc(NOAH_ES_PARSE_CAP_BYTES, 0x61)
+    body.write('<a/>')
+    const atCap = body.toString('base64')
+    expect(atCap.length).toBe(NOAH_ES_BASE64_CAP_CHARS)
+    const over = `${atCap}A`
+    const paths = [
+      (value: string) => decompressXceedWrappedBlob(value),
+      (value: string) => decodePrivateBlobBase64(value),
+      (value: string) => decodeBase64Utf8(value),
+      (value: string) =>
+        projectNoahEsStoredAction({
+          actionId: 'action-1',
+          dataTypeCode: 1,
+          data: { legacyData: { base64EncodedData: value } },
+        }),
+      (value: string) =>
+        buildNoahEsActionDisplay({
+          captureSlug: 'cap',
+          rawPayload: { data: { legacyData: { base64EncodedData: value } } },
+          sessionId: null,
+          dataType: 1,
+          omittedField: false,
+        }),
+      (value: string) => parseQuickSinExamField(value),
+    ]
+    const spy = vi.spyOn(Buffer, 'from')
+    try {
+      for (const call of paths) {
+        spy.mockClear()
+        call(atCap)
+        const decoded = (spy.mock.calls as unknown[][]).filter((args) => args[1] === 'base64')
+        expect(decoded.length).toBeGreaterThan(0)
+      }
+      for (const call of paths) {
+        spy.mockClear()
+        call(over)
+        const decoded = (spy.mock.calls as unknown[][]).filter((args) => args[1] === 'base64')
+        expect(decoded).toEqual([])
+      }
+    } finally {
+      spy.mockRestore()
+    }
+    expect(decodeBase64Utf8(over)).toMatchObject({
+      status: 'parse_rejected',
+      reason: 'base64_over_cap',
+      byteSize: NOAH_ES_BASE64_CAP_CHARS + 1,
+    })
+    expect(decodePrivateBlobBase64(over)).toMatchObject({ reason: 'base64_over_cap' })
+  })
+
+  it('passes an inflate at ratio 200 and at 4 MiB, and aborts one byte past each', () => {
+    const header = Buffer.from(
+      "<compression compression_version='300' compression_software='XCEED'/>",
+      'utf8',
+    )
+    const wrap = (compressedLength: number) =>
+      Buffer.concat([header, Buffer.alloc(compressedLength, 1)]).toString('base64')
+    const inflateCount =
+      (count: number): Bzip2Inflate =>
+      (_compressed, writeByte) => {
+        for (let i = 0; i < count; i += 1) writeByte(97)
+      }
+    const ratioLength = 10
+    const ratioLimit = NOAH_ES_INFLATE_RATIO_CAP * ratioLength
+    const atRatio = decompressXceedWrappedBlob(wrap(ratioLength), inflateCount(ratioLimit))
+    expect(atRatio.status).toBe('decoded')
+    const overRatio = decompressXceedWrappedBlob(wrap(ratioLength), inflateCount(ratioLimit + 1))
+    expect(overRatio).toMatchObject({ status: 'parse_rejected', reason: 'inflate_ratio' })
+    const outputLength = 30_000
+    expect(NOAH_ES_INFLATE_RATIO_CAP * outputLength).toBeGreaterThan(
+      NOAH_ES_INFLATE_OUTPUT_CAP_BYTES,
+    )
+    const atOutput = decompressXceedWrappedBlob(
+      wrap(outputLength),
+      inflateCount(NOAH_ES_INFLATE_OUTPUT_CAP_BYTES),
+    )
+    expect(atOutput.status).toBe('decoded')
+    const overOutput = decompressXceedWrappedBlob(
+      wrap(outputLength),
+      inflateCount(NOAH_ES_INFLATE_OUTPUT_CAP_BYTES + 1),
+    )
+    expect(overOutput).toMatchObject({ status: 'parse_rejected', reason: 'inflate_output_cap' })
+  })
+
+  it('aborts a small bzip2 bomb on the ratio guard before the output cap', () => {
+    const payload = 'a'.repeat(50_000)
+    const compressed = Bzip2.compressFile(Array.from(Buffer.from(payload, 'utf8')))
+    expect(payload.length / compressed.length).toBeGreaterThan(NOAH_ES_INFLATE_RATIO_CAP)
+    const result = decompressXceedWrappedBlob(wrapCompressed(compressed))
+    expect(result).toMatchObject({ status: 'parse_rejected', reason: 'inflate_ratio' })
+    if (result.status === 'parse_rejected') {
+      expect(result.byteSize).toBeLessThan(NOAH_ES_INFLATE_OUTPUT_CAP_BYTES)
+    }
   })
 })

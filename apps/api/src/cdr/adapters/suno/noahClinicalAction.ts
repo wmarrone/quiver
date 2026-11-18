@@ -4,6 +4,7 @@ import {
   extractNoahCanonicalActionId,
   extractSunoNoahActionDate,
   extractSunoNoahDataType,
+  isParsedNoahXml,
   parseNoahXmlToJson,
 } from './sunoNoahXmlDecode'
 import {
@@ -17,6 +18,11 @@ import {
 } from './noahKbExportHashRecipe'
 import { parseNoahKbExportActionDate } from './noahKbExportParser'
 import { isRecord } from './guards'
+
+function parsedPublicXml(xml: string): Record<string, unknown> | null {
+  const parsed = parseNoahXmlToJson(xml)
+  return isParsedNoahXml(parsed) ? parsed.document : null
+}
 import type { NoahKbExportActionBlock } from './noahKbExportParser'
 
 export type NoahClinicalActionSource = 'suno_api' | 'noah_kb_export' | 'noah_es_api'
@@ -114,7 +120,7 @@ export function adaptNoahKbExportAction(
   const normalized =
     action.publicDataParsed ??
     (action.publicDataXml != null && action.publicDataXml.trim().length > 0
-      ? parseNoahXmlToJson(action.publicDataXml)
+      ? parsedPublicXml(action.publicDataXml)
       : null)
 
   const xmlRoot = detectXmlRootKey(normalized)

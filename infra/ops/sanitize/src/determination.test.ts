@@ -27,11 +27,11 @@ const manifestKeys = [
 describe('determination', () => {
   it('binds map_version 12 to the file hash and rejects a one-digit mismatch (QVR-20-AC1)', () => {
     const loaded = loadMap(mapPath)
-    expect(loaded.map.map_version).toBe(12)
-    expect(() => assertDetermined(loaded.mapSha256, 12, determinationPath, 'local')).not.toThrow()
-    expect(() =>
-      assertDetermined(loaded.mapSha256, 12, determinationPath, 'prod-clone'),
-    ).not.toThrow()
+    expect(loaded.map.map_version).toBe(13)
+    expect(() => assertDetermined(loaded.mapSha256, 13, determinationPath, 'local')).not.toThrow()
+    expect(() => assertDetermined(loaded.mapSha256, 13, determinationPath, 'prod-clone')).toThrow(
+      /not signed/,
+    )
     const determinations = loadDetermination(determinationPath).determinations
     for (const version of [5, 6, 7, 8, 9, 10, 11, 12]) {
       const signed = determinations.find((row) => row.map_version === version)
@@ -53,7 +53,12 @@ describe('determination', () => {
     expect(signedTen?.role).toBe('privacy officer')
     const signedTwelve = determinations.find((row) => row.map_version === 12)
     expect(signedTwelve?.role).toBe('privacy officer')
-    expect(signedTwelve?.map_sha256).toBe(loaded.mapSha256)
+    expect(signedTwelve?.map_sha256).toBe(
+      'f4e0e92aaf2186c6a8a4a2ab4e373bda0a2ec228886071e5480127d399732ea1',
+    )
+    const draftThirteen = determinations.find((row) => row.map_version === 13)
+    expect(draftThirteen?.determiner).toBe('draft')
+    expect(draftThirteen?.map_sha256).toBe(loaded.mapSha256)
     expect(signedTen?.map_sha256).toBe(
       '0aab066725d6d03068e2c0708909d90564ee0218224ba8b7277b13c1d3e84379',
     )

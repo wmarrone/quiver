@@ -13,6 +13,7 @@ import { NoahEsApiClient, NoahEsUpstreamError, type NoahEsApiClientPort } from '
 import { NoahEsHarvestService } from '../NoahEsHarvestService'
 import { createNoahEsWebhookRouter } from '../../../routes/noahEsWebhook'
 import { NoahEsWebhookService } from '../NoahEsWebhookService'
+import { NOAH_ES_CAPTURE_STRING_CAP_BYTES } from '../../../cdr/adapters/noahEs/noahEsLimits'
 import { capNoahEsPayload } from '../noahEsCapturePayload'
 import {
   deleteExpiredNoahEsEchoes,
@@ -605,7 +606,7 @@ describe('subscription registration', () => {
 
 describe('capture retention and patient matching', () => {
   it('records a dropped string path and records nothing when nothing was dropped', () => {
-    const huge = 'x'.repeat(256 * 1024 + 1)
+    const huge = 'x'.repeat(NOAH_ES_CAPTURE_STRING_CAP_BYTES + 1)
     const dropped = capNoahEsPayload({ note: huge, keep: 'ok' })
     expect(dropped.omittedPaths).toEqual(['note'])
     expect(dropped.value).toMatchObject({ note: null, keep: 'ok' })

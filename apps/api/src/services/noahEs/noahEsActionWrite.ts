@@ -13,7 +13,11 @@ import { pickKbMeasureToMove } from '../cdr/noahEsKbMeasureMove'
 import { measureLookupEhrSystem, upsertMeasureRow } from '../cdr/noahClinicalUpsert'
 import { readNoahEsActionDataType, upsertNoahEsActionLocator } from './noahEsActionLocator'
 import { placeLocatorForTombstonedAction } from './noahEsLifecycleWriter'
-import { capNoahEsPayload, hashNoahEsCapture } from './noahEsCapturePayload'
+import {
+  logParseRejections,
+  storedParseRejection,
+} from '../../cdr/adapters/noahEs/noahParseRejection'
+import { capNoahEsPayload, hashNoahEsCapture, hashRefusedCapture } from './noahEsCapturePayload'
 import type { NoahEsHarvestCounts } from './noahEsHarvestLoop'
 
 export type NoahEsActionWriteResult = 'measure' | 'capture_only' | 'failed'
@@ -42,7 +46,17 @@ export async function writeNoahEsAction(input: {
   const sessionId = input.sessionId?.trim().toLowerCase() || null
   const capped = capNoahEsPayload(input.body)
   noteOmitted(input.counts, capped.omittedPaths)
-  const hashed = hashNoahEsCapture(capped.value)
+  noteRejections(input.counts, capped.rejections)
+  const hashed =
+    capped.refusedJson != null
+      ? hashRefusedCapture(capped.refusedJson)
+      : hashNoahEsCapture(capped.value)
+  const projected =
+    capped.refusedJson != null
+      ? { kind: 'capture_only' as const, rejections: [] }
+      : projectNoahEsStoredAction(capped.value)
+  noteRejections(input.counts, projected.rejections)
+  const rejections = [...capped.rejections, ...projected.rejections]
   const noahEs = NOAH_ES_EHR_CODE
   try {
     return await input.dataSource.transaction(async (manager) => {
@@ -53,11 +67,13 @@ export async function writeNoahEsAction(input: {
         ehrRecordId: actionId,
         payloadHash: hashed.hex,
         hashVersion: hashed.hashVersion,
-        rawPayload: capped.value,
+        rawPayload: capped.refusedJson != null ? null : capped.value,
         omittedPaths: capped.omittedPaths,
+        parseRejections: rejections.map(storedParseRejection),
         runId: input.run.id,
         restoreCurrentPayload: true,
       })
+      logParseRejections(input.org.id, capture.captureId, rejections)
       const locked = (await manager.query(
         `SELECT id, ehr_system AS ehrSystem, noah_deleted_at AS noahDeletedAt,
                 noah_merged_into_patient_id AS noahMergedIntoPatientId
@@ -97,7 +113,6 @@ export async function writeNoahEsAction(input: {
           dataType,
         })
       }
-      const projected = projectNoahEsStoredAction(capped.value)
       const targetPatient =
         targetId === patient.id
           ? patient
@@ -194,5 +209,14 @@ async function moveKbMeasureIfNeeded(
 function noteOmitted(counts: NoahEsHarvestCounts, paths: readonly string[]): void {
   for (const path of paths) {
     counts.fieldsOmitted[path] = (counts.fieldsOmitted[path] ?? 0) + 1
+  }
+}
+
+function noteRejections(
+  counts: NoahEsHarvestCounts,
+  rejections: readonly { reason: keyof NoahEsHarvestCounts['parseRejected'] }[],
+): void {
+  for (const rejection of rejections) {
+    counts.parseRejected[rejection.reason] += 1
   }
 }

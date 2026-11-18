@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest'
 import Bzip2 from 'compressjs/lib/Bzip2'
-import { decodePrivateBlobFromAction, decodeSunoNoahAction } from '../sunoNoahXmlDecode'
+import { NOAH_ES_PARSE_CAP_BYTES } from '../../noahEs/noahEsLimits'
+import {
+  isParsedNoahXml,
+  parseNoahXmlToJson,
+  decodePrivateBlobFromAction,
+  decodeSunoNoahAction,
+} from '../sunoNoahXmlDecode'
 
 const MINIMAL_AUDG_DECODED = {
   HIMSAAudiometricStandard: {
@@ -98,5 +104,33 @@ describe('decodeSunoNoahAction', () => {
     const result = decodeSunoNoahAction(action)
     expect(result.sourceUsed).toBe('metadata_only')
     expect(result.normalized).toBeNull()
+  })
+})
+
+describe('parse cap and DOCTYPE', () => {
+  it('parses XML of exactly 4 MiB and rejects one byte more as over_parse_cap', () => {
+    const open = '<HIMSAAudiometricStandard>'
+    const close = '</HIMSAAudiometricStandard>'
+    const fill = NOAH_ES_PARSE_CAP_BYTES - Buffer.byteLength(open) - Buffer.byteLength(close)
+    const xml = `${open}${'a'.repeat(fill)}${close}`
+    expect(Buffer.byteLength(xml, 'utf8')).toBe(NOAH_ES_PARSE_CAP_BYTES)
+    expect(isParsedNoahXml(parseNoahXmlToJson(xml))).toBe(true)
+    const over = `${xml}b`
+    expect(parseNoahXmlToJson(over)).toMatchObject({
+      status: 'parse_rejected',
+      reason: 'over_parse_cap',
+      byteSize: NOAH_ES_PARSE_CAP_BYTES + 1,
+    })
+  })
+
+  it('rejects DOCTYPE and does not expand an entity into its replacement text', () => {
+    const marker = 'EXPANDED_ENTITY_TEXT'
+    const doctype = `<!DOCTYPE foo [<!ENTITY x "${marker}">]><HIMSAAudiometricStandard>&x;</HIMSAAudiometricStandard>`
+    const rejected = parseNoahXmlToJson(doctype)
+    expect(rejected).toMatchObject({ status: 'parse_rejected', reason: 'doctype' })
+    expect(JSON.stringify(rejected)).not.toContain(marker)
+    const literal = parseNoahXmlToJson(`<root>before &amp; after</root>`)
+    expect(isParsedNoahXml(literal)).toBe(true)
+    expect(JSON.stringify(literal)).not.toContain(marker)
   })
 })

@@ -3,7 +3,8 @@ import {
   type NoahClinicalReviewAction,
   type NoahEsPublicValue,
 } from '@quiver/types'
-import { parseNoahXmlToJson } from '../suno/sunoNoahXmlDecode'
+import { isNoahParseRejection, type NoahParseRejection } from '@quiver/types'
+import { decodeBase64Utf8, isParsedNoahXml, parseNoahXmlToJson } from '../suno/sunoNoahXmlDecode'
 import { parseNoahEsTimestamp } from './noahEsActionProject'
 
 const MAX_DEPTH = 8
@@ -23,6 +24,7 @@ export function buildNoahEsActionDisplay(input: {
   sessionId: string | null
   dataType: number | null
   omittedField: boolean
+  parseRejections?: NoahParseRejection[]
 }): NoahClinicalReviewAction {
   const record = isRecord(input.rawPayload) ? input.rawPayload : null
   const dataType = readDataType(record) ?? input.dataType
@@ -36,8 +38,17 @@ export function buildNoahEsActionDisplay(input: {
     actionDate: actionDate != null ? actionDate.toISOString() : null,
     sessionId: input.sessionId,
     ...(input.omittedField ? { omittedField: true } : {}),
+    ...(input.parseRejections != null && input.parseRejections.length > 0
+      ? { parseRejections: input.parseRejections }
+      : {}),
   }
   const encoded = record != null ? legacyXml(record) : null
+  const storedSkip = (input.parseRejections ?? []).some(
+    (rejection) => rejection.reason === 'over_parse_cap' || rejection.reason === 'base64_over_cap',
+  )
+  if (storedSkip) {
+    return { ...base, presentation: 'stub', stubReason: 'unparsed' }
+  }
   if (encoded == null) {
     return {
       ...base,
@@ -45,17 +56,15 @@ export function buildNoahEsActionDisplay(input: {
       stubReason: hasPrivateSlot(record) ? 'private' : 'unparsed',
     }
   }
-  let xml: string
-  try {
-    xml = Buffer.from(encoded, 'base64').toString('utf8')
-  } catch {
+  const decoded = decodeBase64Utf8(encoded)
+  if (isNoahParseRejection(decoded)) {
     return { ...base, presentation: 'stub', stubReason: 'unparsed' }
   }
-  const parsed = parseNoahXmlToJson(xml)
-  if (parsed == null) {
+  const parsed = parseNoahXmlToJson(decoded.xml)
+  if (!isParsedNoahXml(parsed)) {
     return { ...base, presentation: 'stub', stubReason: 'unparsed' }
   }
-  const stripped = stripPrivate({ strippedPrivate: false }, parsed)
+  const stripped = stripPrivate({ strippedPrivate: false }, parsed.document)
   if (!hasContent(stripped.value)) {
     return {
       ...base,

@@ -170,6 +170,7 @@ export class NoahClinicalReviewService {
           sessionId: locator.sessionId,
           dataType: locator.dataType,
           omittedField: capture.omittedPathsJson != null && capture.omittedPathsJson.length > 0,
+          parseRejections: capture.parseRejectionsJson ?? undefined,
         }),
       )
     }

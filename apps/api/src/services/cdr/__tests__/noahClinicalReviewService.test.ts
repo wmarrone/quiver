@@ -181,6 +181,22 @@ describe('NoahClinicalReviewService', () => {
     expect(unlinked.ok).toBe(true)
     if (!unlinked.ok) return
     expect(unlinked.body.sessions).toEqual([])
+    capture.parseRejectionsJson = [
+      { status: 'parse_rejected', reason: 'base64_over_cap', byteSize: 12 },
+    ]
+    capture.omittedPathsJson = ['data.legacyData.base64EncodedData']
+    const rejected = await new NoahClinicalReviewService(source([locator])).detail({
+      orgId: 3,
+      slug: 'patslug',
+    })
+    expect(rejected.ok).toBe(true)
+    if (!rejected.ok) return
+    expect(rejected.body.sessions[0]?.actions[0]).toMatchObject({
+      omittedField: true,
+      presentation: 'stub',
+      parseRejections: [{ reason: 'base64_over_cap', byteSize: 12 }],
+    })
+    expect(JSON.stringify(rejected.body)).not.toContain('base64EncodedData')
   })
 
   it('returns 404 when the patient has a GUID but no current NOAH ES chart', async () => {

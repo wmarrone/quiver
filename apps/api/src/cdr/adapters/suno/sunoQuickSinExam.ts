@@ -1,4 +1,5 @@
-import { parseNoahXmlToJson } from './sunoNoahXmlDecode'
+import { isNoahParseRejection } from '@quiver/types'
+import { decodeBase64Utf8, isParsedNoahXml, parseNoahXmlToJson } from './sunoNoahXmlDecode'
 import { isRecord } from './guards'
 
 function asArray<T>(value: T | T[] | undefined | null): T[] {
@@ -84,14 +85,11 @@ export function extractQuickSinFromParsedXml(
 export function parseQuickSinExamField(examField: string): QuickSinExamExtract | null {
   const trimmed = examField.trim()
   if (trimmed.length === 0) return null
-  try {
-    const xml = Buffer.from(trimmed, 'base64').toString('utf8')
-    const parsed = parseNoahXmlToJson(xml)
-    if (parsed == null) return null
-    return extractQuickSinFromParsedXml(parsed)
-  } catch {
-    return null
-  }
+  const decoded = decodeBase64Utf8(trimmed)
+  if (isNoahParseRejection(decoded)) return null
+  const parsed = parseNoahXmlToJson(decoded.xml)
+  if (!isParsedNoahXml(parsed)) return null
+  return extractQuickSinFromParsedXml(parsed.document)
 }
 
 export function extractQuickSinFromOtherMeasurementData(

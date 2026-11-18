@@ -3,7 +3,9 @@ import type { DataSource, EntityManager } from 'typeorm'
 import type { CdrIngestionRun } from '../../../entities/CdrIngestionRun'
 import type { CdrPatient } from '../../../entities/CdrPatient'
 import type { Org } from '../../../entities/Org'
+import { NOAH_ES_BASE64_CAP_CHARS } from '../../../cdr/adapters/noahEs/noahEsLimits'
 import { emptyNoahEsHarvestCounts } from '../noahEsHarvestLoop'
+import { harvestErrorsSummary, harvestRunSummary } from '../NoahEsHarvestService'
 import { hashNoahEsCapture } from '../noahEsCapturePayload'
 import { readNoahEsActionDataType, upsertNoahEsActionLocator } from '../noahEsActionLocator'
 import { writeNoahEsAction } from '../noahEsActionWrite'
@@ -140,5 +142,73 @@ describe('noah es action locator', () => {
     expect(
       attempted.some((sql) => sql.includes('noah_es_action_locator') && sql.includes('256')),
     ).toBe(true)
+  })
+
+  it('stores a base64 rejection, counts it on the harvest summary, and logs no payload', async () => {
+    upsertCapture.mockClear()
+    const marker = 'PAYLOAD_MARKER_DO_NOT_LOG'
+    const over = `${'A'.repeat(NOAH_ES_BASE64_CAP_CHARS)}${marker}`
+    const counts = emptyNoahEsHarvestCounts()
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    const dataSource = {
+      transaction: async (fn: (manager: EntityManager) => Promise<unknown>) => {
+        const manager = {
+          query: async () => [
+            { id: 7, ehrSystem: 1, noahDeletedAt: null, noahMergedIntoPatientId: null },
+          ],
+          getRepository: () => ({ find: async () => [], findOne: async () => null }),
+        } as unknown as EntityManager
+        return fn(manager)
+      },
+    } as unknown as DataSource
+    try {
+      const outcome = await writeNoahEsAction({
+        dataSource,
+        org: { id: 3 } as Org,
+        run: { id: '11' } as CdrIngestionRun,
+        patient: { id: 7 } as CdrPatient,
+        actionId: 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb',
+        body: {
+          ...JOURNAL,
+          description: marker,
+          data: { legacyData: { base64EncodedData: over } },
+        },
+        counts,
+        sessionId: null,
+        moveKbMeasure: false,
+      })
+      expect(outcome).toBe('capture_only')
+      const stored = upsertCapture.mock.calls.at(-1)?.[1] as {
+        parseRejections?: Array<{ reason: string; byteSize: number }>
+        rawPayload: unknown
+      }
+      expect(stored.parseRejections).toEqual([
+        expect.objectContaining({
+          status: 'parse_rejected',
+          reason: 'base64_over_cap',
+          byteSize: over.length,
+        }),
+      ])
+      expect(JSON.stringify(stored.parseRejections)).not.toContain(marker)
+      expect(counts.parseRejected.base64_over_cap).toBe(1)
+      const summary = harvestErrorsSummary(counts) as {
+        noah_es: { parseRejected: { base64_over_cap: number } }
+      }
+      expect(summary.noah_es.parseRejected.base64_over_cap).toBe(1)
+      expect(
+        harvestRunSummary({
+          status: 'succeeded',
+          errorsSummary: summary,
+        } as CdrIngestionRun)?.parseRejected.base64_over_cap,
+      ).toBe(1)
+      const logged = JSON.stringify(spy.mock.calls)
+      expect(logged).toContain('[noah-es] parse_rejected')
+      expect(logged).toContain('base64_over_cap')
+      expect(logged).toContain('"captureId":"9"')
+      expect(logged).not.toContain(marker)
+      expect(logged).not.toContain(over.slice(0, 32))
+    } finally {
+      spy.mockRestore()
+    }
   })
 })
