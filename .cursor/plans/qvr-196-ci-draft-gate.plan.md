@@ -3,7 +3,7 @@ name: QVR-196 CI draft gate
 overview: Plan only. Draft pull requests skip the heavy ci-pr jobs. The ci-pr gate fails on every draft with a fixed message, and it fails when a needed job is anything but success except the plan-only skips. Gitleaks, ingest-guard, changes, and the gate still run.
 todos:
   - id: questions
-    content: Plan R1 closed card wording, rollout timing, and the draft-value parse. BH196B-3 stays with Mark and does not block
+    content: Plan R1 is folded. Mark ruled BH196B-3 on 2026-11-18; the implementation rewrites one comment
     status: pending
   - id: workflow-ifs
     content: Add ready_for_review and the brief's draft guard on the heavy job if expressions
@@ -45,18 +45,18 @@ The brief recommends. These are the places this plan does otherwise, and why.
 - **Expression shape** is the brief's, not the nested form in the earlier revision. See "Draft guard".
 - **Environment names** are `NEEDS_JSON` and `PR_DRAFT`, as the brief and BH196B-5 name them.
 
-## Questions closed, and one that stays with Mark
+## Questions closed
 
-Plan R1 `b2e45da1` and the card text at `updatedAt` `2026-11-18T15:38:04.523Z` close these. None of them is still open for LeBron.
+Plan R1 `b2e45da1` and the card text at `updatedAt` `2026-11-18T15:38:04.523Z` close the first three. Mark's ruling closes the fourth. None is still open for LeBron.
 
 1. **Card wording.** Closed. The card's scope 3 is the red draft gate, scope 4 is the kit line, and AC1 is no heavy job. This plan matches that text.
 2. **Rollout timing.** Closed by plan R1 item 1. Mark adds `ci-pr gate` right before he merges the implementation pull request. The fallback and the later trim are under "Rollout".
-3. **CODEOWNERS (BH196B-3).** Still with Mark. It does not block this plan. This implementation does not add a CODEOWNERS entry and does not change `classify-merge-diff.sh:117`. If Mark picks a code owner, that change adds exactly `.github/CODEOWNERS` and the comment fix in `classify-merge-diff.sh`. Otherwise it lands as a separate change (plan R1 item 6). This plan does not pick.
+3. **CODEOWNERS (BH196B-3).** Closed. Mark ruled on Nov 18, 2026 at 9:42 AM CT: accept the risk that changes to `.github/workflows` and `.github/scripts` get no code-owner review. At 9:43 AM CT he named the control: CI changes are reviewed by him as part of the merge process. There is no CODEOWNERS change. `.github/CODEOWNERS:23` still exempts `/.github/`. The implementation rewrites only the comment at `classify-merge-diff.sh:117`, so it names Mark's review at merge (only Mark merges to master) and does not name code-owner review.
 4. **Gate contract.** Met, including plan R1 item 3. The script accepts exactly an empty `PR_DRAFT` or the string `false`. Every other value fails, and the failure line does not contain that value. Values arrive only through `env`. No `eval`. The JSON is not printed.
 
 ## Decisions
 
-Adopted. BH196B-3 stays with Mark and does not block these.
+Adopted, including Mark's BH196B-3 ruling of Nov 18, 2026, 9:42 AM CT.
 
 - **LeBron 1 / Bob F1 / BH196R-1.** A red `ci-pr gate` on a draft is intended. It is what keeps a draft-time skip from satisfying merge. The failure line is `This pull request is a draft. Mark it ready to run CI.` Agents do not try to fix that red check.
 - **LeBron 2.** Terraform fmt/validate skips on drafts and runs on ready. On ready, `terraform-check` and `terraform-check-security-audit` must be `success`. Blackhat confirmed that skip is safe. The brief's open question 3 is closed by this call.
@@ -86,7 +86,7 @@ Citations of the workflow are master `a00a852f`. The brief's matching section is
 | Terraform jobs use `if: "${{ always() }}"` and skip steps when `plan_only` is `true` | `ci-pr.yml:201`, `:372`, `:218-222` |
 | Checkout pin already on the W91 allow-list | `ci-pr.yml:39` and `classify-pr-paths.test.sh:291` |
 | Classifier exits unless the event is `pull_request` on `refs/pull/*/merge` | `classify-merge-diff.sh:5-13` |
-| Comment claims code-owner review of `/.github/` | `classify-merge-diff.sh:117` |
+| Comment claims code-owner review of `/.github/`. The implementation replaces this sentence only | `classify-merge-diff.sh:117` |
 | `/.github/` has no owner | `.github/CODEOWNERS:23` |
 | W07 expects no `types` key | `classify-pr-paths.test.sh:107` |
 | W29 locks the four-job `if`. W43 and W140 lock `always()`. W98 rejects any other job `if` on those six jobs | `classify-pr-paths.test.sh:138-162`, `:195`, `:228`, `:312`; `classify-pr-paths-checks.sh:31-47` |
@@ -284,7 +284,7 @@ These are the locks the `changes` job already runs (`ci-pr.yml:27`). Leaving the
 | W98 | `classify-pr-paths-checks.sh:31-47` fails when a heavy job `if` is neither `fast_if` nor `always_if` | the comparison stays. `classify-pr-paths.test.sh:312` passes the two new literals. Any other job `if` on those six jobs is still red | one of the six jobs keeps the old string, or gains a third form | each of the six `if`s equals one of the two new literals |
 | M14 | `classify-pr-paths-mutations.sh:238-245` replaces the old four-job string 4 times and `if: "${{ always() }}"` 2 times | both search strings become the new expressions, in place. Counts stay 4 and 2. The second string is the Terraform `if`, which does not occur on the gate. The replacement still strips `always()` so the mutant fails W29, W43, W140, and W98. Killers at `:462` stay those ids | the new four-job string is not present 4 times, or the Terraform string is not present 2 times (`replace_n` exits 2), or the mutant still passes W29, W43, W140, and W98 | both counts match and the stripped-`always()` mutant is RED on those killers |
 | W113-merge_group | `classify-pr-paths-checks.sh:26-27` expects no `merge_group` key | unchanged | a `merge_group` trigger is added | the key stays absent |
-| Classifier | `classify-merge-diff.sh:7-8` exits unless the event is `pull_request`. W118 is the existing killer (M24) | unchanged. This plan does not add `merge_group` and does not edit the script | the event check accepts a non-`pull_request` event, which turns W118 red | the check still exits on any other event |
+| Classifier | `classify-merge-diff.sh:7-8` exits unless the event is `pull_request`. W118 is the existing killer (M24) | the event check stays. The only edit in this file is the comment at `:117` | the event check accepts a non-`pull_request` event, which turns W118 red | the check still exits on any other event |
 
 A future merge queue is not this card (BH196P-3). It needs a `merge_group` trigger, and the same change updates this self-test, the classifier, and the gate. Adding only the trigger turns W113-merge_group red and the classifier still exits.
 
@@ -315,23 +315,42 @@ The shell tests do not evaluate GitHub's expression engine and do not merge a pu
 | AC3. A push to a ready pull request runs CI and cancels the older run | W13 and W14, plus `synchronize` in the types array | Two pushes to a ready pull request. The older run is cancelled. The gate on a cancelled run still starts, and only the latest run counts (BH196B-4) | |
 | AC4. A draft skip does not satisfy merge | The AC4 rows, the draft sentence, and QVR-196-AC4-gate-if | The draft run's `ci-pr gate` is red with that sentence. Mergeability is not claimed from this. GitHub already refuses to merge a draft (Bob F4) | Once `ci-pr gate` is required, a draft whose unit tests fail, marked ready, stays unmergeable from the ready click through the failed run |
 | AC5. A later head does not keep a stale green | QVR-196-AC5-types. The script keeps no previous conclusion | Push while draft after a green ready run. The new head's gate is red. Returning the same head to draft adds no trigger (BH196R-2) | |
-| AC6. Plan-only behavior is unchanged once ready | QVR-196-AC6-plan-only and QVR-196-AC6-code. Classifier scripts are not edited | A ready pull request that only touches `.cursor/plans/*.md` skips the four fast-path jobs, both Terraform jobs succeed, and the gate succeeds | |
+| AC6. Plan-only behavior is unchanged once ready | QVR-196-AC6-plan-only and QVR-196-AC6-code. The classifier's behavior is unchanged. `classify-merge-diff.sh` changes only the comment at `:117` | A ready pull request that only touches `.cursor/plans/*.md` skips the four fast-path jobs, both Terraform jobs succeed, and the gate succeeds | |
 | AC7. Gitleaks and ingest-guard run on drafts and stay required | `shape-gitleaks-no-skip` and `shape-ingest-guard-no-skip`, plus the AC4 rows for those jobs. Those rows are the proof | A draft of the implementation pull request shows both jobs running. A live fake-token run is optional and is a human step for Mark or Thomas | Both names are still required after the trim |
 | AC8. No privileged trigger, no new secret, guard is `!= true` | QVR-196-AC8-permissions, QVR-196-AC8-triggers, QVR-196-AC8-no-echo, QVR-196-AC8-no-eval, QVR-196-AC8-empty-draft, QVR-196-AC8-draft-other | The implementation run's token permissions are the workflow's `contents: read` | A future `merge_group` is a later change, named under the self-test table |
 
 ## Files
 
-Implementation edits these, and nothing else:
+The implementation edits these eight files, and nothing else:
 
 - `.github/workflows/ci-pr.yml` — trigger `types`, the six heavy-job `if` expressions, and the new job.
 - `.github/scripts/ci-pr-gate.sh` — new.
 - `.github/scripts/ci-pr-gate.test.sh` — new.
 - `.github/scripts/classify-pr-paths.test.sh` — W07, W12's loop, `fast_if`, and `always_if`.
 - `.github/scripts/classify-pr-paths-mutations.sh` — the two M14 strings, in place.
+- `.github/scripts/classify-merge-diff.sh` — the comment at `:117` only. No behavior change.
 - `AGENTS.md` — the two process sentences at the handoff.
 - `.cursor/rules/quiver-delivery.mdc` — the same two sentences after the title rule.
 
-Untouched: `classify-merge-diff.sh` (including the comment at `:117`), `classify-pr-paths.sh`, `classify-pr-paths-checks.sh` except a comment if one is required, `ingest-guard.sh`, `ingest-guard.test.sh`, CODEOWNERS, `deploy-test.yml`, `release-prod.yml`, `sanitize-image.yml`, `infra/envs/prod/README.md`, and this plan file. No `pnpm updocs`.
+Untouched: `classify-pr-paths.sh`, `classify-pr-paths-checks.sh` except a comment if one is required, `ingest-guard.sh`, `ingest-guard.test.sh`, CODEOWNERS, `deploy-test.yml`, `release-prod.yml`, `sanitize-image.yml`, `infra/envs/prod/README.md`, and this plan file. No `pnpm updocs`.
+
+### Comment at `classify-merge-diff.sh:117`
+
+Mark ruled on Nov 18, 2026 at 9:42 AM CT that changes to `.github/workflows` and `.github/scripts` get no code-owner review, and that risk is accepted. At 9:43 AM CT he named the control: CI changes are reviewed by him as part of the merge. Only Mark merges to master (`AGENTS.md:61` and `.cursor/rules/quiver-delivery.mdc:35`). `.github/CODEOWNERS:23` leaves `/.github/` with no owner.
+
+The line today is:
+
+```text
+# Not a security boundary. Code-owner review of /.github/ stays the control.
+```
+
+The implementation replaces that line, and no other line in the file, with:
+
+```text
+# Not a security boundary. Changes under .github/ are covered by Mark's review at merge (only Mark merges to master), not by code-owner review.
+```
+
+The line above it, `Whole-.github/ base-vs-head drift detection.`, stays. No test or self-test asserts the old comment. A search of `.github/scripts` finds that sentence only at `classify-merge-diff.sh:117`. No new test is added for it. The drift checks that read this file (the `git diff` and `base-head-drift` strings) do not read this comment, so they stay green.
 
 R9.1 stays in force on a ready pull request that is not plan-only: `validate` still runs lint, typecheck, build, and unit tests, and a failure fails the gate. This change does not take on the aspirational R9 items. R9.9 does not apply. No clinical reference data.
 
@@ -359,8 +378,6 @@ Rollback is a revert of the workflow commit. Before that revert, Mark restores t
 5. **LeBron.** Measure draft adoption as the share of new pull requests opened as drafts, from the draft state of open pull requests, in the board sweep. That measure is not a repo change (Bob F3, BH196B-1, LeBron call 4).
 6. **Mark or Thomas, optional.** A live AC7 proof: a throwaway draft that uses only the dummy token `gitleaks-merge-commit.test.sh` already builds, then delete that branch. The unit rows already cover AC7. This is not required for the implementation (plan R1 item 5).
 
-BH196B-3 is with Mark and does not block. This plan does not do it. If he picks a code owner, that change is exactly `.github/CODEOWNERS` plus the comment fix in `classify-merge-diff.sh`. Otherwise it is a separate change.
-
 ## Plan R1
 
 Combined verdict `b2e45da1`, OK WITH FOLD-INS, reviewed PR 153 at `6a2b74d7`.
@@ -370,7 +387,7 @@ Combined verdict `b2e45da1`, OK WITH FOLD-INS, reviewed PR 153 at `6a2b74d7`.
 3. `PR_DRAFT` accepts only empty or `false`. `QVR-196-AC8-draft-other` fails on `yes` and forbids echoing that value.
 4. Open pull requests stay blocked until they push or are marked ready. The trim is after that.
 5. The AC7 live run is optional, for Mark or Thomas, with the built-in dummy token, and the branch is deleted afterwards.
-6. BH196B-3, if Mark picks a code owner, is exactly CODEOWNERS plus the `classify-merge-diff.sh` comment. Otherwise it is a separate change. This plan does not pick.
+6. Mark ruled BH196B-3 on Nov 18, 2026 at 9:42 AM CT, and named the control at 9:43 AM CT. CODEOWNERS stays unchanged. The implementation rewrites only `classify-merge-diff.sh:117` so it says `.github/` changes are covered by Mark's review at merge (only Mark merges to master), not by code-owner review. No test asserts that comment.
 7. `059d61c8` is named above as the research-brief review, not a requirements verdict.
 8. A future merge queue needs a `merge_group` trigger plus self-test, classifier, and gate changes. That line is under the self-test table.
 
