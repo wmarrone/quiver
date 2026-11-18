@@ -1,16 +1,14 @@
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
-import {
-  loadIntegrationShardSplit,
-  selectIntegrationShard,
-} from '../../../scripts/integrationDurationSequencer'
+import { integrationShardSplit } from '../../ci/integrationShardDurations'
+import { selectIntegrationShard } from '../../ci/integrationShardSplit'
 
 const slowFile = 'tests/integration/assistant/assistantMcpKpiHistory.test.ts'
 
 describe('integration duration split', () => {
   it('puts the long CI file on shard 1 and every other measured file on shard 2 once', () => {
-    const split = loadIntegrationShardSplit()
+    const split = integrationShardSplit
     const paths = split.files.map((file) => file.path)
     expect(new Set(paths).size).toBe(paths.length)
     expect(split.files.filter((file) => file.shard === 1).map((file) => file.path)).toEqual([

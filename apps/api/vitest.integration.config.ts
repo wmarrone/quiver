@@ -3,7 +3,7 @@ import { fileURLToPath } from 'node:url'
 import { defineConfig } from 'vitest/config'
 import { ASSISTANT_COVERAGE_FILES } from './scripts/assistantCoverageFiles'
 import { noahEsCertCoverageInclude } from './vitest.config'
-import { IntegrationDurationSequencer } from './scripts/integrationDurationSequencer'
+import { IntegrationDurationSequencer } from './integrationDurationSequencer'
 import { integrationTestRuntime } from '../../tests/integration/integrationShardRuntime'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
