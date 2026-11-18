@@ -113,14 +113,24 @@ function ConnectorCard({ connector }: { connector: AssistantConnector }) {
   )
 }
 
+function accessLabel(level: EnabledGrant['accessLevel']): string {
+  return level === 'read_write' ? 'Read and make changes' : 'Read only'
+}
+
 function Status({
   grant,
+  stepsShown,
   disconnecting,
+  downgrading,
   onDisconnect,
+  onDowngrade,
 }: {
   grant: EnabledGrant
+  stepsShown: boolean
   disconnecting: boolean
+  downgrading: boolean
   onDisconnect: () => void
+  onDowngrade: () => void
 }) {
   const since = grant.connectedAt != null ? ` since ${formatDateTime(grant.connectedAt)}` : ''
   if (grant.status === 'connected' && grant.connectedVia === 'assistant') {
@@ -128,9 +138,21 @@ function Status({
       <Callout variant="success">
         <CalloutTitle>An assistant is connected{since}.</CalloutTitle>
         <CalloutDescription>
-          Disconnect stops it from reading Quiver. It does not sign you out of Quiver.
+          Access is {accessLabel(grant.accessLevel)}. Disconnect stops it from reading Quiver. It
+          does not sign you out of Quiver.
         </CalloutDescription>
-        <div>
+        <div className="flex flex-wrap gap-2">
+          {grant.accessLevel === 'read_write' ? (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={downgrading || disconnecting}
+              onClick={onDowngrade}
+            >
+              Switch to read only
+            </Button>
+          ) : null}
           <Button
             type="button"
             variant="outline"
@@ -149,7 +171,9 @@ function Status({
       <Callout>
         <CalloutTitle>Your sign-in check passed{since}. No assistant is connected.</CalloutTitle>
         <CalloutDescription>
-          Follow the steps below in your assistant to connect it.
+          {stepsShown
+            ? 'Follow the steps below in your assistant to connect it.'
+            : 'No assistant is approved in this environment yet, so there is nothing to connect. Ask your Quiver administrator.'}
         </CalloutDescription>
         <div>
           <Button
@@ -180,6 +204,12 @@ export default function AssistantSettingsRoute() {
   const grantQuery = useAssistantGrantQuery()
   const disconnect = useMutation({
     mutationFn: () => client.assistantGrant.disconnect(),
+    onSuccess: async () => {
+      await qc.invalidateQueries({ queryKey: ASSISTANT_GRANT_QUERY_KEY })
+    },
+  })
+  const downgrade = useMutation({
+    mutationFn: () => client.assistantGrant.downgradeToRead(),
     onSuccess: async () => {
       await qc.invalidateQueries({ queryKey: ASSISTANT_GRANT_QUERY_KEY })
     },
@@ -223,15 +253,20 @@ export default function AssistantSettingsRoute() {
       <div className="space-y-1">
         <Heading />
         <p className="text-muted-foreground text-sm">
-          Let an AI assistant read your practice profile, locations, and operating units. It cannot
-          read patient information. You connect from the assistant, not from this page.
+          Let an AI assistant read your practice profile, locations, and operating units, plus
+          financial and operational KPI totals and metric definitions, in any organization you
+          belong to. It cannot read patient information. You connect from the assistant, not from
+          this page.
         </p>
       </div>
 
       <Status
         grant={grant}
+        stepsShown={grant.canConnect && grant.connectors.length > 0}
         disconnecting={disconnect.isPending}
+        downgrading={downgrade.isPending}
         onDisconnect={() => void disconnect.mutateAsync()}
+        onDowngrade={() => void downgrade.mutateAsync()}
       />
 
       {!grant.canConnect ? (

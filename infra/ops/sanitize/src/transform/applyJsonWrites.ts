@@ -258,11 +258,19 @@ async function enforceOneNumericObject(
   }
 }
 
+/** Shape entries are enforced on a safe table. A safe table with no shape is left alone. */
+export function numericObjectTargets(
+  entries: readonly MapEntry[],
+): Array<MapEntry & { path: string }> {
+  return entries.flatMap((entry) => {
+    if (entry.shape !== 'numeric_object' || entry.path === undefined) return []
+    return [{ ...entry, path: entry.path }]
+  })
+}
+
 async function enforceNumericObjects(conn: SqlConn, entries: readonly MapEntry[]): Promise<void> {
-  for (const entry of entries) {
-    if (isSafeTable(entries, entry.table)) continue
-    if (entry.shape !== 'numeric_object' || entry.path === undefined) continue
-    await enforceOneNumericObject(conn, entries, { ...entry, path: entry.path })
+  for (const entry of numericObjectTargets(entries)) {
+    await enforceOneNumericObject(conn, entries, entry)
   }
 }
 

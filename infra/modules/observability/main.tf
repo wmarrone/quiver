@@ -232,6 +232,18 @@ resource "aws_cloudwatch_log_group" "precompute" {
   kms_key_id        = var.log_kms_key_arn
 }
 
+resource "aws_cloudwatch_log_group" "document_reaper" {
+  name              = "/aws/ecs/${var.name_prefix}/document-reaper"
+  retention_in_days = var.log_retention_days
+  kms_key_id        = var.log_kms_key_arn
+}
+
+resource "aws_cloudwatch_log_group" "marketing_grant_purge" {
+  name              = "/aws/ecs/${var.name_prefix}/marketing-grant-purge"
+  retention_in_days = var.log_retention_days
+  kms_key_id        = var.log_kms_key_arn
+}
+
 resource "aws_cloudwatch_log_group" "cdr_harvest" {
   name              = "/aws/ecs/${var.name_prefix}/cdr-harvest"
   retention_in_days = var.log_retention_days

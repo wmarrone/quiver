@@ -15,11 +15,14 @@ describe('questionControlMapMatchesRegisteredTypes', () => {
     expect(Object.keys(questionControls).sort()).toEqual([
       'boolean',
       'composite',
+      'consent',
       'date',
       'free_text',
       'multi_select',
       'numeric',
+      'row_grid',
       'scale',
+      'scale_grid',
       'single_select',
     ])
   })

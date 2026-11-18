@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { DEFAULT_INPUTS } from '../../services/archimedes/defaults'
 import { createUnitSchema, patchUnitSchema } from '../vcpPlanController'
 
 describe('vcp plan unit Zod schemas', () => {
@@ -36,6 +37,19 @@ describe('vcp plan unit Zod schemas', () => {
       tagSlug: 'ohio',
     })
     expect(parsed.success).toBe(false)
+  })
+
+  it('strips pulledKeys and rejects an unknown key', () => {
+    const stripped = patchUnitSchema.safeParse({
+      model: { base: DEFAULT_INPUTS, pulledKeys: ['atp'] },
+    })
+    expect(stripped.success).toBe(true)
+    if (stripped.success) expect(stripped.data.model).not.toHaveProperty('pulledKeys')
+
+    const unknown = patchUnitSchema.safeParse({
+      model: { base: DEFAULT_INPUTS, pulledKeys: ['not-a-lever'] },
+    })
+    expect(unknown.success).toBe(false)
   })
 
   it('rejects unknown keys under strict()', () => {

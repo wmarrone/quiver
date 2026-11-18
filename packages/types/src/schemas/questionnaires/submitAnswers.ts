@@ -59,7 +59,7 @@ export function validateQuestionnaireAnswers(
   const accepted = acceptVisibleAnswers(schema, answers)
   const visible = new Set<string>(accepted.visiblePaths)
   for (const question of accepted.questions) {
-    for (const check of fieldChecks(question, visible)) {
+    for (const check of fieldChecks(question, visible, schema.scaleDefinitions ?? [])) {
       const issue = issueForField(check, accepted.answers, selectedAnswerMessage)
       if (issue != null) errors.push(issue)
     }

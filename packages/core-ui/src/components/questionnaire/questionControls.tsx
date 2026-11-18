@@ -1,5 +1,10 @@
 import { useEffect } from 'react'
-import type { Question, QuestionnaireAnswers } from '@quiver/types'
+import {
+  ownPointLabel,
+  scalePointValues,
+  type Question,
+  type QuestionnaireAnswers,
+} from '@quiver/types'
 import { Checkbox } from '@quiver/core-ui/components/ui/checkbox'
 import { Input } from '@quiver/core-ui/components/ui/input'
 import { Label } from '@quiver/core-ui/components/ui/label'
@@ -19,6 +24,15 @@ export type QuestionControlProps = {
   accepted?: QuestionnaireAnswers
   errors?: Record<string, string>
   prefix?: string
+  scaleDefinitions?: readonly {
+    id: string
+    min: number
+    max: number
+    step: number
+    pointLabels: unknown
+  }[]
+  onApplyAnswers?: (patch: Record<string, unknown>) => void
+  presentation?: { title: string; summary: string; body: string }
 }
 
 function SpecifyBox({
@@ -193,7 +207,38 @@ export function NumericControl({ question, value, onChange, id, readOnly }: Ques
   )
 }
 
-export function ScaleControl({ question, value, onChange, readOnly }: QuestionControlProps) {
+function LabeledScaleControl({
+  question,
+  value,
+  onChange,
+  labelId,
+  readOnly,
+}: QuestionControlProps) {
+  const q = question as Extract<Question, { type: 'scale' }>
+  const points = scalePointValues(q.min, q.max, q.step) ?? []
+  return (
+    <RadioGroup
+      className="flex w-full flex-col"
+      value={typeof value === 'number' ? String(value) : ''}
+      onValueChange={(next) => onChange(Number(next))}
+      disabled={readOnly}
+      aria-labelledby={labelId}
+    >
+      {points.map((point) => {
+        const optionId = `q-${q.id}-${point}`
+        const label = ownPointLabel(q.pointLabels, point) ?? String(point)
+        return (
+          <div key={point} className="flex items-center gap-2">
+            <RadioGroupItem value={String(point)} id={optionId} />
+            <Label htmlFor={optionId}>{label}</Label>
+          </div>
+        )
+      })}
+    </RadioGroup>
+  )
+}
+
+function SliderScaleControl({ question, value, onChange, readOnly }: QuestionControlProps) {
   const q = question as Extract<Question, { type: 'scale' }>
   useEffect(() => {
     if (readOnly) return
@@ -220,6 +265,12 @@ export function ScaleControl({ question, value, onChange, readOnly }: QuestionCo
       </div>
     </div>
   )
+}
+
+export function ScaleControl(props: QuestionControlProps) {
+  const q = props.question as Extract<Question, { type: 'scale' }>
+  if (q.pointLabels != null) return <LabeledScaleControl {...props} />
+  return <SliderScaleControl {...props} />
 }
 
 export function DateControl({ question, value, onChange, id, readOnly }: QuestionControlProps) {

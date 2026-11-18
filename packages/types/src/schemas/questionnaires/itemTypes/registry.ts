@@ -1,12 +1,15 @@
 import type { ZodTypeAny } from 'zod'
 import type { AnswerPath } from '../answerPath.js'
 import * as booleanType from './boolean.js'
+import * as consentType from './consent.js'
 import * as compositeType from './composite.js'
 import * as dateType from './date.js'
 import * as freeTextType from './freeText.js'
 import * as multiSelectType from './multiSelect.js'
 import * as numericType from './numeric.js'
+import * as rowGridType from './rowGrid.js'
 import * as scaleType from './scale.js'
+import * as scaleGridType from './scaleGrid.js'
 import * as singleSelectType from './singleSelect.js'
 import type { ShowIfRule } from './shared.js'
 
@@ -18,6 +21,9 @@ export const scaleQuestionSchema = scaleType.definitionSchema
 export const dateQuestionSchema = dateType.definitionSchema
 export const booleanQuestionSchema = booleanType.definitionSchema
 export const compositeQuestionSchema = compositeType.definitionSchema
+export const scaleGridQuestionSchema = scaleGridType.definitionSchema
+export const rowGridQuestionSchema = rowGridType.definitionSchema
+export const consentQuestionSchema = consentType.definitionSchema
 
 export type ShowIfAttachment = { rule: ShowIfRule; attachedPath: AnswerPath }
 
@@ -30,6 +36,7 @@ type ItemModule = {
   addressablePaths: (def: { type: string }) => readonly AnswerPath[]
   optionCodes?: (def: { type: string }) => ReadonlySet<string>
   definitionIssues?: (def: { type: string }) => string[]
+  scoringIssue?: (def: { type: string }) => string | undefined
   priorPaths?: (def: { type: string }) => readonly AnswerPath[]
   optionCodesAt?: (def: { type: string }, path: string) => ReadonlySet<string> | undefined
   subFieldShowIf?: (def: { type: string }) => ShowIfAttachment[]
@@ -44,6 +51,7 @@ type RawModule = {
   addressablePaths: (def: never) => readonly AnswerPath[]
   optionCodes?: (def: never) => ReadonlySet<string>
   definitionIssues?: (def: never) => string[]
+  scoringIssue?: (def: never) => string | undefined
   priorPaths?: (def: never) => readonly AnswerPath[]
   optionCodesAt?: (def: never, path: string) => ReadonlySet<string> | undefined
   subFieldShowIf?: (def: never) => ShowIfAttachment[]
@@ -61,6 +69,7 @@ function bind(mod: RawModule): ItemModule {
     optionCodes: optionCodes == null ? undefined : (def) => optionCodes(def as never),
     definitionIssues:
       mod.definitionIssues == null ? undefined : (def) => mod.definitionIssues!(def as never),
+    scoringIssue: mod.scoringIssue == null ? undefined : (def) => mod.scoringIssue!(def as never),
     priorPaths: mod.priorPaths == null ? undefined : (def) => mod.priorPaths!(def as never),
     optionCodesAt:
       mod.optionCodesAt == null ? undefined : (def, path) => mod.optionCodesAt!(def as never, path),
@@ -78,6 +87,9 @@ export const itemTypeRegistry = {
   date: bind(dateType),
   boolean: bind(booleanType),
   composite: bind(compositeType),
+  scale_grid: bind(scaleGridType),
+  row_grid: bind(rowGridType),
+  consent: bind(consentType),
 } as const
 
 type RegisteredQuestion = { type: keyof typeof itemTypeRegistry }
@@ -136,6 +148,10 @@ export function optionCodesAtPath(
 
 export function definitionIssuesFor(def: PathedQuestion): string[] {
   return itemTypeRegistry[def.type].definitionIssues?.(def) ?? []
+}
+
+export function scoringIssueFor(def: RegisteredQuestion): string | undefined {
+  return itemTypeRegistry[def.type].scoringIssue?.(def)
 }
 
 export function storedAnswer(def: PathedQuestion, path: string, value: unknown): unknown {

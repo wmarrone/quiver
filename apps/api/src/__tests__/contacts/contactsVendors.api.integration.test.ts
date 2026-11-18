@@ -18,6 +18,8 @@ import { createAuditContextMiddleware } from '../../middleware/auditContext'
 import { createOrgContextMiddleware } from '../../middleware/orgContext'
 import { createContactsRouter } from '../../routes/contacts'
 import { createVendorsRouter } from '../../routes/vendors'
+import { CrossOrgAccessResolver } from '../../services/authz/CrossOrgAccessResolver'
+import { replaceOrgFeatureGrants } from '../../services/featureAccess/materializeOrgFeatureGrants'
 import type { Principal } from '../../types/principal'
 import { testPrincipal } from '../testPrincipal'
 
@@ -59,15 +61,6 @@ function adminPrincipal(userId: number, org: Org): Principal {
   })
 }
 
-async function enableFacilitiesFeature(orgId: number): Promise<void> {
-  const ovr = new OrgFeatureGrant()
-  ovr.orgId = orgId
-  ovr.roleKey = 'practice_manager'
-  ovr.featureKey = 'operational.facilities.manage'
-  ovr.enabled = true
-  await AppDataSource.getRepository(OrgFeatureGrant).save(ovr)
-}
-
 async function makeOrg(
   name: string,
   type: number,
@@ -82,7 +75,7 @@ async function makeOrg(
   o.deactivatedAt = null
   const saved = await AppDataSource.getRepository(Org).save(o)
   if (opts?.enableFacilities !== false) {
-    await enableFacilitiesFeature(saved.id)
+    await replaceOrgFeatureGrants(AppDataSource.manager, saved.id, saved.type, null)
   }
   return saved
 }
@@ -104,14 +97,20 @@ async function makeUser(org: Org): Promise<User> {
 
 describeOrSkip('contacts/vendors API (set QUIVER_INTEGRATION_DB=1)', () => {
   let principal: Principal | undefined
+  let openedConnection = false
 
   beforeAll(async () => {
-    await AppDataSource.initialize()
-    await AppDataSource.runMigrations()
+    // The ci-pr integration runner already opens this connection in tests/integration/setup.ts.
+    // Opening it again throws. A unit-config run still has to open and migrate itself.
+    if (!AppDataSource.isInitialized) {
+      await AppDataSource.initialize()
+      await AppDataSource.runMigrations()
+      openedConnection = true
+    }
   })
 
   afterAll(async () => {
-    if (AppDataSource.isInitialized) {
+    if (openedConnection && AppDataSource.isInitialized) {
       await AppDataSource.destroy()
     }
   })
@@ -276,5 +275,162 @@ describeOrSkip('contacts/vendors API (set QUIVER_INTEGRATION_DB=1)', () => {
 
     const get = await request(app).get(`/api/contacts/${contactB.slug}`)
     expect(get.status).toBe(404)
+  })
+
+  /**
+   * QVR-125 D14 probe (BH125-2). Contacts and vendors write to `effectiveOrgId`. A read edge must
+   * not let `X-Org-Context` create, change or deactivate a row in the member practice.
+   */
+  it('read-edge portfolio org_user with X-Org-Context=<member> cannot create, change or deactivate member contacts or vendors', async () => {
+    const network = await makeOrg('Probe Network', networkType, false, { enableFacilities: false })
+    const member = await makeOrg('Probe Member Practice', practiceType)
+    const rel = new OrgRelationship()
+    rel.sourceOrgId = network.id
+    rel.targetOrgId = member.id
+    rel.context = portfolio
+    rel.isHipaaBa = false
+    rel.deactivatedAt = null
+    rel.metadata = null
+    await AppDataSource.getRepository(OrgRelationship).save(rel)
+
+    for (const roleKey of ['org_user', 'org_admin'] as const) {
+      const grant = new OrgFeatureGrant()
+      grant.orgId = network.id
+      grant.roleKey = roleKey
+      grant.featureKey = 'operational.facilities.manage'
+      grant.enabled = true
+      await AppDataSource.getRepository(OrgFeatureGrant).save(grant)
+    }
+
+    const networkAdmin = await makeUser(network)
+    const reader = await makeUser(network)
+    reader.isAdmin = false
+    await AppDataSource.getRepository(User).save(reader)
+
+    const [edge] = await new CrossOrgAccessResolver(AppDataSource).resolveAccess(
+      network.id,
+      member.id,
+      { isAdmin: false, isPlatformAdmin: false },
+    )
+    expect(edge?.accessLevel).toBe('read')
+
+    const memberContact = new Contact()
+    memberContact.slug = generateSlug()
+    memberContact.orgId = member.id
+    memberContact.prefix = null
+    memberContact.firstName = 'Member'
+    memberContact.lastName = 'Contact'
+    memberContact.suffix = null
+    memberContact.email = null
+    memberContact.phone = null
+    memberContact.phoneExt = null
+    memberContact.title = 'Original'
+    memberContact.notes = null
+    memberContact.deactivatedAt = null
+    await AppDataSource.getRepository(Contact).save(memberContact)
+
+    const memberVendor = new Vendor()
+    memberVendor.slug = generateSlug()
+    memberVendor.orgId = member.id
+    memberVendor.name = 'Member HVAC'
+    memberVendor.website = null
+    memberVendor.phone = null
+    memberVendor.phoneExt = null
+    memberVendor.addressLine1 = null
+    memberVendor.addressLine2 = null
+    memberVendor.city = null
+    memberVendor.state = null
+    memberVendor.postalCode = null
+    memberVendor.country = 'US'
+    memberVendor.notes = 'Original'
+    memberVendor.defaultContactId = null
+    memberVendor.deactivatedAt = null
+    await AppDataSource.getRepository(Vendor).save(memberVendor)
+
+    const memberSnapshot = async () => ({
+      contacts: (
+        await AppDataSource.getRepository(Contact).find({
+          where: { orgId: member.id },
+          order: { id: 'ASC' },
+        })
+      ).map((c) => ({
+        slug: c.slug,
+        firstName: c.firstName,
+        title: c.title,
+        deactivatedAt: c.deactivatedAt,
+      })),
+      vendors: (
+        await AppDataSource.getRepository(Vendor).find({
+          where: { orgId: member.id },
+          order: { id: 'ASC' },
+        })
+      ).map((v) => ({
+        slug: v.slug,
+        name: v.name,
+        notes: v.notes,
+        deactivatedAt: v.deactivatedAt,
+      })),
+    })
+    const before = await memberSnapshot()
+
+    principal = undefined
+    const appFor = (user: User, isAdmin: boolean) =>
+      makeTestApp(() =>
+        testPrincipal({
+          userId: user.id,
+          orgId: network.id,
+          orgSlug: network.slug,
+          isAdmin,
+          orgType: network.type,
+        }),
+      )
+    const app = appFor(reader, false)
+
+    // The feature gate passes on the home org, so a refusal below is the cross-org check.
+    const homeCreate = await request(app)
+      .post('/api/contacts')
+      .send({ firstName: 'Home', lastName: 'Only' })
+    expect(homeCreate.status).toBe(201)
+    expect(homeCreate.body.orgId).toBe(network.id)
+
+    const asMember = (req: request.Test) => req.set('X-Org-Context', member.slug)
+    const writes = {
+      'POST /api/contacts': await asMember(request(app).post('/api/contacts')).send({
+        firstName: 'Probe',
+        lastName: 'Create',
+      }),
+      'PATCH /api/contacts/:slug': await asMember(
+        request(app).patch(`/api/contacts/${memberContact.slug}`),
+      ).send({ title: 'Probe' }),
+      'DELETE /api/contacts/:slug': await asMember(
+        request(app).delete(`/api/contacts/${memberContact.slug}`),
+      ),
+      'POST /api/vendors': await asMember(request(app).post('/api/vendors')).send({
+        name: 'Probe Vendor',
+      }),
+      'PATCH /api/vendors/:slug': await asMember(
+        request(app).patch(`/api/vendors/${memberVendor.slug}`),
+      ).send({ notes: 'Probe' }),
+      'DELETE /api/vendors/:slug': await asMember(
+        request(app).delete(`/api/vendors/${memberVendor.slug}`),
+      ),
+    }
+    for (const [route, res] of Object.entries(writes)) {
+      expect([route, res.status, res.body.type]).toEqual([route, 403, '/problems/cross-org-denied'])
+    }
+    expect(await memberSnapshot()).toEqual(before)
+
+    // A full edge (network admin) still writes in the member practice.
+    const adminApp = appFor(networkAdmin, true)
+    const fullCreate = await asMember(request(adminApp).post('/api/contacts')).send({
+      firstName: 'Full',
+      lastName: 'Edge',
+    })
+    expect(fullCreate.status).toBe(201)
+    expect(fullCreate.body.orgId).toBe(member.id)
+    const fullPatch = await asMember(
+      request(adminApp).patch(`/api/vendors/${memberVendor.slug}`),
+    ).send({ notes: 'Full edge' })
+    expect(fullPatch.status).toBe(200)
   })
 })

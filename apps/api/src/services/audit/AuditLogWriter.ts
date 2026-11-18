@@ -1,9 +1,13 @@
 import { randomBytes } from 'node:crypto'
-import type { DataSource, QueryDeepPartialEntity } from 'typeorm'
+import type { DataSource, EntityManager, QueryDeepPartialEntity } from 'typeorm'
 import type { Request } from 'express'
-import { getAppendOnlyAuditLogRepository } from '../../repositories/auditLogRepository'
-import type { AuditLog } from '../../entities/AuditLog'
-import type { Principal } from '../../types/principal'
+import {
+  appendOnlyAuditLogGuards,
+  getAppendOnlyAuditLogRepository,
+} from '../../repositories/auditLogRepository'
+import { AuditLog } from '../../entities/AuditLog'
+import { composedMcpCallId } from '../../mcp/composeRequest'
+import type { Principal, PrincipalAuthn } from '../../types/principal'
 import { clientIpFromRequest } from '../../util/request'
 
 export type AuditLogEvent = {
@@ -77,6 +81,25 @@ export function redactDetails(
   return out
 }
 
+/**
+ * `details.assistant` for a row written while an assistant token is the
+ * principal. Null for a session. `mcpCallId` comes only from the composed
+ * request marker, never from a header.
+ */
+export function assistantAuditAttribution(
+  authn: PrincipalAuthn | undefined,
+  request: object | undefined,
+): Record<string, string> | null {
+  if (authn?.method !== 'assistant_bearer') return null
+  const mcpCallId = request != null ? composedMcpCallId(request) : null
+  return {
+    via: authn.via,
+    grantSlug: authn.grantSlug,
+    oauthClientId: authn.oauthClientId,
+    ...(mcpCallId != null ? { mcpCallId } : {}),
+  }
+}
+
 function requestIdForDetails(req: Request): string {
   const requestIdHeader = req.headers['x-request-id']
   return typeof requestIdHeader === 'string' && requestIdHeader.length > 0
@@ -115,10 +138,13 @@ export function buildAuditLogRowFromHttpRequest(
   delete baseDetails.userAgent
   delete baseDetails.requestPath
   delete baseDetails.requestMethod
+  delete baseDetails.assistant
   const details: Record<string, unknown> = {
     ...baseDetails,
     requestId,
   }
+  const assistant = assistantAuditAttribution(p?.authn, req)
+  if (assistant != null) details.assistant = assistant
   const ipAddress = clientIpFromRequest(req)
   return {
     actorUserId,
@@ -145,6 +171,15 @@ export async function insertAppendOnlyAuditLogRow(
   row: QueryDeepPartialEntity<AuditLog>,
 ): Promise<void> {
   const repo = getAppendOnlyAuditLogRepository(dataSource)
+  await repo.insert(row)
+}
+
+/** Same append-only insert, on the caller's transaction. */
+export async function insertAuditLogRowTx(
+  em: EntityManager,
+  row: QueryDeepPartialEntity<AuditLog>,
+): Promise<void> {
+  const repo = em.getRepository(AuditLog).extend(appendOnlyAuditLogGuards)
   await repo.insert(row)
 }
 
@@ -185,17 +220,22 @@ export async function appendAuditEvent(
     requestMethod?: string | null
     actingAsUserId?: number | null
   },
+  /** Pass the principal's `authn` whenever the caller can run inside a composed request. */
+  assistant?: { authn: PrincipalAuthn | undefined; request: object },
 ): Promise<void> {
   const d = redactDetails({ ...event.details })
   delete d.effectiveOrgId
   delete d.userAgent
   delete d.requestPath
   delete d.requestMethod
+  delete d.assistant
   const requestId =
     typeof d.requestId === 'string' && d.requestId.length > 0
       ? d.requestId
       : randomBytes(8).toString('hex')
   const details: Record<string, unknown> = { ...d, requestId }
+  const attribution = assistantAuditAttribution(assistant?.authn, assistant?.request)
+  if (attribution != null) details.assistant = attribution
   const row = {
     actorUserId: event.actorUserId,
     actorOrgId: event.actorOrgId,

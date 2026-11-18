@@ -56,11 +56,32 @@ export function getCognitoAssistantAppClientId(): string | null {
  * Empty or any other value is not an override.
  */
 export function readPlatformAssistantMcpOverride(): boolean | undefined {
-  const raw = process.env.PLATFORM_ASSISTANT_MCP
+  return readExactBooleanEnv('PLATFORM_ASSISTANT_MCP')
+}
+
+/** `PLATFORM_ASSISTANT_MCP_WRITE` wins only when it is exactly `true` or `false`. */
+export function readPlatformAssistantMcpWriteOverride(): boolean | undefined {
+  return readExactBooleanEnv('PLATFORM_ASSISTANT_MCP_WRITE')
+}
+
+function readExactBooleanEnv(name: string): boolean | undefined {
+  const raw = process.env[name]
   if (raw == null || raw.length === 0) return undefined
   if (raw === 'true') return true
   if (raw === 'false') return false
   return undefined
+}
+
+/**
+ * An integer env value, including 0 and negatives. Unset is not an override.
+ * Anything else is invalid and the limiter refuses the call.
+ */
+export function readAssistantLimitEnv(name: string): number | 'invalid' | undefined {
+  const raw = process.env[name]
+  if (raw == null || raw.length === 0) return undefined
+  if (!/^-?\d+$/.test(raw)) return 'invalid'
+  const value = Number(raw)
+  return Number.isSafeInteger(value) ? value : 'invalid'
 }
 
 export type AssistantRedirectEntry = { uri: string; displayName: string }
@@ -585,10 +606,18 @@ export function getDocumentsBucketName(): string {
   return name
 }
 
-/** Presigned URL TTL in seconds (default 5 minutes). */
+/** Presigned upload TTL in seconds (default 5 minutes). Above 900 refuses to start. */
 export function getDocumentsUrlTtlSeconds(): number {
   const n = parseInt(process.env.DOCUMENTS_URL_TTL_SECONDS ?? '300', 10)
+  if (Number.isFinite(n) && n > 900) {
+    throw new Error('DOCUMENTS_URL_TTL_SECONDS must be 900 or less')
+  }
   return Number.isFinite(n) && n > 0 ? n : 300
+}
+
+/** Agent download links never last longer than 300 seconds. */
+export function getDocumentsDownloadTtlSeconds(): number {
+  return Math.min(getDocumentsUrlTtlSeconds(), 300)
 }
 
 /**

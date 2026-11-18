@@ -2,7 +2,7 @@
 
 Audience: operators and developers implementing the practice and portfolio financial dashboards. This page is the live contract for metric definitions, date bases, delivered classification, and guards.
 
-Related: [Financial month-to-date — operations](./financial-month-to-date-operations.md) (plain-language meanings and worklists). Location rollup and scoped access are the same axis as [VCP Planner — data sources and attribution](./vcp-planner-data-and-attribution.md); the two pages do not dollar-tie-out.
+Related: [Financial month-to-date — operations](./financial-month-to-date-operations.md) (plain-language meanings and worklists). Location rollup and scoped access are the same axis as [VCP Planner — data sources and attribution](./vcp-planner-data-and-attribution.md); the two pages do not dollar-tie-out. Monthly history of the same KPIs is [KPI history](./kpi-history-architecture.md).
 
 ---
 
@@ -10,13 +10,13 @@ Related: [Financial month-to-date — operations](./financial-month-to-date-oper
 
 Two feature keys, two API prefixes. The financial dashboards are money-only (KPIs, location rollup, forecast). Patient worklists live on a separate Operational page and must not be fetched from the dashboard.
 
-| Shell route                                                                                                                                                 | Feature key                                                 | API prefix                                 |
-| ----------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------- | ------------------------------------------ |
-| `/financial/practice`                                                                                                                                       | `financial.dashboard.practice`                              | `/api/financial/practice`                  |
-| `/financial/portfolio`                                                                                                                                      | `financial.dashboard.portfolio`                             | `/api/financial/portfolio`                 |
-| `/operational/triage-worklists`                                                                                                                             | same key as the shell dashboard (`practice` or `portfolio`) | `/api/financial/{view}/worklist`           |
-| `/financial/practice/invoiced` (and `delivered` / `collected` / `draft-payments` / `refunds` / `billing-queue` / `upcoming-invoiced`; same under portfolio) | same key as the shell dashboard **and** `requirePhiAccess`  | `/api/financial/{view}/ledger`             |
-| `/financial/practice/opportunity-visits` (same under portfolio)                                                                                             | same key as the shell dashboard **and** `requirePhiAccess`  | `/api/financial/{view}/opportunity-visits` |
+| Shell route                                                                                                                                                 | Feature key                                                                                                                 | API prefix                                 |
+| ----------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------ |
+| `/financial/practice`                                                                                                                                       | `financial.dashboard.practice`                                                                                              | `/api/financial/practice`                  |
+| `/financial/portfolio`                                                                                                                                      | `financial.dashboard.portfolio`                                                                                             | `/api/financial/portfolio`                 |
+| `/operational/triage-worklists`                                                                                                                             | same key as the shell dashboard (`practice` or `portfolio`)                                                                 | `/api/financial/{view}/worklist`           |
+| `/financial/practice/invoiced` (and `delivered` / `collected` / `draft-payments` / `refunds` / `billing-queue` / `upcoming-invoiced`; same under portfolio) | same key as the shell dashboard. Practice ledger also mounts `requirePhiAccess`. Portfolio ledger uses the controller gate. | `/api/financial/{view}/ledger`             |
+| `/financial/practice/opportunity-visits` (same under portfolio)                                                                                             | same key as the shell dashboard. Practice mounts `requirePhiAccess`. Portfolio uses the controller gate.                    | `/api/financial/{view}/opportunity-visits` |
 
 Public handles are opaque slugs. Numeric location ids appear only as the existing mutually exclusive scope query (`locationId`, `operatingUnitSlug`, `tagSlug`, `practiceSlug`) used by VCP planner actuals and the portfolio dashboard. `practiceSlug` is a member practice in the hat rollup. A Network user stays on `/financial/portfolio?practiceSlug=…` and does **not** acquire `/financial/practice`. Out-of-hat slugs are 404. Unrestricted membership loads that practice’s catalog (including its unattributed bucket). Unit-scoped membership intersects granted locations with that practice only.
 
@@ -98,7 +98,7 @@ The sidebar omits Triage worklists when `canAccessPhi === false` (investors keep
 
 ## Rollup and scoped access
 
-Reuse `resolvePracticeOrgs` and `UNATTRIBUTED_LOCATION_ID = 0`. Unattributed is a visible bucket on an unrestricted practice read because `cdr_invoice.location_id` is often null.
+Reuse `resolvePracticeOrgs` and `UNATTRIBUTED_LOCATION_ID = 0`. The helper is the authorized financial tree for every eligible role: an investor, a portfolio parent, a holding parent, and a network. It walks forward portfolio and holding edges with no numeric hop cap, adds stakeholder targets that caller sources, then walks those targets' portfolio and holding descendants, and stops at a support-service organization. A deactivated org bridges nothing. Financial org-entry uses this tree. IWMS `resolveAccess` has no hop cap and is not a financial grant. Every aggregate category in the tree stays available. Patient demographic and clinical details stay out of stakeholder-reached practices. An investor home stays read-only. Group placement uses the practice group on the authorized path and has no numeric cap. Unattributed is a visible bucket on an unrestricted practice read because `cdr_invoice.location_id` is often null.
 
 Non-clinical operating-unit grants prune location slices **before** money is folded, same as VCP planner actuals. A unit-scoped caller’s practice total is the sum of granted locations only. Unattributed is omitted unless location `0` is in the requested set. This is a money surface, so it prunes; clinical charts stay practice-wide for a unit-scoped provider.
 
@@ -122,7 +122,7 @@ Delivered day uses the classification date (device delivery, visit date, or unve
 
 ## Invoice ledger
 
-Do not reuse `/api/cdr/invoices`. `GET /api/financial/{practice|portfolio}/ledger?kind=invoiced|delivered|collected|draft-payments|refunds|billing-queue|upcoming-invoiced` uses the same catalog prune as month-to-date, then `requireFeature` **and** `requirePhiAccess()`. Default page size 25, max 100. `limit=all` is allowed on this ledger only and returns the full matching set in one page with no silent cap. SQL `COUNT(DISTINCT invoice)` (or distinct unattributed payment group) plus `LIMIT`/`OFFSET` — omit `LIMIT`/`OFFSET` when `all`. Do not load matching PHI rows and slice in process. The kind switch is exhaustive; `upcoming-invoiced` is not Collected and not Delivered. `draft-payments` and `refunds` are Collected-card subtotals, not KPI cards.
+Do not reuse `/api/cdr/invoices`. `GET /api/financial/{practice|portfolio}/ledger?kind=invoiced|delivered|collected|draft-payments|refunds|billing-queue|upcoming-invoiced` uses the same catalog prune as month-to-date. Practice ledger mounts `requireFeature` and `requirePhiAccess()`. Portfolio ledger mounts `requireFeature` only. After the financial set is resolved, a stakeholder-reached practice is 403 and does not call `logDenial`. A portfolio or holding path still runs the PHI check. Default page size 25, max 100. `limit=all` is allowed on this ledger only and returns the full matching set in one page with no silent cap. SQL `COUNT(DISTINCT invoice)` (or distinct unattributed payment group) plus `LIMIT`/`OFFSET` — omit `LIMIT`/`OFFSET` when `all`. Do not load matching PHI rows and slice in process. The kind switch is exhaustive; `upcoming-invoiced` is not Collected and not Delivered. `draft-payments` and `refunds` are Collected-card subtotals, not KPI cards.
 
 Each row is one invoice, or an unattributed payment with a null invoice. For `invoiced`, `delivered`, `collected`, `draft-payments`, and `refunds`, `amountCents` is **only** the dollars that fed that card or subtotal this month. Extra columns are related **this-month** payments and adjustments on that invoice (not lifetime invoice history). `issuedAt` is the invoice service date (`issued_at`); it is null on unattributed payments and is not the delivered or collected classification instant. Child lines or payments are included so the UI can expand in place; this is not a second VCP-style tree. Each child carries `description` (line-item or payment text). The UI shows that text with the amount — never the kind label `line:` / `payment:`.
 
@@ -154,21 +154,11 @@ One location and one closed month, with no price concessions, ties this Delivere
 
 Every bucket date is a calendar date, not a time of day. The service, delivery, payment, adjustment, and return dates are the dates Suno records, read as UTC calendar dates. The visit date is the Suno appointment day when the nightly file set the appointment time, otherwise the clinic-local day of the appointment time from the live connection. A location with no time zone uses Central.
 
-### Excluded invoice statuses (`rule.excluded-invoice-statuses`)
-
-<!-- definition: rule.excluded-invoice-statuses -->
-
-Draft and canceled invoices are omitted. A null status stays in.
-
-Bucket date: service date (issued_at). Completion clock: America/Chicago completed month. Grain: invoice.
-
-<!-- /definition: rule.excluded-invoice-statuses -->
-
 ### Countable invoice (`rule.countable-invoice`)
 
 <!-- definition: rule.countable-invoice -->
 
-An invoice counts when it is not deactivated and its status is null or neither draft nor canceled.
+An invoice counts when it is not deactivated and its status is null or neither draft nor canceled. Draft and canceled invoices are omitted. A null status stays in.
 
 Bucket date: service date (issued_at). Completion clock: America/Chicago completed month. Grain: invoice.
 
@@ -228,7 +218,7 @@ Bucket date: none. Completion clock: none. Grain: line.
 
 <!-- definition: rule.price-concession-types -->
 
-An adjustment is a price concession when its type is mapped as one, such as a contractual allowance or a courtesy reduction. A write-off of an unpaid balance is not a price concession. The mapped type list is open until the adjustment types are inventoried. Not yet reflected in reported numbers.
+An adjustment is a price concession when its type is one the practice has mapped as a price concession. A write-off or a negotiated rate is not a price concession. Unmapped and typeless adjustments are Other, not concessions.
 
 Bucket date: none. Completion clock: none. Grain: adjustment.
 
@@ -268,7 +258,7 @@ Bucket date: none. Completion clock: none. Grain: none.
 
 <!-- definition: datapoint.revenue -->
 
-Invoiced revenue is the sum of active line amounts on countable invoices, on the invoice service date. The amount is the billed line total, gross, including tax. Deactivated lines are omitted. Planner revenue uses delivered revenue instead.
+Invoiced revenue is the sum of active line amounts on countable invoices, on the invoice service date. The amount is the billed line total before tax. Deactivated lines are omitted. Planner revenue uses delivered revenue instead.
 
 Bucket date: service date (issued_at). Completion clock: America/Chicago completed month. Grain: line.
 
@@ -278,7 +268,7 @@ Bucket date: service date (issued_at). Completion clock: America/Chicago complet
 
 <!-- definition: datapoint.delivered-revenue -->
 
-Delivered revenue is the sum of active line amounts on countable invoices, on the day the patient received what was sold, before tax. A device line counts on its delivery date. A device with no delivery date does not count. A service or fee line on a completed visit counts on the visit date. A service or fee line on a visit that is not completed does not count. A service or fee line with no visit counts on the service date once that day has passed. Each line counts on its own day, so a delivery split across months is split across those months. Return dollars are not in this amount until an export check decides whether a return is stamped on the original line or posted as its own negative line. An exchange is a return of the original item plus a new delivery of the replacement. The amount is the line total less line tax. Not yet reflected in reported numbers.
+Delivered revenue is the sum of active line amounts on countable invoices, on the day the patient received what was sold, before tax. A device line counts on its delivery date. A device with no delivery date does not count. A service or fee line on a completed visit counts on the visit date. A service or fee line on a visit that is not completed does not count. A service or fee line with no visit counts on the service date once that day has passed. Each line counts on its own day, so a delivery split across months is split across those months. Return dollars are not in this amount until an export check decides whether a return is stamped on the original line or posted as its own negative line. An exchange is a return of the original item plus a new delivery of the replacement. The amount is the line total less line tax.
 
 Bucket date: delivery date (delivered_at) for a device, the visit date (visit_anchor_date) for a service on a completed visit, or the service date (issued_at) for a line with no visit. Completion clock: America/Chicago completed month. Grain: line.
 
@@ -308,7 +298,7 @@ Bucket date: payment date (paid_at). Completion clock: location time zone throug
 
 <!-- definition: datapoint.adjustment -->
 
-Adjustments are write-offs and similar amounts posted in the month. They are not folded into collected.
+Adjustments are amounts posted in the month for a price concession, a write-off, a negotiated rate, or Other. The financial adjustments figure is the month’s full ledger, including adjustments with no invoice, and it is not the same total as the four buckets on the net figures. They are not folded into collected.
 
 Bucket date: adjustment date (adjusted_at). Completion clock: location time zone through as-of. Grain: adjustment.
 
@@ -318,7 +308,7 @@ Bucket date: adjustment date (adjusted_at). Completion clock: location time zone
 
 <!-- definition: datapoint.price-concession -->
 
-A price concession is an adjustment mapped as a price concession on a countable invoice. In revenue it counts in the month it posts. Average transaction price ties it to its sale. Both timings are pending SME review. The concession belongs to the line named on the adjustment. When the adjustment names no line, it is split across the invoice's active lines in proportion to their pre-tax amounts. Not yet reflected in reported numbers.
+Price concessions are the adjustment types each practice has mapped as a price concession. A write-off or a negotiated rate is not a price concession. Unmapped and typeless adjustments are Other, not concessions. In revenue a price concession counts in the month it posts. Average transaction price ties it to its sale. The concession belongs to the line named on the adjustment. When the adjustment names no line, it is split across the invoice's active lines in proportion to their pre-tax amounts.
 
 Bucket date: adjustment date (adjusted_at). Completion clock: America/Chicago completed month. Grain: adjustment.
 
@@ -338,7 +328,7 @@ Bucket date: service date (issued_at). Completion clock: America/Chicago complet
 
 <!-- definition: financial.invoiced -->
 
-Dollars billed this month, using the invoice service date.
+Dollars billed this month, before tax, using the invoice service date. Collected includes tax, so the gap between Invoiced and Collected is not the unpaid balance.
 
 Bucket date: service date (issued_at). Completion clock: location time zone through as-of. Grain: line.
 
@@ -378,7 +368,7 @@ Bucket date: payment date (paid_at). Completion clock: location time zone throug
 
 <!-- definition: financial.adjustments -->
 
-Adjustments (write-offs and similar) posted this month. They are not folded into collected.
+Adjustments posted this month, for a price concession, a write-off, a negotiated rate, or Other. The financial adjustments figure is the month’s full ledger, including adjustments with no invoice, and it is not the same total as the four buckets on the net figures. They are not folded into collected.
 
 Bucket date: adjustment date (adjusted_at). Completion clock: location time zone through as-of. Grain: adjustment.
 
@@ -404,11 +394,11 @@ Bucket date: payment date (paid_at). Completion clock: location time zone throug
 
 <!-- /definition: financial.refunds -->
 
-### Net delivered (`financial.net-delivered`)
+### Delivered after this month's adjustments (`financial.net-delivered`)
 
 <!-- definition: financial.net-delivered -->
 
-This month's delivered plus this month's adjustments, added as stored. A write-off is already negative, so it reduces the total. The sum includes every adjustment posted this month, not only write-offs on these deliveries. Planner net revenue takes price concessions into account only.
+This month's deliveries after every adjustment posted this month, including write-offs on older sales. The sum is the full ledger, so it is not matched to planner net revenue.
 
 Bucket date: the Delivered date for delivered lines, and the adjustment date (adjusted_at) for adjustments. Completion clock: location time zone through as-of. Grain: line.
 
@@ -428,7 +418,7 @@ Bucket date: scheduled_at in the location month. Completion clock: location time
 
 <!-- definition: financial.upcoming-invoiced -->
 
-Billed sales whose service date is still this month, after today. The same line sum as Invoiced, on a later window.
+Billed sales whose service date is still this month, after today, before tax. The same line sum as Invoiced, on a later window.
 
 Bucket date: service date (issued_at). Completion clock: location time zone through as-of. Grain: line.
 
@@ -438,7 +428,7 @@ Bucket date: service date (issued_at). Completion clock: location time zone thro
 
 <!-- definition: financial.billing-queue -->
 
-Invoices whose status is ready to bill or in billing. A completed sale with an outstanding balance is collected versus invoiced, not this queue.
+Invoices whose status is ready to bill or in billing. A completed sale with an unpaid balance is not in this queue. That sale still counts in Invoiced, before tax, and stays unpaid in Collected, which includes tax, so the gap between Invoiced and Collected is not the unpaid balance.
 
 Bucket date: none. Completion clock: location time zone through as-of. Grain: invoice.
 

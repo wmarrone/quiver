@@ -4,7 +4,6 @@ import { calendarMonthFromUtcMonthIndex } from '../rpt/rptProviderHoursService'
 import { queryDeclineLocationMonthSeries } from './vcpPlannerActiveDatabaseDeclineActuals'
 import { queryActiveDatabaseLocationMonthSeries } from './vcpPlannerActiveDatabaseActuals'
 import { queryAverageTransactionPriceByLocation } from './vcpPlannerAverageTransactionPriceActuals'
-import { queryCloseRateCountsByLocation } from './vcpPlannerCloseRateActuals'
 import { queryCloseReversalsByLocation } from '../metrics/closeReversal'
 import { queryChannelPrimitivesByLocation } from './vcpPlannerNewPatientChannelActuals'
 import { checkOrgCohortWatermarks } from './vcpPlannerPatientCohortFacts'
@@ -12,6 +11,11 @@ import {
   queryOpportunityCountsByLocationMonth,
   queryScheduledOpportunityCountsByLocation,
 } from './vcpPatientOpportunityQueries'
+import {
+  ADJUSTMENT_BUCKET_KEYS,
+  plannerBucketScalarKey,
+  revenueBucketSeriesKey,
+} from '@quiver/types'
 import { queryRevenueByLocationMonthly } from '../metrics/revenueByLocationMonth'
 import { queryRepurchaseRateCountsByLocation } from './vcpPlannerRepurchaseRateActuals'
 import { queryOpportunisticTestingCountsByLocation } from './vcpPlannerOpportunisticTestingActuals'
@@ -108,7 +112,6 @@ export async function gatherPlannerPrimitives(
     activeRows,
     declineRows,
     cohortRows,
-    closeRows,
     channelRows,
     oppMonthRows,
     scheduledRows,
@@ -140,7 +143,6 @@ export async function gatherPlannerPrimitives(
       `,
       [orgIds, ...calendarMonths.flatMap((m) => [m.year, m.month])],
     ),
-    queryCloseRateCountsByLocation(dataSource, { orgIds, window }),
     queryChannelPrimitivesByLocation(dataSource, { orgIds, window }),
     queryOpportunityCountsByLocationMonth(dataSource, orgIds, window),
     queryScheduledOpportunityCountsByLocation(dataSource, orgIds, window),
@@ -157,6 +159,9 @@ export async function gatherPlannerPrimitives(
     const cell = loc(row.locationId)
     cell.revenueCentsSeries[i]! += row.revenueCents
     cell.revenueCents += row.revenueCents
+    for (const bucket of ADJUSTMENT_BUCKET_KEYS) {
+      cell[revenueBucketSeriesKey(bucket)][i]! += row.buckets[bucket]
+    }
   }
 
   for (const row of unitRows) {
@@ -171,6 +176,10 @@ export async function gatherPlannerPrimitives(
     cell.atpShareSum += row.shareSum
     cell.atpPrivateWeightedCents += row.privateWeightedCents
     cell.atpPrivateShareSum += row.privateShareSum
+    for (const bucket of ADJUSTMENT_BUCKET_KEYS) {
+      cell[plannerBucketScalarKey('atp', bucket)] += row.buckets[bucket]
+      cell[plannerBucketScalarKey('atpPrivate', bucket)] += row.privateBuckets[bucket]
+    }
   }
 
   for (const row of tpaRows) {
@@ -178,6 +187,10 @@ export async function gatherPlannerPrimitives(
     cell.tpaFitCents += row.fitCents
     cell.tpaFitCount += row.fitCount
     cell.tpaAddlCents += row.addlCents
+    for (const bucket of ADJUSTMENT_BUCKET_KEYS) {
+      cell[plannerBucketScalarKey('tpaFit', bucket)] += row.fitBuckets[bucket]
+      cell[plannerBucketScalarKey('tpaAddl', bucket)] += row.addlBuckets[bucket]
+    }
   }
 
   for (const row of usedRows) {
@@ -236,14 +249,10 @@ export async function gatherPlannerPrimitives(
     }
   }
 
-  for (const row of closeRows) {
-    const cell = loc(row.locationId)
-    cell.closeNewPatientCount += row.newPatientCount
-    cell.closeClosedCount += row.closedCount
-  }
-
   for (const row of channelRows) {
     const cell = loc(row.locationId)
+    cell.closeNewPatientCount += row.newPatientTpaCount + row.newPatientPrivateCount
+    cell.closeClosedCount += row.closedCount
     cell.channelNewTpaCount += row.newPatientTpaCount
     cell.channelNewPrivateCount += row.newPatientPrivateCount
     cell.channelBookedTpaSoldPrivateCount += row.bookedTpaSoldPrivateCount

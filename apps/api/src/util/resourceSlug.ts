@@ -1,5 +1,10 @@
 import type { Request, Response } from 'express'
-import { PROBLEM_TYPES, sendProblem } from '../middleware/problemJson'
+import {
+  PROBLEM_TYPES,
+  problemResult,
+  sendProblemResult,
+  type ProblemResult,
+} from '../middleware/problemJson'
 
 /** Matches org/user/location/relationship slug format (see docs/identity-and-auth-architecture.md §2). */
 const SLUG_MAX = 24
@@ -44,39 +49,37 @@ export function requireSlugParam(
   resourceNoun: string,
   messageMode: SlugParamMessageMode = 'format-only',
 ): string | null {
-  const slugParsed = parseResourceSlugParam(req.params['slug'])
-  if (messageMode === 'format-or-missing') {
-    if (slugParsed === 'invalid') {
-      sendProblem(
-        res,
-        400,
-        PROBLEM_TYPES.badRequest,
-        'Invalid slug',
-        `${resourceNoun} slug must be 1–24 alphanumeric characters`,
-      )
-      return null
-    }
-    if (slugParsed == null) {
-      sendProblem(
-        res,
-        400,
-        PROBLEM_TYPES.badRequest,
-        'Invalid slug',
-        `${resourceNoun} slug is required`,
-      )
-      return null
-    }
-    return slugParsed
-  }
-  if (slugParsed === 'invalid' || slugParsed == null) {
-    sendProblem(
-      res,
-      400,
-      PROBLEM_TYPES.badRequest,
-      'Invalid slug',
-      `${resourceNoun} slug must be 1–24 alphanumeric characters`,
-    )
+  const parsed = slugParamResult(req.params['slug'], resourceNoun, messageMode)
+  if (parsed.kind === 'problem') {
+    sendProblemResult(res, parsed)
     return null
   }
-  return slugParsed
+  return parsed.slug
+}
+
+/** Pure twin of `requireSlugParam` for services. Same messages and modes. */
+export function slugParamResult(
+  raw: string | string[] | undefined,
+  resourceNoun: string,
+  messageMode: SlugParamMessageMode = 'format-only',
+): { kind: 'slug'; slug: string } | ProblemResult {
+  const slugParsed = parseResourceSlugParam(raw)
+  const badFormat = problemResult(
+    400,
+    PROBLEM_TYPES.badRequest,
+    'Invalid slug',
+    `${resourceNoun} slug must be 1–24 alphanumeric characters`,
+  )
+  if (slugParsed === 'invalid') return badFormat
+  if (slugParsed == null) {
+    return messageMode === 'format-or-missing'
+      ? problemResult(
+          400,
+          PROBLEM_TYPES.badRequest,
+          'Invalid slug',
+          `${resourceNoun} slug is required`,
+        )
+      : badFormat
+  }
+  return { kind: 'slug', slug: slugParsed }
 }

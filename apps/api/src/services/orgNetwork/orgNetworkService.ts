@@ -8,10 +8,11 @@ import type {
 } from '@quiver/types'
 import { Org } from '../../entities/Org'
 import { OrgRelationship } from '../../entities/OrgRelationship'
-import { CrossOrgAccessResolver } from '../authz/CrossOrgAccessResolver'
+import { resolveMergedOrgAdmission } from '../authz/mergedOrgAdmission'
+import { ORG_NETWORK_MAX_DEPTH } from '../orgs/orgNetworkDepth'
+import { VcpOrgRollupService } from '../vcp/vcpOrgRollupService'
 
-/** Matches CrossOrgAccessResolver bounded BFS depth. */
-export const ORG_NETWORK_MAX_DEPTH = 5
+export { ORG_NETWORK_MAX_DEPTH }
 
 function orgToResponse(o: Org): OrgResponse {
   return {
@@ -59,11 +60,7 @@ function relationshipMatchesFilters(
 }
 
 export class OrgNetworkService {
-  private readonly accessResolver: CrossOrgAccessResolver
-
-  constructor(private readonly dataSource: DataSource) {
-    this.accessResolver = new CrossOrgAccessResolver(dataSource)
-  }
+  constructor(private readonly dataSource: DataSource) {}
 
   async getWholeNetwork(query: OrgNetworkQuery): Promise<OrgNetworkResponse> {
     const orgRepo = this.dataSource.getRepository(Org)
@@ -73,8 +70,13 @@ export class OrgNetworkService {
     const relRepo = this.dataSource.getRepository(OrgRelationship)
     const relWhere = query.includeDeactivated ? {} : { deactivatedAt: IsNull() }
     const relRows = await relRepo.find({ where: relWhere, order: { id: 'ASC' } })
+    const orgIds = new Set(orgs.map((o) => o.id))
     const relationships = relRows
-      .filter((r) => relationshipMatchesFilters(r, query.contextCodes, query.hipaaBaOnly))
+      .filter(
+        (r) =>
+          relationshipMatchesFilters(r, query.contextCodes, query.hipaaBaOnly) &&
+          (query.includeDeactivated || (orgIds.has(r.sourceOrgId) && orgIds.has(r.targetOrgId))),
+      )
       .map(relToResponse)
 
     const orgResponses = orgs.map(orgToResponse)
@@ -111,6 +113,16 @@ export class OrgNetworkService {
     const filteredRels = allRels.filter((r) =>
       relationshipMatchesFilters(r, query.contextCodes, query.hipaaBaOnly),
     )
+    const activeOrgIds = query.includeDeactivated
+      ? null
+      : new Set(
+          (
+            await orgRepo.find({
+              where: { deactivatedAt: IsNull() },
+              select: ['id'],
+            })
+          ).map((o) => o.id),
+        )
 
     const visitedOrgIds = new Set<number>([focusOrg.id])
     const includedRelIds = new Set<number>()
@@ -127,6 +139,9 @@ export class OrgNetworkService {
             neighbor = rel.sourceOrgId
           }
           if (neighbor == null) {
+            continue
+          }
+          if (activeOrgIds != null && !activeOrgIds.has(neighbor)) {
             continue
           }
           includedRelIds.add(rel.id)
@@ -148,12 +163,13 @@ export class OrgNetworkService {
       orgResponses = orgResponses.filter((o) => o.deactivatedAt == null)
     }
 
+    const returnedOrgIds = new Set(orgResponses.map((o) => o.id))
     const relationships = filteredRels
       .filter(
         (r) =>
           includedRelIds.has(r.id) &&
-          visitedOrgIds.has(r.sourceOrgId) &&
-          visitedOrgIds.has(r.targetOrgId),
+          returnedOrgIds.has(r.sourceOrgId) &&
+          returnedOrgIds.has(r.targetOrgId),
       )
       .map(relToResponse)
 
@@ -189,21 +205,28 @@ export class OrgNetworkService {
     }
 
     const overlay: Record<string, OrgNetworkAccessEntry> = {}
+    const financialTree = await new VcpOrgRollupService(this.dataSource).authorizedFinancialTree(
+      perspectiveOrg.id,
+      { isAdmin: true },
+    )
     for (const target of orgs) {
       if (target.id === perspectiveOrg.id) {
         continue
       }
-      const grants = await this.accessResolver.resolveAccess(perspectiveOrg.id, target.id, {
+      const resolved = await resolveMergedOrgAdmission(this.dataSource, {
+        sourceOrgId: perspectiveOrg.id,
+        targetOrgId: target.id,
         isAdmin: true,
         isPlatformAdmin: false,
+        tree: financialTree,
       })
-      if (grants.length === 0) {
+      const entry = resolved.admission
+      if (entry == null) {
         continue
       }
-      const best = grants[0]!
       overlay[target.slug] = {
-        accessLevel: best.accessLevel,
-        canAccessPhi: best.canAccessPhi,
+        accessLevel: entry.accessLevel,
+        canAccessPhi: entry.canAccessPhi,
       }
     }
     return overlay

@@ -55,9 +55,13 @@ function problemDetail(res: Response): string | undefined {
 
 function mockPutOverridesDs(opts: {
   org: { id: number; slug: string; type: number } | null
-  edges?: Array<{ id: number; isHipaaBa: boolean }>
+  edges?: Array<{ id: number; isHipaaBa: boolean; targetOrgId?: number }>
   allowEdgeLoad?: boolean
 }): { ds: DataSource; transaction: ReturnType<typeof vi.fn> } {
+  const edges = (opts.edges ?? []).map((e) => ({
+    ...e,
+    targetOrgId: e.targetOrgId ?? e.id,
+  }))
   const transaction = vi.fn(async (fn: (em: unknown) => Promise<unknown>) => {
     const em = {
       getRepository: (entity: unknown) => {
@@ -80,13 +84,16 @@ function mockPutOverridesDs(opts: {
   const ds = {
     getRepository: (entity: unknown) => {
       if (entity === Org) {
-        return { findOne: vi.fn().mockResolvedValue(opts.org) }
+        return {
+          findOne: vi.fn().mockResolvedValue(opts.org),
+          find: vi.fn().mockResolvedValue(edges.map((e) => ({ id: e.targetOrgId }))),
+        }
       }
       if (entity === OrgRelationship) {
         if (opts.allowEdgeLoad === false) {
           throw new Error('should not load support_service edges')
         }
-        return { find: vi.fn().mockResolvedValue(opts.edges ?? []) }
+        return { find: vi.fn().mockResolvedValue(edges) }
       }
       throw new Error(`unexpected getRepository: ${String(entity)}`)
     },
@@ -97,7 +104,11 @@ function mockPutOverridesDs(opts: {
 
 const clinicalOverrides = {
   featureOverrides: [
-    { roleKey: 'org_admin' as const, featureKey: 'cdr.clinical-review.read' as const, enabled: true },
+    {
+      roleKey: 'org_admin' as const,
+      featureKey: 'cdr.clinical-review.read' as const,
+      enabled: true,
+    },
   ],
 }
 
@@ -174,7 +185,11 @@ describe('createOrgFeatureAccessController.putOverrides', () => {
     const c = createOrgFeatureAccessController(ds)
     const auditLog = vi.fn()
     const res = makeRes()
-    await c.putOverrides(makeReq({ log: auditLog }, platformPrincipal, 'acme', clinicalOverrides), res, vi.fn())
+    await c.putOverrides(
+      makeReq({ log: auditLog }, platformPrincipal, 'acme', clinicalOverrides),
+      res,
+      vi.fn(),
+    )
     expect(res.status).toHaveBeenCalledWith(400)
     expect(problemDetail(res)).toBe(SUPPORT_SERVICE_CLINICAL_REQUIRES_BA_MESSAGE)
     expect(transaction).not.toHaveBeenCalled()
@@ -189,7 +204,11 @@ describe('createOrgFeatureAccessController.putOverrides', () => {
     const c = createOrgFeatureAccessController(ds)
     const auditLog = vi.fn()
     const res = makeRes()
-    await c.putOverrides(makeReq({ log: auditLog }, platformPrincipal, 'acme', clinicalOverrides), res, vi.fn())
+    await c.putOverrides(
+      makeReq({ log: auditLog }, platformPrincipal, 'acme', clinicalOverrides),
+      res,
+      vi.fn(),
+    )
     expect(res.status).toHaveBeenCalledWith(400)
     expect(problemDetail(res)).toBe(SUPPORT_SERVICE_CLINICAL_REQUIRES_BA_MESSAGE)
     expect(transaction).not.toHaveBeenCalled()
@@ -206,7 +225,11 @@ describe('createOrgFeatureAccessController.putOverrides', () => {
     const c = createOrgFeatureAccessController(ds)
     const auditLog = vi.fn()
     const res = makeRes()
-    await c.putOverrides(makeReq({ log: auditLog }, platformPrincipal, 'acme', clinicalOverrides), res, vi.fn())
+    await c.putOverrides(
+      makeReq({ log: auditLog }, platformPrincipal, 'acme', clinicalOverrides),
+      res,
+      vi.fn(),
+    )
     expect(res.status).toHaveBeenCalledWith(400)
     expect(problemDetail(res)).toBe(SUPPORT_SERVICE_CLINICAL_REQUIRES_BA_MESSAGE)
     expect(transaction).not.toHaveBeenCalled()
@@ -223,7 +246,11 @@ describe('createOrgFeatureAccessController.putOverrides', () => {
     const c = createOrgFeatureAccessController(ds)
     const auditLog = vi.fn().mockResolvedValue(undefined)
     const res = makeRes()
-    await c.putOverrides(makeReq({ log: auditLog }, platformPrincipal, 'acme', clinicalOverrides), res, vi.fn())
+    await c.putOverrides(
+      makeReq({ log: auditLog }, platformPrincipal, 'acme', clinicalOverrides),
+      res,
+      vi.fn(),
+    )
     expect(res.status).toHaveBeenCalledWith(204)
     expect(transaction).toHaveBeenCalledTimes(1)
     expect(auditLog).toHaveBeenCalledTimes(1)

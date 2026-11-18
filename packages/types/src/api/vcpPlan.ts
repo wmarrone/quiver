@@ -1,4 +1,8 @@
-import type { ArchimedesInputs, ArchimedesLeverKey } from '../archimedes/levers.js'
+import type {
+  ArchimedesInputs,
+  ArchimedesLeverKey,
+  ArchimedesPulledKey,
+} from '../archimedes/levers.js'
 import type {
   ArchimedesScenarioInput,
   ArchimedesSimResult,
@@ -17,6 +21,11 @@ export type VcpPlanUnitModel = {
   difficulty?: Partial<Record<ArchimedesLeverKey, 1 | 2 | 3 | 4 | 5>>
   tornadoPct?: 5 | 10 | 20
   throughputSource?: ArchimedesThroughputSource
+  /**
+   * Lever keys hydration filled from measured actuals. The server writes this.
+   * A missing list means the provenance is unknown.
+   */
+  pulledKeys?: readonly ArchimedesPulledKey[]
 }
 
 export type VcpPlanUnitResponse = {

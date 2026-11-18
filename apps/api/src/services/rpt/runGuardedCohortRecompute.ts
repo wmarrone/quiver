@@ -1,20 +1,8 @@
-import { generateSlug } from '@quiver/types'
 import type { DataSource } from 'typeorm'
 import { getCommitSha } from '../../config/env'
 import { LostOrgIngestLeaseError } from '../cdr/orgIngestLease'
-import {
-  acquireCohortRecomputeLock,
-  CohortFenceLostError,
-  releaseCohortRecomputeLock,
-  renewCohortRecomputeLock,
-} from './cohortRecomputeLock'
-import {
-  COHORT_RECOMPUTE_LOCK_RENEW_MS,
-  COHORT_RECOMPUTE_RENEW_LOST_AFTER_MS,
-  COHORT_RECOMPUTE_RUNNING_TTL_MS,
-  instantMs,
-  scheduleCohortRenew,
-} from './cohortRecomputeClock'
+import { CohortFenceLostError } from './cohortRecomputeLock'
+import { withCohortRecomputeLease, type CohortLease } from './cohortRecomputeLease'
 import {
   writeCohortCompletionIfAbsent,
   writeCohortIntentJob,
@@ -24,13 +12,15 @@ import {
   type CohortRunDetails,
 } from './cohortRecomputeAudit'
 import { patientCohortComputationVersion } from './patientCohortComputationVersion'
+import { writeMonthlyKpiHistory } from '../kpiHistory/writeMonthlyKpiHistory'
+import { readRevision } from '../vcp/concessionMappingRevision'
 import { writeOrgPlannerMetricSnapshot } from '../vcp/vcpPlannerMetricSnapshot'
 import {
   CohortMonthsStoppedError,
   createRptPatientCohortsService,
   type CohortMonthWriteCounts,
 } from './rptPatientCohortsService'
-import { parseCalendarMonth } from './rptProviderHoursService'
+import { parseCalendarMonth, type CalendarMonth } from './rptProviderHoursService'
 
 const ZERO: CohortMonthWriteCounts = { monthsVisited: 0, rowsDeleted: 0, rowsInserted: 0 }
 
@@ -185,25 +175,32 @@ export async function runGuardedCohortRecompute(
     return { outcome: 'malformed_payload', skipped: false, counts: ZERO, snapshotRows: 0 }
   }
 
-  let holder = input.holder
-  if (holder == null) {
-    holder = generateSlug()
-    const acquired = await acquireCohortRecomputeLock(
-      input.dataSource,
-      input.orgId,
-      holder,
-      COHORT_RECOMPUTE_RUNNING_TTL_MS,
-    )
-    if (!acquired) {
-      await writeCohortSkip(input.dataSource, input.orgId, input.identity, {
-        from: input.from,
-        to: input.to,
-        environment: input.environment,
-      })
-      return { outcome: 'skipped_lock_held', skipped: true, counts: ZERO, snapshotRows: 0 }
-    }
+  const leased = await withCohortRecomputeLease({
+    dataSource: input.dataSource,
+    orgId: input.orgId,
+    holder: input.holder,
+    deferRelease: input.deferRelease,
+    throwIfLostLease: input.throwIfLostLease,
+    run: (lease) => runHeld(input, from, to, lease),
+  })
+  if (!leased.acquired) {
+    await writeCohortSkip(input.dataSource, input.orgId, input.identity, {
+      from: input.from,
+      to: input.to,
+      environment: input.environment,
+    })
+    return { outcome: 'skipped_lock_held', skipped: true, counts: ZERO, snapshotRows: 0 }
   }
+  return leased.result
+}
 
+async function runHeld(
+  input: GuardedCohortRunInput,
+  from: CalendarMonth,
+  to: CalendarMonth,
+  lease: CohortLease,
+): Promise<GuardedCohortRunResult> {
+  const holder = lease.holder
   const base: CohortRunDetails = {
     runSlug: input.runSlug,
     from: input.from,
@@ -219,105 +216,85 @@ export async function runGuardedCohortRecompute(
     ...(input.taskId != null ? { taskId: input.taskId } : {}),
   }
 
-  let lost = false
-  let lastSuccessMs = instantMs()
-  const markLostFromRenew = (ok: boolean): void => {
-    if (!ok) lost = true
-    else lastSuccessMs = instantMs()
+  if (input.writeIntent) {
+    await writeCohortIntentJob(input.dataSource, input.orgId, input.identity, base)
   }
 
-  const renew = async (): Promise<void> => {
-    try {
-      const ok = await renewCohortRecomputeLock(input.dataSource, input.orgId, holder!)
-      markLostFromRenew(ok)
-    } catch {
-      if (instantMs() - lastSuccessMs > COHORT_RECOMPUTE_RENEW_LOST_AFTER_MS) {
-        lost = true
-      }
-    }
+  const switched = await lease.confirmHeld()
+  if (!switched) {
+    return failWith(input, base, ZERO, 'lock_expired_before_start')
   }
 
-  const stopTimer = scheduleCohortRenew(() => {
-    void renew()
-  }, COHORT_RECOMPUTE_LOCK_RENEW_MS)
+  const workerVersion = patientCohortComputationVersion()
+  if (workerVersion !== input.newVersion) {
+    return failWith(input, base, ZERO, 'version_changed', { workerCommitSha: getCommitSha() })
+  }
 
+  const cohorts = createRptPatientCohortsService(input.dataSource)
+  let counts = ZERO
+  const throwIfStopped = lease.throwIfStopped
   try {
-    if (input.writeIntent) {
-      await writeCohortIntentJob(input.dataSource, input.orgId, input.identity, base)
-    }
-
-    const switched = await renewCohortRecomputeLock(input.dataSource, input.orgId, holder)
-    if (!switched) {
-      return failWith(input, base, ZERO, 'lock_expired_before_start')
-    }
-    lastSuccessMs = instantMs()
-
-    const workerVersion = patientCohortComputationVersion()
-    if (workerVersion !== input.newVersion) {
-      return failWith(input, base, ZERO, 'version_changed', { workerCommitSha: getCommitSha() })
-    }
-
-    const cohorts = createRptPatientCohortsService(input.dataSource)
-    let counts = ZERO
-    const throwIfStopped = (): void => {
-      input.throwIfLostLease?.()
-      if (lost) throw new CohortFenceLostError()
-    }
-    try {
-      counts = await cohorts.recomputeOrgMonths(input.orgId, from, to, {
-        throwIfLostLease: throwIfStopped,
-        fence: { holder },
-      })
-    } catch (err) {
-      if (err instanceof CohortMonthsStoppedError) {
-        counts = err.counts
-        if (err.lease != null) {
-          await writeCompletionRetry(
-            input,
-            completionFrom(base, counts, 'failed', { reason: 'lost_lease' }),
-          )
-          throw err.lease
-        }
-        return failWith(input, base, counts, 'cohort_lock_lost')
-      }
-      return failWith(input, base, counts, 'handler_failed')
-    }
-
-    let snapshotRows = 0
-    try {
-      snapshotRows = await writeOrgPlannerMetricSnapshot(
-        input.dataSource,
-        input.orgId,
-        new Date(),
-        throwIfStopped,
-        { holder },
-      )
-    } catch (err) {
-      if (err instanceof LostOrgIngestLeaseError) {
+    counts = await cohorts.recomputeOrgMonths(input.orgId, from, to, {
+      throwIfLostLease: throwIfStopped,
+      fence: { holder },
+    })
+  } catch (err) {
+    if (err instanceof CohortMonthsStoppedError) {
+      counts = err.counts
+      if (err.lease != null) {
         await writeCompletionRetry(
           input,
           completionFrom(base, counts, 'failed', { reason: 'lost_lease' }),
         )
-        throw err
+        throw err.lease
       }
-      if (err instanceof CohortFenceLostError) {
-        return failWith(input, base, counts, 'cohort_lock_lost')
-      }
-      return failWith(input, base, counts, 'handler_failed')
+      return failWith(input, base, counts, 'cohort_lock_lost')
     }
-
-    const wrote = await writeCompletionRetry(
-      input,
-      completionFrom(base, counts, 'succeeded', { snapshotRows }),
-    )
-    if (!wrote) {
-      return { outcome: 'completion_audit_failed', skipped: false, counts, snapshotRows }
-    }
-    return { outcome: 'completed', skipped: false, counts, snapshotRows }
-  } finally {
-    stopTimer()
-    if (input.deferRelease !== true) {
-      await releaseCohortRecomputeLock(input.dataSource, input.orgId, holder)
-    }
+    return failWith(input, base, counts, 'handler_failed')
   }
+
+  let snapshotRows = 0
+  try {
+    const mappingRevision = (await readRevision(input.dataSource, input.orgId)).currentRevision
+    snapshotRows = await writeOrgPlannerMetricSnapshot(
+      input.dataSource,
+      input.orgId,
+      new Date(),
+      throwIfStopped,
+      { holder },
+      { mappingRevision },
+    )
+    const historyFrom = parseCalendarMonth(input.from)
+    const historyTo = parseCalendarMonth(input.to)
+    if (historyFrom != null && historyTo != null) {
+      snapshotRows += await writeMonthlyKpiHistory(
+        input.dataSource,
+        input.orgId,
+        historyFrom,
+        historyTo,
+        { holder, throwIfStopped, mappingRevision },
+      )
+    }
+  } catch (err) {
+    if (err instanceof LostOrgIngestLeaseError) {
+      await writeCompletionRetry(
+        input,
+        completionFrom(base, counts, 'failed', { reason: 'lost_lease' }),
+      )
+      throw err
+    }
+    if (err instanceof CohortFenceLostError) {
+      return failWith(input, base, counts, 'cohort_lock_lost')
+    }
+    return failWith(input, base, counts, 'handler_failed')
+  }
+
+  const wrote = await writeCompletionRetry(
+    input,
+    completionFrom(base, counts, 'succeeded', { snapshotRows }),
+  )
+  if (!wrote) {
+    return { outcome: 'completion_audit_failed', skipped: false, counts, snapshotRows }
+  }
+  return { outcome: 'completed', skipped: false, counts, snapshotRows }
 }

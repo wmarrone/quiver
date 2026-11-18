@@ -64,7 +64,7 @@ describe('numeric object on MySQL', () => {
     const fields = plannerPrimitiveFields()
     const doc = snapshot(fields)
     expect(Object.keys(doc)).toHaveLength(fields.length)
-    expect(fields).toHaveLength(60)
+    expect(fields).toHaveLength(80)
     const host = process.env.DB_HOST ?? '127.0.0.1'
     const port = Number(process.env.DB_PORT ?? '3306')
     const user = process.env.DB_USER ?? 'root'

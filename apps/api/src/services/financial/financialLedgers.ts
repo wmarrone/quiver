@@ -1,5 +1,5 @@
 import type { DataSource } from 'typeorm'
-import { activeLineSql, countableInvoiceSql } from '@quiver/definitions'
+import { activeLineSql, countableInvoiceSql, netLineCentsSql } from '@quiver/definitions'
 import { draftInvoiceWhere } from '../metrics/invoiceScope'
 import {
   FINANCIAL_BILLING_QUEUE_STATUSES,
@@ -222,7 +222,7 @@ async function listIssuedAtLedger(
     .addSelect('patient.familyName', 'familyName')
     .addSelect('patient.ehrId', 'patientEhrId')
     .addSelect(locSql, 'locationId')
-    .addSelect('COALESCE(SUM(CAST(line.totalAmountCents AS SIGNED)), 0)', 'cents')
+    .addSelect(`COALESCE(SUM(CAST(${netLineCentsSql()} AS SIGNED)), 0)`, 'cents')
     .addSelect('MIN(invoice.issued_at)', 'issuedAt')
     .addSelect('MIN(invoice.issued_at)', 'metricAt')
     .where('invoice.orgId IN (:...orgIds)', { orgIds: catalog.orgIds })
@@ -233,7 +233,7 @@ async function listIssuedAtLedger(
     .andWhere(`${locSql} IN (:...locationIds)`, { locationIds: catalog.locationIds })
     .groupBy('invoice.id')
     .addGroupBy('patient.id')
-    .orderBy('COALESCE(SUM(CAST(line.totalAmountCents AS SIGNED)), 0)', page.order)
+    .orderBy(`COALESCE(SUM(CAST(${netLineCentsSql()} AS SIGNED)), 0)`, page.order)
     .addOrderBy('invoice.id', page.order)
   const raw = await applyLedgerPaging(rawQb, page).getRawMany<GroupRaw>()
 
@@ -293,7 +293,7 @@ export async function listBillingQueueLedger(
     .addSelect('patient.familyName', 'familyName')
     .addSelect('patient.ehrId', 'patientEhrId')
     .addSelect(locSql, 'locationId')
-    .addSelect('COALESCE(SUM(CAST(line.totalAmountCents AS SIGNED)), 0)', 'cents')
+    .addSelect(`COALESCE(SUM(CAST(${netLineCentsSql()} AS SIGNED)), 0)`, 'cents')
     .addSelect('MIN(invoice.issued_at)', 'issuedAt')
     .addSelect('MIN(invoice.issued_at)', 'metricAt')
     .where('invoice.orgId IN (:...orgIds)', queueWhere)
@@ -302,7 +302,7 @@ export async function listBillingQueueLedger(
     .andWhere(`${locSql} IN (:...locationIds)`, queueWhere)
     .groupBy('invoice.id')
     .addGroupBy('patient.id')
-    .orderBy('COALESCE(SUM(CAST(line.totalAmountCents AS SIGNED)), 0)', page.order)
+    .orderBy(`COALESCE(SUM(CAST(${netLineCentsSql()} AS SIGNED)), 0)`, page.order)
     .addOrderBy('invoice.id', page.order)
   const raw = await applyLedgerPaging(rawQb, page).getRawMany<GroupRaw>()
 
@@ -628,7 +628,7 @@ async function loadLineChildren(
         .select('invoice.id', 'invoiceId')
         .addSelect('line.slug', 'slug')
         .addSelect('line.description', 'description')
-        .addSelect('CAST(line.totalAmountCents AS SIGNED)', 'cents')
+        .addSelect(`CAST(${netLineCentsSql()} AS SIGNED)`, 'cents')
         .addSelect('invoice.issuedAt', 'metricAt')
         .where('invoice.id IN (:...invoiceIds)', { invoiceIds })
         .andWhere(activeLineSql('line'))
@@ -673,7 +673,7 @@ async function loadLineChildren(
         .select('invoice.id', 'invoiceId')
         .addSelect('line.slug', 'slug')
         .addSelect('line.description', 'description')
-        .addSelect('CAST(line.totalAmountCents AS SIGNED)', 'cents')
+        .addSelect(`CAST(${netLineCentsSql()} AS SIGNED)`, 'cents')
         .addSelect('invoice.issuedAt', 'metricAt')
         .where('invoice.id IN (:...invoiceIds)', { invoiceIds })
         .andWhere(activeLineSql('line'))

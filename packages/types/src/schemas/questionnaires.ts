@@ -10,6 +10,7 @@ import {
   addressablePathsFor,
   booleanQuestionSchema,
   compositeQuestionSchema,
+  consentQuestionSchema,
   dateQuestionSchema,
   definitionIssuesFor,
   formatRegisteredAnswer,
@@ -19,10 +20,15 @@ import {
   numericQuestionSchema,
   optionCodesAtPath,
   priorPathsFor,
+  scoringIssueFor,
+  rowGridQuestionSchema,
+  scaleGridQuestionSchema,
   scaleQuestionSchema,
   showIfAttachments,
   singleSelectQuestionSchema,
 } from './questionnaires/itemTypes/registry.js'
+import { scaleDefinitionSchema } from './questionnaires/itemTypes/scale.js'
+import { scaleDocumentIssues } from './questionnaires/itemTypes/scaleGrid.js'
 
 export {
   isPriorAddressablePath,
@@ -44,7 +50,13 @@ export {
   dateQuestionSchema,
   booleanQuestionSchema,
   compositeQuestionSchema,
+  scaleGridQuestionSchema,
+  rowGridQuestionSchema,
+  consentQuestionSchema,
 }
+export { scaleDefinitionSchema } from './questionnaires/itemTypes/scale.js'
+export type { ScaleDefinition } from './questionnaires/itemTypes/scale.js'
+export { ownPointLabel, scalePointValues } from './questionnaires/itemTypes/scalePoints.js'
 
 /** Launch question types (FEAT-26). */
 export const QUESTION_TYPES = [
@@ -56,6 +68,9 @@ export const QUESTION_TYPES = [
   'date',
   'boolean',
   'composite',
+  'scale_grid',
+  'row_grid',
+  'consent',
 ] as const
 export type QuestionType = (typeof QUESTION_TYPES)[number]
 
@@ -77,6 +92,9 @@ const definitionSchemas = [
   dateQuestionSchema,
   booleanQuestionSchema,
   compositeQuestionSchema,
+  scaleGridQuestionSchema,
+  rowGridQuestionSchema,
+  consentQuestionSchema,
 ] as const
 
 type DefinitionTypeAt<I extends keyof typeof definitionSchemas & number> = z.infer<
@@ -91,6 +109,9 @@ type _DefinitionOrder = [
   DefinitionTypeAt<5>,
   DefinitionTypeAt<6>,
   DefinitionTypeAt<7>,
+  DefinitionTypeAt<8>,
+  DefinitionTypeAt<9>,
+  DefinitionTypeAt<10>,
 ] extends typeof QUESTION_TYPES
   ? true
   : never
@@ -197,6 +218,7 @@ export const questionnaireSchema = z
     sections: z.array(sectionSchema).min(1),
     questions: z.array(questionSchema).min(0),
     scoring: z.array(scoringDefinitionSchema).optional(),
+    scaleDefinitions: z.array(scaleDefinitionSchema).max(20).optional(),
     metadata: questionnaireMetadataSchema.optional(),
     attribution: questionnaireAttributionSchema.optional(),
   })
@@ -223,6 +245,11 @@ export const questionnaireSchema = z
       for (const message of definitionIssuesFor(q)) {
         ctx.addIssue({ code: 'custom', message, path: ['questions'] })
       }
+    }
+    for (const message of scaleDocumentIssues(data)) {
+      ctx.addIssue({ code: 'custom', message, path: ['scaleDefinitions'] })
+    }
+    for (const q of data.questions) {
       for (const attachment of showIfAttachments(q)) {
         const referencedPath = tryParseAnswerPath(attachment.rule.path)
         if (referencedPath == null) continue
@@ -306,6 +333,15 @@ export const questionnaireSchema = z
             ctx.addIssue({
               code: 'custom',
               message: `scoring term references unknown path`,
+              path: ['scoring'],
+            })
+            continue
+          }
+          const scoringIssue = scoringIssueFor(q)
+          if (scoringIssue != null) {
+            ctx.addIssue({
+              code: 'custom',
+              message: scoringIssue,
               path: ['scoring'],
             })
             continue
@@ -408,6 +444,9 @@ export function validateQuestionnaireAnswers(
 export { acceptVisibleAnswers } from './questionnaires/acceptVisibleAnswers.js'
 export { visibleAnswersInOrder } from './questionnaires/visibleAnswers.js'
 export { validateCompositeFields, rebaseShowIfPath } from './questionnaires/itemTypes/composite.js'
+export { rowGridComposite } from './questionnaires/itemTypes/rowGrid.js'
+export { addressablePathsFor } from './questionnaires/itemTypes/registry.js'
+export { isConsentQuestion } from './questionnaires/itemTypes/consent.js'
 export { questionnaireCsvCell } from './questionnaires/plainText.js'
 
 /** Staff display string for a question that is present on the schema. */

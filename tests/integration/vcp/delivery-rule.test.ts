@@ -89,7 +89,7 @@ describeDb('delivery rule', () => {
     expect(october.reduce((sum, row) => sum + row.units, 0)).toBe(1)
   })
 
-  it('leaves revenue unchanged while the concession type list is empty', async () => {
+  it('nets every live adjustment, including one that is not mapped', async () => {
     const fx = await seedDeliveryPractice('empty-concession')
     const sale = await seedInvoice(fx, {
       issuedAt: SEP_15,
@@ -108,7 +108,7 @@ describeDb('delivery rule', () => {
         window: septemberWindow(),
       })
     ).rows
-    expect(rows.reduce((sum, row) => sum + row.revenueCents, 0)).toBe(8_000)
+    expect(rows.reduce((sum, row) => sum + row.revenueCents, 0)).toBe(7_500)
   })
 
   it('nets line tax and counts a zero-dollar hearing aid as a unit', async () => {

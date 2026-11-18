@@ -257,7 +257,8 @@ export async function seedAdjustment(
     lineItemId?: string | null
     adjustedAt: Date
     cents: number
-    adjustmentType: string
+    adjustmentType: string | null
+    deactivated?: boolean
   },
 ): Promise<void> {
   const row = new CdrAdjustment()
@@ -269,7 +270,7 @@ export async function seedAdjustment(
   row.adjustedAt = input.adjustedAt
   row.amountCents = String(input.cents)
   row.adjustmentType = input.adjustmentType
-  row.deactivatedAt = null
+  row.deactivatedAt = input.deactivated === true ? input.adjustedAt : null
   await AppDataSource.getRepository(CdrAdjustment).save(row)
 }
 
@@ -290,7 +291,12 @@ export async function deleteDeliveryFixtures(): Promise<void> {
   const ids = [...orgIds]
   orgIds.length = 0
   if (ids.length === 0) return
+  await AppDataSource.query(`DELETE FROM cdr_payment WHERE org_id IN (?)`, [ids])
   await AppDataSource.query(`DELETE FROM cdr_adjustment WHERE org_id IN (?)`, [ids])
+  await AppDataSource.query(`DELETE FROM cdr_adjustment_type_mapping WHERE org_id IN (?)`, [ids])
+  await AppDataSource.query(`DELETE FROM cdr_concession_mapping_revision WHERE org_id IN (?)`, [
+    ids,
+  ])
   await AppDataSource.query(`DELETE FROM cdr_fee_mapping WHERE org_id IN (?)`, [ids])
   await AppDataSource.query(`DELETE FROM cdr_line_item WHERE org_id IN (?)`, [ids])
   await AppDataSource.query(`DELETE FROM cdr_invoice WHERE org_id IN (?)`, [ids])
@@ -299,6 +305,12 @@ export async function deleteDeliveryFixtures(): Promise<void> {
   await AppDataSource.query(`DELETE FROM rpt_org_monthly_cohort_materialized WHERE org_id IN (?)`, [
     ids,
   ])
+  await AppDataSource.query(
+    `DELETE FROM rpt_org_location_monthly_kpi_snapshot WHERE org_id IN (?)`,
+    [ids],
+  )
+  await AppDataSource.query(`DELETE FROM rpt_location_monthly_hours WHERE org_id IN (?)`, [ids])
+  await AppDataSource.query(`DELETE FROM rpt_org_cohort_recompute_lock WHERE org_id IN (?)`, [ids])
   await AppDataSource.query(`DELETE FROM cdr_visit WHERE org_id IN (?)`, [ids])
   await AppDataSource.query(`DELETE FROM cdr_patient WHERE org_id IN (?)`, [ids])
   await AppDataSource.query(`DELETE FROM cdr_source_capture WHERE org_id IN (?)`, [ids])

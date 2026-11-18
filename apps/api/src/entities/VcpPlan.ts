@@ -62,6 +62,10 @@ export class VcpPlan {
   @Column({ type: 'text', nullable: true })
   notes!: string | null
 
+  /** Internal. Which hydration output this plan's bases were written with. */
+  @Column({ type: 'smallint', unsigned: true, name: 'hydration_version', default: 0 })
+  hydrationVersion!: number
+
   @Column({ type: 'datetime', precision: 3, nullable: true, name: 'deactivated_at' })
   deactivatedAt!: Date | null
 

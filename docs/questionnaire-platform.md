@@ -61,18 +61,25 @@ Definitions and responses reuse INFRA-40 **workflow** tables — FEAT-26 replace
 
 Launch types (FR-2):
 
-| Type            | Answer shape         | Key constraints                                                    |
-| --------------- | -------------------- | ------------------------------------------------------------------ |
-| `single_select` | string (option code) | `options[]` with stable `code`                                     |
-| `multi_select`  | string[]             | min/max selections                                                 |
-| `free_text`     | string               | optional `maxLength`, `multiline`                                  |
-| `numeric`       | number               | min, max, step, `integerOnly`                                      |
-| `scale`         | integer              | min, max, step, optional endpoint labels                           |
-| `date`          | `YYYY-MM-DD`         | optional minDate, maxDate                                          |
-| `boolean`       | boolean              | customizable true/false labels                                     |
-| `composite`     | flat `qid.sub` keys  | two to twenty sub-fields; a sub-field cannot itself be a composite |
+| Type            | Answer shape         | Key constraints                                                                         |
+| --------------- | -------------------- | --------------------------------------------------------------------------------------- |
+| `single_select` | string (option code) | `options[]` with stable `code`                                                          |
+| `multi_select`  | string[]             | min/max selections                                                                      |
+| `free_text`     | string               | optional `maxLength`, `multiline`                                                       |
+| `numeric`       | number               | min, max, step, `integerOnly`                                                           |
+| `scale`         | integer              | min, max, step, optional endpoint labels or one label per point                         |
+| `date`          | `YYYY-MM-DD`         | optional minDate, maxDate                                                               |
+| `boolean`       | boolean              | customizable true/false labels                                                          |
+| `composite`     | flat `qid.sub` keys  | two to twenty sub-fields; a sub-field cannot itself be a composite                      |
+| `scale_grid`    | integer at `qid.row` | 1–40 rows, each named to a `scaleDefinitions` entry                                     |
+| `row_grid`      | `qid.row.col`        | 1–40 rows and 1–8 shared scalar columns                                                 |
+| `consent`       | `agree` or `decline` | Points at a consent document key. The served version is pinned when the response opens. |
 
 A composite groups typed sub-fields under one prompt. Each sub-field id is one segment of at most 64 characters, and the stored answer key is `qid.sub`. There is no value at `qid`. A single-select or multi-select option may set `allowOther`. At most one option on a select does. The select answer stays the author's option code, and the specify text is stored at `qid.other`. Inside a composite, a select sub-field cannot set `allowOther`. The same "please specify" behavior is a free-text sibling shown when that select sub-field equals the author's other code.
+
+A questionnaire may name up to 20 `scaleDefinitions`. Each definition has an id, integer `min` and `max` with `max` greater than `min`, a positive integer `step`, and a label for every point. A plain `scale` may set those same `pointLabels`. With labels, the control is one radio per point. Without labels, it stays a slider.
+
+A `scale_grid` stores one integer at `qid.row`. There is no value at `qid`. Each row names a scale definition, so rows in one grid may use different label sets. A grid's `required` defaults to true. On a scale grid that makes every visible row required, even when the row sets `required` to false. Those rows are optional only when the grid itself sets `required` to false. A score term for a scale grid uses `qid.row`. A `row_grid` stores values at `qid.row.col` only, and a score term uses that cell path because there is no value at `qid.row`. Its columns are the seven scalar types, not a composite, and a column cannot set `allowOther`. One column is allowed. A column rule is written as `qid.col`, naming an earlier column in that grid. The runner shows one row at a time on every device, including phone and iPad, with the point labels in a column and no horizontal scroll. Either grid may set `skip`. Skip stays off unless `enabled` is true, and then the prompt is required. When the person checks it, the answer is the boolean at `qid.skip`, the row keys are omitted, and a required grid is waived. Staff see the skip prompt and that value.
 
 Validation runs on **submit** (guest and test paths). Draft saves are lenient. Required questions that are **hidden** by conditional logic are not validated. **Hidden answers are omitted** on submit because one walk judges each rule against the answers already accepted as visible. An answer key that is not an addressable path is rejected with one error, `Unknown answer key`, plus a count. The message does not include the key or the value. A multi-select rejects a repeated option code. Free text with no `maxLength`, including specify text, is limited to 4,000 characters. The JSON body cap is 100kb. A guest validation failure leaves the submitted raw body on the in-progress row. The first questionnaire CSV export runs each answer cell through `questionnaireCsvCell` after NFKC normalization. The on-screen answer is the text the person typed.
 
@@ -84,9 +91,9 @@ Schema source: [`packages/types/src/schemas/questionnaires.ts`](../packages/type
 
 ## 4. Conditional display
 
-There is one schema, `schemaVersion` 1. Answers are addressed by dot paths (`qid`, `qid.sub`, `qid.row.col`). The launch types each address their question id. A composite addresses each sub-field as `qid.sub`. A top-level select with `allowOther` also addresses `qid.other`.
+There is one schema, `schemaVersion` 1. Answers are addressed by dot paths (`qid`, `qid.sub`, `qid.row`, `qid.row.col`). The launch types each address their question id. A composite addresses each sub-field as `qid.sub`. A scale grid addresses each row as `qid.row`. A row grid addresses each cell as `qid.row.col`. A top-level select with `allowOther` also addresses `qid.other`.
 
-A sub-field `showIf` uses the same rule and stores an absolute path. That path is rebased onto the row prefix when the composite validator runs for a later grid. A question-level rule on a composite cannot target that composite's own sub-fields.
+A sub-field `showIf` uses the same rule and stores an absolute path. That path is rebased onto the row prefix when the composite validator runs for a later grid. A question-level rule on a composite or a grid cannot target that question's own stored paths. A row-grid column rule names `qid.col` and is checked against earlier columns in that grid. A hidden column is dropped. A hidden row contributes no keys, and a later row that reads it stays hidden.
 
 `showIf` rules name a `path` and may only reference an earlier path:
 
@@ -225,6 +232,7 @@ Custom screens may replace or wrap the runner while using the same schema and AP
 - **Audit actions:** definition lifecycle, test response save/delete, response scored — see `workflowAuditActions.ts` (`QUESTIONNAIRE_*` actions).
 - **Immutability + version pinning** provide traceability for HITRUST evidence.
 - **Attribution/licensing** for standardized instruments is declared in `schema.attribution` and displayed to respondents via the shared footer component; licensing clearance remains a pre-publish compliance gate.
+- A `consent` item stores the decision against the published version that was shown. The version row keeps the normalized text, the document key, and the consent type. Acknowledgment types (`npp_receipt`, `marketing`, `photo_video`, `informational`) can be a checkbox. Signature types cannot be placed on a form until the signature field exists. The respondent downloads a plain-text copy in the session. The copy is never emailed. The database account `quiver_consent_purge` must never exist in a deployed environment. Creating it is a security event. The release migration task refuses to run when that account or an anonymous MySQL account is present.
 
 ---
 

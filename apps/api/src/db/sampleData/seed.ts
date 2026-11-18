@@ -28,6 +28,8 @@ import { CdrEhrUser } from '../../entities/CdrEhrUser'
 import { CdrFeeMapping } from '../../entities/CdrFeeMapping'
 import { CdrIngestionRun } from '../../entities/CdrIngestionRun'
 import { CdrInvoice } from '../../entities/CdrInvoice'
+import { CdrAdjustment } from '../../entities/CdrAdjustment'
+import { CdrAdjustmentTypeMapping } from '../../entities/CdrAdjustmentTypeMapping'
 import { CdrLineItem } from '../../entities/CdrLineItem'
 import { CdrPatient } from '../../entities/CdrPatient'
 import { CdrPatientMeasure } from '../../entities/CdrPatientMeasure'
@@ -1122,6 +1124,7 @@ async function seedPractice(
   await saveChunked(em, CdrPatientMeasure, measureDrafts.slice(0, testVisits.length))
 
   // Save invoices then wire line items + payments
+  let seededAdjustments = false
   for (const batch of chunk(invoiceDrafts, 200)) {
     const invs = await em.getRepository(CdrInvoice).save(batch.map((b) => b.invoice))
     const lines: CdrLineItem[] = []
@@ -1139,6 +1142,81 @@ async function seedPractice(
       }
     }
     await saveChunked(em, CdrLineItem, lines)
+    if (!seededAdjustments && invs[0] != null) {
+      seededAdjustments = true
+      const host = invs[0]
+      const sampleAt = new Date('2026-04-15T15:00:00.000Z')
+      await em.getRepository(CdrAdjustment).save([
+        em.getRepository(CdrAdjustment).create({
+          orgId: org.id,
+          patientId: host.patientId,
+          invoiceId: host.id,
+          sourceCaptureId: capture.id,
+          adjustmentType: 'SAMPLE_ADJ_TYPE_A',
+          amountCents: '-400',
+          description: 'Synthetic sample concession',
+          adjustedAt: sampleAt,
+          ehrId: `${org.slug}-sample-adj-a`,
+        }),
+        em.getRepository(CdrAdjustment).create({
+          orgId: org.id,
+          patientId: host.patientId,
+          invoiceId: host.id,
+          sourceCaptureId: capture.id,
+          adjustmentType: 'SAMPLE_ADJ_TYPE_B',
+          amountCents: '-200',
+          description: 'Synthetic sample write-off',
+          adjustedAt: sampleAt,
+          ehrId: `${org.slug}-sample-adj-b`,
+        }),
+        em.getRepository(CdrAdjustment).create({
+          orgId: org.id,
+          patientId: host.patientId,
+          invoiceId: host.id,
+          sourceCaptureId: capture.id,
+          adjustmentType: 'SAMPLE_ADJ_TYPE_C',
+          amountCents: '-100',
+          description: 'Synthetic sample unmapped adjustment',
+          adjustedAt: sampleAt,
+          ehrId: `${org.slug}-sample-adj-c`,
+        }),
+        em.getRepository(CdrAdjustment).create({
+          orgId: org.id,
+          patientId: host.patientId,
+          invoiceId: host.id,
+          sourceCaptureId: capture.id,
+          adjustmentType: null,
+          amountCents: '-50',
+          description: 'Synthetic sample with no type',
+          adjustedAt: sampleAt,
+          ehrId: `${org.slug}-sample-adj-none`,
+        }),
+        em.getRepository(CdrAdjustment).create({
+          orgId: org.id,
+          patientId: host.patientId,
+          invoiceId: host.id,
+          sourceCaptureId: capture.id,
+          adjustmentType: 'SAMPLE_ADJ_TYPE_A',
+          amountCents: '-25',
+          description: 'Synthetic deactivated adjustment',
+          adjustedAt: sampleAt,
+          deactivatedAt: sampleAt,
+          ehrId: `${org.slug}-sample-adj-off`,
+        }),
+      ])
+      await em.getRepository(CdrAdjustmentTypeMapping).save([
+        em.getRepository(CdrAdjustmentTypeMapping).create({
+          orgId: org.id,
+          adjustmentType: 'SAMPLE_ADJ_TYPE_A',
+          role: 'price_concession',
+        }),
+        em.getRepository(CdrAdjustmentTypeMapping).create({
+          orgId: org.id,
+          adjustmentType: 'SAMPLE_ADJ_TYPE_B',
+          role: 'write_off',
+        }),
+      ])
+    }
     if (pays.length > 0) {
       await saveChunked(em, CdrPayment, pays)
     }

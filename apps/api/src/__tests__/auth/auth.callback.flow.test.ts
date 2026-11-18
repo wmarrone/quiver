@@ -108,28 +108,32 @@ function makeDataSource(u: User, audit: unknown[]): DataSource {
       if (e === UserOrgMembership) {
         return {
           findOne: async () => membershipRow,
-          createQueryBuilder: () => ({
-            innerJoin: () => ({
-              select: () => ({
-                where: () => ({
-                  andWhere: () => ({
-                    orderBy: () => ({
-                      getRawMany: async () => [
-                        {
-                          orgId: org.id,
-                          orgSlug: org.slug,
-                          orgName: org.name,
-                          orgType: org.type,
-                          isAdmin: membershipRow.isAdmin,
-                          isProvider: membershipRow.isProvider,
-                        },
-                      ],
-                    }),
-                  }),
-                }),
-              }),
-            }),
-          }),
+          createQueryBuilder: () => {
+            const row = {
+              orgId: org.id,
+              orgSlug: org.slug,
+              orgName: org.name,
+              orgType: org.type,
+              isAdmin: membershipRow.isAdmin,
+              isProvider: membershipRow.isProvider,
+            }
+            const qb: Record<string, unknown> = {}
+            const chain = () => qb
+            for (const method of [
+              'innerJoin',
+              'select',
+              'addSelect',
+              'where',
+              'andWhere',
+              'orderBy',
+              'leftJoin',
+            ]) {
+              qb[method] = chain
+            }
+            qb.getRawMany = async () => [row]
+            qb.getRawOne = async () => row
+            return qb
+          },
           count: async () => 1,
         }
       }

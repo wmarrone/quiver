@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
-  averageDeclineRatePercent,
   computeDeclineRatePercent,
+  pooledDeclineRatePercent,
   priorUtcMonth,
 } from '../vcpPlannerActiveDatabaseDeclineActuals'
 
@@ -15,19 +15,18 @@ describe('computeDeclineRatePercent', () => {
   })
 })
 
-describe('averageDeclineRatePercent', () => {
-  it('averages monthly rates to one decimal', () => {
+describe('pooledDeclineRatePercent', () => {
+  it('pools fell-out over prior active, to one decimal', () => {
     expect(
-      averageDeclineRatePercent([
-        { declineRatePercent: 5 },
-        { declineRatePercent: 3 },
-        { declineRatePercent: 4 },
+      pooledDeclineRatePercent([
+        { fellOutCount: 10, priorActiveCount: 1000 },
+        { fellOutCount: 40, priorActiveCount: 2000 },
       ]),
-    ).toBe(4)
+    ).toBe(1.7)
   })
 
-  it('returns null when no rates are available', () => {
-    expect(averageDeclineRatePercent([{ declineRatePercent: null }])).toBeNull()
+  it('returns null when the prior active sum is zero', () => {
+    expect(pooledDeclineRatePercent([{ fellOutCount: 0, priorActiveCount: 0 }])).toBeNull()
   })
 })
 

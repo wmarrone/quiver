@@ -13,9 +13,9 @@ import { createDocumentsRouter } from '../../routes/documents'
 import type { DocumentStorageService } from '../../services/documents/DocumentStorageService'
 import type { Principal } from '../../types/principal'
 
-vi.mock('../../services/operational/resolveOpsScope', () => ({
-  resolveOpsScope: vi.fn(),
-  resolveOpsScopeOrgIds: vi.fn(async () => [1, 10]),
+vi.mock('../../services/operational/readableOpsScope', () => ({
+  readableOpsScope: vi.fn(),
+  resolveReadableOpsScopeOrgIds: vi.fn(async () => [1, 10]),
 }))
 
 const mockIsFeatureEnabled = vi.fn(async (key: string) => key !== 'never')
@@ -26,7 +26,7 @@ vi.mock('../../services/featureAccess/FeatureAccessResolver', () => ({
   })),
 }))
 
-import { resolveOpsScope } from '../../services/operational/resolveOpsScope'
+import { readableOpsScope } from '../../services/operational/readableOpsScope'
 
 function mockRes() {
   const res = {
@@ -99,6 +99,31 @@ function operatorPrincipal(): Principal {
   })
 }
 
+function storedRow(overrides: Record<string, unknown> = {}) {
+  return {
+    id: 7,
+    slug: 'docabcdefghijklmnopqrs12',
+    orgId: 5,
+    hostType: DOCUMENT_HOST_TYPE_BY_KEY.get('location')!.code,
+    hostId: 20,
+    documentType: DOCUMENT_TYPE_BY_KEY.get('contract')!.code,
+    title: 'Lease',
+    fileName: 'lease.pdf',
+    contentType: 'application/pdf',
+    byteSize: '4',
+    storageKey: 'k',
+    storageVersionId: 'ver-1',
+    status: DOCUMENT_STATUS_BY_KEY.get('stored')!.code,
+    uploadedByUserId: 10,
+    uploadedViaGrantId: null,
+    notes: null,
+    deactivatedAt: null,
+    createdAt: new Date('2026-01-01T00:00:00.000Z'),
+    updatedAt: new Date('2026-01-01T00:00:00.000Z'),
+    ...overrides,
+  }
+}
+
 type RepoFns = {
   findOne: ReturnType<typeof vi.fn>
   find: ReturnType<typeof vi.fn>
@@ -126,9 +151,15 @@ function makeRepo(partial: Partial<RepoFns> = {}): RepoFns {
 
 describe('documentController', () => {
   const storage: DocumentStorageService = {
-    getExpiresInSeconds: () => 900,
-    presignPut: vi.fn().mockResolvedValue('https://s3.example/put'),
+    getExpiresInSeconds: () => 300,
+    presignPost: vi.fn().mockResolvedValue({
+      url: 'https://s3.example/post',
+      fields: { key: 'org/key', 'Content-Type': 'application/pdf' },
+    }),
     presignGet: vi.fn().mockResolvedValue('https://s3.example/get'),
+    getObjectPrefix: vi.fn().mockResolvedValue(new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2d])),
+    listKeyVersions: vi.fn().mockResolvedValue([]),
+    deleteKeyVersion: vi.fn().mockResolvedValue(undefined),
     getObjectBytes: vi.fn().mockResolvedValue({
       bytes: new Uint8Array([0x25, 0x50, 0x44, 0x46]),
       contentType: 'application/pdf',
@@ -136,15 +167,21 @@ describe('documentController', () => {
     }),
     headObject: vi.fn().mockResolvedValue({
       exists: true,
-      contentLength: 1024,
+      contentLength: 4,
       contentType: 'application/pdf',
+      versionId: 'ver-1',
+      etag: '"abc"',
     }),
   } as unknown as DocumentStorageService
 
   let orgRepo: RepoFns
   let locationRepo: RepoFns
   let documentRepo: RepoFns
-  let dataSource: { getRepository: ReturnType<typeof vi.fn> }
+  let dataSource: {
+    getRepository: ReturnType<typeof vi.fn>
+    query: ReturnType<typeof vi.fn>
+    transaction: (fn: (manager: unknown) => Promise<unknown>) => Promise<unknown>
+  }
 
   beforeEach(() => {
     vi.clearAllMocks()
@@ -167,7 +204,18 @@ describe('documentController', () => {
       }),
     })
     documentRepo = makeRepo()
+    const query = vi.fn(async (sql: string) => {
+      if (sql.includes('COUNT')) return [{ n: 0 }]
+      if (sql.includes('UPDATE')) return { affectedRows: 1 }
+      return []
+    })
     dataSource = {
+      query,
+      transaction: async (fn: (manager: unknown) => Promise<unknown>) =>
+        fn({
+          query,
+          getRepository: (entity: unknown) => dataSource.getRepository(entity),
+        }),
       getRepository: vi.fn((entity: { name?: string } | ((...args: never[]) => unknown)) => {
         const name =
           typeof entity === 'function' ? entity.name : ((entity as { name?: string }).name ?? '')
@@ -183,7 +231,7 @@ describe('documentController', () => {
     }
   })
 
-  it('create returns pending document + uploadUrl for a valid location host (operator)', async () => {
+  it('create returns pending document and an upload credential for a valid location host (operator)', async () => {
     const c = createDocumentController(dataSource as never, storage)
     const res = mockRes()
     const req = {
@@ -203,11 +251,15 @@ describe('documentController', () => {
     await c.create(req, res, vi.fn())
 
     expect(res.statusCode).toBe(201)
-    const body = res.body as { document: { status: string; title: string }; uploadUrl: string }
-    expect(body.uploadUrl).toBe('https://s3.example/put')
+    const body = res.body as {
+      document: { status: string; title: string }
+      upload: { url: string; fields: Record<string, string>; expiresInSeconds: number }
+    }
+    expect(body.upload.url).toBe('https://s3.example/post')
+    expect(body.upload.expiresInSeconds).toBe(300)
     expect(body.document.status).toBe('pending')
     expect(body.document.title).toBe('Lease PDF')
-    expect(storage.presignPut).toHaveBeenCalled()
+    expect(storage.presignPost).toHaveBeenCalled()
     expect(documentRepo.save).toHaveBeenCalled()
   })
 
@@ -247,7 +299,7 @@ describe('documentController', () => {
       title: 'Lease',
       fileName: 'lease.pdf',
       contentType: 'application/pdf',
-      byteSize: '1024',
+      byteSize: '4',
       storageKey: 'org/practice/contract/location/loc/doc__lease.pdf',
       status: pendingCode,
       uploadedByUserId: 10,
@@ -271,7 +323,7 @@ describe('documentController', () => {
     expect(res.statusCode).toBe(200)
     const body = res.body as { status: string; byteSize: number }
     expect(body.status).toBe('stored')
-    expect(body.byteSize).toBe(1024)
+    expect(body.byteSize).toBe(4)
     expect(storage.headObject).toHaveBeenCalled()
   })
 
@@ -295,7 +347,7 @@ describe('documentController', () => {
       byteSize: '10',
       storageKey: 'k',
       status: pendingCode,
-      uploadedByUserId: null,
+      uploadedByUserId: 10,
       notes: null,
       deactivatedAt: null,
       createdAt: new Date(),
@@ -337,7 +389,7 @@ describe('documentController', () => {
       byteSize: '1024',
       storageKey: 'k',
       status: pendingCode,
-      uploadedByUserId: null,
+      uploadedByUserId: 10,
       notes: null,
       deactivatedAt: null,
       createdAt: new Date(),
@@ -360,7 +412,7 @@ describe('documentController', () => {
   })
 
   it('list with ownerPracticeSlug scopes to that practice org host documents', async () => {
-    ;(resolveOpsScope as ReturnType<typeof vi.fn>).mockResolvedValue({
+    ;(readableOpsScope as ReturnType<typeof vi.fn>).mockResolvedValue({
       self: { id: 1, slug: 'networkslug12345678901', name: 'Network', type: 1 },
       practices: [{ id: 10, slug: 'hubpracticeslug1234567', name: 'Hub', type: 2 }],
       scopeOrgIds: [1, 10],
@@ -397,7 +449,7 @@ describe('documentController', () => {
   })
 
   it('list with ownerPracticeSlug 404s when practice is outside ops scope', async () => {
-    ;(resolveOpsScope as ReturnType<typeof vi.fn>).mockResolvedValue({
+    ;(readableOpsScope as ReturnType<typeof vi.fn>).mockResolvedValue({
       self: { id: 1, slug: 'networkslug12345678901', name: 'Network', type: 1 },
       practices: [],
       scopeOrgIds: [1],
@@ -532,9 +584,13 @@ describe('documentController', () => {
     expect(res.headers['content-type']).toBe('application/pdf')
     expect(res.headers['content-disposition']).toBe('inline; filename="lease.pdf"')
     expect(res.headers['cache-control']).toBe('private, no-store')
+    expect(res.headers['content-security-policy']).toBe("sandbox; default-src 'none'")
+    expect(res.headers['cross-origin-resource-policy']).toBe('same-site')
+    expect(res.headers['x-content-type-options']).toBe('nosniff')
     expect(Buffer.isBuffer(res.body)).toBe(true)
     expect(storage.getObjectBytes).toHaveBeenCalledWith(
       'org/practice/contract/location/loc/doc__lease.pdf',
+      undefined,
     )
     expect(storage.presignGet).not.toHaveBeenCalled()
     expect(auditLog).toHaveBeenCalledWith(
@@ -590,7 +646,93 @@ describe('documentController', () => {
     expect(res.statusCode).toBe(404)
   })
 
-  it('GET /:slug/download-url is gone (404)', async () => {
+  it('QVR-167-AC6 rejects report.html declared as a PDF on the create route', async () => {
+    const c = createDocumentController(dataSource as never, storage)
+    const res = mockRes()
+    await c.create(
+      {
+        principal: operatorPrincipal(),
+        body: {
+          hostType: 'location',
+          hostSlug: 'locabcdefghijklmnopqrs1',
+          documentType: 'contract',
+          title: 'Bad',
+          fileName: 'report.html',
+          contentType: 'application/pdf',
+          byteSize: 4,
+        },
+        audit: { log: vi.fn() },
+      } as unknown as Request,
+      res,
+      vi.fn(),
+    )
+    expect(res.statusCode).toBe(400)
+    expect(storage.presignPost).not.toHaveBeenCalled()
+  })
+
+  it('QVR-167-AC18 returns 429 when the caller already has 20 active pending uploads', async () => {
+    dataSource.query.mockImplementation(async (sql: string) => {
+      if (sql.includes('uploaded_by_user_id') && sql.includes('deactivated_at IS NULL')) {
+        return [{ n: 20 }]
+      }
+      if (sql.includes('COUNT')) return [{ n: 0 }]
+      return []
+    })
+    const c = createDocumentController(dataSource as never, storage)
+    const res = mockRes()
+    await c.create(
+      {
+        principal: operatorPrincipal(),
+        body: {
+          hostType: 'location',
+          hostSlug: 'locabcdefghijklmnopqrs1',
+          documentType: 'contract',
+          title: 'Over',
+          fileName: 'lease.pdf',
+          contentType: 'application/pdf',
+          byteSize: 4,
+        },
+        audit: { log: vi.fn() },
+      } as unknown as Request,
+      res,
+      vi.fn(),
+    )
+    expect(res.statusCode).toBe(429)
+    expect(res.body).toMatchObject({ title: 'Too many pending uploads' })
+  })
+
+  it('QVR-167-AC18 does not count a reaped pending row toward the cap', async () => {
+    dataSource.query.mockImplementation(async (sql: string) => {
+      if (sql.includes('uploaded_by_user_id') && !sql.includes('deactivated_at IS NULL')) {
+        return [{ n: 20 }]
+      }
+      if (sql.includes('COUNT')) return [{ n: 0 }]
+      return []
+    })
+    const c = createDocumentController(dataSource as never, storage)
+    const res = mockRes()
+    await c.create(
+      {
+        principal: operatorPrincipal(),
+        body: {
+          hostType: 'location',
+          hostSlug: 'locabcdefghijklmnopqrs1',
+          documentType: 'contract',
+          title: 'Ok',
+          fileName: 'lease.pdf',
+          contentType: 'application/pdf',
+          byteSize: 4,
+        },
+        audit: { log: vi.fn() },
+      } as unknown as Request,
+      res,
+      vi.fn(),
+    )
+    expect(res.statusCode).toBe(201)
+  })
+
+  it('GET /:slug/download-url returns a pinned attachment link', async () => {
+    documentRepo.findOne = vi.fn().mockResolvedValue(storedRow())
     const app = express()
     app.use((req, _res, next) => {
       ;(req as express.Request & { principal?: Principal }).principal = operatorPrincipal()
@@ -598,6 +740,328 @@ describe('documentController', () => {
     })
     app.use('/api/documents', createDocumentsRouter(dataSource as never, storage))
     const res = await request(app).get('/api/documents/docabcdefghijklmnopqrs12/download-url')
-    expect(res.status).toBe(404)
+    expect(res.status).toBe(200)
+    expect(res.body.contentType).toBe('application/pdf')
+    expect(res.body.fileName).toBe('lease.pdf')
+    expect(res.body.expiresInSeconds).toBeLessThanOrEqual(300)
+    expect(storage.presignGet).toHaveBeenCalledWith(
+      'k',
+      'lease.pdf',
+      expect.objectContaining({
+        disposition: 'attachment',
+        contentType: 'application/pdf',
+        versionId: 'ver-1',
+      }),
+    )
+  })
+
+  it('QVR-167-AC11 returns 404 for a pending download link', async () => {
+    documentRepo.findOne = vi
+      .fn()
+      .mockResolvedValue(storedRow({ status: DOCUMENT_STATUS_BY_KEY.get('pending')!.code }))
+    const c = createDocumentController(dataSource as never, storage)
+    const res = mockRes()
+    await c.downloadUrl(principalReq(), res, vi.fn())
+    expect(res.statusCode).toBe(404)
+    expect(res.body).toMatchObject({
+      type: '/problems/not-found',
+      title: 'Document not found',
+      status: 404,
+    })
+    expect((res.body as { detail?: string }).detail).toBeUndefined()
+    expect(storage.presignGet).not.toHaveBeenCalled()
+  })
+
+  it('QVR-167-AC16 serves HTML bytes as an octet-stream attachment', async () => {
+    documentRepo.findOne = vi
+      .fn()
+      .mockResolvedValue(storedRow({ contentType: 'text/html', fileName: 'page.html' }))
+    const c = createDocumentController(dataSource as never, storage)
+    const res = mockRes()
+    await c.content(principalReq(), res, vi.fn())
+    expect(res.statusCode).toBe(200)
+    expect(res.headers['content-type']).toBe('application/octet-stream')
+    expect(res.headers['content-disposition']).toContain('attachment')
+    expect(res.headers['content-type']).not.toBe('text/html')
+  })
+
+  it('QVR-167-AC19 reads a legacy row that has no version id', async () => {
+    ;(storage.headObject as ReturnType<typeof vi.fn>).mockImplementation(
+      async (_key: string, versionId?: string | null) => ({
+        exists: true,
+        contentLength: 4,
+        contentType: 'application/pdf',
+        versionId: versionId && versionId.length > 0 ? versionId : 'latest',
+        etag: '"e"',
+      }),
+    )
+    documentRepo.findOne = vi.fn().mockResolvedValue(storedRow({ storageVersionId: null }))
+    const c = createDocumentController(dataSource as never, storage)
+    const res = mockRes()
+    await c.downloadUrl(principalReq(), res, vi.fn())
+    expect(res.statusCode).toBe(200)
+    expect(storage.headObject).toHaveBeenCalledWith('k', null)
+  })
+
+  it('QVR-167-AC15 and AC20 use one sanitized name and the pinned version', async () => {
+    const fileName = 'a\\b\u0001.png'
+    documentRepo.findOne = vi
+      .fn()
+      .mockResolvedValue(storedRow({ fileName, contentType: 'image/jpeg' }))
+    const c = createDocumentController(dataSource as never, storage)
+    const download = mockRes()
+    const content = mockRes()
+    await c.downloadUrl(principalReq(), download, vi.fn())
+    await c.content(principalReq({ query: { disposition: 'inline' } }), content, vi.fn())
+    expect(download.body).toMatchObject({ fileName: 'ab.jpg' })
+    expect(content.headers['content-disposition']).toBe('inline; filename="ab.jpg"')
+    expect(storage.presignGet).toHaveBeenCalledWith(
+      'k',
+      'ab.jpg',
+      expect.objectContaining({ versionId: 'ver-1', contentType: 'image/jpeg' }),
+    )
+    expect(storage.getObjectBytes).toHaveBeenCalledWith('k', 'ver-1')
+  })
+
+  it('QVR-167-AC14 rejects a PDF whose leading bytes are a ZIP', async () => {
+    ;(storage.getObjectPrefix as ReturnType<typeof vi.fn>).mockResolvedValueOnce(
+      new Uint8Array([0x50, 0x4b, 0x03, 0x04]),
+    )
+    documentRepo.findOne = vi
+      .fn()
+      .mockResolvedValue(storedRow({ status: DOCUMENT_STATUS_BY_KEY.get('pending')!.code }))
+    const audit = vi.fn()
+    const c = createDocumentController(dataSource as never, storage)
+    const res = mockRes()
+    await c.confirm(principalReq({ audit: { log: audit } }), res, vi.fn())
+    expect(res.statusCode).toBe(409)
+    expect(audit).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: 'DOCUMENT_CONFIRM_REJECTED',
+        details: expect.objectContaining({ reason: 'leading_bytes' }),
+      }),
+      expect.anything(),
+    )
+    const logged = JSON.stringify(audit.mock.calls)
+    expect(logged).not.toContain('X-Amz-Signature')
+    expect(logged).not.toContain('https://')
+  })
+
+  it('QVR-167-AC7 stores the version id when the prefix matches', async () => {
+    documentRepo.findOne = vi
+      .fn()
+      .mockResolvedValue(
+        storedRow({ status: DOCUMENT_STATUS_BY_KEY.get('pending')!.code, storageVersionId: null }),
+      )
+    const c = createDocumentController(dataSource as never, storage)
+    const res = mockRes()
+    await c.confirm(principalReq(), res, vi.fn())
+    expect(res.statusCode).toBe(200)
+    const updates = dataSource.query.mock.calls.map((call) => String(call[0]))
+    expect(updates.some((sql) => sql.includes('storage_version_id'))).toBe(true)
+  })
+
+  it('QVR-167-AC9 returns the plain not-found body for each uploader mismatch', async () => {
+    const pending = DOCUMENT_STATUS_BY_KEY.get('pending')!.code
+    const stored = DOCUMENT_STATUS_BY_KEY.get('stored')!.code
+    const cases = [
+      { uploadedByUserId: 11, uploadedViaGrantId: null, authn: undefined, status: pending },
+      {
+        uploadedByUserId: 10,
+        uploadedViaGrantId: 9,
+        authn: undefined,
+        status: pending,
+      },
+      {
+        uploadedByUserId: 10,
+        uploadedViaGrantId: null,
+        authn: { method: 'assistant_bearer', grantId: 9 },
+        status: pending,
+      },
+      {
+        uploadedByUserId: 10,
+        uploadedViaGrantId: 9,
+        authn: { method: 'assistant_bearer', grantId: 4 },
+        status: pending,
+      },
+      { uploadedByUserId: 11, uploadedViaGrantId: null, authn: undefined, status: stored },
+    ]
+    for (const item of cases) {
+      documentRepo.findOne = vi.fn().mockResolvedValue(
+        storedRow({
+          status: item.status,
+          uploadedByUserId: item.uploadedByUserId,
+          uploadedViaGrantId: item.uploadedViaGrantId,
+        }),
+      )
+      const audit = vi.fn()
+      const c = createDocumentController(dataSource as never, storage)
+      const res = mockRes()
+      await c.confirm(
+        principalReq({
+          principal: practicePrincipal({ authn: item.authn as never }),
+          audit: { log: audit },
+        }),
+        res,
+        vi.fn(),
+      )
+      expect(res.statusCode).toBe(404)
+      expect(res.body).toEqual({
+        type: '/problems/not-found',
+        title: 'Document not found',
+        status: 404,
+      })
+      expect(audit).toHaveBeenCalledWith(
+        expect.objectContaining({
+          details: expect.objectContaining({ reason: 'not_uploader' }),
+        }),
+        expect.anything(),
+      )
+    }
+  })
+
+  it('QVR-167-AC9 lets the uploading session confirm and the same grant confirm', async () => {
+    documentRepo.findOne = vi.fn().mockResolvedValue(
+      storedRow({
+        status: DOCUMENT_STATUS_BY_KEY.get('pending')!.code,
+        uploadedViaGrantId: 9,
+      }),
+    )
+    const c = createDocumentController(dataSource as never, storage)
+    const res = mockRes()
+    await c.confirm(
+      principalReq({
+        principal: practicePrincipal({
+          authn: { method: 'assistant_bearer', grantId: 9 } as never,
+        }),
+      }),
+      res,
+      vi.fn(),
+    )
+    expect(res.statusCode).toBe(200)
+  })
+
+  it('refuses confirm of a reaped row', async () => {
+    documentRepo.findOne = vi.fn().mockResolvedValue(
+      storedRow({
+        status: DOCUMENT_STATUS_BY_KEY.get('pending')!.code,
+        deactivatedAt: new Date('2026-06-01T00:00:00.000Z'),
+      }),
+    )
+    const c = createDocumentController(dataSource as never, storage)
+    const res = mockRes()
+    await c.confirm(principalReq(), res, vi.fn())
+    expect(res.statusCode).toBe(404)
+    expect(storage.headObject).not.toHaveBeenCalled()
+  })
+
+  it('QVR-167-AC12 refuses confirm when the reaper deactivates the row after the object checks', async () => {
+    const pending = DOCUMENT_STATUS_BY_KEY.get('pending')!.code
+    let reaped = false
+    documentRepo.findOne = vi.fn(async () =>
+      storedRow({
+        status: pending,
+        storageVersionId: null,
+        deactivatedAt: reaped ? new Date('2026-06-01T00:00:00.000Z') : null,
+      }),
+    )
+    ;(storage.getObjectPrefix as ReturnType<typeof vi.fn>).mockImplementationOnce(async () => {
+      reaped = true
+      return new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2d])
+    })
+    // Stand-in for the database: the flip only lands while the row is still active.
+    dataSource.query.mockImplementation(async (sql: string) => {
+      if (sql.includes('COUNT')) return [{ n: 0 }]
+      if (sql.includes('SET status')) {
+        return { affectedRows: reaped && sql.includes('deactivated_at IS NULL') ? 0 : 1 }
+      }
+      if (sql.includes('UPDATE')) return { affectedRows: 1 }
+      return []
+    })
+    const audit = vi.fn()
+    const c = createDocumentController(dataSource as never, storage)
+    const res = mockRes()
+    await c.confirm(principalReq({ audit: { log: audit } }), res, vi.fn())
+    expect(res.statusCode).toBe(404)
+    expect(res.body).toEqual({
+      type: '/problems/not-found',
+      title: 'Document not found',
+      status: 404,
+    })
+    const actions = audit.mock.calls.map((call) => (call[0] as { action: string }).action)
+    expect(actions).not.toContain('DOCUMENT_CONFIRMED')
+  })
+
+  it('QVR-167-AC8 denies create when the caller has no nonclinical access', async () => {
+    const c = createDocumentController(dataSource as never, storage)
+    const res = mockRes()
+    await c.create(
+      principalReq({
+        principal: practicePrincipal({ nonclinicalScope: { kind: 'none' } }),
+        body: {
+          hostType: 'location',
+          hostSlug: 'locabcdefghijklmnopqrs1',
+          documentType: 'contract',
+          title: 'Lease',
+          fileName: 'lease.pdf',
+          contentType: 'application/pdf',
+          byteSize: 4,
+        },
+      }),
+      res,
+      vi.fn(),
+    )
+    expect(res.statusCode).toBe(403)
+  })
+
+  it('QVR-167-AC8 denies the download link when the host feature is off', async () => {
+    mockIsFeatureEnabled.mockResolvedValue(false)
+    documentRepo.findOne = vi.fn().mockResolvedValue(storedRow())
+    const c = createDocumentController(dataSource as never, storage)
+    const res = mockRes()
+    await c.downloadUrl(principalReq(), res, vi.fn())
+    expect(res.statusCode).toBe(403)
+    expect(storage.presignGet).not.toHaveBeenCalled()
+  })
+
+  it('QVR-167-AC8 still issues a download link when the assistant grant cannot write', async () => {
+    documentRepo.findOne = vi.fn().mockResolvedValue(storedRow())
+    const c = createDocumentController(dataSource as never, storage)
+    const res = mockRes()
+    await c.downloadUrl(
+      principalReq({
+        principal: practicePrincipal({
+          authn: { method: 'assistant_bearer', grantId: 3, writeAllowed: false } as never,
+        }),
+      }),
+      res,
+      vi.fn(),
+    )
+    expect(res.statusCode).toBe(200)
+    expect(storage.presignGet).toHaveBeenCalled()
+  })
+
+  it('QVR-167-AC8 refuses confirm when the stored size is missing', async () => {
+    documentRepo.findOne = vi.fn().mockResolvedValue(
+      storedRow({
+        status: DOCUMENT_STATUS_BY_KEY.get('pending')!.code,
+        byteSize: null,
+      }),
+    )
+    const c = createDocumentController(dataSource as never, storage)
+    const res = mockRes()
+    await c.confirm(principalReq(), res, vi.fn())
+    expect(res.statusCode).toBe(409)
   })
 })
+
+function principalReq(overrides: Record<string, unknown> = {}): Request {
+  return {
+    principal: operatorPrincipal(),
+    params: { slug: 'docabcdefghijklmnopqrs12' },
+    body: {},
+    query: {},
+    audit: { log: vi.fn() },
+    ...overrides,
+  } as unknown as Request
+}

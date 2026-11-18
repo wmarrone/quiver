@@ -66,6 +66,21 @@ describe('delete, triggers, watermark', () => {
     expect(await dropTriggers(quiet, entries, 'run')).toBe(0)
   })
 
+  it('drops a trigger on a delete_rows table', async () => {
+    const rateEntries = [
+      entry({ table: 'rate_limit_hit', action: 'delete_rows' }),
+      entry({ table: 'rate_limit_hit', column: 'limit_key', action: 'delete_rows' }),
+    ]
+    const conn = scripted([
+      [{ run_id: 'run' }],
+      [{ trigger_name: 'rate_limit_hit_bd', table_name: 'rate_limit_hit' }],
+    ])
+    expect(await dropTriggers(conn, rateEntries, 'run')).toBe(1)
+    expect(conn.sql.some((sql) => sql.includes('DROP TRIGGER IF EXISTS `rate_limit_hit_bd`'))).toBe(
+      true,
+    )
+  })
+
   it('refuses deletes when the watermark is missing', async () => {
     await expect(deleteRows(scripted([[]]), entries, 'run')).rejects.toThrow(/watermark missing/)
   })

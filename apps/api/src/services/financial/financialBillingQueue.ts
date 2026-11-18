@@ -1,9 +1,7 @@
 import { FINANCIAL_BILLING_QUEUE_STATUSES } from '@quiver/types'
 
 export function isFinancialBillingQueueStatus(status: string | null | undefined): boolean {
-  return (
-    status != null && (FINANCIAL_BILLING_QUEUE_STATUSES as readonly string[]).includes(status)
-  )
+  return status != null && (FINANCIAL_BILLING_QUEUE_STATUSES as readonly string[]).includes(status)
 }
 
 export type BillingQueueInvoiceRow = {
@@ -21,8 +19,10 @@ export type BillingQueueLocationFold = {
 
 /**
  * Billing queue is ready_to_bill / in_billing grouped by location, not by day.
- * A completed invoice with unpaid balance is Collected vs Invoiced — drop it here
- * even if a looser query handed it in.
+ * A completed sale with an unpaid balance is not in the billing queue. It still counts
+ * in Invoiced (before tax) and is unpaid in Collected (which includes tax), so the
+ * gap between those two is not the unpaid balance. Drop it here even if a looser
+ * query handed it in.
  */
 export function foldBillingQueueByLocation(
   invoices: readonly BillingQueueInvoiceRow[],

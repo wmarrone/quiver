@@ -19,8 +19,10 @@ describe('marketing query reset (B7)', () => {
 
   it('org switch and logout call resetAllQueries', () => {
     const switchSrc = readFileSync(join(here, '../hooks/useMyOrgs.ts'), 'utf8')
+    const teardownSrc = readFileSync(join(here, 'abandonActiveOrg.ts'), 'utf8')
     const logoutSrc = readFileSync(join(here, '../shells/ShellSelector.tsx'), 'utf8')
-    expect(switchSrc).toContain('await resetAllQueries(qc)')
+    expect(switchSrc).toContain('abandonActiveOrg')
+    expect(teardownSrc).toContain('await resetAllQueries(qc)')
     expect(logoutSrc).toContain('await resetAllQueries(qc)')
   })
 })

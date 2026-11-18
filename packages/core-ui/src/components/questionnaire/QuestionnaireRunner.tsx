@@ -22,6 +22,8 @@ export function QuestionnaireRunner({
   submitting = false,
   errors: externalErrors,
   readOnly = false,
+  consentPresentations,
+  consentCopyText,
 }: QuestionnaireRunnerProps) {
   const [sectionIndex, setSectionIndex] = useState(0)
   const [localErrors, setLocalErrors] = useState<Record<string, string>>({})
@@ -74,18 +76,31 @@ export function QuestionnaireRunner({
     return map
   }
 
+  function writeAnswers(next: Record<string, unknown>, touched: readonly string[]) {
+    onChange(next)
+    if (touched.some((path) => localErrors[path] != null)) {
+      setLocalErrors((prev) => {
+        const cleared = { ...prev }
+        for (const path of touched) delete cleared[path]
+        return cleared
+      })
+    }
+  }
+
   function updateAnswer(path: string, value: unknown) {
     const next = { ...answers }
     if (value === undefined) delete next[path]
     else next[path] = value
-    onChange(next)
-    if (localErrors[path] != null) {
-      setLocalErrors((prev) => {
-        const cleared = { ...prev }
-        delete cleared[path]
-        return cleared
-      })
+    writeAnswers(next, [path])
+  }
+
+  function applyAnswers(patch: Record<string, unknown>) {
+    const next = { ...answers }
+    for (const [path, value] of Object.entries(patch)) {
+      if (value === undefined) delete next[path]
+      else next[path] = value
     }
+    writeAnswers(next, Object.keys(patch))
   }
 
   async function handleSubmit() {
@@ -168,9 +183,12 @@ export function QuestionnaireRunner({
               accepted={accepted?.answers}
               onChange={(v) => updateAnswer(q.id, v)}
               onAnswer={updateAnswer}
+              onApplyAnswers={applyAnswers}
               errors={errors}
               error={errors[q.id]}
               readOnly={readOnly}
+              scaleDefinitions={safeSchema.scaleDefinitions}
+              presentation={consentPresentations?.[q.id]}
             />
           ))}
         </FieldGroup>
@@ -206,6 +224,14 @@ export function QuestionnaireRunner({
         </div>
       </div>
 
+      {consentCopyText != null && consentCopyText.length > 0 && (
+        <a
+          href={`data:text/plain;charset=utf-8,${encodeURIComponent(consentCopyText)}`}
+          download="consent.txt"
+        >
+          Download your copy
+        </a>
+      )}
       <QuestionnaireAttribution attribution={safeSchema.attribution} />
     </div>
   )

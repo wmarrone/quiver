@@ -42,7 +42,35 @@ export function createAssistantGrantRouter(deps: {
       canConnect: home != null && home.org?.type !== PLATFORM_ORG_TYPE_CODE,
       mcpUrl: `${getApiPublicBaseUrl()}/mcp`,
       connectors: assistantConnectorsFrom(getAssistantOauthRedirectAllowlist()),
+      accessLevel: grant == null ? null : grant.scopeLevel === 'read_write' ? 'read_write' : 'read',
     })
+  })
+  r.post('/assistant-grant/scope', async (req, res) => {
+    const enabled = await deps.platformSettings.getAssistantMcp()
+    if (!enabled) {
+      sendProblem(res, 404, PROBLEM_TYPES.notFound, 'Not found')
+      return
+    }
+    const principal = req.principal
+    if (principal == null || principal.authn?.method === 'assistant_bearer') {
+      sendProblem(res, 401, PROBLEM_TYPES.authRequired, 'Authentication required')
+      return
+    }
+    if (!readOnlyScopeBody(req.body)) {
+      sendProblem(res, 400, PROBLEM_TYPES.badRequest, 'Invalid scope')
+      return
+    }
+    const result = await deps.grants.downgradeToRead(
+      principal.homeUserId,
+      deps.oauthClientId,
+      principal.homeOrgId,
+      auditWriterFromRequest(req),
+    )
+    if (result === 'missing') {
+      sendProblem(res, 404, PROBLEM_TYPES.notFound, 'Not found')
+      return
+    }
+    res.status(204).end()
   })
   r.post('/assistant-grant/disconnect', async (req, res) => {
     const enabled = await deps.platformSettings.getAssistantMcp()
@@ -64,4 +92,12 @@ export function createAssistantGrantRouter(deps: {
     res.status(204).end()
   })
   return r
+}
+
+/** `{ level: 'read' }` only. Any other body is refused, including a write upgrade. */
+function readOnlyScopeBody(body: unknown): boolean {
+  if (body == null || typeof body !== 'object' || Array.isArray(body)) return false
+  const record = body as Record<string, unknown>
+  const keys = Object.keys(record)
+  return keys.length === 1 && record.level === 'read'
 }

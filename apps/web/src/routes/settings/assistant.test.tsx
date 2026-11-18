@@ -8,11 +8,12 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const get = vi.fn()
 const disconnect = vi.fn()
+const downgradeToRead = vi.fn()
 const logout = vi.fn()
 
 vi.mock('@/providers/ApiClientProvider', () => ({
   useApiClient: () => ({
-    assistantGrant: { get, disconnect },
+    assistantGrant: { get, disconnect, downgradeToRead },
     auth: { logout },
   }),
 }))
@@ -30,6 +31,7 @@ function enabled(
     connectedVia: null,
     canConnect: true,
     mcpUrl: MCP_URL,
+    accessLevel: null,
     connectors: [
       { kind: 'grok_bot', name: 'Grok Bot (Cursor)' },
       { kind: 'claude', name: 'Claude' },
@@ -117,6 +119,47 @@ describe('Assistant settings', () => {
     expect(screen.queryByRole('link', { name: 'Check sign-in' })).not.toBeInTheDocument()
   })
 
+  it('does not point a passed sign-in check at steps when none are approved', async () => {
+    get.mockResolvedValue(
+      enabled({
+        status: 'connected',
+        slug: 'grantslug',
+        connectedAt: '2026-10-01T00:00:00.000Z',
+        connectedVia: 'settings',
+        connectors: [],
+      }),
+    )
+    renderPage()
+    expect(await screen.findByText(/Your sign-in check passed/)).toBeInTheDocument()
+    expect(screen.queryByText(/Follow the steps below/)).not.toBeInTheDocument()
+    expect(
+      screen.getByText(
+        'No assistant is approved in this environment yet, so there is nothing to connect. Ask your Quiver administrator.',
+      ),
+    ).toBeInTheDocument()
+    expect(screen.queryByLabelText('Quiver server URL')).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Clear sign-in check' })).toBeInTheDocument()
+  })
+
+  it('points a passed sign-in check at the approved assistant steps', async () => {
+    get.mockResolvedValue(
+      enabled({
+        status: 'connected',
+        slug: 'grantslug',
+        connectedAt: '2026-10-01T00:00:00.000Z',
+        connectedVia: 'settings',
+        connectors: [{ kind: 'claude', name: 'Claude' }],
+      }),
+    )
+    renderPage()
+    expect(await screen.findByText(/Your sign-in check passed/)).toBeInTheDocument()
+    expect(
+      screen.getByText('Follow the steps below in your assistant to connect it.'),
+    ).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'Claude' })).toBeInTheDocument()
+    expect(screen.getByText(/Settings → Connectors/)).toBeInTheDocument()
+  })
+
   it('does not call a passed sign-in check a connection', async () => {
     get
       .mockResolvedValueOnce(
@@ -162,5 +205,24 @@ describe('Assistant settings', () => {
     expect(screen.getByText('Session shell')).toBeInTheDocument()
     expect(disconnect).toHaveBeenCalledOnce()
     expect(logout).not.toHaveBeenCalled()
+    expect(screen.queryByRole('button', { name: 'Switch to read only' })).not.toBeInTheDocument()
+  })
+
+  it('switches a read-and-write connection to read only', async () => {
+    get.mockResolvedValue(
+      enabled({
+        status: 'connected',
+        slug: 'grantslug',
+        connectedAt: '2026-10-01T00:00:00.000Z',
+        connectedVia: 'assistant',
+        accessLevel: 'read_write',
+      }),
+    )
+    downgradeToRead.mockResolvedValue(undefined)
+    const user = userEvent.setup()
+    renderPage()
+    expect(await screen.findByText(/Read and make changes/)).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Switch to read only' }))
+    expect(downgradeToRead).toHaveBeenCalledOnce()
   })
 })
