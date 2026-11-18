@@ -492,4 +492,33 @@ describe('bullseye measure edge cases', () => {
       ]),
     ).toBe(true)
   })
+
+  it('QVR-71 guard: an spl point stays out of the bullseye map', () => {
+    const extracted = extractBullseyeMeasurements(
+      {
+        noahStandardVersion: '500',
+        ears: [
+          {
+            earSide: 'left',
+            stimulusOutput: 'AC',
+            transducer: 'headphone',
+            tonePoints: [
+              { frequencyHz: 1000, levelDb: 70, levelUnit: 'spl', status: 'Normal', masked: false },
+              { frequencyHz: 2000, levelDb: 35, levelUnit: 'hl', status: 'Normal', masked: false },
+            ],
+          },
+        ],
+      },
+      [
+        {
+          noahStandardVersion: '500',
+          earSide: 'left',
+          targetGains: [{ frequencyHz: 1000, levelDb: 12 }],
+          curves: [],
+        },
+      ],
+    )
+    expect(extracted?.audiogram.left[1000]).toBeUndefined()
+    expect(extracted?.audiogram.left[2000]).toBe(35)
+  })
 })

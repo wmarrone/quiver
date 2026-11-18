@@ -551,3 +551,12 @@ export const AppDataSource = new DataSource({
   subscribers: [],
   migrationsTableName: 'typeorm_migrations',
 })
+
+/** A fresh source on one worker database. Callers migrate it, then destroy it. */
+export function dataSourceForDatabase(database: string): DataSource {
+  const options = AppDataSource.options
+  if (options.type !== 'mysql') {
+    throw new Error('worker databases require the mysql data source')
+  }
+  return new DataSource({ ...options, database })
+}

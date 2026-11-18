@@ -280,12 +280,16 @@ export function buildAsiPreviewResponse(params: {
 
   return {
     procedure: {
-      standard: 'ANSI S3.5-2007',
+      standard: 'ANSI S3.5-1997 (R2007)',
       bandProcedure: 'one-third-octave',
       speechLevel: 'normal',
       frequenciesHz: [...SII_THIRD_OCTAVE_FREQUENCIES],
       strictBandProcedure: 'octave',
       strictFrequenciesHz: [...SII_OCTAVE_FREQUENCIES],
+      thresholdReference: {
+        tableId: 'sii_one_third_octave_unverified',
+        verified: false,
+      },
     },
     issues,
     canCompute: canComputeAsi(issues),
