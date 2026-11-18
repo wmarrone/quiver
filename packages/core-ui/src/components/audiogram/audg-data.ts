@@ -1,18 +1,14 @@
 import {
-  AUDG_BOUNDED_TOKEN_PATTERN,
   audgDataV1Schema,
   audgEarV1Schema,
   audgSpeechPointV1Schema,
   audgSpeechSectionV1Schema,
   audgStimulusOutputSchema,
   canonicalizeTonePointStatus,
-  formatAudgConversionSource,
   hearingLevelDb,
   isAidedHearingInstrumentCondition,
   isNoResponseStatus,
   isToneThreshold,
-  sanitizeAudgTonePointConversion,
-  type AudgConversionSource,
   type AudgDataV1,
   type AudgEarV1,
   type AudgStimulusOutput,
@@ -26,11 +22,9 @@ export {
   audgSpeechSectionV1Schema,
   audgStimulusOutputSchema,
   canonicalizeTonePointStatus,
-  formatAudgConversionSource,
   isAidedHearingInstrumentCondition,
   isNoResponseStatus,
   isToneThreshold,
-  type AudgConversionSource,
   type AudgDataV1,
   type AudgEarV1,
   type AudgStimulusOutput,
@@ -65,8 +59,6 @@ export type AudiogramChartPoint = {
   symbolKind: AudiogramSymbolKind
   noResponse: boolean
   statusLabel?: AudiogramStatusMarkerLabel
-  converted?: boolean
-  conversionSource?: AudgConversionSource
 }
 
 export type AudiogramChartSeries = {
@@ -173,20 +165,9 @@ function tolerateTonePoint(point: unknown): unknown {
     ...point,
     status: canonicalizeTonePointStatus(point.status),
   }
-  if ('levelUnit' in point) {
-    if (typeof point.levelUnit !== 'string' || !KNOWN_LEVEL_UNIT.has(point.levelUnit)) {
-      next.levelUnit = 'unknown'
-    }
-  }
-  if ('earphoneModel' in point) {
-    if (
-      typeof point.earphoneModel !== 'string' ||
-      !AUDG_BOUNDED_TOKEN_PATTERN.test(point.earphoneModel)
-    ) {
-      delete next.earphoneModel
-    }
-  }
-  return sanitizeAudgTonePointConversion(next)
+  if (!('levelUnit' in point)) return next
+  if (typeof point.levelUnit === 'string' && KNOWN_LEVEL_UNIT.has(point.levelUnit)) return next
+  return { ...next, levelUnit: 'unknown' }
 }
 
 function tolerateSection(section: unknown): unknown {
@@ -197,12 +178,6 @@ function tolerateSection(section: unknown): unknown {
   }
   if (typeof next.earSide === 'string' && !KNOWN_EAR.has(next.earSide)) {
     next.earSide = 'unknown'
-  }
-  if (
-    'earphoneModel' in next &&
-    (typeof next.earphoneModel !== 'string' || !AUDG_BOUNDED_TOKEN_PATTERN.test(next.earphoneModel))
-  ) {
-    delete next.earphoneModel
   }
   return next
 }
@@ -283,12 +258,9 @@ function isChartableFrequency(frequencyHz: number): boolean {
 function chartHearingLevel(point: {
   levelDb?: number | null
   levelUnit?: 'hl' | 'spl' | 'unknown' | null
-  hearingLevelDbConverted?: number | null
-  conversion?: unknown
-  conversionWithheld?: unknown
 }): number | null {
   if (point.levelDb == null || !Number.isFinite(point.levelDb)) return null
-  return hearingLevelDb(point)
+  return hearingLevelDb({ levelDb: point.levelDb, levelUnit: point.levelUnit })
 }
 
 export function hasPlottableAudiogram(data: unknown): boolean {
@@ -319,14 +291,9 @@ export function audiogramPointCaption(point: AudiogramChartPoint): {
   if (point.symbolKind === 'status_marker') {
     return { levelText: null, statusText: point.statusLabel ?? point.status }
   }
-  const baseStatus = point.noResponse ? 'No response' : point.status
-  const conversionNote =
-    point.converted === true && point.conversionSource != null
-      ? ` (converted from dB SPL, ${formatAudgConversionSource(point.conversionSource)})`
-      : ''
   return {
     levelText: point.levelDb == null ? null : `${point.levelDb} dB HL`,
-    statusText: `${baseStatus}${conversionNote}`,
+    statusText: point.noResponse ? 'No response' : point.status,
   }
 }
 
@@ -371,7 +338,6 @@ export function withheldSplRows(audg: AudgDataV1): WithheldSplRow[] {
   for (const [index, ear] of audg.ears.entries()) {
     for (const point of ear.tonePoints) {
       if (point.levelUnit !== 'spl') continue
-      if (chartHearingLevel(point) != null) continue
       if (!isChartableFrequency(point.frequencyHz) || point.levelDb == null) continue
       if (!Number.isFinite(point.levelDb)) continue
       rows.push({
@@ -506,7 +472,6 @@ export function toChartSeries(
         continue
       }
       if (p.levelDb == null || !Number.isFinite(p.levelDb)) continue
-      const isConverted = p.levelUnit === 'spl' && p.conversion != null
       points.push({
         frequencyHz: p.frequencyHz,
         levelDb: p.levelDb,
@@ -519,7 +484,6 @@ export function toChartSeries(
           masked: p.masked,
           unknownEarHint: hint,
         }),
-        ...(isConverted ? { converted: true, conversionSource: p.conversion!.source } : {}),
       })
     }
     if (points.length === 0) continue

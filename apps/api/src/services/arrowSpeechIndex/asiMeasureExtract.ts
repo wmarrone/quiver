@@ -3,7 +3,6 @@ import {
   isAcScoringEar,
   isAidedHearingInstrumentCondition,
   toneThresholdPoints,
-  type ArrowSpeechIndexAudiogramLevelSources,
   type ArrowSpeechIndexBandSource,
   type AudgTonePointV1,
   type BullseyeTargetProvenance,
@@ -28,13 +27,6 @@ import {
 } from '../../cdr/adapters/suno/remTargetSpl'
 import type { AsiEarSourcedFreqValues, AsiExtractedMeasurements } from './asiEngine'
 
-/**
- * Residual R-1 gate (D16, BH75P-8).
- * Production ASI does not consume converted SPL hearing levels until Mark accepts R-1
- * or QVR-107 re-keys the speech-index reference arrays.
- */
-export const ASI_ALLOW_CONVERTED_SPL = false
-
 function parseAudg(data: unknown): AudgDataV1 | null {
   const parsed = audgDataV1Schema.safeParse(data)
   return parsed.success ? parsed.data : null
@@ -49,28 +41,11 @@ function emptySourcedEarMap(): AsiEarSourcedFreqValues {
   return { left: {}, right: {} }
 }
 
-export function emptyAudiogramLevelSources(): ArrowSpeechIndexAudiogramLevelSources {
-  return {
-    measuredHl: 0,
-    convertedFromSpl: {
-      device: 0,
-      ansi_s3_6: 0,
-      iso_389_7: 0,
-    },
-    withheldSpl: 0,
-    withheldUnknown: 0,
-  }
-}
-
 function tonePointsToFreqLevels(
   points: ReadonlyArray<AudgTonePointV1 & { levelDb: number }>,
-  allowConvertedSpl: boolean,
 ): FreqLevelPoint[] {
   const out: FreqLevelPoint[] = []
   for (const point of points) {
-    if (point.levelUnit === 'spl' && !allowConvertedSpl) {
-      continue
-    }
     const level = hearingLevelDb(point)
     if (level == null) continue
     out.push({ frequencyHz: point.frequencyHz, levelDb: level })
@@ -78,41 +53,9 @@ function tonePointsToFreqLevels(
   return out
 }
 
-export function countAudiogramLevelSources(
-  data: unknown,
-  allowConvertedSpl: boolean = ASI_ALLOW_CONVERTED_SPL,
-): ArrowSpeechIndexAudiogramLevelSources {
-  const sources = emptyAudiogramLevelSources()
-  const audg = parseAudg(data)
-  if (audg == null) return sources
-
-  for (const ear of audg.ears) {
-    if (!isAcScoringEar(ear)) continue
-    const thresholds = toneThresholdPoints(ear.tonePoints)
-    for (const point of thresholds) {
-      const unit = point.levelUnit ?? undefined
-      if (unit === undefined || unit === 'hl') {
-        sources.measuredHl += 1
-      } else if (unit === 'unknown') {
-        sources.withheldUnknown += 1
-      } else if (unit === 'spl') {
-        const convertedHl = hearingLevelDb(point)
-        if (allowConvertedSpl && convertedHl != null && point.conversion != null) {
-          sources.convertedFromSpl[point.conversion.source] += 1
-        } else {
-          sources.withheldSpl += 1
-        }
-      }
-    }
-  }
-
-  return sources
-}
-
 export function extractAudiogramAtFrequencies(
   data: unknown,
   frequencies: readonly number[],
-  allowConvertedSpl: boolean = ASI_ALLOW_CONVERTED_SPL,
 ): AsiEarSourcedFreqValues {
   const audg = parseAudg(data)
   const out = emptySourcedEarMap()
@@ -135,7 +78,7 @@ export function extractAudiogramAtFrequencies(
   // win at every frequency where an unaided ear has a level, regardless of ear order.
   for (const ear of [...aidedEars, ...unaidedEars]) {
     const side = ear.earSide
-    const points = tonePointsToFreqLevels(toneThresholdPoints(ear.tonePoints), allowConvertedSpl)
+    const points = tonePointsToFreqLevels(toneThresholdPoints(ear.tonePoints))
     for (const freq of frequencies) {
       const resolved = resolveLevelAtFrequency(points, freq)
       if (resolved.valueDb != null) {
@@ -229,20 +172,10 @@ function extractRemEarMaps(
 export function extractAsiMeasurements(
   audgData: unknown,
   remsDataList: unknown[],
-  options?: { targetProvenance?: BullseyeTargetProvenance; allowConvertedSpl?: boolean },
+  options?: { targetProvenance?: BullseyeTargetProvenance },
 ): AsiExtractedMeasurements {
-  const allowConvertedSpl = options?.allowConvertedSpl ?? ASI_ALLOW_CONVERTED_SPL
-  const audiogramPrimary = extractAudiogramAtFrequencies(
-    audgData,
-    SII_THIRD_OCTAVE_FREQUENCIES,
-    allowConvertedSpl,
-  )
-  const audiogramStrict = extractAudiogramAtFrequencies(
-    audgData,
-    SII_OCTAVE_FREQUENCIES,
-    allowConvertedSpl,
-  )
-  const audiogramLevelSources = countAudiogramLevelSources(audgData, allowConvertedSpl)
+  const audiogramPrimary = extractAudiogramAtFrequencies(audgData, SII_THIRD_OCTAVE_FREQUENCIES)
+  const audiogramStrict = extractAudiogramAtFrequencies(audgData, SII_OCTAVE_FREQUENCIES)
   const remsList = remsDataList.map(parseRems).filter((r): r is RemsDataV1 => r != null)
 
   const primaryRem =
@@ -271,7 +204,6 @@ export function extractAsiMeasurements(
     actualRemPrimary: primaryRem.actualRem,
     actualRemStrict: strictRem.actualRem,
     signalLevelDbSpl: primaryRem.signalLevelDbSpl,
-    audiogramLevelSources,
     ...(options?.targetProvenance != null ? {} : {}),
   }
 }

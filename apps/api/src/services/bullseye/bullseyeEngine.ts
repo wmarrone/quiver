@@ -17,7 +17,6 @@ import {
   type ResolvedBullseyeConfig,
 } from './bullseyeConfig'
 import {
-  toAudiogramConvertedMap,
   toEarFreqMap,
   type BullseyeEarFreqValues,
   type BullseyeExtractedMeasurements,
@@ -152,9 +151,6 @@ export function computeBullseye(input: BullseyeEngineInput): BullseyeComputeResp
       reagGain: toEarFreqMap(measurements.reagGain),
       reurSpl: toEarFreqMap(measurements.reurSpl),
       rearSpl: toEarFreqMap(measurements.rearSpl),
-      ...(toAudiogramConvertedMap(measurements.audiogramConverted) != null
-        ? { audiogramConverted: toAudiogramConvertedMap(measurements.audiogramConverted) }
-        : {}),
     },
     targetProvenance: measurements.targetProvenance,
     perFrequency,

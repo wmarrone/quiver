@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import { parseNoahXmlToJson } from '../sunoNoahXmlDecode'
 import {
   enrichAudgFromPrivateBlob,
@@ -7,9 +7,6 @@ import {
   scoreAudgProjection,
 } from '../sunoNoahPrivateAudiogramProjections'
 import { projectAudgFromHimsa } from '../sunoNoahHimsaProjections'
-import { buildMeasureCaptureFromNoahAction } from '../sunoPatientMeasureProjections'
-import { setActiveAudgReferenceTableForTests } from '../../../audiogram/splConversion/referenceTable'
-import { STUB_AUDG_REFERENCE_TABLE } from '../../../audiogram/splConversion/__tests__/fixtures/stubReferenceTable'
 
 const MINIMAL_PRIVATE_XML = `<?xml version="1.0"?>
 <PrivateDataAudiogram_Rev5>
@@ -157,78 +154,5 @@ describe('sunoNoahPrivateAudiogramProjections', () => {
     expect(usedPrivate).toBe(true)
     expect(audg?.projectionSource).toBe('private_blob')
     expect(audg?.ears.some((e) => e.earSide === 'left' && e.stimulusOutput === 'BC')).toBe(true)
-  })
-
-  describe('QVR-75 SPL-to-HL projection from private blob', () => {
-    afterEach(() => {
-      setActiveAudgReferenceTableForTests(undefined)
-    })
-
-    function projectPrivateSplAction() {
-      setActiveAudgReferenceTableForTests(STUB_AUDG_REFERENCE_TABLE)
-      const privateSplXml = `<?xml version="1.0"?>
-<PrivateDataAudiogram_Rev5>
-  <PuretoneAudiometryExam>
-    <Traces>
-      <PuretoneAudiometry_Trace>
-        <Parameters>
-          <StimulusSide>Right</StimulusSide>
-          <StimulusOutput>FreeFieldRight</StimulusOutput>
-          <StimulusdBWeighting>SPL</StimulusdBWeighting>
-          <HACondition>UNAIDED</HACondition>
-        </Parameters>
-        <Points>
-          <PuretoneAudiometry_Point>
-            <StimulusFrequency>1000</StimulusFrequency>
-            <StimulusDBLevel>80</StimulusDBLevel>
-            <Masked>false</Masked>
-            <NoResponse>false</NoResponse>
-          </PuretoneAudiometry_Point>
-        </Points>
-      </PuretoneAudiometry_Trace>
-    </Traces>
-  </PuretoneAudiometryExam>
-</PrivateDataAudiogram_Rev5>`
-      const projected = buildMeasureCaptureFromNoahAction(
-        {
-          id: 9002,
-          action_id: '33333333-3333-3333-3333-333333333333',
-          data_type: 1,
-          action_date: '2025-01-10T10:00:00Z',
-          decoded_detail_data: USELESS_HIMSA,
-          detail_data: {
-            privateBlob: Buffer.from(privateSplXml, 'utf8').toString('base64'),
-          },
-        },
-        { session_id: 13, session_date: '2025-01-10' },
-        '100',
-      )
-      return projected?.partial.data as {
-        ears: Array<{ tonePoints: Array<Record<string, unknown>> }>
-      }
-    }
-
-    it('QVR-75-AC6: conversion leaves levelDb and levelUnit unchanged', () => {
-      const data = projectPrivateSplAction()
-      const point = data.ears[0]?.tonePoints[0]
-      expect(point?.levelDb).toBe(80)
-      expect(point?.levelUnit).toBe('spl')
-      expect(point?.hearingLevelDbConverted).toBe(25)
-    })
-
-    it('QVR-75-AC7: stores provenance on the converted point', () => {
-      const data = projectPrivateSplAction()
-      const point = data.ears[0]?.tonePoints[0]
-      expect(point?.conversion).toEqual({
-        source: 'iso_389_7',
-        edition: 'iso_389_7_2019',
-        tableId: 'stub_not_a_standard',
-        tableVersion: '0.0.0-stub',
-        lookup: {
-          frequencyHz: 1000,
-          transducer: 'sound_field',
-        },
-      })
-    })
   })
 })

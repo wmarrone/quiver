@@ -1,5 +1,4 @@
 import type {
-  ArrowSpeechIndexAudiogramLevelSources,
   ArrowSpeechIndexBandAudibility,
   ArrowSpeechIndexBandPlotCoordinates,
   ArrowSpeechIndexBandSource,
@@ -67,7 +66,6 @@ export type AsiExtractedMeasurements = {
   actualRemPrimary: AsiEarSourcedFreqValues
   actualRemStrict: AsiEarSourcedFreqValues
   signalLevelDbSpl: number
-  audiogramLevelSources?: ArrowSpeechIndexAudiogramLevelSources
 }
 
 export type AsiEngineInput = {

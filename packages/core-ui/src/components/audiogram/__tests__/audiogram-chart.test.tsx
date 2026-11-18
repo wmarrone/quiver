@@ -1,8 +1,7 @@
 import { fireEvent, render } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { parseAudgData, toChartSeries, type AudiogramChartSeries } from '../audg-data.js'
-import { AudiogramChart, audiogramSeriesDot } from '../audiogram-chart.js'
-import { AudiogramHitTargetsProvider } from '../audiogram-hit-targets.js'
+import { AudiogramChart } from '../audiogram-chart.js'
 import { audiogramHoverTooltipStyle } from '../audiogram-chart-utils.js'
 
 function plottedSeries(): AudiogramChartSeries[] {
@@ -182,81 +181,7 @@ describe('AudiogramChart', () => {
     expect(container.querySelector('[data-audiogram-chart-root]')).not.toBeNull()
   })
 
-  it('QVR-75-AC9: converted points use the converted marker and the "converted from dB SPL" legend entry', () => {
-    const parsed = parseAudgData({
-      noahStandardVersion: '500',
-      ears: [
-        {
-          earSide: 'left',
-          stimulusOutput: 'AC',
-          transducer: 'insert',
-          tonePoints: [
-            {
-              frequencyHz: 4000,
-              levelDb: 70,
-              levelUnit: 'spl',
-              status: 'Normal',
-              masked: false,
-              hearingLevelDbConverted: 26,
-              conversion: {
-                source: 'ansi_s3_6',
-                edition: 'ansi_s3_6_2025',
-                tableId: 'stub_not_a_standard',
-                tableVersion: '0.0.0-stub',
-                lookup: { frequencyHz: 4000, transducer: 'insert' },
-              },
-            },
-          ],
-        },
-      ],
-    })!
-
-    const convertedSeries = toChartSeries(parsed)
-    const { container, rerender } = render(<AudiogramChart series={convertedSeries} />)
-    expect(container.querySelector('[data-audiogram-converted-legend]')?.textContent).toContain(
-      'converted from dB SPL',
-    )
-    expect(container.textContent).toContain('ANSI S3.6-2025')
-
-    const dotRender = render(
-      <AudiogramHitTargetsProvider>
-        <div data-audiogram-chart-root>
-          <svg>
-            {audiogramSeriesDot(convertedSeries[0]!)({
-              cx: 24,
-              cy: 36,
-              payload: convertedSeries[0]!.points[0]!,
-            })}
-          </svg>
-        </div>
-      </AudiogramHitTargetsProvider>,
-    )
-    expect(dotRender.container.querySelector('[data-audiogram-converted-ring]')).not.toBeNull()
-    dotRender.unmount()
-
-    // Plain HL series omits the converted marker and legend entry
-    const plainSeries = plottedSeries()
-    rerender(<AudiogramChart series={plainSeries} />)
-    expect(container.querySelector('[data-audiogram-converted-legend]')).toBeNull()
-
-    const plainDotRender = render(
-      <AudiogramHitTargetsProvider>
-        <div data-audiogram-chart-root>
-          <svg>
-            {audiogramSeriesDot(plainSeries[0]!)({
-              cx: 24,
-              cy: 36,
-              payload: plainSeries[0]!.points[0]!,
-            })}
-          </svg>
-        </div>
-      </AudiogramHitTargetsProvider>,
-    )
-    expect(plainDotRender.container.querySelector('[data-audiogram-converted-ring]')).toBeNull()
-    plainDotRender.unmount()
-  })
-
-  it('QVR-75-AC9: clinical chart axis reads Intensity (dB HL)', () => {
+  it('QVR-75-AC19: clinical chart axis reads Intensity (dB HL)', () => {
     const { container } = render(<AudiogramChart series={plottedSeries()} />)
     expect(container.textContent).toContain('Intensity (dB HL)')
   })

@@ -3,12 +3,10 @@ import type { DataSource, EntityManager } from 'typeorm'
 import type { CdrIngestionRun } from '../../../entities/CdrIngestionRun'
 import type { CdrPatient } from '../../../entities/CdrPatient'
 import type { Org } from '../../../entities/Org'
-import { CdrPatientMeasure } from '../../../entities/CdrPatientMeasure'
 import { emptyNoahEsHarvestCounts } from '../noahEsHarvestLoop'
 import { hashNoahEsCapture } from '../noahEsCapturePayload'
 import { readNoahEsActionDataType, upsertNoahEsActionLocator } from '../noahEsActionLocator'
 import { writeNoahEsAction } from '../noahEsActionWrite'
-import { setActiveAudgReferenceTableForTests } from '../../../cdr/audiogram/splConversion/referenceTable'
 
 const upsertCapture = vi.hoisted(() =>
   vi.fn(async (_manager: unknown, _input: unknown) => ({ captureId: '9', wasNew: true })),
@@ -142,137 +140,5 @@ describe('noah es action locator', () => {
     expect(
       attempted.some((sql) => sql.includes('noah_es_action_locator') && sql.includes('256')),
     ).toBe(true)
-  })
-
-  it('QVR-75-AC14: noah es write keeps a matching conversion when the table is unavailable', async () => {
-    setActiveAudgReferenceTableForTests(null)
-    upsertCapture.mockClear()
-    upsertCapture.mockResolvedValue({ captureId: '12', wasNew: true })
-    supersede.mockReset()
-    supersede.mockResolvedValue(undefined)
-
-    const himsaXml = `<?xml version="1.0" encoding="utf-8"?>
-<HIMSAAudiometricStandard Version="500">
-  <ToneThresholdAudiogram>
-    <EarSide>Left</EarSide>
-    <AudMeasurementConditions>
-      <StimulusSignalOutput>InsertPhoneLeft</StimulusSignalOutput>
-      <StimulusdBWeighting>SPL</StimulusdBWeighting>
-    </AudMeasurementConditions>
-    <TonePoints>
-      <StimulusFrequency>4000</StimulusFrequency>
-      <StimulusLevel>70</StimulusLevel>
-      <TonePointStatus>Normal</TonePointStatus>
-      <Masked>false</Masked>
-    </TonePoints>
-  </ToneThresholdAudiogram>
-</HIMSAAudiometricStandard>`
-
-    const existingMeasureRow = {
-      id: 21,
-      orgId: 3,
-      ehrSystem: 2,
-      ehrId: 'dddddddd-dddd-dddd-dddd-dddddddddddd',
-      noahSource: 'noah_es_api',
-      visitId: null,
-      deviceId: null,
-      observedAt: new Date('2025-01-10T10:00:00Z'),
-      ehrCreatedAt: null,
-      ehrUpdatedAt: null,
-      sourceCaptureId: '11',
-      deactivatedAt: null,
-      ehrSessionId: 'eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee',
-      classCode: 'DIAG',
-      typeCode: 'AUDG',
-      dataSchemaVersion: 1,
-      data: {
-        noahStandardVersion: '500',
-        projectionSource: 'himsa',
-        ears: [
-          {
-            earSide: 'left',
-            stimulusOutput: 'AC',
-            transducer: 'insert',
-            tonePoints: [
-              {
-                frequencyHz: 4000,
-                levelDb: 70,
-                levelUnit: 'spl',
-                status: 'Normal',
-                masked: false,
-                hearingLevelDbConverted: 26,
-                conversion: {
-                  source: 'ansi_s3_6',
-                  edition: 'ansi_s3_6_2025',
-                  tableId: 'stub_not_a_standard',
-                  tableVersion: '0.0.0-stub',
-                  lookup: { frequencyHz: 4000, transducer: 'insert' },
-                },
-              },
-            ],
-          },
-        ],
-      },
-    }
-
-    const dataSource = {
-      transaction: async (fn: (manager: EntityManager) => Promise<unknown>) => {
-        const manager = {
-          query: async (sql: string) =>
-            sql.includes('FROM cdr_patient')
-              ? [{ id: 7, ehrSystem: 2, noahDeletedAt: null, noahMergedIntoPatientId: null }]
-              : [],
-          getRepository: (entity: unknown) => {
-            if (entity === CdrPatientMeasure) {
-              return {
-                findOne: async () => existingMeasureRow,
-                find: async () => [existingMeasureRow],
-                update: async (
-                  _where: unknown,
-                  patch: { data?: typeof existingMeasureRow.data },
-                ) => {
-                  if (patch.data != null) existingMeasureRow.data = patch.data
-                },
-              }
-            }
-            return { find: async () => [], findOne: async () => null }
-          },
-        } as unknown as EntityManager
-        return fn(manager)
-      },
-    } as unknown as DataSource
-
-    const outcome = await writeNoahEsAction({
-      dataSource,
-      org: { id: 3, ehrSystem: 2 } as Org,
-      run: { id: '11', actorUserId: null } as CdrIngestionRun,
-      patient: { id: 7, ehrSystem: 2 } as CdrPatient,
-      actionId: 'DDDDDDDD-DDDD-DDDD-DDDD-DDDDDDDDDDDD',
-      body: {
-        actionId: 'dddddddd-dddd-dddd-dddd-dddddddddddd',
-        dataTypeCode: 1,
-        actionDate: '2025-01-10T10:00:00Z',
-        description: 'Audiogram',
-        data: {
-          legacyData: {
-            base64EncodedData: Buffer.from(himsaXml, 'utf8').toString('base64'),
-          },
-        },
-      },
-      counts: emptyNoahEsHarvestCounts(),
-      sessionId: 'eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee',
-      moveKbMeasure: false,
-    })
-
-    expect(outcome).toBe('measure')
-    const writtenPt = existingMeasureRow.data.ears[0]?.tonePoints[0]
-    expect(writtenPt?.hearingLevelDbConverted).toBe(26)
-    expect(writtenPt?.conversion).toEqual({
-      source: 'ansi_s3_6',
-      edition: 'ansi_s3_6_2025',
-      tableId: 'stub_not_a_standard',
-      tableVersion: '0.0.0-stub',
-      lookup: { frequencyHz: 4000, transducer: 'insert' },
-    })
   })
 })

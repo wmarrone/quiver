@@ -124,10 +124,6 @@ import { feedImportBudgetMs, shouldSkipFeedDrainResidual } from './sunoFeed/feed
 import { orgHasBillingFacts, shouldSkipSaleItemHarvest } from './billingRemapGate'
 import { AUDG_COLLECTION_ONLY_CREATED_NOTE } from './audgBackfillAccounting'
 import {
-  getActiveAudgReferenceTable,
-  summarizeAudgReferenceTable,
-} from '../../cdr/audiogram/splConversion/referenceTable'
-import {
   assertClinicalMeasuresBackfillStart,
   clinicalMeasuresAudgSummaryCounts,
   resolveClinicalMeasuresBackfillOptions,
@@ -1178,29 +1174,23 @@ export class CdrHarvestService {
         finishedAt,
         commitSha: backfill.commitSha,
         ...(backfill.markGoUrl != null ? { markGoUrl: backfill.markGoUrl } : {}),
-        audgConversionReference: summarizeAudgReferenceTable(getActiveAudgReferenceTable()),
         ...clinicalMeasuresAudgSummaryCounts(backfill.dryRun, backfillResult.audg),
         audg_collection_only_created_note: AUDG_COLLECTION_ONLY_CREATED_NOTE,
       }
 
       const patientFailures = noahClinicalStats.filter((s) => s.status === 'failed').length
-      const hasHeldConversions = backfillResult.audg.audg_conversion_held > 0
       const status =
         patientFailures > 0
-          ? counts.noah_clinical.written > 0 || hasHeldConversions
+          ? counts.noah_clinical.written > 0
             ? 'partial'
             : 'failed'
-          : hasHeldConversions
-            ? 'partial'
-            : 'succeeded'
+          : 'succeeded'
 
       const nextHarvestState = mergePatientMeasuresState(
         readHarvestState(connection.harvestState),
         {
           nextPatientId: backfillResult.nextState.nextPatientId,
-          ...(hasHeldConversions
-            ? {}
-            : { fullPassCompletedAt: backfillResult.nextState.fullPassCompletedAt }),
+          fullPassCompletedAt: backfillResult.nextState.fullPassCompletedAt,
         },
       )
 

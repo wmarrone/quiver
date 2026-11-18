@@ -37,63 +37,7 @@ function makeCondition(partial: {
 }
 
 describe('AsiAudiogramPanel', () => {
-  it('QVR-75-AC9: names the stored conversion source', () => {
-    const audg = {
-      noahStandardVersion: '500',
-      ears: [
-        {
-          earSide: 'left' as const,
-          stimulusOutput: 'AC' as const,
-          transducer: 'insert' as const,
-          tonePoints: [
-            {
-              frequencyHz: 4000,
-              levelDb: 70,
-              levelUnit: 'spl' as const,
-              status: 'Normal' as const,
-              masked: false,
-              hearingLevelDbConverted: 26,
-              conversion: {
-                source: 'ansi_s3_6' as const,
-                edition: 'ansi_s3_6_2025' as const,
-                tableId: 'stub_not_a_standard',
-                tableVersion: '0.0.0-stub',
-                lookup: { frequencyHz: 4000, transducer: 'insert' as const },
-              },
-            },
-          ],
-        },
-      ],
-    }
-
-    const computeResult = {
-      conditions: {
-        unaided: makeCondition({ key: 'unaided', label: 'Unaided', available: true, percent: 50 }),
-        aidedToTarget: makeCondition({
-          key: 'aidedToTarget',
-          label: 'Aided to target',
-          available: false,
-          percent: null,
-        }),
-        actualAided: makeCondition({
-          key: 'actualAided',
-          label: 'Actual aided',
-          available: false,
-          percent: null,
-        }),
-      },
-    } as unknown as ArrowSpeechIndexComputeResponse
-
-    render(<AsiAudiogramPanel audgData={audg} computeResult={computeResult} />)
-    expect(document.body.textContent).toContain('26 dB HL')
-    expect(document.body.textContent).toContain('ANSI S3.6-2025')
-    expect(document.body.textContent).toContain('converted from dB SPL')
-
-    fireEvent.click(screen.getByRole('button', { name: 'About count-the-dots overlay' }))
-    expect(screen.getByText(/ANSI S3\.6-2025, or ISO 389-7:2019/i)).toBeTruthy()
-  })
-
-  it('QVR-75-AC9: popover matches the AC19 decision', () => {
+  it('QVR-75-AC19: popover matches the AC19 decision', () => {
     const audg = {
       noahStandardVersion: '500',
       ears: [
@@ -128,6 +72,11 @@ describe('AsiAudiogramPanel', () => {
     expect(
       screen.getByText(
         /the red and blue O\/X marks are the patient's actual audiogram\. On the aided charts, the gray marks are a simulation/i,
+      ),
+    ).toBeTruthy()
+    expect(
+      screen.getByText(
+        /SPL is labelled and left off the dB HL chart, and an unrecognised unit is left off and out of the score/i,
       ),
     ).toBeTruthy()
   })

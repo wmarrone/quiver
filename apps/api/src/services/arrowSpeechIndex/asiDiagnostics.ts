@@ -308,8 +308,5 @@ export function buildAsiPreviewResponse(params: {
       actualRem: toAsiEarSourceMap(measurements.actualRemPrimary, SII_THIRD_OCTAVE_FREQUENCIES),
     },
     targetProvenance,
-    ...(measurements.audiogramLevelSources != null
-      ? { audiogramLevelSources: measurements.audiogramLevelSources }
-      : {}),
   }
 }

@@ -32,17 +32,10 @@ import { stampNoahPatientGuid } from '../noahEs/noahEsLifecycleWriter'
 import { CDR_AUDIT_ACTIONS } from '../../audit/cdrAuditActions'
 import { appendAuditEvent } from '../audit/AuditLogWriter'
 import { audgDataBytesEqual } from './audgBackfillAccounting'
-import {
-  carryForwardStoredHearingLevel,
-  type CarryForwardResult,
-} from '../../cdr/audiogram/splConversion/carryForwardStoredHearingLevel'
-import { getActiveAudgReferenceTable } from '../../cdr/audiogram/splConversion/referenceTable'
 import { upsertCdrSourceCapture } from './CdrCaptureUpsert'
 import { mergeNoahMeasureByRank, type NoahMeasureMergeApplied } from './noahMeasureSourceRank'
 import { resolveDeviceForMeasure } from './resolveDeviceForMeasure'
 import { resolveVisitForMeasure } from './resolveVisitForMeasure'
-
-export { carryForwardStoredHearingLevel, type CarryForwardResult }
 
 export type NoahClinicalUpsertScope = {
   clinicalMeasures: boolean
@@ -281,15 +274,6 @@ export async function upsertMeasureRow(params: {
     },
   })
 
-  if (existing != null && params.measureResult.partial.typeCode === 'AUDG') {
-    const carried = carryForwardStoredHearingLevel(
-      existing.data,
-      params.measureResult.partial.data,
-      getActiveAudgReferenceTable() != null,
-    )
-    params.measureResult.partial.data = carried.projected
-  }
-
   if (
     params.skipUnchangedAudg === true &&
     existing != null &&
@@ -468,14 +452,6 @@ export async function upsertNoahClinicalAction(params: {
       }
 
       if (candidate != null) {
-        if (measureResult.partial.typeCode === 'AUDG') {
-          const carried = carryForwardStoredHearingLevel(
-            candidate.data,
-            measureResult.partial.data,
-            getActiveAudgReferenceTable() != null,
-          )
-          measureResult.partial.data = carried.projected
-        }
         const sameHash =
           hashMeasureData(candidate.data) === hashMeasureData(measureResult.partial.data)
         if (sameHash) {

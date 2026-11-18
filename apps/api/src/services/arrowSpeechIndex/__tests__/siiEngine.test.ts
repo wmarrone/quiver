@@ -3,7 +3,6 @@ import { bandWidthHz, tableImportanceSum, type SiiBandTable } from '../asiBandCo
 import { SII_OCTAVE_BAND_TABLE, SII_OCTAVE_FREQUENCIES } from '../asiConfig'
 import { assertThirdOctaveColumnShape, SII_THIRD_OCTAVE_BAND_TABLE } from '../asiThirdOctaveConfig'
 import {
-  buildAllBandInputsFromSourcedThresholds,
   buildBandInputsFromThresholdHl,
   computeBinauralSiiGlimpsing,
   computeBinauralSiiGlimpsingRenormalized,
@@ -115,38 +114,6 @@ describe('siiEngine', () => {
   it('third-octave importance table sums to 1', () => {
     const sum = SII_THIRD_OCTAVE_BAND_TABLE.importance.reduce((a, b) => a + b, 0)
     expect(sum).toBeCloseTo(1, 6)
-  })
-
-  it('QVR-75-AC26: open gate uses converted HL as T with no RETSPL add', () => {
-    const built = buildAllBandInputsFromSourcedThresholds({
-      frequencies: [1000],
-      thresholdByFreq: {
-        1000: { valueDb: 59, source: 'measured' },
-      },
-    })
-
-    expect(built.inputs).toEqual([
-      {
-        frequencyHz: 1000,
-        thresholdSplDb: 59,
-      },
-    ])
-
-    const withGain = buildAllBandInputsFromSourcedThresholds({
-      frequencies: [1000],
-      thresholdByFreq: {
-        1000: { valueDb: 59, source: 'measured' },
-      },
-      insertionGainByFreq: {
-        1000: { valueDb: 11, source: 'measured' },
-      },
-    })
-    expect(withGain.inputs).toEqual([
-      {
-        frequencyHz: 1000,
-        thresholdSplDb: 48,
-      },
-    ])
   })
 
   it('uses the hearing level minus gain, with no added offset', () => {

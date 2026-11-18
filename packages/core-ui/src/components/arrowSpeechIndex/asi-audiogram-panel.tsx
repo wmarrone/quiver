@@ -300,10 +300,8 @@ export function AsiAudiogramPanel({ audgData, computeResult, className }: AsiAud
                     that condition&apos;s hearing-aid assistance.
                   </span>
                   <span className="block">
-                    Points recorded in dB SPL that match a supported conversion source (device
-                    values, ANSI S3.6-2025, or ISO 389-7:2019) are plotted on the dB HL chart at
-                    their stored converted level; any SPL point without a supported conversion, or
-                    with an unrecognised unit, stays off the dB HL chart and out of the score.
+                    SPL is labelled and left off the dB HL chart, and an unrecognised unit is left
+                    off and out of the score.
                   </span>
                 </PopoverDescription>
               </PopoverHeader>

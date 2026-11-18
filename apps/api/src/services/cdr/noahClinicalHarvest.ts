@@ -18,9 +18,7 @@ import { CdrVisit } from '../../entities/CdrVisit'
 import type { Org } from '../../entities/Org'
 import { getSunoNoahDecodeTimeoutMs } from '../../config/env'
 import { buildMeasureCaptureFromClinicalAction } from '../../cdr/adapters/suno/sunoPatientMeasureProjections'
-import { getActiveAudgReferenceTable } from '../../cdr/audiogram/splConversion/referenceTable'
 import {
-  carryForwardStoredHearingLevel,
   emptyNoahClinicalUpsertCounters,
   measureLookupEhrSystem,
   scopeFromMeasuresOnly,
@@ -219,19 +217,7 @@ export async function harvestNoahClinicalBatch(params: {
               ehrId: projected.partial.ehrId,
             },
           })
-          const carried = carryForwardStoredHearingLevel(
-            stored?.data,
-            projected.partial.data,
-            getActiveAudgReferenceTable() != null,
-          )
-          projected.partial.data = carried.projected
-          addAudgBackfillCounts(
-            audg,
-            accountAudgPair(stored?.data, projected.partial.data, {
-              held: carried.held,
-              downgraded: carried.downgraded,
-            }),
-          )
+          addAudgBackfillCounts(audg, accountAudgPair(stored?.data, projected.partial.data))
         }
 
         if (params.dryRun) continue

@@ -1,4 +1,3 @@
-import type { AudgConversionSource } from '../audiogram/audgDataV1.js'
 import type { BullseyeMeasurementMaps } from './bullseye.js'
 
 export type ArrowSpeechIndexEarSide = 'left' | 'right'
@@ -125,13 +124,6 @@ export type ArrowSpeechIndexProcedure = {
   thresholdReference?: ArrowSpeechIndexThresholdReference
 }
 
-export type ArrowSpeechIndexAudiogramLevelSources = {
-  measuredHl: number
-  convertedFromSpl: Record<AudgConversionSource, number>
-  withheldSpl: number
-  withheldUnknown: number
-}
-
 export type ArrowSpeechIndexComputeRequest = {
   patientSlug: string
   audgMeasureSlug: string
@@ -178,8 +170,6 @@ export type ArrowSpeechIndexPreviewResponse = {
     priorRemMeasureSlug?: string
     priorMeasureDate?: string
   }
-  /** Integer counts of AC scoring-ear threshold points by level source. */
-  audiogramLevelSources?: ArrowSpeechIndexAudiogramLevelSources
 }
 
 export type ArrowSpeechIndexComputeResponse = ArrowSpeechIndexPreviewResponse & {

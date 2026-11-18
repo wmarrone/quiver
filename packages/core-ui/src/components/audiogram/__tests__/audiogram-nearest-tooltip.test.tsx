@@ -47,20 +47,4 @@ describe('AudiogramNearestTooltip', () => {
     expect(container.textContent).not.toContain('dB HL')
     expect(container.textContent).not.toContain('91')
   })
-
-  it('QVR-75-AC9: names the stored conversion source in the hover tooltip', () => {
-    const { container } = render(
-      <AudiogramNearestTooltip
-        hit={{
-          ...baseHit,
-          levelDb: 26,
-          converted: true,
-          conversionSource: 'ansi_s3_6',
-        }}
-        style={{ left: 0, top: 0 }}
-      />,
-    )
-    expect(container.textContent).toContain('1000 Hz · 26 dB HL')
-    expect(container.textContent).toContain('Converted from dB SPL (ANSI S3.6-2025)')
-  })
 })

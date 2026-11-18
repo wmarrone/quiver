@@ -79,21 +79,5 @@ describe('AudiogramSymbol', () => {
       </svg>,
     )
     expect(right.container.querySelector('line')).not.toBeNull()
-    right.unmount()
-
-    const convertedSym = render(
-      <svg>
-        <AudiogramSymbol cx={10} cy={10} color="#00f" kind="ac_left_cross" converted />
-      </svg>,
-    )
-    expect(convertedSym.container.querySelector('[data-audiogram-converted-ring]')).not.toBeNull()
-    convertedSym.unmount()
-
-    const statusConverted = render(
-      <svg>
-        <AudiogramSymbol cx={10} cy={10} color="#00f" kind="status_marker" label="CNT" converted />
-      </svg>,
-    )
-    expect(statusConverted.container.querySelector('[data-audiogram-converted-ring]')).toBeNull()
   })
 })

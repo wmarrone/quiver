@@ -1,10 +1,4 @@
-import {
-  audgConversionWithheldSchema,
-  audgToneConversionSchema,
-  canonicalizeTonePointStatus,
-  hearingLevelDb,
-} from '@quiver/types'
-import { audgCarryForwardEarKey } from '../../cdr/audiogram/splConversion/carryForwardStoredHearingLevel'
+import { canonicalizeTonePointStatus } from '@quiver/types'
 
 export type AudgBackfillCounts = {
   missingStimulusBefore: number
@@ -16,16 +10,6 @@ export type AudgBackfillCounts = {
   audg_level_unit_spl: number
   /** Projected ear tone points whose level unit is unrecognised. Integers only. */
   audg_level_unit_unknown: number
-  /** Projected ear tone points with a stored conversion. Integers only. */
-  audg_spl_converted: number
-  /** Projected ear SPL tone points left as SPL with conversionWithheld. Integers only. */
-  audg_spl_left_as_spl: number
-  /** Paired ear tone points whose stored conversion.tableVersion differs from the projected one. */
-  audg_table_version_changed: number
-  /** Matching stored conversions carried forward while the reference table is unavailable. */
-  audg_conversion_held: number
-  /** Stored conversions dropped to unconverted SPL while the reference table is unavailable. */
-  audg_conversion_downgraded: number
   projectionCount: number
   /** New AUDG rows whose only parsed content is Weber. Included in projectionCount. */
   audg_weber_only_created: number
@@ -47,11 +31,6 @@ export function emptyAudgBackfillCounts(): AudgBackfillCounts {
     audg_tone_status_unrecognized: 0,
     audg_level_unit_spl: 0,
     audg_level_unit_unknown: 0,
-    audg_spl_converted: 0,
-    audg_spl_left_as_spl: 0,
-    audg_table_version_changed: 0,
-    audg_conversion_held: 0,
-    audg_conversion_downgraded: 0,
     projectionCount: 0,
     audg_weber_only_created: 0,
     audg_masking_only_created: 0,
@@ -141,11 +120,7 @@ function pairsForBucket(
   return pairs
 }
 
-export function accountAudgPair(
-  stored: unknown,
-  projected: unknown,
-  carryForwardCounts?: { held: number; downgraded: number },
-): AudgBackfillCounts {
+export function accountAudgPair(stored: unknown, projected: unknown): AudgBackfillCounts {
   const storedBy: Record<EarBucket, Record<string, unknown>[]> = {
     left: [],
     right: [],
@@ -172,9 +147,6 @@ export function accountAudgPair(
     }
   }
   accountProjectedLevelUnits(projected, counts)
-  counts.audg_table_version_changed = countChangedTableVersions(stored, projected)
-  counts.audg_conversion_held = carryForwardCounts?.held ?? 0
-  counts.audg_conversion_downgraded = carryForwardCounts?.downgraded ?? 0
   if (projected != null && !audgDataBytesEqual(stored, projected)) {
     counts.projectionCount = 1
   }
@@ -218,87 +190,10 @@ function accountProjectedLevelUnits(projected: unknown, counts: AudgBackfillCoun
     if (!Array.isArray(ear.tonePoints)) continue
     for (const point of ear.tonePoints) {
       if (!isRecord(point)) continue
-      if (point.levelUnit === 'spl') {
-        counts.audg_level_unit_spl++
-        const convertedHl = hearingLevelDb({
-          levelDb: typeof point.levelDb === 'number' ? point.levelDb : null,
-          levelUnit: 'spl',
-          hearingLevelDbConverted:
-            typeof point.hearingLevelDbConverted === 'number'
-              ? point.hearingLevelDbConverted
-              : null,
-          conversion: point.conversion,
-          conversionWithheld: point.conversionWithheld,
-        })
-        if (convertedHl != null) {
-          counts.audg_spl_converted++
-        } else if (audgConversionWithheldSchema.safeParse(point.conversionWithheld).success) {
-          counts.audg_spl_left_as_spl++
-        }
-      } else if (point.levelUnit === 'unknown') {
-        counts.audg_level_unit_unknown++
-      }
+      if (point.levelUnit === 'spl') counts.audg_level_unit_spl++
+      else if (point.levelUnit === 'unknown') counts.audg_level_unit_unknown++
     }
   }
-}
-
-function pointTableVersion(point: Record<string, unknown>): string | null {
-  if (point.levelUnit !== 'spl') return null
-  const convertedHl = hearingLevelDb({
-    levelDb: typeof point.levelDb === 'number' ? point.levelDb : null,
-    levelUnit: 'spl',
-    hearingLevelDbConverted:
-      typeof point.hearingLevelDbConverted === 'number' ? point.hearingLevelDbConverted : null,
-    conversion: point.conversion,
-    conversionWithheld: point.conversionWithheld,
-  })
-  if (convertedHl == null) return null
-  const parsed = audgToneConversionSchema.safeParse(point.conversion)
-  if (!parsed.success) return null
-  return 'tableVersion' in parsed.data ? parsed.data.tableVersion : null
-}
-
-function countChangedTableVersions(stored: unknown, projected: unknown): number {
-  const storedPool = earsOf(stored).map((ear) => ({
-    ear,
-    key: audgCarryForwardEarKey(ear),
-    used: false,
-  }))
-  let changed = 0
-  for (const projectedEar of earsOf(projected)) {
-    if (!Array.isArray(projectedEar.tonePoints)) continue
-    const key = audgCarryForwardEarKey(projectedEar)
-    const match = storedPool.find((entry) => !entry.used && entry.key === key)
-    if (match == null || !Array.isArray(match.ear.tonePoints)) continue
-    match.used = true
-
-    const storedByFreq = new Map<number, Record<string, unknown>[]>()
-    for (const sp of match.ear.tonePoints) {
-      if (!isRecord(sp) || typeof sp.frequencyHz !== 'number') continue
-      const list = storedByFreq.get(sp.frequencyHz) ?? []
-      list.push(sp)
-      storedByFreq.set(sp.frequencyHz, list)
-    }
-
-    const projectedByFreq = new Map<number, Record<string, unknown>[]>()
-    for (const pp of projectedEar.tonePoints) {
-      if (!isRecord(pp) || typeof pp.frequencyHz !== 'number') continue
-      const list = projectedByFreq.get(pp.frequencyHz) ?? []
-      list.push(pp)
-      projectedByFreq.set(pp.frequencyHz, list)
-    }
-
-    for (const [freq, projectedAtFreq] of projectedByFreq.entries()) {
-      const storedAtFreq = storedByFreq.get(freq) ?? []
-      if (storedAtFreq.length !== 1 || projectedAtFreq.length !== 1) continue
-      const storedVersion = pointTableVersion(storedAtFreq[0]!)
-      const projectedVersion = pointTableVersion(projectedAtFreq[0]!)
-      if (storedVersion != null && projectedVersion != null && storedVersion !== projectedVersion) {
-        changed++
-      }
-    }
-  }
-  return changed
 }
 
 const OTHER_AUDG_CONTENT_KEYS = [
@@ -339,11 +234,6 @@ export function addAudgBackfillCounts(target: AudgBackfillCounts, extra: AudgBac
   target.audg_tone_status_unrecognized += extra.audg_tone_status_unrecognized
   target.audg_level_unit_spl += extra.audg_level_unit_spl
   target.audg_level_unit_unknown += extra.audg_level_unit_unknown
-  target.audg_spl_converted += extra.audg_spl_converted
-  target.audg_spl_left_as_spl += extra.audg_spl_left_as_spl
-  target.audg_table_version_changed += extra.audg_table_version_changed
-  target.audg_conversion_held += extra.audg_conversion_held
-  target.audg_conversion_downgraded += extra.audg_conversion_downgraded
   target.projectionCount += extra.projectionCount
   target.audg_weber_only_created += extra.audg_weber_only_created
   target.audg_masking_only_created += extra.audg_masking_only_created

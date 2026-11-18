@@ -132,9 +132,6 @@ function ChartDot({
       levelDb: payload.levelDb,
       status: payload.status,
       masked: payload.masked,
-      ...(payload.converted === true
-        ? { converted: true, conversionSource: payload.conversionSource }
-        : {}),
       containerX: elRect.left - containerRect.left + elRect.width / 2,
       containerY: elRect.top - containerRect.top + elRect.height / 2,
     }
@@ -149,8 +146,6 @@ function ChartDot({
     payload?.masked,
     payload?.status,
     payload?.symbolKind,
-    payload?.converted,
-    payload?.conversionSource,
     registerTarget,
     seriesKey,
     seriesLabel,
@@ -175,7 +170,6 @@ function ChartDot({
       color={color}
       kind={payload.symbolKind}
       noResponse={payload.noResponse}
-      converted={payload.converted}
       captureRef={captureRef}
     />
   )
@@ -246,7 +240,6 @@ function AudiogramChartBody({
   const seriesSummary = series.map((s) => s.label).join(', ')
   const ariaLabel =
     seriesSummary.length > 0 ? `Audiogram chart showing ${seriesSummary}` : 'Audiogram chart'
-  const hasConvertedPoints = series.some((s) => s.points.some((p) => p.converted === true))
   const legendSeries = series.filter((s) => (s.legendLabel ?? s.label).trim().length > 0)
 
   return (
@@ -261,7 +254,7 @@ function AudiogramChartBody({
     >
       <p className="sr-only">Intensity (dB HL)</p>
       {caption != null ? <p className="text-muted-foreground mb-2 text-xs">{caption}</p> : null}
-      {legendSeries.length > 0 || hasConvertedPoints ? (
+      {legendSeries.length > 0 ? (
         <div
           data-audiogram-legend
           className="mb-1 flex min-h-5 flex-wrap items-center justify-center gap-x-3 gap-y-1 text-[11px] leading-tight"
@@ -312,32 +305,6 @@ function AudiogramChartBody({
               </span>
             )
           })}
-          {hasConvertedPoints ? (
-            <span
-              data-audiogram-converted-legend
-              className="text-muted-foreground inline-flex items-center gap-1 whitespace-nowrap"
-            >
-              <svg aria-hidden width={14} height={14} viewBox="0 0 14 14" className="shrink-0">
-                <circle
-                  cx={7}
-                  cy={7}
-                  r={5.5}
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth={1.25}
-                />
-                <circle
-                  cx={7}
-                  cy={7}
-                  r={2.25}
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth={1.5}
-                />
-              </svg>
-              <span>converted from dB SPL</span>
-            </span>
-          ) : null}
         </div>
       ) : null}
       <ChartContainer

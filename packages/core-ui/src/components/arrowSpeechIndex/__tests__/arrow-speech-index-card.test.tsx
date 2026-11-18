@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react'
+import { render, screen } from '@testing-library/react'
 import type {
   ArrowSpeechIndexComputeResponse,
   ArrowSpeechIndexConditionResult,
@@ -66,55 +66,6 @@ function condition(
 }
 
 describe('ArrowSpeechIndexCard', () => {
-  it('QVR-75-AC20: provenance counts render', () => {
-    const result = {
-      procedure: {
-        standard: 'ANSI S3.5-1997 (R2007)',
-        bandProcedure: 'one-third-octave',
-        speechLevel: 'normal',
-        frequenciesHz: [500, 1000, 2000],
-        strictBandProcedure: 'octave',
-        strictFrequenciesHz: [500, 1000, 2000],
-        thresholdReference: {
-          tableId: 'sii_one_third_octave_unverified',
-          verified: false,
-        },
-      },
-      audiogramLevelSources: {
-        measuredHl: 2,
-        convertedFromSpl: {
-          ansi_s3_6: 2,
-          iso_389_7: 1,
-          device: 0,
-        },
-        withheldSpl: 1,
-        withheldUnknown: 0,
-      },
-      conditions: {
-        unaided: condition('unaided', 'Unaided', 47.5, 36.4, 0.85),
-        aidedToTarget: condition('aidedToTarget', 'Aided to NAL target', 92.8, 90.3, 1),
-        actualAided: condition('actualAided', 'Actual aided', null),
-      },
-    } as unknown as ArrowSpeechIndexComputeResponse
-
-    render(<ArrowSpeechIndexCard result={result} />)
-
-    expect(
-      screen.getAllByText('3 thresholds converted from dB SPL (ANSI S3.6-2025 / ISO 389-7:2019)')
-        .length,
-    ).toBe(3)
-    expect(screen.getAllByText('1 threshold withheld (dB SPL, not convertible)').length).toBe(3)
-    expect(document.body.textContent).not.toContain('converted to SPL for this index')
-
-    // Expand band basis and confirm per-band dB SPL levels are NOT added
-    fireEvent.click(screen.getAllByText('Per-ear scores & band basis')[0]!)
-    expect(screen.getByText('Measured')).toBeTruthy()
-    expect(screen.getByText('Estimated')).toBeTruthy()
-    expect(screen.getByText('Missing')).toBeTruthy()
-    expect(document.body.textContent).not.toContain('40 dB SPL')
-    expect(document.body.textContent).not.toContain('converted to SPL for this index')
-  })
-
   it('QVR-75-AC19: each card shows its own headline', () => {
     const result = {
       procedure: {
