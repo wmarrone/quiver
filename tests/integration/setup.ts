@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe as vitestDescribe } from 'vitest'
+import { afterAll, beforeAll, describe as vitestDescribe, vi } from 'vitest'
 import { AppDataSource } from '../../apps/api/src/db/data-source'
 import {
   assertIntegrationDbSafe,
@@ -32,10 +32,13 @@ beforeAll(async () => {
 })
 
 afterAll(async () => {
-  if (!integrationEnabled) {
-    return
-  }
-  if (AppDataSource.isInitialized) {
-    await AppDataSource.destroy()
+  try {
+    if (integrationEnabled && AppDataSource.isInitialized) {
+      await AppDataSource.destroy()
+    }
+  } finally {
+    // applyIntegrationAuthEnv stubs process.env. Restore after every file
+    // so the next file on this worker sees the values it started with.
+    vi.unstubAllEnvs()
   }
 })
