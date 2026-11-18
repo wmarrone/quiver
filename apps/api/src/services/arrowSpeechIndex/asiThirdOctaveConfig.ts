@@ -45,26 +45,33 @@ const SII_THIRD_OCTAVE_UPPER = [
 
 const EXPECTED_BAND_COUNT = SII_THIRD_OCTAVE_FREQUENCIES.length
 
-function assertThirdOctaveTableInvariant(): void {
-  const arrays = [
-    SII_THIRD_OCTAVE_IMPORTANCE,
-    SII_THIRD_OCTAVE_SPEECH_NORMAL,
-    SII_THIRD_OCTAVE_INTERNAL_NOISE,
-    SII_THIRD_OCTAVE_LOWER,
-    SII_THIRD_OCTAVE_UPPER,
-  ]
-  for (const arr of arrays) {
-    if (arr.length !== EXPECTED_BAND_COUNT) {
-      throw new Error(`Third-octave table array length ${arr.length} !== ${EXPECTED_BAND_COUNT}`)
+/** Rejects a band table whose columns disagree or whose importance does not sum to 1. */
+export function assertThirdOctaveColumnShape(params: {
+  bandCount: number
+  columnLengths: readonly number[]
+  importanceSum: number
+}): void {
+  for (const length of params.columnLengths) {
+    if (length !== params.bandCount) {
+      throw new Error(`Third-octave table array length ${length} !== ${params.bandCount}`)
     }
   }
-  const importanceSum = SII_THIRD_OCTAVE_IMPORTANCE.reduce((sum, value) => sum + value, 0)
-  if (Math.abs(importanceSum - 1) > 1e-6) {
-    throw new Error(`Third-octave importance sum ${importanceSum} !== 1`)
+  if (Math.abs(params.importanceSum - 1) > 1e-6) {
+    throw new Error(`Third-octave importance sum ${params.importanceSum} !== 1`)
   }
 }
 
-assertThirdOctaveTableInvariant()
+assertThirdOctaveColumnShape({
+  bandCount: EXPECTED_BAND_COUNT,
+  columnLengths: [
+    SII_THIRD_OCTAVE_IMPORTANCE.length,
+    SII_THIRD_OCTAVE_SPEECH_NORMAL.length,
+    SII_THIRD_OCTAVE_INTERNAL_NOISE.length,
+    SII_THIRD_OCTAVE_LOWER.length,
+    SII_THIRD_OCTAVE_UPPER.length,
+  ],
+  importanceSum: SII_THIRD_OCTAVE_IMPORTANCE.reduce((sum, value) => sum + value, 0),
+})
 
 export const SII_THIRD_OCTAVE_BAND_TABLE: SiiBandTable = {
   procedure: 'one-third-octave-full',

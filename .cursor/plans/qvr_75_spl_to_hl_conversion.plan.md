@@ -4,25 +4,25 @@ overview: "Convert SPL audiogram points to hearing level on the API at projectio
 todos:
   - id: schema-web-first
     content: Optional conversion keys on the AUDG tone point, hearingLevelDb reads them, and the clinical dB HL chart marks converted points. Web ships first. No dB SPL speech chart.
-    status: pending
+    status: completed
   - id: convert-api
     content: One pure convertStimulusLevel, strict table loader with pinned hash (stub only), called once in the AUDG projection case
-    status: pending
+    status: completed
   - id: carry-forward
     content: carryForwardStoredHearingLevel ahead of the byte skip and the dry-run count, fail closed when the table is unavailable
-    status: pending
+    status: completed
   - id: backfill-counts
     content: Integer counts and the unfinished outcome through the existing gated clinical-measures backfill
-    status: pending
+    status: completed
   - id: asi-readers
     content: State how each ASI reader consumes converted HL. Production ASI stays off converted HL until Mark accepts R-1 or QVR-107 lands. That gate is the SPL conversion only. Once it opens, hearing loss enters as X' = X + T_HL with no RETSPL add.
-    status: pending
+    status: completed
   - id: ac19-pending-mark
     content: "AC19 stays on QVR-75 (b992bfe9). Remove RETSPL from the score and the overlay, keep per-condition series, unaided preference, withheld missing gain, and server dB HL coordinates. AudiogramSpeechDotsLayer stays. No layout change."
-    status: pending
+    status: completed
   - id: tests-docs
     content: Named acceptance tests, 90% per-file floor on new modules, clinical and engineering docs, pnpm updocs
-    status: pending
+    status: completed
 isProject: false
 criteria:
   - QVR-75-AC1

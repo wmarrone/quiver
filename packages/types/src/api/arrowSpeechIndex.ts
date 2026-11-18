@@ -27,7 +27,7 @@ export type ArrowSpeechIndexBandAudibility = {
   audibility: number | null
   /** How the threshold/gain for this band was resolved. */
   source: ArrowSpeechIndexBandSource
-  /** Equivalent SPL threshold used in the SII engine (dB SPL). */
+  /** Hearing level added to internal noise for this band, in dB HL, after aided gain when present. */
   thresholdSplDb: number | null
   /** Speech spectrum level at this band (dB SPL). */
   speechSplDb: number | null
@@ -121,7 +121,7 @@ export type ArrowSpeechIndexProcedure = {
   strictBandProcedure: 'octave'
   /** Strict reference octave centers (Hz). */
   strictFrequenciesHz: number[]
-  /** Names the HL-to-SPL reference table used by the engine and whether it is clinically verified. */
+  /** Names the speech-index band table and whether that table has been clinically verified. */
   thresholdReference?: ArrowSpeechIndexThresholdReference
 }
 

@@ -45,14 +45,14 @@ The ASI section within Bullseye shows the patient's **audiogram** (both ears) wi
 
 - **Green dots** = audible speech energy (level in the band's speech range at or above the better-ear effective threshold)
 - **Gray dots** = inaudible / masked speech energy
-- **Dashed line** = better-ear effective threshold used for audibility (ear with higher band audibility per frequency)
+- **Dashed line** = better-ear effective threshold used for audibility (ear with higher band audibility per frequency). It is never softer than that ear's hearing threshold, and it equals the threshold when masking is not what limits audibility.
 - The **audible fraction** of dots visually corresponds to that condition's **binaural** Arrow Speech Index score
 
 This is a classic SII teaching visualization — it connects the abstract index value to the audiogram picture.
 
 Sound-field thresholds can appear on the chart and are not part of the Arrow Speech Index.
 
-The speech-audibility charts stay on the dB HL audiogram. Each condition chart's O/X marks show that condition's own thresholds (with any unaided comparison trace explicitly labelled as the unaided reference), and a missing aided gain band is withheld rather than drawn at the unaided threshold. Points recorded in dB SPL that match a supported conversion source (device values, ANSI/ASA S3.6-2025 for headphone or insert air conduction, or ISO 389-7:2019 for sound field) plot on the clinical dB HL chart at their stored converted hearing level with their source named; bone conduction and any SPL point missing a supported lookup key, or carrying an unrecognized level unit, remain dB SPL and stay off the dB HL chart and out of the score. Production Arrow Speech Index scoring keeps converted SPL thresholds withheld until the speech-index reference offsets complete clinical verification. The chart caption and the info control on the ASI audiogram panel state these rules.
+The speech-audibility charts stay on the dB HL audiogram. Each condition chart's O/X marks show that condition's own thresholds (with any unaided comparison trace explicitly labelled as the unaided reference), and a missing aided gain band is withheld rather than drawn at the unaided threshold. Points recorded in dB SPL that match a supported conversion source (device values, ANSI/ASA S3.6-2025 for headphone or insert air conduction, or ISO 389-7:2019 for sound field) plot on the clinical dB HL chart at their stored converted hearing level with their source named; bone conduction and any SPL point missing a supported lookup key, or carrying an unrecognized level unit, remain dB SPL and stay off the dB HL chart and out of the score. Production Arrow Speech Index scoring keeps a point converted from dB SPL withheld until that conversion is accepted for the index. The score uses the hearing level directly and does not apply an earphone correction. The chart caption and the info control on the ASI audiogram panel state these rules.
 
 ### How this differs from the printed count-the-dots chart
 

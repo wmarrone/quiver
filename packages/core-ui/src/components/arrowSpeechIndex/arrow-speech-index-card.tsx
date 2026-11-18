@@ -83,8 +83,6 @@ function ConditionCard({
   const levelSources = result.audiogramLevelSources
   const convertedLine = levelSources != null ? formatConvertedSummary(levelSources) : null
   const withheldLine = levelSources != null ? formatWithheldSplSummary(levelSources) : null
-  const referenceUnverified = result.procedure?.thresholdReference?.verified === false
-
   return (
     <Card className={cn(!condition.available && 'opacity-80')}>
       <CardHeader className="pb-2">
@@ -118,12 +116,6 @@ function ConditionCard({
         ) : null}
         {withheldLine != null ? (
           <p className="text-muted-foreground text-xs">{withheldLine}</p>
-        ) : null}
-        {referenceUnverified ? (
-          <p className="text-muted-foreground text-xs">
-            Hearing level is converted to SPL for this index with a reference table that is pending
-            clinical verification.
-          </p>
         ) : null}
         {!condition.available && condition.dataNeededReason != null ? (
           <p className="text-muted-foreground text-sm">{condition.dataNeededReason}</p>

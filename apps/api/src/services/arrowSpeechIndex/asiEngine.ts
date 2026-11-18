@@ -110,10 +110,15 @@ function hasRemEar(values: AsiEarSourcedFreqValues, ear: 'left' | 'right'): bool
   return Object.keys(values[ear]).length > 0
 }
 
+/** Public band plus the engine disturbance, used only while placing the overlay. */
+type PlotSourceBand = ArrowSpeechIndexBandAudibility & {
+  equivalentDisturbanceDb?: number | null
+}
+
 function toEarScore(
   result: EarComputeResult | null,
   mode: 'unaided' | 'aided',
-): ArrowSpeechIndexEarScore {
+): Omit<ArrowSpeechIndexEarScore, 'bands'> & { bands: PlotSourceBand[] } {
   const speechByFreq = speechSplByFrequency(SII_THIRD_OCTAVE_BAND_TABLE)
   const importanceByFreq = importanceByFrequency(SII_THIRD_OCTAVE_BAND_TABLE)
 
@@ -129,6 +134,7 @@ function toEarScore(
         thresholdSplDb: null,
         speechSplDb: speechByFreq.get(frequencyHz) ?? null,
         importance: importanceByFreq.get(frequencyHz) ?? null,
+        equivalentDisturbanceDb: null,
       })),
     }
   }
@@ -137,7 +143,7 @@ function toEarScore(
     percent: result.asiPercent,
     strictSiiPercent: result.strictSiiPercent,
     coverage: result.coverage,
-    bands: SII_THIRD_OCTAVE_FREQUENCIES.map((frequencyHz): ArrowSpeechIndexBandAudibility => {
+    bands: SII_THIRD_OCTAVE_FREQUENCIES.map((frequencyHz): PlotSourceBand => {
       const band = result.bands.find((b) => b.frequencyHz === frequencyHz)
       const thSource = result.thresholdSources[frequencyHz] ?? 'missing'
       const gSource = result.gainSources[frequencyHz] ?? 'missing'
@@ -160,6 +166,7 @@ function toEarScore(
             band != null
               ? Math.round(band.effectiveImportance * 10000) / 10000
               : (importanceByFreq.get(frequencyHz) ?? null),
+          equivalentDisturbanceDb: null,
         }
       }
 
@@ -177,14 +184,31 @@ function toEarScore(
         thresholdSplDb: Math.round(band.thresholdSplDb * 10) / 10,
         speechSplDb: Math.round(band.speechSplDb * 10) / 10,
         importance: Math.round(band.effectiveImportance * 10000) / 10000,
+        equivalentDisturbanceDb: band.equivalentDisturbanceDb,
       }
     }),
   }
 }
 
-function isEligiblePlotBand(
-  band: ArrowSpeechIndexBandAudibility | undefined,
-): band is ArrowSpeechIndexBandAudibility & {
+function toPublicEarScore(
+  score: Omit<ArrowSpeechIndexEarScore, 'bands'> & { bands: readonly PlotSourceBand[] },
+): ArrowSpeechIndexEarScore {
+  return {
+    percent: score.percent,
+    strictSiiPercent: score.strictSiiPercent,
+    coverage: score.coverage,
+    bands: score.bands.map((band) => ({
+      frequencyHz: band.frequencyHz,
+      audibility: band.audibility,
+      source: band.source,
+      thresholdSplDb: band.thresholdSplDb,
+      speechSplDb: band.speechSplDb,
+      importance: band.importance,
+    })),
+  }
+}
+
+function isEligiblePlotBand(band: PlotSourceBand | undefined): band is PlotSourceBand & {
   audibility: number
   importance: number
   speechSplDb: number
@@ -200,10 +224,10 @@ function isEligiblePlotBand(
 }
 
 function pickBetterEarPlotBand(
-  left: ArrowSpeechIndexBandAudibility | undefined,
-  right: ArrowSpeechIndexBandAudibility | undefined,
+  left: PlotSourceBand | undefined,
+  right: PlotSourceBand | undefined,
 ):
-  | (ArrowSpeechIndexBandAudibility & {
+  | (PlotSourceBand & {
       audibility: number
       importance: number
       speechSplDb: number
@@ -229,8 +253,8 @@ function pickBetterEarPlotBand(
  * X is the internal-noise spectrum, the same X the score adds the hearing level to.
  */
 export function buildConditionPlotCoordinatesFromBands(params: {
-  leftBands: readonly ArrowSpeechIndexBandAudibility[]
-  rightBands: readonly ArrowSpeechIndexBandAudibility[]
+  leftBands: readonly PlotSourceBand[]
+  rightBands: readonly PlotSourceBand[]
   internalNoiseByFreq: ReadonlyMap<number, number>
   totalDots?: number
 }): ArrowSpeechIndexConditionPlotCoordinates {
@@ -243,7 +267,7 @@ export function buildConditionPlotCoordinatesFromBands(params: {
 
   const betterByFreq = new Map<
     number,
-    ArrowSpeechIndexBandAudibility & { audibility: number; importance: number; speechSplDb: number }
+    PlotSourceBand & { audibility: number; importance: number; speechSplDb: number }
   >()
   for (const freq of orderedFreqs) {
     const picked = pickBetterEarPlotBand(leftByFreq.get(freq), rightByFreq.get(freq))
@@ -275,10 +299,14 @@ export function buildConditionPlotCoordinatesFromBands(params: {
   for (let i = 0; i < eligible.length; i++) {
     const band = eligible[i]!
     const internalNoiseDb = internalNoiseByFreq.get(band.frequencyHz) ?? 0
+    // Clamped audibility cannot recover a disturbance above the speech range.
+    // The engine disturbance keeps the curve on the hearing threshold when masking is not limiting.
     const disturbanceSpl =
-      band.speechSplDb +
-      SPEECH_BAND_HALF_RANGE_DB -
-      2 * SPEECH_BAND_HALF_RANGE_DB * clamp01(band.audibility)
+      band.equivalentDisturbanceDb != null && Number.isFinite(band.equivalentDisturbanceDb)
+        ? band.equivalentDisturbanceDb
+        : band.speechSplDb +
+          SPEECH_BAND_HALF_RANGE_DB -
+          2 * SPEECH_BAND_HALF_RANGE_DB * clamp01(band.audibility)
     const thresholdLevelDbHl = roundTwoDecimals(disturbanceSpl - internalNoiseDb)
     const thresholdPoint: ArrowSpeechIndexPlotThresholdPoint = {
       frequencyHz: band.frequencyHz,
@@ -662,8 +690,8 @@ function buildConditionResult(
     available,
     dataNeededReason,
     perEar: {
-      left: leftScore,
-      right: rightScore,
+      left: toPublicEarScore(leftScore),
+      right: toPublicEarScore(rightScore),
     },
     binaural,
     conditionThresholdsHl,

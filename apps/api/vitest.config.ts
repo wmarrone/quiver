@@ -48,6 +48,10 @@ export default defineConfig({
         'src/services/cdr/clinicalMeasuresBackfillGate.ts',
         'src/services/arrowSpeechIndex/asiMeasureExtract.ts',
         'src/services/arrowSpeechIndex/asiEngine.ts',
+        'src/services/arrowSpeechIndex/siiEngine.ts',
+        'src/services/arrowSpeechIndex/asiConfig.ts',
+        'src/services/arrowSpeechIndex/asiBandConfig.ts',
+        'src/services/arrowSpeechIndex/asiThirdOctaveConfig.ts',
       ],
       thresholds: {
         perFile: true,

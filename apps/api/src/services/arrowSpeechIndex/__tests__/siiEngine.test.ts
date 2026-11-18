@@ -1,13 +1,18 @@
 import { describe, expect, it } from 'vitest'
+import { bandWidthHz, tableImportanceSum, type SiiBandTable } from '../asiBandConfig'
+import { SII_OCTAVE_BAND_TABLE, SII_OCTAVE_FREQUENCIES } from '../asiConfig'
+import { assertThirdOctaveColumnShape, SII_THIRD_OCTAVE_BAND_TABLE } from '../asiThirdOctaveConfig'
 import {
   buildAllBandInputsFromSourcedThresholds,
+  buildBandInputsFromThresholdHl,
+  computeBinauralSiiGlimpsing,
+  computeBinauralSiiGlimpsingRenormalized,
+  computeMonauralSiiFromBandTable,
   computeMonauralSiiFromSpectra,
   computeMonauralSiiRenormalized,
   computePrimaryMonauralSiiFromSpectra,
   computeStrictMonauralSii,
 } from '../siiEngine'
-import { SII_OCTAVE_FREQUENCIES } from '../asiConfig'
-import { SII_THIRD_OCTAVE_BAND_TABLE } from '../asiThirdOctaveConfig'
 
 /**
  * ANSI S3.5-1997 Annex C Example C.1 — octave-band procedure.
@@ -126,5 +131,143 @@ describe('siiEngine', () => {
         thresholdSplDb: 59,
       },
     ])
+
+    const withGain = buildAllBandInputsFromSourcedThresholds({
+      frequencies: [1000],
+      thresholdByFreq: {
+        1000: { valueDb: 59, source: 'measured' },
+      },
+      insertionGainByFreq: {
+        1000: { valueDb: 11, source: 'measured' },
+      },
+    })
+    expect(withGain.inputs).toEqual([
+      {
+        frequencyHz: 1000,
+        thresholdSplDb: 48,
+      },
+    ])
+  })
+
+  it('uses the hearing level minus gain, with no added offset', () => {
+    const inputs = buildBandInputsFromThresholdHl(
+      { 1000: 59, 2000: 40, 500: Number.NaN },
+      { 1000: 9 },
+    )
+    expect(inputs).toEqual([
+      { frequencyHz: 1000, thresholdSplDb: 50 },
+      { frequencyHz: 2000, thresholdSplDb: 40 },
+    ])
+  })
+
+  it('measures a synthetic band width and importance sum', () => {
+    const withLimits: SiiBandTable = {
+      procedure: 'one-third-octave-full',
+      frequenciesHz: [1000],
+      importance: [1],
+      speechNormalSpl: [20],
+      internalNoiseSpl: [0],
+      lowerLimitHz: [800],
+      upperLimitHz: [1200],
+    }
+    expect(bandWidthHz(withLimits, 0)).toBe(400)
+
+    const withoutLimits: SiiBandTable = {
+      procedure: 'octave-shortcut',
+      frequenciesHz: [1000],
+      importance: [0.2, 0.3, 0.5],
+      speechNormalSpl: [20],
+      internalNoiseSpl: [0],
+    }
+    expect(bandWidthHz(withoutLimits, 0)).toBeCloseTo(1000 * (2 ** (1 / 6) - 2 ** (-1 / 6)), 6)
+    expect(tableImportanceSum(withoutLimits)).toBeCloseTo(1, 6)
+  })
+
+  it('rejects a synthetic band table whose columns disagree', () => {
+    expect(() =>
+      assertThirdOctaveColumnShape({ bandCount: 2, columnLengths: [2, 3], importanceSum: 1 }),
+    ).toThrow(/array length 3 !== 2/)
+    expect(() =>
+      assertThirdOctaveColumnShape({ bandCount: 2, columnLengths: [2], importanceSum: 0.5 }),
+    ).toThrow(/importance sum 0.5 !== 1/)
+  })
+
+  it('skips an unknown band and applies an explicit importance multiplier', () => {
+    const scored = computeMonauralSiiFromBandTable({
+      table: SII_OCTAVE_BAND_TABLE,
+      bandInputs: [
+        { frequencyHz: 1000, thresholdSplDb: 12 },
+        { frequencyHz: 12345, thresholdSplDb: 12 },
+      ],
+      importanceMultipliers: { 1000: 0.5 },
+    })
+    expect(scored.bands).toHaveLength(1)
+    expect(scored.bands[0]?.frequencyHz).toBe(1000)
+    expect(scored.bands[0]?.effectiveImportance).toBeCloseTo(
+      SII_OCTAVE_BAND_TABLE.importance[SII_OCTAVE_BAND_TABLE.frequenciesHz.indexOf(1000)]! * 0.5,
+      6,
+    )
+  })
+
+  it('returns null strict SII when the band list or a gain source is incomplete', () => {
+    expect(computeStrictMonauralSii([], {})).toBeNull()
+    const inputs = SII_OCTAVE_FREQUENCIES.map((frequencyHz) => ({
+      frequencyHz,
+      thresholdSplDb: 12,
+    }))
+    const measured = Object.fromEntries(
+      SII_OCTAVE_FREQUENCIES.map((frequencyHz) => [frequencyHz, 'measured' as const]),
+    )
+    expect(computeStrictMonauralSii(inputs, {})).toBeNull()
+    expect(
+      computeStrictMonauralSii(inputs, measured, {
+        ...measured,
+        1000: 'missing',
+      }),
+    ).toBeNull()
+    expect(computeStrictMonauralSii(inputs, measured, measured)?.siiPercent).toEqual(
+      expect.any(Number),
+    )
+  })
+
+  it('renormalizes to zero when no importance is covered', () => {
+    const sample = computeMonauralSiiFromSpectra({
+      speechSplDb: [10, 10, 10, 10, 10, 10],
+      noiseSplDb: [0, 0, 0, 0, 0, 0],
+      thresholdSplDb: [0, 0, 0, 0, 0, 0],
+    })
+    const none = computeMonauralSiiRenormalized(sample.bands, () => false, 0)
+    expect(none.coverage).toBe(0)
+    expect(none.renormalizedSii).toBe(0)
+  })
+
+  it('scores a missing ear as silence in the binaural glimpse', () => {
+    const sample = computeMonauralSiiFromSpectra({
+      speechSplDb: [10, 10, 10, 10, 10, 10],
+      noiseSplDb: [0, 0, 0, 0, 0, 0],
+      thresholdSplDb: [20, 20, 20, 20, 20, 20],
+    })
+    const glimpsed = computeBinauralSiiGlimpsing(sample.bands, [], SII_OCTAVE_BAND_TABLE)
+    expect(glimpsed).toBeCloseTo(
+      sample.bands.reduce((sum, band) => sum + band.effectiveImportance * band.audibility, 0),
+      6,
+    )
+    const withheld = computeBinauralSiiGlimpsingRenormalized(
+      [],
+      [],
+      SII_OCTAVE_BAND_TABLE,
+      () => false,
+      1,
+    )
+    expect(withheld.renormalizedSii).toBe(0)
+    const emptyWeight = computeBinauralSiiGlimpsingRenormalized(
+      sample.bands,
+      [],
+      SII_OCTAVE_BAND_TABLE,
+      () => true,
+      0,
+    )
+    expect(emptyWeight.coverage).toBe(0)
+    expect(emptyWeight.renormalizedSiiPercent).toEqual(expect.any(Number))
   })
 })

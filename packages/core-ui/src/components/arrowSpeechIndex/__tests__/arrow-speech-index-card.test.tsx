@@ -97,18 +97,14 @@ describe('ArrowSpeechIndexCard', () => {
       },
     } as unknown as ArrowSpeechIndexComputeResponse
 
-    const { rerender } = render(<ArrowSpeechIndexCard result={result} />)
+    render(<ArrowSpeechIndexCard result={result} />)
 
     expect(
       screen.getAllByText('3 thresholds converted from dB SPL (ANSI S3.6-2025 / ISO 389-7:2019)')
         .length,
     ).toBe(3)
     expect(screen.getAllByText('1 threshold withheld (dB SPL, not convertible)').length).toBe(3)
-    expect(
-      screen.getAllByText(
-        'Hearing level is converted to SPL for this index with a reference table that is pending clinical verification.',
-      ).length,
-    ).toBe(3)
+    expect(document.body.textContent).not.toContain('converted to SPL for this index')
 
     // Expand band basis and confirm per-band dB SPL levels are NOT added
     fireEvent.click(screen.getAllByText('Per-ear scores & band basis')[0]!)
@@ -116,24 +112,7 @@ describe('ArrowSpeechIndexCard', () => {
     expect(screen.getByText('Estimated')).toBeTruthy()
     expect(screen.getByText('Missing')).toBeTruthy()
     expect(document.body.textContent).not.toContain('40 dB SPL')
-
-    // Verified reference omits the pending-verification note
-    rerender(
-      <ArrowSpeechIndexCard
-        result={{
-          ...result,
-          procedure: {
-            ...result.procedure,
-            thresholdReference: { tableId: 'verified_table', verified: true },
-          },
-        }}
-      />,
-    )
-    expect(
-      screen.queryByText(
-        'Hearing level is converted to SPL for this index with a reference table that is pending clinical verification.',
-      ),
-    ).toBeNull()
+    expect(document.body.textContent).not.toContain('converted to SPL for this index')
   })
 
   it('QVR-75-AC19: each card shows its own headline', () => {
