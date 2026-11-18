@@ -3,7 +3,7 @@ name: QVR-196 CI draft gate
 overview: Plan only. Draft pull requests skip the heavy ci-pr jobs. The ci-pr gate fails on every draft with a fixed message, and it fails when a needed job is anything but success except the plan-only skips. Gitleaks, ingest-guard, changes, and the gate still run.
 todos:
   - id: questions
-    content: LeBron and Blackhat answer the card-wording, rollout-timing, and CODEOWNERS questions
+    content: Plan R1 closed card wording, rollout timing, and the draft-value parse. BH196B-3 stays with Mark and does not block
     status: pending
   - id: workflow-ifs
     content: Add ready_for_review and the brief's draft guard on the heavy job if expressions
@@ -18,7 +18,7 @@ todos:
     content: Add the process sentences to AGENTS.md and the delivery rule
     status: pending
   - id: human-rollout
-    content: Mark's two ruleset edits, then LeBron and Ford update kit and launch guidance
+    content: Mark adds ci-pr gate before the impl merge, then trims after open PRs push or are marked ready
     status: pending
 isProject: false
 ---
@@ -27,9 +27,9 @@ isProject: false
 
 Plan only. Implementation is a later run, after Bob, Blackhat, and LeBron clear this file. This launch names no rollup branch. The implementation pull request builds this file and does not edit it.
 
-Base: master `a00a852f9fdda76278394741f0d32e871e3bb564`. Card `updatedAt`: `2026-11-18T15:12:01.767Z`. Research brief: `docs/research/QVR-196.md` on PR 152 at `f63adafb4843ec9ea5a7d6c20fdffb7662bb8420` (base `a00a852f`, unmerged). This plan cites that file. It does not edit PR 152.
+Base: master `a00a852f9fdda76278394741f0d32e871e3bb564`. Card `updatedAt`: `2026-11-18T15:38:04.523Z`. Research brief: `docs/research/QVR-196.md` on PR 152 at `f63adafb4843ec9ea5a7d6c20fdffb7662bb8420` (base `a00a852f`, unmerged). This plan cites that file. It does not edit PR 152.
 
-Folded here: LeBron combined comment `0f1197a9` (PM calls, Mark may override), Blackhat verdict `82535aa1` (OK WITH FOLD-INS, BH196B-1 through BH196B-5), Bob verdict `059d61c8` (APPROVE, F1 through F4). Blackhat requirements verdict `b7bd015b` (BH196R-1 through BH196R-6) remains the earlier security fold-in. Bob had not posted a requirements verdict when the first revision of this plan was written. `059d61c8` is that review.
+Folded here: LeBron combined comment `0f1197a9` (PM calls, Mark may override), Blackhat verdict `82535aa1` (OK WITH FOLD-INS, BH196B-1 through BH196B-5), and Bob's research-brief review `059d61c8` (APPROVE, F1 through F4). `059d61c8` is the review of the research brief. It is not a requirements verdict (plan R1 item 7). Blackhat requirements verdict `b7bd015b` (BH196R-1 through BH196R-6) remains the earlier security fold-in. Plan R1 combined verdict `b2e45da1` (OK WITH FOLD-INS, reviewed PR 153 at `6a2b74d7`) is folded in "Plan R1".
 
 No PHI, hostnames, account ids, or credential values in this file.
 
@@ -37,36 +37,38 @@ No PHI, hostnames, account ids, or credential values in this file.
 
 The brief recommends. These are the places this plan does otherwise, and why.
 
-- **Rollout.** The brief's Must line says Mark replaces the required checks with `ci-pr gate`, `gitleaks`, and `ingest-guard` in the same window as the skip (`docs/research/QVR-196.md` at `f63adafb`, the human-step bullet in §5). LeBron `0f1197a9` orders it as merge, then add `ci-pr gate` while the old names stay, then update open pull requests, then trim. This plan uses LeBron's order. The timing difference with Blackhat BH196B-2 is a question below, not a ruling.
-- **Process sentence.** The brief's sentence is that an agent opens a pull request as a draft and marks it ready when it wants `ci-pr` and review (same file, §5). LeBron's sentence is the one in "Process lines" below. The two files he names are the ones the brief names: `AGENTS.md` at the handoff (`AGENTS.md:23-27`) and `.cursor/rules/quiver-delivery.mdc` at the title rule (`:87`).
+- **Rollout.** The brief's Must line says Mark replaces the required checks in the same window as the skip (`docs/research/QVR-196.md` at `f63adafb`, the human-step bullet in §5). Plan R1 item 1 is the order this plan uses: Mark adds `ci-pr gate` right before he merges the implementation pull request, keeps the old names until open pull requests push or are marked ready, then trims. There is no step that waits for master to report the new name.
+- **Process sentence.** The brief's sentence is that an agent opens a pull request as a draft and marks it ready when it wants `ci-pr` and review (same file, §5). The sentence in "Process lines" is the card's scope 4 kit line. The two files are the ones the brief names: `AGENTS.md` at the handoff (`AGENTS.md:23-27`) and `.cursor/rules/quiver-delivery.mdc` at the title rule (`:87`).
 - **Brief Could items stay out.** No sentence in `infra/envs/prod/README.md`, no CI run of `classify-pr-paths-mutations.sh`, and no step-level `draft != true` on the Terraform steps. The job `if` is what skips the runner (brief §5 Could).
 - **Draft clause is checked before job results**, once `NEEDS_JSON` parses, so a draft's stderr is the draft sentence. The brief lists unreadable JSON first and the draft clause second. Unreadable JSON still fails first.
 - **`changes` stays ungated.** An earlier revision of this plan gated it. The brief's Must line leaves it with no `if`, and LeBron call 3 says it still runs. That revision's Q1 is closed.
 - **Expression shape** is the brief's, not the nested form in the earlier revision. See "Draft guard".
 - **Environment names** are `NEEDS_JSON` and `PR_DRAFT`, as the brief and BH196B-5 name them.
 
-## Open questions
+## Questions closed, and one that stays with Mark
 
-1. **Card wording, LeBron.** The card's scope item 3 says a draft shows checks pending or skipped, and the card's AC1 says a draft starts no `ci-pr` jobs or skips them all. This plan follows `0f1197a9`: the gate is red on a draft, and AC1 means no heavy job runs. The card text is yours to change. This plan does not edit the card.
-2. **Rollout timing, Blackhat.** BH196B-2 describes adding `ci-pr gate` as required right before the merge. LeBron `0f1197a9` says after the merge, with the old required checks kept until a later trim. This plan follows LeBron. It does not decide which timing is the safe one.
-3. **CODEOWNERS, awaiting Mark (BH196B-3).** `.github/workflows` and `.github/scripts` have no code owner (`.github/CODEOWNERS:23` exempts `/.github/`). `classify-merge-diff.sh:117` says code-owner review of `/.github/` stays the control. This plan does neither of these: it does not add a CODEOWNERS entry, and it does not record acceptance or change that comment. Mark picks one.
-4. **Blackhat, not a ruling.** The script contract below is the brief's and BH196B-5's: `PR_DRAFT` equal to the string `true` fails, an empty `PR_DRAFT` does not fail that clause, and the script reads those values from the environment without `eval` and without printing the JSON. This plan does not decide whether the gate can be bypassed.
+Plan R1 `b2e45da1` and the card text at `updatedAt` `2026-11-18T15:38:04.523Z` close these. None of them is still open for LeBron.
+
+1. **Card wording.** Closed. The card's scope 3 is the red draft gate, scope 4 is the kit line, and AC1 is no heavy job. This plan matches that text.
+2. **Rollout timing.** Closed by plan R1 item 1. Mark adds `ci-pr gate` right before he merges the implementation pull request. The fallback and the later trim are under "Rollout".
+3. **CODEOWNERS (BH196B-3).** Still with Mark. It does not block this plan. This implementation does not add a CODEOWNERS entry and does not change `classify-merge-diff.sh:117`. If Mark picks a code owner, that change adds exactly `.github/CODEOWNERS` and the comment fix in `classify-merge-diff.sh`. Otherwise it lands as a separate change (plan R1 item 6). This plan does not pick.
+4. **Gate contract.** Met, including plan R1 item 3. The script accepts exactly an empty `PR_DRAFT` or the string `false`. Every other value fails, and the failure line does not contain that value. Values arrive only through `env`. No `eval`. The JSON is not printed.
 
 ## Decisions
 
-Adopted. They are not open, except the questions above.
+Adopted. BH196B-3 stays with Mark and does not block these.
 
-- **LeBron 1 / Bob F1 / BH196R-1.** A red `ci-pr gate` on a draft is intended. It is what keeps a draft-time skip from satisfying merge. The failure message says the pull request is a draft and to mark it ready, or push, to run CI. Agents do not try to fix that red check.
+- **LeBron 1 / Bob F1 / BH196R-1.** A red `ci-pr gate` on a draft is intended. It is what keeps a draft-time skip from satisfying merge. The failure line is `This pull request is a draft. Mark it ready to run CI.` Agents do not try to fix that red check.
 - **LeBron 2.** Terraform fmt/validate skips on drafts and runs on ready. On ready, `terraform-check` and `terraform-check-security-audit` must be `success`. Blackhat confirmed that skip is safe. The brief's open question 3 is closed by this call.
 - **LeBron 3 / Bob F2.** AC1 means no heavy job runs on a draft. `gitleaks`, `ingest-guard`, `changes`, and `ci-pr gate` still run.
 - **LeBron 4 / Bob F3 / BH196B-1.** The in-repo lines are the sentences under "Process lines". Kit and launch-prompt changes are outside the repo. Draft share is LeBron's board sweep. See "Left to a human".
-- **LeBron 5 / Bob F4 / BH196B-2.** Rollout order is the one under "Rollout". GitHub already refuses to merge a draft. Re-running an old run uses that run's workflow. Owners of open pull requests push or mark ready to pick up the new file.
+- **LeBron 5 / Bob F4 / BH196P-1.** Rollout order is the one under "Rollout". Mark adds `ci-pr gate` in the same sitting as the merge, once the implementation pull request's own run is green. GitHub already refuses to merge a draft. Open pull requests on the old workflow stay blocked until they push or are marked ready. The trim comes after that.
 - **BH196B-4.** `ready_for_review` is not a default `pull_request` type, so the types list adds it. A gate with `if: always()` still starts in a cancelled run. Only the latest run counts. For the Terraform matrix, anything but `success` fails the gate.
 - **BH196B-5.** The test is structural locks plus a fixture script over `NEEDS_JSON` and `PR_DRAFT`. Values arrive only through `env`. No `eval`. The JSON is not echoed.
 - **BH196R-2.** No `converted_to_draft`. Concurrency stays one group per pull request with cancel-in-progress.
 - **BH196R-3.** `gitleaks` and `ingest-guard` keep no `if`, no `needs`, and no `continue-on-error`.
 - **BH196R-4 / AC8.** No `pull_request_target`, no `workflow_run`, workflow `permissions` stay `contents: read`, no new secrets, `persist-credentials: false` on the new checkout.
-- **BH196R-5.** The guard text is `github.event.pull_request.draft != true`. This plan adds no `merge_group` trigger. W113 and the classifier stay as they are.
+- **BH196R-5 / BH196P-3.** The guard text is `github.event.pull_request.draft != true`. This plan adds no `merge_group` trigger. A future merge queue needs a `merge_group` trigger plus self-test, classifier, and gate changes. W113 and the classifier stay as they are until that change.
 - **BH196R-6.** Out of scope. No re-pin of existing actions. W91 already allows the checkout SHA this job reuses (`classify-pr-paths.test.sh:290-292`).
 
 ## What already exists
@@ -183,7 +185,7 @@ New file `.github/scripts/ci-pr-gate.sh`. Bash and `jq`. No `git`, no `curl`, no
 
 Inputs, from the environment only:
 
-- `PR_DRAFT`. The string `true` is a draft, including when `plan_only` is `true`. Empty is not a draft. `false` is not a draft.
+- `PR_DRAFT`. Empty, or the exact string `false`, is not a draft. Every other value fails, including `true` and `plan_only` `true` together. The failure line does not contain the received value.
 - `NEEDS_JSON`. A JSON object. Each value has `result` and may have `outputs`.
 
 Stdout is empty on every exit. Stderr is empty on success. On failure stderr is one line and nothing else:
@@ -191,7 +193,8 @@ Stdout is empty on every exit. Stderr is empty on success. On failure stderr is 
 | Condition | Stderr |
 | --- | --- |
 | Unreadable, missing, or wrong-shaped `NEEDS_JSON` | `needs` |
-| `PR_DRAFT` is `true` | `This pull request is a draft. Mark it ready, or push, to run CI.` |
+| `PR_DRAFT` is empty or `false` | the job-result rows below |
+| `PR_DRAFT` is any other value, including `true` | `This pull request is a draft. Mark it ready to run CI.` |
 | `changes`, `gitleaks`, or `ingest-guard` is not `success` | `result <id>` when the result is not `failure`, `cancelled`, or `skipped`; otherwise `failure <id>`, `cancelled <id>`, or `skipped <id>` |
 | A Terraform job is not `success` | the same three tokens, or `result <id>` |
 | One of the four fast-path jobs is `skipped` and the skip is not allowed | `skipped <id>` |
@@ -224,7 +227,7 @@ The pass fixture is this object. Other rows change the one field the row names. 
 }
 ```
 
-The draft sentence in the table is `This pull request is a draft. Mark it ready, or push, to run CI.`
+The draft sentence in the table is `This pull request is a draft. Mark it ready to run CI.`
 
 | Id | What changes | Exit | Stderr | The edit that turns it red |
 | --- | --- | --- | --- | --- |
@@ -235,6 +238,7 @@ The draft sentence in the table is `This pull request is a draft. Mark it ready,
 | QVR-196-AC4-draft-first | `PR_DRAFT=true` and `validate` `failure` | 1 | the draft sentence | a draft prints `failure validate` instead of the sentence |
 | QVR-196-AC8-empty-draft | `PR_DRAFT` empty on the code row | 0 | empty | empty is treated as a draft |
 | QVR-196-AC8-empty-failure | `PR_DRAFT` empty, `validate` `failure` | 1 | `failure validate` | empty skips the job checks |
+| QVR-196-AC8-draft-other | `PR_DRAFT=yes` on the code row | 1 | the draft sentence, which does not contain `yes` | the script accepts `yes`, or stderr contains `yes` |
 | QVR-196-AC4-skip-not-plan | `plan_only` `false`, four heavy jobs stay `skipped` | 1 | `skipped validate` | skip allowed without `plan_only` `true` |
 | QVR-196-AC4-failure | code row, `validate` `failure` | 1 | `failure validate` | `failure` is ignored |
 | QVR-196-AC4-cancelled | code row, `integration` `cancelled` | 1 | `cancelled integration` | `cancelled` is ignored |
@@ -282,17 +286,19 @@ These are the locks the `changes` job already runs (`ci-pr.yml:27`). Leaving the
 | W113-merge_group | `classify-pr-paths-checks.sh:26-27` expects no `merge_group` key | unchanged | a `merge_group` trigger is added | the key stays absent |
 | Classifier | `classify-merge-diff.sh:7-8` exits unless the event is `pull_request`. W118 is the existing killer (M24) | unchanged. This plan does not add `merge_group` and does not edit the script | the event check accepts a non-`pull_request` event, which turns W118 red | the check still exits on any other event |
 
+A future merge queue is not this card (BH196P-3). It needs a `merge_group` trigger, and the same change updates this self-test, the classifier, and the gate. Adding only the trigger turns W113-merge_group red and the classifier still exits.
+
 W12's loop (`classify-pr-paths.test.sh:117-118`) gains `ci-pr-gate`. A `permissions` key on that job turns `W12-ci-pr-gate` red. Step `if` literals (W33, W40, W54, W55, W56, W143) stay. The implementation does not edit those steps.
 
 `classify-pr-paths-checks.sh` needs no logic edit for W98 or W113. The brief's Must line names that file because the locks live there. The literals those locks compare are passed in from the test file. If the implementation edits the checks file, the edit is limited to a comment. A behavior change in W98 or W113 is a drift from this plan.
 
 ## Process lines
 
-Implementation adds these two sentences at `AGENTS.md:23-27`, after the attended and unattended handoff, and at `.cursor/rules/quiver-delivery.mdc:87`, after the title rule. The first sentence is LeBron's, exact:
+Implementation adds these two sentences at `AGENTS.md:23-27`, after the attended and unattended handoff, and at `.cursor/rules/quiver-delivery.mdc:87`, after the title rule. The first sentence is the card's scope 4 kit line, exact:
 
-> to get CI, mark ready or push; don't re-run a run that started as a draft
+> To get CI, mark the PR ready (a push to a ready PR also runs CI); don't re-run a run that started as a draft.
 
-The second sentence is Bob F1 and LeBron call 1:
+The second sentence is the card's scope 3:
 
 > A red `ci-pr gate` on a draft is expected. Do not try to fix it.
 
@@ -310,8 +316,8 @@ The shell tests do not evaluate GitHub's expression engine and do not merge a pu
 | AC4. A draft skip does not satisfy merge | The AC4 rows, the draft sentence, and QVR-196-AC4-gate-if | The draft run's `ci-pr gate` is red with that sentence. Mergeability is not claimed from this. GitHub already refuses to merge a draft (Bob F4) | Once `ci-pr gate` is required, a draft whose unit tests fail, marked ready, stays unmergeable from the ready click through the failed run |
 | AC5. A later head does not keep a stale green | QVR-196-AC5-types. The script keeps no previous conclusion | Push while draft after a green ready run. The new head's gate is red. Returning the same head to draft adds no trigger (BH196R-2) | |
 | AC6. Plan-only behavior is unchanged once ready | QVR-196-AC6-plan-only and QVR-196-AC6-code. Classifier scripts are not edited | A ready pull request that only touches `.cursor/plans/*.md` skips the four fast-path jobs, both Terraform jobs succeed, and the gate succeeds | |
-| AC7. Gitleaks and ingest-guard run on drafts and stay required | `shape-gitleaks-no-skip` and `shape-ingest-guard-no-skip`, plus the AC4 rows for those jobs | A draft run shows both jobs running. A throwaway draft, closed unmerged, carries the fake token `gitleaks-merge-commit.test.sh` already builds in a temp repo. That run's `gitleaks` is red. The token is not committed on the implementation branch | Both names are still required after the trim |
-| AC8. No privileged trigger, no new secret, guard is `!= true` | QVR-196-AC8-permissions, QVR-196-AC8-triggers, QVR-196-AC8-no-echo, QVR-196-AC8-no-eval, QVR-196-AC8-empty-draft | The implementation run's token permissions are the workflow's `contents: read` | A future `merge_group` is not a live run. Question 4 records that this plan does not decide bypass |
+| AC7. Gitleaks and ingest-guard run on drafts and stay required | `shape-gitleaks-no-skip` and `shape-ingest-guard-no-skip`, plus the AC4 rows for those jobs. Those rows are the proof | A draft of the implementation pull request shows both jobs running. A live fake-token run is optional and is a human step for Mark or Thomas | Both names are still required after the trim |
+| AC8. No privileged trigger, no new secret, guard is `!= true` | QVR-196-AC8-permissions, QVR-196-AC8-triggers, QVR-196-AC8-no-echo, QVR-196-AC8-no-eval, QVR-196-AC8-empty-draft, QVR-196-AC8-draft-other | The implementation run's token permissions are the workflow's `contents: read` | A future `merge_group` is a later change, named under the self-test table |
 
 ## Files
 
@@ -331,26 +337,42 @@ R9.1 stays in force on a ready pull request that is not plan-only: `validate` st
 
 ## Rollout
 
-1. Merge the implementation. The workflow on master then contains `ci-pr gate`.
-2. **Human step, Mark.** Add `ci-pr gate` as a required check on `master-baseline`. Keep every required check that is already on the list. Do this after master reports the new name. Adding it before the job exists leaves the check pending and blocks merges (brief §4). Record a ruleset read as the evidence of what the list contains after the add. This plan does not read or edit the ruleset.
-3. Owners of open pull requests that still ran the old workflow push, or mark the pull request ready. A re-run of an old run uses the old workflow (Bob F4). A new `synchronize` or `ready_for_review` uses the workflow from the pull request's merge ref.
-4. **Human step, Mark.** Trim the required list to `ci-pr gate`, `gitleaks`, and `ingest-guard`. Remove, if still present: `classify changed paths`, `lint, typecheck, build, unit tests`, `API integration tests`, `migration contract lint`, `terraform fmt & validate (test)`, `terraform fmt & validate (prod)`, `terraform fmt & validate (sanitize)`, `sanitize integration tests`, and `terraform fmt & validate (security-audit)`. Verify with a ruleset read and record it. The repo does not store the ruleset (`infra/envs/prod/README.md:195`). Where a context carries a workflow prefix, keep the prefix and use these job `name:` values as the job half. `docs/research/QVR-80.md:130` recorded names equal to the job `name:` on an older tree. That list is not today's ruleset.
+`ci-pr` runs on pull requests, so there is no step that waits for master to report the new name (plan R1 item 1).
+
+1. The implementation pull request's own `ci-pr` run is green. That run is the evidence the job exists.
+2. **Human step, Mark, same sitting, right before he merges that pull request.** Add `ci-pr gate` as a required check on `master-baseline`. Keep every required check that is already on the list. Fallback, if the add does not happen before the merge: add it immediately after the merge, and freeze merges until it is required. This plan does not read or edit the ruleset.
+3. Open pull requests that still use the old workflow stay blocked once `ci-pr gate` is required, until they push or are marked ready (plan R1 item 4). A re-run of an old run uses the old workflow, so it does not report the new check. A new `synchronize` or `ready_for_review` uses the workflow from the pull request's merge ref.
+4. **Human step, Mark, after those pull requests push or are marked ready.** Trim the required list to `ci-pr gate`, `gitleaks`, and `ingest-guard`. Remove, if still present: `classify changed paths`, `lint, typecheck, build, unit tests`, `API integration tests`, `migration contract lint`, `terraform fmt & validate (test)`, `terraform fmt & validate (prod)`, `terraform fmt & validate (sanitize)`, `sanitize integration tests`, and `terraform fmt & validate (security-audit)`. Verify with a ruleset read and record it. Mark owns the proofs that follow the ruleset edits. The repo does not store the ruleset (`infra/envs/prod/README.md:195`). Where a context carries a workflow prefix, keep the prefix and use these job `name:` values as the job half. `docs/research/QVR-80.md:130` recorded names equal to the job `name:` on an older tree. That list is not today's ruleset.
 
 GitHub already refuses to merge a draft (Bob F4). The red gate is the extra control so a skipped heavy check cannot satisfy the ruleset once step 4 has removed those names, and so the draft is red as soon as step 2 requires the gate.
 
-Until step 2, the spend cut is live and `ci-pr gate` does not block. From step 2 until step 4, the gate blocks and the old names still block. After step 4, the three names are the required set. Halfway is that sequence, stopped at whichever step has not happened.
+Until step 2, the spend cut can be live on the implementation pull request and `ci-pr gate` does not yet block other pull requests. From step 2 until step 4, the gate blocks, old pull requests stay blocked until they push or are marked ready, and the old names still block. After step 4, the three names are the required set.
 
 Rollback is a revert of the workflow commit. Before that revert, Mark restores the previous required names, or removes `ci-pr gate`, in the same change. Otherwise a required gate never reports. Builders do not edit the ruleset.
 
 ## Left to a human
 
-1. Mark's two ruleset edits in "Rollout", including both ruleset reads. Not this pull request, and not the implementation pull request.
-2. Owners of open pull requests push or mark ready after the merge. Re-running an old run does not pick up the new workflow.
-3. **LeBron, after merge.** Update the agent kit with: to get CI, mark ready or push; don't re-run a run that started as a draft. A red `ci-pr gate` on a draft is expected. The kit is not in this repo.
-4. **Ford, after merge.** The same two sentences in the cloud-agent launch prompt. That prompt is not in this repo. A sentence in `AGENTS.md` does not change it (brief §6 question 4).
+1. Mark's ruleset edits in "Rollout": add `ci-pr gate` before the merge (or the fallback freeze), then trim after open pull requests push or are marked ready, with a ruleset read. Not this pull request, and not something the implementation pull request edits.
+2. Owners of open pull requests push or mark ready. Until they do, those pull requests stay blocked once the gate is required. Re-running an old run does not pick up the new workflow.
+3. **LeBron, after merge.** Update the agent kit with the card's scope 4 line: "To get CI, mark the PR ready (a push to a ready PR also runs CI); don't re-run a run that started as a draft." A red `ci-pr gate` on a draft is expected. The kit is not in this repo.
+4. **Ford, after merge.** The same kit line, and the red-gate sentence, in the cloud-agent launch prompt. That prompt is not in this repo. A sentence in `AGENTS.md` does not change it (brief §6 question 4).
 5. **LeBron.** Measure draft adoption as the share of new pull requests opened as drafts, from the draft state of open pull requests, in the board sweep. That measure is not a repo change (Bob F3, BH196B-1, LeBron call 4).
+6. **Mark or Thomas, optional.** A live AC7 proof: a throwaway draft that uses only the dummy token `gitleaks-merge-commit.test.sh` already builds, then delete that branch. The unit rows already cover AC7. This is not required for the implementation (plan R1 item 5).
 
-BH196B-3 is not in this list as work. It is question 3, waiting on Mark. Neither option is planned as done.
+BH196B-3 is with Mark and does not block. This plan does not do it. If he picks a code owner, that change is exactly `.github/CODEOWNERS` plus the comment fix in `classify-merge-diff.sh`. Otherwise it is a separate change.
+
+## Plan R1
+
+Combined verdict `b2e45da1`, OK WITH FOLD-INS, reviewed PR 153 at `6a2b74d7`.
+
+1. Rollout is "Rollout" above. The wait-for-master step is gone.
+2. The draft sentence has no "or push". Process lines, the gate table, the AC4 rows, and "Left to a human" item 3 use the card's scope 4 kit line.
+3. `PR_DRAFT` accepts only empty or `false`. `QVR-196-AC8-draft-other` fails on `yes` and forbids echoing that value.
+4. Open pull requests stay blocked until they push or are marked ready. The trim is after that.
+5. The AC7 live run is optional, for Mark or Thomas, with the built-in dummy token, and the branch is deleted afterwards.
+6. BH196B-3, if Mark picks a code owner, is exactly CODEOWNERS plus the `classify-merge-diff.sh` comment. Otherwise it is a separate change. This plan does not pick.
+7. `059d61c8` is named above as the research-brief review, not a requirements verdict.
+8. A future merge queue needs a `merge_group` trigger plus self-test, classifier, and gate changes. That line is under the self-test table.
 
 ## Done bar for the implementation
 
