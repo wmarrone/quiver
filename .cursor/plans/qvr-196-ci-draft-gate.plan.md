@@ -47,11 +47,11 @@ The brief recommends. These are the places this plan does otherwise, and why.
 
 ## Questions closed
 
-Plan R1 `b2e45da1` and the card text at `updatedAt` `2026-11-18T15:38:04.523Z` close the first three. Mark's ruling closes the fourth. None is still open for LeBron.
+Plan R1 `b2e45da1` and the card text at `updatedAt` `2026-11-18T15:38:04.523Z` close card wording, rollout timing, and the gate contract. Mark's comments `bfa081a1` and `113918b6` close BH196B-3. None is still open for LeBron.
 
 1. **Card wording.** Closed. The card's scope 3 is the red draft gate, scope 4 is the kit line, and AC1 is no heavy job. This plan matches that text.
 2. **Rollout timing.** Closed by plan R1 item 1. Mark adds `ci-pr gate` right before he merges the implementation pull request. The fallback and the later trim are under "Rollout".
-3. **CODEOWNERS (BH196B-3).** Closed. Mark ruled on Nov 18, 2026 at 9:42 AM CT: accept the risk that changes to `.github/workflows` and `.github/scripts` get no code-owner review. At 9:43 AM CT he named the control: CI changes are reviewed by him as part of the merge process. There is no CODEOWNERS change. `.github/CODEOWNERS:23` still exempts `/.github/`. The implementation rewrites only the comment at `classify-merge-diff.sh:117`, so it names Mark's review at merge (only Mark merges to master) and does not name code-owner review.
+3. **CODEOWNERS (BH196B-3).** Decided. Mark's QVR-196 card comment `bfa081a1`, Nov 18, 2026 at 9:42 AM CT: accept the risk that changes to `.github/workflows` and `.github/scripts` get no code-owner review. His clarification `113918b6`, the same day at 9:43 AM CT: CI changes are reviewed by him as part of the merge process. There is no CODEOWNERS change. `.github/CODEOWNERS:23` still exempts `/.github/`. The implementation rewrites only the comment at `classify-merge-diff.sh:117`. The replacement text is under "Comment at `classify-merge-diff.sh:117`".
 4. **Gate contract.** Met, including plan R1 item 3. The script accepts exactly an empty `PR_DRAFT` or the string `false`. Every other value fails, and the failure line does not contain that value. Values arrive only through `env`. No `eval`. The JSON is not printed.
 
 ## Decisions
@@ -328,7 +328,7 @@ The implementation edits these eight files, and nothing else:
 - `.github/scripts/ci-pr-gate.test.sh` — new.
 - `.github/scripts/classify-pr-paths.test.sh` — W07, W12's loop, `fast_if`, and `always_if`.
 - `.github/scripts/classify-pr-paths-mutations.sh` — the two M14 strings, in place.
-- `.github/scripts/classify-merge-diff.sh` — the comment at `:117` only. No behavior change.
+- `.github/scripts/classify-merge-diff.sh` — the comment at `:117` only (BH196P2-1). No logic change. CODEOWNERS stays untouched.
 - `AGENTS.md` — the two process sentences at the handoff.
 - `.cursor/rules/quiver-delivery.mdc` — the same two sentences after the title rule.
 
@@ -336,7 +336,7 @@ Untouched: `classify-pr-paths.sh`, `classify-pr-paths-checks.sh` except a commen
 
 ### Comment at `classify-merge-diff.sh:117`
 
-Mark ruled on Nov 18, 2026 at 9:42 AM CT that changes to `.github/workflows` and `.github/scripts` get no code-owner review, and that risk is accepted. At 9:43 AM CT he named the control: CI changes are reviewed by him as part of the merge. Only Mark merges to master (`AGENTS.md:61` and `.cursor/rules/quiver-delivery.mdc:35`). `.github/CODEOWNERS:23` leaves `/.github/` with no owner.
+Blackhat plan R2 BH196P2-1 (Low). Mark's card comments `bfa081a1` (9:42 AM CT) and `113918b6` (9:43 AM CT) on Nov 18, 2026 are the ruling. `.github/` has no code owner (`.github/CODEOWNERS:23`). Mark accepted that risk. The repo's controls for a change under that path are the two rulesets in `infra/envs/prod/README.md:195-196`: `master-baseline` requires the `ci-pr.yml` checks and has no bypass, and `master-review` requires approval of the latest push, which `mark-arrowaud` can bypass. Only Mark merges to master (`AGENTS.md:61`, `.cursor/rules/quiver-delivery.mdc:35`), and he reviews CI changes as part of that merge.
 
 The line today is:
 
@@ -347,7 +347,7 @@ The line today is:
 The implementation replaces that line, and no other line in the file, with:
 
 ```text
-# Not a security boundary. Changes under .github/ are covered by Mark's review at merge (only Mark merges to master), not by code-owner review.
+# Not a security boundary. .github/ has no code owner, and Mark accepted that risk. Changes are covered by the master-baseline required checks, which cannot be bypassed, and by the master-review approval of the latest push, which Mark can bypass. Mark is the only one who merges to master and reviews CI changes as part of merging.
 ```
 
 The line above it, `Whole-.github/ base-vs-head drift detection.`, stays. No test or self-test asserts the old comment. A search of `.github/scripts` finds that sentence only at `classify-merge-diff.sh:117`. No new test is added for it. The drift checks that read this file (the `git diff` and `base-head-drift` strings) do not read this comment, so they stay green.
@@ -359,19 +359,19 @@ R9.1 stays in force on a ready pull request that is not plan-only: `validate` st
 `ci-pr` runs on pull requests, so there is no step that waits for master to report the new name (plan R1 item 1).
 
 1. The implementation pull request's own `ci-pr` run is green. That run is the evidence the job exists.
-2. **Human step, Mark, same sitting, right before he merges that pull request.** Add `ci-pr gate` as a required check on `master-baseline`. Keep every required check that is already on the list. Fallback, if the add does not happen before the merge: add it immediately after the merge, and freeze merges until it is required. This plan does not read or edit the ruleset.
+2. **Human step, Mark, same sitting, right before he merges that pull request.** Add `ci-pr gate` as a required check on `master-baseline`. Keep every required check that is already on the list. This step includes a ruleset read right after the add. The read is required (Bob R2 N1, the same requirement as BH196P2-2). Mark owns the read, and the ruleset read is the record. Fallback, if the add does not happen before the merge: add it immediately after the merge, and freeze merges until it is required. The same required read is right after that freeze ends. Mark owns it, and that read is the record. This plan does not read or edit the ruleset.
 3. Open pull requests that still use the old workflow stay blocked once `ci-pr gate` is required, until they push or are marked ready (plan R1 item 4). A re-run of an old run uses the old workflow, so it does not report the new check. A new `synchronize` or `ready_for_review` uses the workflow from the pull request's merge ref.
-4. **Human step, Mark, after those pull requests push or are marked ready.** Trim the required list to `ci-pr gate`, `gitleaks`, and `ingest-guard`. Remove, if still present: `classify changed paths`, `lint, typecheck, build, unit tests`, `API integration tests`, `migration contract lint`, `terraform fmt & validate (test)`, `terraform fmt & validate (prod)`, `terraform fmt & validate (sanitize)`, `sanitize integration tests`, and `terraform fmt & validate (security-audit)`. Verify with a ruleset read and record it. Mark owns the proofs that follow the ruleset edits. The repo does not store the ruleset (`infra/envs/prod/README.md:195`). Where a context carries a workflow prefix, keep the prefix and use these job `name:` values as the job half. `docs/research/QVR-80.md:130` recorded names equal to the job `name:` on an older tree. That list is not today's ruleset.
+4. **Human step, Mark, after those pull requests push or are marked ready.** Trim the required list to `ci-pr gate`, `gitleaks`, and `ingest-guard`. Remove, if still present: `classify changed paths`, `lint, typecheck, build, unit tests`, `API integration tests`, `migration contract lint`, `terraform fmt & validate (test)`, `terraform fmt & validate (prod)`, `terraform fmt & validate (sanitize)`, `sanitize integration tests`, and `terraform fmt & validate (security-audit)`. A second required ruleset read follows the trim. Mark owns that read, and it is the record of the trimmed list. He also owns the proofs that follow the ruleset edits. The repo does not store the ruleset (`infra/envs/prod/README.md:195`). Where a context carries a workflow prefix, keep the prefix and use these job `name:` values as the job half. `docs/research/QVR-80.md:130` recorded names equal to the job `name:` on an older tree. That list is not today's ruleset.
 
-GitHub already refuses to merge a draft (Bob F4). The red gate is the extra control so a skipped heavy check cannot satisfy the ruleset once step 4 has removed those names, and so the draft is red as soon as step 2 requires the gate.
+GitHub already refuses to merge a draft (Bob F4). The red gate is the extra control so a skipped heavy check cannot satisfy the ruleset once step 4 has removed those names, and so the draft is red once step 2 has added the gate and Mark's required ruleset read is the record.
 
-Until step 2, the spend cut can be live on the implementation pull request and `ci-pr gate` does not yet block other pull requests. From step 2 until step 4, the gate blocks, old pull requests stay blocked until they push or are marked ready, and the old names still block. After step 4, the three names are the required set.
+Until step 2, including that required read, the spend cut can be live on the implementation pull request and `ci-pr gate` does not yet block other pull requests. From the completed step 2 until step 4, the gate blocks, old pull requests stay blocked until they push or are marked ready, and the old names still block. After step 4, the three names are the required set, and step 4's own ruleset read is the record of that trimmed list. Mark owns that read too.
 
 Rollback is a revert of the workflow commit. Before that revert, Mark restores the previous required names, or removes `ci-pr gate`, in the same change. Otherwise a required gate never reports. Builders do not edit the ruleset.
 
 ## Left to a human
 
-1. Mark's ruleset edits in "Rollout": add `ci-pr gate` before the merge (or the fallback freeze), then trim after open pull requests push or are marked ready, with a ruleset read. Not this pull request, and not something the implementation pull request edits.
+1. Mark's ruleset edits in "Rollout" step 2: add `ci-pr gate` before the merge, or add it after the merge and freeze until it is required. The ruleset read in that same step is required (Bob R2 N1, BH196P2-2). Mark owns the read, and the read is the record. It is right after the add, or right after the freeze ends. Step 4 then trims, and its own required read is the record of the trimmed list. Not this pull request, and not something the implementation pull request edits.
 2. Owners of open pull requests push or mark ready. Until they do, those pull requests stay blocked once the gate is required. Re-running an old run does not pick up the new workflow.
 3. **LeBron, after merge.** Update the agent kit with the card's scope 4 line: "To get CI, mark the PR ready (a push to a ready PR also runs CI); don't re-run a run that started as a draft." A red `ci-pr gate` on a draft is expected. The kit is not in this repo.
 4. **Ford, after merge.** The same kit line, and the red-gate sentence, in the cloud-agent launch prompt. That prompt is not in this repo. A sentence in `AGENTS.md` does not change it (brief §6 question 4).
@@ -387,7 +387,7 @@ Combined verdict `b2e45da1`, OK WITH FOLD-INS, reviewed PR 153 at `6a2b74d7`.
 3. `PR_DRAFT` accepts only empty or `false`. `QVR-196-AC8-draft-other` fails on `yes` and forbids echoing that value.
 4. Open pull requests stay blocked until they push or are marked ready. The trim is after that.
 5. The AC7 live run is optional, for Mark or Thomas, with the built-in dummy token, and the branch is deleted afterwards.
-6. Mark ruled BH196B-3 on Nov 18, 2026 at 9:42 AM CT, and named the control at 9:43 AM CT. CODEOWNERS stays unchanged. The implementation rewrites only `classify-merge-diff.sh:117` so it says `.github/` changes are covered by Mark's review at merge (only Mark merges to master), not by code-owner review. No test asserts that comment.
+6. Decided by Mark's card comments `bfa081a1` (9:42 AM CT) and `113918b6` (9:43 AM CT) on Nov 18, 2026. CODEOWNERS stays unchanged. The implementation rewrites only `classify-merge-diff.sh:117`. The comment says `.github/` has no code owner and Mark accepted that risk, that changes are covered by the `master-baseline` required checks (no bypass) and by the `master-review` approval of the latest push (Mark can bypass), and that Mark is the only one who merges to master and reviews CI changes as part of merging. No test asserts that comment. Blackhat plan R2 BH196P2-1 is this comment. BH196P2-2 and Bob R2 N1 require the ruleset read inside Rollout step 2, right after the gate is added or right after a merge freeze ends. That read is required. Mark owns it, and the read is the record.
 7. `059d61c8` is named above as the research-brief review, not a requirements verdict.
 8. A future merge queue needs a `merge_group` trigger plus self-test, classifier, and gate changes. That line is under the self-test table.
 
