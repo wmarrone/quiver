@@ -31,6 +31,7 @@ import {
 import { getActualsFromSnapshot } from '../../../apps/api/src/services/vcp/vcpPlannerMetricSnapshot'
 import { lastCompletedMonthEnd } from '../../../apps/api/src/services/vcp/vcpTrailingWindow'
 import { deleteDeliveryFixtures, seedDeliveryPractice } from './deliveryFixture'
+import { seedUser } from '../seed'
 import { describeDb } from '../setup'
 
 describeDb('integration: concession mapping rebuild and reconcile', () => {
@@ -47,6 +48,8 @@ describeDb('integration: concession mapping rebuild and reconcile', () => {
       await AppDataSource.query(`DELETE FROM rpt_org_cohort_recompute_lock WHERE org_id IN (?)`, [
         ids,
       ])
+      await AppDataSource.query(`DELETE FROM user_org_membership WHERE org_id IN (?)`, [ids])
+      await AppDataSource.query('DELETE FROM `user` WHERE org_id IN (?)', [ids])
     }
     await deleteDeliveryFixtures()
   })
@@ -192,6 +195,10 @@ describeDb('integration: concession mapping rebuild and reconcile', () => {
       take: 1,
     })
     const work = queued[0]
+    const requester = await seedUser(AppDataSource, {
+      orgId: fx.org.id,
+      email: `concession-requester-${fx.org.slug}@example.com`,
+    })
     const refused = await runScheduledWorkHandler(AppDataSource, {
       id: work!.id,
       slug: work!.slug,
@@ -199,7 +206,7 @@ describeDb('integration: concession mapping rebuild and reconcile', () => {
       kind: 'vcp.precompute',
       payload: {},
       attempt: 0,
-      requestedByUserId: 9,
+      requestedByUserId: requester.id,
       origin: 'concession-mapping-reconcile',
       actingAsUserId: null,
     })
