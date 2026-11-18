@@ -49,19 +49,25 @@ export type AsiAudiogramPanelProps = {
   className?: string
 }
 
+/**
+ * One ear's server-computed condition thresholds as a chart series.
+ * `simulated` draws them as the muted gray overlay (the hearing-aid simulation on the aided
+ * charts); otherwise they use the red/blue ear colors (the actual audiogram).
+ */
 function buildEarConditionSeries(params: {
   ear: 'left' | 'right'
   conditionKey: ArrowSpeechIndexConditionKey
   points: readonly ArrowSpeechIndexConditionThresholdPoint[]
+  simulated?: boolean
 }): AudiogramChartSeries | null {
-  const { ear, conditionKey, points } = params
+  const { ear, conditionKey, points, simulated = false } = params
   if (points.length === 0) return null
   const earLabel = ear === 'left' ? 'Left' : 'Right'
   const suffix =
     conditionKey === 'aidedToTarget'
-      ? ' (aided to target)'
+      ? ' (aided to target, simulated)'
       : conditionKey === 'actualAided'
-        ? ' (actual aided)'
+        ? ' (actual aided, simulated)'
         : ''
   const symbolKind = resolvePointSymbol({
     earSide: ear,
@@ -71,11 +77,12 @@ function buildEarConditionSeries(params: {
   return {
     key: `${ear}-${conditionKey}-condition`,
     label: `${earLabel} AC${suffix}`,
-    legendLabel: `${earLabel} AC`,
+    legendLabel: simulated ? `${earLabel} aided sim.` : `${earLabel} AC`,
     earSide: ear,
     stimulusOutput: 'AC',
     hearingInstrumentCondition: conditionKey === 'unaided' ? 'Unaided' : 'Aided',
-    color: AUDIOGRAM_EAR_COLORS[ear],
+    color: simulated ? AUDIOGRAM_REFERENCE_EAR_COLORS[ear] : AUDIOGRAM_EAR_COLORS[ear],
+    muted: simulated || undefined,
     points: [...points]
       .sort((a, b) => a.frequencyHz - b.frequencyHz)
       .map((pt) => ({
@@ -91,10 +98,14 @@ function buildEarConditionSeries(params: {
 
 /**
  * Builds per-condition threshold series for one of the three ASI audiogram cards.
- * - `unaided` uses unaided clinical ears from `audg` (`toChartSeries(..., { condition: 'unaided' })`).
- * - `aidedToTarget` and `actualAided` use that condition's server-computed dB HL thresholds
- *   (or aided clinical ears on `actualAided` when server condition thresholds are absent),
- *   never the raw unaided series as the aided series, plus an optional `(unaided reference)` series.
+ * - Every chart draws the actual audiogram air-conduction thresholds from `audg` in the
+ *   red/blue ear colors (`toChartSeries(..., { condition: 'unaided' })`).
+ * - `aidedToTarget` and `actualAided` additionally draw a gray, muted series that simulates the
+ *   air-conduction thresholds as they would be with that condition's hearing-aid assistance:
+ *   the condition's server-computed dB HL thresholds (or aided clinical ears on `actualAided`
+ *   when server condition thresholds are absent).
+ * - The colored series is never replaced by the simulation. When `audg` has no unaided air
+ *   conduction, only the gray simulation is returned.
  */
 // eslint-disable-next-line react-refresh/only-export-components -- pure series builder for tests and panel
 export function buildAsiConditionChartSeries(params: {
@@ -114,42 +125,46 @@ export function buildAsiConditionChartSeries(params: {
       .filter((s): s is AudiogramChartSeries => s != null)
   }
 
-  let conditionSeries: AudiogramChartSeries[] = []
+  // Actual audiogram: air conduction only, red/blue, on every chart.
+  const actualAudiogramSeries = unaidedSeries.filter((s) => s.stimulusOutput === 'AC')
+
+  // Gray simulation of the thresholds with this condition's hearing-aid assistance.
+  let simulatedSeries: AudiogramChartSeries[] = []
   const serverThresholds = conditionResult?.conditionThresholdsHl
   if (serverThresholds != null) {
-    conditionSeries = (['left', 'right'] as const)
-      .map((ear) => buildEarConditionSeries({ ear, conditionKey, points: serverThresholds[ear] }))
+    simulatedSeries = (['left', 'right'] as const)
+      .map((ear) =>
+        buildEarConditionSeries({
+          ear,
+          conditionKey,
+          points: serverThresholds[ear],
+          simulated: true,
+        }),
+      )
       .filter((s): s is AudiogramChartSeries => s != null)
   } else if (conditionKey === 'actualAided' && audg != null) {
-    conditionSeries = toChartSeries(audg, { condition: 'aided' })
+    simulatedSeries = toChartSeries(audg, { condition: 'aided' }).map(toSimulatedSeries)
   }
 
-  if (conditionSeries.length === 0) {
-    return []
+  return [...actualAudiogramSeries, ...simulatedSeries]
+}
+
+/** Restyles a colored clinical series as the gray, muted aided-simulation overlay. */
+function toSimulatedSeries(s: AudiogramChartSeries): AudiogramChartSeries {
+  const earLabel = s.earSide === 'left' ? 'Left' : s.earSide === 'right' ? 'Right' : null
+  return {
+    ...s,
+    key: `${s.key}-simulated`,
+    label: `${s.label} (simulated)`,
+    legendLabel: earLabel != null ? `${earLabel} aided sim.` : `${s.label} (aided sim.)`,
+    color:
+      s.earSide === 'left'
+        ? AUDIOGRAM_REFERENCE_EAR_COLORS.left
+        : s.earSide === 'right'
+          ? AUDIOGRAM_REFERENCE_EAR_COLORS.right
+          : '#94a3b8',
+    muted: true,
   }
-
-  const unaidedReferenceSeries: AudiogramChartSeries[] = unaidedSeries
-    .filter((s) => s.stimulusOutput === 'AC')
-    .map((s) => ({
-      ...s,
-      key: `${s.key}-${conditionKey}-unaided-reference`,
-      label: `${s.label} (unaided reference)`,
-      legendLabel:
-        s.earSide === 'left'
-          ? 'Left unaided ref.'
-          : s.earSide === 'right'
-            ? 'Right unaided ref.'
-            : `${s.label} (unaided ref.)`,
-      color:
-        s.earSide === 'left'
-          ? AUDIOGRAM_REFERENCE_EAR_COLORS.left
-          : s.earSide === 'right'
-            ? AUDIOGRAM_REFERENCE_EAR_COLORS.right
-            : '#94a3b8',
-      muted: true,
-    }))
-
-  return [...conditionSeries, ...unaidedReferenceSeries]
 }
 
 function ConditionAudiogramChart({
@@ -279,10 +294,10 @@ export function AsiAudiogramPanel({ audgData, computeResult, className }: AsiAud
                   </span>
                   <span className="block">
                     Our overlay is generated on the server in dB HL from this patient&apos;s
-                    computed SII bands and actual thresholds for each condition. Each condition
-                    chart&apos;s O/X marks show that condition&apos;s thresholds, and any series
-                    labelled as the unaided reference is the clinical unaided series rather than the
-                    aided series.
+                    computed SII bands and actual thresholds for each condition. On every chart the
+                    red and blue O/X marks are the patient&apos;s actual audiogram. On the aided
+                    charts, the gray marks are a simulation of those air-conduction thresholds with
+                    that condition&apos;s hearing-aid assistance.
                   </span>
                   <span className="block">
                     Points recorded in dB SPL that match a supported conversion source (device

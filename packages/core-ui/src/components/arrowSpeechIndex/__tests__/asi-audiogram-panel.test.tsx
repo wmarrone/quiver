@@ -127,12 +127,12 @@ describe('AsiAudiogramPanel', () => {
 
     expect(
       screen.getByText(
-        /Each condition chart's O\/X marks show that condition's thresholds, and any series labelled as the unaided reference is the clinical unaided series rather than the aided series/i,
+        /the red and blue O\/X marks are the patient's actual audiogram\. On the aided charts, the gray marks are a simulation/i,
       ),
     ).toBeTruthy()
   })
 
-  it('QVR-75-AC19: each condition chart plots its own threshold series and differs between unaided 41 and aided 62', () => {
+  it('QVR-75-AC19: every chart plots the actual audiogram (41) and the aided charts add a gray simulation (23, 62)', () => {
     const audgData = {
       noahStandardVersion: '500',
       ears: [
@@ -202,14 +202,18 @@ describe('AsiAudiogramPanel', () => {
     expect(within(unaidedCard).getByText('41 dB HL')).toBeTruthy()
     expect(within(unaidedCard).queryByText('62 dB HL')).toBeNull()
 
+    // Actual audiogram stays on the aided charts; the simulation is the extra gray series.
+    expect(within(targetCard).getByText('41 dB HL')).toBeTruthy()
     expect(within(targetCard).getByText('23 dB HL')).toBeTruthy()
-    expect(within(targetCard).getAllByText(/\(unaided reference\)/).length).toBeGreaterThan(0)
+    expect(within(targetCard).getAllByText(/simulated\)/).length).toBeGreaterThan(0)
 
+    expect(within(actualCard).getByText('41 dB HL')).toBeTruthy()
     expect(within(actualCard).getByText('62 dB HL')).toBeTruthy()
-    expect(within(actualCard).getAllByText(/\(unaided reference\)/).length).toBeGreaterThan(0)
+    expect(within(actualCard).getAllByText(/simulated\)/).length).toBeGreaterThan(0)
+    expect(within(unaidedCard).queryByText(/simulated\)/)).toBeNull()
   })
 
-  it('QVR-75-AC19: three charts are not passed one shared series and aided condition series is never the unaided series', () => {
+  it('QVR-75-AC19: colored series are the actual audiogram on every chart and gray series are the aided simulation', () => {
     const audg = parseAudgData({
       noahStandardVersion: '500',
       ears: [
@@ -271,18 +275,32 @@ describe('AsiAudiogramPanel', () => {
     expect(unaidedSeries).not.toBe(actualSeries)
     expect(targetSeries).not.toBe(actualSeries)
 
-    expect(targetSeries[0]?.points[0]?.levelDb).toBe(24)
-    expect(targetSeries[0]?.points[0]?.levelDb).not.toBe(41)
+    // Colored (red/blue) series are the actual audiogram, not the simulation.
+    expect(targetSeries[0]?.earSide).toBe('left')
+    expect(targetSeries[0]?.points[0]?.levelDb).toBe(41)
     expect(targetSeries[0]?.color).toBe('#0000FF')
-    expect(targetSeries[1]?.label).toContain('(unaided reference)')
-    expect(targetSeries[1]?.muted).toBe(true)
-    expect(targetSeries[1]?.color).toBe('#64748b')
-    expect(targetSeries[2]?.label).toContain('(unaided reference)')
+    expect(targetSeries[0]?.muted).toBeFalsy()
+    expect(targetSeries[1]?.earSide).toBe('right')
+    expect(targetSeries[1]?.points[0]?.levelDb).toBe(45)
+    expect(targetSeries[1]?.color).toBe('#FF0000')
+    expect(targetSeries[1]?.muted).toBeFalsy()
+    // Gray series is the hearing-aid simulation.
+    expect(targetSeries[2]?.label).toContain('(aided to target, simulated)')
+    expect(targetSeries[2]?.points[0]?.levelDb).toBe(24)
     expect(targetSeries[2]?.muted).toBe(true)
-    expect(targetSeries[2]?.color).toBe('#9ca3af')
+    expect(targetSeries[2]?.color).toBe('#64748b')
+    expect(targetSeries).toHaveLength(3)
 
-    expect(actualSeries[0]?.points[0]?.levelDb).toBe(31)
-    expect(actualSeries[0]?.points[0]?.levelDb).not.toBe(41)
+    expect(actualSeries[0]?.points[0]?.levelDb).toBe(41)
+    expect(actualSeries[0]?.color).toBe('#0000FF')
+    expect(actualSeries[2]?.points[0]?.levelDb).toBe(31)
+    expect(actualSeries[2]?.muted).toBe(true)
+    // No colored series carries a simulated value.
+    expect(
+      [...targetSeries, ...actualSeries]
+        .filter((s) => !s.muted)
+        .flatMap((s) => s.points.map((p) => p.levelDb)),
+    ).not.toContain(24)
 
     // When audg is null, unaided falls back to conditionThresholdsHl or []
     const serverOnlyUnaided = buildAsiConditionChartSeries({
