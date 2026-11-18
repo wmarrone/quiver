@@ -12,6 +12,7 @@ import {
   type AudgEarV1,
   type AudgStimulusOutput,
 } from '@quiver/types'
+import type { LoggedNoahParseRejection } from '../noahEs/noahParseRejection'
 import { isRecord } from './guards'
 import { mapWeberAndAdditionalMasking } from './audgWeberMasking'
 import {
@@ -645,6 +646,7 @@ export function projectSpchFromVendor(
   normalized: Record<string, unknown> | null,
   fallbackEar: EarSideKey,
   actionDescription: string | null,
+  rejections?: LoggedNoahParseRejection[],
 ): SpchDataV1 {
   const omd = isRecord(normalized?.OtherMeasurementData) ? normalized!.OtherMeasurementData : null
   const root = omd ?? normalized?.QuickSIN_Trace ?? normalized
@@ -680,9 +682,9 @@ export function projectSpchFromVendor(
 
     const quickSin =
       isRecord(omd) && examType === 'quick_sin'
-        ? extractQuickSinFromOtherMeasurementData(omd)
+        ? extractQuickSinFromOtherMeasurementData(omd, rejections)
         : isRecord(root)
-          ? extractQuickSinFromOtherMeasurementData(root)
+          ? extractQuickSinFromOtherMeasurementData(root, rejections)
           : null
     if (quickSin != null && quickSin.lists.length > 0) {
       payloadStatus = 'complete'

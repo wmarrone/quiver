@@ -12,7 +12,8 @@ import { NoahEsConnection } from '../../entities/NoahEsConnection'
 import { CdrPatient } from '../../entities/CdrPatient'
 import { Org } from '../../entities/Org'
 import { appendAuditEvent } from '../audit/AuditLogWriter'
-import { supersedePriorNoahEsCaptures, upsertCdrSourceCapture } from '../cdr/CdrCaptureUpsert'
+import { supersedePriorNoahEsCaptures } from '../cdr/CdrCaptureUpsert'
+import { placeNoahEsCapture } from './noahEsCurrentCapture'
 import { writeNoahEsAction } from './noahEsActionWrite'
 import { createHarvestHeartbeat } from '../cdr/harvestHeartbeat'
 import {
@@ -28,7 +29,7 @@ import {
   type AttendedIngestLease,
 } from '../cdr/orgIngestLease'
 import {
-  logParseRejections,
+  noteCommittedRejections,
   storedParseRejection,
 } from '../../cdr/adapters/noahEs/noahParseRejection'
 import { capNoahEsPayload, hashNoahEsCapture, hashRefusedCapture } from './noahEsCapturePayload'
@@ -397,30 +398,27 @@ export class NoahEsHarvestService {
     }
     if (retired != null) return { kind: 'guid_reuse' }
     const capped = capNoahEsPayload(input.chart)
+    const refused = capped.refusedJson != null
     noteOmitted(input.counts, capped.omittedPaths)
-    noteRejections(input.counts, capped.rejections)
-    const hashed =
-      capped.refusedJson != null
-        ? hashRefusedCapture(capped.refusedJson)
-        : hashNoahEsCapture(capped.value)
+    const hashed = refused ? hashRefusedCapture(capped.refusedJson!) : hashNoahEsCapture(capped.value)
     const demographics = readNoahEsChartDemographics(capped.value)
     input.counts.demographicFieldsSkipped += demographics.skippedFields.length
     try {
       const outcome = await this.deps.dataSource.transaction(async (manager) => {
-        const { captureId } = await upsertCdrSourceCapture(manager, {
+        const capture = await placeNoahEsCapture(manager, {
+          refused,
           orgId: input.org.id,
           ehrSystem: input.noahEs,
           ehrRecordKind: 'patient',
           ehrRecordId: guid,
           payloadHash: hashed.hex,
           hashVersion: hashed.hashVersion,
-          rawPayload: capped.refusedJson != null ? null : capped.value,
+          rawPayload: refused ? null : capped.value,
           omittedPaths: capped.omittedPaths,
           parseRejections: capped.rejections.map(storedParseRejection),
           runId: input.run.id,
-          restoreCurrentPayload: true,
         })
-        logParseRejections(input.org.id, captureId, capped.rejections)
+        const captureId = capture.captureId
         const resolved = input.resolver.resolveForEs(
           {
             noahPatientGuid: guid,
@@ -431,7 +429,8 @@ export class NoahEsHarvestService {
           },
           { matchPatientNo: MATCH_PATIENT_NO },
         )
-        if (resolved.status === 'skipped_ambiguous') {
+        const keepCurrent = async () => {
+          if (refused) return
           await supersedePriorNoahEsCaptures(manager, {
             orgId: input.org.id,
             ehrSystem: input.noahEs,
@@ -439,7 +438,10 @@ export class NoahEsHarvestService {
             ehrRecordId: guid,
             keepCaptureId: captureId,
           })
-          return resolved
+        }
+        if (resolved.status === 'skipped_ambiguous') {
+          await keepCurrent()
+          return { resolved, capture }
         }
         if (resolved.status === 'matched') {
           await this.fillMatchedPatient(
@@ -450,14 +452,8 @@ export class NoahEsHarvestService {
             guid,
           )
           input.resolver.registerGuid(resolved.patient, guid)
-          await supersedePriorNoahEsCaptures(manager, {
-            orgId: input.org.id,
-            ehrSystem: input.noahEs,
-            ehrRecordKind: 'patient',
-            ehrRecordId: guid,
-            keepCaptureId: captureId,
-          })
-          return resolved
+          await keepCurrent()
+          return { resolved, capture }
         }
         const created = manager.getRepository(CdrPatient).create({
           orgId: input.org.id,
@@ -480,20 +476,22 @@ export class NoahEsHarvestService {
         })
         await manager.getRepository(CdrPatient).save(created)
         input.resolver.registerCreated(created)
-        await supersedePriorNoahEsCaptures(manager, {
-          orgId: input.org.id,
-          ehrSystem: input.noahEs,
-          ehrRecordKind: 'patient',
-          ehrRecordId: guid,
-          keepCaptureId: captureId,
-        })
-        return resolved
+        await keepCurrent()
+        return { resolved, capture }
       })
-      if (outcome.status === 'skipped_ambiguous') return { kind: 'ambiguous' }
-      if (outcome.status === 'matched') {
-        input.patients.set(guid, outcome.patient)
-        if (outcome.matchBy === 'patient_no') return { kind: 'actions', match: 'patient_no' }
-        if (outcome.matchBy === 'name') return { kind: 'actions', match: 'name' }
+      noteCommittedRejections({
+        wasNew: outcome.capture.wasNew,
+        orgId: input.org.id,
+        captureSlug: outcome.capture.slug ?? outcome.capture.captureId,
+        rejections: capped.rejections,
+        counts: input.counts,
+      })
+      const resolved = outcome.resolved
+      if (resolved.status === 'skipped_ambiguous') return { kind: 'ambiguous' }
+      if (resolved.status === 'matched') {
+        input.patients.set(guid, resolved.patient)
+        if (resolved.matchBy === 'patient_no') return { kind: 'actions', match: 'patient_no' }
+        if (resolved.matchBy === 'name') return { kind: 'actions', match: 'name' }
         return { kind: 'actions', match: 'guid' }
       }
       const created = input.resolver.resolveForEs(
@@ -506,7 +504,7 @@ export class NoahEsHarvestService {
         { matchPatientNo: false },
       )
       if (created.status === 'matched') input.patients.set(guid, created.patient)
-      if (outcome.status === 'create_without_dob') {
+      if (resolved.status === 'create_without_dob') {
         return { kind: 'actions', match: 'created_without_birth_date' }
       }
       return { kind: 'actions', match: 'created' }
@@ -618,15 +616,6 @@ export class NoahEsHarvestService {
 function noteOmitted(counts: NoahEsHarvestCounts, paths: readonly string[]): void {
   for (const path of paths) {
     counts.fieldsOmitted[path] = (counts.fieldsOmitted[path] ?? 0) + 1
-  }
-}
-
-function noteRejections(
-  counts: NoahEsHarvestCounts,
-  rejections: readonly { reason: keyof NoahEsHarvestCounts['parseRejected'] }[],
-): void {
-  for (const rejection of rejections) {
-    counts.parseRejected[rejection.reason] += 1
   }
 }
 

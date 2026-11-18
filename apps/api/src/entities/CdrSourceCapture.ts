@@ -60,6 +60,12 @@ export class CdrSourceCapture {
   @Column({ type: 'smallint', unsigned: true, default: 1, name: 'hash_version' })
   hashVersion!: number
 
+  /**
+   * Null when a newer NOAH ES row superseded this one, or when this row was
+   * refused because the raw JSON was over the whole-capture cap. A current row
+   * (`superseded_at` null) with a null payload was refused and left any older
+   * payload in place.
+   */
   @Column({ type: 'json', nullable: true, name: 'raw_payload' })
   rawPayload!: Record<string, unknown> | null
 

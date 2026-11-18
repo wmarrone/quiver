@@ -25,6 +25,8 @@ export type UpsertCaptureInput = {
 export type UpsertCaptureResult = {
   captureId: string
   wasNew: boolean
+  /** Public capture handle. Callers that predate the slug field may omit it. */
+  slug?: string
 }
 
 /**
@@ -124,7 +126,16 @@ export async function upsertCdrSourceCapture(
     captureId = row.id
   }
 
-  return { captureId, wasNew }
+  return { captureId, wasNew, slug: await readCaptureSlug(manager, captureId) }
+}
+
+async function readCaptureSlug(manager: EntityManager, captureId: string): Promise<string> {
+  const repo = manager.getRepository(CdrSourceCapture) as {
+    findOne?: (options: unknown) => Promise<{ slug?: string } | null>
+  }
+  if (typeof repo.findOne !== 'function') return captureId
+  const row = await repo.findOne({ where: { id: captureId }, select: ['slug'] })
+  return row?.slug && row.slug.length > 0 ? row.slug : captureId
 }
 
 /**

@@ -23,16 +23,33 @@ export function storedParseRejection(rejection: NoahParseRejection): NoahParseRe
 
 export function logParseRejections(
   orgId: number,
-  captureId: string,
+  captureSlug: string,
   rejections: readonly LoggedNoahParseRejection[],
 ): void {
   for (const rejection of rejections) {
     console.error('[noah-es] parse_rejected', {
       orgId,
-      captureId,
+      captureSlug,
       reason: rejection.reason,
       byteSize: rejection.byteSize,
       payloadSha256: rejection.payloadSha256,
     })
   }
+}
+
+/** Count and log only the first time this payload hash commits. */
+export function noteCommittedRejections(input: {
+  wasNew: boolean
+  orgId: number
+  captureSlug: string
+  rejections: readonly LoggedNoahParseRejection[]
+  counts?: { parseRejected: Record<NoahParseRejectionReason, number> }
+}): void {
+  if (!input.wasNew || input.rejections.length === 0) return
+  if (input.counts != null) {
+    for (const rejection of input.rejections) {
+      input.counts.parseRejected[rejection.reason] += 1
+    }
+  }
+  logParseRejections(input.orgId, input.captureSlug, input.rejections)
 }

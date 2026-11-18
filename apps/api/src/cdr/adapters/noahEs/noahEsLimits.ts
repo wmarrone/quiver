@@ -15,3 +15,12 @@ export const NOAH_ES_CAPTURE_STRING_CAP_BYTES = 6_291_456
 
 /** Whole stored raw capture, in UTF-8 bytes of the JSON text that would be bound. */
 export const NOAH_ES_CAPTURE_TOTAL_CAP_BYTES = 16_777_216
+
+/**
+ * Public XML the review detail screen parses. Private-blob ingest still uses
+ * the 4 MiB parse cap. A larger public document is shown as a stub.
+ */
+export const NOAH_ES_DISPLAY_PARSE_CAP_BYTES = 1_048_576
+
+/** Decoded UTF-8 the review detail request may parse across every action. */
+export const NOAH_ES_REVIEW_PARSE_BUDGET_BYTES = 4_194_304

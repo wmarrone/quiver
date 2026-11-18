@@ -405,9 +405,10 @@ resource "aws_cloudwatch_metric_alarm" "cdr_harvest_failures" {
   ok_actions    = [aws_sns_topic.oncall.arn]
 }
 
-# NOAH ES parse rejections are logged by the API process (operator harvest and the
-# webhook drain) and by the work-queue catch-up. The cdr-harvest task does not
-# parse these records. Same alarm shape as cdr_harvest_failures.
+# Parse rejections are logged by the API (operator harvest and the webhook drain),
+# the work-queue catch-up, and the cdr-harvest task (Suno and Knowledge Base).
+# One metric, so a new payload hash pages once from whichever process logged it.
+# Same alarm shape as cdr_harvest_failures.
 resource "aws_cloudwatch_log_metric_filter" "noah_es_parse_rejected_api" {
   name           = "${var.name_prefix}-noah-es-parse-rejected-api"
   log_group_name = aws_cloudwatch_log_group.api.name
@@ -423,6 +424,18 @@ resource "aws_cloudwatch_log_metric_filter" "noah_es_parse_rejected_api" {
 resource "aws_cloudwatch_log_metric_filter" "noah_es_parse_rejected_work_queue" {
   name           = "${var.name_prefix}-noah-es-parse-rejected-work-queue"
   log_group_name = aws_cloudwatch_log_group.work_queue.name
+  pattern        = "\"[noah-es] parse_rejected\""
+
+  metric_transformation {
+    name      = "NoahEsParseRejected"
+    namespace = "Quiver/${var.env}"
+    value     = "1"
+  }
+}
+
+resource "aws_cloudwatch_log_metric_filter" "noah_es_parse_rejected_cdr_harvest" {
+  name           = "${var.name_prefix}-noah-es-parse-rejected-cdr-harvest"
+  log_group_name = aws_cloudwatch_log_group.cdr_harvest.name
   pattern        = "\"[noah-es] parse_rejected\""
 
   metric_transformation {

@@ -9,6 +9,7 @@ import {
   type NoahClinicalReviewSession,
 } from '@quiver/types'
 import { In, IsNull, type DataSource, type SelectQueryBuilder } from 'typeorm'
+import { NOAH_ES_REVIEW_PARSE_BUDGET_BYTES } from '../../cdr/adapters/noahEs/noahEsLimits'
 import { buildNoahEsActionDisplay } from '../../cdr/adapters/noahEs/noahEsActionDisplay'
 import { CdrPatient } from '../../entities/CdrPatient'
 import { CdrSourceCapture } from '../../entities/CdrSourceCapture'
@@ -160,6 +161,7 @@ export class NoahClinicalReviewService {
       }
     }
     const actions: NoahClinicalReviewAction[] = []
+    const reviewBudget = { remainingBytes: NOAH_ES_REVIEW_PARSE_BUDGET_BYTES }
     for (const locator of locators) {
       const capture = captureByAction.get(locator.actionId)
       if (capture == null) continue
@@ -171,6 +173,7 @@ export class NoahClinicalReviewService {
           dataType: locator.dataType,
           omittedField: capture.omittedPathsJson != null && capture.omittedPathsJson.length > 0,
           parseRejections: capture.parseRejectionsJson ?? undefined,
+          reviewBudget,
         }),
       )
     }

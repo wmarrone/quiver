@@ -7,6 +7,9 @@ export const NOAH_PARSE_REJECTION_REASONS = [
   'malformed',
   'over_capture_string_cap',
   'over_capture_total_cap',
+  'decode_timeout',
+  'over_display_cap',
+  'over_review_budget',
 ] as const
 
 export type NoahParseRejectionReason = (typeof NOAH_PARSE_REJECTION_REASONS)[number]
@@ -38,5 +41,8 @@ export function emptyParseRejectedCounts(): Record<NoahParseRejectionReason, num
     malformed: 0,
     over_capture_string_cap: 0,
     over_capture_total_cap: 0,
+    decode_timeout: 0,
+    over_display_cap: 0,
+    over_review_budget: 0,
   }
 }
