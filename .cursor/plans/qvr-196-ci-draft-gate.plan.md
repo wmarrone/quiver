@@ -27,7 +27,7 @@ isProject: false
 
 Plan only. Implementation is a later run, after Bob, Blackhat, and LeBron clear this file. This launch names no rollup branch. The implementation pull request builds this file and does not edit it.
 
-Base: master `a00a852f9fdda76278394741f0d32e871e3bb564`. Card `updatedAt`: `2026-11-18T15:38:04.523Z`. Research brief: `docs/research/QVR-196.md` on PR 152 at `f63adafb4843ec9ea5a7d6c20fdffb7662bb8420` (base `a00a852f`, unmerged). This plan cites that file. It does not edit PR 152.
+Base: master `a00a852f9fdda76278394741f0d32e871e3bb564`. Card `updatedAt`: `2026-11-18T15:43:02.624Z`. That card text includes the BH196B-3 ruling. Research brief: `docs/research/QVR-196.md` on PR 152 at `f63adafb4843ec9ea5a7d6c20fdffb7662bb8420` (base `a00a852f`, unmerged). This plan cites that file. It does not edit PR 152.
 
 Folded here: LeBron combined comment `0f1197a9` (PM calls, Mark may override), Blackhat verdict `82535aa1` (OK WITH FOLD-INS, BH196B-1 through BH196B-5), and Bob's research-brief review `059d61c8` (APPROVE, F1 through F4). `059d61c8` is the review of the research brief. It is not a requirements verdict (plan R1 item 7). Blackhat requirements verdict `b7bd015b` (BH196R-1 through BH196R-6) remains the earlier security fold-in. Plan R1 combined verdict `b2e45da1` (OK WITH FOLD-INS, reviewed PR 153 at `6a2b74d7`) is folded in "Plan R1".
 
@@ -47,16 +47,16 @@ The brief recommends. These are the places this plan does otherwise, and why.
 
 ## Questions closed
 
-Plan R1 `b2e45da1` and the card text at `updatedAt` `2026-11-18T15:38:04.523Z` close card wording, rollout timing, and the gate contract. Mark's comments `bfa081a1` and `113918b6` close BH196B-3. None is still open for LeBron.
+Plan R1 `b2e45da1` and the card text at `updatedAt` `2026-11-18T15:43:02.624Z`, which includes the BH196B-3 ruling, close card wording, rollout timing, and the gate contract. Mark's ruling, relayed by LeBron in bfa081a1 and 113918b6, closes BH196B-3. None is still open for LeBron.
 
 1. **Card wording.** Closed. The card's scope 3 is the red draft gate, scope 4 is the kit line, and AC1 is no heavy job. This plan matches that text.
 2. **Rollout timing.** Closed by plan R1 item 1. Mark adds `ci-pr gate` right before he merges the implementation pull request. The fallback and the later trim are under "Rollout".
-3. **CODEOWNERS (BH196B-3).** Decided. Mark's QVR-196 card comment `bfa081a1`, Nov 18, 2026 at 9:42 AM CT: accept the risk that changes to `.github/workflows` and `.github/scripts` get no code-owner review. His clarification `113918b6`, the same day at 9:43 AM CT: CI changes are reviewed by him as part of the merge process. There is no CODEOWNERS change. `.github/CODEOWNERS:23` still exempts `/.github/`. The implementation rewrites only the comment at `classify-merge-diff.sh:117`. The replacement text is under "Comment at `classify-merge-diff.sh:117`".
+3. **CODEOWNERS (BH196B-3).** Decided. Mark's ruling, relayed by LeBron in bfa081a1 and 113918b6. `bfa081a1`, Nov 18, 2026 at 9:42 AM CT: accept the risk that changes to `.github/workflows` and `.github/scripts` get no code-owner review. `113918b6`, the same day at 9:43 AM CT: CI changes are reviewed by him as part of the merge process. There is no CODEOWNERS change. `.github/CODEOWNERS:23` still exempts `/.github/`. The implementation rewrites only the comment at `classify-merge-diff.sh:117`. The replacement text is under "Comment at `classify-merge-diff.sh:117`".
 4. **Gate contract.** Met, including plan R1 item 3. The script accepts exactly an empty `PR_DRAFT` or the string `false`. Every other value fails, and the failure line does not contain that value. Values arrive only through `env`. No `eval`. The JSON is not printed.
 
 ## Decisions
 
-Adopted, including Mark's BH196B-3 ruling of Nov 18, 2026, 9:42 AM CT.
+Adopted, including Mark's ruling, relayed by LeBron in bfa081a1 and 113918b6, on Nov 18, 2026 at 9:42 AM CT.
 
 - **LeBron 1 / Bob F1 / BH196R-1.** A red `ci-pr gate` on a draft is intended. It is what keeps a draft-time skip from satisfying merge. The failure line is `This pull request is a draft. Mark it ready to run CI.` Agents do not try to fix that red check.
 - **LeBron 2.** Terraform fmt/validate skips on drafts and runs on ready. On ready, `terraform-check` and `terraform-check-security-audit` must be `success`. Blackhat confirmed that skip is safe. The brief's open question 3 is closed by this call.
@@ -336,7 +336,7 @@ Untouched: `classify-pr-paths.sh`, `classify-pr-paths-checks.sh` except a commen
 
 ### Comment at `classify-merge-diff.sh:117`
 
-Blackhat plan R2 BH196P2-1 (Low). Mark's card comments `bfa081a1` (9:42 AM CT) and `113918b6` (9:43 AM CT) on Nov 18, 2026 are the ruling. `.github/` has no code owner (`.github/CODEOWNERS:23`). Mark accepted that risk. The repo's controls for a change under that path are the two rulesets in `infra/envs/prod/README.md:195-196`: `master-baseline` requires the `ci-pr.yml` checks and has no bypass, and `master-review` requires approval of the latest push, which `mark-arrowaud` can bypass. Only Mark merges to master (`AGENTS.md:61`, `.cursor/rules/quiver-delivery.mdc:35`), and he reviews CI changes as part of that merge.
+Blackhat plan R2 BH196P2-1 (Low). Mark's ruling, relayed by LeBron in bfa081a1 and 113918b6, is dated Nov 18, 2026 (`bfa081a1` at 9:42 AM CT, `113918b6` at 9:43 AM CT). `.github/` has no code owner (`.github/CODEOWNERS:23`). Mark accepted that risk. The repo's controls for a change under that path are the two rulesets in `infra/envs/prod/README.md:195-196`: `master-baseline` requires the `ci-pr.yml` checks and has no bypass, and `master-review` requires approval of the latest push, which `mark-arrowaud` can bypass. Only Mark merges to master (`AGENTS.md:61`, `.cursor/rules/quiver-delivery.mdc:35`), and he reviews CI changes as part of that merge.
 
 The line today is:
 
@@ -344,7 +344,7 @@ The line today is:
 # Not a security boundary. Code-owner review of /.github/ stays the control.
 ```
 
-The implementation replaces that line, and no other line in the file, with:
+The implementation replaces that line, and no other line in the file, and keeps the existing two-space indent at `classify-merge-diff.sh:117`. The replacement is:
 
 ```text
 # Not a security boundary. .github/ has no code owner, and Mark accepted that risk. Changes are covered by the master-baseline required checks, which cannot be bypassed, and by the master-review approval of the latest push, which Mark can bypass. Mark is the only one who merges to master and reviews CI changes as part of merging.
@@ -387,7 +387,7 @@ Combined verdict `b2e45da1`, OK WITH FOLD-INS, reviewed PR 153 at `6a2b74d7`.
 3. `PR_DRAFT` accepts only empty or `false`. `QVR-196-AC8-draft-other` fails on `yes` and forbids echoing that value.
 4. Open pull requests stay blocked until they push or are marked ready. The trim is after that.
 5. The AC7 live run is optional, for Mark or Thomas, with the built-in dummy token, and the branch is deleted afterwards.
-6. Decided by Mark's card comments `bfa081a1` (9:42 AM CT) and `113918b6` (9:43 AM CT) on Nov 18, 2026. CODEOWNERS stays unchanged. The implementation rewrites only `classify-merge-diff.sh:117`. The comment says `.github/` has no code owner and Mark accepted that risk, that changes are covered by the `master-baseline` required checks (no bypass) and by the `master-review` approval of the latest push (Mark can bypass), and that Mark is the only one who merges to master and reviews CI changes as part of merging. No test asserts that comment. Blackhat plan R2 BH196P2-1 is this comment. BH196P2-2 and Bob R2 N1 require the ruleset read inside Rollout step 2, right after the gate is added or right after a merge freeze ends. That read is required. Mark owns it, and the read is the record.
+6. Decided by Mark's ruling, relayed by LeBron in bfa081a1 and 113918b6, on Nov 18, 2026 (`bfa081a1` at 9:42 AM CT, `113918b6` at 9:43 AM CT). CODEOWNERS stays unchanged. The implementation rewrites only `classify-merge-diff.sh:117`. The comment says `.github/` has no code owner and Mark accepted that risk, that changes are covered by the `master-baseline` required checks (no bypass) and by the `master-review` approval of the latest push (Mark can bypass), and that Mark is the only one who merges to master and reviews CI changes as part of merging. No test asserts that comment. Blackhat plan R2 BH196P2-1 is this comment. BH196P2-2 and Bob R2 N1 require the ruleset read inside Rollout step 2, right after the gate is added or right after a merge freeze ends. That read is required. Mark owns it, and the read is the record.
 7. `059d61c8` is named above as the research-brief review, not a requirements verdict.
 8. A future merge queue needs a `merge_group` trigger plus self-test, classifier, and gate changes. That line is under the self-test table.
 
