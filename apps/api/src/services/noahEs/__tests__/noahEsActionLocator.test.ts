@@ -211,4 +211,49 @@ describe('noah es action locator', () => {
       spy.mockRestore()
     }
   })
+
+  it('does not count or log a rejection when the write rolls back', async () => {
+    upsertCapture.mockClear()
+    supersede.mockReset()
+    supersede.mockRejectedValueOnce(new Error('projection failed'))
+    const marker = 'PAYLOAD_MARKER_DO_NOT_LOG'
+    const over = `${'A'.repeat(NOAH_ES_BASE64_CAP_CHARS)}${marker}`
+    const counts = emptyNoahEsHarvestCounts()
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    const dataSource = {
+      transaction: async (fn: (manager: EntityManager) => Promise<unknown>) => {
+        const manager = {
+          query: async () => [
+            { id: 7, ehrSystem: 1, noahDeletedAt: null, noahMergedIntoPatientId: null },
+          ],
+          getRepository: () => ({ find: async () => [], findOne: async () => null }),
+        } as unknown as EntityManager
+        return fn(manager)
+      },
+    } as unknown as DataSource
+    try {
+      const outcome = await writeNoahEsAction({
+        dataSource,
+        org: { id: 3 } as Org,
+        run: { id: '11' } as CdrIngestionRun,
+        patient: { id: 7 } as CdrPatient,
+        actionId: 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb',
+        body: {
+          ...JOURNAL,
+          description: marker,
+          data: { legacyData: { base64EncodedData: over } },
+        },
+        counts,
+        sessionId: null,
+        moveKbMeasure: false,
+      })
+      expect(outcome).toBe('failed')
+      expect(counts.parseRejected.base64_over_cap).toBe(0)
+      const logged = JSON.stringify(spy.mock.calls)
+      expect(logged).not.toContain('[noah-es] parse_rejected')
+      expect(logged).not.toContain(marker)
+    } finally {
+      spy.mockRestore()
+    }
+  })
 })

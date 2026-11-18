@@ -131,6 +131,7 @@ describe('parse cap and DOCTYPE', () => {
     expect(JSON.stringify(rejected)).not.toContain(marker)
     const literal = parseNoahXmlToJson(`<root>before &amp; after</root>`)
     expect(isParsedNoahXml(literal)).toBe(true)
-    expect(JSON.stringify(literal)).not.toContain(marker)
+    if (!isParsedNoahXml(literal)) throw new Error('expected parsed XML')
+    expect(JSON.stringify(literal.document)).toContain('&amp;')
   })
 })

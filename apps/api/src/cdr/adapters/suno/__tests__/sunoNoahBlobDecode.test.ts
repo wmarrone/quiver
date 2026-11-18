@@ -68,13 +68,23 @@ describe('decompressXceedWrappedBlob', () => {
   })
 
   it('rejects an inflated output over the output cap', () => {
-    const huge = 'a'.repeat(NOAH_ES_INFLATE_OUTPUT_CAP_BYTES + 1)
-    const compressed = Bzip2.compressFile(Array.from(Buffer.from(huge, 'utf8')))
-    const result = decompressXceedWrappedBlob(wrapCompressed(compressed))
-    expect(result.status).toBe('parse_rejected')
-    if (result.status === 'parse_rejected') {
-      expect(['inflate_output_cap', 'inflate_ratio', 'base64_over_cap']).toContain(result.reason)
+    const header = Buffer.from(
+      "<compression compression_version='300' compression_software='XCEED'/>",
+      'utf8',
+    )
+    const compressedLength = 30_000
+    expect(NOAH_ES_INFLATE_RATIO_CAP * compressedLength).toBeGreaterThan(
+      NOAH_ES_INFLATE_OUTPUT_CAP_BYTES,
+    )
+    const wrapped = Buffer.concat([header, Buffer.alloc(compressedLength, 1)]).toString('base64')
+    const inflatePastOutputCap: Bzip2Inflate = (_compressed, writeByte) => {
+      for (let i = 0; i < NOAH_ES_INFLATE_OUTPUT_CAP_BYTES + 1; i += 1) writeByte(97)
     }
+    const result = decompressXceedWrappedBlob(wrapped, inflatePastOutputCap)
+    expect(result).toMatchObject({
+      status: 'parse_rejected',
+      reason: 'inflate_output_cap',
+    })
   })
 
   it('decodes base64 at the character cap and rejects one more character before decoding', () => {
