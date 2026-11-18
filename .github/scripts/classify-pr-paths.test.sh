@@ -269,12 +269,14 @@ EOF
   self_test_run=$(wf_raw '.jobs.changes.steps[1].run')
   ok_has W72 self-test-script "$self_test_run" 'bash .github/scripts/classify-pr-paths.test.sh'
   ok_eq W73 classify-id "$(wf_raw '.jobs.changes.steps[2].id')" classify
-  ok_eq W74 changes-step-count "$(wf_raw '.jobs.changes.steps | length')" 3
+  ok_eq W74 changes-step-count "$(wf_raw '.jobs.changes.steps | length')" 4
   local ci=0
-  while [ "$ci" -lt 3 ]; do
+  while [ "$ci" -lt 4 ]; do
     ok_eq "W75-${ci}" "changes-no-if-${ci}" "$(wf_raw ".jobs.changes.steps[${ci}] | has(\"if\")")" false
     ci=$((ci + 1))
   done
+  ok_eq W158 turbo-pin-run "$(wf_raw '.jobs.changes.steps[3].run')" 'bash .github/scripts/pin-turbo.test.sh'
+  ok_eq W159 turbo-pin-name "$(wf_raw '.jobs.changes.steps[3].name')" 'Turbo pin self-test'
 
   local classify_run
   classify_run=$(cat "$MERGE_SCRIPT")
