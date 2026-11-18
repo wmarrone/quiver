@@ -49,7 +49,7 @@ Per-band **source** (`measured` | `interpolated` | `missing`) is returned in `ba
 
 Center frequencies (Hz): **160, 200, 250, 315, 400, 500, 630, 800, 1000, 1250, 1600, 2000, 2500, 3150, 4000, 5000, 6300, 8000**.
 
-Coefficients from ANSI S3.5-2007 **Table 3** in `asiThirdOctaveConfig.ts`. **Band importance** is transcribed from Table 3 and sums to **1.0** (load-time invariant). Speech spectrum and internal noise are transcribed from reference implementations; **SME must verify** them, and band importance, against the licensed PDF. Hearing loss enters as X′ = X + T′, with T′ in dB HL. The internal-noise level X already contains the 0 dB HL reference, so this path does not use an earphone RETSPL.
+Coefficients from ANSI S3.5-1997 (R2007) **Table 3** in `asiThirdOctaveConfig.ts`. **Band importance** is transcribed from Table 3 and sums to **1.0** (load-time invariant). Speech spectrum and internal noise are transcribed from reference implementations; **SME must verify** them, and band importance, against the licensed PDF. Hearing loss enters as X′ = X + T′, with T′ in dB HL. The internal-noise level X already contains the 0 dB HL reference, so this path does not use an earphone RETSPL.
 
 ### Full masking model (primary only)
 
@@ -163,7 +163,7 @@ Audiogram (left AC): 250–3000 Hz and 6000 Hz measured; **no 4000 or 8000 Hz** 
 
 ---
 
-## ANSI S3.5-2007 procedure (octave band)
+## ANSI S3.5-1997 (R2007) procedure (octave band)
 
 ### Bands and coefficients
 

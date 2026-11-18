@@ -111,7 +111,7 @@ export type ArrowSpeechIndexThresholdReference = {
 }
 
 export type ArrowSpeechIndexProcedure = {
-  standard: 'ANSI S3.5-2007'
+  standard: 'ANSI S3.5-1997 (R2007)'
   /** Primary Arrow Speech Index band procedure. */
   bandProcedure: ArrowSpeechIndexBandProcedure
   speechLevel: 'normal'

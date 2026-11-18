@@ -1,7 +1,7 @@
 import type { SiiBandTable } from './asiBandConfig'
 
 /**
- * ANSI S3.5-2007 octave-band SII procedure constants (Table 4).
+ * ANSI S3.5-1997 (R2007) octave-band SII procedure constants (Table 4).
  * Coefficients transcribed from the standard; SME should verify against licensed ANSI-SII-2007.pdf.
  */
 

@@ -1,5 +1,5 @@
 /**
- * ANSI S3.5-2007 Table 3 — one-third-octave band SII procedure constants.
+ * ANSI S3.5-1997 (R2007) Table 3 — one-third-octave band SII procedure constants.
  * Transcribed from the standard (Google/MATLAB reference implementations).
  * Hearing loss enters as X' = X + T', with T' in dB HL. This table has no RETSPL.
  * SME must verify speech, internal-noise, and importance against licensed ANSI-SII-2007.pdf.

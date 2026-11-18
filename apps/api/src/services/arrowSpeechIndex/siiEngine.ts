@@ -181,7 +181,7 @@ export function computeMonauralSiiFromBandTable(params: {
 }
 
 /**
- * Compute monaural ANSI S3.5-2007 SII using the octave-band procedure.
+ * Compute monaural ANSI S3.5-1997 (R2007) SII using the octave-band procedure.
  */
 export function computeMonauralSii(
   bandInputs: SiiBandInput[],

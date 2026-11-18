@@ -69,7 +69,7 @@ describe('ArrowSpeechIndexCard', () => {
   it('QVR-75-AC20: provenance counts render', () => {
     const result = {
       procedure: {
-        standard: 'ANSI S3.5-2007',
+        standard: 'ANSI S3.5-1997 (R2007)',
         bandProcedure: 'one-third-octave',
         speechLevel: 'normal',
         frequenciesHz: [500, 1000, 2000],
@@ -118,7 +118,7 @@ describe('ArrowSpeechIndexCard', () => {
   it('QVR-75-AC19: each card shows its own headline', () => {
     const result = {
       procedure: {
-        standard: 'ANSI S3.5-2007',
+        standard: 'ANSI S3.5-1997 (R2007)',
         bandProcedure: 'one-third-octave',
         speechLevel: 'normal',
         frequenciesHz: [1000],
