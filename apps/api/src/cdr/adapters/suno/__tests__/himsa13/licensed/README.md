@@ -17,4 +17,4 @@ The pack is in this folder unmodified from the scanned `8181cc6d` tree. Nothing 
 
 This pack must never be in a public or forked repo. Quiver stays private. Collaborators, CI runners, Cursor cloud agents, and the rx indexes on the agent box may use it.
 
-Privacy and collaborator check: \_\_\_\_ (Mark, at fixture PR merge).
+Privacy and collaborator check: 2026-11-18. The repository is private, forking is off, there are 0 forks, and there are 5 collaborators (Mark Gidman, at fixture PR merge).
