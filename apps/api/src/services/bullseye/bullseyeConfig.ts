@@ -11,6 +11,25 @@ export const BULLSEYE_FREQUENCIES = [250, 500, 1000, 1500, 2000, 3000, 4000, 600
 
 export type BullseyeFrequency = (typeof BULLSEYE_FREQUENCIES)[number]
 
+/**
+ * Default per-frequency weights. Source: the average-speech band-importance function in
+ * ANSI S3.5-1997 (R2007) Table 3 (one-third-octave bands), regrouped onto the nine Bullseye
+ * frequencies. Each weight is the sum of the Table 3 bands assigned to it; the 630 Hz band is
+ * split evenly between 500 and 1000 Hz:
+ *
+ *   250 Hz  = 160 + 200 + 250
+ *   500 Hz  = 315 + 400 + 500 + half of 630
+ *   1000 Hz = half of 630 + 800 + 1000
+ *   1500 Hz = 1250 + 1600
+ *   2000 Hz = 2000
+ *   3000 Hz = 2500 + 3150
+ *   4000 Hz = 4000
+ *   6000 Hz = 5000 + 6300
+ *   8000 Hz = 8000
+ *
+ * The weights sum to 1.0. The grouping is pinned to `SII_THIRD_OCTAVE_BAND_TABLE` in
+ * `bullseyeConfig.test.ts`, so a change to either side fails there.
+ */
 export const BULLSEYE_DEFAULT_WEIGHTS: Record<BullseyeFrequency, number> = {
   250: 0.0328,
   500: 0.16335,
