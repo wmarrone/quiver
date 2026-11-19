@@ -9,14 +9,38 @@ import {
   type NoahClinicalReviewSession,
 } from '@quiver/types'
 import { In, IsNull, type DataSource, type SelectQueryBuilder } from 'typeorm'
-import { NOAH_ES_REVIEW_PARSE_BUDGET_BYTES } from '../../cdr/adapters/noahEs/noahEsLimits'
-import { buildNoahEsActionDisplay } from '../../cdr/adapters/noahEs/noahEsActionDisplay'
+import {
+  NOAH_ES_DISPLAY_PARSE_CAP_BYTES,
+  NOAH_ES_REVIEW_PARSE_BUDGET_BYTES,
+} from '../../cdr/adapters/noahEs/noahEsLimits'
+import {
+  buildNoahEsActionDisplay,
+  minDecodedBytesFromBase64Chars,
+} from '../../cdr/adapters/noahEs/noahEsActionDisplay'
 import { CdrPatient } from '../../entities/CdrPatient'
 import { CdrSourceCapture } from '../../entities/CdrSourceCapture'
 import { NoahEsActionLocator } from '../../entities/NoahEsActionLocator'
 import { offsetSkip, parseOffsetListQuery } from '../../util/offsetListQuery'
 import { parseBoolQuery } from '../../util/requestQuery'
 import { noahLinkActiveSql } from './activePatient'
+import {
+  ACTION_DATE_SQL,
+  ACTION_DESCRIPTION_SQL,
+  ENCODED_PUBLIC_XML_CHARS_SQL,
+} from './noahEsActionSizeSql'
+
+type CaptureSize = {
+  encodedChars: number | null
+  description: string | null
+  actionDate: string | null
+}
+
+/** The stored rejection list already says this action's XML was never parsed. */
+function hasStoredSkip(capture: CdrSourceCapture): boolean {
+  return (capture.parseRejectionsJson ?? []).some(
+    (rejection) => rejection.reason === 'over_parse_cap' || rejection.reason === 'base64_over_cap',
+  )
+}
 
 /** Current NOAH ES chart capture for this patient. Database column names, query alias `patient`. */
 export const NOAH_ES_CHART_PATIENT_EXISTS_SQL = `EXISTS (
@@ -140,18 +164,7 @@ export class NoahClinicalReviewService {
       where: { orgId: input.orgId, patientId: patient.id, removedAt: IsNull() },
     })
     const actionIds = locators.map((row) => row.actionId)
-    const captures =
-      actionIds.length === 0
-        ? []
-        : await this.dataSource.getRepository(CdrSourceCapture).find({
-            where: {
-              orgId: input.orgId,
-              ehrSystem: noahEs,
-              ehrRecordKind: 'patient_action',
-              ehrRecordId: In(actionIds),
-              supersededAt: IsNull(),
-            },
-          })
+    const { captures, sizes } = await this.loadCaptureSummaries(input.orgId, noahEs, actionIds)
     const captureByAction = new Map<string, CdrSourceCapture>()
     for (const capture of captures) {
       if (capture.ehrRecordId == null) continue
@@ -160,20 +173,51 @@ export class NoahClinicalReviewService {
         captureByAction.set(capture.ehrRecordId, capture)
       }
     }
+    // Decide from the database-measured size which payloads are worth loading.
+    // An action already over the display cap or the request budget is stubbed
+    // from its summary and its payload is never read or decoded.
+    const toLoad: string[] = []
+    let plannedBytes = NOAH_ES_REVIEW_PARSE_BUDGET_BYTES
+    for (const locator of locators) {
+      const capture = captureByAction.get(locator.actionId)
+      if (capture == null) continue
+      const chars = sizes.get(capture.id)?.encodedChars ?? null
+      if (hasStoredSkip(capture)) continue
+      if (chars == null) {
+        toLoad.push(capture.id)
+        continue
+      }
+      const floorBytes = minDecodedBytesFromBase64Chars(chars)
+      if (floorBytes > NOAH_ES_DISPLAY_PARSE_CAP_BYTES || floorBytes > plannedBytes) continue
+      plannedBytes -= floorBytes
+      toLoad.push(capture.id)
+    }
+    const payloads = await this.loadPayloads(toLoad)
     const actions: NoahClinicalReviewAction[] = []
     const reviewBudget = { remainingBytes: NOAH_ES_REVIEW_PARSE_BUDGET_BYTES }
     for (const locator of locators) {
       const capture = captureByAction.get(locator.actionId)
       if (capture == null) continue
+      const loaded = payloads.has(capture.id)
+      const size = sizes.get(capture.id)
       actions.push(
         buildNoahEsActionDisplay({
           captureSlug: capture.slug,
-          rawPayload: capture.rawPayload,
+          rawPayload: loaded ? payloads.get(capture.id) : null,
           sessionId: locator.sessionId,
           dataType: locator.dataType,
           omittedField: capture.omittedPathsJson != null && capture.omittedPathsJson.length > 0,
           parseRejections: capture.parseRejectionsJson ?? undefined,
           reviewBudget,
+          ...(loaded
+            ? {}
+            : {
+                unloaded: {
+                  encodedChars: size?.encodedChars ?? null,
+                  description: size?.description ?? null,
+                  actionDate: size?.actionDate ?? null,
+                },
+              }),
         }),
       )
     }
@@ -205,6 +249,58 @@ export class NoahClinicalReviewService {
         sessions: groupNoahEsActions(actions),
       },
     }
+  }
+
+  /** Current capture rows without their payloads, plus the size of each encoded public XML. */
+  private async loadCaptureSummaries(
+    orgId: number,
+    noahEs: number,
+    actionIds: string[],
+  ): Promise<{ captures: CdrSourceCapture[]; sizes: Map<string, CaptureSize> }> {
+    if (actionIds.length === 0) return { captures: [], sizes: new Map() }
+    const { entities, raw } = await this.dataSource
+      .getRepository(CdrSourceCapture)
+      .createQueryBuilder('cap')
+      .select([
+        'cap.id',
+        'cap.slug',
+        'cap.ehrRecordId',
+        'cap.lastSeenAt',
+        'cap.omittedPathsJson',
+        'cap.parseRejectionsJson',
+      ])
+      .addSelect(ENCODED_PUBLIC_XML_CHARS_SQL, 'encodedChars')
+      .addSelect(ACTION_DESCRIPTION_SQL, 'actionDescription')
+      .addSelect(ACTION_DATE_SQL, 'actionDate')
+      .where('cap.orgId = :orgId', { orgId })
+      .andWhere('cap.ehrSystem = :noahEs', { noahEs })
+      .andWhere("cap.ehrRecordKind = 'patient_action'")
+      .andWhere('cap.ehrRecordId IN (:...actionIds)', { actionIds })
+      .andWhere('cap.supersededAt IS NULL')
+      .getRawAndEntities<{
+        encodedChars: string | number | null
+        actionDescription: string | null
+        actionDate: string | null
+      }>()
+    const sizes = new Map<string, CaptureSize>()
+    entities.forEach((entity, index) => {
+      const row = raw[index]
+      const chars = row?.encodedChars
+      sizes.set(entity.id, {
+        encodedChars: chars == null ? null : Number(chars),
+        description: row?.actionDescription?.trim() || null,
+        actionDate: row?.actionDate?.trim() || null,
+      })
+    })
+    return { captures: entities, sizes }
+  }
+
+  private async loadPayloads(ids: string[]): Promise<Map<string, Record<string, unknown> | null>> {
+    if (ids.length === 0) return new Map()
+    const rows = await this.dataSource
+      .getRepository(CdrSourceCapture)
+      .find({ select: ['id', 'rawPayload'], where: { id: In(ids) } })
+    return new Map(rows.map((row) => [row.id, row.rawPayload]))
   }
 }
 

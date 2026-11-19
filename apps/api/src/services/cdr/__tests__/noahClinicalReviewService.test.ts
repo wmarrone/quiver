@@ -1,6 +1,7 @@
 import { requireNoahEsEhrSystem } from '@quiver/types'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import type { DataSource } from 'typeorm'
+import type * as XmlDecode from '../../../cdr/adapters/suno/sunoNoahXmlDecode'
 import { CdrPatient } from '../../../entities/CdrPatient'
 import { CdrSourceCapture } from '../../../entities/CdrSourceCapture'
 import { NoahEsActionLocator } from '../../../entities/NoahEsActionLocator'
@@ -8,6 +9,14 @@ import {
   NOAH_ES_CHART_PATIENT_EXISTS_SQL,
   NoahClinicalReviewService,
 } from '../noahClinicalReviewService'
+
+const { decodeBase64Utf8 } = vi.hoisted(() => ({ decodeBase64Utf8: vi.fn() }))
+
+vi.mock('../../../cdr/adapters/suno/sunoNoahXmlDecode', async (importOriginal) => {
+  const actual = await importOriginal<typeof XmlDecode>()
+  decodeBase64Utf8.mockImplementation(actual.decodeBase64Utf8)
+  return { ...actual, decodeBase64Utf8 }
+})
 
 const PATIENT = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa'
 const ACTION = 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb'
@@ -53,6 +62,7 @@ function patientDetailQuery(row: CdrPatient) {
 
 function journalCapture(): CdrSourceCapture {
   return {
+    id: '1',
     slug: 'capslug',
     ehrRecordId: ACTION,
     lastSeenAt: new Date('2024-01-02T00:00:00.000Z'),
@@ -68,6 +78,30 @@ function journalCapture(): CdrSourceCapture {
       },
     },
   } as unknown as CdrSourceCapture
+}
+
+/** The summary query. The size the database would measure is computed from the payload here. */
+function summaryQuery(captures: CdrSourceCapture[]) {
+  const qb = {
+    select: () => qb,
+    addSelect: () => qb,
+    where: () => qb,
+    andWhere: () => qb,
+    getRawAndEntities: async () => ({
+      entities: captures.map((row) => ({ ...row, rawPayload: null }) as CdrSourceCapture),
+      raw: captures.map((row) => {
+        const encoded = (
+          row.rawPayload as { data?: { legacyData?: { base64EncodedData?: string } } } | null
+        )?.data?.legacyData?.base64EncodedData
+        return {
+          encodedChars: encoded == null ? null : String(encoded.length),
+          actionDescription: null,
+          actionDate: null,
+        }
+      }),
+    }),
+  }
+  return qb
 }
 
 describe('NoahClinicalReviewService', () => {
@@ -147,6 +181,7 @@ describe('NoahClinicalReviewService', () => {
                 chartLookups.push(options)
                 return true
               },
+              createQueryBuilder: () => summaryQuery(locators.length > 0 ? [capture] : []),
               find: async () => (locators.length > 0 ? [capture] : []),
             }
           }
@@ -217,5 +252,81 @@ describe('NoahClinicalReviewService', () => {
       slug: 'patslug',
     })
     expect(result).toEqual({ ok: false, status: 404, message: 'Patient not found' })
+  })
+
+  it('stubs over-budget and over-cap actions from their stored size without loading or decoding them', async () => {
+    const row = patient()
+    const publicXml = (bytes: number) =>
+      `<Note>${'a '.repeat((bytes - '<Note></Note>'.length) / 2)}</Note>`
+    const capture = (id: string, action: string, bytes: number): CdrSourceCapture =>
+      ({
+        id,
+        slug: `slug${id}`,
+        ehrRecordId: action,
+        lastSeenAt: new Date('2024-01-02T00:00:00.000Z'),
+        omittedPathsJson: null,
+        parseRejectionsJson: null,
+        rawPayload: {
+          actionId: action,
+          dataTypeCode: 256,
+          description: 'Journal',
+          data: {
+            legacyData: {
+              base64EncodedData: Buffer.from(publicXml(bytes), 'utf8').toString('base64'),
+            },
+          },
+        },
+      }) as unknown as CdrSourceCapture
+    // One action over the 1 MiB display cap, then five of 900 KB against a 4 MiB request budget.
+    const sizes = [2 * 1024 * 1024, ...Array.from({ length: 5 }, () => 900_000)]
+    const captures = sizes.map((bytes, index) =>
+      capture(String(index + 1), `action-${index + 1}`, bytes),
+    )
+    const locators = captures.map(
+      (item) =>
+        ({ actionId: item.ehrRecordId, sessionId: null, dataType: 256 }) as NoahEsActionLocator,
+    )
+    const loadedIds: string[][] = []
+    const source = {
+      getRepository(entity: unknown) {
+        if (entity === CdrPatient) {
+          return { createQueryBuilder: () => patientDetailQuery(row) }
+        }
+        if (entity === CdrSourceCapture) {
+          return {
+            exist: async () => true,
+            createQueryBuilder: () => summaryQuery(captures),
+            find: async (options: { where: { id: { _value: string[] } } }) => {
+              const ids = options.where.id._value
+              loadedIds.push(ids)
+              return captures.filter((item) => ids.includes(item.id))
+            },
+          }
+        }
+        if (entity === NoahEsActionLocator) return { find: async () => locators }
+        throw new Error('unexpected repository')
+      },
+    } as unknown as DataSource
+    decodeBase64Utf8.mockClear()
+
+    const result = await new NoahClinicalReviewService(source).detail({ orgId: 3, slug: 'patslug' })
+
+    expect(result.ok).toBe(true)
+    if (!result.ok) return
+    expect(loadedIds).toEqual([['2', '3', '4', '5']])
+    expect(decodeBase64Utf8).toHaveBeenCalledTimes(4)
+    const actions = result.body.sessions.flatMap((session) => session.actions)
+    const bySlug = new Map(actions.map((action) => [action.captureSlug, action]))
+    expect(bySlug.get('slug1')).toMatchObject({
+      presentation: 'stub',
+      parseRejections: [{ reason: 'over_display_cap' }],
+    })
+    expect(bySlug.get('slug6')).toMatchObject({
+      presentation: 'stub',
+      parseRejections: [{ reason: 'over_review_budget' }],
+    })
+    for (const slug of ['slug2', 'slug3', 'slug4', 'slug5']) {
+      expect(bySlug.get(slug)?.presentation).toBe('public')
+    }
   })
 })

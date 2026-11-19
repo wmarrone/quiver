@@ -16,6 +16,15 @@ const LONG_BASE64 = /^[A-Za-z0-9+/=]+$/
 type StripState = { strippedPrivate: boolean }
 
 /**
+ * Fewest bytes a base64 string of this many characters can decode to. Padding
+ * takes at most two. A string below a cap by this measure is never refused
+ * early, and one above it is over the cap whatever its padding.
+ */
+export function minDecodedBytesFromBase64Chars(chars: number): number {
+  return Math.max(0, Math.floor((chars * 3) / 4) - 2)
+}
+
+/**
  * Cert display for one stored action. Decodes the public legacy XML only.
  * Private blobs and manufacturer envelopes stay out of the document.
  */
@@ -28,11 +37,23 @@ export function buildNoahEsActionDisplay(input: {
   parseRejections?: NoahParseRejection[]
   /** Shared across one review-detail request. Absent in unit calls, which parse one action. */
   reviewBudget?: { remainingBytes: number }
+  /**
+   * The caller did not load `rawPayload` because the action was already over a
+   * cap or the request budget by the size the database measured. `encodedChars`
+   * is the length of the encoded public XML, or null when the payload has none.
+   */
+  unloaded?: { encodedChars: number | null; description: string | null; actionDate: string | null }
 }): NoahClinicalReviewAction {
   const record = isRecord(input.rawPayload) ? input.rawPayload : null
   const dataType = readDataType(record) ?? input.dataType
-  const description = record != null ? stringField(record, 'description', 'Description') : null
-  const actionDateRaw = record != null ? stringField(record, 'actionDate', 'ActionDate') : null
+  const description =
+    record != null
+      ? stringField(record, 'description', 'Description')
+      : (input.unloaded?.description ?? null)
+  const actionDateRaw =
+    record != null
+      ? stringField(record, 'actionDate', 'ActionDate')
+      : (input.unloaded?.actionDate ?? null)
   const actionDate = actionDateRaw != null ? parseNoahEsTimestamp(actionDateRaw) : null
   const base = {
     captureSlug: input.captureSlug,
@@ -51,6 +72,27 @@ export function buildNoahEsActionDisplay(input: {
   )
   if (storedSkip) {
     return { ...base, presentation: 'stub', stubReason: 'unparsed' }
+  }
+  const encodedChars = encoded != null ? encoded.length : (input.unloaded?.encodedChars ?? null)
+  if (encodedChars != null) {
+    // Size checks on the encoded length come first, so an over-cap action is
+    // never base64-decoded and does not spend the request budget.
+    const floorBytes = minDecodedBytesFromBase64Chars(encodedChars)
+    if (floorBytes > NOAH_ES_DISPLAY_PARSE_CAP_BYTES) {
+      return stubWith(base, input.parseRejections, {
+        status: 'parse_rejected',
+        reason: 'over_display_cap',
+        byteSize: floorBytes,
+      })
+    }
+    const budget = input.reviewBudget
+    if (budget != null && floorBytes > budget.remainingBytes) {
+      return stubWith(base, input.parseRejections, {
+        status: 'parse_rejected',
+        reason: 'over_review_budget',
+        byteSize: floorBytes,
+      })
+    }
   }
   if (encoded == null) {
     return {
