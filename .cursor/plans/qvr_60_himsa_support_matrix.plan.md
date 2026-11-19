@@ -30,7 +30,7 @@ Assignee Thomas O'Brien. Reviewers Bob, Blackhat, and Flo. LeBron routes. Mark s
 
 ## Build
 
-Mark closed the Visible question on 2026-11-19. The rule and the grid are in `docs/research/QVR-60/evidence-2026-11-19.md`. The filled `.doc` and the PDF sit beside it. The tracked fixture was not modified. F1 and F2 are unticked. F3 is ticked. T1–T7 are Supported and Visible. Still open, and not guessed: template confirmation, the durable store and owner, a home for the v2 text, whether a `.docx` is also required, and who submits to HIMSA.
+Mark closed the Visible question on 2026-11-19. The rule and the grid are in `docs/research/QVR-60/evidence-2026-11-19.md`. The filled `.doc` and the markdown review copy sit beside it. The PDF review copy was dropped because ingest-guard blocks PDFs. The tracked fixture was not modified. F1 and F2 are unticked. F3 is ticked. T1–T7 are Supported and Visible. Still open, and not guessed: template confirmation, the durable store and owner, a home for the v2 text, whether a `.docx` is also required, and who submits to HIMSA.
 
 Code review R1, at the fill head, asked for one change to the ticks. Transducer Type is All Below on T1–T7. The four curve labels stay in Other Info. Flo's other wording changes are in that same cell: masked thresholds, where ToneNotes appear, the status-marker lane, and format 500 Weber shown before the format 502 limit.
 
@@ -178,10 +178,10 @@ LeBron, 2026-10-14, on QVR-59: HIMSA does not publish names for data types 127 a
 8. Apply Mark's Visible rule to every row in a single pass. The question is closed.
 9. Apply the QVR-59 comment. Do not name data types 127 or 128. Do not add a footnote. Link the comment. Leave every existing tick as it is.
 10. The completion date is the date the file is actually filled.
-11. Open and fill the template with macros off, and confirm the saved copy has no macro project and no added embedded objects. Deliver the filled `.doc` and a PDF review copy. Add a `.docx` only if Mark overrides Flo's default (question 2). Before storing or sending, accept all changes, remove comments, and clear document properties on the `.doc` and the PDF: author, last saved by, company, edit time, revision count, template path, and local path, plus the PDF author and creator fields. The PDF is the ticked template, not a screenshot of a patient chart.
+11. Open and fill the template with macros off, and confirm the saved copy has no macro project and no added embedded objects. Deliver the filled `.doc` and a markdown review copy at `docs/research/QVR-60/audiogram-data-standard-support-matrix-2026-11-19.md`. The PDF review copy was dropped because ingest-guard blocks PDFs. Add a `.docx` only if Mark overrides Flo's default (question 2). Before storing or sending, accept all changes, remove comments, and clear document properties on the `.doc`: author, last saved by, company, edit time, revision count, template path, and local path. The review copy is the ticked template, not a screenshot of a patient chart.
 12. Store the files and the evidence table at the location Mark names (question 3), under a stable name that includes the fill date. Write that path on QVR-60. No patient data, secrets, or account details in the file, the table, or the card.
 13. Mark names a durable home for the v2 text Flo and LeBron hold. Save it there and replace the gone path on the card. Do not rebuild the draft.
-14. Bob checks the citations against code. Blackhat checks that the `.doc`, the PDF, the evidence table, and the card contain no patient data, secrets, account details, or chart screenshots, and that the AC11 metadata clear and the macro check were done. Flo signs the clinical meaning of each row. LeBron routes.
+14. Bob checks the citations against code. Blackhat checks that the `.doc`, the markdown review copy, the evidence table, and the card contain no patient data, secrets, account details, or chart screenshots, and that the AC11 metadata clear and the macro check were done. The PDF review copy was dropped because ingest-guard blocks PDFs. Flo signs the clinical meaning of each row. LeBron routes.
 15. The owner of QVR-65 updates that card to point at the finished file. This work does not edit QVR-65.
 
 ## Verification
@@ -191,15 +191,15 @@ Run against the working copy during the fill. A miss would have failed the fill.
 - The tracked fixture bytes are unchanged. The filled file is a separate copy.
 - The ticked grid read back from the `.doc` matches the evidence table, including Supported, Visible, the five column choices, and the unticked F1 and F2 rows.
 - Every cited `path:line` resolves at `268aaf6d`.
-- A content scan of the `.doc`, the PDF, and the evidence table found no patient data, secrets, account details, or patient or account identifiers. Author, last saved by, company, template name, edit time, and revision count are clear. The PDF author and creator are empty. No macro stream. Embedded object count stayed 0.
+- A content scan of the `.doc`, the markdown review copy, and the evidence table found no patient data, secrets, account details, or patient or account identifiers. Author, last saved by, company, template name, edit time, and revision count are clear. No macro stream. Embedded object count stayed 0. The PDF review copy was dropped because ingest-guard blocks PDFs.
 
 ## Open questions
 
 | Question | Who answers | What the fill does until then |
 | --- | --- | --- |
 | Visible rule (question 1) | Closed by Mark, 2026-11-19 | Chart or speech table under the all-on key. Applied in the fill. |
-| Also emit a `.docx`? (question 2) | Mark | `.doc` as supplied, plus a PDF. |
-| Where the filled file, the PDF, and the evidence table live, and who owns them (question 3) | Mark | AC12 waits on the path. |
+| Also emit a `.docx`? (question 2) | Mark | `.doc` as supplied, plus the markdown review copy. The PDF was dropped because ingest-guard blocks PDFs. |
+| Where the filled file, the markdown review copy, and the evidence table live, and who owns them (question 3) | Mark | AC12 waits on the path. The PDF was dropped because ingest-guard blocks PDFs. |
 | Where the v2 draft text lives (AC13) | Mark | Flo and LeBron hold the text. Citations use the card comment until the file is stored. |
 | Is the tracked `.doc` the blank official template? Both copies look blank. | Mark | AC1 copies the file he confirms. |
 | Who certifies, dates, and submits to HIMSA? | Mark | Out of scope until he names a submitter. |
@@ -221,6 +221,6 @@ Code changes. New cards for any gap, including QVR-189 (format 502 Weber and add
 
 Bob: citations are `path:line` on `268aaf6d`. The fill re-checks them and stamps the SHA it actually used. The verification section is the end check. Flo's two rulings close findings 1 and 2.
 
-Blackhat: the filled `.doc`, the PDF, the evidence table, and the card contain no patient data, secrets, account details, or chart screenshots. The AC11 clear covers comments and document properties on both files.
+Blackhat: the filled `.doc`, the markdown review copy, the evidence table, and the card contain no patient data, secrets, account details, or chart screenshots. The AC11 clear covers comments and document properties on the `.doc`. The PDF review copy was dropped because ingest-guard blocks PDFs.
 
 Flo: F1 and F2 stay unticked. F3 is ticked. T3, T6, and T7 are parsed. D5 stays a limitation because SPL is labelled and not converted. Signal type, presentation type, and transducer type are All Below. Speech-row dB weighting is Unknown. Mark later closed the Visible rule, and the fill uses that ruling. Code review R1 put All Below back on Transducer after the evidence showed the model column is not read.
