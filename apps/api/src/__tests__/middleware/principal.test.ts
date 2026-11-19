@@ -1,5 +1,5 @@
 import type { Request, Response } from 'express'
-import { describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { createPrincipalMiddleware } from '../../middleware/principal'
 import { User } from '../../entities/User'
 import { Org } from '../../entities/Org'
@@ -8,21 +8,40 @@ import { PROBLEM_TYPES } from '../../middleware/problemJson'
 import { ORG_TYPE_BY_KEY, roleKeysForUser } from '@quiver/types'
 import type * as UserOrgMembershipServiceModule from '../../services/users/UserOrgMembershipService'
 
+const resolveState = vi.hoisted(() => ({ forbidLooseRebuild: false, looseRebuilds: 0 }))
+
 vi.mock('../../services/users/UserOrgMembershipService', async (importOriginal) => {
   const actual = await importOriginal<typeof UserOrgMembershipServiceModule>()
   return {
     ...actual,
-    resolveHomeOrgForUser: async (_ds: unknown, user: User) => {
+    resolveHomeOrgForUser: async (
+      _ds: unknown,
+      user: User,
+      activeOrgId?: number,
+      options?: { strict?: boolean },
+    ) => {
+      if (options?.strict !== true && activeOrgId == null) {
+        resolveState.looseRebuilds += 1
+        if (resolveState.forbidLooseRebuild) {
+          throw new Error('revoked-hat audit must not rebuild a principal')
+        }
+      }
       const o = user.org
       if (o == null || o.deactivatedAt != null) {
-        return null
+        return { kind: 'no_principal' as const }
+      }
+      if (options?.strict === true && activeOrgId != null && activeOrgId !== user.orgId) {
+        return { kind: 'miss' as const }
       }
       return {
-        orgId: o.id,
-        orgSlug: o.slug,
-        orgType: o.type,
-        isAdmin: user.isAdmin,
-        isProvider: user.isProvider,
+        kind: 'ok' as const,
+        home: {
+          orgId: o.id,
+          orgSlug: o.slug,
+          orgType: o.type,
+          isAdmin: user.isAdmin,
+          isProvider: user.isProvider,
+        },
       }
     },
   }
@@ -49,6 +68,11 @@ function mockDataSource(over: { user: User | null }): DataSource {
 }
 
 describe('createPrincipalMiddleware', () => {
+  beforeEach(() => {
+    resolveState.forbidLooseRebuild = false
+    resolveState.looseRebuilds = 0
+  })
+
   it('401 without session (not authenticated)', async () => {
     const m = createPrincipalMiddleware(mockDataSource({ user: null }))
     const req = { isAuthenticated: () => false } as Parameters<typeof m>[0]
@@ -155,6 +179,7 @@ describe('createPrincipalMiddleware', () => {
   })
 
   it('clears invalid activeOrgId when not impersonating', async () => {
+    resolveState.forbidLooseRebuild = true
     const o = new Org()
     o.id = 7
     o.slug = 'oslug'
@@ -173,14 +198,50 @@ describe('createPrincipalMiddleware', () => {
       activeOrgId: 999,
       save: (cb) => cb(),
     }
+    const audits: Array<{ action: string; details: Record<string, unknown> }> = []
     const req: Record<string, unknown> = {
       isAuthenticated: () => true,
       user: { id: 3 },
       session,
+      audit: {
+        log: async (event: { action: string; details: Record<string, unknown> }) => {
+          audits.push(event)
+        },
+      },
     }
-    const r = { status: () => r, type: () => r, json: () => r } as unknown as Response
-    await m(req as unknown as Request, r, () => {})
+    const out: { status?: number; body?: unknown } = {}
+    const r = {
+      status: (n: number) => {
+        out.status = n
+        return r
+      },
+      type: () => r,
+      json: (b: unknown) => {
+        out.body = b
+        return r
+      },
+    } as unknown as Response
+    let nexted = false
+    await m(req as unknown as Request, r, () => {
+      nexted = true
+    })
     expect(session.activeOrgId).toBeUndefined()
+    expect(nexted).toBe(false)
+    expect(out.status).toBe(403)
+    expect((out.body as { type: string }).type).toBe(PROBLEM_TYPES.activeOrgUnavailable)
+    expect((out.body as { detail?: string }).detail).toBeUndefined()
+    expect((req as { principal?: unknown }).principal).toBeUndefined()
+    expect(resolveState.looseRebuilds).toBe(0)
+    expect(audits).toEqual([
+      {
+        action: 'ACTIVE_ORG_CHANGED',
+        resourceType: 'organization',
+        resourceId: 999,
+        actorUserId: 3,
+        actorOrgId: 7,
+        details: { fromOrgId: 999, reason: 'membership_revoked' },
+      },
+    ])
   })
 
   it('preserves activeOrgId while impersonating', async () => {

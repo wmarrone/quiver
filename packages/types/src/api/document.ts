@@ -35,9 +35,15 @@ export type CreateDocumentRequest = {
   orgId?: never
 }
 
+export type DocumentUploadCredential = {
+  url: string
+  fields: Record<string, string>
+  expiresInSeconds: number
+}
+
 export type CreateDocumentResponse = {
   document: DocumentResponse
-  uploadUrl: string
+  upload: DocumentUploadCredential
 }
 
 export type PatchDocumentRequest = {

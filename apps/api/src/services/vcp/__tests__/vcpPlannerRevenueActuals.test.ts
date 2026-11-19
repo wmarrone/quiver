@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
+import { emptyAdjustmentBuckets } from '@quiver/types'
 import {
   queryRevenueMonthlySeries,
   queryVcpPlannerRevenueActuals,
@@ -79,12 +80,14 @@ describe('queryRevenueMonthlySeries', () => {
       periodEnd: '2026-03-31',
       revenueCents: 40000,
       revenue: 400,
+      adjustmentBuckets: emptyAdjustmentBuckets(),
     })
     expect(series[2]).toEqual({
       periodStart: '2026-05-01',
       periodEnd: '2026-05-31',
       revenueCents: 43450,
       revenue: 435,
+      adjustmentBuckets: emptyAdjustmentBuckets(),
     })
     expect(invoiceQb.getRawMany).toHaveBeenCalledTimes(2)
   })

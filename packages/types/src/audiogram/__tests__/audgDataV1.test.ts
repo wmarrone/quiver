@@ -4,6 +4,7 @@ import {
   canonicalizeTonePointStatus,
   hearingLevelDb,
   isAcScoringEar,
+  isAidedHearingInstrumentCondition,
   isNoResponseStatus,
   isToneThreshold,
   toneThresholdPoints,
@@ -260,5 +261,15 @@ describe('hearingLevelDb', () => {
     expect(hearingLevelDb({ levelDb: 40, levelUnit: 'unknown' })).toBeNull()
     expect(hearingLevelDb({ levelDb: Number.NaN, levelUnit: 'hl' })).toBeNull()
     expect(hearingLevelDb({ levelDb: 40, levelUnit: 'nope' as never })).toBeNull()
+  })
+})
+
+describe('isAidedHearingInstrumentCondition', () => {
+  it('detects aided hearing-instrument conditions and treats unaided or blank as not aided', () => {
+    expect(isAidedHearingInstrumentCondition(undefined)).toBe(false)
+    expect(isAidedHearingInstrumentCondition('   ')).toBe(false)
+    expect(isAidedHearingInstrumentCondition('Unaided')).toBe(false)
+    expect(isAidedHearingInstrumentCondition('Aided')).toBe(true)
+    expect(isAidedHearingInstrumentCondition('aided_1')).toBe(true)
   })
 })

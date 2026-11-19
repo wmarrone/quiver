@@ -38,6 +38,7 @@ import { createFinancialDashboardApi, type FinancialDashboardApi } from './finan
 import { createArchimedesApi, type ArchimedesApi } from './archimedes.js'
 import { createWorkflowsApi, type WorkflowsApi } from './workflows.js'
 import { createQuestionnairesApi, type QuestionnairesApi } from './questionnaires.js'
+import { createConsentDocumentsApi, type ConsentDocumentsApi } from './consentDocuments.js'
 import { createDefinitionsApi, type DefinitionsApi } from './definitions.js'
 import { createOperatorDocsApi, type OperatorDocsApi } from './operatorDocs.js'
 import { createOperationalImportApi, type OperationalImportApi } from './operationalImport.js'
@@ -196,6 +197,7 @@ export class ApiClient implements ApiRequester {
   readonly rpt: RptApi
   readonly workflows: WorkflowsApi
   readonly questionnaires: QuestionnairesApi
+  readonly consentDocuments: ConsentDocumentsApi
   readonly definitions: DefinitionsApi
   readonly operatorDocs: OperatorDocsApi
   readonly operatorBackgroundWork: OperatorBackgroundWorkApi
@@ -241,6 +243,7 @@ export class ApiClient implements ApiRequester {
     this.rpt = createRptApi(this)
     this.workflows = createWorkflowsApi(this)
     this.questionnaires = createQuestionnairesApi(this)
+    this.consentDocuments = createConsentDocumentsApi(this)
     this.definitions = createDefinitionsApi(this)
     this.operatorDocs = createOperatorDocsApi(this)
     this.operatorBackgroundWork = createOperatorBackgroundWorkApi(this)
@@ -315,6 +318,9 @@ export class ApiClient implements ApiRequester {
       }
       if (!bodyText.length) {
         return undefined as T
+      }
+      if (ct != null && ct.includes('text/plain')) {
+        return bodyText as T
       }
       try {
         return JSON.parse(bodyText) as T

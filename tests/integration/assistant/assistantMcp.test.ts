@@ -2,8 +2,13 @@ import { randomBytes } from 'node:crypto'
 import request from 'supertest'
 import type { Express } from 'express'
 import { SignJWT, type KeyLike } from 'jose'
-import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
-import { generateSlug, PLATFORM_ORG_TYPE_CODE, RELATIONSHIP_CONTEXT_BY_KEY } from '@quiver/types'
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import {
+  generateSlug,
+  NONCLINICAL_SCOPE_BY_KEY,
+  PLATFORM_ORG_TYPE_CODE,
+  RELATIONSHIP_CONTEXT_BY_KEY,
+} from '@quiver/types'
 import { AppDataSource } from '../../../apps/api/src/db/data-source'
 import { AuditLog } from '../../../apps/api/src/entities/AuditLog'
 import { RateLimitHit } from '../../../apps/api/src/entities/RateLimitHit'
@@ -12,6 +17,7 @@ import { AssistantOauthTransaction } from '../../../apps/api/src/entities/Assist
 import { ExpressSession } from '../../../apps/api/src/entities/ExpressSession'
 import { Org } from '../../../apps/api/src/entities/Org'
 import { User } from '../../../apps/api/src/entities/User'
+import { UserOrgMembership } from '../../../apps/api/src/entities/UserOrgMembership'
 import { PlatformSetting } from '../../../apps/api/src/entities/PlatformSetting'
 import { buildCognitoIssuerIdToken } from '../../../apps/api/src/services/cognito/tokenVerifier'
 import { pkceS256Challenge } from '../../../apps/api/src/services/assistant/assistantCrypto'
@@ -29,10 +35,41 @@ import {
   createIntegrationApp,
   INTEGRATION_ASSISTANT_CLIENT_ID,
 } from '../helpers/createIntegrationApp'
+import {
+  ASSISTANT_SETTINGS_HOOK_TIMEOUT_MS,
+  holdAssistantSettings,
+  type AssistantSettingsHold,
+} from '../helpers/assistantSettings'
 import { applyIntegrationAuthEnv } from '../helpers/integrationEnv'
 import { loginWithMockJwtCallback } from '../helpers/sessionLogin'
 import { seedAuthDomain, seedOrg, seedRelationship, seedUser } from '../seed'
 import { describeDb } from '../setup'
+
+/** MCP results omit internal numeric id and orgId. Other cookie fields stay. */
+function withoutInternalIds(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(withoutInternalIds)
+  if (value == null || typeof value !== 'object') return value
+  const out: Record<string, unknown> = {}
+  for (const [key, child] of Object.entries(value as Record<string, unknown>)) {
+    if (key === 'id' || key === 'orgId') continue
+    out[key] = withoutInternalIds(child)
+  }
+  return out
+}
+
+function asMcpPart(status: number, payload: unknown): unknown {
+  if (status === 200) return withoutInternalIds(payload)
+  const body =
+    payload != null && typeof payload === 'object' ? (payload as Record<string, unknown>) : null
+  return {
+    status,
+    problem: {
+      ...(typeof body?.type === 'string' ? { type: body.type } : {}),
+      ...(typeof body?.title === 'string' ? { title: body.title } : {}),
+      status: typeof body?.status === 'number' ? body.status : status,
+    },
+  }
+}
 
 const { exchangeAuthorizationCode, refreshWithRefreshToken, revokeRefreshToken } = vi.hoisted(
   () => ({
@@ -139,6 +176,16 @@ async function signId(key: KeyLike, sub: string, email: string, nonce: string): 
 }
 
 describeDb('integration: assistant MCP over createApp', () => {
+  let settings: AssistantSettingsHold | undefined
+
+  beforeAll(async () => {
+    settings = await holdAssistantSettings()
+  }, ASSISTANT_SETTINGS_HOOK_TIMEOUT_MS)
+
+  afterAll(async () => {
+    await settings?.release()
+  })
+
   afterEach(async () => {
     delete process.env.ASSISTANT_OAUTH_REDIRECT_URIS
     delete process.env.PLATFORM_ASSISTANT_MCP
@@ -359,8 +406,7 @@ describeDb('integration: assistant MCP over createApp', () => {
       locations: unknown
       operatingUnits: unknown
     }
-    const asTool = (status: number, payload: unknown) =>
-      status === 200 ? payload : { status, problem: payload }
+    const asTool = asMcpPart
     expect(body.practice).toEqual(asTool(cookieProfile.status, cookieProfile.body))
     expect(body.locations).toEqual(asTool(cookieLocations.status, cookieLocations.body))
     expect(body.operatingUnits).toEqual(asTool(cookieUnits.status, cookieUnits.body))
@@ -1430,9 +1476,12 @@ describeDb('integration: assistant MCP over createApp', () => {
     let platform!: { id: number; slug: string }
     let agent!: ReturnType<typeof request.agent>
     let impersonatedId = 0
+    let email = ''
+    let sub = ''
+    let username = ''
+    let originJti = ''
     const deniedBody = { type: '/problems/cross-org-denied', status: 403 }
-    const asTool = (status: number, payload: unknown) =>
-      status === 200 ? payload : { status, problem: payload }
+    const asTool = asMcpPart
     const call = (body: unknown) =>
       request(app).post('/mcp').set('Authorization', `Bearer ${access}`).send(body)
     const toolCall = (id: number, name: string, args: unknown) => ({
@@ -1441,11 +1490,10 @@ describeDb('integration: assistant MCP over createApp', () => {
       method: 'tools/call',
       params: { name, arguments: args },
     })
-    const project = (body: { practices: { orgId: number; orgSlug: string; name: string }[] }) => ({
+    const project = (body: { practices: { orgSlug: string; name: string }[] }) => ({
       practices: body.practices.map((row) => ({
         slug: row.orgSlug,
         name: row.name,
-        id: row.orgId,
       })),
     })
 
@@ -1459,7 +1507,7 @@ describeDb('integration: assistant MCP over createApp', () => {
       app = started.app
       signingKey = started.idTokenSigningKey
       const domain = `${generateSlug()}.switch.test`
-      const email = `ada@${domain}`
+      email = `ada@${domain}`
       home = await seedOrg(AppDataSource, { name: 'Home practice', type: 2 })
       member = await seedOrg(AppDataSource, { name: 'Member practice', type: 2 })
       network = await seedOrg(AppDataSource, { name: 'Reached network', type: 1 })
@@ -1481,14 +1529,17 @@ describeDb('integration: assistant MCP over createApp', () => {
         targetOrgId: stakeholder.id,
         context: RELATIONSHIP_CONTEXT_BY_KEY.get('stakeholder')!.code,
       })
-      const sub = `sub-${generateSlug()}`
+      const subId = `sub-${generateSlug()}`
       const user = await seedUser(AppDataSource, {
         orgId: home.id,
         email,
         isAdmin: true,
-        cognitoSub: sub,
+        cognitoSub: subId,
       })
       userId = user.id
+      sub = subId
+      username = `user-${sub}`
+      originJti = `origin-${generateSlug()}`
       const impersonated = await seedUser(AppDataSource, {
         orgId: member.id,
         email: `imp@${generateSlug()}.test`,
@@ -1501,22 +1552,24 @@ describeDb('integration: assistant MCP over createApp', () => {
         providerType: 'cognito_native',
         syncStatus: 'active',
       })
-      const originJti = `origin-${generateSlug()}`
-      const username = `user-${sub}`
       refreshWithRefreshToken.mockImplementation(async () => ({
         idToken: 'id',
-        accessToken: await signAccess(started.idTokenSigningKey, sub, originJti, username),
+        accessToken: await signAccess(signingKey, sub, originJti, username),
         refreshToken: 'cog-rotated',
       }))
       agent = request.agent(app)
       await loginWithMockJwtCallback(agent, {
         app,
         email,
-        idTokenSigningKey: started.idTokenSigningKey,
+        idTokenSigningKey: signingKey,
         exchangeAuthorizationCode,
         cognitoSub: sub,
         cognitoUsername: username,
       })
+      await issueAssistantGrant()
+    }, 120_000)
+
+    async function issueAssistantGrant() {
       const verifier = `verifier-${generateSlug()}-0123456789`
       const authorize = await request(app)
         .get('/auth/assistant/authorize')
@@ -1530,13 +1583,8 @@ describeDb('integration: assistant MCP over createApp', () => {
         })
       const authorizeUrl = new URL(authorize.headers.location as string)
       exchangeAuthorizationCode.mockResolvedValueOnce({
-        idToken: await signId(
-          started.idTokenSigningKey,
-          sub,
-          email,
-          authorizeUrl.searchParams.get('nonce')!,
-        ),
-        accessToken: await signAccess(started.idTokenSigningKey, sub, originJti, username),
+        idToken: await signId(signingKey, sub, email, authorizeUrl.searchParams.get('nonce')!),
+        accessToken: await signAccess(signingKey, sub, originJti, username),
         refreshToken: 'cog-switch',
       })
       const callback = await request(app)
@@ -1558,10 +1606,10 @@ describeDb('integration: assistant MCP over createApp', () => {
         redirect_uri: REDIRECT,
         code_verifier: verifier,
       })
-      expect(token.status).toBe(200)
+      expect(token.status, JSON.stringify(token.body)).toBe(200)
       access = token.body.access_token as string
       refresh = token.body.refresh_token as string
-    }, 120_000)
+    }
 
     beforeEach(async () => {
       process.env.ASSISTANT_OAUTH_REDIRECT_URIS = ALLOW
@@ -1577,13 +1625,21 @@ describeDb('integration: assistant MCP over createApp', () => {
         inputSchema: { properties?: { practiceSlug?: unknown } }
       }[]
       expect(tools.map((tool) => tool.name)).toEqual([
+        'list_my_orgs',
         'get_practice',
         'list_practices',
         'list_definitions',
         'get_definition',
+        'list_iwms_records',
+        'get_iwms_record',
+        'get_document_download_url',
+        'preview_iwms_deactivation',
+        'get_kpi_scope_tree',
+        'get_kpi_history',
       ])
-      expect(tools[0]?.inputSchema.properties?.practiceSlug).toEqual(expect.any(Object))
-      expect(tools[0]?.description).toContain('networks and stakeholders')
+      const practice = tools.find((tool) => tool.name === 'get_practice')
+      expect(practice?.inputSchema.properties?.practiceSlug).toEqual(expect.any(Object))
+      expect(practice?.description).toContain('networks and stakeholders')
     })
 
     it('lists definitions and writes one assistant.mcp row', async () => {
@@ -1595,6 +1651,7 @@ describeDb('integration: assistant MCP over createApp', () => {
         toolCall(31, 'list_definitions', { kind: 'kpi', surface: 'vcp', query: 'close' }),
       )
       expect(listed.status).toBe(200)
+      expect(listed.body.result.content).toEqual([])
       expect(listed.body.result.isError).toBe(false)
       const definitions = listed.body.result.structuredContent.definitions as { id: string }[]
       expect(definitions.some((item) => item.id === 'vcp.close-rate')).toBe(true)
@@ -1614,6 +1671,7 @@ describeDb('integration: assistant MCP over createApp', () => {
       const homeTool = await call(toolCall(2, 'get_practice', {}))
       expect(homeTool.status).toBe(200)
       expect(homeTool.body.result.isError).toBe(false)
+      expect(homeTool.body.result.content).toEqual([])
       expect(homeTool.body.result.structuredContent.practice).toEqual(
         asTool(cookieHome.status, cookieHome.body),
       )
@@ -1625,7 +1683,9 @@ describeDb('integration: assistant MCP over createApp', () => {
       expect(cookieMember.status).toBe(200)
       const memberTool = await call(toolCall(3, 'get_practice', { practiceSlug: member.slug }))
       expect(memberTool.body.result.isError).toBe(false)
-      expect(memberTool.body.result.structuredContent.practice).toEqual(cookieMember.body)
+      expect(memberTool.body.result.structuredContent.practice).toEqual(
+        withoutInternalIds(cookieMember.body),
+      )
       expect(memberTool.body.result.structuredContent.practice).not.toEqual(cookieHome.body)
     })
 
@@ -1634,7 +1694,9 @@ describeDb('integration: assistant MCP over createApp', () => {
       const upper = await call(
         toolCall(4, 'get_practice', { practiceSlug: member.slug.toUpperCase() }),
       )
-      expect(upper.body.result.structuredContent.practice).toEqual(cookieMember.body)
+      expect(upper.body.result.structuredContent.practice).toEqual(
+        withoutInternalIds(cookieMember.body),
+      )
       const audits = AppDataSource.getRepository(AuditLog)
       const upperAudit = await audits.findOne({
         where: { action: 'assistant.mcp', actorUserId: userId },
@@ -1662,7 +1724,9 @@ describeDb('integration: assistant MCP over createApp', () => {
       const cookieStake = await agent.get('/api/org-profile').set('X-Org-Context', stakeholder.slug)
       expect(cookieStake.status).toBe(200)
       const stakeTool = await call(toolCall(6, 'get_practice', { practiceSlug: stakeholder.slug }))
-      expect(stakeTool.body.result.structuredContent.practice).toEqual(cookieStake.body)
+      expect(stakeTool.body.result.structuredContent.practice).toEqual(
+        withoutInternalIds(cookieStake.body),
+      )
     })
 
     it('returns the same denial body for an unknown, unreachable, or platform slug', async () => {
@@ -1672,6 +1736,7 @@ describeDb('integration: assistant MCP over createApp', () => {
       for (const denied of [unknown, blocked, platformSlug]) {
         expect(denied.status).toBe(200)
         expect(denied.body.result.isError).toBe(true)
+        expect(denied.body.result.content).toEqual([])
         expect(denied.body.result.structuredContent).toEqual(deniedBody)
         expect(Object.keys(denied.body.result.structuredContent as object).sort()).toEqual([
           'status',
@@ -1732,9 +1797,11 @@ describeDb('integration: assistant MCP over createApp', () => {
       ])
       expect(mixed.status).toBe(200)
       expect(mixed.body[0].result.isError).toBe(false)
-      expect(mixed.body[0].result.structuredContent.practice).toEqual(cookieMember.body)
+      expect(mixed.body[0].result.structuredContent.practice).toEqual(
+        withoutInternalIds(cookieMember.body),
+      )
       expect(mixed.body[1].result).toEqual({
-        content: [{ type: 'text', text: JSON.stringify(deniedBody) }],
+        content: [],
         structuredContent: deniedBody,
         isError: true,
       })
@@ -1765,14 +1832,15 @@ describeDb('integration: assistant MCP over createApp', () => {
       )
     })
 
-    it('projects list_practices to slug, name, and id', async () => {
+    it('projects list_practices to slug and name', async () => {
       const cookieList = await agent.get('/api/ops-scope/practices')
       expect(cookieList.status).toBe(200)
       const listTool = await call(toolCall(13, 'list_practices', {}))
       expect(listTool.body.result.isError).toBe(false)
+      expect(listTool.body.result.content).toEqual([])
       expect(listTool.body.result.structuredContent).toEqual(project(cookieList.body))
       expect(Object.keys(listTool.body.result.structuredContent.practices[0] ?? {}).sort()).toEqual(
-        ['id', 'name', 'slug'],
+        ['name', 'slug'],
       )
     })
 
@@ -1828,6 +1896,57 @@ describeDb('integration: assistant MCP over createApp', () => {
       expect(impersonatedAudit?.effectiveOrgId).toBe(home.id)
     })
 
+    it('lists memberships and acts as a chosen org, and denies a slug that is not a membership', async () => {
+      const other = await seedOrg(AppDataSource, { name: 'Second practice', type: 2 })
+      await AppDataSource.getRepository(UserOrgMembership).save({
+        userId,
+        orgId: other.id,
+        isAdmin: true,
+        isProvider: false,
+        nonclinicalScope: NONCLINICAL_SCOPE_BY_KEY.get('practice')!.code,
+        deactivatedAt: null,
+      })
+      const listed = await call(toolCall(40, 'list_my_orgs', {}))
+      expect(listed.body.result.isError).toBe(false)
+      const orgs = listed.body.result.structuredContent.orgs as {
+        slug: string
+        name: string
+        roleLabel: string
+        isDefault: boolean
+      }[]
+      expect(orgs.map((org) => org.slug).sort()).toEqual([home.slug, other.slug].sort())
+      expect(orgs.filter((org) => org.isDefault)).toEqual([
+        expect.objectContaining({ slug: home.slug, isDefault: true }),
+      ])
+      expect(JSON.stringify(orgs)).not.toContain('orgId')
+      const acted = await call(toolCall(41, 'list_practices', { orgSlug: other.slug }))
+      expect(acted.body.result.isError).toBe(false)
+      const actedAudit = await AppDataSource.getRepository(AuditLog).findOne({
+        where: { action: 'assistant.mcp', actorUserId: userId },
+        order: { id: 'DESC' },
+      })
+      expect(actedAudit?.actorOrgId).toBe(other.id)
+      expect(actedAudit?.effectiveOrgId).toBe(other.id)
+      expect(actedAudit?.details).toMatchObject({
+        actingOrgSource: 'chosen',
+        mcpTool: 'list_practices',
+      })
+      const denied = await call(toolCall(42, 'list_practices', { orgSlug: unreachable.slug }))
+      expect(denied.body.result.isError).toBe(true)
+      expect(denied.body.result.structuredContent).toEqual(deniedBody)
+      const deniedAudit = await AppDataSource.getRepository(AuditLog).findOne({
+        where: { action: 'assistant.mcp', actorUserId: userId },
+        order: { id: 'DESC' },
+      })
+      expect(deniedAudit?.actorOrgId).toBe(home.id)
+      expect(deniedAudit?.details).toMatchObject({
+        actingOrgSource: 'default',
+        result: 'denied',
+        mcpTool: 'list_practices',
+      })
+      expect(JSON.stringify(deniedAudit?.details)).not.toContain(unreachable.slug)
+    })
+
     it('rejects an empty or repeated X-Org-Context and does not charge a per-user slot', async () => {
       const userKey = `asst:user:mcp:${userId}`
       const headerIp = '203.0.113.77'
@@ -1843,7 +1962,7 @@ describeDb('integration: assistant MCP over createApp', () => {
       expect(header.status).toBe(400)
       expect(header.body.error).toEqual({
         code: -32600,
-        message: 'X-Org-Context not supported on /mcp; use practiceSlug',
+        message: 'X-Org-Context not supported on /mcp; use orgSlug or practiceSlug',
       })
       expect(await limitHits(ipKey)).toBe(1)
       expect(await limitHits(userKey)).toBe(userBeforeHeader)
@@ -1878,7 +1997,7 @@ describeDb('integration: assistant MCP over createApp', () => {
       const badList = await call(toolCall(20, 'list_practices', { practiceSlug: member.slug }))
       expect(badList.body.result.isError).toBe(true)
       expect(badList.body.result.structuredContent.error).toBe(
-        'list_practices does not accept arguments',
+        'list_practices only accepts orgSlug',
       )
       expect(await limitHits(userKey)).toBe(1)
       expect(await audits.count({ where: { action: 'assistant.mcp', actorUserId: userId } })).toBe(
@@ -1911,27 +2030,35 @@ describeDb('integration: assistant MCP over createApp', () => {
       const userKey = `asst:user:mcp:${userId}`
       const ceiling = assistantLimit(ASSISTANT_MCP_USER_PER_MINUTE)
       await setLimitHits(userKey, ceiling - 1)
-      const partial = await call([
-        toolCall(25, 'get_practice', {}),
-        toolCall(26, 'get_practice', { practiceSlug: member.slug }),
-        toolCall(27, 'list_practices', {}),
-      ])
-      expect(partial.status).toBe(200)
-      expect(partial.body[0].result.isError).toBe(false)
-      expect(partial.body[1].error.code).toBe(-32000)
-      expect(partial.body[2].error.code).toBe(-32000)
+      try {
+        const partial = await call([
+          toolCall(25, 'get_practice', {}),
+          toolCall(26, 'get_practice', { practiceSlug: member.slug }),
+          toolCall(27, 'list_practices', {}),
+        ])
+        expect(partial.status).toBe(200)
+        expect(partial.body[0].result.isError).toBe(false)
+        expect(partial.body[1].error.code).toBe(-32000)
+        expect(partial.body[2].error.code).toBe(-32000)
+      } finally {
+        await setLimitHits(userKey, 0)
+      }
     })
 
     it('returns 429 when the floor slot is missing and -32000 for a known call', async () => {
       const userKey = `asst:user:mcp:${userId}`
       const ceiling = assistantLimit(ASSISTANT_MCP_USER_PER_MINUTE)
       await setLimitHits(userKey, ceiling)
-      const floor = await call({ jsonrpc: '2.0', id: 28, method: 'initialize' })
-      expect(floor.status).toBe(429)
-      expect(floor.body.type).toBe('/problems/rate-limited')
-      const throttled = await call(toolCall(29, 'get_practice', {}))
-      expect(throttled.status).toBe(200)
-      expect(throttled.body.error.code).toBe(-32000)
+      try {
+        const floor = await call({ jsonrpc: '2.0', id: 28, method: 'initialize' })
+        expect(floor.status).toBe(429)
+        expect(floor.body.type).toBe('/problems/rate-limited')
+        const throttled = await call(toolCall(29, 'get_practice', {}))
+        expect(throttled.status).toBe(200)
+        expect(throttled.body.error.code).toBe(-32000)
+      } finally {
+        await setLimitHits(userKey, 0)
+      }
     })
 
     it('returns 401 on list_practices and get_practice after the grant is revoked', async () => {
@@ -1944,6 +2071,7 @@ describeDb('integration: assistant MCP over createApp', () => {
       expect((await call(toolCall(31, 'get_practice', { practiceSlug: member.slug }))).status).toBe(
         401,
       )
+      await issueAssistantGrant()
     })
   })
 

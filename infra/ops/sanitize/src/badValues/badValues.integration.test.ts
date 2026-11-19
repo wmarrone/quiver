@@ -1,6 +1,7 @@
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { CONSENT_APPEND_ONLY_TABLES } from '@quiver/types/consent-append-only'
 import mysql, { type Connection } from 'mysql2/promise'
 import { gunzipSync } from 'node:zlib'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
@@ -46,6 +47,10 @@ const rows = [
   'table: express_session\n    column: sid\n    action: delete_rows',
   'table: rate_limit_hit\n    class: delete_rows\n    action: delete_rows',
   'table: rate_limit_hit\n    column: bucket\n    action: delete_rows',
+  ...CONSENT_APPEND_ONLY_TABLES.flatMap((table) => [
+    `table: ${table}\n    class: phi\n    action: keep`,
+    `table: ${table}\n    column: id\n    action: keep`,
+  ]),
 ]
 
 function mapYaml(): string {
@@ -88,6 +93,12 @@ describe('bad values on a seeded database (AC 1, AC 2, AC 3)', () => {
     )
     await conn.query('CREATE TABLE `express_session` (`sid` VARCHAR(64) NOT NULL PRIMARY KEY)')
     await conn.query('CREATE TABLE `rate_limit_hit` (`bucket` VARCHAR(64) NOT NULL PRIMARY KEY)')
+    // The sanitizer relocks the append-only consent tables after every edit, so a
+    // clone without them is not a valid input. Stubs are enough: the test only
+    // needs the triggers to have something to attach to.
+    for (const table of CONSENT_APPEND_ONLY_TABLES) {
+      await conn.query(`CREATE TABLE \`${table}\` (\`id\` INT NOT NULL PRIMARY KEY)`)
+    }
     await conn.query(
       "INSERT INTO `typeorm_migrations` (`timestamp`, `name`) VALUES (1700000000000, 'Fixture1700000000000')",
     )

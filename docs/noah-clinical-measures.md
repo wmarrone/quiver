@@ -120,7 +120,7 @@ Bullseye and the Arrow Speech Index do not read `mostComfortableLevel`, `speechM
 
 `levelDb` is the raw stimulus level from `StimulusLevel`. `levelUnit` is `hl`, `spl`, or `unknown`. A stored row that has not been rewritten has no `levelUnit`, and that absence means hearing level. A newly projected record with no `StimulusdBWeighting` element stores `hl`, the HIMSA format 500 default for that element. An empty element, whitespace, or any token other than a whole `HL` or `SPL` stores `unknown`. An empty element or whitespace is not written to the unrecognized-token log. Any other unrecognized token is sanitized, and the log names the field it came from: `StimulusSignalOutput` or `StimulusdBWeighting`.
 
-An SPL point is labelled dB SPL and left off the dB HL chart. An unrecognized unit is labelled and left off the same chart. Neither enters the Bullseye audiogram map or either Arrow Speech Index audiogram map. The chart axis stays dB HL. SPL is not converted to hearing level. A later conversion extends `hearingLevelDb`. Callers keep using that one function.
+An SPL point is labelled dB SPL and left off the dB HL chart. An unrecognized unit is labelled and left off the same chart. Neither enters the Bullseye audiogram map or either Arrow Speech Index audiogram map. The chart axis stays dB HL. SPL is not converted to hearing level.
 
 The clinical-measures backfill summary records `audg_level_unit_spl` and `audg_level_unit_unknown`. Each is an integer count of projected ear tone points with that unit, and neither count carries patient data. The dry run and the writing run record both counts from the same projection, so the dry run shows how many points leave the maps before a write.
 

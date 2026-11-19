@@ -301,8 +301,9 @@ describe('audg comfort levels', () => {
 
   it('QVR-67-AC4: stand-ins do not grow the three comfort keys', () => {
     const recordsDir = path.join(__dirname, 'himsa13', 'records')
-    expect(HIMSA_13_RECORDS).toHaveLength(31)
-    for (const row of HIMSA_13_RECORDS) {
+    const standIns = HIMSA_13_RECORDS.filter((row) => row.source === 'synthetic')
+    expect(standIns).toHaveLength(27)
+    for (const row of standIns) {
       const file = row.audiogramFromBin && row.binFile != null ? row.binFile : row.xmlFile
       const xml = readFileSync(path.join(recordsDir, file), 'utf8')
       const projected = projectAudgFromHimsa(parseNoahXmlToJson(xml)!, 'unknown')

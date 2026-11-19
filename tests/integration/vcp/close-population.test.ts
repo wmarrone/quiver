@@ -1,7 +1,7 @@
 import { afterAll, expect, it } from 'vitest'
 import { AppDataSource } from '../../../apps/api/src/db/data-source'
 import { repurchaseEventKeysForEvents } from '../../../apps/api/src/services/vcp/vcpHearingTestEvents'
-import { queryCloseRateCounts } from '../../../apps/api/src/services/vcp/vcpPlannerCloseRateActuals'
+import { queryVcpPlannerNewPatientChannelActuals } from '../../../apps/api/src/services/vcp/vcpPlannerNewPatientChannelActuals'
 import { queryVcpPlannerTnsActuals } from '../../../apps/api/src/services/vcp/vcpPlannerTnsActuals'
 import { describeDb } from '../setup'
 import {
@@ -80,12 +80,16 @@ describeDb('close population and repurchase lookback', () => {
     await seedCohortMember(fx, { patientId: sold.id, testDate: '2026-09-01' })
     await seedCohortMember(fx, { patientId: open.id, testDate: '2026-09-02' })
     const window = septemberWindow()
-    const closes = await queryCloseRateCounts(AppDataSource, { orgIds: [fx.org.id], window })
+    const channel = await queryVcpPlannerNewPatientChannelActuals(AppDataSource, {
+      orgIds: [fx.org.id],
+      window,
+    })
+    const newPatientCount =
+      (channel.newPatientTpaCountActual ?? 0) + (channel.newPatientPrivateCountActual ?? 0)
+    const closedCount = channel.closedCountActual ?? 0
     const tns = await queryVcpPlannerTnsActuals(AppDataSource, { orgIds: [fx.org.id], window })
-    expect(closes.closedCount + (tns.patientTestedNotSoldCountActual ?? 0)).toBe(
-      closes.newPatientCount,
-    )
-    expect(closes.newPatientCount).toBe(2)
-    expect(closes.closedCount).toBe(1)
+    expect(closedCount + (tns.patientTestedNotSoldCountActual ?? 0)).toBe(newPatientCount)
+    expect(newPatientCount).toBe(2)
+    expect(closedCount).toBe(1)
   })
 })

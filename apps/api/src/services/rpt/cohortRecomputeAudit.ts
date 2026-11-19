@@ -38,6 +38,7 @@ const PAIRED_KEYS = new Set([
   'start',
   'receiptSlug',
   'taskId',
+  'revision',
 ])
 
 const SKIP_KEYS = new Set(['from', 'to', 'orgId', 'environment', 'reason', 'systemActor'])
@@ -81,6 +82,7 @@ function detailsRecord(details: object, kind: 'paired' | 'skip'): Record<string,
   if (record.start === undefined) delete record.start
   if (record.receiptSlug === undefined) delete record.receiptSlug
   if (record.taskId === undefined) delete record.taskId
+  if (record.revision === undefined) delete record.revision
   assertCohortAuditDetails(record, kind)
   return record
 }
@@ -117,12 +119,22 @@ export function cohortIntentEvent(orgId: number, details: CohortRunDetails): Aud
   }
 }
 
+function assertAttendedOrSystem(identity: CohortAuditIdentity): void {
+  if (
+    identity.actorUserId == null &&
+    (identity.systemActor == null || identity.systemActor.length === 0)
+  ) {
+    throw new CohortAuditDetailsError('cohort audit requires an actor or systemActor')
+  }
+}
+
 export async function writeCohortIntentJob(
   dataSource: DataSource,
   orgId: number,
   identity: CohortAuditIdentity,
   details: CohortRunDetails,
 ): Promise<void> {
+  assertAttendedOrSystem(identity)
   await insertJobAudit(
     dataSource,
     COHORT_RECOMPUTE_ACTIONS.intent,
@@ -138,6 +150,7 @@ export async function writeCohortCompletion(
   identity: CohortAuditIdentity,
   details: CohortCompletionDetails,
 ): Promise<void> {
+  assertAttendedOrSystem(identity)
   await insertJobAudit(
     dataSource,
     COHORT_RECOMPUTE_ACTIONS.completed,

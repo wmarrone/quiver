@@ -5,13 +5,15 @@ import { PLATFORM_ORG_TYPE_CODE } from '@quiver/types'
 import { AssistantGrantService } from '../../services/assistant/AssistantGrantService'
 import { AssistantOAuthTransactionService } from '../../services/assistant/AssistantOAuthTransactionService'
 import {
+  ASSISTANT_MCP_USER_PER_MINUTE,
   MemoryAssistantLimiter,
+  assistantLimit,
   type AssistantLimiter,
 } from '../../services/assistant/assistantLimiter'
 import { MemoryAssistantUnitOfWork } from '../../__tests__/support/memoryAssistantStore'
 import { pkceS256Challenge } from '../../services/assistant/assistantCrypto'
 import { createAssistantAuthRouter } from '../assistantAuth'
-import { createAssistantMcpRouter } from '../assistantMcp'
+import { createAssistantMcpRouter, MCP_PROTOCOL_VERSIONS } from '../assistantMcp'
 import { createAssistantOauthRouter } from '../assistantOauthToken'
 
 vi.mock('../../services/audit/AuditLogWriter', () => ({
@@ -222,6 +224,7 @@ describe('POST /mcp audit', () => {
           authenticate: async (req: Request, _res: Response, next: NextFunction) => {
             req.principal = {
               homeUserId: 7,
+              homeOrgId: 1,
               actingAsUserId: null,
               authn: {
                 method: 'assistant_bearer',
@@ -268,7 +271,8 @@ describe('POST /mcp audit', () => {
     })
     expect(audits[0]?.details).not.toHaveProperty('result')
     expect(audits[0]?.orgId).toBe(9)
-    expect(res.body.result.structuredContent.practice).toMatchObject({ id: 1 })
+    expect(res.body.result.structuredContent.practice).toMatchObject({ name: 'Home' })
+    expect(res.body.result.structuredContent.practice).not.toHaveProperty('id')
   })
 
   it('returns an internal error and writes no assistant.mcp row when the composed principal is missing', async () => {
@@ -283,6 +287,7 @@ describe('POST /mcp audit', () => {
       } as never
       req.principal = {
         homeUserId: 7,
+        homeOrgId: 1,
         effectiveOrgId: 1,
         effectiveOrgSlug: 'home',
         authn: {
@@ -342,6 +347,7 @@ describe('POST /mcp audit', () => {
       } as never
       req.principal = {
         homeUserId: 7,
+        homeOrgId: 1,
         effectiveOrgId: 1,
         effectiveOrgSlug: 'home',
         authn: {
@@ -388,7 +394,7 @@ describe('POST /mcp audit', () => {
     expect(res.body.result.isError).toBe(true)
     expect(res.body.result.structuredContent).toEqual({
       status: 403,
-      problem: { type: '/problems/forbidden' },
+      problem: { type: '/problems/forbidden', status: 403 },
     })
     expect(audits).toEqual([
       {
@@ -399,6 +405,7 @@ describe('POST /mcp audit', () => {
           grantSlug: 'grantslug',
           mcpTool: 'list_practices',
           effectiveOrgSlug: 'home',
+          actingOrgSource: 'default',
           result: 'error',
         },
       },
@@ -417,6 +424,7 @@ describe('POST /mcp audit', () => {
       } as never
       req.principal = {
         homeUserId: 7,
+        homeOrgId: 1,
         effectiveOrgId: 1,
         effectiveOrgSlug: 'home',
         authn: {
@@ -474,6 +482,7 @@ describe('POST /mcp audit', () => {
           grantSlug: 'grantslug',
           mcpTool: 'list_definitions',
           effectiveOrgSlug: 'home',
+          actingOrgSource: 'default',
           result: 'error',
         },
       },
@@ -523,6 +532,7 @@ describe('POST /mcp audit', () => {
     }
     req.principal = {
       homeUserId: 7,
+      homeOrgId: 1,
       actingAsUserId: null,
       effectiveOrgSlug: 'home',
       authn: {
@@ -558,7 +568,8 @@ describe('POST /mcp audit', () => {
         params: { protocolVersion: '2025-03-26' },
       })
     expect(init.status).toBe(200)
-    expect(init.body.result.protocolVersion).toBe('2025-03-26')
+    expect(MCP_PROTOCOL_VERSIONS).toEqual(['2025-06-18'])
+    expect(init.body.result.protocolVersion).toBe('2025-06-18')
     const latest = await request(app)
       .post('/mcp')
       .set('Authorization', 'Bearer good')
@@ -619,18 +630,32 @@ describe('POST /mcp audit', () => {
       .send({ jsonrpc: '2.0', id: 7, method: 'tools/list' })
     expect(listed.status).toBe(200)
     expect(listed.body.result.tools.map((tool: { name: string }) => tool.name)).toEqual([
+      'list_my_orgs',
       'get_practice',
       'list_practices',
       'list_definitions',
       'get_definition',
+      'list_iwms_records',
+      'get_iwms_record',
+      'get_document_download_url',
+      'preview_iwms_deactivation',
+      'get_kpi_scope_tree',
+      'get_kpi_history',
     ])
-    const practiceTool = listed.body.result.tools[0] as {
+    const practiceTool = listed.body.result.tools.find(
+      (tool: { name: string }) => tool.name === 'get_practice',
+    ) as {
       description: string
-      inputSchema: { properties?: { practiceSlug?: unknown } }
+      inputSchema: { properties?: { practiceSlug?: unknown; orgSlug?: unknown } }
     }
     expect(practiceTool.description).toContain('networks and stakeholders')
     expect(practiceTool.inputSchema.properties?.practiceSlug).toEqual(expect.any(Object))
-    expect(listed.body.result.tools[1].inputSchema.properties?.practiceSlug).toBeUndefined()
+    expect(practiceTool.inputSchema.properties?.orgSlug).toEqual(expect.any(Object))
+    const practices = listed.body.result.tools.find(
+      (tool: { name: string }) => tool.name === 'list_practices',
+    ) as { inputSchema: { properties?: { practiceSlug?: unknown; orgSlug?: unknown } } }
+    expect(practices.inputSchema.properties?.practiceSlug).toBeUndefined()
+    expect(practices.inputSchema.properties?.orgSlug).toEqual(expect.any(Object))
   })
 
   it('supports a batch and answers GET with 405', async () => {
@@ -645,7 +670,7 @@ describe('POST /mcp audit', () => {
       ])
     expect(batch.status).toBe(200)
     expect(batch.body).toHaveLength(2)
-    expect(batch.body[0].result.tools[0].name).toBe('get_practice')
+    expect(batch.body[0].result.tools[0].name).toBe('list_my_orgs')
     expect(batch.body[1].error.code).toBe(-32600)
     const onlyNote = await request(app)
       .post('/mcp')
@@ -788,10 +813,15 @@ describe('POST /mcp audit', () => {
         .status,
     ).toBe(404)
 
+    const thrownAudits: string[] = []
     const blowing = express()
     blowing.use(express.json())
     blowing.use((req: Request, _res: Response, next: NextFunction) => {
-      req.audit = { log: async () => undefined } as never
+      req.audit = {
+        log: async (event: { action: string }) => {
+          thrownAudits.push(event.action)
+        },
+      } as never
       next()
     })
     blowing.use(
@@ -827,6 +857,18 @@ describe('POST /mcp audit', () => {
         params: { name: 'list_practices', arguments: {} },
       })
     expect(listBlew.body.result.structuredContent.error).toBe('The practice list did not finish.')
+    const iwmsBlew = await request(blowing)
+      .post('/mcp')
+      .set('Authorization', 'Bearer good')
+      .send({
+        jsonrpc: '2.0',
+        id: 4,
+        method: 'tools/call',
+        params: { name: 'list_iwms_records', arguments: { resource: 'contact' } },
+      })
+    expect(iwmsBlew.body.result.structuredContent.error).toBe('The IWMS list did not finish.')
+    expect(iwmsBlew.body.result.content).toEqual([])
+    expect(thrownAudits).not.toContain('assistant.mcp')
 
     const unauthorized = express()
     unauthorized.use(express.json())
@@ -895,7 +937,7 @@ describe('POST /mcp audit', () => {
       id: null,
       error: {
         code: -32600,
-        message: 'X-Org-Context not supported on /mcp; use practiceSlug',
+        message: 'X-Org-Context not supported on /mcp; use orgSlug or practiceSlug',
       },
     })
     expect(buckets).toEqual([])
@@ -934,8 +976,57 @@ describe('POST /mcp audit', () => {
       })
     expect(list.status).toBe(200)
     expect(list.body.result.isError).toBe(true)
-    expect(list.body.result.structuredContent.error).toBe(
-      'list_practices does not accept arguments',
-    )
+    expect(list.body.result.structuredContent.error).toBe('list_practices only accepts orgSlug')
   })
+
+  it('refuses the 301st KPI history call before composition', async () => {
+    let composed = 0
+    const app = express()
+    app.use(express.json())
+    app.use((req: Request, _res: Response, next: NextFunction) => {
+      req.audit = { log: async () => undefined } as never
+      next()
+    })
+    app.use(
+      '/mcp',
+      createAssistantMcpRouter({
+        flagOn: async () => true,
+        bearer: { authenticate: acceptBearer } as never,
+        limiter: new MemoryAssistantLimiter(() => 1_700_000_000_000),
+        handle: (req, res) => {
+          composed += 1
+          ;(req as { principal?: { effectiveOrgId: number; effectiveOrgSlug: string } }).principal =
+            { effectiveOrgId: 4, effectiveOrgSlug: 'home' }
+          res.statusCode = 200
+          res.end(JSON.stringify({ months: [], scope: { values: {}, yoy: {} } }))
+        },
+      }),
+    )
+    const ceiling = assistantLimit(ASSISTANT_MCP_USER_PER_MINUTE)
+    for (let call = 1; call <= ceiling; call += 1) {
+      const res = await request(app)
+        .post('/mcp')
+        .set('Authorization', 'Bearer good')
+        .send({
+          jsonrpc: '2.0',
+          id: call,
+          method: 'tools/call',
+          params: { name: 'get_kpi_history', arguments: {} },
+        })
+      expect(res.status, JSON.stringify(res.body)).toBe(200)
+      expect(res.body.error).toBeUndefined()
+    }
+    const blocked = await request(app)
+      .post('/mcp')
+      .set('Authorization', 'Bearer good')
+      .send({
+        jsonrpc: '2.0',
+        id: ceiling + 1,
+        method: 'tools/call',
+        params: { name: 'get_kpi_history', arguments: {} },
+      })
+    expect(blocked.status).toBe(200)
+    expect(blocked.body.error.code).toBe(-32000)
+    expect(composed).toBe(ceiling)
+  }, 120_000)
 })

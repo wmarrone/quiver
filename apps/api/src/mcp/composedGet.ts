@@ -1,8 +1,13 @@
 import type { IncomingMessage, ServerResponse } from 'node:http'
+import { ACTIVE_ORG_UNAVAILABLE } from '@quiver/types'
 import type { Principal } from '../types/principal'
-import { createComposedRequest } from './composeRequest'
+import { createComposedRequest, type ComposedCall } from './composeRequest'
 
-type Handle = (req: IncomingMessage, res: ServerResponse, next?: (err?: unknown) => void) => void
+export type Handle = (
+  req: IncomingMessage,
+  res: ServerResponse,
+  next?: (err?: unknown) => void,
+) => void
 
 const DEFAULT_COMPOSE_TIMEOUT_MS = 8_000
 
@@ -32,11 +37,21 @@ function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
   })
 }
 
-export function isCrossOrgDenied(status: number, body: unknown): boolean {
+function problemType(status: number, body: unknown): string | null {
   if (status !== 403 || body == null || typeof body !== 'object' || Array.isArray(body)) {
-    return false
+    return null
   }
-  return (body as { type?: unknown }).type === '/problems/cross-org-denied'
+  const type = (body as { type?: unknown }).type
+  return typeof type === 'string' ? type : null
+}
+
+export function isCrossOrgDenied(status: number, body: unknown): boolean {
+  return problemType(status, body) === '/problems/cross-org-denied'
+}
+
+/** Membership that was valid for this request is gone. Distinct from a cross-org refusal. */
+export function isActiveOrgUnavailable(status: number, body: unknown): boolean {
+  return problemType(status, body) === ACTIVE_ORG_UNAVAILABLE
 }
 
 /**
@@ -49,6 +64,8 @@ export async function composedGet(options: {
   path: string
   authorization: string
   remoteAddress: string
+  /** Resolved membership id, or null when the tool omitted orgSlug. */
+  actingOrgId: number | null
   xOrgContext?: string
   timeoutMs?: number
 }): Promise<ComposedGetResult> {
@@ -56,15 +73,25 @@ export async function composedGet(options: {
     url: options.path,
     authorization: options.authorization,
     remoteAddress: options.remoteAddress,
+    actingOrgId: options.actingOrgId,
     ...(options.xOrgContext != null ? { xOrgContext: options.xOrgContext } : {}),
   })
+  return dispatchComposed(options.handle, composed, options.timeoutMs)
+}
+
+/** Runs one composed request through the app and waits for its response, with the shared timeout. */
+export async function dispatchComposed(
+  handle: Handle,
+  composed: ComposedCall,
+  timeoutMs: number | undefined,
+): Promise<ComposedGetResult> {
   try {
-    options.handle(composed.req, composed.res, () => undefined)
+    handle(composed.req, composed.res, () => undefined)
   } catch (err) {
     throw err instanceof Error ? err : new Error('compose failed')
   }
   try {
-    const result = await withTimeout(composed.done, options.timeoutMs ?? DEFAULT_COMPOSE_TIMEOUT_MS)
+    const result = await withTimeout(composed.done, timeoutMs ?? DEFAULT_COMPOSE_TIMEOUT_MS)
     return { ...result, principal: composed.req.principal ?? null }
   } catch (err) {
     composed.res.destroy()

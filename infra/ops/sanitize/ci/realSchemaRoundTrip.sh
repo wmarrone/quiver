@@ -58,6 +58,7 @@ fi
 tables=(
   assistant_oauth_grant
   assistant_oauth_transaction
+  assistant_write_idempotency
   auth_otp_attempt
   cohort_recompute_receipt
   express_session

@@ -12,8 +12,8 @@ KMS-encrypted, versioned, non-public S3 bucket for Quiver operational documents 
 - Versioning enabled (retain all versions indefinitely)
 - SSE-KMS with the central CMK, bucket keys enabled — never SSE-S3
 - Lifecycle: abort incomplete multipart uploads after 7 days only (no object/version expiration)
-- CORS locked to caller-supplied SPA origins (for browser-side presigned PUT/GET)
-- Bucket policy: `DenyUnencryptedTransport` (TLS-only). No deny-if-not-SSE-KMS so presigned PUTs stay header-free and rely on bucket default encryption.
+- CORS locked to caller-supplied SPA origins (browser-side presigned POST only)
+- Bucket policy: `DenyUnencryptedTransport` (TLS-only). No deny-if-not-SSE-KMS so a header-free POST uses bucket default encryption.
 
 ## Inputs
 
@@ -25,7 +25,7 @@ KMS-encrypted, versioned, non-public S3 bucket for Quiver operational documents 
 
 ## Outputs
 
-`bucket_name`, `bucket_arn`, `bucket_regional_domain_name`
+`bucket_name`, `bucket_arn`, `bucket_regional_domain_name`, `reaper_role_arn`
 
 ## Operator docs
 

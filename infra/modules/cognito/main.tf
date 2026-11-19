@@ -180,6 +180,11 @@ resource "aws_cognito_resource_server" "quiver" {
     scope_name        = "api.read"
     scope_description = "Read practice profile, locations, and operating units through the assistant."
   }
+
+  scope {
+    scope_name        = "api.write"
+    scope_description = "Create and update location tags through the assistant after the user allows changes."
+  }
 }
 
 resource "aws_cognito_user_pool_client" "assistant" {
@@ -193,7 +198,7 @@ resource "aws_cognito_user_pool_client" "assistant" {
 
   allowed_oauth_flows                  = ["code"]
   allowed_oauth_flows_user_pool_client = true
-  allowed_oauth_scopes                 = ["openid", "quiver/api.read"]
+  allowed_oauth_scopes                 = ["openid", "quiver/api.read", "quiver/api.write"]
 
   # Refresh only. The assistant client never accepts a password or SRP grant.
   explicit_auth_flows = ["ALLOW_REFRESH_TOKEN_AUTH"]
@@ -223,7 +228,10 @@ resource "aws_cognito_user_pool_client" "assistant" {
 
 check "spa_client_excludes_assistant_scope" {
   assert {
-    condition     = !contains(aws_cognito_user_pool_client.app.allowed_oauth_scopes, "quiver/api.read")
-    error_message = "The SPA app client must not receive the quiver/api.read scope."
+    condition = (
+      !contains(aws_cognito_user_pool_client.app.allowed_oauth_scopes, "quiver/api.read")
+      && !contains(aws_cognito_user_pool_client.app.allowed_oauth_scopes, "quiver/api.write")
+    )
+    error_message = "The SPA app client must not receive quiver/api.read or quiver/api.write."
   }
 }

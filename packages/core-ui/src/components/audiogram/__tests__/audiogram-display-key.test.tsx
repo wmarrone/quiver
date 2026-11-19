@@ -177,9 +177,13 @@ function installChartDom() {
   } as unknown as typeof ResizeObserver
 }
 
+/** Stroked threshold circles on the plot. The legend's sample symbols are not data points. */
 function strokedCircles(container: HTMLElement): Element[] {
   return [...container.querySelectorAll('circle')].filter(
-    (circle) => circle.getAttribute('stroke') !== 'none' && circle.getAttribute('r') === '5',
+    (circle) =>
+      circle.getAttribute('stroke') !== 'none' &&
+      circle.getAttribute('r') === '5' &&
+      circle.closest('[data-audiogram-legend]') == null,
   )
 }
 
@@ -332,9 +336,11 @@ describe('audiogram display key', () => {
     expect(listed()).not.toContain('CNT')
     expect(listed()).toContain('30')
     expect(listed()).toContain('50')
-    expect(strokedCircles(container)).toHaveLength(0)
+    // The 30 dB and 50 dB (no response) points stay drawn; the could-not-test point never is.
+    expect(strokedCircles(container)).toHaveLength(2)
 
     fireEvent.click(screen.getByRole('button', { name: 'No response' }))
+    expect(strokedCircles(container)).toHaveLength(1)
     expect(listed()).not.toContain('50')
     expect(listed()).toContain('30')
     expect(container.textContent).not.toContain('50 dB HL')

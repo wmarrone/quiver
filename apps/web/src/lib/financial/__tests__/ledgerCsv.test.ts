@@ -38,6 +38,29 @@ function csvBody(csv: string): string {
 }
 
 describe('ledgerToCsv', () => {
+  it('prints a pre-tax 10000 cent line as 100.00', () => {
+    const csv = ledgerToCsv('invoiced', [
+      row({
+        amountCents: '10000',
+        relatedPaymentCents: '11000',
+        relatedAdjustmentCents: '0',
+        children: [
+          {
+            slug: 'line-taxed',
+            kind: 'line',
+            description: 'Hearing aid',
+            amountCents: '10000',
+            metricAt: '2026-09-15T15:00:00.000Z',
+          },
+        ],
+      }),
+    ])
+    const data = csvBody(csv).trim().split('\n')[1]
+    expect(data).toContain('100.00')
+    expect(data).toContain('110.00')
+    expect(data).toContain('Hearing aid 100.00')
+  })
+
   it('writes display columns and dollar amounts, never slugs', () => {
     const csv = ledgerToCsv('invoiced', [row()])
     const body = csvBody(csv)

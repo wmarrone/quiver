@@ -89,16 +89,27 @@ export async function performDocumentUpload(
     byteSize: body.byteSize ?? file.size,
     notes: body.notes ?? null,
   }
-  const { document, uploadUrl } = await documents.create(createBody, xOrgContext)
-  const putRes = await fetch(uploadUrl, {
-    method: 'PUT',
-    headers: { 'Content-Type': createBody.contentType },
-    body: file,
-  })
-  if (!putRes.ok) {
-    throw new Error(`Upload failed (${putRes.status})`)
+  const created = await documents.create(createBody, xOrgContext)
+  const legacy = created as typeof created & { uploadUrl?: string }
+  if (created.upload != null) {
+    const form = new FormData()
+    for (const [name, value] of Object.entries(created.upload.fields)) {
+      form.append(name, value)
+    }
+    form.append('file', file)
+    const postRes = await fetch(created.upload.url, { method: 'POST', body: form })
+    if (!postRes.ok) throw new Error(`Upload failed (${postRes.status})`)
+  } else if (typeof legacy.uploadUrl === 'string') {
+    const putRes = await fetch(legacy.uploadUrl, {
+      method: 'PUT',
+      headers: { 'Content-Type': createBody.contentType },
+      body: file,
+    })
+    if (!putRes.ok) throw new Error(`Upload failed (${putRes.status})`)
+  } else {
+    throw new Error('Upload failed (missing credential)')
   }
-  return documents.confirm(document.slug, xOrgContext)
+  return documents.confirm(created.document.slug, xOrgContext)
 }
 
 export function useUploadDocumentMutation() {

@@ -8,9 +8,12 @@ const HEADER_UNSAFE = new RegExp(
 
 const MARKETING_CSV_NAME = /^[a-z0-9-]{1,60}_\d{4}-\d{2}-\d{2}\.csv$/
 
+export function sanitizedContentFilename(filename: string): string {
+  return filename.replace(HEADER_UNSAFE, '')
+}
+
 export function contentDisposition(disposition: 'attachment' | 'inline', filename: string): string {
-  const safe = filename.replace(HEADER_UNSAFE, '')
-  return `${disposition}; filename="${safe}"`
+  return `${disposition}; filename="${sanitizedContentFilename(filename)}"`
 }
 
 /** Accept only a slug we built. Anything else fails closed to the empty-name filename. */

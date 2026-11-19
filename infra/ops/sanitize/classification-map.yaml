@@ -1,4 +1,4 @@
-map_version: 6
+map_version: 12
 contact_scrub:
   - table: location
     column: email
@@ -48,6 +48,15 @@ free_text_scrub:
     fake_format: free_text
   - table: vcp_plan
     column: notes
+    fake_format: free_text
+  - table: consent_document
+    column: draft_title
+    fake_format: free_text
+  - table: consent_document
+    column: draft_summary
+    fake_format: free_text
+  - table: consent_document
+    column: draft_body
     fake_format: free_text
 safe_secrets_null:
   - table: marketing_support_list
@@ -250,6 +259,48 @@ key_remap:
   - table: marketing_support_list_download_grant
     column: slug
     remap_format: slug
+    semantic_role: quiver_surrogate
+    identifies: none
+    notes: Safe-table key remap.
+  - table: marketing_support_list_guest_download
+    column: grant_id
+    remap_format: surrogate_int
+    semantic_role: quiver_surrogate
+    identifies: none
+    notes: Safe-table key remap.
+  - table: marketing_support_list_guest_download
+    column: id
+    remap_format: surrogate_int
+    semantic_role: quiver_surrogate
+    identifies: none
+    notes: Safe-table key remap.
+  - table: marketing_support_list_guest_download
+    column: list_id
+    remap_format: surrogate_int
+    semantic_role: quiver_surrogate
+    identifies: none
+    notes: Safe-table key remap.
+  - table: marketing_support_list_guest_download
+    column: org_id
+    remap_format: surrogate_int
+    semantic_role: quiver_surrogate
+    identifies: organization
+    notes: Safe-table key remap.
+  - table: marketing_support_list_guest_download_run
+    column: download_id
+    remap_format: surrogate_int
+    semantic_role: quiver_surrogate
+    identifies: none
+    notes: Safe-table key remap.
+  - table: marketing_support_list_guest_download_run
+    column: id
+    remap_format: surrogate_int
+    semantic_role: quiver_surrogate
+    identifies: none
+    notes: Safe-table key remap.
+  - table: marketing_support_list_guest_download_run
+    column: run_id
+    remap_format: surrogate_int
     semantic_role: quiver_surrogate
     identifies: none
     notes: Safe-table key remap.
@@ -529,6 +580,31 @@ key_remap:
     remap_format: surrogate_int
     semantic_role: quiver_surrogate
     identifies: staff_user
+    notes: Safe-table key remap.
+  - table: cdr_concession_mapping_revision
+    column: org_id
+    remap_format: surrogate_int
+    semantic_role: quiver_surrogate
+    identifies: organization
+    notes: Safe-table key remap. The org id is the primary key.
+  - table: rpt_org_location_monthly_kpi_snapshot
+    column: id
+    remap_format: surrogate_int
+    semantic_role: quiver_surrogate
+    identifies: none
+    notes: Safe-table key remap.
+  - table: rpt_org_location_monthly_kpi_snapshot
+    column: location_id
+    remap_format: sentinel_location
+    semantic_role: quiver_surrogate
+    identifies: location
+    notes: Practice slice is -1, unattributed is 0, a location is positive. Same sentinel as the planner snapshot.
+  - table: rpt_org_location_monthly_kpi_snapshot
+    column: org_id
+    remap_format: surrogate_int
+    remap_domain: org
+    semantic_role: quiver_surrogate
+    identifies: organization
     notes: Safe-table key remap.
   - table: rpt_org_monthly_cohort_materialized
     column: id
@@ -875,7 +951,76 @@ key_remap:
     semantic_role: quiver_surrogate
     identifies: none
     notes: Safe-table key remap.
+  - table: consent_document
+    column: id
+    remap_format: surrogate_int
+    semantic_role: quiver_surrogate
+    identifies: none
+    notes: Safe-table key remap.
+  - table: consent_document
+    column: slug
+    remap_format: slug
+    semantic_role: quiver_surrogate
+    identifies: none
+    notes: Safe-table key remap.
+  - table: consent_document
+    column: org_id
+    remap_format: surrogate_int
+    semantic_role: quiver_surrogate
+    identifies: organization
+    notes: Safe-table key remap. Null for a platform document.
+  - table: consent_document
+    column: draft_updated_by_user_id
+    remap_format: surrogate_int
+    semantic_role: quiver_surrogate
+    identifies: staff_user
+    notes: Safe-table key remap.
+  - table: consent_approval
+    column: id
+    remap_format: surrogate_int
+    semantic_role: quiver_surrogate
+    identifies: none
+    notes: Safe-table key remap.
+  - table: consent_approval
+    column: consent_document_id
+    remap_format: surrogate_int
+    semantic_role: quiver_surrogate
+    identifies: none
+    notes: Safe-table key remap.
+  - table: consent_approval
+    column: approver_user_id
+    remap_format: surrogate_int
+    semantic_role: quiver_surrogate
+    identifies: staff_user
+    notes: Safe-table key remap.
+  - table: consent_document_version
+    column: id
+    remap_format: surrogate_int
+    semantic_role: quiver_surrogate
+    identifies: none
+    notes: Safe-table key remap.
+  - table: consent_document_version
+    column: consent_document_id
+    remap_format: surrogate_int
+    semantic_role: quiver_surrogate
+    identifies: none
+    notes: Safe-table key remap.
+  - table: consent_document_version
+    column: approval_id
+    remap_format: surrogate_int
+    semantic_role: quiver_surrogate
+    identifies: none
+    notes: Safe-table key remap.
+  - table: consent_document_version
+    column: author_user_id
+    remap_format: surrogate_int
+    semantic_role: quiver_surrogate
+    identifies: staff_user
+    notes: Safe-table key remap.
 safe_table_waivers:
+  - table: consent_document
+    column: org_scope_id
+    reason: Generated scope key for uniqueness. Not a Quiver row id.
   - table: marketing_support_list_download_grant
     column: recipient_email
     reason: Mark ruled this column safe.
@@ -907,6 +1052,13 @@ safe_table_waivers:
     column: id
     reason: TypeORM migration history key. Not a Quiver entity id.
 key_path_remap:
+  - table: rpt_org_location_monthly_kpi_snapshot
+    path: primitives
+    action: keep
+    shape: numeric_object
+    semantic_role: operational_metadata
+    identifies: none
+    notes: Counts and cents. A non-numeric child is dropped and quarantined.
   - table: marketing_support_list_download_grant
     path: member_slugs_json[]
     action: structural_remap
@@ -1251,6 +1403,13 @@ entries:
     identifies: staff_user
     notes: "Covered by the table-level delete_rows entry. Increment-002 deletes the
       row and does not null this column."
+  - table: assistant_oauth_grant
+    column: scope_level
+    action: delete_rows
+    semantic_role: session_or_token
+    identifies: staff_user
+    notes: "Covered by the table-level delete_rows entry. Increment-002 deletes the
+      row and does not null this column."
   - table: assistant_oauth_transaction
     class: delete_rows
     action: delete_rows
@@ -1387,6 +1546,148 @@ entries:
     notes: "Covered by the table-level delete_rows entry. Increment-002 deletes the
       row and does not null this column."
   - table: assistant_oauth_transaction
+    column: user_id
+    action: delete_rows
+    semantic_role: session_or_token
+    identifies: staff_user
+    notes: "Covered by the table-level delete_rows entry. Increment-002 deletes the
+      row and does not null this column."
+  - table: assistant_oauth_transaction
+    column: connector_requested_write
+    action: delete_rows
+    semantic_role: session_or_token
+    identifies: staff_user
+    notes: "Covered by the table-level delete_rows entry. Increment-002 deletes the
+      row and does not null this column."
+  - table: assistant_oauth_transaction
+    column: token_has_write
+    action: delete_rows
+    semantic_role: session_or_token
+    identifies: staff_user
+    notes: "Covered by the table-level delete_rows entry. Increment-002 deletes the
+      row and does not null this column."
+  - table: assistant_deactivate_token
+    class: delete_rows
+    action: delete_rows
+    semantic_role: session_or_token
+    identifies: staff_user
+    notes: "A deactivation confirmation is bound to a user, a grant, and a record
+      slug. Delete every row. Column entries repeat delete_rows so coverage
+      still names each physical column."
+  - table: assistant_deactivate_token
+    column: claimed_at
+    action: delete_rows
+    semantic_role: session_or_token
+    identifies: staff_user
+    notes: "Covered by the table-level delete_rows entry. Increment-002 deletes the
+      row and does not null this column."
+  - table: assistant_deactivate_token
+    column: created_at
+    action: delete_rows
+    semantic_role: session_or_token
+    identifies: staff_user
+    notes: "Covered by the table-level delete_rows entry. Increment-002 deletes the
+      row and does not null this column."
+  - table: assistant_deactivate_token
+    column: expires_at
+    action: delete_rows
+    semantic_role: session_or_token
+    identifies: staff_user
+    notes: "Covered by the table-level delete_rows entry. Increment-002 deletes the
+      row and does not null this column."
+  - table: assistant_deactivate_token
+    column: grant_id
+    action: delete_rows
+    semantic_role: session_or_token
+    identifies: staff_user
+    notes: "Covered by the table-level delete_rows entry. Increment-002 deletes the
+      row and does not null this column."
+  - table: assistant_deactivate_token
+    column: record_updated_at
+    action: delete_rows
+    semantic_role: session_or_token
+    identifies: staff_user
+    notes: "Covered by the table-level delete_rows entry. Increment-002 deletes the
+      row and does not null this column."
+  - table: assistant_deactivate_token
+    column: resource
+    action: delete_rows
+    semantic_role: session_or_token
+    identifies: staff_user
+    notes: "Covered by the table-level delete_rows entry. Increment-002 deletes the
+      row and does not null this column."
+  - table: assistant_deactivate_token
+    column: slug
+    action: delete_rows
+    semantic_role: session_or_token
+    identifies: staff_user
+    notes: "Covered by the table-level delete_rows entry. Increment-002 deletes the
+      row and does not null this column."
+  - table: assistant_deactivate_token
+    column: token
+    action: delete_rows
+    semantic_role: session_or_token
+    identifies: staff_user
+    notes: "Covered by the table-level delete_rows entry. Increment-002 deletes the
+      row and does not null this column."
+  - table: assistant_deactivate_token
+    column: user_id
+    action: delete_rows
+    semantic_role: session_or_token
+    identifies: staff_user
+    notes: "Covered by the table-level delete_rows entry. Increment-002 deletes the
+      row and does not null this column."
+  - table: assistant_write_idempotency
+    class: delete_rows
+    action: delete_rows
+    semantic_role: session_or_token
+    identifies: staff_user
+    notes: "A create idempotency row stores the tool result, which includes the
+      route body. Delete every row. Column entries repeat delete_rows so
+      coverage still names each physical column."
+  - table: assistant_write_idempotency
+    column: created_at
+    action: delete_rows
+    semantic_role: session_or_token
+    identifies: staff_user
+    notes: "Covered by the table-level delete_rows entry. Increment-002 deletes the
+      row and does not null this column."
+  - table: assistant_write_idempotency
+    column: data_hash
+    action: delete_rows
+    semantic_role: session_or_token
+    identifies: staff_user
+    notes: "Covered by the table-level delete_rows entry. Increment-002 deletes the
+      row and does not null this column."
+  - table: assistant_write_idempotency
+    column: id
+    action: delete_rows
+    semantic_role: session_or_token
+    identifies: staff_user
+    notes: "Covered by the table-level delete_rows entry. Increment-002 deletes the
+      row and does not null this column."
+  - table: assistant_write_idempotency
+    column: idempotency_key
+    action: delete_rows
+    semantic_role: session_or_token
+    identifies: staff_user
+    notes: "Covered by the table-level delete_rows entry. Increment-002 deletes the
+      row and does not null this column."
+  - table: assistant_write_idempotency
+    column: resource
+    action: delete_rows
+    semantic_role: session_or_token
+    identifies: staff_user
+    notes: "Covered by the table-level delete_rows entry. Increment-002 deletes the
+      row and does not null this column."
+  - table: assistant_write_idempotency
+    column: result_json
+    action: delete_rows
+    semantic_role: session_or_token
+    identifies: staff_user
+    notes: "Covered by the table-level delete_rows entry. Increment-002 deletes the
+      row and does not null this column."
+  - table: assistant_write_idempotency
     column: user_id
     action: delete_rows
     semantic_role: session_or_token
@@ -2190,6 +2491,63 @@ entries:
     identifies: none
     notes: "Opaque slug in the Quiver closed set. D1."
     remap_format: slug
+  - table: cdr_adjustment_type_mapping
+    class: phi
+    action: keep
+    semantic_role: operational_metadata
+    identifies: none
+    notes: Table class phi. Adjustment type text is a code, not a description.
+  - table: cdr_adjustment_type_mapping
+    column: id
+    action: structural_remap
+    semantic_role: quiver_surrogate
+    identifies: none
+    notes: "Quiver primary key in the closed set. D1."
+    remap_format: surrogate_int
+  - table: cdr_adjustment_type_mapping
+    column: org_id
+    action: structural_remap
+    semantic_role: quiver_surrogate
+    identifies: organization
+    notes: "Quiver foreign key in the closed set. D1."
+    remap_format: surrogate_int
+  - table: cdr_adjustment_type_mapping
+    column: slug
+    action: structural_remap
+    semantic_role: quiver_surrogate
+    identifies: none
+    notes: "Opaque slug in the Quiver closed set. D1."
+    remap_format: slug
+  - table: cdr_adjustment_type_mapping
+    column: adjustment_type
+    action: keep
+    semantic_role: operational_metadata
+    identifies: none
+    notes: "Adjustment type code. Not a description."
+  - table: cdr_adjustment_type_mapping
+    column: role
+    action: keep
+    semantic_role: operational_metadata
+    identifies: none
+    notes: "Stored role. Other is not stored."
+  - table: cdr_adjustment_type_mapping
+    column: created_at
+    action: keep
+    semantic_role: operational_metadata
+    identifies: none
+    notes: "Row bookkeeping stamp. D5b."
+  - table: cdr_adjustment_type_mapping
+    column: updated_at
+    action: keep
+    semantic_role: operational_metadata
+    identifies: none
+    notes: "Row bookkeeping stamp. D5b."
+  - table: cdr_concession_mapping_revision
+    class: safe
+    action: keep
+    semantic_role: operational_metadata
+    identifies: none
+    notes: Table class safe. Revision counters only.
   - table: cdr_fee_mapping
     column: updated_at
     action: keep
@@ -5729,6 +6087,12 @@ entries:
     identifies: none
     notes: "Code, count, amount, flag, or non-identity stamp. D17."
   - table: document
+    column: confirmed_at
+    action: keep
+    semantic_role: operational_metadata
+    identifies: none
+    notes: "Row bookkeeping stamp. D5b."
+  - table: document
     column: content_type
     action: keep
     semantic_role: operational_metadata
@@ -5752,6 +6116,12 @@ entries:
     semantic_role: operational_metadata
     identifies: none
     notes: "Code, count, amount, flag, or non-identity stamp. D17."
+  - table: document
+    column: etag
+    action: keep
+    semantic_role: operational_metadata
+    identifies: none
+    notes: "S3 ETag of the confirmed object. D17."
   - table: document
     column: file_name
     action: scrub_fake
@@ -5815,6 +6185,12 @@ entries:
     notes: "Object storage key. May embed a slug. Identity unlink does not rewrite
       it. D23."
   - table: document
+    column: storage_version_id
+    action: keep
+    semantic_role: operational_metadata
+    identifies: none
+    notes: "S3 version id of the confirmed object. Not a person. D17."
+  - table: document
     column: title
     action: scrub_fake
     semantic_role: free_text
@@ -5834,6 +6210,19 @@ entries:
     identifies: staff_user
     notes: "Quiver foreign key in the closed set. D1."
     remap_format: surrogate_int
+  - table: document
+    column: uploaded_via_grant_id
+    action: structural_remap
+    semantic_role: quiver_surrogate
+    identifies: staff_user
+    notes: "Foreign key to assistant_oauth_grant, which is delete_rows. ON DELETE SET NULL. D1."
+    remap_format: surrogate_int
+  - table: document
+    column: version_swept_at
+    action: keep
+    semantic_role: operational_metadata
+    identifies: none
+    notes: "Row bookkeeping stamp. D5b."
   - table: equipment
     class: safe
     action: keep
@@ -6201,6 +6590,18 @@ entries:
     semantic_role: operational_metadata
     identifies: none
     notes: Table class safe.
+  - table: marketing_support_list_guest_download
+    class: safe
+    action: keep
+    semantic_role: operational_metadata
+    identifies: none
+    notes: Table class safe. Guest download history has no email and no patient fields.
+  - table: marketing_support_list_guest_download_run
+    class: safe
+    action: keep
+    semantic_role: operational_metadata
+    identifies: none
+    notes: Table class safe. One included run on a guest download.
   - table: marketing_support_list_membership
     class: phi
     action: keep
@@ -6239,6 +6640,13 @@ entries:
     semantic_role: operational_metadata
     identifies: none
     notes: "Code, count, amount, flag, or non-identity stamp. D17."
+  - table: marketing_support_list_membership
+    column: first_added_run_id
+    action: structural_remap
+    semantic_role: quiver_surrogate
+    identifies: none
+    notes: "Quiver foreign key in the closed set. D1."
+    remap_format: surrogate_int
   - table: marketing_support_list_membership
     column: hit_at
     action: keep
@@ -6996,6 +7404,12 @@ entries:
     semantic_role: operational_metadata
     identifies: none
     notes: Table class safe.
+  - table: rpt_org_location_monthly_kpi_snapshot
+    class: safe
+    action: keep
+    semantic_role: operational_metadata
+    identifies: none
+    notes: Table class safe. Counts and cents only. No patient ids.
   - table: rpt_org_monthly_cohort_materialized
     class: safe
     action: keep
@@ -8456,3 +8870,169 @@ entries:
     notes: No foreign key. remap_domain user.
     remap_format: surrogate_int
     remap_domain: user
+  - table: consent_document
+    class: safe
+    action: keep
+    semantic_role: operational_metadata
+    identifies: none
+    notes: Consent template. Draft title, summary, and body are scrubbed. Published text lives on consent_document_version.
+  - table: consent_approval
+    class: safe
+    action: keep
+    semantic_role: operational_metadata
+    identifies: none
+    notes: Staff approval of a consent draft. Ids remap. The hash and created_at stay.
+  - table: consent_document_version
+    class: safe
+    action: keep
+    semantic_role: operational_metadata
+    identifies: none
+    notes: Published consent text. Ids remap. Title, summary, and body stay as stored.
+  - table: consent_served
+    class: phi
+    action: keep
+    semantic_role: operational_metadata
+    identifies: patient
+    notes: Which published version was shown with a response. Ids remap.
+  - table: consent_served
+    column: content_hash
+    action: keep
+    semantic_role: operational_metadata
+    identifies: none
+    notes: SHA-256 of the canonical consent text.
+  - table: consent_served
+    column: consent_document_version_id
+    action: structural_remap
+    semantic_role: quiver_surrogate
+    identifies: none
+    notes: Quiver foreign key in the closed set. D1.
+    remap_format: surrogate_int
+  - table: consent_served
+    column: id
+    action: structural_remap
+    semantic_role: quiver_surrogate
+    identifies: none
+    notes: Quiver primary key in the closed set. D1.
+    remap_format: surrogate_int
+  - table: consent_served
+    column: question_id
+    action: keep
+    semantic_role: operational_metadata
+    identifies: none
+    notes: Questionnaire item id. Not a row id.
+  - table: consent_served
+    column: served_at
+    action: keep
+    semantic_role: operational_metadata
+    identifies: none
+    notes: Row bookkeeping stamp. D5b.
+  - table: consent_served
+    column: workflow_response_id
+    action: structural_remap
+    semantic_role: quiver_surrogate
+    identifies: patient
+    notes: Quiver foreign key in the closed set. D1.
+    remap_format: surrogate_int
+  - table: consent_decision
+    class: phi
+    action: keep
+    semantic_role: operational_metadata
+    identifies: patient
+    notes: Agree or decline for one response and question. Ids remap. The ip is faked and the user agent is nulled.
+  - table: consent_decision
+    column: consent_document_version_id
+    action: structural_remap
+    semantic_role: quiver_surrogate
+    identifies: none
+    notes: Quiver foreign key in the closed set. D1.
+    remap_format: surrogate_int
+  - table: consent_decision
+    column: content_hash
+    action: keep
+    semantic_role: operational_metadata
+    identifies: none
+    notes: SHA-256 of the canonical consent text.
+  - table: consent_decision
+    column: created_at
+    action: keep
+    semantic_role: operational_metadata
+    identifies: none
+    notes: Row bookkeeping stamp. D5b.
+  - table: consent_decision
+    column: decision
+    action: keep
+    semantic_role: operational_metadata
+    identifies: none
+    notes: agree or decline. D17.
+  - table: consent_decision
+    column: id
+    action: structural_remap
+    semantic_role: quiver_surrogate
+    identifies: none
+    notes: Quiver primary key in the closed set. D1.
+    remap_format: surrogate_int
+  - table: consent_decision
+    column: ip
+    action: scrub_fake
+    semantic_role: direct_identifier
+    identifies: patient
+    notes: Client address on the decision. Same fake as audit_log.ip_address.
+    fake_format: ip
+  - table: consent_decision
+    column: question_id
+    action: keep
+    semantic_role: operational_metadata
+    identifies: none
+    notes: Questionnaire item id. Not a row id.
+  - table: consent_decision
+    column: user_agent
+    action: secrets_null
+    semantic_role: secret
+    identifies: patient
+    notes: Client user agent. Nulled.
+  - table: consent_decision
+    column: withdrawable
+    action: keep
+    semantic_role: operational_metadata
+    identifies: none
+    notes: Flag. True only for an optional agree. D17.
+  - table: consent_decision
+    column: workflow_response_id
+    action: structural_remap
+    semantic_role: quiver_surrogate
+    identifies: patient
+    notes: Quiver foreign key in the closed set. D1.
+    remap_format: surrogate_int
+  - table: consent_withdrawal
+    class: phi
+    action: keep
+    semantic_role: operational_metadata
+    identifies: patient
+    notes: Staff withdrawal of an optional consent. Ids remap.
+  - table: consent_withdrawal
+    column: actor_user_id
+    action: structural_remap
+    semantic_role: quiver_surrogate
+    identifies: staff_user
+    notes: Quiver foreign key in the closed set. D1.
+    remap_format: surrogate_int
+  - table: consent_withdrawal
+    column: consent_decision_id
+    action: structural_remap
+    semantic_role: quiver_surrogate
+    identifies: patient
+    notes: Quiver foreign key in the closed set. D1.
+    remap_format: surrogate_int
+  - table: consent_withdrawal
+    column: created_at
+    action: keep
+    semantic_role: operational_metadata
+    identifies: none
+    notes: Row bookkeeping stamp. D5b.
+  - table: consent_withdrawal
+    column: id
+    action: structural_remap
+    semantic_role: quiver_surrogate
+    identifies: none
+    notes: Quiver primary key in the closed set. D1.
+    remap_format: surrogate_int

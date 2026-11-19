@@ -21,6 +21,7 @@ import {
   DomainNotAllowedError,
 } from '../services/users/DomainMatchValidator'
 import type { AuditLogWriter } from '../services/audit/AuditLogWriter'
+import { assertOperationalWriteAllowed } from '../services/authz/investorOriginWrite'
 import { assertNonclinicalAccess } from '../services/authz/resolveNonclinicalScope'
 import {
   forbidGrantWrite,
@@ -129,6 +130,7 @@ export function createUserOrgMembershipController(dataSource: DataSource): {
 
     create: async (req, res) => {
       const p = requirePrincipal(req)
+      if (!assertOperationalWriteAllowed(p, res)) return
       if (!(await assertNonclinicalAccess(p.nonclinicalScope, res, { req, principal: p }))) {
         return
       }
@@ -234,6 +236,7 @@ export function createUserOrgMembershipController(dataSource: DataSource): {
 
     patch: async (req, res) => {
       const p = requirePrincipal(req)
+      if (!assertOperationalWriteAllowed(p, res)) return
       if (!(await assertNonclinicalAccess(p.nonclinicalScope, res, { req, principal: p }))) {
         return
       }

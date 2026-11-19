@@ -16,10 +16,12 @@ export type VcpPlannerRepurchaseRateParams = {
 
 export type VcpPlannerRepurchaseRateActuals = {
   repurchaseRateActual: number | null
+  /** Reversal-adjusted repurchase closes. */
+  repurchasedCount: number
 }
 
 export type VcpPlannerRepurchaseRateCounts = {
-  /** Repurchase-cohort opportunities in the window (denominator). */
+  /** Dated repurchase-cohort rows (rate denominator). */
   repurchaseOppCount: number
   /** Repurchase opps with a qualifying HAID close within 90 days (numerator). */
   repurchasedCount: number
@@ -72,14 +74,18 @@ function repurchaseOppsCte(
 ): string {
   const locationClause = locationIds != null ? 'AND location_id IN (?)' : ''
   return `
-    WITH window_repurchase_opps AS (
+    WITH repurchase_members AS (
       SELECT org_id, patient_id, test_date, location_id
       FROM rpt_org_monthly_cohort_member
       WHERE org_id IN (?)
         AND cohort_type = 'repurchase'
-        AND test_date IS NOT NULL
         AND (${buildMonthFilterClause(monthsLength)})
         ${locationClause}
+    ),
+    window_repurchase_opps AS (
+      SELECT org_id, patient_id, test_date, location_id
+      FROM repurchase_members
+      WHERE test_date IS NOT NULL
     ),
     repurchased_opps AS (
       SELECT DISTINCT wro.org_id, wro.patient_id, wro.test_date
@@ -121,13 +127,13 @@ export async function queryRepurchaseRateCounts(
     `
     ${repurchaseOppsCte(months.length, params.window, params.locationIds)}
     SELECT
-      COUNT(*) AS repurchaseOppCount,
-      COUNT(ro.patient_id) AS repurchasedCount
-    FROM window_repurchase_opps wro
+      COALESCE(SUM(CASE WHEN m.test_date IS NOT NULL THEN 1 ELSE 0 END), 0) AS repurchaseOppCount,
+      COALESCE(SUM(CASE WHEN ro.patient_id IS NOT NULL THEN 1 ELSE 0 END), 0) AS repurchasedCount
+    FROM repurchase_members m
     LEFT JOIN repurchased_opps ro
-      ON ro.org_id = wro.org_id
-      AND ro.patient_id = wro.patient_id
-      AND ro.test_date = wro.test_date
+      ON ro.org_id = m.org_id
+      AND ro.patient_id = m.patient_id
+      AND ro.test_date = m.test_date
     `,
     repurchaseBinds(params.orgIds, params.window, months, params.locationIds),
   )
@@ -153,15 +159,15 @@ export async function queryRepurchaseRateCountsByLocation(
     `
     ${repurchaseOppsCte(months.length, params.window)}
     SELECT
-      wro.location_id AS locationId,
-      COUNT(*) AS repurchaseOppCount,
-      COUNT(ro.patient_id) AS repurchasedCount
-    FROM window_repurchase_opps wro
+      m.location_id AS locationId,
+      COALESCE(SUM(CASE WHEN m.test_date IS NOT NULL THEN 1 ELSE 0 END), 0) AS repurchaseOppCount,
+      COALESCE(SUM(CASE WHEN ro.patient_id IS NOT NULL THEN 1 ELSE 0 END), 0) AS repurchasedCount
+    FROM repurchase_members m
     LEFT JOIN repurchased_opps ro
-      ON ro.org_id = wro.org_id
-      AND ro.patient_id = wro.patient_id
-      AND ro.test_date = wro.test_date
-    GROUP BY wro.location_id
+      ON ro.org_id = m.org_id
+      AND ro.patient_id = m.patient_id
+      AND ro.test_date = m.test_date
+    GROUP BY m.location_id
     `,
     repurchaseBinds(params.orgIds, params.window, months, undefined),
   )
@@ -199,5 +205,6 @@ export async function queryVcpPlannerRepurchaseRateActuals(
       adjusted.repurchasedCount,
       counts.repurchaseOppCount,
     ),
+    repurchasedCount: adjusted.repurchasedCount,
   }
 }

@@ -195,10 +195,22 @@ export function isAcScoringEar(ear: {
   return ear.stimulusOutput === 'AC' && (ear.earSide === 'left' || ear.earSide === 'right')
 }
 
+/** True when HA condition indicates aided thresholds (not unaided). */
+export function isAidedHearingInstrumentCondition(condition: unknown): boolean {
+  if (typeof condition !== 'string') return false
+  const normalized = condition
+    .trim()
+    .toUpperCase()
+    .replace(/[\s_-]+/g, '')
+  if (normalized.length === 0) return false
+  if (normalized.includes('UNAIDED')) return false
+  return normalized.includes('AIDED')
+}
+
 /**
  * Hearing level for a chart Y or a scoring map.
  * Absent and `hl` use the raw `levelDb`. `spl` and `unknown` are withheld.
- * A later conversion extends this function. Callers keep using it.
+ * Callers keep using this one function.
  */
 export function hearingLevelDb(point: {
   levelDb?: number | null

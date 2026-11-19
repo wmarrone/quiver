@@ -6,6 +6,7 @@ import {
   audgStimulusOutputSchema,
   canonicalizeTonePointStatus,
   hearingLevelDb,
+  isAidedHearingInstrumentCondition,
   isNoResponseStatus,
   isToneThreshold,
   type AudgDataV1,
@@ -24,6 +25,7 @@ export {
   audgSpeechSectionV1Schema,
   audgStimulusOutputSchema,
   canonicalizeTonePointStatus,
+  isAidedHearingInstrumentCondition,
   isNoResponseStatus,
   isToneThreshold,
   type AudgDataV1,
@@ -65,11 +67,20 @@ export type AudiogramChartPoint = {
 export type AudiogramChartSeries = {
   key: string
   label: string
+  /** Optional compact label for horizontal chart legends when card context already names the condition. */
+  legendLabel?: string
   earSide: AudgEarV1['earSide']
   stimulusOutput?: AudgEarV1['stimulusOutput']
   transducer?: AudgEarV1['transducer']
+  hearingInstrumentCondition?: AudgEarV1['hearingInstrumentCondition']
   color: string
+  /** Renders reference series subdued so active condition traces stand out. */
+  muted?: boolean
   points: AudiogramChartPoint[]
+}
+
+export type ToChartSeriesOptions = {
+  condition?: 'all' | 'unaided' | 'aided'
 }
 
 /** Count-the-dots speech energy dot plotted in audiogram coordinates. */
@@ -121,6 +132,11 @@ export function clampAudiogramDbHl(levelDbHl: number): number {
 export const AUDIOGRAM_EAR_COLORS = {
   left: '#0000FF',
   right: '#FF0000',
+} as const
+
+export const AUDIOGRAM_REFERENCE_EAR_COLORS = {
+  left: '#64748b',
+  right: '#9ca3af',
 } as const
 
 export const AUDIOGRAM_SEVERITY_BANDS = [
@@ -236,7 +252,13 @@ export function withheldSplRows(audg: AudgDataV1): WithheldSplRow[] {
       if (!isChartableFrequency(point.frequencyHz) || point.levelDb == null) continue
       if (!Number.isFinite(point.levelDb)) continue
       rows.push({
-        label: earDisplayLabel(ear.earSide, index, ear.stimulusOutput, ear.transducer),
+        label: earDisplayLabel(
+          ear.earSide,
+          index,
+          ear.stimulusOutput,
+          ear.transducer,
+          ear.hearingInstrumentCondition,
+        ),
         frequencyHz: point.frequencyHz,
         levelDb: point.levelDb,
       })
@@ -287,15 +309,23 @@ export function earDisplayLabel(
   index: number,
   stimulusOutput?: AudgEarV1['stimulusOutput'],
   transducer?: AudgEarV1['transducer'],
+  hearingInstrumentCondition?: AudgEarV1['hearingInstrumentCondition'],
 ): string {
-  if (earSide === 'binaural') return 'Binaural'
+  const aidedSuffix = isAidedHearingInstrumentCondition(hearingInstrumentCondition)
+    ? ' (aided)'
+    : ''
+  if (earSide === 'binaural') return `Binaural${aidedSuffix}`
   const earName = earSide === 'left' ? 'Left' : earSide === 'right' ? 'Right' : `Ear ${index + 1}`
-  if (stimulusOutput === 'AC' && transducer === 'headphone') return `${earName} AC, headphone`
-  if (stimulusOutput === 'AC' && transducer === 'insert') return `${earName} AC, insert`
-  if (stimulusOutput === 'AC') return `${earName} AC`
-  if (stimulusOutput === 'SF') return `${earName} SF`
-  if (stimulusOutput === 'BC') return `${earName} BC`
-  return earName
+  if (stimulusOutput === 'AC' && transducer === 'headphone') {
+    return `${earName} AC, headphone${aidedSuffix}`
+  }
+  if (stimulusOutput === 'AC' && transducer === 'insert') {
+    return `${earName} AC, insert${aidedSuffix}`
+  }
+  if (stimulusOutput === 'AC') return `${earName} AC${aidedSuffix}`
+  if (stimulusOutput === 'SF') return `${earName} SF${aidedSuffix}`
+  if (stimulusOutput === 'BC') return `${earName} BC${aidedSuffix}`
+  return `${earName}${aidedSuffix}`
 }
 
 export function seriesColor(earSide: AudgEarV1['earSide'], unknownIndex: number): string {
@@ -312,10 +342,18 @@ function unknownEarHint(unknownIndex: number): 'left' | 'right' | undefined {
   return undefined
 }
 
-export function toChartSeries(audg: AudgDataV1): AudiogramChartSeries[] {
+export function toChartSeries(
+  audg: AudgDataV1,
+  options?: ToChartSeriesOptions,
+): AudiogramChartSeries[] {
+  const conditionFilter = options?.condition ?? 'all'
   let unknownIndex = 0
   const results: AudiogramChartSeries[] = []
   for (const [index, ear] of audg.ears.entries()) {
+    const aided = isAidedHearingInstrumentCondition(ear.hearingInstrumentCondition)
+    if (conditionFilter === 'unaided' && aided) continue
+    if (conditionFilter === 'aided' && !aided) continue
+
     const rawPoints = ear.tonePoints
       .flatMap((p) => {
         if (!isChartableFrequency(p.frequencyHz)) return []
@@ -361,13 +399,21 @@ export function toChartSeries(audg: AudgDataV1): AudiogramChartSeries[] {
     }
     if (points.length === 0) continue
 
-    const key = `${ear.earSide}-${ear.stimulusOutput ?? 'na'}-${index}`
+    const conditionTag = aided ? 'aided' : 'unaided'
+    const key = `${ear.earSide}-${ear.stimulusOutput ?? 'na'}-${conditionTag}-${index}`
     results.push({
       key,
-      label: earDisplayLabel(ear.earSide, earIndex, ear.stimulusOutput, ear.transducer),
+      label: earDisplayLabel(
+        ear.earSide,
+        earIndex,
+        ear.stimulusOutput,
+        ear.transducer,
+        ear.hearingInstrumentCondition,
+      ),
       earSide: ear.earSide,
       stimulusOutput: ear.stimulusOutput,
       transducer: ear.transducer,
+      hearingInstrumentCondition: ear.hearingInstrumentCondition,
       color: seriesColor(ear.earSide, earIndex),
       points,
     })

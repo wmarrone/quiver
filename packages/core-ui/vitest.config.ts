@@ -25,6 +25,8 @@ export default defineConfig({
         'src/components/audiogram/audiogram-speech-table.tsx',
         'src/components/audiogram/audiogram-retained-measures.ts',
         'src/components/audiogram/audg-parse-tolerate.ts',
+        'src/components/arrowSpeechIndex/asi-count-the-dots.ts',
+        'src/components/arrowSpeechIndex/asi-audiogram-panel.tsx',
       ],
       thresholds: {
         perFile: true,

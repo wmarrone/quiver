@@ -33,6 +33,8 @@ const ITEM_KEYS = [
   'effectiveDate',
   'reviewStatus',
   'surfaces',
+  'helpTitle',
+  'helpText',
 ]
 
 function appWithFeatures(features: string[], audit = vi.fn().mockResolvedValue(undefined)) {
@@ -84,7 +86,24 @@ describe('GET /api/definitions', () => {
     const res = await request(app).get('/api/definitions')
     const items = res.body.items as Array<Record<string, unknown>>
     for (const item of items) {
-      expect(Object.keys(item)).toEqual(ITEM_KEYS)
+      const keys = item.kind === 'kpi' ? [...ITEM_KEYS, 'kpi'] : ITEM_KEYS
+      expect(Object.keys(item)).toEqual(keys)
+      expect(item).toHaveProperty('helpTitle')
+      expect(item).toHaveProperty('helpText')
+      if (item.kind === 'kpi') {
+        expect(item.kpi).toEqual(
+          expect.objectContaining({
+            domain: expect.any(String),
+            kpiClass: expect.any(String),
+            direction: expect.any(String),
+            lowerIsBetter: expect.any(Boolean),
+            poolingKind: expect.any(String),
+            historySource: expect.stringMatching(/^(monthly-snapshot|live-as-of)$/),
+          }),
+        )
+      } else {
+        expect(item.kpi).toBeUndefined()
+      }
     }
     const closeRate = items.find((item) => item.id === 'vcp.close-rate')
     const activeLine = items.find((item) => item.id === 'rule.active-line')

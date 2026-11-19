@@ -90,6 +90,8 @@ describe('executeListDefinitions', () => {
   it('rejects extra keys before any composed call', async () => {
     let calls = 0
     const outcome = await executeListDefinitions({
+      actingOrgId: null,
+      effectiveActingOrgId: 1,
       ...base,
       input: { practiceSlug: 'home' },
       handle: () => {
@@ -98,7 +100,7 @@ describe('executeListDefinitions', () => {
     })
     expect(outcome).toEqual({
       kind: 'invalid',
-      detail: 'list_definitions accepts only kind, surface, and query',
+      detail: 'list_definitions accepts only kind, surface, query, orgSlug, domain, and kpiClass',
     })
     expect(calls).toBe(0)
   })
@@ -106,6 +108,8 @@ describe('executeListDefinitions', () => {
   it('lists the catalog and does not send X-Org-Context', async () => {
     let header: unknown
     const outcome = await executeListDefinitions({
+      actingOrgId: null,
+      effectiveActingOrgId: 1,
       ...base,
       input: {},
       handle: (req, res) => {
@@ -128,6 +132,8 @@ describe('executeListDefinitions', () => {
 
   it('filters by kind, surface, and query together', async () => {
     const outcome = await executeListDefinitions({
+      actingOrgId: null,
+      effectiveActingOrgId: 1,
       ...base,
       input: { kind: 'kpi', surface: 'vcp', query: 'close' },
       handle: (req, res) => {
@@ -145,6 +151,8 @@ describe('executeListDefinitions', () => {
 
   it('filters by surface alone and by a label query', async () => {
     const financial = await executeListDefinitions({
+      actingOrgId: null,
+      effectiveActingOrgId: 1,
       ...base,
       input: { surface: 'financial' },
       handle: (req, res) => {
@@ -158,6 +166,8 @@ describe('executeListDefinitions', () => {
       (financial.body as { definitions: { id: string }[] }).definitions.map((item) => item.id),
     ).toEqual(['rule.active-line', 'financial.invoiced'])
     const label = await executeListDefinitions({
+      actingOrgId: null,
+      effectiveActingOrgId: 1,
       ...base,
       input: { query: 'invoice line' },
       handle: (req, res) => {
@@ -174,6 +184,8 @@ describe('executeListDefinitions', () => {
 
   it('returns unauthorized, denial, failure, and an unreadable list', async () => {
     const unauthorized = await executeListDefinitions({
+      actingOrgId: null,
+      effectiveActingOrgId: 1,
       ...base,
       input: {},
       handle: (_req, res) => {
@@ -183,12 +195,16 @@ describe('executeListDefinitions', () => {
     })
     expect(unauthorized).toEqual({ kind: 'unauthorized' })
     const denied = await executeListDefinitions({
+      actingOrgId: null,
+      effectiveActingOrgId: 1,
       ...base,
       input: {},
       handle: respond({ type: '/problems/cross-org-denied' }, 403),
     })
     expect(denied).toEqual({ kind: 'denied', principal: null })
     const forbidden = await executeListDefinitions({
+      actingOrgId: null,
+      effectiveActingOrgId: 1,
       ...base,
       input: {},
       handle: (req, res) => {
@@ -202,6 +218,8 @@ describe('executeListDefinitions', () => {
       body: { status: 403, problem: { type: '/problems/forbidden' } },
     })
     const bad = await executeListDefinitions({
+      actingOrgId: null,
+      effectiveActingOrgId: 1,
       ...base,
       input: {},
       handle: (req, res) => {
@@ -211,6 +229,8 @@ describe('executeListDefinitions', () => {
     })
     expect(bad).toEqual({ kind: 'invalid', detail: LIST_DEFINITIONS_UNREADABLE })
     const notRecord = await executeListDefinitions({
+      actingOrgId: null,
+      effectiveActingOrgId: 1,
       ...base,
       input: {},
       handle: (req, res) => {
@@ -220,6 +240,8 @@ describe('executeListDefinitions', () => {
     })
     expect(notRecord).toEqual({ kind: 'invalid', detail: LIST_DEFINITIONS_UNREADABLE })
     const badRow = await executeListDefinitions({
+      actingOrgId: null,
+      effectiveActingOrgId: 1,
       ...base,
       input: {},
       handle: (req, res) => {
@@ -229,6 +251,8 @@ describe('executeListDefinitions', () => {
     })
     expect(badRow).toEqual({ kind: 'invalid', detail: LIST_DEFINITIONS_UNREADABLE })
     const badSurface = await executeListDefinitions({
+      actingOrgId: null,
+      effectiveActingOrgId: 1,
       ...base,
       input: {},
       handle: (req, res) => {
@@ -241,6 +265,8 @@ describe('executeListDefinitions', () => {
     })
     expect(badSurface).toEqual({ kind: 'invalid', detail: LIST_DEFINITIONS_UNREADABLE })
     const badVersion = await executeListDefinitions({
+      actingOrgId: null,
+      effectiveActingOrgId: 1,
       ...base,
       input: {},
       handle: (req, res) => {
@@ -250,6 +276,8 @@ describe('executeListDefinitions', () => {
     })
     expect(badVersion).toEqual({ kind: 'invalid', detail: LIST_DEFINITIONS_UNREADABLE })
     const badItems = await executeListDefinitions({
+      actingOrgId: null,
+      effectiveActingOrgId: 1,
       ...base,
       input: {},
       handle: (req, res) => {
@@ -259,6 +287,8 @@ describe('executeListDefinitions', () => {
     })
     expect(badItems).toEqual({ kind: 'invalid', detail: LIST_DEFINITIONS_UNREADABLE })
     const badSurfaces = await executeListDefinitions({
+      actingOrgId: null,
+      effectiveActingOrgId: 1,
       ...base,
       input: {},
       handle: (req, res) => {
@@ -272,6 +302,8 @@ describe('executeListDefinitions', () => {
     expect(badSurfaces).toEqual({ kind: 'invalid', detail: LIST_DEFINITIONS_UNREADABLE })
     for (const key of ['id', 'kind', 'label', 'unit', 'axis', 'reviewStatus', 'plainLanguage']) {
       const broken = await executeListDefinitions({
+        actingOrgId: null,
+        effectiveActingOrgId: 1,
         ...base,
         input: {},
         handle: (req, res) => {
@@ -288,6 +320,8 @@ describe('executeListDefinitions', () => {
 
   it('reads an omitted input and rejects a missing principal', async () => {
     const omitted = await executeListDefinitions({
+      actingOrgId: null,
+      effectiveActingOrgId: 1,
       ...base,
       input: undefined,
       handle: (req, res) => {
@@ -297,12 +331,16 @@ describe('executeListDefinitions', () => {
     })
     expect(omitted.kind).toBe('ok')
     const noPrincipal = await executeListDefinitions({
+      actingOrgId: null,
+      effectiveActingOrgId: 1,
       ...base,
       input: {},
       handle: respond(catalog),
     })
     expect(noPrincipal).toEqual({ kind: 'internal' })
     const blankSlug = await executeListDefinitions({
+      actingOrgId: null,
+      effectiveActingOrgId: 1,
       ...base,
       input: {},
       handle: (req, res) => {
@@ -311,5 +349,66 @@ describe('executeListDefinitions', () => {
       },
     })
     expect(blankSlug).toEqual({ kind: 'internal' })
+  })
+
+  it('filters KPIs by domain or class and rejects a conflicting kind', async () => {
+    const kpi = {
+      domain: 'revenue',
+      kpiClass: 'lagging',
+      direction: 'higherIsBetter',
+      lowerIsBetter: false,
+      poolingKind: 'sum',
+      poolingNotes: 'Sum the cents.',
+      historySource: 'monthly-snapshot',
+      alignmentNotice: null,
+    }
+    const withKpi = {
+      definitionVersion: 1,
+      items: [
+        { ...catalog.items[0], kpi: { ...kpi, domain: 'conversion', kpiClass: 'leading' } },
+        catalog.items[1],
+        { ...catalog.items[2], kpi },
+      ],
+    }
+    let calls = 0
+    const conflict = await executeListDefinitions({
+      actingOrgId: null,
+      effectiveActingOrgId: 1,
+      ...base,
+      input: { kind: 'rule', domain: 'revenue' },
+      handle: () => {
+        calls += 1
+      },
+    })
+    expect(conflict).toEqual({
+      kind: 'invalid',
+      detail: 'list_definitions accepts only kind, surface, query, orgSlug, domain, and kpiClass',
+    })
+    expect(calls).toBe(0)
+    const listed = await executeListDefinitions({
+      actingOrgId: null,
+      effectiveActingOrgId: 1,
+      ...base,
+      input: { domain: 'revenue' },
+      handle: (req, res) => {
+        stamp(req)
+        respond(withKpi)(req, res)
+      },
+    })
+    expect(listed.kind).toBe('ok')
+    if (listed.kind !== 'ok') return
+    const definitions = (listed.body as { definitions: Array<Record<string, unknown>> }).definitions
+    expect(definitions.map((item) => item.id)).toEqual(['financial.invoiced'])
+    expect(definitions[0]).toMatchObject({
+      kind: 'kpi',
+      domain: 'revenue',
+      kpiClass: 'lagging',
+      direction: 'higherIsBetter',
+      lowerIsBetter: false,
+      poolingKind: 'sum',
+    })
+    expect(definitions[0]).not.toHaveProperty('helpText')
+    expect(definitions[0]).not.toHaveProperty('poolingNotes')
+    expect(definitions[0]).not.toHaveProperty('historySource')
   })
 })

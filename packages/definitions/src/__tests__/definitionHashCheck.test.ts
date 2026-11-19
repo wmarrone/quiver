@@ -73,7 +73,7 @@ describe('definition hashes', () => {
   })
 
   it('fails a flagged computation change whose scope test did not change', () => {
-    const id = 'rule.excluded-invoice-statuses'
+    const id = 'rule.countable-invoice'
     const errors = definitionHashErrors({
       version: 2,
       baseline: {
@@ -90,7 +90,7 @@ describe('definition hashes', () => {
   })
 
   it('accepts a flagged computation change when the scope test changed and the version moved', () => {
-    const id = 'rule.excluded-invoice-statuses'
+    const id = 'rule.countable-invoice'
     const flaggedBaseline: Record<string, FlaggedHash> = {}
     for (const [flaggedId, scopeTest] of Object.entries(FLAGGED_SCOPE_TESTS)) {
       flaggedBaseline[flaggedId] = { entryHash: 'old', scopeTest, scopeTestHash: 'test' }

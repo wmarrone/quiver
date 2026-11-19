@@ -31,7 +31,16 @@ const defaultMeta: PlatformSettingsMetaPayload = {
     subscriptionCheckIntervalMinutes: 360,
   },
   bullseye: { defaultChart: { rings: 3, breakpoints: [5, 10, 15] } },
-  platform: { assistantMcp: false },
+  platform: {
+    assistantMcp: false,
+    assistantMcpWrite: false,
+    assistantMcpWritePerMinute: 300,
+    assistantMcpWritePerDay: 0,
+    assistantMcpDeactivatePerHour: 60,
+    assistantMcpUserPerMinute: 300,
+    assistantMcpIpPerMinute: 300,
+    documentsReaperEnabled: true,
+  },
   sources: {
     'suno.apiBaseUrl': 'default',
     'suno.appBaseUrl': 'default',
@@ -53,6 +62,13 @@ const defaultMeta: PlatformSettingsMetaPayload = {
     'noahEs.subscriptionCheckIntervalMinutes': 'default',
     'bullseye.defaultChart': 'default',
     'platform.assistant_mcp': 'default',
+    'platform.assistant_mcp_write': 'default',
+    'platform.assistant_mcp_write_per_minute': 'default',
+    'platform.assistant_mcp_write_per_day': 'default',
+    'platform.assistant_mcp_deactivate_per_hour': 'default',
+    'platform.assistant_mcp_user_per_minute': 'default',
+    'platform.assistant_mcp_ip_per_minute': 'default',
+    'platform.documents_reaper_enabled': 'default',
   },
   rejectedSources: {},
 }
@@ -88,6 +104,13 @@ const server = setupServer(
         'noahEs.subscriptionCheckIntervalMinutes': 'database',
         'bullseye.defaultChart': 'database',
         'platform.assistant_mcp': 'database',
+        'platform.assistant_mcp_write': 'database',
+        'platform.assistant_mcp_write_per_minute': 'database',
+        'platform.assistant_mcp_write_per_day': 'database',
+        'platform.assistant_mcp_deactivate_per_hour': 'database',
+        'platform.assistant_mcp_user_per_minute': 'database',
+        'platform.assistant_mcp_ip_per_minute': 'database',
+        'platform.documents_reaper_enabled': 'database',
       },
       rejectedSources: {},
     }
@@ -151,12 +174,30 @@ describe('AdminPlatformSettingsRoute', () => {
         subscriptionCheckIntervalMinutes: 360,
       },
       bullseye: { defaultChart: { rings: 3, breakpoints: [5, 10, 15] } },
-      platform: { assistantMcp: false },
+      platform: {
+        assistantMcp: false,
+        assistantMcpWrite: false,
+        assistantMcpWritePerMinute: 300,
+        assistantMcpWritePerDay: 0,
+        assistantMcpDeactivatePerHour: 60,
+        assistantMcpUserPerMinute: 300,
+        assistantMcpIpPerMinute: 300,
+        documentsReaperEnabled: true,
+      },
     })
     await waitFor(() => expect(screen.getAllByText('Database').length).toBeGreaterThan(0))
     expect(putBody).toMatchObject({
       bullseye: { defaultChart: { rings: 3, breakpoints: [5, 10, 15] } },
-      platform: { assistantMcp: false },
+      platform: {
+        assistantMcp: false,
+        assistantMcpWrite: false,
+        assistantMcpWritePerMinute: 300,
+        assistantMcpWritePerDay: 0,
+        assistantMcpDeactivatePerHour: 60,
+        assistantMcpUserPerMinute: 300,
+        assistantMcpIpPerMinute: 300,
+        documentsReaperEnabled: true,
+      },
     })
   })
 
@@ -164,7 +205,16 @@ describe('AdminPlatformSettingsRoute', () => {
     currentMeta = {
       ...defaultMeta,
       bullseye: { defaultChart: { rings: 4, breakpoints: [3, 6, 10, 17] } },
-      platform: { assistantMcp: false },
+      platform: {
+        assistantMcp: false,
+        assistantMcpWrite: false,
+        assistantMcpWritePerMinute: 300,
+        assistantMcpWritePerDay: 0,
+        assistantMcpDeactivatePerHour: 60,
+        assistantMcpUserPerMinute: 300,
+        assistantMcpIpPerMinute: 300,
+        documentsReaperEnabled: true,
+      },
       sources: { ...defaultMeta.sources, 'bullseye.defaultChart': 'default' },
       rejectedSources: { 'bullseye.defaultChart': ['database'] },
     }
@@ -199,7 +249,16 @@ describe('AdminPlatformSettingsRoute', () => {
     currentMeta = {
       ...defaultMeta,
       bullseye: { defaultChart: { rings: 2, breakpoints: [190, 199] } },
-      platform: { assistantMcp: false },
+      platform: {
+        assistantMcp: false,
+        assistantMcpWrite: false,
+        assistantMcpWritePerMinute: 300,
+        assistantMcpWritePerDay: 0,
+        assistantMcpDeactivatePerHour: 60,
+        assistantMcpUserPerMinute: 300,
+        assistantMcpIpPerMinute: 300,
+        documentsReaperEnabled: true,
+      },
     }
     renderPage()
     await screen.findByRole('spinbutton', { name: 'Rings' })

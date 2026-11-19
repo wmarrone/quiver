@@ -1,4 +1,10 @@
 import type { IncomingMessage, ServerResponse } from 'node:http'
+import {
+  DEFINITIONS,
+  DEFINITION_VERSION,
+  REMOVED_DEFINITION_IDS,
+  definitionSurfaces,
+} from '@quiver/definitions'
 import { describe, expect, it } from 'vitest'
 import type { Principal } from '../../types/principal'
 import { DEFINITIONS_CATALOG_UNREADABLE } from '../definitionsCatalog'
@@ -57,6 +63,8 @@ describe('executeGetDefinition', () => {
   it('rejects a bad id before any composed call', async () => {
     let calls = 0
     const outcome = await executeGetDefinition({
+      actingOrgId: null,
+      effectiveActingOrgId: 1,
       ...base,
       input: { id: 'Close Rate' },
       handle: () => {
@@ -65,7 +73,7 @@ describe('executeGetDefinition', () => {
     })
     expect(outcome).toEqual({
       kind: 'invalid',
-      detail: 'get_definition accepts only id, in prefix.name form',
+      detail: 'get_definition accepts only id, in prefix.name form, and orgSlug',
     })
     expect(calls).toBe(0)
   })
@@ -73,6 +81,8 @@ describe('executeGetDefinition', () => {
   it('rejects extra keys before any composed call', async () => {
     let calls = 0
     const outcome = await executeGetDefinition({
+      actingOrgId: null,
+      effectiveActingOrgId: 1,
       ...base,
       input: { id: 'vcp.close-rate', practiceSlug: 'home' },
       handle: () => {
@@ -81,10 +91,12 @@ describe('executeGetDefinition', () => {
     })
     expect(outcome).toEqual({
       kind: 'invalid',
-      detail: 'get_definition accepts only id, in prefix.name form',
+      detail: 'get_definition accepts only id, in prefix.name form, and orgSlug',
     })
     expect(calls).toBe(0)
     const omitted = await executeGetDefinition({
+      actingOrgId: null,
+      effectiveActingOrgId: 1,
       ...base,
       input: undefined,
       handle: () => {
@@ -93,7 +105,7 @@ describe('executeGetDefinition', () => {
     })
     expect(omitted).toEqual({
       kind: 'invalid',
-      detail: 'get_definition accepts only id, in prefix.name form',
+      detail: 'get_definition accepts only id, in prefix.name form, and orgSlug',
     })
     expect(calls).toBe(0)
   })
@@ -101,6 +113,8 @@ describe('executeGetDefinition', () => {
   it('returns the entry and its resolved inputs without X-Org-Context', async () => {
     let header: unknown
     const outcome = await executeGetDefinition({
+      actingOrgId: null,
+      effectiveActingOrgId: 1,
       ...base,
       input: { id: 'vcp.close-rate' },
       handle: (req, res) => {
@@ -119,8 +133,45 @@ describe('executeGetDefinition', () => {
     })
   })
 
+  it('fails closed for every removed definition id', async () => {
+    for (const removed of REMOVED_DEFINITION_IDS) {
+      const outcome = await executeGetDefinition({
+        actingOrgId: null,
+        effectiveActingOrgId: 1,
+        ...base,
+        input: { id: removed.id },
+        handle: (req, res) => {
+          stamp(req)
+          respond({
+            definitionVersion: DEFINITION_VERSION,
+            items: DEFINITIONS.map((entry) => ({
+              id: entry.id,
+              kind: entry.kind,
+              version: entry.version,
+              label: entry.label,
+              unit: entry.unit,
+              axis: entry.axis,
+              plainLanguage: entry.plainLanguage,
+              inputs: [...entry.inputs],
+              fields: [...entry.fields],
+              bucketDate: entry.bucketDate,
+              completionClock: entry.completionClock,
+              grain: entry.grain,
+              effectiveDate: entry.effectiveDate,
+              reviewStatus: entry.reviewStatus,
+              surfaces: definitionSurfaces(entry.id),
+            })),
+          })(req, res)
+        },
+      })
+      expect(outcome).toEqual({ kind: 'invalid', detail: 'No definition has that id.' })
+    }
+  })
+
   it('rejects an unknown id', async () => {
     const outcome = await executeGetDefinition({
+      actingOrgId: null,
+      effectiveActingOrgId: 1,
       ...base,
       input: { id: 'vcp.missing' },
       handle: (req, res) => {
@@ -133,6 +184,8 @@ describe('executeGetDefinition', () => {
 
   it('returns unauthorized, denial, failure, and an unreadable catalog', async () => {
     const unauthorized = await executeGetDefinition({
+      actingOrgId: null,
+      effectiveActingOrgId: 1,
       ...base,
       input: { id: 'vcp.close-rate' },
       handle: (_req, res) => {
@@ -142,12 +195,16 @@ describe('executeGetDefinition', () => {
     })
     expect(unauthorized).toEqual({ kind: 'unauthorized' })
     const denied = await executeGetDefinition({
+      actingOrgId: null,
+      effectiveActingOrgId: 1,
       ...base,
       input: { id: 'vcp.close-rate' },
       handle: respond({ type: '/problems/cross-org-denied' }, 403),
     })
     expect(denied).toEqual({ kind: 'denied', principal: null })
     const forbidden = await executeGetDefinition({
+      actingOrgId: null,
+      effectiveActingOrgId: 1,
       ...base,
       input: { id: 'vcp.close-rate' },
       handle: (req, res) => {
@@ -157,6 +214,8 @@ describe('executeGetDefinition', () => {
     })
     expect(forbidden.kind).toBe('failed')
     const bad = await executeGetDefinition({
+      actingOrgId: null,
+      effectiveActingOrgId: 1,
       ...base,
       input: { id: 'vcp.close-rate' },
       handle: (req, res) => {
@@ -166,6 +225,8 @@ describe('executeGetDefinition', () => {
     })
     expect(bad).toEqual({ kind: 'invalid', detail: DEFINITIONS_CATALOG_UNREADABLE })
     const missingInput = await executeGetDefinition({
+      actingOrgId: null,
+      effectiveActingOrgId: 1,
       ...base,
       input: { id: 'vcp.close-rate' },
       handle: (req, res) => {
@@ -178,6 +239,8 @@ describe('executeGetDefinition', () => {
     })
     expect(missingInput).toEqual({ kind: 'invalid', detail: GET_DEFINITION_UNREADABLE })
     const badInputs = await executeGetDefinition({
+      actingOrgId: null,
+      effectiveActingOrgId: 1,
       ...base,
       input: { id: 'vcp.close-rate' },
       handle: (req, res) => {
@@ -187,6 +250,8 @@ describe('executeGetDefinition', () => {
     })
     expect(badInputs).toEqual({ kind: 'invalid', detail: DEFINITIONS_CATALOG_UNREADABLE })
     const notRecord = await executeGetDefinition({
+      actingOrgId: null,
+      effectiveActingOrgId: 1,
       ...base,
       input: { id: 'vcp.close-rate' },
       handle: (req, res) => {
@@ -196,6 +261,8 @@ describe('executeGetDefinition', () => {
     })
     expect(notRecord).toEqual({ kind: 'invalid', detail: DEFINITIONS_CATALOG_UNREADABLE })
     const badRow = await executeGetDefinition({
+      actingOrgId: null,
+      effectiveActingOrgId: 1,
       ...base,
       input: { id: 'vcp.close-rate' },
       handle: (req, res) => {
@@ -205,6 +272,8 @@ describe('executeGetDefinition', () => {
     })
     expect(badRow).toEqual({ kind: 'invalid', detail: DEFINITIONS_CATALOG_UNREADABLE })
     const missingItems = await executeGetDefinition({
+      actingOrgId: null,
+      effectiveActingOrgId: 1,
       ...base,
       input: { id: 'vcp.close-rate' },
       handle: (req, res) => {
@@ -230,6 +299,8 @@ describe('executeGetDefinition', () => {
       'surfaces',
     ]) {
       const broken = await executeGetDefinition({
+        actingOrgId: null,
+        effectiveActingOrgId: 1,
         ...base,
         input: { id: 'vcp.close-rate' },
         handle: (req, res) => {
@@ -250,12 +321,16 @@ describe('executeGetDefinition', () => {
 
   it('rejects a missing principal and a blank slug', async () => {
     const noPrincipal = await executeGetDefinition({
+      actingOrgId: null,
+      effectiveActingOrgId: 1,
       ...base,
       input: { id: 'vcp.close-rate' },
       handle: respond(catalog),
     })
     expect(noPrincipal).toEqual({ kind: 'internal' })
     const blankSlug = await executeGetDefinition({
+      actingOrgId: null,
+      effectiveActingOrgId: 1,
       ...base,
       input: { id: 'vcp.close-rate' },
       handle: (req, res) => {

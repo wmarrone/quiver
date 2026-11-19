@@ -85,21 +85,11 @@ describe('executeGetPractice', () => {
   }
 
   it('rejects a malformed slug before composition', async () => {
-    let calls = 0
-    const outcome = await executeGetPractice({
-      ...base,
-      input: { practiceSlug: 'has space' },
-      handle: () => {
-        calls += 1
-      },
-    })
-    expect(outcome).toEqual({
-      kind: 'invalid',
-      detail: 'practiceSlug must be 1–24 alphanumeric characters',
-    })
-    expect(calls).toBe(0)
+    expect(getPracticeInputSchema.safeParse({ practiceSlug: 'has space' }).success).toBe(false)
     await expect(
       executeGetPractice({
+        actingOrgId: null,
+        effectiveActingOrgId: 1,
         ...base,
         input: {},
         handle: () => {
@@ -109,6 +99,8 @@ describe('executeGetPractice', () => {
     ).rejects.toThrow('compose failed')
     await expect(
       executeGetPractice({
+        actingOrgId: null,
+        effectiveActingOrgId: 1,
         ...base,
         input: {},
         handle: () => {
@@ -121,6 +113,8 @@ describe('executeGetPractice', () => {
   it('stops on a cross-org denial and does not read locations', async () => {
     const urls: string[] = []
     const again = await executeGetPractice({
+      actingOrgId: null,
+      effectiveActingOrgId: 1,
       ...base,
       input: { practiceSlug: 'Other' },
       handle: (req, res) => {
@@ -140,6 +134,8 @@ describe('executeGetPractice', () => {
 
   it('filters owned rows by the composed slug and keeps a non-200 part', async () => {
     const outcome = await executeGetPractice({
+      actingOrgId: null,
+      effectiveActingOrgId: 1,
       ...base,
       input: { practiceSlug: 'home' },
       handle: (req, res) => {
@@ -161,19 +157,22 @@ describe('executeGetPractice', () => {
     })
     expect(outcome.kind).toBe('failed')
     if (outcome.kind !== 'failed') return
-    expect(outcome.body).toMatchObject({ practice: { id: 4, name: 'Home' } })
+    expect(outcome.body).toMatchObject({ practice: { name: 'Home' } })
+    expect(JSON.stringify(outcome.body)).not.toContain('"id"')
     expect((outcome.body as { locations: unknown }).locations).toEqual([
       { ownerOrgSlug: 'member', name: 'HQ' },
     ])
     expect((outcome.body as { operatingUnits: unknown }).operatingUnits).toEqual({
       status: 403,
-      problem: { type: '/problems/forbidden' },
+      problem: { type: '/problems/forbidden', status: 403 },
     })
   })
 
   it('fails closed when the composed principal or its slug is missing', async () => {
     const urls: string[] = []
     const missing = await executeGetPractice({
+      actingOrgId: null,
+      effectiveActingOrgId: 1,
       ...base,
       input: { practiceSlug: 'home' },
       handle: (req, res) => {
@@ -187,6 +186,8 @@ describe('executeGetPractice', () => {
     expect(missing).toEqual({ kind: 'internal' })
     expect(urls).toEqual(['/api/org-profile?ownerPracticeSlug=home'])
     const blank = await executeGetPractice({
+      actingOrgId: null,
+      effectiveActingOrgId: 1,
       ...base,
       input: {},
       handle: (req, res) => {
@@ -200,6 +201,8 @@ describe('executeGetPractice', () => {
   it('returns only the profile problem when the default profile is 400 and stops on 401', async () => {
     const urls: string[] = []
     const omitted = await executeGetPractice({
+      actingOrgId: null,
+      effectiveActingOrgId: 1,
       ...base,
       input: {},
       handle: (req, res) => {
@@ -216,10 +219,12 @@ describe('executeGetPractice', () => {
       kind: 'failed',
       principal: { effectiveOrgId: 4, effectiveOrgSlug: 'home' },
       body: {
-        practice: { status: 400, problem: { type: '/problems/bad-request' } },
+        practice: { status: 400, problem: { type: '/problems/bad-request', status: 400 } },
       },
     })
     const unauthorized = await executeGetPractice({
+      actingOrgId: null,
+      effectiveActingOrgId: 1,
       ...base,
       input: { practiceSlug: 'home' },
       handle: respond({
@@ -231,6 +236,8 @@ describe('executeGetPractice', () => {
     })
     expect(unauthorized).toEqual({ kind: 'unauthorized' })
     const profileDenied = await executeGetPractice({
+      actingOrgId: null,
+      effectiveActingOrgId: 1,
       ...base,
       input: {},
       handle: respond({
@@ -239,6 +246,8 @@ describe('executeGetPractice', () => {
     })
     expect(profileDenied).toEqual({ kind: 'unauthorized' })
     const locationsDenied = await executeGetPractice({
+      actingOrgId: null,
+      effectiveActingOrgId: 1,
       ...base,
       input: {},
       handle: (req, res) => {
@@ -255,6 +264,8 @@ describe('executeGetPractice', () => {
 
   it('reads a slug without an ops-scope pre-check and keeps the first principal', async () => {
     const outcome = await executeGetPractice({
+      actingOrgId: null,
+      effectiveActingOrgId: 1,
       ...base,
       input: { practiceSlug: 'HOME' },
       handle: (req, res) => {
@@ -287,6 +298,8 @@ describe('executeGetPractice', () => {
 
   it('uses the org-profile principal when the slug is omitted and denies a later cross-org part', async () => {
     const owned = await executeGetPractice({
+      actingOrgId: null,
+      effectiveActingOrgId: 1,
       ...base,
       input: {},
       handle: (req, res) => {
@@ -308,6 +321,8 @@ describe('executeGetPractice', () => {
       locations: [{ ownerOrgSlug: 'home', name: 'HQ' }],
     })
     const deniedLater = await executeGetPractice({
+      actingOrgId: null,
+      effectiveActingOrgId: 1,
       ...base,
       input: { practiceSlug: 'home' },
       handle: (req, res) => {
@@ -330,6 +345,8 @@ describe('executeGetPractice', () => {
 
   it('keeps the other parts when a locations read fails, and stops on 401', async () => {
     const omittedInput = await executeGetPractice({
+      actingOrgId: null,
+      effectiveActingOrgId: 1,
       ...base,
       input: undefined,
       handle: respond({
@@ -338,6 +355,8 @@ describe('executeGetPractice', () => {
     })
     expect(omittedInput).toEqual({ kind: 'unauthorized' })
     const locationsFailed = await executeGetPractice({
+      actingOrgId: null,
+      effectiveActingOrgId: 1,
       ...base,
       input: { practiceSlug: 'home' },
       handle: (req, res) => {
@@ -355,8 +374,8 @@ describe('executeGetPractice', () => {
     expect(locationsFailed.kind).toBe('failed')
     if (locationsFailed.kind !== 'failed') return
     expect(locationsFailed.body).toEqual({
-      practice: { id: 4 },
-      locations: { status: 500, problem: { type: '/problems/upstream' } },
+      practice: {},
+      locations: { status: 500, problem: { type: '/problems/upstream', status: 500 } },
       operatingUnits: [],
     })
   })
@@ -364,6 +383,8 @@ describe('executeGetPractice', () => {
   it('destroys the composed response when an inner call exceeds the timeout', async () => {
     await expect(
       executeGetPractice({
+        actingOrgId: null,
+        effectiveActingOrgId: 1,
         ...base,
         input: {},
         timeoutMs: 20,

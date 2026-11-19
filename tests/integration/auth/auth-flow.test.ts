@@ -38,6 +38,7 @@ describeDb('integration: auth flow (initiate → callback → session)', () => {
   })
 
   afterEach(() => {
+    vi.unstubAllEnvs()
     vi.clearAllMocks()
   })
 

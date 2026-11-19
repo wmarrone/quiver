@@ -3,6 +3,7 @@ import type {
   ArchimedesLeverDefinition,
   ArchimedesLeverGroup,
   ArchimedesLeverKey,
+  ArchimedesPulledKey,
 } from './levers.js'
 import type { VcpPlannerActualsSource } from '../api/vcpPlanner.js'
 import type { VcpActualsHorizon } from '../vcp/metrics.js'
@@ -58,10 +59,9 @@ export type ArchimedesScenarioSimInput = {
 /** Which control is the source of truth for the two-way hours↔demand link. */
 export type ArchimedesThroughputSource = 'hours' | 'demand'
 
-/** Lever keys (plus usedHours) populated from measured actuals and locked on Current Actuals. */
-export type ArchimedesPulledKey = ArchimedesLeverKey | 'usedHours'
+export type { ArchimedesPulledKey }
 
-export type ArchimedesHydrationCalibrationMethod = 'residual' | 'count'
+export type ArchimedesHydrationCalibrationMethod = 'residual' | 'count' | 'unavailable'
 
 /**
  * How `existingSeenRate` was chosen during Planner hydration.
@@ -70,7 +70,7 @@ export type ArchimedesHydrationCalibrationMethod = 'residual' | 'count'
  */
 export type ArchimedesHydrationCalibration = {
   method: ArchimedesHydrationCalibrationMethod
-  existingSeenRate: number
+  existingSeenRate: number | null
   /** Measured used provider minutes per month (residual path). */
   measuredUsedMinutesPerMonth?: number
   /** Modelled new + repurchase minutes per month before residual (residual path). */

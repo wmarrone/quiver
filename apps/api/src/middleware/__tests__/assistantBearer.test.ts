@@ -1,11 +1,12 @@
 import type { NextFunction, Request, Response } from 'express'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { PLATFORM_ORG_TYPE_CODE } from '@quiver/types'
 import { AccessTokenVerificationError } from '../../services/cognito/CognitoAccessTokenVerifier'
 import { AssistantGrantService } from '../../services/assistant/AssistantGrantService'
 import { MemoryAssistantLimiter } from '../../services/assistant/assistantLimiter'
 import { MemoryAssistantUnitOfWork } from '../../__tests__/support/memoryAssistantStore'
 import { createComposedRequest } from '../../mcp/composeRequest'
+import { PROBLEM_TYPES } from '../problemJson'
 import { AssistantBearerAuthenticator } from '../assistantBearer'
 
 vi.mock('../../services/users/UserOrgMembershipService', () => ({
@@ -67,6 +68,11 @@ describe('AssistantBearerAuthenticator', () => {
     isAdmin: boolean
     isProvider: boolean
   } | null
+  let forced:
+    | { kind: 'ok'; home: NonNullable<typeof home> }
+    | { kind: 'miss' }
+    | { kind: 'no_principal' }
+    | null
   let grants: AssistantGrantService
   let authenticator: AssistantBearerAuthenticator
   let flag = true
@@ -83,7 +89,11 @@ describe('AssistantBearerAuthenticator', () => {
       email: 'ada@example.com',
     }
     home = { orgId: 3, orgSlug: 'practice', orgType: 1, isAdmin: false, isProvider: false }
-    vi.mocked(resolveHomeOrgForUser).mockImplementation(async () => home as never)
+    forced = null
+    vi.mocked(resolveHomeOrgForUser).mockImplementation(async () => {
+      if (forced != null) return forced
+      return home == null ? { kind: 'no_principal' as const } : { kind: 'ok' as const, home }
+    })
     const uow = new MemoryAssistantUnitOfWork()
     const cipher = {
       async encrypt(_p: string, subject: string, plaintext: string) {
@@ -206,6 +216,31 @@ describe('AssistantBearerAuthenticator', () => {
     const oddCase = await run(mockReq({ path: '/Org-profile' }))
     expect(oddCase.res.statusCode).toBe(401)
     expect(audits).toEqual([])
+  })
+
+  it('rejects a direct KPI history token and accepts the same path when it is composed', async () => {
+    audits.length = 0
+    const direct = await run(mockReq({ baseUrl: '/api/vcp', path: '/kpi-history' }))
+    expect(direct.res.statusCode).toBe(401)
+    expect(direct.nexted).toBe(false)
+    const slash = await run(mockReq({ baseUrl: '/api/vcp', path: '/kpi-history/' }))
+    expect(slash.res.statusCode).toBe(401)
+    const oddCase = await run(mockReq({ baseUrl: '/api/vcp', path: '/KPI-history' }))
+    expect(oddCase.res.statusCode).toBe(401)
+    const posted = await run(mockReq({ method: 'POST', baseUrl: '/api/vcp', path: '/kpi-history' }))
+    expect(posted.res.statusCode).toBe(401)
+    const tree = await run(mockReq({ baseUrl: '/api/vcp', path: '/kpi-history/tree' }))
+    expect(tree.res.statusCode).toBe(401)
+    expect(audits).toEqual([])
+    const composed = createComposedRequest({
+      url: '/api/vcp/kpi-history',
+      authorization: 'Bearer good',
+      remoteAddress: '203.0.113.50',
+    })
+    composed.req.method = 'GET'
+    Object.assign(composed.req, { baseUrl: '/api/vcp', path: '/kpi-history' })
+    const inner = await run(composed.req, 'read')
+    expect(inner.nexted).toBe(true)
   })
 
   it('allowlists GET /api/definitions and rejects a slash, a different case, and HEAD', async () => {
@@ -337,5 +372,168 @@ describe('AssistantBearerAuthenticator', () => {
     )
     expect(nexted).toBe(true)
     expect(limited.statusCode).not.toBe(429)
+  })
+
+  function composedOrgProfile(actingOrgId: number | null) {
+    const composed = createComposedRequest({
+      url: '/api/org-profile',
+      authorization: 'Bearer good',
+      remoteAddress: '203.0.113.50',
+      actingOrgId,
+    })
+    composed.req.method = 'GET'
+    Object.assign(composed.req, { baseUrl: '/api', path: '/org-profile' })
+    return composed.req
+  }
+
+  it('returns active-org-unavailable for a composed miss, a dead membership, and a mismatched marker', async () => {
+    for (const next of [
+      { kind: 'miss' as const },
+      { kind: 'no_principal' as const },
+      {
+        kind: 'ok' as const,
+        home: { orgId: 99, orgSlug: 'other', orgType: 1, isAdmin: false, isProvider: false },
+      },
+    ]) {
+      forced = next
+      const result = await run(composedOrgProfile(9), 'read')
+      expect(result.nexted).toBe(false)
+      expect(result.res.statusCode).toBe(403)
+      expect(result.res.body).toMatchObject({
+        type: PROBLEM_TYPES.activeOrgUnavailable,
+        title: 'Active organization no longer available',
+        status: 403,
+      })
+    }
+  })
+
+  it('keeps an outer no_principal on org_deactivated', async () => {
+    forced = { kind: 'no_principal' }
+    const result = await run(mockReq())
+    expect(result.res.statusCode).toBe(401)
+    expect(result.nexted).toBe(false)
+    expect(audits.at(-1)?.details).toMatchObject({ reason: 'org_deactivated' })
+  })
+
+  it('builds a composed principal that is not the outer principal and has no copied org tree', async () => {
+    const outer = {
+      orgId: 3,
+      homeFinancialTree: { orgIds: [3] },
+      effectiveOrgAdmission: { targetOrgId: 3 },
+    }
+    const first = composedOrgProfile(null)
+    Object.assign(first, { principal: outer })
+    const opened = await run(first, 'read')
+    expect(opened.nexted).toBe(true)
+    expect(first.principal).not.toBe(outer)
+    expect(first.principal?.homeFinancialTree).toBeUndefined()
+    expect(first.principal?.effectiveOrgAdmission).toBeUndefined()
+    const second = composedOrgProfile(null)
+    await run(second, 'read')
+    expect(second.principal).not.toBe(first.principal)
+  })
+})
+
+describe('AssistantBearerAuthenticator per-IP limit', () => {
+  const verify = vi.fn(async () => {
+    throw new Error('should not verify')
+  })
+
+  beforeEach(() => {
+    vi.stubEnv('QUIVER_INTEGRATION_DB', '')
+    verify.mockClear()
+  })
+
+  afterEach(() => {
+    vi.unstubAllEnvs()
+  })
+
+  function authenticator(mcpIpPerMinute?: () => Promise<number | 'invalid'>) {
+    return new AssistantBearerAuthenticator({
+      dataSource: { getRepository: () => ({ findOne: async () => null }) } as never,
+      verifier: { verify } as never,
+      grants: {} as never,
+      oauthClientId: CLIENT,
+      flagOn: async () => true,
+      ...(mcpIpPerMinute != null ? { mcpIpPerMinute } : {}),
+      limiter: new MemoryAssistantLimiter(),
+      resourceMetadataUrl: 'https://api.example/.well-known/oauth-protected-resource',
+      audit: async () => undefined,
+    })
+  }
+
+  /** Status codes for `count` tokenless calls from one IP. 401 means the IP limit let it through. */
+  async function statuses(
+    auth: AssistantBearerAuthenticator,
+    count: number,
+    surface: 'read' | 'mcp' = 'mcp',
+  ): Promise<number[]> {
+    const out: number[] = []
+    for (let i = 0; i < count; i += 1) {
+      const res = mockRes()
+      const next = vi.fn()
+      await auth.authenticate(
+        mockReq({ headers: {}, ip: '198.51.100.20' }),
+        res as unknown as Response,
+        next,
+        { surface },
+      )
+      expect(next).not.toHaveBeenCalled()
+      out.push(res.statusCode)
+    }
+    return out
+  }
+
+  it('refuses call 301 from one IP at the default of 300 and runs nothing for it', async () => {
+    const codes = await statuses(authenticator(), 301)
+    expect(codes.slice(0, 300).every((code) => code === 401)).toBe(true)
+    expect(codes[300]).toBe(429)
+    expect(verify).not.toHaveBeenCalled()
+  })
+
+  it('uses the setting: 300 limits at 301, 0 never limits, 301 clamps to 300', async () => {
+    const at300 = await statuses(
+      authenticator(async () => 300),
+      301,
+    )
+    expect(at300.lastIndexOf(401)).toBe(299)
+    expect(at300[300]).toBe(429)
+
+    const unlimited = await statuses(
+      authenticator(async () => 0),
+      350,
+    )
+    expect(unlimited.every((code) => code === 401)).toBe(true)
+
+    const clamped = await statuses(
+      authenticator(async () => 301),
+      301,
+    )
+    expect(clamped.lastIndexOf(401)).toBe(299)
+    expect(clamped[300]).toBe(429)
+  })
+
+  it('refuses the first call when the setting is invalid or cannot be read', async () => {
+    for (const read of [
+      async () => -1,
+      async () => 1.5,
+      async () => 'invalid' as const,
+      async () => {
+        throw new Error('settings down')
+      },
+    ]) {
+      expect(await statuses(authenticator(read), 1)).toEqual([429])
+    }
+    expect(verify).not.toHaveBeenCalled()
+  })
+
+  it('keeps the direct Bearer read limit at 120 whatever the MCP setting says', async () => {
+    const codes = await statuses(
+      authenticator(async () => 0),
+      121,
+      'read',
+    )
+    expect(codes.lastIndexOf(401)).toBe(119)
+    expect(codes[120]).toBe(429)
   })
 })

@@ -20,6 +20,10 @@ vi.mock('../../services/operational/resolveOpsScope', () => ({
   resolveOpsScope: (...args: unknown[]) => mockResolveOpsScope(...args),
 }))
 
+vi.mock('../../services/operational/readableOpsScope', () => ({
+  readableOpsScope: (...args: unknown[]) => mockResolveOpsScope(...args),
+}))
+
 const principal = testPrincipal({
   userId: 1,
   orgId: 1,
@@ -31,9 +35,7 @@ const principal = testPrincipal({
 function appWithFeatures(features: string[]) {
   mockResolve.mockResolvedValue({
     features,
-    decisions: Object.fromEntries(
-      features.map((k) => [k, { granted: true, visible: true }]),
-    ),
+    decisions: Object.fromEntries(features.map((k) => [k, { granted: true, visible: true }])),
   })
   const app = express()
   app.use((req, _res, next) => {

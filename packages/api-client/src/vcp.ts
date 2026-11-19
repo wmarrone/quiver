@@ -13,9 +13,12 @@ import type {
   VcpPlanProjectResponse,
   VcpPlanRevisionListResponse,
   VcpPlanStatus,
+  KpiHistoryResponse,
+  KpiHistoryTreeResponse,
   VcpPlannerActualsQuery,
   VcpPlannerActualsResponse,
 } from '@quiver/types'
+import { kpiHistoryResponse } from '@quiver/types'
 import type { ApiRequester } from './client.js'
 
 function ctx(xOrgContext?: string) {
@@ -27,6 +30,22 @@ export type VcpApi = {
     query: VcpPlannerActualsQuery,
     xOrgContext?: string,
   ): Promise<VcpPlannerActualsResponse>
+  getKpiHistory(
+    query: {
+      nodes?: string
+      months?: number
+      endMonth?: string
+      includeCurrentMonth?: boolean
+      includeBreakdown?: boolean
+      kpiId?: string
+      domain?: string
+      kpiClass?: string
+      pageSize?: number
+      cursor?: string
+    },
+    xOrgContext?: string,
+  ): Promise<KpiHistoryResponse>
+  getKpiHistoryTree(xOrgContext?: string): Promise<KpiHistoryTreeResponse>
   listPlans(query?: { status?: VcpPlanStatus }, xOrgContext?: string): Promise<VcpPlanListResponse>
   createPlan(body: CreateVcpPlanRequest, xOrgContext?: string): Promise<VcpPlanDetailResponse>
   createPlanFromBreakout(
@@ -100,6 +119,31 @@ export type VcpApi = {
 
 export function createVcpApi(client: ApiRequester): VcpApi {
   return {
+    async getKpiHistory(query, xOrgContext) {
+      const body = await client.request<unknown>('GET', '/api/vcp/kpi-history', {
+        ...ctx(xOrgContext),
+        query: {
+          nodes: query.nodes,
+          months: query.months,
+          endMonth: query.endMonth,
+          includeCurrentMonth: query.includeCurrentMonth === true ? 'true' : undefined,
+          includeBreakdown: query.includeBreakdown === true ? 'true' : undefined,
+          kpiId: query.kpiId,
+          domain: query.domain,
+          kpiClass: query.kpiClass,
+          pageSize: query.pageSize,
+          cursor: query.cursor,
+        },
+      })
+      return kpiHistoryResponse.parse(body)
+    },
+    getKpiHistoryTree(xOrgContext) {
+      return client.request<KpiHistoryTreeResponse>(
+        'GET',
+        '/api/vcp/kpi-history/tree',
+        ctx(xOrgContext),
+      )
+    },
     getPlannerActuals(query, xOrgContext) {
       return client.request<VcpPlannerActualsResponse>('GET', '/api/vcp/planner/actuals', {
         ...ctx(xOrgContext),

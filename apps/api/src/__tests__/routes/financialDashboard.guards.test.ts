@@ -3,7 +3,7 @@ import type { DataSource } from 'typeorm'
 import { createFinancialDashboardRouter } from '../../routes/financialDashboard'
 
 describe('createFinancialDashboardRouter guards', () => {
-  it('mounts PHI on worklist and ledger routes only, and keeps practice vs portfolio as separate paths', () => {
+  it('mounts PHI on practice patient routes only, and keeps practice vs portfolio as separate paths', () => {
     const dataSource = { getRepository: vi.fn() } as unknown as DataSource
     const router = createFinancialDashboardRouter(dataSource, {
       getEffective: vi.fn(),
@@ -21,9 +21,11 @@ describe('createFinancialDashboardRouter guards', () => {
     expect(layerCount('/practice/month-to-date')).toBeGreaterThan(0)
     expect(layerCount('/portfolio/month-to-date')).toBeGreaterThan(0)
     expect(layerCount('/practice/worklist')).toBeGreaterThan(layerCount('/practice/month-to-date'))
-    expect(layerCount('/portfolio/worklist')).toBeGreaterThan(layerCount('/portfolio/forecast'))
-    expect(layerCount('/practice/worklist')).toBe(layerCount('/portfolio/worklist'))
+    expect(layerCount('/portfolio/worklist')).toBe(layerCount('/portfolio/forecast'))
+    expect(layerCount('/practice/worklist')).toBeGreaterThan(layerCount('/portfolio/worklist'))
     expect(layerCount('/practice/ledger')).toBe(layerCount('/practice/worklist'))
+    expect(layerCount('/practice/opportunity-visits')).toBe(layerCount('/practice/worklist'))
     expect(layerCount('/portfolio/ledger')).toBe(layerCount('/portfolio/worklist'))
+    expect(layerCount('/portfolio/opportunity-visits')).toBe(layerCount('/portfolio/forecast'))
   })
 })

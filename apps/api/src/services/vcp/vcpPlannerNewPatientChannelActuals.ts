@@ -37,6 +37,8 @@ export type VcpPlannerNewPatientChannelActuals = {
   bookedPrivateSoldTpaCountActual: number | null
   /** Booked-TPA new patients with any HAID close within 90 days. */
   bookedTpaClosedCountActual: number | null
+  /** Every new patient in the window with a HAID close. Same set the close rate uses. */
+  closedCountActual: number | null
   /**
    * Booked-TPA fit rate (0–100): booked-TPA closers ÷ booked-TPA new patients.
    * Null when there are no booked-TPA new patients.
@@ -52,6 +54,7 @@ export type VcpPlannerChannelLocationPrimitives = {
   bookedTpaSoldPrivateCount: number
   bookedPrivateSoldTpaCount: number
   bookedTpaClosedCount: number
+  closedCount: number
   /** Calendar month (1-based) private/tpa counts aligned to caller window when assembled. */
   monthly: Array<{ year: number; month: number; privateCount: number; tpaCount: number }>
 }
@@ -62,6 +65,7 @@ type ChannelTotalsRow = {
   bookedTpaSoldPrivateCount: string | number | null
   bookedPrivateSoldTpaCount: string | number | null
   bookedTpaClosedCount: string | number | null
+  closedCount: string | number | null
 }
 
 type ChannelMonthRow = {
@@ -102,6 +106,7 @@ const emptyChannelActuals = (): VcpPlannerNewPatientChannelActuals => ({
   bookedTpaSoldPrivateCountActual: null,
   bookedPrivateSoldTpaCountActual: null,
   bookedTpaClosedCountActual: null,
+  closedCountActual: null,
   tpaCloseRateActual: null,
   newPatientChannelMonthlySeries: null,
 })
@@ -111,7 +116,7 @@ const emptyChannelActuals = (): VcpPlannerNewPatientChannelActuals => ({
  * Booked channel defaults to `private` when appointment_type_id is null or
  * payer_channel is unmapped (AUDG-only / unmapped appointment types).
  */
-function sqlWindowNewPatientsCtes(locationIds?: number[]): string {
+export function sqlWindowNewPatientsCtes(locationIds?: number[]): string {
   const locationClause = locationIds != null ? 'AND fht.location_id IN (?)' : ''
   return `
     WITH hearing_test_events AS (
@@ -211,7 +216,8 @@ export async function queryVcpPlannerNewPatientChannelActuals(
         END) AS bookedPrivateSoldTpaCount,
         COUNT(DISTINCT CASE
           WHEN cnp.booked_channel = 'tpa' THEN cnp.patient_id
-        END) AS bookedTpaClosedCount
+        END) AS bookedTpaClosedCount,
+        COUNT(DISTINCT cnp.patient_id) AS closedCount
       FROM window_new_patients wnp
       LEFT JOIN closed_new_patients cnp
         ON cnp.org_id = wnp.org_id
@@ -277,7 +283,7 @@ export async function queryVcpPlannerNewPatientChannelActuals(
   )
   const adjusted = applyCloseReversals(
     {
-      closeClosedCount: 0,
+      closeClosedCount: parseCount(row?.closedCount) ?? 0,
       tnsCount: 0,
       opportunisticOppClosedCount: 0,
       repurchasedCount: 0,
@@ -294,6 +300,7 @@ export async function queryVcpPlannerNewPatientChannelActuals(
     bookedTpaSoldPrivateCountActual: adjusted.channelBookedTpaSoldPrivateCount,
     bookedPrivateSoldTpaCountActual: adjusted.channelBookedPrivateSoldTpaCount,
     bookedTpaClosedCountActual: adjusted.channelBookedTpaClosedCount,
+    closedCountActual: adjusted.closeClosedCount,
     tpaCloseRateActual: parseTpaCloseRatePercent(adjusted.channelBookedTpaClosedCount, tpaCount),
     newPatientChannelMonthlySeries,
   }
@@ -341,7 +348,8 @@ export async function queryChannelPrimitivesByLocation(
         END) AS bookedPrivateSoldTpaCount,
         COUNT(DISTINCT CASE
           WHEN cnp.booked_channel = 'tpa' THEN cnp.patient_id
-        END) AS bookedTpaClosedCount
+        END) AS bookedTpaClosedCount,
+        COUNT(DISTINCT cnp.patient_id) AS closedCount
       FROM window_new_patients wnp
       LEFT JOIN closed_new_patients cnp
         ON cnp.org_id = wnp.org_id
@@ -378,6 +386,7 @@ export async function queryChannelPrimitivesByLocation(
       bookedTpaSoldPrivateCount: parseCount(row.bookedTpaSoldPrivateCount) ?? 0,
       bookedPrivateSoldTpaCount: parseCount(row.bookedPrivateSoldTpaCount) ?? 0,
       bookedTpaClosedCount: parseCount(row.bookedTpaClosedCount) ?? 0,
+      closedCount: parseCount(row.closedCount) ?? 0,
       monthly: [],
     })
   }
@@ -392,6 +401,7 @@ export async function queryChannelPrimitivesByLocation(
         bookedTpaSoldPrivateCount: 0,
         bookedPrivateSoldTpaCount: 0,
         bookedTpaClosedCount: 0,
+        closedCount: 0,
         monthly: [],
       }
       byLocation.set(locationId, cell)

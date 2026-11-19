@@ -43,6 +43,23 @@ export function noahLinkActiveSql(alias = 'patient'): string {
     )`
 }
 
+/** Same rule as `noahLinkActiveSql` for a loaded row. `tombstone` is a deleted or merged guid. */
+export function isNoahLinkActive(
+  row: {
+    noahPatientGuid: string | null
+    noahDeletedAt: Date | string | null
+    noahMergedIntoPatientId: number | null
+  },
+  tombstone: boolean,
+): boolean {
+  return (
+    row.noahPatientGuid != null &&
+    row.noahDeletedAt == null &&
+    row.noahMergedIntoPatientId == null &&
+    !tombstone
+  )
+}
+
 /**
  * A patient stays on search unless the EHR deactivated them, or Noah is their
  * only source and Noah has deleted or merged them away.

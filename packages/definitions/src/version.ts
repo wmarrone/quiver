@@ -3,4 +3,4 @@
  * Bump it when the computation fingerprint changes, and regenerate the hash baseline
  * in the same change.
  */
-export const DEFINITION_VERSION = 2
+export const DEFINITION_VERSION = 3

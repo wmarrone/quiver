@@ -52,17 +52,16 @@ export function computeDeclineRatePercent(
   return Math.round((fellOutCount / priorActiveCount) * 1000) / 10
 }
 
-export function averageDeclineRatePercent(
-  series: readonly Pick<VcpActiveDatabaseDeclineMonthlySnapshot, 'declineRatePercent'>[],
+/** Pooled monthly decline: Σ fell out ÷ Σ prior active, rounded to 0.1 percent. */
+export function pooledDeclineRatePercent(
+  series: readonly Pick<
+    VcpActiveDatabaseDeclineMonthlySnapshot,
+    'fellOutCount' | 'priorActiveCount'
+  >[],
 ): number | null {
-  const rates = series
-    .map((point) => point.declineRatePercent)
-    .filter((rate): rate is number => rate != null)
-  if (rates.length === 0) {
-    return null
-  }
-  const sum = rates.reduce((total, rate) => total + rate, 0)
-  return Math.round((sum / rates.length) * 10) / 10
+  const fellOut = series.reduce((total, point) => total + point.fellOutCount, 0)
+  const prior = series.reduce((total, point) => total + point.priorActiveCount, 0)
+  return computeDeclineRatePercent(fellOut, prior)
 }
 
 function buildTransitionsUnionSql(months: readonly UtcMonth[]): {
@@ -284,6 +283,6 @@ export async function queryVcpPlannerActiveDatabaseDeclineActuals(
 
   return {
     activeDatabaseDeclineMonthlySeries,
-    activeDatabaseDeclineRateActual: averageDeclineRatePercent(activeDatabaseDeclineMonthlySeries),
+    activeDatabaseDeclineRateActual: pooledDeclineRatePercent(activeDatabaseDeclineMonthlySeries),
   }
 }

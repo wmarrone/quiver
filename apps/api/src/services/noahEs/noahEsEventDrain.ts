@@ -1,7 +1,6 @@
 import { CDR_IMPORT_MECHANISM_BY_KEY, requireNoahEsEhrSystem } from '@quiver/types'
 import { In, type DataSource } from 'typeorm'
 import { CdrIngestionRun } from '../../entities/CdrIngestionRun'
-import type { CdrPatient } from '../../entities/CdrPatient'
 import { NoahEsConnection } from '../../entities/NoahEsConnection'
 import { NoahEsEvent } from '../../entities/NoahEsEvent'
 import { Org } from '../../entities/Org'
@@ -40,7 +39,19 @@ import {
   noahEsAllowlistedEventHref,
   noahEsPatientChartUrlFromActionHref,
 } from './noahEsEventHref'
-import { loadNoahEsEventPatients, resolveNoahEsActionPatient } from './noahEsEventPatientLookup'
+import {
+  backOffNoahEsForbiddenBreaker,
+  emptyNoahEsBreakerTally,
+  noahEsForbiddenBreakerTripped,
+  noteNoahEsEventFetch,
+  type NoahEsBreakerTally,
+} from './noahEsForbiddenBreaker'
+import {
+  loadNoahEsEventPatients,
+  resolveNoahEsActionPatient,
+  type NoahEsActionPatientResult,
+} from './noahEsEventPatientLookup'
+import { noahEsActionWriteAudit } from './noahEsPatientAudit'
 import { emptyNoahEsHarvestCounts } from './noahEsHarvestLoop'
 import { readNoahEsChartDemographics } from './noahEsPatientDemographics'
 import { readNoahEsPatientGuid } from './noahEsPatientRead'
@@ -133,7 +144,9 @@ export async function runNoahEsEventPass(deps: {
   })
   const owner: Owner = { holder: deps.holder, runId: run.id }
   const counts: Record<string, number> = {}
-  let outcome: 'succeeded' | 'partial' | 'interrupted' | 'failed' = 'succeeded'
+  const tally: { current: NoahEsBreakerTally } = { current: emptyNoahEsBreakerTally() }
+  let outcome: 'succeeded' | 'partial' | 'interrupted' | 'failed' | 'forbidden_breaker' =
+    'succeeded'
   const renewTimer = setInterval(() => {
     void renewOwned(deps, org.id, owner, now()).catch((err: unknown) => {
       console.error('NOAH ES event lease renew failed', err instanceof Error ? err.name : 'error')
@@ -164,7 +177,19 @@ export async function runNoahEsEventPass(deps: {
       )
       if (claimed.length === 0) break
       await renewOwned(deps, org.id, owner, now())
-      const stop = await handleBatch(deps, { org, connection, run, owner, events: claimed, counts })
+      const stop = await handleBatch(deps, {
+        org,
+        connection,
+        run,
+        owner,
+        events: claimed,
+        counts,
+        tally,
+      })
+      if (stop === 'forbidden_breaker') {
+        outcome = 'forbidden_breaker'
+        break
+      }
       if (stop === 'token_rejected') {
         await returnOwnedToPending(deps.dataSource, connection.id, owner, false)
         outcome = 'partial'
@@ -176,11 +201,12 @@ export async function runNoahEsEventPass(deps: {
         break
       }
     }
-    run.status = outcome === 'succeeded' ? 'succeeded' : outcome
+    // cdr_ingestion_run.status is varchar(16). The pass outcome stays forbidden_breaker.
+    run.status = outcome === 'forbidden_breaker' ? 'forbidden' : outcome
     run.finishedAt = now()
     run.errorsSummary = counts
     await deps.dataSource.getRepository(CdrIngestionRun).save(run)
-    return { outcome: run.status, counts }
+    return { outcome, counts }
   } catch (err) {
     if (err instanceof LostOrgIngestLeaseError) {
       await returnOwnedToPending(deps.dataSource, connection.id, owner, false)
@@ -239,8 +265,9 @@ async function handleBatch(
     owner: Owner
     events: NoahEsEvent[]
     counts: Record<string, number>
+    tally: { current: NoahEsBreakerTally }
   },
-): Promise<'continue' | 'token_rejected' | 'interrupted'> {
+): Promise<'continue' | 'token_rejected' | 'interrupted' | 'forbidden_breaker'> {
   const now = deps.now?.() ?? new Date()
   const ready: Array<{ event: NoahEsEvent; fetchUrl: string; kind: 'patient' | 'action' }> = []
   for (const event of input.events) {
@@ -435,7 +462,21 @@ async function handleBatch(
     for (const row of group) {
       const code = await applyFetch(deps, input, row, fetched)
       if (code === 'token_rejected') return 'token_rejected'
-      bump(input.counts, code)
+      bump(input.counts, code === 'forbidden' ? 'failed' : code)
+      input.tally.current = noteNoahEsEventFetch(
+        input.tally.current,
+        code === 'forbidden' ? 'forbidden' : 'other',
+      )
+      if (noahEsForbiddenBreakerTripped(input.tally.current)) {
+        await backOffNoahEsForbiddenBreaker(deps.dataSource, {
+          connectionId: input.connection.id,
+          claimedBy: input.owner.holder,
+          runId: input.owner.runId,
+          now: deps.now?.() ?? new Date(),
+          tally: input.tally.current,
+        })
+        return 'forbidden_breaker'
+      }
     }
   }
   return 'continue'
@@ -468,7 +509,7 @@ async function applyFetch(
       'forbidden',
       now,
     )
-    return 'failed'
+    return 'forbidden'
   }
   if (fetched.kind === 'retryable') {
     return retryOwned(
@@ -522,7 +563,11 @@ async function applyFetch(
     return outcome
   }
   const session = noahEsActionSessionFromHref(row.event.href ?? '')
-  let patient = await findPatient(deps.dataSource, input.org.id, session?.patientId ?? null)
+  const resolved = await findPatient(deps.dataSource, input.org.id, session?.patientId ?? null)
+  if (resolved.status === 'patient_retired') {
+    return finishPatientRetired(deps.dataSource, row.event, input.owner, now)
+  }
+  let patient = resolved.status === 'patient' ? resolved.patient : null
   if (patient == null) {
     const chartUrl = noahEsPatientChartUrlFromActionHref(
       row.event.href ?? '',
@@ -570,7 +615,7 @@ async function applyFetch(
         'forbidden',
         now,
       )
-      return 'failed'
+      return 'forbidden'
     }
     if (chart.kind !== 'ok') {
       await finishOwned(
@@ -608,7 +653,11 @@ async function applyFetch(
       return 'failed'
     }
     const guid = readNoahEsPatientGuid(chart.body)
-    patient = await findPatient(deps.dataSource, input.org.id, guid)
+    const again = await findPatient(deps.dataSource, input.org.id, guid)
+    if (again.status === 'patient_retired') {
+      return finishPatientRetired(deps.dataSource, row.event, input.owner, now)
+    }
+    patient = again.status === 'patient' ? again.patient : null
     if (projected === 'guid_reuse' && patient == null) {
       await finishOwned(
         deps.dataSource,
@@ -647,6 +696,18 @@ async function applyFetch(
   })
   if (written === 'failed') {
     return retryOwned(deps.dataSource, row.event, input.owner, 'project_failed', null, now)
+  }
+  try {
+    await appendAuditEvent(
+      deps.dataSource,
+      noahEsActionWriteAudit({
+        orgId: input.org.id,
+        patientId: patient.id,
+        eventId: row.event.id,
+      }),
+    )
+  } catch (err) {
+    console.error('NOAH ES event audit failed', err instanceof Error ? err.name : 'error')
   }
   await finishOwned(deps.dataSource, row.event, input.owner, 'succeeded', written, null, now)
   return written
@@ -721,8 +782,18 @@ async function findPatient(
   dataSource: DataSource,
   orgId: number,
   guid: string | null,
-): Promise<CdrPatient | null> {
+): Promise<NoahEsActionPatientResult> {
   return resolveNoahEsActionPatient(dataSource, orgId, guid)
+}
+
+async function finishPatientRetired(
+  dataSource: DataSource,
+  event: NoahEsEvent,
+  owner: Owner,
+  now: Date,
+): Promise<'failed'> {
+  await finishOwned(dataSource, event, owner, 'failed', 'patient_retired', 'patient_retired', now)
+  return 'failed'
 }
 
 async function retryOwned(

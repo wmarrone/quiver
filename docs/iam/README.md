@@ -11,19 +11,23 @@ This file is the **source-of-truth** JSON that Terraform/CDK should merge or att
 
 ### Statements
 
-| Area               | Actions (summary)                                                            | Resource scope                                                                                                                              |
-| ------------------ | ---------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
-| Cognito IdP / user | Create/Update/Delete IdP, AdminGetUser, RevokeToken, …                       | User pool `<pool-id>`                                                                                                                       |
-| Secrets (read)     | `GetSecretValue`                                                             | `session-secret`, `cognito-app-client`, `cognito-assistant-app-client`, and `himsa-noah-es-client`                                          |
-| SES                | `SendEmail`, `SendRawEmail`                                                  | Identities in the HIPAA-Prod account                                                                                                        |
-| Documents S3       | `ListBucket`, `GetBucketLocation` / `PutObject`, `GetObject`, `DeleteObject` | `quiver-<env>-documents-<account>` bucket and objects                                                                                       |
-| File-relay inbox   | `ListBucket`, `GetBucketLocation` **only**, prefix-conditioned               | `quiver-<env>-file-relay-<account>` on `partners/suno/inbound/` — **no** inbound Get, no split/archive Get (those live on the harvest role) |
-| Central KMS        | `Decrypt`, `GenerateDataKey`                                                 | Central CMK (documents SSE-KMS)                                                                                                             |
-| App-fields KMS     | `Encrypt`, `Decrypt`, `DescribeKey`                                          | Per-environment app-fields CMK (org-scoped DB fields)                                                                                       |
+| Area               | Actions (summary)                                                                                | Resource scope                                                                                                                              |
+| ------------------ | ------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| Cognito IdP / user | Create/Update/Delete IdP, AdminGetUser, RevokeToken, …                                           | User pool `<pool-id>`                                                                                                                       |
+| Secrets (read)     | `GetSecretValue`                                                                                 | `session-secret`, `cognito-app-client`, `cognito-assistant-app-client`, and `himsa-noah-es-client`                                          |
+| SES                | `SendEmail`, `SendRawEmail`                                                                      | Identities in the HIPAA-Prod account                                                                                                        |
+| Documents S3       | `ListBucket`, `GetBucketLocation` / `PutObject`, `GetObject`, `GetObjectVersion`, `DeleteObject` | `quiver-<env>-documents-<account>` bucket and objects                                                                                       |
+| File-relay inbox   | `ListBucket`, `GetBucketLocation` **only**, prefix-conditioned                                   | `quiver-<env>-file-relay-<account>` on `partners/suno/inbound/` — **no** inbound Get, no split/archive Get (those live on the harvest role) |
+| Central KMS        | `Decrypt`, `GenerateDataKey`                                                                     | Central CMK (documents SSE-KMS)                                                                                                             |
+| App-fields KMS     | `Encrypt`, `Decrypt`, `DescribeKey`                                                              | Per-environment app-fields CMK (org-scoped DB fields)                                                                                       |
 
 This role has **no** Secrets Manager write actions and no org-scoped paths. Org credentials live in KMS-encrypted database columns (ADR-0005), so the API never creates, reads, or deletes a Secrets Manager entry for an org — it reads the system-wide values above, including `quiver/<env>/cognito-assistant-app-client`. Pool-scoped `cognito-idp` actions already cover the second app client; no new Cognito action is required. `RevokeToken` on the pool is the action Disconnect uses. `db-credentials` is read by the **execution** role at task start, not by the task role at runtime. The execution role's secret list comes from `all_secret_arns_for_iam`, which includes the assistant client secret ARN.
 
-`s3:GetObject` covers `HeadObject` used by the documents confirm flow. See [operational-documents-storage.md](../operational-documents-storage.md).
+`s3:GetObject` covers `HeadObject` used by the documents confirm flow. A version id also needs `s3:GetObjectVersion`. See [operational-documents-storage.md](../operational-documents-storage.md).
+
+## `documents-reaper-role.policy.json`
+
+Source-of-truth JSON for the hourly document reaper role (`quiver-<env>-documents-reaper`). It may list document versions and delete a version. It has no KMS action, no `GetObject`, and no `DeleteObject`. The task trust allows only `ecs-tasks.amazonaws.com`. The API task role is not a principal. The task's execution role is the existing ECS execution role, which already injects the database secret. This role adds no secret.
 
 > **Naming lockstep:** the Documents S3 `Resource` is the literal string `arn:aws:s3:::quiver-<env>-documents-<hipaa-prod-account-id>` (and `/*`). This must stay in sync with the bucket name the module builds — `${name_prefix}-documents-${account_id}` in [`infra/modules/documents_bucket/main.tf`](../../infra/modules/documents_bucket/main.tf). If you ever change the bucket naming convention, update this policy string in the same change or the task role will silently lose access (AccessDenied on presign/HeadObject).
 

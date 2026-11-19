@@ -1,7 +1,7 @@
 'use client'
 
 import * as React from 'react'
-import { Legend, Line, LineChart, useXAxisScale, useYAxisScale, XAxis, YAxis } from 'recharts'
+import { Line, LineChart, useXAxisScale, useYAxisScale, XAxis, YAxis } from 'recharts'
 
 import { ChartContainer, type ChartConfig } from '@quiver/core-ui/components/ui/chart'
 import { cn } from '@quiver/core-ui/lib/utils'
@@ -60,6 +60,12 @@ export type AudiogramChartProps = {
   series?: AudiogramChartSeries[]
   /** When set, threshold series, comfort marks, the speech table, and the legend come from this record. */
   audg?: AudgDataV1 | null
+  /**
+   * With `audg`, builds the threshold series from the audiogram after the display key has been
+   * applied (for example the per-condition ASI overlays). Defaults to `toChartSeries`. Keep the
+   * callback stable; it is a dependency of the series memo.
+   */
+  buildThresholdSeries?: (audg: AudgDataV1) => AudiogramChartSeries[]
   displayKeyPreset?: AudiogramDisplayKey
   /** Bumps when a view reopens so the legend returns to the preset. */
   viewGeneration?: number
@@ -85,19 +91,20 @@ type ChartDotProps = {
   seriesKey: string
   seriesLabel: string
   earSide: AudiogramChartSeries['earSide']
+  muted?: boolean
 }
 
 // Recharts `dot` is a function, not a component.
 // eslint-disable-next-line react-refresh/only-export-components -- dot callback
 export function audiogramSeriesDot(series: AudiogramChartSeries) {
-  return (props: Omit<ChartDotProps, 'seriesKey' | 'seriesLabel' | 'earSide'>) =>
+  return (props: Omit<ChartDotProps, 'seriesKey' | 'seriesLabel' | 'earSide' | 'muted'>) =>
     renderAudiogramSeriesDot(series, props)
 }
 
 // eslint-disable-next-line react-refresh/only-export-components -- dot callback
 export function renderAudiogramSeriesDot(
-  series: Pick<AudiogramChartSeries, 'key' | 'label' | 'earSide' | 'color'>,
-  props: Omit<ChartDotProps, 'seriesKey' | 'seriesLabel' | 'earSide'>,
+  series: Pick<AudiogramChartSeries, 'key' | 'label' | 'earSide' | 'color' | 'muted'>,
+  props: Omit<ChartDotProps, 'seriesKey' | 'seriesLabel' | 'earSide' | 'muted'>,
 ) {
   return (
     <ChartDot
@@ -106,11 +113,21 @@ export function renderAudiogramSeriesDot(
       seriesKey={series.key}
       seriesLabel={series.label}
       earSide={series.earSide}
+      muted={series.muted}
     />
   )
 }
 
-function ChartDot({ cx, cy, payload, stroke, seriesKey, seriesLabel, earSide }: ChartDotProps) {
+function ChartDot({
+  cx,
+  cy,
+  payload,
+  stroke,
+  seriesKey,
+  seriesLabel,
+  earSide,
+  muted = false,
+}: ChartDotProps) {
   const registerTarget = useRegisterAudiogramHitTarget()
   const captureRef = React.useRef<SVGCircleElement>(null)
   const targetId = `${seriesKey}-${payload?.frequencyHz ?? 'na'}`
@@ -174,7 +191,7 @@ function ChartDot({ cx, cy, payload, stroke, seriesKey, seriesLabel, earSide }: 
   }
   const color = typeof stroke === 'string' ? stroke : '#000000'
 
-  return (
+  const symbol = (
     <AudiogramSymbol
       cx={cx}
       cy={cy}
@@ -184,6 +201,7 @@ function ChartDot({ cx, cy, payload, stroke, seriesKey, seriesLabel, earSide }: 
       captureRef={captureRef}
     />
   )
+  return muted ? <g opacity={0.55}>{symbol}</g> : symbol
 }
 
 function chartRenderKey(series: AudiogramChartSeries[]): string {
@@ -260,6 +278,7 @@ function AudiogramChartBody({
   const seriesSummary = series.map((s) => s.label).join(', ')
   const ariaLabel =
     seriesSummary.length > 0 ? `Audiogram chart showing ${seriesSummary}` : 'Audiogram chart'
+  const legendSeries = series.filter((s) => (s.legendLabel ?? s.label).trim().length > 0)
 
   return (
     <>
@@ -274,6 +293,59 @@ function AudiogramChartBody({
       >
         <p className="sr-only">Intensity (dB HL)</p>
         {caption != null ? <p className="text-muted-foreground mb-2 text-xs">{caption}</p> : null}
+        {legendSeries.length > 0 ? (
+          <div
+            data-audiogram-legend
+            className="mb-1 flex min-h-5 flex-wrap items-center justify-center gap-x-3 gap-y-1 text-[11px] leading-tight"
+          >
+            {legendSeries.map((s) => {
+              const firstThreshold = s.points.find(
+                (p) => p.symbolKind !== 'status_marker' && p.levelDb != null,
+              )
+              const displayLabel = s.legendLabel ?? s.label
+              return (
+                <span
+                  key={s.key}
+                  title={s.label}
+                  className={cn(
+                    'inline-flex items-center gap-1 whitespace-nowrap',
+                    s.muted ? 'text-muted-foreground' : 'font-medium',
+                  )}
+                  style={s.muted ? undefined : { color: s.color }}
+                >
+                  <svg
+                    aria-hidden
+                    width={18}
+                    height={14}
+                    viewBox="0 0 18 14"
+                    className="shrink-0"
+                    opacity={s.muted ? 0.65 : 1}
+                  >
+                    <line
+                      x1={1}
+                      y1={7}
+                      x2={17}
+                      y2={7}
+                      stroke={s.color}
+                      strokeWidth={s.muted ? 1.25 : 1.5}
+                    />
+                    {firstThreshold != null ? (
+                      <g transform="translate(9 7) scale(0.75) translate(-9 -7)">
+                        <AudiogramSymbol
+                          cx={9}
+                          cy={7}
+                          color={s.color}
+                          kind={firstThreshold.symbolKind}
+                        />
+                      </g>
+                    ) : null}
+                  </svg>
+                  <span>{displayLabel}</span>
+                </span>
+              )
+            })}
+          </div>
+        ) : null}
         <ChartContainer
           config={chartConfig}
           className={cn('max-h-[520px] min-h-[320px] w-full', className)}
@@ -319,7 +391,6 @@ function AudiogramChartBody({
             />
             {showSeverityBands ? <AudiogramSeverityBands /> : null}
             <AudiogramGrid />
-            <Legend verticalAlign="top" />
             {series.map((s) => (
               <Line
                 key={s.key}
@@ -330,7 +401,8 @@ function AudiogramChartBody({
                 dataKey="levelDb"
                 name={s.label}
                 stroke={s.color}
-                strokeWidth={1.5}
+                strokeOpacity={s.muted ? 0.55 : 1}
+                strokeWidth={s.muted ? 1.25 : 1.5}
                 connectNulls={false}
                 dot={audiogramSeriesDot(s)}
                 activeDot={false}
@@ -452,9 +524,10 @@ function AudiogramKeyedChart({ audg, ...props }: AudiogramChartProps & { audg: A
     props.viewGeneration,
   )
   const present = React.useMemo(() => presentAudiogramEntries(audg), [audg])
+  const { buildThresholdSeries } = props
   const series = React.useMemo(
-    () => toChartSeries(thresholdEarsForDisplay(audg, displayKey)),
-    [audg, displayKey],
+    () => (buildThresholdSeries ?? toChartSeries)(thresholdEarsForDisplay(audg, displayKey)),
+    [audg, displayKey, buildThresholdSeries],
   )
   const comfortSeries = React.useMemo(
     () => comfortSeriesFromAudg(audg, displayKey),
