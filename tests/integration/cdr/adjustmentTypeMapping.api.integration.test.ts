@@ -25,6 +25,10 @@ describeDb('QVR-117 adjustment type mapping API', () => {
   const fx = installCohortRecomputeFixture()
 
   async function seedPopulation(): Promise<void> {
+    const already = await AppDataSource.getRepository(CdrAdjustment).count({
+      where: { orgId: fx.org.id, adjustmentType: TYPE },
+    })
+    if (already > 0) return
     const run = new CdrIngestionRun()
     run.orgId = fx.org.id
     run.slug = generateSlug()
@@ -96,6 +100,14 @@ describeDb('QVR-117 adjustment type mapping API', () => {
 
   it('AC-1: create, change, and delete write audit rows and bump the revision', async () => {
     await seedPopulation()
+    const beforeRevision = (await AppDataSource.query(
+      `SELECT current_revision AS currentRevision FROM cdr_concession_mapping_revision WHERE org_id = ?`,
+      [fx.org.id],
+    )) as Array<{ currentRevision: number | string }>
+    const auditFloor = (await AppDataSource.query(
+      `SELECT COALESCE(MAX(id), 0) AS id FROM audit_log WHERE effective_org_id = ?`,
+      [fx.org.id],
+    )) as Array<{ id: number | string }>
     const created = await fx.adminAgent
       .put('/api/cdr/adjustment-type-mappings')
       .send({ adjustmentType: TYPE, role: 'price_concession' })
@@ -112,20 +124,21 @@ describeDb('QVR-117 adjustment type mapping API', () => {
     )
     expect(row.role).toBe('write_off')
     expect(row.example).toContain('Synthetic sample')
-    expect(listed.body.currentRevision).toBe(2)
+    expect(listed.body.currentRevision).toBe(Number(beforeRevision[0]?.currentRevision ?? 0) + 2)
     expect(listed.body.otherTypeCount).toBe(0)
 
     const audits = (await AppDataSource.query(
       `SELECT action, resource_type AS resourceType, resource_id AS resourceId, details
          FROM audit_log
         WHERE effective_org_id = ?
+          AND id > ?
           AND action IN (
             'cdr_adjustment_type_mapping.create',
             'cdr_adjustment_type_mapping.update',
             'cdr_adjustment_type_mapping.sample_read',
             'scheduled_work.enqueue'
           )`,
-      [fx.org.id],
+      [fx.org.id, Number(auditFloor[0]?.id ?? 0)],
     )) as Array<Record<string, unknown>>
     const create = audits.find((row) => row.action === 'cdr_adjustment_type_mapping.create')
     const update = audits.find((row) => row.action === 'cdr_adjustment_type_mapping.update')
@@ -158,41 +171,63 @@ describeDb('QVR-117 adjustment type mapping API', () => {
   })
 
   it('AC-1: saving the role a type already has does not audit, bump, or queue a rebuild', async () => {
-    const first = await fx.adminAgent
-      .put('/api/cdr/adjustment-type-mappings')
-      .send({ adjustmentType: TYPE, role: 'write_off' })
-    expect(first.status).toBe(200)
-    const beforeAudits = (await AppDataSource.query(
-      `SELECT COUNT(*) AS n FROM audit_log WHERE effective_org_id = ? AND action LIKE 'cdr_adjustment_type_mapping.%'`,
-      [fx.org.id],
-    )) as Array<{ n: number | string }>
-    const beforeRevision = (await AppDataSource.query(
+    await seedPopulation()
+    const startRevision = (await AppDataSource.query(
       `SELECT current_revision AS currentRevision FROM cdr_concession_mapping_revision WHERE org_id = ?`,
       [fx.org.id],
     )) as Array<{ currentRevision: number | string }>
-    const beforeWork = (await AppDataSource.query(
-      `SELECT COUNT(*) AS n FROM scheduled_work_item WHERE org_id = ?`,
-      [fx.org.id],
-    )) as Array<{ n: number | string }>
-    const same = await fx.adminAgent
-      .put('/api/cdr/adjustment-type-mappings')
-      .send({ adjustmentType: TYPE, role: 'write_off' })
-    expect(same.status).toBe(200)
-    const afterAudits = (await AppDataSource.query(
-      `SELECT COUNT(*) AS n FROM audit_log WHERE effective_org_id = ? AND action LIKE 'cdr_adjustment_type_mapping.%'`,
-      [fx.org.id],
-    )) as Array<{ n: number | string }>
-    const afterRevision = (await AppDataSource.query(
-      `SELECT current_revision AS currentRevision FROM cdr_concession_mapping_revision WHERE org_id = ?`,
-      [fx.org.id],
-    )) as Array<{ currentRevision: number | string }>
-    const afterWork = (await AppDataSource.query(
-      `SELECT COUNT(*) AS n FROM scheduled_work_item WHERE org_id = ?`,
-      [fx.org.id],
-    )) as Array<{ n: number | string }>
-    expect(Number(afterAudits[0]?.n)).toBe(Number(beforeAudits[0]?.n))
-    expect(afterRevision).toEqual(beforeRevision)
-    expect(Number(afterWork[0]?.n)).toBe(Number(beforeWork[0]?.n))
+    try {
+      const first = await fx.adminAgent
+        .put('/api/cdr/adjustment-type-mappings')
+        .send({ adjustmentType: TYPE, role: 'write_off' })
+      expect(first.status).toBe(200)
+      const beforeAudits = (await AppDataSource.query(
+        `SELECT COUNT(*) AS n FROM audit_log WHERE effective_org_id = ? AND action LIKE 'cdr_adjustment_type_mapping.%'`,
+        [fx.org.id],
+      )) as Array<{ n: number | string }>
+      const beforeRevision = (await AppDataSource.query(
+        `SELECT current_revision AS currentRevision FROM cdr_concession_mapping_revision WHERE org_id = ?`,
+        [fx.org.id],
+      )) as Array<{ currentRevision: number | string }>
+      const beforeWork = (await AppDataSource.query(
+        `SELECT COUNT(*) AS n FROM scheduled_work_item WHERE org_id = ?`,
+        [fx.org.id],
+      )) as Array<{ n: number | string }>
+      const same = await fx.adminAgent
+        .put('/api/cdr/adjustment-type-mappings')
+        .send({ adjustmentType: TYPE, role: 'write_off' })
+      expect(same.status).toBe(200)
+      const afterAudits = (await AppDataSource.query(
+        `SELECT COUNT(*) AS n FROM audit_log WHERE effective_org_id = ? AND action LIKE 'cdr_adjustment_type_mapping.%'`,
+        [fx.org.id],
+      )) as Array<{ n: number | string }>
+      const afterRevision = (await AppDataSource.query(
+        `SELECT current_revision AS currentRevision FROM cdr_concession_mapping_revision WHERE org_id = ?`,
+        [fx.org.id],
+      )) as Array<{ currentRevision: number | string }>
+      const afterWork = (await AppDataSource.query(
+        `SELECT COUNT(*) AS n FROM scheduled_work_item WHERE org_id = ?`,
+        [fx.org.id],
+      )) as Array<{ n: number | string }>
+      expect(Number(afterAudits[0]?.n)).toBe(Number(beforeAudits[0]?.n))
+      expect(afterRevision).toEqual(beforeRevision)
+      expect(Number(afterWork[0]?.n)).toBe(Number(beforeWork[0]?.n))
+    } finally {
+      await AppDataSource.query(
+        `DELETE FROM cdr_adjustment_type_mapping WHERE org_id = ? AND adjustment_type = ?`,
+        [fx.org.id, TYPE],
+      )
+      if (startRevision.length === 0) {
+        await AppDataSource.query(`DELETE FROM cdr_concession_mapping_revision WHERE org_id = ?`, [
+          fx.org.id,
+        ])
+      } else {
+        await AppDataSource.query(
+          `UPDATE cdr_concession_mapping_revision SET current_revision = ? WHERE org_id = ?`,
+          [startRevision[0]!.currentRevision, fx.org.id],
+        )
+      }
+    }
   })
 
   it('AC-1: a type outside the population is rejected and does not bump the revision', async () => {

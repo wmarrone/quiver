@@ -1476,6 +1476,10 @@ describeDb('integration: assistant MCP over createApp', () => {
     let platform!: { id: number; slug: string }
     let agent!: ReturnType<typeof request.agent>
     let impersonatedId = 0
+    let email = ''
+    let sub = ''
+    let username = ''
+    let originJti = ''
     const deniedBody = { type: '/problems/cross-org-denied', status: 403 }
     const asTool = asMcpPart
     const call = (body: unknown) =>
@@ -1503,7 +1507,7 @@ describeDb('integration: assistant MCP over createApp', () => {
       app = started.app
       signingKey = started.idTokenSigningKey
       const domain = `${generateSlug()}.switch.test`
-      const email = `ada@${domain}`
+      email = `ada@${domain}`
       home = await seedOrg(AppDataSource, { name: 'Home practice', type: 2 })
       member = await seedOrg(AppDataSource, { name: 'Member practice', type: 2 })
       network = await seedOrg(AppDataSource, { name: 'Reached network', type: 1 })
@@ -1525,14 +1529,17 @@ describeDb('integration: assistant MCP over createApp', () => {
         targetOrgId: stakeholder.id,
         context: RELATIONSHIP_CONTEXT_BY_KEY.get('stakeholder')!.code,
       })
-      const sub = `sub-${generateSlug()}`
+      const subId = `sub-${generateSlug()}`
       const user = await seedUser(AppDataSource, {
         orgId: home.id,
         email,
         isAdmin: true,
-        cognitoSub: sub,
+        cognitoSub: subId,
       })
       userId = user.id
+      sub = subId
+      username = `user-${sub}`
+      originJti = `origin-${generateSlug()}`
       const impersonated = await seedUser(AppDataSource, {
         orgId: member.id,
         email: `imp@${generateSlug()}.test`,
@@ -1545,22 +1552,24 @@ describeDb('integration: assistant MCP over createApp', () => {
         providerType: 'cognito_native',
         syncStatus: 'active',
       })
-      const originJti = `origin-${generateSlug()}`
-      const username = `user-${sub}`
       refreshWithRefreshToken.mockImplementation(async () => ({
         idToken: 'id',
-        accessToken: await signAccess(started.idTokenSigningKey, sub, originJti, username),
+        accessToken: await signAccess(signingKey, sub, originJti, username),
         refreshToken: 'cog-rotated',
       }))
       agent = request.agent(app)
       await loginWithMockJwtCallback(agent, {
         app,
         email,
-        idTokenSigningKey: started.idTokenSigningKey,
+        idTokenSigningKey: signingKey,
         exchangeAuthorizationCode,
         cognitoSub: sub,
         cognitoUsername: username,
       })
+      await issueAssistantGrant()
+    }, 120_000)
+
+    async function issueAssistantGrant() {
       const verifier = `verifier-${generateSlug()}-0123456789`
       const authorize = await request(app)
         .get('/auth/assistant/authorize')
@@ -1574,13 +1583,8 @@ describeDb('integration: assistant MCP over createApp', () => {
         })
       const authorizeUrl = new URL(authorize.headers.location as string)
       exchangeAuthorizationCode.mockResolvedValueOnce({
-        idToken: await signId(
-          started.idTokenSigningKey,
-          sub,
-          email,
-          authorizeUrl.searchParams.get('nonce')!,
-        ),
-        accessToken: await signAccess(started.idTokenSigningKey, sub, originJti, username),
+        idToken: await signId(signingKey, sub, email, authorizeUrl.searchParams.get('nonce')!),
+        accessToken: await signAccess(signingKey, sub, originJti, username),
         refreshToken: 'cog-switch',
       })
       const callback = await request(app)
@@ -1602,10 +1606,10 @@ describeDb('integration: assistant MCP over createApp', () => {
         redirect_uri: REDIRECT,
         code_verifier: verifier,
       })
-      expect(token.status).toBe(200)
+      expect(token.status, JSON.stringify(token.body)).toBe(200)
       access = token.body.access_token as string
       refresh = token.body.refresh_token as string
-    }, 120_000)
+    }
 
     beforeEach(async () => {
       process.env.ASSISTANT_OAUTH_REDIRECT_URIS = ALLOW
@@ -2026,27 +2030,35 @@ describeDb('integration: assistant MCP over createApp', () => {
       const userKey = `asst:user:mcp:${userId}`
       const ceiling = assistantLimit(ASSISTANT_MCP_USER_PER_MINUTE)
       await setLimitHits(userKey, ceiling - 1)
-      const partial = await call([
-        toolCall(25, 'get_practice', {}),
-        toolCall(26, 'get_practice', { practiceSlug: member.slug }),
-        toolCall(27, 'list_practices', {}),
-      ])
-      expect(partial.status).toBe(200)
-      expect(partial.body[0].result.isError).toBe(false)
-      expect(partial.body[1].error.code).toBe(-32000)
-      expect(partial.body[2].error.code).toBe(-32000)
+      try {
+        const partial = await call([
+          toolCall(25, 'get_practice', {}),
+          toolCall(26, 'get_practice', { practiceSlug: member.slug }),
+          toolCall(27, 'list_practices', {}),
+        ])
+        expect(partial.status).toBe(200)
+        expect(partial.body[0].result.isError).toBe(false)
+        expect(partial.body[1].error.code).toBe(-32000)
+        expect(partial.body[2].error.code).toBe(-32000)
+      } finally {
+        await setLimitHits(userKey, 0)
+      }
     })
 
     it('returns 429 when the floor slot is missing and -32000 for a known call', async () => {
       const userKey = `asst:user:mcp:${userId}`
       const ceiling = assistantLimit(ASSISTANT_MCP_USER_PER_MINUTE)
       await setLimitHits(userKey, ceiling)
-      const floor = await call({ jsonrpc: '2.0', id: 28, method: 'initialize' })
-      expect(floor.status).toBe(429)
-      expect(floor.body.type).toBe('/problems/rate-limited')
-      const throttled = await call(toolCall(29, 'get_practice', {}))
-      expect(throttled.status).toBe(200)
-      expect(throttled.body.error.code).toBe(-32000)
+      try {
+        const floor = await call({ jsonrpc: '2.0', id: 28, method: 'initialize' })
+        expect(floor.status).toBe(429)
+        expect(floor.body.type).toBe('/problems/rate-limited')
+        const throttled = await call(toolCall(29, 'get_practice', {}))
+        expect(throttled.status).toBe(200)
+        expect(throttled.body.error.code).toBe(-32000)
+      } finally {
+        await setLimitHits(userKey, 0)
+      }
     })
 
     it('returns 401 on list_practices and get_practice after the grant is revoked', async () => {
@@ -2059,6 +2071,7 @@ describeDb('integration: assistant MCP over createApp', () => {
       expect((await call(toolCall(31, 'get_practice', { practiceSlug: member.slug }))).status).toBe(
         401,
       )
+      await issueAssistantGrant()
     })
   })
 

@@ -1,7 +1,8 @@
 /**
- * ANSI S3.5-2007 Table 3 — one-third-octave band SII procedure constants.
- * Transcribed from the standard (Google/MATLAB reference implementations);
- * SME must verify speech, internal-noise, and RETSPL against licensed ANSI-SII-2007.pdf.
+ * ANSI S3.5-1997 (R2007) Table 3 — one-third-octave band SII procedure constants.
+ * Transcribed from the standard (Google/MATLAB reference implementations).
+ * Hearing loss enters as X' = X + T', with T' in dB HL. This table has no RETSPL.
+ * SME must verify speech, internal-noise, and importance against licensed ANSI-SII-2007.pdf.
  */
 
 import type { SiiBandTable } from './asiBandConfig'
@@ -32,11 +33,6 @@ const SII_THIRD_OCTAVE_INTERNAL_NOISE = [
   -23.6, -15.8, -7.1,
 ] as const
 
-/** RETSPL for audiometric HL → equivalent SPL threshold (dB), ISO 389 / Table 3. SME-verify. */
-const SII_THIRD_OCTAVE_RETSPL = [
-  31.5, 20.0, 13.5, 10.5, 8.5, 7.5, 6.5, 5.5, 5.5, 4.5, 4.0, 4.0, 3.5, 3.5, 3.5, 3.5, 3.5, 3.5,
-] as const
-
 /** Lower / upper band limits (Hz), Table 3. */
 const SII_THIRD_OCTAVE_LOWER = [
   141, 181, 221, 281, 351, 441, 551, 701, 881, 1101, 1401, 1801, 2201, 2801, 3501, 4401, 5601, 7101,
@@ -49,27 +45,33 @@ const SII_THIRD_OCTAVE_UPPER = [
 
 const EXPECTED_BAND_COUNT = SII_THIRD_OCTAVE_FREQUENCIES.length
 
-function assertThirdOctaveTableInvariant(): void {
-  const arrays = [
-    SII_THIRD_OCTAVE_IMPORTANCE,
-    SII_THIRD_OCTAVE_SPEECH_NORMAL,
-    SII_THIRD_OCTAVE_INTERNAL_NOISE,
-    SII_THIRD_OCTAVE_RETSPL,
-    SII_THIRD_OCTAVE_LOWER,
-    SII_THIRD_OCTAVE_UPPER,
-  ]
-  for (const arr of arrays) {
-    if (arr.length !== EXPECTED_BAND_COUNT) {
-      throw new Error(`Third-octave table array length ${arr.length} !== ${EXPECTED_BAND_COUNT}`)
+/** Rejects a band table whose columns disagree or whose importance does not sum to 1. */
+export function assertThirdOctaveColumnShape(params: {
+  bandCount: number
+  columnLengths: readonly number[]
+  importanceSum: number
+}): void {
+  for (const length of params.columnLengths) {
+    if (length !== params.bandCount) {
+      throw new Error(`Third-octave table array length ${length} !== ${params.bandCount}`)
     }
   }
-  const importanceSum = SII_THIRD_OCTAVE_IMPORTANCE.reduce((sum, value) => sum + value, 0)
-  if (Math.abs(importanceSum - 1) > 1e-6) {
-    throw new Error(`Third-octave importance sum ${importanceSum} !== 1`)
+  if (Math.abs(params.importanceSum - 1) > 1e-6) {
+    throw new Error(`Third-octave importance sum ${params.importanceSum} !== 1`)
   }
 }
 
-assertThirdOctaveTableInvariant()
+assertThirdOctaveColumnShape({
+  bandCount: EXPECTED_BAND_COUNT,
+  columnLengths: [
+    SII_THIRD_OCTAVE_IMPORTANCE.length,
+    SII_THIRD_OCTAVE_SPEECH_NORMAL.length,
+    SII_THIRD_OCTAVE_INTERNAL_NOISE.length,
+    SII_THIRD_OCTAVE_LOWER.length,
+    SII_THIRD_OCTAVE_UPPER.length,
+  ],
+  importanceSum: SII_THIRD_OCTAVE_IMPORTANCE.reduce((sum, value) => sum + value, 0),
+})
 
 export const SII_THIRD_OCTAVE_BAND_TABLE: SiiBandTable = {
   procedure: 'one-third-octave-full',
@@ -77,7 +79,6 @@ export const SII_THIRD_OCTAVE_BAND_TABLE: SiiBandTable = {
   importance: SII_THIRD_OCTAVE_IMPORTANCE,
   speechNormalSpl: SII_THIRD_OCTAVE_SPEECH_NORMAL,
   internalNoiseSpl: SII_THIRD_OCTAVE_INTERNAL_NOISE,
-  retsplDb: SII_THIRD_OCTAVE_RETSPL,
   lowerLimitHz: SII_THIRD_OCTAVE_LOWER,
   upperLimitHz: SII_THIRD_OCTAVE_UPPER,
 }

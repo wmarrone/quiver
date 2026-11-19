@@ -1,15 +1,25 @@
 'use client'
 
-import type { ArrowSpeechIndexConditionKey, ArrowSpeechIndexComputeResponse } from '@quiver/types'
+import type {
+  ArrowSpeechIndexComputeResponse,
+  ArrowSpeechIndexConditionKey,
+  ArrowSpeechIndexConditionResult,
+  ArrowSpeechIndexConditionThresholdPoint,
+} from '@quiver/types'
 import * as React from 'react'
 
 import {
+  AUDIOGRAM_EAR_COLORS,
+  AUDIOGRAM_REFERENCE_EAR_COLORS,
   AudiogramChart,
   hasPlottableAudiogram,
   parseAudgData,
+  resolvePointSymbol,
   toChartSeries,
   withheldLevelNote,
   withheldSplRows,
+  type AudgDataV1,
+  type AudiogramChartSeries,
   type WithheldSplRow,
 } from '../audiogram/index.js'
 import { Info } from 'lucide-react'
@@ -39,33 +49,146 @@ export type AsiAudiogramPanelProps = {
   className?: string
 }
 
+/**
+ * One ear's server-computed condition thresholds as a chart series.
+ * `simulated` draws them as the muted gray overlay (the hearing-aid simulation on the aided
+ * charts); otherwise they use the red/blue ear colors (the actual audiogram).
+ */
+function buildEarConditionSeries(params: {
+  ear: 'left' | 'right'
+  conditionKey: ArrowSpeechIndexConditionKey
+  points: readonly ArrowSpeechIndexConditionThresholdPoint[]
+  simulated?: boolean
+}): AudiogramChartSeries | null {
+  const { ear, conditionKey, points, simulated = false } = params
+  if (points.length === 0) return null
+  const earLabel = ear === 'left' ? 'Left' : 'Right'
+  const suffix =
+    conditionKey === 'aidedToTarget'
+      ? ' (aided to target, simulated)'
+      : conditionKey === 'actualAided'
+        ? ' (actual aided, simulated)'
+        : ''
+  const symbolKind = resolvePointSymbol({
+    earSide: ear,
+    stimulusOutput: 'AC',
+    masked: false,
+  })
+  return {
+    key: `${ear}-${conditionKey}-condition`,
+    label: `${earLabel} AC${suffix}`,
+    legendLabel: simulated ? `${earLabel} aided sim.` : `${earLabel} AC`,
+    earSide: ear,
+    stimulusOutput: 'AC',
+    hearingInstrumentCondition: conditionKey === 'unaided' ? 'Unaided' : 'Aided',
+    color: simulated ? AUDIOGRAM_REFERENCE_EAR_COLORS[ear] : AUDIOGRAM_EAR_COLORS[ear],
+    muted: simulated || undefined,
+    points: [...points]
+      .sort((a, b) => a.frequencyHz - b.frequencyHz)
+      .map((pt) => ({
+        frequencyHz: pt.frequencyHz,
+        levelDb: pt.levelDbHl,
+        status: 'Normal',
+        masked: false,
+        noResponse: false,
+        symbolKind,
+      })),
+  }
+}
+
+/**
+ * Builds per-condition threshold series for one of the three ASI audiogram cards.
+ * - Every chart draws the actual audiogram air-conduction thresholds from `audg` in the
+ *   red/blue ear colors (`toChartSeries(..., { condition: 'unaided' })`).
+ * - `aidedToTarget` and `actualAided` additionally draw a gray, muted series that simulates the
+ *   air-conduction thresholds as they would be with that condition's hearing-aid assistance:
+ *   the condition's server-computed dB HL thresholds (or aided clinical ears on `actualAided`
+ *   when server condition thresholds are absent).
+ * - The colored series is never replaced by the simulation. When `audg` has no unaided air
+ *   conduction, only the gray simulation is returned.
+ */
+// eslint-disable-next-line react-refresh/only-export-components -- pure series builder for tests and panel
+export function buildAsiConditionChartSeries(params: {
+  conditionKey: ArrowSpeechIndexConditionKey
+  audg: AudgDataV1 | null
+  conditionResult?: ArrowSpeechIndexConditionResult
+}): AudiogramChartSeries[] {
+  const { conditionKey, audg, conditionResult } = params
+  const unaidedSeries = audg != null ? toChartSeries(audg, { condition: 'unaided' }) : []
+
+  if (conditionKey === 'unaided') {
+    if (unaidedSeries.length > 0) return unaidedSeries
+    const serverThresholds = conditionResult?.conditionThresholdsHl
+    if (serverThresholds == null) return []
+    return (['left', 'right'] as const)
+      .map((ear) => buildEarConditionSeries({ ear, conditionKey, points: serverThresholds[ear] }))
+      .filter((s): s is AudiogramChartSeries => s != null)
+  }
+
+  // Actual audiogram: air conduction only, red/blue, on every chart.
+  const actualAudiogramSeries = unaidedSeries.filter((s) => s.stimulusOutput === 'AC')
+
+  // Gray simulation of the thresholds with this condition's hearing-aid assistance.
+  let simulatedSeries: AudiogramChartSeries[] = []
+  const serverThresholds = conditionResult?.conditionThresholdsHl
+  if (serverThresholds != null) {
+    simulatedSeries = (['left', 'right'] as const)
+      .map((ear) =>
+        buildEarConditionSeries({
+          ear,
+          conditionKey,
+          points: serverThresholds[ear],
+          simulated: true,
+        }),
+      )
+      .filter((s): s is AudiogramChartSeries => s != null)
+  } else if (conditionKey === 'actualAided' && audg != null) {
+    simulatedSeries = toChartSeries(audg, { condition: 'aided' }).map(toSimulatedSeries)
+  }
+
+  return [...actualAudiogramSeries, ...simulatedSeries]
+}
+
+/** Restyles a colored clinical series as the gray, muted aided-simulation overlay. */
+function toSimulatedSeries(s: AudiogramChartSeries): AudiogramChartSeries {
+  const earLabel = s.earSide === 'left' ? 'Left' : s.earSide === 'right' ? 'Right' : null
+  return {
+    ...s,
+    key: `${s.key}-simulated`,
+    label: `${s.label} (simulated)`,
+    legendLabel: earLabel != null ? `${earLabel} aided sim.` : `${s.label} (aided sim.)`,
+    color:
+      s.earSide === 'left'
+        ? AUDIOGRAM_REFERENCE_EAR_COLORS.left
+        : s.earSide === 'right'
+          ? AUDIOGRAM_REFERENCE_EAR_COLORS.right
+          : '#94a3b8',
+    muted: true,
+  }
+}
+
 function ConditionAudiogramChart({
   conditionKey,
-  computeResult,
+  condition,
   series,
   caption,
   withheldSpl,
 }: {
   conditionKey: ArrowSpeechIndexConditionKey
-  computeResult: ArrowSpeechIndexComputeResponse
-  series: ReturnType<typeof toChartSeries>
+  condition: ArrowSpeechIndexConditionResult
+  series: AudiogramChartSeries[]
   caption?: string
   withheldSpl: WithheldSplRow[]
 }) {
-  const condition = computeResult.conditions[conditionKey]
   const { dots, thresholdCurve } = React.useMemo(
-    () =>
-      buildCountTheDots({
-        leftBands: condition.perEar.left.bands,
-        rightBands: condition.perEar.right.bands,
-      }),
-    [condition.perEar.left.bands, condition.perEar.right.bands],
+    () => buildCountTheDots({ plotCoordinates: condition.plotCoordinates }),
+    [condition.plotCoordinates],
   )
   const dotFraction = audibleDotFraction(dots)
   const headlinePercent = condition.binaural.percent
 
   return (
-    <Card>
+    <Card data-asi-condition-card={conditionKey}>
       <CardHeader className="space-y-1 pb-2">
         <CardTitle className="text-sm font-medium">{CONDITION_LABELS[conditionKey]}</CardTitle>
         {condition.available && headlinePercent != null ? (
@@ -105,12 +228,33 @@ function ConditionAudiogramChart({
 
 export function AsiAudiogramPanel({ audgData, computeResult, className }: AsiAudiogramPanelProps) {
   const audg = React.useMemo(() => (audgData != null ? parseAudgData(audgData) : null), [audgData])
-  const series = React.useMemo(() => (audg != null ? toChartSeries(audg) : []), [audg])
+  const allSeries = React.useMemo(() => (audg != null ? toChartSeries(audg) : []), [audg])
   const caption = audg != null ? withheldLevelNote(audg) : null
   const withheldSpl = React.useMemo(() => (audg != null ? withheldSplRows(audg) : []), [audg])
   const plottable = audgData != null && hasPlottableAudiogram(audgData)
 
-  if ((!plottable || series.length === 0) && caption == null) {
+  const seriesByCondition = React.useMemo(() => {
+    const conditions = computeResult?.conditions
+    return {
+      unaided: buildAsiConditionChartSeries({
+        conditionKey: 'unaided',
+        audg,
+        conditionResult: conditions?.unaided,
+      }),
+      aidedToTarget: buildAsiConditionChartSeries({
+        conditionKey: 'aidedToTarget',
+        audg,
+        conditionResult: conditions?.aidedToTarget,
+      }),
+      actualAided: buildAsiConditionChartSeries({
+        conditionKey: 'actualAided',
+        audg,
+        conditionResult: conditions?.actualAided,
+      }),
+    }
+  }, [audg, computeResult?.conditions])
+
+  if ((!plottable || allSeries.length === 0) && caption == null) {
     return (
       <Card className={className}>
         <CardHeader>
@@ -149,10 +293,11 @@ export function AsiAudiogramPanel({ audgData, computeResult, className }: AsiAud
                     laid out for an average conversational speech spectrum.
                   </span>
                   <span className="block">
-                    Our overlay is generated from this patient&apos;s computed SII bands and actual
-                    thresholds for each condition. Dot placement and color are data-driven, so the
-                    chart may look different from the static printed template while still
-                    approximating the binaural Arrow Speech Index.
+                    Our overlay is generated on the server in dB HL from this patient&apos;s
+                    computed SII bands and actual thresholds for each condition. On every chart the
+                    red and blue O/X marks are the patient&apos;s actual audiogram. On the aided
+                    charts, the gray marks are a simulation of those air-conduction thresholds with
+                    that condition&apos;s hearing-aid assistance.
                   </span>
                   <span className="block">
                     SPL is labelled and left off the dB HL chart, and an unrecognised unit is left
@@ -181,14 +326,14 @@ export function AsiAudiogramPanel({ audgData, computeResult, className }: AsiAud
           </span>
         </div>
       </div>
-      {series.length > 0 ? (
+      {allSeries.length > 0 && computeResult?.conditions != null ? (
         <div className="grid gap-4 xl:grid-cols-3">
           {CONDITION_ORDER.map((conditionKey) => (
             <ConditionAudiogramChart
               key={conditionKey}
               conditionKey={conditionKey}
-              computeResult={computeResult}
-              series={series}
+              condition={computeResult.conditions[conditionKey]}
+              series={seriesByCondition[conditionKey]}
               caption={caption ?? undefined}
               withheldSpl={withheldSpl}
             />

@@ -20,6 +20,8 @@ describe('createAssistantRuntime', () => {
   })
 
   it('uses a placeholder client id when the assistant client is unset after boot', () => {
+    process.env.AWS_REGION = 'us-east-2'
+    process.env.COGNITO_USER_POOL_ID = 'us-east-2_test'
     delete process.env.COGNITO_ASSISTANT_APP_CLIENT_ID
     const runtime = createAssistantRuntime({
       dataSource: {} as never,

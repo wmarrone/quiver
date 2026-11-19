@@ -3,12 +3,16 @@ import { fileURLToPath } from 'node:url'
 import { defineConfig } from 'vitest/config'
 import { ASSISTANT_COVERAGE_FILES } from './scripts/assistantCoverageFiles'
 import { noahEsCertCoverageInclude } from './vitest.config'
+import { IntegrationDurationSequencer } from './integrationDurationSequencer'
+import { integrationTestRuntime } from '../../tests/integration/integrationShardRuntime'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const repoRoot = path.resolve(__dirname, '../..')
 const apiSrc = path.join(__dirname, 'src')
 
 const assistantCoverage = process.env.ASSISTANT_COVERAGE === '1'
+const runtime = integrationTestRuntime()
+const reportsDir = path.join(repoRoot, '.vitest-reports')
 
 const noahEsCertTests = [
   'apps/api/src/services/noahEs/__tests__/noahEsCertFollowup.unit.test.ts',
@@ -122,7 +126,25 @@ export default defineConfig({
     root: repoRoot,
     environment: 'node',
     globalSetup: [path.join(repoRoot, 'tests/integration/globalSetup.ts')],
-    setupFiles: [path.join(repoRoot, 'tests/integration/setup.ts')],
+    setupFiles: runtime.shard
+      ? [
+          path.join(repoRoot, 'tests/integration/workerDatabaseSetup.ts'),
+          path.join(repoRoot, 'tests/integration/setup.ts'),
+        ]
+      : [path.join(repoRoot, 'tests/integration/setup.ts')],
+    fileParallelism: runtime.fileParallelism,
+    ...(runtime.shard ? { sequence: { sequencer: IntegrationDurationSequencer } } : {}),
+    ...(runtime.pool == null
+      ? {}
+      : { pool: runtime.pool, isolate: runtime.isolate, maxWorkers: runtime.maxWorkers }),
+    ...(runtime.shard
+      ? {
+          outputFile: {
+            blob: path.join(reportsDir, 'shard-blob.json'),
+            json: path.join(reportsDir, 'shard-results.json'),
+          },
+        }
+      : {}),
     include: assistantCoverage
       ? [
           'tests/integration/**/*.test.ts',
@@ -166,19 +188,17 @@ export default defineConfig({
           reporter: ['json', 'text', 'text-summary'],
           reportsDirectory: process.env.ASSISTANT_COVERAGE_DIR ?? 'apps/api/coverage/integration',
           include: [...noahEsCertCoveragePaths, ...ASSISTANT_COVERAGE_FILES],
-          thresholds: {
-            perFile: true,
-            ...noahEsCertThresholds,
-          },
+          ...(runtime.enforceCoverageThresholds
+            ? { thresholds: { perFile: true, ...noahEsCertThresholds } }
+            : {}),
         }
       : {
           provider: 'v8',
           reporter: ['text', 'text-summary'],
           include: noahEsCertCoveragePaths,
-          thresholds: {
-            branches: 90,
-            perFile: true,
-          },
+          ...(runtime.enforceCoverageThresholds
+            ? { thresholds: { branches: 90, perFile: true } }
+            : {}),
         },
     server: {
       deps: {

@@ -18,6 +18,7 @@ apps/api/src/migrations/ @mark-arrowaud
 apps/api/src/middleware/ @mark-arrowaud
 /package.json @mark-arrowaud
 /pnpm-lock.yaml @mark-arrowaud
+apps/api/src/cdr/adapters/suno/__tests__/himsa13/licensed/ @mark-arrowaud
 
 # No code owner. Mark accepted that these do not need his review.
 /.github/

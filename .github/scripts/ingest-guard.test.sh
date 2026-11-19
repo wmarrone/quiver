@@ -15,8 +15,8 @@
 # R6-json-over        json at 1 MiB + 1 byte
 # R6-xml-over         xml at 1 MiB + 1 byte
 # R7-export           add export.csv
-# R8-txt-over         txt at 5 MiB + 1 byte
-# R8-renamed-sql      .sql renamed to .txt and over 5 MiB
+# R8-txt-over         txt at 12 MiB + 1 byte
+# R8-renamed-sql      .sql renamed to .txt and over 12 MiB
 # R10-pdf             add a.pdf
 # moved-out           xml moved out of the allowlisted fixtures folder
 # bad-ext-inside      .sql inside an xml fixtures folder
@@ -35,7 +35,7 @@
 # dbl-ext-sql-xml-deep a.sql.v2.xml inside the allowlisted xml fixtures folder
 # dbl-ext-last-only-mutant-sql-xml  skipping the other-extensions check passes a.sql.xml
 # dbl-ext-has-ext-last-only  has_ext that reads only the last extension passes a.zip.xml
-# modified-over-cap   existing file modified (not added) to 5 MiB + 1 byte
+# modified-over-cap   existing file modified (not added) to 12 MiB + 1 byte
 # modified-drop-m-mutant  dropping M from status_wants_check reports no R8 for that grown file
 # codeowners-unowned-exact  no-owner CODEOWNERS lines are exactly codeowners-unowned.txt
 # codeowners-unowned-extra  /apps/web/, /scripts/, /AGENTS.md, and apps/api/src/services/auth/ are not in that set
@@ -60,7 +60,7 @@
 # ac8-star-start      path starts with **
 # ac8-short-glob      fewer than three fixed folders before a wildcard
 # ac8-bad-folder      folder entry does not end in fixtures, records, licensed, or reference
-# ac8-max-over        max_bytes over 5 MiB
+# ac8-max-over        max_bytes over 12 MiB
 # ac8-bad-glob        path contains ?
 # ac8-no-match        entry matches no file in the head tree
 # output              annotation carries rule, path, size, sha, allowlist path, fix line, count
@@ -71,7 +71,7 @@
 # gl-sha-*            the gitleaks install step: sha256sum -c present, checked before extract and install, pin set
 #                     Each gl-*-<change> case applies that change to a copy of the workflow and must be caught.
 # Pass: dbl-ext-plain-allowed, modified-at-cap, csv-exact, template-tsv, export-ts, noah-xml, census-csv, merge-master,
-# delete-only, ref-xlsx, ref-pdf, ref-whole-pack.
+# delete-only, ref-xlsx, ref-pdf, ref-whole-pack, ref-between-5-and-12-mib.
 set -euo pipefail
 export LC_ALL=C
 
@@ -375,13 +375,17 @@ run_guard "$LAST" "$(root_of "$LAST")" "$(tip_of "$LAST")"
 want_fail R6-xml-over
 
 new_repo
-write_bytes "$LAST/note.txt" 5242881
+write_bytes "$LAST/note.txt" 12582913
 cmt "$LAST" add
 run_guard "$LAST" "$(root_of "$LAST")" "$(tip_of "$LAST")"
-want_fail R8-txt-over
+if [ "$RC" -ne 0 ] && printf '%s\n' "$OUT" | grep -F 'R8 note.txt 12582913 ' >/dev/null; then
+  pass R8-txt-over
+else
+  red R8-txt-over "expected R8 failure above 12 MiB"
+fi
 
 new_repo
-write_bytes "$LAST/file.sql" 5242881
+write_bytes "$LAST/file.sql" 12582913
 cmt "$LAST" add
 git -C "$LAST" mv file.sql file.txt
 cmt "$LAST" rename
@@ -536,18 +540,19 @@ else
   GUARD=$real_guard
 fi
 
-# QVR-108 R2 round 3. An existing file that is modified, not added, and grows past 5 MiB.
+# QVR-108 R2 round 3, moved with the QVR-88 12 MiB global cap. An existing file that is
+# modified, not added, and grows past that cap.
 new_repo
 write_bytes "$LAST/data/blob.txt" 1024
 cmt "$LAST" add-small
 mod_base=$(tip_of "$LAST")
-write_bytes "$LAST/data/blob.txt" 5242881
+write_bytes "$LAST/data/blob.txt" 12582913
 cmt "$LAST" grow
 run_guard "$LAST" "$mod_base" "$(tip_of "$LAST")"
-if [ "$RC" -ne 0 ] && printf '%s\n' "$OUT" | grep -q 'R8 data/blob.txt 5242881'; then
+if [ "$RC" -ne 0 ] && printf '%s\n' "$OUT" | grep -q 'R8 data/blob.txt 12582913'; then
   pass modified-over-cap
 else
-  red modified-over-cap "a modified file past 5 MiB did not report R8"
+  red modified-over-cap "a modified file past 12 MiB did not report R8"
 fi
 
 # Dropping M from status_wants_check exits on the status instead of reporting R8.
@@ -565,7 +570,7 @@ else
   write_bytes "$LAST/data/blob.txt" 1024
   cmt "$LAST" add-small
   mod_base=$(tip_of "$LAST")
-  write_bytes "$LAST/data/blob.txt" 5242881
+  write_bytes "$LAST/data/blob.txt" 12582913
   cmt "$LAST" grow
   run_guard "$LAST" "$mod_base" "$(tip_of "$LAST")"
   if printf '%s\n' "$OUT" | grep -q 'R8 data/blob.txt'; then
@@ -580,7 +585,7 @@ new_repo
 write_bytes "$LAST/data/blob.txt" 1024
 cmt "$LAST" add-small
 mod_base=$(tip_of "$LAST")
-write_bytes "$LAST/data/blob.txt" 5242880
+write_bytes "$LAST/data/blob.txt" 12582912
 cmt "$LAST" grow-to-cap
 run_guard "$LAST" "$mod_base" "$(tip_of "$LAST")"
 want_pass modified-at-cap
@@ -780,9 +785,9 @@ write_bad_allow ac8-max-over 'entries:
     kind: fixture
     limits:
       extensions: [xml]
-      max_bytes: 5242881
+      max_bytes: 12582913
     card: QVR-108
-    reason: ceiling over 5 MiB'
+    reason: ceiling over 12 MiB'
 
 write_bad_allow ac8-bad-glob 'entries:
   - path: apps/api/src/fixtures/file?.xml
@@ -947,6 +952,27 @@ EOF
 cmt "$LAST" add
 run_guard "$LAST" "$(root_of "$LAST")" "$(tip_of "$LAST")"
 want_pass ref-whole-pack
+
+new_repo
+mkdir -p "$LAST/apps/api/licensed"
+write_bytes "$LAST/apps/api/licensed/pack.nhax" 6291456
+cat >"$LAST/.github/ingest-guard/allowlist.yml" <<'EOF'
+entries:
+  - path: apps/api/licensed/
+    kind: reference
+    standard: HIMSA
+    edition: "1.3"
+    whole_pack: HIMSA 1.3 sample pack
+    version: "1.3"
+    limits:
+      extensions: [nhax]
+      max_bytes: 10061887
+    card: QVR-88
+    reason: licensed reference file between 5 MiB and 12 MiB within max_bytes
+EOF
+cmt "$LAST" add
+run_guard "$LAST" "$(root_of "$LAST")" "$(tip_of "$LAST")"
+want_pass ref-between-5-and-12-mib
 
 new_repo
 mkdir -p "$LAST/apps/api/src/fixtures"

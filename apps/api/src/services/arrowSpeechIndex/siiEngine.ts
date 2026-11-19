@@ -6,11 +6,9 @@ import {
   SII_OCTAVE_BAND_TABLE,
   SII_OCTAVE_FREQUENCIES,
   enforceRangeZeroOne,
-  hlToEquivalentThresholdSpl,
   type SiiOctaveFrequency,
 } from './asiConfig'
 import {
-  hlToEquivalentThresholdSplForBand,
   type GenericSiiBandInput,
   type GenericSiiBandResult,
   type SiiBandTable,
@@ -183,7 +181,7 @@ export function computeMonauralSiiFromBandTable(params: {
 }
 
 /**
- * Compute monaural ANSI S3.5-2007 SII using the octave-band procedure.
+ * Compute monaural ANSI S3.5-1997 (R2007) SII using the octave-band procedure.
  */
 export function computeMonauralSii(
   bandInputs: SiiBandInput[],
@@ -298,11 +296,10 @@ export function buildBandInputsFromThresholdHl(
     if (thresholdHl == null || !Number.isFinite(thresholdHl)) continue
 
     const gain = insertionGainByFreq?.[freq] ?? 0
-    const equivalentSpl = hlToEquivalentThresholdSpl(thresholdHl, freq) - gain
 
     inputs.push({
       frequencyHz: freq,
-      thresholdSplDb: equivalentSpl,
+      thresholdSplDb: thresholdHl - gain,
     })
   }
   return inputs
@@ -310,7 +307,6 @@ export function buildBandInputsFromThresholdHl(
 
 export function buildAllBandInputsFromSourcedThresholds(params: {
   frequencies: readonly number[]
-  retsplByFreq: Map<number, number>
   thresholdByFreq: Partial<Record<number, { valueDb: number; source: ArrowSpeechIndexBandSource }>>
   insertionGainByFreq?: Partial<
     Record<number, { valueDb: number; source: ArrowSpeechIndexBandSource }>
@@ -320,7 +316,7 @@ export function buildAllBandInputsFromSourcedThresholds(params: {
   thresholdSources: Partial<Record<number, ArrowSpeechIndexBandSource>>
   gainSources: Partial<Record<number, ArrowSpeechIndexBandSource>>
 } {
-  const { frequencies, retsplByFreq, thresholdByFreq, insertionGainByFreq } = params
+  const { frequencies, thresholdByFreq, insertionGainByFreq } = params
   const inputs: GenericSiiBandInput[] = []
   const thresholdSources: Partial<Record<number, ArrowSpeechIndexBandSource>> = {}
   const gainSources: Partial<Record<number, ArrowSpeechIndexBandSource>> = {}
@@ -336,12 +332,10 @@ export function buildAllBandInputsFromSourcedThresholds(params: {
     }
 
     thresholdSources[freq] = threshold.source
-    const retspl = retsplByFreq.get(freq) ?? 0
-    const equivalentSpl = hlToEquivalentThresholdSplForBand(threshold.valueDb, retspl) - gain
 
     inputs.push({
       frequencyHz: freq,
-      thresholdSplDb: equivalentSpl,
+      thresholdSplDb: threshold.valueDb - gain,
     })
   }
 
