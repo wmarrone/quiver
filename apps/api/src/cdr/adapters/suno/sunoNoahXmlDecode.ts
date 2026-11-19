@@ -43,6 +43,15 @@ const xmlParser = new XMLParser({
       'SpeechDiscriminationAudiogram',
       'SpeechReceptionThresholdAudiogram',
       'UncomfortableLevel',
+      'MostComfortableLevel',
+      'SpeechMostComfortableLevel',
+      'SpeechMostComfortablePoint',
+      'SpeechMostComfortablePoints',
+      'SpeechUncomfortableLevel',
+      'SpeechUncomfortablePoint',
+      'SpeechUncomfortablePoints',
+      'SpeechDiscriminationPoints',
+      'SpeechReceptionPoints',
       'AdditionalMasking',
       'WeberPoint',
       'WeberPoints',
@@ -129,7 +138,10 @@ export function extractInnerDataFromPrivateBlob(
   return parsed
 }
 
-function privateBlobText(action: Record<string, unknown>, detailData: Record<string, unknown> | null): string {
+function privateBlobText(
+  action: Record<string, unknown>,
+  detailData: Record<string, unknown> | null,
+): string {
   if (typeof detailData?.privateBlob === 'string' && detailData.privateBlob.length > 0) {
     return detailData.privateBlob
   }

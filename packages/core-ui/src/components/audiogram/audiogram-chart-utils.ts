@@ -7,6 +7,9 @@ import {
 /** LineChart margin — keep in sync with audiogram-chart.tsx */
 export const AUDIOGRAM_CHART_MARGIN = { top: 28, right: 20, bottom: 24, left: 48 } as const
 
+export const AUDIOGRAM_FREQ_AXIS_ID = 'audiogram-frequency'
+export const AUDIOGRAM_DB_AXIS_ID = 'audiogram-intensity'
+
 const LOG_FREQ_MIN = Math.log10(AUDIOGRAM_FREQUENCY_DOMAIN[0])
 const LOG_FREQ_MAX = Math.log10(AUDIOGRAM_FREQUENCY_DOMAIN[1])
 const DB_RANGE = AUDIOGRAM_DB_HL_DOMAIN[1] - AUDIOGRAM_DB_HL_DOMAIN[0]

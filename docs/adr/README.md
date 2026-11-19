@@ -2,7 +2,7 @@
 
 A record of decisions that shaped this system, written while the decision was live. Each one states what was decided, what it cost, and what would make us change our minds.
 
-**Why this directory exists.** Several places in this repository require an ADR and, until now, none of them said where to put it: [`planning/context/system-architecture.md`](../../planning/context/system-architecture.md) requires one for an auxiliary datastore, a non-Fargate compute model, and a parallel styling stack; [`.cursor/rules/quiver-infra.mdc`](../../.cursor/rules/quiver-infra.mdc) requires one for raw EC2 on a core workload; and the charter's **R0.5** and **R1.6** in [`docs/dev/engineering-standards.md`](../dev/engineering-standards.md) require one for an accepted tradeoff and for a stack addition. This is that place, and the pointer table in [`AGENTS.md`](../../AGENTS.md) names it.
+**Why this directory exists.** Several places in this repository require an ADR and, until now, none of them said where to put it: [`docs/architecture/system-architecture.md`](../architecture/system-architecture.md) requires one for an auxiliary datastore, a non-Fargate compute model, and a parallel styling stack; [`.cursor/rules/quiver-infra.mdc`](../../.cursor/rules/quiver-infra.mdc) requires one for raw EC2 on a core workload; and the charter's **R0.5** and **R1.6** in [`docs/dev/engineering-standards.md`](../dev/engineering-standards.md) require one for an accepted tradeoff and for a stack addition. This is that place, and the pointer table in [`AGENTS.md`](../../AGENTS.md) names it.
 
 ## Index
 
@@ -31,7 +31,7 @@ A record of decisions that shaped this system, written while the decision was li
 ## When an ADR is required
 
 - **An accepted tradeoff** — a deliberate "good for now" choice over the better or more scalable option (**R0.5**). The tradeoff register in the charter is the short form; an ADR is the long form, and anything with real consequences deserves the long form.
-- **A stack addition** — a second language runtime, a different relational database, or an auxiliary datastore (**R1.6** and the core stack table in `system-architecture.md`).
+- **A stack addition** — a second language runtime, a different relational database, or an auxiliary datastore (**R1.6** and the core stack table in `docs/architecture/system-architecture.md`).
 - **A compute or platform deviation** — anything other than ECS on Fargate for a core workload, a parallel styling stack, DB-enforced row rules, or a third-party APM that would process PHI-adjacent data.
 
 Below that bar, a comment at the code site and a row in the charter's register is enough. An ADR is for a decision whose _reasoning_ is expensive to reconstruct, not for every choice.

@@ -1,5 +1,6 @@
 import { readFileSync, writeFileSync } from 'node:fs'
 import { ASSISTANT_COVERAGE_FILES } from './assistantCoverageFiles'
+import { mergeCoverage } from './mergeCoverage'
 
 type FileCoverage = {
   s: Record<string, number>
@@ -14,32 +15,6 @@ const required: readonly string[] = ASSISTANT_COVERAGE_FILES
 
 function load(file: string): CoverageJson {
   return JSON.parse(readFileSync(file, 'utf8')) as CoverageJson
-}
-
-function merge(left: CoverageJson, right: CoverageJson): CoverageJson {
-  const out: CoverageJson = structuredClone(left)
-  for (const [file, coverage] of Object.entries(right)) {
-    const existing = out[file]
-    if (existing == null) {
-      out[file] = coverage
-      continue
-    }
-    for (const [id, hits] of Object.entries(coverage.s)) {
-      existing.s[id] = (existing.s[id] ?? 0) + hits
-      if (existing.statementMap[id] == null) existing.statementMap[id] = coverage.statementMap[id]
-    }
-    for (const [id, arms] of Object.entries(coverage.b)) {
-      const current = existing.b[id]
-      if (current == null) {
-        existing.b[id] = arms
-        existing.branchMap ??= {}
-        existing.branchMap[id] = coverage.branchMap?.[id]
-        continue
-      }
-      existing.b[id] = current.map((count, index) => count + (arms[index] ?? 0))
-    }
-  }
-  return out
 }
 
 function linePercent(file: FileCoverage): number {
@@ -82,7 +57,7 @@ if (outPath == null || coveragePaths.length === 0) {
   process.exit(2)
 }
 
-const merged = coveragePaths.map(load).reduce((acc, next) => merge(acc, next))
+const merged = mergeCoverage(coveragePaths.map(load)) as CoverageJson
 const rows: string[] = []
 let failed = false
 for (const suffix of required) {

@@ -402,7 +402,7 @@ flowchart TB
 
 ### 11.5 CRM / IWMS
 
-- New tables are **org-scoped** (`owner_org_id` / `practice_org_id` / `location_id`) with slug public IDs per [planning/context/system-architecture.md](../planning/context/system-architecture.md).
+- New tables are **org-scoped** (`owner_org_id` / `practice_org_id` / `location_id`) with slug public IDs, as stated in the Public identifiers section of the repo-only page docs/architecture/system-architecture.md.
 - Authorization: structural access first; a read-only Network (or collection grant, §5C) for read rollups; Integrator persona features under business family.
 - Guest Apex remains INFRA guest platform; promote to authenticated CRM records at close.
 - HIPAA: CRM may hold business-sensitive data; any PHI fields require CE/BA analysis and audit—prefer linking to CDR patients rather than duplicating clinical payloads in CRM.

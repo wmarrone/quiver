@@ -238,10 +238,10 @@ run_case M13
 # --- M14 / D13 drop always() from every job if ---
 prepare M14
 replace_n "$work/M14.workflow" \
-  'if: "${{ always() && (cancelled() || !(needs.changes.result == '\''success'\'' && needs.changes.outputs.plan_only == '\''true'\'')) }}"' \
-  'if: "${{ (cancelled() || !(needs.changes.result == '\''success'\'' && needs.changes.outputs.plan_only == '\''true'\'')) }}"' \
-  4
-replace_n "$work/M14.workflow" 'if: "${{ always() }}"' 'if: "${{ success() }}"' 2
+  'if: "${{ always() && github.event.pull_request.draft != true && (cancelled() || !(needs.changes.result == '\''success'\'' && needs.changes.outputs.plan_only == '\''true'\'')) }}"' \
+  'if: "${{ github.event.pull_request.draft != true && (cancelled() || !(needs.changes.result == '\''success'\'' && needs.changes.outputs.plan_only == '\''true'\'')) }}"' \
+  8
+replace_n "$work/M14.workflow" 'if: "${{ always() && github.event.pull_request.draft != true }}"' 'if: "${{ success() }}"' 3
 run_case M14
 # --- M36 skip the self-test with if false ---
 prepare M36
@@ -327,11 +327,11 @@ EOF
 )" $'    fi\n' 1
 run_case M20
 
-# --- M21 pnpm test gains a step if ---
+# --- M21 API unit tests gains a step if ---
 prepare M21
 replace_n "$work/M21.workflow" \
-  '      - run: pnpm test' \
-  "$(printf '%s\n' '      - run: pnpm test' '        if: "${{ false }}"')" 1
+  '        run: mkdir -p "$GITHUB_WORKSPACE/unit-report" && pnpm --filter @quiver/api test --shard=${{ matrix.shard }}/2 --reporter=json --reporter=default --outputFile.json="$GITHUB_WORKSPACE/unit-report/shard-results.json"' \
+  "$(printf '%s\n' '        run: mkdir -p "$GITHUB_WORKSPACE/unit-report" && pnpm --filter @quiver/api test --shard=${{ matrix.shard }}/2 --reporter=json --reporter=default --outputFile.json="$GITHUB_WORKSPACE/unit-report/shard-results.json"' '        if: "${{ false }}"')" 1
 run_case M21
 
 # --- M22 drop stop-commands ---
@@ -459,7 +459,7 @@ assert_killers_mid() {
   require_killers M11 F04 || fail=1
   require_killers M12 F36 || fail=1
   require_killers M13 F47 || fail=1
-  require_killers M14 W29-validate W29-integration W29-migration-lint W29-sanitize-integration W98 W43 W140 || fail=1
+  require_killers M14 W29-validate W29-api-unit W29-web-unit W29-unit-rest W29-validate-aggregate W29-integration W29-migration-lint W29-sanitize-integration W98 W43 W140 || fail=1
   require_killers M15 W96 || fail=1
   require_killers M16 W107 || fail=1
   require_killers M17 W109 W127 || fail=1
@@ -468,7 +468,7 @@ assert_killers_mid() {
   require_killers M20 W111 || fail=1
 }
 assert_killers_late() {
-  require_killers M21 W39-validate-8 W98 || fail=1
+  require_killers M21 W39-api-unit-6 W98 || fail=1
   require_killers M22 W76 W95 W96 W97 || fail=1
   require_killers M23 W110 || fail=1
   require_killers M24 W118 || fail=1

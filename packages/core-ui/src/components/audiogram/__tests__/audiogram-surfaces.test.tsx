@@ -1,12 +1,15 @@
 import { fireEvent, render, screen } from '@testing-library/react'
 import type { ArrowSpeechIndexComputeResponse } from '@quiver/types'
-import { describe, expect, it, vi } from 'vitest'
+import * as React from 'react'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { AsiAudiogramPanel } from '../../arrowSpeechIndex/asi-audiogram-panel.js'
 import { AudiogramChart, audiogramSeriesDot } from '../audiogram-chart.js'
 import { AudiogramHitTargetsProvider } from '../audiogram-hit-targets.js'
 import type * as AudiogramHitTargetsModule from '../audiogram-hit-targets.js'
 import { AudiogramDialog } from '../audiogram-dialog.js'
 import { formatAudiogramFrequencyTick, toChartSeries } from '../audg-data.js'
+import { ALL_ON_AUDIOGRAM_DISPLAY_KEY } from '../audiogram-display-key.js'
+import { installAudiogramResizeObserver } from './installAudiogramResizeObserver.js'
 
 const nearestHit = vi.hoisted(() => ({
   current: null as null | {
@@ -416,5 +419,107 @@ describe('ASI audiogram panel surfaces', () => {
     render(<AsiAudiogramPanel audgData={HL_EAR} computeResult={computeResult(null)} />)
     expect(screen.getAllByText('Data needed for this condition.').length).toBeGreaterThan(0)
     expect(screen.queryByText('Need REM')).toBeNull()
+  })
+})
+
+const UCL_RECORD = {
+  noahStandardVersion: '500',
+  ears: [
+    {
+      earSide: 'right' as const,
+      stimulusOutput: 'AC' as const,
+      tonePoints: [{ frequencyHz: 1000, levelDb: 21, status: 'Normal' as const, masked: false }],
+    },
+  ],
+  uncomfortableLevel: [
+    {
+      earSide: 'right' as const,
+      stimulusOutput: 'AC' as const,
+      tonePoints: [{ frequencyHz: 1000, levelDb: 80, status: 'Normal' as const, masked: false }],
+    },
+  ],
+}
+
+function DialogHarness({ data }: { data: unknown }) {
+  const [open, setOpen] = React.useState(true)
+  return (
+    <>
+      <button type="button" onClick={() => setOpen(true)}>
+        Reopen
+      </button>
+      <AudiogramDialog open={open} onOpenChange={setOpen} data={data} />
+    </>
+  )
+}
+
+describe('QVR-68 audiogram surfaces', () => {
+  beforeEach(() => {
+    installAudiogramResizeObserver()
+  })
+
+  it('QVR-68-AC3: three surfaces start all-on and the preset can start one off', () => {
+    const dialog = render(<AudiogramDialog open onOpenChange={() => undefined} data={UCL_RECORD} />)
+    expect(screen.getByRole('button', { name: 'Tone UCL' })).toHaveAttribute('aria-pressed', 'true')
+    expect(document.querySelector('[data-comfort-glyph="U"]')).not.toBeNull()
+    dialog.unmount()
+
+    const asi = render(
+      <AsiAudiogramPanel audgData={UCL_RECORD} computeResult={computeResult(null)} />,
+    )
+    for (const button of screen.getAllByRole('button', { name: 'Tone UCL' })) {
+      expect(button).toHaveAttribute('aria-pressed', 'true')
+    }
+    expect(document.querySelectorAll('[data-comfort-glyph="U"]').length).toBeGreaterThan(0)
+    asi.unmount()
+
+    render(
+      <AsiAudiogramPanel
+        audgData={UCL_RECORD}
+        computeResult={computeResult(null)}
+        displayKeyPreset={{ ...ALL_ON_AUDIOGRAM_DISPLAY_KEY, toneUcl: false }}
+      />,
+    )
+    const offButtons = screen.getAllByRole('button', { name: 'Tone UCL' })
+    expect(offButtons.length).toBeGreaterThan(0)
+    for (const button of offButtons) expect(button).toHaveAttribute('aria-pressed', 'false')
+    expect(document.querySelector('[data-comfort-glyph="U"]')).toBeNull()
+  })
+
+  it('QVR-68-AC8: reopening the dialog restores all-on', () => {
+    const data = structuredClone(UCL_RECORD)
+    const before = JSON.stringify(data)
+    render(<DialogHarness data={data} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Tone UCL' }))
+    expect(screen.getByRole('button', { name: 'Tone UCL' })).toHaveAttribute(
+      'aria-pressed',
+      'false',
+    )
+    expect(document.querySelector('[data-comfort-glyph="U"]')).toBeNull()
+    expect(JSON.stringify(data)).toBe(before)
+    const close = screen
+      .getAllByRole('button', { name: 'Close' })
+      .find((el) => el.textContent === 'Close')
+    fireEvent.click(close!)
+    fireEvent.click(screen.getByRole('button', { name: 'Reopen' }))
+    expect(screen.getByRole('button', { name: 'Tone UCL' })).toHaveAttribute('aria-pressed', 'true')
+    expect(document.querySelector('[data-comfort-glyph="U"]')).not.toBeNull()
+    expect(JSON.stringify(data)).toBe(before)
+  })
+
+  it('QVR-68-AC8: remounting the ASI panel restores all-on', () => {
+    const { rerender } = render(
+      <AsiAudiogramPanel key="open-a" audgData={UCL_RECORD} computeResult={computeResult(null)} />,
+    )
+    fireEvent.click(screen.getAllByRole('button', { name: 'Tone UCL' })[0]!)
+    expect(screen.getAllByRole('button', { name: 'Tone UCL' })[0]).toHaveAttribute(
+      'aria-pressed',
+      'false',
+    )
+    rerender(
+      <AsiAudiogramPanel key="open-b" audgData={UCL_RECORD} computeResult={computeResult(null)} />,
+    )
+    for (const button of screen.getAllByRole('button', { name: 'Tone UCL' })) {
+      expect(button).toHaveAttribute('aria-pressed', 'true')
+    }
   })
 })

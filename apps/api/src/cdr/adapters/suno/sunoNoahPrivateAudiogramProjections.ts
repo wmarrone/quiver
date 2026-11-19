@@ -1,5 +1,6 @@
 import { canonicalizeTonePointStatus, isToneThreshold } from '@quiver/types'
 import { retainHimsaWeberAndMasking } from './audgWeberMasking'
+import { retainHimsaComfortLevels } from './audgComfortLevels'
 import { isRecord } from './guards'
 import type { EarSideKey } from './sunoEarSide'
 import {
@@ -182,7 +183,10 @@ export function pickBetterAudg(
   const privateScore = scoreAudgProjection(fromPrivate)
   if (himsa != null && fromPrivate != null) {
     if (privateScore > himsaScore) {
-      return { audg: retainHimsaWeberAndMasking(fromPrivate, himsa), usedPrivate: true }
+      return {
+        audg: retainHimsaComfortLevels(retainHimsaWeberAndMasking(fromPrivate, himsa), himsa),
+        usedPrivate: true,
+      }
     }
     return { audg: mergeAudgProjections(himsa, fromPrivate), usedPrivate: true }
   }
