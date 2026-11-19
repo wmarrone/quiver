@@ -1,19 +1,19 @@
 ---
 name: QVR-60 HIMSA support matrix
-overview: "Fill the official HIMSA Audiogram Data Standard Support Matrix from the Oct 14 draft, checked against master, and store the filled file with an evidence table. Plan only. This commit does not fill the matrix or change Quiver."
+overview: "Fill the HIMSA Audiogram Data Standard Support Matrix from the v2 draft, checked against master 268aaf6d. The branch holds a working copy. Mark still names the store, confirms the template, and decides the remaining open questions."
 todos:
   - id: obtain-draft
     content: Mark names a durable home for the v2 text Flo and LeBron already hold (AC13). Do not rebuild it.
     status: pending
   - id: confirm-template
-    content: Mark confirms the blank template. The repo fixture and the July cert-pack copy match in body text (AC1).
+    content: Mark confirms the blank template. The working copy was made from the tracked fixture (AC1).
     status: pending
   - id: fill-and-evidence
-    content: Tick F1 and F2 off, F3 on, and fill T1–T7 in one pass. Strip metadata and store the .doc, PDF, and evidence table (AC2–AC12).
+    content: Working copy filled for AC2–AC11 under Mark's Visible rule. AC12 still waits on Mark's store and owner.
     status: pending
   - id: verify-deliverable
-    content: Run the verification checks described in this plan. Do not add that script in the plan commit.
-    status: pending
+    content: Verification checks were run against the working copy during the fill.
+    status: completed
   - id: review
     content: Bob, Blackhat, and Flo review. LeBron routes. The QVR-65 owner points that card at the finished file (AC14–AC15).
     status: pending
@@ -22,11 +22,15 @@ isProject: false
 
 # QVR-60 — Fill the HIMSA Audiogram Data Standard Support Matrix
 
-Plan only. The fill is a later run. No Quiver parser, chart, test, or docs change. Gaps found while filling become new cards.
+The card is in Building. The fill is on this branch as a working copy under `docs/research/QVR-60/`, dated 2026-11-19. That folder is outside the operator-docs manifest and is not the durable store. Mark has not named the location or the owner. No Quiver parser, chart, test, or operator-doc change. Gaps stay on QVR-189 and QVR-204.
 
-Base for every `path:line` below: master `268aaf6d` (merge of the QVR-190 parse-cap work, 2026-11-18). The v2 draft was written against `c4f09a15` (2026-10-06) from a Python port of `projectAudgFromHimsa`, not from the TypeScript projector. Re-record the master short SHA at fill time. That SHA is the baseline the answers describe. Where the draft and the TypeScript disagree, the code on that SHA wins and the evidence table notes the change.
+Base for every `path:line` below: master `268aaf6d` (merge of the QVR-190 parse-cap work, 2026-11-18). The v2 draft was written against `c4f09a15` (2026-10-06) from a Python port of `projectAudgFromHimsa`, not from the TypeScript projector. The fill stamped that same SHA. Where the draft and the TypeScript disagree, the code on that SHA wins and the evidence table notes the change.
 
-The card is in Reviewing Build Plan. Assignee Thomas O'Brien. Reviewers Bob, Blackhat, and Flo. LeBron routes. Mark signs off before anything goes to HIMSA. QVR-59 (Done) blocks this card. This card blocks QVR-65. There is no `docs/research/QVR-60.md`.
+Assignee Thomas O'Brien. Reviewers Bob, Blackhat, and Flo. LeBron routes. Mark signs off before anything goes to HIMSA. QVR-59 (Done) blocks this card. This card blocks QVR-65.
+
+## Build
+
+Mark closed the Visible question on 2026-11-19. The rule and the grid are in `docs/research/QVR-60/evidence-2026-11-19.md`. The filled `.doc` and the PDF sit beside it. The tracked fixture was not modified. F1 and F2 are unticked. F3 is ticked. T1–T7 are Supported and Visible. Still open, and not guessed: template confirmation, the durable store and owner, a home for the v2 text, whether a `.docx` is also required, and who submits to HIMSA.
 
 ## R1 fold-ins
 
@@ -139,20 +143,22 @@ The card's AC7 names D1–D5. The v2 draft also defines D6. The fill re-checks a
 
 **D6, Weber, AdditionalMasking, and SupplementaryData.** The draft said all three were ignored and only on the raw display. Weber and additional masking are now read. `mapWeberAndAdditionalMasking` (`audgWeberMasking.ts:183`), called at `audgHimsaProject.ts:72`. Synthetic coverage is `audgWeberMasking.test.ts` (landed in `3d09bb1c`). Weber is a column in the speech table. Additional masking is listed under that table when the masking entry is on (`audiogram-speech-table.tsx:150-154`; `docs/noah-clinical-measures.md:117`). Other Info mentions both. Limitation: the three format 502 value checks HIMSA42, HIMSA43, and HIMSA50 stay `parked` (`himsa13Records.test.ts:1053-1058`). While parked, that test expects `weber` and `additionalMasking` to be absent. QVR-189 tracks the format 502 element shape. Do not copy parked expected points into the matrix. Mark the Weber rows that rest on `audgWeberMasking.test.ts` as synthetic stand-ins, and mark HIMSA42, HIMSA43, and HIMSA50 as real pack records whose checks are parked.
 
-SupplementaryData is a re-check. `keeps SupplementaryData text off the parsed object` in `audgWeberMasking.test.ts` still asserts the text is absent from the projection. If that is still true at fill time, Other Info says SupplementaryData is not retained on the parsed audiogram.
+SupplementaryData was re-checked at the fill. `keeps SupplementaryData text off the parsed object` in `audgWeberMasking.test.ts` still asserts the text is absent from the projection. Other Info says SupplementaryData is not retained on the parsed audiogram.
 
 | Id | What the draft meant | Who fixed it | Reading on `268aaf6d` | Other Info |
 | --- | --- | --- | --- | --- |
 | D1 | AirConductor thresholds classified `OTHER`, not AC, and dropped from the Bullseye and Arrow Speech Index extracts. The draft named `stimulusOutputFromAudMeasurementConditions`. | QVR-69 (`52f024fb`). That helper is gone. `classifyStimulusSignalOutput` maps AirConductor to AC and headphone (`stimulusSignalOutput.test.ts`). | Looks fixed. The manifest still records which tokens the old classifier missed. `himsa13Records.test.ts` pins the corrected output. | No limitation if the re-check agrees. |
 | D2 | FreeField became `OTHER` and was drawn with AC symbols. | QVR-69. FreeField maps to SF and sound field (`stimulusSignalOutput.test.ts`, `audgStimulusCharacterization.test.ts`). | Looks fixed. | No limitation if the re-check agrees. |
-| D3 | Binaural outputs got `earSide` unknown. | QVR-69 is the card that owns binaural on the one `AudgDataV1`. | Re-check. `FreeFieldBinaural` classifies as binaural (`stimulusSignalOutput.test.ts`). `classifies an EarSide of Binaural as binaural` (`audgStimulusCharacterization.test.ts`) expects ear side binaural with AC. `earFromHimsaSide` still maps the word binaural to the fallback ear (`audgSectionMap.ts:44`). The fill confirms the draft's binaural outputs take the classifier path. The manifest test asserts no record still carries the label D3 (`himsa13Records.test.ts:833`). | A limitation sentence only if the re-check fails. |
+| D3 | Binaural outputs got `earSide` unknown. | QVR-69 is the card that owns binaural on the one `AudgDataV1`. | Passed at the fill. `classifiedToneEar` takes the classifier ear, then `audgEarSideFromHimsaText`, which returns binaural for the word Binaural. `earFromHimsaSide` still maps that word to the fallback ear (`audgSectionMap.ts:44`) and is not that path. The manifest test asserts no record still carries the label D3 (`himsa13Records.test.ts:833`). | No limitation. |
 | D4 | CouldNotTest, DidNotTest, and NotMeasurable plotted as real thresholds. | QVR-70. | Looks fixed. They stay off Bullseye and the Arrow Speech Index. `d4TonePointStatusCharacterization.test.ts` and the active D4 rows in `HIMSA_13_LICENSED_VALUE_CHECKS`. | No limitation if the re-check agrees. |
 | D5 | SPL weighting not converted and not flagged. | QVR-71 (`f747defd`) flags it and withholds it. QVR-75 (`35bb51bc`) removed conversion. QVR-204 parks conversion. | Open as conversion. Code wins on the flag: `hearingLevelDb` (`audgDataV1.ts:210-227`) withholds `spl` and `unknown`. The chart stays dB HL. `docs/noah-clinical-measures.md:121-123`. HIMSA40's active check is the format 100 weighting check. | Limitation: SPL is recognized, labelled, and left off the dB HL chart. It is not converted. |
 | D6 | Weber, AdditionalMasking, and SupplementaryData ignored. | QVR-72 reads Weber and additional masking (`3d09bb1c`). | Weber and additional masking are read and shown, with the parked format 502 checks on QVR-189. SupplementaryData is the re-check above. | Weber and additional masking, plus the QVR-189 limitation. SupplementaryData only if it is still omitted. |
 
 ## Visible rule (AC8)
 
-One rule, one pass, every row answered. Flo's default applies unless Mark overrides it: a measure Quiver parses and does not draw is Supported ticked and Visible unticked, with that sentence in Other Info. The evidence table records the rule and that Mark may override it. Before the fill, Thomas checks this proposed rule against the HIMSA template and guidance. The fill uses the rule that check leaves in place, still one rule, still overridable. On `268aaf6d` the seven measures are drawn when the point is present and, for a tone point, when `hearingLevelDb` returns a level. An SPL or unknown tone point is the parsed-but-not-drawn case inside a row that is otherwise drawn. The draft's "raw Noah tab only" for T2, T4, and T5 is replaced where the chart or the speech table now draws the measure. The delivered form has every Visible box answered.
+Mark closed this on 2026-11-19. A field is ticked Visible only when Quiver renders it on the clinical audiogram view, `AudiogramChart` or `AudiogramSpeechTable`, under the default all-on display key. The CDR Noah tab and the raw XML inspector do not count. Parsed and not rendered is Supported ticked and Visible unticked, with one Other Info sentence. The fill applied that rule in one pass. Every Visible box is answered.
+
+On `268aaf6d` the seven measures are drawn when the point is present and, for a tone point, when `hearingLevelDb` returns a level, so T1–T7 are Supported and Visible. An SPL or unknown tone point stays off the dB HL chart inside a row that is otherwise drawn. ToneNotes render beside the chart, not inside those two components, so they stay in Other Info. The frequencies used for tone averages and per-point masking levels are parsed and not drawn there. Format 502 Weber and nested additional masking are not parsed yet (QVR-189).
 
 ## QVR-59 (AC9)
 
@@ -167,7 +173,7 @@ LeBron, 2026-10-14, on QVR-59: HIMSA does not publish names for data types 127 a
 5. Mark F1, F2, and any other non-Supported row N/A and give the reason.
 6. Every tick cites a code path or a named test or fixture, the v2 draft row (F1–F3 or T1–T7), and the master short SHA at fill time. A draft answer the code replaces is noted. The evidence table marks synthetic stand-in versus real pack record.
 7. Re-check T3, T6, T7, Weber, AdditionalMasking, SupplementaryData, and D1–D6 as in the stale section. The card names D1–D5; the draft also defines D6. Each item that is still open is one limitation sentence in Other Info.
-8. Apply the one Visible rule to every row in a single pass. Record it as overridable.
+8. Apply Mark's Visible rule to every row in a single pass. The question is closed.
 9. Apply the QVR-59 comment. Do not name data types 127 or 128. Do not add a footnote. Link the comment. Leave every existing tick as it is.
 10. The completion date is the date the file is actually filled.
 11. Open and fill the template with macros off, and confirm the saved copy has no macro project and no added embedded objects. Deliver the filled `.doc` and a PDF review copy. Add a `.docx` only if Mark overrides Flo's default (question 2). Before storing or sending, accept all changes, remove comments, and clear document properties on the `.doc` and the PDF: author, last saved by, company, edit time, revision count, template path, and local path, plus the PDF author and creator fields. The PDF is the ticked template, not a screenshot of a patient chart.
@@ -178,18 +184,18 @@ LeBron, 2026-10-14, on QVR-59: HIMSA does not publish names for data types 127 a
 
 ## Verification
 
-Described here. Not implemented in this commit. The fill runs it against the stored deliverable, and a miss fails the check:
+Run against the working copy during the fill. A miss would have failed the fill.
 
-- The stored original template bytes equal the tracked fixture bytes.
-- The ticked grid read back from the `.doc` matches the evidence table, including Supported, Visible, the five column choices, and N/A rows.
-- Every cited `path:line` resolves at the master SHA stamped on the evidence table.
-- A content scan of the `.doc`, the PDF, and the evidence table finds no patient data, secrets, account details, or patient or account identifiers.
+- The tracked fixture bytes are unchanged. The filled file is a separate copy.
+- The ticked grid read back from the `.doc` matches the evidence table, including Supported, Visible, the five column choices, and the unticked F1 and F2 rows.
+- Every cited `path:line` resolves at `268aaf6d`.
+- A content scan of the `.doc`, the PDF, and the evidence table found no patient data, secrets, account details, or patient or account identifiers. Author, last saved by, company, template name, edit time, and revision count are clear. The PDF author and creator are empty. No macro stream. Embedded object count stayed 0.
 
 ## Open questions
 
 | Question | Who answers | What the fill does until then |
 | --- | --- | --- |
-| Visible rule (question 1): raw Noah tab, or only Quiver's chart and tables | Mark | Flo's default, one pass, recorded as overridable. Thomas checks it against the HIMSA template and guidance before the fill. |
+| Visible rule (question 1) | Closed by Mark, 2026-11-19 | Chart or speech table under the all-on key. Applied in the fill. |
 | Also emit a `.docx`? (question 2) | Mark | `.doc` as supplied, plus a PDF. |
 | Where the filled file, the PDF, and the evidence table live, and who owns them (question 3) | Mark | AC12 waits on the path. |
 | Where the v2 draft text lives (AC13) | Mark | Flo and LeBron hold the text. Citations use the card comment until the file is stored. |
@@ -199,8 +205,11 @@ Described here. Not implemented in this commit. The fill runs it against the sto
 
 ## Blockers
 
-- Mark names the storage location and owner before the file is stored (question 3).
-- Mark confirms the blank template before AC1 copies it.
+- Mark names the storage location and owner (question 3). The branch working copy is not that store.
+- Mark confirms the blank template (AC1). The working copy was made from the tracked fixture, which looks blank.
+- Mark names a durable home for the v2 text (AC13).
+- Mark decides whether a `.docx` is also required (question 2). This fill does not add one.
+- Mark names who certifies, dates, and submits to HIMSA.
 
 ## Out of scope
 
@@ -212,4 +221,4 @@ Bob: citations are `path:line` on `268aaf6d`. The fill re-checks them and stamps
 
 Blackhat: the filled `.doc`, the PDF, the evidence table, and the card contain no patient data, secrets, account details, or chart screenshots. The AC11 clear covers comments and document properties on both files.
 
-Flo: F1 and F2 stay unticked. F3 is ticked. T3, T6, and T7 are parsed. D5 stays a limitation because SPL is labelled and not converted. Signal type and presentation type are All Below. Transducer names the four classified values. Speech-row dB weighting is Unknown.
+Flo: F1 and F2 stay unticked. F3 is ticked. T3, T6, and T7 are parsed. D5 stays a limitation because SPL is labelled and not converted. Signal type and presentation type are All Below. Transducer names the four classified values. Speech-row dB weighting is Unknown. Mark later closed the Visible rule, and the fill uses that ruling.
