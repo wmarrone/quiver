@@ -1,5 +1,6 @@
 import type { DataSource, QueryRunner } from 'typeorm'
 import { appendAuditEvent } from '../audit/AuditLogWriter'
+import { noahEsLifecyclePatientAudits } from './noahEsPatientAudit'
 import { isNoahOnlyPatient, noahOnlyPatientColumnSql } from '../cdr/activePatient'
 import { noahSideMeasureOnLocatorSql } from '../cdr/activeMeasure'
 
@@ -40,6 +41,7 @@ export type LifecycleApplyResult = {
   movedActions: number
   movedMeasures: number
   measureKeptOnSource: number
+  patientIds: number[]
 }
 
 type PatientRow = {
@@ -67,8 +69,12 @@ type ActionTombstoneRow = {
   createdAt: Date
 }
 
-function empty(outcome: NoahLifecycleOutcome, changed = false): LifecycleApplyResult {
-  return { outcome, changed, movedActions: 0, movedMeasures: 0, measureKeptOnSource: 0 }
+function empty(
+  outcome: NoahLifecycleOutcome,
+  changed = false,
+  patientIds: number[] = [],
+): LifecycleApplyResult {
+  return { outcome, changed, movedActions: 0, movedMeasures: 0, measureKeptOnSource: 0, patientIds }
 }
 
 export function noticeIsStrictlyNewer(notice: Date | null, stored: Date | null): boolean {
@@ -145,6 +151,17 @@ async function auditChange(
     details,
     ipAddress: '',
   })
+  for (const event of noahEsLifecyclePatientAudits({
+    orgId: input.orgId,
+    eventId: input.eventId,
+    outcome: result.outcome,
+    patientIds: result.patientIds,
+    movedActions: result.movedActions,
+    movedMeasures: result.movedMeasures,
+    measureKeptOnSource: result.measureKeptOnSource,
+  })) {
+    await appendAuditEvent(dataSource, event)
+  }
 }
 
 function logGuidReuse(target: string, eventId: string): void {
@@ -358,7 +375,7 @@ export async function applyPatientDeleted(
           actionId: null,
           at,
         })
-        return empty('patient_deleted', (updated.affectedRows ?? 0) > 0)
+        return empty('patient_deleted', (updated.affectedRows ?? 0) > 0, [patient.id])
       }
       return empty('already_deleted')
     }
@@ -397,7 +414,7 @@ export async function applyPatientDeleted(
       actionId: null,
       at,
     })
-    return empty('patient_deleted', (updated.affectedRows ?? 0) > 0)
+    return empty('patient_deleted', (updated.affectedRows ?? 0) > 0, [patient.id])
   })
   await auditChange(dataSource, input, result)
   return result
@@ -580,7 +597,7 @@ async function rekeySource(
     patientId: source.id,
     transmissionAt: input.transmissionAt,
   })
-  return empty('merge_rekeyed', true)
+  return empty('merge_rekeyed', true, [source.id])
 }
 
 async function mergeBoth(
@@ -756,6 +773,7 @@ async function mergeBoth(
     movedActions: movedLocators.affectedRows ?? 0,
     movedMeasures: movedMeasures.affectedRows ?? 0,
     measureKeptOnSource: Number(kept[0]?.n ?? 0),
+    patientIds: [source.id, survivor.id],
   }
 }
 
@@ -814,7 +832,11 @@ export async function applyActionDeleted(
         at,
       })
     }
-    return empty('action_deleted', (updated.affectedRows ?? 0) > 0 || tomb == null)
+    return empty(
+      'action_deleted',
+      (updated.affectedRows ?? 0) > 0 || tomb == null,
+      locators.map((locator) => Number(locator.patientId)),
+    )
   })
   await auditChange(dataSource, input, result)
   return result

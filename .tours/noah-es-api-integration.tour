@@ -1,0 +1,111 @@
+{
+  "title": "Noah ES API integration",
+  "description": "Walk the HIMSA Noah ES path the way a request moves: host, grant, webhook, then the event pass that writes a patient. Written against feat/noah-es-api-integration. Where the architecture page and the code disagree, follow the code.",
+  "steps": [
+    {
+      "title": "What this tour covers",
+      "description": "Noah ES is the HIMSA product Quiver reads from. Quiver's own assistant tools are a different system and are not on this path.\n\nYou will see five ideas, in order:\n\n1. Which HIMSA host an environment may call, and the exact-host check.\n2. The clinic grant. Quiver asks for patient data and does not ask to manage patients.\n3. The webhook. HIMSA pushes an event, Quiver checks the signature, then stores the row.\n4. The event pass. A webhook kick, an operator catch-up, or the scheduler runs the same pass.\n5. The patient write. A deactivated chart or a dead Noah link finishes `patient_retired` and does not write an action.\n\nTwo flags to leave alone unless the ticket says otherwise: US `eventSubscriptions` stays false, and the allowlist match stays exact equality.\n\nLogs and audit details carry counts, reason codes, and the event id. They do not carry a patient guid."
+    },
+    {
+      "file": "docs/noah-es-architecture.md",
+      "pattern": "^# NOAH ES",
+      "title": "The map",
+      "description": "This page is the map of the integration: who calls whom, and which part is live.\n\nRead the status section, then the line that says the code wins when this page disagrees with it. The status line still says the US API waits on a written HIMSA confirmation. The target table you open next says that confirmation closed on 2026-10-15. The US subscription flag is a separate decision and is still off."
+    },
+    {
+      "directory": "apps/api/src/services/noahEs",
+      "title": "The service folder",
+      "description": "Almost all of the API integration lives in this folder.\n\n- `noahEsTargets.ts` and `allowlist.ts` decide which hosts are legal.\n- `NoahEsApiClient.ts` is the HTTP client. Callers name a route key. They do not paste a URL.\n- `NoahEsWebhookService.ts` receives the push.\n- `noahEsSubscription.ts` registers the webhook on hosts that allow it.\n- `NoahEsHarvestService.ts` is the operator backfill.\n- `noahEsEventCatchUp.ts` and `noahEsEventDrain.ts` are the live event path.\n- `noahEsEventPatientLookup.ts` and `noahEsForbiddenBreaker.ts` hold the rules the drain calls.\n\nCert tests sit in `__tests__` and are named `noahEsQvr9*.cert.test.ts` plus `noahEsCertFollowup.unit.test.ts`."
+    },
+    {
+      "file": "apps/api/src/services/noahEs/noahEsTargets.ts",
+      "pattern": "portalHosts: \\['portal\\.us\\.noah-es\\.com'\\]",
+      "title": "QA registers webhooks. US does not.",
+      "description": "Each environment has one row: API host, token host, portal hosts, and `eventSubscriptions`.\n\nQA is on. The US row you are on uses the shared `DISABLED` constant, so `eventSubscriptions` is false. The comment above the rows says the US API host is published and BH-A4 closed on 2026-10-15. The subscription stays off until Mark decides (M2).\n\nRefreshing a grant does not register a US webhook. The subscription step later in the tour returns `not_registered` when this flag is false."
+    },
+    {
+      "file": "apps/api/src/services/noahEs/allowlist.ts",
+      "pattern": "entry\\.toLowerCase\\(\\) === host",
+      "title": "Hosts match exactly",
+      "description": "A URL is allowlisted only when its host is exactly one of the target hosts. A suffix such as `api.qa.noah-es.com.other` fails this check.\n\n`allowlistedHttpsUrl` also requires `https`. The portal approve link is checked the same way.\n\nLeave the comparison as equality. The cert file `noahEsQvr9Hosts.cert.test.ts` locks the suffix rejection in."
+    },
+    {
+      "file": "apps/api/src/services/noahEs/buildNoahEsAppConnectionRequestBody.ts",
+      "pattern": "Patient management is DoNotRequest",
+      "title": "The grant we ask for",
+      "description": "This is the body Quiver sends when a clinic connects. The catalog is the HIMSA patient-field list, the QA data-type list except 127 and 128, and Advanced.\n\n`controlPatientManagement` is `DoNotRequest`. Quiver reads patients. It does not ask HIMSA for permission to create or edit them in Noah.\n\nThe clinic approves that body on the portal. There is no redirect URI in this flow. The connection stores the tenant id HIMSA returns, and later event rows have to match it."
+    },
+    {
+      "file": "apps/api/src/app.ts",
+      "pattern": "'/webhooks/noah-es'",
+      "title": "The webhook is mounted on the raw body",
+      "description": "Scroll up a few lines to the comment. This route is registered before `express.json()`.\n\nThe signature is computed over the raw bytes. Parsing JSON first would change those bytes and make every signature fail.\n\nAfter a successful insert, the handler calls `runNoahEsEventPass`. The object passed as `api` only has `fetchEventResource`. The drain's read-client type makes the write methods unusable, which you will see in a later step."
+    },
+    {
+      "file": "apps/api/src/services/noahEs/NoahEsWebhookService.ts",
+      "pattern": "200 only after the insert commits",
+      "title": "Signature, then insert, then 200",
+      "description": "`receive` does the work in this order:\n\n1. Resolve the active connection and its signing key.\n2. Check the signature. A bad signature is 401 and the body is not stored.\n3. If the org is not ingesting, return 200 with `accepted: 0`. That is not a drop. Nothing is written to the drop log.\n4. Insert the event row, then return 200. The comment you are on is why the 200 waits until the commit.\n\nA real drop (bad JSON, over the caps, no matching connection) is logged as a count plus a reason code from `noahEsWebhookDrop.ts`. The log line does not include the body."
+    },
+    {
+      "file": "apps/api/src/services/noahEs/noahEsSubscription.ts",
+      "pattern": "if \\(!getNoahEsHimsaTarget\\(\\)\\.eventSubscriptions\\)",
+      "title": "No US subscription is registered",
+      "description": "`syncNoahEsEventSubscription` is what a grant refresh calls.\n\nWhen the target's `eventSubscriptions` flag is false, this returns `not_registered` and does not call HIMSA. That is the US path today. QA falls through and registers.\n\nUS events still enter through the catch-up pass until that flag is turned on."
+    },
+    {
+      "file": "apps/api/src/services/noahEs/NoahEsHarvestService.ts",
+      "pattern": "async start\\(orgSlug: string, actorUserId: number\\)",
+      "title": "Harvest is operator-started",
+      "description": "`start` backfills patients because an operator asked. Nothing in the scheduler calls it on a timer.\n\nIt writes a `CdrIngestionRun` and walks HIMSA pages through the same patient persistence the event pass uses. It is not the live event drain. If you are debugging \"a webhook did not write a chart,\" you want the drain, not this method."
+    },
+    {
+      "file": "apps/api/src/services/noahEs/noahEsEventCatchUp.ts",
+      "pattern": "return runNoahEsEventPass\\(",
+      "title": "Catch-up calls the same pass",
+      "description": "`prepareNoahEsEventCatchUp` asks HIMSA for events since the cursor, within a one-hour cap, and inserts the rows we do not already have.\n\n`runNoahEsCatchUpForOrg`, the function you are in, then calls `runNoahEsEventPass` with the same shape as the webhook kick: a read-only `fetchEventResource`, plus `persistPatient` from the harvest service. One pass owns the rules. The callers only differ in how the rows got into the table."
+    },
+    {
+      "file": "apps/api/src/services/noahEs/noahEsEventDrain.ts",
+      "pattern": "appConnectionRequest\\?: never",
+      "title": "The pass can read an event. It cannot call HIMSA writes.",
+      "description": "`NoahEsEventReadClient` lists the write methods as `never`. A caller that passes the full API client still cannot use it to create an app connection, register a webhook, or post a patient from inside the pass.\n\n`runNoahEsEventPass` is the function below. It claims a batch, fetches each event resource, resolves the patient, and finishes the row. The tally for the forbidden breaker is created once here and handed to every batch."
+    },
+    {
+      "file": "apps/api/src/services/noahEs/noahEsEventDrain.ts",
+      "pattern": "outcome = 'forbidden_breaker'",
+      "title": "A tripped breaker is recorded on the run",
+      "description": "Each fetched row updates the one tally. A 403 finishes that row as `failed` / `forbidden`. A row that is still running is pushed 60 seconds out with no attempt bump.\n\nWhen the tally trips, the pass stops. The run status stored here is `forbidden_breaker`, and the return value is the same. A plain interrupt stays `interrupted`.\n\nThe threshold math is not in this file. It lives in `noahEsForbiddenBreaker.ts`, next."
+    },
+    {
+      "file": "apps/api/src/services/noahEs/noahEsForbiddenBreaker.ts",
+      "pattern": "Five forbidden rows in a row",
+      "title": "When the breaker trips",
+      "description": "`noteNoahEsEventFetch` returns a new tally. The drain keeps it in `{ current }`.\n\nThe trip rule is either of:\n\n- 5 forbidden responses in a row, or\n- more than half forbidden once 10 responses have been counted (`forbidden * 2 > counted`). Five of ten does not trip.\n\n`backOffNoahEsForbiddenBreaker` sets `available_at` 60 seconds ahead and does not increment the attempt. `logNoahEsForbiddenBreaker` writes counts only."
+    },
+    {
+      "file": "apps/api/src/services/noahEs/noahEsEventPatientLookup.ts",
+      "pattern": "patient\\.deactivatedAt != null",
+      "title": "A deactivated chart is retired",
+      "description": "`resolveNoahEsActionPatient` is the direct hit: one Quiver chart already linked to this Noah patient.\n\n`classifyNoahEsActionPatient` returns `patient_retired` in two cases, in this order:\n\n1. `deactivatedAt` is set, even if the Noah link is still live.\n2. The link is dead: `noahDeletedAt` is set, or `isNoahLinkActive` is false. That helper does not look at `deactivatedAt`. The check has to happen here.\n\nThe survivor query above still requires `deactivated_at IS NULL`. This branch is for a chart the lookup already loaded."
+    },
+    {
+      "file": "apps/api/src/services/noahEs/noahEsEventDrain.ts",
+      "pattern": "again\\.status === 'patient_retired'",
+      "title": "Retired wins over a guid reuse",
+      "description": "There are two `patient_retired` finishes in this pass. This is the second one, on the session-miss path.\n\nOrder matters. The chart guid can belong to a dead Noah link while the projection says `guid_reuse`. The retired check has to run before the branch that treats `guid_reuse` with no patient as a successful write. If those are swapped, the event finishes `succeeded` and an action row is written.\n\nBoth retired paths skip `writeNoahEsAction`. The cert test that locks the order is `finishes failed patient_retired when the chart guid reuses a dead Noah link` in `noahEsQvr9PatientLink.cert.test.ts`."
+    },
+    {
+      "file": "apps/api/src/services/noahEs/noahEsPatientAudit.ts",
+      "pattern": "`details` carry the event id",
+      "title": "The audit row has no guid",
+      "description": "`noahEsActionWriteAudit` builds the activity-log details for a patient write: action, event id, run id, and numeric counts.\n\nThe detail type has no patient guid and no patient id. The drain passes `event.id` only. Keep it that way when you add a field."
+    },
+    {
+      "file": "apps/api/vitest.integration.config.ts",
+      "pattern": "const noahEsCertTests",
+      "title": "Run the cert tests",
+      "description": "`noahEsCertTests` is the list the coverage gate measures. `noahEsCertCoverageInclude` in `vitest.config.ts` is the file list. Each of those files has to stay at or above 90% branches. `noahEsEventDrain.ts` is intentionally off that list.\n\nFrom `apps/api`, the integration suite is `pnpm test:integration`. It only runs the database tests when `QUIVER_INTEGRATION_DB=1`.\n\nPoint it at the test database from `docker-compose.test.yml`: host `127.0.0.1`, port `3307`, database `quiver_test`. The name has to contain `test` or `integration`, or the guard refuses to run. The dev database named in `.env` is the wrong target.\n\nA focused run is `pnpm exec vitest run --config vitest.integration.config.ts src/services/noahEs` with those variables set. The unit cert files also run under `pnpm test` with no database."
+    }
+  ]
+}
