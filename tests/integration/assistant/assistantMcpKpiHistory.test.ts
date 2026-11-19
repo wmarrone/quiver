@@ -307,17 +307,20 @@ describeDb('integration: assistant KPI history', () => {
       { userId: practice.userId, orgId: world.holdingNear.org.id },
       { nonclinicalScope: NONCLINICAL_SCOPE_BY_KEY.get('none')!.code },
     )
-    const none = await mcp(practice, 'get_kpi_history', {})
-    expect(none.body.result?.isError).toBe(true)
-    expect(none.body.result?.structuredContent).toMatchObject({ status: 403 })
-    const forbidden = await AppDataSource.getRepository(AuditLog).count({
-      where: { action: 'AUTHZ_FORBIDDEN', actorUserId: practice.userId },
-    })
-    expect(forbidden).toBeGreaterThan(0)
-    await AppDataSource.getRepository(UserOrgMembership).update(
-      { userId: practice.userId, orgId: world.holdingNear.org.id },
-      { nonclinicalScope: NONCLINICAL_SCOPE_BY_KEY.get('practice')!.code },
-    )
+    try {
+      const none = await mcp(practice, 'get_kpi_history', {})
+      expect(none.body.result?.isError).toBe(true)
+      expect(none.body.result?.structuredContent).toMatchObject({ status: 403 })
+      const forbidden = await AppDataSource.getRepository(AuditLog).count({
+        where: { action: 'AUTHZ_FORBIDDEN', actorUserId: practice.userId },
+      })
+      expect(forbidden).toBeGreaterThan(0)
+    } finally {
+      await AppDataSource.getRepository(UserOrgMembership).update(
+        { userId: practice.userId, orgId: world.holdingNear.org.id },
+        { nonclinicalScope: NONCLINICAL_SCOPE_BY_KEY.get('practice')!.code },
+      )
+    }
 
     for (const who of [region, support, stakeholder, investor, network]) {
       const tool = await mcp(who, 'get_kpi_scope_tree', {})
@@ -769,19 +772,26 @@ describeDb('integration: assistant KPI history', () => {
       { deactivatedAt: new Date('2026-11-01T00:00:00.000Z') },
     )
     expect(gone.affected).toBe(1)
-    const next = await mcp(investor, 'get_kpi_history', {
-      orgSlug: world.investor.slug,
-      months: 240,
-      cursor: pageCursor,
-    })
-    const leaked = next.body.result?.structuredContent as
-      | { months?: unknown; scope?: unknown }
-      | undefined
-    expect(leaked?.months).toBeUndefined()
-    expect(leaked?.scope).toBeUndefined()
-    expect(
-      next.status === 401 || next.body.result?.isError === true || next.body.error != null,
-    ).toBe(true)
+    try {
+      const next = await mcp(investor, 'get_kpi_history', {
+        orgSlug: world.investor.slug,
+        months: 240,
+        cursor: pageCursor,
+      })
+      const leaked = next.body.result?.structuredContent as
+        | { months?: unknown; scope?: unknown }
+        | undefined
+      expect(leaked?.months).toBeUndefined()
+      expect(leaked?.scope).toBeUndefined()
+      expect(
+        next.status === 401 || next.body.result?.isError === true || next.body.error != null,
+      ).toBe(true)
+    } finally {
+      await AppDataSource.getRepository(UserOrgMembership).update(
+        { userId: investor.userId, orgId: world.investor.id },
+        { deactivatedAt: null },
+      )
+    }
   })
 })
 

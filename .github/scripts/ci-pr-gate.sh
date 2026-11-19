@@ -21,7 +21,7 @@ require_needs_text() {
 require_job_keys() {
   local got want
   got=$(printf '%s' "$NEEDS_JSON" | jq -c '[keys[]] | sort')
-  want='["changes","gitleaks","ingest-guard","integration","migration-lint","sanitize-integration","terraform-check","terraform-check-security-audit","validate"]'
+  want='["changes","gitleaks","ingest-guard","integration","migration-lint","sanitize-integration","terraform-check","terraform-check-security-audit","validate","validate-aggregate"]'
   if [ "$got" != "$want" ]; then
     fail needs
   fi
@@ -35,7 +35,7 @@ reject_draft() {
 }
 
 job_ids() {
-  printf '%s\n' changes gitleaks ingest-guard terraform-check terraform-check-security-audit validate integration migration-lint sanitize-integration
+  printf '%s\n' changes gitleaks ingest-guard terraform-check terraform-check-security-audit validate validate-aggregate integration migration-lint sanitize-integration
 }
 
 entry_is_shaped() {
@@ -69,7 +69,7 @@ first_job_problem() {
         (["changes", "gitleaks", "ingest-guard"][] as $id | problem($id)),
         (["terraform-check", "terraform-check-security-audit"][] as $id | problem($id)),
         (
-          ["validate", "integration", "migration-lint", "sanitize-integration"][] as $id
+          ["validate", "validate-aggregate", "integration", "migration-lint", "sanitize-integration"][] as $id
           | .[$id].result as $result
           | if $result == "skipped" and $changes == "success" and $plan == "true" then empty
             else problem($id)

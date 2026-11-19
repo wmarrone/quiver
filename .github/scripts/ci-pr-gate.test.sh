@@ -12,7 +12,7 @@ DRAFT_SENTENCE='This pull request is a draft. Mark it ready to run CI.'
 FAST_IF='${{ always() && github.event.pull_request.draft != true && (cancelled() || !(needs.changes.result == '"'"'success'"'"' && needs.changes.outputs.plan_only == '"'"'true'"'"')) }}'
 TF_IF='${{ always() && github.event.pull_request.draft != true }}'
 TYPES='["opened","synchronize","reopened","ready_for_review"]'
-NEEDS='["changes","gitleaks","ingest-guard","validate","integration","migration-lint","terraform-check","sanitize-integration","terraform-check-security-audit"]'
+NEEDS='["changes","gitleaks","ingest-guard","validate","validate-aggregate","integration","migration-lint","terraform-check","sanitize-integration","terraform-check-security-audit"]'
 CHECKOUT='actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09'
 
 failures=0
@@ -25,7 +25,8 @@ BASE=$(cat <<'EOF'
   "gitleaks": {"result": "success", "outputs": {}},
   "ingest-guard": {"result": "success", "outputs": {}},
   "validate": {"result": "skipped", "outputs": {}},
-  "integration": {"result": "skipped", "outputs": {}},
+  "validate-aggregate": {"result": "skipped", "outputs": {}},
+  "integration": {"result": "success", "outputs": {}},
   "migration-lint": {"result": "skipped", "outputs": {}},
   "sanitize-integration": {"result": "skipped", "outputs": {}},
   "terraform-check": {"result": "success", "outputs": {}},
@@ -73,6 +74,7 @@ code_json() {
   printf '%s' "$BASE" | jq -c '
     .changes.outputs.plan_only = "false"
     | .validate.result = "success"
+    | .["validate-aggregate"].result = "success"
     | .integration.result = "success"
     | .["migration-lint"].result = "success"
     | .["sanitize-integration"].result = "success"
@@ -104,7 +106,12 @@ shape_ok() {
     and (.jobs.gitleaks | has("if") | not)
     and (.jobs["ingest-guard"] | has("if") | not)
     and .jobs.validate.if == $fast
-    and .jobs.integration.if == $fast
+    and .jobs["api-unit"].if == $fast
+    and .jobs["web-unit"].if == $fast
+    and .jobs["unit-rest"].if == $fast
+    and .jobs["validate-aggregate"].if == $fast
+    and .jobs["integration-shard"].if == $fast
+    and .jobs.integration.if == $tf
     and .jobs["migration-lint"].if == $fast
     and .jobs["sanitize-integration"].if == $fast
     and .jobs["terraform-check"].if == $tf

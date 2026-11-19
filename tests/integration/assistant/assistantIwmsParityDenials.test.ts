@@ -1,5 +1,6 @@
 import request from 'supertest'
 import type { Express } from 'express'
+import type { EntitySubscriberInterface, InsertEvent } from 'typeorm'
 import { afterAll, beforeAll, expect, it, vi } from 'vitest'
 import {
   generateSlug,
@@ -52,6 +53,48 @@ vi.mock('../../../apps/api/src/services/auth/tokenExchange', async (importOrigin
   /* eslint-enable @typescript-eslint/consistent-type-imports */
   return { ...actual, exchangeAuthorizationCode, refreshWithRefreshToken }
 })
+
+const PROFILE_INSERT_OVERLAP_MS = 30_000
+
+/**
+ * The profile write looks the row up, then inserts. The org unique key
+ * answers 409 only when that second insert is still in flight. Promise.all
+ * does not promise the overlap: if the first insert commits first, the
+ * second request finds the row and updates it. Hold the first insert until
+ * the second insert of the same org has started, which is after both lookups
+ * have already seen no row.
+ */
+function holdOverlappingProfileInserts(orgId: number): () => void {
+  let arrived = 0
+  let releaseWait = (): void => undefined
+  const bothArrived = new Promise<void>((resolve, reject) => {
+    const timer = setTimeout(() => {
+      reject(new Error('overlapping profile inserts did not meet'))
+    }, PROFILE_INSERT_OVERLAP_MS)
+    releaseWait = () => {
+      clearTimeout(timer)
+      resolve()
+    }
+  })
+  const subscriber: EntitySubscriberInterface<OrgOperationalProfile> = {
+    listenTo: () => OrgOperationalProfile,
+    async beforeInsert(event: InsertEvent<OrgOperationalProfile>) {
+      if (event.entity.orgId !== orgId) return
+      arrived += 1
+      if (arrived === 1) {
+        await bothArrived
+        return
+      }
+      releaseWait()
+    },
+  }
+  AppDataSource.subscribers.push(subscriber)
+  return () => {
+    const index = AppDataSource.subscribers.indexOf(subscriber)
+    if (index >= 0) AppDataSource.subscribers.splice(index, 1)
+    releaseWait()
+  }
+}
 
 const networkType = ORG_TYPE_BY_KEY.get('network')!.code
 const practiceType = ORG_TYPE_BY_KEY.get('aud_practice')!.code
@@ -1093,14 +1136,20 @@ describeDb('integration: IWMS write parity, denials, profile, and unit audit', (
 
     const fresh = await seedOrg(AppDataSource, { name: 'Race practice', type: practiceType })
     const racer = await connect(fresh.id, 'race')
-    const results = await Promise.all(
-      [0, 1].map((n) =>
-        mcp(racer, 'update_iwms_record', {
-          resource: 'org_profile',
-          data: { notes: `race ${n}` },
-        }),
-      ),
-    )
+    const releaseOverlap = holdOverlappingProfileInserts(fresh.id)
+    let results: ToolResult[]
+    try {
+      results = await Promise.all(
+        [0, 1].map((n) =>
+          mcp(racer, 'update_iwms_record', {
+            resource: 'org_profile',
+            data: { notes: `race ${n}` },
+          }),
+        ),
+      )
+    } finally {
+      releaseOverlap()
+    }
     const createdRows = results.filter((result) => result.structuredContent?.created === true)
     const conflicts = results.filter((result) => result.structuredContent?.status === 409)
     const seen = JSON.stringify(results.map((result) => result.structuredContent))

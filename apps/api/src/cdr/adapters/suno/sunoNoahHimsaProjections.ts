@@ -6,6 +6,7 @@ import {
   audgSpeechSectionV1Schema,
   audgStimulusOutputSchema,
   canonicalizeTonePointStatus,
+  isAidedHearingInstrumentCondition,
   isToneThreshold,
   type AudgDataV1,
   type AudgEarV1,
@@ -744,17 +745,7 @@ export function projectUslgFromMetadata(
   }
 }
 
-/** True when HA condition indicates aided thresholds (not unaided). */
-export function isAidedHearingInstrumentCondition(condition: unknown): boolean {
-  if (typeof condition !== 'string') return false
-  const normalized = condition
-    .trim()
-    .toUpperCase()
-    .replace(/[\s_-]+/g, '')
-  if (normalized.length === 0) return false
-  if (normalized.includes('UNAIDED')) return false
-  return normalized.includes('AIDED')
-}
+export { isAidedHearingInstrumentCondition }
 
 export function extractSerialFromMeasureData(data: Record<string, unknown>): string | null {
   const audg = data as AudgDataV1

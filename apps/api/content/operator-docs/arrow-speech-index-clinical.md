@@ -8,7 +8,7 @@ For formulas, defaults, code paths, and reproduction steps, see [Arrow Speech In
 
 ## Purpose
 
-**Arrow Speech Index** turns audiometric and real-ear data into a **0–100 index of how much speech information a patient can access** (shown as a plain number, not a percent). It uses the same core audibility model as **ANSI S3.5-2007 Speech Intelligibility Index (SII)**, but adds clinical robustness when audiograms or REM curves are incomplete at standard octave centers.
+**Arrow Speech Index** turns audiometric and real-ear data into a **0–100 index of how much speech information a patient can access** (shown as a plain number, not a percent). It uses the same core audibility model as **ANSI S3.5-1997 (R2007) Speech Intelligibility Index (SII)**, but adds clinical robustness when audiograms or REM curves are incomplete at standard octave centers.
 
 It complements **Bullseye** (REM fit quality): Bullseye answers _how close the fit is to prescription_; Arrow Speech Index answers _how much speech the patient can actually hear_.
 
@@ -29,7 +29,7 @@ Each condition shows a **binaural headline Arrow Speech Index** with **left and 
 | What you see                             | Meaning                                                                                                                                                                                                                                                                                                                       |
 | ---------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | **Arrow Speech Index (large headline)**  | Primary counseling number using **one-third-octave bands** (18 centers). Captures inter-octave detail (e.g. a 3 kHz notch maps to the 3150 Hz band). Uses measured thresholds where available and **estimates** missing centers from adjacent test frequencies. Renormalized to 0–100 and displayed **without a `%` symbol**. |
-| **Strict ANSI SII (secondary, smaller)** | Reference **octave-band** SII per ANSI S3.5-2007 with no estimation. Shown only when all six octave bands (250 Hz–8 kHz) are **directly measured**. Otherwise **N/A**.                                                                                                                                                        |
+| **Strict ANSI SII (secondary, smaller)** | Reference **octave-band** SII per ANSI S3.5-1997 (R2007) with no estimation. Shown only when all six octave bands (250 Hz–8 kHz) are **directly measured**. Otherwise **N/A**.                                                                                                                                                |
 | **Speech importance coverage**           | Genuine **percentage** of the procedure's total band-importance weight backed by measured or estimated data.                                                                                                                                                                                                                  |
 
 When the audiogram has **genuine gaps within the tested frequency range** (or strict ANSI SII cannot be computed), an **informational notice** explains what is missing. Routine inter-octave estimation and bands below the audiometric test floor do **not** trigger this notice — per-band basis and the coverage indicator carry that transparency instead.
@@ -45,14 +45,14 @@ The ASI section within Bullseye shows the patient's **audiogram** (both ears) wi
 
 - **Green dots** = audible speech energy (level in the band's speech range at or above the better-ear effective threshold)
 - **Gray dots** = inaudible / masked speech energy
-- **Dashed line** = better-ear effective threshold used for audibility (ear with higher band audibility per frequency)
+- **Dashed line** = better-ear effective threshold used for audibility (ear with higher band audibility per frequency). It is never softer than that ear's hearing threshold, and it equals the threshold when masking is not what limits audibility.
 - The **audible fraction** of dots visually corresponds to that condition's **binaural** Arrow Speech Index score
 
 This is a classic SII teaching visualization — it connects the abstract index value to the audiogram picture.
 
 Sound-field thresholds can appear on the chart and are not part of the Arrow Speech Index.
 
-The index reads hearing level only. An SPL threshold is labelled dB SPL and excluded from the score. An unrecognized level unit is excluded the same way. SPL is not converted to hearing level. The chart caption says when points were withheld, and the info control on the ASI audiogram panel states the same rule.
+The speech-audibility charts stay on the dB HL audiogram. On every condition chart the red and blue O/X marks are the patient's actual audiogram air-conduction thresholds; the aided-to-target and actual-aided charts additionally draw gray marks that simulate those thresholds with that condition's hearing-aid assistance, and the legend labels them as simulated. A missing aided gain band is withheld rather than drawn at the unaided threshold. The index reads hearing level only. An SPL threshold is labelled dB SPL and excluded from the score and the dB HL chart; an unrecognized level unit is excluded the same way. The score uses the hearing level directly and does not apply an earphone correction. The chart caption and the info control on the ASI audiogram panel state these rules.
 
 ### How this differs from the printed count-the-dots chart
 
@@ -92,7 +92,7 @@ Per-ear scores are always shown regardless of the binaural headline.
 ## Known limitations
 
 - **Cross-level stimulus mismatch:** unaided and aided REM curves may use different presentation levels (documented in [NOAH clinical measures](./noah-clinical-measures.md#62-rems) §6.2). Scores may be affected; v1 does not normalize across levels.
-- **Primary procedure:** ANSI one-third-octave bands with the **faithful ANSI §5 masking model** (self-speech masking, level-dependent spread slope, equivalent masking accumulation); **strict reference:** octave-band shortcut. Band importance matches ANSI Table 3 (sums to 1); SME should verify speech, internal-noise, and RETSPL against licensed ANSI S3.5-2007 tables.
+- **Primary procedure:** ANSI one-third-octave bands with the **faithful ANSI §5 masking model** (self-speech masking, level-dependent spread slope, equivalent masking accumulation); **strict reference:** octave-band shortcut. Band importance matches ANSI Table 3 (sums to 1). The index uses the hearing level directly and does not apply an earphone RETSPL correction. SME should verify speech level, internal noise, and importance against licensed ANSI S3.5-1997 (R2007) tables.
 - **No extrapolation:** frequencies outside the tested audiogram range are not estimated beyond a tight near-neighbor tolerance (e.g. a 3 kHz test point may resolve the adjacent 3150 Hz band); they otherwise reduce coverage instead.
 
 ---

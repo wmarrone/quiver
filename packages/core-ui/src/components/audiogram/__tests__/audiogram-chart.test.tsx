@@ -180,4 +180,9 @@ describe('AudiogramChart', () => {
     const { container } = render(<AudiogramChart series={odd} />)
     expect(container.querySelector('[data-audiogram-chart-root]')).not.toBeNull()
   })
+
+  it('QVR-75-AC19: clinical chart axis reads Intensity (dB HL)', () => {
+    const { container } = render(<AudiogramChart series={plottedSeries()} />)
+    expect(container.textContent).toContain('Intensity (dB HL)')
+  })
 })
