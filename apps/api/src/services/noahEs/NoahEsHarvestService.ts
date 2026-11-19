@@ -400,7 +400,9 @@ export class NoahEsHarvestService {
     const capped = capNoahEsPayload(input.chart)
     const refused = capped.refusedJson != null
     noteOmitted(input.counts, capped.omittedPaths)
-    const hashed = refused ? hashRefusedCapture(capped.refusedJson!) : hashNoahEsCapture(capped.value)
+    const hashed = refused
+      ? hashRefusedCapture(capped.refusedJson!)
+      : hashNoahEsCapture(capped.value)
     const demographics = readNoahEsChartDemographics(capped.value)
     input.counts.demographicFieldsSkipped += demographics.skippedFields.length
     try {
@@ -441,7 +443,7 @@ export class NoahEsHarvestService {
         }
         if (resolved.status === 'skipped_ambiguous') {
           await keepCurrent()
-          return { resolved, capture }
+          return { resolved, capture, declined: false as const }
         }
         if (resolved.status === 'matched') {
           await this.fillMatchedPatient(
@@ -453,7 +455,12 @@ export class NoahEsHarvestService {
           )
           input.resolver.registerGuid(resolved.patient, guid)
           await keepCurrent()
-          return { resolved, capture }
+          return { resolved, capture, declined: false as const }
+        }
+        if (refused) {
+          // A refused chart has no readable names. Do not mint a patient with no
+          // demographics; the rejection stays on the capture only.
+          return { resolved, capture, declined: true as const }
         }
         const created = manager.getRepository(CdrPatient).create({
           orgId: input.org.id,
@@ -477,7 +484,7 @@ export class NoahEsHarvestService {
         await manager.getRepository(CdrPatient).save(created)
         input.resolver.registerCreated(created)
         await keepCurrent()
-        return { resolved, capture }
+        return { resolved, capture, declined: false as const }
       })
       noteCommittedRejections({
         wasNew: outcome.capture.wasNew,
@@ -486,6 +493,7 @@ export class NoahEsHarvestService {
         rejections: capped.rejections,
         counts: input.counts,
       })
+      if (outcome.declined) return { kind: 'refused' }
       const resolved = outcome.resolved
       if (resolved.status === 'skipped_ambiguous') return { kind: 'ambiguous' }
       if (resolved.status === 'matched') {

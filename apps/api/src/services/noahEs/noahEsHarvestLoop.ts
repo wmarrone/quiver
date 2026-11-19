@@ -72,6 +72,8 @@ export type NoahEsPatientHandling =
     }
   | { kind: 'ambiguous' }
   | { kind: 'guid_reuse' }
+  /** The chart was over the whole-capture cap and no patient exists to attach it to. */
+  | { kind: 'refused' }
   | { kind: 'failed' }
 
 export type NoahEsResourcePage =
@@ -170,7 +172,11 @@ export async function runNoahEsBackfill(opts: {
         let actionListBlocked = false
         let actionListFailed = false
 
-        if (handling.kind === 'ambiguous' || handling.kind === 'guid_reuse') {
+        if (
+          handling.kind === 'ambiguous' ||
+          handling.kind === 'guid_reuse' ||
+          handling.kind === 'refused'
+        ) {
           noteMatch(counts, handling)
         } else if (handling.kind === 'actions') {
           noteMatch(counts, handling)
@@ -287,8 +293,13 @@ export async function runNoahEsBackfill(opts: {
 }
 
 function noteMatch(counts: NoahEsHarvestCounts, handling: NoahEsPatientHandling): void {
-  if (handling.kind === 'ambiguous' || handling.kind === 'guid_reuse') {
+  if (
+    handling.kind === 'ambiguous' ||
+    handling.kind === 'guid_reuse' ||
+    handling.kind === 'refused'
+  ) {
     if (handling.kind === 'ambiguous') counts.patientsAmbiguous++
+    if (handling.kind === 'refused') counts.patientsFailed++
     return
   }
   if (handling.kind !== 'actions') return

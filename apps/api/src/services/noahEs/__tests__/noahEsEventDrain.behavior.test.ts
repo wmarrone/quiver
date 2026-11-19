@@ -583,6 +583,26 @@ describe('NOAH ES event drain', () => {
     )
   })
 
+  it('ends the action as a terminal chart_refused failure instead of retrying a refused chart', async () => {
+    const guid = 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee'
+    const pass = harness([event()], { patient: null })
+    pass.fetchEventResource
+      .mockResolvedValueOnce({ kind: 'ok', body: { actionId: 'a1' } } as never)
+      .mockResolvedValueOnce({ kind: 'ok', body: { patientId: guid } } as never)
+    pass.persistPatient.mockResolvedValue({ kind: 'refused' } as never)
+    await pass.run()
+    expect(pass.updates).toContainEqual(
+      expect.objectContaining({
+        status: 'failed',
+        outcome: 'chart_refused',
+        lastError: 'chart_refused',
+      }),
+    )
+    expect(pass.updates).not.toContainEqual(
+      expect.objectContaining({ lastError: 'project_failed' }),
+    )
+  })
+
   it('finishes the action when the patient audit throws', async () => {
     const error = vi.spyOn(console, 'error').mockImplementation(() => undefined)
     const write = vi.spyOn(actionWrite, 'writeNoahEsAction').mockResolvedValue('capture_only')

@@ -154,6 +154,7 @@ export const NOAH_ES_ACTIVITY_FAILURES = [
   'project_failed',
   'tenant_mismatch',
   'grant_refresh_failed',
+  'chart_refused',
   'other',
 ] as const
 export type NoahEsActivityFailure = (typeof NOAH_ES_ACTIVITY_FAILURES)[number]
@@ -249,6 +250,8 @@ export function noahEsActivityFailureLabel(failure: NoahEsActivityFailure): stri
       return 'Tenant did not match'
     case 'grant_refresh_failed':
       return 'Grant refresh failed'
+    case 'chart_refused':
+      return 'Chart too large to store'
     case 'other':
       return 'Failed'
     default: {
