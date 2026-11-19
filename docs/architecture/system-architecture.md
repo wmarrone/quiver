@@ -39,11 +39,11 @@ The house packages are `@quiver/types`, `@quiver/api-client`, `@quiver/core-ui`,
 
 ## Public identifiers
 
-**Rule.** Tables may use numeric primary keys. URLs, path params, and request bodies address resources with a stable public identifier: a lowercase alphanumeric slug, ASCII `a–z` and `0–9` only. Slugs are opaque. Generation is 24 characters from `crypto.getRandomValues` ([slug.ts](../../packages/types/src/slug.ts)). They are not sequential integers. Human-readable names belong in display fields. Do not accept a client-supplied numeric primary key as the only locator for a protected read or write. Resolve slug to row in the service layer after authz. Uniqueness is a unique slug column. `POST /api/me/impersonate` accepts a numeric user id in the body today. The handler is limited to operators. This card does not change that route.
+**Rule.** Tables may use numeric primary keys. URLs, path params, and request bodies address resources with a stable public identifier: a lowercase alphanumeric slug, ASCII `a–z` and `0–9` only. Slugs are opaque. Generation is 24 characters from `crypto.getRandomValues` ([slug.ts](../../packages/types/src/slug.ts)). They are not sequential integers. Human-readable names belong in display fields. Do not accept a client-supplied numeric primary key as the only locator for a protected read or write. Resolve slug to row in the service layer after authz. Uniqueness is a unique slug column. `POST /api/me/impersonate` accepts a numeric user id in the body today. The handler is limited to operators.
 
 ## Organizations
 
-**Background.** The catalog below is **Rule.** Org types are `platform`, `investor`, `network`, `support_service`, `aud_practice`, and `ent_practice` ([orgTypes.ts](../../packages/types/src/orgTypes.ts)). Retired codes `buying_group` and `franchisor` must not be reused. Org type is not authorization. Features and the relationship graph win ([ADR-0004](../adr/0004-feature-catalog-authorization.md), [org multi-capacity and lifecycle](../org-multi-capacity-and-lifecycle.md)). Many-to-many links are explicit `org_relationship` rows.
+**Rule.** Org types are `platform`, `investor`, `network`, `support_service`, `aud_practice`, and `ent_practice` ([orgTypes.ts](../../packages/types/src/orgTypes.ts)). Retired codes `buying_group` and `franchisor` must not be reused. Org type is not authorization. Features and the relationship graph win ([ADR-0004](../adr/0004-feature-catalog-authorization.md), [org multi-capacity and lifecycle](../org-multi-capacity-and-lifecycle.md)). Many-to-many links are explicit `org_relationship` rows.
 
 Do not assume Postgres-style row-level security. If DB-enforced row rules are introduced later for MySQL/Aurora, capture them in an ADR.
 

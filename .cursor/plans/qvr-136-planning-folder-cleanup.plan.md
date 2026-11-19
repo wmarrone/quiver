@@ -347,15 +347,3 @@ No card step is marked `Human step:`. R1 closed the questions. Mark reviews and 
 This card adds no route, no `@quiver/types` slug, and no `packages/api-client` method. The UI change is the two operator-doc sentences, synced by `pnpm updocs`, including the absence of a markdown link. No PHI is read or written, so there is no new `req.audit.log` call. The denial case for the docs publish path is the existing manifest test: a `sourceFile` containing `architecture/` fails `manifest.test.ts:15` and `syncOperatorDocs.ts:26-27`. That pair is left unchanged on purpose.
 
 No official clinical reference data is involved. No synthetic stand-in for a standard, a norm, or a calibration table is introduced.
-
-## Build notes
-
-Verified against master `8b8c0b2bb1b7589e14308a450ffb68597ac9bc60` on 2026-11-18 (America/Chicago). Last reviewed on both moved docs uses that date and SHA.
-
-Citations that did not match the plan's `2d05a401` lines:
-
-- The catch-all `* @mark-arrowaud` is `.github/CODEOWNERS` line 4. Line 3 is blank. The Ownership effect above cites line 3. `/docs/` is still line 8. `/planning/` was line 28 before this build removed it.
-- ADR-0003's staff-identity sentence is line 16. The guest decision sentence is line 20. The plan cited lines 17–20. The moved doc links the ADR file and does not cite that range.
-- The API-compute-default sentence is `docs/architecture/system-architecture.md` line 76. ADR-0002 cites line 76.
-
-No other cited line the build used had moved. R1.6's SQLite welcome is unchanged aside from the canonical-table link. Prettier realigned the exception-register table in `docs/dev/engineering-standards.md` after the `` `planning/` `` token was removed. Cell text other than that token is unchanged.

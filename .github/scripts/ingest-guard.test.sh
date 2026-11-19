@@ -1098,7 +1098,7 @@ else
 fi
 
 # Adding a no-owner line outside the five folders has to show up. A check that only
-# asks whether the six are present would still match codeowners-unowned.txt.
+# asks whether the five are present would still match codeowners-unowned.txt.
 extra_co=$(mktemp)
 cp "$CODEOWNERS" "$extra_co"
 printf '\n/apps/web/\n/scripts/\n/AGENTS.md\napps/api/src/services/auth/\n' >>"$extra_co"
