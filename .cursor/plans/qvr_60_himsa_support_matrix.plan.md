@@ -32,6 +32,8 @@ Assignee Thomas O'Brien. Reviewers Bob, Blackhat, and Flo. LeBron routes. Mark s
 
 Mark closed the Visible question on 2026-11-19. The rule and the grid are in `docs/research/QVR-60/evidence-2026-11-19.md`. The filled `.doc` and the PDF sit beside it. The tracked fixture was not modified. F1 and F2 are unticked. F3 is ticked. T1–T7 are Supported and Visible. Still open, and not guessed: template confirmation, the durable store and owner, a home for the v2 text, whether a `.docx` is also required, and who submits to HIMSA.
 
+Code review R1, at the fill head, asked for one change to the ticks. Transducer Type is All Below on T1–T7. The four curve labels stay in Other Info. Flo's other wording changes are in that same cell: masked thresholds, where ToneNotes appear, the status-marker lane, and format 500 Weber shown before the format 502 limit.
+
 ## R1 fold-ins
 
 Reviewed at `eb1881fb`. OK with fold-ins from Blackhat, Bob, and Flo. Later notes from LeBron and Flo are in the same table.
@@ -122,18 +124,18 @@ Display entry: `AUDIOGRAM_DISPLAY_KEY_IDS` (`audiogram-display-key.ts:8-23`) and
 
 ### Five columns on every Supported row (AC4)
 
-Flo's ruling, which replaces the draft's "Transducer: All Below" on T1 and the earlier "No unless" wording. AC4 stands. The same code behaviour gets the same answer on every Supported row. Tone rows share one pattern. Speech rows share that pattern except for dB weighting. All Below is used only on Signal Type and Presentation Type.
+Code review R1 replaced the earlier plan ruling that kept All Below off Transducer. AC4 stands. The same code behaviour gets the same answer on every Supported row. Tone rows share one pattern. Speech rows share that pattern except for dB weighting. All Below is used on Signal Type, Presentation Type, and Transducer Type.
 
 | Column | Code | Answer |
 | --- | --- | --- |
 | Signal output | `classifyStimulusSignalOutput` (`stimulusSignalOutput.ts:60-89`) accepts AirConductor, InsertPhone, BoneConductor, and FreeField, each with left, right, or binaural. | Those classes. A blank token stays unset. Any other token is `OTHER` and is not a ticked class. |
 | Signal type | Not classified. The raw conditions object is kept (`audgSectionMap.ts:158`, `:224`). | All Below. |
 | Presentation type | Same as signal type. | All Below. |
-| Transducer type | `StimulusTransducerType` is not read. The classifier sets headphone, insert, bone, or sound field from the signal-output token (`stimulusSignalOutput.ts:14-19`). | Those four values. The template's transducer model names are not classified. All Below is not used. |
+| Transducer type | `StimulusTransducerType` is not read to set any field. `classifyStimulusSignalOutput` derives headphone, insert, bone, or sound field from the signal-output token (`stimulusSignalOutput.ts:14-19` and `:60-89`). The raw conditions may still keep the model, the same kept-not-interpreted pattern as signal type and presentation type. | All Below. The four labels are one Other Info sentence, not ticked model names. |
 | dB weighting, tone rows | `readStimulusDbWeighting` (`stimulusSignalOutput.ts:113-128`). Absent means `hl`. The token `spl` is stored and withheld from the chart. Any other token is `unknown`. | HL, SPL, and Unknown. |
 | dB weighting, speech rows | Speech points have no unit field. | Unknown. HL is not ticked. |
 
-Other Info states once: All Below on signal type and presentation type means accepted and kept, not interpreted. Other Info also states that speech levels are not unit-checked. A row that is not Supported is N/A with the reason (AC5). F1 and F2 are that case: not parsed as that native format.
+Other Info states once: All Below on signal type and presentation type means accepted and kept, not interpreted. It also states once that the transducer model is not read and that Quiver labels each curve from Signal Output. Other Info also states that speech levels are not unit-checked. A row that is not Supported is N/A with the reason (AC5). F1 and F2 are that case: not parsed as that native format.
 
 ## Stale draft versus `268aaf6d`
 
@@ -169,7 +171,7 @@ LeBron, 2026-10-14, on QVR-59: HIMSA does not publish names for data types 127 a
 1. Copy the blank template Mark confirms. The repo fixture and the July cert-pack copy have the same body text and neither has ticks or a date. Compare the stored original with that file's bytes. The fixture file in git stays unmodified.
 2. Leave F1 and F2 unticked. Tick F3. Put Flo's one-line reason in Other Info. A format 100 or 200 body that is not 500 XML becomes a new card and does not tick the box.
 3. Tick or leave unticked Supported and Visible on T1–T7 in the same pass, under the Visible rule above. The draft's "not read" on T3, T6, and T7 is replaced by the code.
-4. On each Supported row, choose a value in all five columns, using the table above. All Below is used for signal type and presentation type only. Name the signal-output, transducer, and dB-weighting values the code classifies.
+4. On each Supported row, choose a value in all five columns, using the table above. All Below is used for signal type, presentation type, and transducer type. Name the signal-output and dB-weighting values the code classifies. The transducer labels go in Other Info.
 5. Mark F1, F2, and any other non-Supported row N/A and give the reason.
 6. Every tick cites a code path or a named test or fixture, the v2 draft row (F1–F3 or T1–T7), and the master short SHA at fill time. A draft answer the code replaces is noted. The evidence table marks synthetic stand-in versus real pack record.
 7. Re-check T3, T6, T7, Weber, AdditionalMasking, SupplementaryData, and D1–D6 as in the stale section. The card names D1–D5; the draft also defines D6. Each item that is still open is one limitation sentence in Other Info.
@@ -221,4 +223,4 @@ Bob: citations are `path:line` on `268aaf6d`. The fill re-checks them and stamps
 
 Blackhat: the filled `.doc`, the PDF, the evidence table, and the card contain no patient data, secrets, account details, or chart screenshots. The AC11 clear covers comments and document properties on both files.
 
-Flo: F1 and F2 stay unticked. F3 is ticked. T3, T6, and T7 are parsed. D5 stays a limitation because SPL is labelled and not converted. Signal type and presentation type are All Below. Transducer names the four classified values. Speech-row dB weighting is Unknown. Mark later closed the Visible rule, and the fill uses that ruling.
+Flo: F1 and F2 stay unticked. F3 is ticked. T3, T6, and T7 are parsed. D5 stays a limitation because SPL is labelled and not converted. Signal type, presentation type, and transducer type are All Below. Speech-row dB weighting is Unknown. Mark later closed the Visible rule, and the fill uses that ruling. Code review R1 put All Below back on Transducer after the evidence showed the model column is not read.
