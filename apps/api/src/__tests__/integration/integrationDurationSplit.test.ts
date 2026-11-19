@@ -1,8 +1,17 @@
-import { readFileSync } from 'node:fs'
+import { globSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { integrationShardSplit } from '../../ci/integrationShardDurations'
 import { selectIntegrationShard } from '../../ci/integrationShardSplit'
+
+function filesTheIntegrationConfigCollects(root: string): string[] {
+  const source = readFileSync(path.join(root, 'apps/api/vitest.integration.config.ts'), 'utf8')
+  const quoted = [...source.matchAll(/'([^']+\.test\.ts)'/g)].map((match) => match[1] ?? '')
+  const literals = quoted.filter((file) => !file.includes('*'))
+  const globs = quoted.filter((file) => file.includes('*'))
+  const expanded = globs.flatMap((pattern) => globSync(pattern, { cwd: root }))
+  return [...new Set([...literals, ...expanded])]
+}
 
 const slowFile = 'tests/integration/assistant/assistantMcpKpiHistory.test.ts'
 
@@ -26,6 +35,13 @@ describe('integration duration split', () => {
     expect(selectIntegrationShard(paths, 2, 2, split, root)).toEqual(
       split.files.filter((file) => file.shard === 2).map((file) => file.path),
     )
+  })
+
+  it('names every file the integration config collects', () => {
+    const root = path.resolve(__dirname, '../../../../../')
+    const listed = new Set(integrationShardSplit.files.map((file) => file.path))
+    const missing = filesTheIntegrationConfigCollects(root).filter((file) => !listed.has(file))
+    expect(missing).toEqual([])
   })
 
   it('rejects a file the measured split does not name', () => {

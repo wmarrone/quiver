@@ -311,5 +311,46 @@ export const integrationShardSplit: IntegrationShardSplit = {
       shard: 2,
     },
     { path: 'apps/api/src/mcp/__tests__/mcpToolList.test.ts', ms: 107, shard: 2 },
+    // QVR-9 files were not in measured run 44359648703. Times are estimates.
+    // Shard 2 keeps the long KPI history file alone on shard 1.
+    { path: 'tests/integration/noah-es/qvr9-patient-link.test.ts', ms: 1000, shard: 2 },
+    { path: 'tests/integration/noah-es/qvr9-patient-audit.test.ts', ms: 1000, shard: 2 },
+    { path: 'tests/integration/noah-es/qvr9-forbidden-run.test.ts', ms: 1000, shard: 2 },
+    {
+      path: 'apps/api/src/services/noahEs/__tests__/noahEsWebhook.behavior.test.ts',
+      ms: 1000,
+      shard: 2,
+    },
+    {
+      path: 'apps/api/src/services/noahEs/__tests__/noahEsQvr9Breaker.cert.test.ts',
+      ms: 300,
+      shard: 2,
+    },
+    {
+      path: 'apps/api/src/services/noahEs/__tests__/noahEsQvr9PatientLink.cert.test.ts',
+      ms: 300,
+      shard: 2,
+    },
+    {
+      path: 'apps/api/src/services/noahEs/__tests__/noahEsQvr9DropReason.cert.test.ts',
+      ms: 300,
+      shard: 2,
+    },
+    {
+      path: 'apps/api/src/services/noahEs/__tests__/noahEsQvr9Hosts.cert.test.ts',
+      ms: 300,
+      shard: 2,
+    },
+    {
+      path: 'apps/api/src/services/noahEs/__tests__/noahEsQvr9Observability.cert.test.ts',
+      ms: 300,
+      shard: 2,
+    },
+    {
+      path: 'apps/api/src/services/noahEs/__tests__/noahEsQvr9PatientAudit.cert.test.ts',
+      ms: 300,
+      shard: 2,
+    },
+    { path: 'apps/api/src/__tests__/noahEs/noahEs.targets.test.ts', ms: 300, shard: 2 },
   ],
 }

@@ -114,7 +114,9 @@ export class NoahEsWebhookService {
     const rows = parsed.flatMap((entry) => normalizeEvent(entry))
     const dropped = parsed.length - rows.length
     if (dropped > 0) {
-      console.error(`[noah-es] webhook dropped ${dropped} notice(s) with no id or type`)
+      console.error(
+        `[noah-es] webhook dropped ${dropped} notice(s) with no id or type reason=missing_id_or_type`,
+      )
     }
     try {
       const accepted = await insertEvents(this.deps.dataSource, connection.id, rows)
@@ -222,7 +224,9 @@ async function insertEvents(
     )
   }
   if (skipped > 0) {
-    console.error(`[noah-es] webhook skipped ${skipped} notice(s) over a column limit`)
+    console.error(
+      `[noah-es] webhook skipped ${skipped} notice(s) over a column limit reason=over_length`,
+    )
   }
   if (placeholders.length === 0) return 0
   const ids = rows.filter(eventFits).map((row) => row.notificationEventId)
