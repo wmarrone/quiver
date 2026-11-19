@@ -9,6 +9,9 @@ import {
 
 export type NoahEsCaptureWrite = UpsertCaptureResult & { keptPriorPayload: boolean }
 
+/** The kept row holds this many of the most recent distinct rejections. */
+export const NOAH_ES_KEPT_REJECTIONS_MAX = 5
+
 /**
  * A refused capture stores no raw payload. When a current row already holds a
  * payload, that row stays current and keeps its bytes. The refusal is recorded
@@ -83,7 +86,8 @@ async function findCurrentCapture(
   })
 }
 
-function mergeRejections(
+/** Distinct rejections in arrival order, trimmed to the most recent few. */
+export function mergeRejections(
   existing: readonly NoahParseRejection[] | null,
   incoming: readonly NoahParseRejection[],
 ): NoahParseRejection[] {
@@ -100,5 +104,5 @@ function mergeRejections(
       })
     }
   }
-  return merged
+  return merged.slice(-NOAH_ES_KEPT_REJECTIONS_MAX)
 }
