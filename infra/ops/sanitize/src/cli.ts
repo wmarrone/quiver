@@ -17,6 +17,7 @@ import { connectMysql, mysqlTlsOptions } from './connectMysql.js'
 import { LOCAL_WARNING, transformLocal } from './local/transformLocal.js'
 import { fetchPack, fetchS3Client } from './fetch/fetchPack.js'
 import { readTaskIdentity } from './isolate/liveRuns.js'
+import { resolveFixedGatePaths } from './map/gatePaths.js'
 import { imageCommitText } from './pin/imageSchema.js'
 import { IMAGE_COMMIT_PATH } from './pin/targets.js'
 import { parseTaskDocument, type TaskTag } from './pin/taskPin.js'
@@ -152,6 +153,10 @@ export async function start(argv: readonly string[]): Promise<void> {
 }
 
 export async function run(argv: readonly string[]): Promise<void> {
+  const gatePaths = resolveFixedGatePaths(packageRoot(), {
+    mapPath: process.env.SANITIZE_MAP_PATH,
+    determinationPath: process.env.SANITIZE_DETERMINATION_PATH,
+  })
   const census = censusInputs()
   const user = dbUser()
   const database = databaseName()
@@ -180,11 +185,7 @@ export async function run(argv: readonly string[]): Promise<void> {
       connect: (target) =>
         connectMysql({ host: target.host, user, password: target.password, database }),
       pepperSecretId: env('SANITIZE_PEPPER_SECRET_ID'),
-      mapPath: envOr('SANITIZE_MAP_PATH', join(packageRoot(), 'classification-map.yaml')),
-      determinationPath: envOr(
-        'SANITIZE_DETERMINATION_PATH',
-        join(packageRoot(), 'expert-determination.yaml'),
-      ),
+      ...gatePaths,
       securityGroupId: envAny('SANITIZE_CLONE_SECURITY_GROUP_ID', 'SANITIZE_CLONE_SG'),
       subnetGroupName: envAny('SANITIZE_DB_SUBNET_GROUP', 'SANITIZE_SUBNET_GROUP'),
       bucket: envAny('SANITIZE_DISTRIBUTION_BUCKET', 'SANITIZE_BUCKET'),

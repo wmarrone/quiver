@@ -3,7 +3,13 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
-import { assertDetermined, loadDetermination, loadMap } from './map/loadMap.js'
+import { fixedGatePaths, resolveFixedGatePaths } from './map/gatePaths.js'
+import {
+  ACCEPTED_DETERMINERS,
+  assertDetermined,
+  loadDetermination,
+  loadMap,
+} from './map/loadMap.js'
 
 const root = new URL('../../../..', import.meta.url)
 const mapPath = fileURLToPath(new URL('../classification-map.yaml', import.meta.url))
@@ -98,6 +104,61 @@ describe('determination', () => {
     expect(() => assertDetermined(hash, 6, file)).toThrow(/not signed/)
     write('Mark')
     expect(() => assertDetermined(hash, 6, file)).not.toThrow()
+  })
+
+  it('accepts only an allowlisted signer name on a matching row (BH190I-7)', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'sanitize-determination-'))
+    const file = join(dir, 'expert-determination.yaml')
+    const hash = 'b'.repeat(64)
+    const write = (determiner: string): void => {
+      writeFileSync(
+        file,
+        [
+          'determinations:',
+          '  - map_version: 6',
+          `    map_sha256: "${hash}"`,
+          '    date: 2026-10-31',
+          `    determiner: ${determiner}`,
+          '    role: privacy officer',
+          '    rationale: "Fixture row used to prove only an allowlisted signer authorizes a pack."',
+          '',
+        ].join('\n'),
+      )
+    }
+    expect(ACCEPTED_DETERMINERS).toEqual(['mark'])
+    for (const stranger of ['Eve', 'Mark Twain', 'Marc', 'Test']) {
+      write(stranger)
+      for (const source of ['local', 'prod-clone'] as const) {
+        expect(() => assertDetermined(hash, 6, file, source), `${stranger} ${source}`).toThrow(
+          /not an accepted signer/,
+        )
+      }
+    }
+    write('MARK')
+    expect(() => assertDetermined(hash, 6, file, 'prod-clone')).not.toThrow()
+    write('draft')
+    expect(() => assertDetermined(hash, 6, file, 'local')).not.toThrow()
+    expect(() => assertDetermined(hash, 6, file, 'prod-clone')).toThrow(/not signed/)
+  })
+
+  it('fixes the cloud run to the two packaged gate files (BH190I-7)', () => {
+    const root = join(tmpdir(), 'packaged-root')
+    const fixed = fixedGatePaths(root)
+    expect(fixed).toEqual({
+      mapPath: join(root, 'classification-map.yaml'),
+      determinationPath: join(root, 'expert-determination.yaml'),
+    })
+    expect(resolveFixedGatePaths(root, {})).toEqual(fixed)
+    expect(resolveFixedGatePaths(root, { ...fixed })).toEqual(fixed)
+    expect(resolveFixedGatePaths(root, { mapPath: '', determinationPath: '' })).toEqual(fixed)
+    expect(() => resolveFixedGatePaths(root, { mapPath: join(root, 'elsewhere.yaml') })).toThrow(
+      /SANITIZE_MAP_PATH/,
+    )
+    expect(() =>
+      resolveFixedGatePaths(root, {
+        determinationPath: join(root, '..', 'expert-determination.yaml'),
+      }),
+    ).toThrow(/SANITIZE_DETERMINATION_PATH/)
   })
 
   it('requires a CODEOWNERS line for the determination file (QVR-20-AC2)', () => {
