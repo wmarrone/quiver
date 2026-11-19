@@ -316,6 +316,8 @@ export const integrationShardSplit: IntegrationShardSplit = {
     { path: 'tests/integration/noah-es/qvr9-patient-link.test.ts', ms: 1000, shard: 2 },
     { path: 'tests/integration/noah-es/qvr9-patient-audit.test.ts', ms: 1000, shard: 2 },
     { path: 'tests/integration/noah-es/qvr9-forbidden-run.test.ts', ms: 1000, shard: 2 },
+    { path: 'tests/integration/noah-es/capture-rejections.test.ts', ms: 1000, shard: 2 },
+    { path: 'tests/integration/noah-es/review-detail-size.test.ts', ms: 1000, shard: 2 },
     {
       path: 'apps/api/src/services/noahEs/__tests__/noahEsWebhook.behavior.test.ts',
       ms: 1000,

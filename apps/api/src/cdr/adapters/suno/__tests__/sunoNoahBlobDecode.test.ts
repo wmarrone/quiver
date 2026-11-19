@@ -103,14 +103,6 @@ describe('decompressXceedWrappedBlob', () => {
           dataTypeCode: 1,
           data: { legacyData: { base64EncodedData: value } },
         }),
-      (value: string) =>
-        buildNoahEsActionDisplay({
-          captureSlug: 'cap',
-          rawPayload: { data: { legacyData: { base64EncodedData: value } } },
-          sessionId: null,
-          dataType: 1,
-          omittedField: false,
-        }),
       (value: string) => parseQuickSinExamField(value),
     ]
     const spy = vi.spyOn(Buffer, 'from')
@@ -129,6 +121,28 @@ describe('decompressXceedWrappedBlob', () => {
       }
     } finally {
       spy.mockRestore()
+    }
+    // The review display holds a 1 MiB budget, so it refuses both from the
+    // encoded length and decodes neither.
+    const displaySpy = vi.spyOn(Buffer, 'from')
+    try {
+      for (const value of [atCap, over]) {
+        displaySpy.mockClear()
+        const shown = buildNoahEsActionDisplay({
+          captureSlug: 'cap',
+          rawPayload: { data: { legacyData: { base64EncodedData: value } } },
+          sessionId: null,
+          dataType: 1,
+          omittedField: false,
+        })
+        const decoded = (displaySpy.mock.calls as unknown[][]).filter(
+          (args) => args[1] === 'base64',
+        )
+        expect(decoded).toEqual([])
+        expect(shown.presentation).toBe('stub')
+      }
+    } finally {
+      displaySpy.mockRestore()
     }
     expect(decodeBase64Utf8(over)).toMatchObject({
       status: 'parse_rejected',
