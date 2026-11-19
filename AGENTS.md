@@ -24,6 +24,8 @@ Always-on Cursor rules that stay thin and unchanged: `.cursor/rules/aws-hipaa-cl
    - **Attended** (a human is in the session): leave the change in the working tree. The diff they read is the review. Do not create a branch, commit, or open a PR unless asked — packaging is theirs to decide.
    - **Unattended** (cloud or background agent): a feature branch and one coherent PR are the only handoff you have. Use them.
 
+   To get CI, mark the PR ready (a push to a ready PR also runs CI); don't re-run a run that started as a draft. A red `ci-pr gate` on a draft is expected. Do not try to fix it.
+
    An approved human reviews and merges either way. Attendance changes the handoff, never the done bar.
 
 6. Stop when the done bar is true. Do not announce done after a helper unit test alone.
