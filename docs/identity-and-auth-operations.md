@@ -56,7 +56,7 @@ An **organization** ("org") is the basic tenancy unit. Every user, location, and
 
 **Audiology Practice** and **ENT Practice** are the core of the system: HIPAA covered entities where patient care happens and PHI originates. In the admin UI, practice orgs always have **HIPAA covered entity** set (see [`OrgForm.tsx`](../apps/web/src/components/admin/orgs/OrgForm.tsx)). A **practice-group Network** (`is_practice_group`) is the same legal practice on multiple EHR instances, so it is also a covered entity — the flag is required and locked, same as a practice org.
 
-**Practice (org) ↔ EHR practice instance (1:1).** A Quiver practice org corresponds **one-to-one** to a **practice instance in an EHR vendor system of record** (vendors such as Suno, Sycle, Blueprint, and Auditdata are discussed in [`planning/context/substrates.md`](../planning/context/substrates.md)). A real-world **business** "Practice" may map to **several** Quiver practice orgs when:
+**Practice (org) ↔ EHR practice instance (1:1).** A Quiver practice org corresponds **one-to-one** to a **practice instance in an EHR vendor system of record** (vendors such as Suno, Sycle, Blueprint, and Auditdata). Org-binding catalog background is the repo-only page docs/architecture/substrates.md. A real-world **business** "Practice" may map to **several** Quiver practice orgs when:
 
 - the business runs on **more than one EHR vendor** (common after acquisitions), or
 - the business runs **multiple instances inside the same vendor**, kept logically separate for geography, branding, or acquisition reasons.

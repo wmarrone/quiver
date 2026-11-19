@@ -193,7 +193,7 @@ What gates a prod deploy:
 `master` is covered by two active rulesets, not by an open direct-push policy:
 
 - **`master-baseline`** blocks direct pushes, force-pushes, and deletion, and requires the `ci-pr.yml` checks. It has no bypass actors.
-- **`master-review`** requires one approval, code-owner review, approval of the latest push, and resolved review threads. `CODEOWNERS` defaults to `* @mark-arrowaud`. `.github/`, `.cursor/`, `.vscode/`, `.claude/`, `planning/`, and `tasks/` have no owner. `mark-arrowaud` can bypass this ruleset on pull requests. He still needs a pull request and green checks, because `master-baseline` has no bypass.
+- **`master-review`** requires one approval, code-owner review, approval of the latest push, and resolved review threads. `CODEOWNERS` defaults to `* @mark-arrowaud`. `.github/`, `.cursor/`, `.vscode/`, `.claude/`, and `tasks/` have no owner. `mark-arrowaud` can bypass this ruleset on pull requests. He still needs a pull request and green checks, because `master-baseline` has no bypass.
 
 Repo admins: `cravelight` is Mark's personal account. `alyssaK26` is a dormant second admin, kept because the org requires two admins until an IT director is assigned. This is an accepted risk; the account must have 2FA, and admin activity is reviewed in the audit log.
 

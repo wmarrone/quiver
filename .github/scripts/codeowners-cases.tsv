@@ -27,5 +27,5 @@ apps/api/src/app.ts	@mark-arrowaud
 .cursor/plans/x.md	-
 .vscode/settings.json	-
 .claude/skills/x.md	-
-planning/context/system-architecture.md	-
+docs/architecture/system-architecture.md	@mark-arrowaud
 tasks/sample-task.md	-

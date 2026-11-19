@@ -34,7 +34,7 @@ Read the page in the right-hand column **before** changing the area on the left.
 
 | If you touch                                                                   | Read first                                                                                                                                        |
 | ------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Any feature / stack / slugs / `org_id`                                         | `planning/context/system-architecture.md`                                                                                                         |
+| Any feature / stack / slugs / `org_id`                                         | `docs/architecture/system-architecture.md`                                                                                                        |
 | Code structure, layering, validation, config, logging, tests, CI, dependencies | `docs/dev/engineering-standards.md`                                                                                                               |
 | Auth, session, org graph, guards, audit, `X-Org-Context`, impersonation        | `docs/identity-and-auth-architecture.md`                                                                                                          |
 | Features, shells, operator vs customer                                         | `docs/features-roles-and-shells.md` and `docs/adr/0004-feature-catalog-authorization.md`                                                          |
@@ -100,7 +100,7 @@ These are not style preferences. Violating them creates a HIPAA or tenancy defec
 
 Write complete sentences in the existing architecture and operations pages. Operators read the same files in `/admin/docs`. Agents read the same files when this contract tells them to. A second “agent-only” architecture is a defect: it will drift, and operators will not see it.
 
-Pages copied into operator-docs **must not link** to files that are not in the operator-docs manifest (`AGENTS.md`, `planning/*`, `.cursor/*`, and other repo-only paths). Operators read `/admin/docs`; agents read `AGENTS.md` in the repo. Do not add `AGENTS.md` to the operator-docs manifest.
+Pages copied into operator-docs **must not link** to files that are not in the operator-docs manifest (`AGENTS.md`, `docs/architecture/*`, `.cursor/*`, and other repo-only paths). `docs/architecture/` is repo-only and must not be added to the operator-docs manifest. Operators read `/admin/docs`; agents read `AGENTS.md` in the repo. Do not add `AGENTS.md` to the operator-docs manifest.
 
 When you change a page that the operator-docs manifest lists, run `pnpm updocs` (alias for `pnpm --filter @quiver/api docs:sync`) so the in-product copy matches. Either name is fine. Do not invent a third docs pipeline.
 
@@ -110,9 +110,9 @@ Staff, clinic, and end-user training belongs under `docs/training/` (or a simila
 
 ## What this file is not
 
-This is a pointer layer and a done bar. It does not replace `planning/context/system-architecture.md`, `docs/identity-and-auth-architecture.md`, or `docs/dev/engineering-standards.md`. If a rule here and a page there disagree, open the page, then fix this file in the same change so the pointer stays true.
+This is a pointer layer and a done bar. It does not replace `docs/architecture/system-architecture.md`, `docs/identity-and-auth-architecture.md`, or `docs/dev/engineering-standards.md`. If a rule here and a page there disagree, open the page, then fix this file in the same change so the pointer stays true.
 
-**Precedence, so no one has to guess.** This file and the pages in the pointer table are one contract, not competing ones. Where they touch the same subject: the **hard lines** here and identity architecture win on anything authz, PHI, tenancy, or session related; `.cursor/rules/aws-hipaa-cloud.mdc` wins on AWS region, encryption, and IAM; `planning/context/system-architecture.md` wins on stack choices. `docs/dev/engineering-standards.md` governs everything else about how code is written, and defers to those pages by name rather than restating them.
+**Precedence, so no one has to guess.** This file and the pages in the pointer table are one contract, not competing ones. Where they touch the same subject: the **hard lines** here and identity architecture win on anything authz, PHI, tenancy, or session related; `.cursor/rules/aws-hipaa-cloud.mdc` wins on AWS region, encryption, and IAM; `docs/architecture/system-architecture.md` wins on stack choices. `docs/dev/engineering-standards.md` governs everything else about how code is written, and defers to those pages by name rather than restating them.
 
 <!-- BEGIN:turborepo-agent-rules -->
 

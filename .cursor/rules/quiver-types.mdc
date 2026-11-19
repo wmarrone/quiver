@@ -7,7 +7,7 @@ alwaysApply: false
 
 # Shared types
 
-Read **Public identifiers** and the feature catalog notes in [planning/context/system-architecture.md](../../planning/context/system-architecture.md), plus [AGENTS.md](../../AGENTS.md), before changing `@quiver/types`.
+Read **Public identifiers** in [docs/architecture/system-architecture.md](../../docs/architecture/system-architecture.md). Feature keys and the catalog live in [packages/types/src/featureCatalog.ts](../../packages/types/src/featureCatalog.ts) and [ADR-0004](../../docs/adr/0004-feature-catalog-authorization.md). Also read [AGENTS.md](../../AGENTS.md) before changing `@quiver/types`.
 
 - Client handles are **opaque lowercase alphanumeric slugs**. Never expose a numeric primary key as the public handle, and do not accept a client-supplied numeric id as the only locator for a protected resource.
 - **Feature keys live here** (`FEATURE_KEYS`, `FEATURE_SETS`). Customer capabilities are features, not org types.
