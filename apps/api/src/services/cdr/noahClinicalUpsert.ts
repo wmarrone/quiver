@@ -38,6 +38,10 @@ import {
   storedParseRejection,
 } from '../../cdr/adapters/noahEs/noahParseRejection'
 import { upsertCdrSourceCapture } from './CdrCaptureUpsert'
+import {
+  storeUnprojectedRejections,
+  supersedeUnprojectedRejections,
+} from './noahUnprojectedRejection'
 import { mergeNoahMeasureByRank, type NoahMeasureMergeApplied } from './noahMeasureSourceRank'
 import { resolveDeviceForMeasure } from './resolveDeviceForMeasure'
 import { resolveVisitForMeasure } from './resolveVisitForMeasure'
@@ -414,6 +418,16 @@ export async function upsertNoahClinicalAction(params: {
   skipUnchangedAudg?: boolean
 }): Promise<void> {
   const auditSource = params.auditSource ?? 'harvest'
+  /** A clean decode retires any earlier rejection stub for the same record. */
+  const supersedeStaleStub = async (manager: EntityManager) => {
+    if ((params.clinical.rejections ?? []).length > 0) return
+    await supersedeUnprojectedRejections(manager, {
+      orgId: params.org.id,
+      ehrSystem: params.org.ehrSystem!,
+      canonicalEhrId: params.clinical.canonicalEhrId,
+    })
+  }
+
   const route = routeNoahClinicalDataType(
     { dataType: params.clinical.dataType, typeOfData: params.clinical.typeOfData },
     params.clinical.actionDescription,
@@ -495,8 +509,8 @@ export async function upsertNoahClinicalAction(params: {
     }
 
     try {
-      const { applied, wasNew, slug } = await params.dataSource.transaction(async (manager) =>
-        upsertMeasureRow({
+      const { applied, wasNew, slug } = await params.dataSource.transaction(async (manager) => {
+        const result = await upsertMeasureRow({
           dataSource: params.dataSource,
           manager,
           org: params.org,
@@ -509,8 +523,10 @@ export async function upsertNoahClinicalAction(params: {
           clinicalSource: params.clinical.source,
           skipUnchangedAudg: params.skipUnchangedAudg === true,
           parseRejections: params.clinical.rejections ?? [],
-        }),
-      )
+        })
+        await supersedeStaleStub(manager)
+        return result
+      })
       note(wasNew, slug)
       if (applied !== 'skip') {
         params.counters.written++
@@ -657,6 +673,7 @@ export async function upsertNoahClinicalAction(params: {
       } else if (!params.scope.fitgMeasures) {
         params.counters.actionsSkippedByScope.fitg++
       }
+      await supersedeStaleStub(manager)
     })
     if (fresh.slug != null) note(true, fresh.slug)
   } catch (err) {
@@ -666,38 +683,6 @@ export async function upsertNoahClinicalAction(params: {
       err,
     )
   }
-}
-
-async function storeUnprojectedRejections(
-  params: {
-    dataSource: DataSource
-    org: Org
-    run: CdrIngestionRun
-    clinical: NoahClinicalAction
-  },
-  rejections: NonNullable<NoahClinicalAction['rejections']>,
-): Promise<{ wasNew: boolean; slug: string } | null> {
-  if (rejections.length === 0) return null
-  const body = canonicalizeJson({
-    canonicalEhrId: params.clinical.canonicalEhrId,
-    source: params.clinical.source,
-    sourceUsed: params.clinical.sourceUsed,
-  })
-  const hex = createHash('sha256').update(JSON.stringify(body)).digest('hex')
-  return params.dataSource.transaction(async (manager) => {
-    const written = await upsertCdrSourceCapture(manager, {
-      orgId: params.org.id,
-      ehrSystem: params.org.ehrSystem!,
-      ehrRecordKind: 'patient_measure',
-      ehrRecordId: params.clinical.canonicalEhrId,
-      payloadHash: hex,
-      hashVersion: 1,
-      rawPayload: body,
-      parseRejections: rejections.map(storedParseRejection),
-      runId: params.run.id,
-    })
-    return { wasNew: written.wasNew, slug: written.slug ?? written.captureId }
-  })
 }
 
 export function extractNoahPatientGuidFromSessions(sessions: unknown[]): string | null {
