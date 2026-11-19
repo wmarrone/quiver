@@ -1080,7 +1080,7 @@ while IFS= read -r line || [ -n "$line" ]; do
   CO_OWN+=("$owners")
 done <"$CODEOWNERS"
 
-# The no-owner lines must be exactly the six folders in codeowners-unowned.txt.
+# The no-owner lines must be exactly the five folders in codeowners-unowned.txt.
 unowned_have=$(
   i=0
   while [ "$i" -lt "${#CO_PAT[@]}" ]; do
@@ -1097,8 +1097,8 @@ else
   red codeowners-unowned-exact "no-owner lines are [$(printf '%s' "$unowned_have" | tr '\n' ' ')], expected [$(printf '%s' "$unowned_want" | tr '\n' ' ')]"
 fi
 
-# Adding a no-owner line outside the six folders has to show up. A check that only
-# asks whether the six are present would still match codeowners-unowned.txt.
+# Adding a no-owner line outside the five folders has to show up. A check that only
+# asks whether the five are present would still match codeowners-unowned.txt.
 extra_co=$(mktemp)
 cp "$CODEOWNERS" "$extra_co"
 printf '\n/apps/web/\n/scripts/\n/AGENTS.md\napps/api/src/services/auth/\n' >>"$extra_co"
@@ -1127,7 +1127,7 @@ rm -f "$extra_co"
 if [ "$extra_have" != "$unowned_want" ] && printf '%s\n' "$extra_have" | grep -q '^/apps/web/$' && printf '%s\n' "$extra_have" | grep -q '^/scripts/$' && printf '%s\n' "$extra_have" | grep -q '^/AGENTS.md$' && printf '%s\n' "$extra_have" | grep -q '^apps/api/src/services/auth/$'; then
   pass codeowners-unowned-extra
 else
-  red codeowners-unowned-extra "a no-owner line outside the six folders was not reported"
+  red codeowners-unowned-extra "a no-owner line outside the five folders was not reported"
 fi
 
 owner_bad=0

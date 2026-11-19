@@ -316,7 +316,7 @@ Each of these is a test, and the four that a happy-path suite would otherwise mi
 
 **Shorten that schedule to `rate(1 minute)` for an events kind.** Rejected on both axes. It costs 1,440 Fargate one-minute minima a day — the cost shape ADR-0008 used to decline Shape A — and still leaves up to sixty seconds of latency, which is worse than in-process. It also breaks ADR-0011's "a new kind does not get its own schedule."
 
-**A Lambda receiver writing to Aurora.** Rejected. It adds a second compute model, which `planning/context/system-architecture.md` requires an ADR for on its own; it needs VPC attachment to reach Aurora; and it puts the `eventNotificationSecret` in a second place. ADR-0002 is the narrow precedent for Lambda on Cognito triggers, not a general license.
+**A Lambda receiver writing to Aurora.** Rejected. It adds a second compute model, which `docs/architecture/system-architecture.md` requires an ADR for on its own; it needs VPC attachment to reach Aurora; and it puts the `eventNotificationSecret` in a second place. ADR-0002 is the narrow precedent for Lambda on Cognito triggers, not a general license.
 
 **`ecs:RunTask` from the API per event burst.** Declined already by ADR-0008 for harvest — the API role does not have that permission, and per-burst Fargate one-minute minima are indefensible for a single patient fetch.
 

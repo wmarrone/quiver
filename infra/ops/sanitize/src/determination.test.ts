@@ -109,14 +109,7 @@ describe('determination', () => {
     const want = noOwner(
       readFileSync(new URL('.github/scripts/codeowners-unowned.txt', root), 'utf8'),
     )
-    expect(want).toEqual([
-      '/.claude/',
-      '/.cursor/',
-      '/.github/',
-      '/.vscode/',
-      '/planning/',
-      '/tasks/',
-    ])
+    expect(want).toEqual(['/.claude/', '/.cursor/', '/.github/', '/.vscode/', '/tasks/'])
     expect(have).toEqual(want)
     for (const extra of ['/apps/web/', '/scripts/', '/AGENTS.md', 'apps/api/src/services/auth/']) {
       expect(noOwner(`${text}\n${extra}\n`)).not.toEqual(want)

@@ -25,5 +25,4 @@ apps/api/src/cdr/adapters/suno/__tests__/himsa13/licensed/ @mark-arrowaud
 /.cursor/
 /.vscode/
 /.claude/
-/planning/
 /tasks/
