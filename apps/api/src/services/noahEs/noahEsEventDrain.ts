@@ -539,14 +539,14 @@ async function applyFetch(
     if (outcome === 'failed') {
       return retryOwned(deps.dataSource, row.event, input.owner, 'project_failed', null, now)
     }
-    if (outcome === 'guid_missing' || outcome === 'guid_reuse') {
+    if (outcome === 'guid_missing' || outcome === 'guid_reuse' || outcome === 'chart_refused') {
       await finishOwned(
         deps.dataSource,
         row.event,
         input.owner,
         outcome === 'guid_reuse' ? 'succeeded' : 'failed',
         outcome,
-        outcome === 'guid_reuse' ? null : 'guid_missing',
+        outcome === 'guid_reuse' ? null : outcome,
         now,
       )
       return outcome === 'guid_reuse' ? 'succeeded' : 'failed'
@@ -640,7 +640,11 @@ async function applyFetch(
     if (projected === 'failed') {
       return retryOwned(deps.dataSource, row.event, input.owner, 'project_failed', null, now)
     }
-    if (projected === 'guid_missing' || projected === 'ambiguous') {
+    if (
+      projected === 'guid_missing' ||
+      projected === 'ambiguous' ||
+      projected === 'chart_refused'
+    ) {
       await finishOwned(
         deps.dataSource,
         row.event,
@@ -742,6 +746,7 @@ async function projectPatient(
   })
   if (handling.kind === 'ambiguous') return 'ambiguous'
   if (handling.kind === 'guid_reuse') return 'guid_reuse'
+  if (handling.kind === 'refused') return 'chart_refused'
   if (handling.kind === 'failed') return 'failed'
   return handling.match
 }

@@ -4,7 +4,7 @@ import { extractAsiMeasurements } from '../../../../services/arrowSpeechIndex/as
 import { extractBullseyeMeasurements } from '../../../../services/bullseye/bullseyeMeasureExtract'
 import { enrichAudgFromPrivateBlob } from '../sunoNoahPrivateAudiogramProjections'
 import { projectAudgFromHimsa } from '../sunoNoahHimsaProjections'
-import { parseNoahXmlToJson } from '../sunoNoahXmlDecode'
+import { isParsedNoahXml, parseNoahXmlToJson } from '../sunoNoahXmlDecode'
 
 /**
  * Inline synthetic HIMSA XML. Fake frequencies and fake levels. No patient data.
@@ -78,8 +78,9 @@ const KEPT_XML = `<HIMSAAudiometricStandard Version="500">
 
 function projectXml(xml: string) {
   const parsed = parseNoahXmlToJson(xml)
-  expect(parsed).not.toBeNull()
-  return projectAudgFromHimsa(parsed!, 'unknown')
+  expect(parsed.status).toBe('parsed')
+  if (!isParsedNoahXml(parsed)) throw new Error('expected parsed XML')
+  return projectAudgFromHimsa(parsed.document, 'unknown')
 }
 
 function rightMaps(data: ReturnType<typeof projectXml>) {

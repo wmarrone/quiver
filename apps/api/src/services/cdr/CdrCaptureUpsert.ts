@@ -1,5 +1,5 @@
 import type { EntityManager, QueryResult } from 'typeorm'
-import { generateSlug } from '@quiver/types'
+import { generateSlug, type NoahParseRejection } from '@quiver/types'
 import { CdrSourceCapture } from '../../entities/CdrSourceCapture'
 
 export type UpsertCaptureInput = {
@@ -13,6 +13,8 @@ export type UpsertCaptureInput = {
   runId: string
   /** Key names only. Null means nothing was dropped. */
   omittedPaths?: readonly string[] | null
+  /** Reason and byte size only. The payload hash is not stored here. */
+  parseRejections?: readonly NoahParseRejection[] | null
   /**
    * NOAH ES only. A repeat of an earlier payload must become current again:
    * restore the bytes and clear superseded_at. Suno and KB leave those columns alone.
@@ -23,6 +25,8 @@ export type UpsertCaptureInput = {
 export type UpsertCaptureResult = {
   captureId: string
   wasNew: boolean
+  /** Public capture handle. Callers that predate the slug field may omit it. */
+  slug?: string
 }
 
 /**
@@ -33,20 +37,31 @@ export async function upsertCdrSourceCapture(
   input: UpsertCaptureInput,
 ): Promise<UpsertCaptureResult> {
   const now = new Date()
-  const rawJson = JSON.stringify(input.rawPayload)
+  const rawJson = input.rawPayload === null ? null : JSON.stringify(input.rawPayload)
   const omitted =
     input.omittedPaths != null && input.omittedPaths.length > 0
       ? JSON.stringify(input.omittedPaths)
+      : null
+  const parseRejections =
+    input.parseRejections != null && input.parseRejections.length > 0
+      ? JSON.stringify(
+          input.parseRejections.map((rejection) => ({
+            status: 'parse_rejected' as const,
+            reason: rejection.reason,
+            byteSize: rejection.byteSize,
+          })),
+        )
       : null
 
   const result: QueryResult = await manager.query(
     `
     INSERT INTO cdr_source_capture (
       org_id, slug, first_run_id, last_run_id, ehr_system, ehr_record_kind, ehr_record_id,
-      payload_hash, hash_version, raw_payload, omitted_paths_json, first_seen_at, last_seen_at,
+      payload_hash, hash_version, raw_payload, omitted_paths_json, parse_rejections_json,
+      first_seen_at, last_seen_at,
       seen_count, created_at, updated_at
     )
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, CAST(? AS JSON), CAST(? AS JSON), ?, ?, 1, ?, ?)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, CAST(? AS JSON), CAST(? AS JSON), CAST(? AS JSON), ?, ?, 1, ?, ?)
     ON DUPLICATE KEY UPDATE
       last_seen_at = VALUES(last_seen_at),
       last_run_id = VALUES(last_run_id),
@@ -54,7 +69,7 @@ export async function upsertCdrSourceCapture(
       updated_at = VALUES(updated_at)
       ${
         input.restoreCurrentPayload
-          ? ', raw_payload = VALUES(raw_payload), superseded_at = NULL, omitted_paths_json = VALUES(omitted_paths_json)'
+          ? ', raw_payload = VALUES(raw_payload), superseded_at = NULL, omitted_paths_json = VALUES(omitted_paths_json), parse_rejections_json = VALUES(parse_rejections_json)'
           : ''
       }
     `,
@@ -70,6 +85,7 @@ export async function upsertCdrSourceCapture(
       input.hashVersion,
       rawJson,
       omitted,
+      parseRejections,
       now,
       now,
       now,
@@ -110,7 +126,16 @@ export async function upsertCdrSourceCapture(
     captureId = row.id
   }
 
-  return { captureId, wasNew }
+  return { captureId, wasNew, slug: await readCaptureSlug(manager, captureId) }
+}
+
+async function readCaptureSlug(manager: EntityManager, captureId: string): Promise<string> {
+  const repo = manager.getRepository(CdrSourceCapture) as {
+    findOne?: (options: unknown) => Promise<{ slug?: string } | null>
+  }
+  if (typeof repo.findOne !== 'function') return captureId
+  const row = await repo.findOne({ where: { id: captureId }, select: ['slug'] })
+  return row?.slug && row.slug.length > 0 ? row.slug : captureId
 }
 
 /**

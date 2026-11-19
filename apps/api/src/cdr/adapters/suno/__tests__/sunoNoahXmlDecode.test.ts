@@ -1,10 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import Bzip2 from 'compressjs/lib/Bzip2'
-import {
-  decodePrivateBlobFromAction,
-  decodeSunoNoahAction,
-  parseNoahXmlToJson,
-} from '../sunoNoahXmlDecode'
+import { NOAH_ES_PARSE_CAP_BYTES } from '../../noahEs/noahEsLimits'
+import { decodeSunoNoahAction, isParsedNoahXml, parseNoahXmlToJson } from '../sunoNoahXmlDecode'
 
 const MINIMAL_AUDG_DECODED = {
   HIMSAAudiometricStandard: {
@@ -55,22 +52,17 @@ describe('decodeSunoNoahAction', () => {
     expect(std.ToneThresholdAudiogram).toBeDefined()
   })
 
-  it('decodePrivateBlobFromAction reads blob even when decoded_detail_data exists', () => {
+  it('reads the private blob even when decoded_detail_data exists', () => {
     const xml = `<?xml version="1.0"?><PrivateDataAudiogram_Rev5><PuretoneAudiometryExam><Traces/></PuretoneAudiometryExam></PrivateDataAudiogram_Rev5>`
     const action = {
       id: 1002,
       decoded_detail_data: MINIMAL_AUDG_DECODED,
       detail_data: { privateBlob: Buffer.from(xml).toString('base64') },
     }
-    const parsed = decodePrivateBlobFromAction(action)
-    expect(parsed).not.toBeNull()
-    expect(
-      parsed?.PuretoneAudiometryExam ??
-        (parsed?.PrivateDataAudiogram_Rev5 as Record<string, unknown> | undefined)
-          ?.PuretoneAudiometryExam,
-    ).toBeDefined()
     const decode = decodeSunoNoahAction(action)
     expect(decode.sources).toContain('decoded_detail_data')
+    expect(decode.sources).toContain('private_blob')
+    expect(decode.rejections).toEqual([])
   })
 
   it('decodes XCEED-compressed privateBlob into fitting XML', () => {
@@ -105,6 +97,35 @@ describe('decodeSunoNoahAction', () => {
   })
 })
 
+describe('parse cap and DOCTYPE', () => {
+  it('parses XML of exactly 4 MiB and rejects one byte more as over_parse_cap', () => {
+    const open = '<HIMSAAudiometricStandard>'
+    const close = '</HIMSAAudiometricStandard>'
+    const fill = NOAH_ES_PARSE_CAP_BYTES - Buffer.byteLength(open) - Buffer.byteLength(close)
+    const xml = `${open}${'a'.repeat(fill)}${close}`
+    expect(Buffer.byteLength(xml, 'utf8')).toBe(NOAH_ES_PARSE_CAP_BYTES)
+    expect(isParsedNoahXml(parseNoahXmlToJson(xml))).toBe(true)
+    const over = `${xml}b`
+    expect(parseNoahXmlToJson(over)).toMatchObject({
+      status: 'parse_rejected',
+      reason: 'over_parse_cap',
+      byteSize: NOAH_ES_PARSE_CAP_BYTES + 1,
+    })
+  })
+
+  it('rejects DOCTYPE and does not expand an entity into its replacement text', () => {
+    const marker = 'EXPANDED_ENTITY_TEXT'
+    const doctype = `<!DOCTYPE foo [<!ENTITY x "${marker}">]><HIMSAAudiometricStandard>&x;</HIMSAAudiometricStandard>`
+    const rejected = parseNoahXmlToJson(doctype)
+    expect(rejected).toMatchObject({ status: 'parse_rejected', reason: 'doctype' })
+    expect(JSON.stringify(rejected)).not.toContain(marker)
+    const literal = parseNoahXmlToJson(`<root>before &amp; after</root>`)
+    expect(isParsedNoahXml(literal)).toBe(true)
+    if (!isParsedNoahXml(literal)) throw new Error('expected parsed XML')
+    expect(JSON.stringify(literal.document)).toContain('&amp;')
+  })
+})
+
 describe('parseNoahXmlToJson comfort arrays', () => {
   it('QVR-67-AC1: one comfort element and two are both arrays', () => {
     const one = `<?xml version="1.0"?>
@@ -115,7 +136,8 @@ describe('parseNoahXmlToJson comfort arrays', () => {
   </SpeechDiscriminationAudiogram>
 </HIMSAAudiometricStandard>`
     const parsedOne = parseNoahXmlToJson(one)
-    const stdOne = parsedOne?.HIMSAAudiometricStandard as Record<string, unknown>
+    if (!isParsedNoahXml(parsedOne)) throw new Error('expected parsed XML')
+    const stdOne = parsedOne.document.HIMSAAudiometricStandard as Record<string, unknown>
     expect(Array.isArray(stdOne.MostComfortableLevel)).toBe(true)
     expect(stdOne.MostComfortableLevel).toHaveLength(1)
     const speechOne = (stdOne.SpeechDiscriminationAudiogram as Record<string, unknown>[])[0]
@@ -131,7 +153,9 @@ describe('parseNoahXmlToJson comfort arrays', () => {
     <SpeechDiscriminationPoints><StimulusLevel>55</StimulusLevel></SpeechDiscriminationPoints>
   </SpeechDiscriminationAudiogram>
 </HIMSAAudiometricStandard>`
-    const stdTwo = parseNoahXmlToJson(two)?.HIMSAAudiometricStandard as Record<string, unknown>
+    const parsedTwo = parseNoahXmlToJson(two)
+    if (!isParsedNoahXml(parsedTwo)) throw new Error('expected parsed XML')
+    const stdTwo = parsedTwo.document.HIMSAAudiometricStandard as Record<string, unknown>
     expect(stdTwo.MostComfortableLevel).toHaveLength(2)
     const speechTwo = (stdTwo.SpeechDiscriminationAudiogram as Record<string, unknown>[])[0]
     expect(speechTwo?.SpeechDiscriminationPoints).toHaveLength(2)

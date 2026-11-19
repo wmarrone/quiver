@@ -54,3 +54,10 @@ determinations:
     role: privacy officer
     rationale: 'Identity unlink for eng/QA at map_version 12. Keeps the version 11 unlink, including the assistant write tables and the consent tables. Adds five document columns. uploaded_via_grant_id is a remapped surrogate foreign key to assistant_oauth_grant, which is delete_rows; the key is ON DELETE SET NULL, so the grant delete leaves the column null. storage_version_id, etag, confirmed_at, and version_swept_at are operational metadata about no person and are kept. No other entry changed from version 11.'
     bad_value_addendum_sha256: '80bc7960a6fc9ee01034ceb51a2cf52ab6b3f28a3add55c9cb78a7384eecf7e7'
+  - map_version: 13
+    map_sha256: 'fae56ff20cde880079c89183fcea51133a034032fe56814cb02a667c0efcb6bc'
+    date: 2026-11-18
+    determiner: draft
+    role: unsigned
+    rationale: 'Draft row for the parse-rejection column. The map classifies cdr_source_capture.parse_rejections_json as keep, operational metadata, no person. This row does not authorize a prod-clone pack until Mark signs it.'
+    bad_value_addendum_sha256: '80bc7960a6fc9ee01034ceb51a2cf52ab6b3f28a3add55c9cb78a7384eecf7e7'

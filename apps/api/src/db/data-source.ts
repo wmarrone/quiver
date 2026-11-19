@@ -231,6 +231,7 @@ import { AssistantDeactivateToken1745645100132 } from '../migrations/17456451001
 import { SoftDeleteEdgesOfDeactivatedOrgs1745645100133 } from '../migrations/1745645100133-SoftDeleteEdgesOfDeactivatedOrgs'
 import { ConsentDocuments1745645100134 } from '../migrations/1745645100134-ConsentDocuments'
 import { DocumentUploadPin1745645100135 } from '../migrations/1745645100135-DocumentUploadPin'
+import { NoahEsParseRejections1745645100136 } from '../migrations/1745645100136-NoahEsParseRejections'
 import { CdrVisitOrgScheduledActive1745645100025 } from '../migrations/1745645100025-CdrVisitOrgScheduledActive'
 import { RptProviderHours1745645100026 } from '../migrations/1745645100026-RptProviderHours'
 import { LocationOpenedOn1745645100027 } from '../migrations/1745645100027-LocationOpenedOn'
@@ -547,6 +548,7 @@ export const AppDataSource = new DataSource({
     SoftDeleteEdgesOfDeactivatedOrgs1745645100133,
     ConsentDocuments1745645100134,
     DocumentUploadPin1745645100135,
+    NoahEsParseRejections1745645100136,
   ],
   subscribers: [],
   migrationsTableName: 'typeorm_migrations',

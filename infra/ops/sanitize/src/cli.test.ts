@@ -1,4 +1,5 @@
 import { BackupClient, ListRecoveryPointsByResourceCommand } from '@aws-sdk/client-backup'
+import { fileURLToPath } from 'node:url'
 import { mockClient } from 'aws-sdk-client-mock'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -44,6 +45,7 @@ import { reapExpiredClones } from './isolate/reaper.js'
 import { fetchPack } from './fetch/fetchPack.js'
 import { transformLocal } from './local/transformLocal.js'
 import { restorePack } from './restore/restorePack.js'
+import { fixedGatePaths } from './map/gatePaths.js'
 import { runPipeline } from './runPipeline.js'
 import { startRun } from './start.js'
 
@@ -55,8 +57,6 @@ const env = {
   SANITIZE_OPERATOR_ARN: 'arn:aws:iam::1:role/sanitize-operator',
   SANITIZE_AUDIT_LOG_GROUP: 'audit-group',
   SANITIZE_PEPPER_SECRET_ID: 'pepper',
-  SANITIZE_MAP_PATH: 'map.yaml',
-  SANITIZE_DETERMINATION_PATH: 'expert.yaml',
   SANITIZE_CLONE_SG: 'sg',
   SANITIZE_SUBNET_GROUP: 'subnets',
   SANITIZE_BUCKET: 'packs',
@@ -155,6 +155,25 @@ describe('cli (QVR-20-AC16)', () => {
     expect(vi.mocked(startRun)).toHaveBeenCalledWith(
       expect.objectContaining({ command: ['run', '--stop-after', 'probe'] }),
     )
+  })
+
+  it('refuses a cloud run pointed at another map or determination file (BH190I-7)', async () => {
+    vi.mocked(runPipeline).mockClear()
+    process.env.SANITIZE_MAP_PATH = 'other-map.yaml'
+    await expect(main(['run'])).rejects.toThrow(/SANITIZE_MAP_PATH/)
+    delete process.env.SANITIZE_MAP_PATH
+    process.env.SANITIZE_DETERMINATION_PATH = 'other-determination.yaml'
+    await expect(main(['run'])).rejects.toThrow(/SANITIZE_DETERMINATION_PATH/)
+    delete process.env.SANITIZE_DETERMINATION_PATH
+    expect(vi.mocked(runPipeline)).not.toHaveBeenCalled()
+
+    const fixed = fixedGatePaths(fileURLToPath(new URL('..', import.meta.url)))
+    process.env.SANITIZE_MAP_PATH = fixed.mapPath
+    process.env.SANITIZE_DETERMINATION_PATH = fixed.determinationPath
+    await main(['run'])
+    delete process.env.SANITIZE_MAP_PATH
+    delete process.env.SANITIZE_DETERMINATION_PATH
+    expect(vi.mocked(runPipeline).mock.calls.at(-1)?.[0]).toMatchObject(fixed)
   })
 
   it('routes transform --local to local mode and refuses transform without it (QVR-121 A2, A7)', async () => {

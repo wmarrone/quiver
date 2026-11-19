@@ -1,5 +1,5 @@
 import type { DataSource } from 'typeorm'
-import { CDR_IMPORT_MECHANISM_BY_KEY } from '@quiver/types'
+import { CDR_IMPORT_MECHANISM_BY_KEY, emptyParseRejectedCounts } from '@quiver/types'
 import { adaptNoahKbExportAction } from '../../cdr/adapters/suno/noahClinicalAction'
 import { isProjectableClinicalAction } from '../../cdr/adapters/suno/noahExportTypeMap'
 import {
@@ -34,6 +34,7 @@ export type NoahKbImportRunStats = NoahKbExportPatientResolveStats & {
   measuresWritten: number
   actionsSkipped: number
   decodeFailures: number
+  parseRejected: ReturnType<typeof emptyParseRejectedCounts>
   contentDedupSkips: number
   actionsSkippedByScope: { fitg: number; device: number }
   timezoneWarning?: string
@@ -110,6 +111,7 @@ export class CdrNoahKbExportImportService {
       measuresWritten: 0,
       actionsSkipped: 0,
       decodeFailures: 0,
+      parseRejected: emptyParseRejectedCounts(),
       contentDedupSkips: 0,
       actionsSkippedByScope: { fitg: 0, device: 0 },
     }
@@ -216,6 +218,11 @@ export class CdrNoahKbExportImportService {
           stats.measuresWritten += counters.measuresWritten
           stats.actionsSkipped += counters.skipped
           stats.decodeFailures += counters.decodeFailures
+          for (const reason of Object.keys(stats.parseRejected) as Array<
+            keyof typeof stats.parseRejected
+          >) {
+            stats.parseRejected[reason] += counters.parseRejected[reason]
+          }
           stats.contentDedupSkips += counters.contentDedupSkips
           stats.actionsSkippedByScope.fitg += counters.actionsSkippedByScope.fitg
           stats.actionsSkippedByScope.device += counters.actionsSkippedByScope.device
@@ -240,6 +247,11 @@ export class CdrNoahKbExportImportService {
     target.devicesEnriched += source.devicesEnriched
     target.skipped += source.skipped
     target.decodeFailures += source.decodeFailures
+    for (const reason of Object.keys(target.parseRejected) as Array<
+      keyof typeof target.parseRejected
+    >) {
+      target.parseRejected[reason] += source.parseRejected[reason]
+    }
     target.contentDedupSkips += source.contentDedupSkips
     target.actionsSkippedByScope.fitg += source.actionsSkippedByScope.fitg
     target.actionsSkippedByScope.device += source.actionsSkippedByScope.device

@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest'
 import { noahEsEventPatientLookupSql } from '../noahEsEventPatientLookup'
 import { selectRemsInNoahSession } from '../../bullseye/selectRemsInNoahSession'
 import { scheduledWorkWeight } from '../../workQueue/scheduledWorkPayload'
+import { NOAH_ES_CAPTURE_STRING_CAP_BYTES } from '../../../cdr/adapters/noahEs/noahEsLimits'
 import { capNoahEsPayload } from '../noahEsCapturePayload'
 import {
   noahEsActionFetchUrl,
@@ -206,7 +207,7 @@ describe('NOAH ES webhook increment', () => {
   })
 
   it('records omitted paths on the capture write and supersedes only after projection', () => {
-    const huge = 'x'.repeat(256 * 1024 + 1)
+    const huge = 'x'.repeat(NOAH_ES_CAPTURE_STRING_CAP_BYTES + 1)
     const capped = capNoahEsPayload({ note: huge, keep: 'ok' })
     expect(capped.omittedPaths.length).toBeGreaterThan(0)
     expect(capped.value).toMatchObject({ note: null, keep: 'ok' })

@@ -489,6 +489,63 @@ resource "aws_cloudwatch_metric_alarm" "cdr_harvest_failures" {
   ok_actions    = [aws_sns_topic.oncall.arn]
 }
 
+# Parse rejections are logged by the API (operator harvest and the webhook drain),
+# the work-queue catch-up, and the cdr-harvest task (Suno and Knowledge Base).
+# One metric, so a new payload hash pages once from whichever process logged it.
+# Same alarm shape as cdr_harvest_failures.
+resource "aws_cloudwatch_log_metric_filter" "noah_es_parse_rejected_api" {
+  name           = "${var.name_prefix}-noah-es-parse-rejected-api"
+  log_group_name = aws_cloudwatch_log_group.api.name
+  pattern        = "\"[noah-es] parse_rejected\""
+
+  metric_transformation {
+    name      = "NoahEsParseRejected"
+    namespace = "Quiver/${var.env}"
+    value     = "1"
+  }
+}
+
+resource "aws_cloudwatch_log_metric_filter" "noah_es_parse_rejected_work_queue" {
+  name           = "${var.name_prefix}-noah-es-parse-rejected-work-queue"
+  log_group_name = aws_cloudwatch_log_group.work_queue.name
+  pattern        = "\"[noah-es] parse_rejected\""
+
+  metric_transformation {
+    name      = "NoahEsParseRejected"
+    namespace = "Quiver/${var.env}"
+    value     = "1"
+  }
+}
+
+resource "aws_cloudwatch_log_metric_filter" "noah_es_parse_rejected_cdr_harvest" {
+  name           = "${var.name_prefix}-noah-es-parse-rejected-cdr-harvest"
+  log_group_name = aws_cloudwatch_log_group.cdr_harvest.name
+  pattern        = "\"[noah-es] parse_rejected\""
+
+  metric_transformation {
+    name      = "NoahEsParseRejected"
+    namespace = "Quiver/${var.env}"
+    value     = "1"
+  }
+}
+
+resource "aws_cloudwatch_metric_alarm" "noah_es_parse_rejected" {
+  alarm_name          = "${var.name_prefix}-noah-es-parse-rejected"
+  alarm_description   = "A NOAH XML or capture payload was rejected by a size or parse guard."
+  namespace           = "Quiver/${var.env}"
+  metric_name         = "NoahEsParseRejected"
+  statistic           = "Sum"
+  period              = 1800
+  evaluation_periods  = 1
+  datapoints_to_alarm = 1
+  threshold           = 1
+  comparison_operator = "GreaterThanOrEqualToThreshold"
+  treat_missing_data  = "notBreaching"
+
+  alarm_actions = [aws_sns_topic.oncall.arn]
+  ok_actions    = [aws_sns_topic.oncall.arn]
+}
+
 # ADR-0008 skips are not failures. These metrics stay off the failure alarm so a
 # cluster at cap (or Shape B already-running overlap) is visible without paging.
 # Require `[cdr-harvest]` + `status=skipped` so the tick summary (`  - org=… skip=`)

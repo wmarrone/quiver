@@ -1,4 +1,8 @@
-import type { NoahEsHarvestStopReason } from '@quiver/types'
+import {
+  emptyParseRejectedCounts,
+  type NoahEsHarvestStopReason,
+  type NoahParseRejectionReason,
+} from '@quiver/types'
 import { NoahEsClientCredentialsRejected, NoahEsUpstreamError } from './NoahEsApiClient'
 import { readNoahEsDataTypeCode, readNoahEsGuid } from './noahEsHarvestHttp'
 import { readNoahEsPatientGuid } from './noahEsPatientRead'
@@ -23,6 +27,7 @@ export type NoahEsHarvestCounts = {
   actionsForbidden: number
   actionsFailed: number
   fieldsOmitted: Record<string, number>
+  parseRejected: Record<NoahParseRejectionReason, number>
   demographicFieldsSkipped: number
   actionIdMissing: boolean
   sessionIdMissing: boolean
@@ -51,6 +56,7 @@ export function emptyNoahEsHarvestCounts(): NoahEsHarvestCounts {
     actionsForbidden: 0,
     actionsFailed: 0,
     fieldsOmitted: {},
+    parseRejected: emptyParseRejectedCounts(),
     demographicFieldsSkipped: 0,
     actionIdMissing: false,
     sessionIdMissing: false,
@@ -66,6 +72,8 @@ export type NoahEsPatientHandling =
     }
   | { kind: 'ambiguous' }
   | { kind: 'guid_reuse' }
+  /** The chart was over the whole-capture cap and no patient exists to attach it to. */
+  | { kind: 'refused' }
   | { kind: 'failed' }
 
 export type NoahEsResourcePage =
@@ -164,7 +172,11 @@ export async function runNoahEsBackfill(opts: {
         let actionListBlocked = false
         let actionListFailed = false
 
-        if (handling.kind === 'ambiguous' || handling.kind === 'guid_reuse') {
+        if (
+          handling.kind === 'ambiguous' ||
+          handling.kind === 'guid_reuse' ||
+          handling.kind === 'refused'
+        ) {
           noteMatch(counts, handling)
         } else if (handling.kind === 'actions') {
           noteMatch(counts, handling)
@@ -281,8 +293,13 @@ export async function runNoahEsBackfill(opts: {
 }
 
 function noteMatch(counts: NoahEsHarvestCounts, handling: NoahEsPatientHandling): void {
-  if (handling.kind === 'ambiguous' || handling.kind === 'guid_reuse') {
+  if (
+    handling.kind === 'ambiguous' ||
+    handling.kind === 'guid_reuse' ||
+    handling.kind === 'refused'
+  ) {
     if (handling.kind === 'ambiguous') counts.patientsAmbiguous++
+    if (handling.kind === 'refused') counts.patientsFailed++
     return
   }
   if (handling.kind !== 'actions') return

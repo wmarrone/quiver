@@ -8,12 +8,17 @@ import { CdrPatientDevice } from '../../entities/CdrPatientDevice'
 import { CdrPatientMeasure } from '../../entities/CdrPatientMeasure'
 import { CdrVisit } from '../../entities/CdrVisit'
 import type { Org } from '../../entities/Org'
-import { supersedePriorNoahEsCaptures, upsertCdrSourceCapture } from '../cdr/CdrCaptureUpsert'
+import { supersedePriorNoahEsCaptures } from '../cdr/CdrCaptureUpsert'
+import { placeNoahEsCapture } from './noahEsCurrentCapture'
 import { pickKbMeasureToMove } from '../cdr/noahEsKbMeasureMove'
 import { measureLookupEhrSystem, upsertMeasureRow } from '../cdr/noahClinicalUpsert'
 import { readNoahEsActionDataType, upsertNoahEsActionLocator } from './noahEsActionLocator'
 import { placeLocatorForTombstonedAction } from './noahEsLifecycleWriter'
-import { capNoahEsPayload, hashNoahEsCapture } from './noahEsCapturePayload'
+import {
+  noteCommittedRejections,
+  storedParseRejection,
+} from '../../cdr/adapters/noahEs/noahParseRejection'
+import { capNoahEsPayload, hashNoahEsCapture, hashRefusedCapture } from './noahEsCapturePayload'
 import type { NoahEsHarvestCounts } from './noahEsHarvestLoop'
 
 export type NoahEsActionWriteResult = 'measure' | 'capture_only' | 'failed'
@@ -42,21 +47,27 @@ export async function writeNoahEsAction(input: {
   const sessionId = input.sessionId?.trim().toLowerCase() || null
   const capped = capNoahEsPayload(input.body)
   noteOmitted(input.counts, capped.omittedPaths)
-  const hashed = hashNoahEsCapture(capped.value)
+  const refused = capped.refusedJson != null
+  const hashed = refused ? hashRefusedCapture(capped.refusedJson!) : hashNoahEsCapture(capped.value)
   const noahEs = NOAH_ES_EHR_CODE
   try {
-    return await input.dataSource.transaction(async (manager) => {
-      const capture = await upsertCdrSourceCapture(manager, {
+    const committed = await input.dataSource.transaction(async (manager) => {
+      const projected = refused
+        ? { kind: 'capture_only' as const, rejections: [] }
+        : projectNoahEsStoredAction(capped.value)
+      const rejections = [...capped.rejections, ...projected.rejections]
+      const capture = await placeNoahEsCapture(manager, {
+        refused,
         orgId: input.org.id,
         ehrSystem: noahEs,
         ehrRecordKind: 'patient_action',
         ehrRecordId: actionId,
         payloadHash: hashed.hex,
         hashVersion: hashed.hashVersion,
-        rawPayload: capped.value,
+        rawPayload: refused ? null : capped.value,
         omittedPaths: capped.omittedPaths,
+        parseRejections: rejections.map(storedParseRejection),
         runId: input.run.id,
-        restoreCurrentPayload: true,
       })
       const locked = (await manager.query(
         `SELECT id, ehr_system AS ehrSystem, noah_deleted_at AS noahDeletedAt,
@@ -97,7 +108,6 @@ export async function writeNoahEsAction(input: {
           dataType,
         })
       }
-      const projected = projectNoahEsStoredAction(capped.value)
       const targetPatient =
         targetId === patient.id
           ? patient
@@ -105,14 +115,22 @@ export async function writeNoahEsAction(input: {
       const noahOnlyDeleted =
         holder != null && isNoahOnlyPatient(holder) && holder.noahDeletedAt != null
       if (projected.kind !== 'measure' || tombstoned || noahOnlyDeleted) {
-        await supersedePriorNoahEsCaptures(manager, {
-          orgId: input.org.id,
-          ehrSystem: noahEs,
-          ehrRecordKind: 'patient_action',
-          ehrRecordId: actionId,
-          keepCaptureId: capture.captureId,
-        })
-        return 'capture_only'
+        if (!refused) {
+          await supersedePriorNoahEsCaptures(manager, {
+            orgId: input.org.id,
+            ehrSystem: noahEs,
+            ehrRecordKind: 'patient_action',
+            ehrRecordId: actionId,
+            keepCaptureId: capture.captureId,
+          })
+        }
+        return {
+          result: 'capture_only' as const,
+          captureId: capture.captureId,
+          slug: capture.slug,
+          wasNew: capture.wasNew,
+          rejections,
+        }
       }
       if (input.moveKbMeasure) {
         await moveKbMeasureIfNeeded(manager, {
@@ -141,15 +159,31 @@ export async function writeNoahEsAction(input: {
         prewrittenCapture: capture,
         ehrSessionId: sessionId,
       })
-      await supersedePriorNoahEsCaptures(manager, {
-        orgId: input.org.id,
-        ehrSystem: noahEs,
-        ehrRecordKind: 'patient_action',
-        ehrRecordId: actionId,
-        keepCaptureId: capture.captureId,
-      })
-      return 'measure'
+      if (!refused) {
+        await supersedePriorNoahEsCaptures(manager, {
+          orgId: input.org.id,
+          ehrSystem: noahEs,
+          ehrRecordKind: 'patient_action',
+          ehrRecordId: actionId,
+          keepCaptureId: capture.captureId,
+        })
+      }
+      return {
+        result: 'measure' as const,
+        captureId: capture.captureId,
+        slug: capture.slug,
+        wasNew: capture.wasNew,
+        rejections,
+      }
     })
+    noteCommittedRejections({
+      wasNew: committed.wasNew,
+      orgId: input.org.id,
+      captureSlug: committed.slug ?? committed.captureId,
+      rejections: committed.rejections,
+      counts: input.counts,
+    })
+    return committed.result
   } catch (err) {
     console.error('NOAH ES action write failed', err instanceof Error ? err.name : 'error')
     return 'failed'

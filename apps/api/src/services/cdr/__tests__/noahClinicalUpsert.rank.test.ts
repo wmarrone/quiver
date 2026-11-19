@@ -140,6 +140,7 @@ function mockManager(stored: { current: CdrPatientMeasure | null }): EntityManag
   }
   return {
     getRepository: () => repo,
+    query: async () => [],
   } as unknown as EntityManager
 }
 
@@ -185,7 +186,7 @@ function storeManager(store: { rows: CdrPatientMeasure[] }): EntityManager {
     create: (row: Partial<CdrPatientMeasure>) =>
       ({ id: String(store.rows.length + 10), ...row }) as CdrPatientMeasure,
   }
-  return { getRepository: () => repo } as unknown as EntityManager
+  return { getRepository: () => repo, query: async () => [] } as unknown as EntityManager
 }
 
 function dataSourceFor(manager: EntityManager): DataSource {

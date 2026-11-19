@@ -9,7 +9,7 @@ import {
   PrimaryGeneratedColumn,
   UpdateDateColumn,
 } from 'typeorm'
-import { generateSlug } from '@quiver/types'
+import { generateSlug, type NoahParseRejection } from '@quiver/types'
 import { Org } from './Org'
 import { CdrIngestionRun } from './CdrIngestionRun'
 
@@ -60,12 +60,22 @@ export class CdrSourceCapture {
   @Column({ type: 'smallint', unsigned: true, default: 1, name: 'hash_version' })
   hashVersion!: number
 
+  /**
+   * Null when a newer NOAH ES row superseded this one, or when this row was
+   * refused because the raw JSON was over the whole-capture cap. A current row
+   * (`superseded_at` null) with a null payload was refused and left any older
+   * payload in place.
+   */
   @Column({ type: 'json', nullable: true, name: 'raw_payload' })
   rawPayload!: Record<string, unknown> | null
 
-  /** Key names dropped by the 256 KB string cap. Null means nothing was dropped. */
+  /** Key names dropped by the per-string capture cap. Null means nothing was dropped. */
   @Column({ type: 'json', nullable: true, name: 'omitted_paths_json' })
   omittedPathsJson!: string[] | null
+
+  /** Parse and capture-cap rejections. Reason and byte size only. Null means none. */
+  @Column({ type: 'json', nullable: true, name: 'parse_rejections_json' })
+  parseRejectionsJson!: NoahParseRejection[] | null
 
   /** Set when a newer NOAH ES capture replaced this row's raw payload. */
   @Column({ type: 'datetime', precision: 3, nullable: true, name: 'superseded_at' })

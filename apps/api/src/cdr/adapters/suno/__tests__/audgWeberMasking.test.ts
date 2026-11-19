@@ -10,7 +10,7 @@ import {
   shouldEnrichFromPrivateBlob,
 } from '../sunoNoahPrivateAudiogramProjections'
 import { projectAudgFromHimsa } from '../sunoNoahHimsaProjections'
-import { parseNoahXmlToJson } from '../sunoNoahXmlDecode'
+import { isParsedNoahXml, parseNoahXmlToJson } from '../sunoNoahXmlDecode'
 
 const MINIMAL_REMS = {
   noahStandardVersion: '500',
@@ -365,7 +365,9 @@ describe('Weber and AdditionalMasking', () => {
   <SupplementaryData>SYNTHETIC-SUPPLEMENTARY</SupplementaryData>
 </HIMSAAudiometricStandard>`
     const parsed = parseNoahXmlToJson(xml)
-    const standard = parsed!.HIMSAAudiometricStandard as Record<string, unknown>
+    expect(isParsedNoahXml(parsed)).toBe(true)
+    if (!isParsedNoahXml(parsed)) throw new Error('expected parsed XML')
+    const standard = parsed.document.HIMSAAudiometricStandard as Record<string, unknown>
     const weber = standard.Weber as Record<string, unknown>
     expect(standard.AdditionalMasking).toEqual([
       {
@@ -375,7 +377,7 @@ describe('Weber and AdditionalMasking', () => {
       { StimulusFrequency: 2000, MaskingDBLevel: 60 },
     ])
     expect(weber.WeberPoint).toEqual([{ StimulusFrequency: 500, WeberValue: 'Left' }])
-    const projected = projectAudgFromHimsa(parsed!, 'unknown')
+    const projected = projectAudgFromHimsa(parsed.document, 'unknown')
     expect(projected?.weber?.earSide).toBe('binaural')
     expect(projected?.weber?.points).toEqual([{ frequencyHz: 500, lateralization: 'left' }])
     expect(projected?.additionalMasking).toEqual([
@@ -402,11 +404,13 @@ describe('Weber and AdditionalMasking', () => {
   </Weber>
 </HIMSAAudiometricStandard>`
     const parsed = parseNoahXmlToJson(xml)
-    const standard = parsed!.HIMSAAudiometricStandard as Record<string, unknown>
+    expect(isParsedNoahXml(parsed)).toBe(true)
+    if (!isParsedNoahXml(parsed)) throw new Error('expected parsed XML')
+    const standard = parsed.document.HIMSAAudiometricStandard as Record<string, unknown>
     const weber = standard.Weber as Record<string, unknown>
     expect(weber.WeberPoints).toEqual([{ StimulusFrequency: 250, WeberValue: 'Right' }])
     expect(weber).not.toHaveProperty('WeberPoint')
-    const projected = projectAudgFromHimsa(parsed!, 'unknown')
+    const projected = projectAudgFromHimsa(parsed.document, 'unknown')
     expect(projected?.ears).toEqual([])
     expect(projected?.weber).toEqual({
       earSide: 'binaural',

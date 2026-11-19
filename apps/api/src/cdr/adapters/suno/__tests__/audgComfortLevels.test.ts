@@ -3,7 +3,7 @@ import path from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
 import { mapComfortLevels, retainHimsaComfortLevels } from '../audgComfortLevels'
 import { projectAudgFromHimsa } from '../audgHimsaProject'
-import { parseNoahXmlToJson } from '../sunoNoahXmlDecode'
+import { isParsedNoahXml, parseNoahXmlToJson } from '../sunoNoahXmlDecode'
 import {
   deriveMeasureEarSideFromAudg,
   pickBetterAudg,
@@ -68,11 +68,15 @@ const COMFORT_XML = `<?xml version="1.0"?>
   </SpeechUncomfortableLevel>
 </HIMSAAudiometricStandard>`
 
+function parsedDocument(xml: string): Record<string, unknown> {
+  const parsed = parseNoahXmlToJson(xml)
+  if (!isParsedNoahXml(parsed)) throw new Error('expected parsed XML')
+  return parsed.document
+}
+
 describe('audg comfort levels', () => {
   it('QVR-67-AC1: tone MCL, speech MCL, and speech UCL keep conditions and status', () => {
-    const parsed = parseNoahXmlToJson(COMFORT_XML)
-    expect(parsed).not.toBeNull()
-    const projected = projectAudgFromHimsa(parsed!, 'unknown')
+    const projected = projectAudgFromHimsa(parsedDocument(COMFORT_XML), 'unknown')
     expect(projected?.ears).toEqual([])
     const tone = projected?.mostComfortableLevel?.[0]
     expect(tone?.earSide).toBe('right')
@@ -306,7 +310,7 @@ describe('audg comfort levels', () => {
     for (const row of standIns) {
       const file = row.audiogramFromBin && row.binFile != null ? row.binFile : row.xmlFile
       const xml = readFileSync(path.join(recordsDir, file), 'utf8')
-      const projected = projectAudgFromHimsa(parseNoahXmlToJson(xml)!, 'unknown')
+      const projected = projectAudgFromHimsa(parsedDocument(xml), 'unknown')
       expect(projected?.mostComfortableLevel, row.id).toBeUndefined()
       expect(projected?.speechMostComfortableLevel, row.id).toBeUndefined()
       expect(projected?.speechUncomfortableLevel, row.id).toBeUndefined()
@@ -329,10 +333,10 @@ describe('audg comfort levels', () => {
       return true
     })
     try {
-      const parsed = parseNoahXmlToJson(COMFORT_XML.replace('40', '40').replace('>90<', '>500<'))
-      const std = (parsed!.HIMSAAudiometricStandard ?? {}) as Record<string, unknown>
+      const document = parsedDocument(COMFORT_XML.replace('40', '40').replace('>90<', '>500<'))
+      const std = (document.HIMSAAudiometricStandard ?? {}) as Record<string, unknown>
       mapComfortLevels(std, 'unknown')
-      projectAudgFromHimsa(parsed!, 'unknown')
+      projectAudgFromHimsa(document, 'unknown')
     } finally {
       for (const spy of spies) spy.mockRestore()
       stdout.mockRestore()

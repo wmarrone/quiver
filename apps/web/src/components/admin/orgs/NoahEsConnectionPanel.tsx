@@ -497,6 +497,11 @@ function HarvestStatus({
             {harvest.actionsCaptureOnly}. Skipped {harvest.actionsSkippedDenied}.
           </p>
         ) : null}
+        {harvest != null && parseRejectedLine(harvest.parseRejected ?? {}) != null ? (
+          <p className="text-sm" role="status">
+            {parseRejectedLine(harvest.parseRejected ?? {})}
+          </p>
+        ) : null}
       </div>
       {harvest?.stopReason != null ? (
         <p className="text-sm" role="status">
@@ -511,6 +516,16 @@ function HarvestStatus({
       {harvestError != null ? <p className="text-destructive text-sm">{harvestError}</p> : null}
     </div>
   )
+}
+
+function parseRejectedLine(
+  counts: Partial<NoahEsHarvestRunSummary['parseRejected']>,
+): string | null {
+  const parts = Object.entries(counts).flatMap(([reason, count]) =>
+    count > 0 ? [`${reason} ${count}`] : [],
+  )
+  if (parts.length === 0) return null
+  return `Parse rejected: ${parts.join('. ')}.`
 }
 
 function stopReasonLabel(reason: NonNullable<NoahEsHarvestRunSummary['stopReason']>): string {

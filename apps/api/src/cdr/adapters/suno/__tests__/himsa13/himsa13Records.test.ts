@@ -15,9 +15,9 @@ import {
   type BullseyeFrequency,
 } from '../../../../../services/bullseye/bullseyeConfig'
 import { extractBullseyeMeasurements } from '../../../../../services/bullseye/bullseyeMeasureExtract'
-import { NOAH_ES_CAPTURE_STRING_CAP_BYTES } from '../../../noahEs/noahEsLimits'
+import { NOAH_ES_PARSE_CAP_BYTES } from '../../../noahEs/noahEsLimits'
 import { projectAudgFromHimsa } from '../../sunoNoahHimsaProjections'
-import { parseNoahXmlToJson } from '../../sunoNoahXmlDecode'
+import { isParsedNoahXml, parseNoahXmlToJson } from '../../sunoNoahXmlDecode'
 import {
   HIMSA_13_LICENSED_SHA256,
   HIMSA_13_LICENSED_VALUE_CHECKS,
@@ -180,8 +180,9 @@ function projectLicensedAudiograms(id: Himsa13RecordId): AudgDataV1[] {
   const projected: AudgDataV1[] = []
   for (const block of blocks) {
     const parsed = parseNoahXmlToJson(block)
-    expect(parsed, `${id} parseNoahXmlToJson returned null`).not.toBeNull()
-    const audg = projectAudgFromHimsa(parsed!, 'unknown')
+    expect(isParsedNoahXml(parsed), `${id} parseNoahXmlToJson rejected the block`).toBe(true)
+    if (!isParsedNoahXml(parsed)) throw new Error(id)
+    const audg = projectAudgFromHimsa(parsed.document, 'unknown')
     if (audg != null) {
       expect(JSON.stringify(audg)).not.toContain('SupplementaryData')
       projected.push(audg)
@@ -691,6 +692,23 @@ const ACTIVE_LICENSED_VALUE_RUNNERS: Partial<Record<Himsa13RecordId, () => AudgD
     return [audg]
   },
 
+  // Otosuite 4.92.3.386.docx — the HIMSAAudiometricStandard block is over the old 256 KiB cap.
+  // The licensed block must parse (no parse_rejected) under the 4 MiB parse cap and project
+  // to a tone-threshold audiogram with both ears.
+  HIMSA53: () => {
+    const row = manifestRow('HIMSA53')
+    const block = extractHimsaAudiometricXmlBlocks(readRecordFile(row, row.xmlFile))[0]!
+    const blockBytes = Buffer.byteLength(block, 'utf8')
+    expect(blockBytes).toBeGreaterThan(256 * 1024)
+    expect(blockBytes).toBeLessThanOrEqual(NOAH_ES_PARSE_CAP_BYTES)
+    expect(parseNoahXmlToJson(block).status).toBe('parsed')
+
+    const audg = projectSingleLicensedAudiogram('HIMSA53')
+    expect(audg.ears.some((ear) => ear.earSide === 'left')).toBe(true)
+    expect(audg.ears.some((ear) => ear.earSide === 'right')).toBe(true)
+    return [audg]
+  },
+
   // QVR-70 D4 #9: Primus_4.0.0.0.docx — AC Right & Left @ 10 dB; 6k Masked NotMeasurable 50 dB, 8k Masked NoResponse 50 dB; BC Right & Left @ 50 dB (125 NR, 250 NotMeasurable).
   HIMSA54: () => {
     const audg = projectSingleLicensedAudiogram('HIMSA54')
@@ -900,8 +918,9 @@ describe('HIMSA 1.3 manifest, synthetic stand-ins, and licensed pack records', (
       expect(row.unfixedDefects).toEqual(expected!.unfixed)
 
       const parsed = parseNoahXmlToJson(audiogramXml)
-      expect(parsed, row.id).not.toBeNull()
-      const projected = projectAudgFromHimsa(parsed!, 'unknown')
+      expect(isParsedNoahXml(parsed), row.id).toBe(true)
+      if (!isParsedNoahXml(parsed)) throw new Error(row.id)
+      const projected = projectAudgFromHimsa(parsed.document, 'unknown')
       expect(projected, row.id).not.toBeNull()
       const ear = projected!.ears[0]!
       expect(ear.stimulusOutput).toBe(expected!.stimulusOutput)
@@ -956,7 +975,9 @@ describe('HIMSA 1.3 manifest, synthetic stand-ins, and licensed pack records', (
     const row = inTallyFormat100[0]!
     const xml = readRecordFile(row, row.xmlFile)
     expect(xml.includes('StimulusdBWeighting')).toBe(false)
-    const projected = projectAudgFromHimsa(parseNoahXmlToJson(xml)!, 'unknown')
+    const parsed = parseNoahXmlToJson(xml)
+    if (!isParsedNoahXml(parsed)) throw new Error('expected parsed XML')
+    const projected = projectAudgFromHimsa(parsed.document, 'unknown')
     expect(projected).not.toBeNull()
     const points = projected!.ears.flatMap((ear) => ear.tonePoints)
     expect(points.length).toBeGreaterThan(0)
@@ -1030,11 +1051,11 @@ describe('HIMSA 1.3 manifest, synthetic stand-ins, and licensed pack records', (
     }
 
     // Parking any other id (for example HIMSA46) fails this pin. QVR-72 Weber and
-    // additional-masking checks (HIMSA42, HIMSA43, HIMSA50) and the HIMSA53 decode-cap
-    // check stay parked; nothing else may join that set.
+    // additional-masking checks (HIMSA42, HIMSA43, HIMSA50) stay parked; nothing else may
+    // join that set.
     expect(
       HIMSA_13_LICENSED_VALUE_CHECKS.filter((row) => row.status === 'parked').map((row) => row.id),
-    ).toEqual(['HIMSA42', 'HIMSA43', 'HIMSA50', 'HIMSA53'])
+    ).toEqual(['HIMSA42', 'HIMSA43', 'HIMSA50'])
   })
 
   it('tracks the three QVR-72 Weber and AdditionalMasking licensed records and parks the format 502 schema defect', () => {
@@ -1111,7 +1132,7 @@ describe('HIMSA 1.3 manifest, synthetic stand-ins, and licensed pack records', (
     }
   })
 
-  it('checks all 58 + 3 record payloads and parks HIMSA53 on the 256 KB XML capture cap', () => {
+  it('checks all 58 + 3 record payloads and parses HIMSA53 under the 4 MiB parse cap', () => {
     const payloads: Array<{ id: Himsa13RecordId; kind: 'xml' | 'bin'; payload: string }> = []
     for (const row of HIMSA_13_RECORDS) {
       payloads.push({ id: row.id, kind: 'xml', payload: readRecordFile(row, row.xmlFile) })
@@ -1136,26 +1157,27 @@ describe('HIMSA 1.3 manifest, synthetic stand-ins, and licensed pack records', (
           : [entry.payload]
       expect(blocks.length, `${entry.id} audiogram blocks`).toBeGreaterThan(0)
 
-      if (entry.id === 'HIMSA53') {
-        const checkRow = HIMSA_13_LICENSED_VALUE_CHECKS.find((c) => c.id === 'HIMSA53')
-        expect(checkRow?.status).toBe('parked')
-        expect(Buffer.byteLength(blocks[0]!, 'utf8')).toBeGreaterThan(
-          NOAH_ES_CAPTURE_STRING_CAP_BYTES,
-        )
-        expect(parseNoahXmlToJson(blocks[0]!)).toBeNull()
-        continue
-      }
-
       for (const xml of blocks) {
         expect(Buffer.byteLength(xml, 'utf8'), entry.id).toBeLessThanOrEqual(
-          NOAH_ES_CAPTURE_STRING_CAP_BYTES,
+          NOAH_ES_PARSE_CAP_BYTES,
         )
-        expect(parseNoahXmlToJson(xml), entry.id).not.toBeNull()
+        expect(isParsedNoahXml(parseNoahXmlToJson(xml)), entry.id).toBe(true)
       }
     }
 
-    const oversized = `<HIMSAAudiometricStandard>${'a'.repeat(NOAH_ES_CAPTURE_STRING_CAP_BYTES)}</HIMSAAudiometricStandard>`
-    expect(parseNoahXmlToJson(oversized)).toBeNull()
+    // HIMSA53 carries a 352,015-byte HIMSAAudiometricStandard. It was rejected under the old
+    // 256 KB cap and must now parse, with no parse_rejected.
+    const himsa53 = manifestRow('HIMSA53')
+    const himsa53Block = extractHimsaAudiometricXmlBlocks(
+      readRecordFile(himsa53, himsa53.xmlFile),
+    )[0]!
+    expect(Buffer.byteLength(himsa53Block, 'utf8')).toBeGreaterThan(262_144)
+    expect(parseNoahXmlToJson(himsa53Block).status).toBe('parsed')
+
+    const oversized = `<HIMSAAudiometricStandard>${'a'.repeat(NOAH_ES_PARSE_CAP_BYTES)}</HIMSAAudiometricStandard>`
+    const rejected = parseNoahXmlToJson(oversized)
+    expect(rejected.status).toBe('parse_rejected')
+    if (rejected.status === 'parse_rejected') expect(rejected.reason).toBe('over_parse_cap')
   })
 
   it('QVR-67-AC4: licensed comfort names are absent until QVR-88', () => {
@@ -1190,7 +1212,9 @@ describe('HIMSA 1.3 manifest, synthetic stand-ins, and licensed pack records', (
         manifest!,
         manifest!.audiogramFromBin ? manifest!.binFile! : manifest!.xmlFile,
       )
-      const projected = projectAudgFromHimsa(parseNoahXmlToJson(xml)!, 'unknown')
+      const parsed = parseNoahXmlToJson(xml)
+      if (!isParsedNoahXml(parsed)) throw new Error(name)
+      const projected = projectAudgFromHimsa(parsed.document, 'unknown')
       const kept =
         (projected?.mostComfortableLevel?.length ?? 0) +
         (projected?.speechMostComfortableLevel?.length ?? 0) +

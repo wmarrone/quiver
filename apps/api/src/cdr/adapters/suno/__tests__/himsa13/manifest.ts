@@ -986,11 +986,10 @@ export const HIMSA_13_LICENSED_VALUE_CHECKS: readonly Himsa13LicensedValueCheck[
   },
   {
     id: 'HIMSA53',
-    check: 'HIMSA53 Otosuite 4.92.3.386 oversized PrivateAudiogramData HIMSAAudiometricStandard',
-    status: 'parked',
+    check:
+      'HIMSA53 Otosuite 4.92.3.386 oversized PrivateAudiogramData HIMSAAudiometricStandard parses under the 4 MiB parse cap',
+    status: 'active',
     source: 'Otosuite 4.92.3.386.docx',
-    defect:
-      'HIMSA53 (Otosuite 4.92.3.386): parser rejected — HIMSAAudiometricStandard is 352,015 bytes (carries a 286,805-byte PrivateAudiogramData child), exceeding NOAH_ES_CAPTURE_STRING_CAP_BYTES (262,144 bytes) so parseNoahXmlToJson returns null',
   },
   {
     id: 'HIMSA54',

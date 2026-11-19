@@ -126,6 +126,14 @@ function ActionRow({ action }: { action: NoahClinicalReviewAction }) {
       {action.omittedField === true ? (
         <p className="text-muted-foreground mt-2 text-sm">A stored field was too large to keep.</p>
       ) : null}
+      {action.parseRejections?.map((rejection, index) => (
+        <p
+          key={`${rejection.reason}-${rejection.byteSize}-${index}`}
+          className="text-muted-foreground mt-2 text-sm"
+        >
+          Parse rejected: {rejection.reason} ({rejection.byteSize} bytes).
+        </p>
+      ))}
       {action.presentation === 'stub' ? (
         <p className="text-muted-foreground mt-2 text-sm">
           {action.stubReason === 'private' ? 'Private data, not displayed.' : 'Not displayed.'}

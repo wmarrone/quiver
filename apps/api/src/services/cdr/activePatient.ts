@@ -32,15 +32,18 @@ export function noahRetiredPatientColumnSql(alias: string): string {
  * and no deleted or merged tombstone exists for that guid.
  */
 export function noahLinkActiveSql(alias = 'patient'): string {
-  return `${alias}.noahPatientGuid IS NOT NULL
-    AND ${alias}.noahDeletedAt IS NULL
-    AND ${alias}.noahMergedIntoPatientId IS NULL
-    AND NOT EXISTS (
-      SELECT 1 FROM noah_es_guid_tombstone tomb
-      WHERE tomb.org_id = ${alias}.orgId
-        AND tomb.noah_guid = ${alias}.noahPatientGuid
-        AND tomb.kind IN ('deleted', 'merged')
-    )`
+  // One line, single spaces. TypeORM only rewrites `alias.property` when a space,
+  // `=`, `,` or a bracket follows it, so a line break after a property name would
+  // leave it unmapped and MySQL would reject the query.
+  return [
+    `${alias}.noahPatientGuid IS NOT NULL`,
+    `AND ${alias}.noahDeletedAt IS NULL`,
+    `AND ${alias}.noahMergedIntoPatientId IS NULL`,
+    `AND NOT EXISTS (SELECT 1 FROM noah_es_guid_tombstone tomb`,
+    `WHERE tomb.org_id = ${alias}.orgId`,
+    `AND tomb.noah_guid = ${alias}.noahPatientGuid`,
+    `AND tomb.kind IN ('deleted', 'merged'))`,
+  ].join(' ')
 }
 
 /** Same rule as `noahLinkActiveSql` for a loaded row. `tombstone` is a deleted or merged guid. */

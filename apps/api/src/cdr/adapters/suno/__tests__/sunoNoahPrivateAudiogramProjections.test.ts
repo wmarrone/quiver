@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { parseNoahXmlToJson } from '../sunoNoahXmlDecode'
+import { isParsedNoahXml, parseNoahXmlToJson } from '../sunoNoahXmlDecode'
 import {
   enrichAudgFromPrivateBlob,
   pickBetterAudg,
@@ -7,6 +7,12 @@ import {
   scoreAudgProjection,
 } from '../sunoNoahPrivateAudiogramProjections'
 import { projectAudgFromHimsa } from '../sunoNoahHimsaProjections'
+
+function requireDoc(xml: string): Record<string, unknown> {
+  const parsed = parseNoahXmlToJson(xml)
+  if (!isParsedNoahXml(parsed)) throw new Error('expected parsed XML')
+  return parsed.document
+}
 
 const MINIMAL_PRIVATE_XML = `<?xml version="1.0"?>
 <PrivateDataAudiogram_Rev5>
@@ -114,8 +120,9 @@ const USELESS_HIMSA = {
 describe('sunoNoahPrivateAudiogramProjections', () => {
   it('projects ear side and conduction from private XML', () => {
     const parsed = parseNoahXmlToJson(MINIMAL_PRIVATE_XML)
-    expect(parsed).not.toBeNull()
-    const audg = projectAudgFromPrivateData(parsed!)
+    expect(isParsedNoahXml(parsed)).toBe(true)
+    if (!isParsedNoahXml(parsed)) throw new Error('expected parsed XML')
+    const audg = projectAudgFromPrivateData(parsed.document)
     expect(audg?.projectionSource).toBe('private_blob')
     expect(audg?.ears).toHaveLength(4)
     expect(audg?.ears[0]).toMatchObject({ earSide: 'right', stimulusOutput: 'AC' })
@@ -129,10 +136,10 @@ describe('sunoNoahPrivateAudiogramProjections', () => {
     const himsa = projectAudgFromHimsa(USELESS_HIMSA, 'unknown')
     expect(himsa?.ears.every((e) => e.earSide === 'unknown')).toBe(true)
     expect(scoreAudgProjection(himsa)).toBeLessThan(
-      scoreAudgProjection(projectAudgFromPrivateData(parseNoahXmlToJson(MINIMAL_PRIVATE_XML)!)),
+      scoreAudgProjection(projectAudgFromPrivateData(requireDoc(MINIMAL_PRIVATE_XML))),
     )
 
-    const parsed = parseNoahXmlToJson(MINIMAL_PRIVATE_XML)!
+    const parsed = requireDoc(MINIMAL_PRIVATE_XML)
     const { audg, usedPrivate } = pickBetterAudg(himsa, projectAudgFromPrivateData(parsed))
     expect(usedPrivate).toBe(true)
     expect(audg?.ears[0]?.earSide).toBe('right')
