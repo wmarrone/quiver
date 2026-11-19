@@ -134,6 +134,7 @@ export const audgSpeechPointV1Schema = z.object({
   stimulusLevelDb: z.number().optional(),
   scorePercent: z.number().optional(),
   status: z.string().optional(),
+  maskingLevelDb: z.number().optional(),
 })
 
 export const audgSpeechSectionV1Schema = z.object({
@@ -159,6 +160,9 @@ export const audgDataV1Schema = z.object({
   speechDiscrimination: z.array(audgSpeechSectionV1Schema).optional(),
   speechReception: z.array(audgSpeechSectionV1Schema).optional(),
   uncomfortableLevel: z.array(audgEarV1Schema).optional(),
+  mostComfortableLevel: z.array(audgEarV1Schema).optional(),
+  speechMostComfortableLevel: z.array(audgSpeechSectionV1Schema).optional(),
+  speechUncomfortableLevel: z.array(audgSpeechSectionV1Schema).optional(),
   ptaAverages: z
     .object({
       left: z.array(z.number()).optional(),

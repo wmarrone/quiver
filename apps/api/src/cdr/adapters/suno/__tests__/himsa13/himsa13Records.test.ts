@@ -1157,4 +1157,67 @@ describe('HIMSA 1.3 manifest, synthetic stand-ins, and licensed pack records', (
     const oversized = `<HIMSAAudiometricStandard>${'a'.repeat(NOAH_ES_CAPTURE_STRING_CAP_BYTES)}</HIMSAAudiometricStandard>`
     expect(parseNoahXmlToJson(oversized)).toBeNull()
   })
+
+  it('QVR-67-AC4: licensed comfort names are absent until QVR-88', () => {
+    const names: readonly string[] = HIMSA_13_RECORD_IDS.map((row) => row.name)
+    const wanted = [
+      'ACAM5',
+      'Affinity',
+      'Avant',
+      'Callisto',
+      'Format 100',
+      'GSI',
+      'Maestro',
+      'MedRx',
+      'Noah4',
+      'Oscilla',
+      'OtoAccess',
+      'Otosuite',
+      'Primus',
+      'Symphony',
+      'Synergy',
+      'Unity/Measure',
+    ]
+    const present = wanted.flatMap((name) => (names.includes(name) ? [name] : []))
+    // Exact-name matching can miss a spelling variant (QVR-88). Do not invent
+    // a comfort level for a stand-in. When a name lands on the id list, this
+    // assertion fails until the loop below reads that record.
+    expect(present).toEqual([])
+    for (const name of present) {
+      const manifest = HIMSA_13_RECORDS.find((row) => row.name === name)
+      expect(manifest, name).toBeDefined()
+      const xml = readRecordFile(
+        manifest!,
+        manifest!.audiogramFromBin ? manifest!.binFile! : manifest!.xmlFile,
+      )
+      const projected = projectAudgFromHimsa(parseNoahXmlToJson(xml)!, 'unknown')
+      const kept =
+        (projected?.mostComfortableLevel?.length ?? 0) +
+        (projected?.speechMostComfortableLevel?.length ?? 0) +
+        (projected?.speechUncomfortableLevel?.length ?? 0)
+      expect(kept, name).toBeGreaterThan(0)
+    }
+  })
+
+  it('QVR-67-AC9: comfort fields do not change Bullseye or ASI maps', () => {
+    const projected = projectSingleLicensedAudiogram('HIMSA04')
+    const withComfort = {
+      ...projected!,
+      mostComfortableLevel: [
+        {
+          earSide: 'left' as const,
+          stimulusOutput: 'AC' as const,
+          tonePoints: [
+            { frequencyHz: 1000, levelDb: 40, status: 'Normal' as const, masked: false },
+          ],
+        },
+      ],
+      speechMostComfortableLevel: [{ earSide: 'left' as const, points: [{ stimulusLevelDb: 80 }] }],
+      speechUncomfortableLevel: [{ earSide: 'left' as const, points: [{ stimulusLevelDb: 90 }] }],
+    }
+    expect(extractBullseyeMeasurements(withComfort, [MINIMAL_REMS_LEFT])).toEqual(
+      extractBullseyeMeasurements(projected, [MINIMAL_REMS_LEFT]),
+    )
+    expect(extractAsiMeasurements(withComfort, [])).toEqual(extractAsiMeasurements(projected!, []))
+  })
 })

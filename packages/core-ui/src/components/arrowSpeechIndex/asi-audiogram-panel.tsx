@@ -9,6 +9,7 @@ import type {
 import * as React from 'react'
 
 import {
+  ALL_ON_AUDIOGRAM_DISPLAY_KEY,
   AUDIOGRAM_EAR_COLORS,
   AUDIOGRAM_REFERENCE_EAR_COLORS,
   AudiogramChart,
@@ -20,6 +21,7 @@ import {
   withheldSplRows,
   type AudgDataV1,
   type AudiogramChartSeries,
+  type AudiogramDisplayKey,
   type WithheldSplRow,
 } from '../audiogram/index.js'
 import { Info } from 'lucide-react'
@@ -47,6 +49,7 @@ export type AsiAudiogramPanelProps = {
   audgData: unknown
   computeResult: ArrowSpeechIndexComputeResponse
   className?: string
+  displayKeyPreset?: AudiogramDisplayKey
 }
 
 /**
@@ -112,12 +115,18 @@ export function buildAsiConditionChartSeries(params: {
   conditionKey: ArrowSpeechIndexConditionKey
   audg: AudgDataV1 | null
   conditionResult?: ArrowSpeechIndexConditionResult
+  /**
+   * Whether the unaided chart may fall back to the server thresholds when `audg` has no unaided
+   * series. The panel turns this off when the display key hid the audiogram's own series, so a
+   * hidden series does not reappear from the server values.
+   */
+  allowServerFallback?: boolean
 }): AudiogramChartSeries[] {
-  const { conditionKey, audg, conditionResult } = params
+  const { conditionKey, audg, conditionResult, allowServerFallback = true } = params
   const unaidedSeries = audg != null ? toChartSeries(audg, { condition: 'unaided' }) : []
 
   if (conditionKey === 'unaided') {
-    if (unaidedSeries.length > 0) return unaidedSeries
+    if (unaidedSeries.length > 0 || !allowServerFallback) return unaidedSeries
     const serverThresholds = conditionResult?.conditionThresholdsHl
     if (serverThresholds == null) return []
     return (['left', 'right'] as const)
@@ -170,19 +179,35 @@ function toSimulatedSeries(s: AudiogramChartSeries): AudiogramChartSeries {
 function ConditionAudiogramChart({
   conditionKey,
   condition,
-  series,
+  audg,
+  displayKeyPreset,
   caption,
   withheldSpl,
 }: {
   conditionKey: ArrowSpeechIndexConditionKey
   condition: ArrowSpeechIndexConditionResult
-  series: AudiogramChartSeries[]
+  audg: NonNullable<ReturnType<typeof parseAudgData>>
+  displayKeyPreset: AudiogramDisplayKey
   caption?: string
   withheldSpl: WithheldSplRow[]
 }) {
   const { dots, thresholdCurve } = React.useMemo(
     () => buildCountTheDots({ plotCoordinates: condition.plotCoordinates }),
     [condition.plotCoordinates],
+  )
+  const hasClinicalUnaided = React.useMemo(
+    () => toChartSeries(audg, { condition: 'unaided' }).length > 0,
+    [audg],
+  )
+  const buildThresholdSeries = React.useCallback(
+    (displayed: AudgDataV1) =>
+      buildAsiConditionChartSeries({
+        conditionKey,
+        audg: displayed,
+        conditionResult: condition,
+        allowServerFallback: !hasClinicalUnaided,
+      }),
+    [conditionKey, condition, hasClinicalUnaided],
   )
   const dotFraction = audibleDotFraction(dots)
   const headlinePercent = condition.binaural.percent
@@ -211,7 +236,9 @@ function ConditionAudiogramChart({
       <CardContent>
         {condition.available ? (
           <AudiogramChart
-            series={series}
+            audg={audg}
+            buildThresholdSeries={buildThresholdSeries}
+            displayKeyPreset={displayKeyPreset}
             interactionEnabled={false}
             speechDots={dots}
             speechThresholdCurve={thresholdCurve}
@@ -226,35 +253,18 @@ function ConditionAudiogramChart({
   )
 }
 
-export function AsiAudiogramPanel({ audgData, computeResult, className }: AsiAudiogramPanelProps) {
+export function AsiAudiogramPanel({
+  audgData,
+  computeResult,
+  className,
+  displayKeyPreset = ALL_ON_AUDIOGRAM_DISPLAY_KEY,
+}: AsiAudiogramPanelProps) {
   const audg = React.useMemo(() => (audgData != null ? parseAudgData(audgData) : null), [audgData])
-  const allSeries = React.useMemo(() => (audg != null ? toChartSeries(audg) : []), [audg])
   const caption = audg != null ? withheldLevelNote(audg) : null
   const withheldSpl = React.useMemo(() => (audg != null ? withheldSplRows(audg) : []), [audg])
   const plottable = audgData != null && hasPlottableAudiogram(audgData)
 
-  const seriesByCondition = React.useMemo(() => {
-    const conditions = computeResult?.conditions
-    return {
-      unaided: buildAsiConditionChartSeries({
-        conditionKey: 'unaided',
-        audg,
-        conditionResult: conditions?.unaided,
-      }),
-      aidedToTarget: buildAsiConditionChartSeries({
-        conditionKey: 'aidedToTarget',
-        audg,
-        conditionResult: conditions?.aidedToTarget,
-      }),
-      actualAided: buildAsiConditionChartSeries({
-        conditionKey: 'actualAided',
-        audg,
-        conditionResult: conditions?.actualAided,
-      }),
-    }
-  }, [audg, computeResult?.conditions])
-
-  if ((!plottable || allSeries.length === 0) && caption == null) {
+  if (!plottable && caption == null) {
     return (
       <Card className={className}>
         <CardHeader>
@@ -326,14 +336,15 @@ export function AsiAudiogramPanel({ audgData, computeResult, className }: AsiAud
           </span>
         </div>
       </div>
-      {allSeries.length > 0 && computeResult?.conditions != null ? (
+      {plottable && audg != null && computeResult?.conditions != null ? (
         <div className="grid gap-4 xl:grid-cols-3">
           {CONDITION_ORDER.map((conditionKey) => (
             <ConditionAudiogramChart
               key={conditionKey}
               conditionKey={conditionKey}
               condition={computeResult.conditions[conditionKey]}
-              series={seriesByCondition[conditionKey]}
+              audg={audg}
+              displayKeyPreset={displayKeyPreset}
               caption={caption ?? undefined}
               withheldSpl={withheldSpl}
             />
