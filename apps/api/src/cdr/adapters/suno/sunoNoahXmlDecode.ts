@@ -306,20 +306,6 @@ export function decodeSunoNoahAction(
   return { normalized: null, sourceUsed: 'metadata_only', rejections }
 }
 
-/** Decode `detail_data.privateBlob` only (ignores decoded_detail_data). */
-export function decodePrivateBlobFromAction(action: unknown): Record<string, unknown> | null {
-  if (!isRecord(action)) return null
-  const detailData = isRecord(action.detail_data) ? action.detail_data : null
-  const privateBlob =
-    typeof detailData?.privateBlob === 'string'
-      ? detailData.privateBlob
-      : typeof action.privateBlob === 'string'
-        ? action.privateBlob
-        : null
-  if (privateBlob == null || privateBlob.length === 0) return null
-  return decodePrivateBlobString(privateBlob).document
-}
-
 export function extractSunoNoahActionId(action: unknown): string | null {
   if (!isRecord(action)) return null
   const id = action.id

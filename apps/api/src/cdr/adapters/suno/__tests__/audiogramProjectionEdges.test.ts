@@ -23,7 +23,6 @@ import {
 } from '../sunoNoahPrivateAudiogramProjections'
 import {
   decodeLegacyB64FromDetailData,
-  decodePrivateBlobFromAction,
   decodePrivateBlobString,
   decodeSunoNoahAction,
   extractInnerDataFromPrivateBlob,
@@ -502,9 +501,10 @@ describe('NOAH XML decode edges', () => {
       { timeoutMs: -1 },
     )
     expect(timed.normalized).toBeNull()
-    expect(decodePrivateBlobFromAction('nope')).toBeNull()
-    expect(decodePrivateBlobFromAction({ privateBlob: '' })).toBeNull()
-    expect(decodePrivateBlobFromAction({ detail_data: { privateBlob: '' } })).toBeNull()
+    expect(decodeSunoNoahAction({ privateBlob: '' }).sourceUsed).toBe('metadata_only')
+    expect(decodeSunoNoahAction({ detail_data: { privateBlob: '' } }).sourceUsed).toBe(
+      'metadata_only',
+    )
 
     expect(extractSunoNoahActionId(null)).toBeNull()
     expect(extractSunoNoahActionId({ id: 12 })).toBe('12')
@@ -557,7 +557,6 @@ describe('NOAH XML decode edges', () => {
       '<?xml version="1.0"?><Inner><TonePoints><StimulusFrequency>500</StimulusFrequency></TonePoints></Inner>',
     ).toString('base64')
     expect(decodeSunoNoahAction({ privateBlob: blob }).sourceUsed).toBe('private_blob')
-    expect(decodePrivateBlobFromAction({ privateBlob: blob })).not.toBeNull()
     expect(extractInnerDataFromPrivateBlob({ ArrayOfAction: {} })).toEqual({ ArrayOfAction: {} })
     expect(
       extractInnerDataFromPrivateBlob({ arrayOfAction: { action: { Data: { Note: 'x' } } } }),
