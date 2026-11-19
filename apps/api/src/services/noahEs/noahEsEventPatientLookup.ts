@@ -2,7 +2,7 @@ import type { DataSource, EntityManager } from 'typeorm'
 import { CdrPatient } from '../../entities/CdrPatient'
 import { normalizeDemographicsName } from '../../cdr/adapters/suno/noahKbExportParser'
 import { NoahKbExportPatientResolver } from '../../cdr/adapters/suno/noahKbExportPatientResolve'
-import { noahRetiredPatientColumnSql } from '../cdr/activePatient'
+import { isNoahLinkActive, noahRetiredPatientColumnSql } from '../cdr/activePatient'
 
 /**
  * Event-path lookup. The GUID compare and the birth-date compare are bare
@@ -76,23 +76,27 @@ export async function loadNoahEsEventPatients(
   return new NoahKbExportPatientResolver(patients)
 }
 
+export type NoahEsActionPatientResult =
+  | { status: 'patient'; patient: CdrPatient }
+  | { status: 'patient_retired' }
+  | { status: 'missing' }
+
 /**
  * An action notice names a patient guid. A merge clears that guid on the
- * source row. Follow `merged_into_guid` to the survivor. A deleted guid is
- * not revived: the direct guid match still returns that patient, and a miss
- * stays a miss.
+ * source row. Follow `merged_into_guid` to the survivor when that link is live.
+ * A direct hit whose Noah link is dead is `patient_retired`, not a patient to write.
  */
 export async function resolveNoahEsActionPatient(
   dataSource: DataSource,
   orgId: number,
   guid: string | null,
-): Promise<CdrPatient | null> {
-  if (guid == null) return null
+): Promise<NoahEsActionPatientResult> {
+  if (guid == null) return { status: 'missing' }
   const normalized = guid.trim().toLowerCase()
-  if (normalized.length === 0) return null
+  if (normalized.length === 0) return { status: 'missing' }
   const repo = dataSource.getRepository(CdrPatient)
   const direct = await repo.findOne({ where: { orgId, noahPatientGuid: normalized } })
-  if (direct != null) return direct
+  if (direct != null) return classifyNoahEsActionPatient(dataSource, orgId, direct, normalized)
   const tombs = (await dataSource.query(
     `SELECT kind, merged_into_guid AS mergedIntoGuid
        FROM noah_es_guid_tombstone
@@ -100,8 +104,39 @@ export async function resolveNoahEsActionPatient(
     [orgId, normalized],
   )) as Array<{ kind: string; mergedIntoGuid: string | null }>
   const tomb = tombs[0]
-  if (tomb?.kind !== 'merged' || tomb.mergedIntoGuid == null) return null
+  if (tomb?.kind !== 'merged' || tomb.mergedIntoGuid == null) return { status: 'missing' }
   const survivorGuid = tomb.mergedIntoGuid.trim().toLowerCase()
-  if (survivorGuid.length === 0) return null
-  return repo.findOne({ where: { orgId, noahPatientGuid: survivorGuid } })
+  if (survivorGuid.length === 0) return { status: 'missing' }
+  const ids = (await dataSource.query(
+    `SELECT id
+       FROM cdr_patient
+      WHERE org_id = ?
+        AND noah_patient_guid = ?
+        AND deactivated_at IS NULL
+        AND ${noahRetiredPatientColumnSql('cdr_patient')}`,
+    [orgId, survivorGuid],
+  )) as Array<{ id: number | string }>
+  const survivorId = ids[0]?.id
+  if (survivorId == null) return { status: 'missing' }
+  const survivor = await repo.findOne({ where: { id: Number(survivorId), orgId } })
+  if (survivor == null) return { status: 'missing' }
+  return classifyNoahEsActionPatient(dataSource, orgId, survivor, survivorGuid)
+}
+
+async function classifyNoahEsActionPatient(
+  dataSource: DataSource,
+  orgId: number,
+  patient: CdrPatient,
+  guid: string,
+): Promise<NoahEsActionPatientResult> {
+  if (patient.deactivatedAt != null) return { status: 'patient_retired' }
+  const tombs = (await dataSource.query(
+    `SELECT kind
+       FROM noah_es_guid_tombstone
+      WHERE org_id = ? AND noah_guid = ? AND kind IN ('deleted', 'merged')
+      LIMIT 1`,
+    [orgId, guid],
+  )) as Array<{ kind: string }>
+  if (!isNoahLinkActive(patient, tombs.length > 0)) return { status: 'patient_retired' }
+  return { status: 'patient', patient }
 }

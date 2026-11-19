@@ -99,10 +99,12 @@ export function buildMeasureCaptureFromClinicalAction(
         clinical.normalized != null
           ? projectAudgFromHimsa(clinical.normalized, earSide, warnUnrecognized)
           : null
-      const { audg, usedPrivate } =
+      const enriched =
         clinical.rawSunoAction != null
           ? enrichAudgFromPrivateBlob(clinical.rawSunoAction, himsaAudg, warnUnrecognized)
           : { audg: himsaAudg, usedPrivate: false }
+      addClinicalRejections(clinical, enriched.rejections)
+      const { audg, usedPrivate } = enriched
       if (audg == null) return null
       if (usedPrivate) {
         capture.sourceUsed = 'private_blob'
@@ -129,9 +131,17 @@ export function buildMeasureCaptureFromClinicalAction(
       data = projected
       break
     }
-    case 'SPCH':
-      data = projectSpchFromVendor(clinical.normalized, earSide, clinical.actionDescription)
+    case 'SPCH': {
+      const quickSinRejections: NonNullable<NoahClinicalAction['rejections']> = []
+      data = projectSpchFromVendor(
+        clinical.normalized,
+        earSide,
+        clinical.actionDescription,
+        quickSinRejections,
+      )
+      addClinicalRejections(clinical, quickSinRejections)
       break
+    }
     case 'USLG':
       data = projectUslgFromMetadata(clinical.actionDescription, clinical.normalized)
       break
@@ -157,6 +167,21 @@ export function buildMeasureCaptureFromClinicalAction(
     observedAt,
     earSide,
   }
+}
+
+function addClinicalRejections(
+  clinical: NoahClinicalAction,
+  extra: NoahClinicalAction['rejections'],
+): void {
+  if (extra == null || extra.length === 0) return
+  const current = clinical.rejections ?? []
+  for (const rejection of extra) {
+    const seen = current.some(
+      (row) => row.reason === rejection.reason && row.byteSize === rejection.byteSize,
+    )
+    if (!seen) current.push(rejection)
+  }
+  clinical.rejections = current
 }
 
 /** @deprecated Prefer `buildMeasureCaptureFromClinicalAction` with `adaptSunoNoahAction`. */

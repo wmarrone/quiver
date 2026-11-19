@@ -603,6 +603,13 @@ export {
   noahEsRequestedGrantOrder,
 } from './noahEsGrantCatalog.js'
 export {
+  NOAH_PARSE_REJECTION_REASONS,
+  emptyParseRejectedCounts,
+  isNoahParseRejection,
+  type NoahParseRejection,
+  type NoahParseRejectionReason,
+} from './noahParseRejection.js'
+export {
   NOAH_ES_GRANT_ITEM_STATUSES,
   NOAH_ES_LAST_FAILURES,
   NOAH_ES_OPERATOR_STATUSES,
@@ -956,19 +963,26 @@ export type {
 } from './api/bullseye.js'
 export type {
   ArrowSpeechIndexBandAudibility,
+  ArrowSpeechIndexBandPlotCoordinates,
   ArrowSpeechIndexBandSource,
   ArrowSpeechIndexComputeRequest,
   ArrowSpeechIndexComputeResponse,
   ArrowSpeechIndexConditionKey,
+  ArrowSpeechIndexConditionPlotCoordinates,
   ArrowSpeechIndexConditionResult,
+  ArrowSpeechIndexConditionThresholdPoint,
+  ArrowSpeechIndexConditionThresholdsHl,
   ArrowSpeechIndexEarScore,
   ArrowSpeechIndexEarSide,
   ArrowSpeechIndexIssue,
   ArrowSpeechIndexIssueCode,
+  ArrowSpeechIndexPlotDot,
+  ArrowSpeechIndexPlotThresholdPoint,
   ArrowSpeechIndexPreviewRequest,
   ArrowSpeechIndexPreviewResponse,
   ArrowSpeechIndexProcedure,
   ArrowSpeechIndexSimulateRequest,
+  ArrowSpeechIndexThresholdReference,
 } from './api/arrowSpeechIndex.js'
 export type {
   RptLocationMonthlyHoursSnapshot,
@@ -1925,6 +1939,7 @@ export {
   canonicalizeTonePointStatus,
   hearingLevelDb,
   isAcScoringEar,
+  isAidedHearingInstrumentCondition,
   isNoResponseStatus,
   isToneThreshold,
   toneThresholdPoints,

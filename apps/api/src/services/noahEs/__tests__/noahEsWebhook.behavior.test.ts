@@ -13,6 +13,7 @@ import { NoahEsApiClient, NoahEsUpstreamError, type NoahEsApiClientPort } from '
 import { NoahEsHarvestService } from '../NoahEsHarvestService'
 import { createNoahEsWebhookRouter } from '../../../routes/noahEsWebhook'
 import { NoahEsWebhookService } from '../NoahEsWebhookService'
+import { NOAH_ES_CAPTURE_STRING_CAP_BYTES } from '../../../cdr/adapters/noahEs/noahEsLimits'
 import { capNoahEsPayload } from '../noahEsCapturePayload'
 import {
   deleteExpiredNoahEsEchoes,
@@ -605,7 +606,7 @@ describe('subscription registration', () => {
 
 describe('capture retention and patient matching', () => {
   it('records a dropped string path and records nothing when nothing was dropped', () => {
-    const huge = 'x'.repeat(256 * 1024 + 1)
+    const huge = 'x'.repeat(NOAH_ES_CAPTURE_STRING_CAP_BYTES + 1)
     const dropped = capNoahEsPayload({ note: huge, keep: 'ok' })
     expect(dropped.omittedPaths).toEqual(['note'])
     expect(dropped.value).toMatchObject({ note: null, keep: 'ok' })
@@ -760,6 +761,99 @@ describe('capture retention and patient matching', () => {
     expect(two).toEqual({ kind: 'ambiguous' })
     expect(saves).toEqual([])
     expect(queries.some((sql) => sql.includes('noah_patient_guid'))).toBe(false)
+  })
+
+  it('counts and logs a chart-size rejection only after the capture commits', async () => {
+    const guid = 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee'
+    const marker = 'CHART_MARKER_DO_NOT_LOG'
+    const chart = {
+      patientId: guid,
+      firstName: 'Ada',
+      lastName: 'Lovelace',
+      birthDate: '1980-01-02',
+      note: `${marker}${'n'.repeat(NOAH_ES_CAPTURE_STRING_CAP_BYTES)}`,
+    }
+    const patient = Object.assign(new CdrPatient(), {
+      id: 1,
+      orgId: 4,
+      slug: 'p-1',
+      noahPatientGuid: null,
+      givenName: 'Ada',
+      familyName: 'Lovelace',
+      dateOfBirth: '1980-01-02',
+      deactivatedAt: null,
+    })
+    const counts = emptyNoahEsHarvestCounts()
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    const dataSource = {
+      query: async () => [],
+      transaction: async (fn: (manager: unknown) => Promise<unknown>) => {
+        const manager = {
+          query: async (sql: string) => {
+            if (sql.includes('INSERT INTO cdr_source_capture')) {
+              return { affectedRows: 1, insertId: 9 }
+            }
+            return []
+          },
+          getRepository: () => ({
+            create: (row: unknown) => row,
+            save: async (row: unknown) => row,
+            findOne: async () => ({ id: '9', slug: 'chartslug0123456789ab' }),
+          }),
+        }
+        return fn(manager)
+      },
+    }
+    const harvest = new NoahEsHarvestService({
+      dataSource: dataSource as unknown as DataSource,
+      connections: {} as never,
+      api: {} as never,
+    })
+    try {
+      const outcome = await harvest.persistPatient({
+        org: { id: 4, slug: 'practice' } as Org,
+        run: { id: 'run-1' } as CdrIngestionRun,
+        resolver: new NoahKbExportPatientResolver([patient]),
+        noahEs: 5,
+        chart,
+        counts,
+        patients: new Map(),
+      })
+      expect(outcome).toMatchObject({ kind: 'actions' })
+      expect(counts.parseRejected.over_capture_string_cap).toBe(1)
+      const logged = JSON.stringify(spy.mock.calls)
+      expect(logged).toContain('[noah-es] parse_rejected')
+      expect(logged).toContain('chartslug0123456789ab')
+      expect(logged).toContain('over_capture_string_cap')
+      expect(logged).not.toContain(marker)
+
+      const rolled = emptyNoahEsHarvestCounts()
+      const failing = new NoahEsHarvestService({
+        dataSource: {
+          query: async () => [],
+          transaction: async () => {
+            throw new Error('db down')
+          },
+        } as unknown as DataSource,
+        connections: {} as never,
+        api: {} as never,
+      })
+      spy.mockClear()
+      const failed = await failing.persistPatient({
+        org: { id: 4, slug: 'practice' } as Org,
+        run: { id: 'run-1' } as CdrIngestionRun,
+        resolver: new NoahKbExportPatientResolver([patient]),
+        noahEs: 5,
+        chart,
+        counts: rolled,
+        patients: new Map(),
+      })
+      expect(failed).toEqual({ kind: 'failed' })
+      expect(rolled.parseRejected.over_capture_string_cap).toBe(0)
+      expect(JSON.stringify(spy.mock.calls)).not.toContain('[noah-es] parse_rejected')
+    } finally {
+      spy.mockRestore()
+    }
   })
 })
 

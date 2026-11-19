@@ -1,4 +1,4 @@
-map_version: 12
+map_version: 13
 contact_scrub:
   - table: location
     column: email
@@ -5506,6 +5506,12 @@ entries:
     semantic_role: operational_metadata
     identifies: none
     notes: "Code, count, amount, flag, or non-identity stamp. D17."
+  - table: cdr_source_capture
+    column: parse_rejections_json
+    action: keep
+    semantic_role: operational_metadata
+    identifies: none
+    notes: "Reason code and byte size for a rejected NOAH capture or XML parse. No payload and no patient field. D17."
   - table: cdr_source_capture
     column: raw_payload
     action: secrets_null

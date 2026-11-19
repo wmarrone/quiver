@@ -26,7 +26,7 @@ export type ArrowSpeechIndexBandAudibility = {
   audibility: number | null
   /** How the threshold/gain for this band was resolved. */
   source: ArrowSpeechIndexBandSource
-  /** Equivalent SPL threshold used in the SII engine (dB SPL). */
+  /** Hearing level added to internal noise for this band, in dB HL, after aided gain when present. */
   thresholdSplDb: number | null
   /** Speech spectrum level at this band (dB SPL). */
   speechSplDb: number | null
@@ -42,6 +42,42 @@ export type ArrowSpeechIndexEarScore = {
   /** Fraction of total band-importance weight covered (0–1). */
   coverage: number
   bands: ArrowSpeechIndexBandAudibility[]
+}
+
+export type ArrowSpeechIndexPlotDot = {
+  frequencyHz: number
+  levelDbHl: number
+  audible: boolean
+  offScale: boolean
+}
+
+export type ArrowSpeechIndexPlotThresholdPoint = {
+  frequencyHz: number
+  levelDbHl: number
+  offScale: boolean
+}
+
+export type ArrowSpeechIndexBandPlotCoordinates = {
+  bandFrequencyHz: number
+  thresholdPoint: ArrowSpeechIndexPlotThresholdPoint | null
+  dots: ArrowSpeechIndexPlotDot[]
+}
+
+export type ArrowSpeechIndexConditionPlotCoordinates = {
+  bands: ArrowSpeechIndexBandPlotCoordinates[]
+  dots: ArrowSpeechIndexPlotDot[]
+  thresholdCurve: ArrowSpeechIndexPlotThresholdPoint[]
+}
+
+export type ArrowSpeechIndexConditionThresholdPoint = {
+  frequencyHz: number
+  levelDbHl: number
+  source: Exclude<ArrowSpeechIndexBandSource, 'missing'>
+}
+
+export type ArrowSpeechIndexConditionThresholdsHl = {
+  left: ArrowSpeechIndexConditionThresholdPoint[]
+  right: ArrowSpeechIndexConditionThresholdPoint[]
 }
 
 export type ArrowSpeechIndexConditionResult = {
@@ -60,12 +96,21 @@ export type ArrowSpeechIndexConditionResult = {
     strictSiiPercent: number | null
     coverage: number
   }
+  /** Server-computed effective thresholds per ear in dB HL for this condition. */
+  conditionThresholdsHl?: ArrowSpeechIndexConditionThresholdsHl
+  /** Pre-computed count-the-dots speech overlay coordinates in dB HL. */
+  plotCoordinates?: ArrowSpeechIndexConditionPlotCoordinates
 }
 
 export type ArrowSpeechIndexBandProcedure = 'one-third-octave' | 'octave'
 
+export type ArrowSpeechIndexThresholdReference = {
+  tableId: string
+  verified: boolean
+}
+
 export type ArrowSpeechIndexProcedure = {
-  standard: 'ANSI S3.5-2007'
+  standard: 'ANSI S3.5-1997 (R2007)'
   /** Primary Arrow Speech Index band procedure. */
   bandProcedure: ArrowSpeechIndexBandProcedure
   speechLevel: 'normal'
@@ -75,6 +120,8 @@ export type ArrowSpeechIndexProcedure = {
   strictBandProcedure: 'octave'
   /** Strict reference octave centers (Hz). */
   strictFrequenciesHz: number[]
+  /** Names the speech-index band table and whether that table has been clinically verified. */
+  thresholdReference?: ArrowSpeechIndexThresholdReference
 }
 
 export type ArrowSpeechIndexComputeRequest = {

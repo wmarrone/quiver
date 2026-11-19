@@ -3,7 +3,9 @@ import {
   type NoahClinicalReviewAction,
   type NoahEsPublicValue,
 } from '@quiver/types'
-import { parseNoahXmlToJson } from '../suno/sunoNoahXmlDecode'
+import { isNoahParseRejection, type NoahParseRejection } from '@quiver/types'
+import { NOAH_ES_DISPLAY_PARSE_CAP_BYTES } from './noahEsLimits'
+import { decodeBase64Utf8, isParsedNoahXml, parseNoahXmlToJson } from '../suno/sunoNoahXmlDecode'
 import { parseNoahEsTimestamp } from './noahEsActionProject'
 
 const MAX_DEPTH = 8
@@ -12,6 +14,15 @@ const MAX_BYTES = 32 * 1024
 const LONG_BASE64 = /^[A-Za-z0-9+/=]+$/
 
 type StripState = { strippedPrivate: boolean }
+
+/**
+ * Fewest bytes a base64 string of this many characters can decode to. Padding
+ * takes at most two. A string below a cap by this measure is never refused
+ * early, and one above it is over the cap whatever its padding.
+ */
+export function minDecodedBytesFromBase64Chars(chars: number): number {
+  return Math.max(0, Math.floor((chars * 3) / 4) - 2)
+}
 
 /**
  * Cert display for one stored action. Decodes the public legacy XML only.
@@ -23,11 +34,26 @@ export function buildNoahEsActionDisplay(input: {
   sessionId: string | null
   dataType: number | null
   omittedField: boolean
+  parseRejections?: NoahParseRejection[]
+  /** Shared across one review-detail request. Absent in unit calls, which parse one action. */
+  reviewBudget?: { remainingBytes: number }
+  /**
+   * The caller did not load `rawPayload` because the action was already over a
+   * cap or the request budget by the size the database measured. `encodedChars`
+   * is the length of the encoded public XML, or null when the payload has none.
+   */
+  unloaded?: { encodedChars: number | null; description: string | null; actionDate: string | null }
 }): NoahClinicalReviewAction {
   const record = isRecord(input.rawPayload) ? input.rawPayload : null
   const dataType = readDataType(record) ?? input.dataType
-  const description = record != null ? stringField(record, 'description', 'Description') : null
-  const actionDateRaw = record != null ? stringField(record, 'actionDate', 'ActionDate') : null
+  const description =
+    record != null
+      ? stringField(record, 'description', 'Description')
+      : (input.unloaded?.description ?? null)
+  const actionDateRaw =
+    record != null
+      ? stringField(record, 'actionDate', 'ActionDate')
+      : (input.unloaded?.actionDate ?? null)
   const actionDate = actionDateRaw != null ? parseNoahEsTimestamp(actionDateRaw) : null
   const base = {
     captureSlug: input.captureSlug,
@@ -36,8 +62,38 @@ export function buildNoahEsActionDisplay(input: {
     actionDate: actionDate != null ? actionDate.toISOString() : null,
     sessionId: input.sessionId,
     ...(input.omittedField ? { omittedField: true } : {}),
+    ...(input.parseRejections != null && input.parseRejections.length > 0
+      ? { parseRejections: input.parseRejections }
+      : {}),
   }
   const encoded = record != null ? legacyXml(record) : null
+  const storedSkip = (input.parseRejections ?? []).some(
+    (rejection) => rejection.reason === 'over_parse_cap' || rejection.reason === 'base64_over_cap',
+  )
+  if (storedSkip) {
+    return { ...base, presentation: 'stub', stubReason: 'unparsed' }
+  }
+  const encodedChars = encoded != null ? encoded.length : (input.unloaded?.encodedChars ?? null)
+  if (encodedChars != null) {
+    // Size checks on the encoded length come first, so an over-cap action is
+    // never base64-decoded and does not spend the request budget.
+    const floorBytes = minDecodedBytesFromBase64Chars(encodedChars)
+    if (floorBytes > NOAH_ES_DISPLAY_PARSE_CAP_BYTES) {
+      return stubWith(base, input.parseRejections, {
+        status: 'parse_rejected',
+        reason: 'over_display_cap',
+        byteSize: floorBytes,
+      })
+    }
+    const budget = input.reviewBudget
+    if (budget != null && floorBytes > budget.remainingBytes) {
+      return stubWith(base, input.parseRejections, {
+        status: 'parse_rejected',
+        reason: 'over_review_budget',
+        byteSize: floorBytes,
+      })
+    }
+  }
   if (encoded == null) {
     return {
       ...base,
@@ -45,17 +101,35 @@ export function buildNoahEsActionDisplay(input: {
       stubReason: hasPrivateSlot(record) ? 'private' : 'unparsed',
     }
   }
-  let xml: string
-  try {
-    xml = Buffer.from(encoded, 'base64').toString('utf8')
-  } catch {
-    return { ...base, presentation: 'stub', stubReason: 'unparsed' }
+  const decoded = decodeBase64Utf8(encoded)
+  if (isNoahParseRejection(decoded)) {
+    return stubWith(base, input.parseRejections, decoded)
   }
-  const parsed = parseNoahXmlToJson(xml)
-  if (parsed == null) {
-    return { ...base, presentation: 'stub', stubReason: 'unparsed' }
+  const bytes = Buffer.byteLength(decoded.xml, 'utf8')
+  if (bytes > NOAH_ES_DISPLAY_PARSE_CAP_BYTES) {
+    return stubWith(base, input.parseRejections, {
+      status: 'parse_rejected',
+      reason: 'over_display_cap',
+      byteSize: bytes,
+    })
   }
-  const stripped = stripPrivate({ strippedPrivate: false }, parsed)
+  const reviewBudget = input.reviewBudget
+  if (reviewBudget != null && bytes > reviewBudget.remainingBytes) {
+    return stubWith(base, input.parseRejections, {
+      status: 'parse_rejected',
+      reason: 'over_review_budget',
+      byteSize: bytes,
+    })
+  }
+  if (reviewBudget != null) reviewBudget.remainingBytes -= bytes
+  const parsed = parseNoahXmlToJson(decoded.xml, {
+    capBytes: NOAH_ES_DISPLAY_PARSE_CAP_BYTES,
+    overReason: 'over_display_cap',
+  })
+  if (!isParsedNoahXml(parsed)) {
+    return stubWith(base, input.parseRejections, parsed)
+  }
+  const stripped = stripPrivate({ strippedPrivate: false }, parsed.document)
   if (!hasContent(stripped.value)) {
     return {
       ...base,
@@ -74,6 +148,35 @@ export function buildNoahEsActionDisplay(input: {
     ...(budget.shortened ? { shortened: true } : {}),
     publicDocument: capped as NoahEsPublicValue,
   }
+}
+
+function stubWith(
+  base: Omit<NoahClinicalReviewAction, 'presentation' | 'stubReason' | 'publicDocument'>,
+  stored: NoahParseRejection[] | undefined,
+  rejection: NoahParseRejection,
+): NoahClinicalReviewAction {
+  const parseRejections = mergeShown(stored, rejection)
+  return {
+    ...base,
+    ...(parseRejections.length > 0 ? { parseRejections } : {}),
+    presentation: 'stub',
+    stubReason: 'unparsed',
+  }
+}
+
+function mergeShown(
+  stored: NoahParseRejection[] | undefined,
+  rejection: NoahParseRejection,
+): NoahParseRejection[] {
+  const current = stored ?? []
+  const seen = current.some(
+    (row) => row.reason === rejection.reason && row.byteSize === rejection.byteSize,
+  )
+  if (seen) return current
+  return [
+    ...current,
+    { status: 'parse_rejected', reason: rejection.reason, byteSize: rejection.byteSize },
+  ]
 }
 
 function legacyXml(record: Record<string, unknown>): string | null {

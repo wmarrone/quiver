@@ -79,7 +79,6 @@ export {
   hashSunoNoahActionV1Capture,
 } from './sunoNoahActionHashRecipe'
 export {
-  decodePrivateBlobFromAction,
   decodeSunoNoahAction,
   extractSunoNoahActionDate,
   extractSunoNoahActionId,

@@ -1,12 +1,13 @@
 import { describe, expect, it } from 'vitest'
-import { parseNoahXmlToJson } from '../sunoNoahXmlDecode'
+import { isParsedNoahXml, parseNoahXmlToJson } from '../sunoNoahXmlDecode'
 import { projectAudgFromHimsa } from '../sunoNoahHimsaProjections'
 
 /** Inline synthetic HIMSA XML. No patient data. */
 function projectXml(xml: string) {
   const parsed = parseNoahXmlToJson(xml)
-  expect(parsed).not.toBeNull()
-  return projectAudgFromHimsa(parsed!, 'unknown')
+  expect(parsed.status).toBe('parsed')
+  if (!isParsedNoahXml(parsed)) throw new Error('expected parsed XML')
+  return projectAudgFromHimsa(parsed.document, 'unknown')
 }
 
 function toneXml(stimulus: string, earSide?: string): string {

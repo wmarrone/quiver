@@ -11,7 +11,7 @@ SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 
 ALLOWLIST=${INGEST_GUARD_ALLOWLIST:-.github/ingest-guard/allowlist.yml}
 FIX='Rewrite the PR branch so no commit contains this file; deleting it in a later commit still fails. If the file holds real patient data, stop and tell Mark and Blackhat.'
-MAX_BYTES=5242880
+MAX_BYTES=12582912
 
 if [ -z "${BASE_SHA:-}" ] || [ -z "${HEAD_SHA:-}" ]; then
   printf '::error::ingest-guard: BASE_SHA and HEAD_SHA are required\n' >&2
@@ -168,7 +168,7 @@ while [ "$i" -lt "$entry_count" ]; do
     exit 1
   fi
   if ! jq -e --argjson cap "$MAX_BYTES" '.limits.max_bytes | type == "number" and . == floor and . >= 0 and . <= $cap' <<< "$entry" >/dev/null; then
-    printf '::error::ingest-guard: allowlist max_bytes is over 5 MiB or not an integer\n' >&2
+    printf '::error::ingest-guard: allowlist max_bytes is over 12 MiB or not an integer\n' >&2
     exit 1
   fi
   if [ "$kind" = "reference" ]; then

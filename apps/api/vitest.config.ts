@@ -21,6 +21,12 @@ export const noahEsCertCoverageInclude = [
   'src/controllers/cdrNoahDeletedController.ts',
   'src/entities/NoahEsGuidTombstone.ts',
   'src/entities/NoahEsActionTombstone.ts',
+  'src/services/noahEs/allowlist.ts',
+  'src/services/noahEs/noahEsTargets.ts',
+  'src/services/noahEs/NoahEsWebhookService.ts',
+  'src/services/noahEs/noahEsForbiddenBreaker.ts',
+  'src/services/noahEs/noahEsEventPatientLookup.ts',
+  'src/services/noahEs/noahEsPatientAudit.ts',
 ]
 
 export default defineConfig({
@@ -39,9 +45,17 @@ export default defineConfig({
         'src/http/contentDisposition.ts',
         'src/cdr/adapters/suno/stimulusSignalOutput.ts',
         'src/cdr/adapters/suno/audgWeberMasking.ts',
+        'src/cdr/adapters/suno/audgComfortLevels.ts',
+        'src/cdr/adapters/suno/audgSectionMap.ts',
         'src/services/cdr/audgBackfillAccounting.ts',
         'src/jobs/clinical-measures-backfill/args.ts',
         'src/services/cdr/clinicalMeasuresBackfillGate.ts',
+        'src/services/arrowSpeechIndex/asiMeasureExtract.ts',
+        'src/services/arrowSpeechIndex/asiEngine.ts',
+        'src/services/arrowSpeechIndex/siiEngine.ts',
+        'src/services/arrowSpeechIndex/asiConfig.ts',
+        'src/services/arrowSpeechIndex/asiBandConfig.ts',
+        'src/services/arrowSpeechIndex/asiThirdOctaveConfig.ts',
       ],
       thresholds: {
         perFile: true,

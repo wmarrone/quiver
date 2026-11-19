@@ -1286,7 +1286,7 @@ describeDb('NOAH ES certification follow-up', () => {
     const org = await makeOrg()
     const connection = await makeConnection(org.id)
     const guid = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaa35'
-    await makePatient(org.id, { guid, ehrSystem: NOAH, ehrId: guid })
+    const patient = await makePatient(org.id, { guid, ehrSystem: NOAH, ehrId: guid })
     const deleted = await Promise.all([
       applyPatientDeleted(AppDataSource, {
         ...ids(org.id, connection.id, 'evt-d1'),
@@ -1301,16 +1301,29 @@ describeDb('NOAH ES certification follow-up', () => {
     ])
     expect(deleted.map((row) => row.outcome).sort()).toEqual(['already_deleted', 'patient_deleted'])
     const deleteAudits = await AppDataSource.getRepository(AuditLog).count({
-      where: { action: 'noah_es.lifecycle.apply', resourceId: connection.id },
+      where: {
+        action: 'noah_es.lifecycle.apply',
+        resourceType: 'noah_es_connection',
+        resourceId: connection.id,
+        effectiveOrgId: org.id,
+      },
     })
     expect(deleteAudits).toBe(1)
+    const deletePatientAudits = await AppDataSource.getRepository(AuditLog).find({
+      where: {
+        action: 'noah_es.lifecycle.apply',
+        resourceType: 'cdr_patient',
+        effectiveOrgId: org.id,
+      },
+    })
+    expect(deletePatientAudits.map((row) => row.resourceId)).toEqual([patient.id])
 
     const mergeOrg = await makeOrg()
     const mergeConnection = await makeConnection(mergeOrg.id)
     const aGuid = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaa36'
     const bGuid = 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbb36'
-    await makePatient(mergeOrg.id, { guid: aGuid, ehrSystem: NOAH, ehrId: aGuid })
-    await makePatient(mergeOrg.id, { guid: bGuid, ehrSystem: NOAH, ehrId: bGuid })
+    const source = await makePatient(mergeOrg.id, { guid: aGuid, ehrSystem: NOAH, ehrId: aGuid })
+    const survivor = await makePatient(mergeOrg.id, { guid: bGuid, ehrSystem: NOAH, ehrId: bGuid })
     const merged = await Promise.all([
       applyPatientMerged(AppDataSource, {
         ...ids(mergeOrg.id, mergeConnection.id, 'evt-m1'),
@@ -1328,9 +1341,24 @@ describeDb('NOAH ES certification follow-up', () => {
     expect(merged.map((row) => row.outcome).sort()).toEqual(['patient_merged', 'stale_merge'])
     expect(merged.filter((row) => row.changed)).toHaveLength(1)
     const mergeAudits = await AppDataSource.getRepository(AuditLog).count({
-      where: { action: 'noah_es.lifecycle.apply', resourceId: mergeConnection.id },
+      where: {
+        action: 'noah_es.lifecycle.apply',
+        resourceType: 'noah_es_connection',
+        resourceId: mergeConnection.id,
+        effectiveOrgId: mergeOrg.id,
+      },
     })
     expect(mergeAudits).toBe(1)
+    const mergePatientAudits = await AppDataSource.getRepository(AuditLog).find({
+      where: {
+        action: 'noah_es.lifecycle.apply',
+        resourceType: 'cdr_patient',
+        effectiveOrgId: mergeOrg.id,
+      },
+    })
+    expect(
+      mergePatientAudits.map((row) => row.resourceId).sort((a, b) => Number(a) - Number(b)),
+    ).toEqual([source.id, survivor.id].sort((a, b) => a - b))
   })
 
   it('leaves an action updated during a merge on the survivor', async () => {
@@ -1532,12 +1560,14 @@ describeDb('NOAH ES certification follow-up', () => {
         transmissionAt: WHEN,
       })
       const resolved = await resolveNoahEsActionPatient(AppDataSource, org.id, item.aGuid)
-      expect(resolved?.id).toBe(b.id)
+      expect(resolved.status).toBe('patient')
+      if (resolved.status !== 'patient') return
+      expect(resolved.patient.id).toBe(b.id)
       await writeNoahEsAction({
         dataSource: AppDataSource,
         org,
         run: await makeRun(org.id),
-        patient: resolved!,
+        patient: resolved.patient,
         actionId: item.action,
         body: { actionId: item.action, dataTypeCode: 1, description: 'Audiogram' },
         counts: emptyNoahEsHarvestCounts(),

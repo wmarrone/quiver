@@ -138,6 +138,13 @@ export function loadDetermination(filePath: string): Determination {
   return DeterminationFile.parse(parse(bytes.toString('utf8')))
 }
 
+/**
+ * Who may sign a determination, lowercased. The gate is fail-closed: a row signed by
+ * any other name does not authorize a pack, even if its hash matches. Add a name here
+ * only in a change the privacy officer reviews.
+ */
+export const ACCEPTED_DETERMINERS: readonly string[] = ['mark']
+
 export function assertDetermined(
   mapSha256: string,
   mapVersion: number,
@@ -156,7 +163,11 @@ export function assertDetermined(
     )
   }
   const signer = match.determiner.trim().toLowerCase()
-  if (signer.length === 0 || (signer === 'draft' && source !== 'local')) {
+  if (signer === 'draft' && source === 'local') return
+  if (signer.length === 0 || signer === 'draft') {
     throw new Error(`map_version ${mapVersion} determiner is not signed`)
+  }
+  if (!ACCEPTED_DETERMINERS.includes(signer)) {
+    throw new Error(`map_version ${mapVersion} determiner is not an accepted signer`)
   }
 }

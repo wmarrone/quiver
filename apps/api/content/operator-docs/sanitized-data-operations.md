@@ -43,7 +43,7 @@ export SANITIZE_LOCAL_PEPPER="$(openssl rand -hex 32)"
 pnpm --filter @quiver/sanitize exec node ./dist/cli.js transform --local --pack-out ./sanitize-local-out
 ```
 
-`SANITIZE_DB_PASSWORD` must be non-empty. A local server with no password has to be given one first. `SANITIZE_DB_HOST` defaults to `127.0.0.1` and `SANITIZE_DB_PORT` defaults to `3306`. `SANITIZE_MAP_PATH`, `SANITIZE_DETERMINATION_PATH`, and `SANITIZE_COMMIT` override the packaged map, the packaged determination, and the commit recorded in the manifest. Leave them unset for a normal run.
+`SANITIZE_DB_PASSWORD` must be non-empty. A local server with no password has to be given one first. `SANITIZE_DB_HOST` defaults to `127.0.0.1` and `SANITIZE_DB_PORT` defaults to `3306`. In local mode, `SANITIZE_MAP_PATH`, `SANITIZE_DETERMINATION_PATH`, and `SANITIZE_COMMIT` override the packaged map, the packaged determination, and the commit recorded in the manifest. Leave them unset for a normal run. The cloud run does not honor an override: it reads only the packaged map and the packaged determination, and it stops if either variable names another file. A determination row authorizes a prod-clone pack only when its signer is on the accepted list, which today holds the privacy officer alone.
 
 The result is two files named `local-<runId>.sql.gz` and `local-<runId>.manifest.json`, in a directory only you can open. Their manifest source is `local`. A local pack is never uploaded to the pack bucket and `fetch` refuses it.
 

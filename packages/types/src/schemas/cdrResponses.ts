@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { NOAH_PARSE_REJECTION_REASONS } from '../noahParseRejection.js'
 
 const nullableString = z.string().nullable()
 
@@ -130,6 +131,15 @@ export const noahClinicalReviewActionSchema = z.object({
   stubReason: z.enum(['private', 'unparsed']).optional(),
   shortened: z.boolean().optional(),
   omittedField: z.boolean().optional(),
+  parseRejections: z
+    .array(
+      z.object({
+        status: z.literal('parse_rejected'),
+        reason: z.enum(NOAH_PARSE_REJECTION_REASONS),
+        byteSize: z.number().int().nonnegative(),
+      }),
+    )
+    .optional(),
   publicDocument: z.unknown().optional(),
 })
 

@@ -139,6 +139,7 @@ function detailDataSource(): DataSource {
     deactivatedAt: null,
   }
   const capture = {
+    id: '1',
     slug: 'capslug',
     ehrRecordId: 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb',
     lastSeenAt: new Date('2024-01-02T00:00:00.000Z'),
@@ -165,8 +166,22 @@ function detailDataSource(): DataSource {
         }
       }
       if (entity === CdrSourceCapture) {
+        const encoded = capture.rawPayload.data.legacyData.base64EncodedData
+        const summary = {
+          select: () => summary,
+          addSelect: () => summary,
+          where: () => summary,
+          andWhere: () => summary,
+          getRawAndEntities: async () => ({
+            entities: [{ ...capture, rawPayload: null }],
+            raw: [
+              { encodedChars: String(encoded.length), actionDescription: null, actionDate: null },
+            ],
+          }),
+        }
         return {
           exist: async () => true,
+          createQueryBuilder: () => summary,
           find: async () => [capture],
         }
       }

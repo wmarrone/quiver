@@ -93,7 +93,7 @@ describe('numeric object on MySQL', () => {
   - map_version: 1
     map_sha256: "${loaded.mapSha256}"
     date: 2026-10-31
-    determiner: Test
+    determiner: Mark
     role: privacy officer
     rationale: "Synthetic planner primitives round-trip as one numeric object."
 `,

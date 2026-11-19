@@ -16,3 +16,14 @@ entries:
       max_bytes: 368525
     card: QVR-108
     reason: public census reference data, no patient data
+  - path: apps/api/src/cdr/adapters/suno/__tests__/himsa13/licensed/
+    kind: reference
+    standard: HIMSA
+    edition: "1.3"
+    whole_pack: HIMSA 1.3 sample pack
+    version: "1.3"
+    limits:
+      extensions: [bin, doc, docx, nha, nhax, txt, xml]
+      max_bytes: 10061887
+    card: QVR-88
+    reason: licensed HIMSA 1.3 sample pack, unmodified, no PHI

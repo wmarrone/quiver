@@ -41,7 +41,7 @@ If HIMSA rejects the platform app credentials, the practice stays unconnected an
 
 ## Harvest
 
-When the practice is connected, full or partial, the page has **Harvest**. It starts one backfill for this practice. The page shows running, succeeded, partial, failed, or interrupted, and counts only. It does not show a patient name or id. A failed run also shows why it stopped: the practice was not connected when the grant was read, HIMSA rejected the app credentials, the patient list could not be read, or consecutive patient failures hit the cap. That grant read happens after the harvest is accepted, so a practice that loses its connection shows up as a failed run.
+When the practice is connected, full or partial, the page has **Harvest**. It starts one backfill for this practice. The page shows running, succeeded, partial, failed, or interrupted, and counts only. When a capture or an XML document was rejected, the page also shows each reason and how many times it happened. It does not show a patient name, a patient id, or the rejected payload. A failed run also shows why it stopped: the practice was not connected when the grant was read, HIMSA rejected the app credentials, the patient list could not be read, or consecutive patient failures hit the cap. That grant read happens after the harvest is accepted, so a practice that loses its connection shows up as a failed run.
 
 Harvest and a Suno sync for the same practice do not run at the same time. A long backfill makes the scheduled Suno harvest skip that practice with already-running until the backfill finishes. That is intended. There is no separate button to mark a run failed. A deploy or a stale run is closed by the existing ingest shutdown and sweeper.
 

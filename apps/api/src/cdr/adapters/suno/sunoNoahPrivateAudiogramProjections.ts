@@ -1,5 +1,6 @@
 import { canonicalizeTonePointStatus, isToneThreshold } from '@quiver/types'
 import { retainHimsaWeberAndMasking } from './audgWeberMasking'
+import { retainHimsaComfortLevels } from './audgComfortLevels'
 import { isRecord } from './guards'
 import type { EarSideKey } from './sunoEarSide'
 import {
@@ -7,7 +8,8 @@ import {
   isAidedHearingInstrumentCondition,
   type AudgDataV1,
 } from './sunoNoahHimsaProjections'
-import { decodePrivateBlobFromAction } from './sunoNoahXmlDecode'
+import { decodePrivateBlobString } from './sunoNoahXmlDecode'
+import type { LoggedNoahParseRejection } from '../noahEs/noahParseRejection'
 import {
   audgEarSideFromHimsaText,
   classifyStimulusSignalOutput,
@@ -181,7 +183,10 @@ export function pickBetterAudg(
   const privateScore = scoreAudgProjection(fromPrivate)
   if (himsa != null && fromPrivate != null) {
     if (privateScore > himsaScore) {
-      return { audg: retainHimsaWeberAndMasking(fromPrivate, himsa), usedPrivate: true }
+      return {
+        audg: retainHimsaComfortLevels(retainHimsaWeberAndMasking(fromPrivate, himsa), himsa),
+        usedPrivate: true,
+      }
     }
     return { audg: mergeAudgProjections(himsa, fromPrivate), usedPrivate: true }
   }
@@ -289,20 +294,26 @@ export function enrichAudgFromPrivateBlob(
   action: unknown,
   himsaAudg: AudgDataV1 | null,
   onUnrecognized?: (event: UnrecognizedTokenLog) => void,
-): { audg: AudgDataV1 | null; usedPrivate: boolean } {
+): {
+  audg: AudgDataV1 | null
+  usedPrivate: boolean
+  rejections?: LoggedNoahParseRejection[]
+} {
   if (!shouldEnrichFromPrivateBlob(himsaAudg, action)) {
     if (himsaAudg != null) {
       return { audg: { ...himsaAudg, projectionSource: 'himsa' }, usedPrivate: false }
     }
     return { audg: null, usedPrivate: false }
   }
-  const parsed = decodePrivateBlobFromAction(action)
-  if (parsed == null) {
+  const decoded = readPrivateBlob(action)
+  const rejected = decoded.rejections.length > 0 ? { rejections: decoded.rejections } : {}
+  if (decoded.document == null) {
     if (himsaAudg != null) {
-      return { audg: { ...himsaAudg, projectionSource: 'himsa' }, usedPrivate: false }
+      return { audg: { ...himsaAudg, projectionSource: 'himsa' }, usedPrivate: false, ...rejected }
     }
-    return { audg: null, usedPrivate: false }
+    return { audg: null, usedPrivate: false, ...rejected }
   }
+  const parsed = decoded.document
   const privateAudg = projectAudgFromPrivateData(parsed, onUnrecognized)
   const picked = pickBetterAudg(himsaAudg, privateAudg)
   if (himsaAudg == null || picked.audg == null) return picked
@@ -310,6 +321,22 @@ export function enrichAudgFromPrivateBlob(
     audg: overlayHimsaNonThresholdStatuses(picked.audg, himsaAudg),
     usedPrivate: picked.usedPrivate,
   }
+}
+
+function readPrivateBlob(action: unknown): {
+  document: Record<string, unknown> | null
+  rejections: LoggedNoahParseRejection[]
+} {
+  if (!isRecord(action)) return { document: null, rejections: [] }
+  const detailData = isRecord(action.detail_data) ? action.detail_data : null
+  const privateBlob =
+    typeof detailData?.privateBlob === 'string'
+      ? detailData.privateBlob
+      : typeof action.privateBlob === 'string'
+        ? action.privateBlob
+        : ''
+  if (privateBlob.length === 0) return { document: null, rejections: [] }
+  return decodePrivateBlobString(privateBlob)
 }
 
 function asMeasureEarSide(side: string | undefined): EarSideKey | null {

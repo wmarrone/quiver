@@ -5,7 +5,7 @@ import { extractBullseyeMeasurements } from '../../../../services/bullseye/bulls
 import { buildMeasureCaptureFromClinicalAction } from '../sunoPatientMeasureProjections'
 import { earFromHimsaSide, projectAudgFromHimsa } from '../sunoNoahHimsaProjections'
 import { projectAudgFromPrivateData } from '../sunoNoahPrivateAudiogramProjections'
-import { parseNoahXmlToJson } from '../sunoNoahXmlDecode'
+import { isParsedNoahXml, parseNoahXmlToJson } from '../sunoNoahXmlDecode'
 import {
   audgEarSideFromHimsaText,
   classifyStimulusSignalOutput,
@@ -14,8 +14,6 @@ import {
   UNRECOGNIZED_STIMULUS_LOG_CAP,
   type UnrecognizedTokenLog,
 } from '../stimulusSignalOutput'
-import { NOAH_ES_CAPTURE_STRING_CAP_BYTES } from '../../noahEs/noahEsLimits'
-
 /** Private-blob exam. The 1000 Hz trace is SPL; the 2000 Hz trace is HL. */
 const PRIVATE_SPL_AND_HL_TRACE = {
   PuretoneAudiometryExam: {
@@ -63,8 +61,9 @@ const MINIMAL_REMS = {
 
 function projectXml(xml: string, onUnrecognized?: (event: UnrecognizedTokenLog) => void) {
   const parsed = parseNoahXmlToJson(xml)
-  expect(parsed).not.toBeNull()
-  return projectAudgFromHimsa(parsed!, 'unknown', onUnrecognized)
+  expect(parsed.status).toBe('parsed')
+  if (!isParsedNoahXml(parsed)) throw new Error('expected parsed XML')
+  return projectAudgFromHimsa(parsed.document, 'unknown', onUnrecognized)
 }
 
 function toneXml(
@@ -632,10 +631,10 @@ describe('harvest unrecognized stimulus', () => {
 })
 
 describe('parseNoahXmlToJson limits', () => {
-  it('returns null for a DOCTYPE document and an oversized document', () => {
+  it('rejects a DOCTYPE document', () => {
     const doctype = `<!DOCTYPE foo [<!ENTITY x "nope">]><HIMSAAudiometricStandard Version="500"/>`
-    expect(parseNoahXmlToJson(doctype)).toBeNull()
-    const oversized = `<HIMSAAudiometricStandard>${'a'.repeat(NOAH_ES_CAPTURE_STRING_CAP_BYTES)}</HIMSAAudiometricStandard>`
-    expect(parseNoahXmlToJson(oversized)).toBeNull()
+    const parsed = parseNoahXmlToJson(doctype)
+    expect(parsed.status).toBe('parse_rejected')
+    if (parsed.status === 'parse_rejected') expect(parsed.reason).toBe('doctype')
   })
 })

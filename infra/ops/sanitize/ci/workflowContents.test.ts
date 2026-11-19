@@ -46,7 +46,6 @@ describe('sanitize image workflow', () => {
     for (const command of [
       'pnpm lint',
       'pnpm typecheck',
-      'pnpm test',
       'pnpm migration:lint',
       'pnpm build',
       'test:integration',
@@ -60,6 +59,13 @@ describe('sanitize image workflow', () => {
       expect(image, command).toContain(command)
       expect(pullRequest, command).toContain(command)
     }
+    expect(image).toContain('pnpm test')
+    expect(pullRequest).toContain('pnpm --filter @quiver/api test --shard=')
+    expect(pullRequest).toContain('pnpm --filter @quiver/web test --shard=')
+    expect(pullRequest).toContain('turbo run test --continue')
+    expect(pullRequest).toContain('pnpm --filter @quiver/api test:coverage')
+    expect(job(pullRequest, 'validate')).not.toContain('test --shard')
+    expect(job(pullRequest, 'validate')).not.toContain('test:coverage')
     expect(job(image, 'sanitize-build')).toContain('## sanitize-build')
     expect(image).not.toContain('continue-on-error')
     expect(deployTest).not.toContain('sanitize-build')

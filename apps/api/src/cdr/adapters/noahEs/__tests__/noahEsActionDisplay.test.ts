@@ -1,4 +1,15 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
+import type * as XmlDecode from '../../suno/sunoNoahXmlDecode'
+import { NOAH_ES_DISPLAY_PARSE_CAP_BYTES } from '../noahEsLimits'
+
+const { decodeBase64Utf8 } = vi.hoisted(() => ({ decodeBase64Utf8: vi.fn() }))
+
+vi.mock('../../suno/sunoNoahXmlDecode', async (importOriginal) => {
+  const actual = await importOriginal<typeof XmlDecode>()
+  decodeBase64Utf8.mockImplementation(actual.decodeBase64Utf8)
+  return { ...actual, decodeBase64Utf8 }
+})
+
 import { buildNoahEsActionDisplay } from '../noahEsActionDisplay'
 
 const AUDIOGRAM_XML = Buffer.from(
@@ -113,5 +124,59 @@ describe('buildNoahEsActionDisplay', () => {
     )
     expect(result.omittedField).toBe(true)
     expect(JSON.stringify(result)).not.toContain('photo')
+  })
+
+  it('stubs an action over the display cap from its encoded length without decoding it', () => {
+    decodeBase64Utf8.mockClear()
+    const encoded = 'A'.repeat(Math.ceil(((NOAH_ES_DISPLAY_PARSE_CAP_BYTES + 16) * 4) / 3))
+    const result = display({
+      dataTypeCode: 4,
+      data: { legacyData: { base64EncodedData: encoded } },
+    })
+    expect(decodeBase64Utf8).not.toHaveBeenCalled()
+    expect(result.presentation).toBe('stub')
+    expect(result.parseRejections?.[0]?.reason).toBe('over_display_cap')
+    expect(JSON.stringify(result)).not.toContain(encoded)
+  })
+
+  it('stubs an action over the remaining request budget without decoding it or spending the budget', () => {
+    decodeBase64Utf8.mockClear()
+    const encoded = Buffer.from('<Note>' + 'a '.repeat(2000) + '</Note>', 'utf8').toString('base64')
+    const reviewBudget = { remainingBytes: 1000 }
+    const result = buildNoahEsActionDisplay({
+      captureSlug: 'capslug',
+      rawPayload: { dataTypeCode: 4, data: { legacyData: { base64EncodedData: encoded } } },
+      sessionId: null,
+      dataType: null,
+      omittedField: false,
+      reviewBudget,
+    })
+    expect(decodeBase64Utf8).not.toHaveBeenCalled()
+    expect(result.parseRejections?.[0]?.reason).toBe('over_review_budget')
+    expect(reviewBudget.remainingBytes).toBe(1000)
+  })
+
+  it('builds the stub of an unloaded action from the database summary alone', () => {
+    decodeBase64Utf8.mockClear()
+    const result = buildNoahEsActionDisplay({
+      captureSlug: 'capslug',
+      rawPayload: null,
+      sessionId: null,
+      dataType: 256,
+      omittedField: false,
+      reviewBudget: { remainingBytes: 10 },
+      unloaded: {
+        encodedChars: 4000,
+        description: 'Journal',
+        actionDate: '2024-01-02T15:04:05',
+      },
+    })
+    expect(decodeBase64Utf8).not.toHaveBeenCalled()
+    expect(result).toMatchObject({
+      label: 'Journal',
+      actionDate: '2024-01-02T15:04:05.000Z',
+      presentation: 'stub',
+      parseRejections: [{ reason: 'over_review_budget' }],
+    })
   })
 })

@@ -41,6 +41,9 @@ A NOAH action also has a separate **private data slot**, written by the module t
 - **`SpeechDiscriminationAudiogram[]`** — word recognition (`StimulusLevel`, `ScorePercent`, `SpeechPointStatus`).
 - **`SpeechReceptionThresholdAudiogram[]`** — speech reception threshold points.
 - **`UncomfortableLevel[]`** — UCL audiograms with full conditions and tone points.
+- **`MostComfortableLevel[]`** — most comfortable level audiograms, with the same conditions and tone points as uncomfortable level.
+- **`SpeechMostComfortableLevel[]`** — speech most comfortable level. Points are read from `SpeechMostComfortablePoint` or `SpeechMostComfortablePoints`. When a section has both, the first of those elements that is present is the one that is read.
+- **`SpeechUncomfortableLevel[]`** — speech uncomfortable level. Points are read from `SpeechUncomfortablePoint` or `SpeechUncomfortablePoints`. When a section has both, the first of those elements that is present is the one that is read.
 - **`FrequenciesUsedForToneAverage`** — left and right pure-tone-average frequency lists.
 - **`ToneNotes`** — audiometer make, model, serial, and last calibration, when present.
 - **`Weber`** — a public element. The projection keeps it as optional `weber`. The collection ear is `binaural`, and lateralization (where the patient heard the tone) is a separate field on each point.
@@ -103,7 +106,7 @@ The current decoder handles Suno's compression wrapper only, not this envelope, 
 
 ### 6.1 AUDG
 
-**Kept:** per-ear `tonePoints` (frequency, level, status, masked, optional `maskingLevelDb`), air and bone conduction, aided condition, audiometer notes, `conditions`, `speechDiscrimination`, `speechReception`, `uncomfortableLevel`, and `ptaAverages`.
+**Kept:** per-ear `tonePoints` (frequency, level, status, masked, optional `maskingLevelDb`), air and bone conduction, aided condition, audiometer notes, `conditions`, `speechDiscrimination`, `speechReception`, `uncomfortableLevel`, optional `mostComfortableLevel`, optional `speechMostComfortableLevel`, optional `speechUncomfortableLevel`, optional `maskingLevelDb` on a speech point, and `ptaAverages`.
 
 On the Suno path, a private-blob merge adds bone-conduction ears, masking levels, and missing ears when Suno's public decode is incomplete. A HIMSA `CouldNotTest`, `DidNotTest`, `NotMeasurable`, or `Unrecognized` status is copied onto the private ear that matches side, stimulus, and aided or unaided. When no ear is in that aided class, the status is copied onto every ear with the same side and stimulus. When the HIMSA stimulus cannot be determined, the status is not copied onto an air-conduction ear. On NOAH ES that detail is expected in the public XML (§3.1).
 
@@ -111,11 +114,13 @@ On the Suno path, a private-blob merge adds bone-conduction ears, masking levels
 
 Bullseye and the Arrow Speech Index score an ear only when the stimulus is the literal value `AC` and the ear is left or right. Bone, sound field, binaural, `OTHER`, and a missing stimulus do not score. A hearing-level unit does not turn a missing stimulus into air conduction.
 
-The projection also keeps optional `weber` and `additionalMasking`. Weber's ear is `binaural`, and lateralization is stored separately from that ear. Additional masking is a sibling of the masking already stored on a tone point. Neither collection is scored, and neither is drawn on the chart. Tone-point masking is unchanged.
+The projection also keeps optional `weber` and `additionalMasking`. Weber's ear is `binaural`, and lateralization is stored separately from that ear. Additional masking is a sibling of the masking already stored on a tone point. Neither collection is scored, and neither is drawn on the chart. Weber is listed in the table under the chart, and additional masking is listed there when that entry is on. Neither is a threshold series. Tone-point masking is unchanged.
+
+Bullseye and the Arrow Speech Index do not read `mostComfortableLevel`, `speechMostComfortableLevel`, or `speechUncomfortableLevel`. Tone MCL and tone UCL are drawn as `M` and `U` in the ear colour, joined with a dashed line. SRT, speech discrimination, speech MCL, speech UCL, and Weber are listed in the table under the chart. The viewing user can hide a present element for that view. The choice is not stored. Ship the web image that accepts these keys before the API image that writes them. This bundle does not run the clinical-measures backfill.
 
 `levelDb` is the raw stimulus level from `StimulusLevel`. `levelUnit` is `hl`, `spl`, or `unknown`. A stored row that has not been rewritten has no `levelUnit`, and that absence means hearing level. A newly projected record with no `StimulusdBWeighting` element stores `hl`, the HIMSA format 500 default for that element. An empty element, whitespace, or any token other than a whole `HL` or `SPL` stores `unknown`. An empty element or whitespace is not written to the unrecognized-token log. Any other unrecognized token is sanitized, and the log names the field it came from: `StimulusSignalOutput` or `StimulusdBWeighting`.
 
-An SPL point is labelled dB SPL and left off the dB HL chart. An unrecognized unit is labelled and left off the same chart. Neither enters the Bullseye audiogram map or either Arrow Speech Index audiogram map. The chart axis stays dB HL. SPL is not converted to hearing level. A later conversion extends `hearingLevelDb`. Callers keep using that one function.
+An SPL point is labelled dB SPL and left off the dB HL chart. An unrecognized unit is labelled and left off the same chart. Neither enters the Bullseye audiogram map or either Arrow Speech Index audiogram map. The chart axis stays dB HL. SPL is not converted to hearing level.
 
 The clinical-measures backfill summary records `audg_level_unit_spl` and `audg_level_unit_unknown`. Each is an integer count of projected ear tone points with that unit, and neither count carries patient data. The dry run and the writing run record both counts from the same projection, so the dry run shows how many points leave the maps before a write.
 

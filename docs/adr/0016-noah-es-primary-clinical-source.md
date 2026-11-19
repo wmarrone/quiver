@@ -38,7 +38,7 @@ Two findings from the KB sample exports correct earlier assumptions, recorded in
 
 **Capture.**
 
-- **Capture everything NOAH ES returns, losslessly.** The raw capture is the action or chart body as HIMSA delivered it — compressed blobs stay compressed. The existing 256 KB per-string cap stays (the largest private blob in the samples is about 50 KB encoded); if it ever fires, the capture itself records which paths were dropped, and the cap is revisited for that field. Capturing data Quiver cannot yet interpret is the point, not a cost to minimize.
+- **Capture everything NOAH ES returns, losslessly.** The raw capture is the action or chart body as HIMSA delivered it — compressed blobs stay compressed. The per-string capture cap is 6 MiB and the whole raw capture stops at 16 MiB. A drop records the path and a rejection reason with the byte size. XML parse, base64 decode, and inflate have their own caps, and a rejection is stored the same way. Capturing data Quiver cannot yet interpret is the point, not a cost to minimize.
 - **Never store decompressed copies.** A projector decompresses in memory and keeps only the fields it uses.
 - **One current raw payload per NOAH record.** NOAH is the system of record and keeps its own history. Superseded payload bytes are released once the newer version is captured and projected (the ADR-0015 amendment). History of Quiver's own outputs is a journey snapshot at compute time (FEAT-50 §6), not a trail of raw versions.
 
@@ -91,7 +91,7 @@ Two findings from the KB sample exports correct earlier assumptions, recorded in
 
 - No NOAH ES request Quiver can make returns an action's private data, and HIMSA offers no way to get it.
 - A major manufacturer's private format is encrypted.
-- The 256 KB string cap drops a field Quiver needs.
+- A granted field we need is larger than the 6 MiB string cap, the 16 MiB capture cap, or the 4 MiB parse cap.
 - Raw capture volume grows faster than practice count.
 - The KB import is used for anything other than history.
 - Suno exposes clinical data NOAH ES does not.

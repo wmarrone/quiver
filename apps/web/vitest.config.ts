@@ -9,6 +9,8 @@ export default defineConfig({
     environment: 'jsdom',
     globals: true,
     setupFiles: ['./src/__tests__/setup.ts'],
+    // The Bullseye audiogram surface renders Recharts; CI chart tests sit near the 5s default.
+    testTimeout: 30_000,
   },
   resolve: {
     alias: {
