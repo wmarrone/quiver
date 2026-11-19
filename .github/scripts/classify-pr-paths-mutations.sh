@@ -238,10 +238,10 @@ run_case M13
 # --- M14 / D13 drop always() from every job if ---
 prepare M14
 replace_n "$work/M14.workflow" \
-  'if: "${{ always() && (cancelled() || !(needs.changes.result == '\''success'\'' && needs.changes.outputs.plan_only == '\''true'\'')) }}"' \
-  'if: "${{ (cancelled() || !(needs.changes.result == '\''success'\'' && needs.changes.outputs.plan_only == '\''true'\'')) }}"' \
+  'if: "${{ always() && github.event.pull_request.draft != true && (cancelled() || !(needs.changes.result == '\''success'\'' && needs.changes.outputs.plan_only == '\''true'\'')) }}"' \
+  'if: "${{ github.event.pull_request.draft != true && (cancelled() || !(needs.changes.result == '\''success'\'' && needs.changes.outputs.plan_only == '\''true'\'')) }}"' \
   8
-replace_n "$work/M14.workflow" 'if: "${{ always() }}"' 'if: "${{ success() }}"' 3
+replace_n "$work/M14.workflow" 'if: "${{ always() && github.event.pull_request.draft != true }}"' 'if: "${{ success() }}"' 3
 run_case M14
 # --- M36 skip the self-test with if false ---
 prepare M36
