@@ -692,6 +692,23 @@ const ACTIVE_LICENSED_VALUE_RUNNERS: Partial<Record<Himsa13RecordId, () => AudgD
     return [audg]
   },
 
+  // Otosuite 4.92.3.386.docx — the HIMSAAudiometricStandard block is over the old 256 KiB cap.
+  // The licensed block must parse (no parse_rejected) under the 4 MiB parse cap and project
+  // to a tone-threshold audiogram with both ears.
+  HIMSA53: () => {
+    const row = manifestRow('HIMSA53')
+    const block = extractHimsaAudiometricXmlBlocks(readRecordFile(row, row.xmlFile))[0]!
+    const blockBytes = Buffer.byteLength(block, 'utf8')
+    expect(blockBytes).toBeGreaterThan(256 * 1024)
+    expect(blockBytes).toBeLessThanOrEqual(NOAH_ES_PARSE_CAP_BYTES)
+    expect(parseNoahXmlToJson(block).status).toBe('parsed')
+
+    const audg = projectSingleLicensedAudiogram('HIMSA53')
+    expect(audg.ears.some((ear) => ear.earSide === 'left')).toBe(true)
+    expect(audg.ears.some((ear) => ear.earSide === 'right')).toBe(true)
+    return [audg]
+  },
+
   // QVR-70 D4 #9: Primus_4.0.0.0.docx — AC Right & Left @ 10 dB; 6k Masked NotMeasurable 50 dB, 8k Masked NoResponse 50 dB; BC Right & Left @ 50 dB (125 NR, 250 NotMeasurable).
   HIMSA54: () => {
     const audg = projectSingleLicensedAudiogram('HIMSA54')
@@ -1034,11 +1051,11 @@ describe('HIMSA 1.3 manifest, synthetic stand-ins, and licensed pack records', (
     }
 
     // Parking any other id (for example HIMSA46) fails this pin. QVR-72 Weber and
-    // additional-masking checks (HIMSA42, HIMSA43, HIMSA50) and the HIMSA53 decode-cap
-    // check stay parked; nothing else may join that set.
+    // additional-masking checks (HIMSA42, HIMSA43, HIMSA50) stay parked; nothing else may
+    // join that set.
     expect(
       HIMSA_13_LICENSED_VALUE_CHECKS.filter((row) => row.status === 'parked').map((row) => row.id),
-    ).toEqual(['HIMSA42', 'HIMSA43', 'HIMSA50', 'HIMSA53'])
+    ).toEqual(['HIMSA42', 'HIMSA43', 'HIMSA50'])
   })
 
   it('tracks the three QVR-72 Weber and AdditionalMasking licensed records and parks the format 502 schema defect', () => {
@@ -1149,13 +1166,13 @@ describe('HIMSA 1.3 manifest, synthetic stand-ins, and licensed pack records', (
     }
 
     // HIMSA53 carries a 352,015-byte HIMSAAudiometricStandard. It was rejected under the old
-    // 256 KB cap and must now parse.
+    // 256 KB cap and must now parse, with no parse_rejected.
     const himsa53 = manifestRow('HIMSA53')
     const himsa53Block = extractHimsaAudiometricXmlBlocks(
       readRecordFile(himsa53, himsa53.xmlFile),
     )[0]!
     expect(Buffer.byteLength(himsa53Block, 'utf8')).toBeGreaterThan(262_144)
-    expect(isParsedNoahXml(parseNoahXmlToJson(himsa53Block))).toBe(true)
+    expect(parseNoahXmlToJson(himsa53Block).status).toBe('parsed')
 
     const oversized = `<HIMSAAudiometricStandard>${'a'.repeat(NOAH_ES_PARSE_CAP_BYTES)}</HIMSAAudiometricStandard>`
     const rejected = parseNoahXmlToJson(oversized)

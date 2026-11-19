@@ -986,11 +986,10 @@ export const HIMSA_13_LICENSED_VALUE_CHECKS: readonly Himsa13LicensedValueCheck[
   },
   {
     id: 'HIMSA53',
-    check: 'HIMSA53 Otosuite 4.92.3.386 oversized PrivateAudiogramData HIMSAAudiometricStandard',
-    status: 'parked',
+    check:
+      'HIMSA53 Otosuite 4.92.3.386 oversized PrivateAudiogramData HIMSAAudiometricStandard parses under the 4 MiB parse cap',
+    status: 'active',
     source: 'Otosuite 4.92.3.386.docx',
-    defect:
-      'HIMSA53 (Otosuite 4.92.3.386): HIMSAAudiometricStandard is 352,015 bytes (carries a 286,805-byte PrivateAudiogramData child). The old 262,144-byte cap rejected it; it now parses under the 4 MiB NOAH_ES_PARSE_CAP_BYTES. The value check against the report is still parked until it is written',
   },
   {
     id: 'HIMSA54',
