@@ -314,6 +314,169 @@ function assertNonThresholdExcludedFromMaps(
   }
 }
 
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+function asPlainRecords(value: unknown): Record<string, unknown>[] {
+  if (value == null) return []
+  const list = Array.isArray(value) ? value : [value]
+  return list.filter(isPlainRecord)
+}
+
+function finiteNumber(value: unknown): number | null {
+  if (typeof value === 'number' && Number.isFinite(value)) return value
+  if (typeof value === 'string' && value.trim().length > 0) {
+    const parsed = Number.parseFloat(value)
+    return Number.isFinite(parsed) ? parsed : null
+  }
+  return null
+}
+
+function isNormalStatus(raw: unknown): boolean {
+  return typeof raw === 'string' && raw.trim().toLowerCase() === 'normal'
+}
+
+const WALKED_MASKING_PARENTS = [
+  { section: 'ToneThresholdAudiogram', pointKeys: ['TonePoints', 'TonePoint'] },
+  { section: 'SpeechDiscriminationAudiogram', pointKeys: ['SpeechDiscriminationPoints'] },
+] as const
+
+const UNWALKED_MASKING_PARENTS = [
+  { section: 'SpeechReceptionThresholdAudiogram', pointKeys: ['SpeechReceptionPoints'] },
+  { section: 'UncomfortableLevel', pointKeys: ['TonePoints', 'TonePoint'] },
+  { section: 'MostComfortableLevel', pointKeys: ['TonePoints', 'TonePoint'] },
+  {
+    section: 'SpeechMostComfortableLevel',
+    pointKeys: ['SpeechMostComfortablePoints', 'SpeechMostComfortablePoint'],
+  },
+  {
+    section: 'SpeechUncomfortableLevel',
+    pointKeys: ['SpeechUncomfortablePoints', 'SpeechUncomfortablePoint'],
+  },
+] as const
+
+function firstChildren(
+  section: Record<string, unknown>,
+  keys: readonly string[],
+): Record<string, unknown>[] {
+  for (const key of keys) {
+    if (Object.prototype.hasOwnProperty.call(section, key) && section[key] != null) {
+      return asPlainRecords(section[key])
+    }
+  }
+  return []
+}
+
+function collectNestedMasking(
+  std: Record<string, unknown>,
+  groups: readonly { section: string; pointKeys: readonly string[] }[],
+): {
+  points: { parent: Record<string, unknown>; masking: Record<string, unknown> }[]
+  loose: boolean
+} {
+  const points: { parent: Record<string, unknown>; masking: Record<string, unknown> }[] = []
+  let loose = false
+  for (const group of groups) {
+    for (const section of asPlainRecords(std[group.section])) {
+      if (section.AdditionalMaskingPoint != null) loose = true
+      for (const parent of firstChildren(section, group.pointKeys)) {
+        for (const masking of asPlainRecords(parent.AdditionalMaskingPoint)) {
+          points.push({ parent, masking })
+        }
+      }
+    }
+  }
+  return { points, loose }
+}
+
+function licensedAudiogramPairs(
+  id: Himsa13RecordId,
+): { std: Record<string, unknown>; audg: AudgDataV1 | null }[] {
+  const row = manifestRow(id)
+  expect(row.source).toBe('licensed')
+  const rawSource = row.audiogramFromBin
+    ? readRecordFile(row, row.binFile!)
+    : readRecordFile(row, row.xmlFile)
+  const blocks = row.audiogramFromBin ? [rawSource] : extractHimsaAudiometricXmlBlocks(rawSource)
+  const pairs: { std: Record<string, unknown>; audg: AudgDataV1 | null }[] = []
+  for (const block of blocks) {
+    const parsed = parseNoahXmlToJson(block)
+    expect(isParsedNoahXml(parsed), `${id} parse`).toBe(true)
+    if (!isParsedNoahXml(parsed)) continue
+    const std = parsed.document.HIMSAAudiometricStandard
+    if (!isPlainRecord(std)) continue
+    const audg = projectAudgFromHimsa(parsed.document, 'unknown')
+    if (audg != null) expect(JSON.stringify(audg)).not.toContain('SupplementaryData')
+    pairs.push({ std, audg })
+  }
+  return pairs
+}
+
+/** Spec literals already in this file, from the three licensed vendor reports. */
+const expectedQvr72Spec = {
+  HIMSA42: {
+    weber: {
+      earSide: 'binaural' as const,
+      points: [
+        { frequencyHz: 250, lateralization: 'left' as const },
+        { frequencyHz: 500, lateralization: 'midline' as const },
+        { frequencyHz: 1000, lateralization: 'unknown' as const },
+      ],
+    },
+    additionalMaskingSample: {
+      earSide: 'right' as const,
+      frequencyHz: 125,
+      maskingLevelDb: 40,
+    },
+  },
+  HIMSA43: {
+    weber: {
+      earSide: 'binaural' as const,
+      points: [
+        { frequencyHz: 500, lateralization: 'right' as const },
+        { frequencyHz: 1000, lateralization: 'midline' as const },
+        { frequencyHz: 2000, lateralization: 'unknown' as const },
+        { frequencyHz: 4000, lateralization: 'left' as const },
+      ],
+    },
+  },
+  HIMSA50: {
+    weber: {
+      earSide: 'binaural' as const,
+      points: [{ frequencyHz: 1000, lateralization: 'midline' as const }],
+    },
+  },
+} as const
+
+function assertQvr72Projection(id: 'HIMSA42' | 'HIMSA43' | 'HIMSA50', audg: AudgDataV1): void {
+  if (id === 'HIMSA42') {
+    expect(audg.weber).toEqual(expectedQvr72Spec.HIMSA42.weber)
+    expect(audg.additionalMasking).toContainEqual(
+      expect.objectContaining(expectedQvr72Spec.HIMSA42.additionalMaskingSample),
+    )
+    const sample = expectedQvr72Spec.HIMSA42.additionalMaskingSample
+    const statuses: unknown[] = []
+    for (const { std } of licensedAudiogramPairs(id)) {
+      for (const { parent, masking } of collectNestedMasking(std, WALKED_MASKING_PARENTS).points) {
+        if (
+          finiteNumber(parent.StimulusFrequency) === sample.frequencyHz &&
+          finiteNumber(masking.AdditionalMaskingLevel) === sample.maskingLevelDb
+        ) {
+          statuses.push(masking.AdditionalMaskingPointStatus)
+        }
+      }
+    }
+    expect(statuses.length).toBeGreaterThan(0)
+    for (const status of statuses) {
+      expect(typeof status === 'string' && status.trim().toLowerCase() === 'normal').toBe(true)
+    }
+    return
+  }
+  expect(audg.weber).toEqual(expectedQvr72Spec[id].weber)
+  expect(audg.additionalMasking).toBeUndefined()
+}
+
 /**
  * Active value-check registry keyed by licensed record id.
  * Every expected literal below is copied from the HIMSA 1.3 per-record `.docx`
@@ -796,6 +959,22 @@ const ACTIVE_LICENSED_VALUE_RUNNERS: Partial<Record<Himsa13RecordId, () => AudgD
     expect(pointAt(findEar(audg, 'left', 'SF', { aided: true }), 1000).levelDb).toBe(110)
     return [audg]
   },
+
+  HIMSA42: () => {
+    const audg = projectSingleLicensedAudiogram('HIMSA42')
+    assertQvr72Projection('HIMSA42', audg)
+    return [audg]
+  },
+  HIMSA43: () => {
+    const audg = projectSingleLicensedAudiogram('HIMSA43')
+    assertQvr72Projection('HIMSA43', audg)
+    return [audg]
+  },
+  HIMSA50: () => {
+    const audg = projectSingleLicensedAudiogram('HIMSA50')
+    assertQvr72Projection('HIMSA50', audg)
+    return [audg]
+  },
 }
 
 describe('HIMSA 1.3 manifest, synthetic stand-ins, and licensed pack records', () => {
@@ -1050,15 +1229,13 @@ describe('HIMSA 1.3 manifest, synthetic stand-ins, and licensed pack records', (
       ).toBe('active')
     }
 
-    // Parking any other id (for example HIMSA46) fails this pin. QVR-72 Weber and
-    // additional-masking checks (HIMSA42, HIMSA43, HIMSA50) stay parked; nothing else may
-    // join that set.
+    // Parking any id fails this pin. The format 502 Weber checks are active.
     expect(
       HIMSA_13_LICENSED_VALUE_CHECKS.filter((row) => row.status === 'parked').map((row) => row.id),
-    ).toEqual(['HIMSA42', 'HIMSA43', 'HIMSA50'])
+    ).toEqual([])
   })
 
-  it('tracks the three QVR-72 Weber and AdditionalMasking licensed records and parks the format 502 schema defect', () => {
+  it('projects the three QVR-72 format 502 Weber records against the spec literals', () => {
     const names: readonly string[] = HIMSA_13_RECORD_IDS.map((row) => row.name)
     const present = QVR72_RECORD_NAMES.flatMap((name) => {
       if (!names.includes(name)) return []
@@ -1067,67 +1244,51 @@ describe('HIMSA 1.3 manifest, synthetic stand-ins, and licensed pack records', (
     })
     expect(present.map((row) => row.manifest.id)).toEqual(['HIMSA42', 'HIMSA43', 'HIMSA50'])
 
-    // Spec literals from Format502AudSample.docx, GSI Suite 2.11.docx, and OtoAccess2.2.docx
-    // (plus HIMSA 502 Audiogram Data Standard WeberPoints / AdditionalMaskingPoint elements):
-    const expectedQvr72Spec = {
-      HIMSA42: {
-        weber: {
-          earSide: 'binaural' as const,
-          points: [
-            { frequencyHz: 250, lateralization: 'left' as const },
-            { frequencyHz: 500, lateralization: 'midline' as const },
-            { frequencyHz: 1000, lateralization: 'unknown' as const },
-          ],
-        },
-        additionalMaskingSample: {
-          earSide: 'right' as const,
-          frequencyHz: 125,
-          maskingLevelDb: 40,
-        },
-      },
-      HIMSA43: {
-        weber: {
-          earSide: 'binaural' as const,
-          points: [
-            { frequencyHz: 500, lateralization: 'right' as const },
-            { frequencyHz: 1000, lateralization: 'midline' as const },
-            { frequencyHz: 2000, lateralization: 'unknown' as const },
-            { frequencyHz: 4000, lateralization: 'left' as const },
-          ],
-        },
-      },
-      HIMSA50: {
-        weber: {
-          earSide: 'binaural' as const,
-          points: [{ frequencyHz: 1000, lateralization: 'midline' as const }],
-        },
-      },
-    } as const
-
     for (const { manifest } of present) {
       const checkRow = HIMSA_13_LICENSED_VALUE_CHECKS.find((row) => row.id === manifest.id)
-      expect(checkRow).toBeDefined()
+      expect(checkRow?.status).toBe('active')
       const audg = projectSingleLicensedAudiogram(manifest.id)
       expect(JSON.stringify(audg)).not.toContain('SupplementaryData')
+      if (manifest.id === 'HIMSA42' || manifest.id === 'HIMSA43' || manifest.id === 'HIMSA50') {
+        assertQvr72Projection(manifest.id, audg)
+      }
+    }
+  })
 
-      if (checkRow!.status === 'active') {
-        if (manifest.id === 'HIMSA42') {
-          expect(audg.weber).toEqual(expectedQvr72Spec.HIMSA42.weber)
-          expect(audg.additionalMasking).toContainEqual(
-            expect.objectContaining(expectedQvr72Spec.HIMSA42.additionalMaskingSample),
-          )
-        } else if (manifest.id === 'HIMSA43') {
-          expect(audg.weber).toEqual(expectedQvr72Spec.HIMSA43.weber)
-        } else if (manifest.id === 'HIMSA50') {
-          expect(audg.weber).toEqual(expectedQvr72Spec.HIMSA50.weber)
+  it('omits weber and additionalMasking on format 502 records that do not carry those trees', () => {
+    const format502 = HIMSA_13_RECORDS.filter(
+      (row) => row.source === 'licensed' && row.format === 502,
+    )
+    expect(format502.map((row) => row.id)).toEqual(
+      expect.arrayContaining(['HIMSA42', 'HIMSA45', 'HIMSA47', 'HIMSA50']),
+    )
+    for (const row of format502) {
+      for (const { std, audg } of licensedAudiogramPairs(row.id)) {
+        if (audg == null) continue
+        if (std.WeberPoints == null) expect(audg.weber).toBeUndefined()
+        const topLevel = std.AdditionalMasking != null || std.additionalMasking != null
+        const stray = std.AdditionalMaskingPoint != null
+        const walked = collectNestedMasking(std, WALKED_MASKING_PARENTS)
+        const unwalked = collectNestedMasking(std, UNWALKED_MASKING_PARENTS)
+        const unrecognized =
+          stray ||
+          walked.loose ||
+          unwalked.loose ||
+          unwalked.points.length > 0 ||
+          (topLevel && walked.points.length > 0)
+        if (unrecognized || (!topLevel && walked.points.length === 0)) {
+          expect(audg.additionalMasking).toBeUndefined()
+          continue
         }
-      } else {
-        // Parked on QVR-88: prove the tone-threshold body projects cleanly while the
-        // format 502 WeberPoints / nested AdditionalMaskingPoint defect is still present,
-        // so this parked status fails as soon as the parser is fixed without un-parking.
-        expect(audg.ears.length).toBeGreaterThan(0)
-        expect(audg.weber).toBeUndefined()
-        expect(audg.additionalMasking).toBeUndefined()
+        if (topLevel) continue
+        const listable = walked.points.filter(
+          ({ parent, masking }) =>
+            isNormalStatus(masking.AdditionalMaskingPointStatus) &&
+            finiteNumber(parent.StimulusFrequency) != null &&
+            finiteNumber(masking.AdditionalMaskingLevel) != null,
+        )
+        if (listable.length === 0) expect(audg.additionalMasking).toBeUndefined()
+        else expect(audg.additionalMasking).toHaveLength(listable.length)
       }
     }
   })
