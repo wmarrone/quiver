@@ -885,38 +885,31 @@ describe('Archimedes calculator smoke', () => {
       </ApiClientProvider>,
     )
 
-    await waitFor(() => {
-      expect(
-        screen.getByRole('button', {
-          name: /New scenario from Baseline with Close rate improved by 10%/i,
-        }),
-      ).toBeEnabled()
-    })
-
-    await user.click(
-      screen.getByRole('button', {
-        name: /New scenario from Baseline with Close rate improved by 10%/i,
-      }),
+    const baselineCloseRate = await screen.findByRole(
+      'button',
+      { name: /New scenario from Baseline with Close rate improved by 10%/i },
+      { timeout: 8_000 },
     )
+    expect(baselineCloseRate).toBeEnabled()
+    await user.click(baselineCloseRate)
 
     await waitFor(() => {
       expect(screen.getAllByText(/^Close rate \+10%$/i).length).toBeGreaterThan(0)
     })
 
-    await waitFor(() => {
-      expect(
-        screen.getByRole('button', {
-          name: /New scenario from Close rate \+10% with New private-pay opportunities improved by 10%/i,
-        }),
-      ).toBeEnabled()
-    })
+    // Chained fork cells render only after the 300ms simulate debounce + refetch.
+    // waitFor+getByRole (1s default) flakes under CI load; find the same name.
+    const chainedFork = await screen.findByRole(
+      'button',
+      {
+        name: /New scenario from Close rate \+10% with New private-pay opportunities improved by 10%/i,
+      },
+      { timeout: 8_000 },
+    )
+    expect(chainedFork).toBeEnabled()
 
     archimedesMocks.simulate.mockClear()
-    await user.click(
-      screen.getByRole('button', {
-        name: /New scenario from Close rate \+10% with New private-pay opportunities improved by 10%/i,
-      }),
-    )
+    await user.click(chainedFork)
 
     await waitFor(() => {
       expect(

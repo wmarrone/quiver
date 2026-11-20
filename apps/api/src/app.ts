@@ -59,6 +59,7 @@ import { createCdrRouter } from './routes/cdr'
 import { createOrgRelationshipsRouter } from './routes/orgRelationships'
 import { createOrgsRouter } from './routes/orgs'
 import { createMeRouter } from './routes/me'
+import { createSunoSidecarRouter } from './routes/sunoSidecar'
 import { createUsersRouter } from './routes/users'
 import { createAuthDomainsApiRouter, createInternalAuthDomainsRouter } from './routes/authDomains'
 import { createOperatorDocsRouter } from './routes/operatorDocs'
@@ -386,6 +387,7 @@ export async function createApp(
     }),
   )
   app.use('/api/me', createMeRouter(dataSource))
+  app.use('/api/suno/sidecar', createSunoSidecarRouter(dataSource))
   app.use('/api/orgs', createOrgsRouter(authDomainRouteDeps))
   app.use('/api/auth-domains', createAuthDomainsApiRouter(authDomainRouteDeps))
   app.use('/api/internal', createInternalAuthDomainsRouter(authDomainRouteDeps))
