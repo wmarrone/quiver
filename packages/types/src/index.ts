@@ -808,6 +808,7 @@ export type {
   CdrIngestionRunSummary,
 } from './api/cdrIngestionRuns.js'
 export type {
+  NoahActionTreeResponse,
   NoahClinicalReviewAction,
   NoahClinicalReviewDetailResponse,
   NoahClinicalReviewListItem,
@@ -815,6 +816,9 @@ export type {
   NoahClinicalReviewPatient,
   NoahClinicalReviewSession,
   NoahEsPublicValue,
+  NoahRecordTreeCutoffReason,
+  NoahRecordTreeNode,
+  NoahRecordTreeUnit,
 } from './api/noahClinicalReview.js'
 export type {
   NoahDeletedChartResponse,
@@ -1056,6 +1060,8 @@ export {
   cdrPatientVisitListResponseSchema,
   noahClinicalReviewDetailResponseSchema,
   noahClinicalReviewActionSchema,
+  noahActionTreeResponseSchema,
+  noahRecordTreeNodeSchema,
   cdrPaymentDetailResponseSchema,
   cdrPaymentListResponseSchema,
   cdrVisitListResponseSchema,

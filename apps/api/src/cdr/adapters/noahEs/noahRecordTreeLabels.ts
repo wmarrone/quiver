@@ -1,0 +1,33 @@
+/**
+ * Clinician phrases already written in the clinical-measures page or the
+ * audiogram legend. A recorded name that is not here stays unknown.
+ */
+export const NOAH_RECORD_TREE_LABELS: Readonly<Record<string, string>> = {
+  HIMSAAudiometricStandard: 'Audiogram',
+  ToneThresholdAudiogram: 'pure-tone thresholds',
+  EarSide: 'Ear side',
+  SpeechDiscriminationAudiogram: 'Speech discrimination',
+  SpeechReceptionThresholdAudiogram: 'speech reception threshold',
+  UncomfortableLevel: 'Tone UCL',
+  MostComfortableLevel: 'Tone MCL',
+  SpeechMostComfortableLevel: 'Speech MCL',
+  SpeechUncomfortableLevel: 'Speech UCL',
+  Weber: 'Weber',
+  AdditionalMasking: 'additional masking',
+  MaskingLevel: 'Masking',
+  StimulusLevel: 'stimulus level',
+  HIMSARemStandard: 'Real Ear Measurement',
+  RealEarUnaidedResponse: 'unaided',
+  RealEarAidedResponse: 'aided',
+  RealEarOccludedResponse: 'occluded',
+  RealEarInsertionResponse: 'insertion',
+  AcousticImpedanceCompleteMeasurement: 'Impedance measurements',
+  HearingInstrumentFitting: 'Hearing Instrument Fitting',
+  HearingInstrumentSelection: 'Hearing Instrument Selection',
+  HIMSAJournalStandard: 'Journal Entry',
+  Journal: 'Journal Entry',
+}
+
+export function clinicianLabel(recordedName: string): string | null {
+  return NOAH_RECORD_TREE_LABELS[recordedName] ?? null
+}
