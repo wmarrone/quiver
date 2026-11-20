@@ -28,11 +28,37 @@ const BY_SIDE: Record<string, Exclude<AudgEarSide, 'unknown'>> = {
 /** Cap and strip controls before an unrecognized token is logged. No PHI. */
 export const UNRECOGNIZED_STIMULUS_LOG_CAP = 64
 
-/** Field name on the unrecognized-token log. Blank tokens are not logged. */
-export type UnrecognizedTokenLog = {
-  field: 'StimulusSignalOutput' | 'StimulusdBWeighting'
-  token: string
-}
+/**
+ * Unrecognized stimulus token, or an unrecognized Weber / additional-masking shape.
+ * A shape event has no token. Blank stimulus tokens are not logged.
+ */
+export type UnrecognizedTokenLog =
+  | {
+      field: 'StimulusSignalOutput'
+      token: string
+    }
+  | {
+      field: 'StimulusdBWeighting'
+      token: string
+    }
+  | {
+      field: 'Weber'
+      shape: 'unrecognized'
+    }
+  | {
+      field: 'AdditionalMasking'
+      shape: 'unrecognized'
+    }
+  | {
+      field: 'Weber'
+      shape: 'non-normal-status'
+      omittedCount: number
+    }
+  | {
+      field: 'AdditionalMasking'
+      shape: 'non-normal-status'
+      omittedCount: number
+    }
 
 function isStrippedControl(code: number): boolean {
   if (code <= 0x1f || (code >= 0x7f && code <= 0x9f)) return true
