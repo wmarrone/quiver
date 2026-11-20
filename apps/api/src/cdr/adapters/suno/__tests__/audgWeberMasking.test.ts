@@ -555,4 +555,285 @@ describe('Weber and AdditionalMasking', () => {
       }).additionalMasking,
     ).toBeUndefined()
   })
+
+  it('maps format 502 PointStatus without a wrapping Weber or WeberValue', () => {
+    const onUnrecognized = vi.fn()
+    const mapped = mapWeberAndAdditionalMasking(
+      {
+        WeberPoints: {
+          WeberPoint: [
+            { StimulusFrequency: 250, PointStatus: 'Left', StimulusLevel: 10 },
+            { StimulusFrequency: 500, PointStatus: 'Right' },
+            { StimulusFrequency: 1000, PointStatus: 'Center' },
+            { StimulusFrequency: 2000, PointStatus: 'AudibleButCantTellWhichSide' },
+            { StimulusFrequency: 3000, PointStatus: 'NoResponse' },
+            { StimulusFrequency: 4000, PointStatus: 'middle' },
+            { StimulusFrequency: 6000, PointStatus: 'midline' },
+            { StimulusFrequency: 8000, PointStatus: 'SomethingElse' },
+            { StimulusFrequency: 'nope', PointStatus: 'Left' },
+          ],
+        },
+      },
+      onUnrecognized,
+    )
+    expect(mapped.weber).toEqual({
+      earSide: 'binaural',
+      points: [
+        { frequencyHz: 250, lateralization: 'left' },
+        { frequencyHz: 500, lateralization: 'right' },
+        { frequencyHz: 1000, lateralization: 'midline' },
+        { frequencyHz: 2000, lateralization: 'unknown' },
+        { frequencyHz: 3000, lateralization: 'unknown' },
+        { frequencyHz: 4000, lateralization: 'unknown' },
+        { frequencyHz: 6000, lateralization: 'unknown' },
+        { frequencyHz: 8000, lateralization: 'unknown' },
+      ],
+    })
+    expect(mapped.weber?.points[0]).not.toHaveProperty('levelDb')
+    expect(onUnrecognized).not.toHaveBeenCalled()
+  })
+
+  it('keeps a format 502 Weber transducer classified from Signal Output', () => {
+    const mapped = mapWeberAndAdditionalMasking({
+      WeberPoints: {
+        AudMeasurementConditions: { StimulusSignalOutput: 'BoneConductorLeft' },
+        WeberPoint: { StimulusFrequency: 500, PointStatus: 'Left', StimulusLevel: 40 },
+      },
+    })
+    expect(mapped.weber).toEqual({
+      earSide: 'binaural',
+      transducer: 'bone',
+      points: [{ frequencyHz: 500, lateralization: 'left' }],
+    })
+  })
+
+  it('does not read PointStatus or AdditionalMaskingLevel on a format 500 tree', () => {
+    const onUnrecognized = vi.fn()
+    const mapped = mapWeberAndAdditionalMasking(
+      {
+        Weber: { TonePoints: [{ StimulusFrequency: 500, PointStatus: 'Left' }] },
+        AdditionalMasking: { StimulusFrequency: 2000, AdditionalMaskingLevel: 55 },
+      },
+      onUnrecognized,
+    )
+    expect(mapped.weber?.points).toEqual([{ frequencyHz: 500, lateralization: 'unknown' }])
+    expect(mapped.additionalMasking).toBeUndefined()
+    expect(onUnrecognized).not.toHaveBeenCalled()
+  })
+
+  it('omits both keys when a format 502 record has neither tree', () => {
+    const onUnrecognized = vi.fn()
+    const mapped = mapWeberAndAdditionalMasking(
+      {
+        '@Version': '502',
+        ToneThresholdAudiogram: toneEar('AirConductorLeft'),
+      },
+      onUnrecognized,
+    )
+    expect(mapped.weber).toBeUndefined()
+    expect(mapped.additionalMasking).toBeUndefined()
+    expect(onUnrecognized).not.toHaveBeenCalled()
+  })
+
+  it('lists nested additional masking without changing tone or speech maskingLevelDb', () => {
+    const onUnrecognized = vi.fn()
+    const projected = projectAudgFromHimsa(
+      himsa({
+        ToneThresholdAudiogram: {
+          EarSide: 'Left',
+          AudMeasurementConditions: { StimulusSignalOutput: 'AirConductorLeft' },
+          TonePoints: [
+            {
+              ...TONE_POINT,
+              AdditionalMaskingPoint: {
+                AdditionalMaskingLevel: 70,
+                AdditionalMaskingPointStatus: 'Normal',
+              },
+            },
+          ],
+        },
+        SpeechDiscriminationAudiogram: {
+          AudMeasurementConditions: { StimulusSignalOutput: 'InsertPhoneRight' },
+          SpeechDiscriminationPoints: [
+            {
+              StimulusFrequency: 2000,
+              StimulusLevel: 50,
+              ScorePercent: 80,
+              MaskingLevel: 12,
+              AdditionalMaskingPoint: {
+                AdditionalMaskingLevel: 35,
+                AdditionalMaskingPointStatus: ' normal ',
+              },
+            },
+          ],
+        },
+      }),
+      'unknown',
+      onUnrecognized,
+    )
+    expect(projected?.ears[0]?.tonePoints[0]?.maskingLevelDb).toBe(30)
+    expect(projected?.speechDiscrimination?.[0]?.points[0]?.maskingLevelDb).toBe(12)
+    expect(projected?.additionalMasking).toEqual([
+      {
+        frequencyHz: 1000,
+        maskingLevelDb: 70,
+        stimulusOutput: 'AC',
+        earSide: 'left',
+        transducer: 'headphone',
+      },
+      {
+        frequencyHz: 2000,
+        maskingLevelDb: 35,
+        stimulusOutput: 'AC',
+        earSide: 'right',
+        transducer: 'insert',
+      },
+    ])
+    expect(onUnrecognized).not.toHaveBeenCalled()
+    expect(JSON.stringify(projected)).not.toContain('SupplementaryData')
+  })
+
+  it('omits a non-Normal nested point and records the count', () => {
+    const onUnrecognized = vi.fn()
+    const mapped = mapWeberAndAdditionalMasking(
+      {
+        ToneThresholdAudiogram: {
+          AudMeasurementConditions: { StimulusSignalOutput: 'AirConductorLeft' },
+          TonePoints: [
+            {
+              StimulusFrequency: 750,
+              AdditionalMaskingPoint: {
+                AdditionalMaskingLevel: 20,
+                AdditionalMaskingPointStatus: 'Normal',
+              },
+            },
+            {
+              StimulusFrequency: 1000,
+              AdditionalMaskingPoint: {
+                AdditionalMaskingLevel: 30,
+                AdditionalMaskingPointStatus: 'NoResponse',
+              },
+            },
+            {
+              StimulusFrequency: 1500,
+              AdditionalMaskingPoint: { AdditionalMaskingLevel: 40 },
+            },
+            {
+              StimulusFrequency: 2000,
+              AdditionalMaskingPoint: {
+                AdditionalMaskingLevel: 50,
+                AdditionalMaskingPointStatus: '   ',
+              },
+            },
+          ],
+        },
+      },
+      onUnrecognized,
+    )
+    expect(mapped.additionalMasking).toEqual([
+      {
+        frequencyHz: 750,
+        maskingLevelDb: 20,
+        stimulusOutput: 'AC',
+        earSide: 'left',
+        transducer: 'headphone',
+      },
+    ])
+    expect(onUnrecognized).toHaveBeenCalledTimes(1)
+    expect(onUnrecognized.mock.calls[0]?.[0]).toEqual({
+      field: 'AdditionalMasking',
+      shape: 'non-normal-status',
+      omittedCount: 3,
+    })
+  })
+
+  it('omits additionalMasking when a nested point also sits under an unwalked parent', () => {
+    const onUnrecognized = vi.fn()
+    const projected = projectAudgFromHimsa(
+      himsa({
+        ToneThresholdAudiogram: {
+          EarSide: 'Left',
+          AudMeasurementConditions: { StimulusSignalOutput: 'AirConductorLeft' },
+          TonePoints: [
+            {
+              ...TONE_POINT,
+              AdditionalMaskingPoint: {
+                AdditionalMaskingLevel: 70,
+                AdditionalMaskingPointStatus: 'Normal',
+              },
+            },
+          ],
+        },
+        SpeechReceptionThresholdAudiogram: {
+          AudMeasurementConditions: { StimulusSignalOutput: 'AirConductorRight' },
+          SpeechReceptionPoints: [
+            {
+              StimulusFrequency: 1000,
+              StimulusLevel: 20,
+              AdditionalMaskingPoint: {
+                AdditionalMaskingLevel: 15,
+                AdditionalMaskingPointStatus: 'Normal',
+              },
+            },
+          ],
+        },
+      }),
+      'unknown',
+      onUnrecognized,
+    )
+    expect(projected?.additionalMasking).toBeUndefined()
+    expect(projected?.ears[0]?.tonePoints[0]?.maskingLevelDb).toBe(30)
+    expect(onUnrecognized).toHaveBeenCalledTimes(1)
+    expect(onUnrecognized.mock.calls[0]?.[0]).toEqual({
+      field: 'AdditionalMasking',
+      shape: 'unrecognized',
+    })
+  })
+
+  it('omits weber and additionalMasking when format 500 and format 502 trees are both present', () => {
+    const onUnrecognized = vi.fn()
+    const projected = projectAudgFromHimsa(
+      himsa({
+        ToneThresholdAudiogram: {
+          ...toneEar('AirConductorLeft'),
+          TonePoints: [
+            {
+              ...TONE_POINT,
+              AdditionalMaskingPoint: {
+                AdditionalMaskingLevel: 55,
+                AdditionalMaskingPointStatus: 'Normal',
+              },
+            },
+          ],
+        },
+        Weber: { TonePoints: [{ StimulusFrequency: 500, WeberValue: 'Left' }] },
+        WeberPoints: { WeberPoint: [{ StimulusFrequency: 1000, PointStatus: 'Right' }] },
+        AdditionalMasking: { StimulusFrequency: 1000, MaskingLevel: 40 },
+      }),
+      'unknown',
+      onUnrecognized,
+    )
+    expect(projected?.weber).toBeUndefined()
+    expect(projected?.additionalMasking).toBeUndefined()
+    expect(projected?.ears[0]?.tonePoints[0]?.maskingLevelDb).toBe(30)
+    expect(onUnrecognized.mock.calls.map((call) => call[0])).toEqual([
+      { field: 'Weber', shape: 'unrecognized' },
+      { field: 'AdditionalMasking', shape: 'unrecognized' },
+    ])
+  })
+
+  it('omits weber when top-level WeberPoints is not a WeberPoint tree', () => {
+    const onUnrecognized = vi.fn()
+    const mapped = mapWeberAndAdditionalMasking(
+      { WeberPoints: [{ StimulusFrequency: 500, PointStatus: 'Left' }] },
+      onUnrecognized,
+    )
+    expect(mapped.weber).toBeUndefined()
+    expect(onUnrecognized.mock.calls[0]?.[0]).toEqual({ field: 'Weber', shape: 'unrecognized' })
+    onUnrecognized.mockClear()
+    expect(
+      mapWeberAndAdditionalMasking({ WeberPoints: [{ WeberPoint: [] }] }, onUnrecognized).weber,
+    ).toBeUndefined()
+    expect(onUnrecognized).not.toHaveBeenCalled()
+  })
 })
