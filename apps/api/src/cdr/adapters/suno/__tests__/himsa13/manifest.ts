@@ -915,18 +915,14 @@ export const HIMSA_13_LICENSED_VALUE_CHECKS: readonly Himsa13LicensedValueCheck[
   {
     id: 'HIMSA42',
     check: 'HIMSA42 Format502AudSample WeberPoints and nested AdditionalMaskingPoint (QVR-72)',
-    status: 'parked',
+    status: 'active',
     source: 'Format502AudSample.docx',
-    defect:
-      'HIMSA42 (Format502AudSample): weber and additionalMasking — mapWeberAndAdditionalMasking reads std.Weber (with WeberValue/WeberLocation/Lateralization) and std.AdditionalMasking, whereas HIMSA format 502 writes top-level WeberPoints > WeberPoint > PointStatus and nested TonePoints > AdditionalMaskingPoint > AdditionalMaskingLevel',
   },
   {
     id: 'HIMSA43',
     check: 'HIMSA43 GSI Suite 2.11 WeberPoints (QVR-72)',
-    status: 'parked',
+    status: 'active',
     source: 'GSI Suite 2.11.docx',
-    defect:
-      'HIMSA43 (GSI Suite 2.11): weber — mapWeber reads std.Weber, whereas HIMSA format 502 writes top-level WeberPoints > WeberPoint > PointStatus',
   },
   {
     id: 'HIMSA44',
@@ -967,10 +963,8 @@ export const HIMSA_13_LICENSED_VALUE_CHECKS: readonly Himsa13LicensedValueCheck[
   {
     id: 'HIMSA50',
     check: 'HIMSA50 OtoAccess2.2 WeberPoints (QVR-72)',
-    status: 'parked',
+    status: 'active',
     source: 'OtoAccess2.2.docx',
-    defect:
-      'HIMSA50 (OtoAccess2.2): weber — mapWeber reads std.Weber, whereas HIMSA format 502 writes top-level WeberPoints > WeberPoint > PointStatus',
   },
   {
     id: 'HIMSA51',

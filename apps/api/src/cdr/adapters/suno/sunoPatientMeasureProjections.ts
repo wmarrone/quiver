@@ -93,6 +93,12 @@ export function buildMeasureCaptureFromClinicalAction(
   switch (route.typeCode) {
     case 'AUDG': {
       const warnUnrecognized = (event: UnrecognizedTokenLog) => {
+        if (event.field === 'Weber' || event.field === 'AdditionalMasking') {
+          const count =
+            event.shape === 'non-normal-status' ? ` omittedCount=${event.omittedCount}` : ''
+          console.warn(`CDR NOAH unrecognized ${event.field} shape=${event.shape}${count}`)
+          return
+        }
         console.warn(`CDR NOAH unrecognized ${event.field} token=${event.token}`)
       }
       const himsaAudg =

@@ -11,6 +11,7 @@ import { classifyStimulusSignalOutput, type UnrecognizedTokenLog } from './stimu
 /**
  * Weber and AdditionalMasking for the shared AudgDataV1. Pure: no logging.
  * An unrecognized lateralization becomes `unknown` and is not reported.
+ * An unrecognized element shape omits that collection and reports field and shape.
  * AdditionalMasking stimulus tokens still go through the shared classifier.
  */
 
@@ -55,6 +56,23 @@ export function lateralizationFromToken(raw: unknown): AudgWeberLateralization {
   if (typeof raw !== 'string') return 'unknown'
   const token = raw.trim().toLowerCase()
   return LATERALIZATION[token] ?? 'unknown'
+}
+
+/**
+ * Format 502 `WeberPoint` `PointStatus` only.
+ * This is the one map to change if the licensed records keep the side elsewhere.
+ * It does not use the format 500 table, so `middle` and `midline` stay unknown.
+ */
+const POINT_STATUS_LATERALIZATION: Record<string, Exclude<AudgWeberLateralization, 'unknown'>> = {
+  left: 'left',
+  right: 'right',
+  center: 'midline',
+}
+
+export function lateralizationFromPointStatus(raw: unknown): AudgWeberLateralization {
+  if (typeof raw !== 'string') return 'unknown'
+  const token = raw.trim().toLowerCase()
+  return POINT_STATUS_LATERALIZATION[token] ?? 'unknown'
 }
 
 function firstLateralization(record: Record<string, unknown>): unknown {
@@ -180,13 +198,190 @@ function mapAdditionalMasking(
   return points.length > 0 ? points : undefined
 }
 
+function present(std: Record<string, unknown>, key: string): boolean {
+  return std[key] != null
+}
+
+function childRecords(
+  section: Record<string, unknown>,
+  keys: readonly string[],
+): Record<string, unknown>[] {
+  for (const key of keys) {
+    if (Object.prototype.hasOwnProperty.call(section, key) && section[key] != null) {
+      return asArray(section[key]).filter(isRecord)
+    }
+  }
+  return []
+}
+
+function nestedMaskingPoints(point: Record<string, unknown>): Record<string, unknown>[] {
+  if (point.AdditionalMaskingPoint == null) return []
+  return asArray(point.AdditionalMaskingPoint).filter(isRecord)
+}
+
+const WALKED_MASKING_PARENTS = [
+  { section: 'ToneThresholdAudiogram', pointKeys: ['TonePoints', 'TonePoint'] },
+  { section: 'SpeechDiscriminationAudiogram', pointKeys: ['SpeechDiscriminationPoints'] },
+] as const
+
+const UNWALKED_MASKING_PARENTS = [
+  { section: 'SpeechReceptionThresholdAudiogram', pointKeys: ['SpeechReceptionPoints'] },
+  { section: 'UncomfortableLevel', pointKeys: ['TonePoints', 'TonePoint'] },
+  { section: 'MostComfortableLevel', pointKeys: ['TonePoints', 'TonePoint'] },
+  {
+    section: 'SpeechMostComfortableLevel',
+    pointKeys: ['SpeechMostComfortablePoints', 'SpeechMostComfortablePoint'],
+  },
+  {
+    section: 'SpeechUncomfortableLevel',
+    pointKeys: ['SpeechUncomfortablePoints', 'SpeechUncomfortablePoint'],
+  },
+] as const
+
+type MaskingParentGroup =
+  | (typeof WALKED_MASKING_PARENTS)[number]
+  | (typeof UNWALKED_MASKING_PARENTS)[number]
+
+type NestedMaskingParent = {
+  section: Record<string, unknown>
+  point: Record<string, unknown>
+  masking: Record<string, unknown>
+}
+
+function collectNestedMasking(
+  std: Record<string, unknown>,
+  groups: readonly MaskingParentGroup[],
+): { parents: NestedMaskingParent[]; loose: boolean } {
+  const parents: NestedMaskingParent[] = []
+  let loose = false
+  for (const group of groups) {
+    for (const section of asArray(std[group.section]).filter(isRecord)) {
+      if (section.AdditionalMaskingPoint != null) loose = true
+      for (const point of childRecords(section, group.pointKeys)) {
+        for (const masking of nestedMaskingPoints(point)) {
+          parents.push({ section, point, masking })
+        }
+      }
+    }
+  }
+  return { parents, loose }
+}
+
+function isNormalMaskingStatus(raw: unknown): boolean {
+  return typeof raw === 'string' && raw.trim().toLowerCase() === 'normal'
+}
+
+function mapFormat502Weber(
+  std: Record<string, unknown>,
+  onUnrecognized?: (event: UnrecognizedTokenLog) => void,
+): AudgWeberV1 | undefined {
+  const sections = asArray(std.WeberPoints)
+  if (sections.some((section) => !isRecord(section) || !('WeberPoint' in section))) {
+    onUnrecognized?.({ field: 'Weber', shape: 'unrecognized' })
+    return undefined
+  }
+  const points: AudgWeberV1['points'] = []
+  let transducer: AudgTransducer | undefined
+  for (const section of sections) {
+    if (!isRecord(section)) continue
+    const classified = classifyStimulusSignalOutput(
+      stimulusRaw(conditionsOf(section)),
+      onUnrecognized,
+    )
+    if (transducer == null && classified.transducer != null) transducer = classified.transducer
+    for (const point of asArray(section.WeberPoint)) {
+      if (!isRecord(point)) continue
+      const frequencyHz = parseNum(point.StimulusFrequency)
+      if (frequencyHz == null) continue
+      points.push({
+        frequencyHz,
+        lateralization: lateralizationFromPointStatus(point.PointStatus),
+      })
+    }
+  }
+  if (points.length === 0) return undefined
+  return {
+    earSide: 'binaural',
+    ...(transducer != null ? { transducer } : {}),
+    points,
+  }
+}
+
+function projectWeber(
+  std: Record<string, unknown>,
+  onUnrecognized?: (event: UnrecognizedTokenLog) => void,
+): AudgWeberV1 | undefined {
+  const format500 = present(std, 'Weber') || present(std, 'weber')
+  const format502 = present(std, 'WeberPoints')
+  if (!format500 && !format502) return undefined
+  if (format500 && format502) {
+    onUnrecognized?.({ field: 'Weber', shape: 'unrecognized' })
+    return undefined
+  }
+  if (format500) return mapWeber(std, onUnrecognized)
+  return mapFormat502Weber(std, onUnrecognized)
+}
+
+function mapFormat502Masking(
+  parents: readonly NestedMaskingParent[],
+  onUnrecognized?: (event: UnrecognizedTokenLog) => void,
+): AudgAdditionalMaskingPointV1[] | undefined {
+  const points: AudgAdditionalMaskingPointV1[] = []
+  let omitted = 0
+  for (const { section, point, masking } of parents) {
+    if (!isNormalMaskingStatus(masking.AdditionalMaskingPointStatus)) {
+      omitted += 1
+      continue
+    }
+    const frequencyHz = parseNum(point.StimulusFrequency)
+    const maskingLevelDb = parseNum(masking.AdditionalMaskingLevel)
+    if (frequencyHz == null || maskingLevelDb == null) continue
+    points.push({
+      frequencyHz,
+      maskingLevelDb,
+      ...maskerFields(conditionsOf(section), onUnrecognized),
+    })
+  }
+  if (omitted > 0) {
+    onUnrecognized?.({
+      field: 'AdditionalMasking',
+      shape: 'non-normal-status',
+      omittedCount: omitted,
+    })
+  }
+  return points.length > 0 ? points : undefined
+}
+
+function projectAdditionalMasking(
+  std: Record<string, unknown>,
+  onUnrecognized?: (event: UnrecognizedTokenLog) => void,
+): AudgAdditionalMaskingPointV1[] | undefined {
+  const topLevel = present(std, 'AdditionalMasking') || present(std, 'additionalMasking')
+  const walked = collectNestedMasking(std, WALKED_MASKING_PARENTS)
+  const unwalked = collectNestedMasking(std, UNWALKED_MASKING_PARENTS)
+  const stray = present(std, 'AdditionalMaskingPoint')
+  if (
+    stray ||
+    walked.loose ||
+    unwalked.loose ||
+    unwalked.parents.length > 0 ||
+    (topLevel && walked.parents.length > 0)
+  ) {
+    onUnrecognized?.({ field: 'AdditionalMasking', shape: 'unrecognized' })
+    return undefined
+  }
+  if (topLevel) return mapAdditionalMasking(std, onUnrecognized)
+  if (walked.parents.length === 0) return undefined
+  return mapFormat502Masking(walked.parents, onUnrecognized)
+}
+
 export function mapWeberAndAdditionalMasking(
   std: Record<string, unknown>,
   onUnrecognized?: (event: UnrecognizedTokenLog) => void,
 ): WeberMaskingProjection {
   return {
-    weber: mapWeber(std, onUnrecognized),
-    additionalMasking: mapAdditionalMasking(std, onUnrecognized),
+    weber: projectWeber(std, onUnrecognized),
+    additionalMasking: projectAdditionalMasking(std, onUnrecognized),
   }
 }
 
