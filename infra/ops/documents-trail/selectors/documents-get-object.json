@@ -1,0 +1,9 @@
+{
+  "Name": "documents-bucket-get-object",
+  "FieldSelectors": [
+    { "Field": "eventCategory", "Equals": ["Data"] },
+    { "Field": "resources.type", "Equals": ["AWS::S3::Object"] },
+    { "Field": "resources.ARN", "StartsWith": ["<documents-bucket-object-prefix>"] },
+    { "Field": "eventName", "Equals": ["GetObject"] }
+  ]
+}
