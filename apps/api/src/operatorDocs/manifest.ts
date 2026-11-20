@@ -182,6 +182,12 @@ export const OPERATOR_DOCS_MANIFEST: readonly OperatorDocManifestEntry[] = [
     group: 'operations',
   },
   {
+    slug: 'documents-fetch-evidence-operations',
+    title: 'Documents fetch evidence',
+    sourceFile: 'documents-fetch-evidence-operations.md',
+    group: 'operations',
+  },
+  {
     slug: 'external-credentials',
     title: 'External credentials (IWMS)',
     sourceFile: 'external-credentials.md',

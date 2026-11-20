@@ -1,0 +1,21 @@
+{
+  "name": "@quiver/documents-trail",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "check": "tsx src/cli.ts",
+    "lint": "eslint .",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "@quiver/eslint-config": "workspace:*",
+    "@quiver/tsconfig": "workspace:*",
+    "@types/node": "^24.12.2",
+    "eslint": "^10.2.1",
+    "tsx": "^4.19.4",
+    "typescript": "~6.0.2",
+    "vitest": "^3.0.0"
+  }
+}
