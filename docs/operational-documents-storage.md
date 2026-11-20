@@ -54,7 +54,23 @@ The API task role can `GetObjectVersion` on document objects. A separate reaper 
 
 The hourly reaper deactivates pending uploads older than 24 hours after deleting every version of that key, and deletes stray versions of a confirmed object other than the pinned version. Backfilled rows and new uploads use the same sweep. Pause it with the platform setting `platform.documents_reaper_enabled`. Each removal writes `DOCUMENT_REAPED` with the document id, a reason (`pending_expired` or `stray_version`), and how many versions were removed. If deleting the versions of an expired pending upload fails, the reaper releases its claim on the row so the next hourly run tries again, and writes `DOCUMENT_REAP_FAILED` with the document id, the reason, and the error name only. A document that keeps failing writes one such row per run. Treat repeated rows for the same document as a sign to check the reaper role and the bucket, not as noise.
 
-App audit records when a download link is minted. It does not record the later S3 fetch until QVR-173 lands.
+App audit records when a download link is minted. It does not record the later S3 fetch. The join rule is below. The selector is not on, so there is still no fetch evidence.
+
+## Fetch evidence
+
+These rules are how a minted download link is joined to the later fetch once the documents-bucket selector is on. The selector is not on, so there is still no fetch evidence. They do not change the link, its lifetime, or the audit row written at mint time. Prod is not part of this section.
+
+A qualifying fetch is a data event whose event name is GetObject, whose authentication method is query string, whose key and version match the document row, and whose event time falls in the closed window from the mint row's created time through 300 seconds after it. HeadObject is not a fetch. A GetObject that authenticated with a header is not a fetch, with or without a range. A query-string GetObject that carries a range is still a fetch. The fetches used to prove the join are full reads with no range.
+
+If the authentication-method field is absent, count the event only when the request shows query-string signing, such as an algorithm or expiry field, or the signed content-disposition from the download link. Do not record a signature, a link, or a query string. If the event cannot be classified without those, the check fails.
+
+When two mints of the same key and version have overlapping windows, match the event's signing time to the mint time at a one-second resolution. If signing time is absent, attribute the fetch to every mint in the window, not to one of them. Do not add a per-mint parameter unless a sample shows signing time is missing and the overlap has to be split.
+
+Look up the mint row first: action `DOCUMENT_CONTENT_READ`, delivery `presigned_link`, plus the mint time, document id, slug, version id, byte size, and assistant identity. Then read the document row by that id, including deactivated rows, and take the storage key and version id from the row. Do not use the public document read, which hides deactivated rows. Then poll the trail every 5 minutes for up to 20 minutes after the fetch. If no qualifying event is present at 20 minutes, the check fails.
+
+The storage key contains an org slug, a host slug, and a sanitized filename. Treat the filename and the host slug as potentially identifying. Redact all three in anything that is posted. The mint row's request id is the API request id, not the later fetch's request id, and it is not a join key. Do not paste query results onto a card or into the repo. Two qualifying fetches in one window are distinguished by request id.
+
+The apply, rollback, and re-verify steps are on the Documents fetch evidence page. That page does not repeat this join.
 
 ## API wiring
 
