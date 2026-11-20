@@ -77,6 +77,12 @@ const detailState = vi.hoisted(() => ({
 vi.mock('@/hooks/useNoahClinicalReview', () => ({
   useNoahPatients: () => listState,
   useNoahPatient: () => detailState,
+  useNoahActionTree: () => ({
+    data: undefined,
+    isLoading: false,
+    isError: false,
+    isFetching: false,
+  }),
 }))
 
 describe('Noah patient list', () => {
@@ -226,7 +232,7 @@ describe('Noah patient detail', () => {
         <NoahPatientDetail patientSlug="pat-1" />
       </MemoryRouter>,
     )
-    expect(screen.getByText('Private data, not displayed.')).toBeInTheDocument()
+    expect(screen.getByText('Encrypted')).toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'Open clinical chart' })).toHaveAttribute(
       'href',
       '/clinical-review/pat-1',
