@@ -316,5 +316,79 @@ describe('CDR Noah review routes', () => {
     expect(logged).not.toContain('Ada')
     expect(logged).not.toContain('1973-10-04')
     expect(logged).not.toContain('note')
+    expect(JSON.stringify(res.body)).not.toContain('note')
+  })
+
+  it('returns 403 for the tree expand without the clinical review feature', async () => {
+    mockResolve.mockResolvedValue({
+      features: ['bullseye.viewer'],
+      decisions: {
+        'cdr.clinical-review.read': { granted: false, visible: false, reason: 'not-granted' },
+        'bullseye.viewer': { granted: true, visible: true },
+      },
+    })
+    const { app } = appFor(caller(), { getRepository: () => ({}) } as unknown as DataSource)
+    const res = await request(app).get('/api/cdr/noah/patients/patslug/actions/capslug/tree')
+    expect(res.status).toBe(403)
+    expect(JSON.stringify(res.body)).not.toContain('note')
+  })
+
+  it('returns 403 for the tree expand when PHI access is off and the body has no marker', async () => {
+    granted()
+    const { app } = appFor(
+      testPrincipal({
+        userId: 2,
+        orgId: CALLER_ORG_ID,
+        effectiveOrgId: CALLER_ORG_ID,
+        canAccessPhi: false,
+      }),
+      detailDataSource(),
+    )
+    const res = await request(app).get('/api/cdr/noah/patients/patslug/actions/capslug/tree')
+    expect(res.status).toBe(403)
+    expect(JSON.stringify(res.body)).not.toContain('note')
+    expect(JSON.stringify(res.body)).not.toContain('Ada')
+  })
+
+  it('expands an action on the same audit path and refuses a crafted cursor', async () => {
+    granted()
+    const { app, auditLog } = appFor(caller(), detailDataSource())
+    const res = await request(app).get('/api/cdr/noah/patients/patslug/actions/capslug/tree')
+    expect(res.status).toBe(200)
+    expect(JSON.stringify(res.body)).toContain('note')
+    expect(JSON.stringify(res.body)).not.toContain('base64')
+    expect(auditLog).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: CDR_AUDIT_ACTIONS.noahPatient.read,
+        resourceType: 'cdr_patient',
+        resourceId: 7,
+        details: { slug: 'patslug', captureSlug: 'capslug', cutoff: false },
+      }),
+      expect.anything(),
+    )
+    const crafted = await request(app).get(
+      '/api/cdr/noah/patients/patslug/actions/capslug/tree?cursor=not-a-cursor',
+    )
+    expect(crafted.status).toBe(400)
+    expect(crafted.body.title).toBe('Tree cursor is not valid.')
+    expect(JSON.stringify(crafted.body)).not.toContain('note')
+    expect(JSON.stringify(auditLog.mock.calls)).not.toContain('note')
+  })
+
+  it('returns 404 for a tree expand outside the effective org', async () => {
+    granted()
+    const dataSource = {
+      getRepository: () => ({
+        findOne: async () => null,
+        createQueryBuilder: patientDetailQuery(() => null),
+        exist: async () => false,
+        find: async () => [],
+      }),
+    } as unknown as DataSource
+    const { app } = appFor(caller(), dataSource)
+    const res = await request(app).get('/api/cdr/noah/patients/patslug/actions/capslug/tree')
+    expect(res.status).toBe(404)
+    expect(JSON.stringify(res.body)).not.toContain('note')
+    expect(JSON.stringify(res.body)).not.toContain('Other Org')
   })
 })
