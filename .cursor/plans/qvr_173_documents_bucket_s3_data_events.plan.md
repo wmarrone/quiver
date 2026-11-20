@@ -173,7 +173,7 @@ Before step 1, Mark confirms the current readers of `<trail-log-bucket>` in Secu
 7. **Verify.** Read the selectors again.
    - The new GetObject selector for `<documents-bucket-test>` is present.
    - No GetObject selector for `<documents-bucket-prod>` or `<documents-bucket-dev>` was added.
-   - Every selector that was in the snapshot is still represented. For an advanced snapshot, the previous field selectors match as a set. For a translated basic snapshot, each replacement from step 4 is present, including `<pack-bucket>` with the same read/write scope the snapshot had.
+   - Every selector that was in the snapshot is still represented. The documents-trail check fails with `baseline-selector-missing` when any advanced selector from the snapshot is absent or changed. A basic snapshot is not compared selector by selector: pack coverage is compared, and management events must still be present. Rollback still compares the whole live set to the snapshot, including a basic snapshot restored in its original form.
    - Management events are still included.
    - The merged set does not add an event-source exclusion that fails `org-trail-check.sh`.
    - Log-file validation is still on.

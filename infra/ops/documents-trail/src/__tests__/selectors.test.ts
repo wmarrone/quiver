@@ -160,7 +160,10 @@ describe('selector check', () => {
         documentsPrefixes: [DOCS],
         packPrefix: PACK,
       }),
-    ).toEqual({ ok: false, failures: ['pack-selector-narrowed'] })
+    ).toEqual({
+      ok: false,
+      failures: ['pack-selector-narrowed', 'baseline-selector-missing'],
+    })
   })
 
   it('treats a basic read-and-write pack selector as the baseline to preserve', () => {
@@ -232,7 +235,79 @@ describe('selector check', () => {
         documentsPrefixes: [DOCS],
         packPrefix: PACK,
       }),
-    ).toEqual({ ok: false, failures: ['pack-selector-narrowed'] })
+    ).toEqual({
+      ok: false,
+      failures: ['pack-selector-narrowed', 'baseline-selector-missing'],
+    })
+  })
+
+  it('fails when a non-pack advanced selector from the baseline is dropped or changed', () => {
+    const other: AdvancedEventSelector = {
+      Name: 'other',
+      FieldSelectors: [
+        { Field: 'eventCategory', Equals: ['Data'] },
+        { Field: 'resources.type', Equals: ['AWS::Lambda::Function'] },
+      ],
+    }
+    const saved = {
+      AdvancedEventSelectors: [...(baseline().AdvancedEventSelectors ?? []), other],
+    }
+    const appended = appendDocumentsGetObjectSelectors(saved, [DOCS])
+    expect(appended.ok).toBe(true)
+    if (!appended.ok) return
+    const dropped: EventSelectorDocument = {
+      AdvancedEventSelectors: (appended.merged.AdvancedEventSelectors ?? []).filter(
+        (selector) => selector.Name !== 'other',
+      ),
+    }
+    expect(
+      checkSelectors({
+        live: dropped,
+        baseline: saved,
+        documentsPrefixes: [DOCS],
+        packPrefix: PACK,
+      }),
+    ).toEqual({ ok: false, failures: ['baseline-selector-missing'] })
+
+    const changed: EventSelectorDocument = {
+      AdvancedEventSelectors: (appended.merged.AdvancedEventSelectors ?? []).map((selector) =>
+        selector.Name === 'other'
+          ? { ...selector, FieldSelectors: [{ Field: 'eventCategory', Equals: ['Management'] }] }
+          : selector,
+      ),
+    }
+    const changedResult = checkSelectors({
+      live: changed,
+      baseline: saved,
+      documentsPrefixes: [DOCS],
+      packPrefix: PACK,
+    })
+    expect(changedResult.ok).toBe(false)
+    if (changedResult.ok) return
+    expect(changedResult.failures).toContain('baseline-selector-missing')
+  })
+
+  it('requires management events when a basic baseline had them, without demanding the basic form', () => {
+    const basicBaseline: EventSelectorDocument = {
+      EventSelectors: [
+        {
+          IncludeManagementEvents: true,
+          ReadWriteType: 'All',
+          DataResources: [{ Type: 'AWS::S3::Object', Values: [PACK] }],
+        },
+      ],
+    }
+    const withoutManagement: EventSelectorDocument = {
+      AdvancedEventSelectors: [packReadWrite(PACK), documentsGetObjectSelector(DOCS)],
+    }
+    expect(
+      checkSelectors({
+        live: withoutManagement,
+        baseline: basicBaseline,
+        documentsPrefixes: [DOCS],
+        packPrefix: PACK,
+      }),
+    ).toEqual({ ok: false, failures: ['baseline-selector-missing'] })
   })
 })
 

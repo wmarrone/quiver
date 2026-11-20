@@ -204,11 +204,54 @@ export type CheckFailure =
   | 'documents-selector-widened'
   | 'pack-baseline-missing'
   | 'pack-selector-narrowed'
+  | 'baseline-selector-missing'
 
 export type CheckResult = { ok: true } | { ok: false; failures: CheckFailure[] }
 
 function formsMixed(doc: EventSelectorDocument): boolean {
   return (doc.EventSelectors?.length ?? 0) > 0 && (doc.AdvancedEventSelectors?.length ?? 0) > 0
+}
+
+function canonical(value: unknown): string {
+  return JSON.stringify(sorted(value))
+}
+
+function sorted(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map((item) => sorted(item))
+  if (value != null && typeof value === 'object') {
+    const record = value as Record<string, unknown>
+    const out: Record<string, unknown> = {}
+    for (const key of Object.keys(record).sort()) out[key] = sorted(record[key])
+    return out
+  }
+  return value
+}
+
+function hasManagementEvents(doc: EventSelectorDocument): boolean {
+  if ((doc.EventSelectors ?? []).some((selector) => selector.IncludeManagementEvents === true)) {
+    return true
+  }
+  return (doc.AdvancedEventSelectors ?? []).some((selector) =>
+    equalsOf(selector, 'eventCategory')?.includes('Management'),
+  )
+}
+
+function baselineAdvancedMissing(
+  baseline: EventSelectorDocument,
+  live: EventSelectorDocument,
+): boolean {
+  const remaining = new Map<string, number>()
+  for (const selector of live.AdvancedEventSelectors ?? []) {
+    const key = canonical(selector)
+    remaining.set(key, (remaining.get(key) ?? 0) + 1)
+  }
+  for (const selector of baseline.AdvancedEventSelectors ?? []) {
+    const key = canonical(selector)
+    const left = remaining.get(key) ?? 0
+    if (left === 0) return true
+    remaining.set(key, left - 1)
+  }
+  return false
 }
 
 export function checkSelectors(input: {
@@ -240,6 +283,15 @@ export function checkSelectors(input: {
   if (!before.read && !before.write) failures.push('pack-baseline-missing')
   else if ((before.read && !after.read) || (before.write && !after.write)) {
     failures.push('pack-selector-narrowed')
+  }
+  if (baselineAdvancedMissing(input.baseline, input.live)) {
+    failures.push('baseline-selector-missing')
+  } else if (
+    (input.baseline.AdvancedEventSelectors?.length ?? 0) === 0 &&
+    hasManagementEvents(input.baseline) &&
+    !hasManagementEvents(input.live)
+  ) {
+    failures.push('baseline-selector-missing')
   }
   const unique = [...new Set(failures)]
   return unique.length === 0 ? { ok: true } : { ok: false, failures: unique }
