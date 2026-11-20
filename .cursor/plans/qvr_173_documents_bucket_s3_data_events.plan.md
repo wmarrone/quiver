@@ -1,15 +1,24 @@
 ---
 name: QVR-173 documents bucket data events
-overview: Plan only. GetObject data events for the test and prod documents buckets go on the existing org trail by an additive Management-account apply Mark owns. No app change. Prod waits on a green test join.
+overview: GetObject data events for the test and prod documents buckets go on the existing org trail by an additive Management-account apply Mark owns. No app change. Prod waits on a green test join. Plan review R1 is folded. The repo procedure does not say evidence is live.
 todos:
   - id: plan-review
-    content: Bob, Blackhat, and Radar review this file. No apply.
+    content: Bob and Blackhat approved with fold-ins. Radar's product-fit verdict is not posted yet.
+    status: pending
+  - id: repo-procedure
+    content: Thomas lands the join runbook, the apply/rollback/re-verify procedure, and the selector check. No apply, and no claim that evidence is live.
     status: pending
   - id: mark-rulings
     content: Mark answers Q1, Q2, Q4, Q5, and Q6, or says to proceed on the card's recommendations.
     status: pending
+  - id: readers
+    content: Mark confirms the current Security-Audit readers are the right audience and does not widen query access.
+    status: pending
   - id: test-apply
-    content: Mark runs the additive read-merge-apply-verify for the test documents bucket only.
+    content: Mark runs the additive read-merge-apply-verify for the test documents bucket only, and records pass/fail only.
+    status: pending
+  - id: re-verify
+    content: Until the selector is imported, Mark re-verifies this card's selector and the pack-bucket selector with the check helper.
     status: pending
   - id: test-join
     content: Thomas mints and fetches in test. Mark polls the trail. Thomas drafts the redacted sample.
@@ -17,8 +26,8 @@ todos:
   - id: volume-gate
     content: Seven-day test GetObject count against the app-audit expectation, before any prod apply.
     status: pending
-  - id: docs
-    content: Thomas updates the storage doc and operator copy, then pnpm updocs.
+  - id: docs-live
+    content: After the test join, Thomas updates the storage page so it no longer says evidence is still waiting. Prod wording waits for the prod verify.
     status: pending
   - id: evidence-verdict
     content: Blackhat records the evidence-adequacy verdict after the sample is on the card.
@@ -26,12 +35,15 @@ todos:
   - id: prod-apply
     content: Mark adds the prod selector only after the test join and the volume gate pass.
     status: pending
+  - id: import-check
+    content: When the org-security stack exists, import the selectors and fail the plan if the documents GetObject selector is missing or the pack selector is narrowed.
+    status: pending
 isProject: false
 ---
 
 # QVR-173: Documents bucket S3 data events for agent download-link evidence
 
-Plan only. This file does not change Terraform, the app, or docs. Implementation is a later change, after Bob, Blackhat, and Radar clear this plan, and only the steps below that are not blocked.
+Bob and Blackhat approved plan review R1 with fold-ins. None were blocking. Radar's product-fit verdict was not on the card when this fold-in was written. This file still does not authorize an apply. The repo procedure, the join runbook, and the selector check may land before Mark answers. They must not say evidence is live, and they must not cover prod.
 
 Base: master `268aaf6dc77c3afafbed446e916e62678101c037`. Citations are that tree. The board status when this plan was written is Planning the Build. The spec on the card is R2 (Blackhat yes, Bob ok with the three fold-ins, Radar signed off). There is no `docs/research/QVR-173.md` and there was no plan file for this card. Linear lists QVR-78, QVR-167, QVR-172, and QVR-187 as related. None is a blocks relation. The practical block on QVR-78 is the missing org-security stack, described below.
 
@@ -39,7 +51,18 @@ Owner is Radar. The assignee is Thomas. Mark owns the org trail, every Managemen
 
 Radar's sign-off says to follow the card's recommendations unless Mark rules otherwise, and to keep the prod apply gated on Mark's answers. This plan is written to those recommendations. It does not treat silence as a ruling. No selector is applied until Mark answers Q1, Q2, and Q4, or explicitly says to apply the recommendations.
 
-No account id, bucket name, ARN, hostname, URL, signature, or patient data belongs in this file, in the implementation diff, on the card, or in the evidence note. Buckets are `<documents-bucket-test>`, `<documents-bucket-prod>`, and `<documents-bucket-dev>`. The trail is `<org-trail>`. The log bucket is `<trail-log-bucket>`. The sanitize pack bucket is `<pack-bucket>`.
+No account id, bucket name, ARN, hostname, URL, signature, or patient data belongs in this file, in the implementation diff, on the card, or in the evidence note. Buckets are `<documents-bucket-test>`, `<documents-bucket-prod>`, and `<documents-bucket-dev>`. The trail is `<org-trail>`. The log bucket is `<trail-log-bucket>`. The sanitize pack bucket is `<pack-bucket>`. Object-key prefixes in the check are `<documents-bucket-object-prefix>` and `<pack-bucket-object-prefix>`.
+
+## Plan review R1
+
+Bob approved with three fold-ins. Blackhat approved with three nits and no High or Medium findings. They are adopted here. They do not answer Q1, Q2, Q4, Q5, or Q6.
+
+- **Import.** A one-time apply that is never imported will drift. The import is its own later step, after the org-security stack exists. When the selectors are imported, a policy or plan check fails if this card's GetObject selector is missing or the `<pack-bucket>` selector is narrowed. The check is the helper under `infra/ops/documents-trail`. It is not `org-trail-check.sh`.
+- **AC7.** The acceptance sentence on the card still reads as a ban on identifiers across the whole storage page. The inventory tables at `docs/operational-documents-storage.md:7-11`, `:19-24`, and `:69` stay. The check for this card is the new Fetch evidence section only. Radar should tighten that sentence on the card so a later reviewer does not bounce a correct page.
+- **Readers.** Object keys will land in the trail logs. Before any apply, Mark confirms that the people who can already read `<trail-log-bucket>` in Security-Audit are the right audience. This card adds no reader, no query grant, no workgroup, and no results location.
+- **BH173P-1.** At apply, the note is pass or fail only, with no identifiers, for log-file validation, for retention (still no expiration, or at least 365 days), and for the encryption state and the object-lock state then in force. Do not wait on QVR-78 for that note unless Mark says to. Do not change those settings.
+- **BH173P-2.** Keys include an org slug, a host slug, and a sanitized filename (`DocumentStorageService.ts:28-47`). The filename and the host slug are potentially identifying in any posted extract. Query results are never pasted onto the card or into the repo.
+- **BH173P-3.** Until the import, nothing periodic checks that the selector is still there. Mark re-verifies this card's selector and the `<pack-bucket>` selector with the same helper before any later trail change, and again at import. `org-trail-check.sh` stays the management-event check it is.
 
 ## What is blocked
 
@@ -107,15 +130,19 @@ The other claims in the spec match the lines in the table above. Live selectors 
 
 ## Order
 
-1. **Plan review.** Bob, Blackhat, and Radar. Thomas has nothing further to apply. Mark does not apply during review.
-2. **Mark's answers** for Q1, Q2, Q4, and Q5. Q6 can land with the doc. Until Q1, Q2, and Q4 are answered, or Mark says to apply the recommendations, the apply does not start. Until Q5 is answered, the poll does not start.
-3. **Test apply.** Mark. Additive procedure, `<documents-bucket-test>` only.
-4. **Test join.** Thomas does the mint and the HTTP fetches. Mark polls. Thomas drafts the sample. A human posts it only after they OK the draft.
-5. **Volume gate.** Seven days after the test selector is delivering. Mark counts trail events. Thomas counts audit rows if he already has that read; otherwise Mark does. Prod does not start during this window.
-6. **Docs.** Thomas, after AC2 and AC3 pass. The page may say test is on. It must not say prod is on.
-7. **Blackhat's verdict** (AC8), after the sample is on the card. Can overlap the volume window. It does not replace the volume gate.
-8. **Prod apply.** Mark, only after AC2, AC3, and the volume gate. Fresh snapshot. `<documents-bucket-prod>` added. Test selector stays.
-9. **Prod sentence.** Thomas updates the same doc so it includes prod, then `pnpm updocs`. If the implementation change has already merged, this is a follow-up that touches only that sentence and the synced copy.
+1. **Plan review.** Bob and Blackhat are folded above. Radar's product-fit verdict is still open. Mark does not apply during review.
+2. **Repo procedure.** Thomas. Join runbook, apply/rollback/re-verify procedure, and the selector check. No apply. The pages do not say evidence is live and do not cover prod.
+3. **Mark's answers** for Q1, Q2, Q4, and Q5. Q6 can land with the later "evidence is on" sentence. Until Q1, Q2, and Q4 are answered, or Mark says to apply the recommendations, the apply does not start. Until Q5 is answered, the poll does not start.
+4. **Readers.** Mark, before the test apply. Confirm the current Security-Audit readers. Do not widen query access.
+5. **Test apply.** Mark. Additive procedure, `<documents-bucket-test>` only. Pass/fail note from BH173P-1.
+6. **Re-verify.** Mark, after the test apply and before any later trail change, until the import. Same helper.
+7. **Test join.** Thomas does the mint and the HTTP fetches. Mark polls. Thomas drafts the sample. A human posts it only after they OK the draft. No query paste.
+8. **Volume gate.** Seven days after the test selector is delivering. Mark counts trail events. Thomas counts audit rows if he already has that read; otherwise Mark does. Prod does not start during this window.
+9. **Live sentence.** Thomas, after AC2 and AC3 pass. The storage page may say test evidence is on. It must not say prod is on.
+10. **Blackhat's verdict** (AC8), after the sample is on the card. Can overlap the volume window. It does not replace the volume gate.
+11. **Prod apply.** Mark, only after AC2, AC3, and the volume gate. Fresh snapshot. `<documents-bucket-prod>` added. Test selector stays. That step is not written into the repo procedure yet.
+12. **Prod sentence.** Thomas updates the same doc so it includes prod, then `pnpm updocs`.
+13. **Import.** Mark, once the org-security stack exists. Not a reason to delay the documented test apply unless his answer to Q4 is to wait. The imported plan fails closed on a missing GetObject selector or a narrowed pack selector.
 
 Rollback is not a numbered step. Mark can run it after any apply, using the snapshot taken immediately before that apply.
 
@@ -124,6 +151,8 @@ Rollback is not a numbered step. Mark can run it after any apply, using the snap
 Management account, on `<org-trail>` only. The action is read selectors, then put selectors. It is not `UpdateTrail`. It does not create a trail, stop logging, or turn off log-file validation. The write role QVR-78 plans does not exist yet, and it is not the principal for this step. Mark uses the Management-account pattern ADR-0019 already assigns him for the pack-bucket selector. This card does not add `PutEventSelectors` to a pipeline role. When the selector is later imported, that role gets `GetEventSelectors` and `PutEventSelectors` on `<org-trail>` only, not `cloudtrail:*`.
 
 Thomas does not run this procedure.
+
+Before step 1, Mark confirms the current readers of `<trail-log-bucket>` in Security-Audit are the audience that should see object keys. Keys include the org slug, the host slug, and the sanitized filename. If he cannot confirm that, he does not apply. He does not add a principal, a grant, a workgroup, or a results location in order to run the later poll.
 
 ### Read, merge, apply, verify
 
@@ -150,7 +179,7 @@ Thomas does not run this procedure.
    - Log-file validation is still on.
    - The trail name is unchanged and no second trail was created.
    A pass from `org-trail-check.sh` is extra. It is not this check. That script does not look at `<pack-bucket>`.
-8. **Record.** The redacted note (counts and pass/fail only) can be drafted for the card. The raw snapshot stays with Mark.
+8. **Record.** Pass or fail only, with no identifiers and no query paste: log-file validation, retention (no expiration, or at least 365 days), encryption state left as found, and object-lock state left as found. Also pass or fail that the selector verify in step 7 matched. Do not name the encryption algorithm or the lock mode on the card. Do not wait on QVR-78 for this note unless Mark says to. The raw snapshot stays with Mark.
 
 ## Rollback (Mark)
 
@@ -163,6 +192,23 @@ Use the snapshot taken immediately before the apply being undone. A prod rollbac
    - Every selector that was present before that apply is still present, including `<pack-bucket>`.
    - Log-file validation is still on. No trail was created or deleted.
 3. If the compare fails, stop. Do not put a hand-built subset. The snapshot is the source.
+
+## Re-verify (Mark)
+
+Until the import below, nothing in this repo runs on a schedule to see that the selector is still present. `org-trail-check.sh` does not look at it and is not widened.
+
+After the test apply, and again before any later trail change (including a QVR-78 trail update), Mark reads the selectors and runs the check helper against the saved snapshot, `<documents-bucket-object-prefix>`, and `<pack-bucket-object-prefix>`. The helper fails if this card's GetObject selector is missing, if a wider data selector covers that prefix, or if the pack selector allows fewer reads or fewer writes than the snapshot. The output is pass or fail codes only. He does not commit the selector JSON.
+
+The same helper is the import check. A passing `org-trail-check.sh` is not a substitute.
+
+## Import (Mark, after QVR-78)
+
+This step waits on the org-security stack. It does not wait in order to draft the check. If Mark's answer to Q4 is to apply now, the test apply still happens as a documented Management-account action, and this import follows when the stack exists.
+
+1. Read the live selectors. Do not rebuild them from memory.
+2. Import them into the org-security trail resource so a later plan owns the full set. A partial selector argument is a failed plan.
+3. The role that writes selectors gets `GetEventSelectors` and `PutEventSelectors` on `<org-trail>` only. It does not get `cloudtrail:*`, and QVR-78's `UpdateTrail` grant is not widened to cover this.
+4. The plan check runs the helper. It fails if `<documents-bucket-object-prefix>` has no exact GetObject selector, or if `<pack-bucket-object-prefix>` is narrower than the imported baseline. Prod's prefix is added to that check only after the prod apply has happened.
 
 ## Test join (Thomas, then Mark)
 
@@ -194,7 +240,7 @@ HeadObject is never a fetch. An AuthHeader GetObject is never a fetch, with or w
 
 **Document hop.** Read the `document` row by id, including rows with `deactivated_at` set. Take `storage_key` and `storage_version_id` from that row. Do not use `GET /api/documents/:slug`. That route hides deactivated rows (`documentAccess.ts:63-65`).
 
-**Sample.** Thomas drafts it. It is posted only after a human OKs the draft. Fields: mint time, delivery, version id, document id or slug, assistant identity, storage key, trail event time, event name, request id, role name, key, version id, and whether AuthenticationMethod was QueryString, signing time was present, and Range was present. No signature, URL, file contents, account id, ARN, or bucket name. Redact the org slug in the key if it would identify a real org. Role name only, not an ARN.
+**Sample.** Thomas drafts it. It is posted only after a human OKs the draft. Fields: mint time, delivery, version id, document id or slug, assistant identity, storage key, trail event time, event name, request id, role name, key, version id, and whether AuthenticationMethod was QueryString, signing time was present, and Range was present. No signature, URL, file contents, account id, ARN, or bucket name. Redact the org slug, the host slug, and the filename. Role name only, not an ARN. Do not paste the query result onto the card or into the repo. The draft is a hand-copied field list.
 
 The mint row's API request id stays off the join.
 
@@ -213,19 +259,17 @@ The two numbers and pass or stop may be drafted for the card. No keys and no row
 
 ## Docs and runbook (Thomas)
 
-One page, `docs/operational-documents-storage.md`, which is already the operator page (`manifest.ts:179-182`). Do not add a second runbook that can drift. Do not hand-edit `apps/api/content/operator-docs/operational-documents-storage.md`. Run `pnpm updocs` after the source edit and commit both.
+The join stays on `docs/operational-documents-storage.md`, which is already the operator page (`manifest.ts:179-182`). The apply, rollback, re-verify, reader check, and import procedure go on a second operator page, `docs/documents-fetch-evidence-operations.md`, because those steps are Mark's and the storage page must not link at the check helper. The join rule is not copied onto that second page. Do not hand-edit `apps/api/content/operator-docs/`. Run `pnpm updocs` after either source edit and commit the synced copy.
 
-After AC2 and AC3 pass:
+Before the test join, both pages may describe the procedure. Neither says the selector is on, and neither covers the prod apply. The storage page keeps the sentence that the later fetch is not yet evidenced. The new Fetch evidence section holds the join, the overlap rule, the qualifying-fetch rule, the Range rule, the AuthenticationMethod fallback, the 300-second window, and the 5-minute poll up to 20 minutes. It also says the filename and host slug are potentially identifying, and that query results are not pasted to the card or the repo. Placeholders only. No new link to a repo-only path (`AGENTS.md`, `docs/architecture/`, `.cursor/`, or the infra tree).
 
-- Replace the sentence at line 57. Say fetch-level evidence for agent download links is on for the test documents bucket, through `<org-trail>`, and that prod is not on until the test join and the volume gate have passed.
-- Add a short section on that page with the join, the overlap rule, and the query procedure from this plan: mint row, document row by id including deactivated rows, then the trail poll. Include the qualifying-fetch rule, the Range rule, the AuthenticationMethod fallback, the 300-second window, the 5-minute poll up to 20 minutes, and the rule that signatures, URLs, query strings, and file contents are never recorded.
-- Use the placeholders. No new link to a repo-only path (`AGENTS.md`, `docs/architecture/`, `.cursor/`, or the infra tree).
+The check helper lives at `infra/ops/documents-trail`. The committed selector template uses `<documents-bucket-object-prefix>` only. It does not include a prod prefix. The helper refuses a basic-selector document instead of translating it, refuses a set that would drop management events, and fails when the GetObject selector is missing or the pack selector is narrower than the baseline. `org-trail-check.sh` is not edited.
 
-After the prod verify, change that status sentence so prod is included, and sync again.
+After AC2 and AC3 pass, replace the waiting sentence. Say fetch-level evidence is on for the test documents bucket, and that prod is not on until the test join and the volume gate have passed. After the prod verify, change that sentence so prod is included, and sync again.
 
-**AC7 check.** The new section and the synced copy describe the join, the overlap rule, and the query procedure. The page no longer says evidence waits on this card. The new text contains no secret, bucket name, account id, ARN, URL, or signature. The pre-existing inventory table is left as it is (claim 5 above).
+**AC7 check.** This check covers the new Fetch evidence section and its synced copy, not the inventory tables already on the page. That section describes the join, the overlap rule, and the query procedure. Until the test join passes, the page may still say the fetch is not evidenced. The new text contains no secret, bucket name, account id, ARN, URL, or signature. The inventory tables stay (claim 5 above). Radar should tighten the card's AC7 sentence to this scope.
 
-No application file changes in that diff. AC5 is that empty app diff plus the existing download-url tests still passing because those files were not edited (`documentController.test.ts:734-755` covers the pinned attachment link and the 300-second cap). There is no unit test today that asserts `delivery: presigned_link`. This card does not add one. The check that would fail if the selector or the join rule were missing is AC2 and AC3, not a helper test.
+No download-path file changes. AC5 is that routes, TTL, presign, MCP tools, audit event types, and access rules are untouched, plus the existing download-url tests still passing (`documentController.test.ts:734-755` covers the pinned attachment link and the 300-second cap). There is no unit test today that asserts `delivery: presigned_link`. This card does not add one. The selector helper tests the merge and the fail-closed check. The check that would fail if the live selector or the join were missing is still AC2 and AC3.
 
 AC4 is the same diff containing no `aws_cloudtrail`, plus Mark's verify step showing he put selectors on the existing trail and did not create one.
 
@@ -239,7 +283,7 @@ AC4 is the same diff containing no `aws_cloudtrail`, plus Mark's verify step sho
 | 4 | Docs diff and Mark's verify | No new `aws_cloudtrail` in the diff or in a workload account |
 | 5 | Docs diff | No change to routes, TTL, presign, MCP tools, audit event types, or access rules. Existing download-url tests still pass |
 | 6 | Mark's lifecycle read at apply time, and the doc sentence after Q6 | Trail retention is at least 365 days (no expiration, or an expiration of at least 365). The diff adds no hard-delete of mint-audit rows or document rows. The standing-policy sentence waits on Q6 |
-| 7 | Docs | New section and operator copy, as the AC7 check above |
+| 7 | Docs | The new Fetch evidence section and its operator copy, not the existing inventory tables. Radar tightens the card sentence to that scope |
 | 8 | After the sample is posted | Blackhat writes the evidence-adequacy verdict on the card |
 | 9 | Prod apply | That apply has not been run, and is not run, until AC2 and AC3 have passed in test. The volume gate is an additional stop in front of the same apply |
 
@@ -262,7 +306,9 @@ Kept open. The text next to each one is the card's recommendation, not a ruling.
 - Trail retention below 365 days, if QVR-78's open expiration choice were ever set that low, would break the trail half of AC6. This card does not change that setting. The planned floor is already 365.
 - Data events can lag. The 20-minute fail is deliberate. A miss is a failed check, not a reason to widen the selector.
 - The mint row has no S3 request id, and two overlapping mints of the same key and version cannot be split without signing time. The runbook attributes that fetch to the set. Adding a per-mint parameter would be an app change and is a stop, not part of the implementation.
-- The storage page already publishes identifiers. A reviewer who reads AC7 as "scrub the whole page" will send this plan back. The intended check is the new section only.
+- The storage page already publishes identifiers. A reviewer who reads the card's AC7 as "scrub the whole page" will send a correct docs change back. The check in this plan is the new section only, and Radar still needs to tighten the sentence on the card.
+- A one-time apply that is never imported will drift. The re-verify is manual until the import check exists. Forgetting either one leaves a dropped pack selector unnoticed. `org-trail-check.sh` will not catch it.
+- Object keys in the trail logs include org slug, host slug, and filename. Widening who can query `<trail-log-bucket>` would publish those keys to a new audience. This card does not add a reader.
 - The seven-day count can delay prod. That delay is the cost bound. It is not skipped because the test join was green.
 
 ## Not in scope
