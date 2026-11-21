@@ -1,3 +1,4 @@
+import { definitionById } from '@quiver/definitions'
 import type { Request, Response } from 'express'
 import { In, IsNull, type DataSource } from 'typeorm'
 import {
@@ -11,7 +12,12 @@ import { OperatingUnit } from '../../entities/OperatingUnit'
 import { Org } from '../../entities/Org'
 import { UserOperatingUnitGrant } from '../../entities/UserOperatingUnitGrant'
 import { UserOrgMembership } from '../../entities/UserOrgMembership'
-import { PROBLEM_TYPES, sendProblem } from '../../middleware/problemJson'
+import {
+  PROBLEM_TYPES,
+  problemResult,
+  sendProblemResult,
+  type ProblemResult,
+} from '../../middleware/problemJson'
 import type { Principal } from '../../types/principal'
 import type { AuditLogWriter } from '../audit/AuditLogWriter'
 import {
@@ -28,6 +34,9 @@ export type NonclinicalScope =
       operatingUnitSlugs: string[]
       locationIds: number[]
     }
+
+/** Registry rule this resolver applies. The resolver itself stays here. */
+export const NONCLINICAL_SCOPE_RULE = definitionById('rule.nonclinical-unit-grants')
 
 export const UNRESTRICTED_NONCLINICAL_SCOPE: NonclinicalScope = { kind: 'unrestricted' }
 
@@ -200,7 +209,7 @@ export async function attachNonclinicalScope(
   principal.nonclinicalScope = await resolveNonclinicalScope(dataSource, principal)
 }
 
-async function logScopeDenial(
+export async function logNonclinicalScopeDenial(
   req: Request | undefined,
   principal: Principal | undefined,
 ): Promise<void> {
@@ -219,22 +228,53 @@ async function logScopeDenial(
   }
 }
 
+/** Pure twin of `assertNonclinicalAccess`. Null when the caller has a grant. */
+export function nonclinicalAccessProblem(scope: NonclinicalScope): ProblemResult | null {
+  if (scope.kind !== 'none') return null
+  return {
+    ...problemResult(
+      403,
+      PROBLEM_TYPES.operatingUnitScopeRequired,
+      'Operating unit access required',
+      'Non-clinical access requires an operating-unit or practice-wide grant.',
+    ),
+    scopeDenial: true,
+  }
+}
+
+/** Pure twin of `assertUnrestrictedNonclinical`. Null when the caller is unrestricted. */
+export function unrestrictedNonclinicalProblem(scope: NonclinicalScope): ProblemResult | null {
+  if (scope.kind === 'unrestricted') return null
+  if (scope.kind === 'none') return nonclinicalAccessProblem(scope)
+  return {
+    ...problemResult(
+      403,
+      PROBLEM_TYPES.forbidden,
+      'Access denied',
+      'This action requires practice-wide non-clinical access.',
+    ),
+    scopeDenial: true,
+  }
+}
+
+async function sendScopeProblem(
+  problem: ProblemResult | null,
+  res: Response,
+  opts?: { req?: Request; principal?: Principal },
+): Promise<boolean> {
+  if (problem == null) return true
+  await logNonclinicalScopeDenial(opts?.req, opts?.principal)
+  sendProblemResult(res, problem)
+  return false
+}
+
 /** 403 when the caller has no non-clinical grant. */
 export async function assertNonclinicalAccess(
   scope: NonclinicalScope,
   res: Response,
   opts?: { req?: Request; principal?: Principal },
 ): Promise<boolean> {
-  if (scope.kind !== 'none') return true
-  await logScopeDenial(opts?.req, opts?.principal)
-  sendProblem(
-    res,
-    403,
-    PROBLEM_TYPES.operatingUnitScopeRequired,
-    'Operating unit access required',
-    'Non-clinical access requires an operating-unit or practice-wide grant.',
-  )
-  return false
+  return sendScopeProblem(nonclinicalAccessProblem(scope), res, opts)
 }
 
 /** 403 unless the caller is unrestricted (practice-wide / parent / operator). */
@@ -243,19 +283,7 @@ export async function assertUnrestrictedNonclinical(
   res: Response,
   opts?: { req?: Request; principal?: Principal },
 ): Promise<boolean> {
-  if (scope.kind === 'unrestricted') return true
-  if (scope.kind === 'none') {
-    return assertNonclinicalAccess(scope, res, opts)
-  }
-  await logScopeDenial(opts?.req, opts?.principal)
-  sendProblem(
-    res,
-    403,
-    PROBLEM_TYPES.forbidden,
-    'Access denied',
-    'This action requires practice-wide non-clinical access.',
-  )
-  return false
+  return sendScopeProblem(unrestrictedNonclinicalProblem(scope), res, opts)
 }
 
 /** Whether a location id is in the caller's unit grant. Unallocated (`null`) is out of unit scope. */
@@ -284,8 +312,13 @@ export function coverageIntersectsNonclinicalScope(
   return appliesToLocationIds.some((id) => set.has(id))
 }
 
+/** Pure twin of `sendOutOfUnitScopeNotFound`. */
+export function outOfUnitScopeNotFoundProblem(title = 'Not found'): ProblemResult {
+  return problemResult(404, PROBLEM_TYPES.notFound, title)
+}
+
 export function sendOutOfUnitScopeNotFound(res: Response, title = 'Not found'): void {
-  sendProblem(res, 404, PROBLEM_TYPES.notFound, title)
+  sendProblemResult(res, outOfUnitScopeNotFoundProblem(title))
 }
 
 export function operatingUnitInNonclinicalScope(

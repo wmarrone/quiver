@@ -1,30 +1,17 @@
 import type { Request, RequestHandler, Response } from 'express'
 import { In, type DataSource, type EntityManager } from 'typeorm'
-import type {
-  BillingFrequencyKey,
-  ContractStatusKey,
-  ContractTypeKey,
-  InsuranceTypeKey,
-  OpsScopeKey,
-  VendorContractResponse,
-} from '@quiver/types'
+import type { ContractTypeKey, OpsScopeKey } from '@quiver/types'
 import {
-  BILLING_FREQUENCY_BY_CODE,
   BILLING_FREQUENCY_BY_KEY,
-  CONTRACT_STATUS_BY_CODE,
   CONTRACT_STATUS_BY_KEY,
-  CONTRACT_TYPE_BY_CODE,
   CONTRACT_TYPE_BY_KEY,
-  INSURANCE_TYPE_BY_CODE,
   INSURANCE_TYPE_BY_KEY,
-  OPS_SCOPE_BY_CODE,
   OPS_SCOPE_BY_KEY,
   createVendorContractRequestSchema,
   patchVendorContractRequestSchema,
 } from '@quiver/types'
 import { Contact } from '../entities/Contact'
 import { Location } from '../entities/Location'
-import { Org } from '../entities/Org'
 import { Vendor } from '../entities/Vendor'
 import { VendorContract } from '../entities/VendorContract'
 import { VendorContractLocation } from '../entities/VendorContractLocation'
@@ -38,13 +25,24 @@ import {
   resolveLocationIdsForOwner,
   resolveOpsWriteTarget,
 } from '../services/operational/opsScopeWriteTarget'
-import { resolveOpsScopeOrgIds } from '../services/operational/resolveOpsScope'
+import { resolveReadableOpsScopeOrgIds } from '../services/operational/readableOpsScope'
 import {
   assertNonclinicalAccess,
   rowVisibleByLocationAndCoverage,
   sendOutOfUnitScopeNotFound,
 } from '../services/authz/resolveNonclinicalScope'
 import { loadAppliesToLocationIds } from '../services/authz/nonclinicalHostScope'
+import {
+  contractTypeKey,
+  getVendorContract,
+  insuranceTypeKey,
+  listVendorContracts,
+  loadAppliesToPracticeSlugsByContractIds,
+  loadAppliesToSlugsByContractIds,
+  loadSlugMap,
+  scopeKey,
+  vendorContractToResponse,
+} from '../services/iwmsReads/vendorContracts'
 import {
   parseBody,
   vendorContractCreateBodyLegacyKeys,
@@ -54,138 +52,7 @@ import { isMysqlDuplicateKeyError } from '../util/mysqlErrors'
 import { requireSlugParam } from '../util/resourceSlug'
 import { parseBoolQuery } from '../util/requestQuery'
 import type { Principal } from '../types/principal'
-
-function scopeKey(code: number): OpsScopeKey {
-  const def = OPS_SCOPE_BY_CODE.get(code)
-  if (def == null) throw new Error(`Unknown ops scope code ${code}`)
-  return def.key as OpsScopeKey
-}
-
-function contractTypeKey(code: number): ContractTypeKey {
-  const def = CONTRACT_TYPE_BY_CODE.get(code)
-  if (def == null) throw new Error(`Unknown contract type code ${code}`)
-  return def.key as ContractTypeKey
-}
-
-function insuranceTypeKey(code: number | null): InsuranceTypeKey | null {
-  if (code == null) return null
-  return (INSURANCE_TYPE_BY_CODE.get(code)?.key as InsuranceTypeKey | undefined) ?? null
-}
-
-function billingFrequencyKey(code: number | null): BillingFrequencyKey | null {
-  if (code == null) return null
-  return (BILLING_FREQUENCY_BY_CODE.get(code)?.key as BillingFrequencyKey | undefined) ?? null
-}
-
-function contractStatusKey(code: number | null): ContractStatusKey | null {
-  if (code == null) return null
-  return (CONTRACT_STATUS_BY_CODE.get(code)?.key as ContractStatusKey | undefined) ?? null
-}
-
-function vendorContractToResponse(
-  row: VendorContract,
-  vendorSlug: string,
-  contactSlug: string | null,
-  locationSlug: string | null,
-  appliesToLocationSlugs: string[],
-  ownerOrgSlug: string,
-  ownerName: string,
-  appliesToPracticeSlugs: string[],
-): VendorContractResponse {
-  return {
-    id: row.id,
-    slug: row.slug,
-    orgId: row.orgId,
-    ownerOrgSlug,
-    ownerName,
-    scope: scopeKey(row.scope),
-    locationSlug,
-    vendorSlug,
-    contractType: contractTypeKey(row.contractType),
-    insuranceType: insuranceTypeKey(row.insuranceType),
-    description: row.description,
-    amountCents: row.amountCents,
-    billingFrequency: billingFrequencyKey(row.billingFrequency),
-    startDate: row.startDate,
-    endDate: row.endDate,
-    renewalDate: row.renewalDate,
-    autoRenew: row.autoRenew === true,
-    cancellationNoticeDays: row.cancellationNoticeDays,
-    accountNumber: row.accountNumber,
-    contactSlug,
-    portalUrl: row.portalUrl,
-    status: contractStatusKey(row.status),
-    notes: row.notes,
-    appliesToLocationSlugs,
-    appliesToPracticeSlugs,
-    deactivatedAt: row.deactivatedAt != null ? row.deactivatedAt.toISOString() : null,
-    createdAt: row.createdAt.toISOString(),
-    updatedAt: row.updatedAt.toISOString(),
-  }
-}
-
-async function loadAppliesToSlugsByContractIds(
-  dataSource: DataSource | EntityManager,
-  contractIds: number[],
-): Promise<Map<number, string[]>> {
-  const map = new Map<number, string[]>()
-  if (contractIds.length === 0) return map
-  const rows = await dataSource
-    .getRepository(VendorContractLocation)
-    .createQueryBuilder('vcl')
-    .innerJoin(Location, 'loc', 'loc.id = vcl.locationId')
-    .select('vcl.vendorContractId', 'vendorContractId')
-    .addSelect('loc.slug', 'slug')
-    .where('vcl.vendorContractId IN (:...ids)', { ids: contractIds })
-    .orderBy('loc.slug', 'ASC')
-    .getRawMany<{ vendorContractId: number; slug: string }>()
-  for (const row of rows) {
-    const list = map.get(row.vendorContractId) ?? []
-    list.push(row.slug)
-    map.set(row.vendorContractId, list)
-  }
-  return map
-}
-
-async function loadAppliesToPracticeSlugsByContractIds(
-  dataSource: DataSource | EntityManager,
-  contractIds: number[],
-): Promise<Map<number, string[]>> {
-  const map = new Map<number, string[]>()
-  if (contractIds.length === 0) return map
-  const rows = await dataSource
-    .getRepository(VendorContractPractice)
-    .createQueryBuilder('vcp')
-    .innerJoin(Org, 'org', 'org.id = vcp.practiceOrgId')
-    .select('vcp.vendorContractId', 'vendorContractId')
-    .addSelect('org.slug', 'slug')
-    .where('vcp.vendorContractId IN (:...ids)', { ids: contractIds })
-    .orderBy('org.slug', 'ASC')
-    .getRawMany<{ vendorContractId: number; slug: string }>()
-  for (const row of rows) {
-    const list = map.get(row.vendorContractId) ?? []
-    list.push(row.slug)
-    map.set(row.vendorContractId, list)
-  }
-  return map
-}
-
-async function loadSlugMap(
-  dataSource: DataSource | EntityManager,
-  entity: typeof Vendor | typeof Contact | typeof Location,
-  ids: number[],
-): Promise<Map<number, string>> {
-  const map = new Map<number, string>()
-  if (ids.length === 0) return map
-  const rows = await dataSource.getRepository(entity).find({
-    where: { id: In(ids) },
-    select: ['id', 'slug'],
-  })
-  for (const r of rows) {
-    map.set(r.id, r.slug)
-  }
-  return map
-}
+import { sendIwmsRead } from './sendIwmsRead'
 
 async function replaceAppliesTo(
   em: EntityManager,
@@ -341,66 +208,10 @@ export function createVendorContractController(dataSource: DataSource): {
       if (p == null) {
         return
       }
-      if (!(await assertNonclinicalAccess(p.nonclinicalScope, res, { req, principal: p }))) {
-        return
-      }
-      const includeDeactivated = parseBoolQuery(req.query.includeDeactivated)
-      const scopeOrgIds = await resolveOpsScopeOrgIds(dataSource, p.effectiveOrgId)
-      const qb = dataSource
-        .getRepository(VendorContract)
-        .createQueryBuilder('vc')
-        .where('vc.orgId IN (:...orgIds)', { orgIds: scopeOrgIds })
-        .orderBy('vc.updatedAt', 'DESC')
-      if (!includeDeactivated) {
-        qb.andWhere('vc.deactivatedAt IS NULL')
-      }
-      const rows = await qb.getMany()
-      const ids = rows.map((r) => r.id)
-      const appliesIdMap = await loadAppliesToLocationIds(dataSource, 'contract', ids)
-      const visible = rows.filter((row) =>
-        rowVisibleByLocationAndCoverage(
-          p.nonclinicalScope,
-          row.locationId,
-          appliesIdMap.get(row.id) ?? [],
-        ),
-      )
-      const visibleIds = visible.map((r) => r.id)
-      const appliesMap = await loadAppliesToSlugsByContractIds(dataSource, visibleIds)
-      const practiceAppliesMap = await loadAppliesToPracticeSlugsByContractIds(dataSource, visibleIds)
-      const ownerLabels = await loadOrgOwnerLabels(
-        dataSource,
-        visible.map((r) => r.orgId),
-      )
-      const vendorMap = await loadSlugMap(
-        dataSource,
-        Vendor,
-        visible.map((r) => r.vendorId),
-      )
-      const contactMap = await loadSlugMap(
-        dataSource,
-        Contact,
-        visible.map((r) => r.contactId).filter((id): id is number => id != null),
-      )
-      const locationMap = await loadSlugMap(
-        dataSource,
-        Location,
-        visible.map((r) => r.locationId).filter((id): id is number => id != null),
-      )
-      res.json(
-        visible.map((row) => {
-          const owner = ownerLabels.get(row.orgId)
-          return vendorContractToResponse(
-            row,
-            vendorMap.get(row.vendorId) ?? '',
-            row.contactId != null ? (contactMap.get(row.contactId) ?? null) : null,
-            row.locationId != null ? (locationMap.get(row.locationId) ?? null) : null,
-            appliesMap.get(row.id) ?? [],
-            owner?.slug ?? '',
-            owner?.name ?? '',
-            practiceAppliesMap.get(row.id) ?? [],
-          )
-        }),
-      )
+      const result = await listVendorContracts(dataSource, p, {
+        includeDeactivated: parseBoolQuery(req.query.includeDeactivated),
+      })
+      await sendIwmsRead(req, res, p, result)
     },
 
     get: async (req: Request, res: Response) => {
@@ -408,64 +219,11 @@ export function createVendorContractController(dataSource: DataSource): {
       if (p == null) {
         return
       }
-      if (!(await assertNonclinicalAccess(p.nonclinicalScope, res, { req, principal: p }))) {
-        return
-      }
-      const slugParsed = requireSlugParam(req, res, 'Vendor contract', 'format-or-missing')
-      if (slugParsed == null) {
-        return
-      }
-      const includeDeactivated = parseBoolQuery(req.query.includeDeactivated)
-      const scopeOrgIds = await resolveOpsScopeOrgIds(dataSource, p.effectiveOrgId)
-      const row = await dataSource.getRepository(VendorContract).findOne({
-        where: { slug: slugParsed, orgId: In(scopeOrgIds) },
+      const result = await getVendorContract(dataSource, p, {
+        slug: req.params['slug'],
+        includeDeactivated: parseBoolQuery(req.query.includeDeactivated),
       })
-      if (row == null) {
-        sendProblem(res, 404, PROBLEM_TYPES.notFound, 'Vendor contract not found')
-        return
-      }
-      if (!includeDeactivated && row.deactivatedAt != null) {
-        sendProblem(res, 404, PROBLEM_TYPES.notFound, 'Vendor contract not found')
-        return
-      }
-      const appliesIds = await loadAppliesToLocationIds(dataSource, 'contract', [row.id])
-      if (
-        !rowVisibleByLocationAndCoverage(
-          p.nonclinicalScope,
-          row.locationId,
-          appliesIds.get(row.id) ?? [],
-        )
-      ) {
-        sendOutOfUnitScopeNotFound(res, 'Vendor contract not found')
-        return
-      }
-      const appliesMap = await loadAppliesToSlugsByContractIds(dataSource, [row.id])
-      const practiceAppliesMap = await loadAppliesToPracticeSlugsByContractIds(dataSource, [row.id])
-      const ownerLabels = await loadOrgOwnerLabels(dataSource, [row.orgId])
-      const owner = ownerLabels.get(row.orgId)
-      const vendorMap = await loadSlugMap(dataSource, Vendor, [row.vendorId])
-      const contactMap = await loadSlugMap(
-        dataSource,
-        Contact,
-        row.contactId != null ? [row.contactId] : [],
-      )
-      const locationMap = await loadSlugMap(
-        dataSource,
-        Location,
-        row.locationId != null ? [row.locationId] : [],
-      )
-      res.json(
-        vendorContractToResponse(
-          row,
-          vendorMap.get(row.vendorId) ?? '',
-          row.contactId != null ? (contactMap.get(row.contactId) ?? null) : null,
-          row.locationId != null ? (locationMap.get(row.locationId) ?? null) : null,
-          appliesMap.get(row.id) ?? [],
-          owner?.slug ?? '',
-          owner?.name ?? '',
-          practiceAppliesMap.get(row.id) ?? [],
-        ),
-      )
+      await sendIwmsRead(req, res, p, result)
     },
 
     create: async (req: Request, res: Response) => {
@@ -717,7 +475,7 @@ export function createVendorContractController(dataSource: DataSource): {
         return
       }
       const v = parsed.value
-      const opsScopeOrgIds = await resolveOpsScopeOrgIds(dataSource, p.effectiveOrgId)
+      const opsScopeOrgIds = await resolveReadableOpsScopeOrgIds(dataSource, p)
       const repo = dataSource.getRepository(VendorContract)
       const existing = await repo.findOne({
         where: { slug: slugParsed, orgId: In(opsScopeOrgIds) },
@@ -1115,7 +873,7 @@ export function createVendorContractController(dataSource: DataSource): {
       if (slugParsed == null) {
         return
       }
-      const opsScopeOrgIds = await resolveOpsScopeOrgIds(dataSource, p.effectiveOrgId)
+      const opsScopeOrgIds = await resolveReadableOpsScopeOrgIds(dataSource, p)
       const repo = dataSource.getRepository(VendorContract)
       const existing = await repo.findOne({
         where: { slug: slugParsed, orgId: In(opsScopeOrgIds) },

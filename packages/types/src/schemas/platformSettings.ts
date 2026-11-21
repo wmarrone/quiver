@@ -77,6 +77,13 @@ const bullseyeSettingsSchema = z
 const platformSettingsGroupSchema = z
   .object({
     assistantMcp: z.boolean(),
+    assistantMcpWrite: z.boolean(),
+    assistantMcpWritePerMinute: z.number().int().min(0),
+    assistantMcpWritePerDay: z.number().int().min(0),
+    assistantMcpDeactivatePerHour: z.number().int().min(0),
+    assistantMcpUserPerMinute: z.number().int().min(0),
+    assistantMcpIpPerMinute: z.number().int().min(0),
+    documentsReaperEnabled: z.boolean(),
   })
   .strict()
 

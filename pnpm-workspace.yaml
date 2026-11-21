@@ -1,6 +1,8 @@
 packages:
   - 'apps/*'
   - 'packages/*'
+  - 'infra/ops/sanitize'
+  - 'infra/ops/documents-trail'
 
 # Dependency version overrides. `@smithy/types` is pinned to a single version
 # so aws-sdk-client-mock and the various @aws-sdk/client-* packages agree on

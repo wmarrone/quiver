@@ -1,31 +1,9 @@
-import type { ArrowSpeechIndexBandAudibility } from '@quiver/types'
+import type {
+  ArrowSpeechIndexBandAudibility,
+  ArrowSpeechIndexConditionPlotCoordinates,
+} from '@quiver/types'
 
 import type { AudiogramSpeechDot, AudiogramSpeechThresholdPoint } from '../audiogram/audg-data.js'
-
-/** RETSPL (dB) for one-third-octave centers — mirrors API Table 3 (visualization only). */
-const THIRD_OCTAVE_RETSPL: Record<number, number> = {
-  160: 31.5,
-  200: 20.0,
-  250: 13.5,
-  315: 10.5,
-  400: 8.5,
-  500: 7.5,
-  630: 6.5,
-  800: 5.5,
-  1000: 5.5,
-  1250: 4.5,
-  1600: 4.0,
-  2000: 4.0,
-  2500: 3.5,
-  3150: 3.5,
-  4000: 3.5,
-  5000: 3.5,
-  6300: 3.5,
-  8000: 3.5,
-}
-
-/** Half of the ANSI SII 30 dB audibility range per band. */
-const SPEECH_BAND_HALF_RANGE_DB = 15
 
 export type CountTheDotsBandInput = Pick<
   ArrowSpeechIndexBandAudibility,
@@ -33,19 +11,19 @@ export type CountTheDotsBandInput = Pick<
 >
 
 export type CountTheDot = AudiogramSpeechDot & {
-  bandFrequencyHz: number
+  offScale?: boolean
+}
+
+export type CountTheDotsThresholdPoint = AudiogramSpeechThresholdPoint & {
+  offScale?: boolean
 }
 
 export type CountTheDotsResult = {
-  dots: AudiogramSpeechDot[]
-  thresholdCurve: AudiogramSpeechThresholdPoint[]
+  dots: CountTheDot[]
+  thresholdCurve: CountTheDotsThresholdPoint[]
 }
 
 export const COUNT_THE_DOTS_TOTAL = 100
-
-function retsplForFrequency(frequencyHz: number): number {
-  return THIRD_OCTAVE_RETSPL[frequencyHz] ?? 5.5
-}
 
 function isEligibleBand(band: CountTheDotsBandInput): boolean {
   return (
@@ -57,22 +35,6 @@ function isEligibleBand(band: CountTheDotsBandInput): boolean {
   )
 }
 
-function clamp01(value: number): number {
-  return Math.max(0, Math.min(1, value))
-}
-
-/**
- * Effective (masked) disturbance level in dB SPL, recovered from the engine's audibility.
- * The engine computes audibility K = clamp((E - D + 15)/30) with level distortion L = 1 for
- * normal-effort speech, so D = E + 15 - 30·K. A speech dot is audible when its level ≥ D,
- * which makes each band's audible-dot fraction equal the band audibility (and the total
- * audible fraction equal the binaural ASI headline).
- */
-function effectiveDisturbanceSpl(band: CountTheDotsBandInput): number {
-  const audibility = clamp01(band.audibility ?? 0)
-  return band.speechSplDb! + SPEECH_BAND_HALF_RANGE_DB - 2 * SPEECH_BAND_HALF_RANGE_DB * audibility
-}
-
 /** Better ear per band = higher audibility (tie: lower effective threshold). */
 function pickBetterEarBand(
   left: CountTheDotsBandInput | undefined,
@@ -81,22 +43,22 @@ function pickBetterEarBand(
   const leftOk = left != null && isEligibleBand(left)
   const rightOk = right != null && isEligibleBand(right)
   if (leftOk && rightOk) {
-    const leftAud = left!.audibility ?? 0
-    const rightAud = right!.audibility ?? 0
-    if (rightAud > leftAud) return right!
-    if (leftAud > rightAud) return left!
-    const leftTh = left!.thresholdSplDb ?? Infinity
-    const rightTh = right!.thresholdSplDb ?? Infinity
-    return rightTh < leftTh ? right! : left!
+    const leftAud = left.audibility ?? 0
+    const rightAud = right.audibility ?? 0
+    if (rightAud > leftAud) return right
+    if (leftAud > rightAud) return left
+    const leftTh = left.thresholdSplDb ?? Infinity
+    const rightTh = right.thresholdSplDb ?? Infinity
+    return rightTh < leftTh ? right : left
   }
-  if (leftOk) return left!
-  if (rightOk) return right!
+  if (leftOk) return left
+  if (rightOk) return right
   return null
 }
 
 function mergeBetterEarBands(
-  leftBands: CountTheDotsBandInput[],
-  rightBands: CountTheDotsBandInput[],
+  leftBands: readonly CountTheDotsBandInput[],
+  rightBands: readonly CountTheDotsBandInput[],
 ): CountTheDotsBandInput[] {
   const leftByFreq = new Map(leftBands.map((b) => [b.frequencyHz, b]))
   const rightByFreq = new Map(rightBands.map((b) => [b.frequencyHz, b]))
@@ -110,69 +72,35 @@ function mergeBetterEarBands(
 }
 
 /**
- * Data-driven count-the-dots: ~100 dots distributed by band importance over each
- * band's speech range [E-15, E+15] dB SPL. A dot is audible when its level is at or above
- * the band's effective (masked) disturbance level, so the audible fraction per band equals
- * the engine audibility and the total tracks the binaural ASI.
+ * Projects server-computed dB HL speech-dot and effective-threshold coordinates
+ * onto the audiogram overlay without any browser-side reference offset table.
+ * When `plotCoordinates` is absent (for example against an older API image),
+ * returns empty arrays rather than recomputing locally.
  */
 export function buildCountTheDots(params: {
-  leftBands: CountTheDotsBandInput[]
-  rightBands: CountTheDotsBandInput[]
-  totalDots?: number
+  plotCoordinates?: ArrowSpeechIndexConditionPlotCoordinates | null
 }): CountTheDotsResult {
-  const { leftBands, rightBands, totalDots = COUNT_THE_DOTS_TOTAL } = params
-  const eligible = mergeBetterEarBands(leftBands, rightBands)
-  if (eligible.length === 0) {
+  const coords = params.plotCoordinates
+  if (coords == null) {
     return { dots: [], thresholdCurve: [] }
   }
-
-  const importanceSum = eligible.reduce((sum, b) => sum + (b.importance ?? 0), 0)
-  if (importanceSum <= 0) {
-    return { dots: [], thresholdCurve: [] }
+  return {
+    dots: coords.dots.map((dot) => ({
+      frequencyHz: dot.frequencyHz,
+      levelDbHl: dot.levelDbHl,
+      audible: dot.audible,
+      offScale: dot.offScale,
+    })),
+    thresholdCurve: coords.thresholdCurve.map((pt) => ({
+      frequencyHz: pt.frequencyHz,
+      levelDbHl: pt.levelDbHl,
+      offScale: pt.offScale,
+    })),
   }
-
-  const thresholdCurve: AudiogramSpeechThresholdPoint[] = eligible.map((band) => ({
-    frequencyHz: band.frequencyHz,
-    levelDbHl: effectiveDisturbanceSpl(band) - retsplForFrequency(band.frequencyHz),
-  }))
-
-  const dots: AudiogramSpeechDot[] = []
-  let assigned = 0
-
-  for (let i = 0; i < eligible.length; i++) {
-    const band = eligible[i]!
-    const importance = band.importance ?? 0
-    const isLast = i === eligible.length - 1
-    const bandDotCount = isLast
-      ? totalDots - assigned
-      : Math.round((totalDots * importance) / importanceSum)
-    assigned += bandDotCount
-    if (bandDotCount <= 0) continue
-
-    const speechSpl = band.speechSplDb!
-    const disturbanceSpl = effectiveDisturbanceSpl(band)
-    const lowSpl = speechSpl - SPEECH_BAND_HALF_RANGE_DB
-    const highSpl = speechSpl + SPEECH_BAND_HALF_RANGE_DB
-    const logCenter = Math.log10(band.frequencyHz)
-
-    for (let d = 0; d < bandDotCount; d++) {
-      const t = bandDotCount <= 1 ? 0.5 : d / (bandDotCount - 1)
-      const levelSpl = lowSpl + t * (highSpl - lowSpl)
-      const levelDbHl = levelSpl - retsplForFrequency(band.frequencyHz)
-      const jitter = ((d % 3) - 1) * 0.006
-      dots.push({
-        frequencyHz: 10 ** (logCenter + jitter),
-        levelDbHl,
-        audible: levelSpl >= disturbanceSpl,
-      })
-    }
-  }
-
-  return { dots, thresholdCurve }
 }
 
 /** Summed band audibility weighted by importance — engine reference (0–1). */
-export function bandSummedAudibility(bands: CountTheDotsBandInput[]): number {
+export function bandSummedAudibility(bands: readonly CountTheDotsBandInput[]): number {
   const eligible = bands.filter(
     (b) => b.source !== 'missing' && b.importance != null && b.importance > 0,
   )
@@ -186,13 +114,13 @@ export function bandSummedAudibility(bands: CountTheDotsBandInput[]): number {
 }
 
 export function bandSummedAudibilityBetterEar(
-  leftBands: CountTheDotsBandInput[],
-  rightBands: CountTheDotsBandInput[],
+  leftBands: readonly CountTheDotsBandInput[],
+  rightBands: readonly CountTheDotsBandInput[],
 ): number {
   return bandSummedAudibility(mergeBetterEarBands(leftBands, rightBands))
 }
 
-export function audibleDotFraction(dots: AudiogramSpeechDot[]): number {
+export function audibleDotFraction(dots: readonly AudiogramSpeechDot[]): number {
   if (dots.length === 0) return 0
   return dots.filter((d) => d.audible).length / dots.length
 }

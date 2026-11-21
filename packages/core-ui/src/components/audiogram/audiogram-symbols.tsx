@@ -10,6 +10,8 @@ export type AudiogramSymbolProps = {
   color: string
   kind: AudiogramSymbolKind
   noResponse?: boolean
+  /** CNT, DNT, NM, or Unrecognized. Used when kind is status_marker. */
+  label?: string
   captureRef?: Ref<SVGCircleElement>
 }
 
@@ -60,6 +62,7 @@ export function AudiogramSymbol({
   color,
   kind,
   noResponse = false,
+  label,
   captureRef,
 }: AudiogramSymbolProps) {
   const sw = STROKE_WIDTH
@@ -153,6 +156,46 @@ export function AudiogramSymbol({
         />
       )
       break
+    case 'sf':
+      marker = (
+        <text
+          x={cx}
+          y={cy}
+          textAnchor="middle"
+          dominantBaseline="central"
+          fill={color}
+          fontSize={12}
+          fontWeight={700}
+        >
+          S
+        </text>
+      )
+      break
+    case 'binaural':
+      marker = (
+        <polygon
+          points={`${cx},${cy - s} ${cx + s},${cy} ${cx},${cy + s} ${cx - s},${cy}`}
+          fill="none"
+          stroke={color}
+          strokeWidth={sw}
+        />
+      )
+      break
+    case 'status_marker':
+      marker = (
+        <text
+          x={cx}
+          y={cy}
+          textAnchor="middle"
+          dominantBaseline="central"
+          fill={color}
+          fontSize={11}
+          fontWeight={700}
+        >
+          {label ?? 'Unrecognized'}
+        </text>
+      )
+      break
     default:
       marker = <circle cx={cx} cy={cy} r={s} fill="none" stroke={color} strokeWidth={sw} />
   }
@@ -177,7 +220,9 @@ export function AudiogramSymbol({
         pointerEvents="all"
       />
       {marker}
-      {noResponse ? <NoResponseArrow cx={cx} cy={cy} color={color} earSide={arrowEar} /> : null}
+      {noResponse && kind !== 'status_marker' ? (
+        <NoResponseArrow cx={cx} cy={cy} color={color} earSide={arrowEar} />
+      ) : null}
     </g>
   )
 }

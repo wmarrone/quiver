@@ -233,7 +233,9 @@ describe('financial dashboard routes smoke', () => {
 
     renderWithProviders(<PracticeFinancialDashboard />)
 
-    expect(await screen.findByRole('heading', { name: /September 2026 month-to-date/i })).toBeInTheDocument()
+    expect(
+      await screen.findByRole('heading', { name: /September 2026 month-to-date/i }),
+    ).toBeInTheDocument()
     await waitFor(() => {
       expect(screen.getAllByText('$100.00').length).toBeGreaterThan(0)
     })
@@ -243,7 +245,9 @@ describe('financial dashboard routes smoke', () => {
     expect(screen.queryByRole('heading', { name: /Triage worklists/i })).not.toBeInTheDocument()
     expect(screen.queryByText(/Patient worklists are hidden/i)).not.toBeInTheDocument()
     expect(screen.queryByRole('link', { name: /View invoices/i })).not.toBeInTheDocument()
-    expect(screen.queryByRole('link', { name: /View draft-sale payments/i })).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole('link', { name: /View draft-sale payments/i }),
+    ).not.toBeInTheDocument()
     expect(screen.queryByRole('link', { name: /View refunds/i })).not.toBeInTheDocument()
     expect(screen.getByText(/on Draft:/)).toBeInTheDocument()
     expect(screen.getByText(/Refunded:/)).toBeInTheDocument()
@@ -265,11 +269,13 @@ describe('financial dashboard routes smoke', () => {
 
     renderWithProviders(<PracticeFinancialDashboard />)
 
-    expect(await screen.findByRole('heading', { name: /September 2026 month-to-date/i })).toBeInTheDocument()
+    expect(
+      await screen.findByRole('heading', { name: /September 2026 month-to-date/i }),
+    ).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: 'What Invoiced includes' }))
     const dialog = await screen.findByRole('dialog', { name: /What Invoiced includes/i })
     expect(dialog).toHaveTextContent(/service date/i)
-    expect(dialog).toHaveTextContent(/UTC civil day/i)
+    expect(dialog).toHaveTextContent(/UTC calendar date/i)
     expect(dialog).toHaveTextContent(/Upcoming invoiced/i)
     expect(dialog).toHaveTextContent(/not delivered/i)
     expect(dialog).toHaveTextContent(/not cash/i)
@@ -286,7 +292,9 @@ describe('financial dashboard routes smoke', () => {
 
     renderWithProviders(<PracticeFinancialDashboard />)
 
-    expect(await screen.findByRole('heading', { name: /September 2026 month-to-date/i })).toBeInTheDocument()
+    expect(
+      await screen.findByRole('heading', { name: /September 2026 month-to-date/i }),
+    ).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: 'What Collected includes' }))
     const dialog = await screen.findByRole('dialog', { name: /What Collected includes/i })
     expect(dialog).toHaveTextContent(/Draft and canceled sales are omitted from this headline/)
@@ -309,7 +317,9 @@ describe('financial dashboard routes smoke', () => {
 
     renderWithProviders(<PracticeFinancialDashboard />)
 
-    expect(await screen.findByRole('heading', { name: /September 2026 month-to-date/i })).toBeInTheDocument()
+    expect(
+      await screen.findByRole('heading', { name: /September 2026 month-to-date/i }),
+    ).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: 'What Delivered includes' }))
     const dialog = await screen.findByRole('dialog', { name: /What Delivered includes/i })
     expect(dialog).toHaveTextContent(/not write-offs on these deliveries/i)
@@ -325,7 +335,9 @@ describe('financial dashboard routes smoke', () => {
 
     renderWithProviders(<PracticeFinancialDashboard />)
 
-    expect(await screen.findByRole('heading', { name: /September 2026 month-to-date/i })).toBeInTheDocument()
+    expect(
+      await screen.findByRole('heading', { name: /September 2026 month-to-date/i }),
+    ).toBeInTheDocument()
     await waitFor(() => {
       expect(screen.getAllByText('$100.00').length).toBeGreaterThan(0)
     })
@@ -357,7 +369,10 @@ describe('financial dashboard routes smoke', () => {
   it('renders portfolio KPIs without worklists when PHI is allowed', async () => {
     mockActiveOrgName.mockReturnValue('Network Org')
     mockSessionQuery.mockReturnValue({
-      data: { principal: { ...principal(true), orgSlug: 'network-org', orgType: 1 }, impersonation: null },
+      data: {
+        principal: { ...principal(true), orgSlug: 'network-org', orgType: 1 },
+        impersonation: null,
+      },
       isLoading: false,
       isError: false,
     })
@@ -392,7 +407,9 @@ describe('financial dashboard routes smoke', () => {
 
     renderWithProviders(<PracticeFinancialDashboard />)
 
-    expect(await screen.findByRole('heading', { name: /September 2026 month-to-date/i })).toBeInTheDocument()
+    expect(
+      await screen.findByRole('heading', { name: /September 2026 month-to-date/i }),
+    ).toBeInTheDocument()
     expect(screen.queryByRole('link', { name: /View Arrow Audiology/i })).not.toBeInTheDocument()
   })
 

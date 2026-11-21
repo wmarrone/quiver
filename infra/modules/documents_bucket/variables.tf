@@ -14,7 +14,7 @@ variable "kms_key_arn" {
 }
 
 variable "cors_allowed_origins" {
-  description = "SPA origins allowed to PUT/GET/HEAD against the bucket via browser-side presigned URLs. Never '*'."
+  description = "SPA origins allowed to POST a file to the bucket via a browser-side presigned form. Never '*'."
   type        = list(string)
 
   validation {

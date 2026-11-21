@@ -1,11 +1,34 @@
 import type { DataSource } from 'typeorm'
-import { PRODUCT_TYPE_BY_KEY } from '@quiver/types'
-import { CdrLineItem } from '../../entities/CdrLineItem'
-import { attributedLocationSql, UNATTRIBUTED_LOCATION_ID } from './vcpAttributedLocation'
 import {
-  applyVcpPlannerInvoiceWindow,
-  type VcpPlannerInvoiceWindowParams,
-} from './vcpPlannerInvoiceWindow'
+  addAdjustmentBuckets,
+  emptyAdjustmentBuckets,
+  PRODUCT_TYPE_BY_KEY,
+  type AdjustmentBuckets,
+} from '@quiver/types'
+import { activeLineSql, countableInvoiceSql } from '@quiver/definitions'
+import { CdrLineItem } from '../../entities/CdrLineItem'
+import { CdrInvoice } from '../../entities/CdrInvoice'
+import { CdrVisit } from '../../entities/CdrVisit'
+import { UNATTRIBUTED_LOCATION_ID } from './vcpAttributedLocation'
+import {
+  feeAllocations,
+  foldPassingFeeTotals,
+  queryActiveLinePreTax,
+  queryFeeLinesById,
+  queryFeeLinesByInvoice,
+  queryPostedFeeConcessions,
+  type FeeLineFact,
+} from '../metrics/priceConcessions'
+import {
+  DELIVERED_INVOICE_JOIN,
+  DELIVERED_VISIT_JOIN,
+  deliveryDateExpr,
+  locationExpr,
+  netCentsExpr,
+  passesDeliverySql,
+  plannerDeliveryWhere,
+} from '../metrics/deliveredQuery'
+import type { VcpPlannerInvoiceWindowParams } from '../metrics/deliveredEvents'
 
 const FEE_TYPE_CODE = PRODUCT_TYPE_BY_KEY.get('fee')!.code
 
@@ -17,6 +40,8 @@ export type VcpPlannerTpaEconomicsActuals = {
    * whole USD (total add-on cents ÷ fitting-fee line count).
    */
   tpaAddlRevenueActual: number | null
+  fitBuckets: AdjustmentBuckets
+  addlBuckets: AdjustmentBuckets
 }
 
 export type TpaEconomicsLocationRow = {
@@ -24,13 +49,15 @@ export type TpaEconomicsLocationRow = {
   fitCents: number
   fitCount: number
   addlCents: number
+  fitBuckets: AdjustmentBuckets
+  addlBuckets: AdjustmentBuckets
 }
 
 export function computeTpaEconomicsActual(
   fitCents: number,
   fitCount: number,
   addlCents: number,
-): VcpPlannerTpaEconomicsActuals {
+): Pick<VcpPlannerTpaEconomicsActuals, 'tpaFitFeeActual' | 'tpaAddlRevenueActual'> {
   if (fitCount <= 0) {
     return { tpaFitFeeActual: null, tpaAddlRevenueActual: null }
   }
@@ -41,64 +68,120 @@ export function computeTpaEconomicsActual(
 }
 
 /**
- * Location-grained TPA economics numerators/denominators.
- * Practice values use pooled ratios across locations.
+ * Location-grained TPA economics. A passing line's pre-tax is greater than zero
+ * after concessions posted on or before as-of. Concessions add cents in the month
+ * they post, including a concession on a fee delivered before the window.
  */
 export async function queryTpaEconomicsByLocation(
   dataSource: DataSource,
   params: VcpPlannerInvoiceWindowParams,
 ): Promise<TpaEconomicsLocationRow[]> {
-  let qb = dataSource
+  if (params.orgIds.length === 0) return []
+  const loc = locationExpr()
+  const rows = await dataSource
     .getRepository(CdrLineItem)
     .createQueryBuilder('line')
-    .innerJoin('line.invoice', 'invoice')
+    .innerJoin(CdrInvoice, 'invoice', DELIVERED_INVOICE_JOIN)
+    .leftJoin(CdrVisit, 'visit', DELIVERED_VISIT_JOIN)
     .innerJoin(
       'cdr_fee_mapping',
       'fm',
       'fm.org_id = line.org_id AND fm.description = line.description',
     )
-    .select(attributedLocationSql('invoice.locationId'), 'locationId')
-    .addSelect(
-      `COALESCE(SUM(CASE WHEN fm.fee_role = 'tpa_fitting_fee' THEN CAST(line.total_amount_cents AS SIGNED) ELSE 0 END), 0)`,
-      'fitCents',
-    )
-    .addSelect(
-      `COALESCE(SUM(CASE WHEN fm.fee_role = 'tpa_fitting_fee' THEN 1 ELSE 0 END), 0)`,
-      'fitCount',
-    )
-    .addSelect(
-      `COALESCE(SUM(CASE WHEN fm.fee_role = 'tpa_addl' THEN CAST(line.total_amount_cents AS SIGNED) ELSE 0 END), 0)`,
-      'addlCents',
-    )
-    .where('line.deactivatedAt IS NULL')
-    .andWhere('line.typeCode = :feeType', { feeType: FEE_TYPE_CODE })
-    .andWhere('CAST(line.totalAmountCents AS SIGNED) > 0')
-    .groupBy(attributedLocationSql('invoice.locationId'))
+    .select(loc, 'locationId')
+    .addSelect('line.id', 'lineId')
+    .addSelect('invoice.id', 'invoiceId')
+    .addSelect(netCentsExpr(), 'preTaxCents')
+    .addSelect(deliveryDateExpr(), 'deliveredOn')
+    .addSelect('fm.fee_role', 'feeRole')
+    .where('invoice.org_id IN (:...orgIds)', { orgIds: params.orgIds })
+    .andWhere(activeLineSql('line'))
+    .andWhere(countableInvoiceSql('invoice'))
+    .andWhere('line.type_code = :feeType', { feeType: FEE_TYPE_CODE })
+    .andWhere(passesDeliverySql())
+    .andWhere(plannerDeliveryWhere('win'), {
+      winStart: params.window.startInclusive,
+      winEnd: params.window.endExclusive,
+    })
+    .andWhere(params.locationIds != null ? `${loc} IN (:...locationIds)` : '1=1', {
+      locationIds: params.locationIds ?? [],
+    })
+    .getRawMany<{
+      locationId: string | number | null
+      lineId: string
+      invoiceId: string
+      preTaxCents: string | number | null
+      deliveredOn: string | Date | null
+      feeRole: string | null
+    }>()
 
-  qb = applyVcpPlannerInvoiceWindow(qb, params)
-
-  const rows = await qb.getRawMany<{
-    locationId: string | number | null
-    fitCents: string | number | null
-    fitCount: string | number | null
-    addlCents: string | number | null
-  }>()
-
-  return rows.map((row) => ({
+  const lines: FeeLineFact[] = rows.map((row) => ({
+    lineId: String(row.lineId),
+    invoiceId: String(row.invoiceId),
     locationId: Number(row.locationId) || UNATTRIBUTED_LOCATION_ID,
-    fitCents: parseInt(String(row.fitCents ?? 0), 10) || 0,
-    fitCount: parseInt(String(row.fitCount ?? 0), 10) || 0,
-    addlCents: parseInt(String(row.addlCents ?? 0), 10) || 0,
+    role: row.feeRole ?? '',
+    preTaxCents: Number(row.preTaxCents) || 0,
+    deliveredOn: isoDay(row.deliveredOn),
+  }))
+  const concessions = await queryPostedFeeConcessions(dataSource, params)
+  const known = new Set(lines.map((line) => line.lineId))
+  const earlierIds = [
+    ...new Set(
+      concessions.flatMap((row) =>
+        row.lineId != null && !known.has(row.lineId) ? [row.lineId] : [],
+      ),
+    ),
+  ]
+  if (earlierIds.length > 0) {
+    lines.push(...(await queryFeeLinesById(dataSource, params.orgIds, earlierIds, FEE_TYPE_CODE)))
+  }
+  const noLineInvoices = [
+    ...new Set(concessions.filter((row) => row.lineId == null).map((row) => row.invoiceId)),
+  ]
+  if (noLineInvoices.length > 0) {
+    const knownIds = new Set(lines.map((line) => line.lineId))
+    const earlierFees = await queryFeeLinesByInvoice(
+      dataSource,
+      params.orgIds,
+      noLineInvoices,
+      FEE_TYPE_CODE,
+    )
+    for (const line of earlierFees) {
+      if (knownIds.has(line.lineId)) continue
+      lines.push(line)
+      knownIds.add(line.lineId)
+    }
+  }
+  const splitLines =
+    noLineInvoices.length === 0
+      ? lines.map((line) => ({
+          id: line.lineId,
+          invoiceId: line.invoiceId,
+          preTaxCents: line.preTaxCents,
+        }))
+      : await queryActiveLinePreTax(dataSource, params.orgIds, noLineInvoices)
+  const allocations = feeAllocations(concessions, splitLines)
+  const folded = foldPassingFeeTotals(lines, allocations, {
+    startDateInclusive: params.window.startDateInclusive,
+    endDateExclusive: params.window.endDateExclusive,
+    salesThroughDateExclusive: params.window.salesThroughDateExclusive,
+  })
+  return [...folded.entries()].map(([locationId, cell]) => ({
+    locationId,
+    fitCents: cell.fitCents,
+    fitCount: cell.fitCount,
+    addlCents: cell.addlCents,
+    fitBuckets: cell.fitBuckets,
+    addlBuckets: cell.addlBuckets,
   }))
 }
 
-/**
- * Fit fee and add-on revenue from FEE lines mapped via cdr_fee_mapping.
- *
- * TPA fittings typically post as a $0 HAID device invoice plus a separate FEE
- * invoice. Role mapping is the TPA signal — no HAID-line or managed-care
- * requirement. Testing fees are mapped but not surfaced here yet.
- */
+function isoDay(value: string | Date | null): string {
+  if (value == null) return ''
+  if (value instanceof Date) return value.toISOString().slice(0, 10)
+  return String(value).slice(0, 10)
+}
+
 export async function queryVcpPlannerTpaEconomicsActuals(
   dataSource: DataSource,
   params: VcpPlannerInvoiceWindowParams,
@@ -109,6 +192,15 @@ export async function queryVcpPlannerTpaEconomicsActuals(
   const fitCents = scoped.reduce((sum, row) => sum + row.fitCents, 0)
   const fitCount = scoped.reduce((sum, row) => sum + row.fitCount, 0)
   const addlCents = scoped.reduce((sum, row) => sum + row.addlCents, 0)
-
-  return computeTpaEconomicsActual(fitCents, fitCount, addlCents)
+  return {
+    ...computeTpaEconomicsActual(fitCents, fitCount, addlCents),
+    fitBuckets: scoped.reduce(
+      (sum, row) => addAdjustmentBuckets(sum, row.fitBuckets),
+      emptyAdjustmentBuckets(),
+    ),
+    addlBuckets: scoped.reduce(
+      (sum, row) => addAdjustmentBuckets(sum, row.addlBuckets),
+      emptyAdjustmentBuckets(),
+    ),
+  }
 }

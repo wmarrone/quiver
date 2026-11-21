@@ -15,7 +15,6 @@ import {
   getAppFieldsKmsKeyArn,
   getAppVersion,
   getCognitoAppClientId,
-  getCognitoAssistantAppClientId,
   getAssistantOauthRedirectAllowlist,
   getCognitoUserPoolId,
   getEnvName,
@@ -32,6 +31,7 @@ import { createAuthRouter, type AuthRoutesDeps } from './routes/auth'
 import { createGuestRouter } from './routes/guest'
 import { createWorkflowsRouter } from './routes/workflows'
 import { createQuestionnairesRouter } from './routes/questionnaires'
+import { createConsentDocumentsRouter, createConsentRecordsRouter } from './routes/consent'
 import { createLocationsRouter } from './routes/locations'
 import { createOperatingUnitsRouter } from './routes/operatingUnits'
 import { createLocationTagsRouter } from './routes/locationTags'
@@ -49,13 +49,17 @@ import { createBullseyeRouter } from './routes/bullseye'
 import { createArrowSpeechIndexRouter } from './routes/arrowSpeechIndex'
 import { createRptRouter } from './routes/rpt'
 import { createOperatorBackgroundWorkRouter } from './routes/operatorBackgroundWork'
+import { serializedToolResultLength } from './mcp/mcpToolResult'
 import { createVcpRouter } from './routes/vcp'
+import { kpiHistoryLegend } from './services/kpiHistory/kpiHistoryLegend'
 import { createFinancialDashboardRouter } from './routes/financialDashboard'
 import { createArchimedesRouter } from './routes/archimedes'
+import { createDefinitionsRouter } from './routes/definitions'
 import { createCdrRouter } from './routes/cdr'
 import { createOrgRelationshipsRouter } from './routes/orgRelationships'
 import { createOrgsRouter } from './routes/orgs'
 import { createMeRouter } from './routes/me'
+import { createSunoSidecarRouter } from './routes/sunoSidecar'
 import { createUsersRouter } from './routes/users'
 import { createAuthDomainsApiRouter, createInternalAuthDomainsRouter } from './routes/authDomains'
 import { createOperatorDocsRouter } from './routes/operatorDocs'
@@ -78,8 +82,14 @@ import { TypeOrmNoahEsStore } from './services/noahEs/noahEsStore'
 import { runNoahEsEventPass } from './services/noahEs/noahEsEventDrain'
 import { isAcceptingNewIngest } from './services/cdr/ingestRunRegistry'
 import { getApiIngestLeaseHolder } from './services/cdr/orgIngestLease'
-import { loadCognitoAppClientCredentials } from './services/auth/loadCognitoAppClient'
-import { loadCognitoAssistantAppClientCredentials } from './services/auth/loadCognitoAssistantAppClient'
+import {
+  loadCognitoAppClientCredentials,
+  type CognitoAppClientCredentials,
+} from './services/auth/loadCognitoAppClient'
+import {
+  assistantClientIdFrom,
+  loadCognitoAssistantAppClientCredentials,
+} from './services/auth/loadCognitoAssistantAppClient'
 import { createAssistantRuntime } from './services/assistant/assistantRuntime'
 import { createAssistantAuthRouter } from './routes/assistantAuth'
 import { createAssistantOauthRouter } from './routes/assistantOauthToken'
@@ -89,6 +99,7 @@ import { registerPassportStrategies } from './services/auth/registerPassportStra
 import { AuthDomainSyncService } from './services/authDomainSync/AuthDomainSyncService'
 import { AppDataSource } from './db/data-source'
 import { createAuditContextMiddleware } from './middleware/auditContext'
+import { createInvestorOriginWriteMiddleware } from './middleware/investorOriginWrite'
 import { createOrgContextMiddleware } from './middleware/orgContext'
 import { createImpersonationMiddleware } from './middleware/impersonation'
 import { createPrincipalMiddleware } from './middleware/principal'
@@ -125,6 +136,8 @@ export type CreateAppOptions = {
     accessVerifier?: CognitoAccessTokenVerifier
     /** Assistant ID tokens use the assistant client as audience, not the SPA client. */
     assistantIdVerifier?: CognitoIdTokenVerifier
+    /** When set, this process uses these assistant credentials instead of the loaded Cognito client. */
+    assistantCredentials?: CognitoAppClientCredentials
   }
   /** Optional override for tests; otherwise constructed from AWS default credential chain. */
   documentStorage?: ReturnType<typeof createDocumentStorageService>
@@ -154,6 +167,13 @@ export async function createApp(
   const envName = getEnvName()
   const { sessionSecret, stateSigningSecret } = await resolveSessionMaterial(secrets, envName)
   const cognitoAppClient = await loadCognitoAppClientCredentials(secrets, envName)
+  const loadedAssistantCredentials = await loadCognitoAssistantAppClientCredentials(
+    secrets,
+    envName,
+  )
+  const assistantCredentials =
+    opts.cognitoTestOverrides?.assistantCredentials ?? loadedAssistantCredentials
+  const assistantClientId = assistantClientIdFrom(assistantCredentials)
   const idTokenVerifier =
     opts.cognitoTestOverrides?.idTokenVerifier ??
     CognitoIdTokenVerifier.forUserPool({
@@ -168,11 +188,13 @@ export async function createApp(
       getCognitoUserPoolId(),
       getCognitoAppClientId(),
       undefined,
-      getCognitoAssistantAppClientId(),
+      assistantClientId,
     )
   const authDomainSync = new AuthDomainSyncService(dataSource, prov, encryptedFields)
   try {
-    const { repaired, errors } = await authDomainSync.repairAppClientIdpAttachments()
+    const { repaired, errors } = await authDomainSync.repairAppClientIdpAttachments({
+      trigger: 'boot',
+    })
     for (const r of repaired) {
       void process.stderr.write(`auth: re-attached ${r.cognitoIdpName} for auth_domain ${r.slug}\n`)
     }
@@ -274,7 +296,6 @@ export async function createApp(
 
   getAssistantOauthRedirectAllowlist()
   const platformSettings = new PlatformSettingsService(dataSource)
-  const assistantCredentials = await loadCognitoAssistantAppClientCredentials(secrets, envName)
   if (assistantCredentials == null && (await platformSettings.getAssistantMcp())) {
     throw new Error(
       'platform.assistant_mcp is enabled but the assistant Cognito client secret is missing',
@@ -355,7 +376,7 @@ export async function createApp(
     cognito: prov,
     platformSettings,
   }
-  app.use('/api', ...apiPrincipalStack)
+  app.use('/api', ...apiPrincipalStack, createInvestorOriginWriteMiddleware())
   app.use(
     '/api/me',
     createAssistantGrantRouter({
@@ -366,6 +387,7 @@ export async function createApp(
     }),
   )
   app.use('/api/me', createMeRouter(dataSource))
+  app.use('/api/suno/sidecar', createSunoSidecarRouter(dataSource))
   app.use('/api/orgs', createOrgsRouter(authDomainRouteDeps))
   app.use('/api/auth-domains', createAuthDomainsApiRouter(authDomainRouteDeps))
   app.use('/api/internal', createInternalAuthDomainsRouter(authDomainRouteDeps))
@@ -392,14 +414,24 @@ export async function createApp(
   app.use('/api/cdr', createCdrRouter({ dataSource, encryptedFields, platformSettings }))
   app.use('/api/bullseye', createBullseyeRouter(dataSource, platformSettings))
   app.use('/api/arrow-speech-index', createArrowSpeechIndexRouter(dataSource))
-  app.use('/api/vcp', createVcpRouter(dataSource))
+  app.use(
+    '/api/vcp',
+    createVcpRouter(dataSource, {
+      sessionSecret,
+      measureKpiHistory: (body) =>
+        serializedToolResultLength({ ...body, kpis: kpiHistoryLegend(body) }),
+    }),
+  )
   app.use('/api/financial', createFinancialDashboardRouter(dataSource, platformSettings))
   app.use('/api/archimedes', createArchimedesRouter(dataSource))
+  app.use('/api/definitions', createDefinitionsRouter(dataSource))
   app.use('/api/rpt', createRptRouter(dataSource))
   app.use('/api/operator/background-work', createOperatorBackgroundWorkRouter(dataSource))
   app.use('/api/workflows', createWorkflowsRouter(dataSource))
   app.use('/api/marketing', createMarketingRouter(dataSource, encryptedFields))
   app.use('/api/questionnaires', createQuestionnairesRouter(dataSource))
+  app.use('/api/consent-documents', createConsentDocumentsRouter(dataSource))
+  app.use('/api/consent-records', createConsentRecordsRouter(dataSource))
   app.use('/api/operator-docs', createOperatorDocsRouter())
 
   const authDeps: AuthRoutesDeps = {
@@ -424,6 +456,7 @@ export async function createApp(
       limiter: assistant.limiter,
       sessionSecret,
       flagOn: () => platformSettings.getAssistantMcp(),
+      writeOn: () => platformSettings.getAssistantMcpWrite(),
     }),
   )
   app.use(
@@ -439,7 +472,10 @@ export async function createApp(
   )
   app.use(
     '/.well-known',
-    createAssistantDiscoveryRouter({ flagOn: () => platformSettings.getAssistantMcp() }),
+    createAssistantDiscoveryRouter({
+      flagOn: () => platformSettings.getAssistantMcp(),
+      writeOn: () => platformSettings.getAssistantMcpWrite(),
+    }),
   )
   app.use(
     '/mcp',
@@ -455,6 +491,14 @@ export async function createApp(
       bearer: assistant.bearer,
       limiter: assistant.limiter,
       flagOn: () => platformSettings.getAssistantMcp(),
+      writeOn: () => platformSettings.getAssistantMcpWrite(),
+      callUserPerMinute: () => platformSettings.getAssistantMcpUserPerMinute(),
+      writePerMinute: () => platformSettings.getAssistantMcpWritePerMinute(),
+      writePerDay: () => platformSettings.getAssistantMcpWritePerDay(),
+      deactivatePerHour: () => platformSettings.getAssistantMcpDeactivatePerHour(),
+      writeIdempotency: assistant.writeIdempotency,
+      deactivateTokens: assistant.deactivateTokens,
+      dataSource,
     }),
   )
   app.use('/auth', createAuthRouter(authDeps))

@@ -56,7 +56,7 @@ An **organization** ("org") is the basic tenancy unit. Every user, location, and
 
 **Audiology Practice** and **ENT Practice** are the core of the system: HIPAA covered entities where patient care happens and PHI originates. In the admin UI, practice orgs always have **HIPAA covered entity** set (see [`OrgForm.tsx`](../apps/web/src/components/admin/orgs/OrgForm.tsx)). A **practice-group Network** (`is_practice_group`) is the same legal practice on multiple EHR instances, so it is also a covered entity — the flag is required and locked, same as a practice org.
 
-**Practice (org) ↔ EHR practice instance (1:1).** A Quiver practice org corresponds **one-to-one** to a **practice instance in an EHR vendor system of record** (vendors such as Suno, Sycle, Blueprint, and Auditdata are discussed in [`planning/context/substrates.md`](../planning/context/substrates.md)). A real-world **business** "Practice" may map to **several** Quiver practice orgs when:
+**Practice (org) ↔ EHR practice instance (1:1).** A Quiver practice org corresponds **one-to-one** to a **practice instance in an EHR vendor system of record** (vendors such as Suno, Sycle, Blueprint, and Auditdata). Org-binding catalog background is the repo-only page docs/architecture/substrates.md. A real-world **business** "Practice" may map to **several** Quiver practice orgs when:
 
 - the business runs on **more than one EHR vendor** (common after acquisitions), or
 - the business runs **multiple instances inside the same vendor**, kept logically separate for geography, branding, or acquisition reasons.
@@ -218,7 +218,7 @@ When an admin from one org tries to act in another org, the system computes how 
 | **Read**       | Look but don't touch — see users, locations, and other org-scoped data but not change it.                                                                                 |
 | **Restricted** | Only the minimum needed to run a HIPAA Business-Associate workflow. Used whenever the relationship is flagged as a HIPAA Business Associate.                              |
 
-The system walks the chain of relationships from your org to the other org. It only follows links in the **leading → receiving** direction (a **Portfolio** relationship gives the portfolio parent access to the practice in portfolio, not the other way around) and it stops after at most **five hops**. The five-hop ceiling accommodates real-world Network-of-Networks chains such as: mega-holding → national → regional → wrapper → practice (4 hops) plus one upstream Stakeholder edge (5 hops total). When two paths exist, the system uses the more permissive access level. Platform admins always get **full** access to any active org without walking relationships.
+The system walks the chain of relationships from your org to the other org. It only follows links in the **leading → receiving** direction (a **Portfolio** relationship gives the portfolio parent access to the practice in portfolio, not the other way around). The walk has no hop cap. When two paths exist, the system uses the more permissive access level. Platform admins always get **full** access to any active org without walking relationships.
 
 **PHI vs financial / aggregate views:** If **every** granting path to the other org includes at least one **Stakeholder** relationship, the session's `canAccessPhi` flag is **false** — PHI-bearing API routes (guarded with `requirePhiAccess`) return `403`, and the SPA should hide PHI screens. Financial rollup endpoints omit that guard so investors can still see allowed aggregates.
 
@@ -267,7 +267,7 @@ This is separate from the SPA login above. Turning `platform.assistant_mcp` on d
 
 When it is on, **Assistant** in the account menu opens `/settings/assistant`. Connect starts at the API. Disconnect revokes only the assistant grant. The user stays signed in to Quiver.
 
-Tax IDs and practice and location contact details are sent to the assistant host as sensitive business data (no PHI). The connector addresses, the empty redirect allowlist, and how to add one exact URI are in [Assistant MCP — operations](assistant-mcp-operations.md).
+Tax IDs and practice and location contact details are sent to the assistant host as sensitive business data (no PHI). IWMS reads add contact names, emails, and phones, and vendor-contract account numbers, in the same class. The connector addresses, the empty redirect allowlist, and how to add one exact URI are in [Assistant MCP — operations](assistant-mcp-operations.md).
 
 There is no grace window on the connector's refresh token. A refresh that is retried after a timeout revokes the grant. The user connects again.
 
@@ -526,11 +526,11 @@ If anything fails, consult §13.
 
 `DELETE /api/orgs/:slug` sets `deactivated_at`. The org is **soft-deleted**: data is preserved, the row is hidden from default queries, and any user under that org will be locked out on their next request (the principal middleware re-checks the org's active state every request). Audit: `ORG_DEACTIVATED`.
 
-Deactivation also **prunes group-unit memberships** on practice-group Networks that could reach this org (portfolio and holding, up to 5 hops). It does **not** wipe the deactivated org’s own group-unit composition, and it does **not** deactivate relationship edges (pre-existing gap). Pruning is **lossy**: `PATCH` `{ "deactivatedAt": null }` does not restore the join rows.
+Deactivation also **prunes group-unit memberships** on practice-group Networks that could reach this org (portfolio and holding, with no hop cap), then **soft-deletes every active relationship edge** where the org is source or target, including retired context codes. It does **not** wipe the deactivated org’s own group-unit composition. `ORG_DEACTIVATED` details include `edgesDeactivated` (context-code keys) and `clinicalSupportServicesWithoutBa`, and no edge payload. When `clinicalSupportServicesWithoutBa` is greater than zero, list active support-service orgs with clinical grants still on and no active BA support-service edge, then turn clinical off or add a BA edge. The last-BA 400 still applies only to `DELETE /api/org-relationships/:slug`. Pruning is **lossy**: `PATCH` `{ "deactivatedAt": null }` does not restore the join rows.
+
+To re-activate, `PATCH /api/orgs/:slug` with `{ "deactivatedAt": null }`. Reactivating an org does not restore its relationship edges. An operator creates the edge again. Until then the org has no IWMS scope and no cross-org access through those edges. That is the product rule.
 
 Turning `is_practice_group` **on** via `PATCH /api/orgs/:slug` upgrades that org’s active memberships still at `nonclinical_scope = none` to entire-group so IWMS and other non-clinical surfaces do not 403. Audit `ORG_UPDATED` details include `practiceGroupEnabled` and `membershipsUpgraded`. Clearing the flag is still blocked while group units exist.
-
-To re-activate, `PATCH /api/orgs/:slug` with `{ "deactivatedAt": null }`.
 
 ### 9.2 Deactivating a user
 
@@ -543,7 +543,7 @@ On the user create/edit dialog and the memberships panel, **Non-clinical access*
 | Grant                                           | Effect                                                                                                                                                                                                                                                                                                                                                     |
 | ----------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | **None** (default; new invites)                 | Clinical nav works. Operational, Financial dashboards, Admin users/locations, and VCP planner are hidden. APIs return `403 /problems/operating-unit-scope-required`. A practice admin on an org with no active operating units is the exception: that default resolves as entire practice until the first unit exists. A non-admin at `none` stays denied. |
-| **Entire practice** / **Entire practice group** | Unrestricted within that hat, including future units and Unattributed / needs-assignment locations. Same stored enum (`practice`); UI label only.                                                                                                                                                                                                          |
+| **Entire practice** / **Entire practice group** | Unrestricted within that hat, including future units and unassigned locations. Same stored enum (`practice`); UI label only.                                                                                                                                                                                                                               |
 | **Selected operating units**                    | IWMS lists and planner actuals limited to those units’ locations. On a practice-group hat the checklist is **group units** only (expanded to member leaf locations). Unassigned locations are hidden. Plan CRUD and operating-unit create/deactivate stay unrestricted-only.                                                                               |
 
 Who may write grants on a practice or practice-group membership:
@@ -560,9 +560,9 @@ A Riverton manager can be Organization admin without seeing Lakeside. Regular Ne
 
 ### 9.4 Deleting a relationship
 
-`DELETE /api/org-relationships/:slug` behavior **depends on the relationship context**. **Portfolio** edges (network → practice ownership) are **soft-deleted**: `deactivated_at` is set and the row is preserved — this is what lets ownership be reassigned while keeping at most one _active_ owner per practice, with full history. **All other contexts** (holding, support service, stakeholder) are **hard-deleted** — no recovery API, once gone, gone. In both cases the audit row of action `RELATIONSHIP_DELETED` carries a snapshot of the relationship in `details`, so an operator with database access can reconstruct a hard-deleted row from the audit record. Audit any deletion explicitly before performing it.
+`DELETE /api/org-relationships/:slug` **soft-deletes every context** (portfolio, holding, support service, and stakeholder): `deactivated_at` is set and the row is preserved. That is what lets a portfolio practice be assigned to a new owner while keeping at most one _active_ owner, and it lets any other edge be created again. The audit row of action `RELATIONSHIP_DELETED` still carries a snapshot of the relationship in `details`. Audit any deletion explicitly before performing it.
 
-After the edge is gone, Quiver **prunes group-unit memberships** on practice-group Networks that could reach the source org (including the source itself). Counts land on the same `RELATIONSHIP_DELETED` audit `details`. Removing the last HIPAA-BA Support Service client edge is rejected while that Support Service still has clinical access enabled.
+After the edge is gone, Quiver **prunes group-unit memberships** on practice-group Networks that could reach the source org (including the source itself). Counts land on the same `RELATIONSHIP_DELETED` audit `details`. Removing the last HIPAA-BA Support Service client edge is rejected while that Support Service still has clinical access enabled. Creating an edge whose source or target org is deactivated returns 400, the same response as a missing org.
 
 ### 9.5 Reconciling Cognito drift
 
@@ -779,11 +779,11 @@ After fixing the root cause, click **Verify** again — `provisionAfterVerify` w
 
 ### 13.3a "Login option is not available" (Cognito Managed Login)
 
-Users see this when Quiver passes `identity_provider=<cognitoIdpName>` but that IdP is **not enabled on the Cognito app client** (Login pages → Identity providers), even if the IdP still exists under Social and external providers.
+Users see this when Quiver passes `identity_provider=<cognitoIdpName>` but that IdP is **not enabled on the Cognito app client** that received the request (Login pages → Identity providers), even if the IdP still exists under Social and external providers. Staff sign-in uses the staff app client (`cognito_idp_unattached`). Assistant Connector uses the assistant app client (`cognito_idp_unattached_assistant`). The same pool IdP serves both. No second Microsoft 365 app is required.
 
-1. Click **Reconcile** on the auth domain (or restart the API — boot self-heal runs the same repair).
+1. Click **Reconcile** on the auth domain (or restart the API — boot self-heal runs the same repair). An assistant connect that shows this error is repaired the same way.
 2. If `repaired` lists your IdP, retry sign-in.
-3. If drift remains with `cognito_idp_unattached`, check API task IAM for `UpdateUserPoolClient`.
+3. If drift remains with `cognito_idp_unattached` or `cognito_idp_unattached_assistant`, check API task IAM for `UpdateUserPoolClient`.
 4. If drift shows `cognito_idp_missing`, the pool IdP was deleted — click **Verify** again on the auth domain.
 
 ### 13.4 "A platform admin needs to act on a tenant's data."
@@ -817,11 +817,11 @@ No. Both `domain` and `provider_type` are immutable on PATCH. To change either, 
 
 ### 13.9 "How many relationships can be chained for cross-organization access?"
 
-Five hops. All relationship types in use are hierarchical for traversal purposes. The five-hop ceiling accommodates Network-of-Networks chains such as mega-holding → national → regional → wrapper → practice (4 hops) plus one upstream context edge.
+There is no hop cap. All relationship types in use are hierarchical for traversal purposes. When two paths reach the same organization, the more permissive access level wins. A path that crosses a stakeholder edge stays read-only. The operator containment walk follows the same uncapped edges and stops when an organization has already been visited.
 
 ### 13.10 "How do I see who deleted a relationship?"
 
-The audit row of action `RELATIONSHIP_DELETED` has the actor in `actor_user_id` / `actor_org_id` and a snapshot of the deleted relationship in `details`. For **hard-deleted** contexts that audit row is the only persistent record; **portfolio** edges are soft-deleted, so the original row also remains (with `deactivated_at` set) and is visible via `includeDeactivated`.
+The audit row of action `RELATIONSHIP_DELETED` has the actor in `actor_user_id` / `actor_org_id` and a snapshot of the deleted relationship in `details`. The original row also remains, with `deactivated_at` set, and is visible via `includeDeactivated`.
 
 ### 13.11 "I tried to add a Holding relationship and got a 'cycle' error."
 

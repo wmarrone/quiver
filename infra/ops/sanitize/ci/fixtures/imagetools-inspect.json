@@ -1,0 +1,35 @@
+{
+  "name": "registry.example/quiver-sanitize@sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+  "manifest": {
+    "schemaVersion": 2,
+    "mediaType": "application/vnd.oci.image.index.v1+json",
+    "digest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "manifests": [
+      {
+        "mediaType": "application/vnd.oci.image.manifest.v1+json",
+        "digest": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+        "size": 1,
+        "platform": { "architecture": "amd64", "os": "linux" }
+      },
+      {
+        "mediaType": "application/vnd.oci.image.manifest.v1+json",
+        "digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "size": 1,
+        "annotations": {
+          "vnd.docker.reference.digest": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+          "vnd.docker.reference.type": "attestation-manifest"
+        },
+        "platform": { "architecture": "unknown", "os": "unknown" }
+      }
+    ]
+  },
+  "image": {
+    "config": {
+      "Env": ["PATH=/usr/bin", "SANITIZE_COMMIT=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"],
+      "Labels": {
+        "org.opencontainers.image.revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "org.opencontainers.image.source": "https://example.invalid/quiver"
+      }
+    }
+  }
+}

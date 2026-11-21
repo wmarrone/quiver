@@ -1,4 +1,6 @@
-import { parseNoahXmlToJson } from './sunoNoahXmlDecode'
+import { isNoahParseRejection } from '@quiver/types'
+import { decodeBase64Utf8, isParsedNoahXml, parseNoahXmlToJson } from './sunoNoahXmlDecode'
+import type { LoggedNoahParseRejection } from '../noahEs/noahParseRejection'
 import { isRecord } from './guards'
 
 function asArray<T>(value: T | T[] | undefined | null): T[] {
@@ -82,24 +84,30 @@ export function extractQuickSinFromParsedXml(
 
 /** Decode `OtherMeasurementData.Exam` (base64 QuickSIN XML) into list SNR values. */
 export function parseQuickSinExamField(examField: string): QuickSinExamExtract | null {
+  return parseQuickSinExam(examField).exam
+}
+
+export function parseQuickSinExam(examField: string): {
+  exam: QuickSinExamExtract | null
+  rejection: LoggedNoahParseRejection | null
+} {
   const trimmed = examField.trim()
-  if (trimmed.length === 0) return null
-  try {
-    const xml = Buffer.from(trimmed, 'base64').toString('utf8')
-    const parsed = parseNoahXmlToJson(xml)
-    if (parsed == null) return null
-    return extractQuickSinFromParsedXml(parsed)
-  } catch {
-    return null
-  }
+  if (trimmed.length === 0) return { exam: null, rejection: null }
+  const decoded = decodeBase64Utf8(trimmed)
+  if (isNoahParseRejection(decoded)) return { exam: null, rejection: decoded }
+  const parsed = parseNoahXmlToJson(decoded.xml)
+  if (!isParsedNoahXml(parsed)) return { exam: null, rejection: parsed }
+  return { exam: extractQuickSinFromParsedXml(parsed.document), rejection: null }
 }
 
 export function extractQuickSinFromOtherMeasurementData(
   omd: Record<string, unknown>,
+  rejections?: LoggedNoahParseRejection[],
 ): QuickSinExamExtract | null {
   if (typeof omd.Exam === 'string' && omd.Exam.length > 0) {
-    const fromExam = parseQuickSinExamField(omd.Exam)
-    if (fromExam != null) return fromExam
+    const fromExam = parseQuickSinExam(omd.Exam)
+    if (fromExam.rejection != null) rejections?.push(fromExam.rejection)
+    if (fromExam.exam != null) return fromExam.exam
   }
 
   const trace = omd.QuickSIN_Trace ?? omd.QuickSINTrace

@@ -13,7 +13,17 @@ import { Location } from '../entities/Location'
 import { Org } from '../entities/Org'
 import { PROBLEM_TYPES, sendProblem } from '../middleware/problemJson'
 import type { Principal } from '../types/principal'
-import { enqueueScheduledWork, listOperatorBackgroundWork } from '../services/workQueue/scheduledWorkQueue'
+import {
+  CohortReceiptRequiredError,
+  consumeCohortReceipt,
+  insertCohortReceipt,
+  OPERATOR_PRECOMPUTE_TRAILING_MONTHS,
+} from '../services/rpt/cohortRecomputeReceipt'
+import {
+  enqueueScheduledWork,
+  enqueueVcpPrecompute,
+  listOperatorBackgroundWork,
+} from '../services/workQueue/scheduledWorkQueue'
 
 async function findPractice(dataSource: DataSource, orgSlug: string): Promise<Org | null> {
   const slug = orgSlug.trim()
@@ -91,14 +101,53 @@ export function createOperatorBackgroundWorkController(dataSource: DataSource): 
         sendProblem(res, 404, PROBLEM_TYPES.notFound, 'Practice not found')
         return
       }
-      const item = await enqueueScheduledWork(dataSource, {
+      if (principal.actingAsUserId != null) {
+        sendProblem(res, 403, PROBLEM_TYPES.forbidden, 'Stop impersonating before rebuilding')
+        return
+      }
+      if (parsed.data.dryRun === true) {
+        const receipt = await insertCohortReceipt(dataSource, {
+          channel: 'operator',
+          orgId: org.id,
+          trailingMonths: OPERATOR_PRECOMPUTE_TRAILING_MONTHS,
+          requestedByUserId: principal.homeUserId,
+          actingAsUserId: null,
+        })
+        res.status(200).json({ receiptSlug: receipt.slug })
+        return
+      }
+      if (parsed.data.receiptSlug == null) {
+        sendProblem(
+          res,
+          409,
+          PROBLEM_TYPES.conflict,
+          'Dry run required',
+          'Record a dry run, then apply that receipt.',
+        )
+        return
+      }
+      try {
+        await consumeCohortReceipt(dataSource, {
+          slug: parsed.data.receiptSlug,
+          channel: 'operator',
+          orgId: org.id,
+          trailingMonths: OPERATOR_PRECOMPUTE_TRAILING_MONTHS,
+          requestedByUserId: principal.homeUserId,
+        })
+      } catch (err) {
+        if (err instanceof CohortReceiptRequiredError) {
+          sendProblem(res, 409, PROBLEM_TYPES.conflict, 'Dry run required')
+          return
+        }
+        throw err
+      }
+      const item = await enqueueVcpPrecompute(dataSource, {
         orgId: org.id,
-        kind: 'vcp.precompute',
-        payload: {},
-        requestedByUserId: principal.userId,
+        origin: 'operator',
+        requestedByUserId: principal.homeUserId,
         recordJobAudit: false,
       })
-      await logEnqueue(req, principal, org.id, item, {})
+      await logEnqueue(req, principal, org.id, item, { receiptSlug: parsed.data.receiptSlug })
       res.status(202).json(item)
     },
 
@@ -136,7 +185,8 @@ export function createOperatorBackgroundWorkController(dataSource: DataSource): 
           orgId: org.id,
           kind: 'vcp.recompute_visit_dates',
           payload: { scope: 'locations', locationSlugs },
-          requestedByUserId: principal.userId,
+          requestedByUserId: principal.homeUserId,
+          precomputeOrigin: 'operator-follow-on',
           recordJobAudit: false,
         })
         await logEnqueue(req, principal, org.id, item, { scope: 'locations', locationSlugs })
@@ -147,7 +197,8 @@ export function createOperatorBackgroundWorkController(dataSource: DataSource): 
         orgId: org.id,
         kind: 'vcp.recompute_visit_dates',
         payload: { scope: 'org' },
-        requestedByUserId: principal.userId,
+        requestedByUserId: principal.homeUserId,
+        precomputeOrigin: 'operator-follow-on',
         recordJobAudit: false,
       })
       await logEnqueue(req, principal, org.id, item, { scope: 'org' })

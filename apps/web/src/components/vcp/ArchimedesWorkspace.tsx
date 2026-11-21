@@ -279,7 +279,7 @@ export function ArchimedesWorkspace({
           onChange={onDifficultyChange}
           onReset={onDifficultyReset}
         />
-        <ArchimedesHelpPane open={helpOpen} onOpenChange={setHelpOpen} />
+        <ArchimedesHelpPane open={helpOpen} onOpenChange={setHelpOpen} actuals={actuals} />
 
         <header className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
           <div className="min-w-0 flex-1">

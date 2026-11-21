@@ -22,9 +22,9 @@ export type FinancialLocationMeta = {
   timeZone: string
   /** Location-TZ instant month. Visits and stuck appointments. */
   window: LocationMonthWindow
-  /** UTC-midnight civil dates through as-of in this location's wall month. */
+  /** UTC-midnight calendar dates through as-of in this location's wall month. */
   civilThroughAsOf: LocationMonthWindow
-  /** UTC-midnight civil dates after as-of, still this wall month. */
+  /** UTC-midnight calendar dates after as-of, still this wall month. */
   civilUpcoming: LocationMonthWindow
 }
 
@@ -121,8 +121,9 @@ export async function loadFinancialCatalog(
   focusOrgId: number,
   asOf: Date,
   requestedLocationIds?: number[],
+  homeOrgId = focusOrgId,
 ): Promise<FinancialCatalog> {
-  const rollup = await rollupService.resolvePracticeOrgs(focusOrgId)
+  const rollup = await rollupService.resolvePracticeOrgs(focusOrgId, homeOrgId)
   const fallback = currentMonthWindow(asOf, FINANCIAL_FALLBACK_TIME_ZONE)
   if (rollup.orgIds.length === 0) {
     return {

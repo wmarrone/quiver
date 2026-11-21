@@ -18,7 +18,12 @@ import {
   reugGainAtFrequency,
   reurSplAtFrequency,
 } from '../../cdr/adapters/suno/remTargetSpl'
-import type { BullseyeTargetProvenance } from '@quiver/types'
+import {
+  hearingLevelDb,
+  isAcScoringEar,
+  toneThresholdPoints,
+  type BullseyeTargetProvenance,
+} from '@quiver/types'
 
 export type BullseyeEarFreqValues = {
   left: Partial<Record<BullseyeFrequency, number>>
@@ -52,11 +57,23 @@ function parseRems(data: unknown): RemsDataV1 | null {
   return parsed.success ? parsed.data : null
 }
 
+function hearingLevelPoints(
+  points: Array<{ frequencyHz: number; levelDb: number; levelUnit?: 'hl' | 'spl' | 'unknown' }>,
+): Array<{ frequencyHz: number; levelDb: number }> {
+  const out: Array<{ frequencyHz: number; levelDb: number }> = []
+  for (const point of points) {
+    const level = hearingLevelDb(point)
+    if (level == null) continue
+    out.push({ frequencyHz: point.frequencyHz, levelDb: level })
+  }
+  return out
+}
+
 function levelAtBullseyeFrequency(
-  points: Array<{ frequencyHz: number; levelDb: number }>,
+  points: Array<{ frequencyHz: number; levelDb: number; levelUnit?: 'hl' | 'spl' | 'unknown' }>,
   freq: BullseyeFrequency,
 ): number | undefined {
-  return levelAtRemFrequency(points, freq)
+  return levelAtRemFrequency(hearingLevelPoints(points), freq)
 }
 
 function extractAudiogramFromAudg(data: unknown): BullseyeEarFreqValues {
@@ -65,11 +82,11 @@ function extractAudiogramFromAudg(data: unknown): BullseyeEarFreqValues {
   if (audg == null) return out
 
   for (const ear of audg.ears) {
-    if (ear.earSide !== 'left' && ear.earSide !== 'right') continue
-    if (ear.stimulusOutput != null && ear.stimulusOutput !== 'AC') continue
+    if (!isAcScoringEar(ear)) continue
     const side = ear.earSide
+    const thresholds = toneThresholdPoints(ear.tonePoints)
     for (const freq of BULLSEYE_FREQUENCIES) {
-      const level = levelAtBullseyeFrequency(ear.tonePoints, freq)
+      const level = levelAtBullseyeFrequency(thresholds, freq)
       if (level != null) {
         out[side][freq] = level
       }

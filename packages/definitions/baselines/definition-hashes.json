@@ -1,0 +1,61 @@
+{
+  "definitionVersion": 3,
+  "fingerprint": "ad3228e2ffe5b1d8a94a518bbbaaa96bdb77a7218575099429489bc6e0477541",
+  "flagged": {
+    "rule.countable-invoice": {
+      "entryHash": "61aa404255a6a18fae394b244ecc20e7b72320be9d77a22f08377f1d69baa389",
+      "scopeTest": "packages/definitions/src/__tests__/rules.test.ts",
+      "scopeTestHash": "d0eba0f8df60b67fb2d7041e9adbfe3073d320857758d245051a86a8f244c13f"
+    },
+    "rule.device-product-types": {
+      "entryHash": "3df3975a0911e6d7533a02f83c0db1dc1c464fdaa39e5a16ae792e0fbc0df047",
+      "scopeTest": "apps/api/src/services/metrics/__tests__/deliveredQuery.test.ts",
+      "scopeTestHash": "f4b3b183272e171901d4bf84440a2408bc497aec85e6dd447b480c6377d25615"
+    },
+    "rule.serial-product-types": {
+      "entryHash": "08767b1ae56896176f95518de835d0c207e3d81a5911bf3f661c0aeadbbdb3f0",
+      "scopeTest": "packages/definitions/src/__tests__/rules.test.ts",
+      "scopeTestHash": "d0eba0f8df60b67fb2d7041e9adbfe3073d320857758d245051a86a8f244c13f"
+    },
+    "rule.billing-queue-statuses": {
+      "entryHash": "0dd23acd81477a6d41fa9afb58e7a3543909f8c8521415dad050caf6beeb590c",
+      "scopeTest": "apps/api/src/services/financial/__tests__/financialBillingQueue.test.ts",
+      "scopeTestHash": "b0642e76cd6e82823e012353e9973f60d7abb861b3813dbf16ed6bc0331672fa"
+    },
+    "rule.stuck-visit-statuses": {
+      "entryHash": "20511d8392c7cc01c6d2575581297f44c36daa9d334ef7d3babe32a7f6ce67ad",
+      "scopeTest": "packages/definitions/src/__tests__/catalog.test.ts",
+      "scopeTestHash": "6a8871c24eee6660761189a050f6a6457ed60fdc0dcdbe11e33a315b16aeaf4d"
+    },
+    "rule.upcoming-opportunity-visit": {
+      "entryHash": "7861f64d7f343d716b7e35ec4a5135c9d68adfce857f55687e02df581bbdf293",
+      "scopeTest": "tests/integration/financial/forecast.test.ts",
+      "scopeTestHash": "cb99391a39ed44a2926302560e2c4bc0c4c9d2f82c6c1a5a365a180abe14131e"
+    },
+    "rule.unattributed-location": {
+      "entryHash": "7955f4550626ffe55f82d94828db29f7fa4267b17cf375d97abff72da8c38efa",
+      "scopeTest": "apps/api/src/services/financial/__tests__/financialScopedAccess.test.ts",
+      "scopeTestHash": "0a1c95bca7c6250dbb1620b4a88c448d5d24fb66fa0b7918d61c9d15cd311d51"
+    },
+    "rule.nonclinical-unit-grants": {
+      "entryHash": "7955f4550626ffe55f82d94828db29f7fa4267b17cf375d97abff72da8c38efa",
+      "scopeTest": "apps/api/src/services/authz/__tests__/resolveNonclinicalScope.test.ts",
+      "scopeTestHash": "aacfdd36d972a7af78f9216340cd6683da2470d3580ba3143429876e0c0c2c39"
+    },
+    "rule.price-concession-types": {
+      "entryHash": "0c221e067ca09760bf578a71e8afdaa7c016ef51e8e6ec5233bb4a06466cfaa3",
+      "scopeTest": "apps/api/src/services/metrics/__tests__/priceConcessions.test.ts",
+      "scopeTestHash": "bc40722a3f76c427c0876affb40e347ea25eed7d3d070109bacbd4662fdb9b54"
+    },
+    "datapoint.qualifying-hearing-test": {
+      "entryHash": "91164e94fcab38df42a5ee4687588c01c6126f4ad48ee8cfb7e1779fe90d2d97",
+      "scopeTest": "apps/api/src/services/vcp/__tests__/vcpPlannerTestAppointmentOutcomeActuals.test.ts",
+      "scopeTestHash": "e0d3759b82641f58ae70785624b17660d5aec76564c3be4519e7ea042439418f"
+    },
+    "rule.kept-visit-statuses": {
+      "entryHash": "5f68036f93348b9c26e73ae716138c0db9f4c20d57bc43665ac27820ce329c3f",
+      "scopeTest": "apps/api/src/services/vcp/__tests__/vcpPlannerTestAppointmentOutcomeActuals.test.ts",
+      "scopeTestHash": "e0d3759b82641f58ae70785624b17660d5aec76564c3be4519e7ea042439418f"
+    }
+  }
+}

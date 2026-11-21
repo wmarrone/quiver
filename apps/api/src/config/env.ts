@@ -56,19 +56,43 @@ export function getCognitoAssistantAppClientId(): string | null {
  * Empty or any other value is not an override.
  */
 export function readPlatformAssistantMcpOverride(): boolean | undefined {
-  const raw = process.env.PLATFORM_ASSISTANT_MCP
+  return readExactBooleanEnv('PLATFORM_ASSISTANT_MCP')
+}
+
+/** `PLATFORM_ASSISTANT_MCP_WRITE` wins only when it is exactly `true` or `false`. */
+export function readPlatformAssistantMcpWriteOverride(): boolean | undefined {
+  return readExactBooleanEnv('PLATFORM_ASSISTANT_MCP_WRITE')
+}
+
+function readExactBooleanEnv(name: string): boolean | undefined {
+  const raw = process.env[name]
   if (raw == null || raw.length === 0) return undefined
   if (raw === 'true') return true
   if (raw === 'false') return false
   return undefined
 }
 
+/**
+ * An integer env value, including 0 and negatives. Unset is not an override.
+ * Anything else is invalid and the limiter refuses the call.
+ */
+export function readAssistantLimitEnv(name: string): number | 'invalid' | undefined {
+  const raw = process.env[name]
+  if (raw == null || raw.length === 0) return undefined
+  if (!/^-?\d+$/.test(raw)) return 'invalid'
+  const value = Number(raw)
+  return Number.isSafeInteger(value) ? value : 'invalid'
+}
+
 export type AssistantRedirectEntry = { uri: string; displayName: string }
 
 /**
  * Exact https redirect URIs for the assistant connector.
- * Entries are `https://host/path|Display Name`, comma-separated.
- * An empty value is the shipping default.
+ * Entries are `https://host/path|Display Name`, comma-separated. The display name is the
+ * label on the consent page. Empty allows no connector. Read at boot, so an invalid
+ * entry stops the API from starting.
+ * Loopback (`http://localhost`) callbacks are rejected, so Claude Code and Grok Bot
+ * desktop cannot connect. Known callbacks: `services/assistant/assistantConnectors.ts`.
  */
 export function getAssistantOauthRedirectAllowlist(): AssistantRedirectEntry[] {
   const raw = process.env.ASSISTANT_OAUTH_REDIRECT_URIS ?? ''
@@ -137,6 +161,16 @@ export function isImpersonationAuthDomainsEnabled(): boolean {
  * `api_version` variable into the ECS task definition. Defaults to `dev`
  * for local runs where the env var is unset.
  */
+/**
+ * Git commit of the running image. The deploy workflow sets `QUIVER_COMMIT_SHA`
+ * from `GITHUB_SHA`. This is not parsed out of the calver image tag.
+ */
+export function getCommitSha(): string | null {
+  const sha = process.env.QUIVER_COMMIT_SHA
+  if (sha == null || sha.trim().length === 0) return null
+  return sha.trim()
+}
+
 export function getAppVersion(): string {
   const v = process.env.QUIVER_VERSION
   if (v == null || v.length === 0) {
@@ -572,33 +606,40 @@ export function getDocumentsBucketName(): string {
   return name
 }
 
-/** Presigned URL TTL in seconds (default 5 minutes). */
+/** Presigned upload TTL in seconds (default 5 minutes). Above 900 refuses to start. */
 export function getDocumentsUrlTtlSeconds(): number {
   const n = parseInt(process.env.DOCUMENTS_URL_TTL_SECONDS ?? '300', 10)
+  if (Number.isFinite(n) && n > 900) {
+    throw new Error('DOCUMENTS_URL_TTL_SECONDS must be 900 or less')
+  }
   return Number.isFinite(n) && n > 0 ? n : 300
 }
 
+/** Agent download links never last longer than 300 seconds. */
+export function getDocumentsDownloadTtlSeconds(): number {
+  return Math.min(getDocumentsUrlTtlSeconds(), 300)
+}
+
 /**
- * When true, GET /planner/actuals may write missing hours/cohort cells on the
- * request path. When false, the nightly precompute owns fills and the read
- * path is read-only (missing cells contribute 0 / empty).
+ * When true, a planner hours read may write missing hours cells on the request
+ * path. When false, the nightly precompute owns hours fills and a missing cell
+ * contributes 0. Cohort reads never write, in any environment and for any value
+ * of this flag.
  * Default: true outside prod; false in prod once nightly precompute is live.
+ * In prod a missing or unparseable value is off. Only `true` and `false` parse.
  *
- * This gates the *request path only* — `precomputeAllOrgs` materializes hours
+ * This gates the hours request path only. `precomputeAllOrgs` materializes hours
  * and cohorts unconditionally, so the flag never has to be set on the job.
  */
 export function isVcpPlannerLazyMaterialize(): boolean {
-  const v = process.env.VCP_PLANNER_LAZY_MATERIALIZE
-  if (v != null && v.length > 0) {
-    return v.toLowerCase() !== 'false'
+  const raw = process.env.VCP_PLANNER_LAZY_MATERIALIZE?.trim() ?? ''
+  if (raw.length === 0) {
+    return getEnvName() !== 'prod'
   }
+  const normalized = raw.toLowerCase()
+  if (normalized === 'true') return true
+  if (normalized === 'false') return false
   return getEnvName() !== 'prod'
-}
-
-/** Trailing months for nightly/local VCP precompute (default 13 = T12 + current). */
-export function getVcpPlannerPrecomputeTrailingMonths(): number {
-  const n = parseInt(process.env.VCP_PLANNER_PRECOMPUTE_TRAILING_MONTHS ?? '13', 10)
-  return Number.isFinite(n) && n > 0 ? n : 13
 }
 
 /**

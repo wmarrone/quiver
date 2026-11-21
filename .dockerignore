@@ -13,14 +13,15 @@
 node_modules
 **/node_modules
 **/.turbo
+**/.terraform
 **/dist
 **/*.tsbuildinfo
 **/.env
 **/.env.*
 !**/.env.example
 out
-planning
 docs
 tests
 *.md
 !README.md
+!infra/ops/sanitize/census/PROVENANCE.md

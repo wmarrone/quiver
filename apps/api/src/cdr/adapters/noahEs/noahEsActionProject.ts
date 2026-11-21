@@ -1,8 +1,9 @@
 import type { NoahClinicalAction } from '../suno/noahClinicalAction'
 import { routeNoahClinicalDataType } from '../suno/noahExportTypeMap'
 import { buildMeasureCaptureFromClinicalAction } from '../suno/sunoPatientMeasureProjections'
-import { parseNoahXmlToJson } from '../suno/sunoNoahXmlDecode'
-import { NOAH_ES_CAPTURE_STRING_CAP_BYTES } from './noahEsLimits'
+import { isNoahParseRejection } from '@quiver/types'
+import { decodeBase64Utf8, isParsedNoahXml, parseNoahXmlToJson } from '../suno/sunoNoahXmlDecode'
+import type { LoggedNoahParseRejection } from './noahParseRejection'
 
 const RECOGNIZED_ROOTS = new Set([
   'HIMSAAudiometricStandard',
@@ -16,61 +17,72 @@ export type NoahEsProjectedAction =
       kind: 'measure'
       clinical: NoahClinicalAction
       measure: NonNullable<ReturnType<typeof buildMeasureCaptureFromClinicalAction>>
+      rejections: LoggedNoahParseRejection[]
     }
-  | { kind: 'capture_only' }
+  | { kind: 'capture_only'; rejections: LoggedNoahParseRejection[] }
 
 /**
  * Project a stored action capture. Recognized HIMSA public-data documents use
- * the existing measure builders. Anything else, including an over-cap XML
- * document, stays capture-only. This does not decode a Suno action.
+ * the existing measure builders. Anything else, including a rejected XML
+ * document, stays capture-only and keeps the rejection. This does not decode a Suno action.
  */
 export function projectNoahEsStoredAction(stored: unknown): NoahEsProjectedAction {
-  const clinical = adaptNoahEsStoredAction(stored)
-  if (clinical == null) return { kind: 'capture_only' }
+  const adapted = adaptNoahEsStoredAction(stored)
+  if (adapted == null) return { kind: 'capture_only', rejections: [] }
+  const { clinical, rejections } = adapted
+  if (clinical == null) return { kind: 'capture_only', rejections }
   const measure = buildMeasureCaptureFromClinicalAction(clinical)
-  if (measure == null) return { kind: 'capture_only' }
+  if (measure == null) return { kind: 'capture_only', rejections }
   const route = routeNoahClinicalDataType(
     { dataType: clinical.dataType, typeOfData: clinical.typeOfData },
     clinical.actionDescription,
     clinical.normalized,
   )
-  if (route.target !== 'measure') return { kind: 'capture_only' }
-  return { kind: 'measure', clinical, measure }
+  if (route.target !== 'measure') return { kind: 'capture_only', rejections }
+  return { kind: 'measure', clinical, measure, rejections }
 }
 
-export function adaptNoahEsStoredAction(stored: unknown): NoahClinicalAction | null {
+export function adaptNoahEsStoredAction(stored: unknown): {
+  clinical: NoahClinicalAction | null
+  rejections: LoggedNoahParseRejection[]
+} | null {
   if (stored == null || typeof stored !== 'object' || Array.isArray(stored)) return null
   const record = stored as Record<string, unknown>
   const actionId = stringField(record, 'actionId', 'ActionId')
   if (actionId == null) return null
-  const normalized = publicDataNormalized(record)
-  if (normalized == null) return null
+  const decoded = publicDataNormalized(record)
+  const normalized = decoded.document
+  const rejections = decoded.rejections
+  if (normalized == null) return { clinical: null, rejections }
   const root = Object.keys(normalized).find((key) => RECOGNIZED_ROOTS.has(key))
-  if (root == null) return null
+  if (root == null) return { clinical: null, rejections }
   const dataType = numberField(record, 'dataTypeCode', 'DataTypeCode')
   const actionDateRaw = stringField(record, 'actionDate', 'ActionDate')
   const actionDate = actionDateRaw != null ? parseNoahEsTimestamp(actionDateRaw) : null
   return {
-    source: 'noah_es_api',
-    canonicalEhrId: actionId.toLowerCase(),
-    dataType,
-    typeOfData: null,
-    actionDescription: stringField(record, 'description', 'Description'),
-    actionDate: actionDate != null && !Number.isNaN(actionDate.getTime()) ? actionDate : null,
-    sessionDate: null,
-    noahPatientGuid: stringField(record, 'patientId', 'PatientId'),
-    sunoRowId: null,
-    actionId: actionId.toLowerCase(),
-    normalized,
-    sourceUsed: 'legacy_b64',
-    captureFields: {
-      id: actionId.toLowerCase(),
-      action_id: actionId.toLowerCase(),
-      action_date: actionDateRaw,
-      data_type: dataType,
-      data_type_display: stringField(record, 'description', 'Description'),
-      session_id: stringField(record, 'sessionId', 'SessionId'),
-      patient_id: stringField(record, 'patientId', 'PatientId'),
+    rejections,
+    clinical: {
+      source: 'noah_es_api',
+      canonicalEhrId: actionId.toLowerCase(),
+      dataType,
+      typeOfData: null,
+      actionDescription: stringField(record, 'description', 'Description'),
+      actionDate: actionDate != null && !Number.isNaN(actionDate.getTime()) ? actionDate : null,
+      sessionDate: null,
+      noahPatientGuid: stringField(record, 'patientId', 'PatientId'),
+      sunoRowId: null,
+      actionId: actionId.toLowerCase(),
+      normalized,
+      sourceUsed: 'legacy_b64',
+      captureFields: {
+        id: actionId.toLowerCase(),
+        action_id: actionId.toLowerCase(),
+        action_date: actionDateRaw,
+        data_type: dataType,
+        data_type_display: stringField(record, 'description', 'Description'),
+        session_id: stringField(record, 'sessionId', 'SessionId'),
+        patient_id: stringField(record, 'patientId', 'PatientId'),
+      },
     },
   }
 }
@@ -90,26 +102,25 @@ export function parseNoahEsTimestamp(raw: string): Date | null {
   return parsed
 }
 
-function publicDataNormalized(record: Record<string, unknown>): Record<string, unknown> | null {
+function publicDataNormalized(record: Record<string, unknown>): {
+  document: Record<string, unknown> | null
+  rejections: LoggedNoahParseRejection[]
+} {
+  const empty = { document: null, rejections: [] as LoggedNoahParseRejection[] }
   const data = record.data ?? record.Data
-  if (data == null || typeof data !== 'object' || Array.isArray(data)) return null
+  if (data == null || typeof data !== 'object' || Array.isArray(data)) return empty
   const legacy =
     (data as Record<string, unknown>).legacyData ?? (data as Record<string, unknown>).LegacyData
-  if (legacy == null || typeof legacy !== 'object' || Array.isArray(legacy)) return null
+  if (legacy == null || typeof legacy !== 'object' || Array.isArray(legacy)) return empty
   const encoded =
     (legacy as Record<string, unknown>).base64EncodedData ??
     (legacy as Record<string, unknown>).Base64EncodedData
-  if (typeof encoded !== 'string' || encoded.length === 0) return null
-  let xml: string
-  try {
-    xml = Buffer.from(encoded, 'base64').toString('utf8')
-  } catch {
-    return null
-  }
-  if (Buffer.byteLength(xml, 'utf8') > NOAH_ES_CAPTURE_STRING_CAP_BYTES) return null
-  const parsed = parseNoahXmlToJson(xml)
-  if (parsed == null) return null
-  return parsed
+  if (typeof encoded !== 'string' || encoded.length === 0) return empty
+  const decoded = decodeBase64Utf8(encoded)
+  if (isNoahParseRejection(decoded)) return { document: null, rejections: [decoded] }
+  const parsed = parseNoahXmlToJson(decoded.xml)
+  if (!isParsedNoahXml(parsed)) return { document: null, rejections: [parsed] }
+  return { document: parsed.document, rejections: [] }
 }
 
 function stringField(record: Record<string, unknown>, ...keys: string[]): string | null {

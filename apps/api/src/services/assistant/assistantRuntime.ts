@@ -28,6 +28,8 @@ import {
 } from './AssistantGrantService'
 import { AssistantOAuthTransactionService } from './AssistantOAuthTransactionService'
 import { TypeOrmAssistantLimiter } from './assistantLimiter'
+import { TypeOrmDeactivateToken } from './assistantDeactivateToken'
+import { TypeOrmWriteIdempotency } from './assistantWriteIdempotency'
 import { TypeOrmAssistantUnitOfWork } from './typeormAssistantStore'
 
 /** Audit through the request's writer. Connect is recorded by the caller after commit. */
@@ -68,6 +70,8 @@ export type AssistantRuntime = {
   accessVerifier: CognitoAccessTokenVerifier
   credentials: CognitoAppClientCredentials
   limiter: TypeOrmAssistantLimiter
+  writeIdempotency: TypeOrmWriteIdempotency
+  deactivateTokens: TypeOrmDeactivateToken
 }
 
 export function createAssistantRuntime(options: {
@@ -131,18 +135,22 @@ export function createAssistantRuntime(options: {
       )
       return
     }
-    await appendAuditEvent(options.dataSource, {
-      action: event.action,
-      actorUserId: event.actorUserId,
-      actorOrgId: event.actorOrgId,
-      resourceType: 'assistant_oauth_grant',
-      resourceId: event.resourceId,
-      details: event.details,
-      ipAddress: clientIpFromRequest(req),
-      requestPath: req.path,
-      requestMethod: req.method,
-      userAgent: typeof req.headers['user-agent'] === 'string' ? req.headers['user-agent'] : null,
-    })
+    await appendAuditEvent(
+      options.dataSource,
+      {
+        action: event.action,
+        actorUserId: event.actorUserId,
+        actorOrgId: event.actorOrgId,
+        resourceType: 'assistant_oauth_grant',
+        resourceId: event.resourceId,
+        details: event.details,
+        ipAddress: clientIpFromRequest(req),
+        requestPath: req.path,
+        requestMethod: req.method,
+        userAgent: typeof req.headers['user-agent'] === 'string' ? req.headers['user-agent'] : null,
+      },
+      event.principal != null ? { authn: event.principal.authn, request: req } : undefined,
+    )
   }
   const bearer = new AssistantBearerAuthenticator({
     dataSource: options.dataSource,
@@ -150,9 +158,23 @@ export function createAssistantRuntime(options: {
     grants,
     oauthClientId: credentials.clientId,
     flagOn: () => options.platformSettings.getAssistantMcp(),
+    writeOn: () => options.platformSettings.getAssistantMcpWrite(),
+    mcpIpPerMinute: () => options.platformSettings.getAssistantMcpIpPerMinute(),
     limiter,
     audit: bearerAudit,
     resourceMetadataUrl: `${getApiPublicBaseUrl()}/.well-known/oauth-protected-resource`,
   })
-  return { transactions, grants, bearer, idVerifier, accessVerifier, credentials, limiter }
+  const writeIdempotency = new TypeOrmWriteIdempotency(options.dataSource)
+  const deactivateTokens = new TypeOrmDeactivateToken(options.dataSource)
+  return {
+    transactions,
+    grants,
+    bearer,
+    idVerifier,
+    accessVerifier,
+    credentials,
+    limiter,
+    writeIdempotency,
+    deactivateTokens,
+  }
 }

@@ -7,6 +7,9 @@ import {
 /** LineChart margin — keep in sync with audiogram-chart.tsx */
 export const AUDIOGRAM_CHART_MARGIN = { top: 28, right: 20, bottom: 24, left: 48 } as const
 
+export const AUDIOGRAM_FREQ_AXIS_ID = 'audiogram-frequency'
+export const AUDIOGRAM_DB_AXIS_ID = 'audiogram-intensity'
+
 const LOG_FREQ_MIN = Math.log10(AUDIOGRAM_FREQUENCY_DOMAIN[0])
 const LOG_FREQ_MAX = Math.log10(AUDIOGRAM_FREQUENCY_DOMAIN[1])
 const DB_RANGE = AUDIOGRAM_DB_HL_DOMAIN[1] - AUDIOGRAM_DB_HL_DOMAIN[0]
@@ -19,6 +22,7 @@ export type PlottedPointHit = {
   status: string
   masked: boolean
   earSide: AudiogramChartSeries['earSide']
+  statusLabel?: string
 }
 
 export function frequencyToPlotX(
@@ -29,6 +33,18 @@ export function frequencyToPlotX(
   const logF = Math.log10(Math.max(frequencyHz, AUDIOGRAM_FREQUENCY_DOMAIN[0]))
   const ratio = (logF - LOG_FREQ_MIN) / (LOG_FREQ_MAX - LOG_FREQ_MIN)
   return marginLeft + ratio * plotWidth
+}
+
+/** Screen position for the nearest-point tooltip. Null when nothing is hovered. */
+export function audiogramHoverTooltipStyle(
+  hoverHit: { containerX: number; containerY: number } | null,
+  containerWidth: number,
+): { left: number; top: number } | null {
+  if (hoverHit == null) return null
+  return {
+    left: Math.min(hoverHit.containerX + 12, containerWidth - 200),
+    top: Math.max(hoverHit.containerY - 8, 4),
+  }
 }
 
 export function levelToPlotY(levelDb: number, plotHeight: number, marginTop: number): number {
@@ -66,6 +82,8 @@ export function findNearestPlottedPoint(
 
   for (const s of series) {
     for (const p of s.points) {
+      // A status marker is not a hover candidate, even when a level is present.
+      if (p.symbolKind === 'status_marker' || p.levelDb == null) continue
       const { x, y } = plotPointToScreen(p.frequencyHz, p.levelDb, plotWidth, plotHeight, margin)
       const dx = pointerX - x
       const dy = pointerY - y

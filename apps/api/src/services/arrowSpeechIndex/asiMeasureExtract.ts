@@ -1,4 +1,12 @@
-import type { ArrowSpeechIndexBandSource } from '@quiver/types'
+import {
+  hearingLevelDb,
+  isAcScoringEar,
+  isAidedHearingInstrumentCondition,
+  toneThresholdPoints,
+  type ArrowSpeechIndexBandSource,
+  type AudgTonePointV1,
+  type BullseyeTargetProvenance,
+} from '@quiver/types'
 
 import {
   SII_OCTAVE_FREQUENCIES,
@@ -17,7 +25,6 @@ import {
   gainModeActualAtFrequency,
   resolveRemsForBullseye,
 } from '../../cdr/adapters/suno/remTargetSpl'
-import type { BullseyeTargetProvenance } from '@quiver/types'
 import type { AsiEarSourcedFreqValues, AsiExtractedMeasurements } from './asiEngine'
 
 function parseAudg(data: unknown): AudgDataV1 | null {
@@ -35,12 +42,18 @@ function emptySourcedEarMap(): AsiEarSourcedFreqValues {
 }
 
 function tonePointsToFreqLevels(
-  points: Array<{ frequencyHz: number; levelDb: number }>,
+  points: ReadonlyArray<AudgTonePointV1 & { levelDb: number }>,
 ): FreqLevelPoint[] {
-  return points.map((p) => ({ frequencyHz: p.frequencyHz, levelDb: p.levelDb }))
+  const out: FreqLevelPoint[] = []
+  for (const point of points) {
+    const level = hearingLevelDb(point)
+    if (level == null) continue
+    out.push({ frequencyHz: point.frequencyHz, levelDb: level })
+  }
+  return out
 }
 
-function extractAudiogramAtFrequencies(
+export function extractAudiogramAtFrequencies(
   data: unknown,
   frequencies: readonly number[],
 ): AsiEarSourcedFreqValues {
@@ -48,11 +61,24 @@ function extractAudiogramAtFrequencies(
   const out = emptySourcedEarMap()
   if (audg == null) return out
 
-  for (const ear of audg.ears) {
-    if (ear.earSide !== 'left' && ear.earSide !== 'right') continue
-    if (ear.stimulusOutput != null && ear.stimulusOutput !== 'AC') continue
+  const acEars = audg.ears.filter(
+    (
+      ear,
+    ): ear is AudgDataV1['ears'][number] & { stimulusOutput: 'AC'; earSide: 'left' | 'right' } =>
+      isAcScoringEar(ear),
+  )
+  const aidedEars = acEars.filter((ear) =>
+    isAidedHearingInstrumentCondition(ear.hearingInstrumentCondition),
+  )
+  const unaidedEars = acEars.filter(
+    (ear) => !isAidedHearingInstrumentCondition(ear.hearingInstrumentCondition),
+  )
+
+  // Process aided ears first and unaided ears second so unaided thresholds always
+  // win at every frequency where an unaided ear has a level, regardless of ear order.
+  for (const ear of [...aidedEars, ...unaidedEars]) {
     const side = ear.earSide
-    const points = tonePointsToFreqLevels(ear.tonePoints)
+    const points = tonePointsToFreqLevels(toneThresholdPoints(ear.tonePoints))
     for (const freq of frequencies) {
       const resolved = resolveLevelAtFrequency(points, freq)
       if (resolved.valueDb != null) {

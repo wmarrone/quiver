@@ -3,8 +3,8 @@
  * in config/env.ts. This module does not read the environment.
  *
  * The US portal is published: portal.us.noah-es.com.
- * The US API host was reached on the same infrastructure as idp-us and is still
- * pending HIMSA's written confirmation.
+ * The US API host is published. BH-A4 closed on 2026-10-15. US eventSubscriptions
+ * stays false until Mark decides (M2).
  * IdP hosts are not a browser redirect allowlist. tokenUrl is server-side only.
  */
 
@@ -20,7 +20,7 @@ export type NoahEsTargetBundle = {
   portalHosts: readonly string[]
   /**
    * When false, Refresh grant and the catch-up do not register a webhook on this
-   * host. QA is on. US stays off until HIMSA confirms the US API host.
+   * host. QA is on. The flag stays false until Mark decides (M2).
    */
   eventSubscriptions: boolean
 }

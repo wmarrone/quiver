@@ -12,6 +12,30 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest
 let postBody: unknown
 
 const server = setupServer(
+  http.get(`${testApiBase}/auth/session`, () =>
+    HttpResponse.json({
+      principal: {
+        id: 1,
+        slug: 'u',
+        email: 'u@example.com',
+        firstName: 'T',
+        lastName: 'U',
+        orgId: 10,
+        orgSlug: 'arrow-network',
+        orgType: 3,
+        isAdmin: true,
+        isProvider: false,
+        cognitoSub: null,
+        canAccessPhi: true,
+        homeUserId: 1,
+        homeOrgId: 10,
+        homeOrgType: 3,
+        homeIsAdmin: true,
+        operationalScopeOrgCount: 1,
+      },
+      impersonation: null,
+    }),
+  ),
   http.get(`${testApiBase}/api/operating-units`, () => HttpResponse.json([])),
   http.get(`${testApiBase}/api/location-tags`, () => HttpResponse.json([])),
   http.post(`${testApiBase}/api/locations`, async ({ request }) => {
@@ -105,7 +129,16 @@ describe('Network portfolio location owner', () => {
     server.use(
       http.get(`${testApiBase}/api/ops-scope/practices`, () =>
         HttpResponse.json({
-          practices: [{ orgId: 20, orgSlug: 'hub', name: 'Hub Clinic', ehrSystem: null, ehrPracticeId: null, isSelf: false }],
+          practices: [
+            {
+              orgId: 20,
+              orgSlug: 'hub',
+              name: 'Hub Clinic',
+              ehrSystem: null,
+              ehrPracticeId: null,
+              isSelf: false,
+            },
+          ],
           selfOrgId: 10,
           selfOrgSlug: 'arrow-network',
           selfName: 'Arrow Network',
@@ -120,6 +153,9 @@ describe('Network portfolio location owner', () => {
     await waitFor(() => {
       expect(screen.getByDisplayValue('Hub Clinic')).toBeInTheDocument()
     })
+    expect(
+      await screen.findByText('Operating unit (optional)', { exact: true }),
+    ).toBeInTheDocument()
     // Network slug must never appear as the locked owner.
     expect(screen.queryByDisplayValue('Arrow Network')).not.toBeInTheDocument()
 
@@ -138,8 +174,22 @@ describe('Network portfolio location owner', () => {
       http.get(`${testApiBase}/api/ops-scope/practices`, () =>
         HttpResponse.json({
           practices: [
-            { orgId: 20, orgSlug: 'hub', name: 'Hub Clinic', ehrSystem: null, ehrPracticeId: null, isSelf: false },
-            { orgId: 21, orgSlug: 'spoke', name: 'Spoke Clinic', ehrSystem: null, ehrPracticeId: null, isSelf: false },
+            {
+              orgId: 20,
+              orgSlug: 'hub',
+              name: 'Hub Clinic',
+              ehrSystem: null,
+              ehrPracticeId: null,
+              isSelf: false,
+            },
+            {
+              orgId: 21,
+              orgSlug: 'spoke',
+              name: 'Spoke Clinic',
+              ehrSystem: null,
+              ehrPracticeId: null,
+              isSelf: false,
+            },
           ],
           selfOrgId: 10,
           selfOrgSlug: 'arrow-network',

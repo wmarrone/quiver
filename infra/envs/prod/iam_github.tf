@@ -50,3 +50,95 @@ module "iam_deploy_prod_role" {
     module.ecr_sftp.repository_arn,
   ]
 }
+
+data "aws_iam_policy_document" "clinical_measures_backfill_run" {
+  statement {
+    sid     = "RunClinicalMeasuresBackfill"
+    effect  = "Allow"
+    actions = ["ecs:RunTask"]
+    resources = [
+      aws_ecs_task_definition.clinical_measures_backfill.arn,
+      "arn:aws:ecs:${local.aws_region}:${local.hipaa_account_id}:task-definition/${aws_ecs_task_definition.clinical_measures_backfill.family}:*",
+    ]
+    condition {
+      test     = "StringEquals"
+      variable = "ecs:cluster"
+      values   = [module.ecs_service.cluster_arn]
+    }
+  }
+
+  statement {
+    sid     = "PassBackfillRoles"
+    effect  = "Allow"
+    actions = ["iam:PassRole"]
+    resources = [
+      aws_iam_role.cdr_harvest_task.arn,
+      module.ecs_service.execution_role_arn,
+    ]
+  }
+}
+
+resource "aws_iam_role_policy" "clinical_measures_backfill_run" {
+  name   = "ecs-run-clinical-measures-backfill"
+  role   = module.iam_deploy_prod_role.role_name
+  policy = data.aws_iam_policy_document.clinical_measures_backfill_run.json
+}
+
+# AdministratorAccess would otherwise let a release retag a sanitize clone.
+data "aws_iam_policy_document" "deny_sanitize_clone_tags" {
+  statement {
+    sid    = "DenyCloneTagChange"
+    effect = "Deny"
+    actions = [
+      "rds:AddTagsToResource",
+      "rds:RemoveTagsFromResource",
+    ]
+    resources = [
+      "arn:aws:rds:${local.aws_region}:${local.hipaa_account_id}:cluster:quiver-sanitize-*",
+      "arn:aws:rds:${local.aws_region}:${local.hipaa_account_id}:db:quiver-sanitize-*",
+    ]
+  }
+}
+
+resource "aws_iam_role_policy" "deny_sanitize_clone_tags" {
+  name   = "deny-sanitize-clone-tags"
+  role   = module.iam_deploy_prod_role.role_name
+  policy = data.aws_iam_policy_document.deny_sanitize_clone_tags.json
+}
+
+# The grant that remains after AdministratorAccess is removed. One parameter,
+# read and write. DescribeServices is the prod API service only.
+# DescribeTaskDefinition is unscoped and registered (R8.7): the steady check
+# reads the task definition this job applied. The statement is that one action.
+data "aws_iam_policy_document" "put_deployed_release" {
+  statement {
+    sid    = "PutDeployedRelease"
+    effect = "Allow"
+    actions = [
+      "ssm:GetParameter",
+      "ssm:PutParameter",
+    ]
+    resources = [aws_ssm_parameter.deployed_release.arn]
+  }
+
+  statement {
+    sid       = "DescribeProdApiService"
+    effect    = "Allow"
+    actions   = ["ecs:DescribeServices"]
+    resources = [module.ecs_service.service_arn]
+  }
+
+  # R8.7. DescribeTaskDefinition has no resource type that names one family.
+  statement {
+    sid       = "DescribeTaskDefinition"
+    effect    = "Allow"
+    actions   = ["ecs:DescribeTaskDefinition"]
+    resources = ["*"]
+  }
+}
+
+resource "aws_iam_role_policy" "put_deployed_release" {
+  name   = "put-deployed-release"
+  role   = module.iam_deploy_prod_role.role_name
+  policy = data.aws_iam_policy_document.put_deployed_release.json
+}

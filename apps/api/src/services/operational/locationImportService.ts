@@ -37,6 +37,7 @@ import type { Principal } from '../../types/principal'
 import { isMysqlDuplicateKeyError } from '../../util/mysqlErrors'
 import { applyPatchFields } from '../../util/patch'
 import { deleteDirectGroupMembershipsForLocations } from './expandOperatingUnit'
+import { locationUnitMoveFields, type LocationUnitMoveFields } from './locationUnitMoveAudit'
 import { resolveOpsWriteTarget, type OpsWriteTarget } from './opsScopeWriteTarget'
 
 const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/
@@ -226,7 +227,10 @@ export function normalizeLocationImportRow(row: LocationImportRow): {
     if (row.state != null) {
       const r = normalizeUsState(row.state)
       if (!r.ok) {
-        issues.push({ field: 'state', message: r.message ?? 'state is not a valid US state or territory' })
+        issues.push({
+          field: 'state',
+          message: r.message ?? 'state is not a valid US state or territory',
+        })
       } else {
         state = r.value
         if (r.changed && r.value != null) {
@@ -580,9 +584,7 @@ async function replaceLocationTagAssignments(
  * Build patch payload for location update: non-null fields only; country only when
  * the paste provided a non-empty country cell. Exported for unit tests.
  */
-export function patchPayloadFromNormalized(
-  n: NormalizedLocationImport,
-): Record<string, unknown> {
+export function patchPayloadFromNormalized(n: NormalizedLocationImport): Record<string, unknown> {
   const out: Record<string, unknown> = {}
   const maybe = (key: keyof NormalizedLocationImport) => {
     if (
@@ -866,8 +868,10 @@ export async function runLocationImport(
             tenure: enumKeyToCode(n.tenure, LOCATION_TENURE_BY_KEY) ?? null,
             hasMortgage: n.hasMortgage ?? null,
             occupiedSince: n.occupiedSince ?? null,
-            operatingSchedule: enumKeyToCode(n.operatingSchedule, OPERATING_SCHEDULE_BY_KEY) ?? null,
-            operationalStatus: enumKeyToCode(n.operationalStatus, OPERATIONAL_STATUS_BY_KEY) ?? null,
+            operatingSchedule:
+              enumKeyToCode(n.operatingSchedule, OPERATING_SCHEDULE_BY_KEY) ?? null,
+            operationalStatus:
+              enumKeyToCode(n.operationalStatus, OPERATIONAL_STATUS_BY_KEY) ?? null,
             acquiredDate: n.acquiredDate ?? null,
             openedOn: n.openedOn ?? null,
             operatingUnitId: n.operatingUnitId ?? null,
@@ -891,6 +895,14 @@ export async function runLocationImport(
             postalCode: saved.postalCode,
           })
         }
+        const createdMove =
+          n.operatingUnitId != null
+            ? await locationUnitMoveFields(dataSource.manager, {
+                locationIds: [saved.id],
+                previousUnitId: null,
+                nextUnitId: n.operatingUnitId,
+              })
+            : undefined
         if (auditLog) {
           await auditLog.log(
             {
@@ -905,6 +917,12 @@ export async function runLocationImport(
                 slug: saved.slug,
                 ownerOrgSlug: p.target.ownerOrgSlug,
                 targetPracticeSlug: n.practice ?? body.ownerPracticeSlug ?? null,
+                ...(createdMove != null
+                  ? {
+                      operatingUnit: createdMove.operatingUnit,
+                      removedGroupUnitSlugs: createdMove.removedGroupUnitSlugs,
+                    }
+                  : {}),
               },
             },
             principal,
@@ -945,7 +963,10 @@ export async function runLocationImport(
         ...rowResults[p.rowIndex]!,
         status: 'error',
         action: 'update',
-        issues: [...p.issues, { field: 'targetSlug', message: 'targetSlug is required for update' }],
+        issues: [
+          ...p.issues,
+          { field: 'targetSlug', message: 'targetSlug is required for update' },
+        ],
       }
       continue
     }
@@ -1019,8 +1040,14 @@ export async function runLocationImport(
           l.acquiredDate = (patch.acquiredDate as string | null) ?? null
           ch.push('acquiredDate')
         }
+        let unitMove: LocationUnitMoveFields | undefined
         if (n.operatingUnitProvided && n.operatingUnitId !== undefined) {
           if (n.operatingUnitId !== l.operatingUnitId) {
+            unitMove = await locationUnitMoveFields(em, {
+              locationIds: [l.id],
+              previousUnitId: l.operatingUnitId,
+              nextUnitId: n.operatingUnitId,
+            })
             l.operatingUnitId = n.operatingUnitId
             ch.push('operatingUnit')
             if (n.operatingUnitId != null) {
@@ -1033,7 +1060,7 @@ export async function runLocationImport(
           await replaceLocationTagAssignments(em, row.id, n.locationTagIds)
           ch.push('locationTags')
         }
-        return { row, ch }
+        return { row, ch, unitMove }
       })
 
       if (result == null) {
@@ -1041,7 +1068,10 @@ export async function runLocationImport(
           ...rowResults[p.rowIndex]!,
           status: 'error',
           action: 'update',
-          issues: [...p.issues, { field: 'targetSlug', message: `Location not found: ${targetSlug}` }],
+          issues: [
+            ...p.issues,
+            { field: 'targetSlug', message: `Location not found: ${targetSlug}` },
+          ],
         }
         continue
       }
@@ -1058,6 +1088,12 @@ export async function runLocationImport(
               importBatchId,
               slug: result.row.slug,
               changed: result.ch,
+              ...(result.unitMove != null
+                ? {
+                    operatingUnit: result.unitMove.operatingUnit,
+                    removedGroupUnitSlugs: result.unitMove.removedGroupUnitSlugs,
+                  }
+                : {}),
             },
           },
           principal,

@@ -5,7 +5,7 @@ const httpEvening = new Date('2026-09-01T00:30:00.000Z')
 const csvEarlyMorning = new Date('2026-09-01T00:30:00.000Z')
 
 describe('visitAnchorDateForRow', () => {
-  it('keeps the HTTP civil day when a later CSV write loses the shared stamp', () => {
+  it('keeps the HTTP calendar date when a later CSV write loses the shared stamp', () => {
     const httpAt = new Date('2026-09-02T12:00:00.000Z')
     const csvAt = new Date('2026-09-01T00:00:00.000Z')
     expect(

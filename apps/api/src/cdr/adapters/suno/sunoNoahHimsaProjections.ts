@@ -1,5 +1,18 @@
 import { z } from 'zod'
+import {
+  audgDataV1Schema,
+  audgEarV1Schema,
+  audgSpeechPointV1Schema,
+  audgSpeechSectionV1Schema,
+  audgStimulusOutputSchema,
+  isAidedHearingInstrumentCondition,
+  type AudgDataV1,
+  type AudgEarV1,
+  type AudgStimulusOutput,
+} from '@quiver/types'
+import type { LoggedNoahParseRejection } from '../noahEs/noahParseRejection'
 import { isRecord } from './guards'
+import { earFromHimsaSide, mapSpeechSections } from './audgSectionMap'
 import {
   computeTargetSpl,
   parseSignalLevelDb,
@@ -32,59 +45,19 @@ function parseBool(v: unknown): boolean | null {
   return null
 }
 
-export const audgStimulusOutputSchema = z.enum(['AC', 'BC', 'OTHER'])
+export {
+  audgDataV1Schema,
+  audgEarV1Schema,
+  audgSpeechPointV1Schema,
+  audgSpeechSectionV1Schema,
+  audgStimulusOutputSchema,
+  type AudgDataV1,
+  type AudgEarV1,
+  type AudgStimulusOutput,
+}
 
-const audgTonePointV1Schema = z.object({
-  frequencyHz: z.number(),
-  levelDb: z.number(),
-  status: z.string(),
-  masked: z.boolean(),
-  maskingLevelDb: z.number().optional(),
-})
-
-export const audgEarV1Schema = z.object({
-  earSide: z.enum(['left', 'right', 'unknown']),
-  stimulusOutput: audgStimulusOutputSchema.optional(),
-  hearingInstrumentCondition: z.string().optional(),
-  conditions: z.record(z.string(), z.unknown()).optional(),
-  tonePoints: z.array(audgTonePointV1Schema),
-})
-
-export const audgSpeechPointV1Schema = z.object({
-  stimulusLevelDb: z.number().optional(),
-  scorePercent: z.number().optional(),
-  status: z.string().optional(),
-})
-
-export const audgSpeechSectionV1Schema = z.object({
-  earSide: z.enum(['left', 'right', 'unknown']),
-  stimulusOutput: audgStimulusOutputSchema.optional(),
-  hearingInstrumentCondition: z.string().optional(),
-  conditions: z.record(z.string(), z.unknown()).optional(),
-  points: z.array(audgSpeechPointV1Schema),
-})
-
-export const audgDataV1Schema = z.object({
-  noahStandardVersion: z.string(),
-  projectionSource: z.enum(['himsa', 'private_blob']).optional(),
-  audiometer: z
-    .object({
-      makeModel: z.string().optional(),
-      serialNumber: z.string().optional(),
-      lastCalibration: z.string().optional(),
-    })
-    .optional(),
-  ears: z.array(audgEarV1Schema),
-  speechDiscrimination: z.array(audgSpeechSectionV1Schema).optional(),
-  speechReception: z.array(audgSpeechSectionV1Schema).optional(),
-  uncomfortableLevel: z.array(audgEarV1Schema).optional(),
-  ptaAverages: z
-    .object({
-      left: z.array(z.number()).optional(),
-      right: z.array(z.number()).optional(),
-    })
-    .optional(),
-})
+export { earFromHimsaSide, earSideFromAudMeasurementConditions } from './audgSectionMap'
+export { projectAudgFromHimsa } from './audgHimsaProject'
 
 const remsPointV1Schema = z.object({
   frequencyHz: z.number(),
@@ -165,234 +138,10 @@ export const uslgDataV1Schema = z.object({
     .optional(),
 })
 
-export type AudgDataV1 = z.infer<typeof audgDataV1Schema>
 export type RemsDataV1 = z.infer<typeof remsDataV1Schema>
 export type TympDataV1 = z.infer<typeof tympDataV1Schema>
 export type SpchDataV1 = z.infer<typeof spchDataV1Schema>
 export type UslgDataV1 = z.infer<typeof uslgDataV1Schema>
-
-export function earFromHimsaSide(side: unknown, fallback: EarSideKey): EarSideKey {
-  if (typeof side !== 'string') return fallback
-  const lower = side.toLowerCase()
-  if (lower.includes('left')) return 'left'
-  if (lower.includes('right')) return 'right'
-  return fallback
-}
-
-/** Noah 500: tested ear is often on `AudMeasurementConditions.StimulusSignalOutput` (e.g. InsertPhoneRight). */
-export function earSideFromAudMeasurementConditions(
-  conditions: Record<string, unknown> | null,
-  fallback: EarSideKey,
-): EarSideKey {
-  if (conditions == null) return fallback
-  const fromStimulus = earFromHimsaSide(
-    conditions.StimulusSignalOutput ?? conditions.stimulusSignalOutput,
-    'unknown',
-  )
-  if (fromStimulus !== 'unknown') return fromStimulus
-  return earFromHimsaSide(conditions.EarSide ?? conditions.earSide, fallback)
-}
-
-function stimulusOutputFromAudMeasurementConditions(
-  conditions: Record<string, unknown> | null,
-): 'AC' | 'BC' | 'OTHER' | undefined {
-  if (conditions == null) return undefined
-  const output =
-    typeof conditions.StimulusSignalOutput === 'string'
-      ? conditions.StimulusSignalOutput
-      : typeof conditions.stimulusSignalOutput === 'string'
-        ? conditions.stimulusSignalOutput
-        : ''
-  const lower = output.toLowerCase()
-  if (lower.includes('bone') || lower.includes('bc')) return 'BC'
-  if (
-    lower.includes('phone') ||
-    lower.includes('insert') ||
-    lower.includes('earphone') ||
-    lower.includes('ac')
-  ) {
-    return 'AC'
-  }
-  if (output.length > 0) return 'OTHER'
-  return undefined
-}
-
-function hearingConditionFromAudMeasurementConditions(
-  conditions: Record<string, unknown> | null,
-): string | undefined {
-  if (conditions == null) return undefined
-  const raw =
-    conditions.HearingInstrument_1_Condition ??
-    conditions.HearingInstrumentCondition ??
-    conditions.HACondition
-  return typeof raw === 'string' ? raw : undefined
-}
-
-function mapTonePointsFromHimsa(
-  pointsRaw: unknown[],
-): z.infer<typeof audgEarV1Schema>['tonePoints'] {
-  return pointsRaw
-    .map((pt) => {
-      if (!isRecord(pt)) return null
-      const freq = parseNum(pt.StimulusFrequency ?? pt.Frequency)
-      const level = parseNum(pt.StimulusLevel ?? pt.Level)
-      if (freq == null || level == null) return null
-      const maskedField = parseBool(pt.Masked)
-      const maskingFreq = parseNum(pt.MaskingFrequency)
-      const maskingLevelDb = parseNum(pt.MaskingLevel ?? pt.MaskingDBLevel)
-      return {
-        frequencyHz: freq,
-        levelDb: level,
-        status: typeof pt.TonePointStatus === 'string' ? pt.TonePointStatus : 'Unknown',
-        masked: maskedField ?? (maskingFreq != null && maskingFreq === freq && maskingFreq > 0),
-        maskingLevelDb: maskingLevelDb ?? undefined,
-      }
-    })
-    .filter((p): p is NonNullable<typeof p> => p != null)
-}
-
-function mapAudiogramEarSections(sections: unknown[], fallbackEar: EarSideKey): AudgDataV1['ears'] {
-  const ears: AudgDataV1['ears'] = []
-  for (const ag of sections) {
-    if (!isRecord(ag)) continue
-    const audConditions = isRecord(ag.AudMeasurementConditions) ? ag.AudMeasurementConditions : null
-    const earSide = earFromHimsaSide(
-      ag.EarSide ?? ag.earSide,
-      earSideFromAudMeasurementConditions(audConditions, fallbackEar),
-    )
-    const pointsRaw = asArray(ag.TonePoints ?? ag.TonePoint)
-    const tonePoints = mapTonePointsFromHimsa(pointsRaw)
-    if (tonePoints.length === 0) continue
-    ears.push({
-      earSide,
-      stimulusOutput: stimulusOutputFromAudMeasurementConditions(audConditions),
-      hearingInstrumentCondition:
-        typeof ag.HearingInstrumentCondition === 'string'
-          ? ag.HearingInstrumentCondition
-          : hearingConditionFromAudMeasurementConditions(audConditions),
-      conditions: audConditions ?? undefined,
-      tonePoints,
-    })
-  }
-  return ears
-}
-
-function mapSpeechSections(
-  sections: unknown[],
-  pointsKey: string,
-  fallbackEar: EarSideKey,
-): z.infer<typeof audgSpeechSectionV1Schema>[] {
-  const out: z.infer<typeof audgSpeechSectionV1Schema>[] = []
-  for (const ag of sections) {
-    if (!isRecord(ag)) continue
-    const audConditions = isRecord(ag.AudMeasurementConditions) ? ag.AudMeasurementConditions : null
-    const earSide = earFromHimsaSide(
-      ag.EarSide ?? ag.earSide,
-      earSideFromAudMeasurementConditions(audConditions, fallbackEar),
-    )
-    const pointsRaw = asArray(ag[pointsKey])
-    const points = pointsRaw
-      .map((pt) => {
-        if (!isRecord(pt)) return null
-        const stimulusLevelDb = parseNum(pt.StimulusLevel ?? pt.Level)
-        const scorePercent = parseNum(pt.ScorePercent)
-        const status =
-          typeof pt.SpeechPointStatus === 'string'
-            ? pt.SpeechPointStatus
-            : typeof pt.TonePointStatus === 'string'
-              ? pt.TonePointStatus
-              : undefined
-        if (stimulusLevelDb == null && scorePercent == null && status == null) return null
-        return {
-          stimulusLevelDb: stimulusLevelDb ?? undefined,
-          scorePercent: scorePercent ?? undefined,
-          status,
-        }
-      })
-      .filter((p): p is NonNullable<typeof p> => p != null)
-    if (points.length === 0) continue
-    out.push({
-      earSide,
-      stimulusOutput: stimulusOutputFromAudMeasurementConditions(audConditions),
-      hearingInstrumentCondition: hearingConditionFromAudMeasurementConditions(audConditions),
-      conditions: audConditions ?? undefined,
-      points,
-    })
-  }
-  return out
-}
-
-function mapPtaAverages(std: Record<string, unknown>): AudgDataV1['ptaAverages'] | undefined {
-  const block = std.FrequenciesUsedForToneAverage
-  if (!isRecord(block)) return undefined
-  const left = asArray(block.LeftEar1 ?? block.leftEar1)
-    .map((v) => parseNum(v))
-    .filter((n): n is number => n != null)
-  const right = asArray(block.RightEar1 ?? block.rightEar1)
-    .map((v) => parseNum(v))
-    .filter((n): n is number => n != null)
-  if (left.length === 0 && right.length === 0) return undefined
-  return {
-    left: left.length > 0 ? left : undefined,
-    right: right.length > 0 ? right : undefined,
-  }
-}
-
-export function projectAudgFromHimsa(
-  normalized: Record<string, unknown>,
-  fallbackEar: EarSideKey,
-): AudgDataV1 | null {
-  const std = normalized.HIMSAAudiometricStandard
-  if (!isRecord(std)) return null
-  const version = typeof std['@Version'] === 'string' ? std['@Version'] : '500'
-  const notes = isRecord(std.ToneNotes) ? std.ToneNotes : null
-  const ears = mapAudiogramEarSections(asArray(std.ToneThresholdAudiogram), fallbackEar)
-  const speechDiscrimination = mapSpeechSections(
-    asArray(std.SpeechDiscriminationAudiogram),
-    'SpeechDiscriminationPoints',
-    fallbackEar,
-  )
-  const speechReception = mapSpeechSections(
-    asArray(std.SpeechReceptionThresholdAudiogram),
-    'SpeechReceptionPoints',
-    fallbackEar,
-  )
-  const uncomfortableLevel = mapAudiogramEarSections(asArray(std.UncomfortableLevel), fallbackEar)
-  const ptaAverages = mapPtaAverages(std)
-
-  if (
-    ears.length === 0 &&
-    speechDiscrimination.length === 0 &&
-    speechReception.length === 0 &&
-    uncomfortableLevel.length === 0
-  ) {
-    return null
-  }
-
-  return {
-    noahStandardVersion: version,
-    projectionSource: 'himsa',
-    audiometer: notes
-      ? {
-          makeModel:
-            typeof notes.AudiometerMakeModel === 'string' ? notes.AudiometerMakeModel : undefined,
-          serialNumber:
-            typeof notes.AudiometerSerialNumber === 'string'
-              ? notes.AudiometerSerialNumber
-              : undefined,
-          lastCalibration:
-            typeof notes.AudiometerLastCalibration === 'string'
-              ? notes.AudiometerLastCalibration
-              : undefined,
-        }
-      : undefined,
-    ears,
-    speechDiscrimination: speechDiscrimination.length > 0 ? speechDiscrimination : undefined,
-    speechReception: speechReception.length > 0 ? speechReception : undefined,
-    uncomfortableLevel: uncomfortableLevel.length > 0 ? uncomfortableLevel : undefined,
-    ptaAverages,
-  }
-}
 
 function classifyRemCurve(name: string): 'aided' | 'unaided' | 'occluded' | 'insertion' | 'other' {
   const lower = name.toLowerCase()
@@ -613,7 +362,9 @@ export function projectSpchFromHimsaAudiogram(
   )
   const sections = [...discrimination, ...reception]
   if (sections.length === 0) return null
-  const earSide = sections.find((s) => s.earSide !== 'unknown')?.earSide ?? fallbackEar
+  const sided = sections.find((s) => s.earSide === 'left' || s.earSide === 'right')
+  const earSide: EarSideKey =
+    sided?.earSide === 'left' || sided?.earSide === 'right' ? sided.earSide : fallbackEar
   return {
     examType: 'speech_audiometry',
     earSide,
@@ -626,6 +377,7 @@ export function projectSpchFromVendor(
   normalized: Record<string, unknown> | null,
   fallbackEar: EarSideKey,
   actionDescription: string | null,
+  rejections?: LoggedNoahParseRejection[],
 ): SpchDataV1 {
   const omd = isRecord(normalized?.OtherMeasurementData) ? normalized!.OtherMeasurementData : null
   const root = omd ?? normalized?.QuickSIN_Trace ?? normalized
@@ -661,9 +413,9 @@ export function projectSpchFromVendor(
 
     const quickSin =
       isRecord(omd) && examType === 'quick_sin'
-        ? extractQuickSinFromOtherMeasurementData(omd)
+        ? extractQuickSinFromOtherMeasurementData(omd, rejections)
         : isRecord(root)
-          ? extractQuickSinFromOtherMeasurementData(root)
+          ? extractQuickSinFromOtherMeasurementData(root, rejections)
           : null
     if (quickSin != null && quickSin.lists.length > 0) {
       payloadStatus = 'complete'
@@ -726,17 +478,7 @@ export function projectUslgFromMetadata(
   }
 }
 
-/** True when HA condition indicates aided thresholds (not unaided). */
-export function isAidedHearingInstrumentCondition(condition: unknown): boolean {
-  if (typeof condition !== 'string') return false
-  const normalized = condition
-    .trim()
-    .toUpperCase()
-    .replace(/[\s_-]+/g, '')
-  if (normalized.length === 0) return false
-  if (normalized.includes('UNAIDED')) return false
-  return normalized.includes('AIDED')
-}
+export { isAidedHearingInstrumentCondition }
 
 export function extractSerialFromMeasureData(data: Record<string, unknown>): string | null {
   const audg = data as AudgDataV1

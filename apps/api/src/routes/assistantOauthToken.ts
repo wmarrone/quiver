@@ -17,9 +17,8 @@ import { auditWriterFromRequest } from '../services/assistant/assistantRuntime'
 import type { AssistantOAuthTransactionService } from '../services/assistant/AssistantOAuthTransactionService'
 import type { CognitoAppClientCredentials } from '../services/auth/loadCognitoAppClient'
 import { refreshWithRefreshToken } from '../services/auth/tokenExchange'
+import { assistantTokenScope } from '../services/assistant/assistantScope'
 import { clientIpFromRequest } from '../util/request'
-
-const SCOPE = 'openid quiver/api.read'
 
 export type AssistantTokenDeps = {
   dataSource: DataSource
@@ -145,7 +144,7 @@ async function authorizationCode(
       token_type: 'Bearer',
       expires_in: ASSISTANT_ACCESS_TTL_SECONDS,
       refresh_token: consumed.connectorRefresh,
-      scope: SCOPE,
+      scope: assistantTokenScope(grant.scopeLevel),
     })
   } catch {
     oauthError(res, 400, 'invalid_grant')
@@ -175,7 +174,7 @@ async function refresh(deps: AssistantTokenDeps, req: Request, res: Response): P
     token_type: 'Bearer',
     expires_in: ASSISTANT_ACCESS_TTL_SECONDS,
     refresh_token: rotated.opaqueRefresh,
-    scope: SCOPE,
+    scope: assistantTokenScope(rotated.grant.scopeLevel),
   })
 }
 

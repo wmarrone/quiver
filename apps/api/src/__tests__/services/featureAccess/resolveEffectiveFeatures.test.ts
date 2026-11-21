@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { DataSource } from 'typeorm'
 import { resolveEffectiveFeatures } from '../../../services/featureAccess/resolveEffectiveFeatures'
+import { readableOpsScope } from '../../../services/operational/readableOpsScope'
 import { testPrincipal } from '../../testPrincipal'
 
 const mockIsEnabled = vi.fn()
@@ -11,8 +12,8 @@ vi.mock('../../../services/featureAccess/FeatureAccessResolver', () => ({
   })),
 }))
 
-vi.mock('../../../services/operational/resolveOpsScope', () => ({
-  resolveOpsScope: vi.fn().mockResolvedValue({ operationalScopeOrgCount: 0, practices: [] }),
+vi.mock('../../../services/operational/readableOpsScope', () => ({
+  readableOpsScope: vi.fn().mockResolvedValue({ operationalScopeOrgCount: 0, practices: [] }),
 }))
 
 describe('resolveEffectiveFeatures', () => {
@@ -70,6 +71,28 @@ describe('resolveEffectiveFeatures', () => {
     expect(access.features).toContain('operational.facilities.manage')
   })
 
+  it('advisory: facilities follow the effective org readable scope under X-Org-Context', async () => {
+    mockIsEnabled.mockImplementation(async (k: string) => k === 'operational.facilities.manage')
+    vi.mocked(readableOpsScope).mockResolvedValueOnce({
+      operationalScopeOrgCount: 1,
+      practices: [],
+    } as never)
+    const p = testPrincipal({
+      userId: 1,
+      orgId: 10,
+      effectiveOrgId: 40,
+      orgType: 1,
+      isAdmin: true,
+      roleKeys: ['org_admin'],
+      isCrossOrg: true,
+    })
+    const access = await resolveEffectiveFeatures(ds, p)
+    expect(readableOpsScope).toHaveBeenCalledWith(ds, p)
+    expect(p.effectiveOrgId).not.toBe(p.orgId)
+    expect(access.decisions?.['operational.facilities.manage']?.granted).toBe(true)
+    expect(access.decisions?.['operational.facilities.manage']?.visible).toBe(true)
+  })
+
   it('advisory: scope-none hides business nav except vcp.calculator', async () => {
     mockIsEnabled.mockResolvedValue(true)
     const p = testPrincipal({
@@ -87,6 +110,4 @@ describe('resolveEffectiveFeatures', () => {
     expect(access.decisions?.['vcp.calculator']?.visible).toBe(true)
     expect(access.features).toContain('org-admin.users.manage')
   })
-
 })
-

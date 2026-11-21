@@ -1,5 +1,7 @@
 import {
   annualizeHaidMonthly,
+  atpProvenanceOf,
+  existingSeenProvenanceOf,
   rollupPlanDrivers,
   weightedRateAcrossUnits,
 } from '@/lib/vcp/planDriverMetrics'
@@ -205,5 +207,50 @@ describe('rollupPlanDrivers', () => {
 describe('weightedRateAcrossUnits', () => {
   it('returns null for an empty list', () => {
     expect(weightedRateAcrossUnits([])).toBeNull()
+  })
+})
+
+function provenancePlan(
+  units: Array<{ pulledKeys?: string[] | null; existingSeenRate?: number | null }>,
+): VcpPlanDetailResponse {
+  return {
+    units: units.map((unit, index) => ({
+      slug: `u${index}`,
+      model: {
+        pulledKeys: unit.pulledKeys,
+        base: { existingSeenRate: unit.existingSeenRate ?? undefined },
+      },
+    })),
+  } as VcpPlanDetailResponse
+}
+
+describe('driver provenance', () => {
+  it('does not call a mix of measured and default prices fully measured', () => {
+    expect(
+      atpProvenanceOf(provenancePlan([{ pulledKeys: ['atp'] }, { pulledKeys: ['closeRate'] }])),
+    ).toBe('mixed')
+    expect(
+      atpProvenanceOf(provenancePlan([{ pulledKeys: ['atp'] }, { pulledKeys: ['atp'] }])),
+    ).toBe('pulled')
+    expect(atpProvenanceOf(provenancePlan([{ pulledKeys: ['closeRate'] }]))).toBe('unavailable')
+    expect(atpProvenanceOf(provenancePlan([{ pulledKeys: null }, { pulledKeys: ['atp'] }]))).toBe(
+      'unknown',
+    )
+  })
+
+  it('marks existing-seen rate unavailable only when every unit failed to solve it', () => {
+    expect(
+      existingSeenProvenanceOf(
+        provenancePlan([{ pulledKeys: ['usedHours'], existingSeenRate: null }]),
+      ),
+    ).toBe('unavailable')
+    expect(
+      existingSeenProvenanceOf(
+        provenancePlan([
+          { pulledKeys: ['usedHours'], existingSeenRate: 1.2 },
+          { pulledKeys: ['usedHours'], existingSeenRate: null },
+        ]),
+      ),
+    ).toBe('mixed')
   })
 })

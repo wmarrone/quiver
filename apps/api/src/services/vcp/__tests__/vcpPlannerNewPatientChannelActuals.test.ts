@@ -1,11 +1,10 @@
 import { describe, expect, it, vi } from 'vitest'
-import { QUIVER_HEARING_TEST_APPOINTMENT_TYPE_KEYS } from '@quiver/types'
 import { trailingMonthWindow } from '../vcpTrailingWindow.js'
 import {
   queryClosersByLocationMonthly,
   queryVcpPlannerNewPatientChannelActuals,
 } from '../vcpPlannerNewPatientChannelActuals.js'
-import { NEW_PATIENT_TIME_ON_DAYS } from '../vcpVisitDuration.js'
+import { NEW_PATIENT_WINDOW_DAYS } from '@quiver/definitions'
 
 describe('queryVcpPlannerNewPatientChannelActuals', () => {
   it('returns nulls when orgIds is empty', async () => {
@@ -23,6 +22,7 @@ describe('queryVcpPlannerNewPatientChannelActuals', () => {
       bookedTpaSoldPrivateCountActual: null,
       bookedPrivateSoldTpaCountActual: null,
       bookedTpaClosedCountActual: null,
+      closedCountActual: null,
       tpaCloseRateActual: null,
       newPatientChannelMonthlySeries: null,
     })
@@ -32,6 +32,7 @@ describe('queryVcpPlannerNewPatientChannelActuals', () => {
   it('splits new patients by booked channel and counts crossover', async () => {
     const dataSource = {
       query: vi.fn().mockImplementation((sql: string) => {
+        if (sql.includes('SELECT DISTINCT invoice.org_id AS orgId')) return Promise.resolve([])
         if (sql.includes('newPatientTpaCount')) {
           return Promise.resolve([
             {
@@ -81,24 +82,24 @@ describe('queryVcpPlannerNewPatientChannelActuals', () => {
       privateCount: 0,
       tpaCount: 0,
     })
-    expect(dataSource.query).toHaveBeenCalledTimes(2)
+    expect(dataSource.query).toHaveBeenCalledTimes(3)
+    const [reversalSql] = dataSource.query.mock.calls[2] as [string, unknown[]]
+    expect(reversalSql).toContain('SELECT DISTINCT invoice.org_id AS orgId')
     const [totalsSql, totalsParams] = dataSource.query.mock.calls[0] as [string, unknown[]]
     expect(totalsSql).toContain('booked_channel')
     expect(totalsSql).toContain('appointment_type_id')
     expect(totalsSql).toContain("payer_channel = 'tpa'")
-    expect(totalsSql).toContain("line.type_code = 'HAID'")
     expect(totalsSql).toContain('managed_care_plan')
     expect(totalsSql).toContain('bookedTpaClosedCount')
 
     const orgIds = [10]
-    const keys = [...QUIVER_HEARING_TEST_APPOINTMENT_TYPE_KEYS]
     expect(totalsParams).toEqual([
       orgIds,
-      keys,
       orgIds,
       window.startDateInclusive,
       window.endDateExclusive,
-      NEW_PATIENT_TIME_ON_DAYS,
+      NEW_PATIENT_WINDOW_DAYS,
+      window.salesThroughDateExclusive,
     ])
 
     const [monthSql, monthParams] = dataSource.query.mock.calls[1] as [string, unknown[]]
@@ -106,7 +107,6 @@ describe('queryVcpPlannerNewPatientChannelActuals', () => {
     expect(monthSql).toContain('privateCount')
     expect(monthParams).toEqual([
       orgIds,
-      keys,
       orgIds,
       window.startDateInclusive,
       window.endDateExclusive,
@@ -116,6 +116,7 @@ describe('queryVcpPlannerNewPatientChannelActuals', () => {
   it('returns zeros when the window has no new patients', async () => {
     const dataSource = {
       query: vi.fn().mockImplementation((sql: string) => {
+        if (sql.includes('SELECT DISTINCT invoice.org_id AS orgId')) return Promise.resolve([])
         if (sql.includes('newPatientTpaCount')) {
           return Promise.resolve([
             {
@@ -152,6 +153,7 @@ describe('queryVcpPlannerNewPatientChannelActuals', () => {
   it('computes TPA fit rate from booked-TPA closers and nulls when no TPA opportunities', async () => {
     const withClosers = {
       query: vi.fn().mockImplementation((sql: string) => {
+        if (sql.includes('SELECT DISTINCT invoice.org_id AS orgId')) return Promise.resolve([])
         if (sql.includes('newPatientTpaCount')) {
           return Promise.resolve([
             {
@@ -177,6 +179,7 @@ describe('queryVcpPlannerNewPatientChannelActuals', () => {
 
     const noTpa = {
       query: vi.fn().mockImplementation((sql: string) => {
+        if (sql.includes('SELECT DISTINCT invoice.org_id AS orgId')) return Promise.resolve([])
         if (sql.includes('newPatientTpaCount')) {
           return Promise.resolve([
             {
@@ -202,6 +205,7 @@ describe('queryVcpPlannerNewPatientChannelActuals', () => {
   it('binds locationIds with IN when filtering locations', async () => {
     const dataSource = {
       query: vi.fn().mockImplementation((sql: string) => {
+        if (sql.includes('SELECT DISTINCT invoice.org_id AS orgId')) return Promise.resolve([])
         if (sql.includes('newPatientTpaCount')) {
           return Promise.resolve([
             {
@@ -224,15 +228,20 @@ describe('queryVcpPlannerNewPatientChannelActuals', () => {
       locationIds: [42, 43],
     })
 
-    expect(dataSource.query).toHaveBeenCalledTimes(2)
-    for (const call of dataSource.query.mock.calls) {
+    expect(dataSource.query).toHaveBeenCalledTimes(3)
+    const [reversalSql] = dataSource.query.mock.calls[2] as [string, unknown[]]
+    expect(reversalSql).toContain('SELECT DISTINCT invoice.org_id AS orgId')
+    for (const call of dataSource.query.mock.calls.slice(0, 2)) {
       const [sql, params] = call as [string, unknown[]]
       expect(sql).toContain('fht.location_id IN (?)')
       expect(params).toContainEqual([42, 43])
     }
     const [totalsSql, totalsParams] = dataSource.query.mock.calls[0] as [string, unknown[]]
     expect(totalsSql).toContain('newPatientTpaCount')
-    expect(totalsParams[totalsParams.length - 1]).toBe(NEW_PATIENT_TIME_ON_DAYS)
+    expect(totalsParams.slice(-2)).toEqual([
+      NEW_PATIENT_WINDOW_DAYS,
+      window.salesThroughDateExclusive,
+    ])
   })
 })
 
@@ -250,11 +259,12 @@ describe('queryClosersByLocationMonthly', () => {
 
   it('groups closers by first-test location and first-test month, not invoice units', async () => {
     const dataSource = {
-      query: vi
-        .fn()
-        .mockResolvedValue([
+      query: vi.fn((sql: string, _params: unknown[] = []) => {
+        if (sql.includes('SELECT DISTINCT invoice.org_id AS orgId')) return Promise.resolve([])
+        return Promise.resolve([
           { locationId: 11, year: 2026, month: 6, privateClosedCount: '2', tpaClosedCount: '1' },
-        ]),
+        ])
+      }),
     }
     const window = trailingMonthWindow('T3', new Date('2026-06-04T00:00:00.000Z'))
     const rows = await queryClosersByLocationMonthly(dataSource as never, {
@@ -272,14 +282,13 @@ describe('queryClosersByLocationMonthly', () => {
     expect(sql).toContain('cnp.location_id')
     expect(sql).not.toContain('invoice.location_id')
     const orgIds = [10]
-    const keys = [...QUIVER_HEARING_TEST_APPOINTMENT_TYPE_KEYS]
     expect(binds).toEqual([
       orgIds,
-      keys,
       orgIds,
       window.startDateInclusive,
       window.endDateExclusive,
-      NEW_PATIENT_TIME_ON_DAYS,
+      NEW_PATIENT_WINDOW_DAYS,
+      window.salesThroughDateExclusive,
     ])
   })
 })

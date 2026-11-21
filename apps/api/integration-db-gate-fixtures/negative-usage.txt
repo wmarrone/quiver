@@ -1,0 +1,2 @@
+const rows = ds.getRepository(Item).find()
+void rows

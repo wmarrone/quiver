@@ -31,7 +31,17 @@ import type { Org } from '../../entities/Org'
 import { stampNoahPatientGuid } from '../noahEs/noahEsLifecycleWriter'
 import { CDR_AUDIT_ACTIONS } from '../../audit/cdrAuditActions'
 import { appendAuditEvent } from '../audit/AuditLogWriter'
+import { audgDataBytesEqual } from './audgBackfillAccounting'
+import { emptyParseRejectedCounts, type NoahParseRejectionReason } from '@quiver/types'
+import {
+  noteCommittedRejections,
+  storedParseRejection,
+} from '../../cdr/adapters/noahEs/noahParseRejection'
 import { upsertCdrSourceCapture } from './CdrCaptureUpsert'
+import {
+  storeUnprojectedRejections,
+  supersedeUnprojectedRejections,
+} from './noahUnprojectedRejection'
 import { mergeNoahMeasureByRank, type NoahMeasureMergeApplied } from './noahMeasureSourceRank'
 import { resolveDeviceForMeasure } from './resolveDeviceForMeasure'
 import { resolveVisitForMeasure } from './resolveVisitForMeasure'
@@ -73,6 +83,7 @@ export type NoahClinicalUpsertCounters = {
   decodeFailures: number
   contentDedupSkips: number
   actionsSkippedByScope: { fitg: number; device: number }
+  parseRejected: Record<NoahParseRejectionReason, number>
 }
 
 export function emptyNoahClinicalUpsertCounters(): NoahClinicalUpsertCounters {
@@ -85,6 +96,7 @@ export function emptyNoahClinicalUpsertCounters(): NoahClinicalUpsertCounters {
     decodeFailures: 0,
     contentDedupSkips: 0,
     actionsSkippedByScope: { fitg: 0, device: 0 },
+    parseRejected: emptyParseRejectedCounts(),
   }
 }
 
@@ -215,15 +227,22 @@ export async function upsertMeasureRow(params: {
   clinicalSource: NoahClinicalActionSource
   /** ES harvest already committed the full action capture. */
   prewrittenCapture?: { captureId: string; wasNew: boolean }
+  parseRejections?: NoahClinicalAction['rejections']
   /**
    * Session the action was fetched under. When omitted, Suno's slim capture
    * `_session.session_id` is copied onto the column. ES passes the fetch session
    * and does not read it from the HIMSA body.
    */
   ehrSessionId?: string | null
-}): Promise<{ wasNew: boolean; applied: NoahMeasureMergeApplied }> {
+  /**
+   * Backfill writer only. Live harvest and the ES webhook omit this so a visit
+   * that becomes resolvable later is still written onto an unchanged audiogram.
+   */
+  skipUnchangedAudg?: boolean
+}): Promise<{ wasNew: boolean; applied: NoahMeasureMergeApplied; slug: string }> {
   let captureId: string
   let wasNew: boolean
+  let slug = ''
   if (params.prewrittenCapture != null) {
     captureId = params.prewrittenCapture.captureId
     wasNew = params.prewrittenCapture.wasNew
@@ -237,10 +256,12 @@ export async function upsertMeasureRow(params: {
       payloadHash: hashed.hex,
       hashVersion: hashed.hashVersion,
       rawPayload: params.measureResult.capture,
+      parseRejections: (params.parseRejections ?? []).map(storedParseRejection),
       runId: params.run.id,
     })
     captureId = written.captureId
     wasNew = written.wasNew
+    slug = written.slug ?? written.captureId
   }
 
   const rawSession =
@@ -267,6 +288,15 @@ export async function upsertMeasureRow(params: {
       ehrId: params.measureResult.partial.ehrId,
     },
   })
+
+  if (
+    params.skipUnchangedAudg === true &&
+    existing != null &&
+    params.measureResult.partial.typeCode === 'AUDG' &&
+    audgDataBytesEqual(existing.data, params.measureResult.partial.data)
+  ) {
+    return { wasNew, applied: 'skip', slug }
+  }
 
   const incomingMerge = {
     data: params.measureResult.partial.data,
@@ -334,7 +364,7 @@ export async function upsertMeasureRow(params: {
         },
       )
     }
-    return { wasNew, applied }
+    return { wasNew, applied, slug }
   }
 
   existing = measureRepo.create({
@@ -371,7 +401,7 @@ export async function upsertMeasureRow(params: {
     }
   }
 
-  return { wasNew, applied: 'full' }
+  return { wasNew, applied: 'full', slug }
 }
 
 export async function upsertNoahClinicalAction(params: {
@@ -385,15 +415,44 @@ export async function upsertNoahClinicalAction(params: {
   devicesForMeasures: CdrPatientDevice[]
   counters: NoahClinicalUpsertCounters
   auditSource?: string
+  skipUnchangedAudg?: boolean
 }): Promise<void> {
   const auditSource = params.auditSource ?? 'harvest'
+  /** A clean decode retires any earlier rejection stub for the same record. */
+  const supersedeStaleStub = async (manager: EntityManager) => {
+    if ((params.clinical.rejections ?? []).length > 0) return
+    await supersedeUnprojectedRejections(manager, {
+      orgId: params.org.id,
+      ehrSystem: params.org.ehrSystem!,
+      canonicalEhrId: params.clinical.canonicalEhrId,
+    })
+  }
+
   const route = routeNoahClinicalDataType(
     { dataType: params.clinical.dataType, typeOfData: params.clinical.typeOfData },
     params.clinical.actionDescription,
     params.clinical.normalized,
   )
 
-  if (route.target === 'skip') return
+  let noted = false
+  const note = (wasNew: boolean, slug: string) => {
+    const current = params.clinical.rejections ?? []
+    if (noted || !wasNew || current.length === 0) return
+    noted = true
+    noteCommittedRejections({
+      wasNew: true,
+      orgId: params.org.id,
+      captureSlug: slug,
+      rejections: current,
+      counts: params.counters,
+    })
+  }
+
+  if (route.target === 'skip') {
+    const stored = await storeUnprojectedRejections(params, params.clinical.rejections ?? [])
+    if (stored != null) note(stored.wasNew, stored.slug)
+    return
+  }
 
   if (route.target === 'measure') {
     if (!params.scope.clinicalMeasures) return
@@ -401,6 +460,8 @@ export async function upsertNoahClinicalAction(params: {
     params.counters.seen++
     const measureResult = buildMeasureCaptureFromClinicalAction(params.clinical)
     if (measureResult == null) {
+      const stored = await storeUnprojectedRejections(params, params.clinical.rejections ?? [])
+      if (stored != null) note(stored.wasNew, stored.slug)
       params.counters.skipped++
       if (params.clinical.source === 'suno_api' && params.clinical.normalized == null) {
         params.counters.decodeFailures++
@@ -448,8 +509,8 @@ export async function upsertNoahClinicalAction(params: {
     }
 
     try {
-      const { applied } = await params.dataSource.transaction(async (manager) =>
-        upsertMeasureRow({
+      const { applied, wasNew, slug } = await params.dataSource.transaction(async (manager) => {
+        const result = await upsertMeasureRow({
           dataSource: params.dataSource,
           manager,
           org: params.org,
@@ -460,8 +521,13 @@ export async function upsertNoahClinicalAction(params: {
           devicesForMeasures: params.devicesForMeasures,
           auditSource,
           clinicalSource: params.clinical.source,
-        }),
-      )
+          skipUnchangedAudg: params.skipUnchangedAudg === true,
+          parseRejections: params.clinical.rejections ?? [],
+        })
+        await supersedeStaleStub(manager)
+        return result
+      })
+      note(wasNew, slug)
       if (applied !== 'skip') {
         params.counters.written++
         params.counters.measuresWritten++
@@ -478,6 +544,8 @@ export async function upsertNoahClinicalAction(params: {
 
   // device route
   if (!params.scope.fitgMeasures && !params.scope.deviceEnrichment) {
+    const stored = await storeUnprojectedRejections(params, params.clinical.rejections ?? [])
+    if (stored != null) note(stored.wasNew, stored.slug)
     if (route.target === 'device') {
       params.counters.actionsSkippedByScope.fitg++
       params.counters.actionsSkippedByScope.device++
@@ -507,15 +575,18 @@ export async function upsertNoahClinicalAction(params: {
       enrichmentResult.enrichment.model == null)
 
   if (skipDevice && fittingResult == null) {
+    const stored = await storeUnprojectedRejections(params, params.clinical.rejections ?? [])
+    if (stored != null) note(stored.wasNew, stored.slug)
     params.counters.skipped++
     return
   }
 
+  const fresh: { slug: string | null } = { slug: null }
   try {
     await params.dataSource.transaction(async (manager) => {
       if (!skipDevice && enrichmentResult != null && params.scope.deviceEnrichment) {
         const { hex, hashVersion } = hashSunoNoahActionV1Capture(enrichmentResult.capture)
-        const { captureId, wasNew } = await upsertCdrSourceCapture(manager, {
+        const written = await upsertCdrSourceCapture(manager, {
           orgId: params.org.id,
           ehrSystem: params.org.ehrSystem!,
           ehrRecordKind: 'patient_device',
@@ -523,8 +594,12 @@ export async function upsertNoahClinicalAction(params: {
           payloadHash: hex,
           hashVersion,
           rawPayload: enrichmentResult.capture,
+          parseRejections: (params.clinical.rejections ?? []).map(storedParseRejection),
           runId: params.run.id,
         })
+        const captureId = written.captureId
+        const wasNew = written.wasNew
+        if (wasNew) fresh.slug = written.slug ?? captureId
 
         let existing = await findDeviceForEnrichment(
           manager,
@@ -576,7 +651,7 @@ export async function upsertNoahClinicalAction(params: {
       }
 
       if (fittingResult != null && params.scope.fitgMeasures) {
-        const { applied } = await upsertMeasureRow({
+        const { applied, wasNew, slug } = await upsertMeasureRow({
           dataSource: params.dataSource,
           manager,
           org: params.org,
@@ -587,7 +662,10 @@ export async function upsertNoahClinicalAction(params: {
           devicesForMeasures: params.devicesForMeasures,
           auditSource,
           clinicalSource: params.clinical.source,
+          skipUnchangedAudg: params.skipUnchangedAudg === true,
+          parseRejections: params.clinical.rejections ?? [],
         })
+        if (wasNew) fresh.slug = slug
         if (applied !== 'skip') {
           params.counters.written++
           params.counters.measuresWritten++
@@ -595,7 +673,9 @@ export async function upsertNoahClinicalAction(params: {
       } else if (!params.scope.fitgMeasures) {
         params.counters.actionsSkippedByScope.fitg++
       }
+      await supersedeStaleStub(manager)
     })
+    if (fresh.slug != null) note(true, fresh.slug)
   } catch (err) {
     params.counters.skipped++
     console.error(

@@ -1,7 +1,22 @@
+import { canonicalizeTonePointStatus, isToneThreshold } from '@quiver/types'
+import { retainHimsaWeberAndMasking } from './audgWeberMasking'
+import { retainHimsaComfortLevels } from './audgComfortLevels'
 import { isRecord } from './guards'
 import type { EarSideKey } from './sunoEarSide'
-import { earFromHimsaSide, type AudgDataV1 } from './sunoNoahHimsaProjections'
-import { decodePrivateBlobFromAction } from './sunoNoahXmlDecode'
+import {
+  earFromHimsaSide,
+  isAidedHearingInstrumentCondition,
+  type AudgDataV1,
+} from './sunoNoahHimsaProjections'
+import { decodePrivateBlobString } from './sunoNoahXmlDecode'
+import type { LoggedNoahParseRejection } from '../noahEs/noahParseRejection'
+import {
+  audgEarSideFromHimsaText,
+  classifyStimulusSignalOutput,
+  readStimulusDbWeighting,
+  stimulusDbWeightingRaw,
+  type UnrecognizedTokenLog,
+} from './stimulusSignalOutput'
 
 function asArray<T>(value: T | T[] | undefined | null): T[] {
   if (value == null) return []
@@ -24,15 +39,6 @@ function parseBool(v: unknown): boolean | null {
   return null
 }
 
-function normalizeStimulusOutput(raw: unknown): 'AC' | 'BC' | 'OTHER' | undefined {
-  if (typeof raw !== 'string') return undefined
-  const upper = raw.trim().toUpperCase()
-  if (upper === 'AC') return 'AC'
-  if (upper === 'BC') return 'BC'
-  if (upper.length > 0) return 'OTHER'
-  return undefined
-}
-
 function findPuretoneExam(parsed: Record<string, unknown>): Record<string, unknown> | null {
   if (isRecord(parsed.PuretoneAudiometryExam)) return parsed.PuretoneAudiometryExam
   const wrapper = parsed.PrivateDataAudiogram_Rev5 ?? parsed.PrivateDataAudiogram
@@ -47,7 +53,10 @@ function findPuretoneExam(parsed: Record<string, unknown>): Record<string, unkno
   return null
 }
 
-export function projectAudgFromPrivateData(parsed: Record<string, unknown>): AudgDataV1 | null {
+export function projectAudgFromPrivateData(
+  parsed: Record<string, unknown>,
+  onUnrecognized?: (event: UnrecognizedTokenLog) => void,
+): AudgDataV1 | null {
   const exam = findPuretoneExam(parsed)
   if (exam == null) return null
 
@@ -57,8 +66,13 @@ export function projectAudgFromPrivateData(parsed: Record<string, unknown>): Aud
     .map((trace) => {
       if (!isRecord(trace)) return null
       const params = isRecord(trace.Parameters) ? trace.Parameters : {}
-      const earSide = earFromHimsaSide(params.StimulusSide, 'unknown')
-      const stimulusOutput = normalizeStimulusOutput(params.StimulusOutput)
+      const classified = classifyStimulusSignalOutput(params.StimulusOutput, onUnrecognized)
+      const weighting = readStimulusDbWeighting(stimulusDbWeightingRaw(params), onUnrecognized)
+      const earSide =
+        classified.earSide ??
+        audgEarSideFromHimsaText(params.StimulusSide) ??
+        earFromHimsaSide(params.StimulusSide, 'unknown')
+      const stimulusOutput = classified.stimulusOutput
       const pointsContainer = isRecord(trace.Points) ? trace.Points : trace
       const pointsRaw = asArray(pointsContainer.PuretoneAudiometry_Point ?? pointsContainer.Point)
       const tonePoints = pointsRaw
@@ -72,7 +86,8 @@ export function projectAudgFromPrivateData(parsed: Record<string, unknown>): Aud
           return {
             frequencyHz: freq,
             levelDb: level,
-            status: noResponse ? 'NoResponse' : 'Normal',
+            levelUnit: weighting.levelUnit,
+            status: canonicalizeTonePointStatus(noResponse ? 'NoResponse' : 'Normal'),
             masked: parseBool(pt.Masked) ?? false,
             maskingLevelDb: maskingLevelDb ?? undefined,
           }
@@ -84,6 +99,7 @@ export function projectAudgFromPrivateData(parsed: Record<string, unknown>): Aud
       return {
         earSide,
         stimulusOutput,
+        transducer: classified.transducer,
         hearingInstrumentCondition:
           typeof params.HACondition === 'string' ? params.HACondition : undefined,
         tonePoints,
@@ -167,7 +183,10 @@ export function pickBetterAudg(
   const privateScore = scoreAudgProjection(fromPrivate)
   if (himsa != null && fromPrivate != null) {
     if (privateScore > himsaScore) {
-      return { audg: fromPrivate, usedPrivate: true }
+      return {
+        audg: retainHimsaComfortLevels(retainHimsaWeberAndMasking(fromPrivate, himsa), himsa),
+        usedPrivate: true,
+      }
     }
     return { audg: mergeAudgProjections(himsa, fromPrivate), usedPrivate: true }
   }
@@ -214,34 +233,128 @@ export function shouldEnrichFromPrivateBlob(audg: AudgDataV1 | null, action: unk
   return false
 }
 
+function applyNonThresholdPoint(
+  target: AudgDataV1['ears'][number],
+  point: AudgDataV1['ears'][number]['tonePoints'][number],
+): void {
+  const index = target.tonePoints.findIndex((row) => row.frequencyHz === point.frequencyHz)
+  if (index >= 0) {
+    const previous = target.tonePoints[index]!
+    target.tonePoints[index] = { ...previous, status: point.status }
+  } else {
+    target.tonePoints.push(point)
+  }
+}
+
+/**
+ * HIMSA non-threshold status wins over a private-blob Normal at the same
+ * frequency. Match side, stimulus, and aided versus unaided. With no ear in
+ * that aided class, copy the status onto every ear with the same side and
+ * stimulus. An undetermined HIMSA stimulus matches only an ear whose stimulus
+ * is also undetermined, so it is not applied to an air-conduction ear.
+ */
+function overlayHimsaNonThresholdStatuses(chosen: AudgDataV1, himsa: AudgDataV1): AudgDataV1 {
+  const pending = himsa.ears.flatMap((ear) =>
+    ear.tonePoints
+      .filter((point) => !isToneThreshold(point.status))
+      .map((point) => ({ ear, point })),
+  )
+  if (pending.length === 0) return chosen
+
+  const ears = chosen.ears.map((ear) => ({ ...ear, tonePoints: [...ear.tonePoints] }))
+  for (const { ear: himsaEar, point } of pending) {
+    const himsaAided = isAidedHearingInstrumentCondition(himsaEar.hearingInstrumentCondition)
+    const sameSideStimulus = ears.filter(
+      (ear) => ear.earSide === himsaEar.earSide && ear.stimulusOutput === himsaEar.stimulusOutput,
+    )
+    const exact = sameSideStimulus.filter(
+      (ear) => isAidedHearingInstrumentCondition(ear.hearingInstrumentCondition) === himsaAided,
+    )
+    const targets = exact.length > 0 ? exact : sameSideStimulus
+    if (targets.length === 0) {
+      const created: AudgDataV1['ears'][number] = {
+        earSide: himsaEar.earSide,
+        stimulusOutput: himsaEar.stimulusOutput,
+        transducer: himsaEar.transducer,
+        hearingInstrumentCondition: himsaEar.hearingInstrumentCondition,
+        tonePoints: [],
+      }
+      ears.push(created)
+      applyNonThresholdPoint(created, point)
+      continue
+    }
+    for (const target of targets) {
+      applyNonThresholdPoint(target, point)
+    }
+  }
+  return { ...chosen, ears }
+}
+
 export function enrichAudgFromPrivateBlob(
   action: unknown,
   himsaAudg: AudgDataV1 | null,
-): { audg: AudgDataV1 | null; usedPrivate: boolean } {
+  onUnrecognized?: (event: UnrecognizedTokenLog) => void,
+): {
+  audg: AudgDataV1 | null
+  usedPrivate: boolean
+  rejections?: LoggedNoahParseRejection[]
+} {
   if (!shouldEnrichFromPrivateBlob(himsaAudg, action)) {
     if (himsaAudg != null) {
       return { audg: { ...himsaAudg, projectionSource: 'himsa' }, usedPrivate: false }
     }
     return { audg: null, usedPrivate: false }
   }
-  const parsed = decodePrivateBlobFromAction(action)
-  if (parsed == null) {
+  const decoded = readPrivateBlob(action)
+  const rejected = decoded.rejections.length > 0 ? { rejections: decoded.rejections } : {}
+  if (decoded.document == null) {
     if (himsaAudg != null) {
-      return { audg: { ...himsaAudg, projectionSource: 'himsa' }, usedPrivate: false }
+      return { audg: { ...himsaAudg, projectionSource: 'himsa' }, usedPrivate: false, ...rejected }
     }
-    return { audg: null, usedPrivate: false }
+    return { audg: null, usedPrivate: false, ...rejected }
   }
-  const privateAudg = projectAudgFromPrivateData(parsed)
-  return pickBetterAudg(himsaAudg, privateAudg)
+  const parsed = decoded.document
+  const privateAudg = projectAudgFromPrivateData(parsed, onUnrecognized)
+  const picked = pickBetterAudg(himsaAudg, privateAudg)
+  if (himsaAudg == null || picked.audg == null) return picked
+  return {
+    audg: overlayHimsaNonThresholdStatuses(picked.audg, himsaAudg),
+    usedPrivate: picked.usedPrivate,
+  }
+}
+
+function readPrivateBlob(action: unknown): {
+  document: Record<string, unknown> | null
+  rejections: LoggedNoahParseRejection[]
+} {
+  if (!isRecord(action)) return { document: null, rejections: [] }
+  const detailData = isRecord(action.detail_data) ? action.detail_data : null
+  const privateBlob =
+    typeof detailData?.privateBlob === 'string'
+      ? detailData.privateBlob
+      : typeof action.privateBlob === 'string'
+        ? action.privateBlob
+        : ''
+  if (privateBlob.length === 0) return { document: null, rejections: [] }
+  return decodePrivateBlobString(privateBlob)
+}
+
+function asMeasureEarSide(side: string | undefined): EarSideKey | null {
+  if (side === 'left' || side === 'right') return side
+  return null
 }
 
 export function deriveMeasureEarSideFromAudg(audg: AudgDataV1): EarSideKey {
-  const acEar = audg.ears.find((e) => e.stimulusOutput === 'AC' && e.earSide !== 'unknown')
-  if (acEar != null) return acEar.earSide
-  const known = audg.ears.find((e) => e.earSide !== 'unknown')
-  if (known != null) return known.earSide
-  const speechEar = [...(audg.speechDiscrimination ?? []), ...(audg.speechReception ?? [])].find(
-    (s) => s.earSide !== 'unknown',
+  const acEar = audg.ears.find(
+    (e) => e.stimulusOutput === 'AC' && asMeasureEarSide(e.earSide) != null,
   )
-  return speechEar?.earSide ?? 'unknown'
+  const fromAc = asMeasureEarSide(acEar?.earSide)
+  if (fromAc != null) return fromAc
+  const known = audg.ears.find((e) => asMeasureEarSide(e.earSide) != null)
+  const fromKnown = asMeasureEarSide(known?.earSide)
+  if (fromKnown != null) return fromKnown
+  const speechEar = [...(audg.speechDiscrimination ?? []), ...(audg.speechReception ?? [])].find(
+    (s) => asMeasureEarSide(s.earSide) != null,
+  )
+  return asMeasureEarSide(speechEar?.earSide) ?? 'unknown'
 }

@@ -5,6 +5,8 @@ import { parseWithSchema } from './parseResponse.js'
 export type AssistantGrantApi = {
   get(): Promise<AssistantGrantResponse>
   disconnect(): Promise<void>
+  /** Session only. Settings cannot turn write on. */
+  downgradeToRead(): Promise<void>
 }
 
 export function createAssistantGrantApi(client: ApiRequester): AssistantGrantApi {
@@ -15,6 +17,12 @@ export function createAssistantGrantApi(client: ApiRequester): AssistantGrantApi
     },
     async disconnect() {
       await client.request('POST', '/api/me/assistant-grant/disconnect', { parseJson: false })
+    },
+    async downgradeToRead() {
+      await client.request('POST', '/api/me/assistant-grant/scope', {
+        body: { level: 'read' },
+        parseJson: false,
+      })
     },
   }
 }

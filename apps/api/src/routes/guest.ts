@@ -6,6 +6,7 @@ import { PROBLEM_TYPES, sendProblem } from '../middleware/problemJson'
 import { withMinDuration } from '../middleware/withMinDuration'
 import {
   createGuestClaimRateLimitByIp,
+  createGuestMarketingReadRateLimitByIp,
   createGuestVerifyRateLimitByIp,
 } from '../middleware/guestRateLimit'
 import { createGuestPrincipalMiddleware, requireGuestPrincipal } from '../middleware/guestPrincipal'
@@ -14,16 +15,20 @@ import { sessionCookieConfig } from '../app'
 import { recordGuestAuditEvent, WORKFLOW_AUDIT_RESOURCE_TYPES } from '../services/audit/guestAudit'
 import {
   buildPacketResponse,
+  ensureGuestItemResponse,
   loadGuestItemDetail,
   saveItemDraft,
-  submitItem,
+  submitGuestItem,
 } from '../services/guest/guestPacketService'
+import { consentQuestions } from '../services/consent/consentDocumentService'
 import {
-  clearGuestSession,
-  marketingGuestFromSession,
-  writeGuestSession,
-  writeMarketingGuestSession,
-} from '../services/guest/guestSession'
+  assertConsentSeen,
+  consentCopyForResponse,
+  parseConsentSeen,
+  presentConsent,
+} from '../services/consent/consentResponseService'
+import { ConsentRuleError } from '../services/consent/consentText'
+import { clearGuestSession, writeGuestSession } from '../services/guest/guestSession'
 import {
   findGrantByRawToken,
   tryIncrementGrantUse,
@@ -44,26 +49,10 @@ import {
 } from '../services/guest/guestVerificationService'
 import { isFeatureEnabledForOrg } from '../services/featureAccess/isFeatureEnabledForOrg'
 import { workflowEmailService } from '../services/email/WorkflowEmailService'
-import {
-  createMarketingHandoff,
-  MarketingHandoffError,
-  maskMarketingEmail,
-} from '../services/marketing/marketingHandoff'
-import {
-  loadMarketingGrantForSlug,
-  sendMarketingEmailOtp,
-  startMarketingEmailOtp,
-  verifyMarketingEmailOtp,
-} from '../services/marketing/marketingGuestOtp'
-import type { EncryptedFieldService } from '../services/crypto/EncryptedFieldService'
-import {
-  insertAppendOnlyAuditLogRow,
-  buildAuditLogRowFromHttpRequest,
-} from '../services/audit/AuditLogWriter'
 import { WorkflowAssignment } from '../entities/WorkflowAssignment'
 import { clientIpFromRequest } from '../util/request'
-import { marketingCsvDisposition } from '../http/contentDisposition'
 import { regenerateSession } from '../http/regenerateSession'
+import { createMarketingGuestHandlers } from './marketingGuestHandlers'
 
 function sendGuestLinkInvalid(res: Parameters<typeof sendProblem>[0]): void {
   sendProblem(
@@ -77,9 +66,13 @@ function sendGuestLinkInvalid(res: Parameters<typeof sendProblem>[0]): void {
 
 export function createGuestRouter(dataSource: DataSource): ReturnType<typeof Router> {
   const r = Router()
+  async function intakeConsentEnabled(orgId: number): Promise<boolean> {
+    return isFeatureEnabledForOrg(dataSource, orgId, 'intake.consent')
+  }
   const requireGuest = createGuestPrincipalMiddleware(dataSource)
   const guestClaimRateLimitByIp = createGuestClaimRateLimitByIp(dataSource)
   const guestVerifyRateLimitByIp = createGuestVerifyRateLimitByIp(dataSource)
+  const guestMarketingReadRateLimitByIp = createGuestMarketingReadRateLimitByIp(dataSource)
 
   // withMinDuration adds a minimum response floor (not constant-time): valid and
   // invalid claim paths both wait at least ~250ms before responding.
@@ -330,6 +323,35 @@ export function createGuestRouter(dataSource: DataSource): ReturnType<typeof Rou
       )
       return
     }
+    const consentItems = consentQuestions(detail.definition.schema)
+    let consent: Record<string, unknown> | undefined
+    if (consentItems.length > 0) {
+      const enabled = await intakeConsentEnabled(principal.ownerOrgId)
+      if (!enabled) {
+        sendProblem(res, 403, PROBLEM_TYPES.forbidden, 'Consent is not available')
+        return
+      }
+      const assignment = detail.item.workflowAssignment
+      // A completed packet stays readable. Opening it must not create a response or a served row.
+      const packetOpen = assignment != null && assignment.status !== 'completed'
+      const response = packetOpen
+        ? await ensureGuestItemResponse(dataSource, detail.item, assignment.isTest)
+        : detail.response
+      try {
+        consent = await presentConsent(dataSource, {
+          orgId: principal.ownerOrgId,
+          schema: detail.definition.schema,
+          response,
+          recordServed: packetOpen && response != null && response.status === 'in_progress',
+        })
+      } catch (error) {
+        if (error instanceof ConsentRuleError) {
+          sendProblem(res, error.status, PROBLEM_TYPES.conflict, error.message)
+          return
+        }
+        throw error
+      }
+    }
     await recordGuestAuditEvent(dataSource, req, {
       action: WORKFLOW_AUDIT_ACTIONS.ITEM_READ,
       actorGrantId: principal.grantId,
@@ -354,6 +376,7 @@ export function createGuestRouter(dataSource: DataSource): ReturnType<typeof Rou
       },
       answers: detail.response?.answers ?? {},
       responseStatus: detail.response?.status ?? 'in_progress',
+      consent,
       scores:
         detail.response?.status === 'submitted' && detail.response.scores != null
           ? detail.response.scores
@@ -403,12 +426,65 @@ export function createGuestRouter(dataSource: DataSource): ReturnType<typeof Rou
       sendProblem(res, 404, PROBLEM_TYPES.notFound, 'Not found')
       return
     }
-    const body = req.body as { answers?: unknown }
+    const body = (req.body ?? {}) as { answers?: unknown; consentSeen?: unknown }
     const answers =
       body.answers != null && typeof body.answers === 'object' && !Array.isArray(body.answers)
         ? (body.answers as Record<string, unknown>)
         : undefined
-    const result = await submitItem(dataSource, itemId, principal, answers)
+    const opened = await loadGuestItemDetail(dataSource, itemId, principal)
+    const hasConsent =
+      opened != null && !opened.gated && consentQuestions(opened.definition.schema).length > 0
+    let verified: Awaited<ReturnType<typeof assertConsentSeen>> = []
+    if (hasConsent && opened != null) {
+      const enabled = await intakeConsentEnabled(principal.ownerOrgId)
+      if (!enabled) {
+        sendProblem(res, 403, PROBLEM_TYPES.forbidden, 'Consent is not available')
+        return
+      }
+      const response = await ensureGuestItemResponse(
+        dataSource,
+        opened.item,
+        opened.item.workflowAssignment?.isTest ?? false,
+      )
+      try {
+        verified = await assertConsentSeen(dataSource, {
+          orgId: principal.ownerOrgId,
+          schema: opened.definition.schema,
+          responseId: response.id,
+          seen: parseConsentSeen(body.consentSeen),
+          requireServedRow: true,
+        })
+      } catch (error) {
+        if (error instanceof ConsentRuleError) {
+          sendProblem(res, 409, PROBLEM_TYPES.consentVersionChanged, error.message)
+          return
+        }
+        throw error
+      }
+    }
+    let result: Awaited<ReturnType<typeof submitGuestItem>>
+    try {
+      result = await submitGuestItem(
+        dataSource,
+        itemId,
+        principal,
+        answers,
+        hasConsent && opened != null
+          ? {
+              schema: opened.definition.schema,
+              verified,
+              ip: clientIpFromRequest(req),
+              userAgent: req.get('user-agent') ?? null,
+            }
+          : null,
+      )
+    } catch (error) {
+      if (error instanceof ConsentRuleError) {
+        sendProblem(res, 409, PROBLEM_TYPES.consentVersionChanged, error.message)
+        return
+      }
+      throw error
+    }
     if (!result.ok) {
       if (result.reason === 'verification_required') {
         sendProblem(res, 403, PROBLEM_TYPES.guestVerificationRequired, 'Verification required')
@@ -494,179 +570,67 @@ export function createGuestRouter(dataSource: DataSource): ReturnType<typeof Rou
       }
     }
 
+    let consentCopy: string | undefined
+    if (opened != null && !opened.gated && consentQuestions(opened.definition.schema).length > 0) {
+      if (principal.kiosk) {
+        const copy = await consentCopyForResponse(dataSource, result.response.id)
+        if (copy != null) {
+          consentCopy = copy.text
+          await recordGuestAuditEvent(dataSource, req, {
+            action: 'CONSENT_COPY_READ',
+            actorGrantId: principal.grantId,
+            ownerOrgId: principal.ownerOrgId,
+            resourceType: WORKFLOW_AUDIT_RESOURCE_TYPES.response,
+            resourceId: result.response.id,
+            details: { versionIds: copy.versionIds },
+          })
+        }
+      }
+    }
     res.status(200).json({
       submitted: true,
       packetComplete: complete,
       scores: result.scores ?? [],
+      consentCopy,
     })
   }) as RequestHandler)
 
-  const marketingHandoff = createMarketingHandoff(
-    dataSource,
-    null as unknown as EncryptedFieldService,
-  )
-
-  async function auditMarketingGuest(
-    req: Parameters<RequestHandler>[0],
-    ownerOrgId: number,
-    action: string,
-    resourceId: number,
-    details: Record<string, unknown>,
-  ): Promise<void> {
-    const row = buildAuditLogRowFromHttpRequest(req, {
-      action,
-      actorUserId: null,
-      actorOrgId: ownerOrgId,
-      actorGrantId: null,
-      resourceType: 'marketing_support_list_download',
-      resourceId,
-      details,
+  r.get('/items/:itemId/consent-copy', requireGuest, (async (req, res) => {
+    const principal = requireGuestPrincipal(req)
+    if (principal.kiosk) {
+      sendProblem(res, 403, PROBLEM_TYPES.forbidden, 'Consent copy is not available on a kiosk')
+      return
+    }
+    const itemId = parseInt(String(req.params.itemId), 10)
+    const detail = Number.isNaN(itemId)
+      ? null
+      : await loadGuestItemDetail(dataSource, itemId, principal)
+    if (detail == null || detail.response == null || detail.response.status !== 'submitted') {
+      sendProblem(res, 404, PROBLEM_TYPES.notFound, 'Not found')
+      return
+    }
+    const copy = await consentCopyForResponse(dataSource, detail.response.id)
+    if (copy == null) {
+      sendProblem(res, 404, PROBLEM_TYPES.notFound, 'No consent copy')
+      return
+    }
+    await recordGuestAuditEvent(dataSource, req, {
+      action: 'CONSENT_COPY_READ',
+      actorGrantId: principal.grantId,
+      ownerOrgId: principal.ownerOrgId,
+      resourceType: WORKFLOW_AUDIT_RESOURCE_TYPES.response,
+      resourceId: detail.response.id,
+      details: { versionIds: copy.versionIds },
     })
-    row.actorGrantId = null
-    row.effectiveOrgId = ownerOrgId
-    await insertAppendOnlyAuditLogRow(dataSource, row)
-  }
-
-  function requireMarketingSession(
-    req: Parameters<RequestHandler>[0],
-    res: Parameters<RequestHandler>[1],
-  ) {
-    const session = marketingGuestFromSession(req.session)
-    if (session == null) {
-      sendProblem(res, 401, PROBLEM_TYPES.authRequired, 'Guest session required')
-      return null
-    }
-    return session
-  }
-
-  r.post('/marketing/start', withMinDuration(), guestClaimRateLimitByIp, (async (req, res) => {
-    const body = req.body as { grantSlug?: unknown }
-    const grantSlug = typeof body.grantSlug === 'string' ? body.grantSlug.trim() : ''
-    if (grantSlug.length === 0) {
-      sendGuestLinkInvalid(res)
-      return
-    }
-    try {
-      const { grant, listName } = await loadMarketingGrantForSlug(dataSource, grantSlug)
-      await regenerateSession(req)
-      writeMarketingGuestSession(req.session, {
-        grantId: grant.id,
-        grantSlug: grant.slug,
-        ownerOrgId: grant.orgId,
-        verifiedAt: null,
-      })
-      await new Promise<void>((resolve, reject) => {
-        req.session.save((err) => (err != null ? reject(err) : resolve()))
-      })
-      res.status(200).json({ grantSlug: grant.slug, listName })
-    } catch (err) {
-      if (err instanceof MarketingHandoffError) {
-        sendGuestLinkInvalid(res)
-        return
-      }
-      throw err
-    }
+    res.type('text/plain').set('Content-Disposition', 'attachment').send(copy.text)
   }) as RequestHandler)
 
-  r.post('/marketing/verify/email/start', guestVerifyRateLimitByIp, (async (req, res) => {
-    const session = requireMarketingSession(req, res)
-    if (session == null) return
-    try {
-      const { grant, listName } = await loadMarketingGrantForSlug(dataSource, session.grantSlug)
-      if (grant.id !== session.grantId) {
-        sendProblem(res, 401, PROBLEM_TYPES.authRequired, 'Guest session required')
-        return
-      }
-      const { attemptId, code } = await startMarketingEmailOtp(dataSource, grant.id)
-      try {
-        await sendMarketingEmailOtp(grant.recipientEmail ?? '', code, listName)
-      } catch {
-        if (process.env.QUIVER_ENV === 'dev' || process.env.QUIVER_ENV === 'test') {
-          res.status(200).json({ attemptId, devCode: code })
-          return
-        }
-        sendProblem(res, 503, PROBLEM_TYPES.upstreamError, 'Unable to send verification email')
-        return
-      }
-      res.status(200).json({ attemptId })
-    } catch (err) {
-      if (err instanceof MarketingHandoffError) {
-        sendGuestLinkInvalid(res)
-        return
-      }
-      throw err
-    }
-  }) as RequestHandler)
-
-  r.post('/marketing/verify', guestVerifyRateLimitByIp, (async (req, res) => {
-    const session = requireMarketingSession(req, res)
-    if (session == null) return
-    const body = req.body as { attemptId?: unknown; code?: unknown }
-    const attemptId = typeof body.attemptId === 'string' ? body.attemptId : ''
-    const code = typeof body.code === 'string' ? body.code : ''
-    try {
-      const ok = await verifyMarketingEmailOtp(dataSource, session.grantId, attemptId, code)
-      if (!ok) {
-        sendGuestLinkInvalid(res)
-        return
-      }
-      writeMarketingGuestSession(req.session, {
-        grantId: session.grantId,
-        grantSlug: session.grantSlug,
-        ownerOrgId: session.ownerOrgId,
-        verifiedAt: new Date(),
-      })
-      await new Promise<void>((resolve, reject) => {
-        req.session.save((err) => (err != null ? reject(err) : resolve()))
-      })
-      const { grant } = await loadMarketingGrantForSlug(dataSource, session.grantSlug)
-      await auditMarketingGuest(req, grant.orgId, 'marketing_support_list.otp_verified', grant.id, {
-        grantSlug: grant.slug,
-        maskedEmail: grant.recipientEmail != null ? maskMarketingEmail(grant.recipientEmail) : null,
-      })
-      res.status(200).json({ verified: true })
-    } catch (err) {
-      if (err instanceof MarketingHandoffError) {
-        sendGuestLinkInvalid(res)
-        return
-      }
-      throw err
-    }
-  }) as RequestHandler)
-
-  r.get('/marketing/csv', (async (req, res) => {
-    const session = requireMarketingSession(req, res)
-    if (session == null) return
-    if (session.verifiedAt == null) {
-      sendProblem(res, 401, PROBLEM_TYPES.authRequired, 'Guest session required')
-      return
-    }
-    try {
-      const now = new Date()
-      const file = await marketingHandoff.downloadGrantCsv(session.grantId, now)
-      if (file.grantSlug !== session.grantSlug) {
-        sendProblem(res, 401, PROBLEM_TYPES.authRequired, 'Guest session required')
-        return
-      }
-      await auditMarketingGuest(req, file.orgId, 'marketing_support_list.download', file.grantId, {
-        grantSlug: file.grantSlug,
-        maskedEmail: file.maskedEmail,
-        rowCount: file.rowCount,
-      })
-      res.status(200)
-      res.setHeader('Content-Type', 'text/csv; charset=utf-8')
-      res.setHeader('Content-Disposition', marketingCsvDisposition(file.filename, now))
-      res.setHeader('Cache-Control', 'no-store')
-      res.setHeader('X-Content-Type-Options', 'nosniff')
-      res.send(file.csv)
-    } catch (err) {
-      if (err instanceof MarketingHandoffError) {
-        sendGuestLinkInvalid(res)
-        return
-      }
-      throw err
-    }
-  }) as RequestHandler)
+  const marketingGuest = createMarketingGuestHandlers(dataSource)
+  r.post('/marketing/start', withMinDuration(), guestClaimRateLimitByIp, marketingGuest.start)
+  r.post('/marketing/verify/email/start', guestVerifyRateLimitByIp, marketingGuest.startEmail)
+  r.post('/marketing/verify', guestVerifyRateLimitByIp, marketingGuest.verify)
+  r.get('/marketing/runs', guestMarketingReadRateLimitByIp, marketingGuest.readRuns)
+  r.get('/marketing/csv', guestMarketingReadRateLimitByIp, marketingGuest.downloadCsv)
 
   r.post('/logout', requireGuest, (async (req, res) => {
     const principal = requireGuestPrincipal(req)

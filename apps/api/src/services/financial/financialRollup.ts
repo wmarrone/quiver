@@ -2,7 +2,7 @@ import { In, IsNull, type DataSource } from 'typeorm'
 import type { FinancialMonthToDateTotals, FinancialRollupNode } from '@quiver/types'
 import { OperatingUnit } from '../../entities/OperatingUnit'
 import { Org } from '../../entities/Org'
-import { resolveOpsContainmentGraph } from '../operational/resolveOpsScope'
+import { VcpOrgRollupService } from '../vcp/vcpOrgRollupService'
 import { UNATTRIBUTED_LOCATION_ID } from '../vcp/vcpAttributedLocation'
 import type { FinancialCatalog, FinancialLocationMeta } from './financialCatalog'
 import { addFinancialTotals, emptyFinancialTotals } from './financialMoneyFold'
@@ -113,10 +113,7 @@ function foldNodeMoney(
   }
   let merged = emptyFinancialTotals()
   for (const childId of node.childIds) {
-    merged = addFinancialTotals(
-      merged,
-      foldNodeMoney(childId, nodes, moneyByLocationId, cache),
-    )
+    merged = addFinancialTotals(merged, foldNodeMoney(childId, nodes, moneyByLocationId, cache))
   }
   cache.set(nodeId, merged)
   return merged
@@ -133,6 +130,9 @@ export function buildFinancialRollupNodes(opts: {
   practiceOrgs: readonly FinancialRollupPracticeOrg[]
   leafUnits: readonly FinancialRollupUnit[]
   containment: FinancialRollupContainment
+  /** When set, practice placement comes from the financial tree, not containment. */
+  parentByPracticeId?: ReadonlyMap<number, number | null>
+  practiceGroups?: readonly { id: number; slug: string; name: string }[]
 }): FinancialRollupNode[] {
   const attributed = opts.catalog.locations.filter((l) => !l.unattributed)
   if (attributed.length === 0 && !opts.catalog.locations.some((l) => l.unattributed)) {
@@ -161,6 +161,24 @@ export function buildFinancialRollupNodes(opts: {
 
   const containmentPracticeById = new Map(opts.containment.practices.map((p) => [p.id, p]))
   const containmentNetworkById = new Map(opts.containment.networks.map((n) => [n.id, n]))
+  const practiceGroupById = new Map((opts.practiceGroups ?? []).map((group) => [group.id, group]))
+
+  if (opts.parentByPracticeId != null) {
+    for (const group of practiceGroupById.values()) {
+      const id = networkNodeId(group.slug)
+      ensureNode({
+        id,
+        kind: 'network',
+        name: group.name,
+        parentId: FINANCIAL_ROLLUP_ROOT_ID,
+        slug: group.slug,
+        locationId: null,
+        timeZone: null,
+        childIds: [],
+      })
+      if (!root.childIds.includes(id)) root.childIds.push(id)
+    }
+  }
 
   for (const network of opts.containment.networks) {
     const id = networkNodeId(network.slug)
@@ -185,6 +203,14 @@ export function buildFinancialRollupNodes(opts: {
   }
 
   const practiceParentId = (practiceOrgId: number): string => {
+    if (opts.parentByPracticeId != null) {
+      const parentOrgId = opts.parentByPracticeId.get(practiceOrgId) ?? null
+      if (parentOrgId != null) {
+        const group = practiceGroupById.get(parentOrgId)
+        if (group != null) return networkNodeId(group.slug)
+      }
+      return FINANCIAL_ROLLUP_ROOT_ID
+    }
     const contained = containmentPracticeById.get(practiceOrgId)
     if (contained?.parentOrgId != null) {
       const parentNetwork = containmentNetworkById.get(contained.parentOrgId)
@@ -376,9 +402,7 @@ export async function loadFinancialRollupTree(
           select: ['id', 'slug', 'name', 'isPracticeGroup'],
         })
 
-  const practiceOrgIds = practiceOrgs
-    .filter((o) => o.isPracticeGroup !== true)
-    .map((o) => o.id)
+  const practiceOrgIds = practiceOrgs.filter((o) => o.isPracticeGroup !== true).map((o) => o.id)
 
   const operatingUnits =
     practiceOrgIds.length === 0
@@ -395,14 +419,26 @@ export async function loadFinancialRollupTree(
           where: { id: In(unitOrgIds), deactivatedAt: IsNull() },
           select: ['id', 'isPracticeGroup'],
         })
-  const groupOrgIds = new Set(
-    unitOrgs.filter((o) => o.isPracticeGroup === true).map((o) => o.id),
-  )
+  const groupOrgIds = new Set(unitOrgs.filter((o) => o.isPracticeGroup === true).map((o) => o.id))
   const leafUnits: FinancialRollupUnit[] = operatingUnits
     .filter((u) => !groupOrgIds.has(u.orgId))
     .map((u) => ({ id: u.id, slug: u.slug, name: u.name, orgId: u.orgId }))
 
-  const containmentGraph = await resolveOpsContainmentGraph(dataSource, focusOrgId)
+  const tree = await new VcpOrgRollupService(dataSource).authorizedFinancialTree(focusOrgId)
+  const parentIds = [
+    ...new Set(
+      practiceOrgs
+        .map((org) => tree.parentByPracticeId.get(org.id))
+        .filter((id): id is number => id != null),
+    ),
+  ]
+  const practiceGroups =
+    parentIds.length === 0
+      ? []
+      : await dataSource.getRepository(Org).find({
+          where: { id: In(parentIds), deactivatedAt: IsNull() },
+          select: ['id', 'slug', 'name'],
+        })
 
   return buildFinancialRollupNodes({
     catalog,
@@ -414,19 +450,12 @@ export async function loadFinancialRollupTree(
       isPracticeGroup: o.isPracticeGroup === true,
     })),
     leafUnits,
-    containment: {
-      networks: containmentGraph.networks.map((n) => ({
-        id: n.id,
-        slug: n.slug,
-        name: n.name,
-        parentOrgId: n.parentOrgId,
-      })),
-      practices: containmentGraph.practices.map((p) => ({
-        id: p.id,
-        slug: p.slug,
-        name: p.name,
-        parentOrgId: p.parentOrgId,
-      })),
-    },
+    containment: { networks: [], practices: [] },
+    parentByPracticeId: tree.parentByPracticeId,
+    practiceGroups: practiceGroups.map((group) => ({
+      id: group.id,
+      slug: group.slug,
+      name: group.name,
+    })),
   })
 }

@@ -1,12 +1,48 @@
 import { Router } from 'express'
 import type { Request, Response } from 'express'
 import type { IncomingMessage, ServerResponse } from 'node:http'
+import { IsNull, type DataSource } from 'typeorm'
 import { z } from 'zod'
+import { Org } from '../entities/Org'
+import { User } from '../entities/User'
 import { getApiPublicBaseUrl, getAssistantOauthRedirectAllowlist } from '../config/env'
 import type { AssistantBearerAuthenticator } from '../middleware/assistantBearer'
 import { PROBLEM_TYPES, sendProblem } from '../middleware/problemJson'
-import { chargeMcpPost } from '../mcp/mcpRateCharge'
 import {
+  chargeMcpPost,
+  chargeMcpWrite,
+  resolvedCallMax,
+  resolvedDeactivateHourMax,
+  resolvedWriteMaxes,
+} from '../mcp/mcpRateCharge'
+import {
+  assistantAuthorizationServerMetadata,
+  assistantProtectedResourceMetadata,
+} from '../mcp/assistantMcpMetadata'
+import { mcpToolListEntry } from '../mcp/mcpToolList'
+import { argumentRejectionDetail } from '../mcp/iwmsWriteCatalog'
+import {
+  isRecord,
+  mcpAuditDetailFields,
+  ORG_NOT_MEMBER_READ_ONLY_DETAIL,
+  orgNotMemberReadOnlyToolBody,
+  type ActingOrgSource,
+  type McpAuditDetails,
+  type McpToolContext,
+} from '../mcp/mcpToolContract'
+import { buildPrincipalForUser } from '../services/auth/buildPrincipalForUser'
+import { readableOpsScope } from '../services/operational/readableOpsScope'
+import { toolResult } from '../mcp/mcpToolResult'
+import {
+  EXTRA_DEACTIVATE_BODY,
+  assistantGrantId,
+  deactivatePostDecision,
+  toolAuditLog,
+  writeAllowed,
+  type DeactivatePostState,
+} from '../mcp/mcpDeactivatePost'
+import {
+  ACTIVE_ORG_UNAVAILABLE_TOOL_BODY,
   CROSS_ORG_DENIED_TOOL_BODY,
   findMcpTool,
   INTERNAL_TOOL_BODY,
@@ -14,15 +50,17 @@ import {
   type McpTool,
   type McpToolOutcome,
 } from '../mcp/tools'
-import type { AssistantLimiter } from '../services/assistant/assistantLimiter'
+import { type AssistantLimiter } from '../services/assistant/assistantLimiter'
+import type { AssistantDeactivateTokenStore } from '../services/assistant/assistantDeactivateToken'
+import type { AssistantWriteIdempotencyStore } from '../services/assistant/assistantWriteIdempotency'
 import type { Principal } from '../types/principal'
 import { clientIpFromRequest } from '../util/request'
 
-export const MCP_PROTOCOL_VERSIONS = ['2025-03-26', '2025-06-18'] as const
+export const MCP_PROTOCOL_VERSIONS = ['2025-06-18'] as const
 export const MCP_LATEST_PROTOCOL = '2025-06-18'
 export const MCP_MAX_BATCH = 10
 
-const ORG_HEADER_MESSAGE = 'X-Org-Context not supported on /mcp; use practiceSlug'
+const ORG_HEADER_MESSAGE = 'X-Org-Context not supported on /mcp; use orgSlug or practiceSlug'
 const RATE_LIMIT_MESSAGE = 'Rate limit exceeded'
 
 const rpcId = z.union([z.string(), z.number(), z.null()])
@@ -43,34 +81,16 @@ export type AssistantMcpDeps = {
   bearer: AssistantBearerAuthenticator
   flagOn: () => Promise<boolean>
   limiter: AssistantLimiter
-}
-
-function metadata(req: Request) {
-  const origin = getApiPublicBaseUrl()
-  const resource = `${origin}/mcp`
-  return {
-    resource,
-    authorization_servers: [origin],
-    scopes_supported: ['quiver/api.read', 'openid'],
-    bearer_methods_supported: ['header'],
-    resource_documentation: resource,
-    authorization_endpoint: `${origin}/auth/assistant/authorize`,
-    request_host: req.header('host') ?? '',
-  }
-}
-
-function authorizationServer() {
-  const origin = getApiPublicBaseUrl()
-  return {
-    issuer: origin,
-    authorization_endpoint: `${origin}/auth/assistant/authorize`,
-    token_endpoint: `${origin}/assistant/oauth/token`,
-    revocation_endpoint: `${origin}/assistant/oauth/revoke`,
-    response_types_supported: ['code'],
-    grant_types_supported: ['authorization_code', 'refresh_token'],
-    code_challenge_methods_supported: ['S256'],
-    scopes_supported: ['openid', 'quiver/api.read'],
-  }
+  /** Absent means writes stay off in metadata. */
+  writeOn?: () => Promise<boolean>
+  /** Absent uses the production call default of 300, then the integration raise. */
+  callUserPerMinute?: () => Promise<number | 'invalid'>
+  writePerMinute?: () => Promise<number | 'invalid'>
+  writePerDay?: () => Promise<number | 'invalid'>
+  writeIdempotency?: AssistantWriteIdempotencyStore
+  deactivateTokens?: AssistantDeactivateTokenStore
+  deactivatePerHour?: () => Promise<number | 'invalid'>
+  dataSource?: DataSource
 }
 
 function originAllowed(req: Request): boolean {
@@ -106,18 +126,6 @@ function rpcError(id: string | number | null, code: number, message: string) {
   return { jsonrpc: '2.0' as const, id, error: { code, message } }
 }
 
-function toolResult(id: string | number | null, body: unknown, isError: boolean) {
-  return {
-    jsonrpc: '2.0' as const,
-    id,
-    result: {
-      content: [{ type: 'text', text: JSON.stringify(body) }],
-      structuredContent: body,
-      isError,
-    },
-  }
-}
-
 function requestId(message: { id?: string | number | null }): string | number | null {
   return message.id === undefined ? null : message.id
 }
@@ -133,7 +141,9 @@ type Prepared =
   | { kind: 'notification' }
   | { kind: 'message'; message: RpcRequest; tool: McpTool | null }
 
-export function createAssistantDiscoveryRouter(deps: Pick<AssistantMcpDeps, 'flagOn'>): Router {
+export function createAssistantDiscoveryRouter(
+  deps: Pick<AssistantMcpDeps, 'flagOn' | 'writeOn'>,
+): Router {
   const r = Router()
   const send = async (res: Response, body: unknown, enabled: () => Promise<boolean>) => {
     if (!(await enabled())) {
@@ -143,13 +153,19 @@ export function createAssistantDiscoveryRouter(deps: Pick<AssistantMcpDeps, 'fla
     res.json(body)
   }
   r.get('/oauth-protected-resource', (req, res) => {
-    void send(res, metadata(req), deps.flagOn)
+    void assistantProtectedResourceMetadata(req, deps.writeOn).then((body) =>
+      send(res, body, deps.flagOn),
+    )
   })
   r.get('/oauth-protected-resource/mcp', (req, res) => {
-    void send(res, metadata(req), deps.flagOn)
+    void assistantProtectedResourceMetadata(req, deps.writeOn).then((body) =>
+      send(res, body, deps.flagOn),
+    )
   })
   r.get('/oauth-authorization-server', (_req, res) => {
-    void send(res, authorizationServer(), deps.flagOn)
+    void assistantAuthorizationServerMetadata(deps.writeOn).then((body) =>
+      send(res, body, deps.flagOn),
+    )
   })
   return r
 }
@@ -215,11 +231,33 @@ function auditablePrincipal(principal: Principal | null): principal is Principal
   return principal != null && principal.effectiveOrgSlug.length > 0
 }
 
+async function recordToolAuditSafely(
+  req: Request,
+  toolName: string,
+  principal: Principal,
+  result?: 'error' | 'denied',
+  audit?: McpAuditDetails,
+): Promise<void> {
+  try {
+    await recordToolAudit(req, toolName, principal, result, audit)
+  } catch (err) {
+    console.error(
+      JSON.stringify({
+        event: 'assistant_mcp_audit_failed',
+        tool: toolName,
+        ...(result != null ? { result } : {}),
+        error: err instanceof Error ? err.message : String(err),
+      }),
+    )
+  }
+}
+
 async function recordToolAudit(
   req: Request,
   toolName: string,
   principal: Principal,
   result?: 'error' | 'denied',
+  audit?: McpAuditDetails,
 ): Promise<void> {
   const authn = req.principal?.authn?.method === 'assistant_bearer' ? req.principal.authn : null
   await req.audit!.log(
@@ -233,6 +271,7 @@ async function recordToolAudit(
         grantSlug: authn?.grantSlug ?? '',
         mcpTool: toolName,
         effectiveOrgSlug: principal.effectiveOrgSlug,
+        ...mcpAuditDetailFields(audit),
         ...(result != null ? { result } : {}),
       },
     },
@@ -240,33 +279,160 @@ async function recordToolAudit(
   )
 }
 
+type ActingCall = {
+  principal: Principal | null
+  source: ActingOrgSource
+  actingOrgId: number | null
+}
+
 async function finishTool(
   req: Request,
   id: string | number | null,
-  toolName: string,
+  tool: McpTool,
   outcome: McpToolOutcome,
+  acting: ActingCall,
 ): Promise<RpcOutcome> {
+  const toolName = tool.name
   if (outcome.kind === 'unauthorized') return { kind: 'unauthorized' }
+  if (outcome.kind === 'rate_limited') {
+    return { kind: 'reply', body: rpcError(id, -32000, RATE_LIMIT_MESSAGE) }
+  }
+  if (outcome.kind === 'result') {
+    return { kind: 'reply', body: toolResult(id, outcome.body, outcome.isError) }
+  }
   if (outcome.kind === 'invalid') {
     return { kind: 'reply', body: toolResult(id, { error: outcome.detail }, true) }
   }
-  if (outcome.kind === 'internal') {
-    return { kind: 'reply', body: toolResult(id, INTERNAL_TOOL_BODY, true) }
-  }
+  const stamped = (audit?: McpAuditDetails): McpAuditDetails => ({
+    ...audit,
+    actingOrgSource: acting.source,
+  })
   if (outcome.kind === 'denied') {
-    if (auditablePrincipal(outcome.principal)) {
-      await recordToolAudit(req, toolName, outcome.principal, 'denied')
+    const principal = auditablePrincipal(outcome.principal) ? outcome.principal : acting.principal
+    if (auditablePrincipal(principal)) {
+      await recordToolAuditSafely(req, toolName, principal, 'denied', stamped(outcome.audit))
     }
-    return { kind: 'reply', body: toolResult(id, CROSS_ORG_DENIED_TOOL_BODY, true) }
+    const body =
+      outcome.body ??
+      (outcome.unavailable ? ACTIVE_ORG_UNAVAILABLE_TOOL_BODY : CROSS_ORG_DENIED_TOOL_BODY)
+    return { kind: 'reply', body: toolResult(id, body, true) }
+  }
+  if (outcome.kind === 'internal' || tool.audit === 'self') {
+    return { kind: 'reply', body: toolResult(id, INTERNAL_TOOL_BODY, true) }
   }
   if (outcome.kind === 'failed') {
     if (auditablePrincipal(outcome.principal)) {
-      await recordToolAudit(req, toolName, outcome.principal, 'error')
+      await recordToolAuditSafely(req, toolName, outcome.principal, 'error', stamped(outcome.audit))
     }
     return { kind: 'reply', body: toolResult(id, outcome.body, true) }
   }
-  await recordToolAudit(req, toolName, outcome.principal)
+  await recordToolAuditSafely(req, toolName, outcome.principal, undefined, stamped(outcome.audit))
   return { kind: 'reply', body: toolResult(id, outcome.body, false) }
+}
+
+function orgSlugFromParsed(data: unknown): string | undefined {
+  if (!isRecord(data)) return undefined
+  return typeof data.orgSlug === 'string' ? data.orgSlug : undefined
+}
+
+function rejectedArguments(tool: McpTool, error: z.ZodError, input: unknown): string {
+  if (tool.invalidArguments != null) return tool.invalidArguments(error, input)
+  return argumentRejectionDetail(error, 'The arguments were rejected.')
+}
+
+/** Org id for hashes and tokens. Missing means the call cannot run. */
+function hashOrgId(actingOrgId: number | null, principal: Principal | null): number | null {
+  const id = actingOrgId ?? principal?.homeOrgId
+  return typeof id === 'number' && Number.isInteger(id) && id > 0 ? id : null
+}
+
+function toolExecuteContext(
+  deps: AssistantMcpDeps,
+  req: Request,
+  tool: McpTool,
+  args: unknown,
+  authorization: string,
+  caps: { hour: number; perMinute: number; perDay: number },
+  acting: ActingCall,
+  effectiveActingOrgId: number,
+): McpToolContext {
+  return {
+    handle: (innerReq, innerRes, next) => {
+      deps.handle(innerReq, innerRes, next ?? (() => undefined))
+    },
+    authorization,
+    remoteAddress: clientIpFromRequest(req),
+    input: args,
+    writeAllowed: writeAllowed(req),
+    homeUserId: req.principal?.homeUserId,
+    grantId: assistantGrantId(req),
+    limiter: deps.limiter,
+    deactivateHourMax: caps.hour,
+    writePerMinute: caps.perMinute,
+    writePerDay: caps.perDay,
+    actingOrgId: acting.actingOrgId,
+    effectiveActingOrgId,
+    ...(req.principal?.homeOrgId != null ? { defaultOrgId: req.principal.homeOrgId } : {}),
+    ...(deps.writeIdempotency != null ? { writeIdempotency: deps.writeIdempotency } : {}),
+    ...(deps.deactivateTokens != null ? { deactivateTokens: deps.deactivateTokens } : {}),
+    ...(deps.dataSource != null ? { dataSource: deps.dataSource } : {}),
+    ...(tool.audit === 'self'
+      ? { audit: toolAuditLog(req, acting.principal ?? undefined, acting.source) }
+      : {}),
+  }
+}
+
+type ActingResolution = ActingCall | { denied: true; readableSlug?: string }
+
+/**
+ * An active org the caller can read and cannot act as.
+ * A missing or unreadable org returns null so the denial stays generic.
+ */
+async function readableNonMemberSlug(
+  deps: AssistantMcpDeps,
+  principal: Principal | null,
+  orgSlug: string,
+): Promise<string | null> {
+  const db = deps.dataSource
+  if (db == null || principal == null || !Number.isInteger(principal.effectiveOrgId)) return null
+  const org = await db.getRepository(Org).findOne({
+    where: { slug: orgSlug, deactivatedAt: IsNull() },
+  })
+  if (org == null || org.slug !== orgSlug) return null
+  const scope = await readableOpsScope(db, principal)
+  if (scope == null || !scope.scopeOrgIds.includes(org.id)) return null
+  return org.slug
+}
+
+async function resolveActingCall(
+  deps: AssistantMcpDeps,
+  req: Request,
+  orgSlug: string | undefined,
+): Promise<ActingResolution> {
+  const outer = req.principal ?? null
+  if (orgSlug == null) {
+    return { principal: outer, source: 'default', actingOrgId: null }
+  }
+  const userId = outer?.homeUserId
+  if (deps.dataSource == null || userId == null) return { denied: true }
+  const user = await deps.dataSource.getRepository(User).findOne({
+    where: { id: userId },
+    relations: ['org'],
+  })
+  if (user == null) return { denied: true }
+  const built = await buildPrincipalForUser(deps.dataSource, user, {
+    strict: true,
+    orgSlug,
+  })
+  if (built.kind !== 'ok') {
+    const readableSlug = await readableNonMemberSlug(deps, outer, orgSlug)
+    return readableSlug == null ? { denied: true } : { denied: true, readableSlug }
+  }
+  return {
+    principal: built.principal,
+    source: 'chosen',
+    actingOrgId: built.principal.orgId,
+  }
 }
 
 async function handleMessage(
@@ -274,6 +440,7 @@ async function handleMessage(
   req: Request,
   message: RpcRequest,
   tool: McpTool | null,
+  caps: { hour: number; perMinute: number; perDay: number },
 ): Promise<RpcOutcome> {
   const id = requestId(message)
   if (message.method === 'initialize') {
@@ -296,18 +463,16 @@ async function handleMessage(
     }
   }
   if (message.method === 'tools/list') {
+    const allowed = writeAllowed(req)
+    const tools = MCP_TOOLS.filter((tool) => tool.writes !== true || allowed)
+      .map((tool) => mcpToolListEntry(tool))
+      .filter((tool) => tool != null)
     return {
       kind: 'reply',
       body: {
         jsonrpc: '2.0',
         id,
-        result: {
-          tools: MCP_TOOLS.map((tool) => ({
-            name: tool.name,
-            description: tool.description,
-            inputSchema: z.toJSONSchema(tool.inputSchema),
-          })),
-        },
+        result: { tools },
       },
     }
   }
@@ -319,23 +484,72 @@ async function handleMessage(
   }
   const authorization =
     typeof req.headers.authorization === 'string' ? req.headers.authorization : ''
+  const args = toolArguments(message)
+  const parsed = tool.inputSchema.safeParse(args ?? {})
+  const outer = req.principal ?? null
+  const outerActing: ActingCall = { principal: outer, source: 'default', actingOrgId: null }
+  if (!parsed.success) {
+    return finishTool(
+      req,
+      id,
+      tool,
+      { kind: 'invalid', detail: rejectedArguments(tool, parsed.error, args) },
+      outerActing,
+    )
+  }
+  const resolved = await resolveActingCall(deps, req, orgSlugFromParsed(parsed.data))
+  if ('denied' in resolved) {
+    return finishTool(
+      req,
+      id,
+      tool,
+      {
+        kind: 'denied',
+        principal: outer,
+        audit: { actingOrgSource: 'default' },
+        ...(resolved.readableSlug != null
+          ? {
+              body: orgNotMemberReadOnlyToolBody(
+                resolved.readableSlug,
+                ORG_NOT_MEMBER_READ_ONLY_DETAIL,
+              ),
+            }
+          : {}),
+      },
+      outerActing,
+    )
+  }
+  const effectiveActingOrgId = hashOrgId(resolved.actingOrgId, outer)
+  if (effectiveActingOrgId == null) {
+    return finishTool(
+      req,
+      id,
+      tool,
+      { kind: 'denied', principal: outer, audit: { actingOrgSource: resolved.source } },
+      resolved,
+    )
+  }
   let outcome: McpToolOutcome
   try {
-    outcome = await tool.execute({
-      handle: (innerReq, innerRes, next) => {
-        deps.handle(innerReq, innerRes, next ?? (() => undefined))
-      },
-      authorization,
-      remoteAddress: clientIpFromRequest(req),
-      input: toolArguments(message),
-    })
+    outcome = await tool.execute(
+      toolExecuteContext(
+        deps,
+        req,
+        tool,
+        parsed.data,
+        authorization,
+        caps,
+        resolved,
+        effectiveActingOrgId,
+      ),
+    )
   } catch {
     return {
       kind: 'reply',
       body: toolResult(id, { error: tool.failureMessage }, true),
     }
   }
-  return finishTool(req, id, tool.name, outcome)
+  return finishTool(req, id, tool, outcome, resolved)
 }
 
 function orgHeaderPresent(req: Request): boolean {
@@ -373,8 +587,9 @@ export function createAssistantMcpRouter(deps: AssistantMcpDeps): Router {
       return
     }
     const body: unknown = req.body
+    const max = await resolvedCallMax(deps.callUserPerMinute)
     if (Array.isArray(body) && (body.length === 0 || body.length > MCP_MAX_BATCH)) {
-      const granted = await chargeMcpPost(deps.limiter, userId, 0)
+      const granted = await chargeMcpPost(deps.limiter, userId, 0, max)
       if (granted === 0) {
         sendProblem(res, 429, PROBLEM_TYPES.rateLimited, 'Too many requests', 'Try again shortly.')
         return
@@ -387,12 +602,15 @@ export function createAssistantMcpRouter(deps: AssistantMcpDeps): Router {
     const knownIndexes = prepared.flatMap((entry, index) =>
       entry.kind === 'message' && entry.tool != null ? [index] : [],
     )
-    const granted = await chargeMcpPost(deps.limiter, userId, knownIndexes.length)
+    const granted = await chargeMcpPost(deps.limiter, userId, knownIndexes.length, max)
     if (knownIndexes.length === 0 && granted === 0) {
       sendProblem(res, 429, PROBLEM_TYPES.rateLimited, 'Too many requests', 'Try again shortly.')
       return
     }
     const grantedKnown = new Set(knownIndexes.slice(0, granted))
+    const writeMax = await resolvedWriteMaxes(deps.writePerMinute, deps.writePerDay)
+    const hourMax = await resolvedDeactivateHourMax(deps.deactivatePerHour)
+    const deactivateState: DeactivatePostState = { used: false }
     if (!Array.isArray(body) && prepared[0]?.kind === 'notification') {
       res.status(202).end()
       return
@@ -409,7 +627,28 @@ export function createAssistantMcpRouter(deps: AssistantMcpDeps): Router {
         responses.push(rpcError(requestId(entry.message), -32000, RATE_LIMIT_MESSAGE))
         continue
       }
-      const result = await handleMessage(deps, req, entry.message, entry.tool)
+      const decision = deactivatePostDecision(deactivateState, entry.tool)
+      if (decision === 'extra') {
+        responses.push(toolResult(requestId(entry.message), EXTRA_DEACTIVATE_BODY, true))
+        continue
+      }
+      if (decision === 'charge') {
+        const allowed = await chargeMcpWrite(
+          deps.limiter,
+          userId,
+          writeMax.perMinute,
+          writeMax.perDay,
+        )
+        if (!allowed) {
+          responses.push(rpcError(requestId(entry.message), -32000, RATE_LIMIT_MESSAGE))
+          continue
+        }
+      }
+      const result = await handleMessage(deps, req, entry.message, entry.tool, {
+        hour: hourMax,
+        perMinute: writeMax.perMinute,
+        perDay: writeMax.perDay,
+      })
       if (result.kind === 'unauthorized') {
         wwwAuthenticate(res)
         sendProblem(res, 401, PROBLEM_TYPES.authRequired, 'Authentication required')

@@ -1,4 +1,5 @@
 export type AssistantGrantStatus = 'active' | 'revoked'
+export type AssistantScopeLevel = 'read' | 'read_write'
 export type AssistantTxKind = 'settings' | 'connector'
 
 export type AssistantGrantRow = {
@@ -8,6 +9,7 @@ export type AssistantGrantRow = {
   oauthClientId: string
   cognitoUsername: string
   status: AssistantGrantStatus
+  scopeLevel: AssistantScopeLevel
   generation: number
   cognitoOriginJti: string | null
   cognitoRefreshCiphertext: string | null
@@ -39,6 +41,8 @@ export type AssistantTxRow = {
   expiresAt: Date
   codeExpiresAt: Date | null
   consumedAt: Date | null
+  connectorRequestedWrite: boolean
+  tokenHasWrite: boolean
 }
 
 export interface GrantStore {
@@ -84,6 +88,8 @@ export interface GrantStore {
     absoluteExpiresAt: Date
     idleExpiresAt: Date
   }): Promise<boolean>
+  /** Active row only, and only while `generation` is still the one the caller read. */
+  setScopeLevel(id: number, generation: number, scopeLevel: AssistantScopeLevel): Promise<boolean>
 }
 
 export type CodeConsumeResult = 'consumed' | 'missing' | 'replay' | 'expired'

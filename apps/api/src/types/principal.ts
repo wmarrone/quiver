@@ -1,5 +1,7 @@
 import type { RoleKey } from '@quiver/types'
+import type { MergedOrgAdmission } from '../services/authz/mergedOrgAdmission'
 import type { NonclinicalScope } from '../services/authz/resolveNonclinicalScope'
+import type { AuthorizedFinancialTree } from '../services/vcp/vcpOrgRollupService'
 
 /**
  * Request principal. Populated after session auth + impersonation layer.
@@ -29,6 +31,12 @@ export type Principal = {
    * PHI-bearing routes should return 403 (see `requirePhiAccess`).
    */
   canAccessPhi: boolean
+  /**
+   * True when this request switched into an org the financial tree reached
+   * only through a stakeholder edge. Writes in that org stay read-only.
+   * Absent on a home-org request and on a portfolio or holding switch.
+   */
+  stakeholderEntry?: boolean
 
   /** Signed-in Passport user (never swapped by impersonation). */
   homeUserId: number
@@ -51,6 +59,16 @@ export type Principal = {
    * Server-only: not copied into `GET /auth/session`.
    */
   authn?: PrincipalAuthn
+  /**
+   * Home financial tree for this request. Org context fills it on a switch.
+   * An owner-practice write fills it on a miss. Server-only.
+   */
+  homeFinancialTree?: AuthorizedFinancialTree
+  /**
+   * Merged admission of the switched effective org. Absent until that
+   * admission has been resolved. Server-only.
+   */
+  effectiveOrgAdmission?: { targetOrgId: number; admission: MergedOrgAdmission | null }
 }
 
 export type PrincipalAuthn =
@@ -61,4 +79,6 @@ export type PrincipalAuthn =
       grantSlug: string
       oauthClientId: string
       via: 'direct' | 'mcp'
+      /** Set on `POST /mcp` only. Anything but `true` means no writes. */
+      writeAllowed?: boolean
     }

@@ -41,6 +41,9 @@ export const CDR_AUDIT_ACTIONS = {
     start: 'cdr_ingestion_run.start',
     finish: 'cdr_ingestion_run.finish',
   },
+  clinicalMeasuresBackfill: {
+    started: 'cdr_clinical_measures_backfill.started',
+  },
   /** Unattended EventBridge tick — not an ingestion-run row (skips have none). */
   scheduledHarvest: {
     tickStart: 'cdr_scheduled_harvest.tick_start',
@@ -57,6 +60,12 @@ export const CDR_AUDIT_ACTIONS = {
   },
   feeMapping: {
     update: 'cdr_fee_mapping.update',
+  },
+  adjustmentTypeMapping: {
+    create: 'cdr_adjustment_type_mapping.create',
+    update: 'cdr_adjustment_type_mapping.update',
+    delete: 'cdr_adjustment_type_mapping.delete',
+    sampleRead: 'cdr_adjustment_type_mapping.sample_read',
   },
   /** Phase 2 CDR audit actions — see docs/clinical-data-repository-architecture.md */
   visit: {

@@ -77,18 +77,21 @@ afterEach(() => {
 afterAll(() => server.close())
 
 describe('OrgCreateWizard', () => {
-  it('shows sectioned scenarios and steers region/brand to operating units', async () => {
+  it('shows sectioned scenarios and lists operating units and location tags as options for region/brand', async () => {
     renderWithProviders(<OrgCreateWizard onSuccess={vi.fn()} />)
     expect(screen.getByText('Practices')).toBeInTheDocument()
     expect(screen.getByText('Ownership network')).toBeInTheDocument()
     expect(screen.getByText('Financial visibility only')).toBeInTheDocument()
     expect(screen.getByText('Support services')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: /ownership network \(parent\)/i })).toBeInTheDocument()
+    expect(
+      screen.getByRole('button', { name: /ownership network \(parent\)/i }),
+    ).toBeInTheDocument()
     expect(screen.queryByText(/regional tier, brand rollup/i)).not.toBeInTheDocument()
 
     await userEvent.click(screen.getByRole('button', { name: /ownership network \(parent\)/i }))
     expect(screen.getByText(/operating units/i)).toBeInTheDocument()
     expect(screen.getByText(/location tags/i)).toBeInTheDocument()
+    expect(screen.queryByText(/create operating units/i)).toBeNull()
   })
 
   it('shows practice-group HIPAA as read-only and keeps slug generated until asked', async () => {
@@ -98,10 +101,16 @@ describe('OrgCreateWizard', () => {
     expect(screen.getByRole('button', { name: 'Change scenario' })).toBeInTheDocument()
     expect(screen.getByText('Use when')).toBeInTheDocument()
     expect(screen.getByText(/don.t use when/i)).toBeInTheDocument()
-    expect(screen.queryByRole('checkbox', { name: /hipaa covered entity/i })).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole('checkbox', { name: /hipaa covered entity/i }),
+    ).not.toBeInTheDocument()
     expect(screen.getByText('HIPAA covered entity')).toBeInTheDocument()
     expect(screen.queryByText('Yes')).not.toBeInTheDocument()
-    expect(screen.getByText(/one legal practice, so it is a hipaa covered entity/i)).toBeInTheDocument()
+    expect(
+      screen.getByText(/one legal practice, so it is a hipaa covered entity/i),
+    ).toBeInTheDocument()
+    expect(screen.queryByText(/create operating units/i)).toBeNull()
+    expect(screen.getByText(/A unit cannot span two EHRs/)).toBeInTheDocument()
     expect(screen.queryByRole('textbox', { name: /^slug$/i })).not.toBeInTheDocument()
     expect(screen.getByText(/generated automatically/i)).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: 'Set slug' }))
@@ -311,9 +320,7 @@ describe('OrgCreateWizard', () => {
     await user.click(screen.getByRole('button', { name: 'Continue' }))
     expect(screen.getByRole('button', { name: 'Create organization' })).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: 'Create organization' }))
-    expect(
-      screen.getByText(/at least one client organization/i),
-    ).toBeInTheDocument()
+    expect(screen.getByText(/at least one client organization/i)).toBeInTheDocument()
     expect(posted).toBeNull()
   })
 

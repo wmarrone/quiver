@@ -5,6 +5,7 @@ export {
   AUDIOGRAM_DB_HL_DOMAIN,
   AUDIOGRAM_DB_HL_TICKS,
   AUDIOGRAM_EAR_COLORS,
+  AUDIOGRAM_REFERENCE_EAR_COLORS,
   AUDIOGRAM_FREQUENCY_DOMAIN,
   AUDIOGRAM_FREQUENCY_INTER_OCTAVE_TICKS_HZ,
   AUDIOGRAM_FREQUENCY_OCTAVE_TICKS_HZ,
@@ -16,9 +17,12 @@ export {
   formatFrequencyHz,
   frequencyTickValues,
   hasPlottableAudiogram,
+  isAidedHearingInstrumentCondition,
   isNoResponseStatus,
   parseAudgData,
   resolvePointSymbol,
+  withheldLevelNote,
+  withheldSplRows,
   STANDARD_AUDIO_FREQS_HZ,
   toChartSeries,
   type AudgDataV1,
@@ -28,8 +32,16 @@ export {
   type AudiogramSpeechDot,
   type AudiogramSpeechThresholdPoint,
   type AudiogramSymbolKind,
+  type ToChartSeriesOptions,
+  type WithheldSplRow,
 } from './audg-data.js'
 export { AudiogramChart, type AudiogramChartProps } from './audiogram-chart.js'
+export {
+  ALL_ON_AUDIOGRAM_DISPLAY_KEY,
+  AUDIOGRAM_DISPLAY_LEGEND_LABELS,
+  type AudiogramDisplayKey,
+  type AudiogramDisplayKeyId,
+} from './audiogram-display-key.js'
 export {
   AudiogramSpeechDotsLayer,
   type AudiogramSpeechDotsLayerProps,

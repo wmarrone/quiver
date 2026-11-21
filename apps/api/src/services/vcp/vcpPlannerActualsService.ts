@@ -1,5 +1,6 @@
 import { In, type DataSource } from 'typeorm'
 import {
+  emptyAdjustmentBuckets,
   emptyVcpPlannerFacts,
   type VcpActualsHorizon,
   type VcpPlannerActualsResponse,
@@ -19,7 +20,7 @@ import {
 } from './vcpPlannerUsedProviderHoursActuals'
 import { queryVcpPlannerRevenueActuals } from './vcpPlannerRevenueActuals'
 import { queryVcpPlannerUnitActuals } from './vcpPlannerUnitActuals'
-import { queryVcpPlannerCloseRateActuals } from './vcpPlannerCloseRateActuals'
+import { queryCloseReversalsByLocation } from '../metrics/closeReversal'
 import { queryVcpPlannerNewPatientChannelActuals } from './vcpPlannerNewPatientChannelActuals'
 import { queryVcpPlannerRepurchaseRateActuals } from './vcpPlannerRepurchaseRateActuals'
 import { queryVcpPlannerOpportunisticTestingActuals } from './vcpPlannerOpportunisticTestingActuals'
@@ -29,12 +30,17 @@ import { queryVcpPlannerTpaEconomicsActuals } from './vcpPlannerTpaEconomicsActu
 import { queryVcpPlannerPatientCohortFacts } from './vcpPlannerPatientCohortFacts'
 import { queryVcpPlannerPatientOpportunityActuals } from './vcpPlannerPatientOpportunityActuals'
 import { queryVcpPlannerVisitTimeActuals } from './vcpPlannerVisitTimeActuals'
-import {
-  getActualsFromSnapshot,
-  type SnapshotActualsResult,
-} from './vcpPlannerMetricSnapshot'
+import { getActualsFromSnapshot, type SnapshotActualsResult } from './vcpPlannerMetricSnapshot'
 import { trailingMonthWindow } from './vcpTrailingWindow'
+import { closeRateFromChannel, derivePlannerWindowRates } from './vcpPlannerDerivedRates'
 import { VcpOrgRollupService } from './vcpOrgRollupService'
+
+const emptyBreakdowns = {
+  atp: emptyAdjustmentBuckets(),
+  privateAtp: emptyAdjustmentBuckets(),
+  tpaFit: emptyAdjustmentBuckets(),
+  tpaAddl: emptyAdjustmentBuckets(),
+}
 
 function emptyActualsResponse(
   horizon: VcpActualsHorizon,
@@ -51,6 +57,7 @@ function emptyActualsResponse(
     revenueCents: 0,
     revenueActual: null,
     revenueMonthlySeries: null,
+    breakdowns: emptyBreakdowns,
     totalUnitCountActual: null,
     tpaUnitCountActual: null,
     tpaUnitPercentActual: null,
@@ -78,8 +85,11 @@ function emptyActualsResponse(
     testApptKeptCountActual: null,
     testApptNoShowCountActual: null,
     testApptCanceledCountActual: null,
+    testApptNoShowRateActual: null,
+    testApptCancelRateActual: null,
     opportunisticOppCountActual: null,
     opportunisticOppClosedCountActual: null,
+    opportunisticCloseRateActual: null,
     opportunisticOppSharePercentActual: null,
     closeRateActual: null,
     newPatientTpaCountActual: null,
@@ -89,6 +99,7 @@ function emptyActualsResponse(
     tpaCloseRateActual: null,
     newPatientChannelMonthlySeries: null,
     repurchaseRateActual: null,
+    repurchasedCountActual: null,
     patientTestedNotSoldCountActual: null,
     facts: emptyVcpPlannerFacts(),
     minutesSpentExistingActual: null,
@@ -110,6 +121,13 @@ export type GetActualsOptions = {
    */
   scopeKind?: VcpPlannerActualsScopeKind
   scopeSlug?: string
+  /** Caller's home org. Defaults to the focus, which is correct only at home. */
+  homeOrgId?: number
+  /**
+   * Non-impersonating platform operator already admitted to the focus org.
+   * Investor and customer sessions omit this.
+   */
+  operatorGrant?: boolean
 }
 
 function buildActualsScope(opts: {
@@ -195,7 +213,11 @@ export class VcpPlannerActualsService {
     const locationIds = opts.locationIds
 
     const window = trailingMonthWindow(horizon, asOf)
-    const rollup = await this.rollupService.resolvePracticeOrgs(focusOrgId)
+    const rollup = await this.rollupService.resolvePracticeOrgs(
+      focusOrgId,
+      opts.homeOrgId ?? focusOrgId,
+      { operatorGrant: opts.operatorGrant === true },
+    )
     const computedAt = asOf.toISOString()
 
     if (rollup.orgIds.length === 0) {
@@ -250,6 +272,7 @@ export class VcpPlannerActualsService {
     )
 
     const windowParams = { orgIds: rollup.orgIds, window, locationIds }
+    const closeReversals = queryCloseReversalsByLocation(this.dataSource, windowParams)
 
     const [
       revenueActuals,
@@ -263,7 +286,6 @@ export class VcpPlannerActualsService {
       cohortFacts,
       visitTimeActuals,
       opportunityActuals,
-      closeRateActuals,
       channelActuals,
       repurchaseRateActuals,
       tnsActuals,
@@ -281,15 +303,28 @@ export class VcpPlannerActualsService {
       queryVcpPlannerPatientCohortFacts(this.dataSource, windowParams),
       queryVcpPlannerVisitTimeActuals(this.dataSource, windowParams),
       queryVcpPlannerPatientOpportunityActuals(this.dataSource, windowParams),
-      queryVcpPlannerCloseRateActuals(this.dataSource, windowParams),
-      queryVcpPlannerNewPatientChannelActuals(this.dataSource, windowParams),
-      queryVcpPlannerRepurchaseRateActuals(this.dataSource, windowParams),
-      queryVcpPlannerTnsActuals(this.dataSource, windowParams),
+      closeReversals.then((rows) =>
+        queryVcpPlannerNewPatientChannelActuals(this.dataSource, windowParams, rows),
+      ),
+      closeReversals.then((rows) =>
+        queryVcpPlannerRepurchaseRateActuals(this.dataSource, windowParams, rows),
+      ),
+      closeReversals.then((rows) => queryVcpPlannerTnsActuals(this.dataSource, windowParams, rows)),
       queryVcpPlannerTestAppointmentOutcomeActuals(this.dataSource, windowParams),
-      queryVcpPlannerOpportunisticTestingActuals(this.dataSource, windowParams),
+      closeReversals.then((rows) =>
+        queryVcpPlannerOpportunisticTestingActuals(this.dataSource, windowParams, rows),
+      ),
     ])
 
     const { revenueCents, revenueActual } = revenueActuals
+    const derived = derivePlannerWindowRates({
+      opportunisticClosed: opportunisticActuals.opportunisticOppClosedCountActual,
+      opportunisticOpps: opportunisticActuals.opportunisticOppCountActual,
+      testNoShow: testApptActuals.testApptNoShowCountActual,
+      testCanceled: testApptActuals.testApptCanceledCountActual,
+      testScheduled: testApptActuals.testApptScheduledCountActual,
+      declineSeries: declineActuals.activeDatabaseDeclineMonthlySeries,
+    })
 
     return {
       horizon,
@@ -302,6 +337,12 @@ export class VcpPlannerActualsService {
       practiceOrgSlugs: rollup.orgSlugs,
       revenueCents,
       revenueActual,
+      breakdowns: {
+        atp: atpActuals.atpBuckets,
+        privateAtp: atpActuals.privateAtpBuckets,
+        tpaFit: tpaEconomicsActuals.fitBuckets,
+        tpaAddl: tpaEconomicsActuals.addlBuckets,
+      },
       revenueMonthlySeries: revenueActuals.revenueMonthlySeries,
       totalUnitCountActual: unitActuals.totalUnitCountActual,
       tpaUnitCountActual: unitActuals.tpaUnitCountActual,
@@ -312,7 +353,7 @@ export class VcpPlannerActualsService {
       tpaAddlRevenueActual: tpaEconomicsActuals.tpaAddlRevenueActual,
       activeDatabaseCountActual: activeDatabaseActuals.activeDatabaseCountActual,
       activeDatabaseMonthlySeries: activeDatabaseActuals.activeDatabaseMonthlySeries,
-      activeDatabaseDeclineRateActual: declineActuals.activeDatabaseDeclineRateActual,
+      activeDatabaseDeclineRateActual: derived.activeDatabaseDeclineRateActual,
       activeDatabaseDeclineMonthlySeries: declineActuals.activeDatabaseDeclineMonthlySeries,
       hoursAvailableActual: hoursActuals.hoursAvailableActual,
       hoursAvailableMonthlySeries: hoursActuals.hoursAvailableMonthlySeries,
@@ -337,8 +378,11 @@ export class VcpPlannerActualsService {
       testApptKeptCountActual: testApptActuals.testApptKeptCountActual,
       testApptNoShowCountActual: testApptActuals.testApptNoShowCountActual,
       testApptCanceledCountActual: testApptActuals.testApptCanceledCountActual,
+      testApptNoShowRateActual: derived.testApptNoShowRateActual,
+      testApptCancelRateActual: derived.testApptCancelRateActual,
       opportunisticOppCountActual: opportunisticActuals.opportunisticOppCountActual,
       opportunisticOppClosedCountActual: opportunisticActuals.opportunisticOppClosedCountActual,
+      opportunisticCloseRateActual: derived.opportunisticCloseRateActual,
       opportunisticOppSharePercentActual:
         opportunityActuals.patientOpportunityCountActual != null &&
         opportunityActuals.patientOpportunityCountActual > 0 &&
@@ -349,7 +393,7 @@ export class VcpPlannerActualsService {
                 10000,
             ) / 100
           : null,
-      closeRateActual: closeRateActuals.closeRateActual,
+      closeRateActual: closeRateFromChannel(channelActuals),
       newPatientTpaCountActual: channelActuals.newPatientTpaCountActual,
       newPatientPrivateCountActual: channelActuals.newPatientPrivateCountActual,
       bookedTpaSoldPrivateCountActual: channelActuals.bookedTpaSoldPrivateCountActual,
@@ -357,6 +401,7 @@ export class VcpPlannerActualsService {
       tpaCloseRateActual: channelActuals.tpaCloseRateActual,
       newPatientChannelMonthlySeries: channelActuals.newPatientChannelMonthlySeries,
       repurchaseRateActual: repurchaseRateActuals.repurchaseRateActual,
+      repurchasedCountActual: repurchaseRateActuals.repurchasedCount,
       patientTestedNotSoldCountActual: tnsActuals.patientTestedNotSoldCountActual,
       facts: cohortFacts,
       minutesSpentExistingActual: visitTimeActuals.minutesSpentExistingActual,

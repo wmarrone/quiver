@@ -171,22 +171,35 @@ export default function AdminQuestionnaireDetailRoute() {
             onChange={setAnswers}
             mode="test"
             submitting={submitTest.isPending}
+            consentPresentations={data.consent}
             onSubmit={async () =>
               new Promise((resolve, reject) => {
-                submitTest.mutate(answers, {
-                  onSuccess: (res) => {
-                    setLastScores(res.scores)
-                    if (res.scores.length > 0) {
-                      setResult({ scores: res.scores })
-                    }
-                    toast.success(`Test response saved (#${res.responseId})`)
-                    resolve({ scores: res.scores })
+                const consentSeen =
+                  data.consent == null
+                    ? undefined
+                    : Object.fromEntries(
+                        Object.entries(data.consent).map(([questionId, item]) => [
+                          questionId,
+                          { version: item.versionNumber, contentHash: item.contentHash },
+                        ]),
+                      )
+                submitTest.mutate(
+                  { answers, ...(consentSeen != null ? { consentSeen } : {}) },
+                  {
+                    onSuccess: (res) => {
+                      setLastScores(res.scores)
+                      if (res.scores.length > 0) {
+                        setResult({ scores: res.scores })
+                      }
+                      toast.success(`Test response saved (#${res.responseId})`)
+                      resolve({ scores: res.scores })
+                    },
+                    onError: () => {
+                      toast.error('Submit failed — check validation')
+                      reject(new Error('Submit failed'))
+                    },
                   },
-                  onError: () => {
-                    toast.error('Submit failed — check validation')
-                    reject(new Error('Submit failed'))
-                  },
-                })
+                )
               })
             }
           />

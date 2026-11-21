@@ -3,15 +3,33 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { DataSource } from 'typeorm'
 import { ORG_TYPE_BY_KEY } from '@quiver/types'
 import { createOperatorBackgroundWorkController } from '../../controllers/operatorBackgroundWorkController'
-import { enqueueScheduledWork } from '../../services/workQueue/scheduledWorkQueue'
+import {
+  consumeCohortReceipt,
+  insertCohortReceipt,
+} from '../../services/rpt/cohortRecomputeReceipt'
+import {
+  enqueueScheduledWork,
+  enqueueVcpPrecompute,
+} from '../../services/workQueue/scheduledWorkQueue'
 import { testPrincipal } from '../testPrincipal'
 
 vi.mock('../../services/workQueue/scheduledWorkQueue', () => ({
   enqueueScheduledWork: vi.fn(),
+  enqueueVcpPrecompute: vi.fn(),
   listOperatorBackgroundWork: vi.fn(),
 }))
 
+vi.mock('../../services/rpt/cohortRecomputeReceipt', () => ({
+  insertCohortReceipt: vi.fn(),
+  consumeCohortReceipt: vi.fn(),
+  OPERATOR_PRECOMPUTE_TRAILING_MONTHS: 13,
+  CohortReceiptRequiredError: class CohortReceiptRequiredError extends Error {},
+}))
+
 const enqueue = vi.mocked(enqueueScheduledWork)
+const enqueuePrecompute = vi.mocked(enqueueVcpPrecompute)
+const insertReceipt = vi.mocked(insertCohortReceipt)
+const consumeReceipt = vi.mocked(consumeCohortReceipt)
 const PRACTICE = ORG_TYPE_BY_KEY.get('aud_practice')!.code
 
 const queued = {
@@ -112,6 +130,12 @@ describe('operator background work controller', () => {
   beforeEach(() => {
     enqueue.mockReset()
     enqueue.mockResolvedValue(queued)
+    enqueuePrecompute.mockReset()
+    enqueuePrecompute.mockResolvedValue(queued)
+    insertReceipt.mockReset()
+    insertReceipt.mockResolvedValue({ slug: 'receiptslugreceiptslug', expiresAt: new Date() })
+    consumeReceipt.mockReset()
+    consumeReceipt.mockResolvedValue(undefined)
   })
 
   it('lists locations for the named practice and ignores X-Org-Context', async () => {
@@ -133,6 +157,39 @@ describe('operator background work controller', () => {
     })
   })
 
+  it('refuses a snapshot apply that has no dry-run receipt', async () => {
+    const res = response()
+    const controller = createOperatorBackgroundWorkController(dataSource(orgs, locations))
+    await controller.enqueueSnapshot(
+      {
+        principal: principal(),
+        body: { orgSlug: 'river' },
+        audit: { log: vi.fn() },
+      } as unknown as Request,
+      res,
+      vi.fn(),
+    )
+    expect(res.statusCode).toBe(409)
+    expect(enqueuePrecompute).not.toHaveBeenCalled()
+  })
+
+  it('records a dry run without queueing a snapshot', async () => {
+    const res = response()
+    const controller = createOperatorBackgroundWorkController(dataSource(orgs, locations))
+    await controller.enqueueSnapshot(
+      {
+        principal: principal(),
+        body: { orgSlug: 'river', dryRun: true },
+        audit: { log: vi.fn() },
+      } as unknown as Request,
+      res,
+      vi.fn(),
+    )
+    expect(res.statusCode).toBe(200)
+    expect(res.body).toEqual({ receiptSlug: 'receiptslugreceiptslug' })
+    expect(enqueuePrecompute).not.toHaveBeenCalled()
+  })
+
   it('queues a snapshot for the named practice and audits that org', async () => {
     const log = vi.fn().mockResolvedValue(undefined)
     const actor = principal()
@@ -140,19 +197,18 @@ describe('operator background work controller', () => {
     const controller = createOperatorBackgroundWorkController(dataSource(orgs, locations))
     const req = {
       principal: actor,
-      body: { orgSlug: 'river' },
+      body: { orgSlug: 'river', receiptSlug: 'receiptslugreceiptslug' },
       audit: { log },
     } as unknown as Request
 
     await controller.enqueueSnapshot(req, res, vi.fn())
 
     expect(res.statusCode).toBe(202)
-    expect(enqueue).toHaveBeenCalledWith(
+    expect(enqueuePrecompute).toHaveBeenCalledWith(
       expect.anything(),
       expect.objectContaining({
         orgId: 4,
-        kind: 'vcp.precompute',
-        payload: {},
+        origin: 'operator',
         recordJobAudit: false,
       }),
     )
@@ -184,6 +240,7 @@ describe('operator background work controller', () => {
       expect.objectContaining({
         orgId: 4,
         payload: { scope: 'locations', locationSlugs: ['north', 'south'] },
+        precomputeOrigin: 'operator-follow-on',
       }),
     )
     expect(log).toHaveBeenCalledWith(
@@ -211,7 +268,10 @@ describe('operator background work controller', () => {
 
     expect(enqueue).toHaveBeenCalledWith(
       expect.anything(),
-      expect.objectContaining({ payload: { scope: 'org' } }),
+      expect.objectContaining({
+        payload: { scope: 'org' },
+        precomputeOrigin: 'operator-follow-on',
+      }),
     )
   })
 

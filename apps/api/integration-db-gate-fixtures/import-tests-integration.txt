@@ -1,0 +1,2 @@
+import { ready } from '../../../../tests/integration/setup'
+void ready

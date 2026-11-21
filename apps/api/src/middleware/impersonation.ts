@@ -102,12 +102,13 @@ export function createImpersonationMiddleware(dataSource: DataSource): RequestHa
         clearActingAs(req, () => next())
         return
       }
-      const home = await resolveHomeOrgForUser(dataSource, target, sessionActiveOrgId(req))
-      if (home == null) {
+      const resolved = await resolveHomeOrgForUser(dataSource, target, sessionActiveOrgId(req))
+      if (resolved.kind !== 'ok') {
         await terminateImpersonation(dataSource, req, p, aid, 'target_org_deactivated')
         clearActingAs(req, () => next())
         return
       }
+      const home = resolved.home
       if (home.orgType === PLATFORM_ORG_TYPE_CODE && home.isAdmin) {
         await terminateImpersonation(dataSource, req, p, aid, 'target_is_operator')
         clearActingAs(req, () => next())

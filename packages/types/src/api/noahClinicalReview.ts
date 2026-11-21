@@ -1,4 +1,5 @@
 import type { CdrPatientListItem, CdrPatientListResponse } from './cdrPatients.js'
+import type { NoahParseRejection } from '../noahParseRejection.js'
 
 export type NoahClinicalReviewListItem = CdrPatientListItem
 
@@ -22,6 +23,7 @@ export type NoahClinicalReviewAction = {
   stubReason?: 'private' | 'unparsed'
   shortened?: boolean
   omittedField?: boolean
+  parseRejections?: NoahParseRejection[]
   publicDocument?: NoahEsPublicValue
 }
 

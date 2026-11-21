@@ -99,7 +99,7 @@ export function OperationalOperatingUnitsList({
         </p>
       ) : cards.length === 0 ? (
         <EmptyState
-          title="No operating units yet"
+          title="No operating units"
           description={
             OPERATING_UNIT_LIST_SUBTITLE[
               variant ?? (isPracticeGroup ? 'practiceGroup' : 'practice')

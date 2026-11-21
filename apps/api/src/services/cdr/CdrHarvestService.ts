@@ -1,7 +1,12 @@
 import type { DataSource, EntityTarget, ObjectLiteral } from 'typeorm'
 import { IsNull } from 'typeorm'
 import type { AppointmentWindowResult, HarvestState, IncrementalHarvestKind } from '@quiver/types'
-import { CDR_IMPORT_MECHANISM_BY_KEY, INCREMENTAL_HARVEST_KINDS } from '@quiver/types'
+import {
+  CDR_IMPORT_MECHANISM_BY_KEY,
+  INCREMENTAL_HARVEST_KINDS,
+  emptyParseRejectedCounts,
+  type NoahParseRejectionReason,
+} from '@quiver/types'
 import {
   SunoClient,
   hashSunoAppointmentTypeV1Payload,
@@ -122,6 +127,14 @@ import { importPendingFeedFiles } from './sunoFeed/importPendingFeedFiles'
 import { drainFeedImportCandidates, listFeedImportCandidates } from './sunoFeed/feedCandidates'
 import { feedImportBudgetMs, shouldSkipFeedDrainResidual } from './sunoFeed/feedImportConstants'
 import { orgHasBillingFacts, shouldSkipSaleItemHarvest } from './billingRemapGate'
+import { AUDG_COLLECTION_ONLY_CREATED_NOTE } from './audgBackfillAccounting'
+import {
+  assertClinicalMeasuresBackfillStart,
+  clinicalMeasuresAudgSummaryCounts,
+  resolveClinicalMeasuresBackfillOptions,
+  type ClinicalMeasuresBackfillOptions,
+  type ResolvedClinicalMeasuresBackfill,
+} from './clinicalMeasuresBackfillGate'
 
 const FEED_DRAIN_RESIDUAL_KINDS = new Set<string>([
   'patient',
@@ -204,6 +217,19 @@ function kindUpdatedSummary(counts: KindCounts): Record<string, number> {
 
 function kindUnchangedSummary(counts: KindCounts): Record<string, number> {
   return Object.fromEntries(ALL_KINDS_FOR_SUMMARY.map((k) => [k, counts[k].unchanged]))
+}
+
+function sumParseRejected(
+  stats: readonly { parseRejected?: Record<NoahParseRejectionReason, number> }[],
+): Record<NoahParseRejectionReason, number> {
+  const totals = emptyParseRejectedCounts()
+  for (const row of stats) {
+    if (row.parseRejected == null) continue
+    for (const reason of Object.keys(totals) as NoahParseRejectionReason[]) {
+      totals[reason] += row.parseRejected[reason] ?? 0
+    }
+  }
+  return totals
 }
 
 function kindSkippedSummary(counts: KindCounts): Record<string, number> {
@@ -319,6 +345,8 @@ function hashForKind(kind: HarvestKind, payload: unknown): HashResult {
       throw new Error('noah_clinical uses dedicated harvest path')
   }
 }
+
+export type { ClinicalMeasuresBackfillOptions, ResolvedClinicalMeasuresBackfill }
 
 export type CdrHarvestServiceDeps = {
   dataSource: DataSource
@@ -517,7 +545,10 @@ export class CdrHarvestService {
   async runClinicalMeasuresBackfill(
     orgId: number,
     actorUserId: number | null,
+    options?: ClinicalMeasuresBackfillOptions,
   ): Promise<{ runSlug: string }> {
+    const backfill = resolveClinicalMeasuresBackfillOptions(options)
+    assertClinicalMeasuresBackfillStart(backfill)
     assertAcceptingNewIngest()
     await assertOrgEligibleForCdrWrite(this.deps.dataSource, orgId)
     await assertNoRunningIngestForOrg(this.deps.dataSource, orgId)
@@ -551,18 +582,26 @@ export class CdrHarvestService {
         await runRepo.save(created)
         return created
       },
-      awaitCompletion: false,
+      awaitCompletion: options?.awaitCompletion === true,
       work: (held, lease) =>
         this.executeClinicalMeasuresBackfillBackground(
           org,
           connection,
           held as CdrIngestionRun,
           lease,
+          backfill,
         ),
       onUnhandledError: (err) => {
         console.error('CDR clinical measures backfill background failed', err)
       },
     })
+
+    if (options?.awaitCompletion === true) {
+      const settled = await runRepo.findOneBy({ id: (run as CdrIngestionRun).id })
+      if (settled?.status === 'failed') {
+        throw new Error(`clinical measures backfill run ${(run as CdrIngestionRun).slug} failed`)
+      }
+    }
 
     return { runSlug: (run as CdrIngestionRun).slug }
   }
@@ -1083,6 +1122,7 @@ export class CdrHarvestService {
             records_skipped_by_kind: kindSkippedSummary(counts),
             kind_errors: [],
             patient_measure_decode_failures: decodeFailures,
+            patient_measure_parse_rejected: sumParseRejected(noahClinicalStats),
             ...patientMeasurePatientsSummaryFields(noahClinicalStats),
           },
         })
@@ -1118,6 +1158,7 @@ export class CdrHarvestService {
     connection: OrgEhrConnection,
     run: CdrIngestionRun,
     lease: AttendedIngestLease,
+    backfill: ResolvedClinicalMeasuresBackfill,
   ): Promise<void> {
     const counts = emptyKindCounts()
     let noahClinicalStats: NoahClinicalPatientStats[] = []
@@ -1137,12 +1178,24 @@ export class CdrHarvestService {
         batchSize,
         initialState: { nextPatientId: null, fullPassCompletedAt: null },
         onAbort: () => lease.throwIfAborted(),
+        dryRun: backfill.dryRun,
+        skipUnchangedAudg: true,
       })
       noahClinicalStats = backfillResult.stats
+      const finishedAt = new Date().toISOString()
       const backfillMeta = {
         patientsProcessed: backfillResult.patientsProcessed,
         batchCount: backfillResult.batchCount,
         decodeFailures: backfillResult.decodeFailures,
+        parseRejected: sumParseRejected(backfillResult.stats),
+        operatorSlug: backfill.operatorSlug,
+        environment: backfill.environment,
+        startedAt: run.startedAt.toISOString(),
+        finishedAt,
+        commitSha: backfill.commitSha,
+        ...(backfill.markGoUrl != null ? { markGoUrl: backfill.markGoUrl } : {}),
+        ...clinicalMeasuresAudgSummaryCounts(backfill.dryRun, backfillResult.audg),
+        audg_collection_only_created_note: AUDG_COLLECTION_ONLY_CREATED_NOTE,
       }
 
       const patientFailures = noahClinicalStats.filter((s) => s.status === 'failed').length
@@ -1179,12 +1232,14 @@ export class CdrHarvestService {
           },
         })
 
-        await manager.getRepository(OrgEhrConnection).update(connection.id, {
-          lastSyncAt: new Date(),
-          lastSyncRunId: run.id,
-          lastSyncStatus: status,
-          harvestState: nextHarvestState as object,
-        })
+        if (!backfill.dryRun) {
+          await manager.getRepository(OrgEhrConnection).update(connection.id, {
+            lastSyncAt: new Date(),
+            lastSyncRunId: run.id,
+            lastSyncStatus: status,
+            harvestState: nextHarvestState as object,
+          })
+        }
       })
     } catch (e) {
       if (e instanceof LostOrgIngestLeaseError) throw e
@@ -1198,11 +1253,13 @@ export class CdrHarvestService {
           ...patientMeasurePatientsSummaryFields(noahClinicalStats),
         },
       })
-      await this.deps.dataSource.getRepository(OrgEhrConnection).update(connection.id, {
-        lastSyncAt: new Date(),
-        lastSyncRunId: run.id,
-        lastSyncStatus: 'failed',
-      })
+      if (!backfill.dryRun) {
+        await this.deps.dataSource.getRepository(OrgEhrConnection).update(connection.id, {
+          lastSyncAt: new Date(),
+          lastSyncRunId: run.id,
+          lastSyncStatus: 'failed',
+        })
+      }
     }
   }
 

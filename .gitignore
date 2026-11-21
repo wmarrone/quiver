@@ -20,6 +20,7 @@ lib-cov
 
 # Coverage directory used by tools like istanbul
 coverage
+.vitest-reports
 *.lcov
 
 # nyc test coverage
@@ -155,3 +156,6 @@ _sandbox/
 _localdata/
 .claude/skills/quiver-requirement/quiver-requirement.skill
 .claude/skills/quiver-import-prep/quiver-import-prep.skill
+
+# QVR-121 local transform default output
+infra/ops/sanitize/sanitize-local-out/

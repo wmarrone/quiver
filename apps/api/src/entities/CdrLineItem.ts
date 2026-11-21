@@ -21,6 +21,9 @@ import { CdrSourceCapture } from './CdrSourceCapture'
 @Index('IX_cdr_line_item_org_type_code', ['orgId', 'typeCode', 'deactivatedAt'])
 @Index('IX_cdr_line_item_org_legacy_ehr', ['orgId', 'legacyEhrId'])
 @Index('UQ_cdr_line_item_org_ehr', ['orgId', 'ehrSystem', 'ehrId'], { unique: true })
+@Index('IX_cdr_line_item_org_delivered', ['orgId', 'deliveredAt'])
+@Index('IX_cdr_line_item_org_returned', ['orgId', 'returnedAt'])
+@Index('IX_cdr_line_item_org_exchanged', ['orgId', 'exchangedAt'])
 export class CdrLineItem {
   @PrimaryGeneratedColumn({ type: 'bigint' })
   id!: string
@@ -160,7 +163,12 @@ export class CdrLineItem {
   apiSourceUpdatedAt!: Date | null
 
   /** Stamp of the write that last set shared columns. Not `max()` of the other two. */
-  @Column({ type: 'datetime', precision: 3, nullable: true, name: 'shared_fields_source_updated_at' })
+  @Column({
+    type: 'datetime',
+    precision: 3,
+    nullable: true,
+    name: 'shared_fields_source_updated_at',
+  })
   sharedFieldsSourceUpdatedAt!: Date | null
 
   @CreateDateColumn({ type: 'datetime', precision: 3, name: 'created_at' })

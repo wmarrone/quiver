@@ -8,10 +8,26 @@ export default defineConfig({
     environment: 'jsdom',
     include: ['src/**/__tests__/**/*.{test,spec}.{ts,tsx}'],
     setupFiles: ['./src/__tests__/setup.ts'],
+    // Recharts in jsdom exceeds Vitest's 5s default on CI (QVR-68-AC5, AC7).
+    testTimeout: 30_000,
     coverage: {
       enabled: true,
       provider: 'v8',
-      include: ['src/components/bullseye/bullseye-chart.tsx'],
+      include: [
+        'src/components/bullseye/bullseye-chart.tsx',
+        'src/components/audiogram/audg-data.ts',
+        'src/components/audiogram/audiogram-symbols.tsx',
+        'src/components/audiogram/audiogram-chart.tsx',
+        'src/components/audiogram/audiogram-display-key.ts',
+        'src/components/audiogram/audiogram-display-legend.tsx',
+        'src/components/audiogram/audiogram-comfort-series.ts',
+        'src/components/audiogram/audiogram-comfort-layer.tsx',
+        'src/components/audiogram/audiogram-speech-table.tsx',
+        'src/components/audiogram/audiogram-retained-measures.ts',
+        'src/components/audiogram/audg-parse-tolerate.ts',
+        'src/components/arrowSpeechIndex/asi-count-the-dots.ts',
+        'src/components/arrowSpeechIndex/asi-audiogram-panel.tsx',
+      ],
       thresholds: {
         perFile: true,
         statements: 90,

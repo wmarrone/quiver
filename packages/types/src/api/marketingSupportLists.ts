@@ -27,6 +27,8 @@ import type {
   marketingSupportListDownloadIssueResponseSchema,
   marketingSupportListDownloadStatusSchema,
   marketingSupportListDownloadListResponseSchema,
+  marketingGuestRunsResponseSchema,
+  marketingGuestDownloadSelectionSchema,
   patchMarketingSupportListRequestSchema,
 } from '../schemas/marketingSupportLists.js'
 
@@ -102,3 +104,5 @@ export type MarketingSupportListDownloadListResponse = z.output<
 export type MarketingSupportListDeliveryListResponse = z.output<
   typeof marketingSupportListDeliveryListResponseSchema
 >
+export type MarketingGuestRunsResponse = z.output<typeof marketingGuestRunsResponseSchema>
+export type MarketingGuestDownloadSelection = z.output<typeof marketingGuestDownloadSelectionSchema>

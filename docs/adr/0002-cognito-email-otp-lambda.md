@@ -6,7 +6,7 @@
 
 ## Context
 
-The house default for API compute is a long-lived Express service on ECS on Fargate. [`planning/context/system-architecture.md`](../../planning/context/system-architecture.md) line 207 states that explicitly, and [`docs/adr/README.md`](README.md) requires an ADR for any other model on a core workload. That default exists so HITRUST-oriented operations stay on one packaging story: no cluster node OS, one container image, one rolling deploy.
+The house default for API compute is a long-lived Express service on ECS on Fargate. [`docs/architecture/system-architecture.md`](../architecture/system-architecture.md) line 76 states that explicitly, and [`docs/adr/README.md`](README.md) requires an ADR for any other model on a core workload. That default exists so HITRUST-oriented operations stay on one packaging story: no cluster node OS, one container image, one rolling deploy.
 
 Staff email OTP is a second sign-in path on `cognito_native` auth domains. [`docs/identity-and-auth-architecture.md`](../identity-and-auth-architecture.md) §5.1: `POST /auth/otp/start` and `POST /auth/otp/verify` complete Cognito **custom authentication** (`ALLOW_CUSTOM_AUTH` + `SECRET_HASH`) via [`cognitoOtpAuth.ts`](../../apps/api/src/services/cognito/cognitoOtpAuth.ts). Cognito owns the challenge state machine. The API persists Cognito's ephemeral `Session` in `auth_otp_attempt` (15-minute row TTL) so the browser never holds it.
 

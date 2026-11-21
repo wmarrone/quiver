@@ -73,24 +73,28 @@ module "ecs_service" {
     module.observability.suno_split_log_group_arn,
     module.observability.sage_publish_log_group_arn,
     module.observability.work_queue_log_group_arn,
+    module.observability.marketing_grant_purge_log_group_arn,
+    module.observability.document_reaper_log_group_arn,
   ]
   kms_key_arn = local.central_cmk_arn
 
   aws_region = local.aws_region
 
   environment = {
-    NODE_ENV       = "production"
-    QUIVER_ENV     = local.env
-    QUIVER_VERSION = var.api_version
-    AWS_REGION     = local.aws_region
+    NODE_ENV          = "production"
+    QUIVER_ENV        = local.env
+    QUIVER_VERSION    = var.api_version
+    QUIVER_COMMIT_SHA = var.api_commit_sha
+    AWS_REGION        = local.aws_region
 
     COGNITO_USER_POOL_ID            = module.cognito.user_pool_id
     COGNITO_APP_CLIENT_ID           = module.cognito.app_client_id
     COGNITO_OAUTH_BASE_URL          = module.cognito.oauth_base_url
     COGNITO_ASSISTANT_APP_CLIENT_ID = module.cognito.assistant_app_client_id
-    # Connector redirect allowlist ships empty. Mark adds one exact URI later.
+    # Exact connector callbacks only (https, no query). The Cursor callback is shared by
+    # every Cursor-hosted agent, so its consent label names Cursor as well as Grok Bot.
     # Do not set PLATFORM_ASSISTANT_MCP; the catalog default keeps the flag off.
-    ASSISTANT_OAUTH_REDIRECT_URIS = ""
+    ASSISTANT_OAUTH_REDIRECT_URIS = "https://www.cursor.com/agents/mcp/oauth/callback|Grok Bot (Cursor),https://claude.ai/api/mcp/auth_callback|Claude"
 
     API_PUBLIC_BASE_URL  = "https://${local.api_domain}"
     HIMSA_NOAH_ES_TARGET = local.himsa_noah_es_target

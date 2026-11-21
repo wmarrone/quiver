@@ -11,7 +11,7 @@ These same pages are operator and developer documentation. Allowlisted files und
 - `docs/dev/engineering-standards.md` is the live **code-quality** contract — layering, validation, config, observability, testing, and CI rules, numbered so a reviewer can cite one. Implement from it. It defers to this file and to identity architecture on anything authz, PHI, or tenancy related, so the two cannot disagree.
 - `docs/dev/audit.md` and the other `docs/dev/*audit*.md` files are **findings logs**: what is still open, not how the system works. They are not the live contract. Do not implement new behavior from them. Use identity §8 for audit.
 
-Always-on Cursor rules that stay thin and unchanged: `.cursor/rules/aws-hipaa-cloud.mdc` and `.cursor/rules/no-sandbox-in-tests.mdc`. Path-scoped rules under `.cursor/rules/quiver-*.mdc` point back here and at the pages below. A short completeness skill lives at `.cursor/skills/quiver-completeness/SKILL.md`.
+Always-on Cursor rules that stay thin and unchanged: `.cursor/rules/aws-hipaa-cloud.mdc` and `.cursor/rules/no-sandbox-in-tests.mdc`. Linear cards and delivery stages live in `.cursor/rules/quiver-delivery.mdc` (always on). Path-scoped rules under `.cursor/rules/quiver-*.mdc` point back here and at the pages below. A short completeness skill lives at `.cursor/skills/quiver-completeness/SKILL.md`.
 
 ## Starting a change
 
@@ -24,6 +24,8 @@ Always-on Cursor rules that stay thin and unchanged: `.cursor/rules/aws-hipaa-cl
    - **Attended** (a human is in the session): leave the change in the working tree. The diff they read is the review. Do not create a branch, commit, or open a PR unless asked — packaging is theirs to decide.
    - **Unattended** (cloud or background agent): a feature branch and one coherent PR are the only handoff you have. Use them.
 
+   To get CI, mark the PR ready (a push to a ready PR also runs CI); don't re-run a run that started as a draft. A red `ci-pr gate` on a draft is expected. Do not try to fix it.
+
    An approved human reviews and merges either way. Attendance changes the handoff, never the done bar.
 
 6. Stop when the done bar is true. Do not announce done after a helper unit test alone.
@@ -34,7 +36,7 @@ Read the page in the right-hand column **before** changing the area on the left.
 
 | If you touch                                                                   | Read first                                                                                                                                        |
 | ------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Any feature / stack / slugs / `org_id`                                         | `planning/context/system-architecture.md`                                                                                                         |
+| Any feature / stack / slugs / `org_id`                                         | `docs/architecture/system-architecture.md`                                                                                                        |
 | Code structure, layering, validation, config, logging, tests, CI, dependencies | `docs/dev/engineering-standards.md`                                                                                                               |
 | Auth, session, org graph, guards, audit, `X-Org-Context`, impersonation        | `docs/identity-and-auth-architecture.md`                                                                                                          |
 | Features, shells, operator vs customer                                         | `docs/features-roles-and-shells.md` and `docs/adr/0004-feature-catalog-authorization.md`                                                          |
@@ -50,6 +52,15 @@ Read the page in the right-hand column **before** changing the area on the left.
 | NOAH ES direct connection / webhook receiver / event drain                     | `docs/noah-es-architecture.md`, `docs/noah-es-connection-operations.md`, and `docs/adr/0015-noah-es-webhook-event-receiver.md`                    |
 | Clinical measures / Bullseye and ASI inputs / which NOAH source to use         | `docs/adr/0016-noah-es-primary-clinical-source.md` and `docs/noah-clinical-measures.md`                                                           |
 | Marketing support lists / patient outreach lists                               | `docs/marketing-support-lists-architecture.md` and `docs/marketing-support-lists-operations.md`                                                   |
+| A Linear card, delivery stage, research brief, or plan/build pull request      | `.cursor/rules/quiver-delivery.mdc`                                                                                                               |
+
+## Linear cards and delivery
+
+Attended sessions use Linear. Stages, Mark's gates, who acts at each stage, artifacts, and what may be written on a card live in [`.cursor/rules/quiver-delivery.mdc`](.cursor/rules/quiver-delivery.mdc). Do not re-derive them here.
+
+When I name a card, fetch it from Linear, read its comments and linked cards, open its research brief and plan if they exist, and summarize where it stands before doing anything.
+
+Connect with your own Linear account (OAuth). [`.cursor/mcp.json`](.cursor/mcp.json) has the server URL only. `/load-card` runs that read-and-summarize. Only Mark merges. Agents never move a card into or past Ready to Plan, Build Plan Approved, Review & Merge, Released, or Done.
 
 ## Implementation done bar
 
@@ -91,7 +102,7 @@ These are not style preferences. Violating them creates a HIPAA or tenancy defec
 
 Write complete sentences in the existing architecture and operations pages. Operators read the same files in `/admin/docs`. Agents read the same files when this contract tells them to. A second “agent-only” architecture is a defect: it will drift, and operators will not see it.
 
-Pages copied into operator-docs **must not link** to files that are not in the operator-docs manifest (`AGENTS.md`, `planning/*`, `.cursor/*`, and other repo-only paths). Operators read `/admin/docs`; agents read `AGENTS.md` in the repo. Do not add `AGENTS.md` to the operator-docs manifest.
+Pages copied into operator-docs **must not link** to files that are not in the operator-docs manifest (`AGENTS.md`, `docs/architecture/*`, `.cursor/*`, and other repo-only paths). `docs/architecture/` is repo-only and must not be added to the operator-docs manifest. Operators read `/admin/docs`; agents read `AGENTS.md` in the repo. Do not add `AGENTS.md` to the operator-docs manifest.
 
 When you change a page that the operator-docs manifest lists, run `pnpm updocs` (alias for `pnpm --filter @quiver/api docs:sync`) so the in-product copy matches. Either name is fine. Do not invent a third docs pipeline.
 
@@ -101,6 +112,18 @@ Staff, clinic, and end-user training belongs under `docs/training/` (or a simila
 
 ## What this file is not
 
-This is a pointer layer and a done bar. It does not replace `planning/context/system-architecture.md`, `docs/identity-and-auth-architecture.md`, or `docs/dev/engineering-standards.md`. If a rule here and a page there disagree, open the page, then fix this file in the same change so the pointer stays true.
+This is a pointer layer and a done bar. It does not replace `docs/architecture/system-architecture.md`, `docs/identity-and-auth-architecture.md`, or `docs/dev/engineering-standards.md`. If a rule here and a page there disagree, open the page, then fix this file in the same change so the pointer stays true.
 
-**Precedence, so no one has to guess.** This file and the pages in the pointer table are one contract, not competing ones. Where they touch the same subject: the **hard lines** here and identity architecture win on anything authz, PHI, tenancy, or session related; `.cursor/rules/aws-hipaa-cloud.mdc` wins on AWS region, encryption, and IAM; `planning/context/system-architecture.md` wins on stack choices. `docs/dev/engineering-standards.md` governs everything else about how code is written, and defers to those pages by name rather than restating them.
+**Precedence, so no one has to guess.** This file and the pages in the pointer table are one contract, not competing ones. Where they touch the same subject: the **hard lines** here and identity architecture win on anything authz, PHI, tenancy, or session related; `.cursor/rules/aws-hipaa-cloud.mdc` wins on AWS region, encryption, and IAM; `docs/architecture/system-architecture.md` wins on stack choices. `docs/dev/engineering-standards.md` governs everything else about how code is written, and defers to those pages by name rather than restating them.
+
+<!-- BEGIN:turborepo-agent-rules -->
+
+# This is NOT the Turborepo you know
+
+Turborepo configuration, task behavior, and CLI commands can vary between installed versions and may differ from your training data. Resolve the `turbo` package from this file's directory or relevant workspace; in monorepos, it may not be visible from the repository root. For example, run `node -p "require.resolve('turbo/package.json')"` from a workspace that depends on `turbo`.
+
+Read `docs/README.md` inside that installed package first, then read the relevant pages from its `docs/` directory before changing Turborepo configuration or commands. Heed deprecation notices. These bundled docs match the installed package version and are available without network access.
+
+This block is written and re-added by `turbo` before repository-scoped commands when an AI agent is detected. In the Turborepo source repository, its template is defined in `crates/turborepo-cli/src/cli/agent_guidance.rs`. Removing the managed block while updates are enabled means a later qualifying invocation will add it again. Set `"agentGuidance": false` in the root `turbo.json` or `turbo.jsonc` to opt out; this does not remove an existing block. Keep the block committed with your work to avoid an uncommitted change on the next agent invocation.
+
+<!-- END:turborepo-agent-rules -->

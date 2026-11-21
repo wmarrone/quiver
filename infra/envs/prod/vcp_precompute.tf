@@ -29,11 +29,10 @@ module "vcp_precompute" {
   log_group_name = module.observability.precompute_log_group_name
 
   environment = {
-    NODE_ENV                               = "production"
-    QUIVER_ENV                             = local.env
-    AWS_REGION                             = local.aws_region
-    DB_SSL_CA_PATH                         = "/opt/aws-rds/global-bundle.pem"
-    VCP_PLANNER_PRECOMPUTE_TRAILING_MONTHS = "13"
+    NODE_ENV       = "production"
+    QUIVER_ENV     = local.env
+    AWS_REGION     = local.aws_region
+    DB_SSL_CA_PATH = "/opt/aws-rds/global-bundle.pem"
     # Intentionally no VCP_PLANNER_LAZY_MATERIALIZE: that flag only gates
     # request-path fills. This job always materializes hours + cohorts, and the
     # API task relies on the prod default (false) so reads stay read-only.

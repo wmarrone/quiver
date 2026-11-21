@@ -63,13 +63,12 @@ resource "aws_s3_bucket_lifecycle_configuration" "documents" {
   }
 }
 
-# Browser-side presigned PUT/GET requires CORS. Origins are env-specific
-# (localhost for dev, https://app.<domain> for test/prod) — never '*'.
+# Browser uploads are presigned POST. Downloads stream through the API.
 resource "aws_s3_bucket_cors_configuration" "documents" {
   bucket = aws_s3_bucket.documents.id
 
   cors_rule {
-    allowed_methods = ["GET", "PUT", "HEAD"]
+    allowed_methods = ["POST"]
     allowed_origins = var.cors_allowed_origins
     allowed_headers = ["*"]
     expose_headers  = ["ETag"]
@@ -78,7 +77,7 @@ resource "aws_s3_bucket_cors_configuration" "documents" {
 }
 
 # TLS-in-transit only. Deliberately no "deny-if-not-SSE-KMS" statement so
-# browser-side presigned PUTs stay header-free and rely on the bucket's
+# browser-side presigned POSTs stay header-free and rely on the bucket's
 # default SSE-KMS encryption configuration above.
 data "aws_iam_policy_document" "documents_bucket" {
   statement {

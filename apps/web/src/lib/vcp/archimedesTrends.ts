@@ -1,7 +1,8 @@
 import type { TrendLineChartPoint } from '@quiver/core-ui/components/charts'
+import { definitionById } from '@quiver/definitions'
 import { toProviderHoursTrendChartData } from '@/lib/archimedes/providerHoursTrendData'
 import type { ArchimedesLeverKey, VcpPlannerActualsResponse } from '@quiver/types'
-import { formatMonthYear, formatPercent } from '@/lib/format'
+import { formatMonthYear, formatPercent, formatUsdFromCents } from '@/lib/format'
 
 export type ArchimedesTrendMetricKey =
   | Extract<
@@ -80,6 +81,10 @@ function planDetailsSuffix(copy?: ArchimedesTrendCopy): string {
   return " This is the practice trailing 12 from live actuals, not this plan's sites and not the projection."
 }
 
+function withScope(definition: string, period: string, audience: string): string {
+  return `For ${period}, ${audience}: ${definition.trim()}`
+}
+
 function formatDeclineRateTooltip(value: number): string {
   return formatPercent(value, { maximumFractionDigits: 20 })
 }
@@ -116,7 +121,7 @@ export const ARCHIMEDES_TREND_DEFINITIONS: Record<
     hasSeries: (a) =>
       a.newPatientChannelMonthlySeries != null && a.newPatientChannelMonthlySeries.length > 0,
     description: (a, copy) =>
-      `Monthly new patients by booked payer channel for ${periodLabel(a)}: patients whose first-ever hearing test at the practice falls in that month, split by appointment-type mapping (unmapped counts as private); ${audienceClause(a, copy)}. Solid line is private; dashed line is TPA.${leverSuffix(copy, ' Lever value is the window total converted to a monthly rate.')}${planDetailsSuffix(copy)}`,
+      `${withScope(definitionById('vcp.new-patients').plainLanguage, periodLabel(a), audienceClause(a, copy))} Solid line is private; dashed line is TPA.${leverSuffix(copy, ' Lever value is the window total converted to a monthly rate.')}${planDetailsSuffix(copy)}`,
     toChartData: (a) =>
       (a.newPatientChannelMonthlySeries ?? []).map((point) => ({
         xLabel: formatSnapshotMonthLabel(point.periodEnd),
@@ -126,13 +131,13 @@ export const ARCHIMEDES_TREND_DEFINITIONS: Record<
   },
   repurchaseRate: {
     title: 'Repurchase opportunity trend',
-    valueLabel: 'Repurchase opportunities',
+    valueLabel: definitionById('vcp.repurchase-opportunity').label,
     ariaLabel: 'View repurchase opportunity trend',
     hasSeries: (a) =>
       a.facts?.repurchaseCohortMonthlySeries != null &&
       a.facts.repurchaseCohortMonthlySeries.length > 0,
     description: (a, copy) =>
-      `Monthly repurchase cohort opportunity counts for ${periodLabel(a)}: patients with a hearing test, a prior test at the practice, and a most recent prior HAID purchase at least four years before that month's test; ${audienceClause(a, copy)}.${leverSuffix(copy, ' The lever shows the window conversion rate (%), not the sum of these monthly counts.')}${planDetailsSuffix(copy)}`,
+      `${withScope(definitionById('vcp.repurchase-opportunity').plainLanguage, periodLabel(a), audienceClause(a, copy))}${leverSuffix(copy, ' The lever is a monthly rate: the window repurchase rate (%) divided by the months in the window, not the sum of these monthly counts.')}${planDetailsSuffix(copy)}`,
     toChartData: (a) =>
       (a.facts.repurchaseCohortMonthlySeries ?? []).map((point) => ({
         xLabel: formatSnapshotMonthLabel(point.periodEnd),
@@ -148,10 +153,15 @@ export const ARCHIMEDES_TREND_DEFINITIONS: Record<
     secondarySharesLeftAxis: true,
     hasSeries: (a) =>
       a.hoursAvailableMonthlySeries != null && a.hoursAvailableMonthlySeries.length > 0,
-    description: (a, copy) =>
-      a.usedProviderHoursMonthlySeries != null && a.usedProviderHoursMonthlySeries.length > 0
-        ? `Monthly available and used provider hours for ${periodLabel(a)}: ${hoursAudienceClause(a, copy)}. Solid line is available hours; dashed line is used hours from qualifying visits. Tooltip shows utilization for the hovered month.${leverSuffix(copy, ' Lever value is the window available total converted to a monthly rate.')}${planDetailsSuffix(copy)}`
-        : `Monthly available provider hours for ${periodLabel(a)}: ${hoursAudienceClause(a, copy)}.${leverSuffix(copy, ' Lever value is the window total converted to a monthly rate.')}${planDetailsSuffix(copy)}`,
+    description: (a, copy) => {
+      const period = periodLabel(a)
+      const audience = hoursAudienceClause(a, copy)
+      const suffix = `${leverSuffix(copy, ' Lever value is the window available total converted to a monthly rate.')}${planDetailsSuffix(copy)}`
+      if (a.usedProviderHoursMonthlySeries != null && a.usedProviderHoursMonthlySeries.length > 0) {
+        return `For ${period}, ${audience}: Monthly available and used provider hours. Solid line is available hours; dashed line is used hours from qualifying visits. Tooltip shows utilization for the hovered month.${suffix}`
+      }
+      return `For ${period}, ${audience}: Monthly available provider hours.${suffix}`
+    },
     toChartData: (a) =>
       toProviderHoursTrendChartData(
         a.hoursAvailableMonthlySeries ?? [],
@@ -168,7 +178,7 @@ export const ARCHIMEDES_TREND_DEFINITIONS: Record<
       a.activeDatabaseDeclineMonthlySeries != null &&
       a.activeDatabaseDeclineMonthlySeries.length > 0,
     description: (a, copy) =>
-      `Monthly fell-out patients for ${periodLabel(a)}: patients who left the 18-month active set vs the prior month, divided by that prior month's active database; ${audienceClause(a, copy)}. Dashed line shows the monthly decline rate.${planDetailsSuffix(copy)}`,
+      `${withScope(definitionById('vcp.decline-rate').plainLanguage, periodLabel(a), audienceClause(a, copy))} Dashed line shows the monthly decline rate.${planDetailsSuffix(copy)}`,
     toChartData: (a) =>
       (a.activeDatabaseDeclineMonthlySeries ?? []).map((point) => ({
         xLabel: formatSnapshotMonthLabel(point.periodEnd),
@@ -184,7 +194,7 @@ export const ARCHIMEDES_TREND_DEFINITIONS: Record<
     hasSeries: (a) =>
       a.activeDatabaseMonthlySeries != null && a.activeDatabaseMonthlySeries.length > 0,
     description: (a, copy) =>
-      `Monthly snapshot for ${periodLabel(a)}: distinct patients with completed, arrived, or ready visits in the prior 18 months; ${audienceClause(a, copy)}. Dashed line shows month-over-month change in patient count.${planDetailsSuffix(copy)}`,
+      `${withScope(definitionById('datapoint.active-database-patient').plainLanguage, periodLabel(a), audienceClause(a, copy))} Dashed line shows month-over-month change in patient count.${planDetailsSuffix(copy)}`,
     toChartData: (a) => {
       const series = a.activeDatabaseMonthlySeries ?? []
       return series.map((point, index) => ({
@@ -199,8 +209,18 @@ export const ARCHIMEDES_TREND_DEFINITIONS: Record<
     valueLabel: 'Revenue',
     ariaLabel: 'View revenue trend',
     hasSeries: (a) => a.revenueMonthlySeries != null && a.revenueMonthlySeries.length > 0,
-    description: (a, copy) =>
-      `Monthly invoice revenue for ${periodLabel(a)}: sum of invoice totals by service date (issued_at), excluding draft and canceled invoices; ${audienceClause(a, copy)}. Window total is the sum of these monthly values.${planDetailsSuffix(copy)}`,
+    description: (a, copy) => {
+      const months = (a.revenueMonthlySeries ?? [])
+        .map((point) => {
+          const buckets = point.adjustmentBuckets
+          if (buckets == null) return null
+          return `${point.periodStart} concession ${formatUsdFromCents(buckets.price_concession)}, write-off ${formatUsdFromCents(buckets.write_off)}, negotiated ${formatUsdFromCents(buckets.negotiated_rate)}, other ${formatUsdFromCents(buckets.other)}`
+        })
+        .filter((line): line is string => line != null)
+        .join('; ')
+      const suffix = months.length > 0 ? ` Monthly adjustment buckets: ${months}.` : ''
+      return `${withScope(definitionById('vcp.revenue-cents').plainLanguage, periodLabel(a), audienceClause(a, copy))} Window total is the sum of these monthly values.${suffix}${planDetailsSuffix(copy)}`
+    },
     toChartData: (a) =>
       (a.revenueMonthlySeries ?? []).map((point) => ({
         xLabel: formatSnapshotMonthLabel(point.periodEnd),

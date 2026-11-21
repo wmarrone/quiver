@@ -15,6 +15,7 @@ import {
   FlaskConical,
   Fingerprint,
   GitBranch,
+  History,
   Inbox,
   KeyRound,
   Landmark,
@@ -50,6 +51,12 @@ export const APPOINTMENT_TYPE_MAPPING_NAV_LINK: NavLinkDefinition = {
 export const FEE_MAPPING_NAV_LINK: NavLinkDefinition = {
   title: 'TPA fee mappings',
   url: '/fee-mappings',
+  icon: <CircleDollarSign className="size-4" />,
+}
+
+export const ADJUSTMENT_TYPE_MAPPING_NAV_LINK: NavLinkDefinition = {
+  title: 'Adjustment types',
+  url: '/adjustment-type-mappings',
   icon: <CircleDollarSign className="size-4" />,
 }
 
@@ -139,6 +146,18 @@ export const VCP_PLANS_NAV_LINK: NavLinkDefinition = {
   title: 'VCP Plans',
   url: '/vcp/plans',
   icon: <ClipboardList className="size-4" />,
+}
+
+export const KPI_HISTORY_NAV_LINK: NavLinkDefinition = {
+  title: 'KPI history',
+  url: '/kpi-history',
+  icon: <History className="size-4" />,
+}
+
+export const DEFINITIONS_NAV_LINK: NavLinkDefinition = {
+  title: 'Metric definitions',
+  url: '/definitions',
+  icon: <BookOpen className="size-4" />,
 }
 
 /**
@@ -270,6 +289,26 @@ export const FEATURE_NAV_LINKS: Record<FeatureKey, NavLinkDefinition> = {
     url: '/workflows',
     icon: <ClipboardList className="size-4" />,
   },
+  'intake.consent': {
+    title: 'Guest workflows',
+    url: '/workflows',
+    icon: <ClipboardList className="size-4" />,
+  },
+  'consent.author': {
+    title: 'Consent documents',
+    url: '/admin/consent-documents',
+    icon: <FileSignature className="size-4" />,
+  },
+  'consent.approve': {
+    title: 'Consent documents',
+    url: '/admin/consent-documents',
+    icon: <FileSignature className="size-4" />,
+  },
+  'consent.withdraw': {
+    title: 'Guest workflows',
+    url: '/workflows',
+    icon: <ClipboardList className="size-4" />,
+  },
   'marketing.support_lists': {
     title: 'Support lists',
     url: '/marketing/lists',
@@ -316,6 +355,11 @@ export const OPERATOR_NAV_LINKS: Record<OperatorNavSectionKey, readonly NavLinkD
     {
       title: 'Questionnaires',
       url: '/admin/questionnaires',
+      icon: <FlaskConical className="size-4" />,
+    },
+    {
+      title: 'Consent documents',
+      url: '/admin/consent-documents',
       icon: <FlaskConical className="size-4" />,
     },
   ],

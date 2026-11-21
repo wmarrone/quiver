@@ -49,7 +49,7 @@ Per-band **source** (`measured` | `interpolated` | `missing`) is returned in `ba
 
 Center frequencies (Hz): **160, 200, 250, 315, 400, 500, 630, 800, 1000, 1250, 1600, 2000, 2500, 3150, 4000, 5000, 6300, 8000**.
 
-Coefficients from ANSI S3.5-2007 **Table 3** in `asiThirdOctaveConfig.ts`. **Band importance** is transcribed from Table 3 and sums to **1.0** (load-time invariant). Speech spectrum, internal noise, and RETSPL are transcribed from reference implementations; **SME must verify** against the licensed PDF.
+Coefficients from ANSI S3.5-1997 (R2007) **Table 3** in `asiThirdOctaveConfig.ts`. **Band importance** is transcribed from Table 3 and sums to **1.0** (load-time invariant). Speech spectrum and internal noise are transcribed from reference implementations; **SME must verify** them, and band importance, against the licensed PDF. Hearing loss enters as X′ = X + T′, with T′ in dB HL. The internal-noise level X already contains the 0 dB HL reference, so this path does not use an earphone RETSPL.
 
 ### Full masking model (primary only)
 
@@ -60,7 +60,7 @@ V_i = E'_i - 24                          // self-speech masking
 B_i = max(N'_i, V_i)                     // combined noise + self-speech floor
 C_i = -80 + 0.6 * (B_i + 10·log10 f_i)   // level-dependent upward-spread slope (per band)
 Z_i = 10·log10( 10^0.1·N'_i + Σ_{k<i} 10^0.1·(B_k + 3.32·C_k·log10(f_i/f_k)) )
-X'_i = X_i + T'_i                        // internal noise + equivalent threshold SPL
+X'_i = X_i + T'_i                        // internal noise + hearing threshold in dB HL
 D_i = max(Z_i, X'_i)                     // equivalent disturbance
 L_i = clamp(1 - (E'_i - U_i - 10 - J_i) / 160, 0, 1)
 K_i = clamp((E'_i - D_i + 15) / 30, 0, 1)
@@ -80,6 +80,12 @@ Implementation: `computeSelfSpeechMaskingSpectrum` + `computeEquivalentMaskingSp
 Unchanged **6-band octave shortcut** for `strictSiiPercent`. Annex C Example C.1 anchor (~**0.504**) in `siiEngine.test.ts`.
 
 ---
+
+## Audiogram ears that enter the index
+
+`extractAsiMeasurements` keeps a tone point only when `isAcScoringEar` is true: stimulus `AC` on a left or right ear. Sound field, bone conduction, a binaural point, `OTHER`, and a missing stimulus stay on the chart and do not enter the index. On that ear, the extractor then skips points for which `isToneThreshold` is false, including `CouldNotTest`, `DidNotTest`, `NotMeasurable`, `Unrecognized`, and a point with no status. A gap between the remaining real thresholds still interpolates. The placeholder level is not an input to that interpolation. Scoring formulas do not change. The missing-stimulus rule is unchanged: a missing or empty stimulus is not air conduction.
+
+Both audiogram maps then call `hearingLevelDb`. A point whose `levelUnit` is `spl` or `unknown` contributes no threshold. Absent `levelUnit` and `hl` use the raw `levelDb`. The extractors do not read `StimulusdBWeighting` from the conditions bag.
 
 ## Frequency interpolation (`asiInterpolation.ts`)
 
@@ -122,21 +128,21 @@ Result: **primary Arrow Speech Index differs from strict octave SII** for the sa
 
 ## Count-the-dots visualization
 
-Classic SII “count the dots” maps ~100 dots across bands proportional to **effective** importance. Per better-ear band, dots are distributed uniformly in **dB SPL** over `[E_i - 15, E_i + 15]` (the ANSI 30 dB audibility range for that band's normal-effort speech level). A dot is **audible** when its level is at or above the band's **effective (masked) disturbance** `D_i`, recovered from the engine audibility as `D_i = E_i + 15 - 30·K_i` (level distortion `L_i = 1` for normal-effort speech, so exposed `audibility = K_i`). This makes each band's audible-dot fraction equal its audibility and the total audible fraction equal the binaural ASI headline. The dashed better-ear curve is drawn at `D_i` (dB HL), so green dots are exactly those below it. The better ear per band is the ear with **higher audibility** (tie: lower effective threshold), matching engine glimpsing.
+Classic SII “count the dots” maps ~100 dots across bands proportional to **effective** importance. Per better-ear band, dots are distributed uniformly in **dB SPL** over `[E_i - 15, E_i + 15]` (the ANSI 30 dB audibility range for that band's normal-effort speech level), then plotted on the audiogram at `(E_i ± 15) − X_i`. A dot is **audible** when its speech level is at or above the band's **effective (masked) disturbance** `D_i`. `D_i` is the engine disturbance, the greater of the masking level and internal noise plus the hearing level. The audibility factor recovers that disturbance only while it is not clamped; a fully inaudible band still keeps the engine disturbance. This makes each band's audible-dot fraction equal its audibility and the total audible fraction equal the binaural ASI headline. The dashed better-ear curve is drawn at `D_i − X_i` (dB HL). That level equals the better ear's hearing threshold when masking is not limiting, and it is never softer than that threshold. The better ear per band is the ear with **higher audibility** (tie: lower effective threshold), matching engine glimpsing.
 
 **Note:** This is **not** the static Mueller-Killion printed template. Dot placement and audibility are derived from the patient's computed SII bands and thresholds per condition (see clinical doc for the printed-shortcut distinction).
 
 ### Plot-floor clamping (−10 dB HL pile-up)
 
-Dot levels are generated in **dB SPL** and converted to plot dB HL via `levelDbHl = levelSpl − RETSPL(freq)`. Because the normal-effort speech spectrum level `E_i` is only a few dB SPL at high frequencies, the **soft end** of a band's `[E_i − 15, E_i + 15]` range converts to **negative dB HL** (e.g. ≈ −17 dB HL for the quietest 8 kHz dots). The audiogram Y-domain is `AUDIOGRAM_DB_HL_DOMAIN = [-10, 120]`, so both the speech dots and the dashed threshold curve are clamped with `clampAudiogramDbHl()` ([`audg-data.ts`](../packages/core-ui/src/components/audiogram/audg-data.ts)) in [`audiogram-speech-dots.tsx`](../packages/core-ui/src/components/audiogram/audiogram-speech-dots.tsx) before rendering. This produces the expected row of dots resting on the **−10 dB HL** line.
+Dot levels are generated in **dB SPL** and converted to plot dB HL via `levelDbHl = levelSpl − X_i`, where `X_i` is the band's internal-noise level. The audiogram Y-domain is `AUDIOGRAM_DB_HL_DOMAIN = [-10, 120]`. A coordinate outside that domain is still returned with `offScale: true`, and the drawn Y is clamped with `clampAudiogramDbHl()` ([`audg-data.ts`](../packages/core-ui/src/components/audiogram/audg-data.ts)) in [`audiogram-speech-dots.tsx`](../packages/core-ui/src/components/audiogram/audiogram-speech-dots.tsx). QVR-192 owns any later change to how those off-scale dots are drawn.
 
 Negative dB HL is legitimate (dB HL is referenced to the normal-hearing threshold, `0 dB HL`, so values below it are simply better-than-average / very quiet). The clamp is **display-only**: audibility (`audible: levelSpl >= D_i`) is evaluated in dB SPL before the HL conversion, so the audible-dot fraction and its correspondence to the binaural ASI are unaffected — only the cosmetic vertical position of sub-floor dots changes. We intentionally do **not** drop sub-floor dots (that would bias the audible fraction) or extend the axis (that would break the standard audiogram range).
 
 Implementation:
 
-- **Dot generation:** `buildCountTheDots()` in core-ui (better-ear band merge per frequency by audibility).
-- **Chart feature:** `AudiogramChart` accepts optional `speechDots` and `speechThresholdCurve` props; dots render in-coordinate via Recharts `<Customized>` ([`audiogram-speech-dots.tsx`](../packages/core-ui/src/components/audiogram/audiogram-speech-dots.tsx)) — no manual margin math.
-- **ASI panel:** [`AsiAudiogramPanel`](../packages/core-ui/src/components/arrowSpeechIndex/asi-audiogram-panel.tsx) shows **three charts** (unaided, aided-to-target, actual-aided), each with the standard both-ears audiogram plus that condition's better-ear dots. Threshold symbols come from patient-detail **AUDG**; per-band audibility from the compute response.
+- **Dot generation:** the API pre-computes per-condition, per-band count-the-dots overlay coordinates in dB HL (`plotCoordinates`). Each dot is `(E ± 15) − X` and the dashed curve is `D − X`. `buildCountTheDots()` in core-ui projects those server coordinates directly onto the overlay, and the browser holds no offset table. A missing aided gain band is withheld rather than falling back to the unaided threshold. Coordinates outside `AUDIOGRAM_DB_HL_DOMAIN` carry `offScale: true` for QVR-192, which owns any future rendering change without introducing a new marker design here. The score adds the hearing level, already in dB HL, to internal noise and does not apply an earphone RETSPL. The speech, noise, and importance columns in `asiThirdOctaveConfig.ts` still need an expert check against the licensed S3.5 document, and that check is QVR-107.
+- **Chart feature:** `AudiogramChart` accepts optional `speechDots` and `speechThresholdCurve` props; dots render in-coordinate via [`audiogram-speech-dots.tsx`](../packages/core-ui/src/components/audiogram/audiogram-speech-dots.tsx) — no manual margin math.
+- **ASI panel:** [`AsiAudiogramPanel`](../packages/core-ui/src/components/arrowSpeechIndex/asi-audiogram-panel.tsx) shows **three charts** (unaided, aided-to-target, actual-aided) on the dB HL audiogram, passing each condition its own threshold series plus that condition's server-computed dB HL speech-dot coordinates.
 
 ---
 
@@ -156,7 +162,7 @@ Audiogram (left AC): 250–3000 Hz and 6000 Hz measured; **no 4000 or 8000 Hz** 
 
 ---
 
-## ANSI S3.5-2007 procedure (octave band)
+## ANSI S3.5-1997 (R2007) procedure (octave band)
 
 ### Bands and coefficients
 
@@ -166,9 +172,7 @@ Band importance `I_i` (average speech): see `SII_OCTAVE_BAND_IMPORTANCE` in `asi
 
 Speech spectrum at **normal vocal effort**: `SII_OCTAVE_SPEECH_NORMAL`.
 
-Reference internal noise `X_i`: `SII_OCTAVE_INTERNAL_NOISE`.
-
-RETSPL for HL→SPL threshold conversion: `SII_RETSPL_DB`.
+Reference internal noise `X_i`: `SII_OCTAVE_INTERNAL_NOISE`. Hearing threshold `T'` is the audiometric level in dB HL. There is no RETSPL step.
 
 Default noise when absent: **-50 dB SPL** (ANSI §4.2).
 
@@ -178,7 +182,7 @@ Per band (octave procedure, ANSI §4.3.1):
 
 ```text
 Z_i = N'_i                           // noise level; no spread-of-masking across bands
-X'_i = X_i + T'_i                    // internal noise + equivalent threshold SPL
+X'_i = X_i + T'_i                    // internal noise + hearing threshold in dB HL
 D_i = max(Z_i, X'_i)                 // equivalent disturbance
 L_i = clamp(1 - (E'_i - U_i - 10 - J_i) / 160, 0, 1)
 K_i = clamp((E'_i - D_i + 15) / 30, 0, 1)
@@ -190,13 +194,13 @@ Validation anchor: **Annex C Example C.1** — SII ≈ **0.504** with speech `[5
 
 ### Condition mapping
 
-| Condition           | Threshold input             | Insertion gain                         |
-| ------------------- | --------------------------- | -------------------------------------- |
-| Unaided             | AUDG dB HL → SPL via RETSPL | 0                                      |
-| Aided to NAL target | Same                        | Stored NAL REIG target (`targetGains`) |
-| Actual aided        | Same                        | Measured REIG from REM                 |
+| Condition           | Threshold input | Insertion gain                         |
+| ------------------- | --------------- | -------------------------------------- |
+| Unaided             | AUDG dB HL      | 0                                      |
+| Aided to NAL target | Same            | Stored NAL REIG target (`targetGains`) |
+| Actual aided        | Same            | Measured REIG from REM                 |
 
-Effective threshold SPL per band: `RETSPL + HL - REIG`.
+Hearing level added to internal noise per band: `HL − REIG`. Gain is 0 when the condition is unaided.
 
 ---
 

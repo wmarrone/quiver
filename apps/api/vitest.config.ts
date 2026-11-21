@@ -1,6 +1,6 @@
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { defineConfig } from 'vitest/config'
+import { configDefaults, defineConfig } from 'vitest/config'
 import { assistantUnitCoverageInclude } from './scripts/assistantCoverageFiles'
 
 const dirname = path.dirname(fileURLToPath(import.meta.url))
@@ -21,17 +21,42 @@ export const noahEsCertCoverageInclude = [
   'src/controllers/cdrNoahDeletedController.ts',
   'src/entities/NoahEsGuidTombstone.ts',
   'src/entities/NoahEsActionTombstone.ts',
+  'src/services/noahEs/allowlist.ts',
+  'src/services/noahEs/noahEsTargets.ts',
+  'src/services/noahEs/NoahEsWebhookService.ts',
+  'src/services/noahEs/noahEsForbiddenBreaker.ts',
+  'src/services/noahEs/noahEsEventPatientLookup.ts',
+  'src/services/noahEs/noahEsPatientAudit.ts',
 ]
 
 export default defineConfig({
   test: {
     environment: 'node',
     include: ['src/**/__tests__/**/*.test.ts', 'src/http/**/*.test.ts'],
+    exclude: [
+      ...configDefaults.exclude,
+      'src/__tests__/guest/questionnaireCore.api.integration.test.ts',
+    ],
     // Unit `--coverage` measures the download filename helper. Noah ES
     // certification files are measured by vitest.integration.config.ts.
     coverage: {
       provider: 'v8',
-      include: ['src/http/contentDisposition.ts'],
+      include: [
+        'src/http/contentDisposition.ts',
+        'src/cdr/adapters/suno/stimulusSignalOutput.ts',
+        'src/cdr/adapters/suno/audgWeberMasking.ts',
+        'src/cdr/adapters/suno/audgComfortLevels.ts',
+        'src/cdr/adapters/suno/audgSectionMap.ts',
+        'src/services/cdr/audgBackfillAccounting.ts',
+        'src/jobs/clinical-measures-backfill/args.ts',
+        'src/services/cdr/clinicalMeasuresBackfillGate.ts',
+        'src/services/arrowSpeechIndex/asiMeasureExtract.ts',
+        'src/services/arrowSpeechIndex/asiEngine.ts',
+        'src/services/arrowSpeechIndex/siiEngine.ts',
+        'src/services/arrowSpeechIndex/asiConfig.ts',
+        'src/services/arrowSpeechIndex/asiBandConfig.ts',
+        'src/services/arrowSpeechIndex/asiThirdOctaveConfig.ts',
+      ],
       thresholds: {
         perFile: true,
         statements: 90,

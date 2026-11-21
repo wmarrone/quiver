@@ -39,3 +39,16 @@ export function createGuestVerifyRateLimitByIp(dataSource: DataSource): RequestH
     handler: guestLinkInvalidHandler,
   })
 }
+
+/** Runs read and CSV share this bucket. It does not spend the verify budget. */
+export function createGuestMarketingReadRateLimitByIp(dataSource: DataSource): RequestHandler {
+  return rateLimit({
+    windowMs: 60_000,
+    max: 60,
+    standardHeaders: true,
+    legacyHeaders: false,
+    store: new TypeOrmRateLimitStore(dataSource),
+    keyGenerator: (req) => `guest-marketing-read:ip:${ipKeyGenerator(req.ip ?? '0.0.0.0')}`,
+    handler: guestLinkInvalidHandler,
+  })
+}

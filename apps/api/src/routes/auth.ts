@@ -35,6 +35,7 @@ import { verifyCognitoIdToken } from '../services/cognito/tokenVerifier'
 import {
   exchangeAuthorizationCode,
   refreshWithRefreshToken,
+  CognitoRevokeError,
   revokeRefreshToken,
 } from '../services/auth/tokenExchange'
 import type { CognitoAppClientCredentials } from '../services/auth/loadCognitoAppClient'
@@ -47,6 +48,8 @@ import {
 import type { AuditLogWriter } from '../services/audit/AuditLogWriter'
 import { recordAuditEvent } from '../services/audit/recordAuditEvent'
 import { buildSessionResponseForRequest } from '../services/auth/sessionPrincipal'
+import { clearRevokedActiveOrg } from '../services/auth/clearRevokedActiveOrg'
+import { PROBLEM_TYPES, sendProblem } from '../middleware/problemJson'
 import {
   NoActiveMembershipsError,
   resolvePostLoginNextUrl,
@@ -464,8 +467,14 @@ export function createAuthRouter(deps: AuthRoutesDeps): Router {
     if (rt) {
       try {
         await revokeRefreshToken(rt, deps.cognitoAppClient)
-      } catch {
-        // still clear session
+      } catch (err) {
+        // Still clear the session; the refresh stays valid at Cognito until it expires.
+        console.warn(
+          JSON.stringify({
+            event: 'cognito_logout_revoke_failed',
+            ...(err instanceof CognitoRevokeError ? { status: err.status, code: err.code } : {}),
+          }),
+        )
       }
     }
     s.cognitoRefreshToken = undefined
@@ -506,12 +515,22 @@ export function createAuthRouter(deps: AuthRoutesDeps): Router {
       res.status(401).json({ error: 'unauthenticated' })
       return
     }
-    const body = await buildSessionResponseForRequest(req, deps.dataSource)
-    if (body == null) {
+    const built = await buildSessionResponseForRequest(req, deps.dataSource)
+    if (built.kind === 'revoked') {
+      await clearRevokedActiveOrg(req, deps.dataSource, built.user, built.activeOrgId)
+      sendProblem(
+        res,
+        403,
+        PROBLEM_TYPES.activeOrgUnavailable,
+        'Active organization no longer available',
+      )
+      return
+    }
+    if (built.kind === 'none') {
       res.status(401).json({ error: 'unauthenticated' })
       return
     }
-    res.status(200).json(body)
+    res.status(200).json(built.body)
   }) as RequestHandler)
 
   return r
