@@ -1,9 +1,7 @@
 import type { MapEntry, MapFile } from '../map/mapSchema.js'
+import { parentColumn } from '../map/parentColumn.js'
 
-export function parentColumn(path: string): string {
-  const cut = path.search(/[.[]/)
-  return cut === -1 ? path : path.slice(0, cut)
-}
+export { parentColumn }
 
 export function jsonExtractPath(path: string): string {
   const rest = path.slice(parentColumn(path).length)
