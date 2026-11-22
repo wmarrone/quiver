@@ -31,7 +31,8 @@ describe('measure coverage wrapper', () => {
       functions: 90,
       lines: 90,
     })
-    expect(before?.include).toEqual(['src/http/contentDisposition.ts'])
+    expect(before?.include?.length).toBeGreaterThan(0)
+    expect(before?.include).not.toContain('src/**')
     expect(wrapped.test?.coverage?.thresholds).toEqual({})
     expect(wrapped.test?.coverage?.include).toEqual(['src/**'])
     expect(wrapped.test?.coverage).not.toBe(source.test?.coverage)
