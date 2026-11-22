@@ -15,6 +15,7 @@ export default [
       'apps/web/**/*.{ts,tsx}',
       'apps/ztheme/**/*.{ts,tsx}',
       'packages/core-ui/**/*.{ts,tsx}',
+      'packages/care-presenter/**/*.{ts,tsx}',
     ],
   })),
   {

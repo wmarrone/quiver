@@ -43,6 +43,7 @@ import ClinicalReviewNoahPatientRoute from '@/routes/clinical-review/noah/[patie
 import ClinicalReviewDeletedInNoahRoute from '@/routes/clinical-review/deleted-in-noah'
 import ClinicalReviewRoute from '@/routes/clinical-review/index'
 import ClinicalReviewPatientRoute from '@/routes/clinical-review/[patientSlug]'
+import ClinicalReviewPresentRoute from '@/routes/clinical-review/present'
 import ClinicalReviewAppointmentsRoute from '@/routes/clinical-review/appointments'
 import ClinicalReviewInvoicesRoute from '@/routes/clinical-review/invoices'
 import ClinicalReviewInvoiceDetailRoute from '@/routes/clinical-review/invoices/[invoiceSlug]'
@@ -347,6 +348,7 @@ export default function App() {
                         element={<ClinicalReviewDeletedInNoahRoute />}
                       />
                       <Route path=":patientSlug" element={<ClinicalReviewPatientRoute />} />
+                      <Route path=":patientSlug/present" element={<ClinicalReviewPresentRoute />} />
                     </Route>
                   </Route>
                 </Route>

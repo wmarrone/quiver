@@ -6,6 +6,7 @@ import { MeasuresCard } from '@/components/clinicalReview/PatientDetail/Measures
 import { NoahDeletedSection } from '@/components/clinicalReview/NoahDeletedSection'
 import { PoliciesCard } from '@/components/clinicalReview/PatientDetail/PoliciesCard'
 import { VisitsCard } from '@/components/clinicalReview/PatientDetail/VisitsCard'
+import { SessionSummary, StartDisplayButton } from '@/features/presenter'
 import { useCdrPatient } from '@/hooks/useCdrPatients'
 import { useNoahDeletedGranted } from '@/hooks/useNoahDeleted'
 import { useSessionQuery } from '@/hooks/useSession'
@@ -80,6 +81,11 @@ export function PatientDetailView({
         ) : (
           <Skeleton className="mt-2 h-8 w-64" />
         )}
+        {live != null && live.noahPatientNotice !== 'deleted_in_noah' ? (
+          <div className="mt-3">
+            <StartDisplayButton patientSlug={patientSlug} />
+          </div>
+        ) : null}
         {live?.noahPatientNotice === 'deleted_in_noah' ? (
           <p className="mt-1 text-sm font-medium">Patient deleted in Noah</p>
         ) : null}
@@ -109,6 +115,7 @@ export function PatientDetailView({
             patientSlug={patientSlug}
             invoicesListPath={invoicesListPath}
           />
+          <SessionSummary patientSlug={patientSlug} />
           <MeasuresCard data={live} showSyncClinicalMeasures={showSyncClinicalMeasures} />
           {deletedGranted ? <NoahDeletedSection patientSlug={patientSlug} /> : null}
         </>

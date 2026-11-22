@@ -16,7 +16,8 @@
     "jsx": "react-jsx",
     "paths": {
       "@quiver/api-client": ["../../packages/api-client/src/index.ts"],
-      "@quiver/types": ["../../packages/types/src/index.ts"]
+      "@quiver/types": ["../../packages/types/src/index.ts"],
+      "@quiver/care-presenter": ["../../packages/care-presenter/src/index.ts"]
     },
     "noUnusedLocals": true,
     "noUnusedParameters": true,

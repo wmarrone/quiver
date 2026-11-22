@@ -761,7 +761,7 @@ For HTTP-context events, [buildAuditLogRowFromHttpRequest](../apps/api/src/servi
 - `actorUserId` from `principal.homeUserId` (the signed-in user, not the impersonated target).
 - `actingAsUserId` from `principal.actingAsUserId` when impersonating.
 - `actorOrgId` from the principal's home org (`homeOrgId`).
-- `effectiveOrgId` from the principal (= effective user's home org when not cross-org).
+- `effectiveOrgId` from the principal (= effective user's home org when not cross-org), unless the event sets `effectiveOrgId`. An event sets it only when the row records something that happened in an org other than the caller's effective org. Today the one use is the server finalizing a presenter session the same user left open in another org, so that org's audit holds its own session and no other org's ids.
 - `userAgent` from `User-Agent` header, truncated to 512 chars.
 - `requestPath` from `req.originalUrl`, query stripped, truncated to 2048 chars.
 - `requestMethod` truncated to 16 chars.

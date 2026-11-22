@@ -1,0 +1,117 @@
+# Arrow Care presenter mode — architecture
+
+> Status: in review (QVR-213, screen-agnostic base). The base ships the presenter, the patient display (the "wall"), the timers, and the session record. It ships built-in test screens and no real Care screens. Real screens are added later, one registry entry each. The reasoning for the cross-window design is ADR-0020.
+
+Presenter mode lets a provider counsel a patient with two screens. The provider works in the staff app on one screen. A second window on a monitor the patient can see shows only patient-safe content that the provider chooses to show.
+
+## The two windows
+
+| Window                 | Origin                               | What it is                                                                                            |
+| ---------------------- | ------------------------------------ | ----------------------------------------------------------------------------------------------------- |
+| Provider               | The staff app (`app.<zone>`)         | The patient chart, the presenter view with the screen list, previews, provider notes, and controls.   |
+| Wall (patient display) | The Care app (`care.<zone>/present`) | A full-window display. It has no staff session, makes no API calls, and writes no storage or history. |
+
+The provider opens the wall with `window.open` straight from the click that starts a session, before any network call, so the browser treats it as a user action. The window has a fixed name, so starting again on the same computer reuses it. A reload never calls `window.open`; see Reload and close. The Care app serves `/present` without the guest router or any guest session.
+
+The two apps need to know each other's origin. The staff app reads `VITE_CARE_APP_ORIGIN`. The Care app reads `VITE_STAFF_APP_ORIGIN`. Local development defaults to the usual dev ports. A deployed build with either value missing fails instead of guessing.
+
+## The message bus
+
+Provider to wall: `pair`, `render`, `neutral`, `ack`, `end`, `close`. Wall to provider: `hello`, `state`, `bye`. Each message carries a version and a one-time pairing nonce, and is validated with the shared schemas in the types package.
+
+- A receiver checks the exact origin, the exact source window, and the schema, in that order. Anything else is ignored.
+- A sender names the exact target origin. It never uses a wildcard.
+- The wall holds no session, patient, or visit identifier. It holds the nonce and shows a short pairing marker so the operator can match the two windows by eye.
+- The wall reports what it is actually showing every two seconds. The provider treats that report, not its own last command, as the truth for the "on the display now" indicator.
+- `render` carries a patient-safe view model and the patient label (given name, family name, date of birth). Provider notes are never sent.
+
+## The state machines
+
+All decisions are made by two pure machines in `packages/care-presenter`: `reduceProvider` and `reduceWall`. Each takes an event and the current time and returns the next state and a list of effects. The host component performs the effects: posting messages, calling the API, and writing the reload handles. This makes every timer testable without waiting.
+
+Provider phases: not started, waiting, paired, live, disconnected, ended. Timers (all in `PRESENTER_TIMERS`):
+
+| Rule                                                  | Limit      |
+| ----------------------------------------------------- | ---------- |
+| A screen change reaches the wall                      | 1 second   |
+| Grace after the wall window or the connection is lost | 10 seconds |
+| Reconnect window while both windows still exist       | 5 minutes  |
+| Waiting for the wall to connect                       | 2 minutes  |
+| Paired with nothing shown                             | 15 minutes |
+| Live with no provider activity in Quiver              | 60 minutes |
+| Visible warning before the inactivity end             | 2 minutes  |
+| Provider heartbeat to the server                      | 60 seconds |
+
+## Screens
+
+A screen is one `PresentableScreen` in the registry (`CARE_SCREENS`). The contract covers a key, a patient-friendly name and description, a preview model, a patient-safe flag, the appointment types it suits, an order, an on/off switch, provider-only notes, readiness for the patient and visit, a view-model builder, and a rendered body and a not-ready body. A screen that is not marked patient-safe, is switched off, or is incomplete cannot be offered. The suggested order follows the visit's appointment type, and the provider can show any screen out of order.
+
+Built-in test screens (`test-a` and its siblings, `test-live`, and `test-display-check`) are offered everywhere except production. They show a per-session label in their body, `Test Session` plus the pairing marker. The label tells two sessions apart by eye. It does not prove that sessions are isolated; isolation is proven by the tests and by the manual check. The wall still draws the patient's name and date of birth around them, as it does for every screen. Whether that is acceptable for test screens is an open ruling for Blackhat.
+
+## The session record
+
+Two tables hold the record: one session row per start, and one row per screen shown. They hold the provider, the patient and visit as ids, the screen keys, readiness, whether it was a test screen, shown and hidden times, and the end reason. They never hold a name, date of birth, or screen content.
+
+- One open session per user per organization, enforced by a unique constraint on `(org_id, active_presenter_user_id)`. A start first sweeps the user's sessions in every organization, so a stale session in another organization cannot lock the user out. A second start in the same organization returns a conflict that names the open session so the provider can end it. A live session in another organization does not block a start; it is not named in a conflict and is closed by the sweep when it goes stale. The conflict slug is empty only when the open session ended between the failed insert and the lookup.
+- A same-day rule governs continuing a session across visits. Changing the visit within the same calendar day in the visit location's time zone (America/Chicago when the location has none) keeps the session. A visit on a different day ends the current session and needs a new one.
+- Repeating the live screen does nothing and does not create a second row.
+- Every handler first sweeps. A session suspended for more than 10 seconds ends as unplanned close. A session with no heartbeat for more than 5 minutes ends as unknown. The audit record for a swept session names the presenter as the actor, the session's own organization as both the actor and effective organization, and no act-as identity.
+- A failed start audit closes the new session at once (reason unknown), so no unaudited open session survives. That row stays in the patient's history with the end reason unknown, because the record is never deleted. The history list audit row names the patient.
+- Recording a shown screen runs in one transaction that locks the session row, and the provider sends record requests one at a time in command order, so the rows cannot arrive out of order.
+- End reasons the browser may report: provider end, provider close, wall closed, visit change, patient change, sign-out, org switch, act-as change, session expired, paired idle timeout, pairing timeout, inactivity timeout, and disconnect timeout. Only the server may record unplanned close, superseded, and unknown.
+
+## API
+
+All routes live on the CDR router under `/api/cdr`, behind the clinical-review guard (`cdr.clinical-review.read` or `bullseye.viewer`) and PHI access. There is no new feature key and no operator variant.
+
+| Route                                      | Purpose                                               |
+| ------------------------------------------ | ----------------------------------------------------- |
+| `POST /presenter-sessions`                 | Start a session for a patient and visit.              |
+| `GET /presenter-sessions/active`           | The caller's open session, if any.                    |
+| `POST /presenter-sessions/:slug/resume`    | Resume after a reload. Audited.                       |
+| `POST /presenter-sessions/:slug/heartbeat` | The provider is still here. Not audited.              |
+| `POST /presenter-sessions/:slug/screens`   | Record the screen now shown. Not audited.             |
+| `PATCH /presenter-sessions/:slug/visit`    | Change the visit under the same-day rule.             |
+| `POST /presenter-sessions/:slug/suspend`   | The provider tab is going away. Not audited.          |
+| `POST /presenter-sessions/:slug/end`       | End with a reason. Audited.                           |
+| `GET /patients/:slug/presenter-sessions`   | History for a patient, optionally one visit. Audited. |
+
+A session that belongs to another user or another organization returns 404, not 403. Starting a session while acting as another user is refused. Ending one is allowed so teardown can always run. A session slug is an opaque 24-character slug. Audit rows carry numeric ids only.
+
+## Teardown
+
+Unmounting the provider is also a teardown. The staff app's protected route replaces its children with a skeleton or a redirect to sign-in while the session query is loading or has failed, so a failed background refetch unmounts the provider. The cleanup clears the wall, ends the session as session expired, clears the reload handles, and releases the lock.
+
+The open session is ended before the thing that authorizes it changes. A single registry (`endPresenterSessionNow`) is called before sign-out, before starting or stopping act-as, before an organization switch or leaving an organization, and when the sign-in expires. It is also called inside `resetAllQueries`, the existing cache wipe, so a path that wipes the cache cannot skip it. The wall is told to clear first. The server call has a short timeout and its failure never blocks the teardown, because the server closes an abandoned session on its own.
+
+When the provider moves to another patient while a session is open, the wall goes to its neutral screen at once, nothing can be pushed, and the provider chooses between ending the session and returning to the original patient.
+
+## Reload and close
+
+Closing or reloading the provider tab sends a keep-alive suspend and writes the non-PHI handles (session slug, nonce, marker, and the org context in use) to session storage. On the next load the provider resumes the same session. It does not open a window, because a reload has no click and a popup blocker would stop it. It adopts the existing wall from the first message that comes from the exact Care origin and carries the stored nonce, then pairs. A window with another origin or nonce is ignored. If none arrives within the 10-second grace, the wall is treated as closed and the session ends as wall closed. If the server has already ended the session, the handles are discarded. The handles include the `X-Org-Context` value in use. That is a documented exception (ADR-0020): it is only a request, and the server re-resolves the organization on every call.
+
+## Activity and the inactivity warning
+
+Provider activity is counted across the whole staff app, not only on the presenter view, because a provider who is charting is working. The provider listens for pointer, key, wheel, and touch events on the document, throttled to once a second, and only while a session is open. The two-minute warning is shown by the still-presenting banner on every page, with a button that counts as activity.
+
+## The display window's chrome
+
+The presenter view warns the provider to make the display window full screen. The product cannot enforce it or detect it. The residual risk is written up in ADR-0020.
+
+## Configuration and build
+
+| Variable                | App  | Notes                                                                       |
+| ----------------------- | ---- | --------------------------------------------------------------------------- |
+| `VITE_CARE_APP_ORIGIN`  | Web  | Set in the test and production workflows. Dev default is the Care dev port. |
+| `VITE_STAFF_APP_ORIGIN` | Care | Set in the test and production workflows. Dev default is the web dev port.  |
+
+Test: `app.arwaud.com` and `care.arwaud.com`. Production: `app.arrowaud.io` and `care.arrowaud.io`.
+
+## Tests
+
+- Package: both machines with an injected clock, ordering, the screen filter, the wall's origin and storage rules, and configuration resolution.
+- Types: message and request schemas, including rejection of unknown message types.
+- API: guard denials (feature, PHI, act-as), 404 for other users and organizations, conflict on a second session, audit rows with ids only and fail-closed behavior, deduplication, the same-day rule in both time-zone directions, server-only reasons rejected, and lazy finalization with the presenter as actor.
+- Client: every call parses its response with the shared schema.
+- Web: the provider against a fake wall window (start, pair, show, end, close, wrong origin or source ignored, exact target origin, reload resume without a window and adoption by nonce, app-wide activity and the inactivity warning, pairing timeout, ordered screen records, per-session test label), teardown on sign-out, org switch, act-as, and expiry, patient change sending the wall to neutral, and the start button and history summary states.
+- Manual: the two-window run in the operations page, which a browser cannot be faked into proving.
