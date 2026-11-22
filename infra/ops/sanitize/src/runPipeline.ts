@@ -33,6 +33,7 @@ import { checkProvenance } from './isolate/provenanceGate.js'
 import { assertSoleRunTask } from './isolate/liveRuns.js'
 import { teardownClone } from './isolate/teardown.js'
 import { logInfo, logSafeError } from './log.js'
+import { unmappedJsonPathReason } from './audit/unmappedJsonPathReason.js'
 import { SmokeFailure } from './smoke/smokeFailure.js'
 import type { RunEnv } from './runEnv.js'
 import { sanitizeConnection, type PipelineConn, type SanitizeResult } from './sanitizeConnection.js'
@@ -238,6 +239,7 @@ function errorName(error: unknown): string {
 
 function noteFailure(state: RunState, error: unknown, runId: string): void {
   if (error instanceof SmokeFailure) state.smoke = 'fail'
+  if (state.reason === null) state.reason = unmappedJsonPathReason(error) ?? null
   logSafeError('sanitize run failed', error, { runId })
 }
 

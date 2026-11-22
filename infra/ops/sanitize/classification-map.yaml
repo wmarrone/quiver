@@ -1,4 +1,4 @@
-map_version: 13
+map_version: 14
 contact_scrub:
   - table: location
     column: email
@@ -7618,22 +7618,10 @@ entries:
     action: keep
     semantic_role: operational_metadata
     identifies: none
-    notes: "Visit-date recompute payload or empty precompute payload. packages/types
-      scheduledWork.ts. D17."
-  - table: scheduled_work_item
-    path: payload_json.locationSlugs[]
-    action: structural_remap
-    semantic_role: quiver_surrogate
-    identifies: location
-    notes: "Location slugs inside the work payload. D1."
-    remap_format: slug
-    remap_domain: location
-  - table: scheduled_work_item
-    path: payload_json.scope
-    action: keep
-    semantic_role: operational_metadata
-    identifies: none
-    notes: "Visit-date recompute scope. packages/types scheduledWork.ts. D17."
+    json_walk: ignore
+    notes: "Whole column copied as stored and not walked: visit-date recompute,
+      empty precompute, cohort-recompute, and NOAH-drain payloads. Location slugs
+      inside it are not remapped. Mark, QVR-216. D17."
   - table: scheduled_work_item
     column: requested_by_user_id
     action: structural_remap

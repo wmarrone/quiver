@@ -78,7 +78,10 @@ export interface RunFinalInput extends RunStartInput {
   teardown: TeardownResult
   quarantineCounts?: { column: string; reason: string; rows: number }[]
   quarantineHashes?: readonly QuarantineAuditHash[]
-  /** Closed reason code, or null when the run was not refused by the pin. */
+  /**
+   * A pin or schema refusal code, or `unmapped_json_path` with an optional `:<table>.<path>`
+   * (never a stored value), or null.
+   */
   reason?: string | null
 }
 
