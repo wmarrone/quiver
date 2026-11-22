@@ -1,5 +1,7 @@
 /**
- * Presenter timing literals. All confirmed by Mark on Nov 22, 2026 (spec v0.2.2, Q12).
+ * Presenter timing literals. Confirmed by Mark on Nov 22, 2026.
+ * waitingMs (how long a display may sit unconnected) was confirmed that day as two minutes.
+ * The other limits were confirmed in spec v0.2.2 Q12.
  * Every machine takes the clock as an argument so these are testable without real waiting.
  */
 export const PRESENTER_TIMERS = {

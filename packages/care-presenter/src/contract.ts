@@ -1,6 +1,20 @@
 import type { ComponentType } from 'react'
 import type { CarePresenterReadiness } from '@quiver/types'
 
+/** Who the screen's data belongs to. The presenter does not interpret it (C14). */
+export interface ScreenDataContext {
+  patientSlug: string
+  visitSlug: string
+}
+
+/**
+ * C14: where a screen's data comes from. The host subscribes while a session is open and re-renders
+ * the live screen in place when `onData` fires. A screen with no source never updates on its own.
+ */
+export interface ScreenDataSource {
+  subscribe(ctx: ScreenDataContext, onData: (data: unknown) => void): () => void
+}
+
 /** What a screen is given to decide readiness and build the wall view model. */
 export interface ScreenInput {
   /** Data the host has for this screen. Opaque to the presenter. */
@@ -48,6 +62,10 @@ export interface PresentableScreen {
   Render: ComponentType<PresentableScreenProps>
   /** C7: plain-wording state for information that is not available yet. */
   NotReady: ComponentType<PresentableScreenProps>
+  /** C14: optional live data. The presenter view never names a screen to push data into it. */
+  dataSource?: ScreenDataSource
+  /** Provider-only controls for this screen. Never sent to the wall. */
+  ProviderTools?: ComponentType
 }
 
 export interface ScreenFilterOptions {

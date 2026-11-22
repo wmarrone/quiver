@@ -8,6 +8,7 @@ const PATIENT = 'b'.repeat(24)
 
 let presentable = true
 let sessionsQuery: Record<string, unknown> = {}
+const sessionVisits: Array<string | undefined> = []
 const presenterValue = {
   session: null,
   startError: null,
@@ -23,7 +24,12 @@ vi.mock('../presenterSettings', async (importOriginal) => ({
   hasPresentableScreens: () => presentable,
 }))
 vi.mock('../PresenterProvider', () => ({ usePresenter: () => presenterValue }))
-vi.mock('../usePresenterSessions', () => ({ usePresenterSessions: () => sessionsQuery }))
+vi.mock('../usePresenterSessions', () => ({
+  usePresenterSessions: (_patientSlug: string, visitSlug?: string) => {
+    sessionVisits.push(visitSlug)
+    return sessionsQuery
+  },
+}))
 vi.mock('@/hooks/useOrgContext', () => ({ useOrgContext: () => ({ xOrgContext: undefined }) }))
 vi.mock('@/hooks/useCdrPatients', () => ({
   useCdrPatientVisits: () => ({ data: { items: [] }, isLoading: false, isError: false }),
@@ -36,6 +42,7 @@ function wrap(node: React.ReactNode, path = '/') {
 beforeEach(() => {
   presentable = true
   sessionsQuery = {}
+  sessionVisits.length = 0
 })
 
 describe('StartDisplayButton', () => {
@@ -120,6 +127,52 @@ describe('SessionSummary', () => {
     }
     wrap(<SessionSummary patientSlug={PATIENT} />)
     expect(screen.getByText(/No activity for 60 minutes/)).toBeInTheDocument()
-    expect(screen.getByText(/test-a/)).toBeInTheDocument()
+    expect(screen.getByText('Test screen A')).toBeInTheDocument()
+  })
+
+  it('names a retired screen by its key and gives Not applicable its own badge', () => {
+    sessionsQuery = {
+      isLoading: false,
+      isError: false,
+      data: {
+        items: [
+          {
+            session: {
+              slug: 's'.repeat(24),
+              status: 'ended',
+              patientSlug: PATIENT,
+              visit: {
+                slug: 'v'.repeat(24),
+                scheduledAt: null,
+                calendarDate: null,
+                appointmentTypeKey: null,
+              },
+              presenter: { slug: 'p'.repeat(24), displayName: 'Provider' },
+              startedAt: '2026-11-22T12:00:00.000Z',
+              endedAt: '2026-11-22T12:10:00.000Z',
+              endReason: 'provider_end',
+              liveScreenKey: null,
+            },
+            screens: [
+              {
+                seq: 1,
+                screenKey: 'retired-key',
+                isTestScreen: false,
+                readiness: 'not_applicable',
+                shownAt: '2026-11-22T12:01:00.000Z',
+                hiddenAt: '2026-11-22T12:05:00.000Z',
+                durationSeconds: 240,
+              },
+            ],
+          },
+        ],
+      },
+    }
+    wrap(<SessionSummary patientSlug={PATIENT} visitSlug={'v'.repeat(24)} />)
+    expect(screen.getByText('retired-key')).toBeInTheDocument()
+    expect(screen.getByText('Retired')).toBeInTheDocument()
+    expect(screen.getByText('Not applicable')).toBeInTheDocument()
+    expect(screen.queryByText('Not ready')).not.toBeInTheDocument()
+    expect(sessionVisits.at(-1)).toBe('v'.repeat(24))
   })
 })

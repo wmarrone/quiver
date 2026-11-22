@@ -22,7 +22,9 @@ The wall must hold no more than it shows. Anything the wall window can read, a p
 
 **Both sides check everything.** A receiver accepts a message only when its origin equals the configured peer origin exactly, its source is the window it expects, and the body passes the shared schema in the types package. A sender names the exact target origin and never uses a wildcard. An unrelated tab, an embedded frame, or a navigated-away wall gets nothing. The wall holds no session, patient, or visit identifier. It holds a one-time pairing nonce, and the provider shows a short marker the operator can compare by eye. The marker is a visual check, not a secret.
 
-**Patient content is pushed, not fetched.** Each screen builds a patient-safe view model on the provider side. The wall draws that model and the patient's name and date of birth as a label around it. A screen must be marked patient-safe before it can be offered. Provider notes never leave the provider window.
+**Patient content is pushed, not fetched.** Each screen builds a patient-safe view model on the provider side. The wall draws that model and the patient's name and date of birth as a label around it. A screen must be marked patient-safe before it can be offered. Provider notes never leave the provider window. A screen may subscribe the provider to its own data (C14). A change re-renders the live screen in place. The screen's provider-only tools stay on the provider and are never part of a wall message.
+
+**Shown time pauses while the wall is not live.** Closing the wall, losing contact past the grace, or opening another patient closes the open shown-screens row. The same screen is recorded again when the wall is live once more. The gap is not counted.
 
 **One open session per user.** A database constraint allows one open session for a user in an organization, and a start first closes any stale session the same user holds in any other organization, so a user is never locked out by a session they cannot see from the organization they are in. A second live start is refused with a conflict, and the provider is offered a way to end the open one. The browser also takes a Web Lock so two tabs on one computer cannot both run a session.
 
@@ -30,7 +32,7 @@ The wall must hold no more than it shows. Anything the wall window can read, a p
 
 **The server finalizes what the browser cannot.** Every session handler first closes sessions that have been suspended for more than ten seconds (a closed tab) or silent for more than five minutes (a crash or a lid closed). Those rows end as unplanned close and unknown, and the audit record names the presenter as the actor in the session's own organization, with no act-as identity carried over from the request that happened to trigger the sweep. The row's effective org is the session's org too, through an `effectiveOrgId` override on the audit event (identity architecture section 8.2), so the audit of the org where the session ran shows it ending and the audit of the org the caller was in does not hold the other org's ids.
 
-**A display that never connects gives up.** A session waiting for the wall for more than two minutes closes the window and ends as a pairing timeout. The two-minute value was chosen by the builder; the spec did not set one and the owner should confirm it.
+**A display that never connects gives up.** A session waiting for the wall for more than two minutes closes the window and ends as a pairing timeout. Mark confirmed the two-minute wait on Nov 22, 2026.
 
 **Audit is fail-closed on start.** If the start audit row cannot be written, the new session is closed at once with the end reason unknown, so no open, unaudited session survives the failed call.
 

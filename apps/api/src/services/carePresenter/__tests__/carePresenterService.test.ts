@@ -76,6 +76,7 @@ describe('presenter session service', () => {
       (
         await service.recordScreen({
           ...intruder,
+          kind: 'shown',
           screenKey: 'test-a',
           readiness: 'ready',
           isTestScreen: true,
@@ -90,6 +91,7 @@ describe('presenter session service', () => {
     const input = {
       ...base,
       slug: session.slug,
+      kind: 'shown' as const,
       screenKey: 'test-a',
       readiness: 'ready' as const,
       isTestScreen: true,
@@ -101,10 +103,40 @@ describe('presenter session service', () => {
     expect(store.screens).toHaveLength(1)
   })
 
+  it('closes the open screen on hide, then records the same key again as a new row', async () => {
+    const { service, base, start, advance, store } = setup()
+    const { session } = await start()
+    const shown = {
+      ...base,
+      slug: session.slug,
+      kind: 'shown' as const,
+      screenKey: 'test-a',
+      readiness: 'ready' as const,
+      isTestScreen: true,
+    }
+    await service.recordScreen(shown)
+    advance(10_000)
+    const hidden = await service.recordScreen({ ...base, slug: session.slug, kind: 'hidden' })
+    expect(hidden).toMatchObject({ kind: 'ok', deduped: false })
+    expect(hidden.kind === 'ok' ? hidden.screen?.hiddenAt : null).not.toBeNull()
+    expect(store.screens[0]!.hiddenAt).not.toBeNull()
+    advance(5_000)
+    const again = await service.recordScreen(shown)
+    expect(again).toMatchObject({ kind: 'ok', deduped: false })
+    expect(store.screens).toHaveLength(2)
+    expect(store.screens[1]!.seq).toBeGreaterThan(store.screens[0]!.seq)
+  })
+
   it('closes the previous screen with a duration when a new one is shown', async () => {
     const { service, base, start, advance, store } = setup()
     const { session } = await start()
-    const common = { ...base, slug: session.slug, readiness: 'ready' as const, isTestScreen: true }
+    const common = {
+      ...base,
+      slug: session.slug,
+      kind: 'shown' as const,
+      readiness: 'ready' as const,
+      isTestScreen: true,
+    }
     await service.recordScreen({ ...common, screenKey: 'test-a' })
     advance(42_000)
     await service.recordScreen({ ...common, screenKey: 'test-b' })
@@ -372,7 +404,13 @@ describe('presenter session service', () => {
   it('keeps shown screens in command order with unique sequence numbers when commands overlap', async () => {
     const { service, base, start, store } = setup()
     const { session } = await start()
-    const common = { ...base, slug: session.slug, readiness: 'ready' as const, isTestScreen: true }
+    const common = {
+      ...base,
+      slug: session.slug,
+      kind: 'shown' as const,
+      readiness: 'ready' as const,
+      isTestScreen: true,
+    }
     await Promise.all(
       ['test-a', 'test-b', 'test-c'].map((screenKey) =>
         service.recordScreen({ ...common, screenKey }),
@@ -390,6 +428,7 @@ describe('presenter session service', () => {
       await service.recordScreen({
         ...base,
         slug: session.slug,
+        kind: 'shown',
         screenKey: 'test-a',
         readiness: 'ready',
         isTestScreen: true,

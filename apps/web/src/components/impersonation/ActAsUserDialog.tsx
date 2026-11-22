@@ -1,4 +1,4 @@
-import { endPresenterSessionNow } from '@/features/presenter/presenterRuntime'
+import { beginActAs } from '@/features/presenter/beginActAs'
 import { ApiError } from '@quiver/api-client'
 import { Button } from '@quiver/core-ui/components/ui/button'
 import {
@@ -69,8 +69,7 @@ export function ActAsUserDialog({ open, onOpenChange, initialOrgSlug }: ActAsUse
     setPendingId(userId)
     try {
       // A display session must not carry over into someone else's view of the data (AC-78).
-      await endPresenterSessionNow('acting_as_change')
-      await client.me.startImpersonation(userId)
+      await beginActAs(client, userId)
       await qc.invalidateQueries({ queryKey: ['session'] })
       await qc.invalidateQueries({ queryKey: ['featureAccess'] })
       onOpenChange(false)

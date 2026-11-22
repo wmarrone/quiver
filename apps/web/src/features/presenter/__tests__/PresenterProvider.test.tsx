@@ -1,6 +1,6 @@
-import { act, render, screen } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { ApiError } from '@quiver/api-client'
-import { PRESENTER_TIMERS, TEST_SCREENS } from '@quiver/care-presenter'
+import { PRESENTER_TIMERS, TEST_SCREENS, publishTestLiveData } from '@quiver/care-presenter'
 import { QueryClient } from '@tanstack/react-query'
 import { useEffect } from 'react'
 import { MemoryRouter, useNavigate } from 'react-router-dom'
@@ -29,6 +29,7 @@ const carePresenter = {
   resume: vi.fn(),
   heartbeat: vi.fn(),
   recordScreen: vi.fn(),
+  recordHidden: vi.fn(),
   changeVisit: vi.fn(),
   suspend: vi.fn(),
   end: vi.fn(),
@@ -167,6 +168,7 @@ beforeEach(() => {
   window.sessionStorage.clear()
   carePresenter.heartbeat.mockResolvedValue(session())
   carePresenter.recordScreen.mockResolvedValue({})
+  carePresenter.recordHidden.mockResolvedValue({ screen: null, deduped: false })
   carePresenter.suspend.mockResolvedValue(session({ status: 'suspended' }))
   carePresenter.end.mockResolvedValue(session({ status: 'ended' }))
 })
@@ -309,9 +311,63 @@ describe('PresenterProvider', () => {
     // The shown screen is recorded for the session (metadata only).
     expect(carePresenter.recordScreen).toHaveBeenCalledWith(
       SESSION_SLUG,
-      expect.objectContaining({ screenKey: 'test-a', isTestScreen: true }),
+      expect.objectContaining({ kind: 'shown', screenKey: 'test-a', isTestScreen: true }),
       'practice-slug',
     )
+  })
+
+  it('re-renders a live screen in place when its data changes, without a new shown row (AC-09)', async () => {
+    const wall = blankWall()
+    mount(() => wall as unknown as Window)
+    await startAndPair(wall)
+    act(() => presenter.show('test-live'))
+    await flush()
+    const records = carePresenter.recordScreen.mock.calls.length
+    const renders = sent(wall).filter((m) => m['type'] === 'render').length
+    act(() => publishTestLiveData({ ready: true }))
+    await flush()
+    expect(carePresenter.recordScreen.mock.calls.length).toBe(records)
+    expect(sent(wall).filter((m) => m['type'] === 'render').length).toBe(renders + 1)
+  })
+
+  it('the next session does not render the previous patient’s screen data (C14)', async () => {
+    const wall = blankWall()
+    mount(() => wall as unknown as Window)
+    await startAndPair(wall)
+    act(() => presenter.show('test-live'))
+    await flush()
+    act(() => publishTestLiveData({ ready: true }))
+    await flush()
+    await act(async () => {
+      await presenter.endSession()
+    })
+    await startAndPair(wall)
+    act(() => presenter.show('test-live'))
+    await flush()
+    const renders = sent(wall).filter((m) => m['type'] === 'render')
+    const last = renders.at(-1)
+    expect(last?.['viewModel']).toMatchObject({ readiness: 'not_ready' })
+  })
+
+  it('the banner ends the session, or ends and closes the display, from another page (AC-41)', async () => {
+    const wall = blankWall()
+    mount(() => wall as unknown as Window)
+    await startAndPair(wall)
+    act(() => navigateTo('/'))
+    fireEvent.click(screen.getByRole('button', { name: 'End' }))
+    await flush()
+    expect(carePresenter.end).toHaveBeenCalledWith(SESSION_SLUG, 'provider_end', 'practice-slug')
+
+    cleanup()
+    carePresenter.end.mockClear()
+    const wall2 = blankWall()
+    mount(() => wall2 as unknown as Window)
+    await startAndPair(wall2)
+    act(() => navigateTo('/'))
+    fireEvent.click(screen.getByRole('button', { name: 'End and close display' }))
+    await flush()
+    expect(carePresenter.end).toHaveBeenCalledWith(SESSION_SLUG, 'provider_close', 'practice-slug')
+    expect(sentTypes(wall2)).toContain('close')
   })
 
   it('ends the session on the server and clears the wall when the provider ends it', async () => {
@@ -353,6 +409,21 @@ describe('PresenterProvider', () => {
     // While the provider decides, no screen can be pushed to the wall.
     act(() => presenter.show('test-b'))
     expect(sentTypes(wall)).toEqual(['neutral'])
+
+    carePresenter.recordScreen.mockClear()
+    wall.postMessage.mockClear()
+    const nonce = presenter.session?.nonce ?? null
+    act(() =>
+      fromWall(wall, {
+        v: 1,
+        type: 'state',
+        nonce,
+        showing: { kind: 'live', screenKey: 'test-a', seq: 1 },
+      }),
+    )
+    expect(sentTypes(wall)).toContain('neutral')
+    expect(sentTypes(wall)).not.toContain('render')
+    expect(carePresenter.recordScreen).not.toHaveBeenCalled()
   })
 
   it('does not treat a list page or another area as a patient change', async () => {

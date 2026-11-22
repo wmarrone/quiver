@@ -4,6 +4,8 @@ export {
   listPresentable,
   type PresentableScreen,
   type PresentableScreenProps,
+  type ScreenDataContext,
+  type ScreenDataSource,
   type ScreenFilterOptions,
   type ScreenInput,
   type ScreenViewModel,
@@ -30,7 +32,7 @@ export {
   type WallState,
 } from './wallMachine'
 export { CARE_SCREENS, SCREEN_REGISTRY, includeTestScreensFor } from './screens'
-export { TEST_SCREENS } from './testScreens/testScreens'
+export { TEST_SCREENS, publishTestLiveData } from './testScreens/testScreens'
 export { ScreenBody } from './wall/ScreenBody'
 export { WallApp, type WallAppProps } from './wall/WallApp'
 export { WALL_BODY_PX, WALL_MIN_BODY_PX } from './wall/wallStyles'

@@ -12,6 +12,11 @@ import { http, HttpResponse } from 'msw'
 import { setupServer } from 'msw/node'
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 
+const endPresenterSessionNow = vi.hoisted(() => vi.fn(async () => undefined))
+vi.mock('@/features/presenter/presenterRuntime', () => ({
+  endPresenterSessionNow,
+}))
+
 const loc: LocationResponse = {
   id: 10,
   slug: 'hq',
@@ -273,11 +278,16 @@ describe('UserList', () => {
   it('shows Impersonate for platform operator on admin org users route', async () => {
     const user = userEvent.setup()
     let posted: unknown
+    let impersonationStarted = false
+    endPresenterSessionNow.mockImplementation(async () => {
+      expect(impersonationStarted).toBe(false)
+    })
     server.use(
       http.get(`${testApiBase}/auth/session`, () =>
         HttpResponse.json({ principal: operatorSessionPrincipal, impersonation: null }),
       ),
       http.post(`${testApiBase}/api/me/impersonate`, async ({ request }) => {
+        impersonationStarted = true
         posted = await request.json()
         return new HttpResponse(null, { status: 204 })
       }),
@@ -303,6 +313,8 @@ describe('UserList', () => {
       ).toBeGreaterThanOrEqual(1)
       await user.click(screen.getAllByRole('button', { name: /^Impersonate$/i })[0]!)
       await waitFor(() => expect(posted).toEqual({ userId: 1 }))
+      expect(endPresenterSessionNow).toHaveBeenCalledWith('acting_as_change')
+      expect(impersonationStarted).toBe(true)
       await waitFor(() => expect(assignMock).toHaveBeenCalledWith('/'))
     } finally {
       Object.defineProperty(window, 'location', { configurable: true, value: origLoc })

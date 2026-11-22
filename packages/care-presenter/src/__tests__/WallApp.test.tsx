@@ -2,6 +2,7 @@ import { act, cleanup, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ProviderToWallMessage } from '@quiver/types'
 import { SCREEN_REGISTRY } from '../screens'
+import { TEST_SCREENS } from '../testScreens/testScreens'
 import { PRESENTER_TIMERS as T } from '../timers'
 import { WallApp } from '../wall/WallApp'
 
@@ -150,7 +151,8 @@ describe('neutral and live screens', () => {
       send(renderMsg(key))
       const labelEl = screen.getByTestId('wall-patient-label')
       expect(labelEl.textContent).toContain('Testy McTestface')
-      expect(labelEl.textContent).toContain('1950-01-02')
+      expect(labelEl.textContent).toContain('1/2/1950')
+      expect(labelEl.textContent).not.toContain('1950-01-02')
       expect(screen.getByTestId('wall-screen').contains(labelEl)).toBe(false)
     }
   })
@@ -226,8 +228,87 @@ describe('failing to neutral and clearing (BR-4, BR-7, AC-45, AC-57)', () => {
       .map((p) => (p as { m: { type: string; showing?: unknown } }).m)
       .filter((m) => m.type === 'state')
     expect(states.at(-1)?.showing).toMatchObject({ kind: 'live', screenKey: 'test-b' })
+    expect(screen.getByTestId('wall-screen').textContent).toContain('Test screen B')
     act(() => tick())
     expect(posted.length).toBeGreaterThan(states.length)
+  })
+
+  it('a screen that throws, or one the registry does not offer, fails to neutral and reports that (AC-21, AC-77)', () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    const boom = {
+      ...TEST_SCREENS[0]!,
+      key: 'boom',
+      name: 'Boom',
+      Render: () => {
+        throw new Error('screen failed')
+      },
+    }
+    const posted: unknown[] = []
+    const opener = { postMessage: vi.fn((m: unknown) => posted.push(m)) }
+    const w = fakeWindow()
+    render(
+      <WallApp
+        staffOrigin={STAFF}
+        registry={[boom]}
+        includeTestScreens
+        win={w.win}
+        opener={opener as unknown as Window}
+        now={now}
+      />,
+    )
+    const send = (msg: ProviderToWallMessage) => act(() => w.send(msg, { source: opener }))
+    send(pair())
+    send(renderMsg('boom', { readiness: 'ready' }))
+    expect(screen.getByTestId('wall-neutral')).toBeTruthy()
+    expect(screen.queryByTestId('wall-patient-label')).toBeNull()
+    send(renderMsg('missing', { readiness: 'ready' }))
+    expect(screen.getByTestId('wall-neutral')).toBeTruthy()
+    const showings = posted
+      .filter((m) => (m as { type?: string }).type === 'state')
+      .map((m) => (m as { showing: { kind: string } }).showing)
+    expect(showings.at(-1)).toEqual({ kind: 'neutral' })
+    error.mockRestore()
+  })
+
+  it('a live screen that is switched off fails to neutral, and the next report matches the DOM (AC-21)', () => {
+    const shown = { ...TEST_SCREENS[0]!, key: 'switch-me', name: 'Switch me' }
+    const posted: unknown[] = []
+    const opener = { postMessage: vi.fn((m: unknown) => posted.push(m)) }
+    const w = fakeWindow()
+    const props = {
+      staffOrigin: STAFF,
+      includeTestScreens: true,
+      win: w.win,
+      opener: opener as unknown as Window,
+      now,
+    }
+    const view = render(<WallApp {...props} registry={[shown]} />)
+    const send = (msg: ProviderToWallMessage) => act(() => w.send(msg, { source: opener }))
+    const showings = () =>
+      posted
+        .filter((m) => (m as { type?: string }).type === 'state')
+        .map((m) => (m as { showing: { kind: string } }).showing)
+    send(pair())
+    send(renderMsg('switch-me', { readiness: 'ready' }))
+    expect(screen.getByTestId('wall-patient-label')).toBeTruthy()
+    expect(screen.getByTestId('wall-screen')).toBeTruthy()
+    expect(showings().at(-1)).toMatchObject({ kind: 'live', screenKey: 'switch-me' })
+    view.rerender(<WallApp {...props} registry={[{ ...shown, enabled: false }]} />)
+    expect(screen.getByTestId('wall-neutral')).toBeTruthy()
+    expect(screen.queryByTestId('wall-patient-label')).toBeNull()
+    expect(showings().at(-1)).toEqual({ kind: 'neutral' })
+  })
+
+  it('draws a shown screen in the DOM within the 1 second command budget (AC-29)', () => {
+    const started = clock
+    const { send } = setup()
+    send(pair())
+    clock += 250
+    send(renderMsg('test-a'))
+    expect(screen.getByTestId('wall-screen').textContent).toContain('Test screen A')
+    expect(screen.getByTestId('wall-patient-label').textContent).toContain('1/2/1950')
+    expect(clock - started).toBeGreaterThan(0)
+    expect(clock - started).toBeLessThan(T.commandLatencyMs)
   })
 })
 

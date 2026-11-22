@@ -1,3 +1,4 @@
+import { SCREEN_REGISTRY } from '@quiver/care-presenter'
 import type { CarePresenterEndReason, CarePresenterSessionRecord } from '@quiver/types'
 import { Badge } from '@quiver/core-ui/components/ui/badge'
 import { Card, CardContent, CardHeader, CardTitle } from '@quiver/core-ui/components/ui/card'
@@ -35,6 +36,11 @@ function durationLabel(seconds: number | null): string {
   return `${Math.floor(seconds / 60)} min ${seconds % 60} s`
 }
 
+function screenLabel(key: string): { label: string; retired: boolean } {
+  const found = SCREEN_REGISTRY.find((screen) => screen.key === key)
+  return found == null ? { label: key, retired: true } : { label: found.name, retired: false }
+}
+
 function SessionRow({ record }: { record: CarePresenterSessionRecord }) {
   const { session, screens } = record
   return (
@@ -57,16 +63,23 @@ function SessionRow({ record }: { record: CarePresenterSessionRecord }) {
         <p className="text-muted-foreground text-sm">No screens were shown.</p>
       ) : (
         <ol className="flex flex-col gap-1 text-sm">
-          {screens.map((s) => (
-            <li key={s.seq} className="flex flex-wrap items-center gap-2">
-              <span>{s.screenKey}</span>
-              {s.isTestScreen ? <Badge variant="outline">Test</Badge> : null}
-              {s.readiness !== 'ready' ? <Badge variant="warning">Not ready</Badge> : null}
-              <span className="text-muted-foreground text-xs">
-                {formatDateTime(s.shownAt)} · {durationLabel(s.durationSeconds)}
-              </span>
-            </li>
-          ))}
+          {screens.map((s) => {
+            const named = screenLabel(s.screenKey)
+            return (
+              <li key={s.seq} className="flex flex-wrap items-center gap-2">
+                <span>{named.label}</span>
+                {named.retired ? <Badge variant="outline">Retired</Badge> : null}
+                {s.isTestScreen ? <Badge variant="outline">Test</Badge> : null}
+                {s.readiness === 'not_applicable' ? (
+                  <Badge variant="secondary">Not applicable</Badge>
+                ) : null}
+                {s.readiness === 'not_ready' ? <Badge variant="warning">Not ready</Badge> : null}
+                <span className="text-muted-foreground text-xs">
+                  {formatDateTime(s.shownAt)} · {durationLabel(s.durationSeconds)}
+                </span>
+              </li>
+            )
+          })}
         </ol>
       )}
     </li>

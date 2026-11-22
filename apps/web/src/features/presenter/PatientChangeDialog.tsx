@@ -22,8 +22,8 @@ export function PatientChangeDialog() {
         <DialogHeader>
           <DialogTitle>You are on a different patient</DialogTitle>
           <DialogDescription>
-            The display has gone blank so the first patient&apos;s information is not left on
-            screen. End the display session, or go back to continue it.
+            The display is on the welcome screen so the first patient&apos;s information is not left
+            on screen. End the display session, or go back to continue it.
           </DialogDescription>
         </DialogHeader>
         <DialogFooter>

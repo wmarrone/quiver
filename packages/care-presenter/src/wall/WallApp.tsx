@@ -148,6 +148,11 @@ export function WallApp(props: WallAppProps) {
       ? findPresentable(registry, content.screenKey, { includeTestScreens })
       : null
 
+  // A live screen the registry no longer offers is not what we draw, so the report must say neutral.
+  useEffect(() => {
+    if (content.kind === 'live' && screen == null) dispatch({ type: 'screenFailed' })
+  }, [content, screen, dispatch])
+
   return (
     <div style={wallRootStyle} data-testid="wall-root">
       {content.kind === 'live' && screen != null ? (

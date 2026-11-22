@@ -226,6 +226,27 @@ export function createTypeormCarePresenterStore(dataSource: DataSource): CarePre
       return rows.map(screenRow)
     },
 
+    async hideOpenScreen(sessionId, hiddenAt) {
+      return dataSource.transaction(async (em) => {
+        const locked = await em
+          .getRepository(CarePresenterSession)
+          .createQueryBuilder('s')
+          .setLock('pessimistic_write')
+          .where('s.id = :id', { id: sessionId })
+          .getOne()
+        if (locked == null || locked.endedAt != null) return { kind: 'not_active' as const }
+        const repo = em.getRepository(CarePresenterScreenShown)
+        const open = await repo.findOne({
+          where: { sessionId, hiddenAt: IsNull() },
+          order: { seq: 'DESC' },
+        })
+        if (open == null) return { kind: 'ok' as const, screen: null }
+        open.hiddenAt = hiddenAt
+        const saved = await repo.save(open)
+        return { kind: 'ok' as const, screen: screenRow(saved) }
+      })
+    },
+
     async showScreen(row) {
       return dataSource.transaction(async (em) => {
         // The session row lock is what serializes concurrent commands for one session.

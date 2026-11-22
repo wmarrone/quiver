@@ -25,7 +25,8 @@ The browser may block the window the first time. Allow pop-ups for the staff app
 | The provider signs out, switches organization, starts or stops acting as another user, or the sign-in expires | The display clears first, then the session ends.                                                                                                         |
 | The display window is closed by hand                                                                          | After 10 seconds the session ends. The provider can reopen the window sooner.                                                                            |
 | The connection between the windows is lost                                                                    | The display goes neutral after 10 seconds. The provider has 5 minutes to reconnect.                                                                      |
-| The display window never connects                                                                             | After 2 minutes the window closes and the session ends.                                                                                                  |
+| The display window never connects                                                                             | After 2 minutes the window closes and the session ends. Mark confirmed this wait on Nov 22, 2026.                                                        |
+| The display is on its welcome screen (the window was closed, contact was lost, or another patient was opened) | Time on that screen is not counted. The same screen is recorded again when it comes back.                                                                |
 | Paired with nothing shown                                                                                     | Ends after 15 minutes.                                                                                                                                   |
 | Live with no provider activity anywhere in Quiver                                                             | A warning appears on any page at 58 minutes. The session ends at 60 minutes.                                                                             |
 | The provider's tab is closed or the computer sleeps                                                           | The server ends the session (10 seconds after a closed tab, 5 minutes without a heartbeat).                                                              |
@@ -34,7 +35,7 @@ The browser may block the window the first time. Allow pop-ups for the staff app
 | A second session is started                                                                                   | One open session per user. The provider is offered a way to end the open one. A stale session in another organization is closed first.                   |
 | A second window on the same computer                                                                          | One session per computer. The provider can ask the other window to end its session.                                                                      |
 
-The visit can be changed during a session while it stays on the same day in the visit location's time zone. A visit on a different day needs a new session.
+The visit can be changed during a session while it stays on the same day in the visit location's time zone. Choosing a visit on a different day ends the session. Today that check runs from the visit picker on the presenter view. A future way of opening a visit, including a Bolt launch, has to run the same check.
 
 ## History
 

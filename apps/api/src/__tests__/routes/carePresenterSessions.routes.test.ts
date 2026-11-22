@@ -137,6 +137,7 @@ describe('presenter session routes', () => {
       expect(
         (
           await request(h.app).post(`/api/cdr/presenter-sessions/${slug}/screens`).send({
+            kind: 'shown',
             screenKey: 'test-a',
             readiness: 'ready',
             isTestScreen: true,
@@ -270,12 +271,30 @@ describe('presenter session routes', () => {
       const h = harness()
       const slug = (await request(h.app).post('/api/cdr/presenter-sessions').send(START)).body
         .session.slug as string
-      const body = { screenKey: 'test-a', readiness: 'ready', isTestScreen: true }
+      const body = { kind: 'shown', screenKey: 'test-a', readiness: 'ready', isTestScreen: true }
       const a = await request(h.app).post(`/api/cdr/presenter-sessions/${slug}/screens`).send(body)
       const b = await request(h.app).post(`/api/cdr/presenter-sessions/${slug}/screens`).send(body)
       expect(a.body.deduped).toBe(false)
       expect(b.body.deduped).toBe(true)
       expect(h.store.screens).toHaveLength(1)
+    })
+
+    it('closes the open screen when the wall leaves live, then records the same key again', async () => {
+      const h = harness()
+      const slug = (await request(h.app).post('/api/cdr/presenter-sessions').send(START)).body
+        .session.slug as string
+      const shown = { kind: 'shown', screenKey: 'test-a', readiness: 'ready', isTestScreen: true }
+      await request(h.app).post(`/api/cdr/presenter-sessions/${slug}/screens`).send(shown)
+      const hidden = await request(h.app)
+        .post(`/api/cdr/presenter-sessions/${slug}/screens`)
+        .send({ kind: 'hidden' })
+      expect(hidden.status).toBe(200)
+      expect(hidden.body.screen.hiddenAt).toEqual(expect.any(String))
+      const again = await request(h.app)
+        .post(`/api/cdr/presenter-sessions/${slug}/screens`)
+        .send(shown)
+      expect(again.body.deduped).toBe(false)
+      expect(h.store.screens).toHaveLength(2)
     })
 
     it('409s a visit on a different day and leaves the session open', async () => {
@@ -397,7 +416,7 @@ describe('presenter session routes', () => {
         .session.slug as string
       await request(h.app)
         .post(`/api/cdr/presenter-sessions/${slug}/screens`)
-        .send({ screenKey: 'test-a', readiness: 'ready', isTestScreen: true })
+        .send({ kind: 'shown', screenKey: 'test-a', readiness: 'ready', isTestScreen: true })
       h.auditLog.mockClear()
       const res = await request(h.app).get(
         `/api/cdr/patients/${slug24('patone')}/presenter-sessions?visit=${slug24('visitone')}`,

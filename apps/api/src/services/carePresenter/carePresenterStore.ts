@@ -128,5 +128,13 @@ export interface CarePresenterStore {
   showScreen(
     row: NewPresenterScreen,
   ): Promise<{ kind: 'ok'; screen: PresenterScreenRow; deduped: boolean } | { kind: 'not_active' }>
+  /**
+   * Closes the open shown-screens row without appending one, so time the wall was not live is not
+   * counted. Null when nothing was open.
+   */
+  hideOpenScreen(
+    sessionId: number,
+    hiddenAt: Date,
+  ): Promise<{ kind: 'ok'; screen: PresenterScreenRow | null } | { kind: 'not_active' }>
   listScreens(sessionIds: number[]): Promise<PresenterScreenRow[]>
 }

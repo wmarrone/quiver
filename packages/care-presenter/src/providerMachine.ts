@@ -16,6 +16,10 @@ export interface ProviderState {
   marker: string | null
   /** The screen the provider has made live. */
   liveScreenKey: string | null
+  /** Seq of the render last sent. A wall report matches only when this agrees (AC-09, AC-21). */
+  renderSeq: number
+  /** True while the provider is on a different patient: the wall stays on the welcome screen. */
+  held: boolean
   /** What the wall last reported it is actually showing (AC-21). */
   wallShowing: PresenterWallShowing | null
   lastWallContactAt: number | null
@@ -42,6 +46,8 @@ export function initialProviderState(now: number): ProviderState {
     nonce: null,
     marker: null,
     liveScreenKey: null,
+    renderSeq: 0,
+    held: false,
     wallShowing: null,
     lastWallContactAt: null,
     waitingSince: null,
@@ -73,6 +79,12 @@ export type ProviderEvent =
   /** The wall said goodbye, or the provider saw the window is closed. */
   | { type: 'wallClosed'; now: number }
   | { type: 'show'; screenKey: string; now: number }
+  /** Underlying screen data changed. Re-renders in place when that screen is live (AC-09, C14). */
+  | { type: 'screenDataChanged'; screenKey: string; now: number }
+  /** The provider opened a different patient. The wall leaves that patient's content (AC-42). */
+  | { type: 'holdWall'; now: number }
+  /** The provider returned to the session's patient. */
+  | { type: 'releaseWall'; now: number }
   | { type: 'activity'; now: number }
   | { type: 'tick'; now: number }
   | { type: 'end'; reason: CarePresenterEndReason; now: number }
@@ -84,6 +96,8 @@ export type ProviderEffect =
   | { type: 'sendAck' }
   /** Append to the shown-screens record. */
   | { type: 'recordScreen'; screenKey: string }
+  /** Close the open shown-screens row so time the wall was not live is not counted. */
+  | { type: 'recordHidden' }
   | { type: 'endSession'; reason: CarePresenterEndReason; closeWall: boolean }
 
 export interface ProviderStep {
@@ -100,7 +114,13 @@ function isOpen(phase: ProviderPhase): boolean {
 function endStep(state: ProviderState, reason: CarePresenterEndReason): ProviderStep {
   if (!isOpen(state.phase)) return noop(state)
   return {
-    state: { ...state, phase: 'ended', endReason: reason, inactivityWarning: false },
+    state: {
+      ...state,
+      phase: 'ended',
+      endReason: reason,
+      inactivityWarning: false,
+      held: false,
+    },
     effects: [
       {
         type: 'endSession',
@@ -127,9 +147,251 @@ function recover(state: ProviderState, now: number): ProviderState {
 
 /** Effects that bring a (re)appearing wall in step with the provider (AC-36, AC-58). */
 function syncWall(state: ProviderState): ProviderEffect[] {
+  // A hold means the welcome screen, even though the provider's chosen screen is still remembered.
+  if (state.held) return [{ type: 'sendPair' }, { type: 'sendNeutral' }]
   return state.phase === 'live'
     ? [{ type: 'sendPair' }, { type: 'sendRender' }]
     : [{ type: 'sendPair' }]
+}
+
+function noteAdoption(state: ProviderState, event: ProviderEvent): ProviderState {
+  if (
+    state.adoptionPending &&
+    (event.type === 'wallHello' || event.type === 'wallState' || event.type === 'wallClosed')
+  ) {
+    return { ...state, adoptionPending: false }
+  }
+  return state
+}
+
+function onSessionStarted(
+  _state: ProviderState,
+  event: Extract<ProviderEvent, { type: 'sessionStarted' }>,
+): ProviderStep {
+  return {
+    state: {
+      ...initialProviderState(event.now),
+      phase: 'waiting',
+      nonce: event.nonce,
+      marker: event.marker,
+      waitingSince: event.now,
+    },
+    effects: [],
+  }
+}
+
+function onSessionRestored(
+  state: ProviderState,
+  event: Extract<ProviderEvent, { type: 'sessionRestored' }>,
+): ProviderStep {
+  const phase = event.liveScreenKey == null ? 'paired' : 'live'
+  return {
+    state: {
+      ...initialProviderState(event.now),
+      phase,
+      nonce: event.nonce,
+      marker: event.marker,
+      liveScreenKey: event.liveScreenKey,
+      lastWallContactAt: event.now,
+      pairedSince: event.now,
+      adoptionPending: true,
+    },
+    effects: syncWall({ ...state, phase }),
+  }
+}
+
+function onWallHello(
+  state: ProviderState,
+  event: Extract<ProviderEvent, { type: 'wallHello' }>,
+): ProviderStep {
+  if (state.phase === 'waiting') {
+    const next: ProviderState = {
+      ...state,
+      phase: 'paired',
+      pairedSince: event.now,
+      lastWallContactAt: event.now,
+    }
+    return { state: next, effects: [{ type: 'sendPair' }] }
+  }
+  if (state.phase === 'disconnected') {
+    const next = recover(state, event.now)
+    return { state: next, effects: resumeLive(state, next) }
+  }
+  if (state.phase === 'paired' || state.phase === 'live') {
+    const next = { ...state, lastWallContactAt: event.now }
+    return { state: next, effects: syncWall(next) }
+  }
+  return noop(state)
+}
+
+function onWallState(
+  state: ProviderState,
+  event: Extract<ProviderEvent, { type: 'wallState' }>,
+): ProviderStep {
+  if (!event.paired) {
+    return onWallHello(state, { type: 'wallHello', now: event.now })
+  }
+  if (!isOpen(state.phase) || state.phase === 'waiting') return noop(state)
+  let next: ProviderState = {
+    ...state,
+    wallShowing: event.showing,
+    lastWallContactAt: event.now,
+  }
+  const wasDisconnected = next.phase === 'disconnected'
+  if (wasDisconnected) next = recover(next, event.now)
+  const effects: ProviderEffect[] = [{ type: 'sendAck' }]
+  // A reconnect while the provider is on another patient is still the welcome screen. Recording
+  // here would open a shown-screens row for a screen the wall is not drawing.
+  if (wasDisconnected && !next.held && next.phase === 'live' && next.liveScreenKey != null) {
+    effects.push({ type: 'recordScreen', screenKey: next.liveScreenKey })
+  }
+  const showing = event.showing
+  if (next.held) {
+    if (showing.kind === 'live') effects.push({ type: 'sendNeutral' })
+  } else if (next.phase === 'live') {
+    const matches =
+      showing.kind === 'live' &&
+      showing.screenKey === next.liveScreenKey &&
+      showing.seq === next.renderSeq
+    if (!matches) effects.push({ type: 'sendRender' })
+  } else if (next.phase === 'paired' && showing.kind === 'live') {
+    effects.push({ type: 'sendNeutral' })
+  }
+  return { state: next, effects }
+}
+
+/** Pair (and render, when live) a wall that just came back, and start a new shown-screens row. */
+function resumeLive(before: ProviderState, next: ProviderState): ProviderEffect[] {
+  const effects = syncWall(next)
+  if (
+    !next.held &&
+    before.phase === 'disconnected' &&
+    next.phase === 'live' &&
+    next.liveScreenKey != null
+  ) {
+    effects.push({ type: 'recordScreen', screenKey: next.liveScreenKey })
+  }
+  return effects
+}
+
+function onWallClosed(
+  state: ProviderState,
+  event: Extract<ProviderEvent, { type: 'wallClosed' }>,
+): ProviderStep {
+  if (state.phase === 'waiting') return endStep(state, 'wall_closed')
+  if (state.phase === 'paired' || state.phase === 'live') {
+    return {
+      state: {
+        ...state,
+        phase: 'disconnected',
+        cause: 'wall_closed',
+        resumePhase: state.phase,
+        disconnectedSince: event.now,
+        wallShowing: null,
+      },
+      effects: state.phase === 'live' ? [{ type: 'recordHidden' }] : [],
+    }
+  }
+  return noop(state)
+}
+
+function onShow(
+  state: ProviderState,
+  event: Extract<ProviderEvent, { type: 'show' }>,
+): ProviderStep {
+  if (state.held) return noop(state)
+  if (state.phase !== 'paired' && state.phase !== 'live') return noop(state)
+  const touched: ProviderState = {
+    ...state,
+    lastActivityAt: event.now,
+    inactivityWarning: false,
+  }
+  if (state.liveScreenKey === event.screenKey && state.phase === 'live') {
+    return noop(touched)
+  }
+  return {
+    state: {
+      ...touched,
+      phase: 'live',
+      liveScreenKey: event.screenKey,
+      renderSeq: state.renderSeq + 1,
+    },
+    effects: [{ type: 'sendRender' }, { type: 'recordScreen', screenKey: event.screenKey }],
+  }
+}
+
+function onScreenDataChanged(
+  state: ProviderState,
+  event: Extract<ProviderEvent, { type: 'screenDataChanged' }>,
+): ProviderStep {
+  if (state.held || state.phase !== 'live' || state.liveScreenKey !== event.screenKey) {
+    return noop(state)
+  }
+  return {
+    state: { ...state, renderSeq: state.renderSeq + 1 },
+    effects: [{ type: 'sendRender' }],
+  }
+}
+
+function onHoldWall(state: ProviderState): ProviderStep {
+  if (state.held || !isOpen(state.phase)) return noop(state)
+  const effects: ProviderEffect[] = [{ type: 'sendNeutral' }]
+  if (state.phase === 'live') effects.push({ type: 'recordHidden' })
+  return { state: { ...state, held: true }, effects }
+}
+
+function onReleaseWall(state: ProviderState): ProviderStep {
+  if (!state.held) return noop(state)
+  const next: ProviderState = { ...state, held: false }
+  if (state.phase === 'live' && state.liveScreenKey != null) {
+    return {
+      state: { ...next, renderSeq: state.renderSeq + 1 },
+      effects: [{ type: 'sendRender' }, { type: 'recordScreen', screenKey: state.liveScreenKey }],
+    }
+  }
+  if (state.phase === 'paired' || state.phase === 'disconnected') {
+    return { state: next, effects: [{ type: 'sendPair' }] }
+  }
+  return { state: next, effects: [] }
+}
+
+function onActivity(
+  state: ProviderState,
+  event: Extract<ProviderEvent, { type: 'activity' }>,
+): ProviderStep {
+  if (!isOpen(state.phase)) return noop(state)
+  return noop({ ...state, lastActivityAt: event.now, inactivityWarning: false })
+}
+
+function onEnd(state: ProviderState, event: Extract<ProviderEvent, { type: 'end' }>): ProviderStep {
+  return endStep(state, event.reason)
+}
+
+function onTick(
+  state: ProviderState,
+  event: Extract<ProviderEvent, { type: 'tick' }>,
+): ProviderStep {
+  return tick(state, event.now)
+}
+
+const HANDLERS = {
+  sessionStarted: onSessionStarted,
+  sessionRestored: onSessionRestored,
+  wallHello: onWallHello,
+  wallState: onWallState,
+  wallClosed: onWallClosed,
+  show: onShow,
+  screenDataChanged: onScreenDataChanged,
+  holdWall: (state, _event) => onHoldWall(state),
+  releaseWall: (state, _event) => onReleaseWall(state),
+  activity: onActivity,
+  tick: onTick,
+  end: onEnd,
+} satisfies {
+  [K in ProviderEvent['type']]: (
+    state: ProviderState,
+    event: Extract<ProviderEvent, { type: K }>,
+  ) => ProviderStep
 }
 
 /**
@@ -137,124 +399,32 @@ function syncWall(state: ProviderState): ProviderEffect[] {
  * is testable (R10.7). Effects are instructions for the host; the machine performs no I/O.
  */
 export function reduceProvider(state: ProviderState, event: ProviderEvent): ProviderStep {
-  // Anything from the wall means it is still there, so a restored session has found its window.
-  if (
-    state.adoptionPending &&
-    (event.type === 'wallHello' || event.type === 'wallState' || event.type === 'wallClosed')
-  ) {
-    state = { ...state, adoptionPending: false }
-  }
+  const current = noteAdoption(state, event)
   switch (event.type) {
     case 'sessionStarted':
-      return {
-        state: {
-          ...initialProviderState(event.now),
-          phase: 'waiting',
-          nonce: event.nonce,
-          marker: event.marker,
-          waitingSince: event.now,
-        },
-        effects: [],
-      }
+      return HANDLERS.sessionStarted(current, event)
     case 'sessionRestored':
-      return {
-        state: {
-          ...initialProviderState(event.now),
-          phase: event.liveScreenKey == null ? 'paired' : 'live',
-          nonce: event.nonce,
-          marker: event.marker,
-          liveScreenKey: event.liveScreenKey,
-          lastWallContactAt: event.now,
-          pairedSince: event.now,
-          adoptionPending: true,
-        },
-        effects: syncWall({
-          ...state,
-          phase: event.liveScreenKey == null ? 'paired' : 'live',
-        }),
-      }
-    case 'wallHello': {
-      if (state.phase === 'waiting') {
-        const next: ProviderState = {
-          ...state,
-          phase: 'paired',
-          pairedSince: event.now,
-          lastWallContactAt: event.now,
-        }
-        return { state: next, effects: [{ type: 'sendPair' }] }
-      }
-      if (state.phase === 'disconnected') {
-        const next = recover(state, event.now)
-        return { state: next, effects: syncWall(next) }
-      }
-      if (state.phase === 'paired' || state.phase === 'live') {
-        const next = { ...state, lastWallContactAt: event.now }
-        return { state: next, effects: syncWall(next) }
-      }
-      return noop(state)
-    }
-    case 'wallState': {
-      if (!event.paired) {
-        // An unpaired wall is a wall that just opened (or dropped its pairing): treat it as hello.
-        return reduceProvider(state, { type: 'wallHello', now: event.now })
-      }
-      if (!isOpen(state.phase) || state.phase === 'waiting') return noop(state)
-      let next: ProviderState = {
-        ...state,
-        wallShowing: event.showing,
-        lastWallContactAt: event.now,
-      }
-      if (next.phase === 'disconnected') next = recover(next, event.now)
-      const effects: ProviderEffect[] = [{ type: 'sendAck' }]
-      const showing = event.showing
-      if (next.phase === 'live') {
-        const matches = showing.kind === 'live' && showing.screenKey === next.liveScreenKey
-        if (!matches) effects.push({ type: 'sendRender' })
-      } else if (next.phase === 'paired' && showing.kind === 'live') {
-        effects.push({ type: 'sendNeutral' })
-      }
-      return { state: next, effects }
-    }
-    case 'wallClosed': {
-      if (state.phase === 'waiting') return endStep(state, 'wall_closed')
-      if (state.phase === 'paired' || state.phase === 'live') {
-        return {
-          state: {
-            ...state,
-            phase: 'disconnected',
-            cause: 'wall_closed',
-            resumePhase: state.phase,
-            disconnectedSince: event.now,
-            wallShowing: null,
-          },
-          effects: [],
-        }
-      }
-      return noop(state)
-    }
-    case 'show': {
-      if (state.phase !== 'paired' && state.phase !== 'live') return noop(state)
-      const touched: ProviderState = {
-        ...state,
-        lastActivityAt: event.now,
-        inactivityWarning: false,
-      }
-      if (state.liveScreenKey === event.screenKey && state.phase === 'live') {
-        // AC-30: repeating the command on the live screen does nothing.
-        return noop(touched)
-      }
-      return {
-        state: { ...touched, phase: 'live', liveScreenKey: event.screenKey },
-        effects: [{ type: 'sendRender' }, { type: 'recordScreen', screenKey: event.screenKey }],
-      }
-    }
+      return HANDLERS.sessionRestored(current, event)
+    case 'wallHello':
+      return HANDLERS.wallHello(current, event)
+    case 'wallState':
+      return HANDLERS.wallState(current, event)
+    case 'wallClosed':
+      return HANDLERS.wallClosed(current, event)
+    case 'show':
+      return HANDLERS.show(current, event)
+    case 'screenDataChanged':
+      return HANDLERS.screenDataChanged(current, event)
+    case 'holdWall':
+      return HANDLERS.holdWall(current, event)
+    case 'releaseWall':
+      return HANDLERS.releaseWall(current, event)
     case 'activity':
-      if (!isOpen(state.phase)) return noop(state)
-      return noop({ ...state, lastActivityAt: event.now, inactivityWarning: false })
-    case 'end':
-      return endStep(state, event.reason)
+      return HANDLERS.activity(current, event)
     case 'tick':
-      return tick(state, event.now)
+      return HANDLERS.tick(current, event)
+    case 'end':
+      return HANDLERS.end(current, event)
     default: {
       const exhaustive: never = event
       return exhaustive
@@ -298,7 +468,6 @@ function checkContact(state: ProviderState, now: number): ProviderStep {
   if (state.lastWallContactAt == null) return noop(state)
   if (now - state.lastWallContactAt < PRESENTER_TIMERS.graceMs) return noop(state)
   const lostAt = state.lastWallContactAt
-  // A restored session whose wall never answered: the window was closed (AC-47), not out of contact.
   if (state.adoptionPending) return endStep(state, 'wall_closed')
   const disconnected: ProviderState = {
     ...state,
@@ -308,7 +477,10 @@ function checkContact(state: ProviderState, now: number): ProviderStep {
     disconnectedSince: lostAt,
     wallShowing: null,
   }
-  if (now - lostAt >= PRESENTER_TIMERS.recoveryMs)
-    return endStep(disconnected, 'disconnect_timeout')
-  return noop(disconnected)
+  const hidden: ProviderEffect[] = state.phase === 'live' ? [{ type: 'recordHidden' }] : []
+  if (now - lostAt >= PRESENTER_TIMERS.recoveryMs) {
+    const ended = endStep(disconnected, 'disconnect_timeout')
+    return { state: ended.state, effects: [...hidden, ...ended.effects] }
+  }
+  return { state: disconnected, effects: hidden }
 }

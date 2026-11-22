@@ -15,6 +15,31 @@ import { WALL_BODY_PX, WALL_MIN_BODY_PX } from '../wall/wallStyles'
 
 const headingStyle: CSSProperties = { fontSize: 48, fontWeight: 700, margin: '0 0 24px' }
 
+type DataListener = (data: unknown) => void
+const testLiveListeners = new Set<DataListener>()
+
+/** Test-only: the host's subscription delivers this as the test-live screen's data (AC-09, C14). */
+export function publishTestLiveData(data: unknown): void {
+  for (const listener of testLiveListeners) listener(data)
+}
+
+const testLiveSource = {
+  subscribe(_ctx: { patientSlug: string; visitSlug: string }, onData: DataListener): () => void {
+    testLiveListeners.add(onData)
+    return () => {
+      testLiveListeners.delete(onData)
+    }
+  },
+}
+
+function TestLiveTools() {
+  return (
+    <button type="button" onClick={() => publishTestLiveData({ ready: true })}>
+      Simulate the result arriving
+    </button>
+  )
+}
+
 function labelOf(vm: ScreenViewModel): string {
   return typeof vm.testSessionLabel === 'string' ? vm.testSessionLabel : 'Test Session'
 }
@@ -88,6 +113,8 @@ const liveUpdateScreen: PresentableScreen = {
       <p>{labelOf(viewModel)}</p>
     </div>
   ),
+  dataSource: testLiveSource,
+  ProviderTools: TestLiveTools,
 }
 
 /** Lets a team check a wall: 24 px text, contrast, and a caption sample (AC-66 to AC-68). */

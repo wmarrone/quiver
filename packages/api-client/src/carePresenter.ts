@@ -17,7 +17,7 @@ import { parseWithSchema } from './parseResponse.js'
 const sessionEnvelopeSchema = z.object({ session: carePresenterSessionSchema })
 const activeEnvelopeSchema = z.object({ session: carePresenterSessionSchema.nullable() })
 const screenEnvelopeSchema = z.object({
-  screen: carePresenterShownScreenSchema,
+  screen: carePresenterShownScreenSchema.nullable(),
   deduped: z.boolean(),
 })
 
@@ -39,9 +39,19 @@ export type CarePresenterApi = {
   heartbeat(slug: string, xOrgContext?: string): Promise<CarePresenterSession>
   recordScreen(
     slug: string,
-    body: { screenKey: string; readiness: CarePresenterReadiness; isTestScreen: boolean },
+    body: {
+      kind: 'shown'
+      screenKey: string
+      readiness: CarePresenterReadiness
+      isTestScreen: boolean
+    },
     xOrgContext?: string,
-  ): Promise<{ screen: CarePresenterShownScreen; deduped: boolean }>
+  ): Promise<{ screen: CarePresenterShownScreen | null; deduped: boolean }>
+  /** Closes the open shown-screens row. The wall was not showing it (disconnect, patient change). */
+  recordHidden(
+    slug: string,
+    xOrgContext?: string,
+  ): Promise<{ screen: CarePresenterShownScreen | null; deduped: boolean }>
   changeVisit(slug: string, visitSlug: string, xOrgContext?: string): Promise<CarePresenterSession>
   suspend(
     slug: string,
@@ -100,6 +110,13 @@ export function createCarePresenterApi(client: ApiRequester): CarePresenterApi {
       const raw = await client.request<unknown>('POST', `${one(slug)}/screens`, {
         ...ctx(xOrgContext),
         body,
+      })
+      return parseWithSchema(screenEnvelopeSchema, raw, 'CarePresenterRecordScreen')
+    },
+    async recordHidden(slug, xOrgContext) {
+      const raw = await client.request<unknown>('POST', `${one(slug)}/screens`, {
+        ...ctx(xOrgContext),
+        body: { kind: 'hidden' },
       })
       return parseWithSchema(screenEnvelopeSchema, raw, 'CarePresenterRecordScreen')
     },

@@ -14,13 +14,18 @@ export const startCarePresenterSessionRequestSchema = z
   .object({ patientSlug: slugSchema, visitSlug: slugSchema })
   .strict()
 
-export const recordCarePresenterScreenRequestSchema = z
-  .object({
-    screenKey: carePresenterScreenKeySchema,
-    readiness: z.enum(CARE_PRESENTER_READINESS),
-    isTestScreen: z.boolean(),
-  })
-  .strict()
+/** `shown` appends a row. `hidden` closes the open row so a gap is not counted as viewing time. */
+export const recordCarePresenterScreenRequestSchema = z.discriminatedUnion('kind', [
+  z
+    .object({
+      kind: z.literal('shown'),
+      screenKey: carePresenterScreenKeySchema,
+      readiness: z.enum(CARE_PRESENTER_READINESS),
+      isTestScreen: z.boolean(),
+    })
+    .strict(),
+  z.object({ kind: z.literal('hidden') }).strict(),
+])
 
 /** `visitSlug` is required, so an empty PATCH body is rejected (R4.7). */
 export const changeCarePresenterVisitRequestSchema = z.object({ visitSlug: slugSchema }).strict()

@@ -104,6 +104,22 @@ describe('carePresenter api', () => {
     expect(init.keepalive).toBeUndefined()
   })
 
+  it('recordHidden posts kind hidden on the screens route and accepts a null screen', async () => {
+    server.use(
+      http.post(
+        `${baseUrl}/api/cdr/presenter-sessions/${slug('sess')}/screens`,
+        async ({ request }) => {
+          expect(request.headers.get('x-org-context')).toBe('acme')
+          expect(await request.json()).toEqual({ kind: 'hidden' })
+          return HttpResponse.json({ screen: null, deduped: false })
+        },
+      ),
+    )
+    const client = new ApiClient({ baseUrl, defaultTimeoutMs: 0 })
+    const r = await client.carePresenter.recordHidden(slug('sess'), 'acme')
+    expect(r).toEqual({ screen: null, deduped: false })
+  })
+
   it('listForPatient passes the visit filter as a query param', async () => {
     server.use(
       http.get(`${baseUrl}/api/cdr/patients/${slug('pat')}/presenter-sessions`, ({ request }) => {

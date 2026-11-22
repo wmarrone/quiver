@@ -167,6 +167,8 @@ describe('loss of contact while both windows exist (AC-56 to AC-59)', () => {
     const lost = run([{ type: 'tick', now: t0 + T.graceMs }], liveState)
     expect(lost.state.phase).toBe('disconnected')
     expect(lost.state.cause).toBe('lost')
+    expect(quiet.effects).not.toContainEqual({ type: 'recordHidden' })
+    expect(lost.effects).toEqual([{ type: 'recordHidden' }])
   })
 
   it('restores the live screen when contact returns within 5 minutes (AC-58)', () => {
@@ -219,7 +221,11 @@ describe('wall window closed by hand (AC-47)', () => {
     const closed = run([...live(), { type: 'wallClosed', now: t0 + 100 }]).state
     const back = run([{ type: 'wallHello', now: t0 + 5000 }], closed)
     expect(back.state.phase).toBe('live')
-    expect(back.effects).toEqual([{ type: 'sendPair' }, { type: 'sendRender' }])
+    expect(back.effects).toEqual([
+      { type: 'sendPair' },
+      { type: 'sendRender' },
+      { type: 'recordScreen', screenKey: 'test-a' },
+    ])
   })
 })
 
@@ -267,6 +273,89 @@ describe('provider page refresh (AC-60)', () => {
     expect(heard.state.phase).toBe('disconnected')
     expect(heard.state.cause).toBe('lost')
     expect(heard.state.adoptionPending).toBe(false)
+  })
+})
+
+describe('live updates and a held wall (AC-09, AC-42)', () => {
+  it('re-sends the render when the wall reports a stale seq (AC-09)', () => {
+    const shown = run(live())
+    const stale = run(
+      [
+        {
+          type: 'wallState',
+          showing: { kind: 'live', screenKey: 'test-a', seq: shown.state.renderSeq - 1 },
+          paired: true,
+          now: t0 + 50,
+        },
+      ],
+      shown.state,
+    )
+    expect(stale.effects).toContainEqual({ type: 'sendRender' })
+    expect(stale.effects.some((e) => e.type === 'recordScreen')).toBe(false)
+    const fresh = run(
+      [
+        {
+          type: 'wallState',
+          showing: { kind: 'live', screenKey: 'test-a', seq: shown.state.renderSeq },
+          paired: true,
+          now: t0 + 50,
+        },
+      ],
+      shown.state,
+    )
+    expect(fresh.effects).not.toContainEqual({ type: 'sendRender' })
+  })
+
+  it('re-renders in place when screen data changes, without a new shown-screens row (AC-09)', () => {
+    const shown = run(live())
+    const updated = run(
+      [{ type: 'screenDataChanged', screenKey: 'test-a', now: t0 + 20 }],
+      shown.state,
+    )
+    expect(updated.effects).toEqual([{ type: 'sendRender' }])
+    expect(updated.state.renderSeq).toBe(shown.state.renderSeq + 1)
+  })
+
+  it('hides the shown row when the wall closes or the provider opens another patient, and records again on return', () => {
+    const shown = run(live()).state
+    const closed = run([{ type: 'wallClosed', now: t0 + 10 }], shown)
+    expect(closed.effects).toEqual([{ type: 'recordHidden' }])
+    const held = run([{ type: 'holdWall', now: t0 + 10 }], shown)
+    expect(held.effects).toEqual([{ type: 'sendNeutral' }, { type: 'recordHidden' }])
+    expect(held.state.held).toBe(true)
+    const back = run([{ type: 'releaseWall', now: t0 + 20 }], held.state)
+    expect(back.effects).toContainEqual({ type: 'recordScreen', screenKey: 'test-a' })
+    expect(back.state.held).toBe(false)
+    const paired = run(started()).state
+    expect(run([{ type: 'holdWall', now: t0 + 10 }], paired).effects).not.toContainEqual({
+      type: 'recordHidden',
+    })
+    expect(run([{ type: 'releaseWall', now: t0 + 20 }], paired).effects).toEqual([])
+  })
+
+  it('keeps the welcome screen while another patient is open, including after a reconnect', () => {
+    const shown = run(live()).state
+    const held = run([{ type: 'holdWall', now: t0 + 10 }], shown).state
+    const stillOnPatient = run(
+      [
+        {
+          type: 'wallState',
+          showing: { kind: 'live', screenKey: 'test-a', seq: held.renderSeq },
+          paired: true,
+          now: t0 + 20,
+        },
+      ],
+      held,
+    )
+    expect(stillOnPatient.effects).toContainEqual({ type: 'sendNeutral' })
+    expect(stillOnPatient.effects).not.toContainEqual({ type: 'sendRender' })
+    expect(stillOnPatient.effects.some((e) => e.type === 'recordScreen')).toBe(false)
+
+    const lost = run([{ type: 'tick', now: t0 + 20 + T.graceMs }], stillOnPatient.state).state
+    const back = run([{ type: 'wallHello', now: t0 + 30_000 }], lost)
+    expect(back.state.held).toBe(true)
+    expect(back.effects).toEqual([{ type: 'sendPair' }, { type: 'sendNeutral' }])
+    expect(back.effects.some((e) => e.type === 'recordScreen')).toBe(false)
   })
 })
 

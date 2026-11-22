@@ -152,6 +152,14 @@ export function createMemoryCarePresenterStore(fx: MemoryFixtures): CarePresente
       screens.push(created)
       return { kind: 'ok', screen: created, deduped: false }
     },
+    async hideOpenScreen(sessionId, hiddenAt) {
+      const session = sessions.find((x) => x.id === sessionId)
+      if (session == null || session.endedAt != null) return { kind: 'not_active' }
+      const open = screens.filter((x) => x.sessionId === sessionId && x.hiddenAt == null).at(-1)
+      if (open == null) return { kind: 'ok', screen: null }
+      open.hiddenAt = hiddenAt
+      return { kind: 'ok', screen: open }
+    },
     async listScreens(sessionIds) {
       return screens.filter((x) => sessionIds.includes(x.sessionId))
     },

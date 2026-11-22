@@ -84,7 +84,7 @@ export type EndOutcome =
   | { kind: 'not_found' }
 
 export type RecordScreenOutcome =
-  | { kind: 'ok'; screen: CarePresenterShownScreen; deduped: boolean }
+  | { kind: 'ok'; screen: CarePresenterShownScreen | null; deduped: boolean }
   | { kind: 'not_found' }
   | { kind: 'not_active' }
 
@@ -115,14 +115,21 @@ export interface CarePresenterService {
     slug: string
   }): Promise<SessionOutcome>
   suspend(input: { orgId: number; presenterUserId: number; slug: string }): Promise<SessionOutcome>
-  recordScreen(input: {
-    orgId: number
-    presenterUserId: number
-    slug: string
-    screenKey: string
-    readiness: CarePresenterReadiness
-    isTestScreen: boolean
-  }): Promise<RecordScreenOutcome>
+  recordScreen(
+    input: {
+      orgId: number
+      presenterUserId: number
+      slug: string
+    } & (
+      | {
+          kind: 'shown'
+          screenKey: string
+          readiness: CarePresenterReadiness
+          isTestScreen: boolean
+        }
+      | { kind: 'hidden' }
+    ),
+  ): Promise<RecordScreenOutcome>
   changeVisit(input: {
     orgId: number
     presenterUserId: number
@@ -374,6 +381,15 @@ export function createCarePresenterService(
       if (row.endedAt != null) return { kind: 'not_active' }
       const now = clock()
       await store.touchSession(row.id, { lastSeenAt: now })
+      if (input.kind === 'hidden') {
+        const hidden = await store.hideOpenScreen(row.id, now)
+        if (hidden.kind === 'not_active') return { kind: 'not_active' }
+        return {
+          kind: 'ok',
+          screen: hidden.screen == null ? null : screenDto(hidden.screen),
+          deduped: false,
+        }
+      }
       // AC-30, AC-64: the store treats the live screen being named again as no new entry.
       const shown = await store.showScreen({
         sessionId: row.id,

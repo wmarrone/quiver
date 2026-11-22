@@ -42,9 +42,11 @@ Provider phases: not started, waiting, paired, live, disconnected, ended. Timers
 | Visible warning before the inactivity end             | 2 minutes  |
 | Provider heartbeat to the server                      | 60 seconds |
 
+Mark confirmed the two-minute wait for a display that never connects on Nov 22, 2026. The other limits were confirmed in spec v0.2.2 Q12.
+
 ## Screens
 
-A screen is one `PresentableScreen` in the registry (`CARE_SCREENS`). The contract covers a key, a patient-friendly name and description, a preview model, a patient-safe flag, the appointment types it suits, an order, an on/off switch, provider-only notes, readiness for the patient and visit, a view-model builder, and a rendered body and a not-ready body. A screen that is not marked patient-safe, is switched off, or is incomplete cannot be offered. The suggested order follows the visit's appointment type, and the provider can show any screen out of order.
+A screen is one `PresentableScreen` in the registry (`CARE_SCREENS`). The contract covers a key, a patient-friendly name and description, a preview model, a patient-safe flag, the appointment types it suits, an order, an on/off switch, provider-only notes, readiness for the patient and visit, a view-model builder, and a rendered body and a not-ready body. A screen may also offer a `dataSource` and a `ProviderTools` component (C14). The provider subscribes to the data source while a session is open. When the live screen's data changes, the wall is sent a new render and no new shown-screens row is written. `ProviderTools` stays on the provider and is never sent to the wall. A screen that is not marked patient-safe, is switched off, or is incomplete cannot be offered. The suggested order follows the visit's appointment type, and the provider can show any screen out of order.
 
 Built-in test screens (`test-a` and its siblings, `test-live`, and `test-display-check`) are offered everywhere except production. They show a per-session label in their body, `Test Session` plus the pairing marker. The label tells two sessions apart by eye. It does not prove that sessions are isolated; isolation is proven by the tests and by the manual check. The wall still draws the patient's name and date of birth around them, as it does for every screen. Whether that is acceptable for test screens is an open ruling for Blackhat.
 
@@ -53,8 +55,8 @@ Built-in test screens (`test-a` and its siblings, `test-live`, and `test-display
 Two tables hold the record: one session row per start, and one row per screen shown. They hold the provider, the patient and visit as ids, the screen keys, readiness, whether it was a test screen, shown and hidden times, and the end reason. They never hold a name, date of birth, or screen content.
 
 - One open session per user per organization, enforced by a unique constraint on `(org_id, active_presenter_user_id)`. A start first sweeps the user's sessions in every organization, so a stale session in another organization cannot lock the user out. A second start in the same organization returns a conflict that names the open session so the provider can end it. A live session in another organization does not block a start; it is not named in a conflict and is closed by the sweep when it goes stale. The conflict slug is empty only when the open session ended between the failed insert and the lookup.
-- A same-day rule governs continuing a session across visits. Changing the visit within the same calendar day in the visit location's time zone (America/Chicago when the location has none) keeps the session. A visit on a different day ends the current session and needs a new one.
-- Repeating the live screen does nothing and does not create a second row.
+- A same-day rule governs continuing a session across visits. Changing the visit within the same calendar day in the visit location's time zone (America/Chicago when the location has none) keeps the session. A visit on a different day ends the current session with the reason visit change. Today only the visit picker on the presenter view can change the visit. A future Bolt launch or visit route must run the same check before it changes the visit.
+- Repeating the live screen does nothing and does not create a second row. Time the wall is not live is not counted. Closing the wall, losing contact past the 10-second grace, or opening another patient closes the open shown-screens row. Coming back live, or returning to the patient, records the same screen again as a new row. The gap between those rows is the pause. Both calls use `POST /presenter-sessions/:slug/screens`. The body is either a shown screen or a hidden marker, and the response screen is null when nothing was open.
 - Every handler first sweeps. A session suspended for more than 10 seconds ends as unplanned close. A session with no heartbeat for more than 5 minutes ends as unknown. The audit record for a swept session names the presenter as the actor, the session's own organization as both the actor and effective organization, and no act-as identity.
 - A failed start audit closes the new session at once (reason unknown), so no unaudited open session survives. That row stays in the patient's history with the end reason unknown, because the record is never deleted. The history list audit row names the patient.
 - Recording a shown screen runs in one transaction that locks the session row, and the provider sends record requests one at a time in command order, so the rows cannot arrive out of order.
@@ -64,17 +66,17 @@ Two tables hold the record: one session row per start, and one row per screen sh
 
 All routes live on the CDR router under `/api/cdr`, behind the clinical-review guard (`cdr.clinical-review.read` or `bullseye.viewer`) and PHI access. There is no new feature key and no operator variant.
 
-| Route                                      | Purpose                                               |
-| ------------------------------------------ | ----------------------------------------------------- |
-| `POST /presenter-sessions`                 | Start a session for a patient and visit.              |
-| `GET /presenter-sessions/active`           | The caller's open session, if any.                    |
-| `POST /presenter-sessions/:slug/resume`    | Resume after a reload. Audited.                       |
-| `POST /presenter-sessions/:slug/heartbeat` | The provider is still here. Not audited.              |
-| `POST /presenter-sessions/:slug/screens`   | Record the screen now shown. Not audited.             |
-| `PATCH /presenter-sessions/:slug/visit`    | Change the visit under the same-day rule.             |
-| `POST /presenter-sessions/:slug/suspend`   | The provider tab is going away. Not audited.          |
-| `POST /presenter-sessions/:slug/end`       | End with a reason. Audited.                           |
-| `GET /patients/:slug/presenter-sessions`   | History for a patient, optionally one visit. Audited. |
+| Route                                      | Purpose                                                               |
+| ------------------------------------------ | --------------------------------------------------------------------- |
+| `POST /presenter-sessions`                 | Start a session for a patient and visit.                              |
+| `GET /presenter-sessions/active`           | The caller's open session, if any.                                    |
+| `POST /presenter-sessions/:slug/resume`    | Resume after a reload. Audited.                                       |
+| `POST /presenter-sessions/:slug/heartbeat` | The provider is still here. Not audited.                              |
+| `POST /presenter-sessions/:slug/screens`   | Record the screen now shown, or that the wall left live. Not audited. |
+| `PATCH /presenter-sessions/:slug/visit`    | Change the visit under the same-day rule.                             |
+| `POST /presenter-sessions/:slug/suspend`   | The provider tab is going away. Not audited.                          |
+| `POST /presenter-sessions/:slug/end`       | End with a reason. Audited.                                           |
+| `GET /patients/:slug/presenter-sessions`   | History for a patient, optionally one visit. Audited.                 |
 
 A session that belongs to another user or another organization returns 404, not 403. Starting a session while acting as another user is refused. Ending one is allowed so teardown can always run. A session slug is an opaque 24-character slug. Audit rows carry numeric ids only.
 
