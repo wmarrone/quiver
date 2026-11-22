@@ -61,6 +61,9 @@ export const classValues = ['safe', 'phi', 'delete_rows'] as const
 /** Unknown JSON keys on a phi column. Omit means fail. */
 export const unmappedValues = ['drop', 'fail'] as const
 
+/** `ignore`: the walk does not read this column and it is copied as stored. */
+export const jsonWalkValues = ['ignore'] as const
+
 export const fakeFormats = [
   'guid',
   'email',
@@ -119,6 +122,8 @@ const EntryObject = z
     shape: z.enum(shapeValues).optional(),
     class: z.enum(classValues).optional(),
     unmapped: z.enum(unmappedValues).optional(),
+    /** Copy the whole JSON column as stored. Allowed only on a column the allowlist names. */
+    json_walk: z.enum(jsonWalkValues).optional(),
     orphan_policy: z.enum(['fail', 'clear', 'delete_row']).optional(),
     orphan_limit: z.number().int().positive().optional(),
     reason: z.string().min(1).optional(),

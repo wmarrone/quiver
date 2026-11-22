@@ -125,12 +125,12 @@ describe('json path remap on MySQL', () => {
     await conn.end()
   })
 
-  it('rewrites the 12 paths from the id map and the slug map', async () => {
+  it('rewrites the 11 paths from the id map and the slug map', async () => {
     const loaded = loadMap(fileURLToPath(new URL('../../classification-map.yaml', import.meta.url)))
     const paths = loaded.map.entries.filter(
       (item) => item.path !== undefined && item.action === 'structural_remap',
     )
-    expect(paths).toHaveLength(12)
+    expect(paths).toHaveLength(11)
     expect(paths.find((item) => item.path === 'member_slugs_json[]')?.remap_domain).toBe(
       'marketing_support_list_membership',
     )
@@ -170,7 +170,8 @@ describe('json path remap on MySQL', () => {
     expect(memberDoc).toEqual([membership])
     const [payload] = await conn.query('SELECT `payload_json` AS doc FROM `scheduled_work_item`')
     const locations = (payload as Array<{ doc: { locationSlugs: string[] } }>)[0]?.doc.locationSlugs
-    expect(locations?.[0]).not.toBe(oldSlug)
+    // QVR-216: payload_json is copied as stored, so its slugs are not remapped.
+    expect(locations?.[0]).toBe(oldSlug)
     const [grantText] = await conn.query(
       'SELECT CAST(`member_slugs_json` AS CHAR) AS text FROM `marketing_support_list_download_grant`',
     )
