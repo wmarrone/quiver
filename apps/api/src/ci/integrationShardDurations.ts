@@ -354,5 +354,12 @@ export const integrationShardSplit: IntegrationShardSplit = {
       shard: 2,
     },
     { path: 'apps/api/src/__tests__/noahEs/noahEs.targets.test.ts', ms: 300, shard: 2 },
+    // QVR-177 was not in measured run 44359648703. Time is an estimate.
+    // Shard 2 keeps the long KPI history file alone on shard 1.
+    {
+      path: 'apps/api/src/__tests__/iwms/storedFlags.api.integration.test.ts',
+      ms: 8000,
+      shard: 2,
+    },
   ],
 }
