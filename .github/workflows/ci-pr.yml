@@ -29,6 +29,8 @@ jobs:
       - name: Classify merge diff
         id: classify
         run: bash .github/scripts/classify-merge-diff.sh
+      - name: Turbo pin self-test
+        run: bash .github/scripts/pin-turbo.test.sh
 
   gitleaks:
     name: gitleaks
@@ -109,6 +111,7 @@ jobs:
       - run: pnpm lint
       - run: pnpm typecheck
       - run: pnpm build
+      - run: pnpm test:scripts
 
   api-unit:
     name: API unit shard ${{ matrix.shard }}/2

@@ -266,7 +266,11 @@ describe('noah es action locator', () => {
 
   it('does not count or log a rejection when the payload hash was already stored', async () => {
     upsertCapture.mockReset()
-    upsertCapture.mockResolvedValue({ captureId: '9', wasNew: false, slug: 'capslug0123456789abcd' })
+    upsertCapture.mockResolvedValue({
+      captureId: '9',
+      wasNew: false,
+      slug: 'capslug0123456789abcd',
+    })
     const marker = 'PAYLOAD_MARKER_DO_NOT_LOG'
     const over = `${'A'.repeat(NOAH_ES_BASE64_CAP_CHARS)}${marker}`
     const counts = emptyNoahEsHarvestCounts()
@@ -311,7 +315,11 @@ describe('noah es action locator', () => {
   it('stores a refused capture without superseding the last good payload', async () => {
     upsertCapture.mockReset()
     supersede.mockReset()
-    upsertCapture.mockResolvedValue({ captureId: '44', wasNew: true, slug: 'newslug0123456789abcd' })
+    upsertCapture.mockResolvedValue({
+      captureId: '44',
+      wasNew: true,
+      slug: 'newslug0123456789abcd',
+    })
     const chunk = 'h'.repeat(NOAH_ES_CAPTURE_STRING_CAP_BYTES)
     const body = { a: chunk, b: chunk, c: chunk }
     const counts = emptyNoahEsHarvestCounts()
@@ -359,11 +367,15 @@ describe('noah es action locator', () => {
     }
     expect(stored.rawPayload).toBeNull()
     expect(stored.restoreCurrentPayload).toBe(false)
-    expect(stored.parseRejections?.some((row) => row.reason === 'over_capture_total_cap')).toBe(true)
-    expect(stored.payloadHash).toBe(hashRefusedCapture(JSON.stringify({ a: chunk, b: chunk, c: chunk })).hex)
-    expect(updates.some((sql) => sql.includes('WHERE id = ?') && sql.includes('superseded_at'))).toBe(
+    expect(stored.parseRejections?.some((row) => row.reason === 'over_capture_total_cap')).toBe(
       true,
     )
+    expect(stored.payloadHash).toBe(
+      hashRefusedCapture(JSON.stringify({ a: chunk, b: chunk, c: chunk })).hex,
+    )
+    expect(
+      updates.some((sql) => sql.includes('WHERE id = ?') && sql.includes('superseded_at')),
+    ).toBe(true)
     expect(updates.some((sql) => sql.includes('parse_rejections_json'))).toBe(true)
     expect(counts.parseRejected.over_capture_total_cap).toBe(1)
     const logged = JSON.stringify(spy.mock.calls)

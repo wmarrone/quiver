@@ -1,4 +1,5 @@
 import type { MapEntry } from '../map/mapSchema.js'
+import { parentColumn } from '../map/parentColumn.js'
 import { logInfo } from '../log.js'
 import { quoteIdent, type SqlRow } from './liveSchema.js'
 import { checkNumericObject } from './numericObject.js'
@@ -22,10 +23,7 @@ export interface JsonWalkResult {
   paths: number
 }
 
-export function parentColumn(path: string): string {
-  const cut = path.search(/[.[]/)
-  return cut === -1 ? path : path.slice(0, cut)
-}
+export { parentColumn }
 
 /**
  * mysql2 parses a JSON column before we see it. A stored JSON string arrives as a
