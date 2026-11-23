@@ -1,3 +1,4 @@
+import { contractTypeName, licenseTypeName } from '@/components/operational/catalogTypeName'
 import {
   contractMatchesOpsContext,
   equipmentMatchesOpsContext,
@@ -13,7 +14,6 @@ import type {
   OpsLicenseResponse,
   VendorContractResponse,
 } from '@quiver/types'
-import { CONTRACT_TYPE_BY_KEY, LICENSE_TYPE_BY_KEY } from '@quiver/types'
 
 /** Overdue or due within this many days → critical. */
 export const CRITICAL_DAYS = 14
@@ -329,7 +329,7 @@ export function buildOpsSignals(
     const sev = lic.status === 'expired' ? ('critical' as const) : severityForDays(days)
     if (days != null && days <= INFO_DAYS) licenses90 += 1
     if (sev != null) {
-      const typeName = LICENSE_TYPE_BY_KEY.get(lic.licenseType)?.name ?? lic.licenseType
+      const typeName = licenseTypeName(lic.licenseType, lic.licenseTypeUnknown)
       attention.push({
         id: `license:${lic.slug}`,
         kind: 'license',
@@ -362,7 +362,7 @@ export function buildOpsSignals(
     const endSev = c.status === 'expired' ? ('critical' as const) : severityForDays(endDays)
     if (endDays != null && endDays <= INFO_DAYS) contracts90 += 1
     if (endSev != null) {
-      const typeName = CONTRACT_TYPE_BY_KEY.get(c.contractType)?.name ?? c.contractType
+      const typeName = contractTypeName(c.contractType, c.contractTypeUnknown)
       attention.push({
         id: `contract:${c.slug}`,
         kind: 'contract',
@@ -389,7 +389,7 @@ export function buildOpsSignals(
       const alreadyCriticalEnd =
         endSev === 'critical' && endDays != null && Math.abs((endDays ?? 0) - (noticeDays ?? 0)) < 2
       if (!alreadyCriticalEnd) {
-        const typeName = CONTRACT_TYPE_BY_KEY.get(c.contractType)?.name ?? c.contractType
+        const typeName = contractTypeName(c.contractType, c.contractTypeUnknown)
         attention.push({
           id: `notice:${c.slug}`,
           kind: 'notice',

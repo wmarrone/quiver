@@ -39,7 +39,8 @@ function license(deactivatedAt: Date | null) {
   }
 }
 
-function dataSource(row: unknown): DataSource {
+function dataSource(row: unknown, extra: unknown[] = []): DataSource {
+  const rows = row == null ? [] : [row, ...extra]
   const qb = {
     innerJoin: () => qb,
     select: () => qb,
@@ -47,7 +48,7 @@ function dataSource(row: unknown): DataSource {
     where: () => qb,
     orderBy: () => qb,
     andWhere: vi.fn(() => qb),
-    getMany: async () => (row == null ? [] : [row]),
+    getMany: async () => rows,
     getRawMany: async () => [],
   }
   return {
@@ -140,6 +141,29 @@ describe('ops license reads', () => {
       status: 404,
       type: '/problems/not-found',
       title: 'Ops license not found',
+    })
+  })
+
+  it('lists a known license beside an unknown stored code', async () => {
+    const known = license(null)
+    const unknown = { ...license(null), id: 2, slug: 'licunknown', licenseType: 99 }
+    const result = await listOpsLicenses(dataSource(known, [unknown]), principal, {
+      includeDeactivated: true,
+    })
+    expect(result).toMatchObject({
+      kind: 'ok',
+      body: [
+        { slug: 'lic1', licenseType: 'business_operating', licenseTypeUnknown: null },
+        { slug: 'licunknown', licenseType: null, licenseTypeUnknown: 'Unknown (code 99)' },
+      ],
+    })
+    const got = await getOpsLicense(dataSource(unknown), principal, {
+      slug: 'licunknown',
+      includeDeactivated: true,
+    })
+    expect(got).toMatchObject({
+      kind: 'ok',
+      body: { licenseTypeUnknown: 'Unknown (code 99)' },
     })
   })
 

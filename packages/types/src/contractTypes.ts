@@ -8,8 +8,9 @@ export interface ContractTypeDefinition {
 /**
  * Contract type vocabulary for `vendor_contract.contract_type`.
  * DB stores `code`; API/UI use `key`.
+ * Array order is the dropdown order. `code` is not the array index.
  */
-export const CONTRACT_TYPES: readonly ContractTypeDefinition[] = [
+export const CONTRACT_TYPES = [
   {
     code: 1,
     key: 'rent',
@@ -71,20 +72,75 @@ export const CONTRACT_TYPES: readonly ContractTypeDefinition[] = [
     description: 'Equipment maintenance or service contract.',
   },
   {
+    code: 12,
+    key: 'payer_agreement',
+    name: 'Payer agreement',
+    description: 'Agreement with a payer, such as a health plan or third-party administrator.',
+  },
+  {
+    code: 13,
+    key: 'marketing',
+    name: 'Marketing / advertising',
+    description: 'Marketing or advertising agreement.',
+  },
+  {
+    code: 14,
+    key: 'practice_software',
+    name: 'Practice software',
+    description: 'EMR, practice-management, or other practice software agreement.',
+  },
+  {
+    code: 15,
+    key: 'it_services',
+    name: 'IT services',
+    description: 'IT or managed-services agreement.',
+  },
+  {
+    code: 16,
+    key: 'referral_partnership',
+    name: 'Referral partnership',
+    description: 'Referral partnership agreement.',
+  },
+  {
+    code: 17,
+    key: 'equipment_rental',
+    name: 'Equipment rental',
+    description: 'Equipment rental agreement, distinct from equipment maintenance.',
+  },
+  {
+    code: 18,
+    key: 'peo',
+    name: 'PEO (professional employer organization)',
+    description: 'Professional employer organization agreement.',
+  },
+  {
+    code: 19,
+    key: 'debt_financing',
+    name: 'Debt / financing',
+    description:
+      'Non-mortgage debt, such as an equipment loan, line of credit, or acquisition note. Mortgages stay under Mortgage.',
+  },
+  {
+    code: 20,
+    key: 'oem_supply',
+    name: 'OEM supply / purchase commitment',
+    description: 'OEM supply agreement or purchase commitment.',
+  },
+  {
     code: 11,
     key: 'other',
     name: 'Other',
     description: 'Other vendor contract type.',
   },
-] as const
+] as const satisfies readonly ContractTypeDefinition[]
 
 export type ContractTypeKey = (typeof CONTRACT_TYPES)[number]['key']
 
-export const CONTRACT_TYPE_BY_CODE: ReadonlyMap<number, ContractTypeDefinition> = new Map(
+export const CONTRACT_TYPE_BY_CODE: ReadonlyMap<number, (typeof CONTRACT_TYPES)[number]> = new Map(
   CONTRACT_TYPES.map((t) => [t.code, t]),
 )
 
-export const CONTRACT_TYPE_BY_KEY: ReadonlyMap<string, ContractTypeDefinition> = new Map(
+export const CONTRACT_TYPE_BY_KEY: ReadonlyMap<string, (typeof CONTRACT_TYPES)[number]> = new Map(
   CONTRACT_TYPES.map((t) => [t.key, t]),
 )
 
