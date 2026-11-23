@@ -8,10 +8,8 @@ import { setupServer } from 'msw/node'
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
 
 function contract(
-  partial: Pick<
-    VendorContractResponse,
-    'slug' | 'vendorSlug' | 'documentCount' | 'hasPendingDocument'
-  >,
+  partial: Partial<VendorContractResponse> &
+    Pick<VendorContractResponse, 'slug' | 'vendorSlug' | 'documentCount' | 'hasPendingDocument'>,
 ): VendorContractResponse {
   return {
     id: 1,
@@ -75,6 +73,8 @@ const server = setupServer(
     ]),
   ),
   http.get(`${testApiBase}/api/locations`, () => HttpResponse.json([])),
+  http.get(`${testApiBase}/api/documents`, () => HttpResponse.json([])),
+  http.get(`${testApiBase}/api/contacts`, () => HttpResponse.json([])),
   http.get(`${testApiBase}/api/operating-units`, () => HttpResponse.json([])),
   http.get(`${testApiBase}/api/location-tags`, () => HttpResponse.json([])),
   http.get(`${testApiBase}/api/ops-scope/practices`, () =>
@@ -131,5 +131,69 @@ describe('VendorContractList documents', () => {
     })
     expect(screen.queryByRole('row', { name: /Pending Supply/ })).not.toBeInTheDocument()
     expect(screen.queryByRole('row', { name: /Bare Supply/ })).not.toBeInTheDocument()
+  })
+})
+
+describe('VendorContractList detail sheet', () => {
+  it('opens a read-only sheet from the row and not from a row action', async () => {
+    const user = userEvent.setup()
+    server.use(
+      http.get(`${testApiBase}/api/vendor-contracts`, () =>
+        HttpResponse.json([
+          contract({
+            slug: 'stored',
+            vendorSlug: 'stored-vendor',
+            documentCount: 1,
+            hasPendingDocument: false,
+            description: 'Roof lease <b>not html</b>',
+          }),
+          contract({
+            slug: 'retired',
+            vendorSlug: 'bare-vendor',
+            documentCount: 0,
+            hasPendingDocument: false,
+            description: 'Retired lease',
+            deactivatedAt: '2026-01-01T00:00:00.000Z',
+          }),
+        ]),
+      ),
+      http.get(`${testApiBase}/api/documents`, () =>
+        HttpResponse.json([
+          {
+            slug: 'doc1',
+            title: 'Lease PDF',
+            status: 'stored',
+            fileName: 'lease.pdf',
+            documentType: 'contract',
+            byteSize: '12',
+          },
+        ]),
+      ),
+    )
+    renderWithProviders(<VendorContractList />, {
+      initialEntries: ['/contracts'],
+      path: '/contracts',
+    })
+
+    const stored = await screen.findByRole('row', { name: /Stored Supply/ })
+    await user.click(within(stored).getByRole('button', { name: 'Docs' }))
+    expect(await screen.findByRole('dialog', { name: 'Documents' })).toBeInTheDocument()
+    expect(screen.queryByRole('dialog', { name: 'Rent / Lease' })).not.toBeInTheDocument()
+    await user.keyboard('{Escape}')
+
+    await user.click(screen.getByText('Stored Supply'))
+    const detail = await screen.findByRole('dialog', { name: 'Rent / Lease' })
+    expect(within(detail).getByText('Roof lease <b>not html</b>')).toBeInTheDocument()
+    expect(within(detail).getByText('Lease PDF')).toBeInTheDocument()
+    expect(within(detail).queryByRole('textbox')).not.toBeInTheDocument()
+
+    await user.click(within(detail).getByRole('button', { name: 'Edit' }))
+    expect(await screen.findByRole('dialog', { name: 'Edit contract' })).toBeInTheDocument()
+    await user.keyboard('{Escape}')
+
+    await user.click(screen.getByText('Bare Supply'))
+    const retired = await screen.findByRole('dialog', { name: 'Rent / Lease' })
+    expect(within(retired).getByRole('button', { name: 'Edit' })).toBeDisabled()
+    expect(within(retired).getByText(/Uploads stay closed/)).toBeInTheDocument()
   })
 })

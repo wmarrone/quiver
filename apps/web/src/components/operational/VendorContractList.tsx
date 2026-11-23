@@ -9,6 +9,7 @@ import {
   type OpsListContext,
 } from '@/components/operational/opsListContext'
 import { OPS_LENS_ALL, OpsOuTagFilters } from '@/components/operational/OpsOuTagFilters'
+import { VendorContractDetailSheet } from '@/components/operational/VendorContractDetailSheet'
 import { VendorContractForm } from '@/components/operational/VendorContractForm'
 import { useLocationsList } from '@/hooks/useLocations'
 import { useVendorContractsList } from '@/hooks/useVendorContracts'
@@ -55,6 +56,7 @@ export function VendorContractList({ context }: VendorContractListProps = {}) {
   const [tagFilter, setTagFilter] = useState<string>(OPS_LENS_ALL)
   const [formOpen, setFormOpen] = useState(false)
   const [editContract, setEditContract] = useState<VendorContractResponse | null>(null)
+  const [detailContract, setDetailContract] = useState<VendorContractResponse | null>(null)
   const [deactivateItem, setDeactivateItem] = useState<VendorContractResponse | null>(null)
   const [docsHost, setDocsHost] = useState<VendorContractResponse | null>(null)
   const [credsHost, setCredsHost] = useState<VendorContractResponse | null>(null)
@@ -322,6 +324,7 @@ export function VendorContractList({ context }: VendorContractListProps = {}) {
         columns={columns}
         getRowId={(r) => r.slug}
         accessibleName="Contracts"
+        onRowActivate={setDetailContract}
         toolbar={toolbar}
         toolbarEnd={toolbarEnd}
         isLoading={listQuery.isLoading}
@@ -354,6 +357,19 @@ export function VendorContractList({ context }: VendorContractListProps = {}) {
             noFilterMatches={showDeactivated || documentFilter !== 'all'}
           />
         }
+      />
+
+      <VendorContractDetailSheet
+        contract={detailContract}
+        open={detailContract != null}
+        onOpenChange={(open) => {
+          if (!open) setDetailContract(null)
+        }}
+        onEdit={(contract) => {
+          setDetailContract(null)
+          setEditContract(contract)
+          setFormOpen(true)
+        }}
       />
 
       <VendorContractForm
