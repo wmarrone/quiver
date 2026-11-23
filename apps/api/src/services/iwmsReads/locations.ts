@@ -16,6 +16,7 @@ import {
   type UsTimeZoneId,
 } from '@quiver/types'
 import { Location } from '../../entities/Location'
+import { storedBoolean } from './storedBoolean'
 import { LocationHours } from '../../entities/LocationHours'
 import { LocationTag } from '../../entities/LocationTag'
 import { LocationTagAssignment } from '../../entities/LocationTagAssignment'
@@ -103,7 +104,7 @@ export function locationToResponse(
       l.tenure != null
         ? ((LOCATION_TENURE_BY_CODE.get(l.tenure)?.key as LocationTenureKey | undefined) ?? null)
         : null,
-    hasMortgage: l.hasMortgage,
+    hasMortgage: storedBoolean(l.hasMortgage),
     occupiedSince: l.occupiedSince,
     operatingSchedule:
       l.operatingSchedule != null

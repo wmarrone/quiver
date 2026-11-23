@@ -164,6 +164,10 @@ Do not change `opsSignals.ts`. Restoring boolean `true` on the contract read is 
 - Agent tools `list_iwms_records` and `get_iwms_record` (`apps/api/src/mcp/tools.ts:147-162`) call those same routes. No MCP copy or redaction change. AC6 is the HTTP get, not a tool test that stubs the body.
 - No backfill. No change to `isClosed` or `autoSyncEnabled`. No spare column on the equipment table. No tri-state mortgage. No server-side `autoRenew` query parameter.
 
+### Raw reads
+
+Blackhat's plan review asked the build to search for raw SQL or `getRawMany` reads of `auto_renew`, `is_spare`, and `has_mortgage`. Those names appear on the three entity decorators, the migrations that created the columns, and a tenure comment. No query reads them with raw SQL. Import services assign the entity fields from the spreadsheet boolean, which is already a boolean before save.
+
 ### D8. In-flight overlap
 
 Branch the implementation from this master, not from `galen/qvr-179` and not from `galen/qvr-181`.

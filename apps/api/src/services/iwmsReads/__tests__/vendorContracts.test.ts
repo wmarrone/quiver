@@ -16,7 +16,7 @@ vi.mock('../../authz/nonclinicalHostScope', () => ({
 
 const created = new Date('2026-01-01T00:00:00Z')
 
-function contract(deactivatedAt: Date | null) {
+function contract(deactivatedAt: Date | null, autoRenew: boolean | number = false) {
   return {
     id: 1,
     slug: 'vc1',
@@ -32,7 +32,7 @@ function contract(deactivatedAt: Date | null) {
     startDate: null,
     endDate: null,
     renewalDate: null,
-    autoRenew: false,
+    autoRenew,
     cancellationNoticeDays: null,
     accountNumber: null,
     contactId: null,
@@ -143,6 +143,19 @@ describe('vendor contract reads', () => {
       kind: 'ok',
       body: { slug: 'vc1', scope: 'practice', vendorSlug: 'vendor1' },
     })
+  })
+
+  it('reads a stored 1 as auto-renew and a stored 0 as not', async () => {
+    const on = await getVendorContract(dataSource(contract(null, 1)), principal, {
+      slug: 'vc1',
+      includeDeactivated: false,
+    })
+    const off = await getVendorContract(dataSource(contract(null, 0)), principal, {
+      slug: 'vc1',
+      includeDeactivated: false,
+    })
+    expect(on).toMatchObject({ kind: 'ok', body: { autoRenew: true } })
+    expect(off).toMatchObject({ kind: 'ok', body: { autoRenew: false } })
   })
 
   it('lists contracts and hides out-of-unit rows', async () => {
