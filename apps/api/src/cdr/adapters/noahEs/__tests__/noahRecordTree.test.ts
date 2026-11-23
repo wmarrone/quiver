@@ -428,11 +428,15 @@ describe('noah record tree', () => {
   it('expands an over_review_budget action that is under the display cap', () => {
     const marker = 'PUBLIC-NOTE'
     const secret = 'NATIONAL-ID-MARKER'
+    const photoSecret = 'PHOTO-IDENTITY-MARKER'
     const slot = 'SLOT-MARKER'
     const input = {
-      ...action(`<Journal><Keep>${marker}</Keep><Ssnumber>${secret}</Ssnumber></Journal>`, {
-        privateBlob: slot,
-      }),
+      ...action(
+        `<Journal><Keep>${marker}</Keep><Ssnumber>${secret}</Ssnumber><Photo>${photoSecret}</Photo></Journal>`,
+        {
+          privateBlob: slot,
+        },
+      ),
       reviewBudget: { remainingBytes: 1 },
     }
     const detail = buildNoahEsActionDisplay(input)
@@ -441,6 +445,7 @@ describe('noah record tree', () => {
     expect(detail.expandable).toBe(true)
     expect(JSON.stringify(detail)).not.toContain(marker)
     expect(JSON.stringify(detail)).not.toContain(secret)
+    expect(JSON.stringify(detail)).not.toContain(photoSecret)
     expect(JSON.stringify(detail)).not.toContain(slot)
     const logs = vi.spyOn(console, 'log').mockImplementation(() => undefined)
     const warns = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
@@ -456,22 +461,32 @@ describe('noah record tree', () => {
     const json = JSON.stringify(inner.body)
     expect(json).toContain(marker)
     expect(json).not.toContain(secret)
+    expect(json).not.toContain(photoSecret)
     expect(json).not.toContain(slot)
+    expect(JSON.stringify(page.body)).not.toContain(secret)
+    expect(JSON.stringify(page.body)).not.toContain(photoSecret)
+    expect(JSON.stringify(page.body)).not.toContain(slot)
     expect(page.body.nodes.length).toBeLessThanOrEqual(MAX_LEAVES)
     expect(logged).not.toContain(secret)
+    expect(logged).not.toContain(photoSecret)
     expect(logged).not.toContain(slot)
   })
 
   it('a crafted cursor does not return a hidden body', () => {
     const secret = 'NATIONAL-ID-MARKER'
+    const photoSecret = 'PHOTO-IDENTITY-MARKER'
     const slot = 'SLOT-MARKER-VALUE'
-    const input = action(`<Root><Ssnumber>${secret}</Ssnumber><Keep>safe</Keep></Root>`, {
-      privateBlob: slot,
-    })
+    const input = action(
+      `<Root><Ssnumber>${secret}</Ssnumber><Photo>${photoSecret}</Photo><Keep>safe</Keep></Root>`,
+      {
+        privateBlob: slot,
+      },
+    )
     const aimed = open(input, encodeNoahRecordCursor({ i: [0], from: 0 }))
     expect(aimed.ok).toBe(true)
     if (!aimed.ok) return
     expect(JSON.stringify(aimed.body)).not.toContain(secret)
+    expect(JSON.stringify(aimed.body)).not.toContain(photoSecret)
     expect(JSON.stringify(aimed.body)).not.toContain(slot)
     expect(JSON.stringify(aimed.body)).toContain('safe')
     const junk = open(input, Buffer.from(secret, 'utf8').toString('base64url'))
@@ -480,5 +495,7 @@ describe('noah record tree', () => {
     expect(skipped.ok).toBe(true)
     if (!skipped.ok) return
     expect(JSON.stringify(skipped.body)).not.toContain(secret)
+    expect(JSON.stringify(skipped.body)).not.toContain(photoSecret)
+    expect(JSON.stringify(skipped.body)).not.toContain(slot)
   })
 })

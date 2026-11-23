@@ -60,6 +60,45 @@ describe('Noah record tree panel', () => {
     expect(screen.getByText('child-marker')).toBeInTheDocument()
   })
 
+  it('does not render national-identifier or photo identity markers', () => {
+    const nationalIdMarker = 'NATIONAL-ID-MARKER-TEST'
+    const photoMarker = 'PHOTO-IDENTITY-MARKER-TEST'
+    // Server-shaped fixture for a document that had both identity keys: those
+    // nodes are omitted, the private slot is an Encrypted node with no body,
+    // and only the public Keep node carries a value.
+    useNoahActionTree.mockImplementation(() => idle())
+    const view = render(
+      <NoahRecordTree
+        patientSlug="patslug"
+        action={{
+          captureSlug: 'capslug',
+          dataType: 1,
+          label: 'Audiogram',
+          actionDate: null,
+          sessionId: null,
+          presentation: 'public',
+          outline: [
+            { label: 'Encrypted', encrypted: true, expandable: false },
+            {
+              label: 'Unknown',
+              recordedName: 'Keep',
+              unknown: true,
+              expandable: true,
+              cursor: 'cursor-keep',
+            },
+          ],
+        }}
+      />,
+    )
+    expect(screen.getByText('Encrypted')).toBeInTheDocument()
+    expect(view.container.textContent).not.toContain(nationalIdMarker)
+    expect(view.container.textContent).not.toContain(photoMarker)
+    expect(view.container.innerHTML).not.toContain(nationalIdMarker)
+    expect(view.container.innerHTML).not.toContain(photoMarker)
+    expect(screen.queryByText(nationalIdMarker)).not.toBeInTheDocument()
+    expect(screen.queryByText(photoMarker)).not.toBeInTheDocument()
+  })
+
   it('renders the shared tree from the patient detail action row', () => {
     const detail = readFileSync(
       path.join(repoRoot, 'apps/web/src/components/clinicalReview/NoahPatientDetail.tsx'),
