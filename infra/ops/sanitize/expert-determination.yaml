@@ -61,3 +61,10 @@ determinations:
     role: unsigned
     rationale: 'Draft row for the parse-rejection column. The map classifies cdr_source_capture.parse_rejections_json as keep, operational metadata, no person. This row does not authorize a prod-clone pack until Mark signs it.'
     bad_value_addendum_sha256: '80bc7960a6fc9ee01034ceb51a2cf52ab6b3f28a3add55c9cb78a7384eecf7e7'
+  - map_version: 14
+    map_sha256: '61002e0114da217055eac57075d360f0913919ca5403c428a3354e7b7dea0159'
+    date: 2026-11-22
+    determiner: Mark
+    role: privacy officer
+    rationale: 'Whole-column ignore of scheduled_work_item.payload_json (QVR-216). The map copies that column as stored and does not walk its keys, including visit-date, precompute, cohort-recompute, and NOAH-drain payloads; location slugs inside it are no longer remapped. Signed by Mark as privacy officer with the merge of this change.'
+    bad_value_addendum_sha256: '80bc7960a6fc9ee01034ceb51a2cf52ab6b3f28a3add55c9cb78a7384eecf7e7'
