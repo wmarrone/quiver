@@ -42,7 +42,7 @@ export type NoahClinicalReviewAction = {
   actionDate: string | null
   sessionId: string | null
   presentation: 'public' | 'stub'
-  stubReason?: 'private' | 'unparsed'
+  stubReason?: 'unparsed'
   shortened?: boolean
   omittedField?: boolean
   /** Collapsed root nodes. Values and children arrive from the expand request. */

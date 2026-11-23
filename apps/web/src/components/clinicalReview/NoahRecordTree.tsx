@@ -24,8 +24,7 @@ export function NoahRecordTree({ patientSlug, action }: NoahRecordTreeProps) {
           Parse rejected: {rejection.reason} ({rejection.byteSize} bytes).
         </p>
       ))}
-      {action.stubReason === 'private' ? <p className="mt-2 text-sm">Encrypted</p> : null}
-      {action.presentation === 'stub' && action.stubReason !== 'private' ? (
+      {action.presentation === 'stub' ? (
         <p className="text-muted-foreground mt-2 text-sm">Not displayed.</p>
       ) : null}
       {action.expandable === true ? (

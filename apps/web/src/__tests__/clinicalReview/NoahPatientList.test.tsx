@@ -56,7 +56,8 @@ const detailState = vi.hoisted(() => ({
             actionDate: string | null
             sessionId: string | null
             presentation: 'public' | 'stub'
-            stubReason?: 'private' | 'unparsed'
+            stubReason?: 'unparsed'
+            outline?: Array<{ label: string; encrypted?: boolean; expandable?: boolean }>
             omittedField?: boolean
             parseRejections?: Array<{
               status: 'parse_rejected'
@@ -190,7 +191,7 @@ describe('Noah patient detail', () => {
     expect(screen.getByRole('button', { name: 'Retry' })).toBeInTheDocument()
   })
 
-  it('shows a private stub and links to the clinical chart', () => {
+  it('shows the Encrypted marker for a private slot and links to the clinical chart', () => {
     detailState.isLoading = false
     detailState.isError = false
     detailState.data = {
@@ -220,8 +221,8 @@ describe('Noah patient detail', () => {
               label: 'Fitting',
               actionDate: '2024-01-02T00:00:00.000Z',
               sessionId: null,
-              presentation: 'stub',
-              stubReason: 'private',
+              presentation: 'public',
+              outline: [{ label: 'Encrypted', encrypted: true, expandable: false }],
             },
           ],
         },

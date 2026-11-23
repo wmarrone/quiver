@@ -185,7 +185,7 @@ export const noahClinicalReviewActionSchema = z.object({
   actionDate: z.string().nullable(),
   sessionId: z.string().nullable(),
   presentation: z.enum(['public', 'stub']),
-  stubReason: z.enum(['private', 'unparsed']).optional(),
+  stubReason: z.enum(['unparsed']).optional(),
   shortened: z.boolean().optional(),
   omittedField: z.boolean().optional(),
   outline: z.array(noahRecordTreeNodeSchema).optional(),
