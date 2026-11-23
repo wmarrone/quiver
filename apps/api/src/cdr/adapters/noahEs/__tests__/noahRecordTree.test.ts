@@ -215,6 +215,33 @@ describe('noah record tree', () => {
     expect(JSON.stringify(page.body)).not.toContain('Photo')
   })
 
+  it.each([
+    ['Ssn', 'ALIAS-TEST-SSN'],
+    ['SocialSecurityNumber', 'ALIAS-TEST-SOCIALSECURITYNUMBER'],
+    ['NationalId', 'ALIAS-TEST-NATIONALID'],
+    ['NationalIdentifier', 'ALIAS-TEST-NATIONALIDENTIFIER'],
+    ['PatientPhoto', 'ALIAS-TEST-PATIENTPHOTO'],
+    ['Photograph', 'ALIAS-TEST-PHOTOGRAPH'],
+    // Mixed-case variant: matching is case-insensitive, so this must also be omitted.
+    ['sSn', 'ALIAS-TEST-MIXEDCASE'],
+  ])('omits the %s identity alias with no label, placeholder, or Encrypted node', (tag, marker) => {
+    const input = action(`<Root><${tag}>${marker}</${tag}><Keep>safe</Keep></Root>`)
+    const detail = buildNoahEsActionDisplay(input)
+    const outlineJson = JSON.stringify(detail)
+    expect(outlineJson).not.toContain(marker)
+    expect(outlineJson).not.toContain(tag)
+    expect(outlineJson).not.toContain('Encrypted')
+    const page = open(input, detail.outline?.[0]?.cursor)
+    expect(page.ok).toBe(true)
+    if (!page.ok) return
+    const json = JSON.stringify(page.body)
+    expect(json).not.toContain(marker)
+    expect(json).not.toContain(tag)
+    expect(json).not.toContain('Encrypted')
+    expect(page.body.nodes.some((node) => node.encrypted === true)).toBe(false)
+    expect(json).toContain('safe')
+  })
+
   it('omits a long opaque identity value without labeling it Encrypted', () => {
     const marker = 'A'.repeat(80)
     const input = action(`<Root><Ssnumber>${marker}</Ssnumber><Keep>safe</Keep></Root>`)
