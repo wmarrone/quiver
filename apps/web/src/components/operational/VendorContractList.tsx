@@ -15,7 +15,13 @@ import { useLocationsList } from '@/hooks/useLocations'
 import { useVendorContractsList } from '@/hooks/useVendorContracts'
 import { useVendorsList } from '@/hooks/useVendors'
 import type { VendorContractResponse } from '@quiver/types'
-import { CONTRACT_STATUS_BY_KEY, CONTRACT_TYPE_BY_KEY, OPS_SCOPE_BY_KEY } from '@quiver/types'
+import {
+  CONTRACT_STATUS_BY_KEY,
+  CONTRACT_TYPE_BY_KEY,
+  CONTRACT_TYPES,
+  OPS_SCOPE_BY_KEY,
+  type ContractTypeKey,
+} from '@quiver/types'
 import {
   DataTable,
   DataTableColumnHeader,
@@ -41,6 +47,10 @@ function isDocumentFilter(value: string): value is DocumentFilter {
   return value === 'all' || value === 'has' || value === 'none'
 }
 
+function isContractTypeFilter(value: string): value is ContractTypeKey | typeof OPS_LENS_ALL {
+  return value === OPS_LENS_ALL || CONTRACT_TYPES.some((type) => type.key === value)
+}
+
 type VendorContractListProps = {
   context?: OpsListContext
 }
@@ -52,6 +62,9 @@ function ownerLabel(c: VendorContractResponse): string {
 export function VendorContractList({ context }: VendorContractListProps = {}) {
   const [showDeactivated, setShowDeactivated] = useState(false)
   const [documentFilter, setDocumentFilter] = useState<DocumentFilter>('all')
+  const [contractTypeFilter, setContractTypeFilter] = useState<
+    ContractTypeKey | typeof OPS_LENS_ALL
+  >(OPS_LENS_ALL)
   const [operatingUnitFilter, setOperatingUnitFilter] = useState<string>(OPS_LENS_ALL)
   const [tagFilter, setTagFilter] = useState<string>(OPS_LENS_ALL)
   const [formOpen, setFormOpen] = useState(false)
@@ -100,10 +113,13 @@ export function VendorContractList({ context }: VendorContractListProps = {}) {
   }, [listQuery.data, locationsQuery.data, effectiveContext])
 
   const rows = useMemo(() => {
-    if (documentFilter === 'has') return contextRows.filter((c) => c.documentCount > 0)
-    if (documentFilter === 'none') return contextRows.filter((c) => c.documentCount === 0)
-    return contextRows
-  }, [contextRows, documentFilter])
+    return contextRows.filter((c) => {
+      if (documentFilter === 'has' && c.documentCount <= 0) return false
+      if (documentFilter === 'none' && c.documentCount !== 0) return false
+      if (contractTypeFilter !== OPS_LENS_ALL && c.contractType !== contractTypeFilter) return false
+      return true
+    })
+  }, [contextRows, documentFilter, contractTypeFilter])
 
   const columns = useMemo((): ColumnDef<VendorContractResponse>[] => {
     const cols: ColumnDef<VendorContractResponse>[] = [
@@ -269,6 +285,33 @@ export function VendorContractList({ context }: VendorContractListProps = {}) {
         practiceSlug={context?.practiceSlug}
       />
       <div className="space-y-2">
+        <Label id="contract-type-filter-label" htmlFor="contract-type-filter">
+          Contract type
+        </Label>
+        <Select
+          value={contractTypeFilter}
+          onValueChange={(value) => {
+            if (isContractTypeFilter(value)) setContractTypeFilter(value)
+          }}
+        >
+          <SelectTrigger
+            id="contract-type-filter"
+            aria-labelledby="contract-type-filter-label"
+            className="w-full sm:w-48"
+          >
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value={OPS_LENS_ALL}>All types</SelectItem>
+            {CONTRACT_TYPES.map((type) => (
+              <SelectItem key={type.key} value={type.key}>
+                {type.name}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      </div>
+      <div className="space-y-2">
         <Label id="contract-document-filter-label" htmlFor="contract-document-filter">
           Documents
         </Label>
@@ -341,20 +384,26 @@ export function VendorContractList({ context }: VendorContractListProps = {}) {
           <EmptyState
             icon={FileText}
             title={
-              showDeactivated || documentFilter !== 'all'
+              showDeactivated || documentFilter !== 'all' || contractTypeFilter !== OPS_LENS_ALL
                 ? 'No contracts match'
                 : 'No contracts yet'
             }
             description={
-              documentFilter === 'none'
-                ? 'Every contract in this list has a stored file. Choose All to see them.'
-                : documentFilter === 'has'
-                  ? 'No contract in this list has a stored file yet. Choose All to see them.'
-                  : showDeactivated
-                    ? 'Try turning off “Load deactivated” or add a contract.'
-                    : 'Add vendor contracts for leases, insurance, utilities, and facility services.'
+              contractTypeFilter !== OPS_LENS_ALL && documentFilter !== 'all'
+                ? 'No contracts match these filters. Choose All to see them.'
+                : documentFilter === 'none'
+                  ? 'Every contract in this list has a stored file. Choose All to see them.'
+                  : documentFilter === 'has'
+                    ? 'No contract in this list has a stored file yet. Choose All to see them.'
+                    : contractTypeFilter !== OPS_LENS_ALL
+                      ? 'No contracts of that type. Choose All types to see them.'
+                      : showDeactivated
+                        ? 'Try turning off “Load deactivated” or add a contract.'
+                        : 'Add vendor contracts for leases, insurance, utilities, and facility services.'
             }
-            noFilterMatches={showDeactivated || documentFilter !== 'all'}
+            noFilterMatches={
+              showDeactivated || documentFilter !== 'all' || contractTypeFilter !== OPS_LENS_ALL
+            }
           />
         }
       />

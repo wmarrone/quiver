@@ -196,4 +196,47 @@ describe('VendorContractList detail sheet', () => {
     expect(within(retired).getByRole('button', { name: 'Edit' })).toBeDisabled()
     expect(within(retired).getByText(/Uploads stay closed/)).toBeInTheDocument()
   })
+
+  it('filters contract type in the browser without another list request', async () => {
+    const user = userEvent.setup()
+    let loads = 0
+    server.use(
+      http.get(`${testApiBase}/api/vendor-contracts`, () => {
+        loads += 1
+        return HttpResponse.json([
+          contract({
+            slug: 'lease',
+            vendorSlug: 'stored-vendor',
+            documentCount: 0,
+            hasPendingDocument: false,
+            contractType: 'rent',
+          }),
+          contract({
+            slug: 'service',
+            vendorSlug: 'pending-vendor',
+            documentCount: 0,
+            hasPendingDocument: false,
+            contractType: 'hvac',
+          }),
+        ])
+      }),
+    )
+    renderWithProviders(<VendorContractList />, {
+      initialEntries: ['/contracts'],
+      path: '/contracts',
+    })
+
+    expect(await screen.findByText('Stored Supply')).toBeInTheDocument()
+    expect(screen.getByText('Pending Supply')).toBeInTheDocument()
+    const loadsAfterFirstPaint = loads
+
+    await user.click(screen.getByRole('combobox', { name: 'Contract type' }))
+    await user.click(screen.getByRole('option', { name: 'Rent / Lease' }))
+
+    await waitFor(() => {
+      expect(screen.queryByText('Pending Supply')).not.toBeInTheDocument()
+    })
+    expect(screen.getByText('Stored Supply')).toBeInTheDocument()
+    expect(loads).toBe(loadsAfterFirstPaint)
+  })
 })
