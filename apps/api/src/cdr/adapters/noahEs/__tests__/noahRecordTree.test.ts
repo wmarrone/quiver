@@ -265,6 +265,33 @@ describe('noah record tree', () => {
     expect(result.outline?.[0]?.value).toBeUndefined()
   })
 
+  it('prepends the Encrypted private-slot node on a root expand of an over_review_budget action', () => {
+    const slot = 'SLOT-MARKER-ROOT-EXPAND'
+    const xml = '<Journal><Keep>safe</Keep></Journal>'
+    const budgeted = {
+      ...action(xml, { privateBlob: slot }),
+      reviewBudget: { remainingBytes: 1 },
+    }
+    const detail = buildNoahEsActionDisplay(budgeted)
+    expect(detail.presentation).toBe('stub')
+    expect(detail.parseRejections?.[0]?.reason).toBe('over_review_budget')
+    expect(detail.expandable).toBe(true)
+    const outline = buildNoahEsActionDisplay(action(xml, { privateBlob: slot })).outline
+    expect(outline?.[0]).toEqual({ label: 'Encrypted', encrypted: true, expandable: false })
+    const page = open(budgeted)
+    expect(page.ok).toBe(true)
+    if (!page.ok) return
+    expect(page.body.nodes[0]).toEqual(outline?.[0])
+    expect(page.body.nodes[0]).not.toHaveProperty('value')
+    expect(page.body.nodes[0]).not.toHaveProperty('unit')
+    expect(page.body.nodes[0]).not.toHaveProperty('length')
+    expect(page.body.nodes[0]).not.toHaveProperty('prefix')
+    const json = JSON.stringify(page.body)
+    expect(json).toContain('Encrypted')
+    expect(json).not.toContain(slot)
+    expect(json).not.toContain('privateBlob')
+  })
+
   it('labels PrivateFittingData Encrypted with no body', () => {
     const marker = 'FITTING-ENVELOPE-MARKER'
     const input = action(
@@ -451,7 +478,9 @@ describe('noah record tree', () => {
     const warns = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
     const errors = vi.spyOn(console, 'error').mockImplementation(() => undefined)
     const page = open(input)
-    const inner = page.ok ? open(input, page.body.nodes[0]?.cursor) : { ok: false as const }
+    const inner = page.ok
+      ? open(input, page.body.nodes.find((node) => node.cursor != null)?.cursor)
+      : { ok: false as const }
     const logged = [...logs.mock.calls, ...warns.mock.calls, ...errors.mock.calls].join(' ')
     logs.mockRestore()
     warns.mockRestore()

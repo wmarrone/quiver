@@ -330,4 +330,95 @@ describe('NoahClinicalReviewService', () => {
       expect(bySlug.get(slug)?.presentation).toBe('public')
     }
   })
+
+  it('expands an over_review_budget action with a private slot and returns the Encrypted marker with no body', async () => {
+    const slot = 'SLOT-MARKER-SERVICE-TEST'
+    const row = patient()
+    const publicXml = (bytes: number) =>
+      `<Note>${'a '.repeat((bytes - '<Note></Note>'.length) / 2)}</Note>`
+    const capture = (
+      id: string,
+      actionId: string,
+      xml: string,
+      extra: Record<string, unknown> = {},
+    ): CdrSourceCapture =>
+      ({
+        id,
+        slug: `slug${id}`,
+        ehrRecordId: actionId,
+        lastSeenAt: new Date('2024-01-02T00:00:00.000Z'),
+        omittedPathsJson: null,
+        parseRejectionsJson: null,
+        rawPayload: {
+          actionId,
+          dataTypeCode: 256,
+          description: 'Journal',
+          ...extra,
+          data: {
+            legacyData: {
+              base64EncodedData: Buffer.from(xml, 'utf8').toString('base64'),
+            },
+          },
+        },
+      }) as unknown as CdrSourceCapture
+    const fillers = Array.from({ length: 4 }, (_, index) =>
+      capture(String(index + 1), `action-${index + 1}`, publicXml(1_000_000)),
+    )
+    const targetXml = `<Journal><Keep>${'k '.repeat(100_000)}</Keep></Journal>`
+    const target = capture('9', 'action-target', targetXml, { privateBlob: slot })
+    const captures = [...fillers, target]
+    const locators = captures.map(
+      (item) =>
+        ({ actionId: item.ehrRecordId, sessionId: null, dataType: 256 }) as NoahEsActionLocator,
+    )
+    const source = {
+      getRepository(entity: unknown) {
+        if (entity === CdrPatient) {
+          return { createQueryBuilder: () => patientDetailQuery(row) }
+        }
+        if (entity === CdrSourceCapture) {
+          return {
+            exist: async () => true,
+            createQueryBuilder: () => summaryQuery(captures),
+            find: async (options: { where: { id: { _value: string[] } } }) => {
+              const ids = options.where.id._value
+              return captures.filter((item) => ids.includes(item.id))
+            },
+          }
+        }
+        if (entity === NoahEsActionLocator) return { find: async () => locators }
+        throw new Error('unexpected repository')
+      },
+    } as unknown as DataSource
+    const service = new NoahClinicalReviewService(source)
+    const detail = await service.detail({ orgId: 3, slug: 'patslug' })
+    expect(detail.ok).toBe(true)
+    if (!detail.ok) return
+    const targetAction = detail.body.sessions
+      .flatMap((session) => session.actions)
+      .find((item) => item.captureSlug === 'slug9')
+    expect(targetAction).toMatchObject({
+      presentation: 'stub',
+      expandable: true,
+      parseRejections: [{ reason: 'over_review_budget' }],
+    })
+    expect(JSON.stringify(detail.body)).not.toContain(slot)
+    const expanded = await service.expand({
+      orgId: 3,
+      slug: 'patslug',
+      captureSlug: 'slug9',
+      cursor: null,
+    })
+    expect(expanded.ok).toBe(true)
+    if (!expanded.ok) return
+    expect(expanded.body.nodes[0]).toEqual({
+      label: 'Encrypted',
+      encrypted: true,
+      expandable: false,
+    })
+    expect(expanded.body.nodes[0]).not.toHaveProperty('value')
+    expect(JSON.stringify(expanded.body)).toContain('Encrypted')
+    expect(JSON.stringify(expanded.body)).not.toContain(slot)
+    expect(JSON.stringify(expanded.body)).not.toContain('privateBlob')
+  })
 })

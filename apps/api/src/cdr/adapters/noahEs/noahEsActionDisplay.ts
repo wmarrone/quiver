@@ -202,12 +202,17 @@ export function expandNoahRecordTree(
     }
   }
   const page = expandNoahRecordForest(buildNoahRecordForest(parsed.document), cursor)
+  const isRootExpand = cursor == null || (cursor.i.length === 0 && cursor.from === 0)
+  const nodes =
+    isRootExpand && hasPrivateSlot(record)
+      ? [{ label: 'Encrypted', encrypted: true, expandable: false }, ...page.nodes]
+      : page.nodes
   return {
     ok: true,
     body: {
       captureSlug: input.captureSlug,
       presentation: 'public',
-      nodes: page.nodes,
+      nodes,
       ...(page.continuationCursor != null ? { continuationCursor: page.continuationCursor } : {}),
       ...(page.cutoff != null ? { cutoff: page.cutoff } : {}),
     },
