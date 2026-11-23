@@ -37,6 +37,13 @@ export type VendorContractResponse = {
   appliesToLocationSlugs: string[]
   /** Network-scope applies-to practices; empty = all portfolio practices. Always empty when scope≠network. */
   appliesToPracticeSlugs: string[]
+  /**
+   * Stored documents on this contract (status stored, not removed, same org).
+   * Pending uploads are not included.
+   */
+  documentCount: number
+  /** True when a pending upload exists. Pending files are not part of `documentCount`. */
+  hasPendingDocument: boolean
   deactivatedAt: string | null
   createdAt: string
   updatedAt: string

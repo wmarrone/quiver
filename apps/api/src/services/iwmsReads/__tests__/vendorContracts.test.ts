@@ -1,6 +1,11 @@
 import type { DataSource } from 'typeorm'
 import { describe, expect, it, vi } from 'vitest'
-import { CONTRACT_TYPE_BY_KEY, OPS_SCOPE_BY_KEY } from '@quiver/types'
+import {
+  CONTRACT_TYPE_BY_KEY,
+  DOCUMENT_HOST_TYPE_BY_KEY,
+  DOCUMENT_STATUS_BY_KEY,
+  OPS_SCOPE_BY_KEY,
+} from '@quiver/types'
 import { testPrincipal } from '../../../__tests__/testPrincipal'
 import { getVendorContract, listVendorContracts } from '../vendorContracts'
 
@@ -53,6 +58,8 @@ function dataSource(row: unknown): DataSource {
     innerJoin: () => qb,
     select: () => qb,
     addSelect: () => qb,
+    setParameter: () => qb,
+    groupBy: () => qb,
     getMany: async () => (row == null ? [] : [row]),
     getRawMany: async () => [],
   }
@@ -141,7 +148,13 @@ describe('vendor contract reads', () => {
     })
     expect(result).toMatchObject({
       kind: 'ok',
-      body: { slug: 'vc1', scope: 'practice', vendorSlug: 'vendor1' },
+      body: {
+        slug: 'vc1',
+        scope: 'practice',
+        vendorSlug: 'vendor1',
+        documentCount: 0,
+        hasPendingDocument: false,
+      },
     })
   })
 
@@ -152,7 +165,248 @@ describe('vendor contract reads', () => {
     const scoped = await listVendorContracts(dataSource(contract(null)), otherUnit, {
       includeDeactivated: false,
     })
-    expect(result).toMatchObject({ kind: 'ok', body: [{ slug: 'vc1', ownerOrgSlug: '' }] })
+    expect(result).toMatchObject({
+      kind: 'ok',
+      body: [{ slug: 'vc1', ownerOrgSlug: '', documentCount: 0, hasPendingDocument: false }],
+    })
     expect(scoped).toEqual({ kind: 'ok', body: [] })
   })
+
+  it('counts stored documents only and still counts a deactivated contract', async () => {
+    const stored = DOCUMENT_STATUS_BY_KEY.get('stored')!.code
+    const pending = DOCUMENT_STATUS_BY_KEY.get('pending')!.code
+    const contractHost = DOCUMENT_HOST_TYPE_BY_KEY.get('vendor_contract')!.code
+    const locationHost = DOCUMENT_HOST_TYPE_BY_KEY.get('location')!.code
+    const rows = [
+      contractRow({ id: 1, slug: 'storedandpending' }),
+      contractRow({ id: 2, slug: 'emptycontract' }),
+      contractRow({ id: 3, slug: 'deactivatedhost', deactivatedAt: created }),
+      contractRow({ id: 4, slug: 'pendingonly' }),
+    ]
+    const docs: FakeDocument[] = [
+      {
+        hostId: 1,
+        orgId: 4,
+        contractOrgId: 4,
+        hostType: contractHost,
+        status: stored,
+        deactivatedAt: null,
+      },
+      {
+        hostId: 1,
+        orgId: 4,
+        contractOrgId: 4,
+        hostType: contractHost,
+        status: pending,
+        deactivatedAt: null,
+      },
+      {
+        hostId: 1,
+        orgId: 4,
+        contractOrgId: 4,
+        hostType: contractHost,
+        status: stored,
+        deactivatedAt: created,
+      },
+      {
+        hostId: 1,
+        orgId: 4,
+        contractOrgId: 4,
+        hostType: locationHost,
+        status: stored,
+        deactivatedAt: null,
+      },
+      {
+        hostId: 1,
+        orgId: 99,
+        contractOrgId: 4,
+        hostType: contractHost,
+        status: stored,
+        deactivatedAt: null,
+      },
+      {
+        hostId: 3,
+        orgId: 4,
+        contractOrgId: 4,
+        hostType: contractHost,
+        status: stored,
+        deactivatedAt: null,
+      },
+      {
+        hostId: 4,
+        orgId: 4,
+        contractOrgId: 4,
+        hostType: contractHost,
+        status: pending,
+        deactivatedAt: null,
+      },
+    ]
+    const result = await listVendorContracts(dataSourceWithDocuments(rows, docs), principal, {
+      includeDeactivated: true,
+    })
+    expect(result.kind).toBe('ok')
+    if (result.kind !== 'ok') return
+    const bySlug = new Map(result.body.map((row) => [row.slug, row]))
+    expect(bySlug.get('storedandpending')).toMatchObject({
+      documentCount: 1,
+      hasPendingDocument: true,
+    })
+    expect(bySlug.get('emptycontract')).toMatchObject({
+      documentCount: 0,
+      hasPendingDocument: false,
+    })
+    expect(bySlug.get('deactivatedhost')).toMatchObject({
+      documentCount: 1,
+      hasPendingDocument: false,
+    })
+    expect(bySlug.get('pendingonly')).toMatchObject({
+      documentCount: 0,
+      hasPendingDocument: true,
+    })
+
+    const got = await getVendorContract(dataSourceWithDocuments(rows, docs), principal, {
+      slug: 'pendingonly',
+      includeDeactivated: true,
+    })
+    expect(got).toMatchObject({
+      kind: 'ok',
+      body: { slug: 'pendingonly', documentCount: 0, hasPendingDocument: true },
+    })
+  })
 })
+
+type FakeDocument = {
+  hostId: number
+  orgId: number
+  contractOrgId: number
+  hostType: number
+  status: number
+  deactivatedAt: Date | null
+}
+
+function contractRow(overrides: { id: number; slug: string; deactivatedAt?: Date | null }) {
+  return {
+    id: overrides.id,
+    slug: overrides.slug,
+    orgId: 4,
+    scope: OPS_SCOPE_BY_KEY.get('practice')!.code,
+    locationId: null,
+    vendorId: 2,
+    contractType: [...CONTRACT_TYPE_BY_KEY.values()][0]!.code,
+    insuranceType: null,
+    description: null,
+    amountCents: null,
+    billingFrequency: null,
+    startDate: null,
+    endDate: null,
+    renewalDate: null,
+    autoRenew: false,
+    cancellationNoticeDays: null,
+    accountNumber: null,
+    contactId: null,
+    portalUrl: null,
+    status: null,
+    notes: null,
+    deactivatedAt: overrides.deactivatedAt ?? null,
+    createdAt: created,
+    updatedAt: created,
+  }
+}
+
+/**
+ * Applies the rollup query's predicates. A count that includes pending, removed,
+ * wrong-host, or wrong-org rows fails the expectations above.
+ */
+function documentRollupBuilder(docs: FakeDocument[]) {
+  const params: Record<string, unknown> = {}
+  const wheres: string[] = []
+  let joinMatchesOrg = false
+  const selections: { expr: string; alias: string }[] = []
+  const qb = {
+    innerJoin: (_entity: unknown, _alias: string, condition: string) => {
+      joinMatchesOrg = condition.includes('orgId')
+      return qb
+    },
+    select: (expr: string, alias: string) => {
+      selections.push({ expr, alias })
+      return qb
+    },
+    addSelect: (expr: string, alias: string) => {
+      selections.push({ expr, alias })
+      return qb
+    },
+    where: (sql: string, p?: Record<string, unknown>) => {
+      wheres.push(sql)
+      Object.assign(params, p)
+      return qb
+    },
+    andWhere: (sql: string, p?: Record<string, unknown>) => {
+      wheres.push(sql)
+      Object.assign(params, p)
+      return qb
+    },
+    setParameter: (key: string, value: unknown) => {
+      params[key] = value
+      return qb
+    },
+    groupBy: () => qb,
+    getRawMany: async () => {
+      const hostIds = params.hostIds
+      const idList = Array.isArray(hostIds) ? hostIds.map((id) => Number(id)) : []
+      const storedExpr = selections.find((s) => s.alias === 'storedCount')?.expr ?? ''
+      const pendingExpr = selections.find((s) => s.alias === 'pendingCount')?.expr ?? ''
+      const requireActive = wheres.some((sql) => sql.includes('deactivatedAt IS NULL'))
+      const requireHostType = wheres.some((sql) => sql.includes('hostType'))
+      const matched = docs.filter((doc) => {
+        if (joinMatchesOrg && doc.orgId !== doc.contractOrgId) return false
+        if (requireActive && doc.deactivatedAt != null) return false
+        if (requireHostType && doc.hostType !== params.hostType) return false
+        return idList.includes(doc.hostId)
+      })
+      const byHost = new Map<number, { stored: number; pending: number }>()
+      for (const doc of matched) {
+        const bucket = byHost.get(doc.hostId) ?? { stored: 0, pending: 0 }
+        if (statusMatches(storedExpr, params, doc.status)) bucket.stored += 1
+        if (statusMatches(pendingExpr, params, doc.status)) bucket.pending += 1
+        byHost.set(doc.hostId, bucket)
+      }
+      return [...byHost.entries()].map(([hostId, counts]) => ({
+        hostId,
+        storedCount: String(counts.stored),
+        pendingCount: String(counts.pending),
+      }))
+    },
+  }
+  return qb
+}
+
+function statusMatches(expr: string, params: Record<string, unknown>, status: number): boolean {
+  const name = expr.match(/:(\w+)/)?.[1]
+  if (name == null) return true
+  return status === Number(params[name])
+}
+
+function dataSourceWithDocuments(rows: unknown[], docs: FakeDocument[]): DataSource {
+  const qb = {
+    where: () => qb,
+    orderBy: () => qb,
+    andWhere: () => qb,
+    innerJoin: () => qb,
+    select: () => qb,
+    addSelect: () => qb,
+    setParameter: () => qb,
+    groupBy: () => qb,
+    getMany: async () => rows,
+    getRawMany: async () => [],
+  }
+  return {
+    getRepository: (entity: { name?: string }) => ({
+      findOne: async (opts?: { where?: { slug?: string } }) => {
+        const slug = opts?.where?.slug
+        return rows.find((row) => (row as { slug?: string }).slug === slug) ?? null
+      },
+      find: async () => [{ id: 2, slug: 'vendor1' }],
+      createQueryBuilder: () => (entity.name === 'Document' ? documentRollupBuilder(docs) : qb),
+    }),
+  } as unknown as DataSource
+}

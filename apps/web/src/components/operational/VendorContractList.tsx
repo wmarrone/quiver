@@ -23,9 +23,22 @@ import {
 import { Badge } from '@quiver/core-ui/components/ui/badge'
 import { Button } from '@quiver/core-ui/components/ui/button'
 import { Label } from '@quiver/core-ui/components/ui/label'
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@quiver/core-ui/components/ui/select'
 import { Switch } from '@quiver/core-ui/components/ui/switch'
-import { FileText } from 'lucide-react'
+import { FileText, Paperclip } from 'lucide-react'
 import { useMemo, useState } from 'react'
+
+type DocumentFilter = 'all' | 'has' | 'none'
+
+function isDocumentFilter(value: string): value is DocumentFilter {
+  return value === 'all' || value === 'has' || value === 'none'
+}
 
 type VendorContractListProps = {
   context?: OpsListContext
@@ -37,6 +50,7 @@ function ownerLabel(c: VendorContractResponse): string {
 
 export function VendorContractList({ context }: VendorContractListProps = {}) {
   const [showDeactivated, setShowDeactivated] = useState(false)
+  const [documentFilter, setDocumentFilter] = useState<DocumentFilter>('all')
   const [operatingUnitFilter, setOperatingUnitFilter] = useState<string>(OPS_LENS_ALL)
   const [tagFilter, setTagFilter] = useState<string>(OPS_LENS_ALL)
   const [formOpen, setFormOpen] = useState(false)
@@ -76,12 +90,18 @@ export function VendorContractList({ context }: VendorContractListProps = {}) {
     return map
   }, [vendorsQuery.data])
 
-  const rows = useMemo(() => {
+  const contextRows = useMemo(() => {
     const locations = locationsQuery.data ?? []
     return (listQuery.data ?? []).filter((c) =>
       contractMatchesOpsContext(c, effectiveContext, locations),
     )
   }, [listQuery.data, locationsQuery.data, effectiveContext])
+
+  const rows = useMemo(() => {
+    if (documentFilter === 'has') return contextRows.filter((c) => c.documentCount > 0)
+    if (documentFilter === 'none') return contextRows.filter((c) => c.documentCount === 0)
+    return contextRows
+  }, [contextRows, documentFilter])
 
   const columns = useMemo((): ColumnDef<VendorContractResponse>[] => {
     const cols: ColumnDef<VendorContractResponse>[] = [
@@ -91,8 +111,7 @@ export function VendorContractList({ context }: VendorContractListProps = {}) {
         header: ({ column }) => <DataTableColumnHeader column={column} title="Type" />,
         cell: ({ row }) => (
           <span className="font-medium">
-            {CONTRACT_TYPE_BY_KEY.get(row.original.contractType)?.name ??
-              row.original.contractType}
+            {CONTRACT_TYPE_BY_KEY.get(row.original.contractType)?.name ?? row.original.contractType}
           </span>
         ),
         meta: { label: 'Type' },
@@ -156,6 +175,22 @@ export function VendorContractList({ context }: VendorContractListProps = {}) {
             <Badge>Active</Badge>
           ),
         meta: { label: 'Active' },
+      },
+      {
+        id: 'doc',
+        accessorFn: (c) => c.documentCount,
+        header: ({ column }) => <DataTableColumnHeader column={column} title="Doc" />,
+        cell: ({ row }) => {
+          const c = row.original
+          return (
+            <span className="inline-flex items-center gap-1.5">
+              <Paperclip className="size-3.5" aria-hidden />
+              <span>{c.documentCount}</span>
+              {c.hasPendingDocument ? <Badge variant="outline">Pending</Badge> : null}
+            </span>
+          )
+        },
+        meta: { label: 'Doc' },
       },
       {
         id: 'actions',
@@ -231,6 +266,30 @@ export function VendorContractList({ context }: VendorContractListProps = {}) {
         hideTag={hideTag}
         practiceSlug={context?.practiceSlug}
       />
+      <div className="space-y-2">
+        <Label id="contract-document-filter-label" htmlFor="contract-document-filter">
+          Documents
+        </Label>
+        <Select
+          value={documentFilter}
+          onValueChange={(value) => {
+            if (isDocumentFilter(value)) setDocumentFilter(value)
+          }}
+        >
+          <SelectTrigger
+            id="contract-document-filter"
+            aria-labelledby="contract-document-filter-label"
+            className="w-full sm:w-48"
+          >
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all">All</SelectItem>
+            <SelectItem value="has">Has document</SelectItem>
+            <SelectItem value="none">No document</SelectItem>
+          </SelectContent>
+        </Select>
+      </div>
       <div className="flex items-center gap-2">
         <Switch
           id="show-deactivated-contracts"
@@ -278,13 +337,21 @@ export function VendorContractList({ context }: VendorContractListProps = {}) {
         emptyState={
           <EmptyState
             icon={FileText}
-            title={showDeactivated ? 'No contracts match' : 'No contracts yet'}
-            description={
-              showDeactivated
-                ? 'Try turning off “Load deactivated” or add a contract.'
-                : 'Add vendor contracts for leases, insurance, utilities, and facility services.'
+            title={
+              showDeactivated || documentFilter !== 'all'
+                ? 'No contracts match'
+                : 'No contracts yet'
             }
-            noFilterMatches={showDeactivated}
+            description={
+              documentFilter === 'none'
+                ? 'Every contract in this list has a stored file. Choose All to see them.'
+                : documentFilter === 'has'
+                  ? 'No contract in this list has a stored file yet. Choose All to see them.'
+                  : showDeactivated
+                    ? 'Try turning off “Load deactivated” or add a contract.'
+                    : 'Add vendor contracts for leases, insurance, utilities, and facility services.'
+            }
+            noFilterMatches={showDeactivated || documentFilter !== 'all'}
           />
         }
       />

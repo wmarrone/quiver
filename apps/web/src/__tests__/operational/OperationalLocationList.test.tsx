@@ -120,6 +120,8 @@ const server = setupServer(
         notes: null,
         appliesToLocationSlugs: [],
         appliesToPracticeSlugs: [],
+        documentCount: 0,
+        hasPendingDocument: false,
         deactivatedAt: null,
         createdAt: '2025-01-01T00:00:00.000Z',
         updatedAt: '2025-01-01T00:00:00.000Z',

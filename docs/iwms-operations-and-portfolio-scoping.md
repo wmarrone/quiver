@@ -1,6 +1,6 @@
 # IWMS operations & portfolio scoping
 
-> Last reviewed against code: 2026-09-01
+> Last reviewed against code: 2026-11-23
 >
 > Audience: product, customer-success, and engineers working on facilities, equipment, contracts, and licenses.
 >
@@ -36,6 +36,8 @@ Portfolio Operational nav leads with **Practices** and **Locations**, then Agree
 | **OpsLicense**            | Practice or network                               | Same scope pattern as contracts                                                                                    |
 | **Document**              | Polymorphic host                                  | S3-backed attachments; see [operational-documents-storage.md](operational-documents-storage.md)                    |
 | **ExternalCredential**    | Polymorphic host                                  | Portal username/password; password in KMS-encrypted column; see [external-credentials.md](external-credentials.md) |
+
+The contracts list (**Agreements → Contracts**, and the contracts section on a practice, location, or operating-unit dashboard) shows a **Doc** column and a **Documents** filter. **Doc** is the number of stored files on that contract: status stored, not removed, host type vendor contract, and the file’s organization equal to the contract’s organization. A pending upload appears as a Pending marker and is not part of the number. **Has document** keeps contracts with a stored count above zero. **No document** keeps contracts whose stored count is zero, including one whose only file is still pending.
 
 ### 1a. Location vs EHR clinic
 
