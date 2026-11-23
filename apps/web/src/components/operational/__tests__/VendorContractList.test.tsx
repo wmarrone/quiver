@@ -239,4 +239,63 @@ describe('VendorContractList detail sheet', () => {
     expect(screen.getByText('Stored Supply')).toBeInTheDocument()
     expect(loads).toBe(loadsAfterFirstPaint)
   })
+
+  it('shows description and dates as plain text, with a blank end date last either way', async () => {
+    const user = userEvent.setup()
+    server.use(
+      http.get(`${testApiBase}/api/vendor-contracts`, () =>
+        HttpResponse.json([
+          contract({
+            slug: 'later',
+            vendorSlug: 'stored-vendor',
+            documentCount: 0,
+            hasPendingDocument: false,
+            description: 'Later lease <b>not html</b>',
+            endDate: '2027-06-01',
+            renewalDate: '2027-05-01',
+          }),
+          contract({
+            slug: 'sooner',
+            vendorSlug: 'pending-vendor',
+            documentCount: 0,
+            hasPendingDocument: false,
+            description: 'Sooner lease',
+            endDate: '2026-02-01',
+            renewalDate: null,
+          }),
+          contract({
+            slug: 'undated',
+            vendorSlug: 'bare-vendor',
+            documentCount: 0,
+            hasPendingDocument: false,
+            description: null,
+            endDate: null,
+            renewalDate: '2026-01-01',
+          }),
+        ]),
+      ),
+    )
+    renderWithProviders(<VendorContractList />, {
+      initialEntries: ['/contracts'],
+      path: '/contracts',
+    })
+
+    const description = await screen.findByText('Later lease <b>not html</b>')
+    expect(description.tagName).toBe('SPAN')
+    expect(description).toHaveClass('truncate')
+    expect(description.querySelector('b')).toBeNull()
+
+    const table = screen.getByRole('table', { name: 'Contracts' })
+    const order = () =>
+      within(table)
+        .getAllByRole('row')
+        .slice(1)
+        .map((row) => within(row).getByRole('cell', { name: /Supply/ }).textContent)
+
+    await user.click(screen.getByRole('button', { name: 'Sort End date ascending' }))
+    expect(order()).toEqual(['Pending Supply', 'Stored Supply', 'Bare Supply'])
+
+    await user.click(screen.getByRole('button', { name: 'Sort End date descending' }))
+    expect(order()).toEqual(['Stored Supply', 'Pending Supply', 'Bare Supply'])
+  })
 })

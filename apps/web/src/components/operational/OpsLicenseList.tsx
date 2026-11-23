@@ -10,6 +10,7 @@ import {
 } from '@/components/operational/opsListContext'
 import { OPS_LENS_ALL, OpsOuTagFilters } from '@/components/operational/OpsOuTagFilters'
 import { OpsLicenseForm } from '@/components/operational/OpsLicenseForm'
+import { sortBlanksLast } from '@/components/operational/sortBlanksLast'
 import { useLocationsList } from '@/hooks/useLocations'
 import { useOpsLicensesList } from '@/hooks/useOpsLicenses'
 import type { OpsLicenseResponse } from '@quiver/types'
@@ -19,7 +20,6 @@ import {
   DataTableColumnHeader,
   type ColumnDef,
 } from '@quiver/core-ui/components/data-table'
-import type { Row } from '@tanstack/react-table'
 import { Badge } from '@quiver/core-ui/components/ui/badge'
 import { Button } from '@quiver/core-ui/components/ui/button'
 import { Label } from '@quiver/core-ui/components/ui/label'
@@ -33,27 +33,6 @@ type OpsLicenseListProps = {
 
 function ownerLabel(l: OpsLicenseResponse): string {
   return l.scope === 'network' ? 'Network-wide' : l.ownerName
-}
-
-/** Blank values stay last when the column is sorted in either direction. */
-function sortBlanksLast<T>(rowA: Row<T>, rowB: Row<T>, columnId: string): number {
-  const a = rowA.getValue<string | null>(columnId)
-  const b = rowB.getValue<string | null>(columnId)
-  const aBlank = a == null || a.trim() === ''
-  const bBlank = b == null || b.trim() === ''
-  const desc =
-    rowA
-      .getAllCells()
-      .find((cell) => cell.column.id === columnId)
-      ?.column.getIsSorted() === 'desc'
-  if (aBlank && bBlank) return 0
-  if (aBlank) return desc ? -1 : 1
-  if (bBlank) return desc ? 1 : -1
-  if (a != null && b != null) {
-    if (a < b) return -1
-    if (a > b) return 1
-  }
-  return 0
 }
 
 export function OpsLicenseList({ context }: OpsLicenseListProps = {}) {

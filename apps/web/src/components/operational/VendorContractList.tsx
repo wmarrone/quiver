@@ -11,6 +11,7 @@ import {
 import { OPS_LENS_ALL, OpsOuTagFilters } from '@/components/operational/OpsOuTagFilters'
 import { VendorContractDetailSheet } from '@/components/operational/VendorContractDetailSheet'
 import { VendorContractForm } from '@/components/operational/VendorContractForm'
+import { sortBlanksLast } from '@/components/operational/sortBlanksLast'
 import { useLocationsList } from '@/hooks/useLocations'
 import { useVendorContractsList } from '@/hooks/useVendorContracts'
 import { useVendorsList } from '@/hooks/useVendors'
@@ -135,6 +136,23 @@ export function VendorContractList({ context }: VendorContractListProps = {}) {
         meta: { label: 'Type' },
       },
       {
+        id: 'description',
+        accessorFn: (c) => c.description,
+        sortingFn: sortBlanksLast,
+        header: ({ column }) => <DataTableColumnHeader column={column} title="Description" />,
+        cell: ({ row }) => {
+          const text = row.original.description ?? ''
+          const trimmed = text.trim()
+          if (trimmed.length === 0) return '—'
+          return (
+            <span className="block max-w-xs truncate" title={text}>
+              {text}
+            </span>
+          )
+        },
+        meta: { label: 'Description' },
+      },
+      {
         id: 'vendor',
         accessorFn: (c) => vendorNameBySlug.get(c.vendorSlug) ?? c.vendorSlug,
         header: ({ column }) => <DataTableColumnHeader column={column} title="Vendor" />,
@@ -144,6 +162,22 @@ export function VendorContractList({ context }: VendorContractListProps = {}) {
           </span>
         ),
         meta: { label: 'Vendor' },
+      },
+      {
+        id: 'endDate',
+        accessorFn: (c) => c.endDate,
+        sortingFn: sortBlanksLast,
+        header: ({ column }) => <DataTableColumnHeader column={column} title="End date" />,
+        cell: ({ row }) => row.original.endDate ?? '—',
+        meta: { label: 'End date' },
+      },
+      {
+        id: 'renewalDate',
+        accessorFn: (c) => c.renewalDate,
+        sortingFn: sortBlanksLast,
+        header: ({ column }) => <DataTableColumnHeader column={column} title="Renewal date" />,
+        cell: ({ row }) => row.original.renewalDate ?? '—',
+        meta: { label: 'Renewal date' },
       },
     ]
 
