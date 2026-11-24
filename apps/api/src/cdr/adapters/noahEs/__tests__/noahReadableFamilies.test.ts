@@ -104,3 +104,48 @@ describe('admittance family (15, 16)', () => {
     ).toEqual({ kind: 'not_displayed', reason: 'no_view_for_record' })
   })
 })
+
+describe('hearing instrument selection family (129, 130)', () => {
+  const xml =
+    '<HearingInstrumentSelection><InstrumentTypeName>Test instrument type</InstrumentTypeName>' +
+    '<SerialNumber>TEST-SERIAL-1</SerialNumber><TestUnnamedValue>UNNAMED-MARKER</TestUnnamedValue>' +
+    '</HearingInstrumentSelection>'
+
+  it('is registered for both selection codes with the official titles', () => {
+    expect(NOAH_READABLE_FAMILIES.hearing_instrument_selection?.id).toBe(
+      'hearing_instrument_selection',
+    )
+    expect(readable(xml, 129)).toMatchObject({
+      kind: 'view',
+      family: 'hearing_instrument_selection',
+      title: 'Hearing instrument selection',
+    })
+    expect(readable(xml, 130)).toMatchObject({ title: 'Hearing instrument selection, right ear' })
+  })
+
+  it('shows the instrument type and serial number, and counts the rest unnamed', () => {
+    const outcome = readable(xml, 129)
+    if (outcome.kind !== 'view') throw new Error('expected a view')
+    expect(outcome.sections).toEqual([
+      {
+        kind: 'fields',
+        title: 'Hearing Instrument Selection',
+        rows: [
+          { label: 'instrument type', cell: { kind: 'text', text: 'Test instrument type' } },
+          { label: 'serial number', cell: { kind: 'text', text: 'TEST-SERIAL-1' } },
+        ],
+      },
+    ])
+    expect(outcome.notShown).toEqual({ unregistered: 1, unparsed: 0 })
+    expect(JSON.stringify(outcome)).not.toMatch(/UNNAMED-MARKER|TestUnnamedValue/)
+  })
+
+  it('is empty when neither registered element is present', () => {
+    expect(
+      readable(
+        '<HearingInstrumentSelection><TestUnnamedValue>x</TestUnnamedValue></HearingInstrumentSelection>',
+        129,
+      ),
+    ).toEqual({ kind: 'not_displayed', reason: 'empty' })
+  })
+})

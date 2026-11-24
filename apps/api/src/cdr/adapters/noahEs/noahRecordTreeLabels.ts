@@ -30,6 +30,8 @@ export const NOAH_RECORD_TREE_LABELS: Readonly<Record<string, string>> = {
   ReflexPresent: 'presence',
   HearingInstrumentFitting: 'Hearing Instrument Fitting',
   HearingInstrumentSelection: 'Hearing Instrument Selection',
+  InstrumentTypeName: 'instrument type',
+  SerialNumber: 'serial number',
   HIMSAJournalStandard: 'Journal Entry',
   Journal: 'Journal Entry',
 }

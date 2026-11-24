@@ -54,8 +54,28 @@ const ADMITTANCE: NoahReadableFamilyDescriptor = {
   ],
 }
 
+/**
+ * Hearing instrument selection (129, 130). The elements the Suno device
+ * enrichment reads. A serial number is an identifier and is PHI behind the gate.
+ */
+const HEARING_INSTRUMENT_SELECTION: NoahReadableFamilyDescriptor = {
+  id: 'hearing_instrument_selection',
+  roots: ['HearingInstrumentSelection'],
+  sections: [
+    {
+      kind: 'fields',
+      at: [],
+      fields: [
+        { id: 'instrument_type', names: ['InstrumentTypeName'] },
+        { id: 'serial_number', names: ['SerialNumber'] },
+      ],
+    },
+  ],
+}
+
 export const NOAH_READABLE_FAMILIES: Readonly<
   Partial<Record<NoahReadableFamilyId, NoahReadableFamilyDescriptor>>
 > = {
   admittance: ADMITTANCE,
+  hearing_instrument_selection: HEARING_INSTRUMENT_SELECTION,
 }
