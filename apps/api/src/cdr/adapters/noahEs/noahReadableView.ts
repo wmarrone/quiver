@@ -6,6 +6,7 @@ import {
   noahEsDataTypeLabel,
   type NoahEsDataType,
   type NoahReadableCell,
+  type NoahReadableFamilyId,
   type NoahReadableNotDisplayedReason,
   type NoahReadableOutcome,
   type NoahReadableSection,
@@ -100,7 +101,7 @@ export function buildNoahReadableView(input: {
   forest: NoahRecordForestNode[]
   dataType: number | null
   privateSlot: boolean
-  families?: Readonly<Partial<Record<string, NoahReadableFamilyDescriptor>>>
+  families?: Readonly<Partial<Record<NoahReadableFamilyId, NoahReadableFamilyDescriptor>>>
 }): NoahReadableOutcome {
   const decision = noahDataTypeDecision(input.dataType)
   if (decision?.kind !== 'family') return noahReadableRegistryOutcome(input.dataType)
@@ -266,7 +267,13 @@ function readCell(element: NoahRecordForestNode, tally: Tally): NoahReadableCell
   }
   const value = element.value
   if (value == null) return { kind: 'empty' }
-  const raw = typeof value === 'boolean' ? (value ? 'Yes' : 'No') : String(value).trim()
+  const recorded = typeof value === 'string' ? value.trim() : value
+  const raw =
+    recorded === true || recorded === 'true'
+      ? 'Yes'
+      : recorded === false || recorded === 'false'
+        ? 'No'
+        : String(recorded)
   if (raw.length === 0) return { kind: 'empty' }
   const shortened = raw.length > NOAH_READABLE_CELL_MAX_CHARS
   const text = shortened ? raw.slice(0, NOAH_READABLE_CELL_MAX_CHARS) : raw

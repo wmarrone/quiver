@@ -149,3 +149,57 @@ describe('hearing instrument selection family (129, 130)', () => {
     ).toEqual({ kind: 'not_displayed', reason: 'empty' })
   })
 })
+
+describe('hearing instrument fitting family (131, 132)', () => {
+  const opaque = 'QUJD'.repeat(40)
+  const xml =
+    '<HearingInstrumentFitting ValidatedByNOAH="true" ConvertedFromDataStandard="false">' +
+    '<ProductName>Test product</ProductName><InstrumentTypeName>Test instrument type</InstrumentTypeName>' +
+    '<Side>Left</Side><TestUnnamedGain>UNNAMED-MARKER</TestUnnamedGain>' +
+    `<PrivateFittingData>${opaque}</PrivateFittingData>` +
+    '</HearingInstrumentFitting>'
+
+  it('is registered for both fitting codes with the official titles', () => {
+    expect(NOAH_READABLE_FAMILIES.hearing_instrument_fitting.id).toBe('hearing_instrument_fitting')
+    expect(readable(xml, 131)).toMatchObject({
+      kind: 'view',
+      family: 'hearing_instrument_fitting',
+      title: 'Hearing instrument fitting',
+    })
+    expect(readable(xml, 132)).toMatchObject({ title: 'Hearing instrument fitting, right ear' })
+  })
+
+  it('shows the Encrypted notice, then the registered fields, and never the private data', () => {
+    const outcome = readable(xml, 131)
+    if (outcome.kind !== 'view') throw new Error('expected a view')
+    expect(outcome.sections).toEqual([
+      { kind: 'notice', notice: 'encrypted_part' },
+      {
+        kind: 'fields',
+        title: 'Hearing Instrument Fitting',
+        rows: [
+          { label: 'product name', cell: { kind: 'text', text: 'Test product' } },
+          { label: 'instrument type', cell: { kind: 'text', text: 'Test instrument type' } },
+          { label: 'side', cell: { kind: 'text', text: 'Left' } },
+          { label: 'validated by NOAH', cell: { kind: 'text', text: 'Yes' } },
+          { label: 'converted from data standard', cell: { kind: 'text', text: 'No' } },
+        ],
+      },
+    ])
+    expect(outcome.notShown).toEqual({ unregistered: 1, unparsed: 0 })
+    const text = JSON.stringify(outcome)
+    expect(text).not.toContain(opaque.slice(0, 12))
+    expect(text).not.toMatch(/PrivateFittingData|UNNAMED-MARKER|TestUnnamedGain/)
+  })
+
+  it('shows only the notice when the fitting holds nothing registered but private data', () => {
+    const outcome = readable(
+      `<HearingInstrumentFitting><PrivateFittingData>${opaque}</PrivateFittingData></HearingInstrumentFitting>`,
+      132,
+    )
+    expect(outcome).toMatchObject({
+      kind: 'view',
+      sections: [{ kind: 'notice', notice: 'encrypted_part' }],
+    })
+  })
+})

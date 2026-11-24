@@ -65,7 +65,7 @@ A NOAH action also has a separate **private data slot**, written by the module t
 ### 3.4 `HearingInstrumentSelection` and `HearingInstrumentFitting`
 
 - **Selection** — instrument type, serial, battery, vent, ear side, category codes.
-- **Fitting** — gains and targets, `@ValidatedByNOAH`, `@ConvertedFromDataStandard`, large structured tuning trees, and usually a `PrivateFittingData` element (§4).
+- **Fitting** — product name, instrument type and side, gains and targets, `@ValidatedByNOAH` (validated by NOAH), `@ConvertedFromDataStandard` (converted from data standard), large structured tuning trees, and usually a `PrivateFittingData` element (§4).
 
 ## 4. Manufacturer private data
 

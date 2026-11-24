@@ -73,9 +73,35 @@ const HEARING_INSTRUMENT_SELECTION: NoahReadableFamilyDescriptor = {
   ],
 }
 
+/**
+ * Hearing instrument fitting (131, 132). The elements the Suno device
+ * enrichment reads, plus the two NOAH attributes on the fitting element.
+ * `PrivateFittingData` is classified Encrypted by the record forest and
+ * becomes the notice; it is never decoded.
+ */
+// TODO(Q-F5): gains and targets wait for Flo's element names.
+const HEARING_INSTRUMENT_FITTING: NoahReadableFamilyDescriptor = {
+  id: 'hearing_instrument_fitting',
+  roots: ['HearingInstrumentFitting'],
+  sections: [
+    {
+      kind: 'fields',
+      at: [],
+      fields: [
+        { id: 'product_name', names: ['ProductName'] },
+        { id: 'instrument_type', names: ['InstrumentTypeName'] },
+        { id: 'side', names: ['Side'] },
+        { id: 'validated_by_noah', names: ['@ValidatedByNOAH'] },
+        { id: 'converted_from_data_standard', names: ['@ConvertedFromDataStandard'] },
+      ],
+    },
+  ],
+}
+
 export const NOAH_READABLE_FAMILIES: Readonly<
-  Partial<Record<NoahReadableFamilyId, NoahReadableFamilyDescriptor>>
+  Record<NoahReadableFamilyId, NoahReadableFamilyDescriptor>
 > = {
   admittance: ADMITTANCE,
   hearing_instrument_selection: HEARING_INSTRUMENT_SELECTION,
+  hearing_instrument_fitting: HEARING_INSTRUMENT_FITTING,
 }
