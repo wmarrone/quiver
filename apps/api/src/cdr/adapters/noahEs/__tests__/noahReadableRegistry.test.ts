@@ -172,15 +172,41 @@ describe('Noah readable registry', () => {
     expect(noahEsDataTypeLabel(16, null)).toBe('Admittance, right ear')
     expect(noahEsDataTypeLabel(129, null)).toBe('Hearing instrument selection, left ear')
     expect(noahEsDataTypeLabel(131, null)).toBe('Hearing instrument fitting, left ear')
-    expect(noahEsDataTypeLabel(125, null)).toBe('Other measurements, left')
-    expect(noahEsDataTypeLabel(126, null)).toBe('Other measurements, right')
+    expect(noahEsDataTypeLabel(125, null)).toBe('Other measurements, left ear')
+    expect(noahEsDataTypeLabel(126, null)).toBe('Other measurements, right ear')
     expect(noahEsDataTypeLabel(130, null)).toBe('Hearing instrument selection, right ear')
     expect(noahEsDataTypeLabel(132, null)).toBe('Hearing instrument fitting, right ear')
     expect(noahEsDataTypeLabel(133, null)).toBe('Remote control selection')
-    expect(noahEsDataTypeLabel(136, null)).toBe('Other fitting, left')
+    expect(noahEsDataTypeLabel(136, null)).toBe('Other fitting, left ear')
     expect(noahEsDataTypeLabel(137, null)).toBe('Other fitting, right ear')
     expect(noahEsDataTypeLabel(257, null)).toBe('Other information')
     expect(noahEsDataTypeLabel(259, null)).toBe('Questionnaire information')
+    expect(noahEsDataTypeLabel(261, null)).toBe('Earscan, left ear')
+    expect(noahEsDataTypeLabel(262, null)).toBe('Earscan, right ear')
+    for (const pair of [
+      [5, 6],
+      [7, 8],
+      [9, 10],
+      [11, 12],
+      [13, 14],
+      [17, 18],
+      [19, 20],
+      [21, 22],
+      [23, 24],
+      [25, 26],
+      [27, 28],
+      [29, 30],
+      [125, 126],
+      [136, 137],
+      [261, 262],
+    ] as const) {
+      expect(noahEsDataTypeLabel(pair[0], null)).toMatch(/, left ear$/)
+      expect(noahEsDataTypeLabel(pair[1], null)).toMatch(/, right ear$/)
+    }
+    expect(noahEsDataTypeLabel(264, null)).toBe('Cochlear sound processor selection, left')
+    expect(noahEsDataTypeLabel(265, null)).toBe('Cochlear sound processor selection, right')
+    expect(noahEsDataTypeLabel(266, null)).toBe('Cochlear sound processor programming, left')
+    expect(noahEsDataTypeLabel(267, null)).toBe('Cochlear sound processor programming, right')
     for (const unnamed of [300, 301, 302]) {
       expect(NOAH_ES_DATA_TYPE_LABELS[unnamed]).toBeUndefined()
       expect(noahEsDataTypeLabel(unnamed, null)).toBe(`Data type ${unnamed}`)
