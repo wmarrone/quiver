@@ -38,6 +38,39 @@ function open(input: ReturnType<typeof action>, cursor?: string) {
   return expandNoahRecordTree({ ...input, cursor })
 }
 
+function parseRecordStructureLabelTable(markdown: string): Record<string, string> {
+  const heading = '### 4.2 Record structure labels'
+  const start = markdown.indexOf(heading)
+  expect(start, 'missing §4.2 heading in docs/noah-clinical-measures.md').toBeGreaterThanOrEqual(0)
+  const rest = markdown.slice(start + heading.length)
+  const nextHeading = rest.search(/\r?\n#{2,3} /)
+  const section = nextHeading >= 0 ? rest.slice(0, nextHeading) : rest
+  const rows = section
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter((line) => line.startsWith('|') && line.endsWith('|'))
+  // Drop header row and separator row.
+  expect(rows.length).toBeGreaterThan(2)
+  const pairs: Record<string, string> = {}
+  for (const row of rows.slice(2)) {
+    const cells = row
+      .slice(1, -1)
+      .split('|')
+      .map((cell) => cell.trim())
+    expect(cells, row).toHaveLength(2)
+    const [elementCell, label] = cells
+    const names = [...elementCell!.matchAll(/`([^`]+)`/g)].map((match) => match[1]!)
+    expect(names.length, row).toBeGreaterThan(0)
+    for (const name of names) {
+      expect(pairs[name], `duplicate §4.2 entry for ${name}`).toBeUndefined()
+      pairs[name] = label!
+    }
+  }
+  return pairs
+}
+
+const KNOWN_LABEL_ACRONYMS = new Set(['UCL', 'MCL', 'NOAH'])
+
 describe('noah record tree', () => {
   it('builds an outline for every stored action from the public legacy XML', () => {
     const samples = [
@@ -67,15 +100,28 @@ describe('noah record tree', () => {
     expect(JSON.stringify(page.body)).toContain('still-here')
   })
 
-  it('uses a clinician label from the shared list and keeps an unmapped node', () => {
+  it('matches the §4.2 Record structure labels table exactly in both directions and uses sentence case', () => {
     const doc = readFileSync(path.join(repoRoot, 'docs/noah-clinical-measures.md'), 'utf8')
-    const legend = readFileSync(
-      path.join(repoRoot, 'packages/core-ui/src/components/audiogram/audiogram-display-key.ts'),
-      'utf8',
-    )
-    for (const phrase of Object.values(NOAH_RECORD_TREE_LABELS)) {
-      expect(doc.includes(phrase) || legend.includes(phrase), phrase).toBe(true)
+    const docLabels = parseRecordStructureLabelTable(doc)
+    expect(docLabels).toEqual(NOAH_RECORD_TREE_LABELS)
+    expect(Object.keys(docLabels).sort()).toEqual(Object.keys(NOAH_RECORD_TREE_LABELS).sort())
+
+    for (const [element, phrase] of Object.entries(NOAH_RECORD_TREE_LABELS)) {
+      const words = phrase.split(' ')
+      expect(words.length, element).toBeGreaterThan(0)
+      const [first, ...rest] = words
+      expect(
+        KNOWN_LABEL_ACRONYMS.has(first!) || /^[A-Z][a-z0-9-]*$/.test(first!),
+        `${element}: "${phrase}" must start with a sentence-case word`,
+      ).toBe(true)
+      for (const word of rest) {
+        expect(
+          KNOWN_LABEL_ACRONYMS.has(word) || /^[a-z][a-z0-9-]*$/.test(word),
+          `${element}: "${phrase}" contains unexpected title-case word "${word}"`,
+        ).toBe(true)
+      }
     }
+
     const input = action(
       '<Root><UnmappedNote>hello</UnmappedNote><Weber><WeberValue>Left</WeberValue></Weber></Root>',
     )
