@@ -261,6 +261,11 @@ export {
   type LicenseStatusKey,
 } from './licenseStatuses.js'
 export {
+  catalogAuditValue,
+  readCatalogCode,
+  unknownCatalogTypeLabel,
+} from './unknownCatalogType.js'
+export {
   NONCLINICAL_SCOPES,
   NONCLINICAL_SCOPE_BY_CODE,
   NONCLINICAL_SCOPE_BY_KEY,

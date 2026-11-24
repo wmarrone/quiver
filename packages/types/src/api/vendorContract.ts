@@ -17,8 +17,13 @@ export type VendorContractResponse = {
   /** Set when scope=location; null when scope=practice or network. */
   locationSlug: string | null
   vendorSlug: string
-  contractType: ContractTypeKey
+  /** Null when the stored code is not in the catalog. See `contractTypeUnknown`. */
+  contractType: ContractTypeKey | null
+  /** `Unknown (code N)` when `contractType` is null. Null when the type is known. */
+  contractTypeUnknown: string | null
   insuranceType: InsuranceTypeKey | null
+  /** `Unknown (code N)` when a stored insurance code is not in the catalog. Null when absent or known. */
+  insuranceTypeUnknown: string | null
   description: string | null
   /** Signed integer USD cents (TypeORM bigint string; matches CDR). */
   amountCents: string | null

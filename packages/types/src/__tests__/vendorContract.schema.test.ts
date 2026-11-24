@@ -152,6 +152,59 @@ describe('vendorContract schemas', () => {
     expect(r.success).toBe(false)
   })
 
+  it('accepts the new contract and insurance keys', () => {
+    for (const contractType of [
+      'payer_agreement',
+      'marketing',
+      'practice_software',
+      'it_services',
+      'referral_partnership',
+      'equipment_rental',
+      'peo',
+      'debt_financing',
+      'oem_supply',
+    ]) {
+      const r = createVendorContractRequestSchema.safeParse({
+        scope: 'practice',
+        vendorSlug: 'vend01',
+        contractType,
+      })
+      expect(r.success, contractType).toBe(true)
+    }
+    const insurance = createVendorContractRequestSchema.safeParse({
+      scope: 'practice',
+      vendorSlug: 'vend01',
+      contractType: 'insurance',
+      insuranceType: 'directors_officers',
+    })
+    expect(insurance.success).toBe(true)
+  })
+
+  it('rejects an unknown, cross-vocabulary, or code-like contract or insurance key', () => {
+    const rejected = [
+      { contractType: 'not_a_type' },
+      { contractType: 'consumer_credit' },
+      { contractType: '12' },
+      { contractType: '19' },
+      { contractType: '20' },
+      { contractType: 'insurance', insuranceType: 'payer_agreement' },
+      { contractType: 'insurance', insuranceType: 'debt_financing' },
+      { contractType: 'insurance', insuranceType: 'oem_supply' },
+      { contractType: 'insurance', insuranceType: '12' },
+      { contractType: 'insurance', insuranceType: '19' },
+      { contractType: 'insurance', insuranceType: '20' },
+      { contractType: 'rent', insuranceType: 'directors_officers' },
+    ]
+    for (const extra of rejected) {
+      const r = createVendorContractRequestSchema.safeParse({
+        scope: 'practice',
+        vendorSlug: 'vend01',
+        ...extra,
+      })
+      expect(r.success, JSON.stringify(extra)).toBe(false)
+    }
+  })
+
   it('rejects orgId on create', () => {
     const r = createVendorContractRequestSchema.safeParse({
       scope: 'practice',
