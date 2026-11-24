@@ -1,4 +1,5 @@
 import { FieldControlBind, FieldInput, FieldTextarea } from '@/components/forms/fieldControls'
+import { contractTypeName, licenseTypeName } from '@/components/operational/catalogTypeName'
 import { useEquipmentList } from '@/hooks/useEquipment'
 import { useCreateExternalCredentialMutation } from '@/hooks/useExternalCredentials'
 import { useLocationsList } from '@/hooks/useLocations'
@@ -17,10 +18,8 @@ import type {
 import {
   AUDIOLOGY_EQUIPMENT_TYPE_BY_KEY,
   BUSINESS_EQUIPMENT_TYPE_BY_KEY,
-  CONTRACT_TYPE_BY_KEY,
   EXTERNAL_CREDENTIAL_HOST_TYPES,
   externalCredentialFormSchema,
-  LICENSE_TYPE_BY_KEY,
 } from '@quiver/types'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { ApiError } from '@quiver/api-client'
@@ -155,13 +154,13 @@ export function AddExternalCredentialDialog({
         }))
       case 'vendor_contract':
         return (contractsQuery.data ?? []).map((c) => {
-          const typeName = CONTRACT_TYPE_BY_KEY.get(c.contractType)?.name ?? c.contractType
+          const typeName = contractTypeName(c.contractType, c.contractTypeUnknown)
           const vendor = vendorNameBySlug.get(c.vendorSlug) ?? c.vendorSlug
           return { slug: c.slug, label: `${typeName} — ${vendor}` }
         })
       case 'ops_license':
         return (licensesQuery.data ?? []).map((l) => {
-          const typeName = LICENSE_TYPE_BY_KEY.get(l.licenseType)?.name ?? l.licenseType
+          const typeName = licenseTypeName(l.licenseType, l.licenseTypeUnknown)
           return { slug: l.slug, label: `${typeName} — ${l.licenseNumber}` }
         })
       case 'vendor':
@@ -182,8 +181,7 @@ export function AddExternalCredentialDialog({
     vendorNameBySlug,
   ])
 
-  const resolvedHostSlug =
-    practiceContext && hostType === 'org' ? currentOrgSlug : hostSlug
+  const resolvedHostSlug = practiceContext && hostType === 'org' ? currentOrgSlug : hostSlug
 
   useEffect(() => {
     if (!open) return
@@ -246,8 +244,7 @@ export function AddExternalCredentialDialog({
         <DialogHeader>
           <DialogTitle>Add external credential</DialogTitle>
           <DialogDescription>
-            Store a portal username and password securely. Choose what the login is associated
-            with.
+            Store a portal username and password securely. Choose what the login is associated with.
           </DialogDescription>
         </DialogHeader>
         <form
@@ -359,10 +356,7 @@ export function AddExternalCredentialDialog({
             <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
               Cancel
             </Button>
-            <Button
-              type="submit"
-              disabled={createMut.isPending || resolvedHostSlug.length === 0}
-            >
+            <Button type="submit" disabled={createMut.isPending || resolvedHostSlug.length === 0}>
               {createMut.isPending ? 'Saving…' : 'Save'}
             </Button>
           </DialogFooter>

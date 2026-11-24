@@ -9,12 +9,13 @@ import {
   type OpsListContext,
 } from '@/components/operational/opsListContext'
 import { OPS_LENS_ALL, OpsOuTagFilters } from '@/components/operational/OpsOuTagFilters'
+import { contractTypeName } from '@/components/operational/catalogTypeName'
 import { VendorContractForm } from '@/components/operational/VendorContractForm'
 import { useLocationsList } from '@/hooks/useLocations'
 import { useVendorContractsList } from '@/hooks/useVendorContracts'
 import { useVendorsList } from '@/hooks/useVendors'
 import type { VendorContractResponse } from '@quiver/types'
-import { CONTRACT_STATUS_BY_KEY, CONTRACT_TYPE_BY_KEY, OPS_SCOPE_BY_KEY } from '@quiver/types'
+import { CONTRACT_STATUS_BY_KEY, OPS_SCOPE_BY_KEY } from '@quiver/types'
 import {
   DataTable,
   DataTableColumnHeader,
@@ -87,12 +88,11 @@ export function VendorContractList({ context }: VendorContractListProps = {}) {
     const cols: ColumnDef<VendorContractResponse>[] = [
       {
         id: 'type',
-        accessorFn: (c) => CONTRACT_TYPE_BY_KEY.get(c.contractType)?.name ?? c.contractType,
+        accessorFn: (c) => contractTypeName(c.contractType, c.contractTypeUnknown),
         header: ({ column }) => <DataTableColumnHeader column={column} title="Type" />,
         cell: ({ row }) => (
           <span className="font-medium">
-            {CONTRACT_TYPE_BY_KEY.get(row.original.contractType)?.name ??
-              row.original.contractType}
+            {contractTypeName(row.original.contractType, row.original.contractTypeUnknown)}
           </span>
         ),
         meta: { label: 'Type' },

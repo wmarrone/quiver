@@ -1,6 +1,6 @@
+import { licenseTypeName } from '@/components/operational/catalogTypeName'
 import { useDeactivateOpsLicenseMutation } from '@/hooks/useOpsLicenses'
 import type { OpsLicenseResponse } from '@quiver/types'
-import { LICENSE_TYPE_BY_KEY } from '@quiver/types'
 import {
   AlertDialog,
   AlertDialogCancel,
@@ -20,7 +20,7 @@ type DeactivateOpsLicenseDialogProps = {
 }
 
 function licenseLabel(l: OpsLicenseResponse): string {
-  const typeName = LICENSE_TYPE_BY_KEY.get(l.licenseType)?.name ?? l.licenseType
+  const typeName = licenseTypeName(l.licenseType, l.licenseTypeUnknown)
   return `${typeName} (${l.licenseNumber})`
 }
 

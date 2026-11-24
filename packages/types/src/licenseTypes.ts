@@ -9,8 +9,9 @@ export interface LicenseTypeDefinition {
  * Business/facility license type vocabulary for `ops_license.license_type`.
  * DB stores `code`; API/UI use `key`.
  * (Distinct from per-person clinical credentials.)
+ * Array order is the dropdown order. `code` is not the array index.
  */
-export const LICENSE_TYPES: readonly LicenseTypeDefinition[] = [
+export const LICENSE_TYPES = [
   {
     code: 1,
     key: 'business_operating',
@@ -66,20 +67,32 @@ export const LICENSE_TYPES: readonly LicenseTypeDefinition[] = [
     description: 'Signage permit.',
   },
   {
+    code: 11,
+    key: 'consumer_credit',
+    name: 'Consumer credit',
+    description: 'Consumer credit license.',
+  },
+  {
+    code: 12,
+    key: 'alarm_permit',
+    name: 'Alarm permit',
+    description: 'Alarm permit.',
+  },
+  {
     code: 10,
     key: 'other',
     name: 'Other',
     description: 'Other business/facility license type.',
   },
-] as const
+] as const satisfies readonly LicenseTypeDefinition[]
 
 export type LicenseTypeKey = (typeof LICENSE_TYPES)[number]['key']
 
-export const LICENSE_TYPE_BY_CODE: ReadonlyMap<number, LicenseTypeDefinition> = new Map(
+export const LICENSE_TYPE_BY_CODE: ReadonlyMap<number, (typeof LICENSE_TYPES)[number]> = new Map(
   LICENSE_TYPES.map((t) => [t.code, t]),
 )
 
-export const LICENSE_TYPE_BY_KEY: ReadonlyMap<string, LicenseTypeDefinition> = new Map(
+export const LICENSE_TYPE_BY_KEY: ReadonlyMap<string, (typeof LICENSE_TYPES)[number]> = new Map(
   LICENSE_TYPES.map((t) => [t.key, t]),
 )
 
