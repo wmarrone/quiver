@@ -1,6 +1,6 @@
+import { contractTypeName } from '@/components/operational/catalogTypeName'
 import { useDeactivateVendorContractMutation } from '@/hooks/useVendorContracts'
 import type { VendorContractResponse } from '@quiver/types'
-import { CONTRACT_TYPE_BY_KEY } from '@quiver/types'
 import {
   AlertDialog,
   AlertDialogCancel,
@@ -20,7 +20,7 @@ type DeactivateVendorContractDialogProps = {
 }
 
 function contractLabel(c: VendorContractResponse): string {
-  return CONTRACT_TYPE_BY_KEY.get(c.contractType)?.name ?? c.contractType
+  return contractTypeName(c.contractType, c.contractTypeUnknown)
 }
 
 export function DeactivateVendorContractDialog({

@@ -1,12 +1,16 @@
 import type { Request, RequestHandler, Response } from 'express'
 import { In, type DataSource, type EntityManager } from 'typeorm'
-import type { ContractTypeKey, OpsScopeKey } from '@quiver/types'
+import type { OpsScopeKey } from '@quiver/types'
 import {
   BILLING_FREQUENCY_BY_KEY,
   CONTRACT_STATUS_BY_KEY,
+  CONTRACT_TYPE_BY_CODE,
   CONTRACT_TYPE_BY_KEY,
+  INSURANCE_TYPE_BY_CODE,
   INSURANCE_TYPE_BY_KEY,
   OPS_SCOPE_BY_KEY,
+  catalogAuditValue,
+  readCatalogCode,
   createVendorContractRequestSchema,
   patchVendorContractRequestSchema,
 } from '@quiver/types'
@@ -35,7 +39,6 @@ import { loadAppliesToLocationIds } from '../services/authz/nonclinicalHostScope
 import {
   contractTypeKey,
   getVendorContract,
-  insuranceTypeKey,
   listVendorContracts,
   loadAppliesToPracticeSlugsByContractIds,
   loadAppliesToSlugsByContractIds,
@@ -45,6 +48,7 @@ import {
   vendorContractDocumentRollup,
   vendorContractToResponse,
 } from '../services/iwmsReads/vendorContracts'
+import { storedBoolean } from '../services/iwmsReads/storedBoolean'
 import {
   parseBody,
   vendorContractCreateBodyLegacyKeys,
@@ -506,8 +510,7 @@ export function createVendorContractController(dataSource: DataSource): {
       const existingOwnerSlug = existingOwnerLabels.get(existing.orgId)?.slug ?? null
 
       const nextScope = (v.scope ?? scopeKey(existing.scope)) as OpsScopeKey
-      const nextContractType = (v.contractType ??
-        contractTypeKey(existing.contractType)) as ContractTypeKey
+      const nextContractType = v.contractType ?? contractTypeKey(existing.contractType)
       const nextLocationSlug =
         'locationSlug' in v
           ? v.locationSlug
@@ -570,12 +573,13 @@ export function createVendorContractController(dataSource: DataSource): {
         return
       }
 
+      const storedInsurance = readCatalogCode(existing.insuranceType, INSURANCE_TYPE_BY_CODE)
       const nextInsuranceForCheck =
         nextContractType === 'insurance'
           ? 'insuranceType' in v
             ? v.insuranceType
             : existing.insuranceType != null
-              ? insuranceTypeKey(existing.insuranceType)
+              ? (storedInsurance.key ?? storedInsurance.unknownLabel)
               : null
           : null
       if (
@@ -594,6 +598,11 @@ export function createVendorContractController(dataSource: DataSource): {
 
       const masterScopeOrgIds = await resolveMasterDataScopeOrgIds(dataSource, p.effectiveOrgId)
       const changed: string[] = []
+      const flagChanges: { autoRenew?: { from: boolean; to: boolean } } = {}
+      const typeChanges: {
+        contractType?: { from: string | null; to: string }
+        insuranceType?: { from: string | null; to: string | null }
+      } = {}
 
       if (existing.orgId !== target.ownerOrgId) {
         existing.orgId = target.ownerOrgId
@@ -622,6 +631,10 @@ export function createVendorContractController(dataSource: DataSource): {
           return
         }
         if (def.code !== existing.contractType) {
+          typeChanges.contractType = {
+            from: catalogAuditValue(existing.contractType, CONTRACT_TYPE_BY_CODE),
+            to: v.contractType,
+          }
           existing.contractType = def.code
           changed.push('contractType')
         }
@@ -728,7 +741,7 @@ export function createVendorContractController(dataSource: DataSource): {
         }
       }
 
-      if ('insuranceType' in v || nextContractType !== 'insurance') {
+      if ('insuranceType' in v || (nextContractType != null && nextContractType !== 'insurance')) {
         const nextInsurance =
           nextContractType === 'insurance' && v.insuranceType != null
             ? (INSURANCE_TYPE_BY_KEY.get(v.insuranceType)?.code ?? null)
@@ -736,6 +749,11 @@ export function createVendorContractController(dataSource: DataSource): {
               ? existing.insuranceType
               : null
         if (nextInsurance !== existing.insuranceType) {
+          typeChanges.insuranceType = {
+            from: catalogAuditValue(existing.insuranceType, INSURANCE_TYPE_BY_CODE),
+            to:
+              nextContractType === 'insurance' && v.insuranceType != null ? v.insuranceType : null,
+          }
           existing.insuranceType = nextInsurance
           changed.push('insuranceType')
         }
@@ -774,9 +792,13 @@ export function createVendorContractController(dataSource: DataSource): {
         existing.renewalDate = v.renewalDate ?? null
         changed.push('renewalDate')
       }
-      if (v.autoRenew != null && v.autoRenew !== existing.autoRenew) {
-        existing.autoRenew = v.autoRenew
-        changed.push('autoRenew')
+      if (v.autoRenew != null) {
+        const stored = storedBoolean(existing.autoRenew) ?? false
+        if (v.autoRenew !== stored) {
+          existing.autoRenew = v.autoRenew
+          changed.push('autoRenew')
+          flagChanges.autoRenew = { from: stored, to: v.autoRenew }
+        }
       }
       if (
         'cancellationNoticeDays' in v &&
@@ -828,8 +850,10 @@ export function createVendorContractController(dataSource: DataSource): {
             details: {
               slug: saved.slug,
               changed,
+              ...(Object.keys(flagChanges).length > 0 ? { flagChanges } : {}),
               ownerOrgSlug: target.ownerOrgSlug,
               targetPracticeSlug: v.ownerPracticeSlug ?? null,
+              ...typeChanges,
             },
           },
           p,

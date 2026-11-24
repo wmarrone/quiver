@@ -21,7 +21,7 @@ vi.mock('../../authz/nonclinicalHostScope', () => ({
 
 const created = new Date('2026-01-01T00:00:00Z')
 
-function contract(deactivatedAt: Date | null) {
+function contract(deactivatedAt: Date | null, autoRenew: boolean | number = false) {
   return {
     id: 1,
     slug: 'vc1',
@@ -37,7 +37,7 @@ function contract(deactivatedAt: Date | null) {
     startDate: null,
     endDate: null,
     renewalDate: null,
-    autoRenew: false,
+    autoRenew,
     cancellationNoticeDays: null,
     accountNumber: null,
     contactId: null,
@@ -50,7 +50,8 @@ function contract(deactivatedAt: Date | null) {
   }
 }
 
-function dataSource(row: unknown): DataSource {
+function dataSource(row: unknown, extra: unknown[] = []): DataSource {
+  const rows = row == null ? [] : [row, ...extra]
   const qb = {
     where: () => qb,
     orderBy: () => qb,
@@ -60,7 +61,7 @@ function dataSource(row: unknown): DataSource {
     addSelect: () => qb,
     setParameter: () => qb,
     groupBy: () => qb,
-    getMany: async () => (row == null ? [] : [row]),
+    getMany: async () => rows,
     getRawMany: async () => [],
   }
   return {
@@ -155,6 +156,59 @@ describe('vendor contract reads', () => {
         documentCount: 0,
         hasPendingDocument: false,
       },
+    })
+  })
+
+  it('reads a stored 1 as auto-renew and a stored 0 as not', async () => {
+    const on = await getVendorContract(dataSource(contract(null, 1)), principal, {
+      slug: 'vc1',
+      includeDeactivated: false,
+    })
+    const off = await getVendorContract(dataSource(contract(null, 0)), principal, {
+      slug: 'vc1',
+      includeDeactivated: false,
+    })
+    expect(on).toMatchObject({ kind: 'ok', body: { autoRenew: true } })
+    expect(off).toMatchObject({ kind: 'ok', body: { autoRenew: false } })
+  })
+
+  it('lists a known contract beside an unknown stored code', async () => {
+    const known = contract(null)
+    const unknown = {
+      ...contract(null),
+      id: 2,
+      slug: 'vcunknown',
+      contractType: 99,
+      insuranceType: 21,
+    }
+    const result = await listVendorContracts(dataSource(known, [unknown]), principal, {
+      includeDeactivated: true,
+    })
+    expect(result).toMatchObject({
+      kind: 'ok',
+      body: [
+        {
+          slug: 'vc1',
+          contractType: 'rent',
+          contractTypeUnknown: null,
+          insuranceTypeUnknown: null,
+        },
+        {
+          slug: 'vcunknown',
+          contractType: null,
+          contractTypeUnknown: 'Unknown (code 99)',
+          insuranceType: null,
+          insuranceTypeUnknown: 'Unknown (code 21)',
+        },
+      ],
+    })
+    const got = await getVendorContract(dataSource(unknown), principal, {
+      slug: 'vcunknown',
+      includeDeactivated: true,
+    })
+    expect(got).toMatchObject({
+      kind: 'ok',
+      body: { contractTypeUnknown: 'Unknown (code 99)', insuranceTypeUnknown: 'Unknown (code 21)' },
     })
   })
 

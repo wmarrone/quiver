@@ -60,6 +60,8 @@ const softDeleteEdgesOfDeactivatedOrgsTest =
 const orgNetworkIntegrationTest =
   'apps/api/src/__tests__/orgNetwork/orgNetwork.api.integration.test.ts'
 
+const storedFlagsTest = 'apps/api/src/__tests__/iwms/storedFlags.api.integration.test.ts'
+
 const assistantTests = [
   'apps/api/src/services/assistant/__tests__/**/*.test.ts',
   'apps/api/src/routes/__tests__/assistantRoutes.test.ts',
@@ -161,6 +163,7 @@ export default defineConfig({
           orgRelationshipsIntegrationTest,
           softDeleteEdgesOfDeactivatedOrgsTest,
           orgNetworkIntegrationTest,
+          storedFlagsTest,
         ]
       : [
           'tests/integration/**/*.test.ts',
@@ -176,6 +179,7 @@ export default defineConfig({
           orgRelationshipsIntegrationTest,
           softDeleteEdgesOfDeactivatedOrgsTest,
           orgNetworkIntegrationTest,
+          storedFlagsTest,
         ],
     testTimeout: 120_000,
     // Same budget as a test, so a slow rollup beforeAll can finish.

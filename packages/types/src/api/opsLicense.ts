@@ -14,7 +14,10 @@ export type OpsLicenseResponse = {
   scope: OpsScopeKey
   /** Set when scope=location; null when scope=practice or network. */
   locationSlug: string | null
-  licenseType: LicenseTypeKey
+  /** Null when the stored code is not in the catalog. See `licenseTypeUnknown`. */
+  licenseType: LicenseTypeKey | null
+  /** `Unknown (code N)` when `licenseType` is null. Null when the type is known. */
+  licenseTypeUnknown: string | null
   issuingAuthority: string | null
   licenseNumber: string
   issuedDate: string | null

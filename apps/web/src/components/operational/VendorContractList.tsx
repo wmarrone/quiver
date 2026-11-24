@@ -10,6 +10,7 @@ import {
 } from '@/components/operational/opsListContext'
 import { OPS_LENS_ALL, OpsOuTagFilters } from '@/components/operational/OpsOuTagFilters'
 import { VendorContractDetailSheet } from '@/components/operational/VendorContractDetailSheet'
+import { contractTypeName } from '@/components/operational/catalogTypeName'
 import { VendorContractForm } from '@/components/operational/VendorContractForm'
 import { sortBlanksLast } from '@/components/operational/sortBlanksLast'
 import { useLocationsList } from '@/hooks/useLocations'
@@ -18,7 +19,6 @@ import { useVendorsList } from '@/hooks/useVendors'
 import type { VendorContractResponse } from '@quiver/types'
 import {
   CONTRACT_STATUS_BY_KEY,
-  CONTRACT_TYPE_BY_KEY,
   CONTRACT_TYPES,
   OPS_SCOPE_BY_KEY,
   type ContractTypeKey,
@@ -66,6 +66,7 @@ export function VendorContractList({ context }: VendorContractListProps = {}) {
   const [contractTypeFilter, setContractTypeFilter] = useState<
     ContractTypeKey | typeof OPS_LENS_ALL
   >(OPS_LENS_ALL)
+  const [autoRenewFilter, setAutoRenewFilter] = useState<'all' | 'yes'>('all')
   const [operatingUnitFilter, setOperatingUnitFilter] = useState<string>(OPS_LENS_ALL)
   const [tagFilter, setTagFilter] = useState<string>(OPS_LENS_ALL)
   const [formOpen, setFormOpen] = useState(false)
@@ -108,10 +109,12 @@ export function VendorContractList({ context }: VendorContractListProps = {}) {
 
   const contextRows = useMemo(() => {
     const locations = locationsQuery.data ?? []
-    return (listQuery.data ?? []).filter((c) =>
-      contractMatchesOpsContext(c, effectiveContext, locations),
-    )
-  }, [listQuery.data, locationsQuery.data, effectiveContext])
+    return (listQuery.data ?? []).filter((c) => {
+      if (!contractMatchesOpsContext(c, effectiveContext, locations)) return false
+      if (autoRenewFilter === 'yes' && c.autoRenew !== true) return false
+      return true
+    })
+  }, [listQuery.data, locationsQuery.data, effectiveContext, autoRenewFilter])
 
   const rows = useMemo(() => {
     return contextRows.filter((c) => {
@@ -126,11 +129,11 @@ export function VendorContractList({ context }: VendorContractListProps = {}) {
     const cols: ColumnDef<VendorContractResponse>[] = [
       {
         id: 'type',
-        accessorFn: (c) => CONTRACT_TYPE_BY_KEY.get(c.contractType)?.name ?? c.contractType,
+        accessorFn: (c) => contractTypeName(c.contractType, c.contractTypeUnknown),
         header: ({ column }) => <DataTableColumnHeader column={column} title="Type" />,
         cell: ({ row }) => (
           <span className="font-medium">
-            {CONTRACT_TYPE_BY_KEY.get(row.original.contractType)?.name ?? row.original.contractType}
+            {contractTypeName(row.original.contractType, row.original.contractTypeUnknown)}
           </span>
         ),
         meta: { label: 'Type' },
@@ -178,6 +181,13 @@ export function VendorContractList({ context }: VendorContractListProps = {}) {
         header: ({ column }) => <DataTableColumnHeader column={column} title="Renewal date" />,
         cell: ({ row }) => row.original.renewalDate ?? '—',
         meta: { label: 'Renewal date' },
+      },
+      {
+        id: 'autoRenew',
+        accessorFn: (c) => (c.autoRenew ? 'Yes' : ''),
+        header: ({ column }) => <DataTableColumnHeader column={column} title="Auto-renew" />,
+        cell: ({ row }) => (row.original.autoRenew ? 'Yes' : ''),
+        meta: { label: 'Auto-renew' },
       },
     ]
 
@@ -307,6 +317,17 @@ export function VendorContractList({ context }: VendorContractListProps = {}) {
     )
   }
 
+  const listIsFiltered =
+    showDeactivated ||
+    documentFilter !== 'all' ||
+    contractTypeFilter !== OPS_LENS_ALL ||
+    autoRenewFilter === 'yes'
+  const narrowedBy = [
+    documentFilter !== 'all',
+    contractTypeFilter !== OPS_LENS_ALL,
+    autoRenewFilter === 'yes',
+  ].filter(Boolean).length
+
   const toolbar = (
     <>
       <OpsOuTagFilters
@@ -370,6 +391,21 @@ export function VendorContractList({ context }: VendorContractListProps = {}) {
         </Select>
       </div>
       <div className="flex items-center gap-2">
+        <Label htmlFor="contract-auto-renew-filter">Auto-renew</Label>
+        <Select
+          value={autoRenewFilter}
+          onValueChange={(value) => setAutoRenewFilter(value === 'yes' ? 'yes' : 'all')}
+        >
+          <SelectTrigger id="contract-auto-renew-filter" className="w-[8rem]">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all">All</SelectItem>
+            <SelectItem value="yes">Yes</SelectItem>
+          </SelectContent>
+        </Select>
+      </div>
+      <div className="flex items-center gap-2">
         <Switch
           id="show-deactivated-contracts"
           checked={showDeactivated}
@@ -417,13 +453,9 @@ export function VendorContractList({ context }: VendorContractListProps = {}) {
         emptyState={
           <EmptyState
             icon={FileText}
-            title={
-              showDeactivated || documentFilter !== 'all' || contractTypeFilter !== OPS_LENS_ALL
-                ? 'No contracts match'
-                : 'No contracts yet'
-            }
+            title={listIsFiltered ? 'No contracts match' : 'No contracts yet'}
             description={
-              contractTypeFilter !== OPS_LENS_ALL && documentFilter !== 'all'
+              narrowedBy > 1
                 ? 'No contracts match these filters. Choose All to see them.'
                 : documentFilter === 'none'
                   ? 'Every contract in this list has a stored file. Choose All to see them.'
@@ -431,13 +463,13 @@ export function VendorContractList({ context }: VendorContractListProps = {}) {
                     ? 'No contract in this list has a stored file yet. Choose All to see them.'
                     : contractTypeFilter !== OPS_LENS_ALL
                       ? 'No contracts of that type. Choose All types to see them.'
-                      : showDeactivated
-                        ? 'Try turning off “Load deactivated” or add a contract.'
-                        : 'Add vendor contracts for leases, insurance, utilities, and facility services.'
+                      : autoRenewFilter === 'yes'
+                        ? 'No contracts are set to auto-renew. Choose All to see them.'
+                        : showDeactivated
+                          ? 'Try turning off “Load deactivated” or add a contract.'
+                          : 'Add vendor contracts for leases, insurance, utilities, and facility services.'
             }
-            noFilterMatches={
-              showDeactivated || documentFilter !== 'all' || contractTypeFilter !== OPS_LENS_ALL
-            }
+            noFilterMatches={listIsFiltered}
           />
         }
       />

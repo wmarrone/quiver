@@ -72,6 +72,37 @@ describe('opsLicense schemas', () => {
     expect(r.success).toBe(false)
   })
 
+  it('accepts the new license keys', () => {
+    for (const licenseType of ['consumer_credit', 'alarm_permit']) {
+      const r = createOpsLicenseRequestSchema.safeParse({
+        scope: 'practice',
+        licenseType,
+        licenseNumber: 'LIC-1',
+      })
+      expect(r.success, licenseType).toBe(true)
+    }
+  })
+
+  it('rejects an unknown, cross-vocabulary, or code-like license key', () => {
+    for (const licenseType of [
+      'not_a_license',
+      'payer_agreement',
+      'debt_financing',
+      'oem_supply',
+      'directors_officers',
+      '12',
+      '19',
+      '20',
+    ]) {
+      const r = createOpsLicenseRequestSchema.safeParse({
+        scope: 'practice',
+        licenseType,
+        licenseNumber: 'LIC-1',
+      })
+      expect(r.success, licenseType).toBe(false)
+    }
+  })
+
   it('rejects orgId on create', () => {
     const r = createOpsLicenseRequestSchema.safeParse({
       scope: 'practice',
