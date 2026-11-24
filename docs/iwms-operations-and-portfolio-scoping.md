@@ -37,6 +37,8 @@ Portfolio Operational nav leads with **Practices** and **Locations**, then Agree
 | **Document**              | Polymorphic host                                  | S3-backed attachments; see [operational-documents-storage.md](operational-documents-storage.md)                    |
 | **ExternalCredential**    | Polymorphic host                                  | Portal username/password; password in KMS-encrypted column; see [external-credentials.md](external-credentials.md) |
 
+Contract, insurance, and license types are catalogs. The database stores a numeric code. The API and the screens use the catalog key. Adding a type does not migrate stored rows. A code that is not in the catalog does not fail the contract or license list or the single-record read. That row's type is shown as `Unknown (code N)`, where N is the stored code. An update that changes contract type, insurance type, or license type records the previous and new keys on the update audit. Those keys are vocabulary, not clinical data.
+
 ### 1a. Location vs EHR clinic
 
 A **Location** is a physical site — a building or suite — used for facilities, leases, licenses, and equipment. Admin → Locations & scheduling can still mark a row `type = virtual` for service areas; IWMS copy treats Locations as physical. EHR clinics are not a second location table. Harvest maps vendor clinic records onto Locations through `location_ehr_link`.

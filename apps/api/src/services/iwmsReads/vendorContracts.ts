@@ -4,7 +4,6 @@ import type {
   BillingFrequencyKey,
   ContractStatusKey,
   ContractTypeKey,
-  InsuranceTypeKey,
   OpsScopeKey,
   VendorContractResponse,
 } from '@quiver/types'
@@ -14,6 +13,7 @@ import {
   CONTRACT_TYPE_BY_CODE,
   INSURANCE_TYPE_BY_CODE,
   OPS_SCOPE_BY_CODE,
+  readCatalogCode,
 } from '@quiver/types'
 import { Contact } from '../../entities/Contact'
 import { storedBoolean } from './storedBoolean'
@@ -48,15 +48,8 @@ export function scopeKey(code: number): OpsScopeKey {
   return def.key as OpsScopeKey
 }
 
-export function contractTypeKey(code: number): ContractTypeKey {
-  const def = CONTRACT_TYPE_BY_CODE.get(code)
-  if (def == null) throw new Error(`Unknown contract type code ${code}`)
-  return def.key as ContractTypeKey
-}
-
-export function insuranceTypeKey(code: number | null): InsuranceTypeKey | null {
-  if (code == null) return null
-  return (INSURANCE_TYPE_BY_CODE.get(code)?.key as InsuranceTypeKey | undefined) ?? null
+export function contractTypeKey(code: number): ContractTypeKey | null {
+  return readCatalogCode(code, CONTRACT_TYPE_BY_CODE).key
 }
 
 function billingFrequencyKey(code: number | null): BillingFrequencyKey | null {
@@ -79,6 +72,8 @@ export function vendorContractToResponse(
   ownerName: string,
   appliesToPracticeSlugs: string[],
 ): VendorContractResponse {
+  const contractType = readCatalogCode(row.contractType, CONTRACT_TYPE_BY_CODE)
+  const insuranceType = readCatalogCode(row.insuranceType, INSURANCE_TYPE_BY_CODE)
   return {
     id: row.id,
     slug: row.slug,
@@ -88,8 +83,10 @@ export function vendorContractToResponse(
     scope: scopeKey(row.scope),
     locationSlug,
     vendorSlug,
-    contractType: contractTypeKey(row.contractType),
-    insuranceType: insuranceTypeKey(row.insuranceType),
+    contractType: contractType.key,
+    contractTypeUnknown: contractType.unknownLabel,
+    insuranceType: insuranceType.key,
+    insuranceTypeUnknown: insuranceType.unknownLabel,
     description: row.description,
     amountCents: row.amountCents,
     billingFrequency: billingFrequencyKey(row.billingFrequency),

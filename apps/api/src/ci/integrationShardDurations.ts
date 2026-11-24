@@ -361,5 +361,6 @@ export const integrationShardSplit: IntegrationShardSplit = {
       ms: 8000,
       shard: 2,
     },
+    { path: 'tests/integration/assistant/qvr179-contract-types.test.ts', ms: 4000, shard: 2 },
   ],
 }

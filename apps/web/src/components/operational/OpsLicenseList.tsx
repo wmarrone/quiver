@@ -9,11 +9,12 @@ import {
   type OpsListContext,
 } from '@/components/operational/opsListContext'
 import { OPS_LENS_ALL, OpsOuTagFilters } from '@/components/operational/OpsOuTagFilters'
+import { licenseTypeName } from '@/components/operational/catalogTypeName'
 import { OpsLicenseForm } from '@/components/operational/OpsLicenseForm'
 import { useLocationsList } from '@/hooks/useLocations'
 import { useOpsLicensesList } from '@/hooks/useOpsLicenses'
 import type { OpsLicenseResponse } from '@quiver/types'
-import { LICENSE_STATUS_BY_KEY, LICENSE_TYPE_BY_KEY, OPS_SCOPE_BY_KEY } from '@quiver/types'
+import { LICENSE_STATUS_BY_KEY, OPS_SCOPE_BY_KEY } from '@quiver/types'
 import {
   DataTable,
   DataTableColumnHeader,
@@ -76,11 +77,11 @@ export function OpsLicenseList({ context }: OpsLicenseListProps = {}) {
     const cols: ColumnDef<OpsLicenseResponse>[] = [
       {
         id: 'type',
-        accessorFn: (l) => LICENSE_TYPE_BY_KEY.get(l.licenseType)?.name ?? l.licenseType,
+        accessorFn: (l) => licenseTypeName(l.licenseType, l.licenseTypeUnknown),
         header: ({ column }) => <DataTableColumnHeader column={column} title="Type" />,
         cell: ({ row }) => (
           <span className="font-medium">
-            {LICENSE_TYPE_BY_KEY.get(row.original.licenseType)?.name ?? row.original.licenseType}
+            {licenseTypeName(row.original.licenseType, row.original.licenseTypeUnknown)}
           </span>
         ),
         meta: { label: 'Type' },
