@@ -306,7 +306,52 @@ describe('buildOpsSignals', () => {
     expect(signals.attention[0]?.severity).toBe('critical')
     // Notice window: 2026-12-01 - 90d = 2026-09-02 → ~79 days → info
     expect(signals.attention.some((a) => a.kind === 'notice')).toBe(true)
+    expect(signals.attention.find((a) => a.kind === 'notice')?.detail).toBe(
+      'Auto-renew — cancel before notice deadline',
+    )
     expect(signals.expiring.licenses90).toBe(2)
+  })
+
+  it('names a notice that is not auto-renew, and skips a notice when no deadline exists', () => {
+    const withNotice = buildOpsSignals(
+      {
+        locations: [],
+        contracts: [
+          contract({
+            slug: 'c-notice',
+            endDate: '2026-12-01',
+            cancellationNoticeDays: 90,
+            autoRenew: false,
+          }),
+        ],
+        licenses: [],
+        equipment: [],
+      },
+      {},
+      NOW,
+    )
+    expect(withNotice.attention.find((a) => a.kind === 'notice')?.detail).toBe(
+      'Cancellation notice deadline',
+    )
+
+    const noDeadline = buildOpsSignals(
+      {
+        locations: [],
+        contracts: [
+          contract({
+            slug: 'c-open',
+            endDate: '2026-12-01',
+            cancellationNoticeDays: null,
+            autoRenew: true,
+          }),
+        ],
+        licenses: [],
+        equipment: [],
+      },
+      {},
+      NOW,
+    )
+    expect(noDeadline.attention.some((a) => a.kind === 'notice')).toBe(false)
   })
 
   it('detects leased site without rent and site without insurance', () => {

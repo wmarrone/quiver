@@ -18,7 +18,7 @@ vi.mock('../../authz/nonclinicalHostScope', async (importOriginal) => ({
 
 const created = new Date('2026-01-01T00:00:00Z')
 
-function equipment(deactivatedAt: Date | null) {
+function equipment(deactivatedAt: Date | null, isSpare: boolean | number = false) {
   return {
     id: 1,
     slug: 'eq1',
@@ -33,7 +33,7 @@ function equipment(deactivatedAt: Date | null) {
     purchaseDate: null,
     warrantyExpiration: null,
     condition: null,
-    isSpare: false,
+    isSpare,
     notes: null,
     calibrationDate: null,
     calibrationDueDate: null,
@@ -135,6 +135,19 @@ describe('equipment reads', () => {
       })
       expect(result).not.toHaveProperty('scopeDenial')
     }
+  })
+
+  it('reads a stored 1 as spare and a stored 0 as not', async () => {
+    const on = await getEquipment(dataSource(equipment(null, 1)).ds, principal, {
+      slug: 'eq1',
+      includeDeactivated: false,
+    })
+    const off = await getEquipment(dataSource(equipment(null, 0)).ds, principal, {
+      slug: 'eq1',
+      includeDeactivated: false,
+    })
+    expect(on).toMatchObject({ kind: 'ok', body: { isSpare: true } })
+    expect(off).toMatchObject({ kind: 'ok', body: { isSpare: false } })
   })
 
   it('gets equipment with location slugs', async () => {

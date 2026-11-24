@@ -15,6 +15,7 @@ import {
   EQUIPMENT_CONDITION_BY_CODE,
 } from '@quiver/types'
 import { Equipment } from '../../entities/Equipment'
+import { storedBoolean } from './storedBoolean'
 import { EquipmentLocation } from '../../entities/EquipmentLocation'
 import { Location } from '../../entities/Location'
 import { User } from '../../entities/User'
@@ -87,7 +88,7 @@ export function equipmentToResponse(
     purchaseDate: e.purchaseDate,
     warrantyExpiration: e.warrantyExpiration,
     condition: conditionKey(e.condition),
-    isSpare: e.isSpare === true,
+    isSpare: storedBoolean(e.isSpare) ?? false,
     notes: e.notes,
     calibrationDate: e.calibrationDate,
     calibrationDueDate: e.calibrationDueDate,

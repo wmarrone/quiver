@@ -16,6 +16,7 @@ import {
   readCatalogCode,
 } from '@quiver/types'
 import { Contact } from '../../entities/Contact'
+import { storedBoolean } from './storedBoolean'
 import { Location } from '../../entities/Location'
 import { Org } from '../../entities/Org'
 import { Vendor } from '../../entities/Vendor'
@@ -92,7 +93,7 @@ export function vendorContractToResponse(
     startDate: row.startDate,
     endDate: row.endDate,
     renewalDate: row.renewalDate,
-    autoRenew: row.autoRenew === true,
+    autoRenew: storedBoolean(row.autoRenew) ?? false,
     cancellationNoticeDays: row.cancellationNoticeDays,
     accountNumber: row.accountNumber,
     contactSlug,
