@@ -2,7 +2,6 @@ import {
   NOAH_ES_DATA_TYPES,
   NOAH_READABLE_CELL_MAX_CHARS,
   NOAH_READABLE_TABLE_MAX_ROWS,
-  isNoahParseRejection,
   noahEsDataTypeLabel,
   type NoahEsDataType,
   type NoahReadableCell,
@@ -11,9 +10,12 @@ import {
   type NoahReadableOutcome,
   type NoahReadableSection,
 } from '@quiver/types'
-import { decodeBase64Utf8, isParsedNoahXml, parseNoahXmlToJson } from '../suno/sunoNoahXmlDecode'
-import { buildNoahEsActionDisplay, hasPrivateSlot, legacyXml } from './noahEsActionDisplay'
-import { NOAH_ES_DISPLAY_PARSE_CAP_BYTES } from './noahEsLimits'
+import {
+  buildNoahEsActionDisplayWithForest,
+  hasPrivateSlot,
+  legacyXml,
+  type NoahEsActionDisplayInput,
+} from './noahEsActionDisplay'
 import {
   NOAH_READABLE_FAMILIES,
   type NoahReadableElementSpec,
@@ -21,7 +23,7 @@ import {
   type NoahReadableFamilySection,
 } from './noahReadableFamilies'
 import { NOAH_DATA_TYPE_DECISIONS, type NoahDataTypeDecision } from './noahReadableRegistry'
-import { buildNoahRecordForest, type NoahRecordForestNode } from './noahRecordTree'
+import { type NoahRecordForestNode } from './noahRecordTree'
 import { clinicianLabel } from './noahRecordTreeLabels'
 
 const REQUESTED: ReadonlySet<number> = new Set(NOAH_ES_DATA_TYPES)
@@ -63,11 +65,13 @@ export type NoahActionForestRead =
 /**
  * Parses the public body of one action through the QVR-210 path: the same
  * caps, stored rejections, decoder and forest classifier as the record tree.
+ * The payload is decoded and parsed once; the forest comes from that parse.
  */
-export function readNoahActionForest(
-  input: Parameters<typeof buildNoahEsActionDisplay>[0],
-): NoahActionForestRead {
-  const shown = buildNoahEsActionDisplay({ ...input, reviewBudget: undefined })
+export function readNoahActionForest(input: NoahEsActionDisplayInput): NoahActionForestRead {
+  const { action, forest } = buildNoahEsActionDisplayWithForest({
+    ...input,
+    reviewBudget: undefined,
+  })
   const record =
     input.rawPayload != null &&
     typeof input.rawPayload === 'object' &&
@@ -75,25 +79,15 @@ export function readNoahActionForest(
       ? (input.rawPayload as Record<string, unknown>)
       : null
   const encoded = record != null ? legacyXml(record) : null
-  if (shown.presentation === 'stub') {
-    if (shown.parseRejections != null && shown.parseRejections.length > 0) {
+  if (action.presentation === 'stub') {
+    if (action.parseRejections != null && action.parseRejections.length > 0) {
       return { kind: 'not_displayed', reason: 'parse_rejected' }
     }
     return { kind: 'not_displayed', reason: encoded == null ? 'unparsed' : 'empty' }
   }
   if (encoded == null) return { kind: 'not_displayed', reason: 'encrypted_only' }
-  const decoded = decodeBase64Utf8(encoded)
-  if (isNoahParseRejection(decoded)) return { kind: 'not_displayed', reason: 'parse_rejected' }
-  const parsed = parseNoahXmlToJson(decoded.xml, {
-    capBytes: NOAH_ES_DISPLAY_PARSE_CAP_BYTES,
-    overReason: 'over_display_cap',
-  })
-  if (!isParsedNoahXml(parsed)) return { kind: 'not_displayed', reason: 'parse_rejected' }
-  return {
-    kind: 'forest',
-    forest: buildNoahRecordForest(parsed.document),
-    privateSlot: hasPrivateSlot(record),
-  }
+  if (forest == null) return { kind: 'not_displayed', reason: 'parse_rejected' }
+  return { kind: 'forest', forest, privateSlot: hasPrivateSlot(record) }
 }
 
 /** Picks the family by its decision, then reads only the registered elements. */

@@ -1,7 +1,13 @@
-import { noahActionReadableResponseSchema, type NoahReadableOutcome } from '@quiver/types'
+import {
+  NOAH_ES_DATA_TYPES,
+  noahActionReadableResponseSchema,
+  type NoahReadableFamilyId,
+  type NoahReadableOutcome,
+} from '@quiver/types'
 import { describe, expect, it } from 'vitest'
 import { isParsedNoahXml, parseNoahXmlToJson } from '../../suno/sunoNoahXmlDecode'
 import { NOAH_READABLE_FAMILIES } from '../noahReadableFamilies'
+import { NOAH_DATA_TYPE_DECISIONS } from '../noahReadableRegistry'
 import { buildNoahRecordForest } from '../noahRecordTree'
 import { buildNoahReadableView } from '../noahReadableView'
 
@@ -26,17 +32,63 @@ function table(outcome: NoahReadableOutcome, title: string) {
   return found
 }
 
+/** Opaque private bytes: long base64 the record forest classifies as Encrypted. */
+const OPAQUE = 'QUJD'.repeat(40)
+
+const ADMITTANCE_XML =
+  '<AcousticImpedanceCompleteMeasurement>' +
+  '<TympanogramTest><EarSide>Left</EarSide><TestUnnamedValue>UNNAMED-MARKER</TestUnnamedValue>' +
+  '<Reflex><StimulusFrequency>1000</StimulusFrequency><StimulusLevel>90</StimulusLevel><ReflexPresent>true</ReflexPresent></Reflex>' +
+  '<Reflex><Frequency>2000</Frequency><Level>95</Level><Present>false</Present></Reflex>' +
+  '</TympanogramTest>' +
+  '<TympanogramTest><EarSide>Right</EarSide>' +
+  '<Reflex><StimulusFrequency>500</StimulusFrequency><StimulusLevel>85</StimulusLevel><ReflexPresent>true</ReflexPresent></Reflex>' +
+  '</TympanogramTest>' +
+  '</AcousticImpedanceCompleteMeasurement>'
+
+const SELECTION_XML =
+  '<HearingInstrumentSelection><InstrumentTypeName>Test instrument type</InstrumentTypeName>' +
+  '<SerialNumber>TEST-SERIAL-1</SerialNumber><TestUnnamedValue>UNNAMED-MARKER</TestUnnamedValue>' +
+  '</HearingInstrumentSelection>'
+
+const FITTING_XML =
+  '<HearingInstrumentFitting ValidatedByNOAH="true" ConvertedFromDataStandard="false">' +
+  '<ProductName>Test product</ProductName><InstrumentTypeName>Test instrument type</InstrumentTypeName>' +
+  '<Side>Left</Side><TestUnnamedGain>UNNAMED-MARKER</TestUnnamedGain>' +
+  `<PrivateFittingData>${OPAQUE}</PrivateFittingData>` +
+  '</HearingInstrumentFitting>'
+
+/** One fixture per family id. Typed by the id list, so a new family without a fixture does not compile. */
+const FAMILY_FIXTURES: Record<NoahReadableFamilyId, string> = {
+  admittance: ADMITTANCE_XML,
+  hearing_instrument_selection: SELECTION_XML,
+  hearing_instrument_fitting: FITTING_XML,
+}
+
+describe('every family descriptor', () => {
+  it('has a fixture that renders a registered section for each of its codes', () => {
+    const ids = Object.keys(NOAH_READABLE_FAMILIES) as NoahReadableFamilyId[]
+    expect(ids.length).toBeGreaterThan(0)
+    for (const id of ids) {
+      const fixture = FAMILY_FIXTURES[id]
+      expect(fixture, id).toBeDefined()
+      const codes = NOAH_ES_DATA_TYPES.filter((code) => {
+        const decision = NOAH_DATA_TYPE_DECISIONS[code]
+        return decision.kind === 'family' && decision.family === id
+      })
+      expect(codes.length, id).toBeGreaterThan(0)
+      for (const code of codes) {
+        const outcome = readable(fixture, code)
+        expect(outcome, `${id} ${code}`).toMatchObject({ kind: 'view', family: id })
+        if (outcome.kind !== 'view') continue
+        expect(outcome.sections.some((section) => section.kind !== 'notice')).toBe(true)
+      }
+    }
+  })
+})
+
 describe('admittance family (15, 16)', () => {
-  const xml =
-    '<AcousticImpedanceCompleteMeasurement>' +
-    '<TympanogramTest><EarSide>Left</EarSide><TestUnnamedValue>UNNAMED-MARKER</TestUnnamedValue>' +
-    '<Reflex><StimulusFrequency>1000</StimulusFrequency><StimulusLevel>90</StimulusLevel><ReflexPresent>true</ReflexPresent></Reflex>' +
-    '<Reflex><Frequency>2000</Frequency><Level>95</Level><Present>false</Present></Reflex>' +
-    '</TympanogramTest>' +
-    '<TympanogramTest><EarSide>Right</EarSide>' +
-    '<Reflex><StimulusFrequency>500</StimulusFrequency><StimulusLevel>85</StimulusLevel><ReflexPresent>true</ReflexPresent></Reflex>' +
-    '</TympanogramTest>' +
-    '</AcousticImpedanceCompleteMeasurement>'
+  const xml = ADMITTANCE_XML
 
   it('is registered for both admittance codes', () => {
     expect(NOAH_READABLE_FAMILIES.admittance?.id).toBe('admittance')
@@ -106,10 +158,7 @@ describe('admittance family (15, 16)', () => {
 })
 
 describe('hearing instrument selection family (129, 130)', () => {
-  const xml =
-    '<HearingInstrumentSelection><InstrumentTypeName>Test instrument type</InstrumentTypeName>' +
-    '<SerialNumber>TEST-SERIAL-1</SerialNumber><TestUnnamedValue>UNNAMED-MARKER</TestUnnamedValue>' +
-    '</HearingInstrumentSelection>'
+  const xml = SELECTION_XML
 
   it('is registered for both selection codes with the official titles', () => {
     expect(NOAH_READABLE_FAMILIES.hearing_instrument_selection?.id).toBe(
@@ -151,13 +200,8 @@ describe('hearing instrument selection family (129, 130)', () => {
 })
 
 describe('hearing instrument fitting family (131, 132)', () => {
-  const opaque = 'QUJD'.repeat(40)
-  const xml =
-    '<HearingInstrumentFitting ValidatedByNOAH="true" ConvertedFromDataStandard="false">' +
-    '<ProductName>Test product</ProductName><InstrumentTypeName>Test instrument type</InstrumentTypeName>' +
-    '<Side>Left</Side><TestUnnamedGain>UNNAMED-MARKER</TestUnnamedGain>' +
-    `<PrivateFittingData>${opaque}</PrivateFittingData>` +
-    '</HearingInstrumentFitting>'
+  const opaque = OPAQUE
+  const xml = FITTING_XML
 
   it('is registered for both fitting codes with the official titles', () => {
     expect(NOAH_READABLE_FAMILIES.hearing_instrument_fitting.id).toBe('hearing_instrument_fitting')

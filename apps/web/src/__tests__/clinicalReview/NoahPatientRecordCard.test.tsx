@@ -54,8 +54,18 @@ describe('NoahPatientRecordCard', () => {
     render(<NoahPatientRecordCard record={RECORD} />)
     expect(valueFor('Middle name')).toHaveTextContent('Testmiddle')
     expect(valueFor('Gender')).toHaveTextContent('Female')
-    expect(valueFor('Date of birth')).not.toHaveTextContent('—')
-    expect(valueFor('Updated in Noah')).not.toHaveTextContent('—')
+    // Date of birth is a calendar date: shown as stored, never shifted by the viewer's zone.
+    const shortDate = new Intl.DateTimeFormat(undefined, { dateStyle: 'short', timeZone: 'UTC' })
+    expect(valueFor('Date of birth').textContent).toBe(shortDate.format(Date.UTC(1970, 0, 2)))
+    expect(valueFor('Date of birth').textContent).not.toBe(shortDate.format(Date.UTC(1970, 0, 1)))
+    // Noah timestamps are instants, shown in the viewer's zone with date and time.
+    const updated = new Date('2024-05-06T07:08:09.000Z')
+    expect(valueFor('Updated in Noah').textContent).toBe(
+      updated.toLocaleString(undefined, { dateStyle: 'short', timeStyle: 'short' }),
+    )
+    expect(valueFor('Updated in Noah')).toHaveTextContent(
+      String(updated.getMinutes()).padStart(2, '0'),
+    )
     expect(valueFor('Active in Noah')).toHaveTextContent('No')
     expect(within(valueFor('Comment')).getByText('(shortened)')).toBeInTheDocument()
     expect(valueFor('Address line 3')).toHaveTextContent('Not recorded')

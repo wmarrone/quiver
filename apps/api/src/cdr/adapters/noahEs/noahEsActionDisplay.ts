@@ -12,6 +12,7 @@ import {
   decodeNoahRecordCursor,
   expandNoahRecordForest,
   outlineNoahRecord,
+  type NoahRecordForestNode,
 } from './noahRecordTree'
 
 export { MAX_BYTES, MAX_DEPTH, MAX_LEAVES } from './noahEsLimits'
@@ -29,7 +30,27 @@ export function minDecodedBytesFromBase64Chars(chars: number): number {
  * Cert display for one stored action. Decodes the public legacy XML only.
  * Private blobs and manufacturer envelopes stay out of the document.
  */
-export function buildNoahEsActionDisplay(input: {
+export function buildNoahEsActionDisplay(
+  input: NoahEsActionDisplayInput,
+): NoahClinicalReviewAction {
+  return displayAction(input, null)
+}
+
+/**
+ * The same display, plus the record forest it parsed, so a caller that needs
+ * the forest does not decode and parse the payload a second time. `forest`
+ * is null whenever the display did not parse public XML.
+ */
+export function buildNoahEsActionDisplayWithForest(input: NoahEsActionDisplayInput): {
+  action: NoahClinicalReviewAction
+  forest: NoahRecordForestNode[] | null
+} {
+  const parsed: { forest: NoahRecordForestNode[] | null } = { forest: null }
+  const action = displayAction(input, parsed)
+  return { action, forest: parsed.forest }
+}
+
+export type NoahEsActionDisplayInput = {
   captureSlug: string
   rawPayload: unknown
   sessionId: string | null
@@ -44,7 +65,12 @@ export function buildNoahEsActionDisplay(input: {
    * is the length of the encoded public XML, or null when the payload has none.
    */
   unloaded?: { encodedChars: number | null; description: string | null; actionDate: string | null }
-}): NoahClinicalReviewAction {
+}
+
+function displayAction(
+  input: NoahEsActionDisplayInput,
+  parsedForest: { forest: NoahRecordForestNode[] | null } | null,
+): NoahClinicalReviewAction {
   const record = isRecord(input.rawPayload) ? input.rawPayload : null
   const dataType = readDataType(record) ?? input.dataType
   const description =
@@ -136,6 +162,7 @@ export function buildNoahEsActionDisplay(input: {
     return stubWith(base, input.parseRejections, parsed)
   }
   const forest = buildNoahRecordForest(parsed.document)
+  if (parsedForest != null) parsedForest.forest = forest
   const outline = outlineNoahRecord(forest, hasPrivateSlot(record))
   if (outline.length === 0) {
     return { ...base, presentation: 'stub', stubReason: 'unparsed' }
