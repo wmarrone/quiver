@@ -43,8 +43,13 @@ describe('Noah readable registry', () => {
     const decisions = NOAH_ES_DATA_TYPES.map((code) => NOAH_DATA_TYPE_DECISIONS[code])
     expect(countBy(decisions, (decision) => decision.kind)).toEqual({
       existing_surface: 3,
-      not_displayed: 56,
+      family: 2,
+      not_displayed: 54,
     })
+    const families = NOAH_ES_DATA_TYPES.filter(
+      (code) => NOAH_DATA_TYPE_DECISIONS[code].kind === 'family',
+    )
+    expect(families).toEqual([15, 16])
     const existing = NOAH_ES_DATA_TYPES.filter(
       (code) => NOAH_DATA_TYPE_DECISIONS[code].kind === 'existing_surface',
     )

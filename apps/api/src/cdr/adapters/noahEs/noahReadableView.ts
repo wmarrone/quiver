@@ -167,42 +167,53 @@ function buildSection(
   }
   const title = clinicianLabel(section.rowName)
   if (title == null) return null
-  const columns = section.columns.flatMap((spec) => {
-    const label = clinicianLabel(spec.names[0] ?? '')
-    return label == null ? [] : [{ spec, column: { id: spec.id, label } }]
-  })
-  const rowNodes = walk([root], [...section.at, section.rowName])
+  const labeled = (specs: readonly NoahReadableElementSpec[]) =>
+    specs.flatMap((spec) => {
+      const label = clinicianLabel(spec.names[0] ?? '')
+      return label == null ? [] : [{ spec, column: { id: spec.id, label } }]
+    })
+  const context = labeled(section.contextColumns ?? [])
+  const columns = labeled(section.columns)
   const cap = Math.min(
     section.maxRows ?? NOAH_READABLE_TABLE_MAX_ROWS,
     NOAH_READABLE_TABLE_MAX_ROWS,
   )
   const rows: NoahReadableCell[][] = []
-  for (const row of rowNodes) {
-    if (row.children.length === 0) {
-      tally.unparsed += 1
-      tally.used.add(row)
-      continue
+  let total = 0
+  for (const container of walk([root], section.at)) {
+    const contextCells = context.map(({ spec }) => cellOf(container, spec, tally))
+    const rowNodes = container.children
+      .filter((child) => child.recordedName === section.rowName)
+      .flatMap(occurrences)
+    for (const row of rowNodes) {
+      if (row.children.length === 0) {
+        tally.unparsed += 1
+        tally.used.add(row)
+        continue
+      }
+      total += 1
+      const cells = columns.map(({ spec }) => cellOf(row, spec, tally))
+      if (rows.length < cap) rows.push([...contextCells, ...cells])
     }
-    const cells = columns.map(({ spec }) => {
-      const element = findElement(row, spec)
-      if (element == null) return { kind: 'empty' } as const
-      return readCell(element, tally) ?? ({ kind: 'empty' } as const)
-    })
-    if (rows.length < cap) rows.push(cells)
   }
-  const total = rowNodes.length - countScalarRows(rowNodes)
   if (rows.length === 0 || columns.length === 0) return null
   return {
     kind: 'table',
     title,
-    columns: columns.map(({ column }) => column),
+    columns: [...context, ...columns].map(({ column }) => column),
     rows,
     ...(total > rows.length ? { truncated: { shown: rows.length, total } } : {}),
   }
 }
 
-function countScalarRows(rows: NoahRecordForestNode[]): number {
-  return rows.filter((row) => row.children.length === 0).length
+function cellOf(
+  container: NoahRecordForestNode,
+  spec: NoahReadableElementSpec,
+  tally: Tally,
+): NoahReadableCell {
+  const element = findElement(container, spec)
+  if (element == null) return { kind: 'empty' }
+  return readCell(element, tally) ?? { kind: 'empty' }
 }
 
 /**

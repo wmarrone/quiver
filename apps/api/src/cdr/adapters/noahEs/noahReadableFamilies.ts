@@ -11,6 +11,8 @@ export type NoahReadableFamilySection =
       kind: 'table'
       at: readonly string[]
       rowName: string
+      /** Read from the element that holds the rows, such as the ear side of a test. */
+      contextColumns?: readonly NoahReadableElementSpec[]
       columns: readonly NoahReadableElementSpec[]
       maxRows?: number
     }
@@ -26,6 +28,34 @@ export type NoahReadableFamilyDescriptor = {
   sections: readonly NoahReadableFamilySection[]
 }
 
+const EAR_SIDE: NoahReadableElementSpec = { id: 'ear_side', names: ['EarSide'] }
+
+/**
+ * Admittance (15, 16). Roots and elements are the ones the Suno tympanometry
+ * projector reads. The tympanogram measured values stay counted, not shown.
+ */
+// TODO(Q-F5): Flo names the tympanogram measured values and reviews these labels.
+const ADMITTANCE: NoahReadableFamilyDescriptor = {
+  id: 'admittance',
+  roots: ['AcousticImpedanceCompleteMeasurement', 'HIMSAAdmittanceStandard', 'AdmittanceStandard'],
+  sections: [
+    { kind: 'table', at: [], rowName: 'TympanogramTest', columns: [EAR_SIDE] },
+    {
+      kind: 'table',
+      at: ['TympanogramTest'],
+      rowName: 'Reflex',
+      contextColumns: [EAR_SIDE],
+      columns: [
+        { id: 'frequency', names: ['StimulusFrequency', 'Frequency'] },
+        { id: 'level', names: ['StimulusLevel', 'Level'] },
+        { id: 'present', names: ['ReflexPresent', 'Present'] },
+      ],
+    },
+  ],
+}
+
 export const NOAH_READABLE_FAMILIES: Readonly<
   Partial<Record<NoahReadableFamilyId, NoahReadableFamilyDescriptor>>
-> = {}
+> = {
+  admittance: ADMITTANCE,
+}

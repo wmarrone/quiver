@@ -1,0 +1,106 @@
+import { noahActionReadableResponseSchema, type NoahReadableOutcome } from '@quiver/types'
+import { describe, expect, it } from 'vitest'
+import { isParsedNoahXml, parseNoahXmlToJson } from '../../suno/sunoNoahXmlDecode'
+import { NOAH_READABLE_FAMILIES } from '../noahReadableFamilies'
+import { buildNoahRecordForest } from '../noahRecordTree'
+import { buildNoahReadableView } from '../noahReadableView'
+
+function readable(xml: string, dataType: number, privateSlot = false): NoahReadableOutcome {
+  const parsed = parseNoahXmlToJson(xml)
+  if (!isParsedNoahXml(parsed)) throw new Error('fixture did not parse')
+  const outcome = buildNoahReadableView({
+    forest: buildNoahRecordForest(parsed.document),
+    dataType,
+    privateSlot,
+  })
+  noahActionReadableResponseSchema.parse({ captureSlug: 'capslug', outcome })
+  return outcome
+}
+
+function table(outcome: NoahReadableOutcome, title: string) {
+  if (outcome.kind !== 'view') throw new Error(`expected a view, got ${outcome.reason}`)
+  const found = outcome.sections.find(
+    (section) => section.kind === 'table' && section.title === title,
+  )
+  if (found?.kind !== 'table') throw new Error(`no table ${title}`)
+  return found
+}
+
+describe('admittance family (15, 16)', () => {
+  const xml =
+    '<AcousticImpedanceCompleteMeasurement>' +
+    '<TympanogramTest><EarSide>Left</EarSide><TestUnnamedValue>UNNAMED-MARKER</TestUnnamedValue>' +
+    '<Reflex><StimulusFrequency>1000</StimulusFrequency><StimulusLevel>90</StimulusLevel><ReflexPresent>true</ReflexPresent></Reflex>' +
+    '<Reflex><Frequency>2000</Frequency><Level>95</Level><Present>false</Present></Reflex>' +
+    '</TympanogramTest>' +
+    '<TympanogramTest><EarSide>Right</EarSide>' +
+    '<Reflex><StimulusFrequency>500</StimulusFrequency><StimulusLevel>85</StimulusLevel><ReflexPresent>true</ReflexPresent></Reflex>' +
+    '</TympanogramTest>' +
+    '</AcousticImpedanceCompleteMeasurement>'
+
+  it('is registered for both admittance codes', () => {
+    expect(NOAH_READABLE_FAMILIES.admittance?.id).toBe('admittance')
+    for (const code of [15, 16]) {
+      expect(readable(xml, code)).toMatchObject({ kind: 'view', family: 'admittance' })
+    }
+  })
+
+  it('titles the view with the official type name', () => {
+    expect(readable(xml, 15)).toMatchObject({ title: 'Admittance, left' })
+    expect(readable(xml, 16)).toMatchObject({ title: 'Admittance' })
+  })
+
+  it('lists each tympanogram test by ear side', () => {
+    const tests = table(readable(xml, 16), 'tympanometry')
+    expect(tests.columns).toEqual([{ id: 'ear_side', label: 'Ear side' }])
+    expect(tests.rows).toEqual([
+      [{ kind: 'text', text: 'Left' }],
+      [{ kind: 'text', text: 'Right' }],
+    ])
+  })
+
+  it('lists every reflex with its ear side, under either recorded name', () => {
+    const reflexes = table(readable(xml, 16), 'Reflex')
+    expect(reflexes.columns).toEqual([
+      { id: 'ear_side', label: 'Ear side' },
+      { id: 'frequency', label: 'frequency' },
+      { id: 'level', label: 'stimulus level' },
+      { id: 'present', label: 'presence' },
+    ])
+    expect(reflexes.rows).toHaveLength(3)
+    expect(reflexes.rows[0]).toEqual([
+      { kind: 'text', text: 'Left' },
+      { kind: 'text', text: '1000' },
+      { kind: 'level', text: '90', unit: { kind: 'missing' } },
+      { kind: 'text', text: 'Yes' },
+    ])
+    expect(reflexes.rows[1]?.slice(0, 3)).toEqual([
+      { kind: 'text', text: 'Left' },
+      { kind: 'text', text: '2000' },
+      { kind: 'text', text: '95' },
+    ])
+    expect(reflexes.rows[2]?.[0]).toEqual({ kind: 'text', text: 'Right' })
+  })
+
+  it('counts the unnamed tympanogram values without showing them', () => {
+    const outcome = readable(xml, 16)
+    expect(outcome).toMatchObject({ notShown: { unregistered: 1, unparsed: 0 } })
+    expect(JSON.stringify(outcome)).not.toMatch(/UNNAMED-MARKER|TestUnnamedValue/)
+  })
+
+  it('reads the admittance root aliases the projector reads', () => {
+    for (const root of ['HIMSAAdmittanceStandard', 'AdmittanceStandard']) {
+      const outcome = readable(
+        `<${root}><TympanogramTest><EarSide>Left</EarSide></TympanogramTest></${root}>`,
+        15,
+      )
+      expect(table(outcome, 'tympanometry').rows).toEqual([[{ kind: 'text', text: 'Left' }]])
+    }
+  })
+
+  it('is not displayed when the root is some other record', () => {
+    expect(
+      readable('<HIMSAJournalStandard><Journal>x</Journal></HIMSAJournalStandard>', 16),
+    ).toEqual({ kind: 'not_displayed', reason: 'no_view_for_record' })
+  })
+})

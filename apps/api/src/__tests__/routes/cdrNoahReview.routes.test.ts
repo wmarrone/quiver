@@ -119,7 +119,11 @@ function patientDetailQuery(match: (params: Record<string, unknown>) => unknown)
   }
 }
 
-function detailDataSource(dataType = 256, loadPayload: () => void = () => undefined): DataSource {
+function detailDataSource(
+  dataType = 256,
+  loadPayload: () => void = () => undefined,
+  xml = `<Root><Journal>note</Journal><Ssnumber>${NATIONAL_ID_MARKER}</Ssnumber><Photo>${PHOTO_MARKER}</Photo></Root>`,
+): DataSource {
   const patient = {
     id: 7,
     orgId: CALLER_ORG_ID,
@@ -151,10 +155,7 @@ function detailDataSource(dataType = 256, loadPayload: () => void = () => undefi
       dataTypeCode: 256,
       data: {
         legacyData: {
-          base64EncodedData: Buffer.from(
-            `<Root><Journal>note</Journal><Ssnumber>${NATIONAL_ID_MARKER}</Ssnumber><Photo>${PHOTO_MARKER}</Photo></Root>`,
-            'utf8',
-          ).toString('base64'),
+          base64EncodedData: Buffer.from(xml, 'utf8').toString('base64'),
         },
       },
     },
@@ -572,6 +573,34 @@ describe('CDR Noah review routes', () => {
         family: null,
         outcome: 'not_displayed',
       })
+    })
+
+    it('reads a family code through the record forest and audits the family, not the values', async () => {
+      granted()
+      const loadPayload = vi.fn()
+      const xml =
+        '<AcousticImpedanceCompleteMeasurement><TympanogramTest><EarSide>Left</EarSide>' +
+        '<TestUnnamedValue>UNNAMED-MARKER</TestUnnamedValue></TympanogramTest>' +
+        '</AcousticImpedanceCompleteMeasurement>'
+      const { app, auditLog } = appFor(caller(), detailDataSource(15, loadPayload, xml))
+      const res = await request(app).get(path)
+      expect(res.status).toBe(200)
+      const body = noahActionReadableResponseSchema.parse(res.body)
+      expect(body.outcome).toMatchObject({
+        kind: 'view',
+        family: 'admittance',
+        title: 'Admittance, left',
+        notShown: { unregistered: 1, unparsed: 0 },
+      })
+      expect(loadPayload).toHaveBeenCalledTimes(1)
+      expect(JSON.stringify(res.body)).not.toMatch(/UNNAMED-MARKER|TestUnnamedValue|rawPayload/)
+      expect(auditLog.mock.calls[0]?.[0]?.details).toEqual({
+        slug: 'patslug',
+        captureSlug: 'capslug',
+        family: 'admittance',
+        outcome: 'view',
+      })
+      expect(JSON.stringify(auditLog.mock.calls)).not.toMatch(/Left|UNNAMED-MARKER/)
     })
   })
 })
