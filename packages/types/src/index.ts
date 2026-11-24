@@ -602,6 +602,7 @@ export {
   noahEsDataTypeLabel,
   noahEsRequestedGrantOrder,
 } from './noahEsGrantCatalog.js'
+export type { NoahEsDataType, NoahEsPatientField } from './api/noahReadable.js'
 export {
   NOAH_PARSE_REJECTION_REASONS,
   emptyParseRejectedCounts,
