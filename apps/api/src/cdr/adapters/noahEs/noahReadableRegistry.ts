@@ -1,4 +1,9 @@
-import type { NoahClinicalReviewPatient, NoahEsDataType, NoahEsPatientField } from '@quiver/types'
+import type {
+  NoahClinicalReviewPatient,
+  NoahEsDataType,
+  NoahEsPatientField,
+  NoahReadableFamilyId,
+} from '@quiver/types'
 
 /**
  * The executable §3.1 use inventory. Every requested data type and patient
@@ -19,6 +24,8 @@ export type NoahReadableTrimCandidate = 'T1' | 'T2' | 'T3' | 'T4'
 
 export type NoahDataTypeDecision =
   | { kind: 'existing_surface'; surface: 'audiogram' | 'real_ear' }
+  /** Shown through a family descriptor in `noahReadableFamilies.ts`. */
+  | { kind: 'family'; family: NoahReadableFamilyId }
   | {
       kind: 'not_displayed'
       pending: NoahReadableOpenQuestion

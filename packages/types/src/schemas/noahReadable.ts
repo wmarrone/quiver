@@ -5,8 +5,11 @@ import {
   NOAH_PATIENT_RECORD_FREE_TEXT_MAX_CHARS,
   NOAH_READABLE_FAMILY_IDS,
   NOAH_READABLE_NOT_DISPLAYED_REASONS,
+  NOAH_READABLE_CELL_MAX_CHARS,
   NOAH_READABLE_SURFACES,
+  NOAH_READABLE_TABLE_MAX_ROWS,
 } from '../api/noahReadable.js'
+import type { NoahRecordTreeUnit } from '../api/noahClinicalReview.js'
 import { NOAH_ES_PATIENT_FIELDS } from '../noahEsGrantCatalog.js'
 
 const excluded: ReadonlySet<string> = new Set(NOAH_PATIENT_RECORD_EXCLUDED_FIELDS)
@@ -43,8 +46,27 @@ export const noahPatientRecordFieldSchema = z
   })
   .strict()
 
+const readableUnitSchema: z.ZodType<NoahRecordTreeUnit> = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('recorded'), text: z.string() }).strict(),
+  z.object({ kind: z.literal('missing') }).strict(),
+  z.object({ kind: z.literal('unrecognized'), text: z.string() }).strict(),
+])
+
 const noahReadableCellSchema = z.discriminatedUnion('kind', [
-  z.object({ kind: z.literal('text'), text: z.string() }).strict(),
+  z
+    .object({
+      kind: z.literal('text'),
+      text: z.string().max(NOAH_READABLE_CELL_MAX_CHARS),
+      shortened: z.literal(true).optional(),
+    })
+    .strict(),
+  z
+    .object({
+      kind: z.literal('level'),
+      text: z.string().max(NOAH_READABLE_CELL_MAX_CHARS),
+      unit: readableUnitSchema,
+    })
+    .strict(),
   z.object({ kind: z.literal('empty') }).strict(),
 ])
 
@@ -61,7 +83,7 @@ const noahReadableSectionSchema = z.discriminatedUnion('kind', [
       kind: z.literal('table'),
       title: z.string(),
       columns: z.array(z.object({ id: z.string(), label: z.string() }).strict()),
-      rows: z.array(z.array(noahReadableCellSchema)),
+      rows: z.array(z.array(noahReadableCellSchema)).max(NOAH_READABLE_TABLE_MAX_ROWS),
       truncated: z
         .object({ shown: z.number().int().nonnegative(), total: z.number().int().nonnegative() })
         .strict()

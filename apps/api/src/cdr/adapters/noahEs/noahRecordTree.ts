@@ -42,6 +42,9 @@ type InternalNode = {
   blockedDeeper?: boolean
 }
 
+/** A node of the classified forest. The readable builder reads it; it never re-classifies. */
+export type NoahRecordForestNode = InternalNode
+
 export type NoahRecordCursor = { i: number[]; from: number }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

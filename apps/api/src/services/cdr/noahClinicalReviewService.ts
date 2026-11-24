@@ -10,6 +10,7 @@ import {
   type NoahClinicalReviewListResponse,
   type NoahClinicalReviewPatient,
   type NoahClinicalReviewSession,
+  type NoahReadableOutcome,
 } from '@quiver/types'
 import { In, IsNull, type DataSource, type SelectQueryBuilder } from 'typeorm'
 import {
@@ -27,7 +28,12 @@ import {
   readNoahPatientChartRow,
   type NoahPatientChartRead,
 } from '../../cdr/adapters/noahEs/noahPatientRecordView'
-import { noahReadableRegistryOutcome } from '../../cdr/adapters/noahEs/noahReadableView'
+import {
+  buildNoahReadableView,
+  noahDataTypeDecision,
+  noahReadableRegistryOutcome,
+  readNoahActionForest,
+} from '../../cdr/adapters/noahEs/noahReadableView'
 import { CdrPatient } from '../../entities/CdrPatient'
 import { CdrSourceCapture } from '../../entities/CdrSourceCapture'
 import { NoahEsActionLocator } from '../../entities/NoahEsActionLocator'
@@ -386,7 +392,7 @@ export class NoahClinicalReviewService {
       where: { orgId: input.orgId, patientId: patient.id, removedAt: IsNull() },
     })
     const locatorByAction = new Map(locators.map((row) => [row.actionId, row]))
-    const { captures } = await this.loadCaptureSummaries(input.orgId, noahEs, [
+    const { captures, sizes } = await this.loadCaptureSummaries(input.orgId, noahEs, [
       ...locatorByAction.keys(),
     ])
     const capture = captures.find((row) => row.slug === input.captureSlug)
@@ -394,15 +400,47 @@ export class NoahClinicalReviewService {
       return { ok: false, status: 404, message: 'Patient not found' }
     }
     const locator = locatorByAction.get(capture.ehrRecordId)
-    return {
-      ok: true,
-      body: {
-        captureSlug: capture.slug,
-        outcome: noahReadableRegistryOutcome(locator?.dataType ?? null),
-      },
+    const dataType = locator?.dataType ?? null
+    const done = (outcome: NoahReadableOutcome) => ({
+      ok: true as const,
+      body: { captureSlug: capture.slug, outcome },
       patientId: patient.id,
       patientSlug: patient.slug,
+    })
+    // Only a code with a family view reads its payload.
+    if (noahDataTypeDecision(dataType)?.kind !== 'family') {
+      return done(noahReadableRegistryOutcome(dataType))
     }
+    const size = sizes.get(capture.id)
+    const chars = size?.encodedChars ?? null
+    const floor = chars == null ? null : minDecodedBytesFromBase64Chars(chars)
+    const overDisplay = floor != null && floor > NOAH_ES_DISPLAY_PARSE_CAP_BYTES
+    const payloads =
+      hasStoredSkip(capture) || overDisplay
+        ? new Map<string, Record<string, unknown> | null>()
+        : await this.loadPayloads([capture.id])
+    const loaded = payloads.has(capture.id)
+    const read = readNoahActionForest({
+      captureSlug: capture.slug,
+      rawPayload: loaded ? payloads.get(capture.id) : null,
+      sessionId: locator?.sessionId ?? null,
+      dataType,
+      omittedField: capture.omittedPathsJson != null && capture.omittedPathsJson.length > 0,
+      parseRejections: capture.parseRejectionsJson ?? undefined,
+      ...(loaded
+        ? {}
+        : {
+            unloaded: {
+              encodedChars: chars,
+              description: size?.description ?? null,
+              actionDate: size?.actionDate ?? null,
+            },
+          }),
+    })
+    if (read.kind === 'not_displayed') return done(read)
+    return done(
+      buildNoahReadableView({ forest: read.forest, dataType, privateSlot: read.privateSlot }),
+    )
   }
 
   /**

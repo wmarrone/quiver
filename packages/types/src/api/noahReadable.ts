@@ -1,4 +1,5 @@
 import type { NOAH_ES_DATA_TYPES, NOAH_ES_PATIENT_FIELDS } from '../noahEsGrantCatalog.js'
+import type { NoahRecordTreeUnit } from './noahClinicalReview.js'
 
 export type NoahEsPatientField = (typeof NOAH_ES_PATIENT_FIELDS)[number]
 
@@ -66,7 +67,17 @@ export const NOAH_READABLE_NOT_DISPLAYED_REASONS = [
 
 export type NoahReadableNotDisplayedReason = (typeof NOAH_READABLE_NOT_DISPLAYED_REASONS)[number]
 
-export type NoahReadableCell = { kind: 'text'; text: string } | { kind: 'empty' }
+/** A table shows at most this many rows, then says how many it held. */
+export const NOAH_READABLE_TABLE_MAX_ROWS = 50
+
+/** A cell longer than this is shortened, and the cell says so. */
+export const NOAH_READABLE_CELL_MAX_CHARS = 256
+
+export type NoahReadableCell =
+  | { kind: 'text'; text: string; shortened?: true }
+  /** A level, with its unit exactly as the record tree shows it. No conversion. */
+  | { kind: 'level'; text: string; unit: NoahRecordTreeUnit }
+  | { kind: 'empty' }
 
 export type NoahReadableSection =
   | { kind: 'fields'; title: string; rows: { label: string; cell: NoahReadableCell }[] }

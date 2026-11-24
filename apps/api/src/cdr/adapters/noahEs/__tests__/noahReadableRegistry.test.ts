@@ -14,6 +14,8 @@ import {
   NOAH_PATIENT_FIELD_DECISIONS,
   noahPatientStoredKeys,
 } from '../noahReadableRegistry'
+import { NOAH_READABLE_FAMILIES } from '../noahReadableFamilies'
+import { clinicianLabel } from '../noahRecordTreeLabels'
 
 function countBy<T>(values: readonly T[], key: (value: T) => string): Record<string, number> {
   const counts: Record<string, number> = {}
@@ -47,6 +49,26 @@ describe('Noah readable registry', () => {
       (code) => NOAH_DATA_TYPE_DECISIONS[code].kind === 'existing_surface',
     )
     expect(existing).toEqual([1, 3, 4])
+  })
+
+  it('gives every family decision a descriptor with that id', () => {
+    for (const code of NOAH_ES_DATA_TYPES) {
+      const decision = NOAH_DATA_TYPE_DECISIONS[code]
+      if (decision.kind !== 'family') continue
+      expect(NOAH_READABLE_FAMILIES[decision.family]?.id).toBe(decision.family)
+    }
+  })
+
+  it('registers a family element only when the record tree labels name it', () => {
+    for (const descriptor of Object.values(NOAH_READABLE_FAMILIES)) {
+      for (const root of descriptor?.roots ?? []) expect(clinicianLabel(root)).not.toBeNull()
+      for (const section of descriptor?.sections ?? []) {
+        const specs = section.kind === 'fields' ? section.fields : section.columns
+        if (section.kind === 'table') expect(clinicianLabel(section.rowName)).not.toBeNull()
+        for (const name of section.at) expect(clinicianLabel(name)).not.toBeNull()
+        for (const spec of specs) expect(clinicianLabel(spec.names[0] ?? '')).not.toBeNull()
+      }
+    }
   })
 
   it('names the open question behind every code that is not displayed', () => {

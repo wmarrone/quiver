@@ -248,7 +248,7 @@ function mergeShown(
   ]
 }
 
-function legacyXml(record: Record<string, unknown>): string | null {
+export function legacyXml(record: Record<string, unknown>): string | null {
   const data = record.data ?? record.Data
   if (!isRecord(data)) return null
   const legacy = data.legacyData ?? data.LegacyData
@@ -257,7 +257,7 @@ function legacyXml(record: Record<string, unknown>): string | null {
   return typeof encoded === 'string' && encoded.length > 0 ? encoded : null
 }
 
-function hasPrivateSlot(record: Record<string, unknown> | null): boolean {
+export function hasPrivateSlot(record: Record<string, unknown> | null): boolean {
   if (record == null) return false
   return (
     typeof record.privateBlob === 'string' ||
