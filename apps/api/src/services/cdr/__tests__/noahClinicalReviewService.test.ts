@@ -1,6 +1,7 @@
 import { requireNoahEsEhrSystem } from '@quiver/types'
 import { describe, expect, it, vi } from 'vitest'
 import type { DataSource } from 'typeorm'
+import { NOAH_PATIENT_CHART_SELECT_SQL } from '../../../cdr/adapters/noahEs/noahPatientRecordView'
 import type * as XmlDecode from '../../../cdr/adapters/suno/sunoNoahXmlDecode'
 import { CdrPatient } from '../../../entities/CdrPatient'
 import { CdrSourceCapture } from '../../../entities/CdrSourceCapture'
@@ -81,12 +82,16 @@ function journalCapture(): CdrSourceCapture {
 }
 
 /** The summary query. The size the database would measure is computed from the payload here. */
-function summaryQuery(captures: CdrSourceCapture[]) {
+function summaryQuery(captures: CdrSourceCapture[], chartRow?: Record<string, unknown>) {
   const qb = {
     select: () => qb,
     addSelect: () => qb,
     where: () => qb,
     andWhere: () => qb,
+    orderBy: () => qb,
+    addOrderBy: () => qb,
+    limit: () => qb,
+    getRawOne: async () => chartRow,
     getRawAndEntities: async () => ({
       entities: captures.map((row) => ({ ...row, rawPayload: null }) as CdrSourceCapture),
       raw: captures.map((row) => {
@@ -328,5 +333,70 @@ describe('NoahClinicalReviewService', () => {
     for (const slug of ['slug2', 'slug3', 'slug4', 'slug5']) {
       expect(bySlug.get(slug)?.presentation).toBe('public')
     }
+  })
+
+  it('reads the patient record from the current chart capture with the key-restricted select only', async () => {
+    const row = patient({ middleName: 'Testmiddle' })
+    const selects: string[] = []
+    const wheres: Array<{ sql: string; params?: Record<string, unknown> }> = []
+    const chartQuery = {
+      select(sql: string) {
+        selects.push(sql)
+        return chartQuery
+      },
+      addSelect(sql: string) {
+        selects.push(sql)
+        return chartQuery
+      },
+      where(sql: string, params?: Record<string, unknown>) {
+        wheres.push({ sql, params })
+        return chartQuery
+      },
+      andWhere(sql: string, params?: Record<string, unknown>) {
+        wheres.push({ sql, params })
+        return chartQuery
+      },
+      orderBy: () => chartQuery,
+      addOrderBy: () => chartQuery,
+      limit: () => chartQuery,
+      getRawOne: async () => ({
+        refused: 0,
+        omittedPaths: null,
+        chart: { patientNo: 'TEST-PN-7', active: 'false' },
+      }),
+    }
+    const source = {
+      getRepository(entity: unknown) {
+        if (entity === CdrPatient) return { createQueryBuilder: () => patientDetailQuery(row) }
+        if (entity === CdrSourceCapture) {
+          return { exist: async () => true, createQueryBuilder: () => chartQuery }
+        }
+        if (entity === NoahEsActionLocator) return { find: async () => [] }
+        throw new Error('unexpected repository')
+      },
+    } as unknown as DataSource
+
+    const result = await new NoahClinicalReviewService(source).detail({ orgId: 3, slug: 'patslug' })
+
+    expect(result.ok).toBe(true)
+    if (!result.ok) return
+    expect(selects).toEqual([
+      'cap.raw_payload IS NULL',
+      'cap.omitted_paths_json',
+      NOAH_PATIENT_CHART_SELECT_SQL,
+    ])
+    expect(wheres).toEqual(
+      expect.arrayContaining([
+        { sql: 'cap.orgId = :orgId', params: { orgId: 3 } },
+        { sql: "cap.ehrRecordKind = 'patient'", params: undefined },
+        { sql: 'cap.ehrRecordId = :noahPatientGuid', params: { noahPatientGuid: PATIENT } },
+        { sql: 'cap.supersededAt IS NULL', params: undefined },
+      ]),
+    )
+    const byField = new Map(result.body.record.map((entry) => [entry.field, entry.value]))
+    expect(byField.get('MiddleName')).toEqual({ kind: 'text', text: 'Testmiddle' })
+    expect(byField.get('PatientNo')).toEqual({ kind: 'text', text: 'TEST-PN-7' })
+    expect(byField.get('Active')).toEqual({ kind: 'boolean', value: false })
+    expect(byField.get('Comment')).toEqual({ kind: 'not_recorded' })
   })
 })

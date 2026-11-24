@@ -172,6 +172,14 @@ function detailDataSource(): DataSource {
           addSelect: () => summary,
           where: () => summary,
           andWhere: () => summary,
+          orderBy: () => summary,
+          addOrderBy: () => summary,
+          limit: () => summary,
+          getRawOne: async () => ({
+            refused: 0,
+            omittedPaths: null,
+            chart: JSON.stringify({ comment: 'chart comment text', gender: 1 }),
+          }),
           getRawAndEntities: async () => ({
             entities: [{ ...capture, rawPayload: null }],
             raw: [
@@ -316,5 +324,25 @@ describe('CDR Noah review routes', () => {
     expect(logged).not.toContain('Ada')
     expect(logged).not.toContain('1973-10-04')
     expect(logged).not.toContain('note')
+  })
+
+  it('returns the patient record from the key-restricted chart read and never audits its values', async () => {
+    granted()
+    const { app, auditLog } = appFor(caller(), detailDataSource())
+    const res = await request(app).get('/api/cdr/noah/patients/patslug')
+    expect(res.status).toBe(200)
+    const record = res.body.record as Array<{ field: string; value: unknown }>
+    expect(record.find((entry) => entry.field === 'Comment')?.value).toEqual({
+      kind: 'text',
+      text: 'chart comment text',
+    })
+    expect(record.find((entry) => entry.field === 'Gender')?.value).toEqual({
+      kind: 'enum',
+      text: 'Male',
+    })
+    for (const excluded of ['Ssnumber', 'Photo', 'CreatorUserAccountId']) {
+      expect(record.map((entry) => entry.field)).not.toContain(excluded)
+    }
+    expect(JSON.stringify(auditLog.mock.calls)).not.toContain('chart comment text')
   })
 })

@@ -1,5 +1,6 @@
 import type { CdrPatientListItem, CdrPatientListResponse } from './cdrPatients.js'
 import type { NoahParseRejection } from '../noahParseRejection.js'
+import type { NoahPatientRecordField } from './noahReadable.js'
 
 export type NoahClinicalReviewListItem = CdrPatientListItem
 
@@ -52,5 +53,7 @@ export type NoahClinicalReviewPatient = {
 
 export type NoahClinicalReviewDetailResponse = {
   patient: NoahClinicalReviewPatient
+  /** Registry-listed patient fields in catalog order. Identity fields and T1 have no entry. */
+  record: NoahPatientRecordField[]
   sessions: NoahClinicalReviewSession[]
 }

@@ -602,7 +602,18 @@ export {
   noahEsDataTypeLabel,
   noahEsRequestedGrantOrder,
 } from './noahEsGrantCatalog.js'
-export type { NoahEsDataType, NoahEsPatientField } from './api/noahReadable.js'
+export {
+  NOAH_PATIENT_GENDER_LABELS,
+  NOAH_PATIENT_RECORD_EXCLUDED_FIELDS,
+  NOAH_PATIENT_RECORD_FREE_TEXT_MAX_CHARS,
+  NOAH_PATIENT_RECORD_TEXT_MAX_CHARS,
+  type NoahEsDataType,
+  type NoahEsPatientField,
+  type NoahPatientRecordField,
+  type NoahPatientRecordNotDisplayedReason,
+  type NoahPatientRecordValue,
+} from './api/noahReadable.js'
+export { noahPatientRecordFieldSchema } from './schemas/noahReadable.js'
 export {
   NOAH_PARSE_REJECTION_REASONS,
   emptyParseRejectedCounts,

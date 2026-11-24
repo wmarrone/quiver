@@ -1,6 +1,7 @@
 import { QueryError } from '@/components/common/QueryError'
+import { NoahPatientRecordCard } from '@/components/clinicalReview/NoahPatientRecordCard'
 import { useNoahPatient } from '@/hooks/useNoahClinicalReview'
-import { formatDate, formatDateTime } from '@/lib/format'
+import { formatDateTime } from '@/lib/format'
 import type { NoahClinicalReviewAction, NoahEsPublicValue } from '@quiver/types'
 import { Card, CardContent, CardHeader, CardTitle } from '@quiver/core-ui/components/ui/card'
 import { Skeleton } from '@quiver/core-ui/components/ui/skeleton'
@@ -32,7 +33,7 @@ export function NoahPatientDetail({
       </div>
     )
   }
-  const { patient, sessions } = detailQuery.data
+  const { patient, record, sessions } = detailQuery.data
   const name =
     patient.displayFullName ?? [patient.givenName, patient.familyName].filter(Boolean).join(' ')
   const actionCount = sessions.reduce((sum, session) => sum + session.actions.length, 0)
@@ -53,33 +54,7 @@ export function NoahPatientDetail({
           Open clinical chart
         </Link>
       </div>
-      <Card>
-        <CardHeader>
-          <CardTitle>Demographics</CardTitle>
-        </CardHeader>
-        <CardContent>
-          <dl className="grid gap-2 sm:grid-cols-2">
-            <Field label="Date of birth" value={formatDate(patient.dateOfBirth)} />
-            <Field label="Email" value={patient.email} />
-            <Field label="Phone" value={patient.phone} />
-            <Field
-              label="Address"
-              value={
-                [
-                  patient.addressLine1,
-                  patient.addressLine2,
-                  patient.city,
-                  patient.state,
-                  patient.postalCode,
-                  patient.country,
-                ]
-                  .filter((part) => part != null && part.length > 0)
-                  .join(', ') || null
-              }
-            />
-          </dl>
-        </CardContent>
-      </Card>
+      <NoahPatientRecordCard record={record} />
       <Card>
         <CardHeader>
           <CardTitle>Sessions and actions</CardTitle>
@@ -101,15 +76,6 @@ export function NoahPatientDetail({
           )}
         </CardContent>
       </Card>
-    </div>
-  )
-}
-
-function Field({ label, value }: { label: string; value: string | null }) {
-  return (
-    <div>
-      <dt className="text-muted-foreground text-xs">{label}</dt>
-      <dd className="text-sm">{value != null && value.length > 0 ? value : '—'}</dd>
     </div>
   )
 }

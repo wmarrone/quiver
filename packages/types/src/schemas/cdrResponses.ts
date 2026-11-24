@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { NOAH_PARSE_REJECTION_REASONS } from '../noahParseRejection.js'
+import { noahPatientRecordFieldSchema } from './noahReadable.js'
 
 const nullableString = z.string().nullable()
 
@@ -161,6 +162,7 @@ export const noahClinicalReviewDetailResponseSchema = z.object({
     postalCode: nullableString,
     deactivatedAt: nullableString,
   }),
+  record: z.array(noahPatientRecordFieldSchema),
   sessions: z.array(
     z.object({
       sessionId: z.string().nullable(),

@@ -6,6 +6,7 @@ import {
   type NoahClinicalReviewAction,
   type NoahClinicalReviewDetailResponse,
   type NoahClinicalReviewListResponse,
+  type NoahClinicalReviewPatient,
   type NoahClinicalReviewSession,
 } from '@quiver/types'
 import { In, IsNull, type DataSource, type SelectQueryBuilder } from 'typeorm'
@@ -17,6 +18,12 @@ import {
   buildNoahEsActionDisplay,
   minDecodedBytesFromBase64Chars,
 } from '../../cdr/adapters/noahEs/noahEsActionDisplay'
+import {
+  NOAH_PATIENT_CHART_SELECT_SQL,
+  buildNoahPatientRecord,
+  readNoahPatientChartRow,
+  type NoahPatientChartRead,
+} from '../../cdr/adapters/noahEs/noahPatientRecordView'
 import { CdrPatient } from '../../entities/CdrPatient'
 import { CdrSourceCapture } from '../../entities/CdrSourceCapture'
 import { NoahEsActionLocator } from '../../entities/NoahEsActionLocator'
@@ -160,6 +167,7 @@ export class NoahClinicalReviewService {
       },
     })
     if (!hasChart) return { ok: false, status: 404, message: 'Patient not found' }
+    const chart = await this.loadPatientChart(input.orgId, noahEs, patient.noahPatientGuid)
     const locators = await this.dataSource.getRepository(NoahEsActionLocator).find({
       where: { orgId: input.orgId, patientId: patient.id, removedAt: IsNull() },
     })
@@ -224,31 +232,60 @@ export class NoahClinicalReviewService {
     const dataTypes = [
       ...new Set(actions.flatMap((action) => (action.dataType == null ? [] : [action.dataType]))),
     ].sort((left, right) => left - right)
+    const patientDto: NoahClinicalReviewPatient = {
+      slug: patient.slug,
+      givenName: patient.givenName,
+      familyName: patient.familyName,
+      middleName: patient.middleName,
+      displayFullName: patient.displayFullName,
+      dateOfBirth: patient.dateOfBirth,
+      email: patient.email,
+      phone: patient.phone,
+      addressLine1: patient.addressLine1,
+      addressLine2: patient.addressLine2,
+      city: patient.city,
+      state: patient.state,
+      country: patient.country,
+      postalCode: patient.postalCode,
+      deactivatedAt: patient.deactivatedAt != null ? patient.deactivatedAt.toISOString() : null,
+    }
     return {
       ok: true,
       dataTypes,
       patientId: patient.id,
       body: {
-        patient: {
-          slug: patient.slug,
-          givenName: patient.givenName,
-          familyName: patient.familyName,
-          middleName: patient.middleName,
-          displayFullName: patient.displayFullName,
-          dateOfBirth: patient.dateOfBirth,
-          email: patient.email,
-          phone: patient.phone,
-          addressLine1: patient.addressLine1,
-          addressLine2: patient.addressLine2,
-          city: patient.city,
-          state: patient.state,
-          country: patient.country,
-          postalCode: patient.postalCode,
-          deactivatedAt: patient.deactivatedAt != null ? patient.deactivatedAt.toISOString() : null,
-        },
+        patient: patientDto,
+        record: buildNoahPatientRecord(patientDto, chart),
         sessions: groupNoahEsActions(actions),
       },
     }
+  }
+
+  /**
+   * Key-restricted read of the current patient chart. Only the registered
+   * stored keys leave the database; identity and unregistered keys do not.
+   */
+  private async loadPatientChart(
+    orgId: number,
+    noahEs: number,
+    noahPatientGuid: string,
+  ): Promise<NoahPatientChartRead> {
+    const row = await this.dataSource
+      .getRepository(CdrSourceCapture)
+      .createQueryBuilder('cap')
+      .select('cap.raw_payload IS NULL', 'refused')
+      .addSelect('cap.omitted_paths_json', 'omittedPaths')
+      .addSelect(NOAH_PATIENT_CHART_SELECT_SQL, 'chart')
+      .where('cap.orgId = :orgId', { orgId })
+      .andWhere('cap.ehrSystem = :noahEs', { noahEs })
+      .andWhere("cap.ehrRecordKind = 'patient'")
+      .andWhere('cap.ehrRecordId = :noahPatientGuid', { noahPatientGuid })
+      .andWhere('cap.supersededAt IS NULL')
+      .orderBy('cap.lastSeenAt', 'DESC')
+      .addOrderBy('cap.id', 'DESC')
+      .limit(1)
+      .getRawOne<{ refused: unknown; omittedPaths: unknown; chart: unknown }>()
+    return readNoahPatientChartRow(row)
   }
 
   /** Current capture rows without their payloads, plus the size of each encoded public XML. */

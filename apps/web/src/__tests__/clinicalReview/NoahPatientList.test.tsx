@@ -2,6 +2,7 @@ import { NoahPatientDetail } from '@/components/clinicalReview/NoahPatientDetail
 import { NoahPatientList } from '@/components/clinicalReview/NoahPatientList'
 import { render, screen } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
+import type { NoahPatientRecordField } from '@quiver/types'
 import { describe, expect, it, vi } from 'vitest'
 
 const listState = vi.hoisted(() => ({
@@ -47,6 +48,7 @@ const detailState = vi.hoisted(() => ({
           postalCode: string | null
           deactivatedAt: string | null
         }
+        record: NoahPatientRecordField[]
         sessions: Array<{
           sessionId: string | null
           actions: Array<{
@@ -204,6 +206,7 @@ describe('Noah patient detail', () => {
         postalCode: null,
         deactivatedAt: null,
       },
+      record: [],
       sessions: [
         {
           sessionId: null,
@@ -233,6 +236,42 @@ describe('Noah patient detail', () => {
     )
   })
 
+  it('shows the Noah patient record in place of the demographics card', () => {
+    detailState.isLoading = false
+    detailState.isError = false
+    detailState.data = {
+      patient: {
+        slug: 'pat-1',
+        givenName: 'Testgiven',
+        familyName: 'Testfamily',
+        displayFullName: null,
+        dateOfBirth: null,
+        email: null,
+        phone: null,
+        addressLine1: null,
+        addressLine2: null,
+        city: null,
+        state: null,
+        country: null,
+        postalCode: null,
+        deactivatedAt: null,
+      },
+      record: [
+        { field: 'MiddleName', label: 'Middle name', value: { kind: 'text', text: 'Testmiddle' } },
+      ],
+      sessions: [],
+    }
+    render(
+      <MemoryRouter>
+        <NoahPatientDetail patientSlug="pat-1" />
+      </MemoryRouter>,
+    )
+    expect(screen.getByText('Noah patient record')).toBeInTheDocument()
+    expect(screen.queryByText('Demographics')).not.toBeInTheDocument()
+    expect(screen.getByText('Middle name')).toBeInTheDocument()
+    expect(screen.getByText('Testmiddle')).toBeInTheDocument()
+  })
+
   it('shows a parse rejection beside the omitted-field sentence', () => {
     detailState.isLoading = false
     detailState.isError = false
@@ -253,6 +292,7 @@ describe('Noah patient detail', () => {
         postalCode: null,
         deactivatedAt: null,
       },
+      record: [],
       sessions: [
         {
           sessionId: null,
