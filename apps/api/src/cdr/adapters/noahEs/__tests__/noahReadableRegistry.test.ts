@@ -41,9 +41,15 @@ describe('Noah readable registry', () => {
 
   it('pins the data-type decision counts so a change shows in review', () => {
     const decisions = NOAH_ES_DATA_TYPES.map((code) => NOAH_DATA_TYPE_DECISIONS[code])
-    expect(countBy(decisions, (decision) => decision.kind)).toEqual({
+    expect(
+      countBy(decisions, (decision) =>
+        decision.kind === 'family' && decision.coverage === 'partial'
+          ? `family, partial, pending ${decision.pending}`
+          : decision.kind,
+      ),
+    ).toEqual({
       existing_surface: 3,
-      family: 6,
+      'family, partial, pending Q-F5': 6,
       not_displayed: 50,
     })
     const families = NOAH_ES_DATA_TYPES.filter(
@@ -74,6 +80,21 @@ describe('Noah readable registry', () => {
         for (const spec of specs) expect(clinicianLabel(spec.names[0] ?? '')).not.toBeNull()
       }
     }
+  })
+
+  it('records every family so far as partial pending Q-F5, never as a full read', () => {
+    for (const code of [15, 16, 129, 130, 131, 132] as const) {
+      expect(NOAH_DATA_TYPE_DECISIONS[code]).toMatchObject({
+        kind: 'family',
+        coverage: 'partial',
+        pending: 'Q-F5',
+      })
+    }
+    const full = NOAH_ES_DATA_TYPES.filter((code) => {
+      const decision = NOAH_DATA_TYPE_DECISIONS[code]
+      return decision.kind === 'family' && decision.coverage === 'full'
+    })
+    expect(full).toEqual([])
   })
 
   it('names the open question behind every code that is not displayed', () => {

@@ -24,8 +24,18 @@ export type NoahReadableTrimCandidate = 'T1' | 'T2' | 'T3' | 'T4'
 
 export type NoahDataTypeDecision =
   | { kind: 'existing_surface'; surface: 'audiogram' | 'real_ear' }
-  /** Shown through a family descriptor in `noahReadableFamilies.ts`. */
-  | { kind: 'family'; family: NoahReadableFamilyId }
+  /**
+   * Shown through a family descriptor in `noahReadableFamilies.ts`. A partial
+   * family shows some registered elements and counts the rest until `pending`
+   * names them. Whether partial counts as §3.1 use is Flo's call, not this map's.
+   */
+  | { kind: 'family'; family: NoahReadableFamilyId; coverage: 'full' }
+  | {
+      kind: 'family'
+      family: NoahReadableFamilyId
+      coverage: 'partial'
+      pending: NoahReadableOpenQuestion
+    }
   | {
       kind: 'not_displayed'
       pending: NoahReadableOpenQuestion
@@ -84,6 +94,18 @@ const notDisplayed = (
 // TODO(Q-F5): each code below gets a family once Flo names its elements. Do not guess HIMSA names.
 const pendingNames = notDisplayed('Q-F5')
 
+const partialFamily = (
+  family: NoahReadableFamilyId,
+  pending: NoahReadableOpenQuestion,
+): NoahDataTypeDecision => ({ kind: 'family', family, coverage: 'partial', pending })
+
+// TODO(Q-F5): tympanogram measured values are counted, not shown, until Flo names them.
+const admittance = partialFamily('admittance', 'Q-F5')
+// TODO(Q-F5): selection elements beyond instrument type and serial number wait on Flo's names.
+const selection = partialFamily('hearing_instrument_selection', 'Q-F5')
+// TODO(Q-F5): fitting gains and targets are counted, not shown, until Flo names them.
+const fitting = partialFamily('hearing_instrument_fitting', 'Q-F5')
+
 export const NOAH_DATA_TYPE_DECISIONS: Readonly<Record<NoahEsDataType, NoahDataTypeDecision>> = {
   1: { kind: 'existing_surface', surface: 'audiogram' },
   3: { kind: 'existing_surface', surface: 'real_ear' },
@@ -98,8 +120,8 @@ export const NOAH_DATA_TYPE_DECISIONS: Readonly<Record<NoahEsDataType, NoahDataT
   12: pendingNames,
   13: pendingNames,
   14: pendingNames,
-  15: { kind: 'family', family: 'admittance' },
-  16: { kind: 'family', family: 'admittance' },
+  15: admittance,
+  16: admittance,
   17: pendingNames,
   18: pendingNames,
   19: pendingNames,
@@ -116,10 +138,10 @@ export const NOAH_DATA_TYPE_DECISIONS: Readonly<Record<NoahEsDataType, NoahDataT
   30: pendingNames,
   125: pendingNames,
   126: pendingNames,
-  129: { kind: 'family', family: 'hearing_instrument_selection' },
-  130: { kind: 'family', family: 'hearing_instrument_selection' },
-  131: { kind: 'family', family: 'hearing_instrument_fitting' },
-  132: { kind: 'family', family: 'hearing_instrument_fitting' },
+  129: selection,
+  130: selection,
+  131: fitting,
+  132: fitting,
   133: pendingNames,
   135: pendingNames,
   136: notDisplayed('census'),
