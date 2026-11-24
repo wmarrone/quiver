@@ -6,7 +6,7 @@ todos:
     content: "Slice 0: golden seed and fixtures captured on unchanged master behavior, injectable page sizes, recording SqlConn, teardown ok assertion in abort test"
     status: pending
   - id: telemetry-emitter
-    content: "Slice 1: typed progress emitter, timed() phase wrapper, RunProgress in run state, heartbeat fields, migrate raw logInfo outliers"
+    content: "Slice 1: typed progress emitter as a validating front end over logPhase, timed() phase wrapper, RunProgress in run state, heartbeat fields, migrate raw logInfo outliers"
     status: pending
   - id: run-record-timings
     content: "Slice 2: phase_totals, clone_ready_at and clone_ready_to_final_ms on run.final; per-table phase_timings in manifest; size test"
@@ -24,7 +24,7 @@ todos:
     content: "Slice 6: sanitize status and stop commands, stop audit stream, operator IAM statements in iam_operator.tf, Terraform content tests, policy simulator cases"
     status: pending
   - id: parallel-passes
-    content: "Slice 7: P6 parallel workers with BH256R2-1 and BH256R2-2 guardrails. Do not start until Blackhat has cleared this plan section"
+    content: "Slice 7: P6 parallel workers (assign, apply remap, JSON path writes; column writes stay serial) with BH256R2-1, BH256R2-2 and BH256P-1 guardrails. Do not start until Blackhat has cleared this plan section"
     status: pending
   - id: docs-helper
     content: "Slice 8: runbook Watching a run, start variable table, status and stop docs, sanitize-env helper script, ADR 0019 amendment, first-run record timings, pnpm updocs"
@@ -65,23 +65,35 @@ Delivery: this file goes up first as its own pull request titled `... (plan only
 
 ## What the review settled
 
-- **Mark, Q1.** Target: under one hour from clone ready to `run.final`. Clone creation, password rotation and connect are not counted.
+- **Mark, Q1.** Target: under one hour from clone ready to `run.final`. Clone creation, password rotation and connect are not counted. **Plan R1 (Mark, 24 Nov): the one-hour figure is an aspiration, not a requirement.** We will not know how close we got until the changes are in and a re-run is measured. The telemetry (T1, T4) exists so the next round of bottlenecks is found from timings, not guessed. No slice is held to a pass or fail on the hour.
 - **Mark, Q2 and the cadence ruling.** A progress line at every page while a phase pages. No fixed-timer floor. A phase inside one long statement may be quiet for a minute or three.
 - **Mark, Q3 and Q4.** P6 (parallel passes) and P3 items 5 to 7 are in this card. "Do most of it." This plan names what it leaves out and why.
 - **Mark, Q2b (relayed).** T3 alarms are out. This card adds no alarms and no metric filters.
 - **Bob.** T1 extends `logPhase` and the `lease renewed` heartbeat. QVR-147 lease and blank-and-count rules stay. The golden test has a named entry and artifact. This plan names the clock start mark.
 - **Blackhat.** BH256R-1 to 5 are folded into the slices. BH256R2-1 and BH256R2-2 (P6 guardrails, quarantine ledger) are in slice 7, which must be cleared by Blackhat before it is built.
 
+### Plan review R1 (Radar, Bob, Blackhat, Mark) and where each point landed
+
+- **RD256P-1 and Bob finding 1 (P3 item 7 deferral).** Mark's ruling, confirmed in session: the one hour is an aspirational target that cannot be locked in yet, so it is not a requirement and the deferral stands (Radar's option b). The plan now says plainly that **the first re-run may miss one hour**, because one assign table took about 1h 51m on Nov 23 and slice 7 cannot split a single table. Item 7 is built on this card right after the re-run if the timings call for it. See slice 5.
+- **RD256P-2, Bob question and BH256P-2 (clock start).** Mark's ruling: **`clone_ready_at` after the identity probe is the start point** ("ready is the better start point"). No `clone_created_at`. Hardening from BH256P-2 is in the clock section and slice 2.
+- **RD256P-3.** Slice 3 now states that nothing gets sampled or scoped down.
+- **RD256P-4.** The build order note below explains the departure from the card's order.
+- **Bob finding 2.** Slice 1 now says `emitProgress` is a validating front end over `logPhase`, which stays the one writer of phase lines.
+- **Bob finding 3.** Slice 1 tests no longer promise per-page lines before `forEachPage` exists. Slice 3 proves them.
+- **BH256P-1.** Slice 7 rewritten: column writes stay serial, and every other eligible phase gets same-worker and after-workers rules plus a cross-worker reference test.
+- **BH256P-3.** Slice 4 item 3 uses a non-padding collation.
+
 ## The one-hour clock
 
-- **Start mark: `clone_ready_at`**, stamped in `runPipeline.ts` `executeRun` right after `identityProbe` passes (line 231).
-- **Stop mark:** the `run.final` write. `run.final` carries `clone_ready_at` and `clone_ready_to_final_ms`, and the target is checked from those.
-- **Reconciling the card's wording.** The card says the excluded 16 minutes on Nov 23 included probe and preflight. On Nov 23 the probe passed about nine minutes in and the first write came at about 15.5 minutes, so about six minutes of preflight and bad-value scan sit between the two marks. This plan counts them (the stricter reading), so passing it also passes the looser one. `run.final` also records `writes_start_at` (the watermark creation) so reviewers can see both numbers. Reviewers can confirm in one line or ask for the looser mark.
+- **Start mark: `clone_ready_at`**, stamped in `runPipeline.ts` `executeRun` right after `identityProbe` passes (line 231). Mark confirmed this. Work before it (describe and gate, password rotation, connect, the probe) is outside the clock.
+- **Stop mark:** the `run.final` write. `run.final` carries `clone_ready_at` and `clone_ready_to_final_ms`, and they are read against the goal.
+- **Preflight is inside the clock.** On Nov 23 the probe passed about nine minutes in and the first write came at about 15.5 minutes, so about six minutes of preflight and bad-value scan fall between the two marks. That is stricter than the card's parenthetical and was accepted. `run.final` also records `writes_start_at` (the watermark creation, `runWrites.ts:70`) so both numbers are visible.
+- **How the marks are set (BH256P-2).** `clone_ready_at` and `writes_start_at` are set only in code, from the run's own clock. Never from an environment variable, task override or CLI flag. Each is `null` on a run that ends before its moment is reached. A test covers a probe failure: `run.final` is written, `clone_ready_at` and `writes_start_at` are null, and `clone_ready_to_final_ms` is null.
 - `phase_totals` use wall-clock time per phase, not a sum of per-table times, so parallel workers (slice 7) do not inflate them.
 
 ## Findings that shape the plan
 
-- **The target needs more than the card's P1 to P5.** Nov 23 timings: assign surrogates about 2h 18m, apply remap about 3h 06m, slug remap 4h 54m and unfinished. Assign and apply remap are already set-based SQL, so batching writers does not touch them. In apply remap one source-capture table took about 2h 22m across four whole-table `UPDATE ... JOIN` passes (one per foreign-key column, `applyRemap.ts` `directUpdate`, 57-71) plus one dangling-count scan per column. **This plan adds slice 5: one pass per table.** It is SQL only, covered by the golden test, and it serves Mark's target directly.
+- **The target needs more than the card's P1 to P5.** Nov 23 timings: assign surrogates about 2h 18m, apply remap about 3h 06m, slug remap 4h 54m and unfinished. Assign and apply remap are already set-based SQL, so batching writers does not touch them. In apply remap one source-capture table took about 2h 22m across four whole-table `UPDATE ... JOIN` passes (one per foreign-key column, `applyRemap.ts` `directUpdate`, 57-71) plus one dangling-count scan per column. **This plan adds slice 5: one pass per table.** It is SQL only, covered by the golden test, and it goes straight at the largest measured cost, so it serves Mark's one-hour goal.
 - **Slug owner remap is the stall.** `slugRemap.remapOwner` does one autocommit `UPDATE` per row (`updateSlug`, 181-192). Evidence: commit throughput equal to DML throughput at about 180/s, commit latency 4 to 5 ms.
 - **Whole-table reads into Node memory** (8 GB task): `jsonPathRemap.rewriteTable` (156-159), `composites.rewriteColumn` (197-200), `polymorphic.remapHostColumn` (232-235) and the audit `resource_id` path (360-364).
 - **Silent phases.** `slug remap`, `json path remap`, `polymorphic remap`, `composite remap`, `json path writes`, `secrets null` and `delete rows` log one static string and no timing. `applyColumnWrites` logs three aggregate millisecond values.
@@ -91,6 +103,8 @@ Delivery: this file goes up first as its own pull request titled `... (plan only
 ## Build order
 
 One implementation PR, one commit per slice, each commit green on `typecheck`, `lint`, `test` and the affected integration tests. Slice 0 comes first because the golden artifact must describe unchanged behavior.
+
+**Why this order differs from the card's** (P3 items, then P6 after P1 and T4, then T2, with T5 early). Telemetry (slices 1 and 2) comes first so every later slice is measurable. Slice 7 (P6) is gated on Blackhat's OK and on slices 1 to 5, so it cannot be early. Slice 6 (T2) has a Terraform human step that must be applied before the release tag, so it is built before the docs. Slice 8 (T5 docs) comes last because it documents the final commands and variables. Slice 5 is an addition (see Findings).
 
 ### Slice 0. Golden harness and test helpers (no behavior change)
 
@@ -113,22 +127,23 @@ export type ProgressEvent = 'phase.start' | 'phase.end' | 'phase.progress'
 export interface ProgressFields {
   phase: Phase; table?: string; column?: string
   rows_done?: number; rows_total?: number; rows_per_s?: number
-  duration_ms?: number; rows?: number; worker?: number
+  ms?: number; rows?: number; worker?: number   // ms and rows reuse the existing logPhase key names
 }
 export function emitProgress(event: ProgressEvent, fields: ProgressFields): void // never throws
 ```
+- **One logger, not two (Bob finding 2).** `emitProgress` is a validating front end. It checks its inputs and then calls `logPhase` in `measure/visibility.ts`, which remains the only function that writes a phase line. Extend `PhaseFields` and `PHASE_KEYS` there with the new optional keys (`event`, `rows_done`, `rows_total`, `rows_per_s`, `worker`) and make `ms` optional so start and progress lines need no duration. The existing `logPhase` calls for `assign`, `remap` and `statement` keep their current output. `visibility.test.ts:7-15` is updated for the additive keys and still pins the full key set, so the two paths cannot drift. Do not add a second `logInfo` call site for phase lines.
 - It accepts only a phase from the closed list, finite numbers, and table and column names matching the schema-name pattern. Export the `IDENTIFIER` pattern from `pin/imageSchema.ts:15` into `ident.ts` and reuse it. Anything invalid is dropped, never logged. A JSON phase line carries only a map-defined path or ancestor plus `<other>`, never a document key (QVR-255 rule). Errors keep going through `logSafeError`.
-- **Wrapper.** `timed(phase, fn)` emits start and end with duration and row count. Use it for the ten awaited calls in `runWrites.ts` `runEdits` (31-56), the steps in `sanitizeConnection.ts` (preflight, coverage, scan, smoke, pack) and the `executeRun` steps (clone, rotate, connect, probe).
+- **Wrapper.** `timed(phase, fn)` emits start and end with `ms` and `rows`. Use it for the ten awaited calls in `runWrites.ts` `runEdits` (31-56), the steps in `sanitizeConnection.ts` (preflight, coverage, scan, smoke, pack) and the `executeRun` steps (clone, rotate, connect, probe).
 - **Progress at every page.** `forEachPage` (slice 3) calls `emitProgress('phase.progress', ...)` after each page commit. Set-based statements are not paged; they emit start and end only, which Mark's cadence ruling allows. `rows_total` comes from an exact `COUNT(*)` with the same `WHERE` as the page query, taken at phase start (also used for the row-count check in slice 3).
 - **Run-state accumulator.** Create a `RunProgress` object in `runPipeline` state and pass it into `SanitizeOpts`, so failed and aborted runs can read it (the existing `result` chain is only filled when a phase returns).
 - **Heartbeat.** `leaseRenewal.ts` takes an optional progress source and adds the same fields to `lease renewed`. `runId`, `cloneId` and `until` stay. The line is only written after the tag call resolves, so a hung tag call suppresses it. The task log's page lines are the liveness source and the doc says so.
 - **Migrate outliers.** `cloneCluster.ts:215` and `sanitizeConnection.ts:294` put `phase` in a raw `logInfo`. Move them to the emitter.
-- **Tests.** A test drives each listed phase and checks for start, end with duration and rows, and a progress line per page. The emitter test calls the function directly and goes red if a field carries a value or a row id, or if a JSON phase line carries a raw key. `visibility.test.ts` keeps its pinned key set for `logPhase`; the emitter has its own pinned set. `leaseConfig.test.ts` and `leaseError` stay green (QVR-147 bounds unchanged).
+- **Tests.** A test drives each listed phase and checks for start and end with duration and rows. The emitter test calls the function directly and goes red if a field carries a value or a row id, or if a JSON phase line carries a raw key. **The "line per page" test is not in this slice**, because `forEachPage` does not exist yet. It is written in slice 3 against `forEachPage` and the recording connection. `visibility.test.ts` keeps its pinned key set for `logPhase` (now including the additive keys). `leaseConfig.test.ts` and `leaseError` stay green (QVR-147 bounds unchanged).
 - *Done when:* every phase in `runEdits` emits start and end in a pipeline test.
 
 ### Slice 2. T4 timings on the run record (BH256R-4)
 
-- `RunFinalInput` and `buildRunFinal` (`auditRecord.ts:252-276`) gain `phase_totals` (phase to `{ms, rows}`, closed key set, wall-clock per phase), `clone_ready_at`, `clone_ready_to_final_ms` and `writes_start_at`. Nothing is removed from `run.final`: keep map version, map SHA-256, census hash, image digest, pack hash, outcome and start and end times. Written on success, failed and aborted runs, for the phases reached (read from `RunProgress`).
+- `RunFinalInput` and `buildRunFinal` (`auditRecord.ts:252-276`) gain `phase_totals` (phase to `{ms, rows}`, closed key set, wall-clock per phase), `clone_ready_at`, `clone_ready_to_final_ms` and `writes_start_at`. Nothing is removed from `run.final`: keep map version, map SHA-256, census hash, image digest, pack hash, outcome and start and end times. Written on success, failed and aborted runs, for the phases reached (read from `RunProgress`). `clone_ready_at`, `writes_start_at` and `clone_ready_to_final_ms` are set only in code from the run's clock and are `null` when the run ends before that moment (BH256P-2). Test: a probe failure writes `run.final` with all three null, and a failure after the probe but before the watermark has `writes_start_at` null only.
 - Per-table timings go in the pack manifest (`PackManifest`, `packDump.ts:37-51`, `buildManifest` 229-246) as `phase_timings`. The manifest has no strict schema, but the exact-key assertion in `packDump.test.ts:112-125` must be updated. Failed runs have no manifest, so their per-table detail is the task log.
 - Size: a test builds the largest plausible record and asserts it stays well inside the 200,000-byte event limit alongside the existing 150,000-byte hash budget (`HASH_BUDGET`, `auditRecord.ts:99`).
 - *Done when:* a failed and an aborted pipeline test both show `phase_totals` for the phases reached.
@@ -158,18 +173,20 @@ export function forEachPage(
 
 **P5.** Skip writing JSON that did not change, decided only after the whole document is sanitized. Group path entries per `(table, column)` so a column is rewritten once.
 
-**Tests.** With the recording connection, per site: at most one statement per 500 ids and one transaction per page; a page error propagates and the pipeline outcome is `failed`; a handler that skips a page makes the row-count check fail; a table larger than one page is read in several pages; unchanged JSON is not written; a column with several path entries is rewritten once. Golden tests stay green.
+**No new sampling, no smaller scope (RD256P-3).** Batching and paging change how rows are read and written, never which rows. Coverage and the unmapped-path check still cover every row. Smoke keeps its fixed 50-row sample (`sampleLimit: 50`, `sanitizeConnection.ts:180`) and its scope does not change. Any code that skips a row, caps a scan or samples a table is a defect, and the row-count check in `forEachPage` is what catches it.
+
+**Tests.** With the recording connection, per site: at most one statement per 500 ids and one transaction per page; a progress line is emitted per page by `forEachPage` (moved here from slice 1, Bob finding 3); a page error propagates and the pipeline outcome is `failed`; a handler that skips a page makes the row-count check fail; a table larger than one page is read in several pages; unchanged JSON is not written; a column with several path entries is rewritten once. Golden tests stay green.
 - *Done when:* no `await conn.query` per row remains in the listed sites except `applyRewrite`, and a grep-style unit test over those files confirms it.
 
 ### Slice 4. P3 items 1 to 6: replace batched code with set-based SQL
 
 **Order of work for each item:** (a) write the oracle test and a golden case first; (b) implement the SQL path; (c) run the golden and oracle tests; (d) only then delete the old code path. **If an item cannot be made byte-identical, leave the slice 3 batched path in place, say so in the PR, and stop and ask.** Correctness beats speed.
 
-**Rules for every item.** Pepper-derived values are computed in code and inserted in multi-row batches (5,000) into a `_sanitize_` helper table, inside a transaction, then applied by one `UPDATE ... JOIN`. Helper tables are created before any transaction opens, are excluded from the dump by their `_sanitize_` prefix (`mysqldumpArgs.helperTables`) and are skipped by the coverage gate. The TypeScript function is the oracle, with edge cases for case and `utf8mb4_bin`, trailing spaces, NULL and zero dates. A pre-check that errors fails the run. An error never means "none found". Quarantine accounting is unchanged.
+**Rules for every item.** Pepper-derived values are computed in code and inserted in multi-row batches (5,000) into a `_sanitize_` helper table, inside a transaction, then applied by one `UPDATE ... JOIN`. Helper tables are created before any transaction opens, are excluded from the dump by their `_sanitize_` prefix (`mysqldumpArgs.helperTables`) and are skipped by the coverage gate. The TypeScript function is the oracle, with edge cases for case, trailing spaces, NULL and zero dates. **Trailing spaces (BH256P-3, all items):** MySQL's `utf8mb4_bin` pads and treats `'x'` and `'x '` as equal, while JavaScript does not. Any new `GROUP BY`, `DISTINCT` or join on string values uses a non-padding comparison (`utf8mb4_0900_bin`), and the oracle test includes a trailing-space case. The only exception is the existing slug joins in item 1, which keep today's behavior because the golden test pins it. A pre-check that errors fails the run. An error never means "none found". Quarantine accounting is unchanged.
 
 1. **Slug owner** (`remapOwner`, 212-237). Keep the same pages and order. Per page, compute new slugs with the existing `assignSlugValues` (collision and occupancy handling), insert the `(domain, old_slug, new_slug)` pairs, and after all pages apply one `UPDATE t JOIN _sanitize_slugmap ... SET slug = new_slug` like `remapCopy` (256-262). Dangling fakes in `remapCopy` go into the slug map too and join once. Replace the O(page squared) `rows.filter` in `assignSlugValues` (line 111) with a map grouped by slug. **`COLLATE`:** the current join puts `COLLATE utf8mb4_bin` on both sides, which may stop the primary key serving the join. Record `EXPLAIN` plans on a local synthetic table first (human step below), and change the helper column collation only if the plan shows an index is lost.
 2. **Unreadable datetimes** (`blankUnreadableDatetimes`, 404-438). Replace the full scan into Node with one SQL pre-check per table that returns the ids of rows where any datetime column could be flagged (zero or partial-zero date). The SQL predicate must be a **superset** of what `classifyDatetime` flags. Run only those candidate rows through the existing code path so `noteQuarantine` and hashes are identical. Check, on the integration database, how a `0000-01-01` datetime is handled by the JavaScript classifier before fixing the predicate.
-3. **Minimum-count guard** (`guardMinCount`, 341-368). `SELECT col, COUNT(*) ... GROUP BY col COLLATE utf8mb4_bin HAVING COUNT(*) < 5` returns the rare values. Code computes their fakes with `replaceRareValue` semantics (NULL skipped, `''` counts as a value). Apply with a join on `col COLLATE utf8mb4_bin`.
+3. **Minimum-count guard** (`guardMinCount`, 341-368). `SELECT col, COUNT(*) ... GROUP BY col COLLATE utf8mb4_0900_bin HAVING COUNT(*) < 5` returns the rare values. Code computes their fakes with `replaceRareValue` semantics (NULL skipped, `''` counts as a value). Apply with a join on `col COLLATE utf8mb4_0900_bin`. **Do not use `utf8mb4_bin` here (BH256P-3).** In MySQL 8 it pads trailing spaces, so `'x'` and `'x '` group together and a rare value can be counted as common and left unfaked, while the JavaScript frequency map keeps them apart. `utf8mb4_0900_bin` does not pad. Confirm on the integration database that the join is not slowed. The trailing-space oracle case (`'x'` once, `'x '` once, `''` once) is the test that proves this and must be red under `utf8mb4_bin`. The slug joins in item 1 keep their current collation, which the golden test pins.
 4. **DOB and ZIP3** (`generalizeColumn`, 278-315). Unreadable DOBs still go through quarantine first and become NULL. Then shape: `generalizeDob` is first-of-month, and if `TIMESTAMPDIFF(YEAR, first_of_month, asOf) >= 90` the value becomes `MAKEDATE(YEAR(asOf) - 90, 1)`. ZIP3 joins to a helper table loaded from `loadZip3Population`, with `isUsCountry` (NULL country is US), `[0-9]` not `\d`, nine-digit and hyphenated ZIPs reduced to five digits, and the 20,000 floor with fallback `'000'`. JavaScript `trim` and `toLowerCase` are broader than MySQL's, so test non-ASCII input. **Verify the column types first** (`DATE` versus `DATETIME`).
 5. **Polymorphic and audit** (`polymorphic.ts`). Host columns: a small `_sanitize_` type-to-domain table (from the codebook) joined to `_sanitize_idmap`. Audit `resource_id`: a rules helper table (type, action, domain, lookup, else) with `COALESCE` over two joins for lookup rules. Keep, zero and clear are set statements. Orphans use the `orphanPolicy` `LEFT JOIN` form, and the existing orphan limits and aborts stay. The `audit_unlisted` permutation stays in code (pepper).
 6. **Composites** (`composites.ts`). `scope_key`, `trigger_key` and `run_id` become joins with string functions. `idempotency_key` (parse plus slug hash) stays in code and stays batched. Unknown slugs keep the code hash fallback.
@@ -190,7 +207,10 @@ WHERE ma.old_id IS NOT NULL OR mb.old_id IS NOT NULL
 ```
 The `WHERE` keeps the old inner-join behavior (rows with no match are untouched, including NULL and sentinel values). Keep the existing sentinel rule. Today `danglingSelect` (38-52) runs one `LEFT JOIN` to the parent per column (`danglingCount` 132, thrown at 238). It becomes one query per table with a `LEFT JOIN` to each parent that returns a count per column, and the code throws for the first failing column in map order with the **same error text** as today (`dangling foreign key <table>.<column>`, where the label is `${table}.${column}`; `log.ts:74` allowlists that message). Unique-index columns keep the three-step `uniqueShift`. Per-table `COMMIT` and `logPhase` stay. This code is already inside `applyRemap`'s own transaction, so do not add `inTransaction`.
 - **Tests:** the golden case with two keys to one domain, one to another, a NULL, a sentinel and a unique-index key; a recording-connection test asserting one write statement per table for non-unique columns; the dangling error text.
-- **P3 item 7 (assign surrogates rebuild): left out of this cut, gated.** It replaces two in-place primary-key rewrites with a copy-and-swap, which has real risk (foreign keys, auto-increment, triggers, definers, generated columns). The card's own wording is "measure whether". It goes in only if the re-run's per-table timings show assign is still over budget, and only with its own golden check. The decision is recorded on the card after the re-run.
+- **P3 item 7 (assign surrogates rebuild): left out of this cut, by Mark's ruling.** It replaces two in-place primary-key rewrites with a copy-and-swap, which has real risk (foreign keys, auto-increment, triggers, definers, generated columns). The card's own wording is "measure whether", and Mark ruled that the one-hour figure is a goal, not a requirement.
+  - **This plan states plainly that the first re-run may miss one hour.** On Nov 23 assign took about 2h 18m, and one table of about 3M rows took about 1h 51m of that. Slices 3 to 5 do not touch assign's primary-key rewrites, and slice 7 splits work by table, so it cannot shorten one table.
+  - **What happens next.** The re-run's per-table timings (slices 1 and 2) decide. If assign is still the largest phase, item 7 is built on this card as a follow-up commit and release, with its own golden case, and a Blackhat review (copy-and-swap would need its own security review). This is not a new card. The decision and the numbers are recorded on the card after the re-run.
+  - Blackhat confirmed that leaving the assign path unchanged is safe: FK and unique checks are off only inside `commitPlans`, `assertUniqueIndexes` and `assertNoDuplicateSurrogates` then run, and the settings are restored in `finally`.
 - **Clone instance class:** not changed. If the re-run shows the clone is CPU or memory bound, a larger class for the run is a cost decision for Mark (R0), made from the timings.
 
 ### Slice 6. T2 operator `status` and `stop` (BH256R-4, BH256R-5)
@@ -211,7 +231,9 @@ The `WHERE` keeps the old inner-join behavior (rows with no match are untouched,
 ### Slice 7. P6 parallel passes (gated)
 
 **Gate: do not start until Blackhat has read this slice on the plan PR and said OK. Build it after slices 1 to 5.** Guardrails from BH256R2-1 and BH256R2-2, all required:
-- **Eligible phases only:** assign surrogates, apply remap, column writes and JSON path writes (each is per table). Not eligible: slug remap, JSON path remap, polymorphic and composite (shared helper tables and ordering).
+- **Eligible phases only (BH256P-1):** assign surrogates, apply remap and JSON path writes (each is per table). **Not eligible: column writes stay serial.** `applyColumnWrites` builds `user.email` from domains read out of `auth_domain` and `org` (`loadEmailDomains`), and `applyRewrite` rewrites `auth_domain.domain` in the same phase. On different workers an email could be built from the real domain or the fake one depending on timing. That could put a real practice domain in the pack and make the output non-deterministic, and a golden test at the maximum cap might not catch the race. Also not eligible: slug remap, JSON path remap, polymorphic and composite (shared helper tables and ordering). Column writes can be revisited only with a Blackhat review of a same-worker rule for `user`, `auth_domain` and `org`.
+- **Same-worker rules.** (1) A table whose writes read another table goes on the same worker as that table, in today's order. (2) In the JSON path writes phase, one worker does all three steps for a table in today's order: path rewrite, numeric-object enforcement, then the unmapped-key drop. (3) Subscale keys and the ZIP3 population are loaded once, before any worker starts. (4) In the assign phase, `assertUniqueIndexes`, `assertNoDuplicateSurrogates` and the auto-increment steps run after all workers have settled, on the main connection.
+- **SIGTERM.** On SIGTERM a worker starts no new page. Worker connections restore their session settings and close before teardown starts.
 - Concurrency inside a phase only. Every worker of phase N finishes before phase N+1 starts. Phase order is unchanged.
 - **Worker cap** is a code constant `MAX_WORKERS = 4` with a range test (1 to 8), like the lease bounds. Not an environment variable or task override.
 - Workers own **disjoint table sets**, assigned by a deterministic largest-first split over table names sorted alphabetically. Helper tables are written only in rows keyed by the worker's own table. `assertNoDuplicateSurrogates` still runs after the phase.
@@ -219,7 +241,7 @@ The `WHERE` keeps the old inner-join behavior (rows with no match are untouched,
 - **First failure fails the run.** The first error stops new work and signals the others. The run waits for every worker to settle before `finishRun` (so not a bare `Promise.all`). No pack is made. `run.final` records one failure by a stable rule (first table in sorted order), using `logSafeError` fields. Deadlock retries follow the slice 3 rule.
 - Smoke, schema and coverage checks run once, after the last phase's workers, over the whole clone at today's scope.
 - **Async tasks in one process only**, so `AsyncLocalStorage` keeps the quarantine ledger working. Never `worker_threads` or child processes (`noteQuarantine` would silently drop records). Sort the ledger's `columns()` and `hashes()` (`badValues/ledger.ts:118` and `:136`; the scope lives in `badValues/currentLedger.ts`) and the `json_key_drops` list before they are serialized, so completion order cannot change recorded output. The pepper is never passed by environment variable or argv.
-- **Tests:** golden passes byte for byte with the cap at 1 and at its maximum; an injected failure in one worker gives outcome `failed`, no pack, teardown `ok`, and the other workers stopped; sorting is covered by a test that feeds the ledger in two different orders; progress lines carry an optional worker number (a number only).
+- **Tests:** golden passes byte for byte with the cap at 1 and at its maximum; an injected failure in one worker gives outcome `failed`, no pack, teardown `ok`, and the other workers stopped; sorting is covered by a test that feeds the ledger in two different orders; progress lines carry an optional worker number (a number only); **a cross-worker reference test (BH256P-1)** fails if any eligible table's write SQL (`UPDATE`, `DELETE`, `INSERT`) references a table owned by a different worker, built from the code's own table lists and the worker split, not from a hand-written list (reads of another table's `id` for a dangling check, and `_sanitize_` helper rows keyed by the worker's own table, are allowed); a SIGTERM test shows workers start no new page and their connections close before teardown.
 
 ### Slice 8. Docs and operator helper (T5)
 
@@ -229,7 +251,7 @@ The `WHERE` keeps the old inner-join behavior (rows with no match are untouched,
 
 ## Where each card requirement is proven
 
-- **T1:** slice 1 tests (phase start and end, a line per page, emitter goes red on a value, row id or raw key; heartbeat fields).
+- **T1:** slice 1 tests (phase start and end, emitter goes red on a value, row id or raw key; heartbeat fields) and slice 3 tests (a progress line per page from `forEachPage`).
 - **T2:** slice 6 tests (untagged task refused, intent line before stop, Terraform content and simulator cases).
 - **T4:** slice 2 tests (failed and aborted runs carry totals, size bound, manifest keys).
 - **T5:** slice 8 doc and script tests, plus `pnpm updocs`.
@@ -238,7 +260,8 @@ The `WHERE` keeps the old inner-join behavior (rows with no match are untouched,
 - **P6:** slice 7 tests (cap 1 and max, injected failure, ledger ordering).
 - **Golden test (Bob 4):** slice 0, run in the `sanitize-integration` job on every later commit.
 - **SIGTERM:** slice 0 assertion.
-- **Performance target:** the human re-run, read from `run.final.phase_totals` and `clone_ready_to_final_ms`.
+- **Performance goal (one hour, aspirational):** the human re-run, read from `run.final.phase_totals` and `clone_ready_to_final_ms`. Not a gate (Mark, plan R1).
+- **Plan R1 points (RD256P-1 to 4, BH256P-1 to 3, Bob 1 to 3):** see "Plan review R1" near the top. Tests: `clone_ready_at` null on probe failure (slice 2); cross-worker reference test and SIGTERM test (slice 7); trailing-space oracle case (slice 4 item 3); per-page progress test (slice 3).
 
 ## Done bar for the implementation PR
 
@@ -253,7 +276,7 @@ Nothing relaxes PHI scrubbing, remaps, guards, quarantine, or QVR-255 fail-close
 
 - **Human step:** Mark applies the slice 6 Terraform from merged master, **before** cutting the next `v*` tag. A pending operator-policy diff at pin time fails the plan guard (`unexpected_address`). Follow the Apply once guardrails in the runbook (the plan shows only the operator policy statements).
 - **Human step:** record `EXPLAIN` plans (plans and row estimates only, no data) for the slug joins and the primary-key rewrite on a local synthetic table, on the card, before slice 4 item 1 changes those statements.
-- **Human step:** the one-hour check is a released-image production-clone re-run started by a person after a `v*` tag, never while another run is live, and never with a release cut during it. The per-phase timings decide whether P3 item 7, the clone class or a different worker cap is needed. Any of those is a follow-up commit and release on this same card.
+- **Human step:** the measurement is a released-image production-clone re-run started by a person after a `v*` tag, never while another run is live, and never with a release cut during it. The one hour is a goal, not a pass or fail gate, so the output is the per-phase timings recorded on the card. They decide whether P3 item 7 (likely, see slice 5), the clone class or a different worker cap is next. Any of those is a follow-up commit and release on this same card.
 
 ## Non-goals
 
