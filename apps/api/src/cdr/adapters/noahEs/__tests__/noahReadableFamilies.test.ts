@@ -103,7 +103,7 @@ describe('admittance family (15, 16)', () => {
   })
 
   it('lists each tympanogram test by ear side', () => {
-    const tests = table(readable(xml, 16), 'tympanometry')
+    const tests = table(readable(xml, 16), 'Tympanometry')
     expect(tests.columns).toEqual([{ id: 'ear_side', label: 'Ear side' }])
     expect(tests.rows).toEqual([
       [{ kind: 'text', text: 'Left' }],
@@ -115,9 +115,9 @@ describe('admittance family (15, 16)', () => {
     const reflexes = table(readable(xml, 16), 'Reflex')
     expect(reflexes.columns).toEqual([
       { id: 'ear_side', label: 'Ear side' },
-      { id: 'frequency', label: 'frequency' },
-      { id: 'level', label: 'stimulus level' },
-      { id: 'present', label: 'presence' },
+      { id: 'frequency', label: 'Frequency' },
+      { id: 'level', label: 'Stimulus level' },
+      { id: 'present', label: 'Presence' },
     ])
     expect(reflexes.rows).toHaveLength(3)
     expect(reflexes.rows[0]).toEqual([
@@ -146,7 +146,7 @@ describe('admittance family (15, 16)', () => {
         `<${root}><TympanogramTest><EarSide>Left</EarSide></TympanogramTest></${root}>`,
         15,
       )
-      expect(table(outcome, 'tympanometry').rows).toEqual([[{ kind: 'text', text: 'Left' }]])
+      expect(table(outcome, 'Tympanometry').rows).toEqual([[{ kind: 'text', text: 'Left' }]])
     }
   })
 
@@ -178,10 +178,10 @@ describe('hearing instrument selection family (129, 130)', () => {
     expect(outcome.sections).toEqual([
       {
         kind: 'fields',
-        title: 'Hearing Instrument Selection',
+        title: 'Hearing instrument selection',
         rows: [
-          { label: 'instrument type', cell: { kind: 'text', text: 'Test instrument type' } },
-          { label: 'serial number', cell: { kind: 'text', text: 'TEST-SERIAL-1' } },
+          { label: 'Instrument type', cell: { kind: 'text', text: 'Test instrument type' } },
+          { label: 'Serial number', cell: { kind: 'text', text: 'TEST-SERIAL-1' } },
         ],
       },
     ])
@@ -220,13 +220,13 @@ describe('hearing instrument fitting family (131, 132)', () => {
       { kind: 'notice', notice: 'encrypted_part' },
       {
         kind: 'fields',
-        title: 'Hearing Instrument Fitting',
+        title: 'Hearing instrument fitting',
         rows: [
-          { label: 'product name', cell: { kind: 'text', text: 'Test product' } },
-          { label: 'instrument type', cell: { kind: 'text', text: 'Test instrument type' } },
-          { label: 'side', cell: { kind: 'text', text: 'Left' } },
-          { label: 'validated by NOAH', cell: { kind: 'text', text: 'Yes' } },
-          { label: 'converted from data standard', cell: { kind: 'text', text: 'No' } },
+          { label: 'Product name', cell: { kind: 'text', text: 'Test product' } },
+          { label: 'Instrument type', cell: { kind: 'text', text: 'Test instrument type' } },
+          { label: 'Side', cell: { kind: 'text', text: 'Left' } },
+          { label: 'Validated by NOAH', cell: { kind: 'text', text: 'Yes' } },
+          { label: 'Converted from data standard', cell: { kind: 'text', text: 'No' } },
         ],
       },
     ])

@@ -107,6 +107,53 @@ The Noah review screen shows a readable view of an action when Quiver has one fo
 
 Fitting and selection are readable on this screen but are still not projected on NOAH ES (§7). A readable view is a display, not a projection: it writes no measure or device row.
 
+### 4.2 Record structure labels
+
+The expandable Record structure outline maps reviewed XML element and attribute names to sentence-case clinician labels. Labels come only from recorded element names, never from values. An element without a reviewed label displays its recorded element name in a muted style with a "not labeled yet" hint. When a parent and child would show the same label, they collapse to one node.
+
+| XML element or attribute                                                                | Label                        |
+| --------------------------------------------------------------------------------------- | ---------------------------- |
+| `HIMSAAudiometricStandard`                                                              | Audiogram                    |
+| `ToneThresholdAudiogram`                                                                | Pure-tone thresholds         |
+| `EarSide`                                                                               | Ear side                     |
+| `AudMeasurementConditions`                                                              | Measurement conditions       |
+| `StimulusSignalOutput`                                                                  | Transducer                   |
+| `StimulusdBWeighting`                                                                   | Level unit                   |
+| `TonePoints`                                                                            | Tone point                   |
+| `TonePointStatus`                                                                       | Response                     |
+| `SpeechDiscriminationAudiogram`                                                         | Speech discrimination        |
+| `SpeechReceptionThresholdAudiogram`                                                     | Speech reception threshold   |
+| `UncomfortableLevel`                                                                    | Tone UCL                     |
+| `MostComfortableLevel`                                                                  | Tone MCL                     |
+| `SpeechMostComfortableLevel`                                                            | Speech MCL                   |
+| `SpeechUncomfortableLevel`                                                              | Speech UCL                   |
+| `Weber`                                                                                 | Weber                        |
+| `WeberPoint`                                                                            | Weber point                  |
+| `AdditionalMasking`                                                                     | Additional masking           |
+| `MaskingLevel`                                                                          | Masking                      |
+| `StimulusLevel`                                                                         | Stimulus level               |
+| `ClinicNote`                                                                            | Clinic note                  |
+| `@Version`                                                                              | Format version               |
+| `HIMSARemStandard`                                                                      | Real ear measurement         |
+| `RealEarUnaidedResponse`                                                                | Unaided                      |
+| `RealEarAidedResponse`                                                                  | Aided                        |
+| `RealEarOccludedResponse`                                                               | Occluded                     |
+| `RealEarInsertionResponse`                                                              | Insertion                    |
+| `AcousticImpedanceCompleteMeasurement`, `HIMSAAdmittanceStandard`, `AdmittanceStandard` | Admittance                   |
+| `TympanogramTest`                                                                       | Tympanometry                 |
+| `Reflex`                                                                                | Reflex                       |
+| `StimulusFrequency`                                                                     | Frequency                    |
+| `ReflexPresent`                                                                         | Presence                     |
+| `HearingInstrumentFitting`                                                              | Hearing instrument fitting   |
+| `ProductName`                                                                           | Product name                 |
+| `Side`                                                                                  | Side                         |
+| `@ValidatedByNOAH`                                                                      | Validated by NOAH            |
+| `@ConvertedFromDataStandard`                                                            | Converted from data standard |
+| `HearingInstrumentSelection`                                                            | Hearing instrument selection |
+| `InstrumentTypeName`                                                                    | Instrument type              |
+| `SerialNumber`                                                                          | Serial number                |
+| `HIMSAJournalStandard`, `Journal`                                                       | Journal entry                |
+
 ## 5. Routing
 
 | Route             | NOAH `data_type`                                  | Result                                                                 |

@@ -26,7 +26,9 @@ describe('Noah record tree panel', () => {
             data: {
               captureSlug: 'capslug',
               presentation: 'public',
-              nodes: [{ label: 'Unknown', recordedName: 'Child', value: 'child-marker' }],
+              nodes: [
+                { label: 'Child', recordedName: 'Child', unknown: true, value: 'child-marker' },
+              ],
             },
           }
         : idle()
@@ -86,7 +88,7 @@ describe('Noah record tree panel', () => {
           outline: [
             { label: 'Encrypted', encrypted: true, expandable: false },
             {
-              label: 'Unknown',
+              label: 'Keep',
               recordedName: 'Keep',
               unknown: true,
               expandable: true,
@@ -97,6 +99,9 @@ describe('Noah record tree panel', () => {
       />,
     )
     expect(screen.getByText('Encrypted')).toBeInTheDocument()
+    expect(screen.getByText('Keep')).toBeInTheDocument()
+    expect(screen.getByText('not labeled yet')).toBeInTheDocument()
+    expect(view.container.textContent).not.toContain('Unknown')
     expect(view.container.textContent).not.toContain(nationalIdMarker)
     expect(view.container.textContent).not.toContain(photoMarker)
     expect(view.container.innerHTML).not.toContain(nationalIdMarker)

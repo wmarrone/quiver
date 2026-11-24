@@ -72,17 +72,90 @@ describe('noah record tree', () => {
       expect(doc.includes(phrase) || legend.includes(phrase), phrase).toBe(true)
     }
     const input = action(
-      '<Root><ClinicNote>hello</ClinicNote><Weber><WeberValue>Left</WeberValue></Weber></Root>',
+      '<Root><UnmappedNote>hello</UnmappedNote><Weber><WeberValue>Left</WeberValue></Weber></Root>',
     )
     const result = buildNoahEsActionDisplay(input)
     const page = open(input, result.outline?.[0]?.cursor)
     expect(page.ok).toBe(true)
     if (!page.ok) return
     const json = JSON.stringify(page.body)
-    expect(json).toContain('Unknown')
-    expect(json).toContain('ClinicNote')
+    expect(json).not.toContain('Unknown')
+    expect(json).toContain('UnmappedNote')
     expect(json).toContain('hello')
     expect(json).toContain('Weber')
+  })
+
+  it('maps the AC 18 reviewed element names and collapses repeated parent/child labels', () => {
+    const input = action(
+      '<HIMSAAudiometricStandard Version="500">' +
+        '<ToneThresholdAudiogram>' +
+        '<AudMeasurementConditions><StimulusSignalOutput>AirConductorLeft</StimulusSignalOutput><StimulusdBWeighting>HL</StimulusdBWeighting></AudMeasurementConditions>' +
+        '<TonePoints><StimulusFrequency>1000</StimulusFrequency><StimulusLevel>40</StimulusLevel><TonePointStatus>Normal</TonePointStatus></TonePoints>' +
+        '</ToneThresholdAudiogram>' +
+        '<Weber><WeberPoint><EarSide>Left</EarSide></WeberPoint></Weber>' +
+        '<ClinicNote>Synthetic note</ClinicNote>' +
+        '</HIMSAAudiometricStandard>',
+    )
+    const display = buildNoahEsActionDisplay(input)
+    expect(display.outline).toHaveLength(1)
+    expect(display.outline?.[0]?.label).toBe('Audiogram')
+
+    const rootPage = open(input, display.outline?.[0]?.cursor)
+    expect(rootPage.ok).toBe(true)
+    if (!rootPage.ok) return
+    expect(rootPage.body.nodes.map((node) => node.label)).toEqual([
+      'Pure-tone thresholds',
+      'Weber',
+      'Clinic note',
+      'Format version',
+    ])
+    const versionNode = rootPage.body.nodes.find((node) => node.recordedName === '@Version')
+    expect(versionNode?.value).toBe('500')
+
+    const toneNode = rootPage.body.nodes.find(
+      (node) => node.recordedName === 'ToneThresholdAudiogram',
+    )
+    const tonePage = open(input, toneNode?.cursor)
+    expect(tonePage.ok).toBe(true)
+    if (!tonePage.ok) return
+    // No nested duplicate "Pure-tone thresholds" under "Pure-tone thresholds".
+    expect(tonePage.body.nodes.map((node) => node.label)).toEqual([
+      'Measurement conditions',
+      'Tone point',
+    ])
+
+    const condPage = open(input, tonePage.body.nodes[0]?.cursor)
+    expect(condPage.ok).toBe(true)
+    if (!condPage.ok) return
+    expect(condPage.body.nodes.map((node) => node.label)).toEqual(['Transducer', 'Level unit'])
+
+    const pointPage = open(input, tonePage.body.nodes[1]?.cursor)
+    expect(pointPage.ok).toBe(true)
+    if (!pointPage.ok) return
+    // No nested duplicate "Tone point" under "Tone point".
+    expect(pointPage.body.nodes.map((node) => node.label)).toEqual([
+      'Frequency',
+      'Stimulus level',
+      'Response',
+    ])
+
+    const weberNode = rootPage.body.nodes.find((node) => node.recordedName === 'Weber')
+    const weberPage = open(input, weberNode?.cursor)
+    expect(weberPage.ok).toBe(true)
+    if (!weberPage.ok) return
+    expect(weberPage.body.nodes.map((node) => node.label)).toEqual(['Weber point'])
+
+    // Single-child parent+child with the same mapped label also collapse to one node.
+    const journalInput = action(
+      '<HIMSAJournalStandard><Journal><Entry>kept-note</Entry></Journal></HIMSAJournalStandard>',
+    )
+    const journalDisplay = buildNoahEsActionDisplay(journalInput)
+    expect(journalDisplay.outline?.map((node) => node.label)).toEqual(['Journal entry'])
+    const journalPage = open(journalInput, journalDisplay.outline?.[0]?.cursor)
+    expect(journalPage.ok).toBe(true)
+    if (!journalPage.ok) return
+    expect(journalPage.body.nodes.map((node) => node.recordedName)).toEqual(['Entry'])
+    expect(journalPage.body.nodes[0]?.value).toBe('kept-note')
   })
 
   it('keeps sibling order and does not promote or demote a node', () => {
@@ -155,14 +228,16 @@ describe('noah record tree', () => {
     expect(nestedLevel?.unit).toEqual({ kind: 'recorded', text: 'SPL' })
   })
 
-  it('labels an unknown node and keeps it', () => {
-    const input = action('<Root><ClinicNote>hello</ClinicNote></Root>')
+  it('marks an unmapped node without Unknown and never takes the label from a value', () => {
+    const input = action('<Root><UnmappedNote>Friendly Value Text</UnmappedNote></Root>')
     const page = open(input, buildNoahEsActionDisplay(input).outline?.[0]?.cursor)
     expect(page.ok).toBe(true)
     if (!page.ok) return
     expect(page.body.nodes[0]?.unknown).toBe(true)
-    expect(page.body.nodes[0]?.label).toBe('Unknown')
-    expect(page.body.nodes[0]?.recordedName).toBe('ClinicNote')
+    expect(page.body.nodes[0]?.label).toBe('UnmappedNote')
+    expect(page.body.nodes[0]?.label).not.toBe('Unknown')
+    expect(page.body.nodes[0]?.label).not.toBe('Friendly Value Text')
+    expect(page.body.nodes[0]?.recordedName).toBe('UnmappedNote')
   })
 
   it('labels an unparsed node and keeps it', () => {
@@ -334,11 +409,12 @@ describe('noah record tree', () => {
   })
 
   it('keeps a short unmapped public node', () => {
-    const input = action('<Root><ClinicNote>hello</ClinicNote></Root>')
+    const input = action('<Root><UnmappedNote>hello</UnmappedNote></Root>')
     const page = open(input, buildNoahEsActionDisplay(input).outline?.[0]?.cursor)
     expect(page.ok).toBe(true)
     if (!page.ok) return
     expect(page.body.nodes[0]?.value).toBe('hello')
+    expect(page.body.nodes[0]?.unknown).toBe(true)
   })
 
   it('rejects an Encrypted node that still has a value', () => {

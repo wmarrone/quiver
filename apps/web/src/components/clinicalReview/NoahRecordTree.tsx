@@ -125,11 +125,14 @@ function TreeNode({
           <span className="inline-block size-5 shrink-0" aria-hidden="true" />
         )}
         <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 leading-5">
-          <span className={hasValue ? 'text-muted-foreground' : 'font-medium'}>
+          <span
+            className={node.unknown === true || hasValue ? 'text-muted-foreground' : 'font-medium'}
+          >
             {node.unparsed === true ? <span>Unparsed </span> : null}
-            {node.unknown === true ? <span>Unknown </span> : null}
             <span>
-              {node.unknown === true || node.unparsed === true ? node.recordedName : node.label}
+              {node.unknown === true || node.unparsed === true
+                ? (node.recordedName ?? node.label)
+                : node.label}
             </span>
             {hasValue ? <span aria-hidden="true">:</span> : null}
           </span>
@@ -144,6 +147,9 @@ function TreeNode({
             <span className="text-muted-foreground text-xs">
               {node.unit.text} Unit unrecognized
             </span>
+          ) : null}
+          {node.unknown === true ? (
+            <span className="text-muted-foreground/80 text-xs">not labeled yet</span>
           ) : null}
         </div>
       </div>

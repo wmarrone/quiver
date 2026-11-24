@@ -142,7 +142,7 @@ describe('buildNoahFamilyView', () => {
         title: 'Weber',
         columns: [
           { id: 'ear', label: 'Ear side' },
-          { id: 'level', label: 'stimulus level' },
+          { id: 'level', label: 'Stimulus level' },
           { id: 'masking', label: 'Masking' },
         ],
         rows: [

@@ -113,6 +113,17 @@ function scalarValue(
   return null
 }
 
+function repathChildren(nodes: InternalNode[], parentPath: number[]): InternalNode[] {
+  return nodes.map((node, index) => {
+    const nextPath = [...parentPath, index]
+    return {
+      ...node,
+      path: nextPath,
+      children: repathChildren(node.children, nextPath),
+    }
+  })
+}
+
 function buildChildren(
   value: unknown,
   depth: number,
@@ -147,12 +158,29 @@ function buildChildren(
   for (const [key, child] of Object.entries(value)) {
     const decision = classify(key, child)
     if (decision === 'hidden') continue
-    const childPath = [...path, index]
-    index += 1
     if (decision === 'encrypted') {
+      const childPath = [...path, index]
+      index += 1
       children.push(encryptedNode(depth, childPath))
       continue
     }
+    if (Array.isArray(child)) {
+      for (const item of child) {
+        const itemDecision = classify(key, item)
+        if (itemDecision === 'hidden') continue
+        const childPath = [...path, index]
+        index += 1
+        if (itemDecision === 'encrypted') {
+          children.push(encryptedNode(depth, childPath))
+          continue
+        }
+        const built = buildPublicNode(key, item, depth, childPath, nextWeight)
+        if (built != null) children.push(built)
+      }
+      continue
+    }
+    const childPath = [...path, index]
+    index += 1
     const built = buildPublicNode(key, child, depth, childPath, nextWeight)
     if (built != null) children.push(built)
   }
@@ -169,7 +197,7 @@ function buildPublicNode(
   const phrase = clinicianLabel(key)
   const base: InternalNode = {
     recordedName: key,
-    label: phrase ?? 'Unknown',
+    label: phrase ?? key,
     ...(phrase == null ? { unknown: true } : {}),
     depth,
     path,
@@ -181,6 +209,20 @@ function buildPublicNode(
       return base
     }
     base.children = buildChildren(value, depth + 1, path, weighting, key)
+    const only = base.children.length === 1 ? base.children[0] : undefined
+    if (
+      base.unknown !== true &&
+      only != null &&
+      only.unknown !== true &&
+      only.encrypted !== true &&
+      only.unparsed !== true &&
+      only.label === base.label
+    ) {
+      base.value = only.value
+      base.unit = only.unit
+      base.blockedDeeper = only.blockedDeeper
+      base.children = repathChildren(only.children, base.path)
+    }
     return base
   }
   const scalar = scalarValue(value)

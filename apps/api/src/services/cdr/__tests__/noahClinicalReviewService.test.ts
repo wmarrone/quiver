@@ -207,7 +207,7 @@ describe('NoahClinicalReviewService', () => {
       presentation: 'public',
     })
     expect(JSON.stringify(linked.body)).not.toContain('note')
-    expect(linked.body.sessions[0]?.actions[0]?.outline?.[0]?.label).toBe('Journal Entry')
+    expect(linked.body.sessions[0]?.actions[0]?.outline?.[0]?.label).toBe('Journal entry')
     expect(JSON.stringify(linked.body)).not.toContain(PATIENT)
     expect(chartLookups[0]?.where).toMatchObject({
       orgId: 3,
