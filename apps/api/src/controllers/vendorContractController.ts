@@ -46,6 +46,7 @@ import {
   scopeKey,
   vendorContractToResponse,
 } from '../services/iwmsReads/vendorContracts'
+import { storedBoolean } from '../services/iwmsReads/storedBoolean'
 import {
   parseBody,
   vendorContractCreateBodyLegacyKeys,
@@ -593,6 +594,7 @@ export function createVendorContractController(dataSource: DataSource): {
 
       const masterScopeOrgIds = await resolveMasterDataScopeOrgIds(dataSource, p.effectiveOrgId)
       const changed: string[] = []
+      const flagChanges: { autoRenew?: { from: boolean; to: boolean } } = {}
       const typeChanges: {
         contractType?: { from: string | null; to: string }
         insuranceType?: { from: string | null; to: string | null }
@@ -786,9 +788,13 @@ export function createVendorContractController(dataSource: DataSource): {
         existing.renewalDate = v.renewalDate ?? null
         changed.push('renewalDate')
       }
-      if (v.autoRenew != null && v.autoRenew !== existing.autoRenew) {
-        existing.autoRenew = v.autoRenew
-        changed.push('autoRenew')
+      if (v.autoRenew != null) {
+        const stored = storedBoolean(existing.autoRenew) ?? false
+        if (v.autoRenew !== stored) {
+          existing.autoRenew = v.autoRenew
+          changed.push('autoRenew')
+          flagChanges.autoRenew = { from: stored, to: v.autoRenew }
+        }
       }
       if (
         'cancellationNoticeDays' in v &&
@@ -840,6 +846,7 @@ export function createVendorContractController(dataSource: DataSource): {
             details: {
               slug: saved.slug,
               changed,
+              ...(Object.keys(flagChanges).length > 0 ? { flagChanges } : {}),
               ownerOrgSlug: target.ownerOrgSlug,
               targetPracticeSlug: v.ownerPracticeSlug ?? null,
               ...typeChanges,

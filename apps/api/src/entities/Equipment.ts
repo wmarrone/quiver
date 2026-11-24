@@ -63,7 +63,7 @@ export class Equipment {
   @Column({ type: 'tinyint', unsigned: true, nullable: true })
   condition!: number | null
 
-  @Column({ type: 'tinyint', width: 1, name: 'is_spare', default: 0 })
+  @Column({ type: 'boolean', default: false, name: 'is_spare' })
   isSpare!: boolean
 
   @Column({ type: 'text', nullable: true })

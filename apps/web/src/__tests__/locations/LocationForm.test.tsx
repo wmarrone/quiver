@@ -1,4 +1,4 @@
-import { LocationForm } from '@/components/locations/LocationForm'
+import { LocationForm, mortgageChecked } from '@/components/locations/LocationForm'
 import { testApiBase } from '@/__tests__/test-utils'
 import { ApiClientProvider } from '@/providers/ApiClientProvider'
 import type { LocationResponse } from '@quiver/types'
@@ -140,6 +140,15 @@ afterEach(() => {
   patchBody = undefined
 })
 afterAll(() => server.close())
+
+describe('mortgageChecked', () => {
+  it('treats a stored 1 as checked and leaves null unchecked', () => {
+    expect(mortgageChecked(1)).toBe(true)
+    expect(mortgageChecked(true)).toBe(true)
+    expect(mortgageChecked(0)).toBe(false)
+    expect(mortgageChecked(null)).toBe(false)
+  })
+})
 
 describe('LocationForm', () => {
   it('creates a physical location', async () => {
