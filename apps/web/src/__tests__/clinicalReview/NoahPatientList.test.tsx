@@ -1,9 +1,19 @@
 import { NoahPatientDetail } from '@/components/clinicalReview/NoahPatientDetail'
 import { NoahPatientList } from '@/components/clinicalReview/NoahPatientList'
-import { render, screen } from '@testing-library/react'
+import { fireEvent, render, screen } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import type { NoahPatientRecordField } from '@quiver/types'
 import { describe, expect, it, vi } from 'vitest'
+
+const readableHook = vi.hoisted(() =>
+  vi.fn((..._args: unknown[]) => ({
+    data: undefined,
+    isLoading: false,
+    isError: false,
+    isFetching: false,
+    refetch: vi.fn(),
+  })),
+)
 
 const listState = vi.hoisted(() => ({
   data: undefined as
@@ -86,6 +96,7 @@ vi.mock('@/hooks/useNoahClinicalReview', () => ({
     isError: false,
     isFetching: false,
   }),
+  useNoahActionReadable: (...args: unknown[]) => readableHook(...args),
 }))
 
 describe('Noah patient list', () => {
@@ -236,6 +247,8 @@ describe('Noah patient detail', () => {
         <NoahPatientDetail patientSlug="pat-1" />
       </MemoryRouter>,
     )
+    expect(screen.queryByText('Encrypted')).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Record structure' }))
     expect(screen.getByText('Encrypted')).toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'Open clinical chart' })).toHaveAttribute(
       'href',
@@ -327,6 +340,7 @@ describe('Noah patient detail', () => {
       </MemoryRouter>,
     )
     expect(screen.getByText('A stored field was too large to keep.')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Record structure' }))
     expect(screen.getByText('Parse rejected: base64_over_cap (12 bytes).')).toBeInTheDocument()
   })
 })

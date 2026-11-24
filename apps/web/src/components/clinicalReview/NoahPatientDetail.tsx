@@ -1,11 +1,14 @@
 import { QueryError } from '@/components/common/QueryError'
+import { NoahActionReadable } from '@/components/clinicalReview/NoahActionReadable'
 import { NoahPatientRecordCard } from '@/components/clinicalReview/NoahPatientRecordCard'
 import { NoahRecordTree } from '@/components/clinicalReview/NoahRecordTree'
 import { useNoahPatient } from '@/hooks/useNoahClinicalReview'
 import { formatDateTime } from '@/lib/format'
 import type { NoahClinicalReviewAction } from '@quiver/types'
+import { Button } from '@quiver/core-ui/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@quiver/core-ui/components/ui/card'
 import { Skeleton } from '@quiver/core-ui/components/ui/skeleton'
+import { useId, useState, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 
 type NoahPatientDetailProps = {
@@ -99,7 +102,32 @@ function ActionRow({
       {action.omittedField === true ? (
         <p className="text-muted-foreground mt-2 text-sm">A stored field was too large to keep.</p>
       ) : null}
-      <NoahRecordTree patientSlug={patientSlug} action={action} />
+      <NoahActionReadable patientSlug={patientSlug} captureSlug={action.captureSlug} />
+      <RecordStructure>
+        <NoahRecordTree patientSlug={patientSlug} action={action} />
+      </RecordStructure>
     </article>
+  )
+}
+
+/** The QVR-210 outline, unchanged, collapsed under the readable view. */
+function RecordStructure({ children }: { children: ReactNode }) {
+  const [open, setOpen] = useState(false)
+  const regionId = useId()
+  return (
+    <div className="mt-1">
+      <Button
+        type="button"
+        variant="link"
+        size="sm"
+        className="text-muted-foreground h-auto px-0"
+        aria-expanded={open}
+        aria-controls={regionId}
+        onClick={() => setOpen((value) => !value)}
+      >
+        Record structure
+      </Button>
+      {open ? <div id={regionId}>{children}</div> : null}
+    </div>
   )
 }
