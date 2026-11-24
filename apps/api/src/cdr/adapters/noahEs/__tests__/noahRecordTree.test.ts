@@ -9,7 +9,12 @@ import {
   MAX_DEPTH,
   MAX_LEAVES,
 } from '../noahEsActionDisplay'
-import { encodeNoahRecordCursor } from '../noahRecordTree'
+import {
+  buildNoahRecordForest,
+  encodeNoahRecordCursor,
+  expandNoahRecordForest,
+  outlineNoahRecord,
+} from '../noahRecordTree'
 import { NOAH_RECORD_TREE_LABELS } from '../noahRecordTreeLabels'
 
 const repoRoot = path.resolve(__dirname, '../../../../../../../')
@@ -156,6 +161,64 @@ describe('noah record tree', () => {
     if (!journalPage.ok) return
     expect(journalPage.body.nodes.map((node) => node.recordedName)).toEqual(['Entry'])
     expect(journalPage.body.nodes[0]?.value).toBe('kept-note')
+
+    // The underlying forest stays a faithful uncollapsed parse even after outline/expand projection.
+    const rawForest = buildNoahRecordForest({
+      HIMSAJournalStandard: { Journal: { Entry: 'kept-note' } },
+    })
+    expect(rawForest[0]?.recordedName).toBe('HIMSAJournalStandard')
+    expect(rawForest[0]?.children[0]?.recordedName).toBe('Journal')
+    expect(outlineNoahRecord(rawForest, false).map((node) => node.label)).toEqual(['Journal entry'])
+    expect(expandNoahRecordForest(rawForest, { i: [0], from: 0 }).nodes[0]?.recordedName).toBe(
+      'Entry',
+    )
+    expect(rawForest[0]?.children[0]?.recordedName).toBe('Journal')
+  })
+
+  it('recomputes depth after collapsing a parent/child pair so depth 8 stays reachable', () => {
+    // Raw XML depth is 9, but HIMSAJournalStandard + Journal collapse into visible depth 1,
+    // placing N8 at visible depth 8 (= MAX_DEPTH), which must remain reachable.
+    const reachableInput = action(
+      '<HIMSAJournalStandard><Journal><N2><N3><N4><N5><N6><N7><N8>VISIBLE-AT-8</N8></N7></N6></N5></N4></N3></N2></Journal></HIMSAJournalStandard>',
+    )
+    let cursor = buildNoahEsActionDisplay(reachableInput).outline?.[0]?.cursor
+    let reachedLeaf = false
+    for (let step = 0; step < MAX_DEPTH + 2 && cursor != null; step += 1) {
+      const page = open(reachableInput, cursor)
+      expect(page.ok).toBe(true)
+      if (!page.ok) return
+      expect(page.body.cutoff).toBeUndefined()
+      if (page.body.nodes.some((node) => node.value === 'VISIBLE-AT-8')) {
+        reachedLeaf = true
+        break
+      }
+      cursor = page.body.nodes.find((node) => node.cursor != null)?.cursor
+    }
+    expect(reachedLeaf).toBe(true)
+
+    // One level deeper puts N9 at visible depth 9 (> MAX_DEPTH), which must hit depth_limit at N8.
+    const blockedInput = action(
+      '<HIMSAJournalStandard><Journal><N2><N3><N4><N5><N6><N7><N8><N9>BLOCKED-AT-9</N9></N8></N7></N6></N5></N4></N3></N2></Journal></HIMSAJournalStandard>',
+    )
+    let blockedCursor = buildNoahEsActionDisplay(blockedInput).outline?.[0]?.cursor
+    let sawCutoff = false
+    let steps = 0
+    for (; steps < MAX_DEPTH + 2 && blockedCursor != null; steps += 1) {
+      const page = open(blockedInput, blockedCursor)
+      expect(page.ok).toBe(true)
+      if (!page.ok) return
+      expect(JSON.stringify(page.body)).not.toContain('BLOCKED-AT-9')
+      const blocked = page.body.nodes.find((node) => node.cutoff?.reason === 'depth_limit')
+      if (blocked != null) {
+        expect(blocked.recordedName).toBe('N8')
+        expect(blocked.expandable).not.toBe(true)
+        sawCutoff = true
+        break
+      }
+      blockedCursor = page.body.nodes.find((node) => node.cursor != null)?.cursor
+    }
+    expect(sawCutoff).toBe(true)
+    expect(steps).toBe(MAX_DEPTH - 2)
   })
 
   it('keeps sibling order and does not promote or demote a node', () => {

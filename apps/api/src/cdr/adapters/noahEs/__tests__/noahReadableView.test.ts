@@ -14,7 +14,7 @@ import type {
   NoahReadableFamilySection,
 } from '../noahReadableFamilies'
 import { NOAH_DATA_TYPE_DECISIONS } from '../noahReadableRegistry'
-import { buildNoahRecordForest } from '../noahRecordTree'
+import { buildNoahRecordForest, expandNoahRecordForest, outlineNoahRecord } from '../noahRecordTree'
 import {
   buildNoahFamilyView,
   buildNoahReadableView,
@@ -293,6 +293,69 @@ describe('buildNoahFamilyView', () => {
         '<HIMSAAudiometricStandard><TestUnregisteredName>x</TestUnregisteredName></HIMSAAudiometricStandard>',
       ),
     ).toEqual({ kind: 'not_displayed', reason: 'empty' })
+  })
+
+  it('produces an identical family view with and without a collapsible parent/child pair', () => {
+    // Collapsible pair: HIMSAJournalStandard + Journal both map to "Journal entry".
+    // Without the pair: HIMSAJournalStandard holds a non-collapsible child directly.
+    const withCollapsible = forestOf(
+      '<HIMSAAudiometricStandard><EarSide>Left</EarSide>' +
+        '<HIMSAJournalStandard><Journal>note</Journal></HIMSAJournalStandard>' +
+        '</HIMSAAudiometricStandard>',
+    )
+    const withoutCollapsible = forestOf(
+      '<HIMSAAudiometricStandard><EarSide>Left</EarSide>' +
+        '<HIMSAJournalStandard><UnmappedChild>note</UnmappedChild></HIMSAJournalStandard>' +
+        '</HIMSAAudiometricStandard>',
+    )
+    // Projecting for outline/expand collapses the pair on the outline only, never on the forest.
+    expect(outlineNoahRecord(withCollapsible, false)).toHaveLength(1)
+    expect(expandNoahRecordForest(withCollapsible, { i: [0], from: 0 }).nodes).toHaveLength(2)
+
+    const outcomeWith = buildNoahFamilyView(TEST_FAMILY, {
+      forest: withCollapsible,
+      title: 'Test title',
+      privateSlot: false,
+    })
+    const outcomeWithout = buildNoahFamilyView(TEST_FAMILY, {
+      forest: withoutCollapsible,
+      title: 'Test title',
+      privateSlot: false,
+    })
+    expect(outcomeWith).toEqual(outcomeWithout)
+
+    // A descriptor that explicitly walks through a collapsible parent/child pair still reads
+    // the nested element because collapse does not happen in buildNoahRecordForest.
+    const journalFamily: NoahReadableFamilyDescriptor = {
+      id: 'admittance',
+      roots: ['HIMSAJournalStandard'],
+      sections: [{ kind: 'fields', at: ['Journal'], fields: [{ id: 'ear', names: ['EarSide'] }] }],
+    }
+    const journalForest = forestOf(
+      '<HIMSAJournalStandard><Journal><EarSide>Left</EarSide></Journal></HIMSAJournalStandard>',
+    )
+    expect(outlineNoahRecord(journalForest, false).map((node) => node.label)).toEqual([
+      'Journal entry',
+    ])
+    expect(
+      buildNoahFamilyView(journalFamily, {
+        forest: journalForest,
+        title: 'Test title',
+        privateSlot: false,
+      }),
+    ).toEqual({
+      kind: 'view',
+      family: 'admittance',
+      title: 'Test title',
+      sections: [
+        {
+          kind: 'fields',
+          title: 'Journal entry',
+          rows: [{ label: 'Ear side', cell: { kind: 'text', text: 'Left' } }],
+        },
+      ],
+      notShown: { unregistered: 0, unparsed: 0 },
+    })
   })
 })
 

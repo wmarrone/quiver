@@ -4,6 +4,8 @@ import { clinicianLabel } from './noahRecordTreeLabels'
 
 const ENCRYPTED_LABEL = 'Encrypted'
 const LONG_BASE64 = /^[A-Za-z0-9+/=]+$/
+/** Stack-safety bound while building the faithful forest. Visible depth is capped at MAX_DEPTH. */
+const MAX_FOREST_DEPTH = 64
 
 /** Closed identity list. Not a map of today's private-name helper. */
 const HIDDEN_IDENTITY = new Set([
@@ -113,17 +115,6 @@ function scalarValue(
   return null
 }
 
-function repathChildren(nodes: InternalNode[], parentPath: number[]): InternalNode[] {
-  return nodes.map((node, index) => {
-    const nextPath = [...parentPath, index]
-    return {
-      ...node,
-      path: nextPath,
-      children: repathChildren(node.children, nextPath),
-    }
-  })
-}
-
 function buildChildren(
   value: unknown,
   depth: number,
@@ -204,25 +195,11 @@ function buildPublicNode(
     children: [],
   }
   if (Array.isArray(value) || isRecord(value)) {
-    if (depth >= MAX_DEPTH) {
+    if (depth >= MAX_FOREST_DEPTH) {
       base.blockedDeeper = true
       return base
     }
     base.children = buildChildren(value, depth + 1, path, weighting, key)
-    const only = base.children.length === 1 ? base.children[0] : undefined
-    if (
-      base.unknown !== true &&
-      only != null &&
-      only.unknown !== true &&
-      only.encrypted !== true &&
-      only.unparsed !== true &&
-      only.label === base.label
-    ) {
-      base.value = only.value
-      base.unit = only.unit
-      base.blockedDeeper = only.blockedDeeper
-      base.children = repathChildren(only.children, base.path)
-    }
     return base
   }
   const scalar = scalarValue(value)
@@ -249,6 +226,59 @@ export function buildNoahRecordForest(document: unknown): InternalNode[] {
   return node == null ? [] : [node]
 }
 
+/**
+ * Projection for the outline and expand tree: collapses a mapped parent and
+ * its single non-encrypted, non-unparsed child when both would show the same
+ * label, recomputes projected `depth` and `path`, and enforces `MAX_DEPTH` on
+ * the projected tree without mutating the underlying forest.
+ */
+function projectForOutline(
+  nodes: InternalNode[],
+  parentPath: number[] = [],
+  depth = 1,
+): InternalNode[] {
+  return nodes.map((node, index) => {
+    const nextPath = [...parentPath, index]
+    let current: InternalNode = node
+    let children = current.children
+    while (
+      current.unknown !== true &&
+      current.encrypted !== true &&
+      current.unparsed !== true &&
+      children.length === 1 &&
+      children[0]!.unknown !== true &&
+      children[0]!.encrypted !== true &&
+      children[0]!.unparsed !== true &&
+      children[0]!.label === current.label
+    ) {
+      const only = children[0]!
+      current = {
+        ...current,
+        value: only.value,
+        unit: only.unit,
+        blockedDeeper: only.blockedDeeper,
+      }
+      children = only.children
+    }
+    if (depth >= MAX_DEPTH) {
+      const hasDeeper = current.blockedDeeper === true || children.length > 0
+      return {
+        ...current,
+        depth,
+        path: nextPath,
+        children: [],
+        ...(hasDeeper ? { blockedDeeper: true } : {}),
+      }
+    }
+    return {
+      ...current,
+      depth,
+      path: nextPath,
+      children: projectForOutline(children, nextPath, depth + 1),
+    }
+  })
+}
+
 function hasBody(node: InternalNode): boolean {
   return node.value !== undefined || node.children.length > 0 || node.encrypted === true
 }
@@ -257,7 +287,7 @@ export function outlineNoahRecord(
   forest: InternalNode[],
   privateSlot: boolean,
 ): NoahRecordTreeNode[] {
-  const nodes = forest.map((node) => toOutline(node))
+  const nodes = projectForOutline(forest).map((node) => toOutline(node))
   if (privateSlot) nodes.unshift(encryptedWire(0))
   return nodes
 }
@@ -267,6 +297,8 @@ function encryptedWire(_depth: number): NoahRecordTreeNode {
 }
 
 function toOutline(node: InternalNode): NoahRecordTreeNode {
+  const childrenBlocked =
+    node.blockedDeeper === true || (node.depth >= MAX_DEPTH && node.children.length > 0)
   const expandable = !node.encrypted && hasBody(node) && node.depth < MAX_DEPTH
   return {
     ...(node.encrypted ? {} : { recordedName: node.recordedName }),
@@ -277,9 +309,7 @@ function toOutline(node: InternalNode): NoahRecordTreeNode {
     ...(expandable
       ? { expandable: true, cursor: encodeNoahRecordCursor({ i: node.path, from: 0 }) }
       : {}),
-    ...(node.depth >= MAX_DEPTH && node.children.length > 0
-      ? { cutoff: { reason: 'depth_limit' as const, limit: MAX_DEPTH } }
-      : {}),
+    ...(childrenBlocked ? { cutoff: { reason: 'depth_limit' as const, limit: MAX_DEPTH } } : {}),
   }
 }
 
@@ -395,8 +425,9 @@ export function expandNoahRecordForest(
   forest: InternalNode[],
   cursor: NoahRecordCursor | null,
 ): NoahRecordPage {
-  if (cursor == null || cursor.i.length === 0) return pageNodes(forest, cursor?.from ?? 0, [])
-  const node = nodeAt(forest, cursor.i)
+  const projected = projectForOutline(forest)
+  if (cursor == null || cursor.i.length === 0) return pageNodes(projected, cursor?.from ?? 0, [])
+  const node = nodeAt(projected, cursor.i)
   if (node == null) return { nodes: [] }
   if (node.depth >= MAX_DEPTH) {
     return { nodes: [], cutoff: { reason: 'depth_limit', limit: MAX_DEPTH } }
