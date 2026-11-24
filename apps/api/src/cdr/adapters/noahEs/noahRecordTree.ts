@@ -159,21 +159,27 @@ function buildChildren(
       for (const item of child) {
         const itemDecision = classify(key, item)
         if (itemDecision === 'hidden') continue
-        const childPath = [...path, index]
-        index += 1
         if (itemDecision === 'encrypted') {
+          const childPath = [...path, index]
+          index += 1
           children.push(encryptedNode(depth, childPath))
           continue
         }
+        const childPath = [...path, index]
         const built = buildPublicNode(key, item, depth, childPath, nextWeight)
-        if (built != null) children.push(built)
+        if (built != null) {
+          index += 1
+          children.push(built)
+        }
       }
       continue
     }
     const childPath = [...path, index]
-    index += 1
     const built = buildPublicNode(key, child, depth, childPath, nextWeight)
-    if (built != null) children.push(built)
+    if (built != null) {
+      index += 1
+      children.push(built)
+    }
   }
   return children
 }
@@ -200,6 +206,9 @@ function buildPublicNode(
       return base
     }
     base.children = buildChildren(value, depth + 1, path, weighting, key)
+    if (isRecord(value) && Object.keys(value).length > 0 && base.children.length === 0) {
+      return null
+    }
     return base
   }
   const scalar = scalarValue(value)

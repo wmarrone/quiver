@@ -471,6 +471,51 @@ describe('noah record tree', () => {
     expect(json).toContain('safe')
   })
 
+  it('omits a hidden item, marks an Encrypted item label-only, and expands the third item in a repeated element', () => {
+    const idMarker = 'REPEATED-IDENTITY-MARKER'
+    const opaque = 'QUJD'.repeat(24)
+    const publicMarker = 'REPEATED-PUBLIC-MARKER'
+    const input = action(
+      '<Root>' +
+        `<Item><Ssnumber>${idMarker}</Ssnumber></Item>` +
+        `<Item>${opaque}</Item>` +
+        `<Item><Keep>${publicMarker}</Keep></Item>` +
+        '</Root>',
+    )
+    const detail = buildNoahEsActionDisplay(input)
+    const outlineJson = JSON.stringify(detail)
+    expect(outlineJson).not.toContain(idMarker)
+    expect(outlineJson).not.toContain('Ssnumber')
+    expect(outlineJson).not.toContain(opaque.slice(0, 12))
+    expect(outlineJson).not.toContain(String(opaque.length))
+
+    const page = open(input, detail.outline?.[0]?.cursor)
+    expect(page.ok).toBe(true)
+    if (!page.ok) return
+    const pageJson = JSON.stringify(page.body)
+    expect(pageJson).not.toContain(idMarker)
+    expect(pageJson).not.toContain('Ssnumber')
+    expect(page.body.nodes).toHaveLength(2)
+
+    expect(page.body.nodes[0]).toEqual({ label: 'Encrypted', encrypted: true })
+    expect(page.body.nodes[0]).not.toHaveProperty('value')
+    expect(page.body.nodes[0]).not.toHaveProperty('recordedName')
+    expect(pageJson).not.toContain(opaque)
+    expect(pageJson).not.toContain(opaque.slice(0, 12))
+    expect(pageJson).not.toContain(String(opaque.length))
+
+    const third = page.body.nodes[1]
+    expect(third?.recordedName).toBe('Item')
+    expect(third?.expandable).toBe(true)
+    expect(third?.cursor).toEqual(expect.any(String))
+    const expanded = open(input, third?.cursor)
+    expect(expanded.ok).toBe(true)
+    if (!expanded.ok) return
+    expect(expanded.body.nodes).toEqual([
+      { recordedName: 'Keep', label: 'Keep', unknown: true, value: publicMarker },
+    ])
+  })
+
   it('keeps a short unmapped public node', () => {
     const input = action('<Root><UnmappedNote>hello</UnmappedNote></Root>')
     const page = open(input, buildNoahEsActionDisplay(input).outline?.[0]?.cursor)
