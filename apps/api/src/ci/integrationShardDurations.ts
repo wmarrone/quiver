@@ -354,5 +354,6 @@ export const integrationShardSplit: IntegrationShardSplit = {
       shard: 2,
     },
     { path: 'apps/api/src/__tests__/noahEs/noahEs.targets.test.ts', ms: 300, shard: 2 },
+    { path: 'tests/integration/assistant/qvr179-contract-types.test.ts', ms: 4000, shard: 2 },
   ],
 }

@@ -44,7 +44,13 @@ import {
   FieldSelectTrigger,
   FieldTextarea,
 } from '@/components/forms/fieldControls'
-import { Field, FieldError, FieldGroup, FieldLabel } from '@quiver/core-ui/components/ui/field'
+import {
+  Field,
+  FieldDescription,
+  FieldError,
+  FieldGroup,
+  FieldLabel,
+} from '@quiver/core-ui/components/ui/field'
 import { Label } from '@quiver/core-ui/components/ui/label'
 import {
   Select,
@@ -100,7 +106,7 @@ function fromLicense(l: OpsLicenseResponse): FormValues {
     scope: l.scope,
     ownerPracticeSlug: l.scope === 'network' ? '' : l.ownerOrgSlug,
     locationSlug: l.locationSlug ?? '',
-    licenseType: l.licenseType,
+    licenseType: l.licenseType ?? '',
     issuingAuthority: l.issuingAuthority ?? '',
     licenseNumber: l.licenseNumber,
     issuedDate: l.issuedDate ?? '',
@@ -446,6 +452,9 @@ export function OpsLicenseForm({
                   form.formState.errors.licenseType ? [form.formState.errors.licenseType] : []
                 }
               />
+              {license?.licenseTypeUnknown != null ? (
+                <FieldDescription>{license.licenseTypeUnknown}</FieldDescription>
+              ) : null}
             </Field>
 
             <Field data-invalid={form.formState.errors.licenseNumber != null}>
