@@ -33,7 +33,7 @@ export function minDecodedBytesFromBase64Chars(chars: number): number {
 export function buildNoahEsActionDisplay(
   input: NoahEsActionDisplayInput,
 ): NoahClinicalReviewAction {
-  return displayAction(input, null)
+  return displayAction(input).action
 }
 
 /**
@@ -45,9 +45,7 @@ export function buildNoahEsActionDisplayWithForest(input: NoahEsActionDisplayInp
   action: NoahClinicalReviewAction
   forest: NoahRecordForestNode[] | null
 } {
-  const parsed: { forest: NoahRecordForestNode[] | null } = { forest: null }
-  const action = displayAction(input, parsed)
-  return { action, forest: parsed.forest }
+  return displayAction(input)
 }
 
 export type NoahEsActionDisplayInput = {
@@ -67,10 +65,10 @@ export type NoahEsActionDisplayInput = {
   unloaded?: { encodedChars: number | null; description: string | null; actionDate: string | null }
 }
 
-function displayAction(
-  input: NoahEsActionDisplayInput,
-  parsedForest: { forest: NoahRecordForestNode[] | null } | null,
-): NoahClinicalReviewAction {
+function displayAction(input: NoahEsActionDisplayInput): {
+  action: NoahClinicalReviewAction
+  forest: NoahRecordForestNode[] | null
+} {
   const record = isRecord(input.rawPayload) ? input.rawPayload : null
   const dataType = readDataType(record) ?? input.dataType
   const description =
@@ -98,7 +96,7 @@ function displayAction(
     (rejection) => rejection.reason === 'over_parse_cap' || rejection.reason === 'base64_over_cap',
   )
   if (storedSkip) {
-    return { ...base, presentation: 'stub', stubReason: 'unparsed' }
+    return { action: { ...base, presentation: 'stub', stubReason: 'unparsed' }, forest: null }
   }
   const encodedChars = encoded != null ? encoded.length : (input.unloaded?.encodedChars ?? null)
   if (encodedChars != null) {
@@ -106,51 +104,66 @@ function displayAction(
     // never base64-decoded and does not spend the request budget.
     const floorBytes = minDecodedBytesFromBase64Chars(encodedChars)
     if (floorBytes > NOAH_ES_DISPLAY_PARSE_CAP_BYTES) {
-      return stubWith(base, input.parseRejections, {
-        status: 'parse_rejected',
-        reason: 'over_display_cap',
-        byteSize: floorBytes,
-      })
+      return {
+        action: stubWith(base, input.parseRejections, {
+          status: 'parse_rejected',
+          reason: 'over_display_cap',
+          byteSize: floorBytes,
+        }),
+        forest: null,
+      }
     }
     const budget = input.reviewBudget
     if (budget != null && floorBytes > budget.remainingBytes) {
       return {
-        ...stubWith(base, input.parseRejections, {
-          status: 'parse_rejected',
-          reason: 'over_review_budget',
-          byteSize: floorBytes,
-        }),
-        expandable: true,
+        action: {
+          ...stubWith(base, input.parseRejections, {
+            status: 'parse_rejected',
+            reason: 'over_review_budget',
+            byteSize: floorBytes,
+          }),
+          expandable: true,
+        },
+        forest: null,
       }
     }
   }
   if (encoded == null) {
     if (hasPrivateSlot(record)) {
-      return { ...base, presentation: 'public', outline: outlineNoahRecord([], true) }
+      return {
+        action: { ...base, presentation: 'public', outline: outlineNoahRecord([], true) },
+        forest: null,
+      }
     }
-    return { ...base, presentation: 'stub', stubReason: 'unparsed' }
+    return { action: { ...base, presentation: 'stub', stubReason: 'unparsed' }, forest: null }
   }
   const decoded = decodeBase64Utf8(encoded)
   if (isNoahParseRejection(decoded)) {
-    return stubWith(base, input.parseRejections, decoded)
+    return { action: stubWith(base, input.parseRejections, decoded), forest: null }
   }
   const bytes = Buffer.byteLength(decoded.xml, 'utf8')
   if (bytes > NOAH_ES_DISPLAY_PARSE_CAP_BYTES) {
-    return stubWith(base, input.parseRejections, {
-      status: 'parse_rejected',
-      reason: 'over_display_cap',
-      byteSize: bytes,
-    })
+    return {
+      action: stubWith(base, input.parseRejections, {
+        status: 'parse_rejected',
+        reason: 'over_display_cap',
+        byteSize: bytes,
+      }),
+      forest: null,
+    }
   }
   const reviewBudget = input.reviewBudget
   if (reviewBudget != null && bytes > reviewBudget.remainingBytes) {
     return {
-      ...stubWith(base, input.parseRejections, {
-        status: 'parse_rejected',
-        reason: 'over_review_budget',
-        byteSize: bytes,
-      }),
-      expandable: true,
+      action: {
+        ...stubWith(base, input.parseRejections, {
+          status: 'parse_rejected',
+          reason: 'over_review_budget',
+          byteSize: bytes,
+        }),
+        expandable: true,
+      },
+      forest: null,
     }
   }
   if (reviewBudget != null) reviewBudget.remainingBytes -= bytes
@@ -159,15 +172,14 @@ function displayAction(
     overReason: 'over_display_cap',
   })
   if (!isParsedNoahXml(parsed)) {
-    return stubWith(base, input.parseRejections, parsed)
+    return { action: stubWith(base, input.parseRejections, parsed), forest: null }
   }
   const forest = buildNoahRecordForest(parsed.document)
-  if (parsedForest != null) parsedForest.forest = forest
   const outline = outlineNoahRecord(forest, hasPrivateSlot(record))
   if (outline.length === 0) {
-    return { ...base, presentation: 'stub', stubReason: 'unparsed' }
+    return { action: { ...base, presentation: 'stub', stubReason: 'unparsed' }, forest }
   }
-  return { ...base, presentation: 'public', outline }
+  return { action: { ...base, presentation: 'public', outline }, forest }
 }
 
 export function expandNoahRecordTree(

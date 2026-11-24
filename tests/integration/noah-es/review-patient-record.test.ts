@@ -101,16 +101,16 @@ describeDb('Noah patient record reads only registered chart keys from MySQL', ()
     const service = new NoahClinicalReviewService(AppDataSource)
 
     // Keep the raw row of the service's own chart select, as the driver returns it.
-    const rawRows: unknown[] = []
-    const builder = Object.getPrototypeOf(AppDataSource.createQueryBuilder()) as {
-      getRawOne: () => Promise<unknown>
-    }
-    const getRawOne = builder.getRawOne
-    const spy = vi.spyOn(builder, 'getRawOne').mockImplementation(async function (this: unknown) {
-      const raw = await getRawOne.call(this)
-      rawRows.push(raw)
-      return raw
-    })
+    const rawRows: Array<{ refused: unknown; omittedPaths: unknown; chart: unknown } | undefined> =
+      []
+    const queryRow = service.queryPatientChartRow.bind(service)
+    const spy = vi
+      .spyOn(service, 'queryPatientChartRow')
+      .mockImplementation(async (orgId, noahEsCode, guid) => {
+        const raw = await queryRow(orgId, noahEsCode, guid)
+        rawRows.push(raw)
+        return raw
+      })
     const keptDetail = await service.detail({ orgId: org.id, slug: kept.slug }).finally(() => {
       spy.mockRestore()
     })

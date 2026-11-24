@@ -444,15 +444,15 @@ export class NoahClinicalReviewService {
   }
 
   /**
-   * Key-restricted read of the current patient chart. Only the registered
+   * Key-restricted SQL read of the current patient chart. Only the registered
    * stored keys leave the database; identity and unregistered keys do not.
    */
-  private async loadPatientChart(
+  async queryPatientChartRow(
     orgId: number,
     noahEs: number,
     noahPatientGuid: string,
-  ): Promise<NoahPatientChartRead> {
-    const row = await this.dataSource
+  ): Promise<{ refused: unknown; omittedPaths: unknown; chart: unknown } | undefined> {
+    return this.dataSource
       .getRepository(CdrSourceCapture)
       .createQueryBuilder('cap')
       .select('cap.raw_payload IS NULL', 'refused')
@@ -467,6 +467,14 @@ export class NoahClinicalReviewService {
       .addOrderBy('cap.id', 'DESC')
       .limit(1)
       .getRawOne<{ refused: unknown; omittedPaths: unknown; chart: unknown }>()
+  }
+
+  private async loadPatientChart(
+    orgId: number,
+    noahEs: number,
+    noahPatientGuid: string,
+  ): Promise<NoahPatientChartRead> {
+    const row = await this.queryPatientChartRow(orgId, noahEs, noahPatientGuid)
     return readNoahPatientChartRow(row)
   }
 

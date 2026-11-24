@@ -1,7 +1,7 @@
 import { NoahPatientRecordCard } from '@/components/clinicalReview/NoahPatientRecordCard'
 import type { NoahPatientRecordField } from '@quiver/types'
 import { render, screen, within } from '@testing-library/react'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 
 const RECORD: NoahPatientRecordField[] = [
   { field: 'PatientNo', label: 'Patient number', value: { kind: 'text', text: 'TEST-PN-1' } },
@@ -78,6 +78,40 @@ describe('NoahPatientRecordCard', () => {
       'Noah ES does not send this field with the patient.',
     )
   })
+
+  it.each(['America/Los_Angeles', 'UTC', 'Pacific/Auckland'])(
+    'formats Date of birth as the stored calendar day in viewer zone %s without zone drift',
+    (viewerTimeZone) => {
+      const originalToLocaleDateString = Date.prototype.toLocaleDateString
+      const spy = vi.spyOn(Date.prototype, 'toLocaleDateString').mockImplementation(function (
+        this: Date,
+        locales,
+        options,
+      ) {
+        return originalToLocaleDateString.call(this, locales, {
+          ...options,
+          timeZone: options?.timeZone ?? viewerTimeZone,
+        })
+      })
+      try {
+        render(<NoahPatientRecordCard record={RECORD} />)
+        const shortDate = new Intl.DateTimeFormat(undefined, {
+          dateStyle: 'short',
+          timeZone: 'UTC',
+        })
+        expect(valueFor('Date of birth').textContent).toBe(shortDate.format(Date.UTC(1970, 0, 2)))
+        expect(valueFor('Date of birth').textContent).not.toBe(
+          shortDate.format(Date.UTC(1970, 0, 1)),
+        )
+        expect(valueFor('Date of birth').textContent).not.toBe(
+          shortDate.format(Date.UTC(1970, 0, 3)),
+        )
+        expect(spy).toHaveBeenCalledWith(undefined, expect.objectContaining({ timeZone: 'UTC' }))
+      } finally {
+        spy.mockRestore()
+      }
+    },
+  )
 
   it('shows nothing the server did not list', () => {
     render(<NoahPatientRecordCard record={RECORD} />)
