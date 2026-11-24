@@ -9,6 +9,7 @@ import {
   unparseableBecomesNull,
 } from '../schema-coverage/jsonPathWalk.js'
 import { dropUnmappedColumns } from '../schema-coverage/dropUnmapped.js'
+import type { JsonKeyDrop } from '../schema-coverage/jsonDropWarning.js'
 import { isSafeTable } from '../schema-coverage/tableClass.js'
 import { logInfo } from '../log.js'
 import { assertWatermark } from '../sql/watermark.js'
@@ -280,7 +281,7 @@ export async function applyJsonWrites(
   pepper: string,
   asOf: Date,
   runId: string,
-): Promise<void> {
+): Promise<JsonKeyDrop[]> {
   await assertWatermark(conn, runId)
   logInfo('json path writes')
   const groups = groupPaths(entries)
@@ -304,5 +305,5 @@ export async function applyJsonWrites(
     await rewriteColumn(conn, key.slice(0, splitAt), key.slice(splitAt + 1), group, ctx)
   }
   await enforceNumericObjects(conn, entries)
-  await dropUnmappedColumns(conn, entries)
+  return dropUnmappedColumns(conn, entries)
 }

@@ -22,6 +22,7 @@ import {
 import { writePhases } from './runWrites.js'
 import type { OrphanTally } from './remap/orphanPolicy.js'
 import { coverageGate } from './schema-coverage/coverageGate.js'
+import type { JsonKeyDrop } from './schema-coverage/jsonDropWarning.js'
 import {
   assertSafeColumns,
   assertSchemaMatch,
@@ -88,6 +89,7 @@ export interface SanitizeResult {
   packKey: string | null
   packSha256: string | null
   orphans?: OrphanTally[]
+  jsonKeyDrops?: JsonKeyDrop[]
   edgeCases?: EdgeCaseColumn[]
   quarantineHashes?: QuarantineHash[]
   highShare?: EdgeCaseColumn[]
@@ -157,7 +159,7 @@ async function transformAndCheck(
   const head = await migrationHead(appOf(conn))
   const pepper = await opts.getPepper()
   const preimage = await captureSmokePreimage(appOf(conn), loaded.map, schema, 50)
-  result.orphans = await writePhases(
+  const written = await writePhases(
     coverageOf(conn),
     schema,
     loaded.map.entries,
@@ -167,6 +169,8 @@ async function transformAndCheck(
     opts.source,
     loaded.map.audit_resource_id ?? [],
   )
+  result.orphans = written.orphans
+  result.jsonKeyDrops = written.jsonKeyDrops
   await assertSmokeRules({
     conn: appOf(conn),
     map: loaded.map,
