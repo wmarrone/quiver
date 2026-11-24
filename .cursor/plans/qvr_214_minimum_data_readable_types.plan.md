@@ -491,3 +491,21 @@ Where each plan R1 review item is addressed in this file.
 | Bob 4: shown means rendered | Patient record card; AC12 |
 
 Other R2 changes: the detail response gains no family id (decision 5); the build merges, never rebases (decision 14); a capped chart key reads "too long" rather than "Not recorded" (decision 6); notices and pointers carry an enum, not server text (data shape).
+
+## Code R1 fold-ins
+
+Code review R1 on the implementation pull request at `3832556b`: Blackhat YES, Flo approved with nits, Bob changes requested. Each item below is addressed in one commit per item group.
+
+| Item | Change | Commit |
+| --- | --- | --- |
+| Bob 1 (blocking): partial families recorded as full reads | A family decision carries `coverage`; a partial one names its open question. 15, 16 and 129 to 132 are partial pending Q-F5. Pinned inventory: 3 existing surfaces, 6 families partial pending Q-F5, 50 not displayed. Whether partial counts as §3.1 use stays Flo's call. | `9d3dfe35` |
+| Bob 2: integration test for the key-restricted chart select | MySQL integration test: identity keys, the four extra keys, both key casings, JSON null, missing path, object for text, omitted key, text-or-object driver return, refused chart. Fails if the select reads the whole payload. | `f009d90a` |
+| Flo 3: official sided names | 3, 4, 15, 16, 129 and 131 from the public HIMSA Constant Definitions table, in sentence case; §4.1 lists admittance as 15 left ear, 16 right ear; `pnpm updocs`. | `f5f2b791` |
+| Flo 4: admittance outline label | The three admittance roots read Admittance. | `f5f2b791` |
+| Flo 5: §3.4 wording | "instrument type, side". | `f5f2b791` |
+| Bob 6: heading versus view title | Decision 12 records that the heading passes the Noah description and the view title passes none. | `bb75183a` |
+| Bob 7: double decode | One decode and parse per readable read, pinned by a spy test. | `bb75183a` |
+| Bob 8: a fixture per family | Fixtures typed by the family id list; a loop renders each for every registry code of its family. | `bb75183a` |
+| Bob 9: record card dates | The card test asserts the formatted date of birth and timestamp. | `bb75183a` |
+
+Not in this round: Bob's label-provenance test smell (follow-up), the spec AC 17 wording (Flo, on the card), and merging master (after pull request 167 lands).
