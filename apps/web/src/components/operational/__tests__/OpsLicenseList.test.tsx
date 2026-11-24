@@ -21,6 +21,7 @@ function license(
     scope: 'practice',
     locationSlug: null,
     licenseType: 'business_operating',
+    licenseTypeUnknown: null,
     issuedDate: null,
     renewalDate: null,
     status: 'active',
