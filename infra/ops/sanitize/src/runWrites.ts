@@ -16,6 +16,7 @@ import { applySecretsNull } from './sql/secretsNull.js'
 import { createWatermark } from './sql/watermark.js'
 import { applyColumnWrites } from './transform/applyColumnWrites.js'
 import { applyJsonWrites } from './transform/applyJsonWrites.js'
+import type { JsonKeyDrop } from './schema-coverage/jsonDropWarning.js'
 
 async function runEdits(
   conn: SqlConn,
@@ -26,7 +27,7 @@ async function runEdits(
   asOf: Date,
   source: PackSource,
   auditRules: readonly AuditResourceRule[],
-): Promise<OrphanTally[]> {
+): Promise<{ tallies: OrphanTally[]; jsonKeyDrops: JsonKeyDrop[] }> {
   await deleteRows(conn, entries, runId)
   await assignSurrogates(conn, schema, entries, pepper, runId)
   const remapped = await applyRemap(conn, schema, entries, runId, source)
@@ -51,9 +52,9 @@ async function runEdits(
     schema,
   )
   await applyColumnWrites(conn, schema, entries, pepper, asOf, runId)
-  await applyJsonWrites(conn, entries, pepper, asOf, runId)
+  const jsonKeyDrops = await applyJsonWrites(conn, entries, pepper, asOf, runId)
   await applySecretsNull(conn, schema, [...entries], pepper, asOf, runId)
-  return [...remapped, ...polymorphic, ...composite]
+  return { tallies: [...remapped, ...polymorphic, ...composite], jsonKeyDrops }
 }
 
 export async function writePhases(
@@ -65,12 +66,15 @@ export async function writePhases(
   asOf: Date,
   source: PackSource = 'prod-clone',
   auditRules: readonly AuditResourceRule[] = [],
-): Promise<OrphanTally[]> {
+): Promise<{ orphans: OrphanTally[]; jsonKeyDrops: JsonKeyDrop[] }> {
   await createWatermark(conn, runId, source, asOf)
   await dropTriggers(conn, entries, runId)
   let tallies: OrphanTally[] = []
+  let jsonKeyDrops: JsonKeyDrop[] = []
   await editAppendOnlyConsent(conn, runId, async () => {
-    tallies = await runEdits(conn, schema, entries, pepper, runId, asOf, source, auditRules)
+    const edited = await runEdits(conn, schema, entries, pepper, runId, asOf, source, auditRules)
+    tallies = edited.tallies
+    jsonKeyDrops = edited.jsonKeyDrops
   })
-  return tallies
+  return { orphans: tallies, jsonKeyDrops }
 }

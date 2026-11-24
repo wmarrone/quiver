@@ -13,6 +13,8 @@
     "src/**/*.integration.test.ts",
     "src/testSetup/**",
     "src/pipelineFixture.ts",
-    "src/schema-coverage/plannerPrimitiveFields.ts"
+    "src/schema-coverage/plannerPrimitiveFields.ts",
+    "src/schema-coverage/jsonKeyArtifacts.ts",
+    "src/schema-coverage/qvr255.pins.ts"
   ]
 }

@@ -5,6 +5,7 @@ import {
   ResourceAlreadyExistsException,
 } from '@aws-sdk/client-cloudwatch-logs'
 import { formatWord } from '../pin/reasons.js'
+import type { JsonKeyDrop } from '../schema-coverage/jsonDropWarning.js'
 import { purposeCheck } from './purposeCheck.js'
 
 export type AuditSmoke = 'pass' | 'fail' | 'not_run'
@@ -83,6 +84,8 @@ export interface RunFinalInput extends RunStartInput {
    * (never a stored value), or null.
    */
   reason?: string | null
+  /** Dropped unknown keys. Empty when none. Paths are mapped ancestors, never raw keys. */
+  jsonKeyDrops?: readonly JsonKeyDrop[]
 }
 
 /** One keyed hash. The table, column, and reason stay with the hash. */
@@ -264,6 +267,7 @@ export function buildRunFinal(input: RunFinalInput): Record<string, unknown> {
     pack_sha256: input.packSha256,
     teardown: input.teardown,
     reason: input.reason ?? null,
+    json_key_drops: input.jsonKeyDrops ?? [],
     quarantine_counts: input.quarantineCounts ?? [],
     quarantine_hashes: hashes,
   }
