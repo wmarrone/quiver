@@ -73,7 +73,12 @@ export function NoahPatientDetail({
                   {session.sessionId != null ? `Session ${session.sessionId}` : 'No session'}
                 </h2>
                 {session.actions.map((action) => (
-                  <ActionRow key={action.captureSlug} patientSlug={patient.slug} action={action} />
+                  <ActionRow
+                    key={action.captureSlug}
+                    patientSlug={patient.slug}
+                    chartPath={`${basePath}/${encodeURIComponent(patient.slug)}`}
+                    action={action}
+                  />
                 ))}
               </section>
             ))
@@ -86,9 +91,11 @@ export function NoahPatientDetail({
 
 function ActionRow({
   patientSlug,
+  chartPath,
   action,
 }: {
   patientSlug: string
+  chartPath: string
   action: NoahClinicalReviewAction
 }) {
   return (
@@ -102,7 +109,11 @@ function ActionRow({
       {action.omittedField === true ? (
         <p className="text-muted-foreground mt-2 text-sm">A stored field was too large to keep.</p>
       ) : null}
-      <NoahActionReadable patientSlug={patientSlug} captureSlug={action.captureSlug} />
+      <NoahActionReadable
+        patientSlug={patientSlug}
+        captureSlug={action.captureSlug}
+        chartPath={chartPath}
+      />
       <RecordStructure>
         <NoahRecordTree patientSlug={patientSlug} action={action} />
       </RecordStructure>

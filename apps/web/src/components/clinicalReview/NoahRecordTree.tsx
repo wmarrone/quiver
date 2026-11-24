@@ -1,5 +1,6 @@
 import { useNoahActionTree } from '@/hooks/useNoahClinicalReview'
 import type { NoahClinicalReviewAction, NoahRecordTreeNode } from '@quiver/types'
+import { ChevronRight } from 'lucide-react'
 import { useState } from 'react'
 
 const CUTOFF_TEXT = {
@@ -15,7 +16,7 @@ type NoahRecordTreeProps = {
 
 export function NoahRecordTree({ patientSlug, action }: NoahRecordTreeProps) {
   return (
-    <div>
+    <div className="mt-2">
       {action.parseRejections?.map((rejection, index) => (
         <p
           key={`${rejection.reason}-${rejection.byteSize}-${index}`}
@@ -30,33 +31,46 @@ export function NoahRecordTree({ patientSlug, action }: NoahRecordTreeProps) {
       {action.expandable === true ? (
         <StubExpand patientSlug={patientSlug} captureSlug={action.captureSlug} />
       ) : null}
-      {action.outline?.map((node, index) => (
-        <TreeNode
-          key={`${node.cursor ?? node.label}-${index}`}
-          patientSlug={patientSlug}
-          captureSlug={action.captureSlug}
-          node={node}
-        />
-      ))}
+      {action.outline != null && action.outline.length > 0 ? (
+        <ul className="space-y-1.5">
+          {action.outline.map((node, index) => (
+            <TreeNode
+              key={`${node.cursor ?? node.label}-${index}`}
+              patientSlug={patientSlug}
+              captureSlug={action.captureSlug}
+              node={node}
+            />
+          ))}
+        </ul>
+      ) : null}
     </div>
   )
 }
 
 function StubExpand({ patientSlug, captureSlug }: { patientSlug: string; captureSlug: string }) {
-  const [open, setOpen] = useState(false)
-  const query = useNoahActionTree(patientSlug, captureSlug, undefined, open)
+  const [expanded, setExpanded] = useState(false)
+  const [fetched, setFetched] = useState(false)
+  const query = useNoahActionTree(patientSlug, captureSlug, undefined, fetched)
   return (
     <div className="mt-2">
-      {open ? null : (
-        <button
-          type="button"
-          className="text-primary text-sm hover:underline"
-          onClick={() => setOpen(true)}
-        >
-          Expand
-        </button>
-      )}
-      <TreeQuery query={query} patientSlug={patientSlug} captureSlug={captureSlug} />
+      <button
+        type="button"
+        className="text-muted-foreground hover:bg-muted hover:text-foreground inline-flex size-5 items-center justify-center rounded"
+        aria-label={expanded ? 'Collapse' : 'Expand'}
+        aria-expanded={expanded}
+        onClick={() => {
+          setFetched(true)
+          setExpanded((value) => !value)
+        }}
+      >
+        <ChevronRight
+          className={`size-4 transition-transform ${expanded ? 'rotate-90' : ''}`}
+          aria-hidden="true"
+        />
+      </button>
+      {expanded ? (
+        <TreeQuery query={query} patientSlug={patientSlug} captureSlug={captureSlug} nested />
+      ) : null}
     </div>
   )
 }
@@ -70,49 +84,78 @@ function TreeNode({
   captureSlug: string
   node: NoahRecordTreeNode
 }) {
-  const [open, setOpen] = useState(false)
+  const [expanded, setExpanded] = useState(false)
+  const [fetched, setFetched] = useState(false)
   const query = useNoahActionTree(
     patientSlug,
     captureSlug,
     node.cursor,
-    open && node.expandable === true && node.cursor != null,
+    fetched && node.expandable === true && node.cursor != null,
   )
   if (node.encrypted === true) {
-    return <p className="mt-2 text-sm">Encrypted</p>
+    return (
+      <li className="flex items-center gap-1 text-sm">
+        <span className="inline-block size-5 shrink-0" aria-hidden="true" />
+        <span className="text-muted-foreground italic">Encrypted</span>
+      </li>
+    )
   }
+  const canExpand = node.expandable === true && node.cursor != null
+  const hasValue = node.value != null
   return (
-    <div className="mt-2">
-      <p className="text-sm">
-        {node.unparsed === true ? <span>Unparsed </span> : null}
-        {node.unknown === true ? <span>Unknown </span> : null}
-        <span>
-          {node.unknown === true || node.unparsed === true ? node.recordedName : node.label}
-        </span>
-      </p>
-      {node.value != null ? <p className="text-sm">{String(node.value)}</p> : null}
-      {node.unit?.kind === 'missing' ? (
-        <p className="text-muted-foreground text-xs">Unit missing</p>
-      ) : null}
-      {node.unit?.kind === 'recorded' ? (
-        <p className="text-muted-foreground text-xs">{node.unit.text}</p>
-      ) : null}
-      {node.unit?.kind === 'unrecognized' ? (
-        <p className="text-muted-foreground text-xs">{node.unit.text} Unit unrecognized</p>
-      ) : null}
-      {node.expandable === true && node.cursor != null && !open ? (
-        <button
-          type="button"
-          className="text-primary text-sm hover:underline"
-          onClick={() => setOpen(true)}
-        >
-          Expand
-        </button>
-      ) : null}
+    <li className="text-sm">
+      <div className="flex items-start gap-1">
+        {canExpand ? (
+          <button
+            type="button"
+            className="text-muted-foreground hover:bg-muted hover:text-foreground inline-flex size-5 shrink-0 items-center justify-center rounded"
+            aria-label={expanded ? 'Collapse' : 'Expand'}
+            aria-expanded={expanded}
+            onClick={() => {
+              setFetched(true)
+              setExpanded((value) => !value)
+            }}
+          >
+            <ChevronRight
+              className={`size-4 transition-transform ${expanded ? 'rotate-90' : ''}`}
+              aria-hidden="true"
+            />
+          </button>
+        ) : (
+          <span className="inline-block size-5 shrink-0" aria-hidden="true" />
+        )}
+        <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 leading-5">
+          <span className={hasValue ? 'text-muted-foreground' : 'font-medium'}>
+            {node.unparsed === true ? <span>Unparsed </span> : null}
+            {node.unknown === true ? <span>Unknown </span> : null}
+            <span>
+              {node.unknown === true || node.unparsed === true ? node.recordedName : node.label}
+            </span>
+            {hasValue ? <span aria-hidden="true">:</span> : null}
+          </span>
+          {hasValue ? <span>{String(node.value)}</span> : null}
+          {node.unit?.kind === 'missing' ? (
+            <span className="text-muted-foreground text-xs">Unit missing</span>
+          ) : null}
+          {node.unit?.kind === 'recorded' ? (
+            <span className="text-muted-foreground text-xs">{node.unit.text}</span>
+          ) : null}
+          {node.unit?.kind === 'unrecognized' ? (
+            <span className="text-muted-foreground text-xs">
+              {node.unit.text} Unit unrecognized
+            </span>
+          ) : null}
+        </div>
+      </div>
       {node.cutoff != null && node.expandable !== true ? (
-        <p className="text-muted-foreground text-xs">{CUTOFF_TEXT[node.cutoff.reason]}</p>
+        <p className="text-muted-foreground mt-0.5 pl-6 text-xs">
+          {CUTOFF_TEXT[node.cutoff.reason]}
+        </p>
       ) : null}
-      <TreeQuery query={query} patientSlug={patientSlug} captureSlug={captureSlug} />
-    </div>
+      {expanded ? (
+        <TreeQuery query={query} patientSlug={patientSlug} captureSlug={captureSlug} nested />
+      ) : null}
+    </li>
   )
 }
 
@@ -120,15 +163,31 @@ function TreeQuery({
   query,
   patientSlug,
   captureSlug,
+  nested,
 }: {
   query: ReturnType<typeof useNoahActionTree>
   patientSlug: string
   captureSlug: string
+  nested: boolean
 }) {
-  if (query.isLoading) return <p className="text-muted-foreground text-sm">Loading…</p>
-  if (query.isError) return <p className="text-sm">This part of the record could not be loaded.</p>
-  return (
-    <div>
+  if (query.isLoading) {
+    const loading = <p className="text-muted-foreground text-sm">Loading…</p>
+    return nested ? (
+      <div className="border-border ml-2.5 mt-1.5 border-l pl-3">{loading}</div>
+    ) : (
+      <li className="pl-6">{loading}</li>
+    )
+  }
+  if (query.isError) {
+    const error = <p className="text-sm">This part of the record could not be loaded.</p>
+    return nested ? (
+      <div className="border-border ml-2.5 mt-1.5 border-l pl-3">{error}</div>
+    ) : (
+      <li className="pl-6">{error}</li>
+    )
+  }
+  const items = (
+    <>
       {query.data?.nodes.map((node, index) => (
         <TreeNode
           key={`${node.cursor ?? node.recordedName ?? node.label}-${index}`}
@@ -145,10 +204,15 @@ function TreeQuery({
         />
       ) : null}
       {query.data?.cutoff != null && query.data.continuationCursor == null ? (
-        <p className="text-muted-foreground text-xs">{CUTOFF_TEXT[query.data.cutoff.reason]}</p>
+        <li className="text-muted-foreground pl-6 text-xs">
+          {CUTOFF_TEXT[query.data.cutoff.reason]}
+        </li>
       ) : null}
-    </div>
+    </>
   )
+  if (!nested) return items
+  if (query.data == null) return null
+  return <ul className="border-border ml-2.5 mt-1.5 space-y-1.5 border-l pl-3">{items}</ul>
 }
 
 function NextPage({
@@ -162,18 +226,20 @@ function NextPage({
 }) {
   const [open, setOpen] = useState(false)
   const query = useNoahActionTree(patientSlug, captureSlug, cursor, open)
-  return (
-    <div>
-      {open ? null : (
+  if (!open) {
+    return (
+      <li className="pl-6">
         <button
           type="button"
-          className="text-primary text-sm hover:underline"
+          className="text-primary text-xs hover:underline"
           onClick={() => setOpen(true)}
         >
           Show more
         </button>
-      )}
-      <TreeQuery query={query} patientSlug={patientSlug} captureSlug={captureSlug} />
-    </div>
+      </li>
+    )
+  }
+  return (
+    <TreeQuery query={query} patientSlug={patientSlug} captureSlug={captureSlug} nested={false} />
   )
 }

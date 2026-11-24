@@ -58,6 +58,12 @@ describe('Noah record tree panel', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Expand' }))
     expect(useNoahActionTree).toHaveBeenCalledWith('patslug', 'capslug', 'cursor-1', true)
     expect(screen.getByText('child-marker')).toBeInTheDocument()
+    const lists = screen.getAllByRole('list')
+    expect(lists).toHaveLength(2)
+    expect(lists[1]).toContainElement(screen.getByText('child-marker'))
+    fireEvent.click(screen.getByRole('button', { name: 'Collapse' }))
+    expect(screen.queryByText('child-marker')).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Expand' })).toBeInTheDocument()
   })
 
   it('does not render national-identifier or photo identity markers', () => {

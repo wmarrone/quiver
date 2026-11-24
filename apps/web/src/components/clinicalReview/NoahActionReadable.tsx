@@ -7,6 +7,7 @@ import { useNoahActionReadable } from '@/hooks/useNoahClinicalReview'
 import type { NoahReadableOutcome, NoahReadableSection } from '@quiver/types'
 import { Button } from '@quiver/core-ui/components/ui/button'
 import { useId, useState } from 'react'
+import { Link } from 'react-router-dom'
 
 const POINTER_TEXT = {
   audiogram: 'Shown on the audiogram chart and speech table in the clinical chart.',
@@ -20,7 +21,7 @@ function plural(count: number, one: string, many: string): string {
   return `${count} ${count === 1 ? one : many}`
 }
 
-function Section({ section }: { section: NoahReadableSection }) {
+function Section({ section, chartPath }: { section: NoahReadableSection; chartPath?: string }) {
   switch (section.kind) {
     case 'fields':
       return (
@@ -41,20 +42,30 @@ function Section({ section }: { section: NoahReadableSection }) {
     case 'table':
       return <NoahReadableTable section={section} />
     case 'pointer':
-      return <p className="text-sm">{POINTER_TEXT[section.surface]}</p>
+      return (
+        <p className="flex flex-wrap items-baseline gap-x-2 text-sm">
+          <span>{POINTER_TEXT[section.surface]}</span>
+          {chartPath != null ? (
+            <Link className="text-primary hover:underline" to={chartPath}>
+              Open clinical chart
+            </Link>
+          ) : null}
+        </p>
+      )
     case 'notice':
       return <p className="text-sm">{ENCRYPTED_PART_TEXT}</p>
   }
 }
 
-function Outcome({ outcome }: { outcome: NoahReadableOutcome }) {
+function Outcome({ outcome, chartPath }: { outcome: NoahReadableOutcome; chartPath?: string }) {
   if (outcome.kind === 'not_displayed') return <NoahNotDisplayedRow reason={outcome.reason} />
   const { unregistered, unparsed } = outcome.notShown
   return (
     <div className="flex flex-col gap-3">
+      <p className="text-muted-foreground text-xs font-medium">{outcome.title}</p>
       {outcome.sections.length === 0 ? <NoahNotDisplayedRow reason="empty" /> : null}
       {outcome.sections.map((section, index) => (
-        <Section key={`${section.kind}-${index}`} section={section} />
+        <Section key={`${section.kind}-${index}`} section={section} chartPath={chartPath} />
       ))}
       {unregistered > 0 ? (
         <p className="text-muted-foreground text-xs">
@@ -74,9 +85,11 @@ function Outcome({ outcome }: { outcome: NoahReadableOutcome }) {
 export function NoahActionReadable({
   patientSlug,
   captureSlug,
+  chartPath,
 }: {
   patientSlug: string
   captureSlug: string
+  chartPath?: string
 }) {
   const [open, setOpen] = useState(false)
   const regionId = useId()
@@ -113,7 +126,7 @@ export function NoahActionReadable({
               </Button>
             </div>
           ) : query.data != null ? (
-            <Outcome outcome={query.data.outcome} />
+            <Outcome outcome={query.data.outcome} chartPath={chartPath} />
           ) : null}
         </div>
       ) : null}

@@ -3,6 +3,7 @@ import path from 'node:path'
 import { NoahActionReadable } from '@/components/clinicalReview/NoahActionReadable'
 import type { NoahActionReadableResponse, NoahReadableNotDisplayedReason } from '@quiver/types'
 import { fireEvent, render, screen, within } from '@testing-library/react'
+import { MemoryRouter } from 'react-router-dom'
 import { describe, expect, it, vi } from 'vitest'
 
 const readableHook = vi.hoisted(() => vi.fn())
@@ -144,7 +145,7 @@ describe('Noah readable view', () => {
     expect(screen.getByText('1 recorded value could not be read.')).toBeInTheDocument()
   })
 
-  it('points an existing surface at the clinical chart', () => {
+  it('points an existing surface at the clinical chart with a link and shows the type title', () => {
     withData({
       kind: 'view',
       family: 'existing_surface',
@@ -152,10 +153,24 @@ describe('Noah readable view', () => {
       sections: [{ kind: 'pointer', surface: 'audiogram' }],
       notShown: { unregistered: 0, unparsed: 0 },
     })
-    open()
+    render(
+      <MemoryRouter>
+        <NoahActionReadable
+          patientSlug="patslug"
+          captureSlug="capslug"
+          chartPath="/clinical-review/patslug"
+        />
+      </MemoryRouter>,
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Show readable view' }))
+    expect(screen.getByText('Audiogram')).toBeInTheDocument()
     expect(
       screen.getByText('Shown on the audiogram chart and speech table in the clinical chart.'),
     ).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Open clinical chart' })).toHaveAttribute(
+      'href',
+      '/clinical-review/patslug',
+    )
   })
 
   it.each<[NoahReadableNotDisplayedReason, string]>([
