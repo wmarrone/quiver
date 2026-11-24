@@ -60,6 +60,7 @@ export function createCdrRouter(d: MountCdrRoutesDeps): ReturnType<typeof Router
   r.get('/noah/deleted', phi, noahDeleted.list)
   r.get('/patients/:patientSlug/noah-deleted', phi, noahDeleted.chart)
   r.get('/noah/patients', noahRead, phi, noah.list)
+  r.get('/noah/patients/:slug/actions/:captureSlug/tree', noahRead, phi, noah.expand)
   r.get('/noah/patients/:slug/actions/:captureSlug/readable', noahRead, phi, noah.readable)
   r.get('/noah/patients/:slug', noahRead, phi, noah.detail)
   r.get('/patients', read, phi, c.list)

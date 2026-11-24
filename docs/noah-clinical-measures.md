@@ -93,6 +93,8 @@ Rules for this content:
 
 The current decoder handles Suno's compression wrapper only, not this envelope, so `PrivateFittingData` is stored but not yet read on any path.
 
+The Noah review tree labels `PrivateFittingData` Encrypted. It does not decompress that element, and it does not count toward Visible. Visible remains the audiogram chart and the speech table.
+
 ## 5. Routing
 
 | Route             | NOAH `data_type`                                  | Result                                                                 |

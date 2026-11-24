@@ -28,6 +28,39 @@ export function useNoahPatients(query: NoahPatientsListQuery) {
   })
 }
 
+/** Cleared by `resetAllQueries` on org switch and logout. The key holds no payload. */
+export function useNoahActionTree(
+  patientSlug: string | undefined,
+  captureSlug: string | undefined,
+  cursor: string | undefined,
+  enabled: boolean,
+) {
+  const client = useApiClient()
+  const { xOrgContext } = useOrgContext()
+  const orgSlug = useActiveOrgSlug()
+  const phiEnabled = useClinicalPhiQueryEnabled()
+  const practiceKey = useClinicalPracticeKey()
+  return useQuery({
+    queryKey: [
+      'cdrNoahActionTree',
+      patientSlug,
+      captureSlug,
+      cursor ?? null,
+      xOrgContext ?? null,
+      orgSlug,
+      practiceKey,
+    ],
+    queryFn: () => client.cdr.getNoahActionTree(patientSlug!, captureSlug!, cursor, xOrgContext),
+    enabled:
+      phiEnabled &&
+      enabled &&
+      patientSlug != null &&
+      patientSlug.length > 0 &&
+      captureSlug != null &&
+      captureSlug.length > 0,
+  })
+}
+
 export function useNoahPatient(slug: string | undefined) {
   const client = useApiClient()
   const { xOrgContext } = useOrgContext()

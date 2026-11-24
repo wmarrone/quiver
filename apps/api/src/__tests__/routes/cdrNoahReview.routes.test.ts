@@ -12,6 +12,8 @@ import { testPrincipal } from '../testPrincipal'
 
 const mockResolve = vi.fn()
 const CALLER_ORG_ID = 3
+const NATIONAL_ID_MARKER = 'NATIONAL-ID-MARKER-TEST'
+const PHOTO_MARKER = 'PHOTO-IDENTITY-MARKER-TEST'
 
 vi.mock('../../services/featureAccess/resolveEffectiveFeatures', () => ({
   resolveEffectiveFeatures: (...args: unknown[]) => mockResolve(...args),
@@ -149,7 +151,10 @@ function detailDataSource(dataType = 256, loadPayload: () => void = () => undefi
       dataTypeCode: 256,
       data: {
         legacyData: {
-          base64EncodedData: Buffer.from('<Journal>note</Journal>', 'utf8').toString('base64'),
+          base64EncodedData: Buffer.from(
+            `<Root><Journal>note</Journal><Ssnumber>${NATIONAL_ID_MARKER}</Ssnumber><Photo>${PHOTO_MARKER}</Photo></Root>`,
+            'utf8',
+          ).toString('base64'),
         },
       },
     },
@@ -222,6 +227,8 @@ describe('CDR Noah review routes', () => {
     const { app } = appFor(caller(), { getRepository: () => ({}) } as unknown as DataSource)
     const res = await request(app).get('/api/cdr/noah/patients')
     expect(res.status).toBe(403)
+    expect(JSON.stringify(res.body)).not.toContain(NATIONAL_ID_MARKER)
+    expect(JSON.stringify(res.body)).not.toContain(PHOTO_MARKER)
   })
 
   it('returns 403 when canAccessPhi is false even if the feature resolver granted access', async () => {
@@ -238,6 +245,8 @@ describe('CDR Noah review routes', () => {
     const res = await request(app).get('/api/cdr/noah/patients')
     expect(res.status).toBe(403)
     expect(JSON.stringify(res.body)).not.toMatch(/givenName|familyName|dateOfBirth/)
+    expect(JSON.stringify(res.body)).not.toContain(NATIONAL_ID_MARKER)
+    expect(JSON.stringify(res.body)).not.toContain(PHOTO_MARKER)
   })
 
   it('returns 404 for a patient slug that is not in the effective org', async () => {
@@ -277,6 +286,8 @@ describe('CDR Noah review routes', () => {
     const res = await request(app).get('/api/cdr/noah/patients/patslug')
     expect(res.status).toBe(404)
     expect(JSON.stringify(res.body)).not.toContain('Other Org')
+    expect(JSON.stringify(res.body)).not.toContain(NATIONAL_ID_MARKER)
+    expect(JSON.stringify(res.body)).not.toContain(PHOTO_MARKER)
   })
 
   it('audits the list with a search flag and without the search text or demographics', async () => {
@@ -327,6 +338,104 @@ describe('CDR Noah review routes', () => {
     expect(logged).not.toContain('Ada')
     expect(logged).not.toContain('1973-10-04')
     expect(logged).not.toContain('note')
+    expect(logged).not.toContain(NATIONAL_ID_MARKER)
+    expect(logged).not.toContain(PHOTO_MARKER)
+    expect(JSON.stringify(res.body)).not.toContain('note')
+    expect(JSON.stringify(res.body)).not.toContain(NATIONAL_ID_MARKER)
+    expect(JSON.stringify(res.body)).not.toContain(PHOTO_MARKER)
+  })
+
+  it('returns 403 for the tree expand without the clinical review feature', async () => {
+    mockResolve.mockResolvedValue({
+      features: ['bullseye.viewer'],
+      decisions: {
+        'cdr.clinical-review.read': { granted: false, visible: false, reason: 'not-granted' },
+        'bullseye.viewer': { granted: true, visible: true },
+      },
+    })
+    const { app } = appFor(caller(), { getRepository: () => ({}) } as unknown as DataSource)
+    const res = await request(app).get('/api/cdr/noah/patients/patslug/actions/capslug/tree')
+    expect(res.status).toBe(403)
+    expect(JSON.stringify(res.body)).not.toContain('note')
+    expect(JSON.stringify(res.body)).not.toContain(NATIONAL_ID_MARKER)
+    expect(JSON.stringify(res.body)).not.toContain(PHOTO_MARKER)
+  })
+
+  it('returns 403 for the tree expand when PHI access is off and the body has no marker', async () => {
+    granted()
+    const { app } = appFor(
+      testPrincipal({
+        userId: 2,
+        orgId: CALLER_ORG_ID,
+        effectiveOrgId: CALLER_ORG_ID,
+        canAccessPhi: false,
+      }),
+      detailDataSource(),
+    )
+    const res = await request(app).get('/api/cdr/noah/patients/patslug/actions/capslug/tree')
+    expect(res.status).toBe(403)
+    expect(JSON.stringify(res.body)).not.toContain('note')
+    expect(JSON.stringify(res.body)).not.toContain('Ada')
+    expect(JSON.stringify(res.body)).not.toContain(NATIONAL_ID_MARKER)
+    expect(JSON.stringify(res.body)).not.toContain(PHOTO_MARKER)
+  })
+
+  it('expands an action on the same audit path and refuses a crafted cursor', async () => {
+    granted()
+    const { app, auditLog } = appFor(caller(), detailDataSource())
+    const res = await request(app).get('/api/cdr/noah/patients/patslug/actions/capslug/tree')
+    expect(res.status).toBe(200)
+    expect(JSON.stringify(res.body)).not.toContain('base64')
+    expect(JSON.stringify(res.body)).not.toContain(NATIONAL_ID_MARKER)
+    expect(JSON.stringify(res.body)).not.toContain(PHOTO_MARKER)
+    const inner = await request(app).get(
+      `/api/cdr/noah/patients/patslug/actions/capslug/tree?cursor=${encodeURIComponent(res.body.nodes[0].cursor)}`,
+    )
+    expect(inner.status).toBe(200)
+    expect(JSON.stringify(inner.body)).toContain('note')
+    expect(JSON.stringify(inner.body)).not.toContain(NATIONAL_ID_MARKER)
+    expect(JSON.stringify(inner.body)).not.toContain(PHOTO_MARKER)
+    expect(JSON.stringify(auditLog.mock.calls)).not.toContain(NATIONAL_ID_MARKER)
+    expect(JSON.stringify(auditLog.mock.calls)).not.toContain(PHOTO_MARKER)
+    expect(auditLog).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: CDR_AUDIT_ACTIONS.noahPatient.read,
+        resourceType: 'cdr_patient',
+        resourceId: 7,
+        details: { slug: 'patslug', captureSlug: 'capslug', cutoff: false },
+      }),
+      expect.anything(),
+    )
+    const crafted = await request(app).get(
+      '/api/cdr/noah/patients/patslug/actions/capslug/tree?cursor=not-a-cursor',
+    )
+    expect(crafted.status).toBe(400)
+    expect(crafted.body.title).toBe('Tree cursor is not valid.')
+    expect(JSON.stringify(crafted.body)).not.toContain('note')
+    expect(JSON.stringify(crafted.body)).not.toContain(NATIONAL_ID_MARKER)
+    expect(JSON.stringify(crafted.body)).not.toContain(PHOTO_MARKER)
+    expect(JSON.stringify(auditLog.mock.calls)).not.toContain('note')
+    expect(JSON.stringify(auditLog.mock.calls)).not.toContain(NATIONAL_ID_MARKER)
+    expect(JSON.stringify(auditLog.mock.calls)).not.toContain(PHOTO_MARKER)
+  })
+
+  it('returns 404 for a tree expand outside the effective org', async () => {
+    granted()
+    const dataSource = {
+      getRepository: () => ({
+        findOne: async () => null,
+        createQueryBuilder: patientDetailQuery(() => null),
+        exist: async () => false,
+        find: async () => [],
+      }),
+    } as unknown as DataSource
+    const { app } = appFor(caller(), dataSource)
+    const res = await request(app).get('/api/cdr/noah/patients/patslug/actions/capslug/tree')
+    expect(res.status).toBe(404)
+    expect(JSON.stringify(res.body)).not.toContain('note')
+    expect(JSON.stringify(res.body)).not.toContain('Other Org')
+    expect(JSON.stringify(res.body)).not.toContain(NATIONAL_ID_MARKER)
+    expect(JSON.stringify(res.body)).not.toContain(PHOTO_MARKER)
   })
 
   it('returns the patient record from the key-restricted chart read and never audits its values', async () => {

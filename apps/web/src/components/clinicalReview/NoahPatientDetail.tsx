@@ -1,8 +1,9 @@
 import { QueryError } from '@/components/common/QueryError'
 import { NoahPatientRecordCard } from '@/components/clinicalReview/NoahPatientRecordCard'
+import { NoahRecordTree } from '@/components/clinicalReview/NoahRecordTree'
 import { useNoahPatient } from '@/hooks/useNoahClinicalReview'
 import { formatDateTime } from '@/lib/format'
-import type { NoahClinicalReviewAction, NoahEsPublicValue } from '@quiver/types'
+import type { NoahClinicalReviewAction } from '@quiver/types'
 import { Card, CardContent, CardHeader, CardTitle } from '@quiver/core-ui/components/ui/card'
 import { Skeleton } from '@quiver/core-ui/components/ui/skeleton'
 import { Link } from 'react-router-dom'
@@ -69,7 +70,7 @@ export function NoahPatientDetail({
                   {session.sessionId != null ? `Session ${session.sessionId}` : 'No session'}
                 </h2>
                 {session.actions.map((action) => (
-                  <ActionRow key={action.captureSlug} action={action} />
+                  <ActionRow key={action.captureSlug} patientSlug={patient.slug} action={action} />
                 ))}
               </section>
             ))
@@ -80,7 +81,13 @@ export function NoahPatientDetail({
   )
 }
 
-function ActionRow({ action }: { action: NoahClinicalReviewAction }) {
+function ActionRow({
+  patientSlug,
+  action,
+}: {
+  patientSlug: string
+  action: NoahClinicalReviewAction
+}) {
   return (
     <article className="rounded-md border p-3">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
@@ -92,55 +99,7 @@ function ActionRow({ action }: { action: NoahClinicalReviewAction }) {
       {action.omittedField === true ? (
         <p className="text-muted-foreground mt-2 text-sm">A stored field was too large to keep.</p>
       ) : null}
-      {action.parseRejections?.map((rejection, index) => (
-        <p
-          key={`${rejection.reason}-${rejection.byteSize}-${index}`}
-          className="text-muted-foreground mt-2 text-sm"
-        >
-          Parse rejected: {rejection.reason} ({rejection.byteSize} bytes).
-        </p>
-      ))}
-      {action.presentation === 'stub' ? (
-        <p className="text-muted-foreground mt-2 text-sm">
-          {action.stubReason === 'private' ? 'Private data, not displayed.' : 'Not displayed.'}
-        </p>
-      ) : (
-        <div className="mt-2">
-          {action.shortened === true ? (
-            <p className="text-muted-foreground mb-2 text-sm">The public document was shortened.</p>
-          ) : null}
-          {action.publicDocument != null ? <PublicTree value={action.publicDocument} /> : null}
-        </div>
-      )}
+      <NoahRecordTree patientSlug={patientSlug} action={action} />
     </article>
-  )
-}
-
-function PublicTree({ value }: { value: NoahEsPublicValue }) {
-  if (value == null || typeof value !== 'object') {
-    return <span className="text-sm">{value == null ? '—' : String(value)}</span>
-  }
-  if (Array.isArray(value)) {
-    return (
-      <ul className="list-disc pl-4">
-        {value.map((item, index) => (
-          <li key={index}>
-            <PublicTree value={item} />
-          </li>
-        ))}
-      </ul>
-    )
-  }
-  return (
-    <dl className="grid gap-1">
-      {Object.entries(value).map(([key, child]) => (
-        <div key={key}>
-          <dt className="text-muted-foreground text-xs">{key}</dt>
-          <dd>
-            <PublicTree value={child} />
-          </dd>
-        </div>
-      ))}
-    </dl>
   )
 }
