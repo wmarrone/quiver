@@ -1,12 +1,12 @@
 ---
 name: QVR-255 sanitize map
-overview: Plan only. Stop path-walking JSON that does not need a per-key rule, keep the columns that scrub or remap, and fail PR CI when a code-defined path-mapped key has no map entry. No code in this pull request.
+overview: Stop path-walking JSON that does not need a per-key rule, keep the columns that scrub or remap, and fail PR CI when a code-defined path-mapped key has no map entry. Revised after plan review R1 (Bob, Blackhat, Radar); the build follows this revision.
 todos:
   - id: map-v15
-    content: Bump the classification map to version 15, apply the column calls, and add a draft determination row
+    content: Bump the classification map to version 15, apply the column calls, and add the signed determination row
     status: pending
   - id: drop-warning
-    content: Record unknown-key drops as ancestor plus other and a count, on the run record and the log, capped per column
+    content: Record unknown-key drops as ancestor plus other and a count, on the run record and the log, capped per column, through the full return chain (dropUnmappedColumns to buildRunFinal)
     status: pending
   - id: key-check
     content: Add the closed path-mapped list, the vendor exception list, and the code-artifact key check
@@ -17,25 +17,30 @@ todos:
   - id: docs
     content: Update the operator page for the drop warning and the whole-column columns, then run pnpm updocs
     status: pending
+  - id: pr-body
+    content: Implementation PR body lists every added questionnaire path and records that version 15 is already signed
+    status: pending
   - id: human-sign
-    content: Mark signs map_version 15 before any prod-clone run
+    content: Mark signed map_version 15 in this working tree. A later map edit must re-hash the row.
     status: pending
 isProject: false
 ---
 
 # QVR-255: Make sanitization and mapping less fragile
 
-Plan only. The implementation pull request builds this file and does not edit it. This launch names no rollup branch. Bob, Blackhat, and Radar review this plan in one pass before any code.
+This file is the build plan. Plan review R1 (Bob `8ce0d3c6`, Radar `6753e099`, Blackhat `37fef994`) returned OK WITH FOLD-INS on head `b73c3159`. This revision folds those in. They are listed under "Plan review R1 fold-ins" and the affected sections say so where they changed. The card is now **Building**, and nothing in the revision changes scope, a map call, or a verdict. This launch names no rollup branch.
 
-Base: master `b9b1bdc7e00f76cf142907a9ced1886b09a971d5`. Card `updatedAt`: `2026-11-23T23:03:35.334Z`. There is no `docs/research/QVR-255.md`. The launch names the attached card copy as the brief. The code on that master is the source of truth for current behavior.
+Base: master `b9b1bdc7e00f76cf142907a9ced1886b09a971d5`. Card `updatedAt` at the first plan: `2026-11-23T23:03:35.334Z`. At this revision the card reads `2026-11-24T01:21:58Z`. There is no `docs/research/QVR-255.md`. The card copy is the brief. The code on that master is the source of truth for current behavior. Re-check cited line numbers on the working tree before editing, because the citations are for the base SHA.
 
 No PHI, hostnames, account ids, or credential values in this file. Clinical reference data is not in this change. The measure paths stay as they are on this master.
 
-## Questions for LeBron
+## Questionnaire id keys (ruled)
 
-One question, for Blackhat. It does not reopen Mark's Q1, Q2, or R4b.
+Blackhat ruled in `37fef994`: `keep` is right for all five keys below. Each is written with `questionIdField`, which is author-defined snake_case, starts with a letter, runs at most 64 characters, and cannot be a uuid or a numeric database id. `scaleDefinitionId` is a local reference to `scaleDefinitions[].id`. The new rows copy the notes of the existing mapped `questions[].id` and `sectionId`. `documentKey` and `showIf.path` are not identifier-shaped keys under the safe-id check and get no row. There is no open question left.
 
-The questionnaire schema now has identifier-shaped keys the map does not list. `assertSafeJsonIds` fails a run when one of those keys is present and unmapped (`safeJsonIds.ts:8-10` and `50-63`). This plan's key check reads those keys from the schema sources below and, so the check can pass on current code, adds a `key_path_remap` row for each missing one: `action: keep`, `semantic_role: operational_metadata`, `identifies: none`, notes in the same words as the existing questionnaire ids ("Questionnaire item id. Not a row id.").
+Scope limit (Radar RD255P-2): the implementation may add a further path only when it is a `keep` / `identifies: none` local id written with `questionIdField` or `sectionIdField`. Every added path is listed in the implementation PR body. A key that looks like a Quiver row id, typed from a database id, or any change to a scrub or remap stops the build and goes back to Blackhat and Radar. It is not added on the builder's judgment.
+
+The questionnaire schema has identifier-shaped keys the map does not list. `assertSafeJsonIds` fails a run when one of those keys is present and unmapped (`safeJsonIds.ts:8-10` and `50-63`). This plan's key check reads those keys from the schema sources below and, so the check can pass on current code, adds a `key_path_remap` row for each missing one: `action: keep`, `semantic_role: operational_metadata`, `identifies: none`, notes in the same words as the existing questionnaire ids ("Questionnaire item id. Not a row id.").
 
 Keys already visible at this SHA, all local ids written with `questionIdField` or `sectionIdField`:
 
@@ -45,7 +50,7 @@ Keys already visible at this SHA, all local ids written with `questionIdField` o
 - `schema.questions[].subFields[].id` (`composite.ts:10-11`)
 - `schema.questions[].columns[].id` (`rowGrid.ts:18`, columns use `subFieldSchema`)
 
-Confirm each of these stays `keep`. A key that is a Quiver row id has to be `structural_remap` instead, with a `remap_domain`. The reader may find further identifier-shaped keys in the named schema files; the same confirmation covers those, and the implementation lists every path it adds in the implementation PR body.
+All five stay `keep`. A key that is a Quiver row id would have to be `structural_remap` instead, with a `remap_domain`; none of these is.
 
 Three stale map paths stay so an older stored document still has a rule: `schema.questions[].showIf.questionId` (`classification-map.yaml:1198`), `schema.scoring[].terms[].questionId` (`1204`), and `schema.scoring[].subscales[].termQuestionIds` (`1216`). `schema.sections[].id` (`1210`) is still emitted and stays too. `showIf` is now `path` (`shared.ts:72-100`). Score terms are now `path` (`questionnaires.ts:135-141`). Subscales are now `termPaths` (`questionnaires.ts:160-166`).
 
@@ -53,7 +58,9 @@ Three stale map paths stay so an older stored document still has a rule: `schema
 
 The card has one step whose text starts with `Human step:`.
 
-1. **Human step: Mark signs the determination for the new map version.** Same gate as QVR-216. The implementation lands `map_version: 15` with `determiner: draft` and `role: unsigned`. `assertDetermined` refuses that row for `source: 'prod-clone'` (`loadMap.ts:169-173`). Mark sets `determiner` to `Mark` and `role` to `privacy officer` on the version 15 row when he merges the implementation. He then updates the unsigned-file expectations so they match the signed row: `determination.test.ts` and `preflight.test.ts`. The hash of `classification-map.yaml` does not change when only `expert-determination.yaml` changes. Versions 5 through 12 and 14 stay signed. The version 13 row stays the historical draft it is today. Version 14 keeps the hash `61002e0114da217055eac57075d360f0913919ca5403c428a3354e7b7dea0159` (`expert-determination.yaml:64-69`).
+1. **Human step: Mark signed map version 15 in this working tree, before Blackhat's AC4 on the implementation diff.** The implementation first landed `determiner: draft` and `role: unsigned`. Mark then set `determiner: Mark` and `role: privacy officer` on the version 15 row. The rationale now says the row is signed. `determination.test.ts` and `preflight.test.ts` expect that signed row: `assertDetermined(..., 15, 'prod-clone')` resolves, and preflight against the real file with `source: 'prod-clone'` resolves. A fixture draft file is still refused. The notes on `omitted_paths_json` and `scoring_provenance` changed the map bytes after that signature, and the version 15 `map_sha256` was updated to the new file hash. Any later edit to `classification-map.yaml`, including a comment or a notes line, changes the hash again. The row then has to be re-hashed before a prod-clone pack. That is the risk of signing before AC4. Versions 5 through 12 and 14 stay signed. The version 13 row stays the historical draft it is today. Version 14 keeps the hash `61002e0114da217055eac57075d360f0913919ca5403c428a3354e7b7dea0159`.
+
+   The PR body records that the row is already signed. It does not carry a ready-to-apply checklist, and it does not carry the sha256 of the determination file. AC4 is still open. The signature does not close it.
 
 AC4 is Blackhat's confirmation, on this plan and again on the implementation diff, that no PHI scrub or id remap was weakened. This plan does not treat that confirmation as given.
 
@@ -79,7 +86,7 @@ R1 keeps a per-path map where a column mixes PHI with other data, or where a pat
 | `noah_es_event.reference_ids_json` | Stay path-mapped. Code artifact `NoahEsReferenceId`. | R4b. `unmapped: drop` at `8713-8719`. `resourceId` is `scrub_fake` / `opaque` / `identifies: patient` at `8726-8731`. Stored shape is `{ rel, resourceId }` (`noahEsReferenceIds.ts:4`). |
 | `workflow_response.scores` | Stay path-mapped. Code artifact `StoredScore`. | `scores[].subscales` is `guard: subscales_number_map` (`classification-map.yaml:8401-8407`). The guard allow-list is loaded per row (`applyJsonWrites.ts:157-165`). A column-level call passes `allowedKeys: null` and the guard returns `{}` (`guardNumberMap.ts:17-21`, `applyColumnWrites.ts:317-318`). Removing the sibling keep paths would make `name`, `value`, and `band` fail the walk. |
 | `scheduled_work_item.result_counts` | Whole column. Add `guard: errors_summary_counts`. Delete the 20 path entries. | R2. The only writer keeps finite numbers (`scheduledWorkQueue.ts:658-666`). The guard already nulls a string and keeps a finite number (`guardErrorsSummary.ts:8-24`) and already runs on a column (`applyColumnWrites.ts:53-60` and `492-496`). The table stays `class: phi` (`classification-map.yaml:7532-7537`). |
-| `workflow_response.scoring_provenance` | Whole column keep. Delete the five path entries. | Every path is `action: keep`, `identifies: none`, no guard (`8416-8455`). The column entry stays `keep`. No scrub is removed. |
+| `workflow_response.scoring_provenance` | Whole column keep. Delete the five path entries. | Every path is `action: keep`, `identifies: none`, no guard. The column entry stays `keep`. No scrub is removed. This also drops fail-closed coverage: the column is copied as stored, a future string field is kept, and `jsonKeyArtifacts` does not read it. Blackhat AC4 should see that explicitly. |
 | `cdr_source_capture.omitted_paths_json` | Whole column. Delete the path entry. Leave the column guard. | The column and the path both set `guard: plain_path_segments` (`5478-5495`). The column guard already maps an array through `guardPlainPathSegments` (`guardPaths.ts:37-41`, `applyColumnWrites.ts:375-396`). The path is what puts the column in the walk. |
 | `vcp_plan_revision.working_snapshot` | Stay on `key_path_remap`. | The paths remap org, location, unit, scope, and slugs (`1054-1148` and `1149-1160`). R5. |
 | `vcp_plan_frozen_month.payload` | Stay on `key_path_remap`. | `groupSlug` and `parentGroupSlug` are `structural_remap` (`1133-1148`). R5. |
@@ -128,29 +135,54 @@ On `scheduled_work_item.result_counts`, add `guard: errors_summary_counts` and r
 
 Leave the `scoring_provenance` column entry as `keep`. Leave the `omitted_paths_json` column guard in place.
 
-Add the questionnaire `key_path_remap` rows from "Questions for LeBron" once Blackhat confirms `keep`. Do not delete the three stale questionnaire paths.
+Add the five questionnaire `key_path_remap` rows from "Questionnaire id keys (ruled)", as `keep`, under the scope limit stated there. Do not delete the three stale questionnaire paths.
 
 Do not edit a `cdr_patient_measure.data` path, a `reference_ids_json` path, a `key_path_remap` remap, or `payload_json`.
 
-Append a version 15 row to `expert-determination.yaml`: `determiner: draft`, `role: unsigned`, `date` the UTC date of the implementation commit, `map_sha256` the sha256 of the edited map bytes (`loadMap.ts:121-137`), `bad_value_addendum_sha256` the same pin the version 14 row carries (`80bc7960a6fc9ee01034ceb51a2cf52ab6b3f28a3add55c9cb78a7384eecf7e7`), and a rationale of at least 20 characters that names the whole-column `result_counts` guard and says the row does not authorize a prod-clone pack until Mark signs it. Leave the version 14 row byte-for-byte, including its hash.
+The version 15 row in `expert-determination.yaml` is signed: `determiner: Mark`, `role: privacy officer`, `map_sha256` the sha256 of the current map bytes (`loadMap.ts:121-137`), and `bad_value_addendum_sha256` the same pin the version 14 row carries (`80bc7960a6fc9ee01034ceb51a2cf52ab6b3f28a3add55c9cb78a7384eecf7e7`). The rationale names the whole-column `result_counts` guard and says Mark signed it as privacy officer. Leave the version 14 row byte-for-byte, including its hash. A later edit to the map file changes that hash. Update the version 15 `map_sha256` in the same change, or the unit test fails and a prod-clone pack is refused.
 
-`determination.test.ts` then expects live `map_version` 15, a version 15 row whose hash equals `loadMap(...).mapSha256`, `determiner` `draft`, `assertDetermined(..., 'local')` resolving, and `assertDetermined(..., 'prod-clone')` throwing `/not signed/`. It expects the version 14 hash to stay the literal `61002e0114da217055eac57075d360f0913919ca5403c428a3354e7b7dea0159`. `preflight.test.ts` expects the real determination file to refuse `prod-clone` until Mark signs, and `local` to resolve. `loadMap.test.ts` and `payloadJsonIgnore.test.ts` expect version 15.
+`determination.test.ts` expects live `map_version` 15, a version 15 row whose hash equals `loadMap(...).mapSha256`, `determiner` `Mark`, `role` `privacy officer`, and both `assertDetermined(..., 'local')` and `assertDetermined(..., 'prod-clone')` resolving. It expects the version 14 hash to stay the literal `61002e0114da217055eac57075d360f0913919ca5403c428a3354e7b7dea0159`. `preflight.test.ts` expects the real determination file to authorize `prod-clone`, and a fixture draft file to throw `/not signed/`. `loadMap.test.ts` and `payloadJsonIgnore.test.ts` expect version 15.
 
 ## Drop warning
 
-New module `infra/ops/sanitize/src/schema-coverage/jsonDropWarning.ts`. It owns the recorded shape. `dropUnmapped.ts` calls it and does not grow a second formatter. `collapsedPath` is deleted in the same change; after that it has no caller (`knip`).
+New module `infra/ops/sanitize/src/schema-coverage/jsonDropWarning.ts`. It owns the recorded shape. `dropUnmapped.ts` calls it and does not grow a second formatter. `collapsedPath` is deleted in the same change; after that it has no caller. This repo has no knip config or CI step. The check is a search for `collapsedPath` under `infra/ops/sanitize/src`.
 
-A dropped path that `pathIsCovered` rejects is recorded as the nearest covered ancestor, then `.<other>`, plus the count of dropped keys under that ancestor. The ancestor is the longest prefix of the dropped path for which `pathIsCovered` is true. When no prefix is covered, the ancestor is the column name. A covered path that is tallied because the value has the wrong shape (`dropUnmapped.ts:106-112`) is recorded as that mapped path. A mapped path is safe to store. A raw key is not.
+A dropped key that `pathIsCovered` rejects is recorded as its nearest covered ancestor, then `.<other>`, plus the count of dropped keys under that ancestor. The ancestor is not searched for. `stripUnmapped` only recurses into covered paths, so the parent of a rejected key is always the `prefix` it was called with (the column name at the top, `dropUnmapped.ts:171-172`). The tally records `${prefix}.<other>` at the moment of the drop, in both the object case (`dropUnmapped.ts:96-100`) and the uncovered-array case (`dropUnmapped.ts:64-68`, where the ancestor is the key that held the array). A covered path tallied because the value has the wrong shape (`dropUnmapped.ts:106-112`, and the element case at `72-76`) is recorded as that mapped path. A mapped path is safe to store. A raw key is not, and it never reaches the `counts` map, so no later step has to strip it. There is no prefix search and no "no prefix is covered" fallback.
 
-The cap is 20 entries per column. The literal `20` is what the tests assert. Ancestors are sorted by path. When a column has more than 20 distinct ancestors, the first 19 are stored and every remaining count is added to one overflow entry whose path is `<column>.<other>`. The raw key is never a segment of a stored path, a log line, or `run.final.reason`.
+This changes what `stripUnmapped` puts in `counts`: keys are now recorded forms, not raw paths. The existing assertion `expect(counts.get('data.foo')).toBe(1)` (`dropUnmapped.test.ts:26`) becomes `data.<other>`. The other `stripUnmapped` cases in that file assert the returned value and stay.
 
-`reportDropped` logs one line per recorded entry: `dropped json path <table>.<recorded path>` with `{ count }`. The same entries are returned from `dropUnmappedColumns` and from `applyJsonWrites`. `writePhases` (`runWrites.ts:59-75`) changes its return from the orphan array to `{ orphans, jsonKeyDrops }`. Its one caller, `transformAndCheck` (`sanitizeConnection.ts:160-169`), assigns `orphans` as it does today and assigns `jsonKeyDrops` on the result. `RunState` is that result object (`runPipeline.ts:92-138`).
+The cap is 20 entries per column. The literal `20` is what the tests assert. Ancestors are sorted by path. When a column has more than 20 distinct ancestors, the first 19 are stored and every remaining count is added to one overflow entry whose path is `<column>.<other>`. The raw key is never a segment of a stored path, a log line, or `json_key_drops` (Blackhat BH255R-7).
+
+`reportDropped` logs one line per recorded entry: `dropped json path <table>.<recorded path>` with `{ count }`. It no longer calls `collapsedPath`.
+
+### Return chain (Bob fold-in 1)
+
+On master `dropUnmappedColumns` returns `void` (`dropUnmapped.ts:187-194`) and its only production caller is `applyJsonWrites` (`applyJsonWrites.ts:307`). `applyJsonWrites` is called only from `runEdits` (`runWrites.ts:54`), which returns the orphan tallies alone (`runWrites.ts:20-57`). `writePhases` returns `runEdits`' tallies (`runWrites.ts:59-76`) and has one production caller, `transformAndCheck` (`sanitizeConnection.ts:160-169`). `transformAndCheck` fills `SanitizeResult` (`sanitizeConnection.ts:85-95`). `runPipeline.ts` passes its `RunState` (defined at `runPipeline.ts:52-74`, not at `92-138`, which is the `SanitizeOpts` bag in `afterConnect`) as that result (`runPipeline.ts:117-137`). `finishRun` builds the record (`runPipeline.ts:279-318`).
+
+Every hop changes, in this order. Each row names the production caller that must change with it.
+
+- `dropUnmappedColumns` returns `JsonKeyDrop[]` (`{ table, column, path, count }`, type owned by `jsonDropWarning.ts`). Caller: `applyJsonWrites`.
+- `applyJsonWrites` returns that array. Caller: `runEdits`.
+- `runEdits` returns `{ tallies, jsonKeyDrops }`. Caller: `writePhases`.
+- `writePhases` returns `{ orphans, jsonKeyDrops }`. Caller: `transformAndCheck`.
+- `transformAndCheck` assigns `result.orphans` as it does today and `result.jsonKeyDrops`.
+- `SanitizeResult` gains optional `jsonKeyDrops`. `RunState` gains the same field, typed `SanitizeResult['jsonKeyDrops']`, the way it already carries `edgeCases`.
+- `finishRun` passes `jsonKeyDrops: state.jsonKeyDrops` into `buildRunFinal`. `RunFinalInput` gains the optional field.
+- `buildRunFinal` writes `json_key_drops`.
+
+`transformLocal.ts` builds a `SanitizeResult` (`:146-150`) and needs no change, because the field is optional. Test callers: only `dropUnmapped.test.ts` imports from this chain. `QVR-255-AC3b-record` goes red if any hop drops the field.
+
+Size budget: `runPipeline.ts` is 472 lines and `applyColumnWrites.ts` is 499. The `RunState` field and the `finishRun` argument are a few lines. Anything larger goes in `jsonDropWarning.ts`, not in a file near 500 lines.
+
+### Run record
 
 `buildRunFinal` adds `json_key_drops`: an array of `{ table, column, path, count }`. Empty when there are none. `assertNoSecret` already walks the strings. The field is additive. `reason` stays the failure code it is today.
 
-`SCHEMA_PATH` (`log.ts:36`) gains one optional suffix, `\.<other>`, so the new log line still passes `operationalDetail`. A segment that is a surname still fails that check. `log.test.ts` asserts both.
+`SCHEMA_PATH` (`log.ts:36`) gains one optional suffix, `\.<other>`, so the new log line still passes `operationalDetail`. That is the only reason to touch it. The filter is not the guarantee: after the first segment it needs only a lowercase start and identifier characters, so a lowercase surname-shaped key passes it (Blackhat BH255P-1). The guarantee is the formatter. `log.test.ts` asserts the `<other>` suffix passes and that a path ending in an unlisted shape still fails. The "no key in the output" claim is asserted in `QVR-255-AC3c-secret` with a lowercase name-like key, and not here.
 
-QVR-147 is unchanged. This card does not edit `src/badValues/`. An unexpected key on a column without `unmapped: drop` still throws `unmapped json path <table>.<path>` (`jsonPathWalk.ts:77-79`), including the key, as QVR-216 recorded. The `<other>` form is only the drop warning.
+### What stays as it is (Bob fold-in 2)
+
+QVR-147 is unchanged. This card does not edit `src/badValues/`. An unexpected key on a column without `unmapped: drop` still throws `unmapped json path <table>.<path>` (`jsonPathWalk.ts:77-79`), including the key, as QVR-216 recorded. That key is code-defined, and the failed run's `unmapped_json_path` reason stays as it is today (`RunState.reason`, `runPipeline.ts:68`, `buildRunFinal` at `auditRecord.ts:266`). "The raw key never appears" applies to the drop warning only: `json_key_drops` and the new log line. `QVR-255-AC3c-secret` stays on the drop path and does not test the fail-closed walk. The `<other>` form is only the drop warning.
 
 ## Key check and closed lists
 
@@ -201,7 +233,7 @@ Each row is a new or extended test. The entry point is the production function o
 | Id | Entry point | Proves | Goes red when |
 | --- | --- | --- | --- |
 | QVR-255-AC1-walk | `jsonPathWalk` on the loaded map, one `scheduled_work_item` row whose `result_counts` is `{"rowsDeleted":4}` | The new key does not throw | A `result_counts` path entry is put back, so `keepParents` walks the column |
-| QVR-255-AC1-guard | `applyColumnWrites` with the loaded map and a fake connection, same object plus `"note":"QV255SENTINEL"` | `rowsDeleted` stays `4` and the sentinel string is absent from the written JSON | The column guard is removed, or `guardErrorsSummary` stops nulling strings |
+| QVR-255-AC1-guard | `applyColumnWrites` with the loaded map and a fake connection, same object plus `"note":"QV255SENTINEL"` | `rowsDeleted` stays `4` and the sentinel string is absent from the written JSON. AC1 means "numbers are kept and strings are removed", the card's reworded AC1. It does not mean numeric-only, because the guard also keeps a boolean and a nested numeric object (Bob fold-in 3, Radar RD255P-1). The test asserts only the two things AC1 promises and does not pin the boolean case | The column guard is removed, or `guardErrorsSummary` stops nulling strings |
 | QVR-255-AC2-gate | Existing `coverageGate` in `realSchema.integration.test.ts` (sanitize-integration, `ci-pr.yml:637-644`) plus a unit call that adds a json column to a live schema and omits it from the map | An unmapped column still throws `unmapped column <table>.<column>`. A new table still throws `unclassified table` | `assertLiveColumnsMapped` or `assertLiveTablesMapped` skips that column or table |
 | QVR-255-AC2-key | `jsonKeyArtifacts` + `loadMap` of `classification-map.yaml`, run from the sanitize `test` script in `unit-rest` | Each artifact key has a map path. The message tells the developer what to add | A field is added to the fixture source the reader already accepts, and the checker ignores it. The live test also goes red when `StoredScore` gains a field the map lacks |
 | QVR-255-AC2-vendor | `loadMap` | `cdr_patient_measure.data` is the only vendor entry and its column entry is `unmapped: drop` | The list is built from a pattern, the column loses `unmapped: drop`, or a second column is added without that setting |
@@ -211,7 +243,8 @@ Each row is a new or extended test. The entry point is the production function o
 | QVR-255-AC3b-pin | `loadMap` and `jsonPathWalk` / `stripUnmapped` | For the two R4b columns, unknown keys are still dropped. Their path actions, guards, and scrubs match a literal snapshot taken from this master. The new field on `run.final` is the only new behavior | A `data` or `reference_ids_json` path action, `fake_format`, or `unmapped` value changes |
 | QVR-255-AC3c-unclassified | `coverageGate` and `jsonPathWalk` | A JSON column with no map entry fails the gate. A walked column with paths and no `unmapped` throws on an unknown key | The gate ignores JSON, or `notePath` copies an unknown key when `drop` is false |
 | QVR-255-AC3c-omit | `jsonPathWalk` | Omitting `unmapped` on a path-mapped phi column still throws `unmapped json path` | The walk treats a missing `unmapped` as drop |
-| QVR-255-AC3c-secret | `applyJsonWrites` and `buildRunFinal` | The raw key and the value are absent from the update SQL, the `json_key_drops` field, and the log line. The recorded path contains `<other>` and the count | `reportDropped` writes the raw key, or the record stores the value |
+| QVR-255-AC3c-secret | `applyJsonWrites` and `buildRunFinal`, drop path only | An unknown key with a lowercase, name-like, identifier-shaped name and a sentinel value: no part of the key or the value is in the update SQL, the `json_key_drops` field, or the log line. The recorded path contains `<other>` and the count. The formatter is the guarantee, not `SCHEMA_PATH` (BH255P-1) | `reportDropped` writes the raw key, or the record stores the value |
+| QVR-255-DROP-WARNING-UNIT | `jsonDropWarning` directly, and `dropUnmapped.test.ts` | Ancestor recorded as `<prefix>.<other>` for an object key and for an uncovered array, the 20-entry cap with the overflow entry, ascending path order, and a wrong-shape mapped path recorded as itself. The two `collapsedPath` assertions at `dropUnmapped.test.ts:206-207` are removed with the function. The `counts.get('data.foo')` assertion at line 26 changes to `data.<other>`, and the other `stripUnmapped` cases stay | The cap literal changes, or the overflow folds into the wrong path |
 | QVR-255-AC3c-ignore | Existing `payloadJsonIgnore` loader check, plus the loaded map | `json_walk: ignore` on any column other than `scheduled_work_item.payload_json` throws `json_walk ignore is not named for` | `JSON_WALK_IGNORE_COLUMNS` gains `result_counts` |
 | QVR-255-AC3c-safe | `loadMap` | `scheduled_work_item` is `class: phi`. `result_counts` has no `class: safe` | The table class line becomes `safe`, which makes `jsonPathWalk` skip it (`jsonPathWalk.ts:268`) |
 | QVR-255-AC3d | `loadMap`, `stripUnmapped`, and the resourceId scrub path in `applyJsonWrites` | `reference_ids_json[].resourceId` is still `scrub_fake`, `fake_format: opaque`, `identifies: patient`. `data` still has `unmapped: drop` and the same path rows as this master. A synthetic unknown key is dropped and a mapped field is kept | Either column's scrub or path list changes |
@@ -233,7 +266,7 @@ The operator page must not link to a repo-only path. `infra/ops/sanitize/README.
 
 ## Deploy
 
-No migration. No feature flag. The sanitizer is one image: the map, the determination file, and the code ship together. An unsigned version 15 row refuses a prod-clone run and still allows `transform --local`. If a deploy stops halfway, the previous image is still the signed version 14 map and the previous code. The new `json_key_drops` field is only on `run.final` from the new image. Nothing in the API or the web reads it.
+No migration. No feature flag. The sanitizer is one image: the map, the determination file, and the code ship together. Version 15 is signed, so the image from this merge can run a prod-clone pack. A later edit to the map file changes its hash, and that pack is refused until the version 15 row is re-hashed. `transform --local` still accepts the row when the version and the hash match. If a deploy stops halfway, the previous image is still the signed version 14 map and the previous code. The new `json_key_drops` field is only on `run.final` from the new image. Nothing in the API or the web reads it.
 
 There is no backfill. Mark's signature is the human step above. The implementation does not tag and does not merge.
 
@@ -245,7 +278,31 @@ There is no backfill. Mark's signature is the human step above. The implementati
 - A prod-clone sanitize run, a workflow edit, or a `v*` tag.
 - Top-level JSON that is a plain value rather than an object or array.
 
+## Plan review R1 fold-ins
+
+All three reviewers returned OK WITH FOLD-INS on `b73c3159`. None blocks the build, and none changes a map call. Where each landed:
+
+- **Bob 1.** The drop-warning return chain is now named end to end with citations and production callers ("Return chain" under Drop warning). The `RunState` citation is corrected to `runPipeline.ts:52-74`.
+- **Bob 2.** "The raw key never appears" now applies only to the drop warning. A failed run's `unmapped_json_path` reason is unchanged ("What stays as it is").
+- **Bob 3 and Radar RD255P-1.** AC1 means numbers kept and strings removed. The card's AC1 already says so. `QVR-255-AC1-guard` states it.
+- **Radar RD255P-2.** Added paths are limited to `keep` / `identifies: none` local ids and are listed in the PR body. Anything else goes back to Blackhat and Radar ("Questionnaire id keys (ruled)").
+- **Radar RD255P-3.** The PR body records that version 15 is already signed. It does not carry a ready-to-apply checklist ("Left to a human").
+- **Blackhat BH255P-1.** The formatter is the guarantee. `SCHEMA_PATH` changes only for the `<other>` suffix, and `QVR-255-AC3c-secret` uses a lowercase name-like key.
+- **Blackhat question.** The five questionnaire keys stay `keep`. The open question is closed.
+- **Also noted.** `dropUnmapped.test.ts` asserts `collapsedPath` and the raw `data.foo` count key, and both change with the new form. The first plan missed this. It is now a named test row.
+
+Two decisions are Mark's, made in this session and not by a reviewer:
+
+- This branch is where the build happens. It carries the plan file, and the work stays here.
+- The revision above is made in the plan file on the branch, and the reviewed head `b73c3159` is superseded by it. The fold-ins are not moved to the PR body. Bob said no revision was required to start, and nothing here changes a map call or a verdict.
+
+One change goes beyond the reviewers' fold-ins: the ancestor is recorded at tally time instead of searched for afterward (under "Drop warning"). It is simpler, and it keeps the raw key out of the `counts` map entirely. Blackhat sees it in the AC4 pass over the implementation diff.
+
+AC4 is still Blackhat's review of the implementation diff. This revision does not treat it as given.
+
 ## Reviewer verdicts (verbatim)
+
+The three plan review R1 comments (`8ce0d3c6`, `6753e099`, `37fef994`) are on the card and summarized above. They are not copied here. The spec-stage verdicts below are the ones the first plan quoted.
 
 ### comment 97b10389, Radar (Platform PO), 2026-11-23T23:02:59.433Z
 
