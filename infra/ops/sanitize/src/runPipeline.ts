@@ -62,6 +62,7 @@ interface RunState {
   finished: boolean
   stopRenewal?: () => void
   edgeCases?: SanitizeResult['edgeCases']
+  jsonKeyDrops?: SanitizeResult['jsonKeyDrops']
   quarantineHashes?: SanitizeResult['quarantineHashes']
   taskId: string | null
   digest: string | null
@@ -301,6 +302,7 @@ async function finishRun(
         packSha256: state.packSha256,
         teardown,
         reason: state.reason,
+        jsonKeyDrops: state.jsonKeyDrops,
         quarantineCounts: (state.edgeCases ?? []).map((column) => ({
           column: `${column.table}.${column.column}`,
           reason: column.reason_code,

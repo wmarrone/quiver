@@ -310,6 +310,19 @@ export async function runWritableFixture(
             }
             return [[{ id: '9', value: 'not-a-time' }], []]
           }
+          for (const [key, docs] of Object.entries(opts.jsonDocs ?? {})) {
+            const [table, columnName] = key.split('.')
+            if (
+              /^\s*SELECT\b/i.test(statement) &&
+              statement.includes('AS doc') &&
+              table !== undefined &&
+              columnName !== undefined &&
+              statement.includes(`\`${table}\``) &&
+              statement.includes(`\`${columnName}\``)
+            ) {
+              return [docs.map((doc, index) => ({ id: String(index + 1), doc })), []]
+            }
+          }
           return [
             rowsFor(
               statement,

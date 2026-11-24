@@ -1,21 +1,8 @@
 import type { MapEntry } from '../map/mapSchema.js'
 import { logInfo } from '../log.js'
+import { capJsonKeyDrops, type JsonKeyDrop } from './jsonDropWarning.js'
 import { idText, queryRows, quoteIdent, type SqlConn } from './liveSchema.js'
 import { expectedContainer, jsonColumnText, parseJsonCell, pathIsCovered } from './jsonPathWalk.js'
-
-const KEY_SEGMENT = /^[A-Za-z_][A-Za-z0-9_]{0,63}$/
-
-export function collapsedPath(path: string): string {
-  return path
-    .split('.')
-    .map((part) => {
-      if (!part.endsWith('[]')) return KEY_SEGMENT.test(part) ? part : '<key>'
-      const name = part.slice(0, -2)
-      if (name === '') return '[]'
-      return `${KEY_SEGMENT.test(name) ? name : '<key>'}[]`
-    })
-    .join('.')
-}
 
 const PAGE = 5000
 
@@ -63,7 +50,7 @@ function stripArray(
 ): unknown[] {
   const arrayPath = `${prefix}[]`
   if (!pathIsCovered(arrayPath, mapped)) {
-    tally(counts, arrayPath)
+    tally(counts, `${prefix}.<other>`)
     return []
   }
   if (stopped.has(arrayPath)) return value
@@ -95,7 +82,7 @@ export function stripUnmapped(
   for (const [key, child] of Object.entries(value)) {
     const path = `${prefix}.${key}`
     if (!pathIsCovered(path, mapped)) {
-      tally(counts, path)
+      tally(counts, `${prefix}.<other>`)
       continue
     }
     if (stopped.has(path)) {
@@ -129,9 +116,9 @@ function dropColumns(entries: readonly MapEntry[]): Array<{ table: string; colum
   return columns
 }
 
-function reportDropped(table: string, counts: Map<string, number>): void {
-  for (const [path, count] of counts) {
-    logInfo(`dropped json path ${table}.${collapsedPath(path)}`, { count })
+function reportDropped(drops: readonly JsonKeyDrop[]): void {
+  for (const drop of drops) {
+    logInfo(`dropped json path ${drop.table}.${drop.path}`, { count: drop.count })
   }
 }
 
@@ -140,7 +127,7 @@ async function stripColumn(
   entries: readonly MapEntry[],
   table: string,
   column: string,
-): Promise<void> {
+): Promise<JsonKeyDrop[]> {
   const mapped = mappedPaths(entries, table)
   const stopped = stoppedPaths(entries, table)
   const counts = new Map<string, number>()
@@ -158,7 +145,9 @@ async function stripColumn(
     if (last === undefined || rows.length < PAGE) break
     after = idText(last.id)
   }
-  reportDropped(table, counts)
+  const drops = capJsonKeyDrops(table, column, counts)
+  reportDropped(drops)
+  return drops
 }
 
 async function stripRow(
@@ -187,8 +176,10 @@ async function stripRow(
 export async function dropUnmappedColumns(
   conn: SqlConn,
   entries: readonly MapEntry[],
-): Promise<void> {
+): Promise<JsonKeyDrop[]> {
+  const drops: JsonKeyDrop[] = []
   for (const column of dropColumns(entries)) {
-    await stripColumn(conn, entries, column.table, column.column)
+    drops.push(...(await stripColumn(conn, entries, column.table, column.column)))
   }
+  return drops
 }

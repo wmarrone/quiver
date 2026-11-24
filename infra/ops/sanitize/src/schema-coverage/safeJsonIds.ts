@@ -1,14 +1,9 @@
 import { requireClassB } from '../badValues/classB.js'
 import type { MapEntry } from '../map/mapSchema.js'
+import { identifierKey } from './identifierKey.js'
 import { jsonSelectSql, parseJsonCell, pathIsCovered, type StreamConn } from './jsonPathWalk.js'
 import type { LiveSchema } from './liveSchema.js'
 import { isSafeTable } from './tableClass.js'
-
-const IDENTIFIER_KEY = /^(?:id|slug|scopeKey)$|(?:Ids|Slugs|_ids|_slugs|Id|Slug|_id|_slug)$/
-
-function identifierKey(name: string): boolean {
-  return IDENTIFIER_KEY.test(name)
-}
 
 function secretsColumn(entries: readonly MapEntry[], table: string, column: string): boolean {
   return entries.some(
