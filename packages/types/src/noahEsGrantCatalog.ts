@@ -49,12 +49,14 @@ export const NOAH_ES_DATA_TYPES = [
 
 /**
  * The one owner of data-type names. Official HIMSA constant names, from Flo's
- * names-only list. A code with no confirmed public name stays numeric.
+ * names-only list and the public HIMSA Constant Definitions table, in sentence
+ * case. A code with no confirmed public name stays numeric.
  * HIMSA spells 259 "Questionaire"; the clinician label does not.
  */
 export const NOAH_ES_DATA_TYPE_LABELS: Readonly<Record<number, string>> = {
   1: 'Audiogram',
-  3: 'Real ear',
+  3: 'Real ear measurements, left ear',
+  4: 'Real ear measurements, right ear',
   5: 'Hearing instrument tests, left',
   6: 'Hearing instrument tests, right',
   7: 'Electric response audiometry, left',
@@ -65,8 +67,8 @@ export const NOAH_ES_DATA_TYPE_LABELS: Readonly<Record<number, string>> = {
   12: 'Transient evoked otoacoustic emissions, right',
   13: 'Distortion product otoacoustic emissions, left',
   14: 'Distortion product otoacoustic emissions, right',
-  15: 'Admittance, left',
-  16: 'Admittance',
+  15: 'Admittance, left ear',
+  16: 'Admittance, right ear',
   17: 'Loudness scaling, left',
   18: 'Loudness scaling, right',
   19: 'Most comfortable range, left',
@@ -83,9 +85,9 @@ export const NOAH_ES_DATA_TYPE_LABELS: Readonly<Record<number, string>> = {
   30: 'OAE screening, right',
   125: 'Other measurements, left',
   126: 'Other measurements, right',
-  129: 'Hearing instrument selection',
+  129: 'Hearing instrument selection, left ear',
   130: 'Hearing instrument selection, right ear',
-  131: 'Hearing instrument fitting',
+  131: 'Hearing instrument fitting, left ear',
   132: 'Hearing instrument fitting, right ear',
   133: 'Remote control selection',
   135: 'Other hearing instrument information, both ears',

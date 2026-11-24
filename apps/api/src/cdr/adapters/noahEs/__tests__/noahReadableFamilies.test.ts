@@ -46,8 +46,8 @@ describe('admittance family (15, 16)', () => {
   })
 
   it('titles the view with the official type name', () => {
-    expect(readable(xml, 15)).toMatchObject({ title: 'Admittance, left' })
-    expect(readable(xml, 16)).toMatchObject({ title: 'Admittance' })
+    expect(readable(xml, 15)).toMatchObject({ title: 'Admittance, left ear' })
+    expect(readable(xml, 16)).toMatchObject({ title: 'Admittance, right ear' })
   })
 
   it('lists each tympanogram test by ear side', () => {
@@ -118,7 +118,7 @@ describe('hearing instrument selection family (129, 130)', () => {
     expect(readable(xml, 129)).toMatchObject({
       kind: 'view',
       family: 'hearing_instrument_selection',
-      title: 'Hearing instrument selection',
+      title: 'Hearing instrument selection, left ear',
     })
     expect(readable(xml, 130)).toMatchObject({ title: 'Hearing instrument selection, right ear' })
   })
@@ -164,7 +164,7 @@ describe('hearing instrument fitting family (131, 132)', () => {
     expect(readable(xml, 131)).toMatchObject({
       kind: 'view',
       family: 'hearing_instrument_fitting',
-      title: 'Hearing instrument fitting',
+      title: 'Hearing instrument fitting, left ear',
     })
     expect(readable(xml, 132)).toMatchObject({ title: 'Hearing instrument fitting, right ear' })
   })

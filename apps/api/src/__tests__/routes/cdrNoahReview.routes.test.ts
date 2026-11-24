@@ -589,7 +589,7 @@ describe('CDR Noah review routes', () => {
       expect(body.outcome).toMatchObject({
         kind: 'view',
         family: 'admittance',
-        title: 'Admittance, left',
+        title: 'Admittance, left ear',
         notShown: { unregistered: 1, unparsed: 0 },
       })
       expect(loadPayload).toHaveBeenCalledTimes(1)

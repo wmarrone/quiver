@@ -77,7 +77,7 @@ describe('Noah readable view', () => {
     withData({
       kind: 'view',
       family: 'admittance',
-      title: 'Admittance',
+      title: 'Admittance, right ear',
       sections: [
         {
           kind: 'table',
@@ -121,7 +121,7 @@ describe('Noah readable view', () => {
     withData({
       kind: 'view',
       family: 'hearing_instrument_fitting',
-      title: 'Hearing instrument fitting',
+      title: 'Hearing instrument fitting, left ear',
       sections: [
         { kind: 'notice', notice: 'encrypted_part' },
         {

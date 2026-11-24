@@ -51,7 +51,7 @@ describe('Noah readable view client', () => {
       outcome: {
         kind: 'view',
         family: 'hearing_instrument_fitting',
-        title: 'Hearing instrument fitting',
+        title: 'Hearing instrument fitting, left ear',
         sections: [{ kind: 'notice', notice: 'encrypted_part', text: 'server sentence' }],
         notShown: { unregistered: 0, unparsed: 0 },
       },

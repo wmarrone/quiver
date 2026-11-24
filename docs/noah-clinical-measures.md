@@ -65,7 +65,7 @@ A NOAH action also has a separate **private data slot**, written by the module t
 ### 3.4 `HearingInstrumentSelection` and `HearingInstrumentFitting`
 
 - **Selection** — instrument type, serial, battery, vent, ear side, category codes.
-- **Fitting** — product name, instrument type and side, gains and targets, `@ValidatedByNOAH` (validated by NOAH), `@ConvertedFromDataStandard` (converted from data standard), large structured tuning trees, and usually a `PrivateFittingData` element (§4).
+- **Fitting** — product name, instrument type, side, gains and targets, `@ValidatedByNOAH` (validated by NOAH), `@ConvertedFromDataStandard` (converted from data standard), large structured tuning trees, and usually a `PrivateFittingData` element (§4).
 
 ## 4. Manufacturer private data
 
@@ -99,7 +99,7 @@ The Noah review tree labels `PrivateFittingData` Encrypted. It does not decompre
 
 The Noah review screen shows a readable view of an action when Quiver has one for that action's type. It reads the public XML only, and it shows only the elements named below. Other elements are counted, not shown.
 
-- **Admittance** (16, and 15 for the left-ear code) — tympanometry by ear side, and each Reflex with its frequency, level, and presence. Tympanogram values wait on HIMSA element names.
+- **Admittance** (15 left ear, 16 right ear) — tympanometry by ear side, and each Reflex with its frequency, level, and presence. Tympanogram values wait on HIMSA element names.
 - **Hearing instrument selection** (129, 130) — instrument type and serial number.
 - **Hearing instrument fitting** (131, 132) — product name, instrument type, side, validated by NOAH, and converted from data standard. `PrivateFittingData` shows as one Encrypted notice with no body. Gains and targets wait on HIMSA element names.
 - **Audiogram and real-ear** — the view points to the existing chart rather than repeating it.

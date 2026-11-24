@@ -166,7 +166,12 @@ describe('Noah readable registry', () => {
   })
 
   it('reads one owner for type names, with the official HIMSA names', () => {
-    expect(noahEsDataTypeLabel(15, null)).toBe('Admittance, left')
+    expect(noahEsDataTypeLabel(3, null)).toBe('Real ear measurements, left ear')
+    expect(noahEsDataTypeLabel(4, null)).toBe('Real ear measurements, right ear')
+    expect(noahEsDataTypeLabel(15, null)).toBe('Admittance, left ear')
+    expect(noahEsDataTypeLabel(16, null)).toBe('Admittance, right ear')
+    expect(noahEsDataTypeLabel(129, null)).toBe('Hearing instrument selection, left ear')
+    expect(noahEsDataTypeLabel(131, null)).toBe('Hearing instrument fitting, left ear')
     expect(noahEsDataTypeLabel(125, null)).toBe('Other measurements, left')
     expect(noahEsDataTypeLabel(126, null)).toBe('Other measurements, right')
     expect(noahEsDataTypeLabel(130, null)).toBe('Hearing instrument selection, right ear')
@@ -176,7 +181,7 @@ describe('Noah readable registry', () => {
     expect(noahEsDataTypeLabel(137, null)).toBe('Other fitting, right ear')
     expect(noahEsDataTypeLabel(257, null)).toBe('Other information')
     expect(noahEsDataTypeLabel(259, null)).toBe('Questionnaire information')
-    for (const unnamed of [4, 300, 301, 302]) {
+    for (const unnamed of [300, 301, 302]) {
       expect(NOAH_ES_DATA_TYPE_LABELS[unnamed]).toBeUndefined()
       expect(noahEsDataTypeLabel(unnamed, null)).toBe(`Data type ${unnamed}`)
     }
