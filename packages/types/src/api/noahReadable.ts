@@ -42,3 +42,57 @@ export type NoahPatientRecordField = {
   label: string
   value: NoahPatientRecordValue
 }
+
+/** Family views. Each id lands with its descriptor; later families wait on Flo's names. */
+export const NOAH_READABLE_FAMILY_IDS = [
+  'admittance',
+  'hearing_instrument_selection',
+  'hearing_instrument_fitting',
+] as const
+
+export type NoahReadableFamilyId = (typeof NOAH_READABLE_FAMILY_IDS)[number]
+
+export const NOAH_READABLE_SURFACES = ['audiogram', 'real_ear'] as const
+
+export type NoahReadableSurface = (typeof NOAH_READABLE_SURFACES)[number]
+
+export const NOAH_READABLE_NOT_DISPLAYED_REASONS = [
+  'no_view_for_record',
+  'encrypted_only',
+  'parse_rejected',
+  'unparsed',
+  'empty',
+] as const
+
+export type NoahReadableNotDisplayedReason = (typeof NOAH_READABLE_NOT_DISPLAYED_REASONS)[number]
+
+export type NoahReadableCell = { kind: 'text'; text: string } | { kind: 'empty' }
+
+export type NoahReadableSection =
+  | { kind: 'fields'; title: string; rows: { label: string; cell: NoahReadableCell }[] }
+  | {
+      kind: 'table'
+      title: string
+      columns: { id: string; label: string }[]
+      rows: NoahReadableCell[][]
+      truncated?: { shown: number; total: number }
+    }
+  /** The record is already shown on another surface of the clinical chart. */
+  | { kind: 'pointer'; surface: NoahReadableSurface }
+  /** Fixed sentence chosen by the web. The server never sends notice text. */
+  | { kind: 'notice'; notice: 'encrypted_part' }
+
+export type NoahReadableOutcome =
+  | {
+      kind: 'view'
+      family: NoahReadableFamilyId | 'existing_surface'
+      title: string
+      sections: NoahReadableSection[]
+      notShown: { unregistered: number; unparsed: number }
+    }
+  | { kind: 'not_displayed'; reason: NoahReadableNotDisplayedReason }
+
+export type NoahActionReadableResponse = {
+  captureSlug: string
+  outcome: NoahReadableOutcome
+}

@@ -1,4 +1,4 @@
-import { CDR_LIST_DEFAULT_PAGE_SIZE } from '@quiver/types'
+import { CDR_LIST_DEFAULT_PAGE_SIZE, noahActionReadableResponseSchema } from '@quiver/types'
 import express from 'express'
 import request from 'supertest'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -117,7 +117,7 @@ function patientDetailQuery(match: (params: Record<string, unknown>) => unknown)
   }
 }
 
-function detailDataSource(): DataSource {
+function detailDataSource(dataType = 256, loadPayload: () => void = () => undefined): DataSource {
   const patient = {
     id: 7,
     orgId: CALLER_ORG_ID,
@@ -190,12 +190,15 @@ function detailDataSource(): DataSource {
         return {
           exist: async () => true,
           createQueryBuilder: () => summary,
-          find: async () => [capture],
+          find: async () => {
+            loadPayload()
+            return [capture]
+          },
         }
       }
       if (entity === NoahEsActionLocator) {
         return {
-          find: async () => [{ actionId: capture.ehrRecordId, sessionId: null, dataType: 256 }],
+          find: async () => [{ actionId: capture.ehrRecordId, sessionId: null, dataType }],
         }
       }
       return { find: async () => [], findOne: async () => null, exist: async () => false }
@@ -344,5 +347,122 @@ describe('CDR Noah review routes', () => {
       expect(record.map((entry) => entry.field)).not.toContain(excluded)
     }
     expect(JSON.stringify(auditLog.mock.calls)).not.toContain('chart comment text')
+  })
+
+  describe('readable view', () => {
+    const path = '/api/cdr/noah/patients/patslug/actions/capslug/readable'
+
+    it('returns 403 without the clinical review feature', async () => {
+      mockResolve.mockResolvedValue({
+        features: [],
+        decisions: {
+          'cdr.clinical-review.read': { granted: false, visible: false, reason: 'not-granted' },
+        },
+      })
+      const { app, auditLog } = appFor(caller(), detailDataSource(1))
+      const res = await request(app).get(path)
+      expect(res.status).toBe(403)
+      expect(auditLog).not.toHaveBeenCalledWith(
+        expect.objectContaining({ action: CDR_AUDIT_ACTIONS.noahPatient.read }),
+        expect.anything(),
+      )
+    })
+
+    it('returns 403 when canAccessPhi is false', async () => {
+      granted()
+      const { app, auditLog } = appFor(
+        testPrincipal({
+          userId: 2,
+          orgId: CALLER_ORG_ID,
+          effectiveOrgId: CALLER_ORG_ID,
+          canAccessPhi: false,
+        }),
+        detailDataSource(1),
+      )
+      const res = await request(app).get(path)
+      expect(res.status).toBe(403)
+      expect(JSON.stringify(res.body)).not.toMatch(/outcome|pointer|Ada/)
+      expect(auditLog).not.toHaveBeenCalledWith(
+        expect.objectContaining({ action: CDR_AUDIT_ACTIONS.noahPatient.read }),
+        expect.anything(),
+      )
+    })
+
+    it('returns 404 for a patient slug that is not in the effective org', async () => {
+      granted()
+      const { app } = appFor(caller(), detailDataSource(1))
+      const res = await request(app).get(
+        '/api/cdr/noah/patients/otherslug/actions/capslug/readable',
+      )
+      expect(res.status).toBe(404)
+      expect(JSON.stringify(res.body)).not.toContain('capslug')
+    })
+
+    it('returns 400 for a malformed capture slug', async () => {
+      granted()
+      const { app } = appFor(caller(), detailDataSource(1))
+      const res = await request(app).get('/api/cdr/noah/patients/patslug/actions/bad-slug/readable')
+      expect(res.status).toBe(400)
+    })
+
+    it('returns 404 for a capture that is not on a live locator for this patient', async () => {
+      granted()
+      const { app } = appFor(caller(), detailDataSource(1))
+      const res = await request(app).get('/api/cdr/noah/patients/patslug/actions/othercap/readable')
+      expect(res.status).toBe(404)
+    })
+
+    it('points an audiogram at the existing chart surface and audits slugs and outcome only', async () => {
+      granted()
+      const loadPayload = vi.fn()
+      const { app, auditLog } = appFor(caller(), detailDataSource(1, loadPayload))
+      const res = await request(app).get(path)
+      expect(res.status).toBe(200)
+      expect(noahActionReadableResponseSchema.parse(res.body)).toEqual({
+        captureSlug: 'capslug',
+        outcome: {
+          kind: 'view',
+          family: 'existing_surface',
+          title: 'Audiogram',
+          sections: [{ kind: 'pointer', surface: 'audiogram' }],
+          notShown: { unregistered: 0, unparsed: 0 },
+        },
+      })
+      expect(loadPayload).not.toHaveBeenCalled()
+      expect(auditLog).toHaveBeenCalledWith(
+        {
+          action: CDR_AUDIT_ACTIONS.noahPatient.read,
+          resourceType: 'cdr_patient',
+          resourceId: 7,
+          details: {
+            slug: 'patslug',
+            captureSlug: 'capslug',
+            family: 'existing_surface',
+            outcome: 'view',
+          },
+        },
+        expect.anything(),
+      )
+    })
+
+    it('does not display a record type with no view, and never loads or returns its payload', async () => {
+      granted()
+      const loadPayload = vi.fn()
+      const { app, auditLog } = appFor(caller(), detailDataSource(256, loadPayload))
+      const res = await request(app).get(path)
+      expect(res.status).toBe(200)
+      expect(res.body).toEqual({
+        captureSlug: 'capslug',
+        outcome: { kind: 'not_displayed', reason: 'no_view_for_record' },
+      })
+      expect(loadPayload).not.toHaveBeenCalled()
+      expect(JSON.stringify(res.body)).not.toMatch(/rawPayload|note|Journal/)
+      expect(auditLog.mock.calls[0]?.[0]?.details).toEqual({
+        slug: 'patslug',
+        captureSlug: 'capslug',
+        family: null,
+        outcome: 'not_displayed',
+      })
+    })
   })
 })

@@ -3,6 +3,7 @@ import {
   requireNoahEsEhrSystem,
   type CdrPatientListSortKey,
   type ListSortOrder,
+  type NoahActionReadableResponse,
   type NoahClinicalReviewAction,
   type NoahClinicalReviewDetailResponse,
   type NoahClinicalReviewListResponse,
@@ -24,6 +25,7 @@ import {
   readNoahPatientChartRow,
   type NoahPatientChartRead,
 } from '../../cdr/adapters/noahEs/noahPatientRecordView'
+import { noahReadableRegistryOutcome } from '../../cdr/adapters/noahEs/noahReadableView'
 import { CdrPatient } from '../../entities/CdrPatient'
 import { CdrSourceCapture } from '../../entities/CdrSourceCapture'
 import { NoahEsActionLocator } from '../../entities/NoahEsActionLocator'
@@ -258,6 +260,62 @@ export class NoahClinicalReviewService {
         record: buildNoahPatientRecord(patientDto, chart),
         sessions: groupNoahEsActions(actions),
       },
+    }
+  }
+
+  /**
+   * The readable view of one action. The capture must be the current capture
+   * of a live locator on this patient in this org.
+   */
+  async readable(input: { orgId: number; slug: string; captureSlug: string }): Promise<
+    | {
+        ok: true
+        body: NoahActionReadableResponse
+        patientId: number
+        patientSlug: string
+      }
+    | NoahClinicalReviewFailure
+  > {
+    const patient = await this.dataSource
+      .getRepository(CdrPatient)
+      .createQueryBuilder('patient')
+      .where('patient.orgId = :orgId', { orgId: input.orgId })
+      .andWhere('patient.slug = :slug', { slug: input.slug })
+      .andWhere(noahLinkActiveSql('patient'))
+      .getOne()
+    if (patient?.noahPatientGuid == null)
+      return { ok: false, status: 404, message: 'Patient not found' }
+    const noahEs = requireNoahEsEhrSystem().code
+    const hasChart = await this.dataSource.getRepository(CdrSourceCapture).exist({
+      where: {
+        orgId: input.orgId,
+        ehrSystem: noahEs,
+        ehrRecordKind: 'patient',
+        ehrRecordId: patient.noahPatientGuid,
+        supersededAt: IsNull(),
+      },
+    })
+    if (!hasChart) return { ok: false, status: 404, message: 'Patient not found' }
+    const locators = await this.dataSource.getRepository(NoahEsActionLocator).find({
+      where: { orgId: input.orgId, patientId: patient.id, removedAt: IsNull() },
+    })
+    const locatorByAction = new Map(locators.map((row) => [row.actionId, row]))
+    const { captures } = await this.loadCaptureSummaries(input.orgId, noahEs, [
+      ...locatorByAction.keys(),
+    ])
+    const capture = captures.find((row) => row.slug === input.captureSlug)
+    if (capture?.ehrRecordId == null || !locatorByAction.has(capture.ehrRecordId)) {
+      return { ok: false, status: 404, message: 'Patient not found' }
+    }
+    const locator = locatorByAction.get(capture.ehrRecordId)
+    return {
+      ok: true,
+      body: {
+        captureSlug: capture.slug,
+        outcome: noahReadableRegistryOutcome(locator?.dataType ?? null),
+      },
+      patientId: patient.id,
+      patientSlug: patient.slug,
     }
   }
 

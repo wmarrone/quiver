@@ -40,3 +40,34 @@ export function useNoahPatient(slug: string | undefined) {
     enabled: phiEnabled && slug != null && slug.length > 0,
   })
 }
+
+/** Loads only when the clinician opens the readable view for one action. */
+export function useNoahActionReadable(
+  patientSlug: string | undefined,
+  captureSlug: string | undefined,
+  enabled: boolean,
+) {
+  const client = useApiClient()
+  const { xOrgContext } = useOrgContext()
+  const orgSlug = useActiveOrgSlug()
+  const phiEnabled = useClinicalPhiQueryEnabled()
+  const practiceKey = useClinicalPracticeKey()
+  return useQuery({
+    queryKey: [
+      'cdrNoahActionReadable',
+      patientSlug,
+      captureSlug,
+      xOrgContext ?? null,
+      orgSlug,
+      practiceKey,
+    ],
+    queryFn: () => client.cdr.getNoahActionReadable(patientSlug!, captureSlug!, xOrgContext),
+    enabled:
+      phiEnabled &&
+      enabled &&
+      patientSlug != null &&
+      patientSlug.length > 0 &&
+      captureSlug != null &&
+      captureSlug.length > 0,
+  })
+}

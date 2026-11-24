@@ -1,13 +1,14 @@
 import type { Request, RequestHandler, Response } from 'express'
 import type { DataSource } from 'typeorm'
 import { CDR_AUDIT_ACTIONS } from '../audit/cdrAuditActions'
-import { PROBLEM_TYPES, sendProblem } from '../middleware/problemJson'
+import { PROBLEM_TYPES, sendProblem, sendProblemResult } from '../middleware/problemJson'
 import { NoahClinicalReviewService } from '../services/cdr/noahClinicalReviewService'
-import { requireSlugParam } from '../util/resourceSlug'
+import { requireSlugParam, slugParamResult } from '../util/resourceSlug'
 
 export function createCdrNoahReviewController(dataSource: DataSource): {
   list: RequestHandler
   detail: RequestHandler
+  readable: RequestHandler
 } {
   const review = new NoahClinicalReviewService(dataSource)
   return {
@@ -60,6 +61,48 @@ export function createCdrNoahReviewController(dataSource: DataSource): {
                 0,
               ),
               dataTypes: result.dataTypes,
+            },
+          },
+          principal,
+        )
+      }
+      res.json(result.body)
+    },
+    readable: async (req: Request, res: Response) => {
+      const principal = req.principal
+      if (principal == null) return
+      const slug = requireSlugParam(req, res, 'Patient', 'format-or-missing')
+      if (slug == null) return
+      const captureParsed = slugParamResult(
+        req.params['captureSlug'],
+        'Capture',
+        'format-or-missing',
+      )
+      if (captureParsed.kind === 'problem') {
+        sendProblemResult(res, captureParsed)
+        return
+      }
+      const result = await review.readable({
+        orgId: principal.effectiveOrgId,
+        slug,
+        captureSlug: captureParsed.slug,
+      })
+      if (!result.ok) {
+        sendProblem(res, result.status, PROBLEM_TYPES.notFound, result.message)
+        return
+      }
+      const { outcome } = result.body
+      if (req.audit != null) {
+        await req.audit.log(
+          {
+            action: CDR_AUDIT_ACTIONS.noahPatient.read,
+            resourceType: 'cdr_patient',
+            resourceId: result.patientId,
+            details: {
+              slug: result.patientSlug,
+              captureSlug: result.body.captureSlug,
+              family: outcome.kind === 'view' ? outcome.family : null,
+              outcome: outcome.kind,
             },
           },
           principal,
