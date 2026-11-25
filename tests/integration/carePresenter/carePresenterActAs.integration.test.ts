@@ -107,8 +107,12 @@ describeDb('presenter mode while acting as (AC-81)', () => {
       targetOrgId: open.id,
       context: PORTFOLIO,
     })
-    await grant(granted.id, 'cdr.clinical-review.read', 'practice_pcc')
-    await grant(network.id, 'cdr.clinical-review.read', 'org_admin')
+    // seedOrg copies feature_default. Presenter accepts clinical review or Bullseye,
+    // and both are on for these roles. The bare practice is the denial case.
+    await setGrant(bare.id, 'cdr.clinical-review.read', 'practice_pcc', false)
+    await setGrant(bare.id, 'bullseye.viewer', 'practice_pcc', false)
+    await setGrant(granted.id, 'cdr.clinical-review.read', 'practice_pcc', true)
+    await setGrant(network.id, 'cdr.clinical-review.read', 'org_admin', true)
 
     const domain = `${generateSlug()}.presenter-actas.test`
     await seedAuthDomain(AppDataSource, {
@@ -248,13 +252,20 @@ describeDb('presenter mode while acting as (AC-81)', () => {
   })
 })
 
-async function grant(orgId: number, featureKey: FeatureKey, roleKey: string): Promise<void> {
-  const row = new OrgFeatureGrant()
-  row.orgId = orgId
-  row.roleKey = roleKey
-  row.featureKey = featureKey
-  row.enabled = true
-  await AppDataSource.getRepository(OrgFeatureGrant).save(row)
+async function setGrant(
+  orgId: number,
+  featureKey: FeatureKey,
+  roleKey: string,
+  enabled: boolean,
+): Promise<void> {
+  const repo = AppDataSource.getRepository(OrgFeatureGrant)
+  const row = await repo.findOne({ where: { orgId, roleKey, featureKey } })
+  if (row == null) {
+    throw new Error(`missing ${roleKey} grant for ${featureKey} on org ${orgId}`)
+  }
+  if (row.enabled === enabled) return
+  row.enabled = enabled
+  await repo.save(row)
 }
 
 async function seedPatientVisit(
