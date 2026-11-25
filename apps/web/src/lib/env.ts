@@ -1,3 +1,5 @@
+import { resolvePeerOrigin } from '@quiver/care-presenter'
+
 export function getApiBaseUrl(): string {
   const raw = import.meta.env.VITE_API_BASE_URL
   if (raw == null || raw === '') {
@@ -30,4 +32,17 @@ export function getAppEnv(): string {
     return 'dev'
   }
   return e
+}
+
+/**
+ * Exact origin of the Care app (`care.<zone>`), where the presenter wall window runs. Local
+ * development defaults to the Care dev server; every other build must set `VITE_CARE_APP_ORIGIN`.
+ */
+export function getCareAppOrigin(): string {
+  return resolvePeerOrigin({
+    configured: import.meta.env.VITE_CARE_APP_ORIGIN,
+    devDefault: 'http://localhost:3002',
+    isDev: import.meta.env.DEV,
+    name: 'VITE_CARE_APP_ORIGIN',
+  })
 }

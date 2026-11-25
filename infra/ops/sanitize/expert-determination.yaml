@@ -73,5 +73,12 @@ determinations:
     date: 2026-11-24
     determiner: Mark
     role: privacy officer
-    rationale: 'Whole-column errors_summary_counts guard on scheduled_work_item.result_counts (QVR-255). The map keeps the object and no longer lists its keys. Signed by Mark as privacy officer.'
+    rationale: 'Whole-column errors_summary_counts guard on scheduled_work_item.result_counts (QVR-255). The map keeps the object and no longer lists its keys. Signed by Mark as privacy officer. Signed as a historical record on 2026-11-24; the map file has changed since this row was drafted (presenter session tables), so this row does not authorize a pack from the current map.'
+    bad_value_addendum_sha256: '80bc7960a6fc9ee01034ceb51a2cf52ab6b3f28a3add55c9cb78a7384eecf7e7'
+  - map_version: 16
+    map_sha256: '1de2ee6c58d6c83387a279d7b9c68f4f4d4db6edd3c763ab457a5fd20466987b'
+    date: 2026-11-25
+    determiner: draft
+    role: unsigned
+    rationale: 'Draft row for the presenter session tables on top of the version 15 QVR-255 result_counts guard. care_presenter_session and care_presenter_screen_shown are phi. Ids, slugs, and foreign keys are remapped, including acting_as_user_id (the staff user being acted as when the session started). Dates follow the phi bookkeeping rule. screen_key, readiness, end_reason, and is_test_screen stay as operational metadata. active_presenter_user_id is a stored generated column and is never set. This row does not authorize a prod-clone pack until Mark signs it.'
     bad_value_addendum_sha256: '80bc7960a6fc9ee01034ceb51a2cf52ab6b3f28a3add55c9cb78a7384eecf7e7'

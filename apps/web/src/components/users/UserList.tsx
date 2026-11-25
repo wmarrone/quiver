@@ -20,6 +20,7 @@ import {
   useInviteUserFromEhrUserMutation,
   useUsersList,
 } from '@/hooks/useUsers'
+import { beginActAs } from '@/features/presenter/beginActAs'
 import { isOperatorSession } from '@/lib/platformAdmin'
 import { ApiError } from '@quiver/api-client'
 import type { CdrEhrUserResponse, UserResponse } from '@quiver/types'
@@ -379,7 +380,7 @@ export function UserList({
   async function impersonateUser(userId: number) {
     setImpersonatePendingId(userId)
     try {
-      await client.me.startImpersonation(userId)
+      await beginActAs(client, userId)
       await qc.invalidateQueries({ queryKey: ['session'] })
       await qc.invalidateQueries({ queryKey: ['featureAccess'] })
       window.location.assign('/')

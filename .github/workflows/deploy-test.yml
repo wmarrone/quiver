@@ -220,6 +220,7 @@ jobs:
         env:
           VITE_APP_VERSION: ${{ env.QUIVER_VERSION }}
           VITE_APP_ENV: test
+          VITE_CARE_APP_ORIGIN: https://care.arwaud.com
         run: pnpm --filter @quiver/web build
 
       - name: Build guest delivery apps
@@ -227,6 +228,7 @@ jobs:
           VITE_API_BASE_URL: https://api.arwaud.com
           VITE_APP_VERSION: ${{ env.QUIVER_VERSION }}
           VITE_APP_ENV: test
+          VITE_STAFF_APP_ORIGIN: https://app.arwaud.com
         run: |
           pnpm --filter @quiver/care build
           pnpm --filter @quiver/apex build

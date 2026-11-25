@@ -27,6 +27,7 @@ A record of decisions that shaped this system, written while the decision was li
 | [0017](0017-noah-es-ehr-safe-patient-write.md)         | Noah patient writes stay inside a confirmed chart and never overwrite a practice-owned demographic    | Accepted                                                                                                                                |
 | [0018](0018-assistant-oauth-broker.md)                 | Quiver brokers Cognito so Disconnect can revoke a refresh the connector does not hold                 | Accepted                                                                                                                                |
 | [0019](0019-sanitize-pipeline-simplification.md)       | The sanitize pipeline uses the central key, ECS for one-live-run, and CloudWatch Logs for audit       | Accepted                                                                                                                                |
+| [0020](0020-care-presenter-wall-window.md)             | The patient display is a separate Care-origin window fed by messages from the provider                | Accepted                                                                                                                                |
 
 ## When an ADR is required
 

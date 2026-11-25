@@ -130,6 +130,10 @@ export function createImpersonationMiddleware(dataSource: DataSource): RequestHa
       // in the target org (support convenience). Reads are audited via CDR_AUDIT_ACTIONS.*.read
       // / *.list with acting_as_user_id set from the principal — see
       // docs/identity-and-auth-architecture.md §4.2.
+      // Presenter mode (AC-81a) does not add a second PHI flag. After this rebuild,
+      // requireAnyFeature reads the target's grants and requirePhiAccess reads canAccessPhi
+      // (org context may replace it from the target's admission). See
+      // tests/integration/carePresenter/carePresenterActAs.integration.test.ts.
       p.canAccessPhi = true
       p.actingAsUserId = target.id
       await attachNonclinicalScope(dataSource, p)

@@ -65,6 +65,7 @@ describe('ApiClient.request', () => {
             title: 'Invalid request',
             status: 422,
             detail: 'slug is required',
+            code: 'presenter_session_not_found',
           },
           { status: 422, headers: { 'Content-Type': 'application/problem+json' } },
         ),
@@ -77,6 +78,7 @@ describe('ApiClient.request', () => {
       type: '/problems/bad-request',
       title: 'Invalid request',
       detail: 'slug is required',
+      code: 'presenter_session_not_found',
     } as Partial<ApiError>)
   })
 

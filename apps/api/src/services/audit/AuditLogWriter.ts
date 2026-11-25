@@ -29,6 +29,12 @@ export type AuditLogEvent = {
    * where the principal has not yet been swapped to the target.
    */
   actingAsUserId?: number | null
+  /**
+   * Override the effective org column for this row. Only for a row that records something that
+   * happened in an org other than the caller's effective org, such as the server finalizing a
+   * session the same user left open in another org. Without it the row takes the principal's org.
+   */
+  effectiveOrgId?: number
 }
 
 const SENSITIVE_KEY = /password|token|secret|^(.*_secret)$/i
@@ -125,7 +131,8 @@ export function buildAuditLogRowFromHttpRequest(
   }
   const actingAsUserId =
     event.actingAsUserId !== undefined ? event.actingAsUserId : (p?.actingAsUserId ?? null)
-  const effectiveOrgCol = p != null ? (p.effectiveOrgId ?? p.orgId) : actorOrgId
+  const effectiveOrgCol =
+    event.effectiveOrgId ?? (p != null ? (p.effectiveOrgId ?? p.orgId) : actorOrgId)
   const uaHeader = req.headers['user-agent']
   const userAgentCol =
     typeof uaHeader === 'string' && uaHeader.length > 0 ? uaHeader.slice(0, 512) : null
