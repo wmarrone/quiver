@@ -43,11 +43,22 @@ function keyOf(table: string, column: string, reason: ReasonCode, where: WhereFo
   return `${table}\u0000${column}\u0000${reason}\u0000${where}`
 }
 
+function compareText(left: readonly string[], right: readonly string[]): number {
+  for (const [index, value] of left.entries()) {
+    const other = right[index] ?? ''
+    if (value < other) return -1
+    if (value > other) return 1
+  }
+  return 0
+}
+
 /** In-memory quarantine record. Nothing here is written to the clone. */
 export class QuarantineLedger {
   private readonly buckets = new Map<string, Bucket>()
   /** Same original id at preflight and write counts once. */
   private readonly seenIds = new Set<string>()
+  /** How many buckets existed when the serial phases ended. */
+  private sealed = Number.POSITIVE_INFINITY
 
   note(input: {
     table: string
@@ -115,8 +126,34 @@ export class QuarantineLedger {
     }
   }
 
+  /**
+   * Buckets in a fixed order. Everything noted before `seal` keeps the order it was noted in, which
+   * the serial phases make the same on every run. Buckets first noted after it come from phases
+   * whose workers finish in any order, so they follow in sorted order.
+   */
+  private ordered(): Bucket[] {
+    const all = [...this.buckets.values()]
+    return [...all.slice(0, this.sealed), ...this.sortedTail(all)]
+  }
+
+  private sortedTail(all: readonly Bucket[]): Bucket[] {
+    return all
+      .slice(this.sealed)
+      .sort((left, right) =>
+        compareText(
+          [left.table, left.column, left.reason, left.where],
+          [right.table, right.column, right.reason, right.where],
+        ),
+      )
+  }
+
+  /** Marks the end of the serial phases. Call once, before the first parallel phase that notes. */
+  seal(): void {
+    this.sealed = this.buckets.size
+  }
+
   columns(): EdgeCaseColumn[] {
-    return [...this.buckets.values()].map((bucket) => {
+    return this.ordered().map((bucket) => {
       const share = bucket.nonNull === 0 ? 0 : bucket.count / bucket.nonNull
       return {
         table: bucket.table,
@@ -134,9 +171,13 @@ export class QuarantineLedger {
   }
 
   hashes(): QuarantineHash[] {
+    const all = [...this.buckets.values()]
+    const tail = new Set(all.slice(this.sealed))
     const rows: QuarantineHash[] = []
-    for (const bucket of this.buckets.values()) {
-      for (const hash of bucket.hashes) {
+    for (const bucket of this.ordered()) {
+      // A bucket first noted after the seal came from a phase that ran in any order, so its list is sorted.
+      const hashes = tail.has(bucket) ? [...bucket.hashes].sort() : bucket.hashes
+      for (const hash of hashes) {
         rows.push({
           table: bucket.table,
           column: bucket.column,

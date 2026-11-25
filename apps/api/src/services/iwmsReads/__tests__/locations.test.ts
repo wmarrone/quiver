@@ -138,6 +138,20 @@ describe('location reads', () => {
     }
   })
 
+  it('reads mortgage 1 as true, 0 as false, and null as null', async () => {
+    for (const [hasMortgage, expected] of [
+      [1, true],
+      [0, false],
+      [null, null],
+    ] as const) {
+      const result = await getLocation(dataSource({ ...location(null), hasMortgage }), principal, {
+        slug: 'loc1',
+        includeDeactivated: false,
+      })
+      expect(result).toMatchObject({ kind: 'ok', body: { hasMortgage: expected } })
+    }
+  })
+
   it('returns a deactivated location when asked and lists locations', async () => {
     const shown = await getLocation(dataSource(location(created)), principal, {
       slug: 'loc1',

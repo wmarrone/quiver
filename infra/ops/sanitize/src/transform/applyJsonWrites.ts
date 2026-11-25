@@ -8,9 +8,15 @@ import {
   parentColumn,
   unparseableBecomesNull,
 } from '../schema-coverage/jsonPathWalk.js'
-import { dropUnmappedColumns } from '../schema-coverage/dropUnmapped.js'
+import { dropUnmappedTable, unmappedDropColumns } from '../schema-coverage/dropUnmapped.js'
+import type { JsonKeyDrop } from '../schema-coverage/jsonDropWarning.js'
 import { isSafeTable } from '../schema-coverage/tableClass.js'
 import { logInfo } from '../log.js'
+import type { RunProgress } from '../measure/progress.js'
+import { sqlPage } from '../sql/pageSize.js'
+import { sameJson } from '../sql/jsonSame.js'
+import { forEachPage, updateJsonColumnPage } from '../sql/paging.js'
+import { prepareWatermark, runUnits, weighUnits, type PoolOpts } from '../parallel/pool.js'
 import { assertWatermark } from '../sql/watermark.js'
 import { relativeSegments, rewriteAtPath } from '../remap/jsonPathRemap.js'
 import { generalizeDob } from './generalizeDob.js'
@@ -18,8 +24,6 @@ import { generalizeZip } from './generalizeZip.js'
 import { guardLeaf } from './guardLeaf.js'
 import { renderFake } from './fakeFormats.js'
 import { loadZip3Population } from './zip3Table.js'
-
-const PAGE = 5000
 
 export const SUBSCALE_SQL = `SELECT r.\`id\` AS id, ${jsonColumnText('d.`schema`')} AS \`schema\`
   FROM \`workflow_response\` r
@@ -171,94 +175,99 @@ async function rewriteColumn(
   column: string,
   entries: readonly MapEntry[],
   ctx: WriteCtx,
+  pageSize: number,
+  progress?: RunProgress,
 ): Promise<void> {
-  const tableSql = quoteIdent(table)
   const columnSql = quoteIdent(column)
-  let after = '0'
-  for (;;) {
-    const rows = await queryRows(
-      conn,
-      `SELECT \`id\` AS id, ${jsonColumnText(columnSql)} AS doc FROM ${tableSql} WHERE \`id\` > ? AND ${columnSql} IS NOT NULL ORDER BY \`id\` LIMIT ${PAGE}`,
-      [after],
-    )
-    for (const row of rows) {
-      const id = idText(row.id)
-      let doc: unknown
-      try {
-        doc = parseDoc(row.doc, `${table}.${column}`)
-      } catch (error) {
-        if (!unparseableBecomesNull(table, column)) throw error
-        await conn.query(`UPDATE ${tableSql} SET ${columnSql} = NULL WHERE \`id\` = ?`, [id])
-        continue
+  await forEachPage(
+    conn,
+    {
+      phase: 'json_writes',
+      table,
+      column,
+      select: `\`id\` AS id, ${jsonColumnText(columnSql)} AS doc`,
+      where: `${columnSql} IS NOT NULL`,
+      pageSize,
+      progress,
+    },
+    async (rows) => {
+      const writes: { id: string; value: string | null }[] = []
+      for (const row of rows) {
+        const id = idText(row.id)
+        let doc: unknown
+        try {
+          doc = parseDoc(row.doc, `${table}.${column}`)
+        } catch (error) {
+          if (!unparseableBecomesNull(table, column)) throw error
+          writes.push({ id, value: null })
+          continue
+        }
+        for (const entry of entries) {
+          const path = String(entry.path)
+          if (!pathFitsDocument(doc, path)) continue
+          const label = `${entry.table}.${path}`
+          doc = rewriteAtPath(
+            doc,
+            path,
+            (leaf) => visitLeaf(entry, leaf, { ...ctx, rowId: id }),
+            label,
+          )
+        }
+        if (!sameJson(row.doc, doc)) writes.push({ id, value: JSON.stringify(doc) })
       }
-      for (const entry of entries) {
-        const path = String(entry.path)
-        if (!pathFitsDocument(doc, path)) continue
-        const label = `${entry.table}.${path}`
-        doc = rewriteAtPath(
-          doc,
-          path,
-          (leaf) => visitLeaf(entry, leaf, { ...ctx, rowId: id }),
-          label,
-        )
-      }
-      await conn.query(`UPDATE ${tableSql} SET ${columnSql} = CAST(? AS JSON) WHERE \`id\` = ?`, [
-        JSON.stringify(doc),
-        id,
-      ])
-    }
-    const last = rows[rows.length - 1]
-    if (last === undefined || rows.length < PAGE) return
-    after = idText(last.id)
-  }
+      await updateJsonColumnPage(conn, table, column, writes)
+    },
+  )
 }
 
 async function enforceOneNumericObject(
   conn: SqlConn,
   entries: readonly MapEntry[],
   entry: MapEntry & { path: string },
+  pageSize: number,
+  progress?: RunProgress,
 ): Promise<void> {
   const column = parentColumn(entry.path)
-  const tableSql = quoteIdent(entry.table)
   const columnSql = quoteIdent(column)
-  let after = '0'
-  for (;;) {
-    const rows = await queryRows(
-      conn,
-      `SELECT \`id\` AS id, ${jsonColumnText(columnSql)} AS doc FROM ${tableSql} WHERE \`id\` > ? AND ${columnSql} IS NOT NULL ORDER BY \`id\` LIMIT ${PAGE}`,
-      [after],
-    )
-    for (const row of rows) {
-      const doc = parseDoc(row.doc, `${entry.table}.${column}`)
-      const target = valueAtColumnPath(doc, column, entry.path)
-      if (target === undefined) continue
-      checkNumericObject(
-        target,
-        entry.table,
-        entry.path,
-        (key) => numericChildCovered(entries, entry.table, entry.path, key),
-        () =>
-          noteQuarantine({
-            table: entry.table,
-            column,
-            reason: 'json_value_unreadable',
-            action: 'json_key_dropped',
-            where: 'write',
-            originalId: idText(row.id),
-          }),
-      )
-      await conn.query(`UPDATE ${tableSql} SET ${columnSql} = CAST(? AS JSON) WHERE \`id\` = ?`, [
-        JSON.stringify(doc),
-        idText(row.id),
-      ])
-    }
-    const last = rows[rows.length - 1]
-    if (last === undefined || rows.length < PAGE) return
-    after = idText(last.id)
-  }
+  await forEachPage(
+    conn,
+    {
+      phase: 'json_writes',
+      table: entry.table,
+      column,
+      select: `\`id\` AS id, ${jsonColumnText(columnSql)} AS doc`,
+      where: `${columnSql} IS NOT NULL`,
+      pageSize,
+      progress,
+    },
+    async (rows) => {
+      const writes: { id: string; value: string | null }[] = []
+      for (const row of rows) {
+        const doc = parseDoc(row.doc, `${entry.table}.${column}`)
+        const target = valueAtColumnPath(doc, column, entry.path)
+        if (target === undefined) continue
+        checkNumericObject(
+          target,
+          entry.table,
+          entry.path,
+          (key) => numericChildCovered(entries, entry.table, entry.path, key),
+          () =>
+            noteQuarantine({
+              table: entry.table,
+              column,
+              reason: 'json_value_unreadable',
+              action: 'json_key_dropped',
+              where: 'write',
+              originalId: idText(row.id),
+            }),
+        )
+        if (!sameJson(row.doc, doc)) writes.push({ id: idText(row.id), value: JSON.stringify(doc) })
+      }
+      await updateJsonColumnPage(conn, entry.table, column, writes)
+    },
+  )
 }
 
-/** Shape entries are enforced on a safe table. A safe table with no shape is left alone. */
 export function numericObjectTargets(
   entries: readonly MapEntry[],
 ): Array<MapEntry & { path: string }> {
@@ -268,10 +277,55 @@ export function numericObjectTargets(
   })
 }
 
-async function enforceNumericObjects(conn: SqlConn, entries: readonly MapEntry[]): Promise<void> {
-  for (const entry of numericObjectTargets(entries)) {
-    await enforceOneNumericObject(conn, entries, entry)
+/** Everything one table needs, in today's order: path rewrites, numeric-object checks, then the unmapped drop. */
+interface TableWork {
+  table: string
+  groups: Array<{ column: string; entries: MapEntry[] }>
+  numeric: Array<MapEntry & { path: string }>
+  drops: boolean
+}
+
+export function tableWork(entries: readonly MapEntry[]): TableWork[] {
+  const work = new Map<string, TableWork>()
+  const of = (table: string): TableWork => {
+    const found = work.get(table) ?? { table, groups: [], numeric: [], drops: false }
+    work.set(table, found)
+    return found
   }
+  for (const [key, group] of groupPaths(entries)) {
+    const splitAt = key.indexOf('\u0000')
+    of(key.slice(0, splitAt)).groups.push({ column: key.slice(splitAt + 1), entries: group })
+  }
+  for (const entry of numericObjectTargets(entries)) of(entry.table).numeric.push(entry)
+  for (const column of unmappedDropColumns(entries)) of(column.table).drops = true
+  return [...work.values()]
+}
+
+async function applyTableWork(
+  conn: SqlConn,
+  work: TableWork,
+  entries: readonly MapEntry[],
+  ctx: WriteCtx,
+  pageSize: number,
+  progress?: RunProgress,
+): Promise<JsonKeyDrop[]> {
+  for (const group of work.groups) {
+    await rewriteColumn(conn, work.table, group.column, group.entries, ctx, pageSize, progress)
+  }
+  for (const entry of work.numeric) {
+    await enforceOneNumericObject(conn, entries, entry, pageSize, progress)
+  }
+  if (!work.drops) return []
+  return dropUnmappedTable(conn, entries, work.table, pageSize, progress)
+}
+
+function byDrop(left: JsonKeyDrop, right: JsonKeyDrop): number {
+  const keys: Array<keyof JsonKeyDrop> = ['table', 'column', 'path']
+  for (const key of keys) {
+    if (left[key] < right[key]) return -1
+    if (left[key] > right[key]) return 1
+  }
+  return 0
 }
 
 export async function applyJsonWrites(
@@ -280,14 +334,18 @@ export async function applyJsonWrites(
   pepper: string,
   asOf: Date,
   runId: string,
-): Promise<void> {
+  pageSize?: number,
+  progress?: RunProgress,
+  pool?: PoolOpts,
+): Promise<JsonKeyDrop[]> {
+  const limit = sqlPage(pageSize)
   await assertWatermark(conn, runId)
   logInfo('json path writes')
-  const groups = groupPaths(entries)
   const needsKeys =
-    groups.size === 0
+    groupPaths(entries).size === 0
       ? false
       : entries.some((entry) => entry.path !== undefined && entry.guard === 'subscales_number_map')
+  // Shared lookups are read once, here, before any worker starts.
   const subscales = needsKeys ? await loadSubscaleKeys(conn) : new Map<string, string[]>()
   const needsZip = entries.some(
     (entry) => entry.path !== undefined && entry.generalize === 'zip3_min_pop',
@@ -299,10 +357,15 @@ export async function applyJsonWrites(
     subscales,
     rowId: '',
   }
-  for (const [key, group] of groups) {
-    const splitAt = key.indexOf('\u0000')
-    await rewriteColumn(conn, key.slice(0, splitAt), key.slice(splitAt + 1), group, ctx)
-  }
-  await enforceNumericObjects(conn, entries)
-  await dropUnmappedColumns(conn, entries)
+  const drops: JsonKeyDrop[] = []
+  const units = tableWork(entries).map((work) => ({ name: work.table, weight: 0, item: work }))
+  await runUnits(conn, await weighUnits(conn, units, pool), pool, {
+    phase: 'json_writes',
+    prepare: (worker) => prepareWatermark(worker, runId),
+    run: async (target, unit) => {
+      drops.push(...(await applyTableWork(target, unit.item, entries, ctx, limit, progress)))
+    },
+  })
+  // Workers finish in any order. The recorded list does not depend on it.
+  return drops.sort(byDrop)
 }

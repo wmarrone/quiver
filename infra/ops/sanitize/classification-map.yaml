@@ -1,4 +1,4 @@
-map_version: 15
+map_version: 16
 contact_scrub:
   - table: location
     column: email
@@ -1212,6 +1212,36 @@ key_path_remap:
     semantic_role: operational_metadata
     identifies: none
     notes: Questionnaire section id. Not a row id.
+  - table: workflow_definition
+    path: schema.scaleDefinitions[].id
+    action: keep
+    semantic_role: operational_metadata
+    identifies: none
+    notes: Questionnaire item id. Not a row id.
+  - table: workflow_definition
+    path: schema.questions[].rows[].id
+    action: keep
+    semantic_role: operational_metadata
+    identifies: none
+    notes: Questionnaire item id. Not a row id.
+  - table: workflow_definition
+    path: schema.questions[].rows[].scaleDefinitionId
+    action: keep
+    semantic_role: operational_metadata
+    identifies: none
+    notes: Questionnaire item id. Not a row id.
+  - table: workflow_definition
+    path: schema.questions[].subFields[].id
+    action: keep
+    semantic_role: operational_metadata
+    identifies: none
+    notes: Questionnaire item id. Not a row id.
+  - table: workflow_definition
+    path: schema.questions[].columns[].id
+    action: keep
+    semantic_role: operational_metadata
+    identifies: none
+    notes: Questionnaire item id. Not a row id.
   - table: workflow_definition
     path: schema.scoring[].subscales[].termQuestionIds
     action: keep
@@ -5480,18 +5510,9 @@ entries:
     action: keep
     semantic_role: operational_metadata
     identifies: none
-    notes: "Parent keep. The array elements are the path entry. Every segment must
-      be a plain key name or an array index. Increment-002 nulls a segment that
-      looks like a GUID, an email, or a run of digits. Mark 2026-10-13."
-    guard: plain_path_segments
-  - table: cdr_source_capture
-    path: omitted_paths_json[]
-    action: keep
-    semantic_role: operational_metadata
-    identifies: none
-    notes: "One omitted path string. Every segment must be a plain key name or an
-      array index. Increment-002 nulls a segment that looks like a GUID, an
-      email, or a run of digits. Mark 2026-10-13."
+    notes: "Whole column. The column guard nulls a segment that is not a plain
+      key name or an array index, including a GUID or an email. Mark 2026-10-13.
+      QVR-255 removed the path entry."
     guard: plain_path_segments
   - table: cdr_source_capture
     column: org_id
@@ -7635,133 +7656,9 @@ entries:
     action: keep
     semantic_role: operational_metadata
     identifies: none
-    notes: "Handler count object. Known keys are path entries. D17."
-  - table: scheduled_work_item
-    path: result_counts.ambiguous
-    action: keep
-    semantic_role: operational_metadata
-    identifies: none
-    notes: "Handler count key written by the NOAH event drain. D17."
-  - table: scheduled_work_item
-    path: result_counts.capture_only
-    action: keep
-    semantic_role: operational_metadata
-    identifies: none
-    notes: "Handler count key written by the NOAH event drain. D17."
-  - table: scheduled_work_item
-    path: result_counts.cohortMonths
-    action: keep
-    semantic_role: operational_metadata
-    identifies: none
-    notes: "Handler count key written by scheduledWorkHandlers or
-      precomputeVcpPlanner. D17."
-  - table: scheduled_work_item
-    path: result_counts.created
-    action: keep
-    semantic_role: operational_metadata
-    identifies: none
-    notes: "Handler count key written by the NOAH event drain. D17."
-  - table: scheduled_work_item
-    path: result_counts.created_without_birth_date
-    action: keep
-    semantic_role: operational_metadata
-    identifies: none
-    notes: "Handler count key written by the NOAH event drain. D17."
-  - table: scheduled_work_item
-    path: result_counts.failed
-    action: keep
-    semantic_role: operational_metadata
-    identifies: none
-    notes: "Handler count key written by the NOAH event drain. D17."
-  - table: scheduled_work_item
-    path: result_counts.guid
-    action: keep
-    semantic_role: operational_metadata
-    identifies: none
-    notes: "Handler count key written by the NOAH event drain. D17."
-  - table: scheduled_work_item
-    path: result_counts.hoursCells
-    action: keep
-    semantic_role: operational_metadata
-    identifies: none
-    notes: "Handler count key written by scheduledWorkHandlers or
-      precomputeVcpPlanner. D17."
-  - table: scheduled_work_item
-    path: result_counts.ignored
-    action: keep
-    semantic_role: operational_metadata
-    identifies: none
-    notes: "Handler count key written by the NOAH event drain. D17."
-  - table: scheduled_work_item
-    path: result_counts.locations
-    action: keep
-    semantic_role: operational_metadata
-    identifies: none
-    notes: "Handler count key written by scheduledWorkHandlers or
-      precomputeVcpPlanner. D17."
-  - table: scheduled_work_item
-    path: result_counts.measure
-    action: keep
-    semantic_role: operational_metadata
-    identifies: none
-    notes: "Handler count key written by the NOAH event drain. D17."
-  - table: scheduled_work_item
-    path: result_counts.name
-    action: keep
-    semantic_role: operational_metadata
-    identifies: none
-    notes: "Handler count key written by the NOAH event drain. D17."
-  - table: scheduled_work_item
-    path: result_counts.patient_no
-    action: keep
-    semantic_role: operational_metadata
-    identifies: none
-    notes: "Handler count key written by the NOAH event drain. D17."
-  - table: scheduled_work_item
-    path: result_counts.pending
-    action: keep
-    semantic_role: operational_metadata
-    identifies: none
-    notes: "Handler count key written by the NOAH event drain. D17."
-  - table: scheduled_work_item
-    path: result_counts.project_failed
-    action: keep
-    semantic_role: operational_metadata
-    identifies: none
-    notes: "Handler count key written by the NOAH event drain. D17."
-  - table: scheduled_work_item
-    path: result_counts.retryable
-    action: keep
-    semantic_role: operational_metadata
-    identifies: none
-    notes: "Handler count key written by the NOAH event drain. D17."
-  - table: scheduled_work_item
-    path: result_counts.snapshotCells
-    action: keep
-    semantic_role: operational_metadata
-    identifies: none
-    notes: "Handler count key written by scheduledWorkHandlers or
-      precomputeVcpPlanner. D17."
-  - table: scheduled_work_item
-    path: result_counts.succeeded
-    action: keep
-    semantic_role: operational_metadata
-    identifies: none
-    notes: "Handler count key written by the NOAH event drain. D17."
-  - table: scheduled_work_item
-    path: result_counts.visitAnchorDatesUpdated
-    action: keep
-    semantic_role: operational_metadata
-    identifies: none
-    notes: "Handler count key written by scheduledWorkHandlers or
-      precomputeVcpPlanner. D17."
-  - table: scheduled_work_item
-    path: result_counts.visitRowsUpdated
-    action: keep
-    semantic_role: operational_metadata
-    identifies: none
-    notes: "Handler count key written by scheduledWorkHandlers or
-      precomputeVcpPlanner. D17."
+    notes: "The whole object is kept. The guard nulls a string. Keys are not listed
+      one by one. QVR-255."
+    guard: errors_summary_counts
   - table: scheduled_work_item
     column: slug
     action: structural_remap
@@ -8417,42 +8314,9 @@ entries:
     action: keep
     semantic_role: operational_metadata
     identifies: none
-    notes: "ScoringProvenance array. Parent keep. D25."
-  - table: workflow_response
-    path: scoring_provenance[].algorithmName
-    action: keep
-    semantic_role: operational_metadata
-    identifies: none
-    notes: "Algorithm name. StoredScore and ScoringProvenance in packages/types
-      questionnaires schema. D25."
-  - table: workflow_response
-    path: scoring_provenance[].configHash
-    action: keep
-    semantic_role: operational_metadata
-    identifies: none
-    notes: "Config hash. StoredScore and ScoringProvenance in packages/types
-      questionnaires schema. D25."
-  - table: workflow_response
-    path: scoring_provenance[].kind
-    action: keep
-    semantic_role: operational_metadata
-    identifies: none
-    notes: "Provenance kind. StoredScore and ScoringProvenance in packages/types
-      questionnaires schema. D25."
-  - table: workflow_response
-    path: scoring_provenance[].moduleName
-    action: keep
-    semantic_role: operational_metadata
-    identifies: none
-    notes: "Module name. StoredScore and ScoringProvenance in packages/types
-      questionnaires schema. D25."
-  - table: workflow_response
-    path: scoring_provenance[].moduleVersion
-    action: keep
-    semantic_role: operational_metadata
-    identifies: none
-    notes: "Module version. StoredScore and ScoringProvenance in packages/types
-      questionnaires schema. D25."
+    notes: "ScoringProvenance array. Whole column, copied as stored. No guard and
+      no key walk, so a string field is kept. The code key check does not cover
+      this column. D25. QVR-255."
   - table: workflow_response
     column: status
     action: keep

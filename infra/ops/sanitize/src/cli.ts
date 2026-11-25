@@ -23,6 +23,8 @@ import { IMAGE_COMMIT_PATH } from './pin/targets.js'
 import { parseTaskDocument, type TaskTag } from './pin/taskPin.js'
 import { reapExpiredClones } from './isolate/reaper.js'
 import { listRunTasks } from './isolate/taskMatch.js'
+import { runStatus } from './operator/runStatus.js'
+import { stopRun } from './operator/runStop.js'
 import { readMysqldumpVersion } from './isolate/preflight.js'
 import { logInfo, logSafeError } from './log.js'
 import { assertLocalHost, isLocalHost } from './localHost.js'
@@ -203,11 +205,11 @@ export async function run(argv: readonly string[]): Promise<void> {
   )
 }
 
-function flag(argv: readonly string[], name: string): string {
+function flag(argv: readonly string[], name: string, command = 'fetch'): string {
   const index = argv.indexOf(name)
   const value = index === -1 ? undefined : argv[index + 1]
   if (value === undefined || value.startsWith('--') || value.length === 0) {
-    throw new Error(`fetch requires ${name} <value>`)
+    throw new Error(`${command} requires ${name} <value>`)
   }
   return value
 }
@@ -230,11 +232,45 @@ export async function fetch(argv: readonly string[]): Promise<void> {
   logInfo('fetched', { runId, sha256: result.sha256 })
 }
 
+/** Operator role only. Read only: the task state, the run's audit lines and its latest progress line. */
+export async function status(argv: readonly string[]): Promise<void> {
+  const result = await runStatus(
+    {
+      ecs: new ECSClient({ region: 'us-east-2' }),
+      logs: new CloudWatchLogsClient({ region: 'us-east-2' }),
+      cluster: env('SANITIZE_ECS_CLUSTER'),
+      auditGroup: env('SANITIZE_AUDIT_LOG_GROUP'),
+    },
+    flag(argv, '--run', 'status'),
+  )
+  logInfo('status', { ...result, progress: undefined, ...result.progress })
+}
+
+/** Operator role only. Records the intent first, then stops the one tagged task of the run. */
+export async function stop(argv: readonly string[]): Promise<void> {
+  const runId = flag(argv, '--run', 'stop')
+  const result = await stopRun(
+    {
+      ecs: new ECSClient({ region: 'us-east-2' }),
+      sts: new STSClient({ region: 'us-east-2' }),
+      audit: createAuditSink({
+        client: new CloudWatchLogsClient({ region: 'us-east-2' }),
+        group: env('SANITIZE_AUDIT_LOG_GROUP'),
+      }),
+      cluster: env('SANITIZE_ECS_CLUSTER'),
+    },
+    runId,
+  )
+  logInfo('stop requested', { runId, taskArn: result.taskArn })
+}
+
 const USAGE = `usage: sanitize <command>
   start [--stop-after gate|probe|coverage|preflight]   start the cloud run (operator role)
   run                                        the cloud run itself (inside the task)
   reap                                       delete expired sanitize clones
   fetch --run <id> --purpose <text> --out <dir>   download and verify one pack (operator role)
+  status --run <id>                          the run's task state and latest progress line (operator role)
+  stop --run <id>                            record the intent, then stop the run's task (operator role)
   restore [--verify-only] [--allow-remote-host] [--dev-operator <email>]   restore a pack. Refuses database quiver. A non-local host needs --allow-remote-host. --dev-operator stays on this machine.
   transform --local [--pack-out <dir>]       transform a local MySQL database to a local pack
 ${LOCAL_WARNING}`
@@ -376,7 +412,7 @@ export async function restore(argv: readonly string[]): Promise<void> {
   }
 }
 
-const COMMANDS = 'command must be start, run, reap, restore, fetch, or transform'
+const COMMANDS = 'command must be start, run, reap, restore, fetch, status, stop, or transform'
 
 async function dispatch(command: string, argv: readonly string[]): Promise<void> {
   if (command === 'start') return start(argv)
@@ -384,6 +420,8 @@ async function dispatch(command: string, argv: readonly string[]): Promise<void>
   if (command === 'reap') return reap()
   if (command === 'restore') return restore(argv)
   if (command === 'fetch') return fetch(argv)
+  if (command === 'status') return status(argv)
+  if (command === 'stop') return stop(argv)
   if (command === 'transform') return transform(argv)
   throw new Error(COMMANDS)
 }

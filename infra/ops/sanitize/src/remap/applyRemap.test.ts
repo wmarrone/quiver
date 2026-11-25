@@ -129,6 +129,28 @@ describe('apply remap', () => {
     ).toThrow(/surrogate_int missing remap_domain bare.org_id/)
   })
 
+  it('counts a bigint affected-row value and ignores a non-numeric one', async () => {
+    const entries = [
+      entry({
+        table: 'child',
+        column: 'org_id',
+        action: 'structural_remap',
+        remap_format: 'surrogate_int',
+      }),
+    ]
+    const conn = (affected: unknown): SqlConn => ({
+      async query(sql: string) {
+        if (sql.startsWith('SELECT `run_id`')) return [[{ run_id: 'run' }], []]
+        if (sql.startsWith('SELECT COUNT')) return [[{ c: 0 }], []]
+        if (sql.startsWith('UPDATE')) return [{ affectedRows: affected }, []]
+        return [[], []]
+      },
+    })
+    await applyRemap(conn(7n), schema, entries, 'run')
+    await applyRemap(conn(undefined), schema, entries, 'run')
+    await applyRemap(conn(Number.NaN), schema, entries, 'run')
+  })
+
   it('rolls back a non-zero dangling count and commits zero', async () => {
     const entries = [
       entry({
@@ -150,9 +172,9 @@ describe('apply remap', () => {
     await expect(applyRemap(badConn, schema, entries, 'run')).rejects.toThrow(
       /dangling foreign key child.org_id/,
     )
-    expect(bad).toContain('START TRANSACTION')
-    expect(bad.indexOf('ROLLBACK')).toBeGreaterThan(bad.indexOf('START TRANSACTION'))
-    expect(bad.includes('COMMIT')).toBe(false)
+    expect(bad.filter((sql) => sql === 'START TRANSACTION')).toHaveLength(2)
+    expect(bad.filter((sql) => sql === 'COMMIT')).toHaveLength(1)
+    expect(bad.indexOf('ROLLBACK')).toBeGreaterThan(bad.lastIndexOf('START TRANSACTION'))
     expect(bad.at(-1)).toBe('SET FOREIGN_KEY_CHECKS = 1')
     const good: string[] = []
     const goodConn: SqlConn = {
@@ -216,7 +238,7 @@ describe('apply remap', () => {
     await expect(applyRemap(conn, schema, entries, 'run')).rejects.toThrow(
       /dangling foreign key lease.org_id/,
     )
-    expect(sql.filter((statement) => statement === 'COMMIT')).toHaveLength(1)
+    expect(sql.filter((statement) => statement === 'COMMIT')).toHaveLength(2)
     expect(sql.includes('ROLLBACK')).toBe(true)
     expect(sql.at(-1)).toBe('SET FOREIGN_KEY_CHECKS = 1')
     const body = readFileSync(

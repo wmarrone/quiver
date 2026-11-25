@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url'
 import { requireClassB } from '../badValues/classB.js'
 import { logInfo } from '../log.js'
 import type { MapEntry } from '../map/mapSchema.js'
+import { SCHEMA_NAME } from '../ident.js'
 import { isSafeTable } from '../schema-coverage/tableClass.js'
 import {
   CLOUD_DOCUMENT_PATHS,
@@ -12,7 +13,7 @@ import {
   IMAGE_SAFE_COLUMNS_PATH,
 } from './targets.js'
 
-const IDENTIFIER = /^[a-z][a-z0-9_]*$/
+const IDENTIFIER = SCHEMA_NAME
 const HEAD = /^\d{13}$/
 const COMMIT = /^[0-9a-f]{40}$/
 

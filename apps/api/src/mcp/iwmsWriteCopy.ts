@@ -1,4 +1,18 @@
+import { CONTRACT_TYPES, INSURANCE_TYPES, LICENSE_TYPES } from '@quiver/types'
+
 /** Card sentences. Composed into the tool descriptions, not paraphrased. */
+
+/** Allowed keys for one catalog field. Generated from the catalog so the tool text cannot drift. */
+export function catalogKeyList(field: string, rows: readonly { readonly key: string }[]): string {
+  return `${field} allowed keys: ${rows.map((row) => row.key).join(', ')}.`
+}
+
+export const TYPE_KEY_LISTS = [
+  catalogKeyList('contractType', CONTRACT_TYPES),
+  catalogKeyList('insuranceType', INSURANCE_TYPES),
+  catalogKeyList('licenseType', LICENSE_TYPES),
+].join(' ')
+
 export const REPLACE_WHOLE_SET =
   'tagSlugs, hours, and group members replace the whole set. Moving a location into a unit removes its direct group memberships.'
 
@@ -58,6 +72,7 @@ export const CREATE_IWMS_RECORD_DESCRIPTION = [
   IDEMPOTENCY_KEY_RULE,
   'Reuse that same key only when retrying that create. A status 409 means the create is still in progress: retry later with the same idempotency key and never start a new create.',
   `Data fields by resource: ${CREATE_DATA_FIELDS}`,
+  TYPE_KEY_LISTS,
   NETWORK_OWNER_PRACTICE,
   REPLACE_WHOLE_SET,
 ].join(' ')
@@ -68,6 +83,7 @@ export const UPDATE_IWMS_RECORD_DESCRIPTION = [
   UNTRUSTED,
   'An update does not take an idempotency key.',
   `Data fields by resource: ${UPDATE_DATA_FIELDS}`,
+  TYPE_KEY_LISTS,
   NETWORK_OWNER_ON_UPDATE,
   REPLACE_WHOLE_SET,
   MEMBERS_REPLACE_WARNING,

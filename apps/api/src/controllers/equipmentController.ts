@@ -44,6 +44,7 @@ import {
   loadAssignedUserSlugs,
   loadLocationSlugsByEquipmentIds,
 } from '../services/iwmsReads/equipment'
+import { storedBoolean } from '../services/iwmsReads/storedBoolean'
 import {
   equipmentCreateBodyLegacyKeys,
   equipmentPatchBodyLegacyKeys,
@@ -418,6 +419,7 @@ export function createEquipmentController(dataSource: DataSource): {
       if (!assigned.ok) return
 
       const changed: string[] = []
+      const flagChanges: { isSpare?: { from: boolean; to: boolean } } = {}
       let saved: Equipment
       try {
         saved = await dataSource.transaction(async (em) => {
@@ -487,8 +489,12 @@ export function createEquipmentController(dataSource: DataSource): {
             changed.push('condition')
           }
           if (v.isSpare != null) {
-            e.isSpare = v.isSpare
-            changed.push('isSpare')
+            const stored = storedBoolean(e.isSpare) ?? false
+            if (v.isSpare !== stored) {
+              e.isSpare = v.isSpare
+              changed.push('isSpare')
+              flagChanges.isSpare = { from: stored, to: v.isSpare }
+            }
           }
           if ('notes' in v) {
             e.notes = v.notes ?? null
@@ -552,6 +558,7 @@ export function createEquipmentController(dataSource: DataSource): {
             resourceId: saved.id,
             details: {
               changed,
+              ...(Object.keys(flagChanges).length > 0 ? { flagChanges } : {}),
               ownerOrgSlug: target.ownerOrgSlug,
               targetPracticeSlug: v.ownerPracticeSlug ?? null,
             },

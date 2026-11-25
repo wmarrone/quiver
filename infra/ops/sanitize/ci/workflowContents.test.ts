@@ -123,7 +123,11 @@ describe('sanitize image workflow', () => {
       ]
         .map((match) => match[0])
         .sort()
-    expect(suite(image)).toEqual(suite(pullRequest))
+    const golden = 'src/testSetup/goldenHarness.integration.test.ts'
+    const shared = (names: string[]) => names.filter((name) => name !== golden)
+    expect(shared(suite(image))).toEqual(shared(suite(pullRequest)))
+    expect(suite(pullRequest)).toContain(golden)
+    expect(suite(image)).not.toContain(golden)
     expect(suite(image).length).toBeGreaterThan(3)
     const deploying = api.slice(
       api.indexOf('Record the deploying release'),

@@ -97,7 +97,7 @@ export class Location {
   tenure!: number | null
 
   /** Meaningful when tenure is owned. */
-  @Column({ type: 'tinyint', width: 1, nullable: true, name: 'has_mortgage' })
+  @Column({ type: 'boolean', nullable: true, name: 'has_mortgage' })
   hasMortgage!: boolean | null
 
   @Column({ type: 'date', nullable: true, name: 'occupied_since' })

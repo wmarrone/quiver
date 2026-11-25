@@ -555,6 +555,63 @@ const CATALOG_WRITES = [
   ],
 ] as const
 
+describe('create_iwms_record type keys', () => {
+  it('accepts payer_agreement and refuses an unknown or code-like contract type', async () => {
+    const accepted = respond(201, { slug: 'c1', contractType: 'payer_agreement' })
+    const created = await executeCreateIwmsRecord(
+      ctx(
+        {
+          resource: 'vendor_contract',
+          data: { scope: 'practice', vendorSlug: 'vend01', contractType: 'payer_agreement' },
+        },
+        { handle: accepted.handle },
+      ),
+    )
+    expect(created).toMatchObject({ kind: 'result', isError: false })
+    expect(accepted.requests[0]?.body).toContain('"contractType":"payer_agreement"')
+
+    const handle = vi.fn()
+    for (const contractType of ['not_a_type', 'consumer_credit', '12', '19', '20']) {
+      const rejected = await executeCreateIwmsRecord(
+        ctx(
+          {
+            resource: 'vendor_contract',
+            data: { scope: 'practice', vendorSlug: 'vend01', contractType },
+          },
+          { handle },
+        ),
+      )
+      expect(rejected.kind, contractType).toBe('invalid')
+    }
+    const crossField = await executeCreateIwmsRecord(
+      ctx(
+        {
+          resource: 'vendor_contract',
+          data: {
+            scope: 'practice',
+            vendorSlug: 'vend01',
+            contractType: 'insurance',
+            insuranceType: 'debt_financing',
+          },
+        },
+        { handle },
+      ),
+    )
+    expect(crossField.kind).toBe('invalid')
+    const license = await executeCreateIwmsRecord(
+      ctx(
+        {
+          resource: 'ops_license',
+          data: { scope: 'practice', licenseType: 'oem_supply', licenseNumber: 'X' },
+        },
+        { handle },
+      ),
+    )
+    expect(license.kind).toBe('invalid')
+    expect(handle).not.toHaveBeenCalled()
+  })
+})
+
 describe('composed writes stay on the home org', () => {
   it.each(CATALOG_WRITES)('creates %s without X-Org-Context', async (resource, data) => {
     const seen: Array<string | string[] | undefined> = []

@@ -28,6 +28,7 @@ sanitize_family="arn:aws:ecs:${ecs_region}:${ecs_account}:task-definition/quiver
 parameter="${SANITIZE_DEPLOYED_RELEASE_PARAMETER_ARN:?set SANITIZE_DEPLOYED_RELEASE_PARAMETER_ARN}"
 repository="${SANITIZE_REPOSITORY_ARN:?set SANITIZE_REPOSITORY_ARN}"
 audit="${SANITIZE_AUDIT_LOG_GROUP_ARN:?set SANITIZE_AUDIT_LOG_GROUP_ARN}"
+task_log="${SANITIZE_TASK_LOG_GROUP_ARN:?set SANITIZE_TASK_LOG_GROUP_ARN}"
 for role in "${reaper}" "${operator}" "${job}" "${ci}" "${release}"; do
   aws iam get-role --role-name "${role##*/}" >/dev/null
 done
@@ -78,6 +79,22 @@ is_allowed "$(sim "${operator}" ecs:TagResource "${sanitize_task}" "ContextKeyNa
 # Untagged RunTask is denied. A tagged RunTask names the cluster, both request tags, and the tag keys.
 not_allowed "$(sim "${operator}" ecs:RunTask "${sanitize_family}" "ContextKeyName=ecs:cluster,ContextKeyValues=${cluster},ContextKeyType=string")"
 is_allowed "$(sim "${operator}" ecs:RunTask "${sanitize_family}" "ContextKeyName=ecs:cluster,ContextKeyValues=${cluster},ContextKeyType=string" "ContextKeyName=aws:RequestTag/quiver:sanitize-run,ContextKeyValues=true,ContextKeyType=string" "ContextKeyName=aws:RequestTag/quiver:run-id,ContextKeyValues=20261028-abcd1234,ContextKeyType=string" "ContextKeyName=aws:TagKeys,ContextKeyValues=quiver:sanitize-run,quiver:run-id,ContextKeyType=stringList")"
+# QVR-256 `status` and `stop`. The policy names the task ARN pattern for DescribeTasks, not "*".
+# The first case is the check that AWS honors a resource-level DescribeTasks. If it is denied,
+# the fallback is the reaper's Resource "*" with ecs:cluster, registered under R8.7.
+is_allowed "$(sim "${operator}" ecs:DescribeTasks "${sanitize_task}" "ContextKeyName=ecs:cluster,ContextKeyValues=${cluster},ContextKeyType=string")"
+not_allowed "$(sim "${operator}" ecs:DescribeTasks "${sanitize_task}")"
+# Stop needs the cluster and the run tag. An untagged task (the reaper task) is refused.
+is_allowed "$(sim "${operator}" ecs:StopTask "${sanitize_task}" "ContextKeyName=ecs:cluster,ContextKeyValues=${cluster},ContextKeyType=string" "ContextKeyName=aws:ResourceTag/quiver:sanitize-run,ContextKeyValues=true,ContextKeyType=string")"
+not_allowed "$(sim "${operator}" ecs:StopTask "${sanitize_task}" "ContextKeyName=ecs:cluster,ContextKeyValues=${cluster},ContextKeyType=string")"
+not_allowed "$(sim "${operator}" ecs:ExecuteCommand "${sanitize_task}" "ContextKeyName=ecs:cluster,ContextKeyValues=${cluster},ContextKeyType=string")"
+# Reads reach the task's own streams and the run audit streams, not the reaper's.
+is_allowed "$(sim "${operator}" logs:GetLogEvents "${task_log}:log-stream:sanitize/sanitize/simulator")"
+is_allowed "$(sim "${operator}" logs:GetLogEvents "${audit}:log-stream:run/20261028-abcd1234")"
+not_allowed "$(sim "${operator}" logs:GetLogEvents "${task_log}:log-stream:reaper/reaper/simulator")"
+# The stop record is writable on stop streams only. The operator never writes a run stream.
+is_allowed "$(sim "${operator}" logs:PutLogEvents "${audit}:log-stream:stop/20261028-abcd1234/1")"
+not_allowed "$(sim "${operator}" logs:PutLogEvents "${audit}:log-stream:run/20261028-abcd1234")"
 # ListTagsForResource does not send ecs:cluster. The task ARN is the scope.
 is_allowed "$(sim "${job}" ecs:ListTagsForResource "${sanitize_task}")"
 not_allowed "$(sim "${job}" ecs:ListTagsForResource '*')"

@@ -165,6 +165,11 @@ function hoursFromLocation(loc: LocationResponse): NonNullable<LocationFormInput
   return rows
 }
 
+/** A stored tinyint 1 is checked. null stays unchecked. */
+export function mortgageChecked(value: boolean | number | null | undefined): boolean {
+  return value === true || value === 1
+}
+
 function fromLocation(loc: LocationResponse): LocationFormInput {
   return {
     name: loc.name,
@@ -189,7 +194,7 @@ function fromLocation(loc: LocationResponse): LocationFormInput {
     internalCode: loc.internalCode ?? '',
     timeZone: loc.timeZone ?? '',
     tenure: loc.tenure ?? '',
-    hasMortgage: loc.hasMortgage === true,
+    hasMortgage: mortgageChecked(loc.hasMortgage),
     occupiedSince: loc.occupiedSince ?? '',
     operatingSchedule: loc.operatingSchedule ?? '',
     operationalStatus: loc.operationalStatus ?? '',

@@ -4,8 +4,9 @@ import { loadMap } from '../map/loadMap.js'
 import type { MapEntry } from '../map/mapSchema.js'
 import type { LiveSchema, SqlConn } from './liveSchema.js'
 import { applySecretsNull } from '../sql/secretsNull.js'
-import { collapsedPath, stripUnmapped } from './dropUnmapped.js'
+import { stripUnmapped } from './dropUnmapped.js'
 import { applyJsonWrites } from '../transform/applyJsonWrites.js'
+import { caseWrites, isCount, isTransactionStatement } from '../testSetup/pagedSql.js'
 
 function entry(partial: Partial<MapEntry> & Pick<MapEntry, 'table' | 'action'>): MapEntry {
   return { semantic_role: 'operational_metadata', identifies: 'none', notes: 'fixture', ...partial }
@@ -23,7 +24,7 @@ describe('drop unmapped vendor keys', () => {
       counts,
     )
     expect(next).toEqual({ source: 'sample-data', stub: true, payload: { raw: 'keep-me' } })
-    expect(counts.get('data.foo')).toBe(1)
+    expect(counts.get('data.<other>')).toBe(1)
     expect(JSON.stringify(next)).not.toContain('vendor-token')
     const nested = new Map<string, number>()
     expect(
@@ -35,10 +36,10 @@ describe('drop unmapped vendor keys', () => {
         nested,
       ),
     ).toEqual({ ears: [{ transducer: 'air' }], kept: 'yes' })
-    expect(nested.get('data.ears[].surprise')).toBe(1)
+    expect(nested.get('data.ears[].<other>')).toBe(1)
     const emptied = new Map<string, number>()
     expect(stripUnmapped([{ extra: true }], 'blob', new Set(), new Set(), emptied)).toEqual([])
-    expect(emptied.get('blob[]')).toBe(1)
+    expect(emptied.get('blob.<other>')).toBe(1)
     const stopped = [{ rel: 'patient' }]
     expect(
       stripUnmapped(
@@ -66,13 +67,15 @@ describe('drop unmapped vendor keys', () => {
     const conn: SqlConn = {
       async query(sql: string, params?: unknown[]) {
         if (sql.includes('_sanitize_clone_watermark')) return [[{ run_id: 'run' }], []]
+        if (isTransactionStatement(sql)) return [[], []]
+        if (isCount(sql)) return [[{ n: 1 }], []]
         if (sql.startsWith('SELECT')) {
           return [
             [{ id: '4', doc: { source: 'sample-data', stub: true, foo: 'vendor-token' } }],
             [],
           ]
         }
-        updates.push(params?.[0])
+        for (const write of caseWrites(sql, params) ?? []) updates.push(write.value)
         return [[], []]
       },
     }
@@ -99,7 +102,8 @@ describe('drop unmapped vendor keys', () => {
     }
     expect(JSON.parse(String(updates[0]))).toEqual({ source: 'sample-data', stub: true })
     const report = chunks.join('')
-    expect(report).toContain('dropped json path cdr_patient_measure.data.foo')
+    expect(report).toContain('dropped json path cdr_patient_measure.data.<other>')
+    expect(report).not.toContain('data.foo')
     expect(report).not.toContain('vendor-token')
   })
 
@@ -107,6 +111,8 @@ describe('drop unmapped vendor keys', () => {
     const mapped: SqlConn = {
       async query(sql: string) {
         if (sql.includes('_sanitize_clone_watermark')) return [[{ run_id: 'run' }], []]
+        if (isTransactionStatement(sql)) return [[], []]
+        if (isCount(sql)) return [[{ n: 1 }], []]
         if (sql.startsWith('SELECT')) {
           return [[{ id: '4', doc: { source: 'sample-data', stub: true } }], []]
         }
@@ -128,6 +134,8 @@ describe('drop unmapped vendor keys', () => {
     const broken: SqlConn = {
       async query(sql: string) {
         if (sql.includes('_sanitize_clone_watermark')) return [[{ run_id: 'run' }], []]
+        if (isTransactionStatement(sql)) return [[], []]
+        if (isCount(sql)) return [[{ n: 1 }], []]
         return [[{ id: '4', doc: '{' }], []]
       },
     }
@@ -193,7 +201,7 @@ describe('safe table secrets', () => {
     expect(update?.params?.[0]).toBeNull()
   })
 
-  it('drops a scalar or a scalar array where the map expects objects', () => {
+  it('QVR-255-DROP-WARNING-UNIT: a wrong-shape mapped path is recorded as itself', () => {
     const mapped = new Set(['data.ears[].transducer'])
     const text = new Map<string, number>()
     expect(stripUnmapped({ ears: 'text' }, 'data', mapped, new Set(), text)).toEqual({})
@@ -203,7 +211,5 @@ describe('safe table secrets', () => {
       ears: [],
     })
     expect(list.get('data.ears[]')).toBe(1)
-    expect(collapsedPath('data.patient name[].x')).toBe('data.<key>[].x')
-    expect(collapsedPath('data.ears[].transducer')).toBe('data.ears[].transducer')
   })
 })
