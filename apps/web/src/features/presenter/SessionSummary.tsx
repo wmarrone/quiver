@@ -47,7 +47,11 @@ function SessionRow({ record }: { record: CarePresenterSessionRecord }) {
     <li className="flex flex-col gap-2 rounded-md border p-3" data-testid="presenter-session-row">
       <div className="flex flex-wrap items-center gap-2 text-sm">
         <span className="font-medium">{formatDateTime(session.startedAt)}</span>
-        <span className="text-muted-foreground">with {session.presenter.displayName}</span>
+        <span className="text-muted-foreground">
+          {session.actingAs != null
+            ? `with ${session.presenter.displayName}, acting as ${session.actingAs.displayName}`
+            : `with ${session.presenter.displayName}`}
+        </span>
         <Badge variant={session.status === 'ended' ? 'secondary' : 'success'}>
           {session.status === 'ended'
             ? 'Ended'

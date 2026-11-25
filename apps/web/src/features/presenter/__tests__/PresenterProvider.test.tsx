@@ -1,6 +1,7 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { ApiError } from '@quiver/api-client'
 import { PRESENTER_TIMERS, TEST_SCREENS, publishTestLiveData } from '@quiver/care-presenter'
+import { CARE_PRESENTER_SESSION_NOT_FOUND } from '@quiver/types'
 import { QueryClient } from '@tanstack/react-query'
 import { useEffect } from 'react'
 import { MemoryRouter, useNavigate } from 'react-router-dom'
@@ -51,6 +52,7 @@ const session = (over: Record<string, unknown> = {}) => ({
     appointmentTypeKey: null,
   },
   presenter: { slug: 'e'.repeat(24), displayName: 'Provider' },
+  actingAs: null,
   startedAt: '2026-11-22T12:00:00.000Z',
   endedAt: null,
   endReason: null,
@@ -316,6 +318,51 @@ describe('PresenterProvider', () => {
     )
   })
 
+  it('clears the wall when recording a screen or changing the visit returns 404', async () => {
+    const wall = blankWall()
+    mount(() => wall as unknown as Window)
+    await startAndPair(wall)
+    carePresenter.recordScreen.mockRejectedValue(
+      new ApiError({ type: 'about:blank', status: 404, title: 'Not found' }),
+    )
+    act(() => presenter.show('test-a'))
+    await flush()
+    await flush()
+    expect(presenter.session).toBeNull()
+    expect(sentTypes(wall)).toContain('end')
+
+    const wall2 = blankWall()
+    mount(() => wall2 as unknown as Window)
+    await startAndPair(wall2)
+    carePresenter.changeVisit.mockRejectedValue(
+      new ApiError({
+        type: 'about:blank',
+        status: 404,
+        title: 'Session is gone',
+        code: CARE_PRESENTER_SESSION_NOT_FOUND,
+      }),
+    )
+    await act(async () => {
+      await presenter.changeVisit(VISIT_SLUG)
+    })
+    expect(presenter.session).toBeNull()
+    expect(sentTypes(wall2)).toContain('end')
+  })
+
+  it('keeps the wall when changing to a visit the server cannot find', async () => {
+    const wall = blankWall()
+    mount(() => wall as unknown as Window)
+    await startAndPair(wall)
+    carePresenter.changeVisit.mockRejectedValue(
+      new ApiError({ type: 'about:blank', status: 404, title: 'Visit not found' }),
+    )
+    await expect(act(async () => presenter.changeVisit('missing-visit'))).rejects.toBeInstanceOf(
+      ApiError,
+    )
+    expect(presenter.session).not.toBeNull()
+    expect(sentTypes(wall)).not.toContain('end')
+  })
+
   it('re-renders a live screen in place when its data changes, without a new shown row (AC-09)', async () => {
     const wall = blankWall()
     mount(() => wall as unknown as Window)
@@ -506,6 +553,28 @@ describe('PresenterProvider', () => {
     })
     expect(presenter.session).toBeNull()
     expect(window.sessionStorage.getItem(PRESENTER_STORAGE_KEY)).toBeNull()
+  })
+
+  it('drops stored handles and opens no wall when resume returns 404', async () => {
+    window.sessionStorage.setItem(
+      PRESENTER_STORAGE_KEY,
+      JSON.stringify({
+        slug: SESSION_SLUG,
+        nonce: 'f'.repeat(32),
+        marker: 'ABCD',
+        xOrgContext: 'practice-slug',
+      }),
+    )
+    const openWindow = vi.fn(() => blankWall() as unknown as Window)
+    carePresenter.resume.mockRejectedValue(
+      new ApiError({ type: 'about:blank', status: 404, title: 'Not found' }),
+    )
+    mount(openWindow)
+    await flush()
+    await flush()
+    expect(presenter.session).toBeNull()
+    expect(window.sessionStorage.getItem(PRESENTER_STORAGE_KEY)).toBeNull()
+    expect(openWindow).not.toHaveBeenCalled()
   })
 })
 

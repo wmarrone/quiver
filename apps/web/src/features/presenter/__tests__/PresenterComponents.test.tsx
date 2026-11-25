@@ -105,6 +105,7 @@ describe('SessionSummary', () => {
                 appointmentTypeKey: null,
               },
               presenter: { slug: 'p'.repeat(24), displayName: 'Provider' },
+              actingAs: { slug: 'a'.repeat(24), displayName: 'Ada Target' },
               startedAt: '2026-11-22T12:00:00.000Z',
               endedAt: '2026-11-22T12:10:00.000Z',
               endReason: 'inactivity_timeout',
@@ -127,6 +128,7 @@ describe('SessionSummary', () => {
     }
     wrap(<SessionSummary patientSlug={PATIENT} />)
     expect(screen.getByText(/No activity for 60 minutes/)).toBeInTheDocument()
+    expect(screen.getByText(/with Provider, acting as Ada Target/)).toBeInTheDocument()
     expect(screen.getByText('Test screen A')).toBeInTheDocument()
   })
 
@@ -148,6 +150,7 @@ describe('SessionSummary', () => {
                 appointmentTypeKey: null,
               },
               presenter: { slug: 'p'.repeat(24), displayName: 'Provider' },
+              actingAs: null,
               startedAt: '2026-11-22T12:00:00.000Z',
               endedAt: '2026-11-22T12:10:00.000Z',
               endReason: 'provider_end',

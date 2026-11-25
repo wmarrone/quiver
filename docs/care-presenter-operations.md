@@ -4,7 +4,7 @@ This page is for operators and clinic leads. It covers what a provider sees, wha
 
 ## Who can use it
 
-There is no separate switch. A user who can open a patient in clinical review (the Clinical data or Bullseye grant, with PHI access) can start a display for that patient. Presenter mode is hidden when the build has no screens turned on. Acting as another user cannot start a display.
+There is no separate switch. A user who can open a patient in clinical review (the Clinical data or Bullseye grant, with PHI access) can start a display for that patient. Presenter mode is hidden when the build has no screens turned on. An operator acting as another user can start a display only when that user could open the patient themselves. The session history names both people. Starting, stopping, or changing who is being acted as still ends and clears the display.
 
 ## Starting a display
 

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { calendarDateInZone, isSameDayContinuation } from '../api/carePresenter.js'
 import {
+  carePresenterSessionSchema,
   changeCarePresenterVisitRequestSchema,
   endCarePresenterSessionRequestSchema,
   providerToWallMessageSchema,
@@ -79,6 +80,28 @@ describe('cross-window protocol', () => {
       providerToWallMessageSchema.safeParse({ v: 1, type: 'eval', nonce: NONCE }).success,
     ).toBe(false)
     expect(providerToWallMessageSchema.safeParse({ v: 1, type: 'end' }).success).toBe(false)
+  })
+
+  it('keeps actingAs on a presenter session', () => {
+    const parsed = carePresenterSessionSchema.safeParse({
+      slug: 'a'.repeat(24),
+      status: 'ended',
+      patientSlug: 'b'.repeat(24),
+      visit: {
+        slug: 'c'.repeat(24),
+        scheduledAt: null,
+        calendarDate: null,
+        appointmentTypeKey: null,
+      },
+      presenter: { slug: 'd'.repeat(24), displayName: 'Pat Provider' },
+      actingAs: { slug: 'e'.repeat(24), displayName: 'Ada Target' },
+      startedAt: '2026-03-10T16:00:00.000Z',
+      endedAt: null,
+      endReason: null,
+      liveScreenKey: null,
+    })
+    expect(parsed.success).toBe(true)
+    if (parsed.success) expect(parsed.data.actingAs?.displayName).toBe('Ada Target')
   })
 
   it('accepts a wall state report for a neutral wall', () => {

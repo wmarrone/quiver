@@ -8901,6 +8901,13 @@ entries:
     identifies: patient
     notes: One provider presenting to one patient. Ids remap. No name, date of birth, or screen content.
   - table: care_presenter_session
+    column: acting_as_user_id
+    action: structural_remap
+    semantic_role: quiver_surrogate
+    identifies: staff_user
+    notes: FK user.id. The user being acted as when the session started. Null when the presenter was not acting as anyone.
+    remap_format: surrogate_int
+  - table: care_presenter_session
     column: active_presenter_user_id
     action: keep
     semantic_role: quiver_surrogate

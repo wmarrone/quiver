@@ -1,4 +1,4 @@
-import type { CarePresenterApi } from '@quiver/api-client'
+import { ApiError, type CarePresenterApi } from '@quiver/api-client'
 import {
   findPresentable,
   type PresentableScreen,
@@ -21,6 +21,8 @@ export interface PresenterEffectHost {
   recordChain: { current: Promise<void> }
   pendingEnd: { current: Promise<void> }
   teardownLocal: () => void
+  /** A 404 means the server already ended the session (for example an act-as mismatch). */
+  onSessionLost: () => void
   setLastEnded: (
     ended: { patientSlug: string; visitSlug: string; reason: CarePresenterEndReason } | null,
   ) => void
@@ -68,7 +70,9 @@ export function applyPresenterEffect(
         )
       host.recordChain.current = host.recordChain.current.then(call).then(
         () => undefined,
-        () => undefined,
+        (err: unknown) => {
+          if (err instanceof ApiError && err.status === 404) host.onSessionLost()
+        },
       )
       return
     }
@@ -76,7 +80,9 @@ export function applyPresenterEffect(
       const call = () => host.client.recordHidden(s.slug, s.xOrgContext)
       host.recordChain.current = host.recordChain.current.then(call).then(
         () => undefined,
-        () => undefined,
+        (err: unknown) => {
+          if (err instanceof ApiError && err.status === 404) host.onSessionLost()
+        },
       )
       return
     }

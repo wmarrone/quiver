@@ -28,6 +28,12 @@ export const CARE_PRESENTER_END_REASONS = [
 
 export type CarePresenterEndReason = (typeof CARE_PRESENTER_END_REASONS)[number]
 
+/**
+ * Problem `code` when the presenter session is gone.
+ * The wall clears on this code. A missing visit uses a different 404 and does not.
+ */
+export const CARE_PRESENTER_SESSION_NOT_FOUND = 'presenter_session_not_found'
+
 /** Reasons the provider window may report. The server alone decides the remaining reasons. */
 export const CARE_PRESENTER_CLIENT_END_REASONS = [
   'provider_end',
@@ -68,6 +74,8 @@ export interface CarePresenterSession {
   patientSlug: string
   visit: CarePresenterVisitRef
   presenter: { slug: string; displayName: string }
+  /** The user being acted as when the session started. Null when it was not. */
+  actingAs: { slug: string; displayName: string } | null
   startedAt: string
   endedAt: string | null
   endReason: CarePresenterEndReason | null

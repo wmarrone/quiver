@@ -114,6 +114,7 @@ describeDb('care presenter store against MySQL', () => {
       presenterUserId: user.id,
       startedAt: started,
     })
+    expect(open.actingAsUserId).toBeNull()
     await expect(
       store.insertSession({
         orgId: org.id,
@@ -195,5 +196,29 @@ describeDb('care presenter store against MySQL', () => {
     expect(finalized.find((row) => row.sessionId === again.id)).toBeUndefined()
     const stillOpen = await store.findOpenSessionForUser(org.id, user.id)
     expect(stillOpen?.id).toBe(again.id)
+
+    const acted = await store.insertSession({
+      orgId: org.id,
+      patientId: savedPatient.id,
+      visitId: savedVisit.id,
+      presenterUserId: held.id,
+      actingAsUserId: user.id,
+      startedAt: now,
+    })
+    expect(acted.actingAsUserId).toBe(user.id)
+    const mismatch = await service.resume({
+      orgId: org.id,
+      presenterUserId: held.id,
+      slug: acted.slug,
+      actingAsUserId: null,
+    })
+    expect(mismatch.kind).toBe('acting_as_mismatch')
+    if (mismatch.kind !== 'acting_as_mismatch') throw new Error('expected a mismatch')
+    expect(mismatch.finalized?.endReason).toBe('acting_as_change')
+    expect(mismatch.finalized?.actingAsUserId).toBe(user.id)
+    const closed = await store.findSessionBySlug(org.id, acted.slug)
+    expect(closed?.endReason).toBe('acting_as_change')
+    expect(closed?.endedAt).not.toBeNull()
+    expect(await store.endSessionIfOpen(acted.id, now, 'acting_as_change')).toBe(false)
   })
 })

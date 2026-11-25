@@ -1,4 +1,8 @@
-import { CARE_PRESENTER_CLOSE_GRACE_MS, CARE_PRESENTER_STALE_AFTER_MS } from '@quiver/types'
+import {
+  CARE_PRESENTER_CLOSE_GRACE_MS,
+  CARE_PRESENTER_SESSION_NOT_FOUND,
+  CARE_PRESENTER_STALE_AFTER_MS,
+} from '@quiver/types'
 import express from 'express'
 import request from 'supertest'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -41,6 +45,24 @@ function principal(overrides: Partial<Principal> = {}): Principal {
     effectiveOrgId: PRESENTER_ORG,
     canAccessPhi: true,
     ...overrides,
+  })
+}
+
+/** Operator at the keyboard, acting as user 77. The session stays owned by the operator. */
+function actingAs(overrides: Partial<Principal> = {}): Principal {
+  return principal({
+    userId: 77,
+    homeUserId: PRESENTER_USER,
+    actingAsUserId: 77,
+    ...overrides,
+  })
+}
+
+function presenterAudits(auditLog: { mock: { calls: unknown[][] } }): unknown[][] {
+  const actions: readonly string[] = Object.values(CARE_PRESENTER_AUDIT_ACTIONS)
+  return auditLog.mock.calls.filter((call) => {
+    const action = (call[0] as { action?: string }).action
+    return action != null && actions.includes(action)
   })
 }
 
@@ -118,37 +140,115 @@ describe('presenter session routes', () => {
       expect((await request(app).post('/api/cdr/presenter-sessions').send(START)).status).toBe(201)
     })
 
-    it('403s starting under act-as and writes nothing', async () => {
-      const h = harness(principal({ actingAsUserId: 77 }))
+    it('403s starting under act-as when the caller lacks the clinical grant, and writes no presenter audit', async () => {
+      grant([])
+      const h = harness(actingAs())
       const res = await request(h.app).post('/api/cdr/presenter-sessions').send(START)
       expect(res.status).toBe(403)
       expect(h.store.sessions).toHaveLength(0)
-      expect(h.auditLog).not.toHaveBeenCalled()
+      expect(presenterAudits(h.auditLog)).toHaveLength(0)
     })
 
-    it('403s the other session routes under act-as but allows end', async () => {
-      const h = harness()
+    it('starts under act-as, stores the target, and names them in history', async () => {
+      const h = harness(actingAs())
       const start = await request(h.app).post('/api/cdr/presenter-sessions').send(START)
-      const slug = start.body.session.slug as string
-      h.as(principal({ actingAsUserId: 77 }))
-      expect(
-        (await request(h.app).post(`/api/cdr/presenter-sessions/${slug}/heartbeat`)).status,
-      ).toBe(403)
-      expect(
-        (
-          await request(h.app).post(`/api/cdr/presenter-sessions/${slug}/screens`).send({
-            kind: 'shown',
-            screenKey: 'test-a',
-            readiness: 'ready',
-            isTestScreen: true,
-          })
-        ).status,
-      ).toBe(403)
-      const end = await request(h.app)
+      expect(start.status).toBe(201)
+      expect(h.store.sessions[0]?.presenterUserId).toBe(PRESENTER_USER)
+      expect(h.store.sessions[0]?.actingAsUserId).toBe(77)
+      expect(start.body.session.actingAs).toEqual({
+        slug: slug24('actas'),
+        displayName: 'Ada Target',
+      })
+      const [, who] = h.auditLog.mock.calls.find(
+        (call) => (call[0] as { action: string }).action === CARE_PRESENTER_AUDIT_ACTIONS.started,
+      )!
+      expect(who).toMatchObject({ homeUserId: PRESENTER_USER, actingAsUserId: 77 })
+      const listed = await request(h.app).get(
+        `/api/cdr/patients/${slug24('patone')}/presenter-sessions`,
+      )
+      expect(listed.status).toBe(200)
+      expect(listed.body.items[0].session.actingAs.displayName).toBe('Ada Target')
+    })
+
+    it('ends under act-as, and the end audit keeps the stored target after act-as stops', async () => {
+      const h = harness(actingAs())
+      const slug = (await request(h.app).post('/api/cdr/presenter-sessions').send(START)).body
+        .session.slug as string
+      h.auditLog.mockClear()
+      const ended = await request(h.app)
         .post(`/api/cdr/presenter-sessions/${slug}/end`)
+        .send({ reason: 'provider_end' })
+      expect(ended.status).toBe(200)
+      expect(h.auditLog.mock.calls[0]![0]).toMatchObject({
+        action: CARE_PRESENTER_AUDIT_ACTIONS.ended,
+        actingAsUserId: 77,
+      })
+      const again = harness()
+      const slug2 = (await request(again.app).post('/api/cdr/presenter-sessions').send(START)).body
+        .session.slug as string
+      again.store.sessions[0]!.actingAsUserId = 77
+      again.as(principal())
+      again.auditLog.mockClear()
+      const stopped = await request(again.app)
+        .post(`/api/cdr/presenter-sessions/${slug2}/end`)
         .send({ reason: 'acting_as_change' })
-      expect(end.status).toBe(200)
-      expect(end.body.session.status).toBe('ended')
+      expect(stopped.status).toBe(200)
+      expect(again.auditLog.mock.calls[0]![0]).toMatchObject({ actingAsUserId: 77 })
+      expect(again.auditLog.mock.calls[0]![1]).toMatchObject({ actingAsUserId: null })
+    })
+
+    it('404s resume when acting-as no longer matches, then resume and heartbeat of the ended row write no second end', async () => {
+      const h = harness(actingAs())
+      const slug = (await request(h.app).post('/api/cdr/presenter-sessions').send(START)).body
+        .session.slug as string
+      h.as(principal())
+      h.auditLog.mockClear()
+      const resumed = await request(h.app).post(`/api/cdr/presenter-sessions/${slug}/resume`)
+      expect(resumed.status).toBe(404)
+      expect(resumed.body.code).toBe(CARE_PRESENTER_SESSION_NOT_FOUND)
+      expect(h.store.sessions[0]?.endReason).toBe('acting_as_change')
+      expect(presenterAudits(h.auditLog)).toHaveLength(1)
+      expect(h.auditLog.mock.calls[0]![0]).toMatchObject({
+        action: CARE_PRESENTER_AUDIT_ACTIONS.ended,
+        actingAsUserId: 77,
+        details: { reason: 'acting_as_change', finalizedBy: 'server' },
+      })
+      h.auditLog.mockClear()
+      const again = await request(h.app).post(`/api/cdr/presenter-sessions/${slug}/resume`)
+      expect(again.status).toBe(200)
+      expect(again.body.session.status).toBe('ended')
+      expect(
+        presenterAudits(h.auditLog).map((call) => (call[0] as { action: string }).action),
+      ).not.toContain(CARE_PRESENTER_AUDIT_ACTIONS.ended)
+      const beat = await request(h.app).post(`/api/cdr/presenter-sessions/${slug}/heartbeat`)
+      expect(beat.status).toBe(200)
+      expect(beat.body.session.status).toBe('ended')
+      expect(
+        presenterAudits(h.auditLog).map((call) => (call[0] as { action: string }).action),
+      ).not.toContain(CARE_PRESENTER_AUDIT_ACTIONS.ended)
+    })
+
+    it('404s a heartbeat that starts act-as on a session that was not, and audits the end once', async () => {
+      const h = harness()
+      const slug = (await request(h.app).post('/api/cdr/presenter-sessions').send(START)).body
+        .session.slug as string
+      h.as(actingAs())
+      h.auditLog.mockClear()
+      const [beat, screen] = await Promise.all([
+        request(h.app).post(`/api/cdr/presenter-sessions/${slug}/heartbeat`),
+        request(h.app).post(`/api/cdr/presenter-sessions/${slug}/screens`).send({
+          kind: 'shown',
+          screenKey: 'test-a',
+          readiness: 'ready',
+          isTestScreen: true,
+        }),
+      ])
+      expect([beat.status, screen.status].sort()).toEqual(expect.arrayContaining([404]))
+      const ended = presenterAudits(h.auditLog).filter(
+        (call) => (call[0] as { action: string }).action === CARE_PRESENTER_AUDIT_ACTIONS.ended,
+      )
+      expect(ended).toHaveLength(1)
+      expect(h.store.sessions[0]?.endReason).toBe('acting_as_change')
     })
 
     it('404s a patient or visit in another org', async () => {
@@ -297,6 +397,19 @@ describe('presenter session routes', () => {
       expect(h.store.screens).toHaveLength(2)
     })
 
+    it('404s a missing visit without ending the session', async () => {
+      const h = harness()
+      const slug = (await request(h.app).post('/api/cdr/presenter-sessions').send(START)).body
+        .session.slug as string
+      const res = await request(h.app)
+        .patch(`/api/cdr/presenter-sessions/${slug}/visit`)
+        .send({ visitSlug: slug24('missing') })
+      expect(res.status).toBe(404)
+      expect(res.body.title).toBe('Visit not found')
+      expect(res.body.code).toBeUndefined()
+      expect(h.store.sessions[0]?.endedAt).toBeNull()
+    })
+
     it('409s a visit on a different day and leaves the session open', async () => {
       const h = harness()
       const slug = (await request(h.app).post('/api/cdr/presenter-sessions').send(START)).body
@@ -391,6 +504,22 @@ describe('presenter session routes', () => {
       expect(h.auditLog.mock.calls[0]![0]).toMatchObject({
         actorUserId: PRESENTER_USER,
         actingAsUserId: null,
+      })
+    })
+
+    it('keeps a swept session’s stored acting-as even when the caller is someone else', async () => {
+      const h = harness(actingAs())
+      const slug = (await request(h.app).post('/api/cdr/presenter-sessions').send(START)).body
+        .session.slug as string
+      await request(h.app).post(`/api/cdr/presenter-sessions/${slug}/suspend`)
+      h.advance(CARE_PRESENTER_CLOSE_GRACE_MS + 1_000)
+      h.auditLog.mockClear()
+      h.as(principal({ userId: 4, homeUserId: 4, actingAsUserId: null }))
+      await request(h.app).get('/api/cdr/presenter-sessions/active')
+      expect(h.auditLog.mock.calls[0]![0]).toMatchObject({
+        actorUserId: PRESENTER_USER,
+        actingAsUserId: 77,
+        details: { finalizedBy: 'server' },
       })
     })
 

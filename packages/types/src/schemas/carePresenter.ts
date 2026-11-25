@@ -49,6 +49,7 @@ export const carePresenterSessionSchema = z.object({
   patientSlug: z.string(),
   visit: visitRefSchema,
   presenter: z.object({ slug: z.string(), displayName: z.string() }),
+  actingAs: z.object({ slug: z.string(), displayName: z.string() }).nullable(),
   startedAt: z.string(),
   endedAt: z.string().nullable(),
   endReason: endReasonSchema.nullable(),

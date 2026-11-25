@@ -362,6 +362,11 @@ export const integrationShardSplit: IntegrationShardSplit = {
       shard: 2,
     },
     {
+      path: 'tests/integration/carePresenter/carePresenterActAs.integration.test.ts',
+      ms: 4000,
+      shard: 2,
+    },
+    {
       path: 'apps/api/src/__tests__/iwms/storedFlags.api.integration.test.ts',
       ms: 8000,
       shard: 2,

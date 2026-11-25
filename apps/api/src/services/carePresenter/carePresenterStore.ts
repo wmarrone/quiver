@@ -11,6 +11,7 @@ export interface PresenterSessionRow {
   patientId: number
   visitId: string
   presenterUserId: number
+  actingAsUserId: number | null
   startedAt: Date
   lastSeenAt: Date
   suspendedAt: Date | null
@@ -58,6 +59,8 @@ export interface NewPresenterSession {
   patientId: number
   visitId: string
   presenterUserId: number
+  /** Null when the session was not started under act-as. */
+  actingAsUserId?: number | null
   startedAt: Date
 }
 

@@ -1,5 +1,5 @@
 {
-  "head": "1745645100137",
+  "head": "1745645100138",
   "names": [
     "AddOrgScopedSecretCiphertext1745645100073",
     "AssistantDeactivateToken1745645100132",
@@ -11,6 +11,7 @@
     "BootstrapArrowAudiology1745644800001",
     "BullseyeSimulatorFeature1745645100013",
     "BullseyeViewerFeature1745645100012",
+    "CarePresenterActingAsUser1745645100138",
     "CarePresenterSessions1745645100137",
     "CdrAdjustmentTypeMapping1745645100126",
     "CdrAppointmentTypePayerChannel1745645100038",

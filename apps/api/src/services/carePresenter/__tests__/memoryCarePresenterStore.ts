@@ -96,6 +96,7 @@ export function createMemoryCarePresenterStore(fx: MemoryFixtures): CarePresente
         patientId: row.patientId,
         visitId: row.visitId,
         presenterUserId: row.presenterUserId,
+        actingAsUserId: row.actingAsUserId ?? null,
         startedAt: row.startedAt,
         lastSeenAt: row.startedAt,
         suspendedAt: null,
@@ -229,6 +230,7 @@ export function presenterFixtures(): MemoryFixtures {
     users: [
       { id: PRESENTER_USER, slug: slug24('userone'), firstName: 'Pat', lastName: 'Provider' },
       { id: 4, slug: slug24('usertwo'), firstName: 'Sam', lastName: 'Staff' },
+      { id: 77, slug: slug24('actas'), firstName: 'Ada', lastName: 'Target' },
     ],
   }
 }

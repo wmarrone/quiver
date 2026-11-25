@@ -173,6 +173,15 @@ describe('presenter session service', () => {
       })
     })
 
+    it('reports a missing visit without ending the session', async () => {
+      const { service, store, base, start } = setup()
+      const { session } = await start(slug24('visitone'))
+      expect(
+        await service.changeVisit({ ...base, slug: session.slug, visitSlug: slug24('missing') }),
+      ).toEqual({ kind: 'visit_not_found' })
+      expect(store.sessions[0]?.endedAt).toBeNull()
+    })
+
     it('requires a new session for a different patient', async () => {
       const { service, base, start } = setup()
       const { session } = await start(slug24('visitone'))
@@ -434,5 +443,72 @@ describe('presenter session service', () => {
         isTestScreen: true,
       }),
     ).toEqual({ kind: 'not_active' })
+  })
+
+  it('ends an open session once when acting-as no longer matches, and leaves an ended one alone', async () => {
+    const { service, store, base, start } = setup()
+    const started = await service.start({
+      ...base,
+      patientSlug: slug24('patone'),
+      visitSlug: slug24('visitone'),
+      actingAsUserId: 77,
+    })
+    if (started.kind !== 'ok') throw new Error('start failed')
+    expect(started.session.actingAs).toEqual({
+      slug: slug24('actas'),
+      displayName: 'Ada Target',
+    })
+    expect(store.sessions[0]?.actingAsUserId).toBe(77)
+    const mismatch = await service.resume({
+      ...base,
+      slug: started.session.slug,
+      actingAsUserId: null,
+    })
+    expect(mismatch.kind).toBe('acting_as_mismatch')
+    if (mismatch.kind !== 'acting_as_mismatch') return
+    expect(mismatch.finalized?.actingAsUserId).toBe(77)
+    expect(mismatch.finalized?.endReason).toBe('acting_as_change')
+    const again = await service.resume({
+      ...base,
+      slug: started.session.slug,
+      actingAsUserId: null,
+    })
+    expect(again.kind).toBe('ok')
+    expect(store.sessions.filter((row) => row.endReason === 'acting_as_change')).toHaveLength(1)
+
+    const plain = await start()
+    const beat = await service.heartbeat({
+      ...base,
+      slug: plain.session.slug,
+      actingAsUserId: 77,
+    })
+    expect(beat.kind).toBe('acting_as_mismatch')
+    await service.end({ ...base, slug: plain.session.slug, reason: 'provider_end' })
+    const afterEnd = await service.heartbeat({
+      ...base,
+      slug: plain.session.slug,
+      actingAsUserId: null,
+    })
+    expect(afterEnd.kind).toBe('ok')
+  })
+
+  it('lets only one of two mismatched commands win the end', async () => {
+    const { service, store, base, start } = setup()
+    const started = await start()
+    const [a, b] = await Promise.all([
+      service.heartbeat({ ...base, slug: started.session.slug, actingAsUserId: 77 }),
+      service.recordScreen({
+        ...base,
+        slug: started.session.slug,
+        actingAsUserId: 77,
+        kind: 'shown',
+        screenKey: 'test-a',
+        readiness: 'ready',
+        isTestScreen: true,
+      }),
+    ])
+    const won = [a, b].filter((row) => row.kind === 'acting_as_mismatch' && row.finalized != null)
+    expect(won).toHaveLength(1)
+    expect(store.sessions[0]?.endReason).toBe('acting_as_change')
   })
 })

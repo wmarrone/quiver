@@ -42,6 +42,10 @@ export class CarePresenterSession {
   @Column({ type: 'int', name: 'presenter_user_id' })
   presenterUserId!: number
 
+  /** Set when the operator started the session while acting as this user. Null otherwise. */
+  @Column({ type: 'int', name: 'acting_as_user_id', nullable: true })
+  actingAsUserId!: number | null
+
   @Column({ type: 'datetime', precision: 3, name: 'started_at' })
   startedAt!: Date
 
@@ -94,6 +98,10 @@ export class CarePresenterSession {
   @ManyToOne(() => User, { onDelete: 'RESTRICT' })
   @JoinColumn({ name: 'presenter_user_id' })
   presenter!: User
+
+  @ManyToOne(() => User, { onDelete: 'RESTRICT', nullable: true })
+  @JoinColumn({ name: 'acting_as_user_id' })
+  actingAsUser!: User | null
 
   @BeforeInsert()
   setSlugIfEmpty(): void {

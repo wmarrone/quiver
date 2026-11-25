@@ -35,8 +35,17 @@ export interface FinalizedSession {
   patientId: number
   visitId: string
   presenterUserId: number
+  /** Who was being acted as when the session started. Null when it was not. */
+  actingAsUserId: number | null
   endReason: CarePresenterEndReason
   endedAt: Date
+}
+
+/** An open session's acting-as identity no longer matches the caller. */
+export type ActingAsMismatch = {
+  kind: 'acting_as_mismatch'
+  /** Set only when this request won `endSessionIfOpen`. */
+  finalized: FinalizedSession | null
 }
 
 export type StartOutcome =
@@ -61,8 +70,21 @@ export type ResumeOutcome =
       visitId: string
     }
   | { kind: 'not_found' }
+  | ActingAsMismatch
 
 export type SessionOutcome =
+  | {
+      kind: 'ok'
+      session: CarePresenterSession
+      sessionId: number
+      patientId: number
+      visitId: string
+    }
+  | { kind: 'not_found' }
+  | ActingAsMismatch
+
+/** Suspend is not acting-as gated. A tab-close keepalive must always land. */
+export type SuspendOutcome =
   | {
       kind: 'ok'
       session: CarePresenterSession
@@ -79,6 +101,8 @@ export type EndOutcome =
       sessionId: number
       patientId: number
       visitId: string
+      /** Stored at start. The end audit uses this, not the caller's current act-as. */
+      actingAsUserId: number | null
     }
   | { kind: 'already_ended'; session: CarePresenterSession }
   | { kind: 'not_found' }
@@ -87,11 +111,16 @@ export type RecordScreenOutcome =
   | { kind: 'ok'; screen: CarePresenterShownScreen | null; deduped: boolean }
   | { kind: 'not_found' }
   | { kind: 'not_active' }
+  | ActingAsMismatch
 
 export type ChangeVisitOutcome =
   | { kind: 'ok'; session: CarePresenterSession }
+  /** The session slug is not this presenter's open or ended session. */
   | { kind: 'not_found' }
+  /** The session is intact. The requested visit is not in this organization. */
+  | { kind: 'visit_not_found' }
   | { kind: 'not_active' }
+  | ActingAsMismatch
   /** A different patient, or a visit on a different day: the session must end (AC-42). */
   | { kind: 'visit_change_required' }
 
@@ -103,23 +132,31 @@ export interface CarePresenterService {
     presenterUserId: number
     patientSlug: string
     visitSlug: string
+    actingAsUserId?: number | null
   }): Promise<StartOutcome>
   findActive(input: {
     orgId: number
     presenterUserId: number
   }): Promise<CarePresenterSession | null>
-  resume(input: { orgId: number; presenterUserId: number; slug: string }): Promise<ResumeOutcome>
+  resume(input: {
+    orgId: number
+    presenterUserId: number
+    slug: string
+    actingAsUserId?: number | null
+  }): Promise<ResumeOutcome>
   heartbeat(input: {
     orgId: number
     presenterUserId: number
     slug: string
+    actingAsUserId?: number | null
   }): Promise<SessionOutcome>
-  suspend(input: { orgId: number; presenterUserId: number; slug: string }): Promise<SessionOutcome>
+  suspend(input: { orgId: number; presenterUserId: number; slug: string }): Promise<SuspendOutcome>
   recordScreen(
     input: {
       orgId: number
       presenterUserId: number
       slug: string
+      actingAsUserId?: number | null
     } & (
       | {
           kind: 'shown'
@@ -135,6 +172,7 @@ export interface CarePresenterService {
     presenterUserId: number
     slug: string
     visitSlug: string
+    actingAsUserId?: number | null
   }): Promise<ChangeVisitOutcome>
   end(input: {
     orgId: number
@@ -179,16 +217,23 @@ export function createCarePresenterService(
     rows: PresenterSessionRow[],
   ): Promise<CarePresenterSession[]> {
     if (rows.length === 0) return []
+    const userIds = new Set<number>()
+    for (const row of rows) {
+      userIds.add(row.presenterUserId)
+      if (row.actingAsUserId != null) userIds.add(row.actingAsUserId)
+    }
     const [patients, visits, users, openScreens] = await Promise.all([
       store.findPatientsByIds(orgId, [...new Set(rows.map((r) => r.patientId))]),
       store.findVisitsByIds(orgId, [...new Set(rows.map((r) => r.visitId))]),
-      store.findUsersByIds([...new Set(rows.map((r) => r.presenterUserId))]),
+      store.findUsersByIds([...userIds]),
       store.findOpenScreens(rows.map((r) => r.id)),
     ])
     return rows.map((row) => {
       const patient = patients.find((p) => p.id === row.patientId)
       const visit = visits.find((v) => v.id === row.visitId)
       const user = users.find((u) => u.id === row.presenterUserId)
+      const acted =
+        row.actingAsUserId == null ? null : users.find((u) => u.id === row.actingAsUserId)
       const open = openScreens.find((s) => s.sessionId === row.id)
       return {
         slug: row.slug,
@@ -202,6 +247,13 @@ export function createCarePresenterService(
           slug: user?.slug ?? '',
           displayName: `${user?.firstName ?? ''} ${user?.lastName ?? ''}`.trim(),
         },
+        actingAs:
+          acted == null
+            ? null
+            : {
+                slug: acted.slug,
+                displayName: `${acted.firstName} ${acted.lastName}`.trim(),
+              },
         startedAt: row.startedAt.toISOString(),
         endedAt: row.endedAt?.toISOString() ?? null,
         endReason: (row.endReason as CarePresenterEndReason | null) ?? null,
@@ -236,6 +288,37 @@ export function createCarePresenterService(
       givenName: patient?.givenName ?? '',
       familyName: patient?.familyName ?? '',
       dateOfBirth: patient?.dateOfBirth ?? null,
+    }
+  }
+
+  /**
+   * Open rows only. A mismatch ends the session as `acting_as_change` (compare-and-set).
+   * Already-ended rows proceed so resume and heartbeat keep returning them.
+   * `suspend` does not call this: a tab-close keepalive must always land.
+   */
+  async function actingAsGate(
+    row: PresenterSessionRow,
+    actingAsUserId: number | null,
+  ): Promise<{ kind: 'proceed' } | ActingAsMismatch> {
+    if (row.endedAt != null) return { kind: 'proceed' }
+    if ((row.actingAsUserId ?? null) === (actingAsUserId ?? null)) return { kind: 'proceed' }
+    const endedAt = clock()
+    const won = await store.endSessionIfOpen(row.id, endedAt, 'acting_as_change')
+    return {
+      kind: 'acting_as_mismatch',
+      finalized: won
+        ? {
+            sessionId: row.id,
+            orgId: row.orgId,
+            slug: row.slug,
+            patientId: row.patientId,
+            visitId: row.visitId,
+            presenterUserId: row.presenterUserId,
+            actingAsUserId: row.actingAsUserId,
+            endReason: 'acting_as_change',
+            endedAt,
+          }
+        : null,
     }
   }
 
@@ -287,6 +370,7 @@ export function createCarePresenterService(
             patientId: row.patientId,
             visitId: row.visitId,
             presenterUserId: row.presenterUserId,
+            actingAsUserId: row.actingAsUserId,
             endReason: reason,
             endedAt,
           })
@@ -310,6 +394,7 @@ export function createCarePresenterService(
           patientId: patient.id,
           visitId: visit.id,
           presenterUserId: input.presenterUserId,
+          actingAsUserId: input.actingAsUserId ?? null,
           startedAt: now,
         })
       } catch (err) {
@@ -337,6 +422,8 @@ export function createCarePresenterService(
     async resume(input) {
       const row = await ownSession(input.orgId, input.presenterUserId, input.slug)
       if (row == null) return { kind: 'not_found' }
+      const gate = await actingAsGate(row, input.actingAsUserId ?? null)
+      if (gate.kind === 'acting_as_mismatch') return gate
       const base = { sessionId: row.id, patientId: row.patientId, visitId: row.visitId }
       if (row.endedAt != null) {
         return { kind: 'ok', session: await toDto(input.orgId, row), label: null, ...base }
@@ -355,6 +442,8 @@ export function createCarePresenterService(
     async heartbeat(input) {
       const row = await ownSession(input.orgId, input.presenterUserId, input.slug)
       if (row == null) return { kind: 'not_found' }
+      const gate = await actingAsGate(row, input.actingAsUserId ?? null)
+      if (gate.kind === 'acting_as_mismatch') return gate
       const base = { sessionId: row.id, patientId: row.patientId, visitId: row.visitId }
       if (row.endedAt != null)
         return { kind: 'ok', session: await toDto(input.orgId, row), ...base }
@@ -378,6 +467,8 @@ export function createCarePresenterService(
     async recordScreen(input) {
       const row = await ownSession(input.orgId, input.presenterUserId, input.slug)
       if (row == null) return { kind: 'not_found' }
+      const gate = await actingAsGate(row, input.actingAsUserId ?? null)
+      if (gate.kind === 'acting_as_mismatch') return gate
       if (row.endedAt != null) return { kind: 'not_active' }
       const now = clock()
       await store.touchSession(row.id, { lastSeenAt: now })
@@ -407,9 +498,11 @@ export function createCarePresenterService(
     async changeVisit(input) {
       const row = await ownSession(input.orgId, input.presenterUserId, input.slug)
       if (row == null) return { kind: 'not_found' }
+      const gate = await actingAsGate(row, input.actingAsUserId ?? null)
+      if (gate.kind === 'acting_as_mismatch') return gate
       if (row.endedAt != null) return { kind: 'not_active' }
       const next = await store.findVisitBySlug(input.orgId, input.visitSlug)
-      if (next == null) return { kind: 'not_found' }
+      if (next == null) return { kind: 'visit_not_found' }
       const [current] = await store.findVisitsByIds(input.orgId, [row.visitId])
       const [patient] = await store.findPatientsByIds(input.orgId, [row.patientId])
       const [nextPatient] = await store.findPatientsByIds(input.orgId, [next.patientId])
@@ -440,6 +533,7 @@ export function createCarePresenterService(
         sessionId: row.id,
         patientId: row.patientId,
         visitId: row.visitId,
+        actingAsUserId: row.actingAsUserId,
       }
     },
 

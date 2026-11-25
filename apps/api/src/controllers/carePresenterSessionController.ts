@@ -4,6 +4,7 @@ import {
   endCarePresenterSessionRequestSchema,
   recordCarePresenterScreenRequestSchema,
   startCarePresenterSessionRequestSchema,
+  CARE_PRESENTER_SESSION_NOT_FOUND,
   type CarePresenterEndReason,
 } from '@quiver/types'
 import {
@@ -19,8 +20,6 @@ import { requireAuditLog } from '../services/audit/requireAuditLog'
 import type { Principal } from '../types/principal'
 import { requireSlugParam, parseResourceSlugParam } from '../util/resourceSlug'
 import { parseBody } from '../util/zodBody'
-
-const ACT_AS_DETAIL = 'Presenter mode is not available while acting as another user.'
 
 export interface CarePresenterSessionController {
   start: RequestHandler
@@ -62,7 +61,8 @@ export function createCarePresenterSessionController(
           // The row belongs to the session's org, not to the org the caller happens to be in, so each
           // org's audit shows its own session ending and no other org's ids.
           effectiveOrgId: f.orgId,
-          actingAsUserId: null,
+          // From the session row, never the request that happened to trigger the sweep.
+          actingAsUserId: f.actingAsUserId,
           details: {
             patientId: f.patientId,
             visitId: f.visitId,
@@ -75,18 +75,10 @@ export function createCarePresenterSessionController(
     }
   }
 
-  /** Common prologue: a principal, no act-as (unless allowed), and a sweep. */
-  async function begin(
-    req: Request,
-    res: Response,
-    opts: { allowActAs?: boolean } = {},
-  ): Promise<Principal | null> {
+  /** Common prologue: a principal and a sweep. Act-as is allowed; AC-81a is the route guards. */
+  async function begin(req: Request, res: Response): Promise<Principal | null> {
     const p = req.principal
     if (p == null) return null
-    if (p.actingAsUserId != null && opts.allowActAs !== true) {
-      sendProblem(res, 403, PROBLEM_TYPES.forbidden, 'Forbidden', ACT_AS_DETAIL)
-      return null
-    }
     try {
       await auditFinalized(
         req,
@@ -101,7 +93,27 @@ export function createCarePresenterSessionController(
   }
 
   const notFound = (res: Response) =>
-    sendProblem(res, 404, PROBLEM_TYPES.notFound, 'Presenter session not found')
+    sendProblem(res, 404, PROBLEM_TYPES.notFound, 'Presenter session not found', undefined, {
+      code: CARE_PRESENTER_SESSION_NOT_FOUND,
+    })
+
+  /** Audit only when this request won the compare-and-set end, then 404. */
+  async function rejectMismatch(
+    req: Request,
+    res: Response,
+    p: Principal,
+    finalized: FinalizedSession | null,
+  ): Promise<void> {
+    if (finalized != null) {
+      try {
+        await auditFinalized(req, p, [finalized])
+      } catch {
+        sendInternalProblem(res, 'Presenter session end failed.')
+        return
+      }
+    }
+    notFound(res)
+  }
 
   return {
     start: async (req, res) => {
@@ -117,6 +129,7 @@ export function createCarePresenterSessionController(
         presenterUserId: p.homeUserId,
         patientSlug: parsed.value.patientSlug,
         visitSlug: parsed.value.visitSlug,
+        actingAsUserId: p.actingAsUserId,
       })
       if (outcome.kind === 'not_found') {
         sendProblem(res, 404, PROBLEM_TYPES.notFound, 'Patient or visit not found')
@@ -179,7 +192,12 @@ export function createCarePresenterSessionController(
         orgId: p.effectiveOrgId,
         presenterUserId: p.homeUserId,
         slug,
+        actingAsUserId: p.actingAsUserId,
       })
+      if (outcome.kind === 'acting_as_mismatch') {
+        await rejectMismatch(req, res, p, outcome.finalized)
+        return
+      }
       if (outcome.kind === 'not_found') {
         notFound(res)
         return
@@ -211,7 +229,12 @@ export function createCarePresenterSessionController(
         orgId: p.effectiveOrgId,
         presenterUserId: p.homeUserId,
         slug,
+        actingAsUserId: p.actingAsUserId,
       })
+      if (outcome.kind === 'acting_as_mismatch') {
+        await rejectMismatch(req, res, p, outcome.finalized)
+        return
+      }
       if (outcome.kind === 'not_found') {
         notFound(res)
         return
@@ -234,7 +257,12 @@ export function createCarePresenterSessionController(
         presenterUserId: p.homeUserId,
         slug,
         ...parsed.value,
+        actingAsUserId: p.actingAsUserId,
       })
+      if (outcome.kind === 'acting_as_mismatch') {
+        await rejectMismatch(req, res, p, outcome.finalized)
+        return
+      }
       if (outcome.kind === 'not_found') {
         notFound(res)
         return
@@ -261,9 +289,18 @@ export function createCarePresenterSessionController(
         presenterUserId: p.homeUserId,
         slug,
         visitSlug: parsed.value.visitSlug,
+        actingAsUserId: p.actingAsUserId,
       })
+      if (outcome.kind === 'acting_as_mismatch') {
+        await rejectMismatch(req, res, p, outcome.finalized)
+        return
+      }
       if (outcome.kind === 'not_found') {
         notFound(res)
+        return
+      }
+      if (outcome.kind === 'visit_not_found') {
+        sendProblem(res, 404, PROBLEM_TYPES.notFound, 'Visit not found')
         return
       }
       if (outcome.kind === 'not_active') {
@@ -302,8 +339,8 @@ export function createCarePresenterSessionController(
     },
 
     end: async (req, res) => {
-      // Ending is always allowed, including under act-as: it only removes the wall's content.
-      const p = await begin(req, res, { allowActAs: true })
+      // Ending is always allowed, including under act-as and after act-as has stopped (AC-78).
+      const p = await begin(req, res)
       if (p == null) return
       const slug = requireSlugParam(req, res, 'Presenter session')
       if (slug == null) return
@@ -330,6 +367,9 @@ export function createCarePresenterSessionController(
               action: CARE_PRESENTER_AUDIT_ACTIONS.ended,
               resourceType: CARE_PRESENTER_AUDIT_RESOURCE,
               resourceId: outcome.sessionId,
+              // The row's stored acting-as, not the principal. A reload after act-as
+              // stopped in another tab must still name the impersonated user.
+              actingAsUserId: outcome.actingAsUserId,
               details: {
                 patientId: outcome.patientId,
                 visitId: outcome.visitId,

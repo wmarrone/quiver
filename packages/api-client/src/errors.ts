@@ -5,6 +5,8 @@ export class ApiError extends Error {
   readonly status: number
   readonly detail?: string
   readonly instance?: string
+  /** Stable problem extension. Display titles are not a contract. */
+  readonly code?: string
 
   constructor(init: {
     type: string
@@ -12,6 +14,7 @@ export class ApiError extends Error {
     status: number
     detail?: string
     instance?: string
+    code?: string
     cause?: unknown
   }) {
     super(init.title, init.cause !== undefined ? { cause: init.cause } : undefined)
@@ -21,6 +24,7 @@ export class ApiError extends Error {
     this.status = init.status
     this.detail = init.detail
     this.instance = init.instance
+    this.code = init.code
   }
 }
 
@@ -47,11 +51,13 @@ export function parseProblemBody(
   }
   const detail = o.detail
   const instance = o.instance
+  const code = o.code
   return {
     type,
     title,
     status,
     ...(typeof detail === 'string' ? { detail } : {}),
     ...(typeof instance === 'string' ? { instance } : {}),
+    ...(typeof code === 'string' ? { code } : {}),
   }
 }

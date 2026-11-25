@@ -156,10 +156,10 @@ provider with `cdr.clinical-review.read` can open another unit’s patients insi
 
 ### Presenter mode (two-screen counseling)
 
-| Capability                             | Status    | Notes                                                                                                                                                                     |
-| -------------------------------------- | --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Patient display on a second monitor    | (planned) | Start display from the patient page; the provider chooses what the patient sees. Base only: built-in test screens, no real counseling screens yet (hidden in production). |
-| Automatic clearing and session history | (planned) | The display clears on sign-out, org switch, or a different patient, and on timeouts. Display sessions list what was shown and for how long. No new feature key.           |
+| Capability                             | Status    | Notes                                                                                                                                                                                                                                         |
+| -------------------------------------- | --------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Patient display on a second monitor    | (planned) | Start display from the patient page; the provider chooses what the patient sees. An operator acting as another user can start one only as that user. Base only: built-in test screens, no real counseling screens yet (hidden in production). |
+| Automatic clearing and session history | (planned) | The display clears on sign-out, org switch, acting-as change, or a different patient, and on timeouts. Display sessions list what was shown, for how long, and who was being acted as. No new feature key.                                    |
 
 ### Practice financial dashboard
 

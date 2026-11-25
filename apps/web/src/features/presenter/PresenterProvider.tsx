@@ -12,6 +12,7 @@ import {
   type StepDirection,
 } from '@quiver/care-presenter'
 import {
+  CARE_PRESENTER_SESSION_NOT_FOUND,
   type CarePresenterClientEndReason,
   type CarePresenterEndReason,
   type CarePresenterPatientLabel,
@@ -157,6 +158,7 @@ export function PresenterProvider(props: PresenterProviderProps) {
   const unmountedRef = useRef(false)
   const pendingEndRef = useRef<Promise<void>>(Promise.resolve())
   const recordChainRef = useRef<Promise<void>>(Promise.resolve())
+  const dispatchRef = useRef<(event: ProviderEvent) => void>(() => {})
   const screenDataRef = useRef<Record<string, unknown>>({})
   const [screenData, setScreenDataState] = useState<Record<string, unknown>>({})
 
@@ -212,6 +214,10 @@ export function PresenterProvider(props: PresenterProviderProps) {
         recordChain: recordChainRef,
         pendingEnd: pendingEndRef,
         teardownLocal,
+        onSessionLost: () => {
+          if (!isOpenPhase(stateRef.current.phase)) return
+          dispatchRef.current({ type: 'end', reason: 'unknown', now: clockRef.current() })
+        },
         setLastEnded,
       })
     },
@@ -227,6 +233,7 @@ export function PresenterProvider(props: PresenterProviderProps) {
     },
     [runEffect],
   )
+  dispatchRef.current = dispatch
 
   const endNow = useCallback(
     async (reason: CarePresenterClientEndReason) => {
@@ -439,10 +446,19 @@ export function PresenterProvider(props: PresenterProviderProps) {
           setVisitChangeBlocked(true)
           return
         }
+        if (
+          e instanceof ApiError &&
+          e.status === 404 &&
+          e.code === CARE_PRESENTER_SESSION_NOT_FOUND &&
+          sessionRef.current?.slug === s.slug
+        ) {
+          dispatch({ type: 'end', reason: 'unknown', now: stableClock() })
+          return
+        }
         throw e
       }
     },
-    [setSession],
+    [dispatch, setSession, stableClock],
   )
 
   const confirmPatientChange = useCallback(() => endNow('patient_change'), [endNow])

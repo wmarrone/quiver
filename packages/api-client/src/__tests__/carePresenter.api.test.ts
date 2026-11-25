@@ -22,6 +22,7 @@ const session = (over: Record<string, unknown> = {}) => ({
     appointmentTypeKey: null,
   },
   presenter: { slug: slug('user'), displayName: 'Pat Provider' },
+  actingAs: null,
   startedAt: '2026-03-10T16:00:00.000Z',
   endedAt: null,
   endReason: null,
