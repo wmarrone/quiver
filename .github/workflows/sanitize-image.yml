@@ -142,6 +142,20 @@ jobs:
             -e "DROP DATABASE IF EXISTS quiver_sanitize_e2e; CREATE DATABASE quiver_sanitize_e2e CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;"
           pnpm --filter @quiver/api migration:run
           pnpm --filter @quiver/sanitize exec vitest run --config vitest.integration.config.ts src/sanitizeConnection.realSchema.integration.test.ts
+      - name: Sanitize golden output on a freshly migrated schema
+        # QVR-256. The golden seeds its own rows and compares the sanitized
+        # result byte for byte, serial and parallel, at two page sizes. It
+        # shares no database with the real-schema suite, because each leaves
+        # rows the other does not expect. Name the file; a name after `--` is
+        # forwarded with the `--` and runs the whole suite.
+        env:
+          SANITIZE_REAL_SCHEMA: '1'
+          DB_NAME: quiver_sanitize_golden
+        run: |
+          mysql --protocol=TCP -h 127.0.0.1 -P 3306 -uroot -proot \
+            -e "DROP DATABASE IF EXISTS quiver_sanitize_golden; CREATE DATABASE quiver_sanitize_golden;"
+          pnpm --filter @quiver/api migration:run
+          pnpm --filter @quiver/sanitize exec vitest run --config vitest.integration.config.ts src/testSetup/goldenHarness.integration.test.ts
 
   sanitize-build:
     name: sanitize-build
