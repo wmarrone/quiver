@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto'
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { gunzipSync } from 'node:zlib'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -22,7 +23,13 @@ const artifactPath = fileURLToPath(new URL('./golden/qvr256.golden.json', import
 const mapPath = fileURLToPath(new URL('../../classification-map.yaml', import.meta.url))
 const AS_OF = new Date('2026-10-28T12:00:00Z')
 const SMALL_PAGE = 3
-const FROZEN_CLOCK = 'SET TIMESTAMP = 1793188800'
+// DATETIME defaults and ON UPDATE CURRENT_TIMESTAMP follow the session zone. Pin it to UTC so a
+// laptop and CI hash the same bytes. The clock is the as-of instant, frozen.
+const UTC_CLOCK = ["SET time_zone = '+00:00'", 'SET TIMESTAMP = 1793188800'] as const
+
+async function freeze(query: (sql: string) => Promise<unknown>): Promise<void> {
+  for (const sql of UTC_CLOCK) await query(sql)
+}
 
 interface GoldenEntry {
   fingerprint: string
@@ -118,7 +125,7 @@ async function runPepper(
   const open = await connectMysql(target())
   try {
     // The run's own session clock is frozen, so ON UPDATE timestamps match from run to run.
-    await open.query(FROZEN_CLOCK)
+    await freeze((sql) => open.query(sql))
     await sanitizeConnection(
       open,
       {
@@ -142,7 +149,7 @@ async function runPepper(
                 // Each worker keeps the same frozen clock, so ON UPDATE timestamps still match.
                 connect: async () => {
                   const worker = await connectMysql(target())
-                  await worker.query(FROZEN_CLOCK)
+                  await freeze((sql) => worker.query(sql))
                   return options.recorder?.wrap(worker) ?? worker
                 },
                 onUnit: options.recorder?.onUnit,
@@ -160,7 +167,11 @@ async function runPepper(
     return {
       fingerprint: printed.overall,
       tables: printed.tables,
-      dump_sha256: result.packSha256 ?? '',
+      // The gzip wrapper carries the platform in its header, so the comparable bytes are the
+      // uncompressed pack: the report frame and dump.sql.
+      dump_sha256: createHash('sha256')
+        .update(gunzipSync(readFileSync(result.packKey ?? '')))
+        .digest('hex'),
       json_key_drops: result.jsonKeyDrops ?? [],
     }
   } finally {

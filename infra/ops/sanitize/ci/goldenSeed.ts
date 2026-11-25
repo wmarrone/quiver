@@ -7,7 +7,9 @@ import { resetAndSeed } from './realSchemaSeed.js'
  * and a second foreign key on the patient measure.
  */
 export async function goldenSeed(conn: Connection): Promise<void> {
-  // A fixed session clock, so default and ON UPDATE timestamps are the same on every seed.
+  // UTC plus a fixed session clock, so default and ON UPDATE timestamps do not follow the
+  // machine's zone. CI is UTC. A laptop on another zone has to match it.
+  await conn.query("SET time_zone = '+00:00'")
   await conn.query('SET TIMESTAMP = 1793188800')
   await resetAndSeed(conn)
   // resetAndSeed keeps this table, and the run permutes its ids. Start every seed from the same rows.

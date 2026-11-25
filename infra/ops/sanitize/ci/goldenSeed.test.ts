@@ -26,6 +26,7 @@ describe('goldenSeed', () => {
     expect(statements.some((sql) => sql.startsWith('SET TIMESTAMP = ') && /\d/.test(sql))).toBe(
       true,
     )
+    expect(statements).toContain("SET time_zone = '+00:00'")
     expect(statements.at(-1)).toBe('SET TIMESTAMP = DEFAULT')
   })
 })
