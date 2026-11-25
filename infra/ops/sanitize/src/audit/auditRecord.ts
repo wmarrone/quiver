@@ -411,7 +411,7 @@ export function buildFetchOutcome(input: FetchOutcomeInput): Record<string, unkn
   return line
 }
 
-/** One JSON line per event, on a stream the caller names (`run/<id>` or `fetch/<id>/<epoch>`). */
+/** One JSON line per event, on a stream the caller names (`run/<id>`, `fetch/<id>/<epoch>` or `stop/<id>/<epoch>`). */
 export interface AuditSink {
   write: (stream: string, line: Record<string, unknown>) => Promise<void>
 }
@@ -423,7 +423,7 @@ export interface AuditSinkOptions {
 }
 
 const STREAM =
-  /^(?:run|fetch)\/\d{8}-[0-9a-f]{8}(?:\/\d+)?$|^start\/\d{8}-[0-9a-f]{8}$|^reap\/[A-Za-z0-9_-]{1,40}$/
+  /^(?:run|fetch)\/\d{8}-[0-9a-f]{8}(?:\/\d+)?$|^start\/\d{8}-[0-9a-f]{8}$|^stop\/\d{8}-[0-9a-f]{8}\/\d+$|^reap\/[A-Za-z0-9_-]{1,40}$/
 
 /**
  * Audit sink backed by CloudWatch Logs. The group is write-only for the roles
@@ -435,7 +435,9 @@ export function createAuditSink(options: AuditSinkOptions): AuditSink {
   return {
     write: async (stream, line) => {
       if (!STREAM.test(stream)) {
-        throw new Error('audit stream name is not run/<id>, fetch/<id>, start/<id>, or reap/<pass>')
+        throw new Error(
+          'audit stream name is not run/<id>, fetch/<id>, start/<id>, stop/<id>/<epoch>, or reap/<pass>',
+        )
       }
       if (!created.has(stream)) {
         try {

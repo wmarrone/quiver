@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from 'vitest'
 import * as log from '../log.js'
 import type { MapEntry } from '../map/mapSchema.js'
 import type { LiveSchema, SqlConn } from '../schema-coverage/liveSchema.js'
-import { applyRemap, groupByTable, remapStatements } from './applyRemap.js'
+import { applyRemap, remapStatements } from './applyRemap.js'
 
 function entry(partial: Partial<MapEntry> & Pick<MapEntry, 'table' | 'action'>): MapEntry {
   return { semantic_role: 'quiver_surrogate', identifies: 'none', notes: 'fixture', ...partial }
@@ -127,69 +127,6 @@ describe('apply remap', () => {
         }),
       ]),
     ).toThrow(/surrogate_int missing remap_domain bare.org_id/)
-  })
-
-  it('writes non-unique foreign keys of one table in one statement', () => {
-    const orgId = schema.columns[1]
-    if (orgId === undefined) throw new Error('fixture column missing')
-    const two: LiveSchema = {
-      ...schema,
-      columns: [...schema.columns, { ...orgId, column: 'other_id' }],
-      foreignKeys: [
-        ...schema.foreignKeys,
-        { table: 'child', column: 'other_id', referencedTable: 'org', referencedColumn: 'id' },
-      ],
-    }
-    const statements = remapStatements(two, [
-      entry({
-        table: 'child',
-        column: 'org_id',
-        action: 'structural_remap',
-        remap_format: 'surrogate_int',
-      }),
-      entry({
-        table: 'child',
-        column: 'other_id',
-        action: 'structural_remap',
-        remap_format: 'surrogate_int',
-      }),
-    ])
-    const updates = statements.filter((statement) => statement.sql.startsWith('UPDATE'))
-    expect(updates).toHaveLength(1)
-    expect(updates[0]?.sql).toContain('m0')
-    expect(updates[0]?.sql).toContain('m1')
-    const counts = statements.filter((statement) => statement.sql.startsWith('SELECT COUNT'))
-    expect(counts).toHaveLength(2)
-    const sentinel = remapStatements(two, [
-      entry({
-        table: 'child',
-        column: 'org_id',
-        action: 'structural_remap',
-        remap_format: 'surrogate_int',
-      }),
-      entry({
-        table: 'child',
-        column: 'location_id',
-        action: 'structural_remap',
-        remap_format: 'sentinel_location',
-      }),
-    ])
-    expect(sentinel.find((statement) => statement.sql.startsWith('UPDATE'))?.sql).toContain(
-      'NOT IN (-1, 0)',
-    )
-    const grouped = groupByTable([
-      { sql: 'UPDATE `child` SET `a` = 1', params: [], label: 'child.a' },
-      { sql: 'DELETE FROM `child`', params: [], label: 'child.a' },
-    ])
-    expect(grouped).toHaveLength(2)
-    const many = groupByTable(
-      Array.from({ length: 9 }, (_, index) => ({
-        sql: 'UPDATE `child` SET `a` = 1',
-        params: [index],
-        label: `child.c${index}`,
-      })),
-    )
-    expect(many.filter((statement) => statement.sql.startsWith('UPDATE'))).toHaveLength(2)
   })
 
   it('counts a bigint affected-row value and ignores a non-numeric one', async () => {

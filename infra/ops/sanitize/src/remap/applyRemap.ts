@@ -27,8 +27,16 @@ export interface RemapStatement {
   label?: string
   /** One dangling count per column, in map order. Set when several columns share a query. */
   countLabels?: string[]
-  /** On a dangling count: the table it reads for ids only. */
-  parent?: string
+  /** On a dangling count: the tables it reads for ids only. */
+  parents?: string[]
+  /** On a single-column dangling count: what the query checks, so a table's checks can share one. */
+  check?: DanglingCheck
+}
+
+interface DanglingCheck {
+  column: string
+  domain: string
+  sentinel: boolean
 }
 
 function domainFor(schema: LiveSchema, entry: MapEntry): string {
@@ -58,7 +66,8 @@ function danglingSelect(
     sql: `SELECT COUNT(*) AS c FROM ${tableSql} AS c LEFT JOIN ${parentSql} AS p ON p.\`id\` = c.${columnSql} WHERE ${dangling}`,
     params: [],
     label: `${table}.${column}`,
-    parent: domain,
+    parents: [domain],
+    check: { column, domain, sentinel },
   }
 }
 
@@ -165,7 +174,7 @@ export function groupByTable(statements: readonly RemapStatement[]): RemapStatem
       next += 1
     }
     out.push(batch.length === 1 ? current : mergedUpdate(batch))
-    out.push(...dangling)
+    out.push(...mergedDangling(table ?? '', dangling))
     index = next
   }
   return out
@@ -198,12 +207,53 @@ function mergedUpdate(batch: readonly RemapStatement[]): RemapStatement {
   }
 }
 
-async function danglingCount(conn: SqlConn, statement: RemapStatement): Promise<number> {
-  const rows = await queryRows(conn, statement.sql, statement.params)
-  const value = rows[0]?.c
+/**
+ * One table, one dangling query: a LEFT JOIN to each parent and one count per column. The first
+ * column in map order that has a dangling value fails the run with the same text as a single check.
+ */
+function mergedDangling(table: string, checks: readonly RemapStatement[]): RemapStatement[] {
+  const found = checks.flatMap((statement) =>
+    statement.check === undefined ? [] : [{ statement, check: statement.check }],
+  )
+  if (found.length !== checks.length || found.length < 2) return [...checks]
+  const columns = found.map(({ check }, index) => {
+    const column = `c.${quoteIdent(check.column)}`
+    const range = check.sentinel ? ` AND ${column} NOT IN (-1, 0)` : ''
+    return {
+      join: `LEFT JOIN ${quoteIdent(check.domain)} AS d${index} ON d${index}.\`id\` = ${column}`,
+      sum: `SUM(${column} IS NOT NULL${range} AND d${index}.\`id\` IS NULL) AS c${index}`,
+    }
+  })
+  return [
+    {
+      sql: `SELECT ${columns.map((part) => part.sum).join(', ')} FROM ${quoteIdent(table)} AS c ${columns
+        .map((part) => part.join)
+        .join(' ')}`,
+      params: [],
+      label: found[0]?.statement.label,
+      countLabels: found.map(({ statement }) => statement.label ?? ''),
+      parents: [...new Set(found.map(({ check }) => check.domain))],
+    },
+  ]
+}
+
+function countOf(value: unknown): number {
   if (typeof value === 'number') return value
   if (value === undefined || value === null) return 0
   return Number(value)
+}
+
+/** The label of the first column with a dangling value, or undefined when every column is clean. */
+async function firstDangling(
+  conn: SqlConn,
+  statement: RemapStatement,
+): Promise<string | undefined> {
+  const rows = await queryRows(conn, statement.sql, statement.params)
+  const row = rows[0]
+  if (statement.countLabels === undefined) {
+    return countOf(row?.c) === 0 ? undefined : (statement.label ?? '')
+  }
+  return statement.countLabels.find((_, index) => countOf(row?.[`c${index}`]) !== 0)
 }
 
 function orphanColumns(schema: LiveSchema, entries: readonly MapEntry[]): OrphanColumn[] {
@@ -252,15 +302,15 @@ function readsOfWrittenIds(
 ): Array<readonly [string, string]> {
   const written = new Set(
     statements
-      .filter((statement) => statement.label?.endsWith('.id') && statement.parent === undefined)
+      .filter((statement) => statement.label?.endsWith('.id') && statement.parents === undefined)
       .map((statement) => statement.label?.split('.')[0] ?? ''),
   )
   const pairs: Array<readonly [string, string]> = []
   for (const statement of statements) {
     const table = statement.label?.split('.')[0]
-    if (statement.parent === undefined || table === undefined) continue
-    if (written.has(statement.parent) && table !== statement.parent) {
-      pairs.push([table, statement.parent])
+    if (statement.parents === undefined || table === undefined) continue
+    for (const parent of statement.parents) {
+      if (written.has(parent) && table !== parent) pairs.push([table, parent])
     }
   }
   return pairs
@@ -357,9 +407,9 @@ async function applyTable(
       } else if (statement.kind === 'place') {
         if (offset !== 0)
           rows += writtenRows(await conn.query(statement.sql, [...statement.params, offset]))
-      } else if (statement.sql.startsWith('SELECT COUNT')) {
-        const count = await danglingCount(conn, statement)
-        if (count !== 0) throw new Error(`dangling foreign key ${statement.label ?? ''}`)
+      } else if (statement.parents !== undefined) {
+        const failing = await firstDangling(conn, statement)
+        if (failing !== undefined) throw new Error(`dangling foreign key ${failing}`)
       } else rows += writtenRows(await conn.query(statement.sql, statement.params))
       logPhase({
         phase: 'statement',

@@ -20,8 +20,9 @@ type Entry =
 
 const HELPER = /^_sanitize_/
 const TABLE_AFTER = /\b(?:FROM|JOIN|UPDATE|INTO|TABLE)\s+`([A-Za-z0-9_$]+)`/gi
-const ID_ONLY =
-  /^SELECT COUNT\(\*\) AS c FROM `([^`]+)` AS c LEFT JOIN `([^`]+)` AS p ON p\.`id` = c\./
+// One count per table: either the single-column form or the merged form with a SUM per column.
+const ID_ONLY = /^SELECT (?:COUNT\(\*\) AS c|SUM\(.+?\) AS c0\b.*?) FROM `[^`]+` AS c LEFT JOIN /s
+const PARENT_JOIN = /LEFT JOIN `([^`]+)` AS \w+ ON \w+\.`id` = c\./g
 const WRITES = /^\s*(?:UPDATE|DELETE|INSERT)\b/i
 const WRITES_ID = /\bSET\s+(?:c\.|t\.)?`id`\s*=/i
 
@@ -53,6 +54,11 @@ export class CrossWorkerRecorder {
       return inner(sql, params)
     }
     return { ...conn, query } as T
+  }
+
+  /** The statements the workers sent, in the order they were sent. */
+  statements(): string[] {
+    return this.log.flatMap((entry) => (entry.kind === 'sql' ? [entry.sql] : []))
   }
 
   units(): UnitEvent[] {
@@ -89,17 +95,18 @@ function helperProblem(phase: string, entry: Entry & { kind: 'sql' }, own: Set<s
 }
 
 function tableProblems(phase: string, entry: Entry & { kind: 'sql' }, own: Set<string>): string[] {
-  const idOnly = ID_ONLY.exec(entry.sql)
+  const idOnly = ID_ONLY.test(entry.sql)
+  const parents = idOnly ? [...entry.sql.matchAll(PARENT_JOIN)].map((match) => match[1]) : []
   const problems: string[] = []
   for (const table of tablesIn(entry.sql)) {
     if (own.has(table)) continue
-    if (idOnly !== null && idOnly[2] === table && !WRITES_ID.test(entry.sql)) continue
+    if (parents.includes(table) && !WRITES_ID.test(entry.sql)) continue
     const verb = WRITES.test(entry.sql) ? 'wrote' : 'read'
     problems.push(`${phase}: worker ${entry.worker} ${verb} ${table}, which it does not own`)
   }
   if (phase !== 'assign' && WRITES_ID.test(entry.sql) && /^\s*UPDATE/i.test(entry.sql)) {
     const target = /^\s*UPDATE\s+`([^`]+)`/i.exec(entry.sql)?.[1]
-    if (target !== undefined && idOnly === null)
+    if (target !== undefined && !idOnly)
       problems.push(`${phase}: worker ${entry.worker} wrote ${target}.id`)
   }
   return problems

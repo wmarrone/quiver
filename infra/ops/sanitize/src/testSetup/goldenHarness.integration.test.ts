@@ -199,6 +199,9 @@ describe.skipIf(!enabled)('QVR-256 golden', () => {
       const used = new Set(recorder.units().map((unit) => unit.worker))
       // One worker means the main connection, so no worker ran; the test would be empty otherwise.
       expect(used.size, `workers=${workers}`).toBe(workers === 1 ? 0 : workers)
+      // A table with several foreign keys is checked in one query, not one per column (slice 5).
+      const merged = recorder.statements().filter((sql) => sql.startsWith('SELECT SUM('))
+      expect(merged.length > 0, `workers=${workers}`).toBe(workers > 1)
       const phases = new Set(recorder.units().map((unit) => unit.phase))
       expect([...phases].sort(), `workers=${workers}`).toEqual(
         workers === 1 ? [] : ['assign', 'json_writes', 'remap'],

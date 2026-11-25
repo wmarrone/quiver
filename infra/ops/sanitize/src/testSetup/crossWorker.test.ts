@@ -42,6 +42,19 @@ describe('cross-worker check (QVR-256 slice 7)', () => {
     expect(crossWorkerViolations(recorder)).toEqual([])
   })
 
+  it('passes the merged dangling check, which reads each parent for ids only', async () => {
+    const recorder = twoWorkers('remap')
+    const merged =
+      'SELECT SUM(c.`a` IS NOT NULL AND d0.`id` IS NULL) AS c0, SUM(c.`b` IS NOT NULL AND d1.`id` IS NULL) AS c1 FROM `child` AS c LEFT JOIN `parent` AS d0 ON d0.`id` = c.`a` LEFT JOIN `location` AS d1 ON d1.`id` = c.`b`'
+    await send(recorder, 1, merged)
+    expect(crossWorkerViolations(recorder)).toEqual([])
+    expect(recorder.statements()).toEqual([merged])
+    await send(recorder, 1, merged.replace('FROM `child`', 'FROM `other`'))
+    expect(crossWorkerViolations(recorder)).toEqual([
+      'remap: worker 1 read other, which it does not own',
+    ])
+  })
+
   it('ignores statements on the main connection', async () => {
     const recorder = twoWorkers('remap')
     const conn: SqlConn = { query: async () => [[], []] }

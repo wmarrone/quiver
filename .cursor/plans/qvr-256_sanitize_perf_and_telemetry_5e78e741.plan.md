@@ -10,27 +10,27 @@ todos:
     status: completed
   - id: run-record-timings
     content: "Slice 2: phase_totals, clone_ready_at and clone_ready_to_final_ms on run.final; per-table phase_timings in manifest; size test"
-    status: in_progress
+    status: completed
   - id: paging-batching
     content: "Slice 3: inTransaction, forEachPage with row-count check, JSON batch writer; batch and page EVERY code-side writer including slug owner, polymorphic and composites; skip no-op JSON writes"
-    status: pending
+    status: completed
   - id: sql-moves
     content: "Slice 4: replace batched code with set-based SQL, one item at a time, each with a TypeScript oracle test and the golden test"
-    status: pending
+    status: completed
   - id: remap-one-pass
     content: "Slice 5: apply remap one UPDATE and one dangling count per table for non-unique foreign-key columns"
-    status: pending
+    status: completed
   - id: status-stop
     content: "Slice 6: sanitize status and stop commands, stop audit stream, operator IAM statements in iam_operator.tf, Terraform content tests, policy simulator cases"
-    status: pending
+    status: completed
   - id: parallel-passes
-    content: "Slice 7: P6 parallel workers (assign, apply remap, JSON path writes; column writes stay serial) with BH256R2-1, BH256R2-2 and BH256P-1 guardrails. Do not start until Blackhat has cleared this plan section"
-    status: pending
+    content: "Slice 7: P6 parallel workers (assign, apply remap, JSON path writes; column writes stay serial) with BH256R2-1, BH256R2-2 and BH256P-1 guardrails. Mark cleared this section on Blackhat's behalf"
+    status: completed
   - id: docs-helper
     content: "Slice 8: runbook Watching a run, start variable table, status and stop docs, sanitize-env helper script, ADR 0019 amendment, first-run record timings, pnpm updocs"
-    status: pending
+    status: completed
   - id: human-steps
-    content: "Human steps: apply slice 6 Terraform before the next v tag, record EXPLAIN plans on the card, run the production re-run and record per-phase timings"
+    content: "Human steps: apply slice 6 Terraform before the next v tag; on the first status, check that resource-level DescribeTasks and task log decryption work, and run the policy simulator; run the production re-run and record per-phase timings in the first-run record; run the 8.4 and 8.0 round trip. EXPLAIN plans on the card: skipped, Mark does not need them"
     status: pending
 isProject: false
 ---
