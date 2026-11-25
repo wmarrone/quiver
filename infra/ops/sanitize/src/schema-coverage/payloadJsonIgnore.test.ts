@@ -50,9 +50,9 @@ function conn(docs: Record<string, unknown[]>): StreamConn & { sql: string[] } {
 }
 
 describe('scheduled_work_item.payload_json is ignored as a whole column (QVR-216)', () => {
-  it('QVR-216-AC1: the map is version 15 and the column carries the ignore with no path children', () => {
+  it('QVR-216-AC1: the map is version 16 and the column carries the ignore with no path children', () => {
     const loaded = loadMap(mapPath)
-    expect(loaded.map.map_version).toBe(15)
+    expect(loaded.map.map_version).toBe(16)
     const column = loaded.map.entries.find(
       (item) => item.table === 'scheduled_work_item' && item.column === 'payload_json',
     )
@@ -66,9 +66,12 @@ describe('scheduled_work_item.payload_json is ignored as a whole column (QVR-216
           item.path?.startsWith('payload_json[') === true),
     )
     expect(children).toEqual([])
-    // A determination row binds to these exact bytes. Mark signs it; the unsigned-refusal
-    // expectations live in determination.test.ts and isolate/preflight.test.ts.
-    expect(() => assertDetermined(loaded.mapSha256, 15, determinationPath, 'local')).not.toThrow()
+    // The current bytes are the unsigned version 16 draft (presenter tables on top of
+    // QVR-255). Mark signs it; until then a prod-clone pack is refused. The signed
+    // version 14 and 15 rows bind to earlier map bytes.
+    expect(() => assertDetermined(loaded.mapSha256, 16, determinationPath, 'prod-clone')).toThrow(
+      /not signed/,
+    )
   })
 
   it('QVR-216-pass-through: the walk never reads payload_json, so unknown keys are copied as stored', async () => {

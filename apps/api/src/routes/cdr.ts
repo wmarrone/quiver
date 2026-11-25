@@ -13,6 +13,12 @@ import { createCdrPaymentController } from '../controllers/cdrPaymentController'
 import { createCdrVisitController } from '../controllers/cdrVisitController'
 import { createCdrNoahReviewController } from '../controllers/cdrNoahReviewController'
 import { createCdrNoahDeletedController } from '../controllers/cdrNoahDeletedController'
+import { createCarePresenterSessionController } from '../controllers/carePresenterSessionController'
+import {
+  createCarePresenterService,
+  type CarePresenterService,
+} from '../services/carePresenter/carePresenterService'
+import { createTypeormCarePresenterStore } from '../services/carePresenter/typeormCarePresenterStore'
 import { requireAnyFeature, requireFeature } from '../services/authz/featureGuards'
 import { requireOperator } from '../services/authz/operatorAccess'
 import { requirePhiAccess } from '../services/authz/withinOrg'
@@ -25,6 +31,8 @@ export type MountCdrRoutesDeps = {
   encryptedFields: EncryptedFieldService
   platformSettings: PlatformSettingsService
   inboundInboxStore?: SunoSplitObjectStore | null
+  /** Test seam. Production builds the TypeORM-backed service. */
+  carePresenterService?: CarePresenterService
 }
 
 export function createCdrRouter(d: MountCdrRoutesDeps): ReturnType<typeof Router> {
@@ -54,6 +62,10 @@ export function createCdrRouter(d: MountCdrRoutesDeps): ReturnType<typeof Router
   const visits = createCdrVisitController(d)
   const noah = createCdrNoahReviewController(d.dataSource)
   const noahDeleted = createCdrNoahDeletedController(d)
+  const presenter = createCarePresenterSessionController(
+    d.carePresenterService ??
+      createCarePresenterService(createTypeormCarePresenterStore(d.dataSource)),
+  )
   // Patient/clinical routes require PHI access (stakeholder cross-org sessions get 403).
   // Invoice/payment/line-item routes stay reachable for financial rollups; patient identity
   // refs are redacted when canAccessPhi is false (see patientSummaryRef).
@@ -61,6 +73,17 @@ export function createCdrRouter(d: MountCdrRoutesDeps): ReturnType<typeof Router
   r.get('/patients/:patientSlug/noah-deleted', phi, noahDeleted.chart)
   r.get('/noah/patients', noahRead, phi, noah.list)
   r.get('/noah/patients/:slug', noahRead, phi, noah.detail)
+  // Arrow Care presenter mode (QVR-213). Same gate as the clinical review it presents from.
+  // `/active` is registered before `/:slug` routes so it is not read as a slug.
+  r.post('/presenter-sessions', read, phi, presenter.start)
+  r.get('/presenter-sessions/active', read, phi, presenter.active)
+  r.post('/presenter-sessions/:slug/resume', read, phi, presenter.resume)
+  r.post('/presenter-sessions/:slug/heartbeat', read, phi, presenter.heartbeat)
+  r.post('/presenter-sessions/:slug/screens', read, phi, presenter.recordScreen)
+  r.patch('/presenter-sessions/:slug/visit', read, phi, presenter.changeVisit)
+  r.post('/presenter-sessions/:slug/suspend', read, phi, presenter.suspend)
+  r.post('/presenter-sessions/:slug/end', read, phi, presenter.end)
+  r.get('/patients/:slug/presenter-sessions', read, phi, presenter.listForPatient)
   r.get('/patients', read, phi, c.list)
   r.get('/visits', read, phi, visits.list)
   r.get('/patients/:slug/visits', read, phi, c.listVisits)

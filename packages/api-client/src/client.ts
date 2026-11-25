@@ -31,6 +31,7 @@ import { createNoahEsApi, type NoahEsApi } from './noahEs.js'
 import { createOrgLocationsApi, type OrgLocationsApi } from './orgLocations.js'
 import { createCdrApi, type CdrApi } from './cdr.js'
 import { createBullseyeApi, type BullseyeApi } from './bullseye.js'
+import { createCarePresenterApi, type CarePresenterApi } from './carePresenter.js'
 import { createArrowSpeechIndexApi, type ArrowSpeechIndexApi } from './arrowSpeechIndex.js'
 import { createRptApi, type RptApi } from './rpt.js'
 import { createVcpApi, type VcpApi } from './vcp.js'
@@ -77,6 +78,11 @@ export type RequestOptions = {
    * Default true for 2xx except 204/205.
    */
   parseJson?: boolean
+  /**
+   * Lets the browser finish the request after the page is hidden or closed (`pagehide`). The body
+   * must stay small (browsers cap keepalive bodies at 64 KB).
+   */
+  keepalive?: boolean
 }
 
 const DEFAULT_TIMEOUT_MS = 30_000
@@ -190,6 +196,7 @@ export class ApiClient implements ApiRequester {
   readonly orgLocations: OrgLocationsApi
   readonly cdr: CdrApi
   readonly bullseye: BullseyeApi
+  readonly carePresenter: CarePresenterApi
   readonly arrowSpeechIndex: ArrowSpeechIndexApi
   readonly vcp: VcpApi
   readonly financialDashboard: FinancialDashboardApi
@@ -236,6 +243,7 @@ export class ApiClient implements ApiRequester {
     this.orgLocations = createOrgLocationsApi(this)
     this.cdr = createCdrApi(this)
     this.bullseye = createBullseyeApi(this)
+    this.carePresenter = createCarePresenterApi(this)
     this.arrowSpeechIndex = createArrowSpeechIndexApi(this)
     this.vcp = createVcpApi(this)
     this.financialDashboard = createFinancialDashboardApi(this)
@@ -306,6 +314,7 @@ export class ApiClient implements ApiRequester {
           : JSON.stringify(options?.body)
         : undefined,
       signal,
+      ...(options?.keepalive === true ? { keepalive: true } : {}),
     })
     const ct = res.headers.get('content-type')
     const bodyText = await res.text()

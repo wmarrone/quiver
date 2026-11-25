@@ -105,3 +105,5 @@ export { MarketingSupportListDownloadGrant } from './MarketingSupportListDownloa
 export { MarketingSupportListGuestDownload } from './MarketingSupportListGuestDownload'
 export { MarketingSupportListGuestDownloadRun } from './MarketingSupportListGuestDownloadRun'
 export { MarketingGuestOtpAttempt } from './MarketingGuestOtpAttempt'
+export { CarePresenterSession } from './CarePresenterSession'
+export { CarePresenterScreenShown } from './CarePresenterScreenShown'

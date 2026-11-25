@@ -1,4 +1,4 @@
-map_version: 15
+map_version: 16
 contact_scrub:
   - table: location
     column: email
@@ -8893,4 +8893,189 @@ entries:
     semantic_role: quiver_surrogate
     identifies: none
     notes: Quiver primary key in the closed set. D1.
+    remap_format: surrogate_int
+  - table: care_presenter_session
+    class: phi
+    action: keep
+    semantic_role: operational_metadata
+    identifies: patient
+    notes: One provider presenting to one patient. Ids remap. No name, date of birth, or screen content.
+  - table: care_presenter_session
+    column: acting_as_user_id
+    action: structural_remap
+    semantic_role: quiver_surrogate
+    identifies: staff_user
+    notes: FK user.id. The user being acted as when the session started. Null when the presenter was not acting as anyone.
+    remap_format: surrogate_int
+  - table: care_presenter_session
+    column: active_presenter_user_id
+    action: keep
+    semantic_role: quiver_surrogate
+    identifies: staff_user
+    notes: STORED generated. Never SET. Derived from presenter_user_id while the session is open.
+  - table: care_presenter_session
+    column: created_at
+    action: keep
+    semantic_role: operational_metadata
+    identifies: none
+    notes: Row bookkeeping stamp. D5b.
+  - table: care_presenter_session
+    column: deactivated_at
+    action: keep
+    semantic_role: operational_metadata
+    identifies: none
+    notes: Row bookkeeping stamp. D5b.
+  - table: care_presenter_session
+    column: end_reason
+    action: keep
+    semantic_role: operational_metadata
+    identifies: none
+    notes: Why the session ended.
+  - table: care_presenter_session
+    column: ended_at
+    action: keep
+    semantic_role: operational_metadata
+    identifies: none
+    notes: Row bookkeeping stamp. D5b.
+  - table: care_presenter_session
+    column: id
+    action: structural_remap
+    semantic_role: quiver_surrogate
+    identifies: none
+    notes: Quiver primary key in the closed set. D1.
+    remap_format: surrogate_int
+  - table: care_presenter_session
+    column: last_seen_at
+    action: keep
+    semantic_role: operational_metadata
+    identifies: none
+    notes: Row bookkeeping stamp. D5b.
+  - table: care_presenter_session
+    column: org_id
+    action: structural_remap
+    semantic_role: quiver_surrogate
+    identifies: organization
+    notes: FK org.id.
+    remap_format: surrogate_int
+  - table: care_presenter_session
+    column: patient_id
+    action: structural_remap
+    semantic_role: quiver_surrogate
+    identifies: patient
+    notes: FK cdr_patient.id.
+    remap_format: surrogate_int
+  - table: care_presenter_session
+    column: presenter_user_id
+    action: structural_remap
+    semantic_role: quiver_surrogate
+    identifies: staff_user
+    notes: FK user.id.
+    remap_format: surrogate_int
+  - table: care_presenter_session
+    column: slug
+    action: structural_remap
+    semantic_role: quiver_surrogate
+    identifies: none
+    notes: Public session handle.
+    remap_format: slug
+  - table: care_presenter_session
+    column: started_at
+    action: keep
+    semantic_role: operational_metadata
+    identifies: none
+    notes: Row bookkeeping stamp. D5b.
+  - table: care_presenter_session
+    column: suspended_at
+    action: keep
+    semantic_role: operational_metadata
+    identifies: none
+    notes: Row bookkeeping stamp. D5b.
+  - table: care_presenter_session
+    column: updated_at
+    action: keep
+    semantic_role: operational_metadata
+    identifies: none
+    notes: Row bookkeeping stamp. D5b.
+  - table: care_presenter_session
+    column: visit_id
+    action: structural_remap
+    semantic_role: quiver_surrogate
+    identifies: patient
+    notes: FK cdr_visit.id.
+    remap_format: surrogate_int
+  - table: care_presenter_screen_shown
+    class: phi
+    action: keep
+    semantic_role: operational_metadata
+    identifies: patient
+    notes: One screen made live during a presenter session. Ids remap. The screen key stays. No screen content.
+  - table: care_presenter_screen_shown
+    column: created_at
+    action: keep
+    semantic_role: operational_metadata
+    identifies: none
+    notes: Row bookkeeping stamp. D5b.
+  - table: care_presenter_screen_shown
+    column: hidden_at
+    action: keep
+    semantic_role: operational_metadata
+    identifies: none
+    notes: Row bookkeeping stamp. D5b.
+  - table: care_presenter_screen_shown
+    column: id
+    action: structural_remap
+    semantic_role: quiver_surrogate
+    identifies: none
+    notes: Quiver primary key in the closed set. D1.
+    remap_format: surrogate_int
+  - table: care_presenter_screen_shown
+    column: is_test_screen
+    action: keep
+    semantic_role: operational_metadata
+    identifies: none
+    notes: Whether the screen was a built-in test screen.
+  - table: care_presenter_screen_shown
+    column: org_id
+    action: structural_remap
+    semantic_role: quiver_surrogate
+    identifies: organization
+    notes: FK org.id.
+    remap_format: surrogate_int
+  - table: care_presenter_screen_shown
+    column: readiness
+    action: keep
+    semantic_role: operational_metadata
+    identifies: none
+    notes: ready, not_ready, or not_applicable at the moment it was shown.
+  - table: care_presenter_screen_shown
+    column: screen_key
+    action: keep
+    semantic_role: operational_metadata
+    identifies: none
+    notes: Registry key of the screen that was shown.
+  - table: care_presenter_screen_shown
+    column: seq
+    action: keep
+    semantic_role: operational_metadata
+    identifies: none
+    notes: Order of the screen within the session. Not a row id.
+  - table: care_presenter_screen_shown
+    column: session_id
+    action: structural_remap
+    semantic_role: quiver_surrogate
+    identifies: none
+    notes: FK care_presenter_session.id.
+    remap_format: surrogate_int
+  - table: care_presenter_screen_shown
+    column: shown_at
+    action: keep
+    semantic_role: operational_metadata
+    identifies: none
+    notes: Row bookkeeping stamp. D5b.
+  - table: care_presenter_screen_shown
+    column: visit_id
+    action: structural_remap
+    semantic_role: quiver_surrogate
+    identifies: patient
+    notes: FK cdr_visit.id.
     remap_format: surrogate_int

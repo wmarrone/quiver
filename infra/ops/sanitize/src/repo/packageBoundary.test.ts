@@ -98,9 +98,10 @@ export function addedRouteKeys(before: string, after: string): string[] {
 
 /**
  * Application routes this branch may add. Anything else fails the master comparison.
- * Drop a route from this set once it is on master.
+ * Drop a route from this set once it is on master. The presenter routes landed in
+ * the PR 170 merge, so the inventory is empty.
  */
-const APPROVED_APPLICATION_ROUTES = new Set<string>([])
+const APPROVED_APPLICATION_ROUTES = new Set<string>()
 
 export function unapprovedApplicationRoutes(added: readonly string[]): string[] {
   return added.filter((key) => !APPROVED_APPLICATION_ROUTES.has(key))

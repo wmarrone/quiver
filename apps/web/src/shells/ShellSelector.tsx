@@ -1,5 +1,10 @@
 import { ActAsUserDialog } from '@/components/impersonation/ActAsUserDialog'
 import { ImpersonationBanner } from '@/components/impersonation/ImpersonationBanner'
+import {
+  PatientChangeDialog,
+  StillPresentingBanner,
+  endPresenterSessionNow,
+} from '@/features/presenter'
 import { clearClinicalPracticeOnSessionTeardown } from '@/hooks/clinicalPracticeContext'
 import { ClinicalPracticeProvider } from '@/hooks/clinicalPracticeContext'
 import { useFeatureAccessQuery } from '@/hooks/useFeatureAccess'
@@ -194,6 +199,8 @@ export function ShellSelector() {
   }, [pageTitle])
 
   const onSignOut = useCallback(async () => {
+    // The wall clears before the sign-in goes away, while the end call can still authenticate.
+    await endPresenterSessionNow('logout')
     clearClinicalPracticeOnSessionTeardown(principal?.slug)
     await client.auth.logout()
     await resetAllQueries(qc)
@@ -220,6 +227,8 @@ export function ShellSelector() {
 
   return (
     <ClinicalPracticeProvider>
+      <StillPresentingBanner />
+      <PatientChangeDialog />
       <ImpersonationBanner
         impersonation={impersonation}
         orgName={activeOrgName}

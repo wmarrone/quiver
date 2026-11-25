@@ -19,6 +19,7 @@ export const AUDIT_RESOURCE_DOMAINS: Readonly<Record<string, string>> = {
   assistant_oauth_grant: 'assistant_oauth_grant',
   auth_domain: 'auth_domain',
   authorization: 'authorization',
+  care_presenter_session: 'care_presenter_session',
   cdr_appointment_type: 'cdr_appointment_type',
   cdr_ehr_user: 'cdr_ehr_user',
   cdr_adjustment_type_mapping: 'cdr_adjustment_type_mapping',
