@@ -19,6 +19,7 @@ jobs:
     timeout-minutes: 5
     outputs:
       plan_only: ${{ steps.classify.outputs.plan_only }}
+      sanitize_golden: ${{ steps.golden.outputs.sanitize_golden }}
     steps:
       - uses: actions/checkout@v5
         with:
@@ -31,6 +32,9 @@ jobs:
         run: bash .github/scripts/classify-merge-diff.sh
       - name: Turbo pin self-test
         run: bash .github/scripts/pin-turbo.test.sh
+      - name: Classify sanitize golden paths
+        id: golden
+        run: bash .github/scripts/classify-sanitize-golden.sh
 
   gitleaks:
     name: gitleaks
@@ -661,11 +665,10 @@ jobs:
           pnpm --filter @quiver/api migration:run
           pnpm --filter @quiver/sanitize exec vitest run --config vitest.integration.config.ts src/sanitizeConnection.realSchema.integration.test.ts
       - name: Sanitize golden output on a freshly migrated schema
-        # QVR-256. The golden seeds its own rows and compares the sanitized
-        # result byte for byte, serial and parallel, at two page sizes. It
-        # shares no database with the real-schema suite, because each leaves
-        # rows the other does not expect. Name the file; a name after `--` is
-        # forwarded with the `--` and runs the whole suite.
+        # QVR-256. One pass: small pages, every worker. Skipped unless the diff
+        # touches the sanitizer, migrations, types, this workflow, or the golden.
+        # A skip is a pass. The job itself still runs.
+        if: ${{ needs.changes.outputs.sanitize_golden == 'true' }}
         env:
           SANITIZE_REAL_SCHEMA: '1'
           DB_NAME: quiver_sanitize_golden

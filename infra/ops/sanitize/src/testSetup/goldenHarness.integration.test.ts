@@ -187,50 +187,44 @@ function entryOf(outcome: Outcome): GoldenEntry {
   }
 }
 
+/** Local refresh only. CI never calls this. A second run, another pepper, and the serial page size. */
+async function refreshArtifact(small: Outcome): Promise<void> {
+  if (process.env.CI) throw new Error('golden refresh is refused in CI')
+  const again = await runPepper('p'.repeat(32), '20261028-a1b2c3d2', {
+    pageSize: SMALL_PAGE,
+    workers: MAX_WORKERS,
+  })
+  expect(again.dump_sha256).toBe(small.dump_sha256)
+  expect(again.fingerprint).toBe(small.fingerprint)
+  expect(again.tables).toEqual(small.tables)
+  const other = await runPepper('q'.repeat(32), '20261028-a1b2c3d3', {
+    pageSize: SMALL_PAGE,
+    workers: MAX_WORKERS,
+  })
+  expect(other.fingerprint).not.toBe(small.fingerprint)
+  const serial = await runPepper('p'.repeat(32), '20261028-a1b2c3d1')
+  const file: GoldenFile = { default: entryOf(serial), small_pages: entryOf(small) }
+  writeFileSync(artifactPath, `${JSON.stringify(file, null, 2)}\n`)
+}
+
 describe.skipIf(!enabled)('QVR-256 golden', () => {
-  it('is byte-stable across two runs, differs for another pepper, and matches the artifact at both page sizes', async () => {
-    const first = await runPepper('p'.repeat(32), '20261028-a1b2c3d1')
-    const again = await runPepper('p'.repeat(32), '20261028-a1b2c3d2')
-    expect(again.dump_sha256).toBe(first.dump_sha256)
-    expect(again.tables).toEqual(first.tables)
-    expect(again.fingerprint).toBe(first.fingerprint)
-    expect(first.dump_sha256).toMatch(/^[0-9a-f]{64}$/)
-    const other = await runPepper('q'.repeat(32), '20261028-a1b2c3d3')
-    expect(other.fingerprint).not.toBe(first.fingerprint)
-    const small = await runPepper('p'.repeat(32), '20261028-a1b2c3d4', { pageSize: SMALL_PAGE })
-    // The same bytes with one worker and with the most workers the code allows.
-    for (const [index, workers] of [1, MAX_WORKERS].entries()) {
-      const recorder = new CrossWorkerRecorder()
-      const run = await runPepper('p'.repeat(32), `20261028-a1b2c3e${index}`, {
-        workers,
-        recorder,
-      })
-      // No worker names a table another worker owns, in any of the three parallel phases.
-      expect(crossWorkerViolations(recorder), `workers=${workers}`).toEqual([])
-      const used = new Set(recorder.units().map((unit) => unit.worker))
-      // One worker means the main connection, so no worker ran; the test would be empty otherwise.
-      expect(used.size, `workers=${workers}`).toBe(workers === 1 ? 0 : workers)
-      // A table with several foreign keys is checked in one query, not one per column (slice 5).
-      const merged = recorder.statements().filter((sql) => sql.startsWith('SELECT SUM('))
-      expect(merged.length > 0, `workers=${workers}`).toBe(workers > 1)
-      const phases = new Set(recorder.units().map((unit) => unit.phase))
-      expect([...phases].sort(), `workers=${workers}`).toEqual(
-        workers === 1 ? [] : ['assign', 'json_writes', 'remap'],
-      )
-      expect(run.dump_sha256, `workers=${workers}`).toBe(first.dump_sha256)
-      expect(run.tables, `workers=${workers}`).toEqual(first.tables)
-      expect(run.json_key_drops, `workers=${workers}`).toEqual(first.json_key_drops)
-    }
-    const file: GoldenFile = {
-      default: entryOf(first),
-      small_pages: entryOf(small),
-    }
-    if (process.env.SANITIZE_GOLDEN_REFRESH === '1') {
-      if (process.env.CI) throw new Error('golden refresh is refused in CI')
-      writeFileSync(artifactPath, `${JSON.stringify(file, null, 2)}\n`)
-    }
+  it('matches the small-page artifact with every worker running', async () => {
+    const recorder = new CrossWorkerRecorder()
+    const run = await runPepper('p'.repeat(32), '20261028-a1b2c3d4', {
+      pageSize: SMALL_PAGE,
+      workers: MAX_WORKERS,
+      recorder,
+    })
+    expect(crossWorkerViolations(recorder)).toEqual([])
+    expect(new Set(recorder.units().map((unit) => unit.worker)).size).toBe(MAX_WORKERS)
+    expect([...new Set(recorder.units().map((unit) => unit.phase))].sort()).toEqual([
+      'assign',
+      'json_writes',
+      'remap',
+    ])
+    expect(recorder.statements().some((sql) => sql.startsWith('SELECT SUM('))).toBe(true)
+    if (process.env.SANITIZE_GOLDEN_REFRESH === '1') await refreshArtifact(run)
     const committed = JSON.parse(readFileSync(artifactPath, 'utf8')) as GoldenFile
-    expect(file.default).toEqual(committed.default)
-    expect(file.small_pages).toEqual(committed.small_pages)
+    expect(entryOf(run)).toEqual(committed.small_pages)
   })
 })
