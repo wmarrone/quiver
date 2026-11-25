@@ -15,7 +15,7 @@ todos:
     content: "Slice 3: leftover remap only when the trial record is (a), (b), or a mix. Skip the slice when the record is defer shipping"
     status: pending
   - id: human-steps
-    content: "Left to a human: Mark signs the map_version 16 determination; the next normal sanitize run records phase_totals"
+    content: "Left to a human: the privacy officer signs the map_version 16 draft determination; the next normal sanitize run records phase_totals"
     status: pending
 isProject: false
 ---
@@ -32,9 +32,9 @@ No patient names, ids, slugs, dates of birth, log lines, query output, screensho
 
 ## Open questions
 
-One question, for LeBron, flagged for Blackhat. Everything else in this plan is specified, including the proposed behavior under the question, so a review can OK it or send it back. Do not invent a third fallback while the question is open. Build the proposed behavior unless the plan review changes it.
+None. Plan review R1 closed the `else_lookup: org` behavior. Security adequacy is Blackhat's call, and Blackhat OK'd the behavior as proposed (`33653eb6`). Any product part goes to Radar through LeBron, and Radar said the behavior fits the keep-`org.id` ruling (`0d961913`). It is not an open question for LeBron.
 
-**Q-BH-1 (Blackhat). Audit `else_lookup: org` when `org` has no id map.**
+**Q-BH-1. Audit `else_lookup: org` when `org` has no id map.** The behavior below is what the build implements.
 
 `audit_resource_id` rules whose only lookup is `org` become `action: keep` (section "AC 10 sites"). Two rules are a primary lookup plus `else_lookup: org`:
 
@@ -43,13 +43,20 @@ One question, for LeBron, flagged for Blackhat. Everything else in this plan is 
 
 Today `lookupTarget` (`polymorphicSql.ts:72-89`) treats a missing id-map row on both sides as an orphan. After `org` is no longer permuted, every org id misses the org map. A blanket "missing org map means keep the original value" would also keep a primary-domain id that is on neither map.
 
-Proposed behavior, org-specific, and only when `permutationTables` does not contain `org`:
+Behavior, org-specific, and only when `permutationTables` does not contain `org`:
 
 - A value found in the primary domain's id map is rewritten to that map's `new_id`.
 - A value that misses the primary map and equals a live `org.id` is kept.
 - A value that misses the primary map and is not an `org.id` stays on today's orphan path (`fail`, `clear`, or `delete_row`) with the same tally.
 
-Person-linked domains keep today's empty-map abort (`empty id map`). Smoke's existing fallback (`smokeRules.ts:120-126`, `rows[0]?.new_id ?? id`) stays, and a test locks it for a kept org id. This question does not reopen keep-`org.id` itself (Mark, relayed in `eaa80967`).
+Person-linked domains keep today's empty-map abort (`empty id map`). Smoke's existing fallback (`smokeRules.ts:120-126`, `rows[0]?.new_id ?? id`) stays, and QVR-258-AC10c locks it for a kept org id. This does not reopen keep-`org.id` itself (Mark, relayed in `eaa80967`). QVR-258-QBH1 is the test. A blanket "missing org map means keep" turns that test red.
+
+## Plan review R1 (head `7bb03db5`)
+
+- **Bob `4e5ec0e6` NOT OK.** The blocker is QVR-258-QBH1. Finding (a) is QVR-258-AC10a, QVR-258-AC10b, and QVR-258-AC10c, and the retargets named under Tests. Finding (b) is the wording in Open questions.
+- **Blackhat `33653eb6` OK WITH FOLD-INS.** BH258P-1 is the same QVR-258-QBH1 row, including the smoke case. BH258P-2 is `document.host_id` and `external_credential.host_id` for host type `1`. The determination row is a draft. Outgoing foreign keys stay the run-start snapshot compare.
+- **Radar `0d961913` OK WITH FOLD-INS.** RD258P-1 is the three AC 10 rows. RD258P-2 is the same wording change. The product fit of Q-BH-1 is recorded above. Outgoing foreign keys stay the run-start snapshot compare.
+- **G3.** The old heading "Map columns (73)" sat on the `key_remap` list, which is 33 names. The lists are now labeled 33 and 39. Those 72 names plus the one `targetOrgId` path are 73. Host ids are extra and are not in that 73.
 
 ## Settled before this plan
 
@@ -164,7 +171,7 @@ A read or write of another worker's table in remap, slug, or an in-place assign 
 
 `key_remap` cannot say `keep`. `org.id` and every safe-table org-id column leave `key_remap`. Each gets a `safe_table_waivers` row. Reason text, same sentence on every row: `QVR-258 keeps this org id. It is not remapped.` After `org.id` is not a surrogate, `idRemapped` (`safeTablePhi.ts:72-79`) is false for `org`, so `forcedForeignKey` no longer demands `key_remap` for those columns. They are still key-shaped, so the waiver is what `safeTablePhi` accepts (`safeTablePhi.ts:109-116`). Phi-table org-id columns live under `entries`. Their action becomes `keep` and their `remap_format` is removed. `org.slug` stays a slug remap.
 
-Bump `map_version` from 15 (`classification-map.yaml:1`) to 16. `determination.test.ts:79-82` currently requires the version 15 row's hash to equal the file hash. After the bump, version 16 equals the file hash and the version 15 hash stays the literal already in `expert-determination.yaml`. Mark signs the version 16 row (see "Left to a human"). The rationale says org ids are kept, org foreign keys are copied unchanged, person-linked ids stay remapped, and the version 15 unlink otherwise stands.
+Bump `map_version` from 15 (`classification-map.yaml:1`) to 16. `determination.test.ts:79-82` currently requires the version 15 row's hash to equal the file hash. After the bump, version 16 equals the file hash and the version 15 hash stays the literal already in `expert-determination.yaml`. The version 16 row is a draft until the privacy officer signs it: `determiner: draft` and `role: unsigned`, the same shape as version 13 (`expert-determination.yaml:57-61`, `determination.test.ts:65-72`). The rationale states the keep-`org.id` decision and that the row does not authorize a prod-clone pack. It does not name a person. `assertDetermined` for version 16 on `prod-clone` throws, as it does for version 13. Signing is left to a human.
 
 `docs/adr/0020-sanitize-keeps-org-id.md` records the decision (next number after `0019` at this SHA; re-check before adding). `docs/sanitized-data-operations.md` states the same behavior in the schema-changes section. Run `pnpm updocs`. The operator page does not link to the ADR.
 
@@ -174,21 +181,25 @@ Own-table ids that `identifies: organization` stay remapped: `noah_es_authorizat
 
 Beyond `org` / `id`, these are the sites that change. A missed one fails closed today (`empty id map` or `dangling id`), which is safe and is also a failed first run. The integration test below fails if any `structural_remap` + `surrogate_int` entry still resolves to domain `org`.
 
-**Map columns (73).** `key_remap`, then removed and waived: `equipment.org_id`, `location_ehr_link.org_id`, `location_tag.org_id`, `location.org_id`, `marketing_support_list_delivery.org_id`, `marketing_support_list_download_grant.org_id`, `marketing_support_list_guest_download.org_id`, `marketing_support_list_run.org_id`, `marketing_support_list.org_id`, `noah_es_authorization_request.org_id`, `noah_es_connection.org_id`, `operating_unit.org_id`, `ops_license_practice.practice_org_id`, `org_feature_grant.org_id`, `org_operational_profile.org_id`, `org_relationship.owner_active_target`, `org_relationship.source_org_id`, `org_relationship.target_org_id`, `org.id`, `rpt_location_monthly_hours.org_id`, `cdr_concession_mapping_revision.org_id`, `rpt_org_location_monthly_kpi_snapshot.org_id`, `rpt_org_monthly_cohort_materialized.org_id`, `rpt_org_planner_metric_snapshot.org_id`, `rpt_provider_location_assignment.org_id`, `sage_export_allowlist_entry.org_id`, `vcp_plan_unit.target_org_id`, `vcp_plan.org_id`, `vendor_contract_practice.practice_org_id`, `vendor_contract.org_id`, `vendor.org_id`, `workflow_definition.owner_org_id`, `consent_document.org_id`.
+**Safe-table `key_remap` columns (33),** removed and waived: `equipment.org_id`, `location_ehr_link.org_id`, `location_tag.org_id`, `location.org_id`, `marketing_support_list_delivery.org_id`, `marketing_support_list_download_grant.org_id`, `marketing_support_list_guest_download.org_id`, `marketing_support_list_run.org_id`, `marketing_support_list.org_id`, `noah_es_authorization_request.org_id`, `noah_es_connection.org_id`, `operating_unit.org_id`, `ops_license_practice.practice_org_id`, `org_feature_grant.org_id`, `org_operational_profile.org_id`, `org_relationship.owner_active_target`, `org_relationship.source_org_id`, `org_relationship.target_org_id`, `org.id`, `rpt_location_monthly_hours.org_id`, `cdr_concession_mapping_revision.org_id`, `rpt_org_location_monthly_kpi_snapshot.org_id`, `rpt_org_monthly_cohort_materialized.org_id`, `rpt_org_planner_metric_snapshot.org_id`, `rpt_provider_location_assignment.org_id`, `sage_export_allowlist_entry.org_id`, `vcp_plan_unit.target_org_id`, `vcp_plan.org_id`, `vendor_contract_practice.practice_org_id`, `vendor_contract.org_id`, `vendor.org_id`, `workflow_definition.owner_org_id`, `consent_document.org_id`.
 
 `owner_active_target` is VIRTUAL generated and `applyRemap` already skips generated columns (`applyRemap.ts:140`). The map row still changes so the map does not claim a remap the writer skips.
 
 `key_path_remap`: `vcp_plan_revision.working_snapshot.units[].targetOrgId` (`classification-map.yaml:1070-1077`) becomes `action: keep` with no `remap_format` and no `remap_domain`. `working_snapshot.units[].scopeKey` (`:1094-1100`) stays `scope_key`. The lookup below keeps the org portion.
 
-`entries`, action `keep`, `remap_format` removed: `audit_log.actor_org_id`, `audit_log.effective_org_id`, `auth_domain.org_id`, `auth_domain_org_membership.org_id`, `cdr_adjustment.org_id`, `cdr_appointment_type.org_id`, `cdr_ehr_user.org_id`, `cdr_fee_mapping.org_id`, `cdr_adjustment_type_mapping.org_id`, `cdr_ingestion_run.org_id`, `cdr_org_ingest_lease.org_id`, `cdr_invoice.org_id`, `cdr_line_item.org_id`, `cdr_managed_care_plan.org_id`, `cdr_patient.org_id`, `cdr_patient_device.org_id`, `cdr_patient_measure.org_id`, `cdr_patient_policy.org_id`, `cdr_payment.org_id`, `cdr_referral_source.org_id`, `cdr_source_capture.org_id`, `cdr_tag.org_id`, `cdr_visit.org_id`, `contact.org_id`, `document.org_id`, `external_credential.org_id`, `marketing_support_list_membership.org_id`, `noah_es_action_locator.org_id`, `ops_license.org_id`, `org_ehr_connection.org_id`, `rpt_org_monthly_cohort_member.org_id`, `scheduled_work_item.org_id`, `user.org_id`, `user_operating_unit_grant.org_id`, `user_org_membership.org_id`, `workflow_assignment.created_in_org_id`, `workflow_assignment.owner_org_id`, `noah_es_guid_tombstone.org_id`, `noah_es_action_tombstone.org_id`.
+**`entries` columns (39),** action `keep`, `remap_format` removed: `audit_log.actor_org_id`, `audit_log.effective_org_id`, `auth_domain.org_id`, `auth_domain_org_membership.org_id`, `cdr_adjustment.org_id`, `cdr_appointment_type.org_id`, `cdr_ehr_user.org_id`, `cdr_fee_mapping.org_id`, `cdr_adjustment_type_mapping.org_id`, `cdr_ingestion_run.org_id`, `cdr_org_ingest_lease.org_id`, `cdr_invoice.org_id`, `cdr_line_item.org_id`, `cdr_managed_care_plan.org_id`, `cdr_patient.org_id`, `cdr_patient_device.org_id`, `cdr_patient_measure.org_id`, `cdr_patient_policy.org_id`, `cdr_payment.org_id`, `cdr_referral_source.org_id`, `cdr_source_capture.org_id`, `cdr_tag.org_id`, `cdr_visit.org_id`, `contact.org_id`, `document.org_id`, `external_credential.org_id`, `marketing_support_list_membership.org_id`, `noah_es_action_locator.org_id`, `ops_license.org_id`, `org_ehr_connection.org_id`, `rpt_org_monthly_cohort_member.org_id`, `scheduled_work_item.org_id`, `user.org_id`, `user_operating_unit_grant.org_id`, `user_org_membership.org_id`, `workflow_assignment.created_in_org_id`, `workflow_assignment.owner_org_id`, `noah_es_guid_tombstone.org_id`, `noah_es_action_tombstone.org_id`.
+
+The 33 `key_remap` names plus these 39 `entries` names are 72. The `targetOrgId` path below is the 73rd row. Host ids are not in that 73.
 
 **JSON path.** With the entry on `keep`, `jsonPathRemap` no longer visits `targetOrgId` (`jsonPathRemap.ts:232-234`). `leafInt` (`:93-102`) still throws `dangling id` for a surrogate path whose map misses, including `locationId`.
 
 **Composite scope keys.** `remapScopeKey` (`composites.ts:30-52`) and the JSON `scopeKey` path use `keptOrgId` for the `org` segment and the existing map for `location` and `operating_unit`. `applyComposites` loads the org id map at `:299`. The lookup at `:285` returns the original org id when `org` is not permuted. A missing location id still throws `dangling id`.
 
-**Audit resource id.** The four rules whose lookup is only `org` become `action: keep`: `financial_dashboard_worklist` (`:1262-1265`), `financial_dashboard_ledger` (`:1266-1268`), `financial_dashboard_opportunity_visits` (`:1269-1272`), `cdr_scheduled_harvest` (`:1273-1277`). The two `else_lookup: org` rules follow Q-BH-1.
+**Audit resource id.** The four rules whose lookup is only `org` become `action: keep`: `financial_dashboard_worklist` (`:1262-1265`), `financial_dashboard_ledger` (`:1266-1268`), `financial_dashboard_opportunity_visits` (`:1269-1272`), `cdr_scheduled_harvest` (`:1273-1277`). The two `else_lookup: org` rules follow Q-BH-1. `lookupTarget` (`polymorphicSql.ts:72-89`) is where the else branch changes. `applyPolymorphic` (`polymorphic.ts:139-176`) is the phase `writePhases` calls (`runWrites.ts:71-74`).
 
-**Smoke.** No code change. Test the existing fallback.
+**Host ids (BH258P-2).** `document.host_id` (`classification-map.yaml:6159-6166`, `remap_domain: document_host`) and `external_credential.host_id` (`:6312-6319`, `remap_domain: external_credential_host`). Host type `1` is `org` in both codebooks (`codebooks.ts:1-16`). `remapHostColumn` (`polymorphic.ts:101-130`) joins `_sanitize_idmap` on the codebook domain, and `checkMissingHostMaps` (`:78-98`) aborts with `empty id map` when that domain is live and not permuted. For host type `1`, call `keptOrgId` and write the original `host_id`. The map rows stay `remap_format: host_id`, because a non-org host type still remaps. Host type `2` (`location`) and host type `6` (`vendor` on the credential book) stay on the id map, and an empty map for those domains still aborts.
+
+**Smoke.** No code change. `mappedId` (`smokeRules.ts:120-126`) already returns `rows[0]?.new_id ?? id`. QVR-258-AC10c and the fourth case of QVR-258-QBH1 lock that for a kept org id, through `assertSmokeRules`.
 
 `assignSurrogates.test.ts:106` builds a hand-made `org` surrogate and expects `permutationTables` to return `['org']`. Point that fixture at another table so a real surrogate still permutes, and add the case that a `keep` `org.id` is absent.
 
@@ -244,13 +255,25 @@ Reverting the swap (calling `writePlanRows` for the three tables again) turns QV
 | QVR-258-AC7 | same harness as AC1, only if slice 3 ships (a) for that table | AC1 through AC5 for the added table, and `rpt_org_monthly_cohort_member.patient_id` follows the patient map when `cdr_patient` is swapped. | The cohort column is left for the later remap and then skipped, or it is updated twice. |
 | QVR-258-AC8 | `applyRemap` integration, only if slice 3 ships (b) | The same remap literals as a single-worker run. The cross-worker recorder accepts the documented split and rejects an overlapping range. The pull request records the local times. | The split changes a remapped id, or the recorder is loosened for a non-split phase. |
 | QVR-258-AC9 | `assignSurrogates.test.ts` | A table outside the swap set still gets both in-place updates. | `writePlanRows` loses the offset update. |
-| QVR-258-AC10 | `loadMap` of `classification-map.yaml` plus `permutationTables` on a migrated schema | `org` is absent. No `structural_remap` surrogate resolves to domain `org`. `org.slug` is still a slug remap. A patient id is still permuted. Golden org ids are the originals. | `org.id` stays `surrogate_int`, or one org column is left as a remap. |
+| QVR-258-AC10 | `loadMap` of `classification-map.yaml` plus `permutationTables` on a migrated schema, and `applyPolymorphic` (`polymorphic.ts:139`) | `org` is absent. No `structural_remap` surrogate resolves to domain `org`. `org.slug` is still a slug remap. A patient id is still permuted. Golden org ids are the originals. A `document` row and an `external_credential` row with `host_type` `1` keep the literal `host_id`. A `document` row with `host_type` `2` follows the location map. An empty location map still throws `empty id map`. | `org.id` stays `surrogate_int`, one org column is left as a remap, host type `1` is rewritten from an org id map, or host type `2` is left unchanged. |
+| QVR-258-QBH1 | `applyPolymorphic` (`polymorphic.ts:139`, called from `runWrites.ts:71-74`) for the three audit cases, and `assertSmokeRules` (the smoke path that calls `mappedId` at `smokeRules.ts:120-126`) for the fourth | Four literals on an `else_lookup: org` rule (`scheduled_work_item`): a primary-map hit is rewritten to that map's `new_id`; a miss that equals a live `org.id` stays that id; a miss that is not an `org.id` is cleared and the tally's cleared count is 1; smoke, given an empty id map, reads the row with the original org id. | The rule regresses to a blanket "missing org map means keep" (the non-org miss stays and the tally is 0), a primary-map hit is left unchanged, a live org id is cleared, or smoke does not return the original id. |
+| QVR-258-AC10a | `applyComposites` (`composites.ts:270`) and `remapScopeKey` (`composites.ts:30-52`) | With `org` not permuted, literal `org:10` stays `org:10`, literal `org:10:loc:20` becomes `org:10:loc:3`, and a missing location id still throws `dangling id`. | The org segment is rewritten, or a missing location id is kept. |
+| QVR-258-AC10b | `jsonPathRemap` (`jsonPathRemap.ts:220`), the phase `runWrites.ts:66-69` awaits | `working_snapshot.units[].targetOrgId` stays the inserted literal `30` (`jsonPathRemap.integration.test.ts:83`). `locationId` is still `2` and `operatingUnitId` is still `4`. | `targetOrgId` becomes `1`, or `locationId` stays `10`. |
+| QVR-258-AC10c | `assertSmokeRules`, which calls `mappedId` (`smokeRules.ts:120-126`) | An empty `_sanitize_idmap` read returns the literal org id unchanged, and the follow-up read uses that same id. | `mappedId` stops using the `?? id` fallback. |
 | QVR-258-AC11 | `sanitizeConnection` or `runPipeline` test with a connection that throws on `CREATE`, on `RENAME`, and on `DROP` | The error propagates, the outcome is `failed`, and `pack` is not called. A second test asserts `shadowSwap.ts` has no resume or checkpoint read. Teardown is the existing `closeRun` path (`runPipeline.ts:258-266`); the pipeline test asserts that path still runs on a thrown swap, the same way the existing failure test asserts teardown. | The swap catches and continues, or pack runs after the throw. |
 | QVR-258-AC12 | `shadowSwap.integration.test.ts` with one orphan parent id | The orphan action matches today's `enforceOrphans` result and the tally object has the same cleared and deleted counts. A missing map row fails the projection. `applyRemap` SQL for that column has no `UPDATE`. The dangling select still runs after rename. | The projection uses a `LEFT JOIN` that writes NULL, or the later remap updates the column again. |
 | QVR-258-AC13 | recording connection through `writePhases` | After a finished swap, no `UPDATE` of that table's slug, scrub, rare-value, or `raw_payload` column. A swap that throws before `DROP` (the set does not contain the table) still issues those updates when the later phases are invoked on purpose in the unit test. The `LIMIT 1` read runs before pack and fails when a non-NULL `raw_payload` is present. | The skip is unconditional, or the read is removed. |
 | QVR-258-AC14 | `idRanges.test.ts` and `crossWorker.test.ts` | Ranges in the unit test are disjoint and their union equals the literal id list `1,2,3,4,5` cut at a chunk of 2. The recorder accepts two workers inserting disjoint ranges into `cdr_visit_new` and rejects an overlap, a missing predicate, an id-map key outside the parent list, and a worker `UPDATE` of `cdr_visit`. An in-place assign worker that touches another table still fails the existing cases. | The new allow branch returns early for every assign statement. |
 
 `ci/goldenSeed.ts` gains synthetic rows for the three tables, one child foreign key onto each, a non-NULL `raw_payload` that the swap must null, and a kept `org_id`. Invented values only. The QVR-256 seed today names `cdr_visit` as an audit resource type (`goldenSeed.ts:218`) and does not seed these three tables.
+
+Retarget these existing tests. Do not delete them.
+
+- `composites.test.ts:29-35` stays the case where the injected lookup returns a new org id (`org:10` becomes `org:2`, and `org:99` throws). QVR-258-AC10a adds the kept-org literals beside it.
+- `jsonPathRemap.integration.test.ts:182` changes the expected `targetOrgId` from `1` to the inserted `30`. `:183-184` stay. `:185` changes the expected `scopeKey` from `org:1:loc:2` to `org:30:loc:2`.
+- `slugRemap.integration.test.ts:76` changes the structural-remap path count from `11` to `10`. `:79` stops requiring `targetOrgId` in that list. `:78` and `:80-82` stay.
+- `polymorphic.integration.test.ts:118` changes the expected `document.host_id` from `2` to the inserted `10` (`:72`, host type `1`). `:120` stays (`external_credential` host type `6` is still `6`). The unknown `host_type` abort at `:136` stays.
+- `polymorphicSql.integration.test.ts:400-402` changes the host type `1` expected `host_id` from `2` to `10`. The host type `2` expected `3` stays. `:413` moves the `empty id map` assertion from host type `1` onto host type `2` with an empty location map; the host type `1` row with no org map keeps `host_id` `10`. `:416-424` keeps a delete tally of 1 by using a non-org host type for the orphan row. The org-hosted row in that test keeps its id.
 
 ## What only a real sanitize run can prove
 
@@ -265,7 +288,7 @@ These are not CI gates and not local gates. The human who runs the next normal s
 
 The card has no line that starts with `Human step:`. These stay with a person:
 
-- **Determination signature.** Mark, as privacy officer, signs the `map_version` 16 row in `expert-determination.yaml` (determiner and role). The implementation prepares the hash and the rationale. This plan does not sign the row and does not put Mark's name on an unsigned draft as if it authorized a prod-clone pack. `assertDetermined` refuses a prod-clone pack until that row matches the file.
+- **Determination signature.** The privacy officer signs the `map_version` 16 row. The implementation writes it as `determiner: draft` and `role: unsigned` and does not put a person's name on that row. `assertDetermined` refuses a prod-clone pack until a signed row replaces the draft.
 - **Next normal sanitize run** after the image that contains this change is what production runs. Record the outcome measure in the timings table above. No separate experiment.
 
 The local trial is slice 0 of the implementation, specified above. It is not one of these skipped steps.
