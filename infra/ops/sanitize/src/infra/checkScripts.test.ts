@@ -18,6 +18,7 @@ const envBase = {
     'arn:aws:ssm:us-east-2:000000000000:parameter/quiver-prod-deployed-release',
   SANITIZE_REPOSITORY_ARN: 'arn:aws:ecr:us-east-2:000000000000:repository/quiver-sanitize',
   SANITIZE_AUDIT_LOG_GROUP_ARN: 'arn:aws:logs:us-east-2:000000000000:log-group:audit',
+  SANITIZE_TASK_LOG_GROUP_ARN: 'arn:aws:logs:us-east-2:000000000000:log-group:task',
   SANITIZE_APPLIER_ARN_PATTERN:
     'arn:aws:iam::000000000000:role/aws-reserved/sso.amazonaws.com/*/AWSReservedSSO_Quiver_*',
   SANITIZE_APPLIER_CALLER_ARN:
@@ -94,7 +95,10 @@ case "$action" in
     esac
     ;;
   logs:PutLogEvents)
-    case "$resource" in *log-stream:reap/*) decision=allowed ;; esac
+    case "$resource" in *log-stream:reap/*|*log-stream:stop/*) decision=allowed ;; esac
+    ;;
+  logs:GetLogEvents)
+    case "$resource" in *log-stream:sanitize/*|*log-stream:run/*) decision=allowed ;; esac
     ;;
   ssm:GetParameter)
     case "$principal" in */reaper) ;; *)
@@ -183,6 +187,25 @@ describe('policy simulator', () => {
       expect(line).toContain('us-east-2')
       expect(line.split('--context-entries').length - 1).toBe(1)
     }
+    // Status and stop: each operator allow has a matching deny in the same run (QVR-256 slice 6).
+    const operator = lines.filter((line) => line.includes('role/operator'))
+    for (const action of [
+      'ecs:DescribeTasks',
+      'ecs:StopTask',
+      'ecs:ExecuteCommand',
+      'logs:GetLogEvents',
+      'logs:PutLogEvents',
+    ]) {
+      expect(
+        operator.some((line) => line.includes(action)),
+        action,
+      ).toBe(true)
+    }
+    const stops = operator.filter((line) => line.includes('ecs:StopTask'))
+    expect(stops).toHaveLength(2)
+    expect(stops[0]).toContain('aws:ResourceTag/quiver:sanitize-run')
+    expect(stops[1]).not.toContain('aws:ResourceTag/quiver:sanitize-run')
+    expect(operator.some((line) => line.includes('log-stream:reaper/'))).toBe(true)
     const custom = lines.filter((line) => line.includes('simulate-custom-policy'))
     expect(custom).toHaveLength(2)
     for (const line of custom) {

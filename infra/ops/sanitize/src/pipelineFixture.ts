@@ -216,6 +216,24 @@ export interface FixtureOpts {
   writeOnlyDatetime?: boolean
 }
 
+/** The page, or the COUNT, a statement asks of a seeded JSON column. Undefined when none matches. */
+function jsonDocRows(
+  statement: string,
+  jsonDocs: Readonly<Record<string, readonly unknown[]>> | undefined,
+): unknown[] | undefined {
+  if (!/^\s*SELECT\b/i.test(statement)) return undefined
+  const isCount = statement.includes('SELECT COUNT(*) AS n')
+  if (!isCount && !statement.includes('AS doc')) return undefined
+  for (const [key, docs] of Object.entries(jsonDocs ?? {})) {
+    const [table, columnName] = key.split('.')
+    if (table === undefined || columnName === undefined) continue
+    if (!statement.includes(`\`${table}\``) || !statement.includes(`\`${columnName}\``)) continue
+    if (isCount) return [{ n: docs.length }]
+    return docs.map((doc, index) => ({ id: String(index + 1), doc }))
+  }
+  return undefined
+}
+
 export async function runWritableFixture(
   stopAfter?: 'gate' | 'probe' | 'coverage',
   serverId = 'quiver-sanitize-20261028-abcd1234-1',
@@ -301,7 +319,10 @@ export async function runWritableFixture(
             updates += 1
             if (updates > opts.failAfterUpdates) throw new Error('killed')
           }
-          if (opts.writeOnlyDatetime && statement.includes('`starts_at`')) {
+          if (
+            opts.writeOnlyDatetime &&
+            (statement.includes('`starts_at`') || statement.includes('patient.starts_at */'))
+          ) {
             if (statement.includes('COUNT')) return [[{ n: 1 }], []]
             const after = values?.[0]
             if (after !== '0' && after !== 0) return [[], []]
@@ -310,19 +331,8 @@ export async function runWritableFixture(
             }
             return [[{ id: '9', value: 'not-a-time' }], []]
           }
-          for (const [key, docs] of Object.entries(opts.jsonDocs ?? {})) {
-            const [table, columnName] = key.split('.')
-            if (
-              /^\s*SELECT\b/i.test(statement) &&
-              statement.includes('AS doc') &&
-              table !== undefined &&
-              columnName !== undefined &&
-              statement.includes(`\`${table}\``) &&
-              statement.includes(`\`${columnName}\``)
-            ) {
-              return [docs.map((doc, index) => ({ id: String(index + 1), doc })), []]
-            }
-          }
+          const docRows = jsonDocRows(statement, opts.jsonDocs)
+          if (docRows !== undefined) return [docRows, []]
           return [
             rowsFor(
               statement,

@@ -2,6 +2,7 @@ import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
 import { loadMap } from '../map/loadMap.js'
 import { applyColumnWrites } from '../transform/applyColumnWrites.js'
+import { isCount, isTransactionStatement } from '../testSetup/pagedSql.js'
 import type { LiveSchema, SqlConn } from './liveSchema.js'
 
 const mapPath = fileURLToPath(new URL('../../classification-map.yaml', import.meta.url))
@@ -17,6 +18,8 @@ describe('QVR-255 column writes', () => {
     const conn: SqlConn = {
       async query(sql: string, params?: unknown[]) {
         if (sql.includes('_sanitize_clone_watermark')) return [[{ run_id: 'run' }], []]
+        if (isTransactionStatement(sql)) return [[], []]
+        if (isCount(sql)) return [[{ n: 1 }], []]
         if (sql.startsWith('SELECT')) {
           return [
             [
@@ -67,6 +70,8 @@ describe('QVR-255 column writes', () => {
     const conn: SqlConn = {
       async query(sql: string, params?: unknown[]) {
         if (sql.includes('_sanitize_clone_watermark')) return [[{ run_id: 'run' }], []]
+        if (isTransactionStatement(sql)) return [[], []]
+        if (isCount(sql)) return [[{ n: 1 }], []]
         if (sql.startsWith('SELECT')) {
           return [
             [{ id: '4', doc: [{ rel: 'self', resourceId: 'kept', smith: 'QV255SENTINEL' }] }],

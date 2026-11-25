@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { LiveSchema, SqlConn } from '../schema-coverage/liveSchema.js'
+import { countedConn } from '../testSetup/pagedSql.js'
 import {
   applyComposites,
   parseIdempotency,
@@ -71,6 +72,10 @@ describe('composite keys', () => {
       async query(sql: string, params?: unknown[]) {
         calls.push(sql)
         if (sql.startsWith('SELECT `run_id`')) return [[{ run_id: 'run' }], []]
+        // Low-cardinality keys come back as their distinct values, not row by row.
+        if (sql.includes('GROUP BY') && sql.includes('`scope_key`'))
+          return [[{ value: 'org:10' }], []]
+        if (sql.includes('GROUP BY') && sql.includes('`run_id`')) return [[{ value: '15' }], []]
         if (sql.includes('old_id')) {
           const domain = String(params?.[0] ?? '')
           const pairs: Record<string, [number, number]> = {
@@ -119,7 +124,7 @@ describe('composite keys', () => {
       notes: 'fixture',
     }
     await applyComposites(
-      conn,
+      countedConn(conn),
       [
         { ...base, table: 'vcp_plan_unit', column: 'scope_key', remap_format: 'scope_key' },
         {
@@ -140,18 +145,32 @@ describe('composite keys', () => {
       'appendix-test-pepper',
       'run',
     )
-    expect(calls.some((sql) => sql.includes('`scope_key`') && sql.startsWith('UPDATE'))).toBe(true)
+    // One join per key. The scope key and run id go through the value map, the trigger key joins the id map.
+    const joins = calls.filter((sql) => sql.startsWith('UPDATE') && sql.includes('JOIN'))
+    expect(
+      joins.some((sql) => sql.includes('`vcp_plan_unit`') && sql.includes('_sanitize_valuemap')),
+    ).toBe(true)
+    expect(
+      joins.some((sql) => sql.includes('`noah_es_event`') && sql.includes('_sanitize_valuemap')),
+    ).toBe(true)
+    expect(
+      joins.some((sql) => sql.includes('`marketing_support_list`') && sql.includes("'cdr_visit'")),
+    ).toBe(true)
+    // The idempotency key keeps the page-by-page path, because its slug comes from the pepper.
+    expect(calls.some((sql) => sql.includes('`idempotency_key`') && sql.startsWith('UPDATE'))).toBe(
+      true,
+    )
     const numeric: SqlConn = {
       async query(sql: string) {
         if (sql.startsWith('SELECT `run_id`')) return [[{ run_id: 'run' }], []]
         if (sql.includes('_sanitize_')) return [[], []]
-        if (sql.includes('`scope_key`')) return [[{ id: 1, value: 10 }], []]
+        if (sql.includes('GROUP BY') && sql.includes('`scope_key`')) return [[{ value: '10' }], []]
         return [[], []]
       },
     }
     await expect(
       applyComposites(
-        numeric,
+        countedConn(numeric),
         [{ ...base, table: 'vcp_plan_unit', column: 'scope_key', remap_format: 'scope_key' }],
         'appendix-test-pepper',
         'run',
@@ -203,7 +222,7 @@ describe('composite keys', () => {
     }
     const hash = (): string => '95c405b0967757595f051ee3'
     const tallies = await applyComposites(
-      conn,
+      countedConn(conn),
       [base],
       'appendix-test-pepper',
       'run',
@@ -214,19 +233,28 @@ describe('composite keys', () => {
     expect(tallies[0]?.cleared).toBe(2)
     expect(calls.some((sql) => sql.startsWith('UPDATE') && sql.includes('NULL'))).toBe(true)
     await expect(
-      applyComposites(conn, [base], 'appendix-test-pepper', 'run', hash, 'prod-clone', live(false)),
+      applyComposites(
+        countedConn(conn),
+        [base],
+        'appendix-test-pepper',
+        'run',
+        hash,
+        'prod-clone',
+        live(false),
+      ),
     ).rejects.toThrow(/clear on required column/)
     const leftover: SqlConn = {
       async query(sql: string) {
         if (sql.startsWith('SELECT `run_id`')) return [[{ run_id: 'run' }], []]
         if (sql.includes('orphan_count')) return [[{ orphan_count: 0 }], []]
-        if (sql.includes('`trigger_key`')) return [[{ id: 1, value: 'visit:99' }], []]
+        // The key is well formed, but its visit is not in the map, and the policy does not clear it.
+        if (sql.includes('mv.old_id IS NULL')) return [[{ dangling_count: 1 }], []]
         return [[], []]
       },
     }
     await expect(
       applyComposites(
-        leftover,
+        countedConn(leftover),
         [{ ...base, orphan_policy: 'fail' }],
         'appendix-test-pepper',
         'run',
@@ -239,8 +267,8 @@ describe('composite keys', () => {
         return [[], []]
       },
     }
-    await expect(applyComposites(over, [base], 'appendix-test-pepper', 'run')).rejects.toThrow(
-      /count=10000/,
-    )
+    await expect(
+      applyComposites(countedConn(over), [base], 'appendix-test-pepper', 'run'),
+    ).rejects.toThrow(/count=10000/)
   })
 })

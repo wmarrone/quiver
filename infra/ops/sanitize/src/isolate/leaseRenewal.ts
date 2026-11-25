@@ -1,5 +1,6 @@
 import { AddTagsToResourceCommand, type RDSClient } from '@aws-sdk/client-rds'
 import { logInfo } from '../log.js'
+import type { ProgressFields } from '../measure/progress.js'
 import { LEASE, type LeaseConfig } from './leaseConfig.js'
 
 export interface RenewalTarget {
@@ -10,6 +11,8 @@ export interface RenewalTarget {
   cloneId: string
   config?: LeaseConfig
   now?: () => Date
+  /** Latest page progress. Omitted fields stay off the lease line. */
+  progress?: () => Partial<ProgressFields> | undefined
 }
 
 /**
@@ -26,7 +29,17 @@ export function startLeaseRenewal(target: RenewalTarget): () => void {
     void tag(target, until)
       .then(() => {
         misses = 0
-        logInfo('lease renewed', { runId: target.runId, cloneId: target.cloneId, until })
+        const current = target.progress?.()
+        logInfo('lease renewed', {
+          runId: target.runId,
+          cloneId: target.cloneId,
+          until,
+          ...(current?.phase === undefined ? {} : { phase: current.phase }),
+          ...(current?.table === undefined ? {} : { table: current.table }),
+          ...(current?.rows_done === undefined ? {} : { rows_done: current.rows_done }),
+          ...(current?.rows_total === undefined ? {} : { rows_total: current.rows_total }),
+          ...(current?.rows_per_s === undefined ? {} : { rows_per_s: current.rows_per_s }),
+        })
       })
       .catch(() => {
         misses += 1

@@ -1,7 +1,11 @@
 import type { MapEntry } from '../map/mapSchema.js'
 import { logInfo } from '../log.js'
+import type { RunProgress } from '../measure/progress.js'
 import { idText, queryRows, quoteIdent, type SqlConn } from '../schema-coverage/liveSchema.js'
 import { jsonColumnText, parentColumn } from '../schema-coverage/jsonPathWalk.js'
+import { sameJson } from '../sql/jsonSame.js'
+import { sqlPage } from '../sql/pageSize.js'
+import { forEachPage, updateJsonColumnPage } from '../sql/paging.js'
 import { assertWatermark } from '../sql/watermark.js'
 import { remapScopeKey, type IdLookup } from './composites.js'
 import { pepperSlugHash, type SlugHash } from './slugRemap.js'
@@ -143,28 +147,74 @@ function parseDoc(value: unknown, label: string): unknown {
   }
 }
 
-async function rewriteTable(
+interface PathVisit {
+  entry: MapEntry
+  visit: (leaf: unknown) => unknown
+}
+
+/** One pass per (table, column). Every path in the column is applied to a row before it is written. */
+async function rewriteColumn(
   conn: SqlConn,
-  entry: MapEntry,
-  visit: (leaf: unknown) => unknown,
+  table: string,
+  column: string,
+  visits: readonly PathVisit[],
+  pageSize: number,
+  progress?: RunProgress,
 ): Promise<void> {
-  const path = entry.path as string
-  const column = parentColumn(path)
-  const label = `${entry.table}.${path}`
-  const table = quoteIdent(entry.table)
   const columnSql = quoteIdent(column)
-  const rows = await queryRows(
+  await forEachPage(
     conn,
-    `SELECT \`id\` AS id, ${jsonColumnText(columnSql)} AS doc FROM ${table} WHERE ${columnSql} IS NOT NULL`,
+    {
+      phase: 'json_path_remap',
+      table,
+      column,
+      select: `\`id\` AS id, ${jsonColumnText(columnSql)} AS doc`,
+      where: `${columnSql} IS NOT NULL`,
+      pageSize,
+      progress,
+    },
+    async (rows) => {
+      const writes: { id: string; value: string | null }[] = []
+      for (const row of rows) {
+        let next = parseDoc(row.doc, `${table}.${column}`)
+        for (const { entry, visit } of visits) {
+          const path = entry.path as string
+          next = rewriteAtPath(next, path, visit, `${table}.${path}`)
+        }
+        if (!sameJson(row.doc, next))
+          writes.push({ id: idText(row.id), value: JSON.stringify(next) })
+      }
+      await updateJsonColumnPage(conn, table, column, writes)
+    },
   )
-  for (const row of rows) {
-    const parsed = parseDoc(row.doc, label)
-    const next = rewriteAtPath(parsed, path, visit, label)
-    await conn.query(`UPDATE ${table} SET ${columnSql} = CAST(? AS JSON) WHERE \`id\` = ?`, [
-      JSON.stringify(next),
-      idText(row.id),
-    ])
+}
+
+const IDMAP_SQL =
+  'SELECT `old_id` AS k, `new_id` AS v FROM `_sanitize_idmap` WHERE `table_name` = ?'
+const SLUGMAP_SQL =
+  'SELECT `old_slug` AS k, `new_slug` AS v FROM `_sanitize_slugmap` WHERE `domain` = ?'
+const SCOPE_DOMAINS = ['org', 'location', 'operating_unit']
+
+async function loadMaps(
+  conn: SqlConn,
+  paths: readonly MapEntry[],
+): Promise<{ ids: Map<string, Map<string, string>>; slugs: Map<string, Map<string, string>> }> {
+  const ids = new Map<string, Map<string, string>>()
+  const slugs = new Map<string, Map<string, string>>()
+  for (const entry of paths) {
+    const domain = entry.remap_domain
+    if (domain === undefined) continue
+    if (entry.remap_format === 'surrogate_int' && !ids.has(domain)) {
+      ids.set(domain, await loadDomain(conn, domain, IDMAP_SQL, 'k', 'v'))
+    }
+    if (entry.remap_format === 'slug' && !slugs.has(domain)) {
+      slugs.set(domain, await loadDomain(conn, domain, SLUGMAP_SQL, 'k', 'v'))
+    }
   }
+  for (const domain of SCOPE_DOMAINS) {
+    if (!ids.has(domain)) ids.set(domain, await loadDomain(conn, domain, IDMAP_SQL, 'k', 'v'))
+  }
+  return { ids, slugs }
 }
 
 export async function jsonPathRemap(
@@ -173,57 +223,28 @@ export async function jsonPathRemap(
   pepper: string,
   runId: string,
   hash: SlugHash = pepperSlugHash(pepper),
+  pageSize?: number,
+  progress?: RunProgress,
 ): Promise<void> {
+  const limit = sqlPage(pageSize)
   await assertWatermark(conn, runId)
   logInfo('json path remap')
   const paths = entries.filter(
     (entry) => entry.path !== undefined && entry.action === 'structural_remap',
   )
-  const idCache = new Map<string, Map<string, string>>()
-  const slugCache = new Map<string, Map<string, string>>()
+  const { ids: idCache, slugs: slugCache } = await loadMaps(conn, paths)
   const lookup: IdLookup = (domain, oldId) => idCache.get(domain)?.get(oldId)
+  const columns = new Map<string, { table: string; column: string; visits: PathVisit[] }>()
   for (const entry of paths) {
-    const domain = entry.remap_domain
-    if (domain !== undefined && entry.remap_format === 'surrogate_int' && !idCache.has(domain)) {
-      idCache.set(
-        domain,
-        await loadDomain(
-          conn,
-          domain,
-          'SELECT `old_id` AS k, `new_id` AS v FROM `_sanitize_idmap` WHERE `table_name` = ?',
-          'k',
-          'v',
-        ),
-      )
-    }
-    if (domain !== undefined && entry.remap_format === 'slug' && !slugCache.has(domain)) {
-      slugCache.set(
-        domain,
-        await loadDomain(
-          conn,
-          domain,
-          'SELECT `old_slug` AS k, `new_slug` AS v FROM `_sanitize_slugmap` WHERE `domain` = ?',
-          'k',
-          'v',
-        ),
-      )
-    }
+    const column = parentColumn(entry.path as string)
+    const key = `${entry.table}\u0000${column}`
+    const visit = visitFor(entry, idCache, slugCache, hash, lookup)
+    const group = columns.get(key)
+    if (group === undefined)
+      columns.set(key, { table: entry.table, column, visits: [{ entry, visit }] })
+    else group.visits.push({ entry, visit })
   }
-  for (const domain of ['org', 'location', 'operating_unit']) {
-    if (!idCache.has(domain)) {
-      idCache.set(
-        domain,
-        await loadDomain(
-          conn,
-          domain,
-          'SELECT `old_id` AS k, `new_id` AS v FROM `_sanitize_idmap` WHERE `table_name` = ?',
-          'k',
-          'v',
-        ),
-      )
-    }
-  }
-  for (const entry of paths) {
-    await rewriteTable(conn, entry, visitFor(entry, idCache, slugCache, hash, lookup))
+  for (const group of columns.values()) {
+    await rewriteColumn(conn, group.table, group.column, group.visits, limit, progress)
   }
 }

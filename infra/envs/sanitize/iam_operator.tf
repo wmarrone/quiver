@@ -164,6 +164,66 @@ data "aws_iam_policy_document" "operator" {
     ]
   }
 
+  # QVR-256 `sanitize status` and `sanitize stop` (BH256R-4, BH256R-5). The four statements below
+  # are all the operator gets for them. Not granted: ExecuteCommand, a second RunTask, secrets,
+  # keys, metrics, or any log filter, describe or query action (stream names are known).
+
+  # DescribeTasks names a task ARN, so the resource is the run task pattern, not "*". The list
+  # call above finds the ARNs; this one reads their state and tags.
+  statement {
+    sid       = "DescribeRunTasks"
+    effect    = "Allow"
+    actions   = ["ecs:DescribeTasks"]
+    resources = ["arn:aws:ecs:${local.aws_region}:${local.hipaa_account_id}:task/${local.name_prefix}/*"]
+
+    condition {
+      test     = "StringEquals"
+      variable = "ecs:cluster"
+      values   = [aws_ecs_cluster.sanitize.arn]
+    }
+  }
+
+  # Only a task that carries the run tag. The reaper task carries none, so it cannot be stopped.
+  statement {
+    sid       = "StopRunTask"
+    effect    = "Allow"
+    actions   = ["ecs:StopTask"]
+    resources = ["arn:aws:ecs:${local.aws_region}:${local.hipaa_account_id}:task/${local.name_prefix}/*"]
+
+    condition {
+      test     = "StringEquals"
+      variable = "ecs:cluster"
+      values   = [aws_ecs_cluster.sanitize.arn]
+    }
+
+    condition {
+      test     = "StringEquals"
+      variable = "aws:ResourceTag/quiver:sanitize-run"
+      values   = ["true"]
+    }
+  }
+
+  # Reads only: the task's own log streams (not the reaper's) and the run audit streams. No key
+  # grant is added. If the first `status` fails on decryption of the keyed task log group, that
+  # goes back to Blackhat; it is not widened here.
+  statement {
+    sid     = "ReadRunLogs"
+    effect  = "Allow"
+    actions = ["logs:GetLogEvents"]
+    resources = [
+      "${aws_cloudwatch_log_group.sanitize.arn}:log-stream:sanitize/*",
+      "${aws_cloudwatch_log_group.audit.arn}:log-stream:run/*",
+    ]
+  }
+
+  # The stop record. Written before StopTask, so the write must be allowed here.
+  statement {
+    sid       = "AuditStopWrite"
+    effect    = "Allow"
+    actions   = ["logs:CreateLogStream", "logs:PutLogEvents"]
+    resources = ["${aws_cloudwatch_log_group.audit.arn}:log-stream:stop/*"]
+  }
+
   # The operator reads packs. It never writes, tags or deletes one.
   statement {
     sid    = "DenyPackWrites"
