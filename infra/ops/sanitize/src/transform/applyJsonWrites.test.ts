@@ -6,6 +6,7 @@ import type { SqlConn } from '../schema-coverage/liveSchema.js'
 import { matchesFakeFormat } from '../smoke/fakeFormatRegex.js'
 import { assertPathActions } from '../smoke/pathSmoke.js'
 import type { SqlConn as AppConn } from '../sqlConn.js'
+import { caseWrites, isCount, isTransactionStatement } from '../testSetup/pagedSql.js'
 import { SUBSCALE_SQL, applyJsonWrites } from './applyJsonWrites.js'
 
 const note = 'fixture'
@@ -30,8 +31,10 @@ function script(pages: unknown[][]) {
           [],
         ]
       }
+      if (isTransactionStatement(sql)) return [[], []]
+      if (isCount(sql)) return [[{ n: pages[reads]?.length ?? 0 }], []]
       if (sql.startsWith('SELECT')) return [pages[reads++] ?? [], []]
-      updates.push(params?.[0])
+      for (const write of caseWrites(sql, params) ?? []) updates.push(write.value)
       return [[], []]
     },
   }
@@ -131,14 +134,8 @@ describe('json path writes', () => {
       new Date('2026-10-28T00:00:00Z'),
       'run',
     )
-    expect(updates).toEqual([
-      '"https://example.test"',
-      '7',
-      'true',
-      'null',
-      '{"label":"kept","drop":null}',
-      '[1,"two",false,null]',
-    ])
+    // Only the document the rule changed is written. Scalars and arrays it leaves alone are skipped.
+    expect(updates).toEqual(['{"label":"kept","drop":null}'])
     const malformed = script([[{ id: '1', doc: 'https://example.test' }]])
     await expect(
       applyJsonWrites(
@@ -186,7 +183,7 @@ describe('json path writes', () => {
       new Date('2026-10-28T00:00:00Z'),
       'run',
     )
-    expect(updates).toEqual([text])
+    expect(updates).toEqual([])
     const bad = script([[{ id: '1', doc: '{"n":"not-a-count"}' }]])
     const ledger = new QuarantineLedger()
     await runWithLedger(ledger, 'appendix-test-pepper', () =>
@@ -253,15 +250,18 @@ describe('json path writes', () => {
   })
 
   it('sets unparseable reference_ids_json to SQL NULL and still rejects other junk', async () => {
-    const writes: string[] = []
+    const writes: { table: string; value: unknown }[] = []
     let reads = 0
     const pages = [[{ id: '4', doc: 'not-json' }]]
     const conn: SqlConn = {
       async query(sql: string, params?: unknown[]) {
         if (sql.includes('_sanitize_clone_watermark')) return [[{ run_id: 'run' }], []]
+        if (isTransactionStatement(sql)) return [[], []]
+        if (isCount(sql)) return [[{ n: pages[reads]?.length ?? 0 }], []]
         if (sql.startsWith('SELECT')) return [pages[reads++] ?? [], []]
-        writes.push(sql)
-        expect(params).toEqual(['4'])
+        const table = /^UPDATE `([^`]+)`/.exec(sql)?.[1] ?? sql
+        for (const write of caseWrites(sql, params) ?? [])
+          writes.push({ table, value: write.value })
         return [[], []]
       },
     }
@@ -279,9 +279,7 @@ describe('json path writes', () => {
       new Date('2026-10-28T00:00:00Z'),
       'run',
     )
-    expect(writes).toEqual([
-      'UPDATE `noah_es_event` SET `reference_ids_json` = NULL WHERE `id` = ?',
-    ])
+    expect(writes).toEqual([{ table: 'noah_es_event', value: null }])
     const other = script([[{ id: '9', doc: 'not-json' }]])
     await expect(
       applyJsonWrites(

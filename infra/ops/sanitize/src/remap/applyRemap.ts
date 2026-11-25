@@ -1,6 +1,7 @@
 import type { MapEntry } from '../map/mapSchema.js'
 import type { PackSource } from '../pack/packDump.js'
 import { logInfo } from '../log.js'
+import { recordTable, type RunProgress } from '../measure/progress.js'
 import { logPhase } from '../measure/visibility.js'
 import { permutationTables } from './assignSurrogates.js'
 import { enforceOrphans, type OrphanColumn, type OrphanTally } from './orphanPolicy.js'
@@ -15,6 +16,8 @@ import {
   type LiveSchema,
   type SqlConn,
 } from '../schema-coverage/liveSchema.js'
+import { colocate, prepareSession, runUnits, weighUnits, type PoolOpts } from '../parallel/pool.js'
+import { inTransaction } from '../sql/paging.js'
 import { assertWatermark } from '../sql/watermark.js'
 
 export interface RemapStatement {
@@ -22,6 +25,10 @@ export interface RemapStatement {
   params: unknown[]
   kind?: 'offset' | 'add' | 'place'
   label?: string
+  /** One dangling count per column, in map order. Set when several columns share a query. */
+  countLabels?: string[]
+  /** On a dangling count: the table it reads for ids only. */
+  parent?: string
 }
 
 function domainFor(schema: LiveSchema, entry: MapEntry): string {
@@ -51,6 +58,7 @@ function danglingSelect(
     sql: `SELECT COUNT(*) AS c FROM ${tableSql} AS c LEFT JOIN ${parentSql} AS p ON p.\`id\` = c.${columnSql} WHERE ${dangling}`,
     params: [],
     label: `${table}.${column}`,
+    parent: domain,
   }
 }
 
@@ -126,7 +134,68 @@ export function remapStatements(
       ...statementsFor(schema, entry.table, entry.column, domainFor(schema, entry), sentinel),
     )
   }
-  return statements
+  return groupByTable(statements)
+}
+
+/** One UPDATE and one dangling count per table for non-unique foreign keys. Unique shifts stay as they are. */
+export function groupByTable(statements: readonly RemapStatement[]): RemapStatement[] {
+  const out: RemapStatement[] = []
+  let index = 0
+  while (index < statements.length) {
+    const current = statements[index]
+    if (current === undefined) break
+    const table = current.label?.split('.')[0]
+    const direct =
+      current.kind === undefined && current.sql.startsWith('UPDATE') && table !== undefined
+    if (!direct) {
+      out.push(current)
+      index += 1
+      continue
+    }
+    const batch = [current]
+    const dangling: RemapStatement[] = []
+    let next = index + 1
+    while (batch.length < 8 && next < statements.length) {
+      const candidate = statements[next]
+      if (candidate === undefined || candidate.label?.split('.')[0] !== table) break
+      if (candidate.kind !== undefined) break
+      if (candidate.sql.startsWith('SELECT COUNT')) dangling.push(candidate)
+      else if (candidate.sql.startsWith('UPDATE')) batch.push(candidate)
+      else break
+      next += 1
+    }
+    out.push(batch.length === 1 ? current : mergedUpdate(batch))
+    out.push(...dangling)
+    index = next
+  }
+  return out
+}
+
+function mergedUpdate(batch: readonly RemapStatement[]): RemapStatement {
+  const table = batch[0]?.label?.split('.')[0] ?? ''
+  const joins: string[] = []
+  const sets: string[] = []
+  const wheres: string[] = []
+  const params: unknown[] = []
+  batch.forEach((statement, alias) => {
+    const column = statement.label?.split('.')[1] ?? ''
+    const name = `m${alias}`
+    const columnSql = quoteIdent(column)
+    const sentinel = statement.sql.includes('NOT IN (-1, 0)')
+      ? ` AND c.${columnSql} NOT IN (-1, 0)`
+      : ''
+    joins.push(
+      `LEFT JOIN \`_sanitize_idmap\` AS ${name} ON ${name}.table_name = ? AND ${name}.old_id = c.${columnSql}${sentinel}`,
+    )
+    sets.push(`c.${columnSql} = IF(${name}.old_id IS NULL, c.${columnSql}, ${name}.new_id)`)
+    wheres.push(`${name}.old_id IS NOT NULL`)
+    params.push(...statement.params)
+  })
+  return {
+    sql: `UPDATE ${quoteIdent(table)} AS c ${joins.join(' ')} SET ${sets.join(', ')} WHERE ${wheres.join(' OR ')}`,
+    params,
+    label: batch[0]?.label,
+  }
 }
 
 async function danglingCount(conn: SqlConn, statement: RemapStatement): Promise<number> {
@@ -160,32 +229,95 @@ function logTallies(tallies: readonly OrphanTally[]): void {
   }
 }
 
+/** The statements of each table, in the order they were built. A table is one unit of work. */
+export function statementsByTable(
+  statements: readonly RemapStatement[],
+): Map<string, RemapStatement[]> {
+  const tables = new Map<string, RemapStatement[]>()
+  for (const statement of statements) {
+    const table = statement.label?.split('.')[0] ?? ''
+    const list = tables.get(table) ?? []
+    list.push(statement)
+    tables.set(table, list)
+  }
+  return tables
+}
+
+/**
+ * A table whose own id is written in this phase (an id that is not a single primary key) is read
+ * by every table that checks a column against it. Those tables share a worker.
+ */
+function readsOfWrittenIds(
+  statements: readonly RemapStatement[],
+): Array<readonly [string, string]> {
+  const written = new Set(
+    statements
+      .filter((statement) => statement.label?.endsWith('.id') && statement.parent === undefined)
+      .map((statement) => statement.label?.split('.')[0] ?? ''),
+  )
+  const pairs: Array<readonly [string, string]> = []
+  for (const statement of statements) {
+    const table = statement.label?.split('.')[0]
+    if (statement.parent === undefined || table === undefined) continue
+    if (written.has(statement.parent) && table !== statement.parent) {
+      pairs.push([table, statement.parent])
+    }
+  }
+  return pairs
+}
+
+async function applyTables(
+  conn: SqlConn,
+  statements: readonly RemapStatement[],
+  settings: { runId: string; progress?: RunProgress; pool?: PoolOpts },
+): Promise<void> {
+  const byTable = statementsByTable(statements)
+  const units = [...byTable].map(([name, list]) => ({
+    name,
+    weight: 0,
+    item: [{ table: name, statements: list }],
+  }))
+  const weighed = await weighUnits(conn, units, settings.pool)
+  const grouped = colocate(weighed, readsOfWrittenIds(statements))
+  await runUnits(conn, grouped, settings.pool, {
+    phase: 'remap',
+    prepare: (worker) =>
+      prepareSession(worker, { foreignKeys: false, uniqueChecks: true, runId: settings.runId }),
+    run: async (target, unit) => {
+      for (const part of unit.item) {
+        await applyTable(target, part.table, part.statements, settings.progress)
+      }
+    },
+  })
+}
+
 export async function applyRemap(
   conn: SqlConn,
   schema: LiveSchema,
   entries: readonly MapEntry[],
   runId: string,
   source: PackSource = 'prod-clone',
+  progress?: RunProgress,
+  pool?: PoolOpts,
 ): Promise<OrphanTally[]> {
   await assertWatermark(conn, runId)
   logInfo('apply remap')
   await conn.query('SET FOREIGN_KEY_CHECKS = 0')
-  await conn.query('START TRANSACTION')
   try {
-    const tallies = await enforceOrphans(
-      conn,
-      schema,
-      orphanColumns(schema, entries),
-      source,
-      new Set(permutationTables(schema, entries)),
+    // Orphans are settled for every table first, on this connection, so no worker reads a parent
+    // that another worker is still clearing.
+    const tallies = await inTransaction(conn, () =>
+      enforceOrphans(
+        conn,
+        schema,
+        orphanColumns(schema, entries),
+        source,
+        new Set(permutationTables(schema, entries)),
+      ),
     )
-    await applyStatements(conn, remapStatements(schema, entries))
-    await conn.query('COMMIT')
+    await applyTables(conn, remapStatements(schema, entries), { runId, progress, pool })
     logTallies(tallies)
     return tallies
-  } catch (error) {
-    await conn.query('ROLLBACK')
-    throw error
   } finally {
     await conn.query('SET FOREIGN_KEY_CHECKS = 1')
   }
@@ -206,46 +338,38 @@ function writtenRows(result: unknown): number {
   return Number.isFinite(count) ? count : 0
 }
 
-async function applyStatements(
+/** One table's statements in one transaction. A failed check rolls the table back and fails the run. */
+async function applyTable(
   conn: SqlConn,
+  table: string,
   statements: readonly RemapStatement[],
+  progress?: RunProgress,
 ): Promise<void> {
+  const started = Date.now()
   let offset = 0
-  let logged = ''
   let rows = 0
-  let started = Date.now()
-  for (const statement of statements) {
-    const table = statement.label?.split('.')[0]
-    if (table !== undefined && table !== logged) {
-      if (logged !== '') {
-        await conn.query('COMMIT')
-        logPhase({ phase: 'remap', table: logged, rows, ms: Date.now() - started })
-        await conn.query('START TRANSACTION')
-      }
-      logged = table
-      rows = 0
-      started = Date.now()
+  await inTransaction(conn, async () => {
+    for (const statement of statements) {
+      const began = Date.now()
+      if (statement.kind === 'offset') offset = await readOffset(conn, statement)
+      else if (statement.kind === 'add') {
+        if (offset !== 0) rows += writtenRows(await conn.query(statement.sql, [offset]))
+      } else if (statement.kind === 'place') {
+        if (offset !== 0)
+          rows += writtenRows(await conn.query(statement.sql, [...statement.params, offset]))
+      } else if (statement.sql.startsWith('SELECT COUNT')) {
+        const count = await danglingCount(conn, statement)
+        if (count !== 0) throw new Error(`dangling foreign key ${statement.label ?? ''}`)
+      } else rows += writtenRows(await conn.query(statement.sql, statement.params))
+      logPhase({
+        phase: 'statement',
+        table,
+        column: statement.label?.split('.')[1],
+        ms: Date.now() - began,
+      })
     }
-    const began = Date.now()
-    if (statement.kind === 'offset') offset = await readOffset(conn, statement)
-    else if (statement.kind === 'add') {
-      if (offset !== 0) rows += writtenRows(await conn.query(statement.sql, [offset]))
-    } else if (statement.kind === 'place') {
-      if (offset !== 0)
-        rows += writtenRows(await conn.query(statement.sql, [...statement.params, offset]))
-    } else if (statement.sql.startsWith('SELECT COUNT')) {
-      const count = await danglingCount(conn, statement)
-      if (count !== 0) throw new Error(`dangling foreign key ${statement.label ?? ''}`)
-    } else rows += writtenRows(await conn.query(statement.sql, statement.params))
-    logPhase({
-      phase: 'statement',
-      table,
-      column: statement.label?.split('.')[1],
-      ms: Date.now() - began,
-    })
-  }
-  if (logged !== '') {
-    await conn.query('COMMIT')
-    logPhase({ phase: 'remap', table: logged, rows, ms: Date.now() - started })
-  }
+  })
+  const ms = Date.now() - started
+  logPhase({ phase: 'remap', table, rows, ms })
+  recordTable(progress, 'remap', table, ms, rows)
 }

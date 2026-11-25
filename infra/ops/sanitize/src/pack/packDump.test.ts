@@ -122,6 +122,7 @@ describe('packDump', () => {
         'sha256',
         'edge_cases',
         'quarantine_hashes',
+        'phase_timings',
       ])
       expect(manifest.source).toBe('prod-clone')
       const gzip = sink.files.get('packs/20261028-abcd1234.sql.gz')

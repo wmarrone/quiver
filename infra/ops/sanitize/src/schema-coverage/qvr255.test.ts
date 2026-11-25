@@ -9,6 +9,7 @@ import { stripUnmapped } from './dropUnmapped.js'
 import { identifierKey } from './identifierKey.js'
 import { jsonPathWalk, type StreamConn } from './jsonPathWalk.js'
 import { assertArtifactKeysMapped, jsonKeyArtifacts } from './jsonKeyArtifacts.js'
+import { isCount, isTransactionStatement } from '../testSetup/pagedSql.js'
 import type { LiveSchema, SqlConn } from './liveSchema.js'
 import { PATH_MAPPED_COLUMNS, VENDOR_SHAPED_JSON_COLUMNS } from './pathMappedColumns.js'
 import { MEASURE_DATA_PIN, PATIENT_ACTIONS, REFERENCE_IDS_PIN } from './qvr255.pins.js'
@@ -53,6 +54,8 @@ describe('QVR-255 sanitize map', () => {
     const conn: SqlConn = {
       async query(sql: string, params?: unknown[]) {
         if (sql.includes('_sanitize_clone_watermark')) return [[{ run_id: 'run' }], []]
+        if (isTransactionStatement(sql)) return [[], []]
+        if (isCount(sql)) return [[{ n: sql.includes('result_counts') ? 1 : 0 }], []]
         if (sql.includes('result_counts') && sql.startsWith('SELECT')) {
           return [[{ id: '1', value: { rowsDeleted: 4, note: 'QV255SENTINEL' } }], []]
         }
@@ -326,9 +329,11 @@ describe('QVR-255 sanitize map', () => {
     const scrubConn: SqlConn = {
       async query(sql: string, params?: unknown[]) {
         if (sql.includes('_sanitize_clone_watermark')) return [[{ run_id: 'run' }], []]
+        if (isTransactionStatement(sql)) return [[], []]
+        if (isCount(sql)) return [[{ n: 1 }], []]
         if (sql.startsWith('SELECT')) return [[{ id: '4', doc: stored }], []]
-        if (sql.startsWith('UPDATE') && typeof params?.[0] === 'string')
-          stored = JSON.parse(params[0])
+        if (sql.startsWith('UPDATE') && typeof params?.[1] === 'string')
+          stored = JSON.parse(params[1])
         return [[], []]
       },
     }

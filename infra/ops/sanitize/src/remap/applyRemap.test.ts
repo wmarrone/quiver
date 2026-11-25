@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from 'vitest'
 import * as log from '../log.js'
 import type { MapEntry } from '../map/mapSchema.js'
 import type { LiveSchema, SqlConn } from '../schema-coverage/liveSchema.js'
-import { applyRemap, remapStatements } from './applyRemap.js'
+import { applyRemap, groupByTable, remapStatements } from './applyRemap.js'
 
 function entry(partial: Partial<MapEntry> & Pick<MapEntry, 'table' | 'action'>): MapEntry {
   return { semantic_role: 'quiver_surrogate', identifies: 'none', notes: 'fixture', ...partial }
@@ -129,6 +129,91 @@ describe('apply remap', () => {
     ).toThrow(/surrogate_int missing remap_domain bare.org_id/)
   })
 
+  it('writes non-unique foreign keys of one table in one statement', () => {
+    const orgId = schema.columns[1]
+    if (orgId === undefined) throw new Error('fixture column missing')
+    const two: LiveSchema = {
+      ...schema,
+      columns: [...schema.columns, { ...orgId, column: 'other_id' }],
+      foreignKeys: [
+        ...schema.foreignKeys,
+        { table: 'child', column: 'other_id', referencedTable: 'org', referencedColumn: 'id' },
+      ],
+    }
+    const statements = remapStatements(two, [
+      entry({
+        table: 'child',
+        column: 'org_id',
+        action: 'structural_remap',
+        remap_format: 'surrogate_int',
+      }),
+      entry({
+        table: 'child',
+        column: 'other_id',
+        action: 'structural_remap',
+        remap_format: 'surrogate_int',
+      }),
+    ])
+    const updates = statements.filter((statement) => statement.sql.startsWith('UPDATE'))
+    expect(updates).toHaveLength(1)
+    expect(updates[0]?.sql).toContain('m0')
+    expect(updates[0]?.sql).toContain('m1')
+    const counts = statements.filter((statement) => statement.sql.startsWith('SELECT COUNT'))
+    expect(counts).toHaveLength(2)
+    const sentinel = remapStatements(two, [
+      entry({
+        table: 'child',
+        column: 'org_id',
+        action: 'structural_remap',
+        remap_format: 'surrogate_int',
+      }),
+      entry({
+        table: 'child',
+        column: 'location_id',
+        action: 'structural_remap',
+        remap_format: 'sentinel_location',
+      }),
+    ])
+    expect(sentinel.find((statement) => statement.sql.startsWith('UPDATE'))?.sql).toContain(
+      'NOT IN (-1, 0)',
+    )
+    const grouped = groupByTable([
+      { sql: 'UPDATE `child` SET `a` = 1', params: [], label: 'child.a' },
+      { sql: 'DELETE FROM `child`', params: [], label: 'child.a' },
+    ])
+    expect(grouped).toHaveLength(2)
+    const many = groupByTable(
+      Array.from({ length: 9 }, (_, index) => ({
+        sql: 'UPDATE `child` SET `a` = 1',
+        params: [index],
+        label: `child.c${index}`,
+      })),
+    )
+    expect(many.filter((statement) => statement.sql.startsWith('UPDATE'))).toHaveLength(2)
+  })
+
+  it('counts a bigint affected-row value and ignores a non-numeric one', async () => {
+    const entries = [
+      entry({
+        table: 'child',
+        column: 'org_id',
+        action: 'structural_remap',
+        remap_format: 'surrogate_int',
+      }),
+    ]
+    const conn = (affected: unknown): SqlConn => ({
+      async query(sql: string) {
+        if (sql.startsWith('SELECT `run_id`')) return [[{ run_id: 'run' }], []]
+        if (sql.startsWith('SELECT COUNT')) return [[{ c: 0 }], []]
+        if (sql.startsWith('UPDATE')) return [{ affectedRows: affected }, []]
+        return [[], []]
+      },
+    })
+    await applyRemap(conn(7n), schema, entries, 'run')
+    await applyRemap(conn(undefined), schema, entries, 'run')
+    await applyRemap(conn(Number.NaN), schema, entries, 'run')
+  })
+
   it('rolls back a non-zero dangling count and commits zero', async () => {
     const entries = [
       entry({
@@ -150,9 +235,9 @@ describe('apply remap', () => {
     await expect(applyRemap(badConn, schema, entries, 'run')).rejects.toThrow(
       /dangling foreign key child.org_id/,
     )
-    expect(bad).toContain('START TRANSACTION')
-    expect(bad.indexOf('ROLLBACK')).toBeGreaterThan(bad.indexOf('START TRANSACTION'))
-    expect(bad.includes('COMMIT')).toBe(false)
+    expect(bad.filter((sql) => sql === 'START TRANSACTION')).toHaveLength(2)
+    expect(bad.filter((sql) => sql === 'COMMIT')).toHaveLength(1)
+    expect(bad.indexOf('ROLLBACK')).toBeGreaterThan(bad.lastIndexOf('START TRANSACTION'))
     expect(bad.at(-1)).toBe('SET FOREIGN_KEY_CHECKS = 1')
     const good: string[] = []
     const goodConn: SqlConn = {
@@ -216,7 +301,7 @@ describe('apply remap', () => {
     await expect(applyRemap(conn, schema, entries, 'run')).rejects.toThrow(
       /dangling foreign key lease.org_id/,
     )
-    expect(sql.filter((statement) => statement === 'COMMIT')).toHaveLength(1)
+    expect(sql.filter((statement) => statement === 'COMMIT')).toHaveLength(2)
     expect(sql.includes('ROLLBACK')).toBe(true)
     expect(sql.at(-1)).toBe('SET FOREIGN_KEY_CHECKS = 1')
     const body = readFileSync(

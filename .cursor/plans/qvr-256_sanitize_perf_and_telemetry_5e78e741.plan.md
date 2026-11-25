@@ -4,13 +4,13 @@ overview: Make the sanitize run observable first (typed phase and page telemetry
 todos:
   - id: golden-harness
     content: "Slice 0: golden seed and fixtures captured on unchanged master behavior, injectable page sizes, recording SqlConn, teardown ok assertion in abort test"
-    status: pending
+    status: completed
   - id: telemetry-emitter
     content: "Slice 1: typed progress emitter as a validating front end over logPhase, timed() phase wrapper, RunProgress in run state, heartbeat fields, migrate raw logInfo outliers"
-    status: pending
+    status: completed
   - id: run-record-timings
     content: "Slice 2: phase_totals, clone_ready_at and clone_ready_to_final_ms on run.final; per-table phase_timings in manifest; size test"
-    status: pending
+    status: in_progress
   - id: paging-batching
     content: "Slice 3: inTransaction, forEachPage with row-count check, JSON batch writer; batch and page EVERY code-side writer including slug owner, polymorphic and composites; skip no-op JSON writes"
     status: pending
@@ -82,6 +82,10 @@ Delivery: this file goes up first as its own pull request titled `... (plan only
 - **Bob finding 3.** Slice 1 tests no longer promise per-page lines before `forEachPage` exists. Slice 3 proves them.
 - **BH256P-1.** Slice 7 rewritten: column writes stay serial, and every other eligible phase gets same-worker and after-workers rules plus a cross-worker reference test.
 - **BH256P-3.** Slice 4 item 3 uses a non-padding collation.
+
+**Plan review R2 (cleared at `bd911653`: Bob OK, Radar approved, Blackhat OK with one Low fold-in).**
+- **BH256P2-1.** The slice 7 cross-worker test also fails on a read of another worker's table, not only a write. Folded into slice 7. Slice 7 starts only after slices 1 to 5 have landed.
+- Bob's note that "Base: master `4fba0ff7`" is stale after master moved to `75ab0ac1` is covered by the existing instruction to re-check line numbers on the working tree before editing.
 
 ## The one-hour clock
 
@@ -241,7 +245,7 @@ The `WHERE` keeps the old inner-join behavior (rows with no match are untouched,
 - **First failure fails the run.** The first error stops new work and signals the others. The run waits for every worker to settle before `finishRun` (so not a bare `Promise.all`). No pack is made. `run.final` records one failure by a stable rule (first table in sorted order), using `logSafeError` fields. Deadlock retries follow the slice 3 rule.
 - Smoke, schema and coverage checks run once, after the last phase's workers, over the whole clone at today's scope.
 - **Async tasks in one process only**, so `AsyncLocalStorage` keeps the quarantine ledger working. Never `worker_threads` or child processes (`noteQuarantine` would silently drop records). Sort the ledger's `columns()` and `hashes()` (`badValues/ledger.ts:118` and `:136`; the scope lives in `badValues/currentLedger.ts`) and the `json_key_drops` list before they are serialized, so completion order cannot change recorded output. The pepper is never passed by environment variable or argv.
-- **Tests:** golden passes byte for byte with the cap at 1 and at its maximum; an injected failure in one worker gives outcome `failed`, no pack, teardown `ok`, and the other workers stopped; sorting is covered by a test that feeds the ledger in two different orders; progress lines carry an optional worker number (a number only); **a cross-worker reference test (BH256P-1)** fails if any eligible table's write SQL (`UPDATE`, `DELETE`, `INSERT`) references a table owned by a different worker, built from the code's own table lists and the worker split, not from a hand-written list (reads of another table's `id` for a dangling check, and `_sanitize_` helper rows keyed by the worker's own table, are allowed); a SIGTERM test shows workers start no new page and their connections close before teardown.
+- **Tests:** golden passes byte for byte with the cap at 1 and at its maximum; an injected failure in one worker gives outcome `failed`, no pack, teardown `ok`, and the other workers stopped; sorting is covered by a test that feeds the ledger in two different orders; progress lines carry an optional worker number (a number only); **a cross-worker reference test (BH256P-1, BH256P2-1)** fails if any statement a worker runs in an eligible phase references a table owned by a different worker, whether it writes to it (`UPDATE`, `DELETE`, `INSERT`) **or reads it (`SELECT`, including a `JOIN` or subquery)**. The R1 race was a read feeding a later write, so reads count. The test is built from the code's own table lists and the worker split, not from a hand-written list. Only three cross-table reads are allowed, and each is named in the test: (1) id-only reads for the dangling check, (2) `_sanitize_` helper rows keyed by the worker's own table, and (3) shared lookups loaded once before any worker starts (rule 3 above: subscale keys and the ZIP3 population). Blackhat found no other cross-table read in the eligible phases today. If the test fails on a new read, stop and ask rather than adding it to the allowed list; a SIGTERM test shows workers start no new page and their connections close before teardown.
 
 ### Slice 8. Docs and operator helper (T5)
 
