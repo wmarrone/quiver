@@ -3,7 +3,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import type { MapEntry } from '../map/mapSchema.js'
 import type { SqlConn } from '../schema-coverage/liveSchema.js'
 import { createWatermark } from '../sql/watermark.js'
-import { applyComposites, remapScopeKey } from './composites.js'
+import { applyComposites, remapRunId, remapScopeKey, remapTriggerKey } from './composites.js'
 import { jsonPathRemap } from './jsonPathRemap.js'
 
 const pepper = 'appendix-test-pepper'
@@ -307,5 +307,109 @@ describe('composite remap on MySQL', () => {
       'SELECT `id` AS id, `trigger_key` AS trigger_key FROM `marketing_support_list_membership`',
     )
     expect(rows).toEqual([{ id: 1, trigger_key: 'visit:4' }])
+  })
+
+  /** What the TypeScript function does with one stored key: the new text, or the error it throws. */
+  function oracle(
+    fn: (value: string, lookup: (domain: string, id: string) => string | undefined) => unknown,
+    value: string,
+  ): string {
+    const table: Record<string, string> = {
+      'org:10': '2',
+      'location:20': '3',
+      'operating_unit:30': '1',
+      'cdr_visit:7': '4',
+      'cdr_patient_device:8': '5',
+      'cdr_ingestion_run:15': '9',
+    }
+    try {
+      return String(fn(value, (domain, id) => table[`${domain}:${id}`]))
+    } catch (error) {
+      return `error: ${(error as Error).message.split(' ').slice(0, 2).join(' ')}`
+    }
+  }
+
+  async function runOne(
+    table: string,
+    column: string,
+    format: MapEntry['remap_format'],
+    value: string,
+    width: number,
+  ): Promise<string> {
+    await conn.query(`DROP TABLE IF EXISTS \`${table}\``)
+    await conn.query(
+      `CREATE TABLE \`${table}\` (\`id\` INT NOT NULL PRIMARY KEY, \`${column}\` VARCHAR(${width}) NOT NULL)`,
+    )
+    await conn.query(`INSERT INTO \`${table}\` (\`id\`, \`${column}\`) VALUES (1, ?)`, [value])
+    try {
+      await applyComposites(
+        asSql(conn),
+        [entry({ table, column, action: 'structural_remap', remap_format: format })],
+        pepper,
+        'run',
+      )
+    } catch (error) {
+      return `error: ${(error as Error).message.split(' ').slice(0, 2).join(' ')}`
+    }
+    const [rows] = await conn.query(`SELECT \`${column}\` AS v FROM \`${table}\``)
+    return String((rows as Array<{ v: string }>)[0]?.v)
+  }
+
+  it('gives a scope key the answer the TypeScript function gives, edge cases included', async () => {
+    const values = [
+      'org:10',
+      'org:10:loc:20',
+      'org:10:ou:30',
+      'org:10:unattributed',
+      'org:010',
+      'org:11',
+      'org:10 ',
+      'org:10\n',
+      ' org:10',
+      'ORG:10',
+      'org:10:loc:21',
+      'org:10:zone:3',
+      'org:',
+    ]
+    for (const value of values) {
+      const got = await runOne('vcp_plan_unit', 'scope_key', 'scope_key', value, 64)
+      expect(got, JSON.stringify(value)).toBe(oracle((v, l) => remapScopeKey(v, l, 'x'), value))
+    }
+  })
+
+  it('gives a run id the answer the TypeScript function gives, edge cases included', async () => {
+    for (const value of ['15', '015', '16', '15 ', '15\n', '', 'x', '9999999999999999999999']) {
+      const got = await runOne('noah_es_event', 'run_id', 'run_id', value, 32)
+      expect(got, JSON.stringify(value)).toBe(oracle((v, l) => remapRunId(v, l, 'x'), value))
+    }
+  })
+
+  it('gives a trigger key the answer the TypeScript function gives, edge cases included', async () => {
+    const values = [
+      'visit:7',
+      'device:8',
+      'visit:07',
+      'visit:8',
+      'device:7',
+      'visit:7\n',
+      'visit:7 ',
+      'VISIT:7',
+      'visit:',
+      'person:1',
+      'visit:99999999999999999999999',
+    ]
+    for (const value of values) {
+      // A key the map lacks is the orphan policy's to clear or delete. With none, the run stops.
+      const expected = oracle((v, l) => {
+        const next = remapTriggerKey(v, l, 'x')
+        if (next === null) throw new Error('orphan foreign key')
+        return next
+      }, value)
+      const got = await runOne('marketing_support_list', 'trigger_key', 'trigger_key', value, 64)
+      expect(got.split(' ').slice(0, 2).join(' '), JSON.stringify(value)).toBe(
+        expected.split(' ').slice(0, 2).join(' '),
+      )
+      if (!expected.startsWith('error')) expect(got, JSON.stringify(value)).toBe(expected)
+    }
   })
 })

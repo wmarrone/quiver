@@ -3,8 +3,10 @@ import { In, type DataSource, type EntityManager } from 'typeorm'
 import type { OpsScopeKey } from '@quiver/types'
 import {
   LICENSE_STATUS_BY_KEY,
+  LICENSE_TYPE_BY_CODE,
   LICENSE_TYPE_BY_KEY,
   OPS_SCOPE_BY_KEY,
+  catalogAuditValue,
   createOpsLicenseRequestSchema,
   patchOpsLicenseRequestSchema,
 } from '@quiver/types'
@@ -501,6 +503,9 @@ export function createOpsLicenseController(dataSource: DataSource): {
 
       const masterScopeOrgIds = await resolveMasterDataScopeOrgIds(dataSource, p.effectiveOrgId)
       const changed: string[] = []
+      const typeChanges: {
+        licenseType?: { from: string | null; to: string }
+      } = {}
 
       if (existing.orgId !== target.ownerOrgId) {
         existing.orgId = target.ownerOrgId
@@ -529,6 +534,10 @@ export function createOpsLicenseController(dataSource: DataSource): {
           return
         }
         if (def.code !== existing.licenseType) {
+          typeChanges.licenseType = {
+            from: catalogAuditValue(existing.licenseType, LICENSE_TYPE_BY_CODE),
+            to: v.licenseType,
+          }
           existing.licenseType = def.code
           changed.push('licenseType')
         }
@@ -677,6 +686,7 @@ export function createOpsLicenseController(dataSource: DataSource): {
               changed,
               ownerOrgSlug: target.ownerOrgSlug,
               targetPracticeSlug: v.ownerPracticeSlug ?? null,
+              ...typeChanges,
             },
           },
           p,

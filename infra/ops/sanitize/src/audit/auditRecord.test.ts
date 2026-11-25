@@ -9,12 +9,14 @@ import {
 import { mockClient } from 'aws-sdk-client-mock'
 import { checkableColumns } from '../badValues/scan.js'
 import { loadMap } from '../map/loadMap.js'
+import { PHASES } from '../measure/progress.js'
 import { beforeEach, describe, expect, it } from 'vitest'
 import {
   buildFetchOutcome,
   buildFetchPurpose,
   buildReapEvent,
   buildRunFinal,
+  HASH_BUDGET,
   buildRunNotice,
   buildRunQuarantine,
   buildRunStart,
@@ -329,5 +331,69 @@ describe('reaper and notice lines', () => {
     })
     expect(line.event).toBe('run.notice')
     expect(JSON.stringify(line)).not.toContain('pepper-fixture-value')
+  })
+})
+
+describe('run.final timings (QVR-256 slice 2)', () => {
+  const stamp = '2026-10-28T12:00:00.000Z'
+
+  it('carries phase totals, the clone-ready mark, the watermark mark and the span', () => {
+    const line = buildRunFinal({
+      ...final,
+      phaseTotals: { assign: { ms: 10, rows: 3 } },
+      cloneReadyAt: stamp,
+      writesStartAt: stamp,
+      cloneReadyToFinalMs: 1234,
+    })
+    expect(line).toMatchObject({
+      phase_totals: { assign: { ms: 10, rows: 3 } },
+      clone_ready_at: stamp,
+      writes_start_at: stamp,
+      clone_ready_to_final_ms: 1234,
+    })
+    expect(buildRunFinal(final)).toMatchObject({
+      phase_totals: {},
+      clone_ready_at: null,
+      writes_start_at: null,
+      clone_ready_to_final_ms: null,
+    })
+  })
+
+  it('refuses a phase outside the closed list, a bad number or a bad timestamp', () => {
+    expect(() =>
+      buildRunFinal({ ...final, phaseTotals: { 'patient.name': { ms: 1, rows: 1 } } }),
+    ).toThrow('phase_totals key')
+    expect(() => buildRunFinal({ ...final, phaseTotals: { assign: { ms: -1, rows: 1 } } })).toThrow(
+      'phase_totals value',
+    )
+    expect(() =>
+      buildRunFinal({ ...final, phaseTotals: { assign: { ms: 1, rows: Number.NaN } } }),
+    ).toThrow('phase_totals value')
+    expect(() => buildRunFinal({ ...final, cloneReadyAt: 'yesterday' })).toThrow('timestamp')
+    expect(() => buildRunFinal({ ...final, writesStartAt: '2026-10-28' })).toThrow('timestamp')
+    expect(() => buildRunFinal({ ...final, cloneReadyToFinalMs: -5 })).toThrow(
+      'clone_ready_to_final_ms',
+    )
+    expect(() => buildRunFinal({ ...final, cloneReadyToFinalMs: Number.NaN })).toThrow(
+      'clone_ready_to_final_ms',
+    )
+  })
+
+  it('stays well inside the 200,000-byte event limit with every phase present and a full hash budget', () => {
+    const every = Object.fromEntries(
+      PHASES.map((phase) => [phase, { ms: 9_999_999_999, rows: 9_999_999_999 }]),
+    )
+    const timings = buildRunFinal({
+      ...final,
+      phaseTotals: every,
+      cloneReadyAt: stamp,
+      writesStartAt: stamp,
+      cloneReadyToFinalMs: 9_999_999_999,
+    })
+    const withoutTimings = buildRunFinal(final)
+    const added =
+      Buffer.byteLength(JSON.stringify(timings)) - Buffer.byteLength(JSON.stringify(withoutTimings))
+    expect(added).toBeLessThan(5_000)
+    expect(HASH_BUDGET + Buffer.byteLength(JSON.stringify(timings)) + 20_000).toBeLessThan(200_000)
   })
 })

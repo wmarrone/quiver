@@ -10,13 +10,14 @@ import {
   type LiveSchema,
   type SqlConn,
 } from '../schema-coverage/liveSchema.js'
+import type { RunProgress } from '../measure/progress.js'
+import { sqlPage } from '../sql/pageSize.js'
+import { forEachPage } from '../sql/paging.js'
 import { assertWatermark } from '../sql/watermark.js'
-
-const BATCH = 5000
 
 export const SLUGMAP_SQL = `CREATE TABLE IF NOT EXISTS \`_sanitize_slugmap\` (
   \`domain\` VARCHAR(64) NOT NULL,
-  \`old_slug\` CHAR(24) NOT NULL,
+  \`old_slug\` CHAR(24) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL,
   \`new_slug\` CHAR(24) NOT NULL,
   PRIMARY KEY (\`domain\`, \`old_slug\`)
 )`
@@ -104,11 +105,16 @@ export function assignSlugValues(
 ): Map<string, string> {
   for (const row of rows) seedOccupancy(occupancy, row, unique)
   const fresh = new Map<string, string>()
-  const seen = new Set<string>()
+  const grouped = new Map<string, SlugRow[]>()
   for (const row of rows) {
-    if (seen.has(row.slug)) continue
-    seen.add(row.slug)
-    const group = rows.filter((item) => item.slug === row.slug)
+    const list = grouped.get(row.slug)
+    if (list === undefined) grouped.set(row.slug, [row])
+    else list.push(row)
+  }
+  for (const row of rows) {
+    if (grouped.get(row.slug) === undefined) continue
+    const group = grouped.get(row.slug) ?? []
+    grouped.delete(row.slug)
     const prior = known.get(row.slug)
     if (prior !== undefined) {
       for (const item of group) claim(occupancy, item, prior, unique)
@@ -159,46 +165,15 @@ function rowFrom(raw: Record<string, unknown>, groups: string[][]): SlugRow {
   }
 }
 
-async function readOwnerPage(
-  conn: SqlConn,
-  table: string,
-  column: string,
-  groups: string[][],
-  afterId: string,
-): Promise<SlugRow[]> {
-  const extras = [...new Set(groups.flat())]
-  const select = [
-    '`id` AS id',
-    `${quoteIdent(column)} AS slug`,
-    ...extras.map((name) => `${quoteIdent(name)} AS ${quoteIdent(name)}`),
-  ]
-  const sql = `SELECT ${select.join(', ')} FROM ${quoteIdent(table)}
-    WHERE ${quoteIdent(column)} IS NOT NULL AND \`id\` > ? ORDER BY \`id\` LIMIT ${BATCH}`
-  const rows = await queryRows(conn, sql, [afterId])
-  return rows.map((row) => rowFrom(row, groups))
-}
-
-async function updateSlug(
-  conn: SqlConn,
-  table: string,
-  column: string,
-  id: string,
-  slug: string,
-): Promise<void> {
-  await conn.query(`UPDATE ${quoteIdent(table)} SET ${quoteIdent(column)} = ? WHERE \`id\` = ?`, [
-    slug,
-    id,
-  ])
-}
-
 async function insertSlugRows(
   conn: SqlConn,
   domain: string,
   pairs: ReadonlyMap<string, string>,
+  pageSize: number,
 ): Promise<void> {
   const entries = [...pairs]
-  for (let start = 0; start < entries.length; start += BATCH) {
-    const slice = entries.slice(start, start + BATCH)
+  for (let start = 0; start < entries.length; start += pageSize) {
+    const slice = entries.slice(start, start + pageSize)
     const marks = slice.map(() => '(?, ?, ?)').join(', ')
     const params: string[] = []
     for (const [oldSlug, next] of slice) params.push(domain, oldSlug, next)
@@ -215,44 +190,59 @@ async function remapOwner(
   entry: MapEntry,
   domain: string,
   hash: SlugHash,
+  pageSize: number,
+  progress?: RunProgress,
 ): Promise<void> {
   const column = entry.column as string
   const groups = uniqueIndexCompanions(schema, entry.table, column)
   const unique = groups.length > 0
   const known = new Map<string, string>()
   const occupancy = new Map<string, string>()
-  let afterId = '0'
-  for (;;) {
-    const page = await readOwnerPage(conn, entry.table, column, groups, afterId)
-    if (page.length === 0) return
-    const fresh = assignSlugValues(domain, page, hash, unique, known, occupancy)
-    for (const row of page) {
-      const next = fresh.get(row.slug) ?? known.get(row.slug)
-      await updateSlug(conn, entry.table, column, row.id, next as string)
-    }
-    await insertSlugRows(conn, domain, fresh)
-    for (const [oldSlug, next] of fresh) known.set(oldSlug, next)
-    afterId = page[page.length - 1]!.id
-  }
+  const extras = [...new Set(groups.flat())]
+  await forEachPage(
+    conn,
+    {
+      phase: 'slug_remap',
+      table: entry.table,
+      column,
+      select: [
+        '`id` AS id',
+        `${quoteIdent(column)} AS slug`,
+        ...extras.map((name) => `${quoteIdent(name)} AS ${quoteIdent(name)}`),
+      ].join(', '),
+      where: `${quoteIdent(column)} IS NOT NULL`,
+      pageSize,
+      progress,
+    },
+    async (raw) => {
+      const page = raw.map((row) => rowFrom(row, groups))
+      const fresh = assignSlugValues(domain, page, hash, unique, known, occupancy)
+      await insertSlugRows(conn, domain, fresh, pageSize)
+      for (const [oldSlug, next] of fresh) known.set(oldSlug, next)
+    },
+  )
+  // Every page only fills the map. One join then writes the table, as it does for a copy.
+  await applySlugMap(conn, entry.table, column, domain)
 }
 
-async function remapCopy(
+/**
+ * The map join. old_slug is utf8mb4_bin itself, so the primary key serves it (EXPLAIN: eq_ref on
+ * the full key). The comparison is the same utf8mb4_bin one the join always made.
+ */
+function sameSlug(columnSql: string): string {
+  return `m.old_slug = c.${columnSql} COLLATE utf8mb4_bin`
+}
+
+/** Writes the mapped slug into every non-NULL row of the column. A key the map lacks is left as is. */
+async function applySlugMap(
   conn: SqlConn,
-  entry: MapEntry,
+  tableName: string,
+  column: string,
   domain: string,
-  hash: SlugHash,
 ): Promise<void> {
-  const column = entry.column as string
-  const table = quoteIdent(entry.table)
+  const table = quoteIdent(tableName)
   const columnSql = quoteIdent(column)
-  const same = `m.old_slug COLLATE utf8mb4_bin = c.${columnSql} COLLATE utf8mb4_bin`
-  const dangling = await queryRows(
-    conn,
-    `SELECT DISTINCT c.${columnSql} AS slug FROM ${table} AS c
-      LEFT JOIN \`_sanitize_slugmap\` AS m ON m.domain = ? AND ${same}
-      WHERE c.${columnSql} IS NOT NULL AND m.old_slug IS NULL`,
-    [domain],
-  )
+  const same = sameSlug(columnSql)
   await conn.query(
     `UPDATE ${table} AS c JOIN \`_sanitize_slugmap\` AS m
       ON m.domain = ? AND ${same}
@@ -260,13 +250,35 @@ async function remapCopy(
       WHERE c.${columnSql} IS NOT NULL`,
     [domain],
   )
-  for (const row of dangling) {
-    const oldSlug = textOf(row.slug)
-    await conn.query(
-      `UPDATE ${table} SET ${columnSql} = ? WHERE ${columnSql} COLLATE utf8mb4_bin = ?`,
-      [hash(domain, oldSlug), oldSlug],
-    )
+}
+
+async function remapCopy(
+  conn: SqlConn,
+  entry: MapEntry,
+  domain: string,
+  hash: SlugHash,
+  pageSize: number,
+): Promise<void> {
+  const column = entry.column as string
+  const table = quoteIdent(entry.table)
+  const columnSql = quoteIdent(column)
+  const same = sameSlug(columnSql)
+  const dangling = await queryRows(
+    conn,
+    `SELECT DISTINCT c.${columnSql} AS slug FROM ${table} AS c
+      LEFT JOIN \`_sanitize_slugmap\` AS m ON m.domain = ? AND ${same}
+      WHERE c.${columnSql} IS NOT NULL AND m.old_slug IS NULL`,
+    [domain],
+  )
+  if (dangling.length > 0) {
+    const pairs = new Map<string, string>()
+    for (const row of dangling) {
+      const oldSlug = textOf(row.slug)
+      pairs.set(oldSlug, hash(domain, oldSlug))
+    }
+    await insertSlugRows(conn, domain, pairs, pageSize)
   }
+  await applySlugMap(conn, entry.table, column, domain)
 }
 
 export async function slugRemap(
@@ -276,16 +288,19 @@ export async function slugRemap(
   pepper: string,
   runId: string,
   hash: SlugHash = pepperSlugHash(pepper),
+  pageSize?: number,
+  progress?: RunProgress,
 ): Promise<void> {
+  const limit = sqlPage(pageSize)
   await assertWatermark(conn, runId)
   logInfo('slug remap')
   await ensureSlugMap(conn)
   for (const domain of domainsOf(entries)) {
     const owner = ownerFor(domain, entries)
-    await remapOwner(conn, schema, owner, domain, hash)
+    await remapOwner(conn, schema, owner, domain, hash, limit, progress)
     for (const entry of slugColumns(entries)) {
       if (slugDomain(entry) !== domain || entry === owner) continue
-      await remapCopy(conn, entry, domain, hash)
+      await remapCopy(conn, entry, domain, hash, limit)
     }
   }
 }

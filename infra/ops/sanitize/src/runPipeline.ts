@@ -5,14 +5,10 @@ import {
 } from '@aws-sdk/client-rds'
 import {
   buildRunCheck,
-  buildRunFinal,
   buildRunNotice,
   buildRunQuarantine,
   buildRunStart,
   splitQuarantine,
-  type AuditSmoke,
-  type CheckCompared,
-  type CloneKind,
   type RunOutcome,
   type TeardownResult,
 } from './audit/auditRecord.js'
@@ -34,44 +30,16 @@ import { assertSoleRunTask } from './isolate/liveRuns.js'
 import { teardownClone } from './isolate/teardown.js'
 import { logInfo, logSafeError } from './log.js'
 import { unmappedJsonPathReason } from './audit/unmappedJsonPathReason.js'
+import { timed, type CurrentProgress } from './measure/progress.js'
 import { SmokeFailure } from './smoke/smokeFailure.js'
 import type { RunEnv } from './runEnv.js'
-import { sanitizeConnection, type PipelineConn, type SanitizeResult } from './sanitizeConnection.js'
+import type { PoolOpts, WorkerConn } from './parallel/pool.js'
+import { sanitizeConnection, type PipelineConn } from './sanitizeConnection.js'
+import { finalLine, freshState, runLine, type RunInput, type RunState } from './runState.js'
 
-export type StopAfter = 'gate' | 'probe' | 'coverage' | 'preflight'
-
+export type { StopAfter, RunInput } from './runState.js'
 export type { PipelineConn } from './sanitizeConnection.js'
 export type { RunEnv } from './runEnv.js'
-
-export interface RunInput {
-  runId: string
-  stopAfter?: StopAfter
-  asOf?: Date
-}
-
-interface RunState {
-  cloneId: string | null
-  cloneKind: CloneKind
-  smoke: AuditSmoke
-  jsonWalkMs: number
-  packKey: string | null
-  packSha256: string | null
-  pepper: string
-  mapVersion: number
-  mapSha256: string
-  finished: boolean
-  stopRenewal?: () => void
-  edgeCases?: SanitizeResult['edgeCases']
-  quarantineHashes?: SanitizeResult['quarantineHashes']
-  taskId: string | null
-  digest: string | null
-  reason: string | null
-  imageId: string | null
-  compared: CheckCompared | null
-  imageCommit: string | null
-  /** True after the pin `run.check` is written, so an addendum refusal writes none. */
-  pinChecked: boolean
-}
 
 async function describedCluster(rds: RDSClient, clusterId: string) {
   const described = await rds.send(
@@ -80,6 +48,14 @@ async function describedCluster(rds: RDSClient, clusterId: string) {
   const cluster = described.DBClusters?.[0]
   if (!cluster) throw new Error('described clone is missing')
   return cluster
+}
+
+/** More connections to the clone this run already proved, over the same connect function and password. */
+function workerPool(env: RunEnv, conn: PipelineConn, password: string, state: RunState): PoolOpts {
+  return {
+    connect: async () => (await env.connect({ host: conn.host, password })) as WorkerConn,
+    stop: state.stop,
+  }
 }
 
 async function afterConnect(
@@ -120,6 +96,8 @@ async function afterConnect(
       },
       spawnDump: env.spawnDump,
       documents: env.imageDocuments,
+      progress: state.progress,
+      pool: workerPool(env, conn, password, state),
       onSchemaChecked: async (documents) => {
         await writeRunCheck(
           env,
@@ -155,26 +133,38 @@ async function writeHighShareNotices(env: RunEnv, input: RunInput, state: RunSta
   }
 }
 
-function freshState(loaded: { map: { map_version: number }; mapSha256: string }): RunState {
-  return {
-    cloneId: null,
-    cloneKind: 'clone',
-    smoke: 'not_run',
-    jsonWalkMs: 0,
-    packKey: null,
-    packSha256: null,
-    pepper: 'pepper-not-loaded',
-    mapVersion: loaded.map.map_version,
-    mapSha256: loaded.mapSha256,
-    finished: false,
-    taskId: null,
-    digest: null,
-    reason: null,
-    imageId: null,
-    compared: null,
-    imageCommit: null,
-    pinChecked: false,
-  }
+function leaseProgress(state: RunState): CurrentProgress | undefined {
+  return state.progress.current ?? undefined
+}
+
+function cloneStep(env: RunEnv, input: RunInput, state: RunState, asOf: Date) {
+  return timed(
+    'clone',
+    () =>
+      isolateCluster({
+        rds: env.rds,
+        runId: input.runId,
+        asOf,
+        securityGroupId: env.securityGroupId,
+        subnetGroupName: env.subnetGroupName,
+        sleep: env.sleep,
+        onCluster: (clusterId) => {
+          state.cloneId = clusterId
+        },
+        onRestored: (clusterId, arns) => {
+          if (!arns.clusterArn || !arns.instanceArn) return
+          state.stopRenewal = startLeaseRenewal({
+            rds: env.rds,
+            clusterArn: arns.clusterArn,
+            instanceArn: arns.instanceArn,
+            runId: input.runId,
+            cloneId: clusterId,
+            progress: () => leaseProgress(state),
+          })
+        },
+      }),
+    state.progress,
+  )
 }
 
 async function executeRun(
@@ -184,27 +174,7 @@ async function executeRun(
   asOf: Date,
 ): Promise<void> {
   await assertSoleRunTask(env.ecs, await env.taskIdentity())
-  const isolated = await isolateCluster({
-    rds: env.rds,
-    runId: input.runId,
-    asOf,
-    securityGroupId: env.securityGroupId,
-    subnetGroupName: env.subnetGroupName,
-    sleep: env.sleep,
-    onCluster: (clusterId) => {
-      state.cloneId = clusterId
-    },
-    onRestored: (clusterId, arns) => {
-      if (!arns.clusterArn || !arns.instanceArn) return
-      state.stopRenewal = startLeaseRenewal({
-        rds: env.rds,
-        clusterArn: arns.clusterArn,
-        instanceArn: arns.instanceArn,
-        runId: input.runId,
-        cloneId: clusterId,
-      })
-    },
-  })
+  const isolated = await cloneStep(env, input, state, asOf)
   state.cloneId = isolated.clusterId
   const described = await describedCluster(env.rds, isolated.clusterId)
   const source = await describedCluster(env.rds, sourceClusterFromEnv())
@@ -220,51 +190,43 @@ async function executeRun(
     sourceKmsKeyId: source.KmsKeyId ?? '',
   })
   if (input.stopAfter === 'gate') return
-  const password = await rotateMasterPassword(env.rds, gate.clusterId, env.sleep)
-  const conn = (await connectToDescribedEndpoint({
-    connect: env.connect,
-    endpoint: gate.endpoint,
-    password,
-    sleep: env.sleep,
-  })) as PipelineConn
-  await identityProbe(conn, gate.instanceId)
+  const password = await timed(
+    'rotate_password',
+    () => rotateMasterPassword(env.rds, gate.clusterId, env.sleep),
+    state.progress,
+  )
+  const conn = (await timed(
+    'connect',
+    () =>
+      connectToDescribedEndpoint({
+        connect: env.connect,
+        endpoint: gate.endpoint,
+        password,
+        sleep: env.sleep,
+      }),
+    state.progress,
+  )) as PipelineConn
+  await timed('probe', () => identityProbe(conn, gate.instanceId), state.progress)
+  state.progress.cloneReadyAt = new Date().toISOString()
   if (input.stopAfter === 'probe') return
   await afterConnect(env, input, state, conn, password)
 }
-
 function errorName(error: unknown): string {
   if (error instanceof Error && error.name.length > 0) return error.name
   return 'Error'
 }
-
 function noteFailure(state: RunState, error: unknown, runId: string): void {
   if (error instanceof SmokeFailure) state.smoke = 'fail'
   if (state.reason === null) state.reason = unmappedJsonPathReason(error) ?? null
   logSafeError('sanitize run failed', error, { runId })
 }
+/** How long a SIGTERM waits for workers to close before teardown starts anyway. */
+const SETTLE_MS = 10_000
 
 interface Cleanup {
   teardownFailed: boolean
   auditFailed: boolean
 }
-
-function runLine(env: RunEnv, input: RunInput, state: RunState, asOf: Date) {
-  return {
-    runId: input.runId,
-    operatorArn: env.operatorArn,
-    asOf: asOf.toISOString(),
-    mapVersion: state.mapVersion,
-    mapSha256: state.mapSha256,
-    sanitizerCommit: env.sanitizerCommit,
-    censusEdition: env.censusEdition,
-    censusSha256: env.censusSha256,
-    stopAfter: input.stopAfter ?? null,
-    pepper: state.pepper,
-    taskId: state.taskId,
-    digest: state.compared?.digest ?? state.digest,
-  }
-}
-
 async function tearDown(env: RunEnv, state: RunState): Promise<TeardownResult> {
   if (!state.cloneId) return 'none'
   try {
@@ -285,36 +247,26 @@ async function finishRun(
 ): Promise<Cleanup> {
   state.stopRenewal?.()
   state.stopRenewal = undefined
-  if (state.finished) return { teardownFailed: false, auditFailed: false }
+  if (state.finishing !== undefined) return state.finishing
   state.finished = true
+  // A run that was told to stop is an aborted run, even when its workers failed as they stopped.
+  const settled = state.stop.stopped ? 'aborted' : outcome
+  state.finishing = closeRun(env, input, state, asOf, settled)
+  return state.finishing
+}
+
+async function closeRun(
+  env: RunEnv,
+  input: RunInput,
+  state: RunState,
+  asOf: Date,
+  outcome: RunOutcome,
+): Promise<Cleanup> {
   const teardown = await tearDown(env, state)
   try {
     await env.audit.write(
       `run/${input.runId}`,
-      buildRunFinal({
-        ...runLine(env, input, state, asOf),
-        outcome,
-        cloneKind: state.cloneKind,
-        smoke: state.smoke,
-        jsonWalkMs: state.jsonWalkMs,
-        packKey: state.packKey,
-        packSha256: state.packSha256,
-        teardown,
-        reason: state.reason,
-        quarantineCounts: (state.edgeCases ?? []).map((column) => ({
-          column: `${column.table}.${column.column}`,
-          reason: column.reason_code,
-          rows: column.rows_affected,
-        })),
-        quarantineHashes: splitQuarantine(
-          (state.quarantineHashes ?? []).map((row) => ({
-            table: row.table,
-            column: row.column,
-            reason: row.reason_code,
-            hash: row.hash,
-          })),
-        )[0],
-      }),
+      finalLine(env, input, state, asOf, outcome, teardown),
     )
     const rest = splitQuarantine(
       (state.quarantineHashes ?? []).map((row) => ({
@@ -353,9 +305,13 @@ function watchTerminate(env: RunEnv, input: RunInput, state: RunState, asOf: Dat
       return () => process.removeListener('SIGTERM', handler)
     })
   return register(() => {
-    void finishRun(env, input, state, asOf, 'aborted').finally(() =>
-      (env.exit ?? process.exit)(143),
-    )
+    // Workers start no new page and close their connections before the clone is torn down. A
+    // statement already running is not waited on past the limit, since SIGKILL follows.
+    state.stop.request()
+    void state.stop
+      .settled(SETTLE_MS)
+      .then(() => finishRun(env, input, state, asOf, 'aborted'))
+      .finally(() => (env.exit ?? process.exit)(143))
   })
 }
 

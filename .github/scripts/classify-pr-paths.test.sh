@@ -269,9 +269,9 @@ EOF
   self_test_run=$(wf_raw '.jobs.changes.steps[1].run')
   ok_has W72 self-test-script "$self_test_run" 'bash .github/scripts/classify-pr-paths.test.sh'
   ok_eq W73 classify-id "$(wf_raw '.jobs.changes.steps[2].id')" classify
-  ok_eq W74 changes-step-count "$(wf_raw '.jobs.changes.steps | length')" 4
+  ok_eq W74 changes-step-count "$(wf_raw '.jobs.changes.steps | length')" 5
   local ci=0
-  while [ "$ci" -lt 4 ]; do
+  while [ "$ci" -lt 5 ]; do
     ok_eq "W75-${ci}" "changes-no-if-${ci}" "$(wf_raw ".jobs.changes.steps[${ci}] | has(\"if\")")" false
     ci=$((ci + 1))
   done
@@ -880,6 +880,42 @@ if [ "$mv_ok" -ne 1 ]; then
 else
   evaluate G04 false every-to-any git-mv-no-renames "$pay"
 fi
+
+golden_word() {
+  local payload=$1
+  GOLDEN_CLASSIFY_STDIN=1 bash "$ROOT/.github/scripts/classify-sanitize-golden.sh" <"$payload"
+}
+
+golden_case() {
+  local id=$1 want=$2 payload=$3 got
+  got=$(golden_word "$payload")
+  if [ "$got" = "$want" ]; then
+    printf 'WORKFLOW\t%s\tPASS\tgolden-%s\n' "$id" "$want"
+  else
+    printf 'WORKFLOW\t%s\tRED\tgolden-%s\n' "$id" "$want"
+    failures=$((failures + 1))
+  fi
+}
+
+record() {
+  printf ':100644 100644 aaaaaaaa bbbbbbbb M\0%s\0' "$1"
+}
+
+golden_one="$work/golden-one"
+record 'infra/ops/sanitize/src/cli.ts' >"$golden_one"
+golden_case G256-sanitize true "$golden_one"
+record 'apps/api/src/migrations/One.ts' >"$golden_one"
+golden_case G256-migration true "$golden_one"
+record 'apps/api/src/db/data-source.ts' >"$golden_one"
+golden_case G256-datasource true "$golden_one"
+record 'packages/types/src/index.ts' >"$golden_one"
+golden_case G256-types true "$golden_one"
+record '.github/workflows/ci-pr.yml' >"$golden_one"
+golden_case G256-workflow true "$golden_one"
+record 'docs/sanitized-data-operations.md' >"$golden_one"
+golden_case G256-docs false "$golden_one"
+: >"$golden_one"
+golden_case G256-empty false "$golden_one"
 
 if [ "$failures" -eq 0 ]; then
   printf 'RESULT\tPASS\tfailures:0\n'

@@ -9,12 +9,13 @@ import {
   type OpsListContext,
 } from '@/components/operational/opsListContext'
 import { OPS_LENS_ALL, OpsOuTagFilters } from '@/components/operational/OpsOuTagFilters'
+import { contractTypeName } from '@/components/operational/catalogTypeName'
 import { VendorContractForm } from '@/components/operational/VendorContractForm'
 import { useLocationsList } from '@/hooks/useLocations'
 import { useVendorContractsList } from '@/hooks/useVendorContracts'
 import { useVendorsList } from '@/hooks/useVendors'
 import type { VendorContractResponse } from '@quiver/types'
-import { CONTRACT_STATUS_BY_KEY, CONTRACT_TYPE_BY_KEY, OPS_SCOPE_BY_KEY } from '@quiver/types'
+import { CONTRACT_STATUS_BY_KEY, OPS_SCOPE_BY_KEY } from '@quiver/types'
 import {
   DataTable,
   DataTableColumnHeader,
@@ -23,6 +24,13 @@ import {
 import { Badge } from '@quiver/core-ui/components/ui/badge'
 import { Button } from '@quiver/core-ui/components/ui/button'
 import { Label } from '@quiver/core-ui/components/ui/label'
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@quiver/core-ui/components/ui/select'
 import { Switch } from '@quiver/core-ui/components/ui/switch'
 import { FileText } from 'lucide-react'
 import { useMemo, useState } from 'react'
@@ -37,6 +45,7 @@ function ownerLabel(c: VendorContractResponse): string {
 
 export function VendorContractList({ context }: VendorContractListProps = {}) {
   const [showDeactivated, setShowDeactivated] = useState(false)
+  const [autoRenewFilter, setAutoRenewFilter] = useState<'all' | 'yes'>('all')
   const [operatingUnitFilter, setOperatingUnitFilter] = useState<string>(OPS_LENS_ALL)
   const [tagFilter, setTagFilter] = useState<string>(OPS_LENS_ALL)
   const [formOpen, setFormOpen] = useState(false)
@@ -78,21 +87,22 @@ export function VendorContractList({ context }: VendorContractListProps = {}) {
 
   const rows = useMemo(() => {
     const locations = locationsQuery.data ?? []
-    return (listQuery.data ?? []).filter((c) =>
-      contractMatchesOpsContext(c, effectiveContext, locations),
-    )
-  }, [listQuery.data, locationsQuery.data, effectiveContext])
+    return (listQuery.data ?? []).filter((c) => {
+      if (!contractMatchesOpsContext(c, effectiveContext, locations)) return false
+      if (autoRenewFilter === 'yes' && c.autoRenew !== true) return false
+      return true
+    })
+  }, [listQuery.data, locationsQuery.data, effectiveContext, autoRenewFilter])
 
   const columns = useMemo((): ColumnDef<VendorContractResponse>[] => {
     const cols: ColumnDef<VendorContractResponse>[] = [
       {
         id: 'type',
-        accessorFn: (c) => CONTRACT_TYPE_BY_KEY.get(c.contractType)?.name ?? c.contractType,
+        accessorFn: (c) => contractTypeName(c.contractType, c.contractTypeUnknown),
         header: ({ column }) => <DataTableColumnHeader column={column} title="Type" />,
         cell: ({ row }) => (
           <span className="font-medium">
-            {CONTRACT_TYPE_BY_KEY.get(row.original.contractType)?.name ??
-              row.original.contractType}
+            {contractTypeName(row.original.contractType, row.original.contractTypeUnknown)}
           </span>
         ),
         meta: { label: 'Type' },
@@ -107,6 +117,14 @@ export function VendorContractList({ context }: VendorContractListProps = {}) {
           </span>
         ),
         meta: { label: 'Vendor' },
+      },
+      {
+        // After Renewal date once that column exists (QVR-181). On this master it follows Vendor.
+        id: 'autoRenew',
+        accessorFn: (c) => (c.autoRenew ? 'Yes' : ''),
+        header: ({ column }) => <DataTableColumnHeader column={column} title="Auto-renew" />,
+        cell: ({ row }) => (row.original.autoRenew ? 'Yes' : ''),
+        meta: { label: 'Auto-renew' },
       },
     ]
 
@@ -231,6 +249,21 @@ export function VendorContractList({ context }: VendorContractListProps = {}) {
         hideTag={hideTag}
         practiceSlug={context?.practiceSlug}
       />
+      <div className="flex items-center gap-2">
+        <Label htmlFor="contract-auto-renew-filter">Auto-renew</Label>
+        <Select
+          value={autoRenewFilter}
+          onValueChange={(value) => setAutoRenewFilter(value === 'yes' ? 'yes' : 'all')}
+        >
+          <SelectTrigger id="contract-auto-renew-filter" className="w-[8rem]">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all">All</SelectItem>
+            <SelectItem value="yes">Yes</SelectItem>
+          </SelectContent>
+        </Select>
+      </div>
       <div className="flex items-center gap-2">
         <Switch
           id="show-deactivated-contracts"

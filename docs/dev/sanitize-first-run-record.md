@@ -55,6 +55,37 @@ The policy simulator and the organization-trail check print their own `pass` or 
 - [ ] No log group `/aws/rds/cluster/quiver-sanitize-*` and no backup selection covers the clones: \_\_\_\_
 - [ ] Sanitize infra apply that adds the reaper family has been applied. Event or apply id: \_\_\_\_
 
+## Timings (QVR-256)
+
+Fill this in from the `phase_totals` on the `run.final` line of the first normal run after the QVR-256 release, then again after any change to workers or paging. Record the worker count and page size next to the table. The numbers are the evidence for the Cheap speed note in the runbook: nobody starts a table rebuild from a guess. Milliseconds and row counts only. No row values.
+
+| Phase                                 | ms  | Rows | Note |
+| ------------------------------------- | --- | ---- | ---- |
+| `clone`                               |     |      |      |
+| `rotate_password`                     |     |      |      |
+| `connect`                             |     |      |      |
+| `probe`                               |     |      |      |
+| `schema`                              |     |      |      |
+| `preflight`                           |     |      |      |
+| `coverage`                            |     |      |      |
+| `json_walk`                           |     |      |      |
+| `scan`                                |     |      |      |
+| `delete_rows`                         |     |      |      |
+| `assign`                              |     |      |      |
+| `remap`                               |     |      |      |
+| `slug_remap`                          |     |      |      |
+| `json_path_remap`                     |     |      |      |
+| `polymorphic`                         |     |      |      |
+| `composite`                           |     |      |      |
+| `column_writes`                       |     |      |      |
+| `json_writes`                         |     |      |      |
+| `secrets_null`                        |     |      |      |
+| `smoke`                               |     |      |      |
+| `pack`                                |     |      |      |
+| Whole run (`clone_ready_to_final_ms`) |     |      |      |
+
+The longest phase is: \_\_\_\_
+
 ## Sign-off
 
 | Role            | Name | Date |

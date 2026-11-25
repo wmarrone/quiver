@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import * as log from '../log.js'
 import type { SqlConn } from '../schema-coverage/liveSchema.js'
-import { logCloneShape, logPhase } from './visibility.js'
+import { PHASE_KEYS, logCloneShape, logPhase } from './visibility.js'
 
 describe('visibility lines', () => {
   it('records only phase, table, column, rows, and milliseconds', () => {
@@ -9,8 +9,21 @@ describe('visibility lines', () => {
     logPhase({ phase: 'statement', table: 'patient', column: 'id', rows: 4, ms: 12 })
     const fields = spy.mock.calls[0]?.[1] as Record<string, unknown>
     expect(Object.keys(fields).sort()).toEqual(['column', 'ms', 'phase', 'rows', 'table'])
+    logPhase({
+      phase: 'remap',
+      event: 'phase.end',
+      table: 'patient',
+      column: 'id',
+      rows: 4,
+      rows_done: 4,
+      rows_total: 4,
+      rows_per_s: 1,
+      worker: 1,
+      ms: 12,
+    })
+    expect(Object.keys(spy.mock.calls[1]?.[1] as object).sort()).toEqual([...PHASE_KEYS].sort())
     logPhase({ phase: 'digest', ms: 0 })
-    expect(Object.keys(spy.mock.calls[1]?.[1] as object).sort()).toEqual(['ms', 'phase'])
+    expect(Object.keys(spy.mock.calls[2]?.[1] as object).sort()).toEqual(['ms', 'phase'])
     spy.mockRestore()
   })
 
