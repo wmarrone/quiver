@@ -25,11 +25,7 @@ import {
   type NoahClinicalUpsertCounters,
 } from './noahClinicalUpsert'
 import { assertAcceptingNewIngest, assertNoRunningIngestForOrg } from './ingestRunRegistry'
-import {
-  launchAttendedIngestWork,
-  type AttendedIngestLease,
-  LostOrgIngestLeaseError,
-} from './orgIngestLease'
+import { launchAttendedIngestWork, type AttendedIngestLease, LostOrgIngestLeaseError } from './orgIngestLease'
 
 export type NoahKbImportRunStats = NoahKbExportPatientResolveStats & {
   patientsEmpty: number

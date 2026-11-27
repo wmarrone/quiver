@@ -292,7 +292,10 @@ export function createRptController(dataSource: DataSource): {
       if (parsed.value.effectiveEnd !== undefined) {
         assignment.effectiveEnd = parsed.value.effectiveEnd
       }
-      if (assignment.effectiveEnd != null && assignment.effectiveEnd < assignment.effectiveStart) {
+      if (
+        assignment.effectiveEnd != null &&
+        assignment.effectiveEnd < assignment.effectiveStart
+      ) {
         sendProblem(
           res,
           400,
@@ -403,18 +406,18 @@ export function createRptController(dataSource: DataSource): {
       const cells: RptLocationMonthlyHoursCell[] = snapshots
         .filter((snapshot) => locationById.has(snapshot.locationId))
         .map((snapshot) => {
-          const location = locationById.get(snapshot.locationId)!
-          return {
-            locationId: snapshot.locationId,
-            locationSlug: location?.slug ?? String(snapshot.locationId),
-            locationName: location?.name ?? 'Unknown location',
-            year: snapshot.year,
-            month: snapshot.month,
-            hours: parseFloat(snapshot.hours) || 0,
-            source: snapshot.source,
-            updatedAt: snapshot.updatedAt.toISOString(),
-          }
-        })
+        const location = locationById.get(snapshot.locationId)!
+        return {
+          locationId: snapshot.locationId,
+          locationSlug: location?.slug ?? String(snapshot.locationId),
+          locationName: location?.name ?? 'Unknown location',
+          year: snapshot.year,
+          month: snapshot.month,
+          hours: parseFloat(snapshot.hours) || 0,
+          source: snapshot.source,
+          updatedAt: snapshot.updatedAt.toISOString(),
+        }
+      })
 
       const response: RptLocationMonthlyHoursGridResponse = {
         from: fromRaw,
@@ -565,7 +568,9 @@ export function createRptController(dataSource: DataSource): {
     listPatientCohortStatus: async (req: Request, res: Response) => {
       const p = req.principal
       if (p == null) return
-      if (!(await assertUnrestrictedNonclinical(p.nonclinicalScope, res, { req, principal: p }))) {
+      if (
+        !(await assertUnrestrictedNonclinical(p.nonclinicalScope, res, { req, principal: p }))
+      ) {
         return
       }
 
@@ -601,7 +606,9 @@ export function createRptController(dataSource: DataSource): {
     getPatientCohortRebuildRange: async (req: Request, res: Response) => {
       const p = req.principal
       if (p == null) return
-      if (!(await assertUnrestrictedNonclinical(p.nonclinicalScope, res, { req, principal: p }))) {
+      if (
+        !(await assertUnrestrictedNonclinical(p.nonclinicalScope, res, { req, principal: p }))
+      ) {
         return
       }
 
@@ -625,13 +632,7 @@ export function createRptController(dataSource: DataSource): {
             timeZoneByLocationSlug: parsedJson,
           })
           if (!parsed.success) {
-            sendProblem(
-              res,
-              400,
-              PROBLEM_TYPES.badRequest,
-              'Invalid query',
-              parsed.error.issues[0]?.message,
-            )
+            sendProblem(res, 400, PROBLEM_TYPES.badRequest, 'Invalid query', parsed.error.issues[0]?.message)
             return
           }
           timeZoneByLocationSlug = parsed.data.timeZoneByLocationSlug
@@ -700,13 +701,10 @@ export function createRptController(dataSource: DataSource): {
       }
 
       const needsUnrestricted =
-        (parsed.value.confirmProviderSlugs != null &&
-          parsed.value.confirmProviderSlugs.length > 0) ||
+        (parsed.value.confirmProviderSlugs != null && parsed.value.confirmProviderSlugs.length > 0) ||
         (parsed.value.appointmentTypes != null && parsed.value.appointmentTypes.length > 0)
       if (needsUnrestricted) {
-        if (
-          !(await assertUnrestrictedNonclinical(p.nonclinicalScope, res, { req, principal: p }))
-        ) {
+        if (!(await assertUnrestrictedNonclinical(p.nonclinicalScope, res, { req, principal: p }))) {
           return
         }
       }
