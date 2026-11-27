@@ -15,8 +15,8 @@ import {
   type SeverityCounts,
   type TierCounts,
   type WorkflowFacts,
-} from './signals'
-import { walkFiles } from './walk'
+} from './signals.js'
+import { walkFiles } from './walk.js'
 
 export type RepoFacts = {
   guardedRoutes: string[]

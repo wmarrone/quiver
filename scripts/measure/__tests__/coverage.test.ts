@@ -8,7 +8,7 @@ import {
   rollupCoverage,
   sumRollups,
   weightedBranchPercent,
-} from '../coverage'
+} from '../coverage.js'
 
 describe('coverage rollup', () => {
   it('sums lines and branches and ignores files with no branches in the branch total', () => {
@@ -48,7 +48,7 @@ describe('coverage rollup', () => {
   })
 
   it('recognizes a package from an absolute path', () => {
-    expect(packageIdFor('/Users/mark/code/quiver/apps/api/src/a.ts')).toBe('api')
+    expect(packageIdFor('/tmp/quiver/apps/api/src/a.ts')).toBe('api')
     expect(packageIdFor('packages/api-client/src/a.ts')).toBe('api-client')
     expect(packageIdFor('apps/web/src/a.tsx')).toBe('web')
   })

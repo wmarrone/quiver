@@ -33,6 +33,8 @@ This document is the **process** for refreshing [CODEBASE_VALUATION.md](./CODEBA
 9. Append a row to the **Changelog** table in `CODEBASE_VALUATION.md`, including H, API branch coverage, and the test-accompanied commit ratio.
 10. Commit both files together with message like: `docs: refresh codebase valuation (YYYY-MM-DD)`.
 
+The weekly valuation job is not a refresh of this document. It never edits these pages. Hand-set numbers (integrity, security, and the rebuild estimate) move only when a person edits `scripts/valuation-overrides.json` in the same change as this document. Dimension 4 no longer needs a hand score; the script reads the sharded CI commands.
+
 ---
 
 ## Measurement commands

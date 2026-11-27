@@ -1,4 +1,4 @@
-import { isProductionSrc, isTestPath } from './sloc'
+import { isProductionSrc, isTestPath } from './sloc.js'
 
 export type HistoryFile = { path: string; added: number; deleted: number }
 

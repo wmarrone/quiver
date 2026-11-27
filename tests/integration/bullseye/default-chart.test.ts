@@ -39,9 +39,6 @@ describeDb('integration: bullseye default chart', () => {
   it('falls back from an invalid row, then round-trips a saved chart', async () => {
     const { client } = await createLoggedInPlatformAdminClient(vi.mocked(exchangeAuthorizationCode))
 
-    await AppDataSource.query(`DELETE FROM platform_setting WHERE setting_key = ?`, [
-      'bullseye.defaultChart',
-    ])
     await AppDataSource.query(
       `INSERT INTO platform_setting (setting_key, value_json) VALUES (?, CAST(? AS JSON))
        ON DUPLICATE KEY UPDATE value_json = VALUES(value_json)`,

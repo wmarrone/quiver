@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { classifyCommit, parseGitNumstat, summarizeHistory } from '../history'
+import { classifyCommit, parseGitNumstat, summarizeHistory } from '../history.js'
 
 const LOG = `commit aaa
 10	2	apps/api/src/foo.ts

@@ -1,8 +1,7 @@
-import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
-import { applyMeasureCoverage } from '../coverageConfig'
+import { applyMeasureCoverage } from '../coverageConfig.js'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
 
@@ -33,14 +32,34 @@ describe('measure coverage wrapper', () => {
     })
     expect(before?.include?.length).toBeGreaterThan(0)
     expect(before?.include).not.toContain('src/**')
-    expect(wrapped.test?.coverage?.thresholds).toEqual({})
-    expect(wrapped.test?.coverage?.include).toEqual(['src/**'])
+    const wrappedCoverage = wrapped.test?.coverage
+    const wrappedThresholds =
+      wrappedCoverage != null && 'thresholds' in wrappedCoverage
+        ? wrappedCoverage.thresholds
+        : undefined
+    const wrappedInclude =
+      wrappedCoverage != null && 'include' in wrappedCoverage ? wrappedCoverage.include : undefined
+    expect(wrappedThresholds).toEqual({})
+    expect(wrappedInclude).toEqual(['src/**'])
     expect(wrapped.test?.coverage).not.toBe(source.test?.coverage)
   })
 
-  it('does not merge config, so source thresholds cannot leak through a deep merge', () => {
-    const wrapper = readFileSync(path.resolve(here, '../vitest.measure.config.ts'), 'utf8')
-    expect(wrapper).toContain('applyMeasureCoverage')
-    expect(wrapper).not.toContain('mergeConfig')
+  it('loads the measure wrapper and empties coverage thresholds', async () => {
+    process.env.MEASURE_SOURCE_CONFIG = path.resolve(here, '../../../apps/api/vitest.config.ts')
+    process.env.MEASURE_REPORTS_DIR = '/tmp/quiver-measure'
+    process.env.MEASURE_PACKAGE_ROOT = path.resolve(here, '../../../apps/api')
+    process.env.MEASURE_COVERAGE_INCLUDE = 'src/**'
+    const loaded = (await import('../vitest.measure.config.js')) as {
+      default:
+        | (() => Promise<{ test?: { coverage?: { thresholds?: unknown } }; envFile?: unknown }>)
+        | {
+            test?: { coverage?: { thresholds?: unknown } }
+            envFile?: unknown
+          }
+    }
+    const exported = loaded.default
+    const config = typeof exported === 'function' ? await exported() : exported
+    expect(config.test?.coverage?.thresholds).toEqual({})
+    expect(config.envFile).toBe(false)
   })
 })

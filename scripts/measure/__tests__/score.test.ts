@@ -10,8 +10,8 @@ import {
   scoreOperations,
   scoreStatic,
   scoreTestDepth,
-} from '../score'
-import { residualRisk } from '../subsystems'
+} from '../score.js'
+import { residualRisk } from '../subsystems.js'
 
 const ciStrong = {
   prLint: true,

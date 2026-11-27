@@ -1,5 +1,5 @@
-import { percent, sumRollups, type FileRollup } from './coverage'
-import type { FileLines } from './sloc'
+import { percent, sumRollups, type FileRollup } from './coverage.js'
+import type { FileLines } from './sloc.js'
 import {
   LOW_BRANCH_PERCENT,
   SUBSYSTEMS,
@@ -9,7 +9,7 @@ import {
   residualRisk,
   type ResidualRating,
   type SubsystemDef,
-} from './subsystems'
+} from './subsystems.js'
 
 export type SubsystemRow = {
   id: string

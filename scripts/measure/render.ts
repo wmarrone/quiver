@@ -1,12 +1,12 @@
-import type { FileRollup } from './coverage'
-import { packageIdFor, percent, sumRollups } from './coverage'
-import type { HistorySummary } from './history'
-import type { SubsystemRow } from './matrix'
-import { unmappedProduction } from './matrix'
-import type { RepoFacts } from './repoFacts'
-import type { DimensionScore } from './score'
-import type { SlocReport } from './sloc'
-import type { AuditCounts } from './signals'
+import type { FileRollup } from './coverage.js'
+import { packageIdFor, percent, sumRollups } from './coverage.js'
+import type { HistorySummary } from './history.js'
+import type { SubsystemRow } from './matrix.js'
+import { unmappedProduction } from './matrix.js'
+import type { RepoFacts } from './repoFacts.js'
+import type { DimensionScore } from './score.js'
+import type { SlocReport } from './sloc.js'
+import type { AuditCounts } from './signals.js'
 
 export type PackageCoverage = {
   id: string

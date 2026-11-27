@@ -1,7 +1,23 @@
+import { createRequire } from 'node:module'
 import path from 'node:path'
-import { loadConfigFromFile } from 'vite'
+import { pathToFileURL } from 'node:url'
 import { defineConfig, type UserConfig } from 'vitest/config'
-import { applyMeasureCoverage } from './coverageConfig'
+import { applyMeasureCoverage } from './coverageConfig.js'
+
+type ViteConfigLoader = {
+  loadConfigFromFile: (
+    options: { command: 'serve'; mode: string },
+    configFile: string,
+  ) => Promise<{ config: unknown } | null>
+}
+
+/** Vitest 3's own Vite 7. A root Vite pin would rewire plugin-react onto that copy. */
+async function viteFromVitest(): Promise<ViteConfigLoader> {
+  const fromHere = createRequire(import.meta.url)
+  const vitestPackage = fromHere.resolve('vitest/package.json')
+  const viteEntry = createRequire(vitestPackage).resolve('vite')
+  return import(pathToFileURL(viteEntry).href) as Promise<ViteConfigLoader>
+}
 
 function requiredEnv(name: string): string {
   const value = process.env[name]
@@ -27,6 +43,7 @@ export default defineConfig(async () => {
     .map((item) => item.trim())
     .filter((item) => item.length > 0)
 
+  const { loadConfigFromFile } = await viteFromVitest()
   const loaded = await loadConfigFromFile({ command: 'serve', mode: 'test' }, sourceConfig)
   if (loaded == null) {
     throw new Error(`Vitest config did not load: ${sourceConfig}`)
@@ -43,9 +60,12 @@ export default defineConfig(async () => {
   if (source == null || typeof source !== 'object') {
     throw new Error(`Vitest config did not export an object: ${sourceConfig}`)
   }
-  return applyMeasureCoverage(source as UserConfig, {
-    reportsDirectory,
-    include,
-    packageRoot: path.resolve(packageRoot),
-  })
+  return {
+    ...applyMeasureCoverage(source as UserConfig, {
+      reportsDirectory,
+      include,
+      packageRoot: path.resolve(packageRoot),
+    }),
+    envFile: false,
+  }
 })

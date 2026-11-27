@@ -1,0 +1,8 @@
+{
+  "integrity": 2,
+  "security": 1,
+  "rebuildEffortLow": 93,
+  "rebuildEffortHigh": 130,
+  "rebuildUsdLow": 3700000,
+  "rebuildUsdHigh": 5100000
+}
