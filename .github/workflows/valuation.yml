@@ -35,7 +35,9 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: |
-          if ! git -c http.extraheader="AUTHORIZATION: bearer ${GITHUB_TOKEN}" ls-remote --exit-code origin refs/heads/valuation-history >/dev/null; then
+          auth="$(printf 'x-access-token:%s' "$GITHUB_TOKEN" | base64 -w 0)"
+          echo "::add-mask::${auth}"
+          if ! git -c http.extraheader="AUTHORIZATION: basic ${auth}" ls-remote --exit-code origin refs/heads/valuation-history >/dev/null; then
             echo "refused: valuation-history does not exist; this workflow does not create it"
             exit 1
           fi
@@ -165,3 +167,13 @@ jobs:
           VALUATION_TOOL: ${{ github.workspace }}/tool
           VALUATION_INCOMING: ${{ github.workspace }}/incoming/weekly-snapshot.json
         run: bash "${VALUATION_TOOL}/scripts/measure/publishValuationHistory.sh"
+      - name: Job summary
+        if: success()
+        working-directory: history
+        env:
+          VALUATION_RUN_ID: ${{ github.run_id }}
+          VALUATION_RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          VALUATION_REPO_URL: ${{ github.server_url }}/${{ github.repository }}
+          VALUATION_TOOL: ${{ github.workspace }}/tool
+          VALUATION_INCOMING: ${{ github.workspace }}/incoming/weekly-snapshot.json
+        run: pnpm --dir "$VALUATION_TOOL" exec tsx "$VALUATION_TOOL/scripts/measure/writeJobSummary.ts"
