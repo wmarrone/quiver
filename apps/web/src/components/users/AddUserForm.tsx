@@ -419,7 +419,11 @@ export function AddUserForm({
                     />
                     <div className="flex flex-col gap-1">
                       <FieldLabel htmlFor="add-user-admin" className="font-normal">
-                        {showPracticeRoles ? 'Practice manager' : 'Organization admin'}
+                        {showPracticeRoles
+                          ? isPracticeGroup
+                            ? 'Manager'
+                            : 'Practice manager'
+                          : 'Organization admin'}
                       </FieldLabel>
                       <FieldDescription>
                         {showPracticeRoles
@@ -448,8 +452,8 @@ export function AddUserForm({
                           Clinical provider
                         </FieldLabel>
                         <FieldDescription>
-                          Licensed staff who perform clinical services. Can be combined with
-                          practice manager.
+                          Licensed staff who perform clinical services. Can be combined with{' '}
+                          {isPracticeGroup ? 'manager' : 'practice manager'}.
                         </FieldDescription>
                       </div>
                     </Field>

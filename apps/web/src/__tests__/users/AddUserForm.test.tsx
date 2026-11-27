@@ -356,7 +356,8 @@ describe('AddUserForm', () => {
     })
 
     const localPart = await screen.findByPlaceholderText(/username/i)
-    expect(screen.getByLabelText(/practice manager/i)).toBeInTheDocument()
+    expect(screen.getByLabelText(/^manager$/i)).toBeInTheDocument()
+    expect(screen.queryByLabelText(/practice manager/i)).not.toBeInTheDocument()
     const providerCheckbox = screen.getByRole('checkbox', { name: /clinical provider/i })
     expect(providerCheckbox).toBeInTheDocument()
     expect(screen.getByText(/entire practice group/i)).toBeInTheDocument()

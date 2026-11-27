@@ -159,7 +159,7 @@ describe('EditUserDialog', () => {
     })
   })
 
-  it('QVR-261-AC11: practice group shows Practice manager + Provider checkbox while keeping Entire practice group label', async () => {
+  it('QVR-261-AC11: practice group shows Manager + Provider checkbox while keeping Entire practice group label', async () => {
     const user = userEvent.setup()
     const onOpenChange = vi.fn()
     server.use(
@@ -194,7 +194,8 @@ describe('EditUserDialog', () => {
       </ApiClientProvider>,
     )
 
-    expect(screen.getByLabelText(/practice manager/i)).toBeInTheDocument()
+    expect(screen.getByLabelText(/^manager$/i)).toBeInTheDocument()
+    expect(screen.queryByLabelText(/practice manager/i)).not.toBeInTheDocument()
     const providerCheckbox = screen.getByRole('checkbox', { name: /quiver access: provider/i })
     expect(providerCheckbox).toBeInTheDocument()
     expect(screen.getByText(/entire practice group/i)).toBeInTheDocument()
