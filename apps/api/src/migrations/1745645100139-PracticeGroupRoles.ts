@@ -143,12 +143,7 @@ async function insertAuditRow(
   )
 }
 
-async function migratePracticeGroupOrg(
-  queryRunner: QueryRunner,
-  orgId: number,
-  orgSlug: string,
-  platformOrgId: number,
-): Promise<{ membershipsSetToProvider: number; membershipsLostIwms: number }> {
+async function loadOrgGrantCells(queryRunner: QueryRunner, orgId: number): Promise<GrantCell[]> {
   const grantRows = (await queryRunner.query(
     `SELECT \`role_key\`, \`feature_key\`, \`enabled\`
      FROM \`org_feature_grant\`
@@ -156,12 +151,17 @@ async function migratePracticeGroupOrg(
      ORDER BY \`id\` ASC`,
     [orgId],
   )) as GrantDbRow[]
-  const beforeCells: GrantCell[] = grantRows.map((r) => ({
+  return grantRows.map((r) => ({
     roleKey: r.role_key,
     featureKey: r.feature_key,
     enabled: toBool(r.enabled),
   }))
+}
 
+async function loadActiveRolloutMemberships(
+  queryRunner: QueryRunner,
+  orgId: number,
+): Promise<RolloutMembershipRow[]> {
   const membershipRows = (await queryRunner.query(
     `SELECT \`user_id\`, \`is_admin\`, \`is_provider\`
      FROM \`user_org_membership\`
@@ -169,11 +169,40 @@ async function migratePracticeGroupOrg(
      ORDER BY \`user_id\` ASC`,
     [orgId],
   )) as MembershipDbRow[]
-  const activeMemberships: RolloutMembershipRow[] = membershipRows.map((m) => ({
+  return membershipRows.map((m) => ({
     userId: Number(m.user_id),
     isAdmin: toBool(m.is_admin),
     isProvider: toBool(m.is_provider),
   }))
+}
+
+async function markNonAdminMembershipsAsProvider(
+  queryRunner: QueryRunner,
+  orgId: number,
+): Promise<number> {
+  const membershipResult = await queryRunner.query(
+    `UPDATE \`user_org_membership\`
+     SET \`is_provider\` = 1, \`updated_at\` = CURRENT_TIMESTAMP(3)
+     WHERE \`org_id\` = ? AND \`is_admin\` = 0 AND \`is_provider\` = 0`,
+    [orgId],
+  )
+  await queryRunner.query(
+    `UPDATE \`user\`
+     SET \`is_provider\` = 1, \`updated_at\` = CURRENT_TIMESTAMP(3)
+     WHERE \`org_id\` = ? AND \`is_admin\` = 0 AND \`is_provider\` = 0`,
+    [orgId],
+  )
+  return extractAffectedRows(membershipResult as { affectedRows?: number | string })
+}
+
+async function migratePracticeGroupOrg(
+  queryRunner: QueryRunner,
+  orgId: number,
+  orgSlug: string,
+  platformOrgId: number,
+): Promise<{ membershipsSetToProvider: number; membershipsLostIwms: number }> {
+  const beforeCells = await loadOrgGrantCells(queryRunner, orgId)
+  const activeMemberships = await loadActiveRolloutMemberships(queryRunner, orgId)
 
   const hasGrants = beforeCells.length > 0
   const afterCells = hasGrants ? computePracticeGroupOnGrants(beforeCells) : []
@@ -189,19 +218,7 @@ async function migratePracticeGroupOrg(
     await bulkInsertOrgGrants(queryRunner, orgId, afterCells)
   }
 
-  const membershipResult = await queryRunner.query(
-    `UPDATE \`user_org_membership\`
-     SET \`is_provider\` = 1, \`updated_at\` = CURRENT_TIMESTAMP(3)
-     WHERE \`org_id\` = ? AND \`is_admin\` = 0 AND \`is_provider\` = 0`,
-    [orgId],
-  )
-  await queryRunner.query(
-    `UPDATE \`user\`
-     SET \`is_provider\` = 1, \`updated_at\` = CURRENT_TIMESTAMP(3)
-     WHERE \`org_id\` = ? AND \`is_admin\` = 0 AND \`is_provider\` = 0`,
-    [orgId],
-  )
-
+  const membershipsSetToProvider = await markNonAdminMembershipsAsProvider(queryRunner, orgId)
   const featureChanges = hasGrants
     ? diffOrgFeatureOverrides(beforeCells, afterCells)
     : { added: [], changed: [], removed: [] }
@@ -219,9 +236,7 @@ async function migratePracticeGroupOrg(
   })
 
   return {
-    membershipsSetToProvider: extractAffectedRows(
-      membershipResult as { affectedRows?: number | string },
-    ),
+    membershipsSetToProvider,
     membershipsLostIwms: diffCheck.membershipsLostIwms,
   }
 }
