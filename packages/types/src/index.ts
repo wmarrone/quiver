@@ -277,8 +277,10 @@ export {
 export {
   PLATFORM_ADMIN_ROLE_KEY,
   ROLE_KEYS,
+  formatMembershipRoleLabel,
   isPracticeOrgTypeCode,
   orgUsesNonclinicalGrants,
+  orgUsesPracticeRoles,
   roleKeyDisplayLabel,
   roleKeysForUser,
   type RoleKey,
@@ -654,9 +656,14 @@ export {
   type NoahEsTokenState,
 } from './noahEs.js'
 export {
+  FEATURE_DEFAULT_ORG_GROUPS,
+  IWMS_FEATURE_KEYS,
   buildFeatureDefaultRows,
   defaultFeatureEnabled,
-  roleKeysForOrgType,
+  isIwmsFeatureKey,
+  roleKeysForOrg,
+  templateRoleKeysForOrgType,
+  type FeatureDefaultOrgGroup,
   type FeatureDefaultRow,
 } from './featureAccessDefaults.js'
 export {
