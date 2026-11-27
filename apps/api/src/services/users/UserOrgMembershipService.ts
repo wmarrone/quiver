@@ -8,6 +8,7 @@ export type ResolvedHomeOrg = {
   orgId: number
   orgSlug: string
   orgType: number
+  isPracticeGroup: boolean
   isAdmin: boolean
   isProvider: boolean
 }
@@ -25,6 +26,7 @@ export type UserOrgMembershipSummary = {
   orgSlug: string
   orgName: string
   orgType: number
+  isPracticeGroup: boolean
   isAdmin: boolean
   isProvider: boolean
   ehrSystem: number | null
@@ -61,6 +63,7 @@ export async function listActiveMembershipsForUser(
       'o.slug AS orgSlug',
       'o.name AS orgName',
       'o.type AS orgType',
+      'o.isPracticeGroup AS isPracticeGroup',
       'o.ehrSystem AS ehrSystem',
       'o.ehrPracticeId AS ehrPracticeId',
     ])
@@ -72,6 +75,7 @@ export async function listActiveMembershipsForUser(
       orgSlug: string
       orgName: string
       orgType: number
+      isPracticeGroup: number | boolean
       isAdmin: number | boolean
       isProvider: number | boolean
       ehrSystem: number | null
@@ -83,6 +87,7 @@ export async function listActiveMembershipsForUser(
     orgSlug: r.orgSlug,
     orgName: r.orgName,
     orgType: r.orgType,
+    isPracticeGroup: Boolean(r.isPracticeGroup),
     isAdmin: Boolean(r.isAdmin),
     isProvider: Boolean(r.isProvider),
     ehrSystem: r.ehrSystem ?? null,
@@ -105,6 +110,7 @@ function homeFromRow(row: {
   orgId: number | string
   orgSlug: string
   orgType: number | string
+  isPracticeGroup: boolean | number
   isAdmin: boolean | number
   isProvider: boolean | number
 }): ResolvedHomeOrg {
@@ -112,6 +118,7 @@ function homeFromRow(row: {
     orgId: Number(row.orgId),
     orgSlug: row.orgSlug,
     orgType: Number(row.orgType),
+    isPracticeGroup: Boolean(row.isPracticeGroup),
     isAdmin: Boolean(row.isAdmin),
     isProvider: Boolean(row.isProvider),
   }
@@ -145,12 +152,14 @@ async function resolveChosenMembership(
     .select('o.id', 'orgId')
     .addSelect('o.slug', 'orgSlug')
     .addSelect('o.type', 'orgType')
+    .addSelect('o.isPracticeGroup', 'isPracticeGroup')
     .addSelect('m.isAdmin', 'isAdmin')
     .addSelect('m.isProvider', 'isProvider')
     .getRawOne<{
       orgId: number | string
       orgSlug: string
       orgType: number | string
+      isPracticeGroup: boolean | number
       isAdmin: boolean | number
       isProvider: boolean | number
     }>()
@@ -203,6 +212,7 @@ export async function resolveHomeOrgForUser(
             orgId: org.id,
             orgSlug: org.slug,
             orgType: org.type,
+            isPracticeGroup: Boolean(org.isPracticeGroup),
             isAdmin: row.isAdmin,
             isProvider: row.isProvider,
           },
@@ -223,6 +233,7 @@ export async function resolveHomeOrgForUser(
       orgId: defaultOrg.id,
       orgSlug: defaultOrg.slug,
       orgType: defaultOrg.type,
+      isPracticeGroup: Boolean(defaultOrg.isPracticeGroup),
       isAdmin: defaultMembership.isAdmin,
       isProvider: defaultMembership.isProvider,
     },

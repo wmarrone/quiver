@@ -2,7 +2,7 @@ import {
   FEATURE_KEYS,
   accessFamilyForFeature,
   buildPlatformAdminGrantRows,
-  roleKeysForOrgType,
+  roleKeysForOrg,
   type AccessFamilies,
   type FeatureKey,
   type RoleKey,
@@ -22,20 +22,19 @@ function templateKey(orgType: number, roleKey: string, featureKey: string): stri
 }
 
 /** Enabled cells from `feature_default`. Absence means false. */
-export async function loadFeatureDefaultEnabledSet(
-  em: EntityManager,
-): Promise<Set<string>> {
+export async function loadFeatureDefaultEnabledSet(em: EntityManager): Promise<Set<string>> {
   const rows = await em.getRepository(FeatureDefault).find({ where: { enabled: true } })
   return new Set(rows.map((r) => templateKey(r.orgType, r.roleKey, r.featureKey)))
 }
 
 export function grantsFromStoredTemplate(
   orgType: number,
+  isPracticeGroup: boolean,
   enabledSet: Set<string>,
   families: AccessFamilies | null,
 ): GrantCell[] {
   const out: GrantCell[] = []
-  for (const role of roleKeysForOrgType(orgType)) {
+  for (const role of roleKeysForOrg(orgType, isPracticeGroup)) {
     for (const feature of FEATURE_KEYS) {
       const stored = enabledSet.has(templateKey(orgType, role, feature))
       let enabled = stored
@@ -61,11 +60,12 @@ export async function replaceOrgFeatureGrants(
   em: EntityManager,
   orgId: number,
   orgType: number,
+  isPracticeGroup: boolean,
   families: AccessFamilies | null = null,
   opts?: { platformAdminAllFeatures?: boolean },
 ): Promise<number> {
   const enabledSet = await loadFeatureDefaultEnabledSet(em)
-  let rows = grantsFromStoredTemplate(orgType, enabledSet, families)
+  let rows = grantsFromStoredTemplate(orgType, isPracticeGroup, enabledSet, families)
   if (opts?.platformAdminAllFeatures) {
     const adminKeys = new Set(buildPlatformAdminGrantRows().map((r) => r.featureKey))
     rows = rows.map((r) =>
@@ -110,11 +110,12 @@ export async function replaceOrgFeatureGrantsFromCells(
 
 export function completeGrantChecklist(
   orgType: number,
+  isPracticeGroup: boolean,
   cells: readonly GrantCell[],
 ): GrantCell[] {
   const byCell = new Map(cells.map((c) => [`${c.roleKey}\0${c.featureKey}`, c.enabled]))
   const out: GrantCell[] = []
-  for (const role of roleKeysForOrgType(orgType)) {
+  for (const role of roleKeysForOrg(orgType, isPracticeGroup)) {
     for (const feature of FEATURE_KEYS) {
       out.push({
         roleKey: role,
