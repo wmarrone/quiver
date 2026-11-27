@@ -389,6 +389,11 @@ export const integrationShardSplit: IntegrationShardSplit = {
       shard: 2,
     },
     {
+      path: 'apps/api/src/__tests__/orgs/practiceGroupTypeTransitions.integration.test.ts',
+      ms: 2000,
+      shard: 2,
+    },
+    {
       path: 'apps/api/src/__tests__/orgs/practiceGroupGrantWriters.integration.test.ts',
       ms: 2000,
       shard: 2,

@@ -1,9 +1,10 @@
 import express, { type Express } from 'express'
-import { ORG_TYPE_BY_KEY, generateSlug } from '@quiver/types'
+import { ORG_TYPE_BY_KEY, RELATIONSHIP_CONTEXT_BY_KEY, generateSlug } from '@quiver/types'
 import { AppDataSource } from '../../db/data-source'
 import { AuthDomain } from '../../entities/AuthDomain'
 import { AuthDomainOrgMembership } from '../../entities/AuthDomainOrgMembership'
 import { Org } from '../../entities/Org'
+import { OrgRelationship } from '../../entities/OrgRelationship'
 import { User } from '../../entities/User'
 import { UserOrgMembership } from '../../entities/UserOrgMembership'
 import { createAuditContextMiddleware } from '../../middleware/auditContext'
@@ -24,7 +25,9 @@ export interface SessionState {
   session?: Record<string, unknown>
 }
 
+const PLATFORM_TYPE = ORG_TYPE_BY_KEY.get('platform')!.code
 const AUD_PRACTICE_TYPE = ORG_TYPE_BY_KEY.get('aud_practice')!.code
+const SUPPORT_EDGE_CTX = RELATIONSHIP_CONTEXT_BY_KEY.get('support_service')!.code
 
 export function makePracticeGroupTestApp(
   getSession: () => SessionState | undefined,
@@ -164,5 +167,34 @@ export async function attachTestAuthDomain(
         isPrimaryForJit: false,
       }),
     ),
+  )
+}
+
+export async function setupTestPlatformOperator(
+  labelPrefix = 'PG Platform',
+): Promise<{ platform: Org; operator: User }> {
+  const platform = await createOrgWithMaterializedGrants(
+    `${labelPrefix} ${generateSlug()}`,
+    PLATFORM_TYPE,
+    false,
+  )
+  const operator = await saveTestUser(platform, { isAdmin: true, isProvider: false })
+  await saveTestMembership(operator.id, platform.id, { isAdmin: true, isProvider: false })
+  return { platform, operator }
+}
+
+export async function attachSupportClientBa(
+  sourceOrgId: number,
+  targetOrgId: number,
+): Promise<void> {
+  const repo = AppDataSource.getRepository(OrgRelationship)
+  await repo.save(
+    repo.create({
+      sourceOrgId,
+      targetOrgId,
+      context: SUPPORT_EDGE_CTX,
+      isHipaaBa: true,
+      deactivatedAt: null,
+    }),
   )
 }

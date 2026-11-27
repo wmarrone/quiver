@@ -70,6 +70,9 @@ const practiceGroupRolesApiTest =
 
 const practiceGroupFlipTest = 'apps/api/src/__tests__/orgs/practiceGroupFlip.integration.test.ts'
 
+const practiceGroupTypeTransitionsTest =
+  'apps/api/src/__tests__/orgs/practiceGroupTypeTransitions.integration.test.ts'
+
 const practiceGroupGrantWritersTest =
   'apps/api/src/__tests__/orgs/practiceGroupGrantWriters.integration.test.ts'
 
@@ -178,6 +181,7 @@ export default defineConfig({
           practiceGroupRolesMigrationTest,
           practiceGroupRolesApiTest,
           practiceGroupFlipTest,
+          practiceGroupTypeTransitionsTest,
           practiceGroupGrantWritersTest,
         ]
       : [
@@ -198,6 +202,7 @@ export default defineConfig({
           practiceGroupRolesMigrationTest,
           practiceGroupRolesApiTest,
           practiceGroupFlipTest,
+          practiceGroupTypeTransitionsTest,
           practiceGroupGrantWritersTest,
         ],
     testTimeout: 120_000,

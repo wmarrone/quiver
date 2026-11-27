@@ -46,6 +46,7 @@ const ALREADY_SELECTED = [
   'apps/api/src/__tests__/contacts/contactsVendors.api.integration.test.ts',
   'apps/api/src/__tests__/guest/questionnaireCore.api.integration.test.ts',
   'apps/api/src/__tests__/orgs/practiceGroupFlip.integration.test.ts',
+  'apps/api/src/__tests__/orgs/practiceGroupTypeTransitions.integration.test.ts',
   'apps/api/src/__tests__/migrations/practiceGroupRoles.integration.test.ts',
   'apps/api/src/__tests__/orgs/practiceGroupRoles.api.integration.test.ts',
   'apps/api/src/__tests__/orgs/practiceGroupGrantWriters.integration.test.ts',
