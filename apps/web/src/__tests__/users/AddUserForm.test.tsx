@@ -357,7 +357,8 @@ describe('AddUserForm', () => {
 
     const localPart = await screen.findByPlaceholderText(/username/i)
     expect(screen.getByLabelText(/^manager$/i)).toBeInTheDocument()
-    expect(screen.queryByLabelText(/practice manager/i)).not.toBeInTheDocument()
+    expect(screen.queryByText(/practice manager/i)).not.toBeInTheDocument()
+    expect(screen.getByText(/can be combined with manager\./i)).toBeInTheDocument()
     const providerCheckbox = screen.getByRole('checkbox', { name: /clinical provider/i })
     expect(providerCheckbox).toBeInTheDocument()
     expect(screen.getByText(/entire practice group/i)).toBeInTheDocument()
@@ -372,5 +373,24 @@ describe('AddUserForm', () => {
       isAdmin: false,
       isProvider: true,
     })
+  })
+
+  it('RD261C2-1: plain practice shows Manager (never Practice manager) and keeps Entire practice label', async () => {
+    const onOpenChange = vi.fn()
+    server.use(
+      http.get(`${testApiBase}/auth/session`, () => HttpResponse.json({ principal: null })),
+      http.get(`${testApiBase}/api/operating-units`, () => HttpResponse.json([])),
+    )
+    renderForm('/users', '/users', onOpenChange, {
+      showPracticeRoles: true,
+      isPracticeGroup: false,
+      showNonclinicalGrants: true,
+    })
+
+    await screen.findByPlaceholderText(/username/i)
+    expect(screen.getByLabelText(/^manager$/i)).toBeInTheDocument()
+    expect(screen.queryByText(/practice manager/i)).not.toBeInTheDocument()
+    expect(screen.getByText(/can be combined with manager\./i)).toBeInTheDocument()
+    expect(screen.getByText(/^Entire practice$/)).toBeInTheDocument()
   })
 })

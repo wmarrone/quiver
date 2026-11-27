@@ -195,7 +195,7 @@ describe('EditUserDialog', () => {
     )
 
     expect(screen.getByLabelText(/^manager$/i)).toBeInTheDocument()
-    expect(screen.queryByLabelText(/practice manager/i)).not.toBeInTheDocument()
+    expect(screen.queryByText(/practice manager/i)).not.toBeInTheDocument()
     const providerCheckbox = screen.getByRole('checkbox', { name: /quiver access: provider/i })
     expect(providerCheckbox).toBeInTheDocument()
     expect(screen.getByText(/entire practice group/i)).toBeInTheDocument()
@@ -211,5 +211,45 @@ describe('EditUserDialog', () => {
       nonclinicalScope: 'none',
       operatingUnitSlugs: [],
     })
+  })
+
+  it('RD261C2-1: plain practice shows Manager (never Practice manager) and keeps Entire practice label', async () => {
+    const onOpenChange = vi.fn()
+    server.use(
+      http.get(`${testApiBase}/api/me/session`, () => HttpResponse.json({}, { status: 401 })),
+      http.get(`${testApiBase}/api/operating-units`, () => HttpResponse.json([])),
+    )
+    const qc = new QueryClient({
+      defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+    })
+    render(
+      <ApiClientProvider baseUrl={testApiBase}>
+        <QueryClientProvider client={qc}>
+          <MemoryRouter initialEntries={['/users']}>
+            <Routes>
+              <Route
+                path="/users"
+                element={
+                  <EditUserDialog
+                    user={userRow}
+                    open
+                    onOpenChange={onOpenChange}
+                    locationOptions={[loc]}
+                    showPracticeRoles
+                    isPracticeGroup={false}
+                    showNonclinicalGrants
+                  />
+                }
+              />
+            </Routes>
+          </MemoryRouter>
+        </QueryClientProvider>
+      </ApiClientProvider>,
+    )
+
+    expect(screen.getByLabelText(/^manager$/i)).toBeInTheDocument()
+    expect(screen.queryByText(/practice manager/i)).not.toBeInTheDocument()
+    expect(screen.getByRole('checkbox', { name: /quiver access: provider/i })).toBeInTheDocument()
+    expect(screen.getByText(/^Entire practice$/)).toBeInTheDocument()
   })
 })

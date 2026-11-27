@@ -170,11 +170,7 @@ export function EditUserDialog({
                       onCheckedChange={(v) => field.onChange(v === true)}
                     />
                     <FieldLabel htmlFor="edit-user-admin" className="font-normal">
-                      {showPracticeRoles
-                        ? isPracticeGroup
-                          ? 'Manager'
-                          : 'Practice manager'
-                        : 'Organization admin'}
+                      {showPracticeRoles ? 'Manager' : 'Organization admin'}
                     </FieldLabel>
                   </Field>
                 )}
