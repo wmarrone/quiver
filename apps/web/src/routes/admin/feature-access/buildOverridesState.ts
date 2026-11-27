@@ -3,7 +3,7 @@ import {
   FEATURE_KEYS,
   featuresInNavSection,
   ROLE_KEYS,
-  roleKeysForOrgType,
+  roleKeysForOrg,
   type FeatureKey,
   type NavSectionKey,
 } from '@quiver/types'
@@ -18,8 +18,11 @@ export type OverridesMatrix = {
   features: Partial<Record<FeatureKey, Partial<Record<OverrideRoleColumn, AccessTriState>>>>
 }
 
-export function overrideRoleColumnsForOrgType(orgType: number): readonly OverrideRoleColumn[] {
-  return [...roleKeysForOrgType(orgType)]
+export function overrideRoleColumnsForOrg(
+  orgType: number,
+  isPracticeGroup: boolean,
+): readonly OverrideRoleColumn[] {
+  return [...roleKeysForOrg(orgType, isPracticeGroup)]
 }
 
 export function overridesPayloadToMatrix(

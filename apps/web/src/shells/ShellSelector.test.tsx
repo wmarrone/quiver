@@ -45,8 +45,22 @@ vi.mock('@/hooks/useFeatureAccess', () => ({
   useFeatureAccessQuery: vi.fn(),
 }))
 
+const mockMyOrgsData = vi.hoisted(() => ({
+  orgs: [] as Array<{
+    orgId: number
+    orgSlug: string
+    orgName: string
+    orgType: number
+    isPracticeGroup: boolean
+    isAdmin: boolean
+    isProvider: boolean
+    ehrSystem: number | null
+    ehrPracticeId: string | null
+  }>,
+}))
+
 vi.mock('@/hooks/useMyOrgs', () => ({
-  useMyOrgsQuery: () => ({ data: { orgs: [] }, isLoading: false, isError: false }),
+  useMyOrgsQuery: () => ({ data: { orgs: mockMyOrgsData.orgs }, isLoading: false, isError: false }),
   useSetActiveOrgMutation: () => ({ mutateAsync: vi.fn(), isPending: false }),
 }))
 
@@ -265,5 +279,122 @@ describe('ShellSelector platform refresh', () => {
       expect(screen.getByRole('heading', { name: /^VCP Calculator$/i })).toBeInTheDocument()
     })
     expect(screen.queryByText('Organizations list')).not.toBeInTheDocument()
+  })
+
+  it('QVR-261-AC9: shows Manager/Provider/Manager · Provider/PCC on practice groups and Admin/User on regular Networks in the org switcher', async () => {
+    const customerPrincipal = {
+      id: 2,
+      slug: 'u-2',
+      email: 'u2@example.com',
+      firstName: 'Jordan',
+      lastName: 'Clinician',
+      orgId: 10,
+      orgSlug: 'pg-mgr',
+      orgType: 1,
+      isPracticeGroup: true,
+      isAdmin: true,
+      isProvider: false,
+      cognitoSub: null,
+      canAccessPhi: true,
+      homeUserId: 2,
+      homeOrgId: 10,
+      homeOrgType: 1,
+      homeIsAdmin: true,
+    }
+    mockMyOrgsData.orgs = [
+      {
+        orgId: 10,
+        orgSlug: 'pg-mgr',
+        orgName: 'PG Manager Org',
+        orgType: 1,
+        isPracticeGroup: true,
+        isAdmin: true,
+        isProvider: false,
+        ehrSystem: null,
+        ehrPracticeId: null,
+      },
+      {
+        orgId: 11,
+        orgSlug: 'pg-prov',
+        orgName: 'PG Provider Org',
+        orgType: 1,
+        isPracticeGroup: true,
+        isAdmin: false,
+        isProvider: true,
+        ehrSystem: null,
+        ehrPracticeId: null,
+      },
+      {
+        orgId: 12,
+        orgSlug: 'pg-both',
+        orgName: 'PG Both Org',
+        orgType: 1,
+        isPracticeGroup: true,
+        isAdmin: true,
+        isProvider: true,
+        ehrSystem: null,
+        ehrPracticeId: null,
+      },
+      {
+        orgId: 13,
+        orgSlug: 'pg-pcc',
+        orgName: 'PG PCC Org',
+        orgType: 1,
+        isPracticeGroup: true,
+        isAdmin: false,
+        isProvider: false,
+        ehrSystem: null,
+        ehrPracticeId: null,
+      },
+      {
+        orgId: 14,
+        orgSlug: 'net-admin',
+        orgName: 'Net Admin Org',
+        orgType: 1,
+        isPracticeGroup: false,
+        isAdmin: true,
+        isProvider: false,
+        ehrSystem: null,
+        ehrPracticeId: null,
+      },
+      {
+        orgId: 15,
+        orgSlug: 'net-user',
+        orgName: 'Net User Org',
+        orgType: 1,
+        isPracticeGroup: false,
+        isAdmin: false,
+        isProvider: false,
+        ehrSystem: null,
+        ehrPracticeId: null,
+      },
+    ]
+    vi.mocked(useSessionQuery).mockReturnValue({
+      data: { principal: customerPrincipal, impersonation: null },
+      isLoading: false,
+      isError: false,
+    } as ReturnType<typeof useSessionQuery>)
+    vi.mocked(useFeatureAccessQuery).mockReturnValue({
+      data: { features: ['vcp.calculator'] },
+      isLoading: false,
+      isError: false,
+    } as ReturnType<typeof useFeatureAccessQuery>)
+
+    const { default: userEvent } = await import('@testing-library/user-event')
+    const user = userEvent.setup()
+    renderAt('/vcp')
+
+    // Open the account menu containing the org switcher
+    const userTrigger = await screen.findByRole('button', { name: /Jordan Clinician/i })
+    await user.click(userTrigger)
+
+    expect(await screen.findByText('Network · Manager')).toBeInTheDocument()
+    expect(screen.getByText('Network · Provider')).toBeInTheDocument()
+    expect(screen.getByText('Network · Manager · Provider')).toBeInTheDocument()
+    expect(screen.getByText('Network · PCC')).toBeInTheDocument()
+    expect(screen.getByText('Network · Admin')).toBeInTheDocument()
+    expect(screen.getByText('Network · User')).toBeInTheDocument()
+
+    mockMyOrgsData.orgs = []
   })
 })

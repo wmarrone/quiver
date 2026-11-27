@@ -84,12 +84,12 @@ type UserListProps = {
   showOperatorImpersonate?: boolean
 }
 
-function roleLabel(u: UserResponse, practiceOrg: boolean): string {
-  if (!practiceOrg) {
-    return u.isAdmin ? 'Admin' : 'Member'
+function roleLabel(u: UserResponse, showPracticeRoles: boolean): string {
+  if (!showPracticeRoles) {
+    return u.isAdmin ? 'Admin' : 'User'
   }
   if (u.isAdmin && u.isProvider) {
-    return 'Manager / Provider'
+    return 'Manager · Provider'
   }
   if (u.isAdmin) {
     return 'Manager'
@@ -240,6 +240,10 @@ export function UserList({
     : (effectiveOrgTypeForUsers ?? session?.principal.orgType ?? undefined)
   const orgTypePending = onAdminOrgUsers && effectiveOrgTypeForUsers === undefined
   const practiceOrg = effectiveOrgType !== undefined && isPracticeOrgTypeCode(effectiveOrgType)
+  const isPracticeGroupEffective = onAdminOrgUsers
+    ? isPracticeGroupForUsers
+    : isPracticeGroupForUsers || session?.principal.isPracticeGroup === true
+  const showPracticeRoles = practiceOrg || isPracticeGroupEffective
   const isPlatformEffective = effectiveOrgType === PLATFORM_ORG_TYPE_CODE
   const inviteDomains = inviteDomainsQuery.data?.domains ?? []
   const hasInviteDomains = inviteDomains.length > 0
@@ -252,8 +256,7 @@ export function UserList({
     [inviteDomains],
   )
   const showOperator = isOperatorSession(session?.principal, session?.impersonation ?? null)
-  const showNonclinicalGrants =
-    practiceOrg || isPracticeGroupForUsers || session?.principal.isPracticeGroup === true
+  const showNonclinicalGrants = showPracticeRoles
 
   const listQuery = useUsersList({
     includeDeactivated: showDeactivated,
@@ -435,8 +438,12 @@ export function UserList({
               </SelectTrigger>
               <SelectContent>
                 <SelectItem value={ALL}>All roles</SelectItem>
-                <SelectItem value={ROLE_ADMIN}>Admins only</SelectItem>
-                <SelectItem value={ROLE_MEMBER}>Members only</SelectItem>
+                <SelectItem value={ROLE_ADMIN}>
+                  {showPracticeRoles ? 'Managers only' : 'Admins only'}
+                </SelectItem>
+                <SelectItem value={ROLE_MEMBER}>
+                  {showPracticeRoles ? 'Non-managers only' : 'Users only'}
+                </SelectItem>
               </SelectContent>
             </Select>
           </div>
@@ -583,7 +590,7 @@ export function UserList({
                     <TableCell>
                       {u != null ? (
                         <Badge variant={u.isAdmin ? 'secondary' : 'outline'}>
-                          {roleLabel(u, practiceOrg)}
+                          {roleLabel(u, showPracticeRoles)}
                         </Badge>
                       ) : (
                         <span className="text-muted-foreground">—</span>
@@ -677,7 +684,8 @@ export function UserList({
         open={addOpen}
         onOpenChange={setAddOpen}
         locationOptions={locationsQuery.data ?? []}
-        showPracticeProvider={practiceOrg}
+        showPracticeRoles={showPracticeRoles}
+        isPracticeGroup={isPracticeGroupEffective}
         showNonclinicalGrants={showNonclinicalGrants}
       />
       {editRow?.quiverUser != null ? (
@@ -691,7 +699,8 @@ export function UserList({
             }
           }}
           locationOptions={locationsQuery.data ?? []}
-          showPracticeProvider={practiceOrg}
+          showPracticeRoles={showPracticeRoles}
+          isPracticeGroup={isPracticeGroupEffective}
           showNonclinicalGrants={showNonclinicalGrants}
         />
       ) : null}

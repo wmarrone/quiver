@@ -25,10 +25,9 @@ import { useQueryClient } from '@tanstack/react-query'
 import type { SessionImpersonation, SessionPrincipal } from '@quiver/types'
 import {
   MISSING_ORG_NAME,
+  formatMembershipRoleLabel,
   formatOrgNameWithEhrBinding,
   ORG_TYPE_BY_CODE,
-  roleKeyDisplayLabel,
-  roleKeysForUser,
 } from '@quiver/types'
 import aaLogoWide from '@quiver/core-ui/assets/brand/AA-Logo-Wide.svg?raw'
 import { useMemo, useCallback, useEffect, useState } from 'react'
@@ -38,9 +37,13 @@ import { buildOrgDetailNav, orgDetailNavHasVcpPlans } from './buildOrgDetailNav'
 import { buildShellNav } from './buildShellNav'
 import { pickShell } from './pickShell'
 
-function membershipRoleDescription(orgType: number, isAdmin: boolean, isProvider: boolean): string {
-  const roles = roleKeysForUser(orgType, isAdmin, isProvider)
-  const rolePart = roles.map((r) => roleKeyDisplayLabel(r)).join(' · ')
+function membershipRoleDescription(
+  orgType: number,
+  isPracticeGroup: boolean,
+  isAdmin: boolean,
+  isProvider: boolean,
+): string {
+  const rolePart = formatMembershipRoleLabel(orgType, isPracticeGroup, isAdmin, isProvider)
   const typeName = ORG_TYPE_BY_CODE.get(orgType)?.name
   return typeName != null ? `${typeName} · ${rolePart}` : rolePart
 }
@@ -165,7 +168,12 @@ export function ShellSelector() {
           ehrSystem: o.ehrSystem,
           ehrPracticeId: o.ehrPracticeId,
         }),
-        description: membershipRoleDescription(o.orgType, o.isAdmin, o.isProvider),
+        description: membershipRoleDescription(
+          o.orgType,
+          Boolean(o.isPracticeGroup),
+          o.isAdmin,
+          o.isProvider,
+        ),
       })),
       pending: setActiveOrg.isPending,
       onSelect: onSelectOrg,
