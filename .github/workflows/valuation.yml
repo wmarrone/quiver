@@ -21,7 +21,7 @@ jobs:
     steps:
       - name: Refuse unless this run is the default branch
         env:
-          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch || 'master' }}
         run: |
           if [ "$GITHUB_REF" != "refs/heads/${DEFAULT_BRANCH}" ]; then
             echo "refused: ${GITHUB_REF} is not refs/heads/${DEFAULT_BRANCH}"
@@ -32,8 +32,10 @@ jobs:
           persist-credentials: false
           fetch-depth: 1
       - name: Refuse unless valuation-history already exists
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
         run: |
-          if ! git ls-remote --exit-code origin refs/heads/valuation-history >/dev/null; then
+          if ! git -c http.extraheader="AUTHORIZATION: bearer ${GITHUB_TOKEN}" ls-remote --exit-code origin refs/heads/valuation-history >/dev/null; then
             echo "refused: valuation-history does not exist; this workflow does not create it"
             exit 1
           fi
@@ -69,10 +71,6 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - name: Fetch valuation history read-only
-        run: |
-          git -c http.extraheader="AUTHORIZATION: bearer ${GITHUB_TOKEN}" fetch --no-tags origin refs/heads/valuation-history
-          git rev-parse FETCH_HEAD
       - uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
         with:
@@ -129,7 +127,7 @@ jobs:
     steps:
       - name: Refuse unless this run is the default branch
         env:
-          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch || 'master' }}
         run: |
           if [ "$GITHUB_REF" != "refs/heads/${DEFAULT_BRANCH}" ]; then
             echo "refused: ${GITHUB_REF} is not refs/heads/${DEFAULT_BRANCH}"
@@ -137,10 +135,19 @@ jobs:
           fi
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
-          ref: ${{ github.event.repository.default_branch }}
+          ref: ${{ github.event.repository.default_branch || 'master' }}
           path: tool
           persist-credentials: false
           fetch-depth: 1
+      - uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
+        with:
+          node-version: 24.22.3
+          cache: pnpm
+          cache-dependency-path: tool/pnpm-lock.yaml
+      - name: Install
+        working-directory: tool
+        run: pnpm install --frozen-lockfile
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
           ref: valuation-history
@@ -154,7 +161,7 @@ jobs:
       - name: Publish
         working-directory: history
         env:
-          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch || 'master' }}
           VALUATION_TOOL: ${{ github.workspace }}/tool
           VALUATION_INCOMING: ${{ github.workspace }}/incoming/weekly-snapshot.json
         run: bash "${VALUATION_TOOL}/scripts/measure/publishValuationHistory.sh"

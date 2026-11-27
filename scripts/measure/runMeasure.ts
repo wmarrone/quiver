@@ -156,17 +156,16 @@ function has(commands: string[], command: string): boolean {
   return commands.includes(command)
 }
 
-function scoreDimensions(
-  facts: RepoFacts,
-  weighted: number | null,
-  commitRatio: number | null,
-): DimensionScore[] {
-  const dependencyScan = [facts.pr, facts.deploy, facts.release].some((workflow) =>
+function dependencyScan(facts: RepoFacts): boolean {
+  return [facts.pr, facts.deploy, facts.release].some((workflow) =>
     ['pnpm audit', 'codeql', 'gitleaks', 'trivy'].some((command) =>
       has(workflow.commands, command),
     ),
   )
-  const scored = {
+}
+
+function autoScores(facts: RepoFacts, weighted: number | null, commitRatio: number | null) {
+  return {
     'test-depth': scoreTestDepth({ weightedBranchPercent: weighted, commitRatio }),
     'negative-path': scoreNegativePath({
       guarded: facts.guardedRoutes.length,
@@ -185,7 +184,7 @@ function scoreDimensions(
       prMigrationLint: has(facts.pr.commands, 'pnpm migration:lint'),
       prTerraform: has(facts.pr.commands, 'terraform validate'),
       deployIntegration: has(facts.deploy.commands, 'pnpm test:integration'),
-      dependencyScan,
+      dependencyScan: dependencyScan(facts),
       coverageGate: facts.coverageGate,
     }),
     static: scoreStatic({
@@ -204,6 +203,26 @@ function scoreDimensions(
       wafOrGuardDuty: facts.ops.wafResources > 0 || facts.ops.guardDutyInEnvs,
     }),
   }
+}
+
+function judgmentEvidence(facts: RepoFacts): { integrity: string; security: string } {
+  const openHigh = facts.findings.reduce(
+    (total, log) => total + log.counts.critical + log.counts.high,
+    0,
+  )
+  return {
+    integrity: `${facts.leaseFiles.length} lease modules; ${facts.quarantineFiles.length} ingest files mention park, disagreement, byte mismatch, or a retry cap`,
+    security: `${facts.auditLogCalls} audit.log calls; ${facts.rateLimitFiles.length} rate-limit modules; CSP disabled ${facts.contentSecurityPolicyDisabled ? 'yes' : 'no'}; open Critical+High ${openHigh}`,
+  }
+}
+
+function scoreDimensions(
+  facts: RepoFacts,
+  weighted: number | null,
+  commitRatio: number | null,
+): DimensionScore[] {
+  const scored = autoScores(facts, weighted, commitRatio)
+  const judgment = judgmentEvidence(facts)
   return [
     {
       id: 'test-depth',
@@ -225,14 +244,14 @@ function scoreDimensions(
       title: DIMENSION_TITLES.integrity,
       mode: 'judgment',
       score: null,
-      evidence: `${facts.leaseFiles.length} lease modules; ${facts.quarantineFiles.length} ingest files mention park, disagreement, byte mismatch, or a retry cap`,
+      evidence: judgment.integrity,
     },
     {
       id: 'security',
       title: DIMENSION_TITLES.security,
       mode: 'judgment',
       score: null,
-      evidence: `${facts.auditLogCalls} audit.log calls; ${facts.rateLimitFiles.length} rate-limit modules; CSP disabled ${facts.contentSecurityPolicyDisabled ? 'yes' : 'no'}; open Critical+High ${facts.findings.reduce((total, log) => total + log.counts.critical + log.counts.high, 0)}`,
+      evidence: judgment.security,
     },
     { id: 'operations', title: DIMENSION_TITLES.operations, mode: 'auto', ...scored.operations },
   ]
@@ -281,45 +300,79 @@ export async function runMeasure(options: {
   const commitRatio =
     trailing90.srcCommits >= 10 ? trailing90.testAccompaniedRatio : allHistory.testAccompaniedRatio
   const dimensions = scoreDimensions(facts, weighted, commitRatio)
-  const report = renderMeasuredReport({
+  return finishMeasure({
+    options,
+    env,
     head,
     sloc,
     facts,
     trailing90,
     allHistory,
-    coverageFiles: coverage.files,
-    integrationMeasured: coverage.integrationMeasured,
+    stamp,
+    commits,
+    coverage,
+    audit,
     weighted,
     dimensions,
-    audit,
+  })
+}
+
+async function finishMeasure(input: {
+  options: { repoRoot: string; write?: boolean }
+  env: NodeJS.ProcessEnv
+  head: { sha: string; commitDate: string; dirty: boolean }
+  sloc: SlocReport
+  facts: RepoFacts
+  trailing90: HistorySummary
+  allHistory: HistorySummary
+  stamp: { stamp: string; input: MethodStampInput }
+  commits: { sha: string; committedAt: string }[]
+  coverage: { files: FileRollup[] | null; integrationMeasured: boolean }
+  audit: AuditCounts | null
+  weighted: number | null
+  dimensions: DimensionScore[]
+}): Promise<{ report: string; snapshot: WeeklySnapshot; summary: unknown }> {
+  const report = renderMeasuredReport({
+    head: input.head,
+    sloc: input.sloc,
+    facts: input.facts,
+    trailing90: input.trailing90,
+    allHistory: input.allHistory,
+    coverageFiles: input.coverage.files,
+    integrationMeasured: input.coverage.integrationMeasured,
+    weighted: input.weighted,
+    dimensions: input.dimensions,
+    audit: input.audit,
   })
   const snapshot = buildWeeklySnapshot({
-    commitSha: head.sha,
-    commitDate: head.commitDate,
-    dirty: head.dirty,
-    methodStamp: stamp.stamp,
-    methodStampInputs: stamp.input,
-    commits,
-    run: runMetadata(env, head.commitDate),
-    sloc,
-    coverageFiles: coverage.files,
-    dimensions,
-    overrides: await loadOverrides(options.repoRoot),
-    audit,
+    commitSha: input.head.sha,
+    commitDate: input.head.commitDate,
+    dirty: input.head.dirty,
+    methodStamp: input.stamp.stamp,
+    methodStampInputs: input.stamp.input,
+    commits: input.commits,
+    run: runMetadata(input.env, input.head.commitDate),
+    sloc: input.sloc,
+    coverageFiles: input.coverage.files,
+    dimensions: input.dimensions,
+    overrides: await loadOverrides(input.options.repoRoot),
+    audit: input.audit,
   })
   const summary = measuredSummary({
-    head,
-    sloc,
-    trailing90,
-    allHistory,
-    coverageFiles: coverage.files,
-    integrationMeasured: coverage.integrationMeasured,
-    weighted,
-    dimensions,
-    facts,
-    audit,
+    head: input.head,
+    sloc: input.sloc,
+    trailing90: input.trailing90,
+    allHistory: input.allHistory,
+    coverageFiles: input.coverage.files,
+    integrationMeasured: input.coverage.integrationMeasured,
+    weighted: input.weighted,
+    dimensions: input.dimensions,
+    facts: input.facts,
+    audit: input.audit,
   })
-  if (options.write !== false) await writeMeasureOutput(options.repoRoot, report, summary, snapshot)
+  if (input.options.write !== false) {
+    await writeMeasureOutput(input.options.repoRoot, report, summary, snapshot)
+  }
   return { report, snapshot, summary }
 }
 

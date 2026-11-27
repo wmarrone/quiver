@@ -10,8 +10,11 @@ if [ "$#" -ne 0 ]; then
 fi
 
 default_branch="${DEFAULT_BRANCH:-}"
+if [ -z "$default_branch" ]; then
+  default_branch=master
+fi
 ref="${GITHUB_REF:-}"
-if [ -z "$default_branch" ] || [ "$ref" != "refs/heads/${default_branch}" ]; then
+if [ "$ref" != "refs/heads/${default_branch}" ]; then
   echo "refused: not the default branch" >&2
   exit 1
 fi
@@ -24,7 +27,7 @@ if [ -n "${VALUATION_INCOMING:-}" ]; then
 fi
 
 if [ -n "${VALUATION_TOOL:-}" ]; then
-  pnpm exec tsx "${VALUATION_TOOL}/scripts/measure/rebuildTrend.ts" "$PWD"
+  pnpm --dir "$VALUATION_TOOL" exec tsx "${VALUATION_TOOL}/scripts/measure/rebuildTrend.ts" "$PWD"
 fi
 
 git add -- snapshots reports valuation-trend.csv

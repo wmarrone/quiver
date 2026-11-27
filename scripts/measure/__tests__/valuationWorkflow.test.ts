@@ -58,7 +58,17 @@ describe('QVR-248-AC3', () => {
     expect(uses.length).toBeGreaterThan(0)
     for (const use of uses) expect(ACTION_SHAS.some((sha) => use.includes(sha))).toBe(true)
     expect(workflow.match(/\$GITHUB_REF" != "refs\/heads\/\$\{DEFAULT_BRANCH\}"/g)?.length).toBe(2)
+    expect(workflow.match(/github\.event\.repository\.default_branch \|\| 'master'/g)?.length).toBe(
+      4,
+    )
     expect(workflow).toContain('github.event.repository.default_branch')
+    const guard = job('guard')
+    expect(guard).toContain('GITHUB_TOKEN: ${{ github.token }}')
+    expect(guard).toContain('http.extraheader')
+    expect(measure).not.toContain('persist-credentials: true')
+    expect(publish.indexOf('pnpm install --frozen-lockfile')).toBeLessThan(
+      publish.indexOf('ref: valuation-history'),
+    )
     expect(workflow).not.toContain('git branch')
     expect(workflow).not.toContain('--abbrev-ref')
     expect(publisher).toContain('GITHUB_REF')

@@ -181,6 +181,14 @@ export function rowsFromSnapshot(snapshot: WeeklySnapshot): TrendRow[] {
     ...snapshot.sloc.domains.flatMap((domain) => [
       measured(snapshot, 'sloc_prod', 'domain', domain.name, domain.prod, 'lines'),
       measured(snapshot, 'sloc_test', 'domain', domain.name, domain.test, 'lines'),
+      measured(
+        snapshot,
+        'test_share',
+        'domain',
+        domain.name,
+        share(domain.prod, domain.test),
+        'percent',
+      ),
     ]),
     ...coverageRows(snapshot),
     ...hardeningRows(snapshot),

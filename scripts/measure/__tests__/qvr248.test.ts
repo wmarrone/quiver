@@ -172,7 +172,8 @@ describe('QVR-248-AC1-audit', () => {
 
 describe('QVR-248-AC4', () => {
   it('byte-matches the trend fixture and rejects a bad row', () => {
-    const csv = buildTrendCsv([snapshot()])
+    const csv = buildTrendCsv([snapshot(), snapshot({ commitSha: SHA_B, commitDate: DATE_B })])
+    expect(csv).toContain('test_share,domain,')
     const fixture = path.join(import.meta.dirname, 'fixtures/valuation-trend.csv')
     expect(csv).toBe(readFileSync(fixture, 'utf8'))
     expect(formatRounded(1.005)).toBe('1.00')
@@ -754,6 +755,16 @@ describe('QVR-248 publish script', () => {
     )
     expect(extra.code).not.toBe(0)
     expect(extra.log).not.toContain('push ')
+    const scheduled = await run(
+      [],
+      { GITHUB_REF: 'refs/heads/master', DEFAULT_BRANCH: '' },
+      ' M snapshots/a.json\n M valuation-trend.csv',
+    )
+    expect(scheduled.code).toBe(0)
+    expect(scheduled.log).toContain('push origin HEAD:refs/heads/valuation-history')
+    const scheduledOther = await run([], { GITHUB_REF: 'refs/heads/topic', DEFAULT_BRANCH: '' })
+    expect(scheduledOther.code).not.toBe(0)
+    expect(scheduledOther.log).not.toContain('push ')
     const clean = await run(
       [],
       { GITHUB_REF: 'refs/heads/master', DEFAULT_BRANCH: 'master' },

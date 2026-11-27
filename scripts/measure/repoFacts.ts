@@ -78,7 +78,7 @@ function prefixGatePath(gatePath: string, prefix: string): string {
   return `${prefix}${gatePath}`
 }
 
-export async function collectRepoFacts(repoRoot: string): Promise<RepoFacts> {
+async function loadRoutes(repoRoot: string) {
   const routePaths = await walkFiles(
     repoRoot,
     (relative) =>
@@ -89,13 +89,12 @@ export async function collectRepoFacts(repoRoot: string): Promise<RepoFacts> {
   )
   const routes = []
   for (const routePath of routePaths) {
-    const source = await readFile(path.join(repoRoot, routePath), 'utf8')
-    routes.push({ path: routePath, source })
+    routes.push({ path: routePath, source: await readFile(path.join(repoRoot, routePath), 'utf8') })
   }
-  const guardedRoutes = routes
-    .filter((route) => isGuardedRouteSource(route.source))
-    .map((route) => route.path)
+  return routes
+}
 
+async function loadTests(repoRoot: string) {
   const testPaths = await walkFiles(
     repoRoot,
     (relative) => relative.endsWith('.test.ts') || relative.endsWith('.test.tsx'),
@@ -107,24 +106,19 @@ export async function collectRepoFacts(repoRoot: string): Promise<RepoFacts> {
     tests.push({ path: testPath, source })
     if (assertsDenied(source)) testsAsserting403.push(testPath)
   }
+  return { tests, testsAsserting403 }
+}
 
-  const mysqlIntegrationFiles = await walkFiles(
-    repoRoot,
-    (relative) => relative.startsWith('tests/integration/') && relative.endsWith('.test.ts'),
-  )
-  const e2eCandidates = await walkFiles(
-    repoRoot,
-    (relative) =>
-      /^(playwright|cypress)\.config\.[a-z]+$/.test(relative) ||
-      relative.includes('/playwright.config.') ||
-      relative.includes('/cypress.config.'),
-  )
-  const smoke = (await readOptional(repoRoot, 'scripts/smoke.ts')) != null
+async function loadWorkflows(repoRoot: string) {
+  const read = async (relativePath: string) => (await readOptional(repoRoot, relativePath)) ?? ''
+  return {
+    pr: parseWorkflow(await read('.github/workflows/ci-pr.yml')),
+    deploy: parseWorkflow(await read('.github/workflows/deploy-test.yml')),
+    release: parseWorkflow(await read('.github/workflows/release-prod.yml')),
+  }
+}
 
-  const prYaml = (await readOptional(repoRoot, '.github/workflows/ci-pr.yml')) ?? ''
-  const deployYaml = (await readOptional(repoRoot, '.github/workflows/deploy-test.yml')) ?? ''
-  const releaseYaml = (await readOptional(repoRoot, '.github/workflows/release-prod.yml')) ?? ''
-
+async function loadGates(repoRoot: string) {
   const gateSources: string[] = []
   const gated = new Set<string>()
   for (const gate of GATE_SOURCES) {
@@ -136,16 +130,14 @@ export async function collectRepoFacts(repoRoot: string): Promise<RepoFacts> {
       gated.add(prefixGatePath(gatePath, gate.prefix))
     }
   }
+  return {
+    coverageGate: classifyCoverageGate(gateSources),
+    gatedCoveragePaths: [...gated].sort(),
+  }
+}
 
+async function loadStandards(repoRoot: string) {
   const baseTsconfig = await readOptional(repoRoot, 'packages/tsconfig/base.json')
-  const strict = baseTsconfig != null && /"strict"\s*:\s*true/.test(baseTsconfig)
-  const zodSchemaFiles = (
-    await walkFiles(
-      repoRoot,
-      (relative) => relative.startsWith('packages/types/src/schemas/') && relative.endsWith('.ts'),
-    )
-  ).length
-
   const standards = (await readOptional(repoRoot, 'docs/dev/engineering-standards.md')) ?? ''
   const findings = []
   for (const file of FINDING_LOGS) {
@@ -153,7 +145,23 @@ export async function collectRepoFacts(repoRoot: string): Promise<RepoFacts> {
     if (markdown == null) continue
     findings.push({ file, counts: parseFindingSeverities(markdown) })
   }
+  const zodSchemaFiles = (
+    await walkFiles(
+      repoRoot,
+      (relative) => relative.startsWith('packages/types/src/schemas/') && relative.endsWith('.ts'),
+    )
+  ).length
+  return {
+    strict: baseTsconfig != null && /"strict"\s*:\s*true/.test(baseTsconfig),
+    zodSchemaFiles,
+    tiers: parseRuleTiers(standards),
+    findings,
+    tradeoffRows: countTableRows(standards, '### Accepted tradeoff register'),
+    exceptionRows: countTableRows(standards, '### Exception register'),
+  }
+}
 
+async function loadTerraform(repoRoot: string) {
   const terraformPaths = await walkFiles(
     repoRoot,
     (relative) => relative.startsWith('infra/') && relative.endsWith('.tf'),
@@ -165,7 +173,10 @@ export async function collectRepoFacts(repoRoot: string): Promise<RepoFacts> {
       text: await readFile(path.join(repoRoot, terraformPath), 'utf8'),
     })
   }
+  return terraformFiles
+}
 
+async function scanApi(repoRoot: string) {
   const apiSources = await walkFiles(
     repoRoot,
     (relative) =>
@@ -192,37 +203,51 @@ export async function collectRepoFacts(repoRoot: string): Promise<RepoFacts> {
       quarantineFiles.push(relative)
     }
   }
-
   const appSource = (await readOptional(repoRoot, 'apps/api/src/app.ts')) ?? ''
   const adrFiles = await walkFiles(
     repoRoot,
     (relative) => relative.startsWith('docs/adr/') && /^docs\/adr\/\d{4}-.+\.md$/.test(relative),
   )
-
   return {
-    guardedRoutes,
-    untestedGuardedRoutes: untestedGuardedRoutes(routes, tests),
-    testsAsserting403,
-    mysqlIntegrationFiles,
-    browserE2e: e2eCandidates.length > 0,
-    smoke,
-    pr: parseWorkflow(prYaml),
-    deploy: parseWorkflow(deployYaml),
-    release: parseWorkflow(releaseYaml),
-    coverageGate: classifyCoverageGate(gateSources),
-    gatedCoveragePaths: [...gated].sort(),
-    strict,
-    zodSchemaFiles,
-    tiers: parseRuleTiers(standards),
-    findings,
-    tradeoffRows: countTableRows(standards, '### Accepted tradeoff register'),
-    exceptionRows: countTableRows(standards, '### Exception register'),
-    ops: parseOpsFacts(terraformFiles),
     auditLogCalls,
     rateLimitFiles,
-    contentSecurityPolicyDisabled: /contentSecurityPolicy:\s*false/.test(appSource),
     leaseFiles,
     quarantineFiles,
+    contentSecurityPolicyDisabled: /contentSecurityPolicy:\s*false/.test(appSource),
     adrCount: adrFiles.length,
+  }
+}
+
+export async function collectRepoFacts(repoRoot: string): Promise<RepoFacts> {
+  const routes = await loadRoutes(repoRoot)
+  const tests = await loadTests(repoRoot)
+  const workflows = await loadWorkflows(repoRoot)
+  const gates = await loadGates(repoRoot)
+  const standards = await loadStandards(repoRoot)
+  const mysqlIntegrationFiles = await walkFiles(
+    repoRoot,
+    (relative) => relative.startsWith('tests/integration/') && relative.endsWith('.test.ts'),
+  )
+  const e2eCandidates = await walkFiles(
+    repoRoot,
+    (relative) =>
+      /^(playwright|cypress)\.config\.[a-z]+$/.test(relative) ||
+      relative.includes('/playwright.config.') ||
+      relative.includes('/cypress.config.'),
+  )
+  return {
+    guardedRoutes: routes
+      .filter((route) => isGuardedRouteSource(route.source))
+      .map((route) => route.path),
+    untestedGuardedRoutes: untestedGuardedRoutes(routes, tests.tests),
+    testsAsserting403: tests.testsAsserting403,
+    mysqlIntegrationFiles,
+    browserE2e: e2eCandidates.length > 0,
+    smoke: (await readOptional(repoRoot, 'scripts/smoke.ts')) != null,
+    ...workflows,
+    ...gates,
+    ...standards,
+    ops: parseOpsFacts(await loadTerraform(repoRoot)),
+    ...(await scanApi(repoRoot)),
   }
 }
