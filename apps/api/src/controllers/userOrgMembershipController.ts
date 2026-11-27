@@ -3,8 +3,8 @@ import { IsNull, type DataSource } from 'typeorm'
 import type { UserOrgMembershipListResponse, UserOrgMembershipResponse } from '@quiver/types'
 import {
   createUserOrgMembershipRequestSchema,
-  isPracticeOrgTypeCode,
   orgUsesNonclinicalGrants,
+  orgUsesPracticeRoles,
   patchUserOrgMembershipRequestSchema,
 } from '@quiver/types'
 import { Org } from '../entities/Org'
@@ -180,9 +180,9 @@ export function createUserOrgMembershipController(dataSource: DataSource): {
       }
       const isAdmin = parsed.value.isAdmin ?? false
       const isProvider = parsed.value.isProvider ?? false
-      const orgIsPractice = isPracticeOrgTypeCode(org.type)
+      const orgAllowsProvider = orgUsesPracticeRoles(org.type, org.isPracticeGroup)
       const orgUsesGrants = orgUsesNonclinicalGrants(org.type, org.isPracticeGroup)
-      if (isProvider && !orgIsPractice) {
+      if (isProvider && !orgAllowsProvider) {
         problems.invalidRole(res)
         return
       }
@@ -297,9 +297,9 @@ export function createUserOrgMembershipController(dataSource: DataSource): {
           return
         }
       }
-      const orgIsPractice = isPracticeOrgTypeCode(org.type)
+      const orgAllowsProvider = orgUsesPracticeRoles(org.type, org.isPracticeGroup)
       const orgUsesGrants = orgUsesNonclinicalGrants(org.type, org.isPracticeGroup)
-      if (parsed.value.isProvider === true && !orgIsPractice) {
+      if (parsed.value.isProvider === true && !orgAllowsProvider) {
         problems.invalidRole(res)
         return
       }

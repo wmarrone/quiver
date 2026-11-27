@@ -464,9 +464,10 @@ async function applyFamilies(
   em: EntityManager,
   orgId: number,
   orgType: number,
+  isPracticeGroup: boolean,
   families: AccessFamilies | null,
 ): Promise<number> {
-  return replaceOrgFeatureGrants(em, orgId, orgType, families)
+  return replaceOrgFeatureGrants(em, orgId, orgType, isPracticeGroup, families)
 }
 
 function assertSupportClinicalRequiresBa(
@@ -527,7 +528,13 @@ export async function createOrgFromScenario(
     const primary = await persistOrg(em, body.org, { isPracticeGroup: primaryForcedPg })
     const families = resolveFamilies(body, primary.type)
     assertSupportClinicalRequiresBa(primary.type, families, body.isHipaaBa, body.related)
-    const featureOverrideCount = await applyFamilies(em, primary.id, primary.type, families)
+    const featureOverrideCount = await applyFamilies(
+      em,
+      primary.id,
+      primary.type,
+      primary.isPracticeGroup,
+      families,
+    )
     audits.push({
       action: 'ORG_CREATED',
       resourceType: 'org',
@@ -587,7 +594,13 @@ export async function createOrgFromScenario(
           other.type === INVESTOR_CODE
             ? INVESTOR_ACCESS_FAMILIES
             : (item.create.accessFamilies ?? null)
-        const nestedOverrideCount = await applyFamilies(em, other.id, other.type, nestedFamilies)
+        const nestedOverrideCount = await applyFamilies(
+          em,
+          other.id,
+          other.type,
+          other.isPracticeGroup,
+          nestedFamilies,
+        )
         relatedOrgs.push(other)
         audits.push({
           action: 'ORG_CREATED',

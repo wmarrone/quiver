@@ -1,8 +1,8 @@
 import type { FeatureAccessDefaultsPayload } from '@quiver/types'
 import {
+  FEATURE_DEFAULT_ORG_GROUPS,
   FEATURE_KEYS,
-  ORG_TYPES,
-  roleKeysForOrgType,
+  roleKeysForOrg,
   type FeatureKey,
   type RoleKey,
 } from '@quiver/types'
@@ -40,13 +40,13 @@ export function matrixToDefaultsPayload(matrix: DefaultsMatrix): FeatureAccessDe
     featureKey: string
     enabled: boolean
   }> = []
-  for (const ot of ORG_TYPES) {
-    const roles = roleKeysForOrgType(ot.code)
+  for (const group of FEATURE_DEFAULT_ORG_GROUPS) {
+    const roles = roleKeysForOrg(group.orgType, group.isPracticeGroup)
     for (const role of roles) {
       for (const feature of FEATURE_KEYS) {
-        const s = matrix.features[ot.code]?.[feature]?.[role] ?? 'disabled'
+        const s = matrix.features[group.orgType]?.[feature]?.[role] ?? 'disabled'
         featureDefaults.push({
-          orgType: ot.code,
+          orgType: group.orgType,
           roleKey: role,
           featureKey: feature,
           enabled: s === 'enabled',

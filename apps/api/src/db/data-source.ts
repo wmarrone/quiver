@@ -236,6 +236,7 @@ import { DocumentUploadPin1745645100135 } from '../migrations/1745645100135-Docu
 import { NoahEsParseRejections1745645100136 } from '../migrations/1745645100136-NoahEsParseRejections'
 import { CarePresenterSessions1745645100137 } from '../migrations/1745645100137-CarePresenterSessions'
 import { CarePresenterActingAsUser1745645100138 } from '../migrations/1745645100138-CarePresenterActingAsUser'
+import { PracticeGroupRoles1745645100139 } from '../migrations/1745645100139-PracticeGroupRoles'
 import { CdrVisitOrgScheduledActive1745645100025 } from '../migrations/1745645100025-CdrVisitOrgScheduledActive'
 import { RptProviderHours1745645100026 } from '../migrations/1745645100026-RptProviderHours'
 import { LocationOpenedOn1745645100027 } from '../migrations/1745645100027-LocationOpenedOn'
@@ -557,6 +558,7 @@ export const AppDataSource = new DataSource({
     NoahEsParseRejections1745645100136,
     CarePresenterSessions1745645100137,
     CarePresenterActingAsUser1745645100138,
+    PracticeGroupRoles1745645100139,
   ],
   subscribers: [],
   migrationsTableName: 'typeorm_migrations',

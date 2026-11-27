@@ -57,7 +57,7 @@ describe('AuthDomainSyncService', () => {
     orgSlug: 'p',
     isAdmin: true,
     isProvider: false,
-    roleKeys: roleKeysForUser(0, true, false),
+    roleKeys: roleKeysForUser(0, false, true, false),
     orgType: 0,
     effectiveOrgId: 1,
     effectiveOrgSlug: 'p',

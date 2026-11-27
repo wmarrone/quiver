@@ -54,7 +54,7 @@ function adminPrincipal(
     orgSlug,
     isAdmin: true,
     isProvider: false,
-    roleKeys: roleKeysForUser(orgType, true, false),
+    roleKeys: roleKeysForUser(orgType, false, true, false),
     orgType,
     effectiveOrgId: orgId,
     effectiveOrgSlug: orgSlug,

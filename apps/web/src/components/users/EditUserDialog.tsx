@@ -43,7 +43,8 @@ type EditUserDialogProps = {
   open: boolean
   onOpenChange: (open: boolean) => void
   locationOptions: LocationResponse[]
-  showPracticeProvider: boolean
+  showPracticeRoles: boolean
+  isPracticeGroup?: boolean
   showNonclinicalGrants?: boolean
 }
 
@@ -53,8 +54,9 @@ export function EditUserDialog({
   open,
   onOpenChange,
   locationOptions,
-  showPracticeProvider,
-  showNonclinicalGrants = showPracticeProvider,
+  showPracticeRoles,
+  isPracticeGroup = false,
+  showNonclinicalGrants = showPracticeRoles,
 }: EditUserDialogProps) {
   const updateMut = useUpdateUserMutation()
   const patchEhrMut = usePatchCdrEhrUserMutation()
@@ -94,7 +96,7 @@ export function EditUserDialog({
         slug: user.slug,
         body: {
           isAdmin: values.isAdmin,
-          isProvider: showPracticeProvider ? values.isProvider : user.isProvider,
+          isProvider: showPracticeRoles ? values.isProvider : user.isProvider,
           locationIds: values.locationIds,
           nonclinicalScope: values.nonclinicalScope,
           operatingUnitSlugs: values.operatingUnitSlugs,
@@ -168,12 +170,12 @@ export function EditUserDialog({
                       onCheckedChange={(v) => field.onChange(v === true)}
                     />
                     <FieldLabel htmlFor="edit-user-admin" className="font-normal">
-                      {showPracticeProvider ? 'Practice manager' : 'Organization admin'}
+                      {showPracticeRoles ? 'Manager' : 'Organization admin'}
                     </FieldLabel>
                   </Field>
                 )}
               />
-              {showPracticeProvider ? (
+              {showPracticeRoles ? (
                 <Controller
                   name="isProvider"
                   control={form.control}
@@ -219,7 +221,7 @@ export function EditUserDialog({
             </FieldSet>
             <div
               className={
-                showPracticeProvider || showNonclinicalGrants
+                showPracticeRoles || showNonclinicalGrants
                   ? 'grid items-start gap-6 sm:grid-cols-2'
                   : undefined
               }
@@ -233,9 +235,9 @@ export function EditUserDialog({
                       idPrefix="edit-user-nonclinical"
                       disabled={grantsReadOnly}
                       entirePracticeLabel={
-                        showPracticeProvider ? 'Entire practice' : 'Entire practice group'
+                        isPracticeGroup ? 'Entire practice group' : 'Entire practice'
                       }
-                      onlyKind={showPracticeProvider ? undefined : 'group'}
+                      onlyKind={isPracticeGroup ? 'group' : undefined}
                       value={{
                         nonclinicalScope: field.value,
                         operatingUnitSlugs: form.watch('operatingUnitSlugs'),

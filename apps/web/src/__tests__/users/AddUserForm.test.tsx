@@ -136,6 +136,11 @@ function renderForm(
   initialEntry: string,
   routePath: string,
   onOpenChange: (open: boolean) => void,
+  props: {
+    showPracticeRoles?: boolean
+    isPracticeGroup?: boolean
+    showNonclinicalGrants?: boolean
+  } = {},
 ) {
   const qc = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
@@ -152,7 +157,9 @@ function renderForm(
                   open
                   onOpenChange={onOpenChange}
                   locationOptions={[loc]}
-                  showPracticeProvider={false}
+                  showPracticeRoles={props.showPracticeRoles ?? false}
+                  isPracticeGroup={props.isPracticeGroup ?? false}
+                  showNonclinicalGrants={props.showNonclinicalGrants}
                 />
               }
             />
@@ -323,5 +330,67 @@ describe('AddUserForm', () => {
     await user.click(screen.getByRole('button', { name: /^add user$/i }))
     expect(postBodies).toHaveLength(0)
     expect(onOpenChange).not.toHaveBeenCalledWith(false)
+  })
+
+  it('QVR-261-AC11: practice group shows Manager + Provider checkbox while preserving Entire practice group label', async () => {
+    const user = userEvent.setup()
+    const onOpenChange = vi.fn()
+    server.use(
+      http.get(`${testApiBase}/auth/session`, () => HttpResponse.json({ principal: null })),
+      http.get(`${testApiBase}/api/operating-units`, () =>
+        HttpResponse.json([
+          {
+            id: 1,
+            slug: 'grp1',
+            name: 'Group Region',
+            kind: 'group',
+            deactivatedAt: null,
+          },
+        ]),
+      ),
+    )
+    renderForm('/users', '/users', onOpenChange, {
+      showPracticeRoles: true,
+      isPracticeGroup: true,
+      showNonclinicalGrants: true,
+    })
+
+    const localPart = await screen.findByPlaceholderText(/username/i)
+    expect(screen.getByLabelText(/^manager$/i)).toBeInTheDocument()
+    expect(screen.queryByText(/practice manager/i)).not.toBeInTheDocument()
+    expect(screen.getByText(/can be combined with manager\./i)).toBeInTheDocument()
+    const providerCheckbox = screen.getByRole('checkbox', { name: /clinical provider/i })
+    expect(providerCheckbox).toBeInTheDocument()
+    expect(screen.getByText(/entire practice group/i)).toBeInTheDocument()
+    expect(screen.queryByText(/^Entire practice$/)).not.toBeInTheDocument()
+
+    await user.type(localPart, 'drgroup')
+    await user.click(providerCheckbox)
+    await user.click(screen.getByRole('button', { name: /^add user$/i }))
+    await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false))
+    expect(postBodies[0]).toMatchObject({
+      email: 'drgroup@allowed.example',
+      isAdmin: false,
+      isProvider: true,
+    })
+  })
+
+  it('RD261C2-1: plain practice shows Manager (never Practice manager) and keeps Entire practice label', async () => {
+    const onOpenChange = vi.fn()
+    server.use(
+      http.get(`${testApiBase}/auth/session`, () => HttpResponse.json({ principal: null })),
+      http.get(`${testApiBase}/api/operating-units`, () => HttpResponse.json([])),
+    )
+    renderForm('/users', '/users', onOpenChange, {
+      showPracticeRoles: true,
+      isPracticeGroup: false,
+      showNonclinicalGrants: true,
+    })
+
+    await screen.findByPlaceholderText(/username/i)
+    expect(screen.getByLabelText(/^manager$/i)).toBeInTheDocument()
+    expect(screen.queryByText(/practice manager/i)).not.toBeInTheDocument()
+    expect(screen.getByText(/can be combined with manager\./i)).toBeInTheDocument()
+    expect(screen.getByText(/^Entire practice$/)).toBeInTheDocument()
   })
 })

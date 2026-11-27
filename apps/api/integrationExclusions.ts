@@ -47,10 +47,6 @@ export const INTEGRATION_EXCLUSIONS: readonly IntegrationExclusion[] = [
     reason: qvr85Reason(14),
   },
   {
-    file: 'apps/api/src/__tests__/orgs/practiceGroupFlip.integration.test.ts',
-    reason: qvr85Reason(15),
-  },
-  {
     file: 'apps/api/src/__tests__/entities/entity.integration.test.ts',
     reason: qvr85Reason(16, 'The in-memory block moves to `entity.unit.test.ts` first.'),
   },
