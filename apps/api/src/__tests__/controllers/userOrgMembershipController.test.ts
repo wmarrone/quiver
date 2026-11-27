@@ -204,13 +204,14 @@ function makeUser(id: number, slug: string, orgId: number, email: string): User 
   })
 }
 
-function makeOrg(id: number, slug: string, type = 2): Org {
+function makeOrg(id: number, slug: string, type = 2, isPracticeGroup = false): Org {
   return Object.assign(new Org(), {
     id,
     slug,
     name: `Org ${slug}`,
     type,
     isHipaaCe: false,
+    isPracticeGroup,
     deactivatedAt: null,
     createdAt: new Date(),
     updatedAt: new Date(),
@@ -471,6 +472,78 @@ describe('userOrgMembershipController', () => {
 
       const res = await request(app).delete('/api/users/u5/memberships/acme')
       expect(res.status).toBe(409)
+    })
+  })
+
+  describe('QVR-261-AC4 & QVR-261-AC8: practice-group Provider flag & explicit re-add', () => {
+    it('allows isProvider=true on a practice-group membership (POST and PATCH) and rejects regular Network with 422', async () => {
+      const acme = makeOrg(10, 'acme', 2, false)
+      const pg = makeOrg(20, 'pgone', 1, true)
+      const net = makeOrg(30, 'plainnet', 1, false)
+      const user = makeUser(5, 'u5', 10, 'u5@acme.com')
+      const store = makeStore({
+        orgs: [acme, pg, net],
+        users: [user],
+        memberships: [makeMembership(5, 10)],
+      })
+      const { app } = makeApp(store.dataSource, adminPrincipal(10))
+
+      const createPg = await request(app)
+        .post('/api/users/u5/memberships')
+        .send({ orgSlug: 'pgone', isAdmin: false, isProvider: true })
+      expect(createPg.status).toBe(201)
+      expect(createPg.body.isProvider).toBe(true)
+
+      const patchPg = await request(app)
+        .patch('/api/users/u5/memberships/pgone')
+        .send({ isProvider: false })
+      expect(patchPg.status).toBe(200)
+      expect(patchPg.body.isProvider).toBe(false)
+
+      const createNet = await request(app)
+        .post('/api/users/u5/memberships')
+        .send({ orgSlug: 'plainnet', isAdmin: false, isProvider: true })
+      expect(createNet.status).toBe(422)
+      expect(createNet.body.type).toBe('/problems/invalid-role')
+      expect(createNet.body.detail).toBe(
+        'The provider flag is only valid for practice and practice-group organizations.',
+      )
+
+      const createNetNonProvider = await request(app)
+        .post('/api/users/u5/memberships')
+        .send({ orgSlug: 'plainnet', isAdmin: false, isProvider: false })
+      expect(createNetNonProvider.status).toBe(201)
+
+      const patchNet = await request(app)
+        .patch('/api/users/u5/memberships/plainnet')
+        .send({ isProvider: true })
+      expect(patchNet.status).toBe(422)
+      expect(patchNet.body.detail).toBe(
+        'The provider flag is only valid for practice and practice-group organizations.',
+      )
+    })
+
+    it('Q-4 explicit re-add: POST /memberships omitting isProvider on a deactivated practice-group Provider resets isProvider to false (PCC)', async () => {
+      const acme = makeOrg(10, 'acme', 2, false)
+      const pg = makeOrg(20, 'pgone', 1, true)
+      const user = makeUser(5, 'u5', 10, 'u5@acme.com')
+      const store = makeStore({
+        orgs: [acme, pg],
+        users: [user],
+        memberships: [
+          makeMembership(5, 10),
+          makeMembership(5, 20, {
+            isProvider: true,
+            deactivatedAt: new Date('2026-01-01T00:00:00Z'),
+          }),
+        ],
+      })
+      const { app } = makeApp(store.dataSource, adminPrincipal(10))
+
+      const res = await request(app).post('/api/users/u5/memberships').send({ orgSlug: 'pgone' })
+      expect(res.status).toBe(201)
+      expect(res.body.isProvider).toBe(false)
+      expect(store.memberships.find((m) => m.orgId === 20)?.isProvider).toBe(false)
     })
   })
 })

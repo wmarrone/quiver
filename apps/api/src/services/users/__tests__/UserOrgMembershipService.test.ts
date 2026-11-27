@@ -11,6 +11,7 @@ type OrgFix = {
   slug: string
   name: string
   type: number
+  isPracticeGroup?: boolean
   deactivatedAt: Date | null
 }
 
@@ -95,6 +96,7 @@ function source(orgs: OrgFix[], memberships: MemFix[]) {
                     orgSlug: org.slug,
                     orgName: org.name,
                     orgType: org.type,
+                    isPracticeGroup: org.isPracticeGroup ?? false,
                     isAdmin: membership.isAdmin,
                     isProvider: membership.isProvider,
                     ehrSystem: null,
@@ -129,6 +131,7 @@ function source(orgs: OrgFix[], memberships: MemFix[]) {
             row.id = org.id
             row.slug = org.slug
             row.type = org.type
+            row.isPracticeGroup = org.isPracticeGroup ?? false
             row.deactivatedAt = null
             return row
           },
@@ -149,6 +152,7 @@ function asUser(id: number, org: OrgFix): User {
   row.id = org.id
   row.slug = org.slug
   row.type = org.type
+  row.isPracticeGroup = org.isPracticeGroup ?? false
   row.deactivatedAt = org.deactivatedAt
   const user = new User()
   user.id = id
@@ -196,6 +200,7 @@ describe('resolveHomeOrgForUser', () => {
         orgId: 1,
         orgSlug: 'platform',
         orgType: PLATFORM_ORG_TYPE_CODE,
+        isPracticeGroup: false,
         isAdmin: true,
         isProvider: false,
       },
@@ -239,6 +244,7 @@ describe('resolveHomeOrgForUser', () => {
         orgId: 7,
         orgSlug: 'home',
         orgType: 2,
+        isPracticeGroup: false,
         isAdmin: false,
         isProvider: true,
       },

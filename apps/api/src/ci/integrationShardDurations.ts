@@ -372,5 +372,26 @@ export const integrationShardSplit: IntegrationShardSplit = {
       shard: 2,
     },
     { path: 'tests/integration/assistant/qvr179-contract-types.test.ts', ms: 4000, shard: 2 },
+    // QVR-261 practice-group roles integration tests (estimated durations on shard 2).
+    {
+      path: 'apps/api/src/__tests__/migrations/practiceGroupRoles.integration.test.ts',
+      ms: 2000,
+      shard: 2,
+    },
+    {
+      path: 'apps/api/src/__tests__/orgs/practiceGroupRoles.api.integration.test.ts',
+      ms: 2000,
+      shard: 2,
+    },
+    {
+      path: 'apps/api/src/__tests__/orgs/practiceGroupFlip.integration.test.ts',
+      ms: 2000,
+      shard: 2,
+    },
+    {
+      path: 'apps/api/src/__tests__/orgs/practiceGroupGrantWriters.integration.test.ts',
+      ms: 2000,
+      shard: 2,
+    },
   ],
 }

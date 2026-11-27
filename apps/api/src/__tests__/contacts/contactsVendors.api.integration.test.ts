@@ -53,7 +53,7 @@ function adminPrincipal(userId: number, org: Org): Principal {
     orgId: org.id,
     orgSlug: org.slug,
     isAdmin: true,
-    roleKeys: roleKeysForUser(org.type, true, false),
+    roleKeys: roleKeysForUser(org.type, org.isPracticeGroup, true, false),
     orgType: org.type,
     effectiveOrgId: org.id,
     effectiveOrgSlug: org.slug,
@@ -75,7 +75,13 @@ async function makeOrg(
   o.deactivatedAt = null
   const saved = await AppDataSource.getRepository(Org).save(o)
   if (opts?.enableFacilities !== false) {
-    await replaceOrgFeatureGrants(AppDataSource.manager, saved.id, saved.type, null)
+    await replaceOrgFeatureGrants(
+      AppDataSource.manager,
+      saved.id,
+      saved.type,
+      saved.isPracticeGroup,
+      null,
+    )
   }
   return saved
 }

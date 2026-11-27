@@ -62,6 +62,17 @@ const orgNetworkIntegrationTest =
 
 const storedFlagsTest = 'apps/api/src/__tests__/iwms/storedFlags.api.integration.test.ts'
 
+const practiceGroupRolesMigrationTest =
+  'apps/api/src/__tests__/migrations/practiceGroupRoles.integration.test.ts'
+
+const practiceGroupRolesApiTest =
+  'apps/api/src/__tests__/orgs/practiceGroupRoles.api.integration.test.ts'
+
+const practiceGroupFlipTest = 'apps/api/src/__tests__/orgs/practiceGroupFlip.integration.test.ts'
+
+const practiceGroupGrantWritersTest =
+  'apps/api/src/__tests__/orgs/practiceGroupGrantWriters.integration.test.ts'
+
 const assistantTests = [
   'apps/api/src/services/assistant/__tests__/**/*.test.ts',
   'apps/api/src/routes/__tests__/assistantRoutes.test.ts',
@@ -164,6 +175,10 @@ export default defineConfig({
           softDeleteEdgesOfDeactivatedOrgsTest,
           orgNetworkIntegrationTest,
           storedFlagsTest,
+          practiceGroupRolesMigrationTest,
+          practiceGroupRolesApiTest,
+          practiceGroupFlipTest,
+          practiceGroupGrantWritersTest,
         ]
       : [
           'tests/integration/**/*.test.ts',
@@ -180,6 +195,10 @@ export default defineConfig({
           softDeleteEdgesOfDeactivatedOrgsTest,
           orgNetworkIntegrationTest,
           storedFlagsTest,
+          practiceGroupRolesMigrationTest,
+          practiceGroupRolesApiTest,
+          practiceGroupFlipTest,
+          practiceGroupGrantWritersTest,
         ],
     testTimeout: 120_000,
     // Same budget as a test, so a slow rollup beforeAll can finish.

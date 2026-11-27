@@ -626,5 +626,31 @@ describe('onAuthSuccess', () => {
       expect(actions).toContain('COGNITO_SUB_LINKED')
       expect(actions).toContain('LOGIN_SUCCESS')
     })
+
+    it('QVR-261-AC8: JIT sign-in into a practice group creates isProvider=false (PCC), not Provider', async () => {
+      const audit: unknown[] = []
+      const createdUsers: User[] = []
+      const ds = makeJitDataSource({
+        authDomain: makeActiveAuthDomain({ domain: 'pgroup.example', orgId: 20 }),
+        org: { ...makeActiveOrg(20), type: 1, isPracticeGroup: true },
+        audit,
+        createdUsers,
+      })
+
+      const result = await onAuthSuccess(
+        idToken('newpcc@pgroup.example', 'sub-pg-jit', {
+          given_name: 'Pat',
+          family_name: 'Group',
+        }),
+        { dataSource: ds, ipAddress: '1.2.3.4' },
+      )
+
+      expect(createdUsers).toHaveLength(1)
+      expect(result.user.orgId).toBe(20)
+      expect(result.user.isAdmin).toBe(false)
+      expect(result.user.isProvider).toBe(false)
+      const actions = (audit as Array<{ action: string }>).map((r) => r.action)
+      expect(actions).toContain('USER_CREATED')
+    })
   })
 })

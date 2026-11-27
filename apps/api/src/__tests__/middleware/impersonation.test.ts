@@ -30,6 +30,7 @@ vi.mock('../../services/users/UserOrgMembershipService', async (importOriginal) 
             orgId: 999,
             orgSlug: 'other',
             orgType: 2,
+            isPracticeGroup: false,
             isAdmin: false,
             isProvider: true,
           },
@@ -41,6 +42,7 @@ vi.mock('../../services/users/UserOrgMembershipService', async (importOriginal) 
           orgId: o.id,
           orgSlug: o.slug,
           orgType: o.type,
+          isPracticeGroup: o.isPracticeGroup === true,
           isAdmin: user.isAdmin,
           isProvider: user.isProvider,
         },
@@ -76,6 +78,7 @@ function makeUserOrg(opts: {
   orgId: number
   orgType: number
   orgSlug: string
+  isPracticeGroup?: boolean
   isAdmin?: boolean
   isProvider?: boolean
   email?: string
@@ -100,6 +103,7 @@ function makeUserOrg(opts: {
     id: opts.orgId,
     slug: opts.orgSlug,
     type: opts.orgType,
+    isPracticeGroup: opts.isPracticeGroup === true,
     deactivatedAt: opts.orgDeactivated ? new Date() : null,
   } as User['org']
   return u
@@ -491,5 +495,43 @@ describe('createImpersonationMiddleware', () => {
     expect(next).toHaveBeenCalledTimes(1)
     const err = next.mock.calls[0]![0] as Error
     expect(err.message).toBe('boom')
+  })
+
+  it('QVR-261-AC10: derives practice_pcc / practice_provider / practice_manager when impersonating a practice-group user', async () => {
+    const pccTarget = makeUserOrg({
+      id: 71,
+      orgId: 300,
+      orgType: 1,
+      orgSlug: 'pg-target',
+      isPracticeGroup: true,
+      isAdmin: false,
+      isProvider: false,
+    })
+    const { ds } = makeDataSource({ findUser: () => pccTarget })
+    const mw = createImpersonationMiddleware(ds)
+    const p = operatorPrincipal()
+    const req = makeReq(p, withSession(71))
+    const next = vi.fn()
+    await mw(req, makeRes(), next)
+    expect(next).toHaveBeenCalledWith()
+    expect(p.roleKeys).toEqual(['practice_pcc'])
+    expect(p.orgType).toBe(1)
+    expect(p.actingAsUserId).toBe(71)
+
+    const netTarget = makeUserOrg({
+      id: 72,
+      orgId: 301,
+      orgType: 1,
+      orgSlug: 'net-target',
+      isPracticeGroup: false,
+      isAdmin: false,
+      isProvider: false,
+    })
+    const { ds: dsNet } = makeDataSource({ findUser: () => netTarget })
+    const pNet = operatorPrincipal()
+    const nextNet = vi.fn()
+    await createImpersonationMiddleware(dsNet)(makeReq(pNet, withSession(72)), makeRes(), nextNet)
+    expect(nextNet).toHaveBeenCalledWith()
+    expect(pNet.roleKeys).toEqual(['org_user'])
   })
 })
