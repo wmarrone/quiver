@@ -4,14 +4,16 @@ import type { Principal } from '../types/principal'
 
 /** Full `Principal` for tests (mirrors `home*` from effective unless overridden). */
 export function testPrincipal(
-  partial: Partial<Principal> & Pick<Principal, 'userId' | 'orgId'>,
+  partial: Partial<Principal> & Pick<Principal, 'userId' | 'orgId'> & { isPracticeGroup?: boolean },
 ): Principal {
   const orgType = partial.orgType ?? 2
+  const isPracticeGroup = partial.isPracticeGroup ?? false
   const isAdmin = partial.isAdmin ?? false
   const isProvider = partial.isProvider ?? false
   const orgSlug = partial.orgSlug ?? 'home'
   const roleKeys =
-    partial.roleKeys ?? (roleKeysForUser(orgType, isAdmin, isProvider) as readonly RoleKey[])
+    partial.roleKeys ??
+    (roleKeysForUser(orgType, isPracticeGroup, isAdmin, isProvider) as readonly RoleKey[])
   const effectiveOrgId = partial.effectiveOrgId ?? partial.orgId
   const effectiveOrgSlug = partial.effectiveOrgSlug ?? orgSlug
   const effectiveOrgType = partial.effectiveOrgType ?? orgType

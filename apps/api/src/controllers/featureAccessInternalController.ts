@@ -171,7 +171,7 @@ export function createFeatureAccessInternalController(dataSource: DataSource): {
             where: { slug: diff.orgSlug, deactivatedAt: IsNull() },
           })
           if (org == null) continue
-          await replaceOrgFeatureGrants(em, org.id, org.type, null)
+          await replaceOrgFeatureGrants(em, org.id, org.type, org.isPracticeGroup, null)
         }
       })
       const audit = req.audit
@@ -203,11 +203,15 @@ async function buildTemplateDiffs(
   const enabledSet = await loadFeatureDefaultEnabledSet(dataSource.manager)
   const diffs: FeatureTemplateDiff[] = []
   for (const org of orgs) {
-    const current = await dataSource.getRepository(OrgFeatureGrant).find({ where: { orgId: org.id } })
+    const current = await dataSource
+      .getRepository(OrgFeatureGrant)
+      .find({ where: { orgId: org.id } })
     const currentMap = new Map(current.map((r) => [`${r.roleKey}\0${r.featureKey}`, r.enabled]))
-    const next = grantsFromStoredTemplate(org.type, enabledSet, null)
+    const next = grantsFromStoredTemplate(org.type, org.isPracticeGroup, enabledSet, null)
     const changes = next
-      .filter((cell) => (currentMap.get(`${cell.roleKey}\0${cell.featureKey}`) ?? false) !== cell.enabled)
+      .filter(
+        (cell) => (currentMap.get(`${cell.roleKey}\0${cell.featureKey}`) ?? false) !== cell.enabled,
+      )
       .map((cell) => ({
         roleKey: cell.roleKey,
         featureKey: cell.featureKey,

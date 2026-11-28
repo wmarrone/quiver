@@ -41,29 +41,33 @@ Portfolio Operational nav is grouped with subheadings: Operational (Practices, L
 ### 3.1 Two flags on every user
 
 - **Organization admin** — can perform admin tasks allowed by their **features** (for example **Manage users** when that feature is on).
-- **Clinical provider** — meaningful for **practice** org types only; identifies clinical staff. The system rejects turning this on for non-practice home orgs.
+- **Clinical provider** — meaningful for **practice** org types (Audiology Practice, ENT Practice) and **practice-group Networks** (`is_practice_group = true`); identifies clinical staff. The system rejects (`422`) turning this on for regular Networks, Support Services, Investors, and Platform.
 
 On the **Platform** org, the same admin flag means **platform operator** (Quiver staff with administrative rights).
 
-### 3.2 Practice personas
+### 3.2 Practice and practice-group personas
 
-| Persona                            | Organization admin | Clinical provider |
-| ---------------------------------- | ------------------ | ----------------- |
-| **Manager**                        | Yes                | No                |
-| **Provider**                       | No                 | Yes               |
-| **Patient Care Coordinator (PCC)** | No                 | No                |
-| **Manager who also provides**      | Yes                | Yes               |
+Applies to Audiology Practice, ENT Practice, and Network organizations with `is_practice_group = true`:
+
+| Persona                            | Organization admin | Clinical provider | Role keys                               |
+| ---------------------------------- | ------------------ | ----------------- | --------------------------------------- |
+| **Manager**                        | Yes                | No                | `practice_manager`                      |
+| **Provider**                       | No                 | Yes               | `practice_provider`                     |
+| **Patient Care Coordinator (PCC)** | No                 | No                | `practice_pcc`                          |
+| **Manager who also provides**      | Yes                | Yes               | `practice_manager`, `practice_provider` |
 
 Where defaults differ by manager vs provider, the effective user may have **multiple role keys**; feature resolution **unions** enabled features across those roles.
 
 **Operating-unit grants** are a row filter on top of features, not a new feature key. A `p:Manager` (Organization admin) can be limited to selected operating units — they keep the same feature keys but IWMS / user admin / planner actuals only show those units. Empty grant hides business-family nav even when the keys are on. Clinical features stay practice-wide. See [IWMS §2a](iwms-operations-and-portfolio-scoping.md) and [Identity operations](identity-and-auth-operations.md) §9.2.1.
 
-### 3.3 Non-practice customer orgs
+### 3.3 Regular Networks and other non-practice customer orgs
 
-| Persona          | Organization admin |
-| ---------------- | ------------------ |
-| **Org admin**    | Yes                |
-| **Regular user** | No                 |
+Applies to regular Networks (`is_practice_group = false`), Support Service, and Investor organizations:
+
+| Persona          | Organization admin | Role key    |
+| ---------------- | ------------------ | ----------- |
+| **Org admin**    | Yes                | `org_admin` |
+| **Regular user** | No                 | `org_user`  |
 
 Clinical provider stays off.
 
@@ -97,9 +101,19 @@ Some features are marked **`platformStandalone`** in the catalog (`vcp.calculato
 
 **Global template** (`feature_default`): for each **organization type** and **role**, which features are **on**. Absence means off. Template edits never cascade to existing orgs. Applying a template to selected orgs is an explicit operator action with a per-org preview of every key it will turn off.
 
+Network (`org_type = 1`) holds two distinct role groups in `feature_default` and in the **Feature Access → Defaults** editor: **Network** (`org_admin`, `org_user`) for regular Networks and **Practice group** (`practice_manager`, `practice_provider`, `practice_pcc`) for practice-group Networks (`is_practice_group = true`).
+
+| Practice-group role | Initial template defaults                                                                                                                                                 |
+| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `practice_manager`  | Matches Network `org_admin` defaults (portfolio dashboards, VCP, clinical review, user admin, and IWMS `operational.facilities.manage` + `operational.equipment.manage`). |
+| `practice_provider` | Matches Network `org_user` defaults **except** IWMS (`operational.facilities.manage`, `operational.equipment.manage`) is off by default.                                  |
+| `practice_pcc`      | Matches Network `org_user` defaults **except** IWMS (`operational.facilities.manage`, `operational.equipment.manage`) is off by default.                                  |
+
+When `operational.staff.manage` (QVR-152) is added to the catalog, it follows the same Manager-only IWMS default on practice groups unless explicitly enabled per org via overrides.
+
 ### 5.2 Per-organization grants
 
-**Grants** (`org_feature_grant`): one explicit true/false row per **org × role × feature**. There is no `*` / All Roles column and no inherit. Creating an org materializes the full checklist from the template (filtered by the wizard family preset when used).
+**Grants** (`org_feature_grant`): one explicit true/false row per **org × role × feature**. There is no `*` / All Roles column and no inherit. Creating an org materializes the full checklist from the template (filtered by the wizard family preset when used). Practice groups materialize only `practice_manager`, `practice_provider`, and `practice_pcc` rows, and `PUT /api/orgs/:slug/feature-access/overrides` rejects foreign role keys (such as `org_admin` or `org_user` on a practice group) with HTTP `400`.
 
 ### 5.3 How a request is decided
 

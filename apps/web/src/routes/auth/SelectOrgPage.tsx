@@ -11,7 +11,7 @@ import {
 } from '@quiver/core-ui/components/ui/card'
 import { Skeleton } from '@quiver/core-ui/components/ui/skeleton'
 import { Building2 } from 'lucide-react'
-import { formatOrgNameWithEhrBinding } from '@quiver/types'
+import { formatMembershipRoleLabel, formatOrgNameWithEhrBinding } from '@quiver/types'
 import { useMemo, useState } from 'react'
 import { Navigate, useNavigate, useSearchParams } from 'react-router-dom'
 
@@ -97,9 +97,14 @@ export function SelectOrgPage() {
                       ehrPracticeId: o.ehrPracticeId,
                     })}
                   </span>
-                  {o.isAdmin ? (
-                    <span className="text-muted-foreground ml-2 text-xs">Admin</span>
-                  ) : null}
+                  <span className="text-muted-foreground ml-2 text-xs">
+                    {formatMembershipRoleLabel(
+                      o.orgType,
+                      Boolean(o.isPracticeGroup),
+                      o.isAdmin,
+                      o.isProvider,
+                    )}
+                  </span>
                 </button>
               </li>
             ))}

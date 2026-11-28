@@ -32,6 +32,13 @@ import {
 } from '../services/featureAccess/supportServiceClinicalBa'
 import { replaceOrgFeatureGrants } from '../services/featureAccess/materializeOrgFeatureGrants'
 import {
+  classifyPracticeGroupRoleTransition,
+  rekeyOrgOnPracticeGroupDisable,
+  rekeyOrgOnPracticeGroupEnable,
+  type PracticeGroupDisableRekeyResult,
+  type PracticeGroupEnableRekeyResult,
+} from '../services/featureAccess/rekeyPracticeGroupGrants'
+import {
   EHR_PRACTICE_CLAIM_DETAIL,
   EHR_PRACTICE_CLAIM_TITLE,
   findConflictingEhrPracticeClaim,
@@ -288,7 +295,7 @@ export function createOrgController(dataSource: DataSource): {
         }
         throw e
       }
-      await replaceOrgFeatureGrants(dataSource.manager, o.id, o.type, null)
+      await replaceOrgFeatureGrants(dataSource.manager, o.id, o.type, o.isPracticeGroup, null)
       const audit = (
         req as Request & { audit?: { log: (e: object, pr?: Principal) => Promise<void> } }
       ).audit
@@ -375,10 +382,21 @@ export function createOrgController(dataSource: DataSource): {
         )
         return
       }
+      if (o.type !== PLATFORM_ORG_TYPE_CODE && parsed.value.type === PLATFORM_ORG_TYPE_CODE) {
+        sendProblem(
+          res,
+          403,
+          PROBLEM_TYPES.forbidden,
+          'Cannot change organization type',
+          'Organizations cannot be changed to the platform type.',
+        )
+        return
+      }
       if (parsed.value.name != null) {
         o.name = parsed.value.name
       }
       const previousType = o.type
+      const previousIsPracticeGroup = o.isPracticeGroup
       if (parsed.value.type != null) {
         o.type = parsed.value.type
       }
@@ -411,7 +429,13 @@ export function createOrgController(dataSource: DataSource): {
           return
         }
       }
-      const enablingPracticeGroup = !o.isPracticeGroup && nextIsPracticeGroup
+      const enablingPracticeGroup = !previousIsPracticeGroup && nextIsPracticeGroup
+      const roleTransition = classifyPracticeGroupRoleTransition(
+        previousType,
+        previousIsPracticeGroup,
+        effectiveType,
+        nextIsPracticeGroup,
+      )
       if (parsed.value.isPracticeGroup != null) {
         o.isPracticeGroup = nextIsPracticeGroup
       } else if (effectiveType !== networkTypeCode) {
@@ -492,7 +516,15 @@ export function createOrgController(dataSource: DataSource): {
         }
       }
 
-      let membershipsUpgraded = 0
+      const txState: {
+        membershipsUpgraded: number
+        enableRekey: PracticeGroupEnableRekeyResult | null
+        disableRekey: PracticeGroupDisableRekeyResult | null
+      } = {
+        membershipsUpgraded: 0,
+        enableRekey: null,
+        disableRekey: null,
+      }
       try {
         await dataSource.transaction(async (manager) => {
           await manager.getRepository(Org).save(o)
@@ -514,7 +546,12 @@ export function createOrgController(dataSource: DataSource): {
               .andWhere('deactivated_at IS NULL')
               .andWhere('nonclinical_scope = 0')
               .execute()
-            membershipsUpgraded = result.affected ?? 0
+            txState.membershipsUpgraded = result.affected ?? 0
+          }
+          if (roleTransition === 'enter') {
+            txState.enableRekey = await rekeyOrgOnPracticeGroupEnable(manager, o.id)
+          } else if (roleTransition === 'leave') {
+            txState.disableRekey = await rekeyOrgOnPracticeGroupDisable(manager, o.id)
           }
         })
       } catch (e) {
@@ -540,6 +577,7 @@ export function createOrgController(dataSource: DataSource): {
         }
         throw e
       }
+      const { membershipsUpgraded, enableRekey, disableRekey } = txState
       const audit = (
         req as Request & { audit?: { log: (e: object, pr?: Principal) => Promise<void> } }
       ).audit
@@ -548,6 +586,18 @@ export function createOrgController(dataSource: DataSource): {
         if (isHipaaCePracticeType(o.type) || o.isPracticeGroup) {
           patchForAudit.isHipaaCe = o.isHipaaCe
         }
+        const rekeyAuditDetails =
+          enableRekey != null
+            ? {
+                grantCellsRekeyed: enableRekey.grantCellsRekeyed,
+                providerFlagsSet: enableRekey.providerFlagsSet,
+              }
+            : disableRekey != null
+              ? {
+                  grantCellsRekeyed: disableRekey.grantCellsRekeyed,
+                  providerFlagsCleared: disableRekey.providerFlagsCleared,
+                }
+              : {}
         await audit.log(
           {
             action: 'ORG_UPDATED',
@@ -557,10 +607,29 @@ export function createOrgController(dataSource: DataSource): {
               slug: o.slug,
               patch: patchForAudit,
               ...(enablingPracticeGroup ? { practiceGroupEnabled: true, membershipsUpgraded } : {}),
+              ...rekeyAuditDetails,
             },
           },
           p,
         )
+        if (enableRekey != null || disableRekey != null) {
+          const mode = enableRekey != null ? 'practice-group-enable' : 'practice-group-disable'
+          const featureChanges =
+            enableRekey != null ? enableRekey.featureChanges : disableRekey!.featureChanges
+          await audit.log(
+            {
+              action: 'FEATURE_OVERRIDE_UPDATED',
+              resourceType: 'organization',
+              resourceId: o.id,
+              details: {
+                mode,
+                orgSlug: o.slug,
+                featureChanges,
+              },
+            },
+            p,
+          )
+        }
       }
       res.json(orgToResponse(o))
     },
