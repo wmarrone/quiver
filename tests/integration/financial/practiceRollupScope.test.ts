@@ -28,6 +28,7 @@ import { resolveOpsScope } from '../../../apps/api/src/services/operational/reso
 import { VcpOrgRollupService } from '../../../apps/api/src/services/vcp/vcpOrgRollupService'
 import { User } from '../../../apps/api/src/entities/User'
 import { VcpPlan } from '../../../apps/api/src/entities/VcpPlan'
+import { testPrincipal } from '../../../apps/api/src/__tests__/testPrincipal'
 import { createIntegrationApp } from '../helpers/createIntegrationApp'
 import {
   cleanupWorld,
@@ -653,6 +654,7 @@ describeDb('integration: forward practice rollup scope', () => {
         rollupService: new VcpOrgRollupService(AppDataSource),
         effectiveOrgId: item.home.id,
         nonclinicalScope: UNRESTRICTED_NONCLINICAL_SCOPE,
+        principal: testPrincipal({ userId: 1, orgId: item.home.id }),
       })
       expect(scope.ok, item.home.slug).toBe(true)
       const entered = await item.agent
@@ -1249,6 +1251,7 @@ async function expectMembership(
       rollupService: rollup,
       effectiveOrgId: focusOrgId,
       nonclinicalScope: UNRESTRICTED_NONCLINICAL_SCOPE,
+      principal: testPrincipal({ userId: 1, orgId: focusOrgId }),
     })
     expect(allowed.ok).toBe(true)
     if (allowed.ok) expect(allowed.focusOrgId).toBe(site.org.id)
@@ -1263,6 +1266,7 @@ async function expectMembership(
       rollupService: rollup,
       effectiveOrgId: focusOrgId,
       nonclinicalScope: UNRESTRICTED_NONCLINICAL_SCOPE,
+      principal: testPrincipal({ userId: 1, orgId: focusOrgId }),
     })
     expect(denied).toEqual({ ok: false })
     expect(sink.sent).toMatchObject({
