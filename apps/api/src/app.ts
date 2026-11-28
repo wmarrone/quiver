@@ -61,6 +61,7 @@ import { createOrgsRouter } from './routes/orgs'
 import { createMeRouter } from './routes/me'
 import { createSunoSidecarRouter } from './routes/sunoSidecar'
 import { createUsersRouter } from './routes/users'
+import { createFeatureAssignmentsRouter } from './routes/featureAssignments'
 import { createAuthDomainsApiRouter, createInternalAuthDomainsRouter } from './routes/authDomains'
 import { createOperatorDocsRouter } from './routes/operatorDocs'
 import { createMarketingRouter } from './routes/marketing'
@@ -393,6 +394,7 @@ export async function createApp(
   app.use('/api/internal', createInternalAuthDomainsRouter(authDomainRouteDeps))
   app.use('/api/org-relationships', createOrgRelationshipsRouter(dataSource))
   app.use('/api/users', createUsersRouter(dataSource))
+  app.use('/api/feature-assignments', createFeatureAssignmentsRouter(dataSource))
   app.use('/api/locations', createLocationsRouter(dataSource))
   app.use('/api/operating-units', createOperatingUnitsRouter(dataSource))
   app.use('/api/location-tags', createLocationTagsRouter(dataSource))

@@ -37,8 +37,9 @@ export async function assertHostFeature(
   hostType: DocumentHostTypeKey,
   req: Request,
   res: Response,
+  opts?: { hostOrgId?: number },
 ): Promise<boolean> {
-  const denied = await hostFeatureProblem(dataSource, principal, hostType)
+  const denied = await hostFeatureProblem(dataSource, principal, hostType, opts)
   if (denied == null) return true
   await logHostFeatureDenial(req, principal, denied.featureGateReason)
   sendProblemResult(res, denied)
@@ -65,7 +66,11 @@ export async function loadDocumentForGet(
     return null
   }
   const hostType = hostTypeKey(row.hostType)
-  if (!(await assertHostFeature(dataSource, principal, hostType, req, res))) return null
+  if (
+    !(await assertHostFeature(dataSource, principal, hostType, req, res, { hostOrgId: row.orgId }))
+  ) {
+    return null
+  }
   const visible = await hostVisibleInNonclinicalScope(
     dataSource,
     principal.nonclinicalScope,

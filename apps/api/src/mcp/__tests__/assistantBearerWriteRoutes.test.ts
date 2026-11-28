@@ -141,4 +141,50 @@ describe('assistant write allowlist', () => {
     expect(isAssistantBearerWriteRoute(req('PATCH', '/api/documents/Ab12'), false)).toBe(false)
     expect(isAssistantBearerWriteRoute(req('DELETE', '/api/documents/Ab12'), false)).toBe(false)
   })
+
+  it('admits composed-only QVR-176 feature assignment writes while keeping all other /api/users paths blocked', () => {
+    expect(
+      isAssistantBearerWriteRoute(
+        req('POST', '/api/users/uAb12/memberships/oAb12/feature-assignments'),
+        true,
+      ),
+    ).toBe(true)
+    expect(
+      isAssistantBearerWriteRoute(
+        req('POST', '/api/users/uAb12/memberships/oAb12/feature-assignments'),
+        false,
+      ),
+    ).toBe(false)
+    expect(isAssistantBearerWriteRoute(req('PATCH', '/api/feature-assignments/fa12'), true)).toBe(
+      true,
+    )
+    expect(isAssistantBearerWriteRoute(req('PATCH', '/api/feature-assignments/fa12'), false)).toBe(
+      false,
+    )
+    expect(
+      isAssistantBearerWriteRoute(req('POST', '/api/feature-assignments/fa12/revoke'), true),
+    ).toBe(true)
+    expect(
+      isAssistantBearerWriteRoute(req('POST', '/api/feature-assignments/fa12/revoke'), false),
+    ).toBe(false)
+    // Other /api/users/* writes remain strictly blocked by never-agent
+    expect(isAssistantBearerWriteRoute(req('POST', '/api/users'), true)).toBe(false)
+    expect(isAssistantBearerWriteRoute(req('PATCH', '/api/users/uAb12'), true)).toBe(false)
+    expect(isAssistantBearerWriteRoute(req('DELETE', '/api/users/uAb12'), true)).toBe(false)
+    expect(isAssistantBearerWriteRoute(req('POST', '/api/users/uAb12/memberships'), true)).toBe(
+      false,
+    )
+    expect(
+      isAssistantBearerWriteRoute(req('PATCH', '/api/users/uAb12/memberships/oAb12'), true),
+    ).toBe(false)
+    expect(
+      isAssistantBearerWriteRoute(
+        req('DELETE', '/api/users/uAb12/memberships/oAb12/feature-assignments'),
+        true,
+      ),
+    ).toBe(false)
+    expect(isAssistantBearerWriteRoute(req('DELETE', '/api/feature-assignments/fa12'), true)).toBe(
+      false,
+    )
+  })
 })

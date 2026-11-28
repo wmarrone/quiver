@@ -253,9 +253,14 @@ export function createOpsLicenseController(dataSource: DataSource): {
 
       const target =
         v.scope === 'network'
-          ? await resolveOpsWriteTarget(dataSource, p, { networkWide: true, res })
+          ? await resolveOpsWriteTarget(dataSource, p, {
+              networkWide: true,
+              featureKeys: ['operational.facilities.manage'],
+              res,
+            })
           : await resolveOpsWriteTarget(dataSource, p, {
               ownerPracticeSlug: v.ownerPracticeSlug,
+              featureKeys: ['operational.facilities.manage'],
               res,
             })
       if (target == null) return
@@ -423,11 +428,16 @@ export function createOpsLicenseController(dataSource: DataSource): {
         return
       }
       const v = parsed.value
-      const opsScopeOrgIds = await resolveReadableOpsScopeOrgIds(dataSource, p)
-      const repo = dataSource.getRepository(OpsLicense)
-      const existing = await repo.findOne({
-        where: { slug: slugParsed, orgId: In(opsScopeOrgIds) },
+      const opsScopeOrgIds = await resolveReadableOpsScopeOrgIds(dataSource, p, {
+        featureKeys: ['operational.facilities.manage'],
       })
+      const repo = dataSource.getRepository(OpsLicense)
+      const existing =
+        opsScopeOrgIds.length === 0
+          ? null
+          : await repo.findOne({
+              where: { slug: slugParsed, orgId: In(opsScopeOrgIds) },
+            })
       if (existing == null || existing.deactivatedAt != null) {
         sendProblem(res, 404, PROBLEM_TYPES.notFound, 'Ops license not found')
         return
@@ -484,9 +494,14 @@ export function createOpsLicenseController(dataSource: DataSource): {
 
       const target =
         nextScope === 'network'
-          ? await resolveOpsWriteTarget(dataSource, p, { networkWide: true, res })
+          ? await resolveOpsWriteTarget(dataSource, p, {
+              networkWide: true,
+              featureKeys: ['operational.facilities.manage'],
+              res,
+            })
           : await resolveOpsWriteTarget(dataSource, p, {
               ownerPracticeSlug: 'ownerPracticeSlug' in v ? v.ownerPracticeSlug : existingOwnerSlug,
+              featureKeys: ['operational.facilities.manage'],
               res,
             })
       if (target == null) return
@@ -732,11 +747,16 @@ export function createOpsLicenseController(dataSource: DataSource): {
       if (slugParsed == null) {
         return
       }
-      const opsScopeOrgIds = await resolveReadableOpsScopeOrgIds(dataSource, p)
-      const repo = dataSource.getRepository(OpsLicense)
-      const existing = await repo.findOne({
-        where: { slug: slugParsed, orgId: In(opsScopeOrgIds) },
+      const opsScopeOrgIds = await resolveReadableOpsScopeOrgIds(dataSource, p, {
+        featureKeys: ['operational.facilities.manage'],
       })
+      const repo = dataSource.getRepository(OpsLicense)
+      const existing =
+        opsScopeOrgIds.length === 0
+          ? null
+          : await repo.findOne({
+              where: { slug: slugParsed, orgId: In(opsScopeOrgIds) },
+            })
       if (existing == null || existing.deactivatedAt != null) {
         sendProblem(res, 404, PROBLEM_TYPES.notFound, 'Ops license not found')
         return
@@ -760,6 +780,7 @@ export function createOpsLicenseController(dataSource: DataSource): {
       const target = await resolveOpsWriteTarget(dataSource, p, {
         ownerPracticeSlug: ownerSlug,
         networkWide: scopeKey(existing.scope) === 'network',
+        featureKeys: ['operational.facilities.manage'],
         res,
       })
       if (target == null) return

@@ -67,6 +67,19 @@ export const ASSISTANT_NEVER_AGENT_ROUTES = [
 ] as const
 
 const SLUG = /^[A-Za-z0-9]{1,24}$/
+const FEATURE_ASSIGNMENT_CREATE_KEY =
+  /^POST \/api\/users\/([A-Za-z0-9]{1,24})\/memberships\/([A-Za-z0-9]{1,24})\/feature-assignments$/
+const FEATURE_ASSIGNMENT_PATCH_KEY = /^PATCH \/api\/feature-assignments\/([A-Za-z0-9]{1,24})$/
+const FEATURE_ASSIGNMENT_REVOKE_KEY =
+  /^POST \/api\/feature-assignments\/([A-Za-z0-9]{1,24})\/revoke$/
+
+export function isFeatureAssignmentBearerWriteKey(key: string): boolean {
+  return (
+    FEATURE_ASSIGNMENT_CREATE_KEY.test(key) ||
+    FEATURE_ASSIGNMENT_PATCH_KEY.test(key) ||
+    FEATURE_ASSIGNMENT_REVOKE_KEY.test(key)
+  )
+}
 
 function matchesPrefix(prefix: string, path: string): boolean {
   const want = prefix.split('/')
@@ -102,7 +115,10 @@ export function isAssistantBearerWriteRoute(
   composed: boolean,
 ): boolean {
   if (!composed) return false
-  if (isNeverAgentPath(`${req.baseUrl}${req.path}`)) return false
   const key = assistantBearerRouteKey(req)
+  // QVR-176 / QVR-171: explicit carve-out for per-person feature assignments only.
+  // All other `/api/users` paths remain blocked by `ASSISTANT_NEVER_AGENT_ROUTES`.
+  if (isFeatureAssignmentBearerWriteKey(key)) return true
+  if (isNeverAgentPath(`${req.baseUrl}${req.path}`)) return false
   return ASSISTANT_BEARER_WRITE_ROUTES.some((route) => matchesRoute(route, key))
 }

@@ -82,3 +82,10 @@ determinations:
     role: unsigned
     rationale: 'Draft row for the presenter session tables on top of the version 15 QVR-255 result_counts guard. care_presenter_session and care_presenter_screen_shown are phi. Ids, slugs, and foreign keys are remapped, including acting_as_user_id (the staff user being acted as when the session started). Dates follow the phi bookkeeping rule. screen_key, readiness, end_reason, and is_test_screen stay as operational metadata. active_presenter_user_id is a stored generated column and is never set. This row does not authorize a prod-clone pack until Mark signs it.'
     bad_value_addendum_sha256: '80bc7960a6fc9ee01034ceb51a2cf52ab6b3f28a3add55c9cb78a7384eecf7e7'
+  - map_version: 17
+    map_sha256: '1f102d28c6ce3453fa6780fcd5144d97438c4a3ac17a80a639a2c3e23e50dc1e'
+    date: 2026-11-27
+    determiner: draft
+    role: unsigned
+    rationale: 'Draft row for the per-person network feature assignment tables (QVR-176) on top of version 16. user_feature_assignment and user_feature_assignment_practice are phi. Ids, slugs, and user/org foreign keys are remapped. user_feature_assignment.note is scrubbed as free text. feature_key, all_practices, reason_code, granted_via, revoked_via, and timestamps stay as operational metadata. active_slot is a stored generated column and is never set. This row does not authorize a prod-clone pack until Mark signs it.'
+    bad_value_addendum_sha256: '80bc7960a6fc9ee01034ceb51a2cf52ab6b3f28a3add55c9cb78a7384eecf7e7'

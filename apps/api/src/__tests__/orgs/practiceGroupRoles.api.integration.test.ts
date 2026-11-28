@@ -107,7 +107,7 @@ describeOrSkip('QVR-261-AC3/AC4/AC8/AC10: practice-group API integration', () =>
       })
     expect(locCreate.status).toBe(201)
 
-    // Provider gets 403 (forbidden capability gate) on IWMS routes, while GET /api/locations remains 200 via vcp.planner.
+    // Provider gets 403 (forbidden capability gate) on IWMS routes (including GET /api/locations, which is decoupled from vcp.planner).
     currentSession = { userId: providerA.id }
     const provVcDeny = await request(app).get('/api/vendor-contracts')
     expect(provVcDeny.status).toBe(403)
@@ -128,7 +128,7 @@ describeOrSkip('QVR-261-AC3/AC4/AC8/AC10: practice-group API integration', () =>
       })
     expect(provLocDeny.status).toBe(403)
     expect(provLocDeny.body.type).toBe(PROBLEM_TYPES.forbidden)
-    expect((await request(app).get('/api/locations')).status).toBe(200)
+    expect((await request(app).get('/api/locations')).status).toBe(403)
 
     // Clear isProvider on providerB -> PCC.
     currentSession = { userId: manager.id }

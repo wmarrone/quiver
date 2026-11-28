@@ -173,6 +173,13 @@ const server = setupServer(
   http.get(`${testApiBase}/auth/session`, () =>
     HttpResponse.json({ principal: sessionPrincipal, impersonation: null }),
   ),
+  http.get(`${testApiBase}/api/me/feature-access`, () =>
+    HttpResponse.json({
+      features: ['org-admin.users.manage', 'operational.facilities.manage'],
+      navSections: [],
+      denied: {},
+    }),
+  ),
   http.get(`${testApiBase}/api/locations`, () => HttpResponse.json([loc])),
   http.get(`${testApiBase}/api/users`, ({ request }) => {
     userRequests.push(request.url)
@@ -497,5 +504,97 @@ describe('UserList', () => {
     expect(screen.queryByText('EHR provider')).not.toBeInTheDocument()
     expect(screen.queryByText('Source')).not.toBeInTheDocument()
     expect(ehrUserRequests).toHaveLength(0)
+  })
+
+  it('QVR-176: regular Network Admin without facilities renders Users list cleanly without calling /api/locations', async () => {
+    const networkCode = ORG_TYPE_BY_KEY.get('network')!.code
+    let locationsCalled = 0
+    server.use(
+      http.get(`${testApiBase}/auth/session`, () =>
+        HttpResponse.json({
+          principal: {
+            ...sessionPrincipal,
+            orgSlug: 'net-1',
+            orgType: networkCode,
+            homeOrgType: networkCode,
+            isPracticeGroup: false,
+          },
+          impersonation: null,
+        }),
+      ),
+      http.get(`${testApiBase}/api/me/feature-access`, () =>
+        HttpResponse.json({
+          features: ['org-admin.users.manage'],
+          navSections: [],
+          denied: {},
+        }),
+      ),
+      http.get(`${testApiBase}/api/locations`, () => {
+        locationsCalled += 1
+        return HttpResponse.json({ title: 'Forbidden', status: 403 }, { status: 403 })
+      }),
+      http.get(`${testApiBase}/api/orgs/net-1/feature-holders`, () =>
+        HttpResponse.json({
+          orgSlug: 'net-1',
+          orgName: 'North Network',
+          orgType: networkCode,
+          isPracticeGroup: false,
+          featureKey: null,
+          practiceSlug: null,
+          holders: [],
+          members: [],
+          countsByFeature: {},
+          networkPractices: [{ slug: 'prac-a', name: 'Practice A' }],
+        }),
+      ),
+    )
+
+    renderWithProviders(<UserList />, { path: '/users', initialEntries: ['/users'] })
+    await waitFor(() => expect(screen.getByText('alice@clinic.example')).toBeInTheDocument())
+    expect(locationsCalled).toBe(0)
+    expect(screen.queryByText('Failed to load users.')).not.toBeInTheDocument()
+    expect(screen.queryByRole('columnheader', { name: 'Locations' })).not.toBeInTheDocument()
+    expect(screen.getByRole('combobox', { name: 'Has feature' })).toBeInTheDocument()
+  })
+
+  it('QVR-176: filters Users list by ?featureKey= via /api/orgs/:slug/feature-holders', async () => {
+    const networkCode = ORG_TYPE_BY_KEY.get('network')!.code
+    server.use(
+      http.get(`${testApiBase}/api/orgs/net-1/feature-holders`, ({ request }) => {
+        const url = new URL(request.url)
+        expect(url.searchParams.get('featureKey')).toBe('operational.facilities.manage')
+        return HttpResponse.json({
+          orgSlug: 'net-1',
+          orgName: 'North Network',
+          orgType: networkCode,
+          isPracticeGroup: false,
+          featureKey: 'operational.facilities.manage',
+          practiceSlug: null,
+          holders: [
+            {
+              userSlug: activeUser.slug,
+              displayName: 'Alice Admin',
+              email: activeUser.email ?? '',
+              roleKeys: ['org_admin'],
+              roleLabel: 'Admin',
+              source: 'assignment',
+              allPractices: true,
+              practices: [],
+              assignmentSlug: 'fa1',
+            },
+          ],
+          countsByFeature: { 'operational.facilities.manage': 1 },
+          networkPractices: [{ slug: 'prac-a', name: 'Practice A' }],
+        })
+      }),
+    )
+
+    renderWithProviders(<UserList effectiveOrgTypeForUsers={networkCode} />, {
+      path: '/admin/orgs/:slug/users',
+      initialEntries: ['/admin/orgs/net-1/users?featureKey=operational.facilities.manage'],
+    })
+
+    await waitFor(() => expect(screen.getByText('alice@clinic.example')).toBeInTheDocument())
+    expect(screen.queryByText('bob@clinic.example')).not.toBeInTheDocument()
   })
 })

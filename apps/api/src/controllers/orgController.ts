@@ -39,6 +39,12 @@ import {
   type PracticeGroupEnableRekeyResult,
 } from '../services/featureAccess/rekeyPracticeGroupGrants'
 import {
+  emitPrunedFeatureAssignmentAudits,
+  revokeActiveFeatureAssignmentsForOrg,
+  type PrunedFeatureAssignmentAudit,
+} from '../services/featureAccess/pruneFeatureAssignments'
+import type { AuditLogWriter } from '../services/audit/AuditLogWriter'
+import {
   EHR_PRACTICE_CLAIM_DETAIL,
   EHR_PRACTICE_CLAIM_TITLE,
   findConflictingEhrPracticeClaim,
@@ -520,11 +526,17 @@ export function createOrgController(dataSource: DataSource): {
         membershipsUpgraded: number
         enableRekey: PracticeGroupEnableRekeyResult | null
         disableRekey: PracticeGroupDisableRekeyResult | null
+        assignmentAudits: PrunedFeatureAssignmentAudit[]
       } = {
         membershipsUpgraded: 0,
         enableRekey: null,
         disableRekey: null,
+        assignmentAudits: [],
       }
+      const leavingRegularNetwork =
+        previousType === networkTypeCode &&
+        !previousIsPracticeGroup &&
+        (effectiveType !== networkTypeCode || nextIsPracticeGroup)
       try {
         await dataSource.transaction(async (manager) => {
           await manager.getRepository(Org).save(o)
@@ -553,6 +565,14 @@ export function createOrgController(dataSource: DataSource): {
           } else if (roleTransition === 'leave') {
             txState.disableRekey = await rekeyOrgOnPracticeGroupDisable(manager, o.id)
           }
+          if (leavingRegularNetwork) {
+            const revoked = await revokeActiveFeatureAssignmentsForOrg(
+              manager,
+              o.id,
+              nextIsPracticeGroup ? 'entered_practice_group' : 'org_type_changed',
+            )
+            txState.assignmentAudits = revoked.audits
+          }
         })
       } catch (e) {
         if (isEhrPracticeClaimDuplicateKey(e)) {
@@ -577,10 +597,8 @@ export function createOrgController(dataSource: DataSource): {
         }
         throw e
       }
-      const { membershipsUpgraded, enableRekey, disableRekey } = txState
-      const audit = (
-        req as Request & { audit?: { log: (e: object, pr?: Principal) => Promise<void> } }
-      ).audit
+      const { membershipsUpgraded, enableRekey, disableRekey, assignmentAudits } = txState
+      const audit = (req as Request & { audit?: AuditLogWriter }).audit
       if (audit) {
         const patchForAudit: PatchOrgRequest = { ...parsed.value }
         if (isHipaaCePracticeType(o.type) || o.isPracticeGroup) {
@@ -612,6 +630,7 @@ export function createOrgController(dataSource: DataSource): {
           },
           p,
         )
+        await emitPrunedFeatureAssignmentAudits(audit, p, assignmentAudits)
         if (enableRekey != null || disableRekey != null) {
           const mode = enableRekey != null ? 'practice-group-enable' : 'practice-group-disable'
           const featureChanges =
@@ -657,19 +676,19 @@ export function createOrgController(dataSource: DataSource): {
         return
       }
       const pruned = await dataSource.transaction(async (manager) => runOrgDeactivation(manager, o))
-      const audit = (
-        req as Request & { audit?: { log: (e: object, pr?: Principal) => Promise<void> } }
-      ).audit
+      const audit = (req as Request & { audit?: AuditLogWriter }).audit
       if (audit) {
+        const { assignmentAudits, ...pruneCounts } = pruned
         await audit.log(
           {
             action: 'ORG_DEACTIVATED',
             resourceType: 'org',
             resourceId: o.id,
-            details: { slug: o.slug, ...pruned },
+            details: { slug: o.slug, ...pruneCounts },
           },
           p,
         )
+        await emitPrunedFeatureAssignmentAudits(audit, p, assignmentAudits)
       }
       res.status(204).send()
     },

@@ -1,4 +1,4 @@
-map_version: 16
+map_version: 17
 contact_scrub:
   - table: location
     column: email
@@ -9078,4 +9078,152 @@ entries:
     semantic_role: quiver_surrogate
     identifies: patient
     notes: FK cdr_visit.id.
+    remap_format: surrogate_int
+  - table: user_feature_assignment
+    class: phi
+    action: keep
+    semantic_role: operational_metadata
+    identifies: staff_user
+    notes: Per-person network feature assignment (QVR-176). Ids, slugs, and user/org FKs remap; optional note is scrubbed as free text; reason_code, feature_key, channel, and timestamps stay.
+  - table: user_feature_assignment
+    column: active_slot
+    action: keep
+    semantic_role: operational_metadata
+    identifies: none
+    notes: STORED generated. Never SET. 1 while active, NULL once revoked.
+  - table: user_feature_assignment
+    column: all_practices
+    action: keep
+    semantic_role: operational_metadata
+    identifies: none
+    notes: Whether the assignment covers all active practices in the network.
+  - table: user_feature_assignment
+    column: created_at
+    action: keep
+    semantic_role: operational_metadata
+    identifies: none
+    notes: Row bookkeeping stamp. D5b.
+  - table: user_feature_assignment
+    column: feature_key
+    action: keep
+    semantic_role: operational_metadata
+    identifies: none
+    notes: Feature catalog key assigned to this user in this network.
+  - table: user_feature_assignment
+    column: granted_at
+    action: keep
+    semantic_role: operational_metadata
+    identifies: none
+    notes: Row bookkeeping stamp. D5b.
+  - table: user_feature_assignment
+    column: granted_by_user_id
+    action: structural_remap
+    semantic_role: quiver_surrogate
+    identifies: staff_user
+    notes: FK user.id of the actor who granted the assignment.
+    remap_format: surrogate_int
+  - table: user_feature_assignment
+    column: granted_via
+    action: keep
+    semantic_role: operational_metadata
+    identifies: none
+    notes: Channel that created the assignment (web or assistant).
+  - table: user_feature_assignment
+    column: id
+    action: structural_remap
+    semantic_role: quiver_surrogate
+    identifies: none
+    notes: Quiver primary key in the closed set. D1.
+    remap_format: surrogate_int
+  - table: user_feature_assignment
+    column: note
+    action: scrub_fake
+    semantic_role: free_text
+    identifies: staff_user
+    notes: Optional free-text assignment note. D15.
+    fake_format: free_text
+  - table: user_feature_assignment
+    column: org_id
+    action: structural_remap
+    semantic_role: quiver_surrogate
+    identifies: organization
+    notes: FK org.id of the regular Network holding the assignment.
+    remap_format: surrogate_int
+  - table: user_feature_assignment
+    column: reason_code
+    action: keep
+    semantic_role: operational_metadata
+    identifies: none
+    notes: Controlled reason vocabulary code for the assignment.
+  - table: user_feature_assignment
+    column: revoked_at
+    action: keep
+    semantic_role: operational_metadata
+    identifies: none
+    notes: Row bookkeeping stamp. D5b.
+  - table: user_feature_assignment
+    column: revoked_by_user_id
+    action: structural_remap
+    semantic_role: quiver_surrogate
+    identifies: staff_user
+    notes: FK user.id of the actor who revoked the assignment.
+    remap_format: surrogate_int
+  - table: user_feature_assignment
+    column: revoked_via
+    action: keep
+    semantic_role: operational_metadata
+    identifies: none
+    notes: Channel that revoked the assignment (web, assistant, or system).
+  - table: user_feature_assignment
+    column: slug
+    action: structural_remap
+    semantic_role: quiver_surrogate
+    identifies: none
+    notes: Public assignment handle.
+    remap_format: slug
+  - table: user_feature_assignment
+    column: updated_at
+    action: keep
+    semantic_role: operational_metadata
+    identifies: none
+    notes: Row bookkeeping stamp. D5b.
+  - table: user_feature_assignment
+    column: user_id
+    action: structural_remap
+    semantic_role: quiver_surrogate
+    identifies: staff_user
+    notes: FK user.id of the assignee.
+    remap_format: surrogate_int
+  - table: user_feature_assignment_practice
+    class: phi
+    action: keep
+    semantic_role: operational_metadata
+    identifies: staff_user
+    notes: Selected practices for a per-person network feature assignment (QVR-176). All ids and FKs remap.
+  - table: user_feature_assignment_practice
+    column: assignment_id
+    action: structural_remap
+    semantic_role: quiver_surrogate
+    identifies: none
+    notes: FK user_feature_assignment.id.
+    remap_format: surrogate_int
+  - table: user_feature_assignment_practice
+    column: created_at
+    action: keep
+    semantic_role: operational_metadata
+    identifies: none
+    notes: Row bookkeeping stamp. D5b.
+  - table: user_feature_assignment_practice
+    column: id
+    action: structural_remap
+    semantic_role: quiver_surrogate
+    identifies: none
+    notes: Quiver primary key in the closed set. D1.
+    remap_format: surrogate_int
+  - table: user_feature_assignment_practice
+    column: practice_org_id
+    action: structural_remap
+    semantic_role: quiver_surrogate
+    identifies: organization
+    notes: FK org.id of the assigned practice.
     remap_format: surrogate_int

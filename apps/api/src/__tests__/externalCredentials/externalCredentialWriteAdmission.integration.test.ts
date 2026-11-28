@@ -4,6 +4,7 @@ import {
   EXTERNAL_CREDENTIAL_HOST_TYPE_BY_KEY,
   ORG_TYPE_BY_KEY,
   RELATIONSHIP_CONTEXT_BY_KEY,
+  generateSlug,
 } from '@quiver/types'
 import { createExternalCredentialController } from '../../controllers/externalCredentialController'
 import { AppDataSource } from '../../db/data-source'
@@ -12,8 +13,10 @@ import { Location } from '../../entities/Location'
 import { Org } from '../../entities/Org'
 import { OrgFeatureGrant } from '../../entities/OrgFeatureGrant'
 import { OrgRelationship } from '../../entities/OrgRelationship'
+import { User } from '../../entities/User'
 import { Vendor } from '../../entities/Vendor'
 import type { EncryptedFieldService } from '../../services/crypto/EncryptedFieldService'
+import { seedNetworkIwmsAssignments } from '../helpers/seedNetworkFeatureAssignment'
 import { testPrincipal } from '../testPrincipal'
 
 const run = process.env.QUIVER_INTEGRATION_DB === '1'
@@ -127,8 +130,24 @@ describeOrSkip('external credential write admission (set QUIVER_INTEGRATION_DB=1
     credential.deactivatedAt = null
     const saved = await AppDataSource.getRepository(ExternalCredential).save(credential)
 
+    const user = await AppDataSource.getRepository(User).save(
+      AppDataSource.getRepository(User).create({
+        slug: generateSlug(),
+        email: `ecwa-${generateSlug()}@example.com`,
+        firstName: 'Test',
+        lastName: 'User',
+        orgId: home.id,
+        isAdmin: false,
+        isProvider: false,
+        cognitoSub: null,
+        deactivatedAt: null,
+        lastLoginAt: null,
+      }),
+    )
+    await seedNetworkIwmsAssignments(AppDataSource, user.id, home.id)
+
     const principal = testPrincipal({
-      userId: 1,
+      userId: user.id,
       orgId: home.id,
       orgSlug: home.slug,
       orgType: home.type,
@@ -242,8 +261,24 @@ describeOrSkip('external credential write admission (set QUIVER_INTEGRATION_DB=1
     credential.deactivatedAt = null
     const saved = await AppDataSource.getRepository(ExternalCredential).save(credential)
 
+    const user = await AppDataSource.getRepository(User).save(
+      AppDataSource.getRepository(User).create({
+        slug: generateSlug(),
+        email: `ecwa-${generateSlug()}@example.com`,
+        firstName: 'Test',
+        lastName: 'User',
+        orgId: home.id,
+        isAdmin: false,
+        isProvider: false,
+        cognitoSub: null,
+        deactivatedAt: null,
+        lastLoginAt: null,
+      }),
+    )
+    await seedNetworkIwmsAssignments(AppDataSource, user.id, home.id)
+
     const principal = testPrincipal({
-      userId: 2,
+      userId: user.id,
       orgId: home.id,
       orgSlug: home.slug,
       orgType: home.type,
@@ -356,8 +391,24 @@ describeOrSkip('external credential write admission (set QUIVER_INTEGRATION_DB=1
     credential.deactivatedAt = null
     const saved = await AppDataSource.getRepository(ExternalCredential).save(credential)
 
+    const user = await AppDataSource.getRepository(User).save(
+      AppDataSource.getRepository(User).create({
+        slug: generateSlug(),
+        email: `ecwa-${generateSlug()}@example.com`,
+        firstName: 'Test',
+        lastName: 'User',
+        orgId: home.id,
+        isAdmin: false,
+        isProvider: false,
+        cognitoSub: null,
+        deactivatedAt: null,
+        lastLoginAt: null,
+      }),
+    )
+    await seedNetworkIwmsAssignments(AppDataSource, user.id, home.id)
+
     const principal = testPrincipal({
-      userId: 4,
+      userId: user.id,
       orgId: home.id,
       orgSlug: home.slug,
       orgType: home.type,

@@ -669,6 +669,7 @@ export async function runLocationImport(
     if (cached != null) return cached
     const target = await resolveOpsWriteTarget(dataSource, principal, {
       ownerPracticeSlug: practiceSlug ?? null,
+      featureKeys: ['org-admin.locations.manage', 'operational.facilities.manage'],
       res,
     })
     if (target == null) return null

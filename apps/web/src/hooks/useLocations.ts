@@ -3,12 +3,13 @@ import { useApiClient } from '@/providers/ApiClientProvider'
 import type { LocationListQuery } from '@quiver/api-client'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
-export function useLocationsList(query: LocationListQuery) {
+export function useLocationsList(query: LocationListQuery, enabled = true) {
   const client = useApiClient()
   const { xOrgContext } = useOrgContext()
   return useQuery({
     queryKey: ['locations', { ...query, xOrgContext: xOrgContext ?? null }],
     queryFn: () => client.locations.list(query, xOrgContext),
+    enabled,
   })
 }
 

@@ -122,6 +122,7 @@ export function createImpersonationMiddleware(dataSource: DataSource): RequestHa
       p.isProvider = home.isProvider
       p.roleKeys = rk
       p.orgType = home.orgType
+      p.orgIsPracticeGroup = home.isPracticeGroup
       p.effectiveOrgId = home.orgId
       p.effectiveOrgSlug = home.orgSlug
       p.effectiveOrgType = home.orgType

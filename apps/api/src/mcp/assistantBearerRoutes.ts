@@ -22,9 +22,23 @@ export type AssistantBearerReadRoute = (typeof ASSISTANT_BEARER_READ_ROUTES)[num
 
 const SLUG_ROUTE = /^GET \/api\/([a-z0-9-]+)\/([A-Za-z0-9]{1,24})$/
 const DOCUMENT_DOWNLOAD_URL = /^GET \/api\/documents\/([A-Za-z0-9]{1,24})\/download-url$/
+const MEMBERSHIP_FEATURE_ASSIGNMENTS_GET =
+  /^GET \/api\/users\/([A-Za-z0-9]{1,24})\/memberships\/([A-Za-z0-9]{1,24})\/feature-assignments$/
+const USER_ACCESS_GET = /^GET \/api\/users\/([A-Za-z0-9]{1,24})\/access$/
+const USER_ACCESS_HISTORY_GET = /^GET \/api\/users\/([A-Za-z0-9]{1,24})\/access-history$/
+const ORG_FEATURE_HOLDERS_GET = /^GET \/api\/orgs\/([A-Za-z0-9]{1,24})\/feature-holders$/
 
 export function isDocumentDownloadUrlKey(key: string): boolean {
   return DOCUMENT_DOWNLOAD_URL.test(key)
+}
+
+export function isAccessVisibilityComposedReadKey(key: string): boolean {
+  return (
+    MEMBERSHIP_FEATURE_ASSIGNMENTS_GET.test(key) ||
+    USER_ACCESS_GET.test(key) ||
+    USER_ACCESS_HISTORY_GET.test(key) ||
+    ORG_FEATURE_HOLDERS_GET.test(key)
+  )
 }
 
 export function assistantBearerRouteKey(req: Pick<Request, 'method' | 'baseUrl' | 'path'>): string {
@@ -45,6 +59,7 @@ export function isAssistantBearerReadRoute(
   if (!composed) return false
   if (key === GET_KPI_HISTORY_ROUTE || key === GET_KPI_HISTORY_TREE_ROUTE) return true
   if (key === 'GET /api/me/orgs') return true
+  if (isAccessVisibilityComposedReadKey(key)) return true
   if (iwmsComposedListKeys().includes(key)) return true
   if (isDocumentDownloadUrlKey(key)) return true
   return isComposedIwmsSlugKey(key)

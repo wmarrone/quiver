@@ -8,12 +8,14 @@ import {
   DOCUMENT_TYPE_BY_KEY,
   generateSlug,
   NONCLINICAL_SCOPE_BY_KEY,
+  ORG_TYPE_BY_KEY,
   RELATIONSHIP_CONTEXT_BY_KEY,
 } from '@quiver/types'
 import { AppDataSource } from '../../../apps/api/src/db/data-source'
 import { AuditLog } from '../../../apps/api/src/entities/AuditLog'
 import { Contact } from '../../../apps/api/src/entities/Contact'
 import { Document } from '../../../apps/api/src/entities/Document'
+import { Org } from '../../../apps/api/src/entities/Org'
 import { OrgFeatureGrant } from '../../../apps/api/src/entities/OrgFeatureGrant'
 import { PlatformSetting } from '../../../apps/api/src/entities/PlatformSetting'
 import { UserOperatingUnitGrant } from '../../../apps/api/src/entities/UserOperatingUnitGrant'
@@ -32,7 +34,13 @@ import {
 } from '../helpers/assistantSettings'
 import { applyIntegrationAuthEnv } from '../helpers/integrationEnv'
 import { loginWithMockJwtCallback } from '../helpers/sessionLogin'
-import { seedAuthDomain, seedOrg, seedRelationship, seedUser } from '../seed'
+import {
+  seedAuthDomain,
+  seedNetworkIwmsAssignments,
+  seedOrg,
+  seedRelationship,
+  seedUser,
+} from '../seed'
 import { describeDb } from '../setup'
 
 /** MCP results omit internal numeric id and orgId. Other cookie fields stay. */
@@ -156,6 +164,14 @@ async function connectAssistant(
   const domain = email.slice(email.indexOf('@') + 1)
   const sub = `sub-${generateSlug()}`
   const user = await seedUser(AppDataSource, { orgId, email, isAdmin: true, cognitoSub: sub })
+  const seededOrg = await AppDataSource.getRepository(Org).findOneBy({ id: orgId })
+  if (
+    seededOrg != null &&
+    seededOrg.type === ORG_TYPE_BY_KEY.get('network')!.code &&
+    !seededOrg.isPracticeGroup
+  ) {
+    await seedNetworkIwmsAssignments(AppDataSource, user.id, orgId)
+  }
   await seedAuthDomain(AppDataSource, {
     orgId,
     domain,

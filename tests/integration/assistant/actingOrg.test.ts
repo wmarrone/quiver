@@ -45,7 +45,7 @@ import {
   type AssistantSettingsHold,
 } from '../helpers/assistantSettings'
 import { applyIntegrationAuthEnv } from '../helpers/integrationEnv'
-import { seedOrg, seedRelationship } from '../seed'
+import { seedNetworkIwmsAssignments, seedOrg, seedRelationship } from '../seed'
 import { describeDb } from '../setup'
 
 const { exchangeAuthorizationCode, refreshWithRefreshToken, revokeRefreshToken } = vi.hoisted(
@@ -888,6 +888,7 @@ describeDb('integration: acting org on the assistant payload', () => {
     const home = await seedOrg(AppDataSource, { name: 'Deep home', type: PRACTICE })
     const who = await connect(home.id, 'deep')
     await addMembership(who.userId, root.id, { isAdmin: true, scope: PRACTICE_SCOPE })
+    await seedNetworkIwmsAssignments(AppDataSource, who.userId, root.id)
     const listed = await mcp(who, 'list_practices', { orgSlug: root.slug })
     const switched = await who.agent.post('/api/me/active-org').send({ orgSlug: root.slug })
     expect(switched.status).toBe(204)
@@ -1153,6 +1154,7 @@ describeDb('integration: acting org on the assistant payload', () => {
     })
     const who = await connect(home.id, 'ac9')
     await addMembership(who.userId, network.id, { isAdmin: true, scope: PRACTICE_SCOPE })
+    await seedNetworkIwmsAssignments(AppDataSource, who.userId, network.id)
     const practice = await mcp(who, 'get_practice', { orgSlug: home.slug })
     const cookie = await who.agent.get('/api/org-profile')
     expect(practice.body.result?.isError, JSON.stringify(practice.body)).toBe(false)

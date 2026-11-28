@@ -619,6 +619,8 @@ export function createUserController(dataSource: DataSource): {
         )
         return
       }
+      const beforeIsAdmin = u.isAdmin
+      const beforeIsProvider = u.isProvider
       applyPatchFields(
         u,
         parsed.value,
@@ -683,13 +685,32 @@ export function createUserController(dataSource: DataSource): {
         req as Request & { audit?: { log: (e: object, pr?: Principal) => Promise<void> } }
       ).audit
       if (audit && changed.length > 0) {
+        const beforeDiff: Record<string, unknown> = {}
+        const afterDiff: Record<string, unknown> = {}
+        if (changed.includes('isAdmin')) {
+          beforeDiff.isAdmin = beforeIsAdmin
+          afterDiff.isAdmin = u.isAdmin
+        }
+        if (changed.includes('isProvider')) {
+          beforeDiff.isProvider = beforeIsProvider
+          afterDiff.isProvider = u.isProvider
+        }
+        if (preparedGrant != null) {
+          beforeDiff.nonclinicalScope = currentGrant.nonclinicalScope
+          afterDiff.nonclinicalScope = preparedGrant.write.nonclinicalScope
+          beforeDiff.operatingUnitSlugs = currentGrant.operatingUnitSlugs
+          afterDiff.operatingUnitSlugs = preparedGrant.write.operatingUnitSlugs
+        }
+        const hasDiff = Object.keys(beforeDiff).length > 0
         await audit.log(
           {
             action: 'USER_UPDATED',
             resourceType: 'user',
             resourceId: u.id,
             details: {
+              orgSlug: owningOrg.slug,
               changed,
+              ...(hasDiff ? { before: beforeDiff, after: afterDiff } : {}),
               ...(preparedGrant != null
                 ? {
                     nonclinicalScope: preparedGrant.write.nonclinicalScope,

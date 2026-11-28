@@ -1,5 +1,7 @@
 import { Router } from 'express'
 import type { DataSource } from 'typeorm'
+import { createAccessVisibilityController } from '../controllers/accessVisibilityController'
+import { createFeatureAssignmentController } from '../controllers/featureAssignmentController'
 import { createUserController } from '../controllers/userController'
 import { createUserOrgMembershipController } from '../controllers/userOrgMembershipController'
 import { requireAnyFeature, requireFeature } from '../services/authz/featureGuards'
@@ -9,6 +11,8 @@ export function createUsersRouter(dataSource: DataSource): ReturnType<typeof Rou
   const r = Router()
   const c = createUserController(dataSource)
   const m = createUserOrgMembershipController(dataSource)
+  const fa = createFeatureAssignmentController(dataSource)
+  const vis = createAccessVisibilityController(dataSource)
   r.post(
     '/from-ehr-user',
     requireAnyFeature(dataSource, ['operational.equipment.manage', 'org-admin.users.manage']),
@@ -22,10 +26,14 @@ export function createUsersRouter(dataSource: DataSource): ReturnType<typeof Rou
   r.get('/invite-domains', c.inviteDomains)
   r.post('/', c.create)
   r.post('/invite-from-ehr', c.inviteFromEhrUser)
+  r.get('/:slug/memberships/:orgSlug/feature-assignments', fa.listForMembership)
+  r.post('/:slug/memberships/:orgSlug/feature-assignments', fa.createForMembership)
   r.get('/:slug/memberships', m.list)
   r.post('/:slug/memberships', m.create)
   r.patch('/:slug/memberships/:orgSlug', m.patch)
   r.delete('/:slug/memberships/:orgSlug', m.remove)
+  r.get('/:slug/access', vis.getUserAccess)
+  r.get('/:slug/access-history', vis.getUserAccessHistory)
   r.get('/:slug', c.get)
   r.patch('/:slug', c.update)
   r.delete('/:slug', c.remove)

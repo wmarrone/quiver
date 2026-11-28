@@ -1,7 +1,7 @@
 import type { DataSource } from 'typeorm'
 import type { Response } from 'express'
 import { In, IsNull } from 'typeorm'
-import { isPracticeOrgTypeCode, ORG_TYPE_BY_KEY } from '@quiver/types'
+import { isPracticeOrgTypeCode, ORG_TYPE_BY_KEY, type FeatureKey } from '@quiver/types'
 import { Location } from '../../entities/Location'
 import { Org } from '../../entities/Org'
 import { PROBLEM_TYPES, sendProblem } from '../../middleware/problemJson'
@@ -13,6 +13,7 @@ import {
 } from '../authz/mergedOrgAdmission'
 import { isOperator } from '../authz/operatorAccess'
 import type { Principal } from '../../types/principal'
+import { resolveAssignedPracticesForAny } from '../featureAccess/resolveAssignedPractices'
 import {
   sliceFinancialTree,
   VcpOrgRollupService,
@@ -54,6 +55,8 @@ export async function resolveOpsWriteTarget(
     ownerPracticeSlug?: string | null
     /** When true, force network-owned row (scope=network). */
     networkWide?: boolean
+    /** Feature keys whose per-person regular-Network assignment narrows this write. */
+    featureKeys?: readonly FeatureKey[]
     res: Response
   },
 ): Promise<OpsWriteTarget | null> {
@@ -61,15 +64,69 @@ export async function resolveOpsWriteTarget(
   if (!(await assertEffectiveOrgWriteAccess(dataSource, principal, opts.res))) {
     return null
   }
-  const scope = await resolveOpsScope(dataSource, principal.effectiveOrgId)
-  if (scope == null) {
+  const baseScope = await resolveOpsScope(dataSource, principal.effectiveOrgId)
+  if (baseScope == null) {
     sendProblem(opts.res, 404, PROBLEM_TYPES.notFound, 'Organization not found')
     return null
+  }
+
+  let scope = baseScope
+  let assignedPracticeSet: Set<number> | null = null
+  if (opts.featureKeys != null && opts.featureKeys.length > 0) {
+    const assigned = await resolveAssignedPracticesForAny(dataSource, principal, opts.featureKeys)
+    if (assigned.kind === 'none') {
+      if (opts.ownerPracticeSlug != null && opts.ownerPracticeSlug !== '') {
+        sendProblem(
+          opts.res,
+          404,
+          PROBLEM_TYPES.notFound,
+          `Practice not found: ${opts.ownerPracticeSlug}`,
+        )
+        return null
+      }
+      sendProblem(
+        opts.res,
+        403,
+        PROBLEM_TYPES.forbidden,
+        'Access denied',
+        'You do not have an active feature assignment covering this target.',
+      )
+      return null
+    }
+    if (assigned.kind === 'practices') {
+      assignedPracticeSet = new Set(assigned.practiceOrgIds)
+      const narrowedPractices = baseScope.practices.filter((p) => assignedPracticeSet!.has(p.id))
+      scope = {
+        ...baseScope,
+        practices: narrowedPractices,
+        scopeOrgIds: isPracticeOrgTypeCode(baseScope.self.type)
+          ? assignedPracticeSet.has(baseScope.self.id)
+            ? [baseScope.self.id]
+            : []
+          : narrowedPractices.map((p) => p.id),
+        canOwnNetworkScope: false,
+        operationalScopeOrgCount: isPracticeOrgTypeCode(baseScope.self.type)
+          ? assignedPracticeSet.has(baseScope.self.id)
+            ? 1
+            : 0
+          : narrowedPractices.length,
+      }
+    }
   }
 
   let owner: OpsScopeOrg
 
   if (opts.networkWide === true) {
+    if (assignedPracticeSet != null) {
+      sendProblem(
+        opts.res,
+        403,
+        PROBLEM_TYPES.forbidden,
+        'Access denied',
+        'An all-practices feature assignment is required to author network-wide records.',
+      )
+      return null
+    }
     const networkOwner = resolveNetworkWideOwner(scope)
     if (networkOwner == null) {
       sendProblem(
@@ -95,6 +152,10 @@ export async function resolveOpsWriteTarget(
         )
         return null
       }
+      if (assignedPracticeSet != null && !assignedPracticeSet.has(scope.self.id)) {
+        sendProblem(opts.res, 404, PROBLEM_TYPES.notFound, `Practice not found: ${slug}`)
+        return null
+      }
       owner = scope.self
     } else {
       const practice = scope.practices.find((p) => p.slug === slug)
@@ -105,6 +166,23 @@ export async function resolveOpsWriteTarget(
       owner = practice
     }
   } else {
+    if (assignedPracticeSet != null) {
+      if (isPracticeOrgTypeCode(scope.self.type)) {
+        if (!assignedPracticeSet.has(scope.self.id)) {
+          sendProblem(opts.res, 404, PROBLEM_TYPES.notFound, 'Practice not found')
+          return null
+        }
+      } else {
+        sendProblem(
+          opts.res,
+          403,
+          PROBLEM_TYPES.forbidden,
+          'Access denied',
+          'An all-practices feature assignment is required to author network-wide records.',
+        )
+        return null
+      }
+    }
     owner = scope.self
   }
 

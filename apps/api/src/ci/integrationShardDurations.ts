@@ -398,5 +398,26 @@ export const integrationShardSplit: IntegrationShardSplit = {
       ms: 2000,
       shard: 2,
     },
+    // QVR-176 per-person feature assignments & access visibility integration tests (shard 2).
+    {
+      path: 'apps/api/src/__tests__/featureAssignments/networkFeatureAssignments.integration.test.ts',
+      ms: 3000,
+      shard: 2,
+    },
+    {
+      path: 'apps/api/src/__tests__/featureAssignments/networkFeatureHostGates.integration.test.ts',
+      ms: 2500,
+      shard: 2,
+    },
+    {
+      path: 'apps/api/src/__tests__/featureAssignments/networkAccessVisibility.integration.test.ts',
+      ms: 2500,
+      shard: 2,
+    },
+    {
+      path: 'apps/api/src/__tests__/featureAssignments/networkAssignedCatalogMock.integration.test.ts',
+      ms: 2000,
+      shard: 2,
+    },
   ],
 }

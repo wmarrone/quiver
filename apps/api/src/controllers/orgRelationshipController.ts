@@ -32,6 +32,12 @@ import {
   supportServiceClinicalRequiresAllOutgoingBa,
 } from '../services/featureAccess/supportServiceClinicalBa'
 import { pruneGroupMembershipsReachedThrough } from '../services/operational/groupMembershipCascade'
+import {
+  emitPrunedFeatureAssignmentAudits,
+  pruneFeatureAssignmentsReachedThrough,
+  type PrunedFeatureAssignmentAudit,
+} from '../services/featureAccess/pruneFeatureAssignments'
+import type { AuditLogWriter } from '../services/audit/AuditLogWriter'
 
 const PORTFOLIO_CONTEXT_CODE = RELATIONSHIP_CONTEXT_BY_KEY.get('portfolio')!.code
 const HOLDING_CONTEXT_CODE = RELATIONSHIP_CONTEXT_BY_KEY.get('holding')!.code
@@ -575,25 +581,43 @@ export function createOrgRelationshipController(dataSource: DataSource): {
         const txRepo = manager.getRepository(OrgRelationship)
         const row = await txRepo.findOne({ where: { id: relId } })
         if (row == null) {
-          return { removedUnits: 0, removedLocations: 0 }
+          return {
+            removedUnits: 0,
+            removedLocations: 0,
+            prunedAssignmentPractices: 0,
+            autoRevokedAssignments: 0,
+            assignmentAudits: [] as PrunedFeatureAssignmentAudit[],
+          }
         }
         row.deactivatedAt = new Date()
         await txRepo.save(row)
-        return pruneGroupMembershipsReachedThrough(manager, sourceOrgId, { includeSelf: true })
+        const groupPruned = await pruneGroupMembershipsReachedThrough(manager, sourceOrgId, {
+          includeSelf: true,
+        })
+        const assignmentPruned = await pruneFeatureAssignmentsReachedThrough(manager, sourceOrgId, {
+          includeSelf: true,
+          trigger: 'relationship_removed',
+        })
+        return {
+          ...groupPruned,
+          prunedAssignmentPractices: assignmentPruned.prunedPractices,
+          autoRevokedAssignments: assignmentPruned.autoRevokedAssignments,
+          assignmentAudits: assignmentPruned.audits,
+        }
       })
-      const audit = (
-        req as Request & { audit?: { log: (e: object, pr?: Principal) => Promise<void> } }
-      ).audit
+      const audit = (req as Request & { audit?: AuditLogWriter }).audit
       if (audit) {
+        const { assignmentAudits, ...pruneCounts } = pruned
         await audit.log(
           {
             action: 'RELATIONSHIP_DELETED',
             resourceType: 'org_relationship',
             resourceId: relId,
-            details: { ...snap, ...pruned },
+            details: { ...snap, ...pruneCounts },
           },
           p,
         )
+        await emitPrunedFeatureAssignmentAudits(audit, p, assignmentAudits)
       }
       res.status(204).send()
     },

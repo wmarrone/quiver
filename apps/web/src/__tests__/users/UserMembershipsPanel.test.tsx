@@ -129,6 +129,16 @@ describe('UserMembershipsPanel home-org row', () => {
         }),
       ),
       http.get(`${testApiBase}/api/operating-units`, () => HttpResponse.json([])),
+      http.get(`${testApiBase}/api/users/usr/memberships/plainnet/feature-assignments`, () =>
+        HttpResponse.json({
+          userSlug: 'usr',
+          orgSlug: 'plainnet',
+          orgName: 'Plain Network',
+          assignments: [],
+          networkPractices: [{ slug: 'p1', name: 'Practice 1' }],
+          eligibleFeatureKeys: ['operational.facilities.manage'],
+        }),
+      ),
     )
 
     renderPanel()
@@ -139,10 +149,13 @@ describe('UserMembershipsPanel home-org row', () => {
     expect(within(pgRow).getByLabelText('Manager')).toBeInTheDocument()
     expect(within(pgRow).getByLabelText('Provider')).toBeChecked()
     expect(within(pgRow).getByText(/Entire practice group/i)).toBeInTheDocument()
+    expect(within(pgRow).queryByText('Assigned features')).not.toBeInTheDocument()
 
     const netRow = rows.find((r) => r.textContent?.includes('Plain Network'))!
     expect(within(netRow).getByText('User')).toBeInTheDocument()
     expect(within(netRow).getByLabelText('Admin')).toBeInTheDocument()
     expect(within(netRow).queryByLabelText('Provider')).not.toBeInTheDocument()
+    expect(await within(netRow).findByText('Assigned features')).toBeInTheDocument()
+    expect(await within(netRow).findByRole('button', { name: 'Assign feature' })).toBeEnabled()
   })
 })

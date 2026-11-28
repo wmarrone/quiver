@@ -21,6 +21,11 @@ import {
   DomainNotAllowedError,
 } from '../services/users/DomainMatchValidator'
 import type { AuditLogWriter } from '../services/audit/AuditLogWriter'
+import {
+  emitPrunedFeatureAssignmentAudits,
+  revokeActiveFeatureAssignmentsForMembership,
+  type PrunedFeatureAssignmentAudit,
+} from '../services/featureAccess/pruneFeatureAssignments'
 import { assertOperationalWriteAllowed } from '../services/authz/investorOriginWrite'
 import { assertNonclinicalAccess } from '../services/authz/resolveNonclinicalScope'
 import {
@@ -196,6 +201,15 @@ export function createUserOrgMembershipController(dataSource: DataSource): {
         return
       }
       const isReactivation = existing != null
+      const priorGrant = isReactivation ? await loadGrantDisplay(dataSource, user.id, org.id) : null
+      const beforeSnapshot = isReactivation
+        ? {
+            isAdmin: existing.isAdmin,
+            isProvider: existing.isProvider,
+            nonclinicalScope: priorGrant!.nonclinicalScope,
+            operatingUnitSlugs: priorGrant!.operatingUnitSlugs,
+          }
+        : null
       const saved = await dataSource.transaction(async (em) => {
         const repo = em.getRepository(UserOrgMembership)
         let row = existing
@@ -227,7 +241,18 @@ export function createUserOrgMembershipController(dataSource: DataSource): {
           isProvider,
           nonclinicalScope: prepared.write.nonclinicalScope,
           operatingUnitSlugs: prepared.write.operatingUnitSlugs,
-          ...(isReactivation ? { reactivated: true } : {}),
+          ...(isReactivation
+            ? {
+                reactivated: true,
+                before: beforeSnapshot,
+                after: {
+                  isAdmin,
+                  isProvider,
+                  nonclinicalScope: prepared.write.nonclinicalScope,
+                  operatingUnitSlugs: prepared.write.operatingUnitSlugs,
+                },
+              }
+            : {}),
         },
       })
       const grant = await loadGrantDisplay(dataSource, saved.userId, saved.orgId)
@@ -316,6 +341,8 @@ export function createUserOrgMembershipController(dataSource: DataSource): {
         }
         preparedGrant = { write: prepared.write, unitIds: prepared.unitIds }
       }
+      const beforeIsAdmin = row.isAdmin
+      const beforeIsProvider = row.isProvider
       const changed: string[] = []
       if (parsed.value.isAdmin != null && parsed.value.isAdmin !== row.isAdmin) {
         row.isAdmin = parsed.value.isAdmin
@@ -359,6 +386,22 @@ export function createUserOrgMembershipController(dataSource: DataSource): {
           )
         }
       })
+      const beforeDiff: Record<string, unknown> = {}
+      const afterDiff: Record<string, unknown> = {}
+      if (changed.includes('isAdmin')) {
+        beforeDiff.isAdmin = beforeIsAdmin
+        afterDiff.isAdmin = row.isAdmin
+      }
+      if (changed.includes('isProvider')) {
+        beforeDiff.isProvider = beforeIsProvider
+        afterDiff.isProvider = row.isProvider
+      }
+      if (preparedGrant != null) {
+        beforeDiff.nonclinicalScope = currentGrant.nonclinicalScope
+        afterDiff.nonclinicalScope = preparedGrant.write.nonclinicalScope
+        beforeDiff.operatingUnitSlugs = currentGrant.operatingUnitSlugs
+        afterDiff.operatingUnitSlugs = preparedGrant.write.operatingUnitSlugs
+      }
       await auditW(req).log({
         action: 'MEMBERSHIP_UPDATED',
         resourceType: 'user',
@@ -367,6 +410,8 @@ export function createUserOrgMembershipController(dataSource: DataSource): {
           userSlug: user.slug,
           orgSlug: org.slug,
           changed,
+          before: beforeDiff,
+          after: afterDiff,
           ...(preparedGrant != null
             ? {
                 nonclinicalScope: preparedGrant.write.nonclinicalScope,
@@ -428,8 +473,9 @@ export function createUserOrgMembershipController(dataSource: DataSource): {
         )
         return
       }
+      let assignmentAudits: PrunedFeatureAssignmentAudit[] = []
       try {
-        await dataSource.transaction(async (em) => {
+        assignmentAudits = await dataSource.transaction(async (em) => {
           const activeCount = await em.getRepository(UserOrgMembership).count({
             where: { userId: user.id, deactivatedAt: IsNull() },
           })
@@ -439,6 +485,13 @@ export function createUserOrgMembershipController(dataSource: DataSource): {
           row.deactivatedAt = new Date()
           await em.getRepository(UserOrgMembership).save(row)
           await em.getRepository(UserOperatingUnitGrant).delete({ userId: user.id, orgId: org.id })
+          const revoked = await revokeActiveFeatureAssignmentsForMembership(
+            em,
+            user.id,
+            org.id,
+            'membership_removed',
+          )
+          return revoked.audits
         })
       } catch (e) {
         if (e instanceof LastMembershipError) {
@@ -459,6 +512,7 @@ export function createUserOrgMembershipController(dataSource: DataSource): {
         resourceId: user.id,
         details: { userSlug: user.slug, orgSlug: org.slug },
       })
+      await emitPrunedFeatureAssignmentAudits(auditW(req), p, assignmentAudits)
       res.status(204).send()
     },
   }

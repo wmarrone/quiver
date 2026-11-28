@@ -76,6 +76,7 @@ export function createFinancialDashboardController(
       effectiveOrgId: p.effectiveOrgId,
       homeOrgId: p.orgId,
       nonclinicalScope: p.nonclinicalScope,
+      principal: p,
     })
     if (!scoped.ok) return
     let locationIds = scoped.locationIds

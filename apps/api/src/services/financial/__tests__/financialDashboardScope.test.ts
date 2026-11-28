@@ -5,6 +5,7 @@ import { PROBLEM_TYPES } from '../../../middleware/problemJson'
 import { Location } from '../../../entities/Location'
 import { Org } from '../../../entities/Org'
 import { testPrincipal } from '../../../__tests__/testPrincipal'
+import * as assignedPracticesModule from '../../featureAccess/resolveAssignedPractices'
 import { resolveFinancialDashboardScope } from '../financialDashboardScope'
 
 function makeRes(): {
@@ -56,8 +57,10 @@ describe('resolveFinancialDashboardScope practiceSlug', () => {
   const rollup = {
     resolvePracticeOrgs: vi.fn(async () => ({ orgIds: [20, 30], orgSlugs: ['arrow', 'lakeside'] })),
   }
+  const defaultPrincipal = testPrincipal({ userId: 1, orgId: 1, effectiveOrgId: 1 })
 
   beforeEach(() => {
+    vi.restoreAllMocks()
     rollup.resolvePracticeOrgs.mockClear()
   })
 
@@ -70,6 +73,7 @@ describe('resolveFinancialDashboardScope practiceSlug', () => {
       rollupService: rollup as never,
       effectiveOrgId: 1,
       nonclinicalScope: { kind: 'unrestricted' },
+      principal: defaultPrincipal,
     })
     expect(result.ok).toBe(false)
     expect(bag.status).toBe(400)
@@ -87,6 +91,7 @@ describe('resolveFinancialDashboardScope practiceSlug', () => {
       rollupService: rollup as never,
       effectiveOrgId: 1,
       nonclinicalScope: { kind: 'unrestricted' },
+      principal: defaultPrincipal,
     })
     expect(result.ok).toBe(false)
     expect(bag.status).toBe(404)
@@ -103,6 +108,7 @@ describe('resolveFinancialDashboardScope practiceSlug', () => {
       rollupService: rollup as never,
       effectiveOrgId: 1,
       nonclinicalScope: { kind: 'unrestricted' },
+      principal: defaultPrincipal,
     })
     expect(result).toEqual({ ok: true, locationIds: undefined, focusOrgId: 20 })
   })
@@ -124,6 +130,7 @@ describe('resolveFinancialDashboardScope practiceSlug', () => {
         operatingUnitSlugs: ['north'],
         locationIds: [11, 99],
       },
+      principal: defaultPrincipal,
     })
     expect(result).toEqual({ ok: true, locationIds: [11], focusOrgId: 20 })
   })
@@ -145,6 +152,7 @@ describe('resolveFinancialDashboardScope practiceSlug', () => {
         operatingUnitSlugs: ['other'],
         locationIds: [99],
       },
+      principal: defaultPrincipal,
     })
     expect(result.ok).toBe(false)
     expect(bag.status).toBe(404)
@@ -161,6 +169,7 @@ describe('resolveFinancialDashboardScope practiceSlug', () => {
       rollupService: rollup as never,
       effectiveOrgId: 1,
       nonclinicalScope: { kind: 'unrestricted' },
+      principal,
     })
     expect(result).toEqual({ ok: true, locationIds: undefined, focusOrgId: undefined })
     expect(rollup.resolvePracticeOrgs).not.toHaveBeenCalled()
@@ -179,11 +188,51 @@ describe('resolveFinancialDashboardScope practiceSlug', () => {
       effectiveOrgId: 2,
       homeOrgId: 1,
       nonclinicalScope: { kind: 'unrestricted' },
+      principal: testPrincipal({ userId: 1, orgId: 1, effectiveOrgId: 2 }),
     })
     expect(result.ok).toBe(false)
     expect(bag.status).toBe(404)
     expect(bag.body?.type).toBe(PROBLEM_TYPES.notFound)
     expect(bag.body?.detail).toMatch(/locationId/)
     expect(viewer.resolvePracticeOrgs).toHaveBeenCalledWith(2, 1)
+  })
+
+  it('filters whole-org default scope by per-person assigned practices when financial.dashboard.portfolio is scoped', async () => {
+    vi.spyOn(assignedPracticesModule, 'resolveAssignedPractices').mockResolvedValueOnce({
+      kind: 'practices',
+      practiceOrgIds: [20],
+    })
+    vi.spyOn(assignedPracticesModule, 'resolveAssignedPractices').mockResolvedValueOnce({
+      kind: 'practices',
+      practiceOrgIds: [20],
+    })
+    const { res } = makeRes()
+    const result = await resolveFinancialDashboardScope({
+      req: makeReq({}),
+      res,
+      dataSource: makeDs({ practiceLocations: [{ id: 101 }, { id: 102 }] }),
+      rollupService: rollup as never,
+      effectiveOrgId: 1,
+      nonclinicalScope: { kind: 'unrestricted' },
+      principal: defaultPrincipal,
+    })
+    expect(result).toEqual({ ok: true, locationIds: [101, 102], focusOrgId: undefined })
+  })
+
+  it('returns empty locationIds on whole-org default scope when per-person assignment is none', async () => {
+    vi.spyOn(assignedPracticesModule, 'resolveAssignedPractices').mockResolvedValueOnce({
+      kind: 'none',
+    })
+    const { res } = makeRes()
+    const result = await resolveFinancialDashboardScope({
+      req: makeReq({}),
+      res,
+      dataSource: makeDs({ practiceLocations: [{ id: 101 }] }),
+      rollupService: rollup as never,
+      effectiveOrgId: 1,
+      nonclinicalScope: { kind: 'unrestricted' },
+      principal: defaultPrincipal,
+    })
+    expect(result).toEqual({ ok: true, locationIds: [], focusOrgId: undefined })
   })
 })

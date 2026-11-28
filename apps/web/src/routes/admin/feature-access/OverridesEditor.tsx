@@ -1,3 +1,4 @@
+import { useOrgFeatureHolders } from '@/hooks/useAccessVisibility'
 import { useApiClient } from '@/providers/ApiClientProvider'
 import { Button } from '@quiver/core-ui/components/ui/button'
 import { Label } from '@quiver/core-ui/components/ui/label'
@@ -8,7 +9,9 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@quiver/core-ui/components/ui/select'
-import { roleKeyDisplayLabel, type FeatureKey, type RoleKey } from '@quiver/types'
+import { ORG_TYPE_BY_KEY, roleKeyDisplayLabel, type FeatureKey, type RoleKey } from '@quiver/types'
+
+const NETWORK_ORG_TYPE_CODE = ORG_TYPE_BY_KEY.get('network')!.code
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useMemo, useState } from 'react'
 import { toast } from 'sonner'
@@ -78,6 +81,11 @@ export function OverridesEditor() {
     queryFn: () => client.orgs.getFeatureAccessOverrides(orgSlug),
     enabled: orgSlug.length > 0,
   })
+  const holdersQuery = useOrgFeatureHolders(orgSlug || undefined, undefined, orgSlug.length > 0)
+  const isRegularNetwork =
+    selectedOrg != null &&
+    selectedOrg.type === NETWORK_ORG_TYPE_CODE &&
+    !selectedOrg.isPracticeGroup
   const [matrix, setMatrix] = useState<OverridesMatrix>(emptyOverridesMatrix())
   const [savedMatrix, setSavedMatrix] = useState<OverridesMatrix>(emptyOverridesMatrix())
   const [dialog, setDialog] = useState<{ open: boolean; mode: TemplateDialogMode }>({
@@ -238,6 +246,9 @@ export function OverridesEditor() {
         <AppFeatureAccessAccordion
           roles={overrideColumns}
           roleLabel={roleColumnLabel}
+          holdersOrgSlug={orgSlug}
+          holderCounts={holdersQuery.data?.countsByFeature}
+          isRegularNetwork={isRegularNetwork}
           getFeatureAccess={(featureKey, role) =>
             matrix.features[featureKey]?.[role as OverrideRoleColumn] ?? 'disabled'
           }
