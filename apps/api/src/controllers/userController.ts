@@ -8,8 +8,8 @@ import type {
 import {
   createUserRequestSchema,
   ensureUserFromEhrUserRequestSchema,
-  isPracticeOrgTypeCode,
   orgUsesNonclinicalGrants,
+  orgUsesPracticeRoles,
   patchUserRequestSchema,
   setUserHomeOrgRequestSchema,
   USER_PROVISIONING_STATUS_BY_KEY,
@@ -411,7 +411,7 @@ export function createUserController(dataSource: DataSource): {
         sendProblem(res, 404, PROBLEM_TYPES.notFound, 'Organization not found')
         return
       }
-      const orgIsPractice = isPracticeOrgTypeCode(owningOrg.type)
+      const orgAllowsProvider = orgUsesPracticeRoles(owningOrg.type, owningOrg.isPracticeGroup)
       const orgUsesGrants = orgUsesNonclinicalGrants(owningOrg.type, owningOrg.isPracticeGroup)
       const grantInput: GrantWriteInput = {
         nonclinicalScope: parsed.value.nonclinicalScope,
@@ -440,7 +440,7 @@ export function createUserController(dataSource: DataSource): {
         return
       }
 
-      if (parsed.value.isProvider && !orgIsPractice) {
+      if (parsed.value.isProvider && !orgAllowsProvider) {
         problems.invalidRole(res)
         return
       }
@@ -564,9 +564,9 @@ export function createUserController(dataSource: DataSource): {
         sendProblem(res, 404, PROBLEM_TYPES.notFound, 'Organization not found')
         return
       }
-      const orgIsPractice = isPracticeOrgTypeCode(owningOrg.type)
+      const orgAllowsProvider = orgUsesPracticeRoles(owningOrg.type, owningOrg.isPracticeGroup)
       const orgUsesGrants = orgUsesNonclinicalGrants(owningOrg.type, owningOrg.isPracticeGroup)
-      if (parsed.value.isProvider === true && !orgIsPractice) {
+      if (parsed.value.isProvider === true && !orgAllowsProvider) {
         problems.invalidRole(res)
         return
       }
@@ -965,8 +965,10 @@ export function createUserController(dataSource: DataSource): {
           // A move must not quietly demote. Carry the user's current role into a hat that does
           // not exist yet (or was retired), the way seedMembershipForUser does on create. An
           // already-active hat keeps the flags someone set for that org deliberately. Clinical
-          // provider is practice-only, so it cannot survive a move to another org type.
-          const carriedIsProvider = user.isProvider && isPracticeOrgTypeCode(target.type)
+          // provider applies only to practices and practice groups, so it cannot survive a move
+          // to another org type.
+          const carriedIsProvider =
+            user.isProvider && orgUsesPracticeRoles(target.type, target.isPracticeGroup)
           let row = await repo.findOne({ where: { userId: user.id, orgId: target.id } })
           if (row == null) {
             row = repo.create({

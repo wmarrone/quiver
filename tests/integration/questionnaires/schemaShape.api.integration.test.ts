@@ -128,7 +128,7 @@ function operatorPrincipal(userId: number, orgId: number, orgSlug: string): Prin
     orgSlug,
     isAdmin: true,
     isProvider: false,
-    roleKeys: roleKeysForUser(PLATFORM_ORG_TYPE_CODE, true, false),
+    roleKeys: roleKeysForUser(PLATFORM_ORG_TYPE_CODE, false, true, false),
     orgType: PLATFORM_ORG_TYPE_CODE,
     homeOrgType: PLATFORM_ORG_TYPE_CODE,
     homeIsAdmin: true,

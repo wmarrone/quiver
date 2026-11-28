@@ -18,7 +18,7 @@ import {
   emptyOverridesMatrix,
   enableNavSectionInOverridesMatrix,
   matrixToOverridesPayload,
-  overrideRoleColumnsForOrgType,
+  overrideRoleColumnsForOrg,
   overridesMatricesEqual,
   overridesPayloadToMatrix,
   type OverrideRoleColumn,
@@ -67,7 +67,10 @@ export function OverridesEditor() {
     [orgsQuery.data, orgSlug],
   )
   const overrideColumns = useMemo(
-    () => (selectedOrg != null ? overrideRoleColumnsForOrgType(selectedOrg.type) : []),
+    () =>
+      selectedOrg != null
+        ? overrideRoleColumnsForOrg(selectedOrg.type, selectedOrg.isPracticeGroup)
+        : [],
     [selectedOrg],
   )
   const overridesQuery = useQuery({

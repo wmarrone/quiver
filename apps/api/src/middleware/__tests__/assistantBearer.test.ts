@@ -65,6 +65,7 @@ describe('AssistantBearerAuthenticator', () => {
     orgId: number
     orgSlug: string
     orgType: number
+    isPracticeGroup: boolean
     isAdmin: boolean
     isProvider: boolean
   } | null
@@ -88,7 +89,14 @@ describe('AssistantBearerAuthenticator', () => {
       deactivatedAt: null,
       email: 'ada@example.com',
     }
-    home = { orgId: 3, orgSlug: 'practice', orgType: 1, isAdmin: false, isProvider: false }
+    home = {
+      orgId: 3,
+      orgSlug: 'practice',
+      orgType: 1,
+      isPracticeGroup: false,
+      isAdmin: false,
+      isProvider: false,
+    }
     forced = null
     vi.mocked(resolveHomeOrgForUser).mockImplementation(async () => {
       if (forced != null) return forced
@@ -260,6 +268,7 @@ describe('AssistantBearerAuthenticator', () => {
       orgId: 1,
       orgSlug: 'platform',
       orgType: PLATFORM_ORG_TYPE_CODE,
+      isPracticeGroup: false,
       isAdmin: true,
       isProvider: false,
     }
@@ -295,7 +304,14 @@ describe('AssistantBearerAuthenticator', () => {
     home = null
     await run(mockReq({ ip: '203.0.113.6', headers: { authorization: 'Bearer iat' } }))
     expect(audits.at(-1)?.details).toMatchObject({ reason: 'org_deactivated' })
-    home = { orgId: 3, orgSlug: 'practice', orgType: 1, isAdmin: false, isProvider: false }
+    home = {
+      orgId: 3,
+      orgSlug: 'practice',
+      orgType: 1,
+      isPracticeGroup: false,
+      isAdmin: false,
+      isProvider: false,
+    }
     await run(mockReq({ ip: '203.0.113.7', headers: { authorization: 'Bearer scope' } }))
     expect(audits.at(-1)?.details).toMatchObject({ reason: 'wrong_scope' })
     await run(mockReq({ ip: '203.0.113.8', headers: { authorization: 'Bearer client' } }))
@@ -392,7 +408,14 @@ describe('AssistantBearerAuthenticator', () => {
       { kind: 'no_principal' as const },
       {
         kind: 'ok' as const,
-        home: { orgId: 99, orgSlug: 'other', orgType: 1, isAdmin: false, isProvider: false },
+        home: {
+          orgId: 99,
+          orgSlug: 'other',
+          orgType: 1,
+          isPracticeGroup: false,
+          isAdmin: false,
+          isProvider: false,
+        },
       },
     ]) {
       forced = next

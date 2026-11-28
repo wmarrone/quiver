@@ -114,7 +114,7 @@ export function createImpersonationMiddleware(dataSource: DataSource): RequestHa
         clearActingAs(req, () => next())
         return
       }
-      const rk = roleKeysForUser(home.orgType, home.isAdmin, home.isProvider)
+      const rk = roleKeysForUser(home.orgType, home.isPracticeGroup, home.isAdmin, home.isProvider)
       p.userId = target.id
       p.orgId = home.orgId
       p.orgSlug = home.orgSlug

@@ -259,7 +259,7 @@ describe('UserList', () => {
     await waitFor(() => expect(screen.getByText('carl@clinic.example')).toBeInTheDocument())
     const [roleSelect] = screen.getAllByRole('combobox')
     await user.click(roleSelect)
-    await user.click(await screen.findByRole('option', { name: /admins only/i }))
+    await user.click(await screen.findByRole('option', { name: /^managers only$/i }))
     await waitFor(() => {
       expect(userRequests.some((u) => u.includes('isAdmin=true'))).toBe(true)
     })
@@ -480,5 +480,22 @@ describe('UserList', () => {
     expect(
       screen.queryByText(/platform administrator needs to add an active auth domain/i),
     ).not.toBeInTheDocument()
+  })
+
+  it('QVR-261-AC11: practice-group UserList renders Manager/PCC roles while keeping EHR-user columns hidden', async () => {
+    const networkCode = ORG_TYPE_BY_KEY.get('network')!.code
+    renderWithProviders(
+      <UserList effectiveOrgTypeForUsers={networkCode} isPracticeGroupForUsers />,
+      {
+        path: '/admin/orgs/:slug/users',
+        initialEntries: ['/admin/orgs/pg-org/users'],
+      },
+    )
+    await waitFor(() => expect(screen.getByText('alice@clinic.example')).toBeInTheDocument())
+    expect(screen.getByText('Manager')).toBeInTheDocument()
+    expect(screen.getByText('PCC')).toBeInTheDocument()
+    expect(screen.queryByText('EHR provider')).not.toBeInTheDocument()
+    expect(screen.queryByText('Source')).not.toBeInTheDocument()
+    expect(ehrUserRequests).toHaveLength(0)
   })
 })

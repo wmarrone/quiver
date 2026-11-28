@@ -10,7 +10,6 @@ import {
 } from '@quiver/types'
 import { AppDataSource } from '../../../apps/api/src/db/data-source'
 import { Location } from '../../../apps/api/src/entities/Location'
-import { Org } from '../../../apps/api/src/entities/Org'
 import { OrgFeatureGrant } from '../../../apps/api/src/entities/OrgFeatureGrant'
 import {
   loadAuthorizedFinancialTree,
@@ -86,8 +85,8 @@ describeDb('integration: sticky stakeholder reach', () => {
     const group = await seedOrg(AppDataSource, {
       name: `Dual path G ${generateSlug()}`,
       type: NETWORK,
+      isPracticeGroup: true,
     })
-    await AppDataSource.getRepository(Org).update(group.id, { isPracticeGroup: true })
     const deeper = await seedOrg(AppDataSource, {
       name: `Dual path R ${generateSlug()}`,
       type: NETWORK,

@@ -10,14 +10,25 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
 
 const deleted: string[] = []
 
-function membership(orgId: number, orgSlug: string, orgName: string) {
+function membership(
+  orgId: number,
+  orgSlug: string,
+  orgName: string,
+  overrides: Partial<{
+    orgType: number
+    isPracticeGroup: boolean
+    isAdmin: boolean
+    isProvider: boolean
+  }> = {},
+) {
   return {
     orgId,
     orgSlug,
     orgName,
-    orgType: 2,
-    isAdmin: false,
-    isProvider: false,
+    orgType: overrides.orgType ?? 2,
+    isPracticeGroup: overrides.isPracticeGroup ?? false,
+    isAdmin: overrides.isAdmin ?? false,
+    isProvider: overrides.isProvider ?? false,
     nonclinicalScope: 'none',
     operatingUnitSlugs: [],
     deactivatedAt: null,
@@ -95,5 +106,43 @@ describe('UserMembershipsPanel home-org row', () => {
     const rows = await screen.findAllByRole('row')
     const otherRow = rows.find((r) => r.textContent?.includes('Acme'))!
     expect(within(otherRow).getByRole('button', { name: /^remove$/i })).toBeEnabled()
+  })
+
+  it('QVR-261-AC11: practice-group membership shows Manager/Provider controls + Entire practice group while regular Network shows Admin without Provider', async () => {
+    server.use(
+      http.get(`${testApiBase}/api/users/usr/memberships`, () =>
+        HttpResponse.json({
+          memberships: [
+            membership(10, 'pgorg', 'PG Group', {
+              orgType: 1,
+              isPracticeGroup: true,
+              isAdmin: false,
+              isProvider: true,
+            }),
+            membership(20, 'plainnet', 'Plain Network', {
+              orgType: 1,
+              isPracticeGroup: false,
+              isAdmin: false,
+              isProvider: false,
+            }),
+          ],
+        }),
+      ),
+      http.get(`${testApiBase}/api/operating-units`, () => HttpResponse.json([])),
+    )
+
+    renderPanel()
+
+    const rows = await screen.findAllByRole('row')
+    const pgRow = rows.find((r) => r.textContent?.includes('PG Group'))!
+    expect(within(pgRow).getAllByText('Provider').length).toBeGreaterThanOrEqual(2)
+    expect(within(pgRow).getByLabelText('Manager')).toBeInTheDocument()
+    expect(within(pgRow).getByLabelText('Provider')).toBeChecked()
+    expect(within(pgRow).getByText(/Entire practice group/i)).toBeInTheDocument()
+
+    const netRow = rows.find((r) => r.textContent?.includes('Plain Network'))!
+    expect(within(netRow).getByText('User')).toBeInTheDocument()
+    expect(within(netRow).getByLabelText('Admin')).toBeInTheDocument()
+    expect(within(netRow).queryByLabelText('Provider')).not.toBeInTheDocument()
   })
 })

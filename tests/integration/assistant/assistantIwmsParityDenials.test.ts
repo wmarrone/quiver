@@ -346,8 +346,11 @@ describeDb('integration: IWMS write parity, denials, profile, and unit audit', (
   })
 
   it('records the previous member set and a group membership dropped by a unit move', async () => {
-    const group = await seedOrg(AppDataSource, { name: 'Member group', type: networkType })
-    await AppDataSource.getRepository(Org).update({ id: group.id }, { isPracticeGroup: true })
+    const group = await seedOrg(AppDataSource, {
+      name: 'Member group',
+      type: networkType,
+      isPracticeGroup: true,
+    })
     const member = await seedOrg(AppDataSource, { name: 'Member clinic', type: practiceType })
     await seedRelationship(AppDataSource, {
       sourceOrgId: group.id,
@@ -827,8 +830,11 @@ describeDb('integration: IWMS write parity, denials, profile, and unit audit', (
   })
 
   it('replaces the whole member set and refuses a leaf, a foreign unit, and a unit-scoped move', async () => {
-    const group = await seedOrg(AppDataSource, { name: 'Replace group', type: networkType })
-    await AppDataSource.getRepository(Org).update({ id: group.id }, { isPracticeGroup: true })
+    const group = await seedOrg(AppDataSource, {
+      name: 'Replace group',
+      type: networkType,
+      isPracticeGroup: true,
+    })
     const clinicA = await seedOrg(AppDataSource, { name: 'Replace clinic A', type: practiceType })
     const clinicB = await seedOrg(AppDataSource, { name: 'Replace clinic B', type: practiceType })
     await seedRelationship(AppDataSource, {
@@ -988,8 +994,11 @@ describeDb('integration: IWMS write parity, denials, profile, and unit audit', (
   })
 
   it('logs import moves off a group membership and off a deactivated unit', async () => {
-    const group = await seedOrg(AppDataSource, { name: 'Import group', type: networkType })
-    await AppDataSource.getRepository(Org).update({ id: group.id }, { isPracticeGroup: true })
+    const group = await seedOrg(AppDataSource, {
+      name: 'Import group',
+      type: networkType,
+      isPracticeGroup: true,
+    })
     const clinic = await seedOrg(AppDataSource, { name: 'Import clinic', type: practiceType })
     await seedRelationship(AppDataSource, {
       sourceOrgId: group.id,
