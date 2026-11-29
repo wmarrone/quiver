@@ -94,7 +94,7 @@ function jobBody(file: string, job: string): string {
   const start = text.indexOf(marker)
   if (start < 0) throw new Error(`missing ${job} in ${file}`)
   const from = start + marker.length
-  const next = text.slice(from).search(/\n  [a-z0-9-]+:\n/)
+  const next = text.slice(from).search(/\n {2}[a-z0-9-]+:\n/)
   return next < 0 ? text.slice(from) : text.slice(from, from + next)
 }
 
