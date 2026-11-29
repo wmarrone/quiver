@@ -71,7 +71,17 @@ describe('audit log group (QVR-121 B2a, BH121-1/2, BH121P-1/2)', () => {
     expect(write).toContain('logs:PutLogEvents')
     expect(write).toContain(':log-stream:fetch/*')
     expect(write).toContain(':log-stream:start/*')
-    expect(operator).not.toContain('log-stream:run/')
+    // The operator may read run streams (status), but never write one.
+    expect(write).not.toContain('log-stream:run/')
+    expect(write).not.toContain('log-stream:stop/')
+    const stopWrite = statementBlocks(operator).get('AuditStopWrite') ?? ''
+    expect(stopWrite).toContain(':log-stream:stop/*')
+    expect(stopWrite).not.toContain('log-stream:run/')
+    expect(stopWrite).not.toContain('log-stream:fetch/')
+    for (const [sid, block] of statementBlocks(operator)) {
+      if (!block.includes('logs:PutLogEvents')) continue
+      expect(block, sid).not.toContain('log-stream:run/')
+    }
   })
 
   it('lets the reaper task role write only reap streams', () => {

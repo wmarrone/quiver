@@ -33,6 +33,7 @@ const defaultMeta: PlatformSettingsMetaPayload = {
   bullseye: { defaultChart: { rings: 3, breakpoints: [5, 10, 15] } },
   platform: {
     assistantMcp: false,
+    assistantMcpOperator: false,
     assistantMcpWrite: false,
     assistantMcpWritePerMinute: 300,
     assistantMcpWritePerDay: 0,
@@ -62,6 +63,7 @@ const defaultMeta: PlatformSettingsMetaPayload = {
     'noahEs.subscriptionCheckIntervalMinutes': 'default',
     'bullseye.defaultChart': 'default',
     'platform.assistant_mcp': 'default',
+    'platform.assistant_mcp_operator': 'default',
     'platform.assistant_mcp_write': 'default',
     'platform.assistant_mcp_write_per_minute': 'default',
     'platform.assistant_mcp_write_per_day': 'default',
@@ -104,6 +106,7 @@ const server = setupServer(
         'noahEs.subscriptionCheckIntervalMinutes': 'database',
         'bullseye.defaultChart': 'database',
         'platform.assistant_mcp': 'database',
+        'platform.assistant_mcp_operator': 'database',
         'platform.assistant_mcp_write': 'database',
         'platform.assistant_mcp_write_per_minute': 'database',
         'platform.assistant_mcp_write_per_day': 'database',
@@ -176,6 +179,7 @@ describe('AdminPlatformSettingsRoute', () => {
       bullseye: { defaultChart: { rings: 3, breakpoints: [5, 10, 15] } },
       platform: {
         assistantMcp: false,
+        assistantMcpOperator: false,
         assistantMcpWrite: false,
         assistantMcpWritePerMinute: 300,
         assistantMcpWritePerDay: 0,
@@ -190,6 +194,7 @@ describe('AdminPlatformSettingsRoute', () => {
       bullseye: { defaultChart: { rings: 3, breakpoints: [5, 10, 15] } },
       platform: {
         assistantMcp: false,
+        assistantMcpOperator: false,
         assistantMcpWrite: false,
         assistantMcpWritePerMinute: 300,
         assistantMcpWritePerDay: 0,
@@ -207,6 +212,7 @@ describe('AdminPlatformSettingsRoute', () => {
       bullseye: { defaultChart: { rings: 4, breakpoints: [3, 6, 10, 17] } },
       platform: {
         assistantMcp: false,
+        assistantMcpOperator: false,
         assistantMcpWrite: false,
         assistantMcpWritePerMinute: 300,
         assistantMcpWritePerDay: 0,
@@ -251,6 +257,7 @@ describe('AdminPlatformSettingsRoute', () => {
       bullseye: { defaultChart: { rings: 2, breakpoints: [190, 199] } },
       platform: {
         assistantMcp: false,
+        assistantMcpOperator: false,
         assistantMcpWrite: false,
         assistantMcpWritePerMinute: 300,
         assistantMcpWritePerDay: 0,

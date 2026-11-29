@@ -32,6 +32,7 @@ function toGrant(row: AssistantOauthGrant): AssistantGrantRow {
     cognitoUsername: row.cognitoUsername,
     status: row.status,
     scopeLevel: row.scopeLevel === 'read_write' ? 'read_write' : 'read',
+    connectorKind: row.connectorKind ?? null,
     generation: row.generation,
     cognitoOriginJti: row.cognitoOriginJti,
     cognitoRefreshCiphertext: row.cognitoRefreshCiphertext,

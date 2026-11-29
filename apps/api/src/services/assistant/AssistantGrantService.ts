@@ -1,4 +1,4 @@
-import { generateSlug } from '@quiver/types'
+import { generateSlug, type AssistantConnectorKind } from '@quiver/types'
 import { CognitoRevokeError } from '../auth/tokenExchange'
 import {
   CiphertextCorruptError,
@@ -53,6 +53,8 @@ export type GrantInstallInput = {
   cognitoOriginJti: string | null
   /** Omitted installs stay read. Consent passes the level it computed. */
   scopeLevel?: AssistantScopeLevel
+  /** Closed connector kind enum (`claude` | `grok_bot` | `other` | null). */
+  connectorKind?: AssistantConnectorKind | null
 }
 
 export type GrantInstallResult = {
@@ -206,6 +208,7 @@ export class AssistantGrantService {
       cognitoUsername: input.cognitoUsername,
       status: 'active',
       scopeLevel: input.scopeLevel ?? 'read',
+      connectorKind: input.connectorKind ?? null,
       generation: existing == null ? 1 : existing.generation + 1,
       cognitoOriginJti: input.cognitoOriginJti,
       cognitoRefreshCiphertext: ciphertext,
@@ -415,6 +418,32 @@ export class AssistantGrantService {
     if (current === cognitoRefresh) return
     const next = await this.cipher.encrypt(GRANT_REFRESH_PURPOSE, subject(row.slug), cognitoRefresh)
     await this.uow.grants.setActiveCiphertext(row.id, row.generation, next)
+  }
+
+  /**
+   * Best-effort post-commit Cognito refresh-token revocation for grants already
+   * marked `revoked` inside an operator-status or deactivation transaction.
+   * Never throws: on failure, logs `assistant_cognito_revoke_pending` and leaves
+   * the ciphertext intact for the background retry / reconnect sweep.
+   */
+  async revokeCognitoAfterTx(
+    revoked: ReadonlyArray<{
+      grantId: number
+      grantSlug: string
+      generation: number
+      cognitoRefreshCiphertext: string | null
+    }>,
+  ): Promise<void> {
+    for (const item of revoked) {
+      if (item.cognitoRefreshCiphertext == null) continue
+      const row = {
+        id: item.grantId,
+        slug: item.grantSlug,
+        generation: item.generation,
+        cognitoRefreshCiphertext: item.cognitoRefreshCiphertext,
+      } as AssistantGrantRow
+      await this.retryCognito(row)
+    }
   }
 
   private async retryCognito(row: AssistantGrantRow): Promise<'ok' | 'failed' | 'none'> {

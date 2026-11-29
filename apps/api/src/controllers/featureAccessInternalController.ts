@@ -165,13 +165,15 @@ export function createFeatureAccessInternalController(dataSource: DataSource): {
         return
       }
       const diffs = await buildTemplateDiffs(dataSource, parsed.value.orgSlugs)
+      const orgIdBySlug = new Map<string, number>()
       await dataSource.transaction(async (em) => {
         for (const diff of diffs) {
           const org = await em.getRepository(Org).findOne({
             where: { slug: diff.orgSlug, deactivatedAt: IsNull() },
           })
           if (org == null) continue
-          await replaceOrgFeatureGrants(em, org.id, org.type, null)
+          orgIdBySlug.set(org.slug, org.id)
+          await replaceOrgFeatureGrants(em, org.id, org.type, org.isPracticeGroup, null)
         }
       })
       const audit = req.audit
@@ -186,6 +188,29 @@ export function createFeatureAccessInternalController(dataSource: DataSource): {
           },
           p,
         )
+        for (const diff of diffs) {
+          const orgId = orgIdBySlug.get(diff.orgSlug)
+          if (orgId == null) continue
+          await audit.log(
+            {
+              action: 'FEATURE_OVERRIDE_UPDATED',
+              resourceType: 'organization',
+              resourceId: orgId,
+              effectiveOrgId: orgId,
+              details: {
+                mode: 'apply-template',
+                orgSlug: diff.orgSlug,
+                featureChanges: diff.changes.map((c) => ({
+                  roleKey: c.roleKey,
+                  featureKey: c.featureKey,
+                  before: c.current,
+                  after: c.next,
+                })),
+              },
+            },
+            p,
+          )
+        }
       }
       const body: ApplyFeatureTemplateResponse = { diffs }
       res.json(body)
@@ -203,11 +228,15 @@ async function buildTemplateDiffs(
   const enabledSet = await loadFeatureDefaultEnabledSet(dataSource.manager)
   const diffs: FeatureTemplateDiff[] = []
   for (const org of orgs) {
-    const current = await dataSource.getRepository(OrgFeatureGrant).find({ where: { orgId: org.id } })
+    const current = await dataSource
+      .getRepository(OrgFeatureGrant)
+      .find({ where: { orgId: org.id } })
     const currentMap = new Map(current.map((r) => [`${r.roleKey}\0${r.featureKey}`, r.enabled]))
-    const next = grantsFromStoredTemplate(org.type, enabledSet, null)
+    const next = grantsFromStoredTemplate(org.type, org.isPracticeGroup, enabledSet, null)
     const changes = next
-      .filter((cell) => (currentMap.get(`${cell.roleKey}\0${cell.featureKey}`) ?? false) !== cell.enabled)
+      .filter(
+        (cell) => (currentMap.get(`${cell.roleKey}\0${cell.featureKey}`) ?? false) !== cell.enabled,
+      )
       .map((cell) => ({
         roleKey: cell.roleKey,
         featureKey: cell.featureKey,

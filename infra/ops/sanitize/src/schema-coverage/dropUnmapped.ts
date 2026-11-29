@@ -1,10 +1,11 @@
 import type { MapEntry } from '../map/mapSchema.js'
 import { logInfo } from '../log.js'
 import { capJsonKeyDrops, type JsonKeyDrop } from './jsonDropWarning.js'
-import { idText, queryRows, quoteIdent, type SqlConn } from './liveSchema.js'
+import { idText, quoteIdent, type SqlConn } from './liveSchema.js'
+import type { RunProgress } from '../measure/progress.js'
+import { sqlPage } from '../sql/pageSize.js'
+import { forEachPage, updateJsonColumnPage } from '../sql/paging.js'
 import { expectedContainer, jsonColumnText, parseJsonCell, pathIsCovered } from './jsonPathWalk.js'
-
-const PAGE = 5000
 
 const OPEN_GUARDS = new Set([
   'open_map_scalars_or_short_codes',
@@ -107,7 +108,9 @@ export function stripUnmapped(
   return next
 }
 
-function dropColumns(entries: readonly MapEntry[]): Array<{ table: string; column: string }> {
+export function unmappedDropColumns(
+  entries: readonly MapEntry[],
+): Array<{ table: string; column: string }> {
   const columns: Array<{ table: string; column: string }> = []
   for (const entry of entries) {
     if (entry.unmapped !== 'drop' || entry.column === undefined) continue
@@ -127,59 +130,81 @@ async function stripColumn(
   entries: readonly MapEntry[],
   table: string,
   column: string,
+  pageSize: number,
+  progress?: RunProgress,
 ): Promise<JsonKeyDrop[]> {
   const mapped = mappedPaths(entries, table)
   const stopped = stoppedPaths(entries, table)
   const counts = new Map<string, number>()
-  const tableSql = quoteIdent(table)
   const columnSql = quoteIdent(column)
-  let after = '0'
-  for (;;) {
-    const rows = await queryRows(
-      conn,
-      `SELECT \`id\` AS id, ${jsonColumnText(columnSql)} AS doc FROM ${tableSql} WHERE \`id\` > ? AND ${columnSql} IS NOT NULL ORDER BY \`id\` LIMIT ${PAGE}`,
-      [after],
-    )
-    for (const row of rows) await stripRow(conn, row, table, column, mapped, stopped, counts)
-    const last = rows[rows.length - 1]
-    if (last === undefined || rows.length < PAGE) break
-    after = idText(last.id)
-  }
+  await forEachPage(
+    conn,
+    {
+      phase: 'json_writes',
+      table,
+      column,
+      select: `\`id\` AS id, ${jsonColumnText(columnSql)} AS doc`,
+      where: `${columnSql} IS NOT NULL`,
+      pageSize,
+      progress,
+    },
+    async (rows) => {
+      const writes: { id: string; value: string | null }[] = []
+      for (const row of rows) {
+        const next = strippedRow(row, table, column, mapped, stopped, counts)
+        if (next !== undefined) writes.push({ id: idText(row.id), value: next })
+      }
+      await updateJsonColumnPage(conn, table, column, writes)
+    },
+  )
   const drops = capJsonKeyDrops(table, column, counts)
   reportDropped(drops)
   return drops
 }
 
-async function stripRow(
-  conn: SqlConn,
+/** The serialized document to write, or undefined when stripping changed nothing. */
+function strippedRow(
   row: { id?: unknown; doc?: unknown },
   table: string,
   column: string,
   mapped: Set<string>,
   stopped: Set<string>,
   counts: Map<string, number>,
-): Promise<void> {
-  const id = idText(row.id)
+): string | undefined {
   const doc = parseJsonCell(row.doc, table, column)
-  if (!isContainer(doc)) return
+  if (!isContainer(doc)) return undefined
   const before = JSON.stringify(doc)
   const next = stripUnmapped(doc, column, mapped, stopped, counts)
-  if (JSON.stringify(next) === before) return
-  const tableSql = quoteIdent(table)
-  const columnSql = quoteIdent(column)
-  await conn.query(`UPDATE ${tableSql} SET ${columnSql} = CAST(? AS JSON) WHERE \`id\` = ?`, [
-    JSON.stringify(next),
-    id,
-  ])
+  const after = JSON.stringify(next)
+  return after === before ? undefined : after
+}
+
+/** The unmapped-key drop for one table's columns, in map order. */
+export async function dropUnmappedTable(
+  conn: SqlConn,
+  entries: readonly MapEntry[],
+  table: string,
+  pageSize?: number,
+  progress?: RunProgress,
+): Promise<JsonKeyDrop[]> {
+  const limit = sqlPage(pageSize)
+  const drops: JsonKeyDrop[] = []
+  for (const column of unmappedDropColumns(entries)) {
+    if (column.table !== table) continue
+    drops.push(...(await stripColumn(conn, entries, column.table, column.column, limit, progress)))
+  }
+  return drops
 }
 
 export async function dropUnmappedColumns(
   conn: SqlConn,
   entries: readonly MapEntry[],
+  pageSize?: number,
+  progress?: RunProgress,
 ): Promise<JsonKeyDrop[]> {
   const drops: JsonKeyDrop[] = []
-  for (const column of dropColumns(entries)) {
-    drops.push(...(await stripColumn(conn, entries, column.table, column.column)))
+  for (const column of unmappedDropColumns(entries)) {
+    drops.push(...(await dropUnmappedTable(conn, entries, column.table, pageSize, progress)))
   }
   return drops
 }

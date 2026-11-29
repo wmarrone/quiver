@@ -17,6 +17,7 @@ import { createLocationTagsRouter } from '../../routes/locationTags'
 import { createLocationsRouter } from '../../routes/locations'
 import { createOperatingUnitsRouter } from '../../routes/operatingUnits'
 import { createOrgProfileRouter } from '../../routes/orgProfile'
+import { seedNetworkIwmsAssignments } from '../helpers/seedNetworkFeatureAssignment'
 import { testPrincipal } from '../testPrincipal'
 
 const run = process.env.QUIVER_INTEGRATION_DB === '1'
@@ -61,7 +62,11 @@ async function makeUser(org: Org, isAdmin: boolean): Promise<User> {
   u.cognitoSub = null
   u.deactivatedAt = null
   u.lastLoginAt = null
-  return AppDataSource.getRepository(User).save(u)
+  const saved = await AppDataSource.getRepository(User).save(u)
+  if (org.type === networkType && !org.isPracticeGroup) {
+    await seedNetworkIwmsAssignments(AppDataSource, saved.id, org.id)
+  }
+  return saved
 }
 
 async function linkEdge(source: Org, target: Org, context: number): Promise<void> {

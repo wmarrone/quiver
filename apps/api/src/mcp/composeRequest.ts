@@ -5,7 +5,16 @@ import type { Request } from 'express'
 
 export type ComposedMethod = 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE'
 
-type ComposedMarker = { mcpCallId: string | null; actingOrgId: number | null }
+export type ComposedConfirmedMeta = {
+  stateFingerprint?: string
+  payloadHash: string
+}
+
+type ComposedMarker = {
+  mcpCallId: string | null
+  actingOrgId: number | null
+  confirmed: ComposedConfirmedMeta | null
+}
 
 const composed = new WeakMap<object, ComposedMarker>()
 
@@ -42,6 +51,14 @@ export function composedActingOrgId(req: object): number | null {
   return composed.get(req)?.actingOrgId ?? null
 }
 
+/**
+ * Confirmation metadata for a composed write whose confirm token was redeemed
+ * server-side. Never read from headers.
+ */
+export function composedConfirmedMeta(req: object): ComposedConfirmedMeta | null {
+  return composed.get(req)?.confirmed ?? null
+}
+
 export type ComposedCall = {
   req: IncomingMessage & Request
   res: ServerResponse
@@ -62,6 +79,7 @@ export function createComposedRequest(options: {
   body?: string
   mcpCallId?: string
   actingOrgId?: number | null
+  confirmed?: ComposedConfirmedMeta | null
 }): ComposedCall {
   const socket = new CaptureSocket(options.remoteAddress)
   const req = new IncomingMessage(socket as unknown as Socket) as IncomingMessage & Request
@@ -85,6 +103,7 @@ export function createComposedRequest(options: {
   composed.set(req, {
     mcpCallId: options.mcpCallId ?? null,
     actingOrgId: options.actingOrgId ?? null,
+    confirmed: options.confirmed ?? null,
   })
   const res = new ServerResponse(req)
   const chunks: Buffer[] = []

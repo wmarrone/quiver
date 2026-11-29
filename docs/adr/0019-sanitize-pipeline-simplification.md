@@ -38,6 +38,21 @@ The non-negotiables did not change. The classification map, its coverage gate, a
 
 The clone uses its own parameter groups, family `aurora-mysql8.0`, with `require_secure_transport` on and the slow log off. Relaxed durability (`innodb_flush_log_at_trx_commit`) is omitted because that parameter is not set on the short-lived group. The unused surrogate index is dropped. Surrogate loads turn `unique_checks` off and then fail if a duplicate surrogate id exists. `TRUNCATE` was not adopted. Rebuilding the largest tables and running writes in parallel stay closed until a normal run records its timings. The bad-value addendum pin stays empty until Mark fills it, and a prod-clone preflight refuses until then. Tag on create and lease renewal are separate IAM statements. The reaper schedule, role, and task definition ship in one apply and are not applied by this change.
 
+## Amendment (QVR-256)
+
+Speed and visibility, with the same pack. The golden output stays byte-identical, and a golden that goes red is never fixed by editing its fixture.
+
+Rebuilds and parallel writes were closed until a normal run recorded its timings. That closure is lifted for the parts below. The run now records its timings per phase, and the slices that change write order each prove the same pack against the golden at serial, one worker, four workers, and a small page size.
+
+- **Set-based SQL.** Row loops in the assign, remap, and JSON-path phases become `UPDATE` and `INSERT ... SELECT` statements over helper tables. The pepper never appears in SQL text, the environment, or an argument list.
+- **One remap pass per table.** Every non-unique foreign-key column of a table is rewritten in one statement, and the dangling checks of a table are one query. Unique-index columns keep the three-step shift.
+- **Parallel writes.** Up to four tables are written at once, each on its own connection and transaction. A cross-worker test fails if a worker reads another table's written ids. Paging is by primary key only, with no catch or skip inside a page loop, and transactions never nest.
+- **Operator read of a run.** `status --run` reads the task state, the run's audit lines, and the latest progress line of the task's own log. It prints phase names, table names, and numbers only. The operator role gets resource-scoped reads for those three sources. It gets no key grant: the task log group uses the central key. If the first `status` fails on decryption, the key policy goes back to security review before anything is widened.
+- **Operator stop.** `stop --run` refuses any task without the sanitize run tag, in the client and in IAM. It writes `stop.intent` to a `stop/<run id>/<time>` stream before it calls `StopTask`, and fails closed if that write fails. The stop reason is a fixed string.
+- **Still closed.** Rebuilding the largest tables, because the writes may no longer be the longest phase. Any change to the classification map or to the signed determination.
+
+Accepted tradeoffs: `READ COMMITTED` for the write connections needs a `binlog_format` of `ROW` or `OFF` on the clone; there is no deadlock retry; the transaction scope is one per table; a stopped task is given ten seconds to finish its current statement before the process exits.
+
 ## Amendment (QVR-146)
 
 CI builds the sanitize image. Two roles sit outside the five: `github-actions-sanitize-release` trusts the production `v*` subject and applies the pin, and `github-actions-sanitize-release-build` trusts the test subject and pushes only the test repository. The module's state policy is optional so the build role does not receive one, and a `moved` block keeps the test and prod deploy roles on the same policy address. The repository policy denies the seven repository-admin actions to every principal except an `ArnLike` pattern for the Identity Center permission set. `ecr:TagResource` stays on the push Deny, so the applier cannot edit repository tags. The release role can still plan an unchanged policy. `job_workflow_ref` is a later change to the existing OIDC subject template. The pin plan guard, the writer, and the workflow are a second pull request.

@@ -102,7 +102,9 @@ export async function profileTargetOrgIdForRead(
   ownerPracticeSlug: string | null | undefined,
 ): Promise<{ kind: 'org'; orgId: number } | ProblemResult> {
   if (ownerPracticeSlug != null && ownerPracticeSlug !== '') {
-    const scope = await readableOpsScope(dataSource, principal)
+    const scope = await readableOpsScope(dataSource, principal, {
+      featureKeys: ['operational.facilities.manage'],
+    })
     if (scope == null) {
       return problemResult(404, PROBLEM_TYPES.notFound, 'Organization not found')
     }

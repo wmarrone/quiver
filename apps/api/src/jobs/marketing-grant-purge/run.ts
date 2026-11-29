@@ -17,6 +17,7 @@ import {
   formatMarketingGrantPurgeCounts,
   purgeMarketingGuestRetention,
 } from '../../services/marketing/marketingGuestRetention'
+import { runWithJobHeartbeat } from '../../services/jobs/jobHeartbeat'
 
 if (process.env.NODE_ENV !== 'production') {
   loadDotenv()
@@ -25,8 +26,14 @@ if (process.env.NODE_ENV !== 'production') {
 async function main(): Promise<void> {
   await AppDataSource.initialize()
   try {
-    const counts = await purgeMarketingGuestRetention(AppDataSource, new Date())
-    console.log(formatMarketingGrantPurgeCounts(counts))
+    await runWithJobHeartbeat(AppDataSource, 'marketing_grant_purge', async () => {
+      const counts = await purgeMarketingGuestRetention(AppDataSource, new Date())
+      console.log(formatMarketingGrantPurgeCounts(counts))
+      return {
+        outcome: 'ok',
+        counts: { ...counts },
+      }
+    })
   } finally {
     if (AppDataSource.isInitialized) await AppDataSource.destroy()
   }

@@ -17,15 +17,18 @@ import type {
   KpiHistoryTreeResponse,
   VcpPlannerActualsQuery,
   VcpPlannerActualsResponse,
+  VcpBindTargetsResponse,
 } from '@quiver/types'
-import { kpiHistoryResponse } from '@quiver/types'
+import { kpiHistoryResponse, vcpBindTargetsResponseSchema } from '@quiver/types'
 import type { ApiRequester } from './client.js'
+import { parseWithSchema } from './parseResponse.js'
 
 function ctx(xOrgContext?: string) {
   return xOrgContext != null ? { xOrgContext } : undefined
 }
 
 export type VcpApi = {
+  getPlannerBindTargets(xOrgContext?: string): Promise<VcpBindTargetsResponse>
   getPlannerActuals(
     query: VcpPlannerActualsQuery,
     xOrgContext?: string,
@@ -143,6 +146,14 @@ export function createVcpApi(client: ApiRequester): VcpApi {
         '/api/vcp/kpi-history/tree',
         ctx(xOrgContext),
       )
+    },
+    async getPlannerBindTargets(xOrgContext) {
+      const raw = await client.request<unknown>(
+        'GET',
+        '/api/vcp/planner/bind-targets',
+        ctx(xOrgContext),
+      )
+      return parseWithSchema(vcpBindTargetsResponseSchema, raw, 'vcp.getPlannerBindTargets')
     },
     getPlannerActuals(query, xOrgContext) {
       return client.request<VcpPlannerActualsResponse>('GET', '/api/vcp/planner/actuals', {

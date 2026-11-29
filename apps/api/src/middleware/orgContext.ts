@@ -95,7 +95,7 @@ export function createOrgContextMiddleware(dataSource: DataSource): RequestHandl
     p.effectiveOrgSlug = target.slug
     p.effectiveOrgType = target.type
     p.isCrossOrg = true
-    p.canAccessPhi = entry.canAccessPhi
+    p.canAccessPhi = p.authn?.method === 'assistant_bearer' ? false : entry.canAccessPhi
     p.stakeholderEntry = entry.stakeholderReadOnly
     if (isOperator(p)) {
       p.nonclinicalScope = UNRESTRICTED_NONCLINICAL_SCOPE

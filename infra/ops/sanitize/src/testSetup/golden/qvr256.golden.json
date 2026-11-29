@@ -1,0 +1,26 @@
+{
+  "default": {
+    "fingerprint": "39765f004314f3520ea609ef989b45635af491f508fdbd2342e225b3c1896ec6",
+    "dump_sha256": "a085f12c2ce3e8e25a8150631ceb40e322b7d814a024b01f9e3ddd4898296143",
+    "json_key_drops": [
+      {
+        "table": "cdr_patient_measure",
+        "column": "data",
+        "path": "data.<other>",
+        "count": 1
+      }
+    ]
+  },
+  "small_pages": {
+    "fingerprint": "39765f004314f3520ea609ef989b45635af491f508fdbd2342e225b3c1896ec6",
+    "dump_sha256": "a085f12c2ce3e8e25a8150631ceb40e322b7d814a024b01f9e3ddd4898296143",
+    "json_key_drops": [
+      {
+        "table": "cdr_patient_measure",
+        "column": "data",
+        "path": "data.<other>",
+        "count": 1
+      }
+    ]
+  }
+}

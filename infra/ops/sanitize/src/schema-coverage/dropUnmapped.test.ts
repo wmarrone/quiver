@@ -6,6 +6,7 @@ import type { LiveSchema, SqlConn } from './liveSchema.js'
 import { applySecretsNull } from '../sql/secretsNull.js'
 import { stripUnmapped } from './dropUnmapped.js'
 import { applyJsonWrites } from '../transform/applyJsonWrites.js'
+import { caseWrites, isCount, isTransactionStatement } from '../testSetup/pagedSql.js'
 
 function entry(partial: Partial<MapEntry> & Pick<MapEntry, 'table' | 'action'>): MapEntry {
   return { semantic_role: 'operational_metadata', identifies: 'none', notes: 'fixture', ...partial }
@@ -66,13 +67,15 @@ describe('drop unmapped vendor keys', () => {
     const conn: SqlConn = {
       async query(sql: string, params?: unknown[]) {
         if (sql.includes('_sanitize_clone_watermark')) return [[{ run_id: 'run' }], []]
+        if (isTransactionStatement(sql)) return [[], []]
+        if (isCount(sql)) return [[{ n: 1 }], []]
         if (sql.startsWith('SELECT')) {
           return [
             [{ id: '4', doc: { source: 'sample-data', stub: true, foo: 'vendor-token' } }],
             [],
           ]
         }
-        updates.push(params?.[0])
+        for (const write of caseWrites(sql, params) ?? []) updates.push(write.value)
         return [[], []]
       },
     }
@@ -108,6 +111,8 @@ describe('drop unmapped vendor keys', () => {
     const mapped: SqlConn = {
       async query(sql: string) {
         if (sql.includes('_sanitize_clone_watermark')) return [[{ run_id: 'run' }], []]
+        if (isTransactionStatement(sql)) return [[], []]
+        if (isCount(sql)) return [[{ n: 1 }], []]
         if (sql.startsWith('SELECT')) {
           return [[{ id: '4', doc: { source: 'sample-data', stub: true } }], []]
         }
@@ -129,6 +134,8 @@ describe('drop unmapped vendor keys', () => {
     const broken: SqlConn = {
       async query(sql: string) {
         if (sql.includes('_sanitize_clone_watermark')) return [[{ run_id: 'run' }], []]
+        if (isTransactionStatement(sql)) return [[], []]
+        if (isCount(sql)) return [[{ n: 1 }], []]
         return [[{ id: '4', doc: '{' }], []]
       },
     }

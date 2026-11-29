@@ -1,3 +1,5 @@
+import type { AssistantConnectorKind } from '@quiver/types'
+
 export type AssistantGrantStatus = 'active' | 'revoked'
 export type AssistantScopeLevel = 'read' | 'read_write'
 export type AssistantTxKind = 'settings' | 'connector'
@@ -10,6 +12,7 @@ export type AssistantGrantRow = {
   cognitoUsername: string
   status: AssistantGrantStatus
   scopeLevel: AssistantScopeLevel
+  connectorKind: AssistantConnectorKind | null
   generation: number
   cognitoOriginJti: string | null
   cognitoRefreshCiphertext: string | null

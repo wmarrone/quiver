@@ -143,7 +143,11 @@ async function loadPendingTarget(
     return null
   }
   const hostType = hostTypeKey(row.hostType)
-  if (!(await assertHostFeature(dataSource, principal, hostType, req, res))) return null
+  if (
+    !(await assertHostFeature(dataSource, principal, hostType, req, res, { hostOrgId: row.orgId }))
+  ) {
+    return null
+  }
   const visible = await hostVisibleInNonclinicalScope(
     dataSource,
     principal.nonclinicalScope,

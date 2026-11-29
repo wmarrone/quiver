@@ -20,6 +20,15 @@ describe('MCP tool input schemas', () => {
   it('advertises a root object and no root combinator for every tool', () => {
     expect(MCP_TOOLS.map((tool) => tool.name)).toEqual([
       'list_my_orgs',
+      'get_my_account',
+      'get_platform_status',
+      'get_org_status',
+      'get_security_events',
+      'list_admin_records',
+      'get_admin_record',
+      'get_user_access',
+      'list_feature_holders',
+      'get_access_history',
       'get_practice',
       'list_practices',
       'list_definitions',
@@ -34,6 +43,14 @@ describe('MCP tool input schemas', () => {
       'deactivate_iwms_record',
       'get_kpi_scope_tree',
       'get_kpi_history',
+      'create_admin_record',
+      'update_admin_record',
+      'delete_admin_record',
+      'run_operator_action',
+      'preview_admin_change',
+      'apply_admin_change',
+      'bulk_invite_users',
+      'copy_user_access',
     ])
     for (const tool of MCP_TOOLS) {
       const schema = z.toJSONSchema(tool.inputSchema, { io: 'input' }) as Record<string, unknown>
@@ -136,11 +153,18 @@ describe('MCP tool input schemas', () => {
     expect(updateProps.orgSlug).toEqual(expect.any(Object))
     expect(create.required).not.toContain('orgSlug')
     expect(jsonSchema('list_my_orgs').properties).toEqual({})
+    const platformGlobalTools = new Set([
+      'list_my_orgs',
+      'get_platform_status',
+      'get_org_status',
+      'get_security_events',
+      'run_operator_action',
+    ])
     for (const tool of MCP_TOOLS) {
       const schema = jsonSchema(tool.name)
       const properties = schema.properties as Record<string, unknown> | undefined
       const required = schema.required as string[] | undefined
-      if (tool.name === 'list_my_orgs') {
+      if (platformGlobalTools.has(tool.name)) {
         expect(properties?.orgSlug, tool.name).toBeUndefined()
         continue
       }

@@ -22,7 +22,13 @@ const mockIsFeatureEnabled = vi.fn(async (key: string) => key !== 'never')
 
 vi.mock('../../services/featureAccess/FeatureAccessResolver', () => ({
   FeatureAccessResolver: vi.fn().mockImplementation(() => ({
-    isFeatureEnabled: (key: string) => mockIsFeatureEnabled(key),
+    isFeatureEnabled: (k: string) => mockIsFeatureEnabled(k),
+    isRoleEligible: (k: string) => mockIsFeatureEnabled(k),
+    evaluateNetworkAssignment: async () => ({ granted: true }),
+    evaluateFeatureGrant: async (k: string) => {
+      const granted = await mockIsFeatureEnabled(k)
+      return granted ? { granted: true } : { granted: false, reason: 'not-granted' }
+    },
   })),
 }))
 
@@ -69,6 +75,7 @@ function practicePrincipal(overrides: Partial<Principal> = {}): Principal {
     isProvider: false,
     roleKeys: ['org_user'],
     orgType: 2,
+    orgIsPracticeGroup: false,
     effectiveOrgId: 5,
     effectiveOrgSlug: 'practiceorgslug1234567',
     effectiveOrgType: 2,
@@ -78,6 +85,7 @@ function practicePrincipal(overrides: Partial<Principal> = {}): Principal {
     homeOrgId: 5,
     homeOrgSlug: 'practiceorgslug1234567',
     homeOrgType: 2,
+    homeOrgIsPracticeGroup: false,
     homeIsAdmin: false,
     homeIsProvider: false,
     homeRoleKeys: ['org_user'],

@@ -8,6 +8,7 @@ import {
 import { PROBLEM_TYPES, sendProblem } from '../middleware/problemJson'
 import { requirePrincipal } from '../util/principal'
 import { requireOperator } from '../services/authz/operatorAccess'
+import { canPrincipalAccessPhi } from '../services/authz/withinOrg'
 import {
   createQuestionnaireDraft,
   createTestAssignmentWithGrant,
@@ -253,7 +254,7 @@ export function createQuestionnairesController(dataSource: DataSource) {
       return
     }
     const def = row.workflowAssignmentItem.workflowDefinition
-    if (def.isPhi && !p.canAccessPhi) {
+    if (def.isPhi && !canPrincipalAccessPhi(p)) {
       sendProblem(res, 403, PROBLEM_TYPES.phiRestrictedContext, 'PHI access denied')
       return
     }

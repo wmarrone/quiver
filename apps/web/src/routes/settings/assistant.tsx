@@ -1,9 +1,14 @@
 import { CopyableField } from '@/components/common/CopyableField'
 import { ASSISTANT_GRANT_QUERY_KEY, useAssistantGrantQuery } from '@/hooks/useAssistantGrant'
+import { useSessionQuery } from '@/hooks/useSession'
 import { getApiBaseUrl } from '@/lib/env'
 import { formatDateTime } from '@/lib/format'
 import { useApiClient } from '@/providers/ApiClientProvider'
-import type { AssistantConnector, AssistantGrantResponse } from '@quiver/types'
+import {
+  PLATFORM_ORG_TYPE_CODE,
+  type AssistantConnector,
+  type AssistantGrantResponse,
+} from '@quiver/types'
 import { Button } from '@quiver/core-ui/components/ui/button'
 import { Callout, CalloutDescription, CalloutTitle } from '@quiver/core-ui/components/ui/callout'
 import {
@@ -202,6 +207,8 @@ export default function AssistantSettingsRoute() {
   const client = useApiClient()
   const qc = useQueryClient()
   const grantQuery = useAssistantGrantQuery()
+  const sessionQuery = useSessionQuery()
+  const isPlatformHome = sessionQuery.data?.principal.homeOrgType === PLATFORM_ORG_TYPE_CODE
   const disconnect = useMutation({
     mutationFn: () => client.assistantGrant.disconnect(),
     onSuccess: async () => {
@@ -283,6 +290,17 @@ export default function AssistantSettingsRoute() {
         </Callout>
       ) : (
         <section className="space-y-4" aria-labelledby="assistant-setup-heading">
+          {isPlatformHome ? (
+            <Callout>
+              <CalloutTitle>Platform operator reach</CalloutTitle>
+              <CalloutDescription>
+                An assistant connected with your Platform operator account can inspect platform
+                status, security events, and every customer organization you administer, and make
+                changes when writes are enabled. It still cannot read patient information (PHI) or
+                modify Platform-level permissions or protected settings.
+              </CalloutDescription>
+            </Callout>
+          ) : null}
           <h2 id="assistant-setup-heading" className="text-lg font-semibold tracking-tight">
             Connect your assistant
           </h2>

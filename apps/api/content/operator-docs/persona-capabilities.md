@@ -1,6 +1,6 @@
 # Quiver — Capabilities by Persona
 
-> **As of:** 2026-10-21 · **Status:** Living reference — kept in sync with shipped capabilities.
+> **As of:** 2026-11-22 · **Status:** Living reference — kept in sync with shipped capabilities.
 
 > **Purpose:** Presentation source material describing what the Quiver platform (by Arrow Audiology)
 > can do today, organized by the people we build for. This is a capability catalog, not a technical
@@ -153,6 +153,13 @@ provider with `cdr.clinical-review.read` can open another unit’s patients insi
 | Over/under-fit banding & severity rings | Shipped | Low/mid/high bands, highlighted worst band — **Proprietary (Arrow)** weighting |
 | Measurement preview & data-gap guidance | Shipped | Shows what's missing before compute; target fallback from prior REM session    |
 | Counseling context per patient          | Shipped | Where the fit is over/under target, both ears pooled                           |
+
+### Presenter mode (two-screen counseling)
+
+| Capability                             | Status    | Notes                                                                                                                                                                                                                                         |
+| -------------------------------------- | --------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Patient display on a second monitor    | (planned) | Start display from the patient page; the provider chooses what the patient sees. An operator acting as another user can start one only as that user. Base only: built-in test screens, no real counseling screens yet (hidden in production). |
+| Automatic clearing and session history | (planned) | The display clears on sign-out, org switch, acting-as change, or a different patient, and on timeouts. Display sessions list what was shown, for how long, and who was being acted as. No new feature key.                                    |
 
 ### Practice financial dashboard
 
@@ -425,7 +432,8 @@ Registry: [`docs/registry/personas.md`](registry/personas.md), [`apps.md`](regis
 [`arrow-speech-index-clinical.md`](arrow-speech-index-clinical.md),
 [`clinical-data-repository-operations.md`](clinical-data-repository-operations.md),
 [`cdr-ingest-and-clinical-review-operations.md`](cdr-ingest-and-clinical-review-operations.md),
-[`noah-kb-export-import.md`](noah-kb-export-import.md). Guest/questionnaires:
+[`noah-kb-export-import.md`](noah-kb-export-import.md),
+[`care-presenter-operations.md`](care-presenter-operations.md). Guest/questionnaires:
 [`questionnaire-platform.md`](questionnaire-platform.md),
 [`guest-workflow-platform.md`](guest-workflow-platform.md). Feature catalog:
 `packages/types/src/featureCatalog.ts`, `featureAccessDefaults.ts`.

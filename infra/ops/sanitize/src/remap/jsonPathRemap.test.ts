@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { MapEntry } from '../map/mapSchema.js'
 import type { SqlConn } from '../schema-coverage/liveSchema.js'
+import { countedConn } from '../testSetup/pagedSql.js'
 import { jsonPathRemap, relativeSegments, rewriteAtPath } from './jsonPathRemap.js'
 
 function entry(partial: Partial<MapEntry> & Pick<MapEntry, 'table' | 'action'>): MapEntry {
@@ -138,7 +139,7 @@ describe('json path remap', () => {
       },
     }
     await jsonPathRemap(
-      conn,
+      countedConn(conn),
       [
         entry({
           table: 'vcp_plan_revision',
@@ -162,7 +163,7 @@ describe('json path remap', () => {
     }
     await expect(
       jsonPathRemap(
-        bad,
+        countedConn(bad),
         [
           entry({
             table: 'grant',
@@ -175,7 +176,7 @@ describe('json path remap', () => {
         'appendix-test-pepper',
         'run',
       ),
-    ).rejects.toThrow(/unparseable json grant.member_slugs_json\[\]/)
+    ).rejects.toThrow(/unparseable json grant\.member_slugs_json$/)
     const bytes = Uint8Array.from(Buffer.from('["old-slug-value-0000000000"]'))
     const buffered: SqlConn = {
       async query(sql: string) {
@@ -187,7 +188,7 @@ describe('json path remap', () => {
       },
     }
     await jsonPathRemap(
-      buffered,
+      countedConn(buffered),
       [
         entry({
           table: 'grant',
@@ -202,7 +203,7 @@ describe('json path remap', () => {
     )
     await expect(
       jsonPathRemap(
-        conn,
+        countedConn(conn),
         [
           entry({
             table: 't',
@@ -229,7 +230,7 @@ describe('json path remap', () => {
       },
     }
     await jsonPathRemap(
-      leaves,
+      countedConn(leaves),
       [
         entry({
           table: 'grant',
@@ -271,7 +272,7 @@ describe('json path remap', () => {
     }
     await expect(
       jsonPathRemap(
-        badLeaf,
+        countedConn(badLeaf),
         [
           entry({
             table: 'grant',
@@ -297,7 +298,7 @@ describe('json path remap', () => {
     }
     await expect(
       jsonPathRemap(
-        badInt,
+        countedConn(badInt),
         [
           entry({
             table: 'vcp_plan_revision',
@@ -313,7 +314,7 @@ describe('json path remap', () => {
     ).rejects.toThrow(/dangling id vcp_plan_revision.working_snapshot.units\[\].locationId/)
     await expect(
       jsonPathRemap(
-        badInt,
+        countedConn(badInt),
         [
           entry({
             table: 'vcp_plan_revision',
@@ -337,7 +338,7 @@ describe('json path remap', () => {
     }
     await expect(
       jsonPathRemap(
-        fraction,
+        countedConn(fraction),
         [
           entry({
             table: 'vcp_plan_revision',
@@ -353,7 +354,7 @@ describe('json path remap', () => {
     ).rejects.toThrow(/wrong json type/)
     await expect(
       jsonPathRemap(
-        leaves,
+        countedConn(leaves),
         [
           entry({
             table: 'vcp_plan_revision',

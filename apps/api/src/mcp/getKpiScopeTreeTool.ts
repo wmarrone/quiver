@@ -18,6 +18,7 @@ export async function executeGetKpiScopeTree(options: McpToolContext): Promise<M
     authorization: options.authorization,
     remoteAddress: options.remoteAddress,
     actingOrgId: options.actingOrgId,
+    ...(options.xOrgContext != null ? { xOrgContext: options.xOrgContext } : {}),
     timeoutMs: options.timeoutMs,
   })
   const mapped = mapComposedRead(listed)

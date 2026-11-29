@@ -72,7 +72,7 @@ describe('slug remap on MySQL', () => {
     const paths = loaded.map.entries.filter(
       (item) => item.path !== undefined && item.action === 'structural_remap',
     )
-    expect(slugs).toHaveLength(56)
+    expect(slugs).toHaveLength(59)
     expect(paths).toHaveLength(11)
     const pathNames = paths.map((item) => `${item.table}.${item.path}`)
     expect(pathNames).toContain('marketing_support_list_download_grant.member_slugs_json[]')

@@ -26,3 +26,8 @@ export function assistantConnectorsFrom(
     name: entry.displayName,
   }))
 }
+
+/** Resolve the closed connector kind for an OAuth redirect URI at consent approval (R8). */
+export function connectorKindForRedirectUri(uri: string): AssistantConnectorKind {
+  return KNOWN_CALLBACKS.get(uri) ?? 'other'
+}

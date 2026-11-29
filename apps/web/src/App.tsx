@@ -43,6 +43,7 @@ import ClinicalReviewNoahPatientRoute from '@/routes/clinical-review/noah/[patie
 import ClinicalReviewDeletedInNoahRoute from '@/routes/clinical-review/deleted-in-noah'
 import ClinicalReviewRoute from '@/routes/clinical-review/index'
 import ClinicalReviewPatientRoute from '@/routes/clinical-review/[patientSlug]'
+import ClinicalReviewPresentRoute from '@/routes/clinical-review/present'
 import ClinicalReviewAppointmentsRoute from '@/routes/clinical-review/appointments'
 import ClinicalReviewInvoicesRoute from '@/routes/clinical-review/invoices'
 import ClinicalReviewInvoiceDetailRoute from '@/routes/clinical-review/invoices/[invoiceSlug]'
@@ -57,6 +58,7 @@ import AdminOrgsListRoute from '@/routes/admin/orgs/index'
 import AdminOrgNewRoute from '@/routes/admin/orgs/new'
 import AdminFeatureAccessRoute from '@/routes/admin/feature-access/index'
 import AdminPlatformSettingsRoute from '@/routes/admin/platform-settings/index'
+import AdminStatusRoute from '@/routes/admin/status/index'
 import AdminSunoInboundRoute from '@/routes/admin/suno-inbound/index'
 import AdminBackgroundWorkRoute from '@/routes/admin/background-work/index'
 import AdminOrgNetworkRoute from '@/routes/admin/org-network/index'
@@ -347,6 +349,7 @@ export default function App() {
                         element={<ClinicalReviewDeletedInNoahRoute />}
                       />
                       <Route path=":patientSlug" element={<ClinicalReviewPatientRoute />} />
+                      <Route path=":patientSlug/present" element={<ClinicalReviewPresentRoute />} />
                     </Route>
                   </Route>
                 </Route>
@@ -482,6 +485,7 @@ export default function App() {
                   <Route path="auth-domains" element={<AdminAuthDomainsListRoute />} />
                   <Route path="auth-domains/:slug" element={<AdminAuthDomainDetailRoute />} />
                   <Route path="feature-access" element={<AdminFeatureAccessRoute />} />
+                  <Route path="status" element={<AdminStatusRoute />} />
                   <Route path="platform-settings" element={<AdminPlatformSettingsRoute />} />
                   <Route path="suno-inbound" element={<AdminSunoInboundRoute />} />
                   <Route path="background-work" element={<AdminBackgroundWorkRoute />} />

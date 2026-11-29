@@ -319,7 +319,12 @@ export function createAuthDomainController(d: AuthDomainControllerDeps): {
       }
       const p = requirePrincipal(req)
       const audit = auditW(req)
-      const nextConfig: Record<string, unknown> = { ...parsed.value.providerConfig }
+      const beforeAllowJit = ad.allowJitProvisioning
+      const beforeEmailOtp = ad.emailOtpLoginEnabled
+      const providerConfigProvided = parsed.value.providerConfig !== undefined
+      const nextConfig: Record<string, unknown> = providerConfigProvided
+        ? { ...parsed.value.providerConfig }
+        : { ...ad.providerConfig }
       // Rotation replaces the ciphertext in place; omitting `client_secret`
       // leaves the stored one alone (the edit dialog shows `•••• (rotated)`).
       let rotatedCiphertext: string | null = null
@@ -369,19 +374,33 @@ export function createAuthDomainController(d: AuthDomainControllerDeps): {
           await d.sync.updateCognitoIdp(forCognito, audit, p)
         })
         const finalRow = (await repo.findOneOrFail({ where: { id: ad.id } })) as AuthDomain
-        const changedFields: string[] = ['providerConfig']
+        const changedFields: string[] = []
+        if (providerConfigProvided) {
+          changedFields.push('providerConfig')
+        }
+        const beforeDiff: Record<string, unknown> = {}
+        const afterDiff: Record<string, unknown> = {}
         if (parsed.value.allowJitProvisioning != null) {
           changedFields.push('allowJitProvisioning')
+          beforeDiff.allowJitProvisioning = beforeAllowJit
+          afterDiff.allowJitProvisioning = finalRow.allowJitProvisioning
         }
         if (parsed.value.emailOtpLoginEnabled != null) {
           changedFields.push('emailOtpLoginEnabled')
+          beforeDiff.emailOtpLoginEnabled = beforeEmailOtp
+          afterDiff.emailOtpLoginEnabled = finalRow.emailOtpLoginEnabled
         }
         await audit.log(
           {
             action: 'AUTH_DOMAIN_UPDATED',
             resourceType: 'auth_domain',
             resourceId: finalRow.id,
-            details: { slug: finalRow.slug, changed: changedFields },
+            details: {
+              slug: finalRow.slug,
+              changed: changedFields,
+              before: beforeDiff,
+              after: afterDiff,
+            },
           },
           p,
         )
@@ -621,12 +640,51 @@ export function createAuthDomainController(d: AuthDomainControllerDeps): {
 
     reconcile: async (req, res) => {
       const p = requirePrincipal(req)
+      const audit = auditW(req)
       const { repaired, errors } = await d.sync.repairAppClientIdpAttachments({
         trigger: 'reconcile',
-        audit: auditW(req),
+        audit,
         principal: p,
       })
       const drift = await d.sync.listDrift()
+      const repairedSlugs = Array.isArray(repaired) ? [...new Set(repaired.map((r) => r.slug))] : []
+      if (repairedSlugs.length > 0) {
+        const repairedDomains = await d.dataSource
+          .getRepository(AuthDomain)
+          .createQueryBuilder('ad')
+          .select(['ad.id', 'ad.slug'])
+          .where('ad.slug IN (:...slugs)', { slugs: repairedSlugs })
+          .getMany()
+        for (const domain of repairedDomains) {
+          await audit.log(
+            {
+              action: 'AUTH_DOMAIN_RECONCILED',
+              resourceType: 'auth_domain',
+              resourceId: domain.id,
+              details: {
+                repaired: 1,
+                authDomainSlug: domain.slug,
+                errorCount: Array.isArray(errors) ? errors.length : 0,
+              },
+            },
+            p,
+          )
+        }
+      } else {
+        await audit.log(
+          {
+            action: 'AUTH_DOMAIN_RECONCILED',
+            resourceType: 'auth_domain',
+            resourceId: 0,
+            details: {
+              repaired: 0,
+              drift: Array.isArray(drift) ? drift.length : 0,
+              errorCount: Array.isArray(errors) ? errors.length : 0,
+            },
+          },
+          p,
+        )
+      }
       res.json({ drift, repaired, errors })
     },
   }

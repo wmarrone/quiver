@@ -1,7 +1,7 @@
 import type { Request, RequestHandler, Response } from 'express'
 import { IsNull, type DataSource } from 'typeorm'
 import type { OrgFeatureAccessOverridesPayload } from '@quiver/types'
-import { putOrgFeatureAccessOverridesRequestSchema } from '@quiver/types'
+import { putOrgFeatureAccessOverridesRequestSchema, roleKeysForOrg } from '@quiver/types'
 import { Org } from '../entities/Org'
 import { OrgFeatureGrant } from '../entities/OrgFeatureGrant'
 import { PROBLEM_TYPES, sendProblem } from '../middleware/problemJson'
@@ -73,7 +73,23 @@ export function createOrgFeatureAccessController(dataSource: DataSource): {
         return
       }
 
-      const cells = completeGrantChecklist(org.type, parsed.value.featureOverrides)
+      const allowedRoles = new Set<string>(roleKeysForOrg(org.type, org.isPracticeGroup))
+      if (parsed.value.featureOverrides.some((row) => !allowedRoles.has(row.roleKey))) {
+        sendProblem(
+          res,
+          400,
+          PROBLEM_TYPES.badRequest,
+          'Invalid role key',
+          'Grant rows must match the organization’s role columns.',
+        )
+        return
+      }
+
+      const cells = completeGrantChecklist(
+        org.type,
+        org.isPracticeGroup,
+        parsed.value.featureOverrides,
+      )
       const wantsClinical =
         org.type === SUPPORT_SERVICE_ORG_TYPE_CODE && cells.some(isClinicalFeatureEnabledRow)
       if (wantsClinical) {
@@ -150,7 +166,7 @@ export function createOrgFeatureAccessController(dataSource: DataSource): {
         const priorFeatureOverrideCount = await em
           .getRepository(OrgFeatureGrant)
           .count({ where: { orgId: org.id } })
-        await replaceOrgFeatureGrants(em, org.id, org.type, null)
+        await replaceOrgFeatureGrants(em, org.id, org.type, org.isPracticeGroup, null)
         return { priorFeatureOverrideCount }
       })
       const audit = req.audit

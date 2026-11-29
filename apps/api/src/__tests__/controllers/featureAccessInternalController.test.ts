@@ -193,4 +193,115 @@ describe('createFeatureAccessInternalController', () => {
     expect(transaction).not.toHaveBeenCalled()
     expect(auditLog).not.toHaveBeenCalled()
   })
+
+  it('QVR-261-AC7: putDefaults preserves both regular Network (org_*) and Practice group (practice_*) rows under orgType 1', async () => {
+    const inserted: unknown[][] = []
+    const ds = {
+      transaction: async (fn: (em: unknown) => Promise<unknown>) => {
+        const em = {
+          getRepository: (cls: unknown) => {
+            if (cls === FeatureDefault) {
+              return {
+                find: async () => [
+                  {
+                    id: 1,
+                    orgType: 1,
+                    roleKey: 'org_admin',
+                    featureKey: 'vcp.calculator',
+                    enabled: true,
+                  },
+                  {
+                    id: 2,
+                    orgType: 1,
+                    roleKey: 'practice_provider',
+                    featureKey: 'operational.facilities.manage',
+                    enabled: false,
+                  },
+                ],
+                insert: vi.fn(async (rows: unknown[]) => {
+                  inserted.push(rows)
+                }),
+              }
+            }
+            throw new Error(`unexpected entity ${String(cls)}`)
+          },
+          createQueryBuilder: () => ({
+            delete: () => ({
+              from: () => ({
+                execute: vi.fn().mockResolvedValue(undefined),
+              }),
+            }),
+          }),
+        }
+        return fn(em)
+      },
+    } as unknown as DataSource
+
+    const c = createFeatureAccessInternalController(ds)
+    const auditLog = vi.fn().mockResolvedValue(undefined)
+    const res = makeRes()
+    await c.putDefaults(
+      makeReq(
+        {
+          featureDefaults: [
+            { orgType: 1, roleKey: 'org_admin', featureKey: 'vcp.calculator', enabled: true },
+            { orgType: 1, roleKey: 'org_user', featureKey: 'vcp.calculator', enabled: true },
+            {
+              orgType: 1,
+              roleKey: 'practice_manager',
+              featureKey: 'vcp.calculator',
+              enabled: true,
+            },
+            {
+              orgType: 1,
+              roleKey: 'practice_provider',
+              featureKey: 'operational.facilities.manage',
+              enabled: true,
+            },
+            { orgType: 1, roleKey: 'practice_pcc', featureKey: 'vcp.calculator', enabled: true },
+          ],
+        },
+        { log: auditLog },
+        principal,
+      ),
+      res,
+      vi.fn(),
+    )
+    expect(res.status).toHaveBeenCalledWith(204)
+    expect(inserted).toHaveLength(1)
+    expect(inserted[0]).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          orgType: 1,
+          roleKey: 'org_admin',
+          featureKey: 'vcp.calculator',
+          enabled: true,
+        }),
+        expect.objectContaining({
+          orgType: 1,
+          roleKey: 'org_user',
+          featureKey: 'vcp.calculator',
+          enabled: true,
+        }),
+        expect.objectContaining({
+          orgType: 1,
+          roleKey: 'practice_manager',
+          featureKey: 'vcp.calculator',
+          enabled: true,
+        }),
+        expect.objectContaining({
+          orgType: 1,
+          roleKey: 'practice_provider',
+          featureKey: 'operational.facilities.manage',
+          enabled: true,
+        }),
+        expect.objectContaining({
+          orgType: 1,
+          roleKey: 'practice_pcc',
+          featureKey: 'vcp.calculator',
+          enabled: true,
+        }),
+      ]),
+    )
+  })
 })

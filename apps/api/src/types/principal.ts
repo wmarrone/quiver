@@ -21,6 +21,8 @@ export type Principal = {
   /** Derived from effective user's org type + flags. */
   roleKeys: readonly RoleKey[]
   orgType: number
+  /** True when the effective user's home org (`orgId`) is a practice group. */
+  orgIsPracticeGroup: boolean
   effectiveOrgId: number
   effectiveOrgSlug: string
   effectiveOrgType: number
@@ -43,6 +45,8 @@ export type Principal = {
   homeOrgId: number
   homeOrgSlug: string
   homeOrgType: number
+  /** True when the signed-in user's home org (`homeOrgId`) is a practice group. */
+  homeOrgIsPracticeGroup: boolean
   homeIsAdmin: boolean
   homeIsProvider: boolean
   homeRoleKeys: readonly RoleKey[]

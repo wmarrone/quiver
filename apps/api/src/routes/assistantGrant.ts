@@ -27,9 +27,12 @@ export function createAssistantGrantRouter(deps: {
       sendProblem(res, 401, PROBLEM_TYPES.authRequired, 'Authentication required')
       return
     }
-    const [grant, home] = await Promise.all([
+    const [grant, home, operatorEnabled] = await Promise.all([
       deps.grants.findForUser(userId, deps.oauthClientId),
       deps.dataSource.getRepository(User).findOne({ where: { id: userId }, relations: ['org'] }),
+      typeof deps.platformSettings.getAssistantMcpOperator === 'function'
+        ? deps.platformSettings.getAssistantMcpOperator().catch(() => false)
+        : Promise.resolve(false),
     ])
     const active = grant?.status === 'active'
     const status = grant == null ? 'none' : active ? 'connected' : 'revoked'
@@ -39,7 +42,7 @@ export function createAssistantGrantRouter(deps: {
       slug: grant?.slug ?? null,
       connectedAt: grant?.connectedAt.toISOString() ?? null,
       connectedVia: !active ? null : grant.connectorRefreshHash != null ? 'assistant' : 'settings',
-      canConnect: home != null && home.org?.type !== PLATFORM_ORG_TYPE_CODE,
+      canConnect: home != null && (home.org?.type !== PLATFORM_ORG_TYPE_CODE || operatorEnabled),
       mcpUrl: `${getApiPublicBaseUrl()}/mcp`,
       connectors: assistantConnectorsFrom(getAssistantOauthRedirectAllowlist()),
       accessLevel: grant == null ? null : grant.scopeLevel === 'read_write' ? 'read_write' : 'read',

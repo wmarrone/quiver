@@ -12,6 +12,16 @@ vi.mock('../start.js', async (original) => ({
   ...(await original<object>()),
   startRun: vi.fn(async () => ({ runId: '20261028-abcd1234', taskArn: 'task' })),
 }))
+vi.mock('../operator/runStatus.js', () => ({
+  runStatus: vi.fn(async () => ({
+    run_id: '20261028-abcd1234',
+    task: 'running',
+    started: true,
+    outcome: null,
+    progress: null,
+  })),
+}))
+vi.mock('../operator/runStop.js', () => ({ stopRun: vi.fn(async () => ({ taskArn: 'task' })) }))
 vi.mock('../restore/restorePack.js', () => ({ restorePack: vi.fn(async () => undefined) }))
 vi.mock('mysql2/promise', () => ({
   default: {
@@ -111,6 +121,8 @@ describe('sanitized-data-operations runbook (QVR-121 D)', () => {
     const prefixed = [
       'start --stop-after probe',
       'fetch --run',
+      'status --run',
+      'stop --run',
       'restore --verify-only',
       'restore --dev-operator',
     ]
@@ -138,6 +150,32 @@ describe('sanitized-data-operations runbook (QVR-121 D)', () => {
     expect(runbook).not.toContain('reaper_schedule_state')
     expect(runbook).toContain('tf:sync-sanitize-digest')
     expect(runbook).toContain('immutable')
+  })
+
+  it('has a watching section with the three checks and no fixed quiet threshold (BH256R-4)', () => {
+    const start = runbook.indexOf('## Watching a run')
+    expect(start).toBeGreaterThan(-1)
+    const rest = runbook.slice(start + 1)
+    const section = runbook.slice(start, start + 1 + (rest.indexOf('\n## ') + 1 || rest.length))
+    expect(section).toContain('no fixed quiet threshold')
+    // Three checks, named: status, the task log, and the database metrics.
+    expect(section).toMatch(/\*\*`status`\.\*\*/)
+    expect(section).toMatch(/\*\*The task log\.\*\*/)
+    expect(section).toMatch(/\*\*Database metrics\.\*\*/)
+    for (const metric of ['DML throughput', 'commit latency', 'active statements']) {
+      expect(section, metric).toContain(metric)
+    }
+    // No number of minutes or seconds is offered as a point at which to stop.
+    expect(section).not.toMatch(/\b\d+\s*(?:minutes?|mins?|seconds?|hours?)\b/i)
+  })
+
+  it('lists the audit log group among the start variables', () => {
+    const table = runbook.slice(
+      runbook.indexOf('## Step 6 and the first start'),
+      runbook.indexOf('The command prints a run id'),
+    )
+    expect(table).toContain('| `SANITIZE_AUDIT_LOG_GROUP`')
+    expect(table).toContain('tf:sanitize-env')
   })
 
   it('runs the integration suite with a file filter and no -- separator', () => {
@@ -173,6 +211,8 @@ describe('sanitized-data-operations runbook (QVR-121 D)', () => {
       await main(['start'])
       await main(['start', '--stop-after', 'probe'])
       await main(['fetch', ...fetchArgs])
+      await main(['status', '--run', '20261028-abcd1234'])
+      await main(['stop', '--run', '20261028-abcd1234'])
       await main(['restore', '--verify-only'])
       await main(['restore'])
       await main(['restore', '--dev-operator', 'operator@example.invalid'])

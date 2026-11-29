@@ -4,6 +4,7 @@ import { IsNull } from 'typeorm'
 import { WORKFLOW_AUDIT_ACTIONS } from '../audit/workflowAuditActions'
 import { WORKFLOW_AUDIT_RESOURCE_TYPES } from '../services/audit/guestAudit'
 import { PROBLEM_TYPES, sendProblem } from '../middleware/problemJson'
+import { canPrincipalAccessPhi } from '../services/authz/withinOrg'
 import { requirePrincipal } from '../util/principal'
 import {
   addAssignmentItem,
@@ -560,7 +561,7 @@ export function createWorkflowsController(dataSource: DataSource) {
       sendProblem(res, 404, PROBLEM_TYPES.notFound, 'Not found')
       return
     }
-    if (item.workflowDefinition.isPhi && !p.canAccessPhi) {
+    if (item.workflowDefinition.isPhi && !canPrincipalAccessPhi(p)) {
       sendProblem(
         res,
         403,

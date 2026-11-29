@@ -38,13 +38,15 @@ describeDb('integration: org relationships via ApiClient + audit', () => {
 
     const portfolio = RELATIONSHIP_CONTEXT_BY_KEY.get('portfolio')!.code
     const rel = await client.orgRelationships.create({
-      sourceOrgId: net.id,
-      targetOrgId: practice.id,
+      sourceOrgSlug: net.slug,
+      targetOrgSlug: practice.slug,
       context: portfolio,
       isHipaaBa: false,
     })
     expect(rel.sourceOrgId).toBe(net.id)
     expect(rel.targetOrgId).toBe(practice.id)
+    expect(rel.sourceOrgSlug).toBe(net.slug)
+    expect(rel.targetOrgSlug).toBe(practice.slug)
     await expectOneAudit('RELATIONSHIP_CREATED', 'org_relationship', rel.id)
 
     const listed = await client.orgs.listRelationships(practice.slug)

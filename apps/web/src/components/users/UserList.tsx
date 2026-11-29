@@ -10,20 +10,28 @@ import {
 import { DeactivateUserDialog } from '@/components/users/DeactivateUserDialog'
 import { EditEhrUserDialog } from '@/components/users/EditEhrUserDialog'
 import { EditUserDialog } from '@/components/users/EditUserDialog'
+import { UserListFeatureFilters } from '@/components/users/UserListFeatureFilters'
 import { useCdrEhrUsersList } from '@/hooks/useCdrEhrUsers'
+import { useOrgFeatureHolders } from '@/hooks/useAccessVisibility'
 import { useClientPagination } from '@/hooks/useClientPagination'
-import { useLocationsList } from '@/hooks/useLocations'
 import { useSessionQuery } from '@/hooks/useSession'
 import { useUserMembershipsNavVisibility } from '@/hooks/useUserMemberships'
 import {
   useInviteDomainsQuery,
   useInviteUserFromEhrUserMutation,
+  useUserLocationOptions,
   useUsersList,
 } from '@/hooks/useUsers'
+import { beginActAs } from '@/features/presenter/beginActAs'
 import { isOperatorSession } from '@/lib/platformAdmin'
 import { ApiError } from '@quiver/api-client'
-import type { CdrEhrUserResponse, UserResponse } from '@quiver/types'
-import { isPracticeOrgTypeCode, PLATFORM_ORG_TYPE_CODE } from '@quiver/types'
+import type { CdrEhrUserResponse, FeatureKey, UserResponse } from '@quiver/types'
+import {
+  FEATURE_KEYS,
+  isPracticeOrgTypeCode,
+  ORG_TYPE_BY_KEY,
+  PLATFORM_ORG_TYPE_CODE,
+} from '@quiver/types'
 import { Badge } from '@quiver/core-ui/components/ui/badge'
 import { Button } from '@quiver/core-ui/components/ui/button'
 import { Input } from '@quiver/core-ui/components/ui/input'
@@ -55,8 +63,10 @@ import { useApiClient } from '@/providers/ApiClientProvider'
 import { useQueryClient } from '@tanstack/react-query'
 import { Users } from 'lucide-react'
 import { useMemo, useState, type ReactNode } from 'react'
-import { Link, useParams } from 'react-router-dom'
+import { Link, useParams, useSearchParams } from 'react-router-dom'
 import { toast } from 'sonner'
+
+const NETWORK_ORG_TYPE_CODE = ORG_TYPE_BY_KEY.get('network')!.code
 
 const ALL = 'all'
 const ROLE_ADMIN = 'admin'
@@ -83,12 +93,12 @@ type UserListProps = {
   showOperatorImpersonate?: boolean
 }
 
-function roleLabel(u: UserResponse, practiceOrg: boolean): string {
-  if (!practiceOrg) {
-    return u.isAdmin ? 'Admin' : 'Member'
+function roleLabel(u: UserResponse, showPracticeRoles: boolean): string {
+  if (!showPracticeRoles) {
+    return u.isAdmin ? 'Admin' : 'User'
   }
   if (u.isAdmin && u.isProvider) {
-    return 'Manager / Provider'
+    return 'Manager · Provider'
   }
   if (u.isAdmin) {
     return 'Manager'
@@ -215,11 +225,25 @@ export function UserList({
   showOperatorImpersonate = false,
 }: UserListProps) {
   const { slug: orgSlugParam } = useParams<{ slug?: string }>()
+  const [searchParams, setSearchParams] = useSearchParams()
+  const initialFeatureParam = searchParams.get('featureKey')
+  const initialFeatureKey =
+    initialFeatureParam != null && (FEATURE_KEYS as readonly string[]).includes(initialFeatureParam)
+      ? initialFeatureParam
+      : ALL
+  const initialPracticeParam = searchParams.get('practiceSlug')
+  const initialPracticeSlug =
+    initialPracticeParam != null && initialPracticeParam.trim().length > 0
+      ? initialPracticeParam.trim()
+      : ALL
+
   const orgSlugFromRoute =
     orgSlugParam != null && orgSlugParam.length > 0 ? decodeURIComponent(orgSlugParam) : null
   const [showDeactivated, setShowDeactivated] = useState(false)
   const [roleFilter, setRoleFilter] = useState<string>(ALL)
   const [locationFilter, setLocationFilter] = useState<string>(ALL)
+  const [featureFilter, setFeatureFilter] = useState<string>(initialFeatureKey)
+  const [practiceFilter, setPracticeFilter] = useState<string>(initialPracticeSlug)
   const [sourceFilter, setSourceFilter] = useState<string>(SOURCE_ALL)
   const [search, setSearch] = useState('')
   const [addOpen, setAddOpen] = useState(false)
@@ -239,7 +263,47 @@ export function UserList({
     : (effectiveOrgTypeForUsers ?? session?.principal.orgType ?? undefined)
   const orgTypePending = onAdminOrgUsers && effectiveOrgTypeForUsers === undefined
   const practiceOrg = effectiveOrgType !== undefined && isPracticeOrgTypeCode(effectiveOrgType)
+  const isPracticeGroupEffective = onAdminOrgUsers
+    ? isPracticeGroupForUsers
+    : isPracticeGroupForUsers || session?.principal.isPracticeGroup === true
+  const isRegularNetwork = effectiveOrgType === NETWORK_ORG_TYPE_CODE && !isPracticeGroupEffective
+  const showPracticeRoles = practiceOrg || isPracticeGroupEffective
   const isPlatformEffective = effectiveOrgType === PLATFORM_ORG_TYPE_CODE
+  const targetOrgSlug = orgSlugFromRoute ?? session?.principal.orgSlug ?? undefined
+
+  const featureHoldersQuery = useOrgFeatureHolders(
+    targetOrgSlug,
+    {
+      ...(featureFilter !== ALL ? { featureKey: featureFilter as FeatureKey } : {}),
+      ...(isRegularNetwork && practiceFilter !== ALL ? { practiceSlug: practiceFilter } : {}),
+    },
+    targetOrgSlug != null && (featureFilter !== ALL || isRegularNetwork),
+  )
+
+  const networkPractices = featureHoldersQuery.data?.networkPractices ?? []
+
+  function updateFeatureFilter(next: string) {
+    setFeatureFilter(next)
+    const nextParams = new URLSearchParams(searchParams)
+    if (next === ALL) {
+      nextParams.delete('featureKey')
+    } else {
+      nextParams.set('featureKey', next)
+    }
+    setSearchParams(nextParams, { replace: true })
+  }
+
+  function updatePracticeFilter(next: string) {
+    setPracticeFilter(next)
+    const nextParams = new URLSearchParams(searchParams)
+    if (next === ALL) {
+      nextParams.delete('practiceSlug')
+    } else {
+      nextParams.set('practiceSlug', next)
+    }
+    setSearchParams(nextParams, { replace: true })
+  }
+
   const inviteDomains = inviteDomainsQuery.data?.domains ?? []
   const hasInviteDomains = inviteDomains.length > 0
   const canInviteUsers = isPlatformEffective || hasInviteDomains
@@ -251,8 +315,7 @@ export function UserList({
     [inviteDomains],
   )
   const showOperator = isOperatorSession(session?.principal, session?.impersonation ?? null)
-  const showNonclinicalGrants =
-    practiceOrg || isPracticeGroupForUsers || session?.principal.isPracticeGroup === true
+  const showNonclinicalGrants = showPracticeRoles
 
   const listQuery = useUsersList({
     includeDeactivated: showDeactivated,
@@ -263,7 +326,7 @@ export function UserList({
 
   const ehrListQuery = useCdrEhrUsersList({ includeDeactivated: showDeactivated }, practiceOrg)
 
-  const locationsQuery = useLocationsList({ includeDeactivated: true })
+  const locationsQuery = useUserLocationOptions({ includeDeactivated: true })
 
   const locationNameById = useMemo(() => {
     const m = new Map<number, string>()
@@ -318,7 +381,13 @@ export function UserList({
     }
   }
 
+  const holderUserSlugSet = useMemo(() => {
+    if (featureFilter === ALL) return null
+    return new Set((featureHoldersQuery.data?.holders ?? []).map((h) => h.userSlug))
+  }, [featureFilter, featureHoldersQuery.data?.holders])
+
   const rows = useMemo(() => {
+    let baseRows: UnifiedRosterRow[]
     if (!practiceOrg) {
       const raw = listQuery.data ?? []
       const q = search.trim().toLowerCase()
@@ -330,7 +399,7 @@ export function UserList({
               const email = u.email?.toLowerCase() ?? ''
               return email.includes(q) || name.includes(q)
             })
-      return filtered.map(
+      baseRows = filtered.map(
         (u): UnifiedRosterRow => ({
           key: `quiver-${u.id}`,
           email: u.email,
@@ -340,31 +409,48 @@ export function UserList({
           kind: 'quiver_only',
         }),
       )
+    } else {
+      const merged = buildUnifiedUserRoster(listQuery.data ?? [], ehrListQuery.data ?? [])
+      baseRows = filterUnifiedRosterRows(merged, {
+        search,
+        source:
+          sourceFilter === SOURCE_ALL
+            ? 'all'
+            : (sourceFilter as 'linked' | 'quiver_only' | 'ehr_only'),
+      })
     }
 
-    const merged = buildUnifiedUserRoster(listQuery.data ?? [], ehrListQuery.data ?? [])
-    return filterUnifiedRosterRows(merged, {
-      search,
-      source:
-        sourceFilter === SOURCE_ALL
-          ? 'all'
-          : (sourceFilter as 'linked' | 'quiver_only' | 'ehr_only'),
-    })
-  }, [practiceOrg, listQuery.data, ehrListQuery.data, search, sourceFilter])
+    if (holderUserSlugSet != null) {
+      return baseRows.filter(
+        (r) => r.quiverUser != null && holderUserSlugSet.has(r.quiverUser.slug),
+      )
+    }
+    return baseRows
+  }, [practiceOrg, listQuery.data, ehrListQuery.data, search, sourceFilter, holderUserSlugSet])
 
-  const isLoading = orgTypePending || listQuery.isLoading || (practiceOrg && ehrListQuery.isLoading)
-  const isError = listQuery.isError || (practiceOrg && ehrListQuery.isError)
+  const featureFilterActive = featureFilter !== ALL
+  const isLoading =
+    orgTypePending ||
+    listQuery.isLoading ||
+    (practiceOrg && ehrListQuery.isLoading) ||
+    (featureFilterActive && featureHoldersQuery.isLoading)
+  const isError =
+    listQuery.isError ||
+    (practiceOrg && ehrListQuery.isError) ||
+    (featureFilterActive && featureHoldersQuery.isError)
 
   const filtersActive =
     search.trim().length > 0 ||
     roleFilter !== ALL ||
     locationFilter !== ALL ||
+    featureFilter !== ALL ||
+    (isRegularNetwork && practiceFilter !== ALL) ||
     sourceFilter !== SOURCE_ALL ||
     showDeactivated
 
   const pagination = useClientPagination(rows, {
     pageSize: 25,
-    resetKey: `${roleFilter}|${locationFilter}|${sourceFilter}|${showDeactivated}|${search}|${practiceOrg}`,
+    resetKey: `${roleFilter}|${locationFilter}|${featureFilter}|${practiceFilter}|${sourceFilter}|${showDeactivated}|${search}|${practiceOrg}`,
   })
 
   if (isLoading) {
@@ -379,7 +465,7 @@ export function UserList({
   async function impersonateUser(userId: number) {
     setImpersonatePendingId(userId)
     try {
-      await client.me.startImpersonation(userId)
+      await beginActAs(client, userId)
       await qc.invalidateQueries({ queryKey: ['session'] })
       await qc.invalidateQueries({ queryKey: ['featureAccess'] })
       window.location.assign('/')
@@ -398,6 +484,7 @@ export function UserList({
         onRetry={() => {
           void listQuery.refetch()
           if (practiceOrg) void ehrListQuery.refetch()
+          if (featureFilterActive) void featureHoldersQuery.refetch()
         }}
       />
     )
@@ -434,8 +521,12 @@ export function UserList({
               </SelectTrigger>
               <SelectContent>
                 <SelectItem value={ALL}>All roles</SelectItem>
-                <SelectItem value={ROLE_ADMIN}>Admins only</SelectItem>
-                <SelectItem value={ROLE_MEMBER}>Members only</SelectItem>
+                <SelectItem value={ROLE_ADMIN}>
+                  {showPracticeRoles ? 'Managers only' : 'Admins only'}
+                </SelectItem>
+                <SelectItem value={ROLE_MEMBER}>
+                  {showPracticeRoles ? 'Non-managers only' : 'Users only'}
+                </SelectItem>
               </SelectContent>
             </Select>
           </div>
@@ -471,6 +562,16 @@ export function UserList({
               </SelectContent>
             </Select>
           </div>
+          <UserListFeatureFilters
+            allValue={ALL}
+            effectiveOrgType={effectiveOrgType}
+            isRegularNetwork={isRegularNetwork}
+            featureFilter={featureFilter}
+            practiceFilter={practiceFilter}
+            networkPractices={networkPractices}
+            onFeatureChange={updateFeatureFilter}
+            onPracticeChange={updatePracticeFilter}
+          />
           <div className="flex items-center gap-2 pb-2">
             <Switch
               id="show-deactivated-users"
@@ -560,7 +661,20 @@ export function UserList({
                   <TableRow key={row.key}>
                     <TableCell className="font-medium">
                       <span className="inline-flex flex-wrap items-center gap-1">
-                        {row.displayName}
+                        {u != null ? (
+                          <Link
+                            to={
+                              orgSlugFromRoute != null
+                                ? `/admin/orgs/${encodeURIComponent(orgSlugFromRoute)}/users/${encodeURIComponent(u.slug)}`
+                                : `/users/${encodeURIComponent(u.slug)}`
+                            }
+                            className="text-primary underline-offset-4 hover:underline"
+                          >
+                            {row.displayName}
+                          </Link>
+                        ) : (
+                          row.displayName
+                        )}
                         {provisioningBadge(u)}
                       </span>
                     </TableCell>
@@ -582,7 +696,7 @@ export function UserList({
                     <TableCell>
                       {u != null ? (
                         <Badge variant={u.isAdmin ? 'secondary' : 'outline'}>
-                          {roleLabel(u, practiceOrg)}
+                          {roleLabel(u, showPracticeRoles)}
                         </Badge>
                       ) : (
                         <span className="text-muted-foreground">—</span>
@@ -676,7 +790,8 @@ export function UserList({
         open={addOpen}
         onOpenChange={setAddOpen}
         locationOptions={locationsQuery.data ?? []}
-        showPracticeProvider={practiceOrg}
+        showPracticeRoles={showPracticeRoles}
+        isPracticeGroup={isPracticeGroupEffective}
         showNonclinicalGrants={showNonclinicalGrants}
       />
       {editRow?.quiverUser != null ? (
@@ -690,7 +805,8 @@ export function UserList({
             }
           }}
           locationOptions={locationsQuery.data ?? []}
-          showPracticeProvider={practiceOrg}
+          showPracticeRoles={showPracticeRoles}
+          isPracticeGroup={isPracticeGroupEffective}
           showNonclinicalGrants={showNonclinicalGrants}
         />
       ) : null}

@@ -26,11 +26,11 @@ describe('parsePatchOrgRelationshipBody', () => {
 })
 
 describe('orgRelationshipListQuerySchema', () => {
-  it('coerces string source to sourceOrgId', () => {
-    const r = parseQuery({ source: '2' }, orgRelationshipListQuerySchema)
+  it('parses sourceOrgSlug and targetOrgSlug', () => {
+    const r = parseQuery({ sourceOrgSlug: 'acmenet' }, orgRelationshipListQuerySchema)
     expect(r.ok).toBe(true)
     if (r.ok) {
-      expect(r.value).toEqual({ sourceOrgId: 2 })
+      expect(r.value).toEqual({ sourceOrgSlug: 'acmenet' })
     }
   })
 })

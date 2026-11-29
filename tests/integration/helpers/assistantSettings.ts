@@ -5,6 +5,7 @@ import { assistantSettingsLockName } from '../workerDatabase'
 const ASSISTANT_SETTING_KEYS = [
   'platform.assistant_mcp',
   'platform.assistant_mcp_write',
+  'platform.assistant_mcp_operator',
   'platform.assistant_mcp_write_per_minute',
   'platform.assistant_mcp_write_per_day',
   'platform.assistant_mcp_deactivate_per_hour',
@@ -17,6 +18,7 @@ export type AssistantSettingKey = (typeof ASSISTANT_SETTING_KEYS)[number]
 const ASSISTANT_SETTING_ENV = [
   'PLATFORM_ASSISTANT_MCP',
   'PLATFORM_ASSISTANT_MCP_WRITE',
+  'PLATFORM_ASSISTANT_MCP_OPERATOR',
   'PLATFORM_ASSISTANT_MCP_WRITE_PER_MINUTE',
   'PLATFORM_ASSISTANT_MCP_WRITE_PER_DAY',
   'PLATFORM_ASSISTANT_MCP_DEACTIVATE_PER_HOUR',

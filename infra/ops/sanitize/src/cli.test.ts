@@ -10,6 +10,18 @@ vi.mock('./start.js', () => ({
     taskArn: 'arn:aws:ecs:us-east-2:1:task/sanitize/abc',
   })),
 }))
+vi.mock('./operator/runStatus.js', () => ({
+  runStatus: vi.fn(async () => ({
+    run_id: '20261028-abcd1234',
+    task: 'running',
+    started: true,
+    outcome: null,
+    progress: { phase: 'remap', table: 'cdr_patient', age_s: 3 },
+  })),
+}))
+vi.mock('./operator/runStop.js', () => ({
+  stopRun: vi.fn(async () => ({ taskArn: 'arn:aws:ecs:us-east-2:1:task/sanitize/abc' })),
+}))
 vi.mock('./isolate/reaper.js', () => ({ reapExpiredClones: vi.fn(async () => []) }))
 vi.mock('./isolate/taskMatch.js', () => ({ listRunTasks: vi.fn(async () => []) }))
 vi.mock('./local/transformLocal.js', async (original) => ({
@@ -43,6 +55,8 @@ vi.mock('./isolate/preflight.js', () => ({
 import { main, reportCommandFailure } from './cli.js'
 import { reapExpiredClones } from './isolate/reaper.js'
 import { fetchPack } from './fetch/fetchPack.js'
+import { runStatus } from './operator/runStatus.js'
+import { stopRun } from './operator/runStop.js'
 import { transformLocal } from './local/transformLocal.js'
 import { restorePack } from './restore/restorePack.js'
 import { fixedGatePaths } from './map/gatePaths.js'
@@ -271,5 +285,56 @@ describe('cli (QVR-20-AC16)', () => {
     }
     expect(`${stdout.join('')}${stderr.join('')}`).not.toContain(email)
     expect(stdout.join('')).toContain('sanitize command failed')
+  })
+})
+
+describe('cli operator commands (QVR-256 slice 6)', () => {
+  beforeEach(() => {
+    for (const [key, value] of Object.entries(env)) process.env[key] = value
+    vi.mocked(runStatus).mockClear()
+    vi.mocked(stopRun).mockClear()
+  })
+
+  it('runs status and stop with the run id, the cluster and the audit group', async () => {
+    await main(['status', '--run', '20261028-abcd1234'])
+    expect(vi.mocked(runStatus).mock.calls[0]?.[0]).toMatchObject({
+      cluster: 'quiver-sanitize',
+      auditGroup: 'audit-group',
+    })
+    expect(vi.mocked(runStatus).mock.calls[0]?.[1]).toBe('20261028-abcd1234')
+    await main(['stop', '--run', '20261028-abcd1234'])
+    expect(vi.mocked(stopRun).mock.calls[0]?.[0]).toMatchObject({
+      cluster: 'quiver-sanitize',
+    })
+    expect(vi.mocked(stopRun).mock.calls[0]?.[1]).toBe('20261028-abcd1234')
+  })
+
+  it('names the command in the missing-flag error, and does nothing without a run id', async () => {
+    await expect(main(['status'])).rejects.toThrow(/status requires --run/)
+    await expect(main(['stop'])).rejects.toThrow(/stop requires --run/)
+    await expect(main(['stop', '--run', '--other'])).rejects.toThrow(/stop requires --run/)
+    expect(vi.mocked(stopRun)).not.toHaveBeenCalled()
+    expect(vi.mocked(runStatus)).not.toHaveBeenCalled()
+  })
+
+  it('needs the cluster and the audit group, and lists both commands in the usage', async () => {
+    delete process.env.SANITIZE_ECS_CLUSTER
+    await expect(main(['status', '--run', '20261028-abcd1234'])).rejects.toThrow(
+      /missing SANITIZE_ECS_CLUSTER/,
+    )
+    process.env.SANITIZE_ECS_CLUSTER = 'quiver-sanitize'
+    delete process.env.SANITIZE_AUDIT_LOG_GROUP
+    await expect(main(['stop', '--run', '20261028-abcd1234'])).rejects.toThrow(
+      /missing SANITIZE_AUDIT_LOG_GROUP/,
+    )
+    const chunks: string[] = []
+    const write = vi.spyOn(process.stdout, 'write').mockImplementation(((chunk: string) => {
+      chunks.push(chunk)
+      return true
+    }) as never)
+    await main(['--help'])
+    write.mockRestore()
+    expect(chunks.join('')).toContain('status --run <id>')
+    expect(chunks.join('')).toContain('stop --run <id>')
   })
 })

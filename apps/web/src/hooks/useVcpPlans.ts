@@ -39,6 +39,15 @@ export function vcpPlanProjectQueryKey(
   return ['vcp', 'plans', 'project', xOrgContext, slug, updatedAt ?? null, months ?? null] as const
 }
 
+export function useVcpPlannerBindTargets() {
+  const client = useApiClient()
+  const { xOrgContext } = useOrgContext()
+  return useQuery({
+    queryKey: ['vcp', 'planner', 'bind-targets', xOrgContext ?? null] as const,
+    queryFn: () => client.vcp.getPlannerBindTargets(xOrgContext),
+  })
+}
+
 export function useVcpPlansQuery(status?: VcpPlanStatus) {
   const client = useApiClient()
   const { xOrgContext } = useOrgContext()

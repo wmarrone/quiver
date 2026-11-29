@@ -67,20 +67,24 @@ describe('run audit lines in CloudWatch Logs (QVR-121 B2b, BH121-1/2)', () => {
   it('writes an aborted final line and exits 143 when the task is stopped', async () => {
     let handler: (() => void) | undefined
     let code: number | undefined
-    await runWritableFixture(undefined, undefined, {
-      onTerminate: (register) => {
-        handler = register
-        return () => undefined
-      },
-      exit: (value) => {
-        code = value
-      },
-      onConnect: () => handler?.(),
-    })
+    // The workers see the stop and start no new page, so the run itself ends with that error.
+    await expect(
+      runWritableFixture(undefined, undefined, {
+        onTerminate: (register) => {
+          handler = register
+          return () => undefined
+        },
+        exit: (value) => {
+          code = value
+        },
+        onConnect: () => handler?.(),
+      }),
+    ).rejects.toThrow(/worker stopped/)
     await vi.waitFor(() => expect(code).toBe(143))
     expect(events().filter((event) => event === 'run.final')).toEqual(['run.final'])
     expect(fixtureAudit.find((entry) => entry.line.event === 'run.final')?.line).toMatchObject({
       outcome: 'aborted',
+      teardown: 'ok',
     })
   })
 

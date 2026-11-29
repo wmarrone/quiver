@@ -27,7 +27,12 @@ export async function buildPrincipalForUser(
   })
   if (resolved.kind !== 'ok') return resolved
   const home = resolved.home
-  const roleKeys = roleKeysForUser(home.orgType, home.isAdmin, home.isProvider)
+  const roleKeys = roleKeysForUser(
+    home.orgType,
+    home.isPracticeGroup,
+    home.isAdmin,
+    home.isProvider,
+  )
   const principal: Principal = {
     userId: user.id,
     orgId: home.orgId,
@@ -36,6 +41,7 @@ export async function buildPrincipalForUser(
     isProvider: home.isProvider,
     roleKeys,
     orgType: home.orgType,
+    orgIsPracticeGroup: home.isPracticeGroup,
     effectiveOrgId: home.orgId,
     effectiveOrgSlug: home.orgSlug,
     effectiveOrgType: home.orgType,
@@ -45,6 +51,7 @@ export async function buildPrincipalForUser(
     homeOrgId: home.orgId,
     homeOrgSlug: home.orgSlug,
     homeOrgType: home.orgType,
+    homeOrgIsPracticeGroup: home.isPracticeGroup,
     homeIsAdmin: home.isAdmin,
     homeIsProvider: home.isProvider,
     homeRoleKeys: roleKeys,
