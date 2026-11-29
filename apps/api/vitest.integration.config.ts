@@ -76,6 +76,18 @@ const practiceGroupTypeTransitionsTest =
 const practiceGroupGrantWritersTest =
   'apps/api/src/__tests__/orgs/practiceGroupGrantWriters.integration.test.ts'
 
+const networkFeatureAssignmentsTest =
+  'apps/api/src/__tests__/featureAssignments/networkFeatureAssignments.integration.test.ts'
+
+const networkFeatureHostGatesTest =
+  'apps/api/src/__tests__/featureAssignments/networkFeatureHostGates.integration.test.ts'
+
+const networkAccessVisibilityTest =
+  'apps/api/src/__tests__/featureAssignments/networkAccessVisibility.integration.test.ts'
+
+const networkAssignedCatalogMockTest =
+  'apps/api/src/__tests__/featureAssignments/networkAssignedCatalogMock.integration.test.ts'
+
 const assistantTests = [
   'apps/api/src/services/assistant/__tests__/**/*.test.ts',
   'apps/api/src/routes/__tests__/assistantRoutes.test.ts',
@@ -183,6 +195,10 @@ export default defineConfig({
           practiceGroupFlipTest,
           practiceGroupTypeTransitionsTest,
           practiceGroupGrantWritersTest,
+          networkFeatureAssignmentsTest,
+          networkFeatureHostGatesTest,
+          networkAccessVisibilityTest,
+          networkAssignedCatalogMockTest,
         ]
       : [
           'tests/integration/**/*.test.ts',
@@ -204,6 +220,10 @@ export default defineConfig({
           practiceGroupFlipTest,
           practiceGroupTypeTransitionsTest,
           practiceGroupGrantWritersTest,
+          networkFeatureAssignmentsTest,
+          networkFeatureHostGatesTest,
+          networkAccessVisibilityTest,
+          networkAssignedCatalogMockTest,
         ],
     testTimeout: 120_000,
     // Same budget as a test, so a slow rollup beforeAll can finish.

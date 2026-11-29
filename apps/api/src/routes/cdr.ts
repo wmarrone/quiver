@@ -1,5 +1,9 @@
 import { Router } from 'express'
 import type { DataSource } from 'typeorm'
+import { computeMappingImpact } from '@quiver/definitions'
+import { mappingImpactQuerySchema } from '@quiver/types'
+import { PROBLEM_TYPES, sendProblem } from '../middleware/problemJson'
+import { parseQuery } from '../util/zodBody'
 import { createCdrPatientController } from '../controllers/cdrPatientController'
 import { createCdrAppointmentTypeController } from '../controllers/cdrAppointmentTypeController'
 import { createCdrFeeMappingController } from '../controllers/cdrFeeMappingController'
@@ -103,6 +107,14 @@ export function createCdrRouter(d: MountCdrRoutesDeps): ReturnType<typeof Router
   r.delete('/adjustment-type-mappings/:slug', orgAdmin, adjustmentTypeMappings.deleteMapping)
   r.get('/ehr-users', orgAdmin, ehrUsers.list)
   r.patch('/ehr-users/:slug', orgAdmin, ehrUsers.patch)
+  r.get('/mapping-impact', orgAdmin, (req, res) => {
+    const parsed = parseQuery(req.query, mappingImpactQuerySchema)
+    if (!parsed.ok) {
+      sendProblem(res, 400, PROBLEM_TYPES.badRequest, 'Invalid query', parsed.message)
+      return
+    }
+    res.json(computeMappingImpact(parsed.value.kind))
+  })
   r.get('/ehr-lists', operator, ehrLists.list)
   // Split log and inbox listing are metadata (keys, sizes, status) — no requirePhiAccess.
   r.get('/inbound-drops', operator, inboundDrops.list)

@@ -1,4 +1,5 @@
 import { usePatchCdrEhrUserMutation } from '@/hooks/useCdrEhrUsers'
+import { MappingImpactPanel } from '@/components/cdr/MappingImpactPanel'
 import { createNotifyFormErrors } from '@/lib/formErrors'
 import { formatDateTime } from '@/lib/format'
 import type { CdrEhrUserResponse } from '@quiver/types'
@@ -137,6 +138,7 @@ export function EditEhrUserDialog({ ehrUser, open, onOpenChange }: EditEhrUserDi
                 </Field>
               )}
             />
+            <MappingImpactPanel kind="ehr_staff_provider" compact />
             {ehrUser.isProviderOverridden ? (
               <FieldDescription>Manually set — won&apos;t change on EHR sync.</FieldDescription>
             ) : null}

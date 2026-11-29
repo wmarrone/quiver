@@ -6,6 +6,8 @@ import { createAuthDomainController } from '../controllers/authDomainController'
 import { createOrgRelationshipController } from '../controllers/orgRelationshipController'
 import { createOrgNetworkController } from '../controllers/orgNetworkController'
 import { createOrgFeatureAccessController } from '../controllers/orgFeatureAccessController'
+import { createAccessVisibilityController } from '../controllers/accessVisibilityController'
+import { requireFeature } from '../services/authz/featureGuards'
 import { requireOperator } from '../services/authz/operatorAccess'
 import { requirePhiAccess } from '../services/authz/withinOrg'
 import { createOrgLocationEhrController } from '../controllers/orgLocationEhrController'
@@ -26,7 +28,9 @@ export function createOrgsRouter(
   const relC = createOrgRelationshipController(dataSource)
   const netC = createOrgNetworkController(dataSource)
   const fac = createOrgFeatureAccessController(dataSource)
+  const vis = createAccessVisibilityController(dataSource)
   const operator = requireOperator()
+  const usersManage = requireFeature(dataSource, 'org-admin.users.manage')
   const locEhrC = createOrgLocationEhrController(dataSource)
   const phi = requirePhiAccess()
   r.get('/:slug/location-ehr-links', operator, locEhrC.listLinks)
@@ -86,6 +90,7 @@ export function createOrgsRouter(
     r.post('/:slug/noah-es-connection/harvest', operator, phi, noahC.harvest)
   }
   r.get('/network', operator, netC.getWholeNetwork)
+  r.get('/:slug/feature-holders', usersManage, vis.getOrgFeatureHolders)
   r.get('/:slug/feature-access/overrides', operator, fac.getOverrides)
   r.put('/:slug/feature-access/overrides', operator, fac.putOverrides)
   r.delete('/:slug/feature-access/overrides', operator, fac.deleteOverrides)

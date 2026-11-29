@@ -23,3 +23,15 @@ export type OperatorDocDetailResponse = {
   group: OperatorDocGroup
   markdown: string
 }
+
+export type OperatorDocSearchHit = {
+  slug: string
+  title: string
+  group: OperatorDocGroup
+  snippet: string
+}
+
+export type OperatorDocsSearchResponse = {
+  query: string
+  items: OperatorDocSearchHit[]
+}

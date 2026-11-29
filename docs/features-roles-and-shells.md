@@ -40,7 +40,7 @@ Portfolio Operational nav is grouped with subheadings: Operational (Practices, L
 
 ### 3.1 Two flags on every user
 
-- **Organization admin** — can perform admin tasks allowed by their **features** (for example **Manage users** when that feature is on).
+- **Organization admin** — can perform admin tasks allowed by their **features** (for example **Manage users** when that feature is on). On regular Networks, business features marked `networkAssigned` (such as **Facilities management** and **Equipment management**) are **not** granted automatically by role; the org checklist sets which roles are **eligible**, and an access administrator grants each person an explicit per-practice assignment.
 - **Clinical provider** — meaningful for **practice** org types (Audiology Practice, ENT Practice) and **practice-group Networks** (`is_practice_group = true`); identifies clinical staff. The system rejects (`422`) turning this on for regular Networks, Support Services, Investors, and Platform.
 
 On the **Platform** org, the same admin flag means **platform operator** (Quiver staff with administrative rights).
@@ -115,11 +115,13 @@ When `operational.staff.manage` (QVR-152) is added to the catalog, it follows th
 
 **Grants** (`org_feature_grant`): one explicit true/false row per **org × role × feature**. There is no `*` / All Roles column and no inherit. Creating an org materializes the full checklist from the template (filtered by the wizard family preset when used). Practice groups materialize only `practice_manager`, `practice_provider`, and `practice_pcc` rows, and `PUT /api/orgs/:slug/feature-access/overrides` rejects foreign role keys (such as `org_admin` or `org_user` on a practice group) with HTTP `400`.
 
+On **regular Networks** (`is_practice_group = false`), business features marked `networkAssigned` in the catalog (`operational.facilities.manage` and `operational.equipment.manage`) treat `org_feature_grant` as the **role eligibility ceiling**. A member whose role is enabled in `org_feature_grant` still needs an active **per-person feature assignment** (`user_feature_assignment`) specifying either the entire network or a selected list of practices. Practices, practice-group Networks, Support Services, Investors, and Platform are unaffected by `networkAssigned` and continue to resolve from `org_feature_grant` alone.
+
 ### 5.3 How a request is decided
 
 `GET /api/me/feature-access` and every route guard call the same function. It returns `features` (granted keys) plus `decisions` (`granted`, `visible`, optional `reason`).
 
-For a signed-in **member**, capability is the acting user’s **own org** checklist. Any matching role with `enabled = true` grants. Cross-org **tenancy** (may I set `X-Org-Context` to B), **row scope**, and **PHI** remain B’s business. “B does not have this key” is not a visitor deny.
+For a signed-in **member**, capability is the acting user’s **own org** checklist (plus an active `user_feature_assignment` when the user is on a regular Network and the feature is `networkAssigned`). Any matching role with `enabled = true` passes the role gate. Cross-org **tenancy** (may I set `X-Org-Context` to B), **row scope**, and **PHI** remain B’s business. “B does not have this key” is not a visitor deny — except on a regular Network with a practice-scoped assignment, where switching `X-Org-Context` to a practice outside the assignment returns `practice-not-assigned`.
 
 **Guests** are outside this model. A guest resolves against the **invited org** with the **guest role**, never through “acting user’s own org.”
 
@@ -127,7 +129,7 @@ Org-type inputs (the practice vs portfolio dashboard split) read the **home org*
 
 Not every reason is enforcing:
 
-- **Enforcing** (`granted = false`): `not-granted`, `phi-restricted`, `org-type-not-applicable`. Route guards 403 on these.
+- **Enforcing** (`granted = false`): `not-granted`, `not-assigned`, `practice-not-assigned`, `phi-restricted`, `org-type-not-applicable`. Route guards 403 on these.
 - **Advisory** (`visible = false`, `granted = true`): `scope-none`, `no-operational-scope`. Nav hides the item so a user with no locations or units can still create the first one.
 
 Networks may hold clinical grants (`cdr.clinical-review.read`, `bullseye.viewer`). `bullseye.simulator` stays platform-only. Support Service clinical still requires a HIPAA BA on every outgoing Support Service edge. There is **no parent “app”** gate. Regular Networks get Clinical nav when those grants are on, but CDR/Bullseye lists stay empty until the user selects a **practice** on the clinical practice gate (patients live on practices; the Network hat is not a clinic). Grants stay on the Network.
@@ -141,6 +143,14 @@ Operators hold real Platform-org grants. `/api/me/feature-access` is honest — 
 ### 5.5 Audit
 
 Changes to the template and per-org grants emit audit rows with structured **feature** diffs. Resetting an org to the template logs the prior grant count and mode.
+
+### 5.6 Seeing access, feature holders, and access history
+
+Authorized user administrators (`org-admin.users.manage`) and platform operators can inspect who has access to what across three read surfaces, each scoped strictly to organizations the caller administers (plus operating-unit scope for unit-scoped customer admins) and each recording a metadata-only read audit row (`USER_ACCESS_READ`, `ORG_FEATURE_HOLDERS_READ`, `USER_ACCESS_HISTORY_READ`):
+
+- **A person’s effective access** (`GET /api/users/:slug/access`, shown on **User detail → Access**): Lists every active membership hat visible to the caller together with the live effective state for every catalog feature, computed through the same resolver that guards routes. Denied entries show a plain-language reason (`Not granted to role`, `Role not eligible`, `Not assigned`, `Practice not assigned`, or `PHI restricted`); regular-Network assigned features also show whether access covers the entire network or specific practices.
+- **Who holds a feature** (`GET /api/orgs/:slug/feature-holders`, shown in the **Users** list **Has feature** / **Practice** filters and the **Holders** column on **Feature Access → Org overrides**): Returns current holders for an organization and optional `featureKey` / `practiceSlug` filters. In **Feature Access → Org overrides**, each feature row links its holder count directly to the filtered **Users** list (showing `…` while loading and `—` with a retry notice if counts fail to load, never `0`).
+- **Access history** (`GET /api/users/:slug/access-history`, shown on **User detail → Access**): Paginated timeline of membership additions, updates, and removals, role-flag and non-clinical scope edits (`USER_UPDATED` when role or non-clinical scope changed — profile name, email, and work-location edits are excluded), per-person feature assignments/edits/revocations, and org-level feature override changes (`FEATURE_OVERRIDE_UPDATED`) for the user’s visible organizations. Each entry labels the change channel (`web`, `assistant`, or `system`) and never exposes slugs for organizations outside the caller’s administered boundary.
 
 ---
 

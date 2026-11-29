@@ -64,6 +64,7 @@ describeDb('integration: bullseye default chart', () => {
       platform: {
         assistantMcp: false,
         assistantMcpWrite: false,
+        assistantMcpOperator: false,
         assistantMcpWritePerMinute: 300,
         assistantMcpWritePerDay: 0,
         assistantMcpDeactivatePerHour: 60,

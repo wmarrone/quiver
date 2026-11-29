@@ -29,6 +29,11 @@ import {
   unrestrictedNonclinicalProblem,
 } from '../authz/resolveNonclinicalScope'
 import { FeatureAccessResolver } from '../featureAccess/FeatureAccessResolver'
+import {
+  isRegularNetworkPrincipal,
+  resolveAssignedPractices,
+  type AssignedPracticeScope,
+} from '../featureAccess/resolveAssignedPractices'
 import { readableOpsScope, resolveReadableOpsScopeOrgIds } from '../operational/readableOpsScope'
 import { readOk, type IwmsReadResult } from './readResult'
 
@@ -87,26 +92,53 @@ async function allowedDocumentHostTypeCodes(
   return codes
 }
 
-/** Pure twin of `assertHostFeature`. Null when the host feature is enabled. */
+/** Pure twin of `assertHostFeature`. Null when the host feature and practice scope allow access. */
 export async function hostFeatureProblem(
   dataSource: DataSource,
   p: Principal,
   hostType: DocumentHostTypeKey,
+  opts?: { hostOrgId?: number },
 ): Promise<HostFeatureProblem | null> {
   const featureKey = hostFeatureKey(hostType)
   const resolver = new FeatureAccessResolver(dataSource, p)
-  if (await resolver.isFeatureEnabled(featureKey)) {
-    return null
+  const evalResult = await resolver.evaluateFeatureGrant(featureKey)
+  if (!evalResult.granted) {
+    return {
+      ...problemResult(
+        403,
+        PROBLEM_TYPES.forbidden,
+        'Access denied',
+        'You do not have access to documents for this record type.',
+      ),
+      featureGateReason: `feature_gate:host:${hostType}:${featureKey}`,
+    }
   }
-  return {
-    ...problemResult(
-      403,
-      PROBLEM_TYPES.forbidden,
-      'Access denied',
-      'You do not have access to documents for this record type.',
-    ),
-    featureGateReason: `feature_gate:host:${hostType}:${featureKey}`,
+  if (opts?.hostOrgId != null && isRegularNetworkPrincipal(p)) {
+    const assigned = await resolveAssignedPractices(dataSource, p, featureKey)
+    if (assigned.kind === 'practices' && opts.hostOrgId === p.orgId) {
+      return {
+        ...problemResult(
+          403,
+          PROBLEM_TYPES.forbidden,
+          'Access denied',
+          'Network-level documents require an all-practices assignment.',
+        ),
+        featureGateReason: `feature_gate:host:${hostType}:${featureKey}:network_org_subset`,
+      }
+    }
   }
+  return null
+}
+
+function docOrgAllowedForAssignedScope(
+  principal: Principal,
+  docOrgId: number,
+  assigned: AssignedPracticeScope,
+): boolean {
+  if (assigned.kind === 'unrestricted') return true
+  if (assigned.kind === 'none') return false
+  if (docOrgId === principal.orgId) return false
+  return assigned.practiceOrgIds.includes(docOrgId)
 }
 
 export async function resolveHost(
@@ -115,7 +147,14 @@ export async function resolveHost(
   hostSlug: string,
   principal: Principal,
 ): Promise<ResolvedHost | null> {
-  const scopeOrgIds = await resolveReadableOpsScopeOrgIds(dataSource, principal)
+  const hostFeatureKeys =
+    hostType === 'equipment'
+      ? (['operational.equipment.manage'] as const)
+      : (['operational.facilities.manage'] as const)
+  const scopeOrgIds = await resolveReadableOpsScopeOrgIds(dataSource, principal, {
+    featureKeys: hostFeatureKeys,
+  })
+  if (scopeOrgIds.length === 0) return null
   switch (hostType) {
     case 'org': {
       // Self org, or a practice in IWMS ops scope (portfolio drill-in).
@@ -204,9 +243,21 @@ export async function findDocumentInOpsScope(
   principal: Principal,
 ): Promise<Document | null> {
   const scopeOrgIds = await resolveReadableOpsScopeOrgIds(dataSource, principal)
-  return dataSource.getRepository(Document).findOne({
+  if (scopeOrgIds.length === 0) return null
+  const doc = await dataSource.getRepository(Document).findOne({
     where: { slug, orgId: In(scopeOrgIds) },
   })
+  if (doc == null) return null
+
+  const ht = hostTypeKey(doc.hostType)
+  const assigned = await resolveAssignedPractices(dataSource, principal, hostFeatureKey(ht))
+  if (assigned.kind === 'unrestricted') return doc
+  // When feature is unassigned, return doc so the caller's hostFeatureProblem emits 403.
+  if (assigned.kind === 'none') return doc
+  // Network-org host under selected-practices assignment returns doc so hostFeatureProblem emits 403.
+  if (doc.orgId === principal.orgId) return doc
+  // Practice-owned host must be in the assignment for this host type's own feature key; otherwise 404.
+  return assigned.practiceOrgIds.includes(doc.orgId) ? doc : null
 }
 
 async function ownerPracticeOrgIdForDocuments(
@@ -214,7 +265,9 @@ async function ownerPracticeOrgIdForDocuments(
   principal: Principal,
   ownerPracticeSlug: string,
 ): Promise<{ kind: 'org'; orgId: number } | ProblemResult> {
-  const scope = await readableOpsScope(dataSource, principal)
+  const scope = await readableOpsScope(dataSource, principal, {
+    featureKeys: ['operational.facilities.manage', 'operational.equipment.manage'],
+  })
   if (scope == null) {
     return problemResult(404, PROBLEM_TYPES.notFound, 'Organization not found')
   }
@@ -431,7 +484,9 @@ export async function listDocuments(
       const restricted = unrestrictedNonclinicalProblem(principal.nonclinicalScope)
       if (restricted != null) return restricted
     }
-    const featureDenied = await hostFeatureProblem(dataSource, principal, 'org')
+    const featureDenied = await hostFeatureProblem(dataSource, principal, 'org', {
+      hostOrgId: scope === 'org' ? listOrgId : undefined,
+    })
     if (featureDenied != null) return featureDenied
     if (ownerPracticeSlug != null) {
       const orgHost = DOCUMENT_HOST_TYPE_BY_KEY.get('org')
@@ -456,12 +511,19 @@ export async function listDocuments(
       )
     }
     const hostType = hostDef.key as DocumentHostTypeKey
-    const featureDenied = await hostFeatureProblem(dataSource, principal, hostType)
+    const featureDenied = await hostFeatureProblem(dataSource, principal, hostType, {
+      hostOrgId:
+        hostType === 'org' && hostSlugQ === principal.orgSlug ? principal.orgId : undefined,
+    })
     if (featureDenied != null) return featureDenied
     const host = await resolveHost(dataSource, hostType, hostSlugQ, principal)
     if (host == null) {
       return problemResult(404, PROBLEM_TYPES.notFound, 'Host not found')
     }
+    const hostOrgDenied = await hostFeatureProblem(dataSource, principal, hostType, {
+      hostOrgId: host.orgId,
+    })
+    if (hostOrgDenied != null) return hostOrgDenied
     if (
       !(await hostVisibleInNonclinicalScope(
         dataSource,
@@ -477,12 +539,33 @@ export async function listDocuments(
   }
 
   const rows = await qb.getMany()
-  const hostMap = await loadHostsForDocuments(dataSource, rows)
-  const uploaderIds = rows.map((r) => r.uploadedByUserId).filter((id): id is number => id != null)
+  const assignedCache = new Map<FeatureKey, AssignedPracticeScope>()
+  const getAssigned = async (key: FeatureKey): Promise<AssignedPracticeScope> => {
+    const hit = assignedCache.get(key)
+    if (hit != null) return hit
+    const resolved = await resolveAssignedPractices(dataSource, principal, key)
+    assignedCache.set(key, resolved)
+    return resolved
+  }
+
+  const permittedRows: Document[] = []
+  for (const d of rows) {
+    const ht = hostTypeKey(d.hostType)
+    const assigned = await getAssigned(hostFeatureKey(ht))
+    if (!docOrgAllowedForAssignedScope(principal, d.orgId, assigned)) {
+      continue
+    }
+    permittedRows.push(d)
+  }
+
+  const hostMap = await loadHostsForDocuments(dataSource, permittedRows)
+  const uploaderIds = permittedRows
+    .map((r) => r.uploadedByUserId)
+    .filter((id): id is number => id != null)
   const uploaderMap = await loadUploaderSlugs(dataSource, uploaderIds)
 
   const out: DocumentResponse[] = []
-  for (const d of rows) {
+  for (const d of permittedRows) {
     const ht = hostTypeKey(d.hostType)
     if (
       !(await hostVisibleInNonclinicalScope(dataSource, principal.nonclinicalScope, ht, d.hostId))
@@ -517,7 +600,7 @@ export async function getDocument(
     return problemResult(404, PROBLEM_TYPES.notFound, 'Document not found')
   }
   const ht = hostTypeKey(d.hostType)
-  const featureDenied = await hostFeatureProblem(dataSource, principal, ht)
+  const featureDenied = await hostFeatureProblem(dataSource, principal, ht, { hostOrgId: d.orgId })
   if (featureDenied != null) return featureDenied
   if (
     !(await hostVisibleInNonclinicalScope(dataSource, principal.nonclinicalScope, ht, d.hostId))

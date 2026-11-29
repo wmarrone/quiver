@@ -47,7 +47,7 @@ const mapPath = fileURLToPath(new URL('../../classification-map.yaml', import.me
 describe('loadMap', () => {
   it('loads map v11 with a format on every scrub_fake entry (QVR-19-AC28)', () => {
     const loaded = loadMap(mapPath)
-    expect(loaded.map.map_version).toBe(16)
+    expect(loaded.map.map_version).toBe(18)
     const rules = loaded.map.audit_resource_id ?? []
     expect(rules.map(({ notes: _notes, ...rule }) => rule)).toEqual([
       { resource_type: 'platform_setting', action: 'keep' },
@@ -102,7 +102,7 @@ describe('loadMap', () => {
       }
     }
     const fakes = loaded.map.entries.filter((entry) => entry.action === 'scrub_fake')
-    expect(fakes).toHaveLength(125)
+    expect(fakes).toHaveLength(126)
     for (const entry of fakes) expect(entry.fake_format).toBeTruthy()
   })
 

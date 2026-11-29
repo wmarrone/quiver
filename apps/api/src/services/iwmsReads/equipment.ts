@@ -148,7 +148,10 @@ export async function listEquipment(
 ): Promise<IwmsReadResult<EquipmentResponse[]>> {
   const denied = nonclinicalAccessProblem(principal.nonclinicalScope)
   if (denied != null) return denied
-  const scopeOrgIds = await resolveReadableOpsScopeOrgIds(dataSource, principal)
+  const scopeOrgIds = await resolveReadableOpsScopeOrgIds(dataSource, principal, {
+    featureKeys: ['operational.equipment.manage'],
+  })
+  if (scopeOrgIds.length === 0) return readOk([])
   const qb = dataSource
     .getRepository(Equipment)
     .createQueryBuilder('e')
@@ -200,7 +203,10 @@ export async function getEquipment(
   if (denied != null) return denied
   const slug = slugParamResult(query.slug, 'Equipment', 'format-or-missing')
   if (slug.kind === 'problem') return slug
-  const scopeOrgIds = await resolveReadableOpsScopeOrgIds(dataSource, principal)
+  const scopeOrgIds = await resolveReadableOpsScopeOrgIds(dataSource, principal, {
+    featureKeys: ['operational.equipment.manage'],
+  })
+  if (scopeOrgIds.length === 0) return notFound()
   const e = await dataSource.getRepository(Equipment).findOne({
     where: { slug: slug.slug, orgId: In(scopeOrgIds) },
   })

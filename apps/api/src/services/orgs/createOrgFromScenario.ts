@@ -654,3 +654,169 @@ export async function createOrgFromScenario(
     audits,
   }
 }
+
+export type OrgFromScenarioPreview = {
+  scenarioId: CreateOrgFromScenarioRequest['scenarioId']
+  primary: {
+    name: string
+    type: number
+    isPracticeGroup: boolean
+    isHipaaCe: boolean
+    ehrSystem: number | null
+    ehrPracticeId: string | null
+    accessFamilies: AccessFamilies | null
+  }
+  nestedOrgs: Array<{
+    role: OrgWizardRelatedRole
+    name: string
+    type: number
+    isPracticeGroup: boolean
+    isHipaaCe: boolean
+  }>
+  plannedEdges: Array<{
+    role: string
+    sourceLabel: string
+    targetLabel: string
+    context: number
+    isHipaaBa: boolean
+  }>
+}
+
+/**
+ * Read-only preview of `createOrgFromScenario` (R9). Runs the exact same scenario validation
+ * without mutating any rows.
+ */
+export async function previewOrgFromScenario(
+  dataSource: DataSource,
+  body: CreateOrgFromScenarioRequest,
+): Promise<OrgFromScenarioPreview> {
+  assertScenarioOrgType(body)
+  const primaryForcedPg =
+    body.scenarioId === 'practice_group'
+      ? true
+      : body.scenarioId === 'network_region'
+        ? false
+        : undefined
+  const isPracticeGroup =
+    body.org.type === NETWORK_CODE ? (primaryForcedPg ?? body.org.isPracticeGroup ?? false) : false
+  const isHipaaCe =
+    isHipaaCePracticeType(body.org.type) || isPracticeGroup || (body.org.isHipaaCe ?? false)
+  const ehrSystem = body.org.ehrSystem ?? null
+  const ehrPracticeId =
+    ehrSystem == null
+      ? null
+      : body.org.ehrPracticeId != null && body.org.ehrPracticeId.trim() !== ''
+        ? body.org.ehrPracticeId.trim()
+        : null
+  const ehrCheck = validateEhrBinding(ehrSystem, ehrPracticeId)
+  if (!ehrCheck.ok) {
+    throw new OrgFromScenarioError(400, 'Invalid request', ehrCheck.message)
+  }
+  const families = resolveFamilies(body, body.org.type)
+  assertSupportClinicalRequiresBa(body.org.type, families, body.isHipaaBa, body.related)
+
+  const allowedRoles = allowedRolesForScenario(body.scenarioId, body.org.type, isPracticeGroup)
+  const nestedOrgs: OrgFromScenarioPreview['nestedOrgs'] = []
+  const plannedEdges: OrgFromScenarioPreview['plannedEdges'] = []
+
+  const repo = dataSource.getRepository(Org)
+  for (const item of body.related ?? []) {
+    if (!allowedRoles.has(item.role)) {
+      throw new OrgFromScenarioError(
+        400,
+        'Invalid request',
+        `Related role ${item.role} is not allowed for this scenario.`,
+      )
+    }
+    if ('orgSlug' in item) {
+      const found = await repo.findOne({ where: { slug: item.orgSlug } })
+      if (found == null || found.deactivatedAt != null) {
+        throw new OrgFromScenarioError(
+          400,
+          'Invalid reference',
+          `Related organization ${item.orgSlug} was not found.`,
+        )
+      }
+      assertRelatedType(item.role, found)
+      const context =
+        item.role === 'owned_group'
+          ? HOLDING
+          : item.role === 'stakeholder_target'
+            ? STAKEHOLDER
+            : item.role === 'support_client'
+              ? SUPPORT_SERVICE
+              : PORTFOLIO
+      plannedEdges.push({
+        role: item.role,
+        sourceLabel: body.org.name,
+        targetLabel: found.slug,
+        context,
+        isHipaaBa: context === SUPPORT_SERVICE ? (body.isHipaaBa ?? false) : false,
+      })
+    } else {
+      const createForcedPg = item.role === 'owned_group' ? true : undefined
+      const nestedPg =
+        item.create.type === NETWORK_CODE
+          ? (createForcedPg ?? item.create.isPracticeGroup ?? false)
+          : false
+      const nestedCe =
+        isHipaaCePracticeType(item.create.type) || nestedPg || (item.create.isHipaaCe ?? false)
+      nestedOrgs.push({
+        role: item.role,
+        name: item.create.name,
+        type: item.create.type,
+        isPracticeGroup: nestedPg,
+        isHipaaCe: nestedCe,
+      })
+      const context =
+        item.role === 'owned_group'
+          ? HOLDING
+          : item.role === 'stakeholder_target'
+            ? STAKEHOLDER
+            : item.role === 'support_client'
+              ? SUPPORT_SERVICE
+              : PORTFOLIO
+      plannedEdges.push({
+        role: item.role,
+        sourceLabel: body.org.name,
+        targetLabel: item.create.name,
+        context,
+        isHipaaBa: context === SUPPORT_SERVICE ? (body.isHipaaBa ?? false) : false,
+      })
+    }
+  }
+
+  if (body.parentOrgSlug != null) {
+    const parent = await repo.findOne({ where: { slug: body.parentOrgSlug } })
+    if (parent == null || parent.deactivatedAt != null) {
+      throw new OrgFromScenarioError(
+        400,
+        'Invalid reference',
+        `Parent organization ${body.parentOrgSlug} was not found.`,
+      )
+    }
+    assertParentCanOwn(parent, body)
+    plannedEdges.push({
+      role: 'parent',
+      sourceLabel: parent.slug,
+      targetLabel: body.org.name,
+      context: isHipaaCePracticeType(body.org.type) ? PORTFOLIO : HOLDING,
+      isHipaaBa: false,
+    })
+  }
+
+  return {
+    scenarioId: body.scenarioId,
+    primary: {
+      name: body.org.name,
+      type: body.org.type,
+      isPracticeGroup,
+      isHipaaCe,
+      ehrSystem,
+      ehrPracticeId,
+      accessFamilies: families,
+    },
+    nestedOrgs,
+    plannedEdges,
+  }
+}

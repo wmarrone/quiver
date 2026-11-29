@@ -30,12 +30,15 @@ function guardTable(): string {
   return blob
 }
 
-const GUARD_TABLE_SHA256 = '2677577c45ed80abc59c62c63427484909057f6ea4451aaea26b8e34fa17b69b'
+const GUARD_TABLE_SHA256 = 'a50fdb20f83bab5d1479193e9ee98b70afcf602add5a83eff8bf668a4dcf29af'
 
 describe('definition route guards (QVR-83 AC8)', () => {
   it('keeps the merged guard set for vcp, archimedes, financial, rpt, marketing, and cdr', () => {
     const table = guardTable()
     expect(createHash('sha256').update(table).digest('hex')).toBe(GUARD_TABLE_SHA256)
+    expect(table).toContain(
+      "vcp.ts|r.get('/planner/bind-targets', plannerGuard, planner.getBindTargets)",
+    )
     expect(table).toContain(
       "vcp.ts|r.post('/plans/:slug/status', plansGuard, operationalWrite, plans.setStatus)",
     )

@@ -174,6 +174,7 @@ describe('platformSettingsInternalController', () => {
           bullseye: { defaultChart: { rings: 3, breakpoints: [5, 10, 15] } },
           platform: {
             assistantMcp: false,
+            assistantMcpOperator: false,
             assistantMcpWrite: false,
             assistantMcpWritePerMinute: 300,
             assistantMcpWritePerDay: 0,

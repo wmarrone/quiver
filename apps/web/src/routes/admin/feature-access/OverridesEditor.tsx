@@ -1,3 +1,4 @@
+import { useOrgFeatureHolders } from '@/hooks/useAccessVisibility'
 import { useApiClient } from '@/providers/ApiClientProvider'
 import { Button } from '@quiver/core-ui/components/ui/button'
 import { Label } from '@quiver/core-ui/components/ui/label'
@@ -8,7 +9,9 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@quiver/core-ui/components/ui/select'
-import { roleKeyDisplayLabel, type FeatureKey, type RoleKey } from '@quiver/types'
+import { ORG_TYPE_BY_KEY, roleKeyDisplayLabel, type FeatureKey, type RoleKey } from '@quiver/types'
+
+const NETWORK_ORG_TYPE_CODE = ORG_TYPE_BY_KEY.get('network')!.code
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useMemo, useState } from 'react'
 import { toast } from 'sonner'
@@ -78,6 +81,11 @@ export function OverridesEditor() {
     queryFn: () => client.orgs.getFeatureAccessOverrides(orgSlug),
     enabled: orgSlug.length > 0,
   })
+  const holdersQuery = useOrgFeatureHolders(orgSlug || undefined, undefined, orgSlug.length > 0)
+  const isRegularNetwork =
+    selectedOrg != null &&
+    selectedOrg.type === NETWORK_ORG_TYPE_CODE &&
+    !selectedOrg.isPracticeGroup
   const [matrix, setMatrix] = useState<OverridesMatrix>(emptyOverridesMatrix())
   const [savedMatrix, setSavedMatrix] = useState<OverridesMatrix>(emptyOverridesMatrix())
   const [dialog, setDialog] = useState<{ open: boolean; mode: TemplateDialogMode }>({
@@ -107,6 +115,7 @@ export function OverridesEditor() {
       toast.success('Overrides saved.')
       await qc.invalidateQueries({ queryKey: ['featureAccessOverrides', orgSlug] })
       await qc.invalidateQueries({ queryKey: ['featureAccess'] })
+      await qc.invalidateQueries({ queryKey: ['orgFeatureHolders'] })
     },
     onError: () => toast.error('Could not save overrides.'),
   })
@@ -127,6 +136,7 @@ export function OverridesEditor() {
       await qc.invalidateQueries({ queryKey: ['featureAccessOverrides', orgSlug] })
       await qc.invalidateQueries({ queryKey: ['featureAccess'] })
       await qc.invalidateQueries({ queryKey: ['featureAccessApplyPreview', orgSlug] })
+      await qc.invalidateQueries({ queryKey: ['orgFeatureHolders'] })
     },
     onError: () => toast.error('Could not apply template.'),
   })
@@ -235,37 +245,68 @@ export function OverridesEditor() {
       ) : overridesQuery.isLoading ? (
         <p className="text-muted-foreground text-sm">Loading…</p>
       ) : (
-        <AppFeatureAccessAccordion
-          roles={overrideColumns}
-          roleLabel={roleColumnLabel}
-          getFeatureAccess={(featureKey, role) =>
-            matrix.features[featureKey]?.[role as OverrideRoleColumn] ?? 'disabled'
-          }
-          onFeatureAccessChange={(featureKey, role, next) =>
-            setMatrix((m) =>
-              setOverrideFeatureCell(m, featureKey, role as OverrideRoleColumn, next),
-            )
-          }
-          onClearNavSection={(sectionKey) =>
-            setMatrix((m) =>
-              selectedOrg != null
-                ? clearNavSectionInOverridesMatrix(m, sectionKey, overrideColumns, selectedOrg.type)
-                : m,
-            )
-          }
-          onEnableNavSection={(sectionKey) =>
-            setMatrix((m) =>
-              selectedOrg != null
-                ? enableNavSectionInOverridesMatrix(
-                    m,
-                    sectionKey,
-                    overrideColumns,
-                    selectedOrg.type,
-                  )
-                : m,
-            )
-          }
-        />
+        <>
+          {holdersQuery.isError ? (
+            <div
+              role="alert"
+              className="border-destructive/40 bg-destructive/5 flex flex-wrap items-center justify-between gap-2 rounded-md border px-3 py-2 text-xs"
+            >
+              <span className="text-destructive">
+                Holder counts could not be loaded. Editing overrides is still available.
+              </span>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => void holdersQuery.refetch()}
+              >
+                Retry counts
+              </Button>
+            </div>
+          ) : null}
+          <AppFeatureAccessAccordion
+            roles={overrideColumns}
+            roleLabel={roleColumnLabel}
+            holdersOrgSlug={orgSlug}
+            holderCounts={holdersQuery.data?.countsByFeature}
+            holdersStatus={
+              holdersQuery.isError ? 'error' : holdersQuery.isPending ? 'loading' : 'ready'
+            }
+            isRegularNetwork={isRegularNetwork}
+            getFeatureAccess={(featureKey, role) =>
+              matrix.features[featureKey]?.[role as OverrideRoleColumn] ?? 'disabled'
+            }
+            onFeatureAccessChange={(featureKey, role, next) =>
+              setMatrix((m) =>
+                setOverrideFeatureCell(m, featureKey, role as OverrideRoleColumn, next),
+              )
+            }
+            onClearNavSection={(sectionKey) =>
+              setMatrix((m) =>
+                selectedOrg != null
+                  ? clearNavSectionInOverridesMatrix(
+                      m,
+                      sectionKey,
+                      overrideColumns,
+                      selectedOrg.type,
+                    )
+                  : m,
+              )
+            }
+            onEnableNavSection={(sectionKey) =>
+              setMatrix((m) =>
+                selectedOrg != null
+                  ? enableNavSectionInOverridesMatrix(
+                      m,
+                      sectionKey,
+                      overrideColumns,
+                      selectedOrg.type,
+                    )
+                  : m,
+              )
+            }
+          />
+        </>
       )}
     </div>
   )

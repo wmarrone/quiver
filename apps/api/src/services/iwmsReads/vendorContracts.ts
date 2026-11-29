@@ -180,7 +180,10 @@ export async function listVendorContracts(
 ): Promise<IwmsReadResult<VendorContractResponse[]>> {
   const denied = nonclinicalAccessProblem(principal.nonclinicalScope)
   if (denied != null) return denied
-  const scopeOrgIds = await resolveReadableOpsScopeOrgIds(dataSource, principal)
+  const scopeOrgIds = await resolveReadableOpsScopeOrgIds(dataSource, principal, {
+    featureKeys: ['operational.facilities.manage'],
+  })
+  if (scopeOrgIds.length === 0) return readOk([])
   const qb = dataSource
     .getRepository(VendorContract)
     .createQueryBuilder('vc')
@@ -247,7 +250,10 @@ export async function getVendorContract(
   if (denied != null) return denied
   const slug = slugParamResult(query.slug, 'Vendor contract', 'format-or-missing')
   if (slug.kind === 'problem') return slug
-  const scopeOrgIds = await resolveReadableOpsScopeOrgIds(dataSource, principal)
+  const scopeOrgIds = await resolveReadableOpsScopeOrgIds(dataSource, principal, {
+    featureKeys: ['operational.facilities.manage'],
+  })
+  if (scopeOrgIds.length === 0) return notFound()
   const row = await dataSource.getRepository(VendorContract).findOne({
     where: { slug: slug.slug, orgId: In(scopeOrgIds) },
   })

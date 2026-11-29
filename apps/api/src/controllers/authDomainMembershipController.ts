@@ -222,7 +222,11 @@ export function createAuthDomainMembershipController(dataSource: DataSource): {
       const p = requirePrincipal(req)
       const audit = auditW(req)
 
-      let saved: { row: AuthDomainOrgMembership; changed: string[] } | null = null
+      let saved: {
+        row: AuthDomainOrgMembership
+        changed: string[]
+        before: { jitEnabled: boolean; isPrimaryForJit: boolean }
+      } | null = null
       try {
         saved = await dataSource.transaction(async (em) => {
           const repo = em.getRepository(AuthDomainOrgMembership)
@@ -232,6 +236,10 @@ export function createAuthDomainMembershipController(dataSource: DataSource): {
           }
           if (row.isOwner) {
             throw new OwnerMembershipImmutableError()
+          }
+          const before = {
+            jitEnabled: row.jitEnabled,
+            isPrimaryForJit: row.isPrimaryForJit,
           }
           const changed: string[] = []
           if (parsed.value.jitEnabled != null) {
@@ -257,7 +265,7 @@ export function createAuthDomainMembershipController(dataSource: DataSource): {
             }
           }
           await repo.save(row)
-          return { row, changed }
+          return { row, changed, before }
         })
       } catch (e) {
         if (e instanceof PrimaryRequiresJitError) {
@@ -288,7 +296,7 @@ export function createAuthDomainMembershipController(dataSource: DataSource): {
         return
       }
 
-      const { row, changed } = saved
+      const { row, changed, before } = saved
       await audit.log(
         {
           action: 'AUTH_DOMAIN_MEMBERSHIP_UPDATED',
@@ -298,6 +306,11 @@ export function createAuthDomainMembershipController(dataSource: DataSource): {
             authDomainSlug: ad.slug,
             orgSlug: org.slug,
             changed,
+            before,
+            after: {
+              jitEnabled: row.jitEnabled,
+              isPrimaryForJit: row.isPrimaryForJit,
+            },
           },
         },
         p,
@@ -350,6 +363,10 @@ export function createAuthDomainMembershipController(dataSource: DataSource): {
 
       const p = requirePrincipal(req)
       const audit = auditW(req)
+      const before = {
+        jitEnabled: row.jitEnabled,
+        isPrimaryForJit: row.isPrimaryForJit,
+      }
       await dataSource.getRepository(AuthDomainOrgMembership).delete({
         authDomainId: ad.id,
         orgId: org.id,
@@ -359,7 +376,7 @@ export function createAuthDomainMembershipController(dataSource: DataSource): {
           action: 'AUTH_DOMAIN_MEMBERSHIP_REMOVED',
           resourceType: 'auth_domain',
           resourceId: ad.id,
-          details: { authDomainSlug: ad.slug, orgSlug: org.slug },
+          details: { authDomainSlug: ad.slug, orgSlug: org.slug, before },
         },
         p,
       )

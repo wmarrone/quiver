@@ -13,6 +13,7 @@ import {
   type OrgEhrConnectionSyncResponse,
 } from '@quiver/types'
 import { CdrAppointmentType } from '../entities/CdrAppointmentType'
+import { canPrincipalAccessPhi } from '../services/authz/withinOrg'
 import { CdrEhrUser } from '../entities/CdrEhrUser'
 import { Location } from '../entities/Location'
 import { CdrPatient } from '../entities/CdrPatient'
@@ -303,7 +304,7 @@ export function createCdrPatientController(deps: MountCdrRoutesDeps): {
         }
       }
 
-      const canPhi = p.canAccessPhi === true
+      const canPhi = canPrincipalAccessPhi(p)
       const patientCapture =
         patientCaptureId != null ? (captureById.get(patientCaptureId) ?? null) : null
 
@@ -455,7 +456,7 @@ export function createCdrPatientController(deps: MountCdrRoutesDeps): {
       const providerById = new Map(providers.map((prov) => [prov.id, prov]))
       const typeById = new Map(types.map((t) => [t.id, t]))
       const captureById = new Map(captures.map((c) => [c.id, c]))
-      const canPhi = p.canAccessPhi === true
+      const canPhi = canPrincipalAccessPhi(p)
 
       const items = visits.map((visit) => {
         const location =
@@ -544,7 +545,7 @@ export function createCdrPatientController(deps: MountCdrRoutesDeps): {
             })
           : []
       const captureById = new Map(captures.map((c) => [c.id, c]))
-      const canPhi = p.canAccessPhi === true
+      const canPhi = canPrincipalAccessPhi(p)
 
       const items = devices.map((device) => {
         const deviceCapture =

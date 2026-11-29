@@ -1,3 +1,4 @@
+import { UserAccessTab } from '@/components/users/UserAccessTab'
 import { UserMembershipsPanel } from '@/components/users/UserMembershipsPanel'
 import { useOrg } from '@/hooks/useOrg'
 import { useUserGet } from '@/hooks/useUsers'
@@ -75,6 +76,7 @@ export default function PlatformOrgUserDetailRoute() {
           <Tabs defaultValue="memberships">
             <TabsList>
               <TabsTrigger value="memberships">Memberships</TabsTrigger>
+              <TabsTrigger value="access">Access</TabsTrigger>
             </TabsList>
             <TabsContent value="memberships" className="mt-4">
               <UserMembershipsPanel
@@ -89,6 +91,9 @@ export default function PlatformOrgUserDetailRoute() {
                   )
                 }}
               />
+            </TabsContent>
+            <TabsContent value="access" className="mt-4">
+              <UserAccessTab userSlug={user.slug} />
             </TabsContent>
           </Tabs>
         </>

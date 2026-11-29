@@ -30,12 +30,17 @@ function orgToResponse(o: Org): OrgResponse {
   }
 }
 
-function relToResponse(r: OrgRelationship): OrgRelationshipResponse {
+function relToResponse(
+  r: OrgRelationship,
+  slugById: ReadonlyMap<number, string>,
+): OrgRelationshipResponse {
   return {
     id: r.id,
     slug: r.slug,
     sourceOrgId: r.sourceOrgId,
     targetOrgId: r.targetOrgId,
+    sourceOrgSlug: slugById.get(r.sourceOrgId) ?? '',
+    targetOrgSlug: slugById.get(r.targetOrgId) ?? '',
     context: r.context,
     isHipaaBa: r.isHipaaBa,
     metadata: r.metadata,
@@ -71,13 +76,14 @@ export class OrgNetworkService {
     const relWhere = query.includeDeactivated ? {} : { deactivatedAt: IsNull() }
     const relRows = await relRepo.find({ where: relWhere, order: { id: 'ASC' } })
     const orgIds = new Set(orgs.map((o) => o.id))
+    const slugById = new Map(orgs.map((o) => [o.id, o.slug]))
     const relationships = relRows
       .filter(
         (r) =>
           relationshipMatchesFilters(r, query.contextCodes, query.hipaaBaOnly) &&
           (query.includeDeactivated || (orgIds.has(r.sourceOrgId) && orgIds.has(r.targetOrgId))),
       )
-      .map(relToResponse)
+      .map((r) => relToResponse(r, slugById))
 
     const orgResponses = orgs.map(orgToResponse)
     const accessByOrgSlug = await this.buildAccessOverlay(
@@ -164,6 +170,7 @@ export class OrgNetworkService {
     }
 
     const returnedOrgIds = new Set(orgResponses.map((o) => o.id))
+    const slugById = new Map(orgResponses.map((o) => [o.id, o.slug]))
     const relationships = filteredRels
       .filter(
         (r) =>
@@ -171,7 +178,7 @@ export class OrgNetworkService {
           returnedOrgIds.has(r.sourceOrgId) &&
           returnedOrgIds.has(r.targetOrgId),
       )
-      .map(relToResponse)
+      .map((r) => relToResponse(r, slugById))
 
     const accessByOrgSlug = await this.buildAccessOverlay(
       query.perspectiveSlug,

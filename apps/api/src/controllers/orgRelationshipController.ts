@@ -32,6 +32,12 @@ import {
   supportServiceClinicalRequiresAllOutgoingBa,
 } from '../services/featureAccess/supportServiceClinicalBa'
 import { pruneGroupMembershipsReachedThrough } from '../services/operational/groupMembershipCascade'
+import {
+  emitPrunedFeatureAssignmentAudits,
+  pruneFeatureAssignmentsReachedThrough,
+  type PrunedFeatureAssignmentAudit,
+} from '../services/featureAccess/pruneFeatureAssignments'
+import type { AuditLogWriter } from '../services/audit/AuditLogWriter'
 
 const PORTFOLIO_CONTEXT_CODE = RELATIONSHIP_CONTEXT_BY_KEY.get('portfolio')!.code
 const HOLDING_CONTEXT_CODE = RELATIONSHIP_CONTEXT_BY_KEY.get('holding')!.code
@@ -44,7 +50,7 @@ function isPracticeOrgType(typeCode: number): boolean {
 
 class OrgEndpointUnavailableError extends Error {
   constructor() {
-    super('sourceOrgId and targetOrgId must refer to existing organizations.')
+    super('sourceOrgSlug and targetOrgSlug must refer to existing organizations.')
     this.name = 'OrgEndpointUnavailableError'
   }
 }
@@ -64,12 +70,17 @@ function mysqlDuplicateOrgRelIndex(err: unknown): 'owner_active_target' | 'tripl
   return null
 }
 
-function relToResponse(r: OrgRelationship): OrgRelationshipResponse {
+function relToResponse(
+  r: OrgRelationship,
+  orgSlugById: ReadonlyMap<number, string>,
+): OrgRelationshipResponse {
   return {
     id: r.id,
     slug: r.slug,
     sourceOrgId: r.sourceOrgId,
     targetOrgId: r.targetOrgId,
+    sourceOrgSlug: orgSlugById.get(r.sourceOrgId) ?? '',
+    targetOrgSlug: orgSlugById.get(r.targetOrgId) ?? '',
     context: r.context,
     isHipaaBa: r.isHipaaBa,
     metadata: r.metadata,
@@ -77,6 +88,25 @@ function relToResponse(r: OrgRelationship): OrgRelationshipResponse {
     createdAt: r.createdAt.toISOString(),
     updatedAt: r.updatedAt.toISOString(),
   }
+}
+
+async function loadOrgSlugMap(
+  dataSource: DataSource,
+  rows: readonly OrgRelationship[],
+): Promise<Map<number, string>> {
+  const ids = new Set<number>()
+  for (const r of rows) {
+    ids.add(r.sourceOrgId)
+    ids.add(r.targetOrgId)
+  }
+  if (ids.size === 0) return new Map()
+  const orgs = await dataSource
+    .getRepository(Org)
+    .createQueryBuilder('o')
+    .select(['o.id', 'o.slug'])
+    .where('o.id IN (:...ids)', { ids: [...ids] })
+    .getMany()
+  return new Map(orgs.map((o) => [o.id, o.slug]))
 }
 
 export function createOrgRelationshipController(dataSource: DataSource): {
@@ -94,15 +124,40 @@ export function createOrgRelationshipController(dataSource: DataSource): {
         sendProblem(res, 400, PROBLEM_TYPES.badRequest, 'Invalid query', parsed.message)
         return
       }
+      const orgRepo = dataSource.getRepository(Org)
+      let sourceOrgId: number | null = null
+      let targetOrgId: number | null = null
+      if (parsed.value.sourceOrgSlug != null) {
+        const src = await orgRepo.findOne({
+          where: { slug: parsed.value.sourceOrgSlug },
+          select: ['id'],
+        })
+        if (src == null) {
+          res.json([])
+          return
+        }
+        sourceOrgId = src.id
+      }
+      if (parsed.value.targetOrgSlug != null) {
+        const tgt = await orgRepo.findOne({
+          where: { slug: parsed.value.targetOrgSlug },
+          select: ['id'],
+        })
+        if (tgt == null) {
+          res.json([])
+          return
+        }
+        targetOrgId = tgt.id
+      }
       const qb = dataSource
         .getRepository(OrgRelationship)
         .createQueryBuilder('r')
         .orderBy('r.id', 'ASC')
-      if (parsed.value.sourceOrgId != null) {
-        qb.andWhere('r.sourceOrgId = :s', { s: parsed.value.sourceOrgId })
+      if (sourceOrgId != null) {
+        qb.andWhere('r.sourceOrgId = :s', { s: sourceOrgId })
       }
-      if (parsed.value.targetOrgId != null) {
-        qb.andWhere('r.targetOrgId = :t', { t: parsed.value.targetOrgId })
+      if (targetOrgId != null) {
+        qb.andWhere('r.targetOrgId = :t', { t: targetOrgId })
       }
       if (parsed.value.context != null) {
         qb.andWhere('r.context = :c', { c: parsed.value.context })
@@ -111,7 +166,8 @@ export function createOrgRelationshipController(dataSource: DataSource): {
         qb.andWhere('r.deactivatedAt IS NULL')
       }
       const rows = await qb.getMany()
-      res.json(rows.map(relToResponse))
+      const slugMap = await loadOrgSlugMap(dataSource, rows)
+      res.json(rows.map((r) => relToResponse(r, slugMap)))
     },
 
     create: async (req: Request, res: Response) => {
@@ -124,7 +180,7 @@ export function createOrgRelationshipController(dataSource: DataSource): {
       if (p == null) {
         return
       }
-      if (parsed.value.sourceOrgId === parsed.value.targetOrgId) {
+      if (parsed.value.sourceOrgSlug === parsed.value.targetOrgSlug) {
         sendProblem(
           res,
           400,
@@ -136,8 +192,8 @@ export function createOrgRelationshipController(dataSource: DataSource): {
       }
       const orgRepo = dataSource.getRepository(Org)
       const [src, tgt] = await Promise.all([
-        orgRepo.findOne({ where: { id: parsed.value.sourceOrgId } }),
-        orgRepo.findOne({ where: { id: parsed.value.targetOrgId } }),
+        orgRepo.findOne({ where: { slug: parsed.value.sourceOrgSlug } }),
+        orgRepo.findOne({ where: { slug: parsed.value.targetOrgSlug } }),
       ])
       if (src == null || tgt == null || src.deactivatedAt != null || tgt.deactivatedAt != null) {
         sendProblem(
@@ -145,10 +201,12 @@ export function createOrgRelationshipController(dataSource: DataSource): {
           400,
           PROBLEM_TYPES.badRequest,
           'Invalid reference',
-          'sourceOrgId and targetOrgId must refer to existing organizations.',
+          'sourceOrgSlug and targetOrgSlug must refer to existing organizations.',
         )
         return
       }
+      const sourceOrgId = src.id
+      const targetOrgId = tgt.id
       const pairing = validatePairing(src.type, parsed.value.context, tgt.type)
       if (!pairing.ok) {
         await recordAuditEvent(
@@ -160,8 +218,10 @@ export function createOrgRelationshipController(dataSource: DataSource): {
             details: {
               reason: 'relationship_type_pairing',
               message: pairing.message,
-              sourceOrgId: parsed.value.sourceOrgId,
-              targetOrgId: parsed.value.targetOrgId,
+              sourceOrgId,
+              targetOrgId,
+              sourceOrgSlug: src.slug,
+              targetOrgSlug: tgt.slug,
               context: parsed.value.context,
             },
           },
@@ -178,8 +238,10 @@ export function createOrgRelationshipController(dataSource: DataSource): {
             resourceId: 0,
             details: {
               reason: 'stakeholder_forbids_hipaa_ba',
-              sourceOrgId: parsed.value.sourceOrgId,
-              targetOrgId: parsed.value.targetOrgId,
+              sourceOrgId,
+              targetOrgId,
+              sourceOrgSlug: src.slug,
+              targetOrgSlug: tgt.slug,
               context: parsed.value.context,
             },
           },
@@ -197,15 +259,12 @@ export function createOrgRelationshipController(dataSource: DataSource): {
       if (parsed.value.context === PORTFOLIO_CONTEXT_CODE && isPracticeOrgType(tgt.type)) {
         const activePortfolioParent = await relRepo.findOne({
           where: {
-            targetOrgId: parsed.value.targetOrgId,
+            targetOrgId,
             context: PORTFOLIO_CONTEXT_CODE,
             deactivatedAt: IsNull(),
           },
         })
-        if (
-          activePortfolioParent != null &&
-          activePortfolioParent.sourceOrgId !== parsed.value.sourceOrgId
-        ) {
+        if (activePortfolioParent != null && activePortfolioParent.sourceOrgId !== sourceOrgId) {
           await recordAuditEvent(
             { dataSource, request: req, principal: p },
             {
@@ -214,8 +273,10 @@ export function createOrgRelationshipController(dataSource: DataSource): {
               resourceId: 0,
               details: {
                 reason: 'practice_single_portfolio_parent',
-                sourceOrgId: parsed.value.sourceOrgId,
-                targetOrgId: parsed.value.targetOrgId,
+                sourceOrgId,
+                targetOrgId,
+                sourceOrgSlug: src.slug,
+                targetOrgSlug: tgt.slug,
                 context: parsed.value.context,
                 existingSourceOrgId: activePortfolioParent.sourceOrgId,
               },
@@ -226,11 +287,7 @@ export function createOrgRelationshipController(dataSource: DataSource): {
         }
       }
       if (parsed.value.context === HOLDING_CONTEXT_CODE) {
-        const hasCycle = await holdingCycleWouldExist(
-          dataSource,
-          parsed.value.sourceOrgId,
-          parsed.value.targetOrgId,
-        )
+        const hasCycle = await holdingCycleWouldExist(dataSource, sourceOrgId, targetOrgId)
         if (hasCycle) {
           await recordAuditEvent(
             { dataSource, request: req, principal: p },
@@ -240,8 +297,10 @@ export function createOrgRelationshipController(dataSource: DataSource): {
               resourceId: 0,
               details: {
                 reason: 'holding_cycle',
-                sourceOrgId: parsed.value.sourceOrgId,
-                targetOrgId: parsed.value.targetOrgId,
+                sourceOrgId,
+                targetOrgId,
+                sourceOrgSlug: src.slug,
+                targetOrgSlug: tgt.slug,
                 context: parsed.value.context,
               },
             },
@@ -252,8 +311,8 @@ export function createOrgRelationshipController(dataSource: DataSource): {
       }
       const duplicate = await relRepo.findOne({
         where: {
-          sourceOrgId: parsed.value.sourceOrgId,
-          targetOrgId: parsed.value.targetOrgId,
+          sourceOrgId,
+          targetOrgId,
           context: parsed.value.context,
           deactivatedAt: IsNull(),
         },
@@ -284,8 +343,10 @@ export function createOrgRelationshipController(dataSource: DataSource): {
               resourceId: 0,
               details: {
                 reason: 'support_service_clinical_requires_ba',
-                sourceOrgId: parsed.value.sourceOrgId,
-                targetOrgId: parsed.value.targetOrgId,
+                sourceOrgId,
+                targetOrgId,
+                sourceOrgSlug: src.slug,
+                targetOrgSlug: tgt.slug,
                 context: parsed.value.context,
               },
             },
@@ -301,8 +362,8 @@ export function createOrgRelationshipController(dataSource: DataSource): {
         }
       }
       const rel = relRepo.create({
-        sourceOrgId: parsed.value.sourceOrgId,
-        targetOrgId: parsed.value.targetOrgId,
+        sourceOrgId,
+        targetOrgId,
         context: parsed.value.context,
         isHipaaBa: parsed.value.isHipaaBa ?? false,
         deactivatedAt: null,
@@ -310,12 +371,9 @@ export function createOrgRelationshipController(dataSource: DataSource): {
       })
       try {
         await dataSource.transaction(async (manager) => {
-          const locked = await lockOrgRows(manager, [
-            parsed.value.sourceOrgId,
-            parsed.value.targetOrgId,
-          ])
-          const lockedSrc = locked.find((o) => o.id === parsed.value.sourceOrgId)
-          const lockedTgt = locked.find((o) => o.id === parsed.value.targetOrgId)
+          const locked = await lockOrgRows(manager, [sourceOrgId, targetOrgId])
+          const lockedSrc = locked.find((o) => o.id === sourceOrgId)
+          const lockedTgt = locked.find((o) => o.id === targetOrgId)
           if (
             lockedSrc == null ||
             lockedTgt == null ||
@@ -333,7 +391,7 @@ export function createOrgRelationshipController(dataSource: DataSource): {
             400,
             PROBLEM_TYPES.badRequest,
             'Invalid reference',
-            'sourceOrgId and targetOrgId must refer to existing organizations.',
+            'sourceOrgSlug and targetOrgSlug must refer to existing organizations.',
           )
           return
         }
@@ -358,8 +416,11 @@ export function createOrgRelationshipController(dataSource: DataSource): {
             resourceType: 'org_relationship',
             resourceId: rel.id,
             details: {
+              slug: rel.slug,
               sourceOrgId: rel.sourceOrgId,
               targetOrgId: rel.targetOrgId,
+              sourceOrgSlug: src.slug,
+              targetOrgSlug: tgt.slug,
               context: rel.context,
               isHipaaBa: rel.isHipaaBa,
             },
@@ -367,7 +428,11 @@ export function createOrgRelationshipController(dataSource: DataSource): {
           p,
         )
       }
-      res.status(201).json(relToResponse(rel))
+      const slugMap = new Map<number, string>([
+        [src.id, src.slug],
+        [tgt.id, tgt.slug],
+      ])
+      res.status(201).json(relToResponse(rel, slugMap))
     },
 
     listByOrgSlug: async (req: Request, res: Response) => {
@@ -387,7 +452,8 @@ export function createOrgRelationshipController(dataSource: DataSource): {
         qb.andWhere('r.deactivatedAt IS NULL')
       }
       const rows = await qb.getMany()
-      res.json(rows.map(relToResponse))
+      const slugMap = await loadOrgSlugMap(dataSource, rows)
+      res.json(rows.map((r) => relToResponse(r, slugMap)))
     },
 
     getBySlug: async (req: Request, res: Response) => {
@@ -407,7 +473,8 @@ export function createOrgRelationshipController(dataSource: DataSource): {
         sendProblem(res, 404, PROBLEM_TYPES.notFound, 'Relationship not found')
         return
       }
-      res.json(relToResponse(r))
+      const slugMap = await loadOrgSlugMap(dataSource, [r])
+      res.json(relToResponse(r, slugMap))
     },
 
     patchBySlug: async (req: Request, res: Response) => {
@@ -500,6 +567,10 @@ export function createOrgRelationshipController(dataSource: DataSource): {
           }
         }
       }
+      const before = {
+        isHipaaBa: r.isHipaaBa,
+        metadata: r.metadata,
+      }
       if (parsed.value.isHipaaBa != null) {
         r.isHipaaBa = parsed.value.isHipaaBa
       }
@@ -516,12 +587,21 @@ export function createOrgRelationshipController(dataSource: DataSource): {
             action: 'RELATIONSHIP_UPDATED',
             resourceType: 'org_relationship',
             resourceId: r.id,
-            details: { slug: r.slug, patch: parsed.value },
+            details: {
+              slug: r.slug,
+              patch: parsed.value,
+              before,
+              after: {
+                isHipaaBa: r.isHipaaBa,
+                metadata: r.metadata,
+              },
+            },
           },
           p,
         )
       }
-      res.json(relToResponse(r))
+      const slugMap = await loadOrgSlugMap(dataSource, [r])
+      res.json(relToResponse(r, slugMap))
     },
 
     remove: async (req: Request, res: Response) => {
@@ -569,31 +649,50 @@ export function createOrgRelationshipController(dataSource: DataSource): {
         }
       }
       const relId = r.id
-      const snap = { ...relToResponse(r) }
+      const slugMap = await loadOrgSlugMap(dataSource, [r])
+      const snap = { ...relToResponse(r, slugMap) }
       const sourceOrgId = r.sourceOrgId
       const pruned = await dataSource.transaction(async (manager) => {
         const txRepo = manager.getRepository(OrgRelationship)
         const row = await txRepo.findOne({ where: { id: relId } })
         if (row == null) {
-          return { removedUnits: 0, removedLocations: 0 }
+          return {
+            removedUnits: 0,
+            removedLocations: 0,
+            prunedAssignmentPractices: 0,
+            autoRevokedAssignments: 0,
+            assignmentAudits: [] as PrunedFeatureAssignmentAudit[],
+          }
         }
         row.deactivatedAt = new Date()
         await txRepo.save(row)
-        return pruneGroupMembershipsReachedThrough(manager, sourceOrgId, { includeSelf: true })
+        const groupPruned = await pruneGroupMembershipsReachedThrough(manager, sourceOrgId, {
+          includeSelf: true,
+        })
+        const assignmentPruned = await pruneFeatureAssignmentsReachedThrough(manager, sourceOrgId, {
+          includeSelf: true,
+          trigger: 'relationship_removed',
+        })
+        return {
+          ...groupPruned,
+          prunedAssignmentPractices: assignmentPruned.prunedPractices,
+          autoRevokedAssignments: assignmentPruned.autoRevokedAssignments,
+          assignmentAudits: assignmentPruned.audits,
+        }
       })
-      const audit = (
-        req as Request & { audit?: { log: (e: object, pr?: Principal) => Promise<void> } }
-      ).audit
+      const audit = (req as Request & { audit?: AuditLogWriter }).audit
       if (audit) {
+        const { assignmentAudits, ...pruneCounts } = pruned
         await audit.log(
           {
             action: 'RELATIONSHIP_DELETED',
             resourceType: 'org_relationship',
             resourceId: relId,
-            details: { ...snap, ...pruned },
+            details: { ...snap, ...pruneCounts },
           },
           p,
         )
+        await emitPrunedFeatureAssignmentAudits(audit, p, assignmentAudits)
       }
       res.status(204).send()
     },

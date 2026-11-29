@@ -1,5 +1,5 @@
 {
-  "head": "1745645100139",
+  "head": "1745645100142",
   "names": [
     "AddOrgScopedSecretCiphertext1745645100073",
     "AssistantDeactivateToken1745645100132",
@@ -71,6 +71,7 @@
     "GuestWorkflowPlatform1745645100031",
     "InitialSchema1745644800000",
     "IwmsAuditRemediationSchema1745645100049",
+    "IwmsNetworkAssignedFlip1745645100141",
     "LaunchDrillDownQuestionnaires1745645100035",
     "LocationDropInlineEhrIdentity1745645100042",
     "LocationEhrLink1745645100041",
@@ -104,6 +105,7 @@
     "OperatingUnitOrgCodeUnique1745645100066",
     "OperationalFeatures1745645100018",
     "OperationalMoneyToCents1745645100061",
+    "OperatorAgentPlatformTables1745645100142",
     "OpsNetworkScopeAppliesToPractices1745645100052",
     "OrgEhrConnectionAutoSync1745645100077",
     "OrgEhrConnectionFields1745645100003",
@@ -140,6 +142,7 @@
     "ScheduledWorkItemResultCounts1745645100100",
     "SoftDeleteEdgesOfDeactivatedOrgs1745645100133",
     "UserEmailNullableProvisioningStatus1745645100050",
+    "UserFeatureAssignments1745645100140",
     "UserIsProvider1745644800003",
     "UserOperatingUnitGrant1745645100067",
     "UserOrgMembership1745644800011",

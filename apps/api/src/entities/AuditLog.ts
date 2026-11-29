@@ -17,6 +17,7 @@ import { WorkflowAccessGrant } from './WorkflowAccessGrant'
 @Index('IX_audit_actor_org_created', ['actorOrgId', 'createdAt'])
 @Index('IX_audit_effective_org_created', ['effectiveOrgId', 'createdAt'])
 @Index('IX_audit_acting_as_user_created', ['actingAsUserId', 'createdAt'])
+@Index('IX_audit_action_created', ['action', 'createdAt'])
 export class AuditLog {
   @PrimaryGeneratedColumn({ type: 'bigint' })
   id!: string

@@ -5,47 +5,38 @@ import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 import { MemoryRouter } from 'react-router-dom'
 
-vi.mock('@/hooks/useLocations', () => ({
-  useLocationsList: () => ({
-    data: [
-      {
-        id: 11,
-        orgId: 1,
-        name: 'Main Clinic',
-        slug: 'main',
-        ownerName: 'Hub Hearing',
-        ownerEhrSystem: null,
-        ownerEhrPracticeId: null,
-        ownerOrgSlug: 'hub',
-      },
-      {
-        id: 12,
-        orgId: 1,
-        name: 'West Clinic',
-        slug: 'west',
-        ownerName: 'Hub Hearing',
-        ownerEhrSystem: null,
-        ownerEhrPracticeId: null,
-        ownerOrgSlug: 'hub',
-      },
-    ],
-  }),
-}))
-
-vi.mock('@/hooks/useOperatingUnits', () => ({
-  useOperatingUnitsList: () => ({
-    data: [
-      {
-        id: 7,
-        orgId: 1,
-        name: 'Midwest Region',
-        slug: 'midwest',
-        ownerName: 'Hub Hearing',
-        ownerEhrSystem: null,
-        ownerEhrPracticeId: null,
-        ownerOrgSlug: 'hub',
-      },
-    ],
+vi.mock('@/hooks/useVcpPlans', () => ({
+  useVcpPlannerBindTargets: () => ({
+    data: {
+      locations: [
+        {
+          id: 11,
+          orgId: 1,
+          name: 'Main Clinic',
+          slug: 'main',
+          ownerName: 'Hub Hearing',
+          ownerOrgSlug: 'hub',
+        },
+        {
+          id: 12,
+          orgId: 1,
+          name: 'West Clinic',
+          slug: 'west',
+          ownerName: 'Hub Hearing',
+          ownerOrgSlug: 'hub',
+        },
+      ],
+      operatingUnits: [
+        {
+          id: 7,
+          orgId: 1,
+          name: 'Midwest Region',
+          slug: 'midwest',
+          ownerName: 'Hub Hearing',
+          ownerOrgSlug: 'hub',
+        },
+      ],
+    },
   }),
 }))
 

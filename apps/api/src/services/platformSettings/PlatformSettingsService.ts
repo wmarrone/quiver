@@ -29,6 +29,7 @@ import {
   readAssistantLimitEnv,
   readPlatformAssistantMcpOverride,
   readPlatformAssistantMcpWriteOverride,
+  readPlatformAssistantMcpOperatorOverride,
 } from '../../config/env'
 import { PlatformSetting } from '../../entities/PlatformSetting'
 
@@ -144,6 +145,8 @@ function readEnvOverride(key: PlatformSettingKey): ScalarValue | BullseyeDefault
       return readPlatformAssistantMcpOverride()
     case 'platform.assistant_mcp_write':
       return readPlatformAssistantMcpWriteOverride()
+    case 'platform.assistant_mcp_operator':
+      return readPlatformAssistantMcpOperatorOverride()
     case 'platform.assistant_mcp_write_per_minute':
       return readNonNegativeLimitEnv('PLATFORM_ASSISTANT_MCP_WRITE_PER_MINUTE')
     case 'platform.assistant_mcp_write_per_day':
@@ -201,6 +204,7 @@ function payloadToFlat(
     'bullseye.defaultChart': copyChart(payload.bullseye.defaultChart),
     'platform.assistant_mcp': payload.platform.assistantMcp,
     'platform.assistant_mcp_write': payload.platform.assistantMcpWrite,
+    'platform.assistant_mcp_operator': payload.platform.assistantMcpOperator,
     'platform.assistant_mcp_write_per_minute': payload.platform.assistantMcpWritePerMinute,
     'platform.assistant_mcp_write_per_day': payload.platform.assistantMcpWritePerDay,
     'platform.assistant_mcp_deactivate_per_hour': payload.platform.assistantMcpDeactivatePerHour,
@@ -252,6 +256,7 @@ function flatToPayload(
     platform: {
       assistantMcp: values['platform.assistant_mcp'] === true,
       assistantMcpWrite: values['platform.assistant_mcp_write'] === true,
+      assistantMcpOperator: values['platform.assistant_mcp_operator'] === true,
       assistantMcpWritePerMinute: Number(values['platform.assistant_mcp_write_per_minute']),
       assistantMcpWritePerDay: Number(values['platform.assistant_mcp_write_per_day']),
       assistantMcpDeactivatePerHour: Number(values['platform.assistant_mcp_deactivate_per_hour']),
@@ -320,6 +325,24 @@ export class PlatformSettingsService {
       if (env !== undefined) return env
       const row = await this.dataSource.getRepository(PlatformSetting).findOne({
         where: { settingKey: 'platform.assistant_mcp_write' },
+      })
+      if (row != null && typeof row.valueJson === 'boolean') return row.valueJson
+      return false
+    } catch {
+      return false
+    }
+  }
+
+  /**
+   * Operator assistant kill switch. Env wins, then a direct uncached row read.
+   * A thrown read fails closed (`false`).
+   */
+  async getAssistantMcpOperator(): Promise<boolean> {
+    try {
+      const env = readPlatformAssistantMcpOperatorOverride()
+      if (env !== undefined) return env
+      const row = await this.dataSource.getRepository(PlatformSetting).findOne({
+        where: { settingKey: 'platform.assistant_mcp_operator' },
       })
       if (row != null && typeof row.valueJson === 'boolean') return row.valueJson
       return false

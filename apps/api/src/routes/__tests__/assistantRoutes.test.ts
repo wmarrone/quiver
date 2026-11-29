@@ -631,6 +631,12 @@ describe('POST /mcp audit', () => {
     expect(listed.status).toBe(200)
     expect(listed.body.result.tools.map((tool: { name: string }) => tool.name)).toEqual([
       'list_my_orgs',
+      'get_my_account',
+      'list_admin_records',
+      'get_admin_record',
+      'get_user_access',
+      'list_feature_holders',
+      'get_access_history',
       'get_practice',
       'list_practices',
       'list_definitions',
@@ -656,6 +662,56 @@ describe('POST /mcp audit', () => {
     ) as { inputSchema: { properties?: { practiceSlug?: unknown; orgSlug?: unknown } } }
     expect(practices.inputSchema.properties?.practiceSlug).toBeUndefined()
     expect(practices.inputSchema.properties?.orgSlug).toEqual(expect.any(Object))
+  })
+
+  it('includes operator-only tools in tools/list only for Platform operators', async () => {
+    const acceptOperator =
+      (allowWrite: boolean) => (req: Request, _res: Response, next: NextFunction) => {
+        req.principal = {
+          homeUserId: 99,
+          homeOrgId: 1,
+          homeOrgType: PLATFORM_ORG_TYPE_CODE,
+          homeIsAdmin: true,
+          orgId: 1,
+          orgType: PLATFORM_ORG_TYPE_CODE,
+          isAdmin: true,
+          actingAsUserId: null,
+          effectiveOrgSlug: 'platform',
+          authn: {
+            method: 'assistant_bearer',
+            via: 'direct',
+            grantId: 22,
+            grantSlug: 'opgrant',
+            oauthClientId: CLIENT,
+            writeAllowed: allowWrite,
+          },
+        } as never
+        next()
+      }
+
+    const opReadRes = await request(protocolApp(acceptOperator(false)))
+      .post('/mcp')
+      .set('Authorization', 'Bearer good')
+      .send({ jsonrpc: '2.0', id: 70, method: 'tools/list' })
+    expect(opReadRes.status).toBe(200)
+    const opReadNames = (opReadRes.body.result.tools as Array<{ name: string }>).map((t) => t.name)
+    expect(opReadNames).toContain('get_platform_status')
+    expect(opReadNames).toContain('get_org_status')
+    expect(opReadNames).toContain('get_security_events')
+    expect(opReadNames).not.toContain('run_operator_action')
+
+    const opWriteRes = await request(protocolApp(acceptOperator(true)))
+      .post('/mcp')
+      .set('Authorization', 'Bearer good')
+      .send({ jsonrpc: '2.0', id: 71, method: 'tools/list' })
+    expect(opWriteRes.status).toBe(200)
+    const opWriteNames = (opWriteRes.body.result.tools as Array<{ name: string }>).map(
+      (t) => t.name,
+    )
+    expect(opWriteNames).toContain('get_platform_status')
+    expect(opWriteNames).toContain('get_org_status')
+    expect(opWriteNames).toContain('get_security_events')
+    expect(opWriteNames).toContain('run_operator_action')
   })
 
   it('supports a batch and answers GET with 405', async () => {

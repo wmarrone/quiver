@@ -36,6 +36,7 @@ import {
   TableRow,
 } from '@quiver/core-ui/components/ui/table'
 import { ReportingHoursSetupWizard } from '@/components/reporting/ReportingHoursSetupWizard'
+import { MappingImpactPanel } from '@/components/cdr/MappingImpactPanel'
 import { useFeatureAccessQuery } from '@/hooks/useFeatureAccess'
 import { useSessionQuery } from '@/hooks/useSession'
 import { canAccessFeature } from '@/lib/featureAccess'
@@ -172,6 +173,7 @@ export function AppointmentTypeMappingAdmin() {
               Appointment type maps changed. VCP cohort metrics are stale until you refresh.
             </p>
           ) : null}
+          <MappingImpactPanel kind="appointment_type" />
           <div className="flex flex-wrap items-center gap-2">
             {canSuggest ? (
               <Button type="button" variant="outline" onClick={() => setSuggestOpen(true)}>

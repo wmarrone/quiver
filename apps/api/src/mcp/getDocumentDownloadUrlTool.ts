@@ -25,6 +25,7 @@ export async function executeGetDocumentDownloadUrl(ctx: McpToolContext): Promis
     authorization: ctx.authorization,
     remoteAddress: ctx.remoteAddress,
     actingOrgId: ctx.actingOrgId,
+    ...(ctx.xOrgContext != null ? { xOrgContext: ctx.xOrgContext } : {}),
     timeoutMs: ctx.timeoutMs,
   })
   if (result.status === 401) return { kind: 'unauthorized' }

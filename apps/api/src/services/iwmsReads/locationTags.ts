@@ -48,7 +48,14 @@ export async function listLocationTags(
 ): Promise<IwmsReadResult<LocationTagResponse[]>> {
   const denied = nonclinicalAccessProblem(principal.nonclinicalScope)
   if (denied != null) return denied
-  const scopeOrgIds = await resolveReadableOpsScopeOrgIds(dataSource, principal)
+  const scopeOrgIds = await resolveReadableOpsScopeOrgIds(dataSource, principal, {
+    featureKeys: [
+      'operational.facilities.manage',
+      'operational.equipment.manage',
+      'org-admin.locations.manage',
+    ],
+  })
+  if (scopeOrgIds.length === 0) return readOk([])
   const qb = dataSource
     .getRepository(LocationTag)
     .createQueryBuilder('t')
@@ -85,7 +92,14 @@ export async function getLocationTag(
   if (denied != null) return denied
   const slug = slugParamResult(query.slug, 'Location tag', 'format-or-missing')
   if (slug.kind === 'problem') return slug
-  const scopeOrgIds = await resolveReadableOpsScopeOrgIds(dataSource, principal)
+  const scopeOrgIds = await resolveReadableOpsScopeOrgIds(dataSource, principal, {
+    featureKeys: [
+      'operational.facilities.manage',
+      'operational.equipment.manage',
+      'org-admin.locations.manage',
+    ],
+  })
+  if (scopeOrgIds.length === 0) return notFound()
   const row = await dataSource.getRepository(LocationTag).findOne({
     where: { slug: slug.slug, orgId: In(scopeOrgIds) },
   })

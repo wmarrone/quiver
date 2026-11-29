@@ -1,16 +1,25 @@
-import type {
-  CreateOrgFromScenarioRequest,
-  CreateOrgFromScenarioResponse,
-  CreateOrgRequest,
-  OrgFeatureAccessOverridesPayload,
-  OrgNetworkResponse,
-  OrgRelationshipResponse,
-  OrgListResponse,
-  OrgResponse,
-  PatchOrgRequest,
+import {
+  orgFeatureHoldersResponseSchema,
+  type CreateOrgFromScenarioRequest,
+  type CreateOrgFromScenarioResponse,
+  type CreateOrgRequest,
+  type FeatureKey,
+  type OrgFeatureAccessOverridesPayload,
+  type OrgFeatureHoldersResponse,
+  type OrgNetworkResponse,
+  type OrgRelationshipResponse,
+  type OrgListResponse,
+  type OrgResponse,
+  type PatchOrgRequest,
 } from '@quiver/types'
 import type { ApiRequester } from './client.js'
 import type { RequestOptions } from './client.js'
+import { parseWithSchema } from './parseResponse.js'
+
+export type OrgFeatureHoldersQuery = {
+  featureKey?: FeatureKey
+  practiceSlug?: string
+}
 
 export type OrgListQuery = {
   includeDeactivated?: boolean
@@ -94,6 +103,11 @@ export type OrgsApi = {
     xOrgContext?: string,
   ): Promise<void>
   deleteFeatureAccessOverrides(orgSlug: string, xOrgContext?: string): Promise<void>
+  getFeatureHolders(
+    orgSlug: string,
+    query?: OrgFeatureHoldersQuery,
+    xOrgContext?: string,
+  ): Promise<OrgFeatureHoldersResponse>
 }
 
 export function createOrgsApi(client: ApiRequester): OrgsApi {
@@ -199,6 +213,20 @@ export function createOrgsApi(client: ApiRequester): OrgsApi {
         `/api/orgs/${encodeURIComponent(orgSlug)}/feature-access/overrides`,
         orgOpts(xOrgContext),
       )
+    },
+
+    async getFeatureHolders(orgSlug, query, xOrgContext) {
+      const raw = await client.request<unknown>(
+        'GET',
+        `/api/orgs/${encodeURIComponent(orgSlug)}/feature-holders`,
+        orgOpts(xOrgContext, {
+          query: {
+            ...(query?.featureKey != null ? { featureKey: query.featureKey } : {}),
+            ...(query?.practiceSlug != null ? { practiceSlug: query.practiceSlug } : {}),
+          },
+        }),
+      )
+      return parseWithSchema(orgFeatureHoldersResponseSchema, raw, 'orgs.getFeatureHolders')
     },
   }
 }
