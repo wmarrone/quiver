@@ -101,23 +101,8 @@ export function addedRouteKeys(before: string, after: string): string[] {
  * Drop a route from this set once it is on master.
  */
 const APPROVED_APPLICATION_ROUTES = new Set<string>([
-  'apps/api/src/routes/cdr.ts get /mapping-impact',
-  'apps/api/src/routes/featureAssignments.ts patch /:slug',
-  'apps/api/src/routes/featureAssignments.ts post /:slug/revoke',
-  'apps/api/src/routes/operator.ts get /orgs',
-  'apps/api/src/routes/operator.ts get /orgs/:slug/status',
-  'apps/api/src/routes/operator.ts get /security-events',
-  'apps/api/src/routes/operator.ts get /security-events/summary',
-  'apps/api/src/routes/operator.ts get /status',
-  'apps/api/src/routes/operator.ts get /users',
-  'apps/api/src/routes/operatorDocs.ts get /search',
-  'apps/api/src/routes/orgs.ts get /:slug/feature-holders',
-  'apps/api/src/routes/users.ts get /:slug/access',
-  'apps/api/src/routes/users.ts get /:slug/access-history',
-  'apps/api/src/routes/users.ts get /:slug/memberships/:orgSlug/feature-assignments',
-  'apps/api/src/routes/users.ts get /location-options',
-  'apps/api/src/routes/users.ts post /:slug/memberships/:orgSlug/feature-assignments',
-  'apps/api/src/routes/vcp.ts get /planner/bind-targets',
+  'apps/api/src/routes/cdr.ts get /noah/patients/:slug/actions/:captureSlug/readable',
+  'apps/api/src/routes/cdr.ts get /noah/patients/:slug/actions/:captureSlug/tree',
 ])
 
 export function unapprovedApplicationRoutes(added: readonly string[]): string[] {
