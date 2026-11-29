@@ -1,3 +1,4 @@
+import { contractTypeName, licenseTypeName } from '@/components/operational/catalogTypeName'
 import { useEquipmentList } from '@/hooks/useEquipment'
 import { useLocationsList } from '@/hooks/useLocations'
 import { useOpsLicensesList } from '@/hooks/useOpsLicenses'
@@ -11,11 +12,9 @@ import type { DocumentHostTypeKey, DocumentTypeKey, EquipmentResponse } from '@q
 import {
   AUDIOLOGY_EQUIPMENT_TYPE_BY_KEY,
   BUSINESS_EQUIPMENT_TYPE_BY_KEY,
-  CONTRACT_TYPE_BY_KEY,
   DOCUMENT_HOST_TYPES,
   DOCUMENT_TYPES,
   isDocumentContentType,
-  LICENSE_TYPE_BY_KEY,
 } from '@quiver/types'
 import { Button } from '@quiver/core-ui/components/ui/button'
 import {
@@ -112,13 +111,13 @@ export function UploadDocumentDialog({ open, onOpenChange }: UploadDocumentDialo
         }))
       case 'vendor_contract':
         return (contractsQuery.data ?? []).map((c) => {
-          const typeName = CONTRACT_TYPE_BY_KEY.get(c.contractType)?.name ?? c.contractType
+          const typeName = contractTypeName(c.contractType, c.contractTypeUnknown)
           const vendor = vendorNameBySlug.get(c.vendorSlug) ?? c.vendorSlug
           return { slug: c.slug, label: `${typeName} — ${vendor}` }
         })
       case 'ops_license':
         return (licensesQuery.data ?? []).map((l) => {
-          const typeName = LICENSE_TYPE_BY_KEY.get(l.licenseType)?.name ?? l.licenseType
+          const typeName = licenseTypeName(l.licenseType, l.licenseTypeUnknown)
           return { slug: l.slug, label: `${typeName} — ${l.licenseNumber}` }
         })
       default:
@@ -164,8 +163,7 @@ export function UploadDocumentDialog({ open, onOpenChange }: UploadDocumentDialo
       toast.error('Choose a file.')
       return
     }
-    const resolvedHostSlug =
-      practiceContext && hostType === 'org' ? currentOrgSlug : hostSlug
+    const resolvedHostSlug = practiceContext && hostType === 'org' ? currentOrgSlug : hostSlug
     if (resolvedHostSlug.length === 0) {
       toast.error('Choose what this document is associated with.')
       return
@@ -194,8 +192,7 @@ export function UploadDocumentDialog({ open, onOpenChange }: UploadDocumentDialo
     }
   }
 
-  const resolvedHostSlug =
-    practiceContext && hostType === 'org' ? currentOrgSlug : hostSlug
+  const resolvedHostSlug = practiceContext && hostType === 'org' ? currentOrgSlug : hostSlug
 
   return (
     <Dialog

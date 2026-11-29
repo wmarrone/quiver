@@ -1,5 +1,6 @@
 import { AddUserMembershipDialog } from '@/components/users/AddUserMembershipDialog'
 import { ChangeHomeOrgDialog } from '@/components/users/ChangeHomeOrgDialog'
+import { NetworkFeatureAssignmentsSection } from '@/components/users/NetworkFeatureAssignmentsSection'
 import { NonclinicalAccessFields } from '@/components/users/NonclinicalAccessFields'
 import {
   useCanAddUserMembership,
@@ -11,7 +12,15 @@ import { useSessionQuery } from '@/hooks/useSession'
 import { useApiClient } from '@/providers/ApiClientProvider'
 import { ApiError } from '@quiver/api-client'
 import type { OrgResponse, UserOrgMembershipResponse } from '@quiver/types'
-import { isPracticeOrgTypeCode, ORG_TYPE_BY_CODE } from '@quiver/types'
+import {
+  formatMembershipRoleLabel,
+  orgUsesNonclinicalGrants,
+  orgUsesPracticeRoles,
+  ORG_TYPE_BY_CODE,
+  ORG_TYPE_BY_KEY,
+} from '@quiver/types'
+
+const NETWORK_ORG_TYPE_CODE = ORG_TYPE_BY_KEY.get('network')!.code
 import {
   AlertDialog,
   AlertDialogAction,
@@ -65,8 +74,14 @@ function MembershipRoleFlags({
   const patchMut = usePatchUserMembershipMutation(userSlug)
   const client = useApiClient()
   const { data: session } = useSessionQuery()
-  const practiceOrg = isPracticeOrgTypeCode(membership.orgType)
-  const usesGrants = practiceOrg || membership.isPracticeGroup
+  const practiceRoles = orgUsesPracticeRoles(membership.orgType, membership.isPracticeGroup)
+  const usesGrants = orgUsesNonclinicalGrants(membership.orgType, membership.isPracticeGroup)
+  const roleDisplay = formatMembershipRoleLabel(
+    membership.orgType,
+    membership.isPracticeGroup,
+    membership.isAdmin,
+    membership.isProvider,
+  )
   const inactive = membership.deactivatedAt != null
   const callerKind = session?.principal.nonclinicalScopeKind ?? 'unrestricted'
   const grantsReadOnly =
@@ -90,7 +105,7 @@ function MembershipRoleFlags({
       })
     } catch (err) {
       if (err instanceof ApiError && err.type.includes('invalid-role')) {
-        toast.error('Provider is only allowed on practice organizations.')
+        toast.error('Provider is only allowed on practice and practice-group organizations.')
       } else {
         toast.error('Could not update membership.')
       }
@@ -117,15 +132,16 @@ function MembershipRoleFlags({
   return (
     <div className="flex flex-col gap-3">
       <div className="flex flex-wrap items-center gap-4">
+        <Badge variant={membership.isAdmin ? 'secondary' : 'outline'}>{roleDisplay}</Badge>
         <label className="flex items-center gap-2 text-sm">
           <Checkbox
             checked={membership.isAdmin}
             disabled={inactive || grantsReadOnly || patchMut.isPending}
             onCheckedChange={(v) => void toggle('isAdmin', v === true)}
           />
-          Admin
+          {practiceRoles ? 'Manager' : 'Admin'}
         </label>
-        {practiceOrg ? (
+        {practiceRoles ? (
           <label className="flex items-center gap-2 text-sm">
             <Checkbox
               checked={membership.isProvider}
@@ -149,6 +165,13 @@ function MembershipRoleFlags({
             operatingUnitSlugs: membership.operatingUnitSlugs,
           }}
           onChange={(next) => void saveGrant(next)}
+        />
+      ) : null}
+      {membership.orgType === NETWORK_ORG_TYPE_CODE && !membership.isPracticeGroup && !inactive ? (
+        <NetworkFeatureAssignmentsSection
+          userSlug={userSlug}
+          orgSlug={membership.orgSlug}
+          orgName={membership.orgName}
         />
       ) : null}
     </div>

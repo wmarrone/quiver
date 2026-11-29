@@ -1,7 +1,12 @@
 import type { DataSource, EntityTarget, ObjectLiteral } from 'typeorm'
 import { IsNull } from 'typeorm'
 import type { AppointmentWindowResult, HarvestState, IncrementalHarvestKind } from '@quiver/types'
-import { CDR_IMPORT_MECHANISM_BY_KEY, INCREMENTAL_HARVEST_KINDS } from '@quiver/types'
+import {
+  CDR_IMPORT_MECHANISM_BY_KEY,
+  INCREMENTAL_HARVEST_KINDS,
+  emptyParseRejectedCounts,
+  type NoahParseRejectionReason,
+} from '@quiver/types'
 import {
   SunoClient,
   hashSunoAppointmentTypeV1Payload,
@@ -212,6 +217,19 @@ function kindUpdatedSummary(counts: KindCounts): Record<string, number> {
 
 function kindUnchangedSummary(counts: KindCounts): Record<string, number> {
   return Object.fromEntries(ALL_KINDS_FOR_SUMMARY.map((k) => [k, counts[k].unchanged]))
+}
+
+function sumParseRejected(
+  stats: readonly { parseRejected?: Record<NoahParseRejectionReason, number> }[],
+): Record<NoahParseRejectionReason, number> {
+  const totals = emptyParseRejectedCounts()
+  for (const row of stats) {
+    if (row.parseRejected == null) continue
+    for (const reason of Object.keys(totals) as NoahParseRejectionReason[]) {
+      totals[reason] += row.parseRejected[reason] ?? 0
+    }
+  }
+  return totals
 }
 
 function kindSkippedSummary(counts: KindCounts): Record<string, number> {
@@ -1104,6 +1122,7 @@ export class CdrHarvestService {
             records_skipped_by_kind: kindSkippedSummary(counts),
             kind_errors: [],
             patient_measure_decode_failures: decodeFailures,
+            patient_measure_parse_rejected: sumParseRejected(noahClinicalStats),
             ...patientMeasurePatientsSummaryFields(noahClinicalStats),
           },
         })
@@ -1168,6 +1187,7 @@ export class CdrHarvestService {
         patientsProcessed: backfillResult.patientsProcessed,
         batchCount: backfillResult.batchCount,
         decodeFailures: backfillResult.decodeFailures,
+        parseRejected: sumParseRejected(backfillResult.stats),
         operatorSlug: backfill.operatorSlug,
         environment: backfill.environment,
         startedAt: run.startedAt.toISOString(),

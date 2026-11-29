@@ -1,11 +1,11 @@
 import { In, type DataSource, type EntityManager } from 'typeorm'
-import type {
-  LicenseStatusKey,
-  LicenseTypeKey,
-  OpsLicenseResponse,
-  OpsScopeKey,
+import type { LicenseStatusKey, OpsLicenseResponse, OpsScopeKey } from '@quiver/types'
+import {
+  LICENSE_STATUS_BY_CODE,
+  LICENSE_TYPE_BY_CODE,
+  OPS_SCOPE_BY_CODE,
+  readCatalogCode,
 } from '@quiver/types'
-import { LICENSE_STATUS_BY_CODE, LICENSE_TYPE_BY_CODE, OPS_SCOPE_BY_CODE } from '@quiver/types'
 import { Contact } from '../../entities/Contact'
 import { Location } from '../../entities/Location'
 import { OpsLicense } from '../../entities/OpsLicense'
@@ -37,12 +37,6 @@ export function scopeKey(code: number): OpsScopeKey {
   return def.key as OpsScopeKey
 }
 
-function licenseTypeKey(code: number): LicenseTypeKey {
-  const def = LICENSE_TYPE_BY_CODE.get(code)
-  if (def == null) throw new Error(`Unknown license type code ${code}`)
-  return def.key as LicenseTypeKey
-}
-
 function licenseStatusKey(code: number | null): LicenseStatusKey | null {
   if (code == null) return null
   return (LICENSE_STATUS_BY_CODE.get(code)?.key as LicenseStatusKey | undefined) ?? null
@@ -57,6 +51,7 @@ export function opsLicenseToResponse(
   ownerName: string,
   appliesToPracticeSlugs: string[],
 ): OpsLicenseResponse {
+  const licenseType = readCatalogCode(row.licenseType, LICENSE_TYPE_BY_CODE)
   return {
     id: row.id,
     slug: row.slug,
@@ -65,7 +60,8 @@ export function opsLicenseToResponse(
     ownerName,
     scope: scopeKey(row.scope),
     locationSlug,
-    licenseType: licenseTypeKey(row.licenseType),
+    licenseType: licenseType.key,
+    licenseTypeUnknown: licenseType.unknownLabel,
     issuingAuthority: row.issuingAuthority,
     licenseNumber: row.licenseNumber,
     issuedDate: row.issuedDate,
@@ -155,7 +151,10 @@ export async function listOpsLicenses(
 ): Promise<IwmsReadResult<OpsLicenseResponse[]>> {
   const denied = nonclinicalAccessProblem(principal.nonclinicalScope)
   if (denied != null) return denied
-  const scopeOrgIds = await resolveReadableOpsScopeOrgIds(dataSource, principal)
+  const scopeOrgIds = await resolveReadableOpsScopeOrgIds(dataSource, principal, {
+    featureKeys: ['operational.facilities.manage'],
+  })
+  if (scopeOrgIds.length === 0) return readOk([])
   const qb = dataSource
     .getRepository(OpsLicense)
     .createQueryBuilder('ol')
@@ -216,7 +215,10 @@ export async function getOpsLicense(
   if (denied != null) return denied
   const slug = slugParamResult(query.slug, 'Ops license', 'format-or-missing')
   if (slug.kind === 'problem') return slug
-  const scopeOrgIds = await resolveReadableOpsScopeOrgIds(dataSource, principal)
+  const scopeOrgIds = await resolveReadableOpsScopeOrgIds(dataSource, principal, {
+    featureKeys: ['operational.facilities.manage'],
+  })
+  if (scopeOrgIds.length === 0) return notFound()
   const row = await dataSource.getRepository(OpsLicense).findOne({
     where: { slug: slug.slug, orgId: In(scopeOrgIds) },
   })

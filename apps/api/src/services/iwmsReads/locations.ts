@@ -16,6 +16,7 @@ import {
   type UsTimeZoneId,
 } from '@quiver/types'
 import { Location } from '../../entities/Location'
+import { storedBoolean } from './storedBoolean'
 import { LocationHours } from '../../entities/LocationHours'
 import { LocationTag } from '../../entities/LocationTag'
 import { LocationTagAssignment } from '../../entities/LocationTagAssignment'
@@ -103,7 +104,7 @@ export function locationToResponse(
       l.tenure != null
         ? ((LOCATION_TENURE_BY_CODE.get(l.tenure)?.key as LocationTenureKey | undefined) ?? null)
         : null,
-    hasMortgage: l.hasMortgage,
+    hasMortgage: storedBoolean(l.hasMortgage),
     occupiedSince: l.occupiedSince,
     operatingSchedule:
       l.operatingSchedule != null
@@ -202,7 +203,10 @@ export async function listLocations(
 ): Promise<IwmsReadResult<LocationResponse[]>> {
   const denied = nonclinicalAccessProblem(principal.nonclinicalScope)
   if (denied != null) return denied
-  const scopeOrgIds = await resolveReadableOpsScopeOrgIds(dataSource, principal)
+  const scopeOrgIds = await resolveReadableOpsScopeOrgIds(dataSource, principal, {
+    featureKeys: ['org-admin.locations.manage', 'operational.facilities.manage'],
+  })
+  if (scopeOrgIds.length === 0) return readOk([])
   const qb = dataSource
     .getRepository(Location)
     .createQueryBuilder('l')
@@ -265,7 +269,10 @@ export async function getLocation(
   if (denied != null) return denied
   const slug = slugParamResult(query.slug, 'Location', 'format-or-missing')
   if (slug.kind === 'problem') return slug
-  const scopeOrgIds = await resolveReadableOpsScopeOrgIds(dataSource, principal)
+  const scopeOrgIds = await resolveReadableOpsScopeOrgIds(dataSource, principal, {
+    featureKeys: ['org-admin.locations.manage', 'operational.facilities.manage'],
+  })
+  if (scopeOrgIds.length === 0) return notFound()
   const l = await dataSource
     .getRepository(Location)
     .findOne({ where: { slug: slug.slug, orgId: In(scopeOrgIds) } })

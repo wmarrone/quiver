@@ -55,7 +55,13 @@ import {
   FieldSelectTrigger,
   FieldTextarea,
 } from '@/components/forms/fieldControls'
-import { Field, FieldError, FieldGroup, FieldLabel } from '@quiver/core-ui/components/ui/field'
+import {
+  Field,
+  FieldDescription,
+  FieldError,
+  FieldGroup,
+  FieldLabel,
+} from '@quiver/core-ui/components/ui/field'
 import { Label } from '@quiver/core-ui/components/ui/label'
 import {
   Select,
@@ -120,7 +126,7 @@ function fromContract(c: VendorContractResponse): FormValues {
     ownerPracticeSlug: c.scope === 'network' ? '' : c.ownerOrgSlug,
     locationSlug: c.locationSlug ?? '',
     vendorSlug: c.vendorSlug,
-    contractType: c.contractType,
+    contractType: c.contractType ?? '',
     insuranceType: c.insuranceType ?? '',
     description: c.description ?? '',
     amount: centsToDollarsInput(c.amountCents),
@@ -529,6 +535,12 @@ export function VendorContractForm({
                   form.formState.errors.contractType ? [form.formState.errors.contractType] : []
                 }
               />
+              {contract?.contractTypeUnknown != null ? (
+                <FieldDescription>{contract.contractTypeUnknown}</FieldDescription>
+              ) : null}
+              {contractType !== 'insurance' && contract?.insuranceTypeUnknown != null ? (
+                <FieldDescription>{contract.insuranceTypeUnknown}</FieldDescription>
+              ) : null}
             </Field>
 
             {contractType === 'insurance' ? (
@@ -561,6 +573,9 @@ export function VendorContractForm({
                     form.formState.errors.insuranceType ? [form.formState.errors.insuranceType] : []
                   }
                 />
+                {contract?.insuranceTypeUnknown != null ? (
+                  <FieldDescription>{contract.insuranceTypeUnknown}</FieldDescription>
+                ) : null}
               </Field>
             ) : null}
 

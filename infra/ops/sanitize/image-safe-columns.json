@@ -326,6 +326,16 @@
       "target_org_id",
       "updated_at"
     ],
+    "platform_job_run": [
+      "counts",
+      "error_code",
+      "finished_at",
+      "id",
+      "job_key",
+      "outcome",
+      "slug",
+      "started_at"
+    ],
     "platform_setting": ["created_at", "setting_key", "updated_at", "value_json"],
     "rpt_location_monthly_hours": [
       "created_at",

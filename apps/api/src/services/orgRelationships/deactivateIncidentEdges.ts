@@ -9,6 +9,11 @@ import {
 } from '../featureAccess/supportServiceClinicalBa'
 import { pruneGroupMembershipsReachedThrough } from '../operational/groupMembershipCascade'
 import {
+  pruneFeatureAssignmentsReachedThrough,
+  revokeActiveFeatureAssignmentsForOrg,
+  type PrunedFeatureAssignmentAudit,
+} from '../featureAccess/pruneFeatureAssignments'
+import {
   addEdgeDeactivationCount,
   emptyEdgeDeactivationCounts,
   type EdgeDeactivationCounts,
@@ -90,12 +95,31 @@ export async function runOrgDeactivation(
 ): Promise<{
   removedUnits: number
   removedLocations: number
+  prunedAssignmentPractices: number
+  autoRevokedAssignments: number
+  assignmentAudits: PrunedFeatureAssignmentAudit[]
   edgesDeactivated: EdgeDeactivationCounts
   clinicalSupportServicesWithoutBa: number
 }> {
   org.deactivatedAt = new Date()
   await manager.getRepository(Org).save(org)
   const pruned = await pruneGroupMembershipsReachedThrough(manager, org.id, { includeSelf: false })
+  const upstreamAssignments = await pruneFeatureAssignmentsReachedThrough(manager, org.id, {
+    includeSelf: false,
+    trigger: 'org_deactivated',
+  })
+  const ownAssignments = await revokeActiveFeatureAssignmentsForOrg(
+    manager,
+    org.id,
+    'org_deactivated',
+  )
   const edges = await deactivateIncidentEdges(manager, org.id)
-  return { ...pruned, ...edges }
+  return {
+    ...pruned,
+    prunedAssignmentPractices: upstreamAssignments.prunedPractices,
+    autoRevokedAssignments:
+      upstreamAssignments.autoRevokedAssignments + ownAssignments.autoRevokedAssignments,
+    assignmentAudits: [...upstreamAssignments.audits, ...ownAssignments.audits],
+    ...edges,
+  }
 }

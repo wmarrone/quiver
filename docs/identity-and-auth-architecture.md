@@ -109,7 +109,7 @@ Represents an authenticated identity. The local row is **provisioned by an admin
 | `first_name`, `last_name` | varchar(100)                  | Initial values are placeholders (`"Pending"`, `"User"`); replaced on first login from OIDC `given_name` / `family_name` claims |
 | `org_id`                  | int FK → `org`                | **Default org** (`default_org_id`) — home org when no `session.activeOrgId`; kept in sync with the default-org membership row  |
 | `is_admin`                | bool                          | Denormalized admin flag for the **default org** membership; combined with org type for platform admin                          |
-| `is_provider`             | bool                          | Denormalized provider flag for the **default org** membership (practice orgs only)                                             |
+| `is_provider`             | bool                          | Denormalized provider flag for the **default org** membership (practice orgs and practice-group Networks)                      |
 | `cognito_sub`             | varchar(255), unique nullable | Bound on first successful login; immutable thereafter                                                                          |
 | `last_login_at`           | datetime nullable             | Updated on `/auth/callback` and `/auth/token/refresh`                                                                          |
 | `deactivated_at`          | datetime nullable             | Soft-delete                                                                                                                    |
@@ -133,7 +133,9 @@ Existing users were backfilled with one row mirroring `user.org_id` / `is_admin`
 
 When scope is `units`, rows in `user_operating_unit_grant` `(user_id, org_id, operating_unit_id)` name the units. The grant hangs off the **hat**, not the user row — the same person can be Riverton-only in practice A and practice-wide in practice B. `user_location` remains “where they work” (scheduling / future staff roster) and is **not** an access boundary.
 
-**Source:** [apps/api/src/entities/UserOrgMembership.ts](../apps/api/src/entities/UserOrgMembership.ts), [apps/api/src/entities/UserOperatingUnitGrant.ts](../apps/api/src/entities/UserOperatingUnitGrant.ts).
+On **regular Network** hats (`org.type = 1, is_practice_group = false`), per-person business feature assignments live in `user_feature_assignment` (with a generated `active_slot` column enforcing at most one active row per `(user_id, org_id, feature_key)`, `all_practices`, `reason_code`, free-text `note`, and grant/revoke actor and channel metadata) plus `user_feature_assignment_practice` `(assignment_id, practice_org_id)` when `all_practices = false`. Soft-revoked rows (`revoked_at IS NOT NULL`) remain for history.
+
+**Source:** [apps/api/src/entities/UserOrgMembership.ts](../apps/api/src/entities/UserOrgMembership.ts), [apps/api/src/entities/UserOperatingUnitGrant.ts](../apps/api/src/entities/UserOperatingUnitGrant.ts), [apps/api/src/entities/UserFeatureAssignment.ts](../apps/api/src/entities/UserFeatureAssignment.ts), [apps/api/src/entities/UserFeatureAssignmentPractice.ts](../apps/api/src/entities/UserFeatureAssignmentPractice.ts).
 
 ### 2.3 `location` and `user_location`
 
@@ -346,9 +348,9 @@ type Principal = {
   orgId: number
   orgSlug: string
   isAdmin: boolean
-  /** Clinical provider flag for the effective user (practice orgs). */
+  /** Clinical provider flag for the effective user (practice orgs and practice-group Networks). */
   isProvider: boolean
-  /** Role keys for the effective user in effective org type context. */
+  /** Role keys for the effective user in effective org type + practice-group context. */
   roleKeys: string[] // `RoleKey` union from @quiver/types
   orgType: number
   effectiveOrgId: number
@@ -393,7 +395,7 @@ type Principal = {
 }
 ```
 
-`Principal` is first populated by [createPrincipalMiddleware](../apps/api/src/middleware/principal.ts) after Passport has restored `req.user`. The middleware **re-fetches the user and resolves the active home org** on every request. Role flags come from the membership row. When the customer has chosen an organization (`session.activeOrgId` is set) and is not impersonating, that membership is the only one consulted. A missing or inactive chosen membership returns `403` `/problems/active-org-unavailable`, clears `session.activeOrgId` even if the session save fails, and does not call the rest of the stack. There is no silent fallback to the default org on that request. `GET /auth/session` applies the same strict check before it builds the response. A revoked hat returns `403` `/problems/active-org-unavailable`, clears `session.activeOrgId` even if the session save fails, and writes one `ACTIVE_ORG_CHANGED` row with reason `membership_revoked`. A later session read resolves the default org, with `needsOrgSelection` when two or more memberships remain. A missing or deactivated default org row, or a request with no chosen org and a dead default membership, stays `401` `/problems/auth-required`. While impersonating, this middleware stays non-strict and does not clear the target's hat.
+`Principal` is first populated by [createPrincipalMiddleware](../apps/api/src/middleware/principal.ts) after Passport has restored `req.user`. The middleware **re-fetches the user and resolves the active home org** on every request. Role flags come from the membership row, and `roleKeys` is derived by `roleKeysForUser(homeOrgType, isPracticeGroup, isAdmin, isProvider)` (with `roleKeysForOrg(orgType, isPracticeGroup)` defining the grant columns for that org via `orgUsesPracticeRoles`): practices (`aud_practice`, `ent_practice`) and practice-group Networks (`type = network` and `is_practice_group = true`) derive `practice_manager` / `practice_provider` / `practice_pcc`; regular Networks (`is_practice_group = false`), Support Services, and Investors derive `org_admin` / `org_user`; Platform always derives `platform_admin` / `platform_user`. `GET /api/me/orgs` returns `MyOrgMembershipResponse` with `isPracticeGroup: boolean` so web switchers and `list_my_orgs` render matching role labels (`formatMembershipRoleLabel`). `PUT /api/orgs/:slug/feature-access/overrides` rejects any grant row whose `roleKey` is not in `roleKeysForOrg(org.type, org.isPracticeGroup)` with HTTP `400`. When `PATCH /api/orgs/:slug` changes an organization's type or `isPracticeGroup` flag: (a) changing a non-platform org to `platform` (`type = 0`) is rejected with `403` (`Organizations cannot be changed to the platform type.`); (b) grant re-keying runs only for practice-group transitions — `enteringPracticeGroup` (non-practice-role → practice group) re-keys `org_admin`/`org_user` to `practice_*` with IWMS off on non-admins and sets existing non-admins (active + deactivated memberships and `user.is_provider` mirror) to Provider, while `leavingPracticeGroup` (practice group → non-practice-role such as regular Network, Support Service, or Investor) runs a fail-closed off re-key (`org_user = Provider && PCC`) and clears `is_provider` on memberships and the `user` mirror; (c) changing a practice group to a plain practice stays in the practice-role family and does not re-key; and (d) plain-practice type changes (`is_practice_group = false` on both sides) never trigger grant re-keying or `is_provider` edits. When the customer has chosen an organization (`session.activeOrgId` is set) and is not impersonating, that membership is the only one consulted. A missing or inactive chosen membership returns `403` `/problems/active-org-unavailable`, clears `session.activeOrgId` even if the session save fails, and does not call the rest of the stack. There is no silent fallback to the default org on that request. `GET /auth/session` applies the same strict check before it builds the response. A revoked hat returns `403` `/problems/active-org-unavailable`, clears `session.activeOrgId` even if the session save fails, and writes one `ACTIVE_ORG_CHANGED` row with reason `membership_revoked`. A later session read resolves the default org, with `needsOrgSelection` when two or more memberships remain. A missing or deactivated default org row, or a request with no chosen org and a dead default membership, stays `401` `/problems/auth-required`. While impersonating, this middleware stays non-strict and does not clear the target's hat.
 
 An `Authorization: Bearer` header on `/api` never falls through to that cookie path. The assistant authenticator either sets `req.principal` with `authn.method = 'assistant_bearer'` or rejects the request. It does not clear `activeOrgId` and it does not save the session. Impersonation middleware returns immediately for that method. The outer assistant request uses the user's default home org and does not read a session hat. A composed call rebuilds the principal for the acting org stored on that call, and does not read a session hat or a request header. The assistant broker, the tools, and the flag are described in [Assistant MCP — architecture](assistant-mcp-architecture.md).
 
@@ -566,7 +568,11 @@ Authorization is layered: a request must first pass principal middleware (it has
 | `requirePhiAccess()`                  | `principal.canAccessPhi === true`        | Mounted on CDR patient/clinical routes, Bullseye `/compute`+`/preview`, Arrow Speech `/compute` (invoice/payment financial rollups omit this and redact patient identity instead) |
 | `requireOrgType(codes)`               | Home org type in allowed set             | (available; not currently mounted)                                                                                                                                                |
 
-**Operator / org-role guards** — [requireOperator](../apps/api/src/services/authz/operatorAccess.ts) requires a **platform operator** (home org is platform, `homeIsAdmin`, and `actingAsUserId == null` — the [isOperator](../apps/api/src/services/authz/operatorAccess.ts) predicate). It is mounted on `/api/orgs`, `/api/auth-domains`, `/api/org-relationships`, `/api/internal/...` **instead of** feature keys for `platform-admin.*` (those keys no longer exist). [requireAdmin](../apps/api/src/services/authz/withinOrg.ts) exists for tests and future use. Customer APIs use `requireFeature` / `requireAnyFeature`; a non-impersonating operator administers via `X-Org-Context` only when their Platform checklist grants the key.
+**Operator / org-role guards** — [requireOperator](../apps/api/src/services/authz/operatorAccess.ts) requires a **platform operator** (home org is platform, `homeIsAdmin`, and `actingAsUserId == null` — the [isOperator](../apps/api/src/services/authz/operatorAccess.ts) predicate). It is mounted on `/api/orgs`, `/api/auth-domains`, `/api/org-relationships`, `/api/operator/...`, `/api/operator-docs/...`, and `/api/internal/...` **instead of** feature keys for `platform-admin.*` (those keys no longer exist). [requireAdmin](../apps/api/src/services/authz/withinOrg.ts) exists for tests and future use. Customer APIs use `requireFeature` / `requireAnyFeature`; a non-impersonating operator administers via `X-Org-Context` only when their Platform checklist grants the key.
+
+**Sticky assistant PHI refusal.** `canPrincipalAccessPhi(principal)` returns `false` whenever `principal.authn?.method === 'assistant_bearer'`, and `orgContext` re-clamps `principal.canAccessPhi = false` after cross-org resolution. Both `requirePhiAccess()` and inline PHI checks use `canPrincipalAccessPhi(principal)` so an assistant bearer can never read PHI even when acting as an operator or switching into a customer org.
+
+**Cross-channel administrative safety guards.** Across both browser and assistant sessions: (1) users cannot deactivate themselves, demote their own admin flag, or remove their own admin membership (`userId` and `homeUserId` checked); (2) no action may remove, demote, or deactivate the last active Platform administrator (checked inside a transaction with `FOR UPDATE` locking); (3) membership add, edit, and remove verify that the caller is a Platform operator or holds `org-admin.users.manage` on the target org; and (4) demoting, deactivating, removing the Platform membership of, or changing the home org of an active Platform operator transactionally revokes their assistant grants and revokes the Cognito refresh token after commit.
 
 NOAH ES connection for this step is an operator action on `/api/orgs/:slug/noah-es-connection`. The operator enters the practice's Noah tenant ID. Quiver posts the app connection with the platform client credentials and returns the stored Noah portal URL. Approval happens in the Noah portal: the operator may approve with a login the practice provided, or forward that URL to the practice's Noah admin. Quiver does not collect a Noah password. Those routes use the platform-operator guard and `requirePhiAccess()`, because the tenant ID and the grant snapshot are PHI-adjacent.
 
@@ -587,7 +593,7 @@ The predicate is centralized in [isOperator](../apps/api/src/services/authz/oper
 Controllers use `principal.effectiveOrgId` for "list mine / get mine / create here" queries **unless** a feature uses a broader resolver:
 
 - `GET /api/users` → `WHERE u.org_id = principal.effectiveOrgId` (then a **non-clinical** visibility filter — see below).
-- `GET /api/locations` (and other IWMS portfolio lists) → `WHERE l.org_id IN` the org ids from [`resolveOpsScope`](../apps/api/src/services/operational/resolveOpsScope.ts) for the effective org (Network hat lists the whole portfolio). Practice-owned **creates** still bind `org_id` to a named practice via `ownerPracticeSlug` (or to `scope.self` when the hat is itself that practice). Controllers do **not** read `X-Org-Context` to pick the owner row.
+- `GET /api/locations` (and other IWMS portfolio lists) → `WHERE l.org_id IN` the org ids from [`resolveOpsScope`](../apps/api/src/services/operational/resolveOpsScope.ts) for the effective org (Network hat lists the whole portfolio, further narrowed on regular Networks by active per-person `user_feature_assignment` practices via `resolveAssignedPractices`; uncovered practices return `404` on single-record access and `networkWide` rows require `all_practices = true`). Practice-owned **creates** still bind `org_id` to a named practice via `ownerPracticeSlug` (or to `scope.self` when the hat is itself that practice). Controllers do **not** read `X-Org-Context` to pick the owner row. VCP Planner bind targets use a dedicated `GET /api/vcp/planner/bind-targets` route behind `requireFeature('vcp.planner')` so VCP does not grant IWMS location reads.
 - **VCP plans** → plan row `org_id = principal.effectiveOrgId`. Unit `targetOrgId` must be in `resolveOpsScopeOrgIds` (same membership as IWMS location lists). That bind is attribution, not a session switch and not ownership transfer: do not call CrossOrgAccessResolver from plan-unit bind (see §6.4). The VCP SPA does not send `X-Org-Context` (a global switch would collapse a multi-practice plan); controllers must not read that header to pick a bind target.
 - `POST /api/users` → new user inserted with `org_id = principal.effectiveOrgId`.
 
@@ -634,7 +640,13 @@ The resolver caches `(principalOrg, targetOrg, isAdmin)` results for the lifetim
 
 Product **features** are defined in code ([featureCatalog.ts](../packages/types/src/featureCatalog.ts)). **Type templates** live in `feature_default` (create-time / explicit apply only). **Live grants** live in `org_feature_grant` — one explicit true/false row per org × role × feature, no `*` role. [FeatureAccessResolver](../apps/api/src/services/featureAccess/FeatureAccessResolver.ts) looks up the acting user's **own org** (`principal.orgId`) for any matching `role_key` with `enabled = true`.
 
-[resolveEffectiveFeatures](../apps/api/src/services/featureAccess/resolveEffectiveFeatures.ts) wraps that lookup and applies PHI plus org-type / scope visibility. `/api/me/feature-access` and `requireFeature` share that answer. `granted` is the only field a guard may read. Advisory reasons (`scope-none`, `no-operational-scope`) hide nav only.
+For business-family features marked `networkAssigned: true` (currently `operational.facilities.manage` and `operational.equipment.manage`; never clinical or `org-admin.*`), regular Network hats (`principal.orgType === 1 && !principal.orgIsPracticeGroup`) treat `org_feature_grant` as the **role eligibility ceiling** and additionally require an active `user_feature_assignment` row covering the target practice (ADR-0021). Missing assignment yields `not-assigned`; switching `X-Org-Context` into a practice outside the assignment yields `practice-not-assigned`. PHI restriction (`phi-restricted`) still runs first. Practices, practice-group Networks, Support Services, Investors, and Platform are unaffected.
+
+[resolveEffectiveFeatures](../apps/api/src/services/featureAccess/resolveEffectiveFeatures.ts) wraps that lookup and applies PHI, regular-Network per-person assignment + practice checks, and org-type / scope visibility. `/api/me/feature-access` and `requireFeature` share that answer. `granted` is the only field a guard may read. Advisory reasons (`scope-none`, `no-operational-scope`) hide nav only. `AUTHZ_FORBIDDEN` audit rows and 403 Problem JSON responses carry `decisionReason` / `reason`.
+
+Assignment mutations (`POST /api/users/:slug/memberships/:orgSlug/feature-assignments`, `PATCH /api/feature-assignments/:slug`, `POST /api/feature-assignments/:slug/revoke`) require `org-admin.users.manage` on the target Network (or Platform for operators), forbid self-assignment against both `principal.userId` and `principal.homeUserId`, and prune automatically in the same transaction whenever a practice leaves the Network's ops scope, a Network becomes a practice group or deactivates, or the membership is deactivated.
+
+Access visibility (`GET /api/users/:slug/access`, `GET /api/users/:slug/access-history`, `GET /api/orgs/:slug/feature-holders`) also requires `org-admin.users.manage`, checks `orgSlug` administration before inspecting user membership (returning `403` without leaking unadministered hats), and emits metadata-read audit rows with counts/slugs only.
 
 Cross-org **tenancy**, **row scope**, and **PHI** stay on the target org (B). Capability does not. Guests resolve against the invited org + guest role and never go through the principal resolver.
 
@@ -650,7 +662,7 @@ The Users roster hides **Add user** (and disables EHR **Invite**) when the **eff
 
 `DELETE /api/users/:slug/memberships/:orgSlug` returns `409` when the membership is the user's **home org** (`user.org_id`). Change home org first. Platform operators move home org with `PUT /api/users/:slug/home-org` `{ "orgSlug" }` (`requireOperator` — not a customer feature; impersonating sessions are denied).
 
-A move carries the user's role into the destination so it cannot quietly demote someone: a membership that does not exist yet (or was previously retired) is created with the user's current `is_admin`, and a membership that is already active keeps the flags someone set for that org deliberately. Clinical provider is practice-only, so `is_provider` survives a move only when the destination is a practice org type.
+A move carries the user's role into the destination so it cannot quietly demote someone: a membership that does not exist yet (or was previously retired) is created with the user's current `is_admin`, and a membership that is already active keeps the flags someone set for that org deliberately. Clinical provider applies only to practices and practice-group Networks (`orgUsesPracticeRoles`), so `is_provider` survives a move only when the destination is a practice or practice-group organization.
 
 ---
 
@@ -759,9 +771,9 @@ All paths converge on [insertAppendOnlyAuditLogRow](../apps/api/src/services/aud
 For HTTP-context events, [buildAuditLogRowFromHttpRequest](../apps/api/src/services/audit/AuditLogWriter.ts) extracts:
 
 - `actorUserId` from `principal.homeUserId` (the signed-in user, not the impersonated target).
-- `actingAsUserId` from `principal.actingAsUserId` when impersonating.
+- `actingAsUserId` from `principal.actingAsUserId` when impersonating, unless the event sets `actingAsUserId`. Presenter session end and server finalize set it from the session row (the user who was being acted as when that session started), not from the request that happened to close it.
 - `actorOrgId` from the principal's home org (`homeOrgId`).
-- `effectiveOrgId` from the principal (= effective user's home org when not cross-org).
+- `effectiveOrgId` from the principal (= effective user's home org when not cross-org), unless the event sets `effectiveOrgId`. An event sets it only when the row records something that happened in an org other than the caller's effective org. Today the one use is the server finalizing a presenter session the same user left open in another org, so that org's audit holds its own session and no other org's ids.
 - `userAgent` from `User-Agent` header, truncated to 512 chars.
 - `requestPath` from `req.originalUrl`, query stripped, truncated to 2048 chars.
 - `requestMethod` truncated to 16 chars.
@@ -782,21 +794,22 @@ Action strings are short upper-snake-case identifiers. The set currently emitted
 
 - Auth: `LOGIN_SUCCESS`, `LOGIN_FAILURE`, `LOGIN_REJECTED_DEACTIVATED`, `COGNITO_SUB_LINKED`, `LOGOUT`.
 - Authorization: `AUTHZ_FORBIDDEN`, `ACCESS_DENIED`, `CROSS_ORG_DENIED`.
-- Org: `ORG_CREATED`, `ORG_UPDATED`, `ORG_DEACTIVATED`. `ORG_DEACTIVATED` details add `edgesDeactivated` (context-code keys; `0`, `2`, `6`, and `7` always present) and `clinicalSupportServicesWithoutBa`.
+- Org: `ORG_CREATED`, `ORG_UPDATED`, `ORG_DEACTIVATED`. `ORG_UPDATED` adds `grantCellsRekeyed` and `providerFlagsSet` / `providerFlagsCleared` when a practice-group role re-key runs. `ORG_DEACTIVATED` details add `edgesDeactivated` (context-code keys; `0`, `2`, `6`, and `7` always present) and `clinicalSupportServicesWithoutBa`.
 - Relationship: `RELATIONSHIP_CREATED`, `RELATIONSHIP_UPDATED`, `RELATIONSHIP_DELETED`. Migration `1745645100133` writes `ORG_RELATIONSHIP_EDGE_BACKFILL` with the same `edgesDeactivated` keys, `orgsTouched` (deactivated orgs only), and `systemActor` `1745645100133-SoftDeleteEdgesOfDeactivatedOrgs`, using the platform org as `actor_org_id` and a null user. A run that updates nothing writes no row.
-- User: `USER_CREATED`, `USER_UPDATED`, `USER_DEACTIVATED`. JIT-provisioned users emit `USER_CREATED` with `details.provisionedVia = 'jit'`, `authDomainSlug`, `providerType`, and `targetOrgSlug`.
-- Membership: `MEMBERSHIP_ADDED`, `MEMBERSHIP_UPDATED`, `MEMBERSHIP_REMOVED` (admin grants or revokes `user_org_membership` rows).
+- User: `USER_CREATED`, `USER_UPDATED`, `USER_DEACTIVATED`. JIT-provisioned users emit `USER_CREATED` with `details.provisionedVia = 'jit'`, `authDomainSlug`, `providerType`, and `targetOrgSlug`. `USER_UPDATED` records structured `before` / `after` values for changed role and non-clinical scope fields.
+- Membership: `MEMBERSHIP_ADDED`, `MEMBERSHIP_UPDATED`, `MEMBERSHIP_REMOVED` (admin grants or revokes `user_org_membership` rows; `MEMBERSHIP_UPDATED` records structured `before` / `after` values for changed role and non-clinical scope fields).
 - Session: `ACTIVE_ORG_CHANGED` when the user selects a different home org (`POST /api/me/active-org`). The same action is written when a chosen membership is no longer active: `details.reason` is `membership_revoked`, `fromOrgId` is the cleared hat, `fromOrgSlug` is included only when that org row still exists, and there is no to-org.
 - Location: `LOCATION_CREATED`, `LOCATION_UPDATED`, `LOCATION_DEACTIVATED`. Bulk paste import also emits `LOCATION_IMPORT_COMMITTED` (batch summary) and stamps `details.source = 'import'` plus `importBatchId` on per-row create/update events (equipment: `EQUIPMENT_*` + `EQUIPMENT_IMPORT_COMMITTED`).
 - Auth domain: `AUTH_DOMAIN_CREATED`, `AUTH_DOMAIN_UPDATED`, `AUTH_DOMAIN_DELETED`, `DOMAIN_VERIFY_ATTEMPTED`, `DOMAIN_VERIFIED`, `DOMAIN_VERIFY_FAILED`, `COGNITO_SYNC_FAILED`, `COGNITO_IDP_REATTACHED`, `AUTH_DOMAIN_MEMBERSHIP_ADDED`, `AUTH_DOMAIN_MEMBERSHIP_UPDATED`, `AUTH_DOMAIN_MEMBERSHIP_REMOVED`. `COGNITO_IDP_REATTACHED` details are `cognitoIdpName`, `client` (`staff` or `assistant`), and `trigger` (`boot` or `reconcile`). Boot rows use a null actor and the system audit org.
-- Feature access: `FEATURE_DEFAULT_UPDATED`, `FEATURE_OVERRIDE_UPDATED` (defaults vs per-org overrides; `details` carries before/after where applicable).
+- Feature assignments & visibility: `FEATURE_ASSIGNMENT_GRANTED`, `FEATURE_ASSIGNMENT_UPDATED`, `FEATURE_ASSIGNMENT_REVOKED` (carry slugs, `featureKey`, `reasonCode`, and `practices` / `beforePractices` / `afterPractices`; never carry free-text `note`; system pruning sets `details.systemActor` and `revoked_via = 'system'`). Metadata reads emit `USER_ACCESS_READ`, `ORG_FEATURE_HOLDERS_READ`, and `USER_ACCESS_HISTORY_READ` with org/user slugs, filters, and counts only.
+- Feature access: `FEATURE_DEFAULT_UPDATED`, `FEATURE_OVERRIDE_UPDATED` (defaults vs per-org overrides; `details` carries before/after where applicable), `PRACTICE_GROUP_ROLES_BACKFILL` (always written by migration `1745645100139` whenever a platform org exists, including all-zero runs; `actor_user_id = null`, `actor_org_id` = platform org, `details` carries `systemActor: '1745645100139-PracticeGroupRoles'`, `orgsRekeyed`, `membershipsSetToProvider`, and `membershipsLostIwms`), `IWMS_NETWORK_ASSIGNED_FLIP` (written by forward-only migration `1745645100141` with counts only and zero user IDs).
 - Impersonation: `IMPERSONATION_STARTED`, `IMPERSONATION_STOPPED`.
 - Patient cohort recompute: `RPT_PATIENT_COHORTS_RECOMPUTE_INTENT`, `RPT_PATIENT_COHORTS_RECOMPUTE_COMPLETED`, `RPT_PATIENT_COHORTS_RECOMPUTE_SKIPPED`. The intent is written before cohort membership changes. `RPT_PATIENT_COHORTS_RECOMPUTED` is no longer emitted. The resource type is `rpt_org_monthly_cohort_materialized` and the resource id is the org. Details carry `runSlug` and the month window. They do not carry a patient identifier or the lock holder. Job rows pass `actingAsUserId` into `appendAuditEvent` when the queued run has one. Unattended rows set `details.systemActor` to the job name plus environment.
-- Assistant: `assistant.connect`, `assistant.disconnect`, `assistant.mcp`, `assistant.api`. A verified assistant-token denial stays `LOGIN_FAILURE` with `details.via = assistant_bearer`. `bad_token` writes at most one such row per IP per minute. `actingAsUserId` is null. Details carry the grant slug and a reason, never a token. An inner composed request writes no `assistant.api` row and no `assistant.mcp` row. The one exception is the org-context denial on that composed request: `ACCESS_DENIED` or `CROSS_ORG_DENIED`. A successful tool call writes one `assistant.mcp` from the outer `POST /mcp`, using the effective org of the first composed call that completed, and omits `details.result`. A finished tool error writes one `assistant.mcp` row with `details.result` set to `error`. A cross-org denial also writes one `assistant.mcp` row with `details.result` set to `denied` and `details.effectiveOrgSlug` set to the org that stayed bound. A tool call whose composed principal or slug is missing returns an internal-error tool result and writes no `assistant.mcp` row. A direct allowlisted GET writes `assistant.api`.
+- Assistant: `assistant.connect`, `assistant.disconnect`, `assistant.mcp`, `assistant.api`. A verified assistant-token denial stays `LOGIN_FAILURE` with `details.via = assistant_bearer`. `bad_token` writes at most one such row per IP per minute. `actingAsUserId` is null. Details carry the grant slug and a reason, never a token. An inner composed request writes no `assistant.api` row and no `assistant.mcp` row. The one exception is the org-context denial on that composed request: `ACCESS_DENIED` or `CROSS_ORG_DENIED`. A successful tool call writes one `assistant.mcp` from the outer `POST /mcp`, using the effective org of the first composed call that completed, and omits `details.result`. A finished tool error writes one `assistant.mcp` row with `details.result` set to `error`. A cross-org denial also writes one `assistant.mcp` row with `details.result` set to `denied` and `details.effectiveOrgSlug` set to the org that stayed bound. A tool call whose composed principal or slug is missing returns an internal-error tool result and writes no `assistant.mcp` row. A direct allowlisted GET writes `assistant.api`. Confirmed agent mutations stamp `details.confirmed = true`, `details.stateFingerprint`, and `details.payloadHash` from a server-private WeakMap on every entity audit row (stripping caller-supplied copies). Lossless structured `before` / `after` diffs are recorded on org updates, `grant-practice-wide`, template apply (`FEATURE_OVERRIDE_UPDATED` per changed org), and reporting-hours writes.
 
 ### 8.5 Reads
 
-The system writes audit rows but **does not yet expose a read API**. The data is available for ad-hoc SQL queries against the `audit_log` table. Indexes on `audit_log` (see §2.6) include:
+Access-change history for a user is served by `GET /api/users/:slug/access-history`, and platform-wide security-event summaries and paginated event listings (denials, impersonation, assistant writes, and access changes — never exposing `details` payloads, PHI action rows, or patient IDs) are served to Platform operators by `GET /api/operator/security-events/summary` and `GET /api/operator/security-events`. Both use the shared keyset-paginated `queryAuditLogs` repository helper backed by the `(action, created_at)` index in addition to the indexes below. There is still no general-purpose `GET /api/audit-logs` route; broader ad-hoc queries run against `audit_log`. Indexes on `audit_log` (see §2.6) include:
 
 - "what did user X do" — `(actor_user_id, created_at)`
 - "who touched resource Y" — `(resource_type, resource_id, created_at)`
@@ -843,17 +856,24 @@ Assistant browser, token, discovery, and MCP routes are outside `/api`. They are
 
 ### 9.3 Org administration (`requireFeature` — `org-admin.users.manage` / `org-admin.locations.manage`)
 
-| Method               | Path                                    | Purpose                                                         |
-| -------------------- | --------------------------------------- | --------------------------------------------------------------- |
-| GET                  | `/api/users/invite-eligible-orgs`       | Orgs eligible for invite by email domain (shared auth domains)  |
-| GET                  | `/api/users/invite-domains`             | Active auth domains the effective org may invite onto           |
-| POST                 | `/api/users/invite-from-ehr`            | Invite unmatched EHR staff (`ehrUserSlug`) as an `invited` user |
-| GET / POST           | `/api/users`                            | List / invite users in `effectiveOrg` (by membership)           |
-| GET / PATCH / DELETE | `/api/users/:slug`                      | Read / update / soft-delete a user                              |
-| GET / POST           | `/api/users/:slug/memberships`          | List / add org memberships for a user visible in `effectiveOrg` |
-| PATCH / DELETE       | `/api/users/:slug/memberships/:orgSlug` | Update flags / deactivate a membership (409 if home org)        |
-| GET / POST           | `/api/locations`                        | List / create locations in `effectiveOrg`                       |
-| GET / PATCH / DELETE | `/api/locations/:slug`                  | Read / update / soft-delete a location                          |
+| Method               | Path                                                        | Purpose                                                                                                |
+| -------------------- | ----------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
+| GET                  | `/api/users/invite-eligible-orgs`                           | Orgs eligible for invite by email domain (shared auth domains)                                         |
+| GET                  | `/api/users/invite-domains`                                 | Active auth domains the effective org may invite onto                                                  |
+| GET                  | `/api/users/location-options`                               | Work-location labels (`{ id, slug, name, deactivatedAt }`) for user pickers (`org-admin.users.manage`) |
+| POST                 | `/api/users/invite-from-ehr`                                | Invite unmatched EHR staff (`ehrUserSlug`) as an `invited` user                                        |
+| GET / POST           | `/api/users`                                                | List / invite users in `effectiveOrg` (by membership)                                                  |
+| GET / PATCH / DELETE | `/api/users/:slug`                                          | Read / update / soft-delete a user                                                                     |
+| GET / POST           | `/api/users/:slug/memberships`                              | List / add org memberships for a user visible in `effectiveOrg`                                        |
+| PATCH / DELETE       | `/api/users/:slug/memberships/:orgSlug`                     | Update flags / deactivate a membership (409 if home org)                                               |
+| GET / POST           | `/api/users/:slug/memberships/:orgSlug/feature-assignments` | List / grant per-person regular-Network feature assignments (no self-assignment)                       |
+| PATCH                | `/api/feature-assignments/:slug`                            | Update assigned practices on an active assignment (no self-assignment)                                 |
+| POST                 | `/api/feature-assignments/:slug/revoke`                     | Soft-revoke a feature assignment (idempotent)                                                          |
+| GET                  | `/api/users/:slug/access`                                   | Effective per-hat access and plain-language reasons (admin-scoped)                                     |
+| GET                  | `/api/users/:slug/access-history`                           | Paginated access-change history for a user (admin-scoped)                                              |
+| GET                  | `/api/orgs/:slug/feature-holders`                           | Who holds each feature (or a specific feature / practice) in an administered org                       |
+| GET / POST           | `/api/locations`                                            | List / create locations in `effectiveOrg`                                                              |
+| GET / PATCH / DELETE | `/api/locations/:slug`                                      | Read / update / soft-delete a location                                                                 |
 
 ### 9.4 Platform operator routes (`requireOperator`)
 
@@ -982,20 +1002,20 @@ The catalog includes the Suno API client tunables, background-work and NOAH ES t
 
 All structured error responses are RFC 7807 Problem Details JSON. The full type vocabulary is in [apps/api/src/middleware/problemJson.ts](../apps/api/src/middleware/problemJson.ts):
 
-| Type URI                           | Status range | Meaning                                                                 |
-| ---------------------------------- | ------------ | ----------------------------------------------------------------------- |
-| `/problems/auth-required`          | 401          | No session, deactivated session, or missing credentials                 |
-| `/problems/forbidden`              | 403          | Authenticated but role check failed                                     |
-| `/problems/cross-org-denied`       | 403          | `X-Org-Context` resolution failed                                       |
-| `/problems/active-org-unavailable` | 403          | The customer's chosen organization is no longer a live membership       |
-| `/problems/phi-restricted-context` | 403          | PHI route blocked (`requirePhiAccess`); see §6.1                        |
-| `/problems/bad-request`            | 400          | Body or query failed validation                                         |
-| `/problems/conflict`               | 409          | Duplicate slug / email / relationship                                   |
-| `/problems/not-found`              | 404          | Resource missing or hidden                                              |
-| `/problems/upstream-error`         | 502          | Cognito or other upstream failed; DB rolled back                        |
-| `/problems/domain-not-allowed`     | 422          | User email domain not in this org's active auth domains                 |
-| `/problems/invalid-role`           | 422          | e.g. `is_provider` set for a non-practice home org on user create/patch |
-| `/problems/holding-cycle`          | 409          | Proposed `holding` edge would create a cycle in the network hierarchy   |
+| Type URI                           | Status range | Meaning                                                                           |
+| ---------------------------------- | ------------ | --------------------------------------------------------------------------------- |
+| `/problems/auth-required`          | 401          | No session, deactivated session, or missing credentials                           |
+| `/problems/forbidden`              | 403          | Authenticated but role check failed                                               |
+| `/problems/cross-org-denied`       | 403          | `X-Org-Context` resolution failed                                                 |
+| `/problems/active-org-unavailable` | 403          | The customer's chosen organization is no longer a live membership                 |
+| `/problems/phi-restricted-context` | 403          | PHI route blocked (`requirePhiAccess`); see §6.1                                  |
+| `/problems/bad-request`            | 400          | Body or query failed validation                                                   |
+| `/problems/conflict`               | 409          | Duplicate slug / email / relationship                                             |
+| `/problems/not-found`              | 404          | Resource missing or hidden                                                        |
+| `/problems/upstream-error`         | 502          | Cognito or other upstream failed; DB rolled back                                  |
+| `/problems/domain-not-allowed`     | 422          | User email domain not in this org's active auth domains                           |
+| `/problems/invalid-role`           | 422          | e.g. `is_provider` set for an org that is neither a practice nor a practice group |
+| `/problems/holding-cycle`          | 409          | Proposed `holding` edge would create a cycle in the network hierarchy             |
 
 Common preset responses (DRY) are in [apps/api/src/middleware/problemFactories.ts](../apps/api/src/middleware/problemFactories.ts) (`problems.orgNotFound`, `problems.duplicateEmail`, `problems.domainNotAllowed`, `problems.relationshipExists`, `problems.invalidRole`, `problems.holdingCycle`).
 
@@ -1007,7 +1027,7 @@ The `Content-Type` of every problem response is `application/problem+json`.
 
 These are factual gaps in the current implementation, not aspirational items.
 
-- **No audit-log read API.** The data is in `audit_log` and is queryable by SQL but no `GET /api/audit-logs` route exists yet. The four indexes are sized for the planned future surface.
+- **No general audit-log read API.** Per-user access history is exposed via `GET /api/users/:slug/access-history` (backed by `queryAuditLogs`), while broader `audit_log` queries still use SQL until a global `GET /api/audit-logs` surface is added. The four indexes are sized for that future surface.
 - **`GET /api/auth-domains` returns `[]`.** Per-org listing via `GET /api/orgs/:orgSlug/auth-domains` is the supported surface; a global list endpoint is reserved for future pagination.
 - **Cross-org context senders.** `X-Org-Context` is honored by the API and audited on denial. Senders today: (1) platform operators browsing `/admin/orgs/:slug/...` (URL-driven; session hydration uses the same admin slug via `useAdminOrgContext`); (2) customer Clinical Review and Bullseye Viewer via the portfolio practice gate (`ClinicalPracticeProvider` → `useOrgContext`). There is **no** global customer act-as and **no** IWMS header — those surfaces keep the Network hat and use `ownerPracticeSlug` / `resolveOpsScope` instead. Impersonation remains separate.
 - **Cognito sync is synchronous and best-effort.** There is no background queue or scheduled reconciler. The reconcile endpoint and the boot-time stderr warning are the drift signals; remediation is manual.

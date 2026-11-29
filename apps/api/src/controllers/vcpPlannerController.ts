@@ -1,7 +1,11 @@
 import type { Request, RequestHandler, Response } from 'express'
 import type { DataSource } from 'typeorm'
 import { In, IsNull } from 'typeorm'
-import { VCP_ACTUALS_HORIZONS, type VcpPlannerActualsScopeKind } from '@quiver/types'
+import {
+  VCP_ACTUALS_HORIZONS,
+  type VcpBindTargetsResponse,
+  type VcpPlannerActualsScopeKind,
+} from '@quiver/types'
 import { Location } from '../entities/Location'
 import { LocationTag } from '../entities/LocationTag'
 import { LocationTagAssignment } from '../entities/LocationTagAssignment'
@@ -16,6 +20,8 @@ import {
   operatingUnitInNonclinicalScope,
   sendOutOfUnitScopeNotFound,
 } from '../services/authz/resolveNonclinicalScope'
+import { resolveAssignedPractices } from '../services/featureAccess/resolveAssignedPractices'
+import { loadOrgOwnerLabels } from '../services/operational/opsScopeWriteTarget'
 import {
   createVcpPlannerActualsService,
   VcpPlannerLocationNotInScopeError,
@@ -25,6 +31,7 @@ import { expandOperatingUnitToLocationIds } from '../services/operational/expand
 
 export function createVcpPlannerController(dataSource: DataSource): {
   getActuals: RequestHandler
+  getBindTargets: RequestHandler
 } {
   const actualsService = createVcpPlannerActualsService(dataSource)
   const rollupService = new VcpOrgRollupService(dataSource)
@@ -278,6 +285,108 @@ export function createVcpPlannerController(dataSource: DataSource): {
         }
         throw err
       }
+    },
+
+    getBindTargets: async (req: Request, res: Response) => {
+      const p = req.principal
+      if (p == null) return
+      if (!(await assertNonclinicalAccess(p.nonclinicalScope, res, { req, principal: p }))) {
+        return
+      }
+      const rollup = await rollupService.resolvePracticeOrgs(p.effectiveOrgId, p.orgId, {
+        isAdmin: p.isAdmin,
+        operatorGrant: isOperator(p),
+      })
+      const assigned = await resolveAssignedPractices(dataSource, p, 'vcp.planner')
+      let practiceOrgIds = rollup.orgIds
+      if (assigned.kind === 'none') {
+        practiceOrgIds = []
+      } else if (assigned.kind === 'practices') {
+        const allowed = new Set(assigned.practiceOrgIds)
+        practiceOrgIds = practiceOrgIds.filter((id) => allowed.has(id))
+      }
+
+      if (practiceOrgIds.length === 0) {
+        const empty: VcpBindTargetsResponse = { locations: [], operatingUnits: [] }
+        res.json(empty)
+        return
+      }
+
+      const locQb = dataSource
+        .getRepository(Location)
+        .createQueryBuilder('l')
+        .select(['l.id', 'l.slug', 'l.orgId', 'l.name'])
+        .where('l.orgId IN (:...orgIds)', { orgIds: practiceOrgIds })
+        .andWhere('l.deactivatedAt IS NULL')
+        .orderBy('l.name', 'ASC')
+
+      const scopedLocIds = inScopeLocationIds(p.nonclinicalScope)
+      let locRows: Location[] = []
+      if (scopedLocIds == null || scopedLocIds.length > 0) {
+        if (scopedLocIds != null) {
+          locQb.andWhere('l.id IN (:...scopedLocIds)', { scopedLocIds })
+        }
+        locRows = await locQb.getMany()
+      }
+
+      const unitOrgIds = [...practiceOrgIds]
+      const effectiveOrg = await dataSource.getRepository(Org).findOne({
+        where: { id: p.effectiveOrgId, deactivatedAt: IsNull() },
+        select: ['id', 'isPracticeGroup'],
+      })
+      if (effectiveOrg?.isPracticeGroup === true && !unitOrgIds.includes(effectiveOrg.id)) {
+        unitOrgIds.push(effectiveOrg.id)
+      }
+
+      const ouQb = dataSource
+        .getRepository(OperatingUnit)
+        .createQueryBuilder('ou')
+        .select(['ou.id', 'ou.slug', 'ou.orgId', 'ou.name'])
+        .where('ou.orgId IN (:...orgIds)', { orgIds: unitOrgIds })
+        .andWhere('ou.deactivatedAt IS NULL')
+        .orderBy('ou.name', 'ASC')
+
+      let ouRows: OperatingUnit[] = []
+      if (p.nonclinicalScope.kind === 'units') {
+        const unitIds = p.nonclinicalScope.operatingUnitIds
+        if (unitIds.length > 0) {
+          ouQb.andWhere('ou.id IN (:...unitIds)', { unitIds })
+          ouRows = await ouQb.getMany()
+        }
+      } else {
+        ouRows = await ouQb.getMany()
+      }
+
+      const ownerLabels = await loadOrgOwnerLabels(dataSource, [
+        ...locRows.map((l) => l.orgId),
+        ...ouRows.map((u) => u.orgId),
+      ])
+
+      const body: VcpBindTargetsResponse = {
+        locations: locRows.map((l) => {
+          const owner = ownerLabels.get(l.orgId)
+          return {
+            id: l.id,
+            slug: l.slug,
+            orgId: l.orgId,
+            ownerOrgSlug: owner?.slug ?? '',
+            ownerName: owner?.name ?? '',
+            name: l.name,
+          }
+        }),
+        operatingUnits: ouRows.map((u) => {
+          const owner = ownerLabels.get(u.orgId)
+          return {
+            id: u.id,
+            slug: u.slug,
+            orgId: u.orgId,
+            ownerOrgSlug: owner?.slug ?? '',
+            ownerName: owner?.name ?? '',
+            name: u.name,
+          }
+        }),
+      }
+      res.json(body)
     },
   }
 }

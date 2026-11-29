@@ -203,9 +203,8 @@ export async function seedWorld(): Promise<World> {
   const networkHome = await seedOrg(AppDataSource, {
     name: `Rollup ${label} portfolio home`,
     type: NETWORK,
+    isPracticeGroup: true,
   })
-  networkHome.isPracticeGroup = true
-  await AppDataSource.getRepository(Org).save(networkHome)
   const networkNear = await seedBarePractice(`Portfolio near ${label}`)
   await seedRelationship(AppDataSource, {
     sourceOrgId: networkHome.id,
@@ -222,9 +221,8 @@ export async function seedWorld(): Promise<World> {
   const holdingHome = await seedOrg(AppDataSource, {
     name: `Rollup ${label} holding home`,
     type: NETWORK,
+    isPracticeGroup: true,
   })
-  holdingHome.isPracticeGroup = true
-  await AppDataSource.getRepository(Org).save(holdingHome)
   const holdingNear = await seedBarePractice(`Holding near ${label}`)
   await seedRelationship(AppDataSource, {
     sourceOrgId: holdingHome.id,
@@ -426,9 +424,11 @@ async function seedExcluded(
   label: string,
 ): Promise<Excluded> {
   const parent = await seedOrg(AppDataSource, { name: `${label} sibling parent`, type: NETWORK })
-  const region = await seedOrg(AppDataSource, { name: `${label} sibling region`, type: NETWORK })
-  region.isPracticeGroup = true
-  await AppDataSource.getRepository(Org).save(region)
+  const region = await seedOrg(AppDataSource, {
+    name: `${label} sibling region`,
+    type: NETWORK,
+    isPracticeGroup: true,
+  })
   const sibling = await seedBarePractice(`${label} sibling`)
   await seedRelationship(AppDataSource, {
     sourceOrgId: parent.id,
@@ -490,10 +490,12 @@ async function seedPastCap(
   // the operator containment walk, and an omitted-depth practice walk are
   // all uncapped, so this practice is inside each of them.
   for (let hop = 0; hop < 6; hop += 1) {
-    const node = await seedOrg(AppDataSource, { name: `${label} hop ${hop}`, type: NETWORK })
+    const node = await seedOrg(AppDataSource, {
+      name: `${label} hop ${hop}`,
+      type: NETWORK,
+      isPracticeGroup: hop === 5,
+    })
     if (hop === 5) {
-      node.isPracticeGroup = true
-      await AppDataSource.getRepository(Org).save(node)
       group = node
     }
     await seedRelationship(AppDataSource, {
@@ -579,12 +581,15 @@ async function seedCaller(orgId: number, local: string): Promise<Caller> {
 }
 
 async function grant(orgId: number, featureKey: FeatureKey): Promise<void> {
+  const org = await AppDataSource.getRepository(Org).findOne({ where: { id: orgId } })
+  const roleKey =
+    org != null && (org.type === PRACTICE || org.isPracticeGroup) ? 'practice_manager' : 'org_admin'
   const repo = AppDataSource.getRepository(OrgFeatureGrant)
-  const existing = await repo.findOne({ where: { orgId, roleKey: 'org_admin', featureKey } })
+  const existing = await repo.findOne({ where: { orgId, roleKey, featureKey } })
   if (existing == null) {
     const row = new OrgFeatureGrant()
     row.orgId = orgId
-    row.roleKey = 'org_admin'
+    row.roleKey = roleKey
     row.featureKey = featureKey
     row.enabled = true
     await repo.save(row)
@@ -817,6 +822,14 @@ export async function cleanupWorld(orgIds: number[]): Promise<void> {
     [orgIds, orgIds],
   )
   await deleteOrgAudit(orgIds)
+  await AppDataSource.query(
+    `DELETE FROM user_feature_assignment_practice WHERE practice_org_id IN (?)`,
+    [orgIds],
+  )
+  await AppDataSource.query(
+    `DELETE FROM user_feature_assignment WHERE org_id IN (?) OR user_id IN (SELECT id FROM user WHERE org_id IN (?))`,
+    [orgIds, orgIds],
+  )
   await AppDataSource.query(
     `DELETE FROM user_org_membership WHERE org_id IN (?) OR user_id IN (SELECT id FROM user WHERE org_id IN (?))`,
     [orgIds, orgIds],

@@ -47,10 +47,21 @@ async function loadCreateHost(
     return null
   }
   if (!(await assertEffectiveOrgWriteAccess(dataSource, principal, res))) return null
-  if (!(await assertHostFeature(dataSource, principal, hostType, req, res))) return null
+  if (
+    !(await assertHostFeature(dataSource, principal, hostType, req, res, {
+      hostOrgId: hostType === 'org' && hostSlug === principal.orgSlug ? principal.orgId : undefined,
+    }))
+  ) {
+    return null
+  }
   const host = await resolveHost(dataSource, hostType, hostSlug, principal)
   if (host == null) {
     sendProblem(res, 404, PROBLEM_TYPES.notFound, 'Host not found')
+    return null
+  }
+  if (
+    !(await assertHostFeature(dataSource, principal, hostType, req, res, { hostOrgId: host.orgId }))
+  ) {
     return null
   }
   if (!(await hostIsWritable(dataSource, req, res, principal, hostType, host))) return null

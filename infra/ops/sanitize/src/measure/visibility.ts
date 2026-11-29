@@ -1,21 +1,40 @@
 import { logInfo } from '../log.js'
+import { currentWorker } from '../parallel/workerScope.js'
 import { queryRows, type SqlConn } from '../schema-coverage/liveSchema.js'
 
 export interface PhaseFields {
   phase: string
+  event?: string
   table?: string
   column?: string
   rows?: number
-  ms: number
+  rows_done?: number
+  rows_total?: number
+  rows_per_s?: number
+  worker?: number
+  ms?: number
 }
 
-const PHASE_KEYS = ['phase', 'table', 'column', 'rows', 'ms'] as const
+export const PHASE_KEYS = [
+  'phase',
+  'event',
+  'table',
+  'column',
+  'rows',
+  'rows_done',
+  'rows_total',
+  'rows_per_s',
+  'worker',
+  'ms',
+] as const
 
 /** A timing line. Only phase, table, column, row count, and milliseconds. */
 export function logPhase(fields: PhaseFields): void {
   const line: Record<string, string | number> = {}
+  // A line written inside a worker names its worker. The main connection's lines carry none.
+  const named: PhaseFields = { ...fields, worker: fields.worker ?? currentWorker() }
   for (const key of PHASE_KEYS) {
-    const value = fields[key]
+    const value = named[key]
     if (value !== undefined) line[key] = value
   }
   logInfo(fields.phase, line)

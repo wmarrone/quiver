@@ -16,15 +16,23 @@ export class AssistantDeactivateToken {
   @Column({ type: 'int', name: 'grant_id' })
   grantId!: number
 
-  @Column({ type: 'varchar', length: 32 })
+  @Column({ type: 'varchar', length: 64 })
   resource!: string
 
   @Column({ type: 'varchar', length: 24 })
   slug!: string
 
-  /** GET body `updatedAt` (`Date.toISOString()`), compared on claim. */
-  @Column({ type: 'varchar', length: 32, name: 'record_updated_at' })
-  recordUpdatedAt!: string
+  /** GET body `updatedAt` (`Date.toISOString()`), compared on IWMS deactivation claim. Null for R10 confirmed changes. */
+  @Column({ type: 'varchar', length: 32, name: 'record_updated_at', nullable: true })
+  recordUpdatedAt!: string | null
+
+  /** SHA-256 fingerprint of live state at preview time for R10 confirmed changes. */
+  @Column({ type: 'char', length: 64, name: 'state_fingerprint', nullable: true })
+  stateFingerprint!: string | null
+
+  /** SHA-256 hash of canonical planned payload for R10 confirmed changes. */
+  @Column({ type: 'char', length: 64, name: 'payload_hash', nullable: true })
+  payloadHash!: string | null
 
   @Column({ type: 'datetime', precision: 3, name: 'expires_at' })
   expiresAt!: Date

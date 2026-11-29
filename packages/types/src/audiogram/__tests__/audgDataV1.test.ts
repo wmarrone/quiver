@@ -4,6 +4,7 @@ import {
   canonicalizeTonePointStatus,
   hearingLevelDb,
   isAcScoringEar,
+  isAidedHearingInstrumentCondition,
   isNoResponseStatus,
   isToneThreshold,
   toneThresholdPoints,
@@ -209,6 +210,46 @@ describe('audgDataV1Schema', () => {
   })
 })
 
+describe('QVR-67-AC2 optional comfort fields', () => {
+  it('keeps optional comfort collections and speech maskingLevelDb, and still requires a Normal level', () => {
+    const parsed = audgDataV1Schema.parse({
+      noahStandardVersion: '500',
+      ears: [],
+      mostComfortableLevel: [
+        {
+          earSide: 'left',
+          stimulusOutput: 'AC',
+          tonePoints: [{ frequencyHz: 1000, levelDb: 40, status: 'Normal', masked: false }],
+        },
+      ],
+      speechMostComfortableLevel: [
+        {
+          earSide: 'right',
+          points: [{ stimulusLevelDb: 80, scorePercent: 90, status: 'Normal', maskingLevelDb: 30 }],
+        },
+      ],
+      speechUncomfortableLevel: [
+        { earSide: 'left', points: [{ stimulusLevelDb: 90, status: 'Normal' }] },
+      ],
+    })
+    expect(parsed.mostComfortableLevel?.[0]?.tonePoints[0]?.levelDb).toBe(40)
+    expect(parsed.speechMostComfortableLevel?.[0]?.points[0]?.maskingLevelDb).toBe(30)
+    expect(parsed.speechUncomfortableLevel?.[0]?.points[0]?.stimulusLevelDb).toBe(90)
+    expect(parsed.speechDiscrimination).toBeUndefined()
+
+    const missingLevel = audgDataV1Schema.safeParse({
+      noahStandardVersion: '500',
+      ears: [
+        {
+          earSide: 'left',
+          tonePoints: [{ frequencyHz: 1000, status: 'Normal', masked: false }],
+        },
+      ],
+    })
+    expect(missingLevel.success).toBe(false)
+  })
+})
+
 describe('hearingLevelDb', () => {
   it('uses the raw level for hearing level and withholds SPL and unknown', () => {
     expect(hearingLevelDb({})).toBeNull()
@@ -220,5 +261,15 @@ describe('hearingLevelDb', () => {
     expect(hearingLevelDb({ levelDb: 40, levelUnit: 'unknown' })).toBeNull()
     expect(hearingLevelDb({ levelDb: Number.NaN, levelUnit: 'hl' })).toBeNull()
     expect(hearingLevelDb({ levelDb: 40, levelUnit: 'nope' as never })).toBeNull()
+  })
+})
+
+describe('isAidedHearingInstrumentCondition', () => {
+  it('detects aided hearing-instrument conditions and treats unaided or blank as not aided', () => {
+    expect(isAidedHearingInstrumentCondition(undefined)).toBe(false)
+    expect(isAidedHearingInstrumentCondition('   ')).toBe(false)
+    expect(isAidedHearingInstrumentCondition('Unaided')).toBe(false)
+    expect(isAidedHearingInstrumentCondition('Aided')).toBe(true)
+    expect(isAidedHearingInstrumentCondition('aided_1')).toBe(true)
   })
 })

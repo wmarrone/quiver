@@ -55,7 +55,7 @@ function orgPrincipal(userId: number, org: Org, isAdmin: boolean): Principal {
     orgId: org.id,
     orgSlug: org.slug,
     isAdmin,
-    roleKeys: roleKeysForUser(org.type, isAdmin, false),
+    roleKeys: roleKeysForUser(org.type, org.isPracticeGroup, isAdmin, false),
     orgType: org.type,
     effectiveOrgId: org.id,
     effectiveOrgSlug: org.slug,
@@ -326,12 +326,14 @@ describeOrSkip('ops portfolio scoping API (set QUIVER_INTEGRATION_DB=1)', () => 
     const app = makeTestApp(() => principal)
     const vendor = await makeVendor(ss, 'SS NetWide Vendor')
 
-    const res = await request(app).post('/api/vendor-contracts').send({
-      scope: 'network',
-      vendorSlug: vendor.slug,
-      contractType: 'rent',
-      appliesToPracticeSlugs: [practice.slug],
-    })
+    const res = await request(app)
+      .post('/api/vendor-contracts')
+      .send({
+        scope: 'network',
+        vendorSlug: vendor.slug,
+        contractType: 'rent',
+        appliesToPracticeSlugs: [practice.slug],
+      })
     expect(res.status).toBe(201)
     expect(res.body.scope).toBe('network')
     expect(res.body.ownerOrgSlug).toBe(network.slug)

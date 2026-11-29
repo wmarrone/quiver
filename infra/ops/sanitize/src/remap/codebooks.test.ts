@@ -22,7 +22,7 @@ function hostPairs(text: string): Array<{ code: number; key: string }> {
   return pairs
 }
 
-function resourceLiterals(root: string): string[] {
+function sourceConstants(root: string, pattern: RegExp): string[] {
   const found = new Set<string>()
   const walk = (dir: string): void => {
     for (const name of readdirSync(dir)) {
@@ -33,7 +33,7 @@ function resourceLiterals(root: string): string[] {
       }
       if (!name.endsWith('.ts')) continue
       const text = readFileSync(path, 'utf8')
-      for (const match of text.matchAll(/resourceType:\s*(['"])([^'"]+)\1/g)) {
+      for (const match of text.matchAll(pattern)) {
         const literal = match[2]
         if (literal !== undefined) found.add(literal)
       }
@@ -41,6 +41,14 @@ function resourceLiterals(root: string): string[] {
   }
   walk(root)
   return [...found]
+}
+
+function resourceLiterals(root: string): string[] {
+  return sourceConstants(root, /resourceType:\s*(['"])([^'"]+)\1/g)
+}
+
+function auditResourceConstants(root: string): string[] {
+  return sourceConstants(root, /_AUDIT_RESOURCE\s*=\s*(['"])([^'"]+)\1/g)
 }
 
 describe('codebooks stay aligned with source', () => {
@@ -64,5 +72,13 @@ describe('codebooks stay aligned with source', () => {
     const missing = literals.filter((literal) => AUDIT_RESOURCE_DOMAINS[literal] === undefined)
     expect(missing).toEqual([])
     expect(AUDIT_RESOURCE_DOMAINS.organization).toBe('org')
+  })
+
+  it('includes every *_AUDIT_RESOURCE constant under apps/api/src', () => {
+    const apiSrc = join(import.meta.dirname, '../../../../../apps/api/src')
+    const constants = auditResourceConstants(apiSrc)
+    expect(constants).toContain('care_presenter_session')
+    const missing = constants.filter((literal) => AUDIT_RESOURCE_DOMAINS[literal] === undefined)
+    expect(missing).toEqual([])
   })
 })

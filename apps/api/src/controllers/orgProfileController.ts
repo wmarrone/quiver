@@ -106,6 +106,7 @@ async function resolveProfileTargetOrgIdForWrite(
   if (ownerPracticeSlug != null && ownerPracticeSlug !== '') {
     const target = await resolveOpsWriteTarget(dataSource, principal, {
       ownerPracticeSlug,
+      featureKeys: ['operational.facilities.manage'],
       res,
     })
     if (target == null) {

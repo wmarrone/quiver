@@ -101,9 +101,13 @@ describe('log redaction (QVR-19-AC45)', () => {
     expect(operationalDetail('cleared foreign key audit_log.actor_user_id')).toBe(
       'cleared foreign key audit_log.actor_user_id',
     )
-    expect(operationalDetail('dropped json path cdr_patient_measure.data.foo')).toBe(
-      'dropped json path cdr_patient_measure.data.foo',
+    expect(operationalDetail('dropped json path cdr_patient_measure.data.<other>')).toBe(
+      'dropped json path cdr_patient_measure.data.<other>',
     )
+    expect(operationalDetail('dropped json path cdr_patient_measure.data.ears[].<other>')).toBe(
+      'dropped json path cdr_patient_measure.data.ears[].<other>',
+    )
+    expect(operationalDetail('dropped json path cdr_patient_measure.data.<raw>')).toBeUndefined()
     expect(operationalDetail('unmapped json path cdr_patient_measure.data.stub')).toBe(
       'unmapped json path cdr_patient_measure.data.stub',
     )

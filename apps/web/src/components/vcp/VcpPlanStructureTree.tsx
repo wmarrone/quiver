@@ -6,8 +6,7 @@ import {
   type GroupBreakoutRollup,
 } from '@/lib/archimedes/breakoutMetrics'
 import { ApiError } from '@quiver/api-client'
-import { useLocationsList } from '@/hooks/useLocations'
-import { useOperatingUnitsList } from '@/hooks/useOperatingUnits'
+import { useVcpPlannerBindTargets } from '@/hooks/useVcpPlans'
 import { accumulateGroupDbTotals, dbNowFromSim, sumUnitDbTotals } from '@/lib/archimedes/dbGrowth'
 import {
   accumulateGroupDriverRollups,
@@ -259,8 +258,12 @@ export function VcpPlanStructureTree({
   const [bindOperatingUnitId, setBindOperatingUnitId] = useState<string>('')
   const [bindPracticeOrgId, setBindPracticeOrgId] = useState<string>('')
 
-  const { data: locations = [] } = useLocationsList({})
-  const { data: operatingUnits = [] } = useOperatingUnitsList({})
+  const { data: bindTargets } = useVcpPlannerBindTargets()
+  const locations = useMemo(() => bindTargets?.locations ?? [], [bindTargets?.locations])
+  const operatingUnits = useMemo(
+    () => bindTargets?.operatingUnits ?? [],
+    [bindTargets?.operatingUnits],
+  )
 
   const practiceCandidates = useMemo((): PracticeBindCandidate[] => {
     const byId = new Map<number, string>()

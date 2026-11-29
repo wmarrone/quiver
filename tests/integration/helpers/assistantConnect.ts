@@ -3,12 +3,13 @@ import type { Express } from 'express'
 import { SignJWT, type KeyLike } from 'jose'
 import type { Mock } from 'vitest'
 import { expect } from 'vitest'
-import { generateSlug } from '@quiver/types'
+import { generateSlug, ORG_TYPE_BY_KEY } from '@quiver/types'
 import { AppDataSource } from '../../../apps/api/src/db/data-source'
+import { Org } from '../../../apps/api/src/entities/Org'
 import { PlatformSetting } from '../../../apps/api/src/entities/PlatformSetting'
 import { pkceS256Challenge } from '../../../apps/api/src/services/assistant/assistantCrypto'
 import { buildCognitoIssuerIdToken } from '../../../apps/api/src/services/cognito/tokenVerifier'
-import { seedAuthDomain, seedUser } from '../seed'
+import { seedAuthDomain, seedNetworkIwmsAssignments, seedUser } from '../seed'
 import { setAssistantSetting } from './assistantSettings'
 import { INTEGRATION_ASSISTANT_CLIENT_ID } from './createIntegrationApp'
 import { loginWithMockJwtCallback } from './sessionLogin'
@@ -96,7 +97,7 @@ export async function connectAssistant(
   mocks: TokenExchangeMocks,
   orgId: number,
   email: string,
-  options?: { write?: boolean; admin?: boolean },
+  options?: { write?: boolean; admin?: boolean; assignIwms?: boolean },
 ): Promise<ConnectedAssistant> {
   const write = options?.write === true
   if (write && !(await writeSwitchOn())) {
@@ -110,6 +111,13 @@ export async function connectAssistant(
     isAdmin: options?.admin ?? true,
     cognitoSub: sub,
   })
+  if (options?.assignIwms !== false) {
+    const org = await AppDataSource.getRepository(Org).findOneBy({ id: orgId })
+    const networkCode = ORG_TYPE_BY_KEY.get('network')!.code
+    if (org != null && org.type === networkCode && !org.isPracticeGroup) {
+      await seedNetworkIwmsAssignments(AppDataSource, user.id, orgId)
+    }
+  }
   await seedAuthDomain(AppDataSource, {
     orgId,
     domain,

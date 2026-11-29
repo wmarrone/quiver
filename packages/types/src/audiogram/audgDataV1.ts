@@ -134,6 +134,7 @@ export const audgSpeechPointV1Schema = z.object({
   stimulusLevelDb: z.number().optional(),
   scorePercent: z.number().optional(),
   status: z.string().optional(),
+  maskingLevelDb: z.number().optional(),
 })
 
 export const audgSpeechSectionV1Schema = z.object({
@@ -159,6 +160,9 @@ export const audgDataV1Schema = z.object({
   speechDiscrimination: z.array(audgSpeechSectionV1Schema).optional(),
   speechReception: z.array(audgSpeechSectionV1Schema).optional(),
   uncomfortableLevel: z.array(audgEarV1Schema).optional(),
+  mostComfortableLevel: z.array(audgEarV1Schema).optional(),
+  speechMostComfortableLevel: z.array(audgSpeechSectionV1Schema).optional(),
+  speechUncomfortableLevel: z.array(audgSpeechSectionV1Schema).optional(),
   ptaAverages: z
     .object({
       left: z.array(z.number()).optional(),
@@ -191,10 +195,22 @@ export function isAcScoringEar(ear: {
   return ear.stimulusOutput === 'AC' && (ear.earSide === 'left' || ear.earSide === 'right')
 }
 
+/** True when HA condition indicates aided thresholds (not unaided). */
+export function isAidedHearingInstrumentCondition(condition: unknown): boolean {
+  if (typeof condition !== 'string') return false
+  const normalized = condition
+    .trim()
+    .toUpperCase()
+    .replace(/[\s_-]+/g, '')
+  if (normalized.length === 0) return false
+  if (normalized.includes('UNAIDED')) return false
+  return normalized.includes('AIDED')
+}
+
 /**
  * Hearing level for a chart Y or a scoring map.
  * Absent and `hl` use the raw `levelDb`. `spl` and `unknown` are withheld.
- * A later conversion extends this function. Callers keep using it.
+ * Callers keep using this one function.
  */
 export function hearingLevelDb(point: {
   levelDb?: number | null

@@ -28,6 +28,7 @@ import {
 } from './AssistantGrantService'
 import { AssistantOAuthTransactionService } from './AssistantOAuthTransactionService'
 import { TypeOrmAssistantLimiter } from './assistantLimiter'
+import { TypeOrmConfirmTokenStore } from './assistantConfirmToken'
 import { TypeOrmDeactivateToken } from './assistantDeactivateToken'
 import { TypeOrmWriteIdempotency } from './assistantWriteIdempotency'
 import { TypeOrmAssistantUnitOfWork } from './typeormAssistantStore'
@@ -72,6 +73,7 @@ export type AssistantRuntime = {
   limiter: TypeOrmAssistantLimiter
   writeIdempotency: TypeOrmWriteIdempotency
   deactivateTokens: TypeOrmDeactivateToken
+  confirmTokens: TypeOrmConfirmTokenStore
 }
 
 export function createAssistantRuntime(options: {
@@ -81,6 +83,7 @@ export function createAssistantRuntime(options: {
   credentials: CognitoAppClientCredentials | null
   idVerifier?: CognitoIdTokenVerifier
   accessVerifier?: CognitoAccessTokenVerifier
+  revokeCognitoRefresh?: (refreshToken: string) => Promise<void>
 }): AssistantRuntime {
   // Boot refuses to start when the flag is already on and the secret is missing.
   // If the setting is turned on after this process started, token calls fail
@@ -91,9 +94,11 @@ export function createAssistantRuntime(options: {
   }
   const uow = new TypeOrmAssistantUnitOfWork(options.dataSource)
   const cipher = cipherFrom(options.encryptedFields)
-  const revokeCognito = async (refreshToken: string) => {
-    await revokeRefreshToken(refreshToken, credentials)
-  }
+  const revokeCognito =
+    options.revokeCognitoRefresh ??
+    (async (refreshToken: string) => {
+      await revokeRefreshToken(refreshToken, credentials)
+    })
   const grants = new AssistantGrantService(uow, cipher, revokeCognito)
   const transactions = new AssistantOAuthTransactionService(
     uow,
@@ -159,6 +164,7 @@ export function createAssistantRuntime(options: {
     oauthClientId: credentials.clientId,
     flagOn: () => options.platformSettings.getAssistantMcp(),
     writeOn: () => options.platformSettings.getAssistantMcpWrite(),
+    operatorOn: () => options.platformSettings.getAssistantMcpOperator(),
     mcpIpPerMinute: () => options.platformSettings.getAssistantMcpIpPerMinute(),
     limiter,
     audit: bearerAudit,
@@ -166,6 +172,7 @@ export function createAssistantRuntime(options: {
   })
   const writeIdempotency = new TypeOrmWriteIdempotency(options.dataSource)
   const deactivateTokens = new TypeOrmDeactivateToken(options.dataSource)
+  const confirmTokens = new TypeOrmConfirmTokenStore(options.dataSource)
   return {
     transactions,
     grants,
@@ -176,5 +183,6 @@ export function createAssistantRuntime(options: {
     limiter,
     writeIdempotency,
     deactivateTokens,
+    confirmTokens,
   }
 }

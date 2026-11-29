@@ -54,3 +54,52 @@ determinations:
     role: privacy officer
     rationale: 'Identity unlink for eng/QA at map_version 12. Keeps the version 11 unlink, including the assistant write tables and the consent tables. Adds five document columns. uploaded_via_grant_id is a remapped surrogate foreign key to assistant_oauth_grant, which is delete_rows; the key is ON DELETE SET NULL, so the grant delete leaves the column null. storage_version_id, etag, confirmed_at, and version_swept_at are operational metadata about no person and are kept. No other entry changed from version 11.'
     bad_value_addendum_sha256: '80bc7960a6fc9ee01034ceb51a2cf52ab6b3f28a3add55c9cb78a7384eecf7e7'
+  - map_version: 13
+    map_sha256: 'fae56ff20cde880079c89183fcea51133a034032fe56814cb02a667c0efcb6bc'
+    date: 2026-11-18
+    determiner: draft
+    role: unsigned
+    rationale: 'Draft row for the parse-rejection column. The map classifies cdr_source_capture.parse_rejections_json as keep, operational metadata, no person. This row does not authorize a prod-clone pack until Mark signs it.'
+    bad_value_addendum_sha256: '80bc7960a6fc9ee01034ceb51a2cf52ab6b3f28a3add55c9cb78a7384eecf7e7'
+  - map_version: 14
+    map_sha256: '61002e0114da217055eac57075d360f0913919ca5403c428a3354e7b7dea0159'
+    date: 2026-11-22
+    determiner: Mark
+    role: privacy officer
+    rationale: 'Whole-column ignore of scheduled_work_item.payload_json (QVR-216). The map copies that column as stored and does not walk its keys, including visit-date, precompute, cohort-recompute, and NOAH-drain payloads; location slugs inside it are no longer remapped. Signed by Mark as privacy officer with the merge of this change.'
+    bad_value_addendum_sha256: '80bc7960a6fc9ee01034ceb51a2cf52ab6b3f28a3add55c9cb78a7384eecf7e7'
+  - map_version: 15
+    map_sha256: 'e2c04f1aae5fee422c09af9ef965f8548905a4f94013227670e78fe8a4b608f1'
+    date: 2026-11-24
+    determiner: Mark
+    role: privacy officer
+    rationale: 'Whole-column errors_summary_counts guard on scheduled_work_item.result_counts (QVR-255). The map keeps the object and no longer lists its keys. Signed by Mark as privacy officer. Signed as a historical record on 2026-11-24; the map file has changed since this row was drafted (presenter session tables), so this row does not authorize a pack from the current map.'
+    bad_value_addendum_sha256: '80bc7960a6fc9ee01034ceb51a2cf52ab6b3f28a3add55c9cb78a7384eecf7e7'
+  - map_version: 16
+    map_sha256: '1de2ee6c58d6c83387a279d7b9c68f4f4d4db6edd3c763ab457a5fd20466987b'
+    date: 2026-11-25
+    determiner: draft
+    role: unsigned
+    rationale: 'Draft row for the presenter session tables on top of the version 15 QVR-255 result_counts guard. care_presenter_session and care_presenter_screen_shown are phi. Ids, slugs, and foreign keys are remapped, including acting_as_user_id (the staff user being acted as when the session started). Dates follow the phi bookkeeping rule. screen_key, readiness, end_reason, and is_test_screen stay as operational metadata. active_presenter_user_id is a stored generated column and is never set. This row does not authorize a prod-clone pack until Mark signs it.'
+    bad_value_addendum_sha256: '80bc7960a6fc9ee01034ceb51a2cf52ab6b3f28a3add55c9cb78a7384eecf7e7'
+  - map_version: 17
+    map_sha256: '1f102d28c6ce3453fa6780fcd5144d97438c4a3ac17a80a639a2c3e23e50dc1e'
+    date: 2026-11-27
+    determiner: draft
+    role: unsigned
+    rationale: 'Draft row for the per-person network feature assignment tables (QVR-176) on top of version 16. user_feature_assignment and user_feature_assignment_practice are phi. Ids, slugs, and user/org foreign keys are remapped. user_feature_assignment.note is scrubbed as free text. feature_key, all_practices, reason_code, granted_via, revoked_via, and timestamps stay as operational metadata. active_slot is a stored generated column and is never set. This row does not authorize a prod-clone pack until Mark signs it.'
+    bad_value_addendum_sha256: '80bc7960a6fc9ee01034ceb51a2cf52ab6b3f28a3add55c9cb78a7384eecf7e7'
+  - map_version: 18
+    map_sha256: '827a43842dfe2b23aa24a8bff8167f95d60e92d91a3d0dd8a989d0c4c38ba14d'
+    date: 2026-11-28
+    determiner: draft
+    role: unsigned
+    rationale: 'Draft row for operator agent platform tables (QVR-171) on top of version 17. platform_job_run is safe operational metadata about no person with id and slug remapped via key_remap. assistant_oauth_grant.connector_kind and assistant_deactivate_token.{state_fingerprint,payload_hash} repeat delete_rows on their delete_rows tables. This row does not authorize a prod-clone pack until Mark signs it.'
+    bad_value_addendum_sha256: '80bc7960a6fc9ee01034ceb51a2cf52ab6b3f28a3add55c9cb78a7384eecf7e7'
+  - map_version: 19
+    map_sha256: '9696fa466bcbf001a5f2aaddb23a07fab8f0168d33f4dcb1d3ae6cfadeb2c7c5'
+    date: 2026-11-29
+    determiner: draft
+    role: unsigned
+    rationale: 'Draft row for the questionnaire signature tables (QVR-52) on top of version 18. questionnaire_attestation and attestation_review are delete_rows. Insert-only signature evidence is removed rather than unlinked. This row does not authorize a prod-clone pack until Mark signs it.'
+    bad_value_addendum_sha256: '80bc7960a6fc9ee01034ceb51a2cf52ab6b3f28a3add55c9cb78a7384eecf7e7'

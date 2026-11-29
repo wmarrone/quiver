@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import type { NoahParseRejectionReason } from './noahParseRejection.js'
 
 /** Operator-facing connection status. Written only by `applyNoahEsTransition`. */
 export const NOAH_ES_OPERATOR_STATUSES = [
@@ -153,6 +154,7 @@ export const NOAH_ES_ACTIVITY_FAILURES = [
   'project_failed',
   'tenant_mismatch',
   'grant_refresh_failed',
+  'chart_refused',
   'other',
 ] as const
 export type NoahEsActivityFailure = (typeof NOAH_ES_ACTIVITY_FAILURES)[number]
@@ -248,6 +250,8 @@ export function noahEsActivityFailureLabel(failure: NoahEsActivityFailure): stri
       return 'Tenant did not match'
     case 'grant_refresh_failed':
       return 'Grant refresh failed'
+    case 'chart_refused':
+      return 'Chart too large to store'
     case 'other':
       return 'Failed'
     default: {
@@ -304,6 +308,8 @@ export type NoahEsHarvestRunSummary = {
   measuresFailed: number
   actionsCaptureOnly: number
   actionsSkippedDenied: number
+  /** Rejection counts by reason. Zero means none of that reason. */
+  parseRejected: Record<NoahParseRejectionReason, number>
   /** A session or action list item had no id, so later action reads were skipped. */
   actionIdMissing: boolean
   stopReason: NoahEsHarvestStopReason | null

@@ -46,7 +46,6 @@ describe('sanitize image workflow', () => {
     for (const command of [
       'pnpm lint',
       'pnpm typecheck',
-      'pnpm test',
       'pnpm migration:lint',
       'pnpm build',
       'test:integration',
@@ -60,6 +59,13 @@ describe('sanitize image workflow', () => {
       expect(image, command).toContain(command)
       expect(pullRequest, command).toContain(command)
     }
+    expect(image).toContain('pnpm test')
+    expect(pullRequest).toContain('pnpm --filter @quiver/api test --shard=')
+    expect(pullRequest).toContain('pnpm --filter @quiver/web test --shard=')
+    expect(pullRequest).toContain('turbo run test --continue')
+    expect(pullRequest).toContain('pnpm --filter @quiver/api test:coverage')
+    expect(job(pullRequest, 'validate')).not.toContain('test --shard')
+    expect(job(pullRequest, 'validate')).not.toContain('test:coverage')
     expect(job(image, 'sanitize-build')).toContain('## sanitize-build')
     expect(image).not.toContain('continue-on-error')
     expect(deployTest).not.toContain('sanitize-build')
@@ -117,7 +123,11 @@ describe('sanitize image workflow', () => {
       ]
         .map((match) => match[0])
         .sort()
-    expect(suite(image)).toEqual(suite(pullRequest))
+    const golden = 'src/testSetup/goldenHarness.integration.test.ts'
+    const shared = (names: string[]) => names.filter((name) => name !== golden)
+    expect(shared(suite(image))).toEqual(shared(suite(pullRequest)))
+    expect(suite(pullRequest)).toContain(golden)
+    expect(suite(image)).not.toContain(golden)
     expect(suite(image).length).toBeGreaterThan(3)
     const deploying = api.slice(
       api.indexOf('Record the deploying release'),

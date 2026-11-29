@@ -48,6 +48,7 @@ export interface PackManifest {
   orphans?: OrphanTally[]
   edge_cases: ReturnType<typeof edgeCaseReport>['columns']
   quarantine_hashes: QuarantineHash[]
+  phase_timings?: Readonly<Record<string, { ms: number; rows: number }>>
 }
 
 export type PackCloneKind = 'clone' | 'none'
@@ -86,6 +87,7 @@ export interface PackInput {
   edgeCases?: EdgeCaseColumn[]
   quarantineHashes?: QuarantineHash[]
   orphans?: OrphanTally[]
+  phaseTimings?: Readonly<Record<string, { ms: number; rows: number }>>
 }
 
 function hashTee(hash: Hash): Transform {
@@ -241,6 +243,7 @@ function buildManifest(input: PackInput, sha256: string): PackManifest {
     sha256,
     edge_cases: edgeCaseReport(input.edgeCases ?? []).columns,
     quarantine_hashes: input.quarantineHashes ?? [],
+    phase_timings: input.phaseTimings ?? {},
     ...(orphans.length === 0 ? {} : { orphans }),
   }
 }

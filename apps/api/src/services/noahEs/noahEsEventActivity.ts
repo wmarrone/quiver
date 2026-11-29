@@ -36,6 +36,7 @@ const FAILURES = new Set<string>([
   'project_failed',
   'tenant_mismatch',
   'grant_refresh_failed',
+  'chart_refused',
 ])
 
 const WINDOW_MS: Record<NoahEsActivityWindow, number> = {

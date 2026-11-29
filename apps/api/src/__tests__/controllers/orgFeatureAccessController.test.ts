@@ -272,4 +272,47 @@ describe('createOrgFeatureAccessController.putOverrides', () => {
     expect(res.status).toHaveBeenCalledWith(204)
     expect(transaction).toHaveBeenCalledTimes(1)
   })
+
+  it('QVR-261-AC6: rejects org_admin/org_user rows on a practice group with 400 Invalid role key', async () => {
+    const pgOrg = { id: 77, slug: 'pgorg', type: 1, isPracticeGroup: true }
+    const { ds, transaction } = mockPutOverridesDs({
+      org: pgOrg as { id: number; slug: string; type: number },
+    })
+    const c = createOrgFeatureAccessController(ds)
+    const auditLog = vi.fn()
+    const res = makeRes()
+    await c.putOverrides(
+      makeReq({ log: auditLog }, platformPrincipal, 'pgorg', {
+        featureOverrides: [{ roleKey: 'org_admin', featureKey: 'vcp.calculator', enabled: true }],
+      }),
+      res,
+      vi.fn(),
+    )
+    expect(res.status).toHaveBeenCalledWith(400)
+    expect(problemDetail(res)).toBe('Grant rows must match the organization’s role columns.')
+    expect(transaction).not.toHaveBeenCalled()
+    expect(auditLog).not.toHaveBeenCalled()
+  })
+
+  it('QVR-261-AC6: rejects practice_provider rows on a regular Network with 400 Invalid role key', async () => {
+    const netOrg = { id: 78, slug: 'netorg', type: 1, isPracticeGroup: false }
+    const { ds, transaction } = mockPutOverridesDs({
+      org: netOrg as { id: number; slug: string; type: number },
+    })
+    const c = createOrgFeatureAccessController(ds)
+    const auditLog = vi.fn()
+    const res = makeRes()
+    await c.putOverrides(
+      makeReq({ log: auditLog }, platformPrincipal, 'netorg', {
+        featureOverrides: [
+          { roleKey: 'practice_provider', featureKey: 'vcp.calculator', enabled: true },
+        ],
+      }),
+      res,
+      vi.fn(),
+    )
+    expect(res.status).toHaveBeenCalledWith(400)
+    expect(problemDetail(res)).toBe('Grant rows must match the organization’s role columns.')
+    expect(transaction).not.toHaveBeenCalled()
+  })
 })

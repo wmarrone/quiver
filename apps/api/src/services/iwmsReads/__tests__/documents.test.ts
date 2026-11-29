@@ -18,7 +18,13 @@ vi.mock('../../operational/readableOpsScope', () => ({
 }))
 vi.mock('../../featureAccess/FeatureAccessResolver', () => ({
   FeatureAccessResolver: vi.fn().mockImplementation(() => ({
-    isFeatureEnabled: (key: string) => featureEnabled(key),
+    isFeatureEnabled: (k: string) => featureEnabled(k),
+    isRoleEligible: (k: string) => featureEnabled(k),
+    evaluateNetworkAssignment: async () => ({ granted: true }),
+    evaluateFeatureGrant: async (k: string) => {
+      const granted = await featureEnabled(k)
+      return granted ? { granted: true } : { granted: false, reason: 'not-granted' }
+    },
   })),
 }))
 vi.mock('../../authz/nonclinicalHostScope', () => ({

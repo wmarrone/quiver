@@ -20,6 +20,7 @@ import { createAuditContextMiddleware } from '../../middleware/auditContext'
 import { createOrgContextMiddleware } from '../../middleware/orgContext'
 import { createDocumentsRouter } from '../../routes/documents'
 import type { DocumentStorageService } from '../../services/documents/DocumentStorageService'
+import { seedNetworkIwmsAssignments } from '../helpers/seedNetworkFeatureAssignment'
 import { testPrincipal } from '../testPrincipal'
 
 const run = process.env.QUIVER_INTEGRATION_DB === '1'
@@ -81,7 +82,11 @@ async function makeUser(org: Org, isAdmin: boolean): Promise<User> {
   u.cognitoSub = null
   u.deactivatedAt = null
   u.lastLoginAt = null
-  return AppDataSource.getRepository(User).save(u)
+  const saved = await AppDataSource.getRepository(User).save(u)
+  if (org.type === networkType && !org.isPracticeGroup) {
+    await seedNetworkIwmsAssignments(AppDataSource, saved.id, org.id)
+  }
+  return saved
 }
 
 async function linkEdge(source: Org, target: Org, context: number): Promise<void> {

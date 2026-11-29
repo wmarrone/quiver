@@ -29,6 +29,7 @@ export function createVcpRouter(
   const plannerGuard = requireFeature(dataSource, 'vcp.planner')
   const planner = createVcpPlannerController(dataSource)
   r.get('/planner/actuals', plannerGuard, planner.getActuals)
+  r.get('/planner/bind-targets', plannerGuard, planner.getBindTargets)
 
   const plansGuard = requireAnyFeature(dataSource, ['vcp.calculator', 'vcp.planner'])
   const plannerPlansGuard = requireFeature(dataSource, 'vcp.planner')

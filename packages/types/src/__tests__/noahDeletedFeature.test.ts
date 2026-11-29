@@ -9,7 +9,7 @@ import {
   isPhiFeatureKey,
 } from '../index.js'
 import { ORG_TYPES } from '../orgTypes.js'
-import { roleKeysForOrgType } from '../featureAccessDefaults.js'
+import { templateRoleKeysForOrgType } from '../featureAccessDefaults.js'
 
 describe('cdr.noah-deleted.read', () => {
   it('is a PHI feature and stays off until an operator grants it', () => {
@@ -21,7 +21,7 @@ describe('cdr.noah-deleted.read', () => {
       buildPlatformAdminGrantRows().some((row) => row.featureKey === 'cdr.noah-deleted.read'),
     ).toBe(false)
     for (const orgType of ORG_TYPES) {
-      for (const role of roleKeysForOrgType(orgType.code)) {
+      for (const role of templateRoleKeysForOrgType(orgType.code)) {
         expect(defaultFeatureEnabled(role, 'cdr.noah-deleted.read', orgType.code)).toBe(false)
       }
     }

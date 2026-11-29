@@ -96,19 +96,19 @@ export class CdrEhrUserService {
     orgId: number,
     slug: string,
     isProvider: boolean,
-  ): Promise<CdrEhrUserResponse | null> {
+  ): Promise<{ updated: CdrEhrUserResponse; previousIsProvider: boolean } | null> {
     return this.dataSource.transaction(async (em) => {
       const repo = em.getRepository(CdrEhrUser)
       const existing = await repo.findOne({ where: { orgId, slug } })
       if (existing == null) {
         return null
       }
-
+      const previousIsProvider = existing.isProvider
       existing.isProvider = isProvider
       existing.isProviderOverridden = true
       const saved = await repo.save(existing)
       await linkMembershipToEhrUserByEmail(em, orgId, saved)
-      return cdrEhrUserToResponse(saved)
+      return { updated: cdrEhrUserToResponse(saved), previousIsProvider }
     })
   }
 }

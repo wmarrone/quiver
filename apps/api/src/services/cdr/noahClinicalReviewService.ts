@@ -3,19 +3,61 @@ import {
   requireNoahEsEhrSystem,
   type CdrPatientListSortKey,
   type ListSortOrder,
+  type NoahActionReadableResponse,
+  type NoahActionTreeResponse,
   type NoahClinicalReviewAction,
   type NoahClinicalReviewDetailResponse,
   type NoahClinicalReviewListResponse,
+  type NoahClinicalReviewPatient,
   type NoahClinicalReviewSession,
+  type NoahReadableOutcome,
 } from '@quiver/types'
 import { In, IsNull, type DataSource, type SelectQueryBuilder } from 'typeorm'
-import { buildNoahEsActionDisplay } from '../../cdr/adapters/noahEs/noahEsActionDisplay'
+import {
+  NOAH_ES_DISPLAY_PARSE_CAP_BYTES,
+  NOAH_ES_REVIEW_PARSE_BUDGET_BYTES,
+} from '../../cdr/adapters/noahEs/noahEsLimits'
+import {
+  buildNoahEsActionDisplay,
+  expandNoahRecordTree,
+  minDecodedBytesFromBase64Chars,
+} from '../../cdr/adapters/noahEs/noahEsActionDisplay'
+import {
+  NOAH_PATIENT_CHART_SELECT_SQL,
+  buildNoahPatientRecord,
+  readNoahPatientChartRow,
+  type NoahPatientChartRead,
+} from '../../cdr/adapters/noahEs/noahPatientRecordView'
+import {
+  buildNoahReadableView,
+  noahDataTypeDecision,
+  noahReadableRegistryOutcome,
+  readNoahActionForest,
+} from '../../cdr/adapters/noahEs/noahReadableView'
 import { CdrPatient } from '../../entities/CdrPatient'
 import { CdrSourceCapture } from '../../entities/CdrSourceCapture'
 import { NoahEsActionLocator } from '../../entities/NoahEsActionLocator'
 import { offsetSkip, parseOffsetListQuery } from '../../util/offsetListQuery'
 import { parseBoolQuery } from '../../util/requestQuery'
 import { noahLinkActiveSql } from './activePatient'
+import {
+  ACTION_DATE_SQL,
+  ACTION_DESCRIPTION_SQL,
+  ENCODED_PUBLIC_XML_CHARS_SQL,
+} from './noahEsActionSizeSql'
+
+type CaptureSize = {
+  encodedChars: number | null
+  description: string | null
+  actionDate: string | null
+}
+
+/** The stored rejection list already says this action's XML was never parsed. */
+function hasStoredSkip(capture: CdrSourceCapture): boolean {
+  return (capture.parseRejectionsJson ?? []).some(
+    (rejection) => rejection.reason === 'over_parse_cap' || rejection.reason === 'base64_over_cap',
+  )
+}
 
 /** Current NOAH ES chart capture for this patient. Database column names, query alias `patient`. */
 export const NOAH_ES_CHART_PATIENT_EXISTS_SQL = `EXISTS (
@@ -135,22 +177,12 @@ export class NoahClinicalReviewService {
       },
     })
     if (!hasChart) return { ok: false, status: 404, message: 'Patient not found' }
+    const chart = await this.loadPatientChart(input.orgId, noahEs, patient.noahPatientGuid)
     const locators = await this.dataSource.getRepository(NoahEsActionLocator).find({
       where: { orgId: input.orgId, patientId: patient.id, removedAt: IsNull() },
     })
     const actionIds = locators.map((row) => row.actionId)
-    const captures =
-      actionIds.length === 0
-        ? []
-        : await this.dataSource.getRepository(CdrSourceCapture).find({
-            where: {
-              orgId: input.orgId,
-              ehrSystem: noahEs,
-              ehrRecordKind: 'patient_action',
-              ehrRecordId: In(actionIds),
-              supersededAt: IsNull(),
-            },
-          })
+    const { captures, sizes } = await this.loadCaptureSummaries(input.orgId, noahEs, actionIds)
     const captureByAction = new Map<string, CdrSourceCapture>()
     for (const capture of captures) {
       if (capture.ehrRecordId == null) continue
@@ -159,48 +191,343 @@ export class NoahClinicalReviewService {
         captureByAction.set(capture.ehrRecordId, capture)
       }
     }
-    const actions: NoahClinicalReviewAction[] = []
+    // Decide from the database-measured size which payloads are worth loading.
+    // An action already over the display cap or the request budget is stubbed
+    // from its summary and its payload is never read or decoded.
+    const toLoad: string[] = []
+    let plannedBytes = NOAH_ES_REVIEW_PARSE_BUDGET_BYTES
     for (const locator of locators) {
       const capture = captureByAction.get(locator.actionId)
       if (capture == null) continue
+      const chars = sizes.get(capture.id)?.encodedChars ?? null
+      if (hasStoredSkip(capture)) continue
+      if (chars == null) {
+        toLoad.push(capture.id)
+        continue
+      }
+      const floorBytes = minDecodedBytesFromBase64Chars(chars)
+      if (floorBytes > NOAH_ES_DISPLAY_PARSE_CAP_BYTES || floorBytes > plannedBytes) continue
+      plannedBytes -= floorBytes
+      toLoad.push(capture.id)
+    }
+    const payloads = await this.loadPayloads(toLoad)
+    const actions: NoahClinicalReviewAction[] = []
+    const reviewBudget = { remainingBytes: NOAH_ES_REVIEW_PARSE_BUDGET_BYTES }
+    for (const locator of locators) {
+      const capture = captureByAction.get(locator.actionId)
+      if (capture == null) continue
+      const loaded = payloads.has(capture.id)
+      const size = sizes.get(capture.id)
       actions.push(
         buildNoahEsActionDisplay({
           captureSlug: capture.slug,
-          rawPayload: capture.rawPayload,
+          rawPayload: loaded ? payloads.get(capture.id) : null,
           sessionId: locator.sessionId,
           dataType: locator.dataType,
           omittedField: capture.omittedPathsJson != null && capture.omittedPathsJson.length > 0,
+          parseRejections: capture.parseRejectionsJson ?? undefined,
+          reviewBudget,
+          ...(loaded
+            ? {}
+            : {
+                unloaded: {
+                  encodedChars: size?.encodedChars ?? null,
+                  description: size?.description ?? null,
+                  actionDate: size?.actionDate ?? null,
+                },
+              }),
         }),
       )
     }
     const dataTypes = [
       ...new Set(actions.flatMap((action) => (action.dataType == null ? [] : [action.dataType]))),
     ].sort((left, right) => left - right)
+    const patientDto: NoahClinicalReviewPatient = {
+      slug: patient.slug,
+      givenName: patient.givenName,
+      familyName: patient.familyName,
+      middleName: patient.middleName,
+      displayFullName: patient.displayFullName,
+      dateOfBirth: patient.dateOfBirth,
+      email: patient.email,
+      phone: patient.phone,
+      addressLine1: patient.addressLine1,
+      addressLine2: patient.addressLine2,
+      city: patient.city,
+      state: patient.state,
+      country: patient.country,
+      postalCode: patient.postalCode,
+      deactivatedAt: patient.deactivatedAt != null ? patient.deactivatedAt.toISOString() : null,
+    }
     return {
       ok: true,
       dataTypes,
       patientId: patient.id,
       body: {
-        patient: {
-          slug: patient.slug,
-          givenName: patient.givenName,
-          familyName: patient.familyName,
-          middleName: patient.middleName,
-          displayFullName: patient.displayFullName,
-          dateOfBirth: patient.dateOfBirth,
-          email: patient.email,
-          phone: patient.phone,
-          addressLine1: patient.addressLine1,
-          addressLine2: patient.addressLine2,
-          city: patient.city,
-          state: patient.state,
-          country: patient.country,
-          postalCode: patient.postalCode,
-          deactivatedAt: patient.deactivatedAt != null ? patient.deactivatedAt.toISOString() : null,
-        },
+        patient: patientDto,
+        record: buildNoahPatientRecord(patientDto, chart),
         sessions: groupNoahEsActions(actions),
       },
     }
+  }
+
+  async expand(input: {
+    orgId: number
+    slug: string
+    captureSlug: string
+    cursor: string | null
+  }): Promise<
+    | {
+        ok: true
+        body: NoahActionTreeResponse
+        patientId: number
+        patientSlug: string
+        cutoff: boolean
+      }
+    | NoahClinicalReviewFailure
+  > {
+    const patient = await this.dataSource
+      .getRepository(CdrPatient)
+      .createQueryBuilder('patient')
+      .where('patient.orgId = :orgId', { orgId: input.orgId })
+      .andWhere('patient.slug = :slug', { slug: input.slug })
+      .andWhere(noahLinkActiveSql('patient'))
+      .getOne()
+    if (patient?.noahPatientGuid == null)
+      return { ok: false, status: 404, message: 'Patient not found' }
+    const noahEs = requireNoahEsEhrSystem().code
+    const hasChart = await this.dataSource.getRepository(CdrSourceCapture).exist({
+      where: {
+        orgId: input.orgId,
+        ehrSystem: noahEs,
+        ehrRecordKind: 'patient',
+        ehrRecordId: patient.noahPatientGuid,
+        supersededAt: IsNull(),
+      },
+    })
+    if (!hasChart) return { ok: false, status: 404, message: 'Patient not found' }
+    const locators = await this.dataSource.getRepository(NoahEsActionLocator).find({
+      where: { orgId: input.orgId, patientId: patient.id, removedAt: IsNull() },
+    })
+    const locatorByAction = new Map(locators.map((row) => [row.actionId, row]))
+    const { captures, sizes } = await this.loadCaptureSummaries(input.orgId, noahEs, [
+      ...locatorByAction.keys(),
+    ])
+    const capture = captures.find((row) => row.slug === input.captureSlug)
+    if (capture?.ehrRecordId == null || !locatorByAction.has(capture.ehrRecordId)) {
+      return { ok: false, status: 404, message: 'Patient not found' }
+    }
+    const size = sizes.get(capture.id)
+    const chars = size?.encodedChars ?? null
+    const floor = chars == null ? null : minDecodedBytesFromBase64Chars(chars)
+    const overDisplay = floor != null && floor > NOAH_ES_DISPLAY_PARSE_CAP_BYTES
+    const skip = hasStoredSkip(capture) || overDisplay
+    const payloads = skip
+      ? new Map<string, Record<string, unknown> | null>()
+      : await this.loadPayloads([capture.id])
+    const loaded = payloads.has(capture.id)
+    const locator = locatorByAction.get(capture.ehrRecordId)
+    const expanded = expandNoahRecordTree({
+      captureSlug: capture.slug,
+      rawPayload: loaded ? payloads.get(capture.id) : null,
+      sessionId: locator?.sessionId ?? null,
+      dataType: locator?.dataType ?? null,
+      omittedField: capture.omittedPathsJson != null && capture.omittedPathsJson.length > 0,
+      parseRejections: capture.parseRejectionsJson ?? undefined,
+      cursor: input.cursor,
+      ...(loaded
+        ? {}
+        : {
+            unloaded: {
+              encodedChars: chars,
+              description: size?.description ?? null,
+              actionDate: size?.actionDate ?? null,
+            },
+          }),
+    })
+    if (!expanded.ok) return { ok: false, status: 400, message: 'Tree cursor is not valid.' }
+    return {
+      ok: true,
+      body: expanded.body,
+      patientId: patient.id,
+      patientSlug: patient.slug,
+      cutoff: expanded.body.cutoff != null,
+    }
+  }
+
+  /**
+   * The readable view of one action. The capture must be the current capture
+   * of a live locator on this patient in this org.
+   */
+  async readable(input: { orgId: number; slug: string; captureSlug: string }): Promise<
+    | {
+        ok: true
+        body: NoahActionReadableResponse
+        patientId: number
+        patientSlug: string
+      }
+    | NoahClinicalReviewFailure
+  > {
+    const patient = await this.dataSource
+      .getRepository(CdrPatient)
+      .createQueryBuilder('patient')
+      .where('patient.orgId = :orgId', { orgId: input.orgId })
+      .andWhere('patient.slug = :slug', { slug: input.slug })
+      .andWhere(noahLinkActiveSql('patient'))
+      .getOne()
+    if (patient?.noahPatientGuid == null)
+      return { ok: false, status: 404, message: 'Patient not found' }
+    const noahEs = requireNoahEsEhrSystem().code
+    const hasChart = await this.dataSource.getRepository(CdrSourceCapture).exist({
+      where: {
+        orgId: input.orgId,
+        ehrSystem: noahEs,
+        ehrRecordKind: 'patient',
+        ehrRecordId: patient.noahPatientGuid,
+        supersededAt: IsNull(),
+      },
+    })
+    if (!hasChart) return { ok: false, status: 404, message: 'Patient not found' }
+    const locators = await this.dataSource.getRepository(NoahEsActionLocator).find({
+      where: { orgId: input.orgId, patientId: patient.id, removedAt: IsNull() },
+    })
+    const locatorByAction = new Map(locators.map((row) => [row.actionId, row]))
+    const { captures, sizes } = await this.loadCaptureSummaries(input.orgId, noahEs, [
+      ...locatorByAction.keys(),
+    ])
+    const capture = captures.find((row) => row.slug === input.captureSlug)
+    if (capture?.ehrRecordId == null || !locatorByAction.has(capture.ehrRecordId)) {
+      return { ok: false, status: 404, message: 'Patient not found' }
+    }
+    const locator = locatorByAction.get(capture.ehrRecordId)
+    const dataType = locator?.dataType ?? null
+    const done = (outcome: NoahReadableOutcome) => ({
+      ok: true as const,
+      body: { captureSlug: capture.slug, outcome },
+      patientId: patient.id,
+      patientSlug: patient.slug,
+    })
+    // Only a code with a family view reads its payload.
+    if (noahDataTypeDecision(dataType)?.kind !== 'family') {
+      return done(noahReadableRegistryOutcome(dataType))
+    }
+    const size = sizes.get(capture.id)
+    const chars = size?.encodedChars ?? null
+    const floor = chars == null ? null : minDecodedBytesFromBase64Chars(chars)
+    const overDisplay = floor != null && floor > NOAH_ES_DISPLAY_PARSE_CAP_BYTES
+    const payloads =
+      hasStoredSkip(capture) || overDisplay
+        ? new Map<string, Record<string, unknown> | null>()
+        : await this.loadPayloads([capture.id])
+    const loaded = payloads.has(capture.id)
+    const read = readNoahActionForest({
+      captureSlug: capture.slug,
+      rawPayload: loaded ? payloads.get(capture.id) : null,
+      sessionId: locator?.sessionId ?? null,
+      dataType,
+      omittedField: capture.omittedPathsJson != null && capture.omittedPathsJson.length > 0,
+      parseRejections: capture.parseRejectionsJson ?? undefined,
+      ...(loaded
+        ? {}
+        : {
+            unloaded: {
+              encodedChars: chars,
+              description: size?.description ?? null,
+              actionDate: size?.actionDate ?? null,
+            },
+          }),
+    })
+    if (read.kind === 'not_displayed') return done(read)
+    return done(
+      buildNoahReadableView({ forest: read.forest, dataType, privateSlot: read.privateSlot }),
+    )
+  }
+
+  /**
+   * Key-restricted SQL read of the current patient chart. Only the registered
+   * stored keys leave the database; identity and unregistered keys do not.
+   */
+  async queryPatientChartRow(
+    orgId: number,
+    noahEs: number,
+    noahPatientGuid: string,
+  ): Promise<{ refused: unknown; omittedPaths: unknown; chart: unknown } | undefined> {
+    return this.dataSource
+      .getRepository(CdrSourceCapture)
+      .createQueryBuilder('cap')
+      .select('cap.raw_payload IS NULL', 'refused')
+      .addSelect('cap.omitted_paths_json', 'omittedPaths')
+      .addSelect(NOAH_PATIENT_CHART_SELECT_SQL, 'chart')
+      .where('cap.orgId = :orgId', { orgId })
+      .andWhere('cap.ehrSystem = :noahEs', { noahEs })
+      .andWhere("cap.ehrRecordKind = 'patient'")
+      .andWhere('cap.ehrRecordId = :noahPatientGuid', { noahPatientGuid })
+      .andWhere('cap.supersededAt IS NULL')
+      .orderBy('cap.lastSeenAt', 'DESC')
+      .addOrderBy('cap.id', 'DESC')
+      .limit(1)
+      .getRawOne<{ refused: unknown; omittedPaths: unknown; chart: unknown }>()
+  }
+
+  private async loadPatientChart(
+    orgId: number,
+    noahEs: number,
+    noahPatientGuid: string,
+  ): Promise<NoahPatientChartRead> {
+    const row = await this.queryPatientChartRow(orgId, noahEs, noahPatientGuid)
+    return readNoahPatientChartRow(row)
+  }
+
+  /** Current capture rows without their payloads, plus the size of each encoded public XML. */
+  private async loadCaptureSummaries(
+    orgId: number,
+    noahEs: number,
+    actionIds: string[],
+  ): Promise<{ captures: CdrSourceCapture[]; sizes: Map<string, CaptureSize> }> {
+    if (actionIds.length === 0) return { captures: [], sizes: new Map() }
+    const { entities, raw } = await this.dataSource
+      .getRepository(CdrSourceCapture)
+      .createQueryBuilder('cap')
+      .select([
+        'cap.id',
+        'cap.slug',
+        'cap.ehrRecordId',
+        'cap.lastSeenAt',
+        'cap.omittedPathsJson',
+        'cap.parseRejectionsJson',
+      ])
+      .addSelect(ENCODED_PUBLIC_XML_CHARS_SQL, 'encodedChars')
+      .addSelect(ACTION_DESCRIPTION_SQL, 'actionDescription')
+      .addSelect(ACTION_DATE_SQL, 'actionDate')
+      .where('cap.orgId = :orgId', { orgId })
+      .andWhere('cap.ehrSystem = :noahEs', { noahEs })
+      .andWhere("cap.ehrRecordKind = 'patient_action'")
+      .andWhere('cap.ehrRecordId IN (:...actionIds)', { actionIds })
+      .andWhere('cap.supersededAt IS NULL')
+      .getRawAndEntities<{
+        encodedChars: string | number | null
+        actionDescription: string | null
+        actionDate: string | null
+      }>()
+    const sizes = new Map<string, CaptureSize>()
+    entities.forEach((entity, index) => {
+      const row = raw[index]
+      const chars = row?.encodedChars
+      sizes.set(entity.id, {
+        encodedChars: chars == null ? null : Number(chars),
+        description: row?.actionDescription?.trim() || null,
+        actionDate: row?.actionDate?.trim() || null,
+      })
+    })
+    return { captures: entities, sizes }
+  }
+
+  private async loadPayloads(ids: string[]): Promise<Map<string, Record<string, unknown> | null>> {
+    if (ids.length === 0) return new Map()
+    const rows = await this.dataSource
+      .getRepository(CdrSourceCapture)
+      .find({ select: ['id', 'rawPayload'], where: { id: In(ids) } })
+    return new Map(rows.map((row) => [row.id, row.rawPayload]))
   }
 }
 

@@ -1,5 +1,6 @@
 import type { FeatureKey, NavSectionKey } from '@quiver/types'
 import {
+  Activity,
   Archive,
   BadgeCheck,
   BookOpen,
@@ -201,6 +202,12 @@ export const PLATFORM_USERS_NAV_LINK: NavLinkDefinition = {
   title: 'Platform Users',
   url: '/users',
   icon: <Users className="size-4" />,
+}
+
+export const PLATFORM_STATUS_NAV_LINK: NavLinkDefinition = {
+  title: 'Platform status',
+  url: '/admin/status',
+  icon: <Activity className="size-4" />,
 }
 
 export const PLATFORM_SETTINGS_NAV_LINK: NavLinkDefinition = {

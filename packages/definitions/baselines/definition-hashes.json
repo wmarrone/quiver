@@ -1,6 +1,6 @@
 {
-  "definitionVersion": 3,
-  "fingerprint": "ad3228e2ffe5b1d8a94a518bbbaaa96bdb77a7218575099429489bc6e0477541",
+  "definitionVersion": 4,
+  "fingerprint": "7e9edf4b80317b27bb2ba3bb062c53f5f1fc65c8ead725dfd2e646e8d2ad0b09",
   "flagged": {
     "rule.countable-invoice": {
       "entryHash": "61aa404255a6a18fae394b244ecc20e7b72320be9d77a22f08377f1d69baa389",

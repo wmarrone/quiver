@@ -64,6 +64,11 @@ export function readPlatformAssistantMcpWriteOverride(): boolean | undefined {
   return readExactBooleanEnv('PLATFORM_ASSISTANT_MCP_WRITE')
 }
 
+/** `PLATFORM_ASSISTANT_MCP_OPERATOR` wins only when it is exactly `true` or `false`. */
+export function readPlatformAssistantMcpOperatorOverride(): boolean | undefined {
+  return readExactBooleanEnv('PLATFORM_ASSISTANT_MCP_OPERATOR')
+}
+
 function readExactBooleanEnv(name: string): boolean | undefined {
   const raw = process.env[name]
   if (raw == null || raw.length === 0) return undefined

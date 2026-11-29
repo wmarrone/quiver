@@ -1,10 +1,10 @@
 import { useApiClient } from '@/providers/ApiClientProvider'
 import { Button } from '@quiver/core-ui/components/ui/button'
 import {
+  FEATURE_DEFAULT_ORG_GROUPS,
   featuresInNavSection,
-  ORG_TYPES,
   roleKeyDisplayLabel,
-  roleKeysForOrgType,
+  roleKeysForOrg,
   type FeatureKey,
   type NavSectionKey,
   type RoleKey,
@@ -25,14 +25,16 @@ import {
 } from './AppFeatureAccessAccordion'
 import type { AccessTriState } from './buildDefaultsState'
 
-const DEFAULTS_COLUMN_GROUPS: readonly FeatureAccessColumnGroup[] = ORG_TYPES.map((ot) => ({
-  id: String(ot.code),
-  label: ot.name,
-  columns: roleKeysForOrgType(ot.code).map((role) => ({
-    id: `${ot.code}:${role}`,
-    label: roleKeyDisplayLabel(role),
-  })),
-}))
+const DEFAULTS_COLUMN_GROUPS: readonly FeatureAccessColumnGroup[] = FEATURE_DEFAULT_ORG_GROUPS.map(
+  (group) => ({
+    id: group.id,
+    label: group.label,
+    columns: roleKeysForOrg(group.orgType, group.isPracticeGroup).map((role) => ({
+      id: `${group.orgType}:${role}`,
+      label: roleKeyDisplayLabel(role),
+    })),
+  }),
+)
 
 function parseDefaultsColumnId(columnId: string): { orgType: number; role: RoleKey } {
   const sep = columnId.indexOf(':')
@@ -79,11 +81,11 @@ function clearNavSectionInDefaultsMatrix(
 ): DefaultsMatrix {
   const featureKeys = featuresInNavSection(sectionKey).map((f) => f.key)
   let m = matrix
-  for (const ot of ORG_TYPES) {
-    const roles = roleKeysForOrgType(ot.code)
+  for (const group of FEATURE_DEFAULT_ORG_GROUPS) {
+    const roles = roleKeysForOrg(group.orgType, group.isPracticeGroup)
     for (const fk of featureKeys) {
       for (const role of roles) {
-        m = setFeatureCell(m, ot.code, fk, role, 'disabled')
+        m = setFeatureCell(m, group.orgType, fk, role, 'disabled')
       }
     }
   }
@@ -96,11 +98,11 @@ function enableNavSectionInDefaultsMatrix(
 ): DefaultsMatrix {
   const featureKeys = featuresInNavSection(sectionKey).map((f) => f.key)
   let m = matrix
-  for (const ot of ORG_TYPES) {
-    const roles = roleKeysForOrgType(ot.code)
+  for (const group of FEATURE_DEFAULT_ORG_GROUPS) {
+    const roles = roleKeysForOrg(group.orgType, group.isPracticeGroup)
     for (const fk of featureKeys) {
       for (const role of roles) {
-        m = setFeatureCell(m, ot.code, fk, role, 'enabled')
+        m = setFeatureCell(m, group.orgType, fk, role, 'enabled')
       }
     }
   }
@@ -155,8 +157,8 @@ export function DefaultsEditor() {
         <strong>On</strong> writes an explicit allow row (
         <code className="text-xs">enabled: true</code>
         ). <strong>Off</strong> means the template does not grant that cell. Saving replaces all
-        rows in <code className="text-xs">feature_default</code>. Existing orgs do not change
-        until you apply the template.
+        rows in <code className="text-xs">feature_default</code>. Existing orgs do not change until
+        you apply the template.
       </p>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap gap-2">

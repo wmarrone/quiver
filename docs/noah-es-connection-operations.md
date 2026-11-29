@@ -41,7 +41,7 @@ If HIMSA rejects the platform app credentials, the practice stays unconnected an
 
 ## Harvest
 
-When the practice is connected, full or partial, the page has **Harvest**. It starts one backfill for this practice. The page shows running, succeeded, partial, failed, or interrupted, and counts only. It does not show a patient name or id. A failed run also shows why it stopped: the practice was not connected when the grant was read, HIMSA rejected the app credentials, the patient list could not be read, or consecutive patient failures hit the cap. That grant read happens after the harvest is accepted, so a practice that loses its connection shows up as a failed run.
+When the practice is connected, full or partial, the page has **Harvest**. It starts one backfill for this practice. The page shows running, succeeded, partial, failed, or interrupted, and counts only. When a capture or an XML document was rejected, the page also shows each reason and how many times it happened. It does not show a patient name, a patient id, or the rejected payload. A failed run also shows why it stopped: the practice was not connected when the grant was read, HIMSA rejected the app credentials, the patient list could not be read, or consecutive patient failures hit the cap. That grant read happens after the harvest is accepted, so a practice that loses its connection shows up as a failed run.
 
 Harvest and a Suno sync for the same practice do not run at the same time. A long backfill makes the scheduled Suno harvest skip that practice with already-running until the backfill finishes. That is intended. There is no separate button to mark a run failed. A deploy or a stale run is closed by the existing ingest shutdown and sweeper.
 
@@ -66,3 +66,10 @@ Operators do not see a deprecation banner. Quiver logs `Noah-Deprecated` and `No
 A Noah-only deleted patient disappears from the Noah tab, from patient search, and from marketing candidates. A Suno-matched patient stays in search, marketing, and workflow, and loses the Noah link and the linked Noah-side measures, including Knowledge Base export and Suno-arrived measures. Opening a Noah-only chart or Bullseye shows "Patient deleted in Noah." A Noah-only chart that Noah merged away opens the survivor chart. A Suno-matched chart stays on that patient.
 
 Practice staff with PHI access open Deleted in Noah on the chart and from the practice list only after the feature Deleted in Noah is granted. Those screens do not restore data. Device serial and model that came from Noah stay on the device row. A guid Noah reuses after a delete does not bring the patient back. That raises the same class of operator alarm. A second merge for a patient Quiver already merged does not move the chart. It raises an operator alarm and writes no in-app warning. That alarm stays quiet until the merge payload is confirmed. Soft-deleted patients, action rows, and tombstones are kept.
+
+## Platform status findings
+
+Platform status (`/admin/status`) and `get_platform_status` surface these NOAH ES finding codes:
+
+- `noah_es_failed` (warning) — a practice's NOAH ES connection recorded a failure code, a failed read probe, or a `failed` / `missing` webhook subscription state.
+- `noah_es_event_backlog` (warning) — unprocessed NOAH ES change notices older than 15 minutes.

@@ -69,7 +69,7 @@ export class VendorContract {
   @Column({ type: 'date', nullable: true, name: 'renewal_date' })
   renewalDate!: string | null
 
-  @Column({ type: 'tinyint', width: 1, name: 'auto_renew', default: 0 })
+  @Column({ type: 'boolean', default: false, name: 'auto_renew' })
   autoRenew!: boolean
 
   @Column({ type: 'int', nullable: true, name: 'cancellation_notice_days' })

@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe as vitestDescribe } from 'vitest'
+import { afterAll, beforeAll, describe as vitestDescribe, vi } from 'vitest'
 import { AppDataSource } from '../../apps/api/src/db/data-source'
 import {
   assertIntegrationDbSafe,
@@ -20,13 +20,25 @@ beforeAll(async () => {
   if (!AppDataSource.isInitialized) {
     await AppDataSource.initialize()
   }
+  if (process.env.QUIVER_INTEGRATION_SHARD === '1') {
+    const rows = (await AppDataSource.query('SELECT DATABASE() AS db')) as Array<{
+      db: string | null
+    }>
+    const actual = rows[0]?.db ?? ''
+    if (actual !== process.env.DB_NAME) {
+      throw new Error('connected database does not match the worker database')
+    }
+  }
 })
 
 afterAll(async () => {
-  if (!integrationEnabled) {
-    return
-  }
-  if (AppDataSource.isInitialized) {
-    await AppDataSource.destroy()
+  try {
+    if (integrationEnabled && AppDataSource.isInitialized) {
+      await AppDataSource.destroy()
+    }
+  } finally {
+    // applyIntegrationAuthEnv stubs process.env. Restore after every file
+    // so the next file on this worker sees the values it started with.
+    vi.unstubAllEnvs()
   }
 })

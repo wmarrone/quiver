@@ -156,18 +156,11 @@ describe('CODEOWNERS for the definitions package', () => {
       .map((line) => line.trim())
       .filter((line) => line.length > 0 && !line.startsWith('#'))
       .sort()
-    expect(want).toEqual([
-      '/.claude/',
-      '/.cursor/',
-      '/.github/',
-      '/.vscode/',
-      '/planning/',
-      '/tasks/',
-    ])
+    expect(want).toEqual(['/.claude/', '/.cursor/', '/.github/', '/.vscode/', '/tasks/'])
     expect(have).toEqual(want)
   })
 
-  it('rejects a no-owner line outside those six folders', () => {
+  it('rejects a no-owner line outside those five folders', () => {
     const want = noOwnerPatterns(codeowners)
     for (const extra of ['/apps/web/', '/scripts/', '/AGENTS.md', 'apps/api/src/services/auth/']) {
       expect(noOwnerPatterns(`${codeowners}\n${extra}\n`)).not.toEqual(want)
@@ -176,8 +169,21 @@ describe('CODEOWNERS for the definitions package', () => {
 
   it('keeps the catch-all and leaves the tooling folders without an owner', () => {
     expect(codeownersFor('apps/api/src/app.ts')?.owners).toEqual(['@mark-arrowaud'])
-    for (const folder of ['.github', '.cursor', '.vscode', '.claude', 'planning', 'tasks']) {
+    for (const folder of ['.github', '.cursor', '.vscode', '.claude', 'tasks']) {
       expect(codeownersFor(`${folder}/x.md`)?.owners).toEqual([])
     }
+  })
+
+  it('keeps the dedicated CODEOWNERS line for himsa13/licensed/ (QVR-88-AC4)', () => {
+    const lines = codeowners.split(/\r?\n/).map((line) => line.trim())
+    expect(lines).toContain(
+      'apps/api/src/cdr/adapters/suno/__tests__/himsa13/licensed/ @mark-arrowaud',
+    )
+    expect(
+      codeownersFor('apps/api/src/cdr/adapters/suno/__tests__/himsa13/licensed/README.md'),
+    ).toEqual({
+      pattern: 'apps/api/src/cdr/adapters/suno/__tests__/himsa13/licensed/',
+      owners: ['@mark-arrowaud'],
+    })
   })
 })

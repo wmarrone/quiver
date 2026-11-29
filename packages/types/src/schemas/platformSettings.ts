@@ -78,6 +78,7 @@ const platformSettingsGroupSchema = z
   .object({
     assistantMcp: z.boolean(),
     assistantMcpWrite: z.boolean(),
+    assistantMcpOperator: z.boolean(),
     assistantMcpWritePerMinute: z.number().int().min(0),
     assistantMcpWritePerDay: z.number().int().min(0),
     assistantMcpDeactivatePerHour: z.number().int().min(0),

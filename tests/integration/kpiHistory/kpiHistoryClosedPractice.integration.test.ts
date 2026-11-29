@@ -291,96 +291,105 @@ describeDb('integration: KPI history on the shared rollup graph', () => {
         absent: world.notSourced.org.slug,
       },
     ]
-    for (const item of cases) {
-      await storeHours(item.near.org.id, 3)
-      await storeHours(item.deep.org.id, 4)
-      const organization = await readHistory(item.agent, item.home.slug, {
-        scopeKind: 'organization',
-        scopeSlug: item.home.slug,
-      })
-      expect(organization.status, JSON.stringify(organization.body)).toBe(200)
-      const orgBody = organization.body as HistoryBody
-      expect(childHours(orgBody, item.deep.org.slug)).toBe(4)
-      expect(childHours(orgBody, item.near.org.slug)).toBe(3)
-      expect(hoursOf(orgBody.scope)).toBeGreaterThanOrEqual(7)
-      expect(childSlugs(orgBody)).not.toContain(item.absent)
-      for (const groupId of KPI_HISTORY_GROUPS.map((row) => row.id)) {
-        expect(orgBody.scope.values[groupId]).toBeDefined()
+    const savedHours: SavedPracticeSnapshot[] = []
+    try {
+      for (const item of cases) {
+        savedHours.push(await capturePracticeSnapshot(item.near.org.id))
+        savedHours.push(await capturePracticeSnapshot(item.deep.org.id))
+        await storeHours(item.near.org.id, 3)
+        await storeHours(item.deep.org.id, 4)
+        const organization = await readHistory(item.agent, item.home.slug, {
+          scopeKind: 'organization',
+          scopeSlug: item.home.slug,
+        })
+        expect(organization.status, JSON.stringify(organization.body)).toBe(200)
+        const orgBody = organization.body as HistoryBody
+        expect(childHours(orgBody, item.deep.org.slug)).toBe(4)
+        expect(childHours(orgBody, item.near.org.slug)).toBe(3)
+        expect(hoursOf(orgBody.scope)).toBeGreaterThanOrEqual(7)
+        expect(childSlugs(orgBody)).not.toContain(item.absent)
+        for (const groupId of KPI_HISTORY_GROUPS.map((row) => row.id)) {
+          expect(orgBody.scope.values[groupId]).toBeDefined()
+        }
+        const scopes = await readScopes(item.agent, item.home.slug)
+        const slugs = (scopes.body as ScopeBody).nodes.map((row) => row.slug)
+        expect(slugs).toContain(item.deep.org.slug)
+        expect(slugs).toContain(item.group.slug)
+        expect(slugs).not.toContain(item.absent)
+        const deepGroup = await readHistory(item.agent, item.home.slug, {
+          scopeKind: 'practiceGroup',
+          scopeSlug: item.group.slug,
+        })
+        expect(deepGroup.status, JSON.stringify(deepGroup.body)).toBe(200)
+        const deepBody = deepGroup.body as HistoryBody
+        expect(deepBody.scope.slug).toBe(item.group.slug)
+        expect(childHours(deepBody, item.deep.org.slug)).toBe(4)
+        expect(childSlugs(deepBody)).not.toContain(item.near.org.slug)
+        const homeGroup = await readHistory(item.agent, item.home.slug, {
+          scopeKind: 'practiceGroup',
+          scopeSlug: item.home.slug,
+        })
+        if (homeGroup.status === 200) {
+          const homeBody = homeGroup.body as HistoryBody
+          expect(childHours(homeBody, item.near.org.slug)).toBe(3)
+          expect(childHours(homeBody, item.deep.org.slug)).toBe(4)
+        }
       }
-      const scopes = await readScopes(item.agent, item.home.slug)
-      const slugs = (scopes.body as ScopeBody).nodes.map((row) => row.slug)
-      expect(slugs).toContain(item.deep.org.slug)
-      expect(slugs).toContain(item.group.slug)
-      expect(slugs).not.toContain(item.absent)
-      const deepGroup = await readHistory(item.agent, item.home.slug, {
-        scopeKind: 'practiceGroup',
-        scopeSlug: item.group.slug,
-      })
-      expect(deepGroup.status, JSON.stringify(deepGroup.body)).toBe(200)
-      const deepBody = deepGroup.body as HistoryBody
-      expect(deepBody.scope.slug).toBe(item.group.slug)
-      expect(childHours(deepBody, item.deep.org.slug)).toBe(4)
-      expect(childSlugs(deepBody)).not.toContain(item.near.org.slug)
-      const homeGroup = await readHistory(item.agent, item.home.slug, {
-        scopeKind: 'practiceGroup',
-        scopeSlug: item.home.slug,
-      })
-      if (homeGroup.status === 200) {
-        const homeBody = homeGroup.body as HistoryBody
-        expect(childHours(homeBody, item.near.org.slug)).toBe(3)
-        expect(childHours(homeBody, item.deep.org.slug)).toBe(4)
-      }
-    }
 
-    const heldParents = await AppDataSource.query<Array<{ slug: string }>>(
-      `SELECT o.slug AS slug
+      const heldParents = await AppDataSource.query<Array<{ slug: string }>>(
+        `SELECT o.slug AS slug
          FROM org_relationship r
          JOIN org o ON o.id = r.source_org_id
         WHERE r.target_org_id = ? AND r.context = ? AND r.deactivated_at IS NULL`,
-      [world.held.org.id, PORTFOLIO],
-    )
-    const investorScopes = await readScopes(investorAgent, world.investor.slug)
-    const investorSlugs = (investorScopes.body as ScopeBody).nodes.map((row) => row.slug)
-    expect(investorSlugs).toContain(world.held.org.slug)
-    expect(investorSlugs).toContain(world.deepPractice.org.slug)
-    expect(heldParents.length).toBeGreaterThan(0)
-    const investorOrg = await readHistory(investorAgent, world.investor.slug, {
-      scopeKind: 'organization',
-      scopeSlug: world.investor.slug,
-    })
-    expect(childSlugs(investorOrg.body as HistoryBody)).toContain(world.held.org.slug)
-    expect(childSlugs(investorOrg.body as HistoryBody)).not.toContain(
-      world.otherInvestorPractice.org.slug,
-    )
-    expect(investorSlugs).not.toContain(world.behindSupport.org.slug)
+        [world.held.org.id, PORTFOLIO],
+      )
+      const investorScopes = await readScopes(investorAgent, world.investor.slug)
+      const investorSlugs = (investorScopes.body as ScopeBody).nodes.map((row) => row.slug)
+      expect(investorSlugs).toContain(world.held.org.slug)
+      expect(investorSlugs).toContain(world.deepPractice.org.slug)
+      expect(heldParents.length).toBeGreaterThan(0)
+      const investorOrg = await readHistory(investorAgent, world.investor.slug, {
+        scopeKind: 'organization',
+        scopeSlug: world.investor.slug,
+      })
+      expect(childSlugs(investorOrg.body as HistoryBody)).toContain(world.held.org.slug)
+      expect(childSlugs(investorOrg.body as HistoryBody)).not.toContain(
+        world.otherInvestorPractice.org.slug,
+      )
+      expect(investorSlugs).not.toContain(world.behindSupport.org.slug)
 
-    const region = await readHistory(r1Agent, world.r1.slug, {
-      scopeKind: 'organization',
-      scopeSlug: world.r1.slug,
-    })
-    expect(region.status, JSON.stringify(region.body)).toBe(200)
-    expect(childSlugs(region.body as HistoryBody)).toContain(world.r1p.org.slug)
-    expect(childSlugs(region.body as HistoryBody)).not.toContain(world.r2p.org.slug)
+      const region = await readHistory(r1Agent, world.r1.slug, {
+        scopeKind: 'organization',
+        scopeSlug: world.r1.slug,
+      })
+      expect(region.status, JSON.stringify(region.body)).toBe(200)
+      expect(childSlugs(region.body as HistoryBody)).toContain(world.r1p.org.slug)
+      expect(childSlugs(region.body as HistoryBody)).not.toContain(world.r2p.org.slug)
 
-    const onlyDeep = await readHistory(holdingAgent, world.holdingDeepGroup.slug, {
-      scopeKind: 'organization',
-      scopeSlug: world.holdingDeepGroup.slug,
-    })
-    expect(onlyDeep.status, JSON.stringify(onlyDeep.body)).toBe(200)
-    expect(childSlugs(onlyDeep.body as HistoryBody)).toContain(world.holdingDeep.org.slug)
-    expect(childSlugs(onlyDeep.body as HistoryBody)).not.toContain(world.holdingNear.org.slug)
+      const onlyDeep = await readHistory(holdingAgent, world.holdingDeepGroup.slug, {
+        scopeKind: 'organization',
+        scopeSlug: world.holdingDeepGroup.slug,
+      })
+      expect(onlyDeep.status, JSON.stringify(onlyDeep.body)).toBe(200)
+      expect(childSlugs(onlyDeep.body as HistoryBody)).toContain(world.holdingDeep.org.slug)
+      expect(childSlugs(onlyDeep.body as HistoryBody)).not.toContain(world.holdingNear.org.slug)
 
-    const switched = await readScopes(stakeholderAgent, world.stakeholderNetwork.slug)
-    expect((switched.body as ScopeBody).nodes.map((row) => row.slug)).not.toContain(
-      world.notSourced.org.slug,
-    )
-    const empty = await readScopes(stakeholderAgent, world.notSourced.org.slug)
-    expect((empty.body as ScopeBody).nodes).toEqual([])
-    const stakeholderHistory = await readHistory(stakeholderAgent, world.stakeholderHome.slug, {
-      scopeKind: 'organization',
-      scopeSlug: world.stakeholderHome.slug,
-    })
-    expect(stakeholderHistory.status).toBe(200)
+      const switched = await readScopes(stakeholderAgent, world.stakeholderNetwork.slug)
+      expect((switched.body as ScopeBody).nodes.map((row) => row.slug)).not.toContain(
+        world.notSourced.org.slug,
+      )
+      const empty = await readScopes(stakeholderAgent, world.notSourced.org.slug)
+      expect((empty.body as ScopeBody).nodes).toEqual([])
+      const stakeholderHistory = await readHistory(stakeholderAgent, world.stakeholderHome.slug, {
+        scopeKind: 'organization',
+        scopeSlug: world.stakeholderHome.slug,
+      })
+      expect(stakeholderHistory.status).toBe(200)
+    } finally {
+      for (const saved of savedHours.reverse()) {
+        await restorePracticeSnapshot(saved)
+      }
+    }
   })
 
   it('keeps a closed practice under a group past the old depth cap', async () => {
@@ -390,91 +399,106 @@ describeDb('integration: KPI history on the shared rollup graph', () => {
 
     const closedAt = new Date('2026-09-01T00:00:00.000Z')
     const locationRepo = AppDataSource.getRepository(Location)
+    const closedLocations: Array<{ id: number; deactivatedAt: Date | null }> = []
     for (const orgId of [world.holdingNear.org.id, world.holdingDeep.org.id]) {
       const rows = await locationRepo.find({ where: { orgId } })
       for (const row of rows) {
+        closedLocations.push({ id: row.id, deactivatedAt: row.deactivatedAt })
         row.deactivatedAt = closedAt
         await locationRepo.save(row)
       }
     }
-    await storeHours(world.holdingNear.org.id, NEAR_HOURS)
-    await storeHours(world.holdingDeep.org.id, DEEP_HOURS)
-    const stored = await snapshotCount([world.holdingNear.org.id, world.holdingDeep.org.id])
+    const savedNear = await capturePracticeSnapshot(world.holdingNear.org.id)
+    const savedDeep = await capturePracticeSnapshot(world.holdingDeep.org.id)
+    try {
+      await storeHours(world.holdingNear.org.id, NEAR_HOURS)
+      await storeHours(world.holdingDeep.org.id, DEEP_HOURS)
+      const stored = await snapshotCount([world.holdingNear.org.id, world.holdingDeep.org.id])
 
-    const deepGroup = await readHistory(holdingAgent, world.holdingHome.slug, {
-      scopeKind: 'practiceGroup',
-      scopeSlug: world.holdingDeepGroup.slug,
-    })
-    expect(deepGroup.status, JSON.stringify(deepGroup.body)).toBe(200)
-    const deepBody = deepGroup.body as HistoryBody
-    expect(deepBody.months).toEqual([CLOSED_MONTH])
-    expect(deepBody.scope.slug).toBe(world.holdingDeepGroup.slug)
-    expect(hoursOf(deepBody.scope)).toBe(DEEP_HOURS)
-    expect(childHours(deepBody, world.holdingDeep.org.slug)).toBe(DEEP_HOURS)
-    expect(childSlugs(deepBody)).not.toContain(world.holdingBehind.org.slug)
-    expect(childSlugs(deepBody)).not.toContain(world.holdingHome.slug)
+      const deepGroup = await readHistory(holdingAgent, world.holdingHome.slug, {
+        scopeKind: 'practiceGroup',
+        scopeSlug: world.holdingDeepGroup.slug,
+      })
+      expect(deepGroup.status, JSON.stringify(deepGroup.body)).toBe(200)
+      const deepBody = deepGroup.body as HistoryBody
+      expect(deepBody.months).toEqual([CLOSED_MONTH])
+      expect(deepBody.scope.slug).toBe(world.holdingDeepGroup.slug)
+      expect(hoursOf(deepBody.scope)).toBe(DEEP_HOURS)
+      expect(childHours(deepBody, world.holdingDeep.org.slug)).toBe(DEEP_HOURS)
+      expect(childSlugs(deepBody)).not.toContain(world.holdingBehind.org.slug)
+      expect(childSlugs(deepBody)).not.toContain(world.holdingHome.slug)
 
-    const homeGroup = await readHistory(holdingAgent, world.holdingHome.slug, {
-      scopeKind: 'practiceGroup',
-      scopeSlug: world.holdingHome.slug,
-    })
-    expect(homeGroup.status, JSON.stringify(homeGroup.body)).toBe(200)
-    const homeBody = homeGroup.body as HistoryBody
-    expect(hoursOf(homeBody.scope)).toBe(NEAR_HOURS + DEEP_HOURS)
-    expect(childHours(homeBody, world.holdingNear.org.slug)).toBe(NEAR_HOURS)
-    expect(childHours(homeBody, world.holdingDeep.org.slug)).toBe(DEEP_HOURS)
+      const homeGroup = await readHistory(holdingAgent, world.holdingHome.slug, {
+        scopeKind: 'practiceGroup',
+        scopeSlug: world.holdingHome.slug,
+      })
+      expect(homeGroup.status, JSON.stringify(homeGroup.body)).toBe(200)
+      const homeBody = homeGroup.body as HistoryBody
+      expect(hoursOf(homeBody.scope)).toBe(NEAR_HOURS + DEEP_HOURS)
+      expect(childHours(homeBody, world.holdingNear.org.slug)).toBe(NEAR_HOURS)
+      expect(childHours(homeBody, world.holdingDeep.org.slug)).toBe(DEEP_HOURS)
 
-    const organization = await readHistory(holdingAgent, world.holdingHome.slug, {
-      scopeKind: 'organization',
-      scopeSlug: world.holdingHome.slug,
-    })
-    expect(organization.status, JSON.stringify(organization.body)).toBe(200)
-    const orgBody = organization.body as HistoryBody
-    expect(hoursOf(orgBody.scope)).toBe(NEAR_HOURS + DEEP_HOURS)
-    expect(childHours(orgBody, world.holdingDeep.org.slug)).toBe(DEEP_HOURS)
-    expect(childHours(orgBody, world.holdingNear.org.slug)).toBe(NEAR_HOURS)
-    expect(childSlugs(orgBody)).not.toContain(world.holdingBehind.org.slug)
-    expect(childSlugs(orgBody)).not.toContain(world.holdingExcluded.sibling.org.slug)
+      const organization = await readHistory(holdingAgent, world.holdingHome.slug, {
+        scopeKind: 'organization',
+        scopeSlug: world.holdingHome.slug,
+      })
+      expect(organization.status, JSON.stringify(organization.body)).toBe(200)
+      const orgBody = organization.body as HistoryBody
+      expect(hoursOf(orgBody.scope)).toBe(NEAR_HOURS + DEEP_HOURS)
+      expect(childHours(orgBody, world.holdingDeep.org.slug)).toBe(DEEP_HOURS)
+      expect(childHours(orgBody, world.holdingNear.org.slug)).toBe(NEAR_HOURS)
+      expect(childSlugs(orgBody)).not.toContain(world.holdingBehind.org.slug)
+      expect(childSlugs(orgBody)).not.toContain(world.holdingExcluded.sibling.org.slug)
 
-    const scopes = await readScopes(holdingAgent, world.holdingHome.slug)
-    expect(scopes.status, JSON.stringify(scopes.body)).toBe(200)
-    const scopeBody = scopes.body as ScopeBody
-    const scopeSlugs = scopeBody.nodes.map((row) => row.slug)
-    expect(scopeSlugs).toEqual(
-      expect.arrayContaining([
-        world.holdingHome.slug,
-        world.holdingDeepGroup.slug,
-        world.holdingDeep.org.slug,
-        world.holdingNear.org.slug,
-      ]),
-    )
-    expect(scopeSlugs).not.toContain(world.holdingBehind.org.slug)
-    const labels = scopeBody.nodes.map((row) => row.name)
-    expect(labels).not.toContain(world.holdingDeep.unit.name)
-    expect(labels).not.toContain(world.holdingNear.unit.name)
-    expect(await snapshotCount([world.holdingNear.org.id, world.holdingDeep.org.id])).toBe(stored)
+      const scopes = await readScopes(holdingAgent, world.holdingHome.slug)
+      expect(scopes.status, JSON.stringify(scopes.body)).toBe(200)
+      const scopeBody = scopes.body as ScopeBody
+      const scopeSlugs = scopeBody.nodes.map((row) => row.slug)
+      expect(scopeSlugs).toEqual(
+        expect.arrayContaining([
+          world.holdingHome.slug,
+          world.holdingDeepGroup.slug,
+          world.holdingDeep.org.slug,
+          world.holdingNear.org.slug,
+        ]),
+      )
+      expect(scopeSlugs).not.toContain(world.holdingBehind.org.slug)
+      const labels = scopeBody.nodes.map((row) => row.name)
+      expect(labels).not.toContain(world.holdingDeep.unit.name)
+      expect(labels).not.toContain(world.holdingNear.unit.name)
+      expect(await snapshotCount([world.holdingNear.org.id, world.holdingDeep.org.id])).toBe(stored)
 
-    await AppDataSource.getRepository(Org).update(world.holdingDeep.org.id, {
-      deactivatedAt: new Date('2026-10-15T00:00:00.000Z'),
-    })
-    const afterOrg = await readHistory(holdingAgent, world.holdingHome.slug, {
-      scopeKind: 'organization',
-      scopeSlug: world.holdingHome.slug,
-    })
-    expect(afterOrg.status, JSON.stringify(afterOrg.body)).toBe(200)
-    const afterOrgBody = afterOrg.body as HistoryBody
-    expect(childSlugs(afterOrgBody)).not.toContain(world.holdingDeep.org.slug)
-    expect(hoursOf(afterOrgBody.scope)).toBe(NEAR_HOURS)
-    const afterGroup = await readHistory(holdingAgent, world.holdingHome.slug, {
-      scopeKind: 'practiceGroup',
-      scopeSlug: world.holdingDeepGroup.slug,
-    })
-    expect(afterGroup.status).toBe(404)
-    const afterScopes = await readScopes(holdingAgent, world.holdingHome.slug)
-    const afterSlugs = (afterScopes.body as ScopeBody).nodes.map((row) => row.slug)
-    expect(afterSlugs).not.toContain(world.holdingDeep.org.slug)
-    expect(afterSlugs).not.toContain(world.holdingDeepGroup.slug)
-    expect(afterSlugs).toContain(world.holdingNear.org.slug)
+      await AppDataSource.getRepository(Org).update(world.holdingDeep.org.id, {
+        deactivatedAt: new Date('2026-10-15T00:00:00.000Z'),
+      })
+      const afterOrg = await readHistory(holdingAgent, world.holdingHome.slug, {
+        scopeKind: 'organization',
+        scopeSlug: world.holdingHome.slug,
+      })
+      expect(afterOrg.status, JSON.stringify(afterOrg.body)).toBe(200)
+      const afterOrgBody = afterOrg.body as HistoryBody
+      expect(childSlugs(afterOrgBody)).not.toContain(world.holdingDeep.org.slug)
+      expect(hoursOf(afterOrgBody.scope)).toBe(NEAR_HOURS)
+      const afterGroup = await readHistory(holdingAgent, world.holdingHome.slug, {
+        scopeKind: 'practiceGroup',
+        scopeSlug: world.holdingDeepGroup.slug,
+      })
+      expect(afterGroup.status).toBe(404)
+      const afterScopes = await readScopes(holdingAgent, world.holdingHome.slug)
+      const afterSlugs = (afterScopes.body as ScopeBody).nodes.map((row) => row.slug)
+      expect(afterSlugs).not.toContain(world.holdingDeep.org.slug)
+      expect(afterSlugs).not.toContain(world.holdingDeepGroup.slug)
+      expect(afterSlugs).toContain(world.holdingNear.org.slug)
+    } finally {
+      for (const row of closedLocations) {
+        await locationRepo.update({ id: row.id }, { deactivatedAt: row.deactivatedAt })
+      }
+      await AppDataSource.getRepository(Org).update(world.holdingDeep.org.id, {
+        deactivatedAt: null,
+      })
+      await restorePracticeSnapshot(savedNear)
+      await restorePracticeSnapshot(savedDeep)
+    }
   })
 
   it('keeps the shared graph denials for support, sibling, stakeholder, and the other investor', async () => {
@@ -643,6 +667,34 @@ async function hops(fromId: number, toId: number, orgIds: number[]): Promise<num
 
 async function storeHours(orgId: number, hours: number): Promise<void> {
   await storePrimitives(orgId, -1, { hours })
+}
+
+type SavedPracticeSnapshot = {
+  orgId: number
+  primitives: Record<string, unknown> | null
+}
+
+async function capturePracticeSnapshot(orgId: number): Promise<SavedPracticeSnapshot> {
+  const found = await AppDataSource.getRepository(RptOrgLocationMonthlyKpiSnapshot).findOne({
+    where: { orgId, locationId: -1, year: 2026, month: 10 },
+  })
+  return {
+    orgId,
+    primitives: found == null ? null : { ...(found.primitives as Record<string, unknown>) },
+  }
+}
+
+async function restorePracticeSnapshot(saved: SavedPracticeSnapshot): Promise<void> {
+  const repo = AppDataSource.getRepository(RptOrgLocationMonthlyKpiSnapshot)
+  if (saved.primitives == null) {
+    await repo.delete({ orgId: saved.orgId, locationId: -1, year: 2026, month: 10 })
+    return
+  }
+  await storePrimitives(
+    saved.orgId,
+    -1,
+    saved.primitives as Partial<ReturnType<typeof emptyMonthlyKpiPrimitives>>,
+  )
 }
 
 async function storePrimitives(

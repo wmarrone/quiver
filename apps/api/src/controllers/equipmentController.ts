@@ -44,6 +44,7 @@ import {
   loadAssignedUserSlugs,
   loadLocationSlugsByEquipmentIds,
 } from '../services/iwmsReads/equipment'
+import { storedBoolean } from '../services/iwmsReads/storedBoolean'
 import {
   equipmentCreateBodyLegacyKeys,
   equipmentPatchBodyLegacyKeys,
@@ -176,6 +177,7 @@ export function createEquipmentController(dataSource: DataSource): {
 
       const target = await resolveOpsWriteTarget(dataSource, p, {
         ownerPracticeSlug: v.ownerPracticeSlug,
+        featureKeys: ['operational.equipment.manage'],
         res,
       })
       if (target == null) return
@@ -322,11 +324,16 @@ export function createEquipmentController(dataSource: DataSource): {
         return
       }
       const v = parsed.value
-      const opsScopeOrgIds = await resolveReadableOpsScopeOrgIds(dataSource, p)
-      const repo = dataSource.getRepository(Equipment)
-      const existing = await repo.findOne({
-        where: { slug: slugParsed, orgId: In(opsScopeOrgIds) },
+      const opsScopeOrgIds = await resolveReadableOpsScopeOrgIds(dataSource, p, {
+        featureKeys: ['operational.equipment.manage'],
       })
+      const repo = dataSource.getRepository(Equipment)
+      const existing =
+        opsScopeOrgIds.length === 0
+          ? null
+          : await repo.findOne({
+              where: { slug: slugParsed, orgId: In(opsScopeOrgIds) },
+            })
       if (existing == null || existing.deactivatedAt != null) {
         sendProblem(res, 404, PROBLEM_TYPES.notFound, 'Equipment not found')
         return
@@ -348,6 +355,7 @@ export function createEquipmentController(dataSource: DataSource): {
             : existing.orgId === p.effectiveOrgId
               ? null
               : existingOwnerSlug,
+        featureKeys: ['operational.equipment.manage'],
         res,
       })
       if (target == null) return
@@ -418,6 +426,7 @@ export function createEquipmentController(dataSource: DataSource): {
       if (!assigned.ok) return
 
       const changed: string[] = []
+      const flagChanges: { isSpare?: { from: boolean; to: boolean } } = {}
       let saved: Equipment
       try {
         saved = await dataSource.transaction(async (em) => {
@@ -487,8 +496,12 @@ export function createEquipmentController(dataSource: DataSource): {
             changed.push('condition')
           }
           if (v.isSpare != null) {
-            e.isSpare = v.isSpare
-            changed.push('isSpare')
+            const stored = storedBoolean(e.isSpare) ?? false
+            if (v.isSpare !== stored) {
+              e.isSpare = v.isSpare
+              changed.push('isSpare')
+              flagChanges.isSpare = { from: stored, to: v.isSpare }
+            }
           }
           if ('notes' in v) {
             e.notes = v.notes ?? null
@@ -552,6 +565,7 @@ export function createEquipmentController(dataSource: DataSource): {
             resourceId: saved.id,
             details: {
               changed,
+              ...(Object.keys(flagChanges).length > 0 ? { flagChanges } : {}),
               ownerOrgSlug: target.ownerOrgSlug,
               targetPracticeSlug: v.ownerPracticeSlug ?? null,
             },
@@ -588,9 +602,14 @@ export function createEquipmentController(dataSource: DataSource): {
       if (slugParsed == null) {
         return
       }
-      const opsScopeOrgIds = await resolveReadableOpsScopeOrgIds(dataSource, p)
+      const opsScopeOrgIds = await resolveReadableOpsScopeOrgIds(dataSource, p, {
+        featureKeys: ['operational.equipment.manage'],
+      })
       const repo = dataSource.getRepository(Equipment)
-      const e = await repo.findOne({ where: { slug: slugParsed, orgId: In(opsScopeOrgIds) } })
+      const e =
+        opsScopeOrgIds.length === 0
+          ? null
+          : await repo.findOne({ where: { slug: slugParsed, orgId: In(opsScopeOrgIds) } })
       if (e == null || e.deactivatedAt != null) {
         sendProblem(res, 404, PROBLEM_TYPES.notFound, 'Equipment not found')
         return
@@ -605,6 +624,7 @@ export function createEquipmentController(dataSource: DataSource): {
       const ownerSlug = ownerLabels.get(e.orgId)?.slug
       const target = await resolveOpsWriteTarget(dataSource, p, {
         ownerPracticeSlug: e.orgId === p.effectiveOrgId ? null : ownerSlug,
+        featureKeys: ['operational.equipment.manage'],
         res,
       })
       if (target == null) return

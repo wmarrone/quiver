@@ -85,6 +85,7 @@ A review verdict is one line, **OK** or **Send back**, then a numbered punch lis
 - Research brief: `docs/research/<id>.md` (for example `docs/research/QVR-123.md`). Evidence, not a decision. LeBron launches it in Specifying Requirements; a read-only cloud agent writes the file. Six sections, every claim citing a file: what exists, endpoints and permissions, tests and gaps, risks, recommended scope (Must / Could / Out), open questions. The builder receives the brief with the spec after Ready to Plan. When a card moves from the factory to a human developer, who has Linear access, the brief and spec may stay on the card as a Linear document instead of a repo file, so there is one copy. A builder with no Linear login still gets the content from Ford.
 - Build plan: a file under `.cursor/plans/` on the pull request.
 - Pull request titles end with `(plan only)` or `(implementation)`.
+- To get CI, mark the PR ready (a push to a ready PR also runs CI); don't re-run a run that started as a draft. A red `ci-pr gate` on a draft is expected. Do not try to fix it.
 
 ## What stays off Linear
 

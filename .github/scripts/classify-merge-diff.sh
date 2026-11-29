@@ -114,7 +114,7 @@ run_classify_merge_diff() {
 
 apply_github_drift() {
   # Whole-.github/ base-vs-head drift detection.
-  # Not a security boundary. Code-owner review of /.github/ stays the control.
+  # Not a security boundary. .github/ has no code owner, and Mark accepted that risk. Changes are covered by the master-baseline required checks, which cannot be bypassed, and by the master-review approval of the latest push, which Mark can bypass. Mark is the only one who merges to master and reviews CI changes as part of merging.
   local verdict=$1
   local stderr_file=$2
   local diff_ec

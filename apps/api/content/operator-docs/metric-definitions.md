@@ -267,6 +267,34 @@ A visit or invoice with no location is counted in the unattributed bucket, locat
 
 A membership with unit grants sees only the locations of those operating units. Unrestricted scope does not add a location predicate. Scope none sees no rows.
 
+## TPA fee role mapping (`rule.tpa-fee-role`)
+
+- Id: `rule.tpa-fee-role`
+- Kind: rule
+- Unit: none
+- Axis: billed
+- Grain: line
+- Bucket date: none
+- Completion clock: none
+- Review: as-built
+- Inputs: none
+
+A FEE line counts as a TPA fitting fee or TPA add-on service when its item code is mapped to that role for the practice.
+
+## EHR staff provider flag (`rule.ehr-staff-provider`)
+
+- Id: `rule.ehr-staff-provider`
+- Kind: rule
+- Unit: none
+- Axis: none
+- Grain: hour
+- Bucket date: none
+- Completion clock: none
+- Review: as-built
+- Inputs: none
+
+An EHR staff record counts toward provider hours available and provider hours used when marked as a provider.
+
 # Datapoints
 
 ## Qualifying hearing test (`datapoint.qualifying-hearing-test`)
@@ -517,7 +545,7 @@ Distinct patients with completed, arrived, or ready visits in the prior 18 month
 - Bucket date: none
 - Completion clock: America/Chicago completed month
 - Review: as-built
-- Inputs: none
+- Inputs: rule.ehr-staff-provider
 
 Provider hours available for patient care each month.
 
@@ -531,7 +559,7 @@ Provider hours available for patient care each month.
 - Bucket date: visit date (visit_anchor_date)
 - Completion clock: America/Chicago completed month
 - Review: as-built
-- Inputs: none
+- Inputs: rule.ehr-staff-provider
 
 Provider hours currently used for patient care each month.
 
@@ -645,7 +673,7 @@ The same average as average transaction price, for private-pay hearing-aid invoi
 - Bucket date: the visit date (visit_anchor_date) for a completed visit, or the service date (issued_at) for a line with no visit
 - Completion clock: America/Chicago completed month
 - Review: provisional-pending-sme
-- Inputs: datapoint.billed-channel, datapoint.delivered-revenue, datapoint.netted-adjustment, datapoint.price-concession
+- Inputs: datapoint.billed-channel, datapoint.delivered-revenue, datapoint.netted-adjustment, datapoint.price-concession, rule.tpa-fee-role
 
 Fee the provider collects per TPA fitting, before tax and net of live sale-attached adjustments on those fee lines. The bulk of the transaction happens directly between the patient and the payer. Mapped fitting-fee lines count on the completed visit's date, or on the service date when the fee has no visit. A fee on a visit that is not completed does not count. In the Planner, this is hydrated from FEE lines mapped as TPA fitting fee when available. The figure is net of every live sale-attached adjustment, meaning a live adjustment on a countable invoice that still has an active line, counted at the invoice location. The deducted amount is broken down as price concession, write-off, negotiated rate, and Other. Delivered revenue uses the delivery date, adjustments post on the adjustment date, and average transaction price already folds those adjustments into the sale. For an average or a fee, the four buckets are the adjustment cents that figure already nets on the invoices or fee lines that remain after a full write-off, using the same rows and the same posting-time rule.
 
@@ -659,7 +687,7 @@ Fee the provider collects per TPA fitting, before tax and net of live sale-attac
 - Bucket date: the visit date (visit_anchor_date) for a completed visit, or the service date (issued_at) for a line with no visit
 - Completion clock: America/Chicago completed month
 - Review: provisional-pending-sme
-- Inputs: datapoint.billed-channel, datapoint.delivered-revenue, datapoint.netted-adjustment, datapoint.price-concession
+- Inputs: datapoint.billed-channel, datapoint.delivered-revenue, datapoint.netted-adjustment, datapoint.price-concession, rule.tpa-fee-role
 
 Additional billable services per TPA patient after the fitting, before tax and net of live sale-attached adjustments on those fee lines, if your arrangement allows it. Mapped add-on lines count on the completed visit's date, or on the service date when the fee has no visit. A fee on a visit that is not completed does not count. In the Planner, this is hydrated from FEE lines mapped as TPA add-on when available. The figure is net of every live sale-attached adjustment, meaning a live adjustment on a countable invoice that still has an active line, counted at the invoice location. The deducted amount is broken down as price concession, write-off, negotiated rate, and Other. Delivered revenue uses the delivery date, adjustments post on the adjustment date, and average transaction price already folds those adjustments into the sale. For an average or a fee, the four buckets are the adjustment cents that figure already nets on the invoices or fee lines that remain after a full write-off, using the same rows and the same posting-time rule.
 

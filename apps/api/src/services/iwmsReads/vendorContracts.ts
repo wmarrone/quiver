@@ -4,7 +4,6 @@ import type {
   BillingFrequencyKey,
   ContractStatusKey,
   ContractTypeKey,
-  InsuranceTypeKey,
   OpsScopeKey,
   VendorContractResponse,
 } from '@quiver/types'
@@ -14,8 +13,10 @@ import {
   CONTRACT_TYPE_BY_CODE,
   INSURANCE_TYPE_BY_CODE,
   OPS_SCOPE_BY_CODE,
+  readCatalogCode,
 } from '@quiver/types'
 import { Contact } from '../../entities/Contact'
+import { storedBoolean } from './storedBoolean'
 import { Location } from '../../entities/Location'
 import { Org } from '../../entities/Org'
 import { Vendor } from '../../entities/Vendor'
@@ -47,15 +48,8 @@ export function scopeKey(code: number): OpsScopeKey {
   return def.key as OpsScopeKey
 }
 
-export function contractTypeKey(code: number): ContractTypeKey {
-  const def = CONTRACT_TYPE_BY_CODE.get(code)
-  if (def == null) throw new Error(`Unknown contract type code ${code}`)
-  return def.key as ContractTypeKey
-}
-
-export function insuranceTypeKey(code: number | null): InsuranceTypeKey | null {
-  if (code == null) return null
-  return (INSURANCE_TYPE_BY_CODE.get(code)?.key as InsuranceTypeKey | undefined) ?? null
+export function contractTypeKey(code: number): ContractTypeKey | null {
+  return readCatalogCode(code, CONTRACT_TYPE_BY_CODE).key
 }
 
 function billingFrequencyKey(code: number | null): BillingFrequencyKey | null {
@@ -78,6 +72,8 @@ export function vendorContractToResponse(
   ownerName: string,
   appliesToPracticeSlugs: string[],
 ): VendorContractResponse {
+  const contractType = readCatalogCode(row.contractType, CONTRACT_TYPE_BY_CODE)
+  const insuranceType = readCatalogCode(row.insuranceType, INSURANCE_TYPE_BY_CODE)
   return {
     id: row.id,
     slug: row.slug,
@@ -87,15 +83,17 @@ export function vendorContractToResponse(
     scope: scopeKey(row.scope),
     locationSlug,
     vendorSlug,
-    contractType: contractTypeKey(row.contractType),
-    insuranceType: insuranceTypeKey(row.insuranceType),
+    contractType: contractType.key,
+    contractTypeUnknown: contractType.unknownLabel,
+    insuranceType: insuranceType.key,
+    insuranceTypeUnknown: insuranceType.unknownLabel,
     description: row.description,
     amountCents: row.amountCents,
     billingFrequency: billingFrequencyKey(row.billingFrequency),
     startDate: row.startDate,
     endDate: row.endDate,
     renewalDate: row.renewalDate,
-    autoRenew: row.autoRenew === true,
+    autoRenew: storedBoolean(row.autoRenew) ?? false,
     cancellationNoticeDays: row.cancellationNoticeDays,
     accountNumber: row.accountNumber,
     contactSlug,
@@ -182,7 +180,10 @@ export async function listVendorContracts(
 ): Promise<IwmsReadResult<VendorContractResponse[]>> {
   const denied = nonclinicalAccessProblem(principal.nonclinicalScope)
   if (denied != null) return denied
-  const scopeOrgIds = await resolveReadableOpsScopeOrgIds(dataSource, principal)
+  const scopeOrgIds = await resolveReadableOpsScopeOrgIds(dataSource, principal, {
+    featureKeys: ['operational.facilities.manage'],
+  })
+  if (scopeOrgIds.length === 0) return readOk([])
   const qb = dataSource
     .getRepository(VendorContract)
     .createQueryBuilder('vc')
@@ -249,7 +250,10 @@ export async function getVendorContract(
   if (denied != null) return denied
   const slug = slugParamResult(query.slug, 'Vendor contract', 'format-or-missing')
   if (slug.kind === 'problem') return slug
-  const scopeOrgIds = await resolveReadableOpsScopeOrgIds(dataSource, principal)
+  const scopeOrgIds = await resolveReadableOpsScopeOrgIds(dataSource, principal, {
+    featureKeys: ['operational.facilities.manage'],
+  })
+  if (scopeOrgIds.length === 0) return notFound()
   const row = await dataSource.getRepository(VendorContract).findOne({
     where: { slug: slug.slug, orgId: In(scopeOrgIds) },
   })

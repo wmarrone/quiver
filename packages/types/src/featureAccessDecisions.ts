@@ -3,6 +3,8 @@ import type { FeatureKey } from './featureCatalog.js'
 /** Enforcing reasons 403 a route guard. Advisory reasons only hide nav. */
 export type FeatureDenyReason =
   | 'not-granted'
+  | 'not-assigned'
+  | 'practice-not-assigned'
   | 'phi-restricted'
   | 'org-type-not-applicable'
   | 'scope-none'
@@ -42,6 +44,8 @@ export function isPhiFeatureKey(key: FeatureKey): boolean {
 
 export const ENFORCING_DENY_REASONS: readonly FeatureDenyReason[] = [
   'not-granted',
+  'not-assigned',
+  'practice-not-assigned',
   'phi-restricted',
   'org-type-not-applicable',
 ]

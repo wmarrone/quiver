@@ -4,16 +4,28 @@ import type {
   AuthDomainEligibleOrgsResponse,
   InviteAuthDomainsResponse,
   UserResponse,
+  UserWorkLocationOption,
 } from '@quiver/types'
 import {
   createUserRequestSchema,
   ensureUserFromEhrUserRequestSchema,
-  isPracticeOrgTypeCode,
   orgUsesNonclinicalGrants,
+  orgUsesPracticeRoles,
   patchUserRequestSchema,
+  PLATFORM_ORG_TYPE_CODE,
   setUserHomeOrgRequestSchema,
   USER_PROVISIONING_STATUS_BY_KEY,
 } from '@quiver/types'
+import {
+  assertNotLastActivePlatformAdmin,
+  assertNotSelfDeactivateOrDemote,
+  LastPlatformAdminError,
+  SelfActionForbiddenError,
+} from '../services/authz/userSafetyGuards'
+import {
+  revokeUserAssistantGrantsInTx,
+  type RevokedGrantSummary,
+} from '../services/assistant/revokeUserAssistantGrants'
 import { CdrEhrUser } from '../entities/CdrEhrUser'
 import { Location } from '../entities/Location'
 import { Org } from '../entities/Org'
@@ -206,10 +218,18 @@ async function findExistingPlatformUserForEhrUser(
   return null
 }
 
-export function createUserController(dataSource: DataSource): {
+export type UserControllerDeps = {
+  onGrantsRevoked?: (revoked: readonly RevokedGrantSummary[]) => Promise<void>
+}
+
+export function createUserController(
+  dataSource: DataSource,
+  deps: UserControllerDeps = {},
+): {
   list: RequestHandler
   inviteEligibleOrgs: RequestHandler
   inviteDomains: RequestHandler
+  locationOptions: RequestHandler
   get: RequestHandler
   create: RequestHandler
   update: RequestHandler
@@ -254,6 +274,43 @@ export function createUserController(dataSource: DataSource): {
       }
       const domains = await listInviteDomainsForOrg(dataSource, p.effectiveOrgId)
       const body: InviteAuthDomainsResponse = { domains }
+      res.json(body)
+    },
+
+    locationOptions: async (req: Request, res: Response) => {
+      const p = req.principal
+      if (p == null) {
+        return
+      }
+      if (!(await assertNonclinicalAccess(p.nonclinicalScope, res, { req, principal: p }))) {
+        return
+      }
+      const includeDeactivated = parseBoolQuery(req.query.includeDeactivated)
+      const allowedIds = inScopeLocationIds(p.nonclinicalScope)
+      if (allowedIds != null && allowedIds.length === 0) {
+        res.json([])
+        return
+      }
+      const qb = dataSource
+        .getRepository(Location)
+        .createQueryBuilder('l')
+        .select(['l.id', 'l.slug', 'l.name', 'l.deactivatedAt'])
+        .where('l.orgId = :orgId', { orgId: p.effectiveOrgId })
+        .orderBy('l.name', 'ASC')
+        .addOrderBy('l.id', 'ASC')
+      if (!includeDeactivated) {
+        qb.andWhere('l.deactivatedAt IS NULL')
+      }
+      if (allowedIds != null) {
+        qb.andWhere('l.id IN (:...allowedIds)', { allowedIds })
+      }
+      const rows = await qb.getMany()
+      const body: UserWorkLocationOption[] = rows.map((l) => ({
+        id: l.id,
+        slug: l.slug,
+        name: l.name,
+        deactivatedAt: l.deactivatedAt ? l.deactivatedAt.toISOString() : null,
+      }))
       res.json(body)
     },
 
@@ -411,7 +468,7 @@ export function createUserController(dataSource: DataSource): {
         sendProblem(res, 404, PROBLEM_TYPES.notFound, 'Organization not found')
         return
       }
-      const orgIsPractice = isPracticeOrgTypeCode(owningOrg.type)
+      const orgAllowsProvider = orgUsesPracticeRoles(owningOrg.type, owningOrg.isPracticeGroup)
       const orgUsesGrants = orgUsesNonclinicalGrants(owningOrg.type, owningOrg.isPracticeGroup)
       const grantInput: GrantWriteInput = {
         nonclinicalScope: parsed.value.nonclinicalScope,
@@ -440,7 +497,7 @@ export function createUserController(dataSource: DataSource): {
         return
       }
 
-      if (parsed.value.isProvider && !orgIsPractice) {
+      if (parsed.value.isProvider && !orgAllowsProvider) {
         problems.invalidRole(res)
         return
       }
@@ -564,9 +621,9 @@ export function createUserController(dataSource: DataSource): {
         sendProblem(res, 404, PROBLEM_TYPES.notFound, 'Organization not found')
         return
       }
-      const orgIsPractice = isPracticeOrgTypeCode(owningOrg.type)
+      const orgAllowsProvider = orgUsesPracticeRoles(owningOrg.type, owningOrg.isPracticeGroup)
       const orgUsesGrants = orgUsesNonclinicalGrants(owningOrg.type, owningOrg.isPracticeGroup)
-      if (parsed.value.isProvider === true && !orgIsPractice) {
+      if (parsed.value.isProvider === true && !orgAllowsProvider) {
         problems.invalidRole(res)
         return
       }
@@ -588,6 +645,9 @@ export function createUserController(dataSource: DataSource): {
       const ehrImportedCode = USER_PROVISIONING_STATUS_BY_KEY.get('ehr_imported')!.code
       const invitedCode = USER_PROVISIONING_STATUS_BY_KEY.get('invited')!.code
       const changed: string[] = []
+      const beforeFirstName = u.firstName
+      const beforeLastName = u.lastName
+      const beforeEmail = u.email
       if (parsed.value.email != null && parsed.value.email !== u.email) {
         try {
           await assertEmailMatchesOrgAuthDomain(dataSource, orgId, parsed.value.email)
@@ -619,6 +679,19 @@ export function createUserController(dataSource: DataSource): {
         )
         return
       }
+      const beforeIsAdmin = u.isAdmin
+      const beforeIsProvider = u.isProvider
+      if (parsed.value.isAdmin === false && beforeIsAdmin === true) {
+        try {
+          assertNotSelfDeactivateOrDemote(p, u.id, 'demote')
+        } catch (e) {
+          if (e instanceof SelfActionForbiddenError) {
+            sendProblem(res, 403, PROBLEM_TYPES.forbidden, 'Forbidden', e.message)
+            return
+          }
+          throw e
+        }
+      }
       applyPatchFields(
         u,
         parsed.value,
@@ -626,6 +699,8 @@ export function createUserController(dataSource: DataSource): {
         'ifValueChanged',
         changed,
       )
+      let beforeLocationSlugs: string[] | null = null
+      let afterLocationSlugs: string[] | null = null
       if (parsed.value.locationIds != null) {
         if (
           !(await validateLocationIdsBelongToOrg(
@@ -644,6 +719,23 @@ export function createUserController(dataSource: DataSource): {
           )
           return
         }
+        const priorLocIds = await loadActiveLocationIds(dataSource, u.id, orgId)
+        const allLocIds = [...new Set([...priorLocIds, ...parsed.value.locationIds])]
+        const locRows =
+          allLocIds.length === 0
+            ? []
+            : await dataSource
+                .getRepository(Location)
+                .find({ where: { id: In(allLocIds) }, select: ['id', 'slug'] })
+        const slugById = new Map(locRows.map((l) => [l.id, l.slug]))
+        beforeLocationSlugs = priorLocIds
+          .map((id) => slugById.get(id))
+          .filter((s): s is string => s != null)
+          .sort()
+        afterLocationSlugs = parsed.value.locationIds
+          .map((id) => slugById.get(id))
+          .filter((s): s is string => s != null)
+          .sort()
         await replaceUserLocations(dataSource, u.id, parsed.value.locationIds)
         changed.push('locationIds')
       }
@@ -655,8 +747,14 @@ export function createUserController(dataSource: DataSource): {
       }
 
       const roleFieldsChanged = changed.includes('isAdmin') || changed.includes('isProvider')
+      const platformAdminChanged =
+        owningOrg.type === PLATFORM_ORG_TYPE_CODE && beforeIsAdmin !== u.isAdmin
+      let revokedGrants: RevokedGrantSummary[] = []
       try {
         await dataSource.transaction(async (em) => {
+          if (platformAdminChanged && !u.isAdmin) {
+            await assertNotLastActivePlatformAdmin(em, u.id)
+          }
           await em.save(u)
           if (roleFieldsChanged) {
             await syncMembershipFlagsForOrg(em, u.id, orgId, u.isAdmin, u.isProvider, u.orgId)
@@ -670,26 +768,77 @@ export function createUserController(dataSource: DataSource): {
               preparedGrant.unitIds,
             )
           }
+          if (platformAdminChanged) {
+            revokedGrants = await revokeUserAssistantGrantsInTx(em, {
+              req,
+              principal: p,
+              targetUserId: u.id,
+              targetUserSlug: u.slug,
+              reason: u.isAdmin ? 'platform_admin_granted' : 'platform_admin_revoked',
+            })
+          }
         })
       } catch (e) {
+        if (e instanceof LastPlatformAdminError) {
+          sendProblem(res, 409, PROBLEM_TYPES.conflict, 'Conflict', e.message)
+          return
+        }
         if (isMysqlDuplicateKeyError(e)) {
           problems.duplicateEmail(res)
           return
         }
         throw e
       }
+      if (revokedGrants.length > 0 && deps.onGrantsRevoked != null) {
+        await deps.onGrantsRevoked(revokedGrants)
+      }
 
       const audit = (
         req as Request & { audit?: { log: (e: object, pr?: Principal) => Promise<void> } }
       ).audit
       if (audit && changed.length > 0) {
+        const beforeDiff: Record<string, unknown> = {}
+        const afterDiff: Record<string, unknown> = {}
+        if (changed.includes('firstName')) {
+          beforeDiff.firstName = beforeFirstName
+          afterDiff.firstName = u.firstName
+        }
+        if (changed.includes('lastName')) {
+          beforeDiff.lastName = beforeLastName
+          afterDiff.lastName = u.lastName
+        }
+        if (changed.includes('email')) {
+          beforeDiff.email = beforeEmail
+          afterDiff.email = u.email
+        }
+        if (beforeLocationSlugs != null && afterLocationSlugs != null) {
+          beforeDiff.locationSlugs = beforeLocationSlugs
+          afterDiff.locationSlugs = afterLocationSlugs
+        }
+        if (changed.includes('isAdmin')) {
+          beforeDiff.isAdmin = beforeIsAdmin
+          afterDiff.isAdmin = u.isAdmin
+        }
+        if (changed.includes('isProvider')) {
+          beforeDiff.isProvider = beforeIsProvider
+          afterDiff.isProvider = u.isProvider
+        }
+        if (preparedGrant != null) {
+          beforeDiff.nonclinicalScope = currentGrant.nonclinicalScope
+          afterDiff.nonclinicalScope = preparedGrant.write.nonclinicalScope
+          beforeDiff.operatingUnitSlugs = currentGrant.operatingUnitSlugs
+          afterDiff.operatingUnitSlugs = preparedGrant.write.operatingUnitSlugs
+        }
+        const hasDiff = Object.keys(beforeDiff).length > 0
         await audit.log(
           {
             action: 'USER_UPDATED',
             resourceType: 'user',
             resourceId: u.id,
             details: {
+              orgSlug: owningOrg.slug,
               changed,
+              ...(hasDiff ? { before: beforeDiff, after: afterDiff } : {}),
               ...(preparedGrant != null
                 ? {
                     nonclinicalScope: preparedGrant.write.nonclinicalScope,
@@ -873,7 +1022,6 @@ export function createUserController(dataSource: DataSource): {
       if (slugParsed == null) {
         return
       }
-      const userRepo = dataSource.getRepository(User)
       const u = await dataSource
         .getRepository(User)
         .createQueryBuilder('u')
@@ -902,8 +1050,39 @@ export function createUserController(dataSource: DataSource): {
         await forbidGrantWrite(req, res, p, 'You cannot deactivate a practice-wide user')
         return
       }
-      u.deactivatedAt = new Date()
-      await userRepo.save(u)
+      try {
+        assertNotSelfDeactivateOrDemote(p, u.id, 'deactivate')
+      } catch (e) {
+        if (e instanceof SelfActionForbiddenError) {
+          sendProblem(res, 403, PROBLEM_TYPES.forbidden, 'Forbidden', e.message)
+          return
+        }
+        throw e
+      }
+      let revokedGrants: RevokedGrantSummary[] = []
+      try {
+        await dataSource.transaction(async (em) => {
+          await assertNotLastActivePlatformAdmin(em, u.id)
+          u.deactivatedAt = new Date()
+          await em.getRepository(User).save(u)
+          revokedGrants = await revokeUserAssistantGrantsInTx(em, {
+            req,
+            principal: p,
+            targetUserId: u.id,
+            targetUserSlug: u.slug,
+            reason: 'user_deactivated',
+          })
+        })
+      } catch (e) {
+        if (e instanceof LastPlatformAdminError) {
+          sendProblem(res, 409, PROBLEM_TYPES.conflict, 'Conflict', e.message)
+          return
+        }
+        throw e
+      }
+      if (revokedGrants.length > 0 && deps.onGrantsRevoked != null) {
+        await deps.onGrantsRevoked(revokedGrants)
+      }
       const audit = (
         req as Request & { audit?: { log: (e: object, pr?: Principal) => Promise<void> } }
       ).audit
@@ -959,34 +1138,69 @@ export function createUserController(dataSource: DataSource): {
         }
       }
       const fromOrg = await dataSource.getRepository(Org).findOne({ where: { id: user.orgId } })
+      const beforeSnap = {
+        homeOrgSlug: fromOrg?.slug ?? null,
+        isAdmin: user.isAdmin,
+        isProvider: user.isProvider,
+      }
+      const leavingPlatform =
+        fromOrg?.type === PLATFORM_ORG_TYPE_CODE && target.type !== PLATFORM_ORG_TYPE_CODE
+      const enteringPlatform =
+        fromOrg?.type !== PLATFORM_ORG_TYPE_CODE && target.type === PLATFORM_ORG_TYPE_CODE
       if (target.id !== user.orgId) {
-        await dataSource.transaction(async (em) => {
-          const repo = em.getRepository(UserOrgMembership)
-          // A move must not quietly demote. Carry the user's current role into a hat that does
-          // not exist yet (or was retired), the way seedMembershipForUser does on create. An
-          // already-active hat keeps the flags someone set for that org deliberately. Clinical
-          // provider is practice-only, so it cannot survive a move to another org type.
-          const carriedIsProvider = user.isProvider && isPracticeOrgTypeCode(target.type)
-          let row = await repo.findOne({ where: { userId: user.id, orgId: target.id } })
-          if (row == null) {
-            row = repo.create({
-              userId: user.id,
-              orgId: target.id,
-              isAdmin: user.isAdmin,
-              isProvider: carriedIsProvider,
-              deactivatedAt: null,
-            })
-          } else if (row.deactivatedAt != null) {
-            row.deactivatedAt = null
-            row.isAdmin = user.isAdmin
-            row.isProvider = carriedIsProvider
+        let revokedGrants: RevokedGrantSummary[] = []
+        try {
+          await dataSource.transaction(async (em) => {
+            if (leavingPlatform) {
+              await assertNotLastActivePlatformAdmin(em, user.id)
+            }
+            const repo = em.getRepository(UserOrgMembership)
+            // A move must not quietly demote. Carry the user's current role into a hat that does
+            // not exist yet (or was retired), the way seedMembershipForUser does on create. An
+            // already-active hat keeps the flags someone set for that org deliberately. Clinical
+            // provider applies only to practices and practice groups, so it cannot survive a move
+            // to another org type.
+            const carriedIsProvider =
+              user.isProvider && orgUsesPracticeRoles(target.type, target.isPracticeGroup)
+            let row = await repo.findOne({ where: { userId: user.id, orgId: target.id } })
+            if (row == null) {
+              row = repo.create({
+                userId: user.id,
+                orgId: target.id,
+                isAdmin: user.isAdmin,
+                isProvider: carriedIsProvider,
+                deactivatedAt: null,
+              })
+            } else if (row.deactivatedAt != null) {
+              row.deactivatedAt = null
+              row.isAdmin = user.isAdmin
+              row.isProvider = carriedIsProvider
+            }
+            const saved = await em.save(row)
+            user.orgId = target.id
+            user.isAdmin = saved.isAdmin
+            user.isProvider = saved.isProvider
+            await em.save(user)
+            if (enteringPlatform || leavingPlatform) {
+              revokedGrants = await revokeUserAssistantGrantsInTx(em, {
+                req,
+                principal: p,
+                targetUserId: user.id,
+                targetUserSlug: user.slug,
+                reason: enteringPlatform ? 'home_org_to_platform' : 'home_org_from_platform',
+              })
+            }
+          })
+        } catch (e) {
+          if (e instanceof LastPlatformAdminError) {
+            sendProblem(res, 409, PROBLEM_TYPES.conflict, 'Conflict', e.message)
+            return
           }
-          const saved = await em.save(row)
-          user.orgId = target.id
-          user.isAdmin = saved.isAdmin
-          user.isProvider = saved.isProvider
-          await em.save(user)
-        })
+          throw e
+        }
+        if (revokedGrants.length > 0 && deps.onGrantsRevoked != null) {
+          await deps.onGrantsRevoked(revokedGrants)
+        }
       }
       const audit = (
         req as Request & { audit?: { log: (e: object, pr?: Principal) => Promise<void> } }
@@ -1001,6 +1215,12 @@ export function createUserController(dataSource: DataSource): {
               userSlug: user.slug,
               fromOrgSlug: fromOrg?.slug ?? null,
               toOrgSlug: target.slug,
+              before: beforeSnap,
+              after: {
+                homeOrgSlug: target.slug,
+                isAdmin: user.isAdmin,
+                isProvider: user.isProvider,
+              },
             },
           },
           p,
@@ -1036,6 +1256,28 @@ export function createUserController(dataSource: DataSource): {
       const memberships = await dataSource.getRepository(UserOrgMembership).find({
         where: { orgId, deactivatedAt: IsNull() },
       })
+      const userIds = memberships.map((m) => m.userId)
+      const users =
+        userIds.length === 0
+          ? []
+          : await dataSource
+              .getRepository(User)
+              .find({ where: { id: In(userIds) }, select: ['id', 'slug'] })
+      const userSlugById = new Map(users.map((u) => [u.id, u.slug]))
+      const membershipSnapshots: Array<{
+        userSlug: string
+        before: { nonclinicalScope: string; operatingUnitSlugs: string[] }
+      }> = []
+      for (const m of memberships) {
+        const prior = await loadGrantDisplay(dataSource, m.userId, orgId)
+        membershipSnapshots.push({
+          userSlug: userSlugById.get(m.userId) ?? '',
+          before: {
+            nonclinicalScope: prior.nonclinicalScope,
+            operatingUnitSlugs: prior.operatingUnitSlugs,
+          },
+        })
+      }
       await dataSource.transaction(async (em) => {
         for (const m of memberships) {
           await replaceMembershipGrants(
@@ -1058,7 +1300,10 @@ export function createUserController(dataSource: DataSource): {
             resourceId: orgId,
             details: {
               grantPracticeWide: true,
+              orgSlug: org.slug,
               updatedMemberships: memberships.length,
+              memberships: membershipSnapshots,
+              after: { nonclinicalScope: 'practice', operatingUnitSlugs: [] },
             },
           },
           p,

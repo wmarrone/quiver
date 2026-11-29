@@ -10,8 +10,14 @@ import {
   type LiveSchema,
   type SqlConn,
 } from '../schema-coverage/liveSchema.js'
+import type { RunProgress } from '../measure/progress.js'
+import { updateColumnPage } from '../sql/batchUpdate.js'
+import { sqlPage } from '../sql/pageSize.js'
+import { forEachPage } from '../sql/paging.js'
 import { assertWatermark } from '../sql/watermark.js'
 import { pepperSlugHash, type SlugHash } from './slugRemap.js'
+import { remapTriggerKeys } from './compositesSql.js'
+import { distinctValues, replaceValues } from '../sql/valueMap.js'
 
 export type IdLookup = (domain: string, oldId: string) => string | undefined
 
@@ -190,23 +196,74 @@ async function rewriteColumn(
   entry: MapEntry,
   lookup: IdLookup,
   slugOf: (slug: string) => string,
+  pageSize: number,
+  progress?: RunProgress,
 ): Promise<void> {
   const column = entry.column as string
-  const table = quoteIdent(entry.table)
   const columnSql = quoteIdent(column)
-  const rows = await queryRows(
+  await forEachPage(
     conn,
-    `SELECT \`id\` AS id, ${columnSql} AS value FROM ${table} WHERE ${columnSql} IS NOT NULL`,
+    {
+      phase: 'composite',
+      table: entry.table,
+      column,
+      select: `\`id\` AS id, ${columnSql} AS value`,
+      where: `${columnSql} IS NOT NULL`,
+      pageSize,
+      progress,
+    },
+    async (rows) => {
+      const writes: { id: string; value: unknown }[] = []
+      for (const row of rows) {
+        const next = columnValue(entry, row.value, lookup, slugOf)
+        if (entry.remap_format === 'trigger_key' && next === null) {
+          orphanAbort(entry.table, column, 1)
+        }
+        if (next !== row.value) writes.push({ id: idText(row.id), value: next })
+      }
+      await updateColumnPage(
+        async (sql, params) => {
+          await conn.query(sql, [...params])
+        },
+        entry.table,
+        column,
+        'id',
+        writes,
+      )
+    },
   )
-  for (const row of rows) {
-    const next = columnValue(entry, row.value, lookup, slugOf)
-    if (entry.remap_format === 'trigger_key' && next === null) {
-      orphanAbort(entry.table, column, 1)
-    }
-    await conn.query(`UPDATE ${table} SET ${columnSql} = ? WHERE \`id\` = ?`, [
-      next,
-      idText(row.id),
-    ])
+}
+
+/** The distinct values of a low-cardinality key, remapped in code and applied by one join. */
+async function remapDistinct(
+  conn: SqlConn,
+  entry: MapEntry,
+  lookup: IdLookup,
+  slugOf: (slug: string) => string,
+): Promise<void> {
+  const target = { table: entry.table, column: entry.column as string }
+  const pairs: [string, string][] = []
+  for (const value of await distinctValues(conn, target)) {
+    const next = columnValue(entry, value, lookup, slugOf)
+    if (typeof next === 'string' && next !== value) pairs.push([value, next])
+  }
+  await replaceValues(conn, target, pairs)
+}
+
+async function rewriteEntry(
+  conn: SqlConn,
+  entry: MapEntry,
+  lookup: IdLookup,
+  slugOf: (slug: string) => string,
+  pageSize: number,
+  progress?: RunProgress,
+): Promise<void> {
+  if (entry.remap_format === 'trigger_key') {
+    await remapTriggerKeys(conn, entry.table, entry.column as string)
+  } else if (entry.remap_format === 'idempotency_key') {
+    await rewriteColumn(conn, entry, lookup, slugOf, pageSize, progress)
+  } else {
+    await remapDistinct(conn, entry, lookup, slugOf)
   }
 }
 
@@ -218,7 +275,10 @@ export async function applyComposites(
   hash: SlugHash = pepperSlugHash(pepper),
   source: PackSource = 'prod-clone',
   schema?: LiveSchema,
+  pageSize?: number,
+  progress?: RunProgress,
 ): Promise<OrphanTally[]> {
+  const limit = sqlPage(pageSize)
   await assertWatermark(conn, runId)
   logInfo('composite remap')
   const cache = new Map<string, Map<string, string>>()
@@ -235,21 +295,15 @@ export async function applyComposites(
       entry.remap_format !== undefined &&
       formats.has(entry.remap_format),
   )
-  const domains = [
-    'org',
-    'location',
-    'operating_unit',
-    'cdr_visit',
-    'cdr_patient_device',
-    'cdr_ingestion_run',
-  ]
+  // The visit and device maps are not read here. The trigger key joins them in SQL.
+  const domains = ['org', 'location', 'operating_unit', 'cdr_ingestion_run']
   for (const domain of domains) cache.set(domain, await loadIds(conn, domain))
   slugCache.set('noah_es_connection', await loadSlugs(conn, 'noah_es_connection'))
   const tallies: OrphanTally[] = []
   for (const entry of columns) {
     const tally = await clearTriggerOrphans(conn, entry, source, schema)
     if (tally !== undefined) tallies.push(tally)
-    await rewriteColumn(conn, entry, lookup, slugOf)
+    await rewriteEntry(conn, entry, lookup, slugOf, limit, progress)
   }
   return tallies
 }

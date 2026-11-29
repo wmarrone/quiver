@@ -48,6 +48,10 @@ vi.mock('@/providers/ApiClientProvider', () => ({
   useApiClient: () => ({ cdr: { listNoahDeleted, getPatientNoahDeleted: vi.fn() } }),
 }))
 
+vi.mock('@/features/presenter', () => ({
+  SessionSummary: () => <div>display-sessions-mounted</div>,
+  StartDisplayButton: () => <div>start-display-mounted</div>,
+}))
 vi.mock('@/components/clinicalReview/PatientDetail/DemographicsCard', () => ({
   DemographicsCard: () => <div>demographics-mounted</div>,
 }))

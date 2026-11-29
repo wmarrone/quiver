@@ -15,6 +15,8 @@ export const VCP_PAGE_IDS = [
   'rule.unattributed-location',
   'rule.nonclinical-unit-grants',
   'rule.price-concession-types',
+  'rule.tpa-fee-role',
+  'rule.ehr-staff-provider',
   'datapoint.qualifying-hearing-test',
   'datapoint.new-patient',
   'datapoint.repurchase-opportunity',

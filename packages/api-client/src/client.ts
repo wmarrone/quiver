@@ -14,6 +14,7 @@ import {
 import { createMeApi, type MeApi } from './me.js'
 import { createAssistantGrantApi, type AssistantGrantApi } from './assistantGrant.js'
 import { createUsersApi, type UsersApi } from './users.js'
+import { createFeatureAssignmentsApi, type FeatureAssignmentsApi } from './featureAssignments.js'
 import { createLocationsApi, type LocationsApi } from './locations.js'
 import { createOperatingUnitsApi, type OperatingUnitsApi } from './operatingUnits.js'
 import { createLocationTagsApi, type LocationTagsApi } from './locationTags.js'
@@ -31,6 +32,7 @@ import { createNoahEsApi, type NoahEsApi } from './noahEs.js'
 import { createOrgLocationsApi, type OrgLocationsApi } from './orgLocations.js'
 import { createCdrApi, type CdrApi } from './cdr.js'
 import { createBullseyeApi, type BullseyeApi } from './bullseye.js'
+import { createCarePresenterApi, type CarePresenterApi } from './carePresenter.js'
 import { createArrowSpeechIndexApi, type ArrowSpeechIndexApi } from './arrowSpeechIndex.js'
 import { createRptApi, type RptApi } from './rpt.js'
 import { createVcpApi, type VcpApi } from './vcp.js'
@@ -42,6 +44,7 @@ import { createConsentDocumentsApi, type ConsentDocumentsApi } from './consentDo
 import { createAttestationReviewsApi, type AttestationReviewsApi } from './attestationReviews.js'
 import { createDefinitionsApi, type DefinitionsApi } from './definitions.js'
 import { createOperatorDocsApi, type OperatorDocsApi } from './operatorDocs.js'
+import { createOperatorApi, type OperatorApi } from './operator.js'
 import { createOperationalImportApi, type OperationalImportApi } from './operationalImport.js'
 import {
   createOperatorBackgroundWorkApi,
@@ -78,6 +81,11 @@ export type RequestOptions = {
    * Default true for 2xx except 204/205.
    */
   parseJson?: boolean
+  /**
+   * Lets the browser finish the request after the page is hidden or closed (`pagehide`). The body
+   * must stay small (browsers cap keepalive bodies at 64 KB).
+   */
+  keepalive?: boolean
 }
 
 const DEFAULT_TIMEOUT_MS = 30_000
@@ -174,6 +182,7 @@ export class ApiClient implements ApiRequester {
   readonly orgRelationships: OrgRelationshipsApi
   readonly authDomains: AuthDomainsApi
   readonly users: UsersApi
+  readonly featureAssignments: FeatureAssignmentsApi
   readonly locations: LocationsApi
   readonly operatingUnits: OperatingUnitsApi
   readonly locationTags: LocationTagsApi
@@ -191,6 +200,7 @@ export class ApiClient implements ApiRequester {
   readonly orgLocations: OrgLocationsApi
   readonly cdr: CdrApi
   readonly bullseye: BullseyeApi
+  readonly carePresenter: CarePresenterApi
   readonly arrowSpeechIndex: ArrowSpeechIndexApi
   readonly vcp: VcpApi
   readonly financialDashboard: FinancialDashboardApi
@@ -201,6 +211,7 @@ export class ApiClient implements ApiRequester {
   readonly consentDocuments: ConsentDocumentsApi
   readonly attestationReviews: AttestationReviewsApi
   readonly definitions: DefinitionsApi
+  readonly operator: OperatorApi
   readonly operatorDocs: OperatorDocsApi
   readonly operatorBackgroundWork: OperatorBackgroundWorkApi
   readonly operationalImport: OperationalImportApi
@@ -221,6 +232,7 @@ export class ApiClient implements ApiRequester {
     this.orgRelationships = createOrgRelationshipsApi(this)
     this.authDomains = createAuthDomainsApi(this)
     this.users = createUsersApi(this)
+    this.featureAssignments = createFeatureAssignmentsApi(this)
     this.locations = createLocationsApi(this)
     this.operatingUnits = createOperatingUnitsApi(this)
     this.locationTags = createLocationTagsApi(this)
@@ -238,6 +250,7 @@ export class ApiClient implements ApiRequester {
     this.orgLocations = createOrgLocationsApi(this)
     this.cdr = createCdrApi(this)
     this.bullseye = createBullseyeApi(this)
+    this.carePresenter = createCarePresenterApi(this)
     this.arrowSpeechIndex = createArrowSpeechIndexApi(this)
     this.vcp = createVcpApi(this)
     this.financialDashboard = createFinancialDashboardApi(this)
@@ -248,6 +261,7 @@ export class ApiClient implements ApiRequester {
     this.consentDocuments = createConsentDocumentsApi(this)
     this.attestationReviews = createAttestationReviewsApi(this)
     this.definitions = createDefinitionsApi(this)
+    this.operator = createOperatorApi(this)
     this.operatorDocs = createOperatorDocsApi(this)
     this.operatorBackgroundWork = createOperatorBackgroundWorkApi(this)
     this.operationalImport = createOperationalImportApi(this)
@@ -309,6 +323,7 @@ export class ApiClient implements ApiRequester {
           : JSON.stringify(options?.body)
         : undefined,
       signal,
+      ...(options?.keepalive === true ? { keepalive: true } : {}),
     })
     const ct = res.headers.get('content-type')
     const bodyText = await res.text()

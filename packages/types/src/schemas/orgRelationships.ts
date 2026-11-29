@@ -1,10 +1,6 @@
 import { z } from 'zod'
 import { RELATIONSHIP_CONTEXT_BY_KEY } from '../relationshipContexts.js'
-import {
-  queryPositiveIntFor,
-  queryRelationshipContext,
-  relationshipContextField,
-} from './_fields.js'
+import { queryRelationshipContext, relationshipContextField, slugField } from './_fields.js'
 
 const STAKEHOLDER_CONTEXT_CODE = RELATIONSHIP_CONTEXT_BY_KEY.get('stakeholder')!.code
 
@@ -13,29 +9,33 @@ const jsonObject = z.custom<Record<string, unknown>>(
   { message: 'metadata must be a JSON object' },
 )
 
+const querySlugField = z.preprocess(
+  (v) => (typeof v === 'string' && v.trim() === '' ? undefined : v),
+  slugField.optional(),
+)
+
 /**
- * Strips other query keys; coerces `source` / `target` / `context` from string when present.
- * Output field names match `parseOrgRelationshipListQuery` (`sourceOrgId`, `targetOrgId`, `context`).
+ * Strips other query keys; parses `sourceOrgSlug` / `targetOrgSlug` / `context` / `includeDeactivated`.
  */
 export const orgRelationshipListQuerySchema = z
   .object({
-    source: queryPositiveIntFor('source').optional(),
-    target: queryPositiveIntFor('target').optional(),
+    sourceOrgSlug: querySlugField,
+    targetOrgSlug: querySlugField,
     context: queryRelationshipContext.optional(),
     includeDeactivated: z.union([z.boolean(), z.string()]).optional(),
   })
   .transform((q) => {
     const out: {
-      sourceOrgId?: number
-      targetOrgId?: number
+      sourceOrgSlug?: string
+      targetOrgSlug?: string
       context?: number
       includeDeactivated?: boolean
     } = {}
-    if (q.source != null) {
-      out.sourceOrgId = q.source
+    if (q.sourceOrgSlug != null) {
+      out.sourceOrgSlug = q.sourceOrgSlug.toLowerCase()
     }
-    if (q.target != null) {
-      out.targetOrgId = q.target
+    if (q.targetOrgSlug != null) {
+      out.targetOrgSlug = q.targetOrgSlug.toLowerCase()
     }
     if (q.context != null) {
       out.context = q.context
@@ -62,18 +62,12 @@ const metadataPatch = z.union([
 ])
 
 /**
- * POST /api/org-relationships — strict.
+ * POST /api/org-relationships — strict, opaque org slugs only (R13).
  */
 export const createOrgRelationshipRequestSchema = z
   .object({
-    sourceOrgId: z
-      .number()
-      .int('sourceOrgId must be a positive integer')
-      .positive('sourceOrgId must be a positive integer'),
-    targetOrgId: z
-      .number()
-      .int('targetOrgId must be a positive integer')
-      .positive('targetOrgId must be a positive integer'),
+    sourceOrgSlug: slugField.transform((s) => s.toLowerCase()),
+    targetOrgSlug: slugField.transform((s) => s.toLowerCase()),
     context: relationshipContextField,
     isHipaaBa: z.boolean().optional(),
     metadata: z.union([jsonObject, z.null()]).optional(),

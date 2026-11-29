@@ -13,6 +13,7 @@ import {
   type OrgEhrConnectionSyncResponse,
 } from '@quiver/types'
 import { CdrAppointmentType } from '../entities/CdrAppointmentType'
+import { canPrincipalAccessPhi } from '../services/authz/withinOrg'
 import { CdrEhrUser } from '../entities/CdrEhrUser'
 import { Location } from '../entities/Location'
 import { CdrPatient } from '../entities/CdrPatient'
@@ -78,6 +79,7 @@ export function createCdrPatientController(deps: MountCdrRoutesDeps): {
       const hasInsurancePolicy = parseBoolQuery(req.query.hasInsurancePolicy)
       const hasRemsMeasures = parseBoolQuery(req.query.hasRemsMeasures)
       const q = typeof req.query.q === 'string' ? req.query.q.trim() : ''
+      const ehrId = typeof req.query.ehrId === 'string' ? req.query.ehrId.trim() : ''
       const paging = parseOffsetListQuery(req.query, CDR_PATIENT_LIST_SORT_KEYS, {
         sort: 'familyName',
         order: 'ASC',
@@ -103,6 +105,9 @@ export function createCdrPatientController(deps: MountCdrRoutesDeps): {
           '(patient.givenName LIKE :q OR patient.familyName LIKE :q OR patient.displayFullName LIKE :q OR patient.ehrId LIKE :q)',
           { q: `%${q}%` },
         )
+      }
+      if (ehrId.length > 0) {
+        qb.andWhere('patient.ehrId = :ehrId', { ehrId })
       }
       if (hasInsurancePolicy) {
         qb.andWhere(
@@ -155,6 +160,7 @@ export function createCdrPatientController(deps: MountCdrRoutesDeps): {
               sort,
               filters: {
                 q: q.length > 0,
+                ehrId: ehrId.length > 0,
                 includeDeactivated,
                 hasInsurancePolicy,
                 hasRemsMeasures,
@@ -298,7 +304,7 @@ export function createCdrPatientController(deps: MountCdrRoutesDeps): {
         }
       }
 
-      const canPhi = p.canAccessPhi === true
+      const canPhi = canPrincipalAccessPhi(p)
       const patientCapture =
         patientCaptureId != null ? (captureById.get(patientCaptureId) ?? null) : null
 
@@ -450,7 +456,7 @@ export function createCdrPatientController(deps: MountCdrRoutesDeps): {
       const providerById = new Map(providers.map((prov) => [prov.id, prov]))
       const typeById = new Map(types.map((t) => [t.id, t]))
       const captureById = new Map(captures.map((c) => [c.id, c]))
-      const canPhi = p.canAccessPhi === true
+      const canPhi = canPrincipalAccessPhi(p)
 
       const items = visits.map((visit) => {
         const location =
@@ -539,7 +545,7 @@ export function createCdrPatientController(deps: MountCdrRoutesDeps): {
             })
           : []
       const captureById = new Map(captures.map((c) => [c.id, c]))
-      const canPhi = p.canAccessPhi === true
+      const canPhi = canPrincipalAccessPhi(p)
 
       const items = devices.map((device) => {
         const deviceCapture =

@@ -54,7 +54,7 @@ function platformPrincipal(userId: number, org: Org): Principal {
     orgId: org.id,
     orgSlug: org.slug,
     isAdmin: true,
-    roleKeys: roleKeysForUser(0, true, false),
+    roleKeys: roleKeysForUser(0, false, true, false),
     orgType: 0,
     effectiveOrgId: org.id,
     effectiveOrgSlug: org.slug,
@@ -197,7 +197,9 @@ describeOrSkip('group-membership cascade (set QUIVER_INTEGRATION_DB=1)', () => {
     })
     expect(before.kind).toBe('units')
     if (before.kind === 'units') {
-      expect(before.locationIds.sort((a, b) => a - b)).toEqual([locA.id, locB.id].sort((a, b) => a - b))
+      expect(before.locationIds.sort((a, b) => a - b)).toEqual(
+        [locA.id, locB.id].sort((a, b) => a - b),
+      )
     }
 
     const app = makeTestApp(() => platformPrincipal(operator.id, platform))

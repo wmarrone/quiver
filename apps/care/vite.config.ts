@@ -12,6 +12,10 @@ export default defineConfig({
     alias: {
       '@quiver/api-client': path.resolve(__dirname, '../../packages/api-client/src/index.ts'),
       '@quiver/types': path.resolve(__dirname, '../../packages/types/src/index.ts'),
+      '@quiver/care-presenter': path.resolve(
+        __dirname,
+        '../../packages/care-presenter/src/index.ts',
+      ),
       '@quiver/core-ui/components': path.resolve(
         __dirname,
         '../../packages/core-ui/src/components',

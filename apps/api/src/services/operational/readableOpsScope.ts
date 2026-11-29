@@ -1,9 +1,19 @@
 import type { DataSource } from 'typeorm'
-import { isPracticeOrgTypeCode } from '@quiver/types'
+import { isPracticeOrgTypeCode, type FeatureKey } from '@quiver/types'
 import type { Principal } from '../../types/principal'
 import { resolveMergedOrgAdmission } from '../authz/mergedOrgAdmission'
 import { isOperator } from '../authz/operatorAccess'
+import { resolveAssignedPracticesForAny } from '../featureAccess/resolveAssignedPractices'
 import { resolveOpsScope, type OpsScopeResolution } from './resolveOpsScope'
+
+export type ReadableOpsScopeOptions = {
+  /**
+   * Feature keys whose per-person regular-Network assignment narrows this scope.
+   * Omit when computing structural portfolio visibility (e.g. session operational
+   * scope count, advisory `no-operational-scope`, or non-IWMS features like VCP).
+   */
+  featureKeys?: readonly FeatureKey[]
+}
 
 /**
  * IWMS list, get, and record lookup set. Same merged admission writes use.
@@ -11,10 +21,15 @@ import { resolveOpsScope, type OpsScopeResolution } from './resolveOpsScope'
  * operations walk, which never follows a stakeholder edge.
  * Support-service coverage stays readable when the uncapped grant walk admits it.
  * The financial tree does not walk those edges.
+ *
+ * For regular Network principals (`orgType = 1`, `isPracticeGroup = false`),
+ * when any key in `opts.featureKeys` is `networkAssigned`, the scope is further
+ * narrowed to the practices covered by the principal's active assignment(s).
  */
 export async function readableOpsScope(
   db: DataSource,
   principal: Principal,
+  opts?: ReadableOpsScopeOptions,
 ): Promise<OpsScopeResolution | null> {
   const scope = await resolveOpsScope(db, principal.effectiveOrgId)
   if (scope == null) return null
@@ -41,20 +56,47 @@ export async function readableOpsScope(
     const admission = resolved.admission
     if (admission != null && !admission.stakeholderReadOnly) kept.add(id)
   }
-  const practices = scope.practices.filter((practice) => kept.has(practice.id))
+  let practices = scope.practices.filter((practice) => kept.has(practice.id))
+  let scopeOrgIds = scope.scopeOrgIds.filter((id) => kept.has(id))
+  let canOwnNetworkScope = scope.canOwnNetworkScope
+  let operationalScopeOrgCount = isPracticeOrgTypeCode(scope.self.type) ? 1 : practices.length
+
+  if (opts?.featureKeys != null && opts.featureKeys.length > 0) {
+    const assigned = await resolveAssignedPracticesForAny(db, principal, opts.featureKeys)
+    if (assigned.kind === 'none') {
+      practices = []
+      scopeOrgIds = []
+      canOwnNetworkScope = false
+      operationalScopeOrgCount = 0
+    } else if (assigned.kind === 'practices') {
+      const allowedSet = new Set(assigned.practiceOrgIds)
+      practices = practices.filter((practice) => allowedSet.has(practice.id))
+      canOwnNetworkScope = false
+      if (isPracticeOrgTypeCode(scope.self.type)) {
+        scopeOrgIds = allowedSet.has(scope.self.id) ? [scope.self.id] : []
+        operationalScopeOrgCount = allowedSet.has(scope.self.id) ? 1 : 0
+      } else {
+        scopeOrgIds = practices.map((practice) => practice.id)
+        operationalScopeOrgCount = practices.length
+      }
+    }
+  }
+
   return {
     ...scope,
     practices,
-    scopeOrgIds: scope.scopeOrgIds.filter((id) => kept.has(id)),
-    operationalScopeOrgCount: isPracticeOrgTypeCode(scope.self.type) ? 1 : practices.length,
+    scopeOrgIds,
+    canOwnNetworkScope,
+    operationalScopeOrgCount,
   }
 }
 
 export async function resolveReadableOpsScopeOrgIds(
   db: DataSource,
   principal: Principal,
+  opts?: ReadableOpsScopeOptions,
 ): Promise<number[]> {
-  const scope = await readableOpsScope(db, principal)
+  const scope = await readableOpsScope(db, principal, opts)
   if (scope == null) return [principal.effectiveOrgId]
   return scope.scopeOrgIds
 }

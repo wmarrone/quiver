@@ -34,7 +34,7 @@ describe('preflight (QVR-20-AC21)', () => {
       determinationPath: signedDetermination(map.mapSha256, map.map.map_version),
       mysqldumpVersion: async () => 'mysqldump  Ver 8.0.39 for Linux',
     })
-    expect(loaded.map.map_version).toBe(13)
+    expect(loaded.map.map_version).toBe(19)
     expect(loaded.mapSha256).toMatch(/^[0-9a-f]{64}$/)
     await expect(
       preflight({
@@ -44,7 +44,8 @@ describe('preflight (QVR-20-AC21)', () => {
         determinationPath,
         mysqldumpVersion: async () => 'mysqldump  Ver 8.0.39 for Linux',
       }),
-    ).rejects.toThrow(/no determination entry/)
+    ).resolves.toMatchObject({ mapSha256: map.mapSha256 })
+    // Version 19 is an unsigned draft, so the real file does not authorize a prod-clone pack.
     await expect(
       preflight({
         runId,
@@ -53,7 +54,7 @@ describe('preflight (QVR-20-AC21)', () => {
         determinationPath,
         mysqldumpVersion: async () => 'mysqldump  Ver 8.0.39 for Linux',
       }),
-    ).rejects.toThrow(/no determination entry/)
+    ).rejects.toThrow(/not signed/)
     // A draft row for the same hash is still refused for a prod-clone pack.
     const draftDir = mkdtempSync(join(tmpdir(), 'sanitize-preflight-draft-'))
     const draftFile = join(draftDir, 'expert-determination.yaml')

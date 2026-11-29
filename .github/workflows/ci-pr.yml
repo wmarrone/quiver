@@ -6,6 +6,7 @@ permissions:
 on:
   pull_request:
     branches: [master]
+    types: [opened, synchronize, reopened, ready_for_review]
 
 concurrency:
   group: ci-pr-${{ github.ref }}
@@ -18,6 +19,7 @@ jobs:
     timeout-minutes: 5
     outputs:
       plan_only: ${{ steps.classify.outputs.plan_only }}
+      sanitize_golden: ${{ steps.golden.outputs.sanitize_golden }}
     steps:
       - uses: actions/checkout@v5
         with:
@@ -28,6 +30,11 @@ jobs:
       - name: Classify merge diff
         id: classify
         run: bash .github/scripts/classify-merge-diff.sh
+      - name: Turbo pin self-test
+        run: bash .github/scripts/pin-turbo.test.sh
+      - name: Classify sanitize golden paths
+        id: golden
+        run: bash .github/scripts/classify-sanitize-golden.sh
 
   gitleaks:
     name: gitleaks
@@ -83,9 +90,9 @@ jobs:
         run: bash .github/scripts/ingest-guard.sh
 
   validate:
-    name: lint, typecheck, build, unit tests
+    name: lint, typecheck, build
     needs: changes
-    if: "${{ always() && (cancelled() || !(needs.changes.result == 'success' && needs.changes.outputs.plan_only == 'true')) }}"
+    if: "${{ always() && github.event.pull_request.draft != true && (cancelled() || !(needs.changes.result == 'success' && needs.changes.outputs.plan_only == 'true')) }}"
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -108,14 +115,199 @@ jobs:
       - run: pnpm lint
       - run: pnpm typecheck
       - run: pnpm build
-      - run: pnpm test
+      - run: pnpm test:scripts
 
-  integration:
-    name: API integration tests
+  api-unit:
+    name: API unit shard ${{ matrix.shard }}/2
     needs: changes
-    if: "${{ always() && (cancelled() || !(needs.changes.result == 'success' && needs.changes.outputs.plan_only == 'true')) }}"
+    if: "${{ always() && github.event.pull_request.draft != true && (cancelled() || !(needs.changes.result == 'success' && needs.changes.outputs.plan_only == 'true')) }}"
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
+    steps:
+      - name: Require a valid path classification
+        if: "${{ cancelled() || needs.changes.result != 'success' || (needs.changes.outputs.plan_only != 'true' && needs.changes.outputs.plan_only != 'false') }}"
+        run: |
+          echo "::error::changes job did not succeed with plan_only true or false"
+          exit 1
+      - uses: actions/checkout@v5
+      - uses: pnpm/action-setup@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '24'
+          cache: 'pnpm'
+      - run: pnpm install --frozen-lockfile
+      - name: Build workspace packages the API unit tests import
+        run: pnpm exec turbo run build --filter=@quiver/api^...
+      # pnpm forwards a "--" into the script, so the shard flags are not placed after one.
+      - name: API unit tests
+        run: mkdir -p "$GITHUB_WORKSPACE/unit-report" && pnpm --filter @quiver/api test --shard=${{ matrix.shard }}/2 --reporter=json --reporter=default --outputFile.json="$GITHUB_WORKSPACE/unit-report/shard-results.json"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: "always() && !cancelled()"
+        with:
+          name: unit-report-api-${{ matrix.shard }}
+          retention-days: 3
+          if-no-files-found: error
+          path: unit-report/shard-results.json
+
+  web-unit:
+    name: web unit shard ${{ matrix.shard }}/1
+    needs: changes
+    if: "${{ always() && github.event.pull_request.draft != true && (cancelled() || !(needs.changes.result == 'success' && needs.changes.outputs.plan_only == 'true')) }}"
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1]
+    steps:
+      - name: Require a valid path classification
+        if: "${{ cancelled() || needs.changes.result != 'success' || (needs.changes.outputs.plan_only != 'true' && needs.changes.outputs.plan_only != 'false') }}"
+        run: |
+          echo "::error::changes job did not succeed with plan_only true or false"
+          exit 1
+      - uses: actions/checkout@v5
+      - uses: pnpm/action-setup@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '24'
+          cache: 'pnpm'
+      - run: pnpm install --frozen-lockfile
+      - name: Build workspace packages the web unit tests import
+        run: pnpm exec turbo run build --filter=@quiver/web^...
+      - name: Web unit tests
+        run: mkdir -p "$GITHUB_WORKSPACE/unit-report" && pnpm --filter @quiver/web test --shard=${{ matrix.shard }}/1 --reporter=json --reporter=default --outputFile.json="$GITHUB_WORKSPACE/unit-report/shard-results.json"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: "always() && !cancelled()"
+        with:
+          name: unit-report-web-${{ matrix.shard }}
+          retention-days: 3
+          if-no-files-found: error
+          path: unit-report/shard-results.json
+
+  unit-rest:
+    name: unit tests (other packages)
+    needs: changes
+    if: "${{ always() && github.event.pull_request.draft != true && (cancelled() || !(needs.changes.result == 'success' && needs.changes.outputs.plan_only == 'true')) }}"
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - name: Require a valid path classification
+        if: "${{ cancelled() || needs.changes.result != 'success' || (needs.changes.outputs.plan_only != 'true' && needs.changes.outputs.plan_only != 'false') }}"
+        run: |
+          echo "::error::changes job did not succeed with plan_only true or false"
+          exit 1
+      - uses: actions/checkout@v5
+      - name: Fetch master for the offline package-boundary diff
+        run: git fetch --no-tags --depth=1 origin master:refs/remotes/origin/master
+      - uses: pnpm/action-setup@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '24'
+          cache: 'pnpm'
+      - run: pnpm install --frozen-lockfile
+      - name: Unit tests for every package except the API and web
+        run: pnpm exec turbo run test --continue --filter=!@quiver/api --filter=!@quiver/web
+      - name: Write the rest-leg report
+        run: mkdir -p "$GITHUB_WORKSPACE/unit-report" && printf '%s\n' '{"leg":"unit-rest"}' > "$GITHUB_WORKSPACE/unit-report/rest-report.json"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: "always() && !cancelled()"
+        with:
+          name: unit-report-rest
+          retention-days: 3
+          if-no-files-found: error
+          path: unit-report/rest-report.json
+
+  validate-aggregate:
+    name: lint, typecheck, build, unit tests
+    needs: [changes, validate, api-unit, web-unit, unit-rest]
+    if: "${{ always() && github.event.pull_request.draft != true && (cancelled() || !(needs.changes.result == 'success' && needs.changes.outputs.plan_only == 'true')) }}"
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - name: Require a valid path classification
+        if: "${{ cancelled() || needs.changes.result != 'success' || (needs.changes.outputs.plan_only != 'true' && needs.changes.outputs.plan_only != 'false') }}"
+        run: |
+          echo "::error::changes job did not succeed with plan_only true or false"
+          exit 1
+      - uses: actions/checkout@v5
+      - uses: pnpm/action-setup@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '24'
+          cache: 'pnpm'
+      - name: Install API and web coverage tooling
+        run: pnpm install --frozen-lockfile --filter @quiver/api... --filter @quiver/web...
+      - name: Download unit reports
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          pattern: unit-report-*
+          path: unit-reports
+      - name: Require exactly 4 shard reports
+        run: |
+          set -euo pipefail
+          api=$(find unit-reports -type f -name 'shard-results.json' -path '*/unit-report-api-*/*' | wc -l | tr -d ' ')
+          web=$(find unit-reports -type f -name 'shard-results.json' -path '*/unit-report-web-*/*' | wc -l | tr -d ' ')
+          rest=$(find unit-reports -type f -name 'rest-report.json' | wc -l | tr -d ' ')
+          if [ "$api" != 2 ] || [ "$web" != 1 ] || [ "$rest" != 1 ]; then
+            echo "::error::expected 4 shard reports"
+            exit 1
+          fi
+      - name: Require every leg succeeded
+        env:
+          VALIDATE_RESULT: ${{ needs.validate.result }}
+          API_RESULT: ${{ needs.api-unit.result }}
+          WEB_RESULT: ${{ needs.web-unit.result }}
+          REST_RESULT: ${{ needs.unit-rest.result }}
+        run: |
+          if [ "$VALIDATE_RESULT" != success ] || [ "$API_RESULT" != success ] || [ "$WEB_RESULT" != success ] || [ "$REST_RESULT" != success ]; then
+            echo "::error::a validate leg did not succeed"
+            exit 1
+          fi
+      - name: Build workspace packages the API coverage tests import
+        run: pnpm --filter "@quiver/api^..." --if-present run build
+      - name: Union-check api and web shard reports
+        run: |
+          set -euo pipefail
+          mkdir -p "$GITHUB_WORKSPACE/.vitest-reports"
+          pnpm --filter @quiver/api exec vitest list --filesOnly --json > "$GITHUB_WORKSPACE/.vitest-reports/api-listed.json"
+          pnpm --filter @quiver/web exec vitest list --filesOnly --json > "$GITHUB_WORKSPACE/.vitest-reports/web-listed.json"
+          pnpm --filter @quiver/api exec tsx scripts/assertUnitShardUnion.ts \
+            "$GITHUB_WORKSPACE" \
+            "$GITHUB_WORKSPACE/.vitest-reports/api-listed.json" \
+            "$GITHUB_WORKSPACE/unit-reports" \
+            unit-report-api-
+          pnpm --filter @quiver/api exec tsx scripts/assertUnitShardUnion.ts \
+            "$GITHUB_WORKSPACE" \
+            "$GITHUB_WORKSPACE/.vitest-reports/web-listed.json" \
+            "$GITHUB_WORKSPACE/unit-reports" \
+            unit-report-web-
+      - name: API coverage floor
+        run: pnpm --filter @quiver/api test:coverage
+
+  integration-shard:
+    name: API integration shard ${{ matrix.shard }}/2
+    needs: changes
+    if: "${{ always() && github.event.pull_request.draft != true && (cancelled() || !(needs.changes.result == 'success' && needs.changes.outputs.plan_only == 'true')) }}"
     runs-on: ubuntu-latest
     timeout-minutes: 25
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
     services:
       mysql:
         image: mysql:8.4
@@ -144,6 +336,8 @@ jobs:
         run: |
           echo "::error::changes job did not succeed with plan_only true or false"
           exit 1
+      - name: Print nproc
+        run: nproc
       - uses: actions/checkout@v5
       - uses: pnpm/action-setup@v5
       - uses: actions/setup-node@v5
@@ -160,24 +354,129 @@ jobs:
         working-directory: apps/api
         env:
           ASSISTANT_COVERAGE: '1'
-          ASSISTANT_COVERAGE_DIR: ${{ github.workspace }}/apps/api/coverage/assistant
-        # `pnpm test:integration` is the repo script (`vitest.integration.config.ts`
-        # and the MySQL env above). ASSISTANT_COVERAGE=1 adds the assistant unit
-        # files the 90% floor needs. The turbo `^build` step above is the
-        # dependency build that `turbo run test:integration` would run first.
-        run: pnpm test:integration
-      - name: Enforce the 90% branch floor
-        run: pnpm exec tsx apps/api/scripts/checkAssistantCoverage.ts apps/api/coverage/assistant/coverage-final.json apps/api/coverage/assistant-coverage.md
-      - uses: actions/upload-artifact@v4
+          ASSISTANT_COVERAGE_DIR: ${{ github.workspace }}/apps/api/coverage/shard-${{ matrix.shard }}
+          QUIVER_INTEGRATION_SHARD: '1'
+          INTEGRATION_WORKERS: '2'
+        # Shard flag turns thresholds off and gives each worker its own database.
+        # The merge job enforces the floors and union-checks the JSON reports.
+        run: pnpm exec vitest run --config vitest.integration.config.ts --coverage --shard=${{ matrix.shard }}/2 --reporter=blob --reporter=json --reporter=default
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: "always() && !cancelled()"
         with:
+          name: integration-shard-${{ matrix.shard }}
+          retention-days: 3
+          path: |
+            .vitest-reports/shard-blob.json
+            .vitest-reports/shard-results.json
+            apps/api/coverage/shard-${{ matrix.shard }}/coverage-final.json
+
+  integration:
+    name: API integration tests
+    needs: [changes, integration-shard]
+    if: "${{ always() && github.event.pull_request.draft != true }}"
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    permissions:
+      contents: read
+    steps:
+      - name: Require a valid path classification
+        if: "${{ cancelled() || needs.changes.result != 'success' || (needs.changes.outputs.plan_only != 'true' && needs.changes.outputs.plan_only != 'false') }}"
+        run: |
+          echo "::error::changes job did not succeed with plan_only true or false"
+          exit 1
+      - name: Plan-only or research-only PR; API integration not affected
+        if: "${{ !cancelled() && needs.changes.outputs.plan_only == 'true' }}"
+        run: echo "Plan-only or research-only PR; API integration not affected"
+      - uses: actions/checkout@v5
+        if: "${{ needs.changes.outputs.plan_only != 'true' }}"
+      - uses: pnpm/action-setup@v5
+        if: "${{ needs.changes.outputs.plan_only != 'true' }}"
+      - uses: actions/setup-node@v5
+        if: "${{ needs.changes.outputs.plan_only != 'true' }}"
+        with:
+          node-version: '24'
+          cache: 'pnpm'
+      - name: Install API coverage merge tooling
+        if: "${{ needs.changes.outputs.plan_only != 'true' }}"
+        run: pnpm install --frozen-lockfile --filter @quiver/api...
+      - name: Build workspace packages the integration suite imports
+        if: "${{ needs.changes.outputs.plan_only != 'true' }}"
+        run: pnpm --filter "@quiver/api^..." --if-present run build
+      - name: Require every shard succeeded
+        if: "${{ needs.changes.outputs.plan_only != 'true' }}"
+        env:
+          SHARD_RESULT: ${{ needs.integration-shard.result }}
+        run: |
+          if [ "$SHARD_RESULT" != success ]; then
+            echo "::error::API integration shard did not succeed"
+            exit 1
+          fi
+      - name: Download shard reports
+        if: "${{ needs.changes.outputs.plan_only != 'true' }}"
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          pattern: integration-shard-*
+          path: shard-reports
+      - name: Require exactly 2 shard reports
+        if: "${{ needs.changes.outputs.plan_only != 'true' }}"
+        run: |
+          set -euo pipefail
+          blobs=$(find shard-reports -type f -name 'shard-blob.json' | wc -l | tr -d ' ')
+          covs=$(find shard-reports -type f -name 'coverage-final.json' | wc -l | tr -d ' ')
+          if [ "$blobs" != 2 ] || [ "$covs" != 2 ]; then
+            echo "::error::expected 2 blob reports and 2 coverage files"
+            exit 1
+          fi
+      - name: Union-check shard reports against the integration file list
+        if: "${{ needs.changes.outputs.plan_only != 'true' }}"
+        working-directory: apps/api
+        env:
+          ASSISTANT_COVERAGE: '1'
+        run: |
+          set -euo pipefail
+          mkdir -p "$GITHUB_WORKSPACE/.vitest-reports"
+          pnpm exec vitest list --config vitest.integration.config.ts --filesOnly --json > "$GITHUB_WORKSPACE/.vitest-reports/listed.json"
+          pnpm exec tsx scripts/assertIntegrationShardUnion.ts \
+            "$GITHUB_WORKSPACE" \
+            "$GITHUB_WORKSPACE/.vitest-reports/listed.json" \
+            "$GITHUB_WORKSPACE/shard-reports"
+      - name: Normalize coverage keys
+        if: "${{ needs.changes.outputs.plan_only != 'true' }}"
+        run: |
+          set -euo pipefail
+          mapfile -t covs < <(find shard-reports -type f -name 'coverage-final.json' | sort)
+          pnpm exec tsx apps/api/scripts/assertCoverageRoots.ts "$GITHUB_WORKSPACE" "${covs[@]}"
+      - name: Merge reports and enforce Noah ES thresholds
+        if: "${{ needs.changes.outputs.plan_only != 'true' }}"
+        working-directory: apps/api
+        env:
+          ASSISTANT_COVERAGE: '1'
+        run: |
+          set -euo pipefail
+          mkdir -p "$GITHUB_WORKSPACE/.vitest-reports/merged"
+          i=0
+          while IFS= read -r blob; do
+            i=$((i + 1))
+            cp "$blob" "$GITHUB_WORKSPACE/.vitest-reports/merged/blob-$i.json"
+          done < <(find "$GITHUB_WORKSPACE/shard-reports" -type f -name 'shard-blob.json' | sort)
+          pnpm exec vitest run --merge-reports "$GITHUB_WORKSPACE/.vitest-reports/merged" --config vitest.integration.config.ts --coverage
+      - name: Enforce the 90% branch floor
+        if: "${{ needs.changes.outputs.plan_only != 'true' }}"
+        run: |
+          set -euo pipefail
+          mapfile -t covs < <(find shard-reports -type f -name 'coverage-final.json' | sort)
+          pnpm exec tsx apps/api/scripts/checkAssistantCoverage.ts "${covs[@]}" apps/api/coverage/assistant-coverage.md
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: "${{ needs.changes.outputs.plan_only != 'true' }}"
+        with:
           name: assistant-coverage
+          retention-days: 3
           path: apps/api/coverage/assistant-coverage.md
 
   migration-lint:
     name: migration contract lint
     needs: changes
-    if: "${{ always() && (cancelled() || !(needs.changes.result == 'success' && needs.changes.outputs.plan_only == 'true')) }}"
+    if: "${{ always() && github.event.pull_request.draft != true && (cancelled() || !(needs.changes.result == 'success' && needs.changes.outputs.plan_only == 'true')) }}"
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -198,7 +497,7 @@ jobs:
   terraform-check:
     name: terraform fmt & validate (${{ matrix.env }})
     needs: changes
-    if: "${{ always() }}"
+    if: "${{ always() && github.event.pull_request.draft != true }}"
     runs-on: ubuntu-latest
     timeout-minutes: 10
     strategy:
@@ -247,7 +546,7 @@ jobs:
   sanitize-integration:
     name: sanitize integration tests
     needs: changes
-    if: "${{ always() && (cancelled() || !(needs.changes.result == 'success' && needs.changes.outputs.plan_only == 'true')) }}"
+    if: "${{ always() && github.event.pull_request.draft != true && (cancelled() || !(needs.changes.result == 'success' && needs.changes.outputs.plan_only == 'true')) }}"
     # ubuntu-latest is 26.04, and the MySQL apt repo publishes no mysql-8.0 component for it.
     # This job needs mysqldump 8.0.
     runs-on: ubuntu-24.04
@@ -365,11 +664,24 @@ jobs:
             -e "DROP DATABASE IF EXISTS quiver_sanitize_e2e; CREATE DATABASE quiver_sanitize_e2e CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;"
           pnpm --filter @quiver/api migration:run
           pnpm --filter @quiver/sanitize exec vitest run --config vitest.integration.config.ts src/sanitizeConnection.realSchema.integration.test.ts
+      - name: Sanitize golden output on a freshly migrated schema
+        # QVR-256. One pass: small pages, every worker. Skipped unless the diff
+        # touches the sanitizer, migrations, types, this workflow, or the golden.
+        # A skip is a pass. The job itself still runs.
+        if: ${{ needs.changes.outputs.sanitize_golden == 'true' }}
+        env:
+          SANITIZE_REAL_SCHEMA: '1'
+          DB_NAME: quiver_sanitize_golden
+        run: |
+          mysql --protocol=TCP -h 127.0.0.1 -P 3306 -uroot -proot \
+            -e "DROP DATABASE IF EXISTS quiver_sanitize_golden; CREATE DATABASE quiver_sanitize_golden;"
+          pnpm --filter @quiver/api migration:run
+          pnpm --filter @quiver/sanitize exec vitest run --config vitest.integration.config.ts src/testSetup/goldenHarness.integration.test.ts
 
   terraform-check-security-audit:
     name: terraform fmt & validate (security-audit)
     needs: changes
-    if: "${{ always() }}"
+    if: "${{ always() && github.event.pull_request.draft != true }}"
     runs-on: ubuntu-latest
     timeout-minutes: 10
     defaults:
@@ -398,3 +710,31 @@ jobs:
         if: "${{ needs.changes.outputs.plan_only != 'true' }}"
       - run: terraform validate
         if: "${{ needs.changes.outputs.plan_only != 'true' }}"
+
+  ci-pr-gate:
+    name: ci-pr gate
+    needs:
+      - changes
+      - gitleaks
+      - ingest-guard
+      - validate
+      - validate-aggregate
+      - integration
+      - migration-lint
+      - terraform-check
+      - sanitize-integration
+      - terraform-check-security-audit
+    if: "${{ always() }}"
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - name: Gate self-test
+        run: bash .github/scripts/ci-pr-gate.test.sh
+      - name: Evaluate gate
+        env:
+          NEEDS_JSON: ${{ toJSON(needs) }}
+          PR_DRAFT: ${{ github.event.pull_request.draft }}
+        run: bash .github/scripts/ci-pr-gate.sh

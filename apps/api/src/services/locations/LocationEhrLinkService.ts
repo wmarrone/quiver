@@ -52,9 +52,7 @@ export class LocationEhrLinkService {
       },
     })
     if (existingOnLocation != null) {
-      throw new LocationEhrLinkConflictError(
-        'This location already has this EHR clinic id',
-      )
+      throw new LocationEhrLinkConflictError('This location already has this EHR clinic id')
     }
 
     const primary = await findCdrPrimaryLocationLink(
@@ -83,11 +81,22 @@ export class LocationEhrLinkService {
     org: Org
     location: Location
     link: LocationEhrLink
-  }): Promise<LocationEhrLink> {
+  }): Promise<{ saved: LocationEhrLink; previousPrimaryLinkSlug: string | null }> {
     if (opts.link.locationId !== opts.location.id || opts.link.orgId !== opts.org.id) {
       throw new LocationEhrLinkConflictError('EHR link does not belong to this location')
     }
+    let previousPrimaryLinkSlug: string | null = null
     await this.dataSource.transaction(async (manager) => {
+      const prev = await manager.getRepository(LocationEhrLink).findOne({
+        where: {
+          orgId: opts.org.id,
+          ehrSystem: opts.link.ehrSystem,
+          ehrId: opts.link.ehrId,
+          isCdrPrimary: true,
+        },
+        select: ['id', 'slug'],
+      })
+      previousPrimaryLinkSlug = prev != null && prev.id !== opts.link.id ? prev.slug : null
       await manager
         .getRepository(LocationEhrLink)
         .createQueryBuilder()
@@ -101,7 +110,7 @@ export class LocationEhrLinkService {
       opts.link.isCdrPrimary = true
       await manager.getRepository(LocationEhrLink).save(opts.link)
     })
-    return opts.link
+    return { saved: opts.link, previousPrimaryLinkSlug }
   }
 
   private async resolveAttachEhrId(opts: {

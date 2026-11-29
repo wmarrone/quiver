@@ -33,7 +33,7 @@ const ORPHAN_MESSAGE =
 const MYSQL_CODE = /^(?:ER|WARN)_[A-Z0-9_]+$/
 const NODE_CODE = /^E[A-Z0-9_]+$/
 const CODE_TOKEN = /^[A-Z][A-Z0-9_]+$/
-const SCHEMA_PATH = /^[a-z][a-z0-9_]*(?:\.[a-z][A-Za-z0-9_]*|\[\])*$/
+const SCHEMA_PATH = /^[a-z][a-z0-9_]*(?:\.[a-z][A-Za-z0-9_]*|\[\])*(?:\.<other>)?$/
 
 /**
  * Bare words that may appear in an operational error. A token that is not in this set, and not

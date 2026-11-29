@@ -1,0 +1,297 @@
+﻿<?xml version="1.0" encoding="UTF-8"?>
+<pt:NOAH_Patients_Export noNamespaceSchemaLocation="PatientExport.xsd" xmlns:aud="http://www.himsa.com/Measurement/Audiogram" xmlns:his="http://www.himsa.com/Instrument/Selection" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:pt="http://www.himsa.com/Measurement/PatientExport.xsd">
+  <pt:Patient>
+    <pt:Patient>
+      <pt:NOAHPatientId>61</pt:NOAHPatientId>
+      <pt:NOAHPatientGUID>440c4181-8f50-47f5-8103-f6d27065fa2c</pt:NOAHPatientGUID>
+      <pt:NOAHPatientNumber>0000061</pt:NOAHPatientNumber>
+      <pt:FirstName>Format 502 Audiogram</pt:FirstName>
+      <pt:LastName>Sample Patient Record</pt:LastName>
+      <pt:MiddleName />
+      <pt:ActivePatient>1</pt:ActivePatient>
+      <pt:Gender>NotRecorded</pt:Gender>
+      <pt:CreatedBy>ABC</pt:CreatedBy>
+      <pt:UserId>8</pt:UserId>
+      <pt:CreateDate>2016-09-22</pt:CreateDate>
+      <pt:Address1>Format 502 Audiogram</pt:Address1>
+      <pt:Address2 />
+      <pt:Address3 />
+      <pt:Title />
+      <pt:Salutation />
+      <pt:SSNumber />
+      <pt:Zip />
+      <pt:City />
+      <pt:Province />
+      <pt:Country />
+      <pt:EMail />
+      <pt:HomePhone />
+      <pt:WorkPhone />
+      <pt:MobilePhone />
+      <pt:Insurance1 />
+      <pt:Insurance2 />
+      <pt:Physician />
+      <pt:Referral />
+      <pt:Other1 />
+      <pt:Other2 />
+      <pt:Actions>
+        <pt:Action>
+          <pt:TypeOfData>Audiogram</pt:TypeOfData>
+          <pt:Description>3</pt:Description>
+          <pt:ActionDate>2016-09-28T08:03:25</pt:ActionDate>
+          <pt:LastModifiedDate>2016-09-28T08:03:25</pt:LastModifiedDate>
+          <PublicData xmlns="http://www.himsa.com/Measurement/Audiogram">
+<HIMSAAudiometricStandard xmlns="http://www.himsa.com/Measurement/Audiogram/502" Version="502">
+	<ToneThresholdAudiogram>
+		<AudMeasurementConditions>
+			<StimulusSignalType>PureTone</StimulusSignalType>
+			<MaskingSignalType>NoSignalApplied</MaskingSignalType>
+			<StimulusSignalOutput>InsertPhoneRight</StimulusSignalOutput>
+			<MaskingSignalOutput>InsertPhoneLeft</MaskingSignalOutput>
+			<StimulusdBWeighting>HL</StimulusdBWeighting>
+			<MaskingdBWeighting>HL</MaskingdBWeighting>
+			<StimulusPresentationType>Continuous</StimulusPresentationType>
+			<MaskingPresentationType>Continuous</MaskingPresentationType>
+			<StimulusTransducerType>Eartone3A-ABR</StimulusTransducerType>
+			<MaskingTransducerType>Eartone3A-ABR</MaskingTransducerType>
+			<HearingInstrument_1_Condition>UnAided</HearingInstrument_1_Condition>
+			<EstimatedResult>ASSR</EstimatedResult>
+			<DeviceSolutions>
+				<RightEarDevice>BoneAnchoredHearingAid</RightEarDevice>
+				<LeftEarDevice>None</LeftEarDevice>
+			</DeviceSolutions>
+		</AudMeasurementConditions>
+		<TonePoints>
+			<StimulusFrequency>125</StimulusFrequency>
+			<StimulusLevel>10.0</StimulusLevel>
+			<TonePointStatus>Normal</TonePointStatus>
+			<AdditionalMaskingPoint>
+				<AdditionalStimulusLevel>30</AdditionalStimulusLevel>
+				<AdditionalMaskingLevel>40</AdditionalMaskingLevel>
+				<AdditionalMaskingPointStatus>Normal</AdditionalMaskingPointStatus>
+			</AdditionalMaskingPoint>
+		</TonePoints>
+		<TonePoints>
+			<StimulusFrequency>250</StimulusFrequency>
+			<StimulusLevel>10.0</StimulusLevel>
+			<TonePointStatus>Normal</TonePointStatus>
+			<AdditionalMaskingPoint>
+				<AdditionalStimulusLevel>30</AdditionalStimulusLevel>
+				<AdditionalMaskingLevel>40</AdditionalMaskingLevel>
+				<AdditionalMaskingPointStatus>Normal</AdditionalMaskingPointStatus>
+			</AdditionalMaskingPoint>
+		</TonePoints>
+		<TonePoints>
+			<StimulusFrequency>500</StimulusFrequency>
+			<StimulusLevel>10.0</StimulusLevel>
+			<TonePointStatus>Normal</TonePointStatus>
+			<AdditionalMaskingPoint>
+				<AdditionalStimulusLevel>30</AdditionalStimulusLevel>
+				<AdditionalMaskingLevel>40</AdditionalMaskingLevel>
+				<AdditionalMaskingPointStatus>Normal</AdditionalMaskingPointStatus>
+			</AdditionalMaskingPoint>
+		</TonePoints>
+		<TonePoints>
+			<StimulusFrequency>750</StimulusFrequency>
+			<StimulusLevel>10.0</StimulusLevel>
+			<TonePointStatus>Normal</TonePointStatus>
+			<AdditionalMaskingPoint>
+				<AdditionalStimulusLevel>30</AdditionalStimulusLevel>
+				<AdditionalMaskingLevel>40</AdditionalMaskingLevel>
+				<AdditionalMaskingPointStatus>Normal</AdditionalMaskingPointStatus>
+			</AdditionalMaskingPoint>
+		</TonePoints>
+		<TonePoints>
+			<StimulusFrequency>1000</StimulusFrequency>
+			<StimulusLevel>10.0</StimulusLevel>
+			<TonePointStatus>Normal</TonePointStatus>
+			<AdditionalMaskingPoint>
+				<AdditionalStimulusLevel>30</AdditionalStimulusLevel>
+				<AdditionalMaskingLevel>40</AdditionalMaskingLevel>
+				<AdditionalMaskingPointStatus>AlwaysResponse</AdditionalMaskingPointStatus>
+			</AdditionalMaskingPoint>
+		</TonePoints>
+		<TonePoints>
+			<StimulusFrequency>1500</StimulusFrequency>
+			<StimulusLevel>10.0</StimulusLevel>
+			<TonePointStatus>Normal</TonePointStatus>
+			<AdditionalMaskingPoint>
+				<AdditionalStimulusLevel>30</AdditionalStimulusLevel>
+				<AdditionalMaskingLevel>40</AdditionalMaskingLevel>
+				<AdditionalMaskingPointStatus>NotMeasurable</AdditionalMaskingPointStatus>
+			</AdditionalMaskingPoint>
+		</TonePoints>
+		<TonePoints>
+			<StimulusFrequency>2000</StimulusFrequency>
+			<StimulusLevel>10.0</StimulusLevel>
+			<TonePointStatus>Normal</TonePointStatus>
+			<AdditionalMaskingPoint>
+				<AdditionalStimulusLevel>30</AdditionalStimulusLevel>
+				<AdditionalMaskingLevel>40</AdditionalMaskingLevel>
+				<AdditionalMaskingPointStatus>CouldNotTest</AdditionalMaskingPointStatus>
+			</AdditionalMaskingPoint>
+		</TonePoints>
+		<TonePoints>
+			<StimulusFrequency>3000</StimulusFrequency>
+			<StimulusLevel>10.0</StimulusLevel>
+			<TonePointStatus>Normal</TonePointStatus>
+		</TonePoints>
+		<TonePoints>
+			<StimulusFrequency>4000</StimulusFrequency>
+			<StimulusLevel>10.0</StimulusLevel>
+			<TonePointStatus>Normal</TonePointStatus>
+		</TonePoints>
+		<TonePoints>
+			<StimulusFrequency>6000</StimulusFrequency>
+			<StimulusLevel>10.0</StimulusLevel>
+			<TonePointStatus>Normal</TonePointStatus>
+		</TonePoints>
+		<TonePoints>
+			<StimulusFrequency>8000</StimulusFrequency>
+			<StimulusLevel>10.0</StimulusLevel>
+			<TonePointStatus>Normal</TonePointStatus>
+		</TonePoints>
+	</ToneThresholdAudiogram>
+	<ToneThresholdAudiogram>
+		<AudMeasurementConditions>
+			<StimulusSignalType>PureTone</StimulusSignalType>
+			<MaskingSignalType>NoSignalApplied</MaskingSignalType>
+			<StimulusSignalOutput>BoneConductorRight</StimulusSignalOutput>
+			<MaskingSignalOutput>BoneConductorLeft</MaskingSignalOutput>
+			<StimulusdBWeighting>HL</StimulusdBWeighting>
+			<MaskingdBWeighting>HL</MaskingdBWeighting>
+			<StimulusPresentationType>Continuous</StimulusPresentationType>
+			<MaskingPresentationType>Continuous</MaskingPresentationType>
+			<StimulusTransducerType>Eartone3A-ABR</StimulusTransducerType>
+			<MaskingTransducerType>Eartone3A-ABR</MaskingTransducerType>
+			<HearingInstrument_1_Condition>UnAided</HearingInstrument_1_Condition>
+		</AudMeasurementConditions>
+		<TonePoints>
+			<StimulusFrequency>125</StimulusFrequency>
+			<StimulusLevel>50.0</StimulusLevel>
+			<TonePointStatus>Normal</TonePointStatus>
+		</TonePoints>
+		<TonePoints>
+			<StimulusFrequency>250</StimulusFrequency>
+			<StimulusLevel>50.0</StimulusLevel>
+			<TonePointStatus>Normal</TonePointStatus>
+		</TonePoints>
+		<TonePoints>
+			<StimulusFrequency>500</StimulusFrequency>
+			<StimulusLevel>50.0</StimulusLevel>
+			<TonePointStatus>Normal</TonePointStatus>
+		</TonePoints>
+		<TonePoints>
+			<StimulusFrequency>750</StimulusFrequency>
+			<StimulusLevel>50.0</StimulusLevel>
+			<TonePointStatus>Normal</TonePointStatus>
+		</TonePoints>
+		<TonePoints>
+			<StimulusFrequency>1000</StimulusFrequency>
+			<StimulusLevel>50.0</StimulusLevel>
+			<MaskingFrequency>50</MaskingFrequency>
+			<MaskingLevel>50.0</MaskingLevel>
+			<TonePointStatus>Normal</TonePointStatus>
+		</TonePoints>
+		<TonePoints>
+			<StimulusFrequency>1500</StimulusFrequency>
+			<StimulusLevel>50.0</StimulusLevel>
+			<TonePointStatus>Normal</TonePointStatus>
+		</TonePoints>
+		<TonePoints>
+			<StimulusFrequency>2000</StimulusFrequency>
+			<StimulusLevel>50.0</StimulusLevel>
+			<TonePointStatus>Normal</TonePointStatus>
+		</TonePoints>
+		<TonePoints>
+			<StimulusFrequency>3000</StimulusFrequency>
+			<StimulusLevel>50.0</StimulusLevel>
+			<TonePointStatus>Normal</TonePointStatus>
+		</TonePoints>
+		<TonePoints>
+			<StimulusFrequency>4000</StimulusFrequency>
+			<StimulusLevel>50.0</StimulusLevel>
+			<TonePointStatus>Normal</TonePointStatus>
+		</TonePoints>
+		<TonePoints>
+			<StimulusFrequency>6000</StimulusFrequency>
+			<StimulusLevel>50.0</StimulusLevel>
+			<TonePointStatus>Normal</TonePointStatus>
+		</TonePoints>
+		<TonePoints>
+			<StimulusFrequency>8000</StimulusFrequency>
+			<StimulusLevel>50.0</StimulusLevel>
+			<TonePointStatus>Normal</TonePointStatus>
+		</TonePoints>
+	</ToneThresholdAudiogram>
+	<SpeechDiscriminationAudiogram>
+		<AudMeasurementConditions>
+			<StimulusSignalType>AuxiliarySignal</StimulusSignalType>
+			<MaskingSignalType>NoSignalApplied</MaskingSignalType>
+			<StimulusSignalOutput>InsertPhoneRight</StimulusSignalOutput>
+			<MaskingSignalOutput>InsertPhoneLeft</MaskingSignalOutput>
+			<StimulusdBWeighting>HL</StimulusdBWeighting>
+			<MaskingdBWeighting>HL</MaskingdBWeighting>
+			<StimulusPresentationType>Continuous</StimulusPresentationType>
+			<MaskingPresentationType>Continuous</MaskingPresentationType>
+			<HearingInstrument_1_Condition>UnAided</HearingInstrument_1_Condition>
+			<StimulusAuxiliary>PhoneticallyBalanced</StimulusAuxiliary>
+			<EstimatedResult>ABR</EstimatedResult>
+			<DeviceSolutions>
+				<RightEarDevice>BoneAnchoredHearingAid</RightEarDevice>
+				<LeftEarDevice>None</LeftEarDevice>
+			</DeviceSolutions>
+		</AudMeasurementConditions>
+		<SpeechDiscriminationPoints>
+			<StimulusLevel>50</StimulusLevel>
+			<MaskingLevel>60</MaskingLevel>
+			<ScorePercent>100</ScorePercent>
+			<NumberOfWords>10</NumberOfWords>
+			<SpeechPointStatus>AlwaysResponse</SpeechPointStatus>
+			<AdditionalMaskingPoint>
+				<AdditionalStimulusLevel>60</AdditionalStimulusLevel>
+				<AdditionalMaskingLevel>80</AdditionalMaskingLevel>
+				<AdditionalMaskingPointStatus>AlwaysResponse</AdditionalMaskingPointStatus>
+			</AdditionalMaskingPoint>
+		</SpeechDiscriminationPoints>
+	</SpeechDiscriminationAudiogram>
+	<ToneNotes>
+		<AudiometerMakeModel>Audiometer</AudiometerMakeModel>
+		<AudiometerSerialNumber>123</AudiometerSerialNumber>
+		<AudiometerLastCalibration>2015-12-17T09:30:47Z</AudiometerLastCalibration>
+		<IsDeaf>Left</IsDeaf>
+	</ToneNotes>
+	<FrequenciesUsedForToneAverage>
+		<LeftEar1>500</LeftEar1>
+		<LeftEar1>1000</LeftEar1>
+		<LeftEar1>2000</LeftEar1>
+		<RightEar1>500</RightEar1>
+		<RightEar1>1000</RightEar1>
+		<RightEar1>2000</RightEar1>
+	</FrequenciesUsedForToneAverage>
+	<WeberPoints>
+		<WeberPoint>
+			<StimulusFrequency>250</StimulusFrequency>
+			<StimulusLevel>0</StimulusLevel>
+			<PointStatus>Left</PointStatus>
+		</WeberPoint>
+		<WeberPoint>
+			<StimulusFrequency>500</StimulusFrequency>
+			<StimulusLevel>0</StimulusLevel>
+			<PointStatus>Center</PointStatus>
+		</WeberPoint>
+		<WeberPoint>
+			<StimulusFrequency>1000</StimulusFrequency>
+			<StimulusLevel>0</StimulusLevel>
+			<PointStatus>AudibleButCantTellWhichSide</PointStatus>
+		</WeberPoint>
+	</WeberPoints>
+	<SupplementaryData>
+		<Information Version="9999" Comments="This is a Test" />
+		<XMLTest>Supplementary Data XML Test</XMLTest>
+	</SupplementaryData>
+</HIMSAAudiometricStandard></PublicData>
+        </pt:Action>
+      </pt:Actions>
+    </pt:Patient>
+  </pt:Patient>
+</pt:NOAH_Patients_Export>

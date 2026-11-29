@@ -1,4 +1,9 @@
-import { CDR_IMPORT_MECHANISM_BY_KEY, requireNoahEsEhrSystem } from '@quiver/types'
+import {
+  CDR_IMPORT_MECHANISM_BY_KEY,
+  NOAH_PARSE_REJECTION_REASONS,
+  emptyParseRejectedCounts,
+  requireNoahEsEhrSystem,
+} from '@quiver/types'
 import type { DataSource, EntityManager } from 'typeorm'
 import { CDR_AUDIT_ACTIONS } from '../../audit/cdrAuditActions'
 import { NoahKbExportPatientResolver } from '../../cdr/adapters/suno/noahKbExportPatientResolve'
@@ -7,7 +12,8 @@ import { NoahEsConnection } from '../../entities/NoahEsConnection'
 import { CdrPatient } from '../../entities/CdrPatient'
 import { Org } from '../../entities/Org'
 import { appendAuditEvent } from '../audit/AuditLogWriter'
-import { supersedePriorNoahEsCaptures, upsertCdrSourceCapture } from '../cdr/CdrCaptureUpsert'
+import { supersedePriorNoahEsCaptures } from '../cdr/CdrCaptureUpsert'
+import { placeNoahEsCapture } from './noahEsCurrentCapture'
 import { writeNoahEsAction } from './noahEsActionWrite'
 import { createHarvestHeartbeat } from '../cdr/harvestHeartbeat'
 import {
@@ -22,7 +28,11 @@ import {
   LostOrgIngestLeaseError,
   type AttendedIngestLease,
 } from '../cdr/orgIngestLease'
-import { capNoahEsPayload, hashNoahEsCapture } from './noahEsCapturePayload'
+import {
+  noteCommittedRejections,
+  storedParseRejection,
+} from '../../cdr/adapters/noahEs/noahParseRejection'
+import { capNoahEsPayload, hashNoahEsCapture, hashRefusedCapture } from './noahEsCapturePayload'
 import {
   demographicColumnsToWrite,
   readNoahEsChartDemographics,
@@ -388,24 +398,29 @@ export class NoahEsHarvestService {
     }
     if (retired != null) return { kind: 'guid_reuse' }
     const capped = capNoahEsPayload(input.chart)
+    const refused = capped.refusedJson != null
     noteOmitted(input.counts, capped.omittedPaths)
-    const hashed = hashNoahEsCapture(capped.value)
+    const hashed = refused
+      ? hashRefusedCapture(capped.refusedJson!)
+      : hashNoahEsCapture(capped.value)
     const demographics = readNoahEsChartDemographics(capped.value)
     input.counts.demographicFieldsSkipped += demographics.skippedFields.length
     try {
       const outcome = await this.deps.dataSource.transaction(async (manager) => {
-        const { captureId } = await upsertCdrSourceCapture(manager, {
+        const capture = await placeNoahEsCapture(manager, {
+          refused,
           orgId: input.org.id,
           ehrSystem: input.noahEs,
           ehrRecordKind: 'patient',
           ehrRecordId: guid,
           payloadHash: hashed.hex,
           hashVersion: hashed.hashVersion,
-          rawPayload: capped.value,
+          rawPayload: refused ? null : capped.value,
           omittedPaths: capped.omittedPaths,
+          parseRejections: capped.rejections.map(storedParseRejection),
           runId: input.run.id,
-          restoreCurrentPayload: true,
         })
+        const captureId = capture.captureId
         const resolved = input.resolver.resolveForEs(
           {
             noahPatientGuid: guid,
@@ -416,7 +431,8 @@ export class NoahEsHarvestService {
           },
           { matchPatientNo: MATCH_PATIENT_NO },
         )
-        if (resolved.status === 'skipped_ambiguous') {
+        const keepCurrent = async () => {
+          if (refused) return
           await supersedePriorNoahEsCaptures(manager, {
             orgId: input.org.id,
             ehrSystem: input.noahEs,
@@ -424,7 +440,10 @@ export class NoahEsHarvestService {
             ehrRecordId: guid,
             keepCaptureId: captureId,
           })
-          return resolved
+        }
+        if (resolved.status === 'skipped_ambiguous') {
+          await keepCurrent()
+          return { resolved, capture, declined: false as const }
         }
         if (resolved.status === 'matched') {
           await this.fillMatchedPatient(
@@ -435,14 +454,13 @@ export class NoahEsHarvestService {
             guid,
           )
           input.resolver.registerGuid(resolved.patient, guid)
-          await supersedePriorNoahEsCaptures(manager, {
-            orgId: input.org.id,
-            ehrSystem: input.noahEs,
-            ehrRecordKind: 'patient',
-            ehrRecordId: guid,
-            keepCaptureId: captureId,
-          })
-          return resolved
+          await keepCurrent()
+          return { resolved, capture, declined: false as const }
+        }
+        if (refused) {
+          // A refused chart has no readable names. Do not mint a patient with no
+          // demographics; the rejection stays on the capture only.
+          return { resolved, capture, declined: true as const }
         }
         const created = manager.getRepository(CdrPatient).create({
           orgId: input.org.id,
@@ -465,20 +483,23 @@ export class NoahEsHarvestService {
         })
         await manager.getRepository(CdrPatient).save(created)
         input.resolver.registerCreated(created)
-        await supersedePriorNoahEsCaptures(manager, {
-          orgId: input.org.id,
-          ehrSystem: input.noahEs,
-          ehrRecordKind: 'patient',
-          ehrRecordId: guid,
-          keepCaptureId: captureId,
-        })
-        return resolved
+        await keepCurrent()
+        return { resolved, capture, declined: false as const }
       })
-      if (outcome.status === 'skipped_ambiguous') return { kind: 'ambiguous' }
-      if (outcome.status === 'matched') {
-        input.patients.set(guid, outcome.patient)
-        if (outcome.matchBy === 'patient_no') return { kind: 'actions', match: 'patient_no' }
-        if (outcome.matchBy === 'name') return { kind: 'actions', match: 'name' }
+      noteCommittedRejections({
+        wasNew: outcome.capture.wasNew,
+        orgId: input.org.id,
+        captureSlug: outcome.capture.slug ?? outcome.capture.captureId,
+        rejections: capped.rejections,
+        counts: input.counts,
+      })
+      if (outcome.declined) return { kind: 'refused' }
+      const resolved = outcome.resolved
+      if (resolved.status === 'skipped_ambiguous') return { kind: 'ambiguous' }
+      if (resolved.status === 'matched') {
+        input.patients.set(guid, resolved.patient)
+        if (resolved.matchBy === 'patient_no') return { kind: 'actions', match: 'patient_no' }
+        if (resolved.matchBy === 'name') return { kind: 'actions', match: 'name' }
         return { kind: 'actions', match: 'guid' }
       }
       const created = input.resolver.resolveForEs(
@@ -491,7 +512,7 @@ export class NoahEsHarvestService {
         { matchPatientNo: false },
       )
       if (created.status === 'matched') input.patients.set(guid, created.patient)
-      if (outcome.status === 'create_without_dob') {
+      if (resolved.status === 'create_without_dob') {
         return { kind: 'actions', match: 'created_without_birth_date' }
       }
       return { kind: 'actions', match: 'created' }
@@ -636,6 +657,7 @@ export function harvestErrorsSummary(counts: NoahEsHarvestCounts): Record<string
       actionsForbidden: counts.actionsForbidden,
       actionsFailed: counts.actionsFailed,
       fieldsOmitted: counts.fieldsOmitted,
+      parseRejected: counts.parseRejected,
       demographicFieldsSkipped: counts.demographicFieldsSkipped,
       actionIdMissing: counts.actionIdMissing,
       sessionIdMissing: counts.sessionIdMissing,
@@ -668,6 +690,7 @@ export function harvestRunSummary(run: CdrIngestionRun): NoahEsHarvestRunSummary
     measuresFailed: numberField(record, 'measuresFailed'),
     actionsCaptureOnly: numberField(record, 'actionsCaptureOnly'),
     actionsSkippedDenied: numberField(record, 'actionsSkippedDenied'),
+    parseRejected: parseRejectedField(record.parseRejected),
     actionIdMissing: record.actionIdMissing === true,
     stopReason: stopReasonField(record.stopReason),
   }
@@ -683,6 +706,17 @@ function stopReasonField(value: unknown): NoahEsHarvestRunSummary['stopReason'] 
     return value
   }
   return null
+}
+
+function parseRejectedField(value: unknown): NoahEsHarvestRunSummary['parseRejected'] {
+  const counts = emptyParseRejectedCounts()
+  if (value == null || typeof value !== 'object') return counts
+  const record = value as Record<string, unknown>
+  for (const reason of NOAH_PARSE_REJECTION_REASONS) {
+    const count = record[reason]
+    if (typeof count === 'number' && Number.isFinite(count)) counts[reason] = count
+  }
+  return counts
 }
 
 function numberField(record: Record<string, unknown>, key: string): number {

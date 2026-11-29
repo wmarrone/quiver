@@ -1,4 +1,4 @@
-import type { DataSource } from 'typeorm'
+import type { DataSource, EntityManager } from 'typeorm'
 import {
   PRODUCT_TYPE_BY_KEY,
   type CdrFeeMappingListResponse,
@@ -71,6 +71,67 @@ export class CdrFeeMappingService {
   }
 
   /**
+   * Upsert a fee-role mapping inside a caller-owned transaction and return its
+   * before/after state + row id for atomic audit + precompute enqueue.
+   */
+  async upsertMappingTx(
+    em: EntityManager,
+    orgId: number,
+    body: PutCdrFeeMappingRequest,
+  ): Promise<null | {
+    id: number
+    description: string
+    oldFeeRole: TpaFeeRoleKey | null
+    newFeeRole: TpaFeeRoleKey | null
+    unchanged: boolean
+  }> {
+    const description = body.description.trim()
+    if (description.length === 0) {
+      return null
+    }
+    const repo = em.getRepository(CdrFeeMapping)
+    const existing = await repo.findOne({ where: { orgId, description } })
+    const oldFeeRole = (existing?.feeRole as TpaFeeRoleKey | null) ?? null
+    const newFeeRole = (body.feeRole as TpaFeeRoleKey | null) ?? null
+    if (oldFeeRole === newFeeRole) {
+      return {
+        id: existing != null ? Number(existing.id) : 0,
+        description,
+        oldFeeRole,
+        newFeeRole,
+        unchanged: true,
+      }
+    }
+
+    let writtenId = existing != null ? Number(existing.id) : 0
+    if (newFeeRole == null) {
+      if (existing != null) {
+        writtenId = Number(existing.id)
+        await repo.remove(existing)
+      }
+    } else if (existing != null) {
+      existing.feeRole = newFeeRole
+      const saved = await repo.save(existing)
+      writtenId = Number(saved.id)
+    } else {
+      const created = repo.create({
+        orgId,
+        description,
+        feeRole: newFeeRole,
+      })
+      const saved = await repo.save(created)
+      writtenId = Number(saved.id)
+    }
+    return {
+      id: writtenId,
+      description,
+      oldFeeRole,
+      newFeeRole,
+      unchanged: false,
+    }
+  }
+
+  /**
    * Upsert a fee-role mapping for a description, or delete when feeRole is null.
    * Returns the updated list row for that description (aggregates from line items).
    */
@@ -78,37 +139,14 @@ export class CdrFeeMappingService {
     orgId: number,
     body: PutCdrFeeMappingRequest,
   ): Promise<CdrFeeMappingRow | null> {
-    const description = body.description.trim()
-    if (description.length === 0) {
+    const res = await this.dataSource.transaction((em) => this.upsertMappingTx(em, orgId, body))
+    if (res == null) {
       return null
     }
-
-    const repo = this.dataSource.getRepository(CdrFeeMapping)
-    const existing = await repo.findOne({ where: { orgId, description } })
-
-    if (body.feeRole == null) {
-      if (existing != null) {
-        await repo.remove(existing)
-      }
-    } else if (existing != null) {
-      existing.feeRole = body.feeRole
-      await repo.save(existing)
-    } else {
-      const created = repo.create({
-        orgId,
-        description,
-        feeRole: body.feeRole,
-      })
-      await repo.save(created)
-    }
-
-    return this.getRowForDescription(orgId, description)
+    return this.getRowForDescription(orgId, res.description)
   }
 
-  private async getRowForDescription(
-    orgId: number,
-    description: string,
-  ): Promise<CdrFeeMappingRow> {
+  async getRowForDescription(orgId: number, description: string): Promise<CdrFeeMappingRow> {
     const row = await this.dataSource
       .getRepository(CdrLineItem)
       .createQueryBuilder('li')

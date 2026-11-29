@@ -1,4 +1,6 @@
+import { assertJsonWalkIgnore } from './jsonWalkIgnore.js'
 import type { AuditResourceRule, KeyPathRef, MapEntry, MapFile } from './mapSchema.js'
+import { parentColumn } from './parentColumn.js'
 
 const EXPANDED = 'Safe-table column rule expanded from the map root.'
 
@@ -8,11 +10,6 @@ function bare(entry: MapEntry): boolean {
 
 function classEntry(entries: readonly MapEntry[], table: string): MapEntry | undefined {
   return entries.find((entry) => entry.table === table && bare(entry))
-}
-
-function parentColumn(path: string): string {
-  const cut = path.search(/[.[]/)
-  return cut === -1 ? path : path.slice(0, cut)
 }
 
 function assertOneClass(entries: readonly MapEntry[]): void {
@@ -126,6 +123,7 @@ function assertAuditResourceRules(file: MapFile): void {
 export function assertTableClasses(file: MapFile): void {
   assertOneClass(file.entries)
   assertSafeShape(file.entries)
+  assertJsonWalkIgnore(file.entries)
   assertUnmapped(file.entries)
   assertRootTargets(file)
   assertAuditResourceRules(file)

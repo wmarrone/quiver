@@ -1,9 +1,11 @@
 import { AppDataSource } from '../../../apps/api/src/db/data-source'
 import { PlatformSetting } from '../../../apps/api/src/entities/PlatformSetting'
+import { assistantSettingsLockName } from '../workerDatabase'
 
 const ASSISTANT_SETTING_KEYS = [
   'platform.assistant_mcp',
   'platform.assistant_mcp_write',
+  'platform.assistant_mcp_operator',
   'platform.assistant_mcp_write_per_minute',
   'platform.assistant_mcp_write_per_day',
   'platform.assistant_mcp_deactivate_per_hour',
@@ -16,6 +18,7 @@ export type AssistantSettingKey = (typeof ASSISTANT_SETTING_KEYS)[number]
 const ASSISTANT_SETTING_ENV = [
   'PLATFORM_ASSISTANT_MCP',
   'PLATFORM_ASSISTANT_MCP_WRITE',
+  'PLATFORM_ASSISTANT_MCP_OPERATOR',
   'PLATFORM_ASSISTANT_MCP_WRITE_PER_MINUTE',
   'PLATFORM_ASSISTANT_MCP_WRITE_PER_DAY',
   'PLATFORM_ASSISTANT_MCP_DEACTIVATE_PER_HOUR',
@@ -23,7 +26,6 @@ const ASSISTANT_SETTING_ENV = [
   'PLATFORM_ASSISTANT_MCP_IP_PER_MINUTE',
 ] as const
 
-const LOCK_NAME = 'quiver_integration_assistant_settings'
 const LOCK_WAIT_SECONDS = 900
 
 /** Long enough for `beforeAll` to wait out every other holder in the run. */
@@ -41,15 +43,16 @@ export type AssistantSettingsHold = {
  * puts back the rows and env values that were there before.
  */
 export async function holdAssistantSettings(): Promise<AssistantSettingsHold> {
+  const lockName = assistantSettingsLockName(process.env.DB_NAME)
   const runner = AppDataSource.createQueryRunner()
   await runner.connect()
   const rows = (await runner.query('SELECT GET_LOCK(?, ?) AS got', [
-    LOCK_NAME,
+    lockName,
     LOCK_WAIT_SECONDS,
   ])) as Array<{ got: number | string | null }>
   if (Number(rows[0]?.got) !== 1) {
     await runner.release()
-    throw new Error(`could not take ${LOCK_NAME} within ${LOCK_WAIT_SECONDS}s`)
+    throw new Error(`could not take ${lockName} within ${LOCK_WAIT_SECONDS}s`)
   }
   const repo = AppDataSource.getRepository(PlatformSetting)
   const keys = [...ASSISTANT_SETTING_KEYS]
@@ -72,7 +75,7 @@ export async function holdAssistantSettings(): Promise<AssistantSettingsHold> {
           else process.env[name] = value
         }
       } finally {
-        await runner.query('SELECT RELEASE_LOCK(?)', [LOCK_NAME])
+        await runner.query('SELECT RELEASE_LOCK(?)', [lockName])
         await runner.release()
       }
     },

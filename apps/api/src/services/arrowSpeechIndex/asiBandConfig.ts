@@ -10,10 +10,8 @@ export type SiiBandTable = {
   importance: readonly number[]
   /** Speech spectrum E_i at normal vocal effort (dB SPL). */
   speechNormalSpl: readonly number[]
-  /** Reference internal noise X_i (dB SPL). */
+  /** Reference internal noise X_i (dB SPL). Already includes the 0 dB HL reference. */
   internalNoiseSpl: readonly number[]
-  /** RETSPL for HL → equivalent threshold SPL. */
-  retsplDb: readonly number[]
   /** Self-speech masking bandwidth adjustment Delta_i (dB); only for full masking. */
   deltaDb?: readonly number[]
   /** Lower band limit (Hz); only for full masking spread. */
@@ -53,10 +51,6 @@ export function bandWidthHz(table: SiiBandTable, index: number): number {
   return f * (Math.pow(2, 1 / 6) - Math.pow(2, -1 / 6))
 }
 
-export function hlToEquivalentThresholdSplForBand(thresholdHlDb: number, retsplDb: number): number {
-  return thresholdHlDb + retsplDb
-}
-
 export function importanceByFrequency(table: SiiBandTable): Map<number, number> {
   const map = new Map<number, number>()
   table.frequenciesHz.forEach((freq, index) => {
@@ -65,10 +59,10 @@ export function importanceByFrequency(table: SiiBandTable): Map<number, number> 
   return map
 }
 
-export function retsplByFrequency(table: SiiBandTable): Map<number, number> {
+export function internalNoiseByFrequency(table: SiiBandTable): Map<number, number> {
   const map = new Map<number, number>()
   table.frequenciesHz.forEach((freq, index) => {
-    map.set(freq, table.retsplDb[index]!)
+    map.set(freq, table.internalNoiseSpl[index]!)
   })
   return map
 }

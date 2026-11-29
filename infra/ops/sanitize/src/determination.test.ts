@@ -3,7 +3,13 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
-import { assertDetermined, loadDetermination, loadMap } from './map/loadMap.js'
+import { fixedGatePaths, resolveFixedGatePaths } from './map/gatePaths.js'
+import {
+  ACCEPTED_DETERMINERS,
+  assertDetermined,
+  loadDetermination,
+  loadMap,
+} from './map/loadMap.js'
 
 const root = new URL('../../../..', import.meta.url)
 const mapPath = fileURLToPath(new URL('../classification-map.yaml', import.meta.url))
@@ -25,14 +31,11 @@ const manifestKeys = [
 ] as const
 
 describe('determination', () => {
-  it('binds map_version 13 without a determination row and rejects a one-digit mismatch (QVR-20-AC1)', () => {
+  it('binds map_version 19 as an unsigned draft and rejects a one-digit mismatch (QVR-20-AC1)', () => {
     const loaded = loadMap(mapPath)
-    expect(loaded.map.map_version).toBe(13)
-    expect(() => assertDetermined(loaded.mapSha256, 13, determinationPath, 'local')).toThrow(
-      /no determination entry/,
-    )
-    expect(() => assertDetermined(loaded.mapSha256, 13, determinationPath, 'prod-clone')).toThrow(
-      /no determination entry/,
+    expect(loaded.map.map_version).toBe(19)
+    expect(() => assertDetermined(loaded.mapSha256, 19, determinationPath, 'prod-clone')).toThrow(
+      /not signed/,
     )
     const determinations = loadDetermination(determinationPath).determinations
     for (const version of [5, 6, 7, 8, 9, 10, 11, 12]) {
@@ -58,6 +61,55 @@ describe('determination', () => {
     expect(signedTwelve?.map_sha256).toBe(
       'f4e0e92aaf2186c6a8a4a2ab4e373bda0a2ec228886071e5480127d399732ea1',
     )
+    const draftThirteen = determinations.find((row) => row.map_version === 13)
+    expect(draftThirteen?.determiner).toBe('draft')
+    expect(draftThirteen?.map_sha256).toBe(
+      'fae56ff20cde880079c89183fcea51133a034032fe56814cb02a667c0efcb6bc',
+    )
+    expect(() =>
+      assertDetermined(draftThirteen?.map_sha256 ?? '', 13, determinationPath, 'prod-clone'),
+    ).toThrow(/not signed/)
+    const signedFourteen = determinations.find((row) => row.map_version === 14)
+    expect(signedFourteen?.determiner).toBe('Mark')
+    expect(signedFourteen?.role).toBe('privacy officer')
+    expect(signedFourteen?.map_sha256).toBe(
+      '61002e0114da217055eac57075d360f0913919ca5403c428a3354e7b7dea0159',
+    )
+    const signedFifteen = determinations.find((row) => row.map_version === 15)
+    expect(signedFifteen?.determiner).toBe('Mark')
+    expect(signedFifteen?.role).toBe('privacy officer')
+    expect(signedFifteen?.map_sha256).toBe(
+      'e2c04f1aae5fee422c09af9ef965f8548905a4f94013227670e78fe8a4b608f1',
+    )
+    assertDetermined(signedFifteen?.map_sha256 ?? '', 15, determinationPath, 'prod-clone')
+    const draftSixteen = determinations.find((row) => row.map_version === 16)
+    expect(draftSixteen?.determiner).toBe('draft')
+    expect(draftSixteen?.role).toBe('unsigned')
+    expect(() =>
+      assertDetermined(draftSixteen?.map_sha256 ?? '', 16, determinationPath, 'prod-clone'),
+    ).toThrow(/not signed/)
+    const draftSeventeen = determinations.find((row) => row.map_version === 17)
+    expect(draftSeventeen?.determiner).toBe('draft')
+    expect(draftSeventeen?.role).toBe('unsigned')
+    expect(() =>
+      assertDetermined(draftSeventeen?.map_sha256 ?? '', 17, determinationPath, 'prod-clone'),
+    ).toThrow(/not signed/)
+    const draftEighteen = determinations.find((row) => row.map_version === 18)
+    expect(draftEighteen?.determiner).toBe('draft')
+    expect(draftEighteen?.role).toBe('unsigned')
+    expect(draftEighteen?.map_sha256).toBe(
+      '827a43842dfe2b23aa24a8bff8167f95d60e92d91a3d0dd8a989d0c4c38ba14d',
+    )
+    expect(() =>
+      assertDetermined(draftEighteen?.map_sha256 ?? '', 18, determinationPath, 'prod-clone'),
+    ).toThrow(/not signed/)
+    const draftNineteen = determinations.find((row) => row.map_version === 19)
+    expect(draftNineteen?.determiner).toBe('draft')
+    expect(draftNineteen?.role).toBe('unsigned')
+    expect(draftNineteen?.map_sha256).toBe(loaded.mapSha256)
+    expect(() =>
+      assertDetermined(draftNineteen?.map_sha256 ?? '', 19, determinationPath, 'prod-clone'),
+    ).toThrow(/not signed/)
     expect(signedTen?.map_sha256).toBe(
       '0aab066725d6d03068e2c0708909d90564ee0218224ba8b7277b13c1d3e84379',
     )
@@ -99,6 +151,61 @@ describe('determination', () => {
     expect(() => assertDetermined(hash, 6, file)).not.toThrow()
   })
 
+  it('accepts only an allowlisted signer name on a matching row (BH190I-7)', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'sanitize-determination-'))
+    const file = join(dir, 'expert-determination.yaml')
+    const hash = 'b'.repeat(64)
+    const write = (determiner: string): void => {
+      writeFileSync(
+        file,
+        [
+          'determinations:',
+          '  - map_version: 6',
+          `    map_sha256: "${hash}"`,
+          '    date: 2026-10-31',
+          `    determiner: ${determiner}`,
+          '    role: privacy officer',
+          '    rationale: "Fixture row used to prove only an allowlisted signer authorizes a pack."',
+          '',
+        ].join('\n'),
+      )
+    }
+    expect(ACCEPTED_DETERMINERS).toEqual(['mark'])
+    for (const stranger of ['Eve', 'Mark Twain', 'Marc', 'Test']) {
+      write(stranger)
+      for (const source of ['local', 'prod-clone'] as const) {
+        expect(() => assertDetermined(hash, 6, file, source), `${stranger} ${source}`).toThrow(
+          /not an accepted signer/,
+        )
+      }
+    }
+    write('MARK')
+    expect(() => assertDetermined(hash, 6, file, 'prod-clone')).not.toThrow()
+    write('draft')
+    expect(() => assertDetermined(hash, 6, file, 'local')).not.toThrow()
+    expect(() => assertDetermined(hash, 6, file, 'prod-clone')).toThrow(/not signed/)
+  })
+
+  it('fixes the cloud run to the two packaged gate files (BH190I-7)', () => {
+    const root = join(tmpdir(), 'packaged-root')
+    const fixed = fixedGatePaths(root)
+    expect(fixed).toEqual({
+      mapPath: join(root, 'classification-map.yaml'),
+      determinationPath: join(root, 'expert-determination.yaml'),
+    })
+    expect(resolveFixedGatePaths(root, {})).toEqual(fixed)
+    expect(resolveFixedGatePaths(root, { ...fixed })).toEqual(fixed)
+    expect(resolveFixedGatePaths(root, { mapPath: '', determinationPath: '' })).toEqual(fixed)
+    expect(() => resolveFixedGatePaths(root, { mapPath: join(root, 'elsewhere.yaml') })).toThrow(
+      /SANITIZE_MAP_PATH/,
+    )
+    expect(() =>
+      resolveFixedGatePaths(root, {
+        determinationPath: join(root, '..', 'expert-determination.yaml'),
+      }),
+    ).toThrow(/SANITIZE_DETERMINATION_PATH/)
+  })
+
   it('requires a CODEOWNERS line for the determination file (QVR-20-AC2)', () => {
     const text = readFileSync(new URL('.github/CODEOWNERS', root), 'utf8')
     expect(text).toMatch(/expert-determination\.yaml\s+@mark-arrowaud/)
@@ -113,14 +220,7 @@ describe('determination', () => {
     const want = noOwner(
       readFileSync(new URL('.github/scripts/codeowners-unowned.txt', root), 'utf8'),
     )
-    expect(want).toEqual([
-      '/.claude/',
-      '/.cursor/',
-      '/.github/',
-      '/.vscode/',
-      '/planning/',
-      '/tasks/',
-    ])
+    expect(want).toEqual(['/.claude/', '/.cursor/', '/.github/', '/.vscode/', '/tasks/'])
     expect(have).toEqual(want)
     for (const extra of ['/apps/web/', '/scripts/', '/AGENTS.md', 'apps/api/src/services/auth/']) {
       expect(noOwner(`${text}\n${extra}\n`)).not.toEqual(want)

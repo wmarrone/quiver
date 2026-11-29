@@ -358,7 +358,7 @@ describe('audg-data', () => {
     expect(audg?.ears[0]?.tonePoints.map((p) => p.levelUnit)).toEqual(['unknown', 'unknown'])
     expect(audg?.uncomfortableLevel?.[0]?.tonePoints[0]?.levelUnit).toBe('unknown')
     expect(toChartSeries(audg!)).toEqual([])
-    expect(hasPlottableAudiogram(payload)).toBe(false)
+    expect(hasPlottableAudiogram(payload)).toBe(true)
     expect(withheldLevelNote(audg!)).toBe('2 points withheld (level unit not recognised).')
     expect(withheldSplRows(audg!)).toEqual([])
   })
@@ -512,5 +512,157 @@ describe('audg-data', () => {
         weber: { earSide: 'binaural', transducer: 'bone' },
       }),
     ).toBeNull()
+  })
+
+  it('splits unaided and aided series by hearingInstrumentCondition', () => {
+    const parsed = parseAudgData({
+      noahStandardVersion: '500',
+      ears: [
+        {
+          earSide: 'left',
+          stimulusOutput: 'AC',
+          transducer: 'headphone',
+          hearingInstrumentCondition: 'Unaided',
+          tonePoints: [{ frequencyHz: 1000, levelDb: 41, status: 'Normal', masked: false }],
+        },
+        {
+          earSide: 'left',
+          stimulusOutput: 'AC',
+          transducer: 'insert',
+          hearingInstrumentCondition: 'Aided',
+          tonePoints: [{ frequencyHz: 1000, levelDb: 62, status: 'Normal', masked: false }],
+        },
+      ],
+    })!
+
+    expect(earDisplayLabel('binaural', 0, 'SF', 'sound_field', 'Aided')).toBe('Binaural (aided)')
+    expect(earDisplayLabel('left', 0, undefined, undefined, 'Aided')).toBe('Left (aided)')
+
+    const unaided = toChartSeries(parsed, { condition: 'unaided' })
+    const aided = toChartSeries(parsed, { condition: 'aided' })
+    const all = toChartSeries(parsed, { condition: 'all' })
+
+    expect(unaided).toHaveLength(1)
+    expect(unaided[0]?.points[0]?.levelDb).toBe(41)
+    expect(unaided[0]?.label).toBe('Left AC, headphone')
+
+    expect(aided).toHaveLength(1)
+    expect(aided[0]?.points[0]?.levelDb).toBe(62)
+    expect(aided[0]?.label).toBe('Left AC, insert (aided)')
+
+    expect(all).toHaveLength(2)
+  })
+
+  it('QVR-67-AC2: omitted comfort keys still parse and present keys are kept', () => {
+    const legacy = parseAudgData({
+      noahStandardVersion: '500',
+      ears: [
+        {
+          earSide: 'left',
+          stimulusOutput: 'AC',
+          tonePoints: [{ frequencyHz: 1000, levelDb: 25, status: 'Normal', masked: false }],
+        },
+      ],
+    })
+    expect(legacy?.mostComfortableLevel).toBeUndefined()
+    expect(legacy?.speechMostComfortableLevel).toBeUndefined()
+    expect(legacy?.speechUncomfortableLevel).toBeUndefined()
+    expect(legacy?.ears[0]?.tonePoints[0]?.levelDb).toBe(25)
+
+    const kept = parseAudgData({
+      noahStandardVersion: '500',
+      ears: [],
+      mostComfortableLevel: [
+        {
+          earSide: 'left',
+          stimulusOutput: 'AC',
+          tonePoints: [
+            { frequencyHz: 500, levelDb: 40, status: 'Normal', masked: false },
+            { frequencyHz: 1000, levelDb: 'not-a-level', status: 'CouldNotTest', masked: false },
+            { frequencyHz: 2000, levelDb: 'not-a-level', status: 'Normal', masked: false },
+          ],
+        },
+      ],
+      speechMostComfortableLevel: [
+        {
+          earSide: 'right',
+          points: [
+            { stimulusLevelDb: 'bad', scorePercent: 80, status: 'Heard', maskingLevelDb: 'x' },
+          ],
+        },
+      ],
+      speechUncomfortableLevel: [
+        { earSide: 'left', points: [{ stimulusLevelDb: 90, maskingLevelDb: 20 }] },
+      ],
+    })
+    expect(kept?.mostComfortableLevel?.[0]?.tonePoints).toEqual([
+      { frequencyHz: 500, levelDb: 40, status: 'Normal', masked: false },
+      { frequencyHz: 1000, status: 'CouldNotTest', masked: false },
+    ])
+    expect(kept?.speechMostComfortableLevel?.[0]?.points[0]).toEqual({
+      scorePercent: 80,
+      status: 'Heard',
+    })
+    expect(kept?.speechUncomfortableLevel?.[0]?.points[0]?.maskingLevelDb).toBe(20)
+    expect(kept?.speechUncomfortableLevel?.[0]?.points[0]?.stimulusLevelDb).toBe(90)
+  })
+})
+
+describe('retained comfort speech and Weber', () => {
+  const point = { frequencyHz: 1000, levelDb: 40, status: 'Normal' as const, masked: false }
+  const speech = { earSide: 'left' as const, points: [{ stimulusLevelDb: 40 }] }
+
+  it('is true for each retained collection on its own and false when those collections are empty', () => {
+    expect(hasPlottableAudiogram({ noahStandardVersion: '500', ears: [] })).toBe(false)
+    expect(
+      hasPlottableAudiogram({
+        noahStandardVersion: '500',
+        ears: [],
+        uncomfortableLevel: [{ earSide: 'left', tonePoints: [] }],
+        mostComfortableLevel: [{ earSide: 'left', tonePoints: [point] }],
+      }),
+    ).toBe(true)
+    expect(
+      hasPlottableAudiogram({
+        noahStandardVersion: '500',
+        ears: [],
+        speechDiscrimination: [{ earSide: 'left', points: [] }, speech],
+      }),
+    ).toBe(true)
+    expect(
+      hasPlottableAudiogram({
+        noahStandardVersion: '500',
+        ears: [],
+        speechReception: [speech],
+      }),
+    ).toBe(true)
+    expect(
+      hasPlottableAudiogram({
+        noahStandardVersion: '500',
+        ears: [],
+        speechMostComfortableLevel: [speech],
+      }),
+    ).toBe(true)
+    expect(
+      hasPlottableAudiogram({
+        noahStandardVersion: '500',
+        ears: [],
+        speechUncomfortableLevel: [speech],
+      }),
+    ).toBe(true)
+    expect(
+      hasPlottableAudiogram({
+        noahStandardVersion: '500',
+        ears: [],
+        weber: { earSide: 'binaural', points: [{ frequencyHz: 1000, lateralization: 'midline' }] },
+      }),
+    ).toBe(true)
+    expect(
+      hasPlottableAudiogram({
+        noahStandardVersion: '500',
+        ears: [],
+        weber: { earSide: 'binaural', points: [] },
+      }),
+    ).toBe(false)
   })
 })

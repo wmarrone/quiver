@@ -45,9 +45,9 @@ entries:
 const mapPath = fileURLToPath(new URL('../../classification-map.yaml', import.meta.url))
 
 describe('loadMap', () => {
-  it('loads map v13 with a format on every scrub_fake entry (QVR-19-AC28)', () => {
+  it('loads map v19 with a format on every scrub_fake entry (QVR-19-AC28)', () => {
     const loaded = loadMap(mapPath)
-    expect(loaded.map.map_version).toBe(13)
+    expect(loaded.map.map_version).toBe(19)
     const tables = new Set(loaded.map.entries.map((entry) => entry.table))
     expect(tables.has('questionnaire_attestation')).toBe(true)
     expect(tables.has('attestation_review')).toBe(true)
@@ -105,7 +105,7 @@ describe('loadMap', () => {
       }
     }
     const fakes = loaded.map.entries.filter((entry) => entry.action === 'scrub_fake')
-    expect(fakes).toHaveLength(125)
+    expect(fakes).toHaveLength(126)
     for (const entry of fakes) expect(entry.fake_format).toBeTruthy()
   })
 

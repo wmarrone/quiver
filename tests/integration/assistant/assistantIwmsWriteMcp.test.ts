@@ -43,6 +43,12 @@ vi.mock('../../../apps/api/src/services/auth/tokenExchange', async (importOrigin
 
 const READ_TOOLS = [
   'list_my_orgs',
+  'get_my_account',
+  'list_admin_records',
+  'get_admin_record',
+  'get_user_access',
+  'list_feature_holders',
+  'get_access_history',
   'get_practice',
   'list_practices',
   'list_definitions',
@@ -57,6 +63,12 @@ const READ_TOOLS = [
 
 const WRITE_ON_TOOLS = [
   'list_my_orgs',
+  'get_my_account',
+  'list_admin_records',
+  'get_admin_record',
+  'get_user_access',
+  'list_feature_holders',
+  'get_access_history',
   'get_practice',
   'list_practices',
   'list_definitions',
@@ -71,6 +83,13 @@ const WRITE_ON_TOOLS = [
   'deactivate_iwms_record',
   'get_kpi_scope_tree',
   'get_kpi_history',
+  'create_admin_record',
+  'update_admin_record',
+  'delete_admin_record',
+  'preview_admin_change',
+  'apply_admin_change',
+  'bulk_invite_users',
+  'copy_user_access',
 ]
 
 const ENTITY_AUDIT_TRIGGER = 'qvr124_it_fail_location_tag_audit'
@@ -329,14 +348,15 @@ describeDb('integration: assistant IWMS write tools', () => {
   })
 
   it('kill switch off: hides write tools, refuses a replay and a composed write at the setting gate, and a downgraded grant stays read when it comes back', async () => {
+    const { org, connected } = await connectWriter('Kill switch practice', 'gia')
     const replayKey = 'offreplay1'
-    const made = await mcp(app, practice.access, createBody(6, replayKey, 'Before off'))
+    const made = await mcp(app, connected.access, createBody(6, replayKey, 'Before off'))
     expect(made.body.result.isError).toBe(false)
-    const before = await tagCount()
+    const before = await tagCount(org.id)
 
     await setAssistantSetting('platform.assistant_mcp_write', false)
     try {
-      const hidden = await mcp(app, practice.access, {
+      const hidden = await mcp(app, connected.access, {
         jsonrpc: '2.0',
         id: 7,
         method: 'tools/list',
@@ -345,15 +365,15 @@ describeDb('integration: assistant IWMS write tools', () => {
       expect(names).toEqual(READ_TOOLS)
 
       const mark = await watermark()
-      const replay = await mcp(app, practice.access, createBody(8, replayKey, 'Before off'))
+      const replay = await mcp(app, connected.access, createBody(8, replayKey, 'Before off'))
       expect(replay.body.result.isError).toBe(true)
       expect(replay.body.result.structuredContent).not.toHaveProperty('body')
       expect(JSON.stringify(replay.body.result)).not.toContain('Before off')
-      const fresh = await mcp(app, practice.access, createBody(9, 'offkey0001', 'While off'))
+      const fresh = await mcp(app, connected.access, createBody(9, 'offkey0001', 'While off'))
       expect(fresh.body.result.isError).toBe(true)
-      expect(await tagCount()).toBe(before)
+      expect(await tagCount(org.id)).toBe(before)
       expect(
-        (await rowsSince(mark, practice.userId)).filter((row) => row.action === 'assistant.mcp'),
+        (await rowsSince(mark, connected.userId)).filter((row) => row.action === 'assistant.mcp'),
       ).toEqual([])
 
       const callId = generateSlug().toLowerCase().padEnd(16, '0').slice(0, 16)
@@ -363,11 +383,11 @@ describeDb('integration: assistant IWMS write tools', () => {
         path: '/api/location-tags',
         body: JSON.stringify({ name: 'Composed while off' }),
         mcpCallId: callId,
-        authorization: `Bearer ${practice.access}`,
+        authorization: `Bearer ${connected.access}`,
         remoteAddress: '203.0.113.10',
       })
       expect(composed.status).toBe(403)
-      const refusals = (await rowsSince(mark, practice.userId)).filter(
+      const refusals = (await rowsSince(mark, connected.userId)).filter(
         (row) =>
           row.action === 'AUTHZ_FORBIDDEN' &&
           (row.details as { assistant?: { mcpCallId?: string } }).assistant?.mcpCallId === callId,
@@ -375,9 +395,9 @@ describeDb('integration: assistant IWMS write tools', () => {
       expect(refusals.map((row) => row.details)).toEqual([
         expect.objectContaining({ reason: 'write_not_permitted', gate: 'setting' }),
       ])
-      expect(await tagCount()).toBe(before)
+      expect(await tagCount(org.id)).toBe(before)
 
-      const read = await mcp(app, practice.access, {
+      const read = await mcp(app, connected.access, {
         jsonrpc: '2.0',
         id: 10,
         method: 'tools/call',
@@ -388,12 +408,12 @@ describeDb('integration: assistant IWMS write tools', () => {
       await setAssistantSetting('platform.assistant_mcp_write', true)
     }
 
-    const downgraded = await practice.agent
+    const downgraded = await connected.agent
       .post('/api/me/assistant-grant/scope')
       .send({ level: 'read' })
     expect(downgraded.status).toBe(204)
-    const after = await mcp(app, practice.access, createBody(11, 'backon0001', 'After downgrade'))
+    const after = await mcp(app, connected.access, createBody(11, 'backon0001', 'After downgrade'))
     expect(after.body.result.isError).toBe(true)
-    expect(await tagCount()).toBe(before)
+    expect(await tagCount(org.id)).toBe(before)
   })
 })

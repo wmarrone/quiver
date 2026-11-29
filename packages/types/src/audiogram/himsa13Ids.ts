@@ -1,7 +1,7 @@
 /**
  * HIMSA 1.3 record ids. Names and ids only: no paths, no XML, no expected defects.
- * QVR-61 imports this list. The four names below are the modules the pack calls
- * out. HIMSA05–HIMSA31 are placeholders until the licensed pack replaces them.
+ * QVR-61 imports this list. HIMSA01–HIMSA04 and HIMSA32–HIMSA58 name licensed
+ * pack records. HIMSA05–HIMSA31 stay synthetic stand-ins and are not replaced.
  */
 export const HIMSA_13_RECORD_IDS = [
   { id: 'HIMSA01', name: 'Measure6.4.0' },
@@ -35,6 +35,33 @@ export const HIMSA_13_RECORD_IDS = [
   { id: 'HIMSA29', name: 'synthetic-29' },
   { id: 'HIMSA30', name: 'synthetic-30' },
   { id: 'HIMSA31', name: 'synthetic-31' },
+  { id: 'HIMSA32', name: 'ACAM5_5.22.23_01' },
+  { id: 'HIMSA33', name: 'Affinity Suite 2.21.0' },
+  { id: 'HIMSA34', name: 'AudiologyEdge1.0.0' },
+  { id: 'HIMSA35', name: 'AudioscanNoahModule26.1.1_01' },
+  { id: 'HIMSA36', name: 'Avant Audiometer 3.2' },
+  { id: 'HIMSA37', name: 'Baha Fitting Software 6.0.6 AUD' },
+  { id: 'HIMSA38', name: 'Callisto Suite 1.20.0' },
+  { id: 'HIMSA39', name: 'Expressfit 6.4' },
+  { id: 'HIMSA40', name: 'Format 100 Test Audiogram' },
+  { id: 'HIMSA41', name: 'Format500CNTDNT' },
+  { id: 'HIMSA42', name: 'Format502AudSample' },
+  { id: 'HIMSA43', name: 'GSI Suite 2.11' },
+  { id: 'HIMSA44', name: 'Jabra Enhance v1.0.0' },
+  { id: 'HIMSA45', name: 'KUDUwave 1.2.0.0' },
+  { id: 'HIMSA46', name: 'Maestro 1.26.1' },
+  { id: 'HIMSA47', name: 'MedRx Studio 1.3' },
+  { id: 'HIMSA48', name: 'Noah4AudiogramModule1.5' },
+  { id: 'HIMSA49', name: 'Oscilla AudioConsole 4.5.0' },
+  { id: 'HIMSA50', name: 'OtoAccess2.2' },
+  { id: 'HIMSA51', name: 'OtoKiosk' },
+  { id: 'HIMSA52', name: 'OtoPad' },
+  { id: 'HIMSA53', name: 'Otosuite 4.92.3.386' },
+  { id: 'HIMSA54', name: 'Primus 4.0.0.0' },
+  { id: 'HIMSA55', name: 'SHOEBOX5.2AUD' },
+  { id: 'HIMSA56', name: 'SentiSentieroNoahConnectorOtomotricsBioLogicNoahConnector 2.0.0.19113' },
+  { id: 'HIMSA57', name: 'Symphony 3.0 IP' },
+  { id: 'HIMSA58', name: 'Synergy 4.0.8' },
 ] as const
 
 export type Himsa13RecordId = (typeof HIMSA_13_RECORD_IDS)[number]['id']

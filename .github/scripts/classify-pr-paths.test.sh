@@ -104,7 +104,7 @@ check_workflow() {
   ok_eq W04 no-workflow-run-on "$(wf_raw '.on | has("workflow_run")')" false
   ok_eq W05 no-pull-request-target-root "$(wf_raw 'has("pull_request_target")')" false
   ok_eq W06 no-workflow-run-root "$(wf_raw 'has("workflow_run")')" false
-  ok_eq W07 no-types "$(wf_raw '.on.pull_request | has("types")')" false
+  ok_eq W07 pr-types "$(jq -c '.on.pull_request.types' "$work/wf.json")" '["opened","synchronize","reopened","ready_for_review"]'
   ok_eq W08 no-pr-paths "$(wf_raw '.on.pull_request | has("paths")')" false
   ok_eq W09 no-pr-paths-ignore "$(wf_raw '.on.pull_request | has("paths-ignore")')" false
 
@@ -114,8 +114,13 @@ check_workflow() {
 
   ok_eq W11 permissions "$(jq -c '.permissions' "$work/wf.json")" '{"contents":"read"}'
   local job
-  for job in changes validate integration migration-lint terraform-check sanitize-integration terraform-check-security-audit; do
+  for job in changes validate migration-lint terraform-check sanitize-integration terraform-check-security-audit ci-pr-gate; do
     ok_eq "W12-${job}" "no-job-permissions-${job}" "$(wf_raw ".jobs[\"${job}\"] | has(\"permissions\")")" false
+  done
+  ok_eq W12-integration-permissions integration-permissions "$(jq -c '.jobs.integration.permissions' "$work/wf.json")" '{"contents":"read"}'
+  ok_eq W12-shard-permissions shard-permissions "$(jq -c '.jobs["integration-shard"].permissions' "$work/wf.json")" '{"contents":"read"}'
+  for job in api-unit web-unit unit-rest validate-aggregate; do
+    ok_eq "W12-${job}-permissions" "permissions-${job}" "$(jq -c ".jobs[\"${job}\"].permissions" "$work/wf.json")" '{"contents":"read"}'
   done
 
   ok_eq W13 concurrency-group "$(wf_raw '.concurrency.group')" 'ci-pr-${{ github.ref }}'
@@ -126,7 +131,11 @@ check_workflow() {
   ok_eq W18 changes-timeout "$(wf_raw '.jobs.changes["timeout-minutes"]')" 5
   ok_eq W19 changes-output "$(wf_raw '.jobs.changes.outputs.plan_only')" '${{ steps.classify.outputs.plan_only }}'
 
-  ok_eq W20 validate-name "$(wf_raw '.jobs.validate.name')" 'lint, typecheck, build, unit tests'
+  ok_eq W20 validate-aggregate-name "$(wf_raw '.jobs["validate-aggregate"].name')" 'lint, typecheck, build, unit tests'
+  ok_eq W20a validate-name "$(wf_raw '.jobs.validate.name')" 'lint, typecheck, build'
+  ok_eq W20b api-unit-name "$(wf_raw '.jobs["api-unit"].name')" 'API unit shard ${{ matrix.shard }}/2'
+  ok_eq W20c web-unit-name "$(wf_raw '.jobs["web-unit"].name')" 'web unit shard ${{ matrix.shard }}/1'
+  ok_eq W20d unit-rest-name "$(wf_raw '.jobs["unit-rest"].name')" 'unit tests (other packages)'
   ok_eq W21 integration-name "$(wf_raw '.jobs.integration.name')" 'API integration tests'
   ok_eq W22 migration-name "$(wf_raw '.jobs["migration-lint"].name')" 'migration contract lint'
   ok_eq W23 terraform-name "$(wf_raw '.jobs["terraform-check"].name')" 'terraform fmt & validate (${{ matrix.env }})'
@@ -138,7 +147,7 @@ check_workflow() {
   local fast_if guard_if always_if echo_if heavy_if
   fast_if=$(
     cat <<'EOF'
-${{ always() && (cancelled() || !(needs.changes.result == 'success' && needs.changes.outputs.plan_only == 'true')) }}
+${{ always() && github.event.pull_request.draft != true && (cancelled() || !(needs.changes.result == 'success' && needs.changes.outputs.plan_only == 'true')) }}
 EOF
   )
   guard_if=$(
@@ -146,7 +155,7 @@ EOF
 ${{ cancelled() || needs.changes.result != 'success' || (needs.changes.outputs.plan_only != 'true' && needs.changes.outputs.plan_only != 'false') }}
 EOF
   )
-  always_if='${{ always() }}'
+  always_if='${{ always() && github.event.pull_request.draft != true }}'
   echo_if=$(
     cat <<'EOF'
 ${{ !cancelled() && needs.changes.outputs.plan_only == 'true' }}
@@ -157,8 +166,12 @@ EOF
 ${{ needs.changes.outputs.plan_only != 'true' }}
 EOF
   )
-  for job in validate integration migration-lint sanitize-integration; do
-    ok_eq "W28-${job}" "needs-${job}" "$(wf_raw ".jobs[\"${job}\"].needs")" changes
+  for job in validate migration-lint sanitize-integration api-unit web-unit unit-rest validate-aggregate; do
+    if [ "$job" = validate-aggregate ]; then
+      ok_eq "W28-${job}" "needs-${job}" "$(wf_raw ".jobs[\"${job}\"].needs | join(\",\")")" 'changes,validate,api-unit,web-unit,unit-rest'
+    else
+      ok_eq "W28-${job}" "needs-${job}" "$(wf_raw ".jobs[\"${job}\"].needs")" changes
+    fi
     ok_eq "W29-${job}" "fast-if-${job}" "$(wf_raw ".jobs[\"${job}\"].if")" "$fast_if"
     ok_eq "W30-${job}" "first-step-${job}" "$(wf_raw ".jobs[\"${job}\"].steps[0].name")" 'Require a valid path classification'
     ok_eq "W33-${job}" "guard-if-${job}" "$(wf_raw ".jobs[\"${job}\"].steps[0].if")" "$guard_if"
@@ -170,30 +183,47 @@ EOF
   done
 
   local i count uses ifv
-  for job in validate migration-lint; do
+  # Upload steps carry the W98 if (always && !cancelled). Every other step
+  # after the classification guard has no if, so a unit-test step cannot skip.
+  for job in validate migration-lint api-unit web-unit unit-rest validate-aggregate; do
     count=$(wf_raw ".jobs[\"${job}\"].steps | length")
     i=1
     while [ "$i" -lt "$count" ]; do
-      ok_eq "W39-${job}-${i}" "no-if-${job}-${i}" "$(wf_raw ".jobs[\"${job}\"].steps[${i}] | has(\"if\")")" false
+      uses=$(wf_raw ".jobs[\"${job}\"].steps[${i}].uses")
+      case "$uses" in
+        actions/upload-artifact@*) ;;
+        *)
+          ok_eq "W39-${job}-${i}" "no-if-${job}-${i}" "$(wf_raw ".jobs[\"${job}\"].steps[${i}] | has(\"if\")")" false
+          ;;
+      esac
       i=$((i + 1))
     done
   done
 
-  count=$(wf_raw '.jobs.integration.steps | length')
-  i=1
-  while [ "$i" -lt "$count" ]; do
-    uses=$(wf_raw ".jobs.integration.steps[${i}].uses")
-    if [ "$uses" = 'actions/upload-artifact@v4' ]; then
-      ok_eq W40 upload-if "$(wf_raw ".jobs.integration.steps[${i}].if")" 'always() && !cancelled()'
-    else
-      ok_eq "W41-${i}" "integration-no-if-${i}" "$(wf_raw ".jobs.integration.steps[${i}] | has(\"if\")")" false
-    fi
-    i=$((i + 1))
-  done
+  ok_eq W40 integration-skip-name "$(wf_raw '.jobs.integration.steps[1].name')" 'Plan-only or research-only PR; API integration not affected'
+  ok_eq W41 integration-skip-if "$(wf_raw '.jobs.integration.steps[1].if')" "$echo_if"
+  ok_eq W21b shard-name "$(wf_raw '.jobs["integration-shard"].name')" 'API integration shard ${{ matrix.shard }}/2'
+  ok_eq W28-shard shard-needs "$(wf_raw '.jobs["integration-shard"].needs')" changes
+  ok_eq W29-shard shard-if "$(wf_raw '.jobs["integration-shard"].if')" "$fast_if"
+  ok_eq W28-integration integration-needs "$(wf_raw '.jobs.integration.needs | join(",")')" 'changes,integration-shard'
+  ok_eq W29-integration integration-if "$(wf_raw '.jobs.integration.if')" "$always_if"
+  ok_eq W30-integration integration-guard "$(wf_raw '.jobs.integration.steps[0].name')" 'Require a valid path classification'
 
   ok_eq W42 terraform-needs "$(wf_raw '.jobs["terraform-check"].needs')" changes
   ok_eq W43 terraform-if "$(wf_raw '.jobs["terraform-check"].if')" "$always_if"
   ok_eq W44 terraform-fail-fast "$(wf_raw '.jobs["terraform-check"].strategy["fail-fast"]')" false
+  ok_eq W44-api-unit api-unit-fail-fast "$(wf_raw '.jobs["api-unit"].strategy["fail-fast"]')" false
+  ok_eq W44-web-unit web-unit-fail-fast "$(wf_raw '.jobs["web-unit"].strategy["fail-fast"]')" false
+  ok_eq W45-api-unit api-unit-shards "$(jq -c '.jobs["api-unit"].strategy.matrix.shard' "$work/wf.json")" '[1,2]'
+  ok_eq W45-web-unit web-unit-shards "$(jq -c '.jobs["web-unit"].strategy.matrix.shard' "$work/wf.json")" '[1]'
+  ok_eq W152 validate-has-no-unit-test "$(jq -r '[.jobs.validate.steps[] | .run // empty | select(. == "pnpm test")] | length' "$work/wf.json")" 0
+  ok_eq W153 coverage-job "$(jq -r '[.jobs | to_entries[] | select(any(.value.steps[]?; ((.run // "") | tostring | contains("test:coverage")))) | .key] | join(",")' "$work/wf.json")" validate-aggregate
+  local rest_run
+  rest_run=$(wf_raw '[.jobs["unit-rest"].steps[].run // empty] | join("\n")')
+  ok_has W154 unit-rest-continue "$rest_run" '--continue'
+  ok_has W155 unit-rest-excludes-api "$rest_run" '--filter=!@quiver/api'
+  ok_has W156 unit-rest-excludes-web "$rest_run" '--filter=!@quiver/web'
+  ok_has W157 unit-rest-fetches-master "$rest_run" 'git fetch --no-tags --depth=1 origin master:refs/remotes/origin/master'
   ok_eq W45 terraform-matrix "$(jq -c '.jobs["terraform-check"].strategy.matrix.env' "$work/wf.json")" '["test","prod","sanitize"]'
   ok_eq W46 terraform-default-wd "$(wf_raw '.jobs["terraform-check"].defaults.run["working-directory"]')" 'infra/envs/${{ matrix.env }}'
   ok_eq W47 tf-step0 "$(wf_raw '.jobs["terraform-check"].steps[0].name')" 'Require a valid path classification'
@@ -239,12 +269,14 @@ EOF
   self_test_run=$(wf_raw '.jobs.changes.steps[1].run')
   ok_has W72 self-test-script "$self_test_run" 'bash .github/scripts/classify-pr-paths.test.sh'
   ok_eq W73 classify-id "$(wf_raw '.jobs.changes.steps[2].id')" classify
-  ok_eq W74 changes-step-count "$(wf_raw '.jobs.changes.steps | length')" 3
+  ok_eq W74 changes-step-count "$(wf_raw '.jobs.changes.steps | length')" 5
   local ci=0
-  while [ "$ci" -lt 3 ]; do
+  while [ "$ci" -lt 5 ]; do
     ok_eq "W75-${ci}" "changes-no-if-${ci}" "$(wf_raw ".jobs.changes.steps[${ci}] | has(\"if\")")" false
     ci=$((ci + 1))
   done
+  ok_eq W158 turbo-pin-run "$(wf_raw '.jobs.changes.steps[3].run')" 'bash .github/scripts/pin-turbo.test.sh'
+  ok_eq W159 turbo-pin-name "$(wf_raw '.jobs.changes.steps[3].name')" 'Turbo pin self-test'
 
   local classify_run
   classify_run=$(cat "$MERGE_SCRIPT")
@@ -288,8 +320,11 @@ EOF
   done
 
   local uses_bad
-  uses_bad=$(jq -r '[.. | objects | .uses // empty] | map(select(. != "actions/checkout@v5" and . != "actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09" and . != "pnpm/action-setup@v5" and . != "actions/setup-node@v5" and . != "actions/upload-artifact@v4" and . != "hashicorp/setup-terraform@v4")) | length' "$work/wf.json")
+  uses_bad=$(jq -r '[.. | objects | .uses // empty] | map(select(. != "actions/checkout@v5" and . != "actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09" and . != "pnpm/action-setup@v5" and . != "actions/setup-node@v5" and . != "actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02" and . != "actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093" and . != "hashicorp/setup-terraform@v4")) | length' "$work/wf.json")
   ok_eq W91 action-pins "$uses_bad" 0
+  local download_extra
+  download_extra=$(jq -r '[.. | objects | select((.uses // "") | startswith("actions/download-artifact@")) | .with // {} | to_entries[] | select(.key == "run-id" or .key == "github-token") | .key] | length' "$work/wf.json")
+  ok_eq W91-download same-run-download "$download_extra" 0
 
   local needle
   for needle in 'shrinks this allowlist' 'does not read plan_only' '.cursor/plans/.+\.md' 'docs/research/.+\.md'; do
@@ -845,6 +880,42 @@ if [ "$mv_ok" -ne 1 ]; then
 else
   evaluate G04 false every-to-any git-mv-no-renames "$pay"
 fi
+
+golden_word() {
+  local payload=$1
+  GOLDEN_CLASSIFY_STDIN=1 bash "$ROOT/.github/scripts/classify-sanitize-golden.sh" <"$payload"
+}
+
+golden_case() {
+  local id=$1 want=$2 payload=$3 got
+  got=$(golden_word "$payload")
+  if [ "$got" = "$want" ]; then
+    printf 'WORKFLOW\t%s\tPASS\tgolden-%s\n' "$id" "$want"
+  else
+    printf 'WORKFLOW\t%s\tRED\tgolden-%s\n' "$id" "$want"
+    failures=$((failures + 1))
+  fi
+}
+
+record() {
+  printf ':100644 100644 aaaaaaaa bbbbbbbb M\0%s\0' "$1"
+}
+
+golden_one="$work/golden-one"
+record 'infra/ops/sanitize/src/cli.ts' >"$golden_one"
+golden_case G256-sanitize true "$golden_one"
+record 'apps/api/src/migrations/One.ts' >"$golden_one"
+golden_case G256-migration true "$golden_one"
+record 'apps/api/src/db/data-source.ts' >"$golden_one"
+golden_case G256-datasource true "$golden_one"
+record 'packages/types/src/index.ts' >"$golden_one"
+golden_case G256-types true "$golden_one"
+record '.github/workflows/ci-pr.yml' >"$golden_one"
+golden_case G256-workflow true "$golden_one"
+record 'docs/sanitized-data-operations.md' >"$golden_one"
+golden_case G256-docs false "$golden_one"
+: >"$golden_one"
+golden_case G256-empty false "$golden_one"
 
 if [ "$failures" -eq 0 ]; then
   printf 'RESULT\tPASS\tfailures:0\n'

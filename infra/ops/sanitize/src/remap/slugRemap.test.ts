@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { MapEntry } from '../map/mapSchema.js'
 import type { LiveSchema, SqlConn } from '../schema-coverage/liveSchema.js'
+import { isCount, isTransactionStatement } from '../testSetup/pagedSql.js'
 import {
   assignSlugValues,
   chooseSlug,
@@ -9,6 +10,7 @@ import {
   ownerFor,
   pepperSlugHash,
   slugDomain,
+  SLUGMAP_SQL,
   slugRemap,
   type SlugRow,
 } from './slugRemap.js'
@@ -101,19 +103,22 @@ describe('slug remap', () => {
       triggers: [],
     }
     const calls: string[] = []
-    const pages = [
-      [{ run_id: 'run' }],
-      [{ id: 1, slug: 'abcdefghijklmnopqrstuvwx' }],
-      [{ id: 2, slug: 'abcdefghijklmnopqrstuvwx' }],
-      [],
-      [{ slug: 'not-in-the-map' }],
-      [],
+    const duplicates = [
+      { id: 1, slug: 'abcdefghijklmnopqrstuvwx' },
+      { id: 2, slug: 'abcdefghijklmnopqrstuvwx' },
     ]
     const conn: SqlConn = {
-      async query(sql: string) {
+      async query(sql: string, params?: unknown[]) {
         calls.push(sql)
-        if (!sql.startsWith('SELECT')) return [[], []]
-        return [pages.shift() ?? [], []]
+        if (sql.includes('_sanitize_clone_watermark')) return [[{ run_id: 'run' }], []]
+        if (isTransactionStatement(sql)) return [[], []]
+        if (isCount(sql)) return [[{ n: sql.includes('`auth_domain`') ? 2 : 0 }], []]
+        if (sql.includes('FROM `auth_domain` WHERE `id` >')) {
+          const after = Number(params?.[0])
+          return [duplicates.filter((row) => row.id > after).slice(0, 1), []]
+        }
+        if (sql.startsWith('SELECT DISTINCT')) return [[{ slug: 'not-in-the-map' }], []]
+        return [[], []]
       },
     }
     await slugRemap(
@@ -137,10 +142,18 @@ describe('slug remap', () => {
       ],
       pepper,
       'run',
+      undefined,
+      1,
     )
     expect(calls.some((sql) => sql.includes('_sanitize_slugmap'))).toBe(true)
     expect(calls.some((sql) => sql.includes('COLLATE utf8mb4_bin'))).toBe(true)
     expect(calls.some((sql) => sql.includes('UPDATE `copy`'))).toBe(true)
+    // The owner is written by one join after its pages, not by a CASE statement per page.
+    expect(calls.filter((sql) => sql.startsWith('UPDATE `auth_domain`'))).toHaveLength(1)
+    expect(calls.some((sql) => sql.includes('CASE'))).toBe(false)
+    // The map column is binary itself, so the join needs no COLLATE on the map side.
+    expect(SLUGMAP_SQL).toContain('`old_slug` CHAR(24) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin')
+    expect(calls.some((sql) => sql.includes('m.old_slug COLLATE'))).toBe(false)
   })
 })
 

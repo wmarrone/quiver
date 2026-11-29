@@ -3,8 +3,6 @@ import { applyArrowImportanceOverlay } from '../asiArrowWeighting'
 import { computePrimaryMonauralSii } from '../siiEngine'
 import { SII_THIRD_OCTAVE_FREQUENCIES } from '../asiThirdOctaveConfig'
 import { buildAllBandInputsFromSourcedThresholds } from '../siiEngine'
-import { retsplByFrequency } from '../asiBandConfig'
-import { SII_THIRD_OCTAVE_BAND_TABLE } from '../asiThirdOctaveConfig'
 
 describe('asiArrowWeighting', () => {
   it('identity overlay leaves bands unchanged', () => {
@@ -16,7 +14,6 @@ describe('asiArrowWeighting', () => {
     )
     const { inputs, thresholdSources } = buildAllBandInputsFromSourcedThresholds({
       frequencies: SII_THIRD_OCTAVE_FREQUENCIES,
-      retsplByFreq: retsplByFrequency(SII_THIRD_OCTAVE_BAND_TABLE),
       thresholdByFreq: thresholds,
     })
     const raw = computePrimaryMonauralSii(inputs, thresholdSources).bands
@@ -36,7 +33,6 @@ describe('asiArrowWeighting', () => {
     )
     const { inputs, thresholdSources } = buildAllBandInputsFromSourcedThresholds({
       frequencies: SII_THIRD_OCTAVE_FREQUENCIES,
-      retsplByFreq: retsplByFrequency(SII_THIRD_OCTAVE_BAND_TABLE),
       thresholdByFreq: thresholds,
     })
     const raw = computePrimaryMonauralSii(inputs, thresholdSources).bands

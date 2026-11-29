@@ -30,18 +30,16 @@ check_pull_request_trigger_only() {
 
 check_heavy_steps_unskippable() {
   local fast_if=$1 always_if=$2 heavy_if=$3 false_green
-  # A required job stays red when its heavy steps did not run, except the
-  # fast path where changes succeeded with plan_only=true. A job if that
-  # is true on a code PR cannot pair with any other step-level skip.
-  # A step-level if on pnpm test is that skip, and this check goes red.
+  local golden_if='${{ needs.changes.outputs.sanitize_golden == '"'"'true'"'"' }}'
   false_green=$(
     jq -r \
       --arg fast_if "$fast_if" \
       --arg always_if "$always_if" \
       --arg heavy_if "$heavy_if" \
+      --arg golden_if "$golden_if" \
       '
       def problems:
-        ["validate", "integration", "migration-lint", "terraform-check", "sanitize-integration", "terraform-check-security-audit"][] as $job
+        ["validate", "api-unit", "web-unit", "unit-rest", "validate-aggregate", "integration", "integration-shard", "migration-lint", "terraform-check", "sanitize-integration", "terraform-check-security-audit"][] as $job
         | .jobs[$job] as $spec
         | ($spec.if // "") as $jif
         | if ($jif != $fast_if and $jif != $always_if) then
@@ -52,10 +50,12 @@ check_heavy_steps_unskippable() {
             | ($entry.value) as $step
             | ($step.name // $step.uses // ($i | tostring)) as $name
             | ($step.uses // "") as $uses
-            | if ($name == "Require a valid path classification" or $name == "Plan-only PR, Terraform not affected") then
+            | if ($name == "Require a valid path classification" or $name == "Plan-only PR, Terraform not affected" or $name == "Plan-only or research-only PR; API integration not affected" or ($name == "Sanitize golden output on a freshly migrated schema" and ($step.if // "") == $golden_if)) then
                 empty
-              elif ($uses == "actions/upload-artifact@v4") then
-                if (($step.if // "") != "always() && !cancelled()") then
+              elif ($uses | startswith("actions/upload-artifact@")) then
+                if ($jif == $fast_if and ($step.if // "") != "always() && !cancelled()") then
+                  "\($job) upload-if"
+                elif ($jif == $always_if and ($step.if // "") != $heavy_if) then
                   "\($job) upload-if"
                 else
                   empty

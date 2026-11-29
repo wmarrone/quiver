@@ -9,12 +9,18 @@ export default defineConfig({
     environment: 'jsdom',
     globals: true,
     setupFiles: ['./src/__tests__/setup.ts'],
+    // The Bullseye audiogram surface renders Recharts; CI chart tests sit near the 5s default.
+    testTimeout: 30_000,
   },
   resolve: {
     alias: {
       '@': path.resolve(__dirname, './src'),
       '@quiver/api-client': path.resolve(__dirname, '../../packages/api-client/src/index.ts'),
       '@quiver/types': path.resolve(__dirname, '../../packages/types/src/index.ts'),
+      '@quiver/care-presenter': path.resolve(
+        __dirname,
+        '../../packages/care-presenter/src/index.ts',
+      ),
       '@quiver/definitions': path.resolve(__dirname, '../../packages/definitions/src/index.ts'),
       '@quiver/core-ui/components': path.resolve(
         __dirname,

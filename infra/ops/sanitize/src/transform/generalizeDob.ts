@@ -22,7 +22,7 @@ function firstOfMonth(value: string): string {
   return `${String(date.year).padStart(4, '0')}-${month}-01`
 }
 
-function capToAge90(asOf: string): string {
+export function capToAge90(asOf: string): string {
   const on = parseIsoDate(asOf)
   const year = String(on.year - 90).padStart(4, '0')
   return `${year}-01-01`

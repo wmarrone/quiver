@@ -33,6 +33,7 @@ export function roleKeyDisplayLabel(role: RoleKey): string {
 
 const AUD_PRACTICE = ORG_TYPE_BY_KEY.get('aud_practice')!.code
 const ENT_PRACTICE = ORG_TYPE_BY_KEY.get('ent_practice')!.code
+const NETWORK = ORG_TYPE_BY_KEY.get('network')!.code
 const PLATFORM = ORG_TYPE_BY_KEY.get('platform')!.code
 
 /** True when `orgType` is Audiology or ENT practice (HIPAA CE practices). */
@@ -46,23 +47,34 @@ export function orgUsesNonclinicalGrants(orgType: number, isPracticeGroup: boole
 }
 
 /**
- * Role keys derived from the user's **home** organization type and flags.
- * Used with `effectiveOrgType` for feature resolution (defaults are per effective org type + role).
+ * True when memberships in this org use the practice role vocabulary
+ * (`practice_manager`, `practice_provider`, `practice_pcc`).
+ */
+export function orgUsesPracticeRoles(orgType: number, isPracticeGroup: boolean): boolean {
+  if (orgType === PLATFORM) {
+    return false
+  }
+  return isPracticeOrgTypeCode(orgType) || (orgType === NETWORK && isPracticeGroup)
+}
+
+/**
+ * Role keys derived from the user's **home** organization type, practice-group flag, and flags.
  *
- * - Practice: manager (`isAdmin`), provider (`isProvider` without admin), PCC (neither).
- *   Manager who also provides: both `practice_manager` and `practice_provider` (union for features).
  * - Platform: `platform_admin` | `platform_user`.
- * - Other org types: `org_admin` | `org_user`.
+ * - Practice OR practice-group Network: manager (`isAdmin`), provider (`isProvider` without admin),
+ *   PCC (neither). Manager who also provides gets both `practice_manager` and `practice_provider`.
+ * - Other customer org types (including regular Networks): `org_admin` | `org_user`.
  */
 export function roleKeysForUser(
   homeOrgType: number,
+  isPracticeGroup: boolean,
   isAdmin: boolean,
   isProvider: boolean,
 ): readonly RoleKey[] {
   if (homeOrgType === PLATFORM) {
     return [isAdmin ? 'platform_admin' : 'platform_user']
   }
-  if (isPracticeOrgTypeCode(homeOrgType)) {
+  if (orgUsesPracticeRoles(homeOrgType, isPracticeGroup)) {
     if (isAdmin && isProvider) {
       return ['practice_manager', 'practice_provider']
     }
@@ -75,4 +87,16 @@ export function roleKeysForUser(
     return ['practice_pcc']
   }
   return [isAdmin ? 'org_admin' : 'org_user']
+}
+
+/** Display label matching the web org switcher (`Manager · Provider`, `PCC`, `Admin`, `User`). */
+export function formatMembershipRoleLabel(
+  orgType: number,
+  isPracticeGroup: boolean,
+  isAdmin: boolean,
+  isProvider: boolean,
+): string {
+  return roleKeysForUser(orgType, isPracticeGroup, isAdmin, isProvider)
+    .map((r) => roleKeyDisplayLabel(r))
+    .join(' · ')
 }

@@ -1,6 +1,6 @@
 import type { DataSource } from 'typeorm'
 import { activePatientSql } from './activePatient'
-import type { PatientMeasuresHarvestState } from '@quiver/types'
+import type { NoahParseRejectionReason, PatientMeasuresHarvestState } from '@quiver/types'
 import { adaptSunoNoahAction } from '../../cdr/adapters/suno/noahClinicalAction'
 import { isProjectableClinicalAction } from '../../cdr/adapters/suno/noahExportTypeMap'
 import {
@@ -45,6 +45,7 @@ export type NoahClinicalPatientStats = {
   devicesEnriched: number
   skipped: number
   decodeFailures: number
+  parseRejected?: Record<NoahParseRejectionReason, number>
   status: 'ok' | 'failed'
   error?: string
 }
@@ -242,6 +243,7 @@ export async function harvestNoahClinicalBatch(params: {
       params.counts.skipped += upsertCounters.skipped
       patientStats.skipped = upsertCounters.skipped
       patientStats.decodeFailures = upsertCounters.decodeFailures
+      patientStats.parseRejected = upsertCounters.parseRejected
       patientStats.measuresWritten = upsertCounters.measuresWritten
       patientStats.devicesEnriched = upsertCounters.devicesEnriched
       totalDecodeFailures += upsertCounters.decodeFailures

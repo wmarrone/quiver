@@ -1,4 +1,4 @@
-import { generateSlug } from '@quiver/types'
+import { generateSlug, type AssistantConnectorKind } from '@quiver/types'
 import type { FieldPurpose } from '../crypto/EncryptedFieldService'
 import {
   ASSISTANT_CODE_TTL_MS,
@@ -64,6 +64,8 @@ export type ApproveInput = {
   oauthClientId: string
   /** Absent is read. Write is stored only when the consent path passes read_write. */
   scopeLevel?: AssistantScopeLevel
+  /** Connector kind derived from redirect URI at approve time. */
+  connectorKind?: AssistantConnectorKind | null
 }
 
 export type ApproveResult = {
@@ -179,6 +181,7 @@ export class AssistantOAuthTransactionService {
         cognitoUsername: loaded.cognitoUsername ?? '',
         cognitoOriginJti: loaded.cognitoOriginJti,
         scopeLevel: input.scopeLevel ?? 'read',
+        connectorKind: input.connectorKind ?? null,
       })
       let code: string | null = null
       const next: AssistantTxRow = {

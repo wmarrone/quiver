@@ -123,7 +123,7 @@ export function createDocumentController(
         return
       }
       const ht = hostTypeKey(d.hostType)
-      if (!(await assertHostFeature(dataSource, p, ht, req, res))) return
+      if (!(await assertHostFeature(dataSource, p, ht, req, res, { hostOrgId: d.orgId }))) return
       if (!(await hostVisibleInNonclinicalScope(dataSource, p.nonclinicalScope, ht, d.hostId))) {
         sendOutOfUnitScopeNotFound(res, 'Document not found')
         return
@@ -184,7 +184,7 @@ export function createDocumentController(
         return
       }
       const ht = hostTypeKey(d.hostType)
-      if (!(await assertHostFeature(dataSource, p, ht, req, res))) return
+      if (!(await assertHostFeature(dataSource, p, ht, req, res, { hostOrgId: d.orgId }))) return
       if (!(await hostVisibleInNonclinicalScope(dataSource, p.nonclinicalScope, ht, d.hostId))) {
         sendOutOfUnitScopeNotFound(res, 'Document not found')
         return

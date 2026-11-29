@@ -4,7 +4,9 @@ import {
   PutLogEventsCommand,
   ResourceAlreadyExistsException,
 } from '@aws-sdk/client-cloudwatch-logs'
+import { PHASES } from '../measure/progress.js'
 import { formatWord } from '../pin/reasons.js'
+import type { JsonKeyDrop } from '../schema-coverage/jsonDropWarning.js'
 import { purposeCheck } from './purposeCheck.js'
 
 export type AuditSmoke = 'pass' | 'fail' | 'not_run'
@@ -78,8 +80,18 @@ export interface RunFinalInput extends RunStartInput {
   teardown: TeardownResult
   quarantineCounts?: { column: string; reason: string; rows: number }[]
   quarantineHashes?: readonly QuarantineAuditHash[]
-  /** Closed reason code, or null when the run was not refused by the pin. */
+  /**
+   * A pin or schema refusal code, or `unmapped_json_path` with an optional `:<table>.<path>`
+   * (never a stored value), or null.
+   */
   reason?: string | null
+  /** Dropped unknown keys. Empty when none. Paths are mapped ancestors, never raw keys. */
+  jsonKeyDrops?: readonly JsonKeyDrop[]
+  /** Wall-clock per phase. Absent keys are phases the run did not reach. */
+  phaseTotals?: Readonly<Record<string, { ms: number; rows: number }>>
+  cloneReadyAt?: string | null
+  writesStartAt?: string | null
+  cloneReadyToFinalMs?: number | null
 }
 
 /** One keyed hash. The table, column, and reason stay with the hash. */
@@ -90,7 +102,7 @@ export interface QuarantineAuditHash {
   hash: string
 }
 
-const HASH_BUDGET = 150_000
+export const HASH_BUDGET = 150_000
 
 /** Split so each group’s JSON stays inside the CloudWatch budget. Hashes are not shortened. */
 function hashBytes(row: QuarantineAuditHash): number {
@@ -243,10 +255,36 @@ export function buildRunCheck(input: {
   return line
 }
 
+const ISO_INSTANT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/
+
+function assertTimings(input: RunFinalInput): void {
+  for (const [phase, total] of Object.entries(input.phaseTotals ?? {})) {
+    if (!(PHASES as readonly string[]).includes(phase)) throw new Error('audit phase_totals key')
+    if (
+      !Number.isFinite(total.ms) ||
+      total.ms < 0 ||
+      !Number.isFinite(total.rows) ||
+      total.rows < 0
+    ) {
+      throw new Error('audit phase_totals value')
+    }
+  }
+  for (const stamp of [input.cloneReadyAt, input.writesStartAt]) {
+    if (stamp !== null && stamp !== undefined && !ISO_INSTANT.test(stamp)) {
+      throw new Error('audit timestamp is invalid')
+    }
+  }
+  const span = input.cloneReadyToFinalMs
+  if (span !== null && span !== undefined && (!Number.isFinite(span) || span < 0)) {
+    throw new Error('audit clone_ready_to_final_ms is invalid')
+  }
+}
+
 export function buildRunFinal(input: RunFinalInput): Record<string, unknown> {
   if (!Number.isFinite(input.jsonWalkMs) || input.jsonWalkMs < 0) {
     throw new Error('audit json_walk_ms is invalid')
   }
+  assertTimings(input)
   const hashes = input.quarantineHashes ?? []
   if (Buffer.byteLength(JSON.stringify(hashes)) > HASH_BUDGET) {
     throw new Error('audit quarantine exceeds 200 KB')
@@ -261,8 +299,13 @@ export function buildRunFinal(input: RunFinalInput): Record<string, unknown> {
     pack_sha256: input.packSha256,
     teardown: input.teardown,
     reason: input.reason ?? null,
+    json_key_drops: input.jsonKeyDrops ?? [],
     quarantine_counts: input.quarantineCounts ?? [],
     quarantine_hashes: hashes,
+    phase_totals: input.phaseTotals ?? {},
+    clone_ready_at: input.cloneReadyAt ?? null,
+    writes_start_at: input.writesStartAt ?? null,
+    clone_ready_to_final_ms: input.cloneReadyToFinalMs ?? null,
   }
   assertNoSecret(line, input.pepper)
   return line
@@ -368,7 +411,7 @@ export function buildFetchOutcome(input: FetchOutcomeInput): Record<string, unkn
   return line
 }
 
-/** One JSON line per event, on a stream the caller names (`run/<id>` or `fetch/<id>/<epoch>`). */
+/** One JSON line per event, on a stream the caller names (`run/<id>`, `fetch/<id>/<epoch>` or `stop/<id>/<epoch>`). */
 export interface AuditSink {
   write: (stream: string, line: Record<string, unknown>) => Promise<void>
 }
@@ -380,7 +423,7 @@ export interface AuditSinkOptions {
 }
 
 const STREAM =
-  /^(?:run|fetch)\/\d{8}-[0-9a-f]{8}(?:\/\d+)?$|^start\/\d{8}-[0-9a-f]{8}$|^reap\/[A-Za-z0-9_-]{1,40}$/
+  /^(?:run|fetch)\/\d{8}-[0-9a-f]{8}(?:\/\d+)?$|^start\/\d{8}-[0-9a-f]{8}$|^stop\/\d{8}-[0-9a-f]{8}\/\d+$|^reap\/[A-Za-z0-9_-]{1,40}$/
 
 /**
  * Audit sink backed by CloudWatch Logs. The group is write-only for the roles
@@ -392,7 +435,9 @@ export function createAuditSink(options: AuditSinkOptions): AuditSink {
   return {
     write: async (stream, line) => {
       if (!STREAM.test(stream)) {
-        throw new Error('audit stream name is not run/<id>, fetch/<id>, start/<id>, or reap/<pass>')
+        throw new Error(
+          'audit stream name is not run/<id>, fetch/<id>, start/<id>, stop/<id>/<epoch>, or reap/<pass>',
+        )
       }
       if (!created.has(stream)) {
         try {

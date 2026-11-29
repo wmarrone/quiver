@@ -31,6 +31,7 @@ import {
   loadTagSlugsByLocationIds,
   locationToResponse,
 } from '../services/iwmsReads/locations'
+import { storedBoolean } from '../services/iwmsReads/storedBoolean'
 import {
   loadOrgOwnerLabels,
   resolveOpsWriteTarget,
@@ -256,6 +257,7 @@ export function createLocationController(dataSource: DataSource): {
       const v = parsed.value
       const target = await resolveOpsWriteTarget(dataSource, p, {
         ownerPracticeSlug: v.ownerPracticeSlug,
+        featureKeys: ['org-admin.locations.manage', 'operational.facilities.manage'],
         res,
       })
       if (target == null) return
@@ -457,10 +459,15 @@ export function createLocationController(dataSource: DataSource): {
         return
       }
       const v = parsed.value
-      const scopeOrgIds = await resolveReadableOpsScopeOrgIds(dataSource, p)
-      const existing = await dataSource.getRepository(Location).findOne({
-        where: { slug: slugParsed, orgId: In(scopeOrgIds) },
+      const scopeOrgIds = await resolveReadableOpsScopeOrgIds(dataSource, p, {
+        featureKeys: ['org-admin.locations.manage', 'operational.facilities.manage'],
       })
+      const existing =
+        scopeOrgIds.length === 0
+          ? null
+          : await dataSource.getRepository(Location).findOne({
+              where: { slug: slugParsed, orgId: In(scopeOrgIds) },
+            })
       if (existing == null || existing.deactivatedAt != null) {
         sendProblem(res, 404, PROBLEM_TYPES.notFound, 'Location not found')
         return
@@ -473,6 +480,7 @@ export function createLocationController(dataSource: DataSource): {
       const existingOwnerSlug = existingOwnerLabels.get(existing.orgId)?.slug ?? null
       const target = await resolveOpsWriteTarget(dataSource, p, {
         ownerPracticeSlug: existing.orgId === p.effectiveOrgId ? null : existingOwnerSlug,
+        featureKeys: ['org-admin.locations.manage', 'operational.facilities.manage'],
         res,
       })
       if (target == null) return
@@ -517,6 +525,7 @@ export function createLocationController(dataSource: DataSource): {
       if (nextTagIds === null) return
       let saved: Location
       let changed: string[] = []
+      let flagChanges: { hasMortgage?: { from: boolean | null; to: boolean | null } } = {}
       let queuedWork: LocationResponse['backgroundWork'] = null
       let move: LocationUnitMoveFields | undefined
       try {
@@ -527,6 +536,7 @@ export function createLocationController(dataSource: DataSource): {
             return null
           }
           const ch: string[] = []
+          const mortgageChanges: { hasMortgage?: { from: boolean | null; to: boolean | null } } = {}
           const previousTimeZone = l.timeZone
           if (v.name != null) {
             l.name = v.name
@@ -562,8 +572,13 @@ export function createLocationController(dataSource: DataSource): {
             ch.push('tenure')
           }
           if ('hasMortgage' in v) {
-            l.hasMortgage = v.hasMortgage ?? null
-            ch.push('hasMortgage')
+            const next = v.hasMortgage ?? null
+            const stored = storedBoolean(l.hasMortgage)
+            if (next !== stored) {
+              l.hasMortgage = next
+              ch.push('hasMortgage')
+              mortgageChanges.hasMortgage = { from: stored, to: next }
+            }
           }
           if ('occupiedSince' in v) {
             l.occupiedSince = v.occupiedSince ?? null
@@ -626,7 +641,7 @@ export function createLocationController(dataSource: DataSource): {
             actingAsUserId: p.actingAsUserId,
             recordJobAudit: false,
           })
-          return { row, ch, backgroundWork, unitMove }
+          return { row, ch, backgroundWork, unitMove, flagChanges: mortgageChanges }
         })
         if (result == null) {
           sendProblem(res, 404, PROBLEM_TYPES.notFound, 'Location not found')
@@ -634,6 +649,7 @@ export function createLocationController(dataSource: DataSource): {
         }
         saved = result.row
         changed = result.ch
+        flagChanges = result.flagChanges
         queuedWork = result.backgroundWork
         move = result.unitMove
       } catch (e) {
@@ -660,6 +676,7 @@ export function createLocationController(dataSource: DataSource): {
             resourceId: saved.id,
             details: {
               changed,
+              ...(Object.keys(flagChanges).length > 0 ? { flagChanges } : {}),
               ...(move != null
                 ? {
                     operatingUnit: move.operatingUnit,
@@ -719,9 +736,14 @@ export function createLocationController(dataSource: DataSource): {
       if (slugParsed == null) {
         return
       }
-      const scopeOrgIds = await resolveReadableOpsScopeOrgIds(dataSource, p)
+      const scopeOrgIds = await resolveReadableOpsScopeOrgIds(dataSource, p, {
+        featureKeys: ['org-admin.locations.manage', 'operational.facilities.manage'],
+      })
       const repo = dataSource.getRepository(Location)
-      const l = await repo.findOne({ where: { slug: slugParsed, orgId: In(scopeOrgIds) } })
+      const l =
+        scopeOrgIds.length === 0
+          ? null
+          : await repo.findOne({ where: { slug: slugParsed, orgId: In(scopeOrgIds) } })
       if (l == null) {
         sendProblem(res, 404, PROBLEM_TYPES.notFound, 'Location not found')
         return
@@ -738,6 +760,7 @@ export function createLocationController(dataSource: DataSource): {
       const ownerSlug = ownerLabels.get(l.orgId)?.slug ?? null
       const target = await resolveOpsWriteTarget(dataSource, p, {
         ownerPracticeSlug: l.orgId === p.effectiveOrgId ? null : ownerSlug,
+        featureKeys: ['org-admin.locations.manage', 'operational.facilities.manage'],
         res,
       })
       if (target == null) return

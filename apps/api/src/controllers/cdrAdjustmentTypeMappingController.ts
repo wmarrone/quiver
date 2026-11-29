@@ -6,6 +6,7 @@ import { PROBLEM_TYPES, sendInternalProblem, sendProblem } from '../middleware/p
 import { parseBody } from '../util/zodBody'
 import { requireSlugParam } from '../util/resourceSlug'
 import { assertUnrestrictedNonclinical } from '../services/authz/resolveNonclinicalScope'
+import { canPrincipalAccessPhi } from '../services/authz/withinOrg'
 import {
   assertOperationalWriteAllowed,
   operationalWriteAllowed,
@@ -23,10 +24,8 @@ const NOT_FOUND = 'Adjustment type mapping not found'
 
 function examplesAllowed(req: Request): boolean {
   const p = req.principal
-  if (p == null) return false
-  if (p.canAccessPhi !== true) return false
-  if (p.authn?.method === 'assistant_bearer') return false
-  return operationalWriteAllowed(p)
+  if (!canPrincipalAccessPhi(p)) return false
+  return operationalWriteAllowed(p!)
 }
 
 export function createCdrAdjustmentTypeMappingController(dataSource: DataSource): {

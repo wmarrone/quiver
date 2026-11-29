@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   matrixToOverridesPayload,
+  overrideRoleColumnsForOrg,
   overridesMatricesEqual,
   overridesPayloadToMatrix,
   partitionTemplateDiff,
@@ -62,5 +63,22 @@ describe('partitionTemplateDiff', () => {
 
   it('returns empty groups for an empty changes list', () => {
     expect(partitionTemplateDiff([])).toEqual({ turnOns: [], turnOffs: [] })
+  })
+})
+
+describe('overrideRoleColumnsForOrg (QVR-261)', () => {
+  it('returns practice columns for practice groups and org columns for regular Networks', () => {
+    expect(overrideRoleColumnsForOrg(1, true)).toEqual([
+      'practice_manager',
+      'practice_provider',
+      'practice_pcc',
+    ])
+    expect(overrideRoleColumnsForOrg(1, false)).toEqual(['org_admin', 'org_user'])
+    expect(overrideRoleColumnsForOrg(2, false)).toEqual([
+      'practice_manager',
+      'practice_provider',
+      'practice_pcc',
+    ])
+    expect(overrideRoleColumnsForOrg(0, true)).toEqual(['platform_admin', 'platform_user'])
   })
 })

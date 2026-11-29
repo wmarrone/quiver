@@ -4,8 +4,10 @@ import {
   extractNoahCanonicalActionId,
   extractSunoNoahActionDate,
   extractSunoNoahDataType,
+  isParsedNoahXml,
   parseNoahXmlToJson,
 } from './sunoNoahXmlDecode'
+import type { LoggedNoahParseRejection } from '../noahEs/noahParseRejection'
 import {
   buildSunoNoahSessionMeta,
   extractNoahSessionPatientGuid,
@@ -17,6 +19,15 @@ import {
 } from './noahKbExportHashRecipe'
 import { parseNoahKbExportActionDate } from './noahKbExportParser'
 import { isRecord } from './guards'
+
+function parsedPublicXml(xml: string): {
+  document: Record<string, unknown> | null
+  rejection: LoggedNoahParseRejection | null
+} {
+  const parsed = parseNoahXmlToJson(xml)
+  if (isParsedNoahXml(parsed)) return { document: parsed.document, rejection: null }
+  return { document: null, rejection: parsed }
+}
 import type { NoahKbExportActionBlock } from './noahKbExportParser'
 
 export type NoahClinicalActionSource = 'suno_api' | 'noah_kb_export' | 'noah_es_api'
@@ -40,6 +51,8 @@ export type NoahClinicalAction = {
   sourceUsed: NoahDecodeSource
   /** Raw Suno action JSON — needed for privateBlob AUDG enrichment. */
   rawSunoAction?: unknown
+  /** Parse and decode rejections for this action. Empty when nothing was rejected. */
+  rejections?: LoggedNoahParseRejection[]
   /** Slim-capture fields for hashing and storage. */
   captureFields: {
     id: string | number | null
@@ -65,9 +78,10 @@ export function adaptSunoNoahAction(
 
   const dataType = extractSunoNoahDataType(action)
   const sessionMeta = buildSunoNoahSessionMeta(session, listPatientEhrId)
-  const { normalized, sourceUsed } = decodeSunoNoahAction(action, {
+  const decoded = decodeSunoNoahAction(action, {
     timeoutMs: decodeTimeoutMs,
   })
+  const { normalized, sourceUsed } = decoded
 
   const actionIdRaw = action.action_id
   const actionId =
@@ -93,6 +107,7 @@ export function adaptSunoNoahAction(
     normalized,
     sourceUsed,
     rawSunoAction: action,
+    rejections: decoded.rejections,
     captureFields: {
       id: (action.id ?? null) as string | number | null,
       action_id: (action.action_id ?? null) as string | number | null,
@@ -111,11 +126,12 @@ export function adaptNoahKbExportAction(
   noahPatientGuid: string,
   practiceTimezone?: string | null,
 ): NoahClinicalAction | null {
-  const normalized =
-    action.publicDataParsed ??
-    (action.publicDataXml != null && action.publicDataXml.trim().length > 0
-      ? parseNoahXmlToJson(action.publicDataXml)
-      : null)
+  const parsedPublic =
+    action.publicDataXml != null && action.publicDataXml.trim().length > 0
+      ? parsedPublicXml(action.publicDataXml)
+      : { document: null, rejection: null }
+  const normalized = action.publicDataParsed ?? parsedPublic.document
+  const rejections = parsedPublic.rejection != null ? [parsedPublic.rejection] : []
 
   const xmlRoot = detectXmlRootKey(normalized)
   const mapped = mapExportTypeOfData(action.typeOfData, xmlRoot)
@@ -144,6 +160,7 @@ export function adaptNoahKbExportAction(
     actionId: null,
     normalized,
     sourceUsed: normalized != null ? 'noah_kb_export' : 'metadata_only',
+    rejections,
     captureFields: {
       id: null,
       action_id: null,
