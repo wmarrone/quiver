@@ -7,6 +7,8 @@ import {
   cdrPatientDeviceListResponseSchema,
   cdrPatientListResponseSchema,
   cdrPatientVisitListResponseSchema,
+  noahActionTreeResponseSchema,
+  noahActionReadableResponseSchema,
   noahClinicalReviewDetailResponseSchema,
   noahDeletedChartResponseSchema,
   noahDeletedListResponseSchema,
@@ -43,6 +45,8 @@ import {
   type NoahDeletedChartResponse,
   type NoahDeletedListResponse,
   type CdrPatientListResponse,
+  type NoahActionTreeResponse,
+  type NoahActionReadableResponse,
   type NoahClinicalReviewDetailResponse,
   type NoahClinicalReviewListResponse,
   type CdrVisitListResponse,
@@ -174,6 +178,17 @@ export type CdrApi = {
     xOrgContext?: string,
   ): Promise<NoahClinicalReviewListResponse>
   getNoahPatient(slug: string, xOrgContext?: string): Promise<NoahClinicalReviewDetailResponse>
+  getNoahActionTree(
+    slug: string,
+    captureSlug: string,
+    cursor?: string,
+    xOrgContext?: string,
+  ): Promise<NoahActionTreeResponse>
+  getNoahActionReadable(
+    slug: string,
+    captureSlug: string,
+    xOrgContext?: string,
+  ): Promise<NoahActionReadableResponse>
   listPatients(query?: CdrPatientsListQuery, xOrgContext?: string): Promise<CdrPatientListResponse>
   getPatient(slug: string, xOrgContext?: string): Promise<CdrPatientDetailResponse>
   listVisits(query?: CdrVisitsListQuery, xOrgContext?: string): Promise<CdrVisitListResponse>
@@ -276,6 +291,33 @@ export function createCdrApi(client: ApiRequester): CdrApi {
         raw,
         'NoahClinicalReviewDetailResponse',
       ) as NoahClinicalReviewDetailResponse
+    },
+    async getNoahActionTree(slug, captureSlug, cursor, xOrgContext) {
+      const raw = await client.request<unknown>(
+        'GET',
+        `/api/cdr/noah/patients/${encodeURIComponent(slug)}/actions/${encodeURIComponent(captureSlug)}/tree`,
+        {
+          ...ctx(xOrgContext),
+          ...(cursor != null && cursor.length > 0 ? { query: { cursor } } : {}),
+        },
+      )
+      return parseWithSchema(
+        noahActionTreeResponseSchema,
+        raw,
+        'NoahActionTreeResponse',
+      ) as NoahActionTreeResponse
+    },
+    async getNoahActionReadable(slug, captureSlug, xOrgContext) {
+      const raw = await client.request<unknown>(
+        'GET',
+        `/api/cdr/noah/patients/${encodeURIComponent(slug)}/actions/${encodeURIComponent(captureSlug)}/readable`,
+        ctx(xOrgContext),
+      )
+      return parseWithSchema(
+        noahActionReadableResponseSchema,
+        raw,
+        'NoahActionReadableResponse',
+      ) as NoahActionReadableResponse
     },
     async listPatients(query, xOrgContext) {
       const raw = await client.request<unknown>('GET', '/api/cdr/patients', {
