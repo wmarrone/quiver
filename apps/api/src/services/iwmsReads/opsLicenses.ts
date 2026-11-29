@@ -151,7 +151,10 @@ export async function listOpsLicenses(
 ): Promise<IwmsReadResult<OpsLicenseResponse[]>> {
   const denied = nonclinicalAccessProblem(principal.nonclinicalScope)
   if (denied != null) return denied
-  const scopeOrgIds = await resolveReadableOpsScopeOrgIds(dataSource, principal)
+  const scopeOrgIds = await resolveReadableOpsScopeOrgIds(dataSource, principal, {
+    featureKeys: ['operational.facilities.manage'],
+  })
+  if (scopeOrgIds.length === 0) return readOk([])
   const qb = dataSource
     .getRepository(OpsLicense)
     .createQueryBuilder('ol')
@@ -212,7 +215,10 @@ export async function getOpsLicense(
   if (denied != null) return denied
   const slug = slugParamResult(query.slug, 'Ops license', 'format-or-missing')
   if (slug.kind === 'problem') return slug
-  const scopeOrgIds = await resolveReadableOpsScopeOrgIds(dataSource, principal)
+  const scopeOrgIds = await resolveReadableOpsScopeOrgIds(dataSource, principal, {
+    featureKeys: ['operational.facilities.manage'],
+  })
+  if (scopeOrgIds.length === 0) return notFound()
   const row = await dataSource.getRepository(OpsLicense).findOne({
     where: { slug: slug.slug, orgId: In(scopeOrgIds) },
   })

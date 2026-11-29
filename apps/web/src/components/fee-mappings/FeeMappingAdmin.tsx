@@ -1,4 +1,5 @@
 import { useCdrFeeMappingsQuery, usePutCdrFeeMappingMutation } from '@/hooks/useCdrFeeMappings'
+import { MappingImpactPanel } from '@/components/cdr/MappingImpactPanel'
 import { formatUsdFromCents } from '@/lib/format'
 import type { CdrFeeMappingRow, TpaFeeRoleKey } from '@quiver/types'
 import { TPA_FEE_ROLES } from '@quiver/types'
@@ -189,6 +190,7 @@ export function FeeMappingAdmin() {
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
+        <MappingImpactPanel kind="fee" />
         <div className="flex flex-wrap items-center gap-2">
           <Badge variant="secondary">
             {mappedCount} of {totalCount} mapped

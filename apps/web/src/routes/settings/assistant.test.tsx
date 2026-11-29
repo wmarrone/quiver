@@ -1,20 +1,22 @@
 import AssistantSettingsRoute from '@/routes/settings/assistant'
-import type { AssistantGrantResponse } from '@quiver/types'
+import { PLATFORM_ORG_TYPE_CODE, type AssistantGrantResponse } from '@quiver/types'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import type { ReactNode } from 'react'
+import { MemoryRouter } from 'react-router-dom'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const get = vi.fn()
 const disconnect = vi.fn()
 const downgradeToRead = vi.fn()
 const logout = vi.fn()
+const currentSession = vi.fn()
 
 vi.mock('@/providers/ApiClientProvider', () => ({
   useApiClient: () => ({
     assistantGrant: { get, disconnect, downgradeToRead },
-    auth: { logout },
+    auth: { logout, currentSession },
   }),
 }))
 
@@ -46,10 +48,12 @@ function renderPage() {
   })
   function Wrapper({ children }: { children: ReactNode }) {
     return (
-      <QueryClientProvider client={client}>
-        <div>Session shell</div>
-        {children}
-      </QueryClientProvider>
+      <MemoryRouter>
+        <QueryClientProvider client={client}>
+          <div>Session shell</div>
+          {children}
+        </QueryClientProvider>
+      </MemoryRouter>
     )
   }
   return render(<AssistantSettingsRoute />, { wrapper: Wrapper })
@@ -60,6 +64,8 @@ describe('Assistant settings', () => {
     get.mockReset()
     disconnect.mockReset()
     logout.mockReset()
+    currentSession.mockReset()
+    currentSession.mockResolvedValue({ principal: { homeOrgType: 2 } })
   })
 
   it('shows a loading skeleton', () => {
@@ -224,5 +230,13 @@ describe('Assistant settings', () => {
     expect(await screen.findByText(/Read and make changes/)).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: 'Switch to read only' }))
     expect(downgradeToRead).toHaveBeenCalledOnce()
+  })
+
+  it('shows Platform operator reach notice alongside connect steps when operator assistant is enabled', async () => {
+    currentSession.mockResolvedValue({ principal: { homeOrgType: PLATFORM_ORG_TYPE_CODE } })
+    get.mockResolvedValue(enabled({ canConnect: true }))
+    renderPage()
+    expect(await screen.findByText('Platform operator reach')).toBeInTheDocument()
+    expect(screen.getByLabelText('Quiver server URL')).toHaveValue(MCP_URL)
   })
 })

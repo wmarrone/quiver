@@ -7,6 +7,9 @@ import type { Principal } from '../../types/principal'
 vi.mock('../../services/featureAccess/FeatureAccessResolver', () => ({
   FeatureAccessResolver: vi.fn().mockImplementation(() => ({
     isFeatureEnabled: vi.fn().mockResolvedValue(true),
+    isRoleEligible: vi.fn().mockResolvedValue(true),
+    evaluateNetworkAssignment: vi.fn().mockResolvedValue({ granted: true }),
+    evaluateFeatureGrant: vi.fn().mockResolvedValue({ granted: true }),
   })),
 }))
 
@@ -111,6 +114,7 @@ function operatorPrincipal(overrides: Partial<Principal> = {}): Principal {
     isProvider: false,
     roleKeys: ['org_admin'],
     orgType: PLATFORM_ORG_TYPE_CODE,
+    orgIsPracticeGroup: false,
     effectiveOrgId: 5,
     effectiveOrgSlug: 'practiceorgslug1234567',
     effectiveOrgType: 2,
@@ -120,6 +124,7 @@ function operatorPrincipal(overrides: Partial<Principal> = {}): Principal {
     homeOrgId: 1,
     homeOrgSlug: 'platformorgslug12345678',
     homeOrgType: PLATFORM_ORG_TYPE_CODE,
+    homeOrgIsPracticeGroup: false,
     homeIsAdmin: true,
     homeIsProvider: false,
     homeRoleKeys: ['org_admin'],

@@ -247,15 +247,15 @@ describeOrSkip(
       const b = await makeOrg(`RB ${generateSlug()}`, audType)
 
       const self = await request(app).post('/api/org-relationships').send({
-        sourceOrgId: a.id,
-        targetOrgId: a.id,
+        sourceOrgSlug: a.slug,
+        targetOrgSlug: a.slug,
         context: portfolioContext,
       })
       expect(self.status).toBe(400)
 
       const first = await request(app).post('/api/org-relationships').send({
-        sourceOrgId: a.id,
-        targetOrgId: b.id,
+        sourceOrgSlug: a.slug,
+        targetOrgSlug: b.slug,
         context: portfolioContext,
       })
       expect(first.status).toBe(201)
@@ -268,8 +268,8 @@ describeOrSkip(
       expect(createAudit?.resourceType).toBe('org_relationship')
 
       const dup = await request(app).post('/api/org-relationships').send({
-        sourceOrgId: a.id,
-        targetOrgId: b.id,
+        sourceOrgSlug: a.slug,
+        targetOrgSlug: b.slug,
         context: portfolioContext,
       })
       expect(dup.status).toBe(409)
@@ -288,8 +288,8 @@ describeOrSkip(
       expect(delAudit?.resourceType).toBe('org_relationship')
 
       const again = await request(app).post('/api/org-relationships').send({
-        sourceOrgId: a.id,
-        targetOrgId: b.id,
+        sourceOrgSlug: a.slug,
+        targetOrgSlug: b.slug,
         context: portfolioContext,
       })
       expect(again.status).toBe(201)
@@ -307,8 +307,8 @@ describeOrSkip(
         const source = await makeOrg(`Src ${generateSlug()}`, row.sourceType)
         const target = await makeOrg(`Tgt ${generateSlug()}`, row.targetType)
         const created = await request(app).post('/api/org-relationships').send({
-          sourceOrgId: source.id,
-          targetOrgId: target.id,
+          sourceOrgSlug: source.slug,
+          targetOrgSlug: target.slug,
           context: row.context,
         })
         expect(created.status).toBe(201)
@@ -327,8 +327,8 @@ describeOrSkip(
         })
         expect(delAudit).not.toBeNull()
         const again = await request(app).post('/api/org-relationships').send({
-          sourceOrgId: source.id,
-          targetOrgId: target.id,
+          sourceOrgSlug: source.slug,
+          targetOrgSlug: target.slug,
           context: row.context,
         })
         expect(again.status).toBe(201)
@@ -343,13 +343,13 @@ describeOrSkip(
       const dead = await makeOrg(`Dead ${generateSlug()}`, audType)
       await request(app).delete(`/api/orgs/${dead.slug}`).expect(204)
       const r = await request(app).post('/api/org-relationships').send({
-        sourceOrgId: live.id,
-        targetOrgId: dead.id,
+        sourceOrgSlug: live.slug,
+        targetOrgSlug: dead.slug,
         context: portfolioContext,
       })
       expect(r.status).toBe(400)
       expect(r.body.detail).toBe(
-        'sourceOrgId and targetOrgId must refer to existing organizations.',
+        'sourceOrgSlug and targetOrgSlug must refer to existing organizations.',
       )
     })
 
@@ -384,8 +384,8 @@ describeOrSkip(
       const network = await makeOrg(`ReN ${generateSlug()}`, networkType)
       const practice = await makeOrg(`ReP ${generateSlug()}`, audType)
       const created = await request(app).post('/api/org-relationships').send({
-        sourceOrgId: network.id,
-        targetOrgId: practice.id,
+        sourceOrgSlug: network.slug,
+        targetOrgSlug: practice.slug,
         context: portfolioContext,
       })
       expect(created.status).toBe(201)
@@ -454,8 +454,8 @@ describeOrSkip(
       expect(grants).toEqual([])
 
       const again = await request(app).post('/api/org-relationships').send({
-        sourceOrgId: network.id,
-        targetOrgId: practice.id,
+        sourceOrgSlug: network.slug,
+        targetOrgSlug: practice.slug,
         context: portfolioContext,
       })
       expect(again.status).toBe(201)
@@ -477,14 +477,14 @@ describeOrSkip(
       const pr = await makeOrg(`Pr ${generateSlug()}`, audType)
 
       const own1 = await request(app).post('/api/org-relationships').send({
-        sourceOrgId: n1.id,
-        targetOrgId: pr.id,
+        sourceOrgSlug: n1.slug,
+        targetOrgSlug: pr.slug,
         context: portfolioContext,
       })
       expect(own1.status).toBe(201)
       const own2 = await request(app).post('/api/org-relationships').send({
-        sourceOrgId: n2.id,
-        targetOrgId: pr.id,
+        sourceOrgSlug: n2.slug,
+        targetOrgSlug: pr.slug,
         context: portfolioContext,
       })
       expect(own2.status).toBe(409)
@@ -495,8 +495,8 @@ describeOrSkip(
       expect(end.status).toBe(204)
 
       const own3 = await request(app).post('/api/org-relationships').send({
-        sourceOrgId: n2.id,
-        targetOrgId: pr.id,
+        sourceOrgSlug: n2.slug,
+        targetOrgSlug: pr.slug,
         context: portfolioContext,
       })
       expect(own3.status).toBe(201)
@@ -546,8 +546,8 @@ describeOrSkip(
       const inv = await makeOrg(`Inv ${generateSlug()}`, investorType)
       const net = await makeOrg(`Net ${generateSlug()}`, networkType)
       const r = await request(app).post('/api/org-relationships').send({
-        sourceOrgId: inv.id,
-        targetOrgId: net.id,
+        sourceOrgSlug: inv.slug,
+        targetOrgSlug: net.slug,
         context: stakeholderContext,
       })
       expect(r.status).toBe(201)
@@ -559,8 +559,8 @@ describeOrSkip(
       const x = await makeOrg(`X ${generateSlug()}`, audType)
       const y = await makeOrg(`Y ${generateSlug()}`, audType)
       const r = await request(app).post('/api/org-relationships').send({
-        sourceOrgId: x.id,
-        targetOrgId: y.id,
+        sourceOrgSlug: x.slug,
+        targetOrgSlug: y.slug,
         context: portfolioContext,
       })
       expect(r.status).toBe(400)
@@ -791,8 +791,8 @@ describeOrSkip(
       const inv = await makeOrg(`Inv2 ${generateSlug()}`, investorType)
       const net = await makeOrg(`Net2 ${generateSlug()}`, networkType)
       const r = await request(app).post('/api/org-relationships').send({
-        sourceOrgId: inv.id,
-        targetOrgId: net.id,
+        sourceOrgSlug: inv.slug,
+        targetOrgSlug: net.slug,
         context: stakeholderContext,
         isHipaaBa: true,
       })
@@ -806,8 +806,8 @@ describeOrSkip(
       const clinic = await makeOrg(`Clinic ${generateSlug()}`, audType)
       await enableClinicalOverride(ss.id)
       const r = await request(app).post('/api/org-relationships').send({
-        sourceOrgId: ss.id,
-        targetOrgId: clinic.id,
+        sourceOrgSlug: ss.slug,
+        targetOrgSlug: clinic.slug,
         context: supportServiceContext,
         isHipaaBa: false,
       })
@@ -846,8 +846,8 @@ describeOrSkip(
       const clinic = await makeOrg(`Clinic ${generateSlug()}`, audType)
       await enableClinicalOverride(ss.id)
       const created = await request(app).post('/api/org-relationships').send({
-        sourceOrgId: ss.id,
-        targetOrgId: clinic.id,
+        sourceOrgSlug: ss.slug,
+        targetOrgSlug: clinic.slug,
         context: supportServiceContext,
         isHipaaBa: true,
       })
@@ -872,8 +872,8 @@ describeOrSkip(
       const clinic = await makeOrg(`Clinic ${generateSlug()}`, audType)
       await enableClinicalOverride(ss.id)
       const created = await request(app).post('/api/org-relationships').send({
-        sourceOrgId: ss.id,
-        targetOrgId: clinic.id,
+        sourceOrgSlug: ss.slug,
+        targetOrgSlug: clinic.slug,
         context: supportServiceContext,
         isHipaaBa: true,
       })
@@ -895,8 +895,8 @@ describeOrSkip(
       const other = await makeOrg(`Other ${generateSlug()}`, audType)
       await enableClinicalOverride(ss.id)
       const created = await request(app).post('/api/org-relationships').send({
-        sourceOrgId: ss.id,
-        targetOrgId: clinic.id,
+        sourceOrgSlug: ss.slug,
+        targetOrgSlug: clinic.slug,
         context: supportServiceContext,
         isHipaaBa: true,
       })
@@ -939,8 +939,8 @@ describeOrSkip(
       expect(keepClinical.body.detail).toBe(SUPPORT_SERVICE_CLINICAL_REQUIRES_BA_MESSAGE)
 
       const nonBa = await request(app).post('/api/org-relationships').send({
-        sourceOrgId: ss.id,
-        targetOrgId: other.id,
+        sourceOrgSlug: ss.slug,
+        targetOrgSlug: other.slug,
         context: supportServiceContext,
         isHipaaBa: false,
       })
@@ -958,8 +958,8 @@ describeOrSkip(
       expect(featureAudit).not.toBeNull()
 
       const ba = await request(app).post('/api/org-relationships').send({
-        sourceOrgId: ss.id,
-        targetOrgId: other.id,
+        sourceOrgSlug: ss.slug,
+        targetOrgSlug: other.slug,
         context: supportServiceContext,
         isHipaaBa: true,
       })

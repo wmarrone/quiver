@@ -823,6 +823,14 @@ export async function cleanupWorld(orgIds: number[]): Promise<void> {
   )
   await deleteOrgAudit(orgIds)
   await AppDataSource.query(
+    `DELETE FROM user_feature_assignment_practice WHERE practice_org_id IN (?)`,
+    [orgIds],
+  )
+  await AppDataSource.query(
+    `DELETE FROM user_feature_assignment WHERE org_id IN (?) OR user_id IN (SELECT id FROM user WHERE org_id IN (?))`,
+    [orgIds, orgIds],
+  )
+  await AppDataSource.query(
     `DELETE FROM user_org_membership WHERE org_id IN (?) OR user_id IN (SELECT id FROM user WHERE org_id IN (?))`,
     [orgIds, orgIds],
   )

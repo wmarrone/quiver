@@ -24,6 +24,7 @@ import { PlatformSettingsService } from '../../services/platformSettings/Platfor
 import { createFileRelayStore } from '../../services/cdr/sunoSplit/createFileRelayStore'
 import { createSunoSplitLogStore } from '../../services/cdr/sunoSplit/sunoSplitLogStore'
 import { runSunoSplitJob } from '../../services/cdr/sunoSplit/sunoSplitJob'
+import { runWithJobHeartbeat } from '../../services/jobs/jobHeartbeat'
 import {
   acquireSunoSplitLease,
   releaseSunoSplitLease,
@@ -88,38 +89,50 @@ async function main(): Promise<void> {
   renewTimer.unref()
 
   try {
-    const platformSettings = new PlatformSettingsService(AppDataSource)
-    const graceHours = await platformSettings.getFileFeedMissingTypeGraceHours()
-    const s3 = backend === 's3' ? new S3Client({ region: getAwsRegion() }) : undefined
+    await runWithJobHeartbeat(AppDataSource, 'suno_split', async () => {
+      const platformSettings = new PlatformSettingsService(AppDataSource)
+      const graceHours = await platformSettings.getFileFeedMissingTypeGraceHours()
+      const s3 = backend === 's3' ? new S3Client({ region: getAwsRegion() }) : undefined
 
-    const result = await runSunoSplitJob({
-      store: createFileRelayStore({
-        backend,
-        envName: getEnvName(),
+      const result = await runSunoSplitJob({
+        store: createFileRelayStore({
+          backend,
+          envName: getEnvName(),
+          bucket,
+          root,
+          s3,
+        }),
+        log: createSunoSplitLogStore(AppDataSource),
         bucket,
-        root,
-        s3,
-      }),
-      log: createSunoSplitLogStore(AppDataSource),
-      bucket,
-      graceHours,
-      stabilityMs: readSunoInboundStabilityMsOverride(),
-      shouldStop: () => stopRequested || lostLease,
-    })
+        graceHours,
+        stabilityMs: readSunoInboundStabilityMsOverride(),
+        shouldStop: () => stopRequested || lostLease,
+      })
 
-    const counts = result.outcomes.reduce(
-      (acc, o) => {
-        acc[o.action] += 1
-        return acc
-      },
-      { skipped: 0, ok: 0, parked: 0, failed: 0 },
-    )
-    console.log(
-      `[suno-split] holder=${holderId} ok=${counts.ok} parked=${counts.parked} failed=${counts.failed} skipped=${counts.skipped} warnings=${result.missingTypeWarnings.length} runErrors=${result.runErrors}`,
-    )
-    if (result.runErrors > 0) {
-      process.exitCode = 1
-    }
+      const counts = result.outcomes.reduce(
+        (acc, o) => {
+          acc[o.action] += 1
+          return acc
+        },
+        { skipped: 0, ok: 0, parked: 0, failed: 0 },
+      )
+      console.log(
+        `[suno-split] holder=${holderId} ok=${counts.ok} parked=${counts.parked} failed=${counts.failed} skipped=${counts.skipped} warnings=${result.missingTypeWarnings.length} runErrors=${result.runErrors}`,
+      )
+      if (result.runErrors > 0) {
+        process.exitCode = 1
+      }
+      const outcome = result.runErrors > 0 ? 'failed' : counts.failed > 0 ? 'partial' : 'ok'
+      return {
+        outcome,
+        counts: {
+          ...counts,
+          warnings: result.missingTypeWarnings.length,
+          runErrors: result.runErrors,
+        },
+        ...(outcome !== 'ok' ? { errorCode: 'suno_split_errors' } : {}),
+      }
+    })
   } finally {
     clearInterval(renewTimer)
     if (lockHolder != null && !lostLease) {

@@ -6,7 +6,7 @@ import {
   getAppendOnlyAuditLogRepository,
 } from '../../repositories/auditLogRepository'
 import { AuditLog } from '../../entities/AuditLog'
-import { composedMcpCallId } from '../../mcp/composeRequest'
+import { composedConfirmedMeta, composedMcpCallId } from '../../mcp/composeRequest'
 import type { Principal, PrincipalAuthn } from '../../types/principal'
 import { clientIpFromRequest } from '../../util/request'
 
@@ -146,12 +146,23 @@ export function buildAuditLogRowFromHttpRequest(
   delete baseDetails.requestPath
   delete baseDetails.requestMethod
   delete baseDetails.assistant
+  delete baseDetails.confirmed
+  delete baseDetails.stateFingerprint
+  delete baseDetails.payloadHash
   const details: Record<string, unknown> = {
     ...baseDetails,
     requestId,
   }
   const assistant = assistantAuditAttribution(p?.authn, req)
   if (assistant != null) details.assistant = assistant
+  const confirmedMeta = composedConfirmedMeta(req)
+  if (confirmedMeta != null) {
+    details.confirmed = true
+    if (confirmedMeta.stateFingerprint != null) {
+      details.stateFingerprint = confirmedMeta.stateFingerprint
+    }
+    details.payloadHash = confirmedMeta.payloadHash
+  }
   const ipAddress = clientIpFromRequest(req)
   return {
     actorUserId,
@@ -236,6 +247,9 @@ export async function appendAuditEvent(
   delete d.requestPath
   delete d.requestMethod
   delete d.assistant
+  delete d.confirmed
+  delete d.stateFingerprint
+  delete d.payloadHash
   const requestId =
     typeof d.requestId === 'string' && d.requestId.length > 0
       ? d.requestId
@@ -243,6 +257,14 @@ export async function appendAuditEvent(
   const details: Record<string, unknown> = { ...d, requestId }
   const attribution = assistantAuditAttribution(assistant?.authn, assistant?.request)
   if (attribution != null) details.assistant = attribution
+  const confirmedMeta = assistant?.request != null ? composedConfirmedMeta(assistant.request) : null
+  if (confirmedMeta != null) {
+    details.confirmed = true
+    if (confirmedMeta.stateFingerprint != null) {
+      details.stateFingerprint = confirmedMeta.stateFingerprint
+    }
+    details.payloadHash = confirmedMeta.payloadHash
+  }
   const row = {
     actorUserId: event.actorUserId,
     actorOrgId: event.actorOrgId,

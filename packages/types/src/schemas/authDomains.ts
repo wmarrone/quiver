@@ -370,18 +370,34 @@ export const createAuthDomainRequestSchema = z
 
 /**
  * PATCH /api/auth-domains body — `providerType` is taken from the stored record.
+ * `providerConfig` may be omitted when toggling `allowJitProvisioning` or `emailOtpLoginEnabled`
+ * so callers never accidentally overwrite existing IdP config or client secrets.
  */
 export function patchAuthDomainRequestSchema(currentProviderType: string) {
   return z
     .object({
-      providerConfig: recordUnknown,
+      providerConfig: recordUnknown.optional(),
       allowJitProvisioning: z.boolean().optional(),
       emailOtpLoginEnabled: z.boolean().optional(),
     })
     .strict()
     .superRefine((data, ctx) => {
-      const rawPc = { ...data.providerConfig } as Record<string, unknown>
-      validateProviderConfigPatch(currentProviderType, rawPc, ctx)
+      if (
+        data.providerConfig === undefined &&
+        data.allowJitProvisioning === undefined &&
+        data.emailOtpLoginEnabled === undefined
+      ) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message:
+            'At least one of providerConfig, allowJitProvisioning, or emailOtpLoginEnabled is required',
+        })
+        return
+      }
+      if (data.providerConfig !== undefined) {
+        const rawPc = { ...data.providerConfig } as Record<string, unknown>
+        validateProviderConfigPatch(currentProviderType, rawPc, ctx)
+      }
       if (data.allowJitProvisioning === true && currentProviderType === 'cognito_native') {
         ctx.addIssue({
           code: z.ZodIssueCode.custom,

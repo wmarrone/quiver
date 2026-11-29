@@ -62,5 +62,6 @@ export {
   type KpiPoolingKind,
 } from './kpiHistoryGroups.js'
 export { kpiAlignmentNotice, kpiAlignmentNoticeIds, reaches } from './kpiAlignmentNotice.js'
+export { MAPPING_IMPACT_RULES, computeMappingImpact } from './mappingImpact.js'
 export { NOT_YET_REFLECTED } from './clocks.js'
 export { RETURN_MONTH, SHARED_SENTENCES } from './sharedSentences.js'

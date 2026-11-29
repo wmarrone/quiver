@@ -1,4 +1,5 @@
 import {
+  mappingImpactResponseSchema,
   cdrInvoiceDetailResponseSchema,
   cdrInvoiceListResponseSchema,
   cdrLineItemListResponseSchema,
@@ -25,6 +26,8 @@ import {
   type CdrEhrUserResponse,
   type CdrFeeMappingListResponse,
   type CdrFeeMappingRow,
+  type MappingImpactKind,
+  type MappingImpactResponse,
   type CdrInvoiceDetailResponse,
   type CdrInvoiceListResponse,
   type CdrInvoiceListSortKey,
@@ -237,6 +240,7 @@ export type CdrApi = {
     xOrgContext?: string,
   ): Promise<NoahDeletedListResponse>
   getPatientNoahDeleted(slug: string, xOrgContext?: string): Promise<NoahDeletedChartResponse>
+  getMappingImpact(kind: MappingImpactKind, xOrgContext?: string): Promise<MappingImpactResponse>
 }
 
 export function createCdrApi(client: ApiRequester): CdrApi {
@@ -548,6 +552,13 @@ export function createCdrApi(client: ApiRequester): CdrApi {
         ctx(xOrgContext),
       )
       return parseWithSchema(noahDeletedChartResponseSchema, raw, 'NoahDeletedChartResponse')
+    },
+    async getMappingImpact(kind, xOrgContext) {
+      const raw = await client.request<unknown>('GET', '/api/cdr/mapping-impact', {
+        ...ctx(xOrgContext),
+        query: { kind },
+      })
+      return parseWithSchema(mappingImpactResponseSchema, raw, 'MappingImpactResponse')
     },
   }
 }

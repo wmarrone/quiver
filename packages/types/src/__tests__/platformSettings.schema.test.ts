@@ -68,6 +68,7 @@ describe('putPlatformSettingsRequestSchema', () => {
     platform: {
       assistantMcp: false,
       assistantMcpWrite: false,
+      assistantMcpOperator: false,
       assistantMcpWritePerMinute: 300,
       assistantMcpWritePerDay: 0,
       assistantMcpDeactivatePerHour: 60,
@@ -188,6 +189,7 @@ describe('platformSettingsMetaPayloadSchema', () => {
       platform: {
         assistantMcp: false,
         assistantMcpWrite: false,
+        assistantMcpOperator: false,
         assistantMcpWritePerMinute: 300,
         assistantMcpWritePerDay: 0,
         assistantMcpDeactivatePerHour: 60,
@@ -217,6 +219,7 @@ describe('platformSettingsMetaPayloadSchema', () => {
         'bullseye.defaultChart': 'default',
         'platform.assistant_mcp': 'default',
         'platform.assistant_mcp_write': 'default',
+        'platform.assistant_mcp_operator': 'default',
         'platform.assistant_mcp_write_per_minute': 'default',
         'platform.assistant_mcp_write_per_day': 'default',
         'platform.assistant_mcp_deactivate_per_hour': 'default',
@@ -257,6 +260,7 @@ describe('platformSettingsMetaPayloadSchema', () => {
       platform: {
         assistantMcp: false,
         assistantMcpWrite: false,
+        assistantMcpOperator: false,
         assistantMcpWritePerMinute: 300,
         assistantMcpWritePerDay: 0,
         assistantMcpDeactivatePerHour: 60,
@@ -286,6 +290,7 @@ describe('platformSettingsMetaPayloadSchema', () => {
         'bullseye.defaultChart': 'default',
         'platform.assistant_mcp': 'default',
         'platform.assistant_mcp_write': 'default',
+        'platform.assistant_mcp_operator': 'default',
         'platform.assistant_mcp_write_per_minute': 'default',
         'platform.assistant_mcp_write_per_day': 'default',
         'platform.assistant_mcp_deactivate_per_hour': 'default',
@@ -326,6 +331,7 @@ describe('platformSettingsMetaPayloadSchema', () => {
       platform: {
         assistantMcp: false,
         assistantMcpWrite: false,
+        assistantMcpOperator: false,
         assistantMcpWritePerMinute: 300,
         assistantMcpWritePerDay: 0,
         assistantMcpDeactivatePerHour: 60,

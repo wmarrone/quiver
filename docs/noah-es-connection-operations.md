@@ -66,3 +66,10 @@ Operators do not see a deprecation banner. Quiver logs `Noah-Deprecated` and `No
 A Noah-only deleted patient disappears from the Noah tab, from patient search, and from marketing candidates. A Suno-matched patient stays in search, marketing, and workflow, and loses the Noah link and the linked Noah-side measures, including Knowledge Base export and Suno-arrived measures. Opening a Noah-only chart or Bullseye shows "Patient deleted in Noah." A Noah-only chart that Noah merged away opens the survivor chart. A Suno-matched chart stays on that patient.
 
 Practice staff with PHI access open Deleted in Noah on the chart and from the practice list only after the feature Deleted in Noah is granted. Those screens do not restore data. Device serial and model that came from Noah stay on the device row. A guid Noah reuses after a delete does not bring the patient back. That raises the same class of operator alarm. A second merge for a patient Quiver already merged does not move the chart. It raises an operator alarm and writes no in-app warning. That alarm stays quiet until the merge payload is confirmed. Soft-deleted patients, action rows, and tombstones are kept.
+
+## Platform status findings
+
+Platform status (`/admin/status`) and `get_platform_status` surface these NOAH ES finding codes:
+
+- `noah_es_failed` (warning) — a practice's NOAH ES connection recorded a failure code, a failed read probe, or a `failed` / `missing` webhook subscription state.
+- `noah_es_event_backlog` (warning) — unprocessed NOAH ES change notices older than 15 minutes.

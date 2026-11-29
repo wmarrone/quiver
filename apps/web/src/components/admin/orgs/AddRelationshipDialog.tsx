@@ -227,21 +227,21 @@ export function AddRelationshipDialog({
 
   const createMut = useMutation({
     mutationFn: () => {
-      if (preset == null || counterpartId == null) {
+      if (preset == null || counterpartOrg == null) {
         throw new Error('counterpart')
       }
       const ctx = preset.contextCode
       if (preset.direction === 'outgoing') {
         return client.orgRelationships.create({
-          sourceOrgId: currentOrg.id,
-          targetOrgId: counterpartId,
+          sourceOrgSlug: currentOrg.slug,
+          targetOrgSlug: counterpartOrg.slug,
           context: ctx,
           isHipaaBa: isStakeholder ? false : isHipaaBa || undefined,
         })
       }
       return client.orgRelationships.create({
-        sourceOrgId: counterpartId,
-        targetOrgId: currentOrg.id,
+        sourceOrgSlug: counterpartOrg.slug,
+        targetOrgSlug: currentOrg.slug,
         context: ctx,
         isHipaaBa: isStakeholder ? false : isHipaaBa || undefined,
       })

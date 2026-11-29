@@ -13,6 +13,7 @@ import { CdrEhrUser } from '../entities/CdrEhrUser'
 import { CdrVisit } from '../entities/CdrVisit'
 import { Location } from '../entities/Location'
 import { CDR_AUDIT_ACTIONS } from '../audit/cdrAuditActions'
+import { canPrincipalAccessPhi } from '../services/authz/withinOrg'
 import { PROBLEM_TYPES, sendProblem } from '../middleware/problemJson'
 import { parseBoolQuery } from '../util/requestQuery'
 import { offsetSkip, parseOffsetListQuery } from '../util/offsetListQuery'
@@ -156,7 +157,7 @@ export function createCdrVisitController(deps: MountCdrRoutesDeps): {
         .take(pageSize)
         .getRawAndEntities()
 
-      const canPhi = p.canAccessPhi === true
+      const canPhi = canPrincipalAccessPhi(p)
       const items = pageRows.map((visit, index) => {
         const raw = (rawPage[index] ?? {}) as Record<string, unknown>
         const location = rawRef(raw, 'location_slug', 'location_name') as CdrPatientClinicRef | null

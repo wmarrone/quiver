@@ -70,6 +70,7 @@ export async function executeGetKpiHistory(options: McpToolContext): Promise<Mcp
     authorization: options.authorization,
     remoteAddress: options.remoteAddress,
     actingOrgId: options.actingOrgId,
+    ...(options.xOrgContext != null ? { xOrgContext: options.xOrgContext } : {}),
     timeoutMs: options.timeoutMs,
   })
   const mapped = mapComposedRead(listed)

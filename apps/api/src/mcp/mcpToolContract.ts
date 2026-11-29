@@ -3,8 +3,11 @@ import type { DataSource } from 'typeorm'
 import { ACTIVE_ORG_UNAVAILABLE, ORG_NOT_MEMBER_READ_ONLY } from '@quiver/types'
 import type { z, ZodError } from 'zod'
 import type { AssistantLimiter } from '../services/assistant/assistantLimiter'
+import type { AssistantConfirmTokenStore } from '../services/assistant/assistantConfirmToken'
 import type { AssistantDeactivateTokenStore } from '../services/assistant/assistantDeactivateToken'
+import type { AssistantGrantService } from '../services/assistant/AssistantGrantService'
 import type { AssistantWriteIdempotencyStore } from '../services/assistant/assistantWriteIdempotency'
+import type { PlatformSettingsService } from '../services/platformSettings/PlatformSettingsService'
 import type { Principal } from '../types/principal'
 
 type Handle = (req: IncomingMessage, res: ServerResponse, next?: (err?: unknown) => void) => void
@@ -30,7 +33,11 @@ export type McpToolContext = {
   grantId?: number
   writeIdempotency?: AssistantWriteIdempotencyStore
   deactivateTokens?: AssistantDeactivateTokenStore
+  confirmTokens?: AssistantConfirmTokenStore
   dataSource?: DataSource
+  platformSettings?: PlatformSettingsService
+  grants?: AssistantGrantService
+  oauthClientId?: string
   limiter?: AssistantLimiter
   /** Already resolved. 0 means no hourly cap. Negative refuses the attempt. */
   deactivateHourMax?: number
@@ -38,13 +45,18 @@ export type McpToolContext = {
   writePerDay?: number
   /**
    * Membership the router resolved for orgSlug. Null means orgSlug was omitted
-   * and composed calls use the default org. Required so a tool cannot forget it.
+   * (default) OR an operator is acting via `xOrgContext`.
    */
   actingOrgId: number | null
+  /** Target org slug set ONLY when an operator acts in another org via `X-Org-Context` (R2). */
+  xOrgContext?: string
+  /** Source of the acting org (`default` | `chosen` | `operator`). */
+  actingOrgSource?: ActingOrgSource
+  /** Outer principal on the `POST /mcp` request (before any acting-org switch). */
+  outerPrincipal?: Principal
   /**
-   * Org id bound into idempotency and deactivation tokens.
-   * `actingOrgId` when the caller named an org, otherwise the default org id.
-   * Never null, so naming the default org replays against omitting it.
+   * Org id bound into idempotency and confirmation tokens.
+   * `actingOrgId` or operator target org id when named, otherwise the default org id.
    */
   effectiveActingOrgId: number
   /**
@@ -71,11 +83,14 @@ export const INTERNAL_TOOL_BODY = {
   status: 500,
 } as const
 
-export type ActingOrgSource = 'default' | 'chosen'
+export type ActingOrgSource = 'default' | 'chosen' | 'operator'
 
 /** Optional audit details. `recordToolAudit` copies only allowlisted keys. */
 export type McpAuditDetails = {
   iwmsResource?: string
+  adminResource?: string
+  targetSlug?: string
+  confirmKind?: string
   actingOrgSource?: ActingOrgSource
   kpiScopeKind?: string
   kpiNodeCount?: number
@@ -88,7 +103,20 @@ export function mcpAuditDetailFields(
   const fields: Record<string, string | number> = {}
   const resource = audit?.iwmsResource
   if (typeof resource === 'string' && resource.length > 0) fields.iwmsResource = resource
-  if (audit?.actingOrgSource === 'default' || audit?.actingOrgSource === 'chosen') {
+  if (typeof audit?.adminResource === 'string' && audit.adminResource.length > 0) {
+    fields.adminResource = audit.adminResource
+  }
+  if (typeof audit?.targetSlug === 'string' && audit.targetSlug.length > 0) {
+    fields.targetSlug = audit.targetSlug
+  }
+  if (typeof audit?.confirmKind === 'string' && audit.confirmKind.length > 0) {
+    fields.confirmKind = audit.confirmKind
+  }
+  if (
+    audit?.actingOrgSource === 'default' ||
+    audit?.actingOrgSource === 'chosen' ||
+    audit?.actingOrgSource === 'operator'
+  ) {
     fields.actingOrgSource = audit.actingOrgSource
   }
   if (typeof audit?.kpiScopeKind === 'string' && audit.kpiScopeKind.length > 0) {
@@ -108,8 +136,8 @@ export type McpToolOutcome =
       audit?: McpAuditDetails
       /** Revoked membership. The router keeps this type instead of cross-org-denied. */
       unavailable?: boolean
-      /** Readable non-member. Replaces the flat cross-org body. */
-      body?: OrgNotMemberReadOnlyToolBody
+      /** Optional custom denial body (e.g. readable non-member or deactivated org context). */
+      body?: Record<string, unknown>
     }
   | { kind: 'internal' }
   | { kind: 'failed'; body: unknown; principal: Principal; audit?: McpAuditDetails }
@@ -132,6 +160,8 @@ export type McpTool = {
   audit?: 'self'
   /** Hidden from `tools/list` and refused unless the live grant may write. */
   writes?: boolean
+  /** Hidden from `tools/list` unless the caller is a Platform operator. */
+  operatorOnly?: boolean
   /** The tool charges write buckets itself, after its own checks. */
   deferWriteCharge?: boolean
 }

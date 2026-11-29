@@ -2,9 +2,10 @@ import { usePatchCdrEhrUserMutation } from '@/hooks/useCdrEhrUsers'
 import { useSessionQuery } from '@/hooks/useSession'
 import { useUpdateUserMutation } from '@/hooks/useUsers'
 import { createNotifyFormErrors } from '@/lib/formErrors'
+import { MappingImpactPanel } from '@/components/cdr/MappingImpactPanel'
 import { NonclinicalAccessFields } from '@/components/users/NonclinicalAccessFields'
 import { UserWorkLocationsField } from '@/components/users/UserWorkLocationsField'
-import type { CdrEhrUserResponse, LocationResponse, UserResponse } from '@quiver/types'
+import type { CdrEhrUserResponse, UserResponse, UserWorkLocationOption } from '@quiver/types'
 import { editUserFormSchema } from '@quiver/types'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { Button } from '@quiver/core-ui/components/ui/button'
@@ -42,7 +43,7 @@ type EditUserDialogProps = {
   ehrUser?: CdrEhrUserResponse | null
   open: boolean
   onOpenChange: (open: boolean) => void
-  locationOptions: LocationResponse[]
+  locationOptions: UserWorkLocationOption[]
   showPracticeRoles: boolean
   isPracticeGroup?: boolean
   showNonclinicalGrants?: boolean
@@ -216,6 +217,7 @@ export function EditUserDialog({
                       EHR provider flag manually set — won&apos;t change on EHR sync.
                     </FieldDescription>
                   ) : null}
+                  <MappingImpactPanel kind="ehr_staff_provider" compact />
                 </>
               ) : null}
             </FieldSet>

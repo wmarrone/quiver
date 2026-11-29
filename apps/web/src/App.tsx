@@ -58,6 +58,7 @@ import AdminOrgsListRoute from '@/routes/admin/orgs/index'
 import AdminOrgNewRoute from '@/routes/admin/orgs/new'
 import AdminFeatureAccessRoute from '@/routes/admin/feature-access/index'
 import AdminPlatformSettingsRoute from '@/routes/admin/platform-settings/index'
+import AdminStatusRoute from '@/routes/admin/status/index'
 import AdminSunoInboundRoute from '@/routes/admin/suno-inbound/index'
 import AdminBackgroundWorkRoute from '@/routes/admin/background-work/index'
 import AdminOrgNetworkRoute from '@/routes/admin/org-network/index'
@@ -484,6 +485,7 @@ export default function App() {
                   <Route path="auth-domains" element={<AdminAuthDomainsListRoute />} />
                   <Route path="auth-domains/:slug" element={<AdminAuthDomainDetailRoute />} />
                   <Route path="feature-access" element={<AdminFeatureAccessRoute />} />
+                  <Route path="status" element={<AdminStatusRoute />} />
                   <Route path="platform-settings" element={<AdminPlatformSettingsRoute />} />
                   <Route path="suno-inbound" element={<AdminSunoInboundRoute />} />
                   <Route path="background-work" element={<AdminBackgroundWorkRoute />} />

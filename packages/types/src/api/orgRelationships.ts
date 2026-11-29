@@ -4,6 +4,8 @@ export type OrgRelationshipResponse = {
   slug: string
   sourceOrgId: number
   targetOrgId: number
+  sourceOrgSlug: string
+  targetOrgSlug: string
   context: number
   isHipaaBa: boolean
   metadata: Record<string, unknown> | null
@@ -13,8 +15,8 @@ export type OrgRelationshipResponse = {
 }
 
 export type CreateOrgRelationshipRequest = {
-  sourceOrgId: number
-  targetOrgId: number
+  sourceOrgSlug: string
+  targetOrgSlug: string
   context: number
   isHipaaBa?: boolean
   metadata?: Record<string, unknown> | null

@@ -132,6 +132,7 @@ export function createOperatingUnitController(dataSource: DataSource): {
       const v = parsed.value
       const target = await resolveOpsWriteTarget(dataSource, p, {
         ownerPracticeSlug: v.ownerPracticeSlug,
+        featureKeys: ['operational.facilities.manage'],
         res,
       })
       if (target == null) return
@@ -203,11 +204,16 @@ export function createOperatingUnitController(dataSource: DataSource): {
         return
       }
       const v = parsed.value
-      const scopeOrgIds = await resolveReadableOpsScopeOrgIds(dataSource, p)
-      const repo = dataSource.getRepository(OperatingUnit)
-      const existing = await repo.findOne({
-        where: { slug: slugParsed, orgId: In(scopeOrgIds) },
+      const scopeOrgIds = await resolveReadableOpsScopeOrgIds(dataSource, p, {
+        featureKeys: ['operational.facilities.manage'],
       })
+      const repo = dataSource.getRepository(OperatingUnit)
+      const existing =
+        scopeOrgIds.length === 0
+          ? null
+          : await repo.findOne({
+              where: { slug: slugParsed, orgId: In(scopeOrgIds) },
+            })
       if (existing == null || existing.deactivatedAt != null) {
         sendProblem(res, 404, PROBLEM_TYPES.notFound, 'Not found', 'Operating unit not found')
         return
@@ -216,6 +222,7 @@ export function createOperatingUnitController(dataSource: DataSource): {
       const existingOwnerSlug = ownerLabels.get(existing.orgId)?.slug ?? null
       const target = await resolveOpsWriteTarget(dataSource, p, {
         ownerPracticeSlug: existing.orgId === p.effectiveOrgId ? null : existingOwnerSlug,
+        featureKeys: ['operational.facilities.manage'],
         res,
       })
       if (target == null) return
@@ -269,11 +276,16 @@ export function createOperatingUnitController(dataSource: DataSource): {
         sendProblem(res, 400, PROBLEM_TYPES.badRequest, 'Invalid request', parsed.message)
         return
       }
-      const scopeOrgIds = await resolveReadableOpsScopeOrgIds(dataSource, p)
-      const repo = dataSource.getRepository(OperatingUnit)
-      const row = await repo.findOne({
-        where: { slug: slugParsed, orgId: In(scopeOrgIds) },
+      const scopeOrgIds = await resolveReadableOpsScopeOrgIds(dataSource, p, {
+        featureKeys: ['operational.facilities.manage'],
       })
+      const repo = dataSource.getRepository(OperatingUnit)
+      const row =
+        scopeOrgIds.length === 0
+          ? null
+          : await repo.findOne({
+              where: { slug: slugParsed, orgId: In(scopeOrgIds) },
+            })
       if (row == null || row.deactivatedAt != null) {
         sendProblem(res, 404, PROBLEM_TYPES.notFound, 'Not found', 'Operating unit not found')
         return
@@ -292,6 +304,7 @@ export function createOperatingUnitController(dataSource: DataSource): {
       const existingOwnerSlug = ownerLabels.get(row.orgId)?.slug ?? null
       const target = await resolveOpsWriteTarget(dataSource, p, {
         ownerPracticeSlug: row.orgId === p.effectiveOrgId ? null : existingOwnerSlug,
+        featureKeys: ['operational.facilities.manage'],
         res,
       })
       if (target == null) return
@@ -419,11 +432,16 @@ export function createOperatingUnitController(dataSource: DataSource): {
       }
       const slugParsed = requireSlugParam(req, res, 'Operating unit', 'format-or-missing')
       if (slugParsed == null) return
-      const scopeOrgIds = await resolveReadableOpsScopeOrgIds(dataSource, p)
-      const repo = dataSource.getRepository(OperatingUnit)
-      const row = await repo.findOne({
-        where: { slug: slugParsed, orgId: In(scopeOrgIds) },
+      const scopeOrgIds = await resolveReadableOpsScopeOrgIds(dataSource, p, {
+        featureKeys: ['operational.facilities.manage'],
       })
+      const repo = dataSource.getRepository(OperatingUnit)
+      const row =
+        scopeOrgIds.length === 0
+          ? null
+          : await repo.findOne({
+              where: { slug: slugParsed, orgId: In(scopeOrgIds) },
+            })
       if (row == null || row.deactivatedAt != null) {
         sendProblem(res, 404, PROBLEM_TYPES.notFound, 'Not found', 'Operating unit not found')
         return
@@ -432,6 +450,7 @@ export function createOperatingUnitController(dataSource: DataSource): {
       const existingOwnerSlug = ownerLabels.get(row.orgId)?.slug ?? null
       const target = await resolveOpsWriteTarget(dataSource, p, {
         ownerPracticeSlug: row.orgId === p.effectiveOrgId ? null : existingOwnerSlug,
+        featureKeys: ['operational.facilities.manage'],
         res,
       })
       if (target == null) return

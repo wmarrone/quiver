@@ -11,6 +11,7 @@ import {
 } from '@quiver/core-ui/components/ui/table'
 import {
   featuresInNavSection,
+  isNetworkAssignedFeature,
   navCategoriesForProductFamily,
   navSectionsForFeatureAccess,
   productFamiliesOrdered,
@@ -18,6 +19,7 @@ import {
   type NavSectionKey,
 } from '@quiver/types'
 import { Fragment } from 'react'
+import { Link } from 'react-router-dom'
 import type { AccessTriState } from './buildDefaultsState'
 
 export type FeatureAccessRoleColumn = string
@@ -47,6 +49,14 @@ type AppFeatureAccessAccordionBaseProps = {
   onClearNavSection?: (sectionKey: NavSectionKey) => void
   /** When set, shows a control to enable every toggle in the section. */
   onEnableNavSection?: (sectionKey: NavSectionKey) => void
+  /** Optional org slug for linking holder counts to `/admin/orgs/:slug/users?featureKey=...`. */
+  holdersOrgSlug?: string
+  /** Optional featureKey -> holder count map for the selected org. */
+  holderCounts?: Readonly<Record<string, number>>
+  /** Load state for holderCounts; shows `…` while loading and `—` on error instead of `0`. */
+  holdersStatus?: 'loading' | 'error' | 'ready'
+  /** True when the selected org is a regular Network (shows per-person eligibility copy). */
+  isRegularNetwork?: boolean
 }
 
 type FlatColumnsProps = AppFeatureAccessAccordionBaseProps & {
@@ -116,6 +126,10 @@ function FeatureAccessCategoryTable({
   showSectionActions,
   onEnableNavSection,
   onClearNavSection,
+  holdersOrgSlug,
+  holderCounts,
+  holdersStatus = 'ready',
+  isRegularNetwork = false,
 }: {
   sections: readonly FeatureAccessSectionRow[]
   columns: FeatureAccessTableColumn[]
@@ -130,8 +144,13 @@ function FeatureAccessCategoryTable({
   showSectionActions: boolean
   onEnableNavSection?: (sectionKey: NavSectionKey) => void
   onClearNavSection?: (sectionKey: NavSectionKey) => void
+  holdersOrgSlug?: string
+  holderCounts?: Readonly<Record<string, number>>
+  holdersStatus?: 'loading' | 'error' | 'ready'
+  isRegularNetwork?: boolean
 }) {
-  const sectionHeaderColSpan = 1 + columns.length
+  const showHolders = holdersOrgSlug != null && holdersOrgSlug.length > 0
+  const sectionHeaderColSpan = 1 + columns.length + (showHolders ? 1 : 0)
   const toggleCellBorders = toggleCellBorderByColumnId(columnGroups)
 
   return (
@@ -156,6 +175,11 @@ function FeatureAccessCategoryTable({
                     {group.label}
                   </TableHead>
                 ))}
+                {showHolders ? (
+                  <TableHead rowSpan={2} className="min-w-[80px] text-right align-bottom text-xs">
+                    Holders
+                  </TableHead>
+                ) : null}
               </TableRow>
               <TableRow>
                 {columnGroups.flatMap((group) =>
@@ -184,6 +208,9 @@ function FeatureAccessCategoryTable({
                   {col.label}
                 </TableHead>
               ))}
+              {showHolders ? (
+                <TableHead className="min-w-[80px] text-right text-xs">Holders</TableHead>
+              ) : null}
             </TableRow>
           )}
         </TableHeader>
@@ -221,29 +248,66 @@ function FeatureAccessCategoryTable({
                   </div>
                 </TableCell>
               </TableRow>
-              {section.feats.map((f) => (
-                <TableRow key={f.key}>
-                  <TableCell className="bg-background sticky left-0 z-10 text-sm">
-                    {f.label}
-                  </TableCell>
-                  {columns.map((col) => {
-                    return (
-                      <TableCell key={col.id} className={cn('p-1', toggleCellBorders.get(col.id))}>
-                        <div className="flex justify-center">
-                          <Switch
-                            size="sm"
-                            checked={getFeatureAccess(f.key, col.id) === 'enabled'}
-                            onCheckedChange={(on) =>
-                              onFeatureAccessChange(f.key, col.id, on ? 'enabled' : 'disabled')
-                            }
-                            aria-label={`${f.label} for ${columnLabel(col.id)}`}
-                          />
-                        </div>
+              {section.feats.map((f) => {
+                const count = holderCounts?.[f.key] ?? 0
+                return (
+                  <TableRow key={f.key}>
+                    <TableCell className="bg-background sticky left-0 z-10 text-sm">
+                      <div>
+                        <span>{f.label}</span>
+                        {isRegularNetwork && isNetworkAssignedFeature(f.key) ? (
+                          <p className="text-muted-foreground text-xs">
+                            Eligible roles (per-person assignment)
+                          </p>
+                        ) : null}
+                      </div>
+                    </TableCell>
+                    {columns.map((col) => {
+                      return (
+                        <TableCell
+                          key={col.id}
+                          className={cn('p-1', toggleCellBorders.get(col.id))}
+                        >
+                          <div className="flex justify-center">
+                            <Switch
+                              size="sm"
+                              checked={getFeatureAccess(f.key, col.id) === 'enabled'}
+                              onCheckedChange={(on) =>
+                                onFeatureAccessChange(f.key, col.id, on ? 'enabled' : 'disabled')
+                              }
+                              aria-label={`${f.label} for ${columnLabel(col.id)}`}
+                            />
+                          </div>
+                        </TableCell>
+                      )
+                    })}
+                    {showHolders ? (
+                      <TableCell className="text-right text-xs">
+                        {holdersStatus === 'loading' ? (
+                          <span className="text-muted-foreground" aria-label="Loading holder count">
+                            …
+                          </span>
+                        ) : holdersStatus === 'error' ? (
+                          <span
+                            className="text-muted-foreground"
+                            title="Holder counts could not be loaded"
+                            aria-label="Holder count unavailable"
+                          >
+                            —
+                          </span>
+                        ) : (
+                          <Link
+                            to={`/admin/orgs/${encodeURIComponent(holdersOrgSlug)}/users?featureKey=${encodeURIComponent(f.key)}`}
+                            className="text-primary underline-offset-4 hover:underline"
+                          >
+                            {count}
+                          </Link>
+                        )}
                       </TableCell>
-                    )
-                  })}
-                </TableRow>
-              ))}
+                    ) : null}
+                  </TableRow>
+                )
+              })}
             </Fragment>
           ))}
         </TableBody>
@@ -253,7 +317,16 @@ function FeatureAccessCategoryTable({
 }
 
 export function AppFeatureAccessAccordion(props: AppFeatureAccessAccordionProps) {
-  const { getFeatureAccess, onFeatureAccessChange, onClearNavSection, onEnableNavSection } = props
+  const {
+    getFeatureAccess,
+    onFeatureAccessChange,
+    onClearNavSection,
+    onEnableNavSection,
+    holdersOrgSlug,
+    holderCounts,
+    holdersStatus,
+    isRegularNetwork,
+  } = props
   const { columns, columnGroups, columnLabel } = resolveColumns(props)
   const showSectionActions = onClearNavSection != null || onEnableNavSection != null
   const families = productFamiliesOrdered()
@@ -291,6 +364,10 @@ export function AppFeatureAccessAccordion(props: AppFeatureAccessAccordionProps)
               showSectionActions={showSectionActions}
               onEnableNavSection={onEnableNavSection}
               onClearNavSection={onClearNavSection}
+              holdersOrgSlug={holdersOrgSlug}
+              holderCounts={holderCounts}
+              holdersStatus={holdersStatus}
+              isRegularNetwork={isRegularNetwork}
             />
           </div>
         )

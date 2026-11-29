@@ -17,7 +17,13 @@ import {
 } from '../../../apps/api/src/services/vcp/vcpOrgRollupService'
 import { createIntegrationApp } from '../helpers/createIntegrationApp'
 import { loginWithMockJwtCallback } from '../helpers/sessionLogin'
-import { seedAuthDomain, seedOrg, seedRelationship, seedUser } from '../seed'
+import {
+  seedAuthDomain,
+  seedNetworkIwmsAssignments,
+  seedOrg,
+  seedRelationship,
+  seedUser,
+} from '../seed'
 import { describeDb } from '../setup'
 
 const { exchangeAuthorizationCode } = vi.hoisted(() => ({
@@ -162,6 +168,9 @@ describeDb('integration: sticky stakeholder reach', () => {
     await grant(platform.id, 'vcp.planner', 'platform_admin')
     await grant(investor.id, 'vcp.planner')
     const networkUser = await seedCaller(network.id, 'network')
+    await seedNetworkIwmsAssignments(AppDataSource, networkUser.id, network.id, [
+      'operational.facilities.manage',
+    ])
     const operatorUser = await seedCaller(platform.id, 'operator')
     const investorUser = await seedCaller(investor.id, 'investor')
     investorUserId = investorUser.id
@@ -387,6 +396,7 @@ async function deleteSeeded(ids: number[]): Promise<void> {
     [all, all],
   )
   for (const table of [
+    'user_feature_assignment',
     'location',
     'org_feature_grant',
     'user_org_membership',

@@ -30,7 +30,8 @@ describe('takeIncomingPrecomputeTuple', () => {
         const displacing =
           incomingOrigin === 'operator' ||
           incomingOrigin === 'timezone-save' ||
-          incomingOrigin === 'operator-follow-on'
+          incomingOrigin === 'operator-follow-on' ||
+          incomingOrigin === 'mapping-change'
         const expected = pending.requestedByUserId == null || (mapping && displacing)
         expect(take, `${pendingOrigin} -> ${incomingOrigin}`).toBe(expected)
       }

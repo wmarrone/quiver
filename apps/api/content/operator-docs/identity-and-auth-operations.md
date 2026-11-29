@@ -552,7 +552,16 @@ Who may write grants on a practice or practice-group membership:
 - Unit-scoped admins: only `units` whose set is a **subset of their own units**. Cannot set `practice`. Cannot assign a unit they do not hold. Cannot change flags/grants on a practice-wide / entire-group user.
 - Non-admins: cannot write grants.
 
-A Riverton manager can be Organization admin without seeing Lakeside. Regular Network hats stay unrestricted. A unit-scoped grant on a **practice-group** hat is **preserved** under downward `X-Org-Context` (intersected with the target practice’s locations) so drilling into Practice A with a Riverton group grant does not reveal Lakeside. Operators not impersonating stay unrestricted. Existing practice-group memberships were backfilled to entire-group when grants were turned on so those hats were not locked out. The same upgrade runs when an operator later flips `is_practice_group` on. A home grant of `none` on a practice-typed org now stays `none` under `X-Org-Context` (it used to become unrestricted).
+A Riverton manager can be Organization admin without seeing Lakeside. Regular Network hats do not use operating-unit grants; instead, business features marked `networkAssigned` (`operational.facilities.manage` and `operational.equipment.manage`) use per-person **Assigned features** on the regular Network membership row (see §9.2.3). A unit-scoped grant on a **practice-group** hat is **preserved** under downward `X-Org-Context` (intersected with the target practice’s locations) so drilling into Practice A with a Riverton group grant does not reveal Lakeside. Operators not impersonating stay unrestricted. Existing practice-group memberships were backfilled to entire-group when grants were turned on so those hats were not locked out. The same upgrade runs when an operator later flips `is_practice_group` on. A home grant of `none` on a practice-typed org now stays `none` under `X-Org-Context` (it used to become unrestricted).
+
+### 9.2.3 Regular Network per-person feature assignments & access visibility
+
+On a **regular Network** (`type = network`, `is_practice_group = false`), business features marked `networkAssigned` (`operational.facilities.manage` and `operational.equipment.manage`) are not granted to everyone in a role automatically:
+
+1. **Role eligibility ceiling:** Under **Admin → Feature Access**, turning a `networkAssigned` feature on for `org_admin` or `org_user` makes that role **eligible** for per-person assignment. Turning it off immediately denies access even if an assignment row exists.
+2. **Assigning features to a person:** Open the user’s detail page (`/users/:userSlug` or `/admin/orgs/:slug/users/:userSlug`), go to **Memberships → Assigned features** on their regular Network row, and click **Assign feature**. Choose the feature, choose **Entire network** or specific practices in the Network’s portfolio, pick a reason code, and optionally add a note. Admins cannot assign or edit their own feature assignments (separation of duties).
+3. **Inspecting access:** Open the **Access** tab on any user detail page to see effective per-hat capabilities with plain-language reasons (`granted by assignment`, `granted by role`, `not assigned`, `role not eligible`, `PHI restricted`) plus paginated **Access history**. On the **Users** list, use the **Has feature** (and on regular Networks, **Practice**) filter to answer “who has access to X?”; **Admin → Feature Access** shows clickable holder counts per feature linking directly to that filtered view.
+4. **Portfolio & membership cleanup:** Removing a practice from the Network’s portfolio automatically prunes that practice from assignments (and revokes any assignment left with zero practices). Flipping a Network to a practice group, deactivating the Network, or removing the membership revokes active assignments automatically (`revoked_via = system`).
 
 ### 9.2.2 Practice-group roles and Clinical Provider flag
 
@@ -937,6 +946,15 @@ Success gate matches [org-multi-capacity-and-lifecycle.md](org-multi-capacity-an
 **Franchise / buying-group retirement** (`1745645100068-RetireFranchiseAndBuyingGroup`) remaps leftover org types 4 and 6 to Network and soft-deletes franchise / buying-group relationship rows. It writes **no** `audit_log` rows — `actor_org_id` is required and those actions mean an operator principal; `typeorm_migrations` is the record. `down()` is a **no-op**, so the retirement is irreversible. **Compliance sign-off is still required** before this ships to a shared environment.
 
 **Practice-group grant backfill** (`1745645100069-OperatingUnitGroupMembers`) upgrades every active practice-group membership still at `none` to entire-group. Before this branch that column was inert on those orgs, so a deliberate `none` cannot be distinguished from the default. `down()` does not revert the backfill. Access-policy sign-off is still required on that privilege widening.
+
+## 19. Cross-channel account safety guards
+
+Whether an administrator acts in the web app or through a connected assistant:
+
+- **No self-deactivation or self-demotion.** You cannot deactivate your own account, clear your own admin flag, or remove your own admin membership (this also applies while impersonating).
+- **Never remove the last active Platform admin.** Deactivating, demoting, or removing the Platform membership of the final active Platform administrator is blocked. Removing a customer organization's last admin remains allowed (the preview warns when that happens, and Platform status raises the `org_without_admin` finding).
+- **Target-organization membership administration.** Adding, editing, or removing a user's membership in an organization requires being a Platform operator or holding `org-admin.users.manage` on that target organization.
+- **Automatic assistant disconnect on operator status change.** Demoting a Platform admin, deactivating them, removing their Platform membership, or changing their home organization automatically revokes their connected assistant grants in the same transaction and logs `assistant.disconnect`.
 
 ---
 

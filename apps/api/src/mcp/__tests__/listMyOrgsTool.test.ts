@@ -5,10 +5,11 @@ import type { Principal } from '../../types/principal'
 import { IWMS_LIST_CHAR_CAP } from '../iwmsListCap'
 import { executeListMyOrgs, LIST_MY_ORGS_DESCRIPTION } from '../listMyOrgsTool'
 
-function respond(body: unknown, status = 200, orgId = 9) {
+function respond(body: unknown, status = 200, orgId = 9, homeOrgType = 2) {
   return (req: IncomingMessage, res: ServerResponse) => {
     ;(req as IncomingMessage & { principal?: Principal }).principal = {
       orgId,
+      homeOrgType,
       effectiveOrgSlug: 'acting',
     } as Principal
     res.statusCode = status
@@ -72,6 +73,57 @@ describe('executeListMyOrgs', () => {
           { slug: 'acting', roleLabel: 'Manager', isDefault: false },
           { slug: 'home', roleLabel: 'Provider', isDefault: true },
         ],
+      },
+    })
+  })
+
+  it('includes the Platform org row ONLY when homeOrgType is Platform', async () => {
+    const payload = {
+      orgs: [
+        {
+          orgId: 3,
+          orgSlug: 'home',
+          orgName: 'Home',
+          orgType: 2,
+          isAdmin: false,
+          isProvider: true,
+        },
+        {
+          orgId: 1,
+          orgSlug: 'platform',
+          orgName: 'Platform',
+          orgType: PLATFORM_ORG_TYPE_CODE,
+          isAdmin: true,
+          isProvider: false,
+        },
+      ],
+    }
+    const platformHome = await executeListMyOrgs({
+      ...base,
+      defaultOrgId: 1,
+      input: {},
+      handle: respond(payload, 200, 1, PLATFORM_ORG_TYPE_CODE),
+    })
+    expect(platformHome).toMatchObject({
+      kind: 'ok',
+      body: {
+        orgs: [
+          { slug: 'home', roleLabel: 'Provider', isDefault: false },
+          { slug: 'platform', roleLabel: 'Admin', isDefault: true },
+        ],
+      },
+    })
+
+    const customerHome = await executeListMyOrgs({
+      ...base,
+      defaultOrgId: 3,
+      input: {},
+      handle: respond(payload, 200, 3, 2),
+    })
+    expect(customerHome).toMatchObject({
+      kind: 'ok',
+      body: {
+        orgs: [{ slug: 'home', roleLabel: 'Provider', isDefault: true }],
       },
     })
   })

@@ -1,60 +1,38 @@
 import type { Request } from 'express'
-import { assistantBearerRouteKey } from './assistantBearerRoutes'
+import {
+  MCP_WRITE_CATALOG,
+  findWriteCatalogMatch,
+  type McpWriteCatalogEntry,
+} from './mcpWriteCatalog'
 
 export type AssistantBearerWriteRoute = {
-  method: 'POST' | 'PATCH' | 'PUT' | 'DELETE'
-  path: string
-  /**
-   * True when the route is `<path>/<slug>` with the QVR-123 slug rule.
-   * With `suffix`, the route is `<path>/<slug>/<suffix>` and the suffix is required.
-   */
-  slug: boolean
-  suffix?: 'members' | 'confirm'
+  method: McpWriteCatalogEntry['method']
+  template: string
+  family: McpWriteCatalogEntry['family']
+  tier: McpWriteCatalogEntry['tier']
 }
 
 /**
- * Deny-by-default. Exact method and `baseUrl + path`. Composed requests only.
- * Order matches `catalogWriteRoutes`. The catalog test requires the two sets to be equal.
+ * Deny-by-default. Generated directly from `MCP_WRITE_CATALOG`. Composed requests only.
  */
-export const ASSISTANT_BEARER_WRITE_ROUTES: readonly AssistantBearerWriteRoute[] = [
-  { method: 'POST', path: '/api/location-tags', slug: false },
-  { method: 'PATCH', path: '/api/location-tags', slug: true },
-  { method: 'POST', path: '/api/locations', slug: false },
-  { method: 'PATCH', path: '/api/locations', slug: true },
-  { method: 'POST', path: '/api/operating-units', slug: false },
-  { method: 'PATCH', path: '/api/operating-units', slug: true },
-  { method: 'POST', path: '/api/contacts', slug: false },
-  { method: 'PATCH', path: '/api/contacts', slug: true },
-  { method: 'POST', path: '/api/vendors', slug: false },
-  { method: 'PATCH', path: '/api/vendors', slug: true },
-  { method: 'POST', path: '/api/equipment', slug: false },
-  { method: 'PATCH', path: '/api/equipment', slug: true },
-  { method: 'POST', path: '/api/vendor-contracts', slug: false },
-  { method: 'PATCH', path: '/api/vendor-contracts', slug: true },
-  { method: 'POST', path: '/api/ops-licenses', slug: false },
-  { method: 'PATCH', path: '/api/ops-licenses', slug: true },
-  { method: 'PATCH', path: '/api/org-profile', slug: false },
-  { method: 'PUT', path: '/api/operating-units', slug: true, suffix: 'members' },
-  { method: 'DELETE', path: '/api/location-tags', slug: true },
-  { method: 'DELETE', path: '/api/contacts', slug: true },
-  { method: 'DELETE', path: '/api/vendors', slug: true },
-  { method: 'DELETE', path: '/api/equipment', slug: true },
-  { method: 'DELETE', path: '/api/vendor-contracts', slug: true },
-  { method: 'DELETE', path: '/api/ops-licenses', slug: true },
-  { method: 'POST', path: '/api/documents', slug: false },
-  { method: 'POST', path: '/api/documents', slug: true, suffix: 'confirm' },
-  { method: 'PATCH', path: '/api/documents', slug: true },
-  { method: 'DELETE', path: '/api/documents', slug: true },
-]
+export const ASSISTANT_BEARER_WRITE_ROUTES: readonly AssistantBearerWriteRoute[] =
+  MCP_WRITE_CATALOG.map((entry) => ({
+    method: entry.method,
+    template: entry.template,
+    family: entry.family,
+    tier: entry.tier,
+  }))
 
 /**
- * Paths an agent may never reach, with any method, even with write scope.
- * Every entry is a segment prefix; a `:name` segment matches any one segment.
- * None may overlap the write allowlist.
+ * Paths an agent may never reach, with any method, even with write scope (R12).
+ * Every entry is a segment prefix; a `:name` segment matches any one non-empty segment.
+ * None may overlap `ASSISTANT_BEARER_WRITE_ROUTES`.
+ *
+ * Routes sharing a prefix with an allowed write (`DELETE /api/internal/feature-access/defaults`,
+ * `PUT`/`DELETE /api/orgs/:slug/ehr-connection`, `DELETE /api/auth-domains/:slug`) are refused
+ * at the allowlist gate by being omitted from `MCP_WRITE_CATALOG`.
  */
 export const ASSISTANT_NEVER_AGENT_ROUTES = [
-  '/api/users',
-  '/api/org-relationships',
   '/api/me/impersonate',
   '/api/me/assistant-grant',
   '/api/external-credentials',
@@ -62,11 +40,17 @@ export const ASSISTANT_NEVER_AGENT_ROUTES = [
   '/api/locations/import',
   '/api/equipment/import',
   '/api/internal/platform-settings',
-  '/api/auth-domains/:slug/memberships',
   '/api/documents/:slug/content',
+  '/api/orgs/:slug/ehr-connection/import-billing-csv',
+  '/api/orgs/:slug/ehr-connection/import-payments-csv',
+  '/api/orgs/:slug/ehr-connection/import-noah-kb-xml',
+  '/api/orgs/:slug/ehr-connection/sync-clinical-measures',
+  '/api/orgs/:slug/locations/:sourceSlug/merge',
+  '/api/orgs/:slug/noah-es-connection',
+  '/api/rpt/patient-cohorts/recompute',
+  '/api/cdr/sage-export-allowlist',
+  '/api/questionnaires',
 ] as const
-
-const SLUG = /^[A-Za-z0-9]{1,24}$/
 
 function matchesPrefix(prefix: string, path: string): boolean {
   const want = prefix.split('/')
@@ -81,28 +65,13 @@ export function isNeverAgentPath(path: string): boolean {
   return ASSISTANT_NEVER_AGENT_ROUTES.some((prefix) => matchesPrefix(prefix, path))
 }
 
-function matchesRoute(route: AssistantBearerWriteRoute, key: string): boolean {
-  const head = `${route.method} ${route.path}`
-  if (route.suffix != null) {
-    const prefix = `${head}/`
-    if (!key.startsWith(prefix)) return false
-    const rest = key.slice(prefix.length)
-    const slash = rest.indexOf('/')
-    if (slash < 0) return false
-    return SLUG.test(rest.slice(0, slash)) && rest.slice(slash + 1) === route.suffix
-  }
-  if (!route.slug) return key === head
-  if (!key.startsWith(`${head}/`)) return false
-  return SLUG.test(key.slice(head.length + 1))
-}
-
-/** False whenever `composed` is false, before the method match. The only `PUT` is the members suffix. */
+/** False whenever `composed` is false, before the method match. */
 export function isAssistantBearerWriteRoute(
   req: Pick<Request, 'method' | 'baseUrl' | 'path'>,
   composed: boolean,
 ): boolean {
   if (!composed) return false
-  if (isNeverAgentPath(`${req.baseUrl}${req.path}`)) return false
-  const key = assistantBearerRouteKey(req)
-  return ASSISTANT_BEARER_WRITE_ROUTES.some((route) => matchesRoute(route, key))
+  const fullPath = `${req.baseUrl}${req.path}`
+  if (isNeverAgentPath(fullPath)) return false
+  return findWriteCatalogMatch(req.method, fullPath) != null
 }

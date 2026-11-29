@@ -120,7 +120,14 @@ export async function listOperatingUnits(
 ): Promise<IwmsReadResult<OperatingUnitResponse[]>> {
   const denied = nonclinicalAccessProblem(principal.nonclinicalScope)
   if (denied != null) return denied
-  const scopeOrgIds = await resolveReadableOpsScopeOrgIds(dataSource, principal)
+  const scopeOrgIds = await resolveReadableOpsScopeOrgIds(dataSource, principal, {
+    featureKeys: [
+      'org-admin.locations.manage',
+      'operational.facilities.manage',
+      'operational.equipment.manage',
+    ],
+  })
+  if (scopeOrgIds.length === 0) return readOk([])
   const qb = dataSource
     .getRepository(OperatingUnit)
     .createQueryBuilder('ou')
@@ -147,7 +154,14 @@ export async function getOperatingUnit(
   if (denied != null) return denied
   const slug = slugParamResult(query.slug, 'Operating unit', 'format-or-missing')
   if (slug.kind === 'problem') return slug
-  const scopeOrgIds = await resolveReadableOpsScopeOrgIds(dataSource, principal)
+  const scopeOrgIds = await resolveReadableOpsScopeOrgIds(dataSource, principal, {
+    featureKeys: [
+      'org-admin.locations.manage',
+      'operational.facilities.manage',
+      'operational.equipment.manage',
+    ],
+  })
+  if (scopeOrgIds.length === 0) return notFound()
   const row = await dataSource.getRepository(OperatingUnit).findOne({
     where: { slug: slug.slug, orgId: In(scopeOrgIds) },
   })

@@ -257,6 +257,7 @@ export function createLocationController(dataSource: DataSource): {
       const v = parsed.value
       const target = await resolveOpsWriteTarget(dataSource, p, {
         ownerPracticeSlug: v.ownerPracticeSlug,
+        featureKeys: ['org-admin.locations.manage', 'operational.facilities.manage'],
         res,
       })
       if (target == null) return
@@ -458,10 +459,15 @@ export function createLocationController(dataSource: DataSource): {
         return
       }
       const v = parsed.value
-      const scopeOrgIds = await resolveReadableOpsScopeOrgIds(dataSource, p)
-      const existing = await dataSource.getRepository(Location).findOne({
-        where: { slug: slugParsed, orgId: In(scopeOrgIds) },
+      const scopeOrgIds = await resolveReadableOpsScopeOrgIds(dataSource, p, {
+        featureKeys: ['org-admin.locations.manage', 'operational.facilities.manage'],
       })
+      const existing =
+        scopeOrgIds.length === 0
+          ? null
+          : await dataSource.getRepository(Location).findOne({
+              where: { slug: slugParsed, orgId: In(scopeOrgIds) },
+            })
       if (existing == null || existing.deactivatedAt != null) {
         sendProblem(res, 404, PROBLEM_TYPES.notFound, 'Location not found')
         return
@@ -474,6 +480,7 @@ export function createLocationController(dataSource: DataSource): {
       const existingOwnerSlug = existingOwnerLabels.get(existing.orgId)?.slug ?? null
       const target = await resolveOpsWriteTarget(dataSource, p, {
         ownerPracticeSlug: existing.orgId === p.effectiveOrgId ? null : existingOwnerSlug,
+        featureKeys: ['org-admin.locations.manage', 'operational.facilities.manage'],
         res,
       })
       if (target == null) return
@@ -729,9 +736,14 @@ export function createLocationController(dataSource: DataSource): {
       if (slugParsed == null) {
         return
       }
-      const scopeOrgIds = await resolveReadableOpsScopeOrgIds(dataSource, p)
+      const scopeOrgIds = await resolveReadableOpsScopeOrgIds(dataSource, p, {
+        featureKeys: ['org-admin.locations.manage', 'operational.facilities.manage'],
+      })
       const repo = dataSource.getRepository(Location)
-      const l = await repo.findOne({ where: { slug: slugParsed, orgId: In(scopeOrgIds) } })
+      const l =
+        scopeOrgIds.length === 0
+          ? null
+          : await repo.findOne({ where: { slug: slugParsed, orgId: In(scopeOrgIds) } })
       if (l == null) {
         sendProblem(res, 404, PROBLEM_TYPES.notFound, 'Location not found')
         return
@@ -748,6 +760,7 @@ export function createLocationController(dataSource: DataSource): {
       const ownerSlug = ownerLabels.get(l.orgId)?.slug ?? null
       const target = await resolveOpsWriteTarget(dataSource, p, {
         ownerPracticeSlug: l.orgId === p.effectiveOrgId ? null : ownerSlug,
+        featureKeys: ['org-admin.locations.manage', 'operational.facilities.manage'],
         res,
       })
       if (target == null) return

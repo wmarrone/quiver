@@ -84,6 +84,8 @@ import {
   OrgOperationalProfile,
   OrgRelationship,
   User,
+  UserFeatureAssignment,
+  UserFeatureAssignmentPractice,
   UserLocation,
   UserOperatingUnitGrant,
   UserOrgMembership,
@@ -108,6 +110,7 @@ import {
   MarketingSupportListRun,
   CarePresenterSession,
   CarePresenterScreenShown,
+  PlatformJobRun,
 } from '../entities'
 import { InitialSchema1745644800000 } from '../migrations/1745644800000-InitialSchema'
 import { BootstrapArrowAudiology1745644800001 } from '../migrations/1745644800001-BootstrapArrowAudiology'
@@ -237,6 +240,9 @@ import { NoahEsParseRejections1745645100136 } from '../migrations/1745645100136-
 import { CarePresenterSessions1745645100137 } from '../migrations/1745645100137-CarePresenterSessions'
 import { CarePresenterActingAsUser1745645100138 } from '../migrations/1745645100138-CarePresenterActingAsUser'
 import { PracticeGroupRoles1745645100139 } from '../migrations/1745645100139-PracticeGroupRoles'
+import { UserFeatureAssignments1745645100140 } from '../migrations/1745645100140-UserFeatureAssignments'
+import { IwmsNetworkAssignedFlip1745645100141 } from '../migrations/1745645100141-IwmsNetworkAssignedFlip'
+import { OperatorAgentPlatformTables1745645100142 } from '../migrations/1745645100142-OperatorAgentPlatformTables'
 import { CdrVisitOrgScheduledActive1745645100025 } from '../migrations/1745645100025-CdrVisitOrgScheduledActive'
 import { RptProviderHours1745645100026 } from '../migrations/1745645100026-RptProviderHours'
 import { LocationOpenedOn1745645100027 } from '../migrations/1745645100027-LocationOpenedOn'
@@ -318,6 +324,8 @@ export const AppDataSource = new DataSource({
     UserLocation,
     UserOperatingUnitGrant,
     UserOrgMembership,
+    UserFeatureAssignment,
+    UserFeatureAssignmentPractice,
     Contact,
     Document,
     ExternalCredential,
@@ -343,6 +351,7 @@ export const AppDataSource = new DataSource({
     AssistantOauthTransaction,
     AssistantDeactivateToken,
     AssistantWriteIdempotency,
+    PlatformJobRun,
     AuditLog,
     ExpressSession,
     CdrIngestionRun,
@@ -559,6 +568,9 @@ export const AppDataSource = new DataSource({
     CarePresenterSessions1745645100137,
     CarePresenterActingAsUser1745645100138,
     PracticeGroupRoles1745645100139,
+    UserFeatureAssignments1745645100140,
+    IwmsNetworkAssignedFlip1745645100141,
+    OperatorAgentPlatformTables1745645100142,
   ],
   subscribers: [],
   migrationsTableName: 'typeorm_migrations',

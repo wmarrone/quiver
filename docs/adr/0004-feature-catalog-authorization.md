@@ -62,7 +62,7 @@ Org type still matters. It seeds templates, chooses shells, and constrains relat
 
 **`requireOrgType` as the customer gate.** Declined: multi-capacity orgs, hats, and per-org exceptions make type a lie about capability. A Support Service or Network that should see a business tool would need a fake type or a side door. Features already express that without lying.
 
-**A separate RBAC permission table.** Declined: it would be a second catalog. Roles already union feature grants ([`docs/features-roles-and-shells.md`](../features-roles-and-shells.md) §3). Operating-unit grants are a row filter on top of features, not a new key.
+**A separate RBAC permission table.** Declined: it would be a second catalog. Roles already union feature grants ([`docs/features-roles-and-shells.md`](../features-roles-and-shells.md) §3). Operating-unit grants are a row filter on top of features, not a new key. On regular Networks, business features marked `networkAssigned: true` in the same catalog add a per-person, per-practice assignment check within the `org_feature_grant` role ceiling — see [ADR-0021](0021-network-per-person-feature-assignment.md).
 
 **Product families or an "Apps" layer as a second gate.** Declined in org-multi §8 and §14. Families are a grouping for admin UX and default seeding. A stored family field is a third taxonomy that will drift from `navSection` on every new feature.
 
