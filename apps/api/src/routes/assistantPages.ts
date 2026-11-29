@@ -74,6 +74,8 @@ export function consentPage(options: {
   replacing: boolean
   /** Unticked box. Shown only when write was requested and the setting is on. */
   offerWrite?: boolean
+  /** True for Platform-home users (R1). Changes consent wording to full platform reach + PHI notice. */
+  isOperator?: boolean
 }): string {
   if (options.kind === 'settings') {
     const replaces = options.replacing
@@ -101,9 +103,14 @@ ${replaces}
     ? `<label><input type="checkbox" name="write" value="1"> Let the assistant make changes</label>
 <p>One connection is shared by every assistant that uses this sign-in, including every Cursor-hosted agent on the shared callback. Reconnecting without this box resets the connection to read only.</p>`
     : ''
-  const asking = offerWrite
-    ? 'is asking to read practice, location, and operating-unit data, financial and operational KPI totals, and metric definitions, and to make changes, as you, in any organization you belong to.'
-    : 'is asking to read practice, location, and operating-unit data, financial and operational KPI totals, and metric definitions as you, in any organization you belong to.'
+  const asking =
+    options.isOperator === true
+      ? offerWrite
+        ? 'is asking to read and make changes, as you, in every organization on the platform. Patient health information is never shared with the assistant.'
+        : 'is asking to read data, as you, in every organization on the platform. Patient health information is never shared with the assistant.'
+      : offerWrite
+        ? 'is asking to read practice, location, and operating-unit data, financial and operational KPI totals, and metric definitions, and to make changes, as you, in any organization you belong to.'
+        : 'is asking to read practice, location, and operating-unit data, financial and operational KPI totals, and metric definitions as you, in any organization you belong to.'
   return page(
     'Allow assistant access',
     `<p><strong>${htmlEscape(options.connectorName)}</strong> at ${htmlEscape(options.redirectHost)} ${asking}</p>

@@ -4,6 +4,7 @@ import { z } from 'zod'
 import type { ArrowSpeechIndexComputeResponse, ArrowSpeechIndexIssue } from '@quiver/types'
 
 import { PROBLEM_TYPES, sendProblem } from '../middleware/problemJson'
+import { canPrincipalAccessPhi } from '../services/authz/withinOrg'
 import { computeArrowSpeechIndex } from '../services/arrowSpeechIndex/asiEngine'
 import { loadAsiMeasureContext } from '../services/arrowSpeechIndex/asiComputeLoad'
 import { buildAsiPreviewResponse } from '../services/arrowSpeechIndex/asiDiagnostics'
@@ -75,7 +76,7 @@ export function createArrowSpeechIndexController(dataSource: DataSource): {
       const p = req.principal
       if (p == null) return
 
-      if (p.canAccessPhi !== true) {
+      if (!canPrincipalAccessPhi(p)) {
         sendProblem(
           res,
           403,

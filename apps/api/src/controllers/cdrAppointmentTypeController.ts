@@ -6,8 +6,10 @@ import { PROBLEM_TYPES, sendInternalProblem, sendProblem } from '../middleware/p
 import { parseBody } from '../util/zodBody'
 import { requireSlugParam } from '../util/resourceSlug'
 import { assertUnrestrictedNonclinical } from '../services/authz/resolveNonclinicalScope'
+import { assertOperationalWriteAllowed } from '../services/authz/investorOriginWrite'
 import { requireAuditLog } from '../services/audit/requireAuditLog'
 import { createCdrAppointmentTypeMappingService } from '../services/cdr/cdrAppointmentTypeMappingService'
+import { enqueueVcpPrecompute } from '../services/workQueue/scheduledWorkQueue'
 
 export function createCdrAppointmentTypeController(dataSource: DataSource): {
   listMappings: RequestHandler
@@ -33,6 +35,7 @@ export function createCdrAppointmentTypeController(dataSource: DataSource): {
       if (!(await assertUnrestrictedNonclinical(p.nonclinicalScope, res, { req, principal: p }))) {
         return
       }
+      if (!assertOperationalWriteAllowed(p, res)) return
       const typeSlug = requireSlugParam(req, res, 'Appointment type')
       if (typeSlug == null) {
         return
@@ -50,6 +53,19 @@ export function createCdrAppointmentTypeController(dataSource: DataSource): {
         return
       }
 
+      const before = {
+        quiverAppointmentTypeKey: existing.quiverAppointmentTypeKey,
+        payerChannel: existing.payerChannel,
+      }
+      const nextKey =
+        parsed.value.quiverAppointmentTypeKey !== undefined
+          ? parsed.value.quiverAppointmentTypeKey
+          : existing.quiverAppointmentTypeKey
+      const nextChannel =
+        parsed.value.payerChannel !== undefined ? parsed.value.payerChannel : existing.payerChannel
+      const changed =
+        nextKey !== before.quiverAppointmentTypeKey || nextChannel !== before.payerChannel
+
       try {
         await requireAuditLog(
           req,
@@ -61,6 +77,11 @@ export function createCdrAppointmentTypeController(dataSource: DataSource): {
               typeSlug,
               quiverAppointmentTypeKey: parsed.value.quiverAppointmentTypeKey,
               payerChannel: parsed.value.payerChannel,
+              before,
+              after: {
+                quiverAppointmentTypeKey: nextKey,
+                payerChannel: nextChannel,
+              },
             },
           },
           p,
@@ -71,6 +92,32 @@ export function createCdrAppointmentTypeController(dataSource: DataSource): {
       }
 
       const updated = await service.applyMapping(existing, parsed.value)
+      if (changed) {
+        try {
+          const enqueued = await enqueueVcpPrecompute(dataSource, {
+            orgId: p.effectiveOrgId,
+            origin: 'mapping-change',
+            requestedByUserId: p.homeUserId,
+            actingAsUserId: p.actingAsUserId,
+            recordJobAudit: false,
+          })
+          await req.audit?.log(
+            {
+              action: 'scheduled_work.enqueue',
+              resourceType: 'scheduled_work_item',
+              resourceId: p.effectiveOrgId,
+              details: {
+                kind: 'vcp.precompute',
+                slug: enqueued.slug,
+                attempt: enqueued.attempt,
+              },
+            },
+            p,
+          )
+        } catch {
+          console.error('[appointment-type-mapping] enqueue_precompute_failed')
+        }
+      }
       res.json(updated)
     },
   }

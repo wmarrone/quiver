@@ -272,10 +272,21 @@ export const PLATFORM_SETTING_DEFINITIONS = [
     field: 'assistantMcpWrite',
     label: 'Assistant writes',
     helpText:
-      'When on, a user can let an assistant create and update location tags, locations, operating units, contacts, vendors, equipment, vendor contracts, and ops licenses, and update a practice profile and operating-unit members. Off by default. Turning this off turns agent writes off, unless the agent-write environment value overrides it. Production stays off until QVR-36 is Released. A write limit of 0 does not turn writes off.',
+      'When on, a user can let an assistant make changes within their own permissions — including IWMS records, documents, customer-org users, memberships, per-person feature assignments, reporting hours, mappings, and (when Operator assistant MCP is also on) operator org, relationship, feature-access, auth-domain, and integration actions. Off by default. Turning this off turns agent writes off, unless the agent-write environment value overrides it. A write limit of 0 does not turn writes off.',
     valueKind: 'boolean',
     defaultValue: false,
     envVar: 'PLATFORM_ASSISTANT_MCP_WRITE',
+  },
+  {
+    key: 'platform.assistant_mcp_operator',
+    group: 'platform',
+    field: 'assistantMcpOperator',
+    label: 'Operator assistant MCP',
+    helpText:
+      'When on, Platform-home users (including operators) can connect an assistant and call MCP tools. Off by default, and treated as off if unreadable. Turning this off immediately refuses existing operator grants on their next call.',
+    valueKind: 'boolean',
+    defaultValue: false,
+    envVar: 'PLATFORM_ASSISTANT_MCP_OPERATOR',
   },
   {
     key: 'platform.assistant_mcp_write_per_minute',
@@ -303,9 +314,9 @@ export const PLATFORM_SETTING_DEFINITIONS = [
     key: 'platform.assistant_mcp_deactivate_per_hour',
     group: 'platform',
     field: 'assistantMcpDeactivatePerHour',
-    label: 'Assistant deactivations per hour',
+    label: 'Assistant confirmed changes per hour',
     helpText:
-      'How many assistant deactivations one user can attempt in an hour. A value above 60 is treated as 60. 0 means no hourly cap. A negative or non-numeric value refuses deactivations.',
+      'How many confirmed assistant changes one user can attempt in an hour. Counts IWMS deactivations and lossy confirmed changes (deactivate, remove, delete, type change, practice-group flip, home-org change, grant practice-wide, global defaults, apply template, resync, recompute, EHR link changes) one per item, and additive batch tools (bulk invite, copy user access) one per batch. A value above 60 is treated as 60. 0 means no hourly cap. A negative or non-numeric value refuses confirmed changes.',
     valueKind: 'number',
     defaultValue: 60,
     envVar: 'PLATFORM_ASSISTANT_MCP_DEACTIVATE_PER_HOUR',
@@ -367,6 +378,7 @@ export const PLATFORM_SETTING_KEYS = [
   'bullseye.defaultChart',
   'platform.assistant_mcp',
   'platform.assistant_mcp_write',
+  'platform.assistant_mcp_operator',
   'platform.assistant_mcp_write_per_minute',
   'platform.assistant_mcp_write_per_day',
   'platform.assistant_mcp_deactivate_per_hour',

@@ -947,6 +947,15 @@ Success gate matches [org-multi-capacity-and-lifecycle.md](org-multi-capacity-an
 
 **Practice-group grant backfill** (`1745645100069-OperatingUnitGroupMembers`) upgrades every active practice-group membership still at `none` to entire-group. Before this branch that column was inert on those orgs, so a deliberate `none` cannot be distinguished from the default. `down()` does not revert the backfill. Access-policy sign-off is still required on that privilege widening.
 
+## 19. Cross-channel account safety guards
+
+Whether an administrator acts in the web app or through a connected assistant:
+
+- **No self-deactivation or self-demotion.** You cannot deactivate your own account, clear your own admin flag, or remove your own admin membership (this also applies while impersonating).
+- **Never remove the last active Platform admin.** Deactivating, demoting, or removing the Platform membership of the final active Platform administrator is blocked. Removing a customer organization's last admin remains allowed (the preview warns when that happens, and Platform status raises the `org_without_admin` finding).
+- **Target-organization membership administration.** Adding, editing, or removing a user's membership in an organization requires being a Platform operator or holding `org-admin.users.manage` on that target organization.
+- **Automatic assistant disconnect on operator status change.** Demoting a Platform admin, deactivating them, removing their Platform membership, or changing their home organization automatically revokes their connected assistant grants in the same transaction and logs `assistant.disconnect`.
+
 ---
 
 _End of operations & admin guide. For implementation-level detail, see the [Identity & Authentication — Architectural Reference](identity-and-auth-architecture.md)._

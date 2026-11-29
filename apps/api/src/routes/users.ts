@@ -2,15 +2,18 @@ import { Router } from 'express'
 import type { DataSource } from 'typeorm'
 import { createAccessVisibilityController } from '../controllers/accessVisibilityController'
 import { createFeatureAssignmentController } from '../controllers/featureAssignmentController'
-import { createUserController } from '../controllers/userController'
+import { createUserController, type UserControllerDeps } from '../controllers/userController'
 import { createUserOrgMembershipController } from '../controllers/userOrgMembershipController'
 import { requireAnyFeature, requireFeature } from '../services/authz/featureGuards'
 import { requireOperator } from '../services/authz/operatorAccess'
 
-export function createUsersRouter(dataSource: DataSource): ReturnType<typeof Router> {
+export function createUsersRouter(
+  dataSource: DataSource,
+  deps?: UserControllerDeps,
+): ReturnType<typeof Router> {
   const r = Router()
-  const c = createUserController(dataSource)
-  const m = createUserOrgMembershipController(dataSource)
+  const c = createUserController(dataSource, deps)
+  const m = createUserOrgMembershipController(dataSource, deps)
   const fa = createFeatureAssignmentController(dataSource)
   const vis = createAccessVisibilityController(dataSource)
   r.post(

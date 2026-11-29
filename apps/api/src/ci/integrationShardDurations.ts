@@ -47,6 +47,7 @@ export const integrationShardSplit: IntegrationShardSplit = {
     },
     { path: 'apps/api/src/mcp/__tests__/iwmsRedaction.test.ts', ms: 8362, shard: 2 },
     { path: 'tests/integration/assistant/assistantIwmsDocuments.test.ts', ms: 7928, shard: 2 },
+    { path: 'tests/integration/assistant/operatorAgent.test.ts', ms: 7315, shard: 2 },
     {
       path: 'apps/api/src/__tests__/guest/guestWorkflow.api.integration.test.ts',
       ms: 6931,

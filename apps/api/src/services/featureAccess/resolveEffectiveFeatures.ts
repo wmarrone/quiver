@@ -1,3 +1,4 @@
+import { canPrincipalAccessPhi } from '../authz/withinOrg'
 import {
   FEATURE_KEYS,
   PHI_FEATURE_KEYS,
@@ -55,7 +56,10 @@ export async function resolveEffectiveFeatures(
       continue
     }
 
-    if ((PHI_FEATURE_KEYS as readonly string[]).includes(key) && principal.canAccessPhi !== true) {
+    if (
+      (PHI_FEATURE_KEYS as readonly string[]).includes(key) &&
+      !canPrincipalAccessPhi(principal)
+    ) {
       decisions[key] = decision(false, false, 'phi-restricted')
       continue
     }

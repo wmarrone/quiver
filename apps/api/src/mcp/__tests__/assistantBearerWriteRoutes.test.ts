@@ -6,29 +6,34 @@ import {
   isAssistantBearerWriteRoute,
   isNeverAgentPath,
 } from '../assistantBearerWriteRoutes'
+import { MCP_WRITE_CATALOG, examplePathForTemplate, isValidRouteTemplate } from '../mcpWriteCatalog'
 
 function req(method: string, full: string) {
   return { method, baseUrl: '/api', path: full.slice('/api'.length) }
 }
 
-function allowlistPath(route: (typeof ASSISTANT_BEARER_WRITE_ROUTES)[number]): string {
+function iwmsCatalogTemplate(route: ReturnType<typeof catalogWriteRoutes>[number]): string {
   if (!route.slug) return route.path
-  const suffix = route.suffix != null ? `/${route.suffix}` : ''
-  return `${route.path}/Ab12${suffix}`
+  return route.suffix != null ? `${route.path}/:slug/${route.suffix}` : `${route.path}/:slug`
 }
 
 describe('assistant write allowlist', () => {
-  it('matches the catalog method, path and suffix set in both directions', () => {
-    expect(catalogWriteRoutes()).toEqual([...ASSISTANT_BEARER_WRITE_ROUTES])
-    expect(ASSISTANT_BEARER_WRITE_ROUTES.filter((route) => route.suffix != null)).toEqual([
-      { method: 'PUT', path: '/api/operating-units', slug: true, suffix: 'members' },
-      { method: 'POST', path: '/api/documents', slug: true, suffix: 'confirm' },
-    ])
+  it('includes every IWMS catalog write route and validates every template', () => {
+    const allowedSet = new Set(
+      ASSISTANT_BEARER_WRITE_ROUTES.map((r) => `${r.method} ${r.template}`),
+    )
+    for (const route of catalogWriteRoutes()) {
+      const key = `${route.method} ${iwmsCatalogTemplate(route)}`
+      expect(allowedSet.has(key), key).toBe(true)
+    }
+    for (const entry of MCP_WRITE_CATALOG) {
+      expect(isValidRouteTemplate(entry.template), entry.template).toBe(true)
+    }
   })
 
-  it('matches only composed requests, exact paths and the slug rule', () => {
+  it('matches only composed requests, exact paths and strict segment rules', () => {
     for (const route of ASSISTANT_BEARER_WRITE_ROUTES) {
-      const path = allowlistPath(route)
+      const path = examplePathForTemplate(route.template)
       expect(isAssistantBearerWriteRoute(req(route.method, path), true), path).toBe(true)
       expect(isAssistantBearerWriteRoute(req(route.method, path), false), path).toBe(false)
     }
@@ -47,8 +52,6 @@ describe('assistant write allowlist', () => {
       ['PATCH', '/api/locations/Ab12/members'],
       ['POST', '/api/contacts/Ab12/members'],
       ['PUT', '/api/contacts'],
-      ['DELETE', '/api/locations/Ab12'],
-      ['DELETE', '/api/operating-units/Ab12'],
       ['DELETE', '/api/org-profile'],
       ['GET', '/api/documents/Ab12/content'],
       ['PATCH', '/api/documents/Ab12/confirm'],
@@ -62,6 +65,15 @@ describe('assistant write allowlist', () => {
       ['PATCH', `/api/location-tags/${'a'.repeat(25)}`],
       ['PATCH', '/api/location-tags/Ab12/extra'],
       ['POST', '/api/location-tags/Ab12'],
+      // R12 routes sharing a prefix with an allowed write — omitted from catalog
+      ['DELETE', '/api/internal/feature-access/defaults'],
+      ['PUT', '/api/orgs/Ab12/ehr-connection'],
+      ['DELETE', '/api/orgs/Ab12/ehr-connection'],
+      ['DELETE', '/api/auth-domains/Ab12'],
+      // Monthly hours year/month validation
+      ['PUT', '/api/rpt/location-monthly-hours/Loc1/2026/13'],
+      ['PUT', '/api/rpt/location-monthly-hours/Loc1/26/01'],
+      ['PUT', '/api/rpt/location-monthly-hours/Loc1/2026/0'],
     ] as const) {
       expect(isAssistantBearerWriteRoute(req(method, path), true), `${method} ${path}`).toBe(false)
     }
@@ -69,20 +81,18 @@ describe('assistant write allowlist', () => {
 
   it('keeps the never-agent list off the write allowlist', () => {
     for (const prefix of ASSISTANT_NEVER_AGENT_ROUTES) {
+      const concrete = examplePathForTemplate(prefix)
       for (const method of ['POST', 'PATCH', 'PUT', 'DELETE']) {
-        expect(isAssistantBearerWriteRoute(req(method, prefix), true)).toBe(false)
-        expect(isAssistantBearerWriteRoute(req(method, `${prefix}/x1`), true)).toBe(false)
-      }
-      for (const route of ASSISTANT_BEARER_WRITE_ROUTES) {
-        expect(route.path === prefix || route.path.startsWith(`${prefix}/`), prefix).toBe(false)
+        expect(
+          isAssistantBearerWriteRoute(req(method, concrete), true),
+          `${method} ${concrete}`,
+        ).toBe(false)
+        expect(isAssistantBearerWriteRoute(req(method, `${concrete}/x1`), true)).toBe(false)
       }
     }
     for (const route of ASSISTANT_BEARER_WRITE_ROUTES) {
-      expect(isNeverAgentPath(route.path), route.path).toBe(false)
-      if (route.slug) expect(isNeverAgentPath(`${route.path}/Ab12`)).toBe(false)
-      if (route.suffix != null) {
-        expect(isNeverAgentPath(`${route.path}/Ab12/${route.suffix}`)).toBe(false)
-      }
+      const concrete = examplePathForTemplate(route.template)
+      expect(isNeverAgentPath(concrete), concrete).toBe(false)
     }
     expect(isNeverAgentPath('/api/operating-units/Ab12/members')).toBe(false)
     expect(isNeverAgentPath('/api/locations/import')).toBe(true)
@@ -90,28 +100,39 @@ describe('assistant write allowlist', () => {
     expect(isNeverAgentPath('/api/operational/import')).toBe(true)
   })
 
-  it('treats never-agent entries as whole-segment prefixes', () => {
-    expect(isNeverAgentPath('/api/me/assistant-grant/scope')).toBe(true)
-    expect(isNeverAgentPath('/api/me/assistant-grant')).toBe(true)
-    expect(isNeverAgentPath('/api/users/u1/memberships/o1')).toBe(true)
-    expect(isNeverAgentPath('/api/usersx')).toBe(false)
-    expect(isNeverAgentPath('/api/me')).toBe(false)
-  })
-
-  it('blocks the auth-domain membership routes for any domain slug, and no other auth-domain path', () => {
-    expect(isNeverAgentPath('/api/auth-domains/Ab12/memberships')).toBe(true)
-    expect(isNeverAgentPath('/api/auth-domains/Ab12/memberships/Org9')).toBe(true)
-    expect(isNeverAgentPath('/api/auth-domains/Ab12/memberships/')).toBe(true)
-    for (const method of ['GET', 'POST', 'PATCH', 'DELETE']) {
-      expect(
-        isAssistantBearerWriteRoute(req(method, '/api/auth-domains/Ab12/memberships/Org9'), true),
-      ).toBe(false)
+  it('blocks all R12 web-only never-agent prefixes', () => {
+    for (const path of [
+      '/api/me/impersonate',
+      '/api/me/assistant-grant/scope',
+      '/api/external-credentials',
+      '/api/internal/platform-settings',
+      '/api/documents/Ab12/content',
+      '/api/orgs/Ab12/ehr-connection/import-billing-csv',
+      '/api/orgs/Ab12/ehr-connection/import-payments-csv',
+      '/api/orgs/Ab12/ehr-connection/import-noah-kb-xml',
+      '/api/orgs/Ab12/ehr-connection/sync-clinical-measures',
+      '/api/orgs/Ab12/locations/Loc1/merge',
+      '/api/orgs/Ab12/noah-es-connection/app-connection',
+      '/api/orgs/Ab12/noah-es-connection/harvest',
+      '/api/rpt/patient-cohorts/recompute',
+      '/api/cdr/sage-export-allowlist',
+      '/api/questionnaires/q1/publish',
+    ]) {
+      expect(isNeverAgentPath(path), path).toBe(true)
+      for (const method of ['POST', 'PATCH', 'PUT', 'DELETE']) {
+        expect(isAssistantBearerWriteRoute(req(method, path), true), `${method} ${path}`).toBe(
+          false,
+        )
+      }
     }
-    expect(isNeverAgentPath('/api/auth-domains//memberships')).toBe(false)
-    expect(isNeverAgentPath('/api/auth-domains/Ab12')).toBe(false)
-    expect(isNeverAgentPath('/api/auth-domains/Ab12/verify')).toBe(false)
-    expect(isNeverAgentPath('/api/auth-domains/Ab12/membershipsx')).toBe(false)
-    expect(isNeverAgentPath('/api/auth-domains')).toBe(false)
+    // VCP precompute stays allowed while patient-cohorts/recompute is blocked
+    expect(isNeverAgentPath('/api/operator/background-work/vcp-precompute')).toBe(false)
+    expect(
+      isAssistantBearerWriteRoute(
+        req('POST', '/api/operator/background-work/vcp-precompute'),
+        true,
+      ),
+    ).toBe(true)
   })
 
   it('admits composed document create and confirm and keeps content off', () => {
@@ -123,68 +144,54 @@ describe('assistant write allowlist', () => {
     expect(isAssistantBearerWriteRoute(req('POST', '/api/documents/Ab12/confirm'), false)).toBe(
       false,
     )
-    for (const method of ['GET', 'POST', 'PATCH', 'PUT', 'DELETE']) {
-      expect(isAssistantBearerWriteRoute(req(method, '/api/documents/Ab12/content'), true)).toBe(
-        false,
-      )
-      expect(isAssistantBearerWriteRoute(req(method, '/api/documents/Ab12/content'), false)).toBe(
-        false,
-      )
-    }
-    for (const method of ['GET', 'PATCH', 'PUT', 'DELETE']) {
-      expect(isAssistantBearerWriteRoute(req(method, '/api/documents/Ab12/confirm'), true)).toBe(
-        false,
-      )
-    }
-    expect(isAssistantBearerWriteRoute(req('PATCH', '/api/documents/Ab12'), true)).toBe(true)
-    expect(isAssistantBearerWriteRoute(req('DELETE', '/api/documents/Ab12'), true)).toBe(true)
-    expect(isAssistantBearerWriteRoute(req('PATCH', '/api/documents/Ab12'), false)).toBe(false)
-    expect(isAssistantBearerWriteRoute(req('DELETE', '/api/documents/Ab12'), false)).toBe(false)
+    expect(isAssistantBearerWriteRoute(req('DELETE', '/api/locations/Ab12'), true)).toBe(true)
+    expect(isAssistantBearerWriteRoute(req('DELETE', '/api/operating-units/Ab12'), true)).toBe(true)
   })
 
-  it('admits composed-only QVR-176 feature assignment writes while keeping all other /api/users paths blocked', () => {
-    expect(
-      isAssistantBearerWriteRoute(
-        req('POST', '/api/users/uAb12/memberships/oAb12/feature-assignments'),
-        true,
-      ),
-    ).toBe(true)
-    expect(
-      isAssistantBearerWriteRoute(
-        req('POST', '/api/users/uAb12/memberships/oAb12/feature-assignments'),
-        false,
-      ),
-    ).toBe(false)
-    expect(isAssistantBearerWriteRoute(req('PATCH', '/api/feature-assignments/fa12'), true)).toBe(
-      true,
-    )
-    expect(isAssistantBearerWriteRoute(req('PATCH', '/api/feature-assignments/fa12'), false)).toBe(
-      false,
-    )
-    expect(
-      isAssistantBearerWriteRoute(req('POST', '/api/feature-assignments/fa12/revoke'), true),
-    ).toBe(true)
-    expect(
-      isAssistantBearerWriteRoute(req('POST', '/api/feature-assignments/fa12/revoke'), false),
-    ).toBe(false)
-    // Other /api/users/* writes remain strictly blocked by never-agent
-    expect(isAssistantBearerWriteRoute(req('POST', '/api/users'), true)).toBe(false)
-    expect(isAssistantBearerWriteRoute(req('PATCH', '/api/users/uAb12'), true)).toBe(false)
-    expect(isAssistantBearerWriteRoute(req('DELETE', '/api/users/uAb12'), true)).toBe(false)
-    expect(isAssistantBearerWriteRoute(req('POST', '/api/users/uAb12/memberships'), true)).toBe(
-      false,
-    )
-    expect(
-      isAssistantBearerWriteRoute(req('PATCH', '/api/users/uAb12/memberships/oAb12'), true),
-    ).toBe(false)
-    expect(
-      isAssistantBearerWriteRoute(
-        req('DELETE', '/api/users/uAb12/memberships/oAb12/feature-assignments'),
-        true,
-      ),
-    ).toBe(false)
-    expect(isAssistantBearerWriteRoute(req('DELETE', '/api/feature-assignments/fa12'), true)).toBe(
-      false,
-    )
+  it('admits R9 directory, access, mapping, reporting-hours, integration, and auth-domain writes (composed only)', () => {
+    for (const [method, path] of [
+      ['POST', '/api/orgs'],
+      ['POST', '/api/orgs/from-scenario'],
+      ['PATCH', '/api/orgs/Ab12'],
+      ['DELETE', '/api/orgs/Ab12'],
+      ['POST', '/api/org-relationships'],
+      ['PATCH', '/api/org-relationships/Rel1'],
+      ['DELETE', '/api/org-relationships/Rel1'],
+      ['POST', '/api/users'],
+      ['PATCH', '/api/users/uAb12'],
+      ['DELETE', '/api/users/uAb12'],
+      ['PUT', '/api/users/uAb12/home-org'],
+      ['POST', '/api/users/grant-practice-wide'],
+      ['POST', '/api/users/uAb12/memberships'],
+      ['PATCH', '/api/users/uAb12/memberships/oAb12'],
+      ['DELETE', '/api/users/uAb12/memberships/oAb12'],
+      ['POST', '/api/users/uAb12/memberships/oAb12/feature-assignments'],
+      ['PATCH', '/api/feature-assignments/fa12'],
+      ['POST', '/api/feature-assignments/fa12/revoke'],
+      ['PUT', '/api/orgs/oAb12/feature-access/overrides'],
+      ['PUT', '/api/internal/feature-access/defaults'],
+      ['POST', '/api/internal/feature-access/apply-template'],
+      ['PUT', '/api/cdr/adjustment-type-mappings'],
+      ['DELETE', '/api/cdr/adjustment-type-mappings/m1'],
+      ['PUT', '/api/cdr/fee-mappings'],
+      ['PATCH', '/api/cdr/appointment-types/at1'],
+      ['PATCH', '/api/cdr/ehr-users/eu1'],
+      ['POST', '/api/rpt/provider-assignments'],
+      ['PATCH', '/api/rpt/provider-assignments/pa1'],
+      ['DELETE', '/api/rpt/provider-assignments/pa1'],
+      ['POST', '/api/rpt/provider-assignments/suggestions/apply'],
+      ['PUT', '/api/rpt/location-monthly-hours/Loc1/2026/11'],
+      ['POST', '/api/rpt/location-monthly-hours/recompute'],
+      ['POST', '/api/orgs/oAb12/auth-domains'],
+      ['PATCH', '/api/auth-domains/ad1'],
+      ['POST', '/api/auth-domains/ad1/verify'],
+      ['POST', '/api/auth-domains/ad1/memberships'],
+      ['PATCH', '/api/auth-domains/ad1/memberships/oAb12'],
+      ['DELETE', '/api/auth-domains/ad1/memberships/oAb12'],
+      ['POST', '/api/internal/auth-domains/reconcile'],
+    ] as const) {
+      expect(isAssistantBearerWriteRoute(req(method, path), true), `${method} ${path}`).toBe(true)
+      expect(isAssistantBearerWriteRoute(req(method, path), false), `${method} ${path}`).toBe(false)
+    }
   })
 })

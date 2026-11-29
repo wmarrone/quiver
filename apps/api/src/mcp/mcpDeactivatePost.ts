@@ -54,7 +54,7 @@ export function toolAuditLog(
           authMethod: 'oauth_bearer_assistant',
           oauthClientId: authn.oauthClientId,
           grantSlug: authn.grantSlug,
-          effectiveOrgSlug: principal.homeOrgSlug,
+          effectiveOrgSlug: principal.effectiveOrgSlug || principal.homeOrgSlug,
           actingOrgSource,
         },
       },

@@ -63,6 +63,7 @@ export const AUDIT_RESOURCE_DOMAINS: Readonly<Record<string, string>> = {
   organization: 'org',
   platform_setting: 'platform_setting',
   res: 'res',
+  rpt_location_monthly_hours: 'rpt_location_monthly_hours',
   rpt_provider_location_assignment: 'rpt_provider_location_assignment',
   sage_export_allowlist: 'sage_export_allowlist',
   sage_export_publish: 'sage_export_publish',

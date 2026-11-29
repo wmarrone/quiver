@@ -230,6 +230,7 @@ describe('buildShellNav', () => {
         'Platform settings',
         'Suno inbound',
         'Background work',
+        'Platform status',
         'Documentation',
       ]),
     )

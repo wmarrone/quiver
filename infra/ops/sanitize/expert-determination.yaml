@@ -89,3 +89,10 @@ determinations:
     role: unsigned
     rationale: 'Draft row for the per-person network feature assignment tables (QVR-176) on top of version 16. user_feature_assignment and user_feature_assignment_practice are phi. Ids, slugs, and user/org foreign keys are remapped. user_feature_assignment.note is scrubbed as free text. feature_key, all_practices, reason_code, granted_via, revoked_via, and timestamps stay as operational metadata. active_slot is a stored generated column and is never set. This row does not authorize a prod-clone pack until Mark signs it.'
     bad_value_addendum_sha256: '80bc7960a6fc9ee01034ceb51a2cf52ab6b3f28a3add55c9cb78a7384eecf7e7'
+  - map_version: 18
+    map_sha256: '827a43842dfe2b23aa24a8bff8167f95d60e92d91a3d0dd8a989d0c4c38ba14d'
+    date: 2026-11-28
+    determiner: draft
+    role: unsigned
+    rationale: 'Draft row for operator agent platform tables (QVR-171) on top of version 17. platform_job_run is safe operational metadata about no person with id and slug remapped via key_remap. assistant_oauth_grant.connector_kind and assistant_deactivate_token.{state_fingerprint,payload_hash} repeat delete_rows on their delete_rows tables. This row does not authorize a prod-clone pack until Mark signs it.'
+    bad_value_addendum_sha256: '80bc7960a6fc9ee01034ceb51a2cf52ab6b3f28a3add55c9cb78a7384eecf7e7'

@@ -6,8 +6,8 @@ import type {
 import type { ApiRequester, RequestOptions } from './client.js'
 
 export type OrgRelationshipListQuery = {
-  sourceOrgId?: number
-  targetOrgId?: number
+  sourceOrgSlug?: string
+  targetOrgSlug?: string
   context?: number
   /** When true, include relationships with `deactivatedAt` set (default: active only). */
   includeDeactivated?: boolean
@@ -50,8 +50,8 @@ export function createOrgRelationshipsApi(client: ApiRequester): OrgRelationship
       return client.request<OrgRelationshipResponse[]>('GET', '/api/org-relationships', {
         ...ctx(xOrgContext),
         query: {
-          ...(query?.sourceOrgId != null ? { source: query.sourceOrgId } : {}),
-          ...(query?.targetOrgId != null ? { target: query.targetOrgId } : {}),
+          ...(query?.sourceOrgSlug != null ? { sourceOrgSlug: query.sourceOrgSlug } : {}),
+          ...(query?.targetOrgSlug != null ? { targetOrgSlug: query.targetOrgSlug } : {}),
           ...(query?.context != null ? { context: query.context } : {}),
           ...(query?.includeDeactivated === true ? { includeDeactivated: true } : {}),
         },

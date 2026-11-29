@@ -1,4 +1,4 @@
-import { In, type DataSource } from 'typeorm'
+import { type DataSource } from 'typeorm'
 import { activeLineSql, countableInvoiceSql, netLineCentsSql } from '@quiver/definitions'
 import {
   FINANCIAL_BILLING_QUEUE_STATUSES,
@@ -13,12 +13,10 @@ import {
   type FinancialWorklistResponse,
 } from '@quiver/types'
 import { CdrAppointmentType } from '../../entities/CdrAppointmentType'
-import { CdrInboundFile } from '../../entities/CdrInboundFile'
 import { CdrInvoice } from '../../entities/CdrInvoice'
 import { CdrLineItem } from '../../entities/CdrLineItem'
 import { CdrVisit } from '../../entities/CdrVisit'
-import { Org } from '../../entities/Org'
-import { OrgEhrConnection } from '../../entities/OrgEhrConnection'
+import { queryFinancialFreshness } from './financialFreshness'
 import { queryAdjustmentLocationInstants } from '../metrics/adjustmentsByLocationInstant'
 import { queryCollectedFamilyInstants } from '../metrics/collectedByLocationInstant'
 import { queryInvoicedLocationInstants } from '../metrics/invoicedByLocationDay'
@@ -63,7 +61,6 @@ import {
 import { currentMonthWindow, FINANCIAL_FALLBACK_TIME_ZONE } from './locationMonthWindow'
 
 const BILLING_QUEUE_STATUSES = [...FINANCIAL_BILLING_QUEUE_STATUSES]
-const BILLING_FILE_KINDS = ['sale', 'line_item'] as const
 
 export type FinancialDashboardScope = {
   locationIds?: number[]
@@ -362,50 +359,7 @@ export class FinancialMonthToDateService {
   }
 
   private async queryFreshness(orgIds: number[]): Promise<FinancialFreshness> {
-    const connections = await this.dataSource.getRepository(OrgEhrConnection).find({
-      where: { orgId: In(orgIds) },
-      select: ['orgId', 'lastSyncAt'],
-    })
-    let lastSyncAt: Date | null = null
-    for (const c of connections) {
-      if (c.lastSyncAt == null) continue
-      if (lastSyncAt == null || c.lastSyncAt.getTime() > lastSyncAt.getTime()) {
-        lastSyncAt = c.lastSyncAt
-      }
-    }
-
-    const orgs = await this.dataSource.getRepository(Org).find({
-      where: { id: In(orgIds) },
-      select: ['id', 'ehrPracticeId'],
-    })
-    const practiceIds = orgs
-      .map((o) => o.ehrPracticeId)
-      .filter((id): id is string => id != null && id.length > 0)
-
-    let lastBillingImportAt: Date | null = null
-    if (practiceIds.length > 0) {
-      const fileRow = await this.dataSource
-        .getRepository(CdrInboundFile)
-        .createQueryBuilder('f')
-        .select('MAX(f.importedAt)', 'importedAt')
-        .where('f.sunoPracticeId IN (:...practiceIds)', { practiceIds })
-        .andWhere('f.kind IN (:...kinds)', { kinds: [...BILLING_FILE_KINDS] })
-        .andWhere('f.importStatus = :consumed', { consumed: 'consumed' })
-        .getRawOne<{ importedAt: Date | string | null }>()
-      lastBillingImportAt = asDate(fileRow?.importedAt ?? null)
-    }
-
-    const syncMs = lastSyncAt?.getTime() ?? 0
-    const billingMs = lastBillingImportAt?.getTime() ?? 0
-    let source: FinancialFreshness['source'] = 'unknown'
-    if (billingMs > 0 && billingMs >= syncMs) source = 'billing_file'
-    else if (syncMs > 0) source = 'harvest'
-
-    return {
-      lastSyncAt: lastSyncAt?.toISOString() ?? null,
-      lastBillingImportAt: lastBillingImportAt?.toISOString() ?? null,
-      source,
-    }
+    return queryFinancialFreshness(this.dataSource, orgIds)
   }
 
   private async queryOpportunityVisits(

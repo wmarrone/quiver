@@ -13,7 +13,7 @@ import { User } from '../../entities/User'
 import { MemoryAssistantLimiter } from '../../services/assistant/assistantLimiter'
 import { readableOpsScope } from '../../services/operational/readableOpsScope'
 import { createAssistantMcpRouter } from '../../routes/assistantMcp'
-import { ORG_NOT_MEMBER_READ_ONLY_DETAIL } from '../mcpToolContract'
+import { mcpAuditDetailFields, ORG_NOT_MEMBER_READ_ONLY_DETAIL } from '../mcpToolContract'
 
 const fake = vi.hoisted(() => ({
   execute: undefined as unknown as (ctx: McpToolContext) => Promise<McpToolOutcome>,
@@ -707,5 +707,45 @@ describe('self-audited MCP tools', () => {
     expect(res.body.result.structuredContent).toEqual({ kept: true })
     expect(logged).toHaveBeenCalledWith(expect.stringContaining('assistant_mcp_audit_failed'))
     logged.mockRestore()
+  })
+
+  it('extracts only non-empty allowlisted fields in mcpAuditDetailFields', () => {
+    expect(mcpAuditDetailFields(undefined)).toEqual({})
+    expect(
+      mcpAuditDetailFields({
+        iwmsResource: '',
+        adminResource: '',
+        targetSlug: '',
+        confirmKind: '',
+        kpiScopeKind: '',
+      }),
+    ).toEqual({})
+    expect(
+      mcpAuditDetailFields({
+        iwmsResource: 'location',
+        adminResource: 'user',
+        targetSlug: 'usr1',
+        confirmKind: 'deactivate_user',
+        actingOrgSource: 'operator',
+        kpiScopeKind: 'org',
+        kpiNodeCount: 4,
+        kpiMonths: 12,
+      }),
+    ).toEqual({
+      iwmsResource: 'location',
+      adminResource: 'user',
+      targetSlug: 'usr1',
+      confirmKind: 'deactivate_user',
+      actingOrgSource: 'operator',
+      kpiScopeKind: 'org',
+      kpiNodeCount: 4,
+      kpiMonths: 12,
+    })
+    expect(mcpAuditDetailFields({ actingOrgSource: 'default' })).toEqual({
+      actingOrgSource: 'default',
+    })
+    expect(mcpAuditDetailFields({ actingOrgSource: 'chosen' })).toEqual({
+      actingOrgSource: 'chosen',
+    })
   })
 })

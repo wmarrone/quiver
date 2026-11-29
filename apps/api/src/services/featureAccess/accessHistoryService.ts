@@ -208,6 +208,44 @@ async function fetchFilteredHistoryRows(
   return { rows, nextCursor }
 }
 
+function pickAccessFields(obj: unknown): Record<string, unknown> | undefined {
+  if (obj == null || typeof obj !== 'object' || Array.isArray(obj)) return undefined
+  const out: Record<string, unknown> = {}
+  for (const [k, v] of Object.entries(obj as Record<string, unknown>)) {
+    if (USER_ACCESS_FIELDS.has(k)) {
+      out[k] = v
+    }
+  }
+  return Object.keys(out).length > 0 ? out : undefined
+}
+
+/**
+ * Plan ruling 6: narrow `USER_UPDATED` details returned by access history to
+ * `USER_ACCESS_FIELDS` so a combined role-and-email edit never exposes email/name/location
+ * values in access history.
+ */
+function sanitizeAccessHistoryDetails(
+  action: string,
+  details: Record<string, unknown>,
+): Record<string, unknown> {
+  if (action !== 'USER_UPDATED') return details
+  const out: Record<string, unknown> = {}
+  if (typeof details.orgSlug === 'string') out.orgSlug = details.orgSlug
+  if (Array.isArray(details.changed)) {
+    out.changed = details.changed.filter(
+      (f): f is string => typeof f === 'string' && USER_ACCESS_FIELDS.has(f),
+    )
+  }
+  const before = pickAccessFields(details.before)
+  if (before != null) out.before = before
+  const after = pickAccessFields(details.after)
+  if (after != null) out.after = after
+  if (details.nonclinicalScope !== undefined) out.nonclinicalScope = details.nonclinicalScope
+  if (details.operatingUnitSlugs !== undefined) out.operatingUnitSlugs = details.operatingUnitSlugs
+  if (details.assistant !== undefined) out.assistant = details.assistant
+  return out
+}
+
 async function hydrateHistoryItems(
   dataSource: DataSource,
   rows: readonly AuditLog[],
@@ -272,7 +310,7 @@ async function hydrateHistoryItems(
       actorUserSlug: actor?.slug ?? null,
       actorName: actor != null ? displayNameForUser(actor) : null,
       channel: channelForAuditRow(row, details),
-      details,
+      details: sanitizeAccessHistoryDetails(row.action, details),
     }
   })
 }
