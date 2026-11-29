@@ -22,5 +22,14 @@ export const NOAH_ES_CAPTURE_TOTAL_CAP_BYTES = 16_777_216
  */
 export const NOAH_ES_DISPLAY_PARSE_CAP_BYTES = 1_048_576
 
+/** Nodes included in one records-tree response. */
+export const MAX_LEAVES = 500
+
+/** Leaf text included in one records-tree response, measured as JSON.stringify length. */
+export const MAX_BYTES = 32 * 1024
+
+/** Document depth. The top-level element is depth 1. */
+export const MAX_DEPTH = 8
+
 /** Decoded UTF-8 the review detail request may parse across every action. */
 export const NOAH_ES_REVIEW_PARSE_BUDGET_BYTES = 4_194_304

@@ -159,3 +159,9 @@ _localdata/
 
 # QVR-121 local transform default output
 infra/ops/sanitize/sanitize-local-out/
+tmp/qvr210-mock-audiogram.xml
+
+# QVR-173 local working output
+infra/ops/documents-trail/baseline.json
+infra/ops/documents-trail/live.json
+infra/ops/documents-trail/narrowed.json

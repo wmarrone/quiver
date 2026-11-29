@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { NOAH_PARSE_REJECTION_REASONS } from '../noahParseRejection.js'
+import { noahPatientRecordFieldSchema } from './noahReadable.js'
 
 const nullableString = z.string().nullable()
 
@@ -121,6 +122,63 @@ export const cdrPaymentListResponseSchema = offsetPageMetaSchema.extend({
   items: z.array(cdrPaymentListItemSchema),
 })
 
+const noahRecordTreeCutoffSchema = z
+  .object({
+    reason: z.enum(['node_limit', 'byte_limit', 'depth_limit']),
+    limit: z.number().int().positive(),
+  })
+  .strict()
+
+const noahRecordTreeUnitSchema = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('recorded'), text: z.string() }).strict(),
+  z.object({ kind: z.literal('missing') }).strict(),
+  z.object({ kind: z.literal('unrecognized'), text: z.string() }).strict(),
+])
+
+export const noahRecordTreeNodeSchema = z
+  .object({
+    recordedName: z.string().optional(),
+    label: z.string(),
+    unknown: z.boolean().optional(),
+    unparsed: z.boolean().optional(),
+    encrypted: z.boolean().optional(),
+    value: z.union([z.string(), z.number(), z.boolean(), z.null()]).optional(),
+    unit: noahRecordTreeUnitSchema.optional(),
+    expandable: z.boolean().optional(),
+    cursor: z.string().optional(),
+    cutoff: noahRecordTreeCutoffSchema.optional(),
+  })
+  .strict()
+  .superRefine((node, ctx) => {
+    if (node.encrypted === true && 'value' in node && node.value !== undefined) {
+      ctx.addIssue({
+        code: 'custom',
+        message: 'Encrypted node cannot include a value',
+        path: ['value'],
+      })
+    }
+  })
+
+export const noahActionTreeResponseSchema = z
+  .object({
+    captureSlug: z.string(),
+    presentation: z.enum(['public', 'stub']),
+    stubReason: z.enum(['unparsed']).optional(),
+    parseRejections: z
+      .array(
+        z.object({
+          status: z.literal('parse_rejected'),
+          reason: z.enum(NOAH_PARSE_REJECTION_REASONS),
+          byteSize: z.number().int().nonnegative(),
+        }),
+      )
+      .optional(),
+    nodes: z.array(noahRecordTreeNodeSchema),
+    continuationCursor: z.string().optional(),
+    cutoff: noahRecordTreeCutoffSchema.optional(),
+  })
+  .strict()
+
 export const noahClinicalReviewActionSchema = z.object({
   captureSlug: z.string(),
   dataType: z.number().int().nullable(),
@@ -128,9 +186,11 @@ export const noahClinicalReviewActionSchema = z.object({
   actionDate: z.string().nullable(),
   sessionId: z.string().nullable(),
   presentation: z.enum(['public', 'stub']),
-  stubReason: z.enum(['private', 'unparsed']).optional(),
+  stubReason: z.enum(['unparsed']).optional(),
   shortened: z.boolean().optional(),
   omittedField: z.boolean().optional(),
+  outline: z.array(noahRecordTreeNodeSchema).optional(),
+  expandable: z.boolean().optional(),
   parseRejections: z
     .array(
       z.object({
@@ -161,6 +221,7 @@ export const noahClinicalReviewDetailResponseSchema = z.object({
     postalCode: nullableString,
     deactivatedAt: nullableString,
   }),
+  record: z.array(noahPatientRecordFieldSchema),
   sessions: z.array(
     z.object({
       sessionId: z.string().nullable(),

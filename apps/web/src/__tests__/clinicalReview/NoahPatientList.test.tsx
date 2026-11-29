@@ -1,8 +1,19 @@
 import { NoahPatientDetail } from '@/components/clinicalReview/NoahPatientDetail'
 import { NoahPatientList } from '@/components/clinicalReview/NoahPatientList'
-import { render, screen } from '@testing-library/react'
+import { fireEvent, render, screen } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
+import type { NoahPatientRecordField } from '@quiver/types'
 import { describe, expect, it, vi } from 'vitest'
+
+const readableHook = vi.hoisted(() =>
+  vi.fn((..._args: unknown[]) => ({
+    data: undefined,
+    isLoading: false,
+    isError: false,
+    isFetching: false,
+    refetch: vi.fn(),
+  })),
+)
 
 const listState = vi.hoisted(() => ({
   data: undefined as
@@ -47,6 +58,7 @@ const detailState = vi.hoisted(() => ({
           postalCode: string | null
           deactivatedAt: string | null
         }
+        record: NoahPatientRecordField[]
         sessions: Array<{
           sessionId: string | null
           actions: Array<{
@@ -56,7 +68,8 @@ const detailState = vi.hoisted(() => ({
             actionDate: string | null
             sessionId: string | null
             presentation: 'public' | 'stub'
-            stubReason?: 'private' | 'unparsed'
+            stubReason?: 'unparsed'
+            outline?: Array<{ label: string; encrypted?: boolean; expandable?: boolean }>
             omittedField?: boolean
             parseRejections?: Array<{
               status: 'parse_rejected'
@@ -77,6 +90,13 @@ const detailState = vi.hoisted(() => ({
 vi.mock('@/hooks/useNoahClinicalReview', () => ({
   useNoahPatients: () => listState,
   useNoahPatient: () => detailState,
+  useNoahActionTree: () => ({
+    data: undefined,
+    isLoading: false,
+    isError: false,
+    isFetching: false,
+  }),
+  useNoahActionReadable: (...args: unknown[]) => readableHook(...args),
 }))
 
 describe('Noah patient list', () => {
@@ -184,7 +204,7 @@ describe('Noah patient detail', () => {
     expect(screen.getByRole('button', { name: 'Retry' })).toBeInTheDocument()
   })
 
-  it('shows a private stub and links to the clinical chart', () => {
+  it('shows the Encrypted marker for a private slot and links to the clinical chart', () => {
     detailState.isLoading = false
     detailState.isError = false
     detailState.data = {
@@ -204,6 +224,7 @@ describe('Noah patient detail', () => {
         postalCode: null,
         deactivatedAt: null,
       },
+      record: [],
       sessions: [
         {
           sessionId: null,
@@ -214,8 +235,8 @@ describe('Noah patient detail', () => {
               label: 'Fitting',
               actionDate: '2024-01-02T00:00:00.000Z',
               sessionId: null,
-              presentation: 'stub',
-              stubReason: 'private',
+              presentation: 'public',
+              outline: [{ label: 'Encrypted', encrypted: true, expandable: false }],
             },
           ],
         },
@@ -226,11 +247,49 @@ describe('Noah patient detail', () => {
         <NoahPatientDetail patientSlug="pat-1" />
       </MemoryRouter>,
     )
-    expect(screen.getByText('Private data, not displayed.')).toBeInTheDocument()
+    expect(screen.queryByText('Encrypted')).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Record structure' }))
+    expect(screen.getByText('Encrypted')).toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'Open clinical chart' })).toHaveAttribute(
       'href',
       '/clinical-review/pat-1',
     )
+  })
+
+  it('shows the Noah patient record in place of the demographics card', () => {
+    detailState.isLoading = false
+    detailState.isError = false
+    detailState.data = {
+      patient: {
+        slug: 'pat-1',
+        givenName: 'Testgiven',
+        familyName: 'Testfamily',
+        displayFullName: null,
+        dateOfBirth: null,
+        email: null,
+        phone: null,
+        addressLine1: null,
+        addressLine2: null,
+        city: null,
+        state: null,
+        country: null,
+        postalCode: null,
+        deactivatedAt: null,
+      },
+      record: [
+        { field: 'MiddleName', label: 'Middle name', value: { kind: 'text', text: 'Testmiddle' } },
+      ],
+      sessions: [],
+    }
+    render(
+      <MemoryRouter>
+        <NoahPatientDetail patientSlug="pat-1" />
+      </MemoryRouter>,
+    )
+    expect(screen.getByText('Noah patient record')).toBeInTheDocument()
+    expect(screen.queryByText('Demographics')).not.toBeInTheDocument()
+    expect(screen.getByText('Middle name')).toBeInTheDocument()
+    expect(screen.getByText('Testmiddle')).toBeInTheDocument()
   })
 
   it('shows a parse rejection beside the omitted-field sentence', () => {
@@ -253,6 +312,7 @@ describe('Noah patient detail', () => {
         postalCode: null,
         deactivatedAt: null,
       },
+      record: [],
       sessions: [
         {
           sessionId: null,
@@ -280,6 +340,7 @@ describe('Noah patient detail', () => {
       </MemoryRouter>,
     )
     expect(screen.getByText('A stored field was too large to keep.')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Record structure' }))
     expect(screen.getByText('Parse rejected: base64_over_cap (12 bytes).')).toBeInTheDocument()
   })
 })

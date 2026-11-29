@@ -76,6 +76,8 @@ export function createCdrRouter(d: MountCdrRoutesDeps): ReturnType<typeof Router
   r.get('/noah/deleted', phi, noahDeleted.list)
   r.get('/patients/:patientSlug/noah-deleted', phi, noahDeleted.chart)
   r.get('/noah/patients', noahRead, phi, noah.list)
+  r.get('/noah/patients/:slug/actions/:captureSlug/tree', noahRead, phi, noah.expand)
+  r.get('/noah/patients/:slug/actions/:captureSlug/readable', noahRead, phi, noah.readable)
   r.get('/noah/patients/:slug', noahRead, phi, noah.detail)
   // Arrow Care presenter mode (QVR-213). Same gate as the clinical review it presents from.
   // `/active` is registered before `/:slug` routes so it is not read as a slug.
