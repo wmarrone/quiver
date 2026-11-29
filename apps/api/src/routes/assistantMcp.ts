@@ -519,7 +519,11 @@ async function handleMessage(
   }
   if (message.method === 'tools/list') {
     const allowed = writeAllowed(req)
-    const tools = MCP_TOOLS.filter((tool) => tool.writes !== true || allowed)
+    const callerIsOperator = req.principal != null && isOperator(req.principal)
+    const tools = MCP_TOOLS.filter(
+      (tool) =>
+        (tool.writes !== true || allowed) && (tool.operatorOnly !== true || callerIsOperator),
+    )
       .map((tool) => mcpToolListEntry(tool))
       .filter((tool) => tool != null)
     return {

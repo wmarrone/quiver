@@ -353,10 +353,15 @@ export async function previewOrgPracticeGroupOrTypeChange(
     }
   }
 
-  // Assignments pruned when leaving practice-group / changing org type away from assignable orgs
+  // Assignments revoked whenever a regular Network stops being a regular Network
+  // (either entering a practice group or changing org type), matching orgController.update.
+  const leavingRegularNetwork =
+    org.type === NETWORK_ORG_TYPE_CODE &&
+    !org.isPracticeGroup &&
+    (nextType !== NETWORK_ORG_TYPE_CODE || nextIsPracticeGroup)
   const prunedFeatureAssignments: OrgPracticeGroupOrTypeChangePreview['prunedFeatureAssignments'] =
     []
-  if (transition === 'leave' || org.type !== nextType) {
+  if (leavingRegularNetwork) {
     for (const a of activeAssignments) {
       prunedFeatureAssignments.push({
         assignmentSlug: a.slug,

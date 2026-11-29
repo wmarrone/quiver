@@ -1,4 +1,5 @@
 import express, { type Express } from 'express'
+import request from 'supertest'
 import { ORG_TYPE_BY_KEY, RELATIONSHIP_CONTEXT_BY_KEY, generateSlug } from '@quiver/types'
 import { AppDataSource } from '../../db/data-source'
 import { Location } from '../../entities/Location'
@@ -117,6 +118,11 @@ export function makeComposedBearerApp(opts: {
     url: string,
     body?: unknown,
   ) => Promise<{ status: number; body: Record<string, unknown> }>
+  directCall: (
+    method: 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE',
+    url: string,
+    body?: unknown,
+  ) => Promise<{ status: number; body: Record<string, unknown> }>
 } {
   const app = express()
   app.use(express.json())
@@ -200,6 +206,12 @@ export function makeComposedBearerApp(opts: {
       app(c.req, c.res)
       const result = await c.done
       return { status: result.status, body: (result.body ?? {}) as Record<string, unknown> }
+    },
+    directCall: async (method, url, body) => {
+      const m = method.toLowerCase() as 'get' | 'post' | 'patch' | 'put' | 'delete'
+      const req = request(app)[m](url).set('Authorization', 'Bearer test-token')
+      const res = body !== undefined ? await req.send(body as Record<string, unknown>) : await req
+      return { status: res.status, body: (res.body ?? {}) as Record<string, unknown> }
     },
   }
 }

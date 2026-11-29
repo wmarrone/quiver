@@ -31,7 +31,9 @@ import { buildPrincipalForUser } from '../services/auth/buildPrincipalForUser'
 import { isOperator } from '../services/authz/operatorAccess'
 import type { Principal } from '../types/principal'
 import { visibleOrgIdsForAccessAdmin } from '../services/featureAccess/accessVisibilityScope'
+import { previewFeatureAssignmentsPrunedByRelationshipRemoval } from '../services/featureAccess/pruneFeatureAssignments'
 import { previewOrgPracticeGroupOrTypeChange } from '../services/featureAccess/rekeyPracticeGroupGrants'
+import { previewGroupMembershipsPrunedByRelationshipRemoval } from '../services/operational/groupMembershipCascade'
 import {
   isGrantedInAccess,
   resolveEffectiveFeatures,
@@ -229,8 +231,12 @@ async function buildConfirmPlan(
       }
       const warnings: string[] = []
       if (preview.prunedFeatureAssignments.length > 0) {
+        const reasonNote =
+          preview.nextIsPracticeGroup && !preview.previousIsPracticeGroup
+            ? ' because practice groups do not use per-person assignments'
+            : ''
         warnings.push(
-          `${preview.prunedFeatureAssignments.length} per-person feature assignment(s) will be revoked.`,
+          `${preview.prunedFeatureAssignments.length} per-person feature assignment(s) will be revoked${reasonNote}.`,
         )
       }
       if (preview.providerFlagChanges.length > 0) {
@@ -364,14 +370,10 @@ async function buildConfirmPlan(
         relations: ['sourceOrg', 'targetOrg'],
       })
       if (rel == null) return { ok: false, detail: 'Relationship not found.' }
-      const affectedAssignments = await em
-        .getRepository(UserFeatureAssignment)
-        .createQueryBuilder('a')
-        .leftJoinAndSelect('a.user', 'u')
-        .where('a.orgId = :sourceOrgId', { sourceOrgId: rel.sourceOrgId })
-        .andWhere('a.revokedAt IS NULL')
-        .orderBy('a.id', 'ASC')
-        .getMany()
+      const [groupPreview, assignmentPreview] = await Promise.all([
+        previewGroupMembershipsPrunedByRelationshipRemoval(em, rel),
+        previewFeatureAssignmentsPrunedByRelationshipRemoval(em, rel),
+      ])
       const fp = canonicalSha256({
         slug: rel.slug,
         sourceOrgId: rel.sourceOrgId,
@@ -380,11 +382,31 @@ async function buildConfirmPlan(
         isHipaaBa: rel.isHipaaBa,
         deactivatedAt: rel.deactivatedAt?.toISOString() ?? null,
         updatedAt: rel.updatedAt.toISOString(),
+        prunedGroupMemberships: groupPreview,
+        narrowedFeatureAssignments: assignmentPreview.narrowedAssignments,
+        revokedFeatureAssignments: assignmentPreview.revokedAssignments,
       })
       const warnings: string[] = []
       if (rel.isHipaaBa) {
         warnings.push(
           'This edge carries a HIPAA BA flag; removal may be refused if it is the last active BA edge supporting clinical features.',
+        )
+      }
+      const totalGroupPruned =
+        groupPreview.removedUnits.length + groupPreview.removedLocations.length
+      if (totalGroupPruned > 0) {
+        warnings.push(
+          `${groupPreview.removedUnits.length} practice-group operating-unit membership(s) and ${groupPreview.removedLocations.length} practice-group location membership(s) will be pruned.`,
+        )
+      }
+      if (assignmentPreview.narrowedAssignments.length > 0) {
+        warnings.push(
+          `${assignmentPreview.narrowedAssignments.length} per-person feature assignment(s) will be narrowed to remaining practices.`,
+        )
+      }
+      if (assignmentPreview.revokedAssignments.length > 0) {
+        warnings.push(
+          `${assignmentPreview.revokedAssignments.length} per-person feature assignment(s) will be revoked because no assigned practices remain in scope.`,
         )
       }
       return {
@@ -402,11 +424,9 @@ async function buildConfirmPlan(
             targetOrgSlug: rel.targetOrg?.slug ?? '',
             context: rel.context,
             isHipaaBa: rel.isHipaaBa,
-            potentiallyAffectedAssignments: affectedAssignments.map((a) => ({
-              assignmentSlug: a.slug,
-              userSlug: a.user?.slug ?? '',
-              featureKey: a.featureKey,
-            })),
+            prunedGroupMemberships: groupPreview,
+            narrowedFeatureAssignments: assignmentPreview.narrowedAssignments,
+            revokedFeatureAssignments: assignmentPreview.revokedAssignments,
           },
           warnings,
         },

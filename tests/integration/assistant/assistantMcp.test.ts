@@ -1627,9 +1627,6 @@ describeDb('integration: assistant MCP over createApp', () => {
       expect(tools.map((tool) => tool.name)).toEqual([
         'list_my_orgs',
         'get_my_account',
-        'get_platform_status',
-        'get_org_status',
-        'get_security_events',
         'list_admin_records',
         'get_admin_record',
         'get_user_access',

@@ -400,7 +400,7 @@ describeOrSkip('QVR-176 access visibility, audit diffs & assistant parity (AC9â€
     })
     expect(revokeRes.status).toBe(200)
 
-    // Write flag off blocks assignment writes
+    // Write flag off blocks both assignment writes and composed user PATCH
     writeFlagOn = false
     const blockedWrite = await client.call(
       'POST',
@@ -412,9 +412,30 @@ describeOrSkip('QVR-176 access visibility, audit diffs & assistant parity (AC9â€
       },
     )
     expect(blockedWrite.status).toBe(403)
+    const blockedUserPatchFlagOff = await client.call('PATCH', `/api/users/${f.admin2.slug}`, {
+      firstName: 'Blocked',
+    })
+    expect(blockedUserPatchFlagOff.status).toBe(403)
 
-    // Never-agent routes stay blocked by ASSISTANT_NEVER_AGENT_ROUTES even when writeFlagOn = true
+    // With writeFlagOn = true:
+    // - Non-composed (direct) assistant bearer PATCH /api/users/:slug is still rejected (401; writes require MCP composition)
+    // - Composed PATCH /api/users/:slug is allowed for customer users after QVR-171 R12
+    // - Composed confirm-tier DELETE /api/users/:slug without confirmation stays 403
+    // - Never-agent routes (POST /api/me/impersonate) stay 403
     writeFlagOn = true
+    const directUserPatch = await client.directCall('PATCH', `/api/users/${f.admin2.slug}`, {
+      firstName: 'DirectBlocked',
+    })
+    expect(directUserPatch.status).toBe(401)
+
+    const allowedComposedUserPatch = await client.call('PATCH', `/api/users/${f.admin2.slug}`, {
+      firstName: 'ComposedAllowed',
+    })
+    expect(allowedComposedUserPatch.status).toBe(200)
+
+    const unconfirmedUserDelete = await client.call('DELETE', `/api/users/${f.admin2.slug}`)
+    expect(unconfirmedUserDelete.status).toBe(403)
+
     const blockedNeverAgent = await client.call('POST', '/api/me/impersonate', {
       userSlug: f.admin2.slug,
     })

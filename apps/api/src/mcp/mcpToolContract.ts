@@ -160,6 +160,8 @@ export type McpTool = {
   audit?: 'self'
   /** Hidden from `tools/list` and refused unless the live grant may write. */
   writes?: boolean
+  /** Hidden from `tools/list` unless the caller is a Platform operator. */
+  operatorOnly?: boolean
   /** The tool charges write buckets itself, after its own checks. */
   deferWriteCharge?: boolean
 }

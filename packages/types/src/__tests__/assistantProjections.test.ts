@@ -7,10 +7,12 @@ import {
   matrixToDefaultsPayload,
   defaultsPayloadToMatrix,
   projectAuthDomain,
+  projectFeatureHolders,
   projectOperatorOrgStatus,
   projectOrgDetail,
   projectOrgRelationship,
   projectSecurityEventsList,
+  projectUserAccess,
   projectUserLocationOptions,
 } from '../index.js'
 
@@ -247,5 +249,86 @@ describe('assistant projection mappers (R3, R5-R8)', () => {
     )
     expect(networkAdmin?.enabled).toBe(true)
     expect(groupManager?.enabled).toBe(true)
+  })
+
+  it('projects QVR-176 user access hats and feature holders with practice scopes', () => {
+    const access = projectUserAccess({
+      userSlug: 'user1',
+      displayName: 'Jane Admin',
+      email: 'jane@example.com',
+      hats: [
+        {
+          org: { slug: 'net1', name: 'Acme Net', type: 1, isPracticeGroup: false },
+          isHomeOrg: true,
+          roleLabel: 'Network Admin',
+          features: [
+            {
+              featureKey: 'operational.facilities.manage',
+              granted: true,
+              plainReason: 'Assigned',
+              assignment: {
+                slug: 'asgn1',
+                allPractices: false,
+                practices: [
+                  { slug: 'pracA', name: 'Practice A' },
+                  { slug: 'pracB', name: 'Practice B' },
+                ],
+              },
+            },
+            {
+              featureKey: 'operational.equipment.manage',
+              granted: false,
+              reason: 'not-assigned',
+              plainReason: 'Not assigned',
+            },
+          ],
+        },
+      ],
+    })
+    expect(access.homeOrgSlug).toBe('net1')
+    expect(access.orgs).toHaveLength(1)
+    expect(access.orgs[0]?.features).toEqual([
+      {
+        featureKey: 'operational.facilities.manage',
+        granted: true,
+        status: 'granted',
+        reason: '',
+        plainReason: 'Assigned',
+        allPractices: false,
+        practiceSlugs: ['pracA', 'pracB'],
+        assignmentSlug: 'asgn1',
+      },
+      {
+        featureKey: 'operational.equipment.manage',
+        granted: false,
+        status: 'denied',
+        reason: 'not-assigned',
+        plainReason: 'Not assigned',
+      },
+    ])
+
+    const holders = projectFeatureHolders({
+      orgSlug: 'net1',
+      featureKey: 'operational.facilities.manage',
+      holders: [
+        {
+          userSlug: 'user1',
+          displayName: 'Jane Admin',
+          email: 'jane@example.com',
+          roleLabel: 'Network Admin',
+          source: 'assignment',
+          allPractices: false,
+          practices: [{ slug: 'pracA', name: 'Practice A' }],
+          assignmentSlug: 'asgn1',
+        },
+      ],
+    })
+    expect(holders.holders[0]).toMatchObject({
+      userSlug: 'user1',
+      source: 'assignment',
+      allPractices: false,
+      practiceSlugs: ['pracA'],
+      assignmentSlug: 'asgn1',
+    })
   })
 })

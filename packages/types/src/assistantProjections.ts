@@ -810,6 +810,7 @@ export type ProjectedFeatureAssignment = {
   featureKey: string
   orgSlug: string
   userSlug: string
+  allPractices: boolean
   practiceSlugs: string[]
   reasonCode: string
   note: string | null
@@ -831,6 +832,7 @@ export function projectFeatureAssignment(raw: Record<string, unknown>): Projecte
     featureKey: str(raw.featureKey),
     orgSlug: str(raw.orgSlug),
     userSlug: str(raw.userSlug),
+    allPractices: bool(raw.allPractices),
     practiceSlugs: practices,
     reasonCode: str(raw.reasonCode),
     note: nullableStr(raw.note),
@@ -855,42 +857,83 @@ export type ProjectedUserAccess = {
     orgSlug: string
     orgName: string
     orgType: number
+    isPracticeGroup: boolean
     roleLabel: string
     features: Array<{
       featureKey: string
+      granted: boolean
       status: string
       reason: string
+      plainReason?: string
+      allPractices?: boolean
       practiceSlugs?: string[]
       assignmentSlug?: string | null
     }>
   }>
 }
 
+function extractPracticeSlugs(raw: unknown, fallback?: unknown): string[] {
+  if (Array.isArray(raw)) {
+    return raw
+      .map((p) => (p && typeof p === 'object' ? str((p as Record<string, unknown>).slug) : str(p)))
+      .filter(Boolean)
+  }
+  return stringArray(fallback)
+}
+
 export function projectUserAccess(raw: Record<string, unknown>): ProjectedUserAccess {
-  const orgsRaw = Array.isArray(raw.orgs)
-    ? raw.orgs
-    : Array.isArray(raw.memberships)
-      ? raw.memberships
-      : []
-  return {
-    userSlug: str(raw.userSlug ?? raw.slug),
-    email: str(raw.email),
-    displayName: str(raw.displayName ?? raw.name),
-    homeOrgSlug: str(raw.homeOrgSlug),
-    orgs: orgsRaw.map((o) => {
-      const rec = o as Record<string, unknown>
-      const feats = Array.isArray(rec.features) ? rec.features : []
-      return {
-        orgSlug: str(rec.orgSlug),
-        orgName: str(rec.orgName),
-        orgType: num(rec.orgType),
-        roleLabel: str(rec.roleLabel),
-        features: feats.map((f) => {
-          const fr = f as Record<string, unknown>
-          const item: ProjectedUserAccess['orgs'][number]['features'][number] = {
-            featureKey: str(fr.featureKey ?? fr.key),
-            status: str(fr.status),
-            reason: str(fr.reason),
+  const orgsRaw = Array.isArray(raw.hats)
+    ? raw.hats
+    : Array.isArray(raw.orgs)
+      ? raw.orgs
+      : Array.isArray(raw.memberships)
+        ? raw.memberships
+        : []
+  let derivedHomeOrgSlug = str(raw.homeOrgSlug)
+  const orgs = orgsRaw.map((o) => {
+    const rec = o as Record<string, unknown>
+    const orgObj =
+      rec.org && typeof rec.org === 'object' ? (rec.org as Record<string, unknown>) : null
+    const orgSlug = str(orgObj?.slug ?? rec.orgSlug)
+    if (derivedHomeOrgSlug === '' && rec.isHomeOrg === true) {
+      derivedHomeOrgSlug = orgSlug
+    }
+    const feats = Array.isArray(rec.features) ? rec.features : []
+    return {
+      orgSlug,
+      orgName: str(orgObj?.name ?? rec.orgName),
+      orgType: num(orgObj?.type ?? rec.orgType),
+      isPracticeGroup: bool(orgObj?.isPracticeGroup ?? rec.isPracticeGroup),
+      roleLabel: str(rec.roleLabel),
+      features: feats.map((f) => {
+        const fr = f as Record<string, unknown>
+        const granted = typeof fr.granted === 'boolean' ? fr.granted : fr.status === 'granted'
+        const status =
+          typeof fr.status === 'string' && fr.status.length > 0
+            ? fr.status
+            : granted
+              ? 'granted'
+              : 'denied'
+        const assignmentObj =
+          fr.assignment && typeof fr.assignment === 'object'
+            ? (fr.assignment as Record<string, unknown>)
+            : null
+        const item: ProjectedUserAccess['orgs'][number]['features'][number] = {
+          featureKey: str(fr.featureKey ?? fr.key),
+          granted,
+          status,
+          reason: str(fr.reason),
+        }
+        if (typeof fr.plainReason === 'string' && fr.plainReason.length > 0) {
+          item.plainReason = fr.plainReason
+        }
+        if (assignmentObj != null) {
+          item.allPractices = bool(assignmentObj.allPractices)
+          item.practiceSlugs = extractPracticeSlugs(assignmentObj.practices)
+          item.assignmentSlug = nullableStr(assignmentObj.slug)
+        } else {
+          if (typeof fr.allPractices === 'boolean') {
+            item.allPractices = fr.allPractices
           }
           if (Array.isArray(fr.practiceSlugs)) {
             item.practiceSlugs = stringArray(fr.practiceSlugs)
@@ -898,10 +941,17 @@ export function projectUserAccess(raw: Record<string, unknown>): ProjectedUserAc
           if (fr.assignmentSlug !== undefined) {
             item.assignmentSlug = nullableStr(fr.assignmentSlug)
           }
-          return item
-        }),
-      }
-    }),
+        }
+        return item
+      }),
+    }
+  })
+  return {
+    userSlug: str(raw.userSlug ?? raw.slug),
+    email: str(raw.email),
+    displayName: str(raw.displayName ?? raw.name),
+    homeOrgSlug: derivedHomeOrgSlug,
+    orgs,
   }
 }
 
@@ -914,6 +964,7 @@ export type ProjectedFeatureHolders = {
     displayName: string
     roleLabel: string
     source: string
+    allPractices: boolean
     practiceSlugs: string[]
     assignmentSlug: string | null
     expiresAt: string | null
@@ -937,7 +988,8 @@ export function projectFeatureHolders(raw: Record<string, unknown>): ProjectedFe
         displayName: str(hr.displayName ?? hr.name),
         roleLabel: str(hr.roleLabel),
         source: str(hr.source ?? hr.status),
-        practiceSlugs: stringArray(hr.practiceSlugs),
+        allPractices: bool(hr.allPractices),
+        practiceSlugs: extractPracticeSlugs(hr.practices, hr.practiceSlugs),
         assignmentSlug: nullableStr(hr.assignmentSlug),
         expiresAt: nullableStr(hr.expiresAt),
       }

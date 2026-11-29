@@ -7,6 +7,7 @@ import { UserFeatureAssignment } from '../../entities/UserFeatureAssignment'
 import { UserFeatureAssignmentPractice } from '../../entities/UserFeatureAssignmentPractice'
 import type { Principal } from '../../types/principal'
 import type { AuditLogWriter } from '../audit/AuditLogWriter'
+import { resolveOpsScope } from '../operational/resolveOpsScope'
 import { resolveNetworkActivePracticeIds } from './resolveAssignedPractices'
 
 type Db = DataSource | EntityManager
@@ -452,4 +453,139 @@ export async function emitPrunedFeatureAssignmentAudits(
       null,
     )
   }
+}
+
+export type NarrowedFeatureAssignmentPreview = {
+  assignmentSlug: string
+  userSlug: string
+  networkSlug: string
+  featureKey: string
+  removedPracticeSlugs: string[]
+  remainingPracticeSlugs: string[]
+}
+
+export type RevokedFeatureAssignmentPreview = {
+  assignmentSlug: string
+  userSlug: string
+  networkSlug: string
+  featureKey: string
+  removedPracticeSlugs: string[]
+}
+
+export type FeatureAssignmentRelationshipDeletePreview = {
+  narrowedAssignments: NarrowedFeatureAssignmentPreview[]
+  revokedAssignments: RevokedFeatureAssignmentPreview[]
+}
+
+/**
+ * Read-only dry-run mirror of `pruneFeatureAssignmentsReachedThrough(db, rel.sourceOrgId, { includeSelf: true, trigger: 'relationship_removed' })`
+ * assuming relationship edge `rel.id` has been deactivated.
+ */
+export async function previewFeatureAssignmentsPrunedByRelationshipRemoval(
+  db: Db,
+  rel: Pick<OrgRelationship, 'id' | 'sourceOrgId'>,
+): Promise<FeatureAssignmentRelationshipDeletePreview> {
+  const networkIds = await upstreamRegularNetworkIds(db, rel.sourceOrgId)
+  const self = await db.getRepository(Org).findOne({
+    where: { id: rel.sourceOrgId, deactivatedAt: IsNull() },
+    select: ['id', 'type', 'isPracticeGroup'],
+  })
+  if (
+    self != null &&
+    self.type === NETWORK_ORG_TYPE &&
+    self.isPracticeGroup !== true &&
+    !networkIds.includes(rel.sourceOrgId)
+  ) {
+    networkIds.push(rel.sourceOrgId)
+  }
+  networkIds.sort((a, b) => a - b)
+
+  const narrowedAssignments: NarrowedFeatureAssignmentPreview[] = []
+  const revokedAssignments: RevokedFeatureAssignmentPreview[] = []
+  if (networkIds.length === 0) {
+    return { narrowedAssignments, revokedAssignments }
+  }
+
+  for (const networkOrgId of networkIds) {
+    const org = await db.getRepository(Org).findOne({
+      where: { id: networkOrgId, deactivatedAt: IsNull() },
+      select: ['id', 'slug', 'type', 'isPracticeGroup'],
+    })
+    if (org == null || org.type !== NETWORK_ORG_TYPE || org.isPracticeGroup === true) {
+      continue
+    }
+
+    const activeAssignments = await db.getRepository(UserFeatureAssignment).find({
+      where: { orgId: networkOrgId, allPractices: false, revokedAt: IsNull() },
+      order: { id: 'ASC' },
+    })
+    if (activeAssignments.length === 0) continue
+
+    const assignmentIds = activeAssignments.map((a) => a.id)
+    const practiceRows = await db.getRepository(UserFeatureAssignmentPractice).find({
+      where: { assignmentId: In(assignmentIds) },
+    })
+    if (practiceRows.length === 0) continue
+
+    const nextScope = await resolveOpsScope(db, networkOrgId, { excludeRelationshipId: rel.id })
+    const nextActivePracticeIds = new Set(nextScope?.practices.map((p) => p.id) ?? [])
+
+    const rowsByAssignment = new Map<number, UserFeatureAssignmentPractice[]>()
+    for (const row of practiceRows) {
+      const list = rowsByAssignment.get(row.assignmentId)
+      if (list != null) list.push(row)
+      else rowsByAssignment.set(row.assignmentId, [row])
+    }
+
+    const [userSlugById, practiceSlugById] = await Promise.all([
+      loadSlugMap(
+        db,
+        User,
+        activeAssignments.map((a) => a.userId),
+      ),
+      loadSlugMap(
+        db,
+        Org,
+        practiceRows.map((p) => p.practiceOrgId),
+      ),
+    ])
+
+    for (const assignment of activeAssignments) {
+      const rows = rowsByAssignment.get(assignment.id) ?? []
+      const stale = rows.filter((r) => !nextActivePracticeIds.has(r.practiceOrgId))
+      if (stale.length === 0) continue
+
+      const remaining = rows.filter((r) => nextActivePracticeIds.has(r.practiceOrgId))
+      const removedPracticeSlugs = stale
+        .map((r) => practiceSlugById.get(r.practiceOrgId))
+        .filter((s): s is string => s != null)
+        .sort()
+      const remainingPracticeSlugs = remaining
+        .map((r) => practiceSlugById.get(r.practiceOrgId))
+        .filter((s): s is string => s != null)
+        .sort()
+      const userSlug = userSlugById.get(assignment.userId) ?? ''
+
+      if (remaining.length === 0) {
+        revokedAssignments.push({
+          assignmentSlug: assignment.slug,
+          userSlug,
+          networkSlug: org.slug,
+          featureKey: assignment.featureKey,
+          removedPracticeSlugs,
+        })
+      } else {
+        narrowedAssignments.push({
+          assignmentSlug: assignment.slug,
+          userSlug,
+          networkSlug: org.slug,
+          featureKey: assignment.featureKey,
+          removedPracticeSlugs,
+          remainingPracticeSlugs,
+        })
+      }
+    }
+  }
+
+  return { narrowedAssignments, revokedAssignments }
 }

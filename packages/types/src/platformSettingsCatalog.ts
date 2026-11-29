@@ -272,7 +272,7 @@ export const PLATFORM_SETTING_DEFINITIONS = [
     field: 'assistantMcpWrite',
     label: 'Assistant writes',
     helpText:
-      'When on, a user can let an assistant create and update location tags, locations, operating units, contacts, vendors, equipment, vendor contracts, and ops licenses, and update a practice profile and operating-unit members. Off by default. Turning this off turns agent writes off, unless the agent-write environment value overrides it. Production stays off until QVR-36 is Released. A write limit of 0 does not turn writes off.',
+      'When on, a user can let an assistant make changes within their own permissions — including IWMS records, documents, customer-org users, memberships, per-person feature assignments, reporting hours, mappings, and (when Operator assistant MCP is also on) operator org, relationship, feature-access, auth-domain, and integration actions. Off by default. Turning this off turns agent writes off, unless the agent-write environment value overrides it. A write limit of 0 does not turn writes off.',
     valueKind: 'boolean',
     defaultValue: false,
     envVar: 'PLATFORM_ASSISTANT_MCP_WRITE',

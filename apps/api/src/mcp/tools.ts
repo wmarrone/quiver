@@ -318,6 +318,7 @@ const getPlatformStatusTool: McpTool = {
   failureMessage: 'The platform status read did not finish.',
   inputSchema: getPlatformStatusInputSchema,
   execute: executeGetPlatformStatus,
+  operatorOnly: true,
 }
 
 const getOrgStatusTool: McpTool = {
@@ -326,6 +327,7 @@ const getOrgStatusTool: McpTool = {
   failureMessage: 'The organization status read did not finish.',
   inputSchema: getOrgStatusInputSchema,
   execute: executeGetOrgStatus,
+  operatorOnly: true,
 }
 
 const getSecurityEventsTool: McpTool = {
@@ -334,6 +336,7 @@ const getSecurityEventsTool: McpTool = {
   failureMessage: 'The security events read did not finish.',
   inputSchema: getSecurityEventsInputSchema,
   execute: executeGetSecurityEvents,
+  operatorOnly: true,
 }
 
 const listAdminRecordsTool: McpTool = {
@@ -414,6 +417,7 @@ const runOperatorActionTool: McpTool = {
   execute: executeRunOperatorAction,
   audit: 'self',
   writes: true,
+  operatorOnly: true,
 }
 
 const previewAdminChangeTool: McpTool = {

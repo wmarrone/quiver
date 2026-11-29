@@ -159,3 +159,150 @@ export async function pruneGroupMembershipsReachedThrough(
   }
   return totals
 }
+
+export type PrunedGroupUnitPreview = {
+  groupOrgSlug: string
+  groupUnitSlug: string
+  leafUnitSlug: string
+  leafOrgSlug: string
+}
+
+export type PrunedGroupLocationPreview = {
+  groupOrgSlug: string
+  groupUnitSlug: string
+  locationSlug: string
+  locationOrgSlug: string
+}
+
+export type GroupMembershipPrunePreview = {
+  removedUnits: PrunedGroupUnitPreview[]
+  removedLocations: PrunedGroupLocationPreview[]
+}
+
+/**
+ * Read-only dry-run mirror of `pruneGroupMembershipsReachedThrough(db, rel.sourceOrgId, { includeSelf: true })`
+ * assuming relationship edge `rel.id` has been deactivated.
+ */
+export async function previewGroupMembershipsPrunedByRelationshipRemoval(
+  db: Db,
+  rel: Pick<OrgRelationship, 'id' | 'sourceOrgId'>,
+): Promise<GroupMembershipPrunePreview> {
+  const groupIds = await upstreamPracticeGroupOrgIds(db, rel.sourceOrgId)
+  const self = await db.getRepository(Org).findOne({
+    where: { id: rel.sourceOrgId, deactivatedAt: IsNull() },
+    select: ['id', 'isPracticeGroup'],
+  })
+  if (self?.isPracticeGroup === true && !groupIds.includes(rel.sourceOrgId)) {
+    groupIds.push(rel.sourceOrgId)
+  }
+  groupIds.sort((a, b) => a - b)
+
+  const removedUnits: PrunedGroupUnitPreview[] = []
+  const removedLocations: PrunedGroupLocationPreview[] = []
+  if (groupIds.length === 0) {
+    return { removedUnits, removedLocations }
+  }
+
+  const groupOrgs = await db.getRepository(Org).find({
+    where: { id: In(groupIds), deactivatedAt: IsNull() },
+    select: ['id', 'slug', 'isPracticeGroup'],
+  })
+  const groupSlugById = new Map(groupOrgs.map((o) => [o.id, o.slug]))
+
+  for (const groupOrgId of groupIds) {
+    const groupOrgSlug = groupSlugById.get(groupOrgId)
+    if (groupOrgSlug == null) continue
+
+    const groupUnits = await db.getRepository(OperatingUnit).find({
+      where: { orgId: groupOrgId, deactivatedAt: IsNull() },
+      select: ['id', 'slug'],
+      order: { id: 'ASC' },
+    })
+    if (groupUnits.length === 0) continue
+
+    const groupUnitSlugById = new Map(groupUnits.map((u) => [u.id, u.slug]))
+    const groupUnitIds = groupUnits.map((u) => u.id)
+    const nextScopeOrgIds = await resolveOpsScopeOrgIds(db, groupOrgId, {
+      excludeRelationshipId: rel.id,
+    })
+    const practiceIds = new Set(nextScopeOrgIds.filter((id) => id !== groupOrgId))
+
+    const leafLinks = await db.getRepository(OperatingUnitMemberUnit).find({
+      where: { groupUnitId: In(groupUnitIds) },
+    })
+    if (leafLinks.length > 0) {
+      const leafIds = [...new Set(leafLinks.map((l) => l.leafUnitId))]
+      const leaves = await db.getRepository(OperatingUnit).find({
+        where: { id: In(leafIds) },
+        select: ['id', 'slug', 'orgId'],
+      })
+      const leafById = new Map(leaves.map((u) => [u.id, u]))
+      const leafOrgIds = [...new Set(leaves.map((u) => u.orgId))]
+      const leafOrgs =
+        leafOrgIds.length > 0
+          ? await db.getRepository(Org).find({
+              where: { id: In(leafOrgIds) },
+              select: ['id', 'slug'],
+            })
+          : []
+      const leafOrgSlugById = new Map(leafOrgs.map((o) => [o.id, o.slug]))
+
+      for (const link of leafLinks) {
+        const leaf = leafById.get(link.leafUnitId)
+        if (leaf == null || !practiceIds.has(leaf.orgId)) {
+          removedUnits.push({
+            groupOrgSlug,
+            groupUnitSlug: groupUnitSlugById.get(link.groupUnitId) ?? '',
+            leafUnitSlug: leaf?.slug ?? '',
+            leafOrgSlug: leaf != null ? (leafOrgSlugById.get(leaf.orgId) ?? '') : '',
+          })
+        }
+      }
+    }
+
+    const locLinks = await db.getRepository(OperatingUnitMemberLocation).find({
+      where: { groupUnitId: In(groupUnitIds) },
+    })
+    if (locLinks.length > 0) {
+      const locIds = [...new Set(locLinks.map((l) => l.locationId))]
+      const locs = await db.getRepository(Location).find({
+        where: { id: In(locIds) },
+        select: ['id', 'slug', 'orgId'],
+      })
+      const locById = new Map(locs.map((l) => [l.id, l]))
+      const locOrgIds = [...new Set(locs.map((l) => l.orgId))]
+      const locOrgs =
+        locOrgIds.length > 0
+          ? await db.getRepository(Org).find({
+              where: { id: In(locOrgIds) },
+              select: ['id', 'slug'],
+            })
+          : []
+      const locOrgSlugById = new Map(locOrgs.map((o) => [o.id, o.slug]))
+
+      for (const link of locLinks) {
+        const loc = locById.get(link.locationId)
+        if (loc == null || !practiceIds.has(loc.orgId)) {
+          removedLocations.push({
+            groupOrgSlug,
+            groupUnitSlug: groupUnitSlugById.get(link.groupUnitId) ?? '',
+            locationSlug: loc?.slug ?? '',
+            locationOrgSlug: loc != null ? (locOrgSlugById.get(loc.orgId) ?? '') : '',
+          })
+        }
+      }
+    }
+  }
+
+  removedUnits.sort((a, b) =>
+    `${a.groupOrgSlug}:${a.groupUnitSlug}:${a.leafUnitSlug}`.localeCompare(
+      `${b.groupOrgSlug}:${b.groupUnitSlug}:${b.leafUnitSlug}`,
+    ),
+  )
+  removedLocations.sort((a, b) =>
+    `${a.groupOrgSlug}:${a.groupUnitSlug}:${a.locationSlug}`.localeCompare(
+      `${b.groupOrgSlug}:${b.groupUnitSlug}:${b.locationSlug}`,
+    ),
+  )
+  return { removedUnits, removedLocations }
+}

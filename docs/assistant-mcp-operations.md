@@ -131,7 +131,7 @@ These paths are never called by an agent, even with a write token: `/api/me/impe
 
 ## Operator agent operations
 
-Turn on `platform.assistant_mcp_operator` in **Platform settings** only after `platform.assistant_mcp` is on and operators understand the wider reach. Turning `platform.assistant_mcp_operator` off immediately blocks every connected Platform-home assistant on the next call while leaving customer grants working.
+In production, `platform.assistant_mcp` and `platform.assistant_mcp_write` are already on. Turn on `platform.assistant_mcp_operator` in **Platform settings** only after operators understand the wider reach. Turning `platform.assistant_mcp_operator` off immediately blocks every connected Platform-home assistant on the next call while leaving customer grants working. When connecting an operator assistant that needs to make changes (including post-flip Network reassignment), tick **Let the assistant make changes** on the consent page and verify **Read and make changes** in **Settings → Assistant**.
 
 **Monitoring tools (`get_platform_status`, `get_org_status`, `get_security_events`, `get_my_account`).** `get_my_account` works on every grant (including read-only) and shows the caller's connector kind, scope level, switches, and effective feature decisions with `canAccessPhi = false`. Operators can also inspect the same platform status, 26 prioritized findings, scheduled job heartbeats, background queues, Suno inbound status, and security-event summary in the web UI at `/admin/status`.
 

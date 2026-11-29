@@ -14,12 +14,18 @@ import { AssistantOauthGrant } from '../../../apps/api/src/entities/AssistantOau
 import { AuditLog } from '../../../apps/api/src/entities/AuditLog'
 import { AuthDomain } from '../../../apps/api/src/entities/AuthDomain'
 import { AuthDomainOrgMembership } from '../../../apps/api/src/entities/AuthDomainOrgMembership'
+import { Location } from '../../../apps/api/src/entities/Location'
+import { OperatingUnit } from '../../../apps/api/src/entities/OperatingUnit'
+import { OperatingUnitMemberLocation } from '../../../apps/api/src/entities/OperatingUnitMemberLocation'
+import { OperatingUnitMemberUnit } from '../../../apps/api/src/entities/OperatingUnitMemberUnit'
 import { Org } from '../../../apps/api/src/entities/Org'
 import { OrgFeatureGrant } from '../../../apps/api/src/entities/OrgFeatureGrant'
 import { OrgRelationship } from '../../../apps/api/src/entities/OrgRelationship'
 import { PlatformJobRun } from '../../../apps/api/src/entities/PlatformJobRun'
 import { ScheduledWorkItem } from '../../../apps/api/src/entities/ScheduledWorkItem'
 import { User } from '../../../apps/api/src/entities/User'
+import { UserFeatureAssignment } from '../../../apps/api/src/entities/UserFeatureAssignment'
+import { UserFeatureAssignmentPractice } from '../../../apps/api/src/entities/UserFeatureAssignmentPractice'
 import { UserOrgMembership } from '../../../apps/api/src/entities/UserOrgMembership'
 import { canPrincipalAccessPhi } from '../../../apps/api/src/services/authz/withinOrg'
 import type { Principal } from '../../../apps/api/src/types/principal'
@@ -1099,5 +1105,660 @@ describeDb('integration: QVR-171 operator agent (MCP & platform monitoring)', ()
     expect(docsSearchMcp.status).toBe(200)
     expect(docsSearchMcp.body.result.isError).toBe(false)
     assertNoForbiddenNumericIds(docsSearchMcp.body.result.structuredContent)
+  })
+
+  it('R2 tools/list hides operator-only tools from customer grants while showing them to operators', async () => {
+    await setAssistantSetting('platform.assistant_mcp_operator', true)
+    const opWrite = await connect(platformOrg.id, 'opToolsW', { write: true })
+    const opRead = await connect(platformOrg.id, 'opToolsR', { write: false })
+    const custWrite = await connect(customerOrg.id, 'custToolsW', { write: true, admin: true })
+
+    const [opWRes, opRRes, custWRes] = await Promise.all([
+      mcpListTools(opWrite.access),
+      mcpListTools(opRead.access),
+      mcpListTools(custWrite.access),
+    ])
+    const opWNames = (opWRes.body.result.tools as Array<{ name: string }>).map((t) => t.name)
+    const opRNames = (opRRes.body.result.tools as Array<{ name: string }>).map((t) => t.name)
+    const custWNames = (custWRes.body.result.tools as Array<{ name: string }>).map((t) => t.name)
+
+    for (const tool of [
+      'get_platform_status',
+      'get_org_status',
+      'get_security_events',
+      'run_operator_action',
+    ]) {
+      expect(opWNames, `operator write sees ${tool}`).toContain(tool)
+      expect(custWNames, `customer write hides ${tool}`).not.toContain(tool)
+    }
+    for (const tool of ['get_platform_status', 'get_org_status', 'get_security_events']) {
+      expect(opRNames, `operator read sees ${tool}`).toContain(tool)
+    }
+    expect(opRNames).not.toContain('run_operator_action')
+    // Shared R9 admin tools and get_my_account stay visible to customer org-admin write grants
+    expect(custWNames).toContain('get_my_account')
+    expect(custWNames).toContain('create_admin_record')
+    expect(custWNames).toContain('get_user_access')
+  })
+
+  it('RD171C1-2: MCP feature-assignment create, change to all, revoke, visibility, and Platform-home refusal', async () => {
+    await setAssistantSetting('platform.assistant_mcp_operator', true)
+    const opConn = await connect(platformOrg.id, 'opAssign', { write: true })
+
+    const tag = generateSlug()
+    const net = await seedOrg(AppDataSource, {
+      name: `Assign Net ${tag}`,
+      type: NETWORK,
+      isPracticeGroup: false,
+    })
+    const pracA = await seedOrg(AppDataSource, { name: `Assign A ${tag}`, type: PRACTICE })
+    const pracB = await seedOrg(AppDataSource, { name: `Assign B ${tag}`, type: PRACTICE })
+    const pracC = await seedOrg(AppDataSource, { name: `Assign C ${tag}`, type: PRACTICE })
+    for (const p of [pracA, pracB, pracC]) {
+      await AppDataSource.getRepository(OrgRelationship).save(
+        AppDataSource.getRepository(OrgRelationship).create({
+          sourceOrgId: net.id,
+          targetOrgId: p.id,
+          context: PORTFOLIO,
+          isHipaaBa: false,
+          deactivatedAt: null,
+        }),
+      )
+    }
+    await AppDataSource.getRepository(OrgFeatureGrant).update(
+      { orgId: net.id, roleKey: 'org_admin', featureKey: 'operational.facilities.manage' },
+      { enabled: true },
+    )
+
+    const netAdmin = await seedUser(AppDataSource, {
+      orgId: net.id,
+      email: `netadmin@${tag}.opmcp.test`,
+      isAdmin: true,
+    })
+
+    // 1. Pre-assignment: get_user_access reports not-assigned on operational.facilities.manage
+    const accessBefore = await mcpCall(opConn.access, 'get_user_access', {
+      userSlug: netAdmin.slug,
+    })
+    expect(accessBefore.status).toBe(200)
+    expect(accessBefore.body.result.isError).toBe(false)
+    const beforeOrgs = accessBefore.body.result.structuredContent.orgs as Array<{
+      orgSlug: string
+      features: Array<{
+        featureKey: string
+        granted: boolean
+        reason: string
+        allPractices?: boolean
+        practiceSlugs?: string[]
+      }>
+    }>
+    const beforeHat = beforeOrgs.find((h) => h.orgSlug === net.slug)
+    const beforeFac = beforeHat?.features.find(
+      (f) => f.featureKey === 'operational.facilities.manage',
+    )
+    expect(beforeFac?.granted).toBe(false)
+    expect(beforeFac?.reason).toBe('not-assigned')
+
+    // 2. Create assignment for [pracA, pracB]
+    const created = await mcpCall(opConn.access, 'create_admin_record', {
+      resource: 'feature_assignment',
+      userSlug: netAdmin.slug,
+      targetOrgSlug: net.slug,
+      data: {
+        featureKey: 'operational.facilities.manage',
+        practices: [pracA.slug, pracB.slug],
+        reasonCode: 'role_responsibility',
+      },
+    })
+    expect(created.status).toBe(200)
+    expect(created.body.result.isError).toBe(false)
+    const assignmentSlug = created.body.result.structuredContent.slug as string
+    expect(assignmentSlug).toEqual(expect.any(String))
+    assertNoForbiddenNumericIds(created.body.result.structuredContent)
+
+    const accessSubset = await mcpCall(opConn.access, 'get_user_access', {
+      userSlug: netAdmin.slug,
+    })
+    expect(accessSubset.body.result.isError).toBe(false)
+    const subsetHat = (
+      accessSubset.body.result.structuredContent.orgs as Array<{
+        orgSlug: string
+        features: Array<{
+          featureKey: string
+          granted: boolean
+          allPractices?: boolean
+          practiceSlugs?: string[]
+        }>
+      }>
+    ).find((h) => h.orgSlug === net.slug)
+    const subsetFac = subsetHat?.features.find(
+      (f) => f.featureKey === 'operational.facilities.manage',
+    )
+    expect(subsetFac?.granted).toBe(true)
+    expect(subsetFac?.allPractices).toBe(false)
+    expect([...(subsetFac?.practiceSlugs ?? [])].sort()).toEqual([pracA.slug, pracB.slug].sort())
+
+    const holdersSubset = await mcpCall(opConn.access, 'list_feature_holders', {
+      targetOrgSlug: net.slug,
+      featureKey: 'operational.facilities.manage',
+    })
+    expect(holdersSubset.body.result.isError).toBe(false)
+    const subsetHolders = holdersSubset.body.result.structuredContent.holders as Array<{
+      userSlug: string
+      allPractices?: boolean
+      practiceSlugs?: string[]
+    }>
+    const holderSub = subsetHolders.find((h) => h.userSlug === netAdmin.slug)
+    expect(holderSub).toBeDefined()
+    expect(holderSub?.allPractices).toBe(false)
+    expect([...(holderSub?.practiceSlugs ?? [])].sort()).toEqual([pracA.slug, pracB.slug].sort())
+
+    // 3. Update assignment to practices: 'all'
+    const updated = await mcpCall(opConn.access, 'update_admin_record', {
+      resource: 'feature_assignment',
+      slug: assignmentSlug,
+      data: { practices: 'all' },
+    })
+    expect(updated.status).toBe(200)
+    expect(updated.body.result.isError).toBe(false)
+
+    const accessAll = await mcpCall(opConn.access, 'get_user_access', {
+      userSlug: netAdmin.slug,
+    })
+    const allHat = (
+      accessAll.body.result.structuredContent.orgs as Array<{
+        orgSlug: string
+        features: Array<{ featureKey: string; granted: boolean; allPractices?: boolean }>
+      }>
+    ).find((h) => h.orgSlug === net.slug)
+    const allFac = allHat?.features.find((f) => f.featureKey === 'operational.facilities.manage')
+    expect(allFac?.granted).toBe(true)
+    expect(allFac?.allPractices).toBe(true)
+
+    const holdersAll = await mcpCall(opConn.access, 'list_feature_holders', {
+      targetOrgSlug: net.slug,
+      featureKey: 'operational.facilities.manage',
+    })
+    const holderAll = (
+      holdersAll.body.result.structuredContent.holders as Array<{
+        userSlug: string
+        allPractices?: boolean
+      }>
+    ).find((h) => h.userSlug === netAdmin.slug)
+    expect(holderAll?.allPractices).toBe(true)
+
+    // 4. Revoke assignment -> get_user_access returns not-assigned and list_feature_holders drops the member
+    const revoked = await mcpCall(opConn.access, 'update_admin_record', {
+      resource: 'feature_assignment_revoke',
+      slug: assignmentSlug,
+      data: { reasonCode: 'role_change' },
+    })
+    expect(revoked.status).toBe(200)
+    expect(revoked.body.result.isError).toBe(false)
+
+    const accessAfter = await mcpCall(opConn.access, 'get_user_access', {
+      userSlug: netAdmin.slug,
+    })
+    const afterHat = (
+      accessAfter.body.result.structuredContent.orgs as Array<{
+        orgSlug: string
+        features: Array<{ featureKey: string; granted: boolean; reason: string }>
+      }>
+    ).find((h) => h.orgSlug === net.slug)
+    const afterFac = afterHat?.features.find(
+      (f) => f.featureKey === 'operational.facilities.manage',
+    )
+    expect(afterFac?.granted).toBe(false)
+    expect(afterFac?.reason).toBe('not-assigned')
+
+    const holdersAfter = await mcpCall(opConn.access, 'list_feature_holders', {
+      targetOrgSlug: net.slug,
+      featureKey: 'operational.facilities.manage',
+    })
+    const afterHolderSlugs = (
+      holdersAfter.body.result.structuredContent.holders as Array<{ userSlug: string }>
+    ).map((h) => h.userSlug)
+    expect(afterHolderSlugs).not.toContain(netAdmin.slug)
+
+    // 5. Platform-home user assignment write is refused with platform_protected over MCP
+    const platUser = await seedUser(AppDataSource, {
+      orgId: platformOrg.id,
+      email: `plathome@${tag}.opmcp.test`,
+      isAdmin: false,
+    })
+    await AppDataSource.getRepository(UserOrgMembership).save({
+      userId: platUser.id,
+      orgId: net.id,
+      isAdmin: true,
+      isProvider: false,
+      nonclinicalScope: 0,
+      deactivatedAt: null,
+    })
+    const platBlocked = await mcpCall(opConn.access, 'create_admin_record', {
+      resource: 'feature_assignment',
+      userSlug: platUser.slug,
+      targetOrgSlug: net.slug,
+      data: {
+        featureKey: 'operational.facilities.manage',
+        practices: 'all',
+        reasonCode: 'role_responsibility',
+      },
+    })
+    expect(platBlocked.status).toBe(200)
+    expect(platBlocked.body.result.isError).toBe(true)
+    expect(platBlocked.body.result.structuredContent?.gate).toBe('platform_protected')
+  })
+
+  it('RD171C1-1: org_practice_group_flip and org_type_change previews list revoked assignments + warn and match apply', async () => {
+    await setAssistantSetting('platform.assistant_mcp_operator', true)
+    const opConn = await connect(platformOrg.id, 'opPgFlip', { write: true })
+    const tag = generateSlug()
+
+    // Case A: regular Network flipped INTO a practice group (isPracticeGroup: false -> true)
+    const flipNet = await seedOrg(AppDataSource, {
+      name: `FlipNet ${tag}`,
+      type: NETWORK,
+      isPracticeGroup: false,
+    })
+    const flipUser = await seedUser(AppDataSource, {
+      orgId: flipNet.id,
+      email: `flipu@${tag}.opmcp.test`,
+      isAdmin: true,
+    })
+    const flipAssignment = await AppDataSource.getRepository(UserFeatureAssignment).save(
+      AppDataSource.getRepository(UserFeatureAssignment).create({
+        slug: generateSlug(),
+        userId: flipUser.id,
+        orgId: flipNet.id,
+        featureKey: 'operational.facilities.manage',
+        allPractices: true,
+        reasonCode: 'role_responsibility',
+        grantedByUserId: opConn.userId,
+        grantedVia: 'web',
+        revokedAt: null,
+        revokedByUserId: null,
+        revokedVia: null,
+      }),
+    )
+
+    const flipPreview = await mcpCall(opConn.access, 'preview_admin_change', {
+      kind: 'org_practice_group_flip',
+      targetSlug: flipNet.slug,
+      data: { isPracticeGroup: true },
+    })
+    expect(flipPreview.status).toBe(200)
+    expect(flipPreview.body.result.isError).toBe(false)
+    const flipEffects = flipPreview.body.result.structuredContent.effects as {
+      prunedFeatureAssignments: Array<{
+        assignmentSlug: string
+        userSlug: string
+        featureKey: string
+      }>
+    }
+    const flipWarnings = flipPreview.body.result.structuredContent.warnings as string[]
+    expect(flipEffects.prunedFeatureAssignments).toEqual([
+      {
+        assignmentSlug: flipAssignment.slug,
+        userSlug: flipUser.slug,
+        featureKey: 'operational.facilities.manage',
+      },
+    ])
+    expect(
+      flipWarnings.some((w) => w.includes('1 per-person feature assignment(s) will be revoked')),
+    ).toBe(true)
+
+    const flipApply = await mcpCall(opConn.access, 'apply_admin_change', {
+      kind: 'org_practice_group_flip',
+      targetSlug: flipNet.slug,
+      confirmToken: flipPreview.body.result.structuredContent.confirmToken as string,
+      data: { isPracticeGroup: true },
+    })
+    expect(flipApply.status).toBe(200)
+    expect(flipApply.body.result.isError).toBe(false)
+
+    const flipReloaded = await AppDataSource.getRepository(UserFeatureAssignment).findOneByOrFail({
+      id: flipAssignment.id,
+    })
+    expect(flipReloaded.revokedAt).not.toBeNull()
+    expect(flipReloaded.revokedVia).toBe('system')
+
+    // Case B: regular Network changed to a different org type (NETWORK -> PRACTICE)
+    const typeNet = await seedOrg(AppDataSource, {
+      name: `TypeNet ${tag}`,
+      type: NETWORK,
+      isPracticeGroup: false,
+    })
+    const typeUser = await seedUser(AppDataSource, {
+      orgId: typeNet.id,
+      email: `typeu@${tag}.opmcp.test`,
+      isAdmin: true,
+    })
+    const typeAssignment = await AppDataSource.getRepository(UserFeatureAssignment).save(
+      AppDataSource.getRepository(UserFeatureAssignment).create({
+        slug: generateSlug(),
+        userId: typeUser.id,
+        orgId: typeNet.id,
+        featureKey: 'operational.equipment.manage',
+        allPractices: true,
+        reasonCode: 'role_responsibility',
+        grantedByUserId: opConn.userId,
+        grantedVia: 'web',
+        revokedAt: null,
+        revokedByUserId: null,
+        revokedVia: null,
+      }),
+    )
+
+    const typePreview = await mcpCall(opConn.access, 'preview_admin_change', {
+      kind: 'org_type_change',
+      targetSlug: typeNet.slug,
+      data: { type: PRACTICE },
+    })
+    expect(typePreview.status).toBe(200)
+    expect(typePreview.body.result.isError).toBe(false)
+    const typeEffects = typePreview.body.result.structuredContent.effects as {
+      prunedFeatureAssignments: Array<{
+        assignmentSlug: string
+        userSlug: string
+        featureKey: string
+      }>
+    }
+    const typeWarnings = typePreview.body.result.structuredContent.warnings as string[]
+    expect(typeEffects.prunedFeatureAssignments).toEqual([
+      {
+        assignmentSlug: typeAssignment.slug,
+        userSlug: typeUser.slug,
+        featureKey: 'operational.equipment.manage',
+      },
+    ])
+    expect(
+      typeWarnings.some((w) => w.includes('1 per-person feature assignment(s) will be revoked')),
+    ).toBe(true)
+
+    const typeApply = await mcpCall(opConn.access, 'apply_admin_change', {
+      kind: 'org_type_change',
+      targetSlug: typeNet.slug,
+      confirmToken: typePreview.body.result.structuredContent.confirmToken as string,
+      data: { type: PRACTICE },
+    })
+    expect(typeApply.status).toBe(200)
+    expect(typeApply.body.result.isError).toBe(false)
+
+    const typeReloaded = await AppDataSource.getRepository(UserFeatureAssignment).findOneByOrFail({
+      id: typeAssignment.id,
+    })
+    expect(typeReloaded.revokedAt).not.toBeNull()
+    expect(typeReloaded.revokedVia).toBe('system')
+  })
+
+  it('RD171C1-4: org_relationship_delete preview lists exact pruned group memberships and narrowed vs revoked feature assignments matching apply', async () => {
+    await setAssistantSetting('platform.assistant_mcp_operator', true)
+    const opConn = await connect(platformOrg.id, 'opRelDel', { write: true })
+    const tag = generateSlug()
+
+    // Hierarchy: regular Network -> Practice Group -> Practices P1 & P2
+    // Deleting Practice Group -> P1 prunes:
+    //  - group unit membership for leafUnitP1 and locP1 on Practice Group
+    //  - regular Network subset assignment [P1, P2] -> narrowed to [P2]
+    //  - regular Network subset assignment [P1] -> auto-revoked
+    //  - regular Network 'all' assignment -> untouched (not listed!)
+    const topNet = await seedOrg(AppDataSource, {
+      name: `RelDel Net ${tag}`,
+      type: NETWORK,
+      isPracticeGroup: false,
+    })
+    const groupOrg = await seedOrg(AppDataSource, {
+      name: `RelDel PG ${tag}`,
+      type: NETWORK,
+      isPracticeGroup: true,
+    })
+    const p1 = await seedOrg(AppDataSource, { name: `RelDel P1 ${tag}`, type: PRACTICE })
+    const p2 = await seedOrg(AppDataSource, { name: `RelDel P2 ${tag}`, type: PRACTICE })
+
+    const relRepo = AppDataSource.getRepository(OrgRelationship)
+    await relRepo.save(
+      relRepo.create({
+        sourceOrgId: topNet.id,
+        targetOrgId: groupOrg.id,
+        context: PORTFOLIO,
+        isHipaaBa: false,
+        deactivatedAt: null,
+      }),
+    )
+    const edgeToP1 = await relRepo.save(
+      relRepo.create({
+        sourceOrgId: groupOrg.id,
+        targetOrgId: p1.id,
+        context: PORTFOLIO,
+        isHipaaBa: false,
+        deactivatedAt: null,
+      }),
+    )
+    await relRepo.save(
+      relRepo.create({
+        sourceOrgId: groupOrg.id,
+        targetOrgId: p2.id,
+        context: PORTFOLIO,
+        isHipaaBa: false,
+        deactivatedAt: null,
+      }),
+    )
+
+    // Seed group operating unit holding leaf unit + location from P1
+    const ouRepo = AppDataSource.getRepository(OperatingUnit)
+    const locRepo = AppDataSource.getRepository(Location)
+    const groupUnit = await ouRepo.save(
+      ouRepo.create({ orgId: groupOrg.id, name: `Group Unit ${tag}`, deactivatedAt: null }),
+    )
+    const leafUnitP1 = await ouRepo.save(
+      ouRepo.create({ orgId: p1.id, name: `Leaf P1 ${tag}`, deactivatedAt: null }),
+    )
+    const locP1 = await locRepo.save(
+      locRepo.create({ orgId: p1.id, name: `Loc P1 ${tag}`, type: 'clinic', deactivatedAt: null }),
+    )
+    await AppDataSource.getRepository(OperatingUnitMemberUnit).save({
+      groupUnitId: groupUnit.id,
+      leafUnitId: leafUnitP1.id,
+    })
+    await AppDataSource.getRepository(OperatingUnitMemberLocation).save({
+      groupUnitId: groupUnit.id,
+      locationId: locP1.id,
+    })
+
+    // Seed three feature assignments on topNet: narrow ([P1, P2]), revoke ([P1]), and all ('all')
+    const uNarrow = await seedUser(AppDataSource, {
+      orgId: topNet.id,
+      email: `narrow@${tag}.opmcp.test`,
+      isAdmin: true,
+    })
+    const uRevoke = await seedUser(AppDataSource, {
+      orgId: topNet.id,
+      email: `revoke@${tag}.opmcp.test`,
+      isAdmin: true,
+    })
+    const uAll = await seedUser(AppDataSource, {
+      orgId: topNet.id,
+      email: `all@${tag}.opmcp.test`,
+      isAdmin: true,
+    })
+    const aRepo = AppDataSource.getRepository(UserFeatureAssignment)
+    const apRepo = AppDataSource.getRepository(UserFeatureAssignmentPractice)
+
+    const aNarrow = await aRepo.save(
+      aRepo.create({
+        slug: generateSlug(),
+        userId: uNarrow.id,
+        orgId: topNet.id,
+        featureKey: 'operational.facilities.manage',
+        allPractices: false,
+        reasonCode: 'role_responsibility',
+        grantedByUserId: opConn.userId,
+        grantedVia: 'web',
+        revokedAt: null,
+        revokedByUserId: null,
+        revokedVia: null,
+      }),
+    )
+    await apRepo.save([
+      { assignmentId: aNarrow.id, practiceOrgId: p1.id },
+      { assignmentId: aNarrow.id, practiceOrgId: p2.id },
+    ])
+
+    const aRevoke = await aRepo.save(
+      aRepo.create({
+        slug: generateSlug(),
+        userId: uRevoke.id,
+        orgId: topNet.id,
+        featureKey: 'operational.equipment.manage',
+        allPractices: false,
+        reasonCode: 'role_responsibility',
+        grantedByUserId: opConn.userId,
+        grantedVia: 'web',
+        revokedAt: null,
+        revokedByUserId: null,
+        revokedVia: null,
+      }),
+    )
+    await apRepo.save([{ assignmentId: aRevoke.id, practiceOrgId: p1.id }])
+
+    const aAll = await aRepo.save(
+      aRepo.create({
+        slug: generateSlug(),
+        userId: uAll.id,
+        orgId: topNet.id,
+        featureKey: 'operational.facilities.manage',
+        allPractices: true,
+        reasonCode: 'role_responsibility',
+        grantedByUserId: opConn.userId,
+        grantedVia: 'web',
+        revokedAt: null,
+        revokedByUserId: null,
+        revokedVia: null,
+      }),
+    )
+
+    // Preview deleting edgeToP1
+    const preview = await mcpCall(opConn.access, 'preview_admin_change', {
+      kind: 'org_relationship_delete',
+      targetSlug: edgeToP1.slug,
+    })
+    expect(preview.status).toBe(200)
+    expect(preview.body.result.isError).toBe(false)
+    assertNoForbiddenNumericIds(preview.body.result.structuredContent)
+
+    const effects = preview.body.result.structuredContent.effects as {
+      prunedGroupMemberships: {
+        removedUnits: Array<{
+          groupOrgSlug: string
+          groupUnitSlug: string
+          leafUnitSlug: string
+          leafOrgSlug: string
+        }>
+        removedLocations: Array<{
+          groupOrgSlug: string
+          groupUnitSlug: string
+          locationSlug: string
+          locationOrgSlug: string
+        }>
+      }
+      narrowedFeatureAssignments: Array<{
+        assignmentSlug: string
+        userSlug: string
+        networkSlug: string
+        featureKey: string
+        removedPracticeSlugs: string[]
+        remainingPracticeSlugs: string[]
+      }>
+      revokedFeatureAssignments: Array<{
+        assignmentSlug: string
+        userSlug: string
+        networkSlug: string
+        featureKey: string
+        removedPracticeSlugs: string[]
+      }>
+    }
+    const warnings = preview.body.result.structuredContent.warnings as string[]
+
+    expect(effects.prunedGroupMemberships.removedUnits).toEqual([
+      {
+        groupOrgSlug: groupOrg.slug,
+        groupUnitSlug: groupUnit.slug,
+        leafUnitSlug: leafUnitP1.slug,
+        leafOrgSlug: p1.slug,
+      },
+    ])
+    expect(effects.prunedGroupMemberships.removedLocations).toEqual([
+      {
+        groupOrgSlug: groupOrg.slug,
+        groupUnitSlug: groupUnit.slug,
+        locationSlug: locP1.slug,
+        locationOrgSlug: p1.slug,
+      },
+    ])
+    expect(effects.narrowedFeatureAssignments).toEqual([
+      {
+        assignmentSlug: aNarrow.slug,
+        userSlug: uNarrow.slug,
+        networkSlug: topNet.slug,
+        featureKey: 'operational.facilities.manage',
+        removedPracticeSlugs: [p1.slug],
+        remainingPracticeSlugs: [p2.slug],
+      },
+    ])
+    expect(effects.revokedFeatureAssignments).toEqual([
+      {
+        assignmentSlug: aRevoke.slug,
+        userSlug: uRevoke.slug,
+        networkSlug: topNet.slug,
+        featureKey: 'operational.equipment.manage',
+        removedPracticeSlugs: [p1.slug],
+      },
+    ])
+    expect(warnings.some((w) => w.includes('1 practice-group operating-unit membership(s)'))).toBe(
+      true,
+    )
+    expect(
+      warnings.some((w) => w.includes('1 per-person feature assignment(s) will be narrowed')),
+    ).toBe(true)
+    expect(
+      warnings.some((w) => w.includes('1 per-person feature assignment(s) will be revoked')),
+    ).toBe(true)
+
+    // Apply delete and verify DB state matches preview 1-for-1
+    const apply = await mcpCall(opConn.access, 'apply_admin_change', {
+      kind: 'org_relationship_delete',
+      targetSlug: edgeToP1.slug,
+      confirmToken: preview.body.result.structuredContent.confirmToken as string,
+    })
+    expect(apply.status).toBe(200)
+    expect(apply.body.result.isError).toBe(false)
+
+    const [
+      unitLinksAfter,
+      locLinksAfter,
+      narrowAfter,
+      narrowPracticesAfter,
+      revokeAfter,
+      allAfter,
+    ] = await Promise.all([
+      AppDataSource.getRepository(OperatingUnitMemberUnit).find({
+        where: { groupUnitId: groupUnit.id },
+      }),
+      AppDataSource.getRepository(OperatingUnitMemberLocation).find({
+        where: { groupUnitId: groupUnit.id },
+      }),
+      aRepo.findOneByOrFail({ id: aNarrow.id }),
+      apRepo.find({ where: { assignmentId: aNarrow.id } }),
+      aRepo.findOneByOrFail({ id: aRevoke.id }),
+      aRepo.findOneByOrFail({ id: aAll.id }),
+    ])
+
+    expect(unitLinksAfter).toHaveLength(0)
+    expect(locLinksAfter).toHaveLength(0)
+    expect(narrowAfter.revokedAt).toBeNull()
+    expect(narrowPracticesAfter.map((r) => r.practiceOrgId)).toEqual([p2.id])
+    expect(revokeAfter.revokedAt).not.toBeNull()
+    expect(revokeAfter.revokedVia).toBe('system')
+    expect(allAfter.revokedAt).toBeNull()
   })
 })
