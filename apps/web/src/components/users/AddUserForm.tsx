@@ -5,7 +5,7 @@ import { useOrgContext } from '@/hooks/useOrgContext'
 import { useCreateUserMutation } from '@/hooks/useUsers'
 import { createNotifyFormErrors } from '@/lib/formErrors'
 import { useApiClient } from '@/providers/ApiClientProvider'
-import type { AuthDomainEligibleOrgResponse, LocationResponse } from '@quiver/types'
+import type { AuthDomainEligibleOrgResponse, UserWorkLocationOption } from '@quiver/types'
 import { addUserFormSchema, composeAddUserEmail } from '@quiver/types'
 import { ApiError } from '@quiver/api-client'
 import { zodResolver } from '@hookform/resolvers/zod'
@@ -70,9 +70,11 @@ function defaultHomeOrgSlug(
 type AddUserFormProps = {
   open: boolean
   onOpenChange: (open: boolean) => void
-  locationOptions: LocationResponse[]
-  /** When true, show clinical provider checkbox (Audiology / ENT practice orgs). */
-  showPracticeProvider: boolean
+  locationOptions: UserWorkLocationOption[]
+  /** When true, show Manager and Provider controls (practice and practice-group orgs). */
+  showPracticeRoles: boolean
+  /** When true, scope non-clinical grants to the practice group and group operating units. */
+  isPracticeGroup?: boolean
   /** When true, show non-clinical operating-unit grants (practice or practice group). */
   showNonclinicalGrants?: boolean
 }
@@ -101,8 +103,9 @@ export function AddUserForm({
   open,
   onOpenChange,
   locationOptions,
-  showPracticeProvider,
-  showNonclinicalGrants = showPracticeProvider,
+  showPracticeRoles,
+  isPracticeGroup = false,
+  showNonclinicalGrants = showPracticeRoles,
 }: AddUserFormProps) {
   const client = useApiClient()
   const { xOrgContext } = useOrgContext()
@@ -212,7 +215,7 @@ export function AddUserForm({
         body: {
           email: composeAddUserEmail(values),
           isAdmin: values.isAdmin,
-          isProvider: showPracticeProvider ? values.isProvider : false,
+          isProvider: showPracticeRoles ? values.isProvider : false,
           locationIds: values.locationIds,
           nonclinicalScope: values.nonclinicalScope,
           operatingUnitSlugs: values.operatingUnitSlugs,
@@ -416,18 +419,20 @@ export function AddUserForm({
                     />
                     <div className="flex flex-col gap-1">
                       <FieldLabel htmlFor="add-user-admin" className="font-normal">
-                        {showPracticeProvider ? 'Practice manager' : 'Organization admin'}
+                        {showPracticeRoles ? 'Manager' : 'Organization admin'}
                       </FieldLabel>
                       <FieldDescription>
-                        {showPracticeProvider
-                          ? 'Managers can invite users and manage locations for this practice.'
+                        {showPracticeRoles
+                          ? isPracticeGroup
+                            ? 'Managers can invite users and manage locations for this practice group.'
+                            : 'Managers can invite users and manage locations for this practice.'
                           : 'Admins can manage users and locations for this organization.'}
                       </FieldDescription>
                     </div>
                   </Field>
                 )}
               />
-              {showPracticeProvider ? (
+              {showPracticeRoles ? (
                 <Controller
                   name="isProvider"
                   control={form.control}
@@ -444,7 +449,7 @@ export function AddUserForm({
                         </FieldLabel>
                         <FieldDescription>
                           Licensed staff who perform clinical services. Can be combined with
-                          practice manager.
+                          Manager.
                         </FieldDescription>
                       </div>
                     </Field>
@@ -454,7 +459,7 @@ export function AddUserForm({
             </FieldSet>
             <div
               className={
-                showPracticeProvider || showNonclinicalGrants
+                showPracticeRoles || showNonclinicalGrants
                   ? 'grid items-start gap-6 sm:grid-cols-2'
                   : undefined
               }
@@ -467,9 +472,9 @@ export function AddUserForm({
                     <NonclinicalAccessFields
                       idPrefix="add-user-nonclinical"
                       entirePracticeLabel={
-                        showPracticeProvider ? 'Entire practice' : 'Entire practice group'
+                        isPracticeGroup ? 'Entire practice group' : 'Entire practice'
                       }
-                      onlyKind={showPracticeProvider ? undefined : 'group'}
+                      onlyKind={isPracticeGroup ? 'group' : undefined}
                       value={{
                         nonclinicalScope: field.value,
                         operatingUnitSlugs: form.watch('operatingUnitSlugs'),

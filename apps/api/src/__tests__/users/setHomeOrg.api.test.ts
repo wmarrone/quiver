@@ -28,7 +28,7 @@ describe('PUT /api/users/:slug/home-org guard', () => {
       isAdmin: true,
       homeIsAdmin: true,
       homeOrgType: 2,
-      roleKeys: roleKeysForUser(2, true, false),
+      roleKeys: roleKeysForUser(2, false, true, false),
     })
     const res = await request(makeApp(p))
       .put('/api/users/someone/home-org')

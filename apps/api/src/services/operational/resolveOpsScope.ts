@@ -79,9 +79,15 @@ export type OpsScopeResolution = {
  * For a plain practice org the practice set is empty and `scopeOrgIds` is `[self]`,
  * so list/write behavior matches the pre-portfolio-scoping single-org model.
  */
+export type ResolveOpsScopeOptions = {
+  /** Optional active relationship edge id to treat as removed during read-only preview. */
+  excludeRelationshipId?: number
+}
+
 export async function resolveOpsScope(
   db: Db,
   effectiveOrgId: number,
+  options?: ResolveOpsScopeOptions,
 ): Promise<OpsScopeResolution | null> {
   const orgRepo = db.getRepository(Org)
   const self = await orgRepo.findOne({
@@ -92,15 +98,26 @@ export async function resolveOpsScope(
   }
 
   const selfOrg = toOpsScopeOrg(self)
+  const excludeRelationshipId = options?.excludeRelationshipId
 
   const practicesById = new Map<number, OpsScopeOrg>()
-  for (const p of await collectDownwardPractices(db, effectiveOrgId, 0)) {
+  for (const p of await collectDownwardPractices(
+    db,
+    effectiveOrgId,
+    0,
+    excludeRelationshipId != null ? { excludeRelationshipId } : undefined,
+  )) {
     practicesById.set(p.id, p)
   }
 
   const coverageNetworks =
     self.type === SUPPORT_SERVICE_ORG_TYPE
-      ? await collectSupportServiceCoverage(db, effectiveOrgId, practicesById)
+      ? await collectSupportServiceCoverage(
+          db,
+          effectiveOrgId,
+          practicesById,
+          excludeRelationshipId,
+        )
       : []
   coverageNetworks.sort((a, b) => a.name.localeCompare(b.name))
 
@@ -130,8 +147,12 @@ export async function resolveOpsScope(
  * Returns `[effectiveOrgId]` when the org is missing/deactivated (callers should
  * still get empty results rather than throwing).
  */
-export async function resolveOpsScopeOrgIds(db: Db, effectiveOrgId: number): Promise<number[]> {
-  const resolved = await resolveOpsScope(db, effectiveOrgId)
+export async function resolveOpsScopeOrgIds(
+  db: Db,
+  effectiveOrgId: number,
+  options?: ResolveOpsScopeOptions,
+): Promise<number[]> {
+  const resolved = await resolveOpsScope(db, effectiveOrgId, options)
   if (resolved == null) {
     return [effectiveOrgId]
   }
@@ -147,6 +168,7 @@ async function collectSupportServiceCoverage(
   db: Db,
   startOrgId: number,
   practicesById: Map<number, OpsScopeOrg>,
+  excludeRelationshipId?: number,
 ): Promise<OpsScopeOrg[]> {
   const relRepo = db.getRepository(OrgRelationship)
   const orgRepo = db.getRepository(Org)
@@ -161,6 +183,9 @@ async function collectSupportServiceCoverage(
   const coverageById = new Map<number, OpsScopeOrg>()
 
   for (const edge of edges) {
+    if (excludeRelationshipId != null && edge.id === excludeRelationshipId) {
+      continue
+    }
     const next = await orgRepo.findOne({
       where: { id: edge.targetOrgId, deactivatedAt: IsNull() },
     })
@@ -175,7 +200,12 @@ async function collectSupportServiceCoverage(
 
     if (next.type === NETWORK_ORG_TYPE) {
       coverageById.set(next.id, toOpsScopeOrg(next))
-      for (const p of await collectDownwardPractices(db, next.id, 1)) {
+      for (const p of await collectDownwardPractices(
+        db,
+        next.id,
+        1,
+        excludeRelationshipId != null ? { excludeRelationshipId } : undefined,
+      )) {
         practicesById.set(p.id, p)
       }
     }
@@ -204,6 +234,8 @@ export type CollectDownwardHooks = {
   maxDepth?: number | null
   /** Nearest practice-group ancestor of the start org, or null. */
   initialGroupParentId?: number | null
+  /** Optional active relationship edge id to ignore during read-only preview. */
+  excludeRelationshipId?: number
   onPractice?: (org: Org, info: { groupParentId: number | null; edge: OrgRelationship }) => void
   onNetwork?: (org: Org, info: { groupParentId: number | null; edge: OrgRelationship }) => void
 }
@@ -216,6 +248,7 @@ export async function collectDownwardPractices(
 ): Promise<OpsScopeOrg[]> {
   const orgRepo = db.getRepository(Org)
   const maxDepth = hooks?.maxDepth === undefined ? null : hooks.maxDepth
+  const excludeRelationshipId = hooks?.excludeRelationshipId
   const visited = new Set<number>([startOrgId])
   const queue: Array<{ orgId: number; depth: number; groupParentId: number | null }> = [
     {
@@ -235,6 +268,9 @@ export async function collectDownwardPractices(
     const edges = await findActivePortfolioHoldingEdges(db, orgId)
 
     for (const edge of edges) {
+      if (excludeRelationshipId != null && edge.id === excludeRelationshipId) {
+        continue
+      }
       const nextId = edge.targetOrgId
       if (visited.has(nextId)) {
         const again = await orgRepo.findOne({

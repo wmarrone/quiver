@@ -332,7 +332,7 @@ describeDb('vcp precompute requester re-check', () => {
       orgSlug: seed.practice.slug,
       isAdmin: true,
       orgType: seed.practice.type,
-      roleKeys: roleKeysForUser(seed.practice.type, true, false),
+      roleKeys: roleKeysForUser(seed.practice.type, false, true, false),
       effectiveOrgId: seed.practice.id,
       effectiveOrgSlug: seed.practice.slug,
       effectiveOrgType: seed.practice.type,

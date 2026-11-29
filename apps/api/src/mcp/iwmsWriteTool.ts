@@ -1,4 +1,5 @@
 import { randomBytes } from 'node:crypto'
+import type { ComposedConfirmedMeta } from './composeRequest'
 import { composedWrite } from './composedWrite'
 import { isActiveOrgUnavailable, isCrossOrgDenied, type ComposedGetResult } from './composedGet'
 import { IWMS_WRITE_DATA_CAP_BYTES } from './iwmsWriteCatalog'
@@ -27,6 +28,7 @@ export type PreparedIwmsWrite = {
   body?: string
   targetSlug?: string
   targetPracticeSlug?: string
+  confirmed?: ComposedConfirmedMeta
 }
 
 export type IwmsWriteResult = { body: unknown; isError: boolean }
@@ -234,9 +236,19 @@ export async function runIwmsWrite(
       ...(write.body != null ? { body: write.body } : {}),
       mcpCallId,
       actingOrgId: ctx.actingOrgId,
+      ...(ctx.xOrgContext != null ? { xOrgContext: ctx.xOrgContext } : {}),
+      ...(write.confirmed != null ? { confirmed: write.confirmed } : {}),
       authorization: ctx.authorization,
       remoteAddress: ctx.remoteAddress,
       ...(ctx.timeoutMs != null ? { timeoutMs: ctx.timeoutMs } : {}),
+      ...(ctx.dataSource != null && ctx.outerPrincipal != null
+        ? {
+            precheck: {
+              dataSource: ctx.dataSource,
+              principal: ctx.outerPrincipal,
+            },
+          }
+        : {}),
     })
   } catch {
     composed = null

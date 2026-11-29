@@ -151,7 +151,7 @@ describe('createPrincipalMiddleware', () => {
       nexted = true
     })
     expect(nexted).toBe(true)
-    const rk = roleKeysForUser(2, true, false)
+    const rk = roleKeysForUser(2, false, true, false)
     expect((req as { principal: unknown }).principal).toEqual({
       userId: 3,
       orgId: 7,

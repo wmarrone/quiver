@@ -12,7 +12,7 @@ import {
   marketingSupportListCriteriaSchema,
   summarizeCriteria,
   productFamilyForFeature,
-  roleKeysForOrgType,
+  templateRoleKeysForOrgType,
 } from '../index.js'
 import { ORG_TYPES } from '../orgTypes.js'
 
@@ -33,7 +33,7 @@ describe('marketing.support_lists catalog (slice 0)', () => {
 
   it('is default-off for every org type and role', () => {
     for (const ot of ORG_TYPES) {
-      for (const role of roleKeysForOrgType(ot.code)) {
+      for (const role of templateRoleKeysForOrgType(ot.code)) {
         expect(defaultFeatureEnabled(role, 'marketing.support_lists', ot.code)).toBe(false)
       }
     }

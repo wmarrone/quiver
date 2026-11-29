@@ -4,6 +4,7 @@ import {
   usePutCdrAdjustmentTypeMappingMutation,
 } from '@/hooks/useCdrAdjustmentTypeMappings'
 import { AdjustmentTypeMappingTable } from '@/components/adjustment-type-mappings/AdjustmentTypeMappingTable'
+import { MappingImpactPanel } from '@/components/cdr/MappingImpactPanel'
 import type { AdjustmentTypeRole } from '@quiver/types'
 import { Badge } from '@quiver/core-ui/components/ui/badge'
 import {
@@ -69,6 +70,7 @@ export function AdjustmentTypeMappingAdmin() {
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
+        <MappingImpactPanel kind="adjustment_type" />
         <div className="flex flex-wrap items-center gap-2">
           <Badge variant="secondary">
             {data.otherTypeCount} {data.otherTypeCount === 1 ? 'type is' : 'types are'} Other

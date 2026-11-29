@@ -114,7 +114,7 @@ export function createImpersonationMiddleware(dataSource: DataSource): RequestHa
         clearActingAs(req, () => next())
         return
       }
-      const rk = roleKeysForUser(home.orgType, home.isAdmin, home.isProvider)
+      const rk = roleKeysForUser(home.orgType, home.isPracticeGroup, home.isAdmin, home.isProvider)
       p.userId = target.id
       p.orgId = home.orgId
       p.orgSlug = home.orgSlug
@@ -122,6 +122,7 @@ export function createImpersonationMiddleware(dataSource: DataSource): RequestHa
       p.isProvider = home.isProvider
       p.roleKeys = rk
       p.orgType = home.orgType
+      p.orgIsPracticeGroup = home.isPracticeGroup
       p.effectiveOrgId = home.orgId
       p.effectiveOrgSlug = home.orgSlug
       p.effectiveOrgType = home.orgType
@@ -130,6 +131,10 @@ export function createImpersonationMiddleware(dataSource: DataSource): RequestHa
       // in the target org (support convenience). Reads are audited via CDR_AUDIT_ACTIONS.*.read
       // / *.list with acting_as_user_id set from the principal — see
       // docs/identity-and-auth-architecture.md §4.2.
+      // Presenter mode (AC-81a) does not add a second PHI flag. After this rebuild,
+      // requireAnyFeature reads the target's grants and requirePhiAccess reads canAccessPhi
+      // (org context may replace it from the target's admission). See
+      // tests/integration/carePresenter/carePresenterActAs.integration.test.ts.
       p.canAccessPhi = true
       p.actingAsUserId = target.id
       await attachNonclinicalScope(dataSource, p)

@@ -2,6 +2,7 @@ import { requireClassB } from '../badValues/classB.js'
 import { hmacHex } from '../hmac.js'
 import type { MapEntry } from '../map/mapSchema.js'
 import { logInfo } from '../log.js'
+import { recordTable, type RunProgress } from '../measure/progress.js'
 import { logPhase } from '../measure/visibility.js'
 import {
   columnOn,
@@ -11,9 +12,9 @@ import {
   type LiveSchema,
   type SqlConn,
 } from '../schema-coverage/liveSchema.js'
+import { prepareSession, runUnits, type PoolOpts } from '../parallel/pool.js'
+import { sqlPage } from '../sql/pageSize.js'
 import { assertWatermark } from '../sql/watermark.js'
-
-const BATCH = 5000
 
 const SIGNED: Record<string, bigint> = {
   tinyint: 127n,
@@ -139,9 +140,14 @@ export async function ensureIdMap(conn: SqlConn): Promise<void> {
   await conn.query(IDMAP_SQL)
 }
 
-async function insertPairs(conn: SqlConn, table: string, pairs: readonly IdPair[]): Promise<void> {
-  for (let start = 0; start < pairs.length; start += BATCH) {
-    const slice = pairs.slice(start, start + BATCH)
+async function insertPairs(
+  conn: SqlConn,
+  table: string,
+  pairs: readonly IdPair[],
+  pageSize: number,
+): Promise<void> {
+  for (let start = 0; start < pairs.length; start += pageSize) {
+    const slice = pairs.slice(start, start + pageSize)
     const marks = slice.map(() => '(?, ?, ?)').join(', ')
     const params: string[] = []
     for (const pair of slice) params.push(table, pair.oldId, pair.newId)
@@ -152,10 +158,10 @@ async function insertPairs(conn: SqlConn, table: string, pairs: readonly IdPair[
   }
 }
 
-async function writePlanRows(conn: SqlConn, plan: IdPlan): Promise<void> {
+async function writePlanRows(conn: SqlConn, plan: IdPlan, pageSize: number): Promise<void> {
   if (plan.pairs.length === 0) return
   const table = quoteIdent(plan.table)
-  await insertPairs(conn, plan.table, plan.pairs)
+  await insertPairs(conn, plan.table, plan.pairs, pageSize)
   await conn.query(`UPDATE ${table} SET \`id\` = \`id\` + ?`, [plan.offset])
   await conn.query(
     `UPDATE ${table} AS t JOIN \`_sanitize_idmap\` AS m
@@ -171,24 +177,42 @@ async function setAutoIncrement(conn: SqlConn, plan: IdPlan): Promise<void> {
   ])
 }
 
-async function commitPlans(conn: SqlConn, plans: readonly IdPlan[]): Promise<void> {
-  for (const plan of plans) {
-    const started = Date.now()
-    await conn.query('START TRANSACTION')
-    try {
-      await writePlanRows(conn, plan)
-      await conn.query('COMMIT')
-      logPhase({
-        phase: 'assign',
-        table: plan.table,
-        rows: plan.pairs.length,
-        ms: Date.now() - started,
-      })
-    } catch (error) {
-      await conn.query('ROLLBACK')
-      throw error
-    }
+async function commitPlan(
+  conn: SqlConn,
+  plan: IdPlan,
+  pageSize: number,
+  progress?: RunProgress,
+): Promise<void> {
+  const started = Date.now()
+  await conn.query('START TRANSACTION')
+  try {
+    await writePlanRows(conn, plan, pageSize)
+    await conn.query('COMMIT')
+    const ms = Date.now() - started
+    logPhase({ phase: 'assign', table: plan.table, rows: plan.pairs.length, ms })
+    recordTable(progress, 'assign', plan.table, ms, plan.pairs.length)
+  } catch (error) {
+    await conn.query('ROLLBACK')
+    throw error
   }
+}
+
+/**
+ * Each table is one unit: its id map rows and its primary-key rewrite touch only that table, so
+ * workers never share a table. The checks that read every table run after all workers settle.
+ */
+async function commitPlans(
+  conn: SqlConn,
+  plans: readonly IdPlan[],
+  settings: { pageSize: number; runId: string; progress?: RunProgress; pool?: PoolOpts },
+): Promise<void> {
+  const units = plans.map((plan) => ({ name: plan.table, weight: plan.pairs.length, item: plan }))
+  await runUnits(conn, units, settings.pool, {
+    phase: 'assign',
+    prepare: (worker) =>
+      prepareSession(worker, { foreignKeys: false, uniqueChecks: false, runId: settings.runId }),
+    run: (target, unit) => commitPlan(target, unit.item, settings.pageSize, settings.progress),
+  })
 }
 
 async function assertUniqueIndexes(conn: SqlConn, schema: LiveSchema): Promise<void> {
@@ -230,7 +254,11 @@ export async function assignSurrogates(
   entries: readonly MapEntry[],
   pepper: string,
   runId: string,
+  pageSize?: number,
+  progress?: RunProgress,
+  pool?: PoolOpts,
 ): Promise<void> {
+  const limit = sqlPage(pageSize)
   await assertWatermark(conn, runId)
   const plans: IdPlan[] = []
   for (const table of permutationTables(schema, entries)) {
@@ -241,7 +269,7 @@ export async function assignSurrogates(
   await conn.query('SET FOREIGN_KEY_CHECKS = 0')
   await conn.query('SET unique_checks = 0')
   try {
-    await commitPlans(conn, plans)
+    await commitPlans(conn, plans, { pageSize: limit, runId, progress, pool })
     await assertUniqueIndexes(conn, schema)
     await assertNoDuplicateSurrogates(conn)
     for (const plan of plans) await setAutoIncrement(conn, plan)

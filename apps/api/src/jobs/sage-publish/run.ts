@@ -21,6 +21,7 @@ import {
 } from '../../config/env'
 import { createFileRelayStore } from '../../services/cdr/sunoSplit/createFileRelayStore'
 import { runSagePublishJob } from '../../services/cdr/sagePublish/sagePublishJob'
+import { runWithJobHeartbeat } from '../../services/jobs/jobHeartbeat'
 import {
   acquireSagePublishLease,
   releaseSagePublishLease,
@@ -87,31 +88,38 @@ async function main(): Promise<void> {
   renewTimer.unref()
 
   try {
-    const s3 = backend === 's3' ? new S3Client({ region: getAwsRegion() }) : undefined
-    const result = await runSagePublishJob({
-      dataSource: AppDataSource,
-      store: createFileRelayStore({
-        backend,
-        envName: getEnvName(),
-        bucket,
-        root,
-        s3,
-      }),
-      shouldStop: () => stopRequested || lostLease,
+    await runWithJobHeartbeat(AppDataSource, 'sage_publish', async () => {
+      const s3 = backend === 's3' ? new S3Client({ region: getAwsRegion() }) : undefined
+      const result = await runSagePublishJob({
+        dataSource: AppDataSource,
+        store: createFileRelayStore({
+          backend,
+          envName: getEnvName(),
+          bucket,
+          root,
+          s3,
+        }),
+        shouldStop: () => stopRequested || lostLease,
+      })
+      const counts = result.outcomes.reduce(
+        (acc, o) => {
+          acc[o.action] += 1
+          return acc
+        },
+        { skipped_empty: 0, skipped_fingerprint: 0, put: 0, failed: 0 },
+      )
+      console.log(
+        `[sage-publish] holder=${holderId} put=${counts.put} failed=${counts.failed} fingerprintSkip=${counts.skipped_fingerprint} omit=${counts.skipped_empty}`,
+      )
+      if (counts.failed > 0) {
+        process.exitCode = 1
+      }
+      return {
+        outcome: counts.failed > 0 ? 'failed' : 'ok',
+        counts,
+        ...(counts.failed > 0 ? { errorCode: 'sage_publish_failed' } : {}),
+      }
     })
-    const counts = result.outcomes.reduce(
-      (acc, o) => {
-        acc[o.action] += 1
-        return acc
-      },
-      { skipped_empty: 0, skipped_fingerprint: 0, put: 0, failed: 0 },
-    )
-    console.log(
-      `[sage-publish] holder=${holderId} put=${counts.put} failed=${counts.failed} fingerprintSkip=${counts.skipped_fingerprint} omit=${counts.skipped_empty}`,
-    )
-    if (counts.failed > 0) {
-      process.exitCode = 1
-    }
   } finally {
     clearInterval(renewTimer)
     if (lockHolder != null && !lostLease) {

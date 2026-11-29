@@ -177,6 +177,7 @@ export function createEquipmentController(dataSource: DataSource): {
 
       const target = await resolveOpsWriteTarget(dataSource, p, {
         ownerPracticeSlug: v.ownerPracticeSlug,
+        featureKeys: ['operational.equipment.manage'],
         res,
       })
       if (target == null) return
@@ -323,11 +324,16 @@ export function createEquipmentController(dataSource: DataSource): {
         return
       }
       const v = parsed.value
-      const opsScopeOrgIds = await resolveReadableOpsScopeOrgIds(dataSource, p)
-      const repo = dataSource.getRepository(Equipment)
-      const existing = await repo.findOne({
-        where: { slug: slugParsed, orgId: In(opsScopeOrgIds) },
+      const opsScopeOrgIds = await resolveReadableOpsScopeOrgIds(dataSource, p, {
+        featureKeys: ['operational.equipment.manage'],
       })
+      const repo = dataSource.getRepository(Equipment)
+      const existing =
+        opsScopeOrgIds.length === 0
+          ? null
+          : await repo.findOne({
+              where: { slug: slugParsed, orgId: In(opsScopeOrgIds) },
+            })
       if (existing == null || existing.deactivatedAt != null) {
         sendProblem(res, 404, PROBLEM_TYPES.notFound, 'Equipment not found')
         return
@@ -349,6 +355,7 @@ export function createEquipmentController(dataSource: DataSource): {
             : existing.orgId === p.effectiveOrgId
               ? null
               : existingOwnerSlug,
+        featureKeys: ['operational.equipment.manage'],
         res,
       })
       if (target == null) return
@@ -595,9 +602,14 @@ export function createEquipmentController(dataSource: DataSource): {
       if (slugParsed == null) {
         return
       }
-      const opsScopeOrgIds = await resolveReadableOpsScopeOrgIds(dataSource, p)
+      const opsScopeOrgIds = await resolveReadableOpsScopeOrgIds(dataSource, p, {
+        featureKeys: ['operational.equipment.manage'],
+      })
       const repo = dataSource.getRepository(Equipment)
-      const e = await repo.findOne({ where: { slug: slugParsed, orgId: In(opsScopeOrgIds) } })
+      const e =
+        opsScopeOrgIds.length === 0
+          ? null
+          : await repo.findOne({ where: { slug: slugParsed, orgId: In(opsScopeOrgIds) } })
       if (e == null || e.deactivatedAt != null) {
         sendProblem(res, 404, PROBLEM_TYPES.notFound, 'Equipment not found')
         return
@@ -612,6 +624,7 @@ export function createEquipmentController(dataSource: DataSource): {
       const ownerSlug = ownerLabels.get(e.orgId)?.slug
       const target = await resolveOpsWriteTarget(dataSource, p, {
         ownerPracticeSlug: e.orgId === p.effectiveOrgId ? null : ownerSlug,
+        featureKeys: ['operational.equipment.manage'],
         res,
       })
       if (target == null) return

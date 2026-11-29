@@ -83,7 +83,7 @@ describe('bad values on a seeded database (AC 1, AC 2, AC 3)', () => {
     await conn.query(`USE \`${sourceDb}\``)
     await conn.query('SET SESSION sql_mode = ""')
     await conn.query(
-      'CREATE TABLE `patient` (`id` INT NOT NULL PRIMARY KEY, `date_of_birth` VARCHAR(32) NULL, `payload` JSON NULL)',
+      'CREATE TABLE `patient` (`id` INT NOT NULL PRIMARY KEY, `date_of_birth` DATE NULL, `payload` JSON NULL)',
     )
     await conn.query(
       'CREATE TABLE `visit` (`id` INT NOT NULL PRIMARY KEY, `starts_at` DATETIME NULL)',
@@ -294,7 +294,7 @@ async function readPatient(
   database: string,
 ): Promise<{ id: number; date_of_birth: string | null; payload: string | null }[]> {
   const [rows] = await conn.query(
-    `SELECT \`id\`, \`date_of_birth\`, CAST(\`payload\` AS CHAR) AS payload FROM \`${database}\`.\`patient\` ORDER BY \`id\``,
+    `SELECT \`id\`, DATE_FORMAT(\`date_of_birth\`, '%Y-%m-%d') AS date_of_birth, CAST(\`payload\` AS CHAR) AS payload FROM \`${database}\`.\`patient\` ORDER BY \`id\``,
   )
   return rows as { id: number; date_of_birth: string | null; payload: string | null }[]
 }

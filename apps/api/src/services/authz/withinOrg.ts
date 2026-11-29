@@ -48,9 +48,22 @@ export function requireAdmin(): RequestHandler {
   }
 }
 
+export const IS_REQUIRE_PHI_ACCESS = Symbol('requirePhiAccess')
+
+/**
+ * Sticky PHI refusal (R3): assistant bearer principals can NEVER access PHI even if
+ * a cross-org admission or operator grant would otherwise set `canAccessPhi = true`.
+ */
+export function canPrincipalAccessPhi(p: Principal | null | undefined): boolean {
+  if (p == null) return false
+  if (p.authn?.method === 'assistant_bearer') return false
+  return p.canAccessPhi === true
+}
+
 /**
  * Deny when the principal reached the effective org via a stakeholder-only path
- * (`canAccessPhi === false`). Use on PHI-bearing routes; financial rollup routes omit this.
+ * (`canAccessPhi === false`) or via an assistant bearer (`authn.method === 'assistant_bearer'`).
+ * Use on PHI-bearing routes; financial rollup routes omit this.
  */
 /**
  * Portfolio and holding patient routes call this after scope succeeds.
@@ -63,7 +76,7 @@ export async function enforcePhiAccess(req: Request, res: Response): Promise<boo
     sendProblem(res, 401, PROBLEM_TYPES.authRequired, 'Authentication required')
     return false
   }
-  if (p.canAccessPhi) return true
+  if (canPrincipalAccessPhi(p)) return true
   await logDenial(req, p, 'PHI_ACCESS_DENIED', 'phi_restricted_context')
   sendProblem(
     res,
@@ -76,9 +89,11 @@ export async function enforcePhiAccess(req: Request, res: Response): Promise<boo
 }
 
 export function requirePhiAccess(): RequestHandler {
-  return async (req, res, next) => {
+  const handler: RequestHandler & { [IS_REQUIRE_PHI_ACCESS]?: true } = async (req, res, next) => {
     if (await enforcePhiAccess(req, res)) next()
   }
+  handler[IS_REQUIRE_PHI_ACCESS] = true
+  return handler
 }
 
 export function requireOrgType(allowed: number | readonly number[]): RequestHandler {

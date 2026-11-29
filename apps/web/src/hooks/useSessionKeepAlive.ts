@@ -59,7 +59,7 @@ export function useSessionKeepAlive(enabled: boolean): void {
         if (cancelled) return
         if (e instanceof ApiError && e.status === 401) {
           clearAllClinicalPracticeStorage()
-          await resetAllQueries(queryClient)
+          await resetAllQueries(queryClient, 'session_expired')
           return
         }
         // Network / 5xx — retry sooner without forcing sign-out.

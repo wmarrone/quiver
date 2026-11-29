@@ -21,6 +21,7 @@ import {
 } from '../../services/cdr/ingestRunRegistry'
 import { releaseAllLeasesForHolder } from '../../services/cdr/orgIngestLease'
 import { runScheduledHarvestTick } from '../../services/cdr/scheduledHarvestJob'
+import { runWithJobHeartbeat } from '../../services/jobs/jobHeartbeat'
 import { Org } from '../../entities/Org'
 
 function readFlagValue(argv: readonly string[], name: string): string | undefined {
@@ -122,29 +123,48 @@ async function main(): Promise<void> {
       `${orgRaw != null ? ` org=${orgRaw}` : ''} dryRun=${dryRun}`,
   )
 
-  const result = await runScheduledHarvestTick(
-    {
-      dataSource: AppDataSource,
-      encryptedFields,
-      platformSettings,
-      holderId,
-    },
-    { dryRun, ...orgFilter },
-  )
-  lockHolder = null
-
-  console.log(
-    dryRun
-      ? `[cdr-harvest] dry-run: ${result.results.length} due org(s); no leases taken, nothing written`
-      : `[cdr-harvest] holder=${result.holder ?? 'none'} orgs=${result.results.length}`,
-  )
-  for (const row of result.results) {
-    console.log(
-      `  - org=${row.orgSlug} status=${row.status}` +
-        `${row.runSlug != null ? ` run=${row.runSlug}` : ''}` +
-        `${row.skipReason != null ? ` skip=${row.skipReason}` : ''}` +
-        `${row.error != null ? ` error=${row.error}` : ''}`,
+  const execHarvest = async () => {
+    const result = await runScheduledHarvestTick(
+      {
+        dataSource: AppDataSource,
+        encryptedFields,
+        platformSettings,
+        holderId,
+      },
+      { dryRun, ...orgFilter },
     )
+    lockHolder = null
+
+    console.log(
+      dryRun
+        ? `[cdr-harvest] dry-run: ${result.results.length} due org(s); no leases taken, nothing written`
+        : `[cdr-harvest] holder=${result.holder ?? 'none'} orgs=${result.results.length}`,
+    )
+    let failed = 0
+    let ok = 0
+    let skipped = 0
+    for (const row of result.results) {
+      if (row.status === 'failed') failed += 1
+      else if (row.status === 'skipped') skipped += 1
+      else ok += 1
+      console.log(
+        `  - org=${row.orgSlug} status=${row.status}` +
+          `${row.runSlug != null ? ` run=${row.runSlug}` : ''}` +
+          `${row.skipReason != null ? ` skip=${row.skipReason}` : ''}` +
+          `${row.error != null ? ` error=${row.error}` : ''}`,
+      )
+    }
+    return {
+      outcome: (failed > 0 ? 'partial' : 'ok') as 'partial' | 'ok',
+      counts: { total: result.results.length, ok, failed, skipped },
+      ...(failed > 0 ? { errorCode: 'harvest_org_failed' } : {}),
+    }
+  }
+
+  if (dryRun) {
+    await execHarvest()
+  } else {
+    await runWithJobHeartbeat(AppDataSource, 'cdr_harvest', execHarvest)
   }
 
   console.log(`[cdr-harvest] Done${dryRun ? ' (dry-run)' : ''}.`)

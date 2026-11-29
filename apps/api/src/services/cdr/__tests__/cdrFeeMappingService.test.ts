@@ -53,6 +53,8 @@ describe('CdrFeeMappingService', () => {
         }
         throw new Error(`Unexpected entity ${entity.name}`)
       },
+      query: vi.fn(async () => []),
+      transaction: async <T>(fn: (em: unknown) => Promise<T>): Promise<T> => fn(dataSource),
     }
     service = new CdrFeeMappingService(dataSource as never)
   })

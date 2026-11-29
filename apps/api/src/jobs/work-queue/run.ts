@@ -16,6 +16,7 @@ import { getAppFieldsKmsKeyArn, getAwsRegion, getEnvName } from '../../config/en
 import { EncryptedFieldService } from '../../services/crypto/EncryptedFieldService'
 import { PlatformSettingsService } from '../../services/platformSettings/PlatformSettingsService'
 import { SecretsLoader } from '../../services/secrets/SecretsLoader'
+import { runWithJobHeartbeat } from '../../services/jobs/jobHeartbeat'
 import { runWorkQueueTick, shutdownWorkQueue } from '../../services/workQueue/runWorkQueueTick'
 
 let holderId: string | null = null
@@ -57,12 +58,15 @@ async function main(): Promise<void> {
   })
   console.log(`[work-queue] env=${getEnvName()} db=${dbName} holder=${holderId}`)
 
-  await runWorkQueueTick({
-    dataSource: AppDataSource,
-    platformSettings: new PlatformSettingsService(AppDataSource),
-    secrets,
-    encryptedFields,
-    holderId,
+  await runWithJobHeartbeat(AppDataSource, 'work_queue', async () => {
+    await runWorkQueueTick({
+      dataSource: AppDataSource,
+      platformSettings: new PlatformSettingsService(AppDataSource),
+      secrets,
+      encryptedFields,
+      holderId: holderId!,
+    })
+    return { outcome: 'ok' }
   })
 
   console.log('[work-queue] Done.')

@@ -14,6 +14,8 @@ import {
   type NonclinicalScope,
 } from '../authz/resolveNonclinicalScope'
 import { expandOperatingUnitToLocationIds } from '../operational/expandOperatingUnit'
+import { resolveAssignedPractices } from '../featureAccess/resolveAssignedPractices'
+import type { Principal } from '../../types/principal'
 import type { VcpOrgRollupService } from '../vcp/vcpOrgRollupService'
 
 export type FinancialResolvedScope =
@@ -61,9 +63,26 @@ export async function resolveFinancialDashboardScope(args: {
   effectiveOrgId: number
   nonclinicalScope: NonclinicalScope
   homeOrgId?: number
+  principal?: Principal
 }): Promise<FinancialResolvedScope> {
-  const { req, res, dataSource, rollupService, effectiveOrgId, nonclinicalScope } = args
+  const { req, res, dataSource, rollupService, effectiveOrgId, nonclinicalScope, principal } = args
   const homeOrgId = args.homeOrgId ?? effectiveOrgId
+
+  async function resolveFilteredRollupOrgIds(): Promise<number[]> {
+    const rollup = await rollupService.resolvePracticeOrgs(effectiveOrgId, homeOrgId)
+    if (principal == null) return rollup.orgIds
+    const assigned = await resolveAssignedPractices(
+      dataSource,
+      principal,
+      'financial.dashboard.portfolio',
+    )
+    if (assigned.kind === 'none') return []
+    if (assigned.kind === 'practices') {
+      const allowed = new Set(assigned.practiceOrgIds)
+      return rollup.orgIds.filter((id) => allowed.has(id))
+    }
+    return rollup.orgIds
+  }
 
   let locationId: number | undefined
   if (typeof req.query.locationId === 'string' && req.query.locationId.length > 0) {
@@ -116,8 +135,8 @@ export async function resolveFinancialDashboardScope(args: {
   let scopeSlug: string | undefined
 
   if (practiceSlug != null) {
-    const rollup = await rollupService.resolvePracticeOrgs(effectiveOrgId, homeOrgId)
-    if (rollup.orgIds.length === 0) {
+    const rollupOrgIds = await resolveFilteredRollupOrgIds()
+    if (rollupOrgIds.length === 0) {
       sendProblem(
         res,
         404,
@@ -128,7 +147,7 @@ export async function resolveFinancialDashboardScope(args: {
       return { ok: false }
     }
     const practice = await dataSource.getRepository(Org).findOne({
-      where: { slug: practiceSlug, id: In(rollup.orgIds), deactivatedAt: IsNull() },
+      where: { slug: practiceSlug, id: In(rollupOrgIds), deactivatedAt: IsNull() },
       select: ['id', 'slug'],
     })
     if (practice == null) {
@@ -145,13 +164,13 @@ export async function resolveFinancialDashboardScope(args: {
     scopeKind = 'practice'
     scopeSlug = practiceSlug
   } else if (locationId != null) {
-    const rollup = await rollupService.resolvePracticeOrgs(effectiveOrgId, homeOrgId)
+    const rollupOrgIds = await resolveFilteredRollupOrgIds()
     const inRollup =
       locationId === 0
-        ? rollup.orgIds.length > 0
-        : rollup.orgIds.length > 0 &&
+        ? rollupOrgIds.length > 0
+        : rollupOrgIds.length > 0 &&
           (await dataSource.getRepository(Location).findOne({
-            where: { id: locationId, orgId: In(rollup.orgIds), deactivatedAt: IsNull() },
+            where: { id: locationId, orgId: In(rollupOrgIds), deactivatedAt: IsNull() },
             select: ['id'],
           })) != null
     if (!inRollup) {
@@ -167,8 +186,8 @@ export async function resolveFinancialDashboardScope(args: {
     locationIds = [locationId]
     scopeKind = 'location'
   } else if (operatingUnitSlug != null || tagSlug != null) {
-    const rollup = await rollupService.resolvePracticeOrgs(effectiveOrgId, homeOrgId)
-    if (rollup.orgIds.length === 0) {
+    const rollupOrgIds = await resolveFilteredRollupOrgIds()
+    if (rollupOrgIds.length === 0) {
       sendProblem(
         res,
         404,
@@ -184,7 +203,7 @@ export async function resolveFinancialDashboardScope(args: {
     if (operatingUnitSlug != null) {
       const unit = await findOperatingUnitInRollup(dataSource, {
         slug: operatingUnitSlug,
-        practiceOrgIds: rollup.orgIds,
+        practiceOrgIds: rollupOrgIds,
         effectiveOrgId,
       })
       if (unit == null) {
@@ -208,7 +227,7 @@ export async function resolveFinancialDashboardScope(args: {
         )
         return { ok: false }
       }
-      const locSet = new Set(rollup.orgIds)
+      const locSet = new Set(rollupOrgIds)
       const locs = await dataSource.getRepository(Location).find({
         where: { id: In(expanded), deactivatedAt: IsNull() },
         select: ['id', 'orgId'],
@@ -230,7 +249,7 @@ export async function resolveFinancialDashboardScope(args: {
       const tag = await dataSource.getRepository(LocationTag).findOne({
         where: {
           slug: tagSlug,
-          orgId: In(rollup.orgIds),
+          orgId: In(rollupOrgIds),
           deactivatedAt: IsNull(),
         },
       })
@@ -249,7 +268,7 @@ export async function resolveFinancialDashboardScope(args: {
         .createQueryBuilder('a')
         .innerJoin(Location, 'l', 'l.id = a.locationId')
         .where('a.locationTagId = :tagId', { tagId: tag.id })
-        .andWhere('l.orgId IN (:...orgIds)', { orgIds: rollup.orgIds })
+        .andWhere('l.orgId IN (:...orgIds)', { orgIds: rollupOrgIds })
         .andWhere('l.deactivatedAt IS NULL')
         .select('l.id', 'id')
         .getRawMany<{ id: number }>()
@@ -266,6 +285,26 @@ export async function resolveFinancialDashboardScope(args: {
       locationIds = assignments.map((row) => row.id)
       scopeKind = 'tag'
       scopeSlug = tagSlug
+    }
+  } else if (principal != null) {
+    const assigned = await resolveAssignedPractices(
+      dataSource,
+      principal,
+      'financial.dashboard.portfolio',
+    )
+    if (assigned.kind === 'none') {
+      locationIds = []
+    } else if (assigned.kind === 'practices') {
+      const rollupOrgIds = await resolveFilteredRollupOrgIds()
+      if (rollupOrgIds.length === 0) {
+        locationIds = []
+      } else {
+        const locs = await dataSource.getRepository(Location).find({
+          where: { orgId: In(rollupOrgIds), deactivatedAt: IsNull() },
+          select: ['id'],
+        })
+        locationIds = locs.map((l) => l.id)
+      }
     }
   }
 

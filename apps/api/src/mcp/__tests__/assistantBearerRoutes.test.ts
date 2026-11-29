@@ -61,4 +61,20 @@ describe('isAssistantBearerReadRoute', () => {
     expect(GET_OPS_SCOPE_PRACTICES_ROUTE).toBe('GET /api/ops-scope/practices')
     expect(GET_DEFINITIONS_ROUTE).toBe('GET /api/definitions')
   })
+
+  it('admits composed-only QVR-176 access visibility and feature assignment reads', () => {
+    const allowedPaths = [
+      '/users/uAb12/memberships/oAb12/feature-assignments',
+      '/users/uAb12/access',
+      '/users/uAb12/access-history',
+      '/orgs/oAb12/feature-holders',
+    ]
+    for (const path of allowedPaths) {
+      expect(isAssistantBearerReadRoute(req(path), true), path).toBe(true)
+      expect(isAssistantBearerReadRoute(req(path), false), path).toBe(false)
+    }
+    expect(isAssistantBearerReadRoute(req('/users/uAb12/access/extra'), true)).toBe(false)
+    expect(isAssistantBearerReadRoute(req('/cdr/patients/pAb12'), true)).toBe(false)
+    expect(isAssistantBearerReadRoute(req('/orgs/oAb12/noah-es-connection'), true)).toBe(false)
+  })
 })

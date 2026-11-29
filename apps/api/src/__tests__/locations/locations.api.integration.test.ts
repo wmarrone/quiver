@@ -1,7 +1,12 @@
 import express from 'express'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import request from 'supertest'
-import { generateSlug, ORG_TYPE_BY_KEY, RELATIONSHIP_CONTEXT_BY_KEY, roleKeysForUser } from '@quiver/types'
+import {
+  generateSlug,
+  ORG_TYPE_BY_KEY,
+  RELATIONSHIP_CONTEXT_BY_KEY,
+  roleKeysForUser,
+} from '@quiver/types'
 import { AppDataSource } from '../../db/data-source'
 import { Org } from '../../entities/Org'
 import { OrgFeatureGrant } from '../../entities/OrgFeatureGrant'
@@ -42,7 +47,7 @@ function adminPrincipal(userId: number, org: Org): Principal {
     orgId: org.id,
     orgSlug: org.slug,
     isAdmin: true,
-    roleKeys: roleKeysForUser(org.type, true, false),
+    roleKeys: roleKeysForUser(org.type, org.isPracticeGroup, true, false),
     orgType: org.type,
     effectiveOrgId: org.id,
     effectiveOrgSlug: org.slug,

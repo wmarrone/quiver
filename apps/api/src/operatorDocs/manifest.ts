@@ -158,6 +158,18 @@ export const OPERATOR_DOCS_MANIFEST: readonly OperatorDocManifestEntry[] = [
     group: 'integrations',
   },
   {
+    slug: 'care-presenter-architecture',
+    title: 'Arrow Care presenter mode — architecture',
+    sourceFile: 'care-presenter-architecture.md',
+    group: 'clinical',
+  },
+  {
+    slug: 'care-presenter-operations',
+    title: 'Arrow Care presenter mode — operations',
+    sourceFile: 'care-presenter-operations.md',
+    group: 'clinical',
+  },
+  {
     slug: 'noah-clinical-measures',
     title: 'NOAH clinical measures',
     sourceFile: 'noah-clinical-measures.md',

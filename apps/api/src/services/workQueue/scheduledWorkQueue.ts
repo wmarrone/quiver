@@ -105,6 +105,7 @@ export const VCP_PRECOMPUTE_ORIGINS = [
   'operator-follow-on',
   'concession-mapping',
   'concession-mapping-reconcile',
+  'mapping-change',
 ] as const
 
 export type VcpPrecomputeOrigin = (typeof VCP_PRECOMPUTE_ORIGINS)[number]
@@ -139,7 +140,12 @@ export type PrecomputeTuple = {
 }
 
 const MAPPING_ORIGINS = new Set(['concession-mapping', 'concession-mapping-reconcile'])
-const DISPLACING_ORIGINS = new Set(['operator', 'timezone-save', 'operator-follow-on'])
+const DISPLACING_ORIGINS = new Set([
+  'operator',
+  'timezone-save',
+  'operator-follow-on',
+  'mapping-change',
+])
 
 /**
  * Take the incoming origin, requester and acting-as together, or keep all three.

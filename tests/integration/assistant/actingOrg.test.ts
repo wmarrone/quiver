@@ -45,7 +45,7 @@ import {
   type AssistantSettingsHold,
 } from '../helpers/assistantSettings'
 import { applyIntegrationAuthEnv } from '../helpers/integrationEnv'
-import { seedOrg, seedRelationship } from '../seed'
+import { seedNetworkIwmsAssignments, seedOrg, seedRelationship } from '../seed'
 import { describeDb } from '../setup'
 
 const { exchangeAuthorizationCode, refreshWithRefreshToken, revokeRefreshToken } = vi.hoisted(
@@ -149,13 +149,13 @@ describeDb('integration: acting org on the assistant payload', () => {
   async function addMembership(
     userId: number,
     orgId: number,
-    flags: { isAdmin: boolean; scope: number },
+    flags: { isAdmin: boolean; isProvider?: boolean; scope: number },
   ) {
     await AppDataSource.getRepository(UserOrgMembership).save({
       userId,
       orgId,
       isAdmin: flags.isAdmin,
-      isProvider: false,
+      isProvider: flags.isProvider ?? false,
       nonclinicalScope: flags.scope,
       deactivatedAt: null,
     })
@@ -405,7 +405,7 @@ describeDb('integration: acting org on the assistant payload', () => {
     }>
     expect(orgs.map((org) => org.slug).sort()).toEqual([home.slug, other.slug].sort())
     expect(orgs.filter((org) => org.isDefault)).toEqual([
-      expect.objectContaining({ slug: home.slug, roleLabel: 'Admin', isDefault: true }),
+      expect.objectContaining({ slug: home.slug, roleLabel: 'Manager', isDefault: true }),
     ])
     for (const org of orgs) {
       expect(Object.keys(org).sort()).toEqual(['isDefault', 'name', 'roleLabel', 'slug'])
@@ -414,6 +414,7 @@ describeDb('integration: acting org on the assistant payload', () => {
     for (const hidden of [
       'orgId',
       'orgType',
+      'isPracticeGroup',
       'isAdmin',
       'isProvider',
       'ehrSystem',
@@ -887,6 +888,7 @@ describeDb('integration: acting org on the assistant payload', () => {
     const home = await seedOrg(AppDataSource, { name: 'Deep home', type: PRACTICE })
     const who = await connect(home.id, 'deep')
     await addMembership(who.userId, root.id, { isAdmin: true, scope: PRACTICE_SCOPE })
+    await seedNetworkIwmsAssignments(AppDataSource, who.userId, root.id)
     const listed = await mcp(who, 'list_practices', { orgSlug: root.slug })
     const switched = await who.agent.post('/api/me/active-org').send({ orgSlug: root.slug })
     expect(switched.status).toBe(204)
@@ -1152,6 +1154,7 @@ describeDb('integration: acting org on the assistant payload', () => {
     })
     const who = await connect(home.id, 'ac9')
     await addMembership(who.userId, network.id, { isAdmin: true, scope: PRACTICE_SCOPE })
+    await seedNetworkIwmsAssignments(AppDataSource, who.userId, network.id)
     const practice = await mcp(who, 'get_practice', { orgSlug: home.slug })
     const cookie = await who.agent.get('/api/org-profile')
     expect(practice.body.result?.isError, JSON.stringify(practice.body)).toBe(false)
@@ -1230,5 +1233,75 @@ describeDb('integration: acting org on the assistant payload', () => {
       order: { id: 'DESC' },
     })
     expect(failure?.details).toMatchObject({ reason: 'operator_not_allowed' })
+  })
+
+  it('QVR-261-AC9: list_my_orgs formats practice-group labels as Manager/Provider/PCC and regular Network labels as Admin/User', async () => {
+    const pgMgr = await seedOrg(AppDataSource, {
+      name: 'AC9 PG Mgr',
+      type: NETWORK,
+      isPracticeGroup: true,
+    })
+    const pgProv = await seedOrg(AppDataSource, {
+      name: 'AC9 PG Prov',
+      type: NETWORK,
+      isPracticeGroup: true,
+    })
+    const pgDual = await seedOrg(AppDataSource, {
+      name: 'AC9 PG Dual',
+      type: NETWORK,
+      isPracticeGroup: true,
+    })
+    const pgPcc = await seedOrg(AppDataSource, {
+      name: 'AC9 PG PCC',
+      type: NETWORK,
+      isPracticeGroup: true,
+    })
+    const netAdmin = await seedOrg(AppDataSource, {
+      name: 'AC9 Net Admin',
+      type: NETWORK,
+      isPracticeGroup: false,
+    })
+    const netUser = await seedOrg(AppDataSource, {
+      name: 'AC9 Net User',
+      type: NETWORK,
+      isPracticeGroup: false,
+    })
+    const who = await connect(pgMgr.id, 'ac9pg')
+    await addMembership(who.userId, pgProv.id, {
+      isAdmin: false,
+      isProvider: true,
+      scope: PRACTICE_SCOPE,
+    })
+    await addMembership(who.userId, pgDual.id, {
+      isAdmin: true,
+      isProvider: true,
+      scope: PRACTICE_SCOPE,
+    })
+    await addMembership(who.userId, pgPcc.id, {
+      isAdmin: false,
+      isProvider: false,
+      scope: PRACTICE_SCOPE,
+    })
+    await addMembership(who.userId, netAdmin.id, { isAdmin: true, scope: PRACTICE_SCOPE })
+    await addMembership(who.userId, netUser.id, { isAdmin: false, scope: PRACTICE_SCOPE })
+
+    const listed = await mcp(who, 'list_my_orgs', {})
+    expect(listed.body.result?.isError, JSON.stringify(listed.body)).toBe(false)
+    const orgs = listed.body.result?.structuredContent?.orgs as Array<{
+      slug: string
+      name: string
+      roleLabel: string
+      isDefault: boolean
+    }>
+    const bySlug = new Map(orgs.map((o) => [o.slug, o]))
+    expect(bySlug.get(pgMgr.slug)?.roleLabel).toBe('Manager')
+    expect(bySlug.get(pgProv.slug)?.roleLabel).toBe('Provider')
+    expect(bySlug.get(pgDual.slug)?.roleLabel).toBe('Manager · Provider')
+    expect(bySlug.get(pgPcc.slug)?.roleLabel).toBe('PCC')
+    expect(bySlug.get(netAdmin.slug)?.roleLabel).toBe('Admin')
+    expect(bySlug.get(netUser.slug)?.roleLabel).toBe('User')
+    for (const org of orgs) {
+      expect(Object.keys(org).sort()).toEqual(['isDefault', 'name', 'roleLabel', 'slug'])
+    }
   })
 })

@@ -10,6 +10,7 @@ import {
 } from '@quiver/types'
 import { CdrPatient } from '../entities/CdrPatient'
 import { PROBLEM_TYPES, sendProblem } from '../middleware/problemJson'
+import { canPrincipalAccessPhi } from '../services/authz/withinOrg'
 import { recordAuditEvent } from '../services/audit/recordAuditEvent'
 import { computeBullseye } from '../services/bullseye/bullseyeEngine'
 import { loadBullseyeMeasureContext } from '../services/bullseye/bullseyeComputeLoad'
@@ -126,7 +127,7 @@ export function createBullseyeController(
       const p = req.principal
       if (p == null) return
 
-      if (p.canAccessPhi !== true) {
+      if (!canPrincipalAccessPhi(p)) {
         sendProblem(
           res,
           403,
@@ -186,7 +187,7 @@ export function createBullseyeController(
       const p = req.principal
       if (p == null) return
 
-      if (p.canAccessPhi !== true) {
+      if (!canPrincipalAccessPhi(p)) {
         sendProblem(
           res,
           403,

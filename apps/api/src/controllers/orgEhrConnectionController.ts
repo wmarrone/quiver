@@ -952,6 +952,19 @@ export function createOrgEhrConnectionController(deps: OrgEhrConnectionControlle
           profile: 'metadata',
           sourceRef: 'suno-metadata-hydrate',
         })
+        if (req.audit != null) {
+          await req.audit.log({
+            action: CDR_AUDIT_ACTIONS.orgEhrConnection.syncStarted,
+            resourceType: 'org_ehr_connection',
+            resourceId: connection.id,
+            details: {
+              orgSlug: org.slug,
+              mode: 'full',
+              profile: 'metadata',
+              runSlug,
+            },
+          })
+        }
         const payload: OrgEhrConnectionSyncResponse = { runSlug }
         res.status(202).json(payload)
       } catch (e) {
@@ -1003,6 +1016,19 @@ export function createOrgEhrConnectionController(deps: OrgEhrConnectionControlle
         const { runSlug } = await harvestService.runHarvest(org.id, req.principal?.userId ?? null, {
           mode,
         })
+        if (req.audit != null) {
+          await req.audit.log({
+            action: CDR_AUDIT_ACTIONS.orgEhrConnection.syncStarted,
+            resourceType: 'org_ehr_connection',
+            resourceId: connection.id,
+            details: {
+              orgSlug: org.slug,
+              mode,
+              profile: 'default',
+              runSlug,
+            },
+          })
+        }
         const payload: OrgEhrConnectionSyncResponse = { runSlug }
         res.status(202).json(payload)
       } catch (e) {
@@ -1046,6 +1072,20 @@ export function createOrgEhrConnectionController(deps: OrgEhrConnectionControlle
           fromMoment,
           req.principal?.userId ?? null,
         )
+        if (req.audit != null) {
+          await req.audit.log({
+            action: CDR_AUDIT_ACTIONS.orgEhrConnection.syncStarted,
+            resourceType: 'org_ehr_connection',
+            resourceId: connection.id,
+            details: {
+              orgSlug: org.slug,
+              mode: 'appointments_backfill',
+              profile: 'appointments',
+              fromMoment: fromMoment.toISOString(),
+              runSlug,
+            },
+          })
+        }
         const payload: OrgEhrConnectionSyncResponse = { runSlug }
         res.status(202).json(payload)
       } catch (e) {

@@ -1,7 +1,6 @@
 import mysql from 'mysql2/promise'
 import { describe, expect, it } from 'vitest'
 import type { MapEntry } from '../map/mapSchema.js'
-import { WRITE_PAGE } from '../sql/batchUpdate.js'
 import { createWatermark } from '../sql/watermark.js'
 import type { LiveSchema, SqlConn } from '../schema-coverage/liveSchema.js'
 import { generalizeDob } from './generalizeDob.js'
@@ -58,7 +57,7 @@ async function insertRows(conn: mysql.Connection): Promise<void> {
 }
 
 describe('batched column writes', () => {
-  it('generalizes 50000 dates with one statement per page', async () => {
+  it('generalizes 50000 dates with one set statement', async () => {
     const database = 'sanitize_batch_writes'
     const admin = await mysql.createConnection({
       host: process.env.DB_HOST ?? '127.0.0.1',
@@ -98,7 +97,8 @@ describe('batched column writes', () => {
         new Date(`${AS_OF}T00:00:00Z`),
         RUN_ID,
       )
-      expect(updates).toBe(Math.ceil(CHANGED / WRITE_PAGE))
+      // The dates are one UPDATE, not one statement per page of rows.
+      expect(updates).toBe(1)
       const [counted] = await opened.query(
         `SELECT DATE_FORMAT(date_of_birth, '%Y-%m-%d') AS dob, COUNT(*) AS n
           FROM patient GROUP BY dob ORDER BY dob IS NULL, dob`,

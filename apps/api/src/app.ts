@@ -49,6 +49,9 @@ import { createBullseyeRouter } from './routes/bullseye'
 import { createArrowSpeechIndexRouter } from './routes/arrowSpeechIndex'
 import { createRptRouter } from './routes/rpt'
 import { createOperatorBackgroundWorkRouter } from './routes/operatorBackgroundWork'
+import { createOperatorRouter } from './routes/operator'
+import { tryCreateInboundInboxStore } from './services/cdr/cdrInboundInboxService'
+import type { SunoSplitObjectStore } from './services/cdr/sunoSplit/sunoSplitPorts'
 import { serializedToolResultLength } from './mcp/mcpToolResult'
 import { createVcpRouter } from './routes/vcp'
 import { kpiHistoryLegend } from './services/kpiHistory/kpiHistoryLegend'
@@ -61,6 +64,7 @@ import { createOrgsRouter } from './routes/orgs'
 import { createMeRouter } from './routes/me'
 import { createSunoSidecarRouter } from './routes/sunoSidecar'
 import { createUsersRouter } from './routes/users'
+import { createFeatureAssignmentsRouter } from './routes/featureAssignments'
 import { createAuthDomainsApiRouter, createInternalAuthDomainsRouter } from './routes/authDomains'
 import { createOperatorDocsRouter } from './routes/operatorDocs'
 import { createMarketingRouter } from './routes/marketing'
@@ -138,9 +142,15 @@ export type CreateAppOptions = {
     assistantIdVerifier?: CognitoIdTokenVerifier
     /** When set, this process uses these assistant credentials instead of the loaded Cognito client. */
     assistantCredentials?: CognitoAppClientCredentials
+    /** Integration/E2E only: observe or stub post-commit Cognito refresh-token revocations. */
+    assistantRevokeCognitoRefresh?: (refreshToken: string) => Promise<void>
   }
   /** Optional override for tests; otherwise constructed from AWS default credential chain. */
   documentStorage?: ReturnType<typeof createDocumentStorageService>
+  /** Optional Suno inbound inbox store override for tests; otherwise derived from env. */
+  inboundInboxStore?: SunoSplitObjectStore | null
+  /** Optional DB health probe override for `/api/operator/status` tests (`database_down`). */
+  platformStatusDbProbe?: () => Promise<boolean>
 }
 
 /**
@@ -312,6 +322,9 @@ export async function createApp(
     ...(opts.cognitoTestOverrides?.assistantIdVerifier != null
       ? { idVerifier: opts.cognitoTestOverrides.assistantIdVerifier }
       : {}),
+    ...(opts.cognitoTestOverrides?.assistantRevokeCognitoRefresh != null
+      ? { revokeCognitoRefresh: opts.cognitoTestOverrides.assistantRevokeCognitoRefresh }
+      : {}),
   })
   const noahStack = createProductionNoahEsStack({
     dataSource,
@@ -392,7 +405,13 @@ export async function createApp(
   app.use('/api/auth-domains', createAuthDomainsApiRouter(authDomainRouteDeps))
   app.use('/api/internal', createInternalAuthDomainsRouter(authDomainRouteDeps))
   app.use('/api/org-relationships', createOrgRelationshipsRouter(dataSource))
-  app.use('/api/users', createUsersRouter(dataSource))
+  app.use(
+    '/api/users',
+    createUsersRouter(dataSource, {
+      onGrantsRevoked: (revoked) => assistant.grants.revokeCognitoAfterTx(revoked),
+    }),
+  )
+  app.use('/api/feature-assignments', createFeatureAssignmentsRouter(dataSource))
   app.use('/api/locations', createLocationsRouter(dataSource))
   app.use('/api/operating-units', createOperatingUnitsRouter(dataSource))
   app.use('/api/location-tags', createLocationTagsRouter(dataSource))
@@ -427,6 +446,18 @@ export async function createApp(
   app.use('/api/definitions', createDefinitionsRouter(dataSource))
   app.use('/api/rpt', createRptRouter(dataSource))
   app.use('/api/operator/background-work', createOperatorBackgroundWorkRouter(dataSource))
+  app.use(
+    '/api/operator',
+    createOperatorRouter({
+      dataSource,
+      platformSettings,
+      inboundInboxStore:
+        opts.inboundInboxStore !== undefined
+          ? opts.inboundInboxStore
+          : tryCreateInboundInboxStore(),
+      dbProbe: opts.platformStatusDbProbe,
+    }),
+  )
   app.use('/api/workflows', createWorkflowsRouter(dataSource))
   app.use('/api/marketing', createMarketingRouter(dataSource, encryptedFields))
   app.use('/api/questionnaires', createQuestionnairesRouter(dataSource))
@@ -457,6 +488,7 @@ export async function createApp(
       sessionSecret,
       flagOn: () => platformSettings.getAssistantMcp(),
       writeOn: () => platformSettings.getAssistantMcpWrite(),
+      operatorOn: () => platformSettings.getAssistantMcpOperator(),
     }),
   )
   app.use(
@@ -498,7 +530,11 @@ export async function createApp(
       deactivatePerHour: () => platformSettings.getAssistantMcpDeactivatePerHour(),
       writeIdempotency: assistant.writeIdempotency,
       deactivateTokens: assistant.deactivateTokens,
+      confirmTokens: assistant.confirmTokens,
       dataSource,
+      platformSettings,
+      grants: assistant.grants,
+      oauthClientId: assistant.credentials.clientId,
     }),
   )
   app.use('/auth', createAuthRouter(authDeps))

@@ -1,9 +1,14 @@
 import { QueryError } from '@/components/common/QueryError'
+import { NoahActionReadable } from '@/components/clinicalReview/NoahActionReadable'
+import { NoahPatientRecordCard } from '@/components/clinicalReview/NoahPatientRecordCard'
+import { NoahRecordTree } from '@/components/clinicalReview/NoahRecordTree'
 import { useNoahPatient } from '@/hooks/useNoahClinicalReview'
-import { formatDate, formatDateTime } from '@/lib/format'
-import type { NoahClinicalReviewAction, NoahEsPublicValue } from '@quiver/types'
+import { formatDateTime } from '@/lib/format'
+import type { NoahClinicalReviewAction } from '@quiver/types'
+import { Button } from '@quiver/core-ui/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@quiver/core-ui/components/ui/card'
 import { Skeleton } from '@quiver/core-ui/components/ui/skeleton'
+import { useId, useState, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 
 type NoahPatientDetailProps = {
@@ -32,7 +37,7 @@ export function NoahPatientDetail({
       </div>
     )
   }
-  const { patient, sessions } = detailQuery.data
+  const { patient, record, sessions } = detailQuery.data
   const name =
     patient.displayFullName ?? [patient.givenName, patient.familyName].filter(Boolean).join(' ')
   const actionCount = sessions.reduce((sum, session) => sum + session.actions.length, 0)
@@ -53,33 +58,7 @@ export function NoahPatientDetail({
           Open clinical chart
         </Link>
       </div>
-      <Card>
-        <CardHeader>
-          <CardTitle>Demographics</CardTitle>
-        </CardHeader>
-        <CardContent>
-          <dl className="grid gap-2 sm:grid-cols-2">
-            <Field label="Date of birth" value={formatDate(patient.dateOfBirth)} />
-            <Field label="Email" value={patient.email} />
-            <Field label="Phone" value={patient.phone} />
-            <Field
-              label="Address"
-              value={
-                [
-                  patient.addressLine1,
-                  patient.addressLine2,
-                  patient.city,
-                  patient.state,
-                  patient.postalCode,
-                  patient.country,
-                ]
-                  .filter((part) => part != null && part.length > 0)
-                  .join(', ') || null
-              }
-            />
-          </dl>
-        </CardContent>
-      </Card>
+      <NoahPatientRecordCard record={record} />
       <Card>
         <CardHeader>
           <CardTitle>Sessions and actions</CardTitle>
@@ -94,7 +73,12 @@ export function NoahPatientDetail({
                   {session.sessionId != null ? `Session ${session.sessionId}` : 'No session'}
                 </h2>
                 {session.actions.map((action) => (
-                  <ActionRow key={action.captureSlug} action={action} />
+                  <ActionRow
+                    key={action.captureSlug}
+                    patientSlug={patient.slug}
+                    chartPath={`${basePath}/${encodeURIComponent(patient.slug)}`}
+                    action={action}
+                  />
                 ))}
               </section>
             ))
@@ -105,16 +89,15 @@ export function NoahPatientDetail({
   )
 }
 
-function Field({ label, value }: { label: string; value: string | null }) {
-  return (
-    <div>
-      <dt className="text-muted-foreground text-xs">{label}</dt>
-      <dd className="text-sm">{value != null && value.length > 0 ? value : '—'}</dd>
-    </div>
-  )
-}
-
-function ActionRow({ action }: { action: NoahClinicalReviewAction }) {
+function ActionRow({
+  patientSlug,
+  chartPath,
+  action,
+}: {
+  patientSlug: string
+  chartPath: string
+  action: NoahClinicalReviewAction
+}) {
   return (
     <article className="rounded-md border p-3">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
@@ -126,55 +109,36 @@ function ActionRow({ action }: { action: NoahClinicalReviewAction }) {
       {action.omittedField === true ? (
         <p className="text-muted-foreground mt-2 text-sm">A stored field was too large to keep.</p>
       ) : null}
-      {action.parseRejections?.map((rejection, index) => (
-        <p
-          key={`${rejection.reason}-${rejection.byteSize}-${index}`}
-          className="text-muted-foreground mt-2 text-sm"
-        >
-          Parse rejected: {rejection.reason} ({rejection.byteSize} bytes).
-        </p>
-      ))}
-      {action.presentation === 'stub' ? (
-        <p className="text-muted-foreground mt-2 text-sm">
-          {action.stubReason === 'private' ? 'Private data, not displayed.' : 'Not displayed.'}
-        </p>
-      ) : (
-        <div className="mt-2">
-          {action.shortened === true ? (
-            <p className="text-muted-foreground mb-2 text-sm">The public document was shortened.</p>
-          ) : null}
-          {action.publicDocument != null ? <PublicTree value={action.publicDocument} /> : null}
-        </div>
-      )}
+      <NoahActionReadable
+        patientSlug={patientSlug}
+        captureSlug={action.captureSlug}
+        chartPath={chartPath}
+      />
+      <RecordStructure>
+        <NoahRecordTree patientSlug={patientSlug} action={action} />
+      </RecordStructure>
     </article>
   )
 }
 
-function PublicTree({ value }: { value: NoahEsPublicValue }) {
-  if (value == null || typeof value !== 'object') {
-    return <span className="text-sm">{value == null ? '—' : String(value)}</span>
-  }
-  if (Array.isArray(value)) {
-    return (
-      <ul className="list-disc pl-4">
-        {value.map((item, index) => (
-          <li key={index}>
-            <PublicTree value={item} />
-          </li>
-        ))}
-      </ul>
-    )
-  }
+/** The QVR-210 outline, unchanged, collapsed under the readable view. */
+function RecordStructure({ children }: { children: ReactNode }) {
+  const [open, setOpen] = useState(false)
+  const regionId = useId()
   return (
-    <dl className="grid gap-1">
-      {Object.entries(value).map(([key, child]) => (
-        <div key={key}>
-          <dt className="text-muted-foreground text-xs">{key}</dt>
-          <dd>
-            <PublicTree value={child} />
-          </dd>
-        </div>
-      ))}
-    </dl>
+    <div className="mt-1">
+      <Button
+        type="button"
+        variant="link"
+        size="sm"
+        className="text-muted-foreground h-auto px-0"
+        aria-expanded={open}
+        aria-controls={regionId}
+        onClick={() => setOpen((value) => !value)}
+      >
+        Record structure
+      </Button>
+      {open ? <div id={regionId}>{children}</div> : null}
+    </div>
   )
 }

@@ -12,6 +12,11 @@ import { http, HttpResponse } from 'msw'
 import { setupServer } from 'msw/node'
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 
+const endPresenterSessionNow = vi.hoisted(() => vi.fn(async () => undefined))
+vi.mock('@/features/presenter/presenterRuntime', () => ({
+  endPresenterSessionNow,
+}))
+
 const loc: LocationResponse = {
   id: 10,
   slug: 'hq',
@@ -168,6 +173,18 @@ const server = setupServer(
   http.get(`${testApiBase}/auth/session`, () =>
     HttpResponse.json({ principal: sessionPrincipal, impersonation: null }),
   ),
+  http.get(`${testApiBase}/api/me/feature-access`, () =>
+    HttpResponse.json({
+      features: ['org-admin.users.manage', 'operational.facilities.manage'],
+      navSections: [],
+      denied: {},
+    }),
+  ),
+  http.get(`${testApiBase}/api/users/location-options`, () =>
+    HttpResponse.json([
+      { id: loc.id, slug: loc.slug, name: loc.name, deactivatedAt: loc.deactivatedAt },
+    ]),
+  ),
   http.get(`${testApiBase}/api/locations`, () => HttpResponse.json([loc])),
   http.get(`${testApiBase}/api/users`, ({ request }) => {
     userRequests.push(request.url)
@@ -254,7 +271,7 @@ describe('UserList', () => {
     await waitFor(() => expect(screen.getByText('carl@clinic.example')).toBeInTheDocument())
     const [roleSelect] = screen.getAllByRole('combobox')
     await user.click(roleSelect)
-    await user.click(await screen.findByRole('option', { name: /admins only/i }))
+    await user.click(await screen.findByRole('option', { name: /^managers only$/i }))
     await waitFor(() => {
       expect(userRequests.some((u) => u.includes('isAdmin=true'))).toBe(true)
     })
@@ -273,11 +290,16 @@ describe('UserList', () => {
   it('shows Impersonate for platform operator on admin org users route', async () => {
     const user = userEvent.setup()
     let posted: unknown
+    let impersonationStarted = false
+    endPresenterSessionNow.mockImplementation(async () => {
+      expect(impersonationStarted).toBe(false)
+    })
     server.use(
       http.get(`${testApiBase}/auth/session`, () =>
         HttpResponse.json({ principal: operatorSessionPrincipal, impersonation: null }),
       ),
       http.post(`${testApiBase}/api/me/impersonate`, async ({ request }) => {
+        impersonationStarted = true
         posted = await request.json()
         return new HttpResponse(null, { status: 204 })
       }),
@@ -303,6 +325,8 @@ describe('UserList', () => {
       ).toBeGreaterThanOrEqual(1)
       await user.click(screen.getAllByRole('button', { name: /^Impersonate$/i })[0]!)
       await waitFor(() => expect(posted).toEqual({ userId: 1 }))
+      expect(endPresenterSessionNow).toHaveBeenCalledWith('acting_as_change')
+      expect(impersonationStarted).toBe(true)
       await waitFor(() => expect(assignMock).toHaveBeenCalledWith('/'))
     } finally {
       Object.defineProperty(window, 'location', { configurable: true, value: origLoc })
@@ -468,5 +492,121 @@ describe('UserList', () => {
     expect(
       screen.queryByText(/platform administrator needs to add an active auth domain/i),
     ).not.toBeInTheDocument()
+  })
+
+  it('QVR-261-AC11: practice-group UserList renders Manager/PCC roles while keeping EHR-user columns hidden', async () => {
+    const networkCode = ORG_TYPE_BY_KEY.get('network')!.code
+    renderWithProviders(
+      <UserList effectiveOrgTypeForUsers={networkCode} isPracticeGroupForUsers />,
+      {
+        path: '/admin/orgs/:slug/users',
+        initialEntries: ['/admin/orgs/pg-org/users'],
+      },
+    )
+    await waitFor(() => expect(screen.getByText('alice@clinic.example')).toBeInTheDocument())
+    expect(screen.getByText('Manager')).toBeInTheDocument()
+    expect(screen.getByText('PCC')).toBeInTheDocument()
+    expect(screen.queryByText('EHR provider')).not.toBeInTheDocument()
+    expect(screen.queryByText('Source')).not.toBeInTheDocument()
+    expect(ehrUserRequests).toHaveLength(0)
+  })
+
+  it('QVR-176: regular Network Admin without facilities sees work locations via /api/users/location-options without calling /api/locations', async () => {
+    const networkCode = ORG_TYPE_BY_KEY.get('network')!.code
+    let locationsCalled = 0
+    let locationOptionsCalled = 0
+    server.use(
+      http.get(`${testApiBase}/auth/session`, () =>
+        HttpResponse.json({
+          principal: {
+            ...sessionPrincipal,
+            orgSlug: 'net-1',
+            orgType: networkCode,
+            homeOrgType: networkCode,
+            isPracticeGroup: false,
+          },
+          impersonation: null,
+        }),
+      ),
+      http.get(`${testApiBase}/api/me/feature-access`, () =>
+        HttpResponse.json({
+          features: ['org-admin.users.manage'],
+          navSections: [],
+          denied: {},
+        }),
+      ),
+      http.get(`${testApiBase}/api/locations`, () => {
+        locationsCalled += 1
+        return HttpResponse.json({ title: 'Forbidden', status: 403 }, { status: 403 })
+      }),
+      http.get(`${testApiBase}/api/users/location-options`, () => {
+        locationOptionsCalled += 1
+        return HttpResponse.json([{ id: 10, slug: 'hq', name: 'Network HQ', deactivatedAt: null }])
+      }),
+      http.get(`${testApiBase}/api/orgs/net-1/feature-holders`, () =>
+        HttpResponse.json({
+          orgSlug: 'net-1',
+          orgName: 'North Network',
+          orgType: networkCode,
+          isPracticeGroup: false,
+          featureKey: null,
+          practiceSlug: null,
+          holders: [],
+          members: [],
+          countsByFeature: {},
+          networkPractices: [{ slug: 'prac-a', name: 'Practice A' }],
+        }),
+      ),
+    )
+
+    renderWithProviders(<UserList />, { path: '/users', initialEntries: ['/users'] })
+    await waitFor(() => expect(screen.getByText('alice@clinic.example')).toBeInTheDocument())
+    expect(locationsCalled).toBe(0)
+    expect(locationOptionsCalled).toBeGreaterThanOrEqual(1)
+    expect(screen.queryByText('Failed to load users.')).not.toBeInTheDocument()
+    expect(screen.getByRole('columnheader', { name: 'Locations' })).toBeInTheDocument()
+    expect(screen.getAllByText('Network HQ').length).toBeGreaterThanOrEqual(1)
+    expect(screen.getByRole('combobox', { name: 'Has feature' })).toBeInTheDocument()
+  })
+
+  it('QVR-176: filters Users list by ?featureKey= via /api/orgs/:slug/feature-holders', async () => {
+    const networkCode = ORG_TYPE_BY_KEY.get('network')!.code
+    server.use(
+      http.get(`${testApiBase}/api/orgs/net-1/feature-holders`, ({ request }) => {
+        const url = new URL(request.url)
+        expect(url.searchParams.get('featureKey')).toBe('operational.facilities.manage')
+        return HttpResponse.json({
+          orgSlug: 'net-1',
+          orgName: 'North Network',
+          orgType: networkCode,
+          isPracticeGroup: false,
+          featureKey: 'operational.facilities.manage',
+          practiceSlug: null,
+          holders: [
+            {
+              userSlug: activeUser.slug,
+              displayName: 'Alice Admin',
+              email: activeUser.email ?? '',
+              roleKeys: ['org_admin'],
+              roleLabel: 'Admin',
+              source: 'assignment',
+              allPractices: true,
+              practices: [],
+              assignmentSlug: 'fa1',
+            },
+          ],
+          countsByFeature: { 'operational.facilities.manage': 1 },
+          networkPractices: [{ slug: 'prac-a', name: 'Practice A' }],
+        })
+      }),
+    )
+
+    renderWithProviders(<UserList effectiveOrgTypeForUsers={networkCode} />, {
+      path: '/admin/orgs/:slug/users',
+      initialEntries: ['/admin/orgs/net-1/users?featureKey=operational.facilities.manage'],
+    })
+
+    await waitFor(() => expect(screen.getByText('alice@clinic.example')).toBeInTheDocument())
+    expect(screen.queryByText('bob@clinic.example')).not.toBeInTheDocument()
   })
 })

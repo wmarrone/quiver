@@ -212,7 +212,7 @@ export async function isolateCluster(input: IsolateInput): Promise<IsolatedClust
   const instanceId = instanceIdFor(clusterId)
   const source = input.sourceClusterId ?? sourceClusterFromEnv()
   const instanceClass = await readWriterClass(input.rds, source)
-  logInfo('clone class', { phase: 'clone', class: instanceClass })
+  logInfo('clone class', { class: instanceClass })
   const tags = cloneTags(input.runId, ttlIso(input.asOf))
   const sleep = input.sleep ?? delay
   input.onCluster?.(clusterId)

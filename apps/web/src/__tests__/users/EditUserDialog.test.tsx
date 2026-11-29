@@ -134,7 +134,7 @@ describe('EditUserDialog', () => {
                     open
                     onOpenChange={onOpenChange}
                     locationOptions={[loc]}
-                    showPracticeProvider={false}
+                    showPracticeRoles={false}
                   />
                 }
               />
@@ -157,5 +157,99 @@ describe('EditUserDialog', () => {
       nonclinicalScope: 'none',
       operatingUnitSlugs: [],
     })
+  })
+
+  it('QVR-261-AC11: practice group shows Manager + Provider checkbox while keeping Entire practice group label', async () => {
+    const user = userEvent.setup()
+    const onOpenChange = vi.fn()
+    server.use(
+      http.get(`${testApiBase}/api/me/session`, () => HttpResponse.json({}, { status: 401 })),
+      http.get(`${testApiBase}/api/operating-units`, () => HttpResponse.json([])),
+    )
+    const qc = new QueryClient({
+      defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+    })
+    render(
+      <ApiClientProvider baseUrl={testApiBase}>
+        <QueryClientProvider client={qc}>
+          <MemoryRouter initialEntries={['/users']}>
+            <Routes>
+              <Route
+                path="/users"
+                element={
+                  <EditUserDialog
+                    user={userRow}
+                    open
+                    onOpenChange={onOpenChange}
+                    locationOptions={[loc]}
+                    showPracticeRoles
+                    isPracticeGroup
+                    showNonclinicalGrants
+                  />
+                }
+              />
+            </Routes>
+          </MemoryRouter>
+        </QueryClientProvider>
+      </ApiClientProvider>,
+    )
+
+    expect(screen.getByLabelText(/^manager$/i)).toBeInTheDocument()
+    expect(screen.queryByText(/practice manager/i)).not.toBeInTheDocument()
+    const providerCheckbox = screen.getByRole('checkbox', { name: /quiver access: provider/i })
+    expect(providerCheckbox).toBeInTheDocument()
+    expect(screen.getByText(/entire practice group/i)).toBeInTheDocument()
+    expect(screen.queryByText(/^Entire practice$/)).not.toBeInTheDocument()
+
+    await user.click(providerCheckbox)
+    await user.click(screen.getByRole('button', { name: /save changes/i }))
+    await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false))
+    expect(patchBody).toEqual({
+      isAdmin: false,
+      isProvider: true,
+      locationIds: [],
+      nonclinicalScope: 'none',
+      operatingUnitSlugs: [],
+    })
+  })
+
+  it('RD261C2-1: plain practice shows Manager (never Practice manager) and keeps Entire practice label', async () => {
+    const onOpenChange = vi.fn()
+    server.use(
+      http.get(`${testApiBase}/api/me/session`, () => HttpResponse.json({}, { status: 401 })),
+      http.get(`${testApiBase}/api/operating-units`, () => HttpResponse.json([])),
+    )
+    const qc = new QueryClient({
+      defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+    })
+    render(
+      <ApiClientProvider baseUrl={testApiBase}>
+        <QueryClientProvider client={qc}>
+          <MemoryRouter initialEntries={['/users']}>
+            <Routes>
+              <Route
+                path="/users"
+                element={
+                  <EditUserDialog
+                    user={userRow}
+                    open
+                    onOpenChange={onOpenChange}
+                    locationOptions={[loc]}
+                    showPracticeRoles
+                    isPracticeGroup={false}
+                    showNonclinicalGrants
+                  />
+                }
+              />
+            </Routes>
+          </MemoryRouter>
+        </QueryClientProvider>
+      </ApiClientProvider>,
+    )
+
+    expect(screen.getByLabelText(/^manager$/i)).toBeInTheDocument()
+    expect(screen.queryByText(/practice manager/i)).not.toBeInTheDocument()
+    expect(screen.getByRole('checkbox', { name: /quiver access: provider/i })).toBeInTheDocument()
+    expect(screen.getByText(/^Entire practice$/)).toBeInTheDocument()
   })
 })

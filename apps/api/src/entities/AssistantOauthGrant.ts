@@ -41,6 +41,10 @@ export class AssistantOauthGrant {
   @Column({ type: 'varchar', length: 16, name: 'scope_level', default: 'read' })
   scopeLevel!: AssistantOauthGrantScopeLevel
 
+  /** Closed connector kind recorded at Approve from the transaction's redirect URI. */
+  @Column({ type: 'varchar', length: 16, name: 'connector_kind', nullable: true })
+  connectorKind!: 'claude' | 'grok_bot' | 'other' | null
+
   @Column({ type: 'int', default: 1 })
   generation!: number
 

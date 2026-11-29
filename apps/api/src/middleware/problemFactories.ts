@@ -41,7 +41,7 @@ export const problems = {
       422,
       PROBLEM_TYPES.invalidRole,
       'Invalid role',
-      'The provider flag is only valid for Audiology and ENT practice organizations.',
+      'The provider flag is only valid for practice and practice-group organizations.',
     )
   },
   practiceAlreadyHasPortfolioParent: (res: Response): void => {

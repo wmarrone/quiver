@@ -10,6 +10,7 @@ import { AppDataSource } from '../../db/data-source'
 import { getAwsRegion } from '../../config/env'
 import { createDocumentStorageService } from '../../services/documents/DocumentStorageService'
 import { runDocumentReaper } from '../../services/documents/documentReaper'
+import { pruneOldJobRuns, runWithJobHeartbeat } from '../../services/jobs/jobHeartbeat'
 import { PlatformSettingsService } from '../../services/platformSettings/PlatformSettingsService'
 
 if (process.env.NODE_ENV !== 'production') {
@@ -19,11 +20,24 @@ if (process.env.NODE_ENV !== 'production') {
 async function main(): Promise<void> {
   await AppDataSource.initialize()
   try {
-    const settings = new PlatformSettingsService(AppDataSource)
-    const enabled = await settings.getDocumentsReaperEnabled()
-    const storage = createDocumentStorageService(new S3Client({ region: getAwsRegion() }))
-    await runDocumentReaper(AppDataSource, storage, enabled)
-    console.log(JSON.stringify({ event: 'document_reaper', outcome: enabled ? 'ran' : 'paused' }))
+    await runWithJobHeartbeat(AppDataSource, 'document_reaper', async () => {
+      const settings = new PlatformSettingsService(AppDataSource)
+      const enabled = await settings.getDocumentsReaperEnabled()
+      const storage = createDocumentStorageService(new S3Client({ region: getAwsRegion() }))
+      await runDocumentReaper(AppDataSource, storage, enabled)
+      const prunedJobRuns = await pruneOldJobRuns(AppDataSource, 90)
+      console.log(
+        JSON.stringify({
+          event: 'document_reaper',
+          outcome: enabled ? 'ran' : 'paused',
+          prunedJobRuns,
+        }),
+      )
+      return {
+        outcome: 'ok',
+        counts: { enabled: enabled ? 1 : 0, prunedJobRuns },
+      }
+    })
   } finally {
     if (AppDataSource.isInitialized) await AppDataSource.destroy()
   }

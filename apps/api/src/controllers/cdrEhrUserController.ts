@@ -28,7 +28,9 @@ function parseOptionalBool(v: unknown): boolean | null | 'invalid' {
 async function auditEhrUserUpdate(
   req: Request,
   p: Principal,
+  ehrUserId: number,
   ehrUserSlug: string,
+  previousIsProvider: boolean,
   isProvider: boolean,
 ): Promise<void> {
   const audit = (req as Request & { audit?: AuditLogWriter }).audit
@@ -39,8 +41,14 @@ async function auditEhrUserUpdate(
     {
       action: CDR_AUDIT_ACTIONS.ehrUser.update,
       resourceType: 'cdr_ehr_user',
-      resourceId: p.userId,
-      details: { ehrUserSlug, isProvider, isProviderOverridden: true },
+      resourceId: ehrUserId,
+      details: {
+        ehrUserSlug,
+        isProvider,
+        isProviderOverridden: true,
+        before: { isProvider: previousIsProvider },
+        after: { isProvider },
+      },
     },
     p,
   )
@@ -115,14 +123,21 @@ export function createCdrEhrUserController(dataSource: DataSource): {
         return
       }
 
-      const updated = await service.updateProvider(p.effectiveOrgId, slug, parsed.value.isProvider)
-      if (updated == null) {
+      const result = await service.updateProvider(p.effectiveOrgId, slug, parsed.value.isProvider)
+      if (result == null) {
         sendProblem(res, 404, PROBLEM_TYPES.notFound, 'EHR user not found')
         return
       }
 
-      await auditEhrUserUpdate(req, p, slug, parsed.value.isProvider)
-      res.json(updated)
+      await auditEhrUserUpdate(
+        req,
+        p,
+        result.updated.id,
+        slug,
+        result.previousIsProvider,
+        parsed.value.isProvider,
+      )
+      res.json(result.updated)
     },
   }
 }

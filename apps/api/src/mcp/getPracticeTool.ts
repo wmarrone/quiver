@@ -74,7 +74,11 @@ export async function executeGetPractice(options: McpToolContext): Promise<McpTo
       authorization: options.authorization,
       remoteAddress: options.remoteAddress,
       actingOrgId: options.actingOrgId,
-      ...(slug != null ? { xOrgContext: slug } : {}),
+      ...(slug != null
+        ? { xOrgContext: slug }
+        : options.xOrgContext != null
+          ? { xOrgContext: options.xOrgContext }
+          : {}),
       timeoutMs: options.timeoutMs,
     })
   const practice = await call(withSlug(ORG_PROFILE, slug))

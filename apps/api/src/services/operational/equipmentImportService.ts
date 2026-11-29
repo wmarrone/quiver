@@ -28,7 +28,11 @@ import { User } from '../../entities/User'
 import type { AuditLogEvent } from '../audit/AuditLogWriter'
 import type { Principal } from '../../types/principal'
 import { isMysqlDuplicateKeyError } from '../../util/mysqlErrors'
-import { lookupLocationIdsByReference, resolveOpsWriteTarget, type OpsWriteTarget } from './opsScopeWriteTarget'
+import {
+  lookupLocationIdsByReference,
+  resolveOpsWriteTarget,
+  type OpsWriteTarget,
+} from './opsScopeWriteTarget'
 
 const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/
 
@@ -290,6 +294,7 @@ export async function runEquipmentImport(
     if (cached != null) return cached
     const target = await resolveOpsWriteTarget(dataSource, principal, {
       ownerPracticeSlug: practiceSlug ?? null,
+      featureKeys: ['operational.equipment.manage'],
       res,
     })
     if (target == null) return null
@@ -566,7 +571,10 @@ export async function runEquipmentImport(
             ...rowResults[p.rowIndex]!,
             status: 'error',
             action: 'create',
-            issues: [...p.issues, { field: 'slug', message: 'could not allocate unique slug; retry' }],
+            issues: [
+              ...p.issues,
+              { field: 'slug', message: 'could not allocate unique slug; retry' },
+            ],
           }
           continue
         }
@@ -581,7 +589,10 @@ export async function runEquipmentImport(
         ...rowResults[p.rowIndex]!,
         status: 'error',
         action: 'update',
-        issues: [...p.issues, { field: 'targetSlug', message: 'targetSlug is required for update' }],
+        issues: [
+          ...p.issues,
+          { field: 'targetSlug', message: 'targetSlug is required for update' },
+        ],
       }
       continue
     }
@@ -673,7 +684,10 @@ export async function runEquipmentImport(
           ...rowResults[p.rowIndex]!,
           status: 'error',
           action: 'update',
-          issues: [...p.issues, { field: 'targetSlug', message: `Equipment not found: ${targetSlug}` }],
+          issues: [
+            ...p.issues,
+            { field: 'targetSlug', message: `Equipment not found: ${targetSlug}` },
+          ],
         }
         continue
       }

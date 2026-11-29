@@ -12,6 +12,7 @@
   },
   "dependencies": {
     "@quiver/api-client": "workspace:*",
+    "@quiver/care-presenter": "workspace:*",
     "@quiver/core-ui": "workspace:*",
     "@quiver/types": "workspace:*",
     "lucide-react": "^1.11.0",

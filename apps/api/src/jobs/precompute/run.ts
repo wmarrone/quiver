@@ -33,6 +33,7 @@ import {
 } from '../../services/vcp/precomputeVcpPlanner'
 import { rehydratePlannerPlans } from '../../services/vcp/vcpPlanRehydrate'
 import { reconcileAll } from '../../services/vcp/concessionMappingRevision'
+import { runWithJobHeartbeat } from '../../services/jobs/jobHeartbeat'
 import { readEcsTaskId } from './ecsTaskId'
 import { decidePrecomputeInvocation, type PrecomputeInvocation } from './precomputeInvocation'
 
@@ -57,29 +58,45 @@ async function main(): Promise<void> {
     `[precompute] env=${getEnvName()} db=${dbName} trailingMonths=${decision.trailingMonths} dryRun=false`,
   )
 
-  const platformSettings = new PlatformSettingsService(AppDataSource)
-  const holderId = `precompute-${process.pid}-${Date.now()}`
-  const maxConcurrentHeavy = await platformSettings.getWorkQueueMaxConcurrentHeavy()
-  const taskId = await readEcsTaskId()
-  const result = await precomputeAllOrgs(AppDataSource, {
-    trailingMonths: decision.trailingMonths,
-    dryRun: false,
-    recomputeVisitDates: false,
-    backgroundLease: { holder: holderId, maxConcurrentHeavy },
-    taskId,
-  })
-  printResult(result)
-  const completedOrgIds = new Set(
-    result.results.filter((row) => row.completed).map((row) => row.orgId),
-  )
-  const rehydrate = await rehydratePlannerPlans(AppDataSource, { completedOrgIds })
-  console.log(
-    `[precompute] rehydrate rehydrated=${rehydrate.rehydrated} failed=${rehydrate.failed}` +
-      ` skipped=${rehydrate.skipped} auditFailed=${rehydrate.auditFailed}`,
-  )
-  await reconcileAll(AppDataSource)
-  console.log('[precompute] Done.')
-  await AppDataSource.destroy()
+  try {
+    await runWithJobHeartbeat(AppDataSource, 'vcp_precompute', async () => {
+      const platformSettings = new PlatformSettingsService(AppDataSource)
+      const holderId = `precompute-${process.pid}-${Date.now()}`
+      const maxConcurrentHeavy = await platformSettings.getWorkQueueMaxConcurrentHeavy()
+      const taskId = await readEcsTaskId()
+      const result = await precomputeAllOrgs(AppDataSource, {
+        trailingMonths: decision.trailingMonths,
+        dryRun: false,
+        recomputeVisitDates: false,
+        backgroundLease: { holder: holderId, maxConcurrentHeavy },
+        taskId,
+      })
+      printResult(result)
+      const completedOrgIds = new Set(
+        result.results.filter((row) => row.completed).map((row) => row.orgId),
+      )
+      const rehydrate = await rehydratePlannerPlans(AppDataSource, { completedOrgIds })
+      console.log(
+        `[precompute] rehydrate rehydrated=${rehydrate.rehydrated} failed=${rehydrate.failed}` +
+          ` skipped=${rehydrate.skipped} auditFailed=${rehydrate.auditFailed}`,
+      )
+      await reconcileAll(AppDataSource)
+      const failedCount = rehydrate.failed + rehydrate.auditFailed
+      return {
+        outcome: failedCount > 0 ? 'partial' : 'ok',
+        counts: {
+          orgs: result.orgIds.length,
+          completedOrgs: completedOrgIds.size,
+          rehydrated: rehydrate.rehydrated,
+          rehydrateFailed: rehydrate.failed,
+        },
+        ...(failedCount > 0 ? { errorCode: 'rehydrate_partial' } : {}),
+      }
+    })
+    console.log('[precompute] Done.')
+  } finally {
+    if (AppDataSource.isInitialized) await AppDataSource.destroy()
+  }
 }
 
 async function runManual(

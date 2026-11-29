@@ -15,6 +15,8 @@ const rel = {
   slug: 'r1',
   sourceOrgId: 1,
   targetOrgId: 2,
+  sourceOrgSlug: 'src-org',
+  targetOrgSlug: 'tgt-org',
   context: 0,
   isHipaaBa: false,
   metadata: null,
@@ -36,20 +38,20 @@ describe('orgRelationships', () => {
     await client.orgRelationships.list({ includeDeactivated: true })
   })
 
-  it('list maps query keys source, target, context', async () => {
+  it('list maps query keys sourceOrgSlug, targetOrgSlug, context', async () => {
     server.use(
       http.get(`${baseUrl}/api/org-relationships`, ({ request }) => {
         const u = new URL(request.url)
-        expect(u.searchParams.get('source')).toBe('1')
-        expect(u.searchParams.get('target')).toBe('2')
+        expect(u.searchParams.get('sourceOrgSlug')).toBe('src-org')
+        expect(u.searchParams.get('targetOrgSlug')).toBe('tgt-org')
         expect(u.searchParams.get('context')).toBe('2')
         return HttpResponse.json([rel])
       }),
     )
     const client = new ApiClient({ baseUrl })
     const rows = await client.orgRelationships.list({
-      sourceOrgId: 1,
-      targetOrgId: 2,
+      sourceOrgSlug: 'src-org',
+      targetOrgSlug: 'tgt-org',
       context: 2,
     })
     expect(rows).toHaveLength(1)
@@ -58,16 +60,16 @@ describe('orgRelationships', () => {
   it('create', async () => {
     server.use(
       http.post(`${baseUrl}/api/org-relationships`, async ({ request }) => {
-        const body = (await request.json()) as { sourceOrgId: number; targetOrgId: number }
-        expect(body.sourceOrgId).toBe(1)
-        expect(body.targetOrgId).toBe(2)
+        const body = (await request.json()) as { sourceOrgSlug: string; targetOrgSlug: string }
+        expect(body.sourceOrgSlug).toBe('src-org')
+        expect(body.targetOrgSlug).toBe('tgt-org')
         return HttpResponse.json(rel, { status: 201 })
       }),
     )
     const client = new ApiClient({ baseUrl })
     const r = await client.orgRelationships.create({
-      sourceOrgId: 1,
-      targetOrgId: 2,
+      sourceOrgSlug: 'src-org',
+      targetOrgSlug: 'tgt-org',
       context: 0,
     })
     expect(r.id).toBe(10)

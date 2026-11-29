@@ -13,6 +13,7 @@ import { CdrAdjustment } from '../entities/CdrAdjustment'
 import { CdrLineItem } from '../entities/CdrLineItem'
 import { CdrPayment } from '../entities/CdrPayment'
 import { CdrPatient } from '../entities/CdrPatient'
+import { canPrincipalAccessPhi } from '../services/authz/withinOrg'
 import { billingTransactionSignedCents } from '../services/cdr/billingTransactionSignedCents'
 import { CdrSourceCapture } from '../entities/CdrSourceCapture'
 import { Location } from '../entities/Location'
@@ -111,7 +112,7 @@ export function createCdrInvoiceController(deps: MountCdrRoutesDeps): {
         }
       }
 
-      const canPhi = p.canAccessPhi === true
+      const canPhi = canPrincipalAccessPhi(p)
       const items = pageRows.map((invoice, index) => {
         const raw = rawPage[index] as Record<string, unknown>
         const location =
@@ -193,28 +194,30 @@ export function createCdrInvoiceController(deps: MountCdrRoutesDeps): {
         return
       }
 
-      const [location, staff, lineItems, invoiceCapture, adjustments, payments] = await Promise.all([
-        invoice.locationId != null
-          ? dataSource.getRepository(Location).findOneBy({ id: invoice.locationId })
-          : Promise.resolve(null),
-        invoice.staffEhrUserId != null
-          ? dataSource.getRepository(CdrEhrUser).findOneBy({ id: invoice.staffEhrUserId })
-          : Promise.resolve(null),
-        dataSource.getRepository(CdrLineItem).find({
-          where: { orgId: p.effectiveOrgId, invoiceId: invoice.id, deactivatedAt: IsNull() },
-          order: { slug: 'ASC' },
-        }),
-        dataSource.getRepository(CdrSourceCapture).findOneBy({ id: invoice.sourceCaptureId }),
-        dataSource.getRepository(CdrAdjustment).find({
-          where: { orgId: p.effectiveOrgId, invoiceId: invoice.id, deactivatedAt: IsNull() },
-          order: { slug: 'ASC' },
-        }),
-        dataSource.getRepository(CdrPayment).find({
-          where: { orgId: p.effectiveOrgId, invoiceId: invoice.id, deactivatedAt: IsNull() },
-        }),
-      ])
+      const [location, staff, lineItems, invoiceCapture, adjustments, payments] = await Promise.all(
+        [
+          invoice.locationId != null
+            ? dataSource.getRepository(Location).findOneBy({ id: invoice.locationId })
+            : Promise.resolve(null),
+          invoice.staffEhrUserId != null
+            ? dataSource.getRepository(CdrEhrUser).findOneBy({ id: invoice.staffEhrUserId })
+            : Promise.resolve(null),
+          dataSource.getRepository(CdrLineItem).find({
+            where: { orgId: p.effectiveOrgId, invoiceId: invoice.id, deactivatedAt: IsNull() },
+            order: { slug: 'ASC' },
+          }),
+          dataSource.getRepository(CdrSourceCapture).findOneBy({ id: invoice.sourceCaptureId }),
+          dataSource.getRepository(CdrAdjustment).find({
+            where: { orgId: p.effectiveOrgId, invoiceId: invoice.id, deactivatedAt: IsNull() },
+            order: { slug: 'ASC' },
+          }),
+          dataSource.getRepository(CdrPayment).find({
+            where: { orgId: p.effectiveOrgId, invoiceId: invoice.id, deactivatedAt: IsNull() },
+          }),
+        ],
+      )
 
-      const canPhi = p.canAccessPhi === true
+      const canPhi = canPrincipalAccessPhi(p)
       let settlement = 0
       for (const pay of payments) {
         if (pay.transactionType == null || pay.amountCents == null) continue
@@ -340,7 +343,7 @@ export function createCdrInvoiceController(deps: MountCdrRoutesDeps): {
 
       const items = pageLines.map((line, index) => {
         const row = pageRaw[index] as Record<string, unknown>
-        const serialized = serializeInvoiceLineItem(line, p.canAccessPhi === true)
+        const serialized = serializeInvoiceLineItem(line, canPrincipalAccessPhi(p))
         return {
           ...serialized,
           invoice: {
@@ -369,7 +372,7 @@ export function createCdrInvoiceController(deps: MountCdrRoutesDeps): {
                 : null,
           },
           patient: (() => {
-            const canPhi = p.canAccessPhi === true
+            const canPhi = canPrincipalAccessPhi(p)
             if (!canPhi) {
               return {
                 slug: String(row.patient_slug),

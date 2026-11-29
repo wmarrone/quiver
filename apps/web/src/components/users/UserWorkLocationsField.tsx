@@ -1,9 +1,9 @@
-import type { LocationResponse } from '@quiver/types'
+import type { UserWorkLocationOption } from '@quiver/types'
 import { Checkbox } from '@quiver/core-ui/components/ui/checkbox'
 import { Field, FieldDescription, FieldLabel } from '@quiver/core-ui/components/ui/field'
 
 type UserWorkLocationsFieldProps = {
-  locationOptions: LocationResponse[]
+  locationOptions: UserWorkLocationOption[]
   value: number[]
   onChange: (ids: number[]) => void
 }

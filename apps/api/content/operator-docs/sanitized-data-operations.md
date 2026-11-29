@@ -94,7 +94,7 @@ Step 3 is the guarded sanitize apply under Apply once. Step 3a is the release be
 
 Step 6 confirms exactly one ACTIVE revision of `quiver-sanitize` and of `quiver-sanitize-reaper`, waits out the window of up to 10 minutes in which a just-deregistered revision can still start, and confirms one reap pass logged `reap pass ok`.
 
-Step 7 is the first start. The first real run stops after the identity probe and writes nothing. Set the five start variables from the Terraform outputs. None of them is a secret.
+Step 7 is the first start. The first real run stops after the identity probe and writes nothing. Set the six start variables from the Terraform outputs. None of them is a secret. From the repository root, `pnpm --silent tf:sanitize-env` prints them as `export` lines (the command is shown below).
 
 | Variable                   | Where it comes from                                              |
 | -------------------------- | ---------------------------------------------------------------- |
@@ -102,10 +102,17 @@ Step 7 is the first start. The first real run stops after the identity probe and
 | `SANITIZE_TASK_DEFINITION` | Terraform output `task_definition_family`                        |
 | `SANITIZE_SUBNETS`         | Terraform output `private_subnet_ids`, joined with commas        |
 | `SANITIZE_SECURITY_GROUPS` | Terraform output `task_security_group_id`                        |
+| `SANITIZE_AUDIT_LOG_GROUP` | Terraform output `audit_log_group_name`                          |
 | `SANITIZE_OPERATOR_ARN`    | The Identity Center session ARN of the person who starts the run |
 
 ```sh
 pnpm --filter @quiver/sanitize exec node ./dist/cli.js start --stop-after probe
+```
+
+The helper reads exactly six named Terraform outputs and nothing else. It never reads the pepper and never dumps the whole output set. It needs an Identity Center profile that can read the Terraform state, and optionally the profile signed in to the operator role, from which it derives `SANITIZE_OPERATOR_ARN`:
+
+```sh
+eval "$(SANITIZE_MGMT_PROFILE=<state profile> SANITIZE_OPERATOR_PROFILE=<operator profile> pnpm --silent tf:sanitize-env)"
 ```
 
 The command prints a run id. Fill in the first-run record with its four checks, in its order:
@@ -142,6 +149,29 @@ pnpm --filter @quiver/sanitize exec node ./dist/cli.js start
 A refusal uses one of these codes. A later release that pins the same commit the API is running clears `pin_behind_api`, `pin_missing`, `pin_unresolved`, and `image_not_pinned`. `api_deploying` clears only when a later release writes `steady`. A release stuck at `deploying` does not clear itself. `deployed_unreadable` clears when the parameter matches the steady format. `lookup_failed` clears when the read succeeds. `audit_failed` clears when the start check can be written. `run_id_mismatch` and `sanitize_run_tag` clear when the task's own tags are the run id and `quiver:sanitize-run` equals `true`. `schema_mismatch` clears when the applied migrations match the image. `safe_column_unknown` clears when the live safe columns match the image's baked column list. `addendum_refused` clears when the bad-value addendum pin commit is in the image. The reaper command does not run this check. The coverage gate does not walk a `safe` table, and a change that adds no migration and no column is invisible to both checks.
 
 Until the administrator policy is replaced, an administrator can still write the deployed-release parameter and can still write `run/*`. The narrow `ssm:PutParameter` allow on the production deploy role is the grant that remains after that replacement. That replacement is a separate change.
+
+## Watching a run
+
+A full run is long, and a quiet log is not by itself a failure. There is no fixed quiet threshold in this runbook, and nobody should stop a run because a number of minutes passed. Before you stop a run, make all three checks, in this order.
+
+1. **`status`.** It reads the ECS task state, the run's `run.start` and `run.final` lines, and the latest progress line of the task's own log. It prints the run id, the task state, whether the run has started, the outcome if it has finished, and the latest phase, table, rows done, rows per second, worker number, and the age in seconds of that progress line. It prints no value from the data.
+
+   ```sh
+   pnpm --filter @quiver/sanitize exec node ./dist/cli.js status --run <run id>
+   ```
+
+2. **The task log.** The progress line is written when a table or phase moves. A large table can take a long time between lines. Read the task's own log stream in CloudWatch for the lines around the age that `status` reports. A repeating error there ends the wait; silence does not.
+3. **Database metrics.** On the clone cluster, look at DML throughput, commit latency, and active statements in the RDS metrics. A clone that is writing, with commits completing and statements running, is working even when the log is quiet. A clone with no statements running and no DML while the task is still running is the case to raise with Mark.
+
+`status` needs `SANITIZE_ECS_CLUSTER` and `SANITIZE_AUDIT_LOG_GROUP`, and the operator role session. It is read only.
+
+To end a run on purpose, stop it:
+
+```sh
+pnpm --filter @quiver/sanitize exec node ./dist/cli.js stop --run <run id>
+```
+
+`stop` finds the task that belongs to that run id and refuses any task that does not carry the sanitize run tag. IAM refuses it as well. It writes a `stop.intent` line to the `stop/<run id>/<time>` stream of the audit log before it calls `StopTask`, and refuses to continue if that write fails. The stop reason is the fixed text `operator-stop`. After the call it writes an outcome line of `stopped` or `failed`. A stopped task writes `run.final` when it can. If its teardown did not finish, the reaper removes the clone. A `stop.intent` line followed by a `failed` outcome, or by no outcome line, means the stop may not have happened: check `status`.
 
 ## Fetch a pack
 
@@ -221,7 +251,7 @@ No sanitize role can delete a pack object, and no sanitize role can shorten or d
 - **A new image.** Master builds it. The next `v*` tag pins the digest. Do not build or push this image from a laptop.
 - **The reaper.** A schedule runs the `reap` command every 15 minutes on its own task definition and task role. It does not run the pin check. It deletes only clusters whose name begins `quiver-sanitize-`, which carry the sanitize tag with the value `true`, and which the lease rules say are finished. A `quiver-sanitize-*` cluster whose `quiver:sanitize-clone` tag is absent, or any value other than `true`, raises the untagged-clone alarm. IAM cannot delete that cluster. A person deletes it. The reaper writes `reap.delete`, `reap.skip`, and `task-stop` on a `reap/` stream only. A pass logs `reap pass ok`. A missing heartbeat over about three intervals raises the on-call alarm. Changing that interval is a Terraform change: edit the schedule and apply `infra/envs/sanitize`.
 - **The scope report.** The pack contains `edge-case-report.json` beside `dump.sql`. The report lists table, column, reason code, action, and counts. It cannot show the stored value, the original id, or the hash. The keyed hashes travel in the manifest and in `run.final`, each with its table, column, and reason. When that line would pass 200 KB, the rest travel on `run.quarantine` lines on the same stream. Reason codes are `dob_unreadable`, `dob_year_out_of_range`, `datetime_unreadable`, and `json_value_unreadable`. An operator who has the pepper finds the production row by recomputing HMAC-SHA256 of the pepper over the four parts `quarantine`, the table, the column, and a candidate id, joined by a NUL byte, and comparing that digest to a hash in the manifest or in `run.final`. After a fetch, `restore --print-report` writes `edge-case-report.json` to standard output. It needs `SANITIZE_PACK_PATH` and `SANITIZE_MANIFEST_PATH` and does not import the pack.
-- **Cheap speed.** The unused surrogate index is gone. Surrogate loads set `unique_checks` off and then scan for a duplicate surrogate. `TRUNCATE` was not adopted. Rebuilding large tables and running the remap in parallel wait until the first normal run's timings are written down. Do not start that work from a guess.
+- **Cheap speed.** The unused surrogate index is gone. Surrogate loads set `unique_checks` off and then scan for a duplicate surrogate. `TRUNCATE` was not adopted. Writes go in pages of primary keys, and the set-based statements (one `UPDATE` or `INSERT ... SELECT` over a helper table instead of a row loop) replace the per-row loops. The remap updates every foreign-key column of a table in one statement. Up to four tables are written at once, each on its own connection and its own transaction, and the pack is byte-identical to the serial one. Each run record carries the timings per phase. Rebuilding the largest tables is not done: it waits for a normal run's timings to show that the writes are still the longest phase. Do not start that work from a guess.
 
 ### Image build
 
