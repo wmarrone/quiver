@@ -1,7 +1,8 @@
 import { execFileSync } from 'node:child_process'
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { afterEach, describe, expect, it } from 'vitest'
 import {
   NoDistinctBaseError,
@@ -12,6 +13,9 @@ import {
 } from './comparisonBase.js'
 
 const keptRepos: string[] = []
+const repoRoot = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..', '..', '..')
+const masterFetchLine =
+  /run: (git fetch --no-tags --depth=\d+ origin master:refs\/remotes\/origin\/master)/
 
 function gitFixture(repo: string, args: readonly string[]): string {
   return execFileSync('git', args, {
@@ -81,6 +85,48 @@ function shallowFeatureClone(origin: string): string {
     'origin',
     'master:refs/remotes/origin/master',
   ])
+  return repo
+}
+
+function jobBody(file: string, job: string): string {
+  const text = readFileSync(join(repoRoot, file), 'utf8')
+  const marker = `\n  ${job}:\n`
+  const start = text.indexOf(marker)
+  if (start < 0) throw new Error(`missing ${job} in ${file}`)
+  const from = start + marker.length
+  const next = text.slice(from).search(/\n {2}[a-z0-9-]+:\n/)
+  return next < 0 ? text.slice(from) : text.slice(from, from + next)
+}
+
+function masterFetch(file: string, job: string): string {
+  const match = jobBody(file, job).match(masterFetchLine)
+  if (!match?.[1]) throw new Error(`missing master fetch in ${file} ${job}`)
+  return match[1]
+}
+
+function runFetch(repo: string, line: string): void {
+  const args = line.split(' ')
+  if (args[0] !== 'git') throw new Error(line)
+  gitFixture(repo, args.slice(1))
+}
+
+function cloneDepth(origin: string, depth: number): string {
+  const repo = mkdtempSync(join(tmpdir(), 'qvr264-shallow-'))
+  keptRepos.push(repo)
+  execFileSync('git', ['clone', '-q', `--depth=${depth}`, origin, repo], {
+    encoding: 'utf8',
+    stdio: ['ignore', 'pipe', 'pipe'],
+  })
+  return repo
+}
+
+function checkoutMerge(origin: string, merge: string): string {
+  const repo = mkdtempSync(join(tmpdir(), 'qvr264-shallow-'))
+  keptRepos.push(repo)
+  gitFixture(repo, ['init', '-q'])
+  gitFixture(repo, ['remote', 'add', 'origin', origin])
+  gitFixture(repo, ['fetch', '-q', '--depth=2', 'origin', `${merge}:refs/remotes/pull/1/merge`])
+  gitFixture(repo, ['checkout', '-q', '--detach', 'refs/remotes/pull/1/merge'])
   return repo
 }
 
@@ -277,5 +323,49 @@ describe('comparison base (QVR-264)', () => {
     expect(coupledRouteFiles(repo, fork, 'apps/api/src/routes')).toEqual([
       'apps/api/src/routes/coupled.ts',
     ])
+  })
+
+  it('keeps the first parent when sanitize-image fetches the master tip it checked out', () => {
+    const origin = initFixture()
+    const parent = commitRoute(origin, 'old.ts', '/old')
+    commitRoute(origin, 'tip.ts', '/tip')
+    const command = masterFetch('.github/workflows/sanitize-image.yml', 'sanitize-integration')
+    expect(command).toBe('git fetch --no-tags --depth=2 origin master:refs/remotes/origin/master')
+    expect(jobBody('.github/workflows/sanitize-image.yml', 'gate')).not.toContain('git fetch')
+
+    const kept = cloneDepth(origin, 2)
+    runFetch(kept, command)
+    expect(gitFixture(kept, ['rev-parse', 'HEAD^1'])).toBe(parent)
+    const push = { GITHUB_EVENT_NAME: 'push', GITHUB_REF: 'refs/heads/master' }
+    expect(resolveComparisonBase(kept, {})).toBe(parent)
+    expect(resolveComparisonBase(kept, push)).toBe(parent)
+
+    const dropped = cloneDepth(origin, 2)
+    runFetch(dropped, 'git fetch --no-tags --depth=1 origin master:refs/remotes/origin/master')
+    expect(() => gitFixture(dropped, ['rev-parse', '--verify', 'HEAD^1'])).toThrow()
+    expect(() => resolveComparisonBase(dropped, push)).toThrow(NoDistinctBaseError)
+    expect(() => resolveComparisonBase(dropped, push)).toThrow(/no first parent/)
+  })
+
+  it('keeps the pull-request merge-base when ci-pr fetches master at depth 1', () => {
+    const origin = initFixture()
+    const base = commitRoute(origin, 'old.ts', '/old')
+    gitFixture(origin, ['checkout', '-q', '-b', 'feature'])
+    commitRoute(origin, 'extra.ts', '/on-feature')
+    gitFixture(origin, ['checkout', '-q', '--detach', base])
+    gitFixture(origin, ['merge', '-q', '--no-ff', 'feature', '-m', 'merge'])
+    const merge = gitFixture(origin, ['rev-parse', 'HEAD'])
+    gitFixture(origin, ['update-ref', 'refs/pull/1/merge', merge])
+    gitFixture(origin, ['checkout', '-q', 'master'])
+
+    const command = 'git fetch --no-tags --depth=1 origin master:refs/remotes/origin/master'
+    expect(masterFetch('.github/workflows/ci-pr.yml', 'unit-rest')).toBe(command)
+    expect(masterFetch('.github/workflows/ci-pr.yml', 'sanitize-integration')).toBe(command)
+
+    const clone = checkoutMerge(origin, merge)
+    expect(gitFixture(clone, ['rev-parse', 'HEAD^1'])).toBe(base)
+    runFetch(clone, command)
+    expect(gitFixture(clone, ['rev-parse', 'HEAD^1'])).toBe(base)
+    expect(gitFixture(clone, ['merge-base', 'HEAD', 'origin/master'])).toBe(base)
   })
 })
