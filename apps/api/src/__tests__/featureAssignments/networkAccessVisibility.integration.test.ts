@@ -413,12 +413,12 @@ describeOrSkip('QVR-176 access visibility, audit diffs & assistant parity (AC9â€
     )
     expect(blockedWrite.status).toBe(403)
 
-    // Other /api/users/* routes stay blocked by ASSISTANT_NEVER_AGENT_ROUTES even when writeFlagOn = true
+    // Never-agent routes stay blocked by ASSISTANT_NEVER_AGENT_ROUTES even when writeFlagOn = true
     writeFlagOn = true
-    const blockedUserPatch = await client.call('PATCH', `/api/users/${f.admin2.slug}`, {
-      firstName: 'Blocked',
+    const blockedNeverAgent = await client.call('POST', '/api/me/impersonate', {
+      userSlug: f.admin2.slug,
     })
-    expect(blockedUserPatch.status).toBe(403)
+    expect(blockedNeverAgent.status).toBe(403)
   })
 
   it('R1 review fixes: R9c cross-org slug isolation, org-level overrides, assistant channel, role-only USER_UPDATED, /api/users/location-options, and R9b unit-scope', async () => {

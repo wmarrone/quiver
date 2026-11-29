@@ -43,6 +43,15 @@ vi.mock('../../../apps/api/src/services/auth/tokenExchange', async (importOrigin
 
 const READ_TOOLS = [
   'list_my_orgs',
+  'get_my_account',
+  'get_platform_status',
+  'get_org_status',
+  'get_security_events',
+  'list_admin_records',
+  'get_admin_record',
+  'get_user_access',
+  'list_feature_holders',
+  'get_access_history',
   'get_practice',
   'list_practices',
   'list_definitions',
@@ -57,6 +66,15 @@ const READ_TOOLS = [
 
 const WRITE_ON_TOOLS = [
   'list_my_orgs',
+  'get_my_account',
+  'get_platform_status',
+  'get_org_status',
+  'get_security_events',
+  'list_admin_records',
+  'get_admin_record',
+  'get_user_access',
+  'list_feature_holders',
+  'get_access_history',
   'get_practice',
   'list_practices',
   'list_definitions',
@@ -71,6 +89,14 @@ const WRITE_ON_TOOLS = [
   'deactivate_iwms_record',
   'get_kpi_scope_tree',
   'get_kpi_history',
+  'create_admin_record',
+  'update_admin_record',
+  'delete_admin_record',
+  'run_operator_action',
+  'preview_admin_change',
+  'apply_admin_change',
+  'bulk_invite_users',
+  'copy_user_access',
 ]
 
 const ENTITY_AUDIT_TRIGGER = 'qvr124_it_fail_location_tag_audit'

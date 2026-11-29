@@ -5,6 +5,8 @@ import { User } from '../../entities/User'
 import { UserOrgMembership } from '../../entities/UserOrgMembership'
 import type { Principal } from '../../types/principal'
 import { visibleOrgIdsForAccessAdmin } from '../featureAccess/accessVisibilityScope'
+import { FeatureAccessResolver } from '../featureAccess/FeatureAccessResolver'
+import { CrossOrgAccessResolver } from './CrossOrgAccessResolver'
 
 export class SelfActionForbiddenError extends Error {
   override readonly name = 'SelfActionForbiddenError'
@@ -83,9 +85,11 @@ export async function assertNotLastActivePlatformAdmin(
 }
 
 /**
- * Cross-channel guard (R13): returns true when `principal` is a platform operator
- * OR holds `org-admin.users.manage` in `targetOrgId` (reusing QVR-176's
- * `visibleOrgIdsForAccessAdmin`).
+ * Cross-channel guard (R13): returns true when `principal` is a platform operator,
+ * holds `org-admin.users.manage` directly in `targetOrgId` (reusing QVR-176's
+ * `visibleOrgIdsForAccessAdmin`), OR reaches `targetOrgId` with non-stakeholder `'full'`
+ * cross-org access from its acting org while holding `org-admin.users.manage` for that
+ * target (e.g. a Network admin managing memberships in a portfolio-owned practice).
  */
 export async function canAdministerTargetOrg(
   dataSource: DataSource,
@@ -94,5 +98,21 @@ export async function canAdministerTargetOrg(
 ): Promise<boolean> {
   const allowed = await visibleOrgIdsForAccessAdmin(dataSource, principal)
   if (allowed == null) return true
-  return allowed.includes(targetOrgId)
+  if (allowed.includes(targetOrgId)) return true
+  const cross = new CrossOrgAccessResolver(dataSource)
+  const grants = await cross.resolveAccess(principal.orgId, targetOrgId, {
+    isAdmin: principal.isAdmin,
+    isPlatformAdmin: false,
+  })
+  const hasFullWritePath = grants.some(
+    (g) => g.accessLevel === 'full' && g.stakeholderOnly === false,
+  )
+  if (!hasFullWritePath) return false
+  const targetPrincipal: Principal = {
+    ...principal,
+    effectiveOrgId: targetOrgId,
+    isCrossOrg: targetOrgId !== principal.orgId,
+  }
+  const resolver = new FeatureAccessResolver(dataSource, targetPrincipal)
+  return resolver.isFeatureEnabled('org-admin.users.manage')
 }

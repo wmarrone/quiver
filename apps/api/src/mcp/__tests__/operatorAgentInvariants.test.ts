@@ -848,29 +848,50 @@ describe('Route allowlist, never-agent, job directory, and tool invariants', () 
   })
 
   it('mounts zero requirePhiAccess() handlers on any assistant bearer read or write route', async () => {
-    const ds = makeStubDataSource()
-    const { app } = await createApp({
-      dataSource: ds,
-      secrets: {
-        getSecretString: async () => 'test-secret-value-at-least-32-chars-long',
-        getSecretJson: async () => ({
-          sessionSecret: 'test-session-secret-value-at-least-32-chars',
-          stateSigningSecret: 'test-state-secret-value-at-least-32-chars',
-          clientId: 'test-client-id',
-          clientSecret: 'test-client-secret',
-        }),
-      } as never,
-      secretsManagerClient: {} as never,
-      encryptedFields: {
-        encrypt: async () => 'cipher',
-        decrypt: async () => 'plain',
-      } as never,
-      cognitoTestOverrides: {
-        idTokenVerifier: { verify: async () => ({ sub: 'test' }) } as never,
-        cognitoProvisioning: {} as never,
-        assistantCredentials: { clientId: 'asst', clientSecret: 'asst-secret' },
-      },
-    })
+    const envKeys = [
+      'COGNITO_APP_CLIENT_ID',
+      'COGNITO_USER_POOL_ID',
+      'COGNITO_OAUTH_BASE_URL',
+      'AWS_REGION',
+    ] as const
+    const savedEnv: Record<string, string | undefined> = {}
+    for (const k of envKeys) savedEnv[k] = process.env[k]
+    process.env.COGNITO_APP_CLIENT_ID ||= 'test-spa-client-id'
+    process.env.COGNITO_USER_POOL_ID ||= 'us-east-2_TestPool'
+    process.env.COGNITO_OAUTH_BASE_URL ||= 'https://auth.example.test'
+    process.env.AWS_REGION ||= 'us-east-2'
+
+    let app: Express
+    try {
+      const ds = makeStubDataSource()
+      ;({ app } = await createApp({
+        dataSource: ds,
+        secrets: {
+          getSecretString: async () => 'test-secret-value-at-least-32-chars-long',
+          getSecretJson: async () => ({
+            sessionSecret: 'test-session-secret-value-at-least-32-chars',
+            stateSigningSecret: 'test-state-secret-value-at-least-32-chars',
+            clientId: 'test-client-id',
+            clientSecret: 'test-client-secret',
+          }),
+        } as never,
+        secretsManagerClient: {} as never,
+        encryptedFields: {
+          encrypt: async () => 'cipher',
+          decrypt: async () => 'plain',
+        } as never,
+        cognitoTestOverrides: {
+          idTokenVerifier: { verify: async () => ({ sub: 'test' }) } as never,
+          cognitoProvisioning: {} as never,
+          assistantCredentials: { clientId: 'asst', clientSecret: 'asst-secret' },
+        },
+      }))
+    } finally {
+      for (const k of envKeys) {
+        if (savedEnv[k] === undefined) delete process.env[k]
+        else process.env[k] = savedEnv[k]
+      }
+    }
 
     type ExpressLayer = {
       name?: string

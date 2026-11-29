@@ -242,6 +242,7 @@ function sanitizeAccessHistoryDetails(
   if (after != null) out.after = after
   if (details.nonclinicalScope !== undefined) out.nonclinicalScope = details.nonclinicalScope
   if (details.operatingUnitSlugs !== undefined) out.operatingUnitSlugs = details.operatingUnitSlugs
+  if (details.assistant !== undefined) out.assistant = details.assistant
   return out
 }
 
