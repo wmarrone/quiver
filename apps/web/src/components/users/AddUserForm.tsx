@@ -5,7 +5,7 @@ import { useOrgContext } from '@/hooks/useOrgContext'
 import { useCreateUserMutation } from '@/hooks/useUsers'
 import { createNotifyFormErrors } from '@/lib/formErrors'
 import { useApiClient } from '@/providers/ApiClientProvider'
-import type { AuthDomainEligibleOrgResponse, LocationResponse } from '@quiver/types'
+import type { AuthDomainEligibleOrgResponse, UserWorkLocationOption } from '@quiver/types'
 import { addUserFormSchema, composeAddUserEmail } from '@quiver/types'
 import { ApiError } from '@quiver/api-client'
 import { zodResolver } from '@hookform/resolvers/zod'
@@ -70,7 +70,7 @@ function defaultHomeOrgSlug(
 type AddUserFormProps = {
   open: boolean
   onOpenChange: (open: boolean) => void
-  locationOptions: LocationResponse[]
+  locationOptions: UserWorkLocationOption[]
   /** When true, show Manager and Provider controls (practice and practice-group orgs). */
   showPracticeRoles: boolean
   /** When true, scope non-clinical grants to the practice group and group operating units. */

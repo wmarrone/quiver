@@ -2043,6 +2043,7 @@ export {
   type UserAccessHistoryItem,
   type UserAccessHistoryResponse,
   type UserAccessResponse,
+  type UserWorkLocationOption,
   type VcpBindTargetLocation,
   type VcpBindTargetOperatingUnit,
   type VcpBindTargetsResponse,
@@ -2060,5 +2061,7 @@ export {
   userAccessHistoryItemSchema,
   userAccessHistoryResponseSchema,
   userAccessResponseSchema,
+  userWorkLocationOptionSchema,
+  userWorkLocationOptionsResponseSchema,
   vcpBindTargetsResponseSchema,
 } from './schemas/featureAssignments.js'

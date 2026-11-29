@@ -407,4 +407,85 @@ describeOrSkip('QVR-176 host gates, mixed-scope practice isolation & R7 flip (AC
     expect(credSlugs).not.toContain(locCredC.slug)
     expect(credSlugs).not.toContain(netOrgCred.slug)
   })
+
+  it('AC12 / R7 flip parity: post-flip R9a not-assigned role-eligible counts match IWMS_NETWORK_ASSIGNED_FLIP summary delta exactly', async () => {
+    const runFlipAndReadSummary = async () => {
+      const qr = AppDataSource.createQueryRunner()
+      try {
+        await new IwmsNetworkAssignedFlip1745645100141().up(qr)
+      } finally {
+        await qr.release()
+      }
+      const row = await AppDataSource.getRepository(AuditLog).findOne({
+        where: { action: 'IWMS_NETWORK_ASSIGNED_FLIP' },
+        order: { id: 'DESC' },
+      })
+      expect(row).not.toBeNull()
+      const lostByKey = (row!.details?.membershipsLostByKey ?? {}) as Record<string, number>
+      return {
+        facilities: Number(lostByKey['operational.facilities.manage'] ?? 0),
+        equipment: Number(lostByKey['operational.equipment.manage'] ?? 0),
+        distinct: Number(row!.details?.distinctMembershipsLost ?? 0),
+      }
+    }
+
+    // Baseline before adding a fresh regular Network
+    const before = await runFlipAndReadSummary()
+
+    // Seed a fresh regular Network with 2 role-eligible org_admins (admin1, admin2) and 1 org_user (staff, ineligible by default)
+    const f = await seedNetworkFixture()
+    const current: SessionState = { userId: f.admin1.id }
+    const app = makeTestApp(() => current)
+
+    // Assign facilities (not equipment) to admin2 -> in this Network:
+    //   facilities not-assigned = 1 (admin1 only)
+    //   equipment  not-assigned = 2 (admin1, admin2)
+    //   distinct   not-assigned = 2 (admin1, admin2)
+    expect(
+      (
+        await request(app)
+          .post(`/api/users/${f.admin2.slug}/memberships/${f.net.slug}/feature-assignments`)
+          .send({
+            featureKey: 'operational.facilities.manage',
+            practices: 'all',
+            reasonCode: 'role_responsibility',
+          })
+      ).status,
+    ).toBe(201)
+
+    // Pull post-flip R9a access for every member of this Network (per Combined Release Runbook step 2)
+    const members = [f.admin1, f.admin2, f.staff]
+    let r9aNotAssignedFacilities = 0
+    let r9aNotAssignedEquipment = 0
+    const r9aDistinctUsers = new Set<string>()
+
+    for (const u of members) {
+      const accessRes = await request(app).get(`/api/users/${u.slug}/access?orgSlug=${f.net.slug}`)
+      expect(accessRes.status).toBe(200)
+      const hat = (
+        accessRes.body.hats as Array<{
+          features: Array<{ featureKey: string; granted: boolean; reason?: string }>
+        }>
+      )[0]!
+      const fac = hat.features.find((feat) => feat.featureKey === 'operational.facilities.manage')
+      const eq = hat.features.find((feat) => feat.featureKey === 'operational.equipment.manage')
+      if (fac != null && !fac.granted && fac.reason === 'not-assigned') {
+        r9aNotAssignedFacilities += 1
+        r9aDistinctUsers.add(u.slug)
+      }
+      if (eq != null && !eq.granted && eq.reason === 'not-assigned') {
+        r9aNotAssignedEquipment += 1
+        r9aDistinctUsers.add(u.slug)
+      }
+    }
+
+    expect(r9aNotAssignedFacilities).toBeGreaterThanOrEqual(1)
+    expect(r9aNotAssignedEquipment).toBeGreaterThanOrEqual(2)
+    expect(r9aDistinctUsers.size).toBeGreaterThanOrEqual(2)
+
+    const after = await runFlipAndReadSummary()
+    expect(after.facilities - before.facilities).toBe(r9aNotAssignedFacilities)
+    expect(after.equipment - before.equipment).toBe(r9aNotAssignedEquipment)
+    expect(after.distinct - before.distinct).toBe(r9aDistinctUsers.size)
+  })
 })

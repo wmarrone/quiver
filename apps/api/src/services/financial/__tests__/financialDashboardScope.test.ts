@@ -235,4 +235,28 @@ describe('resolveFinancialDashboardScope practiceSlug', () => {
     })
     expect(result).toEqual({ ok: true, locationIds: [], focusOrgId: undefined })
   })
+
+  it('does not throw when a caller omits principal', async () => {
+    const { res: resPractice } = makeRes()
+    const practiceResult = await resolveFinancialDashboardScope({
+      req: makeReq({ practiceSlug: 'arrow' }),
+      res: resPractice,
+      dataSource: makeDs({ practice: { id: 20, slug: 'arrow' } }),
+      rollupService: rollup as never,
+      effectiveOrgId: 1,
+      nonclinicalScope: { kind: 'unrestricted' },
+    })
+    expect(practiceResult).toEqual({ ok: true, locationIds: undefined, focusOrgId: 20 })
+
+    const { res: resWhole } = makeRes()
+    const wholeResult = await resolveFinancialDashboardScope({
+      req: makeReq({}),
+      res: resWhole,
+      dataSource: makeDs({}),
+      rollupService: rollup as never,
+      effectiveOrgId: 1,
+      nonclinicalScope: { kind: 'unrestricted' },
+    })
+    expect(wholeResult).toEqual({ ok: true, locationIds: undefined, focusOrgId: undefined })
+  })
 })

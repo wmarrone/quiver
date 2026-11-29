@@ -1,21 +1,30 @@
 import request from 'supertest'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { NONCLINICAL_SCOPE_BY_KEY } from '@quiver/types'
 import { AppDataSource } from '../../db/data-source'
 import { AuditLog } from '../../entities/AuditLog'
+import { AuthDomain } from '../../entities/AuthDomain'
+import { AuthDomainOrgMembership } from '../../entities/AuthDomainOrgMembership'
+import { OperatingUnit } from '../../entities/OperatingUnit'
 import { OrgFeatureGrant } from '../../entities/OrgFeatureGrant'
 import { User } from '../../entities/User'
+import { UserOperatingUnitGrant } from '../../entities/UserOperatingUnitGrant'
+import { UserOrgMembership } from '../../entities/UserOrgMembership'
 import type { BearerAuditEvent } from '../../middleware/assistantBearer'
 import { getUserAccessReport } from '../../services/featureAccess/accessVisibilityService'
 import { buildPrincipalForMembership } from '../../services/featureAccess/accessVisibilityScope'
 import {
   createOrgWithMaterializedGrants,
   saveTestMembership,
+  saveTestUser,
   type SessionState,
 } from '../helpers/practiceGroupTestFixtures'
 import {
+  AUD_PRACTICE_TYPE,
   makeComposedBearerApp,
   makeTestApp,
   NETWORK_TYPE,
+  seedLocation,
   seedNetworkFixture,
 } from './networkFeatureAssignmentsTestHarness'
 
@@ -410,5 +419,248 @@ describeOrSkip('QVR-176 access visibility, audit diffs & assistant parity (AC9â€
       firstName: 'Blocked',
     })
     expect(blockedUserPatch.status).toBe(403)
+  })
+
+  it('R1 review fixes: R9c cross-org slug isolation, org-level overrides, assistant channel, role-only USER_UPDATED, /api/users/location-options, and R9b unit-scope', async () => {
+    const f = await seedNetworkFixture()
+    const otherNet = await createOrgWithMaterializedGrants(
+      `QVR176 OtherNetR1 ${f.tag}`,
+      NETWORK_TYPE,
+      false,
+    )
+    const netHqLoc = await seedLocation(f.net, `Net HQ ${f.tag}`)
+    const netDomain = await AppDataSource.getRepository(AuthDomain).findOneByOrFail({
+      domain: `qvr176-${f.tag}.example.com`,
+    })
+    await AppDataSource.getRepository(AuthDomainOrgMembership).save(
+      AppDataSource.getRepository(AuthDomainOrgMembership).create({
+        authDomainId: netDomain.id,
+        orgId: otherNet.id,
+        isOwner: false,
+        jitEnabled: false,
+        isPrimaryForJit: false,
+      }),
+    )
+    let current: SessionState | undefined = { userId: f.operator.id }
+    const app = makeTestApp(() => current)
+
+    // 1. BH176C-3: Operator edits admin2's membership in unrelated otherNet while X-Org-Context is f.net
+    const addOtherMem = await request(app)
+      .post(`/api/users/${f.admin2.slug}/memberships`)
+      .set('X-Org-Context', f.net.slug)
+      .send({ orgSlug: otherNet.slug, isAdmin: false, isProvider: false })
+    expect(addOtherMem.status).toBe(201)
+
+    // Also seed a synthetic historical audit row whose effectiveOrgId = f.net.id but details.orgSlug = otherNet.slug
+    await AppDataSource.getRepository(AuditLog).save(
+      AppDataSource.getRepository(AuditLog).create({
+        actorUserId: f.operator.id,
+        actorOrgId: f.operator.orgId,
+        effectiveOrgId: f.net.id,
+        action: 'MEMBERSHIP_UPDATED',
+        resourceType: 'user',
+        resourceId: f.admin2.id,
+        ipAddress: '127.0.0.1',
+        details: { orgSlug: otherNet.slug, changes: { isAdmin: { before: false, after: true } } },
+      }),
+    )
+
+    // 2. RD176C1-2a / BH176C-5: Operator updates org-level feature overrides on f.net (from Platform org) AND on otherNet
+    const netOverridesRes = await request(app).get(
+      `/api/orgs/${f.net.slug}/feature-access/overrides`,
+    )
+    expect(netOverridesRes.status).toBe(200)
+    expect(
+      (
+        await request(app)
+          .put(`/api/orgs/${f.net.slug}/feature-access/overrides`)
+          .send({ featureOverrides: netOverridesRes.body.featureOverrides })
+      ).status,
+    ).toBe(204)
+
+    const otherOverridesRes = await request(app).get(
+      `/api/orgs/${otherNet.slug}/feature-access/overrides`,
+    )
+    expect(otherOverridesRes.status).toBe(200)
+    expect(
+      (
+        await request(app)
+          .put(`/api/orgs/${otherNet.slug}/feature-access/overrides`)
+          .send({ featureOverrides: otherOverridesRes.body.featureOverrides })
+      ).status,
+    ).toBe(204)
+
+    // 3. RD176C1-2b: Seed an assistant-attributed USER_UPDATED role edit without details.channel
+    //    (only details.assistant present) -> R9c must report channel === 'assistant', not 'web'
+    await AppDataSource.getRepository(AuditLog).save(
+      AppDataSource.getRepository(AuditLog).create({
+        actorUserId: f.admin1.id,
+        actorOrgId: f.net.id,
+        effectiveOrgId: f.net.id,
+        action: 'USER_UPDATED',
+        resourceType: 'user',
+        resourceId: f.admin2.id,
+        ipAddress: '127.0.0.1',
+        details: {
+          assistant: { oauthClientId: 'qvr176-test-client' },
+          changed: ['isAdmin'],
+          before: { isAdmin: false },
+          after: { isAdmin: true },
+        },
+      }),
+    )
+
+    // 4. RD176C1-2c: Profile-only PATCH (firstName/lastName) vs role-flag PATCH (isAdmin)
+    current = { userId: f.admin1.id }
+    expect(
+      (
+        await request(app)
+          .patch(`/api/users/${f.admin2.slug}`)
+          .send({ firstName: 'RenamedOnly', lastName: 'ProfileEdit' })
+      ).status,
+    ).toBe(200)
+    expect(
+      (await request(app).patch(`/api/users/${f.admin2.slug}`).send({ isAdmin: false })).status,
+    ).toBe(200)
+
+    // Now inspect R9c as Network admin1 (who administers f.net ONLY, never otherNet)
+    const histRes = await request(app).get(`/api/users/${f.admin2.slug}/access-history?limit=50`)
+    expect(histRes.status).toBe(200)
+    const items = histRes.body.items as Array<{
+      action: string
+      orgSlug: string | null
+      channel: string
+      details: Record<string, unknown> | null
+    }>
+
+    // BH176C-3: Zero mentions of otherNet.slug anywhere in items or details
+    expect(JSON.stringify(items)).not.toContain(otherNet.slug)
+
+    // RD176C1-2a / BH176C-5: Org-level FEATURE_OVERRIDE_UPDATED for f.net IS included (and NOT otherNet)
+    const overrideItems = items.filter((i) => i.action === 'FEATURE_OVERRIDE_UPDATED')
+    expect(overrideItems.length).toBeGreaterThanOrEqual(1)
+    expect(overrideItems.every((i) => i.orgSlug === f.net.slug)).toBe(true)
+
+    // RD176C1-2b: Assistant-attributed row has channel === 'assistant'
+    const assistantUserUpdate = items.find(
+      (i) => i.action === 'USER_UPDATED' && i.details?.assistant != null,
+    )
+    expect(assistantUserUpdate).toBeDefined()
+    expect(assistantUserUpdate!.channel).toBe('assistant')
+
+    // RD176C1-2c: Name-only edit is excluded; role edit (isAdmin) is included
+    expect(JSON.stringify(items)).not.toContain('RenamedOnly')
+    expect(
+      items.some(
+        (i) =>
+          i.action === 'USER_UPDATED' &&
+          Array.isArray(i.details?.changed) &&
+          (i.details.changed as string[]).includes('isAdmin') &&
+          i.channel === 'web',
+      ),
+    ).toBe(true)
+
+    // 5. RD176C1-3: Network admin1 (no facilities assignment) gets 403 on /api/locations
+    //    AND 200 on /api/users/location-options returning Net HQ; caller without org-admin.users.manage gets 403
+    expect((await request(app).get('/api/locations')).status).toBe(403)
+    const locOptsRes = await request(app).get('/api/users/location-options')
+    expect(locOptsRes.status).toBe(200)
+    expect(
+      (locOptsRes.body as Array<{ id: number; slug: string; name: string }>).some(
+        (o) => o.id === netHqLoc.id && o.slug === netHqLoc.slug && o.name === netHqLoc.name,
+      ),
+    ).toBe(true)
+
+    current = { userId: f.staff.id }
+    expect((await request(app).get('/api/users/location-options')).status).toBe(403)
+
+    // 6. BH176C-4: Unit-scoped practice manager calling R9b sees only members within their operating-unit scope
+    const prac = await createOrgWithMaterializedGrants(
+      `QVR176 UnitScopePrac ${f.tag}`,
+      AUD_PRACTICE_TYPE,
+      false,
+    )
+    const unitA = await AppDataSource.getRepository(OperatingUnit).save(
+      AppDataSource.getRepository(OperatingUnit).create({
+        orgId: prac.id,
+        name: `Unit A ${f.tag}`,
+        deactivatedAt: null,
+      }),
+    )
+    const unitB = await AppDataSource.getRepository(OperatingUnit).save(
+      AppDataSource.getRepository(OperatingUnit).create({
+        orgId: prac.id,
+        name: `Unit B ${f.tag}`,
+        deactivatedAt: null,
+      }),
+    )
+    const pracDomain = `prac-unit-${f.tag}.example.com`
+    const unitAdmin = await saveTestUser(prac, {
+      isAdmin: true,
+      isProvider: false,
+      domain: pracDomain,
+      prefix: 'uadm',
+    })
+    const unitsScopeCode = NONCLINICAL_SCOPE_BY_KEY.get('units')!.code
+    await saveTestMembership(unitAdmin.id, prac.id, { isAdmin: true, isProvider: false })
+    await AppDataSource.getRepository(UserOrgMembership).update(
+      { userId: unitAdmin.id, orgId: prac.id },
+      { nonclinicalScope: unitsScopeCode },
+    )
+    await AppDataSource.getRepository(UserOperatingUnitGrant).save(
+      AppDataSource.getRepository(UserOperatingUnitGrant).create({
+        userId: unitAdmin.id,
+        orgId: prac.id,
+        operatingUnitId: unitA.id,
+      }),
+    )
+
+    const memberInUnitA = await saveTestUser(prac, {
+      isAdmin: false,
+      isProvider: false,
+      domain: pracDomain,
+      prefix: 'mema',
+    })
+    await saveTestMembership(memberInUnitA.id, prac.id, { isAdmin: false, isProvider: false })
+    await AppDataSource.getRepository(UserOrgMembership).update(
+      { userId: memberInUnitA.id, orgId: prac.id },
+      { nonclinicalScope: unitsScopeCode },
+    )
+    await AppDataSource.getRepository(UserOperatingUnitGrant).save(
+      AppDataSource.getRepository(UserOperatingUnitGrant).create({
+        userId: memberInUnitA.id,
+        orgId: prac.id,
+        operatingUnitId: unitA.id,
+      }),
+    )
+
+    const memberInUnitB = await saveTestUser(prac, {
+      isAdmin: false,
+      isProvider: false,
+      domain: pracDomain,
+      prefix: 'memb',
+    })
+    await saveTestMembership(memberInUnitB.id, prac.id, { isAdmin: false, isProvider: false })
+    await AppDataSource.getRepository(UserOrgMembership).update(
+      { userId: memberInUnitB.id, orgId: prac.id },
+      { nonclinicalScope: unitsScopeCode },
+    )
+    await AppDataSource.getRepository(UserOperatingUnitGrant).save(
+      AppDataSource.getRepository(UserOperatingUnitGrant).create({
+        userId: memberInUnitB.id,
+        orgId: prac.id,
+        operatingUnitId: unitB.id,
+      }),
+    )
+
+    current = { userId: unitAdmin.id }
+    const r9bUnitRes = await request(app).get(`/api/orgs/${prac.slug}/feature-holders`)
+    expect(r9bUnitRes.status).toBe(200)
+    const visibleMemberSlugs = (r9bUnitRes.body.members as Array<{ userSlug: string }>).map(
+      (m) => m.userSlug,
+    )
+    expect(visibleMemberSlugs).toContain(unitAdmin.slug)
+    expect(visibleMemberSlugs).toContain(memberInUnitA.slug)
+    expect(visibleMemberSlugs).not.toContain(memberInUnitB.slug)
   })
 })

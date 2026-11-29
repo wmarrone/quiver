@@ -1,6 +1,7 @@
 import {
   userAccessHistoryResponseSchema,
   userAccessResponseSchema,
+  userWorkLocationOptionsResponseSchema,
   type AuthDomainEligibleOrgsResponse,
   type CreateUserOrgMembershipRequest,
   type CreateUserRequest,
@@ -14,6 +15,7 @@ import {
   type UserOrgMembershipListResponse,
   type UserOrgMembershipResponse,
   type UserResponse,
+  type UserWorkLocationOption,
 } from '@quiver/types'
 import type { ApiRequester } from './client.js'
 import { parseWithSchema } from './parseResponse.js'
@@ -52,6 +54,10 @@ export type UsersApi = {
   inviteFromEhrUser(body: EnsureUserFromEhrUserRequest, xOrgContext?: string): Promise<UserResponse>
   inviteEligibleOrgs(email: string, xOrgContext?: string): Promise<AuthDomainEligibleOrgsResponse>
   inviteDomains(xOrgContext?: string): Promise<InviteAuthDomainsResponse>
+  listLocationOptions(
+    query?: { includeDeactivated?: boolean },
+    xOrgContext?: string,
+  ): Promise<UserWorkLocationOption[]>
   listMemberships(userSlug: string, xOrgContext?: string): Promise<UserOrgMembershipListResponse>
   createMembership(
     userSlug: string,
@@ -96,6 +102,21 @@ export function createUsersApi(client: ApiRequester): UsersApi {
       return client.request<InviteAuthDomainsResponse>('GET', '/api/users/invite-domains', {
         ...ctx(xOrgContext),
       })
+    },
+
+    async listLocationOptions(query, xOrgContext) {
+      const raw = await client.request<unknown>('GET', '/api/users/location-options', {
+        ...ctx(xOrgContext),
+        query:
+          query?.includeDeactivated != null
+            ? { includeDeactivated: query.includeDeactivated }
+            : undefined,
+      })
+      return parseWithSchema(
+        userWorkLocationOptionsResponseSchema,
+        raw,
+        'users.listLocationOptions',
+      )
     },
 
     list(query, xOrgContext) {

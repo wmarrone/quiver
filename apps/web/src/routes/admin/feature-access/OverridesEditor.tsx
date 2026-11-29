@@ -115,6 +115,7 @@ export function OverridesEditor() {
       toast.success('Overrides saved.')
       await qc.invalidateQueries({ queryKey: ['featureAccessOverrides', orgSlug] })
       await qc.invalidateQueries({ queryKey: ['featureAccess'] })
+      await qc.invalidateQueries({ queryKey: ['orgFeatureHolders'] })
     },
     onError: () => toast.error('Could not save overrides.'),
   })
@@ -135,6 +136,7 @@ export function OverridesEditor() {
       await qc.invalidateQueries({ queryKey: ['featureAccessOverrides', orgSlug] })
       await qc.invalidateQueries({ queryKey: ['featureAccess'] })
       await qc.invalidateQueries({ queryKey: ['featureAccessApplyPreview', orgSlug] })
+      await qc.invalidateQueries({ queryKey: ['orgFeatureHolders'] })
     },
     onError: () => toast.error('Could not apply template.'),
   })
@@ -243,40 +245,68 @@ export function OverridesEditor() {
       ) : overridesQuery.isLoading ? (
         <p className="text-muted-foreground text-sm">Loading…</p>
       ) : (
-        <AppFeatureAccessAccordion
-          roles={overrideColumns}
-          roleLabel={roleColumnLabel}
-          holdersOrgSlug={orgSlug}
-          holderCounts={holdersQuery.data?.countsByFeature}
-          isRegularNetwork={isRegularNetwork}
-          getFeatureAccess={(featureKey, role) =>
-            matrix.features[featureKey]?.[role as OverrideRoleColumn] ?? 'disabled'
-          }
-          onFeatureAccessChange={(featureKey, role, next) =>
-            setMatrix((m) =>
-              setOverrideFeatureCell(m, featureKey, role as OverrideRoleColumn, next),
-            )
-          }
-          onClearNavSection={(sectionKey) =>
-            setMatrix((m) =>
-              selectedOrg != null
-                ? clearNavSectionInOverridesMatrix(m, sectionKey, overrideColumns, selectedOrg.type)
-                : m,
-            )
-          }
-          onEnableNavSection={(sectionKey) =>
-            setMatrix((m) =>
-              selectedOrg != null
-                ? enableNavSectionInOverridesMatrix(
-                    m,
-                    sectionKey,
-                    overrideColumns,
-                    selectedOrg.type,
-                  )
-                : m,
-            )
-          }
-        />
+        <>
+          {holdersQuery.isError ? (
+            <div
+              role="alert"
+              className="border-destructive/40 bg-destructive/5 flex flex-wrap items-center justify-between gap-2 rounded-md border px-3 py-2 text-xs"
+            >
+              <span className="text-destructive">
+                Holder counts could not be loaded. Editing overrides is still available.
+              </span>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => void holdersQuery.refetch()}
+              >
+                Retry counts
+              </Button>
+            </div>
+          ) : null}
+          <AppFeatureAccessAccordion
+            roles={overrideColumns}
+            roleLabel={roleColumnLabel}
+            holdersOrgSlug={orgSlug}
+            holderCounts={holdersQuery.data?.countsByFeature}
+            holdersStatus={
+              holdersQuery.isError ? 'error' : holdersQuery.isPending ? 'loading' : 'ready'
+            }
+            isRegularNetwork={isRegularNetwork}
+            getFeatureAccess={(featureKey, role) =>
+              matrix.features[featureKey]?.[role as OverrideRoleColumn] ?? 'disabled'
+            }
+            onFeatureAccessChange={(featureKey, role, next) =>
+              setMatrix((m) =>
+                setOverrideFeatureCell(m, featureKey, role as OverrideRoleColumn, next),
+              )
+            }
+            onClearNavSection={(sectionKey) =>
+              setMatrix((m) =>
+                selectedOrg != null
+                  ? clearNavSectionInOverridesMatrix(
+                      m,
+                      sectionKey,
+                      overrideColumns,
+                      selectedOrg.type,
+                    )
+                  : m,
+              )
+            }
+            onEnableNavSection={(sectionKey) =>
+              setMatrix((m) =>
+                selectedOrg != null
+                  ? enableNavSectionInOverridesMatrix(
+                      m,
+                      sectionKey,
+                      overrideColumns,
+                      selectedOrg.type,
+                    )
+                  : m,
+              )
+            }
+          />
+        </>
       )}
     </div>
   )

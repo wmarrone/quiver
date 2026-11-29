@@ -63,13 +63,14 @@ export async function resolveFinancialDashboardScope(args: {
   effectiveOrgId: number
   nonclinicalScope: NonclinicalScope
   homeOrgId?: number
-  principal: Principal
+  principal?: Principal
 }): Promise<FinancialResolvedScope> {
   const { req, res, dataSource, rollupService, effectiveOrgId, nonclinicalScope, principal } = args
   const homeOrgId = args.homeOrgId ?? effectiveOrgId
 
   async function resolveFilteredRollupOrgIds(): Promise<number[]> {
     const rollup = await rollupService.resolvePracticeOrgs(effectiveOrgId, homeOrgId)
+    if (principal == null) return rollup.orgIds
     const assigned = await resolveAssignedPractices(
       dataSource,
       principal,
@@ -285,7 +286,7 @@ export async function resolveFinancialDashboardScope(args: {
       scopeKind = 'tag'
       scopeSlug = tagSlug
     }
-  } else {
+  } else if (principal != null) {
     const assigned = await resolveAssignedPractices(
       dataSource,
       principal,

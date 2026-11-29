@@ -24,6 +24,7 @@ export function createUsersRouter(dataSource: DataSource): ReturnType<typeof Rou
   r.get('/', c.list)
   r.get('/invite-eligible-orgs', c.inviteEligibleOrgs)
   r.get('/invite-domains', c.inviteDomains)
+  r.get('/location-options', c.locationOptions)
   r.post('/', c.create)
   r.post('/invite-from-ehr', c.inviteFromEhrUser)
   r.get('/:slug/memberships/:orgSlug/feature-assignments', fa.listForMembership)

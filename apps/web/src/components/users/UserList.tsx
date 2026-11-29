@@ -14,13 +14,12 @@ import { UserListFeatureFilters } from '@/components/users/UserListFeatureFilter
 import { useCdrEhrUsersList } from '@/hooks/useCdrEhrUsers'
 import { useOrgFeatureHolders } from '@/hooks/useAccessVisibility'
 import { useClientPagination } from '@/hooks/useClientPagination'
-import { useFeatureAccessQuery } from '@/hooks/useFeatureAccess'
-import { useLocationsList } from '@/hooks/useLocations'
 import { useSessionQuery } from '@/hooks/useSession'
 import { useUserMembershipsNavVisibility } from '@/hooks/useUserMemberships'
 import {
   useInviteDomainsQuery,
   useInviteUserFromEhrUserMutation,
+  useUserLocationOptions,
   useUsersList,
 } from '@/hooks/useUsers'
 import { beginActAs } from '@/features/presenter/beginActAs'
@@ -256,7 +255,6 @@ export function UserList({
   const client = useApiClient()
   const qc = useQueryClient()
   const { data: session } = useSessionQuery()
-  const featureAccessQuery = useFeatureAccessQuery()
   const inviteDomainsQuery = useInviteDomainsQuery()
   const inviteFromEhrMut = useInviteUserFromEhrUserMutation()
   const onAdminOrgUsers = orgSlugFromRoute != null
@@ -272,14 +270,6 @@ export function UserList({
   const showPracticeRoles = practiceOrg || isPracticeGroupEffective
   const isPlatformEffective = effectiveOrgType === PLATFORM_ORG_TYPE_CODE
   const targetOrgSlug = orgSlugFromRoute ?? session?.principal.orgSlug ?? undefined
-
-  const canReadLocations = useMemo(() => {
-    const granted = featureAccessQuery.data?.features ?? []
-    return (
-      granted.includes('operational.facilities.manage') ||
-      granted.includes('org-admin.locations.manage')
-    )
-  }, [featureAccessQuery.data?.features])
 
   const featureHoldersQuery = useOrgFeatureHolders(
     targetOrgSlug,
@@ -331,12 +321,12 @@ export function UserList({
     includeDeactivated: showDeactivated,
     ...(roleFilter === ROLE_ADMIN ? { isAdmin: true } : {}),
     ...(roleFilter === ROLE_MEMBER ? { isAdmin: false } : {}),
-    ...(canReadLocations && locationFilter !== ALL ? { locationId: Number(locationFilter) } : {}),
+    ...(locationFilter !== ALL ? { locationId: Number(locationFilter) } : {}),
   })
 
   const ehrListQuery = useCdrEhrUsersList({ includeDeactivated: showDeactivated }, practiceOrg)
 
-  const locationsQuery = useLocationsList({ includeDeactivated: true }, canReadLocations)
+  const locationsQuery = useUserLocationOptions({ includeDeactivated: true })
 
   const locationNameById = useMemo(() => {
     const m = new Map<number, string>()
@@ -452,7 +442,7 @@ export function UserList({
   const filtersActive =
     search.trim().length > 0 ||
     roleFilter !== ALL ||
-    (canReadLocations && locationFilter !== ALL) ||
+    locationFilter !== ALL ||
     featureFilter !== ALL ||
     (isRegularNetwork && practiceFilter !== ALL) ||
     sourceFilter !== SOURCE_ALL ||
@@ -556,24 +546,22 @@ export function UserList({
               </Select>
             </div>
           ) : null}
-          {canReadLocations ? (
-            <div className="space-y-2">
-              <Label>Location</Label>
-              <Select value={locationFilter} onValueChange={setLocationFilter}>
-                <SelectTrigger className="w-full sm:w-48">
-                  <SelectValue placeholder="Location" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value={ALL}>All locations</SelectItem>
-                  {(locationsQuery.data ?? []).map((l) => (
-                    <SelectItem key={l.id} value={String(l.id)}>
-                      {l.name}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-          ) : null}
+          <div className="space-y-2">
+            <Label>Location</Label>
+            <Select value={locationFilter} onValueChange={setLocationFilter}>
+              <SelectTrigger className="w-full sm:w-48">
+                <SelectValue placeholder="Location" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value={ALL}>All locations</SelectItem>
+                {(locationsQuery.data ?? []).map((l) => (
+                  <SelectItem key={l.id} value={String(l.id)}>
+                    {l.name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
           <UserListFeatureFilters
             allValue={ALL}
             effectiveOrgType={effectiveOrgType}
@@ -650,7 +638,7 @@ export function UserList({
                 {practiceOrg ? <TableHead>Source</TableHead> : null}
                 <TableHead>Role</TableHead>
                 {practiceOrg ? <TableHead>EHR provider</TableHead> : null}
-                {canReadLocations ? <TableHead>Locations</TableHead> : null}
+                <TableHead>Locations</TableHead>
                 <TableHead>Status</TableHead>
                 <TableHead className="text-right">Actions</TableHead>
               </TableRow>
@@ -715,17 +703,15 @@ export function UserList({
                       )}
                     </TableCell>
                     {practiceOrg ? <TableCell>{ehrProviderBadge(row.ehrUser)}</TableCell> : null}
-                    {canReadLocations ? (
-                      <TableCell className="max-w-[220px] text-sm">
-                        {locationSummary == null ? (
-                          <span className="text-muted-foreground">—</span>
-                        ) : (
-                          <span className="line-clamp-2" title={locationSummary}>
-                            {locationSummary}
-                          </span>
-                        )}
-                      </TableCell>
-                    ) : null}
+                    <TableCell className="max-w-[220px] text-sm">
+                      {locationSummary == null ? (
+                        <span className="text-muted-foreground">—</span>
+                      ) : (
+                        <span className="line-clamp-2" title={locationSummary}>
+                          {locationSummary}
+                        </span>
+                      )}
+                    </TableCell>
                     <TableCell>
                       {status === 'deactivated' ? (
                         <Badge variant="outline">Deactivated</Badge>

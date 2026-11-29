@@ -228,3 +228,12 @@ export const vcpBindTargetsResponseSchema = z.object({
     }),
   ),
 })
+
+export const userWorkLocationOptionSchema = z.object({
+  id: z.number().int(),
+  slug: z.string(),
+  name: z.string(),
+  deactivatedAt: z.string().nullable(),
+})
+
+export const userWorkLocationOptionsResponseSchema = z.array(userWorkLocationOptionSchema)

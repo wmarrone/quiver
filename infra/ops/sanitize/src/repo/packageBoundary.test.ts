@@ -107,6 +107,7 @@ const APPROVED_APPLICATION_ROUTES = new Set<string>([
   'apps/api/src/routes/users.ts get /:slug/access',
   'apps/api/src/routes/users.ts get /:slug/access-history',
   'apps/api/src/routes/users.ts get /:slug/memberships/:orgSlug/feature-assignments',
+  'apps/api/src/routes/users.ts get /location-options',
   'apps/api/src/routes/users.ts post /:slug/memberships/:orgSlug/feature-assignments',
   'apps/api/src/routes/vcp.ts get /planner/bind-targets',
 ])

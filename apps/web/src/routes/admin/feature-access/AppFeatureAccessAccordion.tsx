@@ -53,6 +53,8 @@ type AppFeatureAccessAccordionBaseProps = {
   holdersOrgSlug?: string
   /** Optional featureKey -> holder count map for the selected org. */
   holderCounts?: Readonly<Record<string, number>>
+  /** Load state for holderCounts; shows `…` while loading and `—` on error instead of `0`. */
+  holdersStatus?: 'loading' | 'error' | 'ready'
   /** True when the selected org is a regular Network (shows per-person eligibility copy). */
   isRegularNetwork?: boolean
 }
@@ -126,6 +128,7 @@ function FeatureAccessCategoryTable({
   onClearNavSection,
   holdersOrgSlug,
   holderCounts,
+  holdersStatus = 'ready',
   isRegularNetwork = false,
 }: {
   sections: readonly FeatureAccessSectionRow[]
@@ -143,6 +146,7 @@ function FeatureAccessCategoryTable({
   onClearNavSection?: (sectionKey: NavSectionKey) => void
   holdersOrgSlug?: string
   holderCounts?: Readonly<Record<string, number>>
+  holdersStatus?: 'loading' | 'error' | 'ready'
   isRegularNetwork?: boolean
 }) {
   const showHolders = holdersOrgSlug != null && holdersOrgSlug.length > 0
@@ -279,12 +283,26 @@ function FeatureAccessCategoryTable({
                     })}
                     {showHolders ? (
                       <TableCell className="text-right text-xs">
-                        <Link
-                          to={`/admin/orgs/${encodeURIComponent(holdersOrgSlug)}/users?featureKey=${encodeURIComponent(f.key)}`}
-                          className="text-primary underline-offset-4 hover:underline"
-                        >
-                          {count}
-                        </Link>
+                        {holdersStatus === 'loading' ? (
+                          <span className="text-muted-foreground" aria-label="Loading holder count">
+                            …
+                          </span>
+                        ) : holdersStatus === 'error' ? (
+                          <span
+                            className="text-muted-foreground"
+                            title="Holder counts could not be loaded"
+                            aria-label="Holder count unavailable"
+                          >
+                            —
+                          </span>
+                        ) : (
+                          <Link
+                            to={`/admin/orgs/${encodeURIComponent(holdersOrgSlug)}/users?featureKey=${encodeURIComponent(f.key)}`}
+                            className="text-primary underline-offset-4 hover:underline"
+                          >
+                            {count}
+                          </Link>
+                        )}
                       </TableCell>
                     ) : null}
                   </TableRow>
@@ -306,6 +324,7 @@ export function AppFeatureAccessAccordion(props: AppFeatureAccessAccordionProps)
     onEnableNavSection,
     holdersOrgSlug,
     holderCounts,
+    holdersStatus,
     isRegularNetwork,
   } = props
   const { columns, columnGroups, columnLabel } = resolveColumns(props)
@@ -347,6 +366,7 @@ export function AppFeatureAccessAccordion(props: AppFeatureAccessAccordionProps)
               onClearNavSection={onClearNavSection}
               holdersOrgSlug={holdersOrgSlug}
               holderCounts={holderCounts}
+              holdersStatus={holdersStatus}
               isRegularNetwork={isRegularNetwork}
             />
           </div>
