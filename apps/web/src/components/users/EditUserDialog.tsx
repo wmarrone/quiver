@@ -2,6 +2,7 @@ import { usePatchCdrEhrUserMutation } from '@/hooks/useCdrEhrUsers'
 import { useSessionQuery } from '@/hooks/useSession'
 import { useUpdateUserMutation } from '@/hooks/useUsers'
 import { createNotifyFormErrors } from '@/lib/formErrors'
+import { MappingImpactPanel } from '@/components/cdr/MappingImpactPanel'
 import { NonclinicalAccessFields } from '@/components/users/NonclinicalAccessFields'
 import { UserWorkLocationsField } from '@/components/users/UserWorkLocationsField'
 import type { CdrEhrUserResponse, UserResponse, UserWorkLocationOption } from '@quiver/types'
@@ -216,6 +217,7 @@ export function EditUserDialog({
                       EHR provider flag manually set — won&apos;t change on EHR sync.
                     </FieldDescription>
                   ) : null}
+                  <MappingImpactPanel kind="ehr_staff_provider" compact />
                 </>
               ) : null}
             </FieldSet>

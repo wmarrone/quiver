@@ -564,3 +564,17 @@ Do not reopen these as a numbered phase of this page.
 - **Pre-launch billing purge.** The purge and CSV re-drive have been run for the two practices that had billing content. Do not run `cdr-billing-reprocess` again: invoiced, delivered, and collected dollars now have consumers (ADR-0009). Purge-and-reprocess of billing facts was a named hard-delete exception (also listed in the identity architecture soft-delete vs hard-delete summary). It is not an in-place replay. Dual-written kinds (`patient`, `visit`, `line_item`) already stamp-guard via `applyFeedRow` → `mergeEqualTrust`. CSV-only kinds (`invoice`/`sale`, `payment`, `refund`, `adjustment`) use `applyCsvOnlyFeedRow` with a blind `Object.assign` and no stamp comparison — that is the post-launch replay gap. Hearing-aid is an overlay (`applyHearingAidFeedRow`), not either path: the purge deletes `hearing_aid_feed` captures (not device rows) so a file reset can relink invoice/line FKs instead of hash-skipping.
 - **Unclaimed-practice retain-versus-drop.** The 90-day bucket lifecycle exists. There is no explicit never-onboarded policy beyond that clock.
 - **HIMSA NOAH ES.** Parallel track — different vendor, auth, and execution shape. It retires the Suno NOAH pass-through as a primary source; it does not retire the KB file upload. The rank member is reserved; the write path is not live. Watched-practice configuration is designed on that track, not here. Named in prose only — do not treat this page as the ES contract.
+
+## 17. Platform status findings
+
+Platform status (`/admin/status`) and `get_platform_status` evaluate the Suno file feed, Sage publish, and EHR sync continuously and surface these finding codes:
+
+- `inbound_drop_failed` (critical) — one or more inbound split drops failed in the last 7 days.
+- `inbound_count_mismatch` (warning) — one or more inbound drops had row-count mismatches in the last 7 days.
+- `inbound_missing_type` (warning) — one or more expected nightly feed file types are missing past grace.
+- `inbound_inbox_backlog` (warning) — unprocessed objects in the Suno inbox older than 2 hours.
+- `inbound_file_import_failed` (warning) — one or more claimed practice feed files failed to import.
+- `sage_publish_failed` (warning) — one or more Sage nightly publishes failed.
+- `ehr_test_failed` (warning) — a practice's latest EHR connection test failed.
+- `ehr_sync_failed` (warning) — a practice's latest EHR sync failed.
+- `ehr_sync_stale` (warning) — an auto-sync-enabled practice has no recent successful sync within 2× its effective interval.

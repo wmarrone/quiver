@@ -398,6 +398,16 @@ export function createOrgController(dataSource: DataSource): {
         )
         return
       }
+      const beforeSnap = {
+        name: o.name,
+        slug: o.slug,
+        type: o.type,
+        isHipaaCe: o.isHipaaCe,
+        isPracticeGroup: o.isPracticeGroup,
+        deactivatedAt: o.deactivatedAt != null ? o.deactivatedAt.toISOString() : null,
+        ehrSystem: o.ehrSystem,
+        ehrPracticeId: o.ehrPracticeId,
+      }
       if (parsed.value.name != null) {
         o.name = parsed.value.name
       }
@@ -616,6 +626,24 @@ export function createOrgController(dataSource: DataSource): {
                   providerFlagsCleared: disableRekey.providerFlagsCleared,
                 }
               : {}
+        const afterSnap = {
+          name: o.name,
+          slug: o.slug,
+          type: o.type,
+          isHipaaCe: o.isHipaaCe,
+          isPracticeGroup: o.isPracticeGroup,
+          deactivatedAt: o.deactivatedAt != null ? o.deactivatedAt.toISOString() : null,
+          ehrSystem: o.ehrSystem,
+          ehrPracticeId: o.ehrPracticeId,
+        }
+        const beforeDiff: Record<string, unknown> = {}
+        const afterDiff: Record<string, unknown> = {}
+        for (const key of Object.keys(beforeSnap) as Array<keyof typeof beforeSnap>) {
+          if (beforeSnap[key] !== afterSnap[key]) {
+            beforeDiff[key] = beforeSnap[key]
+            afterDiff[key] = afterSnap[key]
+          }
+        }
         await audit.log(
           {
             action: 'ORG_UPDATED',
@@ -624,6 +652,8 @@ export function createOrgController(dataSource: DataSource): {
             details: {
               slug: o.slug,
               patch: patchForAudit,
+              before: beforeDiff,
+              after: afterDiff,
               ...(enablingPracticeGroup ? { practiceGroupEnabled: true, membershipsUpgraded } : {}),
               ...rekeyAuditDetails,
             },

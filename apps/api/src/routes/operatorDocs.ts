@@ -7,6 +7,7 @@ export function createOperatorDocsRouter(): ReturnType<typeof ExpressRouter> {
   const c = createOperatorDocsController()
   r.use(requireOperator())
   r.get('/', c.list)
+  r.get('/search', c.search)
   r.get('/:slug', c.getBySlug)
   return r
 }

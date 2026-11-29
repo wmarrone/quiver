@@ -81,3 +81,11 @@ Open **Operational → Triage worklists**. The same `financial.dashboard.practic
 ## Who sees which dollars
 
 Practice managers, providers, and PCCs with `financial.dashboard.practice` see the practice view, including collected cash. Unit-scoped managers see only their granted clinics; the practice total on that screen is the sum of those clinics. A provider whose membership is nonclinical **none** is denied the dashboard (same gate as planner actuals) — the default-on feature key is not a substitute for a practice-wide or unit grant. Org admins with `financial.dashboard.portfolio` see the portfolio view.
+
+---
+
+## Platform status findings
+
+Platform status (`/admin/status`) and `get_platform_status` reuse the same freshness calculation (`latest` of file-feed billing import and HTTP harvest) and surface this finding code:
+
+- `financial_data_stale` (warning) — an active practice with an EHR connection has billing freshness older than 48 hours.

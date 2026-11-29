@@ -52,7 +52,7 @@ function conn(docs: Record<string, unknown[]>): StreamConn & { sql: string[] } {
 describe('scheduled_work_item.payload_json is ignored as a whole column (QVR-216)', () => {
   it('QVR-216-AC1: the map is version 17 and the column carries the ignore with no path children', () => {
     const loaded = loadMap(mapPath)
-    expect(loaded.map.map_version).toBe(17)
+    expect(loaded.map.map_version).toBe(18)
     const column = loaded.map.entries.find(
       (item) => item.table === 'scheduled_work_item' && item.column === 'payload_json',
     )
@@ -69,7 +69,7 @@ describe('scheduled_work_item.payload_json is ignored as a whole column (QVR-216
     // The current bytes are the unsigned version 17 draft (QVR-176 tables on top of
     // version 16). Mark signs it; until then a prod-clone pack is refused. The signed
     // version 14 and 15 rows bind to earlier map bytes.
-    expect(() => assertDetermined(loaded.mapSha256, 17, determinationPath, 'prod-clone')).toThrow(
+    expect(() => assertDetermined(loaded.mapSha256, 18, determinationPath, 'prod-clone')).toThrow(
       /not signed/,
     )
   })

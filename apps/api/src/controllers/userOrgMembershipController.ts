@@ -6,7 +6,19 @@ import {
   orgUsesNonclinicalGrants,
   orgUsesPracticeRoles,
   patchUserOrgMembershipRequestSchema,
+  PLATFORM_ORG_TYPE_CODE,
 } from '@quiver/types'
+import {
+  assertNotLastActivePlatformAdmin,
+  assertNotSelfDeactivateOrDemote,
+  canAdministerTargetOrg,
+  LastPlatformAdminError,
+  SelfActionForbiddenError,
+} from '../services/authz/userSafetyGuards'
+import {
+  revokeUserAssistantGrantsInTx,
+  type RevokedGrantSummary,
+} from '../services/assistant/revokeUserAssistantGrants'
 import { Org } from '../entities/Org'
 import { User } from '../entities/User'
 import { UserOrgMembership } from '../entities/UserOrgMembership'
@@ -92,7 +104,14 @@ async function loadUserInEffectiveOrg(
   return row
 }
 
-export function createUserOrgMembershipController(dataSource: DataSource): {
+export type UserOrgMembershipControllerDeps = {
+  onGrantsRevoked?: (revoked: readonly RevokedGrantSummary[]) => Promise<void>
+}
+
+export function createUserOrgMembershipController(
+  dataSource: DataSource,
+  deps: UserOrgMembershipControllerDeps = {},
+): {
   list: RequestHandler
   create: RequestHandler
   patch: RequestHandler
@@ -159,6 +178,23 @@ export function createUserOrgMembershipController(dataSource: DataSource): {
         problems.orgNotFound(res)
         return
       }
+      if (!(await canAdministerTargetOrg(dataSource, p, org.id))) {
+        await auditW(req).log({
+          action: 'AUTHZ_FORBIDDEN',
+          resourceType: 'org',
+          resourceId: org.id,
+          effectiveOrgId: org.id,
+          details: { reason: 'target_org_users_manage_required', orgSlug: org.slug },
+        })
+        sendProblem(
+          res,
+          403,
+          PROBLEM_TYPES.forbidden,
+          'Forbidden',
+          'You do not have permission to manage memberships in the target organization.',
+        )
+        return
+      }
       const existing = await dataSource.getRepository(UserOrgMembership).findOne({
         where: { userId: user.id, orgId: org.id },
       })
@@ -210,7 +246,7 @@ export function createUserOrgMembershipController(dataSource: DataSource): {
             operatingUnitSlugs: priorGrant!.operatingUnitSlugs,
           }
         : null
-      const saved = await dataSource.transaction(async (em) => {
+      const savedResult = await dataSource.transaction(async (em) => {
         const repo = em.getRepository(UserOrgMembership)
         let row = existing
         if (row != null) {
@@ -228,8 +264,22 @@ export function createUserOrgMembershipController(dataSource: DataSource): {
         }
         const persisted = await em.save(row)
         await replaceMembershipGrants(em, user.id, org.id, prepared.write, prepared.unitIds)
-        return persisted
+        let revokedGrants: RevokedGrantSummary[] = []
+        if (org.type === PLATFORM_ORG_TYPE_CODE && isAdmin) {
+          revokedGrants = await revokeUserAssistantGrantsInTx(em, {
+            req,
+            principal: p,
+            targetUserId: user.id,
+            targetUserSlug: user.slug,
+            reason: 'platform_admin_granted',
+          })
+        }
+        return { persisted, revokedGrants }
       })
+      const saved = savedResult.persisted
+      if (savedResult.revokedGrants.length > 0 && deps.onGrantsRevoked != null) {
+        await deps.onGrantsRevoked(savedResult.revokedGrants)
+      }
       await auditW(req).log({
         action: isReactivation ? 'MEMBERSHIP_UPDATED' : 'MEMBERSHIP_ADDED',
         resourceType: 'user',
@@ -304,12 +354,40 @@ export function createUserOrgMembershipController(dataSource: DataSource): {
         problems.orgNotFound(res)
         return
       }
+      if (!(await canAdministerTargetOrg(dataSource, p, org.id))) {
+        await auditW(req).log({
+          action: 'AUTHZ_FORBIDDEN',
+          resourceType: 'org',
+          resourceId: org.id,
+          effectiveOrgId: org.id,
+          details: { reason: 'target_org_users_manage_required', orgSlug: org.slug },
+        })
+        sendProblem(
+          res,
+          403,
+          PROBLEM_TYPES.forbidden,
+          'Forbidden',
+          'You do not have permission to manage memberships in the target organization.',
+        )
+        return
+      }
       const row = await dataSource.getRepository(UserOrgMembership).findOne({
         where: { userId: user.id, orgId: org.id, deactivatedAt: IsNull() },
       })
       if (row == null) {
         sendProblem(res, 404, PROBLEM_TYPES.notFound, 'Membership not found')
         return
+      }
+      if (parsed.value.isAdmin === false && row.isAdmin === true) {
+        try {
+          assertNotSelfDeactivateOrDemote(p, user.id, 'demote')
+        } catch (e) {
+          if (e instanceof SelfActionForbiddenError) {
+            sendProblem(res, 403, PROBLEM_TYPES.forbidden, 'Forbidden', e.message)
+            return
+          }
+          throw e
+        }
       }
       const currentGrant = await loadGrantDisplay(dataSource, user.id, org.id)
       if (subjectIsReadOnlyForCaller(p, currentGrant)) {
@@ -363,30 +441,56 @@ export function createUserOrgMembershipController(dataSource: DataSource): {
         res.json(toResponse(row, org, currentGrant))
         return
       }
-      await dataSource.transaction(async (em) => {
-        await em.save(row)
-        if (
-          org.id === user.orgId &&
-          (changed.includes('isAdmin') || changed.includes('isProvider'))
-        ) {
-          await em.getRepository(User).update(
-            { id: user.id },
-            {
-              isAdmin: row.isAdmin,
-              isProvider: row.isProvider,
-            },
-          )
+      const platformAdminChanged =
+        org.type === PLATFORM_ORG_TYPE_CODE && beforeIsAdmin !== row.isAdmin
+      let revokedGrants: RevokedGrantSummary[] = []
+      try {
+        await dataSource.transaction(async (em) => {
+          if (platformAdminChanged && !row.isAdmin) {
+            await assertNotLastActivePlatformAdmin(em, user.id)
+          }
+          await em.save(row)
+          if (
+            org.id === user.orgId &&
+            (changed.includes('isAdmin') || changed.includes('isProvider'))
+          ) {
+            await em.getRepository(User).update(
+              { id: user.id },
+              {
+                isAdmin: row.isAdmin,
+                isProvider: row.isProvider,
+              },
+            )
+          }
+          if (preparedGrant != null) {
+            await replaceMembershipGrants(
+              em,
+              user.id,
+              org.id,
+              preparedGrant.write,
+              preparedGrant.unitIds,
+            )
+          }
+          if (platformAdminChanged) {
+            revokedGrants = await revokeUserAssistantGrantsInTx(em, {
+              req,
+              principal: p,
+              targetUserId: user.id,
+              targetUserSlug: user.slug,
+              reason: row.isAdmin ? 'platform_admin_granted' : 'platform_admin_revoked',
+            })
+          }
+        })
+      } catch (e) {
+        if (e instanceof LastPlatformAdminError) {
+          sendProblem(res, 409, PROBLEM_TYPES.conflict, 'Conflict', e.message)
+          return
         }
-        if (preparedGrant != null) {
-          await replaceMembershipGrants(
-            em,
-            user.id,
-            org.id,
-            preparedGrant.write,
-            preparedGrant.unitIds,
-          )
-        }
-      })
+        throw e
+      }
+      if (revokedGrants.length > 0 && deps.onGrantsRevoked != null) {
+        await deps.onGrantsRevoked(revokedGrants)
+      }
       const beforeDiff: Record<string, unknown> = {}
       const afterDiff: Record<string, unknown> = {}
       if (changed.includes('isAdmin')) {
@@ -458,6 +562,23 @@ export function createUserOrgMembershipController(dataSource: DataSource): {
         problems.orgNotFound(res)
         return
       }
+      if (!(await canAdministerTargetOrg(dataSource, p, org.id))) {
+        await auditW(req).log({
+          action: 'AUTHZ_FORBIDDEN',
+          resourceType: 'org',
+          resourceId: org.id,
+          effectiveOrgId: org.id,
+          details: { reason: 'target_org_users_manage_required', orgSlug: org.slug },
+        })
+        sendProblem(
+          res,
+          403,
+          PROBLEM_TYPES.forbidden,
+          'Forbidden',
+          'You do not have permission to manage memberships in the target organization.',
+        )
+        return
+      }
       const row = await dataSource.getRepository(UserOrgMembership).findOne({
         where: { userId: user.id, orgId: org.id, deactivatedAt: IsNull() },
       })
@@ -475,9 +596,31 @@ export function createUserOrgMembershipController(dataSource: DataSource): {
         )
         return
       }
+      if (row.isAdmin) {
+        try {
+          assertNotSelfDeactivateOrDemote(p, user.id, 'remove_membership')
+        } catch (e) {
+          if (e instanceof SelfActionForbiddenError) {
+            sendProblem(res, 403, PROBLEM_TYPES.forbidden, 'Forbidden', e.message)
+            return
+          }
+          throw e
+        }
+      }
+      const priorGrant = await loadGrantDisplay(dataSource, user.id, org.id)
+      const beforeSnapshot = {
+        isAdmin: row.isAdmin,
+        isProvider: row.isProvider,
+        nonclinicalScope: priorGrant.nonclinicalScope,
+        operatingUnitSlugs: priorGrant.operatingUnitSlugs,
+      }
       let assignmentAudits: PrunedFeatureAssignmentAudit[] = []
+      let revokedGrants: RevokedGrantSummary[] = []
       try {
         assignmentAudits = await dataSource.transaction(async (em) => {
+          if (org.type === PLATFORM_ORG_TYPE_CODE && row.isAdmin) {
+            await assertNotLastActivePlatformAdmin(em, user.id)
+          }
           const activeCount = await em.getRepository(UserOrgMembership).count({
             where: { userId: user.id, deactivatedAt: IsNull() },
           })
@@ -487,6 +630,15 @@ export function createUserOrgMembershipController(dataSource: DataSource): {
           row.deactivatedAt = new Date()
           await em.getRepository(UserOrgMembership).save(row)
           await em.getRepository(UserOperatingUnitGrant).delete({ userId: user.id, orgId: org.id })
+          if (org.type === PLATFORM_ORG_TYPE_CODE && row.isAdmin) {
+            revokedGrants = await revokeUserAssistantGrantsInTx(em, {
+              req,
+              principal: p,
+              targetUserId: user.id,
+              targetUserSlug: user.slug,
+              reason: 'platform_admin_revoked',
+            })
+          }
           const revoked = await revokeActiveFeatureAssignmentsForMembership(
             em,
             user.id,
@@ -496,6 +648,10 @@ export function createUserOrgMembershipController(dataSource: DataSource): {
           return revoked.audits
         })
       } catch (e) {
+        if (e instanceof LastPlatformAdminError) {
+          sendProblem(res, 409, PROBLEM_TYPES.conflict, 'Conflict', e.message)
+          return
+        }
         if (e instanceof LastMembershipError) {
           sendProblem(
             res,
@@ -508,12 +664,15 @@ export function createUserOrgMembershipController(dataSource: DataSource): {
         }
         throw e
       }
+      if (revokedGrants.length > 0 && deps.onGrantsRevoked != null) {
+        await deps.onGrantsRevoked(revokedGrants)
+      }
       await auditW(req).log({
         action: 'MEMBERSHIP_REMOVED',
         resourceType: 'user',
         resourceId: user.id,
         effectiveOrgId: org.id,
-        details: { userSlug: user.slug, orgSlug: org.slug },
+        details: { userSlug: user.slug, orgSlug: org.slug, before: beforeSnapshot },
       })
       await emitPrunedFeatureAssignmentAudits(auditW(req), p, assignmentAudits)
       res.status(204).send()

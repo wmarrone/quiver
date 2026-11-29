@@ -31,6 +31,7 @@ import {
   type McpToolContext,
 } from '../mcp/mcpToolContract'
 import { buildPrincipalForUser } from '../services/auth/buildPrincipalForUser'
+import { isOperator } from '../services/authz/operatorAccess'
 import { readableOpsScope } from '../services/operational/readableOpsScope'
 import { toolResult } from '../mcp/mcpToolResult'
 import {
@@ -51,8 +52,11 @@ import {
   type McpToolOutcome,
 } from '../mcp/tools'
 import { type AssistantLimiter } from '../services/assistant/assistantLimiter'
+import type { AssistantConfirmTokenStore } from '../services/assistant/assistantConfirmToken'
 import type { AssistantDeactivateTokenStore } from '../services/assistant/assistantDeactivateToken'
+import type { AssistantGrantService } from '../services/assistant/AssistantGrantService'
 import type { AssistantWriteIdempotencyStore } from '../services/assistant/assistantWriteIdempotency'
+import type { PlatformSettingsService } from '../services/platformSettings/PlatformSettingsService'
 import type { Principal } from '../types/principal'
 import { clientIpFromRequest } from '../util/request'
 
@@ -89,8 +93,12 @@ export type AssistantMcpDeps = {
   writePerDay?: () => Promise<number | 'invalid'>
   writeIdempotency?: AssistantWriteIdempotencyStore
   deactivateTokens?: AssistantDeactivateTokenStore
+  confirmTokens?: AssistantConfirmTokenStore
   deactivatePerHour?: () => Promise<number | 'invalid'>
   dataSource?: DataSource
+  platformSettings?: PlatformSettingsService
+  grants?: AssistantGrantService
+  oauthClientId?: string
 }
 
 function originAllowed(req: Request): boolean {
@@ -283,6 +291,8 @@ type ActingCall = {
   principal: Principal | null
   source: ActingOrgSource
   actingOrgId: number | null
+  /** Target org slug sent via server-side `X-Org-Context` when `source === 'operator'` (R2). */
+  xOrgContext?: string
 }
 
 async function finishTool(
@@ -341,8 +351,11 @@ function rejectedArguments(tool: McpTool, error: z.ZodError, input: unknown): st
 }
 
 /** Org id for hashes and tokens. Missing means the call cannot run. */
-function hashOrgId(actingOrgId: number | null, principal: Principal | null): number | null {
-  const id = actingOrgId ?? principal?.homeOrgId
+function hashOrgId(acting: ActingCall, principal: Principal | null): number | null {
+  const id =
+    acting.actingOrgId ??
+    (acting.source === 'operator' ? acting.principal?.effectiveOrgId : null) ??
+    principal?.homeOrgId
   return typeof id === 'number' && Number.isInteger(id) && id > 0 ? id : null
 }
 
@@ -371,18 +384,34 @@ function toolExecuteContext(
     writePerMinute: caps.perMinute,
     writePerDay: caps.perDay,
     actingOrgId: acting.actingOrgId,
+    ...(acting.xOrgContext != null ? { xOrgContext: acting.xOrgContext } : {}),
+    actingOrgSource: acting.source,
+    ...(req.principal != null ? { outerPrincipal: req.principal } : {}),
     effectiveActingOrgId,
     ...(req.principal?.homeOrgId != null ? { defaultOrgId: req.principal.homeOrgId } : {}),
     ...(deps.writeIdempotency != null ? { writeIdempotency: deps.writeIdempotency } : {}),
     ...(deps.deactivateTokens != null ? { deactivateTokens: deps.deactivateTokens } : {}),
+    ...(deps.confirmTokens != null ? { confirmTokens: deps.confirmTokens } : {}),
     ...(deps.dataSource != null ? { dataSource: deps.dataSource } : {}),
+    ...(deps.platformSettings != null ? { platformSettings: deps.platformSettings } : {}),
+    ...(deps.grants != null ? { grants: deps.grants } : {}),
+    ...(deps.oauthClientId != null ? { oauthClientId: deps.oauthClientId } : {}),
     ...(tool.audit === 'self'
       ? { audit: toolAuditLog(req, acting.principal ?? undefined, acting.source) }
       : {}),
   }
 }
 
-type ActingResolution = ActingCall | { denied: true; readableSlug?: string }
+type ActingResolution =
+  | ActingCall
+  | { denied: true; readableSlug?: string; deactivatedOrgContext?: true }
+
+const DEACTIVATED_ORG_CONTEXT_TOOL_BODY = {
+  type: PROBLEM_TYPES.crossOrgDenied,
+  title: 'Invalid organization context',
+  status: 403,
+  detail: 'The requested organization does not exist or is inactive.',
+} as const
 
 /**
  * An active org the caller can read and cannot act as.
@@ -415,6 +444,32 @@ async function resolveActingCall(
   }
   const userId = outer?.homeUserId
   if (deps.dataSource == null || userId == null) return { denied: true }
+
+  // R2: Operator acting-org admission wins even when the operator also holds a membership in target org.
+  if (outer != null && isOperator(outer)) {
+    if (orgSlug === outer.homeOrgSlug) {
+      return { principal: outer, source: 'default', actingOrgId: null }
+    }
+    const target = await deps.dataSource.getRepository(Org).findOne({
+      where: { slug: orgSlug },
+    })
+    if (target == null) return { denied: true }
+    if (target.deactivatedAt != null) {
+      return { denied: true, deactivatedOrgContext: true }
+    }
+    return {
+      principal: {
+        ...outer,
+        effectiveOrgId: target.id,
+        effectiveOrgSlug: target.slug,
+        effectiveOrgType: target.type,
+      },
+      source: 'operator',
+      actingOrgId: null,
+      xOrgContext: target.slug,
+    }
+  }
+
   const user = await deps.dataSource.getRepository(User).findOne({
     where: { id: userId },
     relations: ['org'],
@@ -507,19 +562,21 @@ async function handleMessage(
         kind: 'denied',
         principal: outer,
         audit: { actingOrgSource: 'default' },
-        ...(resolved.readableSlug != null
-          ? {
-              body: orgNotMemberReadOnlyToolBody(
-                resolved.readableSlug,
-                ORG_NOT_MEMBER_READ_ONLY_DETAIL,
-              ),
-            }
-          : {}),
+        ...(resolved.deactivatedOrgContext === true
+          ? { body: { ...DEACTIVATED_ORG_CONTEXT_TOOL_BODY } }
+          : resolved.readableSlug != null
+            ? {
+                body: orgNotMemberReadOnlyToolBody(
+                  resolved.readableSlug,
+                  ORG_NOT_MEMBER_READ_ONLY_DETAIL,
+                ),
+              }
+            : {}),
       },
       outerActing,
     )
   }
-  const effectiveActingOrgId = hashOrgId(resolved.actingOrgId, outer)
+  const effectiveActingOrgId = hashOrgId(resolved, outer)
   if (effectiveActingOrgId == null) {
     return finishTool(
       req,

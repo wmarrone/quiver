@@ -43,6 +43,7 @@ import { createQuestionnairesApi, type QuestionnairesApi } from './questionnaire
 import { createConsentDocumentsApi, type ConsentDocumentsApi } from './consentDocuments.js'
 import { createDefinitionsApi, type DefinitionsApi } from './definitions.js'
 import { createOperatorDocsApi, type OperatorDocsApi } from './operatorDocs.js'
+import { createOperatorApi, type OperatorApi } from './operator.js'
 import { createOperationalImportApi, type OperationalImportApi } from './operationalImport.js'
 import {
   createOperatorBackgroundWorkApi,
@@ -208,6 +209,7 @@ export class ApiClient implements ApiRequester {
   readonly questionnaires: QuestionnairesApi
   readonly consentDocuments: ConsentDocumentsApi
   readonly definitions: DefinitionsApi
+  readonly operator: OperatorApi
   readonly operatorDocs: OperatorDocsApi
   readonly operatorBackgroundWork: OperatorBackgroundWorkApi
   readonly operationalImport: OperationalImportApi
@@ -256,6 +258,7 @@ export class ApiClient implements ApiRequester {
     this.questionnaires = createQuestionnairesApi(this)
     this.consentDocuments = createConsentDocumentsApi(this)
     this.definitions = createDefinitionsApi(this)
+    this.operator = createOperatorApi(this)
     this.operatorDocs = createOperatorDocsApi(this)
     this.operatorBackgroundWork = createOperatorBackgroundWorkApi(this)
     this.operationalImport = createOperationalImportApi(this)

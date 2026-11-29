@@ -265,6 +265,7 @@ describe('PlatformSettingsService', () => {
       platform: {
         assistantMcp: false,
         assistantMcpWrite: false,
+        assistantMcpOperator: false,
         assistantMcpWritePerMinute: 300,
         assistantMcpWritePerDay: 0,
         assistantMcpDeactivatePerHour: 60,
@@ -289,6 +290,7 @@ describe('PlatformSettingsService', () => {
       'platform.assistant_mcp',
       'platform.assistant_mcp_deactivate_per_hour',
       'platform.assistant_mcp_ip_per_minute',
+      'platform.assistant_mcp_operator',
       'platform.assistant_mcp_user_per_minute',
       'platform.assistant_mcp_write',
       'platform.assistant_mcp_write_per_day',
@@ -343,6 +345,7 @@ describe('PlatformSettingsService', () => {
       platform: {
         assistantMcp: false,
         assistantMcpWrite: false,
+        assistantMcpOperator: false,
         assistantMcpWritePerMinute: 300,
         assistantMcpWritePerDay: 0,
         assistantMcpDeactivatePerHour: 60,
@@ -415,6 +418,7 @@ describe('PlatformSettingsService', () => {
     platform: {
       assistantMcp: false,
       assistantMcpWrite: false,
+      assistantMcpOperator: false,
       assistantMcpWritePerMinute: 300,
       assistantMcpWritePerDay: 0,
       assistantMcpDeactivatePerHour: 60,
@@ -609,6 +613,7 @@ describe('PlatformSettingsService', () => {
       platform: {
         assistantMcp: false,
         assistantMcpWrite: false,
+        assistantMcpOperator: false,
         assistantMcpWritePerMinute: 300,
         assistantMcpWritePerDay: 0,
         assistantMcpDeactivatePerHour: 60,
@@ -652,6 +657,7 @@ describe('PlatformSettingsService', () => {
       platform: {
         assistantMcp: false,
         assistantMcpWrite: false,
+        assistantMcpOperator: false,
         assistantMcpWritePerMinute: 300,
         assistantMcpWritePerDay: 0,
         assistantMcpDeactivatePerHour: 60,

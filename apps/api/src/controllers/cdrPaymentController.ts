@@ -13,6 +13,7 @@ import { CdrSourceCapture } from '../entities/CdrSourceCapture'
 import { Location } from '../entities/Location'
 import { CDR_AUDIT_ACTIONS } from '../audit/cdrAuditActions'
 import { PROBLEM_TYPES, sendProblem } from '../middleware/problemJson'
+import { canPrincipalAccessPhi } from '../services/authz/withinOrg'
 import { requireSlugParam } from '../util/resourceSlug'
 import { parseBoolQuery } from '../util/requestQuery'
 import { offsetSkip, parseOffsetListQuery } from '../util/offsetListQuery'
@@ -111,7 +112,7 @@ export function createCdrPaymentController(deps: MountCdrRoutesDeps): {
         .skip(offsetSkip(page, pageSize))
         .take(pageSize)
         .getRawAndEntities()
-      const canPhi = p.canAccessPhi === true
+      const canPhi = canPrincipalAccessPhi(p)
 
       const items = pageRows.map((payment, index) => {
         const raw = rawPage[index] as Record<string, unknown>
@@ -227,7 +228,7 @@ export function createCdrPaymentController(deps: MountCdrRoutesDeps): {
         dataSource.getRepository(CdrSourceCapture).findOneBy({ id: payment.sourceCaptureId }),
       ])
 
-      const canPhi = p.canAccessPhi === true
+      const canPhi = canPrincipalAccessPhi(p)
       const payload: CdrPaymentDetailResponse = {
         ...serializePaymentItem({
           payment,

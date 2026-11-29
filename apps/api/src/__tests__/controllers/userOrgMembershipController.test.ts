@@ -1,3 +1,4 @@
+import { PLATFORM_ORG_TYPE_CODE } from '@quiver/types'
 import express, { type Request, type RequestHandler } from 'express'
 import request from 'supertest'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -241,7 +242,22 @@ function adminPrincipal(effectiveOrgId: number): Principal {
     userId: 99,
     orgId: effectiveOrgId,
     orgSlug: 'admin-home',
+    orgType: PLATFORM_ORG_TYPE_CODE,
+    homeOrgType: PLATFORM_ORG_TYPE_CODE,
+    isAdmin: true,
+    effectiveOrgId,
+    effectiveOrgSlug: 'admin-home',
+    effectiveOrgType: 2,
+  })
+}
+
+function customerAdminPrincipal(effectiveOrgId: number): Principal {
+  return testPrincipal({
+    userId: 99,
+    orgId: effectiveOrgId,
+    orgSlug: 'admin-home',
     orgType: 2,
+    homeOrgType: 2,
     isAdmin: true,
     effectiveOrgId,
     effectiveOrgSlug: 'admin-home',
@@ -544,6 +560,26 @@ describe('userOrgMembershipController', () => {
       expect(res.status).toBe(201)
       expect(res.body.isProvider).toBe(false)
       expect(store.memberships.find((m) => m.orgId === 20)?.isProvider).toBe(false)
+    })
+
+    it('QVR-171 R13 refuses customer admin managing a membership in an org they do not administer', async () => {
+      const acme = makeOrg(10, 'acme')
+      const beta = makeOrg(20, 'beta')
+      const user = makeUser(5, 'u5', 10, 'u5@acme.com')
+      const store = makeStore({
+        orgs: [acme, beta],
+        users: [user],
+        memberships: [makeMembership(5, 10)],
+      })
+      const { app, auditLog } = makeApp(store.dataSource, customerAdminPrincipal(10))
+
+      const res = await request(app)
+        .post('/api/users/u5/memberships')
+        .send({ orgSlug: 'beta', isAdmin: false, isProvider: false })
+      expect(res.status).toBe(403)
+      expect(auditLog.some((e) => (e as { action: string }).action === 'AUTHZ_FORBIDDEN')).toBe(
+        true,
+      )
     })
   })
 })

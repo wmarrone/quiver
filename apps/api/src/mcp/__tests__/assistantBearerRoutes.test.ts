@@ -73,8 +73,8 @@ describe('isAssistantBearerReadRoute', () => {
       expect(isAssistantBearerReadRoute(req(path), true), path).toBe(true)
       expect(isAssistantBearerReadRoute(req(path), false), path).toBe(false)
     }
-    expect(isAssistantBearerReadRoute(req('/users/uAb12'), true)).toBe(false)
     expect(isAssistantBearerReadRoute(req('/users/uAb12/access/extra'), true)).toBe(false)
-    expect(isAssistantBearerReadRoute(req('/orgs/oAb12'), true)).toBe(false)
+    expect(isAssistantBearerReadRoute(req('/cdr/patients/pAb12'), true)).toBe(false)
+    expect(isAssistantBearerReadRoute(req('/orgs/oAb12/noah-es-connection'), true)).toBe(false)
   })
 })

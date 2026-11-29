@@ -6,10 +6,13 @@ import {
   roleKeysForUser,
   type RoleKey,
 } from '@quiver/types'
-import type { EntityManager } from 'typeorm'
+import { IsNull, type EntityManager } from 'typeorm'
+import type { Org } from '../../entities/Org'
 import { OrgFeatureGrant } from '../../entities/OrgFeatureGrant'
 import { User } from '../../entities/User'
+import { UserFeatureAssignment } from '../../entities/UserFeatureAssignment'
 import { UserOrgMembership } from '../../entities/UserOrgMembership'
+import { canonicalSha256 } from '../assistant/assistantConfirmToken'
 import { diffOrgFeatureOverrides } from '../../util/featureAccessAuditDiff'
 import { replaceOrgFeatureGrantsFromCells, type GrantCell } from './materializeOrgFeatureGrants'
 
@@ -202,12 +205,203 @@ export function checkRolloutGrantDifference(
   return { ok: violations.length === 0, violations, membershipsLostIwms }
 }
 
-async function loadOrgGrantCells(em: EntityManager, orgId: number): Promise<GrantCell[]> {
+export async function loadOrgGrantCells(em: EntityManager, orgId: number): Promise<GrantCell[]> {
   const rows = await em.getRepository(OrgFeatureGrant).find({
     where: { orgId },
     order: { id: 'ASC' },
   })
   return rows.map((r) => ({ roleKey: r.roleKey, featureKey: r.featureKey, enabled: r.enabled }))
+}
+
+export type OrgPracticeGroupOrTypeChangePreview = {
+  transition: PracticeGroupRoleTransition
+  previousType: number
+  nextType: number
+  previousIsPracticeGroup: boolean
+  nextIsPracticeGroup: boolean
+  featureChanges: ReturnType<typeof diffOrgFeatureOverrides>
+  providerFlagChanges: Array<{
+    userSlug: string
+    membershipActive: boolean
+    beforeIsProvider: boolean
+    afterIsProvider: boolean
+  }>
+  userMirrorProviderChanges: Array<{
+    userSlug: string
+    beforeIsProvider: boolean
+    afterIsProvider: boolean
+  }>
+  nonclinicalScopeChanges: Array<{
+    userSlug: string
+    beforeScope: number
+    afterScope: number
+  }>
+  prunedFeatureAssignments: Array<{
+    assignmentSlug: string
+    userSlug: string
+    featureKey: string
+  }>
+  stateFingerprint: string
+}
+
+/**
+ * Shared read-only preview for `org_type_change` and `org_practice_group_flip` (R9, AC10).
+ * Uses `classifyPracticeGroupRoleTransition`, `computePracticeGroupOnGrants`, and
+ * `computePracticeGroupOffGrants` to compute exact grant diffs, Provider-flag flips
+ * (including deactivated memberships), `user.is_provider` mirror flips, and QVR-176
+ * assignments affected, plus a canonical state fingerprint over org, grants, memberships,
+ * and active assignments.
+ */
+export async function previewOrgPracticeGroupOrTypeChange(
+  em: EntityManager,
+  org: Org,
+  nextType: number,
+  nextIsPracticeGroup: boolean,
+): Promise<OrgPracticeGroupOrTypeChangePreview> {
+  const transition = classifyPracticeGroupRoleTransition(
+    org.type,
+    org.isPracticeGroup,
+    nextType,
+    nextIsPracticeGroup,
+  )
+  const beforeCells = await loadOrgGrantCells(em, org.id)
+  const afterCells =
+    transition === 'enter'
+      ? computePracticeGroupOnGrants(beforeCells)
+      : transition === 'leave'
+        ? computePracticeGroupOffGrants(beforeCells)
+        : beforeCells
+  const featureChanges =
+    transition === 'none'
+      ? { added: [], changed: [], removed: [] }
+      : diffOrgFeatureOverrides(beforeCells, afterCells)
+
+  const memberships = await em.getRepository(UserOrgMembership).find({
+    where: { orgId: org.id },
+    relations: ['user'],
+    order: { userId: 'ASC', orgId: 'ASC' },
+  })
+  const homeUsers = await em.getRepository(User).find({
+    where: { orgId: org.id },
+    order: { id: 'ASC' },
+  })
+  const activeAssignments = await em.getRepository(UserFeatureAssignment).find({
+    where: { orgId: org.id, revokedAt: IsNull() },
+    relations: ['user'],
+    order: { id: 'ASC' },
+  })
+
+  const providerFlagChanges: OrgPracticeGroupOrTypeChangePreview['providerFlagChanges'] = []
+  const userMirrorProviderChanges: OrgPracticeGroupOrTypeChangePreview['userMirrorProviderChanges'] =
+    []
+  const nonclinicalScopeChanges: OrgPracticeGroupOrTypeChangePreview['nonclinicalScopeChanges'] = []
+
+  if (transition === 'enter') {
+    for (const m of memberships) {
+      if (!m.isAdmin && !m.isProvider) {
+        providerFlagChanges.push({
+          userSlug: m.user?.slug ?? '',
+          membershipActive: m.deactivatedAt == null,
+          beforeIsProvider: false,
+          afterIsProvider: true,
+        })
+      }
+    }
+    for (const u of homeUsers) {
+      if (!u.isAdmin && !u.isProvider) {
+        userMirrorProviderChanges.push({
+          userSlug: u.slug,
+          beforeIsProvider: false,
+          afterIsProvider: true,
+        })
+      }
+    }
+  } else if (transition === 'leave') {
+    for (const m of memberships) {
+      if (m.isProvider) {
+        providerFlagChanges.push({
+          userSlug: m.user?.slug ?? '',
+          membershipActive: m.deactivatedAt == null,
+          beforeIsProvider: true,
+          afterIsProvider: false,
+        })
+      }
+    }
+    for (const u of homeUsers) {
+      if (u.isProvider) {
+        userMirrorProviderChanges.push({
+          userSlug: u.slug,
+          beforeIsProvider: true,
+          afterIsProvider: false,
+        })
+      }
+    }
+  }
+
+  // Nonclinical scope changes when leaving a practice/practice-group org type
+  const wasNonclinicalOrg = orgUsesPracticeRoles(org.type, org.isPracticeGroup)
+  const nextNonclinicalOrg = orgUsesPracticeRoles(nextType, nextIsPracticeGroup)
+  if (wasNonclinicalOrg && !nextNonclinicalOrg) {
+    for (const m of memberships) {
+      if (m.deactivatedAt == null && m.nonclinicalScope === 2) {
+        nonclinicalScopeChanges.push({
+          userSlug: m.user?.slug ?? '',
+          beforeScope: m.nonclinicalScope,
+          afterScope: 1,
+        })
+      }
+    }
+  }
+
+  // Assignments pruned when leaving practice-group / changing org type away from assignable orgs
+  const prunedFeatureAssignments: OrgPracticeGroupOrTypeChangePreview['prunedFeatureAssignments'] =
+    []
+  if (transition === 'leave' || org.type !== nextType) {
+    for (const a of activeAssignments) {
+      prunedFeatureAssignments.push({
+        assignmentSlug: a.slug,
+        userSlug: a.user?.slug ?? '',
+        featureKey: a.featureKey,
+      })
+    }
+  }
+
+  const stateFingerprint = canonicalSha256({
+    org: {
+      slug: org.slug,
+      type: org.type,
+      isPracticeGroup: org.isPracticeGroup,
+      updatedAt: org.updatedAt.toISOString(),
+    },
+    grants: beforeCells.map((c) => `${c.roleKey}:${c.featureKey}:${c.enabled ? 1 : 0}`).sort(),
+    memberships: memberships.map((m) => ({
+      userId: m.userId,
+      orgId: m.orgId,
+      isAdmin: m.isAdmin,
+      isProvider: m.isProvider,
+      nonclinicalScope: m.nonclinicalScope,
+      deactivatedAt: m.deactivatedAt?.toISOString() ?? null,
+    })),
+    assignments: activeAssignments.map((a) => ({
+      slug: a.slug,
+      featureKey: a.featureKey,
+      updatedAt: a.updatedAt.toISOString(),
+    })),
+  })
+
+  return {
+    transition,
+    previousType: org.type,
+    nextType,
+    previousIsPracticeGroup: org.isPracticeGroup,
+    nextIsPracticeGroup,
+    featureChanges,
+    providerFlagChanges,
+    userMirrorProviderChanges,
+    nonclinicalScopeChanges,
+    prunedFeatureAssignments,
+    stateFingerprint,
+  }
 }
 
 export async function rekeyOrgOnPracticeGroupEnable(

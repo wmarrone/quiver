@@ -71,6 +71,7 @@ describe('executeListMyOrgs', () => {
         orgs: [
           { slug: 'acting', roleLabel: 'Manager', isDefault: false },
           { slug: 'home', roleLabel: 'Provider', isDefault: true },
+          { slug: 'platform', roleLabel: 'Admin', isDefault: false },
         ],
       },
     })

@@ -490,6 +490,26 @@ Bucket date: none. Completion clock: none. Grain: none.
 
 <!-- /definition: rule.nonclinical-unit-grants -->
 
+### TPA fee role mapping (`rule.tpa-fee-role`)
+
+<!-- definition: rule.tpa-fee-role -->
+
+A FEE line counts as a TPA fitting fee or TPA add-on service when its item code is mapped to that role for the practice.
+
+Bucket date: none. Completion clock: none. Grain: line.
+
+<!-- /definition: rule.tpa-fee-role -->
+
+### EHR staff provider flag (`rule.ehr-staff-provider`)
+
+<!-- definition: rule.ehr-staff-provider -->
+
+An EHR staff record counts toward provider hours available and provider hours used when marked as a provider.
+
+Bucket date: none. Completion clock: none. Grain: hour.
+
+<!-- /definition: rule.ehr-staff-provider -->
+
 ### Qualifying hearing test (`datapoint.qualifying-hearing-test`)
 
 <!-- definition: datapoint.qualifying-hearing-test -->

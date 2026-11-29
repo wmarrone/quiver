@@ -4,28 +4,28 @@ overview: Implement QVR-171 on top of the current branch (which already contains
 todos:
   - id: slice-1-types-definitions
     content: "Slice 1: Add platform settings catalog updates, job & finding catalogs, typed projection mappers & schemas, relationship slug schemas in @quiver/types, and mapping-impact rule nodes + reverse walk in @quiver/definitions"
-    status: pending
+    status: completed
   - id: slice-2-db-sanitize
     content: "Slice 2: Create migration 1745645100142-OperatorAgentPlatformTables (platform_job_run, assistant_deactivate_token confirm fields, audit_log action/created index), entities, and sanitize map v18 + determination + image-migrations pin"
-    status: pending
+    status: completed
   - id: slice-3-guards-audit-mappings
     content: "Slice 3: Implement cross-channel guards (self/last-Platform-admin, target-org membership admin), transactional grant revocation on operator status changes, slug-based relationships, lossless audit diffs (org PATCH, grant-practice-wide, apply-template, reporting hours), and mapping parity/impact API"
-    status: pending
+    status: completed
   - id: slice-4-monitoring-directory-apis
     content: "Slice 4: Wire job heartbeats into all 7 scheduled jobs + 90-day reaper prune, extend queryAuditLogs for security events, build Platform status (26 findings), Org status, Security events, Operator directory/orgs/users, and Operator docs search APIs, plus sticky assistant PHI refusal (R3)"
-    status: pending
+    status: completed
   - id: slice-5-mcp-core-security
     content: "Slice 5: Implement platform.assistant_mcp_operator fail-closed connect/bearer gating, operator consent wording, list_my_orgs Platform row, operator acting-org admission, unified MCP write catalog, R12 content check, confirm tokens, and create idempotency"
-    status: pending
+    status: completed
   - id: slice-6-mcp-tools
     content: "Slice 6: Implement MCP read tools (get_my_account, monitoring, directory, QVR-176 visibility), routine write tools, preview_admin_change / apply_admin_change (with QVR-261 re-key & dual defaults), bulk_invite_users, and copy_user_access"
-    status: pending
+    status: completed
   - id: slice-7-client-web
     content: "Slice 7: Add packages/api-client methods (parseWithSchema) and web UI (/admin/status Platform status page, mapping impact panels, /settings/assistant operator connect, /admin/platform-settings label/help updates)"
-    status: pending
+    status: completed
   - id: slice-8-docs-verification
     content: "Slice 8: Write ADR-0022, update architecture/operations docs + pnpm updocs, and write/run full unit, MySQL integration (AC1-AC22), sanitize, and web smoke suites + typecheck/lint/build"
-    status: pending
+    status: completed
 isProject: false
 ---
 

@@ -358,6 +358,9 @@ async function gatePortfolioPatientDetail(args: {
       : await args.rollupService.financialTreeForViewer(args.homeOrgId, args.effectiveOrgId, {
           isAdmin: args.isAdmin,
         })
+  if (args.req.principal?.authn?.method === 'assistant_bearer') {
+    if (!(await enforcePhiAccess(args.req, args.res))) return null
+  }
   const restricted = (orgId: number): boolean => {
     const node = tree.nodesByOrgId.get(orgId)
     return node != null && node.canAccessPhi === false

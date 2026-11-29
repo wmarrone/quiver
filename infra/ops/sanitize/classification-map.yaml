@@ -1,4 +1,4 @@
-map_version: 17
+map_version: 18
 contact_scrub:
   - table: location
     column: email
@@ -70,6 +70,18 @@ safe_secrets_null:
   - table: org_relationship
     column: metadata
 key_remap:
+  - table: platform_job_run
+    column: id
+    remap_format: surrogate_int
+    semantic_role: quiver_surrogate
+    identifies: none
+    notes: Safe-table key remap.
+  - table: platform_job_run
+    column: slug
+    remap_format: slug
+    semantic_role: quiver_surrogate
+    identifies: none
+    notes: Safe-table key remap.
   - table: equipment_location
     column: equipment_id
     remap_format: surrogate_int
@@ -1440,6 +1452,13 @@ entries:
     identifies: staff_user
     notes: "Covered by the table-level delete_rows entry. Increment-002 deletes the
       row and does not null this column."
+  - table: assistant_oauth_grant
+    column: connector_kind
+    action: delete_rows
+    semantic_role: session_or_token
+    identifies: staff_user
+    notes: "Covered by the table-level delete_rows entry. Closed connector kind
+      recorded at Approve (QVR-171). Increment-002 deletes the row."
   - table: assistant_oauth_transaction
     class: delete_rows
     action: delete_rows
@@ -1667,6 +1686,20 @@ entries:
     identifies: staff_user
     notes: "Covered by the table-level delete_rows entry. Increment-002 deletes the
       row and does not null this column."
+  - table: assistant_deactivate_token
+    column: state_fingerprint
+    action: delete_rows
+    semantic_role: session_or_token
+    identifies: staff_user
+    notes: "Covered by the table-level delete_rows entry. SHA-256 live-state
+      fingerprint for R10 confirmed changes (QVR-171). Increment-002 deletes the row."
+  - table: assistant_deactivate_token
+    column: payload_hash
+    action: delete_rows
+    semantic_role: session_or_token
+    identifies: staff_user
+    notes: "Covered by the table-level delete_rows entry. SHA-256 canonical payload
+      hash for R10 confirmed changes (QVR-171). Increment-002 deletes the row."
   - table: assistant_write_idempotency
     class: delete_rows
     action: delete_rows
@@ -9227,3 +9260,9 @@ entries:
     identifies: organization
     notes: FK org.id of the assigned practice.
     remap_format: surrogate_int
+  - table: platform_job_run
+    class: safe
+    action: keep
+    semantic_role: operational_metadata
+    identifies: none
+    notes: Scheduled background job execution heartbeats (QVR-171). Operational metadata about no person; id and slug remap via key_remap.

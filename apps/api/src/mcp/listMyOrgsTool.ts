@@ -1,4 +1,4 @@
-import { PLATFORM_ORG_TYPE_CODE, formatMembershipRoleLabel } from '@quiver/types'
+import { formatMembershipRoleLabel, PLATFORM_ORG_TYPE_CODE } from '@quiver/types'
 import { z } from 'zod'
 import { composedGet, isActiveOrgUnavailable, isCrossOrgDenied } from './composedGet'
 import { IWMS_LIST_CHAR_CAP } from './iwmsListCap'
@@ -20,7 +20,11 @@ type ListedOrg = {
   isDefault: boolean
 }
 
-function projectOrgs(body: unknown, defaultOrgId: number): ListedOrg[] | null {
+function projectOrgs(
+  body: unknown,
+  defaultOrgId: number,
+  includePlatform: boolean,
+): ListedOrg[] | null {
   if (!isRecord(body) || !Array.isArray(body.orgs)) return null
   const orgs: ListedOrg[] = []
   for (const row of body.orgs) {
@@ -39,7 +43,9 @@ function projectOrgs(body: unknown, defaultOrgId: number): ListedOrg[] | null {
     ) {
       return null
     }
-    if (orgType === PLATFORM_ORG_TYPE_CODE) continue
+    if (orgType === PLATFORM_ORG_TYPE_CODE && !includePlatform) {
+      continue
+    }
     orgs.push({
       slug: orgSlug,
       name: orgName,
@@ -108,7 +114,8 @@ export async function executeListMyOrgs(ctx: McpToolContext): Promise<McpToolOut
       body: projectToolProblem(listed.status, listed.body),
     }
   }
-  const projected = projectOrgs(listed.body, defaultOrgId)
+  const includePlatform = listed.principal.homeOrgType === PLATFORM_ORG_TYPE_CODE
+  const projected = projectOrgs(listed.body, defaultOrgId, includePlatform)
   if (projected == null) {
     return { kind: 'invalid', detail: 'The organization list could not be read.' }
   }
