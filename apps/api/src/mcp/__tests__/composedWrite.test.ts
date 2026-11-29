@@ -191,7 +191,7 @@ describe('composed writes', () => {
       mcpCallId: 'call-confirmed',
       actingOrgId: null,
       xOrgContext: 'clinic-slug',
-      confirmed: { kind: 'deactivate_user', tokenId: 99, grantId: 7 },
+      confirmed: { payloadHash: 'sha256:abc', stateFingerprint: 'fp-1' },
       authorization: 'Bearer tok',
       remoteAddress: '203.0.113.10',
       precheck: { dataSource: stubDs, principal },
@@ -199,6 +199,6 @@ describe('composed writes', () => {
 
     expect(res.status).toBe(200)
     expect(res.body).toEqual({ orgHeader: 'clinic-slug', method: 'DELETE' })
-    expect(seenConfirmed).toEqual({ kind: 'deactivate_user', tokenId: 99, grantId: 7 })
+    expect(seenConfirmed).toEqual({ payloadHash: 'sha256:abc', stateFingerprint: 'fp-1' })
   })
 })
