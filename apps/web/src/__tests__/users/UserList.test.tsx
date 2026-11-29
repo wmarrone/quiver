@@ -180,6 +180,11 @@ const server = setupServer(
       denied: {},
     }),
   ),
+  http.get(`${testApiBase}/api/users/location-options`, () =>
+    HttpResponse.json([
+      { id: loc.id, slug: loc.slug, name: loc.name, deactivatedAt: loc.deactivatedAt },
+    ]),
+  ),
   http.get(`${testApiBase}/api/locations`, () => HttpResponse.json([loc])),
   http.get(`${testApiBase}/api/users`, ({ request }) => {
     userRequests.push(request.url)
@@ -506,9 +511,10 @@ describe('UserList', () => {
     expect(ehrUserRequests).toHaveLength(0)
   })
 
-  it('QVR-176: regular Network Admin without facilities renders Users list cleanly without calling /api/locations', async () => {
+  it('QVR-176: regular Network Admin without facilities sees work locations via /api/users/location-options without calling /api/locations', async () => {
     const networkCode = ORG_TYPE_BY_KEY.get('network')!.code
     let locationsCalled = 0
+    let locationOptionsCalled = 0
     server.use(
       http.get(`${testApiBase}/auth/session`, () =>
         HttpResponse.json({
@@ -533,6 +539,10 @@ describe('UserList', () => {
         locationsCalled += 1
         return HttpResponse.json({ title: 'Forbidden', status: 403 }, { status: 403 })
       }),
+      http.get(`${testApiBase}/api/users/location-options`, () => {
+        locationOptionsCalled += 1
+        return HttpResponse.json([{ id: 10, slug: 'hq', name: 'Network HQ', deactivatedAt: null }])
+      }),
       http.get(`${testApiBase}/api/orgs/net-1/feature-holders`, () =>
         HttpResponse.json({
           orgSlug: 'net-1',
@@ -552,8 +562,10 @@ describe('UserList', () => {
     renderWithProviders(<UserList />, { path: '/users', initialEntries: ['/users'] })
     await waitFor(() => expect(screen.getByText('alice@clinic.example')).toBeInTheDocument())
     expect(locationsCalled).toBe(0)
+    expect(locationOptionsCalled).toBeGreaterThanOrEqual(1)
     expect(screen.queryByText('Failed to load users.')).not.toBeInTheDocument()
-    expect(screen.queryByRole('columnheader', { name: 'Locations' })).not.toBeInTheDocument()
+    expect(screen.getByRole('columnheader', { name: 'Locations' })).toBeInTheDocument()
+    expect(screen.getAllByText('Network HQ').length).toBeGreaterThanOrEqual(1)
     expect(screen.getByRole('combobox', { name: 'Has feature' })).toBeInTheDocument()
   })
 

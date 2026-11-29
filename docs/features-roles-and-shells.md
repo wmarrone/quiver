@@ -144,6 +144,14 @@ Operators hold real Platform-org grants. `/api/me/feature-access` is honest — 
 
 Changes to the template and per-org grants emit audit rows with structured **feature** diffs. Resetting an org to the template logs the prior grant count and mode.
 
+### 5.6 Seeing access, feature holders, and access history
+
+Authorized user administrators (`org-admin.users.manage`) and platform operators can inspect who has access to what across three read surfaces, each scoped strictly to organizations the caller administers (plus operating-unit scope for unit-scoped customer admins) and each recording a metadata-only read audit row (`USER_ACCESS_READ`, `ORG_FEATURE_HOLDERS_READ`, `USER_ACCESS_HISTORY_READ`):
+
+- **A person’s effective access** (`GET /api/users/:slug/access`, shown on **User detail → Access**): Lists every active membership hat visible to the caller together with the live effective state for every catalog feature, computed through the same resolver that guards routes. Denied entries show a plain-language reason (`Not granted to role`, `Role not eligible`, `Not assigned`, `Practice not assigned`, or `PHI restricted`); regular-Network assigned features also show whether access covers the entire network or specific practices.
+- **Who holds a feature** (`GET /api/orgs/:slug/feature-holders`, shown in the **Users** list **Has feature** / **Practice** filters and the **Holders** column on **Feature Access → Org overrides**): Returns current holders for an organization and optional `featureKey` / `practiceSlug` filters. In **Feature Access → Org overrides**, each feature row links its holder count directly to the filtered **Users** list (showing `…` while loading and `—` with a retry notice if counts fail to load, never `0`).
+- **Access history** (`GET /api/users/:slug/access-history`, shown on **User detail → Access**): Paginated timeline of membership additions, updates, and removals, role-flag and non-clinical scope edits (`USER_UPDATED` when role or non-clinical scope changed — profile name, email, and work-location edits are excluded), per-person feature assignments/edits/revocations, and org-level feature override changes (`FEATURE_OVERRIDE_UPDATED`) for the user’s visible organizations. Each entry labels the change channel (`web`, `assistant`, or `system`) and never exposes slugs for organizations outside the caller’s administered boundary.
+
 ---
 
 ## 6. Shells (web)

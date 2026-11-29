@@ -21,8 +21,12 @@ export type AssignedPracticeScope =
   | { kind: 'practices'; practiceOrgIds: number[] }
   | { kind: 'none' }
 
-export function isRegularNetworkPrincipal(principal: Principal): boolean {
-  return principal.orgType === NETWORK_ORG_TYPE && principal.orgIsPracticeGroup !== true
+export function isRegularNetworkPrincipal(principal: Principal | null | undefined): boolean {
+  return (
+    principal != null &&
+    principal.orgType === NETWORK_ORG_TYPE &&
+    principal.orgIsPracticeGroup !== true
+  )
 }
 
 export async function loadActiveFeatureAssignments(

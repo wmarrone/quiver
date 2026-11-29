@@ -230,3 +230,16 @@ export type VcpBindTargetsResponse = {
   locations: VcpBindTargetLocation[]
   operatingUnits: VcpBindTargetOperatingUnit[]
 }
+
+/**
+ * Minimal work-location picker option for user administration (`GET /api/users/location-options`).
+ * Numeric `id` mirrors `UserResponse.locationIds` / `CreateUserRequest.locationIds` while `slug`
+ * remains the public identifier, decoupling user-admin work-location pickers from IWMS
+ * `operational.facilities.manage` (`GET /api/locations`).
+ */
+export type UserWorkLocationOption = {
+  id: number
+  slug: string
+  name: string
+  deactivatedAt: string | null
+}

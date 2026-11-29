@@ -4,7 +4,7 @@ import { useUpdateUserMutation } from '@/hooks/useUsers'
 import { createNotifyFormErrors } from '@/lib/formErrors'
 import { NonclinicalAccessFields } from '@/components/users/NonclinicalAccessFields'
 import { UserWorkLocationsField } from '@/components/users/UserWorkLocationsField'
-import type { CdrEhrUserResponse, LocationResponse, UserResponse } from '@quiver/types'
+import type { CdrEhrUserResponse, UserResponse, UserWorkLocationOption } from '@quiver/types'
 import { editUserFormSchema } from '@quiver/types'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { Button } from '@quiver/core-ui/components/ui/button'
@@ -42,7 +42,7 @@ type EditUserDialogProps = {
   ehrUser?: CdrEhrUserResponse | null
   open: boolean
   onOpenChange: (open: boolean) => void
-  locationOptions: LocationResponse[]
+  locationOptions: UserWorkLocationOption[]
   showPracticeRoles: boolean
   isPracticeGroup?: boolean
   showNonclinicalGrants?: boolean

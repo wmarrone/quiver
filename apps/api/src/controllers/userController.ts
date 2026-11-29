@@ -4,6 +4,7 @@ import type {
   AuthDomainEligibleOrgsResponse,
   InviteAuthDomainsResponse,
   UserResponse,
+  UserWorkLocationOption,
 } from '@quiver/types'
 import {
   createUserRequestSchema,
@@ -210,6 +211,7 @@ export function createUserController(dataSource: DataSource): {
   list: RequestHandler
   inviteEligibleOrgs: RequestHandler
   inviteDomains: RequestHandler
+  locationOptions: RequestHandler
   get: RequestHandler
   create: RequestHandler
   update: RequestHandler
@@ -254,6 +256,43 @@ export function createUserController(dataSource: DataSource): {
       }
       const domains = await listInviteDomainsForOrg(dataSource, p.effectiveOrgId)
       const body: InviteAuthDomainsResponse = { domains }
+      res.json(body)
+    },
+
+    locationOptions: async (req: Request, res: Response) => {
+      const p = req.principal
+      if (p == null) {
+        return
+      }
+      if (!(await assertNonclinicalAccess(p.nonclinicalScope, res, { req, principal: p }))) {
+        return
+      }
+      const includeDeactivated = parseBoolQuery(req.query.includeDeactivated)
+      const allowedIds = inScopeLocationIds(p.nonclinicalScope)
+      if (allowedIds != null && allowedIds.length === 0) {
+        res.json([])
+        return
+      }
+      const qb = dataSource
+        .getRepository(Location)
+        .createQueryBuilder('l')
+        .select(['l.id', 'l.slug', 'l.name', 'l.deactivatedAt'])
+        .where('l.orgId = :orgId', { orgId: p.effectiveOrgId })
+        .orderBy('l.name', 'ASC')
+        .addOrderBy('l.id', 'ASC')
+      if (!includeDeactivated) {
+        qb.andWhere('l.deactivatedAt IS NULL')
+      }
+      if (allowedIds != null) {
+        qb.andWhere('l.id IN (:...allowedIds)', { allowedIds })
+      }
+      const rows = await qb.getMany()
+      const body: UserWorkLocationOption[] = rows.map((l) => ({
+        id: l.id,
+        slug: l.slug,
+        name: l.name,
+        deactivatedAt: l.deactivatedAt ? l.deactivatedAt.toISOString() : null,
+      }))
       res.json(body)
     },
 

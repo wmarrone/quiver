@@ -76,6 +76,19 @@ export function useInviteDomainsQuery() {
   })
 }
 
+export function useUserLocationOptions(query?: { includeDeactivated?: boolean }, enabled = true) {
+  const client = useApiClient()
+  const { xOrgContext } = useOrgContext()
+  return useQuery({
+    queryKey: [
+      'user-location-options',
+      { includeDeactivated: query?.includeDeactivated ?? false, xOrgContext: xOrgContext ?? null },
+    ],
+    enabled,
+    queryFn: () => client.users.listLocationOptions(query, xOrgContext),
+  })
+}
+
 export function useEnsureUserFromEhrUserMutation() {
   const client = useApiClient()
   const qc = useQueryClient()

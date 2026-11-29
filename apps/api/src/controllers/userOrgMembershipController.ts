@@ -234,6 +234,7 @@ export function createUserOrgMembershipController(dataSource: DataSource): {
         action: isReactivation ? 'MEMBERSHIP_UPDATED' : 'MEMBERSHIP_ADDED',
         resourceType: 'user',
         resourceId: user.id,
+        effectiveOrgId: org.id,
         details: {
           userSlug: user.slug,
           orgSlug: org.slug,
@@ -406,6 +407,7 @@ export function createUserOrgMembershipController(dataSource: DataSource): {
         action: 'MEMBERSHIP_UPDATED',
         resourceType: 'user',
         resourceId: user.id,
+        effectiveOrgId: org.id,
         details: {
           userSlug: user.slug,
           orgSlug: org.slug,
@@ -510,6 +512,7 @@ export function createUserOrgMembershipController(dataSource: DataSource): {
         action: 'MEMBERSHIP_REMOVED',
         resourceType: 'user',
         resourceId: user.id,
+        effectiveOrgId: org.id,
         details: { userSlug: user.slug, orgSlug: org.slug },
       })
       await emitPrunedFeatureAssignmentAudits(auditW(req), p, assignmentAudits)

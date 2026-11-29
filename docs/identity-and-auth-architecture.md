@@ -852,23 +852,24 @@ Assistant browser, token, discovery, and MCP routes are outside `/api`. They are
 
 ### 9.3 Org administration (`requireFeature` — `org-admin.users.manage` / `org-admin.locations.manage`)
 
-| Method               | Path                                                        | Purpose                                                                          |
-| -------------------- | ----------------------------------------------------------- | -------------------------------------------------------------------------------- |
-| GET                  | `/api/users/invite-eligible-orgs`                           | Orgs eligible for invite by email domain (shared auth domains)                   |
-| GET                  | `/api/users/invite-domains`                                 | Active auth domains the effective org may invite onto                            |
-| POST                 | `/api/users/invite-from-ehr`                                | Invite unmatched EHR staff (`ehrUserSlug`) as an `invited` user                  |
-| GET / POST           | `/api/users`                                                | List / invite users in `effectiveOrg` (by membership)                            |
-| GET / PATCH / DELETE | `/api/users/:slug`                                          | Read / update / soft-delete a user                                               |
-| GET / POST           | `/api/users/:slug/memberships`                              | List / add org memberships for a user visible in `effectiveOrg`                  |
-| PATCH / DELETE       | `/api/users/:slug/memberships/:orgSlug`                     | Update flags / deactivate a membership (409 if home org)                         |
-| GET / POST           | `/api/users/:slug/memberships/:orgSlug/feature-assignments` | List / grant per-person regular-Network feature assignments (no self-assignment) |
-| PATCH                | `/api/feature-assignments/:slug`                            | Update assigned practices on an active assignment (no self-assignment)           |
-| POST                 | `/api/feature-assignments/:slug/revoke`                     | Soft-revoke a feature assignment (idempotent)                                    |
-| GET                  | `/api/users/:slug/access`                                   | Effective per-hat access and plain-language reasons (admin-scoped)               |
-| GET                  | `/api/users/:slug/access-history`                           | Paginated access-change history for a user (admin-scoped)                        |
-| GET                  | `/api/orgs/:slug/feature-holders`                           | Who holds each feature (or a specific feature / practice) in an administered org |
-| GET / POST           | `/api/locations`                                            | List / create locations in `effectiveOrg`                                        |
-| GET / PATCH / DELETE | `/api/locations/:slug`                                      | Read / update / soft-delete a location                                           |
+| Method               | Path                                                        | Purpose                                                                                                |
+| -------------------- | ----------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
+| GET                  | `/api/users/invite-eligible-orgs`                           | Orgs eligible for invite by email domain (shared auth domains)                                         |
+| GET                  | `/api/users/invite-domains`                                 | Active auth domains the effective org may invite onto                                                  |
+| GET                  | `/api/users/location-options`                               | Work-location labels (`{ id, slug, name, deactivatedAt }`) for user pickers (`org-admin.users.manage`) |
+| POST                 | `/api/users/invite-from-ehr`                                | Invite unmatched EHR staff (`ehrUserSlug`) as an `invited` user                                        |
+| GET / POST           | `/api/users`                                                | List / invite users in `effectiveOrg` (by membership)                                                  |
+| GET / PATCH / DELETE | `/api/users/:slug`                                          | Read / update / soft-delete a user                                                                     |
+| GET / POST           | `/api/users/:slug/memberships`                              | List / add org memberships for a user visible in `effectiveOrg`                                        |
+| PATCH / DELETE       | `/api/users/:slug/memberships/:orgSlug`                     | Update flags / deactivate a membership (409 if home org)                                               |
+| GET / POST           | `/api/users/:slug/memberships/:orgSlug/feature-assignments` | List / grant per-person regular-Network feature assignments (no self-assignment)                       |
+| PATCH                | `/api/feature-assignments/:slug`                            | Update assigned practices on an active assignment (no self-assignment)                                 |
+| POST                 | `/api/feature-assignments/:slug/revoke`                     | Soft-revoke a feature assignment (idempotent)                                                          |
+| GET                  | `/api/users/:slug/access`                                   | Effective per-hat access and plain-language reasons (admin-scoped)                                     |
+| GET                  | `/api/users/:slug/access-history`                           | Paginated access-change history for a user (admin-scoped)                                              |
+| GET                  | `/api/orgs/:slug/feature-holders`                           | Who holds each feature (or a specific feature / practice) in an administered org                       |
+| GET / POST           | `/api/locations`                                            | List / create locations in `effectiveOrg`                                                              |
+| GET / PATCH / DELETE | `/api/locations/:slug`                                      | Read / update / soft-delete a location                                                                 |
 
 ### 9.4 Platform operator routes (`requireOperator`)
 

@@ -23,7 +23,12 @@ import { UserFeatureAssignment } from '../../entities/UserFeatureAssignment'
 import { UserFeatureAssignmentPractice } from '../../entities/UserFeatureAssignmentPractice'
 import { UserOrgMembership } from '../../entities/UserOrgMembership'
 import type { Principal } from '../../types/principal'
-import { loadGrantDisplay } from '../authz/nonclinicalGrantService'
+import { isOperator } from '../authz/operatorAccess'
+import {
+  loadGrantDisplay,
+  loadGrantDisplayMap,
+  subjectIsVisibleToCaller,
+} from '../authz/nonclinicalGrantService'
 import { resolveOpsScope, type OpsScopeOrg } from '../operational/resolveOpsScope'
 import {
   ACCESS_HISTORY_ACTIONS,
@@ -362,6 +367,26 @@ export async function getOrgFeatureHoldersReport(
     .andWhere('m.deactivatedAt IS NULL')
     .getMany()
 
+  const applyUnitVisibility =
+    !isOperator(principal) &&
+    org.id === principal.effectiveOrgId &&
+    principal.nonclinicalScope.kind === 'units'
+  const visibleMemberships = applyUnitVisibility
+    ? await (async () => {
+        const grants = await loadGrantDisplayMap(
+          dataSource,
+          org.id,
+          memberships.map((m) => m.userId),
+        )
+        return memberships.filter((m) =>
+          subjectIsVisibleToCaller(
+            principal,
+            grants.get(m.userId) ?? { nonclinicalScope: 'none' as const, operatingUnitSlugs: [] },
+          ),
+        )
+      })()
+    : memberships
+
   const assignmentsByUserFeature = new Map<
     string,
     { assignment: UserFeatureAssignment; practiceIds: Set<number> }
@@ -402,7 +427,7 @@ export async function getOrgFeatureHoldersReport(
   const holders: OrgFeatureHolderItem[] = []
   const members: OrgMemberFeatureSummaryItem[] = []
 
-  const sortedMemberships = memberships.sort((a, b) =>
+  const sortedMemberships = visibleMemberships.sort((a, b) =>
     displayNameForUser(a.user).localeCompare(displayNameForUser(b.user)),
   )
 
