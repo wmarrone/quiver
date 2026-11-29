@@ -866,6 +866,8 @@ describe('Route allowlist, never-agent, job directory, and tool invariants', () 
       const ds = makeStubDataSource()
       ;({ app } = await createApp({
         dataSource: ds,
+        documentStorage: {} as never,
+        inboundInboxStore: null,
         secrets: {
           getSecretString: async () => 'test-secret-value-at-least-32-chars-long',
           getSecretJson: async () => ({

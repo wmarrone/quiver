@@ -45,7 +45,8 @@ export async function composedWrite(options: {
   timeoutMs?: number
 }): Promise<ComposedGetResult> {
   if (options.precheck != null) {
-    const cleanPath = options.path.split('?')[0] ?? options.path
+    const qIdx = options.path.indexOf('?')
+    const cleanPath = qIdx === -1 ? options.path : options.path.slice(0, qIdx)
     let gate: PreComposeGate | null = null
     if (isNeverAgentPath(cleanPath)) {
       gate = 'allowlist'
