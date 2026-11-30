@@ -1,8 +1,19 @@
+import { DocumentDropSurface } from '@/components/operational/DocumentDropSurface'
 import { DocumentRowActions } from '@/components/operational/DocumentRowActions'
 import { RemoveDocumentDialog } from '@/components/operational/RemoveDocumentDialog'
-import { useDocumentsForHost, useUploadDocumentMutation } from '@/hooks/useDocuments'
+import {
+  DOCUMENT_FILE_ACCEPT,
+  documentDropHint,
+  documentFileRejection,
+  singleDroppedFile,
+} from '@/components/operational/documentFileSelect'
+import {
+  DocumentUploadRejected,
+  useDocumentsForHost,
+  useUploadDocumentMutation,
+} from '@/hooks/useDocuments'
 import type { DocumentHostTypeKey, DocumentResponse, DocumentTypeKey } from '@quiver/types'
-import { DOCUMENT_TYPES, isDocumentContentType } from '@quiver/types'
+import { DOCUMENT_TYPES, documentMaxSizeLabel } from '@quiver/types'
 import { Badge } from '@quiver/core-ui/components/ui/badge'
 import { Button } from '@quiver/core-ui/components/ui/button'
 import {
@@ -95,8 +106,9 @@ function DocumentsListBody({
       toast.error('Choose a file.')
       return
     }
-    if (!isDocumentContentType(file.type)) {
-      toast.error('File type not allowed. Use PDF, Word, JPEG, or PNG.')
+    const rejection = documentFileRejection(file)
+    if (rejection != null) {
+      toast.error(rejection)
       return
     }
     const effectiveTitle = title.trim().length > 0 ? title.trim() : file.name
@@ -114,9 +126,39 @@ function DocumentsListBody({
       toast.success('Document uploaded.')
       setUploadOpen(false)
       resetUploadForm()
-    } catch {
-      toast.error('Could not upload document.')
+    } catch (err) {
+      toast.error(
+        err instanceof DocumentUploadRejected ? err.message : 'Could not upload document.',
+      )
     }
+  }
+
+  function selectDroppedFile(file: File) {
+    setFile(file)
+    if (title.trim().length === 0) {
+      setTitle(file.name.replace(/\.[^.]+$/, ''))
+    }
+  }
+
+  function onDialogDropped(files: File[]) {
+    const picked = singleDroppedFile(files)
+    if (picked == null) return
+    if (!picked.ok) {
+      toast.error(picked.message)
+      return
+    }
+    selectDroppedFile(picked.file)
+  }
+
+  function onListDropped(files: File[]) {
+    const picked = singleDroppedFile(files)
+    if (picked == null) return
+    if (!picked.ok) {
+      toast.error(picked.message)
+      return
+    }
+    selectDroppedFile(picked.file)
+    setUploadOpen(true)
   }
 
   if (listQuery.isLoading) {
@@ -132,7 +174,11 @@ function DocumentsListBody({
   }
 
   return (
-    <div className="flex flex-col gap-4">
+    <DocumentDropSurface
+      disabled={uploadMut.isPending}
+      className="flex flex-col gap-4"
+      onFiles={onListDropped}
+    >
       <div className="flex justify-end">
         <Button
           type="button"
@@ -202,15 +248,21 @@ function DocumentsListBody({
         <DialogContent>
           <DialogHeader>
             <DialogTitle>Upload document</DialogTitle>
-            <DialogDescription>PDF, Word, JPEG, or PNG. Max 25 MB.</DialogDescription>
+            <DialogDescription>
+              PDF, Word, JPEG, or PNG. Max {documentMaxSizeLabel()}.{documentDropHint('one')}
+            </DialogDescription>
           </DialogHeader>
-          <div className="grid gap-4 py-2">
+          <DocumentDropSurface
+            disabled={uploadMut.isPending}
+            className="grid gap-4 py-2"
+            onFiles={onDialogDropped}
+          >
             <div className="grid gap-2">
               <Label htmlFor="doc-file">File</Label>
               <Input
                 id="doc-file"
                 type="file"
-                accept=".pdf,.doc,.docx,.jpg,.jpeg,.png,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document,image/jpeg,image/png"
+                accept={DOCUMENT_FILE_ACCEPT}
                 onChange={(e) => {
                   const f = e.target.files?.[0] ?? null
                   setFile(f)
@@ -251,7 +303,7 @@ function DocumentsListBody({
                 rows={2}
               />
             </div>
-          </div>
+          </DocumentDropSurface>
           <DialogFooter>
             <Button type="button" variant="outline" onClick={() => setUploadOpen(false)}>
               Cancel
@@ -266,7 +318,7 @@ function DocumentsListBody({
           </DialogFooter>
         </DialogContent>
       </Dialog>
-    </div>
+    </DocumentDropSurface>
   )
 }
 

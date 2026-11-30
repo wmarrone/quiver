@@ -36,7 +36,7 @@ const byteSizeField = z
   .max(DOCUMENT_MAX_BYTES, `byteSize must be <= ${DOCUMENT_MAX_BYTES}`)
 
 /**
- * POST /api/documents — creates pending metadata and returns a presigned PUT URL.
+ * POST /api/documents — creates pending metadata and returns a presigned POST.
  * orgId is set from organization context.
  */
 export const createDocumentRequestSchema = z

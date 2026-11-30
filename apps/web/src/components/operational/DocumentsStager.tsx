@@ -1,5 +1,11 @@
 import type { DocumentTypeKey } from '@quiver/types'
-import { DOCUMENT_MAX_BYTES, DOCUMENT_TYPES, isDocumentContentType } from '@quiver/types'
+import { DOCUMENT_TYPES, documentMaxSizeLabel } from '@quiver/types'
+import { DocumentDropSurface } from '@/components/operational/DocumentDropSurface'
+import {
+  DOCUMENT_FILE_ACCEPT,
+  documentDropHint,
+  documentFileRejection,
+} from '@/components/operational/documentFileSelect'
 import { Button } from '@quiver/core-ui/components/ui/button'
 import { Input } from '@quiver/core-ui/components/ui/input'
 import { Label } from '@quiver/core-ui/components/ui/label'
@@ -21,9 +27,6 @@ export type StagedDocument = {
   documentType: DocumentTypeKey
   notes: string
 }
-
-const FILE_ACCEPT =
-  '.pdf,.doc,.docx,.jpg,.jpeg,.png,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document,image/jpeg,image/png'
 
 function formatBytes(n: number): string {
   if (n < 1024) return `${n} B`
@@ -62,16 +65,13 @@ export function DocumentsStager({
   const inputId = useId()
   const fileInputRef = useRef<HTMLInputElement>(null)
 
-  function addFiles(fileList: FileList | null) {
+  function addFiles(fileList: FileList | File[] | null) {
     if (fileList == null || fileList.length === 0) return
     const additions: StagedDocument[] = []
     for (const file of Array.from(fileList)) {
-      if (!isDocumentContentType(file.type)) {
-        toast.error(`"${file.name}" is not an allowed type. Use PDF, Word, JPEG, or PNG.`)
-        continue
-      }
-      if (file.size > DOCUMENT_MAX_BYTES) {
-        toast.error(`"${file.name}" exceeds the 25 MB limit.`)
+      const rejection = documentFileRejection(file)
+      if (rejection != null) {
+        toast.error(rejection)
         continue
       }
       additions.push({
@@ -99,12 +99,18 @@ export function DocumentsStager({
   }
 
   return (
-    <div className="space-y-3">
+    <DocumentDropSurface
+      multiple
+      disabled={disabled}
+      className="space-y-3"
+      onFiles={(files) => addFiles(files)}
+    >
       <div className="flex items-center justify-between gap-2">
         <div>
           <p className="text-sm font-medium">Documents (optional)</p>
           <p className="text-muted-foreground text-xs">
-            PDF, Word, JPEG, or PNG. Max 25 MB each. Uploaded after save.
+            PDF, Word, JPEG, or PNG. Max {documentMaxSizeLabel()} each. Uploaded after save.
+            {documentDropHint('many')}
           </p>
         </div>
         <Button
@@ -122,7 +128,7 @@ export function DocumentsStager({
           id={inputId}
           type="file"
           className="sr-only"
-          accept={FILE_ACCEPT}
+          accept={DOCUMENT_FILE_ACCEPT}
           multiple
           disabled={disabled}
           onChange={(e) => addFiles(e.target.files)}
@@ -187,6 +193,6 @@ export function DocumentsStager({
           ))}
         </ul>
       )}
-    </div>
+    </DocumentDropSurface>
   )
 }

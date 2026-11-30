@@ -3,7 +3,14 @@ import { useEquipmentList } from '@/hooks/useEquipment'
 import { useLocationsList } from '@/hooks/useLocations'
 import { useOpsLicensesList } from '@/hooks/useOpsLicenses'
 import { useOpsScopePracticesQuery } from '@/hooks/useOpsScopePractices'
-import { useUploadDocumentMutation } from '@/hooks/useDocuments'
+import { DocumentDropSurface } from '@/components/operational/DocumentDropSurface'
+import {
+  DOCUMENT_FILE_ACCEPT,
+  documentDropHint,
+  documentFileRejection,
+  singleDroppedFile,
+} from '@/components/operational/documentFileSelect'
+import { DocumentUploadRejected, useUploadDocumentMutation } from '@/hooks/useDocuments'
 import { useSessionQuery } from '@/hooks/useSession'
 import { useVendorContractsList } from '@/hooks/useVendorContracts'
 import { useVendorsList } from '@/hooks/useVendors'
@@ -14,7 +21,7 @@ import {
   BUSINESS_EQUIPMENT_TYPE_BY_KEY,
   DOCUMENT_HOST_TYPES,
   DOCUMENT_TYPES,
-  isDocumentContentType,
+  documentMaxSizeLabel,
 } from '@quiver/types'
 import { Button } from '@quiver/core-ui/components/ui/button'
 import {
@@ -126,7 +133,6 @@ export function UploadDocumentDialog({ open, onOpenChange }: UploadDocumentDialo
   }, [
     hostType,
     practiceContext,
-    currentOrgSlug,
     practicesQuery.data?.practices,
     locationsQuery.data,
     equipmentQuery.data,
@@ -168,8 +174,9 @@ export function UploadDocumentDialog({ open, onOpenChange }: UploadDocumentDialo
       toast.error('Choose what this document is associated with.')
       return
     }
-    if (!isDocumentContentType(file.type)) {
-      toast.error('File type not allowed. Use PDF, Word, JPEG, or PNG.')
+    const rejection = documentFileRejection(file)
+    if (rejection != null) {
+      toast.error(rejection)
       return
     }
     const effectiveTitle = title.trim().length > 0 ? title.trim() : file.name
@@ -187,8 +194,23 @@ export function UploadDocumentDialog({ open, onOpenChange }: UploadDocumentDialo
       toast.success('Document uploaded.')
       onOpenChange(false)
       resetForm()
-    } catch {
-      toast.error('Could not upload document.')
+    } catch (err) {
+      toast.error(
+        err instanceof DocumentUploadRejected ? err.message : 'Could not upload document.',
+      )
+    }
+  }
+
+  function onDropped(files: File[]) {
+    const picked = singleDroppedFile(files)
+    if (picked == null) return
+    if (!picked.ok) {
+      toast.error(picked.message)
+      return
+    }
+    setFile(picked.file)
+    if (title.trim().length === 0) {
+      setTitle(picked.file.name.replace(/\.[^.]+$/, ''))
     }
   }
 
@@ -206,10 +228,16 @@ export function UploadDocumentDialog({ open, onOpenChange }: UploadDocumentDialo
         <DialogHeader>
           <DialogTitle>Add document</DialogTitle>
           <DialogDescription>
-            PDF, Word, JPEG, or PNG. Max 25 MB. Choose what the file is associated with.
+            PDF, Word, JPEG, or PNG. Max {documentMaxSizeLabel()}. Choose what the file is
+            associated with.
+            {documentDropHint('one')}
           </DialogDescription>
         </DialogHeader>
-        <div className="grid gap-4 py-2">
+        <DocumentDropSurface
+          disabled={uploadMut.isPending}
+          className="grid gap-4 py-2"
+          onFiles={onDropped}
+        >
           <div className="grid gap-2">
             <Label htmlFor="org-doc-host-type">Associated with</Label>
             <Select
@@ -255,7 +283,7 @@ export function UploadDocumentDialog({ open, onOpenChange }: UploadDocumentDialo
             <Input
               id="org-doc-file"
               type="file"
-              accept=".pdf,.doc,.docx,.jpg,.jpeg,.png,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document,image/jpeg,image/png"
+              accept={DOCUMENT_FILE_ACCEPT}
               onChange={(e) => {
                 const f = e.target.files?.[0] ?? null
                 setFile(f)
@@ -296,7 +324,7 @@ export function UploadDocumentDialog({ open, onOpenChange }: UploadDocumentDialo
               rows={2}
             />
           </div>
-        </div>
+        </DocumentDropSurface>
         <DialogFooter>
           <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
             Cancel

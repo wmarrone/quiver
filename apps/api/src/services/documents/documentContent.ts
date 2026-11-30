@@ -1,8 +1,10 @@
+import { Transform } from 'node:stream'
+import { pipeline } from 'node:stream/promises'
 import type { Request, Response } from 'express'
 import type { DataSource } from 'typeorm'
 import type { DownloadUrlResponse } from '@quiver/types'
 import { isDocumentContentType, isViewableDocumentContentType } from '@quiver/types'
-import { PROBLEM_TYPES, sendProblem } from '../../middleware/problemJson'
+import { PROBLEM_TYPES, sendInternalProblem, sendProblem } from '../../middleware/problemJson'
 import { assertNonclinicalAccess } from '../authz/resolveNonclinicalScope'
 import { contentDisposition, sanitizedContentFilename } from '../../http/contentDisposition'
 import { requireSlugParam } from '../../util/resourceSlug'
@@ -69,30 +71,47 @@ function responseType(row: Document): { contentType: string; forceAttachment: bo
   return { contentType: 'application/octet-stream', forceAttachment: true }
 }
 
-async function readPinned(
-  storage: DocumentStorageService,
-  req: Request,
-  res: Response,
-  principal: Principal,
-  row: Document,
-): Promise<{ bytes: Uint8Array; versionId: string | null } | null> {
-  const versionId = row.storageVersionId
-  const head = await storage.headObject(row.storageKey, versionId)
-  const expected = row.byteSize != null ? Number(row.byteSize) : null
-  if (!head.exists || (expected != null && head.contentLength !== expected)) {
-    await refuseSize(req, res, principal, row, versionId)
-    return null
+class DocumentStreamLengthError extends Error {
+  constructor() {
+    super('Document stream length')
+    this.name = 'DocumentStreamLengthError'
   }
-  const obj = await storage.getObjectBytes(row.storageKey, versionId)
-  if (obj == null) {
-    sendProblem(res, 404, PROBLEM_TYPES.notFound, 'Document object not found')
-    return null
+}
+
+/** Pass-through that fails when the stream does not match the declared length. */
+class DeclaredLength extends Transform {
+  private seen = 0
+
+  constructor(private readonly expected: number) {
+    super()
   }
-  if (expected != null && obj.bytes.byteLength !== expected) {
-    await refuseSize(req, res, principal, row, versionId)
-    return null
+
+  override _transform(
+    chunk: Buffer,
+    _encoding: BufferEncoding,
+    callback: (error?: Error | null, data?: Buffer) => void,
+  ): void {
+    const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk)
+    this.seen += buf.length
+    if (this.seen > this.expected) {
+      callback(new DocumentStreamLengthError())
+      return
+    }
+    callback(null, buf)
   }
-  return { bytes: obj.bytes, versionId: head.versionId ?? versionId }
+
+  override _flush(callback: (error?: Error | null) => void): void {
+    if (this.seen !== this.expected) {
+      callback(new DocumentStreamLengthError())
+      return
+    }
+    callback()
+  }
+}
+
+function logStreamFailure(err: unknown): void {
+  const name = err instanceof Error ? err.name : 'Error'
+  console.error(JSON.stringify({ event: 'document_content_stream', error: name }))
 }
 
 export async function streamDocumentContent(
@@ -113,26 +132,27 @@ export async function streamDocumentContent(
     ? 'attachment'
     : parseDisposition(req, res, typed.contentType)
   if (disposition == null) return
-  const object = await readPinned(storage, req, res, principal, row)
-  if (object == null) return
+  const versionId = row.storageVersionId
+  const head = await storage.headObject(row.storageKey, versionId)
+  const expected = row.byteSize != null ? Number(row.byteSize) : null
+  if (!head.exists || (expected != null && head.contentLength !== expected)) {
+    await refuseSize(req, res, principal, row, versionId)
+    return
+  }
+  const opened = await storage.openObjectRead(row.storageKey, versionId)
+  if (opened == null) {
+    sendProblem(res, 404, PROBLEM_TYPES.notFound, 'Document object not found')
+    return
+  }
+  if (expected != null && opened.contentLength != null && opened.contentLength !== expected) {
+    opened.body.destroy()
+    await refuseSize(req, res, principal, row, versionId)
+    return
+  }
+  const declared = head.contentLength
+  const pinnedVersion = head.versionId ?? versionId
   const fileName = sanitizedContentFilename(
     canonicalDownloadFileName(row.fileName, row.contentType),
-  )
-  await req.audit?.log(
-    {
-      action: 'DOCUMENT_CONTENT_READ',
-      resourceType: 'document',
-      resourceId: row.id,
-      details: {
-        slug: row.slug,
-        disposition,
-        hostType: hostTypeKey(row.hostType),
-        delivery: 'stream',
-        versionId: object.versionId,
-        byteSize: object.bytes.byteLength,
-      },
-    },
-    principal,
   )
   res.status(200)
   res.setHeader('Content-Type', typed.contentType)
@@ -141,8 +161,46 @@ export async function streamDocumentContent(
   res.setHeader('X-Content-Type-Options', 'nosniff')
   res.setHeader('Content-Security-Policy', "sandbox; default-src 'none'")
   res.setHeader('Cross-Origin-Resource-Policy', 'same-site')
-  res.setHeader('Content-Length', String(object.bytes.byteLength))
-  res.send(Buffer.from(object.bytes))
+  if (declared != null) res.setHeader('Content-Length', String(declared))
+  try {
+    await req.audit?.log(
+      {
+        action: 'DOCUMENT_CONTENT_READ',
+        resourceType: 'document',
+        resourceId: row.id,
+        details: {
+          slug: row.slug,
+          disposition,
+          hostType: hostTypeKey(row.hostType),
+          delivery: 'stream',
+          versionId: pinnedVersion,
+          byteSize: declared,
+        },
+      },
+      principal,
+    )
+  } catch (err) {
+    opened.body.destroy()
+    logStreamFailure(err)
+    if (!res.headersSent) sendInternalProblem(res, 'Document content failed')
+    else res.destroy()
+    return
+  }
+  try {
+    if (declared != null) {
+      await pipeline(opened.body, new DeclaredLength(declared), res)
+    } else {
+      await pipeline(opened.body, res)
+    }
+  } catch (err) {
+    logStreamFailure(err)
+    if (!opened.body.destroyed) opened.body.destroy()
+    if (res.headersSent || res.destroyed) {
+      if (!res.destroyed) res.destroy()
+      return
+    }
+    sendInternalProblem(res, 'Document content failed')
+  }
 }
 
 export async function issueDownloadUrl(

@@ -174,6 +174,7 @@ export {
   DOCUMENT_CONTENT_TYPES,
   DOCUMENT_CONTENT_TYPE_SET,
   DOCUMENT_MAX_BYTES,
+  documentMaxSizeLabel,
   VIEWABLE_DOCUMENT_CONTENT_TYPES,
   isDocumentContentType,
   isViewableDocumentContentType,
