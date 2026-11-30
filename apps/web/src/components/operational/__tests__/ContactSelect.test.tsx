@@ -160,4 +160,45 @@ describe('ContactSelect', () => {
       expect(onChange).toHaveBeenCalledWith('ct-new')
     })
   })
+
+  it('names a current contact outside the loaded list from the record label, not the slug', async () => {
+    renderSelect(
+      <ContactSelect
+        value="ct-child-only"
+        onChange={() => {}}
+        currentLabel="Pat Child — Office manager"
+        placeholder="Select contact"
+      />,
+    )
+
+    const input = await screen.findByPlaceholderText('Select contact')
+    await waitFor(() => expect(input).toHaveValue('Pat Child — Office manager'))
+  })
+
+  it('shows Unknown contact rather than the slug when no label is available', async () => {
+    renderSelect(
+      <ContactSelect value="ct-missing" onChange={() => {}} placeholder="Select contact" />,
+    )
+
+    const input = await screen.findByPlaceholderText('Select contact')
+    await waitFor(() => expect(input).toHaveValue('Unknown contact'))
+  })
+
+  it('marks a deactivated current contact from the loaded list', async () => {
+    contactsState = [
+      ...existingContacts,
+      {
+        ...existingContacts[0]!,
+        id: 3,
+        slug: 'ct-retired',
+        deactivatedAt: '2026-01-01T00:00:00.000Z',
+      },
+    ]
+    renderSelect(
+      <ContactSelect value="ct-retired" onChange={() => {}} placeholder="Select contact" />,
+    )
+
+    const input = await screen.findByPlaceholderText('Select contact')
+    await waitFor(() => expect(input).toHaveValue('Alice Owner — Owner (deactivated)'))
+  })
 })

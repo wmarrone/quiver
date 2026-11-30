@@ -1,4 +1,5 @@
 import { ContactForm } from '@/components/operational/ContactForm'
+import { UNKNOWN_CONTACT, contactLabel } from '@/components/operational/masterDataLabels'
 import { useContactsList } from '@/hooks/useContacts'
 import { Button } from '@quiver/core-ui/components/ui/button'
 import {
@@ -20,18 +21,20 @@ type ContactItem = {
 type ContactSelectProps = {
   value: string
   onChange: (slug: string) => void
+  /**
+   * Label for `value` taken from the record being edited. Lets a rolled-up record name a
+   * contact that is not in the caller's contact list.
+   */
+  currentLabel?: string
   id?: string
   placeholder?: string
   disabled?: boolean
 }
 
-function contactLabel(displayName: string, title: string | null | undefined): string {
-  return title != null && title.length > 0 ? `${displayName} — ${title}` : displayName
-}
-
 export function ContactSelect({
   value,
   onChange,
+  currentLabel,
   id,
   placeholder = 'Select contact',
   disabled = false,
@@ -54,13 +57,17 @@ export function ContactSelect({
       }))
     if (value.length > 0 && !mapped.some((i) => i.value === value)) {
       const current = contacts.find((c) => c.slug === value)
-      mapped.push({
-        value,
-        label: current != null ? contactLabel(current.displayName, current.title) : value,
-      })
+      const label =
+        currentLabel ??
+        (current != null
+          ? contactLabel(current.displayName, current.title, current.deactivatedAt != null)
+          : contactsQuery.isLoading
+            ? ''
+            : UNKNOWN_CONTACT)
+      mapped.push({ value, label })
     }
     return mapped
-  }, [contactsQuery.data, value])
+  }, [contactsQuery.data, contactsQuery.isLoading, value, currentLabel])
 
   const selected = useMemo(
     () => (value.length > 0 ? (items.find((i) => i.value === value) ?? null) : null),

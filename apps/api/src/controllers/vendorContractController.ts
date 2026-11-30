@@ -48,6 +48,7 @@ import {
   vendorContractDocumentRollup,
   vendorContractToResponse,
 } from '../services/iwmsReads/vendorContracts'
+import { loadContactLabels, loadVendorLabels } from '../services/iwmsReads/masterDataLabels'
 import { storedBoolean } from '../services/iwmsReads/storedBoolean'
 import {
   parseBody,
@@ -451,13 +452,15 @@ export function createVendorContractController(dataSource: DataSource): {
         saved.locationId != null ? [saved.locationId] : [],
       )
       const documentRollups = await loadVendorContractDocumentRollups(dataSource, [saved.id])
+      const vendorMap = await loadVendorLabels(dataSource, [saved.vendorId])
+      const contactMap = await loadContactLabels(dataSource, [saved.contactId])
       res
         .status(201)
         .json(
           vendorContractToResponse(
             saved,
-            vendorResolved.slug,
-            contactResolved?.slug ?? null,
+            vendorMap.get(saved.vendorId),
+            saved.contactId != null ? contactMap.get(saved.contactId) : undefined,
             saved.locationId != null ? (locationMap.get(saved.locationId) ?? null) : null,
             appliesMap.get(saved.id) ?? [],
             target.ownerOrgSlug,
@@ -879,12 +882,8 @@ export function createVendorContractController(dataSource: DataSource): {
       const practiceAppliesMap = await loadAppliesToPracticeSlugsByContractIds(dataSource, [
         saved.id,
       ])
-      const vendorMap = await loadSlugMap(dataSource, Vendor, [saved.vendorId])
-      const contactMap = await loadSlugMap(
-        dataSource,
-        Contact,
-        saved.contactId != null ? [saved.contactId] : [],
-      )
+      const vendorMap = await loadVendorLabels(dataSource, [saved.vendorId])
+      const contactMap = await loadContactLabels(dataSource, [saved.contactId])
       const locationMap = await loadSlugMap(
         dataSource,
         Location,
@@ -894,8 +893,8 @@ export function createVendorContractController(dataSource: DataSource): {
       res.json(
         vendorContractToResponse(
           saved,
-          vendorMap.get(saved.vendorId) ?? '',
-          saved.contactId != null ? (contactMap.get(saved.contactId) ?? null) : null,
+          vendorMap.get(saved.vendorId),
+          saved.contactId != null ? contactMap.get(saved.contactId) : undefined,
           saved.locationId != null ? (locationMap.get(saved.locationId) ?? null) : null,
           appliesMap.get(saved.id) ?? [],
           target.ownerOrgSlug,

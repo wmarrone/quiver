@@ -1,4 +1,5 @@
 import { ContactSelect } from '@/components/operational/ContactSelect'
+import { contactLabel } from '@/components/operational/masterDataLabels'
 import { DocumentsStager, type StagedDocument } from '@/components/operational/DocumentsStager'
 import {
   AppliesToPracticesPicker,
@@ -525,6 +526,15 @@ export function OpsLicenseForm({
                         id={control.id}
                         value={field.value ?? ''}
                         onChange={field.onChange}
+                        currentLabel={
+                          license != null && field.value === license.contactSlug
+                            ? contactLabel(
+                                license.contactName,
+                                license.contactTitle,
+                                license.contactDeactivated,
+                              )
+                            : undefined
+                        }
                         placeholder="Optional contact"
                       />
                     )}

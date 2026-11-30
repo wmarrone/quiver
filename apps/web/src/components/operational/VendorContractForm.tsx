@@ -1,4 +1,5 @@
 import { ContactSelect } from '@/components/operational/ContactSelect'
+import { contactLabel, vendorLabel } from '@/components/operational/masterDataLabels'
 import { DocumentsStager, type StagedDocument } from '@/components/operational/DocumentsStager'
 import {
   AppliesToPracticesPicker,
@@ -495,6 +496,11 @@ export function VendorContractForm({
                         id={control.id}
                         value={field.value ?? ''}
                         onChange={field.onChange}
+                        currentLabel={
+                          contract != null && field.value === contract.vendorSlug
+                            ? vendorLabel(contract.vendorName, contract.vendorDeactivated)
+                            : undefined
+                        }
                         placeholder="Select vendor"
                       />
                     )}
@@ -672,6 +678,15 @@ export function VendorContractForm({
                         id={control.id}
                         value={field.value ?? ''}
                         onChange={field.onChange}
+                        currentLabel={
+                          contract != null && field.value === contract.contactSlug
+                            ? contactLabel(
+                                contract.contactName,
+                                contract.contactTitle,
+                                contract.contactDeactivated,
+                              )
+                            : undefined
+                        }
                         placeholder="Optional contact"
                       />
                     )}

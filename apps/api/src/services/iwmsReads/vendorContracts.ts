@@ -17,12 +17,10 @@ import {
   OPS_SCOPE_BY_CODE,
   readCatalogCode,
 } from '@quiver/types'
-import { Contact } from '../../entities/Contact'
 import { Document } from '../../entities/Document'
 import { storedBoolean } from './storedBoolean'
 import { Location } from '../../entities/Location'
 import { Org } from '../../entities/Org'
-import { Vendor } from '../../entities/Vendor'
 import { VendorContract } from '../../entities/VendorContract'
 import { VendorContractLocation } from '../../entities/VendorContractLocation'
 import { VendorContractPractice } from '../../entities/VendorContractPractice'
@@ -37,6 +35,12 @@ import {
 } from '../authz/resolveNonclinicalScope'
 import { loadOrgOwnerLabels } from '../operational/opsScopeWriteTarget'
 import { resolveReadableOpsScopeOrgIds } from '../operational/readableOpsScope'
+import {
+  loadContactLabels,
+  loadVendorLabels,
+  type ContactLabel,
+  type VendorLabel,
+} from './masterDataLabels'
 import { readOk, type IwmsReadResult } from './readResult'
 
 export type ListVendorContractsQuery = { includeDeactivated: boolean }
@@ -127,8 +131,8 @@ export async function loadVendorContractDocumentRollups(
 
 export function vendorContractToResponse(
   row: VendorContract,
-  vendorSlug: string,
-  contactSlug: string | null,
+  vendor: VendorLabel | undefined,
+  contact: ContactLabel | undefined,
   locationSlug: string | null,
   appliesToLocationSlugs: string[],
   ownerOrgSlug: string,
@@ -146,7 +150,9 @@ export function vendorContractToResponse(
     ownerName,
     scope: scopeKey(row.scope),
     locationSlug,
-    vendorSlug,
+    vendorSlug: vendor?.slug ?? '',
+    vendorName: vendor?.name ?? null,
+    vendorDeactivated: vendor?.deactivated ?? false,
     contractType: contractType.key,
     contractTypeUnknown: contractType.unknownLabel,
     insuranceType: insuranceType.key,
@@ -160,7 +166,10 @@ export function vendorContractToResponse(
     autoRenew: storedBoolean(row.autoRenew) ?? false,
     cancellationNoticeDays: row.cancellationNoticeDays,
     accountNumber: row.accountNumber,
-    contactSlug,
+    contactSlug: contact?.slug ?? null,
+    contactName: contact?.displayName ?? null,
+    contactTitle: contact?.title ?? null,
+    contactDeactivated: contact?.deactivated ?? false,
     portalUrl: row.portalUrl,
     status: contractStatusKey(row.status),
     notes: row.notes,
@@ -222,7 +231,7 @@ export async function loadAppliesToPracticeSlugsByContractIds(
 
 export async function loadSlugMap(
   dataSource: DataSource | EntityManager,
-  entity: typeof Vendor | typeof Contact | typeof Location,
+  entity: typeof Location,
   ids: number[],
 ): Promise<Map<number, string>> {
   const map = new Map<number, string>()
@@ -275,15 +284,13 @@ export async function listVendorContracts(
     dataSource,
     visible.map((r) => r.orgId),
   )
-  const vendorMap = await loadSlugMap(
+  const vendorMap = await loadVendorLabels(
     dataSource,
-    Vendor,
     visible.map((r) => r.vendorId),
   )
-  const contactMap = await loadSlugMap(
+  const contactMap = await loadContactLabels(
     dataSource,
-    Contact,
-    visible.map((r) => r.contactId).filter((id): id is number => id != null),
+    visible.map((r) => r.contactId),
   )
   const locationMap = await loadSlugMap(
     dataSource,
@@ -296,8 +303,8 @@ export async function listVendorContracts(
       const owner = ownerLabels.get(row.orgId)
       return vendorContractToResponse(
         row,
-        vendorMap.get(row.vendorId) ?? '',
-        row.contactId != null ? (contactMap.get(row.contactId) ?? null) : null,
+        vendorMap.get(row.vendorId),
+        row.contactId != null ? contactMap.get(row.contactId) : undefined,
         row.locationId != null ? (locationMap.get(row.locationId) ?? null) : null,
         appliesMap.get(row.id) ?? [],
         owner?.slug ?? '',
@@ -341,12 +348,8 @@ export async function getVendorContract(
   const practiceAppliesMap = await loadAppliesToPracticeSlugsByContractIds(dataSource, [row.id])
   const ownerLabels = await loadOrgOwnerLabels(dataSource, [row.orgId])
   const owner = ownerLabels.get(row.orgId)
-  const vendorMap = await loadSlugMap(dataSource, Vendor, [row.vendorId])
-  const contactMap = await loadSlugMap(
-    dataSource,
-    Contact,
-    row.contactId != null ? [row.contactId] : [],
-  )
+  const vendorMap = await loadVendorLabels(dataSource, [row.vendorId])
+  const contactMap = await loadContactLabels(dataSource, [row.contactId])
   const locationMap = await loadSlugMap(
     dataSource,
     Location,
@@ -356,8 +359,8 @@ export async function getVendorContract(
   return readOk(
     vendorContractToResponse(
       row,
-      vendorMap.get(row.vendorId) ?? '',
-      row.contactId != null ? (contactMap.get(row.contactId) ?? null) : null,
+      vendorMap.get(row.vendorId),
+      row.contactId != null ? contactMap.get(row.contactId) : undefined,
       row.locationId != null ? (locationMap.get(row.locationId) ?? null) : null,
       appliesMap.get(row.id) ?? [],
       owner?.slug ?? '',

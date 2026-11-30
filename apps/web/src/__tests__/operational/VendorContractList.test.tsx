@@ -7,6 +7,11 @@ import { http, HttpResponse } from 'msw'
 import { setupServer } from 'msw/node'
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
 
+const VENDOR_NAMES: Record<string, string> = {
+  'renew-co': 'Renew Co',
+  'plain-co': 'Plain Co',
+}
+
 function contract(
   partial: Partial<VendorContractResponse> & Pick<VendorContractResponse, 'slug' | 'vendorSlug'>,
 ): VendorContractResponse {
@@ -17,6 +22,11 @@ function contract(
     ownerName: 'Hub',
     scope: 'practice',
     locationSlug: null,
+    vendorName: VENDOR_NAMES[partial.vendorSlug] ?? null,
+    vendorDeactivated: false,
+    contactName: null,
+    contactTitle: null,
+    contactDeactivated: false,
     contractType: 'rent',
     contractTypeUnknown: null,
     insuranceType: null,

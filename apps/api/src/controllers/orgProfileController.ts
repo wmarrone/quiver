@@ -12,10 +12,10 @@ import {
 import { assertUnrestrictedNonclinical } from '../services/authz/resolveNonclinicalScope'
 import {
   getOrgProfile,
-  loadContactSlugMap,
   profileTargetOrgIdForRead,
   profileToResponse,
 } from '../services/iwmsReads/orgProfile'
+import { loadContactLabels } from '../services/iwmsReads/masterDataLabels'
 import { parseBody, orgProfilePatchBodyLegacyKeys } from '../util/zodBody'
 import { isMysqlDuplicateKeyError } from '../util/mysqlErrors'
 import { applyPatchFields } from '../util/patch'
@@ -204,8 +204,6 @@ export function createOrgProfileController(dataSource: DataSource): {
       // audited). The web form submits a full body every save, so an unconditional
       // diff would otherwise mark every field as changed on each no-op save.
       const changed: string[] = []
-      let knownOwnerSlug: string | null | undefined
-      let knownPrimarySlug: string | null | undefined
 
       if ('legalNames' in v) {
         const next = v.legalNames ?? null
@@ -289,7 +287,6 @@ export function createOrgProfileController(dataSource: DataSource): {
             return
           }
           const nextId = resolved?.id ?? null
-          knownOwnerSlug = resolved?.slug ?? null
           if (nextId !== profile.ownerContactId) {
             profile.ownerContactId = nextId
             changed.push('ownerContactSlug')
@@ -307,7 +304,6 @@ export function createOrgProfileController(dataSource: DataSource): {
             return
           }
           const nextId = resolved?.id ?? null
-          knownPrimarySlug = resolved?.slug ?? null
           if (nextId !== profile.primaryContactId) {
             profile.primaryContactId = nextId
             changed.push('primaryContactSlug')
@@ -353,24 +349,11 @@ export function createOrgProfileController(dataSource: DataSource): {
         )
       }
 
-      const slugById = await loadContactSlugMap(dataSource, [
+      const contacts = await loadContactLabels(dataSource, [
         profile.ownerContactId,
         profile.primaryContactId,
       ])
-      const ownerSlug =
-        knownOwnerSlug !== undefined
-          ? knownOwnerSlug
-          : profile.ownerContactId != null
-            ? (slugById.get(profile.ownerContactId) ?? null)
-            : null
-      const primarySlug =
-        knownPrimarySlug !== undefined
-          ? knownPrimarySlug
-          : profile.primaryContactId != null
-            ? (slugById.get(profile.primaryContactId) ?? null)
-            : null
-
-      const body = profileToResponse(profile, ownerSlug, primarySlug)
+      const body = profileToResponse(profile, contacts)
       res.status(isCreate ? 201 : 200).json(wasDeactivated ? { ...body, reactivated: true } : body)
     },
 

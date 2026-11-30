@@ -3,11 +3,14 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import request from 'supertest'
 import {
   generateSlug,
+  LICENSE_TYPE_BY_KEY,
   ORG_TYPE_BY_KEY,
   RELATIONSHIP_CONTEXT_BY_KEY,
   roleKeysForUser,
 } from '@quiver/types'
 import { AppDataSource } from '../../db/data-source'
+import { Contact } from '../../entities/Contact'
+import { OpsLicense } from '../../entities/OpsLicense'
 import { Org } from '../../entities/Org'
 import { OrgFeatureGrant } from '../../entities/OrgFeatureGrant'
 import { OrgRelationship } from '../../entities/OrgRelationship'
@@ -16,8 +19,11 @@ import { Vendor } from '../../entities/Vendor'
 import { VendorContract } from '../../entities/VendorContract'
 import { createAuditContextMiddleware } from '../../middleware/auditContext'
 import { createOrgContextMiddleware } from '../../middleware/orgContext'
+import { createContactsRouter } from '../../routes/contacts'
+import { createOpsLicensesRouter } from '../../routes/opsLicenses'
 import { createOpsScopeRouter } from '../../routes/opsScope'
 import { createVendorContractsRouter } from '../../routes/vendorContracts'
+import { createVendorsRouter } from '../../routes/vendors'
 import type { Principal } from '../../types/principal'
 import { testPrincipal } from '../testPrincipal'
 
@@ -46,6 +52,9 @@ function makeTestApp(getPrincipal: () => Principal | undefined) {
   app.use(createOrgContextMiddleware(AppDataSource))
   app.use('/api/ops-scope', createOpsScopeRouter(AppDataSource))
   app.use('/api/vendor-contracts', createVendorContractsRouter(AppDataSource))
+  app.use('/api/ops-licenses', createOpsLicensesRouter(AppDataSource))
+  app.use('/api/vendors', createVendorsRouter(AppDataSource))
+  app.use('/api/contacts', createContactsRouter(AppDataSource))
   return app
 }
 
@@ -203,6 +212,91 @@ describeOrSkip('ops portfolio scoping API (set QUIVER_INTEGRATION_DB=1)', () => 
     const slugs = (list.body as { slug: string }[]).map((r) => r.slug)
     expect(slugs).toContain(contractA.slug)
     expect(slugs).toContain(createNet.body.slug)
+  })
+
+  it('names a child-owned vendor and contact on rolled-up records without widening the directories', async () => {
+    const network = await makeOrg('Names Network', networkType)
+    const practice = await makeOrg('Names Practice', practiceType)
+    await linkPortfolio(network, practice)
+    const app = makeTestApp(() => principal)
+
+    const childVendor = await makeVendor(practice, 'Child Lease Co')
+    const childContact = new Contact()
+    childContact.slug = generateSlug()
+    childContact.orgId = practice.id
+    childContact.prefix = null
+    childContact.firstName = 'Pat'
+    childContact.lastName = 'Child'
+    childContact.suffix = null
+    childContact.title = 'Office manager'
+    childContact.email = 'pat.child@example.com'
+    childContact.deactivatedAt = null
+    await AppDataSource.getRepository(Contact).save(childContact)
+
+    const contract = new VendorContract()
+    contract.slug = generateSlug()
+    contract.orgId = practice.id
+    contract.scope = 2
+    contract.locationId = null
+    contract.vendorId = childVendor.id
+    contract.contactId = childContact.id
+    contract.contractType = 1
+    contract.autoRenew = false
+    contract.deactivatedAt = null
+    await AppDataSource.getRepository(VendorContract).save(contract)
+
+    const license = new OpsLicense()
+    license.slug = generateSlug()
+    license.orgId = practice.id
+    license.scope = 2
+    license.locationId = null
+    license.licenseType = LICENSE_TYPE_BY_KEY.get('business_operating')!.code
+    license.licenseNumber = 'LIC-NAMES-1'
+    license.contactId = childContact.id
+    license.deactivatedAt = null
+    await AppDataSource.getRepository(OpsLicense).save(license)
+
+    principal = adminPrincipal((await makeUser(network)).id, network)
+
+    const list = await request(app).get('/api/vendor-contracts')
+    expect(list.status).toBe(200)
+    const listed = (list.body as Record<string, unknown>[]).find((r) => r.slug === contract.slug)
+    expect(listed).toMatchObject({
+      vendorSlug: childVendor.slug,
+      vendorName: 'Child Lease Co',
+      contactSlug: childContact.slug,
+      contactName: 'Pat Child',
+      contactTitle: 'Office manager',
+    })
+    expect(JSON.stringify(listed)).not.toContain('pat.child@example.com')
+
+    const got = await request(app).get(`/api/vendor-contracts/${contract.slug}`)
+    expect(got.status).toBe(200)
+    expect(got.body).toMatchObject({ vendorName: 'Child Lease Co', contactName: 'Pat Child' })
+
+    const licenses = await request(app).get('/api/ops-licenses')
+    expect(licenses.status).toBe(200)
+    expect(
+      (licenses.body as Record<string, unknown>[]).find((r) => r.slug === license.slug),
+    ).toMatchObject({ contactName: 'Pat Child', contactTitle: 'Office manager' })
+
+    const vendors = await request(app).get('/api/vendors')
+    expect(vendors.status).toBe(200)
+    expect((vendors.body as { slug: string }[]).map((v) => v.slug)).not.toContain(childVendor.slug)
+    const contacts = await request(app).get('/api/contacts')
+    expect(contacts.status).toBe(200)
+    expect((contacts.body as { slug: string }[]).map((c) => c.slug)).not.toContain(
+      childContact.slug,
+    )
+    expect((await request(app).get(`/api/vendors/${childVendor.slug}`)).status).toBe(404)
+    expect((await request(app).get(`/api/contacts/${childContact.slug}`)).status).toBe(404)
+
+    const outsider = await makeOrg('Names Outsider', networkType)
+    principal = adminPrincipal((await makeUser(outsider)).id, outsider)
+    const outsiderList = await request(app).get('/api/vendor-contracts')
+    expect(outsiderList.status).toBe(200)
+    expect(JSON.stringify(outsiderList.body)).not.toContain('Child Lease Co')
+    expect((await request(app).get(`/api/vendor-contracts/${contract.slug}`)).status).toBe(404)
   })
 
   it('rejects cross-org practice create without full access (read-only stakeholder-like path)', async () => {

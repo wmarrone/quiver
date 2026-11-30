@@ -1,4 +1,5 @@
 import { VendorForm } from '@/components/operational/VendorForm'
+import { UNKNOWN_VENDOR, vendorLabel } from '@/components/operational/masterDataLabels'
 import { useVendorsList } from '@/hooks/useVendors'
 import { Button } from '@quiver/core-ui/components/ui/button'
 import {
@@ -20,6 +21,11 @@ type VendorItem = {
 type VendorSelectProps = {
   value: string
   onChange: (slug: string) => void
+  /**
+   * Label for `value` taken from the record being edited. Lets a rolled-up record name a
+   * vendor that is not in the caller's vendor list.
+   */
+  currentLabel?: string
   id?: string
   placeholder?: string
   disabled?: boolean
@@ -28,6 +34,7 @@ type VendorSelectProps = {
 export function VendorSelect({
   value,
   onChange,
+  currentLabel,
   id,
   placeholder = 'Select vendor',
   disabled = false,
@@ -50,10 +57,17 @@ export function VendorSelect({
       }))
     if (value.length > 0 && !mapped.some((i) => i.value === value)) {
       const current = vendors.find((v) => v.slug === value)
-      mapped.push({ value, label: current?.name ?? value })
+      const label =
+        currentLabel ??
+        (current != null
+          ? vendorLabel(current.name, current.deactivatedAt != null)
+          : vendorsQuery.isLoading
+            ? ''
+            : UNKNOWN_VENDOR)
+      mapped.push({ value, label })
     }
     return mapped
-  }, [vendorsQuery.data, value])
+  }, [vendorsQuery.data, vendorsQuery.isLoading, value, currentLabel])
 
   const selected = useMemo(
     () => (value.length > 0 ? (items.find((i) => i.value === value) ?? null) : null),

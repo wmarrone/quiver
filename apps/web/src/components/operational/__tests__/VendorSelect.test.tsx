@@ -138,7 +138,7 @@ describe('VendorSelect', () => {
     })
   })
 
-  it('shows the name for a deactivated current value', async () => {
+  it('shows the name with a deactivated marker for a deactivated current value', async () => {
     vendorsState = [
       ...existingVendors,
       {
@@ -172,9 +172,32 @@ describe('VendorSelect', () => {
 
     const input = await screen.findByPlaceholderText('Select vendor')
     await waitFor(() => {
-      expect(input).toHaveValue('Old Vendor Co')
+      expect(input).toHaveValue('Old Vendor Co (deactivated)')
     })
     expect(input).not.toHaveValue('vd-old')
+  })
+
+  it('names a current vendor outside the loaded list from the record label, not the slug', async () => {
+    renderSelect(
+      <VendorSelect
+        value="vd-child-only"
+        onChange={() => {}}
+        currentLabel="Child Lease Co"
+        placeholder="Select vendor"
+      />,
+    )
+
+    const input = await screen.findByPlaceholderText('Select vendor')
+    await waitFor(() => expect(input).toHaveValue('Child Lease Co'))
+  })
+
+  it('shows Unknown vendor rather than the slug when no label is available', async () => {
+    renderSelect(
+      <VendorSelect value="vd-missing" onChange={() => {}} placeholder="Select vendor" />,
+    )
+
+    const input = await screen.findByPlaceholderText('Select vendor')
+    await waitFor(() => expect(input).toHaveValue('Unknown vendor'))
   })
 
   it('does not offer deactivated vendors as new selections', async () => {

@@ -1,4 +1,5 @@
 import { ContactSelect } from '@/components/operational/ContactSelect'
+import { contactLabel } from '@/components/operational/masterDataLabels'
 import { useOrgProfile, useUpdateOrgProfileMutation } from '@/hooks/useOrgProfile'
 import { createNotifyFormErrors } from '@/lib/formErrors'
 import type {
@@ -6,7 +7,13 @@ import type {
   OrgOperationalProfileResponse,
   PatchOrgOperationalProfileRequest,
 } from '@quiver/types'
-import { ENTITY_STRUCTURES, US_STATES, formatEin, isEntityStructureKey, orgProfileFormSchema } from '@quiver/types'
+import {
+  ENTITY_STRUCTURES,
+  US_STATES,
+  formatEin,
+  isEntityStructureKey,
+  orgProfileFormSchema,
+} from '@quiver/types'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { Button } from '@quiver/core-ui/components/ui/button'
 import {
@@ -113,6 +120,7 @@ type OrgProfileFormProps = {
 
 export function OrgProfileForm({ ownerPracticeSlug }: OrgProfileFormProps = {}) {
   const profileQuery = useOrgProfile(ownerPracticeSlug)
+  const profile = profileQuery.data
   const updateMut = useUpdateOrgProfileMutation(ownerPracticeSlug)
 
   const form = useForm<OrgProfileFormInput, unknown, OrgProfileFormOutput>({
@@ -323,7 +331,12 @@ export function OrgProfileForm({ ownerPracticeSlug }: OrgProfileFormProps = {}) 
               render={({ field, fieldState }) => (
                 <Field data-invalid={fieldState.invalid}>
                   <FieldLabel>Year founded</FieldLabel>
-                  <FieldInput {...field} value={asInputValue(field.value)} inputMode="numeric" placeholder="e.g. 2012" />
+                  <FieldInput
+                    {...field}
+                    value={asInputValue(field.value)}
+                    inputMode="numeric"
+                    placeholder="e.g. 2012"
+                  />
                   <FieldError errors={fieldState.error ? [fieldState.error] : []} />
                 </Field>
               )}
@@ -354,7 +367,11 @@ export function OrgProfileForm({ ownerPracticeSlug }: OrgProfileFormProps = {}) 
               render={({ field }) => (
                 <Field className="sm:col-span-2">
                   <FieldLabel>Address line 1</FieldLabel>
-                  <FieldInput {...field} value={asInputValue(field.value)} autoComplete="address-line1" />
+                  <FieldInput
+                    {...field}
+                    value={asInputValue(field.value)}
+                    autoComplete="address-line1"
+                  />
                 </Field>
               )}
             />
@@ -364,7 +381,11 @@ export function OrgProfileForm({ ownerPracticeSlug }: OrgProfileFormProps = {}) 
               render={({ field }) => (
                 <Field className="sm:col-span-2">
                   <FieldLabel>Address line 2</FieldLabel>
-                  <FieldInput {...field} value={asInputValue(field.value)} autoComplete="address-line2" />
+                  <FieldInput
+                    {...field}
+                    value={asInputValue(field.value)}
+                    autoComplete="address-line2"
+                  />
                 </Field>
               )}
             />
@@ -374,7 +395,11 @@ export function OrgProfileForm({ ownerPracticeSlug }: OrgProfileFormProps = {}) 
               render={({ field }) => (
                 <Field>
                   <FieldLabel>City</FieldLabel>
-                  <FieldInput {...field} value={asInputValue(field.value)} autoComplete="address-level2" />
+                  <FieldInput
+                    {...field}
+                    value={asInputValue(field.value)}
+                    autoComplete="address-level2"
+                  />
                 </Field>
               )}
             />
@@ -402,7 +427,11 @@ export function OrgProfileForm({ ownerPracticeSlug }: OrgProfileFormProps = {}) 
                       </SelectContent>
                     </Select>
                   ) : (
-                    <FieldInput {...field} value={asInputValue(field.value)} autoComplete="address-level1" />
+                    <FieldInput
+                      {...field}
+                      value={asInputValue(field.value)}
+                      autoComplete="address-level1"
+                    />
                   )}
                   <FieldError errors={fieldState.error ? [fieldState.error] : []} />
                 </Field>
@@ -414,7 +443,11 @@ export function OrgProfileForm({ ownerPracticeSlug }: OrgProfileFormProps = {}) 
               render={({ field }) => (
                 <Field>
                   <FieldLabel>Postal code</FieldLabel>
-                  <FieldInput {...field} value={asInputValue(field.value)} autoComplete="postal-code" />
+                  <FieldInput
+                    {...field}
+                    value={asInputValue(field.value)}
+                    autoComplete="postal-code"
+                  />
                 </Field>
               )}
             />
@@ -424,7 +457,12 @@ export function OrgProfileForm({ ownerPracticeSlug }: OrgProfileFormProps = {}) 
               render={({ field, fieldState }) => (
                 <Field data-invalid={fieldState.invalid}>
                   <FieldLabel>Country</FieldLabel>
-                  <FieldInput {...field} value={asInputValue(field.value)} maxLength={2} autoComplete="country" />
+                  <FieldInput
+                    {...field}
+                    value={asInputValue(field.value)}
+                    maxLength={2}
+                    autoComplete="country"
+                  />
                   <FieldError errors={fieldState.error ? [fieldState.error] : []} />
                 </Field>
               )}
@@ -452,6 +490,11 @@ export function OrgProfileForm({ ownerPracticeSlug }: OrgProfileFormProps = {}) 
                         id={control.id}
                         value={field.value ?? ''}
                         onChange={field.onChange}
+                        currentLabel={
+                          profile != null && field.value === profile.ownerContactSlug
+                            ? contactLabel(profile.ownerContactName, profile.ownerContactTitle)
+                            : undefined
+                        }
                         placeholder="None"
                       />
                     )}
@@ -472,6 +515,11 @@ export function OrgProfileForm({ ownerPracticeSlug }: OrgProfileFormProps = {}) 
                         id={control.id}
                         value={field.value ?? ''}
                         onChange={field.onChange}
+                        currentLabel={
+                          profile != null && field.value === profile.primaryContactSlug
+                            ? contactLabel(profile.primaryContactName, profile.primaryContactTitle)
+                            : undefined
+                        }
                         placeholder="None"
                       />
                     )}

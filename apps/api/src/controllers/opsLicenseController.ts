@@ -40,6 +40,7 @@ import {
   opsLicenseToResponse,
   scopeKey,
 } from '../services/iwmsReads/opsLicenses'
+import { loadContactLabels } from '../services/iwmsReads/masterDataLabels'
 import {
   opsLicenseCreateBodyLegacyKeys,
   opsLicensePatchBodyLegacyKeys,
@@ -393,12 +394,13 @@ export function createOpsLicenseController(dataSource: DataSource): {
         Location,
         saved.locationId != null ? [saved.locationId] : [],
       )
+      const contactMap = await loadContactLabels(dataSource, [saved.contactId])
       res
         .status(201)
         .json(
           opsLicenseToResponse(
             saved,
-            contactResolved?.slug ?? null,
+            saved.contactId != null ? contactMap.get(saved.contactId) : undefined,
             saved.locationId != null ? (locationMap.get(saved.locationId) ?? null) : null,
             appliesMap.get(saved.id) ?? [],
             target.ownerOrgSlug,
@@ -712,11 +714,7 @@ export function createOpsLicenseController(dataSource: DataSource): {
       const practiceAppliesMap = await loadAppliesToPracticeSlugsByLicenseIds(dataSource, [
         saved.id,
       ])
-      const contactMap = await loadSlugMap(
-        dataSource,
-        Contact,
-        saved.contactId != null ? [saved.contactId] : [],
-      )
+      const contactMap = await loadContactLabels(dataSource, [saved.contactId])
       const locationMap = await loadSlugMap(
         dataSource,
         Location,
@@ -725,7 +723,7 @@ export function createOpsLicenseController(dataSource: DataSource): {
       res.json(
         opsLicenseToResponse(
           saved,
-          saved.contactId != null ? (contactMap.get(saved.contactId) ?? null) : null,
+          saved.contactId != null ? contactMap.get(saved.contactId) : undefined,
           saved.locationId != null ? (locationMap.get(saved.locationId) ?? null) : null,
           appliesMap.get(saved.id) ?? [],
           target.ownerOrgSlug,
