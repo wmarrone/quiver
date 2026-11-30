@@ -1,6 +1,6 @@
 # IWMS operations & portfolio scoping
 
-> Last reviewed against code: 2026-09-01
+> Last reviewed against code: 2026-11-23
 >
 > Audience: product, customer-success, and engineers working on facilities, equipment, contracts, and licenses.
 >
@@ -36,6 +36,10 @@ Portfolio Operational nav leads with **Practices** and **Locations**, then Agree
 | **OpsLicense**            | Practice or network                               | Same scope pattern as contracts                                                                                    |
 | **Document**              | Polymorphic host                                  | S3-backed attachments; see [operational-documents-storage.md](operational-documents-storage.md)                    |
 | **ExternalCredential**    | Polymorphic host                                  | Portal username/password; password in KMS-encrypted column; see [external-credentials.md](external-credentials.md) |
+
+The contracts list (**Agreements → Contracts**, and the contracts section on a practice, location, or operating-unit dashboard) opens a read-only sheet when you click a row or press Enter on it. Docs, Credentials, Edit, and Deactivate stay on the row and do not open that sheet. Edit in the sheet opens the existing contract form and is unavailable when the contract is deactivated. Description, End date, Renewal date, and Auto-renew are columns so rows of the same type can be told apart. Description is plain text, shortened in the cell. End date and Renewal date sort with a blank date last in either direction. Auto-renew shows Yes or is blank, and the list can be limited to auto-renewing contracts. The list also shows a **Contract type** filter beside Operating unit and Location tag, a **Doc** column, and a **Documents** filter. Contract type uses the fixed catalog and stays visible when a practice has used only some types. Operating unit and Location tag are omitted after their lists load empty. Location tag is an overlapping filter: a location can carry more than one. **Doc** is the number of stored files on that contract: status stored, not removed, host type vendor contract, and the file’s organization equal to the contract’s organization. A pending upload appears as a Pending marker and is not part of the number. **Has document** keeps contracts with a stored count above zero. **No document** keeps contracts whose stored count is zero, including one whose only file is still pending.
+
+The licenses list shows Type, Issuing authority, Number, and Expiration, then owner, scope, status, and active. It sorts by expiration soonest first. A license with no expiration stays at the bottom when that column is sorted in either direction.
 
 Contract, insurance, and license types are catalogs. The database stores a numeric code. The API and the screens use the catalog key. Adding a type does not migrate stored rows. A code that is not in the catalog does not fail the contract or license list or the single-record read. That row's type is shown as `Unknown (code N)`, where N is the stored code. An update that changes contract type, insurance type, or license type records the previous and new keys on the update audit. Those keys are vocabulary, not clinical data.
 

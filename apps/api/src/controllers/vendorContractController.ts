@@ -43,7 +43,9 @@ import {
   loadAppliesToPracticeSlugsByContractIds,
   loadAppliesToSlugsByContractIds,
   loadSlugMap,
+  loadVendorContractDocumentRollups,
   scopeKey,
+  vendorContractDocumentRollup,
   vendorContractToResponse,
 } from '../services/iwmsReads/vendorContracts'
 import { storedBoolean } from '../services/iwmsReads/storedBoolean'
@@ -448,6 +450,7 @@ export function createVendorContractController(dataSource: DataSource): {
         Location,
         saved.locationId != null ? [saved.locationId] : [],
       )
+      const documentRollups = await loadVendorContractDocumentRollups(dataSource, [saved.id])
       res
         .status(201)
         .json(
@@ -460,6 +463,7 @@ export function createVendorContractController(dataSource: DataSource): {
             target.ownerOrgSlug,
             target.ownerName,
             practiceAppliesMap.get(saved.id) ?? [],
+            vendorContractDocumentRollup(documentRollups, saved.id),
           ),
         )
     },
@@ -886,6 +890,7 @@ export function createVendorContractController(dataSource: DataSource): {
         Location,
         saved.locationId != null ? [saved.locationId] : [],
       )
+      const documentRollups = await loadVendorContractDocumentRollups(dataSource, [saved.id])
       res.json(
         vendorContractToResponse(
           saved,
@@ -896,6 +901,7 @@ export function createVendorContractController(dataSource: DataSource): {
           target.ownerOrgSlug,
           target.ownerName,
           practiceAppliesMap.get(saved.id) ?? [],
+          vendorContractDocumentRollup(documentRollups, saved.id),
         ),
       )
     },

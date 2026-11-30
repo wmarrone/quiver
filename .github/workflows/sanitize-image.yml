@@ -26,6 +26,10 @@ jobs:
       contents: read
     steps:
       - uses: actions/checkout@v5
+        with:
+          # packageBoundary on a master push compares to the first parent.
+          # Depth 1 does not fetch that parent.
+          fetch-depth: 2
       - uses: pnpm/action-setup@v5
       - uses: actions/setup-node@v5
         with:
@@ -81,8 +85,15 @@ jobs:
       SANITIZE_PACK_OUT: ${{ github.workspace }}/sanitize-pack
     steps:
       - uses: actions/checkout@v5
+        with:
+          # This job runs packageBoundary.test.ts. On a master push the
+          # comparison base is the first parent, which depth 1 omits.
+          fetch-depth: 2
       - name: Fetch master for the offline package-boundary diff
-        run: git fetch --no-tags --depth=1 origin master:refs/remotes/origin/master
+        # --depth=1 of the commit that is already HEAD rewrites .git/shallow
+        # so that commit has no parent. This job checks out master, so the
+        # fetched commit is HEAD. Depth 2 keeps the first parent.
+        run: git fetch --no-tags --depth=2 origin master:refs/remotes/origin/master
       - uses: pnpm/action-setup@v5
       - uses: actions/setup-node@v5
         with:

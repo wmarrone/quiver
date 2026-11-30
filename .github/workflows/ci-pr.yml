@@ -207,6 +207,10 @@ jobs:
           echo "::error::changes job did not succeed with plan_only true or false"
           exit 1
       - uses: actions/checkout@v5
+        with:
+          # The package-boundary merge-base needs the pull-request merge
+          # commit's parents. Depth 1 makes that merge-base fail closed.
+          fetch-depth: 2
       - name: Fetch master for the offline package-boundary diff
         run: git fetch --no-tags --depth=1 origin master:refs/remotes/origin/master
       - uses: pnpm/action-setup@v5
@@ -590,6 +594,10 @@ jobs:
           echo "::error::changes job did not succeed with plan_only true or false"
           exit 1
       - uses: actions/checkout@v5
+        with:
+          # Sanitize integration also runs packageBoundary.test.ts. Depth 2
+          # gives the merge commit's parents so the merge-base can resolve.
+          fetch-depth: 2
       - name: Fetch master for the offline package-boundary diff
         run: git fetch --no-tags --depth=1 origin master:refs/remotes/origin/master
       - uses: pnpm/action-setup@v5

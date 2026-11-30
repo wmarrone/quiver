@@ -11,6 +11,7 @@ import {
 import { OPS_LENS_ALL, OpsOuTagFilters } from '@/components/operational/OpsOuTagFilters'
 import { licenseTypeName } from '@/components/operational/catalogTypeName'
 import { OpsLicenseForm } from '@/components/operational/OpsLicenseForm'
+import { sortBlanksLast } from '@/components/operational/sortBlanksLast'
 import { useLocationsList } from '@/hooks/useLocations'
 import { useOpsLicensesList } from '@/hooks/useOpsLicenses'
 import type { OpsLicenseResponse } from '@quiver/types'
@@ -87,11 +88,30 @@ export function OpsLicenseList({ context }: OpsLicenseListProps = {}) {
         meta: { label: 'Type' },
       },
       {
+        id: 'authority',
+        accessorFn: (l) => l.issuingAuthority,
+        sortingFn: sortBlanksLast,
+        header: ({ column }) => <DataTableColumnHeader column={column} title="Issuing authority" />,
+        cell: ({ row }) => {
+          const authority = row.original.issuingAuthority?.trim() ?? ''
+          return authority.length > 0 ? authority : '—'
+        },
+        meta: { label: 'Issuing authority' },
+      },
+      {
         id: 'number',
         accessorKey: 'licenseNumber',
         header: ({ column }) => <DataTableColumnHeader column={column} title="Number" />,
         cell: ({ row }) => row.original.licenseNumber,
         meta: { label: 'Number' },
+      },
+      {
+        id: 'expiration',
+        accessorFn: (l) => l.expirationDate,
+        sortingFn: sortBlanksLast,
+        header: ({ column }) => <DataTableColumnHeader column={column} title="Expiration" />,
+        cell: ({ row }) => row.original.expirationDate ?? '—',
+        meta: { label: 'Expiration' },
       },
     ]
 
@@ -252,14 +272,7 @@ export function OpsLicenseList({ context }: OpsLicenseListProps = {}) {
         toolbarEnd={toolbarEnd}
         isLoading={listQuery.isLoading}
         searchPlaceholder="Search licenses…"
-        initialSorting={
-          hideOwner
-            ? [{ id: 'type', desc: false }]
-            : [
-                { id: 'owner', desc: false },
-                { id: 'type', desc: false },
-              ]
-        }
+        initialSorting={[{ id: 'expiration', desc: false }]}
         emptyState={
           <EmptyState
             icon={BadgeCheck}
