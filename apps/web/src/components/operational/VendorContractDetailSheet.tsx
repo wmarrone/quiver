@@ -1,3 +1,4 @@
+import { contractTypeName } from '@/components/operational/catalogTypeName'
 import { useDocumentsForHost } from '@/hooks/useDocuments'
 import { useLocationsList } from '@/hooks/useLocations'
 import { useOpsScopePracticesQuery } from '@/hooks/useOpsScopePractices'
@@ -7,7 +8,6 @@ import type { VendorContractResponse } from '@quiver/types'
 import {
   BILLING_FREQUENCY_BY_KEY,
   CONTRACT_STATUS_BY_KEY,
-  CONTRACT_TYPE_BY_KEY,
   INSURANCE_TYPE_BY_KEY,
   OPS_SCOPE_BY_KEY,
 } from '@quiver/types'
@@ -79,7 +79,7 @@ export function VendorContractDetailSheet({
 
   if (contract == null) return null
 
-  const typeName = catalogName(contract.contractType, CONTRACT_TYPE_BY_KEY)
+  const typeName = contractTypeName(contract.contractType, contract.contractTypeUnknown)
   const vendorName = vendorsQuery.data?.find((vendor) => vendor.slug === contract.vendorSlug)?.name
   const contact = contactsQuery.data?.find((row) => row.slug === contract.contactSlug)
   const locationName = locationsQuery.data?.find(

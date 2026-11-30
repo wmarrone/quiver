@@ -390,13 +390,19 @@ export function VendorContractList({ context }: VendorContractListProps = {}) {
           </SelectContent>
         </Select>
       </div>
-      <div className="flex items-center gap-2">
-        <Label htmlFor="contract-auto-renew-filter">Auto-renew</Label>
+      <div className="space-y-2">
+        <Label id="contract-auto-renew-filter-label" htmlFor="contract-auto-renew-filter">
+          Auto-renew
+        </Label>
         <Select
           value={autoRenewFilter}
           onValueChange={(value) => setAutoRenewFilter(value === 'yes' ? 'yes' : 'all')}
         >
-          <SelectTrigger id="contract-auto-renew-filter" className="w-[8rem]">
+          <SelectTrigger
+            id="contract-auto-renew-filter"
+            aria-labelledby="contract-auto-renew-filter-label"
+            className="w-full sm:w-48"
+          >
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
