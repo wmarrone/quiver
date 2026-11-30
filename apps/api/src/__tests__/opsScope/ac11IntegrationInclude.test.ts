@@ -10,6 +10,11 @@ const AC11_FILES = [
   'apps/api/src/__tests__/opsScope/opsXOrgContextWrite.api.integration.test.ts',
 ]
 
+const QVR_178_FILES = [
+  'apps/api/src/__tests__/opsScope/opsPortfolioScoping.api.integration.test.ts',
+  'apps/api/src/__tests__/opsScope/ownerScopedAssignment.api.integration.test.ts',
+]
+
 type VitestConfigModule = {
   default: {
     test?: {
@@ -43,6 +48,15 @@ describe('ac11 probes stay on the CI integration include', () => {
     const unset = await loadIntegrationInclude(undefined)
     const covered = await loadIntegrationInclude('1')
     for (const file of AC11_FILES) {
+      expect(unset).toContain(file)
+      expect(covered).toContain(file)
+    }
+  })
+
+  it('QVR-178-CI-01 lists the ops portfolio and owner-scoped assignment files on both branches', async () => {
+    const unset = await loadIntegrationInclude(undefined)
+    const covered = await loadIntegrationInclude('1')
+    for (const file of QVR_178_FILES) {
       expect(unset).toContain(file)
       expect(covered).toContain(file)
     }

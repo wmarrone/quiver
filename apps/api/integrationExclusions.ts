@@ -19,10 +19,6 @@ export const INTEGRATION_EXCLUSIONS: readonly IntegrationExclusion[] = [
     reason: qvr85Reason(3),
   },
   {
-    file: 'apps/api/src/__tests__/opsScope/opsPortfolioScoping.api.integration.test.ts',
-    reason: qvr85Reason(2),
-  },
-  {
     file: 'apps/api/src/__tests__/operatingUnits/operatingUnits.api.integration.test.ts',
     reason: qvr85Reason(7),
   },

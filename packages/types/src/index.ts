@@ -849,7 +849,18 @@ export type {
   OpsLicenseResponse,
   PatchOpsLicenseRequest,
 } from './api/opsLicense.js'
-export type { OpsScopePractice, OpsScopePracticesResponse } from './api/opsScope.js'
+export type {
+  AssignableContact,
+  AssignableMasterDataQuery,
+  AssignableMasterDataResponse,
+  AssignableVendor,
+  OpsScopePractice,
+  OpsScopePracticesResponse,
+} from './api/opsScope.js'
+export {
+  assignableMasterDataQuerySchema,
+  assignableProfileContactsQuerySchema,
+} from './schemas/opsScope.js'
 export type {
   CdrClinicalMeasuresSyncRunResponse,
   CdrIngestionRunAppointmentWindow,
