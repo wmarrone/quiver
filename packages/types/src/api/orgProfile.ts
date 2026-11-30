@@ -19,7 +19,13 @@ export type OrgOperationalProfileResponse = {
   acquisitionDate: string | null
   notes: string | null
   ownerContactSlug: string | null
+  /** Display name of the owner contact, read from the stored link. Null when none or unresolved. */
+  ownerContactName: string | null
+  ownerContactTitle: string | null
   primaryContactSlug: string | null
+  /** Display name of the primary contact, read from the stored link. Null when none or unresolved. */
+  primaryContactName: string | null
+  primaryContactTitle: string | null
   deactivatedAt: string | null
   createdAt: string | null
   updatedAt: string | null

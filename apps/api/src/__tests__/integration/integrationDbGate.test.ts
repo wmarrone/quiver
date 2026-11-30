@@ -50,12 +50,13 @@ const ALREADY_SELECTED = [
   'apps/api/src/__tests__/migrations/practiceGroupRoles.integration.test.ts',
   'apps/api/src/__tests__/orgs/practiceGroupRoles.api.integration.test.ts',
   'apps/api/src/__tests__/orgs/practiceGroupGrantWriters.integration.test.ts',
+  'apps/api/src/__tests__/opsScope/opsPortfolioScoping.api.integration.test.ts',
+  'apps/api/src/__tests__/opsScope/ownerScopedAssignment.api.integration.test.ts',
 ]
 
 const ASSISTANT_BEARER = 'apps/api/src/middleware/__tests__/assistantBearer.test.ts'
 
 const QVR85_ITEMS: Record<string, number> = {
-  'opsScope/opsPortfolioScoping.api.integration.test.ts': 2,
   'users/users.api.integration.test.ts': 3,
   'operatingUnits/operatingUnits.api.integration.test.ts': 7,
   'orgProfile/orgProfile.api.integration.test.ts': 8,
@@ -286,9 +287,9 @@ describe('integration database gate', () => {
     ).toEqual([`database-gated file is neither selected nor excluded: ${file}`])
   })
 
-  it('excludes the thirteen not-selected files with reasons', async () => {
+  it('excludes the twelve not-selected files with reasons', async () => {
     const exclusions = await loadExclusions()
-    expect(exclusions).toHaveLength(13)
+    expect(exclusions).toHaveLength(12)
     const files = exclusions.map((entry) => entry.file)
     expect(new Set(files).size).toBe(files.length)
     for (const [suffix, item] of Object.entries(QVR85_ITEMS)) {
