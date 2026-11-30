@@ -62,6 +62,27 @@ export {
   type KpiPoolingKind,
 } from './kpiHistoryGroups.js'
 export { kpiAlignmentNotice, kpiAlignmentNoticeIds, reaches } from './kpiAlignmentNotice.js'
+export {
+  FOCUS_SETS,
+  validateFocusSets,
+  type FocusSetConfig,
+  type FocusSetItemConfig,
+} from './focusSets.js'
+export {
+  buildDefinitionGraph,
+  deriveFocusItemBadgeStatus,
+  focusMembershipsById,
+  focusSetClosure,
+  orderColumnNodes,
+  sameKindDepths,
+  type DefinitionGraph,
+  type DefinitionGraphNode,
+  type DownstreamImpact,
+  type FocusItemBadgeStatus,
+  type FocusMembership,
+  type FocusSetItemLike,
+  type FocusSetLike,
+} from './graph.js'
 export { MAPPING_IMPACT_RULES, computeMappingImpact } from './mappingImpact.js'
 export { NOT_YET_REFLECTED } from './clocks.js'
 export { RETURN_MONTH, SHARED_SENTENCES } from './sharedSentences.js'
