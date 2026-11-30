@@ -1,5 +1,6 @@
-import type { FocusSet, FocusSetId, FocusSetSide } from '@quiver/types'
+import type { FocusSetId, FocusSetSide } from '@quiver/types'
 import { DEFINITIONS, type DefinitionId } from './catalog.js'
+import type { FocusSetLike } from './graph.js'
 import { REMOVED_DEFINITION_IDS } from './removedDefinitionIds.js'
 import type { DefinitionEntry } from './schema.js'
 
@@ -105,7 +106,7 @@ export const FOCUS_SETS: readonly FocusSetConfig[] = [
  * Empty `ids: []` items are explicitly allowed ("Not yet defined").
  */
 export function validateFocusSets(
-  focusSets: readonly FocusSet[],
+  focusSets: readonly FocusSetLike[],
   definitions: readonly Pick<DefinitionEntry, 'id' | 'kind'>[] = DEFINITIONS,
   removedIds: readonly Pick<
     (typeof REMOVED_DEFINITION_IDS)[number],

@@ -80,6 +80,8 @@ export {
   type DownstreamImpact,
   type FocusItemBadgeStatus,
   type FocusMembership,
+  type FocusSetItemLike,
+  type FocusSetLike,
 } from './graph.js'
 export { MAPPING_IMPACT_RULES, computeMappingImpact } from './mappingImpact.js'
 export { NOT_YET_REFLECTED } from './clocks.js'

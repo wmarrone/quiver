@@ -1,4 +1,18 @@
-import type { DefinitionKind, FocusSet, FocusSetId, ReviewStatus } from '@quiver/types'
+import type { DefinitionKind, FocusSetId, FocusSetSide, ReviewStatus } from '@quiver/types'
+
+export type FocusSetItemLike = {
+  readonly rank: number
+  readonly label: string
+  readonly ids: readonly string[]
+  readonly note: string
+}
+
+export type FocusSetLike = {
+  readonly id: FocusSetId
+  readonly label: string
+  readonly side: FocusSetSide
+  readonly items: readonly FocusSetItemLike[]
+}
 
 export type DefinitionGraphNode = {
   readonly id: string
@@ -194,7 +208,7 @@ export function deriveFocusItemBadgeStatus(
  * of their transitive upstream dependencies.
  */
 export function focusSetClosure<T extends DefinitionGraphNode>(
-  focusSet: FocusSet,
+  focusSet: FocusSetLike,
   graph: DefinitionGraph<T>,
 ): ReadonlySet<string> {
   const result = new Set<string>()
@@ -215,7 +229,7 @@ export function focusSetClosure<T extends DefinitionGraphNode>(
  * the derived review-status badge for each focus item.
  */
 export function focusMembershipsById(
-  focusSets: readonly FocusSet[],
+  focusSets: readonly FocusSetLike[],
   byId: ReadonlyMap<string, Pick<DefinitionGraphNode, 'reviewStatus'>>,
 ): ReadonlyMap<string, readonly FocusMembership[]> {
   const map = new Map<string, FocusMembership[]>()
