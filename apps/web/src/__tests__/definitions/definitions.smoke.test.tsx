@@ -691,9 +691,11 @@ describe('definitions map screen', () => {
 
     // Exact broken node set on the map canvas: only the 3 visible downstream KPIs, and no others
     const brokenNodeIds = new Set(
-      Array.from(container.querySelectorAll('[data-node-state="broken"]')).map((el) =>
-        el.getAttribute('data-node-id'),
-      ),
+      Array.from(container.querySelectorAll('[data-node-state="broken"]')).map((el) => {
+        const id = el.getAttribute('data-node-id')
+        if (id == null) throw new Error('Expected broken node to have data-node-id')
+        return id
+      }),
     )
     expect(brokenNodeIds).toEqual(new Set(['vcp.atp', 'vcp.close-rate', 'vcp.repurchase-rate']))
     for (const id of brokenNodeIds) {
