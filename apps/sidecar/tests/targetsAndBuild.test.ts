@@ -43,6 +43,34 @@ describe('targets, manifest, and multi-channel build (QVR-243-AC1a, QVR-243-AC1b
     )
   })
 
+  it('lists sidecar build-target and version variables under @quiver/sidecar#build env in turbo.json (QVR-243-AC1b)', () => {
+    const turboPath = path.resolve(process.cwd(), '../../turbo.json')
+    const turbo = JSON.parse(readFileSync(turboPath, 'utf8')) as {
+      tasks?: Record<string, { env?: string[]; inputs?: string[] }>
+    }
+    const sidecarBuild = turbo.tasks?.['@quiver/sidecar#build']
+    expect(sidecarBuild, 'turbo.json must define @quiver/sidecar#build').toBeDefined()
+
+    const requiredEnv = [
+      'SIDECAR_TARGET',
+      'SIDECAR_VERSION',
+      'SIDECAR_COMMIT_COUNT',
+      'SIDECAR_GIT_DESCRIBE',
+      'CI',
+      'GITHUB_ACTIONS',
+    ]
+    for (const key of requiredEnv) {
+      expect(
+        sidecarBuild?.env,
+        `@quiver/sidecar#build env must include ${key} for Turbo cache isolation`,
+      ).toContain(key)
+      expect(
+        sidecarBuild?.inputs ?? [],
+        `@quiver/sidecar#build inputs must not hold env var ${key}`,
+      ).not.toContain(key)
+    }
+  })
+
   it('builds self-contained dev, test, and prod bundles with strict channel and path isolation (QVR-243-AC1a)', async () => {
     const devDir = makeTempDir()
     const testDir = makeTempDir()

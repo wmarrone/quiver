@@ -9,55 +9,104 @@ function readRepoFile(relPath: string): string {
   return readFileSync(path.join(REPO_ROOT, relPath), 'utf8')
 }
 
-function listFiles(relDir: string, filter: (name: string) => boolean): string[] {
+const WEB_BUCKET_TARGET = /\bWEB_BUCKET\b|s3:\/\/[^\s"']*web[^\s"']*/i
+const HAS_DELETE_FLAG = /(?:^|\s)--delete(?:\s|$)/
+const HAS_BOLT_EXCLUDE = /--exclude(?:=|\s+)(?:["']bolt\/\*["']|bolt\/\*)(?:\s|$)/
+
+function listFilesRecursive(relDir: string, filter: (name: string) => boolean): string[] {
   const full = path.join(REPO_ROOT, relDir)
-  return readdirSync(full)
-    .filter(filter)
-    .map((name) => path.join(relDir, name))
+  const out: string[] = []
+  for (const entry of readdirSync(full, { withFileTypes: true })) {
+    if (entry.name.startsWith('.')) continue
+    const rel = path.join(relDir, entry.name)
+    if (entry.isDirectory()) {
+      out.push(...listFilesRecursive(rel, filter))
+    } else if (filter(entry.name)) {
+      out.push(rel)
+    }
+  }
+  return out
+}
+
+function stripShellCommentLines(content: string): string {
+  return content
+    .split(/\r?\n/)
+    .map((line) => (/^\s*#/.test(line) ? '' : line))
+    .join('\n')
+}
+
+function extractAwsS3Commands(content: string): string[] {
+  // Collapse backslash continuations so multi-line `aws s3 sync`/`rm` flags stay together.
+  const joined = stripShellCommentLines(content).replace(/\\[ \t]*\r?\n[ \t]*/g, ' ')
+  return joined.match(/\baws\s+s3\s+(?:sync|rm)\b[^\n;&|]*/g) ?? []
+}
+
+function scanWebBucketWriters(content: string): {
+  protectedDeleteSyncs: string[]
+  violations: string[]
+} {
+  const protectedDeleteSyncs: string[] = []
+  const violations: string[] = []
+
+  for (const cmd of extractAwsS3Commands(content)) {
+    if (!WEB_BUCKET_TARGET.test(cmd)) continue
+    const isSync = /\baws\s+s3\s+sync\b/.test(cmd)
+    const isRm = /\baws\s+s3\s+rm\b/.test(cmd)
+    if (isSync && HAS_DELETE_FLAG.test(cmd)) {
+      if (HAS_BOLT_EXCLUDE.test(cmd)) protectedDeleteSyncs.push(cmd)
+      else violations.push(cmd)
+    } else if (isRm && !HAS_BOLT_EXCLUDE.test(cmd)) {
+      violations.push(cmd)
+    }
+  }
+
+  return { protectedDeleteSyncs, violations }
 }
 
 describe('CI/CD workflow, S3 bolt/* protection, Terraform, and docs invariants (QVR-243-AC6a, AC5c)', () => {
   it('protects /bolt/* in every workflow and scripts/cd file that syncs or deletes from the web bucket (Bob #2)', () => {
     const candidates = [
-      ...listFiles('.github/workflows', (name) => name.endsWith('.yml') || name.endsWith('.yaml')),
-      ...listFiles('scripts/cd', (name) => !name.startsWith('.')),
+      ...listFilesRecursive(
+        '.github/workflows',
+        (name) => name.endsWith('.yml') || name.endsWith('.yaml'),
+      ),
+      ...listFilesRecursive('scripts/cd', () => true),
     ]
 
+    const protectedSyncFiles = new Set<string>()
+    const allViolations: string[] = []
+
     for (const rel of candidates) {
-      const content = readRepoFile(rel)
-      // Check every s3 sync targeting WEB_BUCKET with --delete includes --exclude "bolt/*"
-      const syncBlocks =
-        content.match(/aws\s+s3\s+sync[\s\S]*?(?=\n\s*\n|\n\s*aws\s|\n\s*-|\n\s*$)/g) ?? []
-      for (const block of syncBlocks) {
-        if (block.includes('WEB_BUCKET') && block.includes('--delete')) {
-          expect(block, `${rel} web-bucket sync must exclude bolt/*`).toContain(
-            '--exclude "bolt/*"',
-          )
-        }
-      }
-      // No s3 rm targeting WEB_BUCKET without --exclude "bolt/*"
-      const rmBlocks =
-        content.match(/aws\s+s3\s+rm[\s\S]*?(?=\n\s*\n|\n\s*aws\s|\n\s*-|\n\s*$)/g) ?? []
-      for (const block of rmBlocks) {
-        if (block.includes('WEB_BUCKET')) {
-          expect(block, `${rel} web-bucket rm must exclude bolt/*`).toContain('--exclude "bolt/*"')
-        }
+      const { protectedDeleteSyncs, violations } = scanWebBucketWriters(readRepoFile(rel))
+      if (protectedDeleteSyncs.length > 0) protectedSyncFiles.add(rel)
+      for (const cmd of violations) {
+        allViolations.push(`${rel}: ${cmd}`)
       }
     }
+
+    expect(allViolations, 'unprotected web-bucket s3 sync --delete or s3 rm found').toEqual([])
+    expect(protectedSyncFiles.has('.github/workflows/deploy-test.yml')).toBe(true)
+    expect(protectedSyncFiles.has('.github/workflows/release-prod.yml')).toBe(true)
+
+    // Negative check: multi-line unprotected sync --delete and s3 rm are flagged
+    const syntheticBadWorkflow = [
+      '      - name: Unprotected third sync',
+      '        run: |',
+      '          aws s3 sync apps/web/dist/ "s3://${WEB_BUCKET}/" \\',
+      '            --delete \\',
+      '            --cache-control "public, max-age=300"',
+      '          aws s3 rm "s3://${WEB_BUCKET}/" \\',
+      '            --recursive',
+    ].join('\n')
+    const syntheticScan = scanWebBucketWriters(syntheticBadWorkflow)
+    expect(syntheticScan.violations).toHaveLength(2)
+    expect(syntheticScan.protectedDeleteSyncs).toHaveLength(0)
   })
 
   it('enforces Bolt publish ordering, BH243P-2 verify-before-key-fetch, Cache-Control, and verify-published.mjs', () => {
-    for (const [workflowPath, secretId, updatesUrl] of [
-      [
-        '.github/workflows/deploy-test.yml',
-        'quiver/test/sidecar-signing-key',
-        'https://app.arwaud.com/bolt/updates.xml',
-      ],
-      [
-        '.github/workflows/release-prod.yml',
-        'quiver/prod/sidecar-signing-key',
-        'https://app.arrowaud.io/bolt/updates.xml',
-      ],
+    for (const [workflowPath, secretId] of [
+      ['.github/workflows/deploy-test.yml', 'quiver/test/sidecar-signing-key'],
+      ['.github/workflows/release-prod.yml', 'quiver/prod/sidecar-signing-key'],
     ] as const) {
       const text = readRepoFile(workflowPath)
       const webGuardIdx = text.indexOf('test ! -e apps/web/dist/bolt')
@@ -87,7 +136,10 @@ describe('CI/CD workflow, S3 bolt/* protection, Terraform, and docs invariants (
 
       expect(text).toContain('public, max-age=31536000, immutable')
       expect(text).toContain('public, max-age=60, s-maxage=300')
-      expect(text).toContain(updatesUrl)
+      // BH243C-2: updatesUrl comes from package-crx.mjs output, not hardcoded in workflow YAML
+      expect(text).toContain('JSON.parse(process.argv[1]).updatesUrl')
+      expect(text).toContain('--updates-url "${UPDATES_URL}"')
+      expect(text).not.toMatch(/--updates-url\s+"https:\/\//)
       expect(text).toContain('chmod 600')
       expect(text).toContain('if: always()')
     }
