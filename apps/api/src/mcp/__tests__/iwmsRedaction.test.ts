@@ -211,6 +211,8 @@ const fixtures: Record<IwmsListResource, unknown> = {
     orgId: ORG_ID,
     accountNumber: 'account-keep',
     vendorSlug: 'vendor1',
+    documentCount: 2,
+    hasPendingDocument: true,
   },
   ops_license: {
     id: ROW_ID,
@@ -300,7 +302,13 @@ const FIELD_SHAPES: Record<IwmsListResource, unknown> = {
   },
   vendor: { slug: 'string', name: 'string' },
   equipment: { slug: 'string', serialNumber: 'string', locationSlugs: ['string'] },
-  vendor_contract: { slug: 'string', accountNumber: 'string', vendorSlug: 'string' },
+  vendor_contract: {
+    slug: 'string',
+    accountNumber: 'string',
+    vendorSlug: 'string',
+    documentCount: 'number',
+    hasPendingDocument: 'boolean',
+  },
   ops_license: { slug: 'string', licenseNumber: 'string', appliesToLocationSlugs: ['string'] },
   document: {
     slug: 'string',

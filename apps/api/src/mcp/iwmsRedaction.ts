@@ -293,6 +293,8 @@ const VENDOR_CONTRACT_FIELDS = {
   notes: 'keep',
   appliesToLocationSlugs: 'keep',
   appliesToPracticeSlugs: 'keep',
+  documentCount: 'keep',
+  hasPendingDocument: 'keep',
   deactivatedAt: 'keep',
   createdAt: 'keep',
   updatedAt: 'keep',
