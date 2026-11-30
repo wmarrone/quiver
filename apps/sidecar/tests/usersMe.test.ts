@@ -97,19 +97,45 @@ describe('composeIdentitySignals', () => {
 })
 
 describe('staffFromBridgeEvent', () => {
-  it('accepts the channel origin and ignores others or malformed messages', () => {
+  it('accepts the channel origin from the same window and rejects other origins, sources, or malformed messages (BH243C-1)', () => {
     const ok = staffFromBridgeEvent(
       new MessageEvent('message', {
         origin: APP_ORIGIN,
+        source: window,
         data: { type: USERS_ME_MESSAGE_TYPE, payload: dirtyUsersMe() },
       }),
     )
     expect(ok?.staffId).toBe('staff-syn-1')
 
+    // Missing source (null) on same origin -> rejected
+    expect(
+      staffFromBridgeEvent(
+        new MessageEvent('message', {
+          origin: APP_ORIGIN,
+          data: { type: USERS_ME_MESSAGE_TYPE, payload: dirtyUsersMe() },
+        }),
+      ),
+    ).toBeNull()
+
+    // Different window / iframe on the same origin -> rejected
+    const otherFrame = document.createElement('iframe')
+    document.body.append(otherFrame)
+    expect(
+      staffFromBridgeEvent(
+        new MessageEvent('message', {
+          origin: APP_ORIGIN,
+          source: otherFrame.contentWindow,
+          data: { type: USERS_ME_MESSAGE_TYPE, payload: dirtyUsersMe() },
+        }),
+      ),
+    ).toBeNull()
+    otherFrame.remove()
+
     expect(
       staffFromBridgeEvent(
         new MessageEvent('message', {
           origin: 'https://example.com',
+          source: window,
           data: { type: USERS_ME_MESSAGE_TYPE, payload: dirtyUsersMe() },
         }),
       ),
@@ -119,6 +145,7 @@ describe('staffFromBridgeEvent', () => {
       staffFromBridgeEvent(
         new MessageEvent('message', {
           origin: APP_ORIGIN,
+          source: window,
           data: { type: 'other-type', payload: dirtyUsersMe() },
         }),
       ),

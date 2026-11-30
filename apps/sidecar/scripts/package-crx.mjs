@@ -34,8 +34,8 @@ export async function packageCrx({ distDir, target, keyFile, outputDir }) {
     target: resolvedTarget,
   })
   const config = targetsMod.getSidecarTargetConfig(resolvedTarget)
-  if (!config.crxBaseUrl) {
-    throw new Error(`Target "${resolvedTarget}" has no configured crxBaseUrl`)
+  if (!config.crxBaseUrl || !config.updateUrl) {
+    throw new Error(`Target "${resolvedTarget}" has no configured crxBaseUrl or updateUrl`)
   }
 
   const entries = []
@@ -78,6 +78,7 @@ export async function packageCrx({ distDir, target, keyFile, outputDir }) {
     version: manifest.version,
     crxFilename,
     codebaseUrl,
+    updatesUrl: config.updateUrl,
     crxSha256,
     bytes: crxBytes.length,
   }

@@ -61,6 +61,7 @@ describe('CRX3 deterministic packaging & signing (QVR-243-AC2a)', () => {
     const res2 = await packageCrx({ distDir: testDir2, target: 'test', keyFile: keyAPath })
 
     expect(res1.version).toBe('0.0.0.1764')
+    expect(res1.updatesUrl).toBe('https://app.arwaud.com/bolt/updates.xml')
     expect(res1.extensionId).toMatch(/^[a-p]{32}$/)
     expect(res1.extensionId).toBe(res2.extensionId)
     expect(res1.crxSha256).toBe(res2.crxSha256)
@@ -91,6 +92,7 @@ describe('CRX3 deterministic packaging & signing (QVR-243-AC2a)', () => {
     })
     const prodRes = await packageCrx({ distDir: prodDir, target: 'prod', keyFile: keyBPath })
     expect(prodRes.version).toBe('2026.4.9.1')
+    expect(prodRes.updatesUrl).toBe('https://app.arrowaud.io/bolt/updates.xml')
     expect(prodRes.extensionId).not.toBe(res1.extensionId)
 
     const prodCrxBytes = readFileSync(path.join(prodDir, prodRes.crxFilename))

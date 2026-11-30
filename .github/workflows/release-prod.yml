@@ -377,6 +377,7 @@ jobs:
           BOLT_VERSION="$(node -e 'console.log(JSON.parse(process.argv[1]).version)' "${META_JSON}")"
           CRX_FILE="$(node -e 'console.log(JSON.parse(process.argv[1]).crxFilename)' "${META_JSON}")"
           CODEBASE_URL="$(node -e 'console.log(JSON.parse(process.argv[1]).codebaseUrl)' "${META_JSON}")"
+          UPDATES_URL="$(node -e 'console.log(JSON.parse(process.argv[1]).updatesUrl)' "${META_JSON}")"
           CRX_SHA256="$(node -e 'console.log(JSON.parse(process.argv[1]).crxSha256)' "${META_JSON}")"
           aws s3 cp "apps/sidecar/dist/${CRX_FILE}" "s3://${WEB_BUCKET}/bolt/${CRX_FILE}" \
             --content-type "application/x-chrome-extension" \
@@ -393,7 +394,7 @@ jobs:
             --distribution-id "${CLOUDFRONT_ID}" \
             --id "${INV_ID}"
           node apps/sidecar/scripts/verify-published.mjs \
-            --updates-url "https://app.arrowaud.io/bolt/updates.xml" \
+            --updates-url "${UPDATES_URL}" \
             --expected-extension-id "${EXT_ID}" \
             --expected-version "${BOLT_VERSION}" \
             --expected-crx-url "${CODEBASE_URL}" \

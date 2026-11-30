@@ -244,6 +244,7 @@ describe('end-to-end mismatch transition via bridge event (QVR-243-AC4b)', () =>
     const bridgeStaff = staffFromBridgeEvent(
       new MessageEvent('message', {
         origin: APP_ORIGIN,
+        source: window,
         data: {
           type: USERS_ME_MESSAGE_TYPE,
           payload: { id: 's-2', email: 'other.staff@example.com' },
