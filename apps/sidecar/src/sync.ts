@@ -1,38 +1,51 @@
 import { mapIdentitySignals, mapSessionSignals } from './adapter.js'
 import { classifyOrigin, classifyRoute, classifySession, extractIdentity } from './classify.js'
-import { collectExtras } from './extras.js'
 import { mountSidecarPanel, SIDECAR_HOST_ID, SIDECAR_RESERVE_STYLE_ID } from './panel.js'
 import { selectedClinicStorage } from './selectedClinic.js'
-import type { IdentitySignals } from './types.js'
+import type { IdentitySignals, SessionClass } from './types.js'
 
-export type SidecarIds = {
+export type SidecarPageContext = {
+  mounted: boolean
+  session: SessionClass
   clinicId: string
   patientId: string
+  sunoStaffEmail: string | null
 }
 
-const NO_IDS: SidecarIds = { clinicId: '', patientId: '' }
+const UNMOUNTED: SidecarPageContext = {
+  mounted: false,
+  session: 'unknown',
+  clinicId: '',
+  patientId: '',
+  sunoStaffEmail: null,
+}
 
 export function syncSidecar(
   doc: Document,
   href: string,
   staffFromMain: IdentitySignals = {},
-): SidecarIds {
+): SidecarPageContext {
   const origin = classifyOrigin(href)
   const classified = classifyRoute(href)
-  if (!origin.ok || !classified) return NO_IDS
-  const identity = extractIdentity(mapIdentitySignals(doc, selectedClinicStorage(), staffFromMain))
+  if (!origin.ok || !classified) return UNMOUNTED
+  const signals = mapIdentitySignals(doc, selectedClinicStorage(), staffFromMain)
+  const identity = extractIdentity(signals)
+  const session = classifySession(href, mapSessionSignals(doc))
   mountSidecarPanel(doc, {
     kind: 'ready',
     originOk: true,
-    session: classifySession(href, mapSessionSignals(doc)),
+    session,
     route: classified.route,
     params: classified.params,
-    extras: collectExtras(doc, classified.route),
     identity,
   })
+  const staffEmail = signals.staffEmail?.trim() || null
   return {
+    mounted: true,
+    session,
     clinicId: identity.kind === 'not_observed' ? '' : (identity.clinicId ?? ''),
     patientId: classified.params.patientId ?? '',
+    sunoStaffEmail: staffEmail,
   }
 }
 

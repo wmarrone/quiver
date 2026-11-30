@@ -36,6 +36,7 @@ export async function buildSidecar(options = {}) {
     platform: 'browser',
     target: ['chrome120'],
     format: 'iife',
+    minifySyntax: true,
     sourcemap: false,
     logLevel,
     define: {
