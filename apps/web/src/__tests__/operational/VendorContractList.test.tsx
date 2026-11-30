@@ -104,6 +104,24 @@ const server = setupServer(
   http.get(`${testApiBase}/api/operating-units`, () => HttpResponse.json([])),
   http.get(`${testApiBase}/api/location-tags`, () => HttpResponse.json([])),
   http.get(`${testApiBase}/api/contacts`, () => HttpResponse.json([])),
+  http.get(`${testApiBase}/api/ops-scope/assignable-master-data`, () =>
+    HttpResponse.json({
+      ownerOrgSlug: 'hub',
+      ownerName: 'Hub',
+      vendors: [],
+      contacts: [],
+      canCreateInline: true,
+    }),
+  ),
+  http.get(`${testApiBase}/api/org-profile/assignable-contacts`, () =>
+    HttpResponse.json({
+      ownerOrgSlug: 'hub',
+      ownerName: 'Hub',
+      vendors: [],
+      contacts: [],
+      canCreateInline: true,
+    }),
+  ),
   http.get(`${testApiBase}/api/ops-scope/practices`, () =>
     HttpResponse.json({
       practices: [{ orgSlug: 'hub', name: 'Hub', orgType: 2 }],

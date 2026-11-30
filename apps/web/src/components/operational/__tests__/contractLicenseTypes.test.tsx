@@ -40,6 +40,24 @@ const server = setupServer(
       impersonation: null,
     }),
   ),
+  http.get(`${testApiBase}/api/ops-scope/assignable-master-data`, () =>
+    HttpResponse.json({
+      ownerOrgSlug: 'hub',
+      ownerName: 'Hub',
+      vendors: [],
+      contacts: [],
+      canCreateInline: true,
+    }),
+  ),
+  http.get(`${testApiBase}/api/org-profile/assignable-contacts`, () =>
+    HttpResponse.json({
+      ownerOrgSlug: 'hub',
+      ownerName: 'Hub',
+      vendors: [],
+      contacts: [],
+      canCreateInline: true,
+    }),
+  ),
   http.get(`${testApiBase}/api/ops-scope/practices`, () =>
     HttpResponse.json({
       practices: [

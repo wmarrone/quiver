@@ -140,6 +140,33 @@ describe('IWMS read tools', () => {
     })
   })
 
+  it('QVR-178-MCP-01 keeps vendor and contact names on contract and license reads', async () => {
+    const names = {
+      vendorSlug: 'childvendor',
+      vendorName: 'Child Lease Co',
+      vendorDeactivated: true,
+      contactSlug: 'childcontact',
+      contactName: 'Pat Example',
+      contactTitle: 'Office Manager',
+      contactDeactivated: false,
+    }
+    const listed = await executeListIwmsRecords(
+      ctx({
+        input: { resource: 'vendor_contract' },
+        handle: respond(200, [{ slug: 'lease1', ...names }]),
+      }),
+    )
+    expect(listed).toMatchObject({ kind: 'ok', body: { body: [names] } })
+    const { vendorSlug: _v, vendorName: _n, vendorDeactivated: _d, ...contactNames } = names
+    const got = await executeGetIwmsRecord(
+      ctx({
+        input: { resource: 'ops_license', slug: 'lic1' },
+        handle: respond(200, { slug: 'lic1', ...contactNames }),
+      }),
+    )
+    expect(got).toMatchObject({ kind: 'ok', body: { body: contactNames } })
+  })
+
   it('throws on the compose timeout so the router writes no audit row', async () => {
     vi.useFakeTimers()
     const pending = executeListIwmsRecords(

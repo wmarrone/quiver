@@ -1,12 +1,18 @@
 import type { Request, RequestHandler, Response } from 'express'
 import { In, type DataSource } from 'typeorm'
-import { ENTITY_STRUCTURE_BY_KEY, patchOrgProfileRequestSchema } from '@quiver/types'
+import {
+  ENTITY_STRUCTURE_BY_KEY,
+  assignableProfileContactsQuerySchema,
+  patchOrgProfileRequestSchema,
+} from '@quiver/types'
 import { Contact } from '../entities/Contact'
 import { OrgOperationalProfile } from '../entities/OrgOperationalProfile'
 import { PROBLEM_TYPES, sendProblem, sendProblemResult } from '../middleware/problemJson'
 import { resolveMasterDataScopeOrgIds } from '../services/masterData/resolveMasterDataScope'
+import { listAssignableMasterData } from '../services/masterData/assignableMasterData'
 import {
   assertEffectiveOrgWriteAccess,
+  loadOrgOwnerLabels,
   resolveOpsWriteTarget,
 } from '../services/operational/opsScopeWriteTarget'
 import { assertUnrestrictedNonclinical } from '../services/authz/resolveNonclinicalScope'
@@ -16,7 +22,7 @@ import {
   profileToResponse,
 } from '../services/iwmsReads/orgProfile'
 import { loadContactLabels } from '../services/iwmsReads/masterDataLabels'
-import { parseBody, orgProfilePatchBodyLegacyKeys } from '../util/zodBody'
+import { parseBody, parseQuery, orgProfilePatchBodyLegacyKeys } from '../util/zodBody'
 import { isMysqlDuplicateKeyError } from '../util/mysqlErrors'
 import { applyPatchFields } from '../util/patch'
 import type { Principal } from '../types/principal'
@@ -130,10 +136,44 @@ async function resolveProfileTargetOrgIdForWrite(
 
 export function createOrgProfileController(dataSource: DataSource): {
   get: RequestHandler
+  assignableContacts: RequestHandler
   update: RequestHandler
   remove: RequestHandler
 } {
   return {
+    /** Profile contact picker. Same admission as `update`, so it never offers an unsaveable form. */
+    assignableContacts: async (req: Request, res: Response) => {
+      const p = req.principal
+      if (p == null) {
+        return
+      }
+      const parsed = parseQuery(req.query, assignableProfileContactsQuerySchema)
+      if (!parsed.ok) {
+        sendProblem(res, 400, PROBLEM_TYPES.badRequest, 'Invalid request', parsed.message)
+        return
+      }
+      if (!(await assertUnrestrictedNonclinical(p.nonclinicalScope, res, { req, principal: p }))) {
+        return
+      }
+      const targetOrgId = await resolveProfileTargetOrgIdForWrite(
+        dataSource,
+        p,
+        parsed.value.ownerPracticeSlug,
+        res,
+      )
+      if (targetOrgId == null) {
+        return
+      }
+      const owner = (await loadOrgOwnerLabels(dataSource, [targetOrgId])).get(targetOrgId)
+      res.json(
+        await listAssignableMasterData(dataSource, {
+          owner: { id: targetOrgId, slug: owner?.slug ?? '', name: owner?.name ?? '' },
+          effectiveOrgId: p.effectiveOrgId,
+          include: 'contacts',
+        }),
+      )
+    },
+
     get: async (req: Request, res: Response) => {
       const p = req.principal
       if (p == null) {

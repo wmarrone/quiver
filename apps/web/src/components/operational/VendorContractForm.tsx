@@ -7,6 +7,12 @@ import {
   OwnerPracticePicker,
 } from '@/components/operational/OwnerPracticePicker'
 import { VendorSelect } from '@/components/operational/VendorSelect'
+import {
+  isOutsideOwnerList,
+  recordOwnerChanged,
+  recordOwnerSource,
+  useAssignableMasterData,
+} from '@/hooks/useAssignableMasterData'
 import { useUploadStagedDocuments } from '@/hooks/useDocuments'
 import { useOpsScopePracticesQuery } from '@/hooks/useOpsScopePractices'
 import { createNotifyFormErrors } from '@/lib/formErrors'
@@ -260,6 +266,19 @@ export function VendorContractForm({
   const networkWide = scope === 'network'
   const practiceSelected = ownerPracticeSlug.trim().length > 0
 
+  const ownerSource = useMemo(
+    () => recordOwnerSource(networkWide, ownerPracticeSlug, scopePracticesQuery.data?.practices),
+    [networkWide, ownerPracticeSlug, scopePracticesQuery.data],
+  )
+  const ownerQuery = useAssignableMasterData(ownerSource)
+  const vendorSlugValue = useWatch({ control: form.control, name: 'vendorSlug' })
+  const contactSlugValue = useWatch({ control: form.control, name: 'contactSlug' })
+  const ownerChanged = recordOwnerChanged(contract, networkWide, ownerPracticeSlug)
+  const vendorOutsideOwner =
+    ownerChanged && isOutsideOwnerList(ownerQuery, 'vendors', vendorSlugValue)
+  const contactOutsideOwner =
+    ownerChanged && isOutsideOwnerList(ownerQuery, 'contacts', contactSlugValue)
+
   const scopeOptions = useMemo(() => {
     if (networkWide) {
       return OPS_SCOPES.filter((s) => s.key === 'network')
@@ -295,6 +314,7 @@ export function VendorContractForm({
       form.setError('amount', { type: 'manual', message: amount.message })
       return
     }
+    if (vendorOutsideOwner || contactOutsideOwner) return
 
     try {
       if (contract == null) {
@@ -484,7 +504,7 @@ export function VendorContractForm({
               </Field>
             )}
 
-            <Field data-invalid={form.formState.errors.vendorSlug != null}>
+            <Field data-invalid={form.formState.errors.vendorSlug != null || vendorOutsideOwner}>
               <FieldLabel>Vendor</FieldLabel>
               <Controller
                 control={form.control}
@@ -501,14 +521,24 @@ export function VendorContractForm({
                             ? vendorLabel(contract.vendorName, contract.vendorDeactivated)
                             : undefined
                         }
-                        placeholder="Select vendor"
+                        source={ownerSource}
+                        disabled={ownerSource == null}
+                        placeholder={
+                          ownerSource == null ? 'Choose a practice first' : 'Select vendor'
+                        }
                       />
                     )}
                   </FieldControlBind>
                 )}
               />
               <FieldError
-                errors={form.formState.errors.vendorSlug ? [form.formState.errors.vendorSlug] : []}
+                errors={
+                  form.formState.errors.vendorSlug
+                    ? [form.formState.errors.vendorSlug]
+                    : vendorOutsideOwner
+                      ? [{ message: 'Choose a vendor for this practice' }]
+                      : []
+                }
               />
             </Field>
 
@@ -666,7 +696,7 @@ export function VendorContractForm({
               </Field>
             </div>
 
-            <Field>
+            <Field data-invalid={contactOutsideOwner}>
               <FieldLabel>Contact</FieldLabel>
               <Controller
                 control={form.control}
@@ -687,11 +717,20 @@ export function VendorContractForm({
                               )
                             : undefined
                         }
-                        placeholder="Optional contact"
+                        source={ownerSource}
+                        disabled={ownerSource == null}
+                        placeholder={
+                          ownerSource == null ? 'Choose a practice first' : 'Optional contact'
+                        }
                       />
                     )}
                   </FieldControlBind>
                 )}
+              />
+              <FieldError
+                errors={
+                  contactOutsideOwner ? [{ message: 'Choose a contact for this practice' }] : []
+                }
               />
             </Field>
 

@@ -9,6 +9,12 @@ import {
 import { useLocationsList } from '@/hooks/useLocations'
 import { useUploadStagedDocuments } from '@/hooks/useDocuments'
 import { useOpsScopePracticesQuery } from '@/hooks/useOpsScopePractices'
+import {
+  isOutsideOwnerList,
+  recordOwnerChanged,
+  recordOwnerSource,
+  useAssignableMasterData,
+} from '@/hooks/useAssignableMasterData'
 import { useCreateOpsLicenseMutation, useUpdateOpsLicenseMutation } from '@/hooks/useOpsLicenses'
 import { createNotifyFormErrors } from '@/lib/formErrors'
 import type {
@@ -206,6 +212,16 @@ export function OpsLicenseForm({
   const networkWide = scope === 'network'
   const practiceSelected = ownerPracticeSlug.trim().length > 0
 
+  const ownerSource = useMemo(
+    () => recordOwnerSource(networkWide, ownerPracticeSlug, scopePracticesQuery.data?.practices),
+    [networkWide, ownerPracticeSlug, scopePracticesQuery.data],
+  )
+  const ownerQuery = useAssignableMasterData(ownerSource)
+  const contactSlugValue = useWatch({ control: form.control, name: 'contactSlug' })
+  const contactOutsideOwner =
+    recordOwnerChanged(license, networkWide, ownerPracticeSlug) &&
+    isOutsideOwnerList(ownerQuery, 'contacts', contactSlugValue)
+
   const scopeOptions = useMemo(() => {
     if (networkWide) {
       return OPS_SCOPES.filter((s) => s.key === 'network')
@@ -236,6 +252,7 @@ export function OpsLicenseForm({
   }, [open, license, form, initialOwnerPracticeSlug, initialLocationSlug])
 
   async function onSubmit(values: FormValues) {
+    if (contactOutsideOwner) return
     try {
       if (license == null) {
         if (
@@ -514,7 +531,7 @@ export function OpsLicenseForm({
               />
             </Field>
 
-            <Field>
+            <Field data-invalid={contactOutsideOwner}>
               <FieldLabel>Contact</FieldLabel>
               <Controller
                 control={form.control}
@@ -535,11 +552,20 @@ export function OpsLicenseForm({
                               )
                             : undefined
                         }
-                        placeholder="Optional contact"
+                        source={ownerSource}
+                        disabled={ownerSource == null}
+                        placeholder={
+                          ownerSource == null ? 'Choose a practice first' : 'Optional contact'
+                        }
                       />
                     )}
                   </FieldControlBind>
                 )}
+              />
+              <FieldError
+                errors={
+                  contactOutsideOwner ? [{ message: 'Choose a contact for this practice' }] : []
+                }
               />
             </Field>
 

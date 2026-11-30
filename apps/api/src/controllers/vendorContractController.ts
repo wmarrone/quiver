@@ -14,14 +14,16 @@ import {
   createVendorContractRequestSchema,
   patchVendorContractRequestSchema,
 } from '@quiver/types'
-import { Contact } from '../entities/Contact'
 import { Location } from '../entities/Location'
-import { Vendor } from '../entities/Vendor'
 import { VendorContract } from '../entities/VendorContract'
 import { VendorContractLocation } from '../entities/VendorContractLocation'
 import { VendorContractPractice } from '../entities/VendorContractPractice'
-import { PROBLEM_TYPES, sendProblem } from '../middleware/problemJson'
-import { resolveMasterDataScopeOrgIds } from '../services/masterData/resolveMasterDataScope'
+import { PROBLEM_TYPES, sendProblem, sendProblemResult } from '../middleware/problemJson'
+import {
+  applyMasterAssignment,
+  resolveOwnerMasterAssignment,
+  type AssignmentAudit,
+} from '../services/masterData/ownerMasterAssignment'
 import {
   loadOrgOwnerLabels,
   resolveAppliesToPracticeIds,
@@ -83,37 +85,6 @@ async function replaceAppliesToPractices(
   await repo.save(
     practiceOrgIds.map((practiceOrgId) => repo.create({ vendorContractId, practiceOrgId })),
   )
-}
-
-async function resolveScopedMasterSlug(
-  dataSource: DataSource,
-  entity: typeof Vendor | typeof Contact,
-  scopeOrgIds: number[],
-  slug: string | null | undefined,
-  currentId: number | null,
-  res: Response,
-  notFoundLabel: string,
-): Promise<{ id: number; slug: string } | null | undefined> {
-  if (slug === undefined) {
-    // Distinguishes "not in patch" from "clear" for callers that check === undefined.
-    return undefined
-  }
-  if (slug === null) {
-    return null
-  }
-  const row = await dataSource.getRepository(entity).findOne({
-    where: { slug, orgId: In(scopeOrgIds) },
-    select: ['id', 'slug', 'deactivatedAt'],
-  })
-  if (row == null) {
-    sendProblem(res, 404, PROBLEM_TYPES.notFound, notFoundLabel)
-    return undefined
-  }
-  if (row.deactivatedAt != null && row.id !== currentId) {
-    sendProblem(res, 404, PROBLEM_TYPES.notFound, notFoundLabel)
-    return undefined
-  }
-  return { id: row.id, slug: row.slug }
 }
 
 function validateScopeFields(
@@ -292,32 +263,21 @@ export function createVendorContractController(dataSource: DataSource): {
         return
       }
 
-      const masterScopeOrgIds = await resolveMasterDataScopeOrgIds(dataSource, p.effectiveOrgId)
-      const vendorResolved = await resolveScopedMasterSlug(
-        dataSource,
-        Vendor,
-        masterScopeOrgIds,
-        v.vendorSlug,
-        null,
-        res,
-        'Vendor not found',
-      )
-      if (vendorResolved === undefined) return
-      if (vendorResolved == null) {
+      const onCreate = { ownerOrgId: target.ownerOrgId, ownerChanged: false, storedId: null }
+      const vendorResolved = await resolveOwnerMasterAssignment(dataSource, 'vendor', {
+        ...onCreate,
+        submitted: v.vendorSlug,
+      })
+      if (vendorResolved.kind === 'problem') return sendProblemResult(res, vendorResolved)
+      if (vendorResolved.kind !== 'set') {
         sendProblem(res, 400, PROBLEM_TYPES.badRequest, 'vendorSlug is required')
         return
       }
-
-      const contactResolved = await resolveScopedMasterSlug(
-        dataSource,
-        Contact,
-        masterScopeOrgIds,
-        v.contactSlug ?? null,
-        null,
-        res,
-        'Contact not found',
-      )
-      if (contactResolved === undefined && v.contactSlug != null) return
+      const contactResolved = await resolveOwnerMasterAssignment(dataSource, 'contact', {
+        ...onCreate,
+        submitted: v.contactSlug ?? null,
+      })
+      if (contactResolved.kind === 'problem') return sendProblemResult(res, contactResolved)
 
       let locationId: number | null = null
       let appliesIds: number[] = []
@@ -395,7 +355,7 @@ export function createVendorContractController(dataSource: DataSource): {
             autoRenew: v.autoRenew ?? false,
             cancellationNoticeDays: v.cancellationNoticeDays ?? null,
             accountNumber: v.accountNumber ?? null,
-            contactId: contactResolved?.id ?? null,
+            contactId: contactResolved.kind === 'set' ? contactResolved.id : null,
             portalUrl: v.portalUrl ?? null,
             status: statusCode,
             notes: v.notes ?? null,
@@ -433,7 +393,7 @@ export function createVendorContractController(dataSource: DataSource): {
               slug: saved.slug,
               scope: v.scope,
               contractType: v.contractType,
-              vendorSlug: vendorResolved.slug,
+              vendorSlug: vendorResolved.toSlug,
               ownerOrgSlug: target.ownerOrgSlug,
               targetPracticeSlug: v.ownerPracticeSlug ?? null,
             },
@@ -614,13 +574,30 @@ export function createVendorContractController(dataSource: DataSource): {
         return
       }
 
-      const masterScopeOrgIds = await resolveMasterDataScopeOrgIds(dataSource, p.effectiveOrgId)
       const changed: string[] = []
+      const assignmentAudit: AssignmentAudit = {}
       const flagChanges: { autoRenew?: { from: boolean; to: boolean } } = {}
       const typeChanges: {
         contractType?: { from: string | null; to: string }
         insuranceType?: { from: string | null; to: string | null }
       } = {}
+
+      const onOwner = {
+        ownerOrgId: target.ownerOrgId,
+        ownerChanged: existing.orgId !== target.ownerOrgId,
+      }
+      const vendorResolved = await resolveOwnerMasterAssignment(dataSource, 'vendor', {
+        ...onOwner,
+        storedId: existing.vendorId,
+        submitted: v.vendorSlug ?? undefined,
+      })
+      if (vendorResolved.kind === 'problem') return sendProblemResult(res, vendorResolved)
+      const contactResolved = await resolveOwnerMasterAssignment(dataSource, 'contact', {
+        ...onOwner,
+        storedId: existing.contactId,
+        submitted: v.contactSlug,
+      })
+      if (contactResolved.kind === 'problem') return sendProblemResult(res, contactResolved)
 
       if (existing.orgId !== target.ownerOrgId) {
         existing.orgId = target.ownerOrgId
@@ -658,40 +635,17 @@ export function createVendorContractController(dataSource: DataSource): {
         }
       }
 
-      if ('vendorSlug' in v && v.vendorSlug != null) {
-        const resolved = await resolveScopedMasterSlug(
-          dataSource,
-          Vendor,
-          masterScopeOrgIds,
-          v.vendorSlug,
-          existing.vendorId,
-          res,
-          'Vendor not found',
-        )
-        if (resolved === undefined) return
-        if (resolved != null && resolved.id !== existing.vendorId) {
-          existing.vendorId = resolved.id
-          changed.push('vendorSlug')
-        }
-      }
-
-      if ('contactSlug' in v) {
-        const resolved = await resolveScopedMasterSlug(
-          dataSource,
-          Contact,
-          masterScopeOrgIds,
-          v.contactSlug,
-          existing.contactId,
-          res,
-          'Contact not found',
-        )
-        if (resolved === undefined && v.contactSlug != null) return
-        const nextId = resolved?.id ?? null
-        if (nextId !== existing.contactId) {
-          existing.contactId = nextId
-          changed.push('contactSlug')
-        }
-      }
+      const onRecord = { changed, audit: assignmentAudit }
+      applyMasterAssignment(vendorResolved, 'vendor', {
+        ...onRecord,
+        setId: (id) => {
+          if (id != null) existing.vendorId = id
+        },
+      })
+      applyMasterAssignment(contactResolved, 'contact', {
+        ...onRecord,
+        setId: (id) => (existing.contactId = id),
+      })
 
       if (nextScope === 'location') {
         const loc = await resolveLocationIdForOwner(
@@ -872,6 +826,7 @@ export function createVendorContractController(dataSource: DataSource): {
               ownerOrgSlug: target.ownerOrgSlug,
               targetPracticeSlug: v.ownerPracticeSlug ?? null,
               ...typeChanges,
+              ...assignmentAudit,
             },
           },
           p,

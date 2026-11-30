@@ -1,4 +1,5 @@
 import { ContactSelect } from '@/components/operational/ContactSelect'
+import type { AssignableSource } from '@/hooks/useAssignableMasterData'
 import { contactLabel } from '@/components/operational/masterDataLabels'
 import { useOrgProfile, useUpdateOrgProfileMutation } from '@/hooks/useOrgProfile'
 import { createNotifyFormErrors } from '@/lib/formErrors'
@@ -40,7 +41,7 @@ import {
 import { Skeleton } from '@quiver/core-ui/components/ui/skeleton'
 import { Controller, useFieldArray, useForm, useWatch, type Resolver } from 'react-hook-form'
 import { toast } from 'sonner'
-import { useEffect } from 'react'
+import { useEffect, useMemo } from 'react'
 import type { z } from 'zod'
 
 type OrgProfileFormInput = z.input<typeof orgProfileFormSchema>
@@ -122,6 +123,13 @@ export function OrgProfileForm({ ownerPracticeSlug }: OrgProfileFormProps = {}) 
   const profileQuery = useOrgProfile(ownerPracticeSlug)
   const profile = profileQuery.data
   const updateMut = useUpdateOrgProfileMutation(ownerPracticeSlug)
+  const contactSource = useMemo(
+    (): AssignableSource =>
+      ownerPracticeSlug != null && ownerPracticeSlug.length > 0
+        ? { kind: 'profile', ownerPracticeSlug }
+        : { kind: 'profile' },
+    [ownerPracticeSlug],
+  )
 
   const form = useForm<OrgProfileFormInput, unknown, OrgProfileFormOutput>({
     resolver: zodResolver(orgProfileFormSchema) as Resolver<
@@ -495,6 +503,7 @@ export function OrgProfileForm({ ownerPracticeSlug }: OrgProfileFormProps = {}) 
                             ? contactLabel(profile.ownerContactName, profile.ownerContactTitle)
                             : undefined
                         }
+                        source={contactSource}
                         placeholder="None"
                       />
                     )}
@@ -520,6 +529,7 @@ export function OrgProfileForm({ ownerPracticeSlug }: OrgProfileFormProps = {}) 
                             ? contactLabel(profile.primaryContactName, profile.primaryContactTitle)
                             : undefined
                         }
+                        source={contactSource}
                         placeholder="None"
                       />
                     )}
