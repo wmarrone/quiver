@@ -573,6 +573,12 @@ describeOrSkip('owner-scoped vendor and contact assignment (set QUIVER_INTEGRATI
       return Object.fromEntries(Object.entries(r).map(([k, v]) => [k, v.status]))
     }
 
+    function refusals(r: Awaited<ReturnType<typeof attempt>>) {
+      return Object.fromEntries(
+        Object.entries(r).map(([k, v]) => [k, [v.status, v.body.title, v.body.type]]),
+      )
+    }
+
     it('an outsider org gets 404 everywhere', async () => {
       const world = await childRecords('Deny Outsider')
       const outsider = await makeOrg('Deny Outsider Org', networkType)
@@ -586,24 +592,41 @@ describeOrSkip('owner-scoped vendor and contact assignment (set QUIVER_INTEGRATI
       await expectUnchanged(world)
     })
 
-    it('a read-only cross-org grant is refused everywhere', async () => {
+    const crossOrgDenied = [403, 'Cross-organization access denied', '/problems/cross-org-denied']
+
+    it('a read-only cross-org grant gets the cross-org 403 everywhere', async () => {
+      // A non-admin network member reaches the child through a read-level portfolio edge,
+      // the same fixture as documentCrossOrgWrite. allowOperationalWrite refuses it.
       const world = await childRecords('Deny Reader')
       const reader = await makeUser(world.network, false)
       principal = orgPrincipal(reader.id, world.network, false)
-      for (const [route, status] of Object.entries(statuses(await attempt(world)))) {
-        expect([403, 404], route).toContain(status)
-      }
+      expect(refusals(await attempt(world))).toEqual({
+        picker: crossOrgDenied,
+        create: crossOrgDenied,
+        contractPatch: crossOrgDenied,
+        licensePatch: crossOrgDenied,
+      })
       await expectUnchanged(world)
     })
 
-    it('a stakeholder-reached caller is refused everywhere', async () => {
+    it('a stakeholder of the practice gets not-found everywhere', async () => {
+      // A stakeholder edge never puts the practice in the caller's ops scope, so
+      // resolveOpsWriteTarget (picker, create) and the scoped record load (patches) 404.
       const world = await childRecords('Deny Stakeholder')
       const investor = await makeOrg('Deny Investor', investorType)
-      await linkEdge(investor, world.network, stakeholder)
+      await linkEdge(investor, world.practice, stakeholder)
       principal = adminPrincipal((await makeUser(investor)).id, investor)
-      for (const [route, status] of Object.entries(statuses(await attempt(world)))) {
-        expect([403, 404], route).toContain(status)
-      }
+      const practiceNotFound = [
+        404,
+        `Practice not found: ${world.practice.slug}`,
+        '/problems/not-found',
+      ]
+      expect(refusals(await attempt(world))).toEqual({
+        picker: practiceNotFound,
+        create: practiceNotFound,
+        contractPatch: [404, 'Vendor contract not found', '/problems/not-found'],
+        licensePatch: [404, 'Ops license not found', '/problems/not-found'],
+      })
       await expectUnchanged(world)
     })
 

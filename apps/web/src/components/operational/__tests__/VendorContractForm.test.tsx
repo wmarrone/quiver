@@ -248,4 +248,24 @@ describe('VendorContractForm owner lists', () => {
     await user.click(screen.getByRole('button', { name: 'Save changes' }))
     expect(patches).toHaveLength(0)
   })
+
+  it('QVR-178-WEB-06 still saves an unchanged vendor when the picker route is missing', async () => {
+    server.use(
+      http.get(`${testApiBase}/api/ops-scope/assignable-master-data`, () => {
+        pickerSearches.push('missing')
+        return HttpResponse.json({ title: 'Not found', status: 404 }, { status: 404 })
+      }),
+    )
+    const user = userEvent.setup()
+    renderOpen(<VendorContractForm open onOpenChange={() => {}} contract={contract()} />)
+    const vendor = await screen.findByPlaceholderText('Select vendor')
+    await waitFor(() => expect(pickerSearches).toContain('missing'))
+    await waitFor(() => expect(vendor).toHaveValue('Kid A Lease Co'))
+
+    await user.type(screen.getByRole('textbox', { name: 'Notes' }), 'Old API still saves')
+    await user.click(screen.getByRole('button', { name: 'Save changes' }))
+
+    await waitFor(() => expect(patches).toHaveLength(1))
+    expect(patches[0]).toMatchObject({ vendorSlug: 'v-a', notes: 'Old API still saves' })
+  })
 })

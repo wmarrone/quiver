@@ -140,6 +140,8 @@ describe('IWMS read tools', () => {
     })
   })
 
+  // The handle is stubbed: this proves the tool passes the fields through. QVR-178-API-01 and
+  // -API-02 prove the routes return them. Keep both halves.
   it('QVR-178-MCP-01 keeps vendor and contact names on contract and license reads', async () => {
     const names = {
       vendorSlug: 'childvendor',
