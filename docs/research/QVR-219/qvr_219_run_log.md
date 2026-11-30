@@ -9,7 +9,7 @@
 | --------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
 | Tester                                  | Thomas O'Brien                                                                                                              |
 | Run started (CT)                        | 2026-11-24 11:14 CT                                                                                                         |
-| Last updated (CT)                       | 2026-11-24 21:51 CT                                                                                                         |
+| Last updated (CT)                       | 2026-11-30 09:48 CT                                                                                                         |
 | Worksheet version                       | 1.2.3 (July 2026)                                                                                                           |
 | All Test Records download date          | 2026-11-24 (verified from `noah-es-certification-july2026` handoff pack, Mark-confirmed)                                    |
 | Zip filename or version                 | `TestAudRecordsJuly9_2027.zip`                                                                                              |
@@ -42,6 +42,48 @@
 
 - Import errors or skipped records (record name and count only): 0 import errors (all 31 patients imported); during Harvest (`?dataFmt=500`), 10 non-audiogram companion actions failed across 4 patients (`actionsFailed: 10` of 122 seen, `actionsCaptured: 112`, `measuresFailed: 0`, `parseRejected: 0`), while all 32 audiogram (`AUDG`) measures across all 31 patients harvested cleanly
 - Gap between patients seen and the import count, and which records: 0 gap (`patientsSeen: 31` vs 31 imported; all 31 patients created in Quiver with `AUDG` measures)
+
+## Quick scoring cheat sheet (QVR-60 matrix)
+
+Only `AudiogramChart` (with the default all-on legend) and `AudiogramSpeechTable` count toward `Visible`. Ignore REM/HIT/AHA actions, raw Noah XML views, and the records details panel (`QVR-210`).
+
+### 1. Decision rule (`Pass` vs `Limitation` vs `Fail`)
+
+| Verdict        | When to use                                                                                                                                                                                             | Required in `Note (no values)`                                          |
+| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------- |
+| **Pass**       | All supported chart curves/markers and speech rows in the `.docx` appear on the right ear and transducer, and the record does not hit an unrendered/omitted block.                                      | Short confirmation (e.g., `Chart and speech table match report`)        |
+| **Limitation** | Supported data matches, **and** the record contains a matrix-declared limitation below (do not score silently—Mark/Flo will rule whether `Limitation` maps to `Pass` with note on the final worksheet). | Name which limitation applied (no pack numbers/levels)                  |
+| **Fail**       | Supported `HL` tone points, `MCL`/`UCL`, `NR`, `CNT`/`DNT`, ear/transducer mapping, or speech rows are missing, swapped, misplotted, or hidden by an undeclared UI/parser gap.                          | Describe the structural mismatch (no values) and link an `AC4` bug card |
+
+### 2. What MUST be visible (`Supported: [x], Visible: [x]`)
+
+| Data in `.docx` report                                                    | Expected in Quiver (`Visible` surface)                                                            |
+| ------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
+| **Tone Threshold (`dB HL`)** — Air (headphone), Insert, Bone, Sound field | Plotted on `AudiogramChart` for Left, Right, and Binaural; aided vs unaided sound field separated |
+| **Masked tone points**                                                    | Masked symbol variant shown on `AudiogramChart`                                                   |
+| **No Response (`NR`)**                                                    | No-response marker shown on the point on `AudiogramChart`                                         |
+| **`CouldNotTest` / `DidNotTest` / `NotMeasurable`**                       | Shown as status markers at the bottom of `AudiogramChart` (not plotted as threshold points)       |
+| **Uncomfortable Level (`UCL`, `dB HL`)**                                  | Shown as **`U`** on `AudiogramChart`                                                              |
+| **Most Comfortable (`MCL`, `dB HL`)**                                     | Shown as **`M`** on `AudiogramChart`                                                              |
+| **Audiometer make / model / calibration (`ToneNotes`)**                   | Shown beside `AudiogramChart` when present                                                        |
+| **Speech Discrimination**                                                 | Listed in `AudiogramSpeechTable` (Left / Right / Binaural across Air, Insert, Bone, Sound field)  |
+| **Speech Reception Threshold (`SRT`)**                                    | Listed in `AudiogramSpeechTable`                                                                  |
+| **Speech Most Comfortable (`Speech MCL`)**                                | Listed in `AudiogramSpeechTable`                                                                  |
+| **Speech Uncomfortable (`Speech UCL`)**                                   | Listed in `AudiogramSpeechTable`                                                                  |
+| **Format 500 `Weber` & `Additional masking`**                             | Listed in `AudiogramSpeechTable` when present in Format 500 XML                                   |
+
+### 3. Declared matrix limitations & active watchouts (log in `Note`, not silent)
+
+| Item in `.docx` report                                                     | Matrix status (`QVR-60`) & live Quiver behavior                                                                                            |
+| -------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| **Numeric masking level on tone points**                                   | Matrix `Other Info`: masked symbol is shown, numeric masking level is **not** shown                                                        |
+| **`dB SPL` or unrecognized weighting (`QVR-204`)**                         | Matrix `Other Info`: `dB SPL` and unrecognized weighting stay **off** the `dB HL` chart by design                                          |
+| **Format 502 `Weber` & nested `Additional masking` (`QVR-189`)**           | Matrix `Other Info`: declared not parsed; live Harvest (`?dataFmt=500`) also strips them on `#11`, `#12`, `#15`, `#18`, `#21`              |
+| **Specific transducer model (`TDH39`, `EARTONE3A`, `B71`, etc.)**          | Matrix `Other Info`: transducer model not read; curves labeled headphone / insert / bone / sound field from `Signal Output`                |
+| **Signal / presentation subtype (`Warble`, `Pulsed`, `NarrowBand`, etc.)** | Matrix `Other Info`: accepted (`All Below`), not drawn as separate subtype labels                                                          |
+| **Tone-average frequency lists & `SupplementaryData`**                     | Matrix `Other Info`: not drawn on `AudiogramChart` or `AudiogramSpeechTable`                                                               |
+| **`Unknown` / `NoSignalOutput` / `User Defined` signal output**            | Unticked in matrix: not plotted                                                                                                            |
+| **Extended high frequencies above standard chart axis (`> 8 kHz` watch)**  | **Watchout (not declared in `QVR-60` `Other Info`):** check `#2, #5, #7, #11, #12, #15, #17, #21, #23, #25, #26, #30, #31` for axis cutoff |
 
 ## Per-record results (steps 5 to 7)
 
