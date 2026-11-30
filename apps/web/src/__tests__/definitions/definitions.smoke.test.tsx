@@ -550,6 +550,207 @@ describe('definitions map screen', () => {
     expect(document.getElementById('vcp.avail-new')).toHaveAttribute('aria-pressed', 'false')
   })
 
+  it('renders unselected catalog summary and selected focus-membership badges, counted link headings, kind badges, and None on empty lists (AC6)', async () => {
+    list.mockResolvedValue(catalog)
+    const user = userEvent.setup()
+    renderRoute()
+    await screen.findByText('Showing 8 of 9 definitions.')
+
+    const aside = screen.getByRole('complementary', { name: 'Definition details' })
+
+    // Unselected guidance and catalog summary <dl>
+    expect(within(aside).getByRole('heading', { name: 'Select a definition' })).toBeInTheDocument()
+    expect(
+      within(aside).getByText(/what it depends on \(blue\), what it feeds \(amber\)/i),
+    ).toBeInTheDocument()
+    expect(within(aside).getByText(/The default filter/i)).toBeInTheDocument()
+    expect(within(aside).getByRole('heading', { name: 'Catalog' })).toBeInTheDocument()
+
+    const readDlPairs = (containerEl: HTMLElement): Record<string, string> => {
+      const pairs: Record<string, string> = {}
+      const dts = Array.from(containerEl.querySelectorAll('dl dt'))
+      for (const dt of dts) {
+        const dd = dt.nextElementSibling
+        if (dd?.tagName === 'DD') {
+          pairs[dt.textContent?.trim() ?? ''] = dd.textContent?.trim() ?? ''
+        }
+      }
+      return pairs
+    }
+
+    expect(readDlPairs(aside)).toEqual({
+      Definitions: '9',
+      KPIs: '6',
+      Datapoints: '1',
+      Rules: '2',
+      Provisional: '3',
+      Version: '4',
+    })
+
+    const linkSectionByHeading = (headingText: string): HTMLElement => {
+      const heading = within(aside).getByRole('heading', { name: headingText })
+      return heading.parentElement as HTMLElement
+    }
+
+    // Select a Performance 4-5 KPI with mixed-kind inputs and no downstream dependents
+    await user.click(screen.getByRole('button', { name: 'KPI: Close rate, provisional' }))
+    expect(
+      within(aside).getByText('Performance 4-5 #2 Help rate · Provisional'),
+    ).toBeInTheDocument()
+
+    const builtFrom = linkSectionByHeading('Built from (2)')
+    const builtFromItems = within(builtFrom).getAllByRole('listitem')
+    expect(builtFromItems).toHaveLength(2)
+    expect(
+      within(builtFromItems[0] as HTMLElement).getByRole('button', { name: 'Tested new patients' }),
+    ).toBeInTheDocument()
+    expect(within(builtFromItems[0] as HTMLElement).getByText('Datapoint')).toBeInTheDocument()
+    expect(
+      within(builtFromItems[1] as HTMLElement).getByRole('button', { name: 'Active invoice line' }),
+    ).toBeInTheDocument()
+    expect(within(builtFromItems[1] as HTMLElement).getByText('Rule')).toBeInTheDocument()
+
+    expect(within(linkSectionByHeading('Feeds directly (0)')).getByText('None')).toBeInTheDocument()
+
+    const allUpstream = linkSectionByHeading('All upstream (3)')
+    const upstreamItems = within(allUpstream).getAllByRole('listitem')
+    expect(upstreamItems.map((li) => within(li).getByRole('button').textContent)).toEqual([
+      'Active invoice line',
+      'Provisional test visit',
+      'Tested new patients',
+    ])
+    expect(within(upstreamItems[0] as HTMLElement).getByText('Rule')).toBeInTheDocument()
+    expect(within(upstreamItems[1] as HTMLElement).getByText('Rule')).toBeInTheDocument()
+    expect(within(upstreamItems[2] as HTMLElement).getByText('Datapoint')).toBeInTheDocument()
+
+    expect(
+      within(linkSectionByHeading('All downstream KPIs (0)')).getByText('None'),
+    ).toBeInTheDocument()
+
+    // Navigate via a Built from link to a root rule: verify empty upstream lists show 'None' and downstream lists show KPI kind badges
+    await user.click(within(builtFrom).getByRole('button', { name: 'Active invoice line' }))
+    expect(within(aside).getByRole('heading', { name: 'Active invoice line' })).toBeInTheDocument()
+    expect(within(aside).queryByText(/Performance 4-5 #/)).toBeNull()
+    expect(within(linkSectionByHeading('Built from (0)')).getByText('None')).toBeInTheDocument()
+    expect(within(linkSectionByHeading('All upstream (0)')).getByText('None')).toBeInTheDocument()
+
+    const feedsDirectly = linkSectionByHeading('Feeds directly (4)')
+    const directFeedItems = within(feedsDirectly).getAllByRole('listitem')
+    expect(directFeedItems).toHaveLength(4)
+    for (const item of directFeedItems) {
+      expect(within(item).getByText('KPI')).toBeInTheDocument()
+    }
+
+    const allDownstreamKpis = linkSectionByHeading('All downstream KPIs (4)')
+    const downstreamKpiItems = within(allDownstreamKpis).getAllByRole('listitem')
+    expect(downstreamKpiItems).toHaveLength(4)
+    for (const item of downstreamKpiItems) {
+      expect(within(item).getByText('KPI')).toBeInTheDocument()
+    }
+  })
+
+  it('marks exact downstream KPI set as broken, renders one bullet per downstream KPI, and selects a hidden KPI when clicking its what-breaks bullet (AC7)', async () => {
+    list.mockResolvedValue(catalog)
+    const user = userEvent.setup()
+    const { container } = renderRoute()
+    await screen.findByText('Showing 8 of 9 definitions.')
+
+    const aside = screen.getByRole('complementary', { name: 'Definition details' })
+
+    // First verify transitive rule -> datapoint -> 3 KPIs: intermediate datapoint stays downstream (not broken)
+    await user.click(
+      screen.getByRole('button', { name: 'Rule: Provisional test visit, provisional' }),
+    )
+    expect(
+      within(aside).getByText('Marks every downstream KPI as unavailable. Read-only.'),
+    ).toBeInTheDocument()
+    await user.click(within(aside).getByRole('switch', { name: 'What breaks if this is missing' }))
+
+    const transitiveBrokenIds = new Set(
+      Array.from(container.querySelectorAll('[data-node-state="broken"]')).map((el) =>
+        el.getAttribute('data-node-id'),
+      ),
+    )
+    expect(transitiveBrokenIds).toEqual(
+      new Set(['vcp.avail-new', 'vcp.close-rate', 'vcp.utilization']),
+    )
+    expect(document.getElementById('datapoint.tested-new')).toHaveAttribute(
+      'data-node-state',
+      'downstream',
+    )
+
+    // Now select rule.active-line (3 visible downstream KPIs + 1 hidden financial.invoiced KPI)
+    await user.click(screen.getByRole('button', { name: 'Rule: Active invoice line' }))
+    const whatBreaksSwitch = within(aside).getByRole('switch', {
+      name: 'What breaks if this is missing',
+    })
+    // Switch remains checked from previous selection or re-toggled — ensure ON
+    if (whatBreaksSwitch.getAttribute('aria-checked') !== 'true') {
+      await user.click(whatBreaksSwitch)
+    }
+
+    // Exact broken node set on the map canvas: only the 3 visible downstream KPIs, and no others
+    const brokenNodeIds = new Set(
+      Array.from(container.querySelectorAll('[data-node-state="broken"]')).map((el) =>
+        el.getAttribute('data-node-id'),
+      ),
+    )
+    expect(brokenNodeIds).toEqual(new Set(['vcp.atp', 'vcp.close-rate', 'vcp.repurchase-rate']))
+    for (const id of brokenNodeIds) {
+      const node = document.getElementById(id) as HTMLElement
+      expect(node.querySelector('.line-through')).not.toBeNull()
+    }
+    expect(
+      (document.getElementById('vcp.avail-new') as HTMLElement).querySelector('.line-through'),
+    ).toBeNull()
+    expect(
+      (document.getElementById('vcp.utilization') as HTMLElement).querySelector('.line-through'),
+    ).toBeNull()
+
+    // Exact broken SVG edge set
+    const brokenEdgeTargets = new Set(
+      Array.from(container.querySelectorAll('svg path[data-edge-state="broken"]')).map((el) =>
+        el.getAttribute('data-edge-to'),
+      ),
+    )
+    expect(brokenEdgeTargets).toEqual(new Set(['vcp.atp', 'vcp.close-rate', 'vcp.repurchase-rate']))
+
+    // Destructive What-breaks Callout renders summary line and one bullet per downstream KPI (visible first, then hidden)
+    const summaryText = within(aside).getByText(/4 KPIs would break/i)
+    const callout = summaryText.closest('[data-slot="callout"]') as HTMLElement
+    expect(callout).not.toBeNull()
+    expect(callout.textContent).toContain(
+      '4 KPIs would break (3 shown in the current filter) if Active invoice line were missing or wrong:',
+    )
+
+    const bullets = within(callout).getAllByRole('listitem')
+    expect(bullets).toHaveLength(4)
+    expect(bullets.map((li) => within(li).getByRole('button').textContent)).toEqual([
+      'Average transaction price',
+      'Close rate',
+      'Repurchase rate',
+      'Invoiced',
+    ])
+    expect(within(bullets[0] as HTMLElement).queryByText('hidden by filter')).toBeNull()
+    expect(within(bullets[1] as HTMLElement).queryByText('hidden by filter')).toBeNull()
+    expect(within(bullets[2] as HTMLElement).queryByText('hidden by filter')).toBeNull()
+    expect(within(bullets[3] as HTMLElement).getByText('hidden by filter')).toBeInTheDocument()
+
+    // Clicking the hidden KPI bullet inside the What-breaks Callout widens to All definitions and selects it
+    expect(document.getElementById('financial.invoiced')).toBeNull()
+    await user.click(within(bullets[3] as HTMLElement).getByRole('button', { name: 'Invoiced' }))
+
+    expect(screen.getByText('Showing 9 of 9 definitions.')).toBeInTheDocument()
+    const invoicedNode = document.getElementById('financial.invoiced') as HTMLElement
+    expect(invoicedNode).not.toBeNull()
+    expect(invoicedNode).toHaveAttribute('aria-pressed', 'true')
+    expect(invoicedNode).toHaveAttribute('data-node-state', 'selected')
+    expect(within(aside).getByRole('heading', { name: 'Invoiced' })).toBeInTheDocument()
+    expect(
+      within(aside).queryByRole('switch', { name: 'What breaks if this is missing' }),
+    ).toBeNull()
+  })
+
   it('loads the catalog once and filters client-side with non-hiding search and Clear filters', async () => {
     list.mockResolvedValue(catalog)
     const user = userEvent.setup()
