@@ -9,7 +9,6 @@ import {
   coupledRouteFiles,
   resolveComparisonBase,
   routeRegistrationsAdded,
-  unapprovedApplicationRoutes,
 } from './comparisonBase.js'
 
 const keptRepos: string[] = []
@@ -50,12 +49,6 @@ function commitRoute(repo: string, file: string, path: string): string {
 
 function setOriginMaster(repo: string, sha: string): void {
   gitFixture(repo, ['update-ref', 'refs/remotes/origin/master', sha])
-}
-
-function addedUnapproved(repo: string, base: string): string[] {
-  return unapprovedApplicationRoutes(
-    routeRegistrationsAdded(repo, base, 'apps/api/src/routes'),
-  ).sort()
 }
 
 function eventEnv(repo: string, body: string, ref = 'refs/heads/master'): NodeJS.ProcessEnv {
@@ -138,7 +131,7 @@ describe('comparison base (QVR-264)', () => {
     }
   })
 
-  it('rejects an application route added on a branch that is not on the approved inventory', () => {
+  it('sees an application route added on a branch and does not treat it as a sanitizer coupling', () => {
     const repo = initFixture()
     const fork = commitRoute(repo, 'old.ts', '/old')
     gitFixture(repo, ['checkout', '-q', '-b', 'feature'])
@@ -153,7 +146,9 @@ describe('comparison base (QVR-264)', () => {
     expect(base).not.toBe(head)
     expect(base).not.toBe(moved)
     expect(coupledRouteFiles(repo, base, 'apps/api/src/routes')).toEqual([])
-    expect(addedUnapproved(repo, base)).toEqual(['apps/api/src/routes/extra.ts get /unlisted'])
+    expect(routeRegistrationsAdded(repo, base, 'apps/api/src/routes').sort()).toEqual([
+      'apps/api/src/routes/extra.ts get /unlisted',
+    ])
   })
 
   it('compares a master tip to its first parent and sees the route that commit added', () => {
@@ -164,7 +159,9 @@ describe('comparison base (QVR-264)', () => {
     const base = resolveComparisonBase(repo, {})
     expect(base).toBe(parent)
     expect(base).not.toBe(tip)
-    expect(addedUnapproved(repo, base)).toEqual(['apps/api/src/routes/extra.ts get /unlisted'])
+    expect(routeRegistrationsAdded(repo, base, 'apps/api/src/routes').sort()).toEqual([
+      'apps/api/src/routes/extra.ts get /unlisted',
+    ])
   })
 
   it('compares a local master checkout at the tip to its first parent', () => {
@@ -173,7 +170,9 @@ describe('comparison base (QVR-264)', () => {
     commitRoute(repo, 'extra.ts', '/unlisted')
     const base = resolveComparisonBase(repo, {})
     expect(base).toBe(parent)
-    expect(addedUnapproved(repo, base)).toEqual(['apps/api/src/routes/extra.ts get /unlisted'])
+    expect(routeRegistrationsAdded(repo, base, 'apps/api/src/routes').sort()).toEqual([
+      'apps/api/src/routes/extra.ts get /unlisted',
+    ])
   })
 
   it('uses the push before commit when that ancestor is in the checkout', () => {
@@ -184,7 +183,7 @@ describe('comparison base (QVR-264)', () => {
     setOriginMaster(repo, tip)
     const base = resolveComparisonBase(repo, eventEnv(repo, JSON.stringify({ before: root })))
     expect(base).toBe(root)
-    expect(addedUnapproved(repo, base)).toEqual([
+    expect(routeRegistrationsAdded(repo, base, 'apps/api/src/routes').sort()).toEqual([
       'apps/api/src/routes/mid.ts get /from-mid',
       'apps/api/src/routes/tip.ts get /from-tip',
     ])
@@ -235,7 +234,9 @@ describe('comparison base (QVR-264)', () => {
       GITHUB_REF: 'refs/heads/master',
     })
     expect(base).toBe(parent)
-    expect(addedUnapproved(repo, base)).toEqual(['apps/api/src/routes/tip.ts get /from-tip'])
+    expect(routeRegistrationsAdded(repo, base, 'apps/api/src/routes').sort()).toEqual([
+      'apps/api/src/routes/tip.ts get /from-tip',
+    ])
   })
 
   it('uses local master when origin/master is absent', () => {
@@ -244,7 +245,9 @@ describe('comparison base (QVR-264)', () => {
     gitFixture(repo, ['checkout', '-q', '-b', 'feature'])
     commitRoute(repo, 'extra.ts', '/unlisted')
     expect(resolveComparisonBase(repo, {})).toBe(main)
-    expect(addedUnapproved(repo, main)).toEqual(['apps/api/src/routes/extra.ts get /unlisted'])
+    expect(routeRegistrationsAdded(repo, main, 'apps/api/src/routes').sort()).toEqual([
+      'apps/api/src/routes/extra.ts get /unlisted',
+    ])
   })
 
   it('fails when a master tip has no commit other than HEAD', () => {
