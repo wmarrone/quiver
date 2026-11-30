@@ -199,6 +199,36 @@ describe('VendorContractList detail sheet', () => {
     expect(within(retired).getByText(/Uploads stay closed/)).toBeInTheDocument()
   })
 
+  it('shows the unknown contract type label in the detail sheet title and fact', async () => {
+    const user = userEvent.setup()
+    server.use(
+      http.get(`${testApiBase}/api/vendor-contracts`, () =>
+        HttpResponse.json([
+          contract({
+            slug: 'unknown-type',
+            vendorSlug: 'stored-vendor',
+            documentCount: 0,
+            hasPendingDocument: false,
+            contractType: null,
+            contractTypeUnknown: 'Unknown (code 99)',
+          }),
+        ]),
+      ),
+    )
+    renderWithProviders(<VendorContractList />, {
+      initialEntries: ['/contracts'],
+      path: '/contracts',
+    })
+
+    const row = await screen.findByRole('row', { name: /Stored Supply/ })
+    expect(within(row).getByText('Unknown (code 99)')).toBeInTheDocument()
+
+    await user.click(screen.getByText('Stored Supply'))
+    const detail = await screen.findByRole('dialog', { name: 'Unknown (code 99)' })
+    const contractTypeTerm = within(detail).getByText('Contract type')
+    expect(contractTypeTerm.nextElementSibling).toHaveTextContent('Unknown (code 99)')
+  })
+
   it('filters contract type in the browser without another list request', async () => {
     const user = userEvent.setup()
     let loads = 0
