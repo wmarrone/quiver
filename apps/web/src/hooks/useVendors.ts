@@ -3,12 +3,13 @@ import { useApiClient } from '@/providers/ApiClientProvider'
 import type { VendorListQuery } from '@quiver/api-client'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
-export function useVendorsList(query: VendorListQuery = {}) {
+export function useVendorsList(query: VendorListQuery = {}, opts: { enabled?: boolean } = {}) {
   const client = useApiClient()
   const { xOrgContext } = useOrgContext()
   return useQuery({
     queryKey: ['vendors', { ...query, xOrgContext: xOrgContext ?? null }],
     queryFn: () => client.vendors.list(query, xOrgContext),
+    enabled: opts.enabled ?? true,
   })
 }
 

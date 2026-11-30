@@ -1,14 +1,14 @@
 import type { DataSource } from 'typeorm'
-import { In, IsNull } from 'typeorm'
+import { IsNull } from 'typeorm'
 import type { EntityStructureKey, OrgOperationalProfileResponse } from '@quiver/types'
 import { ENTITY_STRUCTURE_BY_CODE, isPracticeOrgTypeCode } from '@quiver/types'
-import { Contact } from '../../entities/Contact'
 import { Org } from '../../entities/Org'
 import { OrgOperationalProfile } from '../../entities/OrgOperationalProfile'
 import { PROBLEM_TYPES, problemResult, type ProblemResult } from '../../middleware/problemJson'
 import type { Principal } from '../../types/principal'
 import { nonclinicalAccessProblem } from '../authz/resolveNonclinicalScope'
 import { readableOpsScope } from '../operational/readableOpsScope'
+import { loadContactLabels, type ContactLabel } from './masterDataLabels'
 import { readOk, type IwmsReadResult } from './readResult'
 
 export type GetOrgProfileQuery = { ownerPracticeSlug: string | null }
@@ -32,7 +32,11 @@ function emptyProfileResponse(orgId: number): OrgOperationalProfileResponse {
     acquisitionDate: null,
     notes: null,
     ownerContactSlug: null,
+    ownerContactName: null,
+    ownerContactTitle: null,
     primaryContactSlug: null,
+    primaryContactName: null,
+    primaryContactTitle: null,
     deactivatedAt: null,
     createdAt: null,
     updatedAt: null,
@@ -41,9 +45,10 @@ function emptyProfileResponse(orgId: number): OrgOperationalProfileResponse {
 
 export function profileToResponse(
   row: OrgOperationalProfile,
-  ownerContactSlug: string | null,
-  primaryContactSlug: string | null,
+  contacts: Map<number, ContactLabel>,
 ): OrgOperationalProfileResponse {
+  const owner = row.ownerContactId != null ? contacts.get(row.ownerContactId) : undefined
+  const primary = row.primaryContactId != null ? contacts.get(row.primaryContactId) : undefined
   return {
     id: row.id,
     slug: row.slug,
@@ -66,27 +71,16 @@ export function profileToResponse(
     hqCountry: row.hqCountry ?? 'US',
     acquisitionDate: row.acquisitionDate,
     notes: row.notes,
-    ownerContactSlug,
-    primaryContactSlug,
+    ownerContactSlug: owner?.slug ?? null,
+    ownerContactName: owner?.displayName ?? null,
+    ownerContactTitle: owner?.title ?? null,
+    primaryContactSlug: primary?.slug ?? null,
+    primaryContactName: primary?.displayName ?? null,
+    primaryContactTitle: primary?.title ?? null,
     deactivatedAt: row.deactivatedAt != null ? row.deactivatedAt.toISOString() : null,
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
   }
-}
-
-export async function loadContactSlugMap(
-  dataSource: DataSource,
-  ids: readonly (number | null)[],
-): Promise<Map<number, string>> {
-  const unique = [...new Set(ids.filter((id): id is number => id != null))]
-  if (unique.length === 0) {
-    return new Map()
-  }
-  const contacts = await dataSource.getRepository(Contact).find({
-    where: { id: In(unique) },
-    select: ['id', 'slug'],
-  })
-  return new Map(contacts.map((c) => [c.id, c.slug]))
 }
 
 /**
@@ -151,12 +145,6 @@ export async function getOrgProfile(
   if (row == null || row.deactivatedAt != null) {
     return readOk(emptyProfileResponse(target.orgId))
   }
-  const slugById = await loadContactSlugMap(dataSource, [row.ownerContactId, row.primaryContactId])
-  return readOk(
-    profileToResponse(
-      row,
-      row.ownerContactId != null ? (slugById.get(row.ownerContactId) ?? null) : null,
-      row.primaryContactId != null ? (slugById.get(row.primaryContactId) ?? null) : null,
-    ),
-  )
+  const contacts = await loadContactLabels(dataSource, [row.ownerContactId, row.primaryContactId])
+  return readOk(profileToResponse(row, contacts))
 }
