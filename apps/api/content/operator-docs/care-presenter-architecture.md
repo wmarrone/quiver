@@ -1,6 +1,6 @@
 # Arrow Care presenter mode — architecture
 
-> Status: in review (QVR-213, screen-agnostic base). The base ships the presenter, the patient display (the "wall"), the timers, and the session record. It ships built-in test screens and no real Care screens. Real screens are added later, one registry entry each. The reasoning for the cross-window design is ADR-0020.
+> Status: live (QVR-213 base, QVR-225 first real screen). The base ships the presenter, the patient display (the "wall"), the timers, and the session record. It ships built-in test screens (non-production only) and real Care screens registered in `CARE_SCREENS`, starting with `p01-before-testing`. Further real screens are added one registry entry each. The reasoning for the cross-window design is ADR-0020.
 
 Presenter mode lets a provider counsel a patient with two screens. The provider works in the staff app on one screen. A second window on a monitor the patient can see shows only patient-safe content that the provider chooses to show.
 
@@ -48,7 +48,7 @@ Mark confirmed the two-minute wait for a display that never connects on Nov 22, 
 
 A screen is one `PresentableScreen` in the registry (`CARE_SCREENS`). The contract covers a key, a patient-friendly name and description, a preview model, a patient-safe flag, the appointment types it suits, an order, an on/off switch, provider-only notes, readiness for the patient and visit, a view-model builder, and a rendered body and a not-ready body. A screen may also offer a `dataSource` and a `ProviderTools` component (C14). The provider subscribes to the data source while a session is open. When the live screen's data changes, the wall is sent a new render and no new shown-screens row is written. `ProviderTools` stays on the provider and is never sent to the wall. A screen that is not marked patient-safe, is switched off, or is incomplete cannot be offered. The suggested order follows the visit's appointment type, and the provider can show any screen out of order.
 
-Built-in test screens (`test-a` and its siblings, `test-live`, and `test-display-check`) are offered everywhere except production. They show a per-session label in their body, `Test Session` plus the pairing marker. The label tells two sessions apart by eye. It does not prove that sessions are isolated; isolation is proven by the tests and by the manual check. The wall still draws the patient's name and date of birth around them, as it does for every screen. Whether that is acceptable for test screens is an open ruling for Blackhat.
+Built-in test screens (`test-a` and its siblings, `test-live`, and `test-display-check`) are offered everywhere except production. They show a per-session label in their body, `Test Session` plus the pairing marker. The label tells two sessions apart by eye. It does not prove that sessions are isolated; isolation is proven by the tests and by the manual check. The wall still draws the patient's name and date of birth around them, as it does for every screen. QVR-213 settled that this matches the spec and is acceptable because test screens are excluded from production.
 
 ## The session record
 
