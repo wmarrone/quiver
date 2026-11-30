@@ -1,5 +1,6 @@
 import type { MappingImpactKind, MappingImpactResponse } from '@quiver/types'
 import { DEFINITIONS, type DefinitionId } from './catalog.js'
+import { buildDefinitionGraph } from './graph.js'
 import type { DefinitionEntry } from './schema.js'
 
 /**
@@ -23,32 +24,18 @@ export function computeMappingImpact(
   definitions: readonly DefinitionEntry[] = DEFINITIONS,
 ): MappingImpactResponse {
   const ruleIds = [...MAPPING_IMPACT_RULES[kind]]
-  const dependentsByInput = new Map<string, DefinitionEntry[]>()
-  for (const entry of definitions) {
-    for (const inputId of entry.inputs) {
-      const list = dependentsByInput.get(inputId) ?? []
-      list.push(entry)
-      dependentsByInput.set(inputId, list)
-    }
-  }
-
-  const visited = new Set<string>(ruleIds)
-  const queue: string[] = [...ruleIds]
+  const graph = buildDefinitionGraph(definitions)
+  const affectedIds = graph.downstreamOfAny(ruleIds)
   const datapoints: Array<{ id: string; label: string }> = []
   const kpis: Array<{ id: string; label: string }> = []
 
-  while (queue.length > 0) {
-    const current = queue.shift()!
-    const nextEntries = dependentsByInput.get(current) ?? []
-    for (const entry of nextEntries) {
-      if (visited.has(entry.id)) continue
-      visited.add(entry.id)
-      queue.push(entry.id)
-      if (entry.kind === 'datapoint') {
-        datapoints.push({ id: entry.id, label: entry.label })
-      } else if (entry.kind === 'kpi') {
-        kpis.push({ id: entry.id, label: entry.label })
-      }
+  for (const id of affectedIds) {
+    const entry = graph.byId.get(id)
+    if (entry == null) continue
+    if (entry.kind === 'datapoint') {
+      datapoints.push({ id: entry.id, label: entry.label })
+    } else if (entry.kind === 'kpi') {
+      kpis.push({ id: entry.id, label: entry.label })
     }
   }
 

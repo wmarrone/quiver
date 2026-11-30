@@ -1,5 +1,5 @@
-import { DEFINITIONS } from '@quiver/definitions'
-import { DEFINITIONS_FEATURE_KEYS } from '@quiver/types'
+import { DEFINITIONS, FOCUS_SETS } from '@quiver/definitions'
+import { DEFINITIONS_FEATURE_KEYS, definitionsListResponseSchema } from '@quiver/types'
 import express from 'express'
 import request from 'supertest'
 import type { DataSource } from 'typeorm'
@@ -109,5 +109,32 @@ describe('GET /api/definitions', () => {
     const activeLine = items.find((item) => item.id === 'rule.active-line')
     expect(closeRate?.surfaces).toEqual(['vcp'])
     expect(activeLine?.surfaces).toEqual(['vcp', 'financial'])
+  })
+
+  it('returns focusSets matching FOCUS_SETS (with note and no confidence) alongside definitionVersion and items', async () => {
+    const { app } = appWithFeatures(['vcp.calculator'])
+    const res = await request(app).get('/api/definitions')
+    expect(res.status).toBe(200)
+    expect(Object.keys(res.body)).toEqual(['definitionVersion', 'items', 'focusSets'])
+    const parsed = definitionsListResponseSchema.parse(res.body)
+    expect(parsed.focusSets).toEqual(
+      FOCUS_SETS.map((focusSet) => ({
+        id: focusSet.id,
+        label: focusSet.label,
+        side: focusSet.side,
+        items: focusSet.items.map((item) => ({
+          rank: item.rank,
+          label: item.label,
+          ids: [...item.ids],
+          note: item.note,
+        })),
+      })),
+    )
+    for (const focusSet of res.body.focusSets as Array<{ items: Array<Record<string, unknown>> }>) {
+      for (const item of focusSet.items) {
+        expect(item).toHaveProperty('note')
+        expect(item).not.toHaveProperty('confidence')
+      }
+    }
   })
 })
