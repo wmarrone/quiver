@@ -80,6 +80,7 @@ export function createCdrPatientController(deps: MountCdrRoutesDeps): {
       const hasRemsMeasures = parseBoolQuery(req.query.hasRemsMeasures)
       const q = typeof req.query.q === 'string' ? req.query.q.trim() : ''
       const ehrId = typeof req.query.ehrId === 'string' ? req.query.ehrId.trim() : ''
+      const client = req.query.client === 'sidecar' ? 'sidecar' : undefined
       const paging = parseOffsetListQuery(req.query, CDR_PATIENT_LIST_SORT_KEYS, {
         sort: 'familyName',
         order: 'ASC',
@@ -165,6 +166,7 @@ export function createCdrPatientController(deps: MountCdrRoutesDeps): {
                 hasInsurancePolicy,
                 hasRemsMeasures,
               },
+              ...(client ? { client } : {}),
             },
           },
           p,
