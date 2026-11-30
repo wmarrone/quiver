@@ -1,5 +1,7 @@
 import {
   hearingLevelDb,
+  isNoResponseStatus,
+  isToneThreshold,
   type AudgDataV1,
   type AudgEarV1,
   type AudgTonePointV1,
@@ -13,6 +15,7 @@ export type ComfortGlyph = 'M' | 'U'
 export type AudiogramComfortPoint = {
   frequencyHz: number
   levelDb: number
+  noResponse: boolean
 }
 
 export type AudiogramComfortSeries = {
@@ -39,43 +42,39 @@ function comfortColor(earSide: AudgEarV1['earSide'], unknownIndex: number): stri
 function seriesForGlyph(
   glyph: ComfortGlyph,
   sections: AudgEarV1[] | undefined,
+  includeNoResponse: boolean,
 ): AudiogramComfortSeries[] {
   if (sections == null) return []
-  const grouped = new Map<string, AudiogramComfortSeries>()
+  const results: AudiogramComfortSeries[] = []
   let unknownIndex = 0
-  for (const section of sections) {
+  for (const [index, section] of sections.entries()) {
     const points: AudiogramComfortPoint[] = []
     for (const point of section.tonePoints) {
+      const noResponse = isToneThreshold(point.status) && isNoResponseStatus(point.status)
+      if (noResponse && !includeNoResponse) continue
       const levelDb = plottableComfortDb(point)
       if (levelDb == null) continue
-      points.push({ frequencyHz: point.frequencyHz, levelDb })
+      points.push({ frequencyHz: point.frequencyHz, levelDb, noResponse })
     }
     if (points.length === 0) continue
-    const existing = grouped.get(section.earSide)
-    if (existing != null) {
-      existing.points.push(...points)
-      continue
-    }
+    points.sort((a, b) => a.frequencyHz - b.frequencyHz)
     const colorIndex = section.earSide === 'unknown' ? unknownIndex++ : 0
-    grouped.set(section.earSide, {
-      key: `${glyph}-${section.earSide}`,
+    results.push({
+      key: `${glyph}-${section.earSide}-${index}`,
       glyph,
       color: comfortColor(section.earSide, colorIndex),
       earSide: section.earSide,
       points,
     })
   }
-  for (const series of grouped.values()) {
-    series.points.sort((a, b) => a.frequencyHz - b.frequencyHz)
-  }
-  return [...grouped.values()]
+  return results
 }
 
 export function comfortSeriesFromAudg(
   audg: AudgDataV1,
   key: AudiogramDisplayKey,
 ): AudiogramComfortSeries[] {
-  const mcl = key.toneMcl ? seriesForGlyph('M', audg.mostComfortableLevel) : []
-  const ucl = key.toneUcl ? seriesForGlyph('U', audg.uncomfortableLevel) : []
+  const mcl = key.toneMcl ? seriesForGlyph('M', audg.mostComfortableLevel, key.noResponse) : []
+  const ucl = key.toneUcl ? seriesForGlyph('U', audg.uncomfortableLevel, key.noResponse) : []
   return [...mcl, ...ucl]
 }

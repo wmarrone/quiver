@@ -4,6 +4,7 @@ import { useXAxisScale, useYAxisScale } from 'recharts'
 
 import { AUDIOGRAM_DB_AXIS_ID, AUDIOGRAM_FREQ_AXIS_ID } from './audiogram-chart-utils.js'
 import type { AudiogramComfortSeries } from './audiogram-comfort-series.js'
+import { AudiogramNoResponseArrow } from './audiogram-symbols.js'
 
 function finiteScale(
   scale: ((value: number) => number | undefined) | undefined,
@@ -21,10 +22,11 @@ function ComfortSeriesMark({ series }: { series: AudiogramComfortSeries }) {
     const x = finiteScale(xScale, point.frequencyHz)
     const y = finiteScale(yScale, point.levelDb)
     if (x == null || y == null) return []
-    return [{ x, y }]
+    return [{ x, y, noResponse: point.noResponse }]
   })
   if (coords.length === 0) return null
   const points = coords.map((coord) => `${coord.x},${coord.y}`).join(' ')
+  const arrowEar = series.earSide === 'left' ? 'left' : 'right'
   return (
     <g>
       <polyline
@@ -36,18 +38,27 @@ function ComfortSeriesMark({ series }: { series: AudiogramComfortSeries }) {
         strokeDasharray="4 3"
       />
       {coords.map((coord, index) => (
-        <text
-          key={`${series.key}-${index}`}
-          x={coord.x}
-          y={coord.y}
-          textAnchor="middle"
-          dominantBaseline="central"
-          fill={series.color}
-          fontSize={14}
-          fontWeight={700}
-        >
-          {series.glyph}
-        </text>
+        <g key={`${series.key}-${index}`}>
+          <text
+            x={coord.x}
+            y={coord.y}
+            textAnchor="middle"
+            dominantBaseline="central"
+            fill={series.color}
+            fontSize={14}
+            fontWeight={700}
+          >
+            {series.glyph}
+          </text>
+          {coord.noResponse ? (
+            <AudiogramNoResponseArrow
+              cx={coord.x}
+              cy={coord.y}
+              color={series.color}
+              earSide={arrowEar}
+            />
+          ) : null}
+        </g>
       ))}
     </g>
   )

@@ -22,7 +22,7 @@ const SIZE = 7
 const BC_HALF_WIDTH = 3
 const BC_HORIZONTAL_OFFSET = 7
 
-function NoResponseArrow({
+export function AudiogramNoResponseArrow({
   cx,
   cy,
   color,
@@ -37,6 +37,7 @@ function NoResponseArrow({
   if (earSide === 'right') {
     return (
       <line
+        data-no-response-arrow="right"
         x1={cx}
         y1={cy + SIZE}
         x2={cx - len}
@@ -49,6 +50,7 @@ function NoResponseArrow({
   }
   return (
     <line
+      data-no-response-arrow="left"
       x1={cx}
       y1={cy + SIZE}
       x2={cx + len}
@@ -230,7 +232,7 @@ export function AudiogramSymbol({
       />
       {marker}
       {noResponse && kind !== 'status_marker' ? (
-        <NoResponseArrow cx={symbolX} cy={cy} color={color} earSide={arrowEar} />
+        <AudiogramNoResponseArrow cx={symbolX} cy={cy} color={color} earSide={arrowEar} />
       ) : null}
     </g>
   )

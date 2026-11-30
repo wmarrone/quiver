@@ -1,0 +1,168 @@
+import { fireEvent, render, screen } from '@testing-library/react'
+import { beforeEach, describe, expect, it } from 'vitest'
+import { parseAudgData } from '../audg-data.js'
+import { AudiogramChart } from '../audiogram-chart.js'
+import { comfortSeriesFromAudg } from '../audiogram-comfort-series.js'
+import { ALL_ON_AUDIOGRAM_DISPLAY_KEY } from '../audiogram-display-key.js'
+import { installAudiogramResizeObserver } from './installAudiogramResizeObserver.js'
+
+const MULTI_TRANSDUCER_COMFORT_AUDG = parseAudgData({
+  noahStandardVersion: '500',
+  ears: [
+    {
+      earSide: 'right',
+      stimulusOutput: 'AC',
+      transducer: 'headphone',
+      tonePoints: [
+        { frequencyHz: 500, levelDb: 25, status: 'Normal', masked: false },
+        { frequencyHz: 1000, levelDb: 30, status: 'Normal', masked: false },
+      ],
+    },
+  ],
+  mostComfortableLevel: [
+    {
+      earSide: 'right',
+      stimulusOutput: 'AC',
+      transducer: 'headphone',
+      hearingInstrumentCondition: 'UnAided',
+      tonePoints: [
+        { frequencyHz: 1000, levelDb: 60, status: 'Normal', masked: false },
+        { frequencyHz: 500, levelDb: 55, status: 'Normal', masked: false },
+      ],
+    },
+    {
+      earSide: 'right',
+      stimulusOutput: 'AC',
+      transducer: 'insert',
+      hearingInstrumentCondition: 'UnAided',
+      tonePoints: [
+        { frequencyHz: 500, levelDb: 65, status: 'Normal', masked: false },
+        { frequencyHz: 1000, levelDb: 70, status: 'Normal', masked: false },
+      ],
+    },
+    {
+      earSide: 'right',
+      stimulusOutput: 'SF',
+      transducer: 'sound_field',
+      hearingInstrumentCondition: 'Aided',
+      tonePoints: [
+        { frequencyHz: 500, levelDb: 45, status: 'Normal', masked: false },
+        { frequencyHz: 1000, levelDb: 50, status: 'Normal', masked: false },
+      ],
+    },
+  ],
+  uncomfortableLevel: [
+    {
+      earSide: 'left',
+      stimulusOutput: 'AC',
+      transducer: 'headphone',
+      hearingInstrumentCondition: 'UnAided',
+      tonePoints: [
+        { frequencyHz: 500, levelDb: 95, status: 'Normal', masked: false },
+        { frequencyHz: 1000, levelDb: 105, status: 'NoResponse', masked: false },
+      ],
+    },
+    {
+      earSide: 'left',
+      stimulusOutput: 'AC',
+      transducer: 'headphone',
+      hearingInstrumentCondition: 'Aided',
+      tonePoints: [
+        { frequencyHz: 500, levelDb: 85, status: 'Normal', masked: false },
+        { frequencyHz: 1000, levelDb: 90, status: 'Normal', masked: false },
+      ],
+    },
+    {
+      earSide: 'right',
+      stimulusOutput: 'AC',
+      transducer: 'headphone',
+      tonePoints: [{ frequencyHz: 2000, levelDb: 110, status: 'NoResponse', masked: false }],
+    },
+    {
+      earSide: 'binaural',
+      stimulusOutput: 'SF',
+      tonePoints: [{ frequencyHz: 4000, levelDb: 100, status: 'NoResponse', masked: false }],
+    },
+    {
+      earSide: 'unknown',
+      tonePoints: [{ frequencyHz: 500, levelDb: 95, status: 'Normal', masked: false }],
+    },
+    {
+      earSide: 'unknown',
+      tonePoints: [{ frequencyHz: 1000, levelDb: 100, status: 'Normal', masked: false }],
+    },
+  ],
+})!
+
+describe('audiogram comfort series and layer', () => {
+  beforeEach(() => {
+    installAudiogramResizeObserver()
+  })
+
+  it('keeps multiple MCL and UCL sections for the same ear as separate non-zigzagging curves', () => {
+    const series = comfortSeriesFromAudg(
+      MULTI_TRANSDUCER_COMFORT_AUDG,
+      ALL_ON_AUDIOGRAM_DISPLAY_KEY,
+    )
+    const mclSeries = series.filter((s) => s.glyph === 'M')
+    const uclSeries = series.filter((s) => s.glyph === 'U')
+
+    expect(mclSeries).toHaveLength(3)
+    expect(new Set(mclSeries.map((s) => s.key)).size).toBe(3)
+    expect(mclSeries.map((s) => s.points.map((p) => [p.frequencyHz, p.levelDb]))).toEqual([
+      [
+        [500, 55],
+        [1000, 60],
+      ],
+      [
+        [500, 65],
+        [1000, 70],
+      ],
+      [
+        [500, 45],
+        [1000, 50],
+      ],
+    ])
+
+    // Same ear & transducer with different aided/unaided conditions stay separate too.
+    const leftUcl = uclSeries.filter((s) => s.earSide === 'left')
+    expect(leftUcl).toHaveLength(2)
+    expect(leftUcl[0]?.points).toEqual([
+      { frequencyHz: 500, levelDb: 95, noResponse: false },
+      { frequencyHz: 1000, levelDb: 105, noResponse: true },
+    ])
+    expect(leftUcl[1]?.points).toEqual([
+      { frequencyHz: 500, levelDb: 85, noResponse: false },
+      { frequencyHz: 1000, levelDb: 90, noResponse: false },
+    ])
+
+    // Unknown ear sections still receive distinct fallback colors.
+    const unknownUcl = uclSeries.filter((s) => s.earSide === 'unknown')
+    expect(unknownUcl).toHaveLength(2)
+    expect(unknownUcl[0]?.color).not.toBe(unknownUcl[1]?.color)
+  })
+
+  it('draws separate dashed polylines per section and downward no-response arrows on M/U NR points', () => {
+    const { container } = render(<AudiogramChart audg={MULTI_TRANSDUCER_COMFORT_AUDG} />)
+    const comfortLayer = container.querySelector('.audiogram-comfort-layer')
+    expect(comfortLayer).not.toBeNull()
+
+    const mPolylines = comfortLayer!.querySelectorAll('polyline[data-comfort-glyph="M"]')
+    expect(mPolylines).toHaveLength(3)
+    // Each polyline connects only its own 2 frequencies rather than zigzagging across 6 merged points.
+    for (const polyline of mPolylines) {
+      const pairs = (polyline.getAttribute('points') ?? '').trim().split(/\s+/)
+      expect(pairs).toHaveLength(2)
+    }
+
+    const leftArrows = comfortLayer!.querySelectorAll('line[data-no-response-arrow="left"]')
+    const rightArrows = comfortLayer!.querySelectorAll('line[data-no-response-arrow="right"]')
+    // Left UCL has 1 NR point; right UCL and binaural UCL each have 1 NR point (drawn down-left).
+    expect(leftArrows).toHaveLength(1)
+    expect(rightArrows).toHaveLength(2)
+
+    // Turning off "No response" in the legend hides comfort NR arrows and NR points.
+    fireEvent.click(screen.getByRole('button', { name: 'No response' }))
+    expect(comfortLayer!.querySelectorAll('line[data-no-response-arrow]')).toHaveLength(0)
+  })
+})

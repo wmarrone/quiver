@@ -421,8 +421,47 @@ export function toChartSeries(
   return results
 }
 
-export function audiogramFrequencyAxisTicks(): number[] {
-  return [...AUDIOGRAM_FREQUENCY_TICKS_HZ]
+export type AudiogramFrequencyAxisConfig = {
+  domain: [number, number]
+  ticks: number[]
+  octaveTicks: number[]
+  interOctaveTicks: number[]
+}
+
+export function audiogramFrequencyAxisConfig(
+  maxFrequencyHz?: number,
+): AudiogramFrequencyAxisConfig {
+  if (
+    maxFrequencyHz == null ||
+    !Number.isFinite(maxFrequencyHz) ||
+    maxFrequencyHz <= AUDIOGRAM_FREQUENCY_DOMAIN[1]
+  ) {
+    return {
+      domain: [...AUDIOGRAM_FREQUENCY_DOMAIN],
+      ticks: [...AUDIOGRAM_FREQUENCY_TICKS_HZ],
+      octaveTicks: [...AUDIOGRAM_FREQUENCY_OCTAVE_TICKS_HZ],
+      interOctaveTicks: [...AUDIOGRAM_FREQUENCY_INTER_OCTAVE_TICKS_HZ],
+    }
+  }
+  if (maxFrequencyHz <= 16000) {
+    return {
+      domain: [AUDIOGRAM_FREQUENCY_DOMAIN[0], 16000],
+      ticks: [...AUDIOGRAM_FREQUENCY_TICKS_HZ, 12000, 16000],
+      octaveTicks: [...AUDIOGRAM_FREQUENCY_OCTAVE_TICKS_HZ, 16000],
+      interOctaveTicks: [...AUDIOGRAM_FREQUENCY_INTER_OCTAVE_TICKS_HZ, 12000],
+    }
+  }
+  const upper = maxFrequencyHz <= 20000 ? 20000 : Math.ceil(maxFrequencyHz / 2000) * 2000
+  return {
+    domain: [AUDIOGRAM_FREQUENCY_DOMAIN[0], upper],
+    ticks: [...AUDIOGRAM_FREQUENCY_TICKS_HZ, 12000, 16000, upper],
+    octaveTicks: [...AUDIOGRAM_FREQUENCY_OCTAVE_TICKS_HZ, 16000, upper],
+    interOctaveTicks: [...AUDIOGRAM_FREQUENCY_INTER_OCTAVE_TICKS_HZ, 12000],
+  }
+}
+
+export function audiogramFrequencyAxisTicks(maxFrequencyHz?: number): number[] {
+  return audiogramFrequencyAxisConfig(maxFrequencyHz).ticks
 }
 
 export function audiogramDbHlAxisTicks(): number[] {
@@ -440,5 +479,9 @@ export function formatFrequencyHz(hz: number): string {
 
 /** Recharts frequency tick. Accepts the numeric tick or the string Recharts sometimes passes. */
 export function formatAudiogramFrequencyTick(value: unknown): string {
-  return formatFrequencyHz(Number(value))
+  const hz = Number(value)
+  if (Number.isFinite(hz) && hz >= 10000 && hz % 1000 === 0) {
+    return `${hz / 1000}k`
+  }
+  return formatFrequencyHz(hz)
 }
