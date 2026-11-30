@@ -31,14 +31,14 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 1
-      - name: Refuse unless valuation-history already exists
+      - name: Refuse unless chore/valuation-history already exists
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: |
           auth="$(printf 'x-access-token:%s' "$GITHUB_TOKEN" | base64 -w 0)"
           echo "::add-mask::${auth}"
-          if ! git -c http.extraheader="AUTHORIZATION: basic ${auth}" ls-remote --exit-code origin refs/heads/valuation-history >/dev/null; then
-            echo "refused: valuation-history does not exist; this workflow does not create it"
+          if ! git -c http.extraheader="AUTHORIZATION: basic ${auth}" ls-remote --exit-code origin refs/heads/chore/valuation-history >/dev/null; then
+            echo "refused: chore/valuation-history does not exist; this workflow does not create it"
             exit 1
           fi
 
@@ -152,7 +152,7 @@ jobs:
         run: pnpm install --frozen-lockfile
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
-          ref: valuation-history
+          ref: chore/valuation-history
           path: history
           fetch-depth: 0
           persist-credentials: true

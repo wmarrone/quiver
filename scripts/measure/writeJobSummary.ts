@@ -31,6 +31,6 @@ const text = formatJobSummary({
   runId,
   runUrl,
   report,
-  fullReportUrl: `${repoUrl}/blob/valuation-history/reports/${sha}.md`,
+  fullReportUrl: `${repoUrl}/blob/chore/valuation-history/reports/${sha}.md`,
 })
 appendFileSync(summaryPath, text)

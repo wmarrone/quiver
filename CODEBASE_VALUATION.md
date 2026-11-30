@@ -6,7 +6,7 @@
 >
 > Counts are from a clean worktree at that SHA. The measurement tooling under `scripts/measure/` is part of the total and is not a product subsystem.
 
-A weekly job on the `valuation-history` branch appends `valuation-trend.csv` and `reports/<sha>.md`. The schedule is `0 9 * * 1`, which is 3 AM CT in winter and 4 AM CT during daylight time. Query the CSV with [docs/valuation-trend-queries.md](docs/valuation-trend-queries.md). The rebuild estimate does not trend by design.
+A weekly job on the `chore/valuation-history` branch appends `valuation-trend.csv` and `reports/<sha>.md`. The schedule is `0 9 * * 1`, which is 3 AM CT in winter and 4 AM CT during daylight time. Query the CSV with [docs/valuation-trend-queries.md](docs/valuation-trend-queries.md). The rebuild estimate does not trend by design.
 
 ## Summary
 

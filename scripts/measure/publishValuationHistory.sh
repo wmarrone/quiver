@@ -1,5 +1,5 @@
 #!/bin/bash
-# Copy the new snapshot onto the valuation-history checkout and push a fast-forward.
+# Copy the new snapshot onto the chore/valuation-history checkout and push a fast-forward.
 # Refuses any argument. Refuses to run unless GITHUB_REF is the default branch.
 # Does not create the branch. The only push is a fast-forward.
 set -euo pipefail
@@ -51,4 +51,4 @@ if [ -z "$status" ]; then
 fi
 
 git -c user.email="valuation-bot@users.noreply.github.com" -c user.name="valuation" commit -m "valuation snapshot"
-git push origin HEAD:refs/heads/valuation-history
+git push origin HEAD:refs/heads/chore/valuation-history

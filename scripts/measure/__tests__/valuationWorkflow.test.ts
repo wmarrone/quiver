@@ -43,7 +43,7 @@ describe('QVR-248-AC3', () => {
     expect(publish.indexOf('Refuse unless this run is the default branch')).toBeLessThan(
       publish.indexOf('actions/checkout'),
     )
-    expect(publisher).toContain('git push origin HEAD:refs/heads/valuation-history')
+    expect(publisher).toContain('git push origin HEAD:refs/heads/chore/valuation-history')
     expect(workflow).toContain('publishValuationHistory.sh')
     expect(workflow).not.toContain('git push')
     expect(workflow).not.toContain('--force')
@@ -73,7 +73,7 @@ describe('QVR-248-AC3', () => {
     expect(guard).not.toContain('echo "$GITHUB_TOKEN"')
     expect(measure).not.toContain('persist-credentials: true')
     expect(publish.indexOf('pnpm install --frozen-lockfile')).toBeLessThan(
-      publish.indexOf('ref: valuation-history'),
+      publish.indexOf('ref: chore/valuation-history'),
     )
     expect(publish.indexOf('publishValuationHistory.sh')).toBeLessThan(
       publish.indexOf('writeJobSummary.ts'),

@@ -5,7 +5,7 @@ import { formatJobSummary, JOB_SUMMARY_CAP_BYTES } from '../jobSummary.js'
 const runId = '4242'
 const runUrl = 'https://github.com/example/quiver/actions/runs/4242'
 const fullReportUrl =
-  'https://github.com/example/quiver/blob/valuation-history/reports/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.md'
+  'https://github.com/example/quiver/blob/chore/valuation-history/reports/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.md'
 
 describe('QVR-248-RD248C2-1', () => {
   it('appends a short report in full and keeps the run id and link', () => {

@@ -524,7 +524,7 @@ describe('QVR-248-AC6-doc', () => {
   it('describes deploy coverage and the weekly trend', () => {
     const text = readFileSync(path.join(repoRoot, 'CODEBASE_VALUATION.md'), 'utf8')
     expect(text).toContain('test:coverage')
-    expect(text).toContain('valuation-history')
+    expect(text).toContain('chore/valuation-history')
     expect(text).toContain('valuation-trend.csv')
     expect(text).toContain('3 AM CT in winter and 4 AM CT during daylight time')
     expect(text).toContain('does not trend by design')
@@ -761,7 +761,7 @@ describe('QVR-248 publish script', () => {
       ' M snapshots/a.json\n M valuation-trend.csv',
     )
     expect(scheduled.code).toBe(0)
-    expect(scheduled.log).toContain('push origin HEAD:refs/heads/valuation-history')
+    expect(scheduled.log).toContain('push origin HEAD:refs/heads/chore/valuation-history')
     const scheduledOther = await run([], { GITHUB_REF: 'refs/heads/topic', DEFAULT_BRANCH: '' })
     expect(scheduledOther.code).not.toBe(0)
     expect(scheduledOther.log).not.toContain('push ')
@@ -772,7 +772,7 @@ describe('QVR-248 publish script', () => {
     )
     expect(clean.code).toBe(0)
     const pushes = clean.log.split('\n').filter((line) => line.startsWith('push '))
-    expect(pushes).toEqual(['push origin HEAD:refs/heads/valuation-history'])
+    expect(pushes).toEqual(['push origin HEAD:refs/heads/chore/valuation-history'])
     expect(clean.log).not.toContain('--force')
   })
 })
