@@ -15,7 +15,7 @@ import { VendorContractForm } from '@/components/operational/VendorContractForm'
 import { sortBlanksLast } from '@/components/operational/sortBlanksLast'
 import { useLocationsList } from '@/hooks/useLocations'
 import { useVendorContractsList } from '@/hooks/useVendorContracts'
-import { useVendorsList } from '@/hooks/useVendors'
+import { vendorLabel } from '@/components/operational/masterDataLabels'
 import type { VendorContractResponse } from '@quiver/types'
 import {
   CONTRACT_STATUS_BY_KEY,
@@ -96,16 +96,7 @@ export function VendorContractList({ context }: VendorContractListProps = {}) {
   )
 
   const listQuery = useVendorContractsList({ includeDeactivated: showDeactivated })
-  const vendorsQuery = useVendorsList({ includeDeactivated: true })
   const locationsQuery = useLocationsList({ includeDeactivated: true })
-
-  const vendorNameBySlug = useMemo(() => {
-    const map = new Map<string, string>()
-    for (const v of vendorsQuery.data ?? []) {
-      map.set(v.slug, v.name)
-    }
-    return map
-  }, [vendorsQuery.data])
 
   const contextRows = useMemo(() => {
     const locations = locationsQuery.data ?? []
@@ -157,11 +148,11 @@ export function VendorContractList({ context }: VendorContractListProps = {}) {
       },
       {
         id: 'vendor',
-        accessorFn: (c) => vendorNameBySlug.get(c.vendorSlug) ?? c.vendorSlug,
+        accessorFn: (c) => vendorLabel(c.vendorName, c.vendorDeactivated),
         header: ({ column }) => <DataTableColumnHeader column={column} title="Vendor" />,
         cell: ({ row }) => (
           <span data-slug={row.original.vendorSlug}>
-            {vendorNameBySlug.get(row.original.vendorSlug) ?? '—'}
+            {vendorLabel(row.original.vendorName, row.original.vendorDeactivated)}
           </span>
         ),
         meta: { label: 'Vendor' },
@@ -309,7 +300,7 @@ export function VendorContractList({ context }: VendorContractListProps = {}) {
     )
 
     return cols
-  }, [hideOwner, vendorNameBySlug])
+  }, [hideOwner])
 
   if (listQuery.isError) {
     return (
