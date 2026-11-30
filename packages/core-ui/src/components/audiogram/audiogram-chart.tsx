@@ -330,12 +330,13 @@ function AudiogramChartBody({
                       strokeWidth={s.muted ? 1.25 : 1.5}
                     />
                     {firstThreshold != null ? (
-                      <g transform="translate(9 7) scale(0.75) translate(-9 -7)">
+                      <g transform="translate(9 7) scale(0.65) translate(-9 -7)">
                         <AudiogramSymbol
                           cx={9}
                           cy={7}
                           color={s.color}
                           kind={firstThreshold.symbolKind}
+                          offsetBc={false}
                         />
                       </g>
                     ) : null}

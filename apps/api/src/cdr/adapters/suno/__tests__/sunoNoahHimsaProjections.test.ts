@@ -102,8 +102,131 @@ describe('sunoNoahHimsaProjections', () => {
       'unknown',
     )
     expect(data?.ears[0]?.tonePoints[0]?.maskingLevelDb).toBe(60)
+    expect(data?.ears[0]?.tonePoints[0]?.masked).toBe(true)
     expect(data?.speechDiscrimination).toHaveLength(1)
     expect(data?.speechDiscrimination?.[0]?.points[0]?.scorePercent).toBe(92)
+  })
+
+  it('QVR-272: infers masked from finite MaskingLevel even when MaskingFrequency is 0 or absent', () => {
+    const data = projectAudgFromHimsa(
+      {
+        HIMSAAudiometricStandard: {
+          '@Version': '500',
+          ToneThresholdAudiogram: [
+            {
+              AudMeasurementConditions: { StimulusSignalOutput: 'AirConductorRight' },
+              TonePoints: [
+                {
+                  StimulusFrequency: '500',
+                  StimulusLevel: '10',
+                  TonePointStatus: 'Normal',
+                },
+                {
+                  StimulusFrequency: '1000',
+                  StimulusLevel: '10',
+                  MaskingFrequency: '1000',
+                  TonePointStatus: 'Normal',
+                },
+                {
+                  StimulusFrequency: '2000',
+                  StimulusLevel: '10',
+                  MaskingLevel: '20.0',
+                  TonePointStatus: 'Normal',
+                },
+                {
+                  StimulusFrequency: '3000',
+                  StimulusLevel: '10',
+                  MaskingFrequency: '0',
+                  MaskingLevel: '0.0',
+                  TonePointStatus: 'Normal',
+                },
+                {
+                  StimulusFrequency: '4000',
+                  StimulusLevel: '10',
+                  MaskingDBLevel: '-5',
+                  TonePointStatus: 'Normal',
+                },
+                {
+                  StimulusFrequency: '6000',
+                  StimulusLevel: '10',
+                  Masked: 'false',
+                  MaskingLevel: '30',
+                  TonePointStatus: 'Normal',
+                },
+                {
+                  StimulusFrequency: '8000',
+                  StimulusLevel: '10',
+                  Masked: 'true',
+                  TonePointStatus: 'Normal',
+                },
+              ],
+            },
+          ],
+        },
+      },
+      'unknown',
+    )
+
+    const byFreq = new Map(data?.ears[0]?.tonePoints.map((pt) => [pt.frequencyHz, pt]))
+    expect(byFreq.get(500)?.masked).toBe(false)
+    expect(byFreq.get(1000)?.masked).toBe(false)
+    expect(byFreq.get(2000)).toMatchObject({ masked: true, maskingLevelDb: 20 })
+    expect(byFreq.get(3000)).toMatchObject({ masked: true, maskingLevelDb: 0 })
+    expect(byFreq.get(4000)).toMatchObject({ masked: true, maskingLevelDb: -5 })
+    expect(byFreq.get(6000)).toMatchObject({ masked: false, maskingLevelDb: 30 })
+    expect(byFreq.get(8000)?.masked).toBe(true)
+  })
+
+  it('QVR-274: ignores speech sections whose StimulusSignalOutput is Unknown or NoSignalOutput', () => {
+    const unrecognized: unknown[] = []
+    const data = projectAudgFromHimsa(
+      {
+        HIMSAAudiometricStandard: {
+          '@Version': '500',
+          SpeechDiscriminationAudiogram: [
+            {
+              AudMeasurementConditions: { StimulusSignalOutput: 'AirConductorRight' },
+              SpeechDiscriminationPoints: [{ StimulusLevel: '50', ScorePercent: '90' }],
+            },
+            {
+              AudMeasurementConditions: { StimulusSignalOutput: 'Unknown' },
+              SpeechDiscriminationPoints: [{ StimulusLevel: '0', ScorePercent: '0' }],
+            },
+            {
+              AudMeasurementConditions: { stimulusSignalOutput: ' NoSignalOutput ' },
+              SpeechDiscriminationPoints: [{ StimulusLevel: '0', ScorePercent: '0' }],
+            },
+          ],
+          SpeechReceptionThresholdAudiogram: [
+            {
+              AudMeasurementConditions: { StimulusSignalOutput: 'unknown' },
+              SpeechReceptionPoints: [{ StimulusLevel: '0' }],
+            },
+          ],
+          SpeechMostComfortableLevel: [
+            {
+              AudMeasurementConditions: { StimulusSignalOutput: 'NoSignalOutput' },
+              SpeechMostComfortablePoint: [{ StimulusLevel: '0' }],
+            },
+          ],
+          SpeechUncomfortableLevel: [
+            {
+              AudMeasurementConditions: { StimulusSignalOutput: 'Unknown' },
+              SpeechUncomfortablePoint: [{ StimulusLevel: '0' }],
+            },
+          ],
+        },
+      },
+      'unknown',
+      (event) => unrecognized.push(event),
+    )
+
+    expect(data?.speechDiscrimination).toHaveLength(1)
+    expect(data?.speechDiscrimination?.[0]?.earSide).toBe('right')
+    expect(data?.speechReception).toBeUndefined()
+    expect(data?.speechMostComfortableLevel).toBeUndefined()
+    expect(data?.speechUncomfortableLevel).toBeUndefined()
+    expect(unrecognized).toEqual([])
   })
 
   it('derives ear side from AudMeasurementConditions when EarSide is absent', () => {

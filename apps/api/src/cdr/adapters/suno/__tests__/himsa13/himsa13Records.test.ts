@@ -547,12 +547,30 @@ const ACTIVE_LICENSED_VALUE_RUNNERS: Partial<Record<Himsa13RecordId, () => AudgD
   HIMSA32: () => {
     const audg = projectSingleLicensedAudiogram('HIMSA32')
     const rightAc = findEar(audg, 'right', 'AC')
-    expect(pointAt(rightAc, 250)).toMatchObject({ levelDb: 10, status: 'Normal' })
+    const leftBc = findEar(audg, 'left', 'BC')
+    expect(pointAt(rightAc, 250)).toMatchObject({ levelDb: 10, status: 'Normal', masked: false })
     expect(pointAt(rightAc, 500)).toMatchObject({ levelDb: 10, status: 'NoResponse' })
     expect(pointAt(rightAc, 750)).toMatchObject({ levelDb: 10, status: 'NoResponse' })
-    expect(pointAt(findEar(audg, 'left', 'BC'), 250)).toMatchObject({
+    expect(pointAt(rightAc, 3000)).toMatchObject({
+      levelDb: 10,
+      status: 'Normal',
+      masked: true,
+      maskingLevelDb: 0,
+    })
+    expect(pointAt(leftBc, 250)).toMatchObject({
       levelDb: 30,
       status: 'NoResponse',
+      masked: false,
+    })
+    expect(pointAt(leftBc, 1500)).toMatchObject({
+      levelDb: 30,
+      status: 'Normal',
+      masked: true,
+      maskingLevelDb: 0,
+    })
+    expect(pointAt(findEar(audg, 'right', 'SF', { aided: false }), 4000)).toMatchObject({
+      masked: true,
+      maskingLevelDb: 20,
     })
     expect(pointAt(findEar(audg, 'right', 'SF', { aided: true }), 1000).levelDb).toBe(65)
     expect(pointAt(findEar(audg, 'left', 'SF', { aided: true }), 1000).levelDb).toBe(70)
@@ -797,9 +815,15 @@ const ACTIVE_LICENSED_VALUE_RUNNERS: Partial<Record<Himsa13RecordId, () => AudgD
     const audg = projectSingleLicensedAudiogram('HIMSA49')
     const leftUnaided = findEar(audg, 'left', 'AC', { aided: false })
     const leftAided = findEar(audg, 'left', 'AC', { aided: true })
+    expect(pointAt(leftUnaided, 1000)).toMatchObject({
+      levelDb: 0,
+      status: 'Normal',
+      masked: false,
+    })
     expect(pointAt(leftUnaided, 4000)).toMatchObject({
       levelDb: 0,
       status: 'Normal',
+      masked: true,
       maskingLevelDb: 40,
     })
     expect(pointAt(leftUnaided, 6000)).toMatchObject({
@@ -945,8 +969,14 @@ const ACTIVE_LICENSED_VALUE_RUNNERS: Partial<Record<Himsa13RecordId, () => AudgD
   // Synergy 4.0.8.docx — AC Left 10 dB, AC Right 0 dB (masking at 1.5k & 2k = 0 dB), BC Left 30 dB, BC Right 20 dB, Unaided SF Left 90 & Right 80, Aided SF Left 110 & Right 100.
   HIMSA58: () => {
     const audg = projectSingleLicensedAudiogram('HIMSA58')
-    expect(pointAt(findEar(audg, 'left', 'AC'), 1500)).toMatchObject({
+    const leftAc = findEar(audg, 'left', 'AC')
+    expect(pointAt(leftAc, 500)).toMatchObject({
       levelDb: 10,
+      masked: false,
+    })
+    expect(pointAt(leftAc, 1500)).toMatchObject({
+      levelDb: 10,
+      masked: true,
       maskingLevelDb: 0,
     })
     expect(pointAt(findEar(audg, 'right', 'AC'), 1500)).toMatchObject({

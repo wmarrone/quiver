@@ -1,18 +1,35 @@
 'use client'
 
-import type { AudgDataV1, AudgWeberLateralization } from '@quiver/types'
+import {
+  isAidedHearingInstrumentCondition,
+  type AudgDataV1,
+  type AudgWeberLateralization,
+} from '@quiver/types'
 
-import { earDisplayLabel } from './audg-data.js'
 import {
   AUDIOGRAM_DISPLAY_LEGEND_LABELS,
   type AudiogramDisplayKey,
 } from './audiogram-display-key.js'
+import { isDisplayableSpeechSection } from './audiogram-retained-measures.js'
 
 type SpeechSection = NonNullable<AudgDataV1['speechReception']>[number]
 type SpeechPoint = SpeechSection['points'][number]
 
 const MISSING = '—'
-const ROW_ORDER = ['Right', 'Left', 'Binaural', 'SF']
+
+type SpeechRowMeta = {
+  label: string
+  aidedRank: number
+  conductionRank: number
+  earRank: number
+}
+
+const WEBER_ROW_META: SpeechRowMeta = {
+  label: 'Binaural',
+  aidedRank: 0,
+  conductionRank: 5,
+  earRank: 2,
+}
 
 const WEBER_TEXT: Record<AudgWeberLateralization, string> = {
   left: 'Left',
@@ -53,12 +70,42 @@ function finiteInRange(value: number | undefined, min: number, max: number): num
   return value
 }
 
-function rowLabel(section: SpeechSection, index: number): string {
-  if (section.stimulusOutput === 'SF') return 'SF'
-  if (section.earSide === 'right') return 'Right'
-  if (section.earSide === 'left') return 'Left'
-  if (section.earSide === 'binaural') return 'Binaural'
-  return earDisplayLabel(section.earSide, index, section.stimulusOutput, section.transducer)
+function conductionSuffixAndRank(
+  stimulusOutput: SpeechSection['stimulusOutput'],
+  transducer: SpeechSection['transducer'],
+): { suffix: string; rank: number } {
+  if (stimulusOutput === 'AC' && transducer === 'headphone') {
+    return { suffix: ' AC, headphone', rank: 0 }
+  }
+  if (stimulusOutput === 'AC' && transducer === 'insert') {
+    return { suffix: ' AC, insert', rank: 1 }
+  }
+  if (stimulusOutput === 'AC') return { suffix: ' AC', rank: 2 }
+  if (stimulusOutput === 'BC') return { suffix: ' BC', rank: 3 }
+  if (stimulusOutput === 'SF') return { suffix: ' SF', rank: 4 }
+  return { suffix: '', rank: 5 }
+}
+
+function earNameAndRank(
+  earSide: SpeechSection['earSide'],
+  index: number,
+): { name: string; rank: number } {
+  if (earSide === 'right') return { name: 'Right', rank: 0 }
+  if (earSide === 'left') return { name: 'Left', rank: 1 }
+  if (earSide === 'binaural') return { name: 'Binaural', rank: 2 }
+  return { name: `Ear ${index + 1}`, rank: 3 }
+}
+
+function rowMeta(section: SpeechSection, index: number): SpeechRowMeta {
+  const ear = earNameAndRank(section.earSide, index)
+  const conduction = conductionSuffixAndRank(section.stimulusOutput, section.transducer)
+  const aided = isAidedHearingInstrumentCondition(section.hearingInstrumentCondition)
+  return {
+    label: `${ear.name}${conduction.suffix}${aided ? ' (aided)' : ''}`,
+    aidedRank: aided ? 1 : 0,
+    conductionRank: conduction.rank,
+    earRank: ear.rank,
+  }
 }
 
 function withStatus(body: string, status: string | undefined): string {
@@ -91,14 +138,18 @@ function discriminationCell(points: SpeechPoint[]): string {
     .join(', ')
 }
 
-function pointsByRow(sections: SpeechSection[] | undefined): Map<string, SpeechPoint[]> {
+function pointsByRow(
+  sections: SpeechSection[] | undefined,
+  metaByLabel: Map<string, SpeechRowMeta>,
+): Map<string, SpeechPoint[]> {
   const rows = new Map<string, SpeechPoint[]>()
   for (const [index, section] of (sections ?? []).entries()) {
-    if (section.points.length === 0) continue
-    const label = rowLabel(section, index)
-    const existing = rows.get(label) ?? []
+    if (!isDisplayableSpeechSection(section)) continue
+    const meta = rowMeta(section, index)
+    if (!metaByLabel.has(meta.label)) metaByLabel.set(meta.label, meta)
+    const existing = rows.get(meta.label) ?? []
     existing.push(...section.points)
-    rows.set(label, existing)
+    rows.set(meta.label, existing)
   }
   return rows
 }
@@ -111,11 +162,16 @@ function weberText(audg: AudgDataV1): string | null {
     .join(', ')
 }
 
-function orderedLabels(labels: Iterable<string>): string[] {
-  const present = new Set(labels)
-  const ordered = ROW_ORDER.filter((label) => present.has(label))
-  const rest = [...present].filter((label) => !ROW_ORDER.includes(label)).sort()
-  return [...ordered, ...rest]
+function orderedLabels(activeRows: Map<string, SpeechRowMeta>): string[] {
+  return [...activeRows.values()]
+    .sort(
+      (a, b) =>
+        a.aidedRank - b.aidedRank ||
+        a.conductionRank - b.conductionRank ||
+        a.earRank - b.earRank ||
+        a.label.localeCompare(b.label),
+    )
+    .map((meta) => meta.label)
 }
 
 function cellFor(
@@ -135,7 +191,7 @@ function activeColumns(audg: AudgDataV1, key: AudiogramDisplayKey): ColumnId[] {
   return COLUMN_DEFS.filter((column) => column.enabled(key)).flatMap((column) => {
     if (column.id === 'weber') return weber != null ? [column.id] : []
     const sections = sectionsFor(audg, column.id)
-    return (sections ?? []).some((section) => section.points.length > 0) ? [column.id] : []
+    return (sections ?? []).some(isDisplayableSpeechSection) ? [column.id] : []
   })
 }
 
@@ -164,27 +220,30 @@ function buildSpeechTable(audg: AudgDataV1, key: AudiogramDisplayKey): SpeechTab
   const columnIds = activeColumns(audg, key)
   const masking = maskingLines(audg, key)
   if (columnIds.length === 0 && masking.length === 0) return null
+  const metaByLabel = new Map<string, SpeechRowMeta>()
   const grouped = {
-    srt: pointsByRow(audg.speechReception),
-    speechDiscrimination: pointsByRow(audg.speechDiscrimination),
-    speechMcl: pointsByRow(audg.speechMostComfortableLevel),
-    speechUcl: pointsByRow(audg.speechUncomfortableLevel),
+    srt: pointsByRow(audg.speechReception, metaByLabel),
+    speechDiscrimination: pointsByRow(audg.speechDiscrimination, metaByLabel),
+    speechMcl: pointsByRow(audg.speechMostComfortableLevel, metaByLabel),
+    speechUcl: pointsByRow(audg.speechUncomfortableLevel, metaByLabel),
     weber: new Map<string, SpeechPoint[]>(),
   }
   const weber = weberText(audg)
-  const labels = new Set<string>()
+  const activeRows = new Map<string, SpeechRowMeta>()
   for (const id of columnIds) {
     if (id === 'weber') {
-      labels.add('Binaural')
+      activeRows.set(WEBER_ROW_META.label, WEBER_ROW_META)
       continue
     }
-    for (const label of grouped[id].keys()) labels.add(label)
+    for (const label of grouped[id].keys()) {
+      activeRows.set(label, metaByLabel.get(label)!)
+    }
   }
   const columns = COLUMN_DEFS.filter((column) => columnIds.includes(column.id)).map((column) => ({
     id: column.id,
     label: column.label,
   }))
-  const rows = orderedLabels(labels).map((label) => ({
+  const rows = orderedLabels(activeRows).map((label) => ({
     label,
     cells: columns.map((column) => cellFor(column.id, label, grouped, weber)),
   }))

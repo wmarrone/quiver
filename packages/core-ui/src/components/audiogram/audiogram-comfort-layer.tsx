@@ -43,7 +43,7 @@ function ComfortSeriesMark({ series }: { series: AudiogramComfortSeries }) {
           textAnchor="middle"
           dominantBaseline="central"
           fill={series.color}
-          fontSize={12}
+          fontSize={14}
           fontWeight={700}
         >
           {series.glyph}
