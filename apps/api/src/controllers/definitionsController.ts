@@ -2,6 +2,7 @@ import type { RequestHandler } from 'express'
 import {
   DEFINITIONS,
   DEFINITION_VERSION,
+  FOCUS_SETS,
   definitionSurfaces,
   kpiAlignmentNotice,
   kpiHelp,
@@ -53,6 +54,17 @@ function toListItem(entry: (typeof DEFINITIONS)[number]): DefinitionListItem {
 const body: DefinitionsListResponse = {
   definitionVersion: DEFINITION_VERSION,
   items: DEFINITIONS.map(toListItem),
+  focusSets: FOCUS_SETS.map((focusSet) => ({
+    id: focusSet.id,
+    label: focusSet.label,
+    side: focusSet.side,
+    items: focusSet.items.map((item) => ({
+      rank: item.rank,
+      label: item.label,
+      ids: [...item.ids],
+      note: item.note,
+    })),
+  })),
 }
 
 export function createDefinitionsController() {
