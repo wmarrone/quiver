@@ -3,12 +3,13 @@ import { useApiClient } from '@/providers/ApiClientProvider'
 import type { ContactListQuery } from '@quiver/api-client'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
-export function useContactsList(query: ContactListQuery = {}) {
+export function useContactsList(query: ContactListQuery = {}, opts: { enabled?: boolean } = {}) {
   const client = useApiClient()
   const { xOrgContext } = useOrgContext()
   return useQuery({
     queryKey: ['contacts', { ...query, xOrgContext: xOrgContext ?? null }],
     queryFn: () => client.contacts.list(query, xOrgContext),
+    enabled: opts.enabled ?? true,
   })
 }
 

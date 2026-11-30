@@ -10,13 +10,16 @@ import {
   createOpsLicenseRequestSchema,
   patchOpsLicenseRequestSchema,
 } from '@quiver/types'
-import { Contact } from '../entities/Contact'
 import { Location } from '../entities/Location'
 import { OpsLicense } from '../entities/OpsLicense'
 import { OpsLicenseLocation } from '../entities/OpsLicenseLocation'
 import { OpsLicensePractice } from '../entities/OpsLicensePractice'
-import { PROBLEM_TYPES, sendProblem } from '../middleware/problemJson'
-import { resolveMasterDataScopeOrgIds } from '../services/masterData/resolveMasterDataScope'
+import { PROBLEM_TYPES, sendProblem, sendProblemResult } from '../middleware/problemJson'
+import {
+  applyMasterAssignment,
+  resolveOwnerMasterAssignment,
+  type AssignmentAudit,
+} from '../services/masterData/ownerMasterAssignment'
 import {
   loadOrgOwnerLabels,
   resolveAppliesToPracticeIds,
@@ -40,6 +43,7 @@ import {
   opsLicenseToResponse,
   scopeKey,
 } from '../services/iwmsReads/opsLicenses'
+import { loadContactLabels } from '../services/iwmsReads/masterDataLabels'
 import {
   opsLicenseCreateBodyLegacyKeys,
   opsLicensePatchBodyLegacyKeys,
@@ -73,30 +77,6 @@ async function replaceAppliesToPractices(
   await repo.save(
     practiceOrgIds.map((practiceOrgId) => repo.create({ opsLicenseId, practiceOrgId })),
   )
-}
-
-async function resolveScopedContact(
-  dataSource: DataSource,
-  scopeOrgIds: number[],
-  slug: string | null | undefined,
-  currentContactId: number | null,
-  res: Response,
-): Promise<{ id: number; slug: string } | null | undefined> {
-  if (slug === undefined) return undefined
-  if (slug === null) return null
-  const contact = await dataSource.getRepository(Contact).findOne({
-    where: { slug, orgId: In(scopeOrgIds) },
-    select: ['id', 'slug', 'deactivatedAt'],
-  })
-  if (contact == null) {
-    sendProblem(res, 404, PROBLEM_TYPES.notFound, 'Contact not found')
-    return undefined
-  }
-  if (contact.deactivatedAt != null && contact.id !== currentContactId) {
-    sendProblem(res, 404, PROBLEM_TYPES.notFound, 'Contact not found')
-    return undefined
-  }
-  return { id: contact.id, slug: contact.slug }
 }
 
 function validateScopeFields(
@@ -275,15 +255,13 @@ export function createOpsLicenseController(dataSource: DataSource): {
         return
       }
 
-      const masterScopeOrgIds = await resolveMasterDataScopeOrgIds(dataSource, p.effectiveOrgId)
-      const contactResolved = await resolveScopedContact(
-        dataSource,
-        masterScopeOrgIds,
-        v.contactSlug ?? null,
-        null,
-        res,
-      )
-      if (contactResolved === undefined && v.contactSlug != null) return
+      const contactResolved = await resolveOwnerMasterAssignment(dataSource, 'contact', {
+        ownerOrgId: target.ownerOrgId,
+        ownerChanged: false,
+        storedId: null,
+        submitted: v.contactSlug ?? null,
+      })
+      if (contactResolved.kind === 'problem') return sendProblemResult(res, contactResolved)
 
       let locationId: number | null = null
       let appliesIds: number[] = []
@@ -338,7 +316,7 @@ export function createOpsLicenseController(dataSource: DataSource): {
             expirationDate: v.expirationDate ?? null,
             renewalDate: v.renewalDate ?? null,
             status: statusCode,
-            contactId: contactResolved?.id ?? null,
+            contactId: contactResolved.kind === 'set' ? contactResolved.id : null,
             portalUrl: v.portalUrl ?? null,
             notes: v.notes ?? null,
             deactivatedAt: null,
@@ -393,12 +371,13 @@ export function createOpsLicenseController(dataSource: DataSource): {
         Location,
         saved.locationId != null ? [saved.locationId] : [],
       )
+      const contactMap = await loadContactLabels(dataSource, [saved.contactId])
       res
         .status(201)
         .json(
           opsLicenseToResponse(
             saved,
-            contactResolved?.slug ?? null,
+            saved.contactId != null ? contactMap.get(saved.contactId) : undefined,
             saved.locationId != null ? (locationMap.get(saved.locationId) ?? null) : null,
             appliesMap.get(saved.id) ?? [],
             target.ownerOrgSlug,
@@ -516,11 +495,19 @@ export function createOpsLicenseController(dataSource: DataSource): {
         return
       }
 
-      const masterScopeOrgIds = await resolveMasterDataScopeOrgIds(dataSource, p.effectiveOrgId)
       const changed: string[] = []
+      const assignmentAudit: AssignmentAudit = {}
       const typeChanges: {
         licenseType?: { from: string | null; to: string }
       } = {}
+
+      const contactResolved = await resolveOwnerMasterAssignment(dataSource, 'contact', {
+        ownerOrgId: target.ownerOrgId,
+        ownerChanged: existing.orgId !== target.ownerOrgId,
+        storedId: existing.contactId,
+        submitted: v.contactSlug,
+      })
+      if (contactResolved.kind === 'problem') return sendProblemResult(res, contactResolved)
 
       if (existing.orgId !== target.ownerOrgId) {
         existing.orgId = target.ownerOrgId
@@ -558,21 +545,11 @@ export function createOpsLicenseController(dataSource: DataSource): {
         }
       }
 
-      if ('contactSlug' in v) {
-        const resolved = await resolveScopedContact(
-          dataSource,
-          masterScopeOrgIds,
-          v.contactSlug,
-          existing.contactId,
-          res,
-        )
-        if (resolved === undefined && v.contactSlug != null) return
-        const nextId = resolved?.id ?? null
-        if (nextId !== existing.contactId) {
-          existing.contactId = nextId
-          changed.push('contactSlug')
-        }
-      }
+      applyMasterAssignment(contactResolved, 'contact', {
+        changed,
+        audit: assignmentAudit,
+        setId: (id) => (existing.contactId = id),
+      })
 
       if (nextScope === 'location') {
         const loc = await resolveLocationIdForOwner(
@@ -702,6 +679,7 @@ export function createOpsLicenseController(dataSource: DataSource): {
               ownerOrgSlug: target.ownerOrgSlug,
               targetPracticeSlug: v.ownerPracticeSlug ?? null,
               ...typeChanges,
+              ...assignmentAudit,
             },
           },
           p,
@@ -712,11 +690,7 @@ export function createOpsLicenseController(dataSource: DataSource): {
       const practiceAppliesMap = await loadAppliesToPracticeSlugsByLicenseIds(dataSource, [
         saved.id,
       ])
-      const contactMap = await loadSlugMap(
-        dataSource,
-        Contact,
-        saved.contactId != null ? [saved.contactId] : [],
-      )
+      const contactMap = await loadContactLabels(dataSource, [saved.contactId])
       const locationMap = await loadSlugMap(
         dataSource,
         Location,
@@ -725,7 +699,7 @@ export function createOpsLicenseController(dataSource: DataSource): {
       res.json(
         opsLicenseToResponse(
           saved,
-          saved.contactId != null ? (contactMap.get(saved.contactId) ?? null) : null,
+          saved.contactId != null ? contactMap.get(saved.contactId) : undefined,
           saved.locationId != null ? (locationMap.get(saved.locationId) ?? null) : null,
           appliesMap.get(saved.id) ?? [],
           target.ownerOrgSlug,

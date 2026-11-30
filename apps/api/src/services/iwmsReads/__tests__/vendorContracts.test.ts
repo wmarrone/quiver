@@ -67,7 +67,7 @@ function dataSource(row: unknown, extra: unknown[] = []): DataSource {
   return {
     getRepository: () => ({
       findOne: async () => row,
-      find: async () => [{ id: 2, slug: 'vendor1' }],
+      find: async () => [{ id: 2, slug: 'vendor1', name: 'Vendor One', deactivatedAt: null }],
       createQueryBuilder: () => qb,
     }),
   } as unknown as DataSource
@@ -142,7 +142,7 @@ describe('vendor contract reads', () => {
     }
   })
 
-  it('gets a contract with its vendor slug', async () => {
+  it('gets a contract with its vendor slug and name', async () => {
     const result = await getVendorContract(dataSource(contract(created)), principal, {
       slug: 'vc1',
       includeDeactivated: true,
@@ -153,6 +153,12 @@ describe('vendor contract reads', () => {
         slug: 'vc1',
         scope: 'practice',
         vendorSlug: 'vendor1',
+        vendorName: 'Vendor One',
+        vendorDeactivated: false,
+        contactSlug: null,
+        contactName: null,
+        contactTitle: null,
+        contactDeactivated: false,
         documentCount: 0,
         hasPendingDocument: false,
       },
@@ -459,7 +465,7 @@ function dataSourceWithDocuments(rows: unknown[], docs: FakeDocument[]): DataSou
         const slug = opts?.where?.slug
         return rows.find((row) => (row as { slug?: string }).slug === slug) ?? null
       },
-      find: async () => [{ id: 2, slug: 'vendor1' }],
+      find: async () => [{ id: 2, slug: 'vendor1', name: 'Vendor One', deactivatedAt: null }],
       createQueryBuilder: () => (entity.name === 'Document' ? documentRollupBuilder(docs) : qb),
     }),
   } as unknown as DataSource

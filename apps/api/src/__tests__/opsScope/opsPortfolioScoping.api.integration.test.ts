@@ -1,149 +1,42 @@
-import express from 'express'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import request from 'supertest'
-import {
-  generateSlug,
-  ORG_TYPE_BY_KEY,
-  RELATIONSHIP_CONTEXT_BY_KEY,
-  roleKeysForUser,
-} from '@quiver/types'
+import { generateSlug } from '@quiver/types'
 import { AppDataSource } from '../../db/data-source'
-import { Org } from '../../entities/Org'
-import { OrgFeatureGrant } from '../../entities/OrgFeatureGrant'
-import { OrgRelationship } from '../../entities/OrgRelationship'
-import { User } from '../../entities/User'
 import { Vendor } from '../../entities/Vendor'
 import { VendorContract } from '../../entities/VendorContract'
-import { createAuditContextMiddleware } from '../../middleware/auditContext'
-import { createOrgContextMiddleware } from '../../middleware/orgContext'
-import { createOpsScopeRouter } from '../../routes/opsScope'
-import { createVendorContractsRouter } from '../../routes/vendorContracts'
 import type { Principal } from '../../types/principal'
-import { testPrincipal } from '../testPrincipal'
+import {
+  adminPrincipal,
+  closeIntegrationDb,
+  investorType,
+  linkEdge,
+  linkPortfolio,
+  makeOrg,
+  makeTestApp,
+  makeUser,
+  makeVendor,
+  networkType,
+  openIntegrationDb,
+  orgPrincipal,
+  practiceType,
+  stakeholder,
+  supportService,
+  supportType,
+} from './opsScopeFixtures'
 
 const run = process.env.QUIVER_INTEGRATION_DB === '1'
 const describeOrSkip = run ? describe : describe.skip
 
-const portfolio = RELATIONSHIP_CONTEXT_BY_KEY.get('portfolio')!.code
-const supportService = RELATIONSHIP_CONTEXT_BY_KEY.get('support_service')!.code
-const stakeholder = RELATIONSHIP_CONTEXT_BY_KEY.get('stakeholder')!.code
-const networkType = ORG_TYPE_BY_KEY.get('network')!.code
-const practiceType = ORG_TYPE_BY_KEY.get('aud_practice')!.code
-const supportType = ORG_TYPE_BY_KEY.get('support_service')!.code
-const investorType = ORG_TYPE_BY_KEY.get('investor')!.code
-
-function makeTestApp(getPrincipal: () => Principal | undefined) {
-  const app = express()
-  app.use(express.json())
-  app.use(createAuditContextMiddleware(AppDataSource))
-  app.use((req, _res, next) => {
-    const p = getPrincipal()
-    if (p != null) {
-      ;(req as express.Request & { principal?: Principal }).principal = p
-    }
-    next()
-  })
-  app.use(createOrgContextMiddleware(AppDataSource))
-  app.use('/api/ops-scope', createOpsScopeRouter(AppDataSource))
-  app.use('/api/vendor-contracts', createVendorContractsRouter(AppDataSource))
-  return app
-}
-
-function orgPrincipal(userId: number, org: Org, isAdmin: boolean): Principal {
-  return testPrincipal({
-    userId,
-    orgId: org.id,
-    orgSlug: org.slug,
-    isAdmin,
-    roleKeys: roleKeysForUser(org.type, org.isPracticeGroup, isAdmin, false),
-    orgType: org.type,
-    effectiveOrgId: org.id,
-    effectiveOrgSlug: org.slug,
-    effectiveOrgType: org.type,
-  })
-}
-
-function adminPrincipal(userId: number, org: Org): Principal {
-  return orgPrincipal(userId, org, true)
-}
-
-async function enableFacilitiesFeature(orgId: number): Promise<void> {
-  const ovr = new OrgFeatureGrant()
-  ovr.orgId = orgId
-  ovr.roleKey = 'practice_manager'
-  ovr.featureKey = 'operational.facilities.manage'
-  ovr.enabled = true
-  await AppDataSource.getRepository(OrgFeatureGrant).save(ovr)
-}
-
-async function makeOrg(name: string, type: number): Promise<Org> {
-  const o = new Org()
-  o.name = name
-  o.type = type
-  o.isHipaaCe = type === practiceType
-  o.isPracticeGroup = false
-  o.deactivatedAt = null
-  const saved = await AppDataSource.getRepository(Org).save(o)
-  await enableFacilitiesFeature(saved.id)
-  return saved
-}
-
-async function makeUser(org: Org, isAdmin = true): Promise<User> {
-  const u = new User()
-  u.slug = generateSlug()
-  u.email = `ops-scope-${generateSlug()}@example.com`
-  u.firstName = 'Test'
-  u.lastName = 'User'
-  u.orgId = org.id
-  u.isAdmin = isAdmin
-  u.isProvider = false
-  u.cognitoSub = null
-  u.deactivatedAt = null
-  u.lastLoginAt = null
-  return AppDataSource.getRepository(User).save(u)
-}
-
-async function linkEdge(
-  source: Org,
-  target: Org,
-  context: number,
-  isHipaaBa = false,
-): Promise<void> {
-  const rel = new OrgRelationship()
-  rel.sourceOrgId = source.id
-  rel.targetOrgId = target.id
-  rel.context = context
-  rel.isHipaaBa = isHipaaBa
-  rel.deactivatedAt = null
-  rel.metadata = null
-  await AppDataSource.getRepository(OrgRelationship).save(rel)
-}
-
-async function linkPortfolio(network: Org, practice: Org): Promise<void> {
-  await linkEdge(network, practice, portfolio)
-}
-
-async function makeVendor(org: Org, name: string): Promise<Vendor> {
-  const vendor = new Vendor()
-  vendor.slug = generateSlug()
-  vendor.orgId = org.id
-  vendor.name = name
-  vendor.deactivatedAt = null
-  return AppDataSource.getRepository(Vendor).save(vendor)
-}
-
 describeOrSkip('ops portfolio scoping API (set QUIVER_INTEGRATION_DB=1)', () => {
   let principal: Principal | undefined
+  let openedConnection = false
 
   beforeAll(async () => {
-    await AppDataSource.initialize()
-    await AppDataSource.runMigrations()
+    openedConnection = await openIntegrationDb()
   })
 
   afterAll(async () => {
-    if (AppDataSource.isInitialized) {
-      await AppDataSource.destroy()
-    }
+    await closeIntegrationDb(openedConnection)
   })
 
   it('lists portfolio practices and aggregates contracts across practices', async () => {
@@ -279,7 +172,7 @@ describeOrSkip('ops portfolio scoping API (set QUIVER_INTEGRATION_DB=1)', () => 
     const ssUser = await makeUser(ss, false)
     principal = orgPrincipal(ssUser.id, ss, false)
     const app = makeTestApp(() => principal)
-    const vendor = await makeVendor(ss, 'SS Nonadmin Vendor')
+    const vendor = await makeVendor(practice, 'SS Nonadmin Vendor')
 
     const res = await request(app).post('/api/vendor-contracts').send({
       scope: 'practice',
@@ -302,7 +195,7 @@ describeOrSkip('ops portfolio scoping API (set QUIVER_INTEGRATION_DB=1)', () => 
     const ssUser = await makeUser(ss)
     principal = adminPrincipal(ssUser.id, ss)
     const app = makeTestApp(() => principal)
-    const vendor = await makeVendor(ss, 'SS BA Vendor')
+    const vendor = await makeVendor(practice, 'SS BA Vendor')
 
     const res = await request(app).post('/api/vendor-contracts').send({
       scope: 'practice',
@@ -324,7 +217,7 @@ describeOrSkip('ops portfolio scoping API (set QUIVER_INTEGRATION_DB=1)', () => 
     const ssUser = await makeUser(ss)
     principal = adminPrincipal(ssUser.id, ss)
     const app = makeTestApp(() => principal)
-    const vendor = await makeVendor(ss, 'SS NetWide Vendor')
+    const vendor = await makeVendor(network, 'SS NetWide Vendor')
 
     const res = await request(app)
       .post('/api/vendor-contracts')
@@ -347,7 +240,7 @@ describeOrSkip('ops portfolio scoping API (set QUIVER_INTEGRATION_DB=1)', () => 
     const ssUser = await makeUser(ss)
     principal = adminPrincipal(ssUser.id, ss)
     const app = makeTestApp(() => principal)
-    const vendor = await makeVendor(ss, 'SS Lonely Vendor')
+    const vendor = await makeVendor(practice, 'SS Lonely Vendor')
 
     const res = await request(app).post('/api/vendor-contracts').send({
       scope: 'practice',

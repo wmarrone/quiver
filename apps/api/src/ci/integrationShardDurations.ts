@@ -146,6 +146,11 @@ export const integrationShardSplit: IntegrationShardSplit = {
       shard: 2,
     },
     {
+      path: 'apps/api/src/__tests__/opsScope/ownerScopedAssignment.api.integration.test.ts',
+      ms: 1110,
+      shard: 2,
+    },
+    {
       path: 'tests/integration/kpiHistory/kpiHistorySource.integration.test.ts',
       ms: 942,
       shard: 2,
@@ -184,6 +189,11 @@ export const integrationShardSplit: IntegrationShardSplit = {
     { path: 'tests/integration/vcp/close-population.test.ts', ms: 459, shard: 2 },
     { path: 'apps/api/src/__tests__/routes/kpiHistoryPage.route.test.ts', ms: 431, shard: 2 },
     { path: 'apps/api/src/middleware/__tests__/assistantBearer.test.ts', ms: 404, shard: 2 },
+    {
+      path: 'apps/api/src/__tests__/opsScope/opsPortfolioScoping.api.integration.test.ts',
+      ms: 400,
+      shard: 2,
+    },
     { path: 'apps/api/src/mcp/__tests__/createIwmsRecordTool.test.ts', ms: 389, shard: 2 },
     { path: 'tests/integration/financial/revenueParity.test.ts', ms: 365, shard: 2 },
     {
