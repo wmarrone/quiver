@@ -135,12 +135,10 @@ export function addedRouteKeys(before: string, after: string): string[] {
 
 /**
  * Application routes this branch may add. Anything else fails the comparison.
- * Drop a route from this set once it is on master.
+ * Drop a route from this set once it is on master. The assignable-master-data
+ * and assignable-contacts routes landed with QVR-178, and this branch adds none.
  */
-export const APPROVED_APPLICATION_ROUTES = new Set<string>([
-  'apps/api/src/routes/opsScope.ts get /assignable-master-data',
-  'apps/api/src/routes/orgProfile.ts get /assignable-contacts',
-])
+export const APPROVED_APPLICATION_ROUTES = new Set<string>([])
 
 export function unapprovedApplicationRoutes(added: readonly string[]): string[] {
   return added.filter((key) => !APPROVED_APPLICATION_ROUTES.has(key))
