@@ -13,6 +13,9 @@ const __dirname = path.dirname(__filename)
 const SIDECAR_ROOT = path.resolve(__dirname, '..')
 const BUNDLE_FILES = ['manifest.json', 'content.js', 'main.js', 'worker.js']
 
+/**
+ * @param {{ distDir?: string; target?: string; keyFile: string; outputDir?: string }} opts
+ */
 export async function packageCrx({ distDir, target, keyFile, outputDir }) {
   const targetsMod = await loadTsModule(path.join(SIDECAR_ROOT, 'src/targets.ts'))
   const resolvedDist = distDir ?? path.join(SIDECAR_ROOT, 'dist')
@@ -80,7 +83,7 @@ export async function packageCrx({ distDir, target, keyFile, outputDir }) {
   }
 }
 
-function parseCliArgs(argv) {
+export function parseCliArgs(argv) {
   const args = {}
   for (let i = 0; i < argv.length; i++) {
     if (argv[i] === '--key-file' && argv[i + 1]) args.keyFile = path.resolve(argv[++i])

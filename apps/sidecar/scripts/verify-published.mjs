@@ -90,7 +90,7 @@ export async function verifyPublishedChannel({
   }
 }
 
-function parseCliArgs(argv) {
+export function parseCliArgs(argv) {
   const args = {}
   for (let i = 0; i < argv.length; i++) {
     if (argv[i] === '--updates-url' && argv[i + 1]) args.updatesUrl = argv[++i]

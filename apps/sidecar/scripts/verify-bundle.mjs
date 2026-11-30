@@ -15,7 +15,8 @@ const REQUIRED_WORKER_ROUTES = ['/auth/session', '/api/suno/sidecar/clinic', '/a
 const PRIVATE_KEY_MARKER = `${'PRIVATE'} ${'KEY'}`
 const URL_TOKEN_PATTERN = /https?:\/\/[^'"`\s<>\\),;]+/gi
 const NON_GET_METHOD_PATTERN = /['"](?:POST|PUT|PATCH|DELETE)['"]/g
-const CONTENT_NETWORK_PATTERN = /\b(?:fetch\s*\(|XMLHttpRequest|WebSocket|EventSource|sendBeacon)\b/
+const CONTENT_NETWORK_PATTERN =
+  /\bfetch\s*\(|\b(?:XMLHttpRequest|WebSocket|EventSource|sendBeacon)\b/
 const API_ROUTE_PATTERN = /\/api\/[a-zA-Z0-9/_-]+/g
 
 function arraysEqual(a, b) {
@@ -200,7 +201,7 @@ export async function verifyCrxContents({
   return verified
 }
 
-function parseCliArgs(argv) {
+export function parseCliArgs(argv) {
   const args = {}
   for (let i = 0; i < argv.length; i++) {
     if (argv[i] === '--dist' && argv[i + 1]) args.distDir = path.resolve(argv[++i])

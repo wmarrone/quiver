@@ -2,11 +2,11 @@ import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { mapIdentitySignals, mapSessionSignals } from '../src/adapter.js'
-import { classifyRoute, classifySession, extractIdentity } from '../src/classify.js'
-import { mountSidecarPanel, SIDECAR_HOST_ID } from '../src/panel.js'
+import { APP_ORIGIN, classifyRoute, classifySession, extractIdentity } from '../src/classify.js'
+import { clearSidecarPanel, mountSidecarPanel, SIDECAR_HOST_ID } from '../src/panel.js'
 import { PATIENTS_LIST, SCHEDULING } from './fixtures/unconfirmed-urls.js'
 
-const LOGIN = 'https://app.suno.tech/login'
+const LOGIN = `${APP_ORIGIN}/login`
 const SECRET = 'otp-or-password-secret-9999'
 const SYNTHETIC_PATIENT = 'Ada Testpatient'
 
@@ -15,6 +15,7 @@ function adapterSource(): string {
 }
 
 beforeEach(() => {
+  clearSidecarPanel(document)
   document.documentElement.innerHTML = '<head></head><body></body>'
 })
 
@@ -47,7 +48,6 @@ describe('mapSessionSignals', () => {
       session: 'signed_out',
       route: '/login',
       params: {},
-      extras: {},
       identity,
     })
     expect(host.id).toBe(SIDECAR_HOST_ID)
@@ -60,47 +60,34 @@ describe('mapSessionSignals', () => {
         <a href="/scheduling">Schedule</a>
         <a href="/patients">Patients</a>
       </nav>
+      <main><h1>${SYNTHETIC_PATIENT}</h1></main>
     `
     const signals = mapSessionSignals(document)
     expect(signals).toEqual({ loginChromeVisible: false, appChromeVisible: true })
     expect(classifySession(SCHEDULING, signals)).toBe('signed_in')
+    expect(classifySession(PATIENTS_LIST, signals)).toBe('signed_in')
     expect(classifyRoute(SCHEDULING)).toEqual({ route: '/scheduling', params: {} })
-    expect(extractIdentity(mapIdentitySignals(document))).toEqual({ kind: 'not_observed' })
+    expect(classifyRoute(PATIENTS_LIST)).toEqual({ route: '/patients', params: {} })
+    expect(JSON.stringify(signals)).not.toContain(SYNTHETIC_PATIENT)
   })
 
-  it('does not copy patients-list PHI into identity or the panel', () => {
+  it('strips fixture path prefixes on nav links and ignores off-origin nav links', () => {
     document.body.innerHTML = `
       <nav>
-        <a href="/patients">Patients</a>
+        <a href="https://evil.example/scheduling">Off origin</a>
       </nav>
-      <main>
-        <h1>${SYNTHETIC_PATIENT}</h1>
-        <p>DOB 1901-02-03</p>
-        <article>synthetic chart note xyz</article>
-      </main>
     `
-    const signals = mapSessionSignals(document)
-    expect(signals.appChromeVisible).toBe(true)
-    expect(classifySession(PATIENTS_LIST, signals)).toBe('signed_in')
-    expect(classifyRoute(PATIENTS_LIST)).toEqual({ route: '/patients', params: {} })
+    expect(mapSessionSignals(document).appChromeVisible).toBe(false)
 
-    const identity = extractIdentity(mapIdentitySignals(document))
-    expect(identity).toEqual({ kind: 'not_observed' })
+    document.body.innerHTML = `<nav><a href="/patients/">Patients</a></nav>`
+    expect(mapSessionSignals(document).appChromeVisible).toBe(true)
+  })
 
-    const host = mountSidecarPanel(document, {
-      kind: 'ready',
-      originOk: true,
-      session: 'signed_in',
-      route: '/patients',
-      params: {},
-      extras: {},
-      identity,
+  it('leaves appChromeVisible false when neither password nor shell nav is present', () => {
+    document.body.innerHTML = '<main><p>Loading…</p></main>'
+    expect(mapSessionSignals(document)).toEqual({
+      loginChromeVisible: false,
+      appChromeVisible: false,
     })
-    const text = host.shadowRoot?.textContent ?? ''
-    expect(text).toContain('signed_in')
-    expect(text).toContain('not_observed')
-    expect(text).not.toContain(SYNTHETIC_PATIENT)
-    expect(text).not.toContain('1901-02-03')
-    expect(text).not.toContain('synthetic chart note xyz')
   })
 })

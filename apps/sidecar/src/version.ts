@@ -41,10 +41,10 @@ function resolveProdVersion(rawTag: string): SidecarVersionInfo {
       `Invalid prod SIDECAR_VERSION "${rawTag}". Expected calver tag "vYYYY.MM.DD.N".`,
     )
   }
-  const year = Number.parseInt(match[1] ?? '', 10)
-  const month = Number.parseInt(match[2] ?? '', 10)
-  const day = Number.parseInt(match[3] ?? '', 10)
-  const counter = Number.parseInt(match[4] ?? '', 10)
+  const year = Number(match[1])
+  const month = Number(match[2])
+  const day = Number(match[3])
+  const counter = Number(match[4])
   if (
     year < 2000 ||
     year > MAX_UINT16 ||
