@@ -1,8 +1,8 @@
 import { contractTypeName } from '@/components/operational/catalogTypeName'
+import { contactLabel, vendorLabel } from '@/components/operational/masterDataLabels'
 import { useDocumentsForHost } from '@/hooks/useDocuments'
 import { useLocationsList } from '@/hooks/useLocations'
 import { useOpsScopePracticesQuery } from '@/hooks/useOpsScopePractices'
-import { useVendorsList } from '@/hooks/useVendors'
 import { formatUsdFromCents } from '@/lib/format'
 import type { VendorContractResponse } from '@quiver/types'
 import {
@@ -21,9 +21,6 @@ import {
   SheetHeader,
   SheetTitle,
 } from '@quiver/core-ui/components/ui/sheet'
-import { useQuery } from '@tanstack/react-query'
-import { useApiClient } from '@/providers/ApiClientProvider'
-import { useOrgContext } from '@/hooks/useOrgContext'
 import type { ReactNode } from 'react'
 
 type VendorContractDetailSheetProps = {
@@ -61,17 +58,8 @@ export function VendorContractDetailSheet({
   onOpenChange,
   onEdit,
 }: VendorContractDetailSheetProps) {
-  const client = useApiClient()
-  const { xOrgContext } = useOrgContext()
-  const vendorsQuery = useVendorsList({ includeDeactivated: true })
   const locationsQuery = useLocationsList({ includeDeactivated: true })
   const practicesQuery = useOpsScopePracticesQuery()
-  const contactSlug = contract?.contactSlug
-  const contactsQuery = useQuery({
-    queryKey: ['contacts', { includeDeactivated: true, xOrgContext: xOrgContext ?? null }],
-    queryFn: () => client.contacts.list({ includeDeactivated: true }, xOrgContext),
-    enabled: open && contactSlug != null && contactSlug.length > 0,
-  })
   const documentsQuery = useDocumentsForHost(
     'vendor_contract',
     open && contract != null && contract.deactivatedAt == null ? contract.slug : undefined,
@@ -80,8 +68,6 @@ export function VendorContractDetailSheet({
   if (contract == null) return null
 
   const typeName = contractTypeName(contract.contractType, contract.contractTypeUnknown)
-  const vendorName = vendorsQuery.data?.find((vendor) => vendor.slug === contract.vendorSlug)?.name
-  const contact = contactsQuery.data?.find((row) => row.slug === contract.contactSlug)
   const locationName = locationsQuery.data?.find(
     (location) => location.slug === contract.locationSlug,
   )?.name
@@ -119,7 +105,9 @@ export function VendorContractDetailSheet({
                 {locationNames.length > 0 ? locationNames.join(', ') : 'All locations'}
               </Fact>
             )}
-            <Fact label="Vendor">{dash(vendorName)}</Fact>
+            <Fact label="Vendor">
+              {vendorLabel(contract.vendorName, contract.vendorDeactivated)}
+            </Fact>
             <Fact label="Contract type">{typeName}</Fact>
             {contract.contractType === 'insurance' ? (
               <Fact label="Insurance type">
@@ -147,7 +135,15 @@ export function VendorContractDetailSheet({
                 : '—'}
             </Fact>
             <Fact label="Account number">{dash(contract.accountNumber)}</Fact>
-            <Fact label="Contact">{dash(contact?.displayName)}</Fact>
+            <Fact label="Contact">
+              {contract.contactSlug == null
+                ? '—'
+                : contactLabel(
+                    contract.contactName,
+                    contract.contactTitle,
+                    contract.contactDeactivated,
+                  )}
+            </Fact>
             <Fact label="Portal URL">
               <span className="break-all font-normal">{dash(contract.portalUrl)}</span>
             </Fact>

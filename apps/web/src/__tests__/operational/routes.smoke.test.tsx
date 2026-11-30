@@ -192,9 +192,36 @@ const server = setupServer(
   http.get(`${testApiBase}/api/ops-licenses`, () => HttpResponse.json([])),
   http.get(`${testApiBase}/api/documents`, () => HttpResponse.json([])),
   http.get(`${testApiBase}/api/external-credentials`, () => HttpResponse.json([])),
+  http.get(`${testApiBase}/api/ops-scope/assignable-master-data`, () =>
+    HttpResponse.json({
+      ownerOrgSlug: 'hub',
+      ownerName: 'Hub',
+      vendors: [],
+      contacts: [],
+      canCreateInline: true,
+    }),
+  ),
+  http.get(`${testApiBase}/api/org-profile/assignable-contacts`, () =>
+    HttpResponse.json({
+      ownerOrgSlug: 'hub',
+      ownerName: 'Hub',
+      vendors: [],
+      contacts: [],
+      canCreateInline: true,
+    }),
+  ),
   http.get(`${testApiBase}/api/ops-scope/practices`, () =>
     HttpResponse.json({
-      practices: [{ orgId: 10, orgSlug: 'hub', name: 'Hub Practice', ehrSystem: null, ehrPracticeId: null, isSelf: false }],
+      practices: [
+        {
+          orgId: 10,
+          orgSlug: 'hub',
+          name: 'Hub Practice',
+          ehrSystem: null,
+          ehrPracticeId: null,
+          isSelf: false,
+        },
+      ],
       selfOrgId: 1,
       selfOrgSlug: 'net',
       selfName: 'Network',
@@ -433,11 +460,11 @@ describe('operational routes smoke', () => {
     const sites = document.getElementById('section-locations')
     expect(sites).toBeTruthy()
     expect(within(sites!).queryByRole('button', { name: /Add location/i })).not.toBeInTheDocument()
-    expect(within(sites!).queryByRole('button', { name: /Expand Locations/i })).not.toBeInTheDocument()
+    expect(
+      within(sites!).queryByRole('button', { name: /Expand Locations/i }),
+    ).not.toBeInTheDocument()
     expect(within(sites!).queryByRole('button', { name: /Manage all/i })).not.toBeInTheDocument()
-    await waitFor(() =>
-      expect(sites!.querySelector('[data-slug="hub-main"]')).not.toBeNull(),
-    )
+    await waitFor(() => expect(sites!.querySelector('[data-slug="hub-main"]')).not.toBeNull())
     expect(within(sites!).getByRole('button', { name: /^Remove$/i })).toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'Operating units' })).toHaveAttribute(
       'href',
@@ -480,13 +507,17 @@ describe('operational routes smoke', () => {
 
     const contracts = document.getElementById('section-contracts')
     expect(contracts).toBeTruthy()
-    expect(within(contracts!).queryByRole('button', { name: /Add contract/i })).not.toBeInTheDocument()
+    expect(
+      within(contracts!).queryByRole('button', { name: /Add contract/i }),
+    ).not.toBeInTheDocument()
 
     await user.click(within(contracts!).getByRole('button', { name: /Expand Contracts/i }))
     await waitFor(() => {
       expect(within(contracts!).getByRole('button', { name: /Add contract/i })).toBeInTheDocument()
     })
-    expect(within(contracts!).getByRole('button', { name: /Collapse Contracts/i })).toBeInTheDocument()
+    expect(
+      within(contracts!).getByRole('button', { name: /Collapse Contracts/i }),
+    ).toBeInTheDocument()
   })
 
   it('renders self practice dashboard without Practices breadcrumb', async () => {
@@ -494,7 +525,16 @@ describe('operational routes smoke', () => {
     server.use(
       http.get(`${testApiBase}/api/ops-scope/practices`, () =>
         HttpResponse.json({
-          practices: [{ orgId: 10, orgSlug: 'hub', name: 'Hub Practice', ehrSystem: null, ehrPracticeId: null, isSelf: true }],
+          practices: [
+            {
+              orgId: 10,
+              orgSlug: 'hub',
+              name: 'Hub Practice',
+              ehrSystem: null,
+              ehrPracticeId: null,
+              isSelf: true,
+            },
+          ],
           selfOrgId: 10,
           selfOrgSlug: 'hub',
           selfName: 'Hub Practice',
