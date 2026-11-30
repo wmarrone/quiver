@@ -111,7 +111,10 @@ jobs:
       - run: pnpm typecheck
       - run: pnpm test
       - run: pnpm migration:lint
-      - run: pnpm build
+      - name: Build workspace
+        env:
+          SIDECAR_TARGET: dev
+        run: pnpm build
 
       # Build the Cognito OTP Lambda bundle (esbuild → packages/cognito-email-otp-lambda/dist/).
       # Turbo handles the @quiver/email-branding dependency; the output is read
@@ -233,17 +236,77 @@ jobs:
           pnpm --filter @quiver/care build
           pnpm --filter @quiver/apex build
 
-      # 7. Sync to S3 + invalidate CloudFront.
+      # 7. Sync to S3 + invalidate CloudFront (preserve /bolt/* channel artifacts).
       - name: Deploy web bundle
         run: |
           set -euo pipefail
+          test ! -e apps/web/dist/bolt
           aws s3 sync apps/web/dist/ "s3://${WEB_BUCKET}/" \
             --delete \
+            --exclude "bolt/*" \
             --cache-control "public, max-age=300, s-maxage=86400"
           aws cloudfront create-invalidation \
             --distribution-id "${CLOUDFRONT_ID}" \
             --paths '/*' \
             >/dev/null
+
+      # 7b. Build and verify Bolt (test) strictly BEFORE fetching the signing key (BH243P-2).
+      - name: Build and verify Bolt sidecar (test)
+        run: |
+          set -euo pipefail
+          if [[ "$(git rev-parse --is-shallow-repository)" != "false" ]]; then
+            echo "::error::Bolt test version requires full git history (fetch-depth: 0)"
+            exit 1
+          fi
+          SIDECAR_COMMIT_COUNT="$(git rev-list --count HEAD)"
+          echo "SIDECAR_COMMIT_COUNT=${SIDECAR_COMMIT_COUNT}" >> "$GITHUB_ENV"
+          SIDECAR_TARGET=test \
+            SIDECAR_COMMIT_COUNT="${SIDECAR_COMMIT_COUNT}" \
+            SIDECAR_GIT_DESCRIBE="${QUIVER_VERSION}" \
+            pnpm --filter @quiver/sidecar build
+          SIDECAR_TARGET=test pnpm --filter @quiver/sidecar verify:bundle
+
+      # 7c. Package CRX3, upload .crx then updates.xml, invalidate, and verify published bytes.
+      - name: Package, upload, and verify Bolt sidecar (test)
+        run: |
+          set -euo pipefail
+          KEY_PATH="${RUNNER_TEMP}/bolt-test.pem"
+          umask 077
+          aws secretsmanager get-secret-value \
+            --secret-id "quiver/test/sidecar-signing-key" \
+            --query SecretString \
+            --output text > "${KEY_PATH}"
+          chmod 600 "${KEY_PATH}"
+          META_JSON="$(SIDECAR_TARGET=test node apps/sidecar/scripts/package-crx.mjs --key-file "${KEY_PATH}")"
+          EXT_ID="$(node -e 'console.log(JSON.parse(process.argv[1]).extensionId)' "${META_JSON}")"
+          BOLT_VERSION="$(node -e 'console.log(JSON.parse(process.argv[1]).version)' "${META_JSON}")"
+          CRX_FILE="$(node -e 'console.log(JSON.parse(process.argv[1]).crxFilename)' "${META_JSON}")"
+          CODEBASE_URL="$(node -e 'console.log(JSON.parse(process.argv[1]).codebaseUrl)' "${META_JSON}")"
+          CRX_SHA256="$(node -e 'console.log(JSON.parse(process.argv[1]).crxSha256)' "${META_JSON}")"
+          aws s3 cp "apps/sidecar/dist/${CRX_FILE}" "s3://${WEB_BUCKET}/bolt/${CRX_FILE}" \
+            --content-type "application/x-chrome-extension" \
+            --cache-control "public, max-age=31536000, immutable"
+          aws s3 cp "apps/sidecar/dist/updates.xml" "s3://${WEB_BUCKET}/bolt/updates.xml" \
+            --content-type "application/xml" \
+            --cache-control "public, max-age=60, s-maxage=300"
+          INV_ID="$(aws cloudfront create-invalidation \
+            --distribution-id "${CLOUDFRONT_ID}" \
+            --paths "/bolt/updates.xml" \
+            --query Invalidation.Id \
+            --output text)"
+          aws cloudfront wait invalidation-completed \
+            --distribution-id "${CLOUDFRONT_ID}" \
+            --id "${INV_ID}"
+          node apps/sidecar/scripts/verify-published.mjs \
+            --updates-url "https://app.arwaud.com/bolt/updates.xml" \
+            --expected-extension-id "${EXT_ID}" \
+            --expected-version "${BOLT_VERSION}" \
+            --expected-crx-url "${CODEBASE_URL}" \
+            --expected-sha256 "${CRX_SHA256}"
+
+      - name: Clean up Bolt signing key (test)
+        if: always()
+        run: rm -f "${RUNNER_TEMP}/bolt-test.pem"
 
       # 8. Migrations on a one-off Fargate task. Gates the rolling deploy:
       #    if exit code != 0, the workflow halts here.

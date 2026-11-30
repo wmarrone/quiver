@@ -47,6 +47,7 @@ export const EXPECTED_TEST_ENV = {
     'aws_iam_role_policy.cdr_harvest_task',
     'aws_iam_role_policy.clinical_measures_backfill_run',
     'aws_iam_role_policy.deny_deployed_release',
+    'aws_iam_role_policy.deny_prod_sidecar_signing_key',
     'aws_iam_role_policy.deny_sanitize_clone_tags',
     'aws_route53_record.apex',
     'aws_route53_record.api',
@@ -60,6 +61,7 @@ export const EXPECTED_TEST_ENV = {
     'PassBackfillRoles',
     'DenyCloneTagChange',
     'DenyDeployedReleaseWrite',
+    'DenyProdSidecarSigningKey',
   ],
   denyActions: [
     'ssm:AddTagsToResource',

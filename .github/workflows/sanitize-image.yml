@@ -40,7 +40,10 @@ jobs:
       - run: pnpm typecheck
       - run: pnpm test
       - run: pnpm migration:lint
-      - run: pnpm build
+      - name: Build workspace
+        env:
+          SIDECAR_TARGET: dev
+        run: pnpm build
 
   sanitize-integration:
     name: sanitize-integration

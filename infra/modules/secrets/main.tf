@@ -44,3 +44,54 @@ resource "aws_secretsmanager_secret" "cognito_assistant_app_client" {
   kms_key_id              = var.kms_key_arn
   recovery_window_in_days = var.recovery_window_days
 }
+
+# Bolt CRX3 signing key shell (QVR-243, BH243P-1). Value is populated out-of-band
+# after apply and excluded from all_secret_arns_for_iam (zero API task role access).
+resource "aws_secretsmanager_secret" "sidecar_signing_key" {
+  name                    = "${local.name_prefix}/sidecar-signing-key"
+  description             = "Bolt CRX3 RSA-2048 signing key PEM for ${var.env}. Central CMK. Populated out-of-band; readable only by the ${var.env} deploy role."
+  kms_key_id              = var.kms_key_arn
+  recovery_window_in_days = var.recovery_window_days
+}
+
+data "aws_iam_policy_document" "sidecar_signing_key" {
+  statement {
+    sid    = "AllowChannelDeployRoleRead"
+    effect = "Allow"
+
+    principals {
+      type        = "AWS"
+      identifiers = [var.sidecar_signing_key_reader_role_arn]
+    }
+
+    actions = [
+      "secretsmanager:GetSecretValue",
+      "secretsmanager:DescribeSecret",
+    ]
+    resources = [aws_secretsmanager_secret.sidecar_signing_key.arn]
+  }
+
+  statement {
+    sid    = "DenyGetSecretValueExceptChannelDeployRole"
+    effect = "Deny"
+
+    principals {
+      type        = "AWS"
+      identifiers = ["*"]
+    }
+
+    actions   = ["secretsmanager:GetSecretValue"]
+    resources = [aws_secretsmanager_secret.sidecar_signing_key.arn]
+
+    condition {
+      test     = "ArnNotEquals"
+      variable = "aws:PrincipalArn"
+      values   = [var.sidecar_signing_key_reader_role_arn]
+    }
+  }
+}
+
+resource "aws_secretsmanager_secret_policy" "sidecar_signing_key" {
+  secret_arn = aws_secretsmanager_secret.sidecar_signing_key.arn
+  policy     = data.aws_iam_policy_document.sidecar_signing_key.json
+}
