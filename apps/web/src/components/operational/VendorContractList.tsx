@@ -9,13 +9,20 @@ import {
   type OpsListContext,
 } from '@/components/operational/opsListContext'
 import { OPS_LENS_ALL, OpsOuTagFilters } from '@/components/operational/OpsOuTagFilters'
+import { VendorContractDetailSheet } from '@/components/operational/VendorContractDetailSheet'
 import { contractTypeName } from '@/components/operational/catalogTypeName'
 import { VendorContractForm } from '@/components/operational/VendorContractForm'
+import { sortBlanksLast } from '@/components/operational/sortBlanksLast'
 import { useLocationsList } from '@/hooks/useLocations'
 import { useVendorContractsList } from '@/hooks/useVendorContracts'
 import { useVendorsList } from '@/hooks/useVendors'
 import type { VendorContractResponse } from '@quiver/types'
-import { CONTRACT_STATUS_BY_KEY, OPS_SCOPE_BY_KEY } from '@quiver/types'
+import {
+  CONTRACT_STATUS_BY_KEY,
+  CONTRACT_TYPES,
+  OPS_SCOPE_BY_KEY,
+  type ContractTypeKey,
+} from '@quiver/types'
 import {
   DataTable,
   DataTableColumnHeader,
@@ -32,8 +39,18 @@ import {
   SelectValue,
 } from '@quiver/core-ui/components/ui/select'
 import { Switch } from '@quiver/core-ui/components/ui/switch'
-import { FileText } from 'lucide-react'
+import { FileText, Paperclip } from 'lucide-react'
 import { useMemo, useState } from 'react'
+
+type DocumentFilter = 'all' | 'has' | 'none'
+
+function isDocumentFilter(value: string): value is DocumentFilter {
+  return value === 'all' || value === 'has' || value === 'none'
+}
+
+function isContractTypeFilter(value: string): value is ContractTypeKey | typeof OPS_LENS_ALL {
+  return value === OPS_LENS_ALL || CONTRACT_TYPES.some((type) => type.key === value)
+}
 
 type VendorContractListProps = {
   context?: OpsListContext
@@ -45,11 +62,16 @@ function ownerLabel(c: VendorContractResponse): string {
 
 export function VendorContractList({ context }: VendorContractListProps = {}) {
   const [showDeactivated, setShowDeactivated] = useState(false)
+  const [documentFilter, setDocumentFilter] = useState<DocumentFilter>('all')
+  const [contractTypeFilter, setContractTypeFilter] = useState<
+    ContractTypeKey | typeof OPS_LENS_ALL
+  >(OPS_LENS_ALL)
   const [autoRenewFilter, setAutoRenewFilter] = useState<'all' | 'yes'>('all')
   const [operatingUnitFilter, setOperatingUnitFilter] = useState<string>(OPS_LENS_ALL)
   const [tagFilter, setTagFilter] = useState<string>(OPS_LENS_ALL)
   const [formOpen, setFormOpen] = useState(false)
   const [editContract, setEditContract] = useState<VendorContractResponse | null>(null)
+  const [detailContract, setDetailContract] = useState<VendorContractResponse | null>(null)
   const [deactivateItem, setDeactivateItem] = useState<VendorContractResponse | null>(null)
   const [docsHost, setDocsHost] = useState<VendorContractResponse | null>(null)
   const [credsHost, setCredsHost] = useState<VendorContractResponse | null>(null)
@@ -85,7 +107,7 @@ export function VendorContractList({ context }: VendorContractListProps = {}) {
     return map
   }, [vendorsQuery.data])
 
-  const rows = useMemo(() => {
+  const contextRows = useMemo(() => {
     const locations = locationsQuery.data ?? []
     return (listQuery.data ?? []).filter((c) => {
       if (!contractMatchesOpsContext(c, effectiveContext, locations)) return false
@@ -93,6 +115,15 @@ export function VendorContractList({ context }: VendorContractListProps = {}) {
       return true
     })
   }, [listQuery.data, locationsQuery.data, effectiveContext, autoRenewFilter])
+
+  const rows = useMemo(() => {
+    return contextRows.filter((c) => {
+      if (documentFilter === 'has' && c.documentCount <= 0) return false
+      if (documentFilter === 'none' && c.documentCount !== 0) return false
+      if (contractTypeFilter !== OPS_LENS_ALL && c.contractType !== contractTypeFilter) return false
+      return true
+    })
+  }, [contextRows, documentFilter, contractTypeFilter])
 
   const columns = useMemo((): ColumnDef<VendorContractResponse>[] => {
     const cols: ColumnDef<VendorContractResponse>[] = [
@@ -108,6 +139,23 @@ export function VendorContractList({ context }: VendorContractListProps = {}) {
         meta: { label: 'Type' },
       },
       {
+        id: 'description',
+        accessorFn: (c) => c.description,
+        sortingFn: sortBlanksLast,
+        header: ({ column }) => <DataTableColumnHeader column={column} title="Description" />,
+        cell: ({ row }) => {
+          const text = row.original.description ?? ''
+          const trimmed = text.trim()
+          if (trimmed.length === 0) return '—'
+          return (
+            <span className="block max-w-xs truncate" title={text}>
+              {text}
+            </span>
+          )
+        },
+        meta: { label: 'Description' },
+      },
+      {
         id: 'vendor',
         accessorFn: (c) => vendorNameBySlug.get(c.vendorSlug) ?? c.vendorSlug,
         header: ({ column }) => <DataTableColumnHeader column={column} title="Vendor" />,
@@ -119,7 +167,22 @@ export function VendorContractList({ context }: VendorContractListProps = {}) {
         meta: { label: 'Vendor' },
       },
       {
-        // After Renewal date once that column exists (QVR-181). On this master it follows Vendor.
+        id: 'endDate',
+        accessorFn: (c) => c.endDate,
+        sortingFn: sortBlanksLast,
+        header: ({ column }) => <DataTableColumnHeader column={column} title="End date" />,
+        cell: ({ row }) => row.original.endDate ?? '—',
+        meta: { label: 'End date' },
+      },
+      {
+        id: 'renewalDate',
+        accessorFn: (c) => c.renewalDate,
+        sortingFn: sortBlanksLast,
+        header: ({ column }) => <DataTableColumnHeader column={column} title="Renewal date" />,
+        cell: ({ row }) => row.original.renewalDate ?? '—',
+        meta: { label: 'Renewal date' },
+      },
+      {
         id: 'autoRenew',
         accessorFn: (c) => (c.autoRenew ? 'Yes' : ''),
         header: ({ column }) => <DataTableColumnHeader column={column} title="Auto-renew" />,
@@ -174,6 +237,22 @@ export function VendorContractList({ context }: VendorContractListProps = {}) {
             <Badge>Active</Badge>
           ),
         meta: { label: 'Active' },
+      },
+      {
+        id: 'doc',
+        accessorFn: (c) => c.documentCount,
+        header: ({ column }) => <DataTableColumnHeader column={column} title="Doc" />,
+        cell: ({ row }) => {
+          const c = row.original
+          return (
+            <span className="inline-flex items-center gap-1.5">
+              <Paperclip className="size-3.5" aria-hidden />
+              <span>{c.documentCount}</span>
+              {c.hasPendingDocument ? <Badge variant="outline">Pending</Badge> : null}
+            </span>
+          )
+        },
+        meta: { label: 'Doc' },
       },
       {
         id: 'actions',
@@ -238,6 +317,17 @@ export function VendorContractList({ context }: VendorContractListProps = {}) {
     )
   }
 
+  const listIsFiltered =
+    showDeactivated ||
+    documentFilter !== 'all' ||
+    contractTypeFilter !== OPS_LENS_ALL ||
+    autoRenewFilter === 'yes'
+  const narrowedBy = [
+    documentFilter !== 'all',
+    contractTypeFilter !== OPS_LENS_ALL,
+    autoRenewFilter === 'yes',
+  ].filter(Boolean).length
+
   const toolbar = (
     <>
       <OpsOuTagFilters
@@ -249,13 +339,70 @@ export function VendorContractList({ context }: VendorContractListProps = {}) {
         hideTag={hideTag}
         practiceSlug={context?.practiceSlug}
       />
-      <div className="flex items-center gap-2">
-        <Label htmlFor="contract-auto-renew-filter">Auto-renew</Label>
+      <div className="space-y-2">
+        <Label id="contract-type-filter-label" htmlFor="contract-type-filter">
+          Contract type
+        </Label>
+        <Select
+          value={contractTypeFilter}
+          onValueChange={(value) => {
+            if (isContractTypeFilter(value)) setContractTypeFilter(value)
+          }}
+        >
+          <SelectTrigger
+            id="contract-type-filter"
+            aria-labelledby="contract-type-filter-label"
+            className="w-full sm:w-48"
+          >
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value={OPS_LENS_ALL}>All types</SelectItem>
+            {CONTRACT_TYPES.map((type) => (
+              <SelectItem key={type.key} value={type.key}>
+                {type.name}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      </div>
+      <div className="space-y-2">
+        <Label id="contract-document-filter-label" htmlFor="contract-document-filter">
+          Documents
+        </Label>
+        <Select
+          value={documentFilter}
+          onValueChange={(value) => {
+            if (isDocumentFilter(value)) setDocumentFilter(value)
+          }}
+        >
+          <SelectTrigger
+            id="contract-document-filter"
+            aria-labelledby="contract-document-filter-label"
+            className="w-full sm:w-48"
+          >
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all">All</SelectItem>
+            <SelectItem value="has">Has document</SelectItem>
+            <SelectItem value="none">No document</SelectItem>
+          </SelectContent>
+        </Select>
+      </div>
+      <div className="space-y-2">
+        <Label id="contract-auto-renew-filter-label" htmlFor="contract-auto-renew-filter">
+          Auto-renew
+        </Label>
         <Select
           value={autoRenewFilter}
           onValueChange={(value) => setAutoRenewFilter(value === 'yes' ? 'yes' : 'all')}
         >
-          <SelectTrigger id="contract-auto-renew-filter" className="w-[8rem]">
+          <SelectTrigger
+            id="contract-auto-renew-filter"
+            aria-labelledby="contract-auto-renew-filter-label"
+            className="w-full sm:w-48"
+          >
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
@@ -296,6 +443,7 @@ export function VendorContractList({ context }: VendorContractListProps = {}) {
         columns={columns}
         getRowId={(r) => r.slug}
         accessibleName="Contracts"
+        onRowActivate={setDetailContract}
         toolbar={toolbar}
         toolbarEnd={toolbarEnd}
         isLoading={listQuery.isLoading}
@@ -311,15 +459,38 @@ export function VendorContractList({ context }: VendorContractListProps = {}) {
         emptyState={
           <EmptyState
             icon={FileText}
-            title={showDeactivated ? 'No contracts match' : 'No contracts yet'}
+            title={listIsFiltered ? 'No contracts match' : 'No contracts yet'}
             description={
-              showDeactivated
-                ? 'Try turning off “Load deactivated” or add a contract.'
-                : 'Add vendor contracts for leases, insurance, utilities, and facility services.'
+              narrowedBy > 1
+                ? 'No contracts match these filters. Choose All to see them.'
+                : documentFilter === 'none'
+                  ? 'Every contract in this list has a stored file. Choose All to see them.'
+                  : documentFilter === 'has'
+                    ? 'No contract in this list has a stored file yet. Choose All to see them.'
+                    : contractTypeFilter !== OPS_LENS_ALL
+                      ? 'No contracts of that type. Choose All types to see them.'
+                      : autoRenewFilter === 'yes'
+                        ? 'No contracts are set to auto-renew. Choose All to see them.'
+                        : showDeactivated
+                          ? 'Try turning off “Load deactivated” or add a contract.'
+                          : 'Add vendor contracts for leases, insurance, utilities, and facility services.'
             }
-            noFilterMatches={showDeactivated}
+            noFilterMatches={listIsFiltered}
           />
         }
+      />
+
+      <VendorContractDetailSheet
+        contract={detailContract}
+        open={detailContract != null}
+        onOpenChange={(open) => {
+          if (!open) setDetailContract(null)
+        }}
+        onEdit={(contract) => {
+          setDetailContract(null)
+          setEditContract(contract)
+          setFormOpen(true)
+        }}
       />
 
       <VendorContractForm

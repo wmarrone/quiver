@@ -93,6 +93,20 @@ export type DataTableProps<TData> = {
   manualFiltering?: boolean
   /** Extra row under a data row (e.g. invoice line-item expand). Return null to skip. */
   renderSubRow?: (row: TData) => React.ReactNode
+  /**
+   * Click or Enter on a row. Clicks and keydowns that start on a button, link,
+   * or other control are ignored. Omit it and rows stay as they are today.
+   */
+  onRowActivate?: (row: TData) => void
+}
+
+function isRowActivationIgnored(target: EventTarget | null): boolean {
+  if (!(target instanceof Element)) return false
+  return (
+    target.closest(
+      'button, a, input, textarea, select, [role="checkbox"], [role="menuitem"], [role="switch"]',
+    ) != null
+  )
 }
 
 export function DataTable<TData>({
@@ -136,6 +150,7 @@ export function DataTable<TData>({
   manualSorting = false,
   manualFiltering = false,
   renderSubRow,
+  onRowActivate,
 }: DataTableProps<TData>) {
   const [internalSorting, setInternalSorting] = React.useState<SortingState>(initialSorting)
   const [internalColumnFilters, setInternalColumnFilters] = React.useState<ColumnFiltersState>([])
@@ -191,7 +206,8 @@ export function DataTable<TData>({
     getCoreRowModel: getCoreRowModel(),
     getSortedRowModel: enableSorting && !manualSorting ? getSortedRowModel() : undefined,
     getFilteredRowModel: manualFiltering ? undefined : getFilteredRowModel(),
-    getPaginationRowModel: enablePagination && !manualPagination ? getPaginationRowModel() : undefined,
+    getPaginationRowModel:
+      enablePagination && !manualPagination ? getPaginationRowModel() : undefined,
     manualPagination,
     // Server pages already own pageIndex. Resetting on every `data` swap
     // sends the parent back to page 1 and the table never leaves page 1.
@@ -296,7 +312,29 @@ export function DataTable<TData>({
                 const sub = renderSubRow?.(row.original)
                 return (
                   <React.Fragment key={row.id}>
-                    <TableRow>
+                    <TableRow
+                      tabIndex={onRowActivate != null ? 0 : undefined}
+                      className={onRowActivate != null ? 'cursor-pointer' : undefined}
+                      onClick={
+                        onRowActivate != null
+                          ? (event) => {
+                              if (isRowActivationIgnored(event.target)) return
+                              onRowActivate(row.original)
+                            }
+                          : undefined
+                      }
+                      onKeyDown={
+                        onRowActivate != null
+                          ? (event) => {
+                              if (event.key !== 'Enter' || isRowActivationIgnored(event.target)) {
+                                return
+                              }
+                              event.preventDefault()
+                              onRowActivate(row.original)
+                            }
+                          : undefined
+                      }
+                    >
                       {row.getVisibleCells().map((cell) => {
                         const sticky = cell.column.columnDef.meta?.sticky
                         return (
