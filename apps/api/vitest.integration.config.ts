@@ -41,6 +41,10 @@ const contactsVendorsTest =
 
 const opsXOrgContextWriteTest =
   'apps/api/src/__tests__/opsScope/opsXOrgContextWrite.api.integration.test.ts'
+const opsPortfolioScopingTest =
+  'apps/api/src/__tests__/opsScope/opsPortfolioScoping.api.integration.test.ts'
+const ownerScopedAssignmentTest =
+  'apps/api/src/__tests__/opsScope/ownerScopedAssignment.api.integration.test.ts'
 
 const operationalAdmissionTest =
   'apps/api/src/__tests__/opsScope/operationalAdmission.integration.test.ts'
@@ -185,6 +189,8 @@ export default defineConfig({
           ouAccessSubdivisionTest,
           contactsVendorsTest,
           opsXOrgContextWriteTest,
+          opsPortfolioScopingTest,
+          ownerScopedAssignmentTest,
           operationalAdmissionTest,
           externalCredentialWriteAdmissionTest,
           documentCrossOrgWriteTest,
@@ -210,6 +216,8 @@ export default defineConfig({
           ouAccessSubdivisionTest,
           contactsVendorsTest,
           opsXOrgContextWriteTest,
+          opsPortfolioScopingTest,
+          ownerScopedAssignmentTest,
           operationalAdmissionTest,
           externalCredentialWriteAdmissionTest,
           documentCrossOrgWriteTest,

@@ -11,15 +11,16 @@ import {
   BILLING_FREQUENCY_BY_CODE,
   CONTRACT_STATUS_BY_CODE,
   CONTRACT_TYPE_BY_CODE,
+  DOCUMENT_HOST_TYPE_BY_KEY,
+  DOCUMENT_STATUS_BY_KEY,
   INSURANCE_TYPE_BY_CODE,
   OPS_SCOPE_BY_CODE,
   readCatalogCode,
 } from '@quiver/types'
-import { Contact } from '../../entities/Contact'
+import { Document } from '../../entities/Document'
 import { storedBoolean } from './storedBoolean'
 import { Location } from '../../entities/Location'
 import { Org } from '../../entities/Org'
-import { Vendor } from '../../entities/Vendor'
 import { VendorContract } from '../../entities/VendorContract'
 import { VendorContractLocation } from '../../entities/VendorContractLocation'
 import { VendorContractPractice } from '../../entities/VendorContractPractice'
@@ -34,6 +35,12 @@ import {
 } from '../authz/resolveNonclinicalScope'
 import { loadOrgOwnerLabels } from '../operational/opsScopeWriteTarget'
 import { resolveReadableOpsScopeOrgIds } from '../operational/readableOpsScope'
+import {
+  loadContactLabels,
+  loadVendorLabels,
+  type ContactLabel,
+  type VendorLabel,
+} from './masterDataLabels'
 import { readOk, type IwmsReadResult } from './readResult'
 
 export type ListVendorContractsQuery = { includeDeactivated: boolean }
@@ -62,15 +69,76 @@ function contractStatusKey(code: number | null): ContractStatusKey | null {
   return (CONTRACT_STATUS_BY_CODE.get(code)?.key as ContractStatusKey | undefined) ?? null
 }
 
+export type VendorContractDocumentRollup = {
+  documentCount: number
+  hasPendingDocument: boolean
+}
+
+const EMPTY_DOCUMENT_ROLLUP: VendorContractDocumentRollup = {
+  documentCount: 0,
+  hasPendingDocument: false,
+}
+
+export function vendorContractDocumentRollup(
+  map: Map<number, VendorContractDocumentRollup>,
+  contractId: number,
+): VendorContractDocumentRollup {
+  return map.get(contractId) ?? EMPTY_DOCUMENT_ROLLUP
+}
+
+/**
+ * Stored-document counts for the given contract ids.
+ * Pending uploads set `hasPendingDocument` and are not part of `documentCount`.
+ * Removed documents, other host types, and files whose org does not match the contract are excluded.
+ */
+export async function loadVendorContractDocumentRollups(
+  dataSource: DataSource | EntityManager,
+  contractIds: number[],
+): Promise<Map<number, VendorContractDocumentRollup>> {
+  const map = new Map<number, VendorContractDocumentRollup>()
+  if (contractIds.length === 0) return map
+  const hostType = DOCUMENT_HOST_TYPE_BY_KEY.get('vendor_contract')!.code
+  const stored = DOCUMENT_STATUS_BY_KEY.get('stored')!.code
+  const pending = DOCUMENT_STATUS_BY_KEY.get('pending')!.code
+  const rows = await dataSource
+    .getRepository(Document)
+    .createQueryBuilder('d')
+    .innerJoin(VendorContract, 'vc', 'vc.id = d.hostId AND vc.orgId = d.orgId')
+    .select('d.hostId', 'hostId')
+    .addSelect('SUM(CASE WHEN d.status = :stored THEN 1 ELSE 0 END)', 'storedCount')
+    .addSelect('SUM(CASE WHEN d.status = :pending THEN 1 ELSE 0 END)', 'pendingCount')
+    .where('d.deactivatedAt IS NULL')
+    .andWhere('d.hostType = :hostType', { hostType })
+    .andWhere('d.hostId IN (:...hostIds)', { hostIds: contractIds })
+    .setParameter('stored', stored)
+    .setParameter('pending', pending)
+    .groupBy('d.hostId')
+    .getRawMany<{
+      hostId: number | string
+      storedCount: string | number | null
+      pendingCount: string | number | null
+    }>()
+  for (const row of rows) {
+    const storedCount = Number(row.storedCount)
+    const pendingCount = Number(row.pendingCount)
+    map.set(Number(row.hostId), {
+      documentCount: Number.isFinite(storedCount) ? storedCount : 0,
+      hasPendingDocument: Number.isFinite(pendingCount) && pendingCount > 0,
+    })
+  }
+  return map
+}
+
 export function vendorContractToResponse(
   row: VendorContract,
-  vendorSlug: string,
-  contactSlug: string | null,
+  vendor: VendorLabel | undefined,
+  contact: ContactLabel | undefined,
   locationSlug: string | null,
   appliesToLocationSlugs: string[],
   ownerOrgSlug: string,
   ownerName: string,
   appliesToPracticeSlugs: string[],
+  documents: VendorContractDocumentRollup,
 ): VendorContractResponse {
   const contractType = readCatalogCode(row.contractType, CONTRACT_TYPE_BY_CODE)
   const insuranceType = readCatalogCode(row.insuranceType, INSURANCE_TYPE_BY_CODE)
@@ -82,7 +150,9 @@ export function vendorContractToResponse(
     ownerName,
     scope: scopeKey(row.scope),
     locationSlug,
-    vendorSlug,
+    vendorSlug: vendor?.slug ?? '',
+    vendorName: vendor?.name ?? null,
+    vendorDeactivated: vendor?.deactivated ?? false,
     contractType: contractType.key,
     contractTypeUnknown: contractType.unknownLabel,
     insuranceType: insuranceType.key,
@@ -96,12 +166,17 @@ export function vendorContractToResponse(
     autoRenew: storedBoolean(row.autoRenew) ?? false,
     cancellationNoticeDays: row.cancellationNoticeDays,
     accountNumber: row.accountNumber,
-    contactSlug,
+    contactSlug: contact?.slug ?? null,
+    contactName: contact?.displayName ?? null,
+    contactTitle: contact?.title ?? null,
+    contactDeactivated: contact?.deactivated ?? false,
     portalUrl: row.portalUrl,
     status: contractStatusKey(row.status),
     notes: row.notes,
     appliesToLocationSlugs,
     appliesToPracticeSlugs,
+    documentCount: documents.documentCount,
+    hasPendingDocument: documents.hasPendingDocument,
     deactivatedAt: row.deactivatedAt != null ? row.deactivatedAt.toISOString() : null,
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
@@ -156,7 +231,7 @@ export async function loadAppliesToPracticeSlugsByContractIds(
 
 export async function loadSlugMap(
   dataSource: DataSource | EntityManager,
-  entity: typeof Vendor | typeof Contact | typeof Location,
+  entity: typeof Location,
   ids: number[],
 ): Promise<Map<number, string>> {
   const map = new Map<number, string>()
@@ -209,33 +284,33 @@ export async function listVendorContracts(
     dataSource,
     visible.map((r) => r.orgId),
   )
-  const vendorMap = await loadSlugMap(
+  const vendorMap = await loadVendorLabels(
     dataSource,
-    Vendor,
     visible.map((r) => r.vendorId),
   )
-  const contactMap = await loadSlugMap(
+  const contactMap = await loadContactLabels(
     dataSource,
-    Contact,
-    visible.map((r) => r.contactId).filter((id): id is number => id != null),
+    visible.map((r) => r.contactId),
   )
   const locationMap = await loadSlugMap(
     dataSource,
     Location,
     visible.map((r) => r.locationId).filter((id): id is number => id != null),
   )
+  const documentRollups = await loadVendorContractDocumentRollups(dataSource, visibleIds)
   return readOk(
     visible.map((row) => {
       const owner = ownerLabels.get(row.orgId)
       return vendorContractToResponse(
         row,
-        vendorMap.get(row.vendorId) ?? '',
-        row.contactId != null ? (contactMap.get(row.contactId) ?? null) : null,
+        vendorMap.get(row.vendorId),
+        row.contactId != null ? contactMap.get(row.contactId) : undefined,
         row.locationId != null ? (locationMap.get(row.locationId) ?? null) : null,
         appliesMap.get(row.id) ?? [],
         owner?.slug ?? '',
         owner?.name ?? '',
         practiceAppliesMap.get(row.id) ?? [],
+        vendorContractDocumentRollup(documentRollups, row.id),
       )
     }),
   )
@@ -273,27 +348,25 @@ export async function getVendorContract(
   const practiceAppliesMap = await loadAppliesToPracticeSlugsByContractIds(dataSource, [row.id])
   const ownerLabels = await loadOrgOwnerLabels(dataSource, [row.orgId])
   const owner = ownerLabels.get(row.orgId)
-  const vendorMap = await loadSlugMap(dataSource, Vendor, [row.vendorId])
-  const contactMap = await loadSlugMap(
-    dataSource,
-    Contact,
-    row.contactId != null ? [row.contactId] : [],
-  )
+  const vendorMap = await loadVendorLabels(dataSource, [row.vendorId])
+  const contactMap = await loadContactLabels(dataSource, [row.contactId])
   const locationMap = await loadSlugMap(
     dataSource,
     Location,
     row.locationId != null ? [row.locationId] : [],
   )
+  const documentRollups = await loadVendorContractDocumentRollups(dataSource, [row.id])
   return readOk(
     vendorContractToResponse(
       row,
-      vendorMap.get(row.vendorId) ?? '',
-      row.contactId != null ? (contactMap.get(row.contactId) ?? null) : null,
+      vendorMap.get(row.vendorId),
+      row.contactId != null ? contactMap.get(row.contactId) : undefined,
       row.locationId != null ? (locationMap.get(row.locationId) ?? null) : null,
       appliesMap.get(row.id) ?? [],
       owner?.slug ?? '',
       owner?.name ?? '',
       practiceAppliesMap.get(row.id) ?? [],
+      vendorContractDocumentRollup(documentRollups, row.id),
     ),
   )
 }

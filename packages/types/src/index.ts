@@ -378,9 +378,14 @@ export {
   DEFINITION_KINDS,
   DEFINITION_SURFACES,
   DEFINITION_UNITS,
+  FOCUS_SET_IDS,
+  FOCUS_SET_SIDES,
   REVIEW_STATUSES,
   definitionListItemSchema,
+  definitionsListResponseClientSchema,
   definitionsListResponseSchema,
+  focusSetItemSchema,
+  focusSetSchema,
   kpiDefinitionMetaSchema,
   type ChannelAxis,
   type KpiDefinitionMeta,
@@ -389,6 +394,10 @@ export {
   type DefinitionSurface,
   type DefinitionUnit,
   type DefinitionsListResponse,
+  type FocusSet,
+  type FocusSetId,
+  type FocusSetItem,
+  type FocusSetSide,
   type ReviewStatus,
 } from './api/definitions.js'
 export {
@@ -839,7 +848,18 @@ export type {
   OpsLicenseResponse,
   PatchOpsLicenseRequest,
 } from './api/opsLicense.js'
-export type { OpsScopePractice, OpsScopePracticesResponse } from './api/opsScope.js'
+export type {
+  AssignableContact,
+  AssignableMasterDataQuery,
+  AssignableMasterDataResponse,
+  AssignableVendor,
+  OpsScopePractice,
+  OpsScopePracticesResponse,
+} from './api/opsScope.js'
+export {
+  assignableMasterDataQuerySchema,
+  assignableProfileContactsQuerySchema,
+} from './schemas/opsScope.js'
 export type {
   CdrClinicalMeasuresSyncRunResponse,
   CdrIngestionRunAppointmentWindow,

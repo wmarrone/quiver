@@ -17,6 +17,13 @@ export type VendorContractResponse = {
   /** Set when scope=location; null when scope=practice or network. */
   locationSlug: string | null
   vendorSlug: string
+  /**
+   * Linked vendor's name, read from the stored link so a rolled-up contract can name a vendor
+   * outside the caller's vendor list. Null when it cannot be resolved.
+   */
+  vendorName: string | null
+  /** True when the linked vendor is deactivated. */
+  vendorDeactivated: boolean
   /** Null when the stored code is not in the catalog. See `contractTypeUnknown`. */
   contractType: ContractTypeKey | null
   /** `Unknown (code N)` when `contractType` is null. Null when the type is known. */
@@ -35,6 +42,11 @@ export type VendorContractResponse = {
   cancellationNoticeDays: number | null
   accountNumber: string | null
   contactSlug: string | null
+  /** Linked contact's display name, read the same way as `vendorName`. Null when no contact or unresolved. */
+  contactName: string | null
+  contactTitle: string | null
+  /** True when the linked contact is deactivated. False when there is no contact. */
+  contactDeactivated: boolean
   portalUrl: string | null
   status: ContractStatusKey | null
   notes: string | null
@@ -42,6 +54,13 @@ export type VendorContractResponse = {
   appliesToLocationSlugs: string[]
   /** Network-scope applies-to practices; empty = all portfolio practices. Always empty when scope≠network. */
   appliesToPracticeSlugs: string[]
+  /**
+   * Stored documents on this contract (status stored, not removed, same org).
+   * Pending uploads are not included.
+   */
+  documentCount: number
+  /** True when a pending upload exists. Pending files are not part of `documentCount`. */
+  hasPendingDocument: boolean
   deactivatedAt: string | null
   createdAt: string
   updatedAt: string

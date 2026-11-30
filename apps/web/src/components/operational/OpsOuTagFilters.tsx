@@ -1,5 +1,6 @@
 import { useLocationTagsList } from '@/hooks/useLocationTags'
 import { useOperatingUnitsList } from '@/hooks/useOperatingUnits'
+import { Button } from '@quiver/core-ui/components/ui/button'
 import { Label } from '@quiver/core-ui/components/ui/label'
 import {
   Select,
@@ -8,6 +9,13 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@quiver/core-ui/components/ui/select'
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipProvider,
+  TooltipTrigger,
+} from '@quiver/core-ui/components/ui/tooltip'
+import { CircleHelp } from 'lucide-react'
 import { useMemo } from 'react'
 
 export const OPS_LENS_ALL = 'all'
@@ -55,11 +63,14 @@ export function OpsOuTagFilters({
     return [...filtered].sort((a, b) => a.name.localeCompare(b.name))
   }, [tagsQuery.data, practiceSlug])
 
-  if (hideOperatingUnit && hideTag) return null
+  const showOperatingUnit = !hideOperatingUnit && !(unitsQuery.isSuccess && units.length === 0)
+  const showTag = !hideTag && !(tagsQuery.isSuccess && tags.length === 0)
+
+  if (!showOperatingUnit && !showTag) return null
 
   return (
     <>
-      {!hideOperatingUnit ? (
+      {showOperatingUnit ? (
         <div className="space-y-2">
           <Label>Operating unit</Label>
           <Select value={operatingUnitFilter} onValueChange={onOperatingUnitChange}>
@@ -77,15 +88,39 @@ export function OpsOuTagFilters({
           </Select>
         </div>
       ) : null}
-      {!hideTag ? (
+      {showTag ? (
         <div className="space-y-2">
-          <Label>Tag</Label>
+          <div className="flex items-center gap-1">
+            <Label id="ops-location-tag-filter-label">Location tag</Label>
+            <TooltipProvider>
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon-xs"
+                    className="text-muted-foreground size-6"
+                    aria-label="About location tags"
+                  >
+                    <CircleHelp className="size-3.5" aria-hidden />
+                  </Button>
+                </TooltipTrigger>
+                <TooltipContent>
+                  An overlapping, filter-only label for locations in a practice. A location can have
+                  more than one.
+                </TooltipContent>
+              </Tooltip>
+            </TooltipProvider>
+          </div>
           <Select value={tagFilter} onValueChange={onTagChange}>
-            <SelectTrigger className="w-full sm:w-48">
-              <SelectValue placeholder="Tag" />
+            <SelectTrigger
+              className="w-full sm:w-48"
+              aria-labelledby="ops-location-tag-filter-label"
+            >
+              <SelectValue placeholder="Location tag" />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value={OPS_LENS_ALL}>All tags</SelectItem>
+              <SelectItem value={OPS_LENS_ALL}>All location tags</SelectItem>
               {tags.map((t) => (
                 <SelectItem key={t.slug} value={t.slug}>
                   {t.name}
