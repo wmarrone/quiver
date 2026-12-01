@@ -19,13 +19,20 @@ import type {
   PriorEvaluationContextRow,
   UpsertBeforeCommitContext,
 } from './careVisitWorkspaceStore'
+import {
+  validateResultsOutcomeTransition,
+  type ResultsOutcomeTransitionCode,
+} from './resultsOutcomeTransition'
 
 export type CareVisitWorkspaceWarnFn = (message: string, details: Record<string, unknown>) => void
+export type CareVisitWorkspaceInfoFn = (message: string, details: Record<string, unknown>) => void
 
 export interface CareVisitWorkspaceServiceOptions {
   sectionSchemas?: CareVisitWorkspaceSectionSchemaMap
   statusExtractors?: CareVisitWorkspaceStatusExtractorMap
   warn?: CareVisitWorkspaceWarnFn
+  info?: CareVisitWorkspaceInfoFn
+  now?: () => Date
 }
 
 export type GetWorkspaceOutcome =
@@ -38,11 +45,16 @@ export type GetWorkspaceOutcome =
       priorReferralHoldVisitSlug: string | null
     }
 
+export type PatchSectionBadRequestCode =
+  | 'UNKNOWN_SECTION'
+  | 'SECTION_NOT_SHIPPED'
+  | ResultsOutcomeTransitionCode
+
 export type PatchSectionOutcome =
   | { kind: 'not_found' }
   | {
       kind: 'bad_request'
-      code: 'UNKNOWN_SECTION' | 'SECTION_NOT_SHIPPED' | 'INVALID_SECTION_PAYLOAD'
+      code: PatchSectionBadRequestCode
       message: string
     }
   | {
@@ -81,6 +93,10 @@ const SECTION_KEY_SET: ReadonlySet<string> = new Set(CARE_VISIT_WORKSPACE_SECTIO
 
 function defaultWarn(message: string, details: Record<string, unknown>): void {
   console.warn(message, details)
+}
+
+function defaultInfo(message: string, details: Record<string, unknown>): void {
+  console.info(message, details)
 }
 
 function parseCurrentSections(
@@ -180,6 +196,8 @@ export function createCareVisitWorkspaceService(
   const sectionSchemas = options.sectionSchemas ?? CARE_VISIT_WORKSPACE_SECTION_SCHEMAS
   const statusExtractors = options.statusExtractors ?? CARE_VISIT_WORKSPACE_STATUS_EXTRACTORS
   const warn = options.warn ?? defaultWarn
+  const info = options.info ?? defaultInfo
+  const nowFn = options.now ?? (() => new Date())
 
   return {
     async getWorkspace({ orgId, patientSlug, visitSlug }): Promise<GetWorkspaceOutcome> {
@@ -220,6 +238,11 @@ export function createCareVisitWorkspaceService(
         },
       )
 
+      const hasLaterVisitTakenPlace =
+        store.hasLaterVisitTakenPlace != null
+          ? await store.hasLaterVisitTakenPlace(orgId, visit, nowFn())
+          : undefined
+
       const stepStatuses = deriveWorkspaceStepStatuses(sections, statusExtractors)
       const workspace: CareVisitWorkspaceResponse = {
         workspaceSlug: row?.slug ?? null,
@@ -234,6 +257,7 @@ export function createCareVisitWorkspaceService(
         priorEvaluationContext,
         activePriorReferralHold: priorHoldWalk.activePriorReferralHold,
         priorReferralHoldUnknown: priorHoldWalk.priorReferralHoldUnknown,
+        ...(hasLaterVisitTakenPlace !== undefined ? { hasLaterVisitTakenPlace } : {}),
       }
 
       return {
@@ -281,12 +305,49 @@ export function createCareVisitWorkspaceService(
           payload: parsed.data,
           actorUserId: params.actorUserId,
           actingAsUserId: params.actingAsUserId,
+          now: nowFn(),
+          ...(sectionKey === 'resultsOutcome'
+            ? {
+                validateTransition: (ctx) =>
+                  validateResultsOutcomeTransition({
+                    previousRaw: ctx.previousRaw,
+                    nextPayload: parsed.data,
+                    getHasLaterVisitTakenPlace: ctx.getHasLaterVisitTakenPlace,
+                    getActivePriorHoldVisitSlug: ctx.getActivePriorHoldVisitSlug,
+                  }),
+              }
+            : {}),
         },
         beforeCommit,
       )
 
       if (upserted.kind === 'not_found') return { kind: 'not_found' }
       if (upserted.kind === 'version_conflict') return upserted
+      if (upserted.kind === 'transition_rejected') {
+        warn('Care visit workspace referral transition rejected', {
+          event: 'care_workspace.referral_transition_rejected',
+          code: upserted.code,
+          orgId: params.orgId,
+          patientSlug: params.patientSlug,
+          visitSlug: params.visitSlug,
+        })
+        return {
+          kind: 'bad_request',
+          code: upserted.code,
+          message: upserted.message,
+        }
+      }
+      if (upserted.referralTransition != null) {
+        info('Care visit workspace referral transition recorded', {
+          event: 'care_workspace.referral_transition',
+          orgId: params.orgId,
+          patientSlug: params.patientSlug,
+          visitSlug: params.visitSlug,
+          workspaceSlug: upserted.workspaceSlug,
+          version: upserted.version,
+          referralTransition: upserted.referralTransition,
+        })
+      }
       return {
         kind: 'ok',
         result: {

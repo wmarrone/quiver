@@ -19,6 +19,7 @@ import { createCdrNoahReviewController } from '../controllers/cdrNoahReviewContr
 import { createCdrNoahDeletedController } from '../controllers/cdrNoahDeletedController'
 import { createCarePresenterSessionController } from '../controllers/carePresenterSessionController'
 import { createCareVisitWorkspaceController } from '../controllers/careVisitWorkspaceController'
+import { createUnaidedResultsController } from '../controllers/unaidedResultsController'
 import {
   createCarePresenterService,
   type CarePresenterService,
@@ -33,6 +34,11 @@ import {
   type CareVisitWorkspaceService,
 } from '../services/careVisitWorkspace/careVisitWorkspaceService'
 import { createTypeormCareVisitWorkspaceStore } from '../services/careVisitWorkspace/typeormCareVisitWorkspaceStore'
+import { createTypeormUnaidedResultsStore } from '../services/unaidedResults/typeormUnaidedResultsStore'
+import {
+  createUnaidedResultsService,
+  type UnaidedResultsService,
+} from '../services/unaidedResults/unaidedResultsService'
 import { requireAnyFeature, requireFeature } from '../services/authz/featureGuards'
 import { requireOperator } from '../services/authz/operatorAccess'
 import { requirePhiAccess } from '../services/authz/withinOrg'
@@ -49,6 +55,8 @@ export type MountCdrRoutesDeps = {
   carePresenterService?: CarePresenterService
   /** Test seam. Production builds the TypeORM-backed workspace service. */
   careVisitWorkspaceService?: CareVisitWorkspaceService
+  /** Test seam. Production builds the TypeORM-backed unaided results service (QVR-224). */
+  unaidedResultsService?: UnaidedResultsService
   /** Test seam. Production reads DB-only `platform.care_visit_workspace` (BH268P-1). */
   isCareVisitWorkspaceEnabled?: CareVisitWorkspaceGate
 }
@@ -91,6 +99,11 @@ export function createCdrRouter(d: MountCdrRoutesDeps): ReturnType<typeof Router
       createCareVisitWorkspaceService(createTypeormCareVisitWorkspaceStore(d.dataSource)),
     workspaceGate,
   )
+  const unaidedResults = createUnaidedResultsController(
+    d.unaidedResultsService ??
+      createUnaidedResultsService(createTypeormUnaidedResultsStore(d.dataSource)),
+    workspaceGate,
+  )
   // Patient/clinical routes require PHI access (stakeholder cross-org sessions get 403).
   // Invoice/payment/line-item routes stay reachable for financial rollups; patient identity
   // refs are redacted when canAccessPhi is false (see patientSummaryRef).
@@ -116,6 +129,13 @@ export function createCdrRouter(d: MountCdrRoutesDeps): ReturnType<typeof Router
   // Arrow Care visit workspace (QVR-268). Clinical review read + PHI access; never bullseye-only.
   r.get('/patients/:patientSlug/visits/:visitSlug/workspace', noahRead, phi, workspace.get)
   r.patch('/patients/:patientSlug/visits/:visitSlug/workspace', noahRead, phi, workspace.patch)
+  // Arrow Care unaided audiogram counseling results (QVR-224). Read-only; clinical review read + PHI access.
+  r.get(
+    '/patients/:patientSlug/visits/:visitSlug/unaided-results',
+    noahRead,
+    phi,
+    unaidedResults.get,
+  )
   r.get('/patients/:slug/visits', read, phi, c.listVisits)
   r.get('/patients/:slug/devices', read, phi, c.listDevices)
   r.get('/patients/:slug', read, phi, c.get)

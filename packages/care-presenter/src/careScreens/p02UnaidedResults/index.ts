@@ -19,7 +19,7 @@ const PROVIDER_NOTES_BULLETS: readonly string[] = [
  *
  * Permanent public screen key ('p02-unaided-results') recorded in care_presenter_screen_shown;
  * never rename once shipped (a later version uses a new key).
- * `dataSource` is injected in `apps/web` so `packages/care-presenter` stays free of `@quiver/api-client`.
+ * `dataSource` is injected in `apps/web` so `packages/care-presenter` stays free of the API client.
  */
 export const p02UnaidedResultsScreen: PresentableScreen = {
   key: 'p02-unaided-results',

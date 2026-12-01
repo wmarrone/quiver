@@ -1,7 +1,10 @@
 import { IsNull, type DataSource, type EntityManager } from 'typeorm'
 import {
   CARE_VISIT_WORKSPACE_SECTION_KEYS,
+  CARE_VISIT_WORKSPACE_SECTION_SCHEMAS,
+  CARE_VISIT_WORKSPACE_STATUS_EXTRACTORS,
   QUIVER_HEARING_TEST_APPOINTMENT_TYPE_KEYS,
+  deriveActivePriorReferralHold,
   generateSlug,
   isQuiverAppointmentTypeKey,
   type CareVisitWorkspaceSectionKey,
@@ -12,6 +15,7 @@ import { CareVisitWorkspace } from '../../entities/CareVisitWorkspace'
 import { CdrPatient } from '../../entities/CdrPatient'
 import { CdrVisit } from '../../entities/CdrVisit'
 import { isActivePatient } from '../cdr/activePatient'
+import { calendarDateInZone, resolveCivilTimeZone } from '../time/civilDate'
 import type {
   CareVisitWorkspaceRow,
   CareVisitWorkspaceStore,
@@ -22,6 +26,8 @@ import type {
   WorkspaceLiveVisitRow,
   WorkspaceSectionCell,
 } from './careVisitWorkspaceStore'
+import { evaluateLaterVisitTakenPlace, type LaterVisitCandidate } from './laterVisitLock'
+import type { CareWorkspaceReferralTransition } from './resultsOutcomeTransition'
 
 const MYSQL_DUPLICATE_ENTRY = 'ER_DUP_ENTRY'
 const PRIOR_HOLD_CANDIDATE_LIMIT = 25
@@ -57,7 +63,11 @@ class ConflictRollbackSentinel extends Error {
 
 function isDuplicateEntry(err: unknown): boolean {
   if (typeof err !== 'object' || err == null) return false
-  const e = err as { code?: unknown; errno?: unknown; driverError?: { code?: unknown; errno?: unknown } }
+  const e = err as {
+    code?: unknown
+    errno?: unknown
+    driverError?: { code?: unknown; errno?: unknown }
+  }
   return (
     e.code === MYSQL_DUPLICATE_ENTRY ||
     e.errno === 1062 ||
@@ -78,16 +88,27 @@ function parseJsonCell(value: unknown): unknown | null {
   return value
 }
 
-function formatDateCell(value: unknown, fallbackAnchor: unknown): string | null {
+function formatDateCell(value: unknown, fallbackAnchor: unknown, timeZone?: string): string | null {
   if (typeof value === 'string' && value.length >= 10) return value.slice(0, 10)
   if (value instanceof Date && !Number.isNaN(value.getTime())) {
     return value.toISOString().slice(0, 10)
   }
   if (fallbackAnchor instanceof Date && !Number.isNaN(fallbackAnchor.getTime())) {
-    return fallbackAnchor.toISOString().slice(0, 10)
+    return timeZone != null
+      ? calendarDateInZone(fallbackAnchor, timeZone)
+      : fallbackAnchor.toISOString().slice(0, 10)
   }
   if (typeof fallbackAnchor === 'string' && fallbackAnchor.length >= 10) {
     return fallbackAnchor.slice(0, 10)
+  }
+  return null
+}
+
+function toDateCell(value: unknown): Date | null {
+  if (value instanceof Date && !Number.isNaN(value.getTime())) return value
+  if (typeof value === 'string') {
+    const parsed = new Date(value)
+    if (!Number.isNaN(parsed.getTime())) return parsed
   }
   return null
 }
@@ -128,7 +149,7 @@ async function resolveLiveVisitWithManager(
 
   const visit = await em.getRepository(CdrVisit).findOne({
     where: { orgId, slug: visitSlug, patientId: patient.id, deactivatedAt: IsNull() },
-    relations: { appointmentType: true },
+    relations: { appointmentType: true, location: true },
   })
   if (visit == null) return null
 
@@ -139,6 +160,7 @@ async function resolveLiveVisitWithManager(
   const rawKey = liveType?.quiverAppointmentTypeKey ?? null
   const appointmentTypeKey: QuiverAppointmentTypeKey | null =
     rawKey != null && isQuiverAppointmentTypeKey(rawKey) ? rawKey : null
+  const timeZone = resolveCivilTimeZone(visit.location?.timeZone)
   const anchorAt = visit.visitAnchorAt ?? visit.scheduledAt ?? visit.startedAt ?? null
 
   return {
@@ -146,15 +168,84 @@ async function resolveLiveVisitWithManager(
     visitId: String(visit.id),
     visitSlug: visit.slug,
     visitAnchorAt: anchorAt,
-    visitDate: formatDateCell(visit.visitAnchorDate, anchorAt),
+    visitDate: formatDateCell(visit.visitAnchorDate, anchorAt, timeZone),
+    timeZone,
     appointmentTypeKey,
     appointmentTypeName: liveType?.name ?? null,
   }
 }
 
+async function listPriorReferralHoldCandidatesWithManager(
+  em: EntityManager,
+  orgId: number,
+  patientId: number,
+  currentVisitId: string,
+  currentAnchorAt: Date | null,
+): Promise<PriorReferralHoldCandidate[]> {
+  if (currentAnchorAt == null) return []
+  const rows = (await em.query(
+    `SELECT v.slug AS visitSlug, v.visit_anchor_date AS visitAnchorDate, v.visit_anchor_at AS visitAnchorAt,
+            w.intake_review AS intakeReview, w.results_outcome AS resultsOutcome
+     FROM care_visit_workspace w
+     INNER JOIN cdr_visit v ON v.id = w.cdr_visit_id
+     WHERE w.org_id = ? AND w.deactivated_at IS NULL
+       AND v.org_id = ? AND v.patient_id = ? AND v.deactivated_at IS NULL AND v.id <> ?
+       AND v.visit_anchor_at IS NOT NULL AND v.visit_anchor_at < ?
+       AND (w.intake_review IS NOT NULL OR w.results_outcome IS NOT NULL)
+     ORDER BY v.visit_anchor_at DESC, v.id DESC LIMIT ?`,
+    [orgId, orgId, patientId, currentVisitId, currentAnchorAt, PRIOR_HOLD_CANDIDATE_LIMIT],
+  )) as Array<Record<string, unknown>>
+  return rows.map((r) => ({
+    visitSlug: String(r.visitSlug),
+    visitDate: formatDateCell(r.visitAnchorDate, r.visitAnchorAt),
+    intakeReview: parseJsonCell(r.intakeReview),
+    resultsOutcome: parseJsonCell(r.resultsOutcome),
+  }))
+}
+
+async function hasLaterVisitTakenPlaceWithManager(
+  em: EntityManager,
+  orgId: number,
+  liveVisit: WorkspaceLiveVisitRow,
+  now: Date,
+): Promise<boolean> {
+  const timeZone = resolveCivilTimeZone(liveVisit.timeZone)
+  if (liveVisit.visitDate == null || liveVisit.visitAnchorAt == null) return true
+  const rows = (await em.query(
+    `SELECT v.id AS visitId, v.visit_anchor_date AS visitAnchorDate,
+            COALESCE(v.visit_anchor_at, v.scheduled_at, v.started_at) AS visitAnchorAt,
+            v.status AS status
+     FROM cdr_visit v
+     WHERE v.org_id = ? AND v.patient_id = ? AND v.deactivated_at IS NULL AND v.id <> ?`,
+    [orgId, liveVisit.patientId, liveVisit.visitId],
+  )) as Array<Record<string, unknown>>
+  const candidates: LaterVisitCandidate[] = rows.map((r) => {
+    const anchorAt = toDateCell(r.visitAnchorAt)
+    return {
+      visitId: String(r.visitId),
+      visitAnchorAt: anchorAt,
+      visitDate: formatDateCell(r.visitAnchorDate, anchorAt, timeZone),
+      status: typeof r.status === 'string' ? r.status : null,
+    }
+  })
+  return evaluateLaterVisitTakenPlace(
+    {
+      visitId: liveVisit.visitId,
+      visitAnchorAt: liveVisit.visitAnchorAt,
+      visitDate: liveVisit.visitDate,
+      timeZone,
+    },
+    candidates,
+    now,
+  )
+}
+
 function readAffectedRows(raw: unknown): number {
   if (raw == null || typeof raw !== 'object') return 0
-  if ('affectedRows' in raw && typeof (raw as { affectedRows: unknown }).affectedRows === 'number') {
+  if (
+    'affectedRows' in raw &&
+    typeof (raw as { affectedRows: unknown }).affectedRows === 'number'
+  ) {
     return (raw as { affectedRows: number }).affectedRows
   }
   if ('affected' in raw && typeof (raw as { affected: unknown }).affected === 'number') {
@@ -171,21 +262,23 @@ function readInsertId(raw: unknown): number {
   return 0
 }
 
+interface TransitionMeta {
+  referralTransition?: CareWorkspaceReferralTransition
+  clearedPriorHoldVisitSlug?: string
+}
+
 async function insertFirstSection(
   em: EntityManager,
   cols: { dataCol: string; versionCol: string },
   params: UpsertSectionAtomicParams,
   visitId: string,
   jsonPayload: string,
+  meta: TransitionMeta,
   testHooks: CareVisitWorkspaceStoreTestHooks | undefined,
   beforeCommit: (ctx: UpsertBeforeCommitContext) => Promise<void>,
 ): Promise<UpsertSectionAtomicResult> {
   if (params.expectedVersion !== 0) {
-    return {
-      kind: 'version_conflict',
-      sectionKey: params.sectionKey,
-      currentVersion: 0,
-    }
+    return { kind: 'version_conflict', sectionKey: params.sectionKey, currentVersion: 0 }
   }
   await testHooks?.onAfterEmptyLookup?.()
   const newSlug = generateSlug()
@@ -195,24 +288,15 @@ async function insertFirstSection(
       `INSERT INTO \`care_visit_workspace\`
          (\`slug\`, \`org_id\`, \`cdr_visit_id\`, \`${cols.dataCol}\`, \`${cols.versionCol}\`, \`updated_by_user_id\`, \`acting_as_user_id\`)
        VALUES (?, ?, ?, ?, 1, ?, ?)`,
-      [
-        newSlug,
-        params.orgId,
-        visitId,
-        jsonPayload,
-        params.actorUserId,
-        params.actingAsUserId,
-      ],
+      [newSlug, params.orgId, visitId, jsonPayload, params.actorUserId, params.actingAsUserId],
     )
   } catch (err) {
-    if (isDuplicateEntry(err)) {
-      throw new ConflictRollbackSentinel('first_write_race')
-    }
+    if (isDuplicateEntry(err)) throw new ConflictRollbackSentinel('first_write_race')
     throw err
   }
   const workspaceId = readInsertId(insertRes)
-  await beforeCommit({ workspaceId, workspaceSlug: newSlug, version: 1 })
-  return { kind: 'ok', workspaceId, workspaceSlug: newSlug, version: 1 }
+  await beforeCommit({ workspaceId, workspaceSlug: newSlug, version: 1, ...meta })
+  return { kind: 'ok', workspaceId, workspaceSlug: newSlug, version: 1, ...meta }
 }
 
 async function updateExistingSection(
@@ -221,19 +305,14 @@ async function updateExistingSection(
   existing: CareVisitWorkspace,
   params: UpsertSectionAtomicParams,
   jsonPayload: string,
+  meta: TransitionMeta,
   beforeCommit: (ctx: UpsertBeforeCommitContext) => Promise<void>,
 ): Promise<UpsertSectionAtomicResult> {
   const updateRes: unknown = await em.query(
     `UPDATE \`care_visit_workspace\`
-     SET \`${cols.dataCol}\` = ?,
-         \`${cols.versionCol}\` = \`${cols.versionCol}\` + 1,
-         \`updated_by_user_id\` = ?,
-         \`acting_as_user_id\` = ?,
-         \`updated_at\` = NOW(3)
-     WHERE \`id\` = ?
-       AND \`org_id\` = ?
-       AND \`deactivated_at\` IS NULL
-       AND \`${cols.versionCol}\` = ?`,
+     SET \`${cols.dataCol}\` = ?, \`${cols.versionCol}\` = \`${cols.versionCol}\` + 1,
+         \`updated_by_user_id\` = ?, \`acting_as_user_id\` = ?, \`updated_at\` = NOW(3)
+     WHERE \`id\` = ? AND \`org_id\` = ? AND \`deactivated_at\` IS NULL AND \`${cols.versionCol}\` = ?`,
     [
       jsonPayload,
       params.actorUserId,
@@ -243,20 +322,20 @@ async function updateExistingSection(
       params.expectedVersion,
     ],
   )
-  if (readAffectedRows(updateRes) === 0) {
-    throw new ConflictRollbackSentinel('version_mismatch')
-  }
+  if (readAffectedRows(updateRes) === 0) throw new ConflictRollbackSentinel('version_mismatch')
   const newVersion = params.expectedVersion + 1
   await beforeCommit({
     workspaceId: existing.id,
     workspaceSlug: existing.slug,
     version: newVersion,
+    ...meta,
   })
   return {
     kind: 'ok',
     workspaceId: existing.id,
     workspaceSlug: existing.slug,
     version: newVersion,
+    ...meta,
   }
 }
 
@@ -345,42 +424,18 @@ export function createTypeormCareVisitWorkspaceStore(
       }
     },
 
-    async listPriorReferralHoldCandidates(
-      orgId,
-      patientId,
-      currentVisitId,
-      currentAnchorAt,
-    ): Promise<PriorReferralHoldCandidate[]> {
-      if (currentAnchorAt == null) return []
-      const rows = (await dataSource.query(
-        `SELECT
-           v.slug AS visitSlug,
-           v.visit_anchor_date AS visitAnchorDate,
-           v.visit_anchor_at AS visitAnchorAt,
-           w.intake_review AS intakeReview,
-           w.results_outcome AS resultsOutcome
-         FROM care_visit_workspace w
-         INNER JOIN cdr_visit v ON v.id = w.cdr_visit_id
-         WHERE w.org_id = ?
-           AND w.deactivated_at IS NULL
-           AND v.org_id = ?
-           AND v.patient_id = ?
-           AND v.deactivated_at IS NULL
-           AND v.id <> ?
-           AND v.visit_anchor_at IS NOT NULL
-           AND v.visit_anchor_at < ?
-           AND (w.intake_review IS NOT NULL OR w.results_outcome IS NOT NULL)
-         ORDER BY v.visit_anchor_at DESC, v.id DESC
-         LIMIT ?`,
-        [orgId, orgId, patientId, currentVisitId, currentAnchorAt, PRIOR_HOLD_CANDIDATE_LIMIT],
-      )) as Array<Record<string, unknown>>
+    async listPriorReferralHoldCandidates(orgId, patientId, currentVisitId, currentAnchorAt) {
+      return listPriorReferralHoldCandidatesWithManager(
+        dataSource.manager,
+        orgId,
+        patientId,
+        currentVisitId,
+        currentAnchorAt,
+      )
+    },
 
-      return rows.map((r) => ({
-        visitSlug: String(r.visitSlug),
-        visitDate: formatDateCell(r.visitAnchorDate, r.visitAnchorAt),
-        intakeReview: parseJsonCell(r.intakeReview),
-        resultsOutcome: parseJsonCell(r.resultsOutcome),
-      }))
+    async hasLaterVisitTakenPlace(orgId, liveVisit, now = new Date()) {
+      return hasLaterVisitTakenPlaceWithManager(dataSource.manager, orgId, liveVisit, now)
     },
 
     async upsertSectionAtomic(
@@ -408,6 +463,53 @@ export function createTypeormCareVisitWorkspaceStore(
           const existing = await em.getRepository(CareVisitWorkspace).findOne({
             where: { orgId: params.orgId, cdrVisitId: liveVisit.visitId, deactivatedAt: IsNull() },
           })
+          const existingCell =
+            existing == null ? null : toWorkspaceRow(existing).sections[params.sectionKey]
+          const currentVersion = existingCell?.version ?? 0
+          if (params.expectedVersion !== currentVersion) {
+            return { kind: 'version_conflict', sectionKey: params.sectionKey, currentVersion }
+          }
+
+          let meta: TransitionMeta = {}
+          if (params.validateTransition != null) {
+            const decision = await params.validateTransition({
+              previousRaw: existingCell?.raw ?? null,
+              getHasLaterVisitTakenPlace: () =>
+                hasLaterVisitTakenPlaceWithManager(
+                  em,
+                  params.orgId,
+                  liveVisit,
+                  params.now ?? new Date(),
+                ),
+              getActivePriorHoldVisitSlug: async () => {
+                const candidates = await listPriorReferralHoldCandidatesWithManager(
+                  em,
+                  params.orgId,
+                  liveVisit.patientId,
+                  liveVisit.visitId,
+                  liveVisit.visitAnchorAt,
+                )
+                return (
+                  deriveActivePriorReferralHold(
+                    candidates,
+                    CARE_VISIT_WORKSPACE_SECTION_SCHEMAS,
+                    CARE_VISIT_WORKSPACE_STATUS_EXTRACTORS,
+                  ).activePriorReferralHold?.visitSlug ?? null
+                )
+              },
+            })
+            if (decision.kind === 'rejected') {
+              return { kind: 'transition_rejected', code: decision.code, message: decision.message }
+            }
+            meta = {
+              ...(decision.referralTransition != null
+                ? { referralTransition: decision.referralTransition }
+                : {}),
+              ...(decision.clearedPriorHoldVisitSlug != null
+                ? { clearedPriorHoldVisitSlug: decision.clearedPriorHoldVisitSlug }
+                : {}),
+            }
+          }
 
           if (existing == null) {
             return insertFirstSection(
@@ -416,12 +518,12 @@ export function createTypeormCareVisitWorkspaceStore(
               params,
               liveVisit.visitId,
               jsonPayload,
+              meta,
               testHooks,
               beforeCommit,
             )
           }
-
-          return updateExistingSection(em, cols, existing, params, jsonPayload, beforeCommit)
+          return updateExistingSection(em, cols, existing, params, jsonPayload, meta, beforeCommit)
         })
       } catch (err) {
         if (err instanceof ConflictRollbackSentinel && resolvedVisitId != null) {
@@ -431,11 +533,7 @@ export function createTypeormCareVisitWorkspaceStore(
             resolvedVisitId,
             params.sectionKey,
           )
-          return {
-            kind: 'version_conflict',
-            sectionKey: params.sectionKey,
-            currentVersion,
-          }
+          return { kind: 'version_conflict', sectionKey: params.sectionKey, currentVersion }
         }
         throw err
       }

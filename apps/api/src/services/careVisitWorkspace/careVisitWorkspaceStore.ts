@@ -3,6 +3,11 @@ import type {
   PriorReferralHoldCandidate,
   QuiverAppointmentTypeKey,
 } from '@quiver/types'
+import type {
+  CareWorkspaceReferralTransition,
+  ResultsOutcomeTransitionCode,
+  ResultsOutcomeTransitionDecision,
+} from './resultsOutcomeTransition'
 
 export interface WorkspaceLiveVisitRow {
   patientId: number
@@ -10,6 +15,7 @@ export interface WorkspaceLiveVisitRow {
   visitSlug: string
   visitAnchorAt: Date | null
   visitDate: string | null
+  timeZone?: string
   appointmentTypeKey: QuiverAppointmentTypeKey | null
   appointmentTypeName: string | null
 }
@@ -35,6 +41,12 @@ export interface PriorEvaluationContextRow {
   coveragePresentation: unknown | null
 }
 
+export interface UpsertTransitionContext {
+  previousRaw: unknown | null
+  getHasLaterVisitTakenPlace: () => Promise<boolean>
+  getActivePriorHoldVisitSlug: () => Promise<string | null>
+}
+
 export interface UpsertSectionAtomicParams {
   orgId: number
   patientSlug: string
@@ -44,16 +56,25 @@ export interface UpsertSectionAtomicParams {
   payload: unknown
   actorUserId: number
   actingAsUserId: number | null
+  now?: Date
+  validateTransition?: (ctx: UpsertTransitionContext) => Promise<ResultsOutcomeTransitionDecision>
 }
 
 export interface UpsertBeforeCommitContext {
   workspaceId: number
   workspaceSlug: string
   version: number
+  referralTransition?: CareWorkspaceReferralTransition
+  clearedPriorHoldVisitSlug?: string
 }
 
 export type UpsertSectionAtomicResult =
   | { kind: 'not_found' }
+  | {
+      kind: 'transition_rejected'
+      code: ResultsOutcomeTransitionCode
+      message: string
+    }
   | {
       kind: 'version_conflict'
       sectionKey: CareVisitWorkspaceSectionKey
@@ -64,6 +85,8 @@ export type UpsertSectionAtomicResult =
       workspaceId: number
       workspaceSlug: string
       version: number
+      referralTransition?: CareWorkspaceReferralTransition
+      clearedPriorHoldVisitSlug?: string
     }
 
 /**
@@ -92,6 +115,12 @@ export interface CareVisitWorkspaceStore {
     currentVisitId: string,
     currentAnchorAt: Date | null,
   ): Promise<PriorReferralHoldCandidate[]>
+
+  hasLaterVisitTakenPlace?(
+    orgId: number,
+    liveVisit: WorkspaceLiveVisitRow,
+    now?: Date,
+  ): Promise<boolean>
 
   upsertSectionAtomic(
     params: UpsertSectionAtomicParams,

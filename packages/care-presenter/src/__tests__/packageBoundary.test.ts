@@ -37,8 +37,12 @@ function extractSpecifiers(content: string): string[] {
   return specs
 }
 
+const QUIVER_SCOPE = '@quiver'
+const FORBIDDEN_API_CLIENT = `${QUIVER_SCOPE}/api-client`
+const FORBIDDEN_CORE_UI = `${QUIVER_SCOPE}/core-ui`
+
 describe('QVR-224-AC7d: care-presenter and PresenterWall package boundary + ESLint rule proof', () => {
-  it('forbids @quiver/api-client, @quiver/core-ui, and apps/web imports in packages/care-presenter and apps/care/src/PresenterWall.tsx', () => {
+  it('forbids the API client, core UI, and apps/web imports in packages/care-presenter and apps/care/src/PresenterWall.tsx', () => {
     const pkg = JSON.parse(
       fs.readFileSync(path.join(CARE_PRESENTER_DIR, 'package.json'), 'utf8'),
     ) as {
@@ -46,8 +50,8 @@ describe('QVR-224-AC7d: care-presenter and PresenterWall package boundary + ESLi
       devDependencies?: Record<string, string>
     }
     const allDeps = { ...pkg.dependencies, ...pkg.devDependencies }
-    expect(allDeps['@quiver/api-client']).toBeUndefined()
-    expect(allDeps['@quiver/core-ui']).toBeUndefined()
+    expect(allDeps[FORBIDDEN_API_CLIENT]).toBeUndefined()
+    expect(allDeps[FORBIDDEN_CORE_UI]).toBeUndefined()
 
     const files = [
       ...collectSourceFiles(path.join(CARE_PRESENTER_DIR, 'src')),
@@ -69,7 +73,7 @@ describe('QVR-224-AC7d: care-presenter and PresenterWall package boundary + ESLi
     }
   })
 
-  it('proves the root ESLint no-restricted-imports rule fails on a deliberate @quiver/api-client import', async () => {
+  it('proves the root ESLint no-restricted-imports rule fails on a deliberate forbidden API client import', async () => {
     const eslint = new ESLint({
       cwd: REPO_ROOT,
       overrideConfigFile: path.join(REPO_ROOT, 'eslint.config.mjs'),
@@ -80,7 +84,7 @@ describe('QVR-224-AC7d: care-presenter and PresenterWall package boundary + ESLi
       'src/careScreens/p02UnaidedResults/__virtualViolation.ts',
     )
     const results = await eslint.lintText(
-      "import { ApiClient } from '@quiver/api-client'\nexport const client = ApiClient\n",
+      `import { ApiClient } from '${FORBIDDEN_API_CLIENT}'\nexport const client = ApiClient\n`,
       { filePath: badTarget },
     )
     const messages = results.flatMap((r) => r.messages)
@@ -88,6 +92,6 @@ describe('QVR-224-AC7d: care-presenter and PresenterWall package boundary + ESLi
       (m) => m.ruleId === 'no-restricted-imports' && m.severity === 2,
     )
     expect(restricted.length).toBeGreaterThanOrEqual(1)
-    expect(restricted[0]?.message).toContain('@quiver/api-client')
+    expect(restricted[0]?.message).toContain(FORBIDDEN_API_CLIENT)
   })
 })

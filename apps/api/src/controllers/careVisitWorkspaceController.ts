@@ -51,7 +51,10 @@ function exceedsPayloadByteLimit(req: Request): boolean {
   return Buffer.byteLength(serialized, 'utf8') > CARE_VISIT_WORKSPACE_MAX_PAYLOAD_BYTES
 }
 
-function sendPatchOutcome(res: Response, outcome: Awaited<ReturnType<CareVisitWorkspaceService['patchSection']>>): void {
+function sendPatchOutcome(
+  res: Response,
+  outcome: Awaited<ReturnType<CareVisitWorkspaceService['patchSection']>>,
+): void {
   if (outcome.kind === 'not_found') {
     sendProblem(res, 404, PROBLEM_TYPES.notFound, 'Patient or visit not found')
     return
@@ -178,7 +181,7 @@ export function createCareVisitWorkspaceController(
             expectedVersion: parsed.value.expectedVersion,
             payload: parsed.value.payload,
           },
-          async ({ workspaceId, version }) => {
+          async ({ workspaceId, version, referralTransition, clearedPriorHoldVisitSlug }) => {
             await requireAuditLog(
               req,
               {
@@ -190,6 +193,8 @@ export function createCareVisitWorkspaceController(
                   visitSlug: slugs.visitSlug,
                   sectionKey: parsed.value.sectionKey,
                   version,
+                  ...(referralTransition != null ? { referralTransition } : {}),
+                  ...(clearedPriorHoldVisitSlug != null ? { clearedPriorHoldVisitSlug } : {}),
                 },
               },
               p,
