@@ -11,10 +11,15 @@ const CALLS = [
     lookbehind: 0,
   },
   { kind: 'GRANT', pattern: /GRANT\s+/g, lookbehind: 2500 },
-  { kind: 'SET GLOBAL', pattern: /SET\s+GLOBAL\b/gi, lookbehind: 0 },
+  // Kind omits the space so this file's source does not match its own pattern.
+  { kind: 'SET_GLOBAL', pattern: /SET\s+GLOBAL\b/gi, lookbehind: 0 },
 ] as const
 
-const CONSENT_PURGE_FILE = 'tests/integration/questionnaires/consent.api.integration.test.ts'
+/** Fixed `quiver_consent_purge` account — only these append-only purge tests may create it. */
+const CONSENT_PURGE_CREATE_USER_FILES = new Set([
+  'tests/integration/questionnaires/consent.api.integration.test.ts',
+  'tests/integration/questionnaires/signature.api.integration.test.ts',
+])
 
 function usesDbName(text: string, index: number, lookbehind: number): boolean {
   const start = Math.max(0, index - lookbehind)
@@ -34,8 +39,9 @@ function hasNonZeroListen(text: string): boolean {
 
 /**
  * Flags server-scoped MySQL calls that do not build their name from `DB_NAME`.
- * `CREATE USER` in the consent purge test is the one fixed-name case, and only
- * while that file is the only such file. A non-zero `listen()` is also flagged.
+ * `CREATE USER` for the consent purge account is allowed only in the listed
+ * append-only purge tests, and only while no other file creates a fixed user.
+ * A non-zero `listen()` is also flagged.
  */
 export function isolationViolations(files: readonly SourceFile[]): string[] {
   const violations: string[] = []
@@ -57,8 +63,9 @@ export function isolationViolations(files: readonly SourceFile[]): string[] {
     }
   }
   const fixed = [...fixedUserFiles]
-  const onlyConsent = fixed.length === 1 && fixed[0]?.endsWith(CONSENT_PURGE_FILE)
-  if (!onlyConsent) {
+  const onlyPurgeTests =
+    fixed.length > 0 && fixed.every((file) => CONSENT_PURGE_CREATE_USER_FILES.has(file))
+  if (!onlyPurgeTests) {
     for (const file of fixed) {
       violations.push(`${file}: CREATE USER does not build its name from DB_NAME`)
     }

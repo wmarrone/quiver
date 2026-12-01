@@ -163,11 +163,11 @@ provider with `cdr.clinical-review.read` can open another unit’s patients insi
 
 ### Practice financial dashboard
 
-| Capability                                     | Status  | Notes                                                                                                                                                                                                                       |
-| ---------------------------------------------- | ------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Month-to-date invoiced / delivered / collected | Shipped | `/financial/practice`; location time zone; unit grants prune the money total. Requires a nonclinical grant (`practice` or `units`) — membership `none` is 403, same as planner actuals. Money cards only — no patient rows. |
+| Capability                                     | Status  | Notes                                                                                                                                                                                                                                                                                                            |
+| ---------------------------------------------- | ------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Month-to-date invoiced / delivered / collected | Shipped | `/financial/practice`; location time zone; unit grants prune the money total. Requires a nonclinical grant (`practice` or `units`) — membership `none` is 403, same as planner actuals. Money cards only — no patient rows.                                                                                      |
 | Metric definitions                             | Shipped | `/definitions`. Three-column dependency map (KPIs, Datapoints, Rules) defaulting to the Performance 4-5 filter, with Care 4-5 and All definitions toggles, facet filters, detail panel, read-only what-breaks preview, and CSV spreadsheet export. Shown when any VCP or financial dashboard feature is visible. |
-| Triage worklists                               | Shipped | Operational → `/operational/triage-worklists`; undelivered devices, stuck appointments, missing serial. Same `financial.dashboard.practice` key; only when `canAccessPhi` is true.                                          |
+| Triage worklists                               | Shipped | Operational → `/operational/triage-worklists`; undelivered devices, stuck appointments, missing serial. Same `financial.dashboard.practice` key; only when `canAccessPhi` is true.                                                                                                                               |
 
 ### Arrow Speech Index (ASI)
 

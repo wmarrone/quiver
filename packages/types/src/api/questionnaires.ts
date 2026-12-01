@@ -25,6 +25,13 @@ export type QuestionnaireDetail = QuestionnaireCatalogEntry & {
     string,
     { title: string; summary: string; body: string; versionNumber: number; contentHash: string }
   >
+  signature?: Record<
+    string,
+    Record<
+      string,
+      { title: string; summary: string; body: string; versionNumber: number; contentHash: string }
+    >
+  >
 }
 
 export type QuestionnaireListResponse = {
@@ -70,6 +77,24 @@ export type QuestionnaireResponseDetail = QuestionnaireResponseSummary & {
     withdrawable: boolean
     withdrawnAt: string | null
   }>
+  signature?: {
+    attestations: Array<{
+      slug: string
+      questionId: string
+      typedName: string
+      nameEdited: boolean
+      isProxy: boolean
+      relationship: string | null
+      authority: string | null
+      authorityDescription: string | null
+      attestedAt: string
+      deviceClass: string
+      verificationMethod: string
+      unverified: boolean
+      signedDocumentKeys: string[]
+      excludedDocumentKeys: string[]
+    }>
+  }
 }
 
 export type QuestionnaireResponsesListResponse = {

@@ -23,6 +23,7 @@ describe('questionControlMapMatchesRegisteredTypes', () => {
       'row_grid',
       'scale',
       'scale_grid',
+      'signature',
       'single_select',
     ])
   })
