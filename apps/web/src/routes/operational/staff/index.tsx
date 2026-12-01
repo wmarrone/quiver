@@ -1,6 +1,7 @@
 import { EmptyState } from '@/components/common/EmptyState'
 import { QueryError } from '@/components/common/QueryError'
 import { formatDueLabel } from '@/components/operational/opsSignals'
+import { severityBadgeVariant } from '@/components/operational/staffLicenseDisplay'
 import { useActiveOrgName } from '@/hooks/useActiveOrgName'
 import { useStaffList } from '@/hooks/useStaff'
 import { Badge } from '@quiver/core-ui/components/ui/badge'
@@ -22,20 +23,12 @@ import {
   TableHeader,
   TableRow,
 } from '@quiver/core-ui/components/ui/table'
-import { daysUntilIsoDate, type LicenseSignalSeverity } from '@quiver/types'
+import { daysUntilIsoDate } from '@quiver/types'
 import { Users } from 'lucide-react'
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 
 const ALL_VALUE = '__all__'
-
-function severityBadgeVariant(
-  severity: LicenseSignalSeverity | null,
-): 'destructive' | 'secondary' | 'outline' {
-  if (severity === 'critical') return 'destructive'
-  if (severity === 'warning') return 'secondary'
-  return 'outline'
-}
 
 export default function OperationalStaffRoute() {
   const orgName = useActiveOrgName()

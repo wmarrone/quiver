@@ -343,6 +343,21 @@ async function ensureHomeFinancialTree(
   return tree
 }
 
+export function crossOrgWriteDeniedProblem(opts?: {
+  supportService?: boolean
+  readableSlug?: string
+}): ProblemResult {
+  return problemResult(
+    403,
+    PROBLEM_TYPES.crossOrgDenied,
+    'Cross-organization access denied',
+    opts?.supportService
+      ? 'Access to the target practice is required to create or update operational records there'
+      : 'Full access to the target practice is required to create or update operational records there',
+    opts?.readableSlug != null ? { readable: true, slug: opts.readableSlug } : undefined,
+  )
+}
+
 async function operationalWriteProblem(
   dataSource: DataSource,
   callerOrgType: number,
@@ -366,15 +381,10 @@ async function operationalWriteProblem(
     })
     if (org != null && org.slug.length > 0) slug = org.slug
   }
-  return problemResult(
-    403,
-    PROBLEM_TYPES.crossOrgDenied,
-    'Cross-organization access denied',
-    supportServiceCaller && admission?.stakeholderReadOnly !== true
-      ? 'Access to the target practice is required to create or update operational records there'
-      : 'Full access to the target practice is required to create or update operational records there',
-    slug != null ? { readable: true, slug } : undefined,
-  )
+  return crossOrgWriteDeniedProblem({
+    supportService: supportServiceCaller && admission?.stakeholderReadOnly !== true,
+    readableSlug: slug,
+  })
 }
 
 /** Load owner slug/name map for a set of org ids (list enrichment). */

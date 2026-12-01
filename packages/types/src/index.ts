@@ -276,9 +276,11 @@ export {
   daysUntilIsoDate,
   effectiveLicenseDueDate,
   severityForLicenseDays,
+  staffLicenseRenewalBucket,
   staffLicenseSignal,
   type LicenseDueDatesInput,
   type LicenseSignalSeverity,
+  type StaffLicenseRenewalBucket,
   type StaffLicenseSignal,
   type StaffLicenseSignalInput,
 } from './licensureSignals.js'

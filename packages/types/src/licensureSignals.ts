@@ -24,7 +24,8 @@ export function effectiveLicenseDueDate(dates: LicenseDueDatesInput): string | n
 }
 
 /**
- * Whole UTC calendar days from `now` until `iso` (`YYYY-MM-DD`).
+ * Whole UTC calendar days from `now` until `iso` (leading `YYYY-MM-DD`, accepting
+ * date-only strings or ISO timestamps with a leading date prefix).
  * Negative when overdue; `null` when `iso` is absent or malformed.
  * Uses UTC calendar days to match `opsSignals.ts`.
  */
@@ -33,7 +34,7 @@ export function daysUntilIsoDate(
   now: Date = new Date(),
 ): number | null {
   if (!iso) return null
-  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso)
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso)
   if (!m) return null
   const target = Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]))
   const today = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate())
@@ -45,6 +46,32 @@ export function severityForLicenseDays(days: number | null): LicenseSignalSeveri
   if (days <= LICENSE_CRITICAL_DAYS) return 'critical'
   if (days <= LICENSE_WARNING_DAYS) return 'warning'
   if (days <= LICENSE_INFO_DAYS) return 'info'
+  return null
+}
+
+/** Mutually exclusive renewals summary bucket derived from the shared thresholds. */
+export type StaffLicenseRenewalBucket =
+  | 'expiredOrOverdue'
+  | 'dueWithin14Days'
+  | 'dueWithin30Days'
+  | 'dueWithin90Days'
+
+/**
+ * Classifies an active license into its mutually exclusive renewals KPI bucket
+ * using the shared `LICENSE_CRITICAL_DAYS` / `LICENSE_WARNING_DAYS` / `LICENSE_INFO_DAYS`
+ * thresholds, or `null` when more than `LICENSE_INFO_DAYS` remain (or no due date is set).
+ */
+export function staffLicenseRenewalBucket(
+  status: LicenseStatusKey,
+  daysUntil: number | null,
+): StaffLicenseRenewalBucket | null {
+  if (status === 'expired' || (daysUntil != null && daysUntil < 0)) {
+    return 'expiredOrOverdue'
+  }
+  if (daysUntil == null) return null
+  if (daysUntil <= LICENSE_CRITICAL_DAYS) return 'dueWithin14Days'
+  if (daysUntil <= LICENSE_WARNING_DAYS) return 'dueWithin30Days'
+  if (daysUntil <= LICENSE_INFO_DAYS) return 'dueWithin90Days'
   return null
 }
 

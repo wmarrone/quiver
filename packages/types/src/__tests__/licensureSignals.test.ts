@@ -6,6 +6,7 @@ import {
   daysUntilIsoDate,
   effectiveLicenseDueDate,
   severityForLicenseDays,
+  staffLicenseRenewalBucket,
   staffLicenseSignal,
 } from '../index.js'
 
@@ -55,14 +56,31 @@ describe('licensureSignals (QVR-152-UNIT-03)', () => {
     expect(sigNone.daysUntil).toBeNull()
     expect(sigNone.severity).toBe('critical')
 
-    const sigRenewalEarlier = staffLicenseSignal(
-      { status: 'active', renewsOn: '2026-06-15', expiresOn: '2026-12-01' },
-      now,
-    )
-    expect(sigRenewalEarlier).toEqual({
+    expect(
+      staffLicenseSignal(
+        { status: 'active', renewsOn: '2026-06-15', expiresOn: '2026-12-01' },
+        now,
+      ),
+    ).toEqual({
       dueDate: '2026-06-15',
       daysUntil: 14,
       severity: 'critical',
     })
+  })
+
+  it('classifies renewals KPI buckets on the shared 14/15, 30/31, 90/91 boundaries and tolerates leading-date timestamps', () => {
+    expect(daysUntilIsoDate('2026-06-15T18:30:00.000Z', now)).toBe(14)
+
+    expect(staffLicenseRenewalBucket('expired', 365)).toBe('expiredOrOverdue')
+    expect(staffLicenseRenewalBucket('expired', null)).toBe('expiredOrOverdue')
+    expect(staffLicenseRenewalBucket('active', -1)).toBe('expiredOrOverdue')
+    expect(staffLicenseRenewalBucket('active', 0)).toBe('dueWithin14Days')
+    expect(staffLicenseRenewalBucket('active', 14)).toBe('dueWithin14Days')
+    expect(staffLicenseRenewalBucket('active', 15)).toBe('dueWithin30Days')
+    expect(staffLicenseRenewalBucket('active', 30)).toBe('dueWithin30Days')
+    expect(staffLicenseRenewalBucket('active', 31)).toBe('dueWithin90Days')
+    expect(staffLicenseRenewalBucket('active', 90)).toBe('dueWithin90Days')
+    expect(staffLicenseRenewalBucket('active', 91)).toBeNull()
+    expect(staffLicenseRenewalBucket('active', null)).toBeNull()
   })
 })

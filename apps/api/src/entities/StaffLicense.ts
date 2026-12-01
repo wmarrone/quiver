@@ -45,13 +45,13 @@ export class StaffLicense {
   @Column({ type: 'varchar', length: 255, nullable: true, name: 'issuing_authority' })
   issuingAuthority!: string | null
 
-  @Column({ type: 'date', nullable: true, name: 'issued_on' })
+  @Column({ type: 'date', nullable: true, name: 'issued_on', utc: true })
   issuedOn!: string | null
 
-  @Column({ type: 'date', nullable: true, name: 'expires_on' })
+  @Column({ type: 'date', nullable: true, name: 'expires_on', utc: true })
   expiresOn!: string | null
 
-  @Column({ type: 'date', nullable: true, name: 'renews_on' })
+  @Column({ type: 'date', nullable: true, name: 'renews_on', utc: true })
   renewsOn!: string | null
 
   /** Code from `LICENSE_STATUSES` in `@quiver/types`. */

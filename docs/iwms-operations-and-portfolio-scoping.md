@@ -12,7 +12,7 @@ This document describes Quiver's **IWMS** (integrated workplace / facilities man
 
 ## 1. What the IWMS layer stores
 
-IWMS is the **operations** half of acquisition → integration → operations. It is non-PHI. Feature keys:
+IWMS is the **operations** half of acquisition → integration → operations. It does not store patient PHI (staff credential tables `staff_profile` and `staff_license` are conservatively classified `phi` in the database sanitizer map so provider identifiers are scrubbed in non-production copies). Feature keys:
 
 | Feature key                     | Surfaces                                                                                                                                      |
 | ------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -35,8 +35,8 @@ Portfolio Operational nav leads with **Practices** and **Locations**, then Agree
 | **Equipment**             | Practice or network                               | Optional allocation to one or more locations (`equipment_location`)                                                                                   |
 | **VendorContract**        | Practice or network                               | Scope: location / practice / **network**                                                                                                              |
 | **OpsLicense**            | Practice or network                               | Business operating permits and registrations; same scope pattern as contracts                                                                         |
-| **StaffProfile**          | Person-anchored (`user_id`, non-PHI)              | Optional 10-digit CMS-Luhn-validated NPI number; shared across practices where the provider holds an active membership                                |
-| **StaffLicense**          | Person-anchored (`user_id`, non-PHI)              | Provider state license (audiologist, hearing aid dispenser, other) with expiration/renewal tracking; one active row per `(user, state, license_type)` |
+| **StaffProfile**          | Person-anchored (`user_id`; sanitize class `phi`) | Optional 10-digit CMS-Luhn-validated NPI number; shared across practices where the provider holds an active membership                                |
+| **StaffLicense**          | Person-anchored (`user_id`; sanitize class `phi`) | Provider state license (audiologist, hearing aid dispenser, other) with expiration/renewal tracking; one active row per `(user, state, license_type)` |
 | **Document**              | Polymorphic host                                  | S3-backed attachments (including per-org `staff` license copies); see [operational-documents-storage.md](operational-documents-storage.md)            |
 | **ExternalCredential**    | Polymorphic host                                  | Portal username/password; password in KMS-encrypted column; see [external-credentials.md](external-credentials.md)                                    |
 

@@ -67,7 +67,7 @@ export function isHostFeatureProblem(result: { kind: string }): result is HostFe
   return result.kind === 'problem' && 'featureGateReason' in result
 }
 
-export function hostFeatureKey(hostType: DocumentHostTypeKey): FeatureKey {
+function hostFeatureKey(hostType: DocumentHostTypeKey): FeatureKey {
   switch (hostType) {
     case 'equipment':
       return 'operational.equipment.manage'
@@ -504,13 +504,13 @@ export async function listDocuments(
   const qb = dataSource
     .getRepository(Document)
     .createQueryBuilder('d')
-    .where('d.orgId = :orgId', { orgId: listOrgId })
     .orderBy('d.updatedAt', 'DESC')
   if (!query.includeDeactivated) {
     qb.andWhere('d.deactivatedAt IS NULL')
   }
 
   if (scope === 'org' || (hostTypeQ == null && hostSlugQ == null) || ownerPracticeSlug != null) {
+    qb.andWhere('d.orgId = :orgId', { orgId: listOrgId })
     // Org-wide registry (self or portfolio practice via ownerPracticeSlug)
     if (scope === 'org' || ownerPracticeSlug != null) {
       const restricted = unrestrictedNonclinicalProblem(principal.nonclinicalScope)
@@ -569,13 +569,10 @@ export async function listDocuments(
     }
     if (hostType === 'staff') {
       const staffScopeOrgIds = await listStaffDocumentScopeOrgIds(dataSource, principal)
-      if (staffScopeOrgIds.length === 0) {
-        return readOk([])
-      }
-      qb.where('d.orgId IN (:...staffScopeOrgIds)', { staffScopeOrgIds })
-      if (!query.includeDeactivated) {
-        qb.andWhere('d.deactivatedAt IS NULL')
-      }
+      if (staffScopeOrgIds.length === 0) return readOk([])
+      qb.andWhere('d.orgId IN (:...staffScopeOrgIds)', { staffScopeOrgIds })
+    } else {
+      qb.andWhere('d.orgId = :orgId', { orgId: listOrgId })
     }
     qb.andWhere('d.hostType = :ht', { ht: hostDef.code })
     qb.andWhere('d.hostId = :hid', { hid: host.hostId })

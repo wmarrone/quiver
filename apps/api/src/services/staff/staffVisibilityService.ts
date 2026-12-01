@@ -19,6 +19,7 @@ import {
 import {
   checkCrossOrgWriteAccess,
   checkEffectiveOrgWriteAccess,
+  crossOrgWriteDeniedProblem,
 } from '../operational/opsScopeWriteTarget'
 import { readableOpsScope } from '../operational/readableOpsScope'
 
@@ -147,13 +148,56 @@ export async function resolveStaffScope(
   }
 }
 
+async function loadProviderLocationsByUser(
+  db: DataSource,
+  scope: ResolvedStaffScope,
+  userIds: readonly number[],
+): Promise<Map<number, StaffLocationRef[]>> {
+  const inScopeLocById = new Map(scope.locations.map((l) => [l.id, l]))
+  const inScopeLocIds = [...inScopeLocById.keys()]
+  const locsByUserId = new Map<number, StaffLocationRef[]>()
+  if (inScopeLocIds.length === 0 || userIds.length === 0) return locsByUserId
+
+  const userLocs = await db.getRepository(UserLocation).find({
+    where: { userId: In([...userIds]), locationId: In(inScopeLocIds) },
+  })
+  for (const ul of userLocs) {
+    const loc = inScopeLocById.get(ul.locationId)
+    if (loc == null) continue
+    const list = locsByUserId.get(ul.userId) ?? []
+    list.push({ slug: loc.slug, name: loc.name, ownerOrgSlug: loc.ownerOrgSlug })
+    locsByUserId.set(ul.userId, list)
+  }
+  return locsByUserId
+}
+
+function matchesProviderFilters(
+  user: User,
+  practices: readonly StaffOrgRef[],
+  locs: readonly StaffLocationRef[],
+  filters: StaffVisibilityFilters,
+  qNorm: string,
+): boolean {
+  if (filters.practiceSlug != null && !practices.some((p) => p.slug === filters.practiceSlug)) {
+    return false
+  }
+  if (filters.locationSlug != null && !locs.some((l) => l.slug === filters.locationSlug)) {
+    return false
+  }
+  if (qNorm.length > 0) {
+    const full = `${user.firstName} ${user.lastName}`.toLowerCase()
+    const rev = `${user.lastName} ${user.firstName}`.toLowerCase()
+    if (!full.includes(qNorm) && !rev.includes(qNorm)) return false
+  }
+  return true
+}
+
 export async function loadVisibleProviders(
   db: DataSource,
   scope: ResolvedStaffScope,
   filters: StaffVisibilityFilters = {},
 ): Promise<VisibleProviderRecord[]> {
-  if (scope.scopeOrgIds.length === 0) return []
-  if (scope.nonclinicalScope.kind === 'none') return []
+  if (scope.scopeOrgIds.length === 0 || scope.nonclinicalScope.kind === 'none') return []
   if (scope.nonclinicalScope.kind === 'units' && scope.nonclinicalScope.locationIds.length === 0) {
     return []
   }
@@ -168,15 +212,7 @@ export async function loadVisibleProviders(
     .andWhere('u.deactivatedAt IS NULL')
     .getMany()
 
-  if (memberships.length === 0) return []
-
-  const byUserId = new Map<
-    number,
-    {
-      user: User
-      orgIds: Set<number>
-    }
-  >()
+  const byUserId = new Map<number, { user: User; orgIds: Set<number> }>()
   for (const m of memberships) {
     if (!scope.orgsById.has(m.orgId)) continue
     let entry = byUserId.get(m.userId)
@@ -186,36 +222,16 @@ export async function loadVisibleProviders(
     }
     entry.orgIds.add(m.orgId)
   }
+  if (byUserId.size === 0) return []
 
-  const userIds = [...byUserId.keys()]
-  if (userIds.length === 0) return []
-
-  const inScopeLocById = new Map(scope.locations.map((l) => [l.id, l]))
-  const inScopeLocIds = [...inScopeLocById.keys()]
-  const locsByUserId = new Map<number, StaffLocationRef[]>()
-
-  if (inScopeLocIds.length > 0) {
-    const userLocs = await db.getRepository(UserLocation).find({
-      where: { userId: In(userIds), locationId: In(inScopeLocIds) },
-    })
-    for (const ul of userLocs) {
-      const loc = inScopeLocById.get(ul.locationId)
-      if (loc == null) continue
-      const list = locsByUserId.get(ul.userId) ?? []
-      list.push({ slug: loc.slug, name: loc.name, ownerOrgSlug: loc.ownerOrgSlug })
-      locsByUserId.set(ul.userId, list)
-    }
-  }
-
+  const locsByUserId = await loadProviderLocationsByUser(db, scope, [...byUserId.keys()])
   const qNorm = filters.q?.trim().toLowerCase() ?? ''
   const out: VisibleProviderRecord[] = []
 
   for (const [userId, entry] of byUserId) {
     const locs = (locsByUserId.get(userId) ?? []).sort((a, b) => a.name.localeCompare(b.name))
     // BH152R2-1: unit-scoped callers only see providers with >= 1 user_location in scope.
-    if (scope.nonclinicalScope.kind === 'units' && locs.length === 0) {
-      continue
-    }
+    if (scope.nonclinicalScope.kind === 'units' && locs.length === 0) continue
 
     const orgIds = [...entry.orgIds].sort((a, b) => a - b)
     const practices = orgIds
@@ -223,19 +239,7 @@ export async function loadVisibleProviders(
       .filter((o): o is StaffOrgRef => o != null)
       .sort((a, b) => a.name.localeCompare(b.name))
 
-    if (filters.practiceSlug != null && !practices.some((p) => p.slug === filters.practiceSlug)) {
-      continue
-    }
-    if (filters.locationSlug != null && !locs.some((l) => l.slug === filters.locationSlug)) {
-      continue
-    }
-    if (qNorm.length > 0) {
-      const full = `${entry.user.firstName} ${entry.user.lastName}`.toLowerCase()
-      const rev = `${entry.user.lastName} ${entry.user.firstName}`.toLowerCase()
-      if (!full.includes(qNorm) && !rev.includes(qNorm)) {
-        continue
-      }
-    }
+    if (!matchesProviderFilters(entry.user, practices, locs, filters, qNorm)) continue
 
     out.push({
       userId,
@@ -248,15 +252,12 @@ export async function loadVisibleProviders(
     })
   }
 
-  out.sort((a, b) => {
-    const lastCmp = a.lastName.localeCompare(b.lastName)
-    if (lastCmp !== 0) return lastCmp
-    const firstCmp = a.firstName.localeCompare(b.firstName)
-    if (firstCmp !== 0) return firstCmp
-    return a.userSlug.localeCompare(b.userSlug)
-  })
-
-  return out
+  return out.sort(
+    (a, b) =>
+      a.lastName.localeCompare(b.lastName) ||
+      a.firstName.localeCompare(b.firstName) ||
+      a.userSlug.localeCompare(b.userSlug),
+  )
 }
 
 async function resolveVisibleStaffForUser(
@@ -404,15 +405,7 @@ export async function assertStaffWritable(
   }
 
   if (writableOrgIds.length === 0) {
-    return (
-      firstDenial ??
-      problemResult(
-        403,
-        PROBLEM_TYPES.crossOrgDenied,
-        'Cross-organization access denied',
-        'Full access to the target practice is required to create or update operational records there',
-      )
-    )
+    return firstDenial ?? crossOrgWriteDeniedProblem()
   }
 
   return {

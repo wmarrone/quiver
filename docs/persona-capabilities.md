@@ -324,14 +324,14 @@ Manages clinic facilities — real estate/leases, utilities, equipment & assets.
 
 **Feature keys:** `operational.facilities.manage`, `operational.equipment.manage`, `operational.staff.manage`.
 
-| Capability                    | Status  | Notes                                                                                                                           |
-| ----------------------------- | ------- | ------------------------------------------------------------------------------------------------------------------------------- |
-| Facilities management         | Shipped | Track ownership, lease, and maintenance for practice locations                                                                  |
-| Equipment / asset management  | Shipped | Audiology & related equipment with financial history, calibration, certification                                                |
-| Staff & licensure management  | Shipped | Track provider NPI numbers, state licenses, upcoming renewals, and org-scoped license copy uploads (`operational.staff.manage`) |
-| Central facilities/asset view | Shipped | Replaces scattered per-clinic tracking                                                                                          |
-| Utilities / lease tracking    | Shipped | Part of IWMS facilities scope                                                                                                   |
-| External credentials          | Shipped | Secure portal username/password on vendors, contracts, locations, etc. (`facilities.manage` / equipment host)                   |
+| Capability                    | Status    | Notes                                                                                                                           |
+| ----------------------------- | --------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| Facilities management         | Shipped   | Track ownership, lease, and maintenance for practice locations                                                                  |
+| Equipment / asset management  | Shipped   | Audiology & related equipment with financial history, calibration, certification                                                |
+| Staff & licensure management  | (planned) | Track provider NPI numbers, state licenses, upcoming renewals, and org-scoped license copy uploads (`operational.staff.manage`) |
+| Central facilities/asset view | Shipped   | Replaces scattered per-clinic tracking                                                                                          |
+| Utilities / lease tracking    | Shipped   | Part of IWMS facilities scope                                                                                                   |
+| External credentials          | Shipped   | Secure portal username/password on vendors, contracts, locations, etc. (`facilities.manage` / equipment host)                   |
 
 ---
 

@@ -22,12 +22,14 @@ import {
 } from '../services/audit/AuditLogWriter'
 import { logNonclinicalScopeDenial } from '../services/authz/resolveNonclinicalScope'
 import {
-  createStaffLicense,
-  deactivateStaffLicense,
   getStaffProviderDetail,
   listStaffLicenseRenewals,
   listStaffProviderLicenses,
   listStaffProviders,
+} from '../services/staff/staffLicenseReads'
+import {
+  createStaffLicense,
+  deactivateStaffLicense,
   updateStaffLicense,
 } from '../services/staff/staffLicenseService'
 import { updateStaffProfile } from '../services/staff/staffProfileService'

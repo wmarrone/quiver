@@ -128,6 +128,7 @@ describeDb(
       const unitApp = makeStaffApp(mgrA, practiceA, {
         nonclinicalScope: {
           kind: 'units',
+          operatingUnitIds: [1],
           locationIds: [locActive.id, locDeactivated.id],
           operatingUnitSlugs: ['ou1'],
         },
@@ -191,6 +192,60 @@ describeDb(
       await request(netSubsetApp).get(`/api/staff/${provB.slug}`).expect(404)
       await request(netSubsetApp).get(`/api/staff/${provNetOnly.slug}`).expect(404)
 
+      // 6b. View-only portfolio grant (Network org_user, non-admin, operational.staff.manage granted):
+      // GET endpoints succeed (200); license POST/PATCH/DELETE and NPI PATCH return 403 cross-org-denied
+      const existingLic = await request(mgrAApp)
+        .post(`/api/staff/${provA1.slug}/licenses`)
+        .send({
+          state: 'OR',
+          licenseType: 'audiologist',
+          licenseNumber: 'OR-VO-100',
+          expiresOn: isoDateOffset(90),
+          status: 'active',
+        })
+        .expect(201)
+      const existingLicSlug = existingLic.body.slug as string
+
+      await setStaffFeatureGrant(network.id, 'org_user', true, 'operational.staff.manage')
+      const netViewOnly = await makeStaffUser({
+        org: network,
+        firstName: 'Net',
+        lastName: 'ViewOnly',
+        isAdmin: false,
+      })
+      await seedNetworkStaffAssignment(netViewOnly.id, network.id, { allPractices: true })
+      const netViewOnlyApp = makeStaffApp(netViewOnly, network, {
+        isAdmin: false,
+        roleKeys: ['org_user'],
+      })
+      await request(netViewOnlyApp).get('/api/staff').expect(200)
+      await request(netViewOnlyApp).get(`/api/staff/${provA1.slug}`).expect(200)
+      await request(netViewOnlyApp).get('/api/staff/licenses').expect(200)
+      await request(netViewOnlyApp).get(`/api/staff/${provA1.slug}/licenses`).expect(200)
+
+      const voCreate = await request(netViewOnlyApp)
+        .post(`/api/staff/${provA1.slug}/licenses`)
+        .send({ state: 'WA', licenseType: 'audiologist', licenseNumber: 'WA-VO', status: 'active' })
+        .expect(403)
+      expect(voCreate.body.type).toContain('cross-org-denied')
+
+      const voPatch = await request(netViewOnlyApp)
+        .patch(`/api/staff/${provA1.slug}/licenses/${existingLicSlug}`)
+        .send({ notes: 'Blocked' })
+        .expect(403)
+      expect(voPatch.body.type).toContain('cross-org-denied')
+
+      const voDelete = await request(netViewOnlyApp)
+        .delete(`/api/staff/${provA1.slug}/licenses/${existingLicSlug}`)
+        .expect(403)
+      expect(voDelete.body.type).toContain('cross-org-denied')
+
+      const voNpi = await request(netViewOnlyApp)
+        .patch(`/api/staff/${provA1.slug}/profile`)
+        .send({ npiNumber: '1234567893' })
+        .expect(403)
+      expect(voNpi.body.type).toContain('cross-org-denied')
+
       // 7. Support Service org with 0 member practices can read & write its own providers when granted
       const supAdmin = await makeStaffUser({
         org: supportService,
@@ -215,7 +270,7 @@ describeDb(
         .expect(201)
     })
 
-    it('QVR-152-API-07: assistant bearer token is denied on staff documents (list, get, create)', async () => {
+    it('QVR-152-API-07: assistant bearer token is denied on every staff document route (list, get, download-url, content, create, confirm, patch, delete)', async () => {
       const practice = await makeStaffOrg('AssistantDenyPrac', PRACTICE_TYPE)
       const mgr = await makeStaffUser({
         org: practice,
@@ -231,7 +286,7 @@ describeDb(
       })
 
       const humanApp = makeStaffApp(mgr, practice)
-      // Upload a real staff license doc as human first
+      // Upload a confirmed staff license doc and a pending doc as human first
       const docCreate = await request(humanApp)
         .post('/api/documents')
         .send({
@@ -245,6 +300,21 @@ describeDb(
         })
         .expect(201)
       const docSlug = docCreate.body.document.slug as string
+      await request(humanApp).post(`/api/documents/${docSlug}/confirm`).send({}).expect(200)
+
+      const pendingCreate = await request(humanApp)
+        .post('/api/documents')
+        .send({
+          hostType: 'staff',
+          hostSlug: provider.slug,
+          documentType: 'license',
+          title: 'Pending License PDF',
+          fileName: 'pending-license.pdf',
+          contentType: 'application/pdf',
+          byteSize: 1024,
+        })
+        .expect(201)
+      const pendingSlug = pendingCreate.body.document.slug as string
 
       // Now call as assistant_bearer principal — every staff document endpoint returns 403!
       const assistantApp = makeStaffApp(mgr, practice, { authnMethod: 'assistant_bearer' })
@@ -253,6 +323,7 @@ describeDb(
         .expect(403)
       await request(assistantApp).get(`/api/documents/${docSlug}`).expect(403)
       await request(assistantApp).get(`/api/documents/${docSlug}/download-url`).expect(403)
+      await request(assistantApp).get(`/api/documents/${docSlug}/content`).expect(403)
       await request(assistantApp)
         .post('/api/documents')
         .send({
@@ -265,6 +336,12 @@ describeDb(
           byteSize: 1024,
         })
         .expect(403)
+      await request(assistantApp).post(`/api/documents/${pendingSlug}/confirm`).send({}).expect(403)
+      await request(assistantApp)
+        .patch(`/api/documents/${docSlug}`)
+        .send({ title: 'Blocked Edit' })
+        .expect(403)
+      await request(assistantApp).delete(`/api/documents/${docSlug}`).expect(403)
     })
   },
 )

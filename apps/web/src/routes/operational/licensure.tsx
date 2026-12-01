@@ -1,12 +1,16 @@
 import { EmptyState } from '@/components/common/EmptyState'
 import { QueryError } from '@/components/common/QueryError'
+import { LicensureSummaryStrip } from '@/components/operational/LicensureSummaryStrip'
 import { formatDueLabel } from '@/components/operational/opsSignals'
+import {
+  severityBadgeVariant,
+  staffLicenseTypeLabel,
+} from '@/components/operational/staffLicenseDisplay'
 import { useActiveOrgName } from '@/hooks/useActiveOrgName'
 import { useStaffRenewals } from '@/hooks/useStaff'
 import { formatDate } from '@/lib/format'
 import { Badge } from '@quiver/core-ui/components/ui/badge'
 import { Button } from '@quiver/core-ui/components/ui/button'
-import { Card, CardContent, CardHeader, CardTitle } from '@quiver/core-ui/components/ui/card'
 import { Input } from '@quiver/core-ui/components/ui/input'
 import {
   Select,
@@ -24,32 +28,12 @@ import {
   TableHeader,
   TableRow,
 } from '@quiver/core-ui/components/ui/table'
-import {
-  LICENSE_STATUS_BY_KEY,
-  STAFF_LICENSE_TYPE_BY_KEY,
-  type LicenseSignalSeverity,
-  type StaffLicenseRenewalsWindowKey,
-} from '@quiver/types'
+import { LICENSE_STATUS_BY_KEY, type StaffLicenseRenewalsWindowKey } from '@quiver/types'
 import { BadgeCheck } from 'lucide-react'
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 
 const ALL_VALUE = '__all__'
-
-function severityBadgeVariant(
-  severity: LicenseSignalSeverity | null,
-): 'destructive' | 'secondary' | 'outline' {
-  if (severity === 'critical') return 'destructive'
-  if (severity === 'warning') return 'secondary'
-  return 'outline'
-}
-
-function staffLicenseTypeLabel(key: string | null, unknownLabel: string | null): string {
-  if (key != null) {
-    return STAFF_LICENSE_TYPE_BY_KEY.get(key)?.name ?? key
-  }
-  return unknownLabel ?? 'Unknown'
-}
 
 export default function OperationalLicensureRoute() {
   const orgName = useActiveOrgName()
@@ -67,7 +51,6 @@ export default function OperationalLicensureRoute() {
     ...(search.trim().length > 0 ? { q: search.trim() } : {}),
   })
 
-  const summary = renewalsQuery.data?.summary
   const practices = renewalsQuery.data?.filterOptions.practices ?? []
   const locations = renewalsQuery.data?.filterOptions.locations ?? []
   const states = renewalsQuery.data?.filterOptions.states ?? []
@@ -87,68 +70,10 @@ export default function OperationalLicensureRoute() {
         </Button>
       </div>
 
-      {renewalsQuery.isLoading ? (
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-          <Skeleton className="h-24 w-full" />
-          <Skeleton className="h-24 w-full" />
-          <Skeleton className="h-24 w-full" />
-          <Skeleton className="h-24 w-full" />
-        </div>
-      ) : summary != null ? (
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-          <Card>
-            <CardHeader className="pb-2">
-              <CardTitle className="text-muted-foreground text-xs font-medium uppercase tracking-wide">
-                Expired / Overdue
-              </CardTitle>
-            </CardHeader>
-            <CardContent>
-              <div
-                className={
-                  summary.expiredOrOverdue > 0
-                    ? 'text-destructive text-2xl font-bold tabular-nums'
-                    : 'text-2xl font-bold tabular-nums'
-                }
-              >
-                {summary.expiredOrOverdue}
-              </div>
-            </CardContent>
-          </Card>
-
-          <Card>
-            <CardHeader className="pb-2">
-              <CardTitle className="text-muted-foreground text-xs font-medium uppercase tracking-wide">
-                Due in 0–14 days
-              </CardTitle>
-            </CardHeader>
-            <CardContent>
-              <div className="text-2xl font-bold tabular-nums">{summary.dueWithin14Days}</div>
-            </CardContent>
-          </Card>
-
-          <Card>
-            <CardHeader className="pb-2">
-              <CardTitle className="text-muted-foreground text-xs font-medium uppercase tracking-wide">
-                Due in 15–30 days
-              </CardTitle>
-            </CardHeader>
-            <CardContent>
-              <div className="text-2xl font-bold tabular-nums">{summary.dueWithin30Days}</div>
-            </CardContent>
-          </Card>
-
-          <Card>
-            <CardHeader className="pb-2">
-              <CardTitle className="text-muted-foreground text-xs font-medium uppercase tracking-wide">
-                Due in 31–90 days
-              </CardTitle>
-            </CardHeader>
-            <CardContent>
-              <div className="text-2xl font-bold tabular-nums">{summary.dueWithin90Days}</div>
-            </CardContent>
-          </Card>
-        </div>
-      ) : null}
+      <LicensureSummaryStrip
+        isLoading={renewalsQuery.isLoading}
+        summary={renewalsQuery.data?.summary}
+      />
 
       <div className="flex flex-wrap items-center gap-3">
         <Select
@@ -167,8 +92,8 @@ export default function OperationalLicensureRoute() {
         </Select>
 
         <Input
-          aria-label="Search licenses"
-          placeholder="Search provider or license #…"
+          aria-label="Search by provider name"
+          placeholder="Search by provider name…"
           value={search}
           onChange={(e) => setSearch(e.target.value)}
           className="w-60"

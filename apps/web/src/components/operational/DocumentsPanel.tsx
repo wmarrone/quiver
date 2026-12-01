@@ -58,6 +58,10 @@ type DocumentsPanelProps = {
   hostType: DocumentHostTypeKey
   hostSlug: string
   hostLabel: string
+  /** Optional custom heading (defaults to "Documents"). */
+  heading?: string
+  /** Optional custom description (defaults to "Reference files for {hostLabel}."). */
+  description?: string
   /** When true, render inline (no sheet). Default false uses sheet controlled by open/onOpenChange. */
   inline?: boolean
   open?: boolean
@@ -296,18 +300,22 @@ export function DocumentsPanel({
   hostType,
   hostSlug,
   hostLabel,
+  heading = 'Documents',
+  description,
   inline = false,
   open = false,
   onOpenChange,
   defaultDocumentType,
   allowedDocumentTypes,
 }: DocumentsPanelProps) {
+  const resolvedDescription = description ?? `Reference files for ${hostLabel}.`
+
   if (inline) {
     return (
       <div className="space-y-3">
         <div>
-          <h2 className="text-lg font-semibold tracking-tight">Documents</h2>
-          <p className="text-muted-foreground text-sm">Reference files for {hostLabel}.</p>
+          <h2 className="text-lg font-semibold tracking-tight">{heading}</h2>
+          <p className="text-muted-foreground text-sm">{resolvedDescription}</p>
         </div>
         <DocumentsListBody
           hostType={hostType}
@@ -323,8 +331,8 @@ export function DocumentsPanel({
     <Sheet open={open} onOpenChange={onOpenChange}>
       <SheetContent className="flex h-full w-full flex-col gap-0 overflow-hidden p-0 sm:max-w-xl">
         <SheetHeader className="border-border shrink-0 space-y-1 border-b px-6 pb-4 pr-14 pt-6">
-          <SheetTitle>Documents</SheetTitle>
-          <SheetDescription>Reference files for {hostLabel}.</SheetDescription>
+          <SheetTitle>{heading}</SheetTitle>
+          <SheetDescription>{resolvedDescription}</SheetDescription>
         </SheetHeader>
         <div className="min-h-0 flex-1 overflow-y-auto px-6 py-4">
           {open ? (

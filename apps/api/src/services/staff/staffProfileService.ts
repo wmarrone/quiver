@@ -4,7 +4,7 @@ import { StaffProfile } from '../../entities/StaffProfile'
 import type { ProblemResult } from '../../middleware/problemJson'
 import type { Principal } from '../../types/principal'
 import { insertAuditLogRowTx } from '../audit/AuditLogWriter'
-import type { StaffAuditRowBuilder } from './staffLicenseService'
+import { lockUserRowTx, type StaffAuditRowBuilder } from './staffTxHelpers'
 import {
   assertStaffVisible,
   assertStaffWritable,
@@ -13,6 +13,8 @@ import {
 
 /**
  * Updates `staff_profile` (currently `npiNumber`) atomically with its `audit_log` row.
+ * `patchStaffProfileRequestSchema` strictly requires `npiNumber` (`string | null`); if an internal
+ * caller passes `npiNumber === undefined`, no write or audit row is emitted.
  * Duplicate NPI warning is strictly scoped to the caller's visible providers (`R-C6` / `BH152R-4`).
  */
 export async function updateStaffProfile(
@@ -29,18 +31,29 @@ export async function updateStaffProfile(
   const writeRes = await assertStaffWritable(db, principal, staff)
   if (writeRes.kind === 'problem') return writeRes
 
-  const nextNpi = body.npiNumber !== undefined ? body.npiNumber : null
+  if (body.npiNumber === undefined) {
+    const existing = await db.getRepository(StaffProfile).findOne({
+      where: { userId: staff.userId },
+    })
+    return {
+      kind: 'ok',
+      data: {
+        userSlug: staff.userSlug,
+        npiNumber: existing?.npiNumber ?? null,
+        duplicateNpiWarning: false,
+        updatedAt: (existing?.updatedAt ?? new Date()).toISOString(),
+      },
+    }
+  }
 
+  const nextNpi = body.npiNumber
   const saved = await db.transaction(async (em) => {
-    await em.query('SELECT id FROM `user` WHERE id = ? FOR UPDATE', [staff.userId])
+    await lockUserRowTx(em, staff.userId)
     const repo = em.getRepository(StaffProfile)
     let profile = await repo.findOne({ where: { userId: staff.userId } })
     if (profile == null) {
-      profile = repo.create({
-        userId: staff.userId,
-        npiNumber: nextNpi,
-      })
-    } else if (body.npiNumber !== undefined) {
+      profile = repo.create({ userId: staff.userId, npiNumber: nextNpi })
+    } else {
       profile.npiNumber = nextNpi
     }
     const persisted = await repo.save(profile)

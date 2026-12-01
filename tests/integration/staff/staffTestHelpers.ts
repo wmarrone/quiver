@@ -34,6 +34,8 @@ export const STAKEHOLDER_CTX = RELATIONSHIP_CONTEXT_BY_KEY.get('stakeholder')!.c
 export const SUPPORT_SERVICE_CTX = RELATIONSHIP_CONTEXT_BY_KEY.get('support_service')!.code
 
 export function makeStaffStorageMock(): DocumentStorageService {
+  const pdfBytes = new Uint8Array(1024)
+  pdfBytes.set([0x25, 0x50, 0x44, 0x46, 0x2d])
   return {
     getExpiresInSeconds: () => 300,
     presignPost: async () => ({ url: 'https://example.invalid/post', fields: { key: 'k' } }),
@@ -45,7 +47,7 @@ export function makeStaffStorageMock(): DocumentStorageService {
       contentType: 'application/pdf',
     }),
     getObjectBytes: async () => ({
-      bytes: new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2d]),
+      bytes: pdfBytes,
       contentType: 'application/pdf',
     }),
   } as unknown as DocumentStorageService

@@ -176,8 +176,8 @@ export function StaffLicenseFormDialog({
                 control={form.control}
                 name="state"
                 render={({ field }) => (
-                  <Select value={field.value || undefined} onValueChange={field.onChange}>
-                    <FieldSelectTrigger>
+                  <Select value={field.value} onValueChange={field.onChange}>
+                    <FieldSelectTrigger aria-label="State">
                       <SelectValue placeholder="Select state…" />
                     </FieldSelectTrigger>
                     <SelectContent>
@@ -202,7 +202,7 @@ export function StaffLicenseFormDialog({
                 name="licenseType"
                 render={({ field }) => (
                   <Select value={field.value} onValueChange={field.onChange}>
-                    <FieldSelectTrigger>
+                    <FieldSelectTrigger aria-label="License type">
                       <SelectValue />
                     </FieldSelectTrigger>
                     <SelectContent>
@@ -278,7 +278,7 @@ export function StaffLicenseFormDialog({
                 name="status"
                 render={({ field }) => (
                   <Select value={field.value} onValueChange={field.onChange}>
-                    <FieldSelectTrigger>
+                    <FieldSelectTrigger aria-label="Status">
                       <SelectValue />
                     </FieldSelectTrigger>
                     <SelectContent>

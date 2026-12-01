@@ -1,6 +1,6 @@
 import type { MigrationInterface, QueryRunner } from 'typeorm'
 
-export const STAFF_MANAGE_FEATURE_BACKFILL_ACTOR = '1745645100146-OperationalStaffManageFeature'
+const STAFF_MANAGE_FEATURE_BACKFILL_ACTOR = '1745645100146-OperationalStaffManageFeature'
 
 const FEATURE_KEY = 'operational.staff.manage'
 
