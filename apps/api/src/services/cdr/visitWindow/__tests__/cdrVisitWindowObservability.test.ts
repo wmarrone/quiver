@@ -2,6 +2,7 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { PLATFORM_JOB_CATALOG } from '@quiver/types'
+import { WATCHDOG_FAILURE_LOG_LINE } from '../../../../jobs/cdr-harvest/watchdogExit'
 import { VISIT_WINDOW_LOG_PREFIX } from '../constants'
 
 const REPO_ROOT = path.resolve(__dirname, '../../../../../../..')
@@ -79,6 +80,7 @@ describe('CDR visit-window observability, job catalog, routes, and docs (QVR-247
         `${VISIT_WINDOW_LOG_PREFIX} org=acme status=failed reason=auth`,
       ),
     ).toBe(true)
+    expect(matchesCloudWatchFilter(failedPattern, WATCHDOG_FAILURE_LOG_LINE)).toBe(true)
   })
 
   it('registers cdr_visit_window in PLATFORM_JOB_CATALOG (8 total jobs, 5-minute cadence)', () => {
@@ -94,7 +96,14 @@ describe('CDR visit-window observability, job catalog, routes, and docs (QVR-247
       {
         repoDoc: 'docs/cdr-ingest-and-clinical-review-operations.md',
         operatorCopy: 'apps/api/content/operator-docs/cdr-ingest-and-clinical-review-operations.md',
-        mustContain: ['Visit-window refresh', 'suno.visitWindowRefreshEnabled', '06:00–21:00'],
+        mustContain: [
+          'Visit-window refresh',
+          'suno.visitWindowRefreshEnabled',
+          '06:00–21:00',
+          'Visit window (catch-up)',
+          WATCHDOG_FAILURE_LOG_LINE,
+          'not `job_overdue`',
+        ],
       },
       {
         repoDoc: 'docs/background-processes.md',

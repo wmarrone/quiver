@@ -35,6 +35,7 @@ import {
 import { runWithJobHeartbeat } from '../../services/jobs/jobHeartbeat'
 import { Org } from '../../entities/Org'
 import { parseCdrHarvestArgs } from './parseArgs'
+import { createVisitWindowHardExitHandler } from './watchdogExit'
 
 async function resolveOrgFilter(
   orgRaw: string | undefined,
@@ -58,14 +59,15 @@ let shuttingDown = false
 async function releaseHeldLeasesAndClose(): Promise<void> {
   if (!AppDataSource.isInitialized) return
   visitWindowAbort?.abort()
-  await interruptInFlightIngests(AppDataSource)
+  const releaseTasks: Array<Promise<unknown>> = [interruptInFlightIngests(AppDataSource)]
   if (lockHolder != null) {
-    await releaseAllLeasesForHolder(AppDataSource, lockHolder)
+    releaseTasks.push(releaseAllLeasesForHolder(AppDataSource, lockHolder))
   }
   if (visitWindowTickHolder != null) {
-    await releaseVisitWindowTickLease(AppDataSource, visitWindowTickHolder)
+    releaseTasks.push(releaseVisitWindowTickLease(AppDataSource, visitWindowTickHolder))
   }
-  await AppDataSource.destroy()
+  await Promise.allSettled(releaseTasks)
+  await AppDataSource.destroy().catch(() => undefined)
 }
 
 async function shutdown(signal: string): Promise<void> {
@@ -99,6 +101,17 @@ async function runVisitWindowMode(opts: {
       `${opts.orgRaw != null ? ` org=${opts.orgRaw}` : ''}`,
   )
 
+  const handleHardExit = createVisitWindowHardExitHandler({
+    release: async () => {
+      shuttingDown = true
+      stopAcceptingNewIngest()
+      await releaseHeldLeasesAndClose()
+    },
+    exit: (code) => {
+      process.exit(code)
+    },
+  })
+
   const execVisitWindow = async () => {
     const result = await runVisitWindowRefreshTick(
       {
@@ -107,8 +120,7 @@ async function runVisitWindowMode(opts: {
         platformSettings: opts.platformSettings,
         holderId,
         onHardExit: () => {
-          console.error('[cdr-harvest] Failed: visit-window hard-exit watchdog expired')
-          process.exit(1)
+          void handleHardExit()
         },
       },
       { ...opts.orgFilter, signal: visitWindowAbort?.signal },
