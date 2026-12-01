@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import { Readable, Writable } from 'node:stream'
 import type { Request, Response } from 'express'
 import express from 'express'
@@ -35,15 +36,22 @@ vi.mock('../../services/featureAccess/FeatureAccessResolver', () => ({
 
 import { readableOpsScope } from '../../services/operational/readableOpsScope'
 
-function mockRes(options?: { abortAfterChunks?: number; onChunk?: (chunk: Buffer) => void }) {
+function mockRes(options?: {
+  abortAfterChunks?: number
+  onChunk?: (chunk: Buffer) => void
+  /** Skip retaining the body. The 100 MiB stream test must not copy every chunk. */
+  discardBody?: boolean
+}) {
   const chunks: Buffer[] = []
   const res = Object.assign(
     new Writable({
       write(chunk, _encoding, callback) {
         const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk)
         options?.onChunk?.(buf)
-        chunks.push(buf)
-        res.body = Buffer.concat(chunks)
+        if (options?.discardBody !== true) {
+          chunks.push(buf)
+          res.body = Buffer.concat(chunks)
+        }
         res.headersSent = true
         if (options?.abortAfterChunks != null && chunks.length >= options.abortAfterChunks) {
           res.destroy()
@@ -1179,8 +1187,7 @@ describe('documentController', () => {
 
   it('QVR-180-API-06 keeps four 100 MiB downloads inside a 1 MiB gap and matches the byte pattern', async () => {
     const total = 100 * 1024 * 1024
-    const chunkSize = 64 * 1024
-    const expected = expectedPatternHash(total, chunkSize)
+    const expected = expectedPatternDigest(total)
     documentRepo.findOne = vi.fn().mockResolvedValue(
       storedRow({
         byteSize: String(total),
@@ -1191,8 +1198,8 @@ describe('documentController', () => {
 
     async function oneDownload() {
       const counter = { pulled: 0, written: 0, ended: false, firstBeforeEnd: false }
-      const hash = { value: 2166136261 }
-      const source = patternedSource(total, chunkSize, counter)
+      const hash = createHash('sha256')
+      const source = patternedSource(total, counter)
       source.on('end', () => {
         counter.ended = true
       })
@@ -1211,17 +1218,18 @@ describe('documentController', () => {
         }),
       } as unknown as DocumentStorageService
       const res = mockRes({
+        discardBody: true,
         onChunk(chunk) {
           counter.written += chunk.length
           if (counter.written === chunk.length) counter.firstBeforeEnd = !counter.ended
-          hash.value = fnv1a(hash.value, chunk)
+          hash.update(chunk)
         },
       })
       const c = createDocumentController(dataSource as never, localStorage)
       await c.content(principalReq({ audit: { log: vi.fn() }, query: {} }), res, vi.fn())
       expect(counter.firstBeforeEnd).toBe(true)
       expect(counter.written).toBe(total)
-      expect(hash.value).toBe(expected)
+      expect(hash.digest('hex')).toBe(expected)
       expect(res.statusCode).toBe(200)
     }
 
@@ -1229,49 +1237,37 @@ describe('documentController', () => {
   }, 120_000)
 })
 
-const FNV_OFFSET = 2166136261
-const FNV_PRIME = 16777619
+const PATTERN_CHUNK = 64 * 1024
+const patternTile = Buffer.alloc(PATTERN_CHUNK)
+for (let i = 0; i < patternTile.length; i += 1) patternTile[i] = i & 0xff
 
-function fnv1a(hash: number, bytes: Uint8Array): number {
-  let next = hash
-  for (let i = 0; i < bytes.length; i += 1) {
-    next ^= bytes[i]!
-    next = Math.imul(next, FNV_PRIME)
+function expectedPatternDigest(total: number): string {
+  const hash = createHash('sha256')
+  let offset = 0
+  while (offset < total) {
+    const n = Math.min(PATTERN_CHUNK, total - offset)
+    hash.update(n === PATTERN_CHUNK ? patternTile : patternTile.subarray(0, n))
+    offset += n
   }
-  return next >>> 0
+  return hash.digest('hex')
 }
 
-function expectedPatternHash(total: number, chunkSize: number): number {
-  let hash = FNV_OFFSET
-  const buf = Buffer.alloc(chunkSize)
-  for (let offset = 0; offset < total; offset += chunkSize) {
-    const n = Math.min(chunkSize, total - offset)
-    for (let i = 0; i < n; i += 1) buf[i] = (offset + i) & 0xff
-    hash = fnv1a(hash, buf.subarray(0, n))
-  }
-  return hash
-}
-
-function patternedSource(
-  total: number,
-  chunkSize: number,
-  counter: { pulled: number; written: number },
-): Readable {
+function patternedSource(total: number, counter: { pulled: number; written: number }): Readable {
   let offset = 0
   return new Readable({
-    highWaterMark: chunkSize,
+    highWaterMark: PATTERN_CHUNK,
     read() {
       if (offset >= total) {
         this.push(null)
         return
       }
-      const n = Math.min(chunkSize, total - offset)
+      const n = Math.min(PATTERN_CHUNK, total - offset)
       if (counter.pulled + n - counter.written > 1024 * 1024) {
         this.destroy(new Error('PullAhead'))
         return
       }
       const buf = Buffer.allocUnsafe(n)
-      for (let i = 0; i < n; i += 1) buf[i] = (offset + i) & 0xff
+      patternTile.copy(buf, 0, 0, n)
       offset += n
       counter.pulled += n
       this.push(buf)
