@@ -139,10 +139,13 @@ async function checkLeaseCap(
     (row) => isUnexpired(row, now) && SCHEDULED_LEASE_CLASSES.includes(row.class),
   )
   if (unexpiredScheduled.length >= opts.caps.maxConcurrent) {
+    const blockedByVisitWindow = unexpiredScheduled.some((row) =>
+      isVisitWindowLeaseHolder(row.holder),
+    )
     return {
       ok: false,
       reason: 'concurrency-cap',
-      blockedByVisitWindow: unexpiredScheduled.some((row) => isVisitWindowLeaseHolder(row.holder)),
+      ...(blockedByVisitWindow ? { blockedByVisitWindow: true } : {}),
     }
   }
   const heavyCount = unexpiredScheduled.filter((row) => row.class === 'full').length
@@ -180,10 +183,11 @@ export async function acquireOrgIngestLease(
     const existing = await leaseRepo.findOne({ where: { orgId: opts.orgId } })
 
     if (existing != null && isUnexpired(existing, now)) {
+      const blockedByVisitWindow = isVisitWindowLeaseHolder(existing.holder)
       return {
         ok: false,
         reason: 'already-running',
-        blockedByVisitWindow: isVisitWindowLeaseHolder(existing.holder),
+        ...(blockedByVisitWindow ? { blockedByVisitWindow: true } : {}),
       }
     }
 
@@ -195,10 +199,11 @@ export async function acquireOrgIngestLease(
     const takingOverExpired = existing != null && !isUnexpired(existing, now)
     const runStillLive = isIngestRunStillLive(liveRun, now)
     if (liveRun != null && runStillLive) {
+      const blockedByVisitWindow = isVisitWindowSourceRef(liveRun.sourceRef)
       return {
         ok: false,
         reason: 'already-running',
-        blockedByVisitWindow: isVisitWindowSourceRef(liveRun.sourceRef),
+        ...(blockedByVisitWindow ? { blockedByVisitWindow: true } : {}),
       }
     }
 

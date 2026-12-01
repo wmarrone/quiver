@@ -1,6 +1,7 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest'
 import type { DataSource } from 'typeorm'
 import { CDR_AUDIT_ACTIONS } from '../../../audit/cdrAuditActions'
+import { CdrIngestAcquireLatch } from '../../../entities/CdrIngestAcquireLatch'
 import { CdrIngestionRun } from '../../../entities/CdrIngestionRun'
 import { CdrInboundFile } from '../../../entities/CdrInboundFile'
 import { Org } from '../../../entities/Org'
@@ -192,33 +193,67 @@ describe('runScheduledHarvestTick', () => {
       getCount: vi.fn().mockResolvedValue(0),
       getMany: vi.fn().mockResolvedValue([]),
     }
-    const ds = {
-      getRepository: (entity: unknown) => {
-        if (entity === OrgEhrConnection) {
-          return {
-            createQueryBuilder: () => qb,
-            update: connUpdate,
+    const latchRow: {
+      id: number
+      scheduledPriorityHolder: string | null
+      scheduledPriorityExpiresAt: Date | null
+    } = {
+      id: 1,
+      scheduledPriorityHolder: null,
+      scheduledPriorityExpiresAt: null,
+    }
+    const latchRepo = {
+      findOne: vi.fn(async () => ({ ...latchRow })),
+      update: vi.fn(
+        async (
+          where: { id: number; scheduledPriorityHolder?: string },
+          patch: Partial<typeof latchRow>,
+        ) => {
+          if (
+            where.scheduledPriorityHolder != null &&
+            where.scheduledPriorityHolder !== latchRow.scheduledPriorityHolder
+          ) {
+            return { affected: 0 }
           }
-        }
-        if (entity === CdrIngestionRun) {
-          return {
-            update: runUpdate,
-            findOne: runFindOne,
-          }
-        }
-        if (entity === CdrInboundFile) {
-          return {
-            createQueryBuilder: () => inboundQb,
-          }
-        }
+          Object.assign(latchRow, patch)
+          return { affected: 1 }
+        },
+      ),
+    }
+
+    const getRepository = (entity: unknown) => {
+      if (entity === CdrIngestAcquireLatch) {
+        return latchRepo
+      }
+      if (entity === OrgEhrConnection) {
         return {
-          count: vi.fn().mockResolvedValue(0),
-          findOne: vi.fn().mockResolvedValue(null),
+          createQueryBuilder: () => qb,
+          update: connUpdate,
         }
-      },
+      }
+      if (entity === CdrIngestionRun) {
+        return {
+          update: runUpdate,
+          findOne: runFindOne,
+        }
+      }
+      if (entity === CdrInboundFile) {
+        return {
+          createQueryBuilder: () => inboundQb,
+        }
+      }
+      return {
+        count: vi.fn().mockResolvedValue(0),
+        findOne: vi.fn().mockResolvedValue(null),
+      }
+    }
+    const ds = {
+      getRepository,
+      transaction: async (fn: (m: { getRepository: typeof getRepository }) => Promise<unknown>) =>
+        fn({ getRepository }),
     } as unknown as DataSource
 
-    return { ds, connUpdate, runUpdate, connections, inboundQb }
+    return { ds, connUpdate, runUpdate, connections, inboundQb, latchRow, latchRepo }
   }
 
   function tick(
@@ -1230,6 +1265,6 @@ describe('runScheduledHarvestTick', () => {
     } as unknown as CdrHarvestService
 
     await tick(ds, harvest)
-    expect(mockedRenew).toHaveBeenCalledWith(ds, 5, 'tick-1')
+    expect(mockedRenew).toHaveBeenCalledWith(ds, 5, 'tick-1', { now })
   })
 })

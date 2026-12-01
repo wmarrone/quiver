@@ -53,8 +53,16 @@ function mockDataSource(opts: {
     }))
   })
 
+  const findOne = vi.fn(async ({ where }: { where: { settingKey: string } }) => {
+    const match = (opts.rows ?? []).find((r) => r.settingKey === where.settingKey)
+    return match == null
+      ? null
+      : { ...match, createdAt: new Date(), updatedAt: new Date(), id: 1 }
+  })
+
   const repo = {
     find,
+    findOne,
     insert: onInsert,
   }
 
@@ -118,6 +126,7 @@ describe('PlatformSettingsService', () => {
       scheduledHarvestMaxConcurrent: 2,
       scheduledHarvestMaxConcurrentHeavy: 1,
       fileFeedMissingTypeGraceHours: 6,
+      visitWindowRefreshEnabled: true,
     })
     expect(effective.workQueue).toEqual({ maxConcurrentHeavy: 1 })
     expect(effective.sources['suno.apiBaseUrl']).toBe('default')
@@ -249,6 +258,7 @@ describe('PlatformSettingsService', () => {
         scheduledHarvestMaxConcurrent: 2,
         scheduledHarvestMaxConcurrentHeavy: 1,
         fileFeedMissingTypeGraceHours: 6,
+        visitWindowRefreshEnabled: true,
       },
       workQueue: { maxConcurrentHeavy: 1 },
       noahEs: {
@@ -305,6 +315,7 @@ describe('PlatformSettingsService', () => {
       'suno.rateLimitMaxRetries',
       'suno.scheduledHarvestMaxConcurrent',
       'suno.scheduledHarvestMaxConcurrentHeavy',
+      'suno.visitWindowRefreshEnabled',
       'workQueue.maxConcurrentHeavy',
     ])
     expect(result.changes['suno.apiBaseUrl']?.after).toBe('https://alt.suno.tech')
@@ -329,6 +340,7 @@ describe('PlatformSettingsService', () => {
         scheduledHarvestMaxConcurrent: 2,
         scheduledHarvestMaxConcurrentHeavy: 1,
         fileFeedMissingTypeGraceHours: 6,
+        visitWindowRefreshEnabled: true,
       },
       workQueue: { maxConcurrentHeavy: 1 },
       noahEs: {
@@ -402,6 +414,7 @@ describe('PlatformSettingsService', () => {
       scheduledHarvestMaxConcurrent: 2,
       scheduledHarvestMaxConcurrentHeavy: 1,
       fileFeedMissingTypeGraceHours: 6,
+      visitWindowRefreshEnabled: true,
     },
     workQueue: { maxConcurrentHeavy: 1 },
     noahEs: {
@@ -597,6 +610,7 @@ describe('PlatformSettingsService', () => {
         scheduledHarvestMaxConcurrent: 2,
         scheduledHarvestMaxConcurrentHeavy: 1,
         fileFeedMissingTypeGraceHours: 6,
+        visitWindowRefreshEnabled: true,
       },
       workQueue: { maxConcurrentHeavy: 1 },
       noahEs: {
@@ -641,6 +655,7 @@ describe('PlatformSettingsService', () => {
         scheduledHarvestMaxConcurrent: 2,
         scheduledHarvestMaxConcurrentHeavy: 1,
         fileFeedMissingTypeGraceHours: 6,
+        visitWindowRefreshEnabled: true,
       },
       workQueue: { maxConcurrentHeavy: 1 },
       noahEs: {
@@ -700,5 +715,54 @@ describe('PlatformSettingsService', () => {
     process.env.PLATFORM_ASSISTANT_MCP_DEACTIVATE_PER_HOUR = '-3'
     await expect(catalog.getAssistantMcpDeactivatePerHour()).resolves.toBe(-3)
     delete process.env.PLATFORM_ASSISTANT_MCP_DEACTIVATE_PER_HOUR
+  })
+
+  it('QVR-247-AC30: suno.visitWindowRefreshEnabled defaults true, ignores env vars, rejects non-boolean DB values, and propagates DB errors', async () => {
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    try {
+      process.env.SUNO_VISIT_WINDOW_REFRESH_ENABLED = 'false'
+      process.env.CDR_HARVEST_VISIT_WINDOW = 'false'
+
+      const emptyDs = mockDataSource({ rows: [] })
+      const emptySvc = new PlatformSettingsService(emptyDs)
+      await expect(emptySvc.getVisitWindowRefreshEnabled()).resolves.toBe(true)
+      const emptyEffective = await emptySvc.getEffective()
+      expect(emptyEffective.suno.visitWindowRefreshEnabled).toBe(true)
+      expect(emptyEffective.sources['suno.visitWindowRefreshEnabled']).toBe('default')
+
+      const offDs = mockDataSource({
+        rows: [{ settingKey: 'suno.visitWindowRefreshEnabled', valueJson: false }],
+      })
+      const offSvc = new PlatformSettingsService(offDs)
+      await expect(offSvc.getVisitWindowRefreshEnabled()).resolves.toBe(false)
+      const offEffective = await offSvc.getEffective()
+      expect(offEffective.suno.visitWindowRefreshEnabled).toBe(false)
+      expect(offEffective.sources['suno.visitWindowRefreshEnabled']).toBe('database')
+
+      const invalidDs = mockDataSource({
+        rows: [{ settingKey: 'suno.visitWindowRefreshEnabled', valueJson: 'nope' }],
+      })
+      const invalidSvc = new PlatformSettingsService(invalidDs)
+      await expect(invalidSvc.getVisitWindowRefreshEnabled()).resolves.toBe(true)
+      const invalidEffective = await invalidSvc.getEffective()
+      expect(invalidEffective.suno.visitWindowRefreshEnabled).toBe(true)
+      expect(invalidEffective.rejectedSources['suno.visitWindowRefreshEnabled']).toContain(
+        'database',
+      )
+      expect(warnSpy).toHaveBeenCalled()
+
+      const brokenDs = {
+        getRepository: () => ({
+          findOne: vi.fn().mockRejectedValue(new Error('db unreachable')),
+        }),
+      } as unknown as DataSource
+      await expect(
+        new PlatformSettingsService(brokenDs).getVisitWindowRefreshEnabled(),
+      ).rejects.toThrow('db unreachable')
+    } finally {
+      delete process.env.SUNO_VISIT_WINDOW_REFRESH_ENABLED
+      delete process.env.CDR_HARVEST_VISIT_WINDOW
+      warnSpy.mockRestore()
+    }
   })
 })
