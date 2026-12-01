@@ -1,5 +1,5 @@
 {
-  "head": "1745645100144",
+  "head": "1745645100145",
   "names": [
     "AddOrgScopedSecretCiphertext1745645100073",
     "AssistantDeactivateToken1745645100132",
@@ -52,6 +52,7 @@
     "CdrVisitAndAppointmentType1745645100008",
     "CdrVisitOrgScheduledActive1745645100025",
     "CdrVisitVisitAnchorAt1745645100055",
+    "CdrVisitWindowSupport1745645100145",
     "ClinicPersonaAssessment1745645100034",
     "CohortDefinitionVersion1745645100118",
     "CohortRecomputeReceipt1745645100119",

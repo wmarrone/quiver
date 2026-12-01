@@ -48,7 +48,8 @@ Shape A (dispatcher `RunTask` per due practice) is declined. The harvest task ro
 - Skip reasons `already-running`, `concurrency-cap`, and `heavy-cap` are not failures (due clock and pause-after-3 unchanged).
 - Heavy cap counts unexpired `full` leases against `suno.scheduledHarvestMaxConcurrentHeavy` (not a hardcoded 1).
 - Operator docs must not describe a global lock or “force off-hours so others can sync.”
-- Weekday gated due (every EventBridge wake Monday–Friday 08:00–18:00 Chicago when the patient CSV gate is open) is a due-predicate change on the architecture page, not a rewrite of this Decision. Shape B and the two caps stay.
+- Weekday gated due (every EventBridge wake Monday–Friday 06:00–21:00 Chicago when the patient CSV gate is open) is a due-predicate change on the architecture page, not a rewrite of this Decision. Shape B and the two caps stay.
+- The 5-minute visit-window refresh (`node dist/jobs/cdr-harvest/run.js --visit-window`) shares the same `cdr_org_ingest_lease` (`class = incremental`, `countTowardCap = true`) with a short 90-second per-org lease TTL (renewed every 30 s for fast crash takeover), a separate single-tick lock (`cdr_visit_window_tick_lease id = 1`, 5-minute TTL, renewal capped at 270 s with a 285 s hard-exit watchdog), a 240-second tick budget, and a scheduled-priority gate on `cdr_ingest_acquire_latch` (`scheduled_priority_holder`, `scheduled_priority_expires_at`) so the 30-minute harvest waits up to 270 s for in-flight visit-window runs to release slots instead of starving (zero reserved slots, zero pre-emption).
 - The API process must release **its own** attended leases on SIGTERM, or a deploy 409s clicks until lease expiry. The holder is unique per process (`api-<pid>-<uuid>`), because every Fargate API task is typically PID 1.
 - Attended paths renew the per-org lease on the same ~30s cadence as harvest. Takeover of an expired lease must not interrupt a run whose `updated_at` heartbeat is still fresh.
 
