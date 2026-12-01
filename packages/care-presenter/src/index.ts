@@ -32,6 +32,11 @@ export {
   type WallState,
 } from './wallMachine'
 export { CARE_SCREENS, SCREEN_REGISTRY, includeTestScreensFor } from './screens'
+export {
+  P02_WALL_VIEW_MODEL_KEYS,
+  formatOlderResultBanner,
+  p02UnaidedResultsScreen,
+} from './careScreens/p02UnaidedResults'
 export { TEST_SCREENS, publishTestLiveData } from './testScreens/testScreens'
 export { ScreenBody } from './wall/ScreenBody'
 export { WallApp, type WallAppProps } from './wall/WallApp'
