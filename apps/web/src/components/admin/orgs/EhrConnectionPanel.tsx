@@ -13,6 +13,7 @@ import {
 } from '@/hooks/useOrgEhrConnection'
 import { EhrBindingDialog } from '@/components/admin/orgs/EhrBindingDialog'
 import { latestFilesStatusCopy } from '@/components/admin/orgs/FilePipelinePanel'
+import { formatSyncRunSourceLabel } from '@/components/admin/orgs/syncRunSourceLabel'
 import { formatDate, formatDateTime } from '@/lib/format'
 import { ApiError } from '@quiver/api-client'
 import type {
@@ -609,7 +610,7 @@ export function EhrConnectionPanel({ org }: EhrConnectionPanelProps) {
                       <div className="space-y-1">
                         <p className="text-sm font-medium">Scheduled incremental sync</p>
                         <p className="text-muted-foreground text-xs">
-                          Gated practices harvest every ~30-minute job during weekday 08:00–18:00
+                          Gated practices harvest every ~30-minute job during weekday 06:00–21:00
                           Chicago. Overnight, weekend, and ungated orgs use the interval below
                           (default {connection.autoSync.effectiveIntervalMinutes} min). Harvest
                           still applies files — it is not paused overnight.
@@ -980,9 +981,7 @@ export function EhrConnectionPanel({ org }: EhrConnectionPanelProps) {
                           </Badge>
                         </TableCell>
                         <TableCell className="text-muted-foreground text-xs">
-                          {run.sourceRef === 'suno-scheduled-incremental'
-                            ? 'Scheduled'
-                            : 'Operator'}
+                          {formatSyncRunSourceLabel(run.sourceRef)}
                         </TableCell>
                         <TableCell className="text-muted-foreground text-xs">
                           {formatDateTime(run.startedAt)}
