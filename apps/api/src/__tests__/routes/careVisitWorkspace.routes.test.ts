@@ -503,18 +503,62 @@ describe('care visit workspace routes (QVR-268)', () => {
       expect(providerSrc).not.toMatch(/['"]care-(?!presenter\b)[a-z-]+['"]/)
     })
 
-    it('AC6g: careVisitWorkspace service/store/controller have zero Suno, NOAH, workQueue, or MCP imports', () => {
-      const dirs = [
+    const FORBIDDEN_OUTBOUND_TARGET_RE = /(?:suno|noah|workQueue|scheduledWork|mcp)/i
+    const MODULE_SPECIFIER_RE =
+      /(?:\b(?:from|import)\s*['"]([^'"]+)['"]|\b(?:import|require)\s*\(\s*['"`]([^'"`]+)['"`]\s*\))/gs
+
+    function findForbiddenOutboundSpecifiers(source: string): string[] {
+      const matches: string[] = []
+      for (const match of source.matchAll(MODULE_SPECIFIER_RE)) {
+        const specifier = match[1] ?? match[2] ?? ''
+        if (FORBIDDEN_OUTBOUND_TARGET_RE.test(specifier)) {
+          matches.push(specifier)
+        }
+      }
+      return matches
+    }
+
+    it('AC6g: careVisitWorkspace service/store/controller/audit have zero Suno, NOAH, workQueue, or MCP imports', () => {
+      const paths = [
         join(REPO_ROOT, 'apps/api/src/services/careVisitWorkspace'),
         join(REPO_ROOT, 'apps/api/src/controllers/careVisitWorkspaceController.ts'),
+        join(REPO_ROOT, 'apps/api/src/audit/careVisitWorkspaceAuditActions.ts'),
       ]
-      const files = dirs.flatMap((p) => (statSync(p).isDirectory() ? listFilesRecursive(p) : [p]))
+      const files = paths.flatMap((p) => (statSync(p).isDirectory() ? listFilesRecursive(p) : [p]))
       for (const f of files) {
         const content = readFileSync(f, 'utf8')
-        expect(content, `${relative(REPO_ROOT, f)} must stay zero-outbound`).not.toMatch(
-          /^import\b.*(?:suno|noah|workQueue|scheduledWork|mcp)/im,
-        )
+        expect(
+          findForbiddenOutboundSpecifiers(content),
+          `${relative(REPO_ROOT, f)} must stay zero-outbound`,
+        ).toEqual([])
       }
+    })
+
+    it('AC6g negative: module specifier scan catches multi-line static, re-export, side-effect, dynamic, and require imports (Bob 2)', () => {
+      const multiLineSource = `
+        import {
+          CdrVisit,
+        } from '../../entities/CdrVisit'
+        import {
+          harvestPatient,
+          type HarvestResult,
+        } from '../cdr/sunoClient'
+        export {
+          enqueueJob,
+        } from '../services/workQueue/client'
+        import '../mcp/tools'
+        const drain = await import(
+          '../services/noahEs/eventDrain'
+        )
+        const runner = require('../services/scheduledWork/runner')
+      `
+      expect(findForbiddenOutboundSpecifiers(multiLineSource)).toEqual([
+        '../cdr/sunoClient',
+        '../services/workQueue/client',
+        '../mcp/tools',
+        '../services/noahEs/eventDrain',
+        '../services/scheduledWork/runner',
+      ])
     })
 
     it('AC6h: single-writer invariant — no file outside careVisitWorkspace/migration/entity/wiring/tests accesses CareVisitWorkspace or care_visit_workspace table', () => {
