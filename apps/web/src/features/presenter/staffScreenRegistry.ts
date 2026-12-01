@@ -1,5 +1,6 @@
 import type { ApiClient } from '@quiver/api-client'
 import type { PresentableScreen, ScreenDataSource } from '@quiver/care-presenter'
+import { createP02UnaidedResultsDataSource } from '@/features/careWorkspace/p02UnaidedResultsSource'
 
 export interface StaffScreenDataSourceDeps {
   client: ApiClient
@@ -13,10 +14,15 @@ export interface StaffScreenDataSourceEntry {
 
 /**
  * Staff-only data-source adapters attached on top of `SCREEN_REGISTRY` inside `apps/web`.
- * Empty in QVR-268; downstream Care screen cards register their adapters here without importing
+ * Downstream Care screen cards register their adapters here without importing
  * `@quiver/api-client` inside `packages/care-presenter` or `apps/care` (QVR-268-AC5a, AC5b).
  */
-export const STAFF_SCREEN_DATA_SOURCE_ENTRIES: readonly StaffScreenDataSourceEntry[] = []
+export const STAFF_SCREEN_DATA_SOURCE_ENTRIES: readonly StaffScreenDataSourceEntry[] = [
+  {
+    screenKey: 'p02-unaided-results',
+    createDataSource: (deps) => createP02UnaidedResultsDataSource(deps),
+  },
+]
 
 export interface BuildStaffScreenRegistryOptions {
   /** When false (default), non-test Care screens are hidden behind the rollout gate (QVR-268-AC1c). */
@@ -48,7 +54,9 @@ export function buildStaffScreenRegistry(
       throw new Error(`Duplicate staff screen data-source entry key: "${entry.screenKey}"`)
     }
     if (!seenBaseKeys.has(entry.screenKey)) {
-      throw new Error(`Staff screen data-source entry references unknown screen: "${entry.screenKey}"`)
+      throw new Error(
+        `Staff screen data-source entry references unknown screen: "${entry.screenKey}"`,
+      )
     }
     entryByKey.set(entry.screenKey, entry)
   }
