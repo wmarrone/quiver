@@ -4,6 +4,7 @@ import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import KpiHistoryRoute from '@/routes/kpi-history'
+import { monthsCoveringEarliest } from '@/routes/kpi-history/horizon'
 
 function node(
   id: string,
@@ -125,9 +126,10 @@ describe('KPI history page', () => {
     renderPage()
     expect(await screen.findByRole('button', { name: 'Scope' })).toBeInTheDocument()
     await chooseSelect('History horizon', 'All available')
+    const available = monthsCoveringEarliest('2026-01')
     await waitFor(() => {
       const months = history.mock.calls.map((call) => (call[0] as { months?: number }).months)
-      expect(months).toContain(10)
+      expect(months).toContain(available)
     })
     const months = history.mock.calls.map((call) => (call[0] as { months?: number }).months)
     expect(months).not.toContain(240)
