@@ -54,7 +54,7 @@ Two build-time values must be set, and a deployed build fails without them:
 
 The test and production release workflows set both. Test uses `app.arwaud.com` and `care.arwaud.com`. Production uses `app.arrowaud.io` and `care.arrowaud.io`. Do not add a `Cross-Origin-Opener-Policy: same-origin` header to either app. It would stop the two windows from pairing.
 
-Test screens are offered in test and development and are not offered in production. Until a real screen is turned on, the production build hides **Start display** completely.
+Test screens are offered in test and development and are not offered in production. With a real screen turned on in `CARE_SCREENS` (`p01-before-testing`), eligible clinical users see **Start display** in production while test screens stay hidden.
 
 The change adds two tables and one migration. Run the migration through the normal release.
 

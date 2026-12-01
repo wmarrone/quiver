@@ -141,15 +141,33 @@ describeDb('care presenter store against MySQL', () => {
       presenterUserId: user.id,
       startedAt: new Date('2026-11-22T16:20:00.000Z'),
     })
-    const shown = (key: string, at: string): NewPresenterScreen => ({
+    const shown = (key: string, at: string, isTestScreen = true): NewPresenterScreen => ({
       sessionId: again.id,
       orgId: org.id,
       visitId: savedVisit.id,
       screenKey: key,
-      isTestScreen: true,
+      isTestScreen,
       readiness: 'ready',
       shownAt: new Date(at),
     })
+    const p01Shown = await store.showScreen(
+      shown('p01-before-testing', '2026-11-22T16:20:30.000Z', false),
+    )
+    expect(p01Shown.kind).toBe('ok')
+    if (p01Shown.kind !== 'ok') throw new Error('p01 screen was not shown')
+    expect(p01Shown.deduped).toBe(false)
+    expect(p01Shown.screen).toMatchObject({
+      screenKey: 'p01-before-testing',
+      isTestScreen: false,
+      readiness: 'ready',
+    })
+    const p01Persisted = await store.listScreens([again.id])
+    expect(p01Persisted.find((row) => row.screenKey === 'p01-before-testing')).toMatchObject({
+      screenKey: 'p01-before-testing',
+      isTestScreen: false,
+      readiness: 'ready',
+    })
+
     const first = await store.showScreen(shown('test-a', '2026-11-22T16:21:00.000Z'))
     const duplicate = await store.showScreen(shown('test-a', '2026-11-22T16:22:00.000Z'))
     expect(first.kind).toBe('ok')
