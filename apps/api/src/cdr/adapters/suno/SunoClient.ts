@@ -19,6 +19,8 @@ export type SunoClientOptions = {
   maxRateLimitRetries?: number
   /** Delay after each successful list page before the next request (default 1000ms). */
   pageDelayMs?: number
+  /** Optional abort signal (e.g. visit-window 240 s time budget); cancels fetch and retry/page sleeps. */
+  signal?: AbortSignal
 }
 
 export class SunoError extends Error {
@@ -173,8 +175,31 @@ function extractPracticeBlock(row: unknown): SunoObservedPractice | null {
   }
 }
 
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms))
+function createAbortError(signal?: AbortSignal): Error {
+  const reason = signal?.reason
+  if (reason instanceof Error) return reason
+  const err = new Error('The operation was aborted')
+  err.name = 'AbortError'
+  return err
+}
+
+function isAbortError(err: unknown): boolean {
+  return err instanceof Error && err.name === 'AbortError'
+}
+
+function sleep(ms: number, signal?: AbortSignal): Promise<void> {
+  if (signal?.aborted) return Promise.reject(createAbortError(signal))
+  return new Promise((resolve, reject) => {
+    const onAbort = () => {
+      clearTimeout(timer)
+      reject(createAbortError(signal))
+    }
+    const timer = setTimeout(() => {
+      signal?.removeEventListener('abort', onAbort)
+      resolve()
+    }, ms)
+    signal?.addEventListener('abort', onAbort, { once: true })
+  })
 }
 
 function catalogRowId(row: unknown): string | null {
@@ -487,6 +512,7 @@ export class SunoClient {
       ...(extraQuery ?? {}),
     })
     while (nextUrl) {
+      if (this.options.signal?.aborted) throw createAbortError(this.options.signal)
       const currentUrl: string = nextUrl
       const page = await this.requestJson<SunoPaginatedResponse<unknown>>(currentUrl)
       if (!Array.isArray(page.results)) {
@@ -502,7 +528,7 @@ export class SunoClient {
       const rawNext = extractSunoNextLink(page)
       nextUrl = rawNext != null ? resolveSunoPaginationUrl(this.options.baseUrl, rawNext) : null
       if (nextUrl != null && this.pageDelayMs > 0) {
-        await sleep(this.pageDelayMs)
+        await sleep(this.pageDelayMs, this.options.signal)
       }
     }
   }
@@ -538,6 +564,7 @@ export class SunoClient {
     let serverAttempt = 0
 
     for (let attempt = 0; attempt <= this.maxRateLimitRetries + this.maxRetries; attempt++) {
+      if (this.options.signal?.aborted) throw createAbortError(this.options.signal)
       try {
         const res = await this.fetchImpl(url, {
           method: 'GET',
@@ -545,6 +572,7 @@ export class SunoClient {
             Authorization: `Bearer ${this.options.token}`,
             Accept: 'application/json',
           },
+          ...(this.options.signal != null ? { signal: this.options.signal } : {}),
         })
         if (res.status === 401 || res.status === 403) {
           throw new SunoAuthError(`Suno returned ${res.status}`, request, res.status)
@@ -568,6 +596,9 @@ export class SunoClient {
         }
         return (await res.json()) as T
       } catch (e) {
+        if (this.options.signal?.aborted || isAbortError(e)) {
+          throw isAbortError(e) ? e : createAbortError(this.options.signal)
+        }
         lastError = attachSunoRequest(url, e)
         if (!(lastError instanceof SunoError)) {
           throw lastError
@@ -600,7 +631,7 @@ export class SunoClient {
             `Suno request retry ${serverAttempt}/${maxAttempts} after ${delay}ms url=${request.url} params=${JSON.stringify(request.params)}`,
           )
         }
-        await sleep(delay)
+        await sleep(delay, this.options.signal)
       }
     }
     throw attachSunoRequest(url, lastError)

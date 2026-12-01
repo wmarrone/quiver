@@ -68,6 +68,12 @@ import { getOrgEhrBearerTokenPlaintext } from './OrgEhrSecretStore'
 import { upsertCdrSourceCapture } from './CdrCaptureUpsert'
 import { stripDeviceCsvOwnedKeys } from './sunoFeed/deviceCsvOwnedKeys'
 import { harvestKindErrorFromException } from './harvestKindError'
+import {
+  finalizeBudgetAbortedHarvest,
+  HarvestBudgetAbortedError,
+  isHarvestAbortError,
+  shouldStopHarvestForAuthError,
+} from './harvestAbortOutcome'
 import { appendAuditEvent } from '../audit/AuditLogWriter'
 import { CDR_AUDIT_ACTIONS } from '../../audit/cdrAuditActions'
 import type { EncryptedFieldService } from '../crypto/EncryptedFieldService'
@@ -352,7 +358,7 @@ export type CdrHarvestServiceDeps = {
   dataSource: DataSource
   encryptedFields: EncryptedFieldService
   platformSettings: PlatformSettingsService
-  createSunoClient?: (token: string) => SunoClient
+  createSunoClient?: (token: string, signal?: AbortSignal) => SunoClient
 }
 
 export class CdrHarvestService {
@@ -371,9 +377,9 @@ export class CdrHarvestService {
   }
 
   /** Builds a Suno client from platform settings (or the test hook). */
-  private async createHarvestClient(token: string): Promise<SunoClient> {
+  private async createHarvestClient(token: string, signal?: AbortSignal): Promise<SunoClient> {
     if (this.deps.createSunoClient != null) {
-      return this.deps.createSunoClient(token)
+      return this.deps.createSunoClient(token, signal)
     }
     const opts = await this.deps.platformSettings.getSunoClientOptions()
     return new SunoClient({
@@ -382,6 +388,7 @@ export class CdrHarvestService {
       maxRetries: opts.maxRetries,
       maxRateLimitRetries: opts.maxRateLimitRetries,
       pageDelayMs: opts.pageDelayMs,
+      signal,
     })
   }
 
@@ -401,6 +408,10 @@ export class CdrHarvestService {
       splitGet?: SunoSplitGetStore
       /** Import-pending queue: CSV-first under the drain budget. */
       drainUntilEmpty?: boolean
+      signal?: AbortSignal
+      stopOnAuthError?: boolean
+      skipLastSyncUpdateOnAbort?: boolean
+      now?: () => Date
     } = {},
   ): Promise<{ runSlug: string }> {
     const mode = options.mode ?? 'incremental'
@@ -426,6 +437,7 @@ export class CdrHarvestService {
       options.sourceRef ?? (mode === 'full' ? 'suno-full-resync' : 'suno-incremental-sync')
 
     const runRepo = this.deps.dataSource.getRepository(CdrIngestionRun)
+    const nowFn = options.now ?? (() => new Date())
     const createRun = async () => {
       const run = runRepo.create({
         orgId,
@@ -433,11 +445,21 @@ export class CdrHarvestService {
         importMechanism: CDR_IMPORT_MECHANISM_BY_KEY.get('api_harvest')!.code,
         sourceRef,
         actorUserId,
-        startedAt: new Date(),
+        startedAt: nowFn(),
         status: 'running',
       })
       await runRepo.save(run)
       return run
+    }
+
+    const executeOpts = {
+      importPendingFeedFiles: options.importPendingFeedFiles,
+      splitGet: options.splitGet,
+      drainUntilEmpty: options.drainUntilEmpty,
+      signal: options.signal,
+      stopOnAuthError: options.stopOnAuthError,
+      skipLastSyncUpdateOnAbort: options.skipLastSyncUpdateOnAbort,
+      now: nowFn,
     }
 
     if (options.leaseHeldByCaller === true) {
@@ -446,11 +468,7 @@ export class CdrHarvestService {
         run,
         awaitCompletion,
         work: () =>
-          this.executeHarvest(org, connection, run, mode, profile, options.onHeartbeat, {
-            importPendingFeedFiles: options.importPendingFeedFiles,
-            splitGet: options.splitGet,
-            drainUntilEmpty: options.drainUntilEmpty,
-          }),
+          this.executeHarvest(org, connection, run, mode, profile, options.onHeartbeat, executeOpts),
         onUnhandledError: (err) => {
           console.error('CDR harvest background failed', err)
         },
@@ -474,11 +492,7 @@ export class CdrHarvestService {
             await lease.renew()
             await options.onHeartbeat?.()
           },
-          {
-            importPendingFeedFiles: options.importPendingFeedFiles,
-            splitGet: options.splitGet,
-            drainUntilEmpty: options.drainUntilEmpty,
-          },
+          executeOpts,
         ),
       onUnhandledError: (err) => {
         console.error('CDR harvest background failed', err)
@@ -617,6 +631,10 @@ export class CdrHarvestService {
       importPendingFeedFiles?: boolean
       splitGet?: SunoSplitGetStore
       drainUntilEmpty?: boolean
+      signal?: AbortSignal
+      stopOnAuthError?: boolean
+      skipLastSyncUpdateOnAbort?: boolean
+      now?: () => Date
     },
   ): Promise<void> {
     const counts = emptyKindCounts()
@@ -628,20 +646,23 @@ export class CdrHarvestService {
     let nextHarvestState: HarvestState | null = connection.harvestState
     const runStartedAt = run.startedAt.toISOString()
     const kindsSucceeded = new Set<IncrementalHarvestKind>()
+    let policyListWasUnscoped = false
+    let stoppedForAuthError = false
+    const nowFn = feed?.now ?? (() => new Date())
     const heartbeat = createHarvestHeartbeat(async () => {
       await this.flushHarvestHeartbeat(run, counts, onHeartbeat)
     })
 
     try {
       const token = await this.resolveBearerToken(org, connection)
-      const client = await this.createHarvestClient(token)
+      const client = await this.createHarvestClient(token, feed?.signal)
       await heartbeat.tick(true)
 
       const harvestOrder = profile === 'metadata' ? METADATA_HARVEST_ORDER : HARVEST_ORDER
       if (profile !== 'metadata') {
         nextHarvestState = ensurePracticeWidePolicyListWatermark(nextHarvestState)
       }
-      let policyListWasUnscoped =
+      policyListWasUnscoped =
         profile !== 'metadata' &&
         this.resolveUpdatedSince(mode, nextHarvestState, 'patient_policy') == null
       let nestedPolicyFailureCount = 0
@@ -720,6 +741,7 @@ export class CdrHarvestService {
         }
       }
       for (const kind of harvestOrder) {
+        if (feed?.signal?.aborted) throw new HarvestBudgetAbortedError()
         if (
           !feedImported &&
           kind === 'patient' &&
@@ -830,9 +852,14 @@ export class CdrHarvestService {
           await heartbeat.tick(true)
         } catch (e) {
           if (e instanceof LostOrgIngestLeaseError) throw e
+          if (isHarvestAbortError(e, feed?.signal)) throw new HarvestBudgetAbortedError()
           const kindError = harvestKindErrorFromException(kind, e)
           kindErrors.push(kindError)
           console.error('CDR harvest kind failed', kindError)
+          if (shouldStopHarvestForAuthError(kindError, feed?.stopOnAuthError)) {
+            stoppedForAuthError = true
+            break
+          }
         }
         if ((METADATA_HARVEST_ORDER as readonly string[]).includes(kind)) {
           metadataKindsFinished++
@@ -854,7 +881,13 @@ export class CdrHarvestService {
 
       const anyWritten = totalWritten > 0
       const anyFailed = kindErrors.length > 0
-      const status = anyFailed ? (anyWritten ? 'partial' : 'failed') : 'succeeded'
+      const status = stoppedForAuthError
+        ? 'failed'
+        : anyFailed
+          ? anyWritten
+            ? 'partial'
+            : 'failed'
+          : 'succeeded'
       const prefixCompleted = metadataKindsFinished === METADATA_HARVEST_ORDER.length
       const isMetadataProfile = profile === 'metadata'
 
@@ -899,7 +932,7 @@ export class CdrHarvestService {
     } catch (e) {
       if (e instanceof LostOrgIngestLeaseError) {
         await this.deps.dataSource.getRepository(CdrIngestionRun).update(run.id, {
-          finishedAt: new Date(),
+          finishedAt: nowFn(),
           status: 'interrupted',
           errorsSummary: {
             interrupted_reason: 'lost_lease',
@@ -908,6 +941,30 @@ export class CdrHarvestService {
           },
         })
         throw e
+      }
+      if (feed?.skipLastSyncUpdateOnAbort === true && isHarvestAbortError(e, feed?.signal)) {
+        await finalizeBudgetAbortedHarvest({
+          dataSource: this.deps.dataSource,
+          runId: run.id,
+          connectionId: connection.id,
+          mode,
+          profile,
+          runStartedAt,
+          harvestState: nextHarvestState,
+          kindsSucceeded,
+          policyListWasUnscoped,
+          kindErrors,
+          summaries: {
+            seen: kindCountsSummary(counts),
+            written: kindWrittenSummary(counts),
+            created: kindCreatedSummary(counts),
+            updated: kindUpdatedSummary(counts),
+            unchanged: kindUnchangedSummary(counts),
+            skipped: kindSkippedSummary(counts),
+          },
+          now: nowFn(),
+        })
+        return
       }
       await this.deps.dataSource.getRepository(CdrIngestionRun).update(run.id, {
         finishedAt: new Date(),
@@ -1512,6 +1569,7 @@ export class CdrHarvestService {
       }
       return true
     } catch (e) {
+      if (e instanceof LostOrgIngestLeaseError || isHarvestAbortError(e)) throw e
       console.error('CDR harvest nested patient_policy failed', {
         patientEhrId,
         error: serializeError(e),
