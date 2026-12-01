@@ -32,6 +32,12 @@ export const PLATFORM_JOB_CATALOG = [
     expectedIntervalMinutes: 30,
   },
   {
+    key: 'cdr_visit_window',
+    dirName: 'cdr-harvest',
+    label: 'CDR visit-window refresh',
+    expectedIntervalMinutes: 5,
+  },
+  {
     key: 'work_queue',
     dirName: 'work-queue',
     label: 'Background work queue',

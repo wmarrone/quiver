@@ -1,4 +1,4 @@
-map_version: 19
+map_version: 20
 contact_scrub:
   - table: location
     column: email
@@ -2894,6 +2894,18 @@ entries:
     identifies: none
     notes: 'Quiver primary key in the closed set. D1.'
     remap_format: surrogate_int
+  - table: cdr_ingest_acquire_latch
+    column: scheduled_priority_expires_at
+    action: keep
+    semantic_role: operational_metadata
+    identifies: none
+    notes: 'Code, count, amount, flag, or non-identity stamp. D17.'
+  - table: cdr_ingest_acquire_latch
+    column: scheduled_priority_holder
+    action: keep
+    semantic_role: operational_metadata
+    identifies: none
+    notes: 'Code, count, amount, flag, or non-identity stamp. D17.'
   - table: cdr_ingestion_run
     class: phi
     action: keep
@@ -6026,6 +6038,37 @@ entries:
     semantic_role: clinical_chronology
     identifies: patient
     notes: 'Event chronology kept after unlink. D5a.'
+  - table: cdr_visit_window_tick_lease
+    class: phi
+    action: keep
+    semantic_role: operational_metadata
+    identifies: none
+    notes: Table class phi.
+  - table: cdr_visit_window_tick_lease
+    column: acquired_at
+    action: keep
+    semantic_role: operational_metadata
+    identifies: none
+    notes: 'Code, count, amount, flag, or non-identity stamp. D17.'
+  - table: cdr_visit_window_tick_lease
+    column: expires_at
+    action: keep
+    semantic_role: operational_metadata
+    identifies: none
+    notes: 'Code, count, amount, flag, or non-identity stamp. D17.'
+  - table: cdr_visit_window_tick_lease
+    column: holder
+    action: keep
+    semantic_role: operational_metadata
+    identifies: none
+    notes: 'Code, count, amount, flag, or non-identity stamp. D17.'
+  - table: cdr_visit_window_tick_lease
+    column: id
+    action: structural_remap
+    semantic_role: quiver_surrogate
+    identifies: none
+    notes: 'Quiver primary key in the closed set. D1.'
+    remap_format: surrogate_int
   - table: contact
     class: phi
     action: keep
@@ -9410,3 +9453,165 @@ entries:
     semantic_role: operational_metadata
     identifies: none
     notes: Covered by the table-level delete_rows entry.
+  - table: care_visit_workspace
+    class: phi
+    action: keep
+    semantic_role: operational_metadata
+    identifies: patient
+    notes: Per-visit Arrow Care counseling workspace state (QVR-268). Surrogates remap; all eight JSON section columns are nulled as whole-column secrets_null; version counters and timestamps stay as operational metadata.
+  - table: care_visit_workspace
+    column: acting_as_user_id
+    action: structural_remap
+    semantic_role: quiver_surrogate
+    identifies: staff_user
+    notes: FK user.id. The user being acted as when the row was last updated. Null when not impersonating.
+    remap_format: surrogate_int
+  - table: care_visit_workspace
+    column: baseline_goals
+    action: secrets_null
+    semantic_role: free_text
+    identifies: patient
+    notes: Per-visit clinical counseling JSON section. Whole-column secrets_null until future cards classify field paths (QVR-268).
+  - table: care_visit_workspace
+    column: baseline_goals_version
+    action: keep
+    semantic_role: operational_metadata
+    identifies: none
+    notes: Per-section optimistic concurrency version counter.
+  - table: care_visit_workspace
+    column: cdr_visit_id
+    action: structural_remap
+    semantic_role: quiver_surrogate
+    identifies: patient
+    notes: FK cdr_visit.id. One workspace row per visit.
+    remap_format: surrogate_int
+  - table: care_visit_workspace
+    column: coverage_presentation
+    action: secrets_null
+    semantic_role: free_text
+    identifies: patient
+    notes: Per-visit clinical counseling JSON section. Whole-column secrets_null until future cards classify field paths (QVR-268).
+  - table: care_visit_workspace
+    column: coverage_presentation_version
+    action: keep
+    semantic_role: operational_metadata
+    identifies: none
+    notes: Per-section optimistic concurrency version counter.
+  - table: care_visit_workspace
+    column: created_at
+    action: keep
+    semantic_role: operational_metadata
+    identifies: none
+    notes: Row bookkeeping stamp. D5b.
+  - table: care_visit_workspace
+    column: deactivated_at
+    action: keep
+    semantic_role: operational_metadata
+    identifies: none
+    notes: Row bookkeeping stamp. D5b.
+  - table: care_visit_workspace
+    column: ear_check
+    action: secrets_null
+    semantic_role: free_text
+    identifies: patient
+    notes: Per-visit clinical counseling JSON section. Whole-column secrets_null until future cards classify field paths (QVR-268).
+  - table: care_visit_workspace
+    column: ear_check_version
+    action: keep
+    semantic_role: operational_metadata
+    identifies: none
+    notes: Per-section optimistic concurrency version counter.
+  - table: care_visit_workspace
+    column: first_listen
+    action: secrets_null
+    semantic_role: free_text
+    identifies: patient
+    notes: Per-visit clinical counseling JSON section. Whole-column secrets_null until future cards classify field paths (QVR-268).
+  - table: care_visit_workspace
+    column: first_listen_version
+    action: keep
+    semantic_role: operational_metadata
+    identifies: none
+    notes: Per-section optimistic concurrency version counter.
+  - table: care_visit_workspace
+    column: fit_verification
+    action: secrets_null
+    semantic_role: free_text
+    identifies: patient
+    notes: Per-visit clinical counseling JSON section. Whole-column secrets_null until future cards classify field paths (QVR-268).
+  - table: care_visit_workspace
+    column: fit_verification_version
+    action: keep
+    semantic_role: operational_metadata
+    identifies: none
+    notes: Per-section optimistic concurrency version counter.
+  - table: care_visit_workspace
+    column: id
+    action: structural_remap
+    semantic_role: quiver_surrogate
+    identifies: none
+    notes: Quiver primary key in the closed set. D1.
+    remap_format: surrogate_int
+  - table: care_visit_workspace
+    column: intake_review
+    action: secrets_null
+    semantic_role: free_text
+    identifies: patient
+    notes: Per-visit clinical counseling JSON section. Whole-column secrets_null until future cards classify field paths (QVR-268).
+  - table: care_visit_workspace
+    column: intake_review_version
+    action: keep
+    semantic_role: operational_metadata
+    identifies: none
+    notes: Per-section optimistic concurrency version counter.
+  - table: care_visit_workspace
+    column: org_id
+    action: structural_remap
+    semantic_role: quiver_surrogate
+    identifies: organization
+    notes: FK org.id.
+    remap_format: surrogate_int
+  - table: care_visit_workspace
+    column: results_outcome
+    action: secrets_null
+    semantic_role: free_text
+    identifies: patient
+    notes: Per-visit clinical counseling JSON section. Whole-column secrets_null until future cards classify field paths (QVR-268).
+  - table: care_visit_workspace
+    column: results_outcome_version
+    action: keep
+    semantic_role: operational_metadata
+    identifies: none
+    notes: Per-section optimistic concurrency version counter.
+  - table: care_visit_workspace
+    column: slug
+    action: structural_remap
+    semantic_role: quiver_surrogate
+    identifies: none
+    notes: Public workspace handle.
+    remap_format: slug
+  - table: care_visit_workspace
+    column: style_selection
+    action: secrets_null
+    semantic_role: free_text
+    identifies: patient
+    notes: Per-visit clinical counseling JSON section. Whole-column secrets_null until future cards classify field paths (QVR-268).
+  - table: care_visit_workspace
+    column: style_selection_version
+    action: keep
+    semantic_role: operational_metadata
+    identifies: none
+    notes: Per-section optimistic concurrency version counter.
+  - table: care_visit_workspace
+    column: updated_at
+    action: keep
+    semantic_role: operational_metadata
+    identifies: none
+    notes: Row bookkeeping stamp. D5b.
+  - table: care_visit_workspace
+    column: updated_by_user_id
+    action: structural_remap
+    semantic_role: quiver_surrogate
+    identifies: staff_user
+    notes: FK user.id. Staff user who last updated the workspace row.
+    remap_format: surrogate_int

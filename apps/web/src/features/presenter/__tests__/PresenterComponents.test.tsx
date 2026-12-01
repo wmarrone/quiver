@@ -13,16 +13,15 @@ const presenterValue = {
   session: null,
   startError: null,
   starting: false,
+  get screens() {
+    return presentable ? [{ key: 'test-a' }] : []
+  },
   start: vi.fn(),
   clearStartError: vi.fn(),
   endOpenSession: vi.fn(),
   requestOtherWindowEnd: vi.fn(),
 }
 
-vi.mock('../presenterSettings', async (importOriginal) => ({
-  ...(await importOriginal<Record<string, unknown>>()),
-  hasPresentableScreens: () => presentable,
-}))
 vi.mock('../PresenterProvider', () => ({ usePresenter: () => presenterValue }))
 vi.mock('../usePresenterSessions', () => ({
   usePresenterSessions: (_patientSlug: string, visitSlug?: string) => {

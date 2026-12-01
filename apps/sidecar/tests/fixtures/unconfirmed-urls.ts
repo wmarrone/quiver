@@ -1,6 +1,8 @@
-/** Sample app URLs for session and rail tests. Not a route catalog. */
-export const CHART_NOTES = 'https://app.suno.tech/patients/9000001/chart-notes'
+import { APP_ORIGIN } from '../../src/classify.js'
 
-export const SCHEDULING = 'https://app.suno.tech/scheduling'
-export const SCHEDULING_PREFIX = 'https://app.suno.tech/scheduling/'
-export const PATIENTS_LIST = 'https://app.suno.tech/patients'
+/** Sample synthetic app URLs for session and rail tests. Not a route catalog. */
+export const CHART_NOTES = `${APP_ORIGIN}/patients/9000001/chart-notes`
+
+export const SCHEDULING = `${APP_ORIGIN}/scheduling`
+export const SCHEDULING_PREFIX = `${APP_ORIGIN}/scheduling/`
+export const PATIENTS_LIST = `${APP_ORIGIN}/patients`

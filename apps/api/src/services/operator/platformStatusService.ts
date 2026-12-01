@@ -153,66 +153,112 @@ async function queryLatestMigration(dataSource: DataSource): Promise<string | nu
   }
 }
 
-async function queryLatestJobs(dataSource: DataSource, now: Date): Promise<PlatformJobStatus[]> {
-  const latestRows = await dataSource.query<
-    Array<{
-      job_key: string
-      slug: string
-      started_at: Date | string
-      finished_at: Date | string | null
-      outcome: 'ok' | 'partial' | 'failed' | null
-      counts: Record<string, number> | string | null
-      error_code: string | null
-    }>
-  >(
-    `SELECT r.job_key, r.slug, r.started_at, r.finished_at, r.outcome, r.counts, r.error_code
-       FROM platform_job_run r
-       INNER JOIN (
-         SELECT job_key, MAX(id) AS max_id
-           FROM platform_job_run
-          GROUP BY job_key
-       ) latest ON latest.max_id = r.id`,
-  )
+export type LatestJobRunRow = {
+  job_key: string
+  slug: string
+  started_at: Date | string
+  finished_at: Date | string | null
+  outcome: 'ok' | 'partial' | 'failed' | null
+  counts: Record<string, number> | string | null
+  error_code: string | null
+}
 
-  const byKey = new Map(latestRows.map((r) => [r.job_key, r]))
+function parseJobCounts(
+  raw: Record<string, number> | string | null | undefined,
+): Record<string, number> | null {
+  if (raw == null) return null
+  if (typeof raw === 'string') {
+    try {
+      const parsed = JSON.parse(raw) as unknown
+      if (parsed != null && typeof parsed === 'object' && !Array.isArray(parsed)) {
+        return parsed as Record<string, number>
+      }
+    } catch {
+      return null
+    }
+    return null
+  }
+  if (typeof raw === 'object' && !Array.isArray(raw)) {
+    return raw
+  }
+  return null
+}
+
+/**
+ * Pure job-status projection from the latest run row and latest finished run row per job key.
+ * - `lastFinishedAt`, `lastOutcome`, `lastCounts`, `lastErrorCode`, and staleness use the
+ *   latest FINISHED row so an in-flight tick does not trigger a false `job_overdue` or hide
+ *   a failed latest finished outcome (`RD247C1-1`).
+ * - A newer unfinished row is treated as running (not overdue) unless it has been running
+ *   longer than the job's existing overdue threshold (`2 * expectedIntervalMinutes`) or the
+ *   latest finished row is already stale past that threshold.
+ */
+export function buildPlatformJobStatuses(
+  latestRows: readonly LatestJobRunRow[],
+  latestFinishedRows: readonly LatestJobRunRow[],
+  now: Date,
+): PlatformJobStatus[] {
+  const latestByKey = new Map(latestRows.map((r) => [r.job_key, r]))
+  const finishedByKey = new Map(latestFinishedRows.map((r) => [r.job_key, r]))
   const nowMs = now.getTime()
 
   return PLATFORM_JOB_CATALOG.map((def) => {
-    const row = byKey.get(def.key)
-    const startedAt = asDate(row?.started_at)
-    const finishedAt = asDate(row?.finished_at)
-    let counts: Record<string, number> | null = null
-    if (row?.counts != null) {
-      if (typeof row.counts === 'string') {
-        try {
-          const parsed = JSON.parse(row.counts) as unknown
-          if (parsed != null && typeof parsed === 'object' && !Array.isArray(parsed)) {
-            counts = parsed as Record<string, number>
-          }
-        } catch {
-          counts = null
-        }
-      } else if (typeof row.counts === 'object' && !Array.isArray(row.counts)) {
-        counts = row.counts
-      }
-    }
+    const latestRow = latestByKey.get(def.key)
+    const finishedRow = finishedByKey.get(def.key)
+    const runningRow = latestRow != null && latestRow.finished_at == null ? latestRow : undefined
+    const startedAt = asDate(latestRow?.started_at ?? finishedRow?.started_at)
+    const finishedAt = asDate(finishedRow?.finished_at)
+    const runningStartedAt = runningRow != null ? asDate(runningRow.started_at) : null
     const maxAgeMs =
       def.expectedIntervalMinutes * PLATFORM_FINDING_THRESHOLDS.JOB_OVERDUE_MULTIPLIER * 60_000
-    const overdue = finishedAt == null || nowMs - finishedAt.getTime() > maxAgeMs
+    const overdue =
+      runningStartedAt != null
+        ? nowMs - runningStartedAt.getTime() > maxAgeMs ||
+          (finishedAt != null && nowMs - finishedAt.getTime() > maxAgeMs)
+        : finishedAt == null || nowMs - finishedAt.getTime() > maxAgeMs
 
     return {
       key: def.key,
       label: def.label,
       expectedIntervalMinutes: def.expectedIntervalMinutes,
-      lastRunSlug: row?.slug ?? null,
+      lastRunSlug: (finishedRow ?? runningRow)?.slug ?? null,
       lastStartedAt: startedAt?.toISOString() ?? null,
       lastFinishedAt: finishedAt?.toISOString() ?? null,
-      lastOutcome: row?.outcome ?? null,
-      lastCounts: counts,
-      lastErrorCode: row?.error_code ?? null,
+      lastOutcome: finishedRow?.outcome ?? null,
+      lastCounts: parseJobCounts(finishedRow?.counts),
+      lastErrorCode: finishedRow?.error_code ?? null,
       overdue,
     }
   })
+}
+
+export async function queryLatestJobs(
+  dataSource: DataSource,
+  now: Date,
+): Promise<PlatformJobStatus[]> {
+  const [latestRows, latestFinishedRows] = await Promise.all([
+    dataSource.query<LatestJobRunRow[]>(
+      `SELECT r.job_key, r.slug, r.started_at, r.finished_at, r.outcome, r.counts, r.error_code
+         FROM platform_job_run r
+         INNER JOIN (
+           SELECT job_key, MAX(id) AS max_id
+             FROM platform_job_run
+            GROUP BY job_key
+         ) latest ON latest.max_id = r.id`,
+    ),
+    dataSource.query<LatestJobRunRow[]>(
+      `SELECT r.job_key, r.slug, r.started_at, r.finished_at, r.outcome, r.counts, r.error_code
+         FROM platform_job_run r
+         INNER JOIN (
+           SELECT job_key, MAX(id) AS max_id
+             FROM platform_job_run
+            WHERE finished_at IS NOT NULL
+            GROUP BY job_key
+         ) latest_finished ON latest_finished.max_id = r.id`,
+    ),
+  ])
+
+  return buildPlatformJobStatuses(latestRows, latestFinishedRows, now)
 }
 
 async function querySpikesAndAccessPathChanges(

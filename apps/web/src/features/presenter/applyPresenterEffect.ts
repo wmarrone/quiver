@@ -5,7 +5,11 @@ import {
   type ProviderEffect,
   type ProviderState,
 } from '@quiver/care-presenter'
-import type { CarePresenterEndReason, ProviderToWallMessage } from '@quiver/types'
+import {
+  CARE_PRESENTER_SCREEN_GATE_DISABLED,
+  type CarePresenterEndReason,
+  type ProviderToWallMessage,
+} from '@quiver/types'
 import type { ActivePresenterSession } from './PresenterProvider'
 import { END_TIMEOUT_MS, isClientReason, withTimeout } from './presenterWindow'
 import { screenInputFor } from './presenterSettings'
@@ -71,6 +75,8 @@ export function applyPresenterEffect(
       host.recordChain.current = host.recordChain.current.then(call).then(
         () => undefined,
         (err: unknown) => {
+          // A Care screen refused by the server rollout gate leaves the session open (Bob R2 #1).
+          if (err instanceof ApiError && err.code === CARE_PRESENTER_SCREEN_GATE_DISABLED) return
           if (err instanceof ApiError && err.status === 404) host.onSessionLost()
         },
       )

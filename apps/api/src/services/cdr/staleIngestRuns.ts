@@ -1,5 +1,5 @@
 import type { DataSource, EntityManager } from 'typeorm'
-import { LessThan } from 'typeorm'
+import { In, LessThan } from 'typeorm'
 import { CdrIngestionRun } from '../../entities/CdrIngestionRun'
 
 /**
@@ -8,6 +8,8 @@ import { CdrIngestionRun } from '../../entities/CdrIngestionRun'
  * task stops heartbeating and is still swept.
  */
 export const STALE_RUNNING_INGEST_MAX_AGE_MS = 6 * 60 * 60 * 1000
+/** Short liveness window for 5-minute visit-window pulls (3× the 30s heartbeat). */
+export const VISIT_WINDOW_HEARTBEAT_STALE_MS = 90_000
 
 export function staleRunningUpdatedAtCutoff(
   now: Date,
@@ -27,16 +29,29 @@ export function isRunningIngestHeartbeatStale(
 
 export const SCHEDULED_INCREMENTAL_SOURCE_REF = 'suno-scheduled-incremental'
 export const SCHEDULED_FULL_SOURCE_REF = 'suno-scheduled-full'
+export const VISIT_WINDOW_TIER2_SOURCE_REF = 'suno-visit-window-tier2'
+export const VISIT_WINDOW_CATCH_UP_SOURCE_REF = 'suno-visit-window-catch-up'
+
+export const VISIT_WINDOW_SOURCE_REFS = [
+  VISIT_WINDOW_TIER2_SOURCE_REF,
+  VISIT_WINDOW_CATCH_UP_SOURCE_REF,
+] as const
 
 export const SCHEDULED_HARVEST_SOURCE_REFS = [
   SCHEDULED_INCREMENTAL_SOURCE_REF,
   SCHEDULED_FULL_SOURCE_REF,
+  VISIT_WINDOW_TIER2_SOURCE_REF,
+  VISIT_WINDOW_CATCH_UP_SOURCE_REF,
 ] as const
+
+export function isVisitWindowSourceRef(sourceRef: string): boolean {
+  return (VISIT_WINDOW_SOURCE_REFS as readonly string[]).includes(sourceRef)
+}
 
 /**
  * Mark `running` rows whose last heartbeat (`updated_at`) is older than
- * `maxAgeMs` as `interrupted`. Safe across API tasks: a live harvest on another
- * task keeps writing `updated_at`.
+ * `maxAgeMs` as `interrupted` (and visit-window `running` rows past 90 s).
+ * Safe across API tasks: a live harvest on another task keeps writing `updated_at`.
  */
 export async function interruptStaleRunningIngests(
   dataSource: DataSource,
@@ -44,9 +59,28 @@ export async function interruptStaleRunningIngests(
 ): Promise<number> {
   const maxAgeMs = opts.maxAgeMs ?? STALE_RUNNING_INGEST_MAX_AGE_MS
   const now = opts.now ?? new Date()
-  const cutoff = staleRunningUpdatedAtCutoff(now, maxAgeMs)
+  const repo = dataSource.getRepository(CdrIngestionRun)
 
-  const result = await dataSource.getRepository(CdrIngestionRun).update(
+  const vwMaxAgeMs = Math.min(maxAgeMs, VISIT_WINDOW_HEARTBEAT_STALE_MS)
+  const vwCutoff = staleRunningUpdatedAtCutoff(now, vwMaxAgeMs)
+  const vwResult = await repo.update(
+    {
+      status: 'running',
+      sourceRef: In([...VISIT_WINDOW_SOURCE_REFS]),
+      updatedAt: LessThan(vwCutoff),
+    },
+    {
+      status: 'interrupted',
+      finishedAt: now,
+      errorsSummary: {
+        interrupted_reason: 'stale_running',
+        stale_after_ms: vwMaxAgeMs,
+      },
+    },
+  )
+
+  const cutoff = staleRunningUpdatedAtCutoff(now, maxAgeMs)
+  const result = await repo.update(
     {
       status: 'running',
       updatedAt: LessThan(cutoff),
@@ -60,7 +94,7 @@ export async function interruptStaleRunningIngests(
       },
     },
   )
-  return result.affected ?? 0
+  return (vwResult.affected ?? 0) + (result.affected ?? 0)
 }
 
 /**

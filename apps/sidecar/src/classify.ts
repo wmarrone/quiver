@@ -1,3 +1,4 @@
+import { SUNO_APP_ORIGIN, SUNO_PATH_PREFIX } from './runtimeConfig.js'
 import type {
   ClassifiedRoute,
   IdentitySignals,
@@ -7,46 +8,95 @@ import type {
   SessionSignals,
 } from './types.js'
 
-export const APP_ORIGIN = 'https://app.suno.tech'
+export const APP_ORIGIN = SUNO_APP_ORIGIN
+export const APP_PATH_PREFIX = SUNO_PATH_PREFIX
 
-export function classifyOrigin(url: string): { ok: boolean; reason: string } {
+function normalizePathPrefix(prefix: string): string {
+  if (!prefix) return ''
+  const withLead = prefix.startsWith('/') ? prefix : `/${prefix}`
+  return withLead.endsWith('/') ? withLead : `${withLead}/`
+}
+
+export function stripAppPathPrefix(
+  pathname: string,
+  expectedPathPrefix = APP_PATH_PREFIX,
+): string | null {
+  const prefix = normalizePathPrefix(expectedPathPrefix)
+  if (prefix.length === 0) return pathname
+  const bare = prefix.slice(0, -1)
+  if (pathname === bare) return '/'
+  if (pathname.startsWith(prefix)) return `/${pathname.slice(prefix.length)}`
+  return null
+}
+
+export function classifyOrigin(
+  url: string,
+  expectedOrigin = APP_ORIGIN,
+  expectedPathPrefix = APP_PATH_PREFIX,
+): { ok: boolean; reason: string } {
   try {
-    const { origin } = new URL(url)
-    if (origin === APP_ORIGIN) return { ok: true, reason: 'app origin' }
-    return { ok: false, reason: 'not app origin' }
+    const parsed = new URL(url)
+    if (parsed.origin !== expectedOrigin) return { ok: false, reason: 'not app origin' }
+    if (stripAppPathPrefix(parsed.pathname, expectedPathPrefix) === null) {
+      return { ok: false, reason: 'outside app path prefix' }
+    }
+    return { ok: true, reason: 'app origin' }
   } catch {
     return { ok: false, reason: 'invalid url' }
   }
 }
 
-export function isLoginPath(url: string): boolean {
+/** Resolve a full URL or an in-origin pathname against the build's Suno origin and path prefix. */
+export function parseAppUrl(
+  url: string,
+  expectedOrigin = APP_ORIGIN,
+  expectedPathPrefix = APP_PATH_PREFIX,
+): URL | null {
   try {
-    const { pathname } = new URL(url)
-    return pathname === '/login' || pathname.startsWith('/login/')
-  } catch {
-    return false
-  }
-}
-
-export function classifySession(url: string, signals: SessionSignals): SessionClass {
-  if (!classifyOrigin(url).ok) return 'unknown'
-  if (isLoginPath(url) || signals.loginChromeVisible) return 'signed_out'
-  if (signals.appChromeVisible) return 'signed_in'
-  return 'unknown'
-}
-
-const DIGIT = /^\d+$/
-
-/** Resolve a full URL or an in-origin pathname against the locked app origin. */
-export function parseAppUrl(url: string): URL | null {
-  try {
-    const parsed = new URL(url, APP_ORIGIN)
-    if (parsed.origin !== APP_ORIGIN) return null
+    const parsed = new URL(url, expectedOrigin)
+    if (parsed.origin !== expectedOrigin) return null
+    if (stripAppPathPrefix(parsed.pathname, expectedPathPrefix) === null) return null
     return parsed
   } catch {
     return null
   }
 }
+
+export function appRelativePathname(
+  url: string,
+  expectedOrigin = APP_ORIGIN,
+  expectedPathPrefix = APP_PATH_PREFIX,
+): string | null {
+  const parsed = parseAppUrl(url, expectedOrigin, expectedPathPrefix)
+  if (!parsed) return null
+  return stripAppPathPrefix(parsed.pathname, expectedPathPrefix)
+}
+
+export function isLoginPath(
+  url: string,
+  expectedOrigin = APP_ORIGIN,
+  expectedPathPrefix = APP_PATH_PREFIX,
+): boolean {
+  const pathname = appRelativePathname(url, expectedOrigin, expectedPathPrefix)
+  if (!pathname) return false
+  return pathname === '/login' || pathname.startsWith('/login/')
+}
+
+export function classifySession(
+  url: string,
+  signals: SessionSignals,
+  expectedOrigin = APP_ORIGIN,
+  expectedPathPrefix = APP_PATH_PREFIX,
+): SessionClass {
+  if (!classifyOrigin(url, expectedOrigin, expectedPathPrefix).ok) return 'unknown'
+  if (isLoginPath(url, expectedOrigin, expectedPathPrefix) || signals.loginChromeVisible) {
+    return 'signed_out'
+  }
+  if (signals.appChromeVisible) return 'signed_in'
+  return 'unknown'
+}
+
+const DIGIT = /^\d+$/
 
 function stripTrailingSlash(pathname: string): string {
   if (pathname.length > 1 && pathname.endsWith('/')) return pathname.slice(0, -1)
@@ -78,10 +128,14 @@ function paramName(segment: string | undefined): string | undefined {
 }
 
 /** Path template plus params. A digit after a word is `:nameId`. Any other digit is `:id`. */
-export function classifyRoute(url: string): ClassifiedRoute | null {
-  const parsed = parseAppUrl(url)
-  if (!parsed) return null
-  const pathname = stripTrailingSlash(parsed.pathname)
+export function classifyRoute(
+  url: string,
+  expectedOrigin = APP_ORIGIN,
+  expectedPathPrefix = APP_PATH_PREFIX,
+): ClassifiedRoute | null {
+  const relPath = appRelativePathname(url, expectedOrigin, expectedPathPrefix)
+  if (relPath === null) return null
+  const pathname = stripTrailingSlash(relPath)
   if (isSection(pathname, '/login')) return { route: '/login', params: {} }
   if (isSection(pathname, '/scheduling')) return { route: '/scheduling', params: {} }
   return routeFromSegments(pathname)

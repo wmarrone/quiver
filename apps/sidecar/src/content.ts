@@ -1,6 +1,7 @@
+import { isArrowRefreshResponse } from './arrowContract.js'
 import { staffFromBridgeEvent } from './bridge.js'
-import { ARROW_REFRESH_TYPE, type ArrowView } from './arrowConfig.js'
-import { applyArrowView, setArrowTabListener } from './panel.js'
+import { LookupCoordinator } from './lookupCoordinator.js'
+import { applyArrowView, clearSidecarPanel, setRefreshListener } from './panel.js'
 import { createSpaHrefWatcher, syncSidecar, watchDocumentMarkup } from './sync.js'
 import type { IdentitySignals } from './types.js'
 
@@ -8,68 +9,64 @@ import type { IdentitySignals } from './types.js'
 // Arrow calls go through the extension service worker.
 
 let staffFromMain: IdentitySignals = {}
-let lastArrowKey = '\0'
+
+type ChromeRuntimeLike = {
+  sendMessage: (message: unknown, callback?: (response: unknown) => void) => void
+  lastError?: { message?: string }
+}
+
+type NavigationEventTarget = {
+  addEventListener?: (type: string, listener: () => void) => void
+  removeEventListener?: (type: string, listener: () => void) => void
+}
 
 function currentHref(): string {
   return window.location.href
 }
 
-function chromeRuntime(): {
-  sendMessage: (message: unknown, callback?: (response: unknown) => void) => void
-  lastError?: { message?: string }
-} | null {
+function chromeRuntime(): ChromeRuntimeLike | null {
   const runtime = (
     globalThis as {
       chrome?: { runtime?: { sendMessage?: unknown; lastError?: { message?: string } } }
     }
   ).chrome?.runtime
   if (runtime == null || typeof runtime.sendMessage !== 'function') return null
-  return runtime as {
-    sendMessage: (message: unknown, callback?: (response: unknown) => void) => void
-    lastError?: { message?: string }
-  }
+  return runtime as ChromeRuntimeLike
 }
 
-function isArrowView(value: unknown): value is ArrowView {
-  if (value == null || typeof value !== 'object') return false
-  const kind = (value as { kind?: unknown }).kind
-  return (
-    kind === 'loading' ||
-    kind === 'unavailable' ||
-    kind === 'signed_out' ||
-    kind === 'error' ||
-    kind === 'missing_clinic' ||
-    kind === 'not_linked' ||
-    kind === 'no_access' ||
-    kind === 'linked'
+const coordinator = new LookupCoordinator({
+  onViewChange: (view) => {
+    applyArrowView(document, view)
+  },
+})
+
+function run(force: boolean): void {
+  const ctx = syncSidecar(document, currentHref(), staffFromMain)
+  if (!ctx.mounted) return
+  const action = coordinator.beginLookup(
+    {
+      sunoSession: ctx.session,
+      clinicId: ctx.clinicId,
+      patientId: ctx.patientId,
+      sunoStaffEmail: ctx.sunoStaffEmail,
+    },
+    force,
   )
-}
-
-function requestArrow(clinicId: string, patientId: string): void {
+  if (action.action !== 'fetch') return
   const runtime = chromeRuntime()
-  if (runtime == null) {
-    applyArrowView(document, { kind: 'unavailable' })
+  if (runtime === null) {
+    coordinator.handleRuntimeUnavailable()
     return
   }
-  runtime.sendMessage({ type: ARROW_REFRESH_TYPE, clinicId, patientId }, (response: unknown) => {
-    if (isArrowView(response)) {
-      applyArrowView(document, response)
+  const issuedId = action.request.requestId
+  runtime.sendMessage(action.request, (response: unknown) => {
+    if (isArrowRefreshResponse(response)) {
+      coordinator.acceptResponse(response)
       return
     }
     void runtime.lastError
-    applyArrowView(document, { kind: 'error' })
+    coordinator.handleTransportFailure(issuedId)
   })
-}
-
-function publishArrow(ids: { clinicId: string; patientId: string }, force: boolean): void {
-  const key = `${ids.clinicId}\n${ids.patientId}`
-  if (!force && key === lastArrowKey) return
-  lastArrowKey = key
-  requestArrow(ids.clinicId, ids.patientId)
-}
-
-function run(forceArrow: boolean): void {
-  publishArrow(syncSidecar(document, currentHref(), staffFromMain), forceArrow)
 }
 
 window.addEventListener('message', (event) => {
@@ -79,9 +76,8 @@ window.addEventListener('message', (event) => {
   run(false)
 })
 
-setArrowTabListener(() => {
-  const [clinicId = '', patientId = ''] = lastArrowKey === '\0' ? [] : lastArrowKey.split('\n')
-  requestArrow(clinicId, patientId)
+setRefreshListener(() => {
+  run(true)
 })
 
 run(true)
@@ -89,12 +85,17 @@ run(true)
 const watcher = createSpaHrefWatcher(currentHref, () => {
   run(false)
 })
-window.addEventListener('popstate', () => {
+const onUrlChange = () => {
   watcher.notify()
-})
-window.addEventListener('hashchange', () => {
-  watcher.notify()
-})
+}
+window.addEventListener('popstate', onUrlChange)
+window.addEventListener('hashchange', onUrlChange)
+
+const nav = (window as unknown as { navigation?: NavigationEventTarget }).navigation
+if (nav && typeof nav.addEventListener === 'function') {
+  nav.addEventListener('navigatesuccess', onUrlChange)
+}
+
 window.addEventListener('focus', () => {
   run(true)
 })
@@ -102,6 +103,13 @@ window.addEventListener('focus', () => {
 const stopMarkupWatch = watchDocumentMarkup(document, () => {
   run(false)
 })
+
 window.addEventListener('pagehide', () => {
   stopMarkupWatch()
+  if (nav && typeof nav.removeEventListener === 'function') {
+    nav.removeEventListener('navigatesuccess', onUrlChange)
+  }
+  staffFromMain = {}
+  coordinator.clearAll()
+  clearSidecarPanel(document)
 })

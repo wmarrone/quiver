@@ -35,4 +35,5 @@ export const sessionImpersonationSchema = z.object({
 export const sessionResponseSchema = z.object({
   principal: sessionPrincipalSchema,
   impersonation: sessionImpersonationSchema.nullable(),
+  careVisitWorkspaceEnabled: z.boolean().optional(),
 })

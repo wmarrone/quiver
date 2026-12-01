@@ -4,14 +4,19 @@
   "version": "0.0.0",
   "type": "module",
   "scripts": {
-    "lint": "eslint .",
+    "lint": "eslint src tests scripts esbuild.config.mjs",
     "typecheck": "tsc --noEmit",
     "build": "node esbuild.config.mjs",
+    "build:dev": "SIDECAR_TARGET=dev node esbuild.config.mjs",
+    "verify:bundle": "node scripts/verify-bundle.mjs",
+    "package:crx": "node scripts/package-crx.mjs",
+    "verify:published": "node scripts/verify-published.mjs",
     "test": "vitest run"
   },
   "devDependencies": {
     "@quiver/eslint-config": "workspace:*",
     "@quiver/tsconfig": "workspace:*",
+    "@quiver/types": "workspace:*",
     "@types/node": "^24.12.2",
     "esbuild": "^0.25.0",
     "eslint": "^10.2.1",
