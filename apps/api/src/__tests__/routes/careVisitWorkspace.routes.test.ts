@@ -140,7 +140,7 @@ function buildHarness(opts: HarnessOptions = {}) {
     visitAnchorAt: new Date('2026-11-30T15:00:00.000Z'),
     visitDate: '2026-11-30',
     appointmentTypeKey:
-      opts.appointmentTypeKey === undefined ? 'hearing_evaluation' : opts.appointmentTypeKey,
+      opts.appointmentTypeKey === undefined ? 'testing' : opts.appointmentTypeKey,
     appointmentTypeName:
       opts.appointmentTypeName === undefined ? 'Hearing Evaluation' : opts.appointmentTypeName,
   }

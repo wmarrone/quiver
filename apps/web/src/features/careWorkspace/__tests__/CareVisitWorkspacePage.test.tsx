@@ -93,7 +93,7 @@ function makeWorkspace(
     patientSlug: PATIENT_SLUG,
     visitSlug: VISIT_SLUG,
     visitDate: '2026-11-30',
-    appointmentTypeKey: 'hearing_evaluation',
+    appointmentTypeKey: 'testing',
     appointmentTypeName: 'Hearing Evaluation',
     railMode: 'eval',
     sections: emptySections(),

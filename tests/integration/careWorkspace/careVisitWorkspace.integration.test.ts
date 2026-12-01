@@ -162,7 +162,7 @@ describeDb('care visit workspace against MySQL (QVR-268)', () => {
     })
     const { makePatient, makeType, makeVisit } = await seedCdrContext(org.id)
     const patient = await makePatient('Concurrency')
-    const evalType = await makeType('Hearing Evaluation', 'hearing_evaluation')
+    const evalType = await makeType('Hearing Evaluation', 'testing')
     const visit = await makeVisit({
       patientId: patient.id,
       appointmentTypeId: evalType.id,
@@ -303,7 +303,7 @@ describeDb('care visit workspace against MySQL (QVR-268)', () => {
     const patientOther = await ctxA.makePatient('Bob')
     const deactivatedPatient = await ctxA.makePatient('Inactive', new Date('2026-11-01T00:00:00Z'))
 
-    const evalType = await ctxA.makeType('Hearing Eval', 'hearing_evaluation')
+    const evalType = await ctxA.makeType('Hearing Eval', 'testing')
     const fittingType = await ctxA.makeType('Hearing Aid Fitting', 'fitting')
     const otherType = await ctxA.makeType('Admin Call', 'other')
 
