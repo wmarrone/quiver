@@ -84,6 +84,26 @@ describe('putPlatformSettingsRequestSchema', () => {
     expect(r.success).toBe(true)
   })
 
+  it('accepts omitting optional platform.careVisitWorkspace so existing callers keep working', () => {
+    const { careVisitWorkspace: _omitted, ...legacyPlatform } = valid.platform
+    const r = putPlatformSettingsRequestSchema.safeParse({
+      ...valid,
+      platform: legacyPlatform,
+    })
+    expect(r.success).toBe(true)
+    if (r.success) {
+      expect(r.data.platform.careVisitWorkspace).toBeUndefined()
+    }
+  })
+
+  it('rejects non-boolean platform.careVisitWorkspace when provided', () => {
+    const r = putPlatformSettingsRequestSchema.safeParse({
+      ...valid,
+      platform: { ...valid.platform, careVisitWorkspace: 'true' },
+    })
+    expect(r.success).toBe(false)
+  })
+
   it('strips trailing slash from apiBaseUrl', () => {
     const r = putPlatformSettingsRequestSchema.safeParse({
       ...valid,

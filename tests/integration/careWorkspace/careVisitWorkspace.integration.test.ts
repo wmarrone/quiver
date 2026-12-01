@@ -1,5 +1,4 @@
 import { afterAll, expect, it } from 'vitest'
-import { z } from 'zod'
 import {
   generateSlug,
   ORG_TYPE_BY_KEY,
@@ -20,29 +19,51 @@ import { describeDb } from '../setup'
 
 const PRACTICE = ORG_TYPE_BY_KEY.get('aud_practice')!.code
 
-const intakeSchema = z.object({
-  done: z.boolean(),
-  hold: z.boolean().optional(),
-  cleared: z.boolean().optional(),
-})
-const resultsSchema = z.object({
-  done: z.boolean(),
-  hold: z.boolean().optional(),
-  cleared: z.boolean().optional(),
-  note: z.string().optional(),
-})
-
-const testSchemas: CareVisitWorkspaceSectionSchemaMap = {
-  intakeReview: intakeSchema,
-  earCheck: z.object({ done: z.boolean() }),
-  resultsOutcome: resultsSchema,
-  styleSelection: z.object({ done: z.boolean(), style: z.string().optional() }),
-  coveragePresentation: z.object({ done: z.boolean() }),
+interface IntakePayload {
+  done: boolean
+  hold?: boolean
+  cleared?: boolean
 }
+interface ResultsPayload {
+  done: boolean
+  hold?: boolean
+  cleared?: boolean
+  note?: string
+}
+
+function makeSimpleSchema<T>(check: (v: Record<string, unknown>) => v is T & Record<string, unknown>) {
+  return {
+    safeParse(input: unknown) {
+      if (input != null && typeof input === 'object' && !Array.isArray(input) && check(input as Record<string, unknown>)) {
+        return { success: true as const, data: input as T }
+      }
+      return { success: false as const, error: new Error('invalid payload') }
+    },
+  }
+}
+
+const isDoneObj = (v: Record<string, unknown>): v is { done: boolean } & Record<string, unknown> =>
+  typeof v.done === 'boolean'
+
+const isIntakePayload = (v: Record<string, unknown>): v is IntakePayload & Record<string, unknown> =>
+  typeof v.done === 'boolean' &&
+  (v.hold === undefined || typeof v.hold === 'boolean') &&
+  (v.cleared === undefined || typeof v.cleared === 'boolean')
+
+const isResultsPayload = (v: Record<string, unknown>): v is ResultsPayload & Record<string, unknown> =>
+  isIntakePayload(v) && (v.note === undefined || typeof v.note === 'string')
+
+const testSchemas = {
+  intakeReview: makeSimpleSchema(isIntakePayload),
+  earCheck: makeSimpleSchema(isDoneObj),
+  resultsOutcome: makeSimpleSchema(isResultsPayload),
+  styleSelection: makeSimpleSchema(isDoneObj),
+  coveragePresentation: makeSimpleSchema(isDoneObj),
+} as unknown as CareVisitWorkspaceSectionSchemaMap
 
 const testExtractors: CareVisitWorkspaceStatusExtractorMap = {
   intakeReview: (p) => {
-    const v = p as z.infer<typeof intakeSchema>
+    const v = p as IntakePayload
     return {
       complete: v.done,
       referralHoldActive: v.hold === true,
@@ -51,7 +72,7 @@ const testExtractors: CareVisitWorkspaceStatusExtractorMap = {
   },
   earCheck: (p) => ({ complete: (p as { done: boolean }).done }),
   resultsOutcome: (p) => {
-    const v = p as z.infer<typeof resultsSchema>
+    const v = p as ResultsPayload
     return {
       complete: v.done,
       referralHoldActive: v.hold === true,

@@ -251,4 +251,52 @@ describe('platform-settings internal routes requireOperator', () => {
     expect(res.status).toBe(200)
     expect(res.body.suno.pageDelayMs).toBe(1000)
   })
+
+  it('operator PUT omitting optional platform.careVisitWorkspace succeeds with 204', async () => {
+    const platformSettings = fakePlatformSettings()
+    const app = express()
+    app.use(express.json())
+    app.use((req, _res, next) => {
+      req.principal = testPrincipal({
+        userId: 1,
+        orgId: 1,
+        isAdmin: true,
+        orgType: PLATFORM_ORG_TYPE_CODE,
+        homeIsAdmin: true,
+        homeOrgType: PLATFORM_ORG_TYPE_CODE,
+      })
+      req.audit = { log: vi.fn().mockResolvedValue(undefined) } as never
+      next()
+    })
+    app.use(
+      '/api/internal',
+      createInternalAuthDomainsRouter({
+        dataSource: {} as DataSource,
+        secrets: {} as SecretsLoader,
+        secretsManagerClient: {} as SecretsManagerClient,
+        encryptedFields: {} as never,
+        cognito: {} as CognitoProvisioningService,
+        platformSettings,
+      }),
+    )
+
+    const { careVisitWorkspace: _omitted, ...legacyPlatform } = meta.platform
+    const res = await request(app)
+      .put('/api/internal/platform-settings')
+      .send({
+        suno: meta.suno,
+        workQueue: meta.workQueue,
+        noahEs: meta.noahEs,
+        bullseye: meta.bullseye,
+        platform: {
+          ...legacyPlatform,
+          assistantMcpOperator: false,
+        },
+      })
+      .timeout(3000)
+    expect(res.status).toBe(204)
+    expect(platformSettings.replaceAll).toHaveBeenCalledTimes(1)
+    const sent = vi.mocked(platformSettings.replaceAll).mock.calls[0][0]
+    expect(sent.platform.careVisitWorkspace).toBeUndefined()
+  })
 })

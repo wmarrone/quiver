@@ -318,4 +318,31 @@ describe('AdminPlatformSettingsRoute', () => {
     await waitFor(() => expect(screen.getByText('Overridden by environment')).toBeInTheDocument())
     expect(screen.getByRole('spinbutton', { name: 'Page delay (ms)' })).toHaveValue(2000)
   })
+
+  it('sends careVisitWorkspace when toggled on and preserves stored true on unrelated edits', async () => {
+    const user = userEvent.setup()
+    renderPage()
+    const toggle = (await screen.findByRole('checkbox', {
+      name: 'Arrow Care visit workspace',
+    })) as HTMLInputElement
+    expect(toggle.checked).toBe(false)
+
+    await user.click(toggle)
+    expect(toggle.checked).toBe(true)
+    await user.click(screen.getByRole('button', { name: 'Save settings' }))
+    await waitFor(() => expect(putBody).not.toBeNull())
+    expect((putBody as { platform?: { careVisitWorkspace?: boolean } }).platform?.careVisitWorkspace).toBe(
+      true,
+    )
+
+    // Subsequent unrelated edit while stored careVisitWorkspace is true preserves true.
+    putBody = null
+    const delayInput = screen.getByRole('spinbutton', { name: 'Page delay (ms)' })
+    fireEvent.change(delayInput, { target: { value: '1250' } })
+    await user.click(screen.getByRole('button', { name: 'Save settings' }))
+    await waitFor(() => expect(putBody).not.toBeNull())
+    expect((putBody as { platform?: { careVisitWorkspace?: boolean } }).platform?.careVisitWorkspace).toBe(
+      true,
+    )
+  })
 })
