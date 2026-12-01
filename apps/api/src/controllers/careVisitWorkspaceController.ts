@@ -51,10 +51,7 @@ function exceedsPayloadByteLimit(req: Request): boolean {
   return Buffer.byteLength(serialized, 'utf8') > CARE_VISIT_WORKSPACE_MAX_PAYLOAD_BYTES
 }
 
-function sendPatchOutcome(
-  res: Response,
-  outcome: Awaited<ReturnType<CareVisitWorkspaceService['patchSection']>>,
-): void {
+function sendPatchOutcome(res: Response, outcome: Awaited<ReturnType<CareVisitWorkspaceService['patchSection']>>): void {
   if (outcome.kind === 'not_found') {
     sendProblem(res, 404, PROBLEM_TYPES.notFound, 'Patient or visit not found')
     return

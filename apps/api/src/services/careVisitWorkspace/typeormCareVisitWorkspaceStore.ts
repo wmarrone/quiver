@@ -65,11 +65,7 @@ class ConflictRollbackSentinel extends Error {
 
 function isDuplicateEntry(err: unknown): boolean {
   if (typeof err !== 'object' || err == null) return false
-  const e = err as {
-    code?: unknown
-    errno?: unknown
-    driverError?: { code?: unknown; errno?: unknown }
-  }
+  const e = err as { code?: unknown; errno?: unknown; driverError?: { code?: unknown; errno?: unknown } }
   return (
     e.code === MYSQL_DUPLICATE_ENTRY ||
     e.errno === 1062 ||
@@ -263,10 +259,7 @@ async function hasLaterVisitTakenPlaceWithManager(
 
 function readAffectedRows(raw: unknown): number {
   if (raw == null || typeof raw !== 'object') return 0
-  if (
-    'affectedRows' in raw &&
-    typeof (raw as { affectedRows: unknown }).affectedRows === 'number'
-  ) {
+  if ('affectedRows' in raw && typeof (raw as { affectedRows: unknown }).affectedRows === 'number') {
     return (raw as { affectedRows: number }).affectedRows
   }
   if ('affected' in raw && typeof (raw as { affected: unknown }).affected === 'number') {
@@ -299,7 +292,11 @@ async function insertFirstSection(
   beforeCommit: (ctx: UpsertBeforeCommitContext) => Promise<void>,
 ): Promise<UpsertSectionAtomicResult> {
   if (params.expectedVersion !== 0) {
-    return { kind: 'version_conflict', sectionKey: params.sectionKey, currentVersion: 0 }
+    return {
+      kind: 'version_conflict',
+      sectionKey: params.sectionKey,
+      currentVersion: 0,
+    }
   }
   await testHooks?.onAfterEmptyLookup?.()
   const newSlug = generateSlug()
@@ -309,10 +306,19 @@ async function insertFirstSection(
       `INSERT INTO \`care_visit_workspace\`
          (\`slug\`, \`org_id\`, \`cdr_visit_id\`, \`${cols.dataCol}\`, \`${cols.versionCol}\`, \`updated_by_user_id\`, \`acting_as_user_id\`)
        VALUES (?, ?, ?, ?, 1, ?, ?)`,
-      [newSlug, params.orgId, visitId, jsonPayload, params.actorUserId, params.actingAsUserId],
+      [
+        newSlug,
+        params.orgId,
+        visitId,
+        jsonPayload,
+        params.actorUserId,
+        params.actingAsUserId,
+      ],
     )
   } catch (err) {
-    if (isDuplicateEntry(err)) throw new ConflictRollbackSentinel('first_write_race')
+    if (isDuplicateEntry(err)) {
+      throw new ConflictRollbackSentinel('first_write_race')
+    }
     throw err
   }
   const workspaceId = readInsertId(insertRes)
@@ -331,9 +337,15 @@ async function updateExistingSection(
 ): Promise<UpsertSectionAtomicResult> {
   const updateRes: unknown = await em.query(
     `UPDATE \`care_visit_workspace\`
-     SET \`${cols.dataCol}\` = ?, \`${cols.versionCol}\` = \`${cols.versionCol}\` + 1,
-         \`updated_by_user_id\` = ?, \`acting_as_user_id\` = ?, \`updated_at\` = NOW(3)
-     WHERE \`id\` = ? AND \`org_id\` = ? AND \`deactivated_at\` IS NULL AND \`${cols.versionCol}\` = ?`,
+     SET \`${cols.dataCol}\` = ?,
+         \`${cols.versionCol}\` = \`${cols.versionCol}\` + 1,
+         \`updated_by_user_id\` = ?,
+         \`acting_as_user_id\` = ?,
+         \`updated_at\` = NOW(3)
+     WHERE \`id\` = ?
+       AND \`org_id\` = ?
+       AND \`deactivated_at\` IS NULL
+       AND \`${cols.versionCol}\` = ?`,
     [
       jsonPayload,
       params.actorUserId,
@@ -343,7 +355,9 @@ async function updateExistingSection(
       params.expectedVersion,
     ],
   )
-  if (readAffectedRows(updateRes) === 0) throw new ConflictRollbackSentinel('version_mismatch')
+  if (readAffectedRows(updateRes) === 0) {
+    throw new ConflictRollbackSentinel('version_mismatch')
+  }
   const newVersion = params.expectedVersion + 1
   await beforeCommit({
     workspaceId: existing.id,
@@ -557,6 +571,7 @@ export function createTypeormCareVisitWorkspaceStore(
               beforeCommit,
             )
           }
+
           return updateExistingSection(em, cols, existing, params, jsonPayload, meta, beforeCommit)
         })
       } catch (err) {
@@ -567,7 +582,11 @@ export function createTypeormCareVisitWorkspaceStore(
             resolvedVisitId,
             params.sectionKey,
           )
-          return { kind: 'version_conflict', sectionKey: params.sectionKey, currentVersion }
+          return {
+            kind: 'version_conflict',
+            sectionKey: params.sectionKey,
+            currentVersion,
+          }
         }
         throw err
       }
