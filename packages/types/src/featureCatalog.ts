@@ -18,10 +18,6 @@ export const FEATURE_KEYS = [
   'operational.facilities.manage',
   'operational.equipment.manage',
   'guest-workflow-access',
-  'intake.consent',
-  'consent.author',
-  'consent.approve',
-  'consent.withdraw',
   'marketing.support_lists',
 ] as const
 export type FeatureKey = (typeof FEATURE_KEYS)[number]
@@ -164,13 +160,7 @@ export const FEATURE_SETS: readonly FeatureSetDefinition[] = [
     key: 'workflows',
     label: 'Guest workflows',
     description: 'Assign and manage guest questionnaire / intake packets.',
-    features: [
-      'guest-workflow-access',
-      'intake.consent',
-      'consent.author',
-      'consent.approve',
-      'consent.withdraw',
-    ],
+    features: ['guest-workflow-access'],
   },
   {
     key: 'marketing',
@@ -283,31 +273,6 @@ export const FEATURES: readonly FeatureDefinition[] = [
     key: 'guest-workflow-access',
     label: 'Guest workflow access',
     description: 'Create assignments, issue magic links, and manage guest questionnaire packets.',
-    navSection: 'workflows',
-  },
-  {
-    key: 'intake.consent',
-    label: 'Intake consent',
-    description:
-      'Serve versioned consent items on questionnaires for this organization. Off until granted.',
-    navSection: 'workflows',
-  },
-  {
-    key: 'consent.author',
-    label: 'Author consent text',
-    description: 'Draft and publish practice or platform consent documents.',
-    navSection: 'workflows',
-  },
-  {
-    key: 'consent.approve',
-    label: 'Approve consent text',
-    description: 'Record Compliance approval of consent text before it can be published.',
-    navSection: 'workflows',
-  },
-  {
-    key: 'consent.withdraw',
-    label: 'Withdraw consent',
-    description: 'Record withdrawal of an optional consent. Requires PHI access.',
     navSection: 'workflows',
   },
   {
