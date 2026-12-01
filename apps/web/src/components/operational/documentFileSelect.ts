@@ -24,6 +24,13 @@ export function documentDropHint(files: 'one' | 'many'): string {
   return files === 'many' ? ' You can also drop files here.' : ' You can also drop a file here.'
 }
 
+export function assignInputFiles(input: HTMLInputElement, files: readonly File[]): void {
+  if (typeof DataTransfer !== 'function') return
+  const transfer = new DataTransfer()
+  for (const file of files) transfer.items.add(file)
+  input.files = transfer.files
+}
+
 export function singleDroppedFile(
   files: readonly File[],
 ): { ok: true; file: File } | { ok: false; message: string } | null {

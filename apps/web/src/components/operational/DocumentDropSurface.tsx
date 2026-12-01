@@ -84,13 +84,12 @@ export function DocumentDropSurface({
     onFiles(Array.from(event.dataTransfer?.files ?? []))
   }
 
-  const ring = active && !disabled ? 'ring-2 ring-ring rounded-md' : ''
   return (
     <div
       data-testid="document-drop"
       data-multiple={multiple ? 'true' : 'false'}
       data-drag-active={active && !disabled ? 'true' : 'false'}
-      className={[className, ring].filter((part) => part != null && part.length > 0).join(' ')}
+      className={className}
       onDragEnter={onDragEnter}
       onDragOver={onDragOver}
       onDragLeave={onDragLeave}

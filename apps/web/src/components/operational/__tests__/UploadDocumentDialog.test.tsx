@@ -85,6 +85,7 @@ describe('UploadDocumentDialog', () => {
     fireEvent.drop(screen.getByTestId('document-drop'), {
       dataTransfer: { files: [pdf('lease.pdf', 2048)] },
     })
+    expect(screen.getByText('lease.pdf')).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Upload' }))
     expect(upload.mutateAsync).toHaveBeenCalledWith(
       expect.objectContaining({

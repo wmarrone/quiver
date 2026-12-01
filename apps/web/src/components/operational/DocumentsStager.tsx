@@ -99,42 +99,43 @@ export function DocumentsStager({
   }
 
   return (
-    <DocumentDropSurface
-      multiple
-      disabled={disabled}
-      className="space-y-3"
-      onFiles={(files) => addFiles(files)}
-    >
-      <div className="flex items-center justify-between gap-2">
-        <div>
-          <p className="text-sm font-medium">Documents (optional)</p>
-          <p className="text-muted-foreground text-xs">
-            PDF, Word, JPEG, or PNG. Max {documentMaxSizeLabel()} each. Uploaded after save.
-            {documentDropHint('many')}
-          </p>
+    <div className="space-y-3">
+      <DocumentDropSurface
+        multiple
+        disabled={disabled}
+        className="border-input data-[drag-active=true]:border-primary data-[drag-active=true]:bg-muted/50 rounded-lg border border-dashed p-3"
+        onFiles={(files) => addFiles(files)}
+      >
+        <div className="flex items-center justify-between gap-2">
+          <div>
+            <p className="text-sm font-medium">Documents (optional)</p>
+            <p className="text-muted-foreground text-xs">
+              PDF, Word, JPEG, or PNG. Max {documentMaxSizeLabel()} each. Uploaded after save.
+              {documentDropHint('many') || ' Choose files to stage them.'}
+            </p>
+          </div>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            disabled={disabled}
+            onClick={() => fileInputRef.current?.click()}
+          >
+            <FileUp className="mr-2 size-4" />
+            Add files
+          </Button>
+          <input
+            ref={fileInputRef}
+            id={inputId}
+            type="file"
+            className="sr-only"
+            accept={DOCUMENT_FILE_ACCEPT}
+            multiple
+            disabled={disabled}
+            onChange={(e) => addFiles(e.target.files)}
+          />
         </div>
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          disabled={disabled}
-          onClick={() => fileInputRef.current?.click()}
-        >
-          <FileUp className="mr-2 size-4" />
-          Add files
-        </Button>
-        <input
-          ref={fileInputRef}
-          id={inputId}
-          type="file"
-          className="sr-only"
-          accept={DOCUMENT_FILE_ACCEPT}
-          multiple
-          disabled={disabled}
-          onChange={(e) => addFiles(e.target.files)}
-        />
-      </div>
-
+      </DocumentDropSurface>
       {value.length === 0 ? (
         <p className="text-muted-foreground text-sm">No files staged.</p>
       ) : (
@@ -193,6 +194,6 @@ export function DocumentsStager({
           ))}
         </ul>
       )}
-    </DocumentDropSurface>
+    </div>
   )
 }

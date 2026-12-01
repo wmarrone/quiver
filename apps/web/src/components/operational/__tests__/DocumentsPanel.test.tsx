@@ -49,7 +49,7 @@ describe('DocumentsPanel', () => {
 
   it('QVR-180-WEB-02 refuses an over-cap file in the panel dialog before create', () => {
     renderPanel()
-    fireEvent.click(screen.getByRole('button', { name: 'Upload' }))
+    fireEvent.click(screen.getByRole('button', { name: /click to browse/i }))
     const dialog = screen.getByRole('dialog')
     const input = within(dialog).getByLabelText('File')
     fireEvent.change(input, {
@@ -64,17 +64,18 @@ describe('DocumentsPanel', () => {
 
   it('QVR-180-WEB-04 opens the upload dialog from a drop on the list and does not upload yet', () => {
     renderPanel()
-    fireEvent.drop(screen.getByText('No documents yet.'), {
+    fireEvent.drop(screen.getByRole('button', { name: /click to browse/i }), {
       dataTransfer: { files: [pdf('lease.pdf', 2048)] },
     })
     expect(screen.getByRole('heading', { name: 'Upload document' })).toBeInTheDocument()
+    expect(screen.getByText('lease.pdf')).toBeInTheDocument()
     expect(upload.mutateAsync).not.toHaveBeenCalled()
   })
 
   it('QVR-180-WEB-05 ignores a list drop while an upload is in flight', () => {
     upload.pending = true
     renderPanel()
-    fireEvent.drop(screen.getByText('No documents yet.'), {
+    fireEvent.drop(screen.getByRole('button', { name: /click to browse/i }), {
       dataTransfer: { files: [pdf('lease.pdf', 2048)] },
     })
     expect(screen.queryByRole('heading', { name: 'Upload document' })).not.toBeInTheDocument()

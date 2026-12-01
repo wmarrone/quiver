@@ -1,9 +1,8 @@
 import { DocumentDropSurface } from '@/components/operational/DocumentDropSurface'
+import { DocumentDropPrompt, DocumentFileField } from '@/components/operational/DocumentFileField'
 import { DocumentRowActions } from '@/components/operational/DocumentRowActions'
 import { RemoveDocumentDialog } from '@/components/operational/RemoveDocumentDialog'
 import {
-  DOCUMENT_FILE_ACCEPT,
-  documentDropHint,
   documentFileRejection,
   singleDroppedFile,
 } from '@/components/operational/documentFileSelect'
@@ -13,7 +12,7 @@ import {
   useUploadDocumentMutation,
 } from '@/hooks/useDocuments'
 import type { DocumentHostTypeKey, DocumentResponse, DocumentTypeKey } from '@quiver/types'
-import { DOCUMENT_TYPES, documentMaxSizeLabel } from '@quiver/types'
+import { DOCUMENT_TYPES } from '@quiver/types'
 import { Badge } from '@quiver/core-ui/components/ui/badge'
 import { Button } from '@quiver/core-ui/components/ui/button'
 import {
@@ -50,7 +49,6 @@ import {
   TableRow,
 } from '@quiver/core-ui/components/ui/table'
 import { Textarea } from '@quiver/core-ui/components/ui/textarea'
-import { FileUp } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { toast } from 'sonner'
 
@@ -133,21 +131,11 @@ function DocumentsListBody({
     }
   }
 
-  function selectDroppedFile(file: File) {
-    setFile(file)
-    if (title.trim().length === 0) {
-      setTitle(file.name.replace(/\.[^.]+$/, ''))
+  function onFile(next: File | null) {
+    setFile(next)
+    if (next != null && title.trim().length === 0) {
+      setTitle(next.name.replace(/\.[^.]+$/, ''))
     }
-  }
-
-  function onDialogDropped(files: File[]) {
-    const picked = singleDroppedFile(files)
-    if (picked == null) return
-    if (!picked.ok) {
-      toast.error(picked.message)
-      return
-    }
-    selectDroppedFile(picked.file)
   }
 
   function onListDropped(files: File[]) {
@@ -157,7 +145,7 @@ function DocumentsListBody({
       toast.error(picked.message)
       return
     }
-    selectDroppedFile(picked.file)
+    onFile(picked.file)
     setUploadOpen(true)
   }
 
@@ -174,28 +162,26 @@ function DocumentsListBody({
   }
 
   return (
-    <DocumentDropSurface
-      disabled={uploadMut.isPending}
-      className="flex flex-col gap-4"
-      onFiles={onListDropped}
-    >
-      <div className="flex justify-end">
-        <Button
+    <div className="flex flex-col gap-4">
+      <DocumentDropSurface
+        disabled={uploadMut.isPending}
+        onFiles={onListDropped}
+        className="border-input bg-background hover:bg-muted/40 data-[drag-active=true]:border-primary data-[drag-active=true]:bg-muted/50 rounded-lg border border-dashed"
+      >
+        <button
           type="button"
-          size="sm"
+          className="flex w-full cursor-pointer flex-col items-center gap-1 px-4 py-6 text-center"
+          disabled={uploadMut.isPending}
           onClick={() => {
             resetUploadForm()
             setUploadOpen(true)
           }}
         >
-          <FileUp className="mr-2 size-4" />
-          Upload
-        </Button>
-      </div>
+          <DocumentDropPrompt />
+        </button>
+      </DocumentDropSurface>
 
-      {rows.length === 0 ? (
-        <p className="text-muted-foreground text-sm">No documents yet.</p>
-      ) : (
+      {rows.length === 0 ? null : (
         <Table>
           <TableHeader>
             <TableRow>
@@ -248,30 +234,15 @@ function DocumentsListBody({
         <DialogContent>
           <DialogHeader>
             <DialogTitle>Upload document</DialogTitle>
-            <DialogDescription>
-              PDF, Word, JPEG, or PNG. Max {documentMaxSizeLabel()}.{documentDropHint('one')}
-            </DialogDescription>
+            <DialogDescription>PDF, Word, JPEG, or PNG.</DialogDescription>
           </DialogHeader>
-          <DocumentDropSurface
-            disabled={uploadMut.isPending}
-            className="grid gap-4 py-2"
-            onFiles={onDialogDropped}
-          >
-            <div className="grid gap-2">
-              <Label htmlFor="doc-file">File</Label>
-              <Input
-                id="doc-file"
-                type="file"
-                accept={DOCUMENT_FILE_ACCEPT}
-                onChange={(e) => {
-                  const f = e.target.files?.[0] ?? null
-                  setFile(f)
-                  if (f != null && title.trim().length === 0) {
-                    setTitle(f.name.replace(/\.[^.]+$/, ''))
-                  }
-                }}
-              />
-            </div>
+          <div className="grid gap-4 py-2">
+            <DocumentFileField
+              id="doc-file"
+              file={file}
+              disabled={uploadMut.isPending}
+              onChange={onFile}
+            />
             <div className="grid gap-2">
               <Label htmlFor="doc-title">Title</Label>
               <Input id="doc-title" value={title} onChange={(e) => setTitle(e.target.value)} />
@@ -303,7 +274,7 @@ function DocumentsListBody({
                 rows={2}
               />
             </div>
-          </DocumentDropSurface>
+          </div>
           <DialogFooter>
             <Button type="button" variant="outline" onClick={() => setUploadOpen(false)}>
               Cancel
@@ -318,7 +289,7 @@ function DocumentsListBody({
           </DialogFooter>
         </DialogContent>
       </Dialog>
-    </DocumentDropSurface>
+    </div>
   )
 }
 
