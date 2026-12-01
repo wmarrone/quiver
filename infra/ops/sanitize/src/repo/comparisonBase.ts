@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 
 /**
- * Comparison base for the package-boundary route inventory.
+ * Comparison base for the sanitizer-coupling check.
  * The base is a commit other than HEAD: the push `before` SHA or the first
  * parent on a mainline tip, and the merge-base with mainline everywhere else.
  * Callers pass `env` so a master-push runner does not reclassify a fixture.
@@ -131,19 +131,6 @@ export function addedRouteKeys(before: string, after: string): string[] {
     if (!previous.has(key)) added.push(key)
   }
   return added
-}
-
-/**
- * Application routes this branch may add. Anything else fails the comparison.
- * Drop a route from this set once it is on master.
- */
-export const APPROVED_APPLICATION_ROUTES = new Set<string>([
-  'apps/api/src/routes/cdr.ts get /patients/:patientSlug/visits/:visitSlug/workspace',
-  'apps/api/src/routes/cdr.ts patch /patients/:patientSlug/visits/:visitSlug/workspace',
-])
-
-export function unapprovedApplicationRoutes(added: readonly string[]): string[] {
-  return added.filter((key) => !APPROVED_APPLICATION_ROUTES.has(key))
 }
 
 /** A changed route file that imports the sanitizer, including one that adds no route. */
