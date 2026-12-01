@@ -14,6 +14,7 @@ import {
   type AudgEarV1,
   type AudgStimulusOutput,
   type AudgTonePointStatus,
+  type AudiogramSeverityLabel,
 } from '@quiver/types'
 
 import { tolerateAudgEnums } from './audg-parse-tolerate.js'
@@ -140,19 +141,22 @@ export const AUDIOGRAM_REFERENCE_EAR_COLORS = {
   right: '#9ca3af',
 } as const
 
-const AUDIOGRAM_SEVERITY_BAND_STYLES = [
-  { fill: '#94a3b8', fillOpacity: 0.06 },
-  { fill: '#94a3b8', fillOpacity: 0.08 },
-  { fill: '#fbbf24', fillOpacity: 0.08 },
-  { fill: '#fb923c', fillOpacity: 0.09 },
-  { fill: '#f97316', fillOpacity: 0.1 },
-  { fill: '#ef4444', fillOpacity: 0.1 },
-  { fill: '#dc2626', fillOpacity: 0.11 },
-] as const
+const AUDIOGRAM_SEVERITY_BAND_STYLES: Record<
+  AudiogramSeverityLabel,
+  { readonly fill: string; readonly fillOpacity: number }
+> = {
+  Normal: { fill: '#94a3b8', fillOpacity: 0.06 },
+  Slight: { fill: '#94a3b8', fillOpacity: 0.08 },
+  Mild: { fill: '#fbbf24', fillOpacity: 0.08 },
+  Moderate: { fill: '#fb923c', fillOpacity: 0.09 },
+  'Moderately severe': { fill: '#f97316', fillOpacity: 0.1 },
+  Severe: { fill: '#ef4444', fillOpacity: 0.1 },
+  Profound: { fill: '#dc2626', fillOpacity: 0.11 },
+}
 
-export const AUDIOGRAM_SEVERITY_BANDS = AUDIOGRAM_SEVERITY_BAND_DEFS.map((band, index) => ({
+export const AUDIOGRAM_SEVERITY_BANDS = AUDIOGRAM_SEVERITY_BAND_DEFS.map((band) => ({
   ...band,
-  ...AUDIOGRAM_SEVERITY_BAND_STYLES[index]!,
+  ...AUDIOGRAM_SEVERITY_BAND_STYLES[band.label],
 }))
 
 /** @deprecated Use AUDIOGRAM_FREQUENCY_TICKS_HZ */

@@ -18,17 +18,12 @@ describe('QVR-224-AC1d: canonical audiogram severity bands and 4F-PTA classifica
       { y1: 71, y2: 90, label: 'Severe' },
       { y1: 91, y2: 120, label: 'Profound' },
     ])
-    expect(AUDIOGRAM_SEVERITY_LABELS).toEqual([
-      'Normal',
-      'Slight',
-      'Mild',
-      'Moderate',
-      'Moderately severe',
-      'Severe',
-      'Profound',
-    ])
+    expect(AUDIOGRAM_SEVERITY_LABELS).toEqual(AUDIOGRAM_SEVERITY_BAND_DEFS.map((b) => b.label))
+    for (const band of AUDIOGRAM_SEVERITY_BAND_DEFS) {
+      expect(classifyAudiogramSeverity(band.y2)).toBe(band.label)
+      expect(audiogramSeverityLabelSchema.safeParse(band.label).success).toBe(true)
+    }
     expect(FOUR_FREQUENCY_PTA_HZ).toEqual([500, 1000, 2000, 4000])
-    expect(audiogramSeverityLabelSchema.safeParse('Moderately severe').success).toBe(true)
     expect(audiogramSeverityLabelSchema.safeParse('Borderline').success).toBe(false)
   })
 

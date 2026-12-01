@@ -20,15 +20,13 @@ export const AUDIOGRAM_SEVERITY_BAND_DEFS = [
 export type AudiogramSeverityBandDef = (typeof AUDIOGRAM_SEVERITY_BAND_DEFS)[number]
 export type AudiogramSeverityLabel = AudiogramSeverityBandDef['label']
 
-export const AUDIOGRAM_SEVERITY_LABELS = [
-  'Normal',
-  'Slight',
-  'Mild',
-  'Moderate',
-  'Moderately severe',
-  'Severe',
-  'Profound',
-] as const satisfies readonly AudiogramSeverityLabel[]
+export const AUDIOGRAM_SEVERITY_LABELS: readonly [
+  AudiogramSeverityLabel,
+  ...AudiogramSeverityLabel[],
+] = [
+  AUDIOGRAM_SEVERITY_BAND_DEFS[0].label,
+  ...AUDIOGRAM_SEVERITY_BAND_DEFS.slice(1).map((band) => band.label),
+]
 
 export const audiogramSeverityLabelSchema = z.enum(AUDIOGRAM_SEVERITY_LABELS)
 
@@ -36,17 +34,15 @@ export const FOUR_FREQUENCY_PTA_HZ = [500, 1000, 2000, 4000] as const
 
 /**
  * Classify a 4-frequency pure-tone average (dB HL) onto the canonical severity bands
- * using gapless upper-bound intervals with no rounding (QVR-224 interim rule pending FLO224-7).
+ * using gapless upper-bound (`y2`) intervals from `AUDIOGRAM_SEVERITY_BAND_DEFS` with no
+ * rounding (QVR-224 interim rule pending FLO224-7).
  */
 export function classifyAudiogramSeverity(ptaDbHl: number): AudiogramSeverityLabel {
   if (!Number.isFinite(ptaDbHl)) {
     throw new RangeError('ptaDbHl must be a finite number')
   }
-  if (ptaDbHl <= 15) return 'Normal'
-  if (ptaDbHl <= 25) return 'Slight'
-  if (ptaDbHl <= 40) return 'Mild'
-  if (ptaDbHl <= 55) return 'Moderate'
-  if (ptaDbHl <= 70) return 'Moderately severe'
-  if (ptaDbHl <= 90) return 'Severe'
-  return 'Profound'
+  for (const band of AUDIOGRAM_SEVERITY_BAND_DEFS) {
+    if (ptaDbHl <= band.y2) return band.label
+  }
+  return AUDIOGRAM_SEVERITY_BAND_DEFS[AUDIOGRAM_SEVERITY_BAND_DEFS.length - 1]!.label
 }
