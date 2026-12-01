@@ -308,6 +308,9 @@ describe('ResultsStepPanel & CounselingOutcomeForm (QVR-224-AC1b..c, AC3, AC6a..
     expect(screen.getByTestId('provider-asi-issues')).toHaveTextContent('Missing 6 kHz threshold.')
 
     // Submit error renders inline alert; 409 conflict stays silent (delegated to workspace banner).
+    fireEvent.change(screen.getByTestId('outcome-select'), {
+      target: { value: 'proceedsToRecommendation' },
+    })
     fireEvent.click(screen.getByTestId('outcome-save-button'))
     await waitFor(() =>
       expect(screen.getByTestId('outcome-submit-error')).toHaveTextContent(
@@ -562,6 +565,9 @@ describe('ResultsStepPanel & CounselingOutcomeForm (QVR-224-AC1b..c, AC3, AC6a..
     // 4) Switching back to medicalReferral clears referralRemovedReason and submits medicalReferral; errors display cleanly.
     onSave.mockRejectedValueOnce(new Error('network blip'))
     fireEvent.change(screen.getByTestId('outcome-select'), { target: { value: 'medicalReferral' } })
+    fireEvent.change(screen.getByTestId('outcome-reason-select'), {
+      target: { value: 'asymmetric_or_one_sided_hearing_loss' },
+    })
     fireEvent.click(screen.getByTestId('outcome-save-button'))
     await waitFor(() =>
       expect(screen.getByTestId('outcome-submit-error')).toHaveTextContent(
@@ -623,5 +629,68 @@ describe('ResultsStepPanel & CounselingOutcomeForm (QVR-224-AC1b..c, AC3, AC6a..
       'Medical clearance received',
     )
     fireEvent.click(screen.getByTestId('refresh-unaided-results'))
+  })
+
+  it('Flo d7c73488: starts unsaved form with no outcome and no reason, clears reason on outcome change, and blocks save without both', async () => {
+    const onSave = vi.fn().mockResolvedValue(undefined)
+    render(
+      <ResultsStepPanel
+        patientSlug={PATIENT_SLUG}
+        visitSlug={VISIT_SLUG}
+        workspace={makeWorkspace()}
+        sectionKey="resultsOutcome"
+        saving={false}
+        onSaveSection={onSave}
+      />,
+    )
+
+    const outcomeSelect = screen.getByTestId('outcome-select') as HTMLSelectElement
+    const saveButton = screen.getByTestId('outcome-save-button') as HTMLButtonElement
+    const form = screen.getByTestId('counseling-outcome-form')
+
+    // 1) New form starts with no outcome and no reason selected; cannot save.
+    expect(outcomeSelect.value).toBe('')
+    expect(screen.queryByTestId('outcome-reason-select')).not.toBeInTheDocument()
+    expect(saveButton).toBeDisabled()
+    fireEvent.submit(form)
+    expect(onSave).not.toHaveBeenCalled()
+
+    // 2) Choosing an outcome with a closed reason list leaves reason unselected; still cannot save.
+    fireEvent.change(outcomeSelect, { target: { value: 'deferred' } })
+    const reasonSelect = screen.getByTestId('outcome-reason-select') as HTMLSelectElement
+    expect(reasonSelect.value).toBe('')
+    expect(saveButton).toBeDisabled()
+    fireEvent.submit(form)
+    expect(onSave).not.toHaveBeenCalled()
+
+    // 3) Selecting a reason from Deferred's closed list enables save.
+    fireEvent.change(reasonSelect, { target: { value: 'wants_to_include_family' } })
+    expect(reasonSelect.value).toBe('wants_to_include_family')
+    expect(saveButton).not.toBeDisabled()
+
+    // 4) Changing the outcome clears the prior reason and blocks save until a reason from the new outcome's closed list is picked.
+    fireEvent.change(outcomeSelect, { target: { value: 'declined' } })
+    expect((screen.getByTestId('outcome-reason-select') as HTMLSelectElement).value).toBe('')
+    expect(saveButton).toBeDisabled()
+    fireEvent.submit(form)
+    expect(onSave).not.toHaveBeenCalled()
+
+    // 5) Selecting a reason from Declined's closed list allows saving both.
+    fireEvent.change(screen.getByTestId('outcome-reason-select'), {
+      target: { value: 'cost' },
+    })
+    expect(saveButton).not.toBeDisabled()
+    fireEvent.click(saveButton)
+
+    await waitFor(() =>
+      expect(onSave).toHaveBeenCalledWith({
+        schemaVersion: 1,
+        outcome: 'declined',
+        reasonCode: 'cost',
+        summaryNote: null,
+        medicalClearanceReceived: false,
+        referralRemovedReason: null,
+      }),
+    )
   })
 })

@@ -130,9 +130,7 @@ export function CounselingOutcomeForm({
   const envelope = workspace.sections.resultsOutcome
   const saved = useMemo(() => parseSavedOutcome(envelope.data), [envelope.data])
 
-  const [outcome, setOutcome] = useState<ResultsCounselingOutcome>(
-    saved?.outcome ?? 'proceedsToRecommendation',
-  )
+  const [outcome, setOutcome] = useState<ResultsCounselingOutcome | ''>(saved?.outcome ?? '')
   const [reasonCode, setReasonCode] = useState<string | null>(saved?.reasonCode ?? null)
   const [summaryNote, setSummaryNote] = useState<string>(saved?.summaryNote ?? '')
   const [medicalClearanceReceived, setMedicalClearanceReceived] = useState<boolean>(
@@ -142,7 +140,7 @@ export function CounselingOutcomeForm({
   const [submitError, setSubmitError] = useState<string | null>(null)
 
   useEffect(() => {
-    setOutcome(saved?.outcome ?? 'proceedsToRecommendation')
+    setOutcome(saved?.outcome ?? '')
     setReasonCode(saved?.reasonCode ?? null)
     setSummaryNote(saved?.summaryNote ?? '')
     setMedicalClearanceReceived(saved?.medicalClearanceReceived ?? false)
@@ -150,23 +148,26 @@ export function CounselingOutcomeForm({
     setSubmitError(null)
   }, [saved, workspace.visitSlug, envelope.version])
 
-  const reasonOptions = RESULTS_OUTCOME_REASONS_BY_OUTCOME[outcome]
+  const reasonOptions = outcome === '' ? [] : RESULTS_OUTCOME_REASONS_BY_OUTCOME[outcome]
   const isRemovingSavedReferral =
-    saved?.outcome === 'medicalReferral' && outcome !== 'medicalReferral'
+    saved?.outcome === 'medicalReferral' && outcome !== '' && outcome !== 'medicalReferral'
   // Fail closed when an older API omits hasLaterVisitTakenPlace during a rolling deploy.
   const hasLaterVisitTakenPlace = workspace.hasLaterVisitTakenPlace ?? true
   const showPriorHoldCheckbox =
     workspace.activePriorReferralHold != null && !isRemovingSavedReferral
-  const noteRequired = reasonCodeRequiresSummaryNote(reasonCode)
+  const outcomeMissing = outcome === ''
+  const reasonInClosedList =
+    reasonCode != null && reasonOptions.some((opt) => opt.code === reasonCode)
+  const reasonMissing = reasonOptions.length > 0 && !reasonInClosedList
+  const noteRequired = reasonInClosedList && reasonCodeRequiresSummaryNote(reasonCode)
   const noteMissing = noteRequired && summaryNote.trim().length === 0
-  const reasonMissing = reasonOptions.length > 0 && (reasonCode == null || reasonCode === '')
   const removalMissing = isRemovingSavedReferral && removalChoice == null
-  const canSubmit = !saving && !reasonMissing && !noteMissing && !removalMissing
+  const canSubmit =
+    !saving && !outcomeMissing && !reasonMissing && !noteMissing && !removalMissing
 
-  function handleOutcomeChange(nextOutcome: ResultsCounselingOutcome) {
+  function handleOutcomeChange(nextOutcome: ResultsCounselingOutcome | '') {
     setOutcome(nextOutcome)
-    const nextReasons = RESULTS_OUTCOME_REASONS_BY_OUTCOME[nextOutcome]
-    setReasonCode(nextReasons.length > 0 ? nextReasons[0]!.code : null)
+    setReasonCode(null)
     if (nextOutcome === 'medicalReferral') {
       setMedicalClearanceReceived(false)
       setRemovalChoice(null)
@@ -176,7 +177,7 @@ export function CounselingOutcomeForm({
 
   async function handleSubmit(e: FormEvent) {
     e.preventDefault()
-    if (!canSubmit) return
+    if (!canSubmit || outcome === '') return
     const payload = buildPayload({
       outcome,
       reasonCode,
@@ -220,10 +221,11 @@ export function CounselingOutcomeForm({
           id={`${idPrefix}-outcome`}
           className={SELECT_CLS}
           value={outcome}
-          onChange={(e) => handleOutcomeChange(e.target.value as ResultsCounselingOutcome)}
+          onChange={(e) => handleOutcomeChange(e.target.value as ResultsCounselingOutcome | '')}
           disabled={saving}
           data-testid="outcome-select"
         >
+          <option value="">Select an outcome…</option>
           {RESULTS_COUNSELING_OUTCOMES.map((key) => (
             <option key={key} value={key}>
               {OUTCOME_LABELS[key]}
@@ -246,6 +248,7 @@ export function CounselingOutcomeForm({
             disabled={saving}
             data-testid="outcome-reason-select"
           >
+            <option value="">Select a reason…</option>
             {reasonOptions.map((opt) => (
               <option key={opt.code} value={opt.code}>
                 {opt.label}
