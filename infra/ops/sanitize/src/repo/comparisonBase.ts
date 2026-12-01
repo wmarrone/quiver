@@ -141,6 +141,7 @@ export function addedRouteKeys(before: string, after: string): string[] {
 export const APPROVED_APPLICATION_ROUTES = new Set<string>([
   'apps/api/src/routes/cdr.ts get /patients/:patientSlug/visits/:visitSlug/workspace',
   'apps/api/src/routes/cdr.ts patch /patients/:patientSlug/visits/:visitSlug/workspace',
+  'apps/api/src/routes/cdr.ts get /patients/:patientSlug/visits/:visitSlug/unaided-results',
 ])
 
 export function unapprovedApplicationRoutes(added: readonly string[]): string[] {
