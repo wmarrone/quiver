@@ -1,8 +1,8 @@
-/** Monday–Friday 08:00–18:00 America/Chicago (inclusive start, exclusive end). */
+/** Monday–Friday 06:00–21:00 America/Chicago (inclusive start, exclusive end). */
 
 const CHICAGO = 'America/Chicago'
-const WEEKDAY_OPEN_HOUR = 8
-const WEEKDAY_CLOSE_HOUR = 18
+export const WEEKDAY_OPEN_HOUR = 6
+export const WEEKDAY_CLOSE_HOUR = 21
 
 export type ChicagoWall = {
   weekday: string
@@ -45,7 +45,7 @@ export function isChicagoWeekday(weekday: string): boolean {
   return weekday !== 'Sat' && weekday !== 'Sun'
 }
 
-/** Inclusive 08:00, exclusive 18:00, Monday–Friday America/Chicago. */
+/** Inclusive 06:00, exclusive 21:00, Monday–Friday America/Chicago. */
 export function isChicagoWeekdayBusinessHours(now: Date): boolean {
   const wall = chicagoWallParts(now)
   if (!isChicagoWeekday(wall.weekday)) return false
@@ -103,7 +103,23 @@ export function nextChicagoHalfHourAfter(now: Date): Date {
   return chicagoWallToUtc(day.year, day.month, day.day, hour, minute)
 }
 
-/** Next Monday–Friday 08:00 America/Chicago strictly after `now` (includes today). */
+/** Today's 06:00 America/Chicago wall-clock instant in UTC for `now`'s Chicago calendar date. */
+export function chicagoTodayOpenUtc(now: Date): Date {
+  const wall = chicagoWallParts(now)
+  return chicagoWallToUtc(wall.year, wall.month, wall.day, WEEKDAY_OPEN_HOUR, 0)
+}
+
+/** Start (inclusive 00:00) and end (exclusive next-day 00:00) UTC instants for `now`'s Chicago calendar date. */
+export function chicagoTodayBoundsUtc(now: Date): { startUtc: Date; endUtc: Date } {
+  const wall = chicagoWallParts(now)
+  const tomorrow = addChicagoCalendarDays(wall, 1)
+  return {
+    startUtc: chicagoWallToUtc(wall.year, wall.month, wall.day, 0, 0),
+    endUtc: chicagoWallToUtc(tomorrow.year, tomorrow.month, tomorrow.day, 0, 0),
+  }
+}
+
+/** Next Monday–Friday 06:00 America/Chicago strictly after `now` (includes today). */
 export function nextChicagoWeekdayOpen(now: Date): Date {
   const wall = chicagoWallParts(now)
   if (isChicagoWeekday(wall.weekday)) {
@@ -116,5 +132,5 @@ export function nextChicagoWeekdayOpen(now: Date): Date {
     const open = chicagoWallToUtc(noon.year, noon.month, noon.day, WEEKDAY_OPEN_HOUR, 0)
     if (open.getTime() > now.getTime()) return open
   }
-  throw new Error('nextChicagoWeekdayOpen: no weekday 08:00 within 8 days')
+  throw new Error('nextChicagoWeekdayOpen: no weekday 06:00 within 8 days')
 }

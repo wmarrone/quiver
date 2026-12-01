@@ -40,7 +40,7 @@ export function computeNextDueAt(
 
 /**
  * Weekday gated display: next in-window Chicago `:00`/`:30`, else overdue-aware
- * interval vs next weekday 08:00. Never returns 18:00 as a weekday due time.
+ * interval vs next weekday 06:00. Never returns 21:00 as a weekday due time.
  */
 export function computeWeekdayGatedNextDueAt(
   lastScheduledSuccessAt: Date | null,

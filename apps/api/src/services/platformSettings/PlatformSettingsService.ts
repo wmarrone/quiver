@@ -119,6 +119,8 @@ function readEnvOverride(key: PlatformSettingKey): ScalarValue | BullseyeDefault
       return readSunoScheduledHarvestMaxConcurrentHeavyOverride()
     case 'suno.fileFeedMissingTypeGraceHours':
       return readSunoFileFeedMissingTypeGraceHoursOverride()
+    case 'suno.visitWindowRefreshEnabled':
+      return undefined
     case 'workQueue.maxConcurrentHeavy':
       return readWorkQueueMaxConcurrentHeavyOverride()
     case 'noahEs.maxConcurrentEventDrains':
@@ -192,6 +194,7 @@ function payloadToFlat(
     'suno.scheduledHarvestMaxConcurrent': payload.suno.scheduledHarvestMaxConcurrent,
     'suno.scheduledHarvestMaxConcurrentHeavy': payload.suno.scheduledHarvestMaxConcurrentHeavy,
     'suno.fileFeedMissingTypeGraceHours': payload.suno.fileFeedMissingTypeGraceHours,
+    'suno.visitWindowRefreshEnabled': payload.suno.visitWindowRefreshEnabled,
     'workQueue.maxConcurrentHeavy': payload.workQueue.maxConcurrentHeavy,
     'noahEs.maxConcurrentEventDrains': payload.noahEs.maxConcurrentEventDrains,
     'noahEs.eventCatchUpOrgBatch': payload.noahEs.eventCatchUpOrgBatch,
@@ -236,6 +239,7 @@ function flatToPayload(
       scheduledHarvestMaxConcurrent: Number(values['suno.scheduledHarvestMaxConcurrent']),
       scheduledHarvestMaxConcurrentHeavy: Number(values['suno.scheduledHarvestMaxConcurrentHeavy']),
       fileFeedMissingTypeGraceHours: Number(values['suno.fileFeedMissingTypeGraceHours']),
+      visitWindowRefreshEnabled: values['suno.visitWindowRefreshEnabled'] === true,
     },
     workQueue: {
       maxConcurrentHeavy: Number(values['workQueue.maxConcurrentHeavy']),
@@ -495,6 +499,21 @@ export class PlatformSettingsService {
   async getFileFeedMissingTypeGraceHours(): Promise<number> {
     const effective = await this.getEffective()
     return effective.suno.fileFeedMissingTypeGraceHours
+  }
+
+  /**
+   * Uncached operator kill switch for the 5-minute visit-window refresh (and Wave 1
+   * QVR-221 visit-day intake pull). No env override; missing or non-boolean DB values
+   * fall back to catalog default (`true`). DB read errors propagate so the tick fails closed.
+   */
+  async getVisitWindowRefreshEnabled(): Promise<boolean> {
+    const row = await this.dataSource.getRepository(PlatformSetting).findOne({
+      where: { settingKey: 'suno.visitWindowRefreshEnabled' },
+    })
+    if (row == null) return true
+    if (typeof row.valueJson === 'boolean') return row.valueJson
+    warnOnce('suno.visitWindowRefreshEnabled ignored: schema')
+    return true
   }
 
   /** Platform default chart. No second parse — `getEffective` already validated it. */

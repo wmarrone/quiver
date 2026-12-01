@@ -25,8 +25,8 @@ type PlatformSettingDefinitionBase = {
   readonly field: string
   readonly label: string
   readonly helpText: string
-  /** Environment variable that wins over the DB when explicitly set and valid. */
-  readonly envVar: string
+  /** Environment variable that wins over the DB when explicitly set and valid, or `null` when env overrides are forbidden. */
+  readonly envVar: string | null
 }
 
 export type PlatformSettingScalarDefinition = PlatformSettingDefinitionBase & {
@@ -147,6 +147,17 @@ export const PLATFORM_SETTING_DEFINITIONS = [
     valueKind: 'number',
     defaultValue: 6,
     envVar: 'SUNO_FILE_FEED_MISSING_TYPE_GRACE_HOURS',
+  },
+  {
+    key: 'suno.visitWindowRefreshEnabled',
+    group: 'suno',
+    field: 'visitWindowRefreshEnabled',
+    label: 'Visit-window refresh',
+    helpText:
+      'When on, practices with a visit starting in the next 2 hours, or that ended in the last 2 hours, get a Suno refresh every 5 minutes, plus a 6:00 AM Central catch-up on weekdays. This also covers the visit-day intake pull. Turning it off stops new refreshes from the next 5-minute tick, with no deploy. Intake then arrives with the scheduled sync, and the 30-minute harvest keeps running. Resetting all platform settings turns it back on.',
+    valueKind: 'boolean',
+    defaultValue: true,
+    envVar: null,
   },
   {
     key: 'workQueue.maxConcurrentHeavy',
@@ -366,6 +377,7 @@ export const PLATFORM_SETTING_KEYS = [
   'suno.scheduledHarvestMaxConcurrent',
   'suno.scheduledHarvestMaxConcurrentHeavy',
   'suno.fileFeedMissingTypeGraceHours',
+  'suno.visitWindowRefreshEnabled',
   'workQueue.maxConcurrentHeavy',
   'noahEs.maxConcurrentEventDrains',
   'noahEs.eventCatchUpOrgBatch',
