@@ -9,6 +9,8 @@ import { CdrSourceCapture } from '../../entities/CdrSourceCapture'
 import { CdrVisit } from '../../entities/CdrVisit'
 import { CdrVisitWindowTickLease } from '../../entities/CdrVisitWindowTickLease'
 import { Org } from '../../entities/Org'
+import { PlatformJobRun } from '../../entities/PlatformJobRun'
+import { queryLatestJobs } from '../../services/operator/platformStatusService'
 import {
   acquireOrgIngestLease,
   createVisitWindowLeaseHolder,
@@ -287,6 +289,81 @@ describeOrSkip(
           { id: org.id },
           { deactivatedAt: new Date() },
         )
+      }
+    })
+
+    it('RD247C1-1: queryLatestJobs treats running and finished-then-running ticks as not overdue, and flags stale finished & stuck running rows in real MySQL', async () => {
+      const repo = AppDataSource.getRepository(PlatformJobRun)
+      const now = new Date('2026-12-01T15:00:00.000Z')
+      const insertedIds: string[] = []
+      const min = 60_000
+
+      try {
+        // 1. Running tick (2 min old, no finished row) -> NOT overdue
+        const runningOnly = await repo.save(
+          repo.create({
+            jobKey: 'cdr_visit_window',
+            startedAt: new Date(now.getTime() - 2 * min),
+            finishedAt: null,
+            outcome: null,
+            counts: null,
+            errorCode: null,
+          }),
+        )
+        insertedIds.push(runningOnly.id)
+        let jobs = await queryLatestJobs(AppDataSource, now)
+        let vw = jobs.find((j) => j.key === 'cdr_visit_window')!
+        expect(vw.overdue).toBe(false)
+        expect(vw.lastFinishedAt).toBeNull()
+
+        // 2. Stuck unfinished row (15 min old, no finished row) -> overdue
+        await repo.update(runningOnly.id, { startedAt: new Date(now.getTime() - 15 * min) })
+        jobs = await queryLatestJobs(AppDataSource, now)
+        vw = jobs.find((j) => j.key === 'cdr_visit_window')!
+        expect(vw.overdue).toBe(true)
+
+        // 3. Finished-then-running (fresh finished 4m ago + newer running 1m ago) -> NOT overdue, keeps finished outcome
+        await repo.update(runningOnly.id, {
+          startedAt: new Date(now.getTime() - 6 * min),
+          finishedAt: new Date(now.getTime() - 4 * min),
+          outcome: 'failed',
+          errorCode: 'tick_error',
+        })
+        const newerRunning = await repo.save(
+          repo.create({
+            jobKey: 'cdr_visit_window',
+            startedAt: new Date(now.getTime() - 1 * min),
+            finishedAt: null,
+            outcome: null,
+            counts: null,
+            errorCode: null,
+          }),
+        )
+        insertedIds.push(newerRunning.id)
+        jobs = await queryLatestJobs(AppDataSource, now)
+        vw = jobs.find((j) => j.key === 'cdr_visit_window')!
+        expect(vw.overdue).toBe(false)
+        expect(vw.lastOutcome).toBe('failed')
+        expect(vw.lastErrorCode).toBe('tick_error')
+        expect(vw.lastFinishedAt).toBe(new Date(now.getTime() - 4 * min).toISOString())
+
+        // 4. Stale finished with no running row (15m ago) -> overdue
+        await repo.delete(newerRunning.id)
+        insertedIds.pop()
+        await repo.update(runningOnly.id, {
+          startedAt: new Date(now.getTime() - 16 * min),
+          finishedAt: new Date(now.getTime() - 15 * min),
+          outcome: 'ok',
+          errorCode: null,
+        })
+        jobs = await queryLatestJobs(AppDataSource, now)
+        vw = jobs.find((j) => j.key === 'cdr_visit_window')!
+        expect(vw.overdue).toBe(true)
+        expect(vw.lastOutcome).toBe('ok')
+      } finally {
+        if (insertedIds.length > 0) {
+          await repo.delete(insertedIds)
+        }
       }
     })
   },
