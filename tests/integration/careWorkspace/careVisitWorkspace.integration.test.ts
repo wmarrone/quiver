@@ -12,8 +12,11 @@ import { CdrIngestionRun } from '../../../apps/api/src/entities/CdrIngestionRun'
 import { CdrPatient } from '../../../apps/api/src/entities/CdrPatient'
 import { CdrSourceCapture } from '../../../apps/api/src/entities/CdrSourceCapture'
 import { CdrVisit } from '../../../apps/api/src/entities/CdrVisit'
+import { PlatformSetting } from '../../../apps/api/src/entities/PlatformSetting'
+import { isCareVisitWorkspaceEnabled } from '../../../apps/api/src/services/careVisitWorkspace/careVisitWorkspaceGate'
 import { createCareVisitWorkspaceService } from '../../../apps/api/src/services/careVisitWorkspace/careVisitWorkspaceService'
 import { createTypeormCareVisitWorkspaceStore } from '../../../apps/api/src/services/careVisitWorkspace/typeormCareVisitWorkspaceStore'
+import { PlatformSettingsService } from '../../../apps/api/src/services/platformSettings/PlatformSettingsService'
 import { seedOrg, seedUser } from '../seed'
 import { describeDb } from '../setup'
 
@@ -475,5 +478,244 @@ describeDb('care visit workspace against MySQL (QVR-268)', () => {
         })
       ).kind,
     ).toBe('not_found')
+  })
+
+  it('clearAll keeps stored platform.care_visit_workspace while resetting other settings (FLO268C-1)', async () => {
+    const repo = AppDataSource.getRepository(PlatformSetting)
+    const snapshot = await repo.find()
+    try {
+      await repo.clear()
+      await repo.insert([
+        { settingKey: 'platform.care_visit_workspace', valueJson: true },
+        { settingKey: 'suno.pageDelayMs', valueJson: 1750 },
+      ])
+
+      const settingsSvc = new PlatformSettingsService(AppDataSource)
+      const result = await settingsSvc.clearAll()
+
+      expect(result.changes['suno.pageDelayMs']).toEqual({ before: 1750, after: 1000 })
+      expect(result.changes['platform.care_visit_workspace']).toBeUndefined()
+
+      expect(await isCareVisitWorkspaceEnabled(AppDataSource, 0)).toBe(true)
+      const effective = await settingsSvc.getEffective()
+      expect(effective.platform.careVisitWorkspace).toBe(true)
+      expect(effective.suno.pageDelayMs).toBe(1000)
+    } finally {
+      await repo.clear()
+      if (snapshot.length > 0) {
+        await repo.insert(
+          snapshot.map((r) => ({
+            settingKey: r.settingKey,
+            valueJson: r.valueJson,
+          })),
+        )
+      }
+    }
+  })
+
+  it('replaceAll omitting careVisitWorkspace serializes behind a concurrent writer under FOR UPDATE (Bob 1 / BH268C-1)', async () => {
+    const repo = AppDataSource.getRepository(PlatformSetting)
+    const snapshot = await repo.find()
+    const tx1 = AppDataSource.createQueryRunner()
+    try {
+      await repo.clear()
+      await repo.insert([
+        { settingKey: 'platform.care_visit_workspace', valueJson: false },
+        { settingKey: 'suno.pageDelayMs', valueJson: 1000 },
+      ])
+
+      const settingsSvc = new PlatformSettingsService(AppDataSource)
+      // Warm cache with careVisitWorkspace = false before the concurrent write.
+      const before = await settingsSvc.getEffective()
+      expect(before.platform.careVisitWorkspace).toBe(false)
+
+      // Tx 1 locks platform.care_visit_workspace FOR UPDATE and prepares to flip it to true.
+      await tx1.connect()
+      await tx1.startTransaction()
+      await tx1.query(
+        'SELECT setting_key FROM platform_setting WHERE setting_key = ? FOR UPDATE',
+        ['platform.care_visit_workspace'],
+      )
+
+      // Tx 2 calls replaceAll omitting platform.careVisitWorkspace while Tx 1 holds the lock.
+      let tx2Settled = false
+      const { careVisitWorkspace: _omitted, ...platformWithoutCare } = before.platform
+      const tx2Promise = settingsSvc
+        .replaceAll({
+          suno: { ...before.suno, pageDelayMs: 1600 },
+          workQueue: before.workQueue,
+          noahEs: before.noahEs,
+          bullseye: before.bullseye,
+          platform: platformWithoutCare,
+        })
+        .then((res) => {
+          tx2Settled = true
+          return res
+        })
+
+      // Give Tx 2 time to hit InnoDB row lock; it must still be blocked on Tx 1's FOR UPDATE lock.
+      await new Promise((resolve) => setTimeout(resolve, 150))
+      expect(tx2Settled).toBe(false)
+
+      // Tx 1 writes true and commits; Tx 2 then completes without clobbering the concurrent write.
+      await tx1.query(
+        'UPDATE platform_setting SET value_json = ? WHERE setting_key = ?',
+        [JSON.stringify(true), 'platform.care_visit_workspace'],
+      )
+      await tx1.commitTransaction()
+
+      const tx2Result = await tx2Promise
+      expect(tx2Settled).toBe(true)
+      expect(tx2Result.changes['suno.pageDelayMs']).toEqual({ before: 1000, after: 1600 })
+      expect(tx2Result.changes['platform.care_visit_workspace']).toBeUndefined()
+
+      expect(await isCareVisitWorkspaceEnabled(AppDataSource, 0)).toBe(true)
+      const after = await settingsSvc.getEffective()
+      expect(after.platform.careVisitWorkspace).toBe(true)
+      expect(after.suno.pageDelayMs).toBe(1600)
+    } finally {
+      if (tx1.isTransactionActive) {
+        await tx1.rollbackTransaction()
+      }
+      if (!tx1.isReleased) {
+        await tx1.release()
+      }
+      await repo.clear()
+      if (snapshot.length > 0) {
+        await repo.insert(
+          snapshot.map((r) => ({
+            settingKey: r.settingKey,
+            valueJson: r.valueJson,
+          })),
+        )
+      }
+    }
+  })
+
+  it('sets priorReferralHoldUnknown=true when the 25-visit hold walk hits its limit unresolved (FLO268C-2)', async () => {
+    const org = await seedOrg(AppDataSource, { name: 'Care Walk Limit Org', type: PRACTICE })
+    orgIds.push(org.id)
+    const user = await seedUser(AppDataSource, {
+      orgId: org.id,
+      email: `walk-${generateSlug()}@example.test`,
+    })
+    const { makePatient, makeType, makeVisit } = await seedCdrContext(org.id)
+    const testingType = await makeType('Testing Walk', 'testing')
+
+    const patient26 = await makePatient('WalkLimit26')
+    const patient25 = await makePatient('WalkLimit25')
+
+    const store = createTypeormCareVisitWorkspaceStore(AppDataSource)
+    const svc = createCareVisitWorkspaceService(store, {
+      sectionSchemas: testSchemas,
+      statusExtractors: testExtractors,
+    })
+
+    const baseMs = Date.parse('2026-01-01T12:00:00.000Z')
+    const dayMs = 24 * 60 * 60 * 1000
+
+    // Patient A: 26 earlier visits. Oldest (#1) has an active hold; #2..#26 are neutral.
+    const priorVisits26: CdrVisit[] = []
+    for (let i = 1; i <= 26; i += 1) {
+      const v = await makeVisit({
+        patientId: patient26.id,
+        appointmentTypeId: testingType.id,
+        scheduledAt: new Date(baseMs + i * dayMs),
+      })
+      priorVisits26.push(v)
+      await svc.patchSection(
+        {
+          orgId: org.id,
+          actorUserId: user.id,
+          actingAsUserId: null,
+          patientSlug: patient26.slug,
+          visitSlug: v.slug,
+          sectionKey: 'intakeReview',
+          expectedVersion: 0,
+          payload: i === 1 ? { done: true, hold: true } : { done: true },
+        },
+        async () => {},
+      )
+    }
+    const currentVisit26 = await makeVisit({
+      patientId: patient26.id,
+      appointmentTypeId: testingType.id,
+      scheduledAt: new Date(baseMs + 30 * dayMs),
+    })
+
+    // Walk inspects #26..#2 (25 rows), sees row #1 exists past the cap, and cannot resolve -> unknown=true.
+    const unresolvedRes = await svc.getWorkspace({
+      orgId: org.id,
+      patientSlug: patient26.slug,
+      visitSlug: currentVisit26.slug,
+    })
+    expect(unresolvedRes.kind).toBe('ok')
+    if (unresolvedRes.kind === 'ok') {
+      expect(unresolvedRes.workspace.activePriorReferralHold).toBeNull()
+      expect(unresolvedRes.workspace.priorReferralHoldUnknown).toBe(true)
+    }
+
+    // Recording clearance inside the 25-visit window (#26) resolves the walk -> unknown=false.
+    const newestPrior = priorVisits26[priorVisits26.length - 1]!
+    await svc.patchSection(
+      {
+        orgId: org.id,
+        actorUserId: user.id,
+        actingAsUserId: null,
+        patientSlug: patient26.slug,
+        visitSlug: newestPrior.slug,
+        sectionKey: 'intakeReview',
+        expectedVersion: 1,
+        payload: { done: true, cleared: true },
+      },
+      async () => {},
+    )
+    const clearedRes = await svc.getWorkspace({
+      orgId: org.id,
+      patientSlug: patient26.slug,
+      visitSlug: currentVisit26.slug,
+    })
+    expect(clearedRes.kind).toBe('ok')
+    if (clearedRes.kind === 'ok') {
+      expect(clearedRes.workspace.activePriorReferralHold).toBeNull()
+      expect(clearedRes.workspace.priorReferralHoldUnknown).toBe(false)
+    }
+
+    // Patient B: exactly 25 neutral earlier visits -> NOT truncated -> unknown=false (no off-by-one).
+    for (let i = 1; i <= 25; i += 1) {
+      const v = await makeVisit({
+        patientId: patient25.id,
+        appointmentTypeId: testingType.id,
+        scheduledAt: new Date(baseMs + i * dayMs),
+      })
+      await svc.patchSection(
+        {
+          orgId: org.id,
+          actorUserId: user.id,
+          actingAsUserId: null,
+          patientSlug: patient25.slug,
+          visitSlug: v.slug,
+          sectionKey: 'intakeReview',
+          expectedVersion: 0,
+          payload: { done: true },
+        },
+        async () => {},
+      )
+    }
+    const currentVisit25 = await makeVisit({
+      patientId: patient25.id,
+      appointmentTypeId: testingType.id,
+      scheduledAt: new Date(baseMs + 30 * dayMs),
+    })
+    const exact25Res = await svc.getWorkspace({
+      orgId: org.id,
+      patientSlug: patient25.slug,
+      visitSlug: currentVisit25.slug,
+    })
+    expect(exact25Res.kind).toBe('ok')
+    if (exact25Res.kind === 'ok') {
+      expect(exact25Res.workspace.activePriorReferralHold).toBeNull()
+      expect(exact25Res.workspace.priorReferralHoldUnknown).toBe(false)
+    }
   })
 })

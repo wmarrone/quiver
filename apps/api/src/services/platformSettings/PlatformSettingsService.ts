@@ -33,7 +33,6 @@ import {
   readPlatformAssistantMcpOperatorOverride,
 } from '../../config/env'
 import { PlatformSetting } from '../../entities/PlatformSetting'
-import { isCareVisitWorkspaceEnabled } from '../careVisitWorkspace/careVisitWorkspaceGate'
 
 export type SunoClientOptionsFromSettings = {
   baseUrl: string
@@ -358,14 +357,6 @@ export class PlatformSettingsService {
     }
   }
 
-  /**
-   * Arrow Care visit workspace & Care presenter screens rollout gate (QVR-268).
-   * DB-only, uncached, fail-closed (`false`), with zero env override (BH268P-1).
-   */
-  async getCareVisitWorkspaceEnabled(): Promise<boolean> {
-    return isCareVisitWorkspaceEnabled(this.dataSource, 0)
-  }
-
   /** Uncached. 0 means no limit. A negative, fractional, or non-numeric value is `'invalid'`. */
   async getAssistantMcpWritePerMinute(): Promise<number | 'invalid'> {
     return this.readLimitSetting(
@@ -521,52 +512,96 @@ export class PlatformSettingsService {
   /**
    * Replace every catalog key in the DB. Returns the stored before/after diff for
    * audit (env-shadowed writes still appear) plus keys still overridden by env.
-   * Omitting optional `platform.careVisitWorkspace` preserves its live DB value unchanged.
+   * Reads under a pessimistic write lock inside the transaction so omitting optional
+   * `platform.careVisitWorkspace` atomically preserves its live DB row against concurrent writers.
    */
   async replaceAll(payload: PutPlatformSettingsRequest): Promise<PlatformSettingsMutationResult> {
     let beforeStored!: Record<PlatformSettingKey, PlatformSettingStoredValue>
-    let flat!: Record<PlatformSettingKey, ScalarValue | BullseyeDefaultChart>
+    let afterStored!: Record<PlatformSettingKey, PlatformSettingStoredValue>
 
     await this.dataSource.transaction(async (em) => {
-      const dbRows = parseDbRows(await em.getRepository(PlatformSetting).find())
+      const dbRows = parseDbRows(
+        await em.getRepository(PlatformSetting).find({ lock: { mode: 'pessimistic_write' } }),
+      )
       beforeStored = storedValues(dbRows)
+      const explicitCareWorkspace = payload.platform.careVisitWorkspace
       const preservedCareWorkspace = dbRows.get('platform.care_visit_workspace')
-      const resolvedCareWorkspace =
-        payload.platform.careVisitWorkspace !== undefined
-          ? payload.platform.careVisitWorkspace
-          : preservedCareWorkspace === true
-      const writeCareWorkspaceRow =
-        payload.platform.careVisitWorkspace !== undefined ||
-        (preservedCareWorkspace != null && !isInvalidMarker(preservedCareWorkspace))
 
-      flat = payloadToFlat({
+      const flat = payloadToFlat({
         ...payload,
         platform: {
           ...payload.platform,
-          careVisitWorkspace: resolvedCareWorkspace,
+          careVisitWorkspace: explicitCareWorkspace ?? preservedCareWorkspace === true,
         },
       })
 
-      await em.createQueryBuilder().delete().from(PlatformSetting).execute()
-      await em.getRepository(PlatformSetting).insert(
-        PLATFORM_SETTING_DEFINITIONS.filter(
-          (def) => def.key !== 'platform.care_visit_workspace' || writeCareWorkspaceRow,
-        ).map((def) => ({
-          settingKey: def.key,
-          valueJson: flat[def.key],
-        })),
-      )
+      if (explicitCareWorkspace === undefined) {
+        await em
+          .createQueryBuilder()
+          .delete()
+          .from(PlatformSetting)
+          .where('setting_key != :preservedKey', {
+            preservedKey: 'platform.care_visit_workspace',
+          })
+          .execute()
+        await em.getRepository(PlatformSetting).insert(
+          PLATFORM_SETTING_DEFINITIONS.filter(
+            (def) => def.key !== 'platform.care_visit_workspace',
+          ).map((def) => ({
+            settingKey: def.key,
+            valueJson: flat[def.key],
+          })),
+        )
+        afterStored = {
+          ...flat,
+          'platform.care_visit_workspace': beforeStored['platform.care_visit_workspace'],
+        }
+      } else {
+        await em.createQueryBuilder().delete().from(PlatformSetting).execute()
+        await em.getRepository(PlatformSetting).insert(
+          PLATFORM_SETTING_DEFINITIONS.map((def) => ({
+            settingKey: def.key,
+            valueJson: flat[def.key],
+          })),
+        )
+        afterStored = flat
+      }
     })
 
     this.clearCache()
-    return { changes: diffStored(beforeStored, flat), envOverriddenKeys: envOverriddenKeys() }
+    return {
+      changes: diffStored(beforeStored, afterStored),
+      envOverriddenKeys: envOverriddenKeys(),
+    }
   }
 
   async clearAll(): Promise<PlatformSettingsMutationResult> {
-    const beforeStored = storedValues(await this.loadDbRows())
-    await this.dataSource.createQueryBuilder().delete().from(PlatformSetting).execute()
+    let beforeStored!: Record<PlatformSettingKey, PlatformSettingStoredValue>
+    let afterStored!: Record<PlatformSettingKey, PlatformSettingStoredValue>
+
+    await this.dataSource.transaction(async (em) => {
+      const dbRows = parseDbRows(
+        await em.getRepository(PlatformSetting).find({ lock: { mode: 'pessimistic_write' } }),
+      )
+      beforeStored = storedValues(dbRows)
+      await em
+        .createQueryBuilder()
+        .delete()
+        .from(PlatformSetting)
+        .where('setting_key != :preservedKey', {
+          preservedKey: 'platform.care_visit_workspace',
+        })
+        .execute()
+
+      const preservedRows = new Map<PlatformSettingKey, PlatformSettingStoredValue>()
+      const preservedCareWorkspace = dbRows.get('platform.care_visit_workspace')
+      if (preservedCareWorkspace !== undefined) {
+        preservedRows.set('platform.care_visit_workspace', preservedCareWorkspace)
+      }
+      afterStored = storedValues(preservedRows)
+    })
+
     this.clearCache()
-    const afterStored = storedValues(new Map())
     return {
       changes: diffStored(beforeStored, afterStored),
       envOverriddenKeys: envOverriddenKeys(),

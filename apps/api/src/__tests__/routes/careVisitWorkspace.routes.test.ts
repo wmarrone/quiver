@@ -121,6 +121,7 @@ interface HarnessOptions {
   row?: CareVisitWorkspaceRow | null
   priorEval?: PriorEvaluationContextRow | null
   priorHolds?: PriorReferralHoldCandidate[]
+  priorHoldsTruncated?: boolean
   useTestSchemas?: boolean
   auditError?: Error | null
 }
@@ -152,7 +153,10 @@ function buildHarness(opts: HarnessOptions = {}) {
     }),
     findWorkspace: vi.fn(async () => storedRow),
     findPriorEvaluationContext: vi.fn(async () => opts.priorEval ?? null),
-    listPriorReferralHoldCandidates: vi.fn(async () => opts.priorHolds ?? []),
+    listPriorReferralHoldCandidates: vi.fn(async () => ({
+      candidates: opts.priorHolds ?? [],
+      truncated: opts.priorHoldsTruncated ?? false,
+    })),
     upsertSectionAtomic: vi.fn(async (params, beforeCommit) => {
       if (params.orgId !== ORG_ID || params.patientSlug !== PATIENT_SLUG || params.visitSlug !== VISIT_SLUG) {
         return { kind: 'not_found' as const }
@@ -360,6 +364,34 @@ describe('care visit workspace routes (QVR-268)', () => {
       expect(JSON.stringify(h.warn.mock.calls)).not.toContain('patient-note-never-logged')
     })
 
+    it('sets priorReferralHoldUnknown=true and warns when the 25-visit prior-hold walk hits its limit unresolved (FLO268C-2)', async () => {
+      const h = buildHarness({
+        useTestSchemas: true,
+        priorHolds: [
+          {
+            visitSlug: PRIOR_VISIT_SLUG,
+            visitDate: '2026-11-10',
+            intakeReview: { done: true },
+            resultsOutcome: null,
+          },
+        ],
+        priorHoldsTruncated: true,
+      })
+      const res = await request(h.app).get(
+        `/api/cdr/patients/${PATIENT_SLUG}/visits/${VISIT_SLUG}/workspace`,
+      )
+      expect(res.status).toBe(200)
+      expect(res.body.activePriorReferralHold).toBeNull()
+      expect(res.body.priorReferralHoldUnknown).toBe(true)
+      expect(h.warn).toHaveBeenCalledWith(
+        expect.stringContaining('reached candidate limit without resolution'),
+        {
+          visitSlug: VISIT_SLUG,
+          limit: 25,
+        },
+      )
+    })
+
     it('fails closed with 500 when GET audit fails (AC6d)', async () => {
       const h = buildHarness({ auditError: new AuditUnavailableError() })
       const res = await request(h.app).get(
@@ -471,18 +503,62 @@ describe('care visit workspace routes (QVR-268)', () => {
       expect(providerSrc).not.toMatch(/['"]care-(?!presenter\b)[a-z-]+['"]/)
     })
 
-    it('AC6g: careVisitWorkspace service/store/controller have zero Suno, NOAH, workQueue, or MCP imports', () => {
-      const dirs = [
+    const FORBIDDEN_OUTBOUND_TARGET_RE = /(?:suno|noah|workQueue|scheduledWork|mcp)/i
+    const MODULE_SPECIFIER_RE =
+      /(?:\b(?:from|import)\s*['"]([^'"]+)['"]|\b(?:import|require)\s*\(\s*['"`]([^'"`]+)['"`]\s*\))/gs
+
+    function findForbiddenOutboundSpecifiers(source: string): string[] {
+      const matches: string[] = []
+      for (const match of source.matchAll(MODULE_SPECIFIER_RE)) {
+        const specifier = match[1] ?? match[2] ?? ''
+        if (FORBIDDEN_OUTBOUND_TARGET_RE.test(specifier)) {
+          matches.push(specifier)
+        }
+      }
+      return matches
+    }
+
+    it('AC6g: careVisitWorkspace service/store/controller/audit have zero Suno, NOAH, workQueue, or MCP imports', () => {
+      const paths = [
         join(REPO_ROOT, 'apps/api/src/services/careVisitWorkspace'),
         join(REPO_ROOT, 'apps/api/src/controllers/careVisitWorkspaceController.ts'),
+        join(REPO_ROOT, 'apps/api/src/audit/careVisitWorkspaceAuditActions.ts'),
       ]
-      const files = dirs.flatMap((p) => (statSync(p).isDirectory() ? listFilesRecursive(p) : [p]))
+      const files = paths.flatMap((p) => (statSync(p).isDirectory() ? listFilesRecursive(p) : [p]))
       for (const f of files) {
         const content = readFileSync(f, 'utf8')
-        expect(content, `${relative(REPO_ROOT, f)} must stay zero-outbound`).not.toMatch(
-          /^import\b.*(?:suno|noah|workQueue|scheduledWork|mcp)/im,
-        )
+        expect(
+          findForbiddenOutboundSpecifiers(content),
+          `${relative(REPO_ROOT, f)} must stay zero-outbound`,
+        ).toEqual([])
       }
+    })
+
+    it('AC6g negative: module specifier scan catches multi-line static, re-export, side-effect, dynamic, and require imports (Bob 2)', () => {
+      const multiLineSource = `
+        import {
+          CdrVisit,
+        } from '../../entities/CdrVisit'
+        import {
+          harvestPatient,
+          type HarvestResult,
+        } from '../cdr/sunoClient'
+        export {
+          enqueueJob,
+        } from '../services/workQueue/client'
+        import '../mcp/tools'
+        const drain = await import(
+          '../services/noahEs/eventDrain'
+        )
+        const runner = require('../services/scheduledWork/runner')
+      `
+      expect(findForbiddenOutboundSpecifiers(multiLineSource)).toEqual([
+        '../cdr/sunoClient',
+        '../services/workQueue/client',
+        '../mcp/tools',
+        '../services/noahEs/eventDrain',
+        '../services/scheduledWork/runner',
+      ])
     })
 
     it('AC6h: single-writer invariant — no file outside careVisitWorkspace/migration/entity/wiring/tests accesses CareVisitWorkspace or care_visit_workspace table', () => {

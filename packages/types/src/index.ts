@@ -2164,6 +2164,7 @@ export {
   type SectionPayloadOf,
 } from './api/careVisitWorkspace.js'
 export {
+  CARE_VISIT_WORKSPACE_PRIOR_HOLD_WALK_LIMIT,
   CARE_VISIT_WORKSPACE_STATUS_EXTRACTORS,
   deriveActivePriorReferralHold,
   deriveWorkspaceStepStatuses,
@@ -2174,6 +2175,7 @@ export {
   type PriorReferralHoldCandidate,
   type PriorReferralHoldSectionKey,
   type PriorReferralHoldUnparseableEvent,
+  type PriorReferralHoldWalkOptions,
   type PriorReferralHoldWalkResult,
   type SectionStatusExtractor,
   type SectionStatusExtractorResult,

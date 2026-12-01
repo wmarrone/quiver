@@ -184,7 +184,10 @@ function buildHarness(opts: HarnessOptions = {}) {
     }),
     findWorkspace: vi.fn(async () => storedRow),
     findPriorEvaluationContext: vi.fn(async () => null),
-    listPriorReferralHoldCandidates: vi.fn(async () => opts.priorHolds ?? []),
+    listPriorReferralHoldCandidates: vi.fn(async () => ({
+      candidates: opts.priorHolds ?? [],
+      truncated: false,
+    })),
     hasLaterVisitTakenPlace: vi.fn(computeLaterVisit),
     upsertSectionAtomic: vi.fn(async (params, beforeCommit) => {
       if (

@@ -1,4 +1,5 @@
 import {
+  CARE_VISIT_WORKSPACE_PRIOR_HOLD_WALK_LIMIT,
   CARE_VISIT_WORKSPACE_SECTION_KEYS,
   CARE_VISIT_WORKSPACE_SECTION_SCHEMAS,
   CARE_VISIT_WORKSPACE_STATUS_EXTRACTORS,
@@ -219,14 +220,14 @@ export function createCareVisitWorkspaceService(
             )
       const priorEvaluationContext = parsePriorEvaluationContext(priorEvalRow, sectionSchemas, warn)
 
-      const priorHoldCandidates = await store.listPriorReferralHoldCandidates(
+      const priorHoldPage = await store.listPriorReferralHoldCandidates(
         orgId,
         visit.patientId,
         visit.visitId,
         visit.visitAnchorAt,
       )
       const priorHoldWalk = deriveActivePriorReferralHold(
-        priorHoldCandidates,
+        priorHoldPage.candidates,
         sectionSchemas,
         statusExtractors,
         (evt) => {
@@ -236,7 +237,14 @@ export function createCareVisitWorkspaceService(
             skippedCount: evt.skippedCount,
           })
         },
+        { truncated: priorHoldPage.truncated },
       )
+      if (priorHoldWalk.reachedWalkLimit) {
+        warn('Prior-visit referral-hold walk reached candidate limit without resolution', {
+          visitSlug: visit.visitSlug,
+          limit: CARE_VISIT_WORKSPACE_PRIOR_HOLD_WALK_LIMIT,
+        })
+      }
 
       const hasLaterVisitTakenPlace =
         store.hasLaterVisitTakenPlace != null

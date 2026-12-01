@@ -1,5 +1,6 @@
 import { IsNull, type DataSource, type EntityManager } from 'typeorm'
 import {
+  CARE_VISIT_WORKSPACE_PRIOR_HOLD_WALK_LIMIT,
   CARE_VISIT_WORKSPACE_SECTION_KEYS,
   CARE_VISIT_WORKSPACE_SECTION_SCHEMAS,
   CARE_VISIT_WORKSPACE_STATUS_EXTRACTORS,
@@ -20,6 +21,7 @@ import type {
   CareVisitWorkspaceRow,
   CareVisitWorkspaceStore,
   PriorEvaluationContextRow,
+  PriorReferralHoldCandidatePage,
   UpsertBeforeCommitContext,
   UpsertSectionAtomicParams,
   UpsertSectionAtomicResult,
@@ -30,7 +32,6 @@ import { evaluateLaterVisitTakenPlace, type LaterVisitCandidate } from './laterV
 import type { CareWorkspaceReferralTransition } from './resultsOutcomeTransition'
 
 const MYSQL_DUPLICATE_ENTRY = 'ER_DUP_ENTRY'
-const PRIOR_HOLD_CANDIDATE_LIMIT = 25
 
 /** Static allowlisted section-to-column map. No SQL identifier is ever built from request input. */
 const SECTION_COLUMN_MAP: Record<
@@ -181,26 +182,49 @@ async function listPriorReferralHoldCandidatesWithManager(
   patientId: number,
   currentVisitId: string,
   currentAnchorAt: Date | null,
-): Promise<PriorReferralHoldCandidate[]> {
-  if (currentAnchorAt == null) return []
+): Promise<PriorReferralHoldCandidatePage> {
+  if (currentAnchorAt == null) return { candidates: [], truncated: false }
   const rows = (await em.query(
-    `SELECT v.slug AS visitSlug, v.visit_anchor_date AS visitAnchorDate, v.visit_anchor_at AS visitAnchorAt,
-            w.intake_review AS intakeReview, w.results_outcome AS resultsOutcome
+    `SELECT
+       v.slug AS visitSlug,
+       v.visit_anchor_date AS visitAnchorDate,
+       v.visit_anchor_at AS visitAnchorAt,
+       w.intake_review AS intakeReview,
+       w.results_outcome AS resultsOutcome
      FROM care_visit_workspace w
      INNER JOIN cdr_visit v ON v.id = w.cdr_visit_id
-     WHERE w.org_id = ? AND w.deactivated_at IS NULL
-       AND v.org_id = ? AND v.patient_id = ? AND v.deactivated_at IS NULL AND v.id <> ?
-       AND v.visit_anchor_at IS NOT NULL AND v.visit_anchor_at < ?
+     WHERE w.org_id = ?
+       AND w.deactivated_at IS NULL
+       AND v.org_id = ?
+       AND v.patient_id = ?
+       AND v.deactivated_at IS NULL
+       AND v.id <> ?
+       AND v.visit_anchor_at IS NOT NULL
+       AND v.visit_anchor_at < ?
        AND (w.intake_review IS NOT NULL OR w.results_outcome IS NOT NULL)
-     ORDER BY v.visit_anchor_at DESC, v.id DESC LIMIT ?`,
-    [orgId, orgId, patientId, currentVisitId, currentAnchorAt, PRIOR_HOLD_CANDIDATE_LIMIT],
+     ORDER BY v.visit_anchor_at DESC, v.id DESC
+     LIMIT ?`,
+    [
+      orgId,
+      orgId,
+      patientId,
+      currentVisitId,
+      currentAnchorAt,
+      CARE_VISIT_WORKSPACE_PRIOR_HOLD_WALK_LIMIT + 1,
+    ],
   )) as Array<Record<string, unknown>>
-  return rows.map((r) => ({
+
+  const truncated = rows.length > CARE_VISIT_WORKSPACE_PRIOR_HOLD_WALK_LIMIT
+  const pageRows = truncated
+    ? rows.slice(0, CARE_VISIT_WORKSPACE_PRIOR_HOLD_WALK_LIMIT)
+    : rows
+  const candidates: PriorReferralHoldCandidate[] = pageRows.map((r) => ({
     visitSlug: String(r.visitSlug),
     visitDate: formatDateCell(r.visitAnchorDate, r.visitAnchorAt),
     intakeReview: parseJsonCell(r.intakeReview),
     resultsOutcome: parseJsonCell(r.resultsOutcome),
   }))
+  return { candidates, truncated }
 }
 
 async function hasLaterVisitTakenPlaceWithManager(
@@ -424,7 +448,12 @@ export function createTypeormCareVisitWorkspaceStore(
       }
     },
 
-    async listPriorReferralHoldCandidates(orgId, patientId, currentVisitId, currentAnchorAt) {
+    async listPriorReferralHoldCandidates(
+      orgId,
+      patientId,
+      currentVisitId,
+      currentAnchorAt,
+    ): Promise<PriorReferralHoldCandidatePage> {
       return listPriorReferralHoldCandidatesWithManager(
         dataSource.manager,
         orgId,
@@ -482,7 +511,7 @@ export function createTypeormCareVisitWorkspaceStore(
                   params.now ?? new Date(),
                 ),
               getActivePriorHoldVisitSlug: async () => {
-                const candidates = await listPriorReferralHoldCandidatesWithManager(
+                const priorHoldPage = await listPriorReferralHoldCandidatesWithManager(
                   em,
                   params.orgId,
                   liveVisit.patientId,
@@ -491,9 +520,11 @@ export function createTypeormCareVisitWorkspaceStore(
                 )
                 return (
                   deriveActivePriorReferralHold(
-                    candidates,
+                    priorHoldPage.candidates,
                     CARE_VISIT_WORKSPACE_SECTION_SCHEMAS,
                     CARE_VISIT_WORKSPACE_STATUS_EXTRACTORS,
+                    undefined,
+                    { truncated: priorHoldPage.truncated },
                   ).activePriorReferralHold?.visitSlug ?? null
                 )
               },

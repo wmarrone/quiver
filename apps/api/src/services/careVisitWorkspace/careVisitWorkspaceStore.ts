@@ -89,6 +89,11 @@ export type UpsertSectionAtomicResult =
       clearedPriorHoldVisitSlug?: string
     }
 
+export interface PriorReferralHoldCandidatePage {
+  candidates: PriorReferralHoldCandidate[]
+  truncated: boolean
+}
+
 /**
  * Ports-and-store persistence boundary for `care_visit_workspace` (QVR-268).
  * Every lookup is scoped explicitly to `orgId`.
@@ -114,7 +119,7 @@ export interface CareVisitWorkspaceStore {
     patientId: number,
     currentVisitId: string,
     currentAnchorAt: Date | null,
-  ): Promise<PriorReferralHoldCandidate[]>
+  ): Promise<PriorReferralHoldCandidatePage>
 
   hasLaterVisitTakenPlace?(
     orgId: number,

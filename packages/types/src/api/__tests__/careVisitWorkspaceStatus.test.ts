@@ -352,12 +352,86 @@ describe('QVR-268-AC2f: careVisitWorkspaceStatus pure derivation', () => {
         expect(result.activePriorReferralHold).toEqual(tc.expectedHold)
         expect(result.priorReferralHoldUnknown).toBe(tc.expectedUnknown)
         expect(result.skippedSectionCount).toBe(tc.expectedSkipped)
+        expect(result.reachedWalkLimit).toBe(false)
         expect(events).toHaveLength(tc.expectedSkipped)
         events.forEach((evt, idx) => {
           expect(evt.skippedCount).toBe(idx + 1)
         })
       })
     }
+
+    it('FLO268C-2: sets priorReferralHoldUnknown=true when truncated walk exhausts candidates unresolved', () => {
+      const result = deriveActivePriorReferralHold(
+        [
+          {
+            visitSlug: 'visit2525252525252525252',
+            visitDate: '2026-11-20',
+            intakeReview: { schemaVersion: 1 },
+            resultsOutcome: null,
+          },
+        ],
+        schemas,
+        testExtractors,
+        undefined,
+        { truncated: true },
+      )
+      expect(result).toEqual({
+        activePriorReferralHold: null,
+        priorReferralHoldUnknown: true,
+        skippedSectionCount: 0,
+        reachedWalkLimit: true,
+      })
+    })
+
+    it('FLO268C-2: keeps priorReferralHoldUnknown=false when truncated walk resolves clearance inside the window', () => {
+      const result = deriveActivePriorReferralHold(
+        [
+          {
+            visitSlug: 'visit2525252525252525252',
+            visitDate: '2026-11-20',
+            intakeReview: { schemaVersion: 1, cleared: true },
+            resultsOutcome: null,
+          },
+        ],
+        schemas,
+        testExtractors,
+        undefined,
+        { truncated: true },
+      )
+      expect(result).toEqual({
+        activePriorReferralHold: null,
+        priorReferralHoldUnknown: false,
+        skippedSectionCount: 0,
+        reachedWalkLimit: false,
+      })
+    })
+
+    it('FLO268C-2: keeps priorReferralHoldUnknown=false when truncated walk resolves an active hold inside the window', () => {
+      const result = deriveActivePriorReferralHold(
+        [
+          {
+            visitSlug: 'visit2525252525252525252',
+            visitDate: '2026-11-20',
+            intakeReview: { schemaVersion: 1, hold: true },
+            resultsOutcome: null,
+          },
+        ],
+        schemas,
+        testExtractors,
+        undefined,
+        { truncated: true },
+      )
+      expect(result).toEqual({
+        activePriorReferralHold: {
+          visitSlug: 'visit2525252525252525252',
+          visitDate: '2026-11-20',
+          source: 'intake_hold',
+        },
+        priorReferralHoldUnknown: false,
+        skippedSectionCount: 0,
+        reachedWalkLimit: false,
+      })
+    })
   })
 
   describe('resolveActiveReferralHoldState (Bob R2 #2, Flo R2 P-7)', () => {

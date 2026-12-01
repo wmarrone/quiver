@@ -344,5 +344,11 @@ describe('AdminPlatformSettingsRoute', () => {
     expect((putBody as { platform?: { careVisitWorkspace?: boolean } }).platform?.careVisitWorkspace).toBe(
       true,
     )
+
+    // Reset dialog clarifies that Arrow Care visit workspace keeps its stored setting (FLO268C-1).
+    await user.click(screen.getByRole('button', { name: 'Reset to defaults' }))
+    expect(
+      await screen.findByText(/Arrow Care visit workspace keeps its stored setting/i),
+    ).toBeInTheDocument()
   })
 })
