@@ -470,16 +470,10 @@ export {
   canSignRestrictedConsent,
   isRestrictedConsentType,
   isUnder18,
-  nfcValue,
   proxySatisfiesMinor,
-  signatureAgeReferenceDate,
-  signatureAnswersCanonical,
   signatureRequiresPhiIssue,
-  signerHashCanonical,
   type SignatureConsentEntry,
-  type SignerHashFields,
 } from './questionnaires/signatureRules.js'
-export { canonicalizeJson, CanonicalJsonError } from './questionnaires/canonicalJson.js'
 export { questionnaireCsvCell } from './questionnaires/plainText.js'
 
 /** Staff display string for a question that is present on the schema. */

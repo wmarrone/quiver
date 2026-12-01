@@ -5,7 +5,6 @@ import {
   type ConsentType,
   type QuestionnaireSchema,
 } from '@quiver/types'
-import { ConsentApproval } from '../../entities/ConsentApproval'
 import { ConsentDocument } from '../../entities/ConsentDocument'
 import { ConsentDocumentVersion } from '../../entities/ConsentDocumentVersion'
 import {
@@ -130,21 +129,15 @@ export async function listConsentDocuments(
   return [...orgRows, ...platform]
 }
 
-export type ConsentDraftState = 'draft' | 'unpublished_changes' | 'ready_to_publish' | 'published'
+export type ConsentDraftState = 'draft' | 'unpublished_changes' | 'published'
 
 export function consentDraftState(input: {
   draftHash: string
   latest: { versionNumber: number; contentHash: string } | null
-  approvals: readonly { id: number; contentHash: string }[]
-  usedApprovalIds: ReadonlySet<number>
 }): ConsentDraftState {
-  const ready = input.approvals.some(
-    (approval) =>
-      approval.contentHash === input.draftHash && !input.usedApprovalIds.has(approval.id),
-  )
-  if (input.latest == null) return ready ? 'ready_to_publish' : 'draft'
+  if (input.latest == null) return 'draft'
   if (input.latest.contentHash === input.draftHash) return 'published'
-  return ready ? 'ready_to_publish' : 'unpublished_changes'
+  return 'unpublished_changes'
 }
 
 export async function consentDocumentSummaries(
@@ -169,9 +162,6 @@ export async function consentDocumentSummaries(
   const versions = await dataSource.getRepository(ConsentDocumentVersion).find({
     where: { consentDocumentId: In(ids) },
   })
-  const approvals = await dataSource.getRepository(ConsentApproval).find({
-    where: { consentDocumentId: In(ids) },
-  })
   return rows.map((row) => {
     const mine = versions.filter((version) => version.consentDocumentId === row.id)
     const latest = mine.reduce<(typeof mine)[number] | null>(
@@ -194,8 +184,6 @@ export async function consentDocumentSummaries(
           latest == null
             ? null
             : { versionNumber: latest.versionNumber, contentHash: latest.contentHash },
-        approvals: approvals.filter((approval) => approval.consentDocumentId === row.id),
-        usedApprovalIds: new Set(mine.map((version) => version.approvalId)),
       }),
     }
   })
@@ -266,25 +254,6 @@ export async function updateConsentDraft(
   return dataSource.getRepository(ConsentDocument).save(row)
 }
 
-export async function approveConsentDraft(
-  dataSource: DataSource,
-  slug: string,
-  orgId: number | null,
-  approverUserId: number,
-): Promise<ConsentApproval> {
-  const row = await documentForScope(dataSource, slug, orgId)
-  if (row.draftUpdatedByUserId === approverUserId) {
-    throw new ConsentRuleError(409, 'conflict', 'The author cannot approve this draft')
-  }
-  const stored = storedConsentText(row.draftTitle, row.draftSummary, row.draftBody)
-  const approval = dataSource.getRepository(ConsentApproval).create({
-    consentDocumentId: row.id,
-    contentHash: stored.contentHash,
-    approverUserId,
-  })
-  return dataSource.getRepository(ConsentApproval).save(approval)
-}
-
 export async function publishConsentDraft(
   dataSource: DataSource,
   slug: string,
@@ -293,8 +262,6 @@ export async function publishConsentDraft(
   const located = await documentForScope(dataSource, slug, orgId)
   try {
     return await dataSource.transaction(async (manager) => {
-      // Hold the document until the version row exists, so a second publish
-      // sees that version and does not reuse the same approval.
       await manager.query('SELECT `id` FROM `consent_document` WHERE `id` = ? FOR UPDATE', [
         located.id,
       ])
@@ -302,27 +269,10 @@ export async function publishConsentDraft(
         id: located.id,
       })
       const stored = storedConsentText(current.draftTitle, current.draftSummary, current.draftBody)
-      const approvals = await manager.getRepository(ConsentApproval).find({
-        where: { consentDocumentId: current.id, contentHash: stored.contentHash },
-        order: { id: 'DESC' },
-      })
       const published = (await manager.query(
-        'SELECT `approval_id` AS approvalId, `version_number` AS versionNumber FROM `consent_document_version` WHERE `consent_document_id` = ? ORDER BY `version_number` DESC FOR UPDATE',
+        'SELECT `version_number` AS versionNumber FROM `consent_document_version` WHERE `consent_document_id` = ? ORDER BY `version_number` DESC LIMIT 1 FOR UPDATE',
         [current.id],
-      )) as { approvalId: number; versionNumber: number }[]
-      const usedApprovalIds = new Set(published.map((version) => Number(version.approvalId)))
-      const approval = approvals.find(
-        (rowApproval) =>
-          !usedApprovalIds.has(rowApproval.id) &&
-          rowApproval.approverUserId !== current.draftUpdatedByUserId,
-      )
-      if (approval == null) {
-        throw new ConsentRuleError(
-          409,
-          'conflict',
-          'Compliance approval is required before publish',
-        )
-      }
+      )) as { versionNumber: number }[]
       if (orgId != null) {
         const platform = await latestPublishedVersion(manager, null, current.documentKey)
         if (platform != null && platform.consentType !== current.consentType) {
@@ -338,7 +288,7 @@ export async function publishConsentDraft(
         summary: stored.summary,
         body: stored.body,
         contentHash: stored.contentHash,
-        approvalId: approval.id,
+        approvalId: null,
         authorUserId: current.draftUpdatedByUserId,
         publishedAt: new Date(),
       })

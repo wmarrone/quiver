@@ -41,7 +41,6 @@ import { createArchimedesApi, type ArchimedesApi } from './archimedes.js'
 import { createWorkflowsApi, type WorkflowsApi } from './workflows.js'
 import { createQuestionnairesApi, type QuestionnairesApi } from './questionnaires.js'
 import { createConsentDocumentsApi, type ConsentDocumentsApi } from './consentDocuments.js'
-import { createAttestationReviewsApi, type AttestationReviewsApi } from './attestationReviews.js'
 import { createDefinitionsApi, type DefinitionsApi } from './definitions.js'
 import { createOperatorDocsApi, type OperatorDocsApi } from './operatorDocs.js'
 import { createOperatorApi, type OperatorApi } from './operator.js'
@@ -209,7 +208,6 @@ export class ApiClient implements ApiRequester {
   readonly workflows: WorkflowsApi
   readonly questionnaires: QuestionnairesApi
   readonly consentDocuments: ConsentDocumentsApi
-  readonly attestationReviews: AttestationReviewsApi
   readonly definitions: DefinitionsApi
   readonly operator: OperatorApi
   readonly operatorDocs: OperatorDocsApi
@@ -259,7 +257,6 @@ export class ApiClient implements ApiRequester {
     this.workflows = createWorkflowsApi(this)
     this.questionnaires = createQuestionnairesApi(this)
     this.consentDocuments = createConsentDocumentsApi(this)
-    this.attestationReviews = createAttestationReviewsApi(this)
     this.definitions = createDefinitionsApi(this)
     this.operator = createOperatorApi(this)
     this.operatorDocs = createOperatorDocsApi(this)

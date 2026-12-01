@@ -3,7 +3,6 @@ import { In, IsNull } from 'typeorm'
 import {
   DEFAULT_ASSIGNMENT_DEADLINE_DAYS,
   DEFAULT_KIOSK_GRANT_MAX_USES,
-  DEFAULT_KIOSK_IDLE_MS,
   DEFAULT_MAGIC_LINK_MAX_USES,
   type WorkflowVerificationPolicy,
 } from '@quiver/types'
@@ -147,28 +146,6 @@ export async function revokeActiveGrantsForAssignment(
     ids.push(g.id)
   }
   return ids
-}
-
-/**
- * Five minutes from `now`, and not past creation plus the four-hour cap.
- *
- * `created_at` is MySQL `CURRENT_TIMESTAMP`, stored in the session time zone.
- * TypeORM reads that datetime as UTC, so the instant is short by the session
- * offset. `UTC_TIMESTAMP - NOW` is that offset, and it is zero when the
- * server clock is UTC.
- */
-export async function nextKioskExpiresAt(
-  dataSource: DataSource,
-  createdAt: Date,
-  now = new Date(),
-): Promise<Date> {
-  const rows = (await dataSource.query(
-    'SELECT TIMESTAMPDIFF(MICROSECOND, NOW(3), UTC_TIMESTAMP(3)) AS skew_us',
-  )) as Array<{ skew_us: number | string | null }>
-  const skewMs = Number(rows[0]?.skew_us ?? 0) / 1000
-  const cap = createdAt.getTime() + skewMs + getGuestKioskGrantTtlMs()
-  const idle = now.getTime() + DEFAULT_KIOSK_IDLE_MS
-  return new Date(Math.min(idle, cap))
 }
 
 export async function expireGrant(dataSource: DataSource, grantId: number): Promise<void> {

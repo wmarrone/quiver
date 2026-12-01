@@ -1807,16 +1807,9 @@ export {
   canSignRestrictedConsent,
   isRestrictedConsentType,
   isUnder18,
-  nfcValue,
   proxySatisfiesMinor,
-  signatureAgeReferenceDate,
-  signatureAnswersCanonical,
   signatureRequiresPhiIssue,
-  signerHashCanonical,
   type SignatureConsentEntry,
-  type SignerHashFields,
-  canonicalizeJson,
-  CanonicalJsonError,
 } from './schemas/questionnaires.js'
 export {
   canonicalConsentText,

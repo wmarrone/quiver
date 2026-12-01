@@ -1,7 +1,6 @@
 import type { DataSource, EntityManager } from 'typeorm'
 import {
   isSignatureQuestion,
-  nfcValue,
   parseQuestionnaireSchema,
   type QuestionnaireAnswers,
 } from '@quiver/types'
@@ -17,10 +16,9 @@ import {
   type VerifiedConsentVersion,
 } from '../consent/consentResponseService'
 import {
-  assertSignaturesMatchSubmit,
   lockResponse,
-  writeAckAttestations,
-  type AttestContext,
+  recordSignaturesOnSubmit,
+  type SignatureSubmitContext,
 } from '../signature/attestationService'
 
 export async function buildPacketResponse(
@@ -117,6 +115,17 @@ export async function ensureGuestItemResponse(
     await dataSource.getRepository(WorkflowAssignmentItem).save(item)
   }
   return response
+}
+
+function nfcValue(value: unknown): unknown {
+  if (typeof value === 'string') return value.normalize('NFC')
+  if (Array.isArray(value)) return value.map(nfcValue)
+  if (value != null && typeof value === 'object') {
+    const out: Record<string, unknown> = {}
+    for (const [k, v] of Object.entries(value)) out[k] = nfcValue(v)
+    return out
+  }
+  return value
 }
 
 export function storedGuestAnswers(
@@ -236,7 +245,7 @@ export async function submitItem(
   return { ok: true as const, item: detail.item, response, scores }
 }
 
-/** Submit the item and its consent decisions in one transaction. */
+/** Submit the item, consent decisions, and signature attestations in one transaction. */
 export async function submitGuestItem(
   dataSource: DataSource,
   itemId: number,
@@ -247,9 +256,8 @@ export async function submitGuestItem(
     verified: readonly VerifiedConsentVersion[]
     ip: string | null
     userAgent: string | null
-    agreedQuestionIds: readonly string[]
   } | null,
-  signature: AttestContext | null,
+  signature: Omit<SignatureSubmitContext, 'submittedAnswers'> | null,
 ) {
   return dataSource.transaction(async (manager) => {
     if (signature != null) {
@@ -257,21 +265,10 @@ export async function submitGuestItem(
       if (locked == null || locked.status !== 'in_progress') {
         return { ok: false as const, reason: 'already_submitted' as const }
       }
-      const validation = validateResponseForSubmit(
-        signature.schema,
-        answers ?? (signature.answers as Record<string, unknown>),
-      )
-      if (!validation.ok) {
-        return {
-          ok: false as const,
-          reason: 'validation_failed' as const,
-          errors: validation.errors,
-        }
-      }
-      await assertSignaturesMatchSubmit(manager, { ...signature, answers: validation.answers })
     }
     const submitted = await submitItem(manager, itemId, principal, answers)
-    if (submitted.ok && consent != null) {
+    if (!submitted.ok) return submitted
+    if (consent != null) {
       await writeConsentDecisions(manager, {
         schema: consent.schema,
         responseId: submitted.response.id,
@@ -281,14 +278,14 @@ export async function submitGuestItem(
         userAgent: consent.userAgent,
       })
     }
-    if (submitted.ok && signature != null && consent != null) {
-      await writeAckAttestations(manager, {
+    let attestationSlugs: string[] = []
+    if (signature != null) {
+      attestationSlugs = await recordSignaturesOnSubmit(manager, {
         ...signature,
         responseId: submitted.response.id,
-        answers: submitted.response.answers as Record<string, unknown>,
-        agreedQuestionIds: consent.agreedQuestionIds,
+        submittedAnswers: submitted.response.answers as Record<string, unknown>,
       })
     }
-    return submitted
+    return { ...submitted, attestationSlugs }
   })
 }

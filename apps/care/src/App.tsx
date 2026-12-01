@@ -1,17 +1,17 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Link, Route, Routes, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { GuestApiError } from '@quiver/api-client'
 import type { GuestPacketResponse, QuestionnaireSchema } from '@quiver/types'
 import {
   answersAfterDocumentChange,
   getCustomRenderer,
-  kioskActivityDue,
   kioskSessionEnded,
   KioskNeutralScreen,
   markKioskSessionEnded,
   QuestionnaireRunner,
-  signatureAttestPayloadChanged,
+  resetKioskSessionEnded,
   signatureSeen,
+  useKioskHistoryGuard,
   useKioskIdle,
 } from '@quiver/core-ui/components/questionnaire'
 import type { QuestionnaireResult } from '@quiver/core-ui/components/questionnaire'
@@ -79,6 +79,7 @@ function ClaimPage() {
     }
     try {
       await guestApi.claim({ token })
+      resetKioskSessionEnded()
       navigate(`/g/${assignmentSlug}/packet`, { replace: true })
     } catch {
       setError('This link is invalid, expired, or no longer available.')
@@ -155,12 +156,14 @@ function PacketPage() {
     void loadPacket()
   }, [])
 
-  useKioskIdle(packet?.kiosk === true && !sessionEnded && !kioskSessionEnded(), () => {
+  function endKioskFromPacket() {
     markKioskSessionEnded()
     setSessionEnded(true)
     void guestApi.logout().catch(() => undefined)
     navigate(`/g/${assignmentSlug}/ended`, { replace: true })
-  })
+  }
+
+  useKioskIdle(packet?.kiosk === true && !sessionEnded && !kioskSessionEnded(), endKioskFromPacket)
 
   if (kioskSessionEnded()) return <KioskNeutralScreen />
 
@@ -208,6 +211,10 @@ function PacketPage() {
           variant="ghost"
           size="sm"
           onClick={() => {
+            if (packet.kiosk) {
+              endKioskFromPacket()
+              return
+            }
             void guestApi
               .logout()
               .then(() => setSessionEnded(true))
@@ -287,12 +294,9 @@ function ItemPage() {
     >
   >({})
   const [kiosk, setKiosk] = useState(false)
-  const lastPing = useRef<number | null>(null)
-  const attestTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
 
   async function endKiosk() {
     markKioskSessionEnded()
-    if (attestTimer.current != null) clearTimeout(attestTimer.current)
     setAnswers({})
     setSignaturePresentations({})
     setConsent({})
@@ -419,35 +423,8 @@ function ItemPage() {
         answers={answers}
         result={result}
         onChange={(next) => {
-          const previous = answers
           setAnswers(next)
-          if (kiosk) {
-            noteInput()
-            const now = Date.now()
-            if (kioskActivityDue(lastPing.current, now)) {
-              lastPing.current = now
-              void guestApi.noteActivity().catch(() => undefined)
-            }
-          }
-          if (signatureAttestPayloadChanged(schema.questions, previous, next)) {
-            if (attestTimer.current != null) clearTimeout(attestTimer.current)
-            attestTimer.current = setTimeout(() => {
-              const seen = signatureSeen(signaturePresentations)
-              if (Object.keys(seen).length === 0) return
-              void guestApi
-                .attest(id, { answers: next, signatureSeen: seen })
-                .catch((err: unknown) => {
-                  if (
-                    err instanceof GuestApiError &&
-                    err.type === '/problems/consent-version-changed'
-                  ) {
-                    void reloadChangedDocuments()
-                    return
-                  }
-                  applyGuestError(err)
-                })
-            }, 400)
-          }
+          if (kiosk) noteInput()
           setFormError(null)
           setSaveNotice(null)
           setFieldErrors({})
@@ -533,14 +510,6 @@ function ItemPage() {
                     await reloadChangedDocuments()
                     return
                   }
-                  if (err instanceof GuestApiError && err.type === '/problems/resign-required') {
-                    const signatureIds = schema.questions
-                      .filter((question) => question.type === 'signature')
-                      .map((question) => question.id)
-                    setAnswers((current) => answersAfterDocumentChange(current, signatureIds))
-                    setFormError('re-sign required')
-                    return
-                  }
                   applyGuestError(err)
                 } finally {
                   setSubmitting(false)
@@ -554,20 +523,7 @@ function ItemPage() {
 
 function KioskHistoryGuard() {
   const navigate = useNavigate()
-  useEffect(() => {
-    function stay() {
-      if (!kioskSessionEnded()) return
-      const slug = window.location.pathname.match(/^\/g\/([^/]+)/)?.[1]
-      if (slug == null || window.location.pathname.endsWith('/ended')) return
-      navigate(`/g/${slug}/ended`, { replace: true })
-    }
-    window.addEventListener('popstate', stay)
-    window.addEventListener('pageshow', stay)
-    return () => {
-      window.removeEventListener('popstate', stay)
-      window.removeEventListener('pageshow', stay)
-    }
-  }, [navigate])
+  useKioskHistoryGuard((slug) => navigate(`/g/${slug}/ended`, { replace: true }))
   return null
 }
 

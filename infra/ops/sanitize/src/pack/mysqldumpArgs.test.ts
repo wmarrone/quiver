@@ -67,7 +67,6 @@ describe('mysqldump args (QVR-20-AC8)', () => {
       'assistant_oauth_grant',
       'assistant_oauth_transaction',
       'assistant_write_idempotency',
-      'attestation_review',
       'auth_otp_attempt',
       'cohort_recompute_receipt',
       'express_session',

@@ -137,11 +137,7 @@ export function addedRouteKeys(before: string, after: string): string[] {
  * Application routes this branch may add. Anything else fails the comparison.
  * Drop a route from this set once it is on master.
  */
-export const APPROVED_APPLICATION_ROUTES = new Set<string>([
-  'apps/api/src/routes/attestationReviews.ts post /:slug/resolution',
-  'apps/api/src/routes/guest.ts post /items/:itemId/attest',
-  'apps/api/src/routes/guest.ts post /kiosk-activity',
-])
+export const APPROVED_APPLICATION_ROUTES = new Set<string>([])
 
 export function unapprovedApplicationRoutes(added: readonly string[]): string[] {
   return added.filter((key) => !APPROVED_APPLICATION_ROUTES.has(key))

@@ -66,11 +66,11 @@ export const DEFAULT_GUEST_SESSION_MAX_AGE_MS = 30 * 60 * 1000
 /** Kiosk grant TTL (ms). */
 export const DEFAULT_KIOSK_GRANT_TTL_MS = 4 * 60 * 60 * 1000
 
-/** Kiosk idle after the last user action. Stored on the grant at claim. */
+/** Kiosk idle timeout (ms). */
 export const DEFAULT_KIOSK_IDLE_MS = 5 * 60 * 1000
 
-/** Kiosk grant abuse-bound claim cap. */
-export const DEFAULT_KIOSK_GRANT_MAX_USES = 10
+/** Kiosk grants are single-claim so a completed or abandoned kiosk token cannot be reused. */
+export const DEFAULT_KIOSK_GRANT_MAX_USES = 1
 
 /** Magic-link abuse-bound claim cap. */
 export const DEFAULT_MAGIC_LINK_MAX_USES = 50

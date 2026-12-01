@@ -30,8 +30,8 @@ export class ConsentDocumentVersion {
   @Column({ type: 'char', length: 64, name: 'content_hash' })
   contentHash!: string
 
-  @Column({ type: 'int', name: 'approval_id' })
-  approvalId!: number
+  @Column({ type: 'int', name: 'approval_id', nullable: true })
+  approvalId!: number | null
 
   @Column({ type: 'int', name: 'author_user_id' })
   authorUserId!: number

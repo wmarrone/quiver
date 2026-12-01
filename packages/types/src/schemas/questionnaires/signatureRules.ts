@@ -1,16 +1,9 @@
 import { tryParseAnswerPath } from './answerPath.js'
-import { canonicalizeJson } from './canonicalJson.js'
 import {
   AUTHORITY_REQUIRED_CONSENT_TYPES,
   MINOR_PROXY_RELATIONSHIPS,
   type SignatureAttest,
 } from './itemTypes/signature.js'
-
-export function signatureAgeReferenceDate(now: Date): string {
-  const day = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()))
-  day.setUTCDate(day.getUTCDate() - 1)
-  return day.toISOString().slice(0, 10)
-}
 
 function isLeapYear(year: number): boolean {
   return (year % 4 === 0 && year % 100 !== 0) || year % 400 === 0
@@ -26,7 +19,7 @@ export function observedDate(isoDate: string, year: number): string {
 
 const ISO_DATE = /^(\d{4})-(\d{2})-(\d{2})$/
 
-/** True when the 18th birthday, observed, is after the reference date. Null when the date is not a real calendar day. */
+/** True when the 18th birthday, observed, is after the reference date. Null when invalid. */
 export function isUnder18(dateOfBirth: string, referenceDate: string): boolean | null {
   const match = ISO_DATE.exec(dateOfBirth)
   if (match == null) return null
@@ -41,8 +34,7 @@ export function isUnder18(dateOfBirth: string, referenceDate: string): boolean |
   ) {
     return null
   }
-  const eighteenth = observedDate(dateOfBirth, year + 18)
-  return eighteenth > referenceDate
+  return observedDate(dateOfBirth, year + 18) > referenceDate
 }
 
 export function signatureRequiresPhiIssue(
@@ -112,78 +104,6 @@ export type SignatureConsentEntry = {
   documentKey: string
   versionId: number
   contentHash: string
-}
-
-/** E.5a payload. Extra fields such as prefill and timestamps are not copied. */
-export function signatureAnswersSubject(input: {
-  answers: Record<string, unknown>
-  questionnaireVersionId: number
-  consents: readonly SignatureConsentEntry[]
-}): { answers: unknown; consents: SignatureConsentEntry[]; questionnaireVersionId: number } {
-  const consents = [...input.consents].sort((left, right) =>
-    left.documentKey < right.documentKey ? -1 : left.documentKey > right.documentKey ? 1 : 0,
-  )
-  return {
-    answers: nfcValue(input.answers),
-    consents,
-    questionnaireVersionId: input.questionnaireVersionId,
-  }
-}
-
-export function signatureAnswersCanonical(input: {
-  answers: Record<string, unknown>
-  questionnaireVersionId: number
-  consents: readonly SignatureConsentEntry[]
-}): string {
-  return canonicalizeJson(signatureAnswersSubject(input))
-}
-
-export type SignerHashFields = {
-  ageReferenceDate: string | null
-  attestedAt: string
-  authority: string | null
-  authorityDescription: string | null
-  grantId: number
-  isKiosk: boolean
-  isProxy: boolean
-  kind: 'signature' | 'ack'
-  nameEdited: boolean
-  relationship: string | null
-  statementVersion: string
-  typedName: string | null
-  verificationMethod: string
-  verifiedAt: string | null
-}
-
-export function signerHashCanonical(fields: SignerHashFields): string {
-  return canonicalizeJson({
-    ageReferenceDate: fields.ageReferenceDate,
-    attestedAt: fields.attestedAt,
-    authority: fields.authority,
-    authorityDescription:
-      fields.authorityDescription == null ? null : fields.authorityDescription.normalize('NFC'),
-    grantId: fields.grantId,
-    isKiosk: fields.isKiosk,
-    isProxy: fields.isProxy,
-    kind: fields.kind,
-    nameEdited: fields.nameEdited,
-    relationship: fields.relationship,
-    statementVersion: fields.statementVersion,
-    typedName: fields.typedName == null ? null : fields.typedName.normalize('NFC'),
-    verificationMethod: fields.verificationMethod,
-    verifiedAt: fields.verifiedAt,
-  })
-}
-
-export function nfcValue(value: unknown): unknown {
-  if (typeof value === 'string') return value.normalize('NFC')
-  if (Array.isArray(value)) return value.map((entry) => nfcValue(entry))
-  if (value != null && typeof value === 'object') {
-    const out: Record<string, unknown> = {}
-    for (const [key, entry] of Object.entries(value)) out[key] = nfcValue(entry)
-    return out
-  }
-  return value
 }
 
 export function canSignRestrictedConsent(proxy: SignatureAttest['proxy']): boolean {

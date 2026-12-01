@@ -1,5 +1,4 @@
 import { useState } from 'react'
-import { useQueryClient } from '@tanstack/react-query'
 import { Link, useParams } from 'react-router-dom'
 import { isConsentQuestion, type Question, type QuestionnaireSchema } from '@quiver/types'
 import { staffAnswerRows } from './answerRows'
@@ -25,36 +24,6 @@ function questionsById(schema: QuestionnaireSchema | undefined): Map<string, Que
   return new Map(schema.questions.map((q) => [q.id, q]))
 }
 
-function signatureReviewLocked(
-  attestations: ReadonlyArray<{
-    questionId: string
-    kind: string
-    attestedAt: string
-    mismatch: boolean
-  }>,
-): boolean {
-  const latest = new Map<string, (typeof attestations)[number]>()
-  for (const row of attestations) {
-    if (row.kind !== 'signature') {
-      if (row.mismatch) return true
-      continue
-    }
-    const current = latest.get(row.questionId)
-    if (current == null || current.attestedAt < row.attestedAt) latest.set(row.questionId, row)
-  }
-  for (const row of latest.values()) {
-    if (row.mismatch) return true
-  }
-  return false
-}
-
-function reviewReasonLabel(reason: string): string {
-  if (reason === 'verify_authority') return 'Verify authority'
-  if (reason === 'obtain_at_visit') return 'Obtain at visit'
-  if (reason === 'age_unknown') return 'Age unknown'
-  return reason
-}
-
 export default function AdminQuestionnaireResponseDetailRoute() {
   const { slug = '', responseId: responseIdParam = '' } = useParams()
   const responseId = parseInt(responseIdParam, 10)
@@ -66,11 +35,8 @@ export default function AdminQuestionnaireResponseDetailRoute() {
   const [showRaw, setShowRaw] = useState(false)
   const [actionError, setActionError] = useState<string | null>(null)
   const client = useApiClient()
-  const queryClient = useQueryClient()
   const features = useFeatureAccessQuery()
-  const canCopy = canAccessFeature(features.data, 'intake.consent')
-  const canWithdraw = canAccessFeature(features.data, 'consent.withdraw')
-  const canReview = canAccessFeature(features.data, 'intake.signature')
+  const hasWorkflows = canAccessFeature(features.data, 'guest-workflow-access')
   const consentDecisions = response?.consentDecisions ?? []
 
   const byId = questionsById(questionnaire?.schema)
@@ -109,100 +75,67 @@ export default function AdminQuestionnaireResponseDetailRoute() {
       {isLoading && <p className="text-muted-foreground text-sm">Loading…</p>}
       {error != null && <p className="text-destructive text-sm">Unable to load this response.</p>}
       {actionError != null && <p className="text-destructive text-sm">{actionError}</p>}
-      {canReview && response?.signature != null && (
+      {response?.signature != null && (
         <section className="flex flex-col gap-3">
           <h2 className="text-lg font-medium">Signature</h2>
-          {response.signature.attestations.length === 0 &&
-          response.signature.reviews.length === 0 ? (
+          {response.signature.attestations.length === 0 ? (
             <p className="text-muted-foreground text-sm">No signature record.</p>
-          ) : null}
-          {response.signature.attestations.length > 0 ? (
+          ) : (
             <Table>
               <TableHeader>
                 <TableRow>
-                  <TableHead className="w-1/2">Signature</TableHead>
-                  <TableHead>Detail</TableHead>
+                  <TableHead>Signer</TableHead>
+                  <TableHead>Documents</TableHead>
+                  <TableHead>Details</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
                 {response.signature.attestations.map((row) => (
                   <TableRow key={row.slug}>
                     <TableCell>
-                      <span className="font-medium">
-                        {row.isProxy ? 'Signed by a proxy' : 'Signed'}
-                        {row.typedName != null ? `: ${row.typedName}` : ''}
-                      </span>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="font-medium">
+                          {row.isProxy ? 'Signed by a proxy' : 'Signed'}: {row.typedName}
+                        </span>
+                        {row.nameEdited && <Badge variant="outline">Name edited</Badge>}
+                        {row.unverified && <Badge variant="destructive">Unverified</Badge>}
+                      </div>
+                      {row.isProxy && (
+                        <p className="text-muted-foreground mt-1 text-xs">
+                          {[row.relationship, row.authority, row.authorityDescription]
+                            .filter((part): part is string => part != null && part.length > 0)
+                            .join(' · ')}
+                        </p>
+                      )}
                     </TableCell>
                     <TableCell>
-                      {row.mismatch
-                        ? 'Signature record does not match the stored answers.'
-                        : row.deviceClass}
+                      <div className="flex flex-col gap-1 text-sm">
+                        {row.signedDocumentKeys.length > 0 && (
+                          <span>{row.signedDocumentKeys.join(', ')}</span>
+                        )}
+                        {row.excludedDocumentKeys.map((key) => (
+                          <div key={key} className="flex items-center gap-2">
+                            <Badge variant="secondary">Obtain at visit</Badge>
+                            <span className="font-mono text-xs">{key}</span>
+                          </div>
+                        ))}
+                      </div>
+                    </TableCell>
+                    <TableCell className="text-muted-foreground text-sm">
+                      {row.attestedAt} · {row.deviceClass} · {row.verificationMethod}
                     </TableCell>
                   </TableRow>
                 ))}
               </TableBody>
             </Table>
-          ) : null}
-          {response.signature.reviews
-            .filter((review) => review.status === 'open')
-            .map((review) => {
-              const mismatch = signatureReviewLocked(response.signature?.attestations ?? [])
-              if (mismatch) return null
-              return (
-                <div key={review.slug} className="flex items-center gap-2">
-                  <span className="text-sm">{reviewReasonLabel(review.reason)}</span>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    onClick={() => {
-                      setActionError(null)
-                      void client.attestationReviews
-                        .resolve(review.slug, 'verified')
-                        .then(() =>
-                          queryClient.invalidateQueries({
-                            queryKey: ['questionnaires', 'responses', responseId],
-                          }),
-                        )
-                        .catch((err: unknown) => {
-                          setActionError(
-                            err instanceof Error ? err.message : 'Unable to record the review',
-                          )
-                        })
-                    }}
-                  >
-                    Verified
-                  </Button>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    onClick={() => {
-                      setActionError(null)
-                      void client.attestationReviews
-                        .resolve(review.slug, 'not_verified')
-                        .then(() =>
-                          queryClient.invalidateQueries({
-                            queryKey: ['questionnaires', 'responses', responseId],
-                          }),
-                        )
-                        .catch((err: unknown) => {
-                          setActionError(
-                            err instanceof Error ? err.message : 'Unable to record the review',
-                          )
-                        })
-                    }}
-                  >
-                    Not verified
-                  </Button>
-                </div>
-              )
-            })}
+          )}
         </section>
       )}
       {response?.assignmentSlug != null &&
         response.itemId != null &&
         consentDecisions.length > 0 && (
           <div className="flex flex-wrap items-center gap-2">
-            {canCopy && (
+            {hasWorkflows && (
               <Button
                 type="button"
                 variant="outline"
@@ -239,7 +172,7 @@ export default function AdminQuestionnaireResponseDetailRoute() {
                     </span>
                   )
                 }
-                if (!canWithdraw || record == null || !record.withdrawable) return null
+                if (!hasWorkflows || record == null || !record.withdrawable) return null
                 return (
                   <Button
                     key={question.id}

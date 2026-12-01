@@ -1,10 +1,20 @@
-import { describe, expect, it } from 'vitest'
-import { kioskActivityDue, resetKioskSessionEnded } from '../kioskSession.js'
-import { signatureAttestPayloadChanged } from '../signatureAttest.js'
+import { renderHook, act } from '@testing-library/react'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import {
+  kioskSessionEnded,
+  markKioskSessionEnded,
+  resetKioskSessionEnded,
+} from '../kioskSession.js'
 import { answersAfterDocumentChange, signatureSeen } from '../signatureSession.js'
+import { useKioskHistoryGuard, useKioskIdle } from '../useKioskIdle.js'
 
-describe('signature session helper', () => {
-  it('clears the signature answer and leaves the box ready to sign again', () => {
+describe('signature and kiosk session helpers', () => {
+  afterEach(() => {
+    vi.useRealTimers()
+    resetKioskSessionEnded()
+  })
+
+  it('clears the signature answer and leaves other answers intact on document change', () => {
     const next = answersAfterDocumentChange(
       { legal_name: 'Ada', sign: { accepted: true, typedName: 'Ada' } },
       ['sign'],
@@ -21,31 +31,36 @@ describe('signature session helper', () => {
     ).toEqual({ treatment: { version: 2, contentHash: 'abc' } })
   })
 
-  it('attests when the box is checked and again when the proxy description changes', () => {
-    const questions = [{ id: 'sign', type: 'signature' }]
-    const open = { sign: { typedName: 'Ada', accepted: false, proxy: null } }
-    const signed = { sign: { typedName: 'Ada', accepted: true, proxy: null } }
-    const described = {
-      sign: {
-        typedName: 'Ada',
-        accepted: true,
-        proxy: {
-          relationship: 'caregiver',
-          authority: 'other_legal_representative',
-          authorityDescription: 'aunt',
-        },
-      },
-    }
-    expect(signatureAttestPayloadChanged(questions, {}, open)).toBe(false)
-    expect(signatureAttestPayloadChanged(questions, open, signed)).toBe(true)
-    expect(signatureAttestPayloadChanged(questions, signed, described)).toBe(true)
-    expect(signatureAttestPayloadChanged(questions, signed, signed)).toBe(false)
+  it('fires onIdle after the timeout and resets on user input', () => {
+    vi.useFakeTimers()
+    const onIdle = vi.fn()
+    renderHook(() => useKioskIdle(true, onIdle, 1_000))
+
+    act(() => {
+      vi.advanceTimersByTime(800)
+    })
+    expect(onIdle).not.toHaveBeenCalled()
+
+    act(() => {
+      window.dispatchEvent(new Event('keydown'))
+      vi.advanceTimersByTime(800)
+    })
+    expect(onIdle).not.toHaveBeenCalled()
+
+    act(() => {
+      vi.advanceTimersByTime(250)
+    })
+    expect(onIdle).toHaveBeenCalledTimes(1)
   })
 
-  it('does not ping kiosk activity on every keystroke', () => {
-    resetKioskSessionEnded()
-    expect(kioskActivityDue(null, 1_000)).toBe(true)
-    expect(kioskActivityDue(1_000, 1_500)).toBe(false)
-    expect(kioskActivityDue(1_000, 31_000)).toBe(true)
+  it('redirects popstate back to ended once the kiosk session ends', () => {
+    const onStayEnded = vi.fn()
+    window.history.replaceState({}, '', '/g/demo-slug/items/1')
+    renderHook(() => useKioskHistoryGuard(onStayEnded))
+
+    markKioskSessionEnded()
+    expect(kioskSessionEnded()).toBe(true)
+    window.dispatchEvent(new Event('popstate'))
+    expect(onStayEnded).toHaveBeenCalledWith('demo-slug')
   })
 })

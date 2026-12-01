@@ -9,11 +9,14 @@ const cookieParser = requireFromApi('cookie-parser')
 const express = requireFromApi('express')
 const session = requireFromApi('express-session')
 import {
+  ORG_TYPE_BY_KEY,
   PLATFORM_ORG_TYPE_CODE,
   canonicalConsentText,
   generateSlug,
   roleKeysForUser,
 } from '@quiver/types'
+
+const PRACTICE_ORG_TYPE_CODE = ORG_TYPE_BY_KEY.get('aud_practice')!.code
 import { AppDataSource } from '../../../apps/api/src/db/data-source'
 import {
   CONSENT_PURGE_DB_USER,
@@ -35,10 +38,7 @@ import {
   effectiveConsentChoice,
   writeConsentDecisions,
 } from '../../../apps/api/src/services/consent/consentResponseService'
-import {
-  addAssignmentItem,
-  removeAssignmentItem,
-} from '../../../apps/api/src/services/workflows/workflowAssignmentService'
+import { removeAssignmentItem } from '../../../apps/api/src/services/workflows/workflowAssignmentService'
 import { submitGuestItem } from '../../../apps/api/src/services/guest/guestPacketService'
 import { Org } from '../../../apps/api/src/entities/Org'
 import { OrgFeatureGrant } from '../../../apps/api/src/entities/OrgFeatureGrant'
@@ -127,7 +127,6 @@ const consentSchema = (documentKey: string, required: boolean) => ({
 describeDb('questionnaire consent', () => {
   let org: Org
   let author: User
-  let approver: User
   let current: Principal
   let agent: ReturnType<typeof request.agent>
 
@@ -160,35 +159,21 @@ describeDb('questionnaire consent', () => {
         deactivatedAt: null,
       }),
     )
-    approver = await AppDataSource.getRepository(User).save(
-      Object.assign(new User(), {
-        email: `consent-b-${generateSlug()}@ex.com`,
-        firstName: 'B',
-        lastName: 'Approver',
+    const grantRepo = AppDataSource.getRepository(OrgFeatureGrant)
+    await grantRepo.save(
+      grantRepo.create({
         orgId: org.id,
-        isAdmin: true,
-        isProvider: false,
-        cognitoSub: null,
-        deactivatedAt: null,
+        roleKey: 'platform_admin',
+        featureKey: 'guest-workflow-access',
+        enabled: true,
       }),
     )
-    const grantRepo = AppDataSource.getRepository(OrgFeatureGrant)
-    for (const featureKey of [
-      'guest-workflow-access',
-      'intake.consent',
-      'consent.author',
-      'consent.approve',
-      'consent.withdraw',
-    ]) {
-      await grantRepo.save(
-        grantRepo.create({ orgId: org.id, roleKey: 'platform_admin', featureKey, enabled: true }),
-      )
-    }
     current = operatorPrincipal(author.id, org.id, org.slug)
     agent = request.agent(makeTestApp(() => current))
   })
 
   async function publishConsent(documentKey: string, consentType: string) {
+    current = operatorPrincipal(author.id, org.id, org.slug)
     const created = await agent
       .post('/api/consent-documents')
       .send({
@@ -200,17 +185,6 @@ describeDb('questionnaire consent', () => {
         scope: 'platform',
       })
       .expect(201)
-    current = operatorPrincipal(author.id, org.id, org.slug)
-    await agent
-      .post(`/api/consent-documents/${created.body.slug}/approvals`)
-      .send({ scope: 'platform' })
-      .expect(409)
-    current = operatorPrincipal(approver.id, org.id, org.slug)
-    await agent
-      .post(`/api/consent-documents/${created.body.slug}/approvals`)
-      .send({ scope: 'platform' })
-      .expect(201)
-    current = operatorPrincipal(author.id, org.id, org.slug)
     const published = await agent
       .post(`/api/consent-documents/${created.body.slug}/publish`)
       .send({ scope: 'platform' })
@@ -218,10 +192,23 @@ describeDb('questionnaire consent', () => {
     return { slug: created.body.slug as string, version: published.body.versionNumber as number }
   }
 
-  it('requires a separate approver and pins the normalized text', async () => {
+  it('publishes directly without an approval step and pins normalized text', async () => {
     const key = `npp_${generateSlug().slice(0, 8)}`
     const doc = await publishConsent(key, 'informational')
     expect(doc.version).toBe(1)
+
+    // The retired approval endpoint no longer exists.
+    await agent
+      .post(`/api/consent-documents/${doc.slug}/approvals`)
+      .send({ scope: 'platform' })
+      .expect(404)
+
+    const versionRow = await AppDataSource.getRepository(ConsentDocumentVersion).findOneByOrFail({
+      documentKey: key,
+      versionNumber: 1,
+    })
+    expect(versionRow.approvalId).toBeNull()
+
     const blocked = await agent.post('/api/questionnaires').send({
       slug: generateSlug(),
       title: 'Needs consent',
@@ -372,9 +359,9 @@ describeDb('questionnaire consent', () => {
     }
   })
 
-  it('stores an optional decline, omits a blank optional consent, and refuses a reused approval', async () => {
+  it('stores an optional decline and omits a blank optional consent', async () => {
     const key = `opt_${generateSlug().slice(0, 8)}`
-    const doc = await publishConsent(key, 'informational')
+    await publishConsent(key, 'informational')
     const slug = generateSlug()
     const draft = await agent
       .post('/api/questionnaires')
@@ -442,57 +429,71 @@ describeDb('questionnaire consent', () => {
       order: { id: 'DESC' },
     })
     expect(decision?.contentHash).toBe(opened2.body.consent.choice.contentHash)
-
-    current = operatorPrincipal(author.id, org.id, org.slug)
-    await agent
-      .put(`/api/consent-documents/${doc.slug}`)
-      .send({ title: 'Notice', summary: 'Short', body: 'Other text', scope: 'platform' })
-      .expect(200)
-    current = operatorPrincipal(approver.id, org.id, org.slug)
-    await agent
-      .post(`/api/consent-documents/${doc.slug}/approvals`)
-      .send({ scope: 'platform' })
-      .expect(201)
-    current = operatorPrincipal(author.id, org.id, org.slug)
-    await agent
-      .post(`/api/consent-documents/${doc.slug}/publish`)
-      .send({ scope: 'platform' })
-      .expect(201)
-    await agent
-      .put(`/api/consent-documents/${doc.slug}`)
-      .send({ title: 'Notice', summary: 'Short', body: 'Full text', scope: 'platform' })
-      .expect(200)
-    const reused = await agent
-      .post(`/api/consent-documents/${doc.slug}/publish`)
-      .send({ scope: 'platform' })
-    expect(reused.status).toBe(409)
   })
 
-  it('refuses a non-operator on a platform document', async () => {
+  it('enforces admin/operator scope on consent documents (own-org admin allowed, cross-org and non-admin denied)', async () => {
     const key = `acl_${generateSlug().slice(0, 8)}`
     const doc = await publishConsent(key, 'informational')
-    const grantRepo = AppDataSource.getRepository(OrgFeatureGrant)
-    await grantRepo.save(
-      grantRepo.create({
-        orgId: org.id,
-        roleKey: 'outsider',
-        featureKey: 'consent.author',
-        enabled: true,
+
+    const practice = await AppDataSource.getRepository(Org).save(
+      Object.assign(new Org(), {
+        name: `Practice ${generateSlug()}`,
+        type: PRACTICE_ORG_TYPE_CODE,
+        isHipaaCe: true,
+        deactivatedAt: null,
       }),
     )
-    const outsider = testPrincipal({
-      userId: author.id,
-      orgId: org.id,
-      orgSlug: org.slug,
+    const practiceAdmin = await AppDataSource.getRepository(User).save(
+      Object.assign(new User(), {
+        email: `p-admin-${generateSlug()}@ex.com`,
+        firstName: 'P',
+        lastName: 'Admin',
+        orgId: practice.id,
+        isAdmin: true,
+        isProvider: false,
+        cognitoSub: null,
+        deactivatedAt: null,
+      }),
+    )
+
+    // Non-admin user is denied on both list and writes.
+    current = testPrincipal({
+      userId: practiceAdmin.id,
+      orgId: practice.id,
+      orgSlug: practice.slug,
       isAdmin: false,
       isProvider: false,
-      roleKeys: ['outsider'],
-      orgType: PLATFORM_ORG_TYPE_CODE,
-      homeOrgType: PLATFORM_ORG_TYPE_CODE,
+      roleKeys: roleKeysForUser(PRACTICE_ORG_TYPE_CODE, false, false, false),
+      orgType: PRACTICE_ORG_TYPE_CODE,
+      homeOrgType: PRACTICE_ORG_TYPE_CODE,
       homeIsAdmin: false,
       canAccessPhi: false,
     })
-    current = outsider
+    await agent.get('/api/consent-documents').expect(403)
+    await agent
+      .post('/api/consent-documents')
+      .send({
+        documentKey: key,
+        consentType: 'informational',
+        title: 'Blocked',
+        summary: 'Short',
+        body: 'Full text',
+      })
+      .expect(403)
+
+    // Practice org admin cannot read or mutate platform-scoped documents.
+    current = testPrincipal({
+      userId: practiceAdmin.id,
+      orgId: practice.id,
+      orgSlug: practice.slug,
+      isAdmin: true,
+      isProvider: false,
+      roleKeys: roleKeysForUser(PRACTICE_ORG_TYPE_CODE, false, true, false),
+      orgType: PRACTICE_ORG_TYPE_CODE,
+      homeOrgType: PRACTICE_ORG_TYPE_CODE,
+      homeIsAdmin: true,
+      canAccessPhi: false,
+    })
     await agent.get(`/api/consent-documents/${doc.slug}`).expect(403)
     await agent
       .put(`/api/consent-documents/${doc.slug}`)
@@ -502,6 +503,75 @@ describeDb('questionnaire consent', () => {
       .post(`/api/consent-documents/${doc.slug}/publish`)
       .send({ scope: 'platform' })
       .expect(403)
+
+    // Practice org admin CAN create, edit, and publish their own org's override.
+    const ownDoc = await agent
+      .post('/api/consent-documents')
+      .send({
+        documentKey: key,
+        consentType: 'informational',
+        title: 'Clinic Notice',
+        summary: 'Clinic summary',
+        body: 'Clinic full text',
+      })
+      .expect(201)
+    await agent
+      .put(`/api/consent-documents/${ownDoc.body.slug}`)
+      .send({ title: 'Clinic Notice v2', summary: 'Clinic summary', body: 'Updated clinic text' })
+      .expect(200)
+    const ownPublished = await agent
+      .post(`/api/consent-documents/${ownDoc.body.slug}/publish`)
+      .send({})
+      .expect(201)
+    expect(ownPublished.body.versionNumber).toBe(1)
+
+    // Cross-org / stakeholder admin acting into the practice is denied writes (BH276R-1).
+    const otherPractice = await AppDataSource.getRepository(Org).save(
+      Object.assign(new Org(), {
+        name: `Other Practice ${generateSlug()}`,
+        type: PRACTICE_ORG_TYPE_CODE,
+        isHipaaCe: true,
+        deactivatedAt: null,
+      }),
+    )
+    current = testPrincipal({
+      userId: practiceAdmin.id,
+      orgId: otherPractice.id,
+      orgSlug: otherPractice.slug,
+      effectiveOrgId: practice.id,
+      effectiveOrgSlug: practice.slug,
+      isAdmin: true,
+      isProvider: false,
+      roleKeys: roleKeysForUser(PRACTICE_ORG_TYPE_CODE, false, true, false),
+      orgType: PRACTICE_ORG_TYPE_CODE,
+      homeOrgType: PRACTICE_ORG_TYPE_CODE,
+      homeIsAdmin: true,
+      canAccessPhi: false,
+    })
+    await agent
+      .put(`/api/consent-documents/${ownDoc.body.slug}`)
+      .send({ title: 'Cross-org edit', summary: 'Nope', body: 'Nope' })
+      .expect(403)
+    await agent.post(`/api/consent-documents/${ownDoc.body.slug}/publish`).send({}).expect(403)
+
+    // Stakeholder entry into own org is also denied writes.
+    current = {
+      ...testPrincipal({
+        userId: practiceAdmin.id,
+        orgId: practice.id,
+        orgSlug: practice.slug,
+        isAdmin: true,
+        isProvider: false,
+        roleKeys: roleKeysForUser(PRACTICE_ORG_TYPE_CODE, false, true, false),
+        orgType: PRACTICE_ORG_TYPE_CODE,
+        homeOrgType: PRACTICE_ORG_TYPE_CODE,
+        homeIsAdmin: true,
+        canAccessPhi: false,
+      }),
+      stakeholderEntry: true,
+    }
+    await agent.post(`/api/consent-documents/${ownDoc.body.slug}/publish`).send({}).expect(403)
+
     current = operatorPrincipal(author.id, org.id, org.slug)
   })
 
@@ -541,12 +611,6 @@ describeDb('questionnaire consent', () => {
       .put(`/api/consent-documents/${doc.slug}`)
       .send({ title: 'Notice', summary: 'Short', body: 'Revised text', scope: 'platform' })
       .expect(200)
-    current = operatorPrincipal(approver.id, org.id, org.slug)
-    await agent
-      .post(`/api/consent-documents/${doc.slug}/approvals`)
-      .send({ scope: 'platform' })
-      .expect(201)
-    current = operatorPrincipal(author.id, org.id, org.slug)
     await agent
       .post(`/api/consent-documents/${doc.slug}/publish`)
       .send({ scope: 'platform' })
@@ -605,12 +669,6 @@ describeDb('questionnaire consent', () => {
       .put(`/api/consent-documents/${doc.slug}`)
       .send({ title: 'Notice', summary: 'Short', body: 'Newer text', scope: 'platform' })
       .expect(200)
-    current = operatorPrincipal(approver.id, org.id, org.slug)
-    await agent
-      .post(`/api/consent-documents/${doc.slug}/approvals`)
-      .send({ scope: 'platform' })
-      .expect(201)
-    current = operatorPrincipal(author.id, org.id, org.slug)
     await agent
       .post(`/api/consent-documents/${doc.slug}/publish`)
       .send({ scope: 'platform' })
@@ -633,51 +691,9 @@ describeDb('questionnaire consent', () => {
     }
   })
 
-  it('pins the served version, the grants, and the staff copy', async () => {
+  it('pins the served version, guards consent-records with guest-workflow-access + PHI + org scope, and rolls back on failure', async () => {
     const key = `pin_${generateSlug().slice(0, 8)}`
     const doc = await publishConsent(key, 'informational')
-    const grantRepo = AppDataSource.getRepository(OrgFeatureGrant)
-    await grantRepo.save(
-      grantRepo.create({
-        orgId: org.id,
-        roleKey: 'author_only',
-        featureKey: 'consent.author',
-        enabled: true,
-      }),
-    )
-    current = testPrincipal({
-      userId: author.id,
-      orgId: org.id,
-      orgSlug: org.slug,
-      isAdmin: true,
-      isProvider: false,
-      roleKeys: ['author_only'],
-      orgType: PLATFORM_ORG_TYPE_CODE,
-      homeOrgType: PLATFORM_ORG_TYPE_CODE,
-      homeIsAdmin: true,
-      canAccessPhi: true,
-    })
-    await agent
-      .post(`/api/consent-documents/${doc.slug}/approvals`)
-      .send({ scope: 'platform' })
-      .expect(403)
-    current = testPrincipal({
-      userId: author.id,
-      orgId: org.id,
-      orgSlug: org.slug,
-      isAdmin: true,
-      isProvider: false,
-      roleKeys: [],
-      orgType: PLATFORM_ORG_TYPE_CODE,
-      homeOrgType: PLATFORM_ORG_TYPE_CODE,
-      homeIsAdmin: true,
-      canAccessPhi: true,
-    })
-    await agent
-      .post(`/api/consent-documents/${doc.slug}/publish`)
-      .send({ scope: 'platform' })
-      .expect(403)
-    current = operatorPrincipal(author.id, org.id, org.slug)
 
     const slug = generateSlug()
     const draft = await agent
@@ -709,12 +725,6 @@ describeDb('questionnaire consent', () => {
       .put(`/api/consent-documents/${doc.slug}`)
       .send({ title: 'Notice', summary: 'Short', body: 'Later text', scope: 'platform' })
       .expect(200)
-    current = operatorPrincipal(approver.id, org.id, org.slug)
-    await agent
-      .post(`/api/consent-documents/${doc.slug}/approvals`)
-      .send({ scope: 'platform' })
-      .expect(201)
-    current = operatorPrincipal(author.id, org.id, org.slug)
     await agent
       .post(`/api/consent-documents/${doc.slug}/publish`)
       .send({ scope: 'platform' })
@@ -773,7 +783,6 @@ describeDb('questionnaire consent', () => {
           verified: [{ questionId: 'choice', versionId: 2147483647, contentHash: 'nope' }],
           ip: null,
           userAgent: null,
-          agreedQuestionIds: ['choice'],
         },
         null,
       ),
@@ -786,13 +795,43 @@ describeDb('questionnaire consent', () => {
       ).status,
     ).toBe('in_progress')
 
-    current = operatorPrincipal(author.id, org.id, org.slug)
-    current = { ...current, canAccessPhi: false }
+    // Missing PHI access -> 403 on copy & withdraw.
+    current = { ...operatorPrincipal(author.id, org.id, org.slug), canAccessPhi: false }
     await agent
       .get(
         `/api/consent-records/assignments/${assignment.body.assignmentSlug}/items/${itemId}/copy`,
       )
       .expect(403)
+    await agent
+      .post(
+        `/api/consent-records/assignments/${assignment.body.assignmentSlug}/items/${itemId}/withdrawals`,
+      )
+      .send({ questionId: 'choice' })
+      .expect(403)
+
+    // Missing guest-workflow-access -> 403 on copy & withdraw.
+    const noFeatureOrg = await AppDataSource.getRepository(Org).save(
+      Object.assign(new Org(), {
+        name: `NoFeature ${generateSlug()}`,
+        type: PLATFORM_ORG_TYPE_CODE,
+        isHipaaCe: false,
+        deactivatedAt: null,
+      }),
+    )
+    current = operatorPrincipal(author.id, noFeatureOrg.id, noFeatureOrg.slug)
+    await agent
+      .get(
+        `/api/consent-records/assignments/${assignment.body.assignmentSlug}/items/${itemId}/copy`,
+      )
+      .expect(403)
+    await agent
+      .post(
+        `/api/consent-records/assignments/${assignment.body.assignmentSlug}/items/${itemId}/withdrawals`,
+      )
+      .send({ questionId: 'choice' })
+      .expect(403)
+
+    // Different org with guest-workflow-access + PHI -> 404 (owner-org scoping).
     const other = await AppDataSource.getRepository(Org).save(
       Object.assign(new Org(), {
         name: `Other ${generateSlug()}`,
@@ -801,19 +840,12 @@ describeDb('questionnaire consent', () => {
         deactivatedAt: null,
       }),
     )
+    const grantRepo = AppDataSource.getRepository(OrgFeatureGrant)
     await grantRepo.save(
       grantRepo.create({
         orgId: other.id,
         roleKey: 'platform_admin',
-        featureKey: 'intake.consent',
-        enabled: true,
-      }),
-    )
-    await grantRepo.save(
-      grantRepo.create({
-        orgId: other.id,
-        roleKey: 'platform_admin',
-        featureKey: 'consent.withdraw',
+        featureKey: 'guest-workflow-access',
         enabled: true,
       }),
     )
@@ -829,6 +861,7 @@ describeDb('questionnaire consent', () => {
       )
       .send({ questionId: 'choice' })
       .expect(404)
+
     current = operatorPrincipal(author.id, org.id, org.slug)
     const required = await agent
       .post(
@@ -912,12 +945,6 @@ describeDb('questionnaire consent', () => {
       .put(`/api/consent-documents/${doc.slug}`)
       .send({ title: 'Notice', summary: 'Short', body: 'After close', scope: 'platform' })
       .expect(200)
-    current = operatorPrincipal(approver.id, org.id, org.slug)
-    await agent
-      .post(`/api/consent-documents/${doc.slug}/approvals`)
-      .send({ scope: 'platform' })
-      .expect(201)
-    current = operatorPrincipal(author.id, org.id, org.slug)
     await agent
       .post(`/api/consent-documents/${doc.slug}/publish`)
       .send({ scope: 'platform' })
@@ -1062,23 +1089,17 @@ describeDb('questionnaire consent', () => {
         (item) => item.documentKey === key,
       )?.draftState,
     ).toBe('unpublished_changes')
-    current = operatorPrincipal(approver.id, org.id, org.slug)
-    await agent
-      .post(`/api/consent-documents/${doc.slug}/approvals`)
+    const republished = await agent
+      .post(`/api/consent-documents/${doc.slug}/publish`)
       .send({ scope: 'platform' })
       .expect(201)
-    const ready = await agent.get('/api/consent-documents').expect(200)
+    expect(republished.body.versionNumber).toBe(2)
+    const afterPublish = await agent.get('/api/consent-documents').expect(200)
     expect(
-      (ready.body.items as { documentKey: string; draftState: string }[]).find(
+      (afterPublish.body.items as { documentKey: string; draftState: string }[]).find(
         (item) => item.documentKey === key,
       )?.draftState,
-    ).toBe('ready_to_publish')
-    current = operatorPrincipal(author.id, org.id, org.slug)
-    const [first, second] = await Promise.all([
-      agent.post(`/api/consent-documents/${doc.slug}/publish`).send({ scope: 'platform' }),
-      agent.post(`/api/consent-documents/${doc.slug}/publish`).send({ scope: 'platform' }),
-    ])
-    expect([first.status, second.status].sort()).toEqual([201, 409])
+    ).toBe('published')
   })
 
   it('refuses a kiosk download, a closed grant, and a test marketing agree', async () => {
@@ -1239,19 +1260,15 @@ describeDb('questionnaire consent', () => {
       await effectiveConsentChoice(AppDataSource, org.id, declinedPatient.id, 'marketing'),
     ).toBe('opted_out')
 
+    // Disabling guest-workflow-access blocks guest claims without needing a separate consent key.
     const feature = await AppDataSource.getRepository(OrgFeatureGrant).findOneByOrFail({
       orgId: org.id,
       roleKey: 'platform_admin',
-      featureKey: 'intake.consent',
+      featureKey: 'guest-workflow-access',
     })
     feature.enabled = false
     await AppDataSource.getRepository(OrgFeatureGrant).save(feature)
     try {
-      assignment.status = 'draft'
-      await AppDataSource.getRepository(WorkflowAssignment).save(assignment)
-      await expect(
-        addAssignmentItem(AppDataSource, assignment, { definitionSlug: slug }),
-      ).rejects.toThrow(/not enabled/)
       const blocked = await agent
         .post('/api/questionnaires/test-assignment')
         .send({ definitionSlug: slug })
@@ -1261,11 +1278,7 @@ describeDb('questionnaire consent', () => {
         .post('/guest/claim')
         .set('X-Forwarded-For', nextClaimForwardedFor())
         .send({ token: blocked.body.grantToken })
-        .expect(200)
-      const blockedPacket = await blockedGuest.get('/guest/packet').expect(200)
-      const blockedItem = await blockedGuest.get(`/guest/items/${blockedPacket.body.items[0].id}`)
-      expect(blockedItem.status).toBe(403)
-      expect(JSON.stringify(blockedItem.body)).not.toContain('Full text')
+        .expect(400)
     } finally {
       feature.enabled = true
       await AppDataSource.getRepository(OrgFeatureGrant).save(feature)

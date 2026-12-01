@@ -81,22 +81,18 @@ export type QuestionnaireResponseDetail = QuestionnaireResponseSummary & {
     attestations: Array<{
       slug: string
       questionId: string
-      kind: string
-      typedName: string | null
+      typedName: string
+      nameEdited: boolean
       isProxy: boolean
       relationship: string | null
       authority: string | null
       authorityDescription: string | null
       attestedAt: string
       deviceClass: string
-      mismatch: boolean
-    }>
-    reviews: Array<{
-      slug: string
-      questionId: string
-      documentKey: string | null
-      reason: string
-      status: string
+      verificationMethod: string
+      unverified: boolean
+      signedDocumentKeys: string[]
+      excludedDocumentKeys: string[]
     }>
   }
 }

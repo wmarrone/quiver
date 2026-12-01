@@ -40,9 +40,7 @@ import { WorkflowResponse } from '../../entities/WorkflowResponse'
 import { WorkflowDefinition } from '../../entities/WorkflowDefinition'
 import { CdrPatient } from '../../entities/CdrPatient'
 import { verificationPolicyNeedsKnowledge } from '../guest/guestVerificationService'
-import { consentQuestions } from '../consent/consentDocumentService.js'
 import { assertSignaturePhi, signatureQuestions } from '../signature/attestationService.js'
-import { isFeatureEnabledForOrg } from '../featureAccess/isFeatureEnabledForOrg.js'
 import {
   defaultAssignmentExpiresAt,
   loadAssignmentItemsWithDefinitions,
@@ -304,20 +302,6 @@ export async function addAssignmentItem(
   }
   if (signatureQuestions(def.schema).length > 0) {
     assertSignaturePhi(def.schema, def.isPhi)
-    const signatureEnabled = await isFeatureEnabledForOrg(
-      dataSource,
-      assignment.ownerOrgId,
-      'intake.signature',
-    )
-    if (!signatureEnabled) throw new Error('Intake signature is not enabled for this organization')
-  }
-  if (consentQuestions(def.schema).length > 0) {
-    const enabled = await isFeatureEnabledForOrg(
-      dataSource,
-      assignment.ownerOrgId,
-      'intake.consent',
-    )
-    if (!enabled) throw new Error('Intake consent is not enabled for this organization')
   }
   if (input.prerequisiteItemId != null) {
     const prereq = await dataSource.getRepository(WorkflowAssignmentItem).findOne({

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef } from 'react'
-import { kioskIdleMs } from './kioskSession.js'
+import { kioskIdleMs, kioskSessionEnded } from './kioskSession.js'
 
-/** Resets on `noteInput` only. Mounting or a refetch does not reset a running timer. */
+/** Resets on user input only. Refetches do not reset a running timer. */
 export function useKioskIdle(
   active: boolean,
   onIdle: () => void,
@@ -43,4 +43,25 @@ export function useKioskIdle(
   }, [active, clear, noteInput])
 
   return { noteInput }
+}
+
+/** Keeps Back/bfcache navigation on the neutral screen after a kiosk session ends. */
+export function useKioskHistoryGuard(onStayEnded: (assignmentSlug: string) => void): void {
+  const callbackRef = useRef(onStayEnded)
+  callbackRef.current = onStayEnded
+
+  useEffect(() => {
+    function stay() {
+      if (!kioskSessionEnded()) return
+      const slug = window.location.pathname.match(/^\/g\/([^/]+)/)?.[1]
+      if (slug == null || window.location.pathname.endsWith('/ended')) return
+      callbackRef.current(slug)
+    }
+    window.addEventListener('popstate', stay)
+    window.addEventListener('pageshow', stay)
+    return () => {
+      window.removeEventListener('popstate', stay)
+      window.removeEventListener('pageshow', stay)
+    }
+  }, [])
 }

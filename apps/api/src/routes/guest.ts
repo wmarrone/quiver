@@ -1,11 +1,11 @@
 import { Router } from 'express'
 import type { RequestHandler } from 'express'
 import type { DataSource } from 'typeorm'
+import { DEFAULT_KIOSK_IDLE_MS } from '@quiver/types'
 import { WORKFLOW_AUDIT_ACTIONS } from '../audit/workflowAuditActions'
 import { PROBLEM_TYPES, sendProblem } from '../middleware/problemJson'
 import { withMinDuration } from '../middleware/withMinDuration'
 import {
-  createGuestAttestRateLimitByIp,
   createGuestClaimRateLimitByIp,
   createGuestMarketingReadRateLimitByIp,
   createGuestVerifyRateLimitByIp,
@@ -19,7 +19,6 @@ import {
   ensureGuestItemResponse,
   loadGuestItemDetail,
   saveItemDraft,
-  storedGuestAnswers,
   submitGuestItem,
 } from '../services/guest/guestPacketService'
 import { consentQuestions } from '../services/consent/consentDocumentService'
@@ -32,23 +31,22 @@ import {
 import { ConsentRuleError } from '../services/consent/consentText'
 import { isFeatureEnabledForOrg } from '../services/featureAccess/isFeatureEnabledForOrg'
 import {
-  attestByQuestion,
-  insertSignatureAttestations,
-  lockResponse,
   presentSignatures,
   signatureQuestions,
   SignatureRuleError,
-  type AttestContext,
+  type SignatureSubmitContext,
 } from '../services/signature/attestationService'
-import { isGuestVerified } from '../services/guest/guestSession'
-import { clearGuestSession, writeGuestSession } from '../services/guest/guestSession'
+import {
+  clearGuestSession,
+  isGuestVerified,
+  writeGuestSession,
+} from '../services/guest/guestSession'
 import {
   findGrantByRawToken,
   tryIncrementGrantUse,
   checkPacketCompletion,
   expireGrant,
   markAssignmentCompleted,
-  nextKioskExpiresAt,
 } from '../services/guest/workflowGrantService'
 import {
   clearKnowledgeFailures,
@@ -62,10 +60,8 @@ import {
   verifyKnowledgeForGrant,
 } from '../services/guest/guestVerificationService'
 import { workflowEmailService } from '../services/email/WorkflowEmailService'
-import { WorkflowAccessGrant } from '../entities/WorkflowAccessGrant'
 import { WorkflowAssignment } from '../entities/WorkflowAssignment'
 import { clientIpFromRequest } from '../util/request'
-import { validateResponseForSubmit } from '../services/questionnaires/scoring'
 import { regenerateSession } from '../http/regenerateSession'
 import { createMarketingGuestHandlers } from './marketingGuestHandlers'
 
@@ -80,23 +76,17 @@ function sendGuestLinkInvalid(res: Parameters<typeof sendProblem>[0]): void {
 }
 
 function signatureProblemType(error: SignatureRuleError): string {
-  if (error.problem === 'resign-required') return PROBLEM_TYPES.resignRequired
   if (error.problem === 'consent-version-changed') return PROBLEM_TYPES.consentVersionChanged
   if (error.status === 403) return PROBLEM_TYPES.guestVerificationRequired
   if (error.status === 422) return PROBLEM_TYPES.validationFailed
-  if (error.status === 429) return PROBLEM_TYPES.rateLimited
   return PROBLEM_TYPES.conflict
 }
 
 export function createGuestRouter(dataSource: DataSource): ReturnType<typeof Router> {
   const r = Router()
-  async function intakeConsentEnabled(orgId: number): Promise<boolean> {
-    return isFeatureEnabledForOrg(dataSource, orgId, 'intake.consent')
-  }
   const requireGuest = createGuestPrincipalMiddleware(dataSource)
   const guestClaimRateLimitByIp = createGuestClaimRateLimitByIp(dataSource)
   const guestVerifyRateLimitByIp = createGuestVerifyRateLimitByIp(dataSource)
-  const guestAttestRateLimitByIp = createGuestAttestRateLimitByIp(dataSource)
   const guestMarketingReadRateLimitByIp = createGuestMarketingReadRateLimitByIp(dataSource)
 
   // withMinDuration adds a minimum response floor (not constant-time): valid and
@@ -148,12 +138,14 @@ export function createGuestRouter(dataSource: DataSource): ReturnType<typeof Rou
       assignment.status = 'claimed'
     }
     await dataSource.getRepository(WorkflowAssignment).save(assignment)
-    if (grant.grantType === 'kiosk') {
-      grant.expiresAt = await nextKioskExpiresAt(dataSource, grant.createdAt)
-      await dataSource.getRepository(WorkflowAccessGrant).save(grant)
-    }
 
     await regenerateSession(req)
+    if (grant.grantType === 'kiosk') {
+      req.session.cookie.maxAge = Math.min(
+        DEFAULT_KIOSK_IDLE_MS,
+        Math.max(grant.expiresAt.getTime() - Date.now(), 1_000),
+      )
+    }
     writeGuestSession(req.session, {
       grantId: grant.id,
       assignmentId: assignment.id,
@@ -210,7 +202,6 @@ export function createGuestRouter(dataSource: DataSource): ReturnType<typeof Rou
         code,
       })
     } catch {
-      // Local dev without SES — code still returned in test env only via header? No — never expose OTP in prod response
       if (process.env.QUIVER_ENV === 'dev' || process.env.QUIVER_ENV === 'test') {
         res.status(200).json({ attemptId, devCode: code })
         return
@@ -356,24 +347,6 @@ export function createGuestRouter(dataSource: DataSource): ReturnType<typeof Rou
     const packetOpen = assignment != null && assignment.status !== 'completed'
     const consentItems = consentQuestions(detail.definition.schema)
     const signatureItems = signatureQuestions(detail.definition.schema)
-    if (signatureItems.length > 0) {
-      const enabled = await isFeatureEnabledForOrg(
-        dataSource,
-        principal.ownerOrgId,
-        'intake.signature',
-      )
-      if (!enabled) {
-        sendProblem(res, 403, PROBLEM_TYPES.forbidden, 'Signature is not available')
-        return
-      }
-    }
-    if (consentItems.length > 0) {
-      const enabled = await intakeConsentEnabled(principal.ownerOrgId)
-      if (!enabled) {
-        sendProblem(res, 403, PROBLEM_TYPES.forbidden, 'Consent is not available')
-        return
-      }
-    }
     let consent: Record<string, unknown> | undefined
     let signaturePresentations: Record<string, Record<string, unknown>> | undefined
     let openedResponse = detail.response
@@ -486,107 +459,6 @@ export function createGuestRouter(dataSource: DataSource): ReturnType<typeof Rou
     res.status(200).json({ saved: true })
   }) as RequestHandler)
 
-  r.post('/items/:itemId/attest', requireGuest, guestAttestRateLimitByIp, (async (req, res) => {
-    const principal = requireGuestPrincipal(req)
-    const itemId = parseInt(String(req.params.itemId), 10)
-    if (Number.isNaN(itemId)) {
-      sendProblem(res, 404, PROBLEM_TYPES.notFound, 'Not found')
-      return
-    }
-    if (!isGuestVerified(principal)) {
-      sendProblem(res, 403, PROBLEM_TYPES.guestVerificationRequired, 'Verification required')
-      return
-    }
-    const enabled = await isFeatureEnabledForOrg(
-      dataSource,
-      principal.ownerOrgId,
-      'intake.signature',
-    )
-    if (!enabled) {
-      sendProblem(res, 403, PROBLEM_TYPES.forbidden, 'Signature is not available')
-      return
-    }
-    const detail = await loadGuestItemDetail(dataSource, itemId, principal)
-    if (detail == null) {
-      sendProblem(res, 404, PROBLEM_TYPES.notFound, 'Not found')
-      return
-    }
-    if (signatureQuestions(detail.definition.schema).length === 0) {
-      sendProblem(res, 404, PROBLEM_TYPES.notFound, 'Not found')
-      return
-    }
-    const assignment = detail.item.workflowAssignment
-    if (assignment == null) {
-      sendProblem(res, 409, PROBLEM_TYPES.conflict, 'This form is closed')
-      return
-    }
-    const body = (req.body ?? {}) as { answers?: unknown; signatureSeen?: unknown }
-    const rawAnswers =
-      body.answers != null && typeof body.answers === 'object' && !Array.isArray(body.answers)
-        ? (body.answers as Record<string, unknown>)
-        : {}
-    const response = await ensureGuestItemResponse(dataSource, detail.item, assignment.isTest)
-    try {
-      const slugs = await dataSource.transaction(async (manager) => {
-        const locked = await lockResponse(manager, response.id)
-        if (locked == null || locked.status !== 'in_progress') {
-          throw new SignatureRuleError(409, 'conflict', 'This form is closed')
-        }
-        const fresh = await manager.getRepository(WorkflowAssignment).findOne({
-          where: { id: assignment.id },
-        })
-        if (
-          fresh == null ||
-          fresh.status === 'completed' ||
-          fresh.status === 'revoked' ||
-          fresh.expiresAt <= new Date()
-        ) {
-          throw new SignatureRuleError(409, 'conflict', 'This form is closed')
-        }
-        return insertSignatureAttestations(manager, {
-          orgId: principal.ownerOrgId,
-          schema: detail.definition.schema,
-          responseId: locked.id,
-          definitionVersion: detail.item.definitionVersion,
-          answers: storedGuestAnswers(detail.definition.schema, rawAnswers),
-          rawAnswers,
-          seen: body.signatureSeen,
-          proxyByQuestion: attestByQuestion(rawAnswers, detail.definition.schema),
-          patientId: assignment.subjectPatientId,
-          grantId: principal.grantId,
-          policy: assignment.verificationPolicy,
-          verifiedAt: principal.verifiedAt,
-          kiosk: principal.kiosk,
-          isTest: assignment.isTest,
-          verified: true,
-          deliveryApp: assignment.deliveryApp,
-          ip: clientIpFromRequest(req),
-          userAgent: req.get('user-agent') ?? null,
-          now: new Date(),
-        })
-      })
-      await recordGuestAuditEvent(dataSource, req, {
-        action: WORKFLOW_AUDIT_ACTIONS.GUEST_ATTESTATION_RECORDED,
-        actorGrantId: principal.grantId,
-        ownerOrgId: principal.ownerOrgId,
-        resourceType: WORKFLOW_AUDIT_RESOURCE_TYPES.response,
-        resourceId: response.id,
-        details: { attestationSlugs: slugs },
-      })
-      res.status(200).json({ attested: true })
-    } catch (error) {
-      if (error instanceof SignatureRuleError) {
-        sendProblem(res, error.status, signatureProblemType(error), error.message)
-        return
-      }
-      if (error instanceof ConsentRuleError) {
-        sendProblem(res, 409, PROBLEM_TYPES.consentVersionChanged, 'Consent text changed')
-        return
-      }
-      throw error
-    }
-  }) as RequestHandler)
-
   r.post('/items/:itemId/submit', requireGuest, (async (req, res) => {
     const principal = requireGuestPrincipal(req)
     const itemId = parseInt(String(req.params.itemId), 10)
@@ -606,29 +478,8 @@ export function createGuestRouter(dataSource: DataSource): ReturnType<typeof Rou
     const opened = await loadGuestItemDetail(dataSource, itemId, principal)
     const hasConsent =
       opened != null && !opened.gated && consentQuestions(opened.definition.schema).length > 0
-    const hasSignature = opened != null && signatureQuestions(opened.definition.schema).length > 0
-    if (hasSignature) {
-      const signatureEnabled = await isFeatureEnabledForOrg(
-        dataSource,
-        principal.ownerOrgId,
-        'intake.signature',
-      )
-      if (!signatureEnabled) {
-        sendProblem(res, 403, PROBLEM_TYPES.forbidden, 'Signature is not available')
-        return
-      }
-    }
-    if (hasConsent) {
-      const enabled = await intakeConsentEnabled(principal.ownerOrgId)
-      if (!enabled) {
-        sendProblem(res, 403, PROBLEM_TYPES.forbidden, 'Consent is not available')
-        return
-      }
-    }
-    const signatureFeature =
-      hasSignature ||
-      (hasConsent &&
-        (await isFeatureEnabledForOrg(dataSource, principal.ownerOrgId, 'intake.signature')))
+    const hasSignature =
+      opened != null && !opened.gated && signatureQuestions(opened.definition.schema).length > 0
     let verified: Awaited<ReturnType<typeof assertConsentSeen>> = []
     let evidenceResponseId: number | null = null
     if ((hasConsent || hasSignature) && opened != null) {
@@ -657,29 +508,15 @@ export function createGuestRouter(dataSource: DataSource): ReturnType<typeof Rou
       }
     }
     const assignment = opened?.item.workflowAssignment
-    const validatedAnswers =
-      opened != null && answers != null
-        ? validateResponseForSubmit(opened.definition.schema, answers)
-        : null
-    const prunedAnswers =
-      validatedAnswers != null && validatedAnswers.ok ? validatedAnswers.answers : (answers ?? {})
-    const agreedQuestionIds =
-      opened == null
-        ? []
-        : consentQuestions(opened.definition.schema)
-            .filter((question) => answers?.[question.id] === 'agree')
-            .map((question) => question.id)
-    const signatureContext: AttestContext | null =
-      opened != null && assignment != null && evidenceResponseId != null && signatureFeature
+    const signatureContext: Omit<SignatureSubmitContext, 'submittedAnswers'> | null =
+      hasSignature && opened != null && assignment != null && evidenceResponseId != null
         ? {
             orgId: principal.ownerOrgId,
             schema: opened.definition.schema,
             responseId: evidenceResponseId,
             definitionVersion: opened.item.definitionVersion,
-            answers: prunedAnswers,
             rawAnswers: answers ?? {},
             seen: body.signatureSeen,
-            proxyByQuestion: attestByQuestion(answers ?? {}, opened.definition.schema),
             patientId: assignment.subjectPatientId,
             grantId: principal.grantId,
             policy: assignment.verificationPolicy,
@@ -706,7 +543,6 @@ export function createGuestRouter(dataSource: DataSource): ReturnType<typeof Rou
               verified,
               ip: clientIpFromRequest(req),
               userAgent: req.get('user-agent') ?? null,
-              agreedQuestionIds,
             }
           : null,
         signatureContext,
@@ -766,6 +602,16 @@ export function createGuestRouter(dataSource: DataSource): ReturnType<typeof Rou
       resourceType: WORKFLOW_AUDIT_RESOURCE_TYPES.assignmentItem,
       resourceId: itemId,
     })
+    if (result.attestationSlugs.length > 0) {
+      await recordGuestAuditEvent(dataSource, req, {
+        action: WORKFLOW_AUDIT_ACTIONS.GUEST_ATTESTATION_RECORDED,
+        actorGrantId: principal.grantId,
+        ownerOrgId: principal.ownerOrgId,
+        resourceType: WORKFLOW_AUDIT_RESOURCE_TYPES.response,
+        resourceId: result.response.id,
+        details: { attestationSlugs: result.attestationSlugs },
+      })
+    }
     if (result.scores != null && result.scores.length > 0) {
       await recordGuestAuditEvent(dataSource, req, {
         action: WORKFLOW_AUDIT_ACTIONS.RESPONSE_SCORED,
@@ -871,10 +717,6 @@ export function createGuestRouter(dataSource: DataSource): ReturnType<typeof Rou
   r.post('/marketing/verify', guestVerifyRateLimitByIp, marketingGuest.verify)
   r.get('/marketing/runs', guestMarketingReadRateLimitByIp, marketingGuest.readRuns)
   r.get('/marketing/csv', guestMarketingReadRateLimitByIp, marketingGuest.downloadCsv)
-
-  r.post('/kiosk-activity', requireGuest, (_req, res) => {
-    res.status(204).end()
-  })
 
   r.post('/logout', requireGuest, (async (req, res) => {
     const principal = requireGuestPrincipal(req)

@@ -34,10 +34,6 @@ import { ConsentRuleError } from '../services/consent/consentText'
 import { resolveOwnerOrgId } from '../services/workflows/workflowAssignmentService'
 import { parseConsentSeen } from '../services/consent/consentResponseService.js'
 import {
-  isGrantedInAccess,
-  resolveEffectiveFeatures,
-} from '../services/featureAccess/resolveEffectiveFeatures'
-import {
   presentSignatures,
   signatureQuestions,
   staffSignatureView,
@@ -318,15 +314,9 @@ export function createQuestionnairesController(dataSource: DataSource) {
     async function signatureSection(): Promise<{
       signature?: Awaited<ReturnType<typeof staffSignatureView>>
     }> {
-      if (!p.canAccessPhi) return {}
-      const access = await resolveEffectiveFeatures(dataSource, p)
-      if (!isGrantedInAccess(access, 'intake.signature')) return {}
+      if (!canPrincipalAccessPhi(p)) return {}
       return {
-        signature: await staffSignatureView(
-          dataSource,
-          responseRow.id,
-          (responseRow.answers ?? {}) as Record<string, unknown>,
-        ),
+        signature: await staffSignatureView(dataSource, responseRow.id),
       }
     }
   }

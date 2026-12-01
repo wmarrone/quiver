@@ -14,11 +14,8 @@ export class QuestionnaireAttestation {
   @Column({ type: 'varchar', length: 64, name: 'question_id' })
   questionId!: string
 
-  @Column({ type: 'varchar', length: 16 })
-  kind!: 'signature' | 'ack'
-
-  @Column({ type: 'varchar', length: 200, name: 'typed_name', nullable: true })
-  typedName!: string | null
+  @Column({ type: 'varchar', length: 200, name: 'typed_name' })
+  typedName!: string
 
   @Column({ type: 'boolean', name: 'name_edited' })
   nameEdited!: boolean
@@ -38,21 +35,14 @@ export class QuestionnaireAttestation {
   @Column({ type: 'datetime', precision: 3, name: 'attested_at' })
   attestedAt!: Date
 
-  // `utc` keeps the calendar date. Local formatting shifts it back one day.
-  @Column({ type: 'date', name: 'age_reference_date', nullable: true, utc: true })
-  ageReferenceDate!: string | null
-
   @Column({ type: 'int', name: 'definition_version' })
   definitionVersion!: number
 
   @Column({ type: 'json', name: 'consent_versions' })
   consentVersions!: { documentKey: string; versionId: number; contentHash: string }[]
 
-  @Column({ type: 'char', length: 64, name: 'answers_hash' })
-  answersHash!: string
-
-  @Column({ type: 'char', length: 64, name: 'signer_hash' })
-  signerHash!: string
+  @Column({ type: 'json', name: 'excluded_document_keys' })
+  excludedDocumentKeys!: string[]
 
   @Column({ type: 'varchar', length: 16, name: 'statement_version' })
   statementVersion!: string

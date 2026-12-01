@@ -37,7 +37,35 @@ const schema = questionnaireSchema.parse({
   ],
 })
 
-const response = {
+const response: {
+  definitionTitle: string
+  definitionVersion: number
+  status: string
+  isTest: boolean
+  submittedAt: string
+  updatedAt: string
+  answers: QuestionnaireAnswers
+  scores: never[]
+  scoringProvenance: never[]
+  signature?: {
+    attestations: {
+      slug: string
+      questionId: string
+      typedName: string
+      nameEdited: boolean
+      isProxy: boolean
+      relationship: string | null
+      authority: string | null
+      authorityDescription: string | null
+      attestedAt: string
+      deviceClass: string
+      verificationMethod: string
+      unverified: boolean
+      signedDocumentKeys: string[]
+      excludedDocumentKeys: string[]
+    }[]
+  }
+} = {
   definitionTitle: 'Intake',
   definitionVersion: 1,
   status: 'submitted',
@@ -55,7 +83,6 @@ const response = {
 vi.mock('@/providers/ApiClientProvider', () => ({
   useApiClient: () => ({
     consentDocuments: { copy: vi.fn(), withdraw: vi.fn() },
-    attestationReviews: { resolve: vi.fn() },
   }),
 }))
 
@@ -83,6 +110,7 @@ import AdminQuestionnaireResponseDetailRoute from '../[slug]/responses/[response
 describe('AdminQuestionnaireResponseDetailRoute', () => {
   beforeEach(() => {
     response.answers = { 'ear_surgery.had': false }
+    response.signature = undefined
   })
 
   function renderRoute() {
@@ -107,5 +135,35 @@ describe('AdminQuestionnaireResponseDetailRoute', () => {
     expect(screen.getByText('=1+1<script>')).toBeInTheDocument()
     expect(document.querySelector('script')).toBeNull()
     expect(screen.getByText('=1+1<script>').textContent).toBe('=1+1<script>')
+  })
+
+  it('renders read-only signature details including Obtain at visit and Unverified badge', () => {
+    response.signature = {
+      attestations: [
+        {
+          slug: 'att-1',
+          questionId: 'sig',
+          typedName: 'Pat Caregiver',
+          nameEdited: true,
+          isProxy: true,
+          relationship: 'caregiver',
+          authority: null,
+          authorityDescription: null,
+          attestedAt: '2026-03-12T18:00:00.000Z',
+          deviceClass: 'remote/chrome',
+          verificationMethod: 'none',
+          unverified: true,
+          signedDocumentKeys: ['treatment_consent'],
+          excludedDocumentKeys: ['roi_hipaa'],
+        },
+      ],
+    }
+    renderRoute()
+    expect(screen.getByText('Signed by a proxy: Pat Caregiver')).toBeInTheDocument()
+    expect(screen.getByText('Name edited')).toBeInTheDocument()
+    expect(screen.getByText('Unverified')).toBeInTheDocument()
+    expect(screen.getByText('Obtain at visit')).toBeInTheDocument()
+    expect(screen.getByText('roi_hipaa')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Verified' })).toBeNull()
   })
 })

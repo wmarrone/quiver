@@ -50,7 +50,7 @@ describe('loadMap', () => {
     expect(loaded.map.map_version).toBe(19)
     const tables = new Set(loaded.map.entries.map((entry) => entry.table))
     expect(tables.has('questionnaire_attestation')).toBe(true)
-    expect(tables.has('attestation_review')).toBe(true)
+    expect(tables.has('attestation_review')).toBe(false)
     const rules = loaded.map.audit_resource_id ?? []
     expect(rules.map(({ notes: _notes, ...rule }) => rule)).toEqual([
       { resource_type: 'platform_setting', action: 'keep' },

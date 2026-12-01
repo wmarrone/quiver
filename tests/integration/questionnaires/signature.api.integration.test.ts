@@ -1,28 +1,31 @@
 import { createRequire } from 'node:module'
 import { afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest'
 import request from 'supertest'
-import {
-  PLATFORM_ORG_TYPE_CODE,
-  generateSlug,
-  roleKeysForUser,
-  signatureAgeReferenceDate,
-  signatureAnswersCanonical,
-  signerHashCanonical,
-} from '@quiver/types'
-import { createHash } from 'node:crypto'
-import {
-  assertSignatureCatalogPublishable,
-  deviceClass,
-  hashesMatch,
-  signatureQuestions,
-  verificationSnapshot,
-} from '../../../apps/api/src/services/signature/attestationService'
+import type { Connection } from 'mysql2/promise'
 
 const requireFromApi = createRequire(new URL('../../../apps/api/package.json', import.meta.url))
 const cookieParser = requireFromApi('cookie-parser')
 const express = requireFromApi('express')
 const session = requireFromApi('express-session')
+import {
+  DEFAULT_KIOSK_GRANT_MAX_USES,
+  PLATFORM_ORG_TYPE_CODE,
+  generateSlug,
+  roleKeysForUser,
+} from '@quiver/types'
 import { AppDataSource } from '../../../apps/api/src/db/data-source'
+import {
+  CONSENT_PURGE_DB_USER,
+  consentPurgeTestAllowed,
+} from '../../../apps/api/src/services/consent/consentPurgeUser'
+import {
+  assertSignaturePhi,
+  deviceClass,
+  recordSignaturesOnSubmit,
+  responseHasAttestation,
+  signatureQuestions,
+  verificationSnapshot,
+} from '../../../apps/api/src/services/signature/attestationService'
 import { AuditLog } from '../../../apps/api/src/entities/AuditLog'
 import { CdrIngestionRun } from '../../../apps/api/src/entities/CdrIngestionRun'
 import { CdrPatient } from '../../../apps/api/src/entities/CdrPatient'
@@ -30,30 +33,16 @@ import { CdrSourceCapture } from '../../../apps/api/src/entities/CdrSourceCaptur
 import { Org } from '../../../apps/api/src/entities/Org'
 import { OrgFeatureGrant } from '../../../apps/api/src/entities/OrgFeatureGrant'
 import { QuestionnaireAttestation } from '../../../apps/api/src/entities/QuestionnaireAttestation'
-import { AttestationReview } from '../../../apps/api/src/entities/AttestationReview'
-import { WorkflowAccessGrant } from '../../../apps/api/src/entities/WorkflowAccessGrant'
 import { User } from '../../../apps/api/src/entities/User'
+import { WorkflowAccessGrant } from '../../../apps/api/src/entities/WorkflowAccessGrant'
 import { WorkflowAssignment } from '../../../apps/api/src/entities/WorkflowAssignment'
 import { WorkflowAssignmentItem } from '../../../apps/api/src/entities/WorkflowAssignmentItem'
-import { WorkflowDefinition } from '../../../apps/api/src/entities/WorkflowDefinition'
 import { WorkflowResponse } from '../../../apps/api/src/entities/WorkflowResponse'
 import { QuestionnaireAttestation1745645100143 } from '../../../apps/api/src/migrations/1745645100143-QuestionnaireAttestation'
-import {
-  CONSENT_PURGE_DB_USER,
-  consentPurgeTestAllowed,
-} from '../../../apps/api/src/services/consent/consentPurgeUser'
-import {
-  createKioskGrant,
-  createMagicLinkGrant,
-} from '../../../apps/api/src/services/guest/workflowGrantService'
-import {
-  addAssignmentItem,
-  createAssignment,
-  removeAssignmentItem,
-} from '../../../apps/api/src/services/workflows/workflowAssignmentService'
+import { createKioskGrant } from '../../../apps/api/src/services/guest/workflowGrantService'
+import { createAssignment } from '../../../apps/api/src/services/workflows/workflowAssignmentService'
 import { createAuditContextMiddleware } from '../../../apps/api/src/middleware/auditContext'
 import { createOrgContextMiddleware } from '../../../apps/api/src/middleware/orgContext'
-import { createAttestationReviewsRouter } from '../../../apps/api/src/routes/attestationReviews'
 import { createConsentDocumentsRouter } from '../../../apps/api/src/routes/consent'
 import { createGuestRouter } from '../../../apps/api/src/routes/guest'
 import { createQuestionnairesRouter } from '../../../apps/api/src/routes/questionnaires'
@@ -64,10 +53,10 @@ import type { Principal } from '../../../apps/api/src/types/principal'
 import { testPrincipal } from '../../../apps/api/src/__tests__/testPrincipal'
 import { describeDb } from '../setup'
 
-let nextClaimOctet = 80
-function nextClaimForwardedFor(): string {
-  nextClaimOctet += 1
-  return `198.51.100.${nextClaimOctet}`
+let nextIpOctet = 120
+function nextForwardedFor(): string {
+  nextIpOctet += 1
+  return `198.51.100.${nextIpOctet}`
 }
 
 function operatorPrincipal(userId: number, orgId: number, orgSlug: string): Principal {
@@ -94,7 +83,7 @@ function makeTestApp(getPrincipal: () => Principal | undefined) {
   const guestSession = session({
     name: getGuestSessionCookieName(),
     store,
-    secret: 'integration-test-guest-secret-32chars!!',
+    secret: 'integration-test-sig-secret-32chars!!',
     resave: false,
     rolling: true,
     saveUninitialized: false,
@@ -109,77 +98,80 @@ function makeTestApp(getPrincipal: () => Principal | undefined) {
   app.use(createOrgContextMiddleware(AppDataSource))
   app.use('/api/questionnaires', createQuestionnairesRouter(AppDataSource))
   app.use('/api/consent-documents', createConsentDocumentsRouter(AppDataSource))
-  app.use('/api/attestation-reviews', createAttestationReviewsRouter(AppDataSource))
   app.use('/guest', guestSession, createGuestRouter(AppDataSource))
   return app
 }
 
-function signatureSchema(keys: string[]) {
+function signatureFormSchema(documentKeys: string[], opts?: { required?: boolean }) {
   return {
     schemaVersion: 1,
     sections: [{ id: 'main', title: 'Main', order: 0 }],
     questions: [
       {
-        id: 'legal_name',
+        id: 'patient_name',
         type: 'free_text',
-        prompt: 'Name',
+        prompt: 'Full name',
         required: true,
+        multiline: false,
         sectionId: 'main',
         order: 0,
       },
       {
-        id: 'sign',
+        id: 'sig',
         type: 'signature',
-        prompt: 'Sign',
-        required: true,
+        prompt: 'Signature',
+        namePath: 'patient_name',
+        documentKeys,
+        required: opts?.required ?? true,
         sectionId: 'main',
         order: 1,
-        namePath: 'legal_name',
-        documentKeys: keys,
       },
     ],
   }
 }
 
-describeDb('questionnaire signature', () => {
+function seenFromItem(
+  presentations: Record<string, Record<string, { versionNumber: number; contentHash: string }>>,
+) {
+  const out: Record<string, Record<string, { version: number; contentHash: string }>> = {}
+  for (const [qid, docs] of Object.entries(presentations)) {
+    out[qid] = {}
+    for (const [key, doc] of Object.entries(docs)) {
+      out[qid][key] = { version: doc.versionNumber, contentHash: doc.contentHash }
+    }
+  }
+  return out
+}
+
+describeDb('questionnaire signature (QVR-52 simplified)', () => {
   let org: Org
-  let author: User
-  let approver: User
+  let admin: User
   let current: Principal
   let agent: ReturnType<typeof request.agent>
+  let captureId: number
 
   beforeEach(() => {
     vi.stubEnv('QUIVER_ENV', 'test')
     vi.stubEnv('SESSION_COOKIE_SECURE', 'false')
   })
-  afterEach(() => vi.unstubAllEnvs())
+  afterEach(() => {
+    vi.unstubAllEnvs()
+  })
 
   beforeAll(async () => {
     org = await AppDataSource.getRepository(Org).save(
       Object.assign(new Org(), {
-        name: `Signature ${generateSlug()}`,
+        name: `Sig ${generateSlug()}`,
         type: PLATFORM_ORG_TYPE_CODE,
         isHipaaCe: false,
         deactivatedAt: null,
       }),
     )
-    author = await AppDataSource.getRepository(User).save(
+    admin = await AppDataSource.getRepository(User).save(
       Object.assign(new User(), {
-        email: `sig-a-${generateSlug()}@ex.com`,
-        firstName: 'A',
-        lastName: 'Author',
-        orgId: org.id,
-        isAdmin: true,
-        isProvider: false,
-        cognitoSub: null,
-        deactivatedAt: null,
-      }),
-    )
-    approver = await AppDataSource.getRepository(User).save(
-      Object.assign(new User(), {
-        email: `sig-b-${generateSlug()}@ex.com`,
-        firstName: 'B',
-        lastName: 'Approver',
+        email: `sig-admin-${generateSlug()}@ex.com`,
+        firstName: 'S',
+        lastName: 'Admin',
         orgId: org.id,
         isAdmin: true,
         isProvider: false,
@@ -188,404 +180,21 @@ describeDb('questionnaire signature', () => {
       }),
     )
     const grantRepo = AppDataSource.getRepository(OrgFeatureGrant)
-    for (const featureKey of [
-      'guest-workflow-access',
-      'intake.consent',
-      'intake.signature',
-      'consent.author',
-      'consent.approve',
-    ]) {
-      await grantRepo.save(
-        grantRepo.create({ orgId: org.id, roleKey: 'platform_admin', featureKey, enabled: true }),
-      )
-    }
-    current = operatorPrincipal(author.id, org.id, org.slug)
-    agent = request.agent(makeTestApp(() => current))
-  })
-
-  async function publishConsent(documentKey: string, consentType: string) {
-    const created = await agent
-      .post('/api/consent-documents')
-      .send({
-        documentKey,
-        consentType,
-        title: 'Notice',
-        summary: 'Short',
-        body: 'Full text',
-        scope: 'platform',
-      })
-      .expect(201)
-    current = operatorPrincipal(approver.id, org.id, org.slug)
-    await agent
-      .post(`/api/consent-documents/${created.body.slug}/approvals`)
-      .send({ scope: 'platform' })
-      .expect(201)
-    current = operatorPrincipal(author.id, org.id, org.slug)
-    await agent
-      .post(`/api/consent-documents/${created.body.slug}/publish`)
-      .send({ scope: 'platform' })
-      .expect(201)
-  }
-
-  async function publishForm(keys: string[]) {
-    const slug = generateSlug()
-    const draft = await agent
-      .post('/api/questionnaires')
-      .send({ slug, title: 'Sign', isPhi: true, schema: signatureSchema(keys) })
-      .expect(201)
-    await agent
-      .post(`/api/questionnaires/${slug}/publish`)
-      .send({ version: draft.body.version })
-      .expect(200)
-    return slug
-  }
-
-  async function claimItem(definitionSlug: string) {
-    const assignment = await agent
-      .post('/api/questionnaires/test-assignment')
-      .send({ definitionSlug })
-      .expect(201)
-    const guest = request.agent(makeTestApp(() => undefined))
-    await guest
-      .post('/guest/claim')
-      .set('X-Forwarded-For', nextClaimForwardedFor())
-      .send({ token: assignment.body.grantToken })
-      .expect(200)
-    const packet = await guest.get('/guest/packet').expect(200)
-    const itemId = packet.body.items[0].id as number
-    const item = await guest.get(`/guest/items/${itemId}`).expect(200)
-    return { guest, itemId, item, assignment }
-  }
-
-  it('refuses a signature on a non-PHI form and records a typed-name attestation', async () => {
-    const treatment = `tx_${generateSlug().slice(0, 8)}`
-    await publishConsent(treatment, 'treatment')
-    const refused = await agent.post('/api/questionnaires').send({
-      slug: generateSlug(),
-      title: 'Open',
-      isPhi: false,
-      schema: signatureSchema([treatment]),
-    })
-    expect(refused.status).toBe(409)
-    expect(refused.body.detail ?? refused.body.title).not.toContain('Ada')
-
-    const slug = generateSlug()
-    const draft = await agent
-      .post('/api/questionnaires')
-      .send({ slug, title: 'Sign', isPhi: true, schema: signatureSchema([treatment]) })
-      .expect(201)
-    await agent
-      .post(`/api/questionnaires/${slug}/publish`)
-      .send({ version: draft.body.version })
-      .expect(200)
-
-    const assignment = await agent
-      .post('/api/questionnaires/test-assignment')
-      .send({ definitionSlug: slug })
-      .expect(201)
-    const guest = request.agent(makeTestApp(() => undefined))
-    await guest
-      .post('/guest/claim')
-      .set('X-Forwarded-For', nextClaimForwardedFor())
-      .send({ token: assignment.body.grantToken })
-      .expect(200)
-    const packet = await guest.get('/guest/packet').expect(200)
-    const itemId = packet.body.items[0].id as number
-    const item = await guest.get(`/guest/items/${itemId}`).expect(200)
-    const doc = item.body.signaturePresentations.sign[treatment]
-    const answers = {
-      legal_name: 'Ada Lovelace',
-      sign: { typedName: 'Ada Lovelace', accepted: true, proxy: null },
-    }
-    const seen = { [treatment]: { version: doc.versionNumber, contentHash: doc.contentHash } }
-    const blank = await guest.post(`/guest/items/${itemId}/attest`).send({
-      answers: { legal_name: 'Ada Lovelace', sign: { typedName: '', accepted: true, proxy: null } },
-      signatureSeen: seen,
-    })
-    expect(blank.status).toBe(422)
-    expect(JSON.stringify(blank.body)).not.toContain('Ada Lovelace')
-
-    await guest
-      .post(`/guest/items/${itemId}/attest`)
-      .send({ answers, signatureSeen: seen })
-      .expect(200)
-    const changed = await guest.post(`/guest/items/${itemId}/submit`).send({
-      answers: { ...answers, legal_name: 'Ada King' },
-      signatureSeen: seen,
-    })
-    expect(changed.status).toBe(409)
-    expect(changed.body.detail ?? changed.body.title).toBe('re-sign required')
-
-    await guest
-      .post(`/guest/items/${itemId}/attest`)
-      .send({ answers, signatureSeen: seen })
-      .expect(200)
-    const submitted = await guest
-      .post(`/guest/items/${itemId}/submit`)
-      .send({ answers, signatureSeen: seen })
-      .expect(200)
-    expect(submitted.body.submitted).toBe(true)
-    const response = await AppDataSource.getRepository(WorkflowResponse).findOneByOrFail({
-      workflowAssignmentItemId: itemId,
-    })
-    expect(response.answers).toMatchObject({
-      legal_name: 'Ada Lovelace',
-      sign: { accepted: true },
-    })
-    expect((response.answers as { sign: Record<string, unknown> }).sign).toEqual({ accepted: true })
-    const attestation = await AppDataSource.getRepository(QuestionnaireAttestation).findOneByOrFail(
-      {
-        workflowResponseId: response.id,
-        kind: 'signature',
-      },
+    await grantRepo.save(
+      grantRepo.create({
+        orgId: org.id,
+        roleKey: 'platform_admin',
+        featureKey: 'guest-workflow-access',
+        enabled: true,
+      }),
     )
-    expect(attestation.typedName).toBe('Ada Lovelace')
-    expect(attestation.nameEdited).toBe(false)
-    expect(attestation.verificationMethod).toBe('test')
-    const unknown = await AppDataSource.getRepository(AttestationReview).findOneByOrFail({
-      workflowResponseId: response.id,
-      reason: 'age_unknown',
-    })
-    expect(unknown.status).toBe('open')
-    const rows = await AppDataSource.getRepository(QuestionnaireAttestation).find({
-      where: { workflowResponseId: response.id, kind: 'signature' },
-    })
-    expect(rows.length).toBe(1)
-  })
-
-  it('keeps ROI off a caregiver signature and writes a review row', async () => {
-    const treatment = `tx_${generateSlug().slice(0, 8)}`
-    const roi = `roi_${generateSlug().slice(0, 8)}`
-    await publishConsent(treatment, 'treatment')
-    await publishConsent(roi, 'roi_hipaa')
-    const slug = generateSlug()
-    const draft = await agent
-      .post('/api/questionnaires')
-      .send({
-        slug,
-        title: 'Proxy',
-        isPhi: true,
-        schema: signatureSchema([treatment, roi]),
-      })
-      .expect(201)
-    await agent
-      .post(`/api/questionnaires/${slug}/publish`)
-      .send({ version: draft.body.version })
-      .expect(200)
-    const assignment = await agent
-      .post('/api/questionnaires/test-assignment')
-      .send({ definitionSlug: slug })
-      .expect(201)
-    const guest = request.agent(makeTestApp(() => undefined))
-    await guest
-      .post('/guest/claim')
-      .set('X-Forwarded-For', nextClaimForwardedFor())
-      .send({ token: assignment.body.grantToken })
-      .expect(200)
-    const packet = await guest.get('/guest/packet').expect(200)
-    const itemId = packet.body.items[0].id as number
-    const item = await guest.get(`/guest/items/${itemId}`).expect(200)
-    const seen = {
-      [treatment]: {
-        version: item.body.signaturePresentations.sign[treatment].versionNumber,
-        contentHash: item.body.signaturePresentations.sign[treatment].contentHash,
-      },
-      [roi]: {
-        version: item.body.signaturePresentations.sign[roi].versionNumber,
-        contentHash: item.body.signaturePresentations.sign[roi].contentHash,
-      },
-    }
-    const answers = {
-      legal_name: 'Patient',
-      sign: {
-        typedName: 'Care Giver',
-        accepted: true,
-        proxy: { relationship: 'caregiver', authority: null, authorityDescription: '' },
-      },
-    }
-    await guest
-      .post(`/guest/items/${itemId}/attest`)
-      .send({ answers, signatureSeen: seen })
-      .expect(200)
-    await guest
-      .post(`/guest/items/${itemId}/submit`)
-      .send({ answers, signatureSeen: seen })
-      .expect(200)
-    const response = await AppDataSource.getRepository(WorkflowResponse).findOneByOrFail({
-      workflowAssignmentItemId: itemId,
-    })
-    const attestation = await AppDataSource.getRepository(QuestionnaireAttestation).findOneByOrFail(
-      {
-        workflowResponseId: response.id,
-        kind: 'signature',
-      },
-    )
-    const keys = attestation.consentVersions.map((entry) => entry.documentKey)
-    expect(keys).toContain(treatment)
-    expect(keys).not.toContain(roi)
-    const review = await AppDataSource.getRepository(AttestationReview).findOneByOrFail({
-      workflowResponseId: response.id,
-      reason: 'obtain_at_visit',
-      documentKey: roi,
-    })
-    expect(review.status).toBe('open')
-    const authority = await AppDataSource.getRepository(AttestationReview).findOneByOrFail({
-      workflowResponseId: response.id,
-      reason: 'verify_authority',
-    })
-    expect(authority.status).toBe('open')
-    expect(JSON.stringify(response.answers)).not.toContain('Care Giver')
-    const financial = `fin_${generateSlug().slice(0, 8)}`
-    await publishConsent(financial, 'financial_agreement')
-    const poaSlug = await publishForm([financial])
-    const poa = await claimItem(poaSlug)
-    const poaDoc = poa.item.body.signaturePresentations.sign[financial]
-    const poaAnswers = {
-      legal_name: 'Patient',
-      sign: {
-        typedName: 'Pat Proxy',
-        accepted: true,
-        proxy: {
-          relationship: 'caregiver',
-          authority: 'healthcare_poa',
-          authorityDescription: 'POA dated last year',
-        },
-      },
-    }
-    const poaSeen = {
-      [financial]: { version: poaDoc.versionNumber, contentHash: poaDoc.contentHash },
-    }
-    await poa.guest
-      .post(`/guest/items/${poa.itemId}/attest`)
-      .send({ answers: poaAnswers, signatureSeen: poaSeen })
-      .expect(200)
-    const revisedDescription = {
-      ...poaAnswers,
-      legal_name: 'Patient Two',
-      sign: {
-        ...poaAnswers.sign,
-        proxy: { ...poaAnswers.sign.proxy, authorityDescription: 'POA dated this year' },
-      },
-    }
-    await poa.guest
-      .post(`/guest/items/${poa.itemId}/attest`)
-      .send({ answers: revisedDescription, signatureSeen: poaSeen })
-      .expect(200)
-    await poa.guest
-      .post(`/guest/items/${poa.itemId}/submit`)
-      .send({ answers: revisedDescription, signatureSeen: poaSeen })
-      .expect(200)
-    const poaResponse = await AppDataSource.getRepository(WorkflowResponse).findOneByOrFail({
-      workflowAssignmentItemId: poa.itemId,
-    })
-    const poaRows = await AppDataSource.getRepository(QuestionnaireAttestation).find({
-      where: { workflowResponseId: poaResponse.id, kind: 'signature' },
-      order: { id: 'ASC' },
-    })
-    expect(poaRows).toHaveLength(2)
-    const poaRow = poaRows[1]
-    expect(poaRow).toBeDefined()
-    expect(poaRow?.consentVersions.map((entry) => entry.documentKey)).toContain(financial)
-    expect(poaRow?.proxyAuthorityDescription).toBe('POA dated this year')
-    expect(JSON.stringify(poaResponse.answers)).not.toContain('POA dated last year')
-    const read = await agent
-      .get(`/api/questionnaires/responses/${poaResponse.id}`)
-      .query({ orgSlug: org.slug })
-      .expect(200)
-    const shown = read.body.signature.attestations as {
-      mismatch: boolean
-      authorityDescription: string
-    }[]
-    expect(shown).toHaveLength(2)
-    expect(shown.every((row) => row.mismatch === false)).toBe(true)
-  })
-
-  it('writes a visit review when every signature document is excluded', async () => {
-    const roi = `roi_${generateSlug().slice(0, 8)}`
-    await publishConsent(roi, 'roi_hipaa')
-    const slug = await publishForm([roi])
-    const opened = await claimItem(slug)
-    const doc = opened.item.body.signaturePresentations.sign[roi]
-    const seen = { [roi]: { version: doc.versionNumber, contentHash: doc.contentHash } }
-    const answers = {
-      legal_name: 'Patient',
-      sign: {
-        typedName: 'Care Giver',
-        accepted: true,
-        proxy: { relationship: 'caregiver', authority: null, authorityDescription: '' },
-      },
-    }
-    await opened.guest
-      .post(`/guest/items/${opened.itemId}/attest`)
-      .send({ answers, signatureSeen: seen })
-      .expect(200)
-    await opened.guest
-      .post(`/guest/items/${opened.itemId}/submit`)
-      .send({ answers, signatureSeen: seen })
-      .expect(200)
-    const response = await AppDataSource.getRepository(WorkflowResponse).findOneByOrFail({
-      workflowAssignmentItemId: opened.itemId,
-    })
-    const attestations = await AppDataSource.getRepository(QuestionnaireAttestation).find({
-      where: { workflowResponseId: response.id, kind: 'signature' },
-    })
-    expect(attestations).toHaveLength(0)
-    const review = await AppDataSource.getRepository(AttestationReview).findOneByOrFail({
-      workflowResponseId: response.id,
-      reason: 'obtain_at_visit',
-      documentKey: roi,
-    })
-    expect(review.status).toBe('open')
-    expect(JSON.stringify(response.answers)).not.toContain('Care Giver')
-  })
-
-  it('does not store a typed name when submit validation fails', async () => {
-    const treatment = `tx_${generateSlug().slice(0, 8)}`
-    await publishConsent(treatment, 'treatment')
-    const slug = await publishForm([treatment])
-    const opened = await claimItem(slug)
-    const doc = opened.item.body.signaturePresentations.sign[treatment]
-    const seen = { [treatment]: { version: doc.versionNumber, contentHash: doc.contentHash } }
-    const answers = {
-      sign: {
-        typedName: 'Secret Name',
-        accepted: true,
-        proxy: null,
-      },
-    }
-    await opened.guest.put(`/guest/items/${opened.itemId}/response`).send({ answers }).expect(200)
-    const drafted = await opened.guest.get(`/guest/items/${opened.itemId}`).expect(200)
-    expect(JSON.stringify(drafted.body.answers)).not.toContain('Secret Name')
-    expect(drafted.body.answers.sign).toEqual({ accepted: true })
-    const failed = await opened.guest
-      .post(`/guest/items/${opened.itemId}/submit`)
-      .send({ answers, signatureSeen: seen })
-    expect(failed.status).toBe(422)
-    const after = await opened.guest.get(`/guest/items/${opened.itemId}`).expect(200)
-    expect(JSON.stringify(after.body.answers)).not.toContain('Secret Name')
-  })
-
-  it('requires a proxy for a minor, stores the age date, and flags a missing date of birth', async () => {
-    const treatment = `tx_${generateSlug().slice(0, 8)}`
-    await publishConsent(treatment, 'treatment')
-    const slug = await publishForm([treatment])
-    const opened = await claimItem(slug)
-    const doc = opened.item.body.signaturePresentations.sign[treatment]
-    const seen = { [treatment]: { version: doc.versionNumber, contentHash: doc.contentHash } }
-    const self = {
-      legal_name: 'Young Patient',
-      sign: { typedName: 'Young Patient', accepted: true, proxy: null },
-    }
-    const assignment = await AppDataSource.getRepository(WorkflowAssignment).findOneByOrFail({
-      slug: opened.assignment.body.assignmentSlug,
-    })
     const run = await AppDataSource.getRepository(CdrIngestionRun).save(
       Object.assign(new CdrIngestionRun(), {
         orgId: org.id,
         slug: generateSlug(),
         importMechanism: 2,
-        sourceRef: 'signature',
-        startedAt: new Date('2026-01-01T00:00:00.000Z'),
+        sourceRef: 'sig',
+        startedAt: new Date('2026-11-01T00:00:00.000Z'),
         status: 'succeeded',
       }),
     )
@@ -601,680 +210,697 @@ describeDb('questionnaire signature', () => {
         payloadHash: 'd'.repeat(64),
         hashVersion: 1,
         rawPayload: {},
-        firstSeenAt: new Date('2026-01-01T00:00:00.000Z'),
-        lastSeenAt: new Date('2026-01-01T00:00:00.000Z'),
+        firstSeenAt: new Date('2026-11-01T00:00:00.000Z'),
+        lastSeenAt: new Date('2026-11-01T00:00:00.000Z'),
       }),
     )
-    const minor = await AppDataSource.getRepository(CdrPatient).save(
-      Object.assign(new CdrPatient(), {
-        orgId: org.id,
-        sourceCaptureId: capture.id,
-        givenName: 'Young',
-        familyName: 'Patient',
-        dateOfBirth: '2016-01-01',
-        deactivatedAt: null,
-      }),
-    )
-    assignment.subjectPatientId = minor.id
-    await AppDataSource.getRepository(WorkflowAssignment).save(assignment)
-    const blocked = await opened.guest
-      .post(`/guest/items/${opened.itemId}/attest`)
-      .send({ answers: self, signatureSeen: seen })
-    expect(blocked.status).toBe(422)
-    expect(JSON.stringify(blocked.body)).not.toContain('Young Patient')
-    const guardian = {
-      legal_name: 'Young Patient',
-      sign: {
-        typedName: 'Parent Person',
-        accepted: true,
-        proxy: { relationship: 'parent_guardian', authority: null, authorityDescription: '' },
-      },
-    }
-    await opened.guest
-      .post(`/guest/items/${opened.itemId}/attest`)
-      .send({ answers: guardian, signatureSeen: seen })
-      .expect(200)
-    const row = await AppDataSource.getRepository(QuestionnaireAttestation).findOneByOrFail({
-      questionId: 'sign',
-      typedName: 'Parent Person',
-    })
-    expect(row.ageReferenceDate).toBe(signatureAgeReferenceDate(new Date()))
-    expect(row.nameEdited).toBe(true)
+    captureId = capture.id
+    current = operatorPrincipal(admin.id, org.id, org.slug)
+    agent = request.agent(makeTestApp(() => current))
+  })
 
-    const adultSlug = await publishForm([treatment])
-    const adultOpen = await claimItem(adultSlug)
-    const adultAssignment = await AppDataSource.getRepository(WorkflowAssignment).findOneByOrFail({
-      slug: adultOpen.assignment.body.assignmentSlug,
+  async function publishDoc(documentKey: string, consentType: string, body = 'Document body') {
+    current = operatorPrincipal(admin.id, org.id, org.slug)
+    const created = await agent
+      .post('/api/consent-documents')
+      .send({
+        documentKey,
+        consentType,
+        title: `Title ${documentKey}`,
+        summary: 'Summary text',
+        body,
+        scope: 'platform',
+      })
+      .expect(201)
+    await agent
+      .post(`/api/consent-documents/${created.body.slug}/publish`)
+      .send({ scope: 'platform' })
+      .expect(201)
+    return created.body.slug as string
+  }
+
+  async function publishSignatureForm(
+    documentKeys: string[],
+    opts?: { isPhi?: boolean; schema?: Record<string, unknown> },
+  ) {
+    const slug = generateSlug()
+    const created = await agent.post('/api/questionnaires').send({
+      slug,
+      title: 'Signature Intake',
+      isPhi: opts?.isPhi ?? true,
+      schema: opts?.schema ?? signatureFormSchema(documentKeys),
     })
-    const adult = await AppDataSource.getRepository(CdrPatient).save(
-      Object.assign(new CdrPatient(), {
-        orgId: org.id,
-        sourceCaptureId: capture.id,
-        givenName: 'Adult',
-        familyName: 'Patient',
-        dateOfBirth: '1980-06-01',
-        deactivatedAt: null,
-      }),
-    )
-    adultAssignment.subjectPatientId = adult.id
-    await AppDataSource.getRepository(WorkflowAssignment).save(adultAssignment)
-    const adultDoc = adultOpen.item.body.signaturePresentations.sign[treatment]
-    await adultOpen.guest
-      .post(`/guest/items/${adultOpen.itemId}/attest`)
+    if (created.status !== 201) {
+      return { slug, status: created.status }
+    }
+    const published = await agent
+      .post(`/api/questionnaires/${slug}/publish`)
+      .send({ version: created.body.version })
+    return { slug, status: published.status }
+  }
+
+  async function openGuestItem(
+    definitionSlug: string,
+    opts?: {
+      patientId?: number | null
+      policy?: 'none' | 'email_otp'
+      isTest?: boolean
+    },
+  ) {
+    const created = await agent
+      .post('/api/questionnaires/test-assignment')
+      .send({ definitionSlug })
+      .expect(201)
+    const assignment = await AppDataSource.getRepository(WorkflowAssignment).findOneByOrFail({
+      slug: created.body.assignmentSlug as string,
+    })
+    if (opts?.patientId !== undefined) assignment.subjectPatientId = opts.patientId
+    if (opts?.policy !== undefined) assignment.verificationPolicy = opts.policy
+    if (opts?.isTest !== undefined) assignment.isTest = opts.isTest
+    await AppDataSource.getRepository(WorkflowAssignment).save(assignment)
+    const guest = request.agent(makeTestApp(() => undefined))
+    await guest
+      .post('/guest/claim')
+      .set('X-Forwarded-For', nextForwardedFor())
+      .send({ token: created.body.grantToken })
+      .expect(200)
+    const packet = await guest.get('/guest/packet').expect(200)
+    const itemId = packet.body.items[0].id as number
+    const item = await guest.get(`/guest/items/${itemId}`).expect(200)
+    return {
+      guest,
+      itemId,
+      assignment,
+      seen: seenFromItem(item.body.signaturePresentations),
+      grantToken: created.body.grantToken as string,
+    }
+  }
+
+  it('enforces isPhi and published signature documents at catalog publish time', async () => {
+    const infoKey = `info_${generateSlug().slice(0, 8)}`
+    await publishDoc(infoKey, 'informational')
+    const txKey = `tx_${generateSlug().slice(0, 8)}`
+    await publishDoc(txKey, 'treatment')
+
+    // Non-signature consent type cannot be referenced by a signature question.
+    const badType = await publishSignatureForm([infoKey])
+    expect(badType.status).toBe(409)
+
+    // Missing document key cannot be published.
+    const missing = await publishSignatureForm(['missing_sig_doc'])
+    expect(missing.status).toBe(409)
+
+    // Signature definition must set isPhi: true.
+    const nonPhi = await publishSignatureForm([txKey], { isPhi: false })
+    expect(nonPhi.status).toBe(409)
+
+    // Valid PHI definition with published signature document publishes cleanly.
+    const good = await publishSignatureForm([txKey])
+    expect(good.status).toBe(200)
+  })
+
+  it('records signature atomically on submit, tracks nameEdited, strips draft text, and exposes read-only staff view', async () => {
+    const txKey = `tx_${generateSlug().slice(0, 8)}`
+    await publishDoc(txKey, 'treatment')
+    const form = await publishSignatureForm([txKey])
+    expect(form.status).toBe(200)
+
+    const opened = await openGuestItem(form.slug, { policy: 'none', isTest: false })
+
+    // Retired endpoints return 404.
+    await opened.guest.post(`/guest/items/${opened.itemId}/attest`).send({}).expect(404)
+    await opened.guest.post('/guest/kiosk-activity').expect(404)
+    await agent.post('/api/attestation-reviews/any-slug/resolution').send({}).expect(404)
+
+    // Draft save strips typedName and proxy down to { accepted }.
+    await opened.guest
+      .put(`/guest/items/${opened.itemId}/response`)
       .send({
         answers: {
-          legal_name: 'Adult Patient',
-          sign: { typedName: 'Adult Patient', accepted: true, proxy: null },
-        },
-        signatureSeen: {
-          [treatment]: { version: adultDoc.versionNumber, contentHash: adultDoc.contentHash },
+          patient_name: 'Jane Doe',
+          sig: { typedName: 'Jane Doe', accepted: true, proxy: null },
         },
       })
       .expect(200)
-  })
-
-  it('writes an acknowledgment for a verified guest and unverified for a guest who has not finished', async () => {
-    const ackKey = `ack_${generateSlug().slice(0, 8)}`
-    await publishConsent(ackKey, 'informational')
-    const slug = generateSlug()
-    const draft = await agent
-      .post('/api/questionnaires')
-      .send({
-        slug,
-        title: 'Ack',
-        isPhi: false,
-        schema: {
-          schemaVersion: 1,
-          sections: [{ id: 'main', title: 'Main', order: 0 }],
-          questions: [
-            {
-              id: 'choice',
-              type: 'consent',
-              prompt: 'Notice',
-              documentKey: ackKey,
-              required: false,
-              sectionId: 'main',
-              order: 0,
-            },
-          ],
-        },
-      })
-      .expect(201)
-    await agent
-      .post(`/api/questionnaires/${slug}/publish`)
-      .send({ version: draft.body.version })
-      .expect(200)
-    const verified = await claimItem(slug)
-    const seen = {
-      choice: {
-        version: verified.item.body.consent.choice.versionNumber,
-        contentHash: verified.item.body.consent.choice.contentHash,
-      },
-    }
-    await verified.guest
-      .post(`/guest/items/${verified.itemId}/submit`)
-      .send({ answers: { choice: 'agree' }, consentSeen: seen })
-      .expect(200)
-    const verifiedResponse = await AppDataSource.getRepository(WorkflowResponse).findOneByOrFail({
-      workflowAssignmentItemId: verified.itemId,
-    })
-    const ack = await AppDataSource.getRepository(QuestionnaireAttestation).findOneByOrFail({
-      workflowResponseId: verifiedResponse.id,
-      kind: 'ack',
-    })
-    expect(ack.typedName).toBeNull()
-    expect(ack.statementVersion).toBe('1')
-    expect(ack.deviceClass).toMatch(/^remote\//)
-    expect(ack.verificationMethod).toBe('test')
-    expect(ack.guestGrantId).toBeGreaterThan(0)
-    const canonical = signerHashCanonical({
-      ageReferenceDate: ack.ageReferenceDate,
-      attestedAt: ack.attestedAt.toISOString(),
-      authority: null,
-      authorityDescription: null,
-      grantId: ack.guestGrantId,
-      isKiosk: ack.isKiosk,
-      isProxy: false,
-      kind: 'ack',
-      nameEdited: false,
-      relationship: null,
-      statementVersion: ack.statementVersion,
-      typedName: null,
-      verificationMethod: ack.verificationMethod,
-      verifiedAt: ack.verifiedAt?.toISOString() ?? null,
-    })
-    expect(ack.signerHash).toBe(createHash('sha256').update(canonical, 'utf8').digest('hex'))
-
-    const quiet = await AppDataSource.getRepository(WorkflowAssignment).save(
-      Object.assign(new WorkflowAssignment(), {
-        ownerOrgId: org.id,
-        createdByUserId: author.id,
-        createdInOrgId: org.id,
-        recipientName: 'Unverified',
-        recipientEmail: null,
-        recipientPhone: null,
-        subjectPatientId: null,
-        deliveryApp: 'care',
-        deliveryMethod: 'link_only',
-        verificationPolicy: 'email_otp',
-        status: 'issued',
-        expiresAt: new Date(Date.now() + 86_400_000),
-        completedAt: null,
-        isTest: false,
-        deactivatedAt: null,
-      }),
-    )
-    const def = await AppDataSource.getRepository(WorkflowDefinition).findOneByOrFail({ slug })
-    const quietItem = await AppDataSource.getRepository(WorkflowAssignmentItem).save(
-      Object.assign(new WorkflowAssignmentItem(), {
-        workflowAssignmentId: quiet.id,
-        workflowDefinitionId: def.id,
-        definitionVersion: def.version,
-        sequence: 0,
-        isRequired: true,
-        prerequisiteItemId: null,
-        status: 'pending',
-        completedAt: null,
-      }),
-    )
-    const { rawToken } = await createMagicLinkGrant(AppDataSource, {
-      assignmentId: quiet.id,
-      issuedByUserId: author.id,
-      expiresAt: quiet.expiresAt,
-      verificationRequired: true,
-    })
-    const guest = request.agent(makeTestApp(() => undefined))
-    await guest
-      .post('/guest/claim')
-      .set('X-Forwarded-For', nextClaimForwardedFor())
-      .send({ token: rawToken })
-      .expect(200)
-    const opened = await guest.get(`/guest/items/${quietItem.id}`).expect(200)
-    await guest
-      .post(`/guest/items/${quietItem.id}/submit`)
-      .send({
-        answers: { choice: 'agree' },
-        consentSeen: {
-          choice: {
-            version: opened.body.consent.choice.versionNumber,
-            contentHash: opened.body.consent.choice.contentHash,
-          },
-        },
-      })
-      .expect(200)
-    const quietResponse = await AppDataSource.getRepository(WorkflowResponse).findOneByOrFail({
-      workflowAssignmentItemId: quietItem.id,
-    })
-    const unverified = await AppDataSource.getRepository(QuestionnaireAttestation).findOneByOrFail({
-      workflowResponseId: quietResponse.id,
-      kind: 'ack',
-    })
-    expect(unverified.verificationMethod).toBe('unverified')
-    expect(unverified.verifiedAt).toBeNull()
-  })
-
-  it('blocks a second signature after the answers change, a completed packet, and a missing grant', async () => {
-    const treatment = `tx_${generateSlug().slice(0, 8)}`
-    await publishConsent(treatment, 'treatment')
-    const slug = await publishForm([treatment])
-    const opened = await claimItem(slug)
-    const doc = opened.item.body.signaturePresentations.sign[treatment]
-    const seen = { [treatment]: { version: doc.versionNumber, contentHash: doc.contentHash } }
-    const answers = {
-      legal_name: 'Ada Lovelace',
-      sign: { typedName: 'Ada Lovelace', accepted: true, proxy: null },
-    }
-    const missing = await opened.guest.post(`/guest/items/${opened.itemId}/submit`).send({
-      answers: { legal_name: 'Ada Lovelace' },
-      signatureSeen: seen,
-    })
-    expect(missing.status).toBe(422)
-    expect(JSON.stringify(missing.body)).toContain('This question is required')
-    await opened.guest
-      .post(`/guest/items/${opened.itemId}/attest`)
-      .send({ answers, signatureSeen: seen })
-      .expect(200)
-    const edited = {
-      ...answers,
-      legal_name: 'Ada King',
-      sign: { typedName: 'Ada King', accepted: true, proxy: null },
-    }
-    await opened.guest
-      .post(`/guest/items/${opened.itemId}/attest`)
-      .send({ answers: edited, signatureSeen: seen })
-      .expect(200)
-    await opened.guest
-      .post(`/guest/items/${opened.itemId}/submit`)
-      .send({ answers: edited, signatureSeen: seen })
-      .expect(200)
-    const response = await AppDataSource.getRepository(WorkflowResponse).findOneByOrFail({
+    const draftRow = await AppDataSource.getRepository(WorkflowResponse).findOneByOrFail({
       workflowAssignmentItemId: opened.itemId,
     })
-    const signed = await AppDataSource.getRepository(QuestionnaireAttestation).count({
-      where: { workflowResponseId: response.id, kind: 'signature' },
-    })
-    expect(signed).toBe(2)
-    const later = await opened.guest.post(`/guest/items/${opened.itemId}/attest`).send({
-      answers: edited,
-      signatureSeen: seen,
-    })
-    expect(later.status).toBe(401)
-    const signedAfter = await AppDataSource.getRepository(QuestionnaireAttestation).count({
-      where: { workflowResponseId: response.id, kind: 'signature' },
-    })
-    expect(signedAfter).toBe(2)
-    const again = await opened.guest.get(`/guest/items/${opened.itemId}`).expect(200)
-    expect(again.body.signaturePresentations).toBeUndefined()
+    expect(draftRow.answers.sig).toEqual({ accepted: true })
 
-    const other = await AppDataSource.getRepository(Org).save(
-      Object.assign(new Org(), {
-        name: `No grant ${generateSlug()}`,
-        type: PLATFORM_ORG_TYPE_CODE,
-        isHipaaCe: false,
-        deactivatedAt: null,
-      }),
-    )
-    await AppDataSource.getRepository(OrgFeatureGrant).save(
-      AppDataSource.getRepository(OrgFeatureGrant).create({
-        orgId: other.id,
-        roleKey: 'platform_admin',
-        featureKey: 'guest-workflow-access',
-        enabled: true,
-      }),
-    )
-    current = operatorPrincipal(author.id, other.id, other.slug)
-    const hidden = await agent
-      .post('/api/questionnaires/test-assignment')
-      .send({ definitionSlug: slug })
-      .expect(201)
-    const hiddenGuest = request.agent(makeTestApp(() => undefined))
-    await hiddenGuest
-      .post('/guest/claim')
-      .set('X-Forwarded-For', nextClaimForwardedFor())
-      .send({ token: hidden.body.grantToken })
-      .expect(200)
-    const hiddenPacket = await hiddenGuest.get('/guest/packet').expect(200)
-    const hiddenItem = await hiddenGuest.get(`/guest/items/${hiddenPacket.body.items[0].id}`)
-    expect(hiddenItem.status).toBe(403)
-    expect(JSON.stringify(hiddenItem.body)).not.toContain('Notice')
-    expect(JSON.stringify(hiddenItem.body)).not.toContain('electronically')
-    current = operatorPrincipal(author.id, org.id, org.slug)
-
-    const before = await AppDataSource.getRepository(QuestionnaireAttestation).count()
-    await agent
-      .post(
-        `/api/questionnaires/${slug}/${opened.assignment.body.definitionVersion ?? 1}/test-response`,
-      )
-      .send({ answers: edited })
-    const after = await AppDataSource.getRepository(QuestionnaireAttestation).count()
-    expect(after).toBe(before)
-  })
-
-  it('resolves a review once, hides a mismatch, and keeps the attestation row fixed', async () => {
-    const treatment = `tx_${generateSlug().slice(0, 8)}`
-    await publishConsent(treatment, 'treatment')
-    const slug = await publishForm([treatment])
-    const opened = await claimItem(slug)
-    const doc = opened.item.body.signaturePresentations.sign[treatment]
-    const seen = { [treatment]: { version: doc.versionNumber, contentHash: doc.contentHash } }
-    const answers = {
-      legal_name: 'Ada Lovelace',
-      sign: {
-        typedName: 'Proxy Person',
-        accepted: true,
-        proxy: {
-          relationship: 'caregiver',
-          authority: 'healthcare_poa',
-          authorityDescription: 'POA',
-        },
+    // Blank typedName fails with 422 and rolls back submit atomically.
+    const blank = await opened.guest.post(`/guest/items/${opened.itemId}/submit`).send({
+      answers: {
+        patient_name: 'Jane Doe',
+        sig: { typedName: '   ', accepted: true, proxy: null },
       },
-    }
-    await opened.guest
-      .post(`/guest/items/${opened.itemId}/attest`)
-      .send({ answers, signatureSeen: seen })
-      .expect(200)
+      signatureSeen: opened.seen,
+    })
+    expect(blank.status).toBe(422)
+    const afterBlank = await AppDataSource.getRepository(WorkflowResponse).findOneByOrFail({
+      id: draftRow.id,
+    })
+    expect(afterBlank.status).toBe('in_progress')
+    expect(await responseHasAttestation(AppDataSource, draftRow.id)).toBe(false)
+
+    // Valid submit with edited name records attestation atomically.
     await opened.guest
       .post(`/guest/items/${opened.itemId}/submit`)
-      .send({ answers, signatureSeen: seen })
+      .set('User-Agent', 'Mozilla/5.0 Chrome/120.0')
+      .send({
+        answers: {
+          patient_name: 'Jane Doe',
+          sig: { typedName: 'Jane M. Doe', accepted: true, proxy: null },
+        },
+        signatureSeen: opened.seen,
+      })
       .expect(200)
-    const response = await AppDataSource.getRepository(WorkflowResponse).findOneByOrFail({
-      workflowAssignmentItemId: opened.itemId,
+
+    const stored = await AppDataSource.getRepository(QuestionnaireAttestation).findOneByOrFail({
+      workflowResponseId: draftRow.id,
     })
-    const review = await AppDataSource.getRepository(AttestationReview).findOneByOrFail({
-      workflowResponseId: response.id,
-      reason: 'verify_authority',
-    })
-    const noPhi = { ...current, canAccessPhi: false }
-    const previous = current
-    current = noPhi
-    await agent
-      .post(`/api/attestation-reviews/${review.slug}/resolution`)
-      .send({ status: 'verified' })
-      .expect(403)
-    current = previous
-    const read = await agent
-      .get(`/api/questionnaires/responses/${response.id}`)
-      .query({ orgSlug: org.slug })
-      .expect(200)
-    expect(read.body.signature.attestations[0].mismatch).toBe(false)
-    expect(JSON.stringify(read.body.signature)).not.toContain('userAgent')
-    await agent
-      .post(`/api/attestation-reviews/${review.slug}/resolution`)
-      .send({ status: 'verified' })
-      .expect(200)
+    expect(stored.typedName).toBe('Jane M. Doe')
+    expect(stored.nameEdited).toBe(true)
+    expect(stored.isProxy).toBe(false)
+    expect(stored.verificationMethod).toBe('none')
+    expect(stored.deviceClass).toBe('remote/chrome')
+    expect(stored.consentVersions.map((c) => c.documentKey)).toEqual([txKey])
+    expect(stored.excludedDocumentKeys).toEqual([])
+    expect(await responseHasAttestation(AppDataSource, draftRow.id)).toBe(true)
+
+    // Audit emitted without typedName PHI in details.
     const audit = await AppDataSource.getRepository(AuditLog).findOne({
-      where: { action: 'ATTESTATION_REVIEW_RESOLVED', resourceId: review.id },
+      where: { action: 'GUEST_ATTESTATION_RECORDED', resourceId: draftRow.id },
       order: { id: 'DESC' },
     })
-    expect(JSON.stringify(audit?.details ?? {})).not.toContain('Proxy Person')
-    const attestation = await AppDataSource.getRepository(QuestionnaireAttestation).findOneByOrFail(
-      {
-        workflowResponseId: response.id,
-        kind: 'signature',
-      },
-    )
-    expect(attestation.typedName).toBe('Proxy Person')
-    await agent
-      .post(`/api/attestation-reviews/${review.slug}/resolution`)
-      .send({ status: 'not_verified' })
-      .expect(409)
-    response.answers = { legal_name: 'Changed', sign: { accepted: true } }
-    await AppDataSource.getRepository(WorkflowResponse).save(response)
-    const mismatched = await agent
-      .get(`/api/questionnaires/responses/${response.id}`)
-      .query({ orgSlug: org.slug })
-      .expect(200)
-    expect(mismatched.body.signature.attestations[0].mismatch).toBe(true)
+    expect(audit?.details).toMatchObject({ attestationSlugs: [stored.slug] })
+    expect(JSON.stringify(audit?.details)).not.toContain('Jane')
 
-    const elsewhere = await AppDataSource.getRepository(Org).save(
-      Object.assign(new Org(), {
-        name: `Other ${generateSlug()}`,
-        type: PLATFORM_ORG_TYPE_CODE,
-        isHipaaCe: false,
-        deactivatedAt: null,
-      }),
-    )
-    await AppDataSource.getRepository(OrgFeatureGrant).save(
-      AppDataSource.getRepository(OrgFeatureGrant).create({
-        orgId: elsewhere.id,
-        roleKey: 'platform_admin',
-        featureKey: 'intake.signature',
-        enabled: true,
-      }),
-    )
-    current = operatorPrincipal(author.id, elsewhere.id, elsewhere.slug)
+    // Staff read with PHI access shows read-only signature view + unverified flag, no IP/UA.
+    current = operatorPrincipal(admin.id, org.id, org.slug)
+    const staffRead = await agent
+      .get(`/api/questionnaires/responses/${draftRow.id}?orgSlug=${org.slug}`)
+      .expect(200)
+    expect(staffRead.body.signature.attestations).toHaveLength(1)
+    expect(staffRead.body.signature.attestations[0]).toMatchObject({
+      slug: stored.slug,
+      questionId: 'sig',
+      typedName: 'Jane M. Doe',
+      nameEdited: true,
+      isProxy: false,
+      deviceClass: 'remote/chrome',
+      verificationMethod: 'none',
+      unverified: true,
+      signedDocumentKeys: [txKey],
+      excludedDocumentKeys: [],
+    })
+    expect(staffRead.body.signature.attestations[0]).not.toHaveProperty('ip')
+    expect(staffRead.body.signature.attestations[0]).not.toHaveProperty('userAgent')
+
+    // Staff without PHI access is denied (403 on PHI response).
+    current = { ...operatorPrincipal(admin.id, org.id, org.slug), canAccessPhi: false }
+    await agent.get(`/api/questionnaires/responses/${draftRow.id}?orgSlug=${org.slug}`).expect(403)
+    current = operatorPrincipal(admin.id, org.id, org.slug)
+
+    // Non-test response cannot be deleted via removeTestResponse (404), and a test response with attestation evidence is refused (409).
     await agent
-      .post(`/api/attestation-reviews/${review.slug}/resolution`)
-      .send({ status: 'verified' })
+      .delete(`/api/questionnaires/responses/${draftRow.id}?orgSlug=${org.slug}`)
       .expect(404)
-    current = operatorPrincipal(author.id, org.id, org.slug)
-
-    await expect(
-      AppDataSource.query('DELETE FROM workflow_response WHERE id = ?', [response.id]),
-    ).rejects.toThrow()
-    const assignment = await AppDataSource.getRepository(WorkflowAssignment).findOneByOrFail({
-      slug: opened.assignment.body.assignmentSlug,
-    })
-    assignment.status = 'draft'
-    await AppDataSource.getRepository(WorkflowAssignment).save(assignment)
-    await expect(removeAssignmentItem(AppDataSource, assignment, opened.itemId)).rejects.toThrow(
-      /submitted/,
+    await AppDataSource.getRepository(WorkflowResponse).update(
+      { id: draftRow.id },
+      { isTest: true },
     )
-    await expect(
-      new QuestionnaireAttestation1745645100143().down(AppDataSource.createQueryRunner()),
-    ).rejects.toThrow(/evidence/)
-  })
-
-  it('ends a kiosk grant on logout and when the idle deadline passes with no request', async () => {
-    const treatment = `tx_${generateSlug().slice(0, 8)}`
-    await publishConsent(treatment, 'treatment')
-    const slug = await publishForm([treatment])
-    const opened = await claimItem(slug)
-    const assignment = await AppDataSource.getRepository(WorkflowAssignment).findOneByOrFail({
-      slug: opened.assignment.body.assignmentSlug,
-    })
-    const created = await createKioskGrant(AppDataSource, {
-      assignmentId: assignment.id,
-      issuedByUserId: author.id,
-    })
-    const cap = created.grant.expiresAt.getTime()
-    const guest = request.agent(makeTestApp(() => undefined))
-    const claimed = await guest
-      .post('/guest/claim')
-      .set('X-Forwarded-For', nextClaimForwardedFor())
-      .send({ token: created.rawToken })
-      .expect(200)
-    expect(claimed.body.kiosk).toBe(true)
-    const grant = await AppDataSource.getRepository(WorkflowAccessGrant).findOneByOrFail({
-      id: created.grant.id,
-    })
-    const remaining = grant.expiresAt.getTime() - Date.now()
-    expect(remaining).toBeGreaterThan(4 * 60 * 1000)
-    expect(remaining).toBeLessThan(6 * 60 * 1000)
-    expect(grant.expiresAt.getTime()).toBeLessThanOrEqual(cap)
-    await guest.get('/guest/packet').expect(200)
-    const afterRead = await AppDataSource.getRepository(WorkflowAccessGrant).findOneByOrFail({
-      id: grant.id,
-    })
-    expect(afterRead.expiresAt.getTime()).toBe(grant.expiresAt.getTime())
-    await guest.post('/guest/kiosk-activity').set('X-Quiver-Kiosk-Activity', '1').expect(204)
-    const afterActivity = await AppDataSource.getRepository(WorkflowAccessGrant).findOneByOrFail({
-      id: grant.id,
-    })
-    expect(afterActivity.expiresAt.getTime()).toBeGreaterThan(grant.expiresAt.getTime())
-    expect(afterActivity.expiresAt.getTime()).toBeLessThanOrEqual(cap)
-    await guest.post('/guest/logout').expect(204)
-    const revoked = await guest
-      .post('/guest/claim')
-      .set('X-Forwarded-For', nextClaimForwardedFor())
-      .send({ token: created.rawToken })
-    expect(revoked.status).not.toBe(200)
-
-    const second = await createKioskGrant(AppDataSource, {
-      assignmentId: assignment.id,
-      issuedByUserId: author.id,
-    })
-    const quiet = request.agent(makeTestApp(() => undefined))
-    await quiet
-      .post('/guest/claim')
-      .set('X-Forwarded-For', nextClaimForwardedFor())
-      .send({ token: second.rawToken })
-      .expect(200)
-    await AppDataSource.query('UPDATE workflow_access_grant SET expires_at = ? WHERE id = ?', [
-      new Date(Date.now() - 1000),
-      second.grant.id,
-    ])
-    const lateRead = await quiet.get('/guest/packet')
-    expect(lateRead.status).toBe(401)
-    const ended = await AppDataSource.getRepository(WorkflowAccessGrant).findOneByOrFail({
-      id: second.grant.id,
-    })
-    expect(ended.revokedAt).not.toBeNull()
-    const late = await request
-      .agent(makeTestApp(() => undefined))
-      .post('/guest/claim')
-      .set('X-Forwarded-For', nextClaimForwardedFor())
-      .send({ token: second.rawToken })
-    expect(late.status).not.toBe(200)
-
-    const third = await createKioskGrant(AppDataSource, {
-      assignmentId: assignment.id,
-      issuedByUserId: author.id,
-    })
-    await AppDataSource.query('UPDATE workflow_access_grant SET expires_at = ? WHERE id = ?', [
-      new Date(Date.now() - 1000),
-      third.grant.id,
-    ])
-    const untouched = await request
-      .agent(makeTestApp(() => undefined))
-      .post('/guest/claim')
-      .set('X-Forwarded-For', nextClaimForwardedFor())
-      .send({ token: third.rawToken })
-    expect(untouched.status).not.toBe(200)
-  })
-
-  it('refuses a signature document on a consent item, a mismatched override, and an unverified attest', async () => {
-    const treatment = `tx_${generateSlug().slice(0, 8)}`
-    await publishConsent(treatment, 'treatment')
-    const consentDraft = await agent
-      .post('/api/questionnaires')
-      .send({
-        slug: generateSlug(),
-        title: 'Ack of a signature',
-        isPhi: false,
-        schema: {
-          schemaVersion: 1,
-          sections: [{ id: 'main', title: 'Main', order: 0 }],
-          questions: [
-            {
-              id: 'choice',
-              type: 'consent',
-              prompt: 'Notice',
-              documentKey: treatment,
-              required: false,
-              sectionId: 'main',
-              order: 0,
-            },
-          ],
-        },
-      })
-      .expect(201)
-    const blockedPublish = await agent
-      .post(`/api/questionnaires/${consentDraft.body.slug}/publish`)
-      .send({ version: consentDraft.body.version })
-    expect(blockedPublish.status).toBe(409)
-
-    const mismatch = await agent.post('/api/consent-documents').send({
-      documentKey: treatment,
-      consentType: 'informational',
-      title: 'Notice',
-      summary: 'Short',
-      body: 'Full text',
-    })
-    expect(mismatch.status).toBe(409)
-
-    const slug = generateSlug()
-    const draft = await agent
-      .post('/api/questionnaires')
-      .send({ slug, title: 'Sign', isPhi: true, schema: signatureSchema([treatment]) })
-      .expect(201)
-    const definition = await AppDataSource.getRepository(WorkflowDefinition).findOneByOrFail({
-      slug,
-      status: 'draft',
-    })
-    definition.isPhi = false
-    await AppDataSource.getRepository(WorkflowDefinition).save(definition)
-    const phiPublish = await agent
-      .post(`/api/questionnaires/${slug}/publish`)
-      .send({ version: draft.body.version })
-    expect(phiPublish.status).toBe(409)
-    definition.isPhi = true
-    await AppDataSource.getRepository(WorkflowDefinition).save(definition)
     await agent
-      .post(`/api/questionnaires/${slug}/publish`)
-      .send({ version: draft.body.version })
+      .delete(`/api/questionnaires/responses/${draftRow.id}?orgSlug=${org.slug}`)
+      .expect(409)
+  })
+
+  it('rejects stale served versions with 409 /problems/consent-version-changed', async () => {
+    const txKey = `tx_${generateSlug().slice(0, 8)}`
+    const docSlug = await publishDoc(txKey, 'treatment', 'Version 1')
+    const form = await publishSignatureForm([txKey])
+    const opened = await openGuestItem(form.slug)
+
+    // Publish v2 after guest opened the item.
+    current = operatorPrincipal(admin.id, org.id, org.slug)
+    await agent
+      .put(`/api/consent-documents/${docSlug}`)
+      .send({ title: `Title ${txKey}`, summary: 'Summary', body: 'Version 2', scope: 'platform' })
       .expect(200)
+    await agent
+      .post(`/api/consent-documents/${docSlug}/publish`)
+      .send({ scope: 'platform' })
+      .expect(201)
 
-    const home = await createAssignment(AppDataSource, current, {
-      recipientName: 'Home',
-      verificationPolicy: 'none',
-      items: [],
+    const stale = await opened.guest.post(`/guest/items/${opened.itemId}/submit`).send({
+      answers: {
+        patient_name: 'Sam Patient',
+        sig: { typedName: 'Sam Patient', accepted: true, proxy: null },
+      },
+      signatureSeen: opened.seen,
     })
-    const published = await AppDataSource.getRepository(WorkflowDefinition).findOneByOrFail({
-      slug,
-      status: 'published',
-    })
-    published.isPhi = false
-    await AppDataSource.getRepository(WorkflowDefinition).save(published)
-    await expect(addAssignmentItem(AppDataSource, home, { definitionSlug: slug })).rejects.toThrow(
-      /PHI form/,
-    )
-    published.isPhi = true
-    await AppDataSource.getRepository(WorkflowDefinition).save(published)
+    expect(stale.status).toBe(409)
+    expect(stale.body.type).toBe('/problems/consent-version-changed')
 
-    const bare = await AppDataSource.getRepository(Org).save(
-      Object.assign(new Org(), {
-        name: `No signature ${generateSlug()}`,
-        type: PLATFORM_ORG_TYPE_CODE,
-        isHipaaCe: false,
+    // Reopen records v2 served and allows submit.
+    const refreshed = await opened.guest.get(`/guest/items/${opened.itemId}`).expect(200)
+    await opened.guest
+      .post(`/guest/items/${opened.itemId}/submit`)
+      .send({
+        answers: {
+          patient_name: 'Sam Patient',
+          sig: { typedName: 'Sam Patient', accepted: true, proxy: null },
+        },
+        signatureSeen: seenFromItem(refreshed.body.signaturePresentations),
+      })
+      .expect(200)
+  })
+
+  it('excludes roi_hipaa and financial_agreement for a caregiver without legal authority, and includes them for a POA proxy', async () => {
+    const txKey = `tx_${generateSlug().slice(0, 8)}`
+    const roiKey = `roi_${generateSlug().slice(0, 8)}`
+    const finKey = `fin_${generateSlug().slice(0, 8)}`
+    await publishDoc(txKey, 'treatment')
+    await publishDoc(roiKey, 'roi_hipaa')
+    await publishDoc(finKey, 'financial_agreement')
+    const form = await publishSignatureForm([txKey, roiKey, finKey])
+
+    const caregiver = await openGuestItem(form.slug)
+    await caregiver.guest
+      .post(`/guest/items/${caregiver.itemId}/submit`)
+      .send({
+        answers: {
+          patient_name: 'Pat Patient',
+          sig: {
+            typedName: 'Chris Caregiver',
+            accepted: true,
+            proxy: {
+              relationship: 'caregiver',
+              authority: null,
+              authorityDescription: '',
+            },
+          },
+        },
+        signatureSeen: caregiver.seen,
+      })
+      .expect(200)
+    const cgResp = await AppDataSource.getRepository(WorkflowResponse).findOneByOrFail({
+      workflowAssignmentItemId: caregiver.itemId,
+    })
+    const cgAtt = await AppDataSource.getRepository(QuestionnaireAttestation).findOneByOrFail({
+      workflowResponseId: cgResp.id,
+    })
+    expect(cgAtt.consentVersions.map((c) => c.documentKey)).toEqual([txKey])
+    expect(cgAtt.excludedDocumentKeys).toEqual([roiKey, finKey])
+
+    const poa = await openGuestItem(form.slug)
+    await poa.guest
+      .post(`/guest/items/${poa.itemId}/submit`)
+      .send({
+        answers: {
+          patient_name: 'Pat Patient',
+          sig: {
+            typedName: 'Morgan POA',
+            accepted: true,
+            proxy: {
+              relationship: 'adult_child',
+              authority: 'healthcare_poa',
+              authorityDescription: 'Durable healthcare power of attorney on file',
+            },
+          },
+        },
+        signatureSeen: poa.seen,
+      })
+      .expect(200)
+    const poaResp = await AppDataSource.getRepository(WorkflowResponse).findOneByOrFail({
+      workflowAssignmentItemId: poa.itemId,
+    })
+    const poaAtt = await AppDataSource.getRepository(QuestionnaireAttestation).findOneByOrFail({
+      workflowResponseId: poaResp.id,
+    })
+    expect(poaAtt.consentVersions.map((c) => c.documentKey)).toEqual([txKey, roiKey, finKey])
+    expect(poaAtt.excludedDocumentKeys).toEqual([])
+  })
+
+  it('requires parent/guardian proxy only for a known minor and allows adult self-signing when DOB is null or unlinked', async () => {
+    const txKey = `tx_${generateSlug().slice(0, 8)}`
+    await publishDoc(txKey, 'treatment')
+    const form = await publishSignatureForm([txKey])
+
+    const minorYear = new Date().getUTCFullYear() - 10
+    const minorPatient = await AppDataSource.getRepository(CdrPatient).save(
+      Object.assign(new CdrPatient(), {
+        orgId: org.id,
+        sourceCaptureId: captureId,
+        givenName: 'Kid',
+        familyName: 'Minor',
+        dateOfBirth: `${minorYear}-06-15`,
         deactivatedAt: null,
       }),
     )
-    await AppDataSource.getRepository(OrgFeatureGrant).save(
-      AppDataSource.getRepository(OrgFeatureGrant).create({
-        orgId: bare.id,
-        roleKey: 'platform_admin',
-        featureKey: 'guest-workflow-access',
-        enabled: true,
+    const nullDobPatient = await AppDataSource.getRepository(CdrPatient).save(
+      Object.assign(new CdrPatient(), {
+        orgId: org.id,
+        sourceCaptureId: captureId,
+        givenName: 'NoDob',
+        familyName: 'Patient',
+        dateOfBirth: null,
+        deactivatedAt: null,
       }),
     )
-    const foreign = await createAssignment(
-      AppDataSource,
-      operatorPrincipal(author.id, bare.id, bare.slug),
-      {
-        recipientName: 'Foreign',
-        verificationPolicy: 'none',
-        items: [],
-      },
-    )
-    await expect(
-      addAssignmentItem(AppDataSource, foreign, { definitionSlug: slug }),
-    ).rejects.toThrow(/not enabled/)
 
-    const quiet = await createAssignment(AppDataSource, current, {
-      recipientName: 'Unverified',
-      verificationPolicy: 'email_otp',
-      items: [{ definitionSlug: slug }],
-    })
-    const { rawToken } = await createMagicLinkGrant(AppDataSource, {
-      assignmentId: quiet.id,
-      issuedByUserId: author.id,
-      expiresAt: quiet.expiresAt,
-      verificationRequired: true,
-    })
-    const guest = request.agent(makeTestApp(() => undefined))
-    await guest
-      .post('/guest/claim')
-      .set('X-Forwarded-For', nextClaimForwardedFor())
-      .send({ token: rawToken })
-      .expect(200)
-    const item = await AppDataSource.getRepository(WorkflowAssignmentItem).findOneByOrFail({
-      workflowAssignmentId: quiet.id,
-    })
-    const before = await AppDataSource.getRepository(QuestionnaireAttestation).count()
-    const refused = await guest.post(`/guest/items/${item.id}/attest`).send({
+    // Known minor cannot self-sign or use a caregiver proxy.
+    const minorOpen = await openGuestItem(form.slug, { patientId: minorPatient.id })
+    const minorSelf = await minorOpen.guest.post(`/guest/items/${minorOpen.itemId}/submit`).send({
       answers: {
-        legal_name: 'Ada Lovelace',
-        sign: { typedName: 'Ada Lovelace', accepted: true, proxy: null },
+        patient_name: 'Kid Minor',
+        sig: { typedName: 'Kid Minor', accepted: true, proxy: null },
       },
-      signatureSeen: {},
+      signatureSeen: minorOpen.seen,
     })
-    expect(refused.status).toBe(403)
-    expect(JSON.stringify(refused.body)).not.toContain('Ada Lovelace')
-    expect(await AppDataSource.getRepository(QuestionnaireAttestation).count()).toBe(before)
+    expect(minorSelf.status).toBe(422)
+    expect(JSON.stringify(minorSelf.body)).toContain('A parent or legal guardian must sign this')
+    expect(JSON.stringify(minorSelf.body)).not.toContain(String(minorYear))
+
+    const minorCaregiver = await minorOpen.guest
+      .post(`/guest/items/${minorOpen.itemId}/submit`)
+      .send({
+        answers: {
+          patient_name: 'Kid Minor',
+          sig: {
+            typedName: 'Caregiver Name',
+            accepted: true,
+            proxy: { relationship: 'caregiver', authority: null, authorityDescription: '' },
+          },
+        },
+        signatureSeen: minorOpen.seen,
+      })
+    expect(minorCaregiver.status).toBe(422)
+
+    // Parent/guardian proxy succeeds for the known minor.
+    await minorOpen.guest
+      .post(`/guest/items/${minorOpen.itemId}/submit`)
+      .send({
+        answers: {
+          patient_name: 'Kid Minor',
+          sig: {
+            typedName: 'Parent Minor',
+            accepted: true,
+            proxy: {
+              relationship: 'parent_guardian',
+              authority: 'parent_guardian_of_minor',
+              authorityDescription: 'Mother',
+            },
+          },
+        },
+        signatureSeen: minorOpen.seen,
+      })
+      .expect(200)
+
+    // Patient with null DOB can self-sign without blocking.
+    const nullDobOpen = await openGuestItem(form.slug, { patientId: nullDobPatient.id })
+    await nullDobOpen.guest
+      .post(`/guest/items/${nullDobOpen.itemId}/submit`)
+      .send({
+        answers: {
+          patient_name: 'NoDob Patient',
+          sig: { typedName: 'NoDob Patient', accepted: true, proxy: null },
+        },
+        signatureSeen: nullDobOpen.seen,
+      })
+      .expect(200)
   })
 
-  it('covers signature branches the main path does not take', async () => {
-    expect(signatureQuestions(null)).toEqual([])
-    expect(signatureQuestions({})).toEqual([])
-    expect(signatureQuestions({ questions: 'no' })).toEqual([])
-    expect(deviceClass(null, true)).toBe('kiosk/other')
-    expect(deviceClass('Mozilla Edg/1', false)).toBe('remote/edge')
-    expect(deviceClass('Chrome/1', false)).toBe('remote/chrome')
-    expect(deviceClass('CriOS/1', false)).toBe('remote/chrome')
-    expect(deviceClass('Firefox/1', false)).toBe('remote/firefox')
-    expect(deviceClass('FxiOS/1', true)).toBe('kiosk/firefox')
-    expect(deviceClass('Safari/1', false)).toBe('remote/safari')
-    const openedAt = new Date('2026-03-12T23:00:00.000Z')
-    expect(
+  it('enforces verification gating, append-only triggers, purge user, ON DELETE RESTRICT, and single-claim kiosk privacy', async () => {
+    const txKey = `tx_${generateSlug().slice(0, 8)}`
+    await publishDoc(txKey, 'treatment')
+    const form = await publishSignatureForm([txKey])
+
+    // Unverified guest under email_otp is gated (403).
+    const assignment = await createAssignment(
+      AppDataSource,
+      operatorPrincipal(admin.id, org.id, org.slug),
+      {
+        recipientName: 'Verify Guest',
+        recipientEmail: 'verify@example.com',
+        verificationPolicy: 'email_otp',
+        items: [{ definitionSlug: form.slug }],
+      },
+    )
+    const item = await AppDataSource.getRepository(WorkflowAssignmentItem).findOneByOrFail({
+      workflowAssignmentId: assignment.id,
+    })
+    const { rawToken, grant } = await createKioskGrant(AppDataSource, {
+      assignmentId: assignment.id,
+      issuedByUserId: admin.id,
+    })
+    expect(grant.maxUses).toBe(DEFAULT_KIOSK_GRANT_MAX_USES)
+    expect(grant.maxUses).toBe(1)
+
+    // Defense-in-depth unit assertions on recordSignaturesOnSubmit & verificationSnapshot.
+    await expect(
+      AppDataSource.transaction((manager) =>
+        recordSignaturesOnSubmit(manager, {
+          orgId: org.id,
+          schema: signatureFormSchema([txKey]),
+          responseId: 0,
+          definitionVersion: 1,
+          rawAnswers: {},
+          submittedAnswers: { sig: { accepted: true } },
+          seen: {},
+          patientId: null,
+          grantId: grant.id,
+          policy: 'email_otp',
+          verifiedAt: null,
+          kiosk: false,
+          isTest: false,
+          verified: false,
+          deliveryApp: 'care',
+          ip: null,
+          userAgent: null,
+          now: new Date(),
+        }),
+      ),
+    ).rejects.toThrow(/Verification required/)
+    expect(() =>
       verificationSnapshot({
         policy: 'email_otp',
-        verifiedAt: openedAt,
-        kiosk: true,
+        verifiedAt: null,
+        kiosk: false,
         isTest: false,
         verified: true,
-      }).method,
-    ).toBe('kiosk')
+      }),
+    ).toThrow(/Verification required/)
+
+    // Single-claim kiosk grant: first claim succeeds, second claim with same token fails (400).
+    const kioskGuest = request.agent(makeTestApp(() => undefined))
+    await kioskGuest
+      .post('/guest/claim')
+      .set('X-Forwarded-For', nextForwardedFor())
+      .send({ token: rawToken })
+      .expect(200)
+    const secondGuest = request.agent(makeTestApp(() => undefined))
+    await secondGuest
+      .post('/guest/claim')
+      .set('X-Forwarded-For', nextForwardedFor())
+      .send({ token: rawToken })
+      .expect(400)
+
+    // Kiosk submit succeeds and completes packet, revoking the grant.
+    const opened = await kioskGuest.get(`/guest/items/${item.id}`).expect(200)
+    await kioskGuest
+      .post(`/guest/items/${item.id}/submit`)
+      .send({
+        answers: {
+          patient_name: 'Verify Guest',
+          sig: { typedName: 'Verify Guest', accepted: true, proxy: null },
+        },
+        signatureSeen: seenFromItem(opened.body.signaturePresentations),
+      })
+      .expect(200)
+    const reloadedGrant = await AppDataSource.getRepository(WorkflowAccessGrant).findOneByOrFail({
+      id: grant.id,
+    })
+    expect(reloadedGrant.revokedAt).not.toBeNull()
+
+    // Triggers block app UPDATE/DELETE; ON DELETE RESTRICT blocks parent response/grant delete.
+    const resp = await AppDataSource.getRepository(WorkflowResponse).findOneByOrFail({
+      workflowAssignmentItemId: item.id,
+    })
+    await expect(
+      AppDataSource.query('UPDATE questionnaire_attestation SET typed_name = ? WHERE id > 0', [
+        'tampered',
+      ]),
+    ).rejects.toThrow(/append-only/)
+    await expect(
+      AppDataSource.query('DELETE FROM questionnaire_attestation WHERE id > 0'),
+    ).rejects.toThrow(/append-only/)
+    await expect(
+      AppDataSource.query('DELETE FROM workflow_response WHERE id = ?', [resp.id]),
+    ).rejects.toThrow()
+    await expect(
+      AppDataSource.query('DELETE FROM workflow_access_grant WHERE id = ?', [grant.id]),
+    ).rejects.toThrow()
+
+    const runner = AppDataSource.createQueryRunner()
+    try {
+      await runner.connect()
+      await expect(new QuestionnaireAttestation1745645100143().down(runner)).rejects.toThrow(
+        /evidence/,
+      )
+    } finally {
+      await runner.release()
+    }
+
+    // Purge user can DELETE from questionnaire_attestation but cannot UPDATE.
+    expect(consentPurgeTestAllowed(process.env.DB_HOST)).toBe(true)
+    const password = `${generateSlug()}${generateSlug()}`
+    const database = process.env.DB_NAME ?? 'quiver_test'
+    const hosts = ['%', 'localhost']
+    for (const host of hosts) {
+      await AppDataSource.query(`DROP USER IF EXISTS '${CONSENT_PURGE_DB_USER}'@'${host}'`)
+    }
+    const mysql = requireFromApi('mysql2/promise') as {
+      createConnection: (options: {
+        host: string
+        port: number
+        user: string
+        password: string
+        database: string
+      }) => Promise<Connection>
+    }
+    let purge: Connection | undefined
+    try {
+      for (const host of hosts) {
+        await AppDataSource.query(
+          `CREATE USER '${CONSENT_PURGE_DB_USER}'@'${host}' IDENTIFIED BY '${password}'`,
+        )
+        await AppDataSource.query(
+          `GRANT SELECT, DELETE ON \`${database}\`.questionnaire_attestation TO '${CONSENT_PURGE_DB_USER}'@'${host}'`,
+        )
+      }
+      purge = await mysql.createConnection({
+        host: process.env.DB_HOST ?? '127.0.0.1',
+        port: Number(process.env.DB_PORT ?? '3306'),
+        user: CONSENT_PURGE_DB_USER,
+        password,
+        database,
+      })
+      await expect(
+        purge.query('UPDATE questionnaire_attestation SET typed_name = ? WHERE id > 0', ['nope']),
+      ).rejects.toThrow(/append-only|denied/)
+      const [deleted] = await purge.query(
+        'DELETE FROM questionnaire_attestation WHERE workflow_response_id = ?',
+        [resp.id],
+      )
+      expect((deleted as { affectedRows?: number }).affectedRows ?? 0).toBe(1)
+    } finally {
+      await purge?.end()
+      for (const host of hosts) {
+        await AppDataSource.query(`DROP USER IF EXISTS '${CONSENT_PURGE_DB_USER}'@'${host}'`)
+      }
+    }
+  })
+
+  it('covers adult DOB self-sign, optional signature skip, missing served record, and malformed signatureSeen', async () => {
+    const txKey = `edge_${generateSlug().slice(0, 8)}`
+    await publishDoc(txKey, 'treatment')
+    const form = await publishSignatureForm([txKey])
+    expect(form.status).toBe(200)
+
+    // Adult patient (age >= 18) may self-sign.
+    const adultYear = new Date().getUTCFullYear() - 30
+    const adultPatient = await AppDataSource.getRepository(CdrPatient).save(
+      Object.assign(new CdrPatient(), {
+        orgId: org.id,
+        sourceCaptureId: captureId,
+        givenName: 'Adult',
+        familyName: 'Signer',
+        dateOfBirth: `${adultYear}-01-15`,
+        deactivatedAt: null,
+      }),
+    )
+    const adultOpen = await openGuestItem(form.slug, { patientId: adultPatient.id })
+    // Second GET hits the idempotent existing ConsentServed branch.
+    const repeatGet = await adultOpen.guest.get(`/guest/items/${adultOpen.itemId}`)
+    expect(repeatGet.status).toBe(200)
+    // Malformed signatureSeen (array instead of map) returns 409.
+    const badSeen = await adultOpen.guest.post(`/guest/items/${adultOpen.itemId}/submit`).send({
+      answers: {
+        patient_name: 'Adult Signer',
+        sig: { typedName: 'Adult Signer', accepted: true, proxy: null },
+      },
+      signatureSeen: ['bad'],
+    })
+    expect(badSeen.status).toBe(409)
+    // Valid self-sign with matching namePath sets nameEdited=false.
+    const adultSubmit = await adultOpen.guest
+      .post(`/guest/items/${adultOpen.itemId}/submit`)
+      .set('User-Agent', 'Mozilla/5.0 Firefox/128.0')
+      .send({
+        answers: {
+          patient_name: 'Adult Signer',
+          sig: { typedName: 'Adult Signer', accepted: true, proxy: null },
+        },
+        signatureSeen: adultOpen.seen,
+      })
+    expect(adultSubmit.status).toBe(200)
+    const adultResp = await AppDataSource.getRepository(WorkflowResponse).findOneByOrFail({
+      workflowAssignmentItemId: adultOpen.itemId,
+    })
+    const adultAtt = await AppDataSource.getRepository(QuestionnaireAttestation).findOneByOrFail({
+      workflowResponseId: adultResp.id,
+      questionId: 'sig',
+    })
+    expect(adultAtt.nameEdited).toBe(false)
+    expect(adultAtt.deviceClass).toBe('remote/firefox')
+
+    // Submitting without first calling GET /guest/items/:itemId fails because no ConsentServed row exists.
+    const unservedCreated = await agent
+      .post('/api/questionnaires/test-assignment')
+      .send({ definitionSlug: form.slug })
+      .expect(201)
+    const unservedGuest = request.agent(makeTestApp(() => undefined))
+    await unservedGuest
+      .post('/guest/claim')
+      .set('X-Forwarded-For', nextForwardedFor())
+      .send({ token: unservedCreated.body.grantToken })
+      .expect(200)
+    const unservedPacket = await unservedGuest.get('/guest/packet').expect(200)
+    const unservedItemId = unservedPacket.body.items[0].id as number
+    const missingServed = await unservedGuest.post(`/guest/items/${unservedItemId}/submit`).send({
+      answers: {
+        patient_name: 'Unserved Signer',
+        sig: { typedName: 'Unserved Signer', accepted: true, proxy: null },
+      },
+      signatureSeen: adultOpen.seen,
+    })
+    expect(missingServed.status).toBe(409)
+
+    // Optional signature question omitted from answers records zero attestations cleanly.
+    const optionalSchema = signatureFormSchema([txKey])
+    ;(optionalSchema.questions[1] as Record<string, unknown>).required = false
+    const optionalForm = await publishSignatureForm([txKey], { schema: optionalSchema })
+    expect(optionalForm.status).toBe(200)
+    const optOpen = await openGuestItem(optionalForm.slug)
+    const optSubmit = await optOpen.guest.post(`/guest/items/${optOpen.itemId}/submit`).send({
+      answers: { patient_name: 'No Sig Needed' },
+      signatureSeen: optOpen.seen,
+    })
+    expect(optSubmit.status).toBe(200)
+    const optResp = await AppDataSource.getRepository(WorkflowResponse).findOneByOrFail({
+      workflowAssignmentItemId: optOpen.itemId,
+    })
+    const optAtts = await AppDataSource.getRepository(QuestionnaireAttestation).find({
+      where: { workflowResponseId: optResp.id },
+    })
+    expect(optAtts).toHaveLength(0)
+
+    // Pure helper branches for coverage completeness.
+    expect(signatureQuestions(null)).toEqual([])
+    expect(deviceClass('Mozilla/5.0 Edg/120.0', true)).toBe('kiosk/edge')
+    expect(deviceClass('Chrome/120.0', false)).toBe('remote/chrome')
+    expect(deviceClass('Safari/17.0', false)).toBe('remote/safari')
+    expect(deviceClass(null, false)).toBe('remote/other')
     expect(
       verificationSnapshot({
         policy: 'none',
@@ -1287,232 +913,23 @@ describeDb('questionnaire signature', () => {
     expect(
       verificationSnapshot({
         policy: 'email_otp',
-        verifiedAt: openedAt,
+        verifiedAt: null,
         kiosk: false,
-        isTest: false,
+        isTest: true,
         verified: true,
-      }).method,
-    ).toBe('email_otp')
+      }),
+    ).toEqual({ method: 'test', verifiedAt: null })
     expect(() =>
       verificationSnapshot({
-        policy: 'knowledge',
+        policy: 'email_otp',
         verifiedAt: null,
         kiosk: false,
         isTest: false,
         verified: true,
       }),
     ).toThrow(/Verification required/)
-
-    const missingKey = `missing_${generateSlug().slice(0, 8)}`
-    await expect(
-      assertSignatureCatalogPublishable(AppDataSource, signatureSchema([missingKey])),
-    ).rejects.toThrow(/published signature document/)
-    const informational = `info_${generateSlug().slice(0, 8)}`
-    await publishConsent(informational, 'informational')
-    const wrongType = await agent
-      .post('/api/questionnaires')
-      .send({
-        slug: generateSlug(),
-        title: 'Wrong type',
-        isPhi: true,
-        schema: signatureSchema([informational]),
-      })
-      .expect(201)
-    const refusedType = await agent
-      .post(`/api/questionnaires/${wrongType.body.slug}/publish`)
-      .send({ version: wrongType.body.version })
-    expect(refusedType.status).toBe(409)
-
-    const treatment = `tx_${generateSlug().slice(0, 8)}`
-    await publishConsent(treatment, 'treatment')
-    const slug = await publishForm([treatment])
-    const opened = await claimItem(slug)
-    const doc = opened.item.body.signaturePresentations.sign[treatment]
-    const seen = { [treatment]: { version: doc.versionNumber, contentHash: doc.contentHash } }
-    const stale = await opened.guest.post(`/guest/items/${opened.itemId}/attest`).send({
-      answers: {
-        legal_name: 'Ada Lovelace',
-        sign: { typedName: 'Ada Lovelace', accepted: true, proxy: null },
-      },
-      signatureSeen: [],
-    })
-    expect(stale.status).toBe(409)
-    const partial = await opened.guest.post(`/guest/items/${opened.itemId}/attest`).send({
-      answers: {
-        legal_name: 'Ada Lovelace',
-        sign: { typedName: 'Ada Lovelace', accepted: true, proxy: null },
-      },
-      signatureSeen: { [treatment]: null },
-    })
-    expect(partial.status).toBe(409)
-    await opened.guest
-      .post(`/guest/items/${opened.itemId}/attest`)
-      .unset('User-Agent')
-      .send({
-        answers: {
-          legal_name: 'Ada Lovelace',
-          sign: { typedName: 'Ada Lovelace', accepted: true, proxy: null },
-        },
-        signatureSeen: seen,
-      })
-      .expect(200)
-    const elsewhere = await AppDataSource.getRepository(Org).save(
-      Object.assign(new Org(), {
-        name: `Other patient ${generateSlug()}`,
-        type: PLATFORM_ORG_TYPE_CODE,
-        isHipaaCe: false,
-        deactivatedAt: null,
-      }),
-    )
-    const run = await AppDataSource.getRepository(CdrIngestionRun).save(
-      Object.assign(new CdrIngestionRun(), {
-        orgId: elsewhere.id,
-        slug: generateSlug(),
-        importMechanism: 2,
-        sourceRef: 'signature',
-        startedAt: new Date('2026-01-01T00:00:00.000Z'),
-        status: 'succeeded',
-      }),
-    )
-    const capture = await AppDataSource.getRepository(CdrSourceCapture).save(
-      Object.assign(new CdrSourceCapture(), {
-        orgId: elsewhere.id,
-        slug: generateSlug(),
-        firstRunId: run.id,
-        lastRunId: run.id,
-        ehrSystem: 1,
-        ehrRecordKind: 'patient',
-        ehrRecordId: generateSlug(),
-        payloadHash: 'd'.repeat(64),
-        hashVersion: 1,
-        rawPayload: {},
-        firstSeenAt: new Date('2026-01-01T00:00:00.000Z'),
-        lastSeenAt: new Date('2026-01-01T00:00:00.000Z'),
-      }),
-    )
-    const stranger = await AppDataSource.getRepository(CdrPatient).save(
-      Object.assign(new CdrPatient(), {
-        orgId: elsewhere.id,
-        sourceCaptureId: capture.id,
-        givenName: 'Other',
-        familyName: 'Org',
-        dateOfBirth: null,
-        deactivatedAt: null,
-      }),
-    )
-    const second = await claimItem(slug)
-    const secondDoc = second.item.body.signaturePresentations.sign[treatment]
-    const secondAssignment = await AppDataSource.getRepository(WorkflowAssignment).findOneByOrFail({
-      slug: second.assignment.body.assignmentSlug,
-    })
-    secondAssignment.subjectPatientId = stranger.id
-    await AppDataSource.getRepository(WorkflowAssignment).save(secondAssignment)
-    await second.guest
-      .post(`/guest/items/${second.itemId}/attest`)
-      .set('User-Agent', 'Mozilla/5.0 Safari/17')
-      .send({
-        answers: {
-          legal_name: 'Ada Lovelace',
-          sign: { typedName: 'Ada Lovelace', accepted: true, proxy: null },
-        },
-        signatureSeen: {
-          [treatment]: { version: secondDoc.versionNumber, contentHash: secondDoc.contentHash },
-        },
-      })
-      .expect(200)
-
-    const answers = { choice: 'agree' }
-    const canonical = signatureAnswersCanonical({
-      answers,
-      questionnaireVersionId: 1,
-      consents: [],
-    })
-    expect(
-      hashesMatch(
-        {
-          definitionVersion: 1,
-          consentVersions: [],
-          answersHash: createHash('sha256').update(canonical, 'utf8').digest('hex'),
-          ageReferenceDate: '2026-11-12',
-          attestedAt: openedAt,
-          proxyAuthority: null,
-          proxyAuthorityDescription: null,
-          guestGrantId: 1,
-          isKiosk: false,
-          isProxy: false,
-          kind: 'ack',
-          nameEdited: false,
-          proxyRelationship: null,
-          statementVersion: '1',
-          typedName: null,
-          verificationMethod: 'unverified',
-          verifiedAt: null,
-          signerHash: 'none',
-        } as QuestionnaireAttestation,
-        answers,
-      ),
-    ).toBe(false)
-    await agent
-      .post('/api/attestation-reviews/missing-review/resolution')
-      .send({ status: 'verified' })
-      .expect(404)
-  })
-
-  it('lets only the test purge user delete an attestation row', async () => {
-    expect(consentPurgeTestAllowed(process.env.DB_HOST)).toBe(true)
-    const password = `${generateSlug()}${generateSlug()}`
-    const database = process.env.DB_NAME ?? 'quiver_test'
-    const mysql = requireFromApi('mysql2/promise') as {
-      createConnection: (options: {
-        host: string
-        port: number
-        user: string
-        password: string
-        database: string
-      }) => Promise<{
-        query: (sql: string, values?: unknown[]) => Promise<unknown>
-        end: () => Promise<void>
-      }>
-    }
-    let purge:
-      | { query: (sql: string, values?: unknown[]) => Promise<unknown>; end: () => Promise<void> }
-      | undefined
-    try {
-      await expect(
-        AppDataSource.query('UPDATE questionnaire_attestation SET typed_name = ? WHERE id > 0', [
-          'x',
-        ]),
-      ).rejects.toThrow(/append-only/)
-      await expect(
-        AppDataSource.query('DELETE FROM questionnaire_attestation WHERE id > 0'),
-      ).rejects.toThrow(/append-only/)
-      for (const host of ['%', 'localhost']) {
-        await AppDataSource.query(`DROP USER IF EXISTS '${CONSENT_PURGE_DB_USER}'@'${host}'`)
-        await AppDataSource.query(
-          `CREATE USER '${CONSENT_PURGE_DB_USER}'@'${host}' IDENTIFIED BY '${password}'`,
-        )
-        await AppDataSource.query(
-          `GRANT SELECT, DELETE ON \`${database}\`.questionnaire_attestation TO '${CONSENT_PURGE_DB_USER}'@'${host}'`,
-        )
-      }
-      purge = await mysql.createConnection({
-        host: process.env.DB_HOST ?? '127.0.0.1',
-        port: Number(process.env.DB_PORT ?? 3306),
-        user: CONSENT_PURGE_DB_USER,
-        password,
-        database,
-      })
-      await expect(
-        purge.query('UPDATE questionnaire_attestation SET typed_name = ? WHERE id > 0', ['x']),
-      ).rejects.toThrow(/append-only|denied/)
-      const deleted = await purge.query('DELETE FROM questionnaire_attestation WHERE id > 0')
-      const header = Array.isArray(deleted) ? deleted[0] : deleted
-      expect((header as { affectedRows?: number }).affectedRows ?? 0).toBeGreaterThan(0)
-    } finally {
-      await purge?.end()
-      for (const host of ['%', 'localhost']) {
-        await AppDataSource.query(`DROP USER IF EXISTS '${CONSENT_PURGE_DB_USER}'@'${host}'`)
-      }
-    }
+    expect(() =>
+      assertSignaturePhi({ questions: [{ id: 's', type: 'signature' }] }, false),
+    ).toThrow(/requires a PHI form/)
   })
 })

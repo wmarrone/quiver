@@ -97,9 +97,9 @@ determinations:
     rationale: 'Draft row for operator agent platform tables (QVR-171) on top of version 17. platform_job_run is safe operational metadata about no person with id and slug remapped via key_remap. assistant_oauth_grant.connector_kind and assistant_deactivate_token.{state_fingerprint,payload_hash} repeat delete_rows on their delete_rows tables. This row does not authorize a prod-clone pack until Mark signs it.'
     bad_value_addendum_sha256: '80bc7960a6fc9ee01034ceb51a2cf52ab6b3f28a3add55c9cb78a7384eecf7e7'
   - map_version: 19
-    map_sha256: '9696fa466bcbf001a5f2aaddb23a07fab8f0168d33f4dcb1d3ae6cfadeb2c7c5'
-    date: 2026-11-29
+    map_sha256: 'a091029a1d8ec2c43cf848ca832afcdbdb55262356b1906147bcb48161cbb4af'
+    date: 2026-11-30
     determiner: draft
     role: unsigned
-    rationale: 'Draft row for the questionnaire signature tables (QVR-52) on top of version 18. questionnaire_attestation and attestation_review are delete_rows. Insert-only signature evidence is removed rather than unlinked. This row does not authorize a prod-clone pack until Mark signs it.'
+    rationale: 'Draft row for the questionnaire signature table (QVR-52) on top of version 18. questionnaire_attestation is delete_rows. Insert-only signature evidence is removed rather than unlinked. This row does not authorize a prod-clone pack until Mark signs it.'
     bad_value_addendum_sha256: '80bc7960a6fc9ee01034ceb51a2cf52ab6b3f28a3add55c9cb78a7384eecf7e7'
