@@ -205,6 +205,14 @@ Users with the **Clinical Data Review** feature (`cdr.clinical-review.read`) can
 
 Platform operators reach the same UI from **Platform admin → Organizations → {practice} → Clinical Data Review** on the org detail page (Audiology / ENT practices), or directly at `/admin/orgs/{slug}/clinical-review` (uses `X-Org-Context`).
 
+### Patient intake view (kill switch & rollout)
+
+The read-only **Patient Intake** card on patient detail (both `/clinical-review/{slug}` and `/admin/orgs/{orgSlug}/clinical-review/{slug}`) is gated by the DB-only platform setting `platform.patient_intake_view_enabled` (**Platform admin → Platform settings → Patient intake view**).
+
+- **Off by default, fail-closed, DB-only:** the switch defaults to `false`, returns `false` if unreadable, and ignores environment variables so every change stays an audited Platform settings update. No separate feature key is required; users who already hold `cdr.clinical-review.read` and `canAccessPhi` see the card once enabled.
+- **Per-practice rollout:** individual practices only receive imported Suno intake snapshots once an operator assigns that practice's Suno form ID. Practices without a form assignment display **Intake not connected**; connected practices without a submitted intake for a patient display **No intake on file**; environments where the intake import reader is not yet wired display **Intake import is not yet active.**
+- **Read-only display:** snapshots render strictly as plain text pinned to their stamped template version. Unverified concepts display **Not available**; mapped unanswered concepts display **Not answered**; missing clinically required concepts appear in an **Incomplete: missing …** banner; Section V consents render as **Imported from Suno** records (never writing Care `consent_decision` rows).
+
 After deploying billing projection changes, **re-upload** the Line Items CSV (same file is fine — capture dedupes, fact rows re-project).
 
 ## Rotate or delete token

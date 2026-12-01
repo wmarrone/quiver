@@ -260,7 +260,16 @@ flowchart LR
 
 INFRA-40 owns **assignment, grants, guest sessions, verification, and audit**. FEAT-26 owns **what the form is** (schema), **how answers are validated/scored**, and **how any surface renders it**.
 
-`stub-consulting` and `stub-patient-intake` are stored as that schema with one section and no questions. A guest consulting submit succeeds only when the body has no unknown answer keys. Any unknown key is rejected. The staff Workflows default remains `stub-consulting`. The release note for this change says that old intake stub answer keys are rejected and that consulting submits carrying stray answer keys are now rejected.
+`stub-consulting` and `stub-patient-intake` are stored as that schema with one section and no questions. A guest consulting submit succeeds only when the body has no unknown answer keys. Any unknown key is rejected. The staff Workflows default remains `stub-consulting`. The staff assignment picker excludes `stub-patient-intake` (both from the definitions list and from stub fallbacks) while Suno is the sole v1 intake capture path; the database row and assignable guest tests remain untouched. The release note for this change says that old intake stub answer keys are rejected and that consulting submits carrying stray answer keys are now rejected.
+
+### Render-only (`is_assignable = false`) definitions
+
+A `workflow_definition` row carries `is_assignable` (`tinyint(1) NOT NULL DEFAULT 1`). Definitions marked `is_assignable = 0` — and reserved render-only slugs such as `arrow-patient-intake` — act strictly as version-pinned read-only render templates for imported clinical forms (for example, Suno patient intake snapshots).
+
+- **Server-side enforcement (all paths):** staff assignment creation, item addition, grant issuance, kiosk handoff, operator test-assignment / test-response routes, and guest packet / item / draft-save / submit routes all reject non-assignable definitions with `409 Conflict` (and `/guest/claim` returns the standard opaque `400` link-invalid response without incrementing grant uses). Assignment creation validates every item definition before writing any `workflow_assignment` or `workflow_assignment_item` row.
+- **Version inheritance:** creating a new draft version of a reserved render-only slug or of any slug whose latest version has `is_assignable = false` automatically preserves `is_assignable = false`, so publishing v2+ never re-opens guest or kiosk assignment.
+- **Admin UI:** non-assignable definitions display a **Render-only (not assignable)** badge and hide the guest test link and test runner controls.
+- **Separation from Care consent/response tables:** imported intake snapshots never write to `workflow_assignment`, `workflow_response`, `workflow_access_grant`, or `consent_decision`. Section V consents stay imported Suno records badged **Imported from Suno** in the read-only staff view.
 
 ---
 
@@ -269,16 +278,21 @@ INFRA-40 owns **assignment, grants, guest sessions, verification, and audit**. F
 | Area                           | Path                                                                                                |
 | ------------------------------ | --------------------------------------------------------------------------------------------------- |
 | Zod schema + answer validation | `packages/types/src/schemas/questionnaires.ts`                                                      |
+| Intake contract & concepts     | `packages/types/src/intake/`                                                                        |
 | Item-type registry             | `packages/types/src/schemas/questionnaires/itemTypes/`                                              |
 | Question control map           | `packages/core-ui/src/components/questionnaire/questionControls.tsx`                                |
 | All-types fixture              | `packages/types/src/fixtures/testAllTypesQuestionnaire.ts`                                          |
 | THI / DHI / Mini-Cog fixtures  | `packages/types/src/fixtures/thiQuestionnaire.ts`, `dhiQuestionnaire.ts`, `miniCogQuestionnaire.ts` |
 | Mini-Cog custom renderer       | `packages/core-ui/src/components/questionnaire/custom/miniCog/`                                     |
 | Scoring service                | `apps/api/src/services/questionnaires/`                                                             |
+| Non-assignable guard           | `apps/api/src/services/workflows/assignableDefinitionGuard.ts`                                      |
 | Catalog API                    | `apps/api/src/routes/questionnaires.ts`                                                             |
 | Generic renderer               | `packages/core-ui/src/components/questionnaire/`                                                    |
 | Attribution footer component   | `packages/core-ui/src/components/questionnaire/QuestionnaireAttribution.tsx`                        |
+| Shared staff answer walk       | `apps/web/src/lib/questionnaires/staffAnswerRows.ts`                                                |
+| Staff picker filter            | `apps/web/src/lib/workflows/staffPickerDefinitions.ts`                                              |
 | Admin UI                       | `apps/web/src/routes/admin/questionnaires/`                                                         |
 | Arrow Care / Apex              | `apps/care`, `apps/apex`                                                                            |
 | Migration + seed               | `apps/api/src/migrations/1745645100033-QuestionnaireCoreAndTestQuestionnaire.ts`                    |
 | Launch drill-down seed         | `apps/api/src/migrations/1745645100035-LaunchDrillDownQuestionnaires.ts`                            |
+| Non-assignable column          | `apps/api/src/migrations/1745645100145-WorkflowDefinitionAssignable.ts`                             |
