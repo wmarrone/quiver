@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { DataSource } from 'typeorm'
 import { resetJsonEnvOverrideForTests } from '../../../config/env'
 import { PlatformSetting } from '../../../entities/PlatformSetting'
+import { isCareVisitWorkspaceEnabled } from '../../careVisitWorkspace/careVisitWorkspaceGate'
 import {
   PlatformSettingsService,
   resetPlatformSettingReadWarningsForTests,
@@ -748,20 +749,20 @@ describe('PlatformSettingsService', () => {
       expect(effective.platform.careVisitWorkspace).toBe(false)
       expect(effective.sources['platform.care_visit_workspace']).toBe('default')
 
-      const offGate = new PlatformSettingsService({
+      const offGate = {
         getRepository: () => ({ findOne: async () => null }),
-      } as unknown as DataSource)
-      await expect(offGate.getCareVisitWorkspaceEnabled()).resolves.toBe(false)
+      } as unknown as DataSource
+      await expect(isCareVisitWorkspaceEnabled(offGate, 0)).resolves.toBe(false)
 
-      const onGate = new PlatformSettingsService({
+      const onGate = {
         getRepository: () => ({ findOne: async () => ({ valueJson: true }) }),
-      } as unknown as DataSource)
-      await expect(onGate.getCareVisitWorkspaceEnabled()).resolves.toBe(true)
+      } as unknown as DataSource
+      await expect(isCareVisitWorkspaceEnabled(onGate, 0)).resolves.toBe(true)
 
-      const badGate = new PlatformSettingsService({
+      const badGate = {
         getRepository: () => ({ findOne: async () => ({ valueJson: 'true' }) }),
-      } as unknown as DataSource)
-      await expect(badGate.getCareVisitWorkspaceEnabled()).resolves.toBe(false)
+      } as unknown as DataSource
+      await expect(isCareVisitWorkspaceEnabled(badGate, 0)).resolves.toBe(false)
     } finally {
       delete process.env.PLATFORM_CARE_VISIT_WORKSPACE
       delete process.env.PLATFORM_CARE_VISIT_WORKSPACE_ENABLED

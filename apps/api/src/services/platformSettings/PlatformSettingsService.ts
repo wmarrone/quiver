@@ -33,7 +33,6 @@ import {
   readPlatformAssistantMcpOperatorOverride,
 } from '../../config/env'
 import { PlatformSetting } from '../../entities/PlatformSetting'
-import { isCareVisitWorkspaceEnabled } from '../careVisitWorkspace/careVisitWorkspaceGate'
 
 export type SunoClientOptionsFromSettings = {
   baseUrl: string
@@ -356,14 +355,6 @@ export class PlatformSettingsService {
     } catch {
       return false
     }
-  }
-
-  /**
-   * Arrow Care visit workspace & Care presenter screens rollout gate (QVR-268).
-   * DB-only, uncached, fail-closed (`false`), with zero env override (BH268P-1).
-   */
-  async getCareVisitWorkspaceEnabled(): Promise<boolean> {
-    return isCareVisitWorkspaceEnabled(this.dataSource, 0)
   }
 
   /** Uncached. 0 means no limit. A negative, fractional, or non-numeric value is `'invalid'`. */
