@@ -450,7 +450,7 @@ describe('documentController', () => {
 
     expect(res.statusCode).toBe(200)
     expect(res.body).toEqual([])
-    expect(qb.where).toHaveBeenCalledWith('d.orgId = :orgId', { orgId: 10 })
+    expect(qb.andWhere).toHaveBeenCalledWith('d.orgId = :orgId', { orgId: 10 })
     const orgHost = DOCUMENT_HOST_TYPE_BY_KEY.get('org')!
     expect(qb.andWhere).toHaveBeenCalledWith('d.hostType = :ht', { ht: orgHost.code })
     expect(qb.andWhere).toHaveBeenCalledWith('d.hostId = :hid', { hid: 10 })
