@@ -1375,6 +1375,7 @@ export {
   type SessionPrincipal,
   type SessionResponse,
 } from './api/session.js'
+export type { SunoSidecarClinicMatch, SunoSidecarClinicResponse } from './api/sunoSidecar.js'
 export type {
   OperatorDocDetailResponse,
   OperatorDocGroup,

@@ -1,4 +1,4 @@
-import { APP_ORIGIN } from './classify.js'
+import { APP_ORIGIN, APP_PATH_PREFIX, stripAppPathPrefix } from './classify.js'
 import {
   mapSelectedClinic,
   readSelectedClinicRaw,
@@ -9,7 +9,10 @@ import { composeIdentitySignals } from './usersMe.js'
 
 function hrefPathname(href: string): string | null {
   try {
-    return new URL(href, APP_ORIGIN).pathname
+    const parsed = new URL(href, APP_ORIGIN)
+    if (parsed.origin !== APP_ORIGIN) return null
+    const stripped = stripAppPathPrefix(parsed.pathname, APP_PATH_PREFIX)
+    return stripped ?? parsed.pathname
   } catch {
     return null
   }

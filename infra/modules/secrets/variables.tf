@@ -23,3 +23,8 @@ variable "recovery_window_days" {
     error_message = "recovery_window_days must be 0 or between 7 and 30 inclusive."
   }
 }
+
+variable "sidecar_signing_key_reader_role_arn" {
+  description = "IAM role ARN permitted to read the Bolt CRX3 signing key secret (channel deploy role only)."
+  type        = string
+}

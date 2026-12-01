@@ -43,6 +43,16 @@ output "cognito_assistant_app_client_name" {
   value       = aws_secretsmanager_secret.cognito_assistant_app_client.name
 }
 
+output "sidecar_signing_key_arn" {
+  description = "ARN of the Bolt CRX3 signing key secret (excluded from all_secret_arns_for_iam)."
+  value       = aws_secretsmanager_secret.sidecar_signing_key.arn
+}
+
+output "sidecar_signing_key_name" {
+  description = "Name of the Bolt CRX3 signing key secret (quiver/<env>/sidecar-signing-key)."
+  value       = aws_secretsmanager_secret.sidecar_signing_key.name
+}
+
 output "auth_domain_secret_arn_pattern" {
   description = "Wildcard ARN matching every runtime-created per-IdP client_secret. Use in IAM Resource lists, NOT for direct read."
   value       = "arn:aws:secretsmanager:${data.aws_region.current.name}:${data.aws_caller_identity.current.account_id}:secret:${local.name_prefix}/auth-domain/*"

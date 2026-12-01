@@ -6,6 +6,7 @@
 module "secrets" {
   source = "../../modules/secrets"
 
-  env         = local.env
-  kms_key_arn = local.central_cmk_arn
+  env                                 = local.env
+  kms_key_arn                         = local.central_cmk_arn
+  sidecar_signing_key_reader_role_arn = module.iam_deploy_test_role.role_arn
 }
