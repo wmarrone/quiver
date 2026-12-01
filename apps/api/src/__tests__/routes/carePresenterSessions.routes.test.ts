@@ -1,5 +1,6 @@
 import {
   CARE_PRESENTER_CLOSE_GRACE_MS,
+  CARE_PRESENTER_SCREEN_GATE_DISABLED,
   CARE_PRESENTER_SESSION_NOT_FOUND,
   CARE_PRESENTER_STALE_AFTER_MS,
 } from '@quiver/types'
@@ -66,7 +67,10 @@ function presenterAudits(auditLog: { mock: { calls: unknown[][] } }): unknown[][
   })
 }
 
-function harness(initial: Principal = principal()) {
+function harness(
+  initial: Principal = principal(),
+  opts: { careVisitWorkspaceEnabled?: boolean } = {},
+) {
   let now = new Date('2026-03-10T16:00:00Z')
   const store = createMemoryCarePresenterStore(presenterFixtures())
   const service = createCarePresenterService(store, () => now)
@@ -86,6 +90,9 @@ function harness(initial: Principal = principal()) {
       encryptedFields: {} as never,
       platformSettings: {} as never,
       carePresenterService: service,
+      ...(opts.careVisitWorkspaceEnabled !== undefined
+        ? { isCareVisitWorkspaceEnabled: async () => opts.careVisitWorkspaceEnabled === true }
+        : {}),
     }),
   )
   return {
@@ -569,6 +576,73 @@ describe('presenter session routes', () => {
         (await request(app).get(`/api/cdr/patients/${slug24('foreign')}/presenter-sessions`))
           .status,
       ).toBe(404)
+    })
+  })
+
+  describe('Care screen rollout gate (QVR-268-AC1c / BH268P-4)', () => {
+    it('refuses a non-test screen with 403 presenter_screen_gate_disabled even when client lies isTestScreen: true, writes zero rows, and leaves session open', async () => {
+      const h = harness(principal(), { careVisitWorkspaceEnabled: false })
+      const slug = (await request(h.app).post('/api/cdr/presenter-sessions').send(START)).body
+        .session.slug as string
+
+      const res = await request(h.app)
+        .post(`/api/cdr/presenter-sessions/${slug}/screens`)
+        .send({
+          kind: 'shown',
+          screenKey: 'care-audiogram',
+          readiness: 'ready',
+          isTestScreen: true,
+        })
+
+      expect(res.status).toBe(403)
+      expect(res.body.code).toBe(CARE_PRESENTER_SCREEN_GATE_DISABLED)
+
+      const history = await request(h.app).get(
+        `/api/cdr/patients/${slug24('patone')}/presenter-sessions?visit=${slug24('visitone')}`,
+      )
+      expect(history.status).toBe(200)
+      expect(history.body.items[0].screens).toHaveLength(0)
+
+      const active = await request(h.app).get('/api/cdr/presenter-sessions/active')
+      expect(active.status).toBe(200)
+      expect(active.body.session.slug).toBe(slug)
+    })
+
+    it('derives isTestScreen server-side for known test screens while the gate is off', async () => {
+      const h = harness(principal(), { careVisitWorkspaceEnabled: false })
+      const slug = (await request(h.app).post('/api/cdr/presenter-sessions').send(START)).body
+        .session.slug as string
+
+      const res = await request(h.app)
+        .post(`/api/cdr/presenter-sessions/${slug}/screens`)
+        .send({
+          kind: 'shown',
+          screenKey: 'test-display-check',
+          readiness: 'ready',
+          isTestScreen: false,
+        })
+
+      expect(res.status).toBe(200)
+      expect(res.body.screen.isTestScreen).toBe(true)
+    })
+
+    it('allows non-test Care screens when the gate is enabled and forces isTestScreen: false', async () => {
+      const h = harness(principal(), { careVisitWorkspaceEnabled: true })
+      const slug = (await request(h.app).post('/api/cdr/presenter-sessions').send(START)).body
+        .session.slug as string
+
+      const res = await request(h.app)
+        .post(`/api/cdr/presenter-sessions/${slug}/screens`)
+        .send({
+          kind: 'shown',
+          screenKey: 'care-audiogram',
+          readiness: 'ready',
+          isTestScreen: true,
+        })
+
+      expect(res.status).toBe(200)
+      expect(res.body.screen.screenKey).toBe('care-audiogram')
+      expect(res.body.screen.isTestScreen).toBe(false)
     })
   })
 })

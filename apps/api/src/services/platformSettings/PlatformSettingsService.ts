@@ -32,6 +32,7 @@ import {
   readPlatformAssistantMcpOperatorOverride,
 } from '../../config/env'
 import { PlatformSetting } from '../../entities/PlatformSetting'
+import { isCareVisitWorkspaceEnabled } from '../careVisitWorkspace/careVisitWorkspaceGate'
 
 export type SunoClientOptionsFromSettings = {
   baseUrl: string
@@ -163,6 +164,9 @@ function readEnvOverride(key: PlatformSettingKey): ScalarValue | BullseyeDefault
       if (raw === 'false') return false
       return undefined
     }
+    case 'platform.care_visit_workspace':
+      // DB-only rollout gate (BH268P-1): zero env override in any environment.
+      return undefined
     default: {
       const _exhaustive: never = key
       return _exhaustive
@@ -211,6 +215,7 @@ function payloadToFlat(
     'platform.assistant_mcp_user_per_minute': payload.platform.assistantMcpUserPerMinute,
     'platform.assistant_mcp_ip_per_minute': payload.platform.assistantMcpIpPerMinute,
     'platform.documents_reaper_enabled': payload.platform.documentsReaperEnabled,
+    'platform.care_visit_workspace': payload.platform.careVisitWorkspace,
   }
 }
 
@@ -263,6 +268,7 @@ function flatToPayload(
       assistantMcpUserPerMinute: Number(values['platform.assistant_mcp_user_per_minute']),
       assistantMcpIpPerMinute: Number(values['platform.assistant_mcp_ip_per_minute']),
       documentsReaperEnabled: values['platform.documents_reaper_enabled'] === true,
+      careVisitWorkspace: values['platform.care_visit_workspace'] === true,
     },
   }
 }
@@ -349,6 +355,14 @@ export class PlatformSettingsService {
     } catch {
       return false
     }
+  }
+
+  /**
+   * Arrow Care visit workspace & Care presenter screens rollout gate (QVR-268).
+   * DB-only, uncached, fail-closed (`false`), with zero env override (BH268P-1).
+   */
+  async getCareVisitWorkspaceEnabled(): Promise<boolean> {
+    return isCareVisitWorkspaceEnabled(this.dataSource, 0)
   }
 
   /** Uncached. 0 means no limit. A negative, fractional, or non-numeric value is `'invalid'`. */

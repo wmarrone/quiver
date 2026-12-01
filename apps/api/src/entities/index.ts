@@ -111,3 +111,4 @@ export { MarketingSupportListGuestDownloadRun } from './MarketingSupportListGues
 export { MarketingGuestOtpAttempt } from './MarketingGuestOtpAttempt'
 export { CarePresenterSession } from './CarePresenterSession'
 export { CarePresenterScreenShown } from './CarePresenterScreenShown'
+export { CareVisitWorkspace } from './CareVisitWorkspace'
