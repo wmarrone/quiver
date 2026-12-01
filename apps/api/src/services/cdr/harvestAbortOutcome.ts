@@ -4,6 +4,7 @@ import { CdrIngestionRun } from '../../entities/CdrIngestionRun'
 import { OrgEhrConnection } from '../../entities/OrgEhrConnection'
 import type { HarvestKindErrorRecord } from './harvestKindError'
 import { mergeIncrementalState, mergePendingNestedPolicyPatientEhrIds } from './harvestState'
+import { LostOrgIngestLeaseError } from './orgIngestLease'
 
 /** Sentinel thrown inside `CdrHarvestService` when a visit-window time budget aborts the run. */
 export class HarvestBudgetAbortedError extends Error {
@@ -14,9 +15,19 @@ export class HarvestBudgetAbortedError extends Error {
 }
 
 export function isHarvestAbortError(err: unknown, signal?: AbortSignal): boolean {
+  if (err instanceof LostOrgIngestLeaseError) return false
+  if (signal?.reason instanceof LostOrgIngestLeaseError) return false
   if (err instanceof HarvestBudgetAbortedError) return true
   if (err instanceof Error && err.name === 'AbortError') return true
   return signal?.aborted === true
+}
+
+export function throwIfHarvestSignalAborted(signal?: AbortSignal): void {
+  if (!signal?.aborted) return
+  if (signal.reason instanceof LostOrgIngestLeaseError) {
+    throw signal.reason
+  }
+  throw new HarvestBudgetAbortedError()
 }
 
 export function shouldStopHarvestForAuthError(

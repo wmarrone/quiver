@@ -1,23 +1,29 @@
 import type { DataSource } from 'typeorm'
 import { randomUUID } from 'node:crypto'
-import { CDR_AUDIT_ACTIONS } from '../../audit/cdrAuditActions'
-import { getAuthSystemAuditOrgId } from '../../config/env'
 import { CdrIngestionRun } from '../../entities/CdrIngestionRun'
 import type { Org } from '../../entities/Org'
 import { OrgEhrConnection } from '../../entities/OrgEhrConnection'
-import { appendAuditEvent } from '../audit/AuditLogWriter'
 import type { EncryptedFieldService } from '../crypto/EncryptedFieldService'
 import type { PlatformSettingsService } from '../platformSettings/PlatformSettingsService'
 import { CdrHarvestService } from './CdrHarvestService'
 import { isOrgDueForScheduledHarvest } from './autoSyncSchedule'
+import {
+  auditScheduledHarvestOrgTerminals,
+  auditScheduledHarvestTickStart,
+  listAutoSyncEligibleConnections,
+  type EligibleAutoSyncConnection,
+} from './eligibleAutoSyncConnections'
 import { OrgIngestBusyError } from './ingestRunRegistry'
 import {
-  acquireOrgIngestLease,
   LostOrgIngestLeaseError,
   releaseOrgIngestLease,
   renewOrgIngestLease,
   type OrgIngestLeaseClass,
 } from './orgIngestLease'
+import {
+  acquireScheduledOrgIngestLeaseWithWait,
+  withScheduledHarvestPriority,
+} from './scheduledHarvestPriority'
 import {
   interruptStaleRunningIngests,
   SCHEDULED_INCREMENTAL_SOURCE_REF,
@@ -33,9 +39,6 @@ import { tryCreateHarvestSplitGet } from './sunoSplit/createHarvestSplitGet'
 export const SCHEDULED_FAILURE_PAUSE_THRESHOLD = 3
 
 const CAP_BUSY_SKIP_REASONS = new Set(['concurrency-cap', 'heavy-cap', 'already-running'])
-
-const HARVEST_AUDIT_IP = '127.0.0.1'
-const HARVEST_AUDIT_PATH = '/internal/cdr-harvest'
 
 export function kindsSucceededFromErrorsSummary(errorsSummary: unknown): string[] {
   if (errorsSummary == null || typeof errorsSummary !== 'object') return []
@@ -79,9 +82,14 @@ export type ScheduledHarvestJobDeps = {
   createHarvestService?: () => CdrHarvestService
   now?: () => Date
   holderId?: string
+  signal?: AbortSignal
+  priorityWaitMs?: number
+  priorityPollMs?: number
+  priorityTtlMs?: number
+  sleep?: (ms: number, signal?: AbortSignal) => Promise<void>
 }
 
-type DueConnection = { org: Org; connection: OrgEhrConnection }
+type DueConnection = EligibleAutoSyncConnection
 
 export async function listDueScheduledHarvestConnections(
   dataSource: DataSource,
@@ -89,32 +97,13 @@ export async function listDueScheduledHarvestConnections(
   now: Date,
   orgFilter?: { orgId?: number; orgSlug?: string },
 ): Promise<DueConnection[]> {
-  const connRepo = dataSource.getRepository(OrgEhrConnection)
-  const qb = connRepo
-    .createQueryBuilder('c')
-    .innerJoinAndSelect('c.org', 'org')
-    .where('c.auto_sync_enabled = 1')
-    .andWhere('c.auto_sync_paused_at IS NULL')
-    .andWhere('c.last_test_status = :ok', { ok: 'success' })
-    .andWhere('org.ehr_system IS NOT NULL')
-    .andWhere('org.ehr_practice_id IS NOT NULL')
-
-  if (orgFilter?.orgId != null) {
-    qb.andWhere('c.org_id = :orgId', { orgId: orgFilter.orgId })
-  }
-  if (orgFilter?.orgSlug != null) {
-    qb.andWhere('org.slug = :slug', { slug: orgFilter.orgSlug })
-  }
-
-  const rows = await qb.getMany()
+  const rows = await listAutoSyncEligibleConnections(dataSource, orgFilter)
   const forceOrg = orgFilter?.orgId != null || orgFilter?.orgSlug != null
   const due: DueConnection[] = []
-  for (const connection of rows) {
-    const org = connection.org
-    if (org == null) continue
+  for (const item of rows) {
     // `--org` ignores the due clock but still requires enabled / not paused / test ok.
-    if (forceOrg || isOrgDueForScheduledHarvest(connection, platformDefaultMinutes, now)) {
-      due.push({ org, connection })
+    if (forceOrg || isOrgDueForScheduledHarvest(item.connection, platformDefaultMinutes, now)) {
+      due.push(item)
     }
   }
   return due
@@ -223,68 +212,6 @@ function logTickAllSkippedIfNeeded(
   console.log(`[cdr-harvest] tick-all-skipped due=${dueCount} harvested=0`)
 }
 
-async function auditScheduledHarvestTickStart(
-  dataSource: DataSource,
-  holder: string,
-  dueOrgCount: number,
-): Promise<void> {
-  const systemOrgId = getAuthSystemAuditOrgId()
-  await appendAuditEvent(dataSource, {
-    action: CDR_AUDIT_ACTIONS.scheduledHarvest.tickStart,
-    actorUserId: null,
-    actorOrgId: systemOrgId,
-    effectiveOrgId: systemOrgId,
-    resourceType: 'cdr_scheduled_harvest',
-    resourceId: systemOrgId,
-    details: {
-      holder,
-      dueOrgCount,
-    },
-    ipAddress: HARVEST_AUDIT_IP,
-    requestPath: HARVEST_AUDIT_PATH,
-    requestMethod: 'POST',
-  })
-}
-
-async function auditScheduledHarvestOrgTerminal(
-  dataSource: DataSource,
-  result: ScheduledHarvestOrgResult,
-): Promise<void> {
-  const details: Record<string, unknown> = {
-    orgSlug: result.orgSlug,
-    status: result.status,
-    sourceRef: SCHEDULED_INCREMENTAL_SOURCE_REF,
-  }
-  if (result.runSlug != null) details.runSlug = result.runSlug
-  if (result.skipReason != null) details.skipReason = result.skipReason
-  await appendAuditEvent(dataSource, {
-    action: CDR_AUDIT_ACTIONS.scheduledHarvest.orgTerminal,
-    actorUserId: null,
-    actorOrgId: getAuthSystemAuditOrgId(),
-    effectiveOrgId: result.orgId,
-    resourceType: 'org',
-    resourceId: result.orgId,
-    details,
-    ipAddress: HARVEST_AUDIT_IP,
-    requestPath: HARVEST_AUDIT_PATH,
-    requestMethod: 'POST',
-  })
-}
-
-async function auditScheduledHarvestOrgTerminals(
-  dataSource: DataSource,
-  results: ScheduledHarvestOrgResult[],
-): Promise<void> {
-  for (const row of results) {
-    try {
-      await auditScheduledHarvestOrgTerminal(dataSource, row)
-    } catch (err) {
-      // Must not reject the tick or bump the failure streak. Do not log status=failed.
-      console.error(`[cdr-harvest] org=${row.orgSlug} audit-terminal-failed`, err)
-    }
-  }
-}
-
 async function harvestDueOrg(opts: {
   dataSource: DataSource
   harvestService: CdrHarvestService
@@ -293,6 +220,11 @@ async function harvestDueOrg(opts: {
   caps: { maxConcurrent: number; maxConcurrentHeavy: number }
   item: DueConnection
   onAcquired: () => void
+  signal?: AbortSignal
+  priorityWaitMs?: number
+  priorityPollMs?: number
+  priorityTtlMs?: number
+  sleep?: (ms: number, signal?: AbortSignal) => Promise<void>
 }): Promise<ScheduledHarvestOrgResult> {
   const { org, connection } = opts.item
   const inProgressFeed =
@@ -311,13 +243,18 @@ async function harvestDueOrg(opts: {
   let held = false
 
   try {
-    const acquired = await acquireOrgIngestLease(opts.dataSource, {
+    const acquired = await acquireScheduledOrgIngestLeaseWithWait(opts.dataSource, {
       orgId: org.id,
       holder: opts.holder,
       class: leaseClass,
       countTowardCap: true,
       caps: opts.caps,
-      now: opts.nowFn(),
+      nowFn: opts.nowFn,
+      waitMs: opts.priorityWaitMs,
+      pollMs: opts.priorityPollMs,
+      priorityTtlMs: opts.priorityTtlMs,
+      signal: opts.signal,
+      sleep: opts.sleep,
     })
     opts.onAcquired()
     if (!acquired.ok) {
@@ -344,7 +281,8 @@ async function harvestDueOrg(opts: {
       importPendingFeedFiles: true,
       drainUntilEmpty: connection.pendingFileImportAt != null,
       splitGet,
-      onHeartbeat: () => renewOrgIngestLease(opts.dataSource, org.id, opts.holder),
+      onHeartbeat: () =>
+        renewOrgIngestLease(opts.dataSource, org.id, opts.holder, { now: opts.nowFn() }),
     })
 
     const runRow = await opts.dataSource.getRepository(CdrIngestionRun).findOne({
@@ -493,12 +431,28 @@ export async function runScheduledHarvestTick(
       caps,
       item,
       onAcquired,
+      signal: deps.signal,
+      priorityWaitMs: deps.priorityWaitMs,
+      priorityPollMs: deps.priorityPollMs,
+      priorityTtlMs: deps.priorityTtlMs,
+      sleep: deps.sleep,
     })
 
-  const incrementalWave = launchDueWave(incrementals, runItem)
-  await Promise.all(incrementalWave.map((row) => row.acquired))
-  const fullWave = launchDueWave(fulls, runItem)
-  await Promise.all(fullWave.map((row) => row.acquired))
+  const { incrementalWave, fullWave } =
+    due.length > 0
+      ? await withScheduledHarvestPriority(
+          deps.dataSource,
+          holder,
+          async () => {
+            const incWave = launchDueWave(incrementals, runItem)
+            await Promise.all(incWave.map((row) => row.acquired))
+            const fWave = launchDueWave(fulls, runItem)
+            await Promise.all(fWave.map((row) => row.acquired))
+            return { incrementalWave: incWave, fullWave: fWave }
+          },
+          { now: nowFn, ttlMs: deps.priorityTtlMs },
+        )
+      : { incrementalWave: [], fullWave: [] }
 
   const finishedOrgs = [...incrementals, ...fulls]
   const settled = await Promise.allSettled([

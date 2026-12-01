@@ -73,6 +73,7 @@ import {
   HarvestBudgetAbortedError,
   isHarvestAbortError,
   shouldStopHarvestForAuthError,
+  throwIfHarvestSignalAborted,
 } from './harvestAbortOutcome'
 import { appendAuditEvent } from '../audit/AuditLogWriter'
 import { CDR_AUDIT_ACTIONS } from '../../audit/cdrAuditActions'
@@ -741,7 +742,7 @@ export class CdrHarvestService {
         }
       }
       for (const kind of harvestOrder) {
-        if (feed?.signal?.aborted) throw new HarvestBudgetAbortedError()
+        throwIfHarvestSignalAborted(feed?.signal)
         if (
           !feedImported &&
           kind === 'patient' &&
@@ -852,6 +853,9 @@ export class CdrHarvestService {
           await heartbeat.tick(true)
         } catch (e) {
           if (e instanceof LostOrgIngestLeaseError) throw e
+          if (feed?.signal?.reason instanceof LostOrgIngestLeaseError) {
+            throw feed.signal.reason
+          }
           if (isHarvestAbortError(e, feed?.signal)) throw new HarvestBudgetAbortedError()
           const kindError = harvestKindErrorFromException(kind, e)
           kindErrors.push(kindError)
