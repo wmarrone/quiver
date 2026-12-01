@@ -257,4 +257,42 @@ describe('AudiogramChart', () => {
     expect(uGlyphXs).toHaveLength(2)
     expect(uGlyphXs[0]!).toBeLessThan(uGlyphXs[1]!)
   })
+
+  it('pads the frequency axis so edge symbols and offset BC brackets at 125 Hz and 8000 Hz are not clipped', () => {
+    const edgeBcAudg = parseAudgData({
+      noahStandardVersion: '500',
+      ears: [
+        {
+          earSide: 'right',
+          stimulusOutput: 'BC',
+          transducer: 'bone',
+          tonePoints: [{ frequencyHz: 125, levelDb: 50, status: 'Normal', masked: true }],
+        },
+        {
+          earSide: 'left',
+          stimulusOutput: 'BC',
+          transducer: 'bone',
+          tonePoints: [{ frequencyHz: 8000, levelDb: 60, status: 'Normal', masked: true }],
+        },
+      ],
+    })!
+    const { container } = render(<AudiogramChart audg={edgeBcAudg} />)
+    const clipRect = container.querySelector('clipPath rect')
+    expect(clipRect).not.toBeNull()
+    const clipLeft = Number(clipRect!.getAttribute('x'))
+    const clipRight = clipLeft + Number(clipRect!.getAttribute('width'))
+
+    const bcPaths = [...container.querySelectorAll('.recharts-line-dots path')].map(
+      (p) => p.getAttribute('d') ?? '',
+    )
+    expect(bcPaths).toHaveLength(2)
+
+    const xsFromPath = (d: string) =>
+      [...d.matchAll(/[ML]\s*(-?\d+(?:\.\d+)?)\s+(-?\d+(?:\.\d+)?)/g)].map((m) => Number(m[1]))
+
+    const rightBcXs = xsFromPath(bcPaths[0]!)
+    const leftBcXs = xsFromPath(bcPaths[1]!)
+    expect(Math.min(...rightBcXs)).toBeGreaterThanOrEqual(clipLeft)
+    expect(Math.max(...leftBcXs)).toBeLessThanOrEqual(clipRight)
+  })
 })

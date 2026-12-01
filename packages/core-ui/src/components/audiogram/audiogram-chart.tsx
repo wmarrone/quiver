@@ -385,6 +385,7 @@ function AudiogramChartBody({
               scale="log"
               dataKey="frequencyHz"
               domain={frequencyAxis.domain}
+              padding={{ left: 16, right: 16 }}
               allowDataOverflow
               ticks={frequencyAxis.ticks}
               tickFormatter={formatAudiogramFrequencyTick}
