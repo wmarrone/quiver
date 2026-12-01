@@ -387,7 +387,7 @@ describe('presenter session routes', () => {
     })
 
     it('records p01-before-testing (isTestScreen: false) and enforces feature, PHI, and strict payload gates (QVR-225-AC3)', async () => {
-      const h = harness()
+      const h = harness(principal(), { careVisitWorkspaceEnabled: true })
       const slug = (await request(h.app).post('/api/cdr/presenter-sessions').send(START)).body
         .session.slug as string
       const p01Body = {
@@ -638,14 +638,12 @@ describe('presenter session routes', () => {
       const slug = (await request(h.app).post('/api/cdr/presenter-sessions').send(START)).body
         .session.slug as string
 
-      const res = await request(h.app)
-        .post(`/api/cdr/presenter-sessions/${slug}/screens`)
-        .send({
-          kind: 'shown',
-          screenKey: 'care-audiogram',
-          readiness: 'ready',
-          isTestScreen: true,
-        })
+      const res = await request(h.app).post(`/api/cdr/presenter-sessions/${slug}/screens`).send({
+        kind: 'shown',
+        screenKey: 'care-audiogram',
+        readiness: 'ready',
+        isTestScreen: true,
+      })
 
       expect(res.status).toBe(403)
       expect(res.body.code).toBe(CARE_PRESENTER_SCREEN_GATE_DISABLED)
@@ -666,14 +664,12 @@ describe('presenter session routes', () => {
       const slug = (await request(h.app).post('/api/cdr/presenter-sessions').send(START)).body
         .session.slug as string
 
-      const res = await request(h.app)
-        .post(`/api/cdr/presenter-sessions/${slug}/screens`)
-        .send({
-          kind: 'shown',
-          screenKey: 'test-display-check',
-          readiness: 'ready',
-          isTestScreen: false,
-        })
+      const res = await request(h.app).post(`/api/cdr/presenter-sessions/${slug}/screens`).send({
+        kind: 'shown',
+        screenKey: 'test-display-check',
+        readiness: 'ready',
+        isTestScreen: false,
+      })
 
       expect(res.status).toBe(200)
       expect(res.body.screen.isTestScreen).toBe(true)
@@ -684,14 +680,12 @@ describe('presenter session routes', () => {
       const slug = (await request(h.app).post('/api/cdr/presenter-sessions').send(START)).body
         .session.slug as string
 
-      const res = await request(h.app)
-        .post(`/api/cdr/presenter-sessions/${slug}/screens`)
-        .send({
-          kind: 'shown',
-          screenKey: 'care-audiogram',
-          readiness: 'ready',
-          isTestScreen: true,
-        })
+      const res = await request(h.app).post(`/api/cdr/presenter-sessions/${slug}/screens`).send({
+        kind: 'shown',
+        screenKey: 'care-audiogram',
+        readiness: 'ready',
+        isTestScreen: true,
+      })
 
       expect(res.status).toBe(200)
       expect(res.body.screen.screenKey).toBe('care-audiogram')
