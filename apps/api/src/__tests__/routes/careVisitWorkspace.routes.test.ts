@@ -121,6 +121,7 @@ interface HarnessOptions {
   row?: CareVisitWorkspaceRow | null
   priorEval?: PriorEvaluationContextRow | null
   priorHolds?: PriorReferralHoldCandidate[]
+  priorHoldsTruncated?: boolean
   useTestSchemas?: boolean
   auditError?: Error | null
 }
@@ -152,7 +153,10 @@ function buildHarness(opts: HarnessOptions = {}) {
     }),
     findWorkspace: vi.fn(async () => storedRow),
     findPriorEvaluationContext: vi.fn(async () => opts.priorEval ?? null),
-    listPriorReferralHoldCandidates: vi.fn(async () => opts.priorHolds ?? []),
+    listPriorReferralHoldCandidates: vi.fn(async () => ({
+      candidates: opts.priorHolds ?? [],
+      truncated: opts.priorHoldsTruncated ?? false,
+    })),
     upsertSectionAtomic: vi.fn(async (params, beforeCommit) => {
       if (params.orgId !== ORG_ID || params.patientSlug !== PATIENT_SLUG || params.visitSlug !== VISIT_SLUG) {
         return { kind: 'not_found' as const }
@@ -358,6 +362,34 @@ describe('care visit workspace routes (QVR-268)', () => {
         },
       )
       expect(JSON.stringify(h.warn.mock.calls)).not.toContain('patient-note-never-logged')
+    })
+
+    it('sets priorReferralHoldUnknown=true and warns when the 25-visit prior-hold walk hits its limit unresolved (FLO268C-2)', async () => {
+      const h = buildHarness({
+        useTestSchemas: true,
+        priorHolds: [
+          {
+            visitSlug: PRIOR_VISIT_SLUG,
+            visitDate: '2026-11-10',
+            intakeReview: { done: true },
+            resultsOutcome: null,
+          },
+        ],
+        priorHoldsTruncated: true,
+      })
+      const res = await request(h.app).get(
+        `/api/cdr/patients/${PATIENT_SLUG}/visits/${VISIT_SLUG}/workspace`,
+      )
+      expect(res.status).toBe(200)
+      expect(res.body.activePriorReferralHold).toBeNull()
+      expect(res.body.priorReferralHoldUnknown).toBe(true)
+      expect(h.warn).toHaveBeenCalledWith(
+        expect.stringContaining('reached candidate limit without resolution'),
+        {
+          visitSlug: VISIT_SLUG,
+          limit: 25,
+        },
+      )
     })
 
     it('fails closed with 500 when GET audit fails (AC6d)', async () => {

@@ -591,4 +591,131 @@ describeDb('care visit workspace against MySQL (QVR-268)', () => {
       }
     }
   })
+
+  it('sets priorReferralHoldUnknown=true when the 25-visit hold walk hits its limit unresolved (FLO268C-2)', async () => {
+    const org = await seedOrg(AppDataSource, { name: 'Care Walk Limit Org', type: PRACTICE })
+    orgIds.push(org.id)
+    const user = await seedUser(AppDataSource, {
+      orgId: org.id,
+      email: `walk-${generateSlug()}@example.test`,
+    })
+    const { makePatient, makeType, makeVisit } = await seedCdrContext(org.id)
+    const testingType = await makeType('Testing Walk', 'testing')
+
+    const patient26 = await makePatient('WalkLimit26')
+    const patient25 = await makePatient('WalkLimit25')
+
+    const store = createTypeormCareVisitWorkspaceStore(AppDataSource)
+    const svc = createCareVisitWorkspaceService(store, {
+      sectionSchemas: testSchemas,
+      statusExtractors: testExtractors,
+    })
+
+    const baseMs = Date.parse('2026-01-01T12:00:00.000Z')
+    const dayMs = 24 * 60 * 60 * 1000
+
+    // Patient A: 26 earlier visits. Oldest (#1) has an active hold; #2..#26 are neutral.
+    const priorVisits26: CdrVisit[] = []
+    for (let i = 1; i <= 26; i += 1) {
+      const v = await makeVisit({
+        patientId: patient26.id,
+        appointmentTypeId: testingType.id,
+        scheduledAt: new Date(baseMs + i * dayMs),
+      })
+      priorVisits26.push(v)
+      await svc.patchSection(
+        {
+          orgId: org.id,
+          actorUserId: user.id,
+          actingAsUserId: null,
+          patientSlug: patient26.slug,
+          visitSlug: v.slug,
+          sectionKey: 'intakeReview',
+          expectedVersion: 0,
+          payload: i === 1 ? { done: true, hold: true } : { done: true },
+        },
+        async () => {},
+      )
+    }
+    const currentVisit26 = await makeVisit({
+      patientId: patient26.id,
+      appointmentTypeId: testingType.id,
+      scheduledAt: new Date(baseMs + 30 * dayMs),
+    })
+
+    // Walk inspects #26..#2 (25 rows), sees row #1 exists past the cap, and cannot resolve -> unknown=true.
+    const unresolvedRes = await svc.getWorkspace({
+      orgId: org.id,
+      patientSlug: patient26.slug,
+      visitSlug: currentVisit26.slug,
+    })
+    expect(unresolvedRes.kind).toBe('ok')
+    if (unresolvedRes.kind === 'ok') {
+      expect(unresolvedRes.workspace.activePriorReferralHold).toBeNull()
+      expect(unresolvedRes.workspace.priorReferralHoldUnknown).toBe(true)
+    }
+
+    // Recording clearance inside the 25-visit window (#26) resolves the walk -> unknown=false.
+    const newestPrior = priorVisits26[priorVisits26.length - 1]!
+    await svc.patchSection(
+      {
+        orgId: org.id,
+        actorUserId: user.id,
+        actingAsUserId: null,
+        patientSlug: patient26.slug,
+        visitSlug: newestPrior.slug,
+        sectionKey: 'intakeReview',
+        expectedVersion: 1,
+        payload: { done: true, cleared: true },
+      },
+      async () => {},
+    )
+    const clearedRes = await svc.getWorkspace({
+      orgId: org.id,
+      patientSlug: patient26.slug,
+      visitSlug: currentVisit26.slug,
+    })
+    expect(clearedRes.kind).toBe('ok')
+    if (clearedRes.kind === 'ok') {
+      expect(clearedRes.workspace.activePriorReferralHold).toBeNull()
+      expect(clearedRes.workspace.priorReferralHoldUnknown).toBe(false)
+    }
+
+    // Patient B: exactly 25 neutral earlier visits -> NOT truncated -> unknown=false (no off-by-one).
+    for (let i = 1; i <= 25; i += 1) {
+      const v = await makeVisit({
+        patientId: patient25.id,
+        appointmentTypeId: testingType.id,
+        scheduledAt: new Date(baseMs + i * dayMs),
+      })
+      await svc.patchSection(
+        {
+          orgId: org.id,
+          actorUserId: user.id,
+          actingAsUserId: null,
+          patientSlug: patient25.slug,
+          visitSlug: v.slug,
+          sectionKey: 'intakeReview',
+          expectedVersion: 0,
+          payload: { done: true },
+        },
+        async () => {},
+      )
+    }
+    const currentVisit25 = await makeVisit({
+      patientId: patient25.id,
+      appointmentTypeId: testingType.id,
+      scheduledAt: new Date(baseMs + 30 * dayMs),
+    })
+    const exact25Res = await svc.getWorkspace({
+      orgId: org.id,
+      patientSlug: patient25.slug,
+      visitSlug: currentVisit25.slug,
+    })
+    expect(exact25Res.kind).toBe('ok')
+    if (exact25Res.kind === 'ok') {
+      expect(exact25Res.workspace.activePriorReferralHold).toBeNull()
+      expect(exact25Res.workspace.priorReferralHoldUnknown).toBe(false)
+    }
+  })
 })

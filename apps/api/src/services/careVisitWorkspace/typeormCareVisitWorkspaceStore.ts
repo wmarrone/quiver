@@ -1,5 +1,6 @@
 import { IsNull, type DataSource, type EntityManager } from 'typeorm'
 import {
+  CARE_VISIT_WORKSPACE_PRIOR_HOLD_WALK_LIMIT,
   CARE_VISIT_WORKSPACE_SECTION_KEYS,
   QUIVER_HEARING_TEST_APPOINTMENT_TYPE_KEYS,
   generateSlug,
@@ -16,6 +17,7 @@ import type {
   CareVisitWorkspaceRow,
   CareVisitWorkspaceStore,
   PriorEvaluationContextRow,
+  PriorReferralHoldCandidatePage,
   UpsertBeforeCommitContext,
   UpsertSectionAtomicParams,
   UpsertSectionAtomicResult,
@@ -24,7 +26,6 @@ import type {
 } from './careVisitWorkspaceStore'
 
 const MYSQL_DUPLICATE_ENTRY = 'ER_DUP_ENTRY'
-const PRIOR_HOLD_CANDIDATE_LIMIT = 25
 
 /** Static allowlisted section-to-column map. No SQL identifier is ever built from request input. */
 const SECTION_COLUMN_MAP: Record<
@@ -350,8 +351,8 @@ export function createTypeormCareVisitWorkspaceStore(
       patientId,
       currentVisitId,
       currentAnchorAt,
-    ): Promise<PriorReferralHoldCandidate[]> {
-      if (currentAnchorAt == null) return []
+    ): Promise<PriorReferralHoldCandidatePage> {
+      if (currentAnchorAt == null) return { candidates: [], truncated: false }
       const rows = (await dataSource.query(
         `SELECT
            v.slug AS visitSlug,
@@ -372,15 +373,27 @@ export function createTypeormCareVisitWorkspaceStore(
            AND (w.intake_review IS NOT NULL OR w.results_outcome IS NOT NULL)
          ORDER BY v.visit_anchor_at DESC, v.id DESC
          LIMIT ?`,
-        [orgId, orgId, patientId, currentVisitId, currentAnchorAt, PRIOR_HOLD_CANDIDATE_LIMIT],
+        [
+          orgId,
+          orgId,
+          patientId,
+          currentVisitId,
+          currentAnchorAt,
+          CARE_VISIT_WORKSPACE_PRIOR_HOLD_WALK_LIMIT + 1,
+        ],
       )) as Array<Record<string, unknown>>
 
-      return rows.map((r) => ({
+      const truncated = rows.length > CARE_VISIT_WORKSPACE_PRIOR_HOLD_WALK_LIMIT
+      const pageRows = truncated
+        ? rows.slice(0, CARE_VISIT_WORKSPACE_PRIOR_HOLD_WALK_LIMIT)
+        : rows
+      const candidates: PriorReferralHoldCandidate[] = pageRows.map((r) => ({
         visitSlug: String(r.visitSlug),
         visitDate: formatDateCell(r.visitAnchorDate, r.visitAnchorAt),
         intakeReview: parseJsonCell(r.intakeReview),
         resultsOutcome: parseJsonCell(r.resultsOutcome),
       }))
+      return { candidates, truncated }
     },
 
     async upsertSectionAtomic(

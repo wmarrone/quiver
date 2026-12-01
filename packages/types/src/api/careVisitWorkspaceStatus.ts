@@ -63,11 +63,23 @@ export interface PriorReferralHoldUnparseableEvent {
   skippedCount: number
 }
 
+export const CARE_VISIT_WORKSPACE_PRIOR_HOLD_WALK_LIMIT = 25
+
+export interface PriorReferralHoldWalkOptions {
+  /** True when the store has strictly older candidate visits past `CARE_VISIT_WORKSPACE_PRIOR_HOLD_WALK_LIMIT`. */
+  truncated?: boolean
+}
+
 export interface PriorReferralHoldWalkResult {
   activePriorReferralHold: CareVisitWorkspaceActivePriorReferralHold | null
-  /** True when the walk skipped at least one unparseable prior section before finishing (BH268P-5). */
+  /**
+   * True when the walk skipped at least one unparseable prior section (BH268P-5)
+   * or hit the candidate walk limit without resolving a hold or clearance (FLO268C-2).
+   */
   priorReferralHoldUnknown: boolean
   skippedSectionCount: number
+  /** True when the walk exhausted all inspected candidates without resolving and older candidates were truncated (FLO268C-2). */
+  reachedWalkLimit: boolean
 }
 
 export type ActiveReferralHoldState =
@@ -172,10 +184,12 @@ function parseCandidateSection(
 
 /**
  * Pure newest-to-oldest prior-visit walk for carried-forward medical referral holds
- * (FLO268P-2, Bob R2 #2, Flo R2 P-7, BH268P-5).
+ * (FLO268P-2, Bob R2 #2, Flo R2 P-7, BH268P-5, FLO268C-2).
  *
  * - Never throws on unparseable stored rows: skips them, increments `skippedCount`, invokes
  *   `onUnparseable`, and sets `priorReferralHoldUnknown: true` whenever any section was skipped.
+ * - If the walk hits its candidate limit without finding a hold or clearance (`options.truncated`),
+ *   sets `priorReferralHoldUnknown: true` and `reachedWalkLimit: true`.
  * - Within a single prior visit, an active hold (`intakeReview` then `resultsOutcome`) beats
  *   clearance (`referralHoldCleared`), matching `resolveActiveReferralHoldState`.
  */
@@ -184,6 +198,7 @@ export function deriveActivePriorReferralHold(
   sectionSchemas: CareVisitWorkspaceSectionSchemaMap = CARE_VISIT_WORKSPACE_SECTION_SCHEMAS,
   extractors: CareVisitWorkspaceStatusExtractorMap = CARE_VISIT_WORKSPACE_STATUS_EXTRACTORS,
   onUnparseable?: (event: PriorReferralHoldUnparseableEvent) => void,
+  options?: PriorReferralHoldWalkOptions,
 ): PriorReferralHoldWalkResult {
   const state = { skippedCount: 0 }
 
@@ -216,6 +231,7 @@ export function deriveActivePriorReferralHold(
         },
         priorReferralHoldUnknown: state.skippedCount > 0,
         skippedSectionCount: state.skippedCount,
+        reachedWalkLimit: false,
       }
     }
     if (resultsResult?.referralHoldActive === true) {
@@ -227,6 +243,7 @@ export function deriveActivePriorReferralHold(
         },
         priorReferralHoldUnknown: state.skippedCount > 0,
         skippedSectionCount: state.skippedCount,
+        reachedWalkLimit: false,
       }
     }
     if (intakeResult?.referralHoldCleared === true || resultsResult?.referralHoldCleared === true) {
@@ -234,14 +251,17 @@ export function deriveActivePriorReferralHold(
         activePriorReferralHold: null,
         priorReferralHoldUnknown: state.skippedCount > 0,
         skippedSectionCount: state.skippedCount,
+        reachedWalkLimit: false,
       }
     }
   }
 
+  const reachedWalkLimit = options?.truncated === true
   return {
     activePriorReferralHold: null,
-    priorReferralHoldUnknown: state.skippedCount > 0,
+    priorReferralHoldUnknown: state.skippedCount > 0 || reachedWalkLimit,
     skippedSectionCount: state.skippedCount,
+    reachedWalkLimit,
   }
 }
 
