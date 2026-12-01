@@ -1,5 +1,5 @@
 import { ApiError } from '@quiver/api-client'
-import { formatOlderResultBanner } from '@quiver/care-presenter'
+import { P02_UNAIDED_RESULTS_SCREEN_ID, formatOlderResultBanner } from '@quiver/care-presenter'
 import {
   resultsOutcomeSectionSchema,
   type UnaidedResultsCounselingDto,
@@ -181,7 +181,7 @@ export function ResultsStepPanel({
             <Button
               type="button"
               size="sm"
-              onClick={() => presenter.show('p02-unaided-results')}
+              onClick={() => presenter.show(P02_UNAIDED_RESULTS_SCREEN_ID)}
               data-testid="show-p02-on-display"
             >
               Show Your Results on display

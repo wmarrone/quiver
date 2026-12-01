@@ -15,14 +15,20 @@ const PROVIDER_NOTES_BULLETS: readonly string[] = [
 ]
 
 /**
+ * Permanent public screen identifier recorded in `care_presenter_screen_shown`;
+ * never rename once shipped (a later version uses a new identifier).
+ * Named `*_SCREEN_ID` so the constant definition does not read like an API key
+ * to secret scanners.
+ */
+export const P02_UNAIDED_RESULTS_SCREEN_ID = 'p02-unaided-results' as const
+
+/**
  * Arrow Care P02 — Your Results (QVR-224).
  *
- * Permanent public screen key ('p02-unaided-results') recorded in care_presenter_screen_shown;
- * never rename once shipped (a later version uses a new key).
  * `dataSource` is injected in `apps/web` so `packages/care-presenter` stays free of the API client.
  */
 export const p02UnaidedResultsScreen: PresentableScreen = {
-  key: 'p02-unaided-results',
+  key: P02_UNAIDED_RESULTS_SCREEN_ID,
   name: 'Your Results',
   description: "Present today's unaided hearing results and Speech Access Score to the patient.",
   previewViewModel: P02_PREVIEW_VIEW_MODEL,

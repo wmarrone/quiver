@@ -13,7 +13,10 @@ import {
   type ScreenInput,
 } from '../contract'
 import { CARE_SCREENS, SCREEN_REGISTRY } from '../screens'
-import { formatOlderResultBanner } from '../careScreens/p02UnaidedResults'
+import {
+  P02_UNAIDED_RESULTS_SCREEN_ID,
+  formatOlderResultBanner,
+} from '../careScreens/p02UnaidedResults'
 import { WallApp } from '../wall/WallApp'
 
 const STAFF = 'https://app.example.test'
@@ -69,14 +72,14 @@ function renderP02OnWall(viewModel: Record<string, unknown>) {
     type: 'render',
     nonce: NONCE,
     seq: 1,
-    screenKey: 'p02-unaided-results',
+    screenKey: P02_UNAIDED_RESULTS_SCREEN_ID,
     viewModel,
     label: LABEL,
   })
 }
 
 function p02Screen(): PresentableScreen {
-  const found = CARE_SCREENS.find((s) => s.key === 'p02-unaided-results')
+  const found = CARE_SCREENS.find((s) => s.key === P02_UNAIDED_RESULTS_SCREEN_ID)
   if (found == null) throw new Error('p02-unaided-results is not registered in CARE_SCREENS')
   return found
 }
@@ -348,7 +351,7 @@ describe('QVR-224-AC4: strict 5-key allowlist, nested strictness, and hold/remov
         type: 'render',
         nonce: NONCE,
         seq: 1,
-        screenKey: 'p02-unaided-results',
+        screenKey: P02_UNAIDED_RESULTS_SCREEN_ID,
         viewModel: vm,
         label: LABEL,
       })

@@ -33,6 +33,7 @@ export {
 } from './wallMachine'
 export { CARE_SCREENS, SCREEN_REGISTRY, includeTestScreensFor } from './screens'
 export {
+  P02_UNAIDED_RESULTS_SCREEN_ID,
   P02_WALL_VIEW_MODEL_KEYS,
   formatOlderResultBanner,
   p02UnaidedResultsScreen,

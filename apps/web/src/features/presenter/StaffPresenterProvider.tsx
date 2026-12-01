@@ -1,4 +1,4 @@
-import { SCREEN_REGISTRY } from '@quiver/care-presenter'
+import { P02_UNAIDED_RESULTS_SCREEN_ID, SCREEN_REGISTRY } from '@quiver/care-presenter'
 import { useEffect, useMemo, useRef, type ReactNode } from 'react'
 import { unaidedResultsStore } from '@/features/careWorkspace/unaidedResultsStore'
 import { useSessionQuery } from '@/hooks/useSession'
@@ -27,7 +27,7 @@ function StaffScreenShowObserver() {
 
   useEffect(() => {
     const liveKey = state.liveScreenKey
-    if (session == null || liveKey !== 'p02-unaided-results') {
+    if (session == null || liveKey !== P02_UNAIDED_RESULTS_SCREEN_ID) {
       lastShownKeyRef.current = null
       return
     }

@@ -1,5 +1,9 @@
 import type { ApiClient } from '@quiver/api-client'
-import type { PresentableScreen, ScreenDataSource } from '@quiver/care-presenter'
+import {
+  P02_UNAIDED_RESULTS_SCREEN_ID,
+  type PresentableScreen,
+  type ScreenDataSource,
+} from '@quiver/care-presenter'
 import { createP02UnaidedResultsDataSource } from '@/features/careWorkspace/p02UnaidedResultsSource'
 
 export interface StaffScreenDataSourceDeps {
@@ -19,7 +23,7 @@ export interface StaffScreenDataSourceEntry {
  */
 export const STAFF_SCREEN_DATA_SOURCE_ENTRIES: readonly StaffScreenDataSourceEntry[] = [
   {
-    screenKey: 'p02-unaided-results',
+    screenKey: P02_UNAIDED_RESULTS_SCREEN_ID,
     createDataSource: (deps) => createP02UnaidedResultsDataSource(deps),
   },
 ]
