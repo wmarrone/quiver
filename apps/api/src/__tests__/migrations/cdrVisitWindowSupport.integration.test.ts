@@ -42,15 +42,18 @@ const describeOrSkip = run ? describe : describe.skip
 describeOrSkip(
   'CdrVisitWindowSupport migration & real-MySQL visit-window coordination (set QUIVER_INTEGRATION_DB=1)',
   () => {
+    let openedConnection = false
+
     beforeAll(async () => {
       if (!AppDataSource.isInitialized) {
         await AppDataSource.initialize()
+        await AppDataSource.runMigrations()
+        openedConnection = true
       }
-      await AppDataSource.runMigrations()
     })
 
     afterAll(async () => {
-      if (AppDataSource.isInitialized) {
+      if (openedConnection && AppDataSource.isInitialized) {
         await AppDataSource.destroy()
       }
     })
@@ -107,176 +110,184 @@ describeOrSkip(
           ehrPracticeId: `vw-${generateSlug()}`,
         }),
       )
-      const runRepo = AppDataSource.getRepository(CdrIngestionRun)
-      const seedRun = await runRepo.save(
-        runRepo.create({
-          orgId: org.id,
-          ehrSystem: 1,
-          importMechanism: 1,
-          sourceRef: 'suno-incremental-sync',
-          status: 'succeeded',
-          startedAt: new Date(now.getTime() - 3_600_000),
-          finishedAt: new Date(now.getTime() - 3_500_000),
-        }),
-      )
-      const capture = await AppDataSource.getRepository(CdrSourceCapture).save(
-        AppDataSource.getRepository(CdrSourceCapture).create({
-          orgId: org.id,
-          firstRunId: seedRun.id,
-          lastRunId: seedRun.id,
-          ehrSystem: 1,
-          ehrRecordKind: 'visit',
-          ehrRecordId: `cap-${generateSlug()}`,
-          payloadHash: 'a'.repeat(64),
-          hashVersion: 1,
-          rawPayload: {},
-          firstSeenAt: now,
-          lastSeenAt: now,
-        }),
-      )
-      const patient = await AppDataSource.getRepository(CdrPatient).save(
-        AppDataSource.getRepository(CdrPatient).create({
-          orgId: org.id,
-          sourceCaptureId: capture.id,
-          ehrSystem: 1,
-          ehrId: `pat-${generateSlug()}`,
-          givenName: 'Test',
-          familyName: 'Roster',
-        }),
-      )
-      const apptType = await AppDataSource.getRepository(CdrAppointmentType).save(
-        AppDataSource.getRepository(CdrAppointmentType).create({
-          orgId: org.id,
-          sourceCaptureId: capture.id,
-          ehrSystem: 1,
-          ehrId: `at-${generateSlug()}`,
-          name: 'Eval',
-          defaultDurationSeconds: 2700,
-        }),
-      )
-
-      // Active cancelled visit + soft-deleted visit
-      await AppDataSource.getRepository(CdrVisit).save([
-        AppDataSource.getRepository(CdrVisit).create({
-          orgId: org.id,
-          patientId: patient.id,
-          appointmentTypeId: apptType.id,
-          sourceCaptureId: capture.id,
-          ehrSystem: 1,
-          ehrId: `v1-${generateSlug()}`,
-          scheduledAt: new Date('2026-09-15T15:30:00.000Z'),
-          scheduledEndAt: null,
-          status: 'cancelled',
-          deactivatedAt: null,
-        }),
-        AppDataSource.getRepository(CdrVisit).create({
-          orgId: org.id,
-          patientId: patient.id,
-          appointmentTypeId: apptType.id,
-          sourceCaptureId: capture.id,
-          ehrSystem: 1,
-          ehrId: `v2-${generateSlug()}`,
-          scheduledAt: new Date('2026-09-15T15:30:00.000Z'),
-          scheduledEndAt: null,
-          status: 'scheduled',
-          deactivatedAt: new Date('2026-09-15T12:00:00.000Z'),
-        }),
-      ])
-
-      const roster = await loadVisitWindowRoster(AppDataSource, [org.id], now, false)
-      expect(roster.get(org.id)).toHaveLength(1)
-      expect(roster.get(org.id)?.[0]?.defaultDurationSeconds).toBe(2700)
-
-      // Priority gate blocks visit-window acquisition while scheduled harvest waits & acquires
-      const vwHolder = createVisitWindowLeaseHolder()
-      const schedHolder = `sched-int-${generateSlug()}`
-      const caps = { maxConcurrent: 1, maxConcurrentHeavy: 1 }
-
-      const vwAcq = await acquireOrgIngestLease(AppDataSource, {
-        orgId: org.id,
-        holder: vwHolder,
-        class: 'incremental',
-        countTowardCap: true,
-        caps,
-        now,
-        leaseMs: VISIT_WINDOW_ORG_LEASE_MS,
-        yieldToScheduled: true,
-      })
-      expect(vwAcq).toEqual({ ok: true, tookOverStale: false })
-
-      const schedAcq = await withScheduledHarvestPriority(
-        AppDataSource,
-        schedHolder,
-        async () => {
-          const blocked = await acquireOrgIngestLease(AppDataSource, {
-            orgId: org.id + 99999,
-            holder: vwHolder,
-            class: 'incremental',
-            countTowardCap: true,
-            caps,
-            now,
-            leaseMs: VISIT_WINDOW_ORG_LEASE_MS,
-            yieldToScheduled: true,
-          })
-          expect(blocked).toEqual({ ok: false, reason: 'scheduled-priority' })
-
-          return acquireScheduledOrgIngestLeaseWithWait(AppDataSource, {
+      try {
+        const runRepo = AppDataSource.getRepository(CdrIngestionRun)
+        const seedRun = await runRepo.save(
+          runRepo.create({
             orgId: org.id,
-            holder: schedHolder,
-            class: 'incremental',
-            countTowardCap: true,
-            caps,
-            nowFn: () => now,
-            waitMs: 5_000,
-            pollMs: 50,
-            sleep: async () => {
-              await releaseOrgIngestLease(AppDataSource, org.id, vwHolder)
-            },
-          })
-        },
-        { now: () => now },
-      )
-      expect(schedAcq).toEqual({ ok: true, tookOverStale: false })
-      await releaseOrgIngestLease(AppDataSource, org.id, schedHolder)
+            ehrSystem: 1,
+            importMechanism: 1,
+            sourceRef: 'suno-incremental-sync',
+            status: 'succeeded',
+            startedAt: new Date(now.getTime() - 3_600_000),
+            finishedAt: new Date(now.getTime() - 3_500_000),
+          }),
+        )
+        const capture = await AppDataSource.getRepository(CdrSourceCapture).save(
+          AppDataSource.getRepository(CdrSourceCapture).create({
+            orgId: org.id,
+            firstRunId: seedRun.id,
+            lastRunId: seedRun.id,
+            ehrSystem: 1,
+            ehrRecordKind: 'visit',
+            ehrRecordId: `cap-${generateSlug()}`,
+            payloadHash: 'a'.repeat(64),
+            hashVersion: 1,
+            rawPayload: {},
+            firstSeenAt: now,
+            lastSeenAt: now,
+          }),
+        )
+        const patient = await AppDataSource.getRepository(CdrPatient).save(
+          AppDataSource.getRepository(CdrPatient).create({
+            orgId: org.id,
+            sourceCaptureId: capture.id,
+            ehrSystem: 1,
+            ehrId: `pat-${generateSlug()}`,
+            givenName: 'Test',
+            familyName: 'Roster',
+          }),
+        )
+        const apptType = await AppDataSource.getRepository(CdrAppointmentType).save(
+          AppDataSource.getRepository(CdrAppointmentType).create({
+            orgId: org.id,
+            sourceCaptureId: capture.id,
+            ehrSystem: 1,
+            ehrId: `at-${generateSlug()}`,
+            name: 'Eval',
+            defaultDurationSeconds: 2700,
+          }),
+        )
 
-      // Real cdr_ingestion_run queries: stale 90s visit-window sweep vs scheduled-active & catch-up dedup
-      const staleVwRun = await runRepo.save(
-        runRepo.create({
+        // Active cancelled visit + soft-deleted visit
+        await AppDataSource.getRepository(CdrVisit).save([
+          AppDataSource.getRepository(CdrVisit).create({
+            orgId: org.id,
+            patientId: patient.id,
+            appointmentTypeId: apptType.id,
+            sourceCaptureId: capture.id,
+            ehrSystem: 1,
+            ehrId: `v1-${generateSlug()}`,
+            scheduledAt: new Date('2026-09-15T15:30:00.000Z'),
+            scheduledEndAt: null,
+            status: 'cancelled',
+            deactivatedAt: null,
+          }),
+          AppDataSource.getRepository(CdrVisit).create({
+            orgId: org.id,
+            patientId: patient.id,
+            appointmentTypeId: apptType.id,
+            sourceCaptureId: capture.id,
+            ehrSystem: 1,
+            ehrId: `v2-${generateSlug()}`,
+            scheduledAt: new Date('2026-09-15T15:30:00.000Z'),
+            scheduledEndAt: null,
+            status: 'scheduled',
+            deactivatedAt: new Date('2026-09-15T12:00:00.000Z'),
+          }),
+        ])
+
+        const roster = await loadVisitWindowRoster(AppDataSource, [org.id], now, false)
+        expect(roster.get(org.id)).toHaveLength(1)
+        expect(roster.get(org.id)?.[0]?.defaultDurationSeconds).toBe(2700)
+
+        // Priority gate blocks visit-window acquisition while scheduled harvest waits & acquires
+        const vwHolder = createVisitWindowLeaseHolder()
+        const schedHolder = `sched-int-${generateSlug()}`
+        const caps = { maxConcurrent: 1, maxConcurrentHeavy: 1 }
+
+        const vwAcq = await acquireOrgIngestLease(AppDataSource, {
           orgId: org.id,
-          ehrSystem: 1,
-          importMechanism: 1,
-          sourceRef: VISIT_WINDOW_TIER2_SOURCE_REF,
-          status: 'running',
-          startedAt: new Date(now.getTime() - 120_000),
-          updatedAt: new Date(now.getTime() - 120_000),
-        }),
-      )
-      // Force updated_at past 90s since TypeORM @UpdateDateColumn sets current timestamp on insert
-      await AppDataSource.query(
-        `UPDATE cdr_ingestion_run SET updated_at = ? WHERE id = ?`,
-        [new Date(now.getTime() - 120_000), staleVwRun.id],
-      )
+          holder: vwHolder,
+          class: 'incremental',
+          countTowardCap: true,
+          caps,
+          now,
+          leaseMs: VISIT_WINDOW_ORG_LEASE_MS,
+          yieldToScheduled: true,
+        })
+        expect(vwAcq).toEqual({ ok: true, tookOverStale: false })
 
-      const swept = await interruptStaleRunningIngests(AppDataSource, { now })
-      expect(swept).toBeGreaterThanOrEqual(1)
-      const reloadedStale = await runRepo.findOneByOrFail({ id: staleVwRun.id })
-      expect(reloadedStale.status).toBe('interrupted')
+        const schedAcq = await withScheduledHarvestPriority(
+          AppDataSource,
+          schedHolder,
+          async () => {
+            const blocked = await acquireOrgIngestLease(AppDataSource, {
+              orgId: org.id + 99999,
+              holder: vwHolder,
+              class: 'incremental',
+              countTowardCap: true,
+              caps,
+              now,
+              leaseMs: VISIT_WINDOW_ORG_LEASE_MS,
+              yieldToScheduled: true,
+            })
+            expect(blocked).toEqual({ ok: false, reason: 'scheduled-priority' })
 
-      await runRepo.save(
-        runRepo.create({
-          orgId: org.id,
-          ehrSystem: 1,
-          importMechanism: 1,
-          sourceRef: SCHEDULED_INCREMENTAL_SOURCE_REF,
-          status: 'succeeded',
-          startedAt: new Date(now.getTime() - 120_000),
-          finishedAt: new Date(now.getTime() - 60_000),
-        }),
-      )
-      const activeSet = await findScheduledActiveOrgIds(AppDataSource, [org.id], now)
-      expect(activeSet.has(org.id)).toBe(true)
-      const caughtSet = await findAlreadyCaughtUpOrgIds(AppDataSource, [org.id], now)
-      expect(caughtSet.has(org.id)).toBe(true)
+            return acquireScheduledOrgIngestLeaseWithWait(AppDataSource, {
+              orgId: org.id,
+              holder: schedHolder,
+              class: 'incremental',
+              countTowardCap: true,
+              caps,
+              nowFn: () => now,
+              waitMs: 5_000,
+              pollMs: 50,
+              sleep: async () => {
+                await releaseOrgIngestLease(AppDataSource, org.id, vwHolder)
+              },
+            })
+          },
+          { now: () => now },
+        )
+        expect(schedAcq).toEqual({ ok: true, tookOverStale: false })
+        await releaseOrgIngestLease(AppDataSource, org.id, schedHolder)
+
+        // Real cdr_ingestion_run queries: stale 90s visit-window sweep vs scheduled-active & catch-up dedup
+        const staleVwRun = await runRepo.save(
+          runRepo.create({
+            orgId: org.id,
+            ehrSystem: 1,
+            importMechanism: 1,
+            sourceRef: VISIT_WINDOW_TIER2_SOURCE_REF,
+            status: 'running',
+            startedAt: new Date(now.getTime() - 120_000),
+            updatedAt: new Date(now.getTime() - 120_000),
+          }),
+        )
+        // Force updated_at past 90s since TypeORM @UpdateDateColumn sets current timestamp on insert
+        await AppDataSource.query(
+          `UPDATE cdr_ingestion_run SET updated_at = ? WHERE id = ?`,
+          [new Date(now.getTime() - 120_000), staleVwRun.id],
+        )
+
+        const swept = await interruptStaleRunningIngests(AppDataSource, { now })
+        expect(swept).toBeGreaterThanOrEqual(1)
+        const reloadedStale = await runRepo.findOneByOrFail({ id: staleVwRun.id })
+        expect(reloadedStale.status).toBe('interrupted')
+
+        await runRepo.save(
+          runRepo.create({
+            orgId: org.id,
+            ehrSystem: 1,
+            importMechanism: 1,
+            sourceRef: SCHEDULED_INCREMENTAL_SOURCE_REF,
+            status: 'succeeded',
+            startedAt: new Date(now.getTime() - 120_000),
+            finishedAt: new Date(now.getTime() - 60_000),
+          }),
+        )
+        const activeSet = await findScheduledActiveOrgIds(AppDataSource, [org.id], now)
+        expect(activeSet.has(org.id)).toBe(true)
+        const caughtSet = await findAlreadyCaughtUpOrgIds(AppDataSource, [org.id], now)
+        expect(caughtSet.has(org.id)).toBe(true)
+      } finally {
+        await AppDataSource.query(`DELETE FROM cdr_org_ingest_lease WHERE org_id = ?`, [org.id])
+        await AppDataSource.getRepository(Org).update(
+          { id: org.id },
+          { deactivatedAt: new Date() },
+        )
+      }
     })
   },
 )
