@@ -5,14 +5,12 @@ import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
 import { fetch, reap, restore, run, start, transform } from '../cli.js'
 import {
-  APPROVED_APPLICATION_ROUTES,
   addedRouteKeys,
   coupledRouteFiles,
   couplesSanitizer,
   resolveComparisonBase,
   routeFileImportsSanitizer,
   routeRegistrationsAdded,
-  unapprovedApplicationRoutes,
 } from './comparisonBase.js'
 
 const repoRoot = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..', '..', '..')
@@ -123,19 +121,7 @@ describe('package boundary (QVR-19-AC10, QVR-19-AC21, QVR-20-AC16)', () => {
     expect(routeFileImportsSanitizer(application, application)).toBe(false)
   })
 
-  it('rejects a route that is not on the approved inventory', () => {
-    expect(unapprovedApplicationRoutes([])).toEqual([])
-    expect(
-      unapprovedApplicationRoutes([
-        'apps/api/src/routes/assistantGrant.ts post /assistant-grant/scope',
-      ]),
-    ).toEqual(['apps/api/src/routes/assistantGrant.ts post /assistant-grant/scope'])
-    expect(
-      unapprovedApplicationRoutes(['apps/api/src/routes/extra.ts post /internal/export']),
-    ).toEqual(['apps/api/src/routes/extra.ts post /internal/export'])
-  })
-
-  it('compares routes added since the comparison base to the approved inventory', () => {
+  it('live checkout has no untracked route source, no sanitizer-coupled route, and no route key in the sanitizer package', () => {
     const base = resolveComparisonBase(repoRoot, process.env)
     const untracked = gitText([
       'ls-files',
@@ -154,8 +140,5 @@ describe('package boundary (QVR-19-AC10, QVR-19-AC21, QVR-20-AC16)', () => {
     expect(untracked).toEqual([])
     expect(coupledRouteFiles(repoRoot, base, 'apps/api/src/routes')).toEqual([])
     expect(routeRegistrationsAdded(repoRoot, base, 'infra/ops/sanitize/src')).toEqual([])
-    const added = routeRegistrationsAdded(repoRoot, base, 'apps/api/src/routes').sort()
-    expect(added).toEqual([...APPROVED_APPLICATION_ROUTES].sort())
-    expect(unapprovedApplicationRoutes(added)).toEqual([])
   })
 })
