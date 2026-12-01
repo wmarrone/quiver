@@ -372,6 +372,7 @@ export function createCdrPatientController(deps: MountCdrRoutesDeps): {
         }),
         latestCapture: patientCapture != null ? toCaptureSummary(patientCapture, canPhi) : null,
         rawPayloadAccess: canPhi ? 'granted' : 'denied',
+        patientIntakeViewEnabled: await deps.platformSettings.getPatientIntakeViewEnabled(),
       }
       if (req.audit != null) {
         await req.audit.log(

@@ -547,6 +547,7 @@
       "created_at",
       "deactivated_at",
       "id",
+      "is_assignable",
       "is_phi",
       "owner_org_id",
       "schema",

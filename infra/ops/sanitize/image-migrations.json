@@ -1,5 +1,5 @@
 {
-  "head": "1745645100144",
+  "head": "1745645100145",
   "names": [
     "AddOrgScopedSecretCiphertext1745645100073",
     "AssistantDeactivateToken1745645100132",
@@ -157,6 +157,7 @@
     "VcpPlanHydrationVersion1745645100124",
     "VcpPlannerFeature1745645100021",
     "VcpPlannerInvoiceAndVisitIndexes1745645100053",
-    "VendorContractAndOpsLicense1745645100047"
+    "VendorContractAndOpsLicense1745645100047",
+    "WorkflowDefinitionAssignable1745645100145"
   ]
 }

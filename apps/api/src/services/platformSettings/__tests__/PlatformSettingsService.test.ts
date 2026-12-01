@@ -272,6 +272,7 @@ describe('PlatformSettingsService', () => {
         assistantMcpUserPerMinute: 300,
         assistantMcpIpPerMinute: 300,
         documentsReaperEnabled: true,
+        patientIntakeViewEnabled: false,
       },
     })
     expect(onDelete).toHaveBeenCalled()
@@ -296,6 +297,7 @@ describe('PlatformSettingsService', () => {
       'platform.assistant_mcp_write_per_day',
       'platform.assistant_mcp_write_per_minute',
       'platform.documents_reaper_enabled',
+      'platform.patient_intake_view_enabled',
       'suno.apiBaseUrl',
       'suno.appBaseUrl',
       'suno.autoSyncIntervalMinutes',
@@ -352,6 +354,7 @@ describe('PlatformSettingsService', () => {
         assistantMcpUserPerMinute: 300,
         assistantMcpIpPerMinute: 300,
         documentsReaperEnabled: true,
+        patientIntakeViewEnabled: false,
       },
     })
     expect(result.changes['suno.pageDelayMs']).toEqual({ before: 1000, after: 1500 })
@@ -425,6 +428,7 @@ describe('PlatformSettingsService', () => {
       assistantMcpUserPerMinute: 300,
       assistantMcpIpPerMinute: 300,
       documentsReaperEnabled: true,
+      patientIntakeViewEnabled: false,
     },
   }
 
@@ -620,6 +624,7 @@ describe('PlatformSettingsService', () => {
         assistantMcpUserPerMinute: 300,
         assistantMcpIpPerMinute: 300,
         documentsReaperEnabled: true,
+        patientIntakeViewEnabled: false,
       },
     })
     expect(changed.changes['bullseye.defaultChart']).toEqual({
@@ -664,6 +669,7 @@ describe('PlatformSettingsService', () => {
         assistantMcpUserPerMinute: 300,
         assistantMcpIpPerMinute: 300,
         documentsReaperEnabled: true,
+        patientIntakeViewEnabled: false,
       },
     })
     expect(unchanged.changes['bullseye.defaultChart']).toBeUndefined()
@@ -700,5 +706,76 @@ describe('PlatformSettingsService', () => {
     process.env.PLATFORM_ASSISTANT_MCP_DEACTIVATE_PER_HOUR = '-3'
     await expect(catalog.getAssistantMcpDeactivatePerHour()).resolves.toBe(-3)
     delete process.env.PLATFORM_ASSISTANT_MCP_DEACTIVATE_PER_HOUR
+  })
+
+  it('QVR-45-FLAG-UI: patient_intake_view_enabled is DB-only, fails closed on error, and ignores env overrides in prod and non-prod', async () => {
+    const prevEnv = process.env.QUIVER_ENV
+    const prevFlag = process.env.PLATFORM_PATIENT_INTAKE_VIEW_ENABLED
+    try {
+      process.env.PLATFORM_PATIENT_INTAKE_VIEW_ENABLED = 'true'
+
+      // Prod ignores env override and defaults false
+      process.env.QUIVER_ENV = 'prod'
+      const emptyDs = mockDataSource({ rows: [] })
+      const prodSvc = new PlatformSettingsService(emptyDs)
+      await expect(prodSvc.getPatientIntakeViewEnabled()).resolves.toBe(false)
+      const prodEffective = await prodSvc.getEffective()
+      expect(prodEffective.platform.patientIntakeViewEnabled).toBe(false)
+      expect(prodEffective.sources['platform.patient_intake_view_enabled']).toBe('default')
+
+      // Non-prod also ignores env override (DB-only shape shared with QVR-268)
+      process.env.QUIVER_ENV = 'dev'
+      const devEffective = await new PlatformSettingsService(emptyDs).getEffective()
+      expect(devEffective.platform.patientIntakeViewEnabled).toBe(false)
+      expect(devEffective.sources['platform.patient_intake_view_enabled']).toBe('default')
+
+      // Direct uncached DB row true returns true
+      const trueDs = {
+        getRepository: () => ({
+          findOne: async () => ({
+            settingKey: 'platform.patient_intake_view_enabled',
+            valueJson: true,
+          }),
+          find: async () => [
+            { settingKey: 'platform.patient_intake_view_enabled', valueJson: true },
+          ],
+        }),
+      } as unknown as DataSource
+      const trueSvc = new PlatformSettingsService(trueDs)
+      await expect(trueSvc.getPatientIntakeViewEnabled()).resolves.toBe(true)
+      const dbEffective = await trueSvc.getEffective()
+      expect(dbEffective.platform.patientIntakeViewEnabled).toBe(true)
+      expect(dbEffective.sources['platform.patient_intake_view_enabled']).toBe('database')
+
+      // Invalid non-boolean DB row fails closed (false)
+      const badRowDs = {
+        getRepository: () => ({
+          findOne: async () => ({
+            settingKey: 'platform.patient_intake_view_enabled',
+            valueJson: 'true',
+          }),
+        }),
+      } as unknown as DataSource
+      await expect(
+        new PlatformSettingsService(badRowDs).getPatientIntakeViewEnabled(),
+      ).resolves.toBe(false)
+
+      // DB error fails closed (false)
+      const throwingDs = {
+        getRepository: () => ({
+          findOne: async () => {
+            throw new Error('db unavailable')
+          },
+        }),
+      } as unknown as DataSource
+      await expect(
+        new PlatformSettingsService(throwingDs).getPatientIntakeViewEnabled(),
+      ).resolves.toBe(false)
+    } finally {
+      if (prevEnv == null) delete process.env.QUIVER_ENV
+      else process.env.QUIVER_ENV = prevEnv
+      if (prevFlag == null) delete process.env.PLATFORM_PATIENT_INTAKE_VIEW_ENABLED
+      else process.env.PLATFORM_PATIENT_INTAKE_VIEW_ENABLED = prevFlag
+    }
   })
 })

@@ -246,6 +246,7 @@ import { IwmsNetworkAssignedFlip1745645100141 } from '../migrations/174564510014
 import { OperatorAgentPlatformTables1745645100142 } from '../migrations/1745645100142-OperatorAgentPlatformTables'
 import { QuestionnaireAttestation1745645100143 } from '../migrations/1745645100143-QuestionnaireAttestation'
 import { RetireConsentFeatureKeysAndApproval1745645100144 } from '../migrations/1745645100144-RetireConsentFeatureKeysAndApproval'
+import { WorkflowDefinitionAssignable1745645100145 } from '../migrations/1745645100145-WorkflowDefinitionAssignable'
 import { CdrVisitOrgScheduledActive1745645100025 } from '../migrations/1745645100025-CdrVisitOrgScheduledActive'
 import { RptProviderHours1745645100026 } from '../migrations/1745645100026-RptProviderHours'
 import { LocationOpenedOn1745645100027 } from '../migrations/1745645100027-LocationOpenedOn'
@@ -577,6 +578,7 @@ export const AppDataSource = new DataSource({
     OperatorAgentPlatformTables1745645100142,
     QuestionnaireAttestation1745645100143,
     RetireConsentFeatureKeysAndApproval1745645100144,
+    WorkflowDefinitionAssignable1745645100145,
   ],
   subscribers: [],
   migrationsTableName: 'typeorm_migrations',

@@ -8,6 +8,10 @@ import type { GuestPrincipal } from '../../types/guestPrincipal'
 import { WorkflowAssignment } from '../../entities/WorkflowAssignment'
 import { WorkflowAssignmentItem } from '../../entities/WorkflowAssignmentItem'
 import { WorkflowResponse } from '../../entities/WorkflowResponse'
+import {
+  assertAssignmentDefinitionsAssignable,
+  assertDefinitionAssignable,
+} from '../workflows/assignableDefinitionGuard'
 import { isGuestVerified } from './guestSession'
 import { loadAssignmentItemsWithDefinitions } from './workflowGrantService'
 import { computeScores, validateResponseForSubmit } from '../questionnaires'
@@ -32,6 +36,7 @@ export async function buildPacketResponse(
   if (assignment == null) {
     throw new Error('Assignment not found')
   }
+  await assertAssignmentDefinitionsAssignable(dataSource, assignmentId)
   const rows = await loadAssignmentItemsWithDefinitions(dataSource, assignmentId)
   const verified = isGuestVerified(principal)
   // Hide recipient name until step-up verification completes (unless policy is `none`).
@@ -69,6 +74,7 @@ export async function loadGuestItemDetail(
   })
   if (item == null) return null
   const definition = item.workflowDefinition
+  assertDefinitionAssignable(definition)
   const verified = isGuestVerified(principal)
   if (definition.isPhi && !verified) {
     return { gated: true as const, item, definition, response: null }

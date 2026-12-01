@@ -21,6 +21,10 @@ import {
 } from '../guest/workflowGrantService'
 import { resolveOwnerOrgId } from '../workflows/workflowAssignmentService'
 import {
+  assertDefinitionAssignable,
+  resolveIsAssignableForNewDraft,
+} from '../workflows/assignableDefinitionGuard'
+import {
   assertCatalogConsentPublishable,
   consentQuestions,
 } from '../consent/consentDocumentService.js'
@@ -38,6 +42,7 @@ export function toCatalogEntry(def: WorkflowDefinition) {
     title: def.title,
     status: def.status,
     isPhi: def.isPhi,
+    isAssignable: def.isAssignable,
     ownerOrgId: def.ownerOrgId,
     metadata: def.schema.metadata,
     createdAt: def.createdAt.toISOString(),
@@ -103,12 +108,14 @@ export async function createQuestionnaireDraft(
     throw new Error('A draft already exists for this slug')
   }
   const version = await getNextVersion(dataSource, input.slug)
+  const isAssignable = await resolveIsAssignableForNewDraft(dataSource, input.slug)
   const def = dataSource.getRepository(WorkflowDefinition).create({
     slug: input.slug,
     version,
     title: input.title,
     schema: parsed,
     isPhi: input.isPhi ?? false,
+    isAssignable,
     status: 'draft',
     ownerOrgId: null,
     deactivatedAt: null,
@@ -226,6 +233,7 @@ function resolveDeliveryApp(surface?: 'care' | 'apex' | 'web'): WorkflowDelivery
 
 function assertDefinitionTestable(def: WorkflowDefinition): void {
   if (def.deactivatedAt != null) throw new Error('Questionnaire is deactivated')
+  assertDefinitionAssignable(def)
   if (def.status === 'draft' || def.status === 'published') return
   throw new Error('Only draft or published questionnaires can be tested')
 }
