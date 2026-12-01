@@ -147,6 +147,7 @@ function toFormValues(data: PlatformSettingsMetaPayload): FormInput {
       assistantMcpUserPerMinute: Number(data.platform.assistantMcpUserPerMinute),
       assistantMcpIpPerMinute: Number(data.platform.assistantMcpIpPerMinute),
       documentsReaperEnabled: data.platform.documentsReaperEnabled !== false,
+      careVisitWorkspace: data.platform.careVisitWorkspace === true,
     },
   }
 }
@@ -231,6 +232,7 @@ export default function AdminPlatformSettingsRoute() {
         assistantMcpUserPerMinute: 300,
         assistantMcpIpPerMinute: 300,
         documentsReaperEnabled: true,
+        careVisitWorkspace: false,
       },
     },
   })
@@ -341,7 +343,7 @@ export default function AdminPlatformSettingsRoute() {
                                 )}
                               </div>
                               <FieldDescription>{catalog.helpText}</FieldDescription>
-                              {envOverridden ? (
+                              {envOverridden && catalog.envVar != null ? (
                                 <p className="text-xs text-amber-700 dark:text-amber-400">
                                   {catalog.envVar} is set on this API task, so a saved value will
                                   not take effect until the env var is cleared.

@@ -138,7 +138,10 @@ export function addedRouteKeys(before: string, after: string): string[] {
  * Drop a route from this set once it is on master. This branch adds none
  * since d8389115, so the set is empty.
  */
-export const APPROVED_APPLICATION_ROUTES = new Set<string>([])
+export const APPROVED_APPLICATION_ROUTES = new Set<string>([
+  'apps/api/src/routes/cdr.ts get /patients/:patientSlug/visits/:visitSlug/workspace',
+  'apps/api/src/routes/cdr.ts patch /patients/:patientSlug/visits/:visitSlug/workspace',
+])
 
 export function unapprovedApplicationRoutes(added: readonly string[]): string[] {
   return added.filter((key) => !APPROVED_APPLICATION_ROUTES.has(key))
