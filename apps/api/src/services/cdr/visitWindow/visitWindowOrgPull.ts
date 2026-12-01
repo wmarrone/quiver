@@ -20,8 +20,16 @@ import {
 import { recordVisitWindowAuthFailure } from './schedulingRules'
 
 /**
- * Caller-held per-practice lease passed into `runVisitWindowPullForOrg` (Bob #6/2, FLO247P-10).
- * QVR-247 supplies the shared 90s `cdr_org_ingest_lease`; QVR-221 supplies its own visit-day lock.
+ * Caller-held per-practice lease passed into `runVisitWindowPullForOrg`.
+ * QVR-247's tick pool acquires and renews the 90 s shared `cdr_org_ingest_lease` and
+ * passes its heartbeat callback here. `holder` is carried for caller clarity (currently
+ * unused inside `runVisitWindowPullForOrg`; only `onHeartbeat` is invoked).
+ *
+ * QVR-221 seam: QVR-221 does not call `runVisitWindowPullForOrg` or route visit-day intake
+ * through a full incremental harvest. QVR-221 adds its own intake lane at the pool step of
+ * the locked tick in `visitWindowRefreshJob.ts`, reusing the kill-switch gate, tick lock,
+ * 240 s tick signal, `[cdr-visit-window]` log prefix, `recordVisitWindowAuthFailure`, and
+ * the open-window roster built before the pool runs.
  */
 export type VisitWindowHeldLease = {
   holder: string
@@ -156,8 +164,25 @@ function classifyPullError(
 }
 
 /**
- * Shared single-practice visit-window pull entry point (QVR-247 + QVR-221 plug-in hook).
- * Caller owns acquiring and releasing the per-practice lock and supplies `heldLease`.
+ * Single-practice incremental Suno harvest runner for QVR-247's visit-window pool.
+ *
+ * Caller responsibilities and boundary constraints:
+ * - Pre-flight skip checks (`pending-import`, `full-lease-needed`, `scheduled-active`,
+ *   `already-caught-up`) are owned by the caller (`candidateSelection.ts`) before calling
+ *   this function.
+ * - Caller acquires and releases the per-practice lease and passes `heldLease`
+ *   (`heldLease.holder` is currently unused inside this function; only `heldLease.onHeartbeat`
+ *   is invoked).
+ * - `trigger` and `sourceRef` accept only the two visit-window values (`tier2` / `catch_up`,
+ *   `suno-visit-window-tier2` / `suno-visit-window-catch-up`), and only those source refs get
+ *   the 90-second staleness window and stale-run lists in `staleIngestRuns.ts` /
+ *   `orgIngestLease.ts`; any new source ref must also be registered there.
+ * - This function runs the incremental harvest, classifies budget aborts and errors,
+ *   increments the 3-strike auth failure streak on HTTP 401/403, and writes the
+ *   `cdr_scheduled_harvest.org_terminal` audit row.
+ * - QVR-221 seam: QVR-221 does not call this incremental harvest runner; it adds its own
+ *   intake lane at the pool step of the locked tick in `visitWindowRefreshJob.ts`, using the
+ *   roster built there.
  */
 export async function runVisitWindowPullForOrg(
   deps: {

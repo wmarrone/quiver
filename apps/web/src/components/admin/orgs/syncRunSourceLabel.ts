@@ -6,10 +6,10 @@ export function formatSyncRunSourceLabel(sourceRef: string): string {
     return 'Scheduled'
   }
   if (sourceRef === 'suno-visit-window-tier2') {
-    return 'Visit window (Tier 2)'
+    return 'Visit window'
   }
   if (sourceRef === 'suno-visit-window-catch-up') {
-    return 'Visit window (Catch-up)'
+    return 'Visit window (catch-up)'
   }
   return 'Operator'
 }
