@@ -21,6 +21,7 @@ export const AUDIT_RESOURCE_DOMAINS: Readonly<Record<string, string>> = {
   auth_domain: 'auth_domain',
   authorization: 'authorization',
   care_presenter_session: 'care_presenter_session',
+  care_visit_workspace: 'care_visit_workspace',
   cdr_appointment_type: 'cdr_appointment_type',
   cdr_ehr_user: 'cdr_ehr_user',
   cdr_adjustment_type_mapping: 'cdr_adjustment_type_mapping',
