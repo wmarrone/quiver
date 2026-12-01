@@ -72,6 +72,7 @@ describe('mysqldump args (QVR-20-AC8)', () => {
       'express_session',
       'guest_verification_attempt',
       'marketing_guest_otp_attempt',
+      'questionnaire_attestation',
       'rate_limit_hit',
       'rpt_org_cohort_recompute_lock',
     ]

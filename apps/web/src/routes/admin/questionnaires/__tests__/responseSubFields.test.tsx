@@ -1,4 +1,5 @@
 import { render, screen } from '@testing-library/react'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter } from 'react-router-dom'
 import { questionnaireSchema, type QuestionnaireAnswers } from '@quiver/types'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -36,7 +37,35 @@ const schema = questionnaireSchema.parse({
   ],
 })
 
-const response = {
+const response: {
+  definitionTitle: string
+  definitionVersion: number
+  status: string
+  isTest: boolean
+  submittedAt: string
+  updatedAt: string
+  answers: QuestionnaireAnswers
+  scores: never[]
+  scoringProvenance: never[]
+  signature?: {
+    attestations: {
+      slug: string
+      questionId: string
+      typedName: string
+      nameEdited: boolean
+      isProxy: boolean
+      relationship: string | null
+      authority: string | null
+      authorityDescription: string | null
+      attestedAt: string
+      deviceClass: string
+      verificationMethod: string
+      unverified: boolean
+      signedDocumentKeys: string[]
+      excludedDocumentKeys: string[]
+    }[]
+  }
+} = {
   definitionTitle: 'Intake',
   definitionVersion: 1,
   status: 'submitted',
@@ -81,26 +110,60 @@ import AdminQuestionnaireResponseDetailRoute from '../[slug]/responses/[response
 describe('AdminQuestionnaireResponseDetailRoute', () => {
   beforeEach(() => {
     response.answers = { 'ear_surgery.had': false }
+    response.signature = undefined
   })
 
-  it('responseDetailListsSubFieldPrompts', () => {
-    const { unmount } = render(
-      <MemoryRouter>
-        <AdminQuestionnaireResponseDetailRoute />
-      </MemoryRouter>,
+  function renderRoute() {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    return render(
+      <QueryClientProvider client={client}>
+        <MemoryRouter>
+          <AdminQuestionnaireResponseDetailRoute />
+        </MemoryRouter>
+      </QueryClientProvider>,
     )
+  }
+
+  it('responseDetailListsSubFieldPrompts', () => {
+    const { unmount } = renderRoute()
     expect(screen.getByText('Had surgery')).toBeInTheDocument()
     expect(screen.getByText('No')).toBeInTheDocument()
     expect(screen.queryByText('Surgery details')).not.toBeInTheDocument()
     unmount()
     response.answers = { 'ear_surgery.had': true, 'ear_surgery.details': '=1+1<script>' }
-    render(
-      <MemoryRouter>
-        <AdminQuestionnaireResponseDetailRoute />
-      </MemoryRouter>,
-    )
+    renderRoute()
     expect(screen.getByText('=1+1<script>')).toBeInTheDocument()
     expect(document.querySelector('script')).toBeNull()
     expect(screen.getByText('=1+1<script>').textContent).toBe('=1+1<script>')
+  })
+
+  it('renders read-only signature details including Obtain at visit and Unverified badge', () => {
+    response.signature = {
+      attestations: [
+        {
+          slug: 'att-1',
+          questionId: 'sig',
+          typedName: 'Pat Caregiver',
+          nameEdited: true,
+          isProxy: true,
+          relationship: 'caregiver',
+          authority: null,
+          authorityDescription: null,
+          attestedAt: '2026-03-12T18:00:00.000Z',
+          deviceClass: 'remote/chrome',
+          verificationMethod: 'none',
+          unverified: true,
+          signedDocumentKeys: ['treatment_consent'],
+          excludedDocumentKeys: ['roi_hipaa'],
+        },
+      ],
+    }
+    renderRoute()
+    expect(screen.getByText('Signed by a proxy: Pat Caregiver')).toBeInTheDocument()
+    expect(screen.getByText('Name edited')).toBeInTheDocument()
+    expect(screen.getByText('Unverified')).toBeInTheDocument()
+    expect(screen.getByText('Obtain at visit')).toBeInTheDocument()
+    expect(screen.getByText('roi_hipaa')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Verified' })).toBeNull()
   })
 })

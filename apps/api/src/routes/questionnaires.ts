@@ -33,6 +33,11 @@ import { consentQuestions } from '../services/consent/consentDocumentService'
 import { ConsentRuleError } from '../services/consent/consentText'
 import { resolveOwnerOrgId } from '../services/workflows/workflowAssignmentService'
 import { parseConsentSeen } from '../services/consent/consentResponseService.js'
+import {
+  presentSignatures,
+  signatureQuestions,
+  staffSignatureView,
+} from '../services/signature/attestationService'
 
 export function createQuestionnairesController(dataSource: DataSource) {
   async function list(_req: Request, res: Response): Promise<void> {
@@ -52,11 +57,12 @@ export function createQuestionnairesController(dataSource: DataSource) {
       sendProblem(res, 404, PROBLEM_TYPES.notFound, 'Questionnaire not found')
       return
     }
+    const orgId = resolveOwnerOrgId(requirePrincipal(req))
     let consent: Awaited<ReturnType<typeof presentConsent>> | undefined
     if (consentQuestions(def.schema).length > 0) {
       try {
         consent = await presentConsent(dataSource, {
-          orgId: resolveOwnerOrgId(requirePrincipal(req)),
+          orgId,
           schema: def.schema,
           response: null,
           recordServed: false,
@@ -65,10 +71,24 @@ export function createQuestionnairesController(dataSource: DataSource) {
         consent = undefined
       }
     }
+    let signature: Awaited<ReturnType<typeof presentSignatures>> | undefined
+    if (signatureQuestions(def.schema).length > 0) {
+      try {
+        signature = await presentSignatures(dataSource, {
+          orgId,
+          schema: def.schema,
+          response: null,
+          recordServed: false,
+        })
+      } catch {
+        signature = undefined
+      }
+    }
     res.json({
       ...toCatalogEntry(def),
       schema: def.schema,
       ...(consent != null && Object.keys(consent).length > 0 ? { consent } : {}),
+      ...(signature != null && Object.keys(signature).length > 0 ? { signature } : {}),
     })
   }
 
@@ -253,6 +273,7 @@ export function createQuestionnairesController(dataSource: DataSource) {
       sendProblem(res, 404, PROBLEM_TYPES.notFound, 'Response not found')
       return
     }
+    const responseRow = row
     const def = row.workflowAssignmentItem.workflowDefinition
     if (def.isPhi && !canPrincipalAccessPhi(p)) {
       sendProblem(res, 403, PROBLEM_TYPES.phiRestrictedContext, 'PHI access denied')
@@ -287,7 +308,17 @@ export function createQuestionnairesController(dataSource: DataSource) {
       assignmentSlug: row.workflowAssignmentItem.workflowAssignment?.slug ?? null,
       itemId: row.workflowAssignmentItem.id,
       consentDecisions: await consentDecisionStates(dataSource, row.id),
+      ...(await signatureSection()),
     })
+
+    async function signatureSection(): Promise<{
+      signature?: Awaited<ReturnType<typeof staffSignatureView>>
+    }> {
+      if (!canPrincipalAccessPhi(p)) return {}
+      return {
+        signature: await staffSignatureView(dataSource, responseRow.id),
+      }
+    }
   }
 
   async function postTestResponse(req: Request, res: Response): Promise<void> {
