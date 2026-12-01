@@ -234,4 +234,93 @@ describe('audiogram comfort series and layer', () => {
     // Unplotted 16 kHz DNT comfort point does not stretch the x-axis past 8 kHz.
     expect(container.textContent).not.toContain('16k')
   })
+
+  it('splits overlapping right and left M/U glyphs horizontally around the frequency line while leaving non-overlapping marks centered', () => {
+    const audg = parseAudgData({
+      noahStandardVersion: '500',
+      ears: [
+        {
+          earSide: 'right',
+          stimulusOutput: 'AC',
+          tonePoints: [{ frequencyHz: 1000, levelDb: 10, status: 'Normal', masked: false }],
+        },
+      ],
+      mostComfortableLevel: [
+        {
+          earSide: 'right',
+          stimulusOutput: 'AC',
+          tonePoints: [
+            { frequencyHz: 500, levelDb: 20, status: 'Normal', masked: false },
+            { frequencyHz: 1000, levelDb: 20, status: 'NoResponse', masked: false },
+            { frequencyHz: 2000, levelDb: 25, status: 'Normal', masked: false },
+          ],
+        },
+        {
+          earSide: 'left',
+          stimulusOutput: 'AC',
+          tonePoints: [
+            { frequencyHz: 500, levelDb: 20, status: 'Normal', masked: false },
+            { frequencyHz: 1000, levelDb: 20, status: 'NoResponse', masked: false },
+            { frequencyHz: 2000, levelDb: 35, status: 'Normal', masked: false },
+          ],
+        },
+        {
+          earSide: 'binaural',
+          stimulusOutput: 'AC',
+          tonePoints: [{ frequencyHz: 500, levelDb: 20, status: 'Normal', masked: false }],
+        },
+      ],
+      uncomfortableLevel: [
+        {
+          earSide: 'right',
+          stimulusOutput: 'AC',
+          tonePoints: [{ frequencyHz: 1000, levelDb: 90, status: 'Normal', masked: false }],
+        },
+        {
+          earSide: 'left',
+          stimulusOutput: 'AC',
+          tonePoints: [{ frequencyHz: 1000, levelDb: 90, status: 'Normal', masked: false }],
+        },
+      ],
+    })!
+
+    const { container } = render(<AudiogramChart audg={audg} />)
+    const comfortLayer = container.querySelector('.audiogram-comfort-layer')!
+    const texts = [...comfortLayer.querySelectorAll('text')]
+    const rightMs = texts.filter(
+      (t) => t.textContent === 'M' && t.getAttribute('fill') === '#FF0000',
+    )
+    const leftMs = texts.filter(
+      (t) => t.textContent === 'M' && t.getAttribute('fill') === '#0000FF',
+    )
+    const binauralM = texts.find(
+      (t) => t.textContent === 'M' && t.getAttribute('fill') === '#333333',
+    )
+    expect(rightMs).toHaveLength(3)
+    expect(leftMs).toHaveLength(3)
+    expect(binauralM).not.toBeUndefined()
+
+    // Overlapping 500 Hz M splits symmetrically around the centered binaural M.
+    const center500 = Number(binauralM!.getAttribute('x'))
+    expect(Number(rightMs[0]!.getAttribute('x'))).toBeCloseTo(center500 - 6, 3)
+    expect(Number(leftMs[0]!.getAttribute('x'))).toBeCloseTo(center500 + 6, 3)
+
+    // Overlapping 1000 Hz M NR arrows also track the split glyph centers.
+    const rightNr = comfortLayer.querySelector('line[data-no-response-arrow="right"]')!
+    const leftNr = comfortLayer.querySelector('line[data-no-response-arrow="left"]')!
+    expect(Number(rightNr.getAttribute('x1'))).toBeCloseTo(Number(rightMs[1]!.getAttribute('x')), 3)
+    expect(Number(leftNr.getAttribute('x1'))).toBeCloseTo(Number(leftMs[1]!.getAttribute('x')), 3)
+    expect(Number(rightNr.getAttribute('x1'))).toBeLessThan(Number(leftNr.getAttribute('x1')))
+
+    // Non-overlapping 2000 Hz M (different levels) stays centered at the same frequency x.
+    expect(Number(rightMs[2]!.getAttribute('x'))).toBeCloseTo(
+      Number(leftMs[2]!.getAttribute('x')),
+      3,
+    )
+
+    // Overlapping 1000 Hz U splits symmetrically too.
+    const rightU = texts.find((t) => t.textContent === 'U' && t.getAttribute('fill') === '#FF0000')!
+    const leftU = texts.find((t) => t.textContent === 'U' && t.getAttribute('fill') === '#0000FF')!
+    expect(Number(leftU.getAttribute('x')) - Number(rightU.getAttribute('x'))).toBeCloseTo(12, 3)
+  })
 })

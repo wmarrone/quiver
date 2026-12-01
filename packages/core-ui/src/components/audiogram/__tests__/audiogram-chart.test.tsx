@@ -295,4 +295,51 @@ describe('AudiogramChart', () => {
     expect(Math.min(...rightBcXs)).toBeGreaterThanOrEqual(clipLeft)
     expect(Math.max(...leftBcXs)).toBeLessThanOrEqual(clipRight)
   })
+
+  it('pads the intensity axis so boundary symbols at -10 dB and 120 dB (including NR arrows) are not clipped', () => {
+    const edgeDbAudg = parseAudgData({
+      noahStandardVersion: '500',
+      ears: [
+        {
+          earSide: 'right',
+          stimulusOutput: 'AC',
+          transducer: 'headphone',
+          tonePoints: [{ frequencyHz: 1000, levelDb: -10, status: 'Normal', masked: false }],
+        },
+        {
+          earSide: 'binaural',
+          stimulusOutput: 'AC',
+          transducer: 'headphone',
+          tonePoints: [{ frequencyHz: 4000, levelDb: 120, status: 'NoResponse', masked: false }],
+        },
+      ],
+    })!
+    const { container } = render(<AudiogramChart audg={edgeDbAudg} />)
+    const clipRect = container.querySelector('clipPath rect')
+    expect(clipRect).not.toBeNull()
+    const clipTop = Number(clipRect!.getAttribute('y'))
+    const clipBottom = clipTop + Number(clipRect!.getAttribute('height'))
+
+    const topCircle = container.querySelector('.recharts-line-dots circle[stroke="#FF0000"]')
+    expect(topCircle).not.toBeNull()
+    const topCy = Number(topCircle!.getAttribute('cy'))
+    const topR = Number(topCircle!.getAttribute('r'))
+    expect(topCy - topR).toBeGreaterThanOrEqual(clipTop)
+
+    const bottomDiamond = container.querySelector('.recharts-line-dots polygon')
+    expect(bottomDiamond).not.toBeNull()
+    const diamondYs = (bottomDiamond!.getAttribute('points') ?? '')
+      .trim()
+      .split(/\s+/)
+      .map((pair) => Number(pair.split(',')[1]))
+    expect(Math.max(...diamondYs)).toBeLessThanOrEqual(clipBottom)
+
+    const nrArrow = container.querySelector('.recharts-line-dots line[data-no-response-arrow]')
+    expect(nrArrow).not.toBeNull()
+    const nrBottomY = Math.max(
+      Number(nrArrow!.getAttribute('y1')),
+      Number(nrArrow!.getAttribute('y2')),
+    )
+    expect(nrBottomY).toBeLessThanOrEqual(clipBottom)
+  })
 })

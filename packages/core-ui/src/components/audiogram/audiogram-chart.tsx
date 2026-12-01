@@ -401,6 +401,7 @@ function AudiogramChartBody({
               scale="linear"
               reversed
               domain={AUDIOGRAM_DB_HL_DOMAIN}
+              padding={{ top: 12, bottom: 18 }}
               allowDataOverflow
               ticks={dbHlTicks}
               interval={0}
