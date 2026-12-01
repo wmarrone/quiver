@@ -11,18 +11,20 @@ import {
 } from '../../../services/cdr/visitWindow/tickLease'
 import {
   createVisitWindowHardExitHandler,
+  HARVEST_SHUTDOWN_ERROR_LOG_LINE,
+  runBestEffortLeaseRelease,
   WATCHDOG_FAILURE_LOG_LINE,
   WATCHDOG_RELEASE_TIMEOUT_MS,
 } from '../watchdogExit'
 
 const REPO_ROOT = path.resolve(__dirname, '../../../../../..')
 
-describe('visit-window hard-exit watchdog (Bob 2 / RD247C1-2)', () => {
+describe('visit-window hard-exit watchdog & best-effort release (Bob 2 / RD247C1-2 / RD247C2-1)', () => {
   afterEach(() => {
     vi.useRealTimers()
   })
 
-  it('logs the paging failure line, awaits best-effort lock release, and exits 1', async () => {
+  it('logs the paging failure line, awaits best-effort lock release, and exits 1 without a shutdown error on clean release', async () => {
     const events: string[] = []
     const exit = vi.fn((code: number) => {
       events.push(`exit:${code}`)
@@ -48,10 +50,11 @@ describe('visit-window hard-exit watchdog (Bob 2 / RD247C1-2)', () => {
       'release:done',
       'exit:1',
     ])
+    expect(logError).not.toHaveBeenCalledWith(HARVEST_SHUTDOWN_ERROR_LOG_LINE, expect.anything())
     expect(exit).toHaveBeenCalledTimes(1)
   })
 
-  it('exits 1 after the short timeout if release hangs (e.g. hung database)', async () => {
+  it('logs [cdr-harvest] Shutdown error and exits 1 after the 5s timeout if release hangs (e.g. hung database)', async () => {
     vi.useFakeTimers()
     const exit = vi.fn()
     const logError = vi.fn()
@@ -69,13 +72,20 @@ describe('visit-window hard-exit watchdog (Bob 2 / RD247C1-2)', () => {
 
     await vi.advanceTimersByTimeAsync(WATCHDOG_RELEASE_TIMEOUT_MS - 1)
     expect(exit).not.toHaveBeenCalled()
+    expect(logError).toHaveBeenCalledTimes(1)
 
     await vi.advanceTimersByTimeAsync(1)
     await done
+    expect(logError).toHaveBeenCalledWith(
+      HARVEST_SHUTDOWN_ERROR_LOG_LINE,
+      expect.objectContaining({
+        message: expect.stringContaining(`${WATCHDOG_RELEASE_TIMEOUT_MS}ms`),
+      }),
+    )
     expect(exit).toHaveBeenCalledWith(1)
   })
 
-  it('logs a release error and still exits 1 when release rejects', async () => {
+  it('logs [cdr-harvest] Shutdown error and still exits 1 when release rejects', async () => {
     const exit = vi.fn()
     const logError = vi.fn()
     const dbErr = new Error('connection lost')
@@ -90,8 +100,51 @@ describe('visit-window hard-exit watchdog (Bob 2 / RD247C1-2)', () => {
 
     await handler()
     expect(logError).toHaveBeenCalledWith(WATCHDOG_FAILURE_LOG_LINE)
-    expect(logError).toHaveBeenCalledWith('[cdr-harvest] Watchdog lease release error', dbErr)
+    expect(logError).toHaveBeenCalledWith(HARVEST_SHUTDOWN_ERROR_LOG_LINE, dbErr)
     expect(exit).toHaveBeenCalledWith(1)
+  })
+
+  it('runBestEffortLeaseRelease runs sibling releases and close even when one step rejects, then surfaces the error to callers', async () => {
+    const firstErr = new Error('practice lease delete failed')
+    const tickReleased = vi.fn(async () => undefined)
+    const closed = vi.fn(async () => undefined)
+
+    await expect(
+      runBestEffortLeaseRelease(
+        [
+          async () => {
+            throw firstErr
+          },
+          tickReleased,
+        ],
+        closed,
+      ),
+    ).rejects.toBe(firstErr)
+
+    expect(tickReleased).toHaveBeenCalledTimes(1)
+    expect(closed).toHaveBeenCalledTimes(1)
+
+    // Multiple failures surface as an AggregateError after running every step + close
+    const secondErr = new Error('tick lease update failed')
+    const closeErr = new Error('destroy failed')
+    await expect(
+      runBestEffortLeaseRelease(
+        [
+          async () => {
+            throw firstErr
+          },
+          async () => {
+            throw secondErr
+          },
+        ],
+        async () => {
+          throw closeErr
+        },
+      ),
+    ).rejects.toMatchObject({
+      name: 'AggregateError',
+      errors: [firstErr, secondErr, closeErr],
+    })
   })
 
   it('is idempotent when triggered more than once', async () => {
@@ -156,9 +209,9 @@ describe('visit-window hard-exit watchdog (Bob 2 / RD247C1-2)', () => {
 
     const handleHardExit = createVisitWindowHardExitHandler({
       release: async () => {
-        await Promise.allSettled([
-          releaseAllLeasesForHolder(ds, holder),
-          releaseVisitWindowTickLease(ds, holder),
+        await runBestEffortLeaseRelease([
+          () => releaseAllLeasesForHolder(ds, holder),
+          () => releaseVisitWindowTickLease(ds, holder),
         ])
       },
       exit,
@@ -186,12 +239,14 @@ describe('visit-window hard-exit watchdog (Bob 2 / RD247C1-2)', () => {
     guard.stop()
   })
 
-  it('wires createVisitWindowHardExitHandler and releaseHeldLeasesAndClose in run.ts (no bare process.exit on watchdog)', () => {
+  it('wires runBestEffortLeaseRelease, HARVEST_SHUTDOWN_ERROR_LOG_LINE, and createVisitWindowHardExitHandler in run.ts', () => {
     const runSrc = readFileSync(
       path.join(REPO_ROOT, 'apps/api/src/jobs/cdr-harvest/run.ts'),
       'utf8',
     )
     expect(runSrc).toContain('createVisitWindowHardExitHandler')
+    expect(runSrc).toContain('runBestEffortLeaseRelease')
+    expect(runSrc).toContain('HARVEST_SHUTDOWN_ERROR_LOG_LINE')
     expect(runSrc).toContain('await releaseHeldLeasesAndClose()')
     expect(runSrc).toContain('void handleHardExit()')
   })

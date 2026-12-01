@@ -2,7 +2,10 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { PLATFORM_JOB_CATALOG } from '@quiver/types'
-import { WATCHDOG_FAILURE_LOG_LINE } from '../../../../jobs/cdr-harvest/watchdogExit'
+import {
+  HARVEST_SHUTDOWN_ERROR_LOG_LINE,
+  WATCHDOG_FAILURE_LOG_LINE,
+} from '../../../../jobs/cdr-harvest/watchdogExit'
 import { VISIT_WINDOW_LOG_PREFIX } from '../constants'
 
 const REPO_ROOT = path.resolve(__dirname, '../../../../../../..')
@@ -81,6 +84,7 @@ describe('CDR visit-window observability, job catalog, routes, and docs (QVR-247
       ),
     ).toBe(true)
     expect(matchesCloudWatchFilter(failedPattern, WATCHDOG_FAILURE_LOG_LINE)).toBe(true)
+    expect(matchesCloudWatchFilter(failedPattern, HARVEST_SHUTDOWN_ERROR_LOG_LINE)).toBe(true)
   })
 
   it('registers cdr_visit_window in PLATFORM_JOB_CATALOG (8 total jobs, 5-minute cadence)', () => {

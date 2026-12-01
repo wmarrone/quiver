@@ -35,7 +35,11 @@ import {
 import { runWithJobHeartbeat } from '../../services/jobs/jobHeartbeat'
 import { Org } from '../../entities/Org'
 import { parseCdrHarvestArgs } from './parseArgs'
-import { createVisitWindowHardExitHandler } from './watchdogExit'
+import {
+  createVisitWindowHardExitHandler,
+  HARVEST_SHUTDOWN_ERROR_LOG_LINE,
+  runBestEffortLeaseRelease,
+} from './watchdogExit'
 
 async function resolveOrgFilter(
   orgRaw: string | undefined,
@@ -59,15 +63,18 @@ let shuttingDown = false
 async function releaseHeldLeasesAndClose(): Promise<void> {
   if (!AppDataSource.isInitialized) return
   visitWindowAbort?.abort()
-  const releaseTasks: Array<Promise<unknown>> = [interruptInFlightIngests(AppDataSource)]
+  const releaseTasks: Array<() => Promise<unknown>> = [
+    () => interruptInFlightIngests(AppDataSource),
+  ]
   if (lockHolder != null) {
-    releaseTasks.push(releaseAllLeasesForHolder(AppDataSource, lockHolder))
+    const holder = lockHolder
+    releaseTasks.push(() => releaseAllLeasesForHolder(AppDataSource, holder))
   }
   if (visitWindowTickHolder != null) {
-    releaseTasks.push(releaseVisitWindowTickLease(AppDataSource, visitWindowTickHolder))
+    const tickHolder = visitWindowTickHolder
+    releaseTasks.push(() => releaseVisitWindowTickLease(AppDataSource, tickHolder))
   }
-  await Promise.allSettled(releaseTasks)
-  await AppDataSource.destroy().catch(() => undefined)
+  await runBestEffortLeaseRelease(releaseTasks, () => AppDataSource.destroy())
 }
 
 async function shutdown(signal: string): Promise<void> {
@@ -78,7 +85,7 @@ async function shutdown(signal: string): Promise<void> {
   try {
     await releaseHeldLeasesAndClose()
   } catch (err) {
-    console.error('[cdr-harvest] Shutdown error', err)
+    console.error(HARVEST_SHUTDOWN_ERROR_LOG_LINE, err)
     process.exit(1)
   }
   process.exit(0)
@@ -242,7 +249,11 @@ void main().catch((err: unknown) => {
     return
   }
   shuttingDown = true
-  void releaseHeldLeasesAndClose().finally(() => {
-    process.exit(1)
-  })
+  void releaseHeldLeasesAndClose()
+    .catch((shutdownErr: unknown) => {
+      console.error(HARVEST_SHUTDOWN_ERROR_LOG_LINE, shutdownErr)
+    })
+    .finally(() => {
+      process.exit(1)
+    })
 })
