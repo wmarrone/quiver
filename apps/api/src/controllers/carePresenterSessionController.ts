@@ -1,10 +1,12 @@
 import type { Request, RequestHandler, Response } from 'express'
 import {
+  CARE_PRESENTER_SCREEN_GATE_DISABLED,
+  CARE_PRESENTER_SESSION_NOT_FOUND,
   changeCarePresenterVisitRequestSchema,
   endCarePresenterSessionRequestSchema,
+  isKnownCarePresenterTestScreenKey,
   recordCarePresenterScreenRequestSchema,
   startCarePresenterSessionRequestSchema,
-  CARE_PRESENTER_SESSION_NOT_FOUND,
   type CarePresenterEndReason,
 } from '@quiver/types'
 import {
@@ -16,6 +18,7 @@ import type {
   CarePresenterService,
   FinalizedSession,
 } from '../services/carePresenter/carePresenterService'
+import type { CareVisitWorkspaceGate } from '../services/careVisitWorkspace/careVisitWorkspaceGate'
 import { requireAuditLog } from '../services/audit/requireAuditLog'
 import type { Principal } from '../types/principal'
 import { requireSlugParam, parseResourceSlugParam } from '../util/resourceSlug'
@@ -40,6 +43,7 @@ export interface CarePresenterSessionController {
  */
 export function createCarePresenterSessionController(
   service: CarePresenterService,
+  isCareVisitWorkspaceEnabled: CareVisitWorkspaceGate = async () => false,
 ): CarePresenterSessionController {
   /** Audit rows for sessions the server ended on its own. The presenter is the actor. */
   async function auditFinalized(
@@ -252,11 +256,34 @@ export function createCarePresenterSessionController(
         sendProblem(res, 400, PROBLEM_TYPES.badRequest, 'Invalid request', parsed.message)
         return
       }
+      if (parsed.value.kind === 'shown') {
+        const serverIsTestScreen = isKnownCarePresenterTestScreenKey(parsed.value.screenKey)
+        if (!serverIsTestScreen && !(await isCareVisitWorkspaceEnabled(p.effectiveOrgId))) {
+          sendProblem(
+            res,
+            403,
+            PROBLEM_TYPES.forbidden,
+            'Care presenter screen is disabled',
+            'Non-test presenter screens require the Arrow Care workspace rollout to be enabled.',
+            { code: CARE_PRESENTER_SCREEN_GATE_DISABLED },
+          )
+          return
+        }
+      }
+      const screenInput =
+        parsed.value.kind === 'shown'
+          ? {
+              kind: 'shown' as const,
+              screenKey: parsed.value.screenKey,
+              readiness: parsed.value.readiness,
+              isTestScreen: isKnownCarePresenterTestScreenKey(parsed.value.screenKey),
+            }
+          : { kind: 'hidden' as const }
       const outcome = await service.recordScreen({
         orgId: p.effectiveOrgId,
         presenterUserId: p.homeUserId,
         slug,
-        ...parsed.value,
+        ...screenInput,
         actingAsUserId: p.actingAsUserId,
       })
       if (outcome.kind === 'acting_as_mismatch') {

@@ -272,6 +272,7 @@ describe('PlatformSettingsService', () => {
         assistantMcpUserPerMinute: 300,
         assistantMcpIpPerMinute: 300,
         documentsReaperEnabled: true,
+        careVisitWorkspace: false,
       },
     })
     expect(onDelete).toHaveBeenCalled()
@@ -295,6 +296,7 @@ describe('PlatformSettingsService', () => {
       'platform.assistant_mcp_write',
       'platform.assistant_mcp_write_per_day',
       'platform.assistant_mcp_write_per_minute',
+      'platform.care_visit_workspace',
       'platform.documents_reaper_enabled',
       'suno.apiBaseUrl',
       'suno.appBaseUrl',
@@ -352,6 +354,7 @@ describe('PlatformSettingsService', () => {
         assistantMcpUserPerMinute: 300,
         assistantMcpIpPerMinute: 300,
         documentsReaperEnabled: true,
+        careVisitWorkspace: false,
       },
     })
     expect(result.changes['suno.pageDelayMs']).toEqual({ before: 1000, after: 1500 })
@@ -425,6 +428,7 @@ describe('PlatformSettingsService', () => {
       assistantMcpUserPerMinute: 300,
       assistantMcpIpPerMinute: 300,
       documentsReaperEnabled: true,
+      careVisitWorkspace: false,
     },
   }
 
@@ -620,6 +624,7 @@ describe('PlatformSettingsService', () => {
         assistantMcpUserPerMinute: 300,
         assistantMcpIpPerMinute: 300,
         documentsReaperEnabled: true,
+        careVisitWorkspace: false,
       },
     })
     expect(changed.changes['bullseye.defaultChart']).toEqual({
@@ -664,6 +669,7 @@ describe('PlatformSettingsService', () => {
         assistantMcpUserPerMinute: 300,
         assistantMcpIpPerMinute: 300,
         documentsReaperEnabled: true,
+        careVisitWorkspace: false,
       },
     })
     expect(unchanged.changes['bullseye.defaultChart']).toBeUndefined()
@@ -700,5 +706,35 @@ describe('PlatformSettingsService', () => {
     process.env.PLATFORM_ASSISTANT_MCP_DEACTIVATE_PER_HOUR = '-3'
     await expect(catalog.getAssistantMcpDeactivatePerHour()).resolves.toBe(-3)
     delete process.env.PLATFORM_ASSISTANT_MCP_DEACTIVATE_PER_HOUR
+  })
+
+  it('keeps platform.care_visit_workspace DB-only with zero env override and fail-closed default (BH268P-1)', async () => {
+    process.env.PLATFORM_CARE_VISIT_WORKSPACE = 'true'
+    process.env.PLATFORM_CARE_VISIT_WORKSPACE_ENABLED = 'true'
+    try {
+      const ds = mockDataSource({ rows: [] })
+      const svc = new PlatformSettingsService(ds)
+      const effective = await svc.getEffective()
+      expect(effective.platform.careVisitWorkspace).toBe(false)
+      expect(effective.sources['platform.care_visit_workspace']).toBe('default')
+
+      const offGate = new PlatformSettingsService({
+        getRepository: () => ({ findOne: async () => null }),
+      } as unknown as DataSource)
+      await expect(offGate.getCareVisitWorkspaceEnabled()).resolves.toBe(false)
+
+      const onGate = new PlatformSettingsService({
+        getRepository: () => ({ findOne: async () => ({ valueJson: true }) }),
+      } as unknown as DataSource)
+      await expect(onGate.getCareVisitWorkspaceEnabled()).resolves.toBe(true)
+
+      const badGate = new PlatformSettingsService({
+        getRepository: () => ({ findOne: async () => ({ valueJson: 'true' }) }),
+      } as unknown as DataSource)
+      await expect(badGate.getCareVisitWorkspaceEnabled()).resolves.toBe(false)
+    } finally {
+      delete process.env.PLATFORM_CARE_VISIT_WORKSPACE
+      delete process.env.PLATFORM_CARE_VISIT_WORKSPACE_ENABLED
+    }
   })
 })
