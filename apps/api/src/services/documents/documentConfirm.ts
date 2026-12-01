@@ -2,7 +2,7 @@ import type { Request, Response } from 'express'
 import type { DataSource } from 'typeorm'
 import { DOCUMENT_STATUS_BY_KEY, confirmDocumentRequestSchema } from '@quiver/types'
 import { Document } from '../../entities/Document'
-import { PROBLEM_TYPES, sendProblem } from '../../middleware/problemJson'
+import { PROBLEM_TYPES, sendProblem, sendProblemResult } from '../../middleware/problemJson'
 import {
   assertNonclinicalAccess,
   sendOutOfUnitScopeNotFound,
@@ -23,6 +23,7 @@ import {
   statusKey,
 } from '../iwmsReads/documents'
 import { assertHostFeature, sendDocumentNotFound } from './documentAccess'
+import { assertStaffDocumentWritable } from '../staff/staffDocumentHost'
 import { leadingBytesMatch } from './documentLeadingBytes'
 import type { DocumentStorageService } from './DocumentStorageService'
 
@@ -153,10 +154,18 @@ async function loadPendingTarget(
     principal.nonclinicalScope,
     hostType,
     row.hostId,
+    row.orgId,
   )
   if (!visible) {
     sendOutOfUnitScopeNotFound(res, 'Document not found')
     return null
+  }
+  if (hostType === 'staff') {
+    const writable = await assertStaffDocumentWritable(dataSource, principal, row.hostId)
+    if (writable.kind === 'problem') {
+      sendProblemResult(res, writable)
+      return null
+    }
   }
   if (
     row.orgId !== principal.effectiveOrgId &&

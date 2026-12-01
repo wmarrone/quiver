@@ -44,6 +44,7 @@ import { createOpsLicensesRouter } from './routes/opsLicenses'
 import { createOpsScopeRouter } from './routes/opsScope'
 import { createOperationalImportRouter } from './routes/operationalImport'
 import { createDocumentsRouter } from './routes/documents'
+import { createStaffRouter } from './routes/staff'
 import { createExternalCredentialsRouter } from './routes/externalCredentials'
 import { createBullseyeRouter } from './routes/bullseye'
 import { createArrowSpeechIndexRouter } from './routes/arrowSpeechIndex'
@@ -426,6 +427,7 @@ export async function createApp(
   const documentStorage =
     opts.documentStorage ?? createDocumentStorageService(new S3Client({ region: getAwsRegion() }))
   app.use('/api/documents', createDocumentsRouter(dataSource, documentStorage))
+  app.use('/api/staff', createStaffRouter(dataSource))
   app.use(
     '/api/external-credentials',
     createExternalCredentialsRouter({ dataSource, encryptedFields }),

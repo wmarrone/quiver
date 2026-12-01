@@ -103,3 +103,10 @@ determinations:
     role: unsigned
     rationale: 'Draft row for the questionnaire signature table (QVR-52) on top of version 18. questionnaire_attestation is delete_rows. Insert-only signature evidence is removed rather than unlinked. This row does not authorize a prod-clone pack until Mark signs it.'
     bad_value_addendum_sha256: '80bc7960a6fc9ee01034ceb51a2cf52ab6b3f28a3add55c9cb78a7384eecf7e7'
+  - map_version: 20
+    map_sha256: 'd126cfbf2298cd53c391b22e30fa5e4b5269d9a894f0b1d0e412253514db4a1d'
+    date: 2026-12-01
+    determiner: draft
+    role: unsigned
+    rationale: 'Draft row for provider state licensure and profile tables (QVR-152) on top of version 19. staff_profile and staff_license are phi. Ids, slugs, and user_id foreign keys are remapped. staff_profile.npi_number and staff_license.license_number are scrubbed opaque as direct identifiers (npi_number has no unique index so opaque output fits varchar(10)); staff_license.notes is scrubbed as free text. state, license_type, issuing_authority, calendar dates, status, and timestamps stay as operational metadata. active_slot is a stored generated column and is never set. DOCUMENT_HOST_CODEBOOK adds 6 -> user and AUDIT_RESOURCE_DOMAINS adds staff_license and staff_profile. This row does not authorize a prod-clone pack until Mark signs it.'
+    bad_value_addendum_sha256: '80bc7960a6fc9ee01034ceb51a2cf52ab6b3f28a3add55c9cb78a7384eecf7e7'

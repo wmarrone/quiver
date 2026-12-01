@@ -212,7 +212,7 @@ export function UploadDocumentDialog({ open, onOpenChange }: UploadDocumentDialo
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                {DOCUMENT_HOST_TYPES.map((t) => (
+                {DOCUMENT_HOST_TYPES.filter((t) => t.key !== 'staff').map((t) => (
                   <SelectItem key={t.key} value={t.key}>
                     {hostTypeLabel(t.key, practiceContext)}
                   </SelectItem>

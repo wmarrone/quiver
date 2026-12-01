@@ -2,7 +2,7 @@ import type { Request, RequestHandler, Response } from 'express'
 import type { DataSource } from 'typeorm'
 import { DOCUMENT_TYPE_BY_KEY, patchDocumentRequestSchema } from '@quiver/types'
 import { Document } from '../entities/Document'
-import { PROBLEM_TYPES, sendProblem } from '../middleware/problemJson'
+import { PROBLEM_TYPES, sendProblem, sendProblemResult } from '../middleware/problemJson'
 import {
   assertNonclinicalAccess,
   sendOutOfUnitScopeNotFound,
@@ -14,6 +14,7 @@ import {
 } from '../services/operational/opsScopeWriteTarget'
 import type { DocumentStorageService } from '../services/documents/DocumentStorageService'
 import { assertHostFeature, logHostFeatureDenial } from '../services/documents/documentAccess'
+import { assertStaffDocumentWritable } from '../services/staff/staffDocumentHost'
 import { createDocument } from '../services/documents/documentUpload'
 import { confirmDocument } from '../services/documents/documentConfirm'
 import { issueDownloadUrl, streamDocumentContent } from '../services/documents/documentContent'
@@ -124,9 +125,34 @@ export function createDocumentController(
       }
       const ht = hostTypeKey(d.hostType)
       if (!(await assertHostFeature(dataSource, p, ht, req, res, { hostOrgId: d.orgId }))) return
-      if (!(await hostVisibleInNonclinicalScope(dataSource, p.nonclinicalScope, ht, d.hostId))) {
+      if (
+        !(await hostVisibleInNonclinicalScope(
+          dataSource,
+          p.nonclinicalScope,
+          ht,
+          d.hostId,
+          d.orgId,
+        ))
+      ) {
         sendOutOfUnitScopeNotFound(res, 'Document not found')
         return
+      }
+      if (ht === 'staff') {
+        const writable = await assertStaffDocumentWritable(dataSource, p, d.hostId)
+        if (writable.kind === 'problem') {
+          sendProblemResult(res, writable)
+          return
+        }
+        if (v.documentType !== undefined && v.documentType !== 'license') {
+          sendProblem(
+            res,
+            400,
+            PROBLEM_TYPES.badRequest,
+            'Invalid request',
+            'Only license documents may be attached to staff records.',
+          )
+          return
+        }
       }
       if (
         d.orgId !== p.effectiveOrgId &&
@@ -185,9 +211,24 @@ export function createDocumentController(
       }
       const ht = hostTypeKey(d.hostType)
       if (!(await assertHostFeature(dataSource, p, ht, req, res, { hostOrgId: d.orgId }))) return
-      if (!(await hostVisibleInNonclinicalScope(dataSource, p.nonclinicalScope, ht, d.hostId))) {
+      if (
+        !(await hostVisibleInNonclinicalScope(
+          dataSource,
+          p.nonclinicalScope,
+          ht,
+          d.hostId,
+          d.orgId,
+        ))
+      ) {
         sendOutOfUnitScopeNotFound(res, 'Document not found')
         return
+      }
+      if (ht === 'staff') {
+        const writable = await assertStaffDocumentWritable(dataSource, p, d.hostId)
+        if (writable.kind === 'problem') {
+          sendProblemResult(res, writable)
+          return
+        }
       }
       if (
         d.orgId !== p.effectiveOrgId &&

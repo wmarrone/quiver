@@ -118,6 +118,9 @@ import OperationalTriageWorklistsRoute from '@/routes/operational/triage-worklis
 import AudiologyEquipmentRoute from '@/routes/operational/audiology'
 import BusinessEquipmentRoute from '@/routes/operational/business'
 import OperationalEquipmentImportRoute from '@/routes/operational/equipment/import'
+import OperationalLicensureRoute from '@/routes/operational/licensure'
+import OperationalStaffRoute from '@/routes/operational/staff'
+import OperationalStaffDetailRoute from '@/routes/operational/staff/[slug]'
 import PracticeProfileRoute from '@/routes/org-profile/index'
 import WorkflowsAssignmentsRoute from '@/routes/workflows/index'
 import MarketingSupportListsRoute from '@/routes/marketing/lists/index'
@@ -322,6 +325,14 @@ export default function App() {
                     path="/operational/equipment/business/import"
                     element={<OperationalEquipmentImportRoute category="business" />}
                   />
+                </Route>
+                <Route element={<RequireFeatureLayout feature="operational.staff.manage" />}>
+                  <Route path="/operational/staff" element={<OperationalStaffRoute />} />
+                  <Route
+                    path="/operational/staff/:userSlug"
+                    element={<OperationalStaffDetailRoute />}
+                  />
+                  <Route path="/operational/licensure" element={<OperationalLicensureRoute />} />
                 </Route>
                 <Route element={<RequirePhiAccess />}>
                   <Route element={<RequireFeatureLayout feature="cdr.clinical-review.read" />}>

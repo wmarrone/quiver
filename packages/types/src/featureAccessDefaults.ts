@@ -10,11 +10,12 @@ const SUPPORT_SERVICE_ORG_TYPE = ORG_TYPE_BY_KEY.get('support_service')!.code
 
 /**
  * IWMS feature keys that are Manager-only on practice groups (off for Provider and PCC
- * on rollout and in templates). QVR-152 adds `'operational.staff.manage'` to this array.
+ * on rollout and in templates).
  */
 export const IWMS_FEATURE_KEYS = [
   'operational.facilities.manage',
   'operational.equipment.manage',
+  'operational.staff.manage',
 ] as const satisfies readonly FeatureKey[]
 
 const IWMS_FEATURE_KEY_SET: ReadonlySet<string> = new Set(IWMS_FEATURE_KEYS)
@@ -167,6 +168,9 @@ export function defaultFeatureEnabled(
   }
   if (feature === 'operational.facilities.manage' || feature === 'operational.equipment.manage') {
     return role === 'practice_manager' || role === 'org_admin' || role === 'org_user'
+  }
+  if (feature === 'operational.staff.manage') {
+    return role === 'practice_manager' || role === 'org_admin'
   }
   return false
 }

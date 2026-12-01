@@ -122,20 +122,42 @@ describe('practice-group feature access defaults (R2)', () => {
     expect(IWMS_FEATURE_KEYS).toEqual([
       'operational.facilities.manage',
       'operational.equipment.manage',
+      'operational.staff.manage',
     ])
     expect(isIwmsFeatureKey('operational.facilities.manage')).toBe(true)
     expect(isIwmsFeatureKey('operational.equipment.manage')).toBe(true)
+    expect(isIwmsFeatureKey('operational.staff.manage')).toBe(true)
     expect(isIwmsFeatureKey('vcp.planner')).toBe(false)
+  })
+
+  it('operational.staff.manage defaults ON only for practice_manager and regular-Network org_admin (QVR-152-UNIT-04)', () => {
+    expect(defaultFeatureEnabled('practice_manager', 'operational.staff.manage', aud)).toBe(true)
+    expect(defaultFeatureEnabled('practice_provider', 'operational.staff.manage', aud)).toBe(false)
+    expect(defaultFeatureEnabled('practice_pcc', 'operational.staff.manage', aud)).toBe(false)
+    expect(defaultFeatureEnabled('practice_manager', 'operational.staff.manage', ent)).toBe(true)
+    expect(defaultFeatureEnabled('practice_manager', 'operational.staff.manage', network)).toBe(
+      true,
+    )
+    expect(defaultFeatureEnabled('practice_provider', 'operational.staff.manage', network)).toBe(
+      false,
+    )
+    expect(defaultFeatureEnabled('practice_pcc', 'operational.staff.manage', network)).toBe(false)
+    expect(defaultFeatureEnabled('org_admin', 'operational.staff.manage', network)).toBe(true)
+    expect(defaultFeatureEnabled('org_user', 'operational.staff.manage', network)).toBe(false)
+    expect(defaultFeatureEnabled('org_admin', 'operational.staff.manage', support)).toBe(false)
+    expect(defaultFeatureEnabled('org_user', 'operational.staff.manage', support)).toBe(false)
+    expect(defaultFeatureEnabled('org_admin', 'operational.staff.manage', investor)).toBe(false)
+    expect(defaultFeatureEnabled('org_user', 'operational.staff.manage', investor)).toBe(false)
+    expect(defaultFeatureEnabled('platform_admin', 'operational.staff.manage', platform)).toBe(
+      false,
+    )
   })
 
   it('defaultFeatureEnabled matches Network Admin/User minus IWMS without falling through to practice defaults', () => {
     for (const feature of FEATURE_KEYS) {
       const admin = defaultFeatureEnabled('org_admin', feature, network)
       const user = defaultFeatureEnabled('org_user', feature, network)
-      const expectedNonAdmin =
-        feature === 'operational.facilities.manage' || feature === 'operational.equipment.manage'
-          ? false
-          : user
+      const expectedNonAdmin = isIwmsFeatureKey(feature) ? false : user
       expect(defaultFeatureEnabled('practice_manager', feature, network)).toBe(admin)
       expect(defaultFeatureEnabled('practice_provider', feature, network)).toBe(expectedNonAdmin)
       expect(defaultFeatureEnabled('practice_pcc', feature, network)).toBe(expectedNonAdmin)

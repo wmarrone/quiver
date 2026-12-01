@@ -269,6 +269,34 @@ describe('resolveEffectiveFeatures & FeatureAccessResolver', () => {
     expect(mockAssignments).not.toHaveBeenCalled()
   })
 
+  it('advisory: operational.staff.manage stays visible when operationalScopeOrgCount is 0 (QVR-152-UNIT-05)', async () => {
+    mockRoleEligible.mockImplementation(
+      async (k) => k === 'operational.staff.manage' || k === 'operational.facilities.manage',
+    )
+    vi.mocked(readableOpsScope).mockResolvedValueOnce({
+      operationalScopeOrgCount: 0,
+      practices: [],
+    } as never)
+    const p = testPrincipal({
+      userId: 1,
+      orgId: 50,
+      orgType: 5, // Support Service with 0 member practices
+      isAdmin: true,
+      roleKeys: ['org_admin'],
+    })
+    const access = await resolveEffectiveFeatures(ds, p)
+    expect(access.decisions?.['operational.facilities.manage']).toEqual({
+      granted: true,
+      visible: false,
+      reason: 'no-operational-scope',
+    })
+    expect(access.decisions?.['operational.staff.manage']).toEqual({
+      granted: true,
+      visible: true,
+    })
+    expect(access.features).toContain('operational.staff.manage')
+  })
+
   it('enforcing: phi-restricted wins before networkAssigned check for a business PHI feature', async () => {
     vi.spyOn(networkAssignedCatalog, 'isNetworkAssignedCatalogFeature').mockImplementation(
       (k) => k === 'marketing.support_lists',

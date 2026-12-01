@@ -32,7 +32,7 @@ Both lenses call `/api/locations`, which accepts either feature.
 
 **Practices** (portfolio shell) lead the Operational nav alongside Locations. The Practices list is a mini-dashboard card grid; `/operational/practices/:slug` is a single-scroll facilities dashboard (not tabbed CRUD). Practice orgs and practice-group Networks keep a self **Practice profile** link; regular portfolio Networks no longer use a parent-org profile picker page. Attention/spend signals are computed client-side from existing list payloads.
 
-Portfolio Operational nav is grouped with subheadings: Operational (Practices, Locations, Operating units, Location tags, and Triage worklists when the matching financial dashboard key is on and the session may see PHI), Agreements (Contracts, Licenses, Documents), Equipment, Directory (Contacts, Vendors). Practice Operational nav uses the same groups, with **Practice** (self dashboard) instead of **Practices**. Triage worklists can appear without IWMS facilities — practice providers and PCCs get an Operational group that contains only that link. The page is gated by the financial dashboard keys, not by `operational.facilities.manage`.
+Portfolio Operational nav is grouped with subheadings: Operational (Practices, Locations, Operating units, Location tags, and Triage worklists when the matching financial dashboard key is on and the session may see PHI), Agreements (Contracts, Licenses, Documents), Equipment, Staff (Staff, Licensure), Directory (Contacts, Vendors). Practice Operational nav uses the same groups, with **Practice** (self dashboard) instead of **Practices**. Triage worklists can appear without IWMS facilities — practice providers and PCCs get an Operational group that contains only that link. The page is gated by the financial dashboard keys, not by `operational.facilities.manage`. Likewise, **Staff** (`operational.staff.manage`) can appear independently of facilities and equipment.
 
 ---
 
@@ -40,7 +40,7 @@ Portfolio Operational nav is grouped with subheadings: Operational (Practices, L
 
 ### 3.1 Two flags on every user
 
-- **Organization admin** — can perform admin tasks allowed by their **features** (for example **Manage users** when that feature is on). On regular Networks, business features marked `networkAssigned` (such as **Facilities management** and **Equipment management**) are **not** granted automatically by role; the org checklist sets which roles are **eligible**, and an access administrator grants each person an explicit per-practice assignment.
+- **Organization admin** — can perform admin tasks allowed by their **features** (for example **Manage users** when that feature is on). On regular Networks, business features marked `networkAssigned` (such as **Facilities management**, **Equipment management**, and **Staff management**) are **not** granted automatically by role; the org checklist sets which roles are **eligible**, and an access administrator grants each person an explicit per-practice assignment.
 - **Clinical provider** — meaningful for **practice** org types (Audiology Practice, ENT Practice) and **practice-group Networks** (`is_practice_group = true`); identifies clinical staff. The system rejects (`422`) turning this on for regular Networks, Support Services, Investors, and Platform.
 
 On the **Platform** org, the same admin flag means **platform operator** (Quiver staff with administrative rights).
@@ -103,19 +103,19 @@ Some features are marked **`platformStandalone`** in the catalog (`vcp.calculato
 
 Network (`org_type = 1`) holds two distinct role groups in `feature_default` and in the **Feature Access → Defaults** editor: **Network** (`org_admin`, `org_user`) for regular Networks and **Practice group** (`practice_manager`, `practice_provider`, `practice_pcc`) for practice-group Networks (`is_practice_group = true`).
 
-| Practice-group role | Initial template defaults                                                                                                                                                 |
-| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `practice_manager`  | Matches Network `org_admin` defaults (portfolio dashboards, VCP, clinical review, user admin, and IWMS `operational.facilities.manage` + `operational.equipment.manage`). |
-| `practice_provider` | Matches Network `org_user` defaults **except** IWMS (`operational.facilities.manage`, `operational.equipment.manage`) is off by default.                                  |
-| `practice_pcc`      | Matches Network `org_user` defaults **except** IWMS (`operational.facilities.manage`, `operational.equipment.manage`) is off by default.                                  |
+| Practice-group role | Initial template defaults                                                                                                                                                                                |
+| ------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `practice_manager`  | Matches Network `org_admin` defaults (portfolio dashboards, VCP, clinical review, user admin, and IWMS `operational.facilities.manage`, `operational.equipment.manage`, and `operational.staff.manage`). |
+| `practice_provider` | Matches Network `org_user` defaults **except** IWMS (`operational.facilities.manage`, `operational.equipment.manage`, `operational.staff.manage`) is off by default.                                     |
+| `practice_pcc`      | Matches Network `org_user` defaults **except** IWMS (`operational.facilities.manage`, `operational.equipment.manage`, `operational.staff.manage`) is off by default.                                     |
 
-When `operational.staff.manage` (QVR-152) is added to the catalog, it follows the same Manager-only IWMS default on practice groups unless explicitly enabled per org via overrides.
+`operational.staff.manage` follows the Manager-only IWMS default on practices and practice groups, is eligible for `org_admin` only on regular Networks (with per-person practice assignment), and is off by default for Support Service and Investor organizations unless explicitly enabled via overrides.
 
 ### 5.2 Per-organization grants
 
 **Grants** (`org_feature_grant`): one explicit true/false row per **org × role × feature**. There is no `*` / All Roles column and no inherit. Creating an org materializes the full checklist from the template (filtered by the wizard family preset when used). Practice groups materialize only `practice_manager`, `practice_provider`, and `practice_pcc` rows, and `PUT /api/orgs/:slug/feature-access/overrides` rejects foreign role keys (such as `org_admin` or `org_user` on a practice group) with HTTP `400`.
 
-On **regular Networks** (`is_practice_group = false`), business features marked `networkAssigned` in the catalog (`operational.facilities.manage` and `operational.equipment.manage`) treat `org_feature_grant` as the **role eligibility ceiling**. A member whose role is enabled in `org_feature_grant` still needs an active **per-person feature assignment** (`user_feature_assignment`) specifying either the entire network or a selected list of practices. Practices, practice-group Networks, Support Services, Investors, and Platform are unaffected by `networkAssigned` and continue to resolve from `org_feature_grant` alone.
+On **regular Networks** (`is_practice_group = false`), business features marked `networkAssigned` in the catalog (`operational.facilities.manage`, `operational.equipment.manage`, and `operational.staff.manage`) treat `org_feature_grant` as the **role eligibility ceiling**. A member whose role is enabled in `org_feature_grant` still needs an active **per-person feature assignment** (`user_feature_assignment`) specifying either the entire network or a selected list of practices. Practices, practice-group Networks, Support Services, Investors, and Platform are unaffected by `networkAssigned` and continue to resolve from `org_feature_grant` alone.
 
 ### 5.3 How a request is decided
 

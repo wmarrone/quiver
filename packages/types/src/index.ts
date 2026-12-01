@@ -261,6 +261,59 @@ export {
   type LicenseStatusKey,
 } from './licenseStatuses.js'
 export {
+  STAFF_LICENSE_TYPES,
+  STAFF_LICENSE_TYPE_BY_CODE,
+  STAFF_LICENSE_TYPE_BY_KEY,
+  isStaffLicenseTypeKey,
+  type StaffLicenseTypeDefinition,
+  type StaffLicenseTypeKey,
+} from './staffLicenseTypes.js'
+export { NPI_INVALID_MESSAGE, NPI_MAX_INPUT_LENGTH, isValidNpi } from './npi.js'
+export {
+  LICENSE_CRITICAL_DAYS,
+  LICENSE_INFO_DAYS,
+  LICENSE_WARNING_DAYS,
+  daysUntilIsoDate,
+  effectiveLicenseDueDate,
+  severityForLicenseDays,
+  staffLicenseSignal,
+  type LicenseDueDatesInput,
+  type LicenseSignalSeverity,
+  type StaffLicenseSignal,
+  type StaffLicenseSignalInput,
+} from './licensureSignals.js'
+export type {
+  CreateStaffLicenseRequest,
+  PatchStaffLicenseRequest,
+  PatchStaffProfileRequest,
+  StaffFilterOptions,
+  StaffRenewalsFilterOptions,
+  StaffLicenseRenewalItem,
+  StaffLicenseRenewalsQuery,
+  StaffLicenseRenewalsResponse,
+  StaffLicenseRenewalsSummary,
+  StaffLicenseResponse,
+  StaffListQuery,
+  StaffListResponse,
+  StaffLocationRef,
+  StaffOrgRef,
+  StaffProfilePatchResponse,
+  StaffProviderDetailResponse,
+  StaffProviderSummary,
+} from './api/staff.js'
+export {
+  createStaffLicenseRequestSchema,
+  patchStaffLicenseRequestSchema,
+  staffIncludeDeactivatedQuerySchema,
+  staffLicenseFormSchema,
+  type StaffLicenseFormInput,
+  type StaffLicenseFormValues,
+  staffLicenseRenewalsQuerySchema,
+  staffListQuerySchema,
+  type StaffLicenseRenewalsWindowKey,
+} from './schemas/staffLicense.js'
+export { patchStaffProfileRequestSchema } from './schemas/staffProfile.js'
+export {
   catalogAuditValue,
   readCatalogCode,
   unknownCatalogTypeLabel,
