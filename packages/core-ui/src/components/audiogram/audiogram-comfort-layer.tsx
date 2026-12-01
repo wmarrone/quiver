@@ -15,28 +15,56 @@ function finiteScale(
   return typeof plotted === 'number' && Number.isFinite(plotted) ? plotted : null
 }
 
+type ComfortCoord = {
+  x: number
+  y: number
+  noResponse: boolean
+}
+
+function buildComfortSegments(
+  points: AudiogramComfortSeries['points'],
+  xScale: ((value: number) => number | undefined) | undefined,
+  yScale: ((value: number) => number | undefined) | undefined,
+): ComfortCoord[][] {
+  const segments: ComfortCoord[][] = []
+  let current: ComfortCoord[] = []
+  for (const point of points) {
+    if (point.levelDb == null) {
+      if (current.length > 0) {
+        segments.push(current)
+        current = []
+      }
+      continue
+    }
+    const x = finiteScale(xScale, point.frequencyHz)
+    const y = finiteScale(yScale, point.levelDb)
+    if (x == null || y == null) continue
+    current.push({ x, y, noResponse: point.noResponse })
+  }
+  if (current.length > 0) segments.push(current)
+  return segments
+}
+
 function ComfortSeriesMark({ series }: { series: AudiogramComfortSeries }) {
   const xScale = useXAxisScale(AUDIOGRAM_FREQ_AXIS_ID)
   const yScale = useYAxisScale(AUDIOGRAM_DB_AXIS_ID)
-  const coords = series.points.flatMap((point) => {
-    const x = finiteScale(xScale, point.frequencyHz)
-    const y = finiteScale(yScale, point.levelDb)
-    if (x == null || y == null) return []
-    return [{ x, y, noResponse: point.noResponse }]
-  })
-  if (coords.length === 0) return null
-  const points = coords.map((coord) => `${coord.x},${coord.y}`).join(' ')
+  const segments = buildComfortSegments(series.points, xScale, yScale)
+  if (segments.length === 0) return null
   const arrowEar = series.earSide === 'left' ? 'left' : 'right'
+  const coords = segments.flat()
   return (
     <g>
-      <polyline
-        data-comfort-glyph={series.glyph}
-        points={points}
-        fill="none"
-        stroke={series.color}
-        strokeWidth={1.5}
-        strokeDasharray="4 3"
-      />
+      {segments.map((segment, segmentIndex) => (
+        <polyline
+          key={`${series.key}-seg-${segmentIndex}`}
+          data-comfort-glyph={series.glyph}
+          points={segment.map((coord) => `${coord.x},${coord.y}`).join(' ')}
+          fill="none"
+          stroke={series.color}
+          strokeWidth={1.5}
+          strokeDasharray="4 3"
+        />
+      ))}
       {coords.map((coord, index) => (
         <g key={`${series.key}-${index}`}>
           <text

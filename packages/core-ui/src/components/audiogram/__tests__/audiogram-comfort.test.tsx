@@ -165,4 +165,73 @@ describe('audiogram comfort series and layer', () => {
     fireEvent.click(screen.getByRole('button', { name: 'No response' }))
     expect(comfortLayer!.querySelectorAll('line[data-no-response-arrow]')).toHaveLength(0)
   })
+
+  it('skips non-threshold comfort statuses (CNT/DNT/NM) and breaks the dashed line across them', () => {
+    const audg = parseAudgData({
+      noahStandardVersion: '500',
+      ears: [
+        {
+          earSide: 'right',
+          stimulusOutput: 'AC',
+          tonePoints: [{ frequencyHz: 1000, levelDb: 25, status: 'Normal', masked: false }],
+        },
+      ],
+      mostComfortableLevel: [
+        {
+          earSide: 'right',
+          stimulusOutput: 'AC',
+          tonePoints: [
+            { frequencyHz: 250, levelDb: 50, status: 'Normal', masked: false },
+            { frequencyHz: 500, levelDb: 55, status: 'Normal', masked: false },
+            { frequencyHz: 1000, levelDb: 60, status: 'NotMeasurable', masked: false },
+            { frequencyHz: 1500, levelDb: 65, status: 'DidNotTest', masked: false },
+            { frequencyHz: 2000, levelDb: 65, status: 'Normal', masked: false },
+            { frequencyHz: 4000, levelDb: 70, status: 'Normal', masked: false },
+            { frequencyHz: 16000, levelDb: 80, status: 'DidNotTest', masked: false },
+          ],
+        },
+      ],
+      uncomfortableLevel: [
+        {
+          earSide: 'left',
+          stimulusOutput: 'AC',
+          tonePoints: [
+            { frequencyHz: 500, levelDb: 95, status: 'NotMeasurable', masked: false },
+            { frequencyHz: 1000, levelDb: 100, status: 'CouldNotTest', masked: false },
+          ],
+        },
+      ],
+    })!
+
+    const series = comfortSeriesFromAudg(audg, ALL_ON_AUDIOGRAM_DISPLAY_KEY)
+    // All-non-threshold UCL section is dropped; MCL keeps null gap markers for NM/DNT.
+    expect(series).toHaveLength(1)
+    expect(series[0]?.glyph).toBe('M')
+    expect(series[0]?.points).toEqual([
+      { frequencyHz: 250, levelDb: 50, noResponse: false },
+      { frequencyHz: 500, levelDb: 55, noResponse: false },
+      { frequencyHz: 1000, levelDb: null, noResponse: false },
+      { frequencyHz: 1500, levelDb: null, noResponse: false },
+      { frequencyHz: 2000, levelDb: 65, noResponse: false },
+      { frequencyHz: 4000, levelDb: 70, noResponse: false },
+      { frequencyHz: 16000, levelDb: null, noResponse: false },
+    ])
+
+    const { container } = render(<AudiogramChart audg={audg} />)
+    const comfortLayer = container.querySelector('.audiogram-comfort-layer')
+    expect(comfortLayer).not.toBeNull()
+
+    // Dashed M polyline splits into two segments (250–500 and 2000–4000), broken across NM/DNT.
+    const mPolylines = comfortLayer!.querySelectorAll('polyline[data-comfort-glyph="M"]')
+    expect(mPolylines).toHaveLength(2)
+    expect((mPolylines[0]?.getAttribute('points') ?? '').trim().split(/\s+/)).toHaveLength(2)
+    expect((mPolylines[1]?.getAttribute('points') ?? '').trim().split(/\s+/)).toHaveLength(2)
+
+    // Only the 4 real threshold-status M points render glyphs; NM/DNT placeholder levels are skipped.
+    expect(comfortLayer!.querySelectorAll('text')).toHaveLength(4)
+    expect(comfortLayer!.querySelector('polyline[data-comfort-glyph="U"]')).toBeNull()
+
+    // Unplotted 16 kHz DNT comfort point does not stretch the x-axis past 8 kHz.
+    expect(container.textContent).not.toContain('16k')
+  })
 })

@@ -215,7 +215,9 @@ function maxPlottedFrequencyHz(
   }
   for (const s of comfortSeries) {
     for (const p of s.points) {
-      if (Number.isFinite(p.frequencyHz) && p.frequencyHz > maxHz) maxHz = p.frequencyHz
+      if (p.levelDb != null && Number.isFinite(p.frequencyHz) && p.frequencyHz > maxHz) {
+        maxHz = p.frequencyHz
+      }
     }
   }
   return maxHz

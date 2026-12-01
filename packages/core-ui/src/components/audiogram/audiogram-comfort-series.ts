@@ -14,7 +14,8 @@ export type ComfortGlyph = 'M' | 'U'
 
 export type AudiogramComfortPoint = {
   frequencyHz: number
-  levelDb: number
+  /** Null breaks the dashed comfort line across non-threshold statuses (CNT, DNT, NM, Unrecognized). */
+  levelDb: number | null
   noResponse: boolean
 }
 
@@ -29,7 +30,6 @@ export type AudiogramComfortSeries = {
 function plottableComfortDb(point: AudgTonePointV1): number | null {
   const level = hearingLevelDb(point)
   if (level == null || !Number.isFinite(level)) return null
-  if (!Number.isFinite(point.frequencyHz) || point.frequencyHz <= 0) return null
   if (level < AUDIOGRAM_DB_HL_DOMAIN[0] || level > AUDIOGRAM_DB_HL_DOMAIN[1]) return null
   return level
 }
@@ -50,13 +50,18 @@ function seriesForGlyph(
   for (const [index, section] of sections.entries()) {
     const points: AudiogramComfortPoint[] = []
     for (const point of section.tonePoints) {
-      const noResponse = isToneThreshold(point.status) && isNoResponseStatus(point.status)
+      if (!Number.isFinite(point.frequencyHz) || point.frequencyHz <= 0) continue
+      if (!isToneThreshold(point.status)) {
+        points.push({ frequencyHz: point.frequencyHz, levelDb: null, noResponse: false })
+        continue
+      }
+      const noResponse = isNoResponseStatus(point.status)
       if (noResponse && !includeNoResponse) continue
       const levelDb = plottableComfortDb(point)
       if (levelDb == null) continue
       points.push({ frequencyHz: point.frequencyHz, levelDb, noResponse })
     }
-    if (points.length === 0) continue
+    if (!points.some((p) => p.levelDb != null)) continue
     points.sort((a, b) => a.frequencyHz - b.frequencyHz)
     const colorIndex = section.earSide === 'unknown' ? unknownIndex++ : 0
     results.push({
