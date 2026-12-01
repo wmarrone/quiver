@@ -25,8 +25,8 @@ type PlatformSettingDefinitionBase = {
   readonly field: string
   readonly label: string
   readonly helpText: string
-  /** Environment variable that wins over the DB when explicitly set and valid. */
-  readonly envVar: string
+  /** Environment variable that wins over the DB when explicitly set and valid, or null when DB-only. */
+  readonly envVar: string | null
 }
 
 export type PlatformSettingScalarDefinition = PlatformSettingDefinitionBase & {
@@ -354,6 +354,17 @@ export const PLATFORM_SETTING_DEFINITIONS = [
     defaultValue: true,
     envVar: 'DOCUMENTS_REAPER_ENABLED',
   },
+  {
+    key: 'platform.care_visit_workspace',
+    group: 'platform',
+    field: 'careVisitWorkspace',
+    label: 'Arrow Care visit workspace',
+    helpText:
+      'When on, enables the Arrow Care visit workspace and non-test Care presenter screens across practices. Database-only (no environment override); off by default and treated as off if unreadable.',
+    valueKind: 'boolean',
+    defaultValue: false,
+    envVar: null,
+  },
 ] as const satisfies readonly PlatformSettingDefinition[]
 
 export const PLATFORM_SETTING_KEYS = [
@@ -385,6 +396,7 @@ export const PLATFORM_SETTING_KEYS = [
   'platform.assistant_mcp_user_per_minute',
   'platform.assistant_mcp_ip_per_minute',
   'platform.documents_reaper_enabled',
+  'platform.care_visit_workspace',
 ] as const
 
 export type PlatformSettingKey = (typeof PLATFORM_SETTING_KEYS)[number]

@@ -7,6 +7,7 @@ import type {
   PlatformSettingSource,
   PlatformSettingsMetaPayload,
   PlatformSettingsPayload,
+  PutPlatformSettingsRequest,
 } from '@quiver/types'
 import {
   PLATFORM_SETTING_BY_KEY,
@@ -163,6 +164,9 @@ function readEnvOverride(key: PlatformSettingKey): ScalarValue | BullseyeDefault
       if (raw === 'false') return false
       return undefined
     }
+    case 'platform.care_visit_workspace':
+      // DB-only rollout gate (BH268P-1): zero env override in any environment.
+      return undefined
     default: {
       const _exhaustive: never = key
       return _exhaustive
@@ -211,6 +215,7 @@ function payloadToFlat(
     'platform.assistant_mcp_user_per_minute': payload.platform.assistantMcpUserPerMinute,
     'platform.assistant_mcp_ip_per_minute': payload.platform.assistantMcpIpPerMinute,
     'platform.documents_reaper_enabled': payload.platform.documentsReaperEnabled,
+    'platform.care_visit_workspace': payload.platform.careVisitWorkspace,
   }
 }
 
@@ -263,6 +268,7 @@ function flatToPayload(
       assistantMcpUserPerMinute: Number(values['platform.assistant_mcp_user_per_minute']),
       assistantMcpIpPerMinute: Number(values['platform.assistant_mcp_ip_per_minute']),
       documentsReaperEnabled: values['platform.documents_reaper_enabled'] === true,
+      careVisitWorkspace: values['platform.care_visit_workspace'] === true,
     },
   }
 }
@@ -506,30 +512,96 @@ export class PlatformSettingsService {
   /**
    * Replace every catalog key in the DB. Returns the stored before/after diff for
    * audit (env-shadowed writes still appear) plus keys still overridden by env.
+   * Reads under a pessimistic write lock inside the transaction so omitting optional
+   * `platform.careVisitWorkspace` atomically preserves its live DB row against concurrent writers.
    */
-  async replaceAll(payload: PlatformSettingsPayload): Promise<PlatformSettingsMutationResult> {
-    const beforeStored = storedValues(await this.loadDbRows())
-    const flat = payloadToFlat(payload)
+  async replaceAll(payload: PutPlatformSettingsRequest): Promise<PlatformSettingsMutationResult> {
+    let beforeStored!: Record<PlatformSettingKey, PlatformSettingStoredValue>
+    let afterStored!: Record<PlatformSettingKey, PlatformSettingStoredValue>
 
     await this.dataSource.transaction(async (em) => {
-      await em.createQueryBuilder().delete().from(PlatformSetting).execute()
-      await em.getRepository(PlatformSetting).insert(
-        PLATFORM_SETTING_DEFINITIONS.map((def) => ({
-          settingKey: def.key,
-          valueJson: flat[def.key],
-        })),
+      const dbRows = parseDbRows(
+        await em.getRepository(PlatformSetting).find({ lock: { mode: 'pessimistic_write' } }),
       )
+      beforeStored = storedValues(dbRows)
+      const explicitCareWorkspace = payload.platform.careVisitWorkspace
+      const preservedCareWorkspace = dbRows.get('platform.care_visit_workspace')
+
+      const flat = payloadToFlat({
+        ...payload,
+        platform: {
+          ...payload.platform,
+          careVisitWorkspace: explicitCareWorkspace ?? preservedCareWorkspace === true,
+        },
+      })
+
+      if (explicitCareWorkspace === undefined) {
+        await em
+          .createQueryBuilder()
+          .delete()
+          .from(PlatformSetting)
+          .where('setting_key != :preservedKey', {
+            preservedKey: 'platform.care_visit_workspace',
+          })
+          .execute()
+        await em.getRepository(PlatformSetting).insert(
+          PLATFORM_SETTING_DEFINITIONS.filter(
+            (def) => def.key !== 'platform.care_visit_workspace',
+          ).map((def) => ({
+            settingKey: def.key,
+            valueJson: flat[def.key],
+          })),
+        )
+        afterStored = {
+          ...flat,
+          'platform.care_visit_workspace': beforeStored['platform.care_visit_workspace'],
+        }
+      } else {
+        await em.createQueryBuilder().delete().from(PlatformSetting).execute()
+        await em.getRepository(PlatformSetting).insert(
+          PLATFORM_SETTING_DEFINITIONS.map((def) => ({
+            settingKey: def.key,
+            valueJson: flat[def.key],
+          })),
+        )
+        afterStored = flat
+      }
     })
 
     this.clearCache()
-    return { changes: diffStored(beforeStored, flat), envOverriddenKeys: envOverriddenKeys() }
+    return {
+      changes: diffStored(beforeStored, afterStored),
+      envOverriddenKeys: envOverriddenKeys(),
+    }
   }
 
   async clearAll(): Promise<PlatformSettingsMutationResult> {
-    const beforeStored = storedValues(await this.loadDbRows())
-    await this.dataSource.createQueryBuilder().delete().from(PlatformSetting).execute()
+    let beforeStored!: Record<PlatformSettingKey, PlatformSettingStoredValue>
+    let afterStored!: Record<PlatformSettingKey, PlatformSettingStoredValue>
+
+    await this.dataSource.transaction(async (em) => {
+      const dbRows = parseDbRows(
+        await em.getRepository(PlatformSetting).find({ lock: { mode: 'pessimistic_write' } }),
+      )
+      beforeStored = storedValues(dbRows)
+      await em
+        .createQueryBuilder()
+        .delete()
+        .from(PlatformSetting)
+        .where('setting_key != :preservedKey', {
+          preservedKey: 'platform.care_visit_workspace',
+        })
+        .execute()
+
+      const preservedRows = new Map<PlatformSettingKey, PlatformSettingStoredValue>()
+      const preservedCareWorkspace = dbRows.get('platform.care_visit_workspace')
+      if (preservedCareWorkspace !== undefined) {
+        preservedRows.set('platform.care_visit_workspace', preservedCareWorkspace)
+      }
+      afterStored = storedValues(preservedRows)
+    })
+
     this.clearCache()
-    const afterStored = storedValues(new Map())
     return {
       changes: diffStored(beforeStored, afterStored),
       envOverriddenKeys: envOverriddenKeys(),
@@ -541,27 +613,33 @@ export class PlatformSettingsService {
     if (this.cache != null && now < this.cache.deadline) {
       return this.cache.rows
     }
-    const rows = await this.dataSource.getRepository(PlatformSetting).find()
-    const map = new Map<PlatformSettingKey, PlatformSettingStoredValue>()
-    for (const row of rows) {
-      if (!(PLATFORM_SETTING_KEYS as readonly string[]).includes(row.settingKey)) continue
-      const key = row.settingKey as PlatformSettingKey
-      const def = PLATFORM_SETTING_BY_KEY.get(key)
-      if (def == null) continue
-      if (def.valueKind === 'json') {
-        const parsed = def.schema.safeParse(row.valueJson)
-        map.set(key, parsed.success ? copyChart(parsed.data) : INVALID_STORED)
-        continue
-      }
-      if (def.valueKind === 'boolean') {
-        map.set(key, typeof row.valueJson === 'boolean' ? row.valueJson : INVALID_STORED)
-        continue
-      }
-      map.set(key, row.valueJson as ScalarValue)
-    }
+    const map = parseDbRows(await this.dataSource.getRepository(PlatformSetting).find())
     this.cache = { rows: map, deadline: now + this.ttlMs }
     return map
   }
+}
+
+function parseDbRows(
+  rows: readonly Pick<PlatformSetting, 'settingKey' | 'valueJson'>[],
+): Map<PlatformSettingKey, PlatformSettingStoredValue> {
+  const map = new Map<PlatformSettingKey, PlatformSettingStoredValue>()
+  for (const row of rows) {
+    if (!(PLATFORM_SETTING_KEYS as readonly string[]).includes(row.settingKey)) continue
+    const key = row.settingKey as PlatformSettingKey
+    const def = PLATFORM_SETTING_BY_KEY.get(key)
+    if (def == null) continue
+    if (def.valueKind === 'json') {
+      const parsed = def.schema.safeParse(row.valueJson)
+      map.set(key, parsed.success ? copyChart(parsed.data) : INVALID_STORED)
+      continue
+    }
+    if (def.valueKind === 'boolean') {
+      map.set(key, typeof row.valueJson === 'boolean' ? row.valueJson : INVALID_STORED)
+      continue
+    }
+    map.set(key, row.valueJson as ScalarValue)
+  }
+  return map
 }
 
 function readBoundedIntEnv(name: string, min: number, max: number): number | undefined {

@@ -85,6 +85,13 @@ const platformSettingsGroupSchema = z
     assistantMcpUserPerMinute: z.number().int().min(0),
     assistantMcpIpPerMinute: z.number().int().min(0),
     documentsReaperEnabled: z.boolean(),
+    careVisitWorkspace: z.boolean(),
+  })
+  .strict()
+
+const putPlatformSettingsGroupSchema = platformSettingsGroupSchema
+  .extend({
+    careVisitWorkspace: z.boolean().optional(),
   })
   .strict()
 
@@ -95,7 +102,7 @@ export const putPlatformSettingsRequestSchema = z
     workQueue: workQueueSettingsSchema,
     noahEs: noahEsSettingsSchema,
     bullseye: bullseyeSettingsSchema,
-    platform: platformSettingsGroupSchema,
+    platform: putPlatformSettingsGroupSchema,
   })
   .strict()
 

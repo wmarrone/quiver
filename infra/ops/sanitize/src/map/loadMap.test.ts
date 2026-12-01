@@ -47,7 +47,7 @@ const mapPath = fileURLToPath(new URL('../../classification-map.yaml', import.me
 describe('loadMap', () => {
   it('loads map v19 with a format on every scrub_fake entry (QVR-19-AC28)', () => {
     const loaded = loadMap(mapPath)
-    expect(loaded.map.map_version).toBe(19)
+    expect(loaded.map.map_version).toBe(20)
     const tables = new Set(loaded.map.entries.map((entry) => entry.table))
     expect(tables.has('questionnaire_attestation')).toBe(true)
     expect(tables.has('attestation_review')).toBe(false)

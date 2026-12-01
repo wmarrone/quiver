@@ -41,6 +41,7 @@ const defaultMeta: PlatformSettingsMetaPayload = {
     assistantMcpUserPerMinute: 300,
     assistantMcpIpPerMinute: 300,
     documentsReaperEnabled: true,
+    careVisitWorkspace: false,
   },
   sources: {
     'suno.apiBaseUrl': 'default',
@@ -71,6 +72,7 @@ const defaultMeta: PlatformSettingsMetaPayload = {
     'platform.assistant_mcp_user_per_minute': 'default',
     'platform.assistant_mcp_ip_per_minute': 'default',
     'platform.documents_reaper_enabled': 'default',
+    'platform.care_visit_workspace': 'default',
   },
   rejectedSources: {},
 }
@@ -114,6 +116,7 @@ const server = setupServer(
         'platform.assistant_mcp_user_per_minute': 'database',
         'platform.assistant_mcp_ip_per_minute': 'database',
         'platform.documents_reaper_enabled': 'database',
+        'platform.care_visit_workspace': 'database',
       },
       rejectedSources: {},
     }
@@ -187,6 +190,7 @@ describe('AdminPlatformSettingsRoute', () => {
         assistantMcpUserPerMinute: 300,
         assistantMcpIpPerMinute: 300,
         documentsReaperEnabled: true,
+        careVisitWorkspace: false,
       },
     })
     await waitFor(() => expect(screen.getAllByText('Database').length).toBeGreaterThan(0))
@@ -202,6 +206,7 @@ describe('AdminPlatformSettingsRoute', () => {
         assistantMcpUserPerMinute: 300,
         assistantMcpIpPerMinute: 300,
         documentsReaperEnabled: true,
+        careVisitWorkspace: false,
       },
     })
   })
@@ -220,6 +225,7 @@ describe('AdminPlatformSettingsRoute', () => {
         assistantMcpUserPerMinute: 300,
         assistantMcpIpPerMinute: 300,
         documentsReaperEnabled: true,
+        careVisitWorkspace: false,
       },
       sources: { ...defaultMeta.sources, 'bullseye.defaultChart': 'default' },
       rejectedSources: { 'bullseye.defaultChart': ['database'] },
@@ -265,6 +271,7 @@ describe('AdminPlatformSettingsRoute', () => {
         assistantMcpUserPerMinute: 300,
         assistantMcpIpPerMinute: 300,
         documentsReaperEnabled: true,
+        careVisitWorkspace: false,
       },
     }
     renderPage()
@@ -310,5 +317,38 @@ describe('AdminPlatformSettingsRoute', () => {
     renderPage()
     await waitFor(() => expect(screen.getByText('Overridden by environment')).toBeInTheDocument())
     expect(screen.getByRole('spinbutton', { name: 'Page delay (ms)' })).toHaveValue(2000)
+  })
+
+  it('sends careVisitWorkspace when toggled on and preserves stored true on unrelated edits', async () => {
+    const user = userEvent.setup()
+    renderPage()
+    const toggle = (await screen.findByRole('checkbox', {
+      name: 'Arrow Care visit workspace',
+    })) as HTMLInputElement
+    expect(toggle.checked).toBe(false)
+
+    await user.click(toggle)
+    expect(toggle.checked).toBe(true)
+    await user.click(screen.getByRole('button', { name: 'Save settings' }))
+    await waitFor(() => expect(putBody).not.toBeNull())
+    expect((putBody as { platform?: { careVisitWorkspace?: boolean } }).platform?.careVisitWorkspace).toBe(
+      true,
+    )
+
+    // Subsequent unrelated edit while stored careVisitWorkspace is true preserves true.
+    putBody = null
+    const delayInput = screen.getByRole('spinbutton', { name: 'Page delay (ms)' })
+    fireEvent.change(delayInput, { target: { value: '1250' } })
+    await user.click(screen.getByRole('button', { name: 'Save settings' }))
+    await waitFor(() => expect(putBody).not.toBeNull())
+    expect((putBody as { platform?: { careVisitWorkspace?: boolean } }).platform?.careVisitWorkspace).toBe(
+      true,
+    )
+
+    // Reset dialog clarifies that Arrow Care visit workspace keeps its stored setting (FLO268C-1).
+    await user.click(screen.getByRole('button', { name: 'Reset to defaults' }))
+    expect(
+      await screen.findByText(/Arrow Care visit workspace keeps its stored setting/i),
+    ).toBeInTheDocument()
   })
 })

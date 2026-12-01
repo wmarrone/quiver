@@ -17,6 +17,7 @@ import {
   resolveNonclinicalScopeForIdentity,
   sessionFieldsFromNonclinicalScope,
 } from '../authz/resolveNonclinicalScope'
+import { isCareVisitWorkspaceEnabled } from '../careVisitWorkspace/careVisitWorkspaceGate'
 
 function sessionActingAs(req: Request): number | undefined {
   const s = req.session as { actingAsUserId?: number } | null | undefined
@@ -195,5 +196,8 @@ export async function buildSessionResponseForRequest(
     ...sessionFieldsFromNonclinicalScope(nonclinical),
   }
 
-  return { kind: 'ok', body: { principal, impersonation } }
+  const effectiveOrgId = crossOrgTargetId ?? effectiveHome.orgId
+  const careVisitWorkspaceEnabled = await isCareVisitWorkspaceEnabled(dataSource, effectiveOrgId)
+
+  return { kind: 'ok', body: { principal, impersonation, careVisitWorkspaceEnabled } }
 }

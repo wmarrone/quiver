@@ -40,6 +40,7 @@ const defaultMeta = {
     assistantMcpUserPerMinute: 300,
     assistantMcpIpPerMinute: 300,
     documentsReaperEnabled: true,
+    careVisitWorkspace: false,
   },
   sources: {
     'suno.apiBaseUrl': 'default' as const,
@@ -69,6 +70,7 @@ const defaultMeta = {
     'platform.assistant_mcp_user_per_minute': 'default' as const,
     'platform.assistant_mcp_ip_per_minute': 'default' as const,
     'platform.documents_reaper_enabled': 'default' as const,
+    'platform.care_visit_workspace': 'default' as const,
   },
   rejectedSources: {},
 }
@@ -182,6 +184,7 @@ describe('platformSettingsInternalController', () => {
             assistantMcpUserPerMinute: 300,
             assistantMcpIpPerMinute: 300,
             documentsReaperEnabled: true,
+            careVisitWorkspace: false,
           },
         },
         audit,
@@ -282,6 +285,7 @@ describe('platformSettingsInternalController', () => {
       assistantMcpUserPerMinute: 300,
       assistantMcpIpPerMinute: 300,
       documentsReaperEnabled: true,
+      careVisitWorkspace: false,
     },
   }
 

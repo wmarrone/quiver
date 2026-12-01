@@ -25,6 +25,7 @@ import type { Principal } from '../types/principal'
 import { parseBody } from '../util/zodBody'
 import { readableOpsScope } from '../services/operational/readableOpsScope'
 import { sessionFieldsFromNonclinicalScope } from '../services/authz/resolveNonclinicalScope'
+import { isCareVisitWorkspaceEnabled } from '../services/careVisitWorkspace/careVisitWorkspaceGate'
 
 function principalToSessionPrincipal(
   p: Principal,
@@ -134,7 +135,11 @@ export function createMeController(dataSource: DataSource): {
         }),
       }
 
-      const body: SessionResponse = { principal, impersonation }
+      const careVisitWorkspaceEnabled = await isCareVisitWorkspaceEnabled(
+        dataSource,
+        p.effectiveOrgId,
+      )
+      const body: SessionResponse = { principal, impersonation, careVisitWorkspaceEnabled }
       res.json(body)
     },
 
