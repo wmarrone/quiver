@@ -41,6 +41,7 @@ const defaultMeta: PlatformSettingsMetaPayload = {
     assistantMcpUserPerMinute: 300,
     assistantMcpIpPerMinute: 300,
     documentsReaperEnabled: true,
+    careVisitWorkspace: false,
   },
   sources: {
     'suno.apiBaseUrl': 'default',
@@ -71,6 +72,7 @@ const defaultMeta: PlatformSettingsMetaPayload = {
     'platform.assistant_mcp_user_per_minute': 'default',
     'platform.assistant_mcp_ip_per_minute': 'default',
     'platform.documents_reaper_enabled': 'default',
+    'platform.care_visit_workspace': 'default',
   },
   rejectedSources: {},
 }
@@ -114,6 +116,7 @@ const server = setupServer(
         'platform.assistant_mcp_user_per_minute': 'database',
         'platform.assistant_mcp_ip_per_minute': 'database',
         'platform.documents_reaper_enabled': 'database',
+        'platform.care_visit_workspace': 'database',
       },
       rejectedSources: {},
     }
@@ -187,6 +190,7 @@ describe('AdminPlatformSettingsRoute', () => {
         assistantMcpUserPerMinute: 300,
         assistantMcpIpPerMinute: 300,
         documentsReaperEnabled: true,
+        careVisitWorkspace: false,
       },
     })
     await waitFor(() => expect(screen.getAllByText('Database').length).toBeGreaterThan(0))
@@ -202,6 +206,7 @@ describe('AdminPlatformSettingsRoute', () => {
         assistantMcpUserPerMinute: 300,
         assistantMcpIpPerMinute: 300,
         documentsReaperEnabled: true,
+        careVisitWorkspace: false,
       },
     })
   })
@@ -220,6 +225,7 @@ describe('AdminPlatformSettingsRoute', () => {
         assistantMcpUserPerMinute: 300,
         assistantMcpIpPerMinute: 300,
         documentsReaperEnabled: true,
+        careVisitWorkspace: false,
       },
       sources: { ...defaultMeta.sources, 'bullseye.defaultChart': 'default' },
       rejectedSources: { 'bullseye.defaultChart': ['database'] },
@@ -265,6 +271,7 @@ describe('AdminPlatformSettingsRoute', () => {
         assistantMcpUserPerMinute: 300,
         assistantMcpIpPerMinute: 300,
         documentsReaperEnabled: true,
+        careVisitWorkspace: false,
       },
     }
     renderPage()

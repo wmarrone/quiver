@@ -1,4 +1,4 @@
-import { PresenterProvider } from '@/features/presenter'
+import { StaffPresenterProvider } from '@/features/presenter'
 import { useSessionKeepAlive } from '@/hooks/useSessionKeepAlive'
 import { useSessionQuery } from '@/hooks/useSession'
 import { Skeleton } from '@quiver/core-ui/components/ui/skeleton'
@@ -33,8 +33,8 @@ export function ProtectedRoute() {
 
   // The patient display session lives above the routes, so it survives navigation (QVR-213).
   return (
-    <PresenterProvider>
+    <StaffPresenterProvider>
       <Outlet />
-    </PresenterProvider>
+    </StaffPresenterProvider>
   )
 }

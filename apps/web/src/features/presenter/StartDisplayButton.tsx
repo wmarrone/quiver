@@ -15,7 +15,7 @@ import { useCdrPatientVisits } from '@/hooks/useCdrPatients'
 import { useOrgContext } from '@/hooks/useOrgContext'
 import { formatDateTime } from '@/lib/format'
 import { usePresenter } from './PresenterProvider'
-import { hasPresentableScreens, isAdminClinicalPath, presenterViewPath } from './presenterSettings'
+import { isAdminClinicalPath, presenterViewPath } from './presenterSettings'
 
 /**
  * Whether a visit falls on today's date. The day is judged in the zone the server falls back to, so
@@ -58,7 +58,7 @@ export function StartDisplayButton({ patientSlug }: { patientSlug: string }) {
   }, [patientSlug])
 
   // Not on the operator's view of a practice: the presenter view is a customer route (QVR-213).
-  if (!hasPresentableScreens() || isAdminClinicalPath(pathname)) return null
+  if (presenter.screens.length === 0 || isAdminClinicalPath(pathname)) return null
 
   const active = presenter.session
   if (active != null) {

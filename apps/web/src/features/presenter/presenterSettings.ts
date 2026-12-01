@@ -23,11 +23,6 @@ export function presentableScreens(
   return listPresentable(registry, { includeTestScreens })
 }
 
-/** Start display is offered only when there is something to show (no empty presenter view). */
-export function hasPresentableScreens(): boolean {
-  return presentableScreens().length > 0
-}
-
 /**
  * The harmless label a test screen draws so two sessions can be told apart (AC-76). It carries the
  * session's pairing marker, which is random per session, so it differs between sessions.
@@ -46,6 +41,11 @@ export const PRESENTER_STORAGE_KEY = 'quiver.presenter.session'
 /** Customer clinical-review route for the presenter view of one patient. */
 export function presenterViewPath(patientSlug: string): string {
   return `/clinical-review/${encodeURIComponent(patientSlug)}/present`
+}
+
+/** Customer clinical-review route for one visit's Arrow Care workspace (QVR-268). */
+export function visitWorkspacePath(patientSlug: string, visitSlug: string): string {
+  return `/clinical-review/${encodeURIComponent(patientSlug)}/visits/${encodeURIComponent(visitSlug)}`
 }
 
 /** A chart (`/clinical-review/<slug>`) or the NOAH patient page (`/clinical-review/noah/<slug>`). */
