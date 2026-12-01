@@ -8,7 +8,7 @@ export type ConsentDocumentSummary = {
   title: string
   summary: string
   publishedVersion: number | null
-  draftState: 'draft' | 'unpublished_changes' | 'ready_to_publish' | 'published'
+  draftState: 'draft' | 'unpublished_changes' | 'published'
 }
 
 export type ConsentDocumentDetail = ConsentDocumentSummary & { body: string }
@@ -28,7 +28,6 @@ export type ConsentDocumentsApi = {
     slug: string,
     body: { title: string; summary: string; body: string; scope?: 'platform' },
   ): Promise<{ slug: string }>
-  approve(slug: string, body?: { scope?: 'platform' }): Promise<{ recorded: boolean }>
   publish(slug: string, body?: { scope?: 'platform' }): Promise<{ versionNumber: number }>
   copy(assignmentSlug: string, itemId: number): Promise<string>
   withdraw(
@@ -44,8 +43,6 @@ export function createConsentDocumentsApi(client: ApiRequester): ConsentDocument
     get: (slug) => client.request('GET', `/api/consent-documents/${slug}`),
     create: (body) => client.request('POST', '/api/consent-documents', { body }),
     update: (slug, body) => client.request('PUT', `/api/consent-documents/${slug}`, { body }),
-    approve: (slug, body) =>
-      client.request('POST', `/api/consent-documents/${slug}/approvals`, { body }),
     publish: (slug, body) =>
       client.request('POST', `/api/consent-documents/${slug}/publish`, { body }),
     copy: async (assignmentSlug, itemId) => {

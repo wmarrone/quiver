@@ -409,7 +409,7 @@ describeDb('questionnaire composite fields', () => {
       id: itemId,
     })
     expect(item.status).not.toBe('submitted')
-    expect(row.answers['ear_surgery.secret']).toBe(SENTINEL)
+    expect(row.answers['ear_surgery.secret']).toBeUndefined()
   })
 
   it('testResponseRejectsOversizeDetailAndOtherText', async () => {

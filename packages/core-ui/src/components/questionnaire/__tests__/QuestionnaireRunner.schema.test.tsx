@@ -1,4 +1,5 @@
 import { render, screen } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { type QuestionnaireSchema } from '@quiver/types'
 import { describe, expect, it, vi } from 'vitest'
 import { QuestionnaireRunner } from '../QuestionnaireRunner.js'
@@ -104,5 +105,36 @@ describe('QuestionnaireRunner schema states', () => {
     renderRunner(EMPTY_DOCUMENT)
     expect(screen.getByText(EMPTY_SHELL)).toBeInTheDocument()
     expect(screen.queryByText(UPDATE_REQUIRED)).not.toBeInTheDocument()
+  })
+
+  it('shows a required error when the parent passes an empty error map', async () => {
+    const user = userEvent.setup()
+    const onSubmit = vi.fn()
+    const schema = {
+      schemaVersion: 1,
+      sections: [{ id: 'main', title: 'Main', order: 0 }],
+      questions: [
+        {
+          id: 'legal_name',
+          type: 'free_text',
+          prompt: 'Legal name',
+          required: true,
+          sectionId: 'main',
+          order: 0,
+        },
+      ],
+    } as QuestionnaireSchema
+    render(
+      <QuestionnaireRunner
+        schema={schema}
+        answers={{}}
+        onChange={vi.fn()}
+        onSubmit={onSubmit}
+        errors={{}}
+      />,
+    )
+    await user.click(screen.getByRole('button', { name: 'Submit' }))
+    expect(screen.getByText('This question is required')).toBeInTheDocument()
+    expect(onSubmit).not.toHaveBeenCalled()
   })
 })

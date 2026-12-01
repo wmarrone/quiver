@@ -3,16 +3,16 @@ import type { DataSource } from 'typeorm'
 import { PROBLEM_TYPES, sendProblem } from '../middleware/problemJson'
 import { isOperator } from '../services/authz/operatorAccess'
 import {
-  approveConsentDraft,
+  consentDocumentSummaries,
   createConsentDocument,
   getConsentDocument,
-  consentDocumentSummaries,
   publishConsentDraft,
   updateConsentDraft,
 } from '../services/consent/consentDocumentService'
 import { ConsentRuleError } from '../services/consent/consentText'
 import { staffConsentCopy, withdrawConsent } from '../services/consent/consentResponseService'
 import { resolveOwnerOrgId } from '../services/workflows/workflowAssignmentService'
+import type { Principal } from '../types/principal'
 import { requirePrincipal } from '../util/principal'
 
 function fail(res: Response, error: unknown): void {
@@ -43,6 +43,36 @@ function draftBody(req: Request): { title: string; summary: string; body: string
     return null
   }
   return { title: body.title, summary: body.summary, body: body.body }
+}
+
+/** Practice consent writes require an operator or an org admin acting in their own org. */
+function canWritePracticeConsent(principal: Principal): boolean {
+  if (isOperator(principal)) return true
+  return (
+    principal.isAdmin &&
+    principal.effectiveOrgId === principal.homeOrgId &&
+    principal.stakeholderEntry !== true
+  )
+}
+
+function assertWriteScope(principal: Principal, platform: boolean, res: Response): boolean {
+  if (platform) {
+    if (!isOperator(principal)) {
+      sendProblem(res, 403, PROBLEM_TYPES.forbidden, 'Operator access required')
+      return false
+    }
+    return true
+  }
+  if (!canWritePracticeConsent(principal)) {
+    sendProblem(
+      res,
+      403,
+      PROBLEM_TYPES.forbidden,
+      'Organization admin access in this organization is required',
+    )
+    return false
+  }
+  return true
 }
 
 export function createConsentController(dataSource: DataSource) {
@@ -80,10 +110,7 @@ export function createConsentController(dataSource: DataSource) {
       return
     }
     const platform = body.scope === 'platform'
-    if (platform && !isOperator(principal)) {
-      sendProblem(res, 403, PROBLEM_TYPES.forbidden, 'Operator access required')
-      return
-    }
+    if (!assertWriteScope(principal, platform, res)) return
     try {
       const row = await createConsentDocument(dataSource, {
         ...draft,
@@ -134,7 +161,8 @@ export function createConsentController(dataSource: DataSource) {
       sendProblem(res, 400, PROBLEM_TYPES.badRequest, 'Invalid consent document')
       return
     }
-    const platform = isOperator(principal) && req.body?.scope === 'platform'
+    const platform = req.body?.scope === 'platform'
+    if (!assertWriteScope(principal, platform, res)) return
     try {
       const row = await updateConsentDraft(
         dataSource,
@@ -155,31 +183,10 @@ export function createConsentController(dataSource: DataSource) {
     }
   }
 
-  async function approve(req: Request, res: Response): Promise<void> {
-    const principal = requirePrincipal(req)
-    const platform = isOperator(principal) && req.body?.scope === 'platform'
-    try {
-      const approval = await approveConsentDraft(
-        dataSource,
-        String(req.params.slug),
-        platform ? null : resolveOwnerOrgId(principal),
-        principal.userId,
-      )
-      await req.audit!.log({
-        action: 'CONSENT_APPROVAL_RECORDED',
-        resourceType: 'consent_document',
-        resourceId: approval.consentDocumentId,
-        details: { slug: String(req.params.slug), approverUserId: principal.userId },
-      })
-      res.status(201).json({ recorded: true })
-    } catch (error) {
-      fail(res, error)
-    }
-  }
-
   async function publish(req: Request, res: Response): Promise<void> {
     const principal = requirePrincipal(req)
-    const platform = isOperator(principal) && req.body?.scope === 'platform'
+    const platform = req.body?.scope === 'platform'
+    if (!assertWriteScope(principal, platform, res)) return
     try {
       const version = await publishConsentDraft(
         dataSource,
@@ -251,5 +258,5 @@ export function createConsentController(dataSource: DataSource) {
     }
   }
 
-  return { list, create, get, update, approve, publish, copy, withdraw }
+  return { list, create, get, update, publish, copy, withdraw }
 }

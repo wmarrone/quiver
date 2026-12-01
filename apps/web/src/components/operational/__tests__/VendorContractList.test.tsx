@@ -7,6 +7,12 @@ import { http, HttpResponse } from 'msw'
 import { setupServer } from 'msw/node'
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
 
+const VENDOR_NAMES: Record<string, string> = {
+  'stored-vendor': 'Stored Supply',
+  'pending-vendor': 'Pending Supply',
+  'bare-vendor': 'Bare Supply',
+}
+
 function contract(
   partial: Partial<VendorContractResponse> &
     Pick<VendorContractResponse, 'slug' | 'vendorSlug' | 'documentCount' | 'hasPendingDocument'>,
@@ -18,6 +24,11 @@ function contract(
     ownerName: 'Hub',
     scope: 'practice',
     locationSlug: null,
+    vendorName: VENDOR_NAMES[partial.vendorSlug] ?? null,
+    vendorDeactivated: false,
+    contactName: null,
+    contactTitle: null,
+    contactDeactivated: false,
     contractType: 'rent',
     contractTypeUnknown: null,
     insuranceType: null,
@@ -79,6 +90,24 @@ const server = setupServer(
   http.get(`${testApiBase}/api/contacts`, () => HttpResponse.json([])),
   http.get(`${testApiBase}/api/operating-units`, () => HttpResponse.json([])),
   http.get(`${testApiBase}/api/location-tags`, () => HttpResponse.json([])),
+  http.get(`${testApiBase}/api/ops-scope/assignable-master-data`, () =>
+    HttpResponse.json({
+      ownerOrgSlug: 'hub',
+      ownerName: 'Hub',
+      vendors: [],
+      contacts: [],
+      canCreateInline: true,
+    }),
+  ),
+  http.get(`${testApiBase}/api/org-profile/assignable-contacts`, () =>
+    HttpResponse.json({
+      ownerOrgSlug: 'hub',
+      ownerName: 'Hub',
+      vendors: [],
+      contacts: [],
+      canCreateInline: true,
+    }),
+  ),
   http.get(`${testApiBase}/api/ops-scope/practices`, () =>
     HttpResponse.json({
       practices: [],
@@ -133,6 +162,67 @@ describe('VendorContractList documents', () => {
     })
     expect(screen.queryByRole('row', { name: /Pending Supply/ })).not.toBeInTheDocument()
     expect(screen.queryByRole('row', { name: /Bare Supply/ })).not.toBeInTheDocument()
+  })
+})
+
+describe('VendorContractList rolled-up names', () => {
+  it('names a child-owned vendor and contact the caller cannot list, and never shows the slug', async () => {
+    const user = userEvent.setup()
+    server.use(
+      http.get(`${testApiBase}/api/vendors`, () => HttpResponse.json([])),
+      http.get(`${testApiBase}/api/contacts`, () => HttpResponse.json([])),
+      http.get(`${testApiBase}/api/vendor-contracts`, () =>
+        HttpResponse.json([
+          contract({
+            slug: 'childlease',
+            ownerOrgSlug: 'childpractice',
+            ownerName: 'Child Practice',
+            vendorSlug: 'childvendor01',
+            vendorName: 'Child Lease Co',
+            contactSlug: 'childcontact01',
+            contactName: 'Pat Child',
+            contactTitle: 'Office manager',
+            documentCount: 0,
+            hasPendingDocument: false,
+          }),
+          contract({
+            slug: 'orphan',
+            vendorSlug: 'orphanvendor01',
+            vendorName: null,
+            documentCount: 0,
+            hasPendingDocument: false,
+          }),
+        ]),
+      ),
+    )
+    renderWithProviders(<VendorContractList />, {
+      initialEntries: ['/contracts'],
+      path: '/contracts',
+    })
+
+    const row = await screen.findByRole('row', { name: /Child Lease Co/ })
+    expect(screen.getByRole('row', { name: /Unknown vendor/ })).toBeInTheDocument()
+    for (const slug of ['childvendor01', 'orphanvendor01', 'childcontact01']) {
+      expect(screen.queryByText(slug)).not.toBeInTheDocument()
+    }
+
+    await user.click(within(row).getByText('Child Lease Co'))
+    const detail = await screen.findByRole('dialog', { name: 'Rent / Lease' })
+    expect(within(detail).getByText('Pat Child — Office manager')).toBeInTheDocument()
+    expect(within(detail).queryByText('childcontact01')).not.toBeInTheDocument()
+
+    await user.click(within(detail).getByRole('button', { name: 'Edit' }))
+    const edit = await screen.findByRole('dialog', { name: 'Edit contract' })
+    const visibleValues = () =>
+      within(edit)
+        .getAllByRole('combobox')
+        .map((el) => (el as HTMLInputElement).value)
+    await waitFor(() => {
+      expect(visibleValues()).toContain('Child Lease Co')
+    })
+    expect(visibleValues()).toContain('Pat Child — Office manager')
+    expect(visibleValues()).not.toContain('childvendor01')
+    expect(visibleValues()).not.toContain('childcontact01')
   })
 })
 

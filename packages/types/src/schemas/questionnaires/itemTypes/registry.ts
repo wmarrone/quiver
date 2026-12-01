@@ -10,6 +10,7 @@ import * as numericType from './numeric.js'
 import * as rowGridType from './rowGrid.js'
 import * as scaleType from './scale.js'
 import * as scaleGridType from './scaleGrid.js'
+import * as signatureType from './signature.js'
 import * as singleSelectType from './singleSelect.js'
 import type { ShowIfRule } from './shared.js'
 
@@ -24,6 +25,7 @@ export const compositeQuestionSchema = compositeType.definitionSchema
 export const scaleGridQuestionSchema = scaleGridType.definitionSchema
 export const rowGridQuestionSchema = rowGridType.definitionSchema
 export const consentQuestionSchema = consentType.definitionSchema
+export const signatureQuestionSchema = signatureType.definitionSchema
 
 export type ShowIfAttachment = { rule: ShowIfRule; attachedPath: AnswerPath }
 
@@ -90,6 +92,7 @@ export const itemTypeRegistry = {
   scale_grid: bind(scaleGridType),
   row_grid: bind(rowGridType),
   consent: bind(consentType),
+  signature: bind(signatureType),
 } as const
 
 type RegisteredQuestion = { type: keyof typeof itemTypeRegistry }

@@ -848,7 +848,18 @@ export type {
   OpsLicenseResponse,
   PatchOpsLicenseRequest,
 } from './api/opsLicense.js'
-export type { OpsScopePractice, OpsScopePracticesResponse } from './api/opsScope.js'
+export type {
+  AssignableContact,
+  AssignableMasterDataQuery,
+  AssignableMasterDataResponse,
+  AssignableVendor,
+  OpsScopePractice,
+  OpsScopePracticesResponse,
+} from './api/opsScope.js'
+export {
+  assignableMasterDataQuerySchema,
+  assignableProfileContactsQuerySchema,
+} from './schemas/opsScope.js'
 export type {
   CdrClinicalMeasuresSyncRunResponse,
   CdrIngestionRunAppointmentWindow,
@@ -1715,6 +1726,7 @@ export {
   DEFAULT_ASSIGNMENT_DEADLINE_DAYS,
   DEFAULT_GUEST_SESSION_MAX_AGE_MS,
   DEFAULT_KIOSK_GRANT_TTL_MS,
+  DEFAULT_KIOSK_IDLE_MS,
   DEFAULT_KIOSK_GRANT_MAX_USES,
   DEFAULT_MAGIC_LINK_MAX_USES,
   GUEST_VERIFICATION_OTP_TTL_MS,
@@ -1784,6 +1796,20 @@ export {
   type QuestionnaireAnswers,
   type AnswerValidationResult,
   isConsentQuestion,
+  ATTESTATION_STATEMENT,
+  ATTESTATION_STATEMENT_VERSION,
+  isSignatureQuestion,
+  signatureAttestSchema,
+  type SignatureAttest,
+  type SignatureQuestion,
+  SIGNATURE_AUTHORITIES,
+  SIGNATURE_RELATIONSHIPS,
+  canSignRestrictedConsent,
+  isRestrictedConsentType,
+  isUnder18,
+  proxySatisfiesMinor,
+  signatureRequiresPhiIssue,
+  type SignatureConsentEntry,
 } from './schemas/questionnaires.js'
 export {
   canonicalConsentText,
@@ -1792,6 +1818,7 @@ export {
   CONSENT_SIGNATURE_TYPES,
   CONSENT_TYPES,
   isConsentAcknowledgmentType,
+  isConsentSignatureType,
   type ConsentAcknowledgmentType,
   type ConsentSignatureType,
   type ConsentType,

@@ -25,6 +25,14 @@ export type OpsLicenseResponse = {
   renewalDate: string | null
   status: LicenseStatusKey | null
   contactSlug: string | null
+  /**
+   * Linked contact's display name, read from the stored link so a rolled-up license can name a
+   * contact outside the caller's contact list. Null when no contact or unresolved.
+   */
+  contactName: string | null
+  contactTitle: string | null
+  /** True when the linked contact is deactivated. False when there is no contact. */
+  contactDeactivated: boolean
   portalUrl: string | null
   notes: string | null
   /** Practice-scope applies-to locations; empty = all. Always empty when scope=location or network. */

@@ -41,6 +41,10 @@ const contactsVendorsTest =
 
 const opsXOrgContextWriteTest =
   'apps/api/src/__tests__/opsScope/opsXOrgContextWrite.api.integration.test.ts'
+const opsPortfolioScopingTest =
+  'apps/api/src/__tests__/opsScope/opsPortfolioScoping.api.integration.test.ts'
+const ownerScopedAssignmentTest =
+  'apps/api/src/__tests__/opsScope/ownerScopedAssignment.api.integration.test.ts'
 
 const operationalAdmissionTest =
   'apps/api/src/__tests__/opsScope/operationalAdmission.integration.test.ts'
@@ -136,6 +140,8 @@ const noahEsCertCoveragePaths = noahEsCertCoverageInclude.map((file) =>
   ['apps/api', file].join('/'),
 )
 
+const signatureCoveragePaths = ['apps/api/src/services/signature/attestationService.ts']
+
 /** Per-file 90% branches for certification files only. Assistant files stay on the coverage script. */
 const noahEsCertThresholds = Object.fromEntries(
   noahEsCertCoveragePaths.map((file) => [file, { branches: 90 }]),
@@ -183,6 +189,8 @@ export default defineConfig({
           ouAccessSubdivisionTest,
           contactsVendorsTest,
           opsXOrgContextWriteTest,
+          opsPortfolioScopingTest,
+          ownerScopedAssignmentTest,
           operationalAdmissionTest,
           externalCredentialWriteAdmissionTest,
           documentCrossOrgWriteTest,
@@ -208,6 +216,8 @@ export default defineConfig({
           ouAccessSubdivisionTest,
           contactsVendorsTest,
           opsXOrgContextWriteTest,
+          opsPortfolioScopingTest,
+          ownerScopedAssignmentTest,
           operationalAdmissionTest,
           externalCredentialWriteAdmissionTest,
           documentCrossOrgWriteTest,
@@ -243,7 +253,7 @@ export default defineConfig({
       : {
           provider: 'v8',
           reporter: ['text', 'text-summary'],
-          include: noahEsCertCoveragePaths,
+          include: [...noahEsCertCoveragePaths, ...signatureCoveragePaths],
           ...(runtime.enforceCoverageThresholds
             ? { thresholds: { branches: 90, perFile: true } }
             : {}),

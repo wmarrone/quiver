@@ -11,6 +11,28 @@ export type OpsScopePractice = {
   isSelf: boolean
 }
 
+/** An active vendor the record's owner may be assigned. Slug and name only. */
+export type AssignableVendor = { slug: string; name: string }
+
+/** An active contact the record's owner may be assigned. No email, phone, or notes. */
+export type AssignableContact = { slug: string; displayName: string; title: string | null }
+
+/**
+ * `GET /api/ops-scope/assignable-master-data` and `GET /api/org-profile/assignable-contacts`:
+ * the owner's master-data scope, for pickers. Requires write access to the owner.
+ */
+export type AssignableMasterDataResponse = {
+  ownerOrgSlug: string
+  ownerName: string
+  vendors: AssignableVendor[]
+  contacts: AssignableContact[]
+  /** True when a vendor or contact created on the effective org would be assignable to this owner. */
+  canCreateInline: boolean
+}
+
+/** `GET /api/ops-scope/assignable-master-data` query. Send at most one of the two. */
+export type AssignableMasterDataQuery = { ownerPracticeSlug?: string; networkWide?: true }
+
 /** `GET /api/ops-scope/practices` — practices reachable for IWMS targeting. */
 export type OpsScopePracticesResponse = {
   practices: OpsScopePractice[]

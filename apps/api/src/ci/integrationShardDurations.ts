@@ -45,6 +45,12 @@ export const integrationShardSplit: IntegrationShardSplit = {
       ms: 8995,
       shard: 2,
     },
+    // QVR-52 signature file was not in measured run 44359648703. Time is an estimate on shard 2.
+    {
+      path: 'tests/integration/questionnaires/signature.api.integration.test.ts',
+      ms: 12000,
+      shard: 2,
+    },
     { path: 'apps/api/src/mcp/__tests__/iwmsRedaction.test.ts', ms: 8362, shard: 2 },
     { path: 'tests/integration/assistant/assistantIwmsDocuments.test.ts', ms: 7928, shard: 2 },
     { path: 'tests/integration/assistant/operatorAgent.test.ts', ms: 7315, shard: 2 },
@@ -146,6 +152,11 @@ export const integrationShardSplit: IntegrationShardSplit = {
       shard: 2,
     },
     {
+      path: 'apps/api/src/__tests__/opsScope/ownerScopedAssignment.api.integration.test.ts',
+      ms: 1110,
+      shard: 2,
+    },
+    {
       path: 'tests/integration/kpiHistory/kpiHistorySource.integration.test.ts',
       ms: 942,
       shard: 2,
@@ -184,6 +195,11 @@ export const integrationShardSplit: IntegrationShardSplit = {
     { path: 'tests/integration/vcp/close-population.test.ts', ms: 459, shard: 2 },
     { path: 'apps/api/src/__tests__/routes/kpiHistoryPage.route.test.ts', ms: 431, shard: 2 },
     { path: 'apps/api/src/middleware/__tests__/assistantBearer.test.ts', ms: 404, shard: 2 },
+    {
+      path: 'apps/api/src/__tests__/opsScope/opsPortfolioScoping.api.integration.test.ts',
+      ms: 400,
+      shard: 2,
+    },
     { path: 'apps/api/src/mcp/__tests__/createIwmsRecordTool.test.ts', ms: 389, shard: 2 },
     { path: 'tests/integration/financial/revenueParity.test.ts', ms: 365, shard: 2 },
     {
