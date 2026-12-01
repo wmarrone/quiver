@@ -73,7 +73,7 @@ export class CdrPatient {
   @Column({ type: 'tinyint', unsigned: true, nullable: true })
   title!: number | null
 
-  @Column({ type: 'date', nullable: true, name: 'date_of_birth' })
+  @Column({ type: 'date', nullable: true, name: 'date_of_birth', utc: true })
   dateOfBirth!: string | null
 
   @Column({ type: 'varchar', length: 20, nullable: true })

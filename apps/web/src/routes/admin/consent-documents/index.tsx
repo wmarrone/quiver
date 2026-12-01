@@ -7,8 +7,8 @@ import { EmptyState } from '@/components/common/EmptyState'
 import { QueryError } from '@/components/common/QueryError'
 import { FieldInput, FieldSelectTrigger, FieldTextarea } from '@/components/forms/fieldControls'
 import { PENDING_ACTION } from '@/lib/actionVerbs'
-import { canAccessFeature } from '@/lib/featureAccess'
-import { useFeatureAccessQuery } from '@/hooks/useFeatureAccess'
+import { isOperatorSession } from '@/lib/platformAdmin'
+import { useSessionQuery } from '@/hooks/useSession'
 import { useApiClient } from '@/providers/ApiClientProvider'
 import { Badge } from '@quiver/core-ui/components/ui/badge'
 import { Button } from '@quiver/core-ui/components/ui/button'
@@ -46,6 +46,7 @@ type ConsentDraftSource = {
   slug: string
   documentKey: string
   consentType: string
+  platform: boolean
   title: string
   summary: string
   body: string
@@ -79,7 +80,6 @@ function consentTypeLabel(type: string): string {
 function draftStateLabel(state: string, publishedVersion: number | null): string {
   if (state === 'published' && publishedVersion != null) return `Published v${publishedVersion}`
   if (state === 'unpublished_changes') return 'Draft has unpublished changes'
-  if (state === 'ready_to_publish') return 'Approved, ready to publish'
   return 'Draft'
 }
 
@@ -90,9 +90,10 @@ function actionMessage(error: unknown, fallback: string): string {
 
 export default function AdminConsentDocumentsRoute() {
   const client = useApiClient()
-  const features = useFeatureAccessQuery()
-  const canAuthor = canAccessFeature(features.data, 'consent.author')
-  const canApprove = canAccessFeature(features.data, 'consent.approve')
+  const session = useSessionQuery()
+  const operator =
+    session.data != null && isOperatorSession(session.data.principal, session.data.impersonation)
+  const canEdit = operator || session.data?.principal.isAdmin === true
   const queryClient = useQueryClient()
   const [formOpen, setFormOpen] = useState(false)
   const [editingSlug, setEditingSlug] = useState<string | null>(null)
@@ -121,10 +122,10 @@ export default function AdminConsentDocumentsRoute() {
         <div>
           <h1 className="text-2xl font-semibold tracking-tight">Consent documents</h1>
           <p className="text-muted-foreground mt-1 text-sm">
-            Draft the text, have a different person approve it, then publish a version.
+            Draft consent text and publish versions for intake questionnaires.
           </p>
         </div>
-        {canAuthor && (
+        {canEdit && (
           <Button
             type="button"
             onClick={() => {
@@ -148,7 +149,7 @@ export default function AdminConsentDocumentsRoute() {
         <EmptyState
           icon={FileText}
           title="No consent documents yet"
-          description="Add a document to start a draft. Publishing waits for someone else to approve it."
+          description="Add a document to start a draft, then publish a version."
         />
       )}
       {list.data != null && list.data.items.length > 0 && (
@@ -178,7 +179,7 @@ export default function AdminConsentDocumentsRoute() {
                   </Badge>
                 </TableCell>
                 <TableCell className="text-right">
-                  {(canAuthor || canApprove) && (
+                  {canEdit && (
                     <Button
                       type="button"
                       variant="outline"
@@ -188,7 +189,7 @@ export default function AdminConsentDocumentsRoute() {
                         setFormOpen(true)
                       }}
                     >
-                      {canAuthor ? 'Edit' : 'Review'}
+                      Edit
                     </Button>
                   )}
                 </TableCell>
@@ -229,8 +230,8 @@ export default function AdminConsentDocumentsRoute() {
             <ConsentDraftForm
               key={detail.data?.slug ?? 'new'}
               existing={editingSlug == null ? null : (detail.data ?? null)}
-              canAuthor={canAuthor}
-              canApprove={canApprove}
+              canEdit={canEdit}
+              defaultScope={operator ? 'platform' : 'org'}
               onClose={closeForm}
               onSaved={async () => {
                 await refreshList()
@@ -246,14 +247,14 @@ export default function AdminConsentDocumentsRoute() {
 
 function ConsentDraftForm({
   existing,
-  canAuthor,
-  canApprove,
+  canEdit,
+  defaultScope,
   onClose,
   onSaved,
 }: {
   existing: ConsentDraftSource | null
-  canAuthor: boolean
-  canApprove: boolean
+  canEdit: boolean
+  defaultScope: 'platform' | 'org'
   onClose: () => void
   onSaved: () => Promise<void>
 }) {
@@ -270,9 +271,17 @@ function ConsentDraftForm({
         },
   )
   const editing = existing != null
+  const scope: 'platform' | undefined =
+    existing == null
+      ? defaultScope === 'platform'
+        ? 'platform'
+        : undefined
+      : existing.platform
+        ? 'platform'
+        : undefined
 
   const create = useMutation({
-    mutationFn: () => client.consentDocuments.create({ ...draft, scope: 'platform' }),
+    mutationFn: () => client.consentDocuments.create({ ...draft, scope }),
     onSuccess: async () => {
       toast.success('Draft saved')
       await onSaved()
@@ -285,7 +294,7 @@ function ConsentDraftForm({
         title: draft.title,
         summary: draft.summary,
         body: draft.body,
-        scope: 'platform',
+        scope,
       }),
     onSuccess: async () => {
       toast.success('Draft saved')
@@ -293,14 +302,12 @@ function ConsentDraftForm({
     },
     onError: (error) => toast.error(actionMessage(error, 'Unable to save the draft.')),
   })
-  const approve = useMutation({
-    mutationFn: () => client.consentDocuments.approve(existing!.slug, { scope: 'platform' }),
-    onSuccess: () => toast.success('Approval recorded'),
-    onError: (error) => toast.error(actionMessage(error, 'Unable to approve this document.')),
-  })
   const publish = useMutation({
-    mutationFn: () => client.consentDocuments.publish(existing!.slug, { scope: 'platform' }),
-    onSuccess: (row) => toast.success(`Published version ${row.versionNumber}`),
+    mutationFn: () => client.consentDocuments.publish(existing!.slug, { scope }),
+    onSuccess: async (row) => {
+      toast.success(`Published version ${row.versionNumber}`)
+      await onSaved()
+    },
     onError: (error) => toast.error(actionMessage(error, 'Unable to publish this document.')),
   })
   const saving = create.isPending || update.isPending
@@ -319,7 +326,7 @@ function ConsentDraftForm({
         className="space-y-4"
         onSubmit={(event) => {
           event.preventDefault()
-          if (!canAuthor) return
+          if (!canEdit) return
           if (editing) update.mutate()
           else create.mutate()
         }}
@@ -359,7 +366,7 @@ function ConsentDraftForm({
             <FieldLabel>Title</FieldLabel>
             <FieldInput
               value={draft.title}
-              disabled={!canAuthor}
+              disabled={!canEdit}
               onChange={(event) => setDraft({ ...draft, title: event.target.value })}
             />
           </Field>
@@ -367,7 +374,7 @@ function ConsentDraftForm({
             <FieldLabel>Summary</FieldLabel>
             <FieldTextarea
               value={draft.summary}
-              disabled={!canAuthor}
+              disabled={!canEdit}
               onChange={(event) => setDraft({ ...draft, summary: event.target.value })}
             />
             <FieldDescription>Shown with the question before the full text.</FieldDescription>
@@ -377,7 +384,7 @@ function ConsentDraftForm({
             <FieldTextarea
               className="min-h-40"
               value={draft.body}
-              disabled={!canAuthor}
+              disabled={!canEdit}
               onChange={(event) => setDraft({ ...draft, body: event.target.value })}
             />
           </Field>
@@ -386,17 +393,7 @@ function ConsentDraftForm({
           <Button type="button" variant="outline" onClick={onClose} disabled={saving}>
             Cancel
           </Button>
-          {editing && canApprove && (
-            <Button
-              type="button"
-              variant="outline"
-              disabled={approve.isPending}
-              onClick={() => approve.mutate()}
-            >
-              {approve.isPending ? 'Approving…' : 'Approve'}
-            </Button>
-          )}
-          {editing && canAuthor && (
+          {editing && canEdit && (
             <Button
               type="button"
               variant="outline"
@@ -406,7 +403,7 @@ function ConsentDraftForm({
               {publish.isPending ? 'Publishing…' : 'Publish'}
             </Button>
           )}
-          {canAuthor && (
+          {canEdit && (
             <Button type="submit" disabled={saving}>
               {saving ? PENDING_ACTION.save : 'Save draft'}
             </Button>
