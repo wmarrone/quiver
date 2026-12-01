@@ -379,6 +379,59 @@ describe('presenter session routes', () => {
       expect(h.store.screens).toHaveLength(1)
     })
 
+    it('records p01-before-testing (isTestScreen: false) and enforces feature, PHI, and strict payload gates (QVR-225-AC3)', async () => {
+      const h = harness()
+      const slug = (await request(h.app).post('/api/cdr/presenter-sessions').send(START)).body
+        .session.slug as string
+      const p01Body = {
+        kind: 'shown',
+        screenKey: 'p01-before-testing',
+        readiness: 'ready',
+        isTestScreen: false,
+      }
+
+      const shown = await request(h.app)
+        .post(`/api/cdr/presenter-sessions/${slug}/screens`)
+        .send(p01Body)
+      expect(shown.status).toBe(200)
+      expect(shown.body.deduped).toBe(false)
+      expect(shown.body.screen).toMatchObject({
+        screenKey: 'p01-before-testing',
+        readiness: 'ready',
+        isTestScreen: false,
+      })
+      expect(h.store.screens).toHaveLength(1)
+      expect(h.store.screens[0]).toMatchObject({
+        screenKey: 'p01-before-testing',
+        readiness: 'ready',
+        isTestScreen: false,
+      })
+
+      // Rejects any unallowlisted extra field on the shown-screen request body.
+      const extraField = await request(h.app)
+        .post(`/api/cdr/presenter-sessions/${slug}/screens`)
+        .send({ ...p01Body, providerNotes: 'must not persist' })
+      expect(extraField.status).toBe(400)
+      expect(h.store.screens).toHaveLength(1)
+
+      // Denial: missing clinical-review / Bullseye feature returns 403 and writes nothing.
+      grant([])
+      const noFeature = await request(h.app)
+        .post(`/api/cdr/presenter-sessions/${slug}/screens`)
+        .send(p01Body)
+      expect(noFeature.status).toBe(403)
+      expect(h.store.screens).toHaveLength(1)
+
+      // Denial: canAccessPhi === false returns 403 and writes nothing.
+      grant(['cdr.clinical-review.read'])
+      h.as(principal({ canAccessPhi: false }))
+      const noPhi = await request(h.app)
+        .post(`/api/cdr/presenter-sessions/${slug}/screens`)
+        .send(p01Body)
+      expect(noPhi.status).toBe(403)
+      expect(h.store.screens).toHaveLength(1)
+    })
+
     it('closes the open screen when the wall leaves live, then records the same key again', async () => {
       const h = harness()
       const slug = (await request(h.app).post('/api/cdr/presenter-sessions').send(START)).body
