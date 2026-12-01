@@ -52,7 +52,8 @@ export default function AdminQuestionnaireDetailRoute() {
 
   const CustomRenderer = getCustomRenderer(slug)
   const Renderer = CustomRenderer ?? QuestionnaireRunner
-  const isTestable = data.status === 'draft' || data.status === 'published'
+  const isAssignable = data.isAssignable !== false
+  const isTestable = (data.status === 'draft' || data.status === 'published') && isAssignable
 
   return (
     <div className="flex w-full flex-col gap-8">
@@ -65,7 +66,14 @@ export default function AdminQuestionnaireDetailRoute() {
           <Badge>{data.status}</Badge>
           <Badge variant="outline">v{data.version}</Badge>
           {data.isPhi && <Badge variant="destructive">PHI</Badge>}
+          {!isAssignable && <Badge variant="secondary">Render-only (not assignable)</Badge>}
         </div>
+        {!isAssignable && (
+          <p className="text-muted-foreground text-sm">
+            This definition is a read-only render template and cannot be assigned or sent via guest
+            links or kiosk.
+          </p>
+        )}
       </div>
 
       <div className="flex flex-wrap gap-2">

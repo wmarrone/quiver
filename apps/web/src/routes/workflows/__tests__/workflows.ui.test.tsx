@@ -239,4 +239,36 @@ describe('workflows UI', () => {
       }),
     )
   })
+
+  it('Flo f475c6d6: never offers stub-patient-intake or arrow-patient-intake in the staff picker while keeping stub-consulting', async () => {
+    listDefinitions.mockResolvedValue({
+      definitions: [
+        {
+          slug: 'stub-patient-intake',
+          version: 1,
+          title: 'Patient Intake (stub)',
+          isPhi: true,
+          isAssignable: true,
+        },
+        {
+          slug: 'arrow-patient-intake',
+          version: 1,
+          title: 'Arrow Patient Intake',
+          isPhi: true,
+          isAssignable: false,
+        },
+        { slug: 'thi', version: 1, title: 'THI', isPhi: true, isAssignable: true },
+      ],
+    })
+
+    wrap(<WorkflowsAssignmentsRoute />)
+    const select = await screen.findByLabelText('Questionnaire definition')
+    await waitFor(() => {
+      const values = Array.from(select.querySelectorAll('option')).map((o) => o.value)
+      expect(values).toContain('thi')
+      expect(values).toContain('stub-consulting')
+      expect(values).not.toContain('stub-patient-intake')
+      expect(values).not.toContain('arrow-patient-intake')
+    })
+  })
 })

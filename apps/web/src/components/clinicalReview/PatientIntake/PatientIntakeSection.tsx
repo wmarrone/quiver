@@ -1,0 +1,77 @@
+import { useEffect, useState } from 'react'
+import type { IntakeRenderTemplateRegistry } from '@quiver/types'
+import {
+  defaultPatientIntakeReader,
+  usePatientIntake,
+  type PatientIntakeChartReader,
+} from '@/hooks/usePatientIntake'
+import { IntakeImportedConsentsSection } from './IntakeImportedConsentsSection'
+import { IntakeSnapshotHeader } from './IntakeSnapshotHeader'
+import { IntakeTemplateSections } from './IntakeTemplateSections'
+import { IntakeUnmappedAnswersSection } from './IntakeUnmappedAnswersSection'
+import { Card, CardContent, CardHeader, CardTitle } from '@quiver/core-ui/components/ui/card'
+
+type PatientIntakeSectionProps = {
+  patientSlug: string
+  enabled: boolean
+  reader?: PatientIntakeChartReader
+  templates?: IntakeRenderTemplateRegistry
+}
+
+export function PatientIntakeSection({
+  patientSlug,
+  enabled,
+  reader = defaultPatientIntakeReader,
+  templates,
+}: PatientIntakeSectionProps) {
+  const query = usePatientIntake(patientSlug, enabled, reader)
+  const [selectedIndex, setSelectedIndex] = useState(0)
+
+  useEffect(() => {
+    setSelectedIndex(0)
+  }, [patientSlug])
+
+  if (!enabled) return null
+
+  const data = query.data
+  const snapshots = data?.status === 'connected' ? data.snapshots : []
+  const safeIndex = snapshots.length > 0 ? Math.min(selectedIndex, snapshots.length - 1) : 0
+  const activeSnapshot = snapshots[safeIndex] ?? null
+
+  return (
+    <Card aria-label="Patient Intake">
+      <CardHeader>
+        <CardTitle asChild>
+          <h2>Patient Intake</h2>
+        </CardTitle>
+      </CardHeader>
+      <CardContent className="flex flex-col gap-5">
+        {query.isLoading ? (
+          <p className="text-muted-foreground text-sm">Loading patient intake…</p>
+        ) : query.isError ? (
+          <p className="text-destructive text-sm" role="alert">
+            Unable to load patient intake.
+          </p>
+        ) : data == null || data.status === 'inactive' ? (
+          <p className="text-muted-foreground text-sm">Intake import is not yet active.</p>
+        ) : data.status === 'not_connected' ? (
+          <p className="text-muted-foreground text-sm">Intake not connected</p>
+        ) : activeSnapshot == null ? (
+          <p className="text-muted-foreground text-sm">No intake on file</p>
+        ) : (
+          <>
+            <IntakeSnapshotHeader
+              snapshot={activeSnapshot}
+              allSnapshots={snapshots}
+              selectedIndex={safeIndex}
+              onSelectIndex={setSelectedIndex}
+            />
+            <IntakeTemplateSections snapshot={activeSnapshot} templates={templates} />
+            <IntakeImportedConsentsSection consents={activeSnapshot.importedConsents} />
+            <IntakeUnmappedAnswersSection unmappedAnswers={activeSnapshot.unmappedAnswers} />
+          </>
+        )}
+      </CardContent>
+    </Card>
+  )
+}

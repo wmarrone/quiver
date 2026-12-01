@@ -41,6 +41,7 @@ const defaultMeta: PlatformSettingsMetaPayload = {
     assistantMcpUserPerMinute: 300,
     assistantMcpIpPerMinute: 300,
     documentsReaperEnabled: true,
+    patientIntakeViewEnabled: false,
   },
   sources: {
     'suno.apiBaseUrl': 'default',
@@ -71,6 +72,7 @@ const defaultMeta: PlatformSettingsMetaPayload = {
     'platform.assistant_mcp_user_per_minute': 'default',
     'platform.assistant_mcp_ip_per_minute': 'default',
     'platform.documents_reaper_enabled': 'default',
+    'platform.patient_intake_view_enabled': 'default',
   },
   rejectedSources: {},
 }
@@ -114,6 +116,7 @@ const server = setupServer(
         'platform.assistant_mcp_user_per_minute': 'database',
         'platform.assistant_mcp_ip_per_minute': 'database',
         'platform.documents_reaper_enabled': 'database',
+        'platform.patient_intake_view_enabled': 'database',
       },
       rejectedSources: {},
     }
@@ -187,6 +190,7 @@ describe('AdminPlatformSettingsRoute', () => {
         assistantMcpUserPerMinute: 300,
         assistantMcpIpPerMinute: 300,
         documentsReaperEnabled: true,
+        patientIntakeViewEnabled: false,
       },
     })
     await waitFor(() => expect(screen.getAllByText('Database').length).toBeGreaterThan(0))
@@ -202,6 +206,7 @@ describe('AdminPlatformSettingsRoute', () => {
         assistantMcpUserPerMinute: 300,
         assistantMcpIpPerMinute: 300,
         documentsReaperEnabled: true,
+        patientIntakeViewEnabled: false,
       },
     })
   })
@@ -220,6 +225,7 @@ describe('AdminPlatformSettingsRoute', () => {
         assistantMcpUserPerMinute: 300,
         assistantMcpIpPerMinute: 300,
         documentsReaperEnabled: true,
+        patientIntakeViewEnabled: false,
       },
       sources: { ...defaultMeta.sources, 'bullseye.defaultChart': 'default' },
       rejectedSources: { 'bullseye.defaultChart': ['database'] },
@@ -265,6 +271,7 @@ describe('AdminPlatformSettingsRoute', () => {
         assistantMcpUserPerMinute: 300,
         assistantMcpIpPerMinute: 300,
         documentsReaperEnabled: true,
+        patientIntakeViewEnabled: false,
       },
     }
     renderPage()
@@ -310,5 +317,21 @@ describe('AdminPlatformSettingsRoute', () => {
     renderPage()
     await waitFor(() => expect(screen.getByText('Overridden by environment')).toBeInTheDocument())
     expect(screen.getByRole('spinbutton', { name: 'Page delay (ms)' })).toHaveValue(2000)
+  })
+
+  it('QVR-45-FLAG-UI: displays the DB-only patient intake view switch and saves when toggled', async () => {
+    const user = userEvent.setup()
+    renderPage()
+    const toggle = await screen.findByRole('checkbox', { name: 'Patient intake view' })
+    expect(toggle).not.toBeChecked()
+    expect(screen.getByText('DB only')).toBeInTheDocument()
+    await user.click(toggle)
+    await user.click(screen.getByRole('button', { name: 'Save settings' }))
+    await waitFor(() => expect(putBody).not.toBeNull())
+    expect(putBody).toMatchObject({
+      platform: {
+        patientIntakeViewEnabled: true,
+      },
+    })
   })
 })
