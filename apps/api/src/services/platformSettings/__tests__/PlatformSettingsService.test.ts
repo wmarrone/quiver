@@ -37,6 +37,7 @@ function clearSunoEnv(): void {
 
 function mockDataSource(opts: {
   rows?: Array<{ settingKey: string; valueJson: unknown }>
+  onFind?: ReturnType<typeof vi.fn>
   onDelete?: ReturnType<typeof vi.fn>
   onDeleteWhere?: ReturnType<typeof vi.fn>
   onInsert?: ReturnType<typeof vi.fn>
@@ -45,8 +46,9 @@ function mockDataSource(opts: {
   const onDelete = opts.onDelete ?? vi.fn().mockResolvedValue(undefined)
   const onDeleteWhere = opts.onDeleteWhere ?? vi.fn()
   const onInsert = opts.onInsert ?? vi.fn().mockResolvedValue(undefined)
-  const find = vi.fn(async () => {
+  const find = vi.fn(async (findOpts?: unknown) => {
     findCalls += 1
+    opts.onFind?.(findOpts)
     return (opts.rows ?? []).map((r, i) => ({
       ...r,
       createdAt: new Date(),
@@ -804,14 +806,23 @@ describe('PlatformSettingsService', () => {
       },
     }
 
-    // 1. When DB currently stores true, omitting careVisitWorkspace keeps it true with no diff.
+    // 1. When DB currently stores true, omitting careVisitWorkspace locks rows with FOR UPDATE,
+    // excludes platform.care_visit_workspace from delete and insert, and emits no diff (Bob 1 / BH268C-1).
+    const onFindWhenTrue = vi.fn()
+    const onDeleteWhereWhenTrue = vi.fn()
     const onInsertWhenTrue = vi.fn().mockResolvedValue(undefined)
     const dsTrue = mockDataSource({
       rows: [{ settingKey: 'platform.care_visit_workspace', valueJson: true }],
+      onFind: onFindWhenTrue,
+      onDeleteWhere: onDeleteWhereWhenTrue,
       onInsert: onInsertWhenTrue,
     })
     const svcTrue = new PlatformSettingsService(dsTrue)
     const resTrue = await svcTrue.replaceAll(basePayload)
+    expect(onFindWhenTrue).toHaveBeenCalledWith({ lock: { mode: 'pessimistic_write' } })
+    expect(onDeleteWhereWhenTrue).toHaveBeenCalledWith('setting_key != :preservedKey', {
+      preservedKey: 'platform.care_visit_workspace',
+    })
     expect(resTrue.changes['platform.care_visit_workspace']).toBeUndefined()
     const insertedWhenTrue = onInsertWhenTrue.mock.calls[0][0] as Array<{
       settingKey: string
@@ -819,10 +830,7 @@ describe('PlatformSettingsService', () => {
     }>
     expect(
       insertedWhenTrue.find((r) => r.settingKey === 'platform.care_visit_workspace'),
-    ).toEqual({
-      settingKey: 'platform.care_visit_workspace',
-      valueJson: true,
-    })
+    ).toBeUndefined()
 
     // 2. When DB has no row (default false), omitting careVisitWorkspace writes no row and emits no diff.
     const onInsertWhenAbsent = vi.fn().mockResolvedValue(undefined)
@@ -837,5 +845,34 @@ describe('PlatformSettingsService', () => {
     expect(
       insertedWhenAbsent.find((r) => r.settingKey === 'platform.care_visit_workspace'),
     ).toBeUndefined()
+
+    // 3. Passing explicit careVisitWorkspace writes the row and emits the stored diff.
+    const onDeleteWhereExplicit = vi.fn()
+    const onInsertExplicit = vi.fn().mockResolvedValue(undefined)
+    const dsExplicit = mockDataSource({
+      rows: [],
+      onDeleteWhere: onDeleteWhereExplicit,
+      onInsert: onInsertExplicit,
+    })
+    const svcExplicit = new PlatformSettingsService(dsExplicit)
+    const resExplicit = await svcExplicit.replaceAll({
+      ...basePayload,
+      platform: { ...basePayload.platform, careVisitWorkspace: true },
+    })
+    expect(onDeleteWhereExplicit).not.toHaveBeenCalled()
+    expect(resExplicit.changes['platform.care_visit_workspace']).toEqual({
+      before: false,
+      after: true,
+    })
+    const insertedExplicit = onInsertExplicit.mock.calls[0][0] as Array<{
+      settingKey: string
+      valueJson: unknown
+    }>
+    expect(
+      insertedExplicit.find((r) => r.settingKey === 'platform.care_visit_workspace'),
+    ).toEqual({
+      settingKey: 'platform.care_visit_workspace',
+      valueJson: true,
+    })
   })
 })

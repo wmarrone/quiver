@@ -512,4 +512,83 @@ describeDb('care visit workspace against MySQL (QVR-268)', () => {
       }
     }
   })
+
+  it('replaceAll omitting careVisitWorkspace serializes behind a concurrent writer under FOR UPDATE (Bob 1 / BH268C-1)', async () => {
+    const repo = AppDataSource.getRepository(PlatformSetting)
+    const snapshot = await repo.find()
+    const tx1 = AppDataSource.createQueryRunner()
+    try {
+      await repo.clear()
+      await repo.insert([
+        { settingKey: 'platform.care_visit_workspace', valueJson: false },
+        { settingKey: 'suno.pageDelayMs', valueJson: 1000 },
+      ])
+
+      const settingsSvc = new PlatformSettingsService(AppDataSource)
+      // Warm cache with careVisitWorkspace = false before the concurrent write.
+      const before = await settingsSvc.getEffective()
+      expect(before.platform.careVisitWorkspace).toBe(false)
+
+      // Tx 1 locks platform.care_visit_workspace FOR UPDATE and prepares to flip it to true.
+      await tx1.connect()
+      await tx1.startTransaction()
+      await tx1.query(
+        'SELECT setting_key FROM platform_setting WHERE setting_key = ? FOR UPDATE',
+        ['platform.care_visit_workspace'],
+      )
+
+      // Tx 2 calls replaceAll omitting platform.careVisitWorkspace while Tx 1 holds the lock.
+      let tx2Settled = false
+      const { careVisitWorkspace: _omitted, ...platformWithoutCare } = before.platform
+      const tx2Promise = settingsSvc
+        .replaceAll({
+          suno: { ...before.suno, pageDelayMs: 1600 },
+          workQueue: before.workQueue,
+          noahEs: before.noahEs,
+          bullseye: before.bullseye,
+          platform: platformWithoutCare,
+        })
+        .then((res) => {
+          tx2Settled = true
+          return res
+        })
+
+      // Give Tx 2 time to hit InnoDB row lock; it must still be blocked on Tx 1's FOR UPDATE lock.
+      await new Promise((resolve) => setTimeout(resolve, 150))
+      expect(tx2Settled).toBe(false)
+
+      // Tx 1 writes true and commits; Tx 2 then completes without clobbering the concurrent write.
+      await tx1.query(
+        'UPDATE platform_setting SET value_json = ? WHERE setting_key = ?',
+        [JSON.stringify(true), 'platform.care_visit_workspace'],
+      )
+      await tx1.commitTransaction()
+
+      const tx2Result = await tx2Promise
+      expect(tx2Settled).toBe(true)
+      expect(tx2Result.changes['suno.pageDelayMs']).toEqual({ before: 1000, after: 1600 })
+      expect(tx2Result.changes['platform.care_visit_workspace']).toBeUndefined()
+
+      expect(await isCareVisitWorkspaceEnabled(AppDataSource, 0)).toBe(true)
+      const after = await settingsSvc.getEffective()
+      expect(after.platform.careVisitWorkspace).toBe(true)
+      expect(after.suno.pageDelayMs).toBe(1600)
+    } finally {
+      if (tx1.isTransactionActive) {
+        await tx1.rollbackTransaction()
+      }
+      if (!tx1.isReleased) {
+        await tx1.release()
+      }
+      await repo.clear()
+      if (snapshot.length > 0) {
+        await repo.insert(
+          snapshot.map((r) => ({
+            settingKey: r.settingKey,
+            valueJson: r.valueJson,
+          })),
+        )
+      }
+    }
+  })
 })
