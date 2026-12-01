@@ -833,3 +833,35 @@ describe('the provider unmounting with a session open', () => {
     expect(presenter.startError).toBeNull()
   })
 })
+
+describe('Care screen gate refusal handling (QVR-268 / Bob R2 #1)', () => {
+  it('leaves the session open when recordScreen returns 403 presenter_screen_gate_disabled, and still ends on 404', async () => {
+    const wall = blankWall()
+    mount(() => wall as unknown as Window)
+    await startAndPair(wall)
+
+    carePresenter.recordScreen.mockRejectedValueOnce(
+      new ApiError({
+        type: '/problems/forbidden',
+        title: 'Care presenter screen is disabled',
+        status: 403,
+        code: 'presenter_screen_gate_disabled',
+      }),
+    )
+    act(() => presenter.show('test-a'))
+    await flush()
+    expect(presenter.session?.slug).toBe(SESSION_SLUG)
+    expect(carePresenter.end).not.toHaveBeenCalled()
+
+    carePresenter.recordScreen.mockRejectedValueOnce(
+      new ApiError({
+        type: '/problems/not-found',
+        title: 'Presenter session not found',
+        status: 404,
+      }),
+    )
+    act(() => presenter.show('test-b'))
+    await flush()
+    expect(presenter.session).toBeNull()
+  })
+})

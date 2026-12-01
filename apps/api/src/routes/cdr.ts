@@ -18,11 +18,21 @@ import { createCdrVisitController } from '../controllers/cdrVisitController'
 import { createCdrNoahReviewController } from '../controllers/cdrNoahReviewController'
 import { createCdrNoahDeletedController } from '../controllers/cdrNoahDeletedController'
 import { createCarePresenterSessionController } from '../controllers/carePresenterSessionController'
+import { createCareVisitWorkspaceController } from '../controllers/careVisitWorkspaceController'
 import {
   createCarePresenterService,
   type CarePresenterService,
 } from '../services/carePresenter/carePresenterService'
 import { createTypeormCarePresenterStore } from '../services/carePresenter/typeormCarePresenterStore'
+import {
+  createCareVisitWorkspaceGate,
+  type CareVisitWorkspaceGate,
+} from '../services/careVisitWorkspace/careVisitWorkspaceGate'
+import {
+  createCareVisitWorkspaceService,
+  type CareVisitWorkspaceService,
+} from '../services/careVisitWorkspace/careVisitWorkspaceService'
+import { createTypeormCareVisitWorkspaceStore } from '../services/careVisitWorkspace/typeormCareVisitWorkspaceStore'
 import { requireAnyFeature, requireFeature } from '../services/authz/featureGuards'
 import { requireOperator } from '../services/authz/operatorAccess'
 import { requirePhiAccess } from '../services/authz/withinOrg'
@@ -37,6 +47,10 @@ export type MountCdrRoutesDeps = {
   inboundInboxStore?: SunoSplitObjectStore | null
   /** Test seam. Production builds the TypeORM-backed service. */
   carePresenterService?: CarePresenterService
+  /** Test seam. Production builds the TypeORM-backed workspace service. */
+  careVisitWorkspaceService?: CareVisitWorkspaceService
+  /** Test seam. Production reads DB-only `platform.care_visit_workspace` (BH268P-1). */
+  isCareVisitWorkspaceEnabled?: CareVisitWorkspaceGate
 }
 
 export function createCdrRouter(d: MountCdrRoutesDeps): ReturnType<typeof Router> {
@@ -66,9 +80,16 @@ export function createCdrRouter(d: MountCdrRoutesDeps): ReturnType<typeof Router
   const visits = createCdrVisitController(d)
   const noah = createCdrNoahReviewController(d.dataSource)
   const noahDeleted = createCdrNoahDeletedController(d)
+  const workspaceGate = d.isCareVisitWorkspaceEnabled ?? createCareVisitWorkspaceGate(d.dataSource)
   const presenter = createCarePresenterSessionController(
     d.carePresenterService ??
       createCarePresenterService(createTypeormCarePresenterStore(d.dataSource)),
+    workspaceGate,
+  )
+  const workspace = createCareVisitWorkspaceController(
+    d.careVisitWorkspaceService ??
+      createCareVisitWorkspaceService(createTypeormCareVisitWorkspaceStore(d.dataSource)),
+    workspaceGate,
   )
   // Patient/clinical routes require PHI access (stakeholder cross-org sessions get 403).
   // Invoice/payment/line-item routes stay reachable for financial rollups; patient identity
@@ -92,6 +113,9 @@ export function createCdrRouter(d: MountCdrRoutesDeps): ReturnType<typeof Router
   r.get('/patients/:slug/presenter-sessions', read, phi, presenter.listForPatient)
   r.get('/patients', read, phi, c.list)
   r.get('/visits', read, phi, visits.list)
+  // Arrow Care visit workspace (QVR-268). Clinical review read + PHI access; never bullseye-only.
+  r.get('/patients/:patientSlug/visits/:visitSlug/workspace', noahRead, phi, workspace.get)
+  r.patch('/patients/:patientSlug/visits/:visitSlug/workspace', noahRead, phi, workspace.patch)
   r.get('/patients/:slug/visits', read, phi, c.listVisits)
   r.get('/patients/:slug/devices', read, phi, c.listDevices)
   r.get('/patients/:slug', read, phi, c.get)

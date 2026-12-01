@@ -13,6 +13,7 @@ import {
 } from '@/hooks/useOrgEhrConnection'
 import { EhrBindingDialog } from '@/components/admin/orgs/EhrBindingDialog'
 import { latestFilesStatusCopy } from '@/components/admin/orgs/FilePipelinePanel'
+import { formatSyncRunSourceLabel } from '@/components/admin/orgs/syncRunSourceLabel'
 import { formatDate, formatDateTime } from '@/lib/format'
 import { ApiError } from '@quiver/api-client'
 import type {
@@ -422,9 +423,7 @@ export function EhrConnectionPanel({ org }: EhrConnectionPanelProps) {
       setClinicalMeasuresSyncDialogOpen(false)
     } catch (e) {
       toast.error(
-        e instanceof ApiError
-          ? (e.detail ?? e.title)
-          : 'Failed to start clinical measures sync',
+        e instanceof ApiError ? (e.detail ?? e.title) : 'Failed to start clinical measures sync',
       )
     }
   }
@@ -609,7 +608,7 @@ export function EhrConnectionPanel({ org }: EhrConnectionPanelProps) {
                       <div className="space-y-1">
                         <p className="text-sm font-medium">Scheduled incremental sync</p>
                         <p className="text-muted-foreground text-xs">
-                          Gated practices harvest every ~30-minute job during weekday 08:00–18:00
+                          Gated practices harvest every ~30-minute job during weekday 06:00–21:00
                           Chicago. Overnight, weekend, and ungated orgs use the interval below
                           (default {connection.autoSync.effectiveIntervalMinutes} min). Harvest
                           still applies files — it is not paused overnight.
@@ -687,11 +686,12 @@ export function EhrConnectionPanel({ org }: EhrConnectionPanelProps) {
                     {connection.autoSync.pendingFileImportAt != null ? (
                       <div className="space-y-2">
                         <p className="text-sm">
-                          File import queued {formatDateTime(connection.autoSync.pendingFileImportAt)}{' '}
-                          — due-now each harvest wake (up to ~30 minutes to start). That harvest
-                          applies pending practice files first and can run hours. It holds a harvest
-                          slot (the heavy slot on first-night or remap). Cancel restores the next
-                          wake; it does not abort an in-flight drain.
+                          File import queued{' '}
+                          {formatDateTime(connection.autoSync.pendingFileImportAt)} — due-now each
+                          harvest wake (up to ~30 minutes to start). That harvest applies pending
+                          practice files first and can run hours. It holds a harvest slot (the heavy
+                          slot on first-night or remap). Cancel restores the next wake; it does not
+                          abort an in-flight drain.
                         </p>
                         {connection.autoSync.pausedAt != null ? (
                           <p className="text-destructive text-sm">
@@ -833,8 +833,8 @@ export function EhrConnectionPanel({ org }: EhrConnectionPanelProps) {
                         </TooltipContent>
                       ) : fileImportQueued ? (
                         <TooltipContent>
-                          File import is queued. Wait for pending practice files to finish, or cancel
-                          the queue.
+                          File import is queued. Wait for pending practice files to finish, or
+                          cancel the queue.
                         </TooltipContent>
                       ) : null}
                     </Tooltip>
@@ -980,9 +980,7 @@ export function EhrConnectionPanel({ org }: EhrConnectionPanelProps) {
                           </Badge>
                         </TableCell>
                         <TableCell className="text-muted-foreground text-xs">
-                          {run.sourceRef === 'suno-scheduled-incremental'
-                            ? 'Scheduled'
-                            : 'Operator'}
+                          {formatSyncRunSourceLabel(run.sourceRef)}
                         </TableCell>
                         <TableCell className="text-muted-foreground text-xs">
                           {formatDateTime(run.startedAt)}
@@ -1154,9 +1152,9 @@ export function EhrConnectionPanel({ org }: EhrConnectionPanelProps) {
           <DialogHeader>
             <DialogTitle>Break-glass full harvest {org.name}?</DialogTitle>
             <DialogDescription>
-              Recovery for {org.name}, not a refresh. Walks this practice without watermarks and
-              can take hours at ~200k patients. Policy, device, and sale-item harvest wait until
-              the first patient CSV is imported; after that file, this is the unwatermarked walk
+              Recovery for {org.name}, not a refresh. Walks this practice without watermarks and can
+              take hours at ~200k patients. Policy, device, and sale-item harvest wait until the
+              first patient CSV is imported; after that file, this is the unwatermarked walk
               including the sale-item service-date sweep. Do not use this as a routine refresh —
               Refresh API data is the watermarked residual.
             </DialogDescription>

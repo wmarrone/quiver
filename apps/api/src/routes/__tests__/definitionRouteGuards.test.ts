@@ -30,7 +30,7 @@ function guardTable(): string {
   return blob
 }
 
-const GUARD_TABLE_SHA256 = '1980eb35b8a5e0b4e4750c10490159e8c420a8fd1b9c9316a420bf4aab28e8d7'
+const GUARD_TABLE_SHA256 = '7ac1a45f1f9af70251c9ccbf7bdf3909099e27344e399ec1cb9ab559a02273ca'
 
 describe('definition route guards (QVR-83 AC8)', () => {
   it('keeps the merged guard set for vcp, archimedes, financial, rpt, marketing, and cdr', () => {
@@ -65,6 +65,12 @@ describe('definition route guards (QVR-83 AC8)', () => {
     expect(table).toContain("cdr.ts|r.post('/presenter-sessions', read, phi, presenter.start)")
     expect(table).toContain(
       "cdr.ts|r.get('/patients/:slug/presenter-sessions', read, phi, presenter.listForPatient)",
+    )
+    expect(table).toContain(
+      "cdr.ts|r.get('/patients/:patientSlug/visits/:visitSlug/workspace', noahRead, phi, workspace.get)",
+    )
+    expect(table).toContain(
+      "cdr.ts|r.patch('/patients/:patientSlug/visits/:visitSlug/workspace', noahRead, phi, workspace.patch)",
     )
   })
 })

@@ -1,13 +1,17 @@
 import { describe, expect, it, vi } from 'vitest'
-import { type DataSource } from 'typeorm'
+import { type DataSource, In, LessThan } from 'typeorm'
 import { CdrIngestionRun } from '../../../entities/CdrIngestionRun'
-import { LessThan } from 'typeorm'
 import {
   interruptRunningIngestsForOrg,
   interruptStaleRunningIngests,
   isRunningIngestHeartbeatStale,
+  SCHEDULED_HARVEST_SOURCE_REFS,
   STALE_RUNNING_INGEST_MAX_AGE_MS,
   staleRunningUpdatedAtCutoff,
+  VISIT_WINDOW_CATCH_UP_SOURCE_REF,
+  VISIT_WINDOW_HEARTBEAT_STALE_MS,
+  VISIT_WINDOW_SOURCE_REFS,
+  VISIT_WINDOW_TIER2_SOURCE_REF,
 } from '../staleIngestRuns'
 
 describe('staleIngestRuns', () => {
@@ -21,9 +25,12 @@ describe('staleIngestRuns', () => {
     expect(startedAt.getTime()).toBeLessThan(staleRunningUpdatedAtCutoff(now).getTime())
   })
 
-  it('marks a 6h+ running row interrupted and leaves a fresh one alone (via cutoff)', async () => {
+  it('sweeps stale visit-window running rows past 90s and other running rows past 6h (via bound cutoff)', async () => {
     const now = new Date('2026-08-23T18:00:00.000Z')
-    const update = vi.fn().mockResolvedValue({ affected: 1 })
+    const update = vi
+      .fn()
+      .mockResolvedValueOnce({ affected: 1 })
+      .mockResolvedValueOnce({ affected: 2 })
     const ds = {
       getRepository: (entity: unknown) => {
         expect(entity).toBe(CdrIngestionRun)
@@ -32,8 +39,20 @@ describe('staleIngestRuns', () => {
     } as unknown as DataSource
 
     const n = await interruptStaleRunningIngests(ds, { now })
-    expect(n).toBe(1)
-    const [where, set] = update.mock.calls[0] as [
+    expect(n).toBe(3)
+    expect(update).toHaveBeenCalledTimes(2)
+
+    const [vwWhere, vwSet] = update.mock.calls[0] as [
+      { status: string; sourceRef: unknown; updatedAt: unknown },
+      { status: string; errorsSummary: { stale_after_ms: number } },
+    ]
+    expect(vwWhere.status).toBe('running')
+    expect(vwWhere.sourceRef).toEqual(In([...VISIT_WINDOW_SOURCE_REFS]))
+    expect(vwWhere.updatedAt).toEqual(LessThan(staleRunningUpdatedAtCutoff(now, 90_000)))
+    expect(vwSet.status).toBe('interrupted')
+    expect(vwSet.errorsSummary.stale_after_ms).toBe(90_000)
+
+    const [where, set] = update.mock.calls[1] as [
       { status: string; updatedAt: unknown },
       { status: string },
     ]
@@ -42,6 +61,9 @@ describe('staleIngestRuns', () => {
     expect(where).not.toHaveProperty('startedAt')
     expect(set.status).toBe('interrupted')
     expect(STALE_RUNNING_INGEST_MAX_AGE_MS).toBe(6 * 60 * 60 * 1000)
+    expect(VISIT_WINDOW_HEARTBEAT_STALE_MS).toBe(90_000)
+    expect(SCHEDULED_HARVEST_SOURCE_REFS).toContain(VISIT_WINDOW_TIER2_SOURCE_REF)
+    expect(SCHEDULED_HARVEST_SOURCE_REFS).toContain(VISIT_WINDOW_CATCH_UP_SOURCE_REF)
   })
 
   it('stale lease takeover interrupts only that org', async () => {

@@ -1,10 +1,9 @@
 import { readdirSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { APP_ORIGIN } from '../src/classify.js'
-import { extractIdentity } from '../src/classify.js'
 import { staffFromBridgeEvent, USERS_ME_MESSAGE_TYPE } from '../src/bridge.js'
-import { mountSidecarPanel } from '../src/panel.js'
+import { APP_ORIGIN, extractIdentity } from '../src/classify.js'
+import { clearSidecarPanel, mountSidecarPanel } from '../src/panel.js'
 import { composeIdentitySignals, mapUsersMeCache } from '../src/usersMe.js'
 
 const BANNED_ROLE = 'synthetic-role-dump'
@@ -31,7 +30,7 @@ function dirtyUsersMe(): Record<string, unknown> {
 }
 
 describe('mapUsersMeCache', () => {
-  it('keep allowlisted staff/practice fields and drops banned extras', () => {
+  it('keeps allowlisted staff/practice fields and drops banned extras', () => {
     const mapped = mapUsersMeCache(dirtyUsersMe())
     expect(mapped).toEqual({
       staffId: 'staff-syn-1',
@@ -48,7 +47,8 @@ describe('mapUsersMeCache', () => {
     expect(dumped).not.toContain('clinic-hidden')
   })
 
-  it('does not leak banned extras into the panel', () => {
+  it('does not leak banned extras or raw Suno staff info into the panel', () => {
+    clearSidecarPanel(document)
     const identity = extractIdentity(mapUsersMeCache(dirtyUsersMe()))
     const host = mountSidecarPanel(document, {
       kind: 'ready',
@@ -56,13 +56,11 @@ describe('mapUsersMeCache', () => {
       session: 'signed_in',
       route: '/patients',
       params: {},
-      extras: {},
       identity,
     })
     const text = host.shadowRoot?.textContent ?? ''
-    expect(text).toContain('observed')
-    expect(text).toContain('staff-syn-1')
-    expect(text).toContain('pat@example.test')
+    expect(text).not.toContain('staff-syn-1')
+    expect(text).not.toContain('pat@example.test')
     expect(text).not.toContain(BANNED_ROLE)
     expect(text).not.toContain(BANNED_GROUP)
     expect(text).not.toContain(BANNED_JWT)
@@ -99,42 +97,77 @@ describe('composeIdentitySignals', () => {
 })
 
 describe('staffFromBridgeEvent', () => {
-  it('accepts the locked origin and ignores others', () => {
+  it('accepts the channel origin from the same window and rejects other origins, sources, or malformed messages (BH243C-1)', () => {
     const ok = staffFromBridgeEvent(
       new MessageEvent('message', {
         origin: APP_ORIGIN,
+        source: window,
         data: { type: USERS_ME_MESSAGE_TYPE, payload: dirtyUsersMe() },
       }),
     )
     expect(ok?.staffId).toBe('staff-syn-1')
 
-    const rejected = staffFromBridgeEvent(
-      new MessageEvent('message', {
-        origin: 'https://example.com',
-        data: { type: USERS_ME_MESSAGE_TYPE, payload: dirtyUsersMe() },
-      }),
-    )
-    expect(rejected).toBeNull()
+    // Missing source (null) on same origin -> rejected
+    expect(
+      staffFromBridgeEvent(
+        new MessageEvent('message', {
+          origin: APP_ORIGIN,
+          data: { type: USERS_ME_MESSAGE_TYPE, payload: dirtyUsersMe() },
+        }),
+      ),
+    ).toBeNull()
+
+    // Different window / iframe on the same origin -> rejected
+    const otherFrame = document.createElement('iframe')
+    document.body.append(otherFrame)
+    expect(
+      staffFromBridgeEvent(
+        new MessageEvent('message', {
+          origin: APP_ORIGIN,
+          source: otherFrame.contentWindow,
+          data: { type: USERS_ME_MESSAGE_TYPE, payload: dirtyUsersMe() },
+        }),
+      ),
+    ).toBeNull()
+    otherFrame.remove()
+
+    expect(
+      staffFromBridgeEvent(
+        new MessageEvent('message', {
+          origin: 'https://example.com',
+          source: window,
+          data: { type: USERS_ME_MESSAGE_TYPE, payload: dirtyUsersMe() },
+        }),
+      ),
+    ).toBeNull()
+
+    expect(
+      staffFromBridgeEvent(
+        new MessageEvent('message', {
+          origin: APP_ORIGIN,
+          source: window,
+          data: { type: 'other-type', payload: dirtyUsersMe() },
+        }),
+      ),
+    ).toBeNull()
   })
 })
 
 describe('Ask B source bans', () => {
-  it('does not mention the Partner API host, secret-vendor keys, or network constructors', () => {
+  it('does not mention the Partner API host, secret-vendor keys, or network constructors outside workerHandler', () => {
     const dir = path.join(process.cwd(), 'src')
     const files = readdirSync(dir).filter((name) => name.endsWith('.ts'))
     const read = (name: string) => readFileSync(path.join(dir, name), 'utf8')
-    const worker = read('worker.ts')
+    const workerHandler = read('workerHandler.ts')
     const rest = files
-      .filter((name) => name !== 'worker.ts')
+      .filter((name) => name !== 'workerHandler.ts')
       .map((name) => read(name))
       .join('\n')
-    const joined = `${worker}\n${rest}`
+    const joined = `${workerHandler}\n${rest}`
     expect(joined).not.toContain(['prod', 'suno', 'tech'].join('.'))
     expect(joined.toLowerCase()).not.toContain(['docu', 'mo'].join(''))
     expect(rest).not.toContain('fet' + 'ch(')
-    expect(worker).toContain('fet' + 'ch(')
-    expect(worker).toContain('ARROW_API_ORIGIN')
-    expect(read('arrowConfig.ts')).toContain('http://localhost:3000')
+    expect(workerHandler).toContain('ARROW_API_ORIGIN')
     expect(joined).not.toContain('XMLHttp' + 'Request')
     expect(joined).not.toContain('Web' + 'Socket')
     expect(joined).not.toContain('Event' + 'Source')

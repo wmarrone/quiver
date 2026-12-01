@@ -27,7 +27,16 @@ describe('platformSettingsCatalog defaults', () => {
       PLATFORM_SETTING_BY_KEY.get('suno.scheduledHarvestMaxConcurrentHeavy')?.defaultValue,
     ).toBe(1)
     expect(PLATFORM_SETTING_BY_KEY.get('suno.fileFeedMissingTypeGraceHours')?.defaultValue).toBe(6)
+    expect(PLATFORM_SETTING_BY_KEY.get('suno.visitWindowRefreshEnabled')?.defaultValue).toBe(true)
+    expect(PLATFORM_SETTING_BY_KEY.get('suno.visitWindowRefreshEnabled')?.envVar).toBeNull()
     expect(PLATFORM_SETTING_BY_KEY.get('workQueue.maxConcurrentHeavy')?.defaultValue).toBe(1)
+  })
+
+  it('QVR-247-AC1: exposes no visit-window duration or cadence tuning keys in PLATFORM_SETTING_KEYS', () => {
+    const visitWindowKeys = PLATFORM_SETTING_KEYS.filter(
+      (k) => k.startsWith('suno.') && /tier|window|catchup|catch_up/i.test(k),
+    )
+    expect(visitWindowKeys).toEqual(['suno.visitWindowRefreshEnabled'])
   })
 
   it('exposes all keys in PLATFORM_SETTING_KEYS', () => {
@@ -52,6 +61,7 @@ describe('putPlatformSettingsRequestSchema', () => {
       scheduledHarvestMaxConcurrent: 2,
       scheduledHarvestMaxConcurrentHeavy: 1,
       fileFeedMissingTypeGraceHours: 6,
+      visitWindowRefreshEnabled: true,
     },
     workQueue: { maxConcurrentHeavy: 1 },
     noahEs: {
@@ -75,12 +85,33 @@ describe('putPlatformSettingsRequestSchema', () => {
       assistantMcpUserPerMinute: 300,
       assistantMcpIpPerMinute: 300,
       documentsReaperEnabled: true,
+      careVisitWorkspace: false,
     },
   }
 
   it('accepts a valid full payload', () => {
     const r = putPlatformSettingsRequestSchema.safeParse(valid)
     expect(r.success).toBe(true)
+  })
+
+  it('accepts omitting optional platform.careVisitWorkspace so existing callers keep working', () => {
+    const { careVisitWorkspace: _omitted, ...legacyPlatform } = valid.platform
+    const r = putPlatformSettingsRequestSchema.safeParse({
+      ...valid,
+      platform: legacyPlatform,
+    })
+    expect(r.success).toBe(true)
+    if (r.success) {
+      expect(r.data.platform.careVisitWorkspace).toBeUndefined()
+    }
+  })
+
+  it('rejects non-boolean platform.careVisitWorkspace when provided', () => {
+    const r = putPlatformSettingsRequestSchema.safeParse({
+      ...valid,
+      platform: { ...valid.platform, careVisitWorkspace: 'true' },
+    })
+    expect(r.success).toBe(false)
   })
 
   it('strips trailing slash from apiBaseUrl', () => {
@@ -196,6 +227,7 @@ describe('platformSettingsMetaPayloadSchema', () => {
         assistantMcpUserPerMinute: 300,
         assistantMcpIpPerMinute: 300,
         documentsReaperEnabled: true,
+        careVisitWorkspace: false,
       },
       sources: {
         'suno.apiBaseUrl': 'default',
@@ -226,6 +258,7 @@ describe('platformSettingsMetaPayloadSchema', () => {
         'platform.assistant_mcp_user_per_minute': 'default',
         'platform.assistant_mcp_ip_per_minute': 'default',
         'platform.documents_reaper_enabled': 'default',
+        'platform.care_visit_workspace': 'default',
       },
       rejectedSources: {},
     })
@@ -267,6 +300,7 @@ describe('platformSettingsMetaPayloadSchema', () => {
         assistantMcpUserPerMinute: 300,
         assistantMcpIpPerMinute: 300,
         documentsReaperEnabled: true,
+        careVisitWorkspace: false,
       },
       sources: {
         'suno.apiBaseUrl': 'default',
@@ -297,6 +331,7 @@ describe('platformSettingsMetaPayloadSchema', () => {
         'platform.assistant_mcp_user_per_minute': 'default',
         'platform.assistant_mcp_ip_per_minute': 'default',
         'platform.documents_reaper_enabled': 'default',
+        'platform.care_visit_workspace': 'default',
       },
       rejectedSources: {},
     })
@@ -338,6 +373,7 @@ describe('platformSettingsMetaPayloadSchema', () => {
         assistantMcpUserPerMinute: 300,
         assistantMcpIpPerMinute: 300,
         documentsReaperEnabled: true,
+        careVisitWorkspace: false,
       },
       sources: {
         'suno.apiBaseUrl': 'terraform',
@@ -350,5 +386,82 @@ describe('platformSettingsMetaPayloadSchema', () => {
       },
     })
     expect(r.success).toBe(false)
+  })
+
+  it('QVR-247-AC30: read schema defaults missing visitWindowRefreshEnabled and source for web-before-API rollover', () => {
+    const r = platformSettingsMetaPayloadSchema.safeParse({
+      suno: {
+        apiBaseUrl: 'https://prod.suno.tech',
+        appBaseUrl: 'https://app.suno.tech',
+        pageDelayMs: 1000,
+        maxRetries: 5,
+        rateLimitMaxRetries: 12,
+        autoSyncIntervalMinutes: 240,
+        scheduledHarvestMaxConcurrent: 2,
+        scheduledHarvestMaxConcurrentHeavy: 1,
+        fileFeedMissingTypeGraceHours: 6,
+      },
+      workQueue: { maxConcurrentHeavy: 1 },
+      noahEs: {
+        maxConcurrentEventDrains: 2,
+        eventCatchUpOrgBatch: 8,
+        maxConcurrentCollapses: 1,
+        eventBurstCollapseThreshold: 200,
+        eventDrainClaimBatch: 25,
+        webhookMaxPerConnectionHour: 300,
+        eventBacklogAlarmSeconds: 3600,
+        subscriptionCheckIntervalMinutes: 360,
+      },
+      bullseye: { defaultChart: { rings: 3, breakpoints: [5, 10, 15] } },
+      platform: {
+        assistantMcp: false,
+        assistantMcpWrite: false,
+        assistantMcpOperator: false,
+        assistantMcpWritePerMinute: 300,
+        assistantMcpWritePerDay: 0,
+        assistantMcpDeactivatePerHour: 60,
+        assistantMcpUserPerMinute: 300,
+        assistantMcpIpPerMinute: 300,
+        documentsReaperEnabled: true,
+        careVisitWorkspace: false,
+      },
+      sources: {
+        'suno.apiBaseUrl': 'default',
+        'suno.appBaseUrl': 'default',
+        'suno.pageDelayMs': 'default',
+        'suno.maxRetries': 'default',
+        'suno.rateLimitMaxRetries': 'default',
+        'suno.autoSyncIntervalMinutes': 'default',
+        'suno.scheduledHarvestMaxConcurrent': 'default',
+        'suno.scheduledHarvestMaxConcurrentHeavy': 'default',
+        'suno.fileFeedMissingTypeGraceHours': 'default',
+        'workQueue.maxConcurrentHeavy': 'default',
+        'noahEs.maxConcurrentEventDrains': 'default',
+        'noahEs.eventCatchUpOrgBatch': 'default',
+        'noahEs.maxConcurrentCollapses': 'default',
+        'noahEs.eventBurstCollapseThreshold': 'default',
+        'noahEs.eventDrainClaimBatch': 'default',
+        'noahEs.webhookMaxPerConnectionHour': 'default',
+        'noahEs.eventBacklogAlarmSeconds': 'default',
+        'noahEs.subscriptionCheckIntervalMinutes': 'default',
+        'bullseye.defaultChart': 'default',
+        'platform.assistant_mcp': 'default',
+        'platform.assistant_mcp_write': 'default',
+        'platform.assistant_mcp_operator': 'default',
+        'platform.assistant_mcp_write_per_minute': 'default',
+        'platform.assistant_mcp_write_per_day': 'default',
+        'platform.assistant_mcp_deactivate_per_hour': 'default',
+        'platform.assistant_mcp_user_per_minute': 'default',
+        'platform.assistant_mcp_ip_per_minute': 'default',
+        'platform.documents_reaper_enabled': 'default',
+        'platform.care_visit_workspace': 'default',
+      },
+      rejectedSources: {},
+    })
+    expect(r.success).toBe(true)
+    if (r.success) {
+      expect(r.data.suno.visitWindowRefreshEnabled).toBe(true)
+      expect(r.data.sources['suno.visitWindowRefreshEnabled']).toBe('default')
+    }
   })
 })

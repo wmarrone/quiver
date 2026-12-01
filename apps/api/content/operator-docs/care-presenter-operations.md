@@ -54,7 +54,7 @@ Two build-time values must be set, and a deployed build fails without them:
 
 The test and production release workflows set both. Test uses `app.arwaud.com` and `care.arwaud.com`. Production uses `app.arrowaud.io` and `care.arrowaud.io`. Do not add a `Cross-Origin-Opener-Policy: same-origin` header to either app. It would stop the two windows from pairing.
 
-Test screens are offered in test and development and are not offered in production. Until a real screen is turned on, the production build hides **Start display** completely.
+Test screens are offered in test and development and are not offered in production. With a real screen turned on in `CARE_SCREENS` (`p01-before-testing`), eligible clinical users see **Start display** in production while test screens stay hidden.
 
 The change adds two tables and one migration. Run the migration through the normal release.
 
@@ -85,3 +85,12 @@ Run this on the test environment after a release that touches presenter mode or 
 - **"You already have an open display session."** A session was left open, for example after a crash. Use **End the open session**. The server also closes it after 5 minutes without a heartbeat.
 - **No Start display button.** The build has no screens turned on, or the user lacks the clinical grant or PHI access.
 - **Test screens in production.** They are hidden by design.
+
+## Arrow Care visit workspace
+
+The visit workspace (`/clinical-review/<patient>/visits/<visit>`) embeds the patient display controls beside a visit's counseling step rail, prior evaluation summary, and medical referral hold banners. It is a customer clinical surface only and does not appear on operator views under `/admin/orgs/...`.
+
+- **Rollout switch.** Controlled platform-wide by `platform.care_visit_workspace` in **Platform settings**. The switch is stored only in the database (there is no environment-variable override) and defaults to off. **Reset to defaults** leaves `platform.care_visit_workspace` unchanged; change it only through its own toggle. When off, the patient page hides **Open Care Visit**, the workspace route shows an unavailable notice, workspace API calls return `404`, and non-test Care presenter screens are hidden in the staff app and refused by the server (`403` with `presenter_screen_gate_disabled`, leaving any active test-screen display session open).
+- **Appointment types.** Hearing evaluation visits show the full seven-step rail; fitting visits show the four-step fitting rail when an earlier Arrow Care evaluation is on file (and fall back to all seven steps with a notice when none exists); unmapped appointment types show a manager-mapping banner with all seven steps; unsupported types (`other`) omit the rail while keeping display controls available.
+- **Medical referral hold and unknown status.** An active medical referral hold from the current or an earlier visit appears in the header right after the visit type. If an earlier visit's referral notes cannot be parsed, the workspace displays an amber **Earlier referral status unknown** warning badge beside the hold slot with guidance to check earlier visits before starting; it never blocks any step and never exposes raw prior-visit details.
+- **Display controls inside the workspace.** Starting the display from the workspace keeps the provider on the workspace URL. When a display session is already open for another visit of the same patient, the workspace offers a link to that visit and a **Switch display to this visit** action that enforces the same-day rule.

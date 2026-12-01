@@ -10,6 +10,8 @@ import {
   useCdrCardListPaging,
   useClampLocalPage,
 } from '@/hooks/useCdrListPaging'
+import { useCareVisitWorkspaceGate } from '@/features/careWorkspace/useCareVisitWorkspace'
+import { isAdminClinicalPath, visitWorkspacePath } from '@/features/presenter/presenterSettings'
 import { useCdrPatient, useCdrPatientVisits } from '@/hooks/useCdrPatients'
 import { liveCdrPatientDetail } from '@/lib/clinicalReview/liveCdrPatientDetail'
 import { formatDateTime } from '@/lib/format'
@@ -26,7 +28,7 @@ import { Button } from '@quiver/core-ui/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@quiver/core-ui/components/ui/card'
 import { Popover, PopoverContent, PopoverTrigger } from '@quiver/core-ui/components/ui/popover'
 import { useMemo } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useLocation } from 'react-router-dom'
 
 type VisitsCardProps = {
   patientSlug: string
@@ -37,6 +39,9 @@ export function VisitsCard({
   patientSlug,
   appointmentsListPath = '/clinical-review/appointments',
 }: VisitsCardProps) {
+  const { pathname } = useLocation()
+  const workspaceGate = useCareVisitWorkspaceGate()
+  const showCareVisitEntry = !isAdminClinicalPath(pathname) && workspaceGate.enabled
   const { page, setPage, pageSize, setPageSize, order, setOrder } =
     useCdrCardListPaging(patientSlug)
   const detailQuery = useCdrPatient(patientSlug)
@@ -175,8 +180,25 @@ export function VisitsCard({
         ),
         meta: { label: 'Source' },
       },
+      ...(showCareVisitEntry
+        ? [
+            {
+              id: 'careVisit',
+              enableSorting: false,
+              header: ({ column }) => <DataTableColumnHeader column={column} title="Arrow Care" />,
+              cell: ({ row }) => (
+                <Button asChild variant="outline" size="sm">
+                  <Link to={visitWorkspacePath(patientSlug, row.original.slug)}>
+                    Open Care Visit
+                  </Link>
+                </Button>
+              ),
+              meta: { label: 'Arrow Care' },
+            } satisfies ColumnDef<CdrPatientVisitItem>,
+          ]
+        : []),
     ]
-  }, [canPhi, rawPayloadAccess])
+  }, [canPhi, patientSlug, rawPayloadAccess, showCareVisitEntry])
 
   const pagination: PaginationState = { pageIndex: page - 1, pageSize }
   const sorting: SortingState = [{ id: 'scheduledAt', desc: order === 'DESC' }]

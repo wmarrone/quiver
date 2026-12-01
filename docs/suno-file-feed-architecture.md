@@ -47,7 +47,7 @@ How “due” is decided stays a **time** predicate — still not a files-pendin
 
 1. Auto-sync on, unpaused, last test success.
 2. Due-now if `pending_file_import_at` or `pending_full_resync_at` is set (24/7).
-3. Else if Monday–Friday 08:00–18:00 `America/Chicago` (inclusive start, exclusive end) **and** `patient_csv_imported_at` is set → due every EventBridge wake (~30 minutes). The per-org interval does **not** apply during this window.
+3. Else if Monday–Friday 06:00–21:00 `America/Chicago` (inclusive start, exclusive end) **and** `patient_csv_imported_at` is set → due every EventBridge wake (~30 minutes). The per-org interval does **not** apply during this window.
 4. Else last success + interval (default 240 minutes) — overnight, weekend, and ungated orgs.
 
 Caps still apply; a skipped org waits until the next wake. Harvest stays on overnight — the job is the nightly CDR apply. The interval picker is overnight / weekend / ungated only. `nextDueAt` on the panel is “next job we expect” (a Chicago `:00` / `:30` approximation), not a reconstruction of EventBridge `rate(30 minutes)`. **Import pending files now** is the operator escape hatch: due-now **and** a CSV-first drain (not a 20-minute nudge). Enabling scheduled sync is not enough for first-night. Overnight-off is a [known limitation](#16-known-limitations).
@@ -435,7 +435,7 @@ flowchart LR
   Enable --> ImportPending["Import pending files now if a drop is already here"]
   Enable --> Idle["Tick no-ops until files arrive"]
   Idle --> GateOpen["Gate opens on first applied patient rows"]
-  GateOpen --> Weekday["Weekday 08:00–18:00 CT: due every wake"]
+  GateOpen --> Weekday["Weekday 06:00–21:00 CT: due every wake"]
 ```
 
 ```mermaid
@@ -577,4 +577,4 @@ Platform status (`/admin/status`) and `get_platform_status` evaluate the Suno fi
 - `sage_publish_failed` (warning) — one or more Sage nightly publishes failed.
 - `ehr_test_failed` (warning) — a practice's latest EHR connection test failed.
 - `ehr_sync_failed` (warning) — a practice's latest EHR sync failed.
-- `ehr_sync_stale` (warning) — an auto-sync-enabled practice has no recent successful sync within 2× its effective interval.
+- `ehr_sync_stale` (warning) — an auto-sync-enabled practice has no recent successful sync within 2× its effective interval. This measures overall EHR **data freshness** (`org_ehr_connection.last_sync_at`, updated by scheduled, visit-window, and attended syncs), while the `cdr_harvest` job heartbeat monitors 30-minute scheduler liveness.
