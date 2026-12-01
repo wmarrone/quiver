@@ -177,7 +177,7 @@ export function CounselingOutcomeForm({
 
   async function handleSubmit(e: FormEvent) {
     e.preventDefault()
-    if (!canSubmit || outcome === '') return
+    if (outcome === '' || !canSubmit) return
     const payload = buildPayload({
       outcome,
       reasonCode,
