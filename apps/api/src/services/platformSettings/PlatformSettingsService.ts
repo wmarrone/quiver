@@ -7,6 +7,7 @@ import type {
   PlatformSettingSource,
   PlatformSettingsMetaPayload,
   PlatformSettingsPayload,
+  PutPlatformSettingsRequest,
 } from '@quiver/types'
 import {
   PLATFORM_SETTING_BY_KEY,
@@ -520,15 +521,37 @@ export class PlatformSettingsService {
   /**
    * Replace every catalog key in the DB. Returns the stored before/after diff for
    * audit (env-shadowed writes still appear) plus keys still overridden by env.
+   * Omitting optional `platform.careVisitWorkspace` preserves its live DB value unchanged.
    */
-  async replaceAll(payload: PlatformSettingsPayload): Promise<PlatformSettingsMutationResult> {
-    const beforeStored = storedValues(await this.loadDbRows())
-    const flat = payloadToFlat(payload)
+  async replaceAll(payload: PutPlatformSettingsRequest): Promise<PlatformSettingsMutationResult> {
+    let beforeStored!: Record<PlatformSettingKey, PlatformSettingStoredValue>
+    let flat!: Record<PlatformSettingKey, ScalarValue | BullseyeDefaultChart>
 
     await this.dataSource.transaction(async (em) => {
+      const dbRows = parseDbRows(await em.getRepository(PlatformSetting).find())
+      beforeStored = storedValues(dbRows)
+      const preservedCareWorkspace = dbRows.get('platform.care_visit_workspace')
+      const resolvedCareWorkspace =
+        payload.platform.careVisitWorkspace !== undefined
+          ? payload.platform.careVisitWorkspace
+          : preservedCareWorkspace === true
+      const writeCareWorkspaceRow =
+        payload.platform.careVisitWorkspace !== undefined ||
+        (preservedCareWorkspace != null && !isInvalidMarker(preservedCareWorkspace))
+
+      flat = payloadToFlat({
+        ...payload,
+        platform: {
+          ...payload.platform,
+          careVisitWorkspace: resolvedCareWorkspace,
+        },
+      })
+
       await em.createQueryBuilder().delete().from(PlatformSetting).execute()
       await em.getRepository(PlatformSetting).insert(
-        PLATFORM_SETTING_DEFINITIONS.map((def) => ({
+        PLATFORM_SETTING_DEFINITIONS.filter(
+          (def) => def.key !== 'platform.care_visit_workspace' || writeCareWorkspaceRow,
+        ).map((def) => ({
           settingKey: def.key,
           valueJson: flat[def.key],
         })),
@@ -555,27 +578,33 @@ export class PlatformSettingsService {
     if (this.cache != null && now < this.cache.deadline) {
       return this.cache.rows
     }
-    const rows = await this.dataSource.getRepository(PlatformSetting).find()
-    const map = new Map<PlatformSettingKey, PlatformSettingStoredValue>()
-    for (const row of rows) {
-      if (!(PLATFORM_SETTING_KEYS as readonly string[]).includes(row.settingKey)) continue
-      const key = row.settingKey as PlatformSettingKey
-      const def = PLATFORM_SETTING_BY_KEY.get(key)
-      if (def == null) continue
-      if (def.valueKind === 'json') {
-        const parsed = def.schema.safeParse(row.valueJson)
-        map.set(key, parsed.success ? copyChart(parsed.data) : INVALID_STORED)
-        continue
-      }
-      if (def.valueKind === 'boolean') {
-        map.set(key, typeof row.valueJson === 'boolean' ? row.valueJson : INVALID_STORED)
-        continue
-      }
-      map.set(key, row.valueJson as ScalarValue)
-    }
+    const map = parseDbRows(await this.dataSource.getRepository(PlatformSetting).find())
     this.cache = { rows: map, deadline: now + this.ttlMs }
     return map
   }
+}
+
+function parseDbRows(
+  rows: readonly Pick<PlatformSetting, 'settingKey' | 'valueJson'>[],
+): Map<PlatformSettingKey, PlatformSettingStoredValue> {
+  const map = new Map<PlatformSettingKey, PlatformSettingStoredValue>()
+  for (const row of rows) {
+    if (!(PLATFORM_SETTING_KEYS as readonly string[]).includes(row.settingKey)) continue
+    const key = row.settingKey as PlatformSettingKey
+    const def = PLATFORM_SETTING_BY_KEY.get(key)
+    if (def == null) continue
+    if (def.valueKind === 'json') {
+      const parsed = def.schema.safeParse(row.valueJson)
+      map.set(key, parsed.success ? copyChart(parsed.data) : INVALID_STORED)
+      continue
+    }
+    if (def.valueKind === 'boolean') {
+      map.set(key, typeof row.valueJson === 'boolean' ? row.valueJson : INVALID_STORED)
+      continue
+    }
+    map.set(key, row.valueJson as ScalarValue)
+  }
+  return map
 }
 
 function readBoundedIntEnv(name: string, min: number, max: number): number | undefined {

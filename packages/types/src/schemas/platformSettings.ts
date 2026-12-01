@@ -89,6 +89,12 @@ const platformSettingsGroupSchema = z
   })
   .strict()
 
+const putPlatformSettingsGroupSchema = platformSettingsGroupSchema
+  .extend({
+    careVisitWorkspace: z.boolean().optional(),
+  })
+  .strict()
+
 /** PUT body — full matrix replace. Every group, including `platform`, is required. */
 export const putPlatformSettingsRequestSchema = z
   .object({
@@ -96,7 +102,7 @@ export const putPlatformSettingsRequestSchema = z
     workQueue: workQueueSettingsSchema,
     noahEs: noahEsSettingsSchema,
     bullseye: bullseyeSettingsSchema,
-    platform: platformSettingsGroupSchema,
+    platform: putPlatformSettingsGroupSchema,
   })
   .strict()
 

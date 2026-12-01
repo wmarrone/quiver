@@ -74,7 +74,6 @@ describeDb('integration: bullseye default chart', () => {
         assistantMcpUserPerMinute: 300,
         assistantMcpIpPerMinute: 300,
         documentsReaperEnabled: true,
-        careVisitWorkspace: false,
       },
     })
     const again = await client.bullseye.defaults()
