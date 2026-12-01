@@ -26,6 +26,10 @@ export type QuestionnaireRunnerProps = {
   errors?: Record<string, string>
   readOnly?: boolean
   consentPresentations?: Record<string, { title: string; summary: string; body: string }>
+  signaturePresentations?: Record<
+    string,
+    Record<string, { title: string; summary: string; body: string }>
+  >
   consentCopyText?: string
 }
 
@@ -42,5 +46,10 @@ export type QuestionFieldProps = {
   prefix?: string
   scaleDefinitions?: QuestionnaireSchema['scaleDefinitions']
   onApplyAnswers?: (patch: Record<string, unknown>) => void
-  presentation?: { title: string; summary: string; body: string }
+  presentation?: {
+    title: string
+    summary: string
+    body: string
+    documents?: { title: string; summary: string; body: string }[]
+  }
 }

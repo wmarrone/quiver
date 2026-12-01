@@ -296,26 +296,6 @@ export const FEATURE_NAV_LINKS: Record<FeatureKey, NavLinkDefinition> = {
     url: '/workflows',
     icon: <ClipboardList className="size-4" />,
   },
-  'intake.consent': {
-    title: 'Guest workflows',
-    url: '/workflows',
-    icon: <ClipboardList className="size-4" />,
-  },
-  'consent.author': {
-    title: 'Consent documents',
-    url: '/admin/consent-documents',
-    icon: <FileSignature className="size-4" />,
-  },
-  'consent.approve': {
-    title: 'Consent documents',
-    url: '/admin/consent-documents',
-    icon: <FileSignature className="size-4" />,
-  },
-  'consent.withdraw': {
-    title: 'Guest workflows',
-    url: '/workflows',
-    icon: <ClipboardList className="size-4" />,
-  },
   'marketing.support_lists': {
     title: 'Support lists',
     url: '/marketing/lists',

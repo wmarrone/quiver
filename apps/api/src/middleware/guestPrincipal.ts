@@ -1,8 +1,10 @@
 import type { NextFunction, Request, Response } from 'express'
 import type { DataSource } from 'typeorm'
+import { DEFAULT_KIOSK_IDLE_MS } from '@quiver/types'
 import { PROBLEM_TYPES, sendProblem } from '../middleware/problemJson'
 import { WorkflowAccessGrant } from '../entities/WorkflowAccessGrant'
-import { guestPrincipalFromSession } from '../services/guest/guestSession'
+import { clearGuestSession, guestPrincipalFromSession } from '../services/guest/guestSession'
+import { expireGrant } from '../services/guest/workflowGrantService'
 
 export function createGuestPrincipalMiddleware(dataSource: DataSource) {
   return async (req: Request, res: Response, next: NextFunction): Promise<void> => {
@@ -27,6 +29,18 @@ export function createGuestPrincipalMiddleware(dataSource: DataSource) {
       return
     }
     const now = new Date()
+    if (grant.grantType === 'kiosk' && grant.revokedAt == null && grant.expiresAt <= now) {
+      await expireGrant(dataSource, grant.id)
+      clearGuestSession(req.session)
+      sendProblem(res, 401, PROBLEM_TYPES.authRequired, 'Guest session required')
+      return
+    }
+    if (grant.grantType === 'kiosk' && req.session.cookie != null) {
+      req.session.cookie.maxAge = Math.min(
+        DEFAULT_KIOSK_IDLE_MS,
+        Math.max(grant.expiresAt.getTime() - now.getTime(), 1_000),
+      )
+    }
     const assignment = grant.workflowAssignment
 
     // When a packet completes, its grant is revoked to kill the emailed magic
