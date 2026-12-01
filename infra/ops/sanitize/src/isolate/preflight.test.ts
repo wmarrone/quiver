@@ -45,7 +45,7 @@ describe('preflight (QVR-20-AC21)', () => {
         mysqldumpVersion: async () => 'mysqldump  Ver 8.0.39 for Linux',
       }),
     ).resolves.toMatchObject({ mapSha256: map.mapSha256 })
-    // Version 19 is an unsigned draft, so the real file does not authorize a prod-clone pack.
+    // Version 20 is an unsigned draft, so the real file does not authorize a prod-clone pack.
     await expect(
       preflight({
         runId,

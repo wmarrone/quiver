@@ -1,6 +1,7 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest'
 import type { DataSource } from 'typeorm'
 import { CDR_AUDIT_ACTIONS } from '../../../audit/cdrAuditActions'
+import { CdrIngestAcquireLatch } from '../../../entities/CdrIngestAcquireLatch'
 import { CdrIngestionRun } from '../../../entities/CdrIngestionRun'
 import { CdrInboundFile } from '../../../entities/CdrInboundFile'
 import { Org } from '../../../entities/Org'
@@ -192,33 +193,67 @@ describe('runScheduledHarvestTick', () => {
       getCount: vi.fn().mockResolvedValue(0),
       getMany: vi.fn().mockResolvedValue([]),
     }
-    const ds = {
-      getRepository: (entity: unknown) => {
-        if (entity === OrgEhrConnection) {
-          return {
-            createQueryBuilder: () => qb,
-            update: connUpdate,
+    const latchRow: {
+      id: number
+      scheduledPriorityHolder: string | null
+      scheduledPriorityExpiresAt: Date | null
+    } = {
+      id: 1,
+      scheduledPriorityHolder: null,
+      scheduledPriorityExpiresAt: null,
+    }
+    const latchRepo = {
+      findOne: vi.fn(async () => ({ ...latchRow })),
+      update: vi.fn(
+        async (
+          where: { id: number; scheduledPriorityHolder?: string },
+          patch: Partial<typeof latchRow>,
+        ) => {
+          if (
+            where.scheduledPriorityHolder != null &&
+            where.scheduledPriorityHolder !== latchRow.scheduledPriorityHolder
+          ) {
+            return { affected: 0 }
           }
-        }
-        if (entity === CdrIngestionRun) {
-          return {
-            update: runUpdate,
-            findOne: runFindOne,
-          }
-        }
-        if (entity === CdrInboundFile) {
-          return {
-            createQueryBuilder: () => inboundQb,
-          }
-        }
+          Object.assign(latchRow, patch)
+          return { affected: 1 }
+        },
+      ),
+    }
+
+    const getRepository = (entity: unknown) => {
+      if (entity === CdrIngestAcquireLatch) {
+        return latchRepo
+      }
+      if (entity === OrgEhrConnection) {
         return {
-          count: vi.fn().mockResolvedValue(0),
-          findOne: vi.fn().mockResolvedValue(null),
+          createQueryBuilder: () => qb,
+          update: connUpdate,
         }
-      },
+      }
+      if (entity === CdrIngestionRun) {
+        return {
+          update: runUpdate,
+          findOne: runFindOne,
+        }
+      }
+      if (entity === CdrInboundFile) {
+        return {
+          createQueryBuilder: () => inboundQb,
+        }
+      }
+      return {
+        count: vi.fn().mockResolvedValue(0),
+        findOne: vi.fn().mockResolvedValue(null),
+      }
+    }
+    const ds = {
+      getRepository,
+      transaction: async (fn: (m: { getRepository: typeof getRepository }) => Promise<unknown>) =>
+        fn({ getRepository }),
     } as unknown as DataSource
 
-    return { ds, connUpdate, runUpdate, connections, inboundQb }
+    return { ds, connUpdate, runUpdate, connections, inboundQb, latchRow, latchRepo }
   }
 
   function tick(
@@ -241,10 +276,7 @@ describe('runScheduledHarvestTick', () => {
 
   it('harvests two due incrementals in one tick', async () => {
     const { ds } = buildTickDs({
-      connections: [
-        { org: { id: 1, slug: 'a' } },
-        { org: { id: 2, slug: 'b' } },
-      ],
+      connections: [{ org: { id: 1, slug: 'a' } }, { org: { id: 2, slug: 'b' } }],
     })
     let releaseFirst!: () => void
     const firstGate = new Promise<void>((resolve) => {
@@ -269,10 +301,7 @@ describe('runScheduledHarvestTick', () => {
 
   it('a failed lease release does not fail the tick or drop a sibling harvest', async () => {
     const { ds } = buildTickDs({
-      connections: [
-        { org: { id: 1, slug: 'a' } },
-        { org: { id: 2, slug: 'b' } },
-      ],
+      connections: [{ org: { id: 1, slug: 'a' } }, { org: { id: 2, slug: 'b' } }],
     })
     mockedRelease.mockImplementation(async (_ds, orgId) => {
       if (orgId === 1) throw new Error('lease delete failed')
@@ -292,10 +321,7 @@ describe('runScheduledHarvestTick', () => {
 
   it('a rejecting org result does not fail the tick or drop a sibling harvest', async () => {
     const { ds, connUpdate, connections } = buildTickDs({
-      connections: [
-        { org: { id: 1, slug: 'a' } },
-        { org: { id: 2, slug: 'b' } },
-      ],
+      connections: [{ org: { id: 1, slug: 'a' } }, { org: { id: 2, slug: 'b' } }],
     })
     connUpdate.mockImplementation(async (id: number) => {
       if (id === connections[0]!.id) throw new Error('outcome write failed')
@@ -321,10 +347,7 @@ describe('runScheduledHarvestTick', () => {
 
   it('harvests B while A is already leased', async () => {
     const { ds } = buildTickDs({
-      connections: [
-        { org: { id: 1, slug: 'a' } },
-        { org: { id: 2, slug: 'b' } },
-      ],
+      connections: [{ org: { id: 1, slug: 'a' } }, { org: { id: 2, slug: 'b' } }],
     })
     mockedAcquire.mockImplementation(async (_ds, opts) => {
       if (opts.orgId === 1) return { ok: false, reason: 'already-running' }
@@ -336,9 +359,13 @@ describe('runScheduledHarvestTick', () => {
 
     const result = await tick(ds, harvest)
     expect(harvest.runHarvest).toHaveBeenCalledTimes(1)
-    expect(harvest.runHarvest).toHaveBeenCalledWith(2, null, expect.objectContaining({
-      leaseHeldByCaller: true,
-    }))
+    expect(harvest.runHarvest).toHaveBeenCalledWith(
+      2,
+      null,
+      expect.objectContaining({
+        leaseHeldByCaller: true,
+      }),
+    )
     expect(result.results).toEqual(
       expect.arrayContaining([
         expect.objectContaining({ orgSlug: 'a', status: 'skipped', skipReason: 'already-running' }),
@@ -349,10 +376,7 @@ describe('runScheduledHarvestTick', () => {
 
   it('skips concurrency-cap without incrementing the failure streak', async () => {
     const { ds, connUpdate } = buildTickDs({
-      connections: [
-        { org: { id: 1, slug: 'a' } },
-        { org: { id: 2, slug: 'b' } },
-      ],
+      connections: [{ org: { id: 1, slug: 'a' } }, { org: { id: 2, slug: 'b' } }],
     })
     mockedAcquire.mockImplementation(async (_ds, opts) => {
       if (opts.orgId === 2) return { ok: false, reason: 'concurrency-cap' }
@@ -531,9 +555,7 @@ describe('runScheduledHarvestTick', () => {
     const err = vi.spyOn(console, 'error').mockImplementation(() => {})
 
     await tick(ds, harvest)
-    expect(err).toHaveBeenCalledWith(
-      expect.stringContaining('skip=feed-split-get-unavailable'),
-    )
+    expect(err).toHaveBeenCalledWith(expect.stringContaining('skip=feed-split-get-unavailable'))
     expect(harvest.runHarvest).toHaveBeenCalledWith(
       13,
       null,
@@ -651,7 +673,11 @@ describe('runScheduledHarvestTick', () => {
 
     const result = await tick(ds, harvest)
     expect(result.results).toEqual([
-      expect.objectContaining({ orgSlug: 'due-org', status: 'skipped', skipReason: 'concurrency-cap' }),
+      expect.objectContaining({
+        orgSlug: 'due-org',
+        status: 'skipped',
+        skipReason: 'concurrency-cap',
+      }),
     ])
     expect(harvest.runHarvest).not.toHaveBeenCalled()
     expect(mockedAppendAudit).toHaveBeenCalledWith(
@@ -691,10 +717,7 @@ describe('runScheduledHarvestTick', () => {
 
   it('logs tick-all-skipped when every due org is cap/busy skipped', async () => {
     const { ds } = buildTickDs({
-      connections: [
-        { org: { id: 1, slug: 'a' } },
-        { org: { id: 2, slug: 'b' } },
-      ],
+      connections: [{ org: { id: 1, slug: 'a' } }, { org: { id: 2, slug: 'b' } }],
     })
     mockedAcquire.mockResolvedValue({ ok: false, reason: 'concurrency-cap' })
     const harvest = {
@@ -996,7 +1019,10 @@ describe('runScheduledHarvestTick', () => {
       null,
       expect.objectContaining({ drainUntilEmpty: true }),
     )
-    expect(connUpdate).toHaveBeenCalledWith(10, expect.objectContaining({ pendingFileImportAt: null }))
+    expect(connUpdate).toHaveBeenCalledWith(
+      10,
+      expect.objectContaining({ pendingFileImportAt: null }),
+    )
   })
 
   it('clears pendingFileImportAt when splitGet is missing and harvest wrote skipResidual false', async () => {
@@ -1034,7 +1060,10 @@ describe('runScheduledHarvestTick', () => {
       null,
       expect.objectContaining({ drainUntilEmpty: true, splitGet: undefined }),
     )
-    expect(connUpdate).toHaveBeenCalledWith(10, expect.objectContaining({ pendingFileImportAt: null }))
+    expect(connUpdate).toHaveBeenCalledWith(
+      10,
+      expect.objectContaining({ pendingFileImportAt: null }),
+    )
     err.mockRestore()
   })
 
@@ -1069,7 +1098,9 @@ describe('runScheduledHarvestTick', () => {
     } as unknown as CdrHarvestService
 
     await tick(ds, harvest)
-    expect(connUpdate.mock.calls.some(([, patch]) => patch.pendingFileImportAt === null)).toBe(false)
+    expect(connUpdate.mock.calls.some(([, patch]) => patch.pendingFileImportAt === null)).toBe(
+      false,
+    )
   })
 
   it('retains pendingFileImportAt when skipResidual is true even if remaining is 0', async () => {
@@ -1092,7 +1123,9 @@ describe('runScheduledHarvestTick', () => {
     } as unknown as CdrHarvestService
 
     await tick(ds, harvest)
-    expect(connUpdate.mock.calls.some(([, patch]) => patch.pendingFileImportAt === null)).toBe(false)
+    expect(connUpdate.mock.calls.some(([, patch]) => patch.pendingFileImportAt === null)).toBe(
+      false,
+    )
   })
 
   it('retains pendingFileImportAt when harvest throws', async () => {
@@ -1110,7 +1143,9 @@ describe('runScheduledHarvestTick', () => {
     const err = vi.spyOn(console, 'error').mockImplementation(() => {})
 
     await tick(ds, harvest)
-    expect(connUpdate.mock.calls.some(([, patch]) => patch.pendingFileImportAt === null)).toBe(false)
+    expect(connUpdate.mock.calls.some(([, patch]) => patch.pendingFileImportAt === null)).toBe(
+      false,
+    )
     err.mockRestore()
   })
 
@@ -1129,7 +1164,9 @@ describe('runScheduledHarvestTick', () => {
 
     const result = await tick(ds, harvest)
     expect(result.results[0]).toMatchObject({ status: 'interrupted', skipReason: 'lost_lease' })
-    expect(connUpdate.mock.calls.some(([, patch]) => patch.pendingFileImportAt === null)).toBe(false)
+    expect(connUpdate.mock.calls.some(([, patch]) => patch.pendingFileImportAt === null)).toBe(
+      false,
+    )
   })
 
   it('retains pendingFileImportAt when only billing candidates remain and remap is null', async () => {
@@ -1156,7 +1193,9 @@ describe('runScheduledHarvestTick', () => {
     } as unknown as CdrHarvestService
 
     await tick(ds, harvest)
-    expect(connUpdate.mock.calls.some(([, patch]) => patch.pendingFileImportAt === null)).toBe(false)
+    expect(connUpdate.mock.calls.some(([, patch]) => patch.pendingFileImportAt === null)).toBe(
+      false,
+    )
   })
 
   it('retains pendingFileImportAt on skip and does not clear pendingFullResyncAt by itself', async () => {
@@ -1214,7 +1253,9 @@ describe('runScheduledHarvestTick', () => {
     expect(acquireOrder).not.toContain('9:incremental')
     releaseInc()
     await pending
-    expect(acquireOrder.indexOf('8:incremental')).toBeLessThan(acquireOrder.indexOf('9:incremental'))
+    expect(acquireOrder.indexOf('8:incremental')).toBeLessThan(
+      acquireOrder.indexOf('9:incremental'),
+    )
     expect(harvest.runHarvest).toHaveBeenCalledTimes(3)
   })
 
@@ -1223,13 +1264,17 @@ describe('runScheduledHarvestTick', () => {
       connections: [{ org: { id: 5, slug: 'due-org' } }],
     })
     const harvest = {
-      runHarvest: vi.fn().mockImplementation(async (_orgId, _actor, options: { onHeartbeat: () => Promise<void> }) => {
-        await options.onHeartbeat()
-        return { runSlug: 'run-1' }
-      }),
+      runHarvest: vi
+        .fn()
+        .mockImplementation(
+          async (_orgId, _actor, options: { onHeartbeat: () => Promise<void> }) => {
+            await options.onHeartbeat()
+            return { runSlug: 'run-1' }
+          },
+        ),
     } as unknown as CdrHarvestService
 
     await tick(ds, harvest)
-    expect(mockedRenew).toHaveBeenCalledWith(ds, 5, 'tick-1')
+    expect(mockedRenew).toHaveBeenCalledWith(ds, 5, 'tick-1', { now })
   })
 })

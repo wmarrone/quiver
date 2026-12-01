@@ -40,7 +40,7 @@ export function computeNextDueAt(
 
 /**
  * Weekday gated display: next in-window Chicago `:00`/`:30`, else overdue-aware
- * interval vs next weekday 08:00. Never returns 18:00 as a weekday due time.
+ * interval vs next weekday 06:00. Never returns 21:00 as a weekday due time.
  */
 export function computeWeekdayGatedNextDueAt(
   lastScheduledSuccessAt: Date | null,
@@ -86,21 +86,14 @@ export function toAutoSyncResponse(
   if (enabled && connection.autoSyncPausedAt == null && !retestRequired) {
     if (hasDueNowFlag(connection)) {
       nextDueAt = now.toISOString()
-    } else if (
-      isChicagoWeekdayBusinessHours(now) &&
-      connection.patientCsvImportedAt != null
-    ) {
+    } else if (isChicagoWeekdayBusinessHours(now) && connection.patientCsvImportedAt != null) {
       nextDueAt = computeWeekdayGatedNextDueAt(
         connection.lastScheduledSuccessAt,
         effectiveIntervalMinutes,
         now,
       )
     } else {
-      nextDueAt = computeNextDueAt(
-        connection.lastScheduledSuccessAt,
-        effectiveIntervalMinutes,
-        now,
-      )
+      nextDueAt = computeNextDueAt(connection.lastScheduledSuccessAt, effectiveIntervalMinutes, now)
     }
   }
   return {

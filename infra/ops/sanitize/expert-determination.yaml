@@ -104,9 +104,9 @@ determinations:
     rationale: 'Draft row for the questionnaire signature table (QVR-52) on top of version 18. questionnaire_attestation is delete_rows. Insert-only signature evidence is removed rather than unlinked. This row does not authorize a prod-clone pack until Mark signs it.'
     bad_value_addendum_sha256: '80bc7960a6fc9ee01034ceb51a2cf52ab6b3f28a3add55c9cb78a7384eecf7e7'
   - map_version: 20
-    map_sha256: 'fa076dc12bfb8f9f451273696d5ba914815ecb2c89d7abdc9a0abc42b44250da'
+    map_sha256: 'f53d1dccd861eec9b31669c5b5ed952ba3444096253d759abf575fad327bf94e'
     date: 2026-12-01
     determiner: draft
     role: unsigned
-    rationale: 'Draft row for the Arrow Care visit workspace table (QVR-268) on top of version 19. care_visit_workspace is phi. Surrogates (id, slug, org_id, cdr_visit_id, updated_by_user_id, acting_as_user_id) are structurally remapped. All eight JSON counseling section columns are whole-column secrets_null until future cards classify field paths. Section version counters and timestamps stay as operational metadata. This row does not authorize a prod-clone pack until Mark signs it.'
+    rationale: 'Draft row for the Arrow Care visit workspace table (QVR-268) and the visit-window refresh tables (QVR-247), both on top of version 19. care_visit_workspace is phi. Surrogates (id, slug, org_id, cdr_visit_id, updated_by_user_id, acting_as_user_id) are structurally remapped. All eight JSON counseling section columns are whole-column secrets_null until future cards classify field paths. Section version counters and timestamps stay as operational metadata. cdr_visit_window_tick_lease is phi operational metadata (id remapped as surrogate_int; holder, acquired_at, and expires_at kept). cdr_ingest_acquire_latch.scheduled_priority_holder and scheduled_priority_expires_at are kept as non-identity operational metadata. This row does not authorize a prod-clone pack until Mark signs it.'
     bad_value_addendum_sha256: '80bc7960a6fc9ee01034ceb51a2cf52ab6b3f28a3add55c9cb78a7384eecf7e7'

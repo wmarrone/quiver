@@ -16,6 +16,7 @@ import { User } from './User'
 @Entity('cdr_ingestion_run')
 @Index('IX_cdr_ingestion_run_org_created', ['orgId', 'createdAt'])
 @Index('IX_cdr_ingestion_run_org_finished', ['orgId', 'finishedAt'])
+@Index('IX_cdr_ingestion_run_org_started', ['orgId', 'startedAt'])
 export class CdrIngestionRun {
   @PrimaryGeneratedColumn({ type: 'bigint' })
   id!: string

@@ -18,6 +18,7 @@ const defaultMeta: PlatformSettingsMetaPayload = {
     scheduledHarvestMaxConcurrent: 2,
     scheduledHarvestMaxConcurrentHeavy: 1,
     fileFeedMissingTypeGraceHours: 6,
+    visitWindowRefreshEnabled: true,
   },
   workQueue: { maxConcurrentHeavy: 1 },
   noahEs: {
@@ -53,6 +54,7 @@ const defaultMeta: PlatformSettingsMetaPayload = {
     'suno.scheduledHarvestMaxConcurrent': 'default',
     'suno.scheduledHarvestMaxConcurrentHeavy': 'default',
     'suno.fileFeedMissingTypeGraceHours': 'default',
+    'suno.visitWindowRefreshEnabled': 'default',
     'workQueue.maxConcurrentHeavy': 'default',
     'noahEs.maxConcurrentEventDrains': 'default',
     'noahEs.eventCatchUpOrgBatch': 'default',
@@ -97,6 +99,7 @@ const server = setupServer(
         'suno.scheduledHarvestMaxConcurrent': 'database',
         'suno.scheduledHarvestMaxConcurrentHeavy': 'database',
         'suno.fileFeedMissingTypeGraceHours': 'database',
+        'suno.visitWindowRefreshEnabled': 'database',
         'workQueue.maxConcurrentHeavy': 'database',
         'noahEs.maxConcurrentEventDrains': 'database',
         'noahEs.eventCatchUpOrgBatch': 'database',
@@ -331,9 +334,9 @@ describe('AdminPlatformSettingsRoute', () => {
     expect(toggle.checked).toBe(true)
     await user.click(screen.getByRole('button', { name: 'Save settings' }))
     await waitFor(() => expect(putBody).not.toBeNull())
-    expect((putBody as { platform?: { careVisitWorkspace?: boolean } }).platform?.careVisitWorkspace).toBe(
-      true,
-    )
+    expect(
+      (putBody as { platform?: { careVisitWorkspace?: boolean } }).platform?.careVisitWorkspace,
+    ).toBe(true)
 
     // Subsequent unrelated edit while stored careVisitWorkspace is true preserves true.
     putBody = null
@@ -341,14 +344,47 @@ describe('AdminPlatformSettingsRoute', () => {
     fireEvent.change(delayInput, { target: { value: '1250' } })
     await user.click(screen.getByRole('button', { name: 'Save settings' }))
     await waitFor(() => expect(putBody).not.toBeNull())
-    expect((putBody as { platform?: { careVisitWorkspace?: boolean } }).platform?.careVisitWorkspace).toBe(
-      true,
-    )
+    expect(
+      (putBody as { platform?: { careVisitWorkspace?: boolean } }).platform?.careVisitWorkspace,
+    ).toBe(true)
 
     // Reset dialog clarifies that Arrow Care visit workspace keeps its stored setting (FLO268C-1).
     await user.click(screen.getByRole('button', { name: 'Reset to defaults' }))
     expect(
       await screen.findByText(/Arrow Care visit workspace keeps its stored setting/i),
+    ).toBeInTheDocument()
+  })
+
+  it('QVR-247-AC30 / FLO247P-9 / RD247P-7: renders Visit-window refresh kill switch with verbatim copy, saves toggle, and warns on reset', async () => {
+    const user = userEvent.setup()
+    renderPage()
+    const toggle = await screen.findByRole('checkbox', { name: 'Visit-window refresh' })
+    expect(toggle).toBeChecked()
+    expect(
+      screen.getByText(
+        'Partner API client, scheduled harvest caps and the 5-minute visit-window refresh. An in-flight harvest finishes on the values it started with. Turning off Visit-window refresh pauses only the 5-minute refresh and the visit-day intake pull; the 30-minute scheduled harvest keeps running.',
+      ),
+    ).toBeInTheDocument()
+    expect(
+      screen.getByText(
+        'When on, practices with a visit starting in the next 2 hours, or that ended in the last 2 hours, get a Suno refresh every 5 minutes, plus a 6:00 AM Central catch-up on weekdays. This also covers the visit-day intake pull. Turning it off stops new refreshes from the next 5-minute tick, with no deploy. Intake then arrives with the scheduled sync, and the 30-minute harvest keeps running. Resetting all platform settings turns it back on.',
+      ),
+    ).toBeInTheDocument()
+    expect(screen.queryByText(/Wave 1/i)).not.toBeInTheDocument()
+    expect(screen.queryByText(/QVR-247/i)).not.toBeInTheDocument()
+    expect(screen.queryByText(/Tier 2/i)).not.toBeInTheDocument()
+
+    await user.click(toggle)
+    expect(toggle).not.toBeChecked()
+    await user.click(screen.getByRole('button', { name: 'Save settings' }))
+    await waitFor(() => expect(putBody).not.toBeNull())
+    expect(putBody).toMatchObject({
+      suno: { visitWindowRefreshEnabled: false },
+    })
+
+    await user.click(screen.getByRole('button', { name: 'Reset to defaults' }))
+    expect(
+      await screen.findByText(/including turning Visit-window refresh back on\./i),
     ).toBeInTheDocument()
   })
 })

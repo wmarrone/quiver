@@ -55,7 +55,7 @@ const SETTING_GROUP_CARDS: Record<string, { title: string; description: string }
   suno: {
     title: 'Suno integration',
     description:
-      'Partner API client used by CDR harvest and Test connection. An in-flight harvest finishes on the values it started with.',
+      'Partner API client, scheduled harvest caps and the 5-minute visit-window refresh. An in-flight harvest finishes on the values it started with. Turning off Visit-window refresh pauses only the 5-minute refresh and the visit-day intake pull; the 30-minute scheduled harvest keeps running.',
   },
   workQueue: {
     title: 'Background work',
@@ -126,6 +126,7 @@ function toFormValues(data: PlatformSettingsMetaPayload): FormInput {
       scheduledHarvestMaxConcurrent: data.suno.scheduledHarvestMaxConcurrent,
       scheduledHarvestMaxConcurrentHeavy: data.suno.scheduledHarvestMaxConcurrentHeavy,
       fileFeedMissingTypeGraceHours: data.suno.fileFeedMissingTypeGraceHours,
+      visitWindowRefreshEnabled: data.suno.visitWindowRefreshEnabled !== false,
     },
     workQueue: {
       maxConcurrentHeavy: data.workQueue.maxConcurrentHeavy,
@@ -195,6 +196,8 @@ export default function AdminPlatformSettingsRoute() {
         fileFeedMissingTypeGraceHours: Number(
           platformSettingCatalogDefault('suno.fileFeedMissingTypeGraceHours'),
         ),
+        visitWindowRefreshEnabled:
+          platformSettingCatalogDefault('suno.visitWindowRefreshEnabled') === true,
       },
       workQueue: {
         maxConcurrentHeavy: Number(platformSettingCatalogDefault('workQueue.maxConcurrentHeavy')),
@@ -444,8 +447,9 @@ export default function AdminPlatformSettingsRoute() {
             <AlertDialogTitle>Reset platform settings?</AlertDialogTitle>
             <AlertDialogDescription>
               This deletes all database overrides and reverts every catalog key to its env override
-              (if set) or catalog default. Arrow Care visit workspace keeps its stored setting and
-              can only be changed with its own toggle. This cannot be undone from the UI.
+              (if set) or catalog default, including turning Visit-window refresh back on. Arrow
+              Care visit workspace keeps its stored setting and can only be changed with its own
+              toggle. This cannot be undone from the UI.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>

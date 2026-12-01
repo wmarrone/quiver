@@ -44,7 +44,9 @@ export const EXPECTED_TEST_ENV = {
     'aws_acm_certificate_validation.web',
     'aws_ecs_task_definition.clinical_measures_backfill',
     'aws_iam_role.cdr_harvest_task',
+    'aws_iam_role.cdr_harvest_visit_window_scheduler',
     'aws_iam_role_policy.cdr_harvest_task',
+    'aws_iam_role_policy.cdr_harvest_visit_window_run_task',
     'aws_iam_role_policy.clinical_measures_backfill_run',
     'aws_iam_role_policy.deny_deployed_release',
     'aws_iam_role_policy.deny_prod_sidecar_signing_key',
@@ -55,6 +57,8 @@ export const EXPECTED_TEST_ENV = {
     'aws_route53_record.app',
     'aws_route53_record.care',
     'aws_route53_record.web_cert_validation',
+    'aws_scheduler_schedule.cdr_harvest_visit_window',
+    'aws_scheduler_schedule_group.cdr_harvest_visit_window',
   ],
   sids: [
     'RunClinicalMeasuresBackfill',
