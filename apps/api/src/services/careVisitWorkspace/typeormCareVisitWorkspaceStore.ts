@@ -16,7 +16,8 @@ import { CareVisitWorkspace } from '../../entities/CareVisitWorkspace'
 import { CdrPatient } from '../../entities/CdrPatient'
 import { CdrVisit } from '../../entities/CdrVisit'
 import { isActivePatient } from '../cdr/activePatient'
-import { calendarDateInZone, resolveCivilTimeZone } from '../time/civilDate'
+import { resolveVisitCalendarDate } from '../cdr/visitAnchorDate'
+import { resolveCivilTimeZone } from '../time/civilDate'
 import type {
   CareVisitWorkspaceRow,
   CareVisitWorkspaceStore,
@@ -89,22 +90,6 @@ function parseJsonCell(value: unknown): unknown | null {
   return value
 }
 
-function formatDateCell(value: unknown, fallbackAnchor: unknown, timeZone?: string): string | null {
-  if (typeof value === 'string' && value.length >= 10) return value.slice(0, 10)
-  if (value instanceof Date && !Number.isNaN(value.getTime())) {
-    return value.toISOString().slice(0, 10)
-  }
-  if (fallbackAnchor instanceof Date && !Number.isNaN(fallbackAnchor.getTime())) {
-    return timeZone != null
-      ? calendarDateInZone(fallbackAnchor, timeZone)
-      : fallbackAnchor.toISOString().slice(0, 10)
-  }
-  if (typeof fallbackAnchor === 'string' && fallbackAnchor.length >= 10) {
-    return fallbackAnchor.slice(0, 10)
-  }
-  return null
-}
-
 function toDateCell(value: unknown): Date | null {
   if (value instanceof Date && !Number.isNaN(value.getTime())) return value
   if (typeof value === 'string') {
@@ -169,7 +154,7 @@ async function resolveLiveVisitWithManager(
     visitId: String(visit.id),
     visitSlug: visit.slug,
     visitAnchorAt: anchorAt,
-    visitDate: formatDateCell(visit.visitAnchorDate, anchorAt, timeZone),
+    visitDate: resolveVisitCalendarDate(visit.visitAnchorDate, anchorAt, timeZone),
     timeZone,
     appointmentTypeKey,
     appointmentTypeName: liveType?.name ?? null,
@@ -189,10 +174,12 @@ async function listPriorReferralHoldCandidatesWithManager(
        v.slug AS visitSlug,
        v.visit_anchor_date AS visitAnchorDate,
        v.visit_anchor_at AS visitAnchorAt,
+       l.time_zone AS locationTimeZone,
        w.intake_review AS intakeReview,
        w.results_outcome AS resultsOutcome
      FROM care_visit_workspace w
      INNER JOIN cdr_visit v ON v.id = w.cdr_visit_id
+     LEFT JOIN location l ON l.id = v.location_id
      WHERE w.org_id = ?
        AND w.deactivated_at IS NULL
        AND v.org_id = ?
@@ -220,7 +207,11 @@ async function listPriorReferralHoldCandidatesWithManager(
     : rows
   const candidates: PriorReferralHoldCandidate[] = pageRows.map((r) => ({
     visitSlug: String(r.visitSlug),
-    visitDate: formatDateCell(r.visitAnchorDate, r.visitAnchorAt),
+    visitDate: resolveVisitCalendarDate(
+      r.visitAnchorDate,
+      r.visitAnchorAt,
+      typeof r.locationTimeZone === 'string' ? r.locationTimeZone : null,
+    ),
     intakeReview: parseJsonCell(r.intakeReview),
     resultsOutcome: parseJsonCell(r.resultsOutcome),
   }))
@@ -238,8 +229,10 @@ async function hasLaterVisitTakenPlaceWithManager(
   const rows = (await em.query(
     `SELECT v.id AS visitId, v.visit_anchor_date AS visitAnchorDate,
             COALESCE(v.visit_anchor_at, v.scheduled_at, v.started_at) AS visitAnchorAt,
+            l.time_zone AS locationTimeZone,
             v.status AS status
      FROM cdr_visit v
+     LEFT JOIN location l ON l.id = v.location_id
      WHERE v.org_id = ? AND v.patient_id = ? AND v.deactivated_at IS NULL AND v.id <> ?`,
     [orgId, liveVisit.patientId, liveVisit.visitId],
   )) as Array<Record<string, unknown>>
@@ -248,7 +241,11 @@ async function hasLaterVisitTakenPlaceWithManager(
     return {
       visitId: String(r.visitId),
       visitAnchorAt: anchorAt,
-      visitDate: formatDateCell(r.visitAnchorDate, anchorAt, timeZone),
+      visitDate: resolveVisitCalendarDate(
+        r.visitAnchorDate,
+        anchorAt,
+        typeof r.locationTimeZone === 'string' ? r.locationTimeZone : null,
+      ),
       status: typeof r.status === 'string' ? r.status : null,
     }
   })
@@ -410,12 +407,14 @@ export function createTypeormCareVisitWorkspaceStore(
            v.slug AS visitSlug,
            v.visit_anchor_date AS visitAnchorDate,
            v.visit_anchor_at AS visitAnchorAt,
+           l.time_zone AS locationTimeZone,
            w.results_outcome AS resultsOutcome,
            w.style_selection AS styleSelection,
            w.coverage_presentation AS coveragePresentation
          FROM care_visit_workspace w
          INNER JOIN cdr_visit v ON v.id = w.cdr_visit_id
          INNER JOIN cdr_appointment_type at ON at.id = v.appointment_type_id
+         LEFT JOIN location l ON l.id = v.location_id
          WHERE w.org_id = ?
            AND w.deactivated_at IS NULL
            AND v.org_id = ?
@@ -441,7 +440,11 @@ export function createTypeormCareVisitWorkspaceStore(
       if (first == null) return null
       return {
         visitSlug: String(first.visitSlug),
-        visitDate: formatDateCell(first.visitAnchorDate, first.visitAnchorAt),
+        visitDate: resolveVisitCalendarDate(
+          first.visitAnchorDate,
+          first.visitAnchorAt,
+          typeof first.locationTimeZone === 'string' ? first.locationTimeZone : null,
+        ),
         resultsOutcome: parseJsonCell(first.resultsOutcome),
         styleSelection: parseJsonCell(first.styleSelection),
         coveragePresentation: parseJsonCell(first.coveragePresentation),

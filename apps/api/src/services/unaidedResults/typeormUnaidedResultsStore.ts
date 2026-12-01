@@ -4,7 +4,8 @@ import { CdrPatientMeasure } from '../../entities/CdrPatientMeasure'
 import { CdrVisit } from '../../entities/CdrVisit'
 import { activeMeasureSql } from '../cdr/activeMeasure'
 import { isActivePatient } from '../cdr/activePatient'
-import { calendarDateInZone, resolveCivilTimeZone } from '../time/civilDate'
+import { resolveVisitCalendarDate } from '../cdr/visitAnchorDate'
+import { resolveCivilTimeZone } from '../time/civilDate'
 import type {
   UnaidedResultsAudiogramMeasureRow,
   UnaidedResultsStore,
@@ -12,23 +13,6 @@ import type {
 } from './unaidedResultsStore'
 
 const MAX_ACTIVE_AUDIOGRAM_ROWS = 50
-
-function formatVisitAnchorDate(
-  visitAnchorDate: string | Date | null | undefined,
-  anchorAt: Date | null,
-  timeZone: string,
-): string | null {
-  if (typeof visitAnchorDate === 'string' && visitAnchorDate.length >= 10) {
-    return visitAnchorDate.slice(0, 10)
-  }
-  if (visitAnchorDate instanceof Date && !Number.isNaN(visitAnchorDate.getTime())) {
-    return visitAnchorDate.toISOString().slice(0, 10)
-  }
-  if (anchorAt != null && !Number.isNaN(anchorAt.getTime())) {
-    return calendarDateInZone(anchorAt, timeZone)
-  }
-  return null
-}
 
 /**
  * TypeORM implementation of the read-only `UnaidedResultsStore` (QVR-224).
@@ -54,7 +38,7 @@ export function createTypeormUnaidedResultsStore(dataSource: DataSource): Unaide
 
       const timeZone = resolveCivilTimeZone(visit.location?.timeZone)
       const anchorAt = visit.visitAnchorAt ?? visit.scheduledAt ?? visit.startedAt ?? null
-      const visitDate = formatVisitAnchorDate(visit.visitAnchorDate, anchorAt, timeZone)
+      const visitDate = resolveVisitCalendarDate(visit.visitAnchorDate, anchorAt, timeZone)
 
       return {
         patientId: patient.id,

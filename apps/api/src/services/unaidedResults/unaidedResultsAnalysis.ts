@@ -18,7 +18,7 @@ import { buildAsiPreviewResponse } from '../arrowSpeechIndex/asiDiagnostics'
 import { computeArrowSpeechIndex } from '../arrowSpeechIndex/asiEngine'
 import { extractAsiMeasurements } from '../arrowSpeechIndex/asiMeasureExtract'
 import { noahSourceRank, parseStoredNoahSource } from '../cdr/noahMeasureSourceRank'
-import { calendarDateInZone } from '../time/civilDate'
+import { calendarDateInZone, resolveCivilTimeZone } from '../time/civilDate'
 import type {
   UnaidedResultsAudiogramMeasureRow,
   UnaidedResultsVisitContext,
@@ -131,6 +131,7 @@ function selectAudiogramForVisit(
   visit: UnaidedResultsVisitContext,
   measures: readonly UnaidedResultsAudiogramMeasureRow[],
 ): ParsedCandidate | null {
+  const timeZone = resolveCivilTimeZone(visit.timeZone)
   const candidates: ParsedCandidate[] = []
 
   for (const row of measures) {
@@ -139,7 +140,7 @@ function selectAudiogramForVisit(
 
     const measuredDate =
       row.observedAt != null && !Number.isNaN(row.observedAt.getTime())
-        ? calendarDateInZone(row.observedAt, visit.timeZone)
+        ? calendarDateInZone(row.observedAt, timeZone)
         : null
 
     // Never select an audiogram dated strictly after a historical visit (Flo Q5).

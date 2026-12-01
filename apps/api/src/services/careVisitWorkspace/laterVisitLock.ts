@@ -1,4 +1,5 @@
-import { calendarDateInZone } from '../time/civilDate'
+import { resolveVisitCalendarDate } from '../cdr/visitAnchorDate'
+import { calendarDateInZone, resolveCivilTimeZone } from '../time/civilDate'
 
 /**
  * Visit statuses that never count as "has taken place" for locking
@@ -28,16 +29,6 @@ export interface LaterVisitCandidate {
   visitAnchorAt: Date | null
   visitDate: string | null
   status: string | null
-}
-
-function resolveCandidateDate(candidate: LaterVisitCandidate, timeZone: string): string | null {
-  if (candidate.visitDate != null && candidate.visitDate.length >= 10) {
-    return candidate.visitDate.slice(0, 10)
-  }
-  if (candidate.visitAnchorAt != null && !Number.isNaN(candidate.visitAnchorAt.getTime())) {
-    return calendarDateInZone(candidate.visitAnchorAt, timeZone)
-  }
-  return null
 }
 
 function isCandidateLaterThanCurrent(
@@ -76,14 +67,19 @@ export function evaluateLaterVisitTakenPlace(
     return true
   }
 
-  const todayClinicDate = calendarDateInZone(now, current.timeZone)
+  const timeZone = resolveCivilTimeZone(current.timeZone)
+  const todayClinicDate = calendarDateInZone(now, timeZone)
 
   for (const candidate of candidates) {
     if (candidate.visitId === current.visitId) continue
     const status = (candidate.status ?? '').trim().toLowerCase()
     if (EXCLUDED_VISIT_STATUSES.has(status)) continue
 
-    const candidateDate = resolveCandidateDate(candidate, current.timeZone)
+    const candidateDate = resolveVisitCalendarDate(
+      candidate.visitDate,
+      candidate.visitAnchorAt,
+      timeZone,
+    )
     if (candidateDate == null) continue
     if (candidateDate > todayClinicDate) continue
     if (!isCandidateLaterThanCurrent(current, candidate, candidateDate)) continue
