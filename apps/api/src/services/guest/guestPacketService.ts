@@ -1,4 +1,9 @@
 import type { DataSource, EntityManager } from 'typeorm'
+import {
+  isSignatureQuestion,
+  parseQuestionnaireSchema,
+  type QuestionnaireAnswers,
+} from '@quiver/types'
 import type { GuestPrincipal } from '../../types/guestPrincipal'
 import { WorkflowAssignment } from '../../entities/WorkflowAssignment'
 import { WorkflowAssignmentItem } from '../../entities/WorkflowAssignmentItem'
@@ -10,6 +15,11 @@ import {
   writeConsentDecisions,
   type VerifiedConsentVersion,
 } from '../consent/consentResponseService'
+import {
+  lockResponse,
+  recordSignaturesOnSubmit,
+  type SignatureSubmitContext,
+} from '../signature/attestationService'
 
 export async function buildPacketResponse(
   dataSource: DataSource,
@@ -34,6 +44,7 @@ export async function buildPacketResponse(
     completedAt: assignment.completedAt?.toISOString() ?? null,
     verified,
     verificationPolicy: assignment.verificationPolicy,
+    kiosk: principal.kiosk,
     items: rows.map(({ item, definition, response }) => ({
       id: item.id,
       sequence: item.sequence,
@@ -106,6 +117,36 @@ export async function ensureGuestItemResponse(
   return response
 }
 
+function nfcValue(value: unknown): unknown {
+  if (typeof value === 'string') return value.normalize('NFC')
+  if (Array.isArray(value)) return value.map(nfcValue)
+  if (value != null && typeof value === 'object') {
+    const out: Record<string, unknown> = {}
+    for (const [k, v] of Object.entries(value)) out[k] = nfcValue(v)
+    return out
+  }
+  return value
+}
+
+export function storedGuestAnswers(
+  schemaRaw: unknown,
+  answers: Record<string, unknown>,
+): QuestionnaireAnswers {
+  const next: Record<string, unknown> = { ...answers }
+  try {
+    const schema = parseQuestionnaireSchema(schemaRaw)
+    for (const question of schema.questions) {
+      if (!isSignatureQuestion(question) || !Object.hasOwn(next, question.id)) continue
+      const value = next[question.id]
+      if (value == null || typeof value !== 'object') continue
+      next[question.id] = { accepted: (value as { accepted?: unknown }).accepted === true }
+    }
+  } catch {
+    // An unreadable schema is stored as given. Signature text is stripped when it parses.
+  }
+  return nfcValue(next) as QuestionnaireAnswers
+}
+
 export async function saveItemDraft(
   dataSource: DataSource,
   itemId: number,
@@ -125,7 +166,7 @@ export async function saveItemDraft(
   if (response.status === 'submitted') {
     return { ok: false as const, reason: 'already_submitted' as const }
   }
-  response.answers = answers
+  response.answers = storedGuestAnswers(detail.definition.schema, answers)
   await dataSource.getRepository(WorkflowResponse).save(response)
   if (assignment != null && assignment.status === 'issued') {
     assignment.status = 'in_progress'
@@ -169,12 +210,10 @@ export async function submitItem(
     return { ok: false as const, reason: 'already_submitted' as const }
   }
 
-  if (answers != null) {
-    response.answers = answers
-    await dataSource.getRepository(WorkflowResponse).save(response)
-  }
-
-  const validation = validateResponseForSubmit(detail.definition.schema, response.answers)
+  const validation = validateResponseForSubmit(
+    detail.definition.schema,
+    answers ?? (response.answers as Record<string, unknown>),
+  )
   if (!validation.ok) {
     return {
       ok: false as const,
@@ -196,7 +235,7 @@ export async function submitItem(
   const now = new Date()
   response.status = 'submitted'
   response.submittedAt = now
-  response.answers = validation.answers
+  response.answers = nfcValue(validation.answers) as QuestionnaireAnswers
   response.scores = scores
   response.scoringProvenance = scoringProvenance
   await dataSource.getRepository(WorkflowResponse).save(response)
@@ -206,7 +245,7 @@ export async function submitItem(
   return { ok: true as const, item: detail.item, response, scores }
 }
 
-/** Submit the item and its consent decisions in one transaction. */
+/** Submit the item, consent decisions, and signature attestations in one transaction. */
 export async function submitGuestItem(
   dataSource: DataSource,
   itemId: number,
@@ -218,10 +257,18 @@ export async function submitGuestItem(
     ip: string | null
     userAgent: string | null
   } | null,
+  signature: Omit<SignatureSubmitContext, 'submittedAnswers'> | null,
 ) {
   return dataSource.transaction(async (manager) => {
+    if (signature != null) {
+      const locked = await lockResponse(manager, signature.responseId)
+      if (locked == null || locked.status !== 'in_progress') {
+        return { ok: false as const, reason: 'already_submitted' as const }
+      }
+    }
     const submitted = await submitItem(manager, itemId, principal, answers)
-    if (submitted.ok && consent != null) {
+    if (!submitted.ok) return submitted
+    if (consent != null) {
       await writeConsentDecisions(manager, {
         schema: consent.schema,
         responseId: submitted.response.id,
@@ -231,6 +278,14 @@ export async function submitGuestItem(
         userAgent: consent.userAgent,
       })
     }
-    return submitted
+    let attestationSlugs: string[] = []
+    if (signature != null) {
+      attestationSlugs = await recordSignaturesOnSubmit(manager, {
+        ...signature,
+        responseId: submitted.response.id,
+        submittedAnswers: submitted.response.answers as Record<string, unknown>,
+      })
+    }
+    return { ...submitted, attestationSlugs }
   })
 }

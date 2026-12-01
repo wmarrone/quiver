@@ -1,6 +1,7 @@
 import { Router } from 'express'
 import type { RequestHandler } from 'express'
 import type { DataSource } from 'typeorm'
+import { DEFAULT_KIOSK_IDLE_MS } from '@quiver/types'
 import { WORKFLOW_AUDIT_ACTIONS } from '../audit/workflowAuditActions'
 import { PROBLEM_TYPES, sendProblem } from '../middleware/problemJson'
 import { withMinDuration } from '../middleware/withMinDuration'
@@ -28,7 +29,18 @@ import {
   presentConsent,
 } from '../services/consent/consentResponseService'
 import { ConsentRuleError } from '../services/consent/consentText'
-import { clearGuestSession, writeGuestSession } from '../services/guest/guestSession'
+import { isFeatureEnabledForOrg } from '../services/featureAccess/isFeatureEnabledForOrg'
+import {
+  presentSignatures,
+  signatureQuestions,
+  SignatureRuleError,
+  type SignatureSubmitContext,
+} from '../services/signature/attestationService'
+import {
+  clearGuestSession,
+  isGuestVerified,
+  writeGuestSession,
+} from '../services/guest/guestSession'
 import {
   findGrantByRawToken,
   tryIncrementGrantUse,
@@ -47,7 +59,6 @@ import {
   verifyEmailOtp,
   verifyKnowledgeForGrant,
 } from '../services/guest/guestVerificationService'
-import { isFeatureEnabledForOrg } from '../services/featureAccess/isFeatureEnabledForOrg'
 import { workflowEmailService } from '../services/email/WorkflowEmailService'
 import { WorkflowAssignment } from '../entities/WorkflowAssignment'
 import { clientIpFromRequest } from '../util/request'
@@ -64,11 +75,15 @@ function sendGuestLinkInvalid(res: Parameters<typeof sendProblem>[0]): void {
   )
 }
 
+function signatureProblemType(error: SignatureRuleError): string {
+  if (error.problem === 'consent-version-changed') return PROBLEM_TYPES.consentVersionChanged
+  if (error.status === 403) return PROBLEM_TYPES.guestVerificationRequired
+  if (error.status === 422) return PROBLEM_TYPES.validationFailed
+  return PROBLEM_TYPES.conflict
+}
+
 export function createGuestRouter(dataSource: DataSource): ReturnType<typeof Router> {
   const r = Router()
-  async function intakeConsentEnabled(orgId: number): Promise<boolean> {
-    return isFeatureEnabledForOrg(dataSource, orgId, 'intake.consent')
-  }
   const requireGuest = createGuestPrincipalMiddleware(dataSource)
   const guestClaimRateLimitByIp = createGuestClaimRateLimitByIp(dataSource)
   const guestVerifyRateLimitByIp = createGuestVerifyRateLimitByIp(dataSource)
@@ -125,6 +140,12 @@ export function createGuestRouter(dataSource: DataSource): ReturnType<typeof Rou
     await dataSource.getRepository(WorkflowAssignment).save(assignment)
 
     await regenerateSession(req)
+    if (grant.grantType === 'kiosk') {
+      req.session.cookie.maxAge = Math.min(
+        DEFAULT_KIOSK_IDLE_MS,
+        Math.max(grant.expiresAt.getTime() - Date.now(), 1_000),
+      )
+    }
     writeGuestSession(req.session, {
       grantId: grant.id,
       assignmentId: assignment.id,
@@ -181,7 +202,6 @@ export function createGuestRouter(dataSource: DataSource): ReturnType<typeof Rou
         code,
       })
     } catch {
-      // Local dev without SES — code still returned in test env only via header? No — never expose OTP in prod response
       if (process.env.QUIVER_ENV === 'dev' || process.env.QUIVER_ENV === 'test') {
         res.status(200).json({ attemptId, devCode: code })
         return
@@ -323,26 +343,44 @@ export function createGuestRouter(dataSource: DataSource): ReturnType<typeof Rou
       )
       return
     }
+    const assignment = detail.item.workflowAssignment
+    const packetOpen = assignment != null && assignment.status !== 'completed'
     const consentItems = consentQuestions(detail.definition.schema)
+    const signatureItems = signatureQuestions(detail.definition.schema)
     let consent: Record<string, unknown> | undefined
+    let signaturePresentations: Record<string, Record<string, unknown>> | undefined
+    let openedResponse = detail.response
+    if (
+      packetOpen &&
+      (consentItems.length > 0 || signatureItems.length > 0) &&
+      assignment != null
+    ) {
+      openedResponse = await ensureGuestItemResponse(dataSource, detail.item, assignment.isTest)
+    }
     if (consentItems.length > 0) {
-      const enabled = await intakeConsentEnabled(principal.ownerOrgId)
-      if (!enabled) {
-        sendProblem(res, 403, PROBLEM_TYPES.forbidden, 'Consent is not available')
-        return
-      }
-      const assignment = detail.item.workflowAssignment
-      // A completed packet stays readable. Opening it must not create a response or a served row.
-      const packetOpen = assignment != null && assignment.status !== 'completed'
-      const response = packetOpen
-        ? await ensureGuestItemResponse(dataSource, detail.item, assignment.isTest)
-        : detail.response
       try {
         consent = await presentConsent(dataSource, {
           orgId: principal.ownerOrgId,
           schema: detail.definition.schema,
-          response,
-          recordServed: packetOpen && response != null && response.status === 'in_progress',
+          response: openedResponse,
+          recordServed:
+            packetOpen && openedResponse != null && openedResponse.status === 'in_progress',
+        })
+      } catch (error) {
+        if (error instanceof ConsentRuleError) {
+          sendProblem(res, error.status, PROBLEM_TYPES.conflict, error.message)
+          return
+        }
+        throw error
+      }
+    }
+    if (signatureItems.length > 0 && packetOpen) {
+      try {
+        signaturePresentations = await presentSignatures(dataSource, {
+          orgId: principal.ownerOrgId,
+          schema: detail.definition.schema,
+          response: openedResponse,
+          recordServed: openedResponse != null && openedResponse.status === 'in_progress',
         })
       } catch (error) {
         if (error instanceof ConsentRuleError) {
@@ -374,9 +412,11 @@ export function createGuestRouter(dataSource: DataSource): ReturnType<typeof Rou
         schema: detail.definition.schema,
         isPhi: detail.definition.isPhi,
       },
-      answers: detail.response?.answers ?? {},
-      responseStatus: detail.response?.status ?? 'in_progress',
+      answers: openedResponse?.answers ?? {},
+      responseStatus: openedResponse?.status ?? 'in_progress',
+      kiosk: principal.kiosk,
       consent,
+      signaturePresentations,
       scores:
         detail.response?.status === 'submitted' && detail.response.scores != null
           ? detail.response.scores
@@ -426,7 +466,11 @@ export function createGuestRouter(dataSource: DataSource): ReturnType<typeof Rou
       sendProblem(res, 404, PROBLEM_TYPES.notFound, 'Not found')
       return
     }
-    const body = (req.body ?? {}) as { answers?: unknown; consentSeen?: unknown }
+    const body = (req.body ?? {}) as {
+      answers?: unknown
+      consentSeen?: unknown
+      signatureSeen?: unknown
+    }
     const answers =
       body.answers != null && typeof body.answers === 'object' && !Array.isArray(body.answers)
         ? (body.answers as Record<string, unknown>)
@@ -434,23 +478,24 @@ export function createGuestRouter(dataSource: DataSource): ReturnType<typeof Rou
     const opened = await loadGuestItemDetail(dataSource, itemId, principal)
     const hasConsent =
       opened != null && !opened.gated && consentQuestions(opened.definition.schema).length > 0
+    const hasSignature =
+      opened != null && !opened.gated && signatureQuestions(opened.definition.schema).length > 0
     let verified: Awaited<ReturnType<typeof assertConsentSeen>> = []
-    if (hasConsent && opened != null) {
-      const enabled = await intakeConsentEnabled(principal.ownerOrgId)
-      if (!enabled) {
-        sendProblem(res, 403, PROBLEM_TYPES.forbidden, 'Consent is not available')
-        return
-      }
+    let evidenceResponseId: number | null = null
+    if ((hasConsent || hasSignature) && opened != null) {
       const response = await ensureGuestItemResponse(
         dataSource,
         opened.item,
         opened.item.workflowAssignment?.isTest ?? false,
       )
+      evidenceResponseId = response.id
+    }
+    if (hasConsent && opened != null && evidenceResponseId != null) {
       try {
         verified = await assertConsentSeen(dataSource, {
           orgId: principal.ownerOrgId,
           schema: opened.definition.schema,
-          responseId: response.id,
+          responseId: evidenceResponseId,
           seen: parseConsentSeen(body.consentSeen),
           requireServedRow: true,
         })
@@ -462,6 +507,29 @@ export function createGuestRouter(dataSource: DataSource): ReturnType<typeof Rou
         throw error
       }
     }
+    const assignment = opened?.item.workflowAssignment
+    const signatureContext: Omit<SignatureSubmitContext, 'submittedAnswers'> | null =
+      hasSignature && opened != null && assignment != null && evidenceResponseId != null
+        ? {
+            orgId: principal.ownerOrgId,
+            schema: opened.definition.schema,
+            responseId: evidenceResponseId,
+            definitionVersion: opened.item.definitionVersion,
+            rawAnswers: answers ?? {},
+            seen: body.signatureSeen,
+            patientId: assignment.subjectPatientId,
+            grantId: principal.grantId,
+            policy: assignment.verificationPolicy,
+            verifiedAt: principal.verifiedAt,
+            kiosk: principal.kiosk,
+            isTest: assignment.isTest,
+            verified: isGuestVerified(principal),
+            deliveryApp: assignment.deliveryApp,
+            ip: clientIpFromRequest(req),
+            userAgent: req.get('user-agent') ?? null,
+            now: new Date(),
+          }
+        : null
     let result: Awaited<ReturnType<typeof submitGuestItem>>
     try {
       result = await submitGuestItem(
@@ -477,8 +545,13 @@ export function createGuestRouter(dataSource: DataSource): ReturnType<typeof Rou
               userAgent: req.get('user-agent') ?? null,
             }
           : null,
+        signatureContext,
       )
     } catch (error) {
+      if (error instanceof SignatureRuleError) {
+        sendProblem(res, error.status, signatureProblemType(error), error.message)
+        return
+      }
       if (error instanceof ConsentRuleError) {
         sendProblem(res, 409, PROBLEM_TYPES.consentVersionChanged, error.message)
         return
@@ -529,6 +602,16 @@ export function createGuestRouter(dataSource: DataSource): ReturnType<typeof Rou
       resourceType: WORKFLOW_AUDIT_RESOURCE_TYPES.assignmentItem,
       resourceId: itemId,
     })
+    if (result.attestationSlugs.length > 0) {
+      await recordGuestAuditEvent(dataSource, req, {
+        action: WORKFLOW_AUDIT_ACTIONS.GUEST_ATTESTATION_RECORDED,
+        actorGrantId: principal.grantId,
+        ownerOrgId: principal.ownerOrgId,
+        resourceType: WORKFLOW_AUDIT_RESOURCE_TYPES.response,
+        resourceId: result.response.id,
+        details: { attestationSlugs: result.attestationSlugs },
+      })
+    }
     if (result.scores != null && result.scores.length > 0) {
       await recordGuestAuditEvent(dataSource, req, {
         action: WORKFLOW_AUDIT_ACTIONS.RESPONSE_SCORED,
@@ -587,6 +670,9 @@ export function createGuestRouter(dataSource: DataSource): ReturnType<typeof Rou
         }
       }
     }
+    if (complete && principal.kiosk) {
+      clearGuestSession(req.session)
+    }
     res.status(200).json({
       submitted: true,
       packetComplete: complete,
@@ -635,6 +721,7 @@ export function createGuestRouter(dataSource: DataSource): ReturnType<typeof Rou
   r.post('/logout', requireGuest, (async (req, res) => {
     const principal = requireGuestPrincipal(req)
     if (principal.kiosk) {
+      await expireGrant(dataSource, principal.grantId)
       await recordGuestAuditEvent(dataSource, req, {
         action: WORKFLOW_AUDIT_ACTIONS.KIOSK_SESSION_ENDED,
         actorGrantId: principal.grantId,
