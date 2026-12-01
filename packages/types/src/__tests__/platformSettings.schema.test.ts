@@ -28,6 +28,13 @@ describe('platformSettingsCatalog defaults', () => {
     ).toBe(1)
     expect(PLATFORM_SETTING_BY_KEY.get('suno.fileFeedMissingTypeGraceHours')?.defaultValue).toBe(6)
     expect(PLATFORM_SETTING_BY_KEY.get('workQueue.maxConcurrentHeavy')?.defaultValue).toBe(1)
+    expect(PLATFORM_SETTING_BY_KEY.get('platform.patient_intake_view_enabled')).toMatchObject({
+      group: 'platform',
+      field: 'patientIntakeViewEnabled',
+      valueKind: 'boolean',
+      defaultValue: false,
+      envVar: null,
+    })
   })
 
   it('exposes all keys in PLATFORM_SETTING_KEYS', () => {
@@ -75,6 +82,7 @@ describe('putPlatformSettingsRequestSchema', () => {
       assistantMcpUserPerMinute: 300,
       assistantMcpIpPerMinute: 300,
       documentsReaperEnabled: true,
+      patientIntakeViewEnabled: false,
     },
   }
 
@@ -196,6 +204,7 @@ describe('platformSettingsMetaPayloadSchema', () => {
         assistantMcpUserPerMinute: 300,
         assistantMcpIpPerMinute: 300,
         documentsReaperEnabled: true,
+        patientIntakeViewEnabled: false,
       },
       sources: {
         'suno.apiBaseUrl': 'default',
@@ -226,6 +235,7 @@ describe('platformSettingsMetaPayloadSchema', () => {
         'platform.assistant_mcp_user_per_minute': 'default',
         'platform.assistant_mcp_ip_per_minute': 'default',
         'platform.documents_reaper_enabled': 'default',
+        'platform.patient_intake_view_enabled': 'default',
       },
       rejectedSources: {},
     })
@@ -267,6 +277,7 @@ describe('platformSettingsMetaPayloadSchema', () => {
         assistantMcpUserPerMinute: 300,
         assistantMcpIpPerMinute: 300,
         documentsReaperEnabled: true,
+        patientIntakeViewEnabled: false,
       },
       sources: {
         'suno.apiBaseUrl': 'default',
@@ -297,6 +308,7 @@ describe('platformSettingsMetaPayloadSchema', () => {
         'platform.assistant_mcp_user_per_minute': 'default',
         'platform.assistant_mcp_ip_per_minute': 'default',
         'platform.documents_reaper_enabled': 'default',
+        'platform.patient_intake_view_enabled': 'default',
       },
       rejectedSources: {},
     })
@@ -338,6 +350,7 @@ describe('platformSettingsMetaPayloadSchema', () => {
         assistantMcpUserPerMinute: 300,
         assistantMcpIpPerMinute: 300,
         documentsReaperEnabled: true,
+        patientIntakeViewEnabled: false,
       },
       sources: {
         'suno.apiBaseUrl': 'terraform',

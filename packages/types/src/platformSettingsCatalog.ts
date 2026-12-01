@@ -25,8 +25,8 @@ type PlatformSettingDefinitionBase = {
   readonly field: string
   readonly label: string
   readonly helpText: string
-  /** Environment variable that wins over the DB when explicitly set and valid. */
-  readonly envVar: string
+  /** Environment variable that wins over the DB when explicitly set and valid, or `null` for DB-only keys that ignore the environment. */
+  readonly envVar: string | null
 }
 
 export type PlatformSettingScalarDefinition = PlatformSettingDefinitionBase & {
@@ -354,6 +354,17 @@ export const PLATFORM_SETTING_DEFINITIONS = [
     defaultValue: true,
     envVar: 'DOCUMENTS_REAPER_ENABLED',
   },
+  {
+    key: 'platform.patient_intake_view_enabled',
+    group: 'platform',
+    field: 'patientIntakeViewEnabled',
+    label: 'Patient intake view',
+    helpText:
+      'When on, staff with clinical review and PHI access can view imported Suno patient intake snapshots on the patient chart. Off by default and treated as off if unreadable. DB-only setting (ignores environment variables). Per-practice rollout uses practice intake form assignments.',
+    valueKind: 'boolean',
+    defaultValue: false,
+    envVar: null,
+  },
 ] as const satisfies readonly PlatformSettingDefinition[]
 
 export const PLATFORM_SETTING_KEYS = [
@@ -385,6 +396,7 @@ export const PLATFORM_SETTING_KEYS = [
   'platform.assistant_mcp_user_per_minute',
   'platform.assistant_mcp_ip_per_minute',
   'platform.documents_reaper_enabled',
+  'platform.patient_intake_view_enabled',
 ] as const
 
 export type PlatformSettingKey = (typeof PLATFORM_SETTING_KEYS)[number]
