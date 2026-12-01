@@ -38,10 +38,12 @@ function clearSunoEnv(): void {
 function mockDataSource(opts: {
   rows?: Array<{ settingKey: string; valueJson: unknown }>
   onDelete?: ReturnType<typeof vi.fn>
+  onDeleteWhere?: ReturnType<typeof vi.fn>
   onInsert?: ReturnType<typeof vi.fn>
 }): DataSource {
   let findCalls = 0
   const onDelete = opts.onDelete ?? vi.fn().mockResolvedValue(undefined)
+  const onDeleteWhere = opts.onDeleteWhere ?? vi.fn()
   const onInsert = opts.onInsert ?? vi.fn().mockResolvedValue(undefined)
   const find = vi.fn(async () => {
     findCalls += 1
@@ -58,6 +60,14 @@ function mockDataSource(opts: {
     insert: onInsert,
   }
 
+  const deleteFromChain = () => ({
+    execute: onDelete,
+    where: (clause: string, params?: Record<string, unknown>) => {
+      onDeleteWhere(clause, params)
+      return { execute: onDelete }
+    },
+  })
+
   return {
     getRepository: (cls: unknown) => {
       if (cls === PlatformSetting) {
@@ -67,9 +77,7 @@ function mockDataSource(opts: {
     },
     createQueryBuilder: () => ({
       delete: () => ({
-        from: () => ({
-          execute: onDelete,
-        }),
+        from: deleteFromChain,
       }),
     }),
     transaction: async (fn: (em: unknown) => Promise<unknown>) => {
@@ -82,9 +90,7 @@ function mockDataSource(opts: {
         },
         createQueryBuilder: () => ({
           delete: () => ({
-            from: () => ({
-              execute: onDelete,
-            }),
+            from: deleteFromChain,
           }),
         }),
       }
@@ -390,6 +396,28 @@ describe('PlatformSettingsService', () => {
     expect(result.changes['suno.pageDelayMs']?.before).toBe(1500)
     expect(result.changes['suno.pageDelayMs']?.after).toBe(1000)
     expect(result.envOverriddenKeys).toEqual([])
+  })
+
+  it('clearAll keeps stored platform.care_visit_workspace unchanged while resetting other overrides (FLO268C-1)', async () => {
+    const onDelete = vi.fn().mockResolvedValue(undefined)
+    const onDeleteWhere = vi.fn()
+    const ds = mockDataSource({
+      rows: [
+        { settingKey: 'suno.pageDelayMs', valueJson: 1500 },
+        { settingKey: 'platform.care_visit_workspace', valueJson: true },
+      ],
+      onDelete,
+      onDeleteWhere,
+    })
+    const svc = new PlatformSettingsService(ds)
+    const result = await svc.clearAll()
+
+    expect(onDeleteWhere).toHaveBeenCalledWith('setting_key != :preservedKey', {
+      preservedKey: 'platform.care_visit_workspace',
+    })
+    expect(onDelete).toHaveBeenCalledTimes(1)
+    expect(result.changes['suno.pageDelayMs']).toEqual({ before: 1500, after: 1000 })
+    expect(result.changes['platform.care_visit_workspace']).toBeUndefined()
   })
 
   const fallbackChart = { rings: 3, breakpoints: [5, 10, 15] }

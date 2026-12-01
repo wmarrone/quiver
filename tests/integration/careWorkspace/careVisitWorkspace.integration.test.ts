@@ -12,8 +12,11 @@ import { CdrIngestionRun } from '../../../apps/api/src/entities/CdrIngestionRun'
 import { CdrPatient } from '../../../apps/api/src/entities/CdrPatient'
 import { CdrSourceCapture } from '../../../apps/api/src/entities/CdrSourceCapture'
 import { CdrVisit } from '../../../apps/api/src/entities/CdrVisit'
+import { PlatformSetting } from '../../../apps/api/src/entities/PlatformSetting'
+import { isCareVisitWorkspaceEnabled } from '../../../apps/api/src/services/careVisitWorkspace/careVisitWorkspaceGate'
 import { createCareVisitWorkspaceService } from '../../../apps/api/src/services/careVisitWorkspace/careVisitWorkspaceService'
 import { createTypeormCareVisitWorkspaceStore } from '../../../apps/api/src/services/careVisitWorkspace/typeormCareVisitWorkspaceStore'
+import { PlatformSettingsService } from '../../../apps/api/src/services/platformSettings/PlatformSettingsService'
 import { seedOrg, seedUser } from '../seed'
 import { describeDb } from '../setup'
 
@@ -475,5 +478,38 @@ describeDb('care visit workspace against MySQL (QVR-268)', () => {
         })
       ).kind,
     ).toBe('not_found')
+  })
+
+  it('clearAll keeps stored platform.care_visit_workspace while resetting other settings (FLO268C-1)', async () => {
+    const repo = AppDataSource.getRepository(PlatformSetting)
+    const snapshot = await repo.find()
+    try {
+      await repo.clear()
+      await repo.insert([
+        { settingKey: 'platform.care_visit_workspace', valueJson: true },
+        { settingKey: 'suno.pageDelayMs', valueJson: 1750 },
+      ])
+
+      const settingsSvc = new PlatformSettingsService(AppDataSource)
+      const result = await settingsSvc.clearAll()
+
+      expect(result.changes['suno.pageDelayMs']).toEqual({ before: 1750, after: 1000 })
+      expect(result.changes['platform.care_visit_workspace']).toBeUndefined()
+
+      expect(await isCareVisitWorkspaceEnabled(AppDataSource, 0)).toBe(true)
+      const effective = await settingsSvc.getEffective()
+      expect(effective.platform.careVisitWorkspace).toBe(true)
+      expect(effective.suno.pageDelayMs).toBe(1000)
+    } finally {
+      await repo.clear()
+      if (snapshot.length > 0) {
+        await repo.insert(
+          snapshot.map((r) => ({
+            settingKey: r.settingKey,
+            valueJson: r.valueJson,
+          })),
+        )
+      }
+    }
   })
 })

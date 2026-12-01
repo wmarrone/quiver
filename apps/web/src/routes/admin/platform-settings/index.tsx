@@ -444,7 +444,8 @@ export default function AdminPlatformSettingsRoute() {
             <AlertDialogTitle>Reset platform settings?</AlertDialogTitle>
             <AlertDialogDescription>
               This deletes all database overrides and reverts every catalog key to its env override
-              (if set) or catalog default. This cannot be undone from the UI.
+              (if set) or catalog default. Arrow Care visit workspace keeps its stored setting and
+              can only be changed with its own toggle. This cannot be undone from the UI.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>

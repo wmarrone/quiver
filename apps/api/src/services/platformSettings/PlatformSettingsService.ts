@@ -563,10 +563,32 @@ export class PlatformSettingsService {
   }
 
   async clearAll(): Promise<PlatformSettingsMutationResult> {
-    const beforeStored = storedValues(await this.loadDbRows())
-    await this.dataSource.createQueryBuilder().delete().from(PlatformSetting).execute()
+    let beforeStored!: Record<PlatformSettingKey, PlatformSettingStoredValue>
+    let afterStored!: Record<PlatformSettingKey, PlatformSettingStoredValue>
+
+    await this.dataSource.transaction(async (em) => {
+      const dbRows = parseDbRows(
+        await em.getRepository(PlatformSetting).find({ lock: { mode: 'pessimistic_write' } }),
+      )
+      beforeStored = storedValues(dbRows)
+      await em
+        .createQueryBuilder()
+        .delete()
+        .from(PlatformSetting)
+        .where('setting_key != :preservedKey', {
+          preservedKey: 'platform.care_visit_workspace',
+        })
+        .execute()
+
+      const preservedRows = new Map<PlatformSettingKey, PlatformSettingStoredValue>()
+      const preservedCareWorkspace = dbRows.get('platform.care_visit_workspace')
+      if (preservedCareWorkspace !== undefined) {
+        preservedRows.set('platform.care_visit_workspace', preservedCareWorkspace)
+      }
+      afterStored = storedValues(preservedRows)
+    })
+
     this.clearCache()
-    const afterStored = storedValues(new Map())
     return {
       changes: diffStored(beforeStored, afterStored),
       envOverriddenKeys: envOverriddenKeys(),
