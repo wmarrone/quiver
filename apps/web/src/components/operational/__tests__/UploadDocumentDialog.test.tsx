@@ -102,10 +102,16 @@ describe('UploadDocumentDialog', () => {
     })
     expect(upload.mutateAsync).not.toHaveBeenCalled()
     expect(screen.getByRole('button', { name: 'Uploading…' })).toBeDisabled()
+    expect(screen.queryByText('lease.pdf')).not.toBeInTheDocument()
   })
 
-  it('QVR-180-WEB-08 keeps the labeled file input', () => {
+  it('QVR-180-WEB-08 keeps the labeled file input and a visible focus state', () => {
     render(<UploadDocumentDialog open onOpenChange={() => {}} />)
-    expect(screen.getByLabelText('File')).toBeInTheDocument()
+    const input = screen.getByLabelText('File')
+    expect(input).toBeInTheDocument()
+    expect(input.className).toContain('sr-only')
+    expect(input.closest('[data-testid="document-drop"]')?.className).toContain(
+      'has-[:focus-visible]:outline-2',
+    )
   })
 })

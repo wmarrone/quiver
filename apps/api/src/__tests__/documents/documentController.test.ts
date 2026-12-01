@@ -48,6 +48,7 @@ function mockRes(options?: {
       write(chunk, _encoding, callback) {
         const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk)
         options?.onChunk?.(buf)
+        res.chunkCount += 1
         if (options?.discardBody !== true) {
           chunks.push(buf)
           res.body = Buffer.concat(chunks)
@@ -63,6 +64,7 @@ function mockRes(options?: {
     }),
     {
       statusCode: 200,
+      chunkCount: 0,
       body: null as unknown,
       headers: {} as Record<string, string>,
       headersSent: false,
@@ -81,6 +83,10 @@ function mockRes(options?: {
         this.headers[name.toLowerCase()] = value
         return this
       },
+      removeHeader(name: string) {
+        delete this.headers[name.toLowerCase()]
+        return this
+      },
       send(payload?: unknown) {
         if (payload !== undefined) this.body = payload
         return this
@@ -89,6 +95,7 @@ function mockRes(options?: {
   )
   return res as unknown as Response & {
     statusCode: number
+    chunkCount: number
     body: unknown
     headers: Record<string, string>
     headersSent: boolean
@@ -1118,10 +1125,12 @@ describe('documentController', () => {
   })
 
   it('QVR-180-API-03 audits the read before the first byte and keeps that row if the client closes', async () => {
-    const audit = vi.fn()
     documentRepo.findOne = vi.fn().mockResolvedValue(storedRow())
     const c = createDocumentController(dataSource as never, storage)
     const res = mockRes({ abortAfterChunks: 1 })
+    const audit = vi.fn(() => {
+      expect(res.chunkCount).toBe(0)
+    })
     await c.content(
       principalReq({
         audit: { log: audit },
@@ -1139,6 +1148,52 @@ describe('documentController', () => {
       expect.anything(),
     )
     expect(res.destroyed).toBe(true)
+  })
+
+  it('QVR-180-API-03 sends no bytes when the audit write fails', async () => {
+    const body = Readable.from(Buffer.from([1, 2, 3, 4]))
+    const destroy = vi.spyOn(body, 'destroy')
+    ;(storage.openObjectRead as ReturnType<typeof vi.fn>).mockResolvedValueOnce({
+      body,
+      contentLength: 4,
+    })
+    documentRepo.findOne = vi.fn().mockResolvedValue(storedRow())
+    const c = createDocumentController(dataSource as never, storage)
+    const res = mockRes()
+    await c.content(
+      principalReq({
+        audit: { log: vi.fn().mockRejectedValue(new Error('audit down')) },
+      }),
+      res,
+      vi.fn(),
+    )
+    expect(res.statusCode).toBe(500)
+    expect(res.chunkCount).toBe(0)
+    expect(res.headers['content-disposition']).toBeUndefined()
+    expect(destroy).toHaveBeenCalled()
+    expect(Buffer.isBuffer(res.body)).toBe(false)
+  })
+
+  it('QVR-180-API-03 sends a problem, not the file, when the source fails before a byte', async () => {
+    const body = new Readable({
+      read() {
+        this.destroy(new Error('Early'))
+      },
+    })
+    const destroy = vi.spyOn(body, 'destroy')
+    ;(storage.openObjectRead as ReturnType<typeof vi.fn>).mockResolvedValueOnce({
+      body,
+      contentLength: 4,
+    })
+    documentRepo.findOne = vi.fn().mockResolvedValue(storedRow())
+    const c = createDocumentController(dataSource as never, storage)
+    const res = mockRes()
+    await c.content(principalReq({ audit: { log: vi.fn() } }), res, vi.fn())
+    expect(res.statusCode).toBe(500)
+    expect(res.chunkCount).toBe(0)
+    expect(res.headers['content-disposition']).toBeUndefined()
+    expect(res.headersSent).toBe(false)
+    expect(destroy).toHaveBeenCalled()
   })
 
   it('QVR-180-API-04 refuses when the object length differs from the row, before any body byte', async () => {
@@ -1241,19 +1296,31 @@ const PATTERN_CHUNK = 64 * 1024
 const patternTile = Buffer.alloc(PATTERN_CHUNK)
 for (let i = 0; i < patternTile.length; i += 1) patternTile[i] = i & 0xff
 
+/** Stamp the chunk index so a swapped or repeated tile fails the hash. */
+function stampChunk(buf: Buffer, chunkIndex: number): void {
+  if (buf.length > 0) buf[0] = chunkIndex & 0xff
+  if (buf.length > 1) buf[1] = (chunkIndex >>> 8) & 0xff
+  if (buf.length > 2) patternTile.copy(buf, 2, 0, buf.length - 2)
+}
+
 function expectedPatternDigest(total: number): string {
   const hash = createHash('sha256')
   let offset = 0
+  let chunkIndex = 0
   while (offset < total) {
     const n = Math.min(PATTERN_CHUNK, total - offset)
-    hash.update(n === PATTERN_CHUNK ? patternTile : patternTile.subarray(0, n))
+    const buf = Buffer.allocUnsafe(n)
+    stampChunk(buf, chunkIndex)
+    hash.update(buf)
     offset += n
+    chunkIndex += 1
   }
   return hash.digest('hex')
 }
 
 function patternedSource(total: number, counter: { pulled: number; written: number }): Readable {
   let offset = 0
+  let chunkIndex = 0
   return new Readable({
     highWaterMark: PATTERN_CHUNK,
     read() {
@@ -1267,8 +1334,9 @@ function patternedSource(total: number, counter: { pulled: number; written: numb
         return
       }
       const buf = Buffer.allocUnsafe(n)
-      patternTile.copy(buf, 0, 0, n)
+      stampChunk(buf, chunkIndex)
       offset += n
+      chunkIndex += 1
       counter.pulled += n
       this.push(buf)
     },

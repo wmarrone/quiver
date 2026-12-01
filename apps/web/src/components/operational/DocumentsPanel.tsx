@@ -145,7 +145,9 @@ function DocumentsListBody({
       toast.error(picked.message)
       return
     }
-    onFile(picked.file)
+    resetUploadForm()
+    setFile(picked.file)
+    setTitle(picked.file.name.replace(/\.[^.]+$/, ''))
     setUploadOpen(true)
   }
 
@@ -177,7 +179,7 @@ function DocumentsListBody({
             setUploadOpen(true)
           }}
         >
-          <DocumentDropPrompt />
+          <DocumentDropPrompt action="upload" />
         </button>
       </DocumentDropSurface>
 

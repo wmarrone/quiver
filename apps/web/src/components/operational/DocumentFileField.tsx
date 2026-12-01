@@ -18,14 +18,25 @@ function formatBytes(n: number): string {
   return `${(n / (1024 * 1024)).toFixed(1)} MB`
 }
 
-export function DocumentDropPrompt() {
+type DocumentDropPromptProps = {
+  /** `upload` opens the dialog. `browse` opens the file picker. */
+  action?: 'browse' | 'upload'
+}
+
+export function DocumentDropPrompt({ action = 'browse' }: DocumentDropPromptProps) {
   const canDrop = documentDropHintVisible()
+  const label =
+    action === 'upload'
+      ? canDrop
+        ? 'Upload a document, or drop a file here'
+        : 'Upload a document'
+      : canDrop
+        ? 'Drop a file here, or click to browse'
+        : 'Click to browse'
   return (
     <>
       <FileUp className="text-muted-foreground size-5" />
-      <span className="text-sm font-medium">
-        {canDrop ? 'Drop a file here, or click to browse' : 'Click to browse'}
-      </span>
+      <span className="text-sm font-medium">{label}</span>
       <span className="text-muted-foreground text-xs">
         PDF, Word, JPEG, or PNG. Max {documentMaxSizeLabel()}.
       </span>
@@ -98,7 +109,7 @@ export function DocumentFileField({
       <DocumentDropSurface
         disabled={disabled}
         onFiles={onDropped}
-        className="border-input bg-background hover:bg-muted/40 data-[drag-active=true]:border-primary data-[drag-active=true]:bg-muted/50 rounded-lg border border-dashed"
+        className="border-input bg-background hover:bg-muted/40 data-[drag-active=true]:border-primary data-[drag-active=true]:bg-muted/50 has-[:focus-visible]:border-ring has-[:focus-visible]:outline-ring rounded-lg border border-dashed has-[:focus-visible]:outline-2"
       >
         <label
           htmlFor={id}

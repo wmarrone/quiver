@@ -1,4 +1,4 @@
-import { Transform } from 'node:stream'
+import { Transform, Writable, type Readable } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
 import type { Request, Response } from 'express'
 import type { DataSource } from 'typeorm'
@@ -114,6 +114,108 @@ function logStreamFailure(err: unknown): void {
   console.error(JSON.stringify({ event: 'document_content_stream', error: name }))
 }
 
+function setContentHeaders(
+  res: Response,
+  contentType: string,
+  disposition: 'attachment' | 'inline',
+  fileName: string,
+  declared: number | null,
+): void {
+  res.status(200)
+  res.setHeader('Content-Type', contentType)
+  res.setHeader('Content-Disposition', contentDisposition(disposition, fileName))
+  res.setHeader('Cache-Control', 'private, no-store')
+  res.setHeader('X-Content-Type-Options', 'nosniff')
+  res.setHeader('Content-Security-Policy', "sandbox; default-src 'none'")
+  res.setHeader('Cross-Origin-Resource-Policy', 'same-site')
+  if (declared != null) res.setHeader('Content-Length', String(declared))
+}
+
+/** Headers are set on the first byte, so an earlier failure can still send a problem. */
+function openContentResponse(
+  res: Response,
+  contentType: string,
+  disposition: 'attachment' | 'inline',
+  fileName: string,
+  declared: number | null,
+): { stream: Writable; started: () => boolean } {
+  let opened = false
+  function open(): void {
+    if (opened) return
+    opened = true
+    setContentHeaders(res, contentType, disposition, fileName, declared)
+  }
+  const stream = new Writable({
+    write(chunk, encoding, callback) {
+      open()
+      res.write(chunk, encoding, callback)
+    },
+    final(callback) {
+      open()
+      res.end(callback)
+    },
+  })
+  return { stream, started: () => opened }
+}
+
+/**
+ * Audit, then the body. Headers go out with the first byte. A failed audit,
+ * or a source that errors before that byte, sends 500 and no file bytes.
+ */
+async function pipeDocumentBody(
+  req: Request,
+  res: Response,
+  principal: Principal,
+  row: Document,
+  body: Readable,
+  disposition: 'attachment' | 'inline',
+  pinnedVersion: string | null,
+  declared: number | null,
+  contentType: string,
+  fileName: string,
+): Promise<void> {
+  try {
+    await req.audit?.log(
+      {
+        action: 'DOCUMENT_CONTENT_READ',
+        resourceType: 'document',
+        resourceId: row.id,
+        details: {
+          slug: row.slug,
+          disposition,
+          hostType: hostTypeKey(row.hostType),
+          delivery: 'stream',
+          versionId: pinnedVersion,
+          byteSize: declared,
+        },
+      },
+      principal,
+    )
+  } catch (err) {
+    body.destroy()
+    logStreamFailure(err)
+    if (!res.headersSent) sendInternalProblem(res, 'Document content failed')
+    else res.destroy()
+    return
+  }
+  const out = openContentResponse(res, contentType, disposition, fileName, declared)
+  try {
+    if (declared != null) {
+      await pipeline(body, new DeclaredLength(declared), out.stream)
+    } else {
+      await pipeline(body, out.stream)
+    }
+  } catch (err) {
+    logStreamFailure(err)
+    if (!body.destroyed) body.destroy()
+    if (!out.started()) {
+      if (!res.headersSent && !res.destroyed) sendInternalProblem(res, 'Document content failed')
+      return
+    }
+    if (!res.destroyed) res.destroy()
+  }
+}
+
 export async function streamDocumentContent(
   dataSource: DataSource,
   storage: DocumentStorageService,
@@ -149,58 +251,21 @@ export async function streamDocumentContent(
     await refuseSize(req, res, principal, row, versionId)
     return
   }
-  const declared = head.contentLength
-  const pinnedVersion = head.versionId ?? versionId
   const fileName = sanitizedContentFilename(
     canonicalDownloadFileName(row.fileName, row.contentType),
   )
-  res.status(200)
-  res.setHeader('Content-Type', typed.contentType)
-  res.setHeader('Content-Disposition', contentDisposition(disposition, fileName))
-  res.setHeader('Cache-Control', 'private, no-store')
-  res.setHeader('X-Content-Type-Options', 'nosniff')
-  res.setHeader('Content-Security-Policy', "sandbox; default-src 'none'")
-  res.setHeader('Cross-Origin-Resource-Policy', 'same-site')
-  if (declared != null) res.setHeader('Content-Length', String(declared))
-  try {
-    await req.audit?.log(
-      {
-        action: 'DOCUMENT_CONTENT_READ',
-        resourceType: 'document',
-        resourceId: row.id,
-        details: {
-          slug: row.slug,
-          disposition,
-          hostType: hostTypeKey(row.hostType),
-          delivery: 'stream',
-          versionId: pinnedVersion,
-          byteSize: declared,
-        },
-      },
-      principal,
-    )
-  } catch (err) {
-    opened.body.destroy()
-    logStreamFailure(err)
-    if (!res.headersSent) sendInternalProblem(res, 'Document content failed')
-    else res.destroy()
-    return
-  }
-  try {
-    if (declared != null) {
-      await pipeline(opened.body, new DeclaredLength(declared), res)
-    } else {
-      await pipeline(opened.body, res)
-    }
-  } catch (err) {
-    logStreamFailure(err)
-    if (!opened.body.destroyed) opened.body.destroy()
-    if (res.headersSent || res.destroyed) {
-      if (!res.destroyed) res.destroy()
-      return
-    }
-    sendInternalProblem(res, 'Document content failed')
-  }
+  await pipeDocumentBody(
+    req,
+    res,
+    principal,
+    row,
+    opened.body,
+    disposition,
+    head.versionId ?? versionId,
+    head.contentLength,
+    typed.contentType,
+    fileName,
+  )
 }
 
 export async function issueDownloadUrl(

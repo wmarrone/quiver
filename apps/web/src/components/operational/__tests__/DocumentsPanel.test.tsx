@@ -49,7 +49,7 @@ describe('DocumentsPanel', () => {
 
   it('QVR-180-WEB-02 refuses an over-cap file in the panel dialog before create', () => {
     renderPanel()
-    fireEvent.click(screen.getByRole('button', { name: /click to browse/i }))
+    fireEvent.click(screen.getByRole('button', { name: /upload a document/i }))
     const dialog = screen.getByRole('dialog')
     const input = within(dialog).getByLabelText('File')
     fireEvent.change(input, {
@@ -64,7 +64,7 @@ describe('DocumentsPanel', () => {
 
   it('QVR-180-WEB-04 opens the upload dialog from a drop on the list and does not upload yet', () => {
     renderPanel()
-    fireEvent.drop(screen.getByRole('button', { name: /click to browse/i }), {
+    fireEvent.drop(screen.getByRole('button', { name: /upload a document/i }), {
       dataTransfer: { files: [pdf('lease.pdf', 2048)] },
     })
     expect(screen.getByRole('heading', { name: 'Upload document' })).toBeInTheDocument()
@@ -75,9 +75,39 @@ describe('DocumentsPanel', () => {
   it('QVR-180-WEB-05 ignores a list drop while an upload is in flight', () => {
     upload.pending = true
     renderPanel()
-    fireEvent.drop(screen.getByRole('button', { name: /click to browse/i }), {
+    fireEvent.drop(screen.getByRole('button', { name: /upload a document/i }), {
       dataTransfer: { files: [pdf('lease.pdf', 2048)] },
     })
     expect(screen.queryByRole('heading', { name: 'Upload document' })).not.toBeInTheDocument()
+  })
+
+  it('QVR-180-WEB-08 shows a focus ring on the panel file field', () => {
+    renderPanel()
+    fireEvent.click(screen.getByRole('button', { name: /upload a document/i }))
+    const input = within(screen.getByRole('dialog')).getByLabelText('File')
+    expect(input.closest('[data-testid="document-drop"]')?.className).toContain(
+      'has-[:focus-visible]:outline-2',
+    )
+  })
+
+  it('QVR-180-WEB-04 resets the form when a later drop replaces a cancelled upload', () => {
+    renderPanel()
+    fireEvent.click(screen.getByRole('button', { name: /upload a document/i }))
+    const dialog = screen.getByRole('dialog')
+    fireEvent.change(within(dialog).getByLabelText('File'), {
+      target: { files: [pdf('lease.pdf', 2048)] },
+    })
+    fireEvent.change(within(dialog).getByLabelText('Title'), { target: { value: 'Old lease' } })
+    fireEvent.change(within(dialog).getByLabelText('Notes'), { target: { value: 'keep me' } })
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }))
+
+    fireEvent.drop(screen.getByRole('button', { name: /upload a document/i }), {
+      dataTransfer: { files: [pdf('policy.pdf', 4096)] },
+    })
+    const next = screen.getByRole('dialog')
+    expect(within(next).getByText('policy.pdf')).toBeInTheDocument()
+    expect(within(next).getByLabelText('Title')).toHaveValue('policy')
+    expect(within(next).getByLabelText('Notes')).toHaveValue('')
+    expect(within(next).queryByText('lease.pdf')).not.toBeInTheDocument()
   })
 })
