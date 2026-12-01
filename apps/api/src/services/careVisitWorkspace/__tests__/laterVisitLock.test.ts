@@ -168,6 +168,45 @@ describe('evaluateLaterVisitTakenPlace (QVR-224-AC6c, FLO224P-7, FLO224P-7a)', (
         today,
       ),
     ).toBe(false)
+
+    // Candidate without visitDate derives date from visitAnchorAt; earlier date, self, null-date/null-anchor, and same-day null-anchor never lock.
+    expect(
+      evaluateLaterVisitTakenPlace(
+        pastVisit,
+        [
+          {
+            visitId: '200',
+            visitAnchorAt: new Date('2026-11-10T16:00:00.000Z'),
+            visitDate: '2026-11-10',
+            status: 'completed',
+          },
+          { visitId: '206', visitAnchorAt: null, visitDate: null, status: 'completed' },
+          {
+            visitId: '207',
+            visitAnchorAt: new Date('2026-11-05T15:00:00.000Z'),
+            visitDate: '2026-11-05',
+            status: 'completed',
+          },
+          { visitId: '208', visitAnchorAt: null, visitDate: '2026-11-10', status: 'completed' },
+        ],
+        today,
+      ),
+    ).toBe(false)
+
+    expect(
+      evaluateLaterVisitTakenPlace(
+        pastVisit,
+        [
+          {
+            visitId: '209',
+            visitAnchorAt: new Date('2026-11-22T15:00:00.000Z'),
+            visitDate: null,
+            status: null,
+          },
+        ],
+        today,
+      ),
+    ).toBe(true)
   })
 })
 
@@ -310,5 +349,48 @@ describe('validateResultsOutcomeTransition (QVR-224-AC6c, Bob d8047d9a #1, BH224
       referralTransition: 'cleared_prior_hold',
       clearedPriorHoldVisitSlug: 'vis-earlier-hold',
     })
+  })
+
+  it('handles unparseable next/previous payloads and clearance with no active prior hold', async () => {
+    expect(
+      await validateResultsOutcomeTransition({
+        previousRaw: { corrupt: true },
+        nextPayload: { corrupt: true },
+        getHasLaterVisitTakenPlace: vi.fn(async () => false),
+        getActivePriorHoldVisitSlug: vi.fn(async () => null),
+      }),
+    ).toEqual({ kind: 'ok' })
+
+    expect(
+      await validateResultsOutcomeTransition({
+        previousRaw: savedReferral,
+        nextPayload: {
+          schemaVersion: 1,
+          outcome: 'proceedsToRecommendation',
+          reasonCode: null,
+          summaryNote: null,
+          medicalClearanceReceived: false,
+          referralRemovedReason: 'clearance_received',
+        },
+        getHasLaterVisitTakenPlace: vi.fn(async () => false),
+        getActivePriorHoldVisitSlug: vi.fn(async () => null),
+      }),
+    ).toEqual({ kind: 'ok', referralTransition: 'cleared_medical_clearance' })
+
+    expect(
+      await validateResultsOutcomeTransition({
+        previousRaw: { corrupt: true },
+        nextPayload: {
+          schemaVersion: 1,
+          outcome: 'proceedsToRecommendation',
+          reasonCode: null,
+          summaryNote: null,
+          medicalClearanceReceived: true,
+          referralRemovedReason: null,
+        },
+        getHasLaterVisitTakenPlace: vi.fn(async () => false),
+        getActivePriorHoldVisitSlug: vi.fn(async () => null),
+      }),
+    ).toEqual({ kind: 'ok' })
   })
 })

@@ -99,7 +99,7 @@ export function createCdrRouter(d: MountCdrRoutesDeps): ReturnType<typeof Router
       createCareVisitWorkspaceService(createTypeormCareVisitWorkspaceStore(d.dataSource)),
     workspaceGate,
   )
-  const unaidedResults = createUnaidedResultsController(
+  const unaided = createUnaidedResultsController(
     d.unaidedResultsService ??
       createUnaidedResultsService(createTypeormUnaidedResultsStore(d.dataSource)),
     workspaceGate,
@@ -130,12 +130,7 @@ export function createCdrRouter(d: MountCdrRoutesDeps): ReturnType<typeof Router
   r.get('/patients/:patientSlug/visits/:visitSlug/workspace', noahRead, phi, workspace.get)
   r.patch('/patients/:patientSlug/visits/:visitSlug/workspace', noahRead, phi, workspace.patch)
   // Arrow Care unaided audiogram counseling results (QVR-224). Read-only; clinical review read + PHI access.
-  r.get(
-    '/patients/:patientSlug/visits/:visitSlug/unaided-results',
-    noahRead,
-    phi,
-    unaidedResults.get,
-  )
+  r.get('/patients/:patientSlug/visits/:visitSlug/unaided-results', noahRead, phi, unaided.get)
   r.get('/patients/:slug/visits', read, phi, c.listVisits)
   r.get('/patients/:slug/devices', read, phi, c.listDevices)
   r.get('/patients/:slug', read, phi, c.get)

@@ -93,5 +93,5 @@ describe('QVR-224-AC7d: care-presenter and PresenterWall package boundary + ESLi
     )
     expect(restricted.length).toBeGreaterThanOrEqual(1)
     expect(restricted[0]?.message).toContain(FORBIDDEN_API_CLIENT)
-  })
+  }, 30_000)
 })

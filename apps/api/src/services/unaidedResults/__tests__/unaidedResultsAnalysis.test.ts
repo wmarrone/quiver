@@ -282,4 +282,67 @@ describe('analyzeUnaidedResults (QVR-224-AC1a..d, AC3, AC7c)', () => {
         .providerMeta.asymmetryFlag,
     ).toBe(false)
   })
+
+  it('handles unknown noahSource, non-numeric id ties, null observedAt, singular withheld units, and aided/bone-only ears', () => {
+    const singularSpl = makeAudg({ 500: { levelDb: 60, levelUnit: 'spl' } }, {})
+    const singularUnknown = makeAudg({ 500: { levelDb: 60, levelUnit: 'unknown' } }, {})
+    const aidedOnlyAudg = {
+      ...makeAudg({ 500: 20, 1000: 25, 2000: 30, 4000: 35 }, {}),
+      ears: [
+        {
+          ear: 'left',
+          transducer: 'headphone',
+          conduction: 'air',
+          hearingInstrumentCondition: 'aided',
+          tonePoints: [{ frequencyHz: 500, levelDb: 20, levelUnit: 'hl', status: 'Normal' }],
+        },
+      ],
+    }
+
+    // Aided-only row is excluded; singular SPL & unknown notes use singular 'point'; unknown noahSource falls back cleanly.
+    const resSpl = analyzeUnaidedResults(makeVisit(), [
+      makeRow({ id: 'a', slug: 'msr-aided', data: aidedOnlyAudg as Record<string, unknown> }),
+      makeRow({
+        id: 'b',
+        slug: 'msr-spl-1',
+        noahSource: 'legacy_unknown',
+        observedAt: null,
+        data: singularSpl as unknown as Record<string, unknown>,
+      }),
+    ])
+    expect(resSpl.dto.providerMeta.noahSource).toBeNull()
+    expect(resSpl.dto.providerMeta.withheldSplNote).toBe('1 point withheld (dB SPL).')
+    expect(resSpl.dto.measuredDate).toBeNull()
+
+    const resUnknown = analyzeUnaidedResults(makeVisit(), [
+      makeRow({
+        id: 'non-num-1',
+        slug: 'msr-unk-1',
+        observedAt: new Date('2026-11-30T15:00:00.000Z'),
+        data: singularUnknown as unknown as Record<string, unknown>,
+      }),
+      makeRow({
+        id: 'non-num-2',
+        slug: 'msr-unk-2',
+        observedAt: new Date('2026-11-30T15:00:00.000Z'),
+        data: singularUnknown as unknown as Record<string, unknown>,
+      }),
+    ])
+    expect(resUnknown.measureSlug).toBe('msr-unk-2')
+    expect(resUnknown.dto.providerMeta.withheldSplNote).toBe(
+      '1 point withheld (level unit not recognised).',
+    )
+
+    // Single non-speech frequency produces valid dB HL audiogram with unavailable ASI score (null).
+    const singleLowFreq = makeAudg({ 125: 25 }, {})
+    const lowFreqRes = analyzeUnaidedResults(makeVisit(), [
+      makeRow({
+        id: '900',
+        slug: 'msr-125',
+        data: singleLowFreq as unknown as Record<string, unknown>,
+      }),
+    ])
+    expect(lowFreqRes.dto.audiogramAvailable).toBe(true)
+    expect(lowFreqRes.dto.score).toBeNull()
+  })
 })

@@ -71,6 +71,50 @@ function buildPayload(args: {
   return parsed.success ? parsed.data : null
 }
 
+const SELECT_CLS =
+  'border-input bg-background ring-offset-background focus-visible:ring-ring shadow-xs flex h-9 w-full rounded-md border px-3 py-1 text-sm focus-visible:outline-none focus-visible:ring-2'
+
+function ReferralRemovalFieldset(props: {
+  idPrefix: string
+  hasLaterVisitTakenPlace: boolean
+  removalChoice: ReferralRemovedReason | null
+  saving: boolean
+  onSelect: (reason: ReferralRemovedReason) => void
+}) {
+  return (
+    <fieldset
+      className="border-warning-border bg-warning-tint/40 flex flex-col gap-2 rounded-md border p-3"
+      data-testid="referral-removal-prompt"
+    >
+      <legend className="px-1 text-sm font-medium">Why is the referral being removed?</legend>
+      {!props.hasLaterVisitTakenPlace ? (
+        <label className="flex items-center gap-2 text-sm">
+          <input
+            type="radio"
+            name={`${props.idPrefix}-removal-reason`}
+            value="entered_in_error"
+            checked={props.removalChoice === 'entered_in_error'}
+            onChange={() => props.onSelect('entered_in_error')}
+            disabled={props.saving}
+          />
+          <span>Referral entered in error</span>
+        </label>
+      ) : null}
+      <label className="flex items-center gap-2 text-sm">
+        <input
+          type="radio"
+          name={`${props.idPrefix}-removal-reason`}
+          value="clearance_received"
+          checked={props.removalChoice === 'clearance_received'}
+          onChange={() => props.onSelect('clearance_received')}
+          disabled={props.saving}
+        />
+        <span>Medical clearance received</span>
+      </label>
+    </fieldset>
+  )
+}
+
 /**
  * Single writer for the Arrow Care `resultsOutcome` workspace section (QVR-224).
  * Implements FLO224P-1 closed reason lists, FLO224P-6 carried-forward clearance checkbox,
@@ -114,11 +158,9 @@ export function CounselingOutcomeForm({
   const showPriorHoldCheckbox =
     workspace.activePriorReferralHold != null && !isRemovingSavedReferral
   const noteRequired = reasonCodeRequiresSummaryNote(reasonCode)
-  const trimmedNoteLength = summaryNote.trim().length
-  const noteMissing = noteRequired && trimmedNoteLength === 0
+  const noteMissing = noteRequired && summaryNote.trim().length === 0
   const reasonMissing = reasonOptions.length > 0 && (reasonCode == null || reasonCode === '')
   const removalMissing = isRemovingSavedReferral && removalChoice == null
-
   const canSubmit = !saving && !reasonMissing && !noteMissing && !removalMissing
 
   function handleOutcomeChange(nextOutcome: ResultsCounselingOutcome) {
@@ -152,9 +194,7 @@ export function CounselingOutcomeForm({
     try {
       await onSaveSection(payload)
     } catch (err) {
-      if (err instanceof ApiError && err.code === 'VERSION_CONFLICT') {
-        return
-      }
+      if (err instanceof ApiError && err.code === 'VERSION_CONFLICT') return
       setSubmitError(
         err instanceof ApiError
           ? (err.detail ?? err.message)
@@ -178,7 +218,7 @@ export function CounselingOutcomeForm({
         <Label htmlFor={`${idPrefix}-outcome`}>Counseling outcome</Label>
         <select
           id={`${idPrefix}-outcome`}
-          className="border-input bg-background ring-offset-background focus-visible:ring-ring shadow-xs flex h-9 w-full rounded-md border px-3 py-1 text-sm focus-visible:outline-none focus-visible:ring-2"
+          className={SELECT_CLS}
           value={outcome}
           onChange={(e) => handleOutcomeChange(e.target.value as ResultsCounselingOutcome)}
           disabled={saving}
@@ -197,7 +237,7 @@ export function CounselingOutcomeForm({
           <Label htmlFor={`${idPrefix}-reason`}>Reason</Label>
           <select
             id={`${idPrefix}-reason`}
-            className="border-input bg-background ring-offset-background focus-visible:ring-ring shadow-xs flex h-9 w-full rounded-md border px-3 py-1 text-sm focus-visible:outline-none focus-visible:ring-2"
+            className={SELECT_CLS}
             value={reasonCode ?? ''}
             onChange={(e) => {
               setReasonCode(e.target.value || null)
@@ -216,36 +256,13 @@ export function CounselingOutcomeForm({
       ) : null}
 
       {isRemovingSavedReferral ? (
-        <fieldset
-          className="border-warning-border bg-warning-tint/40 flex flex-col gap-2 rounded-md border p-3"
-          data-testid="referral-removal-prompt"
-        >
-          <legend className="px-1 text-sm font-medium">Why is the referral being removed?</legend>
-          {!hasLaterVisitTakenPlace ? (
-            <label className="flex items-center gap-2 text-sm">
-              <input
-                type="radio"
-                name={`${idPrefix}-removal-reason`}
-                value="entered_in_error"
-                checked={removalChoice === 'entered_in_error'}
-                onChange={() => setRemovalChoice('entered_in_error')}
-                disabled={saving}
-              />
-              <span>Referral entered in error</span>
-            </label>
-          ) : null}
-          <label className="flex items-center gap-2 text-sm">
-            <input
-              type="radio"
-              name={`${idPrefix}-removal-reason`}
-              value="clearance_received"
-              checked={removalChoice === 'clearance_received'}
-              onChange={() => setRemovalChoice('clearance_received')}
-              disabled={saving}
-            />
-            <span>Medical clearance received</span>
-          </label>
-        </fieldset>
+        <ReferralRemovalFieldset
+          idPrefix={idPrefix}
+          hasLaterVisitTakenPlace={hasLaterVisitTakenPlace}
+          removalChoice={removalChoice}
+          saving={saving}
+          onSelect={setRemovalChoice}
+        />
       ) : null}
 
       {showPriorHoldCheckbox ? (

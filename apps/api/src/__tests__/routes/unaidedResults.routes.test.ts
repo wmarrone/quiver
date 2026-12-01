@@ -418,6 +418,36 @@ describe('QVR-224 unaided results & resultsOutcome workspace routes', () => {
         `/api/cdr/patients/${PATIENT_SLUG}/visits/${VISIT_SLUG}/unaided-results`,
       )
       expect(failRes.status).toBe(500)
+
+      // Malformed patientSlug or visitSlug returns 400 before hitting store or audit.
+      const badParams = buildHarness()
+      expect(
+        (
+          await request(badParams.app).get(
+            `/api/cdr/patients/bad!/visits/${VISIT_SLUG}/unaided-results`,
+          )
+        ).status,
+      ).toBe(400)
+      expect(
+        (
+          await request(badParams.app).get(
+            `/api/cdr/patients/${PATIENT_SLUG}/visits/bad!/unaided-results`,
+          )
+        ).status,
+      ).toBe(400)
+      expect(badParams.unaidedStore.resolveLiveVisit).not.toHaveBeenCalled()
+
+      // Audiogram-absent visit omits measureSlug from audit details.
+      const noAudg = buildHarness({ measures: [] })
+      const noAudgRes = await request(noAudg.app).get(
+        `/api/cdr/patients/${PATIENT_SLUG}/visits/${VISIT_SLUG}/unaided-results`,
+      )
+      expect(noAudgRes.status).toBe(200)
+      expect(noAudgRes.body.audiogramAvailable).toBe(false)
+      expect(noAudg.auditLog.mock.calls[0]![0].details).toEqual({
+        patientSlug: PATIENT_SLUG,
+        visitSlug: VISIT_SLUG,
+      })
     })
   })
 

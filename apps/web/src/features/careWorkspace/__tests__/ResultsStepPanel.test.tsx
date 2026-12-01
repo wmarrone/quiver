@@ -558,5 +558,70 @@ describe('ResultsStepPanel & CounselingOutcomeForm (QVR-224-AC1b..c, AC3, AC6a..
         }),
       )
     }
+
+    // 4) Switching back to medicalReferral clears referralRemovedReason and submits medicalReferral; errors display cleanly.
+    onSave.mockRejectedValueOnce(new Error('network blip'))
+    fireEvent.change(screen.getByTestId('outcome-select'), { target: { value: 'medicalReferral' } })
+    fireEvent.click(screen.getByTestId('outcome-save-button'))
+    await waitFor(() =>
+      expect(screen.getByTestId('outcome-submit-error')).toHaveTextContent(
+        'Could not save the counseling outcome. Please try again.',
+      ),
+    )
+
+    onSave.mockRejectedValueOnce(
+      new ApiError({
+        type: 'urn:quiver:problem:bad-request',
+        title: 'Bad request',
+        status: 400,
+        detail: 'Server validation rejected payload',
+      }),
+    )
+    fireEvent.click(screen.getByTestId('outcome-save-button'))
+    await waitFor(() =>
+      expect(screen.getByTestId('outcome-submit-error')).toHaveTextContent(
+        'Server validation rejected payload',
+      ),
+    )
+
+    // Saving state disables button and shows 'Saving…'; medicalClearanceReceived marker & prior-hold null-date fallback render.
+    rerender(
+      <ResultsStepPanel
+        patientSlug=""
+        visitSlug=""
+        workspace={makeWorkspace({
+          activePriorReferralHold: {
+            visitSlug: PRIOR_VISIT_SLUG,
+            visitDate: null,
+            source: 'results_referral',
+          },
+          sections: {
+            ...makeWorkspace().sections,
+            resultsOutcome: {
+              data: {
+                schemaVersion: 1,
+                outcome: 'proceedsToRecommendation',
+                reasonCode: null,
+                summaryNote: null,
+                medicalClearanceReceived: true,
+                referralRemovedReason: null,
+              },
+              version: 5,
+            },
+          },
+        })}
+        sectionKey="resultsOutcome"
+        saving={true}
+        onSaveSection={onSave}
+      />,
+    )
+    expect(screen.getByTestId('outcome-save-button')).toHaveTextContent('Saving…')
+    expect(screen.getByTestId('medical-clearance-marker')).toHaveTextContent(
+      'Medical clearance received',
+    )
+    expect(screen.getByTestId('prior-referral-clearance-checkbox')).toHaveTextContent(
+      'Medical clearance received',
+    )
+    fireEvent.click(screen.getByTestId('refresh-unaided-results'))
   })
 })

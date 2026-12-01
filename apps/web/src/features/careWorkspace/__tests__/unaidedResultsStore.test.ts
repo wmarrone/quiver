@@ -265,4 +265,39 @@ describe('unaidedResultsStore single owner (QVR-224-AC5a..c, AC7a, BH224 #5)', (
     expect(unaidedResultsStore.getSnapshot(KEY).dto).toBeNull()
     unsub()
   })
+
+  it('handles 404 terminal error, non-ApiError rejections, resetOptInForSession, and refreshForSession no-ops', async () => {
+    // 404 stops polling just like 403.
+    const notFound = makeClient(async () => {
+      throw new ApiError({ type: 'urn:quiver:problem:not-found', title: 'Not found', status: 404 })
+    })
+    const store404 = createUnaidedResultsStore({ pollIntervalMs: 1000, maxPolls: 3 })
+    const u404 = store404.subscribePanel({ ...KEY, client: notFound.client }, vi.fn())
+    await vi.waitFor(() => expect(store404.getSnapshot(KEY).status).toBe('error'))
+    await vi.advanceTimersByTimeAsync(5000)
+    expect(notFound.getVisitUnaidedResults).toHaveBeenCalledTimes(1)
+    u404()
+
+    // Non-ApiError string rejection wraps cleanly into Error and stops polling on unsubscribe.
+    const generic = makeClient(async () => {
+      throw 'network down'
+    })
+    const storeErr = createUnaidedResultsStore({ pollIntervalMs: 1000, maxPolls: 3 })
+    const uErr = storeErr.subscribePanel({ ...KEY, client: generic.client }, vi.fn())
+    await vi.waitFor(() => expect(storeErr.getSnapshot(KEY).status).toBe('error'))
+    expect(storeErr.getSnapshot(KEY).error?.message).toBe('Failed to load unaided results')
+    // No-op when setting same opt-in value or refreshing unsubscribed session.
+    storeErr.setPresentEarlierAudiogram(KEY, false)
+    storeErr.setPresentEarlierAudiogram(KEY, true)
+    expect(storeErr.getSnapshot(KEY).presentEarlierAudiogram).toBe(true)
+    storeErr.setPresentEarlierAudiogram(KEY, false)
+    expect(storeErr.getSnapshot(KEY).presentEarlierAudiogram).toBe(false)
+    await storeErr.refreshForSession({
+      patientSlug: 'other',
+      visitSlug: 'other',
+      xOrgContext: undefined,
+      client: generic.client,
+    })
+    uErr()
+  })
 })
