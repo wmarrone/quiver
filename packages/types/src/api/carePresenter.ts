@@ -34,6 +34,35 @@ export type CarePresenterEndReason = (typeof CARE_PRESENTER_END_REASONS)[number]
  */
 export const CARE_PRESENTER_SESSION_NOT_FOUND = 'presenter_session_not_found'
 
+/**
+ * Authoritative built-in QVR-213 test screen keys (BH268P-4).
+ * The server derives test-screen status strictly from this list — never from the client's
+ * `isTestScreen` flag. Parity with `TEST_SCREENS` in `@quiver/care-presenter` is locked in CI.
+ */
+export const CARE_PRESENTER_TEST_SCREEN_KEYS = [
+  'test-a',
+  'test-b',
+  'test-c',
+  'test-live',
+  'test-display-check',
+] as const
+
+export type CarePresenterTestScreenKey = (typeof CARE_PRESENTER_TEST_SCREEN_KEYS)[number]
+
+const CARE_PRESENTER_TEST_SCREEN_KEY_SET: ReadonlySet<string> = new Set(
+  CARE_PRESENTER_TEST_SCREEN_KEYS,
+)
+
+export function isKnownCarePresenterTestScreenKey(screenKey: string): boolean {
+  return CARE_PRESENTER_TEST_SCREEN_KEY_SET.has(screenKey)
+}
+
+/**
+ * Problem `code` when a non-test Care presenter screen is refused because the Arrow Care rollout
+ * gate is off (QVR-268, BH268P-4, Bob R2 #1). Clients ignore this refusal so live sessions stay up.
+ */
+export const CARE_PRESENTER_SCREEN_GATE_DISABLED = 'presenter_screen_gate_disabled'
+
 /** Reasons the provider window may report. The server alone decides the remaining reasons. */
 export const CARE_PRESENTER_CLIENT_END_REASONS = [
   'provider_end',

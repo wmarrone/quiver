@@ -40,6 +40,7 @@ export type PlatformSettingsPayload = {
     assistantMcpUserPerMinute: number
     assistantMcpIpPerMinute: number
     documentsReaperEnabled: boolean
+    careVisitWorkspace: boolean
   }
 }
 

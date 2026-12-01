@@ -75,6 +75,7 @@ describe('putPlatformSettingsRequestSchema', () => {
       assistantMcpUserPerMinute: 300,
       assistantMcpIpPerMinute: 300,
       documentsReaperEnabled: true,
+      careVisitWorkspace: false,
     },
   }
 
@@ -196,6 +197,7 @@ describe('platformSettingsMetaPayloadSchema', () => {
         assistantMcpUserPerMinute: 300,
         assistantMcpIpPerMinute: 300,
         documentsReaperEnabled: true,
+        careVisitWorkspace: false,
       },
       sources: {
         'suno.apiBaseUrl': 'default',
@@ -226,6 +228,7 @@ describe('platformSettingsMetaPayloadSchema', () => {
         'platform.assistant_mcp_user_per_minute': 'default',
         'platform.assistant_mcp_ip_per_minute': 'default',
         'platform.documents_reaper_enabled': 'default',
+        'platform.care_visit_workspace': 'default',
       },
       rejectedSources: {},
     })
@@ -267,6 +270,7 @@ describe('platformSettingsMetaPayloadSchema', () => {
         assistantMcpUserPerMinute: 300,
         assistantMcpIpPerMinute: 300,
         documentsReaperEnabled: true,
+        careVisitWorkspace: false,
       },
       sources: {
         'suno.apiBaseUrl': 'default',
@@ -297,6 +301,7 @@ describe('platformSettingsMetaPayloadSchema', () => {
         'platform.assistant_mcp_user_per_minute': 'default',
         'platform.assistant_mcp_ip_per_minute': 'default',
         'platform.documents_reaper_enabled': 'default',
+        'platform.care_visit_workspace': 'default',
       },
       rejectedSources: {},
     })
@@ -338,6 +343,7 @@ describe('platformSettingsMetaPayloadSchema', () => {
         assistantMcpUserPerMinute: 300,
         assistantMcpIpPerMinute: 300,
         documentsReaperEnabled: true,
+        careVisitWorkspace: false,
       },
       sources: {
         'suno.apiBaseUrl': 'terraform',

@@ -74,6 +74,8 @@ export type SessionImpersonation = {
 export type SessionResponse = {
   principal: SessionPrincipal
   impersonation: SessionImpersonation | null
+  /** Platform-wide Arrow Care visit workspace & Care presenter screens rollout flag (QVR-268). */
+  careVisitWorkspaceEnabled?: boolean
 }
 
 /** The signed-in user's chosen organization is no longer a live membership. */
