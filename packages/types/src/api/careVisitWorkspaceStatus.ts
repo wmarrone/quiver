@@ -1,3 +1,4 @@
+import { extractResultsOutcomeStatus } from './careResultsOutcome.js'
 import {
   CARE_VISIT_STEP_TO_SECTION,
   CARE_VISIT_WORKSPACE_SECTION_SCHEMAS,
@@ -39,7 +40,7 @@ export type CareVisitWorkspaceStatusExtractorMap = Partial<
 export const CARE_VISIT_WORKSPACE_STATUS_EXTRACTORS = {
   intakeReview: null,
   earCheck: null,
-  resultsOutcome: null,
+  resultsOutcome: extractResultsOutcomeStatus,
   styleSelection: null,
   coveragePresentation: null,
   baselineGoals: null,

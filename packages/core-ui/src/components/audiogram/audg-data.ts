@@ -1,4 +1,5 @@
 import {
+  AUDIOGRAM_SEVERITY_BAND_DEFS,
   audgDataV1Schema,
   audgEarV1Schema,
   audgSpeechPointV1Schema,
@@ -139,15 +140,20 @@ export const AUDIOGRAM_REFERENCE_EAR_COLORS = {
   right: '#9ca3af',
 } as const
 
-export const AUDIOGRAM_SEVERITY_BANDS = [
-  { y1: -10, y2: 15, label: 'Normal', fill: '#94a3b8', fillOpacity: 0.06 },
-  { y1: 16, y2: 25, label: 'Slight', fill: '#94a3b8', fillOpacity: 0.08 },
-  { y1: 26, y2: 40, label: 'Mild', fill: '#fbbf24', fillOpacity: 0.08 },
-  { y1: 41, y2: 55, label: 'Moderate', fill: '#fb923c', fillOpacity: 0.09 },
-  { y1: 56, y2: 70, label: 'Moderately severe', fill: '#f97316', fillOpacity: 0.1 },
-  { y1: 71, y2: 90, label: 'Severe', fill: '#ef4444', fillOpacity: 0.1 },
-  { y1: 91, y2: 120, label: 'Profound', fill: '#dc2626', fillOpacity: 0.11 },
+const AUDIOGRAM_SEVERITY_BAND_STYLES = [
+  { fill: '#94a3b8', fillOpacity: 0.06 },
+  { fill: '#94a3b8', fillOpacity: 0.08 },
+  { fill: '#fbbf24', fillOpacity: 0.08 },
+  { fill: '#fb923c', fillOpacity: 0.09 },
+  { fill: '#f97316', fillOpacity: 0.1 },
+  { fill: '#ef4444', fillOpacity: 0.1 },
+  { fill: '#dc2626', fillOpacity: 0.11 },
 ] as const
+
+export const AUDIOGRAM_SEVERITY_BANDS = AUDIOGRAM_SEVERITY_BAND_DEFS.map((band, index) => ({
+  ...band,
+  ...AUDIOGRAM_SEVERITY_BAND_STYLES[index]!,
+}))
 
 /** @deprecated Use AUDIOGRAM_FREQUENCY_TICKS_HZ */
 export const STANDARD_AUDIO_FREQS_HZ = AUDIOGRAM_FREQUENCY_TICKS_HZ
