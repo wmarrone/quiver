@@ -30,3 +30,7 @@ export type ConsentType = (typeof CONSENT_TYPES)[number]
 export function isConsentAcknowledgmentType(value: string): value is ConsentAcknowledgmentType {
   return (CONSENT_ACKNOWLEDGMENT_TYPES as readonly string[]).includes(value)
 }
+
+export function isConsentSignatureType(value: string): value is ConsentSignatureType {
+  return (CONSENT_SIGNATURE_TYPES as readonly string[]).includes(value)
+}

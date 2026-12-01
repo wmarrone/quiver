@@ -26,6 +26,8 @@ export default defineConfig({
         'src/schemas/questionnaires/itemTypes/date.ts',
         'src/schemas/questionnaires/itemTypes/boolean.ts',
         'src/schemas/questionnaires/itemTypes/composite.ts',
+        'src/schemas/questionnaires/itemTypes/signature.ts',
+        'src/schemas/questionnaires/signatureRules.ts',
         'src/schemas/questionnaires/visibleAnswers.ts',
         'src/schemas/questionnaires/acceptVisibleAnswers.ts',
         'src/schemas/questionnaires/fieldChecks.ts',

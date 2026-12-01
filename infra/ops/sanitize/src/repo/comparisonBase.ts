@@ -135,8 +135,7 @@ export function addedRouteKeys(before: string, after: string): string[] {
 
 /**
  * Application routes this branch may add. Anything else fails the comparison.
- * Drop a route from this set once it is on master. This branch adds none
- * since abb7aca2, so the set is empty.
+ * Drop a route from this set once it is on master.
  */
 export const APPROVED_APPLICATION_ROUTES = new Set<string>([])
 

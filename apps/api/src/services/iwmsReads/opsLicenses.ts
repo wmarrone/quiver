@@ -6,7 +6,6 @@ import {
   OPS_SCOPE_BY_CODE,
   readCatalogCode,
 } from '@quiver/types'
-import { Contact } from '../../entities/Contact'
 import { Location } from '../../entities/Location'
 import { OpsLicense } from '../../entities/OpsLicense'
 import { OpsLicenseLocation } from '../../entities/OpsLicenseLocation'
@@ -23,6 +22,7 @@ import {
 } from '../authz/resolveNonclinicalScope'
 import { loadOrgOwnerLabels } from '../operational/opsScopeWriteTarget'
 import { resolveReadableOpsScopeOrgIds } from '../operational/readableOpsScope'
+import { loadContactLabels, type ContactLabel } from './masterDataLabels'
 import { readOk, type IwmsReadResult } from './readResult'
 
 export type ListOpsLicensesQuery = { includeDeactivated: boolean }
@@ -44,7 +44,7 @@ function licenseStatusKey(code: number | null): LicenseStatusKey | null {
 
 export function opsLicenseToResponse(
   row: OpsLicense,
-  contactSlug: string | null,
+  contact: ContactLabel | undefined,
   locationSlug: string | null,
   appliesToLocationSlugs: string[],
   ownerOrgSlug: string,
@@ -68,7 +68,10 @@ export function opsLicenseToResponse(
     expirationDate: row.expirationDate,
     renewalDate: row.renewalDate,
     status: licenseStatusKey(row.status),
-    contactSlug,
+    contactSlug: contact?.slug ?? null,
+    contactName: contact?.displayName ?? null,
+    contactTitle: contact?.title ?? null,
+    contactDeactivated: contact?.deactivated ?? false,
     portalUrl: row.portalUrl,
     notes: row.notes,
     appliesToLocationSlugs,
@@ -127,7 +130,7 @@ export async function loadAppliesToPracticeSlugsByLicenseIds(
 
 export async function loadSlugMap(
   dataSource: DataSource | EntityManager,
-  entity: typeof Contact | typeof Location,
+  entity: typeof Location,
   ids: number[],
 ): Promise<Map<number, string>> {
   const map = new Map<number, string>()
@@ -180,10 +183,9 @@ export async function listOpsLicenses(
     dataSource,
     visible.map((r) => r.orgId),
   )
-  const contactMap = await loadSlugMap(
+  const contactMap = await loadContactLabels(
     dataSource,
-    Contact,
-    visible.map((r) => r.contactId).filter((id): id is number => id != null),
+    visible.map((r) => r.contactId),
   )
   const locationMap = await loadSlugMap(
     dataSource,
@@ -195,7 +197,7 @@ export async function listOpsLicenses(
       const owner = ownerLabels.get(row.orgId)
       return opsLicenseToResponse(
         row,
-        row.contactId != null ? (contactMap.get(row.contactId) ?? null) : null,
+        row.contactId != null ? contactMap.get(row.contactId) : undefined,
         row.locationId != null ? (locationMap.get(row.locationId) ?? null) : null,
         appliesMap.get(row.id) ?? [],
         owner?.slug ?? '',
@@ -238,11 +240,7 @@ export async function getOpsLicense(
   const practiceAppliesMap = await loadAppliesToPracticeSlugsByLicenseIds(dataSource, [row.id])
   const ownerLabels = await loadOrgOwnerLabels(dataSource, [row.orgId])
   const owner = ownerLabels.get(row.orgId)
-  const contactMap = await loadSlugMap(
-    dataSource,
-    Contact,
-    row.contactId != null ? [row.contactId] : [],
-  )
+  const contactMap = await loadContactLabels(dataSource, [row.contactId])
   const locationMap = await loadSlugMap(
     dataSource,
     Location,
@@ -251,7 +249,7 @@ export async function getOpsLicense(
   return readOk(
     opsLicenseToResponse(
       row,
-      row.contactId != null ? (contactMap.get(row.contactId) ?? null) : null,
+      row.contactId != null ? contactMap.get(row.contactId) : undefined,
       row.locationId != null ? (locationMap.get(row.locationId) ?? null) : null,
       appliesMap.get(row.id) ?? [],
       owner?.slug ?? '',

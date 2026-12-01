@@ -172,6 +172,7 @@ export default function AdminQuestionnaireDetailRoute() {
             mode="test"
             submitting={submitTest.isPending}
             consentPresentations={data.consent}
+            signaturePresentations={data.signature}
             onSubmit={async () =>
               new Promise((resolve, reject) => {
                 const consentSeen =

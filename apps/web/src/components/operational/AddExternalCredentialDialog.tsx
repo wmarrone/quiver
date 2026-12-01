@@ -8,6 +8,7 @@ import { useOpsScopePracticesQuery } from '@/hooks/useOpsScopePractices'
 import { useSessionQuery } from '@/hooks/useSession'
 import { useVendorContractsList } from '@/hooks/useVendorContracts'
 import { useVendorsList } from '@/hooks/useVendors'
+import { vendorLabel } from '@/components/operational/masterDataLabels'
 import { createNotifyFormErrors } from '@/lib/formErrors'
 import { pickShell } from '@/shells/pickShell'
 import type {
@@ -127,14 +128,6 @@ export function AddExternalCredentialDialog({
     defaultValues: emptyCreateDefaults(),
   })
 
-  const vendorNameBySlug = useMemo(() => {
-    const map = new Map<string, string>()
-    for (const v of vendorsQuery.data ?? []) {
-      map.set(v.slug, v.name)
-    }
-    return map
-  }, [vendorsQuery.data])
-
   const hostOptions = useMemo((): HostOption[] => {
     switch (hostType) {
       case 'org':
@@ -155,7 +148,7 @@ export function AddExternalCredentialDialog({
       case 'vendor_contract':
         return (contractsQuery.data ?? []).map((c) => {
           const typeName = contractTypeName(c.contractType, c.contractTypeUnknown)
-          const vendor = vendorNameBySlug.get(c.vendorSlug) ?? c.vendorSlug
+          const vendor = vendorLabel(c.vendorName, c.vendorDeactivated)
           return { slug: c.slug, label: `${typeName} — ${vendor}` }
         })
       case 'ops_license':
@@ -178,7 +171,6 @@ export function AddExternalCredentialDialog({
     contractsQuery.data,
     licensesQuery.data,
     vendorsQuery.data,
-    vendorNameBySlug,
   ])
 
   const resolvedHostSlug = practiceContext && hostType === 'org' ? currentOrgSlug : hostSlug

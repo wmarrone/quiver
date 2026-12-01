@@ -6,7 +6,7 @@ import { useOpsScopePracticesQuery } from '@/hooks/useOpsScopePractices'
 import { useUploadDocumentMutation } from '@/hooks/useDocuments'
 import { useSessionQuery } from '@/hooks/useSession'
 import { useVendorContractsList } from '@/hooks/useVendorContracts'
-import { useVendorsList } from '@/hooks/useVendors'
+import { vendorLabel } from '@/components/operational/masterDataLabels'
 import { pickShell } from '@/shells/pickShell'
 import type { DocumentHostTypeKey, DocumentTypeKey, EquipmentResponse } from '@quiver/types'
 import {
@@ -73,8 +73,6 @@ export function UploadDocumentDialog({ open, onOpenChange }: UploadDocumentDialo
   const equipmentQuery = useEquipmentList({ includeDeactivated: false })
   const contractsQuery = useVendorContractsList({ includeDeactivated: false })
   const licensesQuery = useOpsLicensesList({ includeDeactivated: false })
-  const vendorsQuery = useVendorsList({ includeDeactivated: true })
-
   const [hostType, setHostType] = useState<DocumentHostTypeKey>('org')
   const [hostSlug, setHostSlug] = useState('')
   const [file, setFile] = useState<File | null>(null)
@@ -83,14 +81,6 @@ export function UploadDocumentDialog({ open, onOpenChange }: UploadDocumentDialo
   const [notes, setNotes] = useState('')
 
   const showHostPicker = !(practiceContext && hostType === 'org')
-
-  const vendorNameBySlug = useMemo(() => {
-    const map = new Map<string, string>()
-    for (const v of vendorsQuery.data ?? []) {
-      map.set(v.slug, v.name)
-    }
-    return map
-  }, [vendorsQuery.data])
 
   const hostOptions = useMemo((): HostOption[] => {
     switch (hostType) {
@@ -112,7 +102,7 @@ export function UploadDocumentDialog({ open, onOpenChange }: UploadDocumentDialo
       case 'vendor_contract':
         return (contractsQuery.data ?? []).map((c) => {
           const typeName = contractTypeName(c.contractType, c.contractTypeUnknown)
-          const vendor = vendorNameBySlug.get(c.vendorSlug) ?? c.vendorSlug
+          const vendor = vendorLabel(c.vendorName, c.vendorDeactivated)
           return { slug: c.slug, label: `${typeName} — ${vendor}` }
         })
       case 'ops_license':
@@ -132,7 +122,6 @@ export function UploadDocumentDialog({ open, onOpenChange }: UploadDocumentDialo
     equipmentQuery.data,
     contractsQuery.data,
     licensesQuery.data,
-    vendorNameBySlug,
   ])
 
   useEffect(() => {

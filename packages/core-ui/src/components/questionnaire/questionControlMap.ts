@@ -2,6 +2,7 @@ import type { ComponentType } from 'react'
 import type { QuestionType } from '@quiver/types'
 import { CompositeControl } from './CompositeFields.js'
 import { ConsentControl } from './ConsentFields.js'
+import { SignatureControl } from './SignatureFields.js'
 import { RowGridControl, ScaleGridControl } from './GridFields.js'
 import {
   BooleanControl,
@@ -26,6 +27,7 @@ export const questionControls: Record<QuestionType, ComponentType<QuestionContro
   scale_grid: ScaleGridControl,
   row_grid: RowGridControl,
   consent: ConsentControl,
+  signature: SignatureControl,
 }
 
 export type { QuestionControlProps }

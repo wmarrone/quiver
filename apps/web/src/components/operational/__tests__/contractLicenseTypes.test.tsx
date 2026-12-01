@@ -40,6 +40,24 @@ const server = setupServer(
       impersonation: null,
     }),
   ),
+  http.get(`${testApiBase}/api/ops-scope/assignable-master-data`, () =>
+    HttpResponse.json({
+      ownerOrgSlug: 'hub',
+      ownerName: 'Hub',
+      vendors: [],
+      contacts: [],
+      canCreateInline: true,
+    }),
+  ),
+  http.get(`${testApiBase}/api/org-profile/assignable-contacts`, () =>
+    HttpResponse.json({
+      ownerOrgSlug: 'hub',
+      ownerName: 'Hub',
+      vendors: [],
+      contacts: [],
+      canCreateInline: true,
+    }),
+  ),
   http.get(`${testApiBase}/api/ops-scope/practices`, () =>
     HttpResponse.json({
       practices: [
@@ -95,6 +113,8 @@ function contract(partial: Partial<VendorContractResponse> = {}): VendorContract
     scope: 'practice',
     locationSlug: null,
     vendorSlug: 'vend01',
+    vendorName: 'Acme Leasing',
+    vendorDeactivated: false,
     contractType: 'rent',
     contractTypeUnknown: null,
     insuranceType: null,
@@ -109,6 +129,9 @@ function contract(partial: Partial<VendorContractResponse> = {}): VendorContract
     cancellationNoticeDays: null,
     accountNumber: null,
     contactSlug: null,
+    contactName: null,
+    contactTitle: null,
+    contactDeactivated: false,
     portalUrl: null,
     status: null,
     notes: null,
@@ -141,6 +164,9 @@ function license(partial: Partial<OpsLicenseResponse> = {}): OpsLicenseResponse 
     renewalDate: null,
     status: null,
     contactSlug: null,
+    contactName: null,
+    contactTitle: null,
+    contactDeactivated: false,
     portalUrl: null,
     notes: null,
     appliesToLocationSlugs: [],
