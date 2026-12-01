@@ -12,7 +12,7 @@ import {
   type BullseyeDefaultChart,
   type PlatformSettingKey,
   type PlatformSettingsMetaPayload,
-  type PlatformSettingsPayload,
+  type PutPlatformSettingsRequest,
 } from '@quiver/types'
 import { zodResolver } from '@hookform/resolvers/zod'
 import {
@@ -244,7 +244,7 @@ export default function AdminPlatformSettingsRoute() {
   }, [settingsQuery.data, form])
 
   const saveMutation = useMutation({
-    mutationFn: async (body: PlatformSettingsPayload) => {
+    mutationFn: async (body: PutPlatformSettingsRequest) => {
       await client.internalPlatformSettings.put(body)
     },
     onSuccess: async () => {
