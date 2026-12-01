@@ -33,7 +33,10 @@ function makeFakeHarvestDataSource(opts: {
   auditLogs: unknown[]
 } {
   const runs = new Map<string, CdrIngestionRun>()
-  let connectionRow: OrgEhrConnection = { ...opts.connection }
+  let connectionRow: OrgEhrConnection = Object.assign(
+    Object.create(OrgEhrConnection.prototype),
+    opts.connection,
+  )
   const auditLogs: unknown[] = []
   let seq = 0
 
@@ -47,11 +50,11 @@ function makeFakeHarvestDataSource(opts: {
     findOne: vi.fn(async () => ({ ...connectionRow })),
     findOneBy: vi.fn(async () => ({ ...connectionRow })),
     update: vi.fn(async (_id: number, patch: Partial<OrgEhrConnection>) => {
-      connectionRow = { ...connectionRow, ...patch }
+      connectionRow = Object.assign(Object.create(OrgEhrConnection.prototype), connectionRow, patch)
       return { affected: 1 }
     }),
     save: vi.fn(async (next: OrgEhrConnection) => {
-      connectionRow = { ...connectionRow, ...next }
+      connectionRow = Object.assign(Object.create(OrgEhrConnection.prototype), connectionRow, next)
       return connectionRow
     }),
   }
@@ -59,7 +62,7 @@ function makeFakeHarvestDataSource(opts: {
   const runRepo = {
     create: vi.fn((data: Partial<CdrIngestionRun>) => {
       seq++
-      return {
+      return Object.assign(Object.create(CdrIngestionRun.prototype), {
         id: `run-id-${seq}`,
         slug: `run-slug-${seq}`,
         status: 'running',
@@ -68,15 +71,17 @@ function makeFakeHarvestDataSource(opts: {
         recordsSkipped: 0,
         errorsSummary: null,
         ...data,
-      } as CdrIngestionRun
+      }) as CdrIngestionRun
     }),
     save: vi.fn(async (run: CdrIngestionRun) => {
-      runs.set(run.id, { ...run })
+      runs.set(run.id, Object.assign(Object.create(CdrIngestionRun.prototype), run))
       return run
     }),
     update: vi.fn(async (id: string, patch: Partial<CdrIngestionRun>) => {
       const existing = runs.get(id)
-      if (existing != null) runs.set(id, { ...existing, ...patch })
+      if (existing != null) {
+        runs.set(id, Object.assign(Object.create(CdrIngestionRun.prototype), existing, patch))
+      }
       return { affected: existing != null ? 1 : 0 }
     }),
     findOne: vi.fn(async ({ where }: { where: { slug?: string; id?: string; orgId?: number; status?: string } }) => {
@@ -327,7 +332,7 @@ describe('harvestAbortAndAuth (QVR-247-AC13, AC14, AC16, AC18, AC28 b, AC29 c, B
             line_item: { updatedThrough: '2026-09-15T14:00:00.000Z' },
           },
         },
-      } as OrgEhrConnection
+      } as unknown as OrgEhrConnection
       return { org, connection }
     }
 
@@ -340,7 +345,7 @@ describe('harvestAbortAndAuth (QVR-247-AC13, AC14, AC16, AC18, AC28 b, AC29 c, B
 
       let callCount = 0
       const fetchForStatus = (status: 401 | 403) =>
-        vi.fn(async (input: RequestInfo | URL) => {
+        vi.fn(async (input: string | URL | Request) => {
           callCount++
           const url = String(input)
           // First kind (clinics) succeeds empty, second kind (users) returns auth failure with sensitive body
@@ -535,7 +540,7 @@ describe('harvestAbortAndAuth (QVR-247-AC13, AC14, AC16, AC18, AC28 b, AC29 c, B
           new SunoClient({
             baseUrl: 'https://suno.test',
             token,
-            fetchImpl: vi.fn(async (input: RequestInfo | URL) => {
+            fetchImpl: vi.fn(async (input: string | URL | Request) => {
               const url = String(input)
               if (url.includes('/v1/clinics/')) {
                 return jsonResponse({ results: [], next: null }, 200)
@@ -595,6 +600,69 @@ describe('harvestAbortAndAuth (QVR-247-AC13, AC14, AC16, AC18, AC28 b, AC29 c, B
       const generic = harvestKindErrorFromException('visit', new Error('network reset'))
       expect(generic).toEqual({ kind: 'visit', error: 'network reset' })
       expect(generic.isAuthError).toBeUndefined()
+
+      const nonError = harvestKindErrorFromException('visit', 'raw string')
+      expect(nonError).toEqual({ kind: 'visit', error: 'raw string' })
+
+      const withReq = harvestKindErrorFromException(
+        'visit',
+        new SunoServerError('bad gateway', 502, {
+          url: 'https://suno.test/v1/appointments/',
+          params: { limit: '50' },
+        }),
+      )
+      expect(withReq.requestUrl).toBe('https://suno.test/v1/appointments/')
+      expect(withReq.requestParams).toEqual({ limit: '50' })
+    })
+
+    it('finalizeBudgetAbortedHarvest clears pending nested policies when patient_policy completed unscoped and supports metadata profile', async () => {
+      const runUpdates: Record<string, unknown>[] = []
+      const connUpdates: Record<string, unknown>[] = []
+      const ds = {
+        transaction: vi.fn(async (fn: (m: unknown) => Promise<unknown>) =>
+          fn({
+            getRepository: (entity: unknown) => {
+              if (entity === CdrIngestionRun) {
+                return { update: vi.fn(async (_id: string, patch: Record<string, unknown>) => runUpdates.push(patch)) }
+              }
+              if (entity === OrgEhrConnection) {
+                return { update: vi.fn(async (_id: number, patch: Record<string, unknown>) => connUpdates.push(patch)) }
+              }
+              throw new Error('unexpected')
+            },
+          }),
+        ),
+      } as unknown as DataSource
+
+      await finalizeBudgetAbortedHarvest({
+        dataSource: ds,
+        runId: 'run-meta',
+        connectionId: 7,
+        mode: 'incremental',
+        profile: 'metadata',
+        runStartedAt: '2026-09-15T15:00:00.000Z',
+        harvestState: {
+          pendingNestedPolicyPatientEhrIds: ['p1', 'p2'],
+        },
+        kindsSucceeded: new Set(['patient_policy']),
+        policyListWasUnscoped: true,
+        kindErrors: [],
+        summaries: {
+          seen: {},
+          written: {},
+          created: {},
+          updated: {},
+          unchanged: {},
+          skipped: {},
+        },
+      })
+      expect((runUpdates[0]!.errorsSummary as Record<string, unknown>).harvest_profile).toBe(
+        'metadata',
+      )
+      expect(
+        (connUpdates[0]!.harvestState as { pendingNestedPolicyPatientEhrIds?: string[] })
+          .pendingNestedPolicyPatientEhrIds,
+      ).toBeUndefined()
     })
   })
 })

@@ -180,6 +180,25 @@ describe('visitWindow/schedulingRules', () => {
 
       const sorted = sortVisitWindowCandidates(candidates)
       expect(sorted.map((c) => c.orgId)).toEqual([5, 15, 10, 20, 30, 40, 50])
+
+      // Tie-breaker on catch-up orgId when earliestTodayVisitMs matches
+      const tied = sortVisitWindowCandidates([
+        {
+          orgId: 99,
+          trigger: 'catch_up',
+          lastVisitWindowStartedAtMs: null,
+          earliestTodayVisitMs: 10_000,
+          earliestOpenTier1VisitMs: 10_000,
+        },
+        {
+          orgId: 12,
+          trigger: 'catch_up',
+          lastVisitWindowStartedAtMs: null,
+          earliestTodayVisitMs: 10_000,
+          earliestOpenTier1VisitMs: 10_000,
+        },
+      ])
+      expect(tied.map((c) => c.orgId)).toEqual([12, 99])
     })
   })
 
@@ -255,7 +274,7 @@ describe('visitWindow/schedulingRules', () => {
         [
           { counts: { timeBudgetSkips: 2 } },
           { counts: { timeBudgetSkips: 1 } },
-        ] as PlatformJobRun[],
+        ] as unknown as PlatformJobRun[],
       )
       await expect(countRecentConsecutiveTimeBudgetTicks(ds3, 1)).resolves.toBe(3)
       expect(ds3.getRepository).toHaveBeenCalledWith(PlatformJobRun)
@@ -265,7 +284,7 @@ describe('visitWindow/schedulingRules', () => {
         [
           { counts: { timeBudgetSkips: 0 } },
           { counts: { timeBudgetSkips: 2 } },
-        ] as PlatformJobRun[],
+        ] as unknown as PlatformJobRun[],
       )
       await expect(countRecentConsecutiveTimeBudgetTicks(dsBreak, 3)).resolves.toBe(1)
     })

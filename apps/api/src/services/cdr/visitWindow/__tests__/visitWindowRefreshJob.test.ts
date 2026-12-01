@@ -3,8 +3,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { SunoAuthError } from '../../../../cdr/adapters/suno/SunoClient'
 import { AuditLog } from '../../../../entities/AuditLog'
 import { CdrIngestionRun } from '../../../../entities/CdrIngestionRun'
-import { Org } from '../../../../entities/Org'
-import { OrgEhrConnection } from '../../../../entities/OrgEhrConnection'
+import type { Org } from '../../../../entities/Org'
+import type { OrgEhrConnection } from '../../../../entities/OrgEhrConnection'
 import { PlatformJobRun } from '../../../../entities/PlatformJobRun'
 import type { CdrHarvestService } from '../../CdrHarvestService'
 import { HarvestBudgetAbortedError } from '../../harvestAbortOutcome'
@@ -13,7 +13,7 @@ import { LostOrgIngestLeaseError } from '../../orgIngestLease'
 import { runWithJobHeartbeat } from '../../../jobs/jobHeartbeat'
 
 vi.mock('../../staleIngestRuns', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('../../staleIngestRuns')>()
+  const actual = await importOriginal<Record<string, unknown>>()
   return {
     ...actual,
     interruptStaleRunningIngests: vi.fn().mockResolvedValue(0),
@@ -21,7 +21,7 @@ vi.mock('../../staleIngestRuns', async (importOriginal) => {
 })
 
 vi.mock('../../eligibleAutoSyncConnections', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('../../eligibleAutoSyncConnections')>()
+  const actual = await importOriginal<Record<string, unknown>>()
   return {
     ...actual,
     listAutoSyncEligibleConnections: vi.fn(),
@@ -39,7 +39,7 @@ vi.mock('../../sunoFeed/feedCandidates', () => ({
 }))
 
 vi.mock('../../orgIngestLease', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('../../orgIngestLease')>()
+  const actual = await importOriginal<Record<string, unknown>>()
   return {
     ...actual,
     acquireOrgIngestLease: vi.fn(),
@@ -63,7 +63,7 @@ vi.mock('../rosterQuery', () => ({
 }))
 
 vi.mock('../schedulingRules', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('../schedulingRules')>()
+  const actual = await importOriginal<Record<string, unknown>>()
   return {
     ...actual,
     findScheduledActiveOrgIds: vi.fn().mockResolvedValue(new Set<number>()),
@@ -614,7 +614,7 @@ describe('visitWindowRefreshJob + visitWindowOrgPull + heartbeat (QVR-247-AC1..3
       {
         dataSource: ds,
         harvestService: {
-          runHarvest: vi.fn().mockRejectedValue(new SunoAuthError(401, 'secret-token-body')),
+          runHarvest: vi.fn().mockRejectedValue(new SunoAuthError('secret-token-body', undefined, 401)),
         } as unknown as CdrHarvestService,
       },
       {
@@ -654,5 +654,129 @@ describe('visitWindowRefreshJob + visitWindowOrgPull + heartbeat (QVR-247-AC1..3
     expect(errRes).toMatchObject({ status: 'failed', error: 'TypeError' })
     expect(recordVisitWindowAuthFailure).not.toHaveBeenCalled()
     expect(renewOrgIngestLease).not.toHaveBeenCalled()
+
+    // 6. Missing CdrIngestionRun row falls back to failed, non-Error throw falls back to Error
+    const missingRowRes = await runVisitWindowPullForOrg(
+      {
+        dataSource: ds,
+        harvestService: {
+          runHarvest: vi.fn().mockResolvedValue({ runSlug: 'missing-run' }),
+        } as unknown as CdrHarvestService,
+      },
+      {
+        org,
+        connection,
+        sourceRef: 'suno-visit-window-catch-up',
+        trigger: 'catch_up',
+        heldLease: { holder: 'external-qvr-221-lock', onHeartbeat },
+        nowFn,
+        signal: new AbortController().signal,
+      },
+    )
+    expect(missingRowRes.status).toBe('failed')
+
+    const nonErrRes = await runVisitWindowPullForOrg(
+      {
+        dataSource: ds,
+        harvestService: {
+          runHarvest: vi.fn().mockRejectedValue('string-rejection'),
+        } as unknown as CdrHarvestService,
+      },
+      {
+        org,
+        connection,
+        sourceRef: 'suno-visit-window-catch-up',
+        trigger: 'catch_up',
+        heldLease: { holder: 'external-qvr-221-lock', onHeartbeat },
+        nowFn,
+        signal: new AbortController().signal,
+      },
+    )
+    expect(nonErrRes).toMatchObject({ status: 'failed', error: 'Error' })
+  })
+
+  it('handles background lease renewal LostOrgIngestLeaseError, non-lost renew/release errors, external abort, and budget timer expiry', async () => {
+    const now = new Date('2026-09-15T15:00:00.000Z')
+    const c1 = makeOrgConn(1, 'renew-lost')
+    vi.mocked(listAutoSyncEligibleConnections).mockResolvedValue([c1])
+    vi.mocked(loadVisitWindowRoster).mockResolvedValue(
+      new Map([[1, [{ orgId: 1, scheduledAt: now, scheduledEndAt: null, defaultDurationSeconds: null }]]]),
+    )
+
+    // 1. Background lease renew throws transient error once, then LostOrgIngestLeaseError aborts orgAbort
+    vi.mocked(renewOrgIngestLease)
+      .mockRejectedValueOnce(new Error('transient db blip'))
+      .mockRejectedValueOnce(new LostOrgIngestLeaseError(1, 'h-lost'))
+    vi.mocked(releaseOrgIngestLease).mockRejectedValueOnce(new Error('release blip'))
+    vi.mocked(releaseVisitWindowTickLease).mockRejectedValueOnce(new Error('tick release blip'))
+
+    const { ds } = makeMockDataSource()
+    const lostRes = await runVisitWindowRefreshTick({
+      dataSource: ds,
+      encryptedFields: {} as never,
+      platformSettings: makePlatformSettings(),
+      createHarvestService: () =>
+        ({
+          runHarvest: vi.fn(
+            async (_orgId: number, _actor: null, opts: { signal?: AbortSignal }) =>
+              new Promise((_resolve, reject) => {
+                opts.signal?.addEventListener('abort', () => reject(opts.signal?.reason), {
+                  once: true,
+                })
+              }),
+          ),
+        }) as unknown as CdrHarvestService,
+      now: () => now,
+      orgLeaseRenewMs: 5,
+      budgetMs: 5_000,
+      launchReserveMs: 0,
+    })
+    expect(lostRes.results[0]).toMatchObject({ status: 'interrupted', skipReason: 'lost_lease' })
+
+    // 2. Budget timer fires mid-harvest and aborts via HarvestBudgetAbortedError
+    vi.mocked(renewOrgIngestLease).mockResolvedValue(undefined)
+    vi.mocked(releaseOrgIngestLease).mockResolvedValue(undefined)
+    vi.mocked(releaseVisitWindowTickLease).mockResolvedValue(undefined)
+
+    const budgetRes = await runVisitWindowRefreshTick({
+      dataSource: ds,
+      encryptedFields: {} as never,
+      platformSettings: makePlatformSettings(),
+      createHarvestService: () =>
+        ({
+          runHarvest: vi.fn(
+            async (_orgId: number, _actor: null, opts: { signal?: AbortSignal }) =>
+              new Promise((_resolve, reject) => {
+                opts.signal?.addEventListener('abort', () => reject(opts.signal?.reason), {
+                  once: true,
+                })
+              }),
+          ),
+        }) as unknown as CdrHarvestService,
+      now: () => now,
+      budgetMs: 25,
+      launchReserveMs: 0,
+      orgLeaseRenewMs: 1_000,
+    })
+    expect(budgetRes.results[0]).toMatchObject({
+      status: 'skipped',
+      skipReason: 'time-budget',
+      timeBudgetAborted: true,
+    })
+
+    // 3. External signal already aborted -> skips immediately on time-budget
+    const extAc = new AbortController()
+    extAc.abort()
+    const extRes = await runVisitWindowRefreshTick(
+      {
+        dataSource: ds,
+        encryptedFields: {} as never,
+        platformSettings: makePlatformSettings(),
+        createHarvestService: () => ({ runHarvest: vi.fn() }) as unknown as CdrHarvestService,
+        now: () => now,
+      },
+      { signal: extAc.signal },
+    )
+    expect(extRes.results[0]).toMatchObject({ status: 'skipped', skipReason: 'time-budget' })
   })
 })

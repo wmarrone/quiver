@@ -5,6 +5,7 @@ import { CdrAppointmentType } from '../../entities/CdrAppointmentType'
 import { CdrIngestAcquireLatch } from '../../entities/CdrIngestAcquireLatch'
 import { CdrIngestionRun } from '../../entities/CdrIngestionRun'
 import { CdrPatient } from '../../entities/CdrPatient'
+import { CdrSourceCapture } from '../../entities/CdrSourceCapture'
 import { CdrVisit } from '../../entities/CdrVisit'
 import { CdrVisitWindowTickLease } from '../../entities/CdrVisitWindowTickLease'
 import { Org } from '../../entities/Org'
@@ -106,20 +107,49 @@ describeOrSkip(
           ehrPracticeId: `vw-${generateSlug()}`,
         }),
       )
+      const runRepo = AppDataSource.getRepository(CdrIngestionRun)
+      const seedRun = await runRepo.save(
+        runRepo.create({
+          orgId: org.id,
+          ehrSystem: 1,
+          importMechanism: 1,
+          sourceRef: 'suno-incremental-sync',
+          status: 'succeeded',
+          startedAt: new Date(now.getTime() - 3_600_000),
+          finishedAt: new Date(now.getTime() - 3_500_000),
+        }),
+      )
+      const capture = await AppDataSource.getRepository(CdrSourceCapture).save(
+        AppDataSource.getRepository(CdrSourceCapture).create({
+          orgId: org.id,
+          firstRunId: seedRun.id,
+          lastRunId: seedRun.id,
+          ehrSystem: 1,
+          ehrRecordKind: 'visit',
+          ehrRecordId: `cap-${generateSlug()}`,
+          payloadHash: 'a'.repeat(64),
+          hashVersion: 1,
+          rawPayload: {},
+          firstSeenAt: now,
+          lastSeenAt: now,
+        }),
+      )
       const patient = await AppDataSource.getRepository(CdrPatient).save(
         AppDataSource.getRepository(CdrPatient).create({
           orgId: org.id,
+          sourceCaptureId: capture.id,
           ehrSystem: 1,
-          ehrRecordId: `pat-${generateSlug()}`,
-          firstName: 'Test',
-          lastName: 'Roster',
+          ehrId: `pat-${generateSlug()}`,
+          givenName: 'Test',
+          familyName: 'Roster',
         }),
       )
       const apptType = await AppDataSource.getRepository(CdrAppointmentType).save(
         AppDataSource.getRepository(CdrAppointmentType).create({
           orgId: org.id,
+          sourceCaptureId: capture.id,
           ehrSystem: 1,
-          ehrRecordId: `at-${generateSlug()}`,
+          ehrId: `at-${generateSlug()}`,
           name: 'Eval',
           defaultDurationSeconds: 2700,
         }),
@@ -131,8 +161,9 @@ describeOrSkip(
           orgId: org.id,
           patientId: patient.id,
           appointmentTypeId: apptType.id,
+          sourceCaptureId: capture.id,
           ehrSystem: 1,
-          ehrRecordId: `v1-${generateSlug()}`,
+          ehrId: `v1-${generateSlug()}`,
           scheduledAt: new Date('2026-09-15T15:30:00.000Z'),
           scheduledEndAt: null,
           status: 'cancelled',
@@ -142,8 +173,9 @@ describeOrSkip(
           orgId: org.id,
           patientId: patient.id,
           appointmentTypeId: apptType.id,
+          sourceCaptureId: capture.id,
           ehrSystem: 1,
-          ehrRecordId: `v2-${generateSlug()}`,
+          ehrId: `v2-${generateSlug()}`,
           scheduledAt: new Date('2026-09-15T15:30:00.000Z'),
           scheduledEndAt: null,
           status: 'scheduled',
@@ -208,7 +240,6 @@ describeOrSkip(
       await releaseOrgIngestLease(AppDataSource, org.id, schedHolder)
 
       // Real cdr_ingestion_run queries: stale 90s visit-window sweep vs scheduled-active & catch-up dedup
-      const runRepo = AppDataSource.getRepository(CdrIngestionRun)
       const staleVwRun = await runRepo.save(
         runRepo.create({
           orgId: org.id,

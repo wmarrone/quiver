@@ -154,4 +154,33 @@ describe('visitWindow/tickLease (QVR-247-AC28 a, RD247P-9)', () => {
     expect(renewCalls).toHaveLength(2)
     expect(onHardExit).not.toHaveBeenCalled()
   })
+
+  it('logs renewal errors without crashing and works when onHardExit is omitted', async () => {
+    vi.useFakeTimers()
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    const startMs = new Date('2026-09-15T15:00:00.000Z').getTime()
+    vi.setSystemTime(startMs)
+    const failingDs = {
+      createQueryBuilder: () => ({
+        update: vi.fn().mockReturnThis(),
+        set: vi.fn().mockReturnThis(),
+        where: vi.fn().mockReturnThis(),
+        execute: vi.fn().mockRejectedValue(new Error('renew failed')),
+      }),
+    } as unknown as DataSource
+
+    const guard = startTickLeaseGuard({
+      dataSource: failingDs,
+      holder: 'holder-err',
+      startedAtMs: startMs,
+      nowFn: () => new Date(),
+    })
+    await vi.advanceTimersByTimeAsync(30_000)
+    expect(errSpy).toHaveBeenCalledWith(
+      expect.stringContaining('tick-lease-renew-error'),
+      expect.any(Error),
+    )
+    guard.stop()
+    errSpy.mockRestore()
+  })
 })

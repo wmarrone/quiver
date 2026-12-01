@@ -466,4 +466,62 @@ describe('scheduledHarvestPriority + visit-window lease coordination (QVR-247-AC
     // Unrelated org's running row is untouched
     expect(state.runs[1]!.status).toBe('running')
   })
+
+  it('throws when latch id=1 is missing and handles real default sleep + abort signal', async () => {
+    const missingDs = {
+      transaction: vi.fn(async (fn: (m: unknown) => Promise<unknown>) =>
+        fn({ getRepository: () => ({ findOne: vi.fn(async () => null) }) }),
+      ),
+    } as unknown as DataSource
+    await expect(
+      withScheduledHarvestPriority(missingDs, 'h1', async () => 'never'),
+    ).rejects.toThrow(/cdr_ingest_acquire_latch id=1 is missing/i)
+
+    // Real default sleepForPriorityPoll wakes up cleanly AND exits early on AbortSignal
+    const { ds } = makeInMemoryLeaseDs()
+    const now = new Date()
+    const vwHolder = createVisitWindowLeaseHolder()
+    const caps = { maxConcurrent: 1, maxConcurrentHeavy: 1 }
+    await acquireOrgIngestLease(ds, {
+      orgId: 1,
+      holder: vwHolder,
+      class: 'incremental',
+      countTowardCap: true,
+      caps,
+      now,
+      leaseMs: 600_000,
+      yieldToScheduled: true,
+    })
+
+    const ac = new AbortController()
+    setTimeout(() => ac.abort(), 15)
+    const abortedRes = await withScheduledHarvestPriority(ds, 'sched-abort', () =>
+      acquireScheduledOrgIngestLeaseWithWait(ds, {
+        orgId: 2,
+        holder: 'sched-abort',
+        class: 'incremental',
+        countTowardCap: true,
+        caps,
+        nowFn: () => now,
+        waitMs: 5_000,
+        pollMs: 2_000,
+        signal: ac.signal,
+      }),
+    )
+    expect(abortedRes).toEqual({ ok: false, reason: 'concurrency-cap', blockedByVisitWindow: true })
+
+    // Short normal timer completion in default sleep
+    const timedOut = await withScheduledHarvestPriority(ds, 'sched-short', () =>
+      acquireScheduledOrgIngestLeaseWithWait(ds, {
+        orgId: 2,
+        holder: 'sched-short',
+        class: 'incremental',
+        countTowardCap: true,
+        caps,
+        waitMs: 15,
+        pollMs: 5,
+      }),
+    )
+    expect(timedOut).toEqual({ ok: false, reason: 'concurrency-cap', blockedByVisitWindow: true })
+  })
 })
