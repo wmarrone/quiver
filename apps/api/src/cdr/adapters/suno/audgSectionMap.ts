@@ -5,6 +5,7 @@ import {
   type audgSpeechSectionV1Schema,
   canonicalizeTonePointStatus,
   isToneThreshold,
+  isUnsupportedSpeechSignalOutput,
   type AudgDataV1,
 } from '@quiver/types'
 import { isRecord } from './guards'
@@ -195,12 +196,6 @@ function speechPointsRaw(
     }
   }
   return undefined
-}
-
-const UNSUPPORTED_SPEECH_SIGNAL_OUTPUT = /^(unknown|nosignaloutput)$/i
-
-function isUnsupportedSpeechSignalOutput(raw: unknown): boolean {
-  return typeof raw === 'string' && UNSUPPORTED_SPEECH_SIGNAL_OUTPUT.test(raw.trim())
 }
 
 function speechSectionFromElement(

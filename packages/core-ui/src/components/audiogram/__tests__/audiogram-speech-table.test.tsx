@@ -188,7 +188,7 @@ describe('AudiogramSpeechTable', () => {
     expect(cells['Binaural']).toEqual(['—', '—', '—', '—', '1000 Midline'])
   })
 
-  it('QVR-274: excludes OTHER, Unknown, and NoSignalOutput placeholder speech slots from table and presence', () => {
+  it('QVR-274: excludes Unknown and NoSignalOutput placeholder speech slots while keeping non-placeholder OTHER outputs', () => {
     const phantomOnly: AudgDataV1 = {
       noahStandardVersion: '500',
       ears: [],
@@ -209,6 +209,7 @@ describe('AudiogramSpeechTable', () => {
         {
           earSide: 'unknown',
           stimulusOutput: 'OTHER',
+          conditions: { StimulusSignalOutput: ' Unknown ' },
           points: [{ stimulusLevelDb: 0, scorePercent: 0 }],
         },
       ],
@@ -228,6 +229,14 @@ describe('AudiogramSpeechTable', () => {
     )
     expect(container.querySelector('table')).toBeNull()
 
+    const realVendorOther = {
+      earSide: 'left' as const,
+      stimulusOutput: 'OTHER' as const,
+      conditions: { StimulusSignalOutput: 'VendorCustomTransducer' },
+      points: [{ stimulusLevelDb: 55, scorePercent: 92 }],
+    }
+    expect(isDisplayableSpeechSection(realVendorOther)).toBe(true)
+
     const mixed: AudgDataV1 = {
       ...phantomOnly,
       speechDiscrimination: [
@@ -237,13 +246,15 @@ describe('AudiogramSpeechTable', () => {
           transducer: 'headphone',
           points: [{ scorePercent: 88 }, { stimulusLevelDb: 45 }, {}],
         },
+        realVendorOther,
         ...phantomOnly.speechDiscrimination!,
       ],
     }
     render(<AudiogramSpeechTable audg={mixed} displayKey={ALL_ON_AUDIOGRAM_DISPLAY_KEY} />)
     const table = screen.getByRole('table', { name: 'Speech results' })
-    expect(rowHeaders(table)).toEqual(['Right AC, headphone'])
+    expect(rowHeaders(table)).toEqual(['Right AC, headphone', 'Left'])
     expect(rowTextByHeader(table)['Right AC, headphone']).toEqual(['88, 45, —'])
+    expect(rowTextByHeader(table)['Left']).toEqual(['92 at 55'])
   })
 
   it('orders plain ear rows Right, Left, Binaural, then unknown Ear N fallback', () => {

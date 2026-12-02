@@ -1947,6 +1947,7 @@ export {
   isAidedHearingInstrumentCondition,
   isNoResponseStatus,
   isToneThreshold,
+  isUnsupportedSpeechSignalOutput,
   toneThresholdPoints,
   AUDG_TONE_POINT_STATUSES,
   type AudgDataV1,

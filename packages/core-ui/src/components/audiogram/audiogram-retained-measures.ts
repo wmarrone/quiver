@@ -1,19 +1,16 @@
-import type { AudgDataV1 } from '@quiver/types'
+import { isUnsupportedSpeechSignalOutput, type AudgDataV1 } from '@quiver/types'
 
 type SpeechSection = NonNullable<AudgDataV1['speechDiscrimination']>[number]
 
-const UNSUPPORTED_SPEECH_SIGNAL_OUTPUT = /^(unknown|nosignaloutput)$/i
-
 /**
  * True when a speech section carries at least one point and is not an unsupported
- * placeholder slot (Unknown / NoSignalOutput / OTHER).
+ * placeholder slot (`Unknown` / `NoSignalOutput`).
  */
 export function isDisplayableSpeechSection(section: SpeechSection): boolean {
   if (section.points.length === 0) return false
-  if (section.stimulusOutput === 'OTHER') return false
   const rawOutput =
     section.conditions?.StimulusSignalOutput ?? section.conditions?.stimulusSignalOutput
-  return !(typeof rawOutput === 'string' && UNSUPPORTED_SPEECH_SIGNAL_OUTPUT.test(rawOutput.trim()))
+  return !isUnsupportedSpeechSignalOutput(rawOutput)
 }
 
 function toneSectionHasPoint(sections: AudgDataV1['uncomfortableLevel'] | undefined): boolean {

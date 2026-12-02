@@ -7,6 +7,7 @@ import {
   isAidedHearingInstrumentCondition,
   isNoResponseStatus,
   isToneThreshold,
+  isUnsupportedSpeechSignalOutput,
   toneThresholdPoints,
 } from '../audgDataV1.js'
 
@@ -271,5 +272,19 @@ describe('isAidedHearingInstrumentCondition', () => {
     expect(isAidedHearingInstrumentCondition('Unaided')).toBe(false)
     expect(isAidedHearingInstrumentCondition('Aided')).toBe(true)
     expect(isAidedHearingInstrumentCondition('aided_1')).toBe(true)
+  })
+})
+
+describe('isUnsupportedSpeechSignalOutput', () => {
+  it('matches only Unknown and NoSignalOutput placeholder tokens case-insensitively', () => {
+    expect(isUnsupportedSpeechSignalOutput('Unknown')).toBe(true)
+    expect(isUnsupportedSpeechSignalOutput(' unknown ')).toBe(true)
+    expect(isUnsupportedSpeechSignalOutput('NoSignalOutput')).toBe(true)
+    expect(isUnsupportedSpeechSignalOutput(' nosignaloutput ')).toBe(true)
+    expect(isUnsupportedSpeechSignalOutput('AirConductorLeft')).toBe(false)
+    expect(isUnsupportedSpeechSignalOutput('VendorCustomOutput')).toBe(false)
+    expect(isUnsupportedSpeechSignalOutput('')).toBe(false)
+    expect(isUnsupportedSpeechSignalOutput(undefined)).toBe(false)
+    expect(isUnsupportedSpeechSignalOutput(null)).toBe(false)
   })
 })
