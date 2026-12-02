@@ -770,12 +770,22 @@ const ACTIVE_LICENSED_VALUE_RUNNERS: Partial<Record<Himsa13RecordId, () => AudgD
   HIMSA46: () => {
     const audg = projectSingleLicensedAudiogram('HIMSA46')
     expect(audg.noahStandardVersion).toBe('502')
+    expect(pointAt(findEar(audg, 'right', 'AC'), 500)).toMatchObject({
+      levelDb: 0,
+      masked: false,
+    })
     expect(pointAt(findEar(audg, 'right', 'AC'), 1000)).toMatchObject({
       levelDb: 0,
+      masked: true,
       maskingLevelDb: 0,
+    })
+    expect(pointAt(findEar(audg, 'left', 'AC'), 500)).toMatchObject({
+      levelDb: 10,
+      masked: false,
     })
     expect(pointAt(findEar(audg, 'left', 'AC'), 1000)).toMatchObject({
       levelDb: 10,
+      masked: true,
       maskingLevelDb: 0,
     })
     expect(pointAt(findEar(audg, 'binaural', 'AC'), 1000).levelDb).toBe(15)
