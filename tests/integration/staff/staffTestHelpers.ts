@@ -1,3 +1,4 @@
+import { Readable } from 'node:stream'
 import {
   generateSlug,
   NONCLINICAL_SCOPE_BY_KEY,
@@ -45,6 +46,12 @@ export function makeStaffStorageMock(): DocumentStorageService {
       exists: true,
       contentLength: 1024,
       contentType: 'application/pdf',
+      versionId: null,
+      etag: null,
+    }),
+    openObjectRead: async () => ({
+      body: Readable.from(Buffer.from(pdfBytes)),
+      contentLength: 1024,
     }),
     getObjectBytes: async () => ({
       bytes: pdfBytes,

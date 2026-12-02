@@ -1,7 +1,7 @@
 {
   "default": {
     "fingerprint": "938fc39c570fa6fc318d2b11d22a469f76af6a676b11b7fbcc8ea884fbd2e73f",
-    "dump_sha256": "7ed43071c494379aa948f9105afc1baf0cd2a17d0a3d88510531cd3e50627547",
+    "dump_sha256": "baed8f763889119bb832aa144ab2c29a5cd99705e42903db502f6ad29aad9418",
     "json_key_drops": [
       {
         "table": "cdr_patient_measure",
@@ -13,7 +13,7 @@
   },
   "small_pages": {
     "fingerprint": "938fc39c570fa6fc318d2b11d22a469f76af6a676b11b7fbcc8ea884fbd2e73f",
-    "dump_sha256": "7ed43071c494379aa948f9105afc1baf0cd2a17d0a3d88510531cd3e50627547",
+    "dump_sha256": "baed8f763889119bb832aa144ab2c29a5cd99705e42903db502f6ad29aad9418",
     "json_key_drops": [
       {
         "table": "cdr_patient_measure",
