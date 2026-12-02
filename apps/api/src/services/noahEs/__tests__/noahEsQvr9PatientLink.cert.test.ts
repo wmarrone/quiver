@@ -268,7 +268,9 @@ describe('runNoahEsEventPass dead Noah link', () => {
       manager: { query: async () => [] },
     }
     const fetchEventResource = vi.fn(async (url: string) => {
-      if (url.includes('/action/')) return { kind: 'ok' as const, body: { actionId: 'a1' } }
+      if (url.includes('/action/')) {
+        return { kind: 'ok' as const, body: { actionId: 'a1', dataTypeCode: 1 } }
+      }
       return { kind: 'ok' as const, body: { patientId: chartGuid } }
     })
     const result = await runNoahEsEventPass({
@@ -281,7 +283,18 @@ describe('runNoahEsEventPass dead Noah link', () => {
         persistPatient: vi.fn(async () => ({ kind: 'guid_reuse' as const })),
         runCollapse: vi.fn(),
       } as never,
-      connections: { readGrantForHarvest: vi.fn() } as never,
+      connections: {
+        readGrantForHarvest: vi.fn(async () => ({
+          connected: true,
+          operatorStatus: 'connected_full' as const,
+          grantedDataTypeCodes: [1],
+        })),
+        readSavedGrant: vi.fn(async () => ({
+          connected: true,
+          operatorStatus: 'connected_full' as const,
+          grantedDataTypeCodes: [1],
+        })),
+      } as never,
     })
     expect(result.outcome).not.toBe('failed')
     expect(event.status).toBe('failed')

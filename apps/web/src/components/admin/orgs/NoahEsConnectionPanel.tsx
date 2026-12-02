@@ -491,10 +491,16 @@ function HarvestStatus({
         {harvest == null ? <p className="text-sm">No harvest yet.</p> : null}
         {harvest != null ? (
           <p className="text-sm" role="status">
-            {harvestLabel(harvest.status)}. Patients {harvest.patientsSeen}. Failed{' '}
-            {harvest.patientsFailed}. Actions {harvest.actionsCaptured}. Measures{' '}
-            {harvest.measuresWritten}. Measure writes failed {harvest.measuresFailed}. Capture only{' '}
-            {harvest.actionsCaptureOnly}. Skipped {harvest.actionsSkippedDenied}.
+            {harvest.status === 'stopped' && harvest.stopReason === 'not_connected' ? (
+              `${harvestLabel(harvest.status)}.`
+            ) : (
+              <>
+                {harvestLabel(harvest.status)}. Patients {harvest.patientsSeen}. Failed{' '}
+                {harvest.patientsFailed}. Actions {harvest.actionsCaptured}. Measures{' '}
+                {harvest.measuresWritten}. Measure writes failed {harvest.measuresFailed}. Capture
+                only {harvest.actionsCaptureOnly}. Skipped {harvest.actionsSkippedDenied}.
+              </>
+            )}
           </p>
         ) : null}
         {harvest != null && parseRejectedLine(harvest.parseRejected ?? {}) != null ? (
@@ -606,6 +612,8 @@ function harvestLabel(status: NoahEsHarvestRunSummary['status']): string {
       return 'Succeeded'
     case 'partial':
       return 'Partial'
+    case 'stopped':
+      return 'Stopped'
     case 'failed':
       return 'Failed'
     case 'interrupted':

@@ -40,6 +40,8 @@ export interface NoahEsStore {
    */
   recordUnconnectedFailure(connectionId: number, tenantId: string): Promise<void>
   saveRequest(row: NoahEsAuthorizationRequest): Promise<NoahEsAuthorizationRequest>
+  /** Mark queued events quietly ignored when a practice leaves connected. */
+  ignorePendingEvents?(connectionId: number, outcome: string, now: Date): Promise<void>
   transaction<T>(fn: (store: NoahEsStore) => Promise<T>): Promise<T>
 }
 
@@ -149,6 +151,21 @@ export class TypeOrmNoahEsStore implements NoahEsStore {
 
   async saveRequest(row: NoahEsAuthorizationRequest): Promise<NoahEsAuthorizationRequest> {
     return this.db.getRepository(NoahEsAuthorizationRequest).save(row)
+  }
+
+  async ignorePendingEvents(connectionId: number, outcome: string, now: Date): Promise<void> {
+    await this.db.query(
+      `UPDATE \`noah_es_event\`
+       SET \`status\` = 'ignored',
+           \`outcome\` = ?,
+           \`last_error\` = NULL,
+           \`finished_at\` = ?,
+           \`heartbeat_at\` = ?,
+           \`claimed_by\` = NULL,
+           \`run_id\` = NULL
+       WHERE \`connection_id\` = ? AND \`status\` = 'pending'`,
+      [outcome, now, now, connectionId],
+    )
   }
 
   async transaction<T>(fn: (store: NoahEsStore) => Promise<T>): Promise<T> {

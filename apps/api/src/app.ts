@@ -83,7 +83,10 @@ import { createNoahEsWebhookRouter } from './routes/noahEsWebhook'
 import { NoahEsWebhookService } from './services/noahEs/NoahEsWebhookService'
 import { createProductionNoahEsStack, noahEsFieldCipher } from './services/noahEs/noahEsProduction'
 import { TypeOrmNoahEsStore } from './services/noahEs/noahEsStore'
-import { runNoahEsEventPass } from './services/noahEs/noahEsEventDrain'
+import {
+  createNoahEsSystemGrantAudit,
+  runNoahEsEventPass,
+} from './services/noahEs/noahEsEventDrain'
 import { isAcceptingNewIngest } from './services/cdr/ingestRunRegistry'
 import { getApiIngestLeaseHolder } from './services/cdr/orgIngestLease'
 import {
@@ -364,7 +367,13 @@ export async function createApp(
                   noahStack.harvest.runCollapse(orgSlug, orgId, lease),
               },
               connections: {
-                readGrantForHarvest: (orgSlug) => noahStack.connection.readGrantForHarvest(orgSlug),
+                readGrantForHarvest: (orgSlug, trigger) =>
+                  noahStack.connection.readGrantForHarvest(
+                    orgSlug,
+                    createNoahEsSystemGrantAudit(dataSource, trigger ?? 'event_drain'),
+                    { trigger: trigger ?? 'event_drain' },
+                  ),
+                readSavedGrant: (orgSlug) => noahStack.connection.readSavedGrant(orgSlug),
               },
             }),
           )

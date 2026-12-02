@@ -228,42 +228,55 @@ export class NoahEsHarvestService {
     try {
       let grant: Awaited<ReturnType<NoahEsConnectionService['readGrantForHarvest']>>
       try {
-        grant = await this.deps.connections.readGrantForHarvest(orgSlug, async (event) => {
-          try {
-            await appendAuditEvent(this.deps.dataSource, {
-              action: event.action,
-              actorUserId: run.actorUserId,
-              actorOrgId: event.actorOrgId,
-              effectiveOrgId: event.actorOrgId,
-              resourceType: event.resourceType,
-              resourceId: event.resourceId,
-              details: { requestSlug: event.requestSlug, outcome: event.outcome },
-              ipAddress: '127.0.0.1',
-              requestPath: '/internal/noah-es-harvest',
-              requestMethod: 'POST',
-            })
-          } catch (auditErr) {
-            console.error(
-              'NOAH ES harvest audit failed',
-              auditErr instanceof Error ? auditErr.name : 'error',
-            )
-          }
-        })
+        const trigger = run.actorUserId == null ? 'collapse_harvest' : 'harvest'
+        grant = await this.deps.connections.readGrantForHarvest(
+          orgSlug,
+          async (event) => {
+            try {
+              await appendAuditEvent(this.deps.dataSource, {
+                action: event.action,
+                actorUserId: run.actorUserId,
+                actorOrgId: event.actorOrgId,
+                effectiveOrgId: event.actorOrgId,
+                resourceType: event.resourceType,
+                resourceId: event.resourceId,
+                details: {
+                  requestSlug: event.requestSlug,
+                  outcome: event.outcome,
+                  ...(event.trigger != null ? { trigger: event.trigger } : {}),
+                },
+                ipAddress: '127.0.0.1',
+                requestPath: '/internal/noah-es-harvest',
+                requestMethod: 'POST',
+              })
+            } catch (auditErr) {
+              console.error(
+                'NOAH ES harvest audit failed',
+                auditErr instanceof Error ? auditErr.name : 'error',
+              )
+            }
+          },
+          { trigger },
+        )
       } catch (err) {
         if (err instanceof NoahEsClientCredentialsRejected) {
           counts.credentialsRejected = true
           counts.stopReason = 'credentials_rejected'
-        } else if (err instanceof NoahEsNotConnectedError) {
-          counts.stopReason = 'not_connected'
-        } else {
-          counts.stopReason = 'list_failed'
+          await this.settle(run, counts, 'failed')
+          return
         }
+        if (err instanceof NoahEsNotConnectedError) {
+          counts.stopReason = 'not_connected'
+          await this.settle(run, counts, 'stopped')
+          return
+        }
+        counts.stopReason = 'list_failed'
         await this.settle(run, counts, 'failed')
         return
       }
       if (!grant.connected) {
         counts.stopReason = 'not_connected'
-        await this.settle(run, counts, 'failed')
+        await this.settle(run, counts, 'stopped')
         return
       }
       const org = await this.deps.dataSource.getRepository(Org).findOneByOrFail({ id: grant.orgId })
@@ -588,7 +601,7 @@ export class NoahEsHarvestService {
   private async settle(
     run: CdrIngestionRun,
     counts: NoahEsHarvestCounts,
-    status: 'succeeded' | 'partial' | 'failed' | 'interrupted',
+    status: 'succeeded' | 'partial' | 'stopped' | 'failed' | 'interrupted',
   ): Promise<void> {
     run.status = status
     run.finishedAt = new Date()
@@ -674,6 +687,7 @@ export function harvestRunSummary(run: CdrIngestionRun): NoahEsHarvestRunSummary
     status !== 'running' &&
     status !== 'succeeded' &&
     status !== 'partial' &&
+    status !== 'stopped' &&
     status !== 'failed' &&
     status !== 'interrupted'
   ) {
