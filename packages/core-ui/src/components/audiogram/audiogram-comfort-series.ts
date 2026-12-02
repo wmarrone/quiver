@@ -14,7 +14,7 @@ export type ComfortGlyph = 'M' | 'U'
 
 export type AudiogramComfortPoint = {
   frequencyHz: number
-  /** Null breaks the dashed comfort line across non-threshold statuses (CNT, DNT, NM, Unrecognized). */
+  /** Null breaks the dashed comfort line across non-threshold statuses and unplottable levels. */
   levelDb: number | null
   noResponse: boolean
 }
@@ -58,7 +58,10 @@ function seriesForGlyph(
       const noResponse = isNoResponseStatus(point.status)
       if (noResponse && !includeNoResponse) continue
       const levelDb = plottableComfortDb(point)
-      if (levelDb == null) continue
+      if (levelDb == null) {
+        points.push({ frequencyHz: point.frequencyHz, levelDb: null, noResponse: false })
+        continue
+      }
       points.push({ frequencyHz: point.frequencyHz, levelDb, noResponse })
     }
     if (!points.some((p) => p.levelDb != null)) continue

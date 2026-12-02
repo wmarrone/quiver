@@ -258,6 +258,42 @@ describe('AudiogramChart', () => {
     expect(uGlyphXs[0]!).toBeLessThan(uGlyphXs[1]!)
   })
 
+  it('ignores outlier frequencies above 20 kHz when sizing the frequency axis', () => {
+    const outlierAudg = parseAudgData({
+      noahStandardVersion: '500',
+      ears: [
+        {
+          earSide: 'right',
+          stimulusOutput: 'AC',
+          transducer: 'headphone',
+          tonePoints: [
+            { frequencyHz: 1000, levelDb: 20, status: 'Normal', masked: false },
+            { frequencyHz: 8000, levelDb: 30, status: 'Normal', masked: false },
+            { frequencyHz: 100000, levelDb: 40, status: 'Normal', masked: false },
+          ],
+        },
+      ],
+      mostComfortableLevel: [
+        {
+          earSide: 'right',
+          stimulusOutput: 'AC',
+          tonePoints: [
+            { frequencyHz: 1000, levelDb: 60, status: 'Normal', masked: false },
+            { frequencyHz: 100000, levelDb: 70, status: 'Normal', masked: false },
+          ],
+        },
+      ],
+    })!
+    const { container } = render(<AudiogramChart audg={outlierAudg} />)
+    const ticks = [...container.querySelectorAll('.recharts-cartesian-axis-tick-value')].map(
+      (node) => node.textContent,
+    )
+    expect(ticks).toContain('8000')
+    expect(ticks).not.toContain('12k')
+    expect(ticks).not.toContain('20k')
+    expect(ticks).not.toContain('100k')
+  })
+
   it('pads the frequency axis so edge symbols and offset BC brackets at 125 Hz and 8000 Hz are not clipped', () => {
     const edgeBcAudg = parseAudgData({
       noahStandardVersion: '500',

@@ -7,6 +7,7 @@ export {
   AUDIOGRAM_EAR_COLORS,
   AUDIOGRAM_REFERENCE_EAR_COLORS,
   AUDIOGRAM_FREQUENCY_DOMAIN,
+  AUDIOGRAM_FREQUENCY_MAX_HZ,
   AUDIOGRAM_FREQUENCY_INTER_OCTAVE_TICKS_HZ,
   AUDIOGRAM_FREQUENCY_OCTAVE_TICKS_HZ,
   AUDIOGRAM_FREQUENCY_TICKS_HZ,
@@ -34,6 +35,7 @@ export {
   type AudiogramSpeechDot,
   type AudiogramSpeechThresholdPoint,
   type AudiogramSymbolKind,
+  type EarDisplayLabelOptions,
   type ToChartSeriesOptions,
   type WithheldSplRow,
 } from './audg-data.js'

@@ -11,6 +11,7 @@ import type { AudgDataV1 } from '@quiver/types'
 import {
   AUDIOGRAM_CLINICAL_ASPECT_RATIO,
   AUDIOGRAM_DB_HL_DOMAIN,
+  AUDIOGRAM_FREQUENCY_MAX_HZ,
   AUDIOGRAM_STATUS_MARKER_LANE_DB,
   audiogramDbHlAxisTicks,
   audiogramFrequencyAxisConfig,
@@ -210,12 +211,23 @@ function maxPlottedFrequencyHz(
   let maxHz = 0
   for (const s of series) {
     for (const p of s.points) {
-      if (Number.isFinite(p.frequencyHz) && p.frequencyHz > maxHz) maxHz = p.frequencyHz
+      if (
+        Number.isFinite(p.frequencyHz) &&
+        p.frequencyHz <= AUDIOGRAM_FREQUENCY_MAX_HZ &&
+        p.frequencyHz > maxHz
+      ) {
+        maxHz = p.frequencyHz
+      }
     }
   }
   for (const s of comfortSeries) {
     for (const p of s.points) {
-      if (p.levelDb != null && Number.isFinite(p.frequencyHz) && p.frequencyHz > maxHz) {
+      if (
+        p.levelDb != null &&
+        Number.isFinite(p.frequencyHz) &&
+        p.frequencyHz <= AUDIOGRAM_FREQUENCY_MAX_HZ &&
+        p.frequencyHz > maxHz
+      ) {
         maxHz = p.frequencyHz
       }
     }

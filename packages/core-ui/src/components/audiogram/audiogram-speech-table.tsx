@@ -6,6 +6,7 @@ import {
   type AudgWeberLateralization,
 } from '@quiver/types'
 
+import { earDisplayLabel } from './audg-data.js'
 import {
   AUDIOGRAM_DISPLAY_LEGEND_LABELS,
   type AudiogramDisplayKey,
@@ -70,41 +71,39 @@ function finiteInRange(value: number | undefined, min: number, max: number): num
   return value
 }
 
-function conductionSuffixAndRank(
+function conductionSortRank(
   stimulusOutput: SpeechSection['stimulusOutput'],
   transducer: SpeechSection['transducer'],
-): { suffix: string; rank: number } {
-  if (stimulusOutput === 'AC' && transducer === 'headphone') {
-    return { suffix: ' AC, headphone', rank: 0 }
-  }
-  if (stimulusOutput === 'AC' && transducer === 'insert') {
-    return { suffix: ' AC, insert', rank: 1 }
-  }
-  if (stimulusOutput === 'AC') return { suffix: ' AC', rank: 2 }
-  if (stimulusOutput === 'BC') return { suffix: ' BC', rank: 3 }
-  if (stimulusOutput === 'SF') return { suffix: ' SF', rank: 4 }
-  return { suffix: '', rank: 5 }
+): number {
+  if (stimulusOutput === 'AC' && transducer === 'headphone') return 0
+  if (stimulusOutput === 'AC' && transducer === 'insert') return 1
+  if (stimulusOutput === 'AC') return 2
+  if (stimulusOutput === 'BC') return 3
+  if (stimulusOutput === 'SF') return 4
+  return 5
 }
 
-function earNameAndRank(
-  earSide: SpeechSection['earSide'],
-  index: number,
-): { name: string; rank: number } {
-  if (earSide === 'right') return { name: 'Right', rank: 0 }
-  if (earSide === 'left') return { name: 'Left', rank: 1 }
-  if (earSide === 'binaural') return { name: 'Binaural', rank: 2 }
-  return { name: `Ear ${index + 1}`, rank: 3 }
+function earSortRank(earSide: SpeechSection['earSide']): number {
+  if (earSide === 'right') return 0
+  if (earSide === 'left') return 1
+  if (earSide === 'binaural') return 2
+  return 3
 }
 
 function rowMeta(section: SpeechSection, index: number): SpeechRowMeta {
-  const ear = earNameAndRank(section.earSide, index)
-  const conduction = conductionSuffixAndRank(section.stimulusOutput, section.transducer)
   const aided = isAidedHearingInstrumentCondition(section.hearingInstrumentCondition)
   return {
-    label: `${ear.name}${conduction.suffix}${aided ? ' (aided)' : ''}`,
+    label: earDisplayLabel(
+      section.earSide,
+      index,
+      section.stimulusOutput,
+      section.transducer,
+      section.hearingInstrumentCondition,
+      { includeBinauralConduction: true },
+    ),
     aidedRank: aided ? 1 : 0,
-    conductionRank: conduction.rank,
-    earRank: ear.rank,
+    conductionRank: conductionSortRank(section.stimulusOutput, section.transducer),
+    earRank: earSortRank(section.earSide),
   }
 }
 

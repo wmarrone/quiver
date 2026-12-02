@@ -112,6 +112,9 @@ export const AUDIOGRAM_FREQUENCY_TICKS_HZ = [
 
 export const AUDIOGRAM_FREQUENCY_DOMAIN: [number, number] = [125, 8000]
 
+/** Clinical extended high-frequency ceiling; outlier frequencies above this do not stretch the x-axis. */
+export const AUDIOGRAM_FREQUENCY_MAX_HZ = 20000
+
 export const AUDIOGRAM_DB_HL_TICKS = [
   -10, 0, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100, 110, 120,
 ] as const
@@ -304,18 +307,33 @@ export function resolvePointSymbol(params: {
   return params.masked ? 'ac_left_square' : 'ac_left_cross'
 }
 
+export type EarDisplayLabelOptions = {
+  /** When true, append conduction/transducer details to binaural labels (used by speech tables). */
+  includeBinauralConduction?: boolean
+}
+
 export function earDisplayLabel(
   earSide: AudgEarV1['earSide'],
   index: number,
   stimulusOutput?: AudgEarV1['stimulusOutput'],
   transducer?: AudgEarV1['transducer'],
   hearingInstrumentCondition?: AudgEarV1['hearingInstrumentCondition'],
+  options?: EarDisplayLabelOptions,
 ): string {
   const aidedSuffix = isAidedHearingInstrumentCondition(hearingInstrumentCondition)
     ? ' (aided)'
     : ''
-  if (earSide === 'binaural') return `Binaural${aidedSuffix}`
-  const earName = earSide === 'left' ? 'Left' : earSide === 'right' ? 'Right' : `Ear ${index + 1}`
+  if (earSide === 'binaural' && !options?.includeBinauralConduction) {
+    return `Binaural${aidedSuffix}`
+  }
+  const earName =
+    earSide === 'left'
+      ? 'Left'
+      : earSide === 'right'
+        ? 'Right'
+        : earSide === 'binaural'
+          ? 'Binaural'
+          : `Ear ${index + 1}`
   if (stimulusOutput === 'AC' && transducer === 'headphone') {
     return `${earName} AC, headphone${aidedSuffix}`
   }
@@ -451,11 +469,10 @@ export function audiogramFrequencyAxisConfig(
       interOctaveTicks: [...AUDIOGRAM_FREQUENCY_INTER_OCTAVE_TICKS_HZ, 12000],
     }
   }
-  const upper = maxFrequencyHz <= 20000 ? 20000 : Math.ceil(maxFrequencyHz / 2000) * 2000
   return {
-    domain: [AUDIOGRAM_FREQUENCY_DOMAIN[0], upper],
-    ticks: [...AUDIOGRAM_FREQUENCY_TICKS_HZ, 12000, 16000, upper],
-    octaveTicks: [...AUDIOGRAM_FREQUENCY_OCTAVE_TICKS_HZ, 16000, upper],
+    domain: [AUDIOGRAM_FREQUENCY_DOMAIN[0], AUDIOGRAM_FREQUENCY_MAX_HZ],
+    ticks: [...AUDIOGRAM_FREQUENCY_TICKS_HZ, 12000, 16000, AUDIOGRAM_FREQUENCY_MAX_HZ],
+    octaveTicks: [...AUDIOGRAM_FREQUENCY_OCTAVE_TICKS_HZ, 16000, AUDIOGRAM_FREQUENCY_MAX_HZ],
     interOctaveTicks: [...AUDIOGRAM_FREQUENCY_INTER_OCTAVE_TICKS_HZ, 12000],
   }
 }

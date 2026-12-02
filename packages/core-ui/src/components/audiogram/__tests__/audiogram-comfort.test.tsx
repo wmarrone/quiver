@@ -323,4 +323,50 @@ describe('audiogram comfort series and layer', () => {
     const leftU = texts.find((t) => t.textContent === 'U' && t.getAttribute('fill') === '#0000FF')!
     expect(Number(leftU.getAttribute('x')) - Number(rightU.getAttribute('x'))).toBeCloseTo(12, 3)
   })
+
+  it('breaks the dashed comfort line across out-of-range and SPL comfort points', () => {
+    const audg = parseAudgData({
+      noahStandardVersion: '500',
+      ears: [
+        {
+          earSide: 'right',
+          stimulusOutput: 'AC',
+          tonePoints: [{ frequencyHz: 1000, levelDb: 20, status: 'Normal', masked: false }],
+        },
+      ],
+      uncomfortableLevel: [
+        {
+          earSide: 'right',
+          stimulusOutput: 'AC',
+          tonePoints: [
+            { frequencyHz: 250, levelDb: 95, status: 'Normal', masked: false },
+            { frequencyHz: 500, levelDb: 100, status: 'Normal', masked: false },
+            { frequencyHz: 1000, levelDb: 135, status: 'Normal', masked: false },
+            { frequencyHz: 1500, levelDb: 90, levelUnit: 'spl', status: 'Normal', masked: false },
+            { frequencyHz: 2000, levelDb: 105, status: 'Normal', masked: false },
+            { frequencyHz: 4000, levelDb: 110, status: 'Normal', masked: false },
+          ],
+        },
+      ],
+    })!
+
+    const series = comfortSeriesFromAudg(audg, ALL_ON_AUDIOGRAM_DISPLAY_KEY)
+    expect(series).toHaveLength(1)
+    expect(series[0]?.points).toEqual([
+      { frequencyHz: 250, levelDb: 95, noResponse: false },
+      { frequencyHz: 500, levelDb: 100, noResponse: false },
+      { frequencyHz: 1000, levelDb: null, noResponse: false },
+      { frequencyHz: 1500, levelDb: null, noResponse: false },
+      { frequencyHz: 2000, levelDb: 105, noResponse: false },
+      { frequencyHz: 4000, levelDb: 110, noResponse: false },
+    ])
+
+    const { container } = render(<AudiogramChart audg={audg} />)
+    const comfortLayer = container.querySelector('.audiogram-comfort-layer')!
+    const uPolylines = comfortLayer.querySelectorAll('polyline[data-comfort-glyph="U"]')
+    expect(uPolylines).toHaveLength(2)
+    expect((uPolylines[0]?.getAttribute('points') ?? '').trim().split(/\s+/)).toHaveLength(2)
+    expect((uPolylines[1]?.getAttribute('points') ?? '').trim().split(/\s+/)).toHaveLength(2)
+    expect(comfortLayer.querySelectorAll('text')).toHaveLength(4)
+  })
 })

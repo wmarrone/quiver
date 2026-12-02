@@ -236,8 +236,12 @@ describe('audg-data', () => {
     expect(ehf20k.octaveTicks).toEqual([...AUDIOGRAM_FREQUENCY_OCTAVE_TICKS_HZ, 16000, 20000])
 
     const ehfAbove20k = audiogramFrequencyAxisConfig(21500)
-    expect(ehfAbove20k.domain).toEqual([125, 22000])
-    expect(ehfAbove20k.ticks.at(-1)).toBe(22000)
+    expect(ehfAbove20k.domain).toEqual([125, 20000])
+    expect(ehfAbove20k.ticks.at(-1)).toBe(20000)
+
+    const ehfOutlier = audiogramFrequencyAxisConfig(1_000_000)
+    expect(ehfOutlier.domain).toEqual([125, 20000])
+    expect(ehfOutlier.ticks.at(-1)).toBe(20000)
 
     expect(formatAudiogramFrequencyTick(8000)).toBe('8000')
     expect(formatAudiogramFrequencyTick(12000)).toBe('12k')
@@ -270,6 +274,26 @@ describe('audg-data', () => {
     expect(earDisplayLabel('left', 0, 'AC', 'insert')).toBe('Left AC, insert')
     expect(earDisplayLabel('left', 0, 'SF')).toBe('Left SF')
     expect(earDisplayLabel('binaural', 0, 'AC')).toBe('Binaural')
+    expect(
+      earDisplayLabel('binaural', 0, 'AC', 'headphone', undefined, {
+        includeBinauralConduction: true,
+      }),
+    ).toBe('Binaural AC, headphone')
+    expect(
+      earDisplayLabel('binaural', 0, 'BC', 'bone', undefined, {
+        includeBinauralConduction: true,
+      }),
+    ).toBe('Binaural BC')
+    expect(
+      earDisplayLabel('binaural', 0, 'SF', 'sound_field', 'Aided', {
+        includeBinauralConduction: true,
+      }),
+    ).toBe('Binaural SF (aided)')
+    expect(
+      earDisplayLabel('binaural', 0, undefined, undefined, undefined, {
+        includeBinauralConduction: true,
+      }),
+    ).toBe('Binaural')
     expect(earDisplayLabel('left', 0, 'OTHER')).toBe('Left')
     expect(earDisplayLabel('left', 0, 'OTHER')).not.toContain('OTHER')
   })
