@@ -1,4 +1,5 @@
 import type { StagedDocument } from '@/components/operational/DocumentsStager'
+import { documentFileRejection } from '@/components/operational/documentFileSelect'
 import { useOrgContext } from '@/hooks/useOrgContext'
 import { useApiClient } from '@/providers/ApiClientProvider'
 import type { DocumentsApi, DocumentListQuery } from '@quiver/api-client'
@@ -70,8 +71,15 @@ type UploadBody = Omit<CreateDocumentRequest, 'fileName' | 'contentType' | 'byte
   byteSize?: number
 }
 
+export class DocumentUploadRejected extends Error {
+  constructor(message: string) {
+    super(message)
+    this.name = 'DocumentUploadRejected'
+  }
+}
+
 /**
- * Single-file create → PUT → confirm. Shared by the mutation hook and staged uploads.
+ * Single-file create → presigned POST → confirm. Shared by the mutation hook and staged uploads.
  */
 export async function performDocumentUpload(
   documents: DocumentsApi,
@@ -79,6 +87,8 @@ export async function performDocumentUpload(
   body: UploadBody,
   file: File,
 ): Promise<DocumentResponse> {
+  const rejection = documentFileRejection(file)
+  if (rejection != null) throw new DocumentUploadRejected(rejection)
   const createBody: CreateDocumentRequest = {
     hostType: body.hostType,
     hostSlug: body.hostSlug,
@@ -90,25 +100,17 @@ export async function performDocumentUpload(
     notes: body.notes ?? null,
   }
   const created = await documents.create(createBody, xOrgContext)
-  const legacy = created as typeof created & { uploadUrl?: string }
-  if (created.upload != null) {
-    const form = new FormData()
-    for (const [name, value] of Object.entries(created.upload.fields)) {
-      form.append(name, value)
-    }
-    form.append('file', file)
-    const postRes = await fetch(created.upload.url, { method: 'POST', body: form })
-    if (!postRes.ok) throw new Error(`Upload failed (${postRes.status})`)
-  } else if (typeof legacy.uploadUrl === 'string') {
-    const putRes = await fetch(legacy.uploadUrl, {
-      method: 'PUT',
-      headers: { 'Content-Type': createBody.contentType },
-      body: file,
-    })
-    if (!putRes.ok) throw new Error(`Upload failed (${putRes.status})`)
-  } else {
+  const upload = (created as { upload?: { url: string; fields: Record<string, string> } }).upload
+  if (upload == null) {
     throw new Error('Upload failed (missing credential)')
   }
+  const form = new FormData()
+  for (const [name, value] of Object.entries(upload.fields)) {
+    form.append(name, value)
+  }
+  form.append('file', file)
+  const postRes = await fetch(upload.url, { method: 'POST', body: form })
+  if (!postRes.ok) throw new Error(`Upload failed (${postRes.status})`)
   return documents.confirm(created.document.slug, xOrgContext)
 }
 

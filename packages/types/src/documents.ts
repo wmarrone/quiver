@@ -37,5 +37,10 @@ export function isViewableDocumentContentType(value: string): value is ViewableD
   return VIEWABLE_DOCUMENT_CONTENT_TYPE_SET.has(value)
 }
 
-/** Max upload size (25 MiB). */
-export const DOCUMENT_MAX_BYTES = 25 * 1024 * 1024
+/** Max upload size (100 MiB). Visible copy uses {@link documentMaxSizeLabel}. */
+export const DOCUMENT_MAX_BYTES = 100 * 1024 * 1024
+
+/** User-facing cap. 1 MB = 1,048,576 bytes. */
+export function documentMaxSizeLabel(): string {
+  return `${DOCUMENT_MAX_BYTES / (1024 * 1024)} MB`
+}

@@ -3,7 +3,9 @@ import { useEquipmentList } from '@/hooks/useEquipment'
 import { useLocationsList } from '@/hooks/useLocations'
 import { useOpsLicensesList } from '@/hooks/useOpsLicenses'
 import { useOpsScopePracticesQuery } from '@/hooks/useOpsScopePractices'
-import { useUploadDocumentMutation } from '@/hooks/useDocuments'
+import { DocumentFileField } from '@/components/operational/DocumentFileField'
+import { documentFileRejection } from '@/components/operational/documentFileSelect'
+import { DocumentUploadRejected, useUploadDocumentMutation } from '@/hooks/useDocuments'
 import { useSessionQuery } from '@/hooks/useSession'
 import { useVendorContractsList } from '@/hooks/useVendorContracts'
 import { vendorLabel } from '@/components/operational/masterDataLabels'
@@ -14,7 +16,6 @@ import {
   BUSINESS_EQUIPMENT_TYPE_BY_KEY,
   DOCUMENT_HOST_TYPES,
   DOCUMENT_TYPES,
-  isDocumentContentType,
 } from '@quiver/types'
 import { Button } from '@quiver/core-ui/components/ui/button'
 import {
@@ -116,7 +117,6 @@ export function UploadDocumentDialog({ open, onOpenChange }: UploadDocumentDialo
   }, [
     hostType,
     practiceContext,
-    currentOrgSlug,
     practicesQuery.data?.practices,
     locationsQuery.data,
     equipmentQuery.data,
@@ -157,8 +157,9 @@ export function UploadDocumentDialog({ open, onOpenChange }: UploadDocumentDialo
       toast.error('Choose what this document is associated with.')
       return
     }
-    if (!isDocumentContentType(file.type)) {
-      toast.error('File type not allowed. Use PDF, Word, JPEG, or PNG.')
+    const rejection = documentFileRejection(file)
+    if (rejection != null) {
+      toast.error(rejection)
       return
     }
     const effectiveTitle = title.trim().length > 0 ? title.trim() : file.name
@@ -176,8 +177,17 @@ export function UploadDocumentDialog({ open, onOpenChange }: UploadDocumentDialo
       toast.success('Document uploaded.')
       onOpenChange(false)
       resetForm()
-    } catch {
-      toast.error('Could not upload document.')
+    } catch (err) {
+      toast.error(
+        err instanceof DocumentUploadRejected ? err.message : 'Could not upload document.',
+      )
+    }
+  }
+
+  function onFile(next: File | null) {
+    setFile(next)
+    if (next != null && title.trim().length === 0) {
+      setTitle(next.name.replace(/\.[^.]+$/, ''))
     }
   }
 
@@ -194,9 +204,7 @@ export function UploadDocumentDialog({ open, onOpenChange }: UploadDocumentDialo
       <DialogContent>
         <DialogHeader>
           <DialogTitle>Add document</DialogTitle>
-          <DialogDescription>
-            PDF, Word, JPEG, or PNG. Max 25 MB. Choose what the file is associated with.
-          </DialogDescription>
+          <DialogDescription>Choose what the file is associated with.</DialogDescription>
         </DialogHeader>
         <div className="grid gap-4 py-2">
           <div className="grid gap-2">
@@ -239,21 +247,12 @@ export function UploadDocumentDialog({ open, onOpenChange }: UploadDocumentDialo
               </Select>
             </div>
           ) : null}
-          <div className="grid gap-2">
-            <Label htmlFor="org-doc-file">File</Label>
-            <Input
-              id="org-doc-file"
-              type="file"
-              accept=".pdf,.doc,.docx,.jpg,.jpeg,.png,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document,image/jpeg,image/png"
-              onChange={(e) => {
-                const f = e.target.files?.[0] ?? null
-                setFile(f)
-                if (f != null && title.trim().length === 0) {
-                  setTitle(f.name.replace(/\.[^.]+$/, ''))
-                }
-              }}
-            />
-          </div>
+          <DocumentFileField
+            id="org-doc-file"
+            file={file}
+            disabled={uploadMut.isPending}
+            onChange={onFile}
+          />
           <div className="grid gap-2">
             <Label htmlFor="org-doc-title">Title</Label>
             <Input id="org-doc-title" value={title} onChange={(e) => setTitle(e.target.value)} />

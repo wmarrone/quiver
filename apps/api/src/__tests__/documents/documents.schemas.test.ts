@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { createDocumentRequestSchema, DOCUMENT_MAX_BYTES } from '@quiver/types'
+
+const ONE_HUNDRED_MIB = 100 * 1024 * 1024
 import { parseBody } from '../../util/zodBody'
 
 describe('document request schemas via parseBody', () => {
@@ -37,6 +39,36 @@ describe('document request schemas via parseBody', () => {
       createDocumentRequestSchema,
     )
     expect(parsed.ok).toBe(false)
+  })
+
+  it('QVR-180-API-01 accepts 100 MiB and rejects one byte over', () => {
+    expect(DOCUMENT_MAX_BYTES).toBe(ONE_HUNDRED_MIB)
+    const accepted = parseBody(
+      {
+        hostType: 'location',
+        hostSlug: 'abcdefghijklmnopqr1234',
+        documentType: 'contract',
+        title: 'Policy',
+        fileName: 'policy.pdf',
+        contentType: 'application/pdf',
+        byteSize: ONE_HUNDRED_MIB,
+      },
+      createDocumentRequestSchema,
+    )
+    expect(accepted.ok).toBe(true)
+    const rejected = parseBody(
+      {
+        hostType: 'location',
+        hostSlug: 'abcdefghijklmnopqr1234',
+        documentType: 'contract',
+        title: 'Policy',
+        fileName: 'policy.pdf',
+        contentType: 'application/pdf',
+        byteSize: ONE_HUNDRED_MIB + 1,
+      },
+      createDocumentRequestSchema,
+    )
+    expect(rejected.ok).toBe(false)
   })
 
   it('rejects oversized byteSize', () => {

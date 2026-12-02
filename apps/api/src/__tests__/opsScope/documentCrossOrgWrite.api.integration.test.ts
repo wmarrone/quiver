@@ -48,7 +48,7 @@ const storage = {
     contentLength: 1024,
     contentType: 'application/pdf',
   }),
-  getObjectBytes: async () => ({ bytes: new Uint8Array([1]), contentType: 'application/pdf' }),
+  openObjectRead: async () => null,
 } as unknown as DocumentStorageService
 
 async function makeOrg(name: string, type: number): Promise<Org> {
