@@ -1,0 +1,9 @@
+{
+  "_comment": "Human developers whose merge of a '(plan only)' PR may satisfy the QVR Build Plan Approved gate. Match is by numeric GitHub user id (merged_by.id), never login. Bots and [bot] accounts are never listed. Changes need a PR Mark merges (CODEOWNERS: /.github/ -> @mark-arrowaud).",
+  "developers": [
+    {
+      "github_id": 278508087,
+      "name": "Mark"
+    }
+  ]
+}
