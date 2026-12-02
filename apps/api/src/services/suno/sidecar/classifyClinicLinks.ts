@@ -1,19 +1,13 @@
-export type SunoSidecarClinicMatch = {
-  orgSlug: string
-  orgName: string
-  locationSlug: string
-  locationName: string
-}
+import type { SunoSidecarClinicMatch, SunoSidecarClinicResponse } from '@quiver/types'
+
+export type { SunoSidecarClinicMatch, SunoSidecarClinicResponse }
 
 export type SunoSidecarClinicLink = SunoSidecarClinicMatch & {
   orgId: number
   accessible: boolean
 }
 
-export type SunoSidecarClinicDecision =
-  | { kind: 'not_linked' }
-  | { kind: 'no_access' }
-  | { kind: 'linked'; matches: SunoSidecarClinicMatch[] }
+export type SunoSidecarClinicDecision = SunoSidecarClinicResponse | { kind: 'no_access' }
 
 /** Org access is the gate. A Suno clinic id the caller cannot open is no_access, not a link. */
 export function classifySunoSidecarClinicLinks(

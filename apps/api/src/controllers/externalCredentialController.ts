@@ -26,6 +26,11 @@ import { Vendor } from '../entities/Vendor'
 import { VendorContract } from '../entities/VendorContract'
 import { PROBLEM_TYPES, sendProblem } from '../middleware/problemJson'
 import { FeatureAccessResolver } from '../services/featureAccess/FeatureAccessResolver'
+import {
+  isRegularNetworkPrincipal,
+  resolveAssignedPractices,
+  type AssignedPracticeScope,
+} from '../services/featureAccess/resolveAssignedPractices'
 import { resolveMasterDataScopeOrgIds } from '../services/masterData/resolveMasterDataScope'
 import { resolveReadableOpsScopeOrgIds } from '../services/operational/readableOpsScope'
 import {
@@ -68,32 +73,79 @@ async function assertHostFeature(
   hostType: ExternalCredentialHostTypeKey,
   req: Request,
   res: Response,
+  opts?: { hostOrgId?: number },
 ): Promise<boolean> {
   const featureKey = hostFeatureKey(hostType)
   const resolver = new FeatureAccessResolver(dataSource, p)
-  if (await resolver.isFeatureEnabled(featureKey)) {
-    return true
-  }
-  const audit = req.audit
-  if (audit) {
-    await audit.log(
-      {
-        action: 'AUTHZ_FORBIDDEN',
-        resourceType: 'authorization',
-        resourceId: p.userId,
-        details: { reason: `feature_gate:host:${hostType}:${featureKey}` },
-      },
-      p,
+  const evalResult = await resolver.evaluateFeatureGrant(featureKey)
+  if (!evalResult.granted) {
+    const decisionReason = evalResult.reason
+    const audit = req.audit
+    if (audit) {
+      await audit.log(
+        {
+          action: 'AUTHZ_FORBIDDEN',
+          resourceType: 'authorization',
+          resourceId: p.userId,
+          details: {
+            reason: `feature_gate:host:${hostType}:${featureKey}`,
+            decisionReason,
+          },
+        },
+        p,
+      )
+    }
+    sendProblem(
+      res,
+      403,
+      PROBLEM_TYPES.forbidden,
+      'Access denied',
+      'You do not have access to external credentials for this record type.',
+      { reason: decisionReason },
     )
+    return false
   }
-  sendProblem(
-    res,
-    403,
-    PROBLEM_TYPES.forbidden,
-    'Access denied',
-    'You do not have access to external credentials for this record type.',
-  )
-  return false
+  if (hostType !== 'vendor' && opts?.hostOrgId != null && isRegularNetworkPrincipal(p)) {
+    const assigned = await resolveAssignedPractices(dataSource, p, featureKey)
+    if (assigned.kind === 'practices' && opts.hostOrgId === p.orgId) {
+      const audit = req.audit
+      if (audit) {
+        await audit.log(
+          {
+            action: 'AUTHZ_FORBIDDEN',
+            resourceType: 'authorization',
+            resourceId: p.userId,
+            details: {
+              reason: `feature_gate:host:${hostType}:${featureKey}:network_org_subset`,
+              decisionReason: 'practice-not-assigned',
+            },
+          },
+          p,
+        )
+      }
+      sendProblem(
+        res,
+        403,
+        PROBLEM_TYPES.forbidden,
+        'Access denied',
+        'Network-level external credentials require an all-practices assignment.',
+        { reason: 'practice-not-assigned' },
+      )
+      return false
+    }
+  }
+  return true
+}
+
+function credentialOrgAllowedForAssignedScope(
+  principal: Principal,
+  rowOrgId: number,
+  assigned: AssignedPracticeScope,
+): boolean {
+  if (assigned.kind === 'unrestricted') return true
+  if (assigned.kind === 'none') return false
+  if (rowOrgId === principal.orgId) return false
+  return assigned.practiceOrgIds.includes(rowOrgId)
 }
 
 async function resolveHost(
@@ -117,7 +169,14 @@ async function resolveHost(
     }
   }
 
-  const scopeOrgIds = await resolveReadableOpsScopeOrgIds(dataSource, principal)
+  const hostFeatureKeys =
+    hostType === 'equipment'
+      ? (['operational.equipment.manage'] as const)
+      : (['operational.facilities.manage'] as const)
+  const scopeOrgIds = await resolveReadableOpsScopeOrgIds(dataSource, principal, {
+    featureKeys: hostFeatureKeys,
+  })
+  if (scopeOrgIds.length === 0) return null
   switch (hostType) {
     case 'org': {
       const org = await dataSource.getRepository(Org).findOne({
@@ -307,9 +366,23 @@ async function findCredentialInScope(
   principal: Principal,
 ): Promise<ExternalCredential | null> {
   const orgIds = await visibleOrgIds(dataSource, principal)
-  return dataSource.getRepository(ExternalCredential).findOne({
+  if (orgIds.length === 0) return null
+  const row = await dataSource.getRepository(ExternalCredential).findOne({
     where: { slug, orgId: In(orgIds) },
   })
+  if (row == null) return null
+
+  const ht = hostTypeKey(row.hostType)
+  if (ht === 'vendor') return row
+
+  const assigned = await resolveAssignedPractices(dataSource, principal, hostFeatureKey(ht))
+  if (assigned.kind === 'unrestricted') return row
+  // When unassigned, return row so assertHostFeature emits 403.
+  if (assigned.kind === 'none') return row
+  // Network-org host under selected-practices returns row so assertHostFeature emits 403.
+  if (row.orgId === principal.orgId) return row
+  // Practice-owned host must be in this host type's own feature assignment; otherwise 404.
+  return assigned.practiceOrgIds.includes(row.orgId) ? row : null
 }
 
 /**
@@ -446,11 +519,22 @@ export function createExternalCredentialController(deps: ExternalCredentialContr
           return
         }
         const hostType = hostTypeDef.key as ExternalCredentialHostTypeKey
-        if (!(await assertHostFeature(dataSource, p, hostType, req, res))) return
+        if (
+          !(await assertHostFeature(dataSource, p, hostType, req, res, {
+            hostOrgId: hostType === 'org' && hostSlug === p.orgSlug ? p.orgId : undefined,
+          }))
+        ) {
+          return
+        }
 
         const host = await resolveHost(dataSource, hostType, hostSlug, p)
         if (host == null) {
           sendProblem(res, 404, PROBLEM_TYPES.notFound, 'Host not found')
+          return
+        }
+        if (
+          !(await assertHostFeature(dataSource, p, hostType, req, res, { hostOrgId: host.orgId }))
+        ) {
           return
         }
         if (hostType === 'org') {
@@ -506,9 +590,29 @@ export function createExternalCredentialController(deps: ExternalCredentialContr
         order: { label: 'ASC', id: 'ASC' },
       })
 
+      const resolver = new FeatureAccessResolver(dataSource, p)
+      const assignedCache = new Map<FeatureKey, AssignedPracticeScope>()
+      const getAssigned = async (key: FeatureKey): Promise<AssignedPracticeScope> => {
+        const hit = assignedCache.get(key)
+        if (hit != null) return hit
+        const resolved = await resolveAssignedPractices(dataSource, p, key)
+        assignedCache.set(key, resolved)
+        return resolved
+      }
+
       const out: ExternalCredentialResponse[] = []
       for (const row of rows) {
         const ht = hostTypeKey(row.hostType)
+        const fk = hostFeatureKey(ht)
+        if (!(await resolver.isFeatureEnabled(fk))) {
+          continue
+        }
+        if (ht !== 'vendor') {
+          const assigned = await getAssigned(fk)
+          if (!credentialOrgAllowedForAssignedScope(p, row.orgId, assigned)) {
+            continue
+          }
+        }
         if (
           !(await hostVisibleInNonclinicalScope(dataSource, p.nonclinicalScope, ht, row.hostId))
         ) {
@@ -534,11 +638,22 @@ export function createExternalCredentialController(deps: ExternalCredentialContr
       }
       const v = parsed.value
       const hostType = v.hostType as ExternalCredentialHostTypeKey
-      if (!(await assertHostFeature(dataSource, p, hostType, req, res))) return
+      if (
+        !(await assertHostFeature(dataSource, p, hostType, req, res, {
+          hostOrgId: hostType === 'org' && v.hostSlug === p.orgSlug ? p.orgId : undefined,
+        }))
+      ) {
+        return
+      }
 
       const host = await resolveHost(dataSource, hostType, v.hostSlug, p)
       if (host == null) {
         sendProblem(res, 404, PROBLEM_TYPES.notFound, 'Host not found')
+        return
+      }
+      if (
+        !(await assertHostFeature(dataSource, p, hostType, req, res, { hostOrgId: host.orgId }))
+      ) {
         return
       }
       if (hostType === 'org') {
@@ -658,7 +773,7 @@ export function createExternalCredentialController(deps: ExternalCredentialContr
         return
       }
       const ht = hostTypeKey(row.hostType)
-      if (!(await assertHostFeature(dataSource, p, ht, req, res))) return
+      if (!(await assertHostFeature(dataSource, p, ht, req, res, { hostOrgId: row.orgId }))) return
       if (!(await hostVisibleInNonclinicalScope(dataSource, p.nonclinicalScope, ht, row.hostId))) {
         sendOutOfUnitScopeNotFound(res, 'External credential not found')
         return
@@ -743,7 +858,7 @@ export function createExternalCredentialController(deps: ExternalCredentialContr
         return
       }
       const ht = hostTypeKey(row.hostType)
-      if (!(await assertHostFeature(dataSource, p, ht, req, res))) return
+      if (!(await assertHostFeature(dataSource, p, ht, req, res, { hostOrgId: row.orgId }))) return
       if (!(await hostVisibleInNonclinicalScope(dataSource, p.nonclinicalScope, ht, row.hostId))) {
         sendOutOfUnitScopeNotFound(res, 'External credential not found')
         return
@@ -824,7 +939,7 @@ export function createExternalCredentialController(deps: ExternalCredentialContr
         return
       }
       const ht = hostTypeKey(row.hostType)
-      if (!(await assertHostFeature(dataSource, p, ht, req, res))) return
+      if (!(await assertHostFeature(dataSource, p, ht, req, res, { hostOrgId: row.orgId }))) return
       if (!(await hostVisibleInNonclinicalScope(dataSource, p.nonclinicalScope, ht, row.hostId))) {
         sendOutOfUnitScopeNotFound(res, 'External credential not found')
         return
@@ -872,7 +987,7 @@ export function createExternalCredentialController(deps: ExternalCredentialContr
         return
       }
       const ht = hostTypeKey(row.hostType)
-      if (!(await assertHostFeature(dataSource, p, ht, req, res))) return
+      if (!(await assertHostFeature(dataSource, p, ht, req, res, { hostOrgId: row.orgId }))) return
       if (!(await hostVisibleInNonclinicalScope(dataSource, p.nonclinicalScope, ht, row.hostId))) {
         sendOutOfUnitScopeNotFound(res, 'External credential not found')
         return
@@ -933,7 +1048,7 @@ export function createExternalCredentialController(deps: ExternalCredentialContr
         return
       }
       const ht = hostTypeKey(row.hostType)
-      if (!(await assertHostFeature(dataSource, p, ht, req, res))) return
+      if (!(await assertHostFeature(dataSource, p, ht, req, res, { hostOrgId: row.orgId }))) return
       if (!(await hostVisibleInNonclinicalScope(dataSource, p.nonclinicalScope, ht, row.hostId))) {
         sendOutOfUnitScopeNotFound(res, 'External credential not found')
         return

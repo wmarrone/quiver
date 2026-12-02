@@ -3,9 +3,18 @@ import { PLATFORM_ORG_TYPE_CODE } from '@quiver/types'
 import type { DataSource } from 'typeorm'
 import { getAuthSystemAuditOrgId } from '../config/env'
 import { User } from '../entities/User'
-import { composedActingOrgId, isComposedRequest } from '../mcp/composeRequest'
+import {
+  composedActingOrgId,
+  composedConfirmedMeta,
+  isComposedRequest,
+} from '../mcp/composeRequest'
 import { isAssistantBearerReadRoute } from '../mcp/assistantBearerRoutes'
-import { isAssistantBearerWriteRoute } from '../mcp/assistantBearerWriteRoutes'
+import { isAssistantBearerWriteRoute, isNeverAgentPath } from '../mcp/assistantBearerWriteRoutes'
+import {
+  checkAssistantWriteContent,
+  resolveEffectiveOrgForContentCheck,
+  type WriteContentGate,
+} from '../mcp/assistantWriteContentCheck'
 import {
   accessTokenBinding,
   type AssistantGrantService,
@@ -47,6 +56,8 @@ export type AssistantBearerDeps = {
   flagOn: () => Promise<boolean>
   /** `platform.assistant_mcp_write`. Absent or throwing means off. */
   writeOn?: () => Promise<boolean>
+  /** `platform.assistant_mcp_operator`. Absent or throwing means off (fail-closed). */
+  operatorOn?: () => Promise<boolean>
   /** MCP per-IP ceiling. Absent uses the production default of 300. */
   mcpIpPerMinute?: () => Promise<number | 'invalid'>
   limiter: AssistantLimiter
@@ -63,7 +74,7 @@ function bearerToken(req: Request): string | null {
   return token != null && token.length > 0 ? token : null
 }
 
-export type WriteGate = 'allowlist' | 'setting' | 'token' | 'grant' | 'audit'
+export type WriteGate = 'allowlist' | 'setting' | 'token' | 'grant' | 'audit' | WriteContentGate
 
 export const ASSISTANT_WRITE_SCOPE = 'quiver/api.write'
 
@@ -209,6 +220,31 @@ export class AssistantBearerAuthenticator {
       await deny(binding, user.id, user.orgId, grant.id)
       return
     }
+    if (!composed && options.surface !== 'mcp' && user.org?.type === PLATFORM_ORG_TYPE_CODE) {
+      const rawOrgCtx = req.headers['x-org-context']
+      const hasClientOrgContext =
+        typeof rawOrgCtx === 'string'
+          ? rawOrgCtx.trim().length > 0
+          : Array.isArray(rawOrgCtx) && rawOrgCtx.some((v) => v.trim().length > 0)
+      if (hasClientOrgContext) {
+        await this.auditDenial(
+          req,
+          'x_org_context_forbidden',
+          verified.clientId,
+          user.id,
+          grant.id,
+          user.orgId,
+        )
+        sendProblem(
+          res,
+          403,
+          PROBLEM_TYPES.forbidden,
+          'Forbidden',
+          'X-Org-Context is not accepted on direct assistant API requests.',
+        )
+        return
+      }
+    }
     const actingOrgId = composed ? composedActingOrgId(req) : null
     const built = await buildPrincipalForUser(
       this.deps.dataSource,
@@ -229,7 +265,7 @@ export class AssistantBearerAuthenticator {
       return
     }
     const principal = built.principal
-    if (principal.homeOrgType === PLATFORM_ORG_TYPE_CODE) {
+    if (principal.homeOrgType === PLATFORM_ORG_TYPE_CODE && !(await this.operatorSettingOn())) {
       await deny('operator_not_allowed', user.id, user.orgId, grant.id)
       return
     }
@@ -243,12 +279,34 @@ export class AssistantBearerAuthenticator {
         ? { writeAllowed: await this.writeAllowedForMcp(verified, grant) }
         : {}),
     }
+    principal.canAccessPhi = false
     principal.actingAsUserId = null
     if (write) {
-      const gate =
-        (await this.writeMissBeforeGrant(req, verified)) ??
-        (grantAllowsWrite(grant) ? null : 'grant') ??
-        (auditWorks(req) ? null : 'audit')
+      const fullPath = `${req.baseUrl}${req.path}`
+      let gate: WriteGate | null = null
+      if (isNeverAgentPath(fullPath)) {
+        gate = 'allowlist'
+      } else {
+        const rawHeader = req.headers['x-org-context']
+        const xOrgContext = typeof rawHeader === 'string' ? rawHeader.trim() : undefined
+        const eff = await resolveEffectiveOrgForContentCheck(
+          this.deps.dataSource,
+          principal,
+          xOrgContext,
+        )
+        gate =
+          (await checkAssistantWriteContent(this.deps.dataSource, {
+            method: req.method,
+            fullPath,
+            body: req.body,
+            effectiveOrgId: eff.effectiveOrgId,
+            effectiveOrgType: eff.effectiveOrgType,
+            confirmed: composedConfirmedMeta(req) != null,
+          })) ??
+          (await this.writeMissBeforeGrant(req, verified)) ??
+          (grantAllowsWrite(grant) ? null : 'grant') ??
+          (auditWorks(req) ? null : 'audit')
+      }
       if (gate != null) {
         await this.refuseWrite(req, res, gate, user.id, user.orgId, grant.id, principal)
         return
@@ -300,6 +358,15 @@ export class AssistantBearerAuthenticator {
     if (this.deps.writeOn == null) return false
     try {
       return (await this.deps.writeOn()) === true
+    } catch {
+      return false
+    }
+  }
+
+  private async operatorSettingOn(): Promise<boolean> {
+    if (this.deps.operatorOn == null) return false
+    try {
+      return (await this.deps.operatorOn()) === true
     } catch {
       return false
     }

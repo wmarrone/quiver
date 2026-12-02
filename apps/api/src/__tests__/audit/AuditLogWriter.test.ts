@@ -331,3 +331,41 @@ describe('AuditLogWriter missing actor org', () => {
     expect(cap.rows).toHaveLength(0)
   })
 })
+
+describe('AuditLogWriter.log: effectiveOrgId', () => {
+  const writer = (cap: { rows: object[] }) =>
+    new AuditLogWriter(mockDataSource(cap), () => {
+      return {
+        headers: {},
+        ip: '10.0.0.1',
+        method: 'GET',
+        originalUrl: '/api/x',
+      } as unknown as Request
+    })
+  const principal = testPrincipal({
+    userId: 5,
+    orgId: 200,
+    effectiveOrgId: 200,
+    orgSlug: 'acme',
+    orgType: 2,
+    homeUserId: 5,
+    homeOrgId: 200,
+  })
+
+  it('takes the principal’s effective org by default', async () => {
+    const cap = { rows: [] as object[] }
+    await writer(cap).log({ action: 'X', resourceType: 'res', resourceId: 1 }, principal)
+    expect((cap.rows[0] as { effectiveOrgId: number }).effectiveOrgId).toBe(200)
+  })
+
+  it('records the org the event happened in when the event names it', async () => {
+    const cap = { rows: [] as object[] }
+    await writer(cap).log(
+      { action: 'X', resourceType: 'res', resourceId: 1, actorOrgId: 300, effectiveOrgId: 300 },
+      principal,
+    )
+    const row = cap.rows[0] as { effectiveOrgId: number; actorOrgId: number }
+    expect(row.effectiveOrgId).toBe(300)
+    expect(row.actorOrgId).toBe(300)
+  })
+})

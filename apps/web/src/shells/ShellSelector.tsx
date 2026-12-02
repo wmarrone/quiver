@@ -1,5 +1,10 @@
 import { ActAsUserDialog } from '@/components/impersonation/ActAsUserDialog'
 import { ImpersonationBanner } from '@/components/impersonation/ImpersonationBanner'
+import {
+  PatientChangeDialog,
+  StillPresentingBanner,
+  endPresenterSessionNow,
+} from '@/features/presenter'
 import { clearClinicalPracticeOnSessionTeardown } from '@/hooks/clinicalPracticeContext'
 import { ClinicalPracticeProvider } from '@/hooks/clinicalPracticeContext'
 import { useFeatureAccessQuery } from '@/hooks/useFeatureAccess'
@@ -20,10 +25,9 @@ import { useQueryClient } from '@tanstack/react-query'
 import type { SessionImpersonation, SessionPrincipal } from '@quiver/types'
 import {
   MISSING_ORG_NAME,
+  formatMembershipRoleLabel,
   formatOrgNameWithEhrBinding,
   ORG_TYPE_BY_CODE,
-  roleKeyDisplayLabel,
-  roleKeysForUser,
 } from '@quiver/types'
 import aaLogoWide from '@quiver/core-ui/assets/brand/AA-Logo-Wide.svg?raw'
 import { useMemo, useCallback, useEffect, useState } from 'react'
@@ -33,9 +37,13 @@ import { buildOrgDetailNav, orgDetailNavHasVcpPlans } from './buildOrgDetailNav'
 import { buildShellNav } from './buildShellNav'
 import { pickShell } from './pickShell'
 
-function membershipRoleDescription(orgType: number, isAdmin: boolean, isProvider: boolean): string {
-  const roles = roleKeysForUser(orgType, isAdmin, isProvider)
-  const rolePart = roles.map((r) => roleKeyDisplayLabel(r)).join(' · ')
+function membershipRoleDescription(
+  orgType: number,
+  isPracticeGroup: boolean,
+  isAdmin: boolean,
+  isProvider: boolean,
+): string {
+  const rolePart = formatMembershipRoleLabel(orgType, isPracticeGroup, isAdmin, isProvider)
   const typeName = ORG_TYPE_BY_CODE.get(orgType)?.name
   return typeName != null ? `${typeName} · ${rolePart}` : rolePart
 }
@@ -160,7 +168,12 @@ export function ShellSelector() {
           ehrSystem: o.ehrSystem,
           ehrPracticeId: o.ehrPracticeId,
         }),
-        description: membershipRoleDescription(o.orgType, o.isAdmin, o.isProvider),
+        description: membershipRoleDescription(
+          o.orgType,
+          Boolean(o.isPracticeGroup),
+          o.isAdmin,
+          o.isProvider,
+        ),
       })),
       pending: setActiveOrg.isPending,
       onSelect: onSelectOrg,
@@ -194,6 +207,8 @@ export function ShellSelector() {
   }, [pageTitle])
 
   const onSignOut = useCallback(async () => {
+    // The wall clears before the sign-in goes away, while the end call can still authenticate.
+    await endPresenterSessionNow('logout')
     clearClinicalPracticeOnSessionTeardown(principal?.slug)
     await client.auth.logout()
     await resetAllQueries(qc)
@@ -220,6 +235,8 @@ export function ShellSelector() {
 
   return (
     <ClinicalPracticeProvider>
+      <StillPresentingBanner />
+      <PatientChangeDialog />
       <ImpersonationBanner
         impersonation={impersonation}
         orgName={activeOrgName}

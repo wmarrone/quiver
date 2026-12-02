@@ -24,6 +24,7 @@ export type MyOrgMembershipResponse = {
   orgSlug: string
   orgName: string
   orgType: number
+  isPracticeGroup: boolean
   isAdmin: boolean
   isProvider: boolean
   /** `EHR_SYSTEMS` code when this org is bound to an EHR instance; otherwise null. */

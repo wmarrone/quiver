@@ -30,3 +30,8 @@ export function noteQuarantine(input: {
   if (!scope) return
   scope.ledger.note({ ...input, pepper: scope.pepper })
 }
+
+/** Ends the serial phases for the report order. Buckets first noted after this are sorted. */
+export function sealQuarantineOrder(): void {
+  store.getStore()?.ledger.seal()
+}

@@ -326,6 +326,7 @@ jobs:
         env:
           VITE_APP_VERSION: ${{ env.QUIVER_VERSION }}
           VITE_APP_ENV: prod
+          VITE_CARE_APP_ORIGIN: https://care.arrowaud.io
         run: pnpm --filter @quiver/web build
 
       - name: Build guest delivery apps
@@ -333,21 +334,75 @@ jobs:
           VITE_API_BASE_URL: https://api.arrowaud.io
           VITE_APP_VERSION: ${{ env.QUIVER_VERSION }}
           VITE_APP_ENV: prod
+          VITE_STAFF_APP_ORIGIN: https://app.arrowaud.io
         run: |
           pnpm --filter @quiver/care build
           pnpm --filter @quiver/apex build
 
-      # 7. Sync SPA bundle to the prod web bucket + invalidate CloudFront.
+      # 7. Sync SPA bundle to the prod web bucket + invalidate CloudFront (preserve /bolt/*).
       - name: Deploy web bundle
         run: |
           set -euo pipefail
+          test ! -e apps/web/dist/bolt
           aws s3 sync apps/web/dist/ "s3://${WEB_BUCKET}/" \
             --delete \
+            --exclude "bolt/*" \
             --cache-control "public, max-age=300, s-maxage=86400"
           aws cloudfront create-invalidation \
             --distribution-id "${CLOUDFRONT_ID}" \
             --paths '/*' \
             >/dev/null
+
+      # 7b. Build and verify Bolt (prod) strictly BEFORE fetching the signing key (BH243P-2).
+      - name: Build and verify Bolt sidecar (prod)
+        run: |
+          set -euo pipefail
+          SIDECAR_TARGET=prod SIDECAR_VERSION="${GITHUB_REF_NAME}" \
+            pnpm --filter @quiver/sidecar build
+          SIDECAR_TARGET=prod pnpm --filter @quiver/sidecar verify:bundle
+
+      # 7c. Package CRX3, upload .crx then updates.xml, invalidate, and verify published bytes.
+      - name: Package, upload, and verify Bolt sidecar (prod)
+        run: |
+          set -euo pipefail
+          KEY_PATH="${RUNNER_TEMP}/bolt-prod.pem"
+          umask 077
+          aws secretsmanager get-secret-value \
+            --secret-id "quiver/prod/sidecar-signing-key" \
+            --query SecretString \
+            --output text > "${KEY_PATH}"
+          chmod 600 "${KEY_PATH}"
+          META_JSON="$(SIDECAR_TARGET=prod node apps/sidecar/scripts/package-crx.mjs --key-file "${KEY_PATH}")"
+          EXT_ID="$(node -e 'console.log(JSON.parse(process.argv[1]).extensionId)' "${META_JSON}")"
+          BOLT_VERSION="$(node -e 'console.log(JSON.parse(process.argv[1]).version)' "${META_JSON}")"
+          CRX_FILE="$(node -e 'console.log(JSON.parse(process.argv[1]).crxFilename)' "${META_JSON}")"
+          CODEBASE_URL="$(node -e 'console.log(JSON.parse(process.argv[1]).codebaseUrl)' "${META_JSON}")"
+          UPDATES_URL="$(node -e 'console.log(JSON.parse(process.argv[1]).updatesUrl)' "${META_JSON}")"
+          CRX_SHA256="$(node -e 'console.log(JSON.parse(process.argv[1]).crxSha256)' "${META_JSON}")"
+          aws s3 cp "apps/sidecar/dist/${CRX_FILE}" "s3://${WEB_BUCKET}/bolt/${CRX_FILE}" \
+            --content-type "application/x-chrome-extension" \
+            --cache-control "public, max-age=31536000, immutable"
+          aws s3 cp "apps/sidecar/dist/updates.xml" "s3://${WEB_BUCKET}/bolt/updates.xml" \
+            --content-type "application/xml" \
+            --cache-control "public, max-age=60, s-maxage=300"
+          INV_ID="$(aws cloudfront create-invalidation \
+            --distribution-id "${CLOUDFRONT_ID}" \
+            --paths "/bolt/updates.xml" \
+            --query Invalidation.Id \
+            --output text)"
+          aws cloudfront wait invalidation-completed \
+            --distribution-id "${CLOUDFRONT_ID}" \
+            --id "${INV_ID}"
+          node apps/sidecar/scripts/verify-published.mjs \
+            --updates-url "${UPDATES_URL}" \
+            --expected-extension-id "${EXT_ID}" \
+            --expected-version "${BOLT_VERSION}" \
+            --expected-crx-url "${CODEBASE_URL}" \
+            --expected-sha256 "${CRX_SHA256}"
+
+      - name: Clean up Bolt signing key (prod)
+        if: always()
+        run: rm -f "${RUNNER_TEMP}/bolt-prod.pem"
 
       # 8. Record deploying before the schema moves. A failed write stops the job
       #    with the previous schema still in place.

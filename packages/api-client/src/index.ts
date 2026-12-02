@@ -7,7 +7,12 @@ export {
   type HttpMethod,
   type RequestOptions,
 } from './client.js'
-export { ApiError, isProblemJsonContentType, parseProblemBody } from './errors.js'
+export {
+  ApiError,
+  isProblemJsonContentType,
+  parseCareVisitWorkspaceConflict,
+  parseProblemBody,
+} from './errors.js'
 export type {
   AuthApi,
   AuthCallbackQuery,
@@ -18,6 +23,7 @@ export type {
 } from './auth.js'
 export type {
   OrgsApi,
+  OrgFeatureHoldersQuery,
   OrgGetQuery,
   OrgListQuery,
   OrgListRelationshipsQuery,
@@ -25,7 +31,19 @@ export type {
 } from './orgs.js'
 export type { OrgRelationshipsApi, OrgRelationshipListQuery } from './orgRelationships.js'
 export type { AuthDomainsApi } from './authDomains.js'
-export type { UsersApi, UserGetQuery, UserListQuery } from './users.js'
+export type { CarePresenterApi, CarePresenterCallOptions } from './carePresenter.js'
+export type { CareVisitWorkspaceApi } from './careVisitWorkspace.js'
+export type {
+  UsersApi,
+  UserAccessHistoryQuery,
+  UserAccessQuery,
+  UserGetQuery,
+  UserListQuery,
+} from './users.js'
+export type {
+  FeatureAssignmentsApi,
+  ListMembershipFeatureAssignmentsQuery,
+} from './featureAssignments.js'
 export type { LocationsApi, LocationGetQuery, LocationListQuery } from './locations.js'
 export type { OrgLocationsApi } from './orgLocations.js'
 export type {
@@ -79,6 +97,13 @@ export type { RptApi, RptLocationMonthlyHoursQuery } from './rpt.js'
 export type { WorkflowsApi } from './workflows.js'
 export type { QuestionnairesApi } from './questionnaires.js'
 export type { DefinitionsApi } from './definitions.js'
+export type {
+  OperatorApi,
+  OperatorOrgsListQuery,
+  OperatorUsersSearchQuery,
+  SecurityEventsListQuery,
+  SecurityEventsSummaryQuery,
+} from './operator.js'
 export type { OperatorDocsApi } from './operatorDocs.js'
 export type { OperatorBackgroundWorkApi } from './operatorBackgroundWork.js'
 export type { MarketingSupportListsApi } from './marketingSupportLists.js'

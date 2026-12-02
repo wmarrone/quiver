@@ -150,7 +150,7 @@ function operatorPrincipal(userId: number, orgId: number, orgSlug: string): Prin
     orgSlug,
     isAdmin: true,
     isProvider: false,
-    roleKeys: roleKeysForUser(PLATFORM_ORG_TYPE_CODE, true, false),
+    roleKeys: roleKeysForUser(PLATFORM_ORG_TYPE_CODE, false, true, false),
     orgType: PLATFORM_ORG_TYPE_CODE,
     homeOrgType: PLATFORM_ORG_TYPE_CODE,
     homeIsAdmin: true,
@@ -409,7 +409,7 @@ describeDb('questionnaire composite fields', () => {
       id: itemId,
     })
     expect(item.status).not.toBe('submitted')
-    expect(row.answers['ear_surgery.secret']).toBe(SENTINEL)
+    expect(row.answers['ear_surgery.secret']).toBeUndefined()
   })
 
   it('testResponseRejectsOversizeDetailAndOtherText', async () => {

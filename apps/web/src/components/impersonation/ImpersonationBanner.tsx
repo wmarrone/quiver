@@ -5,6 +5,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { UserRound } from 'lucide-react'
 import { useState } from 'react'
 import { toast } from 'sonner'
+import { endPresenterSessionNow } from '@/features/presenter/presenterRuntime'
 import { resetAllQueries } from '@/lib/resetAppState'
 import { useApiClient } from '@/providers/ApiClientProvider'
 import { ApiError } from '@quiver/api-client'
@@ -80,8 +81,10 @@ export function ImpersonationBanner({
           onClick={async () => {
             setStopping(true)
             try {
+              // End first: once impersonation stops, the session's acting-as binding is gone.
+              await endPresenterSessionNow('acting_as_change')
               await client.me.stopImpersonation()
-              await resetAllQueries(qc)
+              await resetAllQueries(qc, 'acting_as_change')
               window.location.assign('/admin/orgs')
             } catch (e) {
               const msg =

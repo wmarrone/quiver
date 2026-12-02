@@ -1,17 +1,24 @@
-import type {
-  AuthDomainEligibleOrgsResponse,
-  CreateUserOrgMembershipRequest,
-  CreateUserRequest,
-  EnsureUserFromEhrUserRequest,
-  InviteAuthDomainsResponse,
-  PatchUserOrgMembershipRequest,
-  PatchUserRequest,
-  SetUserHomeOrgRequest,
-  UserOrgMembershipListResponse,
-  UserOrgMembershipResponse,
-  UserResponse,
+import {
+  userAccessHistoryResponseSchema,
+  userAccessResponseSchema,
+  userWorkLocationOptionsResponseSchema,
+  type AuthDomainEligibleOrgsResponse,
+  type CreateUserOrgMembershipRequest,
+  type CreateUserRequest,
+  type EnsureUserFromEhrUserRequest,
+  type InviteAuthDomainsResponse,
+  type PatchUserOrgMembershipRequest,
+  type PatchUserRequest,
+  type SetUserHomeOrgRequest,
+  type UserAccessHistoryResponse,
+  type UserAccessResponse,
+  type UserOrgMembershipListResponse,
+  type UserOrgMembershipResponse,
+  type UserResponse,
+  type UserWorkLocationOption,
 } from '@quiver/types'
 import type { ApiRequester } from './client.js'
+import { parseWithSchema } from './parseResponse.js'
 
 export type UserListQuery = {
   includeDeactivated?: boolean
@@ -21,6 +28,16 @@ export type UserListQuery = {
 
 export type UserGetQuery = {
   includeDeactivated?: boolean
+}
+
+export type UserAccessQuery = {
+  orgSlug?: string
+}
+
+export type UserAccessHistoryQuery = {
+  orgSlug?: string
+  cursor?: string
+  limit?: number
 }
 
 function ctx(xOrgContext?: string) {
@@ -37,6 +54,10 @@ export type UsersApi = {
   inviteFromEhrUser(body: EnsureUserFromEhrUserRequest, xOrgContext?: string): Promise<UserResponse>
   inviteEligibleOrgs(email: string, xOrgContext?: string): Promise<AuthDomainEligibleOrgsResponse>
   inviteDomains(xOrgContext?: string): Promise<InviteAuthDomainsResponse>
+  listLocationOptions(
+    query?: { includeDeactivated?: boolean },
+    xOrgContext?: string,
+  ): Promise<UserWorkLocationOption[]>
   listMemberships(userSlug: string, xOrgContext?: string): Promise<UserOrgMembershipListResponse>
   createMembership(
     userSlug: string,
@@ -52,6 +73,16 @@ export type UsersApi = {
   removeMembership(userSlug: string, orgSlug: string, xOrgContext?: string): Promise<void>
   grantPracticeWide(xOrgContext?: string): Promise<{ updated: number }>
   setHomeOrg(slug: string, body: SetUserHomeOrgRequest, xOrgContext?: string): Promise<UserResponse>
+  getAccess(
+    userSlug: string,
+    query?: UserAccessQuery,
+    xOrgContext?: string,
+  ): Promise<UserAccessResponse>
+  getAccessHistory(
+    userSlug: string,
+    query?: UserAccessHistoryQuery,
+    xOrgContext?: string,
+  ): Promise<UserAccessHistoryResponse>
 }
 
 export function createUsersApi(client: ApiRequester): UsersApi {
@@ -71,6 +102,21 @@ export function createUsersApi(client: ApiRequester): UsersApi {
       return client.request<InviteAuthDomainsResponse>('GET', '/api/users/invite-domains', {
         ...ctx(xOrgContext),
       })
+    },
+
+    async listLocationOptions(query, xOrgContext) {
+      const raw = await client.request<unknown>('GET', '/api/users/location-options', {
+        ...ctx(xOrgContext),
+        query:
+          query?.includeDeactivated != null
+            ? { includeDeactivated: query.includeDeactivated }
+            : undefined,
+      })
+      return parseWithSchema(
+        userWorkLocationOptionsResponseSchema,
+        raw,
+        'users.listLocationOptions',
+      )
     },
 
     list(query, xOrgContext) {
@@ -173,6 +219,34 @@ export function createUsersApi(client: ApiRequester): UsersApi {
         `/api/users/${encodeURIComponent(slug)}/home-org`,
         { ...ctx(xOrgContext), body },
       )
+    },
+
+    async getAccess(userSlug, query, xOrgContext) {
+      const raw = await client.request<unknown>(
+        'GET',
+        `/api/users/${encodeURIComponent(userSlug)}/access`,
+        {
+          ...ctx(xOrgContext),
+          query: query?.orgSlug != null ? { orgSlug: query.orgSlug } : undefined,
+        },
+      )
+      return parseWithSchema(userAccessResponseSchema, raw, 'users.getAccess')
+    },
+
+    async getAccessHistory(userSlug, query, xOrgContext) {
+      const raw = await client.request<unknown>(
+        'GET',
+        `/api/users/${encodeURIComponent(userSlug)}/access-history`,
+        {
+          ...ctx(xOrgContext),
+          query: {
+            ...(query?.orgSlug != null ? { orgSlug: query.orgSlug } : {}),
+            ...(query?.cursor != null ? { cursor: query.cursor } : {}),
+            ...(query?.limit != null ? { limit: query.limit } : {}),
+          },
+        },
+      )
+      return parseWithSchema(userAccessHistoryResponseSchema, raw, 'users.getAccessHistory')
     },
   }
 }

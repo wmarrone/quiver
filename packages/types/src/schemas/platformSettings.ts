@@ -22,7 +22,7 @@ const httpsUrlSchema = z
   }, 'Must be an HTTPS URL')
   .transform((u) => u.replace(/\/$/, ''))
 
-function sunoSettingsSchemaAtIntervalMin(intervalMin: number) {
+function sunoSettingsSchemaAtIntervalMin(intervalMin: number, defaultVisitWindowRefresh: boolean) {
   return z
     .object({
       apiBaseUrl: httpsUrlSchema,
@@ -38,6 +38,9 @@ function sunoSettingsSchemaAtIntervalMin(intervalMin: number) {
       scheduledHarvestMaxConcurrent: z.number().int().min(1).max(16),
       scheduledHarvestMaxConcurrentHeavy: z.number().int().min(1).max(16),
       fileFeedMissingTypeGraceHours: z.number().int().min(1).max(72),
+      visitWindowRefreshEnabled: defaultVisitWindowRefresh
+        ? z.boolean().default(true)
+        : z.boolean(),
     })
     .strict()
     .refine((s) => s.scheduledHarvestMaxConcurrentHeavy <= s.scheduledHarvestMaxConcurrent, {
@@ -65,8 +68,14 @@ const noahEsSettingsSchema = z
   })
   .strict()
 
-const sunoSettingsWriteSchema = sunoSettingsSchemaAtIntervalMin(AUTO_SYNC_INTERVAL_MIN_MINUTES)
-const sunoSettingsReadSchema = sunoSettingsSchemaAtIntervalMin(AUTO_SYNC_INTERVAL_READ_MIN_MINUTES)
+const sunoSettingsWriteSchema = sunoSettingsSchemaAtIntervalMin(
+  AUTO_SYNC_INTERVAL_MIN_MINUTES,
+  false,
+)
+const sunoSettingsReadSchema = sunoSettingsSchemaAtIntervalMin(
+  AUTO_SYNC_INTERVAL_READ_MIN_MINUTES,
+  true,
+)
 
 const bullseyeSettingsSchema = z
   .object({
@@ -78,12 +87,20 @@ const platformSettingsGroupSchema = z
   .object({
     assistantMcp: z.boolean(),
     assistantMcpWrite: z.boolean(),
+    assistantMcpOperator: z.boolean(),
     assistantMcpWritePerMinute: z.number().int().min(0),
     assistantMcpWritePerDay: z.number().int().min(0),
     assistantMcpDeactivatePerHour: z.number().int().min(0),
     assistantMcpUserPerMinute: z.number().int().min(0),
     assistantMcpIpPerMinute: z.number().int().min(0),
     documentsReaperEnabled: z.boolean(),
+    careVisitWorkspace: z.boolean(),
+  })
+  .strict()
+
+const putPlatformSettingsGroupSchema = platformSettingsGroupSchema
+  .extend({
+    careVisitWorkspace: z.boolean().optional(),
   })
   .strict()
 
@@ -94,13 +111,31 @@ export const putPlatformSettingsRequestSchema = z
     workQueue: workQueueSettingsSchema,
     noahEs: noahEsSettingsSchema,
     bullseye: bullseyeSettingsSchema,
-    platform: platformSettingsGroupSchema,
+    platform: putPlatformSettingsGroupSchema,
   })
   .strict()
 
 const platformSettingKeySchema = z.enum(PLATFORM_SETTING_KEYS as unknown as [string, ...string[]])
 
-const sourcesSchema = z.record(platformSettingKeySchema, z.enum(['env', 'database', 'default']))
+const settingSourceValueSchema = z.enum(['env', 'database', 'default'])
+
+const sourcesSchema = z.preprocess(
+  (input) => {
+    if (
+      input != null &&
+      typeof input === 'object' &&
+      !Array.isArray(input) &&
+      !('suno.visitWindowRefreshEnabled' in input)
+    ) {
+      return {
+        ...(input as Record<string, unknown>),
+        'suno.visitWindowRefreshEnabled': 'default',
+      }
+    }
+    return input
+  },
+  z.record(platformSettingKeySchema, settingSourceValueSchema),
+)
 
 const rejectedSourcesSchema = z.partialRecord(
   platformSettingKeySchema,

@@ -18,10 +18,6 @@ export const FEATURE_KEYS = [
   'operational.facilities.manage',
   'operational.equipment.manage',
   'guest-workflow-access',
-  'intake.consent',
-  'consent.author',
-  'consent.approve',
-  'consent.withdraw',
   'marketing.support_lists',
 ] as const
 export type FeatureKey = (typeof FEATURE_KEYS)[number]
@@ -164,13 +160,7 @@ export const FEATURE_SETS: readonly FeatureSetDefinition[] = [
     key: 'workflows',
     label: 'Guest workflows',
     description: 'Assign and manage guest questionnaire / intake packets.',
-    features: [
-      'guest-workflow-access',
-      'intake.consent',
-      'consent.author',
-      'consent.approve',
-      'consent.withdraw',
-    ],
+    features: ['guest-workflow-access'],
   },
   {
     key: 'marketing',
@@ -190,6 +180,12 @@ export type FeatureDefinition = {
    * appear in the operator-shell nav (no org-scoped customer infrastructure required).
    */
   readonly platformStandalone?: boolean
+  /**
+   * When true, regular Network memberships (`org_type = 1`, `is_practice_group = false`)
+   * require an active per-person `user_feature_assignment` under the role ceiling.
+   * Only business-family keys may carry this, and never `org-admin.*` keys.
+   */
+  readonly networkAssigned?: boolean
 }
 
 export const FEATURES: readonly FeatureDefinition[] = [
@@ -263,6 +259,7 @@ export const FEATURES: readonly FeatureDefinition[] = [
     label: 'Facilities management',
     description: 'Track and manage ownership, lease, and maintenance for practice locations.',
     navSection: 'facilities',
+    networkAssigned: true,
   },
   {
     key: 'operational.equipment.manage',
@@ -270,36 +267,12 @@ export const FEATURES: readonly FeatureDefinition[] = [
     description:
       'Track audiology and related equipment, including financial history, calibration, and certification.',
     navSection: 'equipment',
+    networkAssigned: true,
   },
   {
     key: 'guest-workflow-access',
     label: 'Guest workflow access',
     description: 'Create assignments, issue magic links, and manage guest questionnaire packets.',
-    navSection: 'workflows',
-  },
-  {
-    key: 'intake.consent',
-    label: 'Intake consent',
-    description:
-      'Serve versioned consent items on questionnaires for this organization. Off until granted.',
-    navSection: 'workflows',
-  },
-  {
-    key: 'consent.author',
-    label: 'Author consent text',
-    description: 'Draft and publish practice or platform consent documents.',
-    navSection: 'workflows',
-  },
-  {
-    key: 'consent.approve',
-    label: 'Approve consent text',
-    description: 'Record Compliance approval of consent text before it can be published.',
-    navSection: 'workflows',
-  },
-  {
-    key: 'consent.withdraw',
-    label: 'Withdraw consent',
-    description: 'Record withdrawal of an optional consent. Requires PHI access.',
     navSection: 'workflows',
   },
   {
@@ -317,6 +290,27 @@ export const PLATFORM_STANDALONE_FEATURE_KEYS: readonly FeatureKey[] = FEATURES.
 
 export function isPlatformStandaloneFeature(featureKey: FeatureKey): boolean {
   return PLATFORM_STANDALONE_FEATURE_KEYS.includes(featureKey)
+}
+
+/**
+ * Features that require a per-person `user_feature_assignment` (with practice scope)
+ * on regular Network memberships (`org_type = 1`, `is_practice_group = false`).
+ */
+export const NETWORK_ASSIGNED_FEATURE_KEYS: readonly FeatureKey[] = FEATURES.filter(
+  (f) => f.networkAssigned === true,
+).map((f) => f.key)
+
+export function isNetworkAssignedFeature(featureKey: FeatureKey): boolean {
+  return NETWORK_ASSIGNED_FEATURE_KEYS.includes(featureKey)
+}
+
+/**
+ * True iff a catalog key is permitted to carry `networkAssigned: true`:
+ * business-family only, and never `org-admin.*`.
+ */
+export function isNetworkAssignedAllowedKey(featureKey: FeatureKey): boolean {
+  if (featureKey.startsWith('org-admin.')) return false
+  return productFamilyForFeature(featureKey) === 'business'
 }
 
 const FEATURE_BY_SET = new Map<FeatureKey, FeatureSetKey>()

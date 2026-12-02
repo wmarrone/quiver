@@ -288,4 +288,65 @@ describe('DataTable', () => {
     await user.click(cityToggle)
     expect(screen.queryByText('Dallas')).not.toBeInTheDocument()
   })
+
+  it('activates a row on click and Enter, and ignores controls inside the row', async () => {
+    const user = userEvent.setup()
+    const onRowActivate = vi.fn()
+    const onAction = vi.fn()
+    const actionColumns: ColumnDef<Row>[] = [
+      ...columns,
+      {
+        id: 'actions',
+        cell: ({ row }) => (
+          <button type="button" onClick={onAction}>
+            Edit {row.original.name}
+          </button>
+        ),
+      },
+    ]
+    render(
+      <DataTable
+        data={rows}
+        columns={actionColumns}
+        getRowId={(r) => r.id}
+        accessibleName="Clinics"
+        enablePagination={false}
+        enableColumnVisibility={false}
+        showSearch={false}
+        onRowActivate={onRowActivate}
+      />,
+    )
+
+    await user.click(screen.getByText('Alpha Clinic'))
+    expect(onRowActivate).toHaveBeenCalledWith(rows[0])
+
+    await user.click(screen.getByRole('button', { name: 'Edit Alpha Clinic' }))
+    expect(onAction).toHaveBeenCalledTimes(1)
+    expect(onRowActivate).toHaveBeenCalledTimes(1)
+
+    onRowActivate.mockClear()
+    screen.getByRole('row', { name: /Beta Hearing/ }).focus()
+    await user.keyboard('{Enter}')
+    expect(onRowActivate).toHaveBeenCalledWith(rows[1])
+
+    onRowActivate.mockClear()
+    screen.getByRole('button', { name: 'Edit Beta Hearing' }).focus()
+    await user.keyboard('{Enter}')
+    expect(onRowActivate).not.toHaveBeenCalled()
+  })
+
+  it('leaves rows unchanged when row activation is omitted', () => {
+    render(
+      <DataTable
+        data={rows}
+        columns={columns}
+        getRowId={(r) => r.id}
+        accessibleName="Clinics"
+        enablePagination={false}
+        enableColumnVisibility={false}
+        showSearch={false}
+      />,
+    )
+    expect(screen.getByRole('row', { name: /Alpha Clinic/ })).not.toHaveAttribute('tabindex')
+  })
 })

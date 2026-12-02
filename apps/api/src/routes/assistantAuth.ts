@@ -32,6 +32,7 @@ import {
   exactAssistantScope,
 } from '../services/cognito/CognitoAccessTokenVerifier'
 import { cognitoAuthorizeScope, grantScopeLevel } from '../services/assistant/assistantScope'
+import { connectorKindForRedirectUri } from '../services/assistant/assistantConnectors'
 import type { CognitoAccessTokenVerifier } from '../services/cognito/CognitoAccessTokenVerifier'
 import type { CognitoIdTokenVerifier } from '../services/cognito/tokenVerifier'
 import type { CognitoAppClientCredentials } from '../services/auth/loadCognitoAppClient'
@@ -54,6 +55,8 @@ export type AssistantAuthDeps = {
   flagOn: () => Promise<boolean>
   /** `platform.assistant_mcp_write`. Absent or throwing means off. */
   writeOn?: () => Promise<boolean>
+  /** `platform.assistant_mcp_operator`. Absent or throwing means off (fail-closed). */
+  operatorOn?: () => Promise<boolean>
 }
 
 function noStore(res: Response): void {
@@ -107,6 +110,15 @@ async function writeSettingOn(deps: AssistantAuthDeps): Promise<boolean> {
   if (deps.writeOn == null) return false
   try {
     return (await deps.writeOn()) === true
+  } catch {
+    return false
+  }
+}
+
+async function operatorSettingOn(deps: AssistantAuthDeps): Promise<boolean> {
+  if (deps.operatorOn == null) return false
+  try {
+    return (await deps.operatorOn()) === true
   } catch {
     return false
   }
@@ -290,7 +302,7 @@ export function createAssistantAuthRouter(deps: AssistantAuthDeps): RequestHandl
       where: { id: user.id },
       relations: ['org'],
     })
-    if (loaded?.org?.type === PLATFORM_ORG_TYPE_CODE) {
+    if (loaded?.org?.type === PLATFORM_ORG_TYPE_CODE && !(await operatorSettingOn(deps))) {
       await auditOperatorDenied(deps, req, loaded.id, loaded.orgId)
       html(
         res,
@@ -392,7 +404,8 @@ export function createAssistantAuthRouter(deps: AssistantAuthDeps): RequestHandl
       )
       return
     }
-    if (user.org?.type === PLATFORM_ORG_TYPE_CODE) {
+    const isPlatformHome = user.org?.type === PLATFORM_ORG_TYPE_CODE
+    if (isPlatformHome && !(await operatorSettingOn(deps))) {
       await revokeQuiet(refresh, deps.credentials)
       await auditOperatorDenied(deps, req, user.id, user.orgId)
       html(
@@ -446,6 +459,7 @@ export function createAssistantAuthRouter(deps: AssistantAuthDeps): RequestHandl
             bound.row.connectorRequestedWrite === true &&
             bound.row.tokenHasWrite === true &&
             (await writeSettingOn(deps)),
+          isOperator: isPlatformHome,
         }),
       )
     } catch (err) {
@@ -496,7 +510,10 @@ export function createAssistantAuthRouter(deps: AssistantAuthDeps): RequestHandl
       where: { id: row.userId },
       relations: ['org'],
     })
-    if (user == null || user.org?.type === PLATFORM_ORG_TYPE_CODE) {
+    if (
+      user == null ||
+      (user.org?.type === PLATFORM_ORG_TYPE_CODE && !(await operatorSettingOn(deps)))
+    ) {
       await deps.transactions.deny(slug, csrf)
       if (user != null) await auditOperatorDenied(deps, req, user.id, user.orgId)
       html(
@@ -522,6 +539,10 @@ export function createAssistantAuthRouter(deps: AssistantAuthDeps): RequestHandl
             writeSettingOn: await writeSettingOn(deps),
             settingsFlow: row.kind === 'settings',
           }),
+          connectorKind:
+            row.kind === 'connector' && row.connectorRedirectUri != null
+              ? connectorKindForRedirectUri(row.connectorRedirectUri)
+              : null,
         },
         auditWriterFromRequest(req),
       )

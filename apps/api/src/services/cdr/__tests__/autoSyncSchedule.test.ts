@@ -206,24 +206,63 @@ describe('autoSyncSchedule', () => {
     ).toBe(true)
   })
 
-  it('Tuesday 18:00, Saturday 10:00, or gate null fall back to the interval', () => {
-    const gated = fields({
-      lastScheduledSuccessAt: new Date('2026-09-15T22:55:00.000Z'),
-      patientCsvImportedAt: new Date('2026-08-20T00:00:00.000Z'),
-    })
-    expect(
-      isOrgDueForScheduledHarvest(gated, platformDefault, new Date('2026-09-15T23:00:00.000Z')),
-    ).toBe(false)
+  it('QVR-247-AC32: gated practice is due at 06:00 and 20:30 CT; 05:30, 21:00, Saturday 07:00, or ungated fall back to 240-min interval', () => {
+    // Tuesday 05:30 CDT (10:30Z), last success 5 min ago -> NOT due
     expect(
       isOrgDueForScheduledHarvest(
         fields({
-          lastScheduledSuccessAt: new Date('2026-09-12T14:55:00.000Z'),
+          lastScheduledSuccessAt: new Date('2026-09-15T10:25:00.000Z'),
           patientCsvImportedAt: new Date('2026-08-20T00:00:00.000Z'),
         }),
         platformDefault,
-        new Date('2026-09-12T15:00:00.000Z'),
+        new Date('2026-09-15T10:30:00.000Z'),
       ),
     ).toBe(false)
+    // Tuesday 06:00 CDT (11:00Z), last success 5 min ago -> DUE
+    expect(
+      isOrgDueForScheduledHarvest(
+        fields({
+          lastScheduledSuccessAt: new Date('2026-09-15T10:55:00.000Z'),
+          patientCsvImportedAt: new Date('2026-08-20T00:00:00.000Z'),
+        }),
+        platformDefault,
+        new Date('2026-09-15T11:00:00.000Z'),
+      ),
+    ).toBe(true)
+    // Tuesday 20:30 CDT (2026-09-16T01:30Z), last success 5 min ago -> DUE
+    expect(
+      isOrgDueForScheduledHarvest(
+        fields({
+          lastScheduledSuccessAt: new Date('2026-09-16T01:25:00.000Z'),
+          patientCsvImportedAt: new Date('2026-08-20T00:00:00.000Z'),
+        }),
+        platformDefault,
+        new Date('2026-09-16T01:30:00.000Z'),
+      ),
+    ).toBe(true)
+    // Tuesday 21:00 CDT (2026-09-16T02:00Z) -> NOT due (exclusive close)
+    expect(
+      isOrgDueForScheduledHarvest(
+        fields({
+          lastScheduledSuccessAt: new Date('2026-09-16T01:55:00.000Z'),
+          patientCsvImportedAt: new Date('2026-08-20T00:00:00.000Z'),
+        }),
+        platformDefault,
+        new Date('2026-09-16T02:00:00.000Z'),
+      ),
+    ).toBe(false)
+    // Saturday 07:00 CDT (12:00Z) -> NOT due unless 240-min interval passed
+    expect(
+      isOrgDueForScheduledHarvest(
+        fields({
+          lastScheduledSuccessAt: new Date('2026-09-12T11:55:00.000Z'),
+          patientCsvImportedAt: new Date('2026-08-20T00:00:00.000Z'),
+        }),
+        platformDefault,
+        new Date('2026-09-12T12:00:00.000Z'),
+      ),
+    ).toBe(false)
+    // Ungated org during weekday -> falls back to 240-min interval
     expect(
       isOrgDueForScheduledHarvest(
         fields({
@@ -234,24 +273,71 @@ describe('autoSyncSchedule', () => {
         new Date('2026-09-15T15:00:00.000Z'),
       ),
     ).toBe(false)
+    // DST spring-forward week (Mon 2026-03-09 06:00 CDT = 11:00Z, 20:30 CDT = 2026-03-10T01:30Z)
+    expect(
+      isOrgDueForScheduledHarvest(
+        fields({
+          lastScheduledSuccessAt: new Date('2026-03-09T10:55:00.000Z'),
+          patientCsvImportedAt: new Date('2026-03-01T00:00:00.000Z'),
+        }),
+        platformDefault,
+        new Date('2026-03-09T11:00:00.000Z'),
+      ),
+    ).toBe(true)
+    expect(
+      isOrgDueForScheduledHarvest(
+        fields({
+          lastScheduledSuccessAt: new Date('2026-03-10T01:55:00.000Z'),
+          patientCsvImportedAt: new Date('2026-03-01T00:00:00.000Z'),
+        }),
+        platformDefault,
+        new Date('2026-03-10T02:00:00.000Z'),
+      ),
+    ).toBe(false)
+    // DST fall-back week (Mon 2026-11-02 06:00 CST = 12:00Z, 20:30 CST = 2026-11-03T02:30Z)
+    expect(
+      isOrgDueForScheduledHarvest(
+        fields({
+          lastScheduledSuccessAt: new Date('2026-11-02T11:55:00.000Z'),
+          patientCsvImportedAt: new Date('2026-10-01T00:00:00.000Z'),
+        }),
+        platformDefault,
+        new Date('2026-11-02T12:00:00.000Z'),
+      ),
+    ).toBe(true)
+    expect(
+      isOrgDueForScheduledHarvest(
+        fields({
+          lastScheduledSuccessAt: new Date('2026-11-03T02:55:00.000Z'),
+          patientCsvImportedAt: new Date('2026-10-01T00:00:00.000Z'),
+        }),
+        platformDefault,
+        new Date('2026-11-03T03:00:00.000Z'),
+      ),
+    ).toBe(false)
   })
 
-  it('weekday nextDueAt is the next in-window :00/:30, never 18:00', () => {
-    const tue1045 = new Date('2026-09-15T15:45:00.000Z')
-    expect(
-      computeWeekdayGatedNextDueAt(
-        new Date('2026-09-15T15:00:00.000Z'),
-        240,
-        tue1045,
-      ),
-    ).toBe('2026-09-15T16:00:00.000Z')
-    const tue1750 = new Date('2026-09-15T22:50:00.000Z')
-    expect(computeWeekdayGatedNextDueAt(new Date('2026-09-15T15:00:00.000Z'), 240, tue1750)).not.toBe(
-      '2026-09-15T23:00:00.000Z',
+  it('QVR-247-AC32: weekday nextDueAt advances to 06:00 CT (never 08:00) and skips 21:00 (never 18:00)', () => {
+    const tue0500 = new Date('2026-09-15T10:00:00.000Z') // Tue 05:00 CDT
+    expect(computeWeekdayGatedNextDueAt(new Date('2026-09-15T09:00:00.000Z'), 240, tue0500)).toBe(
+      '2026-09-15T11:00:00.000Z', // 06:00 CDT, NOT 08:00 CDT (13:00Z)
     )
+    const tue1045 = new Date('2026-09-15T15:45:00.000Z')
+    expect(computeWeekdayGatedNextDueAt(new Date('2026-09-15T15:00:00.000Z'), 240, tue1045)).toBe(
+      '2026-09-15T16:00:00.000Z',
+    )
+    const tue2050 = new Date('2026-09-16T01:50:00.000Z') // Tue 20:50 CDT
     expect(
-      computeWeekdayGatedNextDueAt(new Date('2026-09-15T13:05:00.000Z'), 240, tue1750),
-    ).toBe(tue1750.toISOString())
+      computeWeekdayGatedNextDueAt(new Date('2026-09-16T01:00:00.000Z'), 240, tue2050),
+    ).not.toBe(
+      '2026-09-16T02:00:00.000Z', // skips 21:00 CDT
+    )
+    expect(computeWeekdayGatedNextDueAt(new Date('2026-09-16T01:00:00.000Z'), 240, tue2050)).toBe(
+      '2026-09-16T05:00:00.000Z',
+    )
+    expect(computeWeekdayGatedNextDueAt(new Date('2026-09-15T21:00:00.000Z'), 240, tue2050)).toBe(
+      tue2050.toISOString(),
+    )
   })
 
   it('gated org uses weekday nextDueAt; ungated stays on the interval', () => {

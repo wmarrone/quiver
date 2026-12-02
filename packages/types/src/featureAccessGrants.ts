@@ -1,5 +1,5 @@
 import { FEATURE_KEYS, accessFamilyForFeature, type FeatureKey } from './featureCatalog.js'
-import { defaultFeatureEnabled, roleKeysForOrgType } from './featureAccessDefaults.js'
+import { defaultFeatureEnabled, roleKeysForOrg } from './featureAccessDefaults.js'
 import type { AccessFamilies } from './orgWizard.js'
 import type { RoleKey } from './userRoles.js'
 
@@ -38,13 +38,14 @@ export function grantEnabledFromTemplate(
   return fromTemplate
 }
 
-/** Full per-role checklist for one org type (every feature, explicit true/false). */
+/** Full per-role checklist for one org (every feature, explicit true/false). */
 export function buildOrgGrantRows(
   orgType: number,
+  isPracticeGroup: boolean,
   families: AccessFamilies | null = null,
 ): readonly OrgFeatureGrantRow[] {
   const out: OrgFeatureGrantRow[] = []
-  for (const role of roleKeysForOrgType(orgType)) {
+  for (const role of roleKeysForOrg(orgType, isPracticeGroup)) {
     for (const feature of FEATURE_KEYS) {
       out.push({
         roleKey: role,
@@ -63,10 +64,6 @@ export function buildOrgGrantRows(
 export const PLATFORM_ADMIN_EXCLUDED_FEATURE_KEYS = [
   'marketing.support_lists',
   'cdr.noah-deleted.read',
-  'intake.consent',
-  'consent.author',
-  'consent.approve',
-  'consent.withdraw',
 ] as const satisfies readonly FeatureKey[]
 
 /** Platform operators hold every catalog key as a real grant, except the C4 carve-out. */

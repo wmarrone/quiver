@@ -30,12 +30,15 @@ function guardTable(): string {
   return blob
 }
 
-const GUARD_TABLE_SHA256 = '9b91fbd1540faa79ae8185ec874479468dc2d595adfc8241472d56d5f348d2af'
+const GUARD_TABLE_SHA256 = '7ac1a45f1f9af70251c9ccbf7bdf3909099e27344e399ec1cb9ab559a02273ca'
 
 describe('definition route guards (QVR-83 AC8)', () => {
   it('keeps the merged guard set for vcp, archimedes, financial, rpt, marketing, and cdr', () => {
     const table = guardTable()
     expect(createHash('sha256').update(table).digest('hex')).toBe(GUARD_TABLE_SHA256)
+    expect(table).toContain(
+      "vcp.ts|r.get('/planner/bind-targets', plannerGuard, planner.getBindTargets)",
+    )
     expect(table).toContain(
       "vcp.ts|r.post('/plans/:slug/status', plansGuard, operationalWrite, plans.setStatus)",
     )
@@ -53,5 +56,21 @@ describe('definition route guards (QVR-83 AC8)', () => {
       "cdr.ts|r.patch('/appointment-types/:slug', orgAdmin, appointmentTypes.patchMapping)",
     )
     expect(table).toContain("requireFeature(dataSource, 'org-admin.locations.manage')")
+    expect(table).toContain(
+      "cdr.ts|r.get('/noah/patients/:slug/actions/:captureSlug/tree', noahRead, phi, noah.expand)",
+    )
+    expect(table).toContain(
+      "cdr.ts|r.get('/noah/patients/:slug/actions/:captureSlug/readable', noahRead, phi, noah.readable)",
+    )
+    expect(table).toContain("cdr.ts|r.post('/presenter-sessions', read, phi, presenter.start)")
+    expect(table).toContain(
+      "cdr.ts|r.get('/patients/:slug/presenter-sessions', read, phi, presenter.listForPatient)",
+    )
+    expect(table).toContain(
+      "cdr.ts|r.get('/patients/:patientSlug/visits/:visitSlug/workspace', noahRead, phi, workspace.get)",
+    )
+    expect(table).toContain(
+      "cdr.ts|r.patch('/patients/:patientSlug/visits/:visitSlug/workspace', noahRead, phi, workspace.patch)",
+    )
   })
 })

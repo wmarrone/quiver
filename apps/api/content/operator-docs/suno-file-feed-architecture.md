@@ -47,7 +47,7 @@ How “due” is decided stays a **time** predicate — still not a files-pendin
 
 1. Auto-sync on, unpaused, last test success.
 2. Due-now if `pending_file_import_at` or `pending_full_resync_at` is set (24/7).
-3. Else if Monday–Friday 08:00–18:00 `America/Chicago` (inclusive start, exclusive end) **and** `patient_csv_imported_at` is set → due every EventBridge wake (~30 minutes). The per-org interval does **not** apply during this window.
+3. Else if Monday–Friday 06:00–21:00 `America/Chicago` (inclusive start, exclusive end) **and** `patient_csv_imported_at` is set → due every EventBridge wake (~30 minutes). The per-org interval does **not** apply during this window.
 4. Else last success + interval (default 240 minutes) — overnight, weekend, and ungated orgs.
 
 Caps still apply; a skipped org waits until the next wake. Harvest stays on overnight — the job is the nightly CDR apply. The interval picker is overnight / weekend / ungated only. `nextDueAt` on the panel is “next job we expect” (a Chicago `:00` / `:30` approximation), not a reconstruction of EventBridge `rate(30 minutes)`. **Import pending files now** is the operator escape hatch: due-now **and** a CSV-first drain (not a 20-minute nudge). Enabling scheduled sync is not enough for first-night. Overnight-off is a [known limitation](#16-known-limitations).
@@ -435,7 +435,7 @@ flowchart LR
   Enable --> ImportPending["Import pending files now if a drop is already here"]
   Enable --> Idle["Tick no-ops until files arrive"]
   Idle --> GateOpen["Gate opens on first applied patient rows"]
-  GateOpen --> Weekday["Weekday 08:00–18:00 CT: due every wake"]
+  GateOpen --> Weekday["Weekday 06:00–21:00 CT: due every wake"]
 ```
 
 ```mermaid
@@ -564,3 +564,17 @@ Do not reopen these as a numbered phase of this page.
 - **Pre-launch billing purge.** The purge and CSV re-drive have been run for the two practices that had billing content. Do not run `cdr-billing-reprocess` again: invoiced, delivered, and collected dollars now have consumers (ADR-0009). Purge-and-reprocess of billing facts was a named hard-delete exception (also listed in the identity architecture soft-delete vs hard-delete summary). It is not an in-place replay. Dual-written kinds (`patient`, `visit`, `line_item`) already stamp-guard via `applyFeedRow` → `mergeEqualTrust`. CSV-only kinds (`invoice`/`sale`, `payment`, `refund`, `adjustment`) use `applyCsvOnlyFeedRow` with a blind `Object.assign` and no stamp comparison — that is the post-launch replay gap. Hearing-aid is an overlay (`applyHearingAidFeedRow`), not either path: the purge deletes `hearing_aid_feed` captures (not device rows) so a file reset can relink invoice/line FKs instead of hash-skipping.
 - **Unclaimed-practice retain-versus-drop.** The 90-day bucket lifecycle exists. There is no explicit never-onboarded policy beyond that clock.
 - **HIMSA NOAH ES.** Parallel track — different vendor, auth, and execution shape. It retires the Suno NOAH pass-through as a primary source; it does not retire the KB file upload. The rank member is reserved; the write path is not live. Watched-practice configuration is designed on that track, not here. Named in prose only — do not treat this page as the ES contract.
+
+## 17. Platform status findings
+
+Platform status (`/admin/status`) and `get_platform_status` evaluate the Suno file feed, Sage publish, and EHR sync continuously and surface these finding codes:
+
+- `inbound_drop_failed` (critical) — one or more inbound split drops failed in the last 7 days.
+- `inbound_count_mismatch` (warning) — one or more inbound drops had row-count mismatches in the last 7 days.
+- `inbound_missing_type` (warning) — one or more expected nightly feed file types are missing past grace.
+- `inbound_inbox_backlog` (warning) — unprocessed objects in the Suno inbox older than 2 hours.
+- `inbound_file_import_failed` (warning) — one or more claimed practice feed files failed to import.
+- `sage_publish_failed` (warning) — one or more Sage nightly publishes failed.
+- `ehr_test_failed` (warning) — a practice's latest EHR connection test failed.
+- `ehr_sync_failed` (warning) — a practice's latest EHR sync failed.
+- `ehr_sync_stale` (warning) — an auto-sync-enabled practice has no recent successful sync within 2× its effective interval. This measures overall EHR **data freshness** (`org_ehr_connection.last_sync_at`, updated by scheduled, visit-window, and attended syncs), while the `cdr_harvest` job heartbeat monitors 30-minute scheduler liveness.

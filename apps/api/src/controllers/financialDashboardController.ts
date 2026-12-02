@@ -76,6 +76,7 @@ export function createFinancialDashboardController(
       effectiveOrgId: p.effectiveOrgId,
       homeOrgId: p.orgId,
       nonclinicalScope: p.nonclinicalScope,
+      principal: p,
     })
     if (!scoped.ok) return
     let locationIds = scoped.locationIds
@@ -357,6 +358,9 @@ async function gatePortfolioPatientDetail(args: {
       : await args.rollupService.financialTreeForViewer(args.homeOrgId, args.effectiveOrgId, {
           isAdmin: args.isAdmin,
         })
+  if (args.req.principal?.authn?.method === 'assistant_bearer') {
+    if (!(await enforcePhiAccess(args.req, args.res))) return null
+  }
   const restricted = (orgId: number): boolean => {
     const node = tree.nodesByOrgId.get(orgId)
     return node != null && node.canAccessPhi === false

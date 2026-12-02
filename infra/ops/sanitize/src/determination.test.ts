@@ -31,13 +31,12 @@ const manifestKeys = [
 ] as const
 
 describe('determination', () => {
-  it('binds map_version 12 to the file hash and rejects a one-digit mismatch (QVR-20-AC1)', () => {
+  it('binds map_version 20 as an unsigned draft and rejects a one-digit mismatch (QVR-20-AC1)', () => {
     const loaded = loadMap(mapPath)
-    expect(loaded.map.map_version).toBe(15)
-    expect(() => assertDetermined(loaded.mapSha256, 15, determinationPath, 'local')).not.toThrow()
-    expect(() =>
-      assertDetermined(loaded.mapSha256, 15, determinationPath, 'prod-clone'),
-    ).not.toThrow()
+    expect(loaded.map.map_version).toBe(20)
+    expect(() => assertDetermined(loaded.mapSha256, 20, determinationPath, 'prod-clone')).toThrow(
+      /not signed/,
+    )
     const determinations = loadDetermination(determinationPath).determinations
     for (const version of [5, 6, 7, 8, 9, 10, 11, 12]) {
       const signed = determinations.find((row) => row.map_version === version)
@@ -79,7 +78,47 @@ describe('determination', () => {
     const signedFifteen = determinations.find((row) => row.map_version === 15)
     expect(signedFifteen?.determiner).toBe('Mark')
     expect(signedFifteen?.role).toBe('privacy officer')
-    expect(signedFifteen?.map_sha256).toBe(loaded.mapSha256)
+    expect(signedFifteen?.map_sha256).toBe(
+      'e2c04f1aae5fee422c09af9ef965f8548905a4f94013227670e78fe8a4b608f1',
+    )
+    assertDetermined(signedFifteen?.map_sha256 ?? '', 15, determinationPath, 'prod-clone')
+    const draftSixteen = determinations.find((row) => row.map_version === 16)
+    expect(draftSixteen?.determiner).toBe('draft')
+    expect(draftSixteen?.role).toBe('unsigned')
+    expect(() =>
+      assertDetermined(draftSixteen?.map_sha256 ?? '', 16, determinationPath, 'prod-clone'),
+    ).toThrow(/not signed/)
+    const draftSeventeen = determinations.find((row) => row.map_version === 17)
+    expect(draftSeventeen?.determiner).toBe('draft')
+    expect(draftSeventeen?.role).toBe('unsigned')
+    expect(() =>
+      assertDetermined(draftSeventeen?.map_sha256 ?? '', 17, determinationPath, 'prod-clone'),
+    ).toThrow(/not signed/)
+    const draftEighteen = determinations.find((row) => row.map_version === 18)
+    expect(draftEighteen?.determiner).toBe('draft')
+    expect(draftEighteen?.role).toBe('unsigned')
+    expect(draftEighteen?.map_sha256).toBe(
+      '827a43842dfe2b23aa24a8bff8167f95d60e92d91a3d0dd8a989d0c4c38ba14d',
+    )
+    expect(() =>
+      assertDetermined(draftEighteen?.map_sha256 ?? '', 18, determinationPath, 'prod-clone'),
+    ).toThrow(/not signed/)
+    const draftNineteen = determinations.find((row) => row.map_version === 19)
+    expect(draftNineteen?.determiner).toBe('draft')
+    expect(draftNineteen?.role).toBe('unsigned')
+    expect(draftNineteen?.map_sha256).toBe(
+      'a091029a1d8ec2c43cf848ca832afcdbdb55262356b1906147bcb48161cbb4af',
+    )
+    expect(() =>
+      assertDetermined(draftNineteen?.map_sha256 ?? '', 19, determinationPath, 'prod-clone'),
+    ).toThrow(/not signed/)
+    const draftTwenty = determinations.find((row) => row.map_version === 20)
+    expect(draftTwenty?.determiner).toBe('draft')
+    expect(draftTwenty?.role).toBe('unsigned')
+    expect(draftTwenty?.map_sha256).toBe(loaded.mapSha256)
+    expect(() =>
+      assertDetermined(draftTwenty?.map_sha256 ?? '', 20, determinationPath, 'prod-clone'),
+    ).toThrow(/not signed/)
     expect(signedTen?.map_sha256).toBe(
       '0aab066725d6d03068e2c0708909d90564ee0218224ba8b7277b13c1d3e84379',
     )

@@ -1,5 +1,6 @@
 import type { FeatureKey, NavSectionKey } from '@quiver/types'
 import {
+  Activity,
   Archive,
   BadgeCheck,
   BookOpen,
@@ -203,6 +204,12 @@ export const PLATFORM_USERS_NAV_LINK: NavLinkDefinition = {
   icon: <Users className="size-4" />,
 }
 
+export const PLATFORM_STATUS_NAV_LINK: NavLinkDefinition = {
+  title: 'Platform status',
+  url: '/admin/status',
+  icon: <Activity className="size-4" />,
+}
+
 export const PLATFORM_SETTINGS_NAV_LINK: NavLinkDefinition = {
   title: 'Platform settings',
   url: '/admin/platform-settings',
@@ -285,26 +292,6 @@ export const FEATURE_NAV_LINKS: Record<FeatureKey, NavLinkDefinition> = {
     icon: <Wrench className="size-4" />,
   },
   'guest-workflow-access': {
-    title: 'Guest workflows',
-    url: '/workflows',
-    icon: <ClipboardList className="size-4" />,
-  },
-  'intake.consent': {
-    title: 'Guest workflows',
-    url: '/workflows',
-    icon: <ClipboardList className="size-4" />,
-  },
-  'consent.author': {
-    title: 'Consent documents',
-    url: '/admin/consent-documents',
-    icon: <FileSignature className="size-4" />,
-  },
-  'consent.approve': {
-    title: 'Consent documents',
-    url: '/admin/consent-documents',
-    icon: <FileSignature className="size-4" />,
-  },
-  'consent.withdraw': {
     title: 'Guest workflows',
     url: '/workflows',
     icon: <ClipboardList className="size-4" />,

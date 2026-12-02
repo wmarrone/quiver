@@ -17,8 +17,11 @@ export const EXTERNAL_CREDENTIAL_HOST_CODEBOOK: Readonly<Record<number, string>>
 
 export const AUDIT_RESOURCE_DOMAINS: Readonly<Record<string, string>> = {
   assistant_oauth_grant: 'assistant_oauth_grant',
+  assistant_write_idempotency: 'assistant_write_idempotency',
   auth_domain: 'auth_domain',
   authorization: 'authorization',
+  care_presenter_session: 'care_presenter_session',
+  care_visit_workspace: 'care_visit_workspace',
   cdr_appointment_type: 'cdr_appointment_type',
   cdr_ehr_user: 'cdr_ehr_user',
   cdr_adjustment_type_mapping: 'cdr_adjustment_type_mapping',
@@ -62,6 +65,7 @@ export const AUDIT_RESOURCE_DOMAINS: Readonly<Record<string, string>> = {
   organization: 'org',
   platform_setting: 'platform_setting',
   res: 'res',
+  rpt_location_monthly_hours: 'rpt_location_monthly_hours',
   rpt_provider_location_assignment: 'rpt_provider_location_assignment',
   sage_export_allowlist: 'sage_export_allowlist',
   sage_export_publish: 'sage_export_publish',

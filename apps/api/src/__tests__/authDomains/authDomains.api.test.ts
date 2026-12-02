@@ -160,6 +160,23 @@ function makeStore() {
               }
             }
           },
+          createQueryBuilder: () => {
+            let slugs: string[] | null = null
+            const chain = {
+              select: () => chain,
+              where: (_clause: string, params?: { slugs?: string[] }) => {
+                if (Array.isArray(params?.slugs)) {
+                  slugs = params.slugs
+                }
+                return chain
+              },
+              getMany: async () => {
+                if (slugs == null) return [...domains]
+                return domains.filter((d) => slugs!.includes(d.slug))
+              },
+            }
+            return chain
+          },
         }
       }
       if (entity === AuthDomainOrgMembership) {

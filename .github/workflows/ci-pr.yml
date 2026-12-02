@@ -19,6 +19,7 @@ jobs:
     timeout-minutes: 5
     outputs:
       plan_only: ${{ steps.classify.outputs.plan_only }}
+      sanitize_golden: ${{ steps.golden.outputs.sanitize_golden }}
     steps:
       - uses: actions/checkout@v5
         with:
@@ -31,6 +32,9 @@ jobs:
         run: bash .github/scripts/classify-merge-diff.sh
       - name: Turbo pin self-test
         run: bash .github/scripts/pin-turbo.test.sh
+      - name: Classify sanitize golden paths
+        id: golden
+        run: bash .github/scripts/classify-sanitize-golden.sh
 
   gitleaks:
     name: gitleaks
@@ -110,7 +114,24 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm lint
       - run: pnpm typecheck
-      - run: pnpm build
+      - name: Build workspace
+        env:
+          SIDECAR_TARGET: dev
+        run: pnpm build
+      - name: Verify Bolt sidecar channels and namespace guard
+        run: |
+          set -euo pipefail
+          SIDECAR_TARGET=dev pnpm --filter @quiver/sidecar build
+          SIDECAR_TARGET=dev pnpm --filter @quiver/sidecar verify:bundle
+          SIDECAR_TARGET=test SIDECAR_COMMIT_COUNT=1800 pnpm --filter @quiver/sidecar build
+          SIDECAR_TARGET=test pnpm --filter @quiver/sidecar verify:bundle
+          SIDECAR_TARGET=prod SIDECAR_VERSION=v2026.11.30.1 pnpm --filter @quiver/sidecar build
+          SIDECAR_TARGET=prod pnpm --filter @quiver/sidecar verify:bundle
+          if SIDECAR_TARGET="" CI=true pnpm --filter @quiver/sidecar build >/dev/null 2>&1; then
+            echo "::error::sidecar build must fail closed when SIDECAR_TARGET is unset in CI"
+            exit 1
+          fi
+          test ! -e apps/web/dist/bolt
       - run: pnpm test:scripts
 
   api-unit:
@@ -203,6 +224,10 @@ jobs:
           echo "::error::changes job did not succeed with plan_only true or false"
           exit 1
       - uses: actions/checkout@v5
+        with:
+          # The package-boundary merge-base needs the pull-request merge
+          # commit's parents. Depth 1 makes that merge-base fail closed.
+          fetch-depth: 2
       - name: Fetch master for the offline package-boundary diff
         run: git fetch --no-tags --depth=1 origin master:refs/remotes/origin/master
       - uses: pnpm/action-setup@v5
@@ -586,6 +611,10 @@ jobs:
           echo "::error::changes job did not succeed with plan_only true or false"
           exit 1
       - uses: actions/checkout@v5
+        with:
+          # Sanitize integration also runs packageBoundary.test.ts. Depth 2
+          # gives the merge commit's parents so the merge-base can resolve.
+          fetch-depth: 2
       - name: Fetch master for the offline package-boundary diff
         run: git fetch --no-tags --depth=1 origin master:refs/remotes/origin/master
       - uses: pnpm/action-setup@v5
@@ -660,6 +689,19 @@ jobs:
             -e "DROP DATABASE IF EXISTS quiver_sanitize_e2e; CREATE DATABASE quiver_sanitize_e2e CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;"
           pnpm --filter @quiver/api migration:run
           pnpm --filter @quiver/sanitize exec vitest run --config vitest.integration.config.ts src/sanitizeConnection.realSchema.integration.test.ts
+      - name: Sanitize golden output on a freshly migrated schema
+        # QVR-256. One pass: small pages, every worker. Skipped unless the diff
+        # touches the sanitizer, migrations, types, this workflow, or the golden.
+        # A skip is a pass. The job itself still runs.
+        if: ${{ needs.changes.outputs.sanitize_golden == 'true' }}
+        env:
+          SANITIZE_REAL_SCHEMA: '1'
+          DB_NAME: quiver_sanitize_golden
+        run: |
+          mysql --protocol=TCP -h 127.0.0.1 -P 3306 -uroot -proot \
+            -e "DROP DATABASE IF EXISTS quiver_sanitize_golden; CREATE DATABASE quiver_sanitize_golden;"
+          pnpm --filter @quiver/api migration:run
+          pnpm --filter @quiver/sanitize exec vitest run --config vitest.integration.config.ts src/testSetup/goldenHarness.integration.test.ts
 
   terraform-check-security-audit:
     name: terraform fmt & validate (security-audit)

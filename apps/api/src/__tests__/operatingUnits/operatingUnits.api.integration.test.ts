@@ -56,7 +56,7 @@ function adminPrincipal(userId: number, org: Org): Principal {
     orgId: org.id,
     orgSlug: org.slug,
     isAdmin: true,
-    roleKeys: roleKeysForUser(org.type, true, false),
+    roleKeys: roleKeysForUser(org.type, org.isPracticeGroup, true, false),
     orgType: org.type,
     effectiveOrgId: org.id,
     effectiveOrgSlug: org.slug,
@@ -179,7 +179,7 @@ describeOrSkip('operating-units API (set QUIVER_INTEGRATION_DB=1)', () => {
     expect(res.status).toBe(403)
   })
 
-  it('allows planner-only principals to list but not create operating units', async () => {
+  it('denies planner-only principals on IWMS operating units (planner uses /api/vcp/planner/bind-targets)', async () => {
     const org = await makeOrg('OU Planner Only', {
       enableFacilities: false,
       enablePlanner: true,
@@ -189,8 +189,7 @@ describeOrSkip('operating-units API (set QUIVER_INTEGRATION_DB=1)', () => {
     const app = makeTestApp(() => principal)
 
     const list = await request(app).get('/api/operating-units')
-    expect(list.status).toBe(200)
-    expect(Array.isArray(list.body)).toBe(true)
+    expect(list.status).toBe(403)
 
     const create = await request(app).post('/api/operating-units').send({ name: 'Should Fail' })
     expect(create.status).toBe(403)
@@ -423,7 +422,9 @@ describeOrSkip('operating-units API (set QUIVER_INTEGRATION_DB=1)', () => {
 
     const res = await request(app).post('/api/operating-units').send({ name: 'No owner' })
     expect(res.status).toBe(400)
-    expect(String(res.body.detail ?? res.body.title ?? '')).toMatch(/practice-group|ownerPracticeSlug/i)
+    expect(String(res.body.detail ?? res.body.title ?? '')).toMatch(
+      /practice-group|ownerPracticeSlug/i,
+    )
   })
 
   it('backfills active practice-group memberships from none to entire-group', async () => {

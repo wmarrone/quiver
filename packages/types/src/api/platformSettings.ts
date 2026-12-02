@@ -13,6 +13,7 @@ export type PlatformSettingsPayload = {
     scheduledHarvestMaxConcurrent: number
     scheduledHarvestMaxConcurrentHeavy: number
     fileFeedMissingTypeGraceHours: number
+    visitWindowRefreshEnabled: boolean
   }
   workQueue: {
     maxConcurrentHeavy: number
@@ -33,12 +34,14 @@ export type PlatformSettingsPayload = {
   platform: {
     assistantMcp: boolean
     assistantMcpWrite: boolean
+    assistantMcpOperator: boolean
     assistantMcpWritePerMinute: number
     assistantMcpWritePerDay: number
     assistantMcpDeactivatePerHour: number
     assistantMcpUserPerMinute: number
     assistantMcpIpPerMinute: number
     documentsReaperEnabled: boolean
+    careVisitWorkspace: boolean
   }
 }
 
@@ -51,5 +54,13 @@ export type PlatformSettingsMetaPayload = PlatformSettingsPayload & {
   rejectedSources: Partial<Record<PlatformSettingKey, ('database' | 'env')[]>>
 }
 
-/** Request body for `PUT /api/internal/platform-settings` (same shape as the nested payload). */
-export type PutPlatformSettingsRequest = PlatformSettingsPayload
+/**
+ * Request body for `PUT /api/internal/platform-settings`.
+ * `platform.careVisitWorkspace` is optional on write so existing callers that omit it
+ * leave the stored DB value unchanged (defaulting to `false` when unset).
+ */
+export type PutPlatformSettingsRequest = Omit<PlatformSettingsPayload, 'platform'> & {
+  platform: Omit<PlatformSettingsPayload['platform'], 'careVisitWorkspace'> & {
+    careVisitWorkspace?: boolean
+  }
+}

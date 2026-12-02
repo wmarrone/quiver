@@ -1,5 +1,9 @@
 import { Router } from 'express'
 import type { DataSource } from 'typeorm'
+import { computeMappingImpact } from '@quiver/definitions'
+import { mappingImpactQuerySchema } from '@quiver/types'
+import { PROBLEM_TYPES, sendProblem } from '../middleware/problemJson'
+import { parseQuery } from '../util/zodBody'
 import { createCdrPatientController } from '../controllers/cdrPatientController'
 import { createCdrAppointmentTypeController } from '../controllers/cdrAppointmentTypeController'
 import { createCdrFeeMappingController } from '../controllers/cdrFeeMappingController'
@@ -13,6 +17,22 @@ import { createCdrPaymentController } from '../controllers/cdrPaymentController'
 import { createCdrVisitController } from '../controllers/cdrVisitController'
 import { createCdrNoahReviewController } from '../controllers/cdrNoahReviewController'
 import { createCdrNoahDeletedController } from '../controllers/cdrNoahDeletedController'
+import { createCarePresenterSessionController } from '../controllers/carePresenterSessionController'
+import { createCareVisitWorkspaceController } from '../controllers/careVisitWorkspaceController'
+import {
+  createCarePresenterService,
+  type CarePresenterService,
+} from '../services/carePresenter/carePresenterService'
+import { createTypeormCarePresenterStore } from '../services/carePresenter/typeormCarePresenterStore'
+import {
+  createCareVisitWorkspaceGate,
+  type CareVisitWorkspaceGate,
+} from '../services/careVisitWorkspace/careVisitWorkspaceGate'
+import {
+  createCareVisitWorkspaceService,
+  type CareVisitWorkspaceService,
+} from '../services/careVisitWorkspace/careVisitWorkspaceService'
+import { createTypeormCareVisitWorkspaceStore } from '../services/careVisitWorkspace/typeormCareVisitWorkspaceStore'
 import { requireAnyFeature, requireFeature } from '../services/authz/featureGuards'
 import { requireOperator } from '../services/authz/operatorAccess'
 import { requirePhiAccess } from '../services/authz/withinOrg'
@@ -25,6 +45,12 @@ export type MountCdrRoutesDeps = {
   encryptedFields: EncryptedFieldService
   platformSettings: PlatformSettingsService
   inboundInboxStore?: SunoSplitObjectStore | null
+  /** Test seam. Production builds the TypeORM-backed service. */
+  carePresenterService?: CarePresenterService
+  /** Test seam. Production builds the TypeORM-backed workspace service. */
+  careVisitWorkspaceService?: CareVisitWorkspaceService
+  /** Test seam. Production reads DB-only `platform.care_visit_workspace` (BH268P-1). */
+  isCareVisitWorkspaceEnabled?: CareVisitWorkspaceGate
 }
 
 export function createCdrRouter(d: MountCdrRoutesDeps): ReturnType<typeof Router> {
@@ -54,15 +80,42 @@ export function createCdrRouter(d: MountCdrRoutesDeps): ReturnType<typeof Router
   const visits = createCdrVisitController(d)
   const noah = createCdrNoahReviewController(d.dataSource)
   const noahDeleted = createCdrNoahDeletedController(d)
+  const workspaceGate = d.isCareVisitWorkspaceEnabled ?? createCareVisitWorkspaceGate(d.dataSource)
+  const presenter = createCarePresenterSessionController(
+    d.carePresenterService ??
+      createCarePresenterService(createTypeormCarePresenterStore(d.dataSource)),
+    workspaceGate,
+  )
+  const workspace = createCareVisitWorkspaceController(
+    d.careVisitWorkspaceService ??
+      createCareVisitWorkspaceService(createTypeormCareVisitWorkspaceStore(d.dataSource)),
+    workspaceGate,
+  )
   // Patient/clinical routes require PHI access (stakeholder cross-org sessions get 403).
   // Invoice/payment/line-item routes stay reachable for financial rollups; patient identity
   // refs are redacted when canAccessPhi is false (see patientSummaryRef).
   r.get('/noah/deleted', phi, noahDeleted.list)
   r.get('/patients/:patientSlug/noah-deleted', phi, noahDeleted.chart)
   r.get('/noah/patients', noahRead, phi, noah.list)
+  r.get('/noah/patients/:slug/actions/:captureSlug/tree', noahRead, phi, noah.expand)
+  r.get('/noah/patients/:slug/actions/:captureSlug/readable', noahRead, phi, noah.readable)
   r.get('/noah/patients/:slug', noahRead, phi, noah.detail)
+  // Arrow Care presenter mode (QVR-213). Same gate as the clinical review it presents from.
+  // `/active` is registered before `/:slug` routes so it is not read as a slug.
+  r.post('/presenter-sessions', read, phi, presenter.start)
+  r.get('/presenter-sessions/active', read, phi, presenter.active)
+  r.post('/presenter-sessions/:slug/resume', read, phi, presenter.resume)
+  r.post('/presenter-sessions/:slug/heartbeat', read, phi, presenter.heartbeat)
+  r.post('/presenter-sessions/:slug/screens', read, phi, presenter.recordScreen)
+  r.patch('/presenter-sessions/:slug/visit', read, phi, presenter.changeVisit)
+  r.post('/presenter-sessions/:slug/suspend', read, phi, presenter.suspend)
+  r.post('/presenter-sessions/:slug/end', read, phi, presenter.end)
+  r.get('/patients/:slug/presenter-sessions', read, phi, presenter.listForPatient)
   r.get('/patients', read, phi, c.list)
   r.get('/visits', read, phi, visits.list)
+  // Arrow Care visit workspace (QVR-268). Clinical review read + PHI access; never bullseye-only.
+  r.get('/patients/:patientSlug/visits/:visitSlug/workspace', noahRead, phi, workspace.get)
+  r.patch('/patients/:patientSlug/visits/:visitSlug/workspace', noahRead, phi, workspace.patch)
   r.get('/patients/:slug/visits', read, phi, c.listVisits)
   r.get('/patients/:slug/devices', read, phi, c.listDevices)
   r.get('/patients/:slug', read, phi, c.get)
@@ -80,6 +133,14 @@ export function createCdrRouter(d: MountCdrRoutesDeps): ReturnType<typeof Router
   r.delete('/adjustment-type-mappings/:slug', orgAdmin, adjustmentTypeMappings.deleteMapping)
   r.get('/ehr-users', orgAdmin, ehrUsers.list)
   r.patch('/ehr-users/:slug', orgAdmin, ehrUsers.patch)
+  r.get('/mapping-impact', orgAdmin, (req, res) => {
+    const parsed = parseQuery(req.query, mappingImpactQuerySchema)
+    if (!parsed.ok) {
+      sendProblem(res, 400, PROBLEM_TYPES.badRequest, 'Invalid query', parsed.message)
+      return
+    }
+    res.json(computeMappingImpact(parsed.value.kind))
+  })
   r.get('/ehr-lists', operator, ehrLists.list)
   // Split log and inbox listing are metadata (keys, sizes, status) — no requirePhiAccess.
   r.get('/inbound-drops', operator, inboundDrops.list)

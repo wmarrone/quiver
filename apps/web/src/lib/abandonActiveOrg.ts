@@ -1,6 +1,7 @@
 import type { QueryClient } from '@tanstack/react-query'
 import { clearClinicalPracticeOnSessionTeardown } from '@/hooks/clinicalPracticeContext'
 import { clearAllClinicalPracticeStorage } from '@/lib/clinicalPracticeStorage'
+import { endPresenterSessionNow } from '@/features/presenter/presenterRuntime'
 import { resetAllQueries } from '@/lib/resetAppState'
 
 /** Set before a recovery navigation. A second 403 in the reloaded document does not navigate again. */
@@ -17,6 +18,8 @@ export async function abandonActiveOrg(
   userSlug: string | null | undefined,
   options?: { navigate?: boolean },
 ): Promise<void> {
+  // Before anything is cleared, so the end call still carries the org the session was opened in.
+  await endPresenterSessionNow('org_switch')
   if (userSlug == null || userSlug.length === 0) {
     clearAllClinicalPracticeStorage()
   } else {

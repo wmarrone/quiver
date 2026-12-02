@@ -1,7 +1,7 @@
 import { testApiBase } from '@/__tests__/test-utils'
 import { VendorSelect } from '@/components/operational/VendorSelect'
 import { ApiClientProvider } from '@/providers/ApiClientProvider'
-import type { VendorResponse } from '@quiver/types'
+import type { AssignableMasterDataResponse, VendorResponse } from '@quiver/types'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
@@ -138,7 +138,7 @@ describe('VendorSelect', () => {
     })
   })
 
-  it('shows the name for a deactivated current value', async () => {
+  it('shows the name with a deactivated marker for a deactivated current value', async () => {
     vendorsState = [
       ...existingVendors,
       {
@@ -172,9 +172,32 @@ describe('VendorSelect', () => {
 
     const input = await screen.findByPlaceholderText('Select vendor')
     await waitFor(() => {
-      expect(input).toHaveValue('Old Vendor Co')
+      expect(input).toHaveValue('Old Vendor Co (deactivated)')
     })
     expect(input).not.toHaveValue('vd-old')
+  })
+
+  it('names a current vendor outside the loaded list from the record label, not the slug', async () => {
+    renderSelect(
+      <VendorSelect
+        value="vd-child-only"
+        onChange={() => {}}
+        currentLabel="Child Lease Co"
+        placeholder="Select vendor"
+      />,
+    )
+
+    const input = await screen.findByPlaceholderText('Select vendor')
+    await waitFor(() => expect(input).toHaveValue('Child Lease Co'))
+  })
+
+  it('shows Unknown vendor rather than the slug when no label is available', async () => {
+    renderSelect(
+      <VendorSelect value="vd-missing" onChange={() => {}} placeholder="Select vendor" />,
+    )
+
+    const input = await screen.findByPlaceholderText('Select vendor')
+    await waitFor(() => expect(input).toHaveValue('Unknown vendor'))
   })
 
   it('does not offer deactivated vendors as new selections', async () => {
@@ -232,5 +255,103 @@ describe('VendorSelect', () => {
     await waitFor(() => {
       expect(onChange).toHaveBeenCalledWith('vd-new')
     })
+  })
+})
+
+describe('VendorSelect with a record owner source', () => {
+  const childList = (canCreateInline: boolean): AssignableMasterDataResponse => ({
+    ownerOrgSlug: 'child',
+    ownerName: 'Child Practice',
+    vendors: [{ slug: 'vd-child', name: 'Child Lease Co' }],
+    contacts: [],
+    canCreateInline,
+  })
+
+  function useOwnerList(body: AssignableMasterDataResponse | null) {
+    const seen = { directory: 0, picker: [] as string[] }
+    server.use(
+      http.get(`${testApiBase}/api/vendors`, () => {
+        seen.directory += 1
+        return HttpResponse.json(vendorsState)
+      }),
+      http.get(`${testApiBase}/api/ops-scope/assignable-master-data`, ({ request }) => {
+        seen.picker.push(new URL(request.url).search)
+        return body == null
+          ? HttpResponse.json({ title: 'Not found', status: 404 }, { status: 404 })
+          : HttpResponse.json(body)
+      }),
+    )
+    return seen
+  }
+
+  it('QVR-178-WEB-01 offers the owner list, never the directory, and keeps the current label', async () => {
+    const user = userEvent.setup()
+    const seen = useOwnerList(childList(false))
+    renderSelect(
+      <VendorSelect
+        value="vd-deactivated"
+        onChange={() => {}}
+        currentLabel="Old Lease Co (deactivated)"
+        source={{ kind: 'record', ownerPracticeSlug: 'child' }}
+        placeholder="Select vendor"
+      />,
+    )
+
+    const input = await screen.findByPlaceholderText('Select vendor')
+    await waitFor(() => expect(input).toHaveValue('Old Lease Co (deactivated)'))
+    await user.click(input)
+    expect(await screen.findByText('Child Lease Co')).toBeInTheDocument()
+    expect(screen.queryByText('Acme HVAC')).not.toBeInTheDocument()
+    expect(seen.picker).toEqual(['?ownerPracticeSlug=child'])
+    expect(seen.directory).toBe(0)
+  })
+
+  it('QVR-178-WEB-02 hides inline create and names the owner when the caller cannot add there', async () => {
+    const user = userEvent.setup()
+    useOwnerList(childList(false))
+    renderSelect(
+      <VendorSelect
+        value=""
+        onChange={() => {}}
+        source={{ kind: 'record', ownerPracticeSlug: 'child' }}
+        placeholder="Select vendor"
+      />,
+    )
+    await user.click(await screen.findByPlaceholderText('Select vendor'))
+    expect(
+      await screen.findByText(/Vendors for Child Practice are added at the practice/),
+    ).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Add new vendor/i })).not.toBeInTheDocument()
+  })
+
+  it('QVR-178-WEB-02 offers inline create when the caller can add for the owner', async () => {
+    const user = userEvent.setup()
+    useOwnerList(childList(true))
+    renderSelect(
+      <VendorSelect
+        value=""
+        onChange={() => {}}
+        source={{ kind: 'record', ownerPracticeSlug: 'child' }}
+        placeholder="Select vendor"
+      />,
+    )
+    await user.click(await screen.findByPlaceholderText('Select vendor'))
+    expect(await screen.findByRole('button', { name: /Add new vendor/i })).toBeInTheDocument()
+  })
+
+  it('QVR-178-WEB-06 shows an error and keeps the current label when the picker route is missing', async () => {
+    const seen = useOwnerList(null)
+    renderSelect(
+      <VendorSelect
+        value="vd-child"
+        onChange={() => {}}
+        currentLabel="Child Lease Co"
+        source={{ kind: 'record', ownerPracticeSlug: 'child' }}
+        placeholder="Select vendor"
+      />,
+    )
+    expect(await screen.findByRole('status')).toHaveTextContent(/Couldn.t load vendors/)
+    expect(screen.getByPlaceholderText('Select vendor')).toHaveValue('Child Lease Co')
+    expect(seen.directory).toBe(0)
   })
 })

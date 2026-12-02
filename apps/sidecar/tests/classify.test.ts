@@ -1,9 +1,19 @@
 import { describe, expect, it } from 'vitest'
-import { classifyOrigin, classifyRoute, classifySession, extractIdentity } from '../src/classify.js'
+import {
+  APP_ORIGIN,
+  classifyOrigin,
+  classifyRoute,
+  classifySession,
+  extractIdentity,
+  isLoginPath,
+  parseAppUrl,
+  stripAppPathPrefix,
+} from '../src/classify.js'
+import { TEST_FIXTURE_PATH_PREFIX, TEST_WEB_ORIGIN } from '../src/targets.js'
 import { SCHEDULING, SCHEDULING_PREFIX } from './fixtures/unconfirmed-urls.js'
 
-const LOGIN = 'https://app.suno.tech/login'
-const OTHER_IN_ORIGIN = 'https://app.suno.tech/some-other-path'
+const LOGIN = `${APP_ORIGIN}/login`
+const OTHER_IN_ORIGIN = `${APP_ORIGIN}/some-other-path`
 const PARTNER_API = `https://${['prod', 'suno', 'tech'].join('.')}/v1/`
 
 describe('classifyOrigin', () => {
@@ -11,12 +21,39 @@ describe('classifyOrigin', () => {
     expect(classifyOrigin(LOGIN).ok).toBe(true)
   })
 
-  it('rejects the Partner API host', () => {
+  it('rejects the Partner API host, unrelated origins, and invalid URLs', () => {
     expect(classifyOrigin(PARTNER_API).ok).toBe(false)
+    expect(classifyOrigin('https://example.com/').ok).toBe(false)
+    expect(classifyOrigin('not-a-url').ok).toBe(false)
   })
 
-  it('rejects an unrelated origin', () => {
-    expect(classifyOrigin('https://example.com/').ok).toBe(false)
+  it('enforces path-prefix isolation for the test fixture fallback (BH243P2-1)', () => {
+    expect(
+      classifyOrigin(
+        `${TEST_WEB_ORIGIN}/bolt/fixture/patients/9000001`,
+        TEST_WEB_ORIGIN,
+        TEST_FIXTURE_PATH_PREFIX,
+      ).ok,
+    ).toBe(true)
+    expect(
+      classifyOrigin(`${TEST_WEB_ORIGIN}/bolt/fixture`, TEST_WEB_ORIGIN, TEST_FIXTURE_PATH_PREFIX)
+        .ok,
+    ).toBe(true)
+    expect(
+      classifyOrigin(
+        `${TEST_WEB_ORIGIN}/patients/9000001`,
+        TEST_WEB_ORIGIN,
+        TEST_FIXTURE_PATH_PREFIX,
+      ),
+    ).toEqual({ ok: false, reason: 'outside app path prefix' })
+    expect(
+      classifyOrigin(`${TEST_WEB_ORIGIN}/admin/docs`, TEST_WEB_ORIGIN, TEST_FIXTURE_PATH_PREFIX).ok,
+    ).toBe(false)
+    expect(stripAppPathPrefix('/bolt/fixture/login', '/bolt/fixture/')).toBe('/login')
+    expect(stripAppPathPrefix('/bolt/fixture', 'bolt/fixture')).toBe('/')
+    expect(
+      parseAppUrl(`${TEST_WEB_ORIGIN}/admin`, TEST_WEB_ORIGIN, TEST_FIXTURE_PATH_PREFIX),
+    ).toBeNull()
   })
 })
 
@@ -24,6 +61,16 @@ describe('classifySession', () => {
   it('is signed_out on the locked login URL', () => {
     expect(classifySession(LOGIN, { loginChromeVisible: true, appChromeVisible: false })).toBe(
       'signed_out',
+    )
+    expect(
+      isLoginPath(
+        `${TEST_WEB_ORIGIN}/bolt/fixture/login`,
+        TEST_WEB_ORIGIN,
+        TEST_FIXTURE_PATH_PREFIX,
+      ),
+    ).toBe(true)
+    expect(isLoginPath(`${TEST_WEB_ORIGIN}/login`, TEST_WEB_ORIGIN, TEST_FIXTURE_PATH_PREFIX)).toBe(
+      false,
     )
   })
 
@@ -39,7 +86,10 @@ describe('classifySession', () => {
     ).toBe('signed_in')
   })
 
-  it('is unknown when origin is ok but chrome is not observed', () => {
+  it('is unknown when origin is off-origin or chrome is not observed', () => {
+    expect(
+      classifySession(PARTNER_API, { loginChromeVisible: false, appChromeVisible: true }),
+    ).toBe('unknown')
     expect(
       classifySession(OTHER_IN_ORIGIN, { loginChromeVisible: false, appChromeVisible: false }),
     ).toBe('unknown')
@@ -47,110 +97,83 @@ describe('classifySession', () => {
 })
 
 describe('classifyRoute', () => {
-  it('returns null off the app origin', () => {
+  it('returns null off the app origin or outside fixture prefix', () => {
     expect(classifyRoute(PARTNER_API)).toBeNull()
     expect(classifyRoute('https://example.com/patients/1')).toBeNull()
+    expect(
+      classifyRoute(
+        `${TEST_WEB_ORIGIN}/patients/9000001`,
+        TEST_WEB_ORIGIN,
+        TEST_FIXTURE_PATH_PREFIX,
+      ),
+    ).toBeNull()
+    expect(
+      classifyRoute(
+        `${TEST_WEB_ORIGIN}/bolt/fixture/patients/9000001`,
+        TEST_WEB_ORIGIN,
+        TEST_FIXTURE_PATH_PREFIX,
+      ),
+    ).toEqual({ route: '/patients/:patientId', params: { patientId: '9000001' } })
   })
 
   it('collapses the login and scheduling sections', () => {
     expect(classifyRoute(LOGIN)).toEqual({ route: '/login', params: {} })
-    expect(classifyRoute('https://app.suno.tech/login/sso?next=/patients')).toEqual({
+    expect(classifyRoute(`${APP_ORIGIN}/login/sso?next=/patients`)).toEqual({
       route: '/login',
       params: {},
     })
     expect(classifyRoute(SCHEDULING)).toEqual({ route: '/scheduling', params: {} })
     expect(classifyRoute(SCHEDULING_PREFIX)).toEqual({ route: '/scheduling', params: {} })
-    expect(classifyRoute('https://app.suno.tech/scheduling/week/9000001')).toEqual({
+    expect(classifyRoute(`${APP_ORIGIN}/scheduling/clinic/42/day/20260916`)).toEqual({
       route: '/scheduling',
       params: {},
     })
   })
 
-  it('leaves a path with no digits as that pathname', () => {
-    expect(classifyRoute('https://app.suno.tech/home')).toEqual({ route: '/home', params: {} })
-    expect(classifyRoute('https://app.suno.tech/patients/')).toEqual({
-      route: '/patients',
-      params: {},
+  it('names each digit segment from the word in front of it', () => {
+    expect(classifyRoute(`${APP_ORIGIN}/patients/9000001/chart-notes/3`)).toEqual({
+      route: '/patients/:patientId/chart-notes/:chartNoteId',
+      params: { patientId: '9000001', chartNoteId: '3' },
     })
-    expect(classifyRoute(OTHER_IN_ORIGIN)).toEqual({ route: '/some-other-path', params: {} })
-  })
-
-  it('names a digit from the word before it', () => {
-    expect(classifyRoute('/patients/9000001')).toEqual({
-      route: '/patients/:patientId',
-      params: { patientId: '9000001' },
+    expect(classifyRoute(`${APP_ORIGIN}/patients/9000001/appointments/55`)).toEqual({
+      route: '/patients/:patientId/appointments/:appointmentId',
+      params: { patientId: '9000001', appointmentId: '55' },
     })
-    expect(classifyRoute('/reports/9000007')).toEqual({
-      route: '/reports/:reportId',
-      params: { reportId: '9000007' },
-    })
-    expect(classifyRoute('/visit-tracker/9000006')).toEqual({
-      route: '/visit-tracker/:visitTrackerId',
-      params: { visitTrackerId: '9000006' },
-    })
-    expect(classifyRoute('/chart-notes/9000002')).toEqual({
-      route: '/chart-notes/:chartNoteId',
-      params: { chartNoteId: '9000002' },
-    })
-    expect(classifyRoute('/address/9000008')).toEqual({
+    expect(classifyRoute(`${APP_ORIGIN}/address/4`)).toEqual({
       route: '/address/:addressId',
-      params: { addressId: '9000008' },
+      params: { addressId: '4' },
     })
-    expect(classifyRoute('/patients/9000001/appointments/9000002/edit?tab=open')).toEqual({
-      route: '/patients/:patientId/appointments/:appointmentId/edit',
-      params: { patientId: '9000001', appointmentId: '9000002' },
-    })
-  })
-
-  it('does not name a digit that follows a digit or a non-digit slug', () => {
-    expect(classifyRoute('/patients/9000001/9000002')).toEqual({
-      route: '/patients/:patientId/:id',
-      params: { patientId: '9000001' },
-    })
-    expect(classifyRoute('/patients/fakeehrid0001/appointments/fakevisit0001')).toEqual({
-      route: '/patients/fakeehrid0001/appointments/fakevisit0001',
+    expect(classifyRoute(`${APP_ORIGIN}/999/123`)).toEqual({
+      route: '/:id/:id',
       params: {},
     })
   })
 })
 
 describe('extractIdentity', () => {
-  it('is not_observed when signals are empty', () => {
+  it('returns not_observed, practice_only, and observed according to allowlisted fields', () => {
     expect(extractIdentity({})).toEqual({ kind: 'not_observed' })
-  })
-
-  it('is not_observed when only staff is present', () => {
-    expect(extractIdentity({ staff: 'Pat' })).toEqual({ kind: 'not_observed' })
-  })
-
-  it('is practice_only when Ask A practice fields exist without staff', () => {
-    expect(
-      extractIdentity({ practice: 'Synthetic Practice Label', practiceId: 'prac-syn-1' }),
-    ).toEqual({
+    expect(extractIdentity({ practice: 'Clinic A', practiceId: 'p-1', clinicId: 'c-1' })).toEqual({
       kind: 'practice_only',
-      practice: 'Synthetic Practice Label',
-      practiceId: 'prac-syn-1',
-      clinicId: undefined,
+      practice: 'Clinic A',
+      practiceId: 'p-1',
+      clinicId: 'c-1',
     })
-  })
-
-  it('is observed when staff and practice allowlisted fields exist', () => {
     expect(
       extractIdentity({
+        practice: 'Clinic A',
+        clinicId: 'c-1',
         staff: 'Pat Example',
-        staffId: 'staff-syn-1',
         staffEmail: 'pat@example.test',
-        practice: 'Synthetic Practice Label',
-        practiceId: 'prac-syn-1',
       }),
     ).toEqual({
       kind: 'observed',
       staff: 'Pat Example',
-      staffId: 'staff-syn-1',
+      staffId: undefined,
       staffEmail: 'pat@example.test',
-      practice: 'Synthetic Practice Label',
-      practiceId: 'prac-syn-1',
-      clinicId: undefined,
+      practice: 'Clinic A',
+      practiceId: undefined,
+      clinicId: 'c-1',
     })
   })
 })

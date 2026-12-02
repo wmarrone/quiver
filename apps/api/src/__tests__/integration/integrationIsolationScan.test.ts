@@ -28,7 +28,7 @@ describe('integration isolation scan', () => {
     expect(violations).toEqual([
       'a.ts: GET_LOCK does not build its name from DB_NAME',
       'c.ts: GRANT does not build its name from DB_NAME',
-      'd.ts: SET GLOBAL does not build its name from DB_NAME',
+      'd.ts: SET_GLOBAL does not build its name from DB_NAME',
       'e.ts: listen() on a non-zero port',
       'b.ts: CREATE USER does not build its name from DB_NAME',
     ])
@@ -54,13 +54,19 @@ describe('integration isolation scan', () => {
     expect(violations).toEqual([])
   })
 
-  it('allows the consent purge user only while it is the single fixed-name file', async () => {
+  it('allows consent-purge CREATE USER only in the listed purge tests', async () => {
     const { isolationViolations } = await loadScan()
     const consent = {
       path: 'tests/integration/questionnaires/consent.api.integration.test.ts',
       text: "query(`CREATE USER 'fixed'@'%' IDENTIFIED BY 'phrase'`)",
     }
+    const signature = {
+      path: 'tests/integration/questionnaires/signature.api.integration.test.ts',
+      text: "query(`CREATE USER 'fixed'@'%' IDENTIFIED BY 'phrase'`)",
+    }
     expect(isolationViolations([consent])).toEqual([])
+    expect(isolationViolations([signature])).toEqual([])
+    expect(isolationViolations([consent, signature])).toEqual([])
     expect(
       isolationViolations([
         consent,

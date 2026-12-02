@@ -8,6 +8,7 @@ import { describe, expect, it, vi } from 'vitest'
 import type { DataSource } from 'typeorm'
 import type { SecretsManagerClient } from '@aws-sdk/client-secrets-manager'
 import { PLATFORM_ORG_TYPE_CODE } from '@quiver/types'
+import { isNeverAgentPath } from '../../mcp/assistantBearerWriteRoutes'
 import { createInternalAuthDomainsRouter } from '../../routes/authDomains'
 import type { CognitoProvisioningService } from '../../services/cognito/CognitoProvisioningService'
 import type { PlatformSettingsService } from '../../services/platformSettings/PlatformSettingsService'
@@ -25,6 +26,7 @@ const meta = {
     scheduledHarvestMaxConcurrent: 2,
     scheduledHarvestMaxConcurrentHeavy: 1,
     fileFeedMissingTypeGraceHours: 6,
+    visitWindowRefreshEnabled: true,
   },
   workQueue: { maxConcurrentHeavy: 1 },
   noahEs: {
@@ -47,6 +49,7 @@ const meta = {
     assistantMcpUserPerMinute: 300,
     assistantMcpIpPerMinute: 300,
     documentsReaperEnabled: true,
+    careVisitWorkspace: false,
   },
   sources: {
     'suno.apiBaseUrl': 'default' as const,
@@ -58,6 +61,7 @@ const meta = {
     'suno.scheduledHarvestMaxConcurrent': 'default' as const,
     'suno.scheduledHarvestMaxConcurrentHeavy': 'default' as const,
     'suno.fileFeedMissingTypeGraceHours': 'default' as const,
+    'suno.visitWindowRefreshEnabled': 'default' as const,
     'workQueue.maxConcurrentHeavy': 'default' as const,
     'noahEs.maxConcurrentEventDrains': 'default' as const,
     'noahEs.eventCatchUpOrgBatch': 'default' as const,
@@ -76,6 +80,7 @@ const meta = {
     'platform.assistant_mcp_user_per_minute': 'default' as const,
     'platform.assistant_mcp_ip_per_minute': 'default' as const,
     'platform.documents_reaper_enabled': 'default' as const,
+    'platform.care_visit_workspace': 'default' as const,
   },
   rejectedSources: {},
 }
@@ -242,11 +247,135 @@ describe('platform-settings internal routes requireOperator', () => {
     expect(platformSettings.clearAll).not.toHaveBeenCalled()
   })
 
-  it('operator principal can GET', async () => {
-    const res = await request(buildApp({ withOperator: true }))
-      .get('/api/internal/platform-settings')
+  it('operator principal can GET, PUT visitWindowRefreshEnabled off, and DELETE reset with audit rows', async () => {
+    const auditLog = vi.fn().mockResolvedValue(undefined)
+    const platformSettings = fakePlatformSettings()
+    vi.mocked(platformSettings.replaceAll).mockResolvedValue({
+      changes: { 'suno.visitWindowRefreshEnabled': { before: true, after: false } },
+      envOverriddenKeys: [],
+    })
+    vi.mocked(platformSettings.clearAll).mockResolvedValue({
+      changes: { 'suno.visitWindowRefreshEnabled': { before: false, after: true } },
+      envOverriddenKeys: [],
+    })
+    const app = express()
+    app.use(express.json())
+    app.use((req, _res, next) => {
+      req.principal = testPrincipal({
+        userId: 1,
+        orgId: 1,
+        isAdmin: true,
+        orgType: PLATFORM_ORG_TYPE_CODE,
+        homeIsAdmin: true,
+        homeOrgType: PLATFORM_ORG_TYPE_CODE,
+      })
+      req.audit = { log: auditLog } as never
+      next()
+    })
+    app.use(
+      '/api/internal',
+      createInternalAuthDomainsRouter({
+        dataSource: {} as DataSource,
+        secrets: {} as SecretsLoader,
+        secretsManagerClient: {} as SecretsManagerClient,
+        encryptedFields: {} as never,
+        cognito: {
+          listIdentityProviders: vi.fn().mockResolvedValue({ Providers: [] }),
+        } as unknown as CognitoProvisioningService,
+        platformSettings,
+      }),
+    )
+
+    const getRes = await request(app).get('/api/internal/platform-settings').timeout(3000)
+    expect(getRes.status).toBe(200)
+    expect(getRes.body.suno.pageDelayMs).toBe(1000)
+    expect(getRes.body.suno.visitWindowRefreshEnabled).toBe(true)
+
+    const putPayload = {
+      suno: { ...meta.suno, visitWindowRefreshEnabled: false },
+      workQueue: meta.workQueue,
+      noahEs: meta.noahEs,
+      bullseye: meta.bullseye,
+      platform: { ...meta.platform, assistantMcpOperator: false },
+    }
+    const putRes = await request(app)
+      .put('/api/internal/platform-settings')
+      .send(putPayload)
       .timeout(3000)
-    expect(res.status).toBe(200)
-    expect(res.body.suno.pageDelayMs).toBe(1000)
+    expect(putRes.status).toBe(204)
+    expect(platformSettings.replaceAll).toHaveBeenCalledWith(
+      expect.objectContaining({
+        suno: expect.objectContaining({ visitWindowRefreshEnabled: false }),
+      }),
+    )
+    expect(auditLog).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: 'platform_setting.updated',
+        details: expect.objectContaining({
+          changes: {
+            'suno.visitWindowRefreshEnabled': { before: true, after: false },
+          },
+        }),
+      }),
+      expect.anything(),
+    )
+
+    const delRes = await request(app).delete('/api/internal/platform-settings').timeout(3000)
+    expect(delRes.status).toBe(204)
+    expect(platformSettings.clearAll).toHaveBeenCalledTimes(1)
+    expect(auditLog).toHaveBeenCalledWith(
+      expect.objectContaining({ action: 'platform_setting.cleared' }),
+      expect.anything(),
+    )
+
+    expect(isNeverAgentPath('/api/internal/platform-settings')).toBe(true)
+  })
+
+  it('operator PUT omitting optional platform.careVisitWorkspace succeeds with 204', async () => {
+    const platformSettings = fakePlatformSettings()
+    const app = express()
+    app.use(express.json())
+    app.use((req, _res, next) => {
+      req.principal = testPrincipal({
+        userId: 1,
+        orgId: 1,
+        isAdmin: true,
+        orgType: PLATFORM_ORG_TYPE_CODE,
+        homeIsAdmin: true,
+        homeOrgType: PLATFORM_ORG_TYPE_CODE,
+      })
+      req.audit = { log: vi.fn().mockResolvedValue(undefined) } as never
+      next()
+    })
+    app.use(
+      '/api/internal',
+      createInternalAuthDomainsRouter({
+        dataSource: {} as DataSource,
+        secrets: {} as SecretsLoader,
+        secretsManagerClient: {} as SecretsManagerClient,
+        encryptedFields: {} as never,
+        cognito: {} as CognitoProvisioningService,
+        platformSettings,
+      }),
+    )
+
+    const { careVisitWorkspace: _omitted, ...legacyPlatform } = meta.platform
+    const res = await request(app)
+      .put('/api/internal/platform-settings')
+      .send({
+        suno: meta.suno,
+        workQueue: meta.workQueue,
+        noahEs: meta.noahEs,
+        bullseye: meta.bullseye,
+        platform: {
+          ...legacyPlatform,
+          assistantMcpOperator: false,
+        },
+      })
+      .timeout(3000)
+    expect(res.status).toBe(204)
+    expect(platformSettings.replaceAll).toHaveBeenCalledTimes(1)
+    const sent = vi.mocked(platformSettings.replaceAll).mock.calls[0][0]
+    expect(sent.platform.careVisitWorkspace).toBeUndefined()
   })
 })

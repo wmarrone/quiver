@@ -100,11 +100,12 @@ describe('assistant write gate', () => {
     })
   }
 
-  function composed(method: string, path: string, withAudit = true): Request {
+  function composed(method: string, path: string, withAudit = true, confirmed = false): Request {
     const call = createComposedRequest({
       url: `/api${path}`,
       authorization: 'Bearer good',
       remoteAddress: '203.0.113.50',
+      ...(confirmed ? { confirmed: { stateFingerprint: 'fp-test', payloadHash: 'ph-test' } } : {}),
     })
     const req = call.req as unknown as Request
     Object.assign(req, { method, baseUrl: '/api', path })
@@ -157,7 +158,7 @@ describe('assistant write gate', () => {
       composed('POST', '/documents'),
       composed('POST', '/documents/abc123/confirm'),
       composed('PATCH', '/location-tags/abc123'),
-      composed('DELETE', '/location-tags/abc123'),
+      composed('DELETE', '/location-tags/abc123', true, true),
       composed('PUT', '/operating-units/abc123/members'),
       composed('PATCH', '/org-profile'),
     ]) {
@@ -166,6 +167,13 @@ describe('assistant write gate', () => {
       expect(req.principal?.authn).toMatchObject({ method: 'assistant_bearer', via: 'mcp' })
     }
     expect(refusals()).toEqual([])
+  })
+
+  it('QVR-171 R12 refuses unconfirmed confirm-tier writes with confirm_required', async () => {
+    await expectRefused(
+      composed('DELETE', '/location-tags/abc123', true, false),
+      'confirm_required',
+    )
   })
 
   it('QVR-167-AC8 refuses document create and confirm for a read grant and when writes are off', async () => {

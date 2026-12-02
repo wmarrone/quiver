@@ -76,7 +76,15 @@ export async function recheckVcpPrecomputeRequester(
     return { ok: true, actingAsUserId: input.actingAsUserId }
   }
 
-  if (input.origin === 'concession-mapping') {
+  if (input.origin === 'concession-mapping' || input.origin === 'mapping-change') {
+    if (home != null && isOperator(home)) {
+      const access = await resolveEffectiveFeatures(dataSource, home)
+      const granted =
+        isGrantedInAccess(access, 'org-admin.users.manage') ||
+        isGrantedInAccess(access, 'org-admin.locations.manage')
+      if (!granted) return { ok: false, reason: 'not_granted' }
+      return { ok: true, actingAsUserId: null }
+    }
     const principal = principalOf(
       await buildPrincipalForUser(dataSource, user, { activeOrgId: input.orgId, strict: true }),
     )

@@ -45,8 +45,15 @@ export const integrationShardSplit: IntegrationShardSplit = {
       ms: 8995,
       shard: 2,
     },
+    // QVR-52 signature file was not in measured run 44359648703. Time is an estimate on shard 2.
+    {
+      path: 'tests/integration/questionnaires/signature.api.integration.test.ts',
+      ms: 12000,
+      shard: 2,
+    },
     { path: 'apps/api/src/mcp/__tests__/iwmsRedaction.test.ts', ms: 8362, shard: 2 },
     { path: 'tests/integration/assistant/assistantIwmsDocuments.test.ts', ms: 7928, shard: 2 },
+    { path: 'tests/integration/assistant/operatorAgent.test.ts', ms: 7315, shard: 2 },
     {
       path: 'apps/api/src/__tests__/guest/guestWorkflow.api.integration.test.ts',
       ms: 6931,
@@ -145,6 +152,11 @@ export const integrationShardSplit: IntegrationShardSplit = {
       shard: 2,
     },
     {
+      path: 'apps/api/src/__tests__/opsScope/ownerScopedAssignment.api.integration.test.ts',
+      ms: 1110,
+      shard: 2,
+    },
+    {
       path: 'tests/integration/kpiHistory/kpiHistorySource.integration.test.ts',
       ms: 942,
       shard: 2,
@@ -183,6 +195,11 @@ export const integrationShardSplit: IntegrationShardSplit = {
     { path: 'tests/integration/vcp/close-population.test.ts', ms: 459, shard: 2 },
     { path: 'apps/api/src/__tests__/routes/kpiHistoryPage.route.test.ts', ms: 431, shard: 2 },
     { path: 'apps/api/src/middleware/__tests__/assistantBearer.test.ts', ms: 404, shard: 2 },
+    {
+      path: 'apps/api/src/__tests__/opsScope/opsPortfolioScoping.api.integration.test.ts',
+      ms: 400,
+      shard: 2,
+    },
     { path: 'apps/api/src/mcp/__tests__/createIwmsRecordTool.test.ts', ms: 389, shard: 2 },
     { path: 'tests/integration/financial/revenueParity.test.ts', ms: 365, shard: 2 },
     {
@@ -318,6 +335,8 @@ export const integrationShardSplit: IntegrationShardSplit = {
     { path: 'tests/integration/noah-es/qvr9-forbidden-run.test.ts', ms: 1000, shard: 2 },
     { path: 'tests/integration/noah-es/capture-rejections.test.ts', ms: 1000, shard: 2 },
     { path: 'tests/integration/noah-es/review-detail-size.test.ts', ms: 1000, shard: 2 },
+    // QVR-214 file was not in measured run 44359648703. Time is an estimate on shard 2.
+    { path: 'tests/integration/noah-es/review-patient-record.test.ts', ms: 1000, shard: 2 },
     {
       path: 'apps/api/src/services/noahEs/__tests__/noahEsWebhook.behavior.test.ts',
       ms: 1000,
@@ -354,13 +373,82 @@ export const integrationShardSplit: IntegrationShardSplit = {
       shard: 2,
     },
     { path: 'apps/api/src/__tests__/noahEs/noahEs.targets.test.ts', ms: 300, shard: 2 },
-    // QVR-177 was not in measured run 44359648703. Time is an estimate.
+    // Presenter-session and QVR-177 files were not in measured run 44359648703. Times are estimates.
     // Shard 2 keeps the long KPI history file alone on shard 1.
+    {
+      path: 'tests/integration/carePresenter/carePresenterStore.integration.test.ts',
+      ms: 1000,
+      shard: 2,
+    },
+    {
+      path: 'tests/integration/carePresenter/carePresenterActAs.integration.test.ts',
+      ms: 4000,
+      shard: 2,
+    },
     {
       path: 'apps/api/src/__tests__/iwms/storedFlags.api.integration.test.ts',
       ms: 8000,
       shard: 2,
     },
     { path: 'tests/integration/assistant/qvr179-contract-types.test.ts', ms: 4000, shard: 2 },
+    // QVR-261 practice-group roles integration tests (estimated durations on shard 2).
+    {
+      path: 'apps/api/src/__tests__/migrations/practiceGroupRoles.integration.test.ts',
+      ms: 2000,
+      shard: 2,
+    },
+    {
+      path: 'apps/api/src/__tests__/orgs/practiceGroupRoles.api.integration.test.ts',
+      ms: 2000,
+      shard: 2,
+    },
+    {
+      path: 'apps/api/src/__tests__/orgs/practiceGroupFlip.integration.test.ts',
+      ms: 2000,
+      shard: 2,
+    },
+    {
+      path: 'apps/api/src/__tests__/orgs/practiceGroupTypeTransitions.integration.test.ts',
+      ms: 2000,
+      shard: 2,
+    },
+    {
+      path: 'apps/api/src/__tests__/orgs/practiceGroupGrantWriters.integration.test.ts',
+      ms: 2000,
+      shard: 2,
+    },
+    // QVR-176 per-person feature assignments & access visibility integration tests (shard 2).
+    {
+      path: 'apps/api/src/__tests__/featureAssignments/networkFeatureAssignments.integration.test.ts',
+      ms: 3000,
+      shard: 2,
+    },
+    {
+      path: 'apps/api/src/__tests__/featureAssignments/networkFeatureHostGates.integration.test.ts',
+      ms: 2500,
+      shard: 2,
+    },
+    {
+      path: 'apps/api/src/__tests__/featureAssignments/networkAccessVisibility.integration.test.ts',
+      ms: 2500,
+      shard: 2,
+    },
+    {
+      path: 'apps/api/src/__tests__/featureAssignments/networkAssignedCatalogMock.integration.test.ts',
+      ms: 2000,
+      shard: 2,
+    },
+    // QVR-268 Arrow Care visit workspace integration test (shard 2).
+    {
+      path: 'tests/integration/careWorkspace/careVisitWorkspace.integration.test.ts',
+      ms: 2500,
+      shard: 2,
+    },
+    // QVR-247 visit-window migration & coordination integration test (shard 2).
+    {
+      path: 'apps/api/src/__tests__/migrations/cdrVisitWindowSupport.integration.test.ts',
+      ms: 2000,
+      shard: 2,
+    },
   ],
 }

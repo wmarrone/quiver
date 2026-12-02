@@ -1,4 +1,4 @@
-import { PLATFORM_ORG_TYPE_CODE } from '@quiver/types'
+import { formatMembershipRoleLabel, PLATFORM_ORG_TYPE_CODE } from '@quiver/types'
 import { z } from 'zod'
 import { composedGet, isActiveOrgUnavailable, isCrossOrgDenied } from './composedGet'
 import { IWMS_LIST_CHAR_CAP } from './iwmsListCap'
@@ -16,17 +16,15 @@ const inputSchema = z.object({}).strict()
 type ListedOrg = {
   slug: string
   name: string
-  roleLabel: 'Admin' | 'Provider' | 'Member'
+  roleLabel: string
   isDefault: boolean
 }
 
-function roleLabel(isAdmin: boolean, isProvider: boolean): ListedOrg['roleLabel'] {
-  if (isAdmin) return 'Admin'
-  if (isProvider) return 'Provider'
-  return 'Member'
-}
-
-function projectOrgs(body: unknown, defaultOrgId: number): ListedOrg[] | null {
+function projectOrgs(
+  body: unknown,
+  defaultOrgId: number,
+  includePlatform: boolean,
+): ListedOrg[] | null {
   if (!isRecord(body) || !Array.isArray(body.orgs)) return null
   const orgs: ListedOrg[] = []
   for (const row of body.orgs) {
@@ -34,6 +32,7 @@ function projectOrgs(body: unknown, defaultOrgId: number): ListedOrg[] | null {
     const { orgSlug, orgName } = row
     const orgId = typeof row.orgId === 'number' ? row.orgId : Number(row.orgId)
     const orgType = typeof row.orgType === 'number' ? row.orgType : Number(row.orgType)
+    const isPracticeGroup = row.isPracticeGroup === true || row.isPracticeGroup === 1
     const isAdmin = row.isAdmin === true || row.isAdmin === 1
     const isProvider = row.isProvider === true || row.isProvider === 1
     if (
@@ -44,11 +43,13 @@ function projectOrgs(body: unknown, defaultOrgId: number): ListedOrg[] | null {
     ) {
       return null
     }
-    if (orgType === PLATFORM_ORG_TYPE_CODE) continue
+    if (orgType === PLATFORM_ORG_TYPE_CODE && !includePlatform) {
+      continue
+    }
     orgs.push({
       slug: orgSlug,
       name: orgName,
-      roleLabel: roleLabel(isAdmin, isProvider),
+      roleLabel: formatMembershipRoleLabel(orgType, isPracticeGroup, isAdmin, isProvider),
       isDefault: orgId === defaultOrgId,
     })
   }
@@ -113,7 +114,8 @@ export async function executeListMyOrgs(ctx: McpToolContext): Promise<McpToolOut
       body: projectToolProblem(listed.status, listed.body),
     }
   }
-  const projected = projectOrgs(listed.body, defaultOrgId)
+  const includePlatform = listed.principal.homeOrgType === PLATFORM_ORG_TYPE_CODE
+  const projected = projectOrgs(listed.body, defaultOrgId, includePlatform)
   if (projected == null) {
     return { kind: 'invalid', detail: 'The organization list could not be read.' }
   }

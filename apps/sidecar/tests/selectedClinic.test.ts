@@ -2,7 +2,7 @@ import { readdirSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { extractIdentity } from '../src/classify.js'
-import { mountSidecarPanel, SIDECAR_HOST_ID } from '../src/panel.js'
+import { clearSidecarPanel, mountSidecarPanel, SIDECAR_HOST_ID } from '../src/panel.js'
 import {
   mapSelectedClinic,
   readSelectedClinicRaw,
@@ -50,7 +50,7 @@ describe('readSelectedClinicRaw', () => {
 })
 
 describe('mapSelectedClinic', () => {
-  it('keep allowlisted practice/clinic fields and drops banned extras', () => {
+  it('keeps allowlisted practice/clinic fields and drops banned extras', () => {
     const mapped = mapSelectedClinic(dirtyClinicJson())
     expect(mapped).toEqual({
       practiceId: 'prac-syn-1',
@@ -58,17 +58,22 @@ describe('mapSelectedClinic', () => {
       practice: 'Synthetic Practice Label',
     })
     const dumped = JSON.stringify(mapped)
-    expect(dumped).not.toContain(BANNED_EMAIL)
-    expect(dumped).not.toContain(BANNED_EIN)
-    expect(dumped).not.toContain(BANNED_NPI)
-    expect(dumped).not.toContain(BANNED_ADDRESS)
-    expect(dumped).not.toContain(BANNED_PHONE)
-    expect(dumped).not.toContain(BANNED_TOKEN)
-    expect(dumped).not.toContain(BANNED_STRIPE)
-    expect(dumped).not.toContain(BANNED_ACCOUNT)
+    for (const banned of [
+      BANNED_EMAIL,
+      BANNED_EIN,
+      BANNED_NPI,
+      BANNED_ADDRESS,
+      BANNED_PHONE,
+      BANNED_TOKEN,
+      BANNED_STRIPE,
+      BANNED_ACCOUNT,
+    ]) {
+      expect(dumped).not.toContain(banned)
+    }
   })
 
-  it('does not leak banned extras into the panel', () => {
+  it('does not leak banned extras or raw selectedClinic JSON into the panel', () => {
+    clearSidecarPanel(document)
     const identity = extractIdentity(mapSelectedClinic(dirtyClinicJson()))
     const host = mountSidecarPanel(document, {
       kind: 'ready',
@@ -76,22 +81,24 @@ describe('mapSelectedClinic', () => {
       session: 'signed_in',
       route: '/patients',
       params: {},
-      extras: {},
       identity,
     })
     const text = host.shadowRoot?.textContent ?? ''
     expect(host.id).toBe(SIDECAR_HOST_ID)
-    expect(text).toContain('practice_only')
-    expect(text).toContain('prac-syn-1')
-    expect(text).toContain('Synthetic Practice Label')
-    expect(text).not.toContain(BANNED_EMAIL)
-    expect(text).not.toContain(BANNED_EIN)
-    expect(text).not.toContain(BANNED_NPI)
-    expect(text).not.toContain(BANNED_ADDRESS)
-    expect(text).not.toContain(BANNED_PHONE)
-    expect(text).not.toContain(BANNED_TOKEN)
-    expect(text).not.toContain(BANNED_STRIPE)
-    expect(text).not.toContain(BANNED_ACCOUNT)
+    for (const banned of [
+      BANNED_EMAIL,
+      BANNED_EIN,
+      BANNED_NPI,
+      BANNED_ADDRESS,
+      BANNED_PHONE,
+      BANNED_TOKEN,
+      BANNED_STRIPE,
+      BANNED_ACCOUNT,
+      'prac-syn-1',
+      'clinic-syn-1',
+    ]) {
+      expect(text).not.toContain(banned)
+    }
   })
 })
 

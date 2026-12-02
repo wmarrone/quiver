@@ -18,6 +18,7 @@ const defaultMeta = {
     scheduledHarvestMaxConcurrent: 2,
     scheduledHarvestMaxConcurrentHeavy: 1,
     fileFeedMissingTypeGraceHours: 6,
+    visitWindowRefreshEnabled: true,
   },
   workQueue: { maxConcurrentHeavy: 1 },
   noahEs: {
@@ -40,6 +41,7 @@ const defaultMeta = {
     assistantMcpUserPerMinute: 300,
     assistantMcpIpPerMinute: 300,
     documentsReaperEnabled: true,
+    careVisitWorkspace: false,
   },
   sources: {
     'suno.apiBaseUrl': 'default' as const,
@@ -51,6 +53,7 @@ const defaultMeta = {
     'suno.scheduledHarvestMaxConcurrent': 'default' as const,
     'suno.scheduledHarvestMaxConcurrentHeavy': 'default' as const,
     'suno.fileFeedMissingTypeGraceHours': 'default' as const,
+    'suno.visitWindowRefreshEnabled': 'default' as const,
     'workQueue.maxConcurrentHeavy': 'default' as const,
     'noahEs.maxConcurrentEventDrains': 'default' as const,
     'noahEs.eventCatchUpOrgBatch': 'default' as const,
@@ -69,6 +72,7 @@ const defaultMeta = {
     'platform.assistant_mcp_user_per_minute': 'default' as const,
     'platform.assistant_mcp_ip_per_minute': 'default' as const,
     'platform.documents_reaper_enabled': 'default' as const,
+    'platform.care_visit_workspace': 'default' as const,
   },
   rejectedSources: {},
 }
@@ -159,6 +163,7 @@ describe('platformSettingsInternalController', () => {
             scheduledHarvestMaxConcurrent: 2,
             scheduledHarvestMaxConcurrentHeavy: 1,
             fileFeedMissingTypeGraceHours: 6,
+            visitWindowRefreshEnabled: true,
           },
           workQueue: { maxConcurrentHeavy: 1 },
           noahEs: {
@@ -174,6 +179,7 @@ describe('platformSettingsInternalController', () => {
           bullseye: { defaultChart: { rings: 3, breakpoints: [5, 10, 15] } },
           platform: {
             assistantMcp: false,
+            assistantMcpOperator: false,
             assistantMcpWrite: false,
             assistantMcpWritePerMinute: 300,
             assistantMcpWritePerDay: 0,
@@ -181,6 +187,7 @@ describe('platformSettingsInternalController', () => {
             assistantMcpUserPerMinute: 300,
             assistantMcpIpPerMinute: 300,
             documentsReaperEnabled: true,
+            careVisitWorkspace: false,
           },
         },
         audit,
@@ -281,6 +288,7 @@ describe('platformSettingsInternalController', () => {
       assistantMcpUserPerMinute: 300,
       assistantMcpIpPerMinute: 300,
       documentsReaperEnabled: true,
+      careVisitWorkspace: false,
     },
   }
 

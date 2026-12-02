@@ -14,6 +14,10 @@ export interface TaskView {
   stoppingAt: number | null
   /** When the task was created. Absent or null when the describe did not include a time. */
   createdAt?: number | null
+  /** The task definition revision the task runs, so its log settings can be read. */
+  definition?: string
+  /** True when the task carries `quiver:sanitize-run=true`. Only a describe with tags knows. */
+  sanitizeRun?: boolean
 }
 
 export interface CloneMatch {
@@ -69,6 +73,10 @@ function viewOf(task: Task): TaskView {
     stoppedAt: task.stoppedAt?.getTime() ?? null,
     stoppingAt: task.stoppingAt?.getTime() ?? null,
     createdAt: task.createdAt?.getTime() ?? null,
+    definition: task.taskDefinitionArn ?? '',
+    sanitizeRun: task.tags?.some(
+      (tag) => tag.key === 'quiver:sanitize-run' && tag.value === 'true',
+    ),
   }
 }
 

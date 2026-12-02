@@ -59,7 +59,7 @@ function principalFor(user: User, org: Org, scope: Principal['nonclinicalScope']
     orgId: org.id,
     orgSlug: org.slug,
     isAdmin: true,
-    roleKeys: roleKeysForUser(org.type, true, false),
+    roleKeys: roleKeysForUser(org.type, org.isPracticeGroup, true, false),
     orgType: org.type,
     effectiveOrgId: org.id,
     effectiveOrgSlug: org.slug,

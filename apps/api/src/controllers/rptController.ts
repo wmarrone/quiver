@@ -15,6 +15,7 @@ import {
 import { IsNull } from 'typeorm'
 import { CdrEhrUser } from '../entities/CdrEhrUser'
 import { Location } from '../entities/Location'
+import { RptLocationMonthlyHours } from '../entities/RptLocationMonthlyHours'
 import { RptProviderLocationAssignment } from '../entities/RptProviderLocationAssignment'
 import { PROBLEM_TYPES, sendProblem } from '../middleware/problemJson'
 import {
@@ -283,6 +284,11 @@ export function createRptController(dataSource: DataSource): {
         return
       }
 
+      const before = {
+        weeklyHours: parseFloat(assignment.weeklyHours) || 0,
+        effectiveStart: assignment.effectiveStart,
+        effectiveEnd: assignment.effectiveEnd,
+      }
       if (parsed.value.weeklyHours != null) {
         assignment.weeklyHours = parsed.value.weeklyHours.toFixed(2)
       }
@@ -326,6 +332,31 @@ export function createRptController(dataSource: DataSource): {
       await repo.save(assignment)
       await hoursService.recomputeMonthsFromCurrentForward(p.effectiveOrgId, assignment.locationId)
 
+      const audit = (
+        req as Request & { audit?: { log: (e: object, pr?: Principal) => Promise<void> } }
+      ).audit
+      if (audit) {
+        await audit.log(
+          {
+            action: 'RPT_PROVIDER_ASSIGNMENT_UPDATED',
+            resourceType: 'rpt_provider_location_assignment',
+            resourceId: assignment.id,
+            details: {
+              slug: assignment.slug,
+              locationSlug: assignment.location.slug,
+              providerSlug: assignment.cdrEhrUser.slug,
+              before,
+              after: {
+                weeklyHours: parseFloat(assignment.weeklyHours) || 0,
+                effectiveStart: assignment.effectiveStart,
+                effectiveEnd: assignment.effectiveEnd,
+              },
+            },
+          },
+          p,
+        )
+      }
+
       res.json(assignmentToResponse(assignment, assignment.location, assignment.cdrEhrUser))
     },
 
@@ -358,9 +389,31 @@ export function createRptController(dataSource: DataSource): {
         return
       }
 
+      const before = {
+        locationId: assignment.locationId,
+        cdrEhrUserId: assignment.cdrEhrUserId,
+        weeklyHours: parseFloat(assignment.weeklyHours) || 0,
+        effectiveStart: assignment.effectiveStart,
+        effectiveEnd: assignment.effectiveEnd,
+      }
       assignment.deactivatedAt = new Date()
       await repo.save(assignment)
       await hoursService.recomputeMonthsFromCurrentForward(p.effectiveOrgId, assignment.locationId)
+
+      const audit = (
+        req as Request & { audit?: { log: (e: object, pr?: Principal) => Promise<void> } }
+      ).audit
+      if (audit) {
+        await audit.log(
+          {
+            action: 'RPT_PROVIDER_ASSIGNMENT_DELETED',
+            resourceType: 'rpt_provider_location_assignment',
+            resourceId: assignment.id,
+            details: { slug: assignment.slug, before },
+          },
+          p,
+        )
+      }
       res.status(204).send()
     },
 
@@ -475,6 +528,9 @@ export function createRptController(dataSource: DataSource): {
         return
       }
 
+      const previous = await dataSource.getRepository(RptLocationMonthlyHours).findOne({
+        where: { orgId: p.effectiveOrgId, locationId: location.id, year, month },
+      })
       const snapshot = await hoursService.setManualLocationMonthlyHours(
         p.effectiveOrgId,
         location.id,
@@ -483,6 +539,33 @@ export function createRptController(dataSource: DataSource): {
         parsed.value.hours,
         p.userId,
       )
+
+      const audit = (
+        req as Request & { audit?: { log: (e: object, pr?: Principal) => Promise<void> } }
+      ).audit
+      if (audit) {
+        await audit.log(
+          {
+            action: 'RPT_MONTHLY_HOURS_UPDATED',
+            resourceType: 'rpt_location_monthly_hours',
+            resourceId: snapshot.id,
+            details: {
+              locationSlug: location.slug,
+              year,
+              month,
+              before:
+                previous != null
+                  ? { hours: parseFloat(previous.hours) || 0, source: previous.source }
+                  : null,
+              after: {
+                hours: parseFloat(snapshot.hours) || 0,
+                source: snapshot.source,
+              },
+            },
+          },
+          p,
+        )
+      }
 
       const response: RptLocationMonthlyHoursCell = {
         locationId: location.id,
@@ -557,6 +640,26 @@ export function createRptController(dataSource: DataSource): {
             month,
           )
         }
+      }
+
+      const audit = (
+        req as Request & { audit?: { log: (e: object, pr?: Principal) => Promise<void> } }
+      ).audit
+      if (audit) {
+        await audit.log(
+          {
+            action: 'RPT_MONTHLY_HOURS_RECOMPUTED',
+            resourceType: 'rpt_location_monthly_hours',
+            resourceId: p.effectiveOrgId,
+            details: {
+              from: parsed.value.from,
+              to: parsed.value.to,
+              locationSlugs: scopedLocations.map((l) => l.slug),
+              cellCount: scopedLocations.length * months.length,
+            },
+          },
+          p,
+        )
       }
 
       res.status(204).send()

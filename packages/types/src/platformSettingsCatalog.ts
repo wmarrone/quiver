@@ -25,8 +25,8 @@ type PlatformSettingDefinitionBase = {
   readonly field: string
   readonly label: string
   readonly helpText: string
-  /** Environment variable that wins over the DB when explicitly set and valid. */
-  readonly envVar: string
+  /** Environment variable that wins over the DB when explicitly set and valid, or `null` when DB-only (env overrides are forbidden). */
+  readonly envVar: string | null
 }
 
 export type PlatformSettingScalarDefinition = PlatformSettingDefinitionBase & {
@@ -147,6 +147,17 @@ export const PLATFORM_SETTING_DEFINITIONS = [
     valueKind: 'number',
     defaultValue: 6,
     envVar: 'SUNO_FILE_FEED_MISSING_TYPE_GRACE_HOURS',
+  },
+  {
+    key: 'suno.visitWindowRefreshEnabled',
+    group: 'suno',
+    field: 'visitWindowRefreshEnabled',
+    label: 'Visit-window refresh',
+    helpText:
+      'When on, practices with a visit starting in the next 2 hours, or that ended in the last 2 hours, get a Suno refresh every 5 minutes, plus a 6:00 AM Central catch-up on weekdays. This also covers the visit-day intake pull. Turning it off stops new refreshes from the next 5-minute tick, with no deploy. Intake then arrives with the scheduled sync, and the 30-minute harvest keeps running. Resetting all platform settings turns it back on.',
+    valueKind: 'boolean',
+    defaultValue: true,
+    envVar: null,
   },
   {
     key: 'workQueue.maxConcurrentHeavy',
@@ -272,10 +283,21 @@ export const PLATFORM_SETTING_DEFINITIONS = [
     field: 'assistantMcpWrite',
     label: 'Assistant writes',
     helpText:
-      'When on, a user can let an assistant create and update location tags, locations, operating units, contacts, vendors, equipment, vendor contracts, and ops licenses, and update a practice profile and operating-unit members. Off by default. Turning this off turns agent writes off, unless the agent-write environment value overrides it. Production stays off until QVR-36 is Released. A write limit of 0 does not turn writes off.',
+      'When on, a user can let an assistant make changes within their own permissions — including IWMS records, documents, customer-org users, memberships, per-person feature assignments, reporting hours, mappings, and (when Operator assistant MCP is also on) operator org, relationship, feature-access, auth-domain, and integration actions. Off by default. Turning this off turns agent writes off, unless the agent-write environment value overrides it. A write limit of 0 does not turn writes off.',
     valueKind: 'boolean',
     defaultValue: false,
     envVar: 'PLATFORM_ASSISTANT_MCP_WRITE',
+  },
+  {
+    key: 'platform.assistant_mcp_operator',
+    group: 'platform',
+    field: 'assistantMcpOperator',
+    label: 'Operator assistant MCP',
+    helpText:
+      'When on, Platform-home users (including operators) can connect an assistant and call MCP tools. Off by default, and treated as off if unreadable. Turning this off immediately refuses existing operator grants on their next call.',
+    valueKind: 'boolean',
+    defaultValue: false,
+    envVar: 'PLATFORM_ASSISTANT_MCP_OPERATOR',
   },
   {
     key: 'platform.assistant_mcp_write_per_minute',
@@ -303,9 +325,9 @@ export const PLATFORM_SETTING_DEFINITIONS = [
     key: 'platform.assistant_mcp_deactivate_per_hour',
     group: 'platform',
     field: 'assistantMcpDeactivatePerHour',
-    label: 'Assistant deactivations per hour',
+    label: 'Assistant confirmed changes per hour',
     helpText:
-      'How many assistant deactivations one user can attempt in an hour. A value above 60 is treated as 60. 0 means no hourly cap. A negative or non-numeric value refuses deactivations.',
+      'How many confirmed assistant changes one user can attempt in an hour. Counts IWMS deactivations and lossy confirmed changes (deactivate, remove, delete, type change, practice-group flip, home-org change, grant practice-wide, global defaults, apply template, resync, recompute, EHR link changes) one per item, and additive batch tools (bulk invite, copy user access) one per batch. A value above 60 is treated as 60. 0 means no hourly cap. A negative or non-numeric value refuses confirmed changes.',
     valueKind: 'number',
     defaultValue: 60,
     envVar: 'PLATFORM_ASSISTANT_MCP_DEACTIVATE_PER_HOUR',
@@ -343,6 +365,17 @@ export const PLATFORM_SETTING_DEFINITIONS = [
     defaultValue: true,
     envVar: 'DOCUMENTS_REAPER_ENABLED',
   },
+  {
+    key: 'platform.care_visit_workspace',
+    group: 'platform',
+    field: 'careVisitWorkspace',
+    label: 'Arrow Care visit workspace',
+    helpText:
+      'When on, enables the Arrow Care visit workspace and non-test Care presenter screens across practices. Database-only (no environment override); off by default and treated as off if unreadable.',
+    valueKind: 'boolean',
+    defaultValue: false,
+    envVar: null,
+  },
 ] as const satisfies readonly PlatformSettingDefinition[]
 
 export const PLATFORM_SETTING_KEYS = [
@@ -355,6 +388,7 @@ export const PLATFORM_SETTING_KEYS = [
   'suno.scheduledHarvestMaxConcurrent',
   'suno.scheduledHarvestMaxConcurrentHeavy',
   'suno.fileFeedMissingTypeGraceHours',
+  'suno.visitWindowRefreshEnabled',
   'workQueue.maxConcurrentHeavy',
   'noahEs.maxConcurrentEventDrains',
   'noahEs.eventCatchUpOrgBatch',
@@ -367,12 +401,14 @@ export const PLATFORM_SETTING_KEYS = [
   'bullseye.defaultChart',
   'platform.assistant_mcp',
   'platform.assistant_mcp_write',
+  'platform.assistant_mcp_operator',
   'platform.assistant_mcp_write_per_minute',
   'platform.assistant_mcp_write_per_day',
   'platform.assistant_mcp_deactivate_per_hour',
   'platform.assistant_mcp_user_per_minute',
   'platform.assistant_mcp_ip_per_minute',
   'platform.documents_reaper_enabled',
+  'platform.care_visit_workspace',
 ] as const
 
 export type PlatformSettingKey = (typeof PLATFORM_SETTING_KEYS)[number]

@@ -60,6 +60,7 @@ import { resolveThroughputInputs } from '../archimedes/resolveThroughput'
 import { computeArchimedesSensitivity } from '../archimedes/sensitivity'
 import { simulateArchimedes } from '../archimedes/simulate'
 import { resolveOpsScopeOrgIds } from '../operational/resolveOpsScope'
+import { resolveAssignedPractices } from '../featureAccess/resolveAssignedPractices'
 import { createVcpPlannerBreakoutService } from './vcpPlannerBreakoutService'
 import { inScopeLocationIds } from '../authz/resolveNonclinicalScope'
 import {
@@ -1562,10 +1563,10 @@ export class VcpPlanService {
       return { targetOrgId: null, locationId: null, operatingUnitId: null, scopeKey: null }
     }
 
-    // Attribution, not a session switch: same membership as IWMS location lists.
+    // Attribution, not a session switch: same membership as IWMS location lists,
+    // intersected with per-person vcp.planner practice assignment when active.
     // Do not call CrossOrgAccessResolver here (R0.5 / identity §6.3).
-    const allowedOrgIds =
-      scopeOrgIds ?? (await resolveOpsScopeOrgIds(this.dataSource, principal.effectiveOrgId))
+    const allowedOrgIds = scopeOrgIds ?? (await this.resolveAssignedPlannerScopeOrgIds(principal))
     if (!allowedOrgIds.includes(orgId)) {
       throw new VcpPlanForbiddenError('Target organization is outside operational scope')
     }
@@ -1609,6 +1610,17 @@ export class VcpPlanService {
     }
   }
 
+  private async resolveAssignedPlannerScopeOrgIds(principal: Principal): Promise<number[]> {
+    const base = await resolveOpsScopeOrgIds(this.dataSource, principal.effectiveOrgId)
+    const assigned = await resolveAssignedPractices(this.dataSource, principal, 'vcp.planner')
+    if (assigned.kind === 'none') return []
+    if (assigned.kind === 'practices') {
+      const allowed = new Set(assigned.practiceOrgIds)
+      return base.filter((id) => allowed.has(id))
+    }
+    return base
+  }
+
   async createFromBreakout(
     principal: Principal,
     body: CreateVcpPlanFromBreakoutRequest,
@@ -1632,7 +1644,7 @@ export class VcpPlanService {
     const leafNodes = breakoutData.nodes.filter(
       (n) => n.kind === 'location' || n.kind === 'unattributed',
     )
-    const scopeOrgIds = await resolveOpsScopeOrgIds(this.dataSource, principal.effectiveOrgId)
+    const scopeOrgIds = await this.resolveAssignedPlannerScopeOrgIds(principal)
 
     type ResolvedLeaf = {
       node: (typeof leafNodes)[number]

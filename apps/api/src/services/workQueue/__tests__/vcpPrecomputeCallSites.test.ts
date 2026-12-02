@@ -30,6 +30,7 @@ describe('vcp.precompute call sites', () => {
       'operator-follow-on',
       'concession-mapping',
       'concession-mapping-reconcile',
+      'mapping-change',
     ])
   })
 
@@ -41,6 +42,8 @@ describe('vcp.precompute call sites', () => {
     expect(hits).toEqual(
       [
         join('controllers', 'cdrAdjustmentTypeMappingController.ts'),
+        join('controllers', 'cdrAppointmentTypeController.ts'),
+        join('controllers', 'cdrFeeMappingController.ts'),
         join('controllers', 'operatorBackgroundWorkController.ts'),
         join('services', 'vcp', 'concessionMappingRevision.ts'),
         join('services', 'workQueue', 'scheduledWorkHandlers.ts'),

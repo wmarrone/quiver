@@ -8,6 +8,7 @@ export function createOrgProfileRouter(dataSource: DataSource): ReturnType<typeo
   const c = createOrgProfileController(dataSource)
   r.use(requireFeature(dataSource, 'operational.facilities.manage'))
   r.get('/', c.get)
+  r.get('/assignable-contacts', c.assignableContacts)
   r.patch('/', c.update)
   r.delete('/', c.remove)
   return r

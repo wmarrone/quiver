@@ -45,12 +45,18 @@ const ALREADY_SELECTED = [
   'apps/api/src/__tests__/guest/guestWorkflow.api.integration.test.ts',
   'apps/api/src/__tests__/contacts/contactsVendors.api.integration.test.ts',
   'apps/api/src/__tests__/guest/questionnaireCore.api.integration.test.ts',
+  'apps/api/src/__tests__/orgs/practiceGroupFlip.integration.test.ts',
+  'apps/api/src/__tests__/orgs/practiceGroupTypeTransitions.integration.test.ts',
+  'apps/api/src/__tests__/migrations/practiceGroupRoles.integration.test.ts',
+  'apps/api/src/__tests__/orgs/practiceGroupRoles.api.integration.test.ts',
+  'apps/api/src/__tests__/orgs/practiceGroupGrantWriters.integration.test.ts',
+  'apps/api/src/__tests__/opsScope/opsPortfolioScoping.api.integration.test.ts',
+  'apps/api/src/__tests__/opsScope/ownerScopedAssignment.api.integration.test.ts',
 ]
 
 const ASSISTANT_BEARER = 'apps/api/src/middleware/__tests__/assistantBearer.test.ts'
 
 const QVR85_ITEMS: Record<string, number> = {
-  'opsScope/opsPortfolioScoping.api.integration.test.ts': 2,
   'users/users.api.integration.test.ts': 3,
   'operatingUnits/operatingUnits.api.integration.test.ts': 7,
   'orgProfile/orgProfile.api.integration.test.ts': 8,
@@ -58,7 +64,6 @@ const QVR85_ITEMS: Record<string, number> = {
   'locations/locations.api.integration.test.ts': 12,
   'migrations/retireFranchiseAndBuyingGroup.integration.test.ts': 13,
   'operatingUnits/groupMembershipCascade.integration.test.ts': 14,
-  'orgs/practiceGroupFlip.integration.test.ts': 15,
   'entities/entity.integration.test.ts': 16,
   'cdr/ehrLists.api.test.ts': 17,
   'cdr/ehrUsers.api.test.ts': 18,
@@ -282,9 +287,9 @@ describe('integration database gate', () => {
     ).toEqual([`database-gated file is neither selected nor excluded: ${file}`])
   })
 
-  it('excludes the fourteen not-selected files with reasons', async () => {
+  it('excludes the twelve not-selected files with reasons', async () => {
     const exclusions = await loadExclusions()
-    expect(exclusions).toHaveLength(14)
+    expect(exclusions).toHaveLength(12)
     const files = exclusions.map((entry) => entry.file)
     expect(new Set(files).size).toBe(files.length)
     for (const [suffix, item] of Object.entries(QVR85_ITEMS)) {

@@ -1,6 +1,6 @@
 # Quiver — Capabilities by Persona
 
-> **As of:** 2026-10-21 · **Status:** Living reference — kept in sync with shipped capabilities.
+> **As of:** 2026-12-01 · **Status:** Living reference — kept in sync with shipped capabilities.
 
 > **Purpose:** Presentation source material describing what the Quiver platform (by Arrow Audiology)
 > can do today, organized by the people we build for. This is a capability catalog, not a technical
@@ -154,13 +154,21 @@ provider with `cdr.clinical-review.read` can open another unit’s patients insi
 | Measurement preview & data-gap guidance | Shipped | Shows what's missing before compute; target fallback from prior REM session    |
 | Counseling context per patient          | Shipped | Where the fit is over/under target, both ears pooled                           |
 
+### Presenter mode (two-screen counseling)
+
+| Capability                             | Status    | Notes                                                                                                                                                                                                                                         |
+| -------------------------------------- | --------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Patient display on a second monitor    | (planned) | Start display from the patient page; the provider chooses what the patient sees. An operator acting as another user can start one only as that user. Base only: built-in test screens, no real counseling screens yet (hidden in production). |
+| Automatic clearing and session history | (planned) | The display clears on sign-out, org switch, acting-as change, or a different patient, and on timeouts. Display sessions list what was shown, for how long, and who was being acted as. No new feature key.                                    |
+| Visit counseling workspace (spine)     | (planned) | Visit-scoped counseling workspace (`/clinical-review/:patientSlug/visits/:visitSlug`) with embedded display controls, step rail, prior evaluation summary, and medical referral hold carry-forward; gated behind `platform.care_visit_workspace` (off by default). |
+
 ### Practice financial dashboard
 
-| Capability                                     | Status  | Notes                                                                                                                                                                                                                       |
-| ---------------------------------------------- | ------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Month-to-date invoiced / delivered / collected | Shipped | `/financial/practice`; location time zone; unit grants prune the money total. Requires a nonclinical grant (`practice` or `units`) — membership `none` is 403, same as planner actuals. Money cards only — no patient rows. |
-| Metric definitions                             | Shipped | `/definitions`. Sortable table of KPIs, datapoints, and rules shared by the planner and the financial dashboards. Search, kind, and surface narrow the list. Shown when any VCP or financial dashboard feature is visible.  |
-| Triage worklists                               | Shipped | Operational → `/operational/triage-worklists`; undelivered devices, stuck appointments, missing serial. Same `financial.dashboard.practice` key; only when `canAccessPhi` is true.                                          |
+| Capability                                     | Status  | Notes                                                                                                                                                                                                                                                                                                            |
+| ---------------------------------------------- | ------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Month-to-date invoiced / delivered / collected | Shipped | `/financial/practice`; location time zone; unit grants prune the money total. Requires a nonclinical grant (`practice` or `units`) — membership `none` is 403, same as planner actuals. Money cards only — no patient rows.                                                                                      |
+| Metric definitions                             | Shipped | `/definitions`. Three-column dependency map (KPIs, Datapoints, Rules) defaulting to the Performance 4-5 filter, with Care 4-5 and All definitions toggles, facet filters, detail panel, read-only what-breaks preview, and CSV spreadsheet export. Shown when any VCP or financial dashboard feature is visible. |
+| Triage worklists                               | Shipped | Operational → `/operational/triage-worklists`; undelivered devices, stuck appointments, missing serial. Same `financial.dashboard.practice` key; only when `canAccessPhi` is true.                                                                                                                               |
 
 ### Arrow Speech Index (ASI)
 
@@ -425,7 +433,8 @@ Registry: [`docs/registry/personas.md`](registry/personas.md), [`apps.md`](regis
 [`arrow-speech-index-clinical.md`](arrow-speech-index-clinical.md),
 [`clinical-data-repository-operations.md`](clinical-data-repository-operations.md),
 [`cdr-ingest-and-clinical-review-operations.md`](cdr-ingest-and-clinical-review-operations.md),
-[`noah-kb-export-import.md`](noah-kb-export-import.md). Guest/questionnaires:
+[`noah-kb-export-import.md`](noah-kb-export-import.md),
+[`care-presenter-operations.md`](care-presenter-operations.md). Guest/questionnaires:
 [`questionnaire-platform.md`](questionnaire-platform.md),
 [`guest-workflow-platform.md`](guest-workflow-platform.md). Feature catalog:
 `packages/types/src/featureCatalog.ts`, `featureAccessDefaults.ts`.

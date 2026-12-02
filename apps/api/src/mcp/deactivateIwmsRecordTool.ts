@@ -16,6 +16,7 @@ import {
   IWMS_WRITES,
   type DeactivateIwmsResource,
 } from './iwmsWriteCatalog'
+import { canonicalSha256 } from '../services/assistant/assistantConfirmToken'
 import { runIwmsWrite, WRITE_REFUSED } from './iwmsWriteTool'
 import type { McpToolContext, McpToolOutcome } from './mcpToolContract'
 
@@ -95,5 +96,8 @@ export async function executeDeactivateIwmsRecord(ctx: McpToolContext): Promise<
     method: 'DELETE',
     path: binding.path(slug),
     targetSlug: slug,
+    confirmed: {
+      payloadHash: canonicalSha256({ resource, slug }),
+    },
   })
 }

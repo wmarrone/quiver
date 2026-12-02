@@ -36,8 +36,7 @@ export default function AdminQuestionnaireResponseDetailRoute() {
   const [actionError, setActionError] = useState<string | null>(null)
   const client = useApiClient()
   const features = useFeatureAccessQuery()
-  const canCopy = canAccessFeature(features.data, 'intake.consent')
-  const canWithdraw = canAccessFeature(features.data, 'consent.withdraw')
+  const hasWorkflows = canAccessFeature(features.data, 'guest-workflow-access')
   const consentDecisions = response?.consentDecisions ?? []
 
   const byId = questionsById(questionnaire?.schema)
@@ -76,11 +75,67 @@ export default function AdminQuestionnaireResponseDetailRoute() {
       {isLoading && <p className="text-muted-foreground text-sm">Loading…</p>}
       {error != null && <p className="text-destructive text-sm">Unable to load this response.</p>}
       {actionError != null && <p className="text-destructive text-sm">{actionError}</p>}
+      {response?.signature != null && (
+        <section className="flex flex-col gap-3">
+          <h2 className="text-lg font-medium">Signature</h2>
+          {response.signature.attestations.length === 0 ? (
+            <p className="text-muted-foreground text-sm">No signature record.</p>
+          ) : (
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Signer</TableHead>
+                  <TableHead>Documents</TableHead>
+                  <TableHead>Details</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {response.signature.attestations.map((row) => (
+                  <TableRow key={row.slug}>
+                    <TableCell>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="font-medium">
+                          {row.isProxy ? 'Signed by a proxy' : 'Signed'}: {row.typedName}
+                        </span>
+                        {row.nameEdited && <Badge variant="outline">Name edited</Badge>}
+                        {row.unverified && <Badge variant="destructive">Unverified</Badge>}
+                      </div>
+                      {row.isProxy && (
+                        <p className="text-muted-foreground mt-1 text-xs">
+                          {[row.relationship, row.authority, row.authorityDescription]
+                            .filter((part): part is string => part != null && part.length > 0)
+                            .join(' · ')}
+                        </p>
+                      )}
+                    </TableCell>
+                    <TableCell>
+                      <div className="flex flex-col gap-1 text-sm">
+                        {row.signedDocumentKeys.length > 0 && (
+                          <span>{row.signedDocumentKeys.join(', ')}</span>
+                        )}
+                        {row.excludedDocumentKeys.map((key) => (
+                          <div key={key} className="flex items-center gap-2">
+                            <Badge variant="secondary">Obtain at visit</Badge>
+                            <span className="font-mono text-xs">{key}</span>
+                          </div>
+                        ))}
+                      </div>
+                    </TableCell>
+                    <TableCell className="text-muted-foreground text-sm">
+                      {row.attestedAt} · {row.deviceClass} · {row.verificationMethod}
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          )}
+        </section>
+      )}
       {response?.assignmentSlug != null &&
         response.itemId != null &&
         consentDecisions.length > 0 && (
           <div className="flex flex-wrap items-center gap-2">
-            {canCopy && (
+            {hasWorkflows && (
               <Button
                 type="button"
                 variant="outline"
@@ -117,7 +172,7 @@ export default function AdminQuestionnaireResponseDetailRoute() {
                     </span>
                   )
                 }
-                if (!canWithdraw || record == null || !record.withdrawable) return null
+                if (!hasWorkflows || record == null || !record.withdrawable) return null
                 return (
                   <Button
                     key={question.id}

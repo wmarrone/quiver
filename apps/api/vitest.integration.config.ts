@@ -41,6 +41,10 @@ const contactsVendorsTest =
 
 const opsXOrgContextWriteTest =
   'apps/api/src/__tests__/opsScope/opsXOrgContextWrite.api.integration.test.ts'
+const opsPortfolioScopingTest =
+  'apps/api/src/__tests__/opsScope/opsPortfolioScoping.api.integration.test.ts'
+const ownerScopedAssignmentTest =
+  'apps/api/src/__tests__/opsScope/ownerScopedAssignment.api.integration.test.ts'
 
 const operationalAdmissionTest =
   'apps/api/src/__tests__/opsScope/operationalAdmission.integration.test.ts'
@@ -61,6 +65,35 @@ const orgNetworkIntegrationTest =
   'apps/api/src/__tests__/orgNetwork/orgNetwork.api.integration.test.ts'
 
 const storedFlagsTest = 'apps/api/src/__tests__/iwms/storedFlags.api.integration.test.ts'
+
+const practiceGroupRolesMigrationTest =
+  'apps/api/src/__tests__/migrations/practiceGroupRoles.integration.test.ts'
+
+const practiceGroupRolesApiTest =
+  'apps/api/src/__tests__/orgs/practiceGroupRoles.api.integration.test.ts'
+
+const practiceGroupFlipTest = 'apps/api/src/__tests__/orgs/practiceGroupFlip.integration.test.ts'
+
+const practiceGroupTypeTransitionsTest =
+  'apps/api/src/__tests__/orgs/practiceGroupTypeTransitions.integration.test.ts'
+
+const practiceGroupGrantWritersTest =
+  'apps/api/src/__tests__/orgs/practiceGroupGrantWriters.integration.test.ts'
+
+const networkFeatureAssignmentsTest =
+  'apps/api/src/__tests__/featureAssignments/networkFeatureAssignments.integration.test.ts'
+
+const networkFeatureHostGatesTest =
+  'apps/api/src/__tests__/featureAssignments/networkFeatureHostGates.integration.test.ts'
+
+const networkAccessVisibilityTest =
+  'apps/api/src/__tests__/featureAssignments/networkAccessVisibility.integration.test.ts'
+
+const networkAssignedCatalogMockTest =
+  'apps/api/src/__tests__/featureAssignments/networkAssignedCatalogMock.integration.test.ts'
+
+const cdrVisitWindowSupportMigrationTest =
+  'apps/api/src/__tests__/migrations/cdrVisitWindowSupport.integration.test.ts'
 
 const assistantTests = [
   'apps/api/src/services/assistant/__tests__/**/*.test.ts',
@@ -110,6 +143,8 @@ const noahEsCertCoveragePaths = noahEsCertCoverageInclude.map((file) =>
   ['apps/api', file].join('/'),
 )
 
+const signatureCoveragePaths = ['apps/api/src/services/signature/attestationService.ts']
+
 /** Per-file 90% branches for certification files only. Assistant files stay on the coverage script. */
 const noahEsCertThresholds = Object.fromEntries(
   noahEsCertCoveragePaths.map((file) => [file, { branches: 90 }]),
@@ -157,6 +192,8 @@ export default defineConfig({
           ouAccessSubdivisionTest,
           contactsVendorsTest,
           opsXOrgContextWriteTest,
+          opsPortfolioScopingTest,
+          ownerScopedAssignmentTest,
           operationalAdmissionTest,
           externalCredentialWriteAdmissionTest,
           documentCrossOrgWriteTest,
@@ -164,6 +201,16 @@ export default defineConfig({
           softDeleteEdgesOfDeactivatedOrgsTest,
           orgNetworkIntegrationTest,
           storedFlagsTest,
+          practiceGroupRolesMigrationTest,
+          practiceGroupRolesApiTest,
+          practiceGroupFlipTest,
+          practiceGroupTypeTransitionsTest,
+          practiceGroupGrantWritersTest,
+          networkFeatureAssignmentsTest,
+          networkFeatureHostGatesTest,
+          networkAccessVisibilityTest,
+          networkAssignedCatalogMockTest,
+          cdrVisitWindowSupportMigrationTest,
         ]
       : [
           'tests/integration/**/*.test.ts',
@@ -173,6 +220,8 @@ export default defineConfig({
           ouAccessSubdivisionTest,
           contactsVendorsTest,
           opsXOrgContextWriteTest,
+          opsPortfolioScopingTest,
+          ownerScopedAssignmentTest,
           operationalAdmissionTest,
           externalCredentialWriteAdmissionTest,
           documentCrossOrgWriteTest,
@@ -180,6 +229,16 @@ export default defineConfig({
           softDeleteEdgesOfDeactivatedOrgsTest,
           orgNetworkIntegrationTest,
           storedFlagsTest,
+          practiceGroupRolesMigrationTest,
+          practiceGroupRolesApiTest,
+          practiceGroupFlipTest,
+          practiceGroupTypeTransitionsTest,
+          practiceGroupGrantWritersTest,
+          networkFeatureAssignmentsTest,
+          networkFeatureHostGatesTest,
+          networkAccessVisibilityTest,
+          networkAssignedCatalogMockTest,
+          cdrVisitWindowSupportMigrationTest,
         ],
     testTimeout: 120_000,
     // Same budget as a test, so a slow rollup beforeAll can finish.
@@ -199,7 +258,7 @@ export default defineConfig({
       : {
           provider: 'v8',
           reporter: ['text', 'text-summary'],
-          include: noahEsCertCoveragePaths,
+          include: [...noahEsCertCoveragePaths, ...signatureCoveragePaths],
           ...(runtime.enforceCoverageThresholds
             ? { thresholds: { branches: 90, perFile: true } }
             : {}),

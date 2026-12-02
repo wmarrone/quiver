@@ -19,6 +19,7 @@ import { createOrgContextMiddleware } from '../../middleware/orgContext'
 import { createContactsRouter } from '../../routes/contacts'
 import { createVendorsRouter } from '../../routes/vendors'
 import { CrossOrgAccessResolver } from '../../services/authz/CrossOrgAccessResolver'
+import { seedNetworkIwmsAssignments } from '../helpers/seedNetworkFeatureAssignment'
 import { replaceOrgFeatureGrants } from '../../services/featureAccess/materializeOrgFeatureGrants'
 import type { Principal } from '../../types/principal'
 import { testPrincipal } from '../testPrincipal'
@@ -53,8 +54,9 @@ function adminPrincipal(userId: number, org: Org): Principal {
     orgId: org.id,
     orgSlug: org.slug,
     isAdmin: true,
-    roleKeys: roleKeysForUser(org.type, true, false),
+    roleKeys: roleKeysForUser(org.type, org.isPracticeGroup, true, false),
     orgType: org.type,
+    orgIsPracticeGroup: org.isPracticeGroup,
     effectiveOrgId: org.id,
     effectiveOrgSlug: org.slug,
     effectiveOrgType: org.type,
@@ -75,7 +77,13 @@ async function makeOrg(
   o.deactivatedAt = null
   const saved = await AppDataSource.getRepository(Org).save(o)
   if (opts?.enableFacilities !== false) {
-    await replaceOrgFeatureGrants(AppDataSource.manager, saved.id, saved.type, null)
+    await replaceOrgFeatureGrants(
+      AppDataSource.manager,
+      saved.id,
+      saved.type,
+      saved.isPracticeGroup,
+      null,
+    )
   }
   return saved
 }
@@ -92,7 +100,11 @@ async function makeUser(org: Org): Promise<User> {
   u.cognitoSub = null
   u.deactivatedAt = null
   u.lastLoginAt = null
-  return AppDataSource.getRepository(User).save(u)
+  const saved = await AppDataSource.getRepository(User).save(u)
+  if (org.type === networkType && !org.isPracticeGroup) {
+    await seedNetworkIwmsAssignments(AppDataSource, saved.id, org.id)
+  }
+  return saved
 }
 
 describeOrSkip('contacts/vendors API (set QUIVER_INTEGRATION_DB=1)', () => {

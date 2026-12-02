@@ -2,9 +2,10 @@ import { usePatchCdrEhrUserMutation } from '@/hooks/useCdrEhrUsers'
 import { useSessionQuery } from '@/hooks/useSession'
 import { useUpdateUserMutation } from '@/hooks/useUsers'
 import { createNotifyFormErrors } from '@/lib/formErrors'
+import { MappingImpactPanel } from '@/components/cdr/MappingImpactPanel'
 import { NonclinicalAccessFields } from '@/components/users/NonclinicalAccessFields'
 import { UserWorkLocationsField } from '@/components/users/UserWorkLocationsField'
-import type { CdrEhrUserResponse, LocationResponse, UserResponse } from '@quiver/types'
+import type { CdrEhrUserResponse, UserResponse, UserWorkLocationOption } from '@quiver/types'
 import { editUserFormSchema } from '@quiver/types'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { Button } from '@quiver/core-ui/components/ui/button'
@@ -42,8 +43,9 @@ type EditUserDialogProps = {
   ehrUser?: CdrEhrUserResponse | null
   open: boolean
   onOpenChange: (open: boolean) => void
-  locationOptions: LocationResponse[]
-  showPracticeProvider: boolean
+  locationOptions: UserWorkLocationOption[]
+  showPracticeRoles: boolean
+  isPracticeGroup?: boolean
   showNonclinicalGrants?: boolean
 }
 
@@ -53,8 +55,9 @@ export function EditUserDialog({
   open,
   onOpenChange,
   locationOptions,
-  showPracticeProvider,
-  showNonclinicalGrants = showPracticeProvider,
+  showPracticeRoles,
+  isPracticeGroup = false,
+  showNonclinicalGrants = showPracticeRoles,
 }: EditUserDialogProps) {
   const updateMut = useUpdateUserMutation()
   const patchEhrMut = usePatchCdrEhrUserMutation()
@@ -94,7 +97,7 @@ export function EditUserDialog({
         slug: user.slug,
         body: {
           isAdmin: values.isAdmin,
-          isProvider: showPracticeProvider ? values.isProvider : user.isProvider,
+          isProvider: showPracticeRoles ? values.isProvider : user.isProvider,
           locationIds: values.locationIds,
           nonclinicalScope: values.nonclinicalScope,
           operatingUnitSlugs: values.operatingUnitSlugs,
@@ -168,12 +171,12 @@ export function EditUserDialog({
                       onCheckedChange={(v) => field.onChange(v === true)}
                     />
                     <FieldLabel htmlFor="edit-user-admin" className="font-normal">
-                      {showPracticeProvider ? 'Practice manager' : 'Organization admin'}
+                      {showPracticeRoles ? 'Manager' : 'Organization admin'}
                     </FieldLabel>
                   </Field>
                 )}
               />
-              {showPracticeProvider ? (
+              {showPracticeRoles ? (
                 <Controller
                   name="isProvider"
                   control={form.control}
@@ -214,12 +217,13 @@ export function EditUserDialog({
                       EHR provider flag manually set — won&apos;t change on EHR sync.
                     </FieldDescription>
                   ) : null}
+                  <MappingImpactPanel kind="ehr_staff_provider" compact />
                 </>
               ) : null}
             </FieldSet>
             <div
               className={
-                showPracticeProvider || showNonclinicalGrants
+                showPracticeRoles || showNonclinicalGrants
                   ? 'grid items-start gap-6 sm:grid-cols-2'
                   : undefined
               }
@@ -233,9 +237,9 @@ export function EditUserDialog({
                       idPrefix="edit-user-nonclinical"
                       disabled={grantsReadOnly}
                       entirePracticeLabel={
-                        showPracticeProvider ? 'Entire practice' : 'Entire practice group'
+                        isPracticeGroup ? 'Entire practice group' : 'Entire practice'
                       }
-                      onlyKind={showPracticeProvider ? undefined : 'group'}
+                      onlyKind={isPracticeGroup ? 'group' : undefined}
                       value={{
                         nonclinicalScope: field.value,
                         operatingUnitSlugs: form.watch('operatingUnitSlugs'),

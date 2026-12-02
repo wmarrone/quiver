@@ -42,6 +42,7 @@ export async function executeListPractices(options: McpToolContext): Promise<Mcp
     authorization: options.authorization,
     remoteAddress: options.remoteAddress,
     actingOrgId: options.actingOrgId,
+    ...(options.xOrgContext != null ? { xOrgContext: options.xOrgContext } : {}),
     timeoutMs: options.timeoutMs,
   })
   if (listed.status === 401) return { kind: 'unauthorized' }

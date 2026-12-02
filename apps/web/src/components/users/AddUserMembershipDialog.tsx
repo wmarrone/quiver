@@ -3,7 +3,7 @@ import { NonclinicalAccessFields } from '@/components/users/NonclinicalAccessFie
 import { useApiClient } from '@/providers/ApiClientProvider'
 import { ApiError } from '@quiver/api-client'
 import type { NonclinicalScopeKey, OrgResponse } from '@quiver/types'
-import { isPracticeOrgTypeCode, orgUsesNonclinicalGrants, ORG_TYPE_BY_CODE } from '@quiver/types'
+import { orgUsesNonclinicalGrants, orgUsesPracticeRoles, ORG_TYPE_BY_CODE } from '@quiver/types'
 import { Button } from '@quiver/core-ui/components/ui/button'
 import { Checkbox } from '@quiver/core-ui/components/ui/checkbox'
 import {
@@ -39,7 +39,7 @@ function membershipErrorMessage(err: unknown): string {
     return 'That organization is not a co-tenant of this user’s email domain. Add the org to the auth domain first.'
   }
   if (err.status === 422 && err.type.includes('invalid-role')) {
-    return 'Provider is only allowed on Audiology or ENT practice organizations.'
+    return 'Provider is only allowed on practice and practice-group organizations.'
   }
   if (err.status === 409) {
     return 'This user already has an active membership in that organization.'
@@ -99,10 +99,10 @@ export function AddUserMembershipDialog({
     () => candidates.find((o) => o.orgSlug === orgSlug),
     [candidates, orgSlug],
   )
-  const practiceOrg = selected?.orgType != null && isPracticeOrgTypeCode(selected.orgType)
+  const isGroup = selected?.isPracticeGroup === true
+  const practiceRoles = selected?.orgType != null && orgUsesPracticeRoles(selected.orgType, isGroup)
   const usesGrants =
-    selected?.orgType != null &&
-    orgUsesNonclinicalGrants(selected.orgType, selected.isPracticeGroup === true)
+    selected?.orgType != null && orgUsesNonclinicalGrants(selected.orgType, isGroup)
 
   const unitsQuery = useQuery({
     queryKey: ['operatingUnits', { xOrgContext: orgSlug }],
@@ -111,7 +111,7 @@ export function AddUserMembershipDialog({
   })
   const units = (unitsQuery.data ?? [])
     .filter((u) => u.deactivatedAt == null)
-    .filter((u) => (selected?.isPracticeGroup ? u.kind === 'group' : true))
+    .filter((u) => (isGroup ? u.kind === 'group' : true))
     .map((u) => ({ slug: u.slug, name: u.name }))
 
   useEffect(() => {
@@ -125,10 +125,10 @@ export function AddUserMembershipDialog({
   }, [open])
 
   useEffect(() => {
-    if (!practiceOrg) {
+    if (!practiceRoles) {
       setIsProvider(false)
     }
-  }, [practiceOrg])
+  }, [practiceRoles])
 
   async function onSubmit() {
     if (orgSlug.length === 0) {
@@ -139,10 +139,8 @@ export function AddUserMembershipDialog({
       await createMut.mutateAsync({
         orgSlug,
         isAdmin,
-        isProvider: practiceOrg ? isProvider : false,
-        ...(usesGrants
-          ? { nonclinicalScope, operatingUnitSlugs }
-          : {}),
+        isProvider: practiceRoles ? isProvider : false,
+        ...(usesGrants ? { nonclinicalScope, operatingUnitSlugs } : {}),
       })
       toast.success('Membership added.')
       onOpenChange(false)
@@ -210,10 +208,10 @@ export function AddUserMembershipDialog({
               onCheckedChange={(v) => setIsAdmin(v === true)}
             />
             <FieldLabel htmlFor="membership-admin" className="font-normal">
-              Admin for this organization
+              {practiceRoles ? 'Manager' : 'Admin for this organization'}
             </FieldLabel>
           </Field>
-          {practiceOrg ? (
+          {practiceRoles ? (
             <Field orientation="horizontal" className="items-center gap-2">
               <Checkbox
                 id="membership-provider"
@@ -224,16 +222,16 @@ export function AddUserMembershipDialog({
                 <FieldLabel htmlFor="membership-provider" className="font-normal">
                   Clinical provider
                 </FieldLabel>
-                <FieldDescription>Only available on practice organizations.</FieldDescription>
+                <FieldDescription>
+                  Available on practice and practice-group organizations.
+                </FieldDescription>
               </div>
             </Field>
           ) : null}
           {usesGrants ? (
             <NonclinicalAccessFields
               idPrefix="add-membership-nonclinical"
-              entirePracticeLabel={
-                selected?.isPracticeGroup ? 'Entire practice group' : 'Entire practice'
-              }
+              entirePracticeLabel={isGroup ? 'Entire practice group' : 'Entire practice'}
               units={units}
               value={{ nonclinicalScope, operatingUnitSlugs }}
               onChange={(next) => {

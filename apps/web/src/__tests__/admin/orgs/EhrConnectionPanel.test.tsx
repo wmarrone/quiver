@@ -215,12 +215,22 @@ describe('EhrConnectionPanel scheduled sync UI', () => {
     expect(typeof patchBody?.enabled).toBe('boolean')
   })
 
-  it('labels scheduled vs operator runs and shows interrupted status', async () => {
+  it('labels scheduled, visit-window Tier 2 / Catch-up, and operator runs and shows interrupted status', async () => {
     runsPayload = [
       runSummary({
         slug: 'sched',
         status: 'interrupted',
         sourceRef: 'suno-scheduled-incremental',
+      }),
+      runSummary({
+        slug: 'vw-tier2',
+        status: 'succeeded',
+        sourceRef: 'suno-visit-window-tier2',
+      }),
+      runSummary({
+        slug: 'vw-catchup',
+        status: 'succeeded',
+        sourceRef: 'suno-visit-window-catch-up',
       }),
       runSummary({
         slug: 'op',
@@ -234,7 +244,11 @@ describe('EhrConnectionPanel scheduled sync UI', () => {
       expect(screen.getByText('interrupted')).toBeInTheDocument()
     })
     expect(screen.getByText('Scheduled')).toBeInTheDocument()
+    expect(screen.getByText('Visit window')).toBeInTheDocument()
+    expect(screen.getByText('Visit window (catch-up)')).toBeInTheDocument()
     expect(screen.getByText('Operator')).toBeInTheDocument()
+    expect(screen.getByText(/06:00–21:00 Chicago/i)).toBeInTheDocument()
+    expect(screen.queryByText(/08:00–18:00/i)).not.toBeInTheDocument()
   })
 
   it('explains each on-demand sync action without squeezing copy beside the buttons', async () => {
@@ -242,7 +256,9 @@ describe('EhrConnectionPanel scheduled sync UI', () => {
     await waitFor(() => {
       expect(screen.getByRole('button', { name: /refresh api data/i })).toBeInTheDocument()
     })
-    expect(screen.getByText(/nightly practice files apply on the scheduled tick/i)).toBeInTheDocument()
+    expect(
+      screen.getByText(/nightly practice files apply on the scheduled tick/i),
+    ).toBeInTheDocument()
     expect(screen.getByText(/does not import practice files/i)).toBeInTheDocument()
     expect(screen.getByText(/attended recovery for this practice/i)).toBeInTheDocument()
     expect(screen.getByText(/visits only, from a chosen date through today/i)).toBeInTheDocument()

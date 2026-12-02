@@ -1,22 +1,28 @@
 import type { Request, RequestHandler, Response } from 'express'
 import { In, type DataSource } from 'typeorm'
-import { ENTITY_STRUCTURE_BY_KEY, patchOrgProfileRequestSchema } from '@quiver/types'
+import {
+  ENTITY_STRUCTURE_BY_KEY,
+  assignableProfileContactsQuerySchema,
+  patchOrgProfileRequestSchema,
+} from '@quiver/types'
 import { Contact } from '../entities/Contact'
 import { OrgOperationalProfile } from '../entities/OrgOperationalProfile'
 import { PROBLEM_TYPES, sendProblem, sendProblemResult } from '../middleware/problemJson'
 import { resolveMasterDataScopeOrgIds } from '../services/masterData/resolveMasterDataScope'
+import { listAssignableMasterData } from '../services/masterData/assignableMasterData'
 import {
   assertEffectiveOrgWriteAccess,
+  loadOrgOwnerLabels,
   resolveOpsWriteTarget,
 } from '../services/operational/opsScopeWriteTarget'
 import { assertUnrestrictedNonclinical } from '../services/authz/resolveNonclinicalScope'
 import {
   getOrgProfile,
-  loadContactSlugMap,
   profileTargetOrgIdForRead,
   profileToResponse,
 } from '../services/iwmsReads/orgProfile'
-import { parseBody, orgProfilePatchBodyLegacyKeys } from '../util/zodBody'
+import { loadContactLabels } from '../services/iwmsReads/masterDataLabels'
+import { parseBody, parseQuery, orgProfilePatchBodyLegacyKeys } from '../util/zodBody'
 import { isMysqlDuplicateKeyError } from '../util/mysqlErrors'
 import { applyPatchFields } from '../util/patch'
 import type { Principal } from '../types/principal'
@@ -106,6 +112,7 @@ async function resolveProfileTargetOrgIdForWrite(
   if (ownerPracticeSlug != null && ownerPracticeSlug !== '') {
     const target = await resolveOpsWriteTarget(dataSource, principal, {
       ownerPracticeSlug,
+      featureKeys: ['operational.facilities.manage'],
       res,
     })
     if (target == null) {
@@ -129,10 +136,44 @@ async function resolveProfileTargetOrgIdForWrite(
 
 export function createOrgProfileController(dataSource: DataSource): {
   get: RequestHandler
+  assignableContacts: RequestHandler
   update: RequestHandler
   remove: RequestHandler
 } {
   return {
+    /** Profile contact picker. Same admission as `update`, so it never offers an unsaveable form. */
+    assignableContacts: async (req: Request, res: Response) => {
+      const p = req.principal
+      if (p == null) {
+        return
+      }
+      const parsed = parseQuery(req.query, assignableProfileContactsQuerySchema)
+      if (!parsed.ok) {
+        sendProblem(res, 400, PROBLEM_TYPES.badRequest, 'Invalid request', parsed.message)
+        return
+      }
+      if (!(await assertUnrestrictedNonclinical(p.nonclinicalScope, res, { req, principal: p }))) {
+        return
+      }
+      const targetOrgId = await resolveProfileTargetOrgIdForWrite(
+        dataSource,
+        p,
+        parsed.value.ownerPracticeSlug,
+        res,
+      )
+      if (targetOrgId == null) {
+        return
+      }
+      const owner = (await loadOrgOwnerLabels(dataSource, [targetOrgId])).get(targetOrgId)
+      res.json(
+        await listAssignableMasterData(dataSource, {
+          owner: { id: targetOrgId, slug: owner?.slug ?? '', name: owner?.name ?? '' },
+          effectiveOrgId: p.effectiveOrgId,
+          include: 'contacts',
+        }),
+      )
+    },
+
     get: async (req: Request, res: Response) => {
       const p = req.principal
       if (p == null) {
@@ -203,8 +244,6 @@ export function createOrgProfileController(dataSource: DataSource): {
       // audited). The web form submits a full body every save, so an unconditional
       // diff would otherwise mark every field as changed on each no-op save.
       const changed: string[] = []
-      let knownOwnerSlug: string | null | undefined
-      let knownPrimarySlug: string | null | undefined
 
       if ('legalNames' in v) {
         const next = v.legalNames ?? null
@@ -288,7 +327,6 @@ export function createOrgProfileController(dataSource: DataSource): {
             return
           }
           const nextId = resolved?.id ?? null
-          knownOwnerSlug = resolved?.slug ?? null
           if (nextId !== profile.ownerContactId) {
             profile.ownerContactId = nextId
             changed.push('ownerContactSlug')
@@ -306,7 +344,6 @@ export function createOrgProfileController(dataSource: DataSource): {
             return
           }
           const nextId = resolved?.id ?? null
-          knownPrimarySlug = resolved?.slug ?? null
           if (nextId !== profile.primaryContactId) {
             profile.primaryContactId = nextId
             changed.push('primaryContactSlug')
@@ -352,24 +389,11 @@ export function createOrgProfileController(dataSource: DataSource): {
         )
       }
 
-      const slugById = await loadContactSlugMap(dataSource, [
+      const contacts = await loadContactLabels(dataSource, [
         profile.ownerContactId,
         profile.primaryContactId,
       ])
-      const ownerSlug =
-        knownOwnerSlug !== undefined
-          ? knownOwnerSlug
-          : profile.ownerContactId != null
-            ? (slugById.get(profile.ownerContactId) ?? null)
-            : null
-      const primarySlug =
-        knownPrimarySlug !== undefined
-          ? knownPrimarySlug
-          : profile.primaryContactId != null
-            ? (slugById.get(profile.primaryContactId) ?? null)
-            : null
-
-      const body = profileToResponse(profile, ownerSlug, primarySlug)
+      const body = profileToResponse(profile, contacts)
       res.status(isCreate ? 201 : 200).json(wasDeactivated ? { ...body, reactivated: true } : body)
     },
 

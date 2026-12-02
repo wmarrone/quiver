@@ -103,6 +103,115 @@ module "cdr_harvest" {
   enabled             = true
 }
 
+# Visit-window Suno CDR refresh (Tier 2 every 5 min + weekday 06:00 CT catch-up).
+# Reuses module.cdr_harvest's task definition and task role with command override only.
+resource "aws_scheduler_schedule_group" "cdr_harvest_visit_window" {
+  name = "${local.name_prefix}-cdr-visit-window"
+}
+
+data "aws_iam_policy_document" "cdr_harvest_visit_window_scheduler_assume" {
+  statement {
+    effect  = "Allow"
+    actions = ["sts:AssumeRole"]
+    principals {
+      type        = "Service"
+      identifiers = ["scheduler.amazonaws.com"]
+    }
+    condition {
+      test     = "StringEquals"
+      variable = "aws:SourceAccount"
+      values   = [local.hipaa_account_id]
+    }
+    condition {
+      test     = "ArnLike"
+      variable = "aws:SourceArn"
+      values   = [aws_scheduler_schedule_group.cdr_harvest_visit_window.arn]
+    }
+  }
+}
+
+resource "aws_iam_role" "cdr_harvest_visit_window_scheduler" {
+  name               = "${local.name_prefix}-cdr-visit-window-scheduler"
+  assume_role_policy = data.aws_iam_policy_document.cdr_harvest_visit_window_scheduler_assume.json
+
+  tags = {
+    Name = "${local.name_prefix}-cdr-visit-window-scheduler"
+  }
+}
+
+data "aws_iam_policy_document" "cdr_harvest_visit_window_run_task" {
+  statement {
+    sid     = "RunVisitWindowTask"
+    effect  = "Allow"
+    actions = ["ecs:RunTask"]
+    resources = [
+      "arn:aws:ecs:${local.aws_region}:${local.hipaa_account_id}:task-definition/${module.cdr_harvest.task_definition_family}:*",
+    ]
+    condition {
+      test     = "StringEquals"
+      variable = "ecs:cluster"
+      values   = [module.ecs_service.cluster_arn]
+    }
+  }
+
+  statement {
+    sid     = "PassVisitWindowTaskRoles"
+    effect  = "Allow"
+    actions = ["iam:PassRole"]
+    resources = [
+      aws_iam_role.cdr_harvest_task.arn,
+      module.ecs_service.execution_role_arn,
+    ]
+    condition {
+      test     = "StringEquals"
+      variable = "iam:PassedToService"
+      values   = ["ecs-tasks.amazonaws.com"]
+    }
+  }
+}
+
+resource "aws_iam_role_policy" "cdr_harvest_visit_window_run_task" {
+  name   = "ecs-run-cdr-visit-window"
+  role   = aws_iam_role.cdr_harvest_visit_window_scheduler.id
+  policy = data.aws_iam_policy_document.cdr_harvest_visit_window_run_task.json
+}
+
+resource "aws_scheduler_schedule" "cdr_harvest_visit_window" {
+  name                         = "${local.name_prefix}-cdr-visit-window"
+  group_name                   = aws_scheduler_schedule_group.cdr_harvest_visit_window.name
+  description                  = "Visit-window Suno CDR refresh (Tier 2 every 5 min + weekday 06:00 CT catch-up; opted-in orgs)"
+  schedule_expression          = "rate(5 minutes)"
+  schedule_expression_timezone = "America/Chicago"
+  state                        = "ENABLED"
+
+  flexible_time_window {
+    mode = "OFF"
+  }
+
+  target {
+    arn      = module.ecs_service.cluster_arn
+    role_arn = aws_iam_role.cdr_harvest_visit_window_scheduler.arn
+    input = jsonencode({
+      containerOverrides = [
+        {
+          name    = "cdr-harvest"
+          command = ["node", "dist/jobs/cdr-harvest/run.js", "--visit-window"]
+        },
+      ]
+    })
+
+    ecs_parameters {
+      task_definition_arn = module.cdr_harvest.task_definition_arn
+      launch_type         = "FARGATE"
+      network_configuration {
+        subnets          = module.network.private_subnet_ids
+        security_groups  = [module.ecs_service.task_security_group_id]
+        assign_public_ip = false
+      }
+    }
+  }
+}
+
 # One-off clinical measures backfill. Not the scheduled harvest, and not an
 # API service change. Launch with scripts/cd/run-clinical-measures-backfill-task.sh,
 # which reads private_subnet_ids and task_security_group_id and sets

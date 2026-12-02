@@ -186,13 +186,22 @@ export function createOrgLocationEhrController(dataSource: DataSource): {
         return
       }
       try {
-        const saved = await links.setCdrPrimary({ org, location, link })
+        const { saved, previousPrimaryLinkSlug } = await links.setCdrPrimary({
+          org,
+          location,
+          link,
+        })
         await req.audit?.log(
           {
             action: 'LOCATION_EHR_LINK_PRIMARY_SET',
             resourceType: 'location',
             resourceId: location.id,
-            details: { locationSlug: location.slug, linkSlug: saved.slug, ehrId: saved.ehrId },
+            details: {
+              locationSlug: location.slug,
+              linkSlug: saved.slug,
+              ehrId: saved.ehrId,
+              previousPrimaryLinkSlug,
+            },
           },
           req.principal!,
         )
