@@ -1,6 +1,6 @@
 # Arrow Care presenter mode — architecture
 
-> Status: in review (QVR-213, screen-agnostic base). The base ships the presenter, the patient display (the "wall"), the timers, and the session record. It ships built-in test screens and no real Care screens. Real screens are added later, one registry entry each. The reasoning for the cross-window design is ADR-0020.
+> Status: live (QVR-213 base, QVR-225 first real screen). The base ships the presenter, the patient display (the "wall"), the timers, and the session record. It ships built-in test screens (non-production only) and real Care screens registered in `CARE_SCREENS`, starting with `p01-before-testing`. Further real screens are added one registry entry each. The reasoning for the cross-window design is ADR-0020.
 
 Presenter mode lets a provider counsel a patient with two screens. The provider works in the staff app on one screen. A second window on a monitor the patient can see shows only patient-safe content that the provider chooses to show.
 
@@ -48,7 +48,7 @@ Mark confirmed the two-minute wait for a display that never connects on Nov 22, 
 
 A screen is one `PresentableScreen` in the registry (`CARE_SCREENS`). The contract covers a key, a patient-friendly name and description, a preview model, a patient-safe flag, the appointment types it suits, an order, an on/off switch, provider-only notes, readiness for the patient and visit, a view-model builder, and a rendered body and a not-ready body. A screen may also offer a `dataSource` and a `ProviderTools` component (C14). The provider subscribes to the data source while a session is open. When the live screen's data changes, the wall is sent a new render and no new shown-screens row is written. `ProviderTools` stays on the provider and is never sent to the wall. A screen that is not marked patient-safe, is switched off, or is incomplete cannot be offered. The suggested order follows the visit's appointment type, and the provider can show any screen out of order.
 
-Built-in test screens (`test-a` and its siblings, `test-live`, and `test-display-check`) are offered everywhere except production. They show a per-session label in their body, `Test Session` plus the pairing marker. The label tells two sessions apart by eye. It does not prove that sessions are isolated; isolation is proven by the tests and by the manual check. The wall still draws the patient's name and date of birth around them, as it does for every screen. Whether that is acceptable for test screens is an open ruling for Blackhat.
+Built-in test screens (`test-a` and its siblings, `test-live`, and `test-display-check`) are offered everywhere except production. They show a per-session label in their body, `Test Session` plus the pairing marker. The label tells two sessions apart by eye. It does not prove that sessions are isolated; isolation is proven by the tests and by the manual check. The wall still draws the patient's name and date of birth around them, as it does for every screen. QVR-213 settled that this matches the spec and is acceptable because test screens are excluded from production.
 
 ## The session record
 
@@ -108,6 +108,16 @@ The presenter view warns the provider to make the display window full screen. Th
 | `VITE_STAFF_APP_ORIGIN` | Care | Set in the test and production workflows. Dev default is the web dev port.  |
 
 Test: `app.arwaud.com` and `care.arwaud.com`. Production: `app.arrowaud.io` and `care.arrowaud.io`.
+
+## Arrow Care visit workspace and counseling state spine
+
+One visit-scoped counseling state table (`care_visit_workspace`, unique on `(org_id, cdr_visit_id)`, zero `patient_id` column) stores up to eight clinical counseling JSON sections with independent per-section optimistic concurrency counters (`*_version`). Ownership always resolves through live `cdr_visit` and active `cdr_patient` rows inside the caller's effective organization.
+
+- **Single writer and zero outbound side effects.** All reads and writes go through `careVisitWorkspaceService` and `typeormCareVisitWorkspaceStore`. Writing a section does not call Suno, NOAH, or the background work queue.
+- **Endpoints and guards.** `GET` and `PATCH /api/cdr/patients/:patientSlug/visits/:visitSlug/workspace` require `cdr.clinical-review.read` and `requirePhiAccess()` (never `bullseye.viewer`-only). PATCH enforces a 64 KiB body cap before Zod validation, validates against the static `CARE_VISIT_WORKSPACE_SECTION_SCHEMAS` map (returning `400 SECTION_NOT_SHIPPED` for unshipped sections), and returns `409 VERSION_CONFLICT` with `{ sectionKey, currentVersion }` on stale writes or first-write races. Both reads and writes write fail-closed audit rows (`care_visit_workspace.read` and `care_visit_workspace.section_updated`) with non-PHI details only.
+- **Rollout gate and Care presenter screens.** `platform.care_visit_workspace` is a DB-only platform setting (no environment-variable override, uncached, fail-closed `false`). When off, the workspace routes return `404` before touching PHI, `StaffPresenterProvider` filters non-test Care screens out of `buildStaffScreenRegistry`, and `POST /api/cdr/presenter-sessions/:slug/screens` derives `isTestScreen` strictly server-side from `CARE_PRESENTER_TEST_SCREEN_KEYS`, refusing non-test screens with `403` (`code: presenter_screen_gate_disabled`) without closing the active session.
+- **Staff-side screen data sources.** `StaffPresenterProvider` wraps `PresenterProvider` in the staff app and attaches staff-only `ScreenDataSource` adapters via `buildStaffScreenRegistry`, keeping `packages/care-presenter` and `apps/care` completely free of `@quiver/api-client`.
+- **Prior evaluation and medical referral hold carry-forward.** GET hydrates the patient's newest strictly-earlier live evaluation workspace with content (omitted for `other` visits) and walks up to 25 strictly-earlier live visits newest-to-oldest for carried-forward medical referral holds. Unparseable stored JSON sections never break GET: on the current visit the section returns `{ data: null, version, unreadable: true }`; during the prior-visit referral-hold walk, skipped unparseable sections emit a non-PHI warning (`visitSlug`, `sectionKey`, `skippedCount`) and set `priorReferralHoldUnknown: true`, and hitting the 25-visit walk limit without resolving a hold or clearance also sets `priorReferralHoldUnknown: true` so the workspace header displays a non-blocking **Earlier referral status unknown** warning beside the hold slot.
 
 ## Tests
 

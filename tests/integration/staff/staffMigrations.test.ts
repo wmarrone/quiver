@@ -67,10 +67,10 @@ describeDb(
       expect(isDefaultEnabled(practiceCode, 'practice_provider')).toBe(false)
       expect(isDefaultEnabled(practiceCode, 'practice_pcc')).toBe(false)
 
-      // 3. Verify idempotent re-run of migration 1745645100146 when a platform org exists emits
+      // 3. Verify idempotent re-run of migration 1745645100148 when a platform org exists emits
       // STAFF_MANAGE_FEATURE_BACKFILL summary audit row and creates zero user_feature_assignment rows
-      const { OperationalStaffManageFeature1745645100146 } =
-        await import('../../../apps/api/src/migrations/1745645100146-OperationalStaffManageFeature')
+      const { OperationalStaffManageFeature1745645100148 } =
+        await import('../../../apps/api/src/migrations/1745645100148-OperationalStaffManageFeature')
       const beforeAssignments = (await AppDataSource.query(
         `SELECT COUNT(*) AS cnt FROM user_feature_assignment WHERE feature_key = 'operational.staff.manage'`,
       )) as Array<{ cnt: number | string }>
@@ -87,7 +87,7 @@ describeDb(
            VALUES ('platmigtest001', 'Platform Mig Test', 0, 0, 0)`,
           )
         }
-        await new OperationalStaffManageFeature1745645100146().up(qr)
+        await new OperationalStaffManageFeature1745645100148().up(qr)
       } finally {
         await qr.release()
       }

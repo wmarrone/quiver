@@ -46,4 +46,45 @@ describe('errors_summary_counts (Appendix A.6)', () => {
     expect(guardErrorsSummary(1n)).toBeNull()
     expect(guardErrorsSummary([])).toBeNull()
   })
+
+  it('guards QVR-247 time_budget interrupted_reason and auth kind_errors fields (BH247P-4)', () => {
+    expect(
+      guardErrorsSummary({
+        interrupted_reason: 'time_budget',
+        kind_errors: [
+          {
+            kind: 'patient',
+            error: 'Suno auth error (HTTP 401)',
+            httpStatus: 401,
+            isAuthError: true,
+          },
+        ],
+        records_seen_by_kind: { patient: 3, visit: 2 },
+      }),
+    ).toEqual({
+      interrupted_reason: null,
+      kind_errors: null,
+      records_seen_by_kind: { patient: 3, visit: 2 },
+    })
+
+    expect(
+      guardErrorsSummary({
+        auth_detail: {
+          httpStatus: 401,
+          isAuthError: true,
+          error: 'Suno auth error (HTTP 401)',
+        },
+      }),
+    ).toEqual({
+      auth_detail: {
+        httpStatus: 401,
+        isAuthError: true,
+        error: null,
+      },
+    })
+
+    expect(errorsSummaryKeyOk('interrupted_reason')).toBe(true)
+    expect(errorsSummaryKeyOk('httpStatus')).toBe(true)
+    expect(errorsSummaryKeyOk('isAuthError')).toBe(true)
+  })
 })

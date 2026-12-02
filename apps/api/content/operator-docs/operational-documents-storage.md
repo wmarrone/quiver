@@ -2,6 +2,12 @@
 
 S3 backing for Quiver operational documents (contracts, licenses, equipment manuals, photos, etc.). Content is **non-PHI**; buckets still use the same HIPAA baseline as every other workload bucket (central CMK, TLS-only, no public access, least-privilege IAM).
 
+An upload is refused when the declared size is above 100 MB. 1 MB is 1,048,576 bytes.
+
+Pending uploads are limited by count: 20 for one user and 200 for one organization. At the 100 MB cap that is 2 GiB for one user and 20 GiB for one organization, for up to 24 hours. There is no separate byte budget.
+
+Intended content is operational. Accidental PHI in a file, a title, or a filename is possible. The documents router has no PHI access guard. This card does not reclassify the bucket and does not add a PHI grant. The current HIPAA storage baseline (central CMK, TLS only, no public access, versions kept) is the control for that residual. Content download is audited; document list and get are not.
+
 App-layer feature (entity, API, web): polymorphic `document` at `/api/documents`, per-record `DocumentsPanel`, and org registry at `/operational/documents`. Infra and operator posture only below.
 
 | Env  | Bucket name                          | Account / region                  | CORS origins                                     |

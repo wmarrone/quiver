@@ -1,6 +1,6 @@
 import type { MigrationInterface, QueryRunner } from 'typeorm'
 
-const STAFF_MANAGE_FEATURE_BACKFILL_ACTOR = '1745645100146-OperationalStaffManageFeature'
+const STAFF_MANAGE_FEATURE_BACKFILL_ACTOR = '1745645100148-OperationalStaffManageFeature'
 
 const FEATURE_KEY = 'operational.staff.manage'
 
@@ -26,8 +26,8 @@ type CountRow = {
  * - Platform (`org.type = 0`): `platform_admin` ON, `platform_user` OFF (per ADR-0004).
  * - Support Service (`org.type = 5`) and Investor (`org.type = 7`): OFF for all roles.
  */
-export class OperationalStaffManageFeature1745645100146 implements MigrationInterface {
-  name = 'OperationalStaffManageFeature1745645100146'
+export class OperationalStaffManageFeature1745645100148 implements MigrationInterface {
+  name = 'OperationalStaffManageFeature1745645100148'
 
   public async up(queryRunner: QueryRunner): Promise<void> {
     const defaultRows: ReadonlyArray<readonly [number, string]> = [

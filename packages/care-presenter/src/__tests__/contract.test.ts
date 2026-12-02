@@ -36,9 +36,11 @@ describe('presentable-screen contract checks (AC-01, AC-02, AC-04)', () => {
     expect(list[list.length - 1]?.key).toBe('brand-new')
   })
 
-  it('hides test screens outside test and demo use (AC-74)', () => {
-    expect(listPresentable(SCREEN_REGISTRY, { includeTestScreens: false })).toEqual([])
-    expect(listPresentable(SCREEN_REGISTRY, opts).length).toBeGreaterThanOrEqual(5)
+  it('hides test screens outside test and demo use (AC-74, QVR-225-AC2)', () => {
+    const prod = listPresentable(SCREEN_REGISTRY, { includeTestScreens: false })
+    expect(prod.map((s) => s.key)).toContain('p01-before-testing')
+    expect(prod.filter((s) => s.isTestScreen)).toEqual([])
+    expect(listPresentable(SCREEN_REGISTRY, opts).length).toBeGreaterThanOrEqual(6)
   })
 })
 

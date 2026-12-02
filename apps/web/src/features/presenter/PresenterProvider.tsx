@@ -32,7 +32,11 @@ import { useNavigate } from 'react-router-dom'
 import { getCareAppOrigin } from '@/lib/env'
 import { useApiClient } from '@/providers/ApiClientProvider'
 import { applyPresenterEffect, buildWallRender } from './applyPresenterEffect'
-import { registerPresenterEnder } from './presenterRuntime'
+import {
+  registerPresenterEnder,
+  resolvePresenterReturnPath,
+  setActivePresenterXOrgContext,
+} from './presenterRuntime'
 import {
   presentableScreens,
   presenterIncludesTestScreens,
@@ -177,6 +181,7 @@ export function PresenterProvider(props: PresenterProviderProps) {
 
   const setSession = useCallback((next: ActivePresenterSession | null) => {
     sessionRef.current = next
+    setActivePresenterXOrgContext(next?.xOrgContext)
     setSessionState(next)
   }, [])
 
@@ -253,6 +258,7 @@ export function PresenterProvider(props: PresenterProviderProps) {
     unmountedRef.current = false
     return () => {
       unmountedRef.current = true
+      setActivePresenterXOrgContext(undefined)
       void endNow('session_expired')
       releaseLockRef.current?.()
       releaseLockRef.current = null
@@ -467,7 +473,7 @@ export function PresenterProvider(props: PresenterProviderProps) {
   const returnToPatient = useCallback(() => {
     const s = sessionRef.current
     if (s == null) return
-    navigate(presenterViewPath(s.patientSlug))
+    navigate(resolvePresenterReturnPath(s, presenterViewPath(s.patientSlug)))
     dispatch({ type: 'releaseWall', now: stableClock() })
   }, [dispatch, navigate, stableClock])
 

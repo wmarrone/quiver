@@ -7,7 +7,12 @@ export {
   type HttpMethod,
   type RequestOptions,
 } from './client.js'
-export { ApiError, isProblemJsonContentType, parseProblemBody } from './errors.js'
+export {
+  ApiError,
+  isProblemJsonContentType,
+  parseCareVisitWorkspaceConflict,
+  parseProblemBody,
+} from './errors.js'
 export type {
   AuthApi,
   AuthCallbackQuery,
@@ -27,6 +32,7 @@ export type {
 export type { OrgRelationshipsApi, OrgRelationshipListQuery } from './orgRelationships.js'
 export type { AuthDomainsApi } from './authDomains.js'
 export type { CarePresenterApi, CarePresenterCallOptions } from './carePresenter.js'
+export type { CareVisitWorkspaceApi } from './careVisitWorkspace.js'
 export type {
   UsersApi,
   UserAccessHistoryQuery,

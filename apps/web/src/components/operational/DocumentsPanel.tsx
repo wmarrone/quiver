@@ -1,8 +1,18 @@
+import { DocumentDropSurface } from '@/components/operational/DocumentDropSurface'
+import { DocumentDropPrompt, DocumentFileField } from '@/components/operational/DocumentFileField'
 import { DocumentRowActions } from '@/components/operational/DocumentRowActions'
 import { RemoveDocumentDialog } from '@/components/operational/RemoveDocumentDialog'
-import { useDocumentsForHost, useUploadDocumentMutation } from '@/hooks/useDocuments'
+import {
+  documentFileRejection,
+  singleDroppedFile,
+} from '@/components/operational/documentFileSelect'
+import {
+  DocumentUploadRejected,
+  useDocumentsForHost,
+  useUploadDocumentMutation,
+} from '@/hooks/useDocuments'
 import type { DocumentHostTypeKey, DocumentResponse, DocumentTypeKey } from '@quiver/types'
-import { DOCUMENT_TYPES, isDocumentContentType } from '@quiver/types'
+import { DOCUMENT_TYPES } from '@quiver/types'
 import { Badge } from '@quiver/core-ui/components/ui/badge'
 import { Button } from '@quiver/core-ui/components/ui/button'
 import {
@@ -39,7 +49,6 @@ import {
   TableRow,
 } from '@quiver/core-ui/components/ui/table'
 import { Textarea } from '@quiver/core-ui/components/ui/textarea'
-import { FileUp } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { toast } from 'sonner'
 
@@ -118,8 +127,9 @@ function DocumentsListBody({
       toast.error('Choose a file.')
       return
     }
-    if (!isDocumentContentType(file.type)) {
-      toast.error('File type not allowed. Use PDF, Word, JPEG, or PNG.')
+    const rejection = documentFileRejection(file)
+    if (rejection != null) {
+      toast.error(rejection)
       return
     }
     const effectiveTitle = title.trim().length > 0 ? title.trim() : file.name
@@ -137,9 +147,31 @@ function DocumentsListBody({
       toast.success('Document uploaded.')
       setUploadOpen(false)
       resetUploadForm()
-    } catch {
-      toast.error('Could not upload document.')
+    } catch (err) {
+      toast.error(
+        err instanceof DocumentUploadRejected ? err.message : 'Could not upload document.',
+      )
     }
+  }
+
+  function onFile(next: File | null) {
+    setFile(next)
+    if (next != null && title.trim().length === 0) {
+      setTitle(next.name.replace(/\.[^.]+$/, ''))
+    }
+  }
+
+  function onListDropped(files: File[]) {
+    const picked = singleDroppedFile(files)
+    if (picked == null) return
+    if (!picked.ok) {
+      toast.error(picked.message)
+      return
+    }
+    resetUploadForm()
+    setFile(picked.file)
+    setTitle(picked.file.name.replace(/\.[^.]+$/, ''))
+    setUploadOpen(true)
   }
 
   if (listQuery.isLoading) {
@@ -156,23 +188,25 @@ function DocumentsListBody({
 
   return (
     <div className="flex flex-col gap-4">
-      <div className="flex justify-end">
-        <Button
+      <DocumentDropSurface
+        disabled={uploadMut.isPending}
+        onFiles={onListDropped}
+        className="border-input bg-background hover:bg-muted/40 data-[drag-active=true]:border-primary data-[drag-active=true]:bg-muted/50 rounded-lg border border-dashed"
+      >
+        <button
           type="button"
-          size="sm"
+          className="flex w-full cursor-pointer flex-col items-center gap-1 px-4 py-6 text-center"
+          disabled={uploadMut.isPending}
           onClick={() => {
             resetUploadForm()
             setUploadOpen(true)
           }}
         >
-          <FileUp className="mr-2 size-4" />
-          Upload
-        </Button>
-      </div>
+          <DocumentDropPrompt action="upload" />
+        </button>
+      </DocumentDropSurface>
 
-      {rows.length === 0 ? (
-        <p className="text-muted-foreground text-sm">No documents yet.</p>
-      ) : (
+      {rows.length === 0 ? null : (
         <Table>
           <TableHeader>
             <TableRow>
@@ -225,24 +259,15 @@ function DocumentsListBody({
         <DialogContent>
           <DialogHeader>
             <DialogTitle>Upload document</DialogTitle>
-            <DialogDescription>PDF, Word, JPEG, or PNG. Max 25 MB.</DialogDescription>
+            <DialogDescription>PDF, Word, JPEG, or PNG.</DialogDescription>
           </DialogHeader>
           <div className="grid gap-4 py-2">
-            <div className="grid gap-2">
-              <Label htmlFor="doc-file">File</Label>
-              <Input
-                id="doc-file"
-                type="file"
-                accept=".pdf,.doc,.docx,.jpg,.jpeg,.png,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document,image/jpeg,image/png"
-                onChange={(e) => {
-                  const f = e.target.files?.[0] ?? null
-                  setFile(f)
-                  if (f != null && title.trim().length === 0) {
-                    setTitle(f.name.replace(/\.[^.]+$/, ''))
-                  }
-                }}
-              />
-            </div>
+            <DocumentFileField
+              id="doc-file"
+              file={file}
+              disabled={uploadMut.isPending}
+              onChange={onFile}
+            />
             <div className="grid gap-2">
               <Label htmlFor="doc-title">Title</Label>
               <Input id="doc-title" value={title} onChange={(e) => setTitle(e.target.value)} />

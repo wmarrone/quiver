@@ -1,5 +1,5 @@
 import { DocumentsStager, type StagedDocument } from '@/components/operational/DocumentsStager'
-import { DOCUMENT_MAX_BYTES } from '@quiver/types'
+import { DOCUMENT_MAX_BYTES, documentMaxSizeLabel } from '@quiver/types'
 import { render, screen, waitFor, fireEvent } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useState } from 'react'
@@ -87,7 +87,77 @@ describe('DocumentsStager', () => {
     await user.upload(input, file)
 
     expect(screen.getByTestId('count')).toHaveTextContent('0')
-    expect(toast.error).toHaveBeenCalled()
+    expect(toast.error).toHaveBeenCalledWith(
+      `"huge.pdf" exceeds the ${documentMaxSizeLabel()} limit.`,
+    )
+  })
+
+  it('QVR-180-WEB-03 rejects an over-cap drop, a bad type, and keeps the good file in a mixed drop', () => {
+    render(<Harness />)
+    const surface = screen.getByTestId('document-drop')
+    fireEvent.drop(surface, {
+      dataTransfer: { files: [makeFile('huge.pdf', 'application/pdf', DOCUMENT_MAX_BYTES + 1)] },
+    })
+    expect(screen.getByTestId('count')).toHaveTextContent('0')
+    expect(toast.error).toHaveBeenCalledWith(
+      `"huge.pdf" exceeds the ${documentMaxSizeLabel()} limit.`,
+    )
+
+    vi.mocked(toast.error).mockClear()
+    fireEvent.drop(surface, {
+      dataTransfer: { files: [makeFile('notes.txt', 'text/plain', 20)] },
+    })
+    expect(screen.getByTestId('count')).toHaveTextContent('0')
+    expect(toast.error).toHaveBeenCalledWith(
+      '"notes.txt" is not an allowed type. Use PDF, Word, JPEG, or PNG.',
+    )
+
+    vi.mocked(toast.error).mockClear()
+    fireEvent.drop(surface, {
+      dataTransfer: {
+        files: [
+          makeFile('lease.pdf', 'application/pdf', 100),
+          makeFile('huge.pdf', 'application/pdf', DOCUMENT_MAX_BYTES + 1),
+          makeFile('notes.txt', 'text/plain', 20),
+        ],
+      },
+    })
+    expect(screen.getByTestId('count')).toHaveTextContent('1')
+    expect(toast.error).toHaveBeenCalledTimes(2)
+  })
+
+  it('QVR-180-WEB-04 stages a valid dropped file', () => {
+    render(<Harness />)
+    fireEvent.drop(screen.getByTestId('document-drop'), {
+      dataTransfer: { files: [makeFile('lease.pdf', 'application/pdf', 100)] },
+    })
+    expect(screen.getByTestId('count')).toHaveTextContent('1')
+    expect(screen.getByTestId('titles')).toHaveTextContent('lease')
+  })
+
+  it('QVR-180-WEB-05 ignores a drop while the stager is disabled', () => {
+    const onChange = vi.fn()
+    render(<DocumentsStager value={[]} onChange={onChange} disabled />)
+    fireEvent.drop(screen.getByTestId('document-drop'), {
+      dataTransfer: { files: [makeFile('lease.pdf', 'application/pdf', 100)] },
+    })
+    expect(onChange).not.toHaveBeenCalled()
+    expect(toast.error).not.toHaveBeenCalled()
+  })
+
+  it('QVR-180-WEB-08 keeps Add files and hides the drop sentence on a coarse pointer', () => {
+    const matchMedia = vi.fn().mockImplementation((query: string) => ({
+      matches: query === '(pointer: coarse)',
+      media: query,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    }))
+    vi.stubGlobal('matchMedia', matchMedia)
+    render(<Harness />)
+    expect(screen.getByRole('button', { name: /add files/i })).toBeInTheDocument()
+    expect(screen.getByText(/Max 100 MB each/)).toBeInTheDocument()
+    expect(screen.queryByText(/drop files here/i)).not.toBeInTheDocument()
+    vi.unstubAllGlobals()
   })
 
   it('allows editing the staged title', async () => {

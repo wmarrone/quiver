@@ -12,8 +12,8 @@ import type { MigrationInterface, QueryRunner } from 'typeorm'
  *   column is in any unique key). Deactivated rows carry `active_slot = NULL` and never
  *   block re-creating the same state + type.
  */
-export class StaffLicensureAndProfile1745645100145 implements MigrationInterface {
-  name = 'StaffLicensureAndProfile1745645100145'
+export class StaffLicensureAndProfile1745645100147 implements MigrationInterface {
+  name = 'StaffLicensureAndProfile1745645100147'
 
   public async up(queryRunner: QueryRunner): Promise<void> {
     await queryRunner.query(`

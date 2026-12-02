@@ -34,6 +34,7 @@ import { createOrgLocationsApi, type OrgLocationsApi } from './orgLocations.js'
 import { createCdrApi, type CdrApi } from './cdr.js'
 import { createBullseyeApi, type BullseyeApi } from './bullseye.js'
 import { createCarePresenterApi, type CarePresenterApi } from './carePresenter.js'
+import { createCareVisitWorkspaceApi, type CareVisitWorkspaceApi } from './careVisitWorkspace.js'
 import { createArrowSpeechIndexApi, type ArrowSpeechIndexApi } from './arrowSpeechIndex.js'
 import { createRptApi, type RptApi } from './rpt.js'
 import { createVcpApi, type VcpApi } from './vcp.js'
@@ -202,6 +203,7 @@ export class ApiClient implements ApiRequester {
   readonly cdr: CdrApi
   readonly bullseye: BullseyeApi
   readonly carePresenter: CarePresenterApi
+  readonly careVisitWorkspace: CareVisitWorkspaceApi
   readonly arrowSpeechIndex: ArrowSpeechIndexApi
   readonly vcp: VcpApi
   readonly financialDashboard: FinancialDashboardApi
@@ -252,6 +254,7 @@ export class ApiClient implements ApiRequester {
     this.cdr = createCdrApi(this)
     this.bullseye = createBullseyeApi(this)
     this.carePresenter = createCarePresenterApi(this)
+    this.careVisitWorkspace = createCareVisitWorkspaceApi(this)
     this.arrowSpeechIndex = createArrowSpeechIndexApi(this)
     this.vcp = createVcpApi(this)
     this.financialDashboard = createFinancialDashboardApi(this)

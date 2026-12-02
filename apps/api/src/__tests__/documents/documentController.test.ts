@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto'
+import { Readable, Writable } from 'node:stream'
 import type { Request, Response } from 'express'
 import express from 'express'
 import request from 'supertest'
@@ -34,35 +36,70 @@ vi.mock('../../services/featureAccess/FeatureAccessResolver', () => ({
 
 import { readableOpsScope } from '../../services/operational/readableOpsScope'
 
-function mockRes() {
-  const res = {
-    statusCode: 200,
-    body: null as unknown,
-    headers: {} as Record<string, string>,
-    status(code: number) {
-      this.statusCode = code
-      return this
+function mockRes(options?: {
+  abortAfterChunks?: number
+  onChunk?: (chunk: Buffer) => void
+  /** Skip retaining the body. The 100 MiB stream test must not copy every chunk. */
+  discardBody?: boolean
+}) {
+  const chunks: Buffer[] = []
+  const res = Object.assign(
+    new Writable({
+      write(chunk, _encoding, callback) {
+        const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk)
+        options?.onChunk?.(buf)
+        res.chunkCount += 1
+        if (options?.discardBody !== true) {
+          chunks.push(buf)
+          res.body = Buffer.concat(chunks)
+        }
+        res.headersSent = true
+        if (options?.abortAfterChunks != null && chunks.length >= options.abortAfterChunks) {
+          res.destroy()
+          callback(new Error('aborted'))
+          return
+        }
+        callback()
+      },
+    }),
+    {
+      statusCode: 200,
+      chunkCount: 0,
+      body: null as unknown,
+      headers: {} as Record<string, string>,
+      headersSent: false,
+      status(code: number) {
+        this.statusCode = code
+        return this
+      },
+      json(payload: unknown) {
+        this.body = payload
+        return this
+      },
+      type() {
+        return this
+      },
+      setHeader(name: string, value: string) {
+        this.headers[name.toLowerCase()] = value
+        return this
+      },
+      removeHeader(name: string) {
+        delete this.headers[name.toLowerCase()]
+        return this
+      },
+      send(payload?: unknown) {
+        if (payload !== undefined) this.body = payload
+        return this
+      },
     },
-    json(payload: unknown) {
-      this.body = payload
-      return this
-    },
-    type() {
-      return this
-    },
-    setHeader(name: string, value: string) {
-      this.headers[name.toLowerCase()] = value
-      return this
-    },
-    send(payload?: unknown) {
-      if (payload !== undefined) this.body = payload
-      return this
-    },
-  }
+  )
   return res as unknown as Response & {
     statusCode: number
+    chunkCount: number
     body: unknown
     headers: Record<string, string>
+    headersSent: boolean
+    destroyed: boolean
   }
 }
 
@@ -168,11 +205,10 @@ describe('documentController', () => {
     getObjectPrefix: vi.fn().mockResolvedValue(new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2d])),
     listKeyVersions: vi.fn().mockResolvedValue([]),
     deleteKeyVersion: vi.fn().mockResolvedValue(undefined),
-    getObjectBytes: vi.fn().mockResolvedValue({
-      bytes: new Uint8Array([0x25, 0x50, 0x44, 0x46]),
-      contentType: 'application/pdf',
+    openObjectRead: vi.fn().mockImplementation(async () => ({
+      body: Readable.from(Buffer.from([0x25, 0x50, 0x44, 0x46])),
       contentLength: 4,
-    }),
+    })),
     headObject: vi.fn().mockResolvedValue({
       exists: true,
       contentLength: 4,
@@ -550,7 +586,7 @@ describe('documentController', () => {
     )
 
     expect(res.statusCode).toBe(400)
-    expect(storage.getObjectBytes).not.toHaveBeenCalled()
+    expect(storage.openObjectRead).not.toHaveBeenCalled()
   })
 
   it('content streams object bytes with inline disposition and no-store cache', async () => {
@@ -596,7 +632,7 @@ describe('documentController', () => {
     expect(res.headers['cross-origin-resource-policy']).toBe('same-site')
     expect(res.headers['x-content-type-options']).toBe('nosniff')
     expect(Buffer.isBuffer(res.body)).toBe(true)
-    expect(storage.getObjectBytes).toHaveBeenCalledWith(
+    expect(storage.openObjectRead).toHaveBeenCalledWith(
       'org/practice/contract/location/loc/doc__lease.pdf',
       undefined,
     )
@@ -617,7 +653,7 @@ describe('documentController', () => {
   })
 
   it('content 404s when the S3 object is missing', async () => {
-    ;(storage.getObjectBytes as ReturnType<typeof vi.fn>).mockResolvedValueOnce(null)
+    ;(storage.openObjectRead as ReturnType<typeof vi.fn>).mockResolvedValueOnce(null)
     documentRepo.findOne = vi.fn().mockResolvedValue({
       id: 7,
       slug: 'docabcdefghijklmnopqrs12',
@@ -828,7 +864,7 @@ describe('documentController', () => {
       'ab.jpg',
       expect.objectContaining({ versionId: 'ver-1', contentType: 'image/jpeg' }),
     )
-    expect(storage.getObjectBytes).toHaveBeenCalledWith('k', 'ver-1')
+    expect(storage.openObjectRead).toHaveBeenCalledWith('k', 'ver-1')
   })
 
   it('QVR-167-AC14 rejects a PDF whose leading bytes are a ZIP', async () => {
@@ -1061,7 +1097,251 @@ describe('documentController', () => {
     await c.confirm(principalReq(), res, vi.fn())
     expect(res.statusCode).toBe(409)
   })
+
+  it('QVR-180-API-02 refuses an over-cap create before presign', async () => {
+    ;(storage.presignPost as ReturnType<typeof vi.fn>).mockClear()
+    const c = createDocumentController(dataSource as never, storage)
+    const res = mockRes()
+    await c.create(
+      {
+        principal: operatorPrincipal(),
+        body: {
+          hostType: 'location',
+          hostSlug: 'locabcdefghijklmnopqrs1',
+          documentType: 'contract',
+          title: 'Huge',
+          fileName: 'huge.pdf',
+          contentType: 'application/pdf',
+          byteSize: 100 * 1024 * 1024 + 1,
+        },
+        audit: { log: vi.fn() },
+      } as unknown as Request,
+      res,
+      vi.fn(),
+    )
+    expect(res.statusCode).toBe(400)
+    expect(storage.presignPost).not.toHaveBeenCalled()
+    expect(documentRepo.save).not.toHaveBeenCalled()
+  })
+
+  it('QVR-180-API-03 audits the read before the first byte and keeps that row if the client closes', async () => {
+    documentRepo.findOne = vi.fn().mockResolvedValue(storedRow())
+    const c = createDocumentController(dataSource as never, storage)
+    const res = mockRes({ abortAfterChunks: 1 })
+    const audit = vi.fn(() => {
+      expect(res.chunkCount).toBe(0)
+    })
+    await c.content(
+      principalReq({
+        audit: { log: audit },
+        query: { disposition: 'inline' },
+      }),
+      res,
+      vi.fn(),
+    )
+    expect(audit).toHaveBeenCalledTimes(1)
+    expect(audit).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: 'DOCUMENT_CONTENT_READ',
+        details: expect.objectContaining({ byteSize: 4, delivery: 'stream' }),
+      }),
+      expect.anything(),
+    )
+    expect(res.destroyed).toBe(true)
+  })
+
+  it('QVR-180-API-03 sends no bytes when the audit write fails', async () => {
+    const body = Readable.from(Buffer.from([1, 2, 3, 4]))
+    const destroy = vi.spyOn(body, 'destroy')
+    ;(storage.openObjectRead as ReturnType<typeof vi.fn>).mockResolvedValueOnce({
+      body,
+      contentLength: 4,
+    })
+    documentRepo.findOne = vi.fn().mockResolvedValue(storedRow())
+    const c = createDocumentController(dataSource as never, storage)
+    const res = mockRes()
+    await c.content(
+      principalReq({
+        audit: { log: vi.fn().mockRejectedValue(new Error('audit down')) },
+      }),
+      res,
+      vi.fn(),
+    )
+    expect(res.statusCode).toBe(500)
+    expect(res.chunkCount).toBe(0)
+    expect(res.headers['content-disposition']).toBeUndefined()
+    expect(destroy).toHaveBeenCalled()
+    expect(Buffer.isBuffer(res.body)).toBe(false)
+  })
+
+  it('QVR-180-API-03 sends a problem, not the file, when the source fails before a byte', async () => {
+    const body = new Readable({
+      read() {
+        this.destroy(new Error('Early'))
+      },
+    })
+    const destroy = vi.spyOn(body, 'destroy')
+    ;(storage.openObjectRead as ReturnType<typeof vi.fn>).mockResolvedValueOnce({
+      body,
+      contentLength: 4,
+    })
+    documentRepo.findOne = vi.fn().mockResolvedValue(storedRow())
+    const c = createDocumentController(dataSource as never, storage)
+    const res = mockRes()
+    await c.content(principalReq({ audit: { log: vi.fn() } }), res, vi.fn())
+    expect(res.statusCode).toBe(500)
+    expect(res.chunkCount).toBe(0)
+    expect(res.headers['content-disposition']).toBeUndefined()
+    expect(res.headersSent).toBe(false)
+    expect(destroy).toHaveBeenCalled()
+  })
+
+  it('QVR-180-API-04 refuses when the object length differs from the row, before any body byte', async () => {
+    const body = Readable.from(Buffer.from([1, 2, 3, 4]))
+    const destroy = vi.spyOn(body, 'destroy')
+    ;(storage.openObjectRead as ReturnType<typeof vi.fn>).mockResolvedValueOnce({
+      body,
+      contentLength: 9,
+    })
+    documentRepo.findOne = vi.fn().mockResolvedValue(storedRow())
+    const audit = vi.fn()
+    const c = createDocumentController(dataSource as never, storage)
+    const res = mockRes()
+    await c.content(principalReq({ audit: { log: audit } }), res, vi.fn())
+    expect(res.statusCode).toBe(409)
+    expect(res.headers['content-length']).toBeUndefined()
+    expect(destroy).toHaveBeenCalled()
+    expect(audit).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: 'DOCUMENT_CONTENT_REJECTED',
+        details: expect.objectContaining({ reason: 'size' }),
+      }),
+      expect.anything(),
+    )
+  })
+
+  it('QVR-180-API-05 destroys a short stream instead of completing it', async () => {
+    ;(storage.openObjectRead as ReturnType<typeof vi.fn>).mockResolvedValueOnce({
+      body: Readable.from([Buffer.from([1])]),
+      contentLength: 4,
+    })
+    documentRepo.findOne = vi.fn().mockResolvedValue(storedRow())
+    const audit = vi.fn()
+    const c = createDocumentController(dataSource as never, storage)
+    const res = mockRes()
+    await c.content(principalReq({ audit: { log: audit } }), res, vi.fn())
+    expect(res.destroyed).toBe(true)
+    const written = Buffer.isBuffer(res.body) ? res.body.length : 0
+    expect(written).toBeLessThan(4)
+    expect(audit).toHaveBeenCalledTimes(1)
+    expect(audit.mock.calls[0]?.[0]).toMatchObject({
+      action: 'DOCUMENT_CONTENT_READ',
+      details: { byteSize: 4 },
+    })
+  })
+
+  it('QVR-180-API-06 keeps four 100 MiB downloads inside a 1 MiB gap and matches the byte pattern', async () => {
+    const total = 100 * 1024 * 1024
+    const expected = expectedPatternDigest(total)
+    documentRepo.findOne = vi.fn().mockResolvedValue(
+      storedRow({
+        byteSize: String(total),
+        contentType: 'application/pdf',
+        fileName: 'policy.pdf',
+      }),
+    )
+
+    async function oneDownload() {
+      const counter = { pulled: 0, written: 0, ended: false, firstBeforeEnd: false }
+      const hash = createHash('sha256')
+      const source = patternedSource(total, counter)
+      source.on('end', () => {
+        counter.ended = true
+      })
+      const localStorage = {
+        ...storage,
+        headObject: vi.fn().mockResolvedValue({
+          exists: true,
+          contentLength: total,
+          contentType: 'application/pdf',
+          versionId: 'ver-1',
+          etag: '"e"',
+        }),
+        openObjectRead: vi.fn().mockResolvedValue({
+          body: source,
+          contentLength: total,
+        }),
+      } as unknown as DocumentStorageService
+      const res = mockRes({
+        discardBody: true,
+        onChunk(chunk) {
+          counter.written += chunk.length
+          if (counter.written === chunk.length) counter.firstBeforeEnd = !counter.ended
+          hash.update(chunk)
+        },
+      })
+      const c = createDocumentController(dataSource as never, localStorage)
+      await c.content(principalReq({ audit: { log: vi.fn() }, query: {} }), res, vi.fn())
+      expect(counter.firstBeforeEnd).toBe(true)
+      expect(counter.written).toBe(total)
+      expect(hash.digest('hex')).toBe(expected)
+      expect(res.statusCode).toBe(200)
+    }
+
+    await Promise.all([oneDownload(), oneDownload(), oneDownload(), oneDownload()])
+  }, 120_000)
 })
+
+const PATTERN_CHUNK = 64 * 1024
+const patternTile = Buffer.alloc(PATTERN_CHUNK)
+for (let i = 0; i < patternTile.length; i += 1) patternTile[i] = i & 0xff
+
+/** Stamp the chunk index so a swapped or repeated tile fails the hash. */
+function stampChunk(buf: Buffer, chunkIndex: number): void {
+  if (buf.length > 0) buf[0] = chunkIndex & 0xff
+  if (buf.length > 1) buf[1] = (chunkIndex >>> 8) & 0xff
+  if (buf.length > 2) patternTile.copy(buf, 2, 0, buf.length - 2)
+}
+
+function expectedPatternDigest(total: number): string {
+  const hash = createHash('sha256')
+  let offset = 0
+  let chunkIndex = 0
+  while (offset < total) {
+    const n = Math.min(PATTERN_CHUNK, total - offset)
+    const buf = Buffer.allocUnsafe(n)
+    stampChunk(buf, chunkIndex)
+    hash.update(buf)
+    offset += n
+    chunkIndex += 1
+  }
+  return hash.digest('hex')
+}
+
+function patternedSource(total: number, counter: { pulled: number; written: number }): Readable {
+  let offset = 0
+  let chunkIndex = 0
+  return new Readable({
+    highWaterMark: PATTERN_CHUNK,
+    read() {
+      if (offset >= total) {
+        this.push(null)
+        return
+      }
+      const n = Math.min(PATTERN_CHUNK, total - offset)
+      if (counter.pulled + n - counter.written > 1024 * 1024) {
+        this.destroy(new Error('PullAhead'))
+        return
+      }
+      const buf = Buffer.allocUnsafe(n)
+      stampChunk(buf, chunkIndex)
+      offset += n
+      chunkIndex += 1
+      counter.pulled += n
+      this.push(buf)
+    },
+  })
+}
 
 function principalReq(overrides: Record<string, unknown> = {}): Request {
   return {
