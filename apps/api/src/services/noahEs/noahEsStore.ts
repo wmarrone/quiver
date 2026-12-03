@@ -40,7 +40,10 @@ export interface NoahEsStore {
    */
   recordUnconnectedFailure(connectionId: number, tenantId: string): Promise<void>
   saveRequest(row: NoahEsAuthorizationRequest): Promise<NoahEsAuthorizationRequest>
-  /** Mark queued events quietly ignored when a practice leaves connected. */
+  /**
+   * Mark queued events, and in-flight rows owned by a claim, quietly ignored
+   * when a practice leaves connected. Succeeded and unclaimed rows stay as they are.
+   */
   ignorePendingEvents?(connectionId: number, outcome: string, now: Date): Promise<void>
   transaction<T>(fn: (store: NoahEsStore) => Promise<T>): Promise<T>
 }
@@ -163,7 +166,11 @@ export class TypeOrmNoahEsStore implements NoahEsStore {
            \`heartbeat_at\` = ?,
            \`claimed_by\` = NULL,
            \`run_id\` = NULL
-       WHERE \`connection_id\` = ? AND \`status\` = 'pending'`,
+       WHERE \`connection_id\` = ?
+         AND (
+           \`status\` = 'pending'
+           OR (\`status\` = 'running' AND \`claimed_by\` IS NOT NULL AND \`run_id\` IS NOT NULL)
+         )`,
       [outcome, now, now, connectionId],
     )
   }

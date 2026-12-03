@@ -891,7 +891,11 @@ async function ignorePendingEventsForDisconnected(
           heartbeat_at = ?,
           claimed_by = NULL,
           run_id = NULL
-      WHERE connection_id = ? AND status = 'pending'`,
+      WHERE connection_id = ?
+        AND (
+          status = 'pending'
+          OR (status = 'running' AND claimed_by IS NOT NULL AND run_id IS NOT NULL)
+        )`,
     [now, now, connectionId],
   )
 }

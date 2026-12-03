@@ -199,16 +199,18 @@ function createStatefulEventDb(input: {
         text.includes("outcome = 'practice_not_connected'")
       ) {
         const now = params[0] as Date
-        const includesOwned = text.includes("status = 'running'")
-        const holder = includesOwned ? String(params[3]) : null
-        const runId = includesOwned ? String(params[4]) : null
+        const specificOwner = text.includes('claimed_by = ?')
+        const anyClaimed =
+          text.includes('claimed_by IS NOT NULL') || text.includes('`claimed_by` IS NOT NULL')
+        const holder = specificOwner ? String(params[3]) : null
+        const runId = specificOwner ? String(params[4]) : null
         for (const row of input.events) {
           const isPending = row.status === 'pending'
           const isOwned =
-            includesOwned &&
             row.status === 'running' &&
-            row.claimedBy === holder &&
-            row.runId === runId
+            row.claimedBy != null &&
+            row.runId != null &&
+            (anyClaimed || (specificOwner && row.claimedBy === holder && row.runId === runId))
           if (isPending || isOwned) {
             row.status = 'ignored'
             row.outcome = 'practice_not_connected'
@@ -928,11 +930,14 @@ describe('QVR-218 HIMSA cert conformance (AC3, AC4, AC6, AC7, AC8)', () => {
     const db = createStatefulEventDb({ connection, events })
     store.onIgnorePendingEvents = (connectionId, outcome, now) => {
       for (const row of events) {
-        if (row.connectionId === connectionId && row.status === 'pending') {
+        const owned = row.status === 'running' && row.claimedBy != null && row.runId != null
+        if (row.connectionId === connectionId && (row.status === 'pending' || owned)) {
           row.status = 'ignored'
           row.outcome = outcome
           row.lastError = null
           row.finishedAt = now
+          row.claimedBy = null
+          row.runId = null
         }
       }
     }
