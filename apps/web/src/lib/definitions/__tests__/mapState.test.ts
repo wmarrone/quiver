@@ -249,7 +249,7 @@ describe('mapState', () => {
           channel: 'dual' as const,
           area: 'Sales → Line Items',
           label: 'Delivered Date',
-          uiContext: 'The Delivered Date input on a hearing-aid line item.',
+          uiContext: 'The Delivered Date dropdown on a hearing-aid line item.',
           feedKind: 'line_item' as const,
           csvColumns: ['item_delivered_at'],
           apiFields: ['GET /v1/sale-items/ → delivered_at'],
@@ -260,6 +260,7 @@ describe('mapState', () => {
     expect(matchesDefinitionSearch(withSource, 'item_delivered_at')).toBe(true)
     expect(matchesDefinitionSearch(withSource, 'Sales → Line Items')).toBe(true)
     expect(matchesDefinitionSearch(withSource, 'delivered_at')).toBe(true)
+    expect(matchesDefinitionSearch(withSource, 'dropdown')).toBe(false)
     expect(matchesDefinitionSearch(withSource, 'nonexistent_column')).toBe(false)
   })
 })

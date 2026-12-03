@@ -139,7 +139,6 @@ export function matchesDefinitionSearch(item: DefinitionListItem, rawQuery: stri
       [
         s.area,
         s.label,
-        s.uiContext ?? '',
         s.feedKind ?? '',
         ...(s.csvColumns ?? []),
         ...(s.apiFields ?? []),

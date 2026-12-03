@@ -77,11 +77,17 @@ const sampleResponse: DefinitionsListResponse = {
         {
           origin: 'suno',
           channel: 'nightly-csv',
-          area: 'Sales → Line Items',
+          area: '=Sales → Line Items',
           label: 'Line Discarded Flag',
-          uiContext: 'A line item row in the Line Items table inside a Suno Invoice.',
+          uiContext: 'The Delete / Discard action on a line item row inside a Suno Invoice.',
           feedKind: 'line_item',
-          csvColumns: ['item_discarded_at'],
+          csvColumns: ['item_discarded_at', 'item_type'],
+        },
+        {
+          origin: 'quiver-config',
+          channel: 'quiver-native',
+          area: 'Quiver → Config',
+          label: 'Line Filter',
         },
       ],
     },
@@ -168,7 +174,7 @@ describe('definitionsCsv', () => {
     expect(ruleRow[col('downstreamKpiCount')]).toBe('1')
     expect(ruleRow[col('focusSets')]).toBe('')
     expect(ruleRow[col('sources')]).toBe(
-      'Suno (nightly-csv): Sales → Line Items / Line Discarded Flag [line_item: item_discarded_at]',
+      'Suno (nightly-csv): =Sales → Line Items / Line Discarded Flag [line_item: item_discarded_at, item_type]; Quiver config (quiver-native): Quiver → Config / Line Filter',
     )
 
     const kpiRow = rows[3]!
@@ -184,6 +190,7 @@ describe('definitionsCsv', () => {
     expect(kpiRow[col('fields')]).toBe(
       'VcpPlannerActualsResponse.closeRateActual; ArchimedesInputs.closeRate',
     )
+    expect(kpiRow[col('sources')]).toBe('derived from inputs')
   })
 
   it('quotes commas, embedded double quotes, newlines, and formula-leading values and builds versioned filename', () => {

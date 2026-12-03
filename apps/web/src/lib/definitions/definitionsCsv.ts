@@ -106,7 +106,11 @@ export function definitionsToCsv(
       downstreamKpiCount,
       focusSetLabels.join('; '),
       item.fields.join('; '),
-      (item.sources ?? []).map(formatSourceBindingForCsv).join('; '),
+      (item.sources ?? []).length > 0
+        ? (item.sources ?? []).map(formatSourceBindingForCsv).join('; ')
+        : item.inputs.length > 0
+          ? 'derived from inputs'
+          : '',
       item.plainLanguage,
     ]
     return values.map(csvCell).join(',')

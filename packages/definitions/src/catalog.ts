@@ -8,10 +8,12 @@ const RAW_DEFINITIONS = [...RULES, ...DATAPOINTS, ...KPIS] as const
 
 export type DefinitionId = (typeof RAW_DEFINITIONS)[number]['id']
 
-export const DEFINITIONS: readonly DefinitionEntry[] = RAW_DEFINITIONS.map((item) => ({
+export type CatalogDefinitionEntry = DefinitionEntry & { readonly id: DefinitionId }
+
+export const DEFINITIONS: readonly CatalogDefinitionEntry[] = RAW_DEFINITIONS.map((item) => ({
   ...item,
   sources: SOURCES_BY_DEFINITION_ID[item.id] ?? item.sources,
-}))
+})) as readonly CatalogDefinitionEntry[]
 
 const byId = new Map<DefinitionId, DefinitionEntry>(
   DEFINITIONS.map((item) => [item.id as DefinitionId, item]),

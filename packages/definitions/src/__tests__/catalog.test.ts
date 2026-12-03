@@ -64,7 +64,9 @@ describe('definition schema', () => {
   })
 
   it('allows an empty field list only for a KPI calculated from other KPIs', () => {
-    const byId = new Map(DEFINITIONS.map((item) => [item.id, item]))
+    const byId = new Map<string, (typeof DEFINITIONS)[number]>(
+      DEFINITIONS.map((item) => [item.id, item]),
+    )
     const calculated = DEFINITIONS.filter((item) => item.kind === 'kpi' && item.fields.length === 0)
     expect(calculated.map((item) => item.id)).toEqual(['financial.net-delivered'])
     for (const item of calculated) {

@@ -5,6 +5,7 @@ import type { DefinitionListItem, DefinitionSourceBinding } from '@quiver/types'
 type SourceProvenanceSectionProps = {
   readonly item: DefinitionListItem
   readonly graph: DefinitionGraph<DefinitionListItem>
+  readonly visibleIds?: ReadonlySet<string>
   readonly onSelectNode: (id: string) => void
 }
 
@@ -31,11 +32,13 @@ function SourceBindingCard({
   binding,
   viaIds,
   graph,
+  visibleIds,
   onSelectNode,
 }: {
   readonly binding: DefinitionSourceBinding
   readonly viaIds?: readonly string[]
   readonly graph: DefinitionGraph<DefinitionListItem>
+  readonly visibleIds?: ReadonlySet<string>
   readonly onSelectNode: (id: string) => void
 }) {
   const hasCsv = binding.csvColumns != null && binding.csvColumns.length > 0
@@ -63,12 +66,14 @@ function SourceBindingCard({
       {hasCsv || hasApi ? (
         <div className="text-muted-foreground flex flex-col gap-0.5 font-mono text-[11px] leading-snug">
           {hasCsv ? (
-            <span className="break-all">
+            <span className="break-words">
               {binding.feedKind != null ? `${binding.feedKind}.csv → ` : 'CSV → '}
               {binding.csvColumns!.join(', ')}
             </span>
           ) : null}
-          {hasApi ? <span className="break-all">API → {binding.apiFields!.join(', ')}</span> : null}
+          {hasApi ? (
+            <span className="break-words">API → {binding.apiFields!.join(', ')}</span>
+          ) : null}
         </div>
       ) : null}
 
@@ -77,15 +82,22 @@ function SourceBindingCard({
           <span className="text-muted-foreground">Via:</span>
           {viaIds.map((viaId) => {
             const target = graph.byId.get(viaId)
+            const isHidden = visibleIds != null && !visibleIds.has(viaId)
             return (
-              <button
-                key={viaId}
-                type="button"
-                onClick={() => onSelectNode(viaId)}
-                className="border-border bg-muted hover:bg-muted/80 focus-visible:outline-ring rounded px-1.5 py-0.5 text-[11px] font-medium underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2"
-              >
-                {target?.label ?? viaId}
-              </button>
+              <span key={viaId} className="inline-flex items-center gap-1">
+                <button
+                  type="button"
+                  onClick={() => onSelectNode(viaId)}
+                  className="border-border bg-muted hover:bg-muted/80 focus-visible:outline-ring rounded px-1.5 py-0.5 text-[11px] font-medium underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2"
+                >
+                  {target?.label ?? viaId}
+                </button>
+                {isHidden ? (
+                  <Badge variant="outline" className="text-muted-foreground text-[10px]">
+                    hidden by filter
+                  </Badge>
+                ) : null}
+              </span>
             )
           })}
         </div>
@@ -97,6 +109,7 @@ function SourceBindingCard({
 export function SourceProvenanceSection({
   item,
   graph,
+  visibleIds,
   onSelectNode,
 }: SourceProvenanceSectionProps) {
   const directSources = item.sources ?? []
@@ -105,6 +118,8 @@ export function SourceProvenanceSection({
     directSources.length > 0 &&
     upstreamSources.length === 0 &&
     directSources.every((s) => s.origin === 'quiver-config')
+  const isUpstreamQuiverOnly =
+    upstreamSources.length > 0 && upstreamSources.every((u) => u.source.origin === 'quiver-config')
 
   return (
     <section aria-label="Source provenance" className="flex flex-col gap-3">
@@ -122,6 +137,7 @@ export function SourceProvenanceSection({
                 key={`${binding.origin}-${binding.channel}-${binding.area}-${binding.label}-${idx}`}
                 binding={binding}
                 graph={graph}
+                visibleIds={visibleIds}
                 onSelectNode={onSelectNode}
               />
             ))}
@@ -132,7 +148,9 @@ export function SourceProvenanceSection({
       {upstreamSources.length > 0 ? (
         <div className="flex flex-col gap-1.5">
           <h3 className="text-muted-foreground text-xs font-semibold uppercase tracking-wide">
-            Suno &amp; upstream sources ({upstreamSources.length})
+            {isUpstreamQuiverOnly
+              ? `Quiver & upstream sources (${upstreamSources.length})`
+              : `Suno & upstream sources (${upstreamSources.length})`}
           </h3>
           <ul className="flex flex-col gap-2">
             {upstreamSources.map((entry, idx) => (
@@ -141,6 +159,7 @@ export function SourceProvenanceSection({
                 binding={entry.source}
                 viaIds={entry.viaIds}
                 graph={graph}
+                visibleIds={visibleIds}
                 onSelectNode={onSelectNode}
               />
             ))}

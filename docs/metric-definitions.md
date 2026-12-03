@@ -26,7 +26,7 @@ These ids are gone. A request for one fails closed. There is no alias.
 - Completion clock: America/Chicago completed month
 - Review: as-built
 - Inputs: none
-- Sources: Suno [nightly-csv]: Sales → Invoice · Invoice Status & Discarded Flag (sale: status, sale_discarded_at)
+- Sources: Suno [nightly-csv]: Sales → Invoice · Invoice Status (sale: status, sale_discarded_at)
 
 An invoice counts when it is not deactivated and its status is null or neither draft nor canceled. Draft and canceled invoices are omitted. A null status stays in.
 
@@ -71,7 +71,7 @@ A hearing-aid line is a product whose catalog key is hearing_aid.
 - Completion clock: none
 - Review: as-built
 - Inputs: rule.hearing-aid-line
-- Sources: Suno [dual]: Patients → Hearing Aids / Devices · Device Return & Discarded Status (hearing_aid: Discarded At, Sale Item Id); Suno [dual]: Sales → Line Items · Returned Date (line_item: item_returned_at)
+- Sources: Suno [dual]: Patients → Hearing Aids / Devices · Device Return & Discarded Status (hearing_aid: Discarded At, Sale Item Id); Suno [dual]: Sales → Line Items · Returned & Exchanged Dates (line_item: item_returned_at, item_exchanged_at)
 
 A hearing-aid device counts as not returned when it is neither deactivated nor discarded and its linked hearing-aid line has no return date. The check is on the patient and is not tied to the triggering visit.
 
@@ -101,7 +101,7 @@ A hearing-aid sale counts toward a test when the invoice service date falls on t
 - Completion clock: America/Chicago completed month
 - Review: as-built
 - Inputs: none
-- Sources: Suno [dual]: Schedule → Appointment · Appointment Type (appointment: appointment_type); Quiver config [quiver-native]: Quiver → Appointment Type Mapping · Testing / Test-and-Fit Mapping
+- Sources: Suno [dual]: Schedule → Appointment · Appointment Type (appointment: appointment_type); Quiver config [quiver-native]: Quiver → Appointment Type Mapping · Appointment Type Role & Channel Mapping
 
 A testing appointment has an appointment type mapped to testing or test_and_fit.
 
@@ -146,7 +146,7 @@ A patient with a qualifying first hearing test and no hearing-aid sale in the sa
 - Completion clock: America/Chicago completed month
 - Review: provisional-pending-sme
 - Inputs: rule.hearing-aid-line, rule.countable-invoice
-- Sources: Suno [nightly-csv]: Sales → Invoice · Service Date (sale: sale_service_date); NOAH [noah-clinical]: Clinical → Audiograms · Prior Qualifying Hearing Test (GET /v1/patients/{id}/noah-sessions/ → AUDG)
+- Sources: Suno [nightly-csv]: Sales → Invoice · Service Date (sale: sale_service_date); NOAH [noah-clinical]: Clinical → Audiograms · Audiogram Measure (AUDG) (GET /v1/patients/{id}/noah-sessions/ → AUDG)
 
 A repurchase opportunity is a patient with a prior hearing test at the practice and a most recent prior hearing-aid purchase at least four years before the month’s test. A hearing-aid line returned before the test day is not a prior purchase. A return after the test day does not change that month’s cohort. A patient whose only prior purchase was returned has a prior test, so they are not a new patient, and they are not a repurchase opportunity either.
 
@@ -176,7 +176,7 @@ An upcoming opportunity visit is a visit Suno marked as an opportunity, or a tes
 - Completion clock: none
 - Review: as-built
 - Inputs: none
-- Sources: Suno [nightly-csv]: Sales → Invoice · Invoice Status (sale: status)
+- Sources: Suno [nightly-csv]: Sales → Invoice · Invoice Status (sale: status, sale_discarded_at)
 
 The billing queue is invoices whose status is ready to bill or in billing.
 
@@ -403,7 +403,7 @@ Mapped testing appointments that reached arrived, ready, or completed status. Ap
 - Completion clock: America/Chicago completed month
 - Review: provisional-pending-sme
 - Inputs: rule.hearing-aid-line, rule.countable-invoice, rule.active-line, rule.new-patient-sale-window
-- Sources: Suno [nightly-csv]: Sales → Line Items · Return & Exchange Dates (line_item: item_returned_at, item_exchanged_at)
+- Sources: Suno [dual]: Sales → Line Items · Returned & Exchanged Dates (line_item: item_returned_at, item_exchanged_at)
 
 A hearing-aid sale is an active hearing-aid line on a countable invoice inside the new-patient sale window. The sale counts on the service date, the day the patient decided to buy, even when the aids are delivered later. Revenue, units, and average transaction price count on delivery instead. A sale stays a sale in its test month. A later return posts a close reversal in the month of the return.
 
@@ -538,7 +538,7 @@ A netted adjustment is a live adjustment on a countable invoice that still has a
 - Completion clock: America/Chicago completed month
 - Review: as-built
 - Inputs: rule.testing-appointment
-- Sources: Suno [dual]: Schedule → Appointment · Appointment Type (appointment: appointment_type); Quiver config [quiver-native]: Quiver → Appointment Type Mapping · Booked Payer Channel Mapping
+- Sources: Suno [dual]: Schedule → Appointment · Appointment Type (appointment: appointment_type); Quiver config [quiver-native]: Quiver → Appointment Type Mapping · Appointment Type Role & Channel Mapping
 
 Booked channel is the payer channel on the patient’s first testing appointment type. An unmapped type, or a test recorded only from an audiogram, counts as private.
 
@@ -568,7 +568,7 @@ Billed channel is managed care on the sale. A sale is TPA when the invoice or on
 - Completion clock: America/Chicago completed month
 - Review: as-built
 - Inputs: rule.kept-visit-statuses
-- Sources: Suno [nightly-csv]: Schedule → Appointment & Patients · Visit Date & Patient Active Flag (appointment: appointment_date, appointment_discarded_at); Suno [nightly-csv]: Patients → Profile · Patient Discarded Flag (patient: patient_id, patient_discarded_at)
+- Sources: Suno [nightly-csv]: Schedule → Appointment · Appointment Date & Discarded Flag (appointment: appointment_date, appointment_discarded_at); Suno [nightly-csv]: Patients → Profile · Patient Discarded Flag (patient: patient_id, patient_discarded_at)
 
 Distinct patients with completed, arrived, or ready visits in the prior 18 months.
 
@@ -613,7 +613,7 @@ Provider hours currently used for patient care each month.
 - Completion clock: UTC calendar date
 - Review: provisional-pending-sme
 - Inputs: rule.hearing-aid-line
-- Sources: Suno [dual]: Sales → Line Items & Patients → Hearing Aids · Delivered Date / Observed Device Date (line_item: item_delivered_at)
+- Sources: Suno [dual]: Sales → Line Items · Delivered Date / Observed Device Date (line_item: item_delivered_at)
 
 A hearing-aid device’s date is the delivery date of its linked hearing-aid line. When that line has no delivery date, the date is the device’s observed date. Marketing delay windows count that date in UTC calendar dates.
 
@@ -930,7 +930,7 @@ Mapped testing appointments that reached arrived, ready, or completed status. Ap
 - Completion clock: America/Chicago completed month
 - Review: as-built
 - Inputs: rule.testing-appointment
-- Sources: Suno [dual]: Schedule → Appointment · Appointment Status (No Show) (appointment: appointment_status)
+- Sources: Suno [dual]: Schedule → Appointment · Appointment Status (appointment: appointment_status)
 
 Mapped testing appointments with status no_show. Appointment grain.
 
@@ -945,7 +945,7 @@ Mapped testing appointments with status no_show. Appointment grain.
 - Completion clock: America/Chicago completed month
 - Review: as-built
 - Inputs: rule.testing-appointment
-- Sources: Suno [dual]: Schedule → Appointment · Appointment Status (Canceled) (appointment: appointment_status)
+- Sources: Suno [dual]: Schedule → Appointment · Appointment Status (appointment: appointment_status)
 
 Mapped testing appointments with status canceled. Appointment grain.
 
@@ -1245,7 +1245,7 @@ The KPI is the month's booked TPA new-patient count. The Planner lever is that c
 - Completion clock: America/Chicago completed month
 - Review: as-built
 - Inputs: datapoint.active-database-patient
-- Sources: Suno [dual]: Schedule → Appointment · Booked Slot Duration (appointment: appointment_start_time, appointment_end_time)
+- Sources: Suno [dual]: Schedule → Appointment · Booked Slot Start & End Time (appointment: appointment_date, appointment_start_time, appointment_end_time)
 
 Annual maintenance minutes per existing patient.
 
@@ -1290,7 +1290,7 @@ Existing patients seen, annualized as times twelve divided by the number of mont
 - Completion clock: America/Chicago completed month
 - Review: as-built
 - Inputs: datapoint.new-patient, datapoint.haid-sale
-- Sources: Suno [dual]: Schedule → Appointment · Booked Slot Duration (appointment: appointment_start_time, appointment_end_time)
+- Sources: Suno [dual]: Schedule → Appointment · Booked Slot Start & End Time (appointment: appointment_date, appointment_start_time, appointment_end_time)
 
 Total minutes (including follow-ups) spent in the first year with a new patient who was helped. A later return does not move these minutes.
 
@@ -1305,7 +1305,7 @@ Total minutes (including follow-ups) spent in the first year with a new patient 
 - Completion clock: America/Chicago completed month
 - Review: as-built
 - Inputs: datapoint.new-patient, datapoint.haid-sale
-- Sources: Suno [dual]: Schedule → Appointment · Booked Slot Duration (appointment: appointment_start_time, appointment_end_time)
+- Sources: Suno [dual]: Schedule → Appointment · Booked Slot Start & End Time (appointment: appointment_date, appointment_start_time, appointment_end_time)
 
 Total minutes spent with a new patient who did not receive help. A later return does not move these minutes.
 
@@ -1320,7 +1320,7 @@ Total minutes spent with a new patient who did not receive help. A later return 
 - Completion clock: America/Chicago completed month
 - Review: as-built
 - Inputs: datapoint.new-patient, datapoint.billed-channel, datapoint.haid-sale
-- Sources: Suno [dual]: Schedule → Appointment · Booked Slot Duration (appointment: appointment_start_time, appointment_end_time)
+- Sources: Suno [dual]: Schedule → Appointment · Booked Slot Start & End Time (appointment: appointment_date, appointment_start_time, appointment_end_time)
 
 Total provider minutes per TPA fitting. In the Planner, this is hydrated from visit time for helped new patients whose qualifying hearing-aid invoice is managed-care when available. A later return does not move these minutes.
 
@@ -1410,7 +1410,7 @@ Adjustments posted this month, for a price concession, a write-off, a negotiated
 - Completion clock: location time zone through as-of
 - Review: as-built
 - Inputs: datapoint.payment
-- Sources: Suno [nightly-csv]: Sales → Invoice · Invoice Status (Draft) (sale: status); Suno [nightly-csv]: Sales → Payments · Payment Amount & Date (payment: payment_amount, payment_date, payment_discarded_at)
+- Sources: Suno [nightly-csv]: Sales → Invoice · Invoice Status (sale: status, sale_discarded_at); Suno [nightly-csv]: Sales → Payments · Payment Amount & Date (payment: payment_amount, payment_date, payment_discarded_at)
 
 Cash already taken on sales that are still draft. Those dollars are not inside Collected.
 

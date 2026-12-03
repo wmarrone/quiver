@@ -94,12 +94,20 @@ describe('SourceProvenanceSection', () => {
     expect(screen.getByText('sale.csv → status, sale_discarded_at')).toBeTruthy()
   })
 
-  it('renders derived upstream sources on a KPI with clickable links', () => {
+  it('renders derived upstream sources on a KPI with clickable links and hidden-by-filter badge', () => {
     const graph = buildDefinitionGraph(items)
     const onSelect = vi.fn()
-    render(<SourceProvenanceSection item={items[2]!} graph={graph} onSelectNode={onSelect} />)
+    render(
+      <SourceProvenanceSection
+        item={items[2]!}
+        graph={graph}
+        visibleIds={new Set(['vcp.revenue-cents'])}
+        onSelectNode={onSelect}
+      />,
+    )
 
     expect(screen.getByText('Suno & upstream sources (1)')).toBeTruthy()
+    expect(screen.getByText('hidden by filter')).toBeTruthy()
     const viaButton = screen.getByRole('button', { name: 'Countable invoice' })
     fireEvent.click(viaButton)
     expect(onSelect).toHaveBeenCalledWith('rule.countable-invoice')

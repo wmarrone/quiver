@@ -192,6 +192,7 @@ function SelectedDefinitionBody({
       <SourceProvenanceSection
         item={item}
         graph={view.graph}
+        visibleIds={view.visibleIds}
         onSelectNode={(id) => onSelectNode(id)}
       />
 

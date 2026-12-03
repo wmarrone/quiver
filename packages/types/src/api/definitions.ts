@@ -51,6 +51,14 @@ export const SOURCE_CHANNELS = [
 ] as const
 export type SourceChannel = (typeof SOURCE_CHANNELS)[number]
 
+export const VALID_SOURCE_CHANNELS_BY_ORIGIN: Readonly<
+  Record<SourceOrigin, readonly SourceChannel[]>
+> = {
+  suno: ['nightly-csv', 'partner-api', 'dual', 'ui-report-csv'],
+  noah: ['noah-clinical'],
+  'quiver-config': ['quiver-native'],
+}
+
 export const definitionSourceBindingSchema = z
   .object({
     origin: z.enum(SOURCE_ORIGINS),
@@ -65,12 +73,36 @@ export const definitionSourceBindingSchema = z
   })
   .strict()
   .superRefine((val, ctx) => {
+    const allowedChannels = VALID_SOURCE_CHANNELS_BY_ORIGIN[val.origin]
+    if (!allowedChannels.includes(val.channel)) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['channel'],
+        message: `Channel "${val.channel}" is not valid for origin "${val.origin}"`,
+      })
+    }
     if (val.origin === 'suno' && (val.uiContext == null || val.uiContext.trim().length === 0)) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
         path: ['uiContext'],
         message: 'Suno source bindings must include a non-empty uiContext',
       })
+    }
+    if (val.channel === 'nightly-csv' || val.channel === 'dual') {
+      if (val.feedKind == null) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['feedKind'],
+          message: `Channel "${val.channel}" must specify feedKind`,
+        })
+      }
+      if (val.csvColumns == null || val.csvColumns.length === 0) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['csvColumns'],
+          message: `Channel "${val.channel}" must specify at least one csvColumns entry`,
+        })
+      }
     }
   })
 
